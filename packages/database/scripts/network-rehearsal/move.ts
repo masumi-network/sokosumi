@@ -20,10 +20,12 @@ import {
   userSchemas,
 } from "./catalog.js";
 import {
+  chargeCheckBindingGate,
   historyJobTagsGate,
   layouts,
   nonemptyPreprodGate,
   orphanGate,
+  ownNetworkGate,
   sokoBotCatchUpGate,
   taskEventTagsGate,
   taskPaymentClaimsGate,
@@ -491,6 +493,10 @@ export async function move(
           );
         }
       }
+      // The one clone whose body differs: Preprod's own_network() returns
+      // 'preprod', as in prisma/network-layout/network-trigger-bodies.sql.
+      await db.query(`CREATE OR REPLACE FUNCTION preprod.own_network() RETURNS text
+        LANGUAGE sql IMMUTABLE PARALLEL SAFE AS $function$ SELECT 'preprod'::text $function$`);
     });
 
     for (const row of crossingKeys(catalog)) {
@@ -549,6 +555,8 @@ export async function move(
         await sokoBotCatchUpGate(db, layouts.split),
         await validatedKeysGate(db),
         await nonemptyPreprodGate(db, clones),
+        await ownNetworkGate(db),
+        await chargeCheckBindingGate(db),
         await orphanGate(
           db,
           split.filter(

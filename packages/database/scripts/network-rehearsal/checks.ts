@@ -209,6 +209,62 @@ export function sokoBotCatchUpGate(db: Client, { shared }: Layout) {
   );
 }
 
+// Ticket 54: a Network table's CHECK names its Network through the schema's
+// own `own_network()`, which returns the schema's name.
+export function ownNetworkGate(db: Client) {
+  return zeroGate(
+    db,
+    "Each Network's own_network() returns its name",
+    `
+    SELECT
+      (SELECT count(*) FROM (VALUES ('mainnet', mainnet.own_network()),
+        ('preprod', preprod.own_network())) AS copies(schema, returns)
+        WHERE returns IS DISTINCT FROM schema) AS wrong_network,
+      -- Everything but the body is Mainnet's, as for every other clone.
+      (SELECT count(*) FROM pg_catalog.pg_proc m, pg_catalog.pg_proc p
+        WHERE m.oid = 'mainnet.own_network()'::regprocedure
+          AND p.oid = 'preprod.own_network()'::regprocedure
+          AND (m.prolang, m.provolatile, m.proparallel, m.proisstrict, m.prosecdef,
+            m.proleakproof, m.proconfig, m.prorettype, m.proargtypes, m.procost, m.prorows)
+            IS DISTINCT FROM (p.prolang, p.provolatile, p.proparallel, p.proisstrict,
+            p.prosecdef, p.proleakproof, p.proconfig, p.prorettype, p.proargtypes,
+            p.procost, p.prorows)) AS attributes_differ
+  `,
+  );
+}
+
+export function chargeCheckBindingGate(db: Client) {
+  return zeroGate(
+    db,
+    "Each Network's task_event_charge CHECK runs its own own_network()",
+    `
+    WITH copies AS (
+      SELECT n.oid AS namespace, t.oid AS relation
+      FROM pg_catalog.pg_namespace n
+      LEFT JOIN pg_catalog.pg_class t ON t.relnamespace = n.oid
+        AND t.relname = 'task_event_charge' AND t.relkind = 'r'
+      WHERE n.nspname IN ('mainnet', 'preprod')
+    ), bindings AS (
+      SELECT c.conrelid AS relation, r.relnamespace AS table_namespace,
+        p.pronamespace AS function_namespace
+      FROM pg_catalog.pg_constraint c
+      JOIN pg_catalog.pg_class r ON r.oid = c.conrelid
+      JOIN pg_catalog.pg_depend d ON d.classid = 'pg_catalog.pg_constraint'::regclass
+        AND d.objid = c.oid AND d.refclassid = 'pg_catalog.pg_proc'::regclass
+      JOIN pg_catalog.pg_proc p ON p.oid = d.refobjid AND p.proname = 'own_network'
+      WHERE c.contype = 'c'
+    )
+    SELECT
+      (SELECT count(*) FROM copies WHERE relation IS NULL) AS missing_tables,
+      (SELECT count(*) FROM copies c WHERE c.relation IS NOT NULL AND NOT EXISTS (
+        SELECT FROM bindings b WHERE b.relation = c.relation
+          AND b.function_namespace = c.namespace)) AS unbound_checks,
+      (SELECT count(*) FROM bindings
+        WHERE function_namespace <> table_namespace) AS checks_bound_elsewhere
+  `,
+  );
+}
+
 export function orphanGate(db: Client, keys: CatalogObject[]) {
   const parts = keys.map(({ schema, table, name, details }) => {
     const ref = details.reference;

@@ -39,7 +39,7 @@ describe.skipIf(!databaseUrl)(
     let base: URL;
     let admin: Client;
     let output: string;
-    let expectedCrossingKeys: (readonly [string, string, string])[];
+    let expectedCrossingKeys: (readonly [string, string[], string])[];
 
     function url(database: string) {
       const result = new URL(base);
@@ -97,12 +97,13 @@ describe.skipIf(!databaseUrl)(
         await db.query("BEGIN");
         expectedCrossingKeys = crossingKeys(
           await readCatalog(db, ["public"]),
-        ).flatMap(
+        ).map(
           ({ table, details }) =>
-            details.reference?.sourceColumns.map(
-              (column) =>
-                [table, column, details.reference?.table ?? ""] as const,
-            ) ?? [],
+            [
+              table,
+              details.reference?.sourceColumns ?? [],
+              details.reference?.table ?? "",
+            ] as const,
         );
         await db.query("ROLLBACK");
       });
@@ -184,6 +185,14 @@ describe.skipIf(!databaseUrl)(
       expect(report).toContain(
         '"preprod"."jobInput"."history_job_input_sync" | NOT CHECKED:',
       );
+      for (const gate of [
+        "Each Network's own_network() returns its name | PASS",
+        "Each Network's task_event_charge CHECK runs its own own_network() | PASS",
+        "Preprod is empty | PASS",
+        "Orphans on catalogued keys | PASS",
+      ]) {
+        expect(report).toContain(gate);
+      }
       expect(await execute("rollback", database, directory)).toBe(0);
       expect(
         await readFile(join(directory, "catalog.rollback.json"), "utf8"),
@@ -215,6 +224,39 @@ describe.skipIf(!databaseUrl)(
         "procedure",
         "CREATE PROCEDURE shared.fixture_procedure() LANGUAGE SQL AS 'SELECT 1'",
         /unsupported procedure shared\.fixture_procedure\(\) \| FAIL/,
+      ],
+      [
+        "check_binding",
+        `ALTER TABLE preprod.task_event_charge DROP CONSTRAINT task_event_charge_network_check,
+          ADD CONSTRAINT task_event_charge_network_check CHECK (network = mainnet.own_network())`,
+        /Each Network's task_event_charge CHECK runs its own own_network\(\) \| FAIL \| Expected zero\. missing_tables = 0, unbound_checks = 1, checks_bound_elsewhere = 1/,
+      ],
+      [
+        "own_network",
+        `CREATE OR REPLACE FUNCTION preprod.own_network() RETURNS text
+          LANGUAGE sql IMMUTABLE PARALLEL SAFE AS $f$ SELECT 'mainnet'::text $f$`,
+        /Each Network's own_network\(\) returns its name \| FAIL \| Expected zero\. wrong_network = 1, attributes_differ = 0/,
+      ],
+      [
+        "preprod_link",
+        `INSERT INTO shared."taskEvent"(id, "updatedAt", "taskId", network)
+           VALUES ('fault-event', now(), 'fixture-task', 'preprod');
+         INSERT INTO preprod."Transaction"(id, amount, "updatedAt") VALUES ('fault-debit', -1, now());
+         INSERT INTO preprod.task_event_charge("taskEventId", network, "transactionId")
+           VALUES ('fault-event', 'preprod', 'fault-debit')`,
+        /Preprod is empty \| FAIL \| Expected zero\. nonempty_preprod_tables = 2/,
+      ],
+      [
+        "two_column_orphan",
+        // The event exists, untagged: only both of the key's columns show the
+        // link has no parent. The keys are skipped for this insert alone.
+        `INSERT INTO shared."taskEvent"(id, "updatedAt", "taskId")
+           VALUES ('fault-untagged', now(), 'fixture-task');
+         SET LOCAL session_replication_role = replica;
+         INSERT INTO mainnet.task_event_charge("taskEventId", network, "transactionId")
+           VALUES ('fault-untagged', 'mainnet', 'fixture-transaction');
+         SET LOCAL session_replication_role = origin`,
+        /Orphans on catalogued keys \| FAIL \| Expected zero\. orphan_rows = 1/,
       ],
     ])(
       "detects a %s fault injected just before commit",
