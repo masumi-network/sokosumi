@@ -1160,6 +1160,9 @@ export const getCategoriesResponseTransformer = async (data: any): Promise<GetCa
 
 const chatFeedItemSchemaResponseTransformer = (data: any) => {
     data.message = chatRoomMessageSchemaResponseTransformer(data.message);
+    if (data.before) {
+        data.before = chatRoomMessageSchemaResponseTransformer(data.before);
+    }
     return data;
 };
 

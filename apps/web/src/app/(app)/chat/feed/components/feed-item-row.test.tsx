@@ -49,6 +49,8 @@ const ME = "user-me";
 function feedItem(signal: object | null = null): ChatFeedItem {
   return {
     lane: "feed",
+    reason: "mention",
+    before: null,
     room: { id: "room-1", name: "launch", kind: "channel" },
     message: {
       id: "m1",

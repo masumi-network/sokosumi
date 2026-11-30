@@ -34,6 +34,8 @@ function feedItem(
 ): ChatFeedItem {
   return {
     lane: "feed",
+    reason: "mention",
+    before: null,
     room,
     message: {
       id: "m1",

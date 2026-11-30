@@ -50,6 +50,8 @@ function message(id: string, overrides: Partial<ChatRoomMessage> = {}) {
 function item(msg: ChatRoomMessage): ChatFeedItem {
   return {
     lane: "feed",
+    reason: "mention",
+    before: null,
     room: { id: "room-1", name: "launch", kind: "channel" },
     message: msg,
   };
