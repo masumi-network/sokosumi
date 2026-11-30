@@ -6,8 +6,11 @@ import {
   netTable,
 } from "@sokosumi/database/sql-tables";
 
-import { getEnv } from "@/config/env";
-import { type Network, requireNetworkOn } from "@/lib/network";
+import {
+  type Network,
+  networkUsesSharedSchema,
+  requireNetworkOn,
+} from "@/lib/network";
 
 import prisma, { networkPrisma } from "./prisma";
 import { retriedTransaction, retriedTransactionOn } from "./transaction";
@@ -33,11 +36,12 @@ export type NetworkDb = NetworkSide & { readonly [networkSide]: true };
  */
 export type { SharedDb };
 
-/** Whether Prisma can read both sides of a relation in today's public schema. */
-export function networkUsesSharedSchema(): boolean {
-  const { DATABASE_SCHEMA_SHARED, DATABASE_SCHEMA_MAINNET } = getEnv();
-  return DATABASE_SCHEMA_SHARED === DATABASE_SCHEMA_MAINNET;
-}
+/**
+ * Whether Prisma can read both sides of a relation in today's public schema.
+ * Defined in `@/lib/network`, which loads no database client, so the error
+ * classifier can read it; callers keep importing it from here.
+ */
+export { networkUsesSharedSchema };
 
 /**
  * What Core's database module hands out for work on one Network. An entry
