@@ -56,6 +56,7 @@ import {
   BrandBrainPage,
   ChannelsPage,
   type ConnectChannel,
+  type DisconnectChannel,
   ResultsLead,
   ResultsPage,
   SettingsPage,
@@ -123,6 +124,8 @@ export interface CmoAppActions
   connectChannel: ConnectChannel;
   /** Signs in again to put another account in a connection's place. */
   changeChannel?: (socialConnectionId: string) => ReturnType<ConnectChannel>;
+  /** Disconnects a connected social account from this Cuso's Project. */
+  disconnectChannel?: DisconnectChannel;
   addMailingList: AddMailingList;
   connectMeasurement: (
     provider: CmoOverview["measurement"][number]["provider"],
@@ -699,6 +702,7 @@ export function CmoApp({
                   connectError={nav.connectError}
                   adsError={nav.adsError}
                   change={actions.changeChannel}
+                  disconnect={actions.disconnectChannel}
                   openSeo={() => go("seo")}
                   connectMeasurement={(provider) =>
                     actions.connectMeasurement(provider, "channels")
