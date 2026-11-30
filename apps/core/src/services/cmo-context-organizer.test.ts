@@ -715,6 +715,45 @@ describe("organizeCmoContext with tool highlights (cmo-v24)", () => {
     });
   });
 
+  it("never overshoots brandReserve across varying line lengths on a 180-entry named week", async () => {
+    for (let titleLen = 40; titleLen <= 160; titleLen += 2) {
+      const plan = bigPlan(180);
+      const title = "A".repeat(titleLen);
+      for (const entry of plan.calendar) {
+        entry.date = "2026-12-02";
+        entry.title = title;
+      }
+      const data = sources({ strategy: plan });
+      const brain: BrandBrain = {
+        ...data.brandBrain!,
+        summary: "Clay studio ".repeat(30),
+        products: ["Copper"],
+        voice: { tone: "Warm and direct", do: [], dont: [], examples: [] },
+        offers: [{ name: "Copper mug", what: "Glazed mug", price: "$29" }],
+      };
+      const result = await organizeCmoContext({
+        sources: { ...data, brandBrain: brain },
+        turn: chat("Rewrite the week of December 2 in our voice."),
+        now: NOW,
+        picker: async ({ topics }) =>
+          new Map(
+            Object.entries(topics).map(([key, label]) => [
+              key,
+              label.includes("Brand Brain's essentials") ? 1 : 0,
+            ]),
+          ),
+      });
+      const log = logOf(result);
+      expect(log.pickedBytes, `titleLen=${titleLen}`).toBeLessThanOrEqual(
+        12 * 1_024,
+      );
+      expect(
+        log.picked.some((pick) => pick.id === "brand:essentials"),
+        `titleLen=${titleLen} dropped brand:essentials`,
+      ).toBe(true);
+    }
+  });
+
   it("asks Jev nothing new and names no tools without highlights", async () => {
     let asked: string[] = [];
     const context = await organizeCmoContext({

@@ -139,6 +139,56 @@ describe("saveStudioBrandCopy", () => {
     ).rejects.toMatchObject({ status: 409 });
     expect(brainUpsert).not.toHaveBeenCalled();
   });
+
+  it("preserves supersededQuestionIds and promiseByOwner so compactBrandBrain does not resurrect superseded answers", async () => {
+    const updatedAt = new Date("2026-11-10T10:00:00.000Z");
+    brainFindUnique.mockResolvedValueOnce({
+      updatedAt,
+      body: {
+        summary: "Old description",
+        voice: { tone: "Direct", do: [], dont: [], examples: [] },
+        audience: ["Founders"],
+        products: ["Rockets"],
+        offers: [],
+        competitors: [],
+        channels: [],
+        promiseByOwner: true,
+        supersededQuestionIds: ["q1"],
+        questions: [
+          {
+            id: "q1",
+            question: "Does Starter cost $29?",
+            section: "pricing",
+            statement: "Starter costs $29",
+            answer: "yes",
+          },
+        ],
+        profile: {
+          pricing: {
+            answer: "Starter costs $39",
+            findings: [
+              {
+                point: "Starter costs $39",
+                evidence: "fact",
+                confidence: "high",
+              },
+            ],
+            openQuestions: [],
+          },
+        },
+      },
+    });
+
+    await saveStudioBrandCopy(PROJECT_ID, copy, updatedAt.toISOString());
+
+    const saved = brainUpsert.mock.lastCall?.[0].update.body;
+    expect(saved.supersededQuestionIds).toEqual(["q1"]);
+    expect(saved.promiseByOwner).toBe(true);
+    const packet = compactBrandBrain(parseBrandBrain(saved));
+    expect(packet?.profile).toMatchObject({
+      pricing: { facts: ["Starter costs $39"] },
+    });
+  });
 });
 
 describe("saveBrandBrain", () => {

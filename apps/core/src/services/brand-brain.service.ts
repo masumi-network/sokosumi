@@ -5,7 +5,6 @@ import type {
 import { sharedTable } from "@sokosumi/database/sql-tables";
 import {
   type BrandBrain,
-  brandBrainSchema,
   CMO_BRAND_SECTION_KEYS,
   type CmoBrandAnswer,
   type CmoBrandFinding,
@@ -248,7 +247,7 @@ export async function saveStudioBrandCopy(
         'copy.tone: this Project has no voice tone yet, and the brand kit can\'t be saved without one. Ask the person how the brand should sound (for example "Warm and direct") and send that as copy.tone.',
       );
     const body = jsonInput(
-      brandBrainSchema.parse({
+      storedBrandBrainSchema.parse({
         products: [],
         competitors: [],
         channels: [],

@@ -990,15 +990,21 @@ function render(
     const kept: string[] = [];
     for (const line of lines) {
       const next = [...kept, line];
-      if (bytes({ lines: next, more: lines.length }) > room) break;
+      const remaining = lines.length - next.length;
+      const candidate =
+        remaining > 0
+          ? { lines: next, more: `${remaining} more: ${item.read}` }
+          : { lines: next };
+      if (bytes(candidate) > room) break;
       kept.push(line);
     }
     if (kept.length === 0) return null;
+    const remaining = lines.length - kept.length;
     return {
-      content: {
-        lines: kept,
-        more: `${lines.length - kept.length} more: ${item.read}`,
-      },
+      content:
+        remaining > 0
+          ? { lines: kept, more: `${remaining} more: ${item.read}` }
+          : { lines: kept },
       cut: true,
     };
   }

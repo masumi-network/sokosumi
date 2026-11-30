@@ -839,10 +839,13 @@ export async function writeCmoMonthPieces(
   const recordParentVideo = (entry: CmoCalendarEntry) => {
     if (entry.shortFormat && entry.script?.trim()) savedShorts.add(entry.id);
     if (!entry.script?.trim() && !entry.visual?.trim()) return;
+    const existing = byId.get(entry.id);
     const prev = parentVideos.get(entry.id);
     const next = {
       format: entry.format,
       channel: entry.channel,
+      ...(existing?.shortFormat ? { shortFormat: existing.shortFormat } : {}),
+      ...(existing?.script?.trim() ? { script: existing.script } : {}),
       ...(prev?.shortFormat ? { shortFormat: prev.shortFormat } : {}),
       ...(prev?.script ? { script: prev.script } : {}),
       ...(prev?.visual ? { visual: prev.visual } : {}),
@@ -1289,6 +1292,7 @@ export async function writeCmoMonthPieces(
           })),
       ),
     );
+    const repairedDraftIds = new Set<string>();
     for (const { chunkIds, results } of repaired) {
       const still = await save(results, chunkIds, refused);
       for (const id of chunkIds) {
@@ -1301,7 +1305,48 @@ export async function writeCmoMonthPieces(
         if (!prior) continue;
         const entryOk = !prior.needsEntry || still.savedEntries.has(id);
         const draftOk = !prior.needsDraft || still.savedDrafts.has(id);
-        if (entryOk && draftOk) refused.delete(id);
+        if (entryOk && draftOk) {
+          if (prior.mustChangeDraft) {
+            repairedDraftIds.add(id);
+          } else {
+            refused.delete(id);
+          }
+        }
+      }
+    }
+    if (repairedDraftIds.size > 0) {
+      if (deadline - Date.now() > CHECKS_RESERVE_MS) {
+        const afterRepair = await read();
+        const recheck = await cmoDraftProblems(
+          afterRepair.strategy?.calendar ?? [],
+          undefined,
+          { only: repairedDraftIds },
+        );
+        await chargeCheck(input, EMBEDDING_MODEL, recheck.costUsd);
+        const stillBroken = new Map<string, string>();
+        for (const problem of recheck.problems) {
+          const id = cmoProblemPiece(problem, repairedDraftIds);
+          if (id && !stillBroken.has(id)) stillBroken.set(id, problem);
+        }
+        for (const id of repairedDraftIds) {
+          const problem = stillBroken.get(id);
+          if (problem) {
+            const draft =
+              afterRepair.strategy?.calendar.find((entry) => entry.id === id)
+                ?.draft ?? null;
+            refused.set(id, {
+              draft,
+              reason: problem,
+              needsEntry: false,
+              needsDraft: true,
+              mustChangeDraft: true,
+            });
+          } else {
+            refused.delete(id);
+          }
+        }
+      } else {
+        for (const id of repairedDraftIds) refused.delete(id);
       }
     }
   }
