@@ -2121,6 +2121,91 @@ it("keeps a completed Your look fix cleared during a later Profiles fix and pres
   expect(tile("Your look")?.querySelector(".ob-tile-pending")).toBeNull();
 });
 
+it("persists retirement and binds fix.at so a completed Your look fix cannot reclaim a later Profiles fix with overlapping text after refresh", async () => {
+  let fix: { at: string; fixed: boolean; note: string } | undefined;
+  const overviewFor = () =>
+    draft({
+      brandBrainConfirmedAt: null,
+      strategy: null,
+      brandBrain: {
+        ...brain,
+        channels: [{ name: "LinkedIn", url: "https://example.test/brand" }],
+        profile: {
+          offer: { answer: "Rockets", findings: [] },
+          marketing: { answer: "Social", findings: [], fix },
+        },
+      },
+      brandVisual: {
+        logoUrl: null,
+        colors: ["#112233"],
+        fonts: ["PP Mori"],
+        siteName: "Acme",
+        designMdUrl: null,
+        images: [],
+      },
+    });
+  const renderBrand = async () => {
+    await act(async () =>
+      root.render(
+        <BrandStep
+          overview={overviewFor()}
+          messages={[]}
+          onCorrect={noop}
+          onFix={async () => null}
+          onSave={noop}
+          onAnswer={noop}
+          onApprove={async () => null}
+        />,
+      ),
+    );
+  };
+  const tile = (name: string) =>
+    [...container.querySelectorAll<HTMLButtonElement>("button.ob-tile")].find(
+      (candidate) => candidate.textContent?.startsWith(name),
+    );
+
+  await renderBrand();
+  await act(async () => tile("Your look")?.click());
+  typeInto(container.querySelector<HTMLInputElement>("#ob-tell"), "Use navy");
+  await act(async () =>
+    [...container.querySelectorAll<HTMLButtonElement>("aside button")]
+      .find((candidate) => candidate.textContent === "Send")
+      ?.click(),
+  );
+  await act(async () =>
+    container
+      .querySelector<HTMLButtonElement>('aside button[aria-label="Close"]')
+      ?.click(),
+  );
+
+  fix = { at: "2026-11-30T01:00:00Z", fixed: false, note: "Use navy" };
+  await renderBrand();
+  expect(tile("Your look")?.querySelector(".ob-tile-pending")).toBeTruthy();
+
+  // Completing the fix clears the badge and retires the sessionStorage entry.
+  fix = { ...fix, fixed: true };
+  await renderBrand();
+  expect(tile("Your look")?.querySelector(".ob-tile-pending")).toBeNull();
+  expect(
+    window.sessionStorage.getItem(
+      `cmo:brand-pending-fixes:${overviewFor().projectId}`,
+    ),
+  ).toBeNull();
+
+  // Another session submits an open Profiles fix whose text contains "Use navy".
+  fix = {
+    at: "2026-11-30T02:00:00Z",
+    fixed: false,
+    note: "Use navy in the LinkedIn profile banner",
+  };
+  await act(async () => root.unmount());
+  root = createRoot(container);
+  await renderBrand();
+
+  expect(tile("Your look")?.querySelector(".ob-tile-pending")).toBeNull();
+  expect(tile("Profiles")?.querySelector(".ob-tile-pending")).toBeTruthy();
+});
+
 it("shows both desktop and mobile homepage captures in Brand gallery while site index is pending", async () => {
   const overviewWithHomepageOnly = draft({
     brandBrainConfirmedAt: null,

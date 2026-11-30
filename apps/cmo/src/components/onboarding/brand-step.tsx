@@ -3,18 +3,13 @@
 import "./onboarding.css";
 import type { CmoBrandMedia, CmoOverview } from "@sokosumi/core-client";
 import { ArrowRight, Loader2 } from "lucide-react";
-import {
-  type ReactNode,
-  useState,
-  useSyncExternalStore,
-  useTransition,
-} from "react";
+import { type ReactNode, useState, useTransition } from "react";
+import { useBrandPendingTiles } from "../../hooks/effects/use-brand-pending-tiles";
 import { useTimeout } from "../../hooks/effects/use-timeout";
 import { AGENT_NAME } from "../../lib/agent";
 import {
   BRAND_SECTIONS,
   type BrandBrain,
-  type BrandProfile,
   type BrandSection,
   type BrandSectionKey,
   brandProfile,
@@ -351,117 +346,6 @@ interface BrandStepProps {
   withLead?: boolean;
 }
 
-interface PendingTileFix {
-  section: BrandSectionKey;
-  note: string;
-  /** Snapshot of the section's fix before this submission (null when none existed). */
-  priorAt: string | null;
-  priorNote: string | null;
-  priorFixed: boolean | null;
-}
-
-const PENDING_TILES_STORAGE_PREFIX = "cmo:brand-pending-fixes:";
-const pendingTileListeners = new Set<() => void>();
-
-function pendingTilesStorageKey(projectId: string): string {
-  return `${PENDING_TILES_STORAGE_PREFIX}${projectId}`;
-}
-
-function subscribePendingTiles(listener: () => void): () => void {
-  pendingTileListeners.add(listener);
-  return () => {
-    pendingTileListeners.delete(listener);
-  };
-}
-
-function readPendingTilesRaw(projectId: string): string | null {
-  if (typeof window === "undefined") return null;
-  try {
-    return window.sessionStorage.getItem(pendingTilesStorageKey(projectId));
-  } catch {
-    return null;
-  }
-}
-
-function writePendingTiles(
-  projectId: string,
-  entries: Record<string, PendingTileFix>,
-): void {
-  if (typeof window === "undefined") return;
-  try {
-    const key = pendingTilesStorageKey(projectId);
-    if (Object.keys(entries).length === 0) {
-      window.sessionStorage.removeItem(key);
-    } else {
-      window.sessionStorage.setItem(key, JSON.stringify(entries));
-    }
-  } catch {
-    // Private browsing or disabled storage: in-memory state still tracks this session.
-  }
-  for (const listener of pendingTileListeners) listener();
-}
-
-function isPendingTileActive(
-  entry: PendingTileFix,
-  profile: BrandProfile,
-): boolean {
-  const fix = profile[entry.section]?.fix;
-  if (!fix) return entry.priorAt === null;
-  if (!fix.fixed) {
-    if (fix.note.includes(entry.note)) return true;
-    return (
-      fix.at === entry.priorAt &&
-      fix.note === entry.priorNote &&
-      fix.fixed === entry.priorFixed
-    );
-  }
-  return (
-    fix.at === entry.priorAt &&
-    fix.note === entry.priorNote &&
-    fix.fixed === entry.priorFixed
-  );
-}
-
-function parsePersistedPendingTiles(
-  raw: string | null,
-  profile: BrandProfile,
-): Record<string, PendingTileFix> {
-  if (!raw) return {};
-  try {
-    const parsed: unknown = JSON.parse(raw);
-    if (!parsed || typeof parsed !== "object") return {};
-    const active: Record<string, PendingTileFix> = {};
-    for (const [tileId, value] of Object.entries(parsed)) {
-      if (!value || typeof value !== "object") continue;
-      const candidate = value as Partial<PendingTileFix>;
-      if (
-        typeof candidate.section !== "string" ||
-        !(candidate.section in BRAND_SECTIONS) ||
-        typeof candidate.note !== "string" ||
-        !candidate.note
-      ) {
-        continue;
-      }
-      const section = candidate.section as BrandSectionKey;
-      const fix = profile[section]?.fix;
-      // Only rehydrate associations whose note is still open on Core, so a
-      // resolved fix never resurrects a badge on an old tile.
-      if (fix && !fix.fixed && fix.note.includes(candidate.note)) {
-        active[tileId] = {
-          section,
-          note: candidate.note,
-          priorAt: null,
-          priorNote: null,
-          priorFixed: null,
-        };
-      }
-    }
-    return active;
-  } catch {
-    return {};
-  }
-}
-
 /** What Cuso learned, as the founder's brand: a promise, six tiles, a side panel. */
 export function BrandStep({
   overview,
@@ -483,37 +367,12 @@ export function BrandStep({
   const [open, setOpen] = useState<string | null>(null);
   // Tiles without a dedicated BrandSectionKey (Your look, Profiles) queue fixes
   // under "marketing"; associate each note with its originating tile across
-  // drawer toggles and page refreshes, and retire it as soon as it resolves.
-  const [pendingState, setPendingState] = useState<{
-    projectId: string;
-    entries: Record<string, PendingTileFix>;
-  }>(() => ({ projectId: overview.projectId, entries: {} }));
-  const persistedRaw = useSyncExternalStore(
-    subscribePendingTiles,
-    () => readPendingTilesRaw(overview.projectId),
-    () => null,
+  // drawer toggles and page refreshes, bind it to Core's fix.at once observed,
+  // and persist retirement as soon as it resolves.
+  const { activePendingTiles, recordPendingTile } = useBrandPendingTiles(
+    overview.projectId,
+    profile,
   );
-  const optimisticSource =
-    pendingState.projectId === overview.projectId ? pendingState.entries : {};
-  const activeOptimistic: Record<string, PendingTileFix> = {};
-  let pendingChanged = pendingState.projectId !== overview.projectId;
-  for (const [tileId, entry] of Object.entries(optimisticSource)) {
-    if (isPendingTileActive(entry, profile)) {
-      activeOptimistic[tileId] = entry;
-    } else {
-      pendingChanged = true;
-    }
-  }
-  if (pendingChanged) {
-    setPendingState({
-      projectId: overview.projectId,
-      entries: activeOptimistic,
-    });
-  }
-  const activePendingTiles: Record<string, PendingTileFix> = {
-    ...parsePersistedPendingTiles(persistedRaw, profile),
-    ...activeOptimistic,
-  };
   const [sent, setSent] = useState<{
     text: string;
     /** Cuso's last message when it was sent; a new one is his answer. */
@@ -549,26 +408,6 @@ export function BrandStep({
     !stale &&
     overview.botStatus === "RUNNING" &&
     overview.work?.kind !== "strategy";
-
-  function recordPendingTile(
-    tileId: string,
-    targetSection: BrandSectionKey,
-    note: string,
-  ) {
-    const existing = profile[targetSection]?.fix;
-    const next: Record<string, PendingTileFix> = {
-      ...activePendingTiles,
-      [tileId]: {
-        section: targetSection,
-        note,
-        priorAt: existing?.at ?? null,
-        priorNote: existing?.note ?? null,
-        priorFixed: existing?.fixed ?? null,
-      },
-    };
-    setPendingState({ projectId: overview.projectId, entries: next });
-    writePendingTiles(overview.projectId, next);
-  }
 
   function hasPendingTileFix(tileId: string): boolean {
     return Boolean(activePendingTiles[tileId]);
