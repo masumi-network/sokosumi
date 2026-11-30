@@ -5709,6 +5709,13 @@ export type DriveFileTranscript = {
     pathname: string;
 };
 
+export type DriveImageTable = {
+    /**
+     * The table's rows, its column names first; every row as wide
+     */
+    rows: Array<Array<string>>;
+};
+
 export type RenameDriveFileRequest = {
     /**
      * Current blob pathname
@@ -49013,6 +49020,140 @@ export type PostDriveFilesTranscriptResponses = {
 };
 
 export type PostDriveFilesTranscriptResponse = PostDriveFilesTranscriptResponses[keyof PostDriveFilesTranscriptResponses];
+
+export type PostDriveFilesImageTableData = {
+    body: {
+        pathname: string;
+    };
+    headers?: {
+        /**
+         * Optional organization slug to set the organization context.
+         */
+        'X-Organization-Slug'?: string;
+        /**
+         * Optional workspace user id when authenticating as a coworker. Selects which user workspace the request runs in for user-scoped operations. Must be set if X-Context-Organization-Id is present. Only documented on operations that accept coworker context auth.
+         */
+        'X-Context-User-Id'?: string;
+        /**
+         * Optional workspace organization id when authenticating as a coworker. Requires X-Context-User-Id; the user must be a member of this organization. Only documented on operations that accept coworker context auth.
+         */
+        'X-Context-Organization-Id'?: string;
+    };
+    path?: never;
+    query?: never;
+    url: '/drive/files/image-table';
+};
+
+export type PostDriveFilesImageTableErrors = {
+    /**
+     * Bad Request
+     */
+    400: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Forbidden
+     */
+    403: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Not Found - the image is gone
+     */
+    404: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Payload Too Large - the image is too large
+     */
+    413: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Unprocessable Entity - not a readable image (`not_image`) or no table in it (`no_table`)
+     */
+    422: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type PostDriveFilesImageTableError = PostDriveFilesImageTableErrors[keyof PostDriveFilesImageTableErrors];
+
+export type PostDriveFilesImageTableResponses = {
+    /**
+     * The table read from the image
+     */
+    200: {
+        data: DriveImageTable;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            pagination?: PaginationMetadata;
+        };
+    };
+};
+
+export type PostDriveFilesImageTableResponse = PostDriveFilesImageTableResponses[keyof PostDriveFilesImageTableResponses];
 
 export type PatchDriveFilesRenameData = {
     body: RenameDriveFileRequest;

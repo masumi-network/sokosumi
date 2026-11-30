@@ -1878,6 +1878,12 @@ export const MCP_TOOLS: readonly McpTool[] = [
       "Get the transcript saved beside a Drive recording (`pathname` from drive_files): its id, name and pathname. 404 when it has none; read the text with drive_get.",
   },
   {
+    name: "drive_image_table",
+    operation: "POST /drive/files/image-table",
+    description:
+      "Read the table or list in a Drive image (`body.pathname` from drive_files; JPEG, PNG or WebP up to 10 MB) as rows of cells, column names first. Saves nothing; create a Table with the rows after checking them.",
+  },
+  {
     name: "drive_transcribe",
     operation: "POST /drive/files/transcript",
     description:

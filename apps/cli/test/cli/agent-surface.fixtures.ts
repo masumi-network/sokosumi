@@ -2300,6 +2300,15 @@ export const CLI_SURFACE_FIXTURES: Record<string, CliSurfaceFixture> = {
       "pathname=drive/users/u/call.m4a",
     ],
   },
+  "POST /drive/files/image-table": {
+    argv: [
+      ...API,
+      "drive",
+      "image-table",
+      "--input-json",
+      '{"pathname":"drive/users/u/menu.jpg"}',
+    ],
+  },
   "POST /drive/files/transcript": {
     argv: [
       ...API,

@@ -355,6 +355,11 @@ export {
 export { readImageDimensionsFromBytes } from "./image-dimensions.js";
 export { sniffImageMimeFromBytes } from "./image-mime.js";
 export {
+  isTableImage,
+  TABLE_IMAGE_CONTENT_TYPES,
+  TABLE_IMAGE_MAX_BYTES,
+} from "./image-table.js";
+export {
   normalizeOrganizationLogo,
   resolveIpfsOrHttpUrl,
   sanitizeOrganizationLogoForApi,

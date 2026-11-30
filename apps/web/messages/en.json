@@ -12467,7 +12467,14 @@
       },
       "rowCount": "{count, plural, one {# row} other {# rows}}",
       "columns": "Columns",
-      "examples": "Examples"
+      "examples": "Examples",
+      "makeTable": "Make table from photo",
+      "readingImage": "Reading the table in the photo…",
+      "imageNoTable": "No table or list was found in this photo.",
+      "imageTooLarge": "Photos up to 10 MB can be read.",
+      "imageFailed": "The photo could not be read. Try again.",
+      "photoRows": "Rows from the photo",
+      "photoCheck": "Read from a photo: check every value before you create the table. You can edit cells afterwards."
     },
     "ProjectScope": {
       "clearSearch": "Clear search",

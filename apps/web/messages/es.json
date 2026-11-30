@@ -12467,7 +12467,14 @@
       },
       "rowCount": "{count, plural, one {# fila} other {# filas}}",
       "columns": "Columnas",
-      "examples": "Ejemplos"
+      "examples": "Ejemplos",
+      "makeTable": "Crear tabla desde la foto",
+      "readingImage": "Leyendo la tabla de la foto…",
+      "imageNoTable": "No se encontró ninguna tabla ni lista en esta foto.",
+      "imageTooLarge": "Se pueden leer fotos de hasta 10 MB.",
+      "imageFailed": "No se pudo leer la foto. Inténtalo de nuevo.",
+      "photoRows": "Filas de la foto",
+      "photoCheck": "Leído de una foto: revisa cada valor antes de crear la tabla. Después puedes editar las celdas."
     },
     "ProjectScope": {
       "clearSearch": "Borrar búsqueda",

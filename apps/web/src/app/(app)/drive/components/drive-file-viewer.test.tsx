@@ -97,6 +97,33 @@ describe("DriveFileViewer", () => {
     ).toBeVisible();
   });
 
+  it.each([
+    ["Price list.jpg", "image/jpeg", true],
+    ["Menu.webp", "image/webp", true],
+    ["logo.svg", "image/svg+xml", false],
+  ])(
+    "offers Make table on a photo Core can read (%s)",
+    (name, type, offered) => {
+      render(
+        <DriveFileViewer
+          file={{
+            id: "res-1",
+            displayName: name,
+            mimeType: type,
+            pathname: `drive/users/u/${name}`,
+          }}
+          store={store}
+          onClose={noop}
+        />,
+      );
+      const button = screen.queryByRole("button", {
+        name: `openAsTable:${name}`,
+      });
+      if (!offered) return expect(button).toBeNull();
+      expect(button).toHaveAttribute("data-kind", "image");
+    },
+  );
+
   it("opens a PDF and a text file in the document viewer", () => {
     const { unmount } = open("report.pdf", "application/pdf");
     expect(screen.getByTestId("document-viewer").dataset.kind).toBe("pdf");

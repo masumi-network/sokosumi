@@ -12467,7 +12467,14 @@
       },
       "rowCount": "{count, plural, one {# Zeile} other {# Zeilen}}",
       "columns": "Spalten",
-      "examples": "Beispiele"
+      "examples": "Beispiele",
+      "makeTable": "Tabelle aus Foto erstellen",
+      "readingImage": "Tabelle im Foto wird gelesen…",
+      "imageNoTable": "In diesem Foto wurde keine Tabelle oder Liste gefunden.",
+      "imageTooLarge": "Fotos bis 10 MB können gelesen werden.",
+      "imageFailed": "Das Foto konnte nicht gelesen werden. Versuche es erneut.",
+      "photoRows": "Zeilen aus dem Foto",
+      "photoCheck": "Aus einem Foto gelesen: Prüfe jeden Wert, bevor du die Tabelle erstellst. Zellen kannst du danach bearbeiten."
     },
     "ProjectScope": {
       "clearSearch": "Suche löschen",

@@ -1,6 +1,6 @@
 "use client";
 
-import { getExtensionFromUrl } from "@sokosumi/utils";
+import { getExtensionFromUrl, isTableImage } from "@sokosumi/utils";
 import { Download, ExternalLink, XIcon } from "lucide-react";
 import Link from "next/link";
 import { useTranslations } from "next-intl";
@@ -124,13 +124,26 @@ export function DriveFileViewer({
         }}
         actions={
           file.pathname ? (
-            <CropForSocial
-              pathname={file.pathname}
-              name={file.displayName}
-              mimeType={file.mimeType}
-              sizeBytes={file.sizeBytes ?? null}
-              store={store}
-            />
+            <>
+              {isTableImage(file.mimeType, file.displayName) && (
+                <TableCreateDialog
+                  workspaceId={store.organizationId ?? null}
+                  sourceFile={{
+                    url,
+                    name: file.displayName,
+                    kind: "image",
+                    pathname: file.pathname,
+                  }}
+                />
+              )}
+              <CropForSocial
+                pathname={file.pathname}
+                name={file.displayName}
+                mimeType={file.mimeType}
+                sizeBytes={file.sizeBytes ?? null}
+                store={store}
+              />
+            </>
           ) : null
         }
       />
