@@ -419,11 +419,176 @@ export interface RecoverableCall {
   input: unknown;
 }
 
+const POST_LIFECYCLE_CAPABILITIES = new Set([
+  "schedule_social_post",
+  "publish_social_post",
+  "cancel_social_post",
+]);
+
+const UPDATE_SOCIAL_POST_META_KEYS = new Set([
+  "projectId",
+  "postId",
+  "revision",
+]);
+
+const REQUEST_SCOPED_RECOVERY_CAPABILITIES = new Set([
+  "write_strategy",
+  "write_month_pieces",
+]);
+
+const COPY_STOP_WORDS = new Set([
+  "the",
+  "and",
+  "for",
+  "with",
+  "that",
+  "this",
+  "from",
+  "your",
+  "our",
+  "you",
+  "are",
+  "was",
+  "have",
+  "will",
+]);
+
+function nonEmptyString(value: unknown): string | null {
+  if (typeof value !== "string") return null;
+  const trimmed = value.trim();
+  return trimmed.length > 0 ? trimmed : null;
+}
+
+function socialPostTargetId(call: RecoverableCall): string | null {
+  if (isPlainObject(call.input)) {
+    const fromInput = nonEmptyString(call.input.postId);
+    if (fromInput) return fromInput;
+  }
+  return nonEmptyString(call.targetId);
+}
+
+function copyTokens(value: unknown): Set<string> {
+  if (typeof value !== "string") return new Set();
+  const tokens = value
+    .toLowerCase()
+    .match(/[\p{L}\p{N}]+/gu)
+    ?.filter((token) => token.length >= 3 && !COPY_STOP_WORDS.has(token));
+  return new Set(tokens ?? []);
+}
+
+function similarPostText(earlier: unknown, later: unknown): boolean {
+  const earlierNorm = normalizeMessageText(earlier);
+  const laterNorm = normalizeMessageText(later);
+  if (earlierNorm !== null && earlierNorm === laterNorm) return true;
+  const a = copyTokens(earlier);
+  const b = copyTokens(later);
+  if (a.size === 0 && b.size === 0) return true;
+  if (a.size === 0 || b.size === 0) return false;
+  let shared = 0;
+  for (const token of a) {
+    if (b.has(token)) shared += 1;
+  }
+  const minSize = Math.min(a.size, b.size);
+  return shared >= Math.min(2, minSize) && shared / minSize >= 0.25;
+}
+
+/**
+ * Target- and field-aware retry matching for social post and strategy writes
+ * whose retry fixes a rejected argument (for example a bad `scheduledAt`,
+ * over-limit `text`, missing account pick, or refined strategy brief) without
+ * masking distinct edits on the same post or distinct accounts/posts.
+ */
+function sameSocialOrStrategyRetry(
+  earlier: RecoverableCall,
+  later: RecoverableCall,
+): boolean {
+  const { capability } = earlier;
+  if (REQUEST_SCOPED_RECOVERY_CAPABILITIES.has(capability)) {
+    return true;
+  }
+  if (POST_LIFECYCLE_CAPABILITIES.has(capability)) {
+    const earlierId = socialPostTargetId(earlier);
+    const laterId = socialPostTargetId(later);
+    return earlierId !== null && earlierId === laterId;
+  }
+  if (capability === "update_social_post") {
+    if (!isPlainObject(earlier.input) || !isPlainObject(later.input)) {
+      return false;
+    }
+    const earlierId = socialPostTargetId(earlier);
+    const laterId = socialPostTargetId(later);
+    if (earlierId === null || earlierId !== laterId) return false;
+    const earlierInput = earlier.input;
+    const laterInput = later.input;
+    const earlierFields = Object.entries(earlierInput)
+      .filter(
+        ([key, value]) =>
+          !UPDATE_SOCIAL_POST_META_KEYS.has(key) && value !== undefined,
+      )
+      .map(([key]) => key);
+    const laterHasMutation = Object.entries(laterInput).some(
+      ([key, value]) =>
+        !UPDATE_SOCIAL_POST_META_KEYS.has(key) && value !== undefined,
+    );
+    return (
+      laterHasMutation &&
+      earlierFields.every((key) => laterInput[key] !== undefined)
+    );
+  }
+  if (capability === "create_social_post") {
+    if (!isPlainObject(earlier.input) || !isPlainObject(later.input)) {
+      return false;
+    }
+    const earlierInput = earlier.input;
+    const laterInput = later.input;
+    const earlierProject = nonEmptyString(earlierInput.projectId);
+    const laterProject = nonEmptyString(laterInput.projectId);
+    if (earlierProject && laterProject && earlierProject !== laterProject) {
+      return false;
+    }
+    const earlierConn = nonEmptyString(earlierInput.socialConnectionId);
+    const laterConn = nonEmptyString(laterInput.socialConnectionId);
+    const answeredAccountQuestion =
+      nonEmptyString(laterInput.accountQuestionId) !== null;
+    if (
+      earlierConn !== null &&
+      laterConn !== null &&
+      earlierConn !== laterConn &&
+      !answeredAccountQuestion
+    ) {
+      return false;
+    }
+    const suppliedMissingAccount = earlierConn === null && laterConn !== null;
+    const earlierAt = nonEmptyString(earlierInput.scheduledAt);
+    const laterAt = nonEmptyString(laterInput.scheduledAt);
+    const sameScheduledAt =
+      earlierAt !== null && laterAt !== null && earlierAt === laterAt;
+    const conflictingScheduledAt =
+      earlierAt !== null && laterAt !== null && earlierAt !== laterAt;
+    const sameText =
+      normalizeMessageText(earlierInput.text) !== null &&
+      normalizeMessageText(earlierInput.text) ===
+        normalizeMessageText(laterInput.text);
+    if (sameText) return true;
+    if (
+      (suppliedMissingAccount || answeredAccountQuestion) &&
+      !conflictingScheduledAt
+    ) {
+      return true;
+    }
+    return (
+      sameScheduledAt || similarPostText(earlierInput.text, laterInput.text)
+    );
+  }
+  return false;
+}
+
 /**
  * Whether `later` asked for `earlier`'s effect again: the same tool,
- * afterwards, with input that covers the earlier call's, or a retry of the
- * same message. The same target alone is not enough: an edit of a post's
- * thread is not its failed caption edit.
+ * afterwards, with input that covers the earlier call's, a retry of the
+ * same message, or a target- and field-aware retry of the same social/strategy
+ * write. The same target alone is not enough: an edit of a post's thread is
+ * not its failed caption edit.
  */
 export function sameEffect(
   earlier: RecoverableCall,
@@ -433,7 +598,8 @@ export function sameEffect(
     later.capability === earlier.capability &&
     later.createdAt > earlier.createdAt &&
     (inputCovers(later.input, earlier.input, earlier.capability) ||
-      sameMessageRetry(later.input, earlier.input, earlier.capability))
+      sameMessageRetry(later.input, earlier.input, earlier.capability) ||
+      sameSocialOrStrategyRetry(earlier, later))
   );
 }
 

@@ -14,6 +14,7 @@ const mocks = vi.hoisted(() => ({
   findManyWatches: vi.fn(),
   findChildTurn: vi.fn(),
   findManyChildTurns: vi.fn(),
+  findManyProjectImageJobs: vi.fn(),
   resolveVersion: vi.fn(),
   resolveRequestId: vi.fn(),
   readRequestPlan: vi.fn(),
@@ -49,7 +50,7 @@ vi.mock("@/lib/db/prisma", () => ({
       findMany: mocks.findManyWatches,
     },
     projectImageJob: {
-      findUnique: vi.fn().mockResolvedValue(null),
+      findMany: mocks.findManyProjectImageJobs,
     },
   },
 }));
@@ -80,7 +81,9 @@ vi.mock("@/lib/soko-bot/turn-loop", async (importOriginal) => {
   };
 });
 
-const { evaluateTurnDoneCheck } = await import("./done-check");
+const { evaluateTurnDoneCheck, hasOwnChangeClaim } = await import(
+  "./done-check"
+);
 
 function baseTurn(overrides: Record<string, unknown> = {}) {
   return {
@@ -110,6 +113,7 @@ describe("evaluateTurnDoneCheck with completionDecider (E3)", () => {
     mocks.findChildTurn.mockResolvedValue(null);
     mocks.findToolCalls.mockResolvedValue([]);
     mocks.findFirstToolCall.mockResolvedValue(null);
+    mocks.findManyProjectImageJobs.mockResolvedValue([]);
     mocks.countPendingDecisions.mockResolvedValue(0);
     mocks.findFirstPendingDecision.mockResolvedValue(null);
     mocks.findFirstRuntimeEvent.mockResolvedValue(null);
@@ -1030,5 +1034,604 @@ describe("evaluateTurnDoneCheck with completionDecider (E3)", () => {
     expect(mocks.readRequestPlan).not.toHaveBeenCalled();
     expect(mocks.evaluateWithJev).toHaveBeenCalledTimes(1);
     expect(mocks.appendUnless).not.toHaveBeenCalled();
+  });
+});
+
+describe("receiptsDisagree and done-check hardening (P1/P2)", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mocks.findManyChildTurns.mockResolvedValue([]);
+    mocks.findManyDelegations.mockResolvedValue([]);
+    mocks.findManyWatches.mockResolvedValue([]);
+    mocks.findDelegation.mockResolvedValue(null);
+    mocks.findWatch.mockResolvedValue(null);
+    mocks.findChildTurn.mockResolvedValue(null);
+    mocks.findToolCalls.mockResolvedValue([]);
+    mocks.findFirstToolCall.mockResolvedValue(null);
+    mocks.findManyProjectImageJobs.mockResolvedValue([]);
+    mocks.countPendingDecisions.mockResolvedValue(0);
+    mocks.findFirstPendingDecision.mockResolvedValue(null);
+    mocks.findFirstRuntimeEvent.mockResolvedValue(null);
+    mocks.resolveRequestId.mockResolvedValue("turn-1");
+    mocks.readRequestPlan.mockResolvedValue({
+      requestId: "turn-1",
+      revision: 1,
+      steps: [{ id: "s1", step: "Schedule post", status: "done" }],
+    });
+    mocks.append.mockResolvedValue(undefined);
+    mocks.appendUnless.mockResolvedValue(true);
+    mocks.findTurn.mockResolvedValue(baseTurn());
+    mocks.resolveVersion.mockResolvedValue({ planLoop: true });
+  });
+
+  it("queries all request change calls without a rev-1 createdAt cutoff (pre-rev1 succeeded, FAILED, and UNKNOWN writes)", async () => {
+    const preRev1 = new Date("2026-11-30T09:59:00.000Z");
+
+    // 1) Pre-rev1 succeeded write: never false-bounces or prompts a duplicate write.
+    mocks.findToolCalls.mockResolvedValueOnce([
+      {
+        capability: "schedule_social_post",
+        status: "COMPLETED",
+        disposition: "APPLIED",
+        targetId: "post-pre-ok",
+        result: { id: "post-pre-ok" },
+        input: { postId: "post-pre-ok", scheduledAt: "2026-12-01T09:00:00Z" },
+        createdAt: preRev1,
+      },
+    ]);
+    await expect(
+      evaluateTurnDoneCheck({
+        turnId: "turn-1",
+        sessionId: "sess-1",
+        draft: "I scheduled the post for Monday.",
+      }),
+    ).resolves.toBeNull();
+    expect(mocks.findFirstToolCall).not.toHaveBeenCalled();
+    expect(mocks.findToolCalls).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.not.objectContaining({ createdAt: expect.anything() }),
+      }),
+    );
+
+    // 2) Pre-rev1 FAILED write: caught even when it happened before update_plan(rev 1).
+    mocks.findToolCalls.mockResolvedValueOnce([
+      {
+        capability: "schedule_social_post",
+        status: "FAILED",
+        disposition: "REJECTED",
+        targetId: "post-pre-fail",
+        result: null,
+        input: { postId: "post-pre-fail", scheduledAt: "2026-12-01T09:00:00Z" },
+        createdAt: preRev1,
+      },
+    ]);
+    const failedPrompt = await evaluateTurnDoneCheck({
+      turnId: "turn-1",
+      sessionId: "sess-1",
+      draft: "All done.",
+    });
+    expect(failedPrompt).toContain(
+      "schedule_social_post (id post-pre-fail): did not happen",
+    );
+    expect(mocks.findFirstToolCall).not.toHaveBeenCalled();
+
+    // 3) Pre-rev1 UNKNOWN write: triggers read-back ("never repeat it blind"), never "make it now".
+    mocks.findToolCalls.mockResolvedValueOnce([
+      {
+        capability: "publish_social_post",
+        status: "PENDING",
+        disposition: "UNKNOWN",
+        targetId: "post-pre-unk",
+        result: null,
+        input: { postId: "post-pre-unk" },
+        createdAt: preRev1,
+      },
+    ]);
+    const unknownPrompt = await evaluateTurnDoneCheck({
+      turnId: "turn-1",
+      sessionId: "sess-1",
+      draft: "I published the post.",
+    });
+    expect(unknownPrompt).toContain(
+      "publish_social_post (id post-pre-unk): Core could not confirm whether it happened",
+    );
+    expect(unknownPrompt).toContain("never repeat it blind");
+    expect(unknownPrompt).not.toContain("Core has no record of any change");
+    expect(mocks.findFirstToolCall).not.toHaveBeenCalled();
+  });
+
+  it("includes non-changeTools external effects (investor_warm_paths research:true) in receiptsDisagree while ignoring read-only calls", async () => {
+    const at = new Date("2026-11-30T10:00:00.000Z");
+    const contact1 = "019a1111-2222-7333-8444-555566667701";
+    const contact2 = "019a1111-2222-7333-8444-555566667702";
+    const contact3 = "019a1111-2222-7333-8444-555566667703";
+    mocks.findToolCalls.mockResolvedValueOnce([
+      {
+        capability: "investor_warm_paths",
+        status: "COMPLETED",
+        disposition: "APPLIED",
+        targetId: contact1,
+        result: { researched: true },
+        input: { contactId: contact1, research: true },
+        createdAt: at,
+      },
+    ]);
+    await expect(
+      evaluateTurnDoneCheck({
+        turnId: "turn-1",
+        sessionId: "sess-1",
+        draft: "I updated the investor portfolio research.",
+      }),
+    ).resolves.toBeNull();
+
+    // Unconfirmed external effect outside changeTools is caught.
+    mocks.findToolCalls.mockResolvedValueOnce([
+      {
+        capability: "investor_warm_paths",
+        status: "FAILED",
+        disposition: "UNKNOWN",
+        targetId: null,
+        result: null,
+        input: { contactId: contact2, research: true },
+        createdAt: at,
+      },
+    ]);
+    const prompt = await evaluateTurnDoneCheck({
+      turnId: "turn-1",
+      sessionId: "sess-1",
+      draft: "Done.",
+    });
+    expect(prompt).toContain(
+      "investor_warm_paths: Core could not confirm whether it happened",
+    );
+    expect(prompt).toContain("never repeat it blind");
+
+    // Read-only investor_warm_paths (research: false) does not count as a write receipt.
+    mocks.findToolCalls.mockResolvedValueOnce([
+      {
+        capability: "investor_warm_paths",
+        status: "COMPLETED",
+        disposition: null,
+        targetId: null,
+        result: { paths: [] },
+        input: { contactId: contact3, research: false },
+        createdAt: at,
+      },
+    ]);
+    const unbacked = await evaluateTurnDoneCheck({
+      turnId: "turn-1",
+      sessionId: "sess-1",
+      draft: "I created the task.",
+    });
+    expect(unbacked).toContain(
+      "Core has no record of any change in this request",
+    );
+  });
+
+  it("keeps createdAt > revision cutoff on open-step savedNote queries", async () => {
+    const revAt = new Date("2026-11-30T10:00:00.000Z");
+    mocks.readRequestPlan.mockResolvedValue({
+      requestId: "turn-1",
+      revision: 2,
+      steps: [{ id: "s1", step: "Upload notes.md", status: "pending" }],
+    });
+    mocks.findFirstToolCall.mockResolvedValueOnce({ createdAt: revAt });
+    mocks.findToolCalls.mockResolvedValueOnce([]);
+
+    const prompt = await evaluateTurnDoneCheck({
+      turnId: "turn-1",
+      sessionId: "sess-1",
+      draft: "Working on it.",
+    });
+
+    expect(prompt).toContain("- s1 [pending] Upload notes.md");
+    expect(mocks.findFirstToolCall).toHaveBeenCalledTimes(1);
+    expect(mocks.findToolCalls).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({ createdAt: { gt: revAt } }),
+      }),
+    );
+  });
+
+  it("handles ReDoS unmatched quote/backtick stress linearly and strips blockquotes, code spans, conditional prefixes, and generic delivery verbs", () => {
+    const huge =
+      "“".repeat(50_000) +
+      "`".repeat(50_000) +
+      "«".repeat(50_000) +
+      "„".repeat(50_000) +
+      " summary ready.";
+    const start = performance.now();
+    expect(hasOwnChangeClaim(huge)).toBe(false);
+    expect(performance.now() - start).toBeLessThan(500);
+
+    // Blockquotes, fenced code blocks, inline code spans, and quotes are ignored.
+    expect(hasOwnChangeClaim("> I scheduled both posts for Monday.")).toBe(
+      false,
+    );
+    expect(
+      hasOwnChangeClaim("```\nI scheduled both posts for Monday.\n```"),
+    ).toBe(false);
+    expect(
+      hasOwnChangeClaim("Example snippet: `I scheduled both posts`."),
+    ).toBe(false);
+    expect(
+      hasOwnChangeClaim("Example snippet: ``I scheduled both posts``."),
+    ).toBe(false);
+    expect(hasOwnChangeClaim('The email says "I scheduled the meeting."')).toBe(
+      false,
+    );
+    expect(
+      hasOwnChangeClaim("> Quoted line\nI scheduled both posts for Monday."),
+    ).toBe(true);
+
+    // Conditional prefixes do not trigger false bounces.
+    expect(
+      hasOwnChangeClaim("If I scheduled it for Monday, it would overlap."),
+    ).toBe(false);
+    expect(
+      hasOwnChangeClaim(
+        "Unless we've uploaded the deck already, we should check first.",
+      ),
+    ).toBe(false);
+    expect(
+      hasOwnChangeClaim("Suppose I created a task for this — would that help?"),
+    ).toBe(false);
+    expect(
+      hasOwnChangeClaim("If you prefer Monday, I scheduled both posts."),
+    ).toBe(true);
+
+    // Generic chat-delivery verbs without a tool artifact do not false-bounce,
+    // while real tool-artifact claims still trigger.
+    expect(hasOwnChangeClaim("I prepared a summary below.")).toBe(false);
+    expect(hasOwnChangeClaim("We made a quick comparison for you.")).toBe(
+      false,
+    );
+    expect(hasOwnChangeClaim("I started by checking the metrics.")).toBe(false);
+    expect(hasOwnChangeClaim("I prepared the newsletter issue.")).toBe(true);
+    expect(hasOwnChangeClaim("I made a new image.")).toBe(true);
+    expect(hasOwnChangeClaim("I started the ad campaign.")).toBe(true);
+  });
+
+  it("clears valid fixed-argument retries while preserving distinct field failures and UNKNOWN calls", async () => {
+    const t1 = new Date("2026-11-30T10:00:00.000Z");
+    const t2 = new Date("2026-11-30T10:01:00.000Z");
+
+    // 1) schedule_social_post fixed scheduledAt on same postId clears.
+    mocks.findToolCalls.mockResolvedValueOnce([
+      {
+        capability: "schedule_social_post",
+        status: "FAILED",
+        disposition: "REJECTED",
+        targetId: null,
+        result: null,
+        input: {
+          postId: "post-1",
+          revision: 1,
+          scheduledAt: "2025-01-01T00:00:00Z",
+        },
+        createdAt: t1,
+      },
+      {
+        capability: "schedule_social_post",
+        status: "COMPLETED",
+        disposition: "APPLIED",
+        targetId: "post-1",
+        result: { id: "post-1" },
+        input: {
+          postId: "post-1",
+          revision: 2,
+          scheduledAt: "2026-12-01T09:00:00Z",
+        },
+        createdAt: t2,
+      },
+    ]);
+    await expect(
+      evaluateTurnDoneCheck({
+        turnId: "turn-1",
+        sessionId: "sess-1",
+        draft: "I scheduled the post for December 1.",
+      }),
+    ).resolves.toBeNull();
+
+    // 2) update_social_post shortened text on same postId clears.
+    mocks.findToolCalls.mockResolvedValueOnce([
+      {
+        capability: "update_social_post",
+        status: "FAILED",
+        disposition: "REJECTED",
+        targetId: "post-1",
+        result: null,
+        input: { postId: "post-1", revision: 1, text: "A".repeat(320) },
+        createdAt: t1,
+      },
+      {
+        capability: "update_social_post",
+        status: "COMPLETED",
+        disposition: "APPLIED",
+        targetId: "post-1",
+        result: { id: "post-1" },
+        input: { postId: "post-1", revision: 2, text: "Short caption" },
+        createdAt: t2,
+      },
+    ]);
+    await expect(
+      evaluateTurnDoneCheck({
+        turnId: "turn-1",
+        sessionId: "sess-1",
+        draft: "I updated the post caption.",
+      }),
+    ).resolves.toBeNull();
+
+    // 3) update_social_post distinct field edit (threadParts vs failed text) does NOT mask.
+    mocks.findToolCalls.mockResolvedValueOnce([
+      {
+        capability: "update_social_post",
+        status: "FAILED",
+        disposition: "REJECTED",
+        targetId: "post-1",
+        result: null,
+        input: { postId: "post-1", revision: 1, text: "Replacement caption" },
+        createdAt: t1,
+      },
+      {
+        capability: "update_social_post",
+        status: "COMPLETED",
+        disposition: "APPLIED",
+        targetId: "post-1",
+        result: { id: "post-1" },
+        input: { postId: "post-1", revision: 1, threadParts: [] },
+        createdAt: t2,
+      },
+    ]);
+    const unmasked = await evaluateTurnDoneCheck({
+      turnId: "turn-1",
+      sessionId: "sess-1",
+      draft: "Updated.",
+    });
+    expect(unmasked).toContain(
+      "update_social_post (id post-1): did not happen",
+    );
+
+    // 4) write_strategy refined change after { written: false } and write_month_pieces after { written: 0 } clear.
+    mocks.findToolCalls.mockResolvedValueOnce([
+      {
+        capability: "write_strategy",
+        status: "COMPLETED",
+        disposition: null,
+        targetId: null,
+        result: { written: false },
+        input: { change: "Update week 1" },
+        createdAt: t1,
+      },
+      {
+        capability: "write_strategy",
+        status: "COMPLETED",
+        disposition: null,
+        targetId: null,
+        result: { written: true, versionId: "ver-2" },
+        input: { change: "Update week 1 LinkedIn and X posts for new pricing" },
+        createdAt: t2,
+      },
+      {
+        capability: "write_month_pieces",
+        status: "COMPLETED",
+        disposition: null,
+        targetId: null,
+        result: { written: 0 },
+        input: {},
+        createdAt: t1,
+      },
+      {
+        capability: "write_month_pieces",
+        status: "COMPLETED",
+        disposition: null,
+        targetId: null,
+        result: { written: 4 },
+        input: {},
+        createdAt: t2,
+      },
+    ]);
+    await expect(
+      evaluateTurnDoneCheck({
+        turnId: "turn-1",
+        sessionId: "sess-1",
+        draft: "I updated the strategy and wrote the pieces.",
+      }),
+    ).resolves.toBeNull();
+
+    // 5) UNKNOWN (unconfirmed) call is NEVER silently cleared by a later done call on the same target.
+    mocks.findToolCalls.mockResolvedValueOnce([
+      {
+        capability: "publish_social_post",
+        status: "COMPLETED",
+        disposition: "UNKNOWN",
+        targetId: "post-unk",
+        result: null,
+        input: { postId: "post-unk", revision: 1 },
+        createdAt: t1,
+      },
+      {
+        capability: "publish_social_post",
+        status: "COMPLETED",
+        disposition: "APPLIED",
+        targetId: "post-unk",
+        result: { id: "post-unk" },
+        input: { postId: "post-unk", revision: 1 },
+        createdAt: t2,
+      },
+    ]);
+    const unknownPrompt = await evaluateTurnDoneCheck({
+      turnId: "turn-1",
+      sessionId: "sess-1",
+      draft: "I published the post.",
+    });
+    expect(unknownPrompt).toContain(
+      "publish_social_post (id post-unk): Core could not confirm whether it happened",
+    );
+    expect(unknownPrompt).toContain("never repeat it blind");
+  });
+
+  it("checks receiptsDisagree on done+skipped plans and never bounces when capabilityNames is empty", async () => {
+    mocks.readRequestPlan.mockResolvedValue({
+      requestId: "turn-1",
+      revision: 2,
+      steps: [
+        { id: "s1", step: "Schedule post", status: "done" },
+        {
+          id: "s2",
+          step: "Generate graphic",
+          status: "skipped",
+          reason: "Owner asked for text only",
+        },
+      ],
+    });
+    mocks.findToolCalls.mockResolvedValueOnce([]);
+
+    // Done + skipped plan with unbacked write claim still bounces.
+    const bounced = await evaluateTurnDoneCheck({
+      turnId: "turn-1",
+      sessionId: "sess-1",
+      draft: "I scheduled the post for Monday.",
+    });
+    expect(bounced).toContain(
+      "Core has no record of any change in this request",
+    );
+
+    // All-skipped plan (zero done steps) does not bounce.
+    mocks.readRequestPlan.mockResolvedValueOnce({
+      requestId: "turn-1",
+      revision: 2,
+      steps: [
+        {
+          id: "s1",
+          step: "Schedule post",
+          status: "skipped",
+          reason: "Not needed",
+        },
+      ],
+    });
+    await expect(
+      evaluateTurnDoneCheck({
+        turnId: "turn-1",
+        sessionId: "sess-1",
+        draft: "I scheduled the post for Monday.",
+      }),
+    ).resolves.toBeNull();
+
+    // Done + blocked plan does not bounce.
+    mocks.readRequestPlan.mockResolvedValueOnce({
+      requestId: "turn-1",
+      revision: 2,
+      steps: [
+        { id: "s1", step: "Draft post", status: "done" },
+        {
+          id: "s2",
+          step: "Schedule post",
+          status: "blocked",
+          blockedOn: "external",
+          reason: "Provider down",
+        },
+      ],
+    });
+    await expect(
+      evaluateTurnDoneCheck({
+        turnId: "turn-1",
+        sessionId: "sess-1",
+        draft: "I scheduled the post for Monday.",
+      }),
+    ).resolves.toBeNull();
+
+    // Empty capabilityNames never bounces in planLoop-only OR planLoop + completionDecider.
+    mocks.appendUnless.mockClear();
+    mocks.findTurn.mockResolvedValue(baseTurn({ capabilityNames: [] }));
+    await expect(
+      evaluateTurnDoneCheck({
+        turnId: "turn-1",
+        sessionId: "sess-1",
+        draft: "I scheduled the post for Monday.",
+      }),
+    ).resolves.toBeNull();
+    expect(mocks.appendUnless).not.toHaveBeenCalled();
+
+    mocks.resolveVersion.mockResolvedValue({
+      planLoop: true,
+      completionDecider: true,
+    });
+    mocks.evaluateWithJev.mockResolvedValue({
+      answers: new Map([
+        [
+          "decision",
+          {
+            type: "choice",
+            choice: "finish",
+            probabilities: { finish: 0.95 },
+          },
+        ],
+      ]),
+      costUsd: 0.00004,
+    });
+    await expect(
+      evaluateTurnDoneCheck({
+        turnId: "turn-1",
+        sessionId: "sess-1",
+        draft: "I scheduled the post for Monday.",
+      }),
+    ).resolves.toBeNull();
+    expect(mocks.appendUnless).not.toHaveBeenCalled();
+  });
+
+  it("batches projectImageJob lookups with a single findMany call across multiple Studio receipts", async () => {
+    const at = new Date("2026-11-30T10:00:00.000Z");
+    mocks.findToolCalls.mockResolvedValueOnce([
+      {
+        capability: "generate_image",
+        status: "COMPLETED",
+        disposition: "APPLIED",
+        targetId: "job-1",
+        result: { id: "job-1" },
+        input: { prompt: "Hero banner" },
+        createdAt: at,
+      },
+      {
+        capability: "generate_image",
+        status: "COMPLETED",
+        disposition: "APPLIED",
+        targetId: "job-2",
+        result: { id: "job-2" },
+        input: { prompt: "Square card" },
+        createdAt: at,
+      },
+      {
+        capability: "generate_video",
+        status: "COMPLETED",
+        disposition: "APPLIED",
+        targetId: "job-3",
+        result: { id: "job-3" },
+        input: { prompt: "Product teaser" },
+        createdAt: at,
+      },
+    ]);
+    mocks.findManyProjectImageJobs.mockResolvedValueOnce([
+      { id: "job-1", status: "SUCCEEDED" },
+      { id: "job-2", status: "SUCCEEDED" },
+      { id: "job-3", status: "RUNNING" },
+    ]);
+
+    const prompt = await evaluateTurnDoneCheck({
+      turnId: "turn-1",
+      sessionId: "sess-1",
+      draft: "All visuals are ready.",
+    });
+
+    expect(mocks.findManyProjectImageJobs).toHaveBeenCalledTimes(1);
+    expect(mocks.findManyProjectImageJobs).toHaveBeenCalledWith({
+      where: { id: { in: ["job-1", "job-2", "job-3"] } },
+      select: { id: true, status: true },
+    });
+    expect(prompt).toContain(
+      "generate_video (id job-3): started, not finished yet",
+    );
+    expect(prompt).not.toContain("job-1");
+    expect(prompt).not.toContain("job-2");
   });
 });
