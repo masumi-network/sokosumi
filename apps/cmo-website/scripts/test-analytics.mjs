@@ -1,9 +1,7 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import { test } from 'node:test';
 import vm from 'node:vm';
-
-const source = readFileSync(new URL('../public/analytics.js', import.meta.url), 'utf8');
+import { test } from 'vitest';
+import source from '../public/analytics.js?raw';
 
 function load({ gtag } = {}) {
   const listeners = {};
