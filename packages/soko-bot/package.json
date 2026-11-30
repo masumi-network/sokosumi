@@ -28,6 +28,7 @@
     "typecheck": "tsc --noEmit",
     "format": "biome format --write .",
     "test": "vitest run",
+    "test:quick": "vitest run --since-last-run",
     "test:ci": "vitest run"
   },
   "dependencies": {
