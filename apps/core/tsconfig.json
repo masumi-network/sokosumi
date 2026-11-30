@@ -9,10 +9,12 @@
     "types": ["node"],
     "jsx": "react-jsx",
     "jsxImportSource": "hono/jsx",
+    "rootDir": "../..",
     "outDir": "./dist",
     "paths": {
       "@/*": ["./src/*"]
     }
   },
+  "include": ["**/*", "../../scripts/network-rehearsal.mts"],
   "exclude": ["node_modules"]
 }

@@ -1,20 +1,29 @@
 // Run via the database workspace's tsx. Uses the same SELECT as Core's list.
-import { LIMITS } from "../apps/core/src/config/constants.ts";
+import { LIMITS } from "../apps/core/src/config/constants.js";
 import {
   type BuildTransactionHistoryParams,
   findTransactionHistoryPage,
   type TransactionHistoryPrismaClient,
-} from "../apps/core/src/lib/credits/history.ts";
+} from "../apps/core/src/lib/credits/history.js";
+import {
+  NETWORK_TO_SHARED_KEYS,
+  SHARED_TO_NETWORK_KEYS,
+} from "../apps/core/src/lib/db/crossing-keys.js";
 import {
   type HistoryGate,
   rehearse,
   reportError,
-} from "../packages/database/scripts/network-rehearsal/runner.ts";
-import { PrismaRaw } from "../packages/database/src/client.ts";
+} from "../packages/database/scripts/network-rehearsal/runner.js";
+import { PrismaRaw } from "../packages/database/src/client.js";
 import {
   configureSqlTables,
   createSqlTables,
-} from "../packages/database/src/sql-tables.ts";
+} from "../packages/database/src/sql-tables.js";
+
+const expectedCrossingKeys = [
+  ...NETWORK_TO_SHARED_KEYS,
+  ...SHARED_TO_NETWORK_KEYS,
+].map(([child, column, parent]) => [child, column, parent] as const);
 
 const historyGate: HistoryGate = async (db) => {
   const { rows: accounts } = await db.query<{
@@ -118,5 +127,5 @@ const historyGate: HistoryGate = async (db) => {
 process.exitCode = await rehearse(
   process.argv.slice(2),
   process.env.NETWORK_REHEARSAL_URL,
-  historyGate,
+  { historyGate, expectedCrossingKeys },
 ).catch(reportError);

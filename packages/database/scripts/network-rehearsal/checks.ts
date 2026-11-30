@@ -1,10 +1,13 @@
+import { randomUUID } from "node:crypto";
 import type { Client } from "pg";
+import { PrismaRaw } from "../../src/client.js";
 import { creditBucketActivatesAtOrBeforeSql } from "../../src/helpers/credit.js";
 import {
   type CatalogObject,
   qualified,
   quote,
   RehearsalError,
+  sqlState,
 } from "./catalog.js";
 
 export interface Check {
@@ -60,27 +63,25 @@ export async function ledger(
   // personalized balance outside Organizations, and the two Organization-owned
   // totals (owned + enterprise). Ownership includes Project buckets. Seat and
   // Project eligibility determine spend scope and do not change ledger ownership.
-  return (
-    await db.query<Evidence>(
-      `
+  const sql = PrismaRaw.sql`
     WITH available AS (
       SELECT cb.id, cb."userId", cb."organizationId", cb."referenceType",
         cb.amount, cb.amount - COALESCE(SUM(cc.amount), 0) AS remaining
-      FROM ${qualified(mainnet, "credit_bucket")} cb
-      LEFT JOIN ${qualified(mainnet, "credit_consumption")} cc ON cc."bucketId" = cb.id
-      WHERE (cb."expiresAt" IS NULL OR cb."expiresAt" > $1)
-        AND ${creditBucketActivatesAtOrBeforeSql(asOf).text}
+      FROM ${PrismaRaw.raw(qualified(mainnet, "credit_bucket"))} cb
+      LEFT JOIN ${PrismaRaw.raw(qualified(mainnet, "credit_consumption"))} cc ON cc."bucketId" = cb.id
+      WHERE (cb."expiresAt" IS NULL OR cb."expiresAt" > ${asOf})
+        AND ${creditBucketActivatesAtOrBeforeSql(asOf)}
       GROUP BY cb.id
     ), wallets AS (
       SELECT 'Personal credit balances' AS name, u.id, 0 AS granted,
         COALESCE(SUM(a.remaining), 0) AS remaining
-      FROM ${qualified(shared, "user")} u LEFT JOIN available a
+      FROM ${PrismaRaw.raw(qualified(shared, "user"))} u LEFT JOIN available a
         ON a."userId" = u.id AND a."organizationId" IS NULL
       GROUP BY u.id
       UNION ALL
       SELECT 'Organization-owned credit balances', o.id, COALESCE(SUM(a.amount), 0),
         COALESCE(SUM(GREATEST(a.remaining, 0)), 0)
-      FROM ${qualified(shared, "organization")} o LEFT JOIN available a
+      FROM ${PrismaRaw.raw(qualified(shared, "organization"))} o LEFT JOIN available a
         ON a."organizationId" = o.id AND a."userId" IS NULL
         AND a."referenceType" IS DISTINCT FROM 'ENTERPRISE_PERIOD'
         AND a."referenceType" IS DISTINCT FROM 'ENTERPRISE_TOP_UP'
@@ -88,7 +89,7 @@ export async function ledger(
       UNION ALL
       SELECT 'Organization enterprise credit balances', o.id, COALESCE(SUM(a.amount), 0),
         COALESCE(SUM(GREATEST(a.remaining, 0)), 0)
-      FROM ${qualified(shared, "organization")} o LEFT JOIN available a
+      FROM ${PrismaRaw.raw(qualified(shared, "organization"))} o LEFT JOIN available a
         ON a."organizationId" = o.id AND a."referenceType" IN ('ENTERPRISE_PERIOD', 'ENTERPRISE_TOP_UP')
       GROUP BY o.id
     ), wallet_kinds(name) AS (
@@ -105,14 +106,16 @@ export async function ledger(
     GROUP BY w.name
     UNION ALL
     SELECT name, count(t.id)::text, md5(COALESCE(SUM(t.amount), 0)::text)
-    FROM ${qualified(mainnet, "Transaction")} t
+    FROM ${PrismaRaw.raw(qualified(mainnet, "Transaction"))} t
     CROSS JOIN LATERAL (VALUES (CASE WHEN t.amount < 0 THEN 'Transaction debits'
       WHEN t.amount > 0 THEN 'Transaction credits' ELSE 'Zero-value transactions' END)) AS v(name)
     GROUP BY name
-    ORDER BY name`,
-      [asOf.toISOString().replace("T", " ").replace("Z", "")],
-    )
-  ).rows;
+    ORDER BY name`;
+  // The ledger timestamps are UTC values in timestamp-without-time-zone columns.
+  const values = sql.values.map((value: unknown) =>
+    value instanceof Date ? value.toISOString().slice(0, -1) : value,
+  );
+  return (await db.query<Evidence>(sql.text, values)).rows;
 }
 
 export async function statusCounts(db: Client, { mainnet, shared }: Layout) {
@@ -178,6 +181,15 @@ export function taskEventTagsGate(db: Client, { shared }: Layout) {
     SELECT count(*) AS preprod_task_events FROM ${qualified(shared, "taskEvent")}
     WHERE network = 'preprod'
   `,
+  );
+}
+
+export function historyJobTagsGate(db: Client, { shared }: Layout) {
+  return zeroGate(
+    db,
+    "History JOB Network tags",
+    `SELECT count(*) AS untagged_jobs FROM ${qualified(shared, "history")}
+     WHERE kind = 'JOB' AND network IS NULL`,
   );
 }
 
@@ -251,4 +263,145 @@ export function nonemptyPreprodGate(db: Client, tables: CatalogObject[]) {
     SELECT (0 + ${counts.length ? counts.join(" + ") : "0"})::text AS nonempty_preprod_tables
   `,
   );
+}
+
+export interface ApplicationRole {
+  name: string;
+  searchPath: string;
+}
+
+export async function applicationRoles(db: Client, names: string[]) {
+  const { rows } = await db.query<{
+    name: string;
+    searchPath: string | null;
+  }>(
+    `SELECT r.rolname AS name,
+        CASE WHEN r.rolname = current_user THEN current_setting('search_path')
+          ELSE coalesce(
+            (SELECT substr(setting, length('search_path=') + 1)
+             FROM pg_catalog.pg_db_role_setting s CROSS JOIN LATERAL unnest(s.setconfig) config(setting)
+             WHERE s.setdatabase IN (0, d.oid) AND s.setrole IN (0, r.oid)
+               AND setting LIKE 'search_path=%'
+             ORDER BY s.setrole DESC, s.setdatabase DESC LIMIT 1),
+            (SELECT setting FROM pg_catalog.pg_settings WHERE name = 'search_path'
+              AND source NOT IN ('user', 'database user', 'client', 'session', 'override'))
+          ) END AS "searchPath"
+     FROM pg_catalog.pg_roles r
+     CROSS JOIN pg_catalog.pg_database d
+     WHERE d.datname = current_database()
+       AND r.rolcanlogin
+       AND (r.rolname = ANY($1) OR (cardinality($1::text[]) = 0 AND r.rolname = current_user))
+     ORDER BY r.rolname`,
+    [names],
+  );
+  if (
+    rows.length !== Math.max(1, names.length) ||
+    rows.some(({ searchPath }) => searchPath === null)
+  ) {
+    throw new RehearsalError(
+      "Could not resolve every application login role and its configured search path.",
+    );
+  }
+  return rows as ApplicationRole[];
+}
+
+export async function writeSmoke(db: Client, roles: ApplicationRole[]) {
+  const checks: Check[] = [];
+  for (const [index, role] of roles.entries()) {
+    for (const schema of ["shared", "mainnet", "preprod"]) {
+      const shared = schema === "shared";
+      const tableName = shared ? "taskEvent" : "Transaction";
+      const table = qualified(schema, tableName);
+      const id = randomUUID();
+      const writes = [
+        [
+          "INSERT",
+          shared
+            ? `INSERT INTO ${table} (id, "taskId", "updatedAt")
+             SELECT $1, id, now() FROM shared.task ORDER BY id LIMIT 1`
+            : `INSERT INTO ${table} (id, amount, "updatedAt") VALUES ($1, 1, now())`,
+        ],
+        [
+          "UPDATE",
+          `UPDATE ${table} SET "updatedAt" = clock_timestamp() WHERE id = $1`,
+        ],
+        ["DELETE", `DELETE FROM ${table} WHERE id = $1`],
+      ] as const;
+      for (const [pathName, path] of [
+        ["login", role.searchPath],
+        ["schema", quote(schema)],
+      ]) {
+        const name = `Trigger write smoke, role ${index + 1}, ${pathName} path, ${schema}.${tableName}`;
+        let step = "Set application role and search path";
+        await db.query("BEGIN");
+        try {
+          await db.query(`SET LOCAL ROLE ${quote(role.name)}`);
+          await db.query(
+            "SELECT pg_catalog.set_config('search_path', $1, true)",
+            [path],
+          );
+          await db.query("SET LOCAL row_security = on");
+          step = "Verify enabled row trigger";
+          const {
+            rows: [trigger],
+          } = await db.query<{ enabled: boolean }>(
+            `SELECT EXISTS (
+               SELECT FROM pg_catalog.pg_trigger
+               WHERE tgrelid = pg_catalog.to_regclass($1) AND tgname = $2
+                 AND (tgtype & 29) = 29 AND tgenabled IN ('O', 'A')
+             ) AND current_setting('session_replication_role') IN ('origin', 'local') AS enabled`,
+            [
+              table,
+              shared ? "history_task_event_sync" : "history_transaction_sync",
+            ],
+          );
+          if (!trigger.enabled) {
+            checks.push({
+              name,
+              pass: false,
+              detail:
+                "NOT CHECKED: The expected INSERT, UPDATE and DELETE trigger is absent or disabled.",
+            });
+            continue;
+          }
+          let remaining = writes.map(([operation]) => operation);
+          try {
+            for (const [operation, sql] of writes) {
+              step = operation;
+              remaining = remaining.slice(1);
+              if ((await db.query(sql, [id])).rowCount !== 1) {
+                throw new RehearsalError(
+                  `NOT CHECKED: ${operation} affected no probe row; shared probes require a visible Task.`,
+                );
+              }
+            }
+            checks.push({
+              name,
+              pass: true,
+              detail:
+                "INSERT, UPDATE and DELETE succeeded and were rolled back.",
+            });
+          } catch (error) {
+            const reason =
+              error instanceof RehearsalError
+                ? error.message
+                : `${step}: ${sqlState(error)}.`;
+            const skipped = remaining.length
+              ? ` NOT CHECKED: ${remaining.join(", ")} need the preceding write to succeed.`
+              : "";
+            checks.push({ name, pass: false, detail: reason + skipped });
+          }
+        } catch (error) {
+          checks.push({
+            name,
+            pass: false,
+            detail: `NOT CHECKED: ${step} ${sqlState(error)}.`,
+          });
+        } finally {
+          await db.query("ROLLBACK");
+        }
+      }
+    }
+  }
+  return checks;
 }

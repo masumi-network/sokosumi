@@ -3,19 +3,32 @@ import type { Client } from "pg";
 import {
   type CatalogObject,
   destination,
+  digest,
   networkEnums,
   networkFunctions,
   networkTables,
   objectKey,
   objectName,
+  publicCatalog,
   qualified,
   quote,
   RehearsalError,
   readCatalog,
+  readSplitCatalog,
   sharedObjects,
   sqlState,
   userSchemas,
 } from "./catalog.js";
+import {
+  historyJobTagsGate,
+  layouts,
+  nonemptyPreprodGate,
+  orphanGate,
+  sokoBotCatchUpGate,
+  taskEventTagsGate,
+  taskPaymentClaimsGate,
+  validatedKeysGate,
+} from "./checks.js";
 
 export type Timing = { name: string; milliseconds: number };
 export type Time = <T>(name: string, run: () => Promise<T>) => Promise<T>;
@@ -60,12 +73,27 @@ function moveObjects(catalog: CatalogObject[]) {
 }
 
 function verifyInventory(catalog: CatalogObject[], reverse = false) {
+  for (const row of catalog) {
+    if (row.kind.startsWith("unsupported ")) {
+      throw new RehearsalError(
+        `Unexpected object ${objectName(row)} (${row.kind}).`,
+      );
+    }
+  }
   const relations = catalog.filter(
     (row) =>
       !row.table &&
       (!row.details.ownedBy || sharedObjects.has(row.name)) &&
       !row.details.extension &&
-      !["enum", "function", "extension"].includes(row.kind) &&
+      ![
+        "enum",
+        "function",
+        "extension",
+        "schema",
+        "schema comment",
+        "default privileges",
+        "role search paths",
+      ].includes(row.kind) &&
       !(
         row.kind === "table" &&
         row.name === "_prisma_migrations" &&
@@ -221,6 +249,49 @@ function cloneDefinitions(
   return statements;
 }
 
+async function verifyCloneAccess(db: Client, catalog: CatalogObject[]) {
+  if (
+    !catalog.find((row) => row.kind === "schema" && row.schema === "public")
+      ?.details.defaultSchemaPrivileges
+  ) {
+    throw new RehearsalError(
+      "Custom public schema owner or ACL. Review the grants before moving.",
+    );
+  }
+  if (
+    catalog.some(
+      (row) => row.kind === "default privileges" && row.details.schemaScoped,
+    )
+  ) {
+    throw new RehearsalError(
+      "Schema-scoped default privileges require an explicit split policy before moving.",
+    );
+  }
+  const {
+    rows: [role],
+  } = await db.query<{ owner: string }>(
+    "SELECT pg_catalog.md5(current_user::text) AS owner",
+  );
+  for (const row of catalog.filter((row) => destination(row) === "mainnet")) {
+    const { acl, rowTypeAcl, owner, comment, rowSecurity, forceRowSecurity } =
+      row.details;
+    if (
+      acl ||
+      rowTypeAcl ||
+      (owner && owner !== role.owner) ||
+      comment ||
+      rowSecurity ||
+      forceRowSecurity ||
+      row.kind === "policy" ||
+      row.kind === "rule"
+    ) {
+      throw new RehearsalError(
+        `Preprod cannot faithfully clone access or metadata for ${row.kind} ${objectName(row)}.`,
+      );
+    }
+  }
+}
+
 async function nativeKeyOrder(db: Client) {
   const { rows } = await db.query<{ key: string[]; ordinal: number }>(`
     SELECT ARRAY['foreign key', ns.nspname, c.relname, co.conname] AS key,
@@ -249,20 +320,43 @@ async function reverseCrossingKeyDecision(): Promise<void> {}
 
 async function transaction(
   db: Client,
-  readOnly: boolean,
+  dryRun: boolean,
   run: () => Promise<void>,
 ) {
-  await db.query(readOnly ? "BEGIN READ ONLY" : "BEGIN");
+  await db.query("BEGIN");
   try {
     await db.query("SET LOCAL lock_timeout = '5s'");
     await db.query("SET LOCAL statement_timeout = '5min'");
     await db.query("SET LOCAL standard_conforming_strings = on");
+    await db.query("SET LOCAL row_security = off");
     await run();
-    await db.query(readOnly ? "ROLLBACK" : "COMMIT");
+    await db.query(dryRun ? "ROLLBACK" : "COMMIT");
   } catch (error) {
     await db.query("ROLLBACK");
     throw error;
   }
+}
+
+function markerChecksum(catalog: CatalogObject[]) {
+  return digest(
+    JSON.stringify(
+      publicCatalog(
+        catalog.filter(
+          (row) => row.kind !== "schema comment" || row.schema !== "mainnet",
+        ),
+      ),
+    ),
+  );
+}
+
+export function matchesMoveMarker(catalog: CatalogObject[], runId: string) {
+  const marker = catalog.find(
+    (row) => row.kind === "schema comment" && row.schema === "mainnet",
+  );
+  return (
+    marker?.definition ===
+    `network-rehearsal-v1:${runId}:${markerChecksum(catalog)}`
+  );
 }
 
 export async function move(
@@ -270,11 +364,10 @@ export async function move(
   time: Time,
   mode: "move" | "dry-run" | "rollback",
   log: (message: string) => void,
+  runId: string,
 ) {
   await transaction(db, mode === "dry-run", async () => {
-    if (mode !== "dry-run") {
-      await db.query("SELECT pg_catalog.pg_advisory_xact_lock(40, 45)");
-    }
+    await db.query("SELECT pg_catalog.pg_advisory_xact_lock(40, 45)");
     const schemas = await userSchemas(db);
     const expected =
       mode === "rollback"
@@ -287,15 +380,17 @@ export async function move(
     }
 
     if (mode === "rollback") {
-      const originals = await readCatalog(db, ["mainnet", "shared", "public"]);
+      const split = await readSplitCatalog(db);
+      if (!matchesMoveMarker(split, runId)) {
+        throw new RehearsalError(
+          "Move marker or catalog digest differs from this run. No schemas were reversed.",
+        );
+      }
+      const originals = split.filter((row) => row.schema !== "preprod");
       verifyInventory(originals, true);
       await time("Ticket 54 reversal (pending)", reverseCrossingKeyDecision);
       await time("Remove empty Preprod", async () => {
-        const preprod = await readCatalog(
-          db,
-          ["preprod"],
-          ["preprod", "shared", "public"],
-        );
+        const preprod = split.filter((row) => row.schema === "preprod");
         const tables = preprod.filter(({ kind }) => kind === "table");
         const names = tables.map((row) => qualified(row.schema, row.name));
         if (names.length) {
@@ -342,6 +437,7 @@ export async function move(
       async () => {
         const rows = await readCatalog(db, schemas);
         verifyInventory(rows);
+        await verifyCloneAccess(db, rows);
         return rows;
       },
     );
@@ -361,39 +457,41 @@ export async function move(
       log(
         `Preprod: ${clone.length} DDL statements. Native key creation also locks referenced shared tables (SHARE ROW EXCLUSIVE).`,
       );
-    } else {
-      await time("Create schemas", async () => {
-        await db.query(
-          "CREATE SCHEMA shared; CREATE SCHEMA mainnet; CREATE SCHEMA preprod",
-        );
-      });
-      await time("Relocate objects in place", async () => {
-        for (const row of objects) {
-          try {
-            await db.query(setSchema(row, destination(row)));
-          } catch (error) {
-            throw new RehearsalError(
-              `Move ${row.kind} ${objectName(row)}: ${sqlState(error)}.`,
-            );
-          }
-        }
-      });
-      await time("Create empty Preprod definitions", async () => {
-        await db.query("SET LOCAL search_path = preprod, shared, public");
-        // Legacy function bodies are preserved in this skeleton. Ticket 19 supplies
-        // the qualified bodies for the release after placement and before reopening.
-        await db.query("SET LOCAL check_function_bodies = off");
-        for (const [index, sql] of clone.entries()) {
-          try {
-            await db.query(sql);
-          } catch (error) {
-            throw new RehearsalError(
-              `Preprod definition ${index + 1} of ${clone.length}: ${sqlState(error)}.`,
-            );
-          }
-        }
-      });
     }
+    await time("Create schemas", async () => {
+      for (const schema of ["shared", "mainnet", "preprod"]) {
+        await db.query(
+          `CREATE SCHEMA ${quote(schema)} AUTHORIZATION pg_database_owner`,
+        );
+        await db.query(`GRANT USAGE ON SCHEMA ${quote(schema)} TO PUBLIC`);
+      }
+    });
+    await time("Relocate objects in place", async () => {
+      for (const row of objects) {
+        try {
+          await db.query(setSchema(row, destination(row)));
+        } catch (error) {
+          throw new RehearsalError(
+            `Move ${row.kind} ${objectName(row)}: ${sqlState(error)}.`,
+          );
+        }
+      }
+    });
+    await time("Create empty Preprod definitions", async () => {
+      await db.query("SET LOCAL search_path = preprod, shared, public");
+      // Legacy function bodies are preserved in this skeleton. Ticket 19 supplies
+      // the qualified bodies for the release after placement and before reopening.
+      await db.query("SET LOCAL check_function_bodies = off");
+      for (const [index, sql] of clone.entries()) {
+        try {
+          await db.query(sql);
+        } catch (error) {
+          throw new RehearsalError(
+            `Preprod definition ${index + 1} of ${clone.length}: ${sqlState(error)}.`,
+          );
+        }
+      }
+    });
 
     for (const row of crossingKeys(catalog)) {
       const ref = row.details.reference;
@@ -405,29 +503,71 @@ export async function move(
       "Ticket 54 crossing-key decision (pending)",
       applyCrossingKeyDecision,
     );
-    if (mode === "move") {
-      await time("Assert placement before commit", async () => {
-        verifyInventory(
-          await readCatalog(db, ["mainnet", "shared", "public"]),
-          true,
+    await time("Assert placement and gates before commit", async () => {
+      const split = await readSplitCatalog(db);
+      verifyInventory(
+        split.filter((row) => row.schema !== "preprod"),
+        true,
+      );
+      const clones = split.filter(
+        (row) => row.schema === "preprod" && row.kind === "table",
+      );
+      if (
+        clones.length !== networkTables.size ||
+        clones.some(({ name }) => !networkTables.has(name))
+      ) {
+        throw new RehearsalError(
+          "Preprod table placement differs from network-tables.json.",
         );
-        const clones = await readCatalog(
+      }
+      if (
+        split.some(
+          (row) =>
+            row.kind === "schema" && !row.details.defaultSchemaPrivileges,
+        )
+      ) {
+        throw new RehearsalError(
+          "Split schemas differ from the source schema's owner or ACL.",
+        );
+      }
+      const cloneCatalog = split.filter((row) => row.schema === "preprod");
+      if (
+        cloneCatalog.some(
+          (row) =>
+            row.kind !== "schema" &&
+            (row.details.acl || row.details.rowTypeAcl),
+        )
+      ) {
+        throw new RehearsalError(
+          "Default privileges changed the Preprod clone's ACLs.",
+        );
+      }
+      const gates = [
+        await taskPaymentClaimsGate(db, layouts.split),
+        await taskEventTagsGate(db, layouts.split),
+        await historyJobTagsGate(db, layouts.split),
+        await sokoBotCatchUpGate(db, layouts.split),
+        await validatedKeysGate(db),
+        await nonemptyPreprodGate(db, clones),
+        await orphanGate(
           db,
-          ["preprod"],
-          ["preprod", "shared", "public"],
+          split.filter(
+            (row) =>
+              row.details.reference &&
+              row.schema !== row.details.reference.schema,
+          ),
+        ),
+      ];
+      const failures = gates.filter(({ pass }) => !pass);
+      if (failures.length) {
+        throw new RehearsalError(
+          failures.map(({ name, detail }) => `${name}: ${detail}`).join(" "),
         );
-        const cloned = clones
-          .filter(({ kind }) => kind === "table")
-          .map(({ name }) => name);
-        if (
-          cloned.length !== networkTables.size ||
-          cloned.some((name) => !networkTables.has(name))
-        ) {
-          throw new RehearsalError(
-            "Preprod table placement differs from network-tables.json.",
-          );
-        }
-      });
-    }
+      }
+      // This value contains only an opaque hash and a generated UUID.
+      await db.query(
+        `COMMENT ON SCHEMA mainnet IS 'network-rehearsal-v1:${runId}:${markerChecksum(split)}'`,
+      );
+    });
   });
 }

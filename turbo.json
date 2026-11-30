@@ -60,6 +60,13 @@
     "typecheck": {
       "dependsOn": ["^build", "prisma:generate"]
     },
+    "@sokosumi/core#typecheck": {
+      "dependsOn": ["^build", "prisma:generate"],
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        "$TURBO_ROOT$/scripts/network-rehearsal.mts"
+      ]
+    },
     "test": {
       "dependsOn": ["^build", "prisma:generate"]
     },

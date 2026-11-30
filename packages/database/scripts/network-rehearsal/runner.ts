@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { performance } from "node:perf_hooks";
@@ -14,12 +15,15 @@ import {
   qualified,
   RehearsalError,
   readCatalog,
+  readSplitCatalog,
   sqlState,
   tableDestination,
   userSchemas,
 } from "./catalog.js";
 import {
+  applicationRoles,
   type Check,
+  historyJobTagsGate,
   layouts,
   ledger,
   nonemptyPreprodGate,
@@ -31,9 +35,11 @@ import {
   taskEventTagsGate,
   taskPaymentClaimsGate,
   validatedKeysGate,
+  writeSmoke,
 } from "./checks.js";
 import {
   crossingKeys,
+  matchesMoveMarker,
   move,
   recordTiming,
   type Time,
@@ -45,13 +51,14 @@ type CatalogEntry = ReturnType<typeof publicCatalog>[number];
 type Metrics = Awaited<ReturnType<typeof metrics>>;
 export type HistoryGate = (db: Client) => Promise<Check[]>;
 export type Move = typeof move;
+type CrossingKey = readonly [child: string, column: string, parent: string];
 
 function safeError(error: unknown): string {
   if (error instanceof RehearsalError) return error.message;
   return sqlState(error) + ".";
 }
 
-function guardedUrl(input: string | undefined, hosts: string[]) {
+export function guardedUrl(input: string | undefined, hosts: string[]) {
   let url: URL;
   try {
     url = new URL(input ?? "");
@@ -74,6 +81,11 @@ function guardedUrl(input: string | undefined, hosts: string[]) {
   if (!hosts.includes(url.hostname.toLowerCase())) {
     throw new RehearsalError(
       "Database host refused. Pass its exact hostname with --allow-host.",
+    );
+  }
+  if (url.hostname.toLowerCase().includes("-pooler.")) {
+    throw new RehearsalError(
+      "Pooled database endpoint refused. Use the direct endpoint.",
     );
   }
   const query = [...url.searchParams];
@@ -100,7 +112,7 @@ function connection(connectionString: string, readOnly = false) {
       ? "network-rehearsal-lock-sampler"
       : "network-rehearsal",
     connectionTimeoutMillis: 5_000,
-    options: `-c search_path=pg_catalog -c timezone=UTC -c datestyle=ISO,YMD -c client_min_messages=error -c default_transaction_read_only=${readOnly ? "on" : "off"} -c statement_timeout=300000 -c lock_timeout=5000`,
+    options: `-c timezone=UTC -c datestyle=ISO,YMD -c client_min_messages=error -c default_transaction_read_only=${readOnly ? "on" : "off"} -c statement_timeout=300000 -c lock_timeout=5000`,
   });
   client.on("error", () => {
     // In-flight queries surface the SQLSTATE. Idle errors must not print server messages.
@@ -111,22 +123,15 @@ function connection(connectionString: string, readOnly = false) {
 async function readOnly<T>(db: Client, run: () => Promise<T>) {
   await db.query("BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY");
   try {
+    await db.query("SET LOCAL row_security = off");
     return await run();
   } finally {
     await db.query("ROLLBACK");
   }
 }
 
-async function catalog(db: Client, phase: Phase) {
-  if (phase !== "after") return readCatalog(db, ["public"]);
-  return [
-    ...(await readCatalog(db, ["mainnet", "shared", "public"])),
-    ...(await readCatalog(db, ["preprod"], ["preprod", "shared", "public"])),
-  ].sort((a, b) => {
-    const left = objectKey(a);
-    const right = objectKey(b);
-    return left < right ? -1 : Number(left !== right);
-  });
+function catalog(db: Client, phase: Phase) {
+  return phase === "after" ? readSplitCatalog(db) : readCatalog(db, ["public"]);
 }
 
 async function metrics(
@@ -183,8 +188,13 @@ function compareInventory(
   const checks: Check[] = [];
   for (const row of before) {
     const schema = reverse ? row.schema : destination(row);
-    const targetSchemas =
-      !reverse && schema === "mainnet" ? [schema, "preprod"] : [schema];
+    const targetSchemas = reverse
+      ? [schema]
+      : row.kind === "schema"
+        ? ["public", "shared", "mainnet", "preprod"]
+        : schema === "mainnet"
+          ? [schema, "preprod"]
+          : [schema];
     for (const target of targetSchemas) {
       const ref = row.details.reference;
       const owner = row.details.ownedBy;
@@ -375,11 +385,13 @@ async function timedMove(
   locks: LockObservation[],
   log: (message: string) => void,
   runMove: Move,
+  runId: string,
 ) {
   const sampler = connection(url, true);
   const abort = new AbortController();
   try {
     await sampler.connect();
+    await sampler.query("SET search_path = pg_catalog");
     const {
       rows: [row],
     } = await db.query<{ pid: number }>("SELECT pg_backend_pid() AS pid");
@@ -390,7 +402,7 @@ async function timedMove(
     try {
       await time(
         mode === "move" ? "Move transaction" : "Rollback transaction",
-        () => runMove(db, time, mode, log),
+        () => runMove(db, time, mode, log, runId),
       );
     } finally {
       abort.abort();
@@ -432,6 +444,8 @@ function renderReport(
   foreignKeys: Check[],
   comparisons: Check[],
   gates: Check[],
+  smokeRan: boolean,
+  historyRan: boolean,
 ) {
   const pass = [...foreignKeys, ...comparisons, ...gates].every(
     ({ pass }) => pass,
@@ -464,6 +478,35 @@ function renderReport(
     checkTable(comparisons),
     "\n## Cutover gates\n",
     checkTable(gates),
+    "\n## Coverage limits\n",
+    "- NOT CHECKED: Trigger and application behavior beyond the two probe tables and the selected login roles. Ticket 19 owns the replacement bodies.",
+    "- NOT CHECKED: Ticket 54's crossing-key design and delete paths. The move retains native constraints.",
+    "- NOT CHECKED: Ticket 33 share cutover, cursor and lock key changes, and ticket 18 fresh baselines and Prisma drift.",
+    "- NOT CHECKED: Ticket 45 restore and populated two-Network behavior, including Preprod reopening, money writes and integration flows.",
+    "- NOT CHECKED: Extension-member ACLs, role membership changes, other database-wide objects, and production-sized lock contention.",
+    ...(!foreignKeys.length
+      ? [
+          "- NOT CHECKED: Catalog comparison requires both baseline and resulting catalog captures.",
+        ]
+      : []),
+    ...(!comparisons.length
+      ? [
+          "- NOT CHECKED: Data and balance comparison requires both baseline and resulting metrics.",
+        ]
+      : []),
+    ...(!locks.length
+      ? ["- NOT CHECKED: Lock sampling captured no observations."]
+      : []),
+    ...(!smokeRan
+      ? [
+          "- NOT CHECKED: Trigger write probes require a completed forward move with matching catalog and data.",
+        ]
+      : []),
+    ...(!historyRan
+      ? [
+          "- NOT CHECKED: Transaction History plans require matching catalog and data after a forward move.",
+        ]
+      : []),
     "",
   ].join("\n");
 }
@@ -478,16 +521,18 @@ async function writeJson(path: string, value: unknown) {
 interface Arguments {
   mode: "run" | "dry-run" | "rollback";
   hosts: string[];
+  roles: string[];
   directory: string;
 }
 function parseArguments(args: string[]): Arguments {
   const [mode, ...values] = args;
   if (mode !== "run" && mode !== "dry-run" && mode !== "rollback") {
     throw new RehearsalError(
-      "Usage: network-rehearsal.mts run|dry-run|rollback --allow-host HOST [--allow-host HOST] --output-dir PATH",
+      "Usage: network-rehearsal.mts run|dry-run|rollback --allow-host HOST [--allow-host HOST] --output-dir PATH [--app-role ROLE on run]",
     );
   }
   const hosts: string[] = [];
+  const roles = new Set<string>();
   let directory = "";
   for (let index = 0; index < values.length; index += 2) {
     const name = values[index];
@@ -495,15 +540,39 @@ function parseArguments(args: string[]): Arguments {
     if (!value || value.startsWith("--"))
       throw new RehearsalError("Expected a value for each option.");
     if (name === "--allow-host") hosts.push(value.toLowerCase());
+    else if (name === "--app-role" && mode === "run") roles.add(value);
     else if (name === "--output-dir" && !directory) directory = value;
-    else throw new RehearsalError("Expected --allow-host or --output-dir.");
+    else
+      throw new RehearsalError(
+        "Expected --allow-host, --output-dir or --app-role on a forward run.",
+      );
   }
   if (!hosts.length || (mode !== "dry-run" && !directory)) {
     throw new RehearsalError(
       "Pass --allow-host and, for run or rollback, --output-dir.",
     );
   }
-  return { mode, hosts, directory };
+  return { mode, hosts, directory, roles: [...roles] };
+}
+
+function crossingInventory(
+  before: CatalogObject[],
+  expected: readonly CrossingKey[],
+): Check {
+  const live = crossingKeys(before).flatMap(({ table, details }) => {
+    const ref = details.reference;
+    return (
+      ref?.sourceColumns.map((column) =>
+        JSON.stringify([table, column, ref.table]),
+      ) ?? []
+    );
+  });
+  const reviewed = expected.map((key) => JSON.stringify(key));
+  return {
+    name: "Crossing keys match the reviewed Core inventory",
+    pass: equivalent(live.toSorted(), reviewed.toSorted()),
+    detail: `${live.length} catalogued links, ${reviewed.length} reviewed links.`,
+  };
 }
 
 function fkChecks(before: CatalogObject[], after: CatalogObject[]): Check[] {
@@ -526,10 +595,17 @@ function fkChecks(before: CatalogObject[], after: CatalogObject[]): Check[] {
 export async function rehearse(
   args: string[],
   input: string | undefined,
-  historyGate: HistoryGate,
-  runMove: Move = move,
+  {
+    historyGate,
+    expectedCrossingKeys,
+    runMove = move,
+  }: {
+    historyGate: HistoryGate;
+    expectedCrossingKeys: readonly CrossingKey[];
+    runMove?: Move;
+  },
 ) {
-  const { mode, hosts, directory } = parseArguments(args);
+  const { mode, hosts, directory, roles } = parseArguments(args);
   const url = guardedUrl(input, hosts);
   const { hostname, port, pathname } = new URL(url);
   const databaseChecksum = digest(JSON.stringify([hostname, port, pathname]));
@@ -540,11 +616,18 @@ export async function rehearse(
   const catalogChecks: Check[] = [];
   const comparisons: Check[] = [];
   const gates: Check[] = [];
+  let smokeRan = false;
+  let historyRan = false;
   const time = recordTiming(timings);
   if (mode === "dry-run") {
     try {
       await db.connect();
-      await runMove(db, time, mode, log);
+      await db.query("SET search_path = pg_catalog");
+      await runMove(db, time, mode, log, randomUUID());
+      log("Dry-run DDL and transaction gates completed and were rolled back.");
+      log(
+        "NOT CHECKED: Post-move checks require a committed forward rehearsal.",
+      );
     } finally {
       await db.end();
     }
@@ -570,6 +653,7 @@ export async function rehearse(
           await readFile(join(directory, "baseline.json"), "utf8"),
         ) as {
           databaseChecksum: string;
+          runId?: string;
           asOf: string;
           catalog: CatalogEntry[];
           metrics: Metrics;
@@ -578,9 +662,23 @@ export async function rehearse(
     if (baseline && baseline.databaseChecksum !== databaseChecksum) {
       throw new RehearsalError("The baseline belongs to a different database.");
     }
+    if (
+      baseline &&
+      !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(
+        baseline.runId ?? "",
+      )
+    ) {
+      throw new RehearsalError(
+        "The baseline has no rehearsal move marker. No schemas were reversed.",
+      );
+    }
+    const runId = baseline?.runId ?? randomUUID();
     const asOf = baseline ? new Date(baseline.asOf) : new Date();
     stage = "Connect to isolated database";
     await db.connect();
+    stage = "Resolve application login search paths";
+    const appRoles = reverse ? [] : await applicationRoles(db, roles);
+    await db.query("SET search_path = pg_catalog");
 
     let before: CatalogObject[] = [];
     let beforeCatalog = baseline?.catalog;
@@ -607,14 +705,17 @@ export async function rehearse(
           gates.push(
             await taskPaymentClaimsGate(db, layouts.public),
             await taskEventTagsGate(db, layouts.public),
+            await historyJobTagsGate(db, layouts.public),
             await sokoBotCatchUpGate(db, layouts.public),
             await orphanGate(db, crossingKeys(before)),
             await validatedKeysGate(db),
+            crossingInventory(before, expectedCrossingKeys),
           );
         });
       });
       await writeJson(join(directory, "baseline.json"), {
         databaseChecksum,
+        runId,
         asOf,
         catalog: beforeCatalog,
         metrics: beforeMetrics,
@@ -638,6 +739,7 @@ export async function rehearse(
       locks,
       log,
       runMove,
+      runId,
     );
     const phase = reverse ? "rollback" : "after";
     await readOnly(db, async () => {
@@ -647,10 +749,26 @@ export async function rehearse(
         join(directory, `catalog.${phase}.json`),
         publicCatalog(after),
       );
+      const comparable = reverse
+        ? after
+        : after.filter(
+            (row) => row.kind !== "schema comment" || row.schema !== "mainnet",
+          );
       catalogChecks.push(
-        ...compareInventory(baselineCatalog, publicCatalog(after), reverse),
+        ...compareInventory(
+          baselineCatalog,
+          publicCatalog(comparable),
+          reverse,
+        ),
       );
-      if (!reverse) catalogChecks.push(...fkChecks(before, after));
+      if (!reverse) {
+        catalogChecks.push(...fkChecks(before, after), {
+          name: "Recorded move marker and catalog digest",
+          pass: matchesMoveMarker(after, runId),
+          detail:
+            "The marker must identify this rehearsal and its committed catalog.",
+        });
+      }
 
       stage = `Capture counts and balances ${phase}`;
       const afterMetrics = await time(stage, () =>
@@ -690,6 +808,9 @@ export async function rehearse(
       !reverse &&
       [...catalogChecks, ...comparisons, ...gates].every(({ pass }) => pass)
     ) {
+      stage = "Exercise trigger writes under application search paths";
+      gates.push(...(await time(stage, () => writeSmoke(db, appRoles))));
+      smokeRan = true;
       stage = "Analyze relocated tables";
       await time(stage, async () => {
         const { rows } = await db.query<{ tables: string }>(`
@@ -699,9 +820,11 @@ export async function rehearse(
         await db.query(`ANALYZE ${rows[0].tables}`);
       });
       stage = "Explain Transaction History list";
-      gates.push(
-        ...(await time(stage, () => readOnly(db, () => historyGate(db)))),
+      const plans = await time(stage, () =>
+        readOnly(db, () => historyGate(db)),
       );
+      gates.push(...plans);
+      historyRan = plans.length > 0;
     }
   } catch (error) {
     gates.push({ name: stage, pass: false, detail: safeError(error) });
@@ -714,6 +837,8 @@ export async function rehearse(
     catalogChecks,
     comparisons,
     gates,
+    smokeRan,
+    historyRan,
   );
   await writeFile(filename, report, { mode: 0o600 });
   const failures = [...catalogChecks, ...comparisons, ...gates].filter(
