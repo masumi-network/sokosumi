@@ -105,6 +105,9 @@ it("names the cause when no idea is recommended", () => {
   expect(cause([idea("a", 500, { difficulty: 70 }), idea("b", 40)])).toBe(
     "demand",
   );
+  // A missing measurement counts toward its cause: unknown difficulty, unknown gain.
+  expect(cause([idea("a", 500, { difficulty: null })])).toBe("competition");
+  expect(cause([idea("a", 500, { clicks: null })])).toBe("demand");
 });
 
 it("orders recommended ideas first, then by clicks at position 3, then audit order", () => {
