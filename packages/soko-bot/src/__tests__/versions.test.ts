@@ -5,8 +5,10 @@ import { SOKO_BOT_NEWSLETTER_SUBSCRIBER_BATCH_MAX } from "../tool-contracts.js";
 import {
   applyVersionCapabilities,
   composeSystemPrompt,
+  composeTurnPreamble,
   DEFAULT_SOKO_BOT_VERSION_ID,
   getSokoBotSkill,
+  getSokoBotSkillForVersion,
   getSokoBotVersion,
   SOKO_BOT_PRODUCT_VERSIONS,
   SOKO_BOT_VERSIONS,
@@ -83,15 +85,18 @@ describe("versions", () => {
     // The social write tools shipped without prompt coverage: a bot asked
     // "can you post this?" on a read-only turn answered that its social tools
     // were read-only, then created the post when asked directly.
-    const prompt = composeSystemPrompt(
-      getSokoBotVersion(DEFAULT_SOKO_BOT_VERSION_ID),
-    );
-    expect(prompt).toContain("# Social posts");
-    expect(prompt).toMatch(/create_social_post/);
-    expect(prompt).toMatch(
+    const version = getSokoBotVersion(DEFAULT_SOKO_BOT_VERSION_ID);
+    expect(composeSystemPrompt(version)).toContain("social-posting-account");
+    const skill = getSokoBotSkillForVersion(
+      "social-posting-account",
+      version,
+    ).content;
+    expect(skill).toContain("# Social posts");
+    expect(skill).toMatch(/create_social_post/);
+    expect(skill).toMatch(
       /Reads alone do not mean the capability is read-only/,
     );
-    expect(prompt).toMatch(/ask me to create the post and I will/i);
+    expect(skill).toMatch(/ask me to create the post and I will/i);
   });
 
   it.each(["social-posts", "social", "social-posting-instructions"])(
@@ -148,21 +153,25 @@ describe("versions", () => {
   });
 
   it("tell the default version it can publish to enabled providers", () => {
-    const prompt = composeSystemPrompt(
-      getSokoBotVersion(DEFAULT_SOKO_BOT_VERSION_ID),
-    );
-    expect(DEFAULT_SOKO_BOT_VERSION_ID).toBe("v34");
-    expect(prompt).toMatch(/Instagram/);
-    expect(prompt).toMatch(/TikTok/);
-    expect(prompt).toContain("enabledProviders");
+    const version = getSokoBotVersion(DEFAULT_SOKO_BOT_VERSION_ID);
+    const skill = getSokoBotSkillForVersion(
+      "social-posting-account",
+      version,
+    ).content;
+    expect(DEFAULT_SOKO_BOT_VERSION_ID).toBe("v40");
+    expect(skill).toMatch(/Instagram/);
+    expect(skill).toMatch(/TikTok/);
+    expect(skill).toContain("enabledProviders");
   });
 
   it("teaches the default to take on bulk work instead of declining it", () => {
-    const prompt = composeSystemPrompt(
+    const preamble = composeTurnPreamble(
       getSokoBotVersion(DEFAULT_SOKO_BOT_VERSION_ID),
+      undefined,
+      { clientTurnId: null, occasions: ["MIXED"] },
     );
-    expect(prompt).toContain("start_background_run");
-    expect(prompt).toContain("nextPageToken");
+    expect(preamble).toContain("start_background_run");
+    expect(preamble).toContain("nextPageToken");
     expect(composeSystemPrompt(getSokoBotVersion("v23"))).not.toContain(
       "# Long and bulk work",
     );
@@ -209,7 +218,7 @@ describe("versions", () => {
   it("lets v33 read and follow a Project's posting instructions before drafting", () => {
     const v32 = getSokoBotVersion("v32");
     const v33 = getSokoBotVersion("v33");
-    expect(DEFAULT_SOKO_BOT_VERSION_ID).toBe("v34");
+    expect(DEFAULT_SOKO_BOT_VERSION_ID).toBe("v40");
     expect(v33.model).toBe(v32.model);
     expect(v33.systemPrompt).toBe(v32.systemPrompt);
     expect(v33.skills).toEqual(

@@ -69,10 +69,8 @@ const BANDS = [
  */
 export function SeoKeywordMap({
   groups,
-  comparisonIdeas = groups.ideas,
   model,
 }: {
-  comparisonIdeas?: SeoKeywordGroup[];
   groups: { checked: SeoKeywordGroup[]; ideas: SeoKeywordGroup[] };
   model: SeoWorkspaceModel;
 }) {
@@ -111,8 +109,8 @@ export function SeoKeywordMap({
     }
   }
   const assessments = useMemo(
-    () => assessKeywordIdeas(groups.ideas, comparisonIdeas),
-    [groups.ideas, comparisonIdeas],
+    () => assessKeywordIdeas(groups.ideas),
+    [groups.ideas],
   );
   const map = useMemo(() => seoKeywordMap(groups), [groups]);
   if (!map) {

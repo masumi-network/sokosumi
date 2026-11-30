@@ -2210,7 +2210,7 @@ describe("SokoBotControlPlane lifecycle", () => {
         "update_memory",
         "create_task",
         "create_schedule",
-        "post_chat",
+        "send_message",
       ]),
     );
     expect(capturePreferenceMock).toHaveBeenCalledWith({
@@ -3666,6 +3666,7 @@ describe("SokoBotControlPlane lifecycle", () => {
     const data = turnCreateMock.mock.calls[0]?.[0]?.data;
     expect([...data.capabilityNames].sort()).toEqual([
       "bash",
+      "read_skill",
       "search_inbox",
       "write_table_rows",
     ]);
@@ -4449,18 +4450,18 @@ describe("SokoBotControlPlane lifecycle", () => {
       ?.capabilityNames as string[];
     expect(turnCreateMock.mock.calls[0]?.[0]?.data?.route).toBe("HIRE_AGENT");
     expect(granted).toContain("hire_agent");
-    expect(granted).toEqual(
-      SOKO_BOT_ROUTE_CAPABILITIES.HIRE_AGENT.filter(
+    expect(granted).toEqual([
+      ...SOKO_BOT_ROUTE_CAPABILITIES.HIRE_AGENT.filter(
         (capability) =>
           !isSokoBotNewsletterCapability(capability) &&
           !isSokoBotAnnouncementCapability(capability) &&
-          // v35's messaging tools; this bot runs an earlier version.
-          capability !== "send_message" &&
-          capability !== "list_recipients" &&
-          // Only a version that reads context on demand (v38) gets it.
-          capability !== "read_context",
+          // v40 replaces legacy chat tools with send_message + list_recipients.
+          capability !== "post_chat" &&
+          capability !== "open_direct_chat" &&
+          capability !== "ask_coworker",
       ),
-    );
+      "read_skill",
+    ]);
   });
 
   it("refuses a bot-asked turn while the owner has paused unprompted work", async () => {
@@ -4548,10 +4549,11 @@ describe("SokoBotControlPlane lifecycle", () => {
     });
 
     const data = turnCreateMock.mock.calls[0]?.[0]?.data;
-    // Without post_chat it could be summoned but never reply, so a chain
-    // could never reach its second hop.
+    // Without messaging tools it could be summoned but never reply, so a chain
+    // could never reach its second hop; v40's read_skill is read-only.
     expect(data?.capabilityNames).toEqual([
       ...SOKO_BOT_BOT_TO_BOT_CAPABILITIES,
+      "read_skill",
     ]);
     expect(data?.chainDepth).toBe(1);
   });

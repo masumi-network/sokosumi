@@ -56,6 +56,7 @@ import {
   CMO_SOKO_BOT_VERSION_ID,
   CMO_SOKO_BOT_VERSION_IDS,
   composeSystemPrompt,
+  composeTurnPreamble,
   DEFAULT_SOKO_BOT_VERSION_ID,
   getSokoBotSkill,
   getSokoBotVersion,
@@ -183,9 +184,8 @@ describe("CMO version", () => {
     );
   });
 
-  // Owner, 2026-11-23: this week's changes in one version, the live test a rehire.
-  it("makes cmo-v20 the version a new hire gets", () => {
-    expect(CMO_SOKO_BOT_VERSION_ID).toBe("cmo-v23");
+  it("makes cmo-v29 the version a new hire gets", () => {
+    expect(CMO_SOKO_BOT_VERSION_ID).toBe("cmo-v29");
   });
 
   it("has cmo-v8 build on cmo-v7 with claims, varied pictures and LinkedIn openings", () => {
@@ -461,14 +461,19 @@ describe("CMO version", () => {
         "check_competitors",
         "save_competitor_feed",
       ]),
-    ).toEqual(["read_memory", "check_competitors", "save_competitor_feed"]);
+    ).toEqual([
+      "read_memory",
+      "check_competitors",
+      "save_competitor_feed",
+      "read_skill",
+    ]);
     expect(
       applyVersionCapabilities(assistant, [
         "read_memory",
         "save_strategy",
         "save_brand_brain",
       ]),
-    ).toEqual(["read_memory"]);
+    ).toEqual(["read_memory", "read_skill"]);
     // Personal mail is not a CMO tool.
     expect(applyVersionCapabilities(cmo, ["search_inbox"])).not.toContain(
       "search_inbox",
@@ -504,10 +509,14 @@ describe("CMO version", () => {
     expect(prompt).toContain(
       "Write to the owner in the language of their latest message in the chat",
     );
-    expect(prompt).toContain(
+    const strategyPreamble = composeTurnPreamble(cmo, undefined, {
+      clientTurnId: null,
+      occasions: ["strategy"],
+    });
+    expect(strategyPreamble).toContain(
       "Every piece is in it from its title to its last word",
     );
-    expect(prompt).not.toContain(
+    expect(strategyPreamble).not.toContain(
       "is in the language the owner wrote their goal",
     );
     expect(cmo.skills).toEqual(
@@ -1066,8 +1075,15 @@ describe("picture styles", () => {
     expect(skill?.content).toContain("call find_style_references");
     expect(skill?.content).toContain("Put its id in styleReferenceId");
     expect(SOKO_BOT_CMO_CAPABILITIES).toContain("find_style_references");
+    expect(composeSystemPrompt(getSokoBotVersion("cmo-v1"))).toContain(
+      "## Picture styles",
+    );
     expect(
-      composeSystemPrompt(getSokoBotVersion(CMO_SOKO_BOT_VERSION_ID)),
+      composeTurnPreamble(
+        getSokoBotVersion(CMO_SOKO_BOT_VERSION_ID),
+        undefined,
+        { clientTurnId: null, occasions: ["production"] },
+      ),
     ).toContain("## Picture styles");
   });
 

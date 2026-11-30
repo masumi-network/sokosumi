@@ -190,6 +190,73 @@ it("opens Rankings on Ideas when seasonal research is the only result", () => {
   ).toBeVisible();
 });
 
+it("leads from a difficult keyword topic to the audit's article ideas, open under the Keywords list", async () => {
+  const user = userEvent.setup();
+  const workspace = seoTestWorkspace();
+  const idea = (keyword: string, conversion: "low" | "medium") =>
+    seoTestKeyword({
+      id: keyword,
+      keyword,
+      saved: false,
+      source: "opportunity",
+      conversion,
+      device: null,
+      position: null,
+      positionStatus: "unavailable",
+      checkedResults: null,
+      observedAt: null,
+      observationId: null,
+    });
+  workspace.keywords = [idea("battery a", "low"), idea("battery b", "medium")];
+  workspace.strategy = {
+    ...seoTestStrategy(),
+    articleIdeas: [
+      {
+        topic: "how long should a macbook battery last",
+        feature: "Cycle count",
+        keyword: null,
+        demand: null,
+        reach: "open",
+        position: null,
+        note: null,
+        suggestions: null,
+      },
+    ],
+  };
+  // A browser does not focus a title in a hidden list (happy-dom does): note where the focus call found it.
+  const hiddenAtFocus: boolean[] = [];
+  const focus = HTMLElement.prototype.focus;
+  const spy = vi
+    .spyOn(HTMLElement.prototype, "focus")
+    .mockImplementation(function (this: HTMLElement, options?: FocusOptions) {
+      if (this.tagName === "SUMMARY")
+        hiddenAtFocus.push(Boolean(this.closest(".hidden")));
+      focus.call(this, options);
+    });
+  renderWorkspace(workspace);
+  const lists = screen.getByRole("group", { name: "Rankings" });
+  expect(within(lists).getByRole("button", { name: "Ideas" })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  await user.click(
+    screen.getByRole("button", { name: "Show the article ideas" }),
+  );
+  expect(
+    within(lists).getByRole("button", { name: "Keywords" }),
+  ).toHaveAttribute("aria-pressed", "true");
+  // The fold and the strategy fold around it open; the focus is on its title.
+  const fold = screen.getByTestId("seo-article-ideas") as HTMLDetailsElement;
+  expect(fold.open).toBe(true);
+  expect(fold.parentElement?.closest("details")?.open).toBe(true);
+  expect(fold.querySelector("summary")).toHaveFocus();
+  expect(hiddenAtFocus).toEqual([false]);
+  spy.mockRestore();
+  expect(
+    within(fold).getByText("how long should a macbook battery last"),
+  ).toBeVisible();
+});
+
 describe("Saved keyword edits", () => {
   it("removes a saved keyword without replacing its target with the observed ranking page", async () => {
     const user = userEvent.setup();

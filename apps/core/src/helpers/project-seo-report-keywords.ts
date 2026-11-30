@@ -139,6 +139,8 @@ export function legacyReportKeywords(
       volume: row.bestVolume,
       difficulty: difficultyOf(row.keyword),
       intent: null,
+      // The SEO bot labels a gap since its combined rank call; an older Report's gap has no estimate.
+      ...estimateOf(row),
       source: "gap",
       ...(broad && { ideaRank: null }),
       sourceRef: result.snapshotId,
