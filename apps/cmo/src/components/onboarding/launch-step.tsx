@@ -207,11 +207,11 @@ function launchCelebrationCopy(
       art: "pointing",
       alt: `${AGENT_NAME} pointing`,
       heading: `${AGENT_NAME} is paused.`,
-      intro: `${AGENT_NAME} is out of credits, so planning and posting are paused.`,
+      intro: `${AGENT_NAME} is out of credits, so new planning and post generation wait until you top up. Already-scheduled posts can still go out.`,
       statusBox: {
         title: "Out of credits",
         detail:
-          "Open Today or Settings to top up. Work resumes as soon as credits are added.",
+          "Open Today or Settings to top up. New planning and post generation resume once credits are added.",
       },
       thisMonthValue: formatMonth("paused", "Paused until you top up"),
     };
@@ -263,7 +263,7 @@ function launchCelebrationCopy(
 
   const hasApproved =
     Boolean(overview.approvedStrategy) || strategyApproved(overview);
-  if (planningMonth && production.state === "waiting" && !hasApproved) {
+  if (production.state === "waiting" && !hasApproved) {
     const detail = `Approve your strategy so ${AGENT_NAME} can plan and schedule your month.`;
     return {
       art: "pointing",

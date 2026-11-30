@@ -260,3 +260,37 @@ it("shows Scheduling instead of Making visuals when only an abandoned withoutPic
   expect(panel?.textContent).toContain("0 of 2 ready");
   expect(panel?.textContent).not.toContain("Making visuals");
 });
+
+it("keeps collapsed pill and expanded detail aligned when one picture is abandoned and another is still processing", () => {
+  const overview = cmoOverview({
+    ...approved,
+    channels: [connectedChannel],
+    botStatus: "RUNNING",
+    production: {
+      state: "running",
+      ready: 0,
+      total: 3,
+      written: 3,
+      pictured: 0,
+      needPictures: 2,
+      finishedAt: null,
+      pillars: null,
+      level: "all_in",
+      beyondPlan: [],
+      withoutPicture: ["x-image-1"],
+      retryAt: null,
+      writerFailed: false,
+      floor: null,
+    },
+  });
+  render(overview);
+  const panel = host.querySelector(".live-gen");
+  expect(panel?.textContent).toContain("Pictures 0 of 1 · 1 without picture");
+  expect(panel?.textContent).not.toContain("Pictures 0 of 2");
+
+  const toggle = host.querySelector<HTMLButtonElement>(".live-gen-toggle");
+  act(() => toggle?.click());
+  expect(host.querySelector(".live-gen-pill")?.textContent).toContain(
+    "Making visuals (0 of 1)",
+  );
+});

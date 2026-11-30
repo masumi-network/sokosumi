@@ -258,12 +258,14 @@ describe("liveMonthGeneration", () => {
       stage: "scheduling",
       title: "Scheduling your posts",
       pill: "Scheduling posts (0 of 2)",
+      detail:
+        "0 of 2 ready · 1 without picture. Posts are being scheduled on your connected accounts.",
       countLabel: "0 of 2 ready",
       percent: 40,
       hasVisuals: false,
     });
 
-    // One abandoned image plus one still-pending image stays in media stage out of active picture count.
+    // One abandoned image plus one still-pending image stays in media stage with matching pill + detail totals.
     const oneAbandonedOnePendingImage = cmoOverview({
       ...approved,
       production: {
@@ -281,8 +283,34 @@ describe("liveMonthGeneration", () => {
       stage: "media",
       title: "Making visuals and videos",
       pill: "Making visuals (0 of 1)",
+      detail:
+        "Words 3 of 3 · Pictures 0 of 1 · 1 without picture. Posts appear on Calendar as each visual finishes.",
       countLabel: "0 of 3 ready",
       hasVisuals: true,
+    });
+
+    // Writing stage when only picture piece was already abandoned hides Visuals and omits raw Pictures count.
+    const writingWithOnlyAbandonedImage = cmoOverview({
+      ...approved,
+      production: {
+        ...production,
+        state: "running",
+        total: 2,
+        written: 1,
+        pictured: 0,
+        needPictures: 1,
+        withoutPicture: ["x-image-1"],
+        ready: 0,
+      },
+    });
+    expect(liveMonthGeneration(writingWithOnlyAbandonedImage)).toMatchObject({
+      stage: "writing",
+      title: "Writing your posts",
+      pill: "Writing posts (1 of 2)",
+      detail:
+        "Words 1 of 2 · 1 without picture. Posts appear on Calendar as they are ready.",
+      countLabel: "0 of 2 ready",
+      hasVisuals: false,
     });
   });
 

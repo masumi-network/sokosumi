@@ -176,13 +176,25 @@ export function liveMonthGeneration(
   const writtenCount = Math.min(total, production.written);
   const countLabel = `${readyCount} of ${total} ready`;
   // Terminal withoutPicture pieces gave up on media: keep them out of readyCount
-  // and out of remaining visual work so pending scheduling shows Scheduling.
+  // and out of remaining visual work so pill, stages, and detail always agree.
+  const abandonedPictures = production.withoutPicture.length;
   const activePictures = Math.max(
     0,
-    production.needPictures - production.withoutPicture.length,
+    production.needPictures - abandonedPictures,
   );
+  const pictureTotal = Math.max(production.pictured, activePictures);
   const remainingPictures = Math.max(0, activePictures - production.pictured);
-  const hasVisuals = activePictures > 0;
+  const hasVisuals = pictureTotal > 0;
+  const abandonedNote =
+    abandonedPictures === 1
+      ? " · 1 without picture"
+      : abandonedPictures > 1
+        ? ` · ${abandonedPictures} without pictures`
+        : "";
+  const liveSteps =
+    pictureTotal > 0
+      ? `Words ${writtenCount} of ${total} · Pictures ${production.pictured} of ${pictureTotal}${abandonedNote}`
+      : `Words ${writtenCount} of ${total}${abandonedNote}`;
 
   if (production.written < total) {
     return {
@@ -194,7 +206,7 @@ export function liveMonthGeneration(
           ? hasVisuals
             ? "Starting now: writing every post first, then making visuals and scheduling. Posts appear on Calendar as they are ready."
             : "Starting now: writing every post first, then scheduling them. Posts appear on Calendar as they are ready."
-          : `${productionSteps(production)}. Posts appear on Calendar as they are ready.`,
+          : `${liveSteps}. Posts appear on Calendar as they are ready.`,
       percent: share,
       countLabel,
       hasVisuals,
@@ -202,12 +214,11 @@ export function liveMonthGeneration(
   }
 
   if (remainingPictures > 0) {
-    const pictureTotal = Math.max(production.pictured, activePictures);
     return {
       stage: "media",
       title: "Making visuals and videos",
       pill: `Making visuals (${production.pictured} of ${pictureTotal})`,
-      detail: `${productionSteps(production)}. Posts appear on Calendar as each visual finishes.`,
+      detail: `${liveSteps}. Posts appear on Calendar as each visual finishes.`,
       percent: share,
       countLabel,
       hasVisuals: true,
@@ -218,7 +229,7 @@ export function liveMonthGeneration(
     stage: "scheduling",
     title: "Scheduling your posts",
     pill: `Scheduling posts (${readyCount} of ${total})`,
-    detail: `${readyCount} of ${total} ready. Posts are being scheduled on your connected accounts.`,
+    detail: `${readyCount} of ${total} ready${abandonedNote}. Posts are being scheduled on your connected accounts.`,
     percent: share,
     countLabel,
     hasVisuals,

@@ -1602,7 +1602,7 @@ it("shows paused Launch heading, intro, status box, and summary when billing is 
   expect(text()).not.toContain("makes your month now");
   expect(text()).not.toContain("(planning now)");
 
-  // Out-of-credits while celebrating also shows paused state without claiming active planning.
+  // Out-of-credits with active subscription pauses new generation while noting scheduled posts can still go out.
   const noCreditsOverview = draft({
     ...pastDueOverview,
     subscriptionActive: true,
@@ -1622,9 +1622,54 @@ it("shows paused Launch heading, intro, status box, and summary when billing is 
   );
   expect(text()).toContain("Cuso is paused.");
   expect(text()).toContain("Out of credits");
+  expect(text()).toContain("new planning and post generation wait");
+  expect(text()).toContain("Already-scheduled posts can still go out.");
+  expect(text()).not.toContain("planning and posting are paused");
   expect(text()).toContain("At least 196 posts (paused)");
   expect(text()).not.toContain("makes your month now");
   expect(text()).not.toContain("(planning now)");
+});
+
+it("shows waiting for strategy on Launch when a non-example strategy snapshot is unapproved and waiting", async () => {
+  const unapprovedOverview = draft({
+    ...cmoStrategyVersion(null),
+    approvedStrategy: null,
+    channels: [active],
+    production: {
+      state: "waiting",
+      ready: 0,
+      total: 10,
+      written: 0,
+      pictured: 0,
+      needPictures: 0,
+      finishedAt: null,
+      pillars: null,
+      level: "all_in",
+      beyondPlan: [],
+      withoutPicture: [],
+      retryAt: null,
+      writerFailed: false,
+      floor: null,
+    },
+  });
+  await act(async () =>
+    root.render(
+      <LaunchStep
+        overview={unapprovedOverview}
+        onConnect={async () => ({ url: null, error: null })}
+        onConnectAds={async () => ({ url: null, error: null })}
+        onSetPresenter={async () => ({ error: null })}
+        onClearPresenter={async () => ({ error: null })}
+        onGoToday={() => {}}
+      />,
+    ),
+  );
+  await press("Launch Cuso");
+  expect(text()).toContain("Cuso is waiting for your strategy.");
+  expect(text()).toContain("Waiting for approval");
+  expect(text()).toContain("10 posts and ads (waiting for approval)");
+  expect(text()).not.toContain("Cuso is on it.");
+  expect(text()).not.toContain("makes your month now");
 });
 
 it("shows a connected handle that already starts with @ once", async () => {
