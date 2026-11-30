@@ -1,6 +1,6 @@
 import {
   jobInclude,
-  type Prisma,
+  Prisma,
   TaskStatus,
   TaskVisibility,
 } from "@sokosumi/database";
@@ -379,38 +379,42 @@ async function getPublicSharedProject<Share extends { projectId: string }>(
 ) {
   const visible = { visibility: TaskVisibility.PUBLIC, archivedAt: null };
   const scope = { projectId: share.projectId, ...visible };
-  const [project, taskCount, doneTaskCount] = await Promise.all([
-    prisma.project.findUnique({
-      where: { id: share.projectId },
-      select: {
-        name: true,
-        tasks: {
-          where: visible,
-          select: {
-            id: true,
-            name: true,
-            status: true,
-            dueOn: true,
-            updatedAt: true,
+  // One snapshot: the list and both counts never disagree during a Task write.
+  const [project, taskCount, doneTaskCount] = await prisma.$transaction(
+    [
+      prisma.project.findUnique({
+        where: { id: share.projectId },
+        select: {
+          name: true,
+          tasks: {
+            where: visible,
+            select: {
+              id: true,
+              name: true,
+              status: true,
+              dueOn: true,
+              updatedAt: true,
+            },
+            orderBy: [
+              { dueOn: { sort: "asc", nulls: "last" } },
+              { createdAt: "asc" },
+            ],
+            // ponytail: lists the first 500; the counts cover every Task, and
+            // the page says when the list stops. Page it if Projects outgrow it.
+            take: PUBLIC_PROJECT_TASK_LIMIT,
           },
-          orderBy: [
-            { dueOn: { sort: "asc", nulls: "last" } },
-            { createdAt: "asc" },
-          ],
-          // ponytail: lists the first 500; the counts cover every Task, and
-          // the page says when the list stops. Page it if Projects outgrow it.
-          take: PUBLIC_PROJECT_TASK_LIMIT,
         },
-      },
-    }),
-    prisma.task.count({ where: scope }),
-    prisma.task.count({
-      where: {
-        ...scope,
-        status: { in: [TaskStatus.COMPLETED, TaskStatus.CANCELED] },
-      },
-    }),
-  ]);
+      }),
+      prisma.task.count({ where: scope }),
+      prisma.task.count({
+        where: {
+          ...scope,
+          status: { in: [TaskStatus.COMPLETED, TaskStatus.CANCELED] },
+        },
+      }),
+    ],
+    { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead },
+  );
   if (!project) return null;
 
   return {

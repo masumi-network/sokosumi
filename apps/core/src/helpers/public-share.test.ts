@@ -12,7 +12,9 @@ const {
   taskFindFirstMock,
   taskCountMock,
   projectFindUniqueMock,
+  transactionMock,
 } = vi.hoisted(() => ({
+  transactionMock: vi.fn(),
   publicShareFindUniqueMock: vi.fn(),
   taskFindFirstMock: vi.fn(),
   taskCountMock: vi.fn(),
@@ -21,6 +23,7 @@ const {
 
 vi.mock("@/lib/db/prisma", () => ({
   default: {
+    $transaction: (...args: unknown[]) => transactionMock(...args),
     publicShare: {
       findUnique: (...args: unknown[]) => publicShareFindUniqueMock(...args),
     },
@@ -963,6 +966,12 @@ describe("getPublicSharedResourceByToken", () => {
   });
 
   describe("a Project's client progress link", () => {
+    beforeEach(() => {
+      transactionMock.mockImplementation(async (reads: Promise<unknown>[]) =>
+        Promise.all(reads),
+      );
+    });
+
     const projectShare = {
       id: "share_project_123",
       jobId: null,
@@ -1082,6 +1091,12 @@ describe("getPublicSharedResourceByToken", () => {
       expect(taskCountMock).toHaveBeenCalledWith({
         where: { ...scope, status: { in: ["COMPLETED", "CANCELED"] } },
       });
+      // The list and both counts come from one snapshot, so done never
+      // exceeds total and a short list never looks capped.
+      expect(transactionMock).toHaveBeenCalledWith(expect.any(Array), {
+        isolationLevel: "RepeatableRead",
+      });
+      expect(transactionMock.mock.calls[0][0]).toHaveLength(3);
       const parsed = publicSharedResourceResponseSchema.parse(resource);
       if (parsed.kind !== "project") throw new Error("not a project");
       expect(parsed.project.tasks).toHaveLength(500);

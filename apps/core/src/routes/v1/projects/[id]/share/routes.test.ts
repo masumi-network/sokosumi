@@ -17,21 +17,24 @@ vi.mock("@/middleware/auth", async (importOriginal) => {
 const {
   projectFindFirstMock,
   shareFindUniqueMock,
-  shareUpsertMock,
+  shareFindUniqueOrThrowMock,
+  executeRawMock,
   shareDeleteManyMock,
 } = vi.hoisted(() => ({
   projectFindFirstMock: vi.fn(),
   shareFindUniqueMock: vi.fn(),
-  shareUpsertMock: vi.fn(),
+  shareFindUniqueOrThrowMock: vi.fn(),
+  executeRawMock: vi.fn(),
   shareDeleteManyMock: vi.fn(),
 }));
 
 vi.mock("@/lib/db/prisma", () => ({
   default: {
+    $executeRaw: executeRawMock,
     project: { findFirst: projectFindFirstMock },
     publicShare: {
       findUnique: shareFindUniqueMock,
-      upsert: shareUpsertMock,
+      findUniqueOrThrow: shareFindUniqueOrThrowMock,
       deleteMany: shareDeleteManyMock,
     },
   },
@@ -87,7 +90,8 @@ beforeEach(() => {
   vi.clearAllMocks();
   projectFindFirstMock.mockResolvedValue({ id: PROJECT_ID });
   shareFindUniqueMock.mockResolvedValue(null);
-  shareUpsertMock.mockResolvedValue(SHARE);
+  executeRawMock.mockResolvedValue(1);
+  shareFindUniqueOrThrowMock.mockResolvedValue(SHARE);
   shareDeleteManyMock.mockResolvedValue({ count: 1 });
 });
 
@@ -112,17 +116,16 @@ describe("Project client progress link", () => {
       where: { id: PROJECT_ID, workspaceId: WORKSPACE_ID },
       select: { id: true },
     });
-    // Scalar create with the where's unique key and no nested write, so
-    // Prisma runs one INSERT … ON CONFLICT: parallel first creates agree.
-    expect(shareUpsertMock).toHaveBeenCalledWith({
+    // One INSERT … ON CONFLICT ("projectId") DO NOTHING, then the winning
+    // row: parallel first creates agree and a sent link keeps its token.
+    const [strings, ...values] = executeRawMock.mock.calls[0];
+    const sql = strings.join("?");
+    expect(sql).toContain("INSERT INTO");
+    expect(sql).toContain('ON CONFLICT ("projectId") DO NOTHING');
+    expect(values).toContain(PROJECT_ID);
+    expect(values).toContain(false);
+    expect(shareFindUniqueOrThrowMock).toHaveBeenCalledWith({
       where: { projectId: PROJECT_ID },
-      create: {
-        projectId: PROJECT_ID,
-        token: expect.any(String),
-        allowSearchIndexing: false,
-      },
-      // A second create keeps the first token, so a sent link keeps working.
-      update: {},
     });
   });
 
@@ -141,7 +144,7 @@ describe("Project client progress link", () => {
     for (const method of ["GET", "PUT", "DELETE"] as const) {
       expect((await request(method)).status).toBe(404);
     }
-    expect(shareUpsertMock).not.toHaveBeenCalled();
+    expect(executeRawMock).not.toHaveBeenCalled();
     expect(shareDeleteManyMock).not.toHaveBeenCalled();
   });
 
@@ -149,6 +152,6 @@ describe("Project client progress link", () => {
     const res = await request("PUT", COWORKER_AUTH_CONTEXT);
 
     expect(res.status).toBe(403);
-    expect(shareUpsertMock).not.toHaveBeenCalled();
+    expect(executeRawMock).not.toHaveBeenCalled();
   });
 });

@@ -1,4 +1,6 @@
 import { createRoute, z } from "@hono/zod-openapi";
+import { sharedTable } from "@sokosumi/database/sql-tables";
+import { v7 as uuidv7 } from "uuid";
 
 import { notFound } from "@/helpers/error";
 import { jsonErrorResponse, jsonSuccessResponse } from "@/helpers/openapi";
@@ -109,16 +111,18 @@ export default function mount(app: OpenAPIHonoWithAuth) {
       workspaceId,
       c.req.valid("param").id,
     );
-    // Scalar create keyed by the where's unique projectId, no nested write:
-    // Prisma runs one INSERT … ON CONFLICT, so parallel first creates agree.
-    const share = await prisma.publicShare.upsert({
+    // One INSERT … ON CONFLICT DO NOTHING keyed by the unique projectId, then
+    // the winning row: parallel first creates agree, and a later create keeps
+    // the token already sent to the client. (Prisma's upsert still selects
+    // first and can race into the unique index.)
+    await prisma.$executeRaw`
+      INSERT INTO ${sharedTable("jobShare")}
+        ("id", "token", "projectId", "allowSearchIndexing", "updatedAt")
+      VALUES (${uuidv7()}, ${crypto.randomUUID()}, ${projectId}::uuid, ${false},
+        clock_timestamp() AT TIME ZONE 'UTC')
+      ON CONFLICT ("projectId") DO NOTHING`;
+    const share = await prisma.publicShare.findUniqueOrThrow({
       where: { projectId },
-      create: {
-        projectId,
-        token: crypto.randomUUID(),
-        allowSearchIndexing: false,
-      },
-      update: {},
     });
     return ok(c, projectShareSchema.parse(share));
   });

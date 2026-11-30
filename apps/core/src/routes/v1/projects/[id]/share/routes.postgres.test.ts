@@ -70,9 +70,29 @@ describe.skipIf(!enabled)("Project client progress link", () => {
   });
 
   it("gives parallel first creates the same link", async () => {
+    // Hold every Project share insert for 250 ms, so the four first creates
+    // overlap for certain and all but one meet the unique projectId.
+    await prisma.$executeRawUnsafe(`
+      CREATE OR REPLACE FUNCTION sokd518_slow_project_share() RETURNS trigger
+      LANGUAGE plpgsql AS $$
+      BEGIN
+        IF NEW."projectId" IS NOT NULL THEN PERFORM pg_sleep(0.25); END IF;
+        RETURN NEW;
+      END $$`);
+    await prisma.$executeRawUnsafe(
+      `CREATE TRIGGER sokd518_slow_project_share BEFORE INSERT ON "jobShare"
+       FOR EACH ROW EXECUTE FUNCTION sokd518_slow_project_share()`,
+    );
     const responses = await Promise.all(
       Array.from({ length: 4 }, () => request(projectId, "PUT")),
-    );
+    ).finally(async () => {
+      await prisma.$executeRawUnsafe(
+        `DROP TRIGGER IF EXISTS sokd518_slow_project_share ON "jobShare"`,
+      );
+      await prisma.$executeRawUnsafe(
+        "DROP FUNCTION IF EXISTS sokd518_slow_project_share()",
+      );
+    });
 
     expect(responses.map((response) => response.status)).toEqual([
       200, 200, 200, 200,
@@ -81,6 +101,12 @@ describe.skipIf(!enabled)("Project client progress link", () => {
       responses.map(async (response) => (await response.json()).data.token),
     );
     expect(new Set(tokens).size).toBe(1);
+  });
+
+  it("keeps the token on a later create", async () => {
+    const first = (await (await request(projectId, "PUT")).json()).data.token;
+    const again = (await (await request(projectId, "PUT")).json()).data.token;
+    expect(again).toBe(first);
   });
 
   it("stops the link so its token no longer resolves", async () => {

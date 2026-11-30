@@ -2,7 +2,7 @@
 
 import { Copy } from "lucide-react";
 import { useTranslations } from "next-intl";
-import { useTransition } from "react";
+import { useRef, useTransition } from "react";
 import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
@@ -17,6 +17,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { copyTextWithToast } from "@/hooks/effects/use-clipboard";
+import { useFocusWhen } from "@/hooks/effects/use-focus-when";
 
 import { shareProjectAction, stopProjectShareAction } from "../actions";
 import { type ShareLink, toShareLink } from "./project-share-link";
@@ -43,6 +44,11 @@ export function ProjectShareDialog({
 }: ProjectShareDialogProps) {
   const t = useTranslations("App.Projects.Detail.share");
   const [isPending, startTransition] = useTransition();
+  const copyRef = useRef<HTMLButtonElement>(null);
+  // Once a link exists, Copy is the next step: focus it, so a second Enter or
+  // tap on Create link never lands on Stop sharing.
+  useFocusWhen(copyRef, open && Boolean(link), { resetKey: link });
+
   function run(action: () => Promise<ShareLink>, error: string) {
     startTransition(async () => {
       try {
@@ -58,8 +64,9 @@ export function ProjectShareDialog({
       open={open}
       onOpenChange={(next) => !isPending && onOpenChange(next)}
     >
-      <DialogContent>
-        <DialogHeader>
+      {/* Phones: anchored to the top, so Close stays put when the link appears. */}
+      <DialogContent className="top-4 translate-y-0 sm:top-[50%] sm:translate-y-[-50%]">
+        <DialogHeader className="text-left">
           <DialogTitle>{t("title")}</DialogTitle>
           <DialogDescription>{t("description")}</DialogDescription>
         </DialogHeader>
@@ -81,8 +88,9 @@ export function ProjectShareDialog({
                 onFocus={(event) => event.currentTarget.select()}
               />
               <Button
+                ref={copyRef}
                 type="button"
-                variant="outline"
+                variant="primary"
                 onClick={() =>
                   copyTextWithToast(link, {
                     copySuccessMessage: t("copied"),
@@ -100,7 +108,7 @@ export function ProjectShareDialog({
           {link ? (
             <Button
               type="button"
-              variant="destructive"
+              variant="ghost"
               loading={isPending}
               onClick={() =>
                 run(async () => {
@@ -115,6 +123,7 @@ export function ProjectShareDialog({
           ) : (
             <Button
               type="button"
+              variant="primary"
               loading={isPending || link === undefined}
               disabled={link === undefined}
               onClick={() =>

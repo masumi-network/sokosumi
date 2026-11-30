@@ -566,6 +566,10 @@ describe("ProjectDetailActions", () => {
       expect(await screen.findByLabelText("linkLabel")).toHaveValue(
         `${window.location.origin}/share/token-1`,
       );
+      // Copy is the next step and takes focus, never Stop sharing.
+      await waitFor(() =>
+        expect(screen.getByRole("button", { name: "copy" })).toHaveFocus(),
+      );
     });
 
     it("stops a link the project already has", async () => {

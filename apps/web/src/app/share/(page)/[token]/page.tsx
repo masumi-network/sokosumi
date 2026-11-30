@@ -134,8 +134,9 @@ export default async function SharePage({
   }
 
   if (resource.kind === "project") {
+    // Left edge lines up with the header logo (24px); rows stay a readable width.
     return (
-      <div className="container mx-auto flex justify-center p-4 md:p-0 md:px-8">
+      <div className="w-full max-w-3xl px-6 pb-8">
         {await SharedProjectView({ project: resource.project })}
       </div>
     );
