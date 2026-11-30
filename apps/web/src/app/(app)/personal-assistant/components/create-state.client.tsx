@@ -1,6 +1,10 @@
 "use client";
 
-import { formatAvatarCode, randomAvatarLook } from "@sokosumi/soko-bot";
+import {
+  avatarCodeSchema,
+  formatAvatarCode,
+  randomAvatarLook,
+} from "@sokosumi/soko-bot";
 import { ArrowLeft } from "lucide-react";
 import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
@@ -16,7 +20,6 @@ import {
   useState,
   useTransition,
 } from "react";
-import { flushSync } from "react-dom";
 import { toast } from "sonner";
 import { CHAT_MOBILE_COMPOSER_SAFE_AREA_PB } from "@/app/chat/components/chat-mobile-tab-registry";
 import { BotFace, botFaceSeed } from "@/components/soko-bot/bot-face";
@@ -34,6 +37,7 @@ import {
 } from "@/components/ui/holder-surface";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { useFocusWhen } from "@/hooks/effects/use-focus-when";
 import { useSokoBotCreatingBody } from "@/hooks/effects/use-soko-bot-creating-body";
 import { createSokoBotAction } from "@/lib/actions/soko-bot/action";
 import { getDefaultTimezone } from "@/lib/schedules/timezones";
@@ -64,14 +68,27 @@ const AvatarStudio = dynamic(
 );
 
 /**
- * The step, name and look live in the URL, so a reload or the phone's back
- * gesture on the picture step lands on a step with the name still in it.
+ * The picture step's name and look live in the URL, so a reload or the
+ * phone's back and forward gestures land on a step with the name still in it.
  */
 const SETUP_PARAMS = {
   step: parseAsStringLiteral(["picture"]),
   name: parseAsString,
   look: parseAsString,
 };
+
+/** The create action's own name limit. */
+const NAME_MAX = 80;
+
+/** A URL value the create action would accept, else null. */
+function validName(value: string | null): string | null {
+  const trimmed = value?.trim() ?? "";
+  return trimmed && trimmed.length <= NAME_MAX ? trimmed : null;
+}
+
+function validLook(value: string | null): string | null {
+  return value && avatarCodeSchema.safeParse(value).success ? value : null;
+}
 
 /**
  * First visit, in steps: a name, a picture, then (on the setup page) mail and
@@ -96,11 +113,19 @@ export function CreateState({
   const router = useRouter();
   const nameId = useId();
   const [params, setParams] = useQueryStates(SETUP_PARAMS);
-  const [name, setName] = useState(params.name ?? "");
+  // On the picture step the URL is the record: Back, edit, Forward shows the
+  // name and look that were pushed, as a reload would.
+  const pictureName = validName(params.name);
+  const avatarCode = validLook(params.look);
+  // The editable draft on the name step.
+  const [name, setName] = useState(pictureName ?? "");
   // Spaces pass the native `required` check, so say what is missing here.
   const [blank, setBlank] = useState(false);
-  // Generated on the client when entering the picture step so SSR stays deterministic.
-  const [avatarCode, setAvatarCode] = useState<string | null>(params.look);
+  // Generated on the client when entering the picture step so SSR stays
+  // deterministic; kept here so Back and Continue keep the look picked.
+  const lastLook = useRef(avatarCode);
+  // True once this flow pushed the picture entry, so its Back can pop it.
+  const ownsPictureEntry = useRef(false);
   // True once the lazy-loaded AvatarStudio chunk has mounted its preview.
   const [studioReady, setStudioReady] = useState(false);
   // More details scrolls the big preview away, so the pinned bar shows a small one.
@@ -116,36 +141,49 @@ export function CreateState({
     orbSeed: string;
   } | null>(null);
   const step =
-    params.step === "picture" && name.trim() && avatarCode ? "picture" : "name";
+    params.step === "picture" && pictureName && avatarCode ? "picture" : "name";
   const nameInputRef = useRef<HTMLInputElement>(null);
   const pictureHeadingRef = useRef<HTMLHeadingElement>(null);
+  // Each step hides the form that held focus, so move it into the new step,
+  // also when the browser's history changes the step.
+  useFocusWhen(nameInputRef, step === "name");
+  useFocusWhen(pictureHeadingRef, step === "picture");
 
   // Hide the mobile tab bar for the whole flow, as the first-run setup does:
   // it covered Create, and a tap there left the flow. A body attribute, not
   // `:has`, so a hidden Activity segment cannot keep the bar hidden.
   useSokoBotCreatingBody();
 
-  // Each step hides the form that held focus, so move it into the new step.
-  function goToStep(next: "name" | "picture") {
-    flushSync(() => {
-      if (next === "picture") {
-        const look = avatarCode ?? formatAvatarCode(randomAvatarLook());
-        setAvatarCode(look);
-        // A history entry, so the back gesture returns to the name step.
-        void setParams(
-          { step: "picture", name: name.trim(), look },
-          { history: "push" },
-        );
-      } else {
-        void setParams({ step: null });
-      }
-    });
-    (next === "name" ? nameInputRef : pictureHeadingRef).current?.focus();
+  function showPicture() {
+    const look = lastLook.current ?? formatAvatarCode(randomAvatarLook());
+    lastLook.current = look;
+    ownsPictureEntry.current = true;
+    // A history entry, so the back gesture returns to the name step.
+    void setParams(
+      { step: "picture", name: name.trim(), look },
+      { history: "push" },
+    );
+  }
+
+  function showName() {
+    // Pop the entry this flow pushed, so Back and Continue do not stack up;
+    // after a reload on the picture step there is none to pop.
+    if (ownsPictureEntry.current) {
+      ownsPictureEntry.current = false;
+      window.history.back();
+    } else {
+      void setParams({ step: null });
+    }
+  }
+
+  function pickLook(look: string) {
+    lastLook.current = look;
+    void setParams({ look });
   }
 
   function handleContinue(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (name.trim()) goToStep("picture");
+    if (name.trim()) showPicture();
     else {
       setBlank(true);
       nameInputRef.current?.focus();
@@ -160,7 +198,7 @@ export function CreateState({
 
   /** Create the bot, then give it the look picked; Core draws it a random one meanwhile. */
   function create(code: string) {
-    const trimmed = name.trim();
+    const trimmed = pictureName;
     if (!trimmed) return;
     startTransition(async () => {
       const result = await createSokoBotAction({
@@ -244,7 +282,7 @@ export function CreateState({
               setName(event.target.value);
               setBlank(false);
             }}
-            maxLength={80}
+            maxLength={NAME_MAX}
             placeholder={t("namePlaceholder")}
             required
             autoComplete="off"
@@ -273,12 +311,12 @@ export function CreateState({
       >
         <SokoBotSetupHeader
           faceless
-          title={t("pictureTitle", { name: name.trim() })}
+          title={t("pictureTitle", { name: pictureName ?? "" })}
           hint={t(
             paidByOrganization
               ? "pictureSpendNoticeOrganization"
               : "pictureSpendNotice",
-            { name: name.trim() },
+            { name: pictureName ?? "" },
           )}
           headingRef={pictureHeadingRef}
         />
@@ -292,10 +330,7 @@ export function CreateState({
             <AvatarStudio
               compact
               code={avatarCode}
-              onChange={(look) => {
-                setAvatarCode(look);
-                void setParams({ look });
-              }}
+              onChange={pickLook}
               onMoreDetailsChange={setDetailsOpen}
               studioRef={handleStudioRef}
             />
@@ -326,7 +361,7 @@ export function CreateState({
             variant="ghost"
             size={detailsOpen ? "icon" : "default"}
             disabled={isPending}
-            onClick={() => goToStep("name")}
+            onClick={showName}
           >
             <ArrowLeft aria-hidden />
             <span className={cn(detailsOpen && "sr-only")}>{t("back")}</span>
@@ -341,7 +376,7 @@ export function CreateState({
           >
             {/* Buttons do not wrap: a long name would push the phone page sideways. */}
             <span className="truncate">
-              {t("submit", { name: name.trim() })}
+              {t("submit", { name: pictureName ?? "" })}
             </span>
           </Button>
         </div>
