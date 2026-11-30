@@ -89,6 +89,8 @@ export function FeedMessageBody({
           size="sm"
           variant="ghost"
           aria-expanded={replying}
+          // A card can hold several replies; each action names its message.
+          aria-describedby={`message-${message.id}`}
           onClick={() => {
             // Safari does not focus a clicked button; closing would drop
             // focus from the hidden editor to the page.
@@ -108,6 +110,7 @@ export function FeedMessageBody({
             type="button"
             size="sm"
             variant="ghost"
+            aria-describedby={`message-${message.id}`}
             onClick={() => {
               // Done goes away once pressed; the reader stays on this row.
               replyButton.current?.focus();

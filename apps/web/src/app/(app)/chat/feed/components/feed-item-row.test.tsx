@@ -40,7 +40,11 @@ vi.mock("./feed-reply-composer", () => ({
     </>
   ),
 }));
-vi.mock("./feed-source-line", () => ({ FeedSourceLine: () => null }));
+vi.mock("./feed-source-line", () => ({
+  FeedSourceLine: ({ item }: { item: ChatFeedItem }) => (
+    <span data-testid="feed-source">{item.message.id}</span>
+  ),
+}));
 vi.mock("@/app/chat/components/room-message-row", () => ({
   ChatMessageRow: () => null,
 }));
@@ -364,6 +368,8 @@ describe("FeedItemRow context", () => {
     expect(screen.getAllByTestId("feed-before-line")).toHaveLength(1);
     expect(screen.getAllByTestId("feed-reason")).toHaveLength(1);
     expect(screen.getAllByRole("button", { name: "Reply" })).toHaveLength(2);
+    // The card sits where its newest reply sits; its header opens that reply.
+    expect(screen.getByTestId("feed-source")).toHaveTextContent("r2");
   });
 
   // Show more can put an older reply above one the reader is writing to;

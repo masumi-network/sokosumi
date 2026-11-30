@@ -28,7 +28,7 @@ const REASON_ICONS: Record<ChatFeedItem["reason"], LucideIcon> = {
 };
 
 /**
- * One Feed message as a card: where it was said and why it needs the
+ * One Feed message, or one Thread's replies, as a card: where it was said and why it needs the
  * reader, the message to read before it, the message as its room draws it,
  * and what the reader can do about it here: reply in its Thread, or mark it
  * done.
@@ -84,7 +84,11 @@ export function FeedItemRow({
         ) : null}
         <div className="divide-border flex flex-col divide-y">
           {group.items.map((item) => (
-            <div key={item.message.id} className="py-1 first:pt-0 last:pb-0">
+            <div
+              key={item.message.id}
+              // The lines reach the card's edges, as the message's hover does.
+              className="-mx-2 px-2 py-1 first:pt-0 last:pb-0"
+            >
               <FeedMessageBody
                 item={item}
                 currentUserId={currentUserId}
