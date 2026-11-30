@@ -190,43 +190,58 @@ describe("isTransientPrismaError", () => {
 
 describe("isTransientPrismaError on a raw statement's SQLSTATE", () => {
   // The split layout runs raw SQL, and a statement that loses a deadlock or a
-  // serialization race surfaces as Prisma's P2010 with the driver's SQLSTATE.
-  const rawQueryFailure = (sqlState: string, text: string) =>
-    Object.assign(
-      new Error(
-        `Invalid \`prisma.$queryRaw()\` invocation:\n\n\nRaw query failed. Code: \`${sqlState}\`. Message: \`${text}\``,
-      ),
-      { name: "PrismaClientKnownRequestError", code: "P2010" },
-    );
-  const deadlock = () => rawQueryFailure("40P01", "deadlock detected");
-  const serialization = () =>
+  // serialization race surfaces as Prisma's P2010 whose driver adapter error
+  // carries the SQLSTATE in `meta.driverAdapterError.cause.originalCode`.
+  const rawQueryFailure = (
+    originalCode: string | undefined,
+    message = "Raw query failed.",
+  ) =>
+    Object.assign(new Error(message), {
+      name: "PrismaClientKnownRequestError",
+      code: "P2010",
+      meta: {
+        driverAdapterError: { cause: { originalCode, kind: "postgres" } },
+      },
+    });
+  const deadlock = () => rawQueryFailure("40P01");
+  const serialization = () => rawQueryFailure("40001");
+  const uniqueViolation = () => rawQueryFailure("23505");
+  const noSqlState = () => rawQueryFailure(undefined);
+  // The driver's own SQLSTATE contradicts the text: the text quotes data or an
+  // identifier of the failed statement.
+  const invalidUuidNamingSerialization = () =>
     rawQueryFailure(
-      "40001",
-      "could not serialize access due to concurrent update",
+      "22P02",
+      'Raw query failed. Code: `22P02`. Message: `invalid input syntax for type uuid: "40001"`',
     );
-  const uniqueViolation = () =>
-    rawQueryFailure("23505", "duplicate key value violates unique constraint");
+  const missingColumnNamingDeadlock = () =>
+    rawQueryFailure(
+      "42703",
+      'Raw query failed. Code: `42703`. Message: `column "deadlock detected" does not exist`',
+    );
   const deadlockTextOnly = () =>
     Object.assign(new Error("deadlock detected"), {
       name: "PrismaClientKnownRequestError",
       code: "P2010",
     });
-  const noSqlState = () =>
-    Object.assign(new Error("Raw query failed."), {
-      name: "PrismaClientKnownRequestError",
-      code: "P2010",
-    });
-  const otherCodeWithSqlStateInMessage = () =>
+  const otherCodeWithSqlState = () =>
     Object.assign(new Error("Raw query failed. Code: `40P01`."), {
       code: "P2002",
+      meta: { driverAdapterError: { cause: { originalCode: "40P01" } } },
     });
 
   async function classifierOn(layout: "split" | "today") {
     vi.unstubAllEnvs();
+    // Both layouts are pinned: the shell's own schema variables do not decide.
     if (layout === "split") {
       vi.stubEnv("DATABASE_SCHEMA_SHARED", "shared");
       vi.stubEnv("DATABASE_SCHEMA_MAINNET", "mainnet");
       vi.stubEnv("DATABASE_SCHEMA_PREPROD", "preprod");
+    } else {
+      vi.stubEnv("DATABASE_SCHEMA_SHARED", "public");
+      vi.stubEnv("DATABASE_SCHEMA_MAINNET", "public");
+      vi.stubEnv("DATABASE_SCHEMA_PREPROD", "public");
+      vi.stubEnv("NETWORK_PREPROD_ENABLED", "false");
     }
     vi.resetModules();
     const { isTransientPrismaError: classify } = await import(
@@ -242,17 +257,11 @@ describe("isTransientPrismaError on a raw statement's SQLSTATE", () => {
     };
   });
 
-  it("split layout: a raw deadlock or serialization failure is transient", async () => {
+  it("split layout: the driver's SQLSTATE 40P01 or 40001 is transient, whatever the message says", async () => {
     const classify = await classifierOn("split");
 
     expect(classify(deadlock())).toBe(true);
     expect(classify(serialization())).toBe(true);
-  });
-
-  it("split layout: a message that only says deadlock detected is transient", async () => {
-    const classify = await classifierOn("split");
-
-    expect(classify(deadlockTextOnly())).toBe(true);
   });
 
   it("split layout: another SQLSTATE or none stays a defect", async () => {
@@ -262,10 +271,23 @@ describe("isTransientPrismaError on a raw statement's SQLSTATE", () => {
     expect(classify(noSqlState())).toBe(false);
   });
 
-  it("split layout: another Prisma code with 40P01 in the message is as on main", async () => {
+  it("split layout: a message that quotes 40001 or deadlock detected under another SQLSTATE stays a defect", async () => {
     const classify = await classifierOn("split");
 
-    expect(classify(otherCodeWithSqlStateInMessage())).toBe(false);
+    expect(classify(invalidUuidNamingSerialization())).toBe(false);
+    expect(classify(missingColumnNamingDeadlock())).toBe(false);
+  });
+
+  it("split layout: a message alone, without the driver's SQLSTATE, stays a defect", async () => {
+    const classify = await classifierOn("split");
+
+    expect(classify(deadlockTextOnly())).toBe(false);
+  });
+
+  it("split layout: another Prisma code with 40P01 in the driver error is as on main", async () => {
+    const classify = await classifierOn("split");
+
+    expect(classify(otherCodeWithSqlState())).toBe(false);
   });
 
   it("today's layout: answers as main did, a raw deadlock included", async () => {
@@ -275,7 +297,7 @@ describe("isTransientPrismaError on a raw statement's SQLSTATE", () => {
     expect(classify(serialization())).toBe(false);
     expect(classify(deadlockTextOnly())).toBe(false);
     expect(classify(uniqueViolation())).toBe(false);
-    expect(classify(otherCodeWithSqlStateInMessage())).toBe(false);
+    expect(classify(otherCodeWithSqlState())).toBe(false);
     expect(
       classify(Object.assign(new Error("serialization"), { code: "P2034" })),
     ).toBe(true);
