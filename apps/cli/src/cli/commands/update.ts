@@ -117,12 +117,22 @@ export function defaultUpdateContext(
       return { status: result.status, stdout };
     },
     spawnBackground: (autoInstall) => {
-      const code = `import(${JSON.stringify(import.meta.url)}).then((m) => m.backgroundCheck(m.defaultUpdateContext(process.env, ${JSON.stringify(entry)}), ${autoInstall})).catch(() => {});`;
-      spawn(process.execPath, ["-e", code], {
-        detached: true,
-        stdio: "ignore",
-        windowsHide: true,
-      }).unref();
+      // Values go in as argv, never into the code string.
+      spawn(
+        process.execPath,
+        [
+          "-e",
+          "const [url, entry, auto] = process.argv.slice(1); import(url).then((m) => m.backgroundCheck(m.defaultUpdateContext(process.env, entry), auto === 'true')).catch(() => {});",
+          import.meta.url,
+          entry,
+          String(autoInstall),
+        ],
+        {
+          detached: true,
+          stdio: "ignore",
+          windowsHide: true,
+        },
+      ).unref();
     },
     ask: async (question) => {
       if (!process.stdin.isTTY) return false;
@@ -424,7 +434,12 @@ export async function afterCommand(
   if (!update || io.json || !io.isTTY) return;
   if (isFresh(ctx, state.notifiedAt)) return;
   writeState(ctx, { ...readState(ctx), notifiedAt: ctx.now() });
-  if (autoUpdateOn(ctx) && major(update.latest) > major(ctx.current)) {
+  // A runtime command only gets the notice: it must never wait on a prompt.
+  if (
+    !io.runtime &&
+    autoUpdateOn(ctx) &&
+    major(update.latest) > major(ctx.current)
+  ) {
     const yes = await ctx.ask(
       `Sokosumi CLI ${update.latest} is a major release (you have ${ctx.current}); commands may change. Update now? [y/N] `,
     );

@@ -636,3 +636,20 @@ test("config set refuses to overwrite a config file it can't parse", async () =>
     '{"apiUrl": "https://example.com",}',
   );
 });
+
+test("a runtime command never stops for the major-release prompt", async () => {
+  const questions: string[] = [];
+  const { ctx, runs } = harness({
+    env: { SOKOSUMI_AUTO_UPDATE: "1" },
+    ask: async (question) => {
+      questions.push(question);
+      return true;
+    },
+  });
+  writeCache(ctx, { checkedAt: ctx.now(), latest: "3.0.0" });
+  const stderr = output();
+  await afterCommand(ctx, { json: false, runtime: true, isTTY: true, stderr });
+  assert.deepEqual(questions, []);
+  assert.deepEqual(runs, []);
+  assert.match(stderr.lines.join(""), /3\.0\.0 is out/);
+});
