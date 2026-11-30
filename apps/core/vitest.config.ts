@@ -59,6 +59,7 @@ const optInPostgresFiles = [
   "src/services/polar-plan-change.postgres.test.ts",
   "src/services/polar-subscription-end.postgres.test.ts",
   "src/services/polar-yearly-grant-sync.postgres.test.ts",
+  "src/services/sync-lock.service.postgres.test.ts",
 ];
 
 const optInIntegrationFiles = [
