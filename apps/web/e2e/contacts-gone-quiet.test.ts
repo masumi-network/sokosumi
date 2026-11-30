@@ -1,8 +1,7 @@
 import assert from "node:assert/strict";
 import { mkdirSync } from "node:fs";
-import { after, before, describe, test } from "node:test";
-
 import { type Browser, chromium, type Page } from "playwright";
+import { afterAll, beforeAll, describe, test } from "vitest";
 
 import { resolveBaseUrl, resolvePreviewCoreUrl } from "./base-url.ts";
 import { createMailbox } from "./mailbox.ts";
@@ -23,6 +22,7 @@ const CORE = (() => {
     return { url: "", skip: (error as Error).message };
   }
 })();
+if (CORE.skip) console.info(CORE.skip);
 const RESULTS_DIR = new URL("./results/", import.meta.url).pathname;
 const QUIET = "Mira Quietperson";
 const RECENT = "Lena Recentperson";
@@ -57,18 +57,18 @@ async function addContact(page: Page, name: string) {
 }
 
 let browser: Browser | undefined;
-before(async () => {
+beforeAll(async () => {
   if (CORE.skip) return;
   mkdirSync(RESULTS_DIR, { recursive: true });
   console.log(`E2E_BASE_URL=${BASE_URL}`);
   browser = await chromium.launch();
 });
-after(() => browser?.close());
+afterAll(() => browser?.close());
 
 for (const { name: size, isMobile, ...viewport } of PROJECTS) {
   describe(size, () => {
     test("a new user plans a follow-up with someone who went quiet", {
-      skip: CORE.skip,
+      skip: Boolean(CORE.skip),
     }, async () => {
       if (!browser) throw new Error("no browser");
       // Desktop setup, so Developer settings and the grid are one click away;

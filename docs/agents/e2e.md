@@ -2,7 +2,7 @@
 
 Required before changing `apps/web/e2e/` or running it. Paths are relative to the repository root.
 
-The harness in `apps/web/e2e/` drives a real browser against a deployed Web app with Playwright (already locked in `apps/web`) and `node:test`. It uses `node:test`, not Vitest, so `Test Web` never runs it without a target URL. It adds no dependencies and runs in no CI job yet; a preview-CI job is a follow-up.
+The harness in `apps/web/e2e/` drives Chromium and WebKit against a Web preview with Playwright and the dedicated `vitest.e2e.config.mts` config. Run the browser cases separately with a target URL. `Test Web` runs the base URL guard as a unit test. Preview CI is a follow-up.
 
 ## Run
 
@@ -12,8 +12,8 @@ E2E_BASE_URL=https://<preview-host> pnpm --filter web e2e
 
 - `E2E_BASE_URL` is required. There is no default. `e2e/base-url.ts` accepts only `localhost`, `127.0.0.1`, `preprod.sokosumi.com`, `*.preview.sokosumi.com` and `*.vercel.app`, and refuses everything else, production included.
 - Deploy a preview first (`/deploy mainnet` on the PR, see [delivery](./delivery.md)). Preprod previews are gone: the old Preprod is frozen. Do not start local Sokosumi services for this.
-- Specs run one at a time (`--test-concurrency=1`): `tasks.test.ts` creates mail.tm inboxes, and mail.tm rate-limits bursts.
-- Chromium must be installed once: `pnpm --filter web exec playwright install chromium`.
+- Specs run one at a time (`fileParallelism: false`) because mail.tm rate-limits bursts from tests that create inboxes.
+- Install the test browsers once with `pnpm --filter web exec playwright install chromium webkit`.
 
 ## Specs
 
