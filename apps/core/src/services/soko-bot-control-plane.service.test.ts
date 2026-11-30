@@ -104,6 +104,7 @@ const {
   turnCountMock,
   turnUpdateManyMock,
   turnUpdateMock,
+  runtimeEventCreateMock,
   workspaceFindFirstMock,
   availabilityMock,
 } = vi.hoisted(() => ({
@@ -171,6 +172,7 @@ const {
   turnCountMock: vi.fn(),
   turnUpdateManyMock: vi.fn(),
   turnUpdateMock: vi.fn().mockResolvedValue({}),
+  runtimeEventCreateMock: vi.fn().mockResolvedValue({}),
   workspaceFindFirstMock: vi.fn(),
   availabilityMock: vi.fn(),
 }));
@@ -302,6 +304,9 @@ vi.mock("@/lib/db/prisma", () => ({
     },
     // No account question is open on these turns.
     sokoBotAccountQuestion: { findFirst: vi.fn().mockResolvedValue(null) },
+    sokoBotRuntimeEvent: {
+      create: runtimeEventCreateMock,
+    },
     sokoBotTurn: {
       count: turnCountMock,
       findFirst: async (...args: unknown[]) => {
@@ -480,6 +485,9 @@ function transactionClient() {
       update: scheduleRunUpdateMock,
       updateMany: scheduleRunUpdateManyMock,
     },
+    sokoBotRuntimeEvent: {
+      create: runtimeEventCreateMock,
+    },
     sokoBotTurn: {
       count: turnCountMock,
       create: turnCreateMock,
@@ -553,6 +561,7 @@ describe("SokoBotControlPlane lifecycle", () => {
       SOKO_BOT_ANNOUNCEMENT_BOT_IDS: [],
     });
     adminActionCreateMock.mockResolvedValue({});
+    runtimeEventCreateMock.mockReset().mockResolvedValue({});
     adminActionFindFirstMock.mockResolvedValue(null);
     adminActionFindManyMock.mockResolvedValue([]);
     tokenSignMock.mockResolvedValue("signed-request-token");
@@ -1590,6 +1599,95 @@ describe("SokoBotControlPlane lifecycle", () => {
       capabilityNames: [],
       classification: { systemKey: "meeting-prep" },
     });
+  });
+
+  it("persists initialRuntimeEvents inside turn creation before runtime dispatch and aborts without dispatching on DB failure", async () => {
+    const order: string[] = [];
+    const bot = adminBot({ versionId: "cmo-v28-apply" });
+    botFindFirstMock.mockResolvedValue(bot);
+    botFindUniqueMock.mockResolvedValue(bot);
+    turnFindUniqueMock.mockResolvedValue(null);
+    turnFindFirstMock.mockResolvedValue(null);
+    turnCreateMock.mockResolvedValue({
+      id: "prod-turn-1",
+      leaseToken: "lease-1",
+    });
+    runtimeEventCreateMock.mockImplementationOnce(async () => {
+      order.push("snapshot.create");
+      return { id: "evt-row-1" };
+    });
+    const runtime = runtimeWithReset(vi.fn());
+    const runtimeCreateSession = vi.fn(async () => {
+      order.push("runtime.createSession");
+      return {
+        sessionId: "sess-prod-1",
+        runtimeVersion: "test",
+        acceptedAt: new Date().toISOString(),
+      };
+    });
+    runtime.createSession = runtimeCreateSession;
+    const builder = {
+      build: vi.fn().mockResolvedValue(builtContext()),
+    } as ContextPacketBuilder;
+
+    const snapshot = {
+      versionId: "v-approved",
+      approvedAtMs: 1_764_400_000_000,
+      postRevisions: { "post-1": 0 },
+    };
+    await new SokoBotControlPlane(runtime, builder).startTurn({
+      network: "mainnet",
+      userId: "user_1",
+      workspaceId: "workspace_1",
+      clientTurnId: "cmo:production:bot-1:1764400000000:1:0",
+      message: "Make the month's pieces.",
+      source: "EVENT",
+      presetRoute: {
+        route: "MANAGE_WORK",
+        writeScope: "WORK",
+        reason: "CMO production",
+        sandbox: false,
+      },
+      initialRuntimeEvents: [
+        { type: "cmo.production.snapshot", data: snapshot },
+      ],
+    });
+    expect(order).toEqual(["snapshot.create", "runtime.createSession"]);
+    expect(runtimeEventCreateMock).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        turnId: "prod-turn-1",
+        sessionId: "init:prod-turn-1",
+        startIndex: 0,
+        type: "cmo.production.snapshot",
+        data: snapshot,
+      }),
+    });
+
+    // Simulated DB failure during snapshot persistence MUST fail startTurn and NEVER dispatch runtime.
+    const runtimeOnError = runtimeWithReset(vi.fn());
+    const createSessionOnError = vi.fn();
+    runtimeOnError.createSession = createSessionOnError;
+    runtimeEventCreateMock.mockRejectedValueOnce(new Error("db write failed"));
+    await expect(
+      new SokoBotControlPlane(runtimeOnError, builder).startTurn({
+        network: "mainnet",
+        userId: "user_1",
+        workspaceId: "workspace_1",
+        clientTurnId: "cmo:production:bot-1:1764400000000:2:0",
+        message: "Make the month's pieces.",
+        source: "EVENT",
+        presetRoute: {
+          route: "MANAGE_WORK",
+          writeScope: "WORK",
+          reason: "CMO production",
+          sandbox: false,
+        },
+        initialRuntimeEvents: [
+          { type: "cmo.production.snapshot", data: snapshot },
+        ],
+      }),
+    ).rejects.toThrow(/db write failed/);
+    expect(createSessionOnError).not.toHaveBeenCalled();
   });
 
   it("keeps every tool and saves the preference when Jev only guesses the route", async () => {
@@ -5018,6 +5116,7 @@ describe("SokoBotControlPlane lifecycle", () => {
       return state;
     });
     adminActionCreateMock.mockResolvedValue({});
+    runtimeEventCreateMock.mockReset().mockResolvedValue({});
     adminActionFindUniqueMock.mockResolvedValue(existingIntent);
     adminActionFindFirstMock.mockResolvedValue(null);
     adminActionFindManyMock.mockResolvedValue([
@@ -6418,6 +6517,7 @@ describe("SET_VERSION and fleet migration", () => {
       SOKO_BOT_ENABLED: true,
     });
     adminActionCreateMock.mockResolvedValue({});
+    runtimeEventCreateMock.mockReset().mockResolvedValue({});
     adminActionFindFirstMock.mockResolvedValue(null);
     adminActionFindUniqueMock.mockResolvedValue(null);
     transactionQueryRawMock.mockResolvedValue([{ id: BOT_ID }]);

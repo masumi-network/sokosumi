@@ -92,11 +92,9 @@ import {
   socialPostStatisticsSchema,
 } from "@/schemas/social-post-statistics.schema";
 import {
-  CMO_DELIVERED_POST_STATUSES,
   cmoPostDestinationKey,
-  loadSameMonthStrategyHistoryIds,
+  loadBlockedCandidateMonthPosts,
 } from "@/services/cmo-change-apply.service";
-import { UNPUBLISHED_POST_STATUSES } from "@/services/marketing-strategy.service";
 import {
   requireLockedOpenProject,
   requireScopedProject,
@@ -2751,11 +2749,11 @@ export interface CreatePlannedSocialPostInput
   baseMarketingStrategyId?: string;
   /**
    * Whether `marketingStrategyId` and `baseMarketingStrategyId` belong to the
-   * same plan month. When false, settled/in-flight base rows (`PUBLISHED`,
-   * `PUBLISHING`, `FAILED`, `MISSED`) belong to the outgoing month and never
-   * block creating the new month's post.
+   * same plan month.
    */
   baseStrategySameMonth?: boolean;
+  /** Target month (`YYYY-MM`) of `marketingStrategyId`, for cross-month delivery checks. */
+  targetMonth?: string;
 }
 
 /**
@@ -2802,58 +2800,40 @@ export async function createPlannedSocialPost(
         input.provider,
         input.planning.format,
       );
-      const historyIds = sameMonth
-        ? await loadSameMonthStrategyHistoryIds(
-            tx,
-            input.projectId,
-            input.baseMarketingStrategyId,
-            undefined,
-            input.marketingStrategyId,
-          )
-        : [];
-      const existing = await tx.socialPost.findMany({
+      const existingOnCandidate = await tx.socialPost.findMany({
         where: {
           projectId: input.projectId,
-          marketingStrategyId: {
-            in: [input.marketingStrategyId, ...historyIds],
-          },
+          marketingStrategyId: input.marketingStrategyId,
           status: { not: "CANCELED" },
           planning: { path: ["id"], equals: input.planning.id },
         },
-        select: {
-          marketingStrategyId: true,
-          provider: true,
-          status: true,
-          planning: true,
-        },
+        select: { provider: true, planning: true },
       });
-      const unpublishedStatuses =
-        UNPUBLISHED_POST_STATUSES as readonly string[];
-      const deliveredStatuses =
-        CMO_DELIVERED_POST_STATUSES as readonly string[];
-      const hasMain = existing.some((row) => {
+      const candidateDup = existingOnCandidate.some((row) => {
         const parsed = socialPostPlanningSchema.safeParse(row.planning).data;
-        if (!parsed || parsed.videoOf || parsed.id !== input.planning.id) {
-          return false;
-        }
-        const rowDestKey = cmoPostDestinationKey(
-          parsed.id,
-          row.provider,
-          parsed.format,
-        );
-        if (row.marketingStrategyId === input.marketingStrategyId) {
-          return rowDestKey === targetDestKey;
-        }
-        if (!sameMonth) return false;
-        if (row.marketingStrategyId === input.baseMarketingStrategyId) {
-          if (unpublishedStatuses.includes(row.status)) return true;
-          return rowDestKey === targetDestKey;
-        }
-        return (
-          deliveredStatuses.includes(row.status) && rowDestKey === targetDestKey
+        return Boolean(
+          parsed &&
+            !parsed.videoOf &&
+            parsed.id === input.planning.id &&
+            cmoPostDestinationKey(parsed.id, row.provider, parsed.format) ===
+              targetDestKey,
         );
       });
-      if (hasMain) {
+      const blocked = candidateDup
+        ? null
+        : await loadBlockedCandidateMonthPosts(tx, {
+            projectId: input.projectId,
+            baseVersionId: input.baseMarketingStrategyId,
+            candidateId: input.marketingStrategyId,
+            targetMonth: input.targetMonth,
+            sameMonth,
+            timeZone: input.timezone,
+          });
+      if (
+        candidateDup ||
+        blocked?.unpublishedEntryIds.has(input.planning.id) ||
+        blocked?.destinationKeys.has(targetDestKey)
+      ) {
         throw new PlannedSocialPostEntryExistsError(
           `Entry ${input.planning.id} already has an active post on the approved month`,
         );

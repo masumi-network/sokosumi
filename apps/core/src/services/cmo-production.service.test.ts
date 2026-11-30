@@ -171,6 +171,7 @@ import {
   cmoPieceReady,
   cmoPraiseOnly,
   cmoProductionMessage,
+  cmoProductionPieces,
   cmoProductionSteps,
   cmoReadyPieceIds,
   cmoSyncOrder,
@@ -765,39 +766,61 @@ describe("advanceCmoProduction", () => {
     });
   });
 
-  it("emits an initial cmo.production.snapshot event at turn launch with revisions from the same Social rows", async () => {
-    const { RuntimeEventLog } = await import("@/lib/soko-bot/turn-loop");
-    const appendSpy = vi
-      .spyOn(RuntimeEventLog.prototype, "appendUnless")
-      .mockResolvedValue(true);
-    try {
-      startTurn.mockResolvedValueOnce({
-        turnId: "run-snap",
-        sessionId: "sess-snap",
-        status: "QUEUED",
-      });
-      const pA = { ...post({ id: "post-a" }), entryId: "entry-a", revision: 2 };
-      const pB = { ...post({ id: "post-b" }), entryId: "entry-b", revision: 5 };
-      await advanceCmoProduction(cuso([pA, pB]), NOW);
-      expect(appendSpy).toHaveBeenCalledWith(
-        expect.objectContaining({
-          type: "cmo.production.snapshot",
-          data: {
-            versionId: "strategy-1",
-            approvedAtMs: APPROVED,
-            postRevisions: {
-              "post-a": 2,
-              "entry-a": 2,
-              "post-b": 5,
-              "entry-b": 5,
+  it("passes the initial cmo.production.snapshot event into startTurn before runtime dispatch and propagates snapshot persistence failure", async () => {
+    startTurn.mockResolvedValueOnce({
+      turnId: "run-snap",
+      sessionId: "sess-snap",
+      status: "QUEUED",
+    });
+    const pA = { ...post({ id: "post-a" }), entryId: "entry-a", revision: 2 };
+    const pB = { ...post({ id: "post-b" }), entryId: "entry-b", revision: 5 };
+    await advanceCmoProduction(cuso([pA, pB]), NOW);
+    expect(startTurn).toHaveBeenCalledWith(
+      expect.objectContaining({
+        initialRuntimeEvents: [
+          {
+            type: "cmo.production.snapshot",
+            data: {
+              versionId: "strategy-1",
+              approvedAtMs: APPROVED,
+              postRevisions: {
+                "post-a": 2,
+                "entry-a": 2,
+                "post-b": 5,
+                "entry-b": 5,
+              },
             },
           },
-        }),
-        ["cmo.production.snapshot"],
-      );
-    } finally {
-      appendSpy.mockRestore();
-    }
+        ],
+      }),
+    );
+
+    // If startTurn fails (e.g. DB error persisting initialRuntimeEvents),
+    // advanceCmoProduction MUST reject instead of returning "running".
+    startTurn.mockRejectedValueOnce(
+      new Error("simulated runtime event persistence failure"),
+    );
+    await expect(advanceCmoProduction(cuso([pA]), NOW)).rejects.toThrow(
+      /simulated runtime event persistence failure/,
+    );
+  });
+
+  it("evaluates production eligibility against the project's local day instead of UTC", () => {
+    // 2026-11-30T02:00:00Z is 18:00 on 2026-11-29 in America/Los_Angeles,
+    // while UTC is already 2026-11-30. A 20:00 local draft on 2026-11-29 must
+    // stay eligible in America/Los_Angeles.
+    const laEvening = new Date("2026-11-30T02:00:00Z");
+    const eveningPost = post({
+      id: "la-evening",
+      date: "2026-11-29",
+      time: "20:00",
+    });
+    expect(cmoProductionPieces([eveningPost], laEvening, [], "UTC")).toEqual(
+      [],
+    );
+    expect(
+      cmoProductionPieces([eveningPost], laEvening, [], "America/Los_Angeles"),
+    ).toHaveLength(1);
   });
 
   it("is not finished while an article has no file, and is once it has one", async () => {

@@ -946,6 +946,10 @@ export async function saveCmoRecord(
               `save_strategy saved nothing: an ad on competitor searches takes only keywords research_competitor_keywords returned (the search and its alsoSearchedAs, spelled the same). Not among them: ${unread.join(", ")}. Take them out, or give a general ad its own entry without campaignId "${COMPETITOR_SEARCHES_CAMPAIGN}".`,
             );
         }
+        const turnApprovedAtMs = parseCmoProductionTurnApprovedAtMs(
+          turn?.clientTurnId,
+          authorized.turn.sokoBotId,
+        );
         const directProductionGuards =
           pieces && !input.cmoBaseVersionId && !input.cmoExpectedPostRevisions
             ? await loadDirectProductionTurnGuards(
@@ -957,7 +961,7 @@ export async function saveCmoRecord(
         const effectiveBaseVersionId =
           input.cmoBaseVersionId ?? directProductionGuards.baseVersionId;
         const effectiveExpectedApprovedAtMs =
-          directProductionGuards.expectedApprovedAtMs;
+          directProductionGuards.expectedApprovedAtMs ?? turnApprovedAtMs;
         const effectiveExpectedPostRevisions =
           input.cmoExpectedPostRevisions ??
           directProductionGuards.expectedPostRevisions;

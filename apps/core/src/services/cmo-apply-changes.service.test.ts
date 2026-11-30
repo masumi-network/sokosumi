@@ -1124,6 +1124,157 @@ describe("summarizeCandidateChanges & ownerChatAuthorizesCandidate (F4)", () => 
         expect.objectContaining({ tool: "read_chat", truncated: true }),
       ],
     });
+    expect(
+      (capturedState?.sourceExcerpts as Array<Record<string, unknown>>)?.[0],
+    ).not.toHaveProperty("content");
+
+    // Deterministic Codex #5 grounding guard: clipped price sheet (visible $99 retail,
+    // missing wholesale) MUST be rejected BEFORE trusting positive stub scores (even 0.99/0.99),
+    // both for ungrounded figures ($99) and for non-numeric claims against a clipped file.
+    const positiveStub = vi.fn(async () => ({
+      answers: new Map([
+        [
+          "candidateMatchesOwnerRequest",
+          { type: "boolean" as const, probability: 0.99 },
+        ],
+        [
+          "candidateFactsGrounded",
+          { type: "boolean" as const, probability: 0.99 },
+        ],
+      ]),
+      costUsd: 0.00001,
+    }));
+    const wholesale99Plan = marketingStrategyPlanSchema.parse({
+      ...basePlan,
+      summary: "Wholesale price: $99/month",
+    });
+    const wholesale99Summary = summarizeCandidateChanges({
+      basePlan,
+      candidatePlan: wholesale99Plan,
+      ops: [],
+      timeZone: "UTC",
+    });
+    const clippedPriceSheetResult = await ownerChatAuthorizesCandidate(
+      {
+        ownerMessage:
+          "Update our wholesale price from the attached price sheet.",
+        sourceExcerpts: [
+          {
+            tool: "read_file",
+            target: "price-sheet-2026",
+            content: "Retail price: $99/month. ...",
+            truncated: true,
+          },
+        ],
+        sourceExcerptsTruncated: false,
+        candidateSummary: wholesale99Summary,
+      },
+      positiveStub as never,
+    );
+    expect(clippedPriceSheetResult).toMatchObject({
+      approved: false,
+      costUsd: 0,
+      reason: expect.stringContaining("facts or prices"),
+    });
+    expect(positiveStub).not.toHaveBeenCalled();
+
+    // Even without saying "file" or "sheet" in ownerMessage, a clipped read_file still
+    // strips its content so $99 is absent from trusted complete receipts and rejected.
+    const vagueClippedResult = await ownerChatAuthorizesCandidate(
+      {
+        ownerMessage: "Update our wholesale price.",
+        sourceExcerpts: [
+          {
+            tool: "read_file",
+            target: "price-sheet-2026",
+            content: "Retail price: $99/month. ...",
+            truncated: true,
+          },
+        ],
+        sourceExcerptsTruncated: false,
+        candidateSummary: wholesale99Summary,
+      },
+      positiveStub as never,
+    );
+    expect(vagueClippedResult).toMatchObject({ approved: false, costUsd: 0 });
+    expect(positiveStub).not.toHaveBeenCalled();
+
+    // Non-numeric claim against a clipped referenced file is also rejected before Jev.
+    const nonNumericPlan = marketingStrategyPlanSchema.parse({
+      ...basePlan,
+      summary: "Lifetime free replacement guarantee.",
+    });
+    const nonNumericSummary = summarizeCandidateChanges({
+      basePlan,
+      candidatePlan: nonNumericPlan,
+      ops: [],
+      timeZone: "UTC",
+    });
+    const clippedPolicyResult = await ownerChatAuthorizesCandidate(
+      {
+        ownerMessage: "Update our return guarantee from handbook.md.",
+        sourceExcerpts: [
+          {
+            tool: "read_file",
+            target: "handbook.md",
+            content: "Standard shipping is 5 business days...",
+            truncated: true,
+          },
+        ],
+        candidateSummary: nonNumericSummary,
+      },
+      positiveStub as never,
+    );
+    expect(clippedPolicyResult).toMatchObject({ approved: false, costUsd: 0 });
+    expect(positiveStub).not.toHaveBeenCalled();
+
+    // Complete price sheet containing $19 wholesale DOES pass through to Jev and approve.
+    const wholesale19Plan = marketingStrategyPlanSchema.parse({
+      ...basePlan,
+      summary: "Wholesale price: $19/month",
+    });
+    const wholesale19Summary = summarizeCandidateChanges({
+      basePlan,
+      candidatePlan: wholesale19Plan,
+      ops: [],
+      timeZone: "UTC",
+    });
+    const completeSheetResult = await ownerChatAuthorizesCandidate(
+      {
+        ownerMessage:
+          "Update our wholesale price from the attached price sheet.",
+        sourceExcerpts: [
+          {
+            tool: "read_file",
+            target: "price-sheet-2026",
+            content: "Retail price: $99/month. Wholesale price: $19/month.",
+          },
+        ],
+        candidateSummary: wholesale19Summary,
+      },
+      positiveStub as never,
+    );
+    expect(completeSheetResult).toEqual({ approved: true, costUsd: 0.00001 });
+    expect(positiveStub).toHaveBeenCalledTimes(1);
+
+    // Owner directly supplying $19/month alongside an unrelated paginated read_chat still approves.
+    const directOwnerResult = await ownerChatAuthorizesCandidate(
+      {
+        ownerMessage: "Set our Starter plan price to $19/month.",
+        sourceExcerpts: [
+          {
+            tool: "read_chat",
+            target: "room-31",
+            content: JSON.stringify({ hasMore: true, messages: [] }),
+            truncated: true,
+          },
+        ],
+        candidateSummary: wholesale19Summary,
+      },
+      positiveStub as never,
+    );
+    expect(directOwnerResult).toEqual({ approved: true, costUsd: 0.00001 });
+    expect(positiveStub).toHaveBeenCalledTimes(2);
 
     // Ungrounded fact check (< 0.80) rejects even when scope match passes (>= 0.80).
     const ungroundedEval = vi.fn(async () => ({

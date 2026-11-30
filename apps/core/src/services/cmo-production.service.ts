@@ -19,6 +19,7 @@ import {
 } from "@sokosumi/utils";
 import { waitUntil } from "@vercel/functions";
 import { jsonInput } from "@/helpers/prisma-json";
+import { toLocalDateKey } from "@/helpers/task-schedule";
 import { databaseNow } from "@/lib/db/database-now";
 import prisma from "@/lib/db/prisma";
 import {
@@ -32,7 +33,6 @@ import { messageSafeErrorFields } from "@/lib/safe-error-fields";
 import { getSeoAnalysisExecution } from "@/lib/seo/analysis-executor-config";
 import { evaluateWithJev } from "@/lib/soko-bot/jev";
 import { reportSokoBotReconciliationLeaseLoss } from "@/lib/soko-bot/reconciliation-lease";
-import { RuntimeEventLog, runtimeEvent } from "@/lib/soko-bot/turn-loop";
 import { getBrandBrain, parseBrandBrain } from "@/services/brand-brain.service";
 import { cmoPlanLevel, isCmoSubscribed } from "@/services/cmo-billing.service";
 import { scheduleMissingCmoBrandIndex } from "@/services/cmo-brand-media.service";
@@ -82,6 +82,7 @@ import {
   listMarketingStrategyPosts,
   type MarketingStrategyPost,
   parseMarketingPlan,
+  planTimeZone,
   UNPUBLISHED_POST_STATUSES,
   withMarketingFiles,
   withSocialPostCalendar,
@@ -233,8 +234,9 @@ export function cmoProductionPieces(
   posts: MarketingStrategyPost[],
   now: Date,
   calendar: CmoCalendarEntry[] = [],
+  timeZone = "UTC",
 ): CmoPiece[] {
-  const today = now.toISOString().slice(0, 10);
+  const today = toLocalDateKey(now, timeZone);
   const filePieces = calendar.filter(isMarketingFilePiece).map((entry) => ({
     ...entry,
     media: entryMedia(entry),
@@ -661,14 +663,14 @@ async function startProductionRun(
       title,
       destinationRoomId: bot.sharedRoomId,
     },
+    ...(snapshot
+      ? {
+          initialRuntimeEvents: [
+            { type: CMO_PRODUCTION_SNAPSHOT_EVENT, data: snapshot },
+          ],
+        }
+      : {}),
   });
-  if (snapshot && started.turnId && started.sessionId) {
-    await new RuntimeEventLog(started.turnId, started.sessionId)
-      .appendUnless(runtimeEvent(CMO_PRODUCTION_SNAPSHOT_EVENT, snapshot), [
-        CMO_PRODUCTION_SNAPSHOT_EVENT,
-      ])
-      .catch(() => {});
-  }
   const { reconciliationLeaseToken } = started;
   if (
     reconciliationLeaseToken &&
@@ -837,9 +839,12 @@ export async function readCmoProduction(
       working: false,
       restart: false,
     };
-  const [posts, files] = await Promise.all([
+  const [posts, files, timeZone] = await Promise.all([
     listMarketingStrategyPosts(approved),
     listMarketingStrategyFiles(approved),
+    typeof prisma.sokoBotSchedule?.findMany === "function"
+      ? planTimeZone(cuso.projectId)
+      : Promise.resolve("UTC"),
   ]);
   const postRevisions = new Map<string, number>();
   const unpublishedCopyIdsByParent = new Map<string, string[]>();
@@ -884,9 +889,12 @@ export async function readCmoProduction(
         entry.status !== "published",
     )
     .map((entry) => entry.id);
-  const pieces = cmoProductionPieces(posts, now, strategy.calendar).filter(
-    (piece) => inPlan.made.has(piece.id),
-  );
+  const pieces = cmoProductionPieces(
+    posts,
+    now,
+    strategy.calendar,
+    timeZone,
+  ).filter((piece) => inPlan.made.has(piece.id));
   const ready = cmoReadyPieceIds(pieces, connected);
   const unready = pieces.filter((piece) => !ready.has(piece.id));
   const jobs: CmoMediaJob[] = await listCmoMediaJobs(

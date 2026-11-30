@@ -1255,6 +1255,7 @@ describe("owner apply gate (G1/G2) and pinned-base saves (O2)", () => {
       },
       strategyTurn: false,
       ownerMessage: "Update our pricing posts to the new tiers.",
+      ownerMessageAt: new Date("2026-11-30T07:59:00Z"),
       gate: { apply: true, costUsd: 0 },
     };
 
@@ -1303,6 +1304,7 @@ describe("owner apply gate (G1/G2) and pinned-base saves (O2)", () => {
     expect(applyChangeFailed).toHaveBeenCalledWith(
       expect.objectContaining({
         ownerAuthorization: expect.objectContaining({
+          ownerMessageAt: new Date("2026-11-30T07:59:00Z"),
           sourceExcerpts: [
             {
               tool: "read_file",
@@ -1346,27 +1348,52 @@ describe("owner apply gate (G1/G2) and pinned-base saves (O2)", () => {
     expect(String(failedApplyAnswer.next)).toContain("scheduled dates/days");
     expect(String(failedApplyAnswer.next)).toContain("channels");
 
-    // 2. If base was already demoted (approvedAt: null), fail safe to outsidePlanPostsIncomplete: true.
-    const demotedBaseEnd = await withOwnerApply(baseEnd, commonInput, {
-      applyChange: vi.fn(async () => ({
-        applied: false as const,
-        reason: "the month changed since the change was written",
-      })),
-      loadSourceExcerpts,
-      loadVersion: vi.fn(async () => ({
-        projectId: "proj-1",
-        approvedAt: null,
-        plan: {},
-      })),
-      listOutsidePlanPosts: vi.fn(),
-    });
+    // 2. If base was already demoted (approvedAt: null), fail safe to outsidePlanPostsIncomplete: true
+    // and surface the newer live approved version ID when present so read_calendar never targets the proposal.
+    const demotedBaseEnd = await withOwnerApply(
+      {
+        ...baseEnd,
+        calendarDetailsTruncated: true,
+        clippedEntryIds: ["plan-1"],
+      },
+      commonInput,
+      {
+        applyChange: vi.fn(async () => ({
+          applied: false as const,
+          reason: "the month changed since the change was written",
+        })),
+        loadSourceExcerpts,
+        loadVersion: vi.fn(async () => ({
+          projectId: "proj-1",
+          approvedAt: null,
+          plan: {},
+        })),
+        loadApprovedVersion: vi.fn(async () => ({
+          id: "v3-live-newer",
+          projectId: "proj-1",
+          approvedAt: new Date("2026-11-29T05:00:00.000Z"),
+          plan: {},
+        })),
+        listOutsidePlanPosts: vi.fn(),
+      },
+    );
     expect(demotedBaseEnd).toMatchObject({
       ownerRequestedChange: true,
       outsidePlanPostsIncomplete: true,
+      liveCalendarVersionId: "v3-live-newer",
     });
     const demotedAnswer = cmoStrategyStepAnswer(demotedBaseEnd, false, true);
-    expect(demotedAnswer).toMatchObject({ outsidePlanPostsIncomplete: true });
+    expect(demotedAnswer).toMatchObject({
+      outsidePlanPostsIncomplete: true,
+      liveCalendarVersionId: "v3-live-newer",
+    });
     expect(String(demotedAnswer.next)).toContain("list_social_posts");
+    expect(String(demotedAnswer.next)).toContain(
+      'read_calendar({ versionId: "v3-live-newer" })',
+    );
+    expect(String(demotedAnswer.next)).not.toContain(
+      'read_calendar({ versionId: "v2-candidate"',
+    );
 
     // 3a. Authorized owner change with no approved month yet (!end.base) and still no live approved strategy:
     // queries with strategyId: null (NEVER pending candidate v2) and surfaces standalone drafts.
@@ -1845,11 +1872,15 @@ describe("owner apply gate (G1/G2) and pinned-base saves (O2)", () => {
     );
   });
 
-  it("includes clippedNote in next on pending owner-requested (applied: false) and non-pending strategy answers", () => {
+  it("pins read_calendar to the approved base on refused apply (never the proposal) and handles subsequent approval changes", () => {
+    // 1. Refused apply with intact approved base "live" and candidate "proposed":
+    // MUST direct read_calendar to "live" (NEVER "proposed").
     const pendingClipped = cmoStrategyStepAnswer(
       {
         state: "saved",
-        versionId: "v2",
+        versionId: "proposed",
+        base: { versionId: "live", updatedAt: "2026-11-28T00:00:00.000Z" },
+        liveCalendarVersionId: "live",
         toOwner: "Updated pricing.",
         fixed: 0,
         left: [],
@@ -1863,15 +1894,77 @@ describe("owner apply gate (G1/G2) and pinned-base saves (O2)", () => {
       true,
     );
     expect(pendingClipped).toMatchObject({
+      liveCalendarVersionId: "live",
       calendarDetailsTruncated: true,
       clippedPostIds: ["social-1"],
       clippedEntryIds: ["plan-1"],
     });
     expect(String(pendingClipped.next)).toContain("get_social_post");
     expect(String(pendingClipped.next)).toContain(
-      'read_calendar({ versionId: "v2", ids: clippedEntryIds })',
+      'read_calendar({ versionId: "live", ids: clippedEntryIds })',
+    );
+    expect(String(pendingClipped.next)).not.toContain(
+      'read_calendar({ versionId: "proposed"',
     );
 
+    // 2. Refused apply after a subsequent approval replaced "live" with "live-v2":
+    // MUST direct read_calendar to "live-v2" without restricting to stale clippedEntryIds.
+    const approvalChanged = cmoStrategyStepAnswer(
+      {
+        state: "saved",
+        versionId: "proposed",
+        base: { versionId: "live", updatedAt: "2026-11-28T00:00:00.000Z" },
+        liveCalendarVersionId: "live-v2",
+        outsidePlanPostsIncomplete: true,
+        toOwner: "Updated pricing.",
+        fixed: 0,
+        left: [],
+        ownerRequestedChange: true,
+        apply: { applied: false, reason: "the month changed" },
+        calendarDetailsTruncated: true,
+        clippedEntryIds: ["plan-1"],
+      },
+      false,
+      true,
+    );
+    expect(approvalChanged).toMatchObject({
+      liveCalendarVersionId: "live-v2",
+      outsidePlanPostsIncomplete: true,
+      calendarDetailsTruncated: true,
+    });
+    expect(String(approvalChanged.next)).toContain(
+      'read_calendar({ versionId: "live-v2" })',
+    );
+    expect(String(approvalChanged.next)).not.toContain(
+      'read_calendar({ versionId: "live-v2", ids: clippedEntryIds })',
+    );
+    expect(String(approvalChanged.next)).not.toContain(
+      'read_calendar({ versionId: "proposed"',
+    );
+
+    // 3. Refused apply when no live approved version can be pinned: NEVER points read_calendar at "proposed".
+    const unpinnedRefused = cmoStrategyStepAnswer(
+      {
+        state: "saved",
+        versionId: "proposed",
+        toOwner: "Updated pricing.",
+        fixed: 0,
+        left: [],
+        ownerRequestedChange: true,
+        apply: { applied: false, reason: "no approved month to change" },
+        calendarDetailsTruncated: true,
+        clippedPostIds: ["social-1"],
+        clippedEntryIds: ["plan-1"],
+      },
+      false,
+      true,
+    );
+    expect(String(unpinnedRefused.next)).toContain("get_social_post");
+    expect(String(unpinnedRefused.next)).not.toContain(
+      'read_calendar({ versionId: "proposed"',
+    );
+
+    // 4. Non-pending draft save keeps versionId on its saved draft.
     const nonPendingClipped = cmoStrategyStepAnswer(
       {
         state: "saved",

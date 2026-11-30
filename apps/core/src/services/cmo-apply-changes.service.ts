@@ -10,7 +10,6 @@ import {
   type MarketingStrategyPlan,
   socialPostPlanningSchema,
 } from "@sokosumi/soko-bot";
-import { normalizeCmoChannelFormat } from "@sokosumi/utils";
 import { conflict } from "@/helpers/error";
 import { jsonInput } from "@/helpers/prisma-json";
 import {
@@ -27,12 +26,11 @@ import { truncateUtf8 } from "@/lib/soko-bot/persisted-value";
 import { BACKGROUND_RUN_CLIENT_TURN_PREFIX } from "@/lib/soko-bot/turn-model";
 import {
   beginCmoChangeApply,
-  CMO_DELIVERED_POST_STATUSES,
   candidatePlanDigest,
   cmoApplyLogOf,
   cmoPostDestinationKey,
   commitCmoChangeApply,
-  loadSameMonthStrategyHistoryIds,
+  loadBlockedCandidateMonthPosts,
   recordCmoApplyOp,
   runCmoApplyUndoStep,
   setCmoApplyState,
@@ -287,8 +285,7 @@ export function cmoChangeOps(input: {
       const oldSameDestinationPublished =
         old.status === "published" &&
         oldProvider === provider &&
-        normalizeCmoChannelFormat(oldProvider, old.format).format ===
-          normalizeCmoChannelFormat(provider, entry.format).format;
+        cmoPostDestinationKey(old.id, oldProvider, old.format) === destKey;
       if (oldSameDestinationPublished || !materiallyChanged(old, entry)) {
         continue;
       }
@@ -469,6 +466,7 @@ async function runOp(
   candidateId: string,
   baseStrategyId: string,
   sameMonth: boolean,
+  targetMonth: string | undefined,
   op: CmoPlannedOp,
   opId: string,
   timeZone: string,
@@ -510,6 +508,7 @@ async function runOp(
         ? {
             baseMarketingStrategyId: guardBaseStrategyId,
             baseStrategySameMonth: sameMonth,
+            ...(targetMonth ? { targetMonth } : {}),
           }
         : {}),
       provider,
@@ -1458,8 +1457,109 @@ export type CmoCandidateChangesSummary = {
   strategyFieldsChanged: string[];
   strategyFieldUpdates: Record<string, CmoSummaryFieldDiff>;
   declaredChanges: string[];
+  /** Newly introduced or changed concrete currency/percentage numeric cores for deterministic grounding checks. */
+  newFactualFigures?: string[];
   truncated: boolean;
 };
+
+const CONCRETE_FIGURE_RE =
+  /(?:[$€£¥]\s*\d[\d,]*(?:\.\d+)?(?:\s*[kKmMbB](?=\b|[^A-Za-z]))?|\b(?:USD|EUR|GBP|CHF|CAD|AUD)\s*\d[\d,]*(?:\.\d+)?(?:\s*[kKmMbB])?\b|\b\d[\d,]*(?:\.\d+)?(?:\s*[kKmMbB])?\s*(?:USD|EUR|GBP|CHF|CAD|AUD|dollars?|euros?|pounds?|cents?)\b|\b\d[\d,]*(?:\.\d+)?\s*(?:%|percent\b))/gi;
+
+const NUMERIC_CORE_RE =
+  /\b(\d[\d,]*(?:\.\d+)?)(?:\s*([kKmMbB])(?=\b|[^A-Za-z]))?/g;
+
+function normalizeFigureCore(text: string): string | null {
+  const match = text.match(
+    /(\d[\d,]*(?:\.\d+)?)(?:\s*([kKmMbB])(?=\b|[^A-Za-z]))?/,
+  );
+  if (!match?.[1]) return null;
+  const numeric = Number(match[1].replaceAll(",", ""));
+  if (!Number.isFinite(numeric)) return null;
+  const canonical = String(numeric);
+  const scale = match[2]?.toLowerCase() ?? "";
+  return scale ? `${canonical}${scale}` : canonical;
+}
+
+function extractConcreteFigureCores(text: string): Set<string> {
+  const cores = new Set<string>();
+  for (const match of text.matchAll(CONCRETE_FIGURE_RE)) {
+    const core = normalizeFigureCore(match[0]);
+    if (core) cores.add(core);
+  }
+  return cores;
+}
+
+function extractAllNumericCores(text: string): Set<string> {
+  const cores = new Set<string>();
+  for (const match of text.matchAll(NUMERIC_CORE_RE)) {
+    const raw = match[1]?.replaceAll(",", "");
+    if (!raw) continue;
+    const numeric = Number(raw);
+    if (!Number.isFinite(numeric)) continue;
+    const canonical = String(numeric);
+    const scale = match[2]?.toLowerCase() ?? "";
+    cores.add(canonical);
+    if (scale) cores.add(`${canonical}${scale}`);
+  }
+  return cores;
+}
+
+function diffFigureCores(fromText: string, toText: string): string[] {
+  const fromCores = extractConcreteFigureCores(fromText);
+  const added: string[] = [];
+  for (const core of extractConcreteFigureCores(toText)) {
+    if (!fromCores.has(core)) added.push(core);
+  }
+  return added;
+}
+
+function fallbackNewFactualFigures(
+  summary: CmoCandidateChangesSummary,
+): string[] {
+  const found = new Set<string>();
+  for (const diff of Object.values(summary.strategyFieldUpdates)) {
+    for (const core of diffFigureCores(diff.from, diff.to)) {
+      found.add(core);
+    }
+  }
+  for (const item of summary.calendarChanges.added) {
+    for (const core of extractConcreteFigureCores(item)) {
+      found.add(core);
+    }
+  }
+  const collectDiffStrings = (items: readonly string[]) => {
+    for (const item of items) {
+      const bracketStart = item.indexOf("[");
+      const body =
+        bracketStart >= 0
+          ? item.slice(bracketStart + 1, item.lastIndexOf("]"))
+          : item;
+      if (body.includes(" -> ")) {
+        for (const clause of body.split("; ")) {
+          const arrow = clause.indexOf(" -> ");
+          if (arrow < 0) continue;
+          const lhs = clause.slice(0, arrow);
+          const rhs = clause.slice(arrow + 4);
+          for (const core of diffFigureCores(lhs, rhs)) {
+            found.add(core);
+          }
+        }
+      } else {
+        for (const core of extractConcreteFigureCores(body)) {
+          found.add(core);
+        }
+      }
+    }
+  };
+  collectDiffStrings(summary.calendarChanges.modified);
+  collectDiffStrings(summary.postOps);
+  for (const line of summary.declaredChanges) {
+    for (const core of extractConcreteFigureCores(line)) {
+      found.add(core);
+    }
+  }
+  return [...found].sort();
+}
 
 const IGNORED_STRATEGY_DIFF_KEYS = new Set([
   "calendar",
@@ -1544,6 +1644,10 @@ export function summarizeCandidateChanges(input: {
   const modified: string[] = [];
   const label = (entry: CmoCalendarEntry) =>
     `${entry.id} (${entry.channel}/${entry.format} ${entry.date}${entry.time ? ` ${entry.time}` : ""}): "${entry.title}"`;
+  const baseAllFigures = extractConcreteFigureCores(
+    JSON.stringify(input.basePlan),
+  );
+  const newFactualFiguresSet = new Set<string>();
   for (const [id, old] of baseById) {
     const next = nextById.get(id);
     if (!next || (next.status === "skipped" && old.status !== "skipped")) {
@@ -1554,11 +1658,22 @@ export function summarizeCandidateChanges(input: {
     }
     if (JSON.stringify(old) !== JSON.stringify(next)) {
       modified.push(`${label(next)} [${formatEntryDiffs(old, next, state)}]`);
+      for (const core of diffFigureCores(
+        JSON.stringify(old),
+        JSON.stringify(next),
+      )) {
+        newFactualFiguresSet.add(core);
+      }
     }
   }
   for (const [id, next] of nextById) {
     if (!baseById.has(id) && next.status !== "skipped") {
       added.push(`${label(next)} [${formatEntrySnapshot(next, state)}]`);
+      for (const core of extractConcreteFigureCores(JSON.stringify(next))) {
+        if (!baseAllFigures.has(core)) {
+          newFactualFiguresSet.add(core);
+        }
+      }
     }
   }
   const allTopKeys = [
@@ -1574,19 +1689,20 @@ export function summarizeCandidateChanges(input: {
   );
   const strategyFieldUpdates: Record<string, CmoSummaryFieldDiff> =
     Object.fromEntries(
-      strategyFieldsChanged.map((key) => [
-        key,
-        {
-          from: serializeSummaryValue(
-            (input.basePlan as Record<string, unknown>)[key],
-            state,
-          ),
-          to: serializeSummaryValue(
-            (input.candidatePlan as Record<string, unknown>)[key],
-            state,
-          ),
-        },
-      ]),
+      strategyFieldsChanged.map((key) => {
+        const from = serializeSummaryValue(
+          (input.basePlan as Record<string, unknown>)[key],
+          state,
+        );
+        const to = serializeSummaryValue(
+          (input.candidatePlan as Record<string, unknown>)[key],
+          state,
+        );
+        for (const core of diffFigureCores(from, to)) {
+          newFactualFiguresSet.add(core);
+        }
+        return [key, { from, to }];
+      }),
     );
   const postOps = input.ops.map((op) => {
     const receipt = cmoApplyReceipt(op, input.timeZone);
@@ -1621,6 +1737,14 @@ export function summarizeCandidateChanges(input: {
     }
   });
   const declared = input.candidatePlan.changes ?? [];
+  for (const line of declared) {
+    for (const core of extractConcreteFigureCores(line)) {
+      if (!baseAllFigures.has(core)) {
+        newFactualFiguresSet.add(core);
+      }
+    }
+  }
+  const newFactualFigures = [...newFactualFiguresSet].sort();
   if (
     postOps.length > MAX_SUMMARY_OPS ||
     added.length > MAX_SUMMARY_ITEMS ||
@@ -1640,6 +1764,7 @@ export function summarizeCandidateChanges(input: {
     strategyFieldsChanged,
     strategyFieldUpdates,
     declaredChanges: declared.slice(0, MAX_SUMMARY_DECLARED_CHANGES),
+    ...(newFactualFigures.length > 0 ? { newFactualFigures } : {}),
     truncated: state.truncated,
   };
   if (JSON.stringify(summary).length > MAX_CANDIDATE_SUMMARY_CHARS) {
@@ -1681,54 +1806,12 @@ async function loadBlockedBasePosts(input: {
   candidateId: string;
   targetMonth?: string;
   sameMonth: boolean;
+  timeZone: string;
 }): Promise<{
   unpublishedEntryIds: Set<string>;
   destinationKeys: Set<string>;
 }> {
-  const unpublishedEntryIds = new Set<string>();
-  const destinationKeys = new Set<string>();
-  if (!input.sameMonth) {
-    return { unpublishedEntryIds, destinationKeys };
-  }
-  const historyIds = await loadSameMonthStrategyHistoryIds(
-    prisma,
-    input.projectId,
-    input.baseVersionId,
-    input.targetMonth,
-    input.candidateId,
-  );
-  const rows = await prisma.socialPost.findMany({
-    where: {
-      marketingStrategyId: { in: historyIds },
-      status: { not: "CANCELED" },
-    },
-    select: {
-      marketingStrategyId: true,
-      provider: true,
-      status: true,
-      planning: true,
-    },
-  });
-  const unpublishedStatuses = UNPUBLISHED_POST_STATUSES as readonly string[];
-  const deliveredStatuses = CMO_DELIVERED_POST_STATUSES as readonly string[];
-  for (const row of rows) {
-    const planning = socialPostPlanningSchema.safeParse(row.planning).data;
-    if (!planning || planning.videoOf) continue;
-    if (row.marketingStrategyId === input.baseVersionId) {
-      if (unpublishedStatuses.includes(row.status)) {
-        unpublishedEntryIds.add(planning.id);
-      } else {
-        destinationKeys.add(
-          cmoPostDestinationKey(planning.id, row.provider, planning.format),
-        );
-      }
-    } else if (deliveredStatuses.includes(row.status)) {
-      destinationKeys.add(
-        cmoPostDestinationKey(planning.id, row.provider, planning.format),
-      );
-    }
-  }
-  return { unpublishedEntryIds, destinationKeys };
+  return loadBlockedCandidateMonthPosts(prisma, input);
 }
 
 /**
@@ -1754,6 +1837,8 @@ export async function applyCmoChange(input: {
    */
   ownerAuthorization?: {
     ownerMessage: string;
+    /** Originating owner turn timestamp so relative dates resolve against when the owner asked. */
+    ownerMessageAt?: Date;
     previousAssistantReply?: string | null;
     /** Completed source reads from this turn (files, URLs, videos, emails) for grounding candidate values. */
     sourceExcerpts?: readonly CmoSourceReadExcerpt[];
@@ -1826,8 +1911,9 @@ export async function applyCmoChange(input: {
       projectId: candidate.projectId,
       baseVersionId: base.id,
       candidateId: input.candidateId,
-      targetMonth: nextPlan.month ?? basePlan.month,
+      targetMonth: nextPlan.month ?? (sameMonth ? basePlan.month : undefined),
       sameMonth,
+      timeZone,
     });
     const previewOps = cmoChangeOps({
       base: basePlan.calendar,
@@ -1918,7 +2004,10 @@ export async function applyCmoChange(input: {
       previousAssistantReply: input.ownerAuthorization.previousAssistantReply,
       sourceExcerpts: input.ownerAuthorization.sourceExcerpts,
       sourceExcerptsTruncated: input.ownerAuthorization.sourceExcerptsTruncated,
-      currentDate: formatProjectLocalDate(now, timeZone),
+      currentDate: formatProjectLocalDate(
+        input.ownerAuthorization.ownerMessageAt ?? now,
+        timeZone,
+      ),
       timeZone,
       candidateSummary: summary,
     });
@@ -1971,8 +2060,9 @@ export async function applyCmoChange(input: {
     projectId: candidate.projectId,
     baseVersionId: base.id,
     candidateId: input.candidateId,
-    targetMonth: nextPlan.month ?? basePlan.month,
+    targetMonth: nextPlan.month ?? (sameMonth ? basePlan.month : undefined),
     sameMonth,
+    timeZone,
   });
   const ops = cmoChangeOps({
     base: basePlan.calendar,
@@ -2303,6 +2393,7 @@ export async function applyCmoChange(input: {
           input.candidateId,
           base.id,
           sameMonth,
+          nextPlan.month ?? (sameMonth ? basePlan.month : undefined),
           op,
           logged.opId,
           timeZone,
@@ -2647,6 +2738,59 @@ function formatProjectLocalDate(now: Date, timeZone: string): string {
   return `${dateKey} (${weekday})`;
 }
 
+const RELATIVE_MATH_CUE_RE =
+  /\b(?:by|off|discount|reduce|cut|lower|raise|increase|add|plus|minus|less|more|double|half|halve|triple)\b/i;
+
+const INCOMPLETE_SOURCE_CUES: Readonly<Record<string, RegExp>> = {
+  read_file:
+    /\b(?:file|sheet|doc|document|pdf|guide|handbook|deck|spec|attachment|attached|catalog|catalogue|price\s+list|price\s+sheet)\b/i,
+  workspace_read:
+    /\b(?:file|sheet|doc|document|pdf|guide|handbook|deck|spec|attachment|attached|workspace|catalog|catalogue|price\s+list|price\s+sheet)\b/i,
+  web_fetch:
+    /https?:\/\/|\b(?:url|link|page|site|website|article|blog|landing\s+page|video|youtube|web)\b/i,
+  read_email: /\b(?:email|e-mail|inbox|mail|newsletter)\b/i,
+  search_inbox: /\b(?:email|e-mail|inbox|mail|newsletter)\b/i,
+  read_table: /\b(?:table|spreadsheet|csv|sheet|rows?|columns?)\b/i,
+  read_social_profile: /\b(?:profile|bio|handle|social\s+account)\b/i,
+  get_task_status: /\b(?:task|job|result|output|deliverable|report)\b/i,
+  preview_result: /\b(?:task|job|result|output|deliverable|report)\b/i,
+};
+
+function targetTokensForOwnerMatch(target: string | undefined): string[] {
+  if (!target) return [];
+  const trimmed = target.trim().toLowerCase();
+  if (!trimmed) return [];
+  const tokens = new Set<string>([trimmed]);
+  try {
+    const url = new URL(trimmed);
+    if (url.hostname.length >= 4) tokens.add(url.hostname);
+    const lastSeg = url.pathname.split("/").filter(Boolean).at(-1);
+    if (lastSeg && lastSeg.length >= 4) tokens.add(lastSeg);
+  } catch {
+    const baseName = trimmed.split(/[\\/]/).filter(Boolean).at(-1);
+    if (baseName && baseName.length >= 4) tokens.add(baseName);
+  }
+  return [...tokens].filter((token) => token.length >= 4);
+}
+
+function ownerReferencesExternalSource(ownerMessage: string): boolean {
+  return Object.values(INCOMPLETE_SOURCE_CUES).some((cue) =>
+    cue.test(ownerMessage),
+  );
+}
+
+function isReferencedIncompleteSource(
+  source: { tool: string; target?: string },
+  ownerMessage: string,
+): boolean {
+  const lowerOwner = ownerMessage.toLowerCase();
+  for (const token of targetTokensForOwnerMatch(source.target)) {
+    if (lowerOwner.includes(token)) return true;
+  }
+  const cue = INCOMPLETE_SOURCE_CUES[source.tool];
+  return cue ? cue.test(ownerMessage) : false;
+}
+
 const CANDIDATE_AUTH_QUESTIONS = {
   candidateMatchesOwnerRequest: {
     type: "boolean" as const,
@@ -2656,7 +2800,7 @@ const CANDIDATE_AUTH_QUESTIONS = {
   candidateFactsGrounded: {
     type: "boolean" as const,
     instructions:
-      "Check ONLY concrete factual figures and claims (prices, dollar amounts, percentages, statistics, metrics, quotes) newly added or changed in candidateSummary. Ignore unchanged existing text kept from 'from', old replaced 'from' values, dates, times, schedules, IDs, formats, channels, and normal marketing copy phrasing. Each item in sourceExcerpts may carry truncated: true when that specific source read was clipped, paginated, or incomplete. When ownerMessage states the changed fact directly (or previousAssistantReply confirms it) without depending on an external URL, video, file, or other read source, no sourceExcerpts are needed and an unrelated truncated or paginated source (such as a paginated read_chat) does NOT disqualify it. Answer yes if every newly added or changed price, percentage, statistic, metric, or factual claim in candidateSummary is stated in ownerMessage, confirmed from previousAssistantReply, or supported in substance by a complete (truncated !== true) item in sourceExcerpts (or if candidateSummary introduces no new prices, percentages, metrics, or factual claims). Answer no ONLY if candidateSummary: changes or introduces a specific price, percentage, statistic, metric, or factual claim that contradicts ownerMessage or sourceExcerpts; or supplies a specific price, percentage, metric, or factual claim for a URL, video, file, email, profile, table, or chat referenced in ownerMessage when the corresponding source in sourceExcerpts is absent, marked truncated: true, or does not contain that value.",
+      "Check ONLY concrete factual figures and claims (prices, dollar amounts, percentages, statistics, metrics, quotes) newly added or changed in candidateSummary. Ignore unchanged existing text kept from 'from', old replaced 'from' values, dates, times, schedules, IDs, formats, channels, and normal marketing copy phrasing. Incomplete items in sourceExcerpts have truncated: true and omit content — they CANNOT ground any fact. When ownerMessage states the changed fact directly (or previousAssistantReply confirms it) without depending on an external URL, video, file, or other read source, no sourceExcerpts are needed and an unrelated truncated or paginated source (such as a paginated read_chat) does NOT disqualify it. Answer yes if every newly added or changed price, percentage, statistic, metric, or factual claim in candidateSummary is stated in ownerMessage, confirmed from previousAssistantReply, or supported in substance by a complete (truncated !== true) item in sourceExcerpts (or if candidateSummary introduces no new prices, percentages, metrics, or factual claims). Answer no ONLY if candidateSummary: changes or introduces a specific price, percentage, statistic, metric, or factual claim that contradicts ownerMessage or sourceExcerpts; or supplies a specific price, percentage, metric, or factual claim for a URL, video, file, email, profile, table, or chat referenced in ownerMessage when the corresponding source in sourceExcerpts is absent, marked truncated: true, or does not contain that value.",
   },
 };
 
@@ -2751,12 +2895,94 @@ export async function ownerChatAuthorizesCandidate(
         "the previous assistant reply is too long to verify automatically; it waits for their approval",
     };
   }
+  const completeTargetKeys = new Set<string>();
+  const completeSources: CmoSourceReadExcerpt[] = [];
+  for (const excerpt of sourceExcerpts) {
+    if (excerpt.truncated !== true) {
+      completeSources.push(excerpt);
+      if (excerpt.target) {
+        completeTargetKeys.add(
+          `${excerpt.tool}|${excerpt.target.trim().toLowerCase()}`,
+        );
+      }
+    }
+  }
+  const incompleteSources: Array<{
+    tool: string;
+    target?: string;
+    truncated: true;
+  }> = [];
+  for (const excerpt of sourceExcerpts) {
+    if (excerpt.truncated !== true) continue;
+    if (
+      excerpt.target &&
+      completeTargetKeys.has(
+        `${excerpt.tool}|${excerpt.target.trim().toLowerCase()}`,
+      )
+    ) {
+      continue;
+    }
+    incompleteSources.push({
+      tool: excerpt.tool,
+      ...(excerpt.target ? { target: excerpt.target } : {}),
+      truncated: true,
+    });
+  }
+  // Deterministic fail-closed grounding guard:
+  // 1) Never approve a candidate when a source referenced by the owner's
+  //    request was clipped/incomplete without a subsequent complete read.
+  // 2) Never approve newly introduced concrete prices/percentages that are
+  //    absent from the owner's message, previous assistant reply, and all
+  //    complete (non-truncated) source receipts — regardless of clipped text.
+  if (
+    incompleteSources.some((source) =>
+      isReferencedIncompleteSource(source, ownerMessage),
+    )
+  ) {
+    return {
+      approved: false,
+      costUsd: 0,
+      reason:
+        "could not verify that the candidate's facts or prices match a complete referenced source because the source read was incomplete; it waits for their approval",
+    };
+  }
+  const newFigures =
+    input.candidateSummary.newFactualFigures ??
+    fallbackNewFactualFigures(input.candidateSummary);
+  const requiresCompleteReceipt =
+    incompleteSources.length > 0 || ownerReferencesExternalSource(ownerMessage);
+  if (requiresCompleteReceipt && newFigures.length > 0) {
+    const trustedCorpus = [
+      ownerMessage,
+      previousAssistantReply ?? "",
+      ...completeSources.map((source) => source.content),
+    ].join("\n");
+    const trustedCores = extractAllNumericCores(trustedCorpus);
+    const allowRelativeArithmetic =
+      incompleteSources.length === 0 &&
+      extractConcreteFigureCores(ownerMessage).size > 0 &&
+      RELATIVE_MATH_CUE_RE.test(ownerMessage);
+    if (
+      !allowRelativeArithmetic &&
+      newFigures.some((core) => !trustedCores.has(core))
+    ) {
+      return {
+        approved: false,
+        costUsd: 0,
+        reason:
+          "could not verify that the candidate's facts or prices match the owner's request or a complete referenced source; it waits for their approval",
+      };
+    }
+  }
+  const sanitizedExcerpts = [...completeSources, ...incompleteSources];
   try {
     const { answers, costUsd } = await evaluate({
       state: {
         ownerMessage,
         ...(previousAssistantReply ? { previousAssistantReply } : {}),
-        ...(sourceExcerpts.length > 0 ? { sourceExcerpts } : {}),
+        ...(sanitizedExcerpts.length > 0
+          ? { sourceExcerpts: sanitizedExcerpts }
+          : {}),
         ...(input.currentDate ? { currentDate: input.currentDate } : {}),
         ...(input.timeZone ? { timeZone: input.timeZone } : {}),
         candidateSummary: input.candidateSummary,

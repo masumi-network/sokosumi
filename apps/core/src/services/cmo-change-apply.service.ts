@@ -9,11 +9,16 @@ import {
   type MarketingStrategyPlan,
   socialPostPlanningSchema,
 } from "@sokosumi/soko-bot";
-import { normalizeCmoChannelFormat } from "@sokosumi/utils";
+import {
+  isCmoShapedVideoFormat,
+  normalizeCmoChannelFormat,
+} from "@sokosumi/utils";
 import { jsonInput } from "@/helpers/prisma-json";
+import { toLocalDateKey } from "@/helpers/task-schedule";
 import prisma from "@/lib/db/prisma";
 import {
   parseMarketingPlan,
+  planTimeZone,
   UNPUBLISHED_POST_STATUSES,
 } from "@/services/marketing-strategy.service";
 
@@ -35,12 +40,23 @@ import {
 /** An apply whose log has not moved this long crashed with its invocation. */
 export const CMO_APPLY_STALE_MS = 10 * 60_000;
 
-/** Statuses representing a post already sent or actively publishing to a network. */
-export const CMO_DELIVERED_POST_STATUSES = ["PUBLISHED", "PUBLISHING"] as const;
+/**
+ * Statuses on non-base or cross-month history rows that must block duplicate
+ * draft creation for the same target month and destination (published, active
+ * publisher lease, or a publisher/owner retry back in SCHEDULED).
+ */
+export const CMO_PROTECTED_HISTORY_POST_STATUSES = [
+  "PUBLISHED",
+  "PUBLISHING",
+  "SCHEDULED",
+] as const;
 
 /**
- * Normalized `(videoOf, entryId, provider, format)` destination key shared by
- * CMO change planning, draft insertion, and apply commit.
+ * Normalized destination key shared by CMO change planning, draft insertion,
+ * and apply commit. Main (non-`videoOf`) non-shaped posts match on
+ * `(entryId, provider)` so format edits on an already-delivered network post
+ * never create a duplicate draft; shaped video formats and `videoOf` copies
+ * preserve normalized format discrimination.
  */
 export function cmoPostDestinationKey(
   entryId: string,
@@ -49,53 +65,171 @@ export function cmoPostDestinationKey(
   videoOf?: string | null,
 ): string {
   const normalizedProvider = provider.toLowerCase();
+  const rawFormat = format ?? "post";
+  if (!videoOf && !isCmoShapedVideoFormat(normalizedProvider, rawFormat)) {
+    return `|${entryId}|${normalizedProvider}`;
+  }
   const normalizedFormat = normalizeCmoChannelFormat(
     normalizedProvider,
-    format ?? "post",
+    rawFormat,
   ).format;
   return `${videoOf ?? ""}|${entryId}|${normalizedProvider}|${normalizedFormat}`;
 }
 
 /**
- * Loads every strategy version ID in the same month's approval history as
- * `baseVersionId` (always includes `baseVersionId`, walks `applyLog.baseVersionId`
- * ancestors within the same month, and includes same-month versions in the
- * project so delivered posts survive both manual and chat approvals).
+ * Single unified conflict/delivery lookup shared across planning, draft
+ * insertion, and apply commit:
+ * - On `sameMonth`, base strategy unpublished mains block by `entryId`, and
+ *   base settled/failed/copy rows plus same-month history `PUBLISHED` /
+ *   `PUBLISHING` / `SCHEDULED` rows block by destination key.
+ * - Across months (`!sameMonth`), any earlier strategy matching `targetMonth`
+ *   (e.g. returning to a previous month) OR any other strategy holding a
+ *   `PUBLISHED` / `PUBLISHING` / `SCHEDULED` row whose local delivery/schedule
+ *   date falls in `targetMonth` (e.g. rolling 31-day calendar) still blocks
+ *   duplicates by destination key, while previous-month drafts stay behind.
  */
-export async function loadSameMonthStrategyHistoryIds(
+export async function loadBlockedCandidateMonthPosts(
   tx: Prisma.TransactionClient,
-  projectId: string,
-  baseVersionId: string,
-  targetMonth?: string,
-  excludeStrategyId?: string,
-): Promise<string[]> {
-  const rows = await tx.marketingStrategy.findMany({
-    where: { projectId },
+  input: {
+    projectId: string;
+    baseVersionId: string;
+    candidateId: string;
+    targetMonth?: string;
+    sameMonth: boolean;
+    timeZone: string;
+  },
+): Promise<{
+  unpublishedEntryIds: Set<string>;
+  destinationKeys: Set<string>;
+}> {
+  const unpublishedEntryIds = new Set<string>();
+  const destinationKeys = new Set<string>();
+  const strategies = await tx.marketingStrategy.findMany({
+    where: { projectId: input.projectId },
     select: { id: true, plan: true },
   });
-  const byId = new Map<string, MarketingStrategyPlan | null>();
-  for (const row of rows) {
-    byId.set(row.id, parseMarketingPlan(row.plan));
+  const planById = new Map<string, MarketingStrategyPlan | null>();
+  for (const row of strategies) {
+    planById.set(row.id, parseMarketingPlan(row.plan));
   }
-  const month = targetMonth ?? byId.get(baseVersionId)?.month;
-  const ids = new Set<string>([baseVersionId]);
-  let currentId: string | undefined = baseVersionId;
-  for (let hops = 0; hops < 64 && currentId; hops += 1) {
-    const plan = byId.get(currentId);
-    const parentId = plan?.applyLog?.baseVersionId;
-    if (!parentId || ids.has(parentId) || parentId === excludeStrategyId) break;
-    const parentPlan = byId.get(parentId);
-    if (month && parentPlan?.month && parentPlan.month !== month) break;
-    ids.add(parentId);
-    currentId = parentId;
-  }
-  if (month) {
-    for (const [id, plan] of byId) {
-      if (id === excludeStrategyId) continue;
-      if (plan?.month === month) ids.add(id);
+  const targetMonth =
+    input.targetMonth ??
+    planById.get(input.candidateId)?.month ??
+    (input.sameMonth ? planById.get(input.baseVersionId)?.month : undefined);
+
+  const historyIds = new Set<string>();
+  if (input.sameMonth) {
+    historyIds.add(input.baseVersionId);
+    let currentId: string | undefined = input.baseVersionId;
+    for (let hops = 0; hops < 64 && currentId; hops += 1) {
+      const plan = planById.get(currentId);
+      const parentId = plan?.applyLog?.baseVersionId;
+      if (
+        !parentId ||
+        historyIds.has(parentId) ||
+        parentId === input.candidateId
+      ) {
+        break;
+      }
+      const parentPlan = planById.get(parentId);
+      if (
+        targetMonth &&
+        parentPlan?.month &&
+        parentPlan.month !== targetMonth
+      ) {
+        break;
+      }
+      historyIds.add(parentId);
+      currentId = parentId;
     }
   }
-  return [...ids];
+  if (targetMonth) {
+    for (const [id, plan] of planById) {
+      if (id === input.candidateId) continue;
+      if (plan?.month === targetMonth) {
+        historyIds.add(id);
+      }
+    }
+  }
+
+  const unpublishedStatuses = UNPUBLISHED_POST_STATUSES as readonly string[];
+  const protectedStatuses =
+    CMO_PROTECTED_HISTORY_POST_STATUSES as readonly string[];
+
+  if (historyIds.size > 0) {
+    const rows = await tx.socialPost.findMany({
+      where: {
+        projectId: input.projectId,
+        marketingStrategyId: { in: [...historyIds] },
+        status: { not: "CANCELED" },
+      },
+      select: {
+        marketingStrategyId: true,
+        provider: true,
+        status: true,
+        planning: true,
+      },
+    });
+    for (const row of rows) {
+      const planning = socialPostPlanningSchema.safeParse(row.planning).data;
+      if (!planning) continue;
+      const destKey = cmoPostDestinationKey(
+        planning.id,
+        row.provider,
+        planning.format,
+        planning.videoOf,
+      );
+      if (input.sameMonth && row.marketingStrategyId === input.baseVersionId) {
+        if (!planning.videoOf && unpublishedStatuses.includes(row.status)) {
+          unpublishedEntryIds.add(planning.id);
+        } else {
+          destinationKeys.add(destKey);
+        }
+      } else if (protectedStatuses.includes(row.status)) {
+        destinationKeys.add(destKey);
+      }
+    }
+  }
+
+  if (targetMonth) {
+    const crossMonthRows = await tx.socialPost.findMany({
+      where: {
+        projectId: input.projectId,
+        marketingStrategyId: {
+          not: null,
+          notIn: [input.candidateId, ...historyIds],
+        },
+        status: { in: [...CMO_PROTECTED_HISTORY_POST_STATUSES] },
+      },
+      select: {
+        provider: true,
+        publishedAt: true,
+        scheduledAt: true,
+        planning: true,
+      },
+    });
+    for (const row of crossMonthRows) {
+      const planning = socialPostPlanningSchema.safeParse(row.planning).data;
+      if (!planning) continue;
+      const effectiveAt = row.publishedAt ?? row.scheduledAt;
+      if (!effectiveAt) continue;
+      const localMonth = toLocalDateKey(effectiveAt, input.timeZone).slice(
+        0,
+        7,
+      );
+      if (localMonth !== targetMonth) continue;
+      destinationKeys.add(
+        cmoPostDestinationKey(
+          planning.id,
+          row.provider,
+          planning.format,
+          planning.videoOf,
+        ),
+      );
+    }
+  }
+
+  return { unpublishedEntryIds, destinationKeys };
 }
 
 /** Applies still running: no other may start on the Project meanwhile. */
@@ -457,54 +591,22 @@ export async function commitCmoChangeApply(input: {
       !fresh.plan?.month ||
       !candidate.plan.month ||
       fresh.plan.month === candidate.plan.month;
-    if (sameMonth && candidateDestKeys.size > 0) {
-      const historyIds = await loadSameMonthStrategyHistoryIds(
-        tx,
-        candidate.projectId,
-        log.baseVersionId,
-        candidate.plan.month ?? fresh.plan?.month,
-        input.candidateId,
-      );
-      const existingPosts = await tx.socialPost.findMany({
-        where: {
-          marketingStrategyId: { in: historyIds },
-          status: { not: "CANCELED" },
-        },
-        select: {
-          marketingStrategyId: true,
-          provider: true,
-          status: true,
-          planning: true,
-        },
+    if (candidateDestKeys.size > 0) {
+      const timeZone = await planTimeZone(candidate.projectId, tx);
+      const blocked = await loadBlockedCandidateMonthPosts(tx, {
+        projectId: candidate.projectId,
+        baseVersionId: log.baseVersionId,
+        candidateId: input.candidateId,
+        targetMonth:
+          candidate.plan.month ?? (sameMonth ? fresh.plan?.month : undefined),
+        sameMonth,
+        timeZone,
       });
-      const unpublishedStatuses =
-        UNPUBLISHED_POST_STATUSES as readonly string[];
-      const deliveredStatuses =
-        CMO_DELIVERED_POST_STATUSES as readonly string[];
-      const overlaps = existingPosts.some((row) => {
-        const planning = socialPostPlanningSchema.safeParse(row.planning).data;
-        if (!planning) return false;
-        const destKey = cmoPostDestinationKey(
-          planning.id,
-          row.provider,
-          planning.format,
-          planning.videoOf,
-        );
-        if (row.marketingStrategyId === log.baseVersionId) {
-          if (
-            !planning.videoOf &&
-            unpublishedStatuses.includes(row.status) &&
-            candidateMainEntryIds.has(planning.id)
-          ) {
-            return true;
-          }
-          return candidateDestKeys.has(destKey);
-        }
-        return (
-          deliveredStatuses.includes(row.status) &&
-          candidateDestKeys.has(destKey)
-        );
-      });
+      const overlaps =
+        [...candidateMainEntryIds].some((id) =>
+          blocked.unpublishedEntryIds.has(id),
+        ) ||
+        [...candidateDestKeys].some((key) => blocked.destinationKeys.has(key));
       if (overlaps) return "base_changed";
     }
     const demoted = await tx.marketingStrategy.updateMany({

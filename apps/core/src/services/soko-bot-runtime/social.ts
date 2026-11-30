@@ -966,27 +966,31 @@ export async function executeSocialTool(
             organizationId: workspace.organizationId,
           };
           const resolveProductionApprovalGuard = async () => {
-            if (input.cmoBaseVersionId) {
-              return {
-                expectedMarketingStrategyId: input.cmoBaseVersionId,
-                expectedApprovedStrategy: true,
-              };
-            }
+            let productionApprovedAtMs: number | undefined;
             if (typeof tx.sokoBotTurn?.findUnique === "function") {
               const turnRow = await tx.sokoBotTurn.findUnique({
                 where: { id: authorized.turn.id },
                 select: { clientTurnId: true },
               });
-              const productionApprovedAtMs = parseCmoProductionTurnApprovedAtMs(
+              productionApprovedAtMs = parseCmoProductionTurnApprovedAtMs(
                 turnRow?.clientTurnId,
                 authorized.turn.sokoBotId,
               );
-              if (productionApprovedAtMs !== undefined) {
-                return {
-                  expectedApprovedStrategy: true,
-                  expectedApprovedAtMs: productionApprovedAtMs,
-                };
-              }
+            }
+            if (input.cmoBaseVersionId) {
+              return {
+                expectedMarketingStrategyId: input.cmoBaseVersionId,
+                expectedApprovedStrategy: true,
+                ...(productionApprovedAtMs !== undefined
+                  ? { expectedApprovedAtMs: productionApprovedAtMs }
+                  : {}),
+              };
+            }
+            if (productionApprovedAtMs !== undefined) {
+              return {
+                expectedApprovedStrategy: true,
+                expectedApprovedAtMs: productionApprovedAtMs,
+              };
             }
             return {};
           };
