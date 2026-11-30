@@ -725,30 +725,79 @@ describe("ownerChatRequestsChange (G2)", () => {
     );
     expect(approved).toEqual({ approved: true, costUsd: 0.00002 });
     expect(capturedInstructions).toContain(
-      "Expect length and detail asymmetry",
+      "Default to yes whenever proposedChange faithfully executes what ownerMessage asked",
     );
     expect(capturedInstructions).toContain(
-      "Do NOT answer no merely because proposedChange is much longer or more detailed than ownerMessage",
+      "A brief owner request naturally expands into expected operational details",
     );
     expect(capturedInstructions).toContain(
-      "names specific calendar entry IDs, dates, post titles, hooks, or formats",
+      "pre-launch teaser/launch-day/post-launch follow-up slots",
     );
     expect(capturedInstructions).toContain(
-      "applies a concrete post split across channels the owner asked to shift",
-    );
-    expect(capturedInstructions).toContain(
-      "teaser, launch-day, and follow-up posts",
+      "concrete channel split or cadence adjustment",
     );
     expect(capturedInstructions).toContain(
       "adding paid ads or raising budget when not asked",
     );
     expect(capturedInstructions).toContain(
-      "activating new channels the owner did not ask for",
+      "activating new channels not asked for",
     );
     expect(capturedInstructions).toContain(
-      "contradicts or ignores an explicit refusal or constraint",
+      "contradicts an explicit refusal or constraint",
     );
-    expect(capturedInstructions).toContain("invents unverified dates or facts");
+    expect(capturedInstructions).toContain("unverified dates or facts");
+
+    // Calibrated threshold boundaries: asks >= 0.75, scope >= 0.60; 50/50 fails closed.
+    const calibratedApprove = await ownerChatRequestsChange(
+      {
+        ownerMessage: "Push the launch to Thursday.",
+        proposedChange: detailedBrief,
+      },
+      vi.fn<typeof evaluateWithJev>(async () => ({
+        answers: new Map([
+          ["asksToApplyChange", { type: "boolean", probability: 0.75 }],
+          ["matchesOwnerRequest", { type: "boolean", probability: 0.6 }],
+        ]),
+        costUsd: 0.00001,
+      })),
+    );
+    expect(calibratedApprove).toEqual({ approved: true, costUsd: 0.00001 });
+
+    const askBelowThreshold = await ownerChatRequestsChange(
+      {
+        ownerMessage: "Maybe we could move the launch?",
+        proposedChange: detailedBrief,
+      },
+      vi.fn<typeof evaluateWithJev>(async () => ({
+        answers: new Map([
+          ["asksToApplyChange", { type: "boolean", probability: 0.74 }],
+          ["matchesOwnerRequest", { type: "boolean", probability: 0.9 }],
+        ]),
+        costUsd: 0.00001,
+      })),
+    );
+    expect(askBelowThreshold).toMatchObject({
+      approved: false,
+      reason: expect.stringContaining("did not ask to apply"),
+    });
+
+    const scopeUncertain = await ownerChatRequestsChange(
+      {
+        ownerMessage: "Push the launch to Thursday.",
+        proposedChange: detailedBrief,
+      },
+      vi.fn<typeof evaluateWithJev>(async () => ({
+        answers: new Map([
+          ["asksToApplyChange", { type: "boolean", probability: 0.95 }],
+          ["matchesOwnerRequest", { type: "boolean", probability: 0.59 }],
+        ]),
+        costUsd: 0.00001,
+      })),
+    );
+    expect(scopeUncertain).toMatchObject({
+      approved: false,
+      reason: expect.stringContaining("went beyond"),
+    });
 
     const unrequestedAds = await ownerChatRequestsChange(
       {
@@ -1438,25 +1487,24 @@ describe("summarizeCandidateChanges & ownerChatAuthorizesCandidate (F4)", () => 
     expect(groundInstructions).toContain(
       "unrelated truncated or paginated source",
     );
-    expect(matchInstructions).toContain("Expect length and detail asymmetry");
-    expect(matchInstructions).toContain(
-      "Do NOT answer no merely because candidateSummary is much more detailed than ownerMessage",
+    expect(groundInstructions).toContain(
+      "Ignore old replaced values before '->' or in 'from'",
     );
     expect(matchInstructions).toContain(
-      "shifting related pre-launch teaser, launch-day, and post-launch follow-up entries",
+      "Default to yes whenever candidateSummary",
     );
     expect(matchInstructions).toContain(
-      "applying a concrete post split or cadence shift across channels the owner asked to rebalance",
+      "shifting or adding pre-launch teaser/launch-day/follow-up posts",
     );
     expect(matchInstructions).toContain(
-      "adding paid ads or raising budget when not asked",
+      "updating channel cadences/splits and replacing or materializing drafts on the target channel",
     );
     expect(matchInstructions).toContain(
-      "activating new channels the owner did not ask for",
+      "adds unrequested paid ads, budget, or new channels",
     );
 
     // Terse owner message with structured launch-sequence candidate diff:
-    // approves when Jev clears both checks, fails closed on scope rejection or Jev outage.
+    // approves at calibrated 0.60 threshold, fails closed at 0.59 / 0.35 / Jev outage.
     const launchBase = marketingStrategyPlanSchema.parse({
       ...basePlan,
       calendar: [
@@ -1506,14 +1554,60 @@ describe("summarizeCandidateChanges & ownerChatAuthorizesCandidate (F4)", () => 
         answers: new Map([
           [
             "candidateMatchesOwnerRequest",
-            { type: "boolean", probability: 0.94 },
+            { type: "boolean", probability: 0.65 },
           ],
-          ["candidateFactsGrounded", { type: "boolean", probability: 0.97 }],
+          ["candidateFactsGrounded", { type: "boolean", probability: 0.68 }],
         ]),
         costUsd: 0.00001,
       })),
     );
     expect(launchApproved).toEqual({ approved: true, costUsd: 0.00001 });
+
+    const launchBorderlineRejected = await ownerChatAuthorizesCandidate(
+      {
+        ownerMessage: "Push the launch to Thursday.",
+        currentDate: "2026-12-01 (Tuesday)",
+        timeZone: "UTC",
+        candidateSummary: launchSummary,
+      },
+      vi.fn<typeof evaluateWithJev>(async () => ({
+        answers: new Map([
+          [
+            "candidateMatchesOwnerRequest",
+            { type: "boolean", probability: 0.59 },
+          ],
+          ["candidateFactsGrounded", { type: "boolean", probability: 0.96 }],
+        ]),
+        costUsd: 0.00001,
+      })),
+    );
+    expect(launchBorderlineRejected).toMatchObject({
+      approved: false,
+      reason: expect.stringContaining("beyond what the owner asked"),
+    });
+
+    const launchGroundBorderlineRejected = await ownerChatAuthorizesCandidate(
+      {
+        ownerMessage: "Push the launch to Thursday.",
+        currentDate: "2026-12-01 (Tuesday)",
+        timeZone: "UTC",
+        candidateSummary: launchSummary,
+      },
+      vi.fn<typeof evaluateWithJev>(async () => ({
+        answers: new Map([
+          [
+            "candidateMatchesOwnerRequest",
+            { type: "boolean", probability: 0.92 },
+          ],
+          ["candidateFactsGrounded", { type: "boolean", probability: 0.59 }],
+        ]),
+        costUsd: 0.00001,
+      })),
+    );
+    expect(launchGroundBorderlineRejected).toMatchObject({
+      approved: false,
+      reason: expect.stringContaining("facts or prices"),
+    });
 
     const launchScopeRejected = await ownerChatAuthorizesCandidate(
       {

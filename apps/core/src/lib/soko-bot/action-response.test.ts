@@ -544,6 +544,50 @@ describe("action lines the owner reads", () => {
     );
   });
 
+  it("distinguishes multiple created social posts using persisted provider and copy snippets", async () => {
+    db.sokoBotToolCall.findMany.mockResolvedValueOnce([
+      receipt({
+        id: "rcpt-1",
+        capability: "create_social_post",
+        targetId: "post-1",
+        result: {
+          id: "post-1",
+          projectId: "project-one",
+          provider: "x",
+          text: "First launch update for our community.",
+        },
+      }),
+      receipt({
+        id: "rcpt-2",
+        capability: "create_social_post",
+        targetId: "post-2",
+        result: {
+          id: "post-2",
+          projectId: "project-one",
+          provider: "linkedin",
+          text: "Deep dive on how the new workflow removes repetitive setup across every release cycle.",
+        },
+      }),
+      receipt({
+        id: "rcpt-3",
+        capability: "create_social_post",
+        targetId: "post-3",
+        result: {
+          id: "post-3",
+          projectId: "project-one",
+          provider: "instagram",
+          text: "",
+        },
+      }),
+    ]);
+    db.task.findMany.mockResolvedValueOnce([]);
+    db.job.findMany.mockResolvedValueOnce([]);
+    const result = await buildActionResponse(prisma, "turn-current", "");
+    expect(result.answerText).toBe(
+      "Created social post (3×): ([Open X post: First launch update for our community.](/social?projectId=project-one&postId=post-1)), ([Open LinkedIn post: Deep dive on how the new workflow removes…](/social?projectId=project-one&postId=post-2)), ([Open Instagram post](/social?projectId=project-one&postId=post-3)).",
+    );
+  });
+
   it("says a comment that canceled a Task canceled it", async () => {
     db.sokoBotToolCall.findMany.mockResolvedValueOnce([
       receipt({

@@ -1403,6 +1403,69 @@ describe("advanceCmoProduction", () => {
     expect(status.state).toBe("running");
     expect(startTurn).not.toHaveBeenCalled();
   });
+
+  it("does not start a production or month-review run while a foreground CHAT turn is active", async () => {
+    turnCount.mockImplementation(
+      async (args: {
+        where: {
+          OR?: Array<{ source?: string; parentTurnId?: null }>;
+          source?: string;
+          parentTurnId?: null;
+        };
+      }) =>
+        args.where.OR?.some(
+          (clause) => clause.source === "CHAT" && clause.parentTurnId === null,
+        ) ||
+        (args.where.source === "CHAT" && args.where.parentTurnId === null)
+          ? 1
+          : 0,
+    );
+    const pendingStatus = await advanceCmoProduction(cuso([post({})]), NOW);
+    expect(pendingStatus.state).toBe("running");
+    expect(startTurn).not.toHaveBeenCalled();
+
+    const readyStatus = await advanceCmoProduction(
+      cuso([post({ draft: "Already drafted." })]),
+      NOW,
+    );
+    expect(readyStatus.state).toBe("ready");
+    expect(advanceCmoMonthReview).not.toHaveBeenCalled();
+    expect(startTurn).not.toHaveBeenCalled();
+  });
+
+  it("re-checks active foreground CHAT turns under the advisory lock in onlyOnce", async () => {
+    turnCount.mockImplementation(
+      async (args: { where: { source?: string; parentTurnId?: null } }) =>
+        args.where.source === "CHAT" && args.where.parentTurnId === null
+          ? 1
+          : 0,
+    );
+    const status = await advanceCmoProduction(cuso([post({})]), NOW);
+    expect(status.state).not.toBe("running");
+    expect(startTurn).not.toHaveBeenCalled();
+  });
+
+  it("with onlyIfPending skips production and month review when zero undrafted pieces remain, and runs once CHAT settles with pending pieces", async () => {
+    // 1. All pieces already drafted (e.g. applyCmoChange only moved/canceled
+    //    posts or CHAT drafted every edited post): zero EVENT turns spawned.
+    const readyStatus = await advanceCmoProduction(
+      cuso([post({ draft: "Drafted during chat." })]),
+      NOW,
+      { onlyIfPending: true },
+    );
+    expect(readyStatus.state).toBe("ready");
+    expect(startTurn).not.toHaveBeenCalled();
+    expect(advanceCmoMonthReview).not.toHaveBeenCalled();
+    expect(advanceMedia).not.toHaveBeenCalled();
+
+    // 2. Undrafted pieces still remain after CHAT settles: starts production cleanly.
+    const pendingStatus = await advanceCmoProduction(cuso([post({})]), NOW, {
+      onlyIfPending: true,
+    });
+    expect(pendingStatus.state).toBe("running");
+    expect(startTurn).toHaveBeenCalledTimes(1);
+    expect(startTurn.mock.calls[0]?.[0].clientTurnId).toBe(`${RUN}:1:0`);
+  });
 });
 
 describe("cmoSyncOrder", () => {

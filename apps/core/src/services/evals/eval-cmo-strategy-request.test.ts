@@ -35,27 +35,37 @@ vi.mock("@/lib/db/prisma", () => ({
   },
 }));
 
-const entry = (id: string, channel: string, title: string) => ({
+const BASE_PLAN = changeRequestPlan(new Date("2026-12-01T00:00:00Z"));
+const BASE_CHANNEL = BASE_PLAN.channels[0];
+if (!BASE_CHANNEL) throw new Error("changeRequestPlan returned no channels");
+
+const entry = (
+  id: string,
+  channel: string,
+  title: string,
+): MarketingStrategyPlan["calendar"][number] => ({
   id,
   channel,
   title,
   date: "2026-12-01",
   format: "post",
+  status: "idea",
 });
 const plan = (
   channels: Record<string, string>,
-  calendar = [
+  calendar: MarketingStrategyPlan["calendar"] = [
     entry("x1", "x", "Booking in one click"),
     entry("li1", "linkedin", "Routing"),
   ],
-) =>
-  ({
-    channels: Object.entries(channels).map(([channel, cadence]) => ({
-      channel,
-      cadence,
-    })),
-    calendar,
-  }) as unknown as MarketingStrategyPlan;
+): MarketingStrategyPlan => ({
+  ...BASE_PLAN,
+  channels: Object.entries(channels).map(([channel, cadence]) => ({
+    ...BASE_CHANNEL,
+    channel,
+    cadence,
+  })),
+  calendar,
+});
 
 const BEFORE = plan({ linkedin: "3 posts a week", x: "1 a day" });
 const failedLabels = (checks: { label: string; pass: boolean }[]) =>
@@ -170,7 +180,16 @@ describe("what the case's own turn saved", () => {
       authorTurnId: TURN,
       plan: {
         ...saved,
-        calendar: saved.calendar.map((entry) => ({ ...entry, claim: "c1" })),
+        calendar: saved.calendar.map((entry) => ({
+          ...entry,
+          claim: "c1",
+          videoOf: "parent-1",
+          videoOfTalking: true,
+          adCampaign: {
+            accountId: "11111111-2222-4333-8444-555555555555",
+            campaignId: "camp-1",
+          },
+        })),
       },
       createdAt: 2,
     });

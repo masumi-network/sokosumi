@@ -761,11 +761,39 @@ export async function writeCmoMonthPieces(
       )
       .map((entry) => entry.id),
   );
+  const shorts = cmoWritesShorts(authorized.turn.versionId);
+  const parentVideoReady = (
+    entry: Pick<
+      CmoCalendarEntry,
+      "format" | "channel" | "shortFormat" | "script" | "visual"
+    >,
+  ): boolean => {
+    if (cmoPieceIsTalking(entry)) return Boolean(entry.script?.trim());
+    if (shorts && cmoPieceIsVideo(entry))
+      return Boolean(
+        entry.shortFormat && entry.script?.trim() && entry.visual?.trim(),
+      );
+    return Boolean(entry.script?.trim() || entry.visual?.trim());
+  };
+  const readyParentIds = new Set(
+    strategy.calendar
+      .filter(
+        (entry) =>
+          !failedVisualParents.has(entry.id) && parentVideoReady(entry),
+      )
+      .map((entry) => entry.id),
+  );
   // Pieces an earlier call of this turn handed back are Cuso's to fix: taking
   // them again would write the same first page forever.
   const handedBack = await handedBackThisTurn(authorized.turn.id);
   const allWriterPieces = cmoWriterPieces(pending);
   const pendingIds = new Set(allWriterPieces.map((piece) => piece.id));
+  const waitingOnHandedBackParent = (piece: CmoPiece) =>
+    Boolean(
+      piece.videoOf &&
+        handedBack.has(piece.videoOf) &&
+        !readyParentIds.has(piece.videoOf),
+    );
   const waitingOnParent = (piece: CmoPiece) =>
     Boolean(
       piece.videoOf &&
@@ -773,28 +801,46 @@ export async function writeCmoMonthPieces(
           failedVisualParents.has(piece.videoOf)),
     );
   const eligiblePending = allWriterPieces.filter(
-    (piece) => !handedBack.has(piece.id),
+    (piece) => !handedBack.has(piece.id) && !waitingOnHandedBackParent(piece),
   );
   const orderedPending = [
     ...eligiblePending.filter((piece) => !waitingOnParent(piece)),
     ...eligiblePending.filter((piece) => waitingOnParent(piece)),
   ];
   const batch = orderedPending.slice(0, PIECES_PER_CALL);
-  if (batch.length === 0)
+  if (batch.length === 0) {
+    const stillHandedBack = allWriterPieces.some((piece) =>
+      handedBack.has(piece.id),
+    );
+    const earlyBlocked = allWriterPieces.filter(
+      (piece) => !handedBack.has(piece.id) && waitingOnHandedBackParent(piece),
+    );
     return {
       written: 0,
       refused: [],
+      ...(earlyBlocked.length > 0
+        ? {
+            blocked: earlyBlocked.map((piece) => ({
+              id: piece.id,
+              title: piece.title,
+              waitingOn: piece.videoOf!,
+            })),
+          }
+        : {}),
       left: 0,
-      next:
-        handedBack.size > 0
-          ? `Nothing new is left for Core to write. ${FIX_REFUSED} Then write the pieces your brief lists as yours and report.`
+      next: stillHandedBack
+        ? earlyBlocked.length > 0
+          ? `Nothing new is left for Core to write. ${FIX_REFUSED} Then call write_month_pieces again for the dependent video copies waiting on them, write the pieces your brief lists as yours and report.`
+          : `Nothing new is left for Core to write. ${FIX_REFUSED} Then write the pieces your brief lists as yours and report.`
+        : earlyBlocked.length > 0
+          ? "Write the replacement visual for the parent video pieces listed in your brief (save_strategy part pieces), then call write_month_pieces again for the dependent video copies waiting on them, then report."
           : "Nothing is left for Core to write. Write the pieces your brief lists as yours, then report.",
     };
+  }
 
   const brain = parseBrandBrain((await getBrandBrain(cuso.projectId))?.body);
   const varied = cmoMakesVariedMonth(authorized.turn.versionId);
   const picksPictures = cmoPicksPictures(authorized.turn.versionId);
-  const shorts = cmoWritesShorts(authorized.turn.versionId);
   const praise = await cmoPraiseOnly(cmoProofPoints(brain));
   await chargeCheck(input, SOKO_BOT_JEV_MODEL, praise.costUsd);
   const proof = praise.points;
@@ -988,19 +1034,6 @@ export async function writeCmoMonthPieces(
       .filter((piece) => !piece.videoOf || !batchIds.has(piece.videoOf))
       .map((piece) => piece.id),
   );
-  const parentVideoReady = (
-    entry: Pick<
-      CmoCalendarEntry,
-      "format" | "channel" | "shortFormat" | "script" | "visual"
-    >,
-  ): boolean => {
-    if (cmoPieceIsTalking(entry)) return Boolean(entry.script?.trim());
-    if (shorts && cmoPieceIsVideo(entry))
-      return Boolean(
-        entry.shortFormat && entry.script?.trim() && entry.visual?.trim(),
-      );
-    return Boolean(entry.script?.trim() || entry.visual?.trim());
-  };
   const parentVideos = new Map<
     string,
     {
@@ -1637,7 +1670,7 @@ export async function writeCmoMonthPieces(
     Boolean(
       piece.videoOf &&
         (refused.has(piece.videoOf) ||
-          handedBack.has(piece.videoOf) ||
+          (handedBack.has(piece.videoOf) && !parentVideos.has(piece.videoOf)) ||
           (failedVisualParents.has(piece.videoOf) &&
             !parentVideos.has(piece.videoOf))),
     );
@@ -1697,7 +1730,7 @@ export async function writeCmoMonthPieces(
     next:
       left > 0
         ? "Call write_month_pieces again for the rest; it skips the pieces it handed back."
-        : refused.size > 0 || handedBack.size > 0
+        : refused.size > 0 || after.some((piece) => handedBack.has(piece.id))
           ? blocked.length > 0
             ? `${FIX_REFUSED} Then call write_month_pieces again for the dependent video copies waiting on them, write the pieces your brief lists as yours and report.`
             : `${FIX_REFUSED} Then write the pieces your brief lists as yours and report.`

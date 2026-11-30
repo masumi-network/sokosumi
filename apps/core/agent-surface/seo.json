@@ -68,6 +68,10 @@
       "cli": "seo audit-set-action-dismissed",
       "mcp": "seo_audit_set_action_dismissed"
     },
+    "PUT /seo/audits/{id}/review-dismissals": {
+      "cli": "seo audit-set-review-dismissed",
+      "mcp": "seo_audit_set_review_dismissed"
+    },
     "POST /seo/audits/{id}/actions/reviews": {
       "cli": "seo audit-review-action",
       "mcp": "seo_audit_review_action"

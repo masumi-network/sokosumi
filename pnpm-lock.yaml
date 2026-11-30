@@ -211,6 +211,9 @@ importers:
       turbo:
         specifier: 2.11.13
         version: 2.11.13
+      vitest:
+        specifier: 5.1.2
+        version: 5.1.2(patch_hash=d14378a9df5ca8f61fa97e60148940093ce4e918f76d7f11c3a5d0b49d3c7bf4)(@opentelemetry/api@1.10.0)(@types/node@26.6.11)(happy-dom@21.0.4(patch_hash=0304ee00e0a71180f28fba037c600e5b536cb2519b8ad09e353d08c0f99396ba))(vite@8.4.0(@types/node@26.6.11)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.49.2)(tsx@4.23.15)(yaml@2.9.1))
 
   apps/cli:
     dependencies:
@@ -236,6 +239,9 @@ importers:
       typescript:
         specifier: 7.0.2
         version: 7.0.2
+      vitest:
+        specifier: 5.1.2
+        version: 5.1.2(patch_hash=d14378a9df5ca8f61fa97e60148940093ce4e918f76d7f11c3a5d0b49d3c7bf4)(@opentelemetry/api@1.10.0)(@types/node@26.6.11)(happy-dom@21.0.4(patch_hash=0304ee00e0a71180f28fba037c600e5b536cb2519b8ad09e353d08c0f99396ba))(vite@8.4.0(@types/node@26.6.11)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.49.2)(tsx@4.23.15)(yaml@2.9.1))
 
   apps/cmo:
     dependencies:
@@ -289,7 +295,11 @@ importers:
         specifier: 5.1.2
         version: 5.1.2(patch_hash=d14378a9df5ca8f61fa97e60148940093ce4e918f76d7f11c3a5d0b49d3c7bf4)(@opentelemetry/api@1.10.0)(@types/node@26.6.11)(happy-dom@21.0.4(patch_hash=0304ee00e0a71180f28fba037c600e5b536cb2519b8ad09e353d08c0f99396ba))(vite@8.4.0(@types/node@26.6.11)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.49.2)(tsx@4.23.15)(yaml@2.9.1))
 
-  apps/cmo-website: {}
+  apps/cmo-website:
+    devDependencies:
+      vitest:
+        specifier: 5.1.2
+        version: 5.1.2(patch_hash=d14378a9df5ca8f61fa97e60148940093ce4e918f76d7f11c3a5d0b49d3c7bf4)(@opentelemetry/api@1.10.0)(@types/node@26.6.11)(happy-dom@21.0.4(patch_hash=0304ee00e0a71180f28fba037c600e5b536cb2519b8ad09e353d08c0f99396ba))(vite@8.4.0(@types/node@26.6.11)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.49.2)(tsx@4.23.15)(yaml@2.9.1))
 
   apps/core:
     dependencies:

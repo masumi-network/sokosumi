@@ -10,7 +10,9 @@ import {
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { describe, it } from "node:test";
+import { fileURLToPath } from "node:url";
+import { stripVTControlCharacters } from "node:util";
+import { describe, it } from "vitest";
 
 import { fixtureGitEnv } from "./fixture-git-env.mjs";
 
@@ -132,7 +134,7 @@ describe("GitHub OIDC remote cache wiring", () => {
     const test = await readRepoFile(".github", "workflows", "ci.yml");
     assert.match(
       jobBlock(test, "web"),
-      /turbo run test:ci --filter=web --filter=cmo --filter=@sokosumi\/mcp-ui\n/,
+      /turbo run test:ci --filter=web --filter=cmo --filter=@sokosumi\/mcp-ui --filter=cmo-website\n/,
     );
     assert.match(
       jobBlock(test, "core"),
@@ -551,7 +553,7 @@ describe("Vercel web turbo build command", () => {
 
   it("builds every app for root install configuration changes", async (t) => {
     const fixture = await mkdtemp(path.join(tmpdir(), "vercel-ignore-"));
-    t.after(() => rm(fixture, { recursive: true, force: true }));
+    t.onTestFinished(() => rm(fixture, { recursive: true, force: true }));
     const rootPackage = {
       name: "fixture",
       private: true,
@@ -632,7 +634,7 @@ describe("Vercel web turbo build command", () => {
 
   it("isolates fixture git and turbo from an inherited GIT_DIR", async (t) => {
     const canary = await mkdtemp(path.join(tmpdir(), "vercel-ignore-canary-"));
-    t.after(() => rm(canary, { recursive: true, force: true }));
+    t.onTestFinished(() => rm(canary, { recursive: true, force: true }));
     const cleanEnv = fixtureGitEnv();
     const git = (...args) =>
       execFileSync("git", args, {
@@ -648,16 +650,18 @@ describe("Vercel web turbo build command", () => {
     const beforeCount = git("rev-list", "--all", "--count");
 
     const childEnv = { ...cleanEnv, GIT_DIR: path.join(canary, ".git") };
-    // Clear Node's test-runner child marker so the nested `node --test` runs
-    // as a standalone runner and reports its own pass count.
-    delete childEnv.NODE_TEST_CONTEXT;
+    // Run the nested Vitest as a standalone runner and check its pass count.
+    const vitest = new URL(
+      "vitest.mjs",
+      import.meta.resolve("vitest/package.json"),
+    );
 
     const result = spawnSync(
       process.execPath,
       [
-        "--test",
-        "--test-reporter=spec",
-        "--test-name-pattern=^builds every app for root install configuration changes$",
+        fileURLToPath(vitest),
+        "run",
+        "--testNamePattern=builds every app for root install configuration changes$",
         import.meta.filename,
       ],
       {
@@ -668,7 +672,7 @@ describe("Vercel web turbo build command", () => {
     );
 
     assert.equal(result.status, 0, `${result.stdout}\n${result.stderr}`);
-    assert.match(result.stdout, /pass 1/);
+    assert.match(stripVTControlCharacters(result.stdout), /Tests\s+1 passed/);
     assert.equal(git("rev-parse", "HEAD"), beforeHead);
     assert.equal(git("rev-list", "--all", "--count"), beforeCount);
     assert.equal(git("status", "--porcelain"), "");

@@ -70,13 +70,9 @@ describe("persistedToolResult", () => {
       handedBack: ["p1", "p2"],
       refused: Array.from({ length: 30 }, () => ({ reason: "x".repeat(800) })),
     };
-    expect(
-      (
-        persistedToolResult(receipt, "write_month_pieces") as never as {
-          handedBack: string[];
-        }
-      ).handedBack,
-    ).toEqual(["p1", "p2"]);
+    expect(persistedToolResult(receipt, "write_month_pieces")).toMatchObject({
+      handedBack: ["p1", "p2"],
+    });
     expect(persistedToolResult(receipt, "read_calendar")).not.toHaveProperty(
       "handedBack",
     );
@@ -90,14 +86,35 @@ describe("persistedToolResult", () => {
     const stored = persistedToolResult(
       { handedBack: ids, refused: [] },
       "write_month_pieces",
-    ) as never as { handedBack: string[]; preview: string };
+    );
 
     expect(Buffer.byteLength(JSON.stringify(stored))).toBeLessThanOrEqual(
       16_384,
     );
+    expect(stored).toMatchObject({ handedBack: expect.any(Array) });
+    if (
+      !stored ||
+      typeof stored !== "object" ||
+      !("handedBack" in stored) ||
+      !Array.isArray(stored.handedBack)
+    ) {
+      throw new Error("Expected stored receipt with handedBack array");
+    }
     expect(stored.handedBack.length).toBeGreaterThan(0);
     expect(stored.handedBack.length).toBeLessThan(100);
     expect(stored.handedBack).toEqual(ids.slice(0, stored.handedBack.length));
+  });
+
+  it("redacts untrusted nextCursor fields even on a calendar read", () => {
+    const secret = "pm_abcdefghijkl";
+    const stored = persistedToolResult(
+      { nextCursor: secret, pieces: [{ nextCursor: secret }] },
+      "read_calendar",
+    );
+    expect(stored).toEqual({
+      nextCursor: "[Sensitive value removed]",
+      pieces: [{ nextCursor: "[Sensitive value removed]" }],
+    });
   });
 
   it("stores a small result as it is", () => {

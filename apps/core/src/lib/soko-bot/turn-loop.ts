@@ -1287,6 +1287,119 @@ export function changeTools(): Set<string> {
   return new Set([...ACTION_CAPABILITIES, ...Object.keys(RECORDED_SAVES)]);
 }
 
+const MEDIA_STATUS_CAPABILITIES = ["get_image", "get_video"] as const;
+const READY_MEDIA_STATUSES = new Set(["SUCCEEDED", "READY", "COMPLETED"]);
+
+const mediaJobIdSchema = z.object({
+  jobId: z.string(),
+});
+
+const readyMediaResultSchema = z.object({
+  jobId: z.string().nullable().optional(),
+  status: z.string(),
+  failureReason: z.string().nullable().optional(),
+  assetId: z.string().nullable().optional(),
+  studioUrl: z.string().nullable().optional(),
+  url: z.string().nullable().optional(),
+  imageUrl: z.string().nullable().optional(),
+  videoUrl: z.string().nullable().optional(),
+  fileId: z.string().nullable().optional(),
+  file: z
+    .object({
+      id: z.string().nullable().optional(),
+      name: z.string().nullable().optional(),
+      link: z.string().nullable().optional(),
+    })
+    .nullable()
+    .optional(),
+});
+
+interface ReadyMediaInfo {
+  kind: "image" | "video";
+  jobId: string | null;
+  savedToFiles: boolean;
+  inStudio: boolean;
+}
+
+function hasNonEmptyText(value: string | null | undefined): value is string {
+  return typeof value === "string" && value.trim().length > 0;
+}
+
+/**
+ * `getStudioJob` always emits `studioUrl: "/studio?projectId=..."` even when
+ * `job.assetId` is null; only a studio link carrying a concrete asset query
+ * param (`v` from `studioLink`, or `assetId`) proves an asset exists in Studio.
+ */
+function hasStudioAssetUrl(value: string | null | undefined): boolean {
+  if (!hasNonEmptyText(value)) return false;
+  try {
+    const parsed = new URL(value.trim(), "https://sokosumi.local");
+    if (parsed.pathname === "/studio" || parsed.pathname.endsWith("/studio")) {
+      return (
+        hasNonEmptyText(parsed.searchParams.get("v")) ||
+        hasNonEmptyText(parsed.searchParams.get("assetId"))
+      );
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function mediaJobId(result: unknown): string | null {
+  const parsed = mediaJobIdSchema.safeParse(result);
+  return parsed.success && hasNonEmptyText(parsed.data.jobId)
+    ? parsed.data.jobId.trim()
+    : null;
+}
+
+function parseReadyMediaResult(
+  capability: (typeof MEDIA_STATUS_CAPABILITIES)[number],
+  result: unknown,
+): ReadyMediaInfo | null {
+  const parsed = readyMediaResultSchema.safeParse(result);
+  if (!parsed.success) return null;
+  if (!READY_MEDIA_STATUSES.has(parsed.data.status.trim().toUpperCase())) {
+    return null;
+  }
+  if (hasNonEmptyText(parsed.data.failureReason)) {
+    return null;
+  }
+  const savedToFiles =
+    Boolean(
+      parsed.data.file &&
+        (hasNonEmptyText(parsed.data.file.id) ||
+          hasNonEmptyText(parsed.data.file.link) ||
+          hasNonEmptyText(parsed.data.file.name)),
+    ) || hasNonEmptyText(parsed.data.fileId);
+  const inStudio =
+    hasStudioAssetUrl(parsed.data.studioUrl) ||
+    hasNonEmptyText(parsed.data.assetId) ||
+    hasNonEmptyText(parsed.data.url) ||
+    hasNonEmptyText(parsed.data.imageUrl) ||
+    hasNonEmptyText(parsed.data.videoUrl);
+  if (!savedToFiles && !inStudio) return null;
+  return {
+    kind: capability === "get_image" ? "image" : "video",
+    jobId: hasNonEmptyText(parsed.data.jobId) ? parsed.data.jobId.trim() : null,
+    savedToFiles,
+    inStudio,
+  };
+}
+
+function readyMediaLabel(
+  noun: "image" | "video" | "talking video",
+  info: ReadyMediaInfo,
+): string {
+  if (info.savedToFiles && info.inStudio) {
+    return `Generated ${noun} (ready in Content Studio; saved to Files)`;
+  }
+  if (info.savedToFiles) {
+    return `Generated ${noun} (ready; saved to Files)`;
+  }
+  return `Generated ${noun} (ready in Content Studio)`;
+}
+
 const DIRECT_UPCOMING_SOCIAL_POST_CHANGE_CAPABILITIES = new Set([
   "create_social_post",
   "update_social_post",
@@ -1306,6 +1419,7 @@ async function confirmedChanges(turnId: string): Promise<string[]> {
           disposition: { in: ["APPLIED", "ALREADY_SATISFIED"] },
         },
         { capability: { in: Object.keys(RECORDED_SAVES) } },
+        { capability: { in: [...MEDIA_STATUS_CAPABILITIES] } },
       ],
     },
     select: { capability: true, result: true },
@@ -1329,34 +1443,83 @@ async function confirmedChanges(turnId: string): Promise<string[]> {
   const pendingStrategyLabel = hasUpcomingPostChanges
     ? PENDING_STRATEGY_WITH_POST_CHANGES_LABEL
     : PENDING_STRATEGY_LABEL;
-  return [
-    ...new Set(
-      calls.flatMap((call) => {
-        const save = RECORDED_SAVES[call.capability];
-        if (save) {
-          if (save.confirmed && !save.confirmed(call.result)) return [];
-          const versionId = savedVersionId(call.result);
-          const changed =
-            call.capability === "write_strategy" &&
-            versionId &&
-            fullWriteReceipts.has(versionId)
-              ? (fullWriteReceipts.get(versionId) ?? [])
-              : postsChanged(call.result);
-          return [
-            pending.has(versionId ?? "") ? pendingStrategyLabel : save.label,
-            ...changed,
-          ];
-        }
-        if (call.capability === "create_social_post") {
-          return [socialPostConfirmedLabel(call.result)];
-        }
-        if (SCHEDULE_CAPABILITIES.has(call.capability)) {
-          return [scheduleConfirmedLabel(call.capability, call.result)];
-        }
-        return [ACTION_LABELS[call.capability] ?? call.capability];
-      }),
-    ),
-  ];
+  const readyByKey = new Map<string, ReadyMediaInfo>();
+  const unkeyedReady: ReadyMediaInfo[] = [];
+  for (const call of calls) {
+    if (call.capability !== "get_image" && call.capability !== "get_video") {
+      continue;
+    }
+    const info = parseReadyMediaResult(call.capability, call.result);
+    if (!info) continue;
+    if (info.jobId) {
+      const key = `${info.kind}:${info.jobId}`;
+      const existing = readyByKey.get(key);
+      readyByKey.set(key, {
+        ...info,
+        savedToFiles: Boolean(existing?.savedToFiles || info.savedToFiles),
+        inStudio: Boolean(existing?.inStudio || info.inStudio),
+      });
+    } else {
+      unkeyedReady.push(info);
+    }
+  }
+  const matchedReadyKeys = new Set<string>();
+  const labels = calls.flatMap((call) => {
+    if (call.capability === "get_image" || call.capability === "get_video") {
+      return [];
+    }
+    const save = RECORDED_SAVES[call.capability];
+    if (save) {
+      if (save.confirmed && !save.confirmed(call.result)) return [];
+      const versionId = savedVersionId(call.result);
+      const changed =
+        call.capability === "write_strategy" &&
+        versionId &&
+        fullWriteReceipts.has(versionId)
+          ? (fullWriteReceipts.get(versionId) ?? [])
+          : postsChanged(call.result);
+      return [
+        pending.has(versionId ?? "") ? pendingStrategyLabel : save.label,
+        ...changed,
+      ];
+    }
+    if (call.capability === "create_social_post") {
+      return [socialPostConfirmedLabel(call.result)];
+    }
+    if (SCHEDULE_CAPABILITIES.has(call.capability)) {
+      return [scheduleConfirmedLabel(call.capability, call.result)];
+    }
+    if (
+      call.capability === "generate_image" ||
+      call.capability === "generate_video" ||
+      call.capability === "generate_talking_video"
+    ) {
+      const kind = call.capability === "generate_image" ? "image" : "video";
+      const jobId = mediaJobId(call.result);
+      const key = jobId ? `${kind}:${jobId}` : null;
+      const ready = key ? readyByKey.get(key) : undefined;
+      if (ready && key) {
+        matchedReadyKeys.add(key);
+        const noun =
+          call.capability === "generate_image"
+            ? "image"
+            : call.capability === "generate_talking_video"
+              ? "talking video"
+              : "video";
+        return [readyMediaLabel(noun, ready)];
+      }
+    }
+    return [ACTION_LABELS[call.capability] ?? call.capability];
+  });
+  for (const [key, info] of readyByKey) {
+    if (!matchedReadyKeys.has(key)) {
+      labels.push(readyMediaLabel(info.kind, info));
+    }
+  }
+  for (const info of unkeyedReady) {
+    labels.push(readyMediaLabel(info.kind, info));
+  }
+  return [...new Set(labels)];
 }
 
 function isTruncatedStrategyResult(result: unknown): boolean {

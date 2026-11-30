@@ -602,31 +602,18 @@ function writingSkillIds(channels: readonly string[]): string {
     : "";
 }
 
-/** Whether Cuso's version has Core write the month (cmo-v6 on). */
-async function cmoCoreWritesMonth(sokoBotId: string): Promise<boolean> {
+/** Cuso's version flags read once per production advance. */
+async function cmoBotVersionFlags(sokoBotId: string) {
   const bot = await prisma.sokoBot.findUnique({
     where: { id: sokoBotId },
     select: { versionId: true },
   });
-  return cmoWritesMonthAtOnce(getSokoBotVersion(bot?.versionId).skills);
-}
-
-/** Whether Cuso's version runs production on a small context (cmo-v26). */
-async function cmoBriefNamesSkills(sokoBotId: string): Promise<boolean> {
-  const bot = await prisma.sokoBot.findUnique({
-    where: { id: sokoBotId },
-    select: { versionId: true },
-  });
-  return cmoCompactProduction(getSokoBotVersion(bot?.versionId).skills);
-}
-
-/** Whether a Cuso's version picks each picture from five alternatives (cmo-v11). */
-async function cmoBotPicksPictures(sokoBotId: string): Promise<boolean> {
-  const bot = await prisma.sokoBot.findUnique({
-    where: { id: sokoBotId },
-    select: { versionId: true },
-  });
-  return cmoPicksPictures(bot?.versionId);
+  const { skills } = getSokoBotVersion(bot?.versionId);
+  return {
+    coreWrites: cmoWritesMonthAtOnce(skills),
+    skillsById: cmoCompactProduction(skills),
+    picksPictures: cmoPicksPictures(bot?.versionId),
+  };
 }
 
 /** The turn a run hangs under: the newest top-level turn of Cuso's bot. */
@@ -1087,12 +1074,16 @@ export async function readCmoProduction(
   const all = await productionRuns(cuso.sokoBotId, approvedAt, runsNow);
   const prefix = approvalRunPrefix(cuso.sokoBotId, approvedAt);
   const runs = all.filter((run) => run.clientTurnId.startsWith(prefix));
-  // A follow-up a run left behind (wait_for) works on the same pieces.
+  // A follow-up a run left behind (wait_for) works on the same pieces, and an
+  // active foreground owner chat turn can still edit posts or report updates.
   const following = await prisma.sokoBotTurn.count({
     where: {
       sokoBotId: cuso.sokoBotId,
-      clientTurnId: { startsWith: "watch:" },
       status: { in: [...RUN_ACTIVE] },
+      OR: [
+        { clientTurnId: { startsWith: "watch:" } },
+        { source: "CHAT", parentTurnId: null },
+      ],
     },
   });
   const working =
@@ -1151,6 +1142,7 @@ export async function readCmoProduction(
 export async function advanceCmoProduction(
   cuso: Cuso,
   now: Date = new Date(),
+  options: { onlyIfPending?: boolean } = {},
 ): Promise<CmoProductionStatus> {
   const connected = await cmoConnectedChannels(cuso.projectId);
   const {
@@ -1170,6 +1162,9 @@ export async function advanceCmoProduction(
     subscribed: await isCmoSubscribed(cuso),
     now,
   });
+  if (options.onlyIfPending && (working || pending.length === 0)) {
+    return current;
+  }
   if (current.state === "planning" && version && strategy?.monthWriter) {
     if (cmoMonthCalendarDue(strategy.monthWriter, current.level, now))
       kickCmoMonthCalendar(cuso, version.id, current.level);
@@ -1179,15 +1174,21 @@ export async function advanceCmoProduction(
       await stopCmoMonthCalendar(cuso, version.id, current.level, now);
     return current;
   }
+  let versionFlags:
+    | Promise<Awaited<ReturnType<typeof cmoBotVersionFlags>>>
+    | undefined;
+  const loadVersionFlags = () =>
+    (versionFlags ??= cmoBotVersionFlags(cuso.sokoBotId));
   // Core makes the pictures from the visuals saved so far, runs or no runs.
-  if (version && current.state !== "waiting")
+  if (version && current.state !== "waiting") {
+    const flags = await loadVersionFlags();
     await advanceCmoMedia(
       {
         cuso,
         versionId: version.id,
         connected,
-        schedulesEveryPost: await cmoCoreWritesMonth(cuso.sokoBotId),
-        picksPictures: await cmoBotPicksPictures(cuso.sokoBotId),
+        schedulesEveryPost: flags.coreWrites,
+        picksPictures: flags.picksPictures,
       },
       pieces,
     ).catch((error: unknown) => {
@@ -1202,6 +1203,7 @@ export async function advanceCmoProduction(
         { failure: messageSafeErrorFields(error) },
       );
     });
+  }
   if (!strategy || !approvedAt || working) return current;
   const turnSnapshot: CmoProductionTurnSnapshot | undefined =
     version && approvedAt
@@ -1253,6 +1255,7 @@ export async function advanceCmoProduction(
       key: `cmo-production-proof:${runId}`,
       costUsd: praise.costUsd,
     }).catch(() => undefined);
+  const flags = await loadVersionFlags();
   const message = cmoProductionMessage({
     businessName: cuso.businessName,
     strategy,
@@ -1263,8 +1266,8 @@ export async function advanceCmoProduction(
     proof: praise.points,
     failedMedia,
     styles: referenceLibraryAvailable(),
-    coreWrites: await cmoCoreWritesMonth(cuso.sokoBotId),
-    skillsById: await cmoBriefNamesSkills(cuso.sokoBotId),
+    coreWrites: flags.coreWrites,
+    skillsById: flags.skillsById,
   });
   const started = await onlyOnce(cuso.sokoBotId, runId, () =>
     startProductionRun(
@@ -1359,6 +1362,15 @@ async function onlyOnce(
         where: { sokoBotId, clientTurnId: { startsWith: attemptPrefix } },
       });
       if (existing > 0) return false;
+      const activeChat = await tx.sokoBotTurn.count({
+        where: {
+          sokoBotId,
+          source: "CHAT",
+          parentTurnId: null,
+          status: { in: [...RUN_ACTIVE] },
+        },
+      });
+      if (activeChat > 0) return false;
       await start();
       return true;
     },
@@ -1367,11 +1379,16 @@ async function onlyOnce(
 }
 
 /** Starts production in the background; the caller's request does not wait. */
-export function kickCmoProduction(sokoBotId: string): void {
+export function kickCmoProduction(
+  sokoBotId: string,
+  options?: { onlyIfPending?: boolean },
+): void {
   waitUntil(
     runAsBackgroundWork(() =>
       findCusoForBot(sokoBotId)
-        .then((cuso) => (cuso ? advanceCmoProduction(cuso) : null))
+        .then((cuso) =>
+          cuso ? advanceCmoProduction(cuso, undefined, options) : null,
+        )
         .catch((error: unknown) => {
           // Production errors can quote the plan or a prompt: name and code.
           emitCoreWarning(

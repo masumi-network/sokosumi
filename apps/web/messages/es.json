@@ -2663,17 +2663,20 @@
           "runSkipped": "Omitida",
           "taskRunNow": "Ejecutar ahora",
           "runMoved": "Movida",
+          "dueNow": "Toca ahora",
+          "dueNowHint": "Su tarea está en camino",
           "createdTasks": "Tareas creadas",
           "noCreatedTasks": "Todavía no se han creado tareas.",
           "properties": "Propiedades",
           "state": "Estado",
           "rule": "Se repite",
           "nextRun": "Próxima ejecución",
+          "thenRun": "Después",
           "ends": "Termina",
           "assignee": "Responsable",
           "project": "Proyecto",
           "noProject": "Sin proyecto",
-          "released": "Ejecuciones hasta ahora",
+          "released": "Ejecuciones programadas hasta ahora",
           "endsOn": "El {date}",
           "endsAfter": "Tras {count, plural, one {# ejecución} other {# ejecuciones}}",
           "endsNever": "Nunca"
@@ -3063,6 +3066,7 @@
         "title": "Publicaciones sociales",
         "newPost": "Nueva publicación",
         "moreActionsNamed": "Acciones de la publicación para {handle}",
+        "editNamed": "Editar {handle}",
         "thisDraft": "este borrador",
         "noAccount": "Sin cuenta",
         "outcomes": {
@@ -14079,7 +14083,9 @@
           "restore": "Restaurar",
           "saved": "Acción descartada",
           "restored": "Acción restaurada",
-          "note": "Descartada solo oculta la acción de las listas. No está verificada: las comprobaciones conservan lo que encontraron y una comprobación posterior puede proponerla de nuevo."
+          "note": "Descartada solo oculta la acción de las listas. No está verificada: las comprobaciones conservan lo que encontraron y una comprobación posterior puede proponerla de nuevo.",
+          "reviewSaved": "Descartada. Queda bajo «Descartadas», y las comprobaciones conservan lo que encontraron.",
+          "reviewRestored": "Restaurada"
         },
         "topicPhrase": "The public headlines contain the same phrase.",
         "topicSection": "The publisher assigned these articles to the same section.",
@@ -14838,7 +14844,6 @@
         "wording": "Texto sugerido",
         "check": "Cómo sabrás que funcionó",
         "window": "Mes objetivo: {month}",
-        "rest": "{count, plural, one {# acción más} other {# acciones más}}",
         "more": "Más detalles",
         "kinds": {
           "access": "Acceso",
@@ -14848,13 +14853,23 @@
           "offsite": "Fuera del sitio",
           "measure": "Medición"
         },
-        "ask": {
-          "title": "Pregunta sobre este plan",
-          "how": "¿Cómo empiezo?",
-          "why": "¿Por qué este orden?",
-          "howQuestion": "¿Cómo hago el primer paso de mi plan, «{step}»?",
-          "whyQuestion": "¿Por qué «{step}» es el primer paso de mi plan, antes que los demás?"
-        }
+        "moreSteps": "{count, plural, one {# paso más} other {# pasos más}}",
+        "moreStepsLabel": "Más pasos del plan",
+        "priority": {
+          "high": "Prioridad alta",
+          "medium": "Prioridad media",
+          "low": "Prioridad baja",
+          "uncertain": "Prioridad incierta"
+        },
+        "priorityHint": {
+          "high": "Haz esto antes que los demás pasos.",
+          "medium": "Haz esto después de los pasos de prioridad alta.",
+          "low": "Haz esto cuando terminen los pasos más importantes.",
+          "uncertain": "La evidencia no dejó claro en qué lugar está este paso."
+        },
+        "remaining": "{count, plural, one {# recomendación más de esta comprobación} other {# recomendaciones más de esta comprobación}}",
+        "discuss": "Comentar este plan",
+        "discussDraft": "Hablemos del plan que empieza con «{step}»."
       },
       "reportPlan": {
         "changedShort": "El primer paso ha cambiado desde el informe anterior.",

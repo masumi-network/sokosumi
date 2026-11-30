@@ -18,6 +18,7 @@ import {
   useSeoResultTranslations,
 } from "@/i18n/use-seo-result-translations";
 import { cn } from "@/lib/utils";
+import type { SeoPlanPriority } from "./seo-plan-message-model";
 
 export { SeoDate, SeoPeriod } from "./seo-date";
 
@@ -699,5 +700,24 @@ export function SeoState({ children }: { children: ReactNode }) {
     >
       {children}
     </Badge>
+  );
+}
+
+/**
+ * The worker's rating of a plan step: a quiet line of text, high in the foreground weight. Only a plan that
+ * rated its steps shows one; an unrated step shows no rating, and never reads as low.
+ */
+export function SeoPriority({ priority }: { priority: SeoPlanPriority }) {
+  const t = useTranslations("App.Seo");
+  return (
+    <span
+      title={t(`planMessage.priorityHint.${priority}`)}
+      className={cn(
+        "shrink-0 whitespace-nowrap",
+        priority === "high" ? "font-medium" : "text-muted-foreground",
+      )}
+    >
+      {t(`planMessage.priority.${priority}`)}
+    </span>
   );
 }

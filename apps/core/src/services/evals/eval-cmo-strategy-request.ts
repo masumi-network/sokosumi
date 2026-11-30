@@ -33,10 +33,13 @@ const CORE_SET = new Set([
   "status",
   "socialPostId",
   "notSent",
+  "videoOf",
+  "videoOfTalking",
   "imageFileId",
   "slideFileIds",
   "fileId",
   "visualFileIds",
+  "adCampaign",
   "taskId",
 ]);
 

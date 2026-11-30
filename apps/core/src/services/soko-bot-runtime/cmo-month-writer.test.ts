@@ -595,6 +595,143 @@ describe("writeCmoMonthPieces", () => {
     expect(result.next).toContain("Fix each refused piece yourself");
   });
 
+  it("unblocks dependent videoOf copies and drops stale FIX_REFUSED once a handed-back parent is fixed", async () => {
+    const v26 = {
+      turn: {
+        id: "turn-1",
+        sokoBotId: "bot-1",
+        workspaceId: "ws-1",
+        versionId: "cmo-v26",
+      },
+    } as never;
+    const script =
+      "Every cup leaves our kiln after forty-eight hours of slow cooling so the glaze never crazes in daily service.";
+    const parent = piece("parent", {
+      channel: "instagram",
+      format: "reel",
+      claim: "Slow-cooled glaze lasts daily service.",
+      shortFormat: "voiceover",
+      script,
+      visual: "Finished replacement studio scene.",
+      draft: "Fixed parent caption.",
+    });
+    const copy1 = piece("copy1", {
+      channel: "youtube",
+      format: "short",
+      videoOf: "parent",
+      claim: parent.claim,
+    });
+    const copy2 = piece("copy2", {
+      channel: "x",
+      format: "video",
+      videoOf: "parent",
+      claim: parent.claim,
+    });
+    m.toolCallFindMany.mockResolvedValue([
+      { result: { handedBack: ["parent"] } },
+    ]);
+    const calendar = [parent, copy1, copy2];
+    m.readCmoProduction
+      .mockResolvedValueOnce({
+        strategy: { ...strategy, calendar },
+        pending: [copy1, copy2],
+        failedMedia: new Set(),
+      })
+      .mockResolvedValue({
+        strategy: { ...strategy, calendar },
+        pending: [copy2],
+        failedMedia: new Set(),
+      });
+    m.generateText.mockImplementation(
+      async ({ prompt }: { prompt: string }) => ({
+        output: {
+          pieces: [copy1, copy2]
+            .filter((each) => prompt.includes(`- ${each.id} `))
+            .map((each) => written(each.id)),
+        },
+      }),
+    );
+
+    const partial = await writeCmoMonthPieces(runtime() as never, input, v26);
+
+    expect(partial.blocked).toBeUndefined();
+    expect(partial.left).toBe(1);
+    expect(partial.next).not.toContain("Fix each refused piece yourself");
+
+    // Once copy2 finishes too, no handed-back pieces remain in `after`, so `next` has no stale FIX_REFUSED.
+    m.readCmoProduction
+      .mockResolvedValueOnce({
+        strategy: { ...strategy, calendar },
+        pending: [copy2],
+        failedMedia: new Set(),
+      })
+      .mockResolvedValue({
+        strategy: { ...strategy, calendar },
+        pending: [],
+        failedMedia: new Set(),
+      });
+
+    const done = await writeCmoMonthPieces(runtime() as never, input, v26);
+
+    expect(done.blocked).toBeUndefined();
+    expect(done.left).toBe(0);
+    expect(done.next).not.toContain("Fix each refused piece yourself");
+  });
+
+  it("short-circuits before cmoPraiseOnly when only an unfixed handed-back parent and its videoOf child remain", async () => {
+    const v26 = {
+      turn: {
+        id: "turn-1",
+        sokoBotId: "bot-1",
+        workspaceId: "ws-1",
+        versionId: "cmo-v26",
+      },
+    } as never;
+    m.brain = {
+      profile: {
+        customers: {
+          answer: "Customer results.",
+          findings: [
+            { point: "A partner shipped 12,000 passes.", evidence: "fact" },
+          ],
+          openQuestions: [],
+        },
+      },
+    };
+    const parent = piece("parent", {
+      channel: "instagram",
+      format: "reel",
+      claim: "See the studio.",
+    });
+    const copy = piece("copy", {
+      channel: "youtube",
+      format: "short",
+      videoOf: "parent",
+      claim: "See the studio.",
+    });
+    m.toolCallFindMany.mockResolvedValue([
+      { result: { handedBack: ["parent"] } },
+    ]);
+    m.readCmoProduction.mockResolvedValue({
+      strategy: { ...strategy, calendar: [parent, copy] },
+      pending: [parent, copy],
+      failedMedia: new Set(),
+    });
+
+    const result = await writeCmoMonthPieces(runtime() as never, input, v26);
+
+    expect(m.evaluateWithJev).not.toHaveBeenCalled();
+    expect(m.generateText).not.toHaveBeenCalled();
+    expect(result).toMatchObject({
+      written: 0,
+      refused: [],
+      left: 0,
+      blocked: [{ id: "copy", title: "Title copy", waitingOn: "parent" }],
+    });
+    expect(result.next).toContain("Fix each refused piece yourself");
+    expect(result.next).toContain("dependent video copies");
+  });
+
   it("rewrites what the month's own checks find before anything goes back to Cuso", async () => {
     const pieces = [piece("p1"), piece("p2")];
     m.readCmoProduction

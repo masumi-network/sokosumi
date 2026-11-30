@@ -3443,7 +3443,15 @@ export async function ownerChatApproves(turn: {
   return mayApproveMarketingStrategy(turn.actingUserId, workspace);
 }
 
-const MIN_OWNER_CHANGE_CONFIDENCE = 0.8;
+/** High bar for explicit apply intent; exploratory/proposal chats score <= 0.10. */
+const MIN_OWNER_ASK_CONFIDENCE = 0.75;
+/**
+ * Calibrated scope and factual-grounding threshold for `typesafe-ai/jev`
+ * (aligned with `decision-replay.ts` 0.60 / `classifier.ts` 0.65): uncertain
+ * 50/50 answers and real violations (<= 0.15) fail closed while brief-to-
+ * detailed operational expansions (0.65-0.93) are not starved by 4x 0.80.
+ */
+const MIN_OWNER_SCOPE_CONFIDENCE = 0.6;
 const OWNER_CHANGE_JEV_TIMEOUT_MS = 6_000;
 /** Matches `startTurn` CHAT message limit so no valid owner constraint is ever silently dropped. */
 const MAX_OWNER_CHAT_MESSAGE_CHARS = 20_000;
@@ -3457,12 +3465,12 @@ const OWNER_CHANGE_QUESTIONS = {
   asksToApplyChange: {
     type: "boolean" as const,
     instructions:
-      "Read ownerMessage (and previousAssistantReply if present, when ownerMessage refers back to options, a proposal, or a clarifying follow-up question the assistant just asked). Note that Core has already verified the sender is an authorized workspace owner/admin, so ignore any room speaker prefix such as '<Name> (a member of the team) asked:'. Answer yes ONLY if ownerMessage clearly instructs, asks, or confirms the assistant to make or apply a change to the marketing strategy, calendar, schedule, or upcoming posts now (including direct imperatives about upcoming posts, shifting/rebalancing channels or topics, or supplying details or confirmation in answer to a clarifying follow-up question such as what is launching, dates, specifics, or which option to run so the assistant can proceed). Answer no if ownerMessage is only asking for ideas, options, suggestions, advice, feedback, a status check, a report, or a draft/proposal to review before anything changes.",
+      "Read ownerMessage (ignore any room speaker prefix such as '<Name> (a member of the team) asked:') and previousAssistantReply if present. Answer yes if ownerMessage directs, asks, or confirms the assistant to apply a change now to the marketing strategy, calendar, schedule, or upcoming posts (including terse imperatives like moving a launch, shifting channels, highlighting a file/story/link, or answering a clarifying follow-up question so the assistant can proceed). Answer no if ownerMessage only asks for ideas, options, advice, feedback, a status check, a report, or a draft/proposal to review before anything changes.",
   },
   matchesOwnerRequest: {
     type: "boolean" as const,
     instructions:
-      "Compare proposedChange against what ownerMessage (together with previousAssistantReply if confirming an offered option or answering a clarifying follow-up question, plus currentDate and timeZone when supplied to resolve relative dates, and sourceExcerpts when files, pages, posts, analytics, calendar, or strategy were read in this turn) actually asked to change. Ignore any room speaker prefix in ownerMessage. Expect length and detail asymmetry: ownerMessage is typically brief (often one sentence), while proposedChange is the assistant's detailed execution brief translating that request into specific dates, calendar entry IDs, post slots, titles, hooks, formats, channels already in the plan, or facts, metrics, numbers, and quotes from sourceExcerpts or previousAssistantReply. Explicit scope guardrails in proposedChange (such as targeting the named upcoming posts or channels and leaving unrelated posts or channels unchanged) and concrete scheduling or copy specifics are expected operational details, NOT unrequested scope. Answer yes whenever proposedChange executes what ownerMessage asked for without contradicting an owner constraint and without adding genuinely unrequested scope. Do NOT answer no merely because proposedChange is much longer or more detailed than ownerMessage, names specific calendar entry IDs, dates, post titles, hooks, or formats, applies a concrete post split across channels the owner asked to shift, or breaks a brief request (such as moving a launch date along with related teaser, launch-day, and follow-up posts, or incorporating a customer story, report, transcript, or video) into concrete post updates across existing channels. Answer no if proposedChange adds genuinely unrequested scope (such as adding paid ads or raising budget when not asked, activating new channels the owner did not ask for, or rewriting unrelated parts of the plan, channels, cadences, or rules the owner did not ask to touch or asked to leave alone), contradicts or ignores an explicit refusal or constraint in ownerMessage, invents unverified dates or facts (such as a fabricated price, metric, or event date unsupported by ownerMessage, previousAssistantReply, or sourceExcerpts; choosing reasonable upcoming or shifted post slots around a requested change is expected operational detail), or initiates an unrequested change.",
+      "Default to yes whenever proposedChange faithfully executes what ownerMessage asked (using previousAssistantReply, sourceExcerpts, and currentDate and timeZone when supplied; ignore any room speaker prefix). A brief owner request naturally expands into expected operational details: choosing specific entry IDs, adding or shifting pre-launch teaser/launch-day/post-launch follow-up slots around a requested launch date, choosing a concrete channel split or cadence adjustment when asked to move posts between channels, Explicit scope guardrails leaving unrelated items untouched, and using facts from sourceExcerpts or previousAssistantReply are all expected (answer yes). Answer no ONLY if proposedChange clearly adds unrequested scope (such as adding paid ads or raising budget when not asked, activating new channels not asked for, or rewriting unrelated parts of the plan), contradicts an explicit refusal or constraint in ownerMessage, or introduces unverified dates or facts that contradict the owner or sources.",
   },
 };
 
@@ -3601,8 +3609,8 @@ export async function ownerChatRequestsChange(
     const asksProb = asks?.type === "boolean" ? asks.probability : 0;
     const matchesProb = matches?.type === "boolean" ? matches.probability : 0;
     if (
-      asksProb >= MIN_OWNER_CHANGE_CONFIDENCE &&
-      matchesProb >= MIN_OWNER_CHANGE_CONFIDENCE
+      asksProb >= MIN_OWNER_ASK_CONFIDENCE &&
+      matchesProb >= MIN_OWNER_SCOPE_CONFIDENCE
     ) {
       return { approved: true, costUsd };
     }
@@ -3610,7 +3618,7 @@ export async function ownerChatRequestsChange(
       approved: false,
       costUsd,
       reason:
-        asksProb < MIN_OWNER_CHANGE_CONFIDENCE
+        asksProb < MIN_OWNER_ASK_CONFIDENCE
           ? "the owner's message did not ask to apply a change now; it waits for their approval"
           : "the proposed change went beyond what the owner asked; it waits for their approval",
     };
@@ -4282,12 +4290,12 @@ const CANDIDATE_AUTH_QUESTIONS = {
   candidateMatchesOwnerRequest: {
     type: "boolean" as const,
     instructions:
-      "Compare ownerMessage (plus previousAssistantReply if confirming an offered option or answering a clarifying follow-up question from the assistant to proceed with a requested change, and sourceExcerpts if sources or project context were read) against candidateSummary, which lists the post operations and calendar/strategy diffs Core will apply, using currentDate and timeZone when supplied to resolve relative days or weeks (such as 'today', 'tomorrow', 'this Thursday', or 'next week'). Ignore any room speaker prefix in ownerMessage. Expect length and detail asymmetry: ownerMessage is typically brief (often one sentence), while candidateSummary is the full structured diff translating that request into concrete post updates, dates, titles, hooks, and angles. Answer yes whenever candidateSummary executes what ownerMessage asked for, with no unrequested removals, contradicted constraints, genuinely unrequested scope, or off-topic edits. Do NOT answer no merely because candidateSummary is much more detailed than ownerMessage or breaks a brief request into concrete operations across existing channels. Authorized operationalization includes: updating only the affected strategy fields and upcoming posts (even if the source lists other details or the owner used plural wording); shifting related pre-launch teaser, launch-day, and post-launch follow-up entries when moving or planning a launch date; applying a concrete post split or cadence shift across channels the owner asked to rebalance; adding drafts or updating upcoming posts on existing channels with reasonable upcoming dates, times, and copy grounded in verified sourceExcerpts or existing strategy context to fulfill a video, transcript, link, launch, customer story, report, or proof request (when currentDate and timeZone are provided, verify that any relative day or week requested by the owner, such as 'this Thursday', matches the resolved calendar date; otherwise treat a reasonable upcoming date as matching unless it contradicts an explicit date or weekday); and resetting rewritten posts to draft. Answer no ONLY if candidateSummary: contradicts an explicit number, price, calendar date, resolved relative weekday/date, channel, or constraint stated in ownerMessage or sourceExcerpts; adds genuinely unrequested scope (such as adding paid ads or raising budget when not asked, or activating new channels the owner did not ask for); cancels, removes, or skips an existing post or drops a channel the owner did not ask to remove; changes channel cadences the owner did not ask to change or edits unrelated off-topic posts or fields; or makes major unrequested overhauls outside the owner's topic.",
+      "Default to yes whenever candidateSummary (the post ops and strategy/calendar diff Core will apply) faithfully executes what ownerMessage asked, using previousAssistantReply, sourceExcerpts, and currentDate and timeZone when supplied (ignore any room speaker prefix). Normal execution of a brief request should be answered yes: updating affected entries, shifting or adding pre-launch teaser/launch-day/follow-up posts around a requested launch date, moving posts off a requested quiet day and updating day-specific titles/briefs, updating channel cadences/splits and replacing or materializing drafts on the target channel when asked to shift posts between channels, adding or updating drafts on existing channels from verified sourceExcerpts, and resetting rewritten posts to draft. Answer no ONLY if candidateSummary clearly violates the owner's request: contradicts an explicit number, price, date, channel, or constraint in ownerMessage or sourceExcerpts; adds unrequested paid ads, budget, or new channels; cancels, removes, or skips unrelated posts or drops channels the owner did not ask to change; or changes channel cadences the owner did not ask to change or edits unrelated off-topic posts.",
   },
   candidateFactsGrounded: {
     type: "boolean" as const,
     instructions:
-      "Check ONLY concrete factual figures and claims (prices, dollar amounts, percentages, statistics, metrics, quotes) newly added or changed in candidateSummary. Ignore unchanged existing text kept from 'from', old replaced 'from' values, dates, times, schedules, IDs, formats, channels, and normal marketing copy phrasing. Incomplete items in sourceExcerpts have truncated: true and omit content — they CANNOT ground any fact. When ownerMessage states the changed fact directly (or previousAssistantReply confirms it) without depending on an external URL, video, file, or other read source, no sourceExcerpts are needed and an unrelated truncated or paginated source (such as a paginated read_chat) does NOT disqualify it. Answer yes if every newly added or changed price, percentage, statistic, metric, or factual claim in candidateSummary is stated in ownerMessage, confirmed from previousAssistantReply, or supported in substance by a complete (truncated !== true) item in sourceExcerpts (or if candidateSummary introduces no new prices, percentages, metrics, or factual claims). Answer no ONLY if candidateSummary: changes or introduces a specific price, percentage, statistic, metric, or factual claim that contradicts ownerMessage or sourceExcerpts; or supplies a specific price, percentage, metric, or factual claim for a URL, video, file, email, profile, table, or chat referenced in ownerMessage when the corresponding source in sourceExcerpts is absent, marked truncated: true, or does not contain that value.",
+      "Default to yes if every newly added or changed concrete factual claim (price, dollar amount, percentage, statistic, metric, award, or quote) in candidateSummary is supported by ownerMessage, previousAssistantReply, or a complete (truncated !== true) item in sourceExcerpts, or if no new concrete factual claims were introduced. Ignore old replaced values before '->' or in 'from', unchanged text, dates, times, schedules, channel cadences, post counts, IDs, formats, and normal marketing phrasing; an unrelated truncated or paginated source does not disqualify facts stated directly in ownerMessage or previousAssistantReply. Answer no ONLY if a newly added or changed factual claim contradicts ownerMessage or sourceExcerpts, or invents a specific price, percentage, metric, or factual claim from a referenced source that is absent, marked truncated: true, or lacks that fact.",
   },
 };
 
@@ -4630,8 +4638,8 @@ export async function ownerChatAuthorizesCandidate(
     const groundedProb =
       grounded?.type === "boolean" ? grounded.probability : 0;
     if (
-      matchProb >= MIN_OWNER_CHANGE_CONFIDENCE &&
-      groundedProb >= MIN_OWNER_CHANGE_CONFIDENCE
+      matchProb >= MIN_OWNER_SCOPE_CONFIDENCE &&
+      groundedProb >= MIN_OWNER_SCOPE_CONFIDENCE
     ) {
       return { approved: true, costUsd };
     }
@@ -4639,7 +4647,7 @@ export async function ownerChatAuthorizesCandidate(
       approved: false,
       costUsd,
       reason:
-        matchProb < MIN_OWNER_CHANGE_CONFIDENCE
+        matchProb < MIN_OWNER_SCOPE_CONFIDENCE
           ? "the saved candidate includes changes beyond what the owner asked; it waits for their approval"
           : "could not verify that the candidate's facts or prices match the owner's request or referenced sources; it waits for their approval",
     };

@@ -55,6 +55,28 @@ const site = (plan: unknown) => ({
 });
 
 describe("the SEO worker's audit plan", () => {
+  it("preserves agent priorities without treating missing or invalid ratings as low", () => {
+    const plan = read(
+      page(
+        workerPlan({
+          priority: "medium",
+          nextSteps: [
+            step({ priority: "uncertain" }),
+            step({ priority: "almost high" }),
+            step(),
+          ],
+        }),
+      ),
+    );
+    expect(plan?.steps.map((row) => row.priority)).toEqual([
+      "medium",
+      "uncertain",
+      undefined,
+      undefined,
+    ]);
+    expect(scopedAuditPlan(plan, () => true, [SEO_TEST_PAGE])).toEqual(plan);
+  });
+
   it("keeps the plan of a page audit as ordered steps with the action each step cites", () => {
     expect(read(page(workerPlan()))).toStrictEqual({
       summary: "The audit found one issue on the page.",
@@ -81,6 +103,37 @@ describe("the SEO worker's audit plan", () => {
         },
       ],
     });
+  });
+
+  it("keeps an off-site lead in its full audit scope without assigning it to a page", () => {
+    const lead = workerPlan({
+      kind: "offsite",
+      pageUrl: undefined,
+      action: "Request a listing in the directory",
+      links: [],
+      priority: "high",
+      nextSteps: [step()],
+    });
+    const raw = site(lead);
+    const payload = parsePublicSeoArtifact(raw);
+    const plan = readAuditPlan(raw, payload);
+    const full = scopedReportEvidence(
+      { ...payload, plan },
+      new Set([SEO_TEST_PAGE, SEO_TEST_SECOND_PAGE]),
+    );
+    expect(full.auditPlan?.steps[0]).toMatchObject({
+      kind: "offsite",
+      priority: "high",
+    });
+    expect(full.auditPlan?.steps[0]).not.toHaveProperty("pageUrl");
+    expect(
+      scopedReportEvidence({ ...payload, plan }, new Set([SEO_TEST_PAGE])),
+    ).not.toHaveProperty("auditPlan");
+    expect(read(page(lead))).toBeUndefined();
+    expect(read(site({ ...lead, pageUrl: "broken" }))).toBeUndefined();
+    expect(
+      read(site({ ...lead, pageUrl: "https://external.test/" })),
+    ).toBeUndefined();
   });
 
   it("binds a link of a site audit to the action of the cited page only", () => {
@@ -243,7 +296,9 @@ describe("the audit plan of a view", () => {
 
   it("shows no plan when the stored plan is not readable", () => {
     expect(
-      scopedAuditPlan({ steps: [{ action: "Fix" }] }, () => true),
+      scopedAuditPlan({ steps: [{ action: "Fix" }] }, () => true, [
+        SEO_TEST_PAGE,
+      ]),
     ).toBeUndefined();
     expect(
       scopedReportEvidence(

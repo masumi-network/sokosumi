@@ -664,15 +664,39 @@ async function withMonthShape(
 }
 
 /**
+ * Whether a settled chat turn auto-applied a marketing strategy edit via
+ * `write_strategy` (`cmo.strategy_step.ended` with `apply.applied === true`).
+ */
+async function turnAppliedCmoStrategy(turnId: string): Promise<boolean> {
+  const events = await prisma.sokoBotRuntimeEvent.findMany({
+    where: { turnId, type: "cmo.strategy_step.ended" },
+    select: { data: true },
+  });
+  return events.some((event) => {
+    const data = event.data;
+    if (!data || typeof data !== "object" || Array.isArray(data)) return false;
+    if (!("state" in data) || data.state !== "saved") return false;
+    if (!("apply" in data)) return false;
+    const apply = data.apply;
+    if (!apply || typeof apply !== "object" || Array.isArray(apply)) {
+      return false;
+    }
+    return "applied" in apply && apply.applied === true;
+  });
+}
+
+/**
  * After any foreground turn of Cuso ends: the first plan when the research
  * (or a brand fix that ran before it) is in, otherwise the next brand fix
- * the owner asked for meanwhile. An everyday chat turn costs one read. After
- * a production run, the month's next step.
+ * the owner asked for meanwhile. After a chat turn that auto-applied a
+ * strategy edit, starts production only if undrafted pieces still remain.
+ * After a production run, the month's next step.
  */
 export async function afterCmoTurn(input: {
   sokoBotId: string;
   userId: string | null;
   clientTurnId: string | null;
+  turnId?: string;
 }): Promise<{ turnId: string } | null> {
   // A production run that ended moves the month on now, not at the next
   // ten-minute sync: NMKR's second run waited eight minutes for it.
@@ -692,6 +716,17 @@ export async function afterCmoTurn(input: {
     (await startQueuedAdBudget(cuso));
   if (!next && input.clientTurnId?.startsWith(STRATEGY_TURN_PREFIX))
     await announceCmoStrategyReady(cuso);
+  if (
+    !next &&
+    input.turnId &&
+    !input.clientTurnId?.startsWith(ONBOARDING_TURN_PREFIX) &&
+    !input.clientTurnId?.startsWith(STRATEGY_TURN_PREFIX) &&
+    (await turnAppliedCmoStrategy(input.turnId))
+  ) {
+    // Deferred from withOwnerApply so production never races the active CHAT
+    // turn and skips spawning any EVENT turn when 0 undrafted pieces remain.
+    await startCmoProduction(cuso.sokoBotId, { onlyIfPending: true });
+  }
   return next;
 }
 
