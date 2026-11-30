@@ -42,6 +42,7 @@ import {
   ownerChatApproves,
   ownerChatAuthorizesCandidate,
   recoverStaleCmoApplies,
+  summarizeCandidateChanges,
 } from "@/services/cmo-apply-changes.service";
 import {
   beginCmoChangeApply,
@@ -12841,5 +12842,583 @@ describe.runIf(enabled)("an owner's chat change on the running month", () => {
     }
     expect(foundIds.size).toBe(21);
     expect(foundIds.has("plan-overflow-21")).toBe(true);
+  });
+
+  it("handles due midnight posts, recovered archived video copies (cancel & respeak), bound source/math verification, and rollover overflow rereads on PG17", async () => {
+    const positiveStub = async () => ({
+      answers: new Map([
+        [
+          "candidateMatchesOwnerRequest",
+          { type: "boolean" as const, probability: 0.99 },
+        ],
+        [
+          "candidateFactsGrounded",
+          { type: "boolean" as const, probability: 0.99 },
+        ],
+      ]),
+      costUsd: 0.00001,
+    });
+
+    // 1. Due SCHEDULED posts after midnight (both first-pickup with nextAttemptAt=null
+    //    and dependency retry with lastError=null) MUST cancel when removed at 00:01.
+    for (const nextAttemptAt of [null, new Date("2027-07-02T00:00:30Z")]) {
+      const wDue = await seed();
+      const baseDue = await prisma.marketingStrategy.update({
+        where: { id: wDue.baseId },
+        data: {
+          plan: jsonInput({
+            ...plan([
+              {
+                ...entry("late-x", 0, "x", "Late post"),
+                date: "2027-07-01",
+                time: "23:59",
+              },
+            ]),
+            month: "2027-07",
+          }),
+        },
+      });
+      await prisma.socialPost.update({
+        where: { id: wDue.posts.price.id },
+        data: {
+          socialConnectionId: wDue.xConnectionId,
+          status: "SCHEDULED",
+          scheduledAt: new Date("2027-07-01T23:59:00Z"),
+          nextAttemptAt,
+          lastError: null,
+          leaseToken: null,
+          leaseExpiresAt: null,
+          planning: jsonInput({
+            id: "late-x",
+            title: "late-x",
+            format: "post",
+            brief: "Late post",
+          }),
+        },
+      });
+      const candDue = await prisma.marketingStrategy.create({
+        data: {
+          projectId: wDue.projectId,
+          plan: jsonInput({ ...plan([]), month: "2027-07" }),
+        },
+        select: { id: true },
+      });
+      const resDue = await applyCmoChange({
+        candidateId: candDue.id,
+        userId: wDue.ownerId,
+        expectedBase: {
+          versionId: baseDue.id,
+          updatedAt: baseDue.updatedAt.toISOString(),
+        },
+        now: new Date("2027-07-02T00:01:00Z"),
+      });
+      expect(resDue.applied).toBe(true);
+      if (resDue.applied) expect(resDue.refused).toEqual([]);
+      expect((await read(wDue.posts.price.id)).status).toBe("CANCELED");
+    }
+
+    // 2. Archived linked video copy on strategy A (recovered to SCHEDULED after
+    //    PUBLISHING during A -> B) MUST cancel when video is removed on C AND
+    //    respeak cleanly when talking-video script changes on C, without touching
+    //    an unrelated archived dropped-channel copy on A.
+    const wVid = await seed();
+    const mkConn = (provider: string) => {
+      const suffix = randomUUID().slice(0, 8);
+      return prisma.projectSocialConnection.create({
+        data: {
+          projectId: wVid.projectId,
+          provider,
+          externalAccountId: `${provider}-${suffix}`,
+          externalHandle: `acme_${provider}_${suffix}`,
+          composioConnectedAccountId: `ca-${provider}-${suffix}`,
+          status: "active",
+          activeExternalAccountKey: `${provider}:${provider}-${suffix}`,
+          connectorUserId: `sokosumi:user:${wVid.ownerId}`,
+          connectedAt: new Date(),
+        },
+        select: { id: true },
+      });
+    };
+    const [tiktokConn, youtubeConn, igConn] = await Promise.all([
+      mkConn("tiktok"),
+      mkConn("youtube"),
+      mkConn("instagram"),
+    ]);
+    const reelBase = {
+      ...entry("reel-1", 4, "instagram", "Talking reel"),
+      format: "video" as const,
+      alsoOn: ["tiktok"],
+      script: "Original script words.",
+    };
+    const aVid = await prisma.marketingStrategy.update({
+      where: { id: wVid.baseId },
+      data: { plan: jsonInput(plan([reelBase])) },
+    });
+    const reelVideoMedia = [
+      {
+        pathname: "drive/users/apply/reel.mp4",
+        fileUrl: "https://example.test/reel.mp4",
+        name: "reel.mp4",
+        size: 2048,
+        mimeType: "video/mp4",
+        kind: "video",
+      },
+    ];
+    const igPost = await prisma.socialPost.create({
+      data: {
+        projectId: wVid.projectId,
+        workspaceId: wVid.workspaceId,
+        creatorUserId: wVid.ownerId,
+        marketingStrategyId: aVid.id,
+        socialConnectionId: igConn.id,
+        provider: "instagram",
+        status: "DRAFT",
+        scheduledAt: new Date(`${day(4)}T09:00:00Z`),
+        timezone: "UTC",
+        text: "Original script words.",
+        media: jsonInput(reelVideoMedia),
+        planning: jsonInput({
+          id: "reel-1",
+          title: "Talking reel",
+          format: "video",
+          script: "Original script words.",
+          brief: "Talking reel",
+        }),
+      },
+      select: { id: true },
+    });
+    const ttCopy = await prisma.socialPost.create({
+      data: {
+        projectId: wVid.projectId,
+        workspaceId: wVid.workspaceId,
+        creatorUserId: wVid.ownerId,
+        marketingStrategyId: aVid.id,
+        socialConnectionId: tiktokConn.id,
+        provider: "tiktok",
+        status: "PUBLISHING",
+        leaseToken: "lease-tt-1",
+        leaseExpiresAt: new Date(Date.now() + 60_000),
+        scheduledAt: new Date(`${day(4)}T09:00:00Z`),
+        timezone: "UTC",
+        text: "Original script words.",
+        media: jsonInput(reelVideoMedia),
+        planning: jsonInput({
+          id: "reel-1-copy-tt",
+          title: "Talking reel",
+          videoOf: "reel-1",
+          format: "video",
+          script: "Original script words.",
+        }),
+      },
+      select: { id: true },
+    });
+    // Dropped YouTube copy also left PUBLISHING on A (NOT in B's alsoOn) must stay untouched.
+    const ytDroppedCopy = await prisma.socialPost.create({
+      data: {
+        projectId: wVid.projectId,
+        workspaceId: wVid.workspaceId,
+        creatorUserId: wVid.ownerId,
+        marketingStrategyId: aVid.id,
+        socialConnectionId: youtubeConn.id,
+        provider: "youtube",
+        status: "PUBLISHING",
+        leaseToken: "lease-yt-1",
+        leaseExpiresAt: new Date(Date.now() + 60_000),
+        scheduledAt: new Date(`${day(4)}T09:00:00Z`),
+        timezone: "UTC",
+        text: "Old YouTube copy.",
+        planning: jsonInput({
+          id: "reel-1-copy-yt",
+          title: "Talking reel",
+          videoOf: "reel-1",
+          format: "video",
+          script: "Original script words.",
+        }),
+      },
+      select: { id: true },
+    });
+    const bVid = await prisma.marketingStrategy.create({
+      data: {
+        projectId: wVid.projectId,
+        plan: jsonInput(
+          plan([reelBase, entry("extra", 6, "x", "Extra post on B.")]),
+        ),
+      },
+      select: { id: true },
+    });
+    expect(
+      (
+        await applyCmoChange({
+          candidateId: bVid.id,
+          userId: wVid.ownerId,
+          expectedBase: {
+            versionId: aVid.id,
+            updatedAt: aVid.updatedAt.toISOString(),
+          },
+        })
+      ).applied,
+    ).toBe(true);
+    // Both archived copies recover to SCHEDULED on A.
+    await prisma.socialPost.updateMany({
+      where: { id: { in: [ttCopy.id, ytDroppedCopy.id] } },
+      data: {
+        status: "SCHEDULED",
+        leaseToken: null,
+        leaseExpiresAt: null,
+        nextAttemptAt: new Date(`${day(4)}T09:10:00Z`),
+        lastError: "Retry scheduled",
+      },
+    });
+    const ytBefore = await prisma.socialPost.findUniqueOrThrow({
+      where: { id: ytDroppedCopy.id },
+      select: { status: true, revision: true, marketingStrategyId: true },
+    });
+    const bVidFresh = await prisma.marketingStrategy.findUniqueOrThrow({
+      where: { id: bVid.id },
+      select: { updatedAt: true },
+    });
+    // Edit talking-video script on C -> respeaks ttCopy and transfers it to C, leaving ytDroppedCopy untouched!
+    const cVidEdit = await prisma.marketingStrategy.create({
+      data: {
+        projectId: wVid.projectId,
+        plan: jsonInput(
+          plan([
+            { ...reelBase, script: "Updated script words." },
+            entry("extra", 6, "x", "Extra post on B."),
+          ]),
+        ),
+      },
+      select: { id: true },
+    });
+    const editRes = await applyCmoChange({
+      candidateId: cVidEdit.id,
+      userId: wVid.ownerId,
+      expectedBase: {
+        versionId: bVid.id,
+        updatedAt: bVidFresh.updatedAt.toISOString(),
+      },
+    });
+    expect(editRes.applied).toBe(true);
+    if (editRes.applied) expect(editRes.refused).toEqual([]);
+    const ttAfterEdit = await prisma.socialPost.findUniqueOrThrow({
+      where: { id: ttCopy.id },
+      select: { status: true, marketingStrategyId: true, planning: true },
+    });
+    expect(ttAfterEdit.status).toBe("DRAFT");
+    expect(ttAfterEdit.marketingStrategyId).toBe(cVidEdit.id);
+    expect((ttAfterEdit.planning as { script?: string } | null)?.script).toBe(
+      "Updated script words.",
+    );
+    expect(
+      await prisma.socialPost.findUniqueOrThrow({
+        where: { id: ytDroppedCopy.id },
+        select: { status: true, revision: true, marketingStrategyId: true },
+      }),
+    ).toEqual(ytBefore);
+    expect((await read(igPost.id)).marketingStrategyId).toBe(cVidEdit.id);
+
+    // 3. Bound discount rate, cent rounding, same-line conflicting qualifier, and
+    //    exact filename / URL query matching end-to-end against persisted receipts.
+    const wSrc = await seed();
+    const srcBot = await prisma.sokoBot.create({
+      data: {
+        workspaceId: wSrc.workspaceId,
+        projectId: wSrc.projectId,
+        versionId: "cmo-v28-apply",
+        name: "Cuso",
+      },
+      select: { id: true },
+    });
+    const runSourceCheck = async (
+      ownerMessage: string,
+      candidateBrief: string,
+      receipts: Array<{
+        tool: "read_file" | "web_fetch";
+        target: string;
+        targetName?: string;
+        content: string;
+      }>,
+    ): Promise<boolean> => {
+      const turn = await prisma.sokoBotTurn.create({
+        data: {
+          workspaceId: wSrc.workspaceId,
+          sokoBotId: srcBot.id,
+          clientTurnId: `chat:src:${randomUUID()}`,
+          source: "CHAT",
+          status: "RUNNING",
+          versionId: "cmo-v28-apply",
+          userMessage: ownerMessage,
+          capabilityNames: ["read_file", "web_fetch"],
+          deadlineAt: new Date(Date.now() + 60_000),
+        },
+        select: { id: true },
+      });
+      for (const [idx, rec] of receipts.entries()) {
+        await prisma.sokoBotToolCall.create({
+          data: {
+            turnId: turn.id,
+            toolCallId: `tc-src-${idx}-${randomUUID().slice(0, 6)}`,
+            capability: rec.tool,
+            inputHash: `hash-src-${idx}-${randomUUID().slice(0, 6)}`,
+            status: "COMPLETED",
+            input: jsonInput(
+              rec.tool === "web_fetch"
+                ? { url: rec.target }
+                : { fileId: rec.target },
+            ),
+            result: jsonInput(
+              rec.tool === "web_fetch"
+                ? { url: rec.target, text: rec.content, truncated: false }
+                : {
+                    id: rec.target,
+                    ...(rec.targetName ? { name: rec.targetName } : {}),
+                    text: rec.content,
+                    truncated: false,
+                  },
+            ),
+          },
+        });
+      }
+      const excerpts = await loadTurnSourceExcerpts(turn.id);
+      const candSummary = summarizeCandidateChanges({
+        basePlan: plan([entry("price", 3, "x", "Current pricing.")]),
+        candidatePlan: plan([entry("price", 3, "x", candidateBrief)]),
+        ops: [],
+        timeZone: "UTC",
+      });
+      const verdict = await ownerChatAuthorizesCandidate(
+        {
+          ownerMessage,
+          sourceExcerpts: excerpts.excerpts,
+          sourceExcerptsTruncated: excerpts.truncated,
+          candidateSummary: candSummary,
+        },
+        positiveStub as never,
+      );
+      return verdict.approved;
+    };
+
+    expect(
+      await runSourceCheck(
+        "Apply a 10% discount to the wholesale price in tiers.pdf.",
+        "Wholesale price: $80.",
+        [
+          {
+            tool: "read_file",
+            target: "file-tiers-1",
+            targetName: "tiers.pdf",
+            content: "Wholesale price: $100. Sales tax 20%.",
+          },
+        ],
+      ),
+    ).toBe(false);
+    expect(
+      await runSourceCheck(
+        "Apply a 10% discount to the wholesale price in tiers.pdf.",
+        "Wholesale price: $100.",
+        [
+          {
+            tool: "read_file",
+            target: "file-tiers-2",
+            targetName: "tiers.pdf",
+            content: "Wholesale price: $100. Sales tax 20%.",
+          },
+        ],
+      ),
+    ).toBe(false);
+    expect(
+      await runSourceCheck(
+        "Apply a 10% discount to the wholesale price in tiers.pdf. Round down to the nearest cent.",
+        "Wholesale price: $17.",
+        [
+          {
+            tool: "read_file",
+            target: "file-tiers-3",
+            targetName: "tiers.pdf",
+            content: "Wholesale price: $19.",
+          },
+        ],
+      ),
+    ).toBe(false);
+    expect(
+      await runSourceCheck(
+        "Update the wholesale price from tiers.pdf.",
+        "Wholesale price: $49.",
+        [
+          {
+            tool: "read_file",
+            target: "file-tiers-4",
+            targetName: "tiers.pdf",
+            content: "Wholesale price pending, shipping fee $49.",
+          },
+        ],
+      ),
+    ).toBe(false);
+    expect(
+      await runSourceCheck(
+        "Update the wholesale price from member-tiers.pdf.",
+        "Wholesale price: $72.",
+        [
+          {
+            tool: "read_file",
+            target: "file-tiers-5",
+            targetName: "tiers.pdf",
+            content: "Wholesale price: $72.",
+          },
+        ],
+      ),
+    ).toBe(false);
+    expect(
+      await runSourceCheck(
+        "Use the wholesale price in https://catalog.example/prices?sku=blue.",
+        "Wholesale price: $57.",
+        [
+          {
+            tool: "web_fetch",
+            target: "https://catalog.example/prices?sku=red",
+            content: "Wholesale price: $57.",
+          },
+        ],
+      ),
+    ).toBe(false);
+
+    // 4. Rollover overflow recovery: 21 clipped November carry-over entries +
+    //    December month-end entry -> liveCalendarRange reaches BOTH rollover-21
+    //    AND month-end within read_calendar's 31-day span limit.
+    const rolloverItems = Array.from({ length: 21 }, (_, idx) => ({
+      ...entry(
+        `rollover-${String(idx + 1).padStart(2, "0")}`,
+        0,
+        "x",
+        "Detailed rollover announcement ".repeat(35),
+      ),
+      date: `2027-11-${String(24 + Math.floor(idx / 3))}`,
+    }));
+    const rolloverCalendar = [
+      ...rolloverItems,
+      {
+        ...entry("dec-end", 7, "x", "December closing reminder"),
+        date: "2027-12-31",
+      },
+    ];
+    const rolloverBase = await prisma.marketingStrategy.update({
+      where: { id: wSrc.baseId },
+      data: {
+        plan: jsonInput({ ...plan(rolloverCalendar), month: "2027-12" }),
+      },
+    });
+    const rolloverTurn = await prisma.sokoBotTurn.create({
+      data: {
+        workspaceId: wSrc.workspaceId,
+        sokoBotId: srcBot.id,
+        clientTurnId: `chat:rollover:${randomUUID()}`,
+        source: "CHAT",
+        status: "RUNNING",
+        versionId: "cmo-v28-apply",
+        userMessage: "Check each planned price.",
+        capabilityNames: [],
+        deadlineAt: new Date(Date.now() + 60_000),
+      },
+      select: { id: true },
+    });
+    await prisma.sokoBotContextSnapshot.create({
+      data: {
+        turnId: rolloverTurn.id,
+        generatedAt: new Date(),
+        schemaVersion: 1,
+        hash: `hash-rollover-${randomUUID()}`,
+        packet: jsonInput({ workspace: { marketing: { core: {} } } }),
+        byteSize: 64,
+        tokenEstimate: 16,
+        counts: jsonInput({}),
+        omissions: jsonInput({}),
+      },
+    });
+    const rolloverAuth = {
+      turn: {
+        id: rolloverTurn.id,
+        workspaceId: wSrc.workspaceId,
+        sokoBotId: srcBot.id,
+        actingUserId: wSrc.ownerId,
+        versionId: "cmo-v28-apply",
+      },
+    } as never;
+    const rolloverBrief = buildCmoStrategyChangeBrief(
+      "Acme",
+      "Check all prices",
+      cmoChangeCalendar(rolloverCalendar, []),
+    );
+    expect(rolloverBrief.clippedEntryIds).toHaveLength(20);
+    expect(rolloverBrief.clippedEntryIdsMore).toBe(1);
+    const { withOwnerApply } = await import(
+      "@/services/soko-bot-runtime/cmo-strategy-step"
+    );
+    const rolloverEnd = await withOwnerApply(
+      {
+        state: "saved",
+        versionId: wSrc.candidateId,
+        base: {
+          versionId: rolloverBase.id,
+          updatedAt: rolloverBase.updatedAt.toISOString(),
+        },
+        toOwner: "Saved.",
+        fixed: 0,
+        left: [],
+        ...(rolloverBrief.calendarDetailsTruncated
+          ? { calendarDetailsTruncated: true as const }
+          : {}),
+        clippedEntryIds: rolloverBrief.clippedEntryIds,
+        clippedEntryIdsMore: rolloverBrief.clippedEntryIdsMore,
+      },
+      {
+        authorized: rolloverAuth,
+        toolInput: {} as never,
+        strategyTurn: false,
+        ownerMessage: "Check all prices",
+        gate: { apply: true, costUsd: 0 },
+      },
+      {
+        applyChange: async () => ({
+          applied: false,
+          reason: "waiting for confirmation",
+        }),
+      },
+    );
+    expect(rolloverEnd.state).toBe("saved");
+    if (rolloverEnd.state !== "saved" || !rolloverEnd.liveCalendarRange) {
+      throw new Error("Expected pinned liveCalendarRange for rollover plan");
+    }
+    const rolloverCollected = new Set<string>();
+    const collectPages = async (initial: Record<string, unknown>) => {
+      let currentInput = initial;
+      for (let page = 0; page < 40; page += 1) {
+        const res = (await executeCmoRead(
+          {
+            capability: "read_calendar",
+            input: currentInput,
+            turnId: rolloverTurn.id,
+            sessionId: randomUUID(),
+            toolCallId: randomUUID(),
+          },
+          rolloverAuth,
+          new Date("2027-11-23T12:00:00Z"),
+        )) as { pieces: Array<{ id: string }>; nextCursor?: string };
+        for (const piece of res.pieces) rolloverCollected.add(piece.id);
+        if (!res.nextCursor) return;
+        currentInput = { cursor: res.nextCursor };
+      }
+      throw new Error("read_calendar cursor did not finish");
+    };
+    await collectPages({
+      versionId: rolloverBase.id,
+      ids: rolloverBrief.clippedEntryIds,
+    });
+    await collectPages({
+      versionId: rolloverBase.id,
+      ...rolloverEnd.liveCalendarRange,
+    });
+    for (const item of rolloverCalendar) {
+      expect(rolloverCollected.has(item.id)).toBe(true);
+    }
   });
 });

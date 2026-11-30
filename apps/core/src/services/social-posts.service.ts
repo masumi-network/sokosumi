@@ -2903,6 +2903,19 @@ export interface PlanSocialPostInput extends ProjectScope {
    * instead of overwriting the intervening edit.
    */
   expectedCopyRevisions?: Readonly<Record<string, number>>;
+  /**
+   * Optional strategy IDs searched for linked videoOf copies (defaults to the
+   * parent post's strategy; includes actionable prior same-month strategies so
+   * recovered archived copies stay in sync with talking-video updates).
+   */
+  copyStrategyIds?: readonly string[];
+  /**
+   * Optional allowed providers (lowercased) for linked copies recovered from
+   * archived prior strategies (`marketingStrategyId !== post.marketingStrategyId`),
+   * matching the approved base entry's `alsoOn` targets so unrelated dropped-channel
+   * retries on archived strategies are never touched or treated as conflicts.
+   */
+  allowedArchivedCopyProviders?: readonly string[];
 }
 
 const UNWRITE = {
@@ -2962,11 +2975,14 @@ export async function planSocialPost(
       spoken && stored && post.marketingStrategyId
         ? await respeakCopies(
             tx,
-            post.marketingStrategyId,
+            input.copyStrategyIds && input.copyStrategyIds.length > 0
+              ? input.copyStrategyIds
+              : [post.marketingStrategyId],
             stored.id,
             input.planning,
             input.applyOpId,
             input.expectedCopyRevisions,
+            input.allowedArchivedCopyProviders,
           )
         : [];
     return { ...mapSocialPost(planned), copies };
@@ -3002,21 +3018,29 @@ export type PlannedSocialPost = SocialPostSummary & {
  */
 async function respeakCopies(
   tx: Prisma.TransactionClient,
-  marketingStrategyId: string,
+  marketingStrategyIds: readonly string[],
   entryId: string,
   spoken: Pick<SocialPostPlanning, "script" | "presenter" | "voice">,
   applyOpId: string,
   expectedCopyRevisions?: Readonly<Record<string, number>>,
+  allowedArchivedCopyProviders?: readonly string[],
 ): Promise<ChangedSocialPostCopy[]> {
-  const copies = await tx.socialPost.findMany({
+  const strategyIds = [...new Set(marketingStrategyIds)];
+  const primaryStrategyId = strategyIds[0];
+  if (!primaryStrategyId) return [];
+  const rawCopies = await tx.socialPost.findMany({
     where: {
-      marketingStrategyId,
+      marketingStrategyId:
+        strategyIds.length === 1 ? strategyIds[0] : { in: strategyIds },
       planning: { path: ["videoOf"], equals: entryId },
       status: { in: [...EDITABLE_STATUSES] },
       leaseToken: null,
     },
+    orderBy: [{ id: "asc" }],
     select: {
       id: true,
+      marketingStrategyId: true,
+      provider: true,
       status: true,
       media: true,
       planning: true,
@@ -3028,6 +3052,32 @@ async function respeakCopies(
       revision: true,
     },
   });
+  let copies = rawCopies;
+  if (strategyIds.length > 1) {
+    const allowedArchived = new Set(
+      (allowedArchivedCopyProviders ?? []).map((p) => p.toLowerCase()),
+    );
+    const primaryProviders = new Set<string>();
+    for (const row of rawCopies) {
+      if (row.marketingStrategyId === primaryStrategyId) {
+        primaryProviders.add(row.provider.toLowerCase());
+      }
+    }
+    const seenArchivedProviders = new Set<string>();
+    copies = rawCopies.filter((row) => {
+      if (row.marketingStrategyId === primaryStrategyId) return true;
+      const provider = row.provider.toLowerCase();
+      if (
+        !allowedArchived.has(provider) ||
+        primaryProviders.has(provider) ||
+        seenArchivedProviders.has(provider)
+      ) {
+        return false;
+      }
+      seenArchivedProviders.add(provider);
+      return true;
+    });
+  }
   const changed: ChangedSocialPostCopy[] = [];
   for (const copy of copies) {
     if (expectedCopyRevisions !== undefined) {

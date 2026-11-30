@@ -148,6 +148,8 @@ export type StepEnd =
       liveCalendarVersionId?: string | null;
       /** Full-month / period date range covering the live approved strategy's calendar (<= 31 days). */
       liveCalendarRange?: { from: string; to: string } | null;
+      /** Bounded <= 31-day windows covering all uncovered/rollover dates on the live calendar. */
+      liveCalendarRanges?: Array<{ from: string; to: string }> | null;
       /** cmo-v28-apply: the owner's chat change applied to the month, or why not. */
       apply?: CmoApplyOutcome;
       /** True when G1+G2 confirmed a direct owner chat change request on an apply-enabled version. */
@@ -775,19 +777,17 @@ async function calendarChecks(
 const ISO_DAY_MS = 24 * 60 * 60 * 1000;
 
 /**
- * Full-month / period range (at most 31 days) for `read_calendar` rereads so
- * follow-up reads never fall back to `read_calendar`'s 7-day default window
- * and miss plan-only entries later in the month.
+ * Computes bounded `<= 31`-day `read_calendar` windows covering every date on
+ * `plan` not already listed in `coveredIds` (falling back to all calendar dates
+ * if none remain). Keeps strategies with prior-month rollover/carry-over entries
+ * completely reachable without exceeding `read_calendar`'s 31-day window limit.
  */
-function calendarMonthRange(
+function calendarRereadRanges(
   plan: unknown,
-): { from: string; to: string } | null {
+  coveredIds?: ReadonlySet<string>,
+): Array<{ from: string; to: string }> {
   const parsed = parseMarketingPlan(plan);
-  if (!parsed) return null;
-  const dates = parsed.calendar
-    .map((entry) => entry.date)
-    .filter((date): date is string => /^\d{4}-\d{2}-\d{2}$/.test(date))
-    .sort();
+  if (!parsed) return [];
   let monthRange: { from: string; to: string } | null = null;
   if (parsed.month && /^\d{4}-\d{2}$/.test(parsed.month)) {
     const [yearStr, monthStr] = parsed.month.split("-");
@@ -801,28 +801,60 @@ function calendarMonthRange(
       };
     }
   }
-  if (dates.length > 0) {
-    const first = dates[0]!;
-    const last = dates.at(-1)!;
-    if (monthRange && first >= monthRange.from && last <= monthRange.to) {
-      return monthRange;
-    }
+  const allDates = [
+    ...new Set(
+      parsed.calendar
+        .map((entry) => entry.date)
+        .filter((date): date is string => /^\d{4}-\d{2}-\d{2}$/.test(date)),
+    ),
+  ].sort();
+  const uncoveredDates =
+    coveredIds && coveredIds.size > 0
+      ? [
+          ...new Set(
+            parsed.calendar
+              .filter((entry) => !coveredIds.has(entry.id))
+              .map((entry) => entry.date)
+              .filter((date): date is string =>
+                /^\d{4}-\d{2}-\d{2}$/.test(date),
+              ),
+          ),
+        ].sort()
+      : allDates;
+  const targetDates = uncoveredDates.length > 0 ? uncoveredDates : allDates;
+  if (targetDates.length === 0) {
+    return monthRange ? [monthRange] : [];
+  }
+  const windows: Array<{ from: string; to: string }> = [];
+  let winStart = targetDates[0]!;
+  let winEnd = winStart;
+  for (let i = 1; i < targetDates.length; i += 1) {
+    const date = targetDates[i]!;
     const spanDays = Math.round(
-      (Date.parse(last) - Date.parse(first)) / ISO_DAY_MS,
+      (Date.parse(date) - Date.parse(winStart)) / ISO_DAY_MS,
     );
     if (spanDays >= 0 && spanDays <= 31) {
-      return { from: first, to: last };
+      winEnd = date;
+    } else {
+      windows.push({ from: winStart, to: winEnd });
+      winStart = date;
+      winEnd = date;
     }
   }
-  if (monthRange) return monthRange;
-  if (dates.length > 0) {
-    const first = dates[0]!;
-    const cappedEnd = new Date(Date.parse(first) + 30 * ISO_DAY_MS)
-      .toISOString()
-      .slice(0, 10);
-    return { from: first, to: cappedEnd };
+  windows.push({ from: winStart, to: winEnd });
+  if (windows.length === 1 && monthRange) {
+    const only = windows[0]!;
+    const combinedFrom =
+      only.from < monthRange.from ? only.from : monthRange.from;
+    const combinedTo = only.to > monthRange.to ? only.to : monthRange.to;
+    const combinedSpan = Math.round(
+      (Date.parse(combinedTo) - Date.parse(combinedFrom)) / ISO_DAY_MS,
+    );
+    if (combinedSpan >= 0 && combinedSpan <= 31) {
+      return [{ from: combinedFrom, to: combinedTo }];
+    }
   }
-  return null;
+  return windows;
 }
 
 /** Generate, save and check, then repairs told every problem left: the whole step. */
@@ -929,12 +961,20 @@ async function runStep(context: StepContext): Promise<StepEnd> {
       return repaired;
     },
   });
-  const baseCalendarRange = calendarMonthRange(plan);
+  const baseCoveredIds =
+    briefResult && briefResult.clippedEntryIds.length > 0
+      ? new Set(briefResult.clippedEntryIds)
+      : undefined;
+  const baseCalendarRanges = calendarRereadRanges(plan, baseCoveredIds);
+  const baseCalendarRange = baseCalendarRanges[0] ?? null;
   return result.state === "saved"
     ? {
         ...result,
         ...(pinnedBase ? { base: pinnedBase } : {}),
         ...(baseCalendarRange ? { liveCalendarRange: baseCalendarRange } : {}),
+        ...(baseCalendarRanges.length > 0
+          ? { liveCalendarRanges: baseCalendarRanges }
+          : {}),
         ...(briefResult?.calendarDetailsTruncated
           ? {
               calendarDetailsTruncated: true as const,
@@ -1371,9 +1411,24 @@ export function cmoStrategyStepAnswer(
     : null;
   const proposalArg = JSON.stringify(end.versionId);
   const rangeRereadDirective = (targetVersionArg: string): string => {
-    const range = end.liveCalendarRange;
-    if (range) {
+    const ranges =
+      end.liveCalendarRanges && end.liveCalendarRanges.length > 0
+        ? end.liveCalendarRanges
+        : end.liveCalendarRange
+          ? [end.liveCalendarRange]
+          : [];
+    if (ranges.length === 1) {
+      const range = ranges[0]!;
       return `read_calendar({ versionId: ${targetVersionArg}, from: ${JSON.stringify(range.from)}, to: ${JSON.stringify(range.to)} }) (and follow any returned nextCursor until complete)`;
+    }
+    if (ranges.length > 1) {
+      const calls = ranges
+        .map(
+          (range) =>
+            `read_calendar({ versionId: ${targetVersionArg}, from: ${JSON.stringify(range.from)}, to: ${JSON.stringify(range.to)} })`,
+        )
+        .join(" and ");
+      return `${calls} (covering all ${ranges.length} windows, following any returned nextCursor until complete)`;
     }
     return `read_calendar({ versionId: ${targetVersionArg}, from: "<period-start>", to: "<period-end>" }) covering the full requested month (up to 31 days per window, because omitting from/to defaults to only 7 days) and following any returned nextCursor until complete`;
   };
@@ -1613,23 +1668,43 @@ export async function withOwnerApply(
         where: { projectId, approvedAt: { not: null } },
         select: { id: true, projectId: true, plan: true, approvedAt: true },
       }));
+  const baseCoveredIds =
+    end.clippedEntryIds && end.clippedEntryIds.length > 0
+      ? new Set(end.clippedEntryIds)
+      : undefined;
   const resolveCurrentApproved = async (
     projectId: string | undefined,
   ): Promise<{
     liveCalendarVersionId: string | null;
     liveCalendarRange: { from: string; to: string } | null;
+    liveCalendarRanges: Array<{ from: string; to: string }> | null;
   }> => {
     if (!projectId) {
-      return { liveCalendarVersionId: null, liveCalendarRange: null };
+      return {
+        liveCalendarVersionId: null,
+        liveCalendarRange: null,
+        liveCalendarRanges: null,
+      };
     }
     try {
       const live = await loadApprovedVersion(projectId);
+      const ranges = live
+        ? calendarRereadRanges(
+            live.plan,
+            live.id === end.base?.versionId ? baseCoveredIds : undefined,
+          )
+        : [];
       return {
         liveCalendarVersionId: live?.id ?? null,
-        liveCalendarRange: live ? calendarMonthRange(live.plan) : null,
+        liveCalendarRange: ranges[0] ?? null,
+        liveCalendarRanges: ranges.length > 0 ? ranges : null,
       };
     } catch {
-      return { liveCalendarVersionId: null, liveCalendarRange: null };
+      return {
+        liveCalendarVersionId: null,
+        liveCalendarRange: null,
+        liveCalendarRanges: null,
+      };
     }
   };
   const loadOutside = async (
@@ -1643,6 +1718,7 @@ export async function withOwnerApply(
       projectId?: string;
       excludePlanIds?: boolean;
       requireApproved?: boolean;
+      isAppliedCandidate?: boolean;
     } = {},
   ): Promise<{
     outsidePlanPosts?: OutsidePlanUpcomingPost[];
@@ -1650,10 +1726,12 @@ export async function withOwnerApply(
     outsidePlanPostsIncomplete?: true;
     liveCalendarVersionId?: string | null;
     liveCalendarRange?: { from: string; to: string } | null;
+    liveCalendarRanges?: Array<{ from: string; to: string }> | null;
   }> => {
     const excludePlanIds = options.excludePlanIds ?? true;
     const requireApproved = options.requireApproved ?? false;
     let projectId = options.projectId;
+    let targetRanges: Array<{ from: string; to: string }> = [];
     let targetRange: { from: string; to: string } | null = null;
     const planIds = new Set<string>();
     if (targetStrategyId !== null) {
@@ -1666,6 +1744,7 @@ export async function withOwnerApply(
             outsidePlanPostsIncomplete: true,
             liveCalendarVersionId: null,
             liveCalendarRange: null,
+            liveCalendarRanges: null,
           };
         }
       }
@@ -1673,13 +1752,23 @@ export async function withOwnerApply(
       if (!version || (requireApproved && version.approvedAt === null)) {
         const current = requireApproved
           ? await resolveCurrentApproved(projectId)
-          : { liveCalendarVersionId: null, liveCalendarRange: null };
+          : {
+              liveCalendarVersionId: null,
+              liveCalendarRange: null,
+              liveCalendarRanges: null,
+            };
         return {
           outsidePlanPostsIncomplete: true,
           ...current,
         };
       }
-      targetRange = calendarMonthRange(version.plan);
+      const coveredIds =
+        targetStrategyId === end.base?.versionId ||
+        (options.isAppliedCandidate && targetStrategyId === end.versionId)
+          ? baseCoveredIds
+          : undefined;
+      targetRanges = calendarRereadRanges(version.plan, coveredIds);
+      targetRange = targetRanges[0] ?? null;
       if (excludePlanIds) {
         const activePlan = parseMarketingPlan(version.plan);
         if (!activePlan) {
@@ -1687,6 +1776,7 @@ export async function withOwnerApply(
             outsidePlanPostsIncomplete: true,
             liveCalendarVersionId: targetStrategyId,
             liveCalendarRange: targetRange,
+            liveCalendarRanges: targetRanges.length > 0 ? targetRanges : null,
           };
         }
         for (const entry of activePlan.calendar) {
@@ -1699,6 +1789,7 @@ export async function withOwnerApply(
         outsidePlanPostsIncomplete: true,
         liveCalendarVersionId: null,
         liveCalendarRange: null,
+        liveCalendarRanges: null,
       };
     }
     try {
@@ -1718,6 +1809,9 @@ export async function withOwnerApply(
       return {
         liveCalendarVersionId: targetStrategyId,
         ...(targetRange ? { liveCalendarRange: targetRange } : {}),
+        ...(targetRanges.length > 0
+          ? { liveCalendarRanges: targetRanges }
+          : {}),
         ...(outside.items.length > 0
           ? { outsidePlanPosts: outside.items }
           : {}),
@@ -1726,7 +1820,11 @@ export async function withOwnerApply(
     } catch {
       const current = requireApproved
         ? await resolveCurrentApproved(projectId)
-        : { liveCalendarVersionId: null, liveCalendarRange: null };
+        : {
+            liveCalendarVersionId: null,
+            liveCalendarRange: null,
+            liveCalendarRanges: null,
+          };
       return {
         outsidePlanPostsIncomplete: true,
         ...current,
@@ -1834,6 +1932,7 @@ export async function withOwnerApply(
     ? await loadOutside(end.versionId, knownVersion, {
         excludePlanIds: true,
         requireApproved: true,
+        isAppliedCandidate: true,
       })
     : await loadOutside(end.base.versionId, undefined, {
         excludePlanIds: true,

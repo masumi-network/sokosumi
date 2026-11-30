@@ -770,9 +770,19 @@ export async function commitCmoChangeApply(input: {
             activeMainDestKeys.has(mainKey) && !ownedMainDestKeys.has(mainKey)
           );
         };
-        const touchedIds = log.ops
-          .filter((op) => op.state === "done" && op.postId)
-          .map((op) => op.postId as string);
+        const touchedIds = [
+          ...new Set(
+            log.ops.flatMap((op) => {
+              if (op.state !== "done") return [];
+              const ids: string[] = [];
+              if (op.postId) ids.push(op.postId);
+              for (const copy of op.after?.copies ?? []) {
+                if (copy.postId) ids.push(copy.postId);
+              }
+              return ids;
+            }),
+          ),
+        ];
         if (touchedIds.length > 0) {
           const touchedRows = await tx.socialPost.findMany({
             where: {

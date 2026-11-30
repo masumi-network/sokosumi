@@ -2139,5 +2139,39 @@ describe("owner apply gate (G1/G2) and pinned-base saves (O2)", () => {
     expect(String(overflowAnswer.next)).not.toContain(
       'read_calendar({ versionId: "proposed"',
     );
+
+    // 6. Rollover carry-over dates spanning > 31 days emit every bounded <= 31-day
+    //    window in liveCalendarRanges and next so omitted prior-month rollover entries
+    //    AND month-end entries are both reachable.
+    const multiWindowAnswer = cmoStrategyStepAnswer(
+      {
+        state: "saved",
+        versionId: "proposed",
+        base: { versionId: "live", updatedAt: "2027-11-23T00:00:00.000Z" },
+        liveCalendarVersionId: "live",
+        liveCalendarRange: { from: "2027-11-26", to: "2027-11-30" },
+        liveCalendarRanges: [
+          { from: "2027-11-26", to: "2027-11-30" },
+          { from: "2027-12-31", to: "2027-12-31" },
+        ],
+        toOwner: "Checked rollover calendar.",
+        fixed: 0,
+        left: [],
+        ownerRequestedChange: true,
+        apply: { applied: false, reason: "waits for owner approval" },
+        calendarDetailsTruncated: true,
+        clippedEntryIds: overflowBrief.clippedEntryIds,
+        clippedEntryIdsMore: 5,
+      },
+      false,
+      true,
+    );
+    expect(String(multiWindowAnswer.next)).toContain(
+      'read_calendar({ versionId: "live", from: "2027-11-26", to: "2027-11-30" })',
+    );
+    expect(String(multiWindowAnswer.next)).toContain(
+      'read_calendar({ versionId: "live", from: "2027-12-31", to: "2027-12-31" })',
+    );
+    expect(String(multiWindowAnswer.next)).toContain("nextCursor");
   });
 });
