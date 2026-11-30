@@ -1,7 +1,7 @@
 import type { ChatFeedItem, ChatRoomMessage } from "@sokosumi/core-client";
 import { describe, expect, it } from "vitest";
 
-import { groupFeedItems } from "./group-feed-items";
+import { groupFeedItems, groupFeedPages } from "./group-feed-items";
 
 function item(
   id: string,
@@ -85,5 +85,24 @@ describe("groupFeedItems", () => {
     ]);
 
     expect(group?.reason).toBe("asked");
+  });
+});
+
+describe("groupFeedPages", () => {
+  // Show more must add its replies where the reader is, at the end. Joining
+  // them to a card higher up moves content the reader already passed.
+  it("keeps a later page's replies out of an earlier page's card", () => {
+    const groups = groupFeedPages([
+      [item("r3", { thread: "t1" }), item("other")],
+      [item("r2", { thread: "t1" }), item("r1", { thread: "t1" })],
+    ]);
+
+    expect(groups.map((g) => ids(g.items))).toEqual([
+      ["r3"],
+      ["other"],
+      ["r1", "r2"],
+    ]);
+    // Two cards of one Thread still need their own React keys.
+    expect(new Set(groups.map((g) => g.key)).size).toBe(3);
   });
 });

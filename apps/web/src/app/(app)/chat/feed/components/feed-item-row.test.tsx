@@ -366,6 +366,65 @@ describe("FeedItemRow context", () => {
     expect(screen.getAllByRole("button", { name: "Reply" })).toHaveLength(2);
   });
 
+  // Show more can put an older reply above one the reader is writing to;
+  // the draft must stay with its own reply.
+  it("keeps a reply's draft when an older reply joins the card", async () => {
+    const user = userEvent.setup();
+    const reply = (id: string) => ({
+      ...contextItem({ before: before("The pricing draft") }, "m0"),
+      message: { id, parentMessageId: "m0", signal: null } as never,
+    });
+    const card = (items: ChatFeedItem[]) => (
+      <NextIntlClientProvider locale="en" messages={messages}>
+        <FeedItemRow
+          group={groupFeedItems(items)[0]!}
+          currentUserId={ME}
+          scope={{ userId: ME, workspaceId: null }}
+          onDone={vi.fn()}
+        />
+      </NextIntlClientProvider>
+    );
+    const view = render(card([reply("r2")]));
+    await user.click(screen.getByRole("button", { name: "Reply" }));
+    await user.type(screen.getByLabelText("reply"), "on it");
+
+    view.rerender(card([reply("r2"), reply("r1")]));
+
+    const [olderReply, newerReply] = screen.getAllByRole("button", {
+      name: "Reply",
+    });
+    expect(olderReply).toHaveAttribute("aria-expanded", "false");
+    expect(newerReply).toHaveAttribute("aria-expanded", "true");
+    expect(screen.getByLabelText("reply")).toHaveValue("on it");
+  });
+
+  // Done in a shared card closes the reply it sits under, not the card's
+  // newest one.
+  it("marks the reply under Done as done", async () => {
+    const user = userEvent.setup();
+    const onDone = vi.fn();
+    const reply = (id: string, signal: object | null) => ({
+      ...contextItem({ before: before("The pricing draft") }, "m0"),
+      message: { id, parentMessageId: "m0", signal } as never,
+    });
+    render(
+      <NextIntlClientProvider locale="en" messages={messages}>
+        <FeedItemRow
+          group={
+            groupFeedItems([reply("r2", null), reply("r1", question(null))])[0]!
+          }
+          currentUserId={ME}
+          scope={{ userId: ME, workspaceId: null }}
+          onDone={onDone}
+        />
+      </NextIntlClientProvider>,
+    );
+
+    await user.click(screen.getByRole("button", { name: "Done" }));
+
+    expect(onDone).toHaveBeenCalledWith(expect.objectContaining({ id: "r1" }));
+  });
+
   it("shows no before line when there is no message before", () => {
     render(row(contextItem({ before: null })));
 

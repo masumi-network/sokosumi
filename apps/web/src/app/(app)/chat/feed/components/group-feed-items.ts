@@ -53,3 +53,22 @@ function strongerReason(
   if (!b) return a;
   return REASON_ORDER.indexOf(b) < REASON_ORDER.indexOf(a) ? b : a;
 }
+
+/**
+ * Groups each loaded page on its own. Show more then adds its replies at the
+ * end of the list, where the reader is, and never into a card they passed.
+ * A Thread split across pages gets one card per page.
+ */
+export function groupFeedPages(pages: ChatFeedItem[][]): FeedItemGroup[] {
+  const used = new Set<string>();
+  return pages.flatMap((page, pageIndex) =>
+    groupFeedItems(page).map((group) => {
+      // A Thread's card on a later page needs its own React key.
+      const key = used.has(group.key)
+        ? `${group.key}:page:${pageIndex}`
+        : group.key;
+      used.add(key);
+      return { ...group, key };
+    }),
+  );
+}

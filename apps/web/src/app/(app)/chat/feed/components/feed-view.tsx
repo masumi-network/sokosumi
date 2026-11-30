@@ -16,7 +16,7 @@ import {
 import { cn } from "@/lib/utils";
 
 import { FeedItemRow } from "./feed-item-row";
-import { groupFeedItems } from "./group-feed-items";
+import { groupFeedPages } from "./group-feed-items";
 import { useChatFeed } from "./use-chat-feed";
 import { useFeedDone } from "./use-feed-item-actions";
 
@@ -82,17 +82,19 @@ export function FeedView({
         ) : (
           <>
             {/* Each item is its own card, so items read apart. One Thread's
-                replies share a card. */}
+                replies on a page share a card. */}
             <ul
               aria-label={t("listLabel")}
               className="flex flex-col gap-2"
               data-testid="feed"
             >
-              {groupFeedItems(
-                items.map((item) => ({
-                  ...item,
-                  message: withDone(item.message),
-                })),
+              {groupFeedPages(
+                (query.data?.pages ?? []).map((page) =>
+                  page.items.map((item) => ({
+                    ...item,
+                    message: withDone(item.message),
+                  })),
+                ),
               ).map((group) => (
                 <FeedItemRow
                   key={group.key}
