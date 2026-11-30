@@ -331,6 +331,53 @@ describe.runIf(ON_POSTGRES)("task_event_charge", () => {
     });
   });
 
+  // The primary key is ("taskEventId", network), the pair Prisma needs for a
+  // one-to-one relation. One charge per event still holds: every way to a
+  // second row for the event is refused, each guard on its own.
+  it("keeps one charge per event although the key is the pair", async () => {
+    expect(
+      await insertLink("mainnet", world.mainnetEvent, "mainnet", world.debit),
+    ).toBe("ok");
+    // The same tag: the primary key.
+    expect(
+      await insertLink("mainnet", world.mainnetEvent, "mainnet", world.debit),
+    ).toBe("23505");
+    // The other tag in the same table: the CHECK, and without it the key to
+    // the event, whose tag is mainnet.
+    expect(
+      await insertLink("mainnet", world.mainnetEvent, "preprod", world.debit),
+    ).toBe("23514");
+    await db.query("SAVEPOINT without_check");
+    await db.query(
+      `ALTER TABLE ${link("mainnet")} DROP CONSTRAINT task_event_charge_network_check`,
+    );
+    expect(
+      await insertLink("mainnet", world.mainnetEvent, "preprod", world.debit),
+    ).toBe("23503");
+    await db.query("ROLLBACK TO SAVEPOINT without_check");
+    // The other Network's table: the key to the event.
+    if (onSplitLayout) {
+      expect(
+        await insertLink("preprod", world.mainnetEvent, "preprod", world.debit),
+      ).toBe("23503");
+    }
+    // Changing the tag to make room for a second link: the key's NO ACTION.
+    expect(
+      await attempt(
+        `UPDATE ${shared("taskEvent")} SET network = 'preprod' WHERE id = $1`,
+        [world.mainnetEvent],
+      ),
+    ).toBe("23503");
+    const { rows } = await db.query<{ n: number }>(
+      `SELECT count(*)::int AS n FROM (
+         SELECT "taskEventId" FROM ${link("mainnet")}
+         ${onSplitLayout ? `UNION ALL SELECT "taskEventId" FROM ${link("preprod")}` : ""}
+       ) AS charges WHERE "taskEventId" = $1`,
+      [world.mainnetEvent],
+    );
+    expect(rows).toEqual([{ n: 1 }]);
+  });
+
   it("refuses changing or removing the tag of a linked event (23503), and allows an unrelated update", async () => {
     expect(
       await insertLink("mainnet", world.mainnetEvent, "mainnet", world.debit),

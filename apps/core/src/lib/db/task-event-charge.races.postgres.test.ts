@@ -18,6 +18,8 @@ const names = testSchemaNames();
 const shared = (name: string) => `"${names.DATABASE_SCHEMA_SHARED}"."${name}"`;
 const mainnet = (name: string) =>
   `"${names.DATABASE_SCHEMA_MAINNET}"."${name}"`;
+const preprod = (name: string) =>
+  `"${names.DATABASE_SCHEMA_PREPROD}"."${name}"`;
 
 type Order =
   | "writer commits after the deleter's snapshot"
@@ -76,6 +78,18 @@ const LINK: Record<Parent, Schedule> = {
       WHERE c."taskEventId" = $1 AND NOT EXISTS (SELECT FROM ${shared("taskEvent")} e
         WHERE e.id = c."taskEventId" AND e.network = c.network)`,
   },
+};
+
+// The way to a second charge under the pair primary key: move the event's tag
+// while its link is written, then link it again under the new tag. The key's
+// NO ACTION on update must refuse the move whenever the link survives.
+const TAG_CHANGE: Schedule = {
+  write: LINK.event.write,
+  remove: (ids) => [
+    `UPDATE ${shared("taskEvent")} SET network = 'preprod' WHERE id = $1`,
+    [ids.event],
+  ],
+  orphans: LINK.event.orphans,
 };
 
 // The key this table replaces in a later slice: the event's own column, ON
@@ -245,8 +259,23 @@ describe.runIf(ON_POSTGRES)(
       const {
         rows: [{ n: orphans }],
       } = await setup.query<{ n: number }>(schedule.orphans, [ids.event]);
+      const {
+        rows: [{ n: charges }],
+      } = await setup.query<{ n: number }>(
+        `SELECT count(*)::int AS n FROM (
+           SELECT "taskEventId" FROM ${mainnet("task_event_charge")}
+           ${onSplitLayout ? `UNION ALL SELECT "taskEventId" FROM ${preprod("task_event_charge")}` : ""}
+         ) AS links WHERE "taskEventId" = $1`,
+        [ids.event],
+      );
       await cleanUp(ids);
-      return { gate, writer: writerOutcome, deleter: deleterOutcome, orphans };
+      return {
+        gate,
+        writer: writerOutcome,
+        deleter: deleterOutcome,
+        orphans,
+        charges,
+      };
     }
 
     // Every run: the gate was reached, and no row names a parent that is gone.
@@ -288,12 +317,55 @@ describe.runIf(ON_POSTGRES)(
               writer: expected[order][level][0],
               deleter: expected[order][level][1],
               orphans: 0,
+              // A link survives only where the deleter failed.
+              charges: expected[order][level][1] === "ok" ? 0 : 1,
             });
           },
           15_000,
         );
       },
     );
+
+    // The tag change is refused whenever the link is there when its key
+    // checks; it succeeds only where the link was refused. Either way at most
+    // one charge, under the event's own tag.
+    const tagExpected: Record<
+      Order,
+      Record<Level, [writer: string, tagChange: string]>
+    > = {
+      "writer commits after the deleter's snapshot": {
+        "READ COMMITTED": ["ok", "23503"],
+        "REPEATABLE READ": ["ok", "23503"],
+        SERIALIZABLE: ["ok", "23503"],
+      },
+      "writer in flight": {
+        "READ COMMITTED": ["ok", "23503"],
+        "REPEATABLE READ": ["ok", "23503"],
+        SERIALIZABLE: ["ok", "23503"],
+      },
+      "deleter first": {
+        "READ COMMITTED": ["23503", "ok"],
+        "REPEATABLE READ": ["23503", "ok"],
+        SERIALIZABLE: ["23503", "ok"],
+      },
+    };
+
+    describe("the link's key to its event, against a change of its tag", () => {
+      it.each(cases)(
+        "%s, tag change at %s",
+        async (order, level) => {
+          const result = await run(TAG_CHANGE, order, level);
+          expect(result).toEqual({
+            gate: true,
+            writer: tagExpected[order][level][0],
+            deleter: tagExpected[order][level][1],
+            orphans: 0,
+            charges: tagExpected[order][level][0] === "ok" ? 1 : 0,
+          });
+        },
+        15_000,
+      );
+    });
 
     describe.runIf(!onSplitLayout)(
       "the old column's key, for comparison",
@@ -307,6 +379,7 @@ describe.runIf(ON_POSTGRES)(
               writer: expected[order][level][0],
               deleter: expected[order][level][1],
               orphans: 0,
+              charges: 0,
             });
           },
           15_000,

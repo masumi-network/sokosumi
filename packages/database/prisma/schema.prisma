@@ -4169,7 +4169,7 @@ model TaskEvent {
   paymentClaim TaskPaymentClaim?
   x402Payment  TaskX402Payment?
   mentions     TaskEventMention[]
-  charges      TaskEventCharge[]
+  charge       TaskEventCharge?
 
   /// The target of `TaskEventCharge`'s key to the event and its tag.
   @@unique([id, network], map: "taskEvent_id_network_key")
@@ -4188,13 +4188,17 @@ model TaskEvent {
 /// because Prisma cannot express CHECKs. No default on `network`: a writer
 /// names its Network.
 model TaskEventCharge {
-  taskEventId String    @id
+  taskEventId String
   network     String
   taskEvent   TaskEvent @relation(fields: [taskEventId, network], references: [id, network], onDelete: Cascade, onUpdate: NoAction)
 
   transactionId String
   transaction   Transaction @relation(fields: [transactionId], references: [id], onDelete: Cascade, onUpdate: Cascade)
 
+  /// The pair is the key the relation needs to be one-to-one. It is still one
+  /// row per event: each table's CHECK fixes `network`, and the key to the
+  /// event admits only the event's own tag.
+  @@id([taskEventId, network])
   @@index([transactionId])
   @@map("task_event_charge")
 }
