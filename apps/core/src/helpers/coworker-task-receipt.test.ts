@@ -42,9 +42,13 @@ describe("resolveTaskSellerReceipt", () => {
     expect(resolveMasumiTaskPaymentPurchase).not.toHaveBeenCalled();
   });
 
-  it("reads the newest claim of this task on this deployment's network", async () => {
-    const db = dbWith(null);
-    await resolveTaskSellerReceipt("tsk_1", db);
+  it("reads the newest claim of this task on this deployment's network and resolves its stored terms", async () => {
+    const newestClaim = claim("PURCHASED");
+    const db = dbWith(newestClaim);
+    resolveMasumiTaskPaymentPurchase.mockResolvedValue(
+      ok({ onChainState: "FundsLocked", CurrentTransaction: null }),
+    );
+    const receipt = await resolveTaskSellerReceipt("tsk_1", db);
     expect(db.taskPaymentClaim.findFirst).toHaveBeenCalledWith({
       where: { network: "Preprod", taskEvent: { taskId: "tsk_1" } },
       orderBy: { createdAt: "desc" },
@@ -54,15 +58,9 @@ describe("resolveTaskSellerReceipt", () => {
         status: true,
       },
     });
-  });
-
-  it("resolves the purchase against the claim's stored terms", async () => {
-    resolveMasumiTaskPaymentPurchase.mockResolvedValue(
-      ok({ onChainState: "FundsLocked", CurrentTransaction: null }),
-    );
-    await resolveTaskSellerReceipt("tsk_1", dbWith(claim("PURCHASED")));
-    expect(resolveMasumiTaskPaymentPurchase).toHaveBeenCalledWith(
-      purchasePayload,
+    expect(receipt.blockchainIdentifier).toBe(newestClaim.blockchainIdentifier);
+    expect(resolveMasumiTaskPaymentPurchase).toHaveBeenCalledExactlyOnceWith(
+      newestClaim.purchasePayload,
       { signal: expect.any(AbortSignal) },
     );
   });
@@ -97,6 +95,17 @@ describe("resolveTaskSellerReceipt", () => {
     );
     expect(receipt.settled).toBe(false);
     expect(receipt.onChainState).toBe("FundsLocked");
+  });
+
+  it("keeps a confirmed withdrawal settled when the node has no transaction hash", async () => {
+    resolveMasumiTaskPaymentPurchase.mockResolvedValue(
+      ok({ onChainState: "Withdrawn" }),
+    );
+    const receipt = await resolveTaskSellerReceipt(
+      "tsk_1",
+      dbWith(claim("PURCHASED")),
+    );
+    expect(receipt).toMatchObject({ settled: true, txHash: null });
   });
 
   it("treats DisputedWithdrawn with a seller payout as settled", async () => {
