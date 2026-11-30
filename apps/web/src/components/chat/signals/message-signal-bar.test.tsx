@@ -372,11 +372,10 @@ describe("on the name line", () => {
     touch.current = false;
   });
 
-  it("offers the tags it folds on a phone, and shows them all on a tap", async () => {
+  it("offers the tags it folds, shows them all on a tap, and focuses the first one shown", async () => {
     render(nameLineBar(tagged(["decisionMade", "announcement", "review"])));
 
-    const more = screen.getByRole("button", { name: "Show all 3 tags" });
-    expect(more).toHaveTextContent("+2");
+    const more = screen.getByRole("button", { name: "+2 Show all tags" });
     expect(screen.getByTestId("message-signal-bar")).not.toHaveAttribute(
       "data-expanded",
     );
@@ -386,9 +385,10 @@ describe("on the name line", () => {
     expect(screen.getByTestId("message-signal-bar")).toHaveAttribute(
       "data-expanded",
     );
-    expect(
-      screen.queryByRole("button", { name: "Show all 3 tags" }),
-    ).toBeNull();
+    expect(screen.queryByRole("button", { name: /Show all tags/ })).toBeNull();
+    expect(document.activeElement).toBe(
+      screen.getByRole("button", { name: "Remove tag: Announcement" }),
+    );
   });
 
   it("folds nothing when there is one tag", () => {

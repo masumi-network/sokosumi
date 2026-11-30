@@ -10701,7 +10701,7 @@
         "noCoworkerFits": "No Coworker fits this yet.",
         "createTask": "Create a task",
         "editTags": "Edit tags",
-        "showAllTags": "Show all {count} tags",
+        "showAllTags": "Show all tags",
         "editTagsTitle": "Tags for this message",
         "editTagsNote": "Everyone in this chat sees your change.",
         "moreTags": "More tags",

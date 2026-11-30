@@ -67,6 +67,7 @@ import {
   SheetHeader,
   SheetTitle,
 } from "@/components/ui/sheet";
+import { useFocusWhen } from "@/hooks/effects/use-focus-when";
 import { useMediaQuery } from "@/hooks/effects/use-media-query";
 import { cn } from "@/lib/utils";
 import { chatRoomMessageHref } from "@/lib/utils/notification-href";
@@ -152,6 +153,17 @@ export function MessageSignalBar({
   const [sheetChip, setSheetChip] = useState<ChatSignalChip | null>(null);
   const [sheetOpen, setSheetOpen] = useState(false);
   const [expanded, setExpanded] = useState(false);
+  const barRef = useRef<HTMLDivElement | null>(null);
+  // The "+N" goes with the expand: focus the first thing it showed.
+  useFocusWhen(() => {
+    for (const item of barRef.current?.querySelectorAll("[data-fold]") ?? []) {
+      const target = item.matches("button, a")
+        ? item
+        : item.querySelector("button, a");
+      if (target instanceof HTMLElement) return target;
+    }
+    return null;
+  }, expanded);
   // Where focus goes when the sheet closes: the chip that opened it.
   const openerRef = useRef<HTMLButtonElement | null>(null);
   // Where focus goes after a removal: a row control that outlives the bar,
@@ -184,7 +196,17 @@ export function MessageSignalBar({
   }
 
   const nameLine = placement === "nameLine";
-  const folds = nameLine && !expanded && chips.length > 1;
+  const hasTask = offersTask && wizard != null;
+  const hasHandOff = offersHandOff && wizard != null;
+  // On the name line a narrow message shows its first chip and folds the rest
+  // behind "+N", so the line never wraps until the reader asks for more.
+  const foldedCount =
+    (chips.length > 0 ? chips.length - 1 + (loopClosed ? 1 : 0) : 0) +
+    (hasTask ? 1 : 0) +
+    (hasHandOff ? 1 : 0);
+  const folds = nameLine && !expanded && foldedCount > 0;
+  // "" marks a foldable item once expanded, so focus can find it.
+  const fold = folds ? "@max-3xl:hidden" : nameLine ? "" : undefined;
 
   const chipLabel = (chip: ChatSignalChip) =>
     signalChipLabel(chip, signal, t, format);
@@ -237,19 +259,21 @@ export function MessageSignalBar({
   return (
     <div
       data-testid="message-signal-bar"
+      ref={barRef}
       data-expanded={nameLine && expanded ? "" : undefined}
       className={cn(
-        "flex flex-wrap items-center gap-1",
+        "flex items-center gap-1",
         nameLine
           ? // Its 24px chips overhang the 20px name line instead of growing it.
             "animate-in fade-in -my-0.5 self-center duration-300 motion-reduce:animate-none"
           : "mt-1",
+        nameLine && !expanded ? "shrink-0" : "flex-wrap",
       )}
     >
       {chips.map((chip, index) => (
         <SignalChip
           key={chip}
-          className={folds && index > 0 ? "max-sm:hidden" : undefined}
+          fold={index > 0 ? fold : undefined}
           chip={chip}
           label={chipLabel(chip)}
           touch={touch}
@@ -265,11 +289,11 @@ export function MessageSignalBar({
       {folds ? (
         <button
           type="button"
-          aria-label={t("showAllTags", { count: chips.length })}
-          className="bg-muted text-muted-foreground h-6 rounded-md px-1.5 text-xs font-medium tabular-nums sm:hidden"
+          className="bg-muted text-muted-foreground h-6 rounded-md px-1.5 text-xs font-medium tabular-nums @3xl:hidden"
           onClick={() => setExpanded(true)}
         >
-          +{chips.length - 1}
+          +{foldedCount}
+          <span className="sr-only"> {t("showAllTags")}</span>
         </button>
       ) : null}
       <TagActionsSheet
@@ -288,18 +312,29 @@ export function MessageSignalBar({
         signal.loopTaskId ? (
           <Link
             href={`/tasks/${signal.loopTaskId}`}
-            className="text-muted-foreground px-1 text-xs hover:underline"
+            data-fold={chips.length > 0 ? "" : undefined}
+            className={cn(
+              "text-muted-foreground px-1 text-xs hover:underline",
+              chips.length > 0 && fold,
+            )}
           >
             {t("taskMade")}
           </Link>
         ) : (
-          <span className="text-muted-foreground px-1 text-xs">
+          <span
+            data-fold={chips.length > 0 ? "" : undefined}
+            className={cn(
+              "text-muted-foreground px-1 text-xs",
+              chips.length > 0 && fold,
+            )}
+          >
             {t("loopClosed")}
           </span>
         )
       ) : null}
-      {offersTask && wizard ? (
+      {hasTask ? (
         <TextAction
+          fold={fold}
           onClick={() =>
             // Whoever made the commitment owns it.
             openTask(
@@ -312,8 +347,8 @@ export function MessageSignalBar({
           {t("makeTask")}
         </TextAction>
       ) : null}
-      {offersHandOff && wizard ? (
-        <HandOffPopover messageId={message.id} onPick={openTask} />
+      {hasHandOff ? (
+        <HandOffPopover messageId={message.id} onPick={openTask} fold={fold} />
       ) : null}
       <TagEditor
         signal={signal}
@@ -335,7 +370,7 @@ export function MessageSignalBar({
  * whole chip opens the tag's actions instead, so a tap alone keeps it.
  */
 function SignalChip({
-  className,
+  fold,
   chip,
   label,
   touch,
@@ -343,7 +378,8 @@ function SignalChip({
   onOpen,
   onRemove,
 }: {
-  className?: string;
+  /** Set on a chip the name line folds: hidden while narrow, and focusable after expand. */
+  fold?: string;
   chip: ChatSignalChip;
   label: string;
   touch: boolean;
@@ -356,13 +392,14 @@ function SignalChip({
   const chipClass = cn(
     "group/chip inline-flex h-6 items-center gap-1 rounded-md ps-1.5 text-xs font-medium",
     chipTone(chip),
-    className,
+    fold,
   );
   if (touch) {
     return (
       <button
         type="button"
         data-chip={chip}
+        data-fold={fold === undefined ? undefined : ""}
         aria-haspopup="dialog"
         disabled={disabled}
         className={cn(chipClass, "press pe-1.5 disabled:opacity-50")}
@@ -374,7 +411,11 @@ function SignalChip({
     );
   }
   return (
-    <span data-chip={chip} className={cn(chipClass, "pe-0.5")}>
+    <span
+      data-chip={chip}
+      data-fold={fold === undefined ? undefined : ""}
+      className={cn(chipClass, "pe-0.5")}
+    >
       <Icon className="size-3 shrink-0" aria-hidden />
       <span>{label}</span>
       <button
@@ -500,15 +541,21 @@ function TagActionsSheet({
 function TextAction({
   children,
   onClick,
+  fold,
 }: {
   children: ReactNode;
   onClick?: () => void;
+  fold?: string;
 }) {
   return (
     <button
       type="button"
       onClick={onClick}
-      className="text-foreground h-6 rounded-md px-1.5 text-xs font-medium underline underline-offset-4"
+      data-fold={fold === undefined ? undefined : ""}
+      className={cn(
+        "text-foreground h-6 rounded-md px-1.5 text-xs font-medium underline underline-offset-4",
+        fold,
+      )}
     >
       {children}
     </button>
@@ -636,9 +683,11 @@ function TagEditorLists({
 function HandOffPopover({
   messageId,
   onPick,
+  fold,
 }: {
   messageId: string;
   onPick: (coworkerId?: string) => void;
+  fold?: string;
 }) {
   const t = useTranslations("App.Channels.Signals");
   const format = useFormatter();
@@ -663,7 +712,11 @@ function HandOffPopover({
       <PopoverTrigger asChild>
         <button
           type="button"
-          className="text-foreground h-6 rounded-md px-1.5 text-xs font-medium underline underline-offset-4"
+          className={cn(
+            "text-foreground h-6 rounded-md px-1.5 text-xs font-medium underline underline-offset-4",
+            fold,
+          )}
+          data-fold={fold === undefined ? undefined : ""}
           data-testid="message-signal-hand-off"
         >
           {t("handOff")}

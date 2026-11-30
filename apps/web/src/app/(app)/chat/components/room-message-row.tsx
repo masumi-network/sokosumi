@@ -2920,7 +2920,8 @@ export const ChatMessageRow = memo(function ChatMessageRow({
       )}
       <div
         className={cn(
-          "min-w-0 max-w-full flex-1 overflow-x-clip",
+          // A container, so the name line folds Jev's tags by its own width.
+          "@container min-w-0 max-w-full flex-1 overflow-x-clip",
           isContinuation ? "space-y-1" : "space-y-1.5",
           // No reserve here: padding on the column shortens every line to
           // protect the one that can collide. The reserve is inline, on the
@@ -2933,7 +2934,14 @@ export const ChatMessageRow = memo(function ChatMessageRow({
             <MessagePinnedLabel className="block" />
           ) : null
         ) : (
-          <div className="flex min-w-0 flex-wrap items-baseline gap-x-2.5 gap-y-1">
+          <div
+            className={cn(
+              "flex min-w-0 flex-wrap items-baseline gap-x-2.5 gap-y-1",
+              // While the tags are folded the name truncates instead of the
+              // line wrapping, so the message keeps its height when they land.
+              hasSignals && "@max-3xl:not-has-[[data-expanded]]:flex-nowrap",
+            )}
+          >
             <ChatMessageSenderName
               sender={sender}
               currentUserId={currentUserId}
