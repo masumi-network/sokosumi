@@ -19,6 +19,7 @@ import {
   applyAutoResultCardsSkill,
   applyAutoResultCardsToolDescription,
 } from "./auto-result-cards.js";
+import { cmoAppliesChanges } from "./cmo-apply-changes-skill.js";
 import { CMO_MODEL_TRIALS } from "./cmo-model-trials.js";
 import { cmoWritesMonthAtOnce } from "./cmo-skills.js";
 import { cmoV1 } from "./cmo-v1.js";
@@ -27,7 +28,12 @@ import { cmoV3 } from "./cmo-v3.js";
 import { cmoV4 } from "./cmo-v4.js";
 import { cmoV5 } from "./cmo-v5.js";
 import { cmoV6 } from "./cmo-v6.js";
-import { cmoV7 } from "./cmo-v7.js";
+import {
+  CARD_THEN_ANSWER,
+  CARD_THEN_SELF_CONTAINED_ANSWER_RULE,
+  CARD_THEN_SHORT_ANSWER_RULE,
+  cmoV7,
+} from "./cmo-v7.js";
 import { cmoV8 } from "./cmo-v8.js";
 import { cmoV9 } from "./cmo-v9.js";
 import { cmoV10 } from "./cmo-v10.js";
@@ -352,6 +358,19 @@ export interface SokoBotPromptTurn {
 }
 
 /**
+ * Whether a CMO version opts into self-contained chat replies (summarizing
+ * confirmed changes directly in chat instead of pointing only to the card).
+ */
+export function cmoSelfContainedChatReply(
+  version: Pick<SokoBotVersion, "profile" | "cmoChatGuidance" | "skills">,
+): boolean {
+  return (
+    version.profile === "cmo" &&
+    (version.cmoChatGuidance === true || cmoAppliesChanges(version.skills))
+  );
+}
+
+/**
  * Base prompt followed by the turn's skills: every skill in full, or for a
  * version that loads skills on demand, the ones the turn always needs and
  * an index of the rest.
@@ -362,9 +381,21 @@ export function composeSystemPrompt(
   turn?: SokoBotPromptTurn,
 ): string {
   const perBot = version.skillsOnDemand ? [] : personaPrompt(version, persona);
+  const rawPrompt = version.systemPrompt.trim();
+  const basePrompt = cmoSelfContainedChatReply(version)
+    ? rawPrompt.includes(CARD_THEN_SHORT_ANSWER_RULE)
+      ? rawPrompt.replace(
+          CARD_THEN_SHORT_ANSWER_RULE,
+          CARD_THEN_SELF_CONTAINED_ANSWER_RULE,
+        )
+      : rawPrompt.replace(
+          CARD_THEN_ANSWER,
+          CARD_THEN_SELF_CONTAINED_ANSWER_RULE,
+        )
+    : rawPrompt;
   return [
     ...perBot.slice(0, 1),
-    version.systemPrompt.trim(),
+    basePrompt,
     ...(version.parallelReads ? [PARALLEL_READS_GUIDANCE] : []),
     ...(version.profile === "cmo" && version.cmoChatGuidance
       ? [CMO_CHAT_GUIDANCE]

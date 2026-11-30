@@ -1494,16 +1494,18 @@ export function cmoStrategyStepAnswer(
     const refusedNote = hasRefused
       ? " Some planned post edits could not be applied (see postsNotChanged); tell the owner each refused edit and why."
       : "";
+    const chatSummaryNote =
+      " In your final chat message itself (not only in a report card), state concisely the exact changes applied (including old vs new values, dates, or channels), which posts or drafts changed versus remained untouched, and anything still in draft, unlaunched, or waiting for the owner's action.";
     const next = hasReceipts
-      ? `The owner's message approved the change, and Core applied it to the month's upcoming posts as postsChanged lists. Nothing was published.${refusedNote} Do the rest of what the owner asked in this turn, then tell them what the change does (toOwner says it) and which posts changed: only what postsChanged says.${outsideNote}${clippedNote}${incompleteNote}`
+      ? `The owner's message approved the change, and Core applied it to the month's upcoming posts as postsChanged lists. Nothing was published.${refusedNote} Do the rest of what the owner asked in this turn, then tell them what the change does (toOwner says it) and which posts changed: only what postsChanged says (plus any standalone post edits confirmed by direct social post tools).${chatSummaryNote}${outsideNote}${clippedNote}${incompleteNote}`
       : hasRefused
-        ? `The owner's message approved the change, but Core could not apply the planned post edits — see postsNotChanged for each refused edit and why. Do not tell the owner no post needed to change; report every failed edit and its reason from postsNotChanged, and do the rest of what the owner asked.${outsideNote}${clippedNote}${incompleteNote}`
+        ? `The owner's message approved the change, but Core could not apply the planned post edits, see postsNotChanged for each refused edit and why. Do not tell the owner no post needed to change; report every failed edit and its reason from postsNotChanged, and do the rest of what the owner asked.${chatSummaryNote}${outsideNote}${clippedNote}${incompleteNote}`
         : outsideIncomplete ||
             detailsTruncated ||
             outsidePosts.length > 0 ||
             moreCount > 0
-          ? `The owner's message approved the change, and no planned calendar body rewrite was needed.${outsideNote}${clippedNote}${incompleteNote} Do the rest of what the owner asked, then tell them what the change does (toOwner says it).`
-          : "The owner's message approved the change. No upcoming post needed to change. Do the rest of what the owner asked, then tell them what the change does (toOwner says it) and that no planned post had to change.";
+          ? `The owner's message approved the change, and no planned calendar body rewrite was needed.${outsideNote}${clippedNote}${incompleteNote} Do the rest of what the owner asked, then tell them what the change does (toOwner says it).${chatSummaryNote}`
+          : `The owner's message approved the change. No upcoming post needed to change. Do the rest of what the owner asked, then tell them what the change does (toOwner says it) and that no planned post had to change.${chatSummaryNote}`;
     return {
       ...saved,
       toOwner: end.toOwner,
