@@ -131,7 +131,7 @@ function featureEventView(
         Icon: CalendarOff,
         title: item.personName,
         detail: leaveKind ? leaveKind(item.leaveKind) : null,
-        href: "/company?tab=holidays",
+        href: "/company/holidays",
         project: null,
         allDay: true,
         start: item.date,

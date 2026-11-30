@@ -30,7 +30,7 @@ import {
 import { companyService } from "@/lib/services/company.client";
 import { cn } from "@/lib/utils";
 import { personNameOf } from "../company-view";
-import { useCompanyWrite } from "../use-company";
+import { useCompany, useCompanyWrite } from "../use-company";
 import { CompanyPage } from "./company-page";
 import { Field } from "./field";
 
@@ -38,13 +38,14 @@ const KINDS: CompanyLeaveKind[] = ["HOLIDAY", "SICK", "OTHER"];
 
 /** Days away per person, with the year's allowance, and the Calendar filtered to them. */
 export function HolidaysPanel({
-  company,
+  company: initialData,
   calendar,
 }: {
   company: Company;
   /** The workspace Calendar, filtered to leave, rendered by the page. */
   calendar?: ReactNode;
 }) {
+  const company = useCompany(initialData).data ?? initialData;
   const t = useTranslations("App.Company.holidays");
   const tc = useTranslations("App.Company");
   const format = useFormatter();

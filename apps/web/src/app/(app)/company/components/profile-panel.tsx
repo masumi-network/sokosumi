@@ -25,16 +25,17 @@ import { Textarea } from "@/components/ui/textarea";
 import { companyService } from "@/lib/services/company.client";
 import { cn } from "@/lib/utils";
 import { parseWholeNumber } from "../company-view";
-import { useCompanyWrite } from "../use-company";
+import { useCompany, useCompanyWrite } from "../use-company";
 import { Field } from "./field";
 
 const EMAIL_FIELDS = new Set<string>(["contactEmail", "eu.email", "uk.email"]);
 
 /** The company's profile: how it trades, and the legal details every data room shows. */
-export function ProfilePanel({ company }: { company: Company }) {
+export function ProfilePanel({ company: initialData }: { company: Company }) {
   const t = useTranslations("App.Company.profile");
   const idPrefix = useId();
   const { run, busy } = useCompanyWrite();
+  const company = useCompany(initialData).data ?? initialData;
   const { profile, source } = company.profile;
   const [draft, setDraft] = useState<CompanyDraft>(() =>
     toDraft(profile?.legal ?? null),

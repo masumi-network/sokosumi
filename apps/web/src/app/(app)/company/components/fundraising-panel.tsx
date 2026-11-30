@@ -47,7 +47,11 @@ import { companyService } from "@/lib/services/company.client";
 import { cn } from "@/lib/utils";
 import { uploadDriveFile } from "@/lib/utils/drive-file-upload.client";
 import { parseWholeNumber } from "../company-view";
-import { useCompanyOrganization, useCompanyWrite } from "../use-company";
+import {
+  useCompany,
+  useCompanyOrganization,
+  useCompanyWrite,
+} from "../use-company";
 import { CompanyPage } from "./company-page";
 import { ConfirmRemove } from "./confirm-remove";
 import { Field } from "./field";
@@ -95,7 +99,12 @@ function PanelHeading({
 }
 
 /** The round and its documents. The pipeline itself is the Fundraising board. */
-export function FundraisingPanel({ company }: { company: Company }) {
+export function FundraisingPanel({
+  company: initialData,
+}: {
+  company: Company;
+}) {
+  const company = useCompany(initialData).data ?? initialData;
   const t = useTranslations("App.Company.fundraising");
   const tc = useTranslations("App.Company");
   const format = useFormatter();

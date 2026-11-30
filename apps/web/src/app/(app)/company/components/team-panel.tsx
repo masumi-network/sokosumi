@@ -33,7 +33,7 @@ import {
 import { companyService } from "@/lib/services/company.client";
 import { cn } from "@/lib/utils";
 import { personNameOf } from "../company-view";
-import { useCompanyWrite } from "../use-company";
+import { useCompany, useCompanyWrite } from "../use-company";
 import { CompanyPage } from "./company-page";
 import { Field } from "./field";
 import { PersonSheet } from "./person-sheet";
@@ -42,12 +42,14 @@ const NO_MEMBER = "none";
 
 /** One row per person; the row opens their details beside the list. */
 export function TeamPanel({
-  company,
+  company: initialData,
   viewerUserId,
 }: {
   company: Company;
   viewerUserId: string;
 }) {
+  // The page hands over the first read; every write after it reloads the query.
+  const company = useCompany(initialData).data ?? initialData;
   const t = useTranslations("App.Company.team");
   const tc = useTranslations("App.Company");
   const format = useFormatter();
