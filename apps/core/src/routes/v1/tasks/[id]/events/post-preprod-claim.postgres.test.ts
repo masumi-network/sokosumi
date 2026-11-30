@@ -752,6 +752,68 @@ describe.runIf(enabled)("A Cardano Task payment on Preprod", () => {
     CASE_TIMEOUT,
   );
 
+  // The two writes after the node's reply that the paths above cannot reach
+  // at another generation: each checks the claim's own generation, not the
+  // current one, and its refusal is the fence's warning.
+  it.each([
+    ["an ambiguous create's retry schedule", "transient"],
+    ["an unexpected worker error's escalation", "throw"],
+  ] as const)(
+    "the Preprod worker across a raised generation: %s writes nothing",
+    async (_site, create) => {
+      const scope = createNetworkScope("preprod");
+      const payer = await owner(record);
+      const taskId = await task(record, payer, coworker.id);
+      outside.deferPurchase = true;
+      expect(
+        (await post(taskId, { masumiPayment: payment(unit, "Preprod") }))
+          .status,
+      ).toBe(201);
+      outside.deferPurchase = false;
+      const [written] = (await rows("preprod", payer.id)).claims;
+      if (!written) throw new Error("no claim");
+      outside.create.kind = create;
+      const atNode = gate();
+      const reply = gate();
+      outside.createHeld = {
+        reached: () => atNode.open(),
+        release: reply.passed,
+      };
+
+      const run = claims.processTaskPaymentClaim(scope, written.id, {
+        fence: claims.preprodClaimFence(10),
+      });
+      await atNode.passed;
+      const [leased] = (await rows("preprod", payer.id)).claims;
+      expect(leased?.processingToken).not.toBeNull();
+      // Raised without a pause: open at 11, the claim was admitted at 10.
+      expect(await raisePreprodGeneration()).toBe(11);
+      expectCoreLog("warn", REFUSAL_LOG, 1);
+      reply.open();
+      if (create === "throw")
+        await expect(run).rejects.toThrow("node client crashed");
+      else await expect(run).resolves.toEqual({ status: "skipped" });
+
+      expect((await rows("preprod", payer.id)).claims).toEqual([leased]);
+      const fenceEvents = coreLogEvents().filter(
+        (event) => event.operation === "task_payment_claim_fence",
+      ) as { claimId?: string; warnings?: { details?: unknown }[] }[];
+      expect(fenceEvents).toHaveLength(1);
+      expect(fenceEvents[0]?.claimId).toBe(written.id);
+      expect(fenceEvents[0]?.warnings?.[0]?.details).toMatchObject({
+        preprodGeneration: 10,
+        reason: "soko_bot_network_stale",
+      });
+      expect(outside.node).toEqual([
+        { network: "preprod", call: "create" },
+        ...(create === "transient"
+          ? [{ network: "preprod", call: "resolve" }]
+          : []),
+      ]);
+    },
+    CASE_TIMEOUT,
+  );
+
   it.each([
     ["paused at the same generation", "pause"],
     ["paused and raised", "raise"],
