@@ -92,7 +92,10 @@ export function PersonSheet({
   const text = (value: string | null | undefined) => value ?? "";
   const date = (value: string | null | undefined) =>
     value
-      ? format.dateTime(new Date(`${value}T00:00:00`), { dateStyle: "medium" })
+      ? format.dateTime(new Date(`${value}T00:00:00Z`), {
+          dateStyle: "medium",
+          timeZone: "UTC",
+        })
       : undefined;
 
   return (
@@ -396,7 +399,10 @@ function CompensationSection({
   const [historyNote, setHistoryNote] = useState("");
   const date = (value: string | null) =>
     value
-      ? format.dateTime(new Date(`${value}T00:00:00`), { dateStyle: "medium" })
+      ? format.dateTime(new Date(`${value}T00:00:00Z`), {
+          dateStyle: "medium",
+          timeZone: "UTC",
+        })
       : undefined;
 
   async function uploadContract(file: File) {

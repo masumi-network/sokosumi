@@ -109,8 +109,8 @@ export function TeamPanel({ company }: { company: Company }) {
                       <span>
                         {t("since", {
                           date: format.dateTime(
-                            new Date(`${person.startDate}T00:00:00`),
-                            { dateStyle: "medium" },
+                            new Date(`${person.startDate}T00:00:00Z`),
+                            { dateStyle: "medium", timeZone: "UTC" },
                           ),
                         })}
                       </span>

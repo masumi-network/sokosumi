@@ -95,7 +95,10 @@ export function OverviewCards({
       maximumFractionDigits: 0,
     });
   const date = (value: string) =>
-    format.dateTime(new Date(`${value}T00:00:00`), { dateStyle: "medium" });
+    format.dateTime(new Date(`${value}T00:00:00Z`), {
+      dateStyle: "medium",
+      timeZone: "UTC",
+    });
 
   return (
     <div

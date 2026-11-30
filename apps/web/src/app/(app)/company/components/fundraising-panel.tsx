@@ -110,7 +110,10 @@ export function FundraisingPanel({ company }: { company: Company }) {
   );
   const date = (value: string | null) =>
     value
-      ? format.dateTime(new Date(`${value}T00:00:00`), { dateStyle: "medium" })
+      ? format.dateTime(new Date(`${value}T00:00:00Z`), {
+          dateStyle: "medium",
+          timeZone: "UTC",
+        })
       : null;
   const roomTitle = (id: string | null) =>
     company.rooms.find((room) => room.id === id)?.title ?? null;

@@ -13401,7 +13401,8 @@
           "addresses": "Direcciones y contacto",
           "euRepresentative": "Representante en la UE (RGPD artículo 27)",
           "ukRepresentative": "Representante en el Reino Unido",
-          "taxAndShares": "Impuestos y acciones"
+          "taxAndShares": "Impuestos y acciones",
+          "basicsHint": "Cómo se presenta la empresa."
         },
         "fields": {
           "tradingName": "Nombre comercial",
@@ -13435,8 +13436,7 @@
         },
         "legalNameRequired": "Indica primero el nombre legal de la empresa.",
         "save": "Guardar perfil",
-        "saved": "Perfil guardado",
-        "basicsHint": "Cómo se presenta la empresa."
+        "saved": "Perfil guardado"
       },
       "team": {
         "emptyTitle": "Todavía no hay nadie en el equipo",

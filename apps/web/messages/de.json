@@ -13401,7 +13401,8 @@
           "addresses": "Adressen und Kontakt",
           "euRepresentative": "EU-Vertreter (DSGVO Artikel 27)",
           "ukRepresentative": "UK-Vertreter",
-          "taxAndShares": "Steuern und Anteile"
+          "taxAndShares": "Steuern und Anteile",
+          "basicsHint": "Wie sich das Unternehmen vorstellt."
         },
         "fields": {
           "tradingName": "Handelsname",
@@ -13435,8 +13436,7 @@
         },
         "legalNameRequired": "Gib zuerst den rechtlichen Namen des Unternehmens an.",
         "save": "Profil speichern",
-        "saved": "Profil gespeichert",
-        "basicsHint": "Wie sich das Unternehmen vorstellt."
+        "saved": "Profil gespeichert"
       },
       "team": {
         "emptyTitle": "Noch niemand im Team",

@@ -13401,7 +13401,8 @@
           "addresses": "Addresses and contact",
           "euRepresentative": "EU representative (GDPR article 27)",
           "ukRepresentative": "UK representative",
-          "taxAndShares": "Tax and shares"
+          "taxAndShares": "Tax and shares",
+          "basicsHint": "How the company presents itself."
         },
         "fields": {
           "tradingName": "Trading name",
@@ -13435,8 +13436,7 @@
         },
         "legalNameRequired": "Give the company its legal name first.",
         "save": "Save profile",
-        "saved": "Profile saved",
-        "basicsHint": "How the company presents itself."
+        "saved": "Profile saved"
       },
       "team": {
         "emptyTitle": "Nobody on the team yet",

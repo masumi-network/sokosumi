@@ -44,7 +44,10 @@ export function HolidaysPanel({ company }: { company: Company }) {
   const { run, busy } = useCompanyWrite();
   const [adding, setAdding] = useState(false);
   const date = (value: string) =>
-    format.dateTime(new Date(`${value}T00:00:00`), { dateStyle: "medium" });
+    format.dateTime(new Date(`${value}T00:00:00Z`), {
+      dateStyle: "medium",
+      timeZone: "UTC",
+    });
 
   async function exportCsv() {
     const csv = await run(() => companyService.leaveCsv());
