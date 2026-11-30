@@ -15912,6 +15912,10 @@ export type CmoOverview = {
         promised: number;
     } | null;
     /**
+     * True while the newest unapproved draft still has remaining calendar writing work (missing weeks, shortfalls, funnel-promised videos, or fewer than the minimum example posts).
+     */
+    strategyCalendarIncomplete?: boolean;
+    /**
      * The approved version as Cuso carries it out, with the pieces he made: the month the Calendar shows. Differs from strategy while a change waits for approval.
      */
     approvedStrategy: CmoPlan | null;
