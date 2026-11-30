@@ -92,7 +92,8 @@ export default function mount(app: OpenAPIHonoWithAuth) {
         method: "PUT",
         headers: { "x-content-type": file.contentType },
         // The fragment never reaches a server, so the PUT URL stays out of logs.
-        pageUrl: `${getBetterAuthPublicBaseUrl().replace(/\/$/, "")}/v1/public/chat-upload#${encodeURIComponent(link.uploadUrl)}`,
+        // base64url, so no host can re-encode it on the way.
+        pageUrl: `${getBetterAuthPublicBaseUrl().replace(/\/$/, "")}/v1/public/chat-upload#${Buffer.from(link.uploadUrl).toString("base64url")}`,
         url: link.url,
         expiresAt: link.expiresAt,
         maxSizeBytes: file.size,

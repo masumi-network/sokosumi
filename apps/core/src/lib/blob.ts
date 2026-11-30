@@ -279,6 +279,9 @@ export async function createChatRoomFileUploadLink(
 
   // A read-write token is `vercel_blob_rw_{storeId}_{secret}`.
   const storeId = token.split("_")[3]?.toLowerCase();
+  if (!storeId) {
+    throw new Error("BLOB_READ_WRITE_TOKEN names no Blob store");
+  }
   return {
     uploadUrl: grant.uploadUrl,
     url: `https://${storeId}.public.blob.vercel-storage.com/${pathname}`,

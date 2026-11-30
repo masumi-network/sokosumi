@@ -4,8 +4,8 @@ import { createRoute, type OpenAPIHono, z } from "@hono/zod-openapi";
 
 /**
  * The page a person opens from an MCP upload link (`chats_upload_url`
- * `pageUrl`). The Blob PUT URL rides in the fragment, which never reaches a
- * server; the page reads the allowed type and size from it, checks the
+ * `pageUrl`). The Blob PUT URL rides in the fragment (base64url), which never
+ * reaches a server; the page reads the allowed type and size from it, checks the
  * dropped file, and PUTs it to Blob. Blob refuses a second upload.
  */
 const SCRIPT = `
@@ -13,7 +13,7 @@ const input = document.getElementById("file");
 const hint = document.getElementById("hint");
 const status = document.getElementById("status");
 let target = null;
-try { target = new URL(decodeURIComponent(location.hash.slice(1))); } catch {}
+try { target = new URL(atob(location.hash.slice(1).replaceAll("-", "+").replaceAll("_", "/"))); } catch {}
 const type = target?.searchParams.get("vercel-blob-allowed-content-types");
 const max = Number(target?.searchParams.get("vercel-blob-maximum-size-in-bytes"));
 const say = (text) => { status.textContent = text; };
@@ -23,6 +23,10 @@ if (!target || target.origin !== "https://vercel.com" || !target.pathname.starts
 } else {
   hint.textContent = "One " + type + " file, up to " + (max >= 1048576 ? (max / 1048576).toFixed(1) + " MB" : Math.ceil(max / 1024) + " KB") + ".";
   input.accept = type;
+}
+// A drop anywhere but on the live input would open the file in place of this page.
+for (const event of ["dragover", "drop"]) {
+  document.addEventListener(event, (e) => { if (e.target !== input || input.disabled) e.preventDefault(); });
 }
 input.addEventListener("change", async () => {
   const file = input.files?.[0];
@@ -34,8 +38,12 @@ input.addEventListener("change", async () => {
   try {
     const res = await fetch(target, { method: "PUT", headers: { "x-content-type": type }, body: file });
     if (res.ok) return say("Uploaded. Go back to your chat and say it's done.");
-    const body = await res.json().catch(() => null);
-    say((res.status === 400 ? "This link was already used. " : "Upload failed: " + (body?.error?.message ?? res.status) + ". ") + "Ask your assistant for a new link.");
+    const message = (await res.json().catch(() => null))?.error?.message ?? String(res.status);
+    if (res.status >= 500) {
+      input.disabled = false;
+      return say("Upload failed: " + message + ". Try again.");
+    }
+    say((message.includes("already exists") ? "This link was already used. " : "Upload failed: " + message + ". ") + "Ask your assistant for a new link.");
   } catch {
     input.disabled = false;
     say("Upload failed. Check your connection and try again.");

@@ -104,7 +104,7 @@ describe("POST /chats/rooms/{id}/files/upload-url", () => {
       uploadUrl: UPLOAD_URL,
       method: "PUT",
       headers: { "x-content-type": "image/png" },
-      pageUrl: `${getBetterAuthPublicBaseUrl()}/v1/public/chat-upload#${encodeURIComponent(UPLOAD_URL)}`,
+      pageUrl: `${getBetterAuthPublicBaseUrl()}/v1/public/chat-upload#${Buffer.from(UPLOAD_URL).toString("base64url")}`,
       url: PUBLIC_URL,
       expiresAt: EXPIRES_AT,
       maxSizeBytes: 2048,
