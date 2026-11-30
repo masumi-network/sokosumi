@@ -88,7 +88,7 @@ async function handle(
     // caller cannot see: origin/main's answer for that.
     const preprodScope = requestPreprodScope(c);
     if (turn.network === "preprod") {
-      // A caller with Preprod access looking at the other Network's turn.
+      // A user on Mainnet cannot see a completed Preprod turn.
       if (!preprodScope) throw notFound("Result unavailable");
       turnScope = preprodScope;
     } else if (preprodScope) throw notFound("Result unavailable");
