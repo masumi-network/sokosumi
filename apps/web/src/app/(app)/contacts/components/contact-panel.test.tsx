@@ -170,7 +170,8 @@ vi.mock("@/lib/services/soko-bot.service", () => ({
   sokoBotService: { getMine: async () => null },
 }));
 
-function renderPanel(lists: ContactList[] = []) {
+/** Renders the panel; `renderPanel` also waits for a loaded contact. */
+function mountPanel(lists: ContactList[] = []) {
   render(
     <QueryClientProvider
       client={
@@ -192,6 +193,10 @@ function renderPanel(lists: ContactList[] = []) {
       />
     </QueryClientProvider>,
   );
+}
+
+function renderPanel(lists: ContactList[] = []) {
+  mountPanel(lists);
   return screen.findByRole("button", { name: "panel.changeLists" });
 }
 
@@ -534,7 +539,7 @@ describe("ContactPanel when a read fails", () => {
 
   it("says the contact did not load when Core fails, not that it is gone", async () => {
     reads.get = serverError;
-    await renderPanel().catch(() => null);
+    mountPanel();
     expect(
       await screen.findByRole("dialog", { name: "loadFailedTitle" }),
     ).toBeVisible();
@@ -543,7 +548,7 @@ describe("ContactPanel when a read fails", () => {
 
   it("says the contact is gone when Core cannot find it", async () => {
     reads.get = { error: "NotFound", message: "Contact not found" };
-    await renderPanel().catch(() => null);
+    mountPanel();
     expect(
       await screen.findByRole("dialog", { name: "notFoundTitle" }),
     ).toBeVisible();
