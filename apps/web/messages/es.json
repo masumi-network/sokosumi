@@ -13698,7 +13698,7 @@
         "newFolder": "Nueva carpeta en Archivos",
         "existingFolder": "Una carpeta que ya existe",
         "name": "Nombre de la sala",
-        "newFolderHint": "Crea la carpeta «{folder}/<nombre>» en Archivos y la convierte en la sala."
+        "newFolderHint": "Crea la carpeta «{folder}/…» en Archivos, con el nombre de la sala, y la convierte en la sala."
       }
     },
     "Seo": {

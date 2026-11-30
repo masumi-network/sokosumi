@@ -13698,7 +13698,7 @@
         "newFolder": "Neuer Ordner in Dateien",
         "existingFolder": "Ein vorhandener Ordner",
         "name": "Name des Raums",
-        "newFolderHint": "Legt den Ordner „{folder}/<Name>“ in Dateien an und macht ihn zum Raum."
+        "newFolderHint": "Legt den Ordner „{folder}/…“ in Dateien an, benannt nach dem Raum, und macht ihn zum Raum."
       }
     },
     "Seo": {

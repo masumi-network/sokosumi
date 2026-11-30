@@ -13698,7 +13698,7 @@
         "newFolder": "New folder in Files",
         "existingFolder": "A folder that is already there",
         "name": "Room name",
-        "newFolderHint": "Makes the folder “{folder}/<name>” in Files and turns it into the room."
+        "newFolderHint": "Makes the folder “{folder}/…” in Files, named after the room, and turns it into the room."
       }
     },
     "Seo": {
