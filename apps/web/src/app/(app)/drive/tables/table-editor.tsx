@@ -869,7 +869,10 @@ function TableWorkspace({
                   {t("appendCsv.title")}
                 </DropdownMenuItem>
               )}
-              <DropdownMenuItem onClick={() => setMerge(true)}>
+              <DropdownMenuItem
+                disabled={!rows.data}
+                onClick={() => setMerge(true)}
+              >
                 {t("merge.title")}
               </DropdownMenuItem>
               <DropdownMenuItem
