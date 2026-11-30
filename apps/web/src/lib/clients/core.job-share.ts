@@ -97,6 +97,11 @@ export function mapCorePublicSharedResourceResponse(
     };
   }
 
+  if (data.kind === "project") {
+    // Dates stay ISO strings; the page formats them.
+    return data;
+  }
+
   return {
     kind: "task",
     task: mapCorePublicSharedTask(data.task),

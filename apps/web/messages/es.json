@@ -3813,7 +3813,25 @@
           "title": "Bots de este proyecto",
           "empty": "Aún no hay bots para este proyecto. Un bot de proyecto ve las Tasks públicas del proyecto y todos hablan con él en una sala."
         },
-        "sectionTitle": "{section} · {project}"
+        "sectionTitle": "{section} · {project}",
+        "share": {
+          "menu": "Compartir con el cliente",
+          "readError": "No se pudo abrir el uso compartido. Inténtalo de nuevo.",
+          "title": "Compartir el progreso con un cliente",
+          "description": "Cualquiera con este enlace puede ver este proyecto sin iniciar sesión.",
+          "sees": "Ven el nombre del proyecto y, de cada tarea, su nombre, estado y fecha de entrega.",
+          "neverSees": "Nunca ven briefings, resultados, archivos, comentarios, personas ni tareas privadas.",
+          "later": "Las tareas nuevas también aparecen, hasta que dejes de compartir.",
+          "linkLabel": "Enlace para el cliente",
+          "copy": "Copiar",
+          "copied": "Enlace copiado",
+          "copyError": "No se pudo copiar el enlace.",
+          "create": "Crear enlace",
+          "createError": "No se pudo crear el enlace. Inténtalo de nuevo.",
+          "stop": "Dejar de compartir",
+          "stopped": "Se dejó de compartir. El enlace ya no funciona.",
+          "stopError": "No se pudo dejar de compartir. Inténtalo de nuevo."
+        }
       },
       "Newsletter": {
         "title": "Boletín",
@@ -16221,6 +16239,17 @@
         "parValue": "Valor nominal",
         "websites": "{count, plural, one {Sitio web} other {Sitios web}}",
         "formation": "Documentos de constitución"
+      }
+    },
+    "Projects": {
+      "Metadata": {
+        "title": "Progreso del proyecto"
+      },
+      "Page": {
+        "eyebrow": "Progreso del proyecto",
+        "progress": "{done} de {total} tareas hechas",
+        "empty": "Todavía no hay tareas que mostrar.",
+        "limited": "Se muestran las primeras {shown} de {total} tareas."
       }
     }
   },

@@ -3813,7 +3813,25 @@
           "title": "Bots for this project",
           "empty": "No bots for this project yet. A project bot sees the project's public Tasks, and everyone talks to it in one room."
         },
-        "sectionTitle": "{section} · {project}"
+        "sectionTitle": "{section} · {project}",
+        "share": {
+          "menu": "Share with client",
+          "readError": "Couldn't open sharing. Try again.",
+          "title": "Share progress with a client",
+          "description": "Anyone with this link can see this project without signing in.",
+          "sees": "They see the project name and, for each task, its name, status and due date.",
+          "neverSees": "They never see briefs, results, files, comments, people or private tasks.",
+          "later": "New tasks show up too, until you stop sharing.",
+          "linkLabel": "Client link",
+          "copy": "Copy",
+          "copied": "Link copied",
+          "copyError": "Couldn't copy the link.",
+          "create": "Create link",
+          "createError": "Couldn't create the link. Try again.",
+          "stop": "Stop sharing",
+          "stopped": "Sharing stopped. The link no longer works.",
+          "stopError": "Couldn't stop sharing. Try again."
+        }
       },
       "Newsletter": {
         "title": "Newsletter",
@@ -16221,6 +16239,17 @@
         "parValue": "Par value",
         "websites": "{count, plural, one {Website} other {Websites}}",
         "formation": "Formation documents"
+      }
+    },
+    "Projects": {
+      "Metadata": {
+        "title": "Project progress"
+      },
+      "Page": {
+        "eyebrow": "Project progress",
+        "progress": "{done} of {total} tasks done",
+        "empty": "No tasks to show yet.",
+        "limited": "Showing the first {shown} of {total} tasks."
       }
     }
   },

@@ -127,7 +127,7 @@
           "binds": [null, "0"]
         },
         {
-          "text": "SELECT \"public\".\"jobShare\".\"id\", \"public\".\"jobShare\".\"createdAt\", \"public\".\"jobShare\".\"updatedAt\", \"public\".\"jobShare\".\"jobId\", \"public\".\"jobShare\".\"taskId\", \"public\".\"jobShare\".\"token\", \"public\".\"jobShare\".\"allowSearchIndexing\" FROM \"public\".\"jobShare\" WHERE \"public\".\"jobShare\".\"jobId\" IN ($1) OFFSET $2",
+          "text": "SELECT \"public\".\"jobShare\".\"id\", \"public\".\"jobShare\".\"createdAt\", \"public\".\"jobShare\".\"updatedAt\", \"public\".\"jobShare\".\"jobId\", \"public\".\"jobShare\".\"taskId\", \"public\".\"jobShare\".\"projectId\", \"public\".\"jobShare\".\"token\", \"public\".\"jobShare\".\"allowSearchIndexing\" FROM \"public\".\"jobShare\" WHERE \"public\".\"jobShare\".\"jobId\" IN ($1) OFFSET $2",
           "binds": ["fixture-result-job-elsewhere", "0"]
         },
         {
@@ -187,7 +187,7 @@
           "binds": []
         }
       ],
-      "digest": "780961b8a41de2e12f3093ad5250324951ecc7da3af4d7ced73c322b8e3fc4fc"
+      "digest": "e5b3883bd9ef1bcb1e6682f8f897285ff26febd178f51c9c9865f5a846b5a513"
     },
     "batch": {
       "outcome": {
@@ -351,11 +351,11 @@
           "binds": ["fixture-result-job-on-both", "0"]
         },
         {
-          "text": "SELECT \"public\".\"jobShare\".\"id\", \"public\".\"jobShare\".\"createdAt\", \"public\".\"jobShare\".\"updatedAt\", \"public\".\"jobShare\".\"jobId\", \"public\".\"jobShare\".\"taskId\", \"public\".\"jobShare\".\"token\", \"public\".\"jobShare\".\"allowSearchIndexing\" FROM \"public\".\"jobShare\" WHERE \"public\".\"jobShare\".\"jobId\" IN ($1) OFFSET $2",
+          "text": "SELECT \"public\".\"jobShare\".\"id\", \"public\".\"jobShare\".\"createdAt\", \"public\".\"jobShare\".\"updatedAt\", \"public\".\"jobShare\".\"jobId\", \"public\".\"jobShare\".\"taskId\", \"public\".\"jobShare\".\"projectId\", \"public\".\"jobShare\".\"token\", \"public\".\"jobShare\".\"allowSearchIndexing\" FROM \"public\".\"jobShare\" WHERE \"public\".\"jobShare\".\"jobId\" IN ($1) OFFSET $2",
           "binds": ["fixture-result-job-elsewhere", "0"]
         },
         {
-          "text": "SELECT \"public\".\"jobShare\".\"id\", \"public\".\"jobShare\".\"createdAt\", \"public\".\"jobShare\".\"updatedAt\", \"public\".\"jobShare\".\"jobId\", \"public\".\"jobShare\".\"taskId\", \"public\".\"jobShare\".\"token\", \"public\".\"jobShare\".\"allowSearchIndexing\" FROM \"public\".\"jobShare\" WHERE \"public\".\"jobShare\".\"jobId\" IN ($1) OFFSET $2",
+          "text": "SELECT \"public\".\"jobShare\".\"id\", \"public\".\"jobShare\".\"createdAt\", \"public\".\"jobShare\".\"updatedAt\", \"public\".\"jobShare\".\"jobId\", \"public\".\"jobShare\".\"taskId\", \"public\".\"jobShare\".\"projectId\", \"public\".\"jobShare\".\"token\", \"public\".\"jobShare\".\"allowSearchIndexing\" FROM \"public\".\"jobShare\" WHERE \"public\".\"jobShare\".\"jobId\" IN ($1) OFFSET $2",
           "binds": ["fixture-result-job-on-both", "0"]
         },
         {
@@ -466,7 +466,7 @@
           ]
         }
       ],
-      "digest": "7088869de58555f266a101d30a1404ac7e0ce0dfecfb8fa26863195b86c04ad4"
+      "digest": "c98e6df46d1ccea5e2c0034669a57dafdfe2a8f645045de1b7190a5cc4e785e9"
     },
     "message": {
       "outcome": {
@@ -558,7 +558,7 @@
           "binds": ["fixture-result-job-on-both", "0"]
         },
         {
-          "text": "SELECT \"public\".\"jobShare\".\"id\", \"public\".\"jobShare\".\"createdAt\", \"public\".\"jobShare\".\"updatedAt\", \"public\".\"jobShare\".\"jobId\", \"public\".\"jobShare\".\"taskId\", \"public\".\"jobShare\".\"token\", \"public\".\"jobShare\".\"allowSearchIndexing\" FROM \"public\".\"jobShare\" WHERE \"public\".\"jobShare\".\"jobId\" IN ($1) OFFSET $2",
+          "text": "SELECT \"public\".\"jobShare\".\"id\", \"public\".\"jobShare\".\"createdAt\", \"public\".\"jobShare\".\"updatedAt\", \"public\".\"jobShare\".\"jobId\", \"public\".\"jobShare\".\"taskId\", \"public\".\"jobShare\".\"projectId\", \"public\".\"jobShare\".\"token\", \"public\".\"jobShare\".\"allowSearchIndexing\" FROM \"public\".\"jobShare\" WHERE \"public\".\"jobShare\".\"jobId\" IN ($1) OFFSET $2",
           "binds": ["fixture-result-job-on-both", "0"]
         },
         {
@@ -633,7 +633,7 @@
           ]
         }
       ],
-      "digest": "0c51c90abf0033d67aaa961ac6c438824f538118d20c0b31b607df8df7a6bae1"
+      "digest": "f4319fb80651e2c0e0ee31feeb72bf2b6eb786801d8d451cc84aa74a06d77d79"
     },
     "turn-results": {
       "outcome": {
@@ -699,7 +699,7 @@
           "binds": ["fixture-result-job-elsewhere", "0"]
         },
         {
-          "text": "SELECT \"public\".\"jobShare\".\"id\", \"public\".\"jobShare\".\"createdAt\", \"public\".\"jobShare\".\"updatedAt\", \"public\".\"jobShare\".\"jobId\", \"public\".\"jobShare\".\"taskId\", \"public\".\"jobShare\".\"token\", \"public\".\"jobShare\".\"allowSearchIndexing\" FROM \"public\".\"jobShare\" WHERE \"public\".\"jobShare\".\"jobId\" IN ($1) OFFSET $2",
+          "text": "SELECT \"public\".\"jobShare\".\"id\", \"public\".\"jobShare\".\"createdAt\", \"public\".\"jobShare\".\"updatedAt\", \"public\".\"jobShare\".\"jobId\", \"public\".\"jobShare\".\"taskId\", \"public\".\"jobShare\".\"projectId\", \"public\".\"jobShare\".\"token\", \"public\".\"jobShare\".\"allowSearchIndexing\" FROM \"public\".\"jobShare\" WHERE \"public\".\"jobShare\".\"jobId\" IN ($1) OFFSET $2",
           "binds": ["fixture-result-job-elsewhere", "0"]
         },
         {
@@ -778,7 +778,7 @@
           ]
         }
       ],
-      "digest": "d2f1ae42b83a06a6cd8ae30c2b6d1b209ff4c34cde73d1989305d01a94e31ddd"
+      "digest": "1cf60517832fe9e88d0b23e6067cddf83da5704d6bff31efb49f7b7a4f712458"
     },
     "turn-results-by-id": {
       "outcome": {
@@ -844,7 +844,7 @@
           "binds": ["fixture-result-job-elsewhere", "0"]
         },
         {
-          "text": "SELECT \"public\".\"jobShare\".\"id\", \"public\".\"jobShare\".\"createdAt\", \"public\".\"jobShare\".\"updatedAt\", \"public\".\"jobShare\".\"jobId\", \"public\".\"jobShare\".\"taskId\", \"public\".\"jobShare\".\"token\", \"public\".\"jobShare\".\"allowSearchIndexing\" FROM \"public\".\"jobShare\" WHERE \"public\".\"jobShare\".\"jobId\" IN ($1) OFFSET $2",
+          "text": "SELECT \"public\".\"jobShare\".\"id\", \"public\".\"jobShare\".\"createdAt\", \"public\".\"jobShare\".\"updatedAt\", \"public\".\"jobShare\".\"jobId\", \"public\".\"jobShare\".\"taskId\", \"public\".\"jobShare\".\"projectId\", \"public\".\"jobShare\".\"token\", \"public\".\"jobShare\".\"allowSearchIndexing\" FROM \"public\".\"jobShare\" WHERE \"public\".\"jobShare\".\"jobId\" IN ($1) OFFSET $2",
           "binds": ["fixture-result-job-elsewhere", "0"]
         },
         {
@@ -938,7 +938,7 @@
           ]
         }
       ],
-      "digest": "0099345773858338c7eee532899c26e992d070eedcdcd2389b41aaecfb516af4"
+      "digest": "134cfcab4bf612e668d95d65cb0eee9f24e4ec0252649e2e0fddd8402459e7f4"
     },
     "turn-results-mainnet": {
       "outcome": {
@@ -1004,7 +1004,7 @@
           "binds": ["fixture-result-job-elsewhere", "0"]
         },
         {
-          "text": "SELECT \"public\".\"jobShare\".\"id\", \"public\".\"jobShare\".\"createdAt\", \"public\".\"jobShare\".\"updatedAt\", \"public\".\"jobShare\".\"jobId\", \"public\".\"jobShare\".\"taskId\", \"public\".\"jobShare\".\"token\", \"public\".\"jobShare\".\"allowSearchIndexing\" FROM \"public\".\"jobShare\" WHERE \"public\".\"jobShare\".\"jobId\" IN ($1) OFFSET $2",
+          "text": "SELECT \"public\".\"jobShare\".\"id\", \"public\".\"jobShare\".\"createdAt\", \"public\".\"jobShare\".\"updatedAt\", \"public\".\"jobShare\".\"jobId\", \"public\".\"jobShare\".\"taskId\", \"public\".\"jobShare\".\"projectId\", \"public\".\"jobShare\".\"token\", \"public\".\"jobShare\".\"allowSearchIndexing\" FROM \"public\".\"jobShare\" WHERE \"public\".\"jobShare\".\"jobId\" IN ($1) OFFSET $2",
           "binds": ["fixture-result-job-elsewhere", "0"]
         },
         {
@@ -1083,7 +1083,7 @@
           ]
         }
       ],
-      "digest": "d2f1ae42b83a06a6cd8ae30c2b6d1b209ff4c34cde73d1989305d01a94e31ddd"
+      "digest": "1cf60517832fe9e88d0b23e6067cddf83da5704d6bff31efb49f7b7a4f712458"
     }
   },
   "split": {

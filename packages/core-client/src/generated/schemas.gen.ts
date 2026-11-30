@@ -41444,6 +41444,46 @@ export const ProjectCloseRecoveryRequestSchema = {
     ]
 } as const;
 
+export const ProjectShareSchema = {
+    type: 'object',
+    properties: {
+        id: {
+            type: 'string',
+            example: 'share_123'
+        },
+        token: {
+            type: 'string',
+            example: 'public-share-token'
+        },
+        allowSearchIndexing: {
+            type: 'boolean',
+            example: true
+        },
+        createdAt: {
+            type: 'string',
+            format: 'date-time',
+            example: '2021-01-01T00:00:00.000Z'
+        },
+        updatedAt: {
+            type: 'string',
+            format: 'date-time',
+            example: '2021-01-01T00:00:00.000Z'
+        },
+        projectId: {
+            type: 'string',
+            example: 'prj_123'
+        }
+    },
+    required: [
+        'id',
+        'token',
+        'allowSearchIndexing',
+        'createdAt',
+        'updatedAt',
+        'projectId'
+    ]
+} as const;
+
 export const ProjectNeedsAttentionSchema = {
     type: 'object',
     properties: {
@@ -62608,13 +62648,17 @@ export const PublicSharedResourceResponseSchema = {
         },
         {
             $ref: '#/components/schemas/PublicSharedTaskResource'
+        },
+        {
+            $ref: '#/components/schemas/PublicSharedProjectResource'
         }
     ],
     discriminator: {
         propertyName: 'kind',
         mapping: {
             job: '#/components/schemas/PublicSharedJobResource',
-            task: '#/components/schemas/PublicSharedTaskResource'
+            task: '#/components/schemas/PublicSharedTaskResource',
+            project: '#/components/schemas/PublicSharedProjectResource'
         }
     }
 } as const;
@@ -63000,6 +63044,100 @@ export const PublicSharedTaskFileSchema = {
         'mimeType',
         'size',
         'createdAt'
+    ]
+} as const;
+
+export const PublicSharedProjectResourceSchema = {
+    type: 'object',
+    properties: {
+        kind: {
+            type: 'string',
+            enum: [
+                'project'
+            ]
+        },
+        project: {
+            $ref: '#/components/schemas/PublicSharedProject'
+        },
+        share: {
+            $ref: '#/components/schemas/ProjectShare'
+        }
+    },
+    required: [
+        'kind',
+        'project',
+        'share'
+    ]
+} as const;
+
+export const PublicSharedProjectSchema = {
+    type: 'object',
+    properties: {
+        name: {
+            type: 'string',
+            example: 'Spring launch'
+        },
+        taskCount: {
+            type: 'integer',
+            minimum: 0,
+            description: 'Every public, unarchived Task in the Project. `tasks` lists at most the first 500.',
+            example: 12
+        },
+        doneTaskCount: {
+            type: 'integer',
+            minimum: 0,
+            description: 'Of those, the Completed and Canceled ones.',
+            example: 5
+        },
+        tasks: {
+            type: 'array',
+            items: {
+                $ref: '#/components/schemas/PublicSharedProjectTask'
+            }
+        }
+    },
+    required: [
+        'name',
+        'taskCount',
+        'doneTaskCount',
+        'tasks'
+    ]
+} as const;
+
+export const PublicSharedProjectTaskSchema = {
+    type: 'object',
+    properties: {
+        id: {
+            type: 'string',
+            example: 'tsk_123'
+        },
+        name: {
+            type: 'string',
+            example: 'Homepage copy'
+        },
+        status: {
+            $ref: '#/components/schemas/TaskStatus'
+        },
+        dueOn: {
+            type: [
+                'string',
+                'null'
+            ],
+            pattern: '^\\d{4}-\\d{2}-\\d{2}$',
+            example: '2026-12-04'
+        },
+        updatedAt: {
+            type: 'string',
+            format: 'date-time',
+            example: '2021-01-01T00:00:00.000Z'
+        }
+    },
+    required: [
+        'id',
+        'name',
+        'status',
+        'dueOn',
+        'updatedAt'
     ]
 } as const;
 
