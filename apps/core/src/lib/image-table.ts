@@ -1,13 +1,15 @@
 import { generateText, Output } from "ai";
 import { z } from "zod";
 import { rethrowAiGatewayFailure } from "@/lib/ai-gateway-budget";
-import { aiGateway } from "@/lib/ai-gateway-purpose";
+import { sokoBotModelRequest } from "@/lib/soko-bot/model-policy";
 
 /** Fast and cheap, and it reads printed and handwritten tables well. */
 export const IMAGE_TABLE_MODEL = "google/gemini-3.8-flash";
 const TIMEOUT_MS = 60_000;
-/** Matches a CSV import's limits. */
-const MAX_ROWS = 10_001;
+/** Enough for about 500 short rows; caps what a free call can cost. */
+const MAX_OUTPUT_TOKENS = 16_000;
+/** The header and 500 rows: what the output cap holds. */
+export const IMAGE_TABLE_MAX_ROWS = 501;
 const MAX_COLUMNS = 100;
 
 const tableSchema = z.object({
@@ -30,15 +32,24 @@ export async function readImageTable(
   image: Uint8Array,
   mediaType: string,
 ): Promise<string[][]> {
-  // Free to the user, like transcription: no credit debit.
+  // EU-only like every gemini-3.8-flash call; free to the user, no credit debit.
+  const request = sokoBotModelRequest({
+    role: "agent",
+    model: IMAGE_TABLE_MODEL,
+  });
   const result = await generateText({
-    model: aiGateway().languageModel(IMAGE_TABLE_MODEL),
+    ...request,
     telemetry: { functionId: "image-table" },
     providerOptions: {
-      gateway: { zeroDataRetention: true, disallowPromptTraining: true },
+      gateway: {
+        ...request.providerOptions.gateway,
+        zeroDataRetention: true,
+        disallowPromptTraining: true,
+      },
     },
     output: Output.object({ schema: tableSchema }),
     temperature: 0,
+    maxOutputTokens: MAX_OUTPUT_TOKENS,
     abortSignal: AbortSignal.timeout(TIMEOUT_MS),
     instructions: INSTRUCTIONS,
     messages: [
@@ -51,7 +62,7 @@ export async function readImageTable(
 /** Trimmed cells, no blank rows, every row as wide as the widest. */
 export function tidyRows(rows: string[][]): string[][] {
   const kept = rows
-    .slice(0, MAX_ROWS)
+    .slice(0, IMAGE_TABLE_MAX_ROWS)
     .map((row) => row.slice(0, MAX_COLUMNS).map((cell) => cell.trim()))
     .filter((row) => row.some(Boolean));
   const width = Math.max(0, ...kept.map((row) => row.length));

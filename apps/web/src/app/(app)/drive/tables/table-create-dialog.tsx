@@ -218,12 +218,9 @@ export function TableCreateDialog({
    * caller knows it: a workbook renamed without `.xlsx` is still Excel. An
    * `image` in Files is read by Core into rows, by its Drive `pathname`.
    */
-  sourceFile?: {
-    url: string;
-    name: string;
-    kind?: "csv" | "xlsx" | "image";
-    pathname?: string;
-  };
+  sourceFile?:
+    | { url: string; name: string; kind?: "csv" | "xlsx" }
+    | { url: string; name: string; kind: "image"; pathname: string };
   /** The trigger sits beside a chat attachment: quiet, and labelled on phones too. */
   attachment?: boolean;
 }) {
@@ -336,7 +333,8 @@ export function TableCreateDialog({
     }
   }
   const fileRead = useSourceFileRead();
-  const fromImage = sourceKind === "image";
+  const imagePath = sourceFile?.kind === "image" ? sourceFile.pathname : null;
+  const fromImage = imagePath !== null;
   /** The chosen sheet's data rows (its header aside) and columns, when it passes a limit. */
   const chosen = sheets[sheetIndex];
   const sheetCut = chosen?.truncated
@@ -359,9 +357,7 @@ export function TableCreateDialog({
     try {
       if (fromImage) {
         const rows = await fileRead
-          .read((signal) =>
-            readDriveImageTable(sourceFile.pathname ?? "", signal),
-          )
+          .read((signal) => readDriveImageTable(imagePath, signal))
           .catch((error: { status?: number; kind?: string | null }) => {
             throw new Error(
               error.kind === "no_table"

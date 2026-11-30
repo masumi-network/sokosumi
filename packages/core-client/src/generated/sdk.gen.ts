@@ -2655,7 +2655,7 @@ export const postDriveFilesTranscript = <ThrowOnError extends boolean = false>(o
 
 /**
  * Read the table or list in a Drive image (a photo or screenshot of a price list, menu, stock sheet or sign-up list) as rows of cells, column names first.
- * Images: image/jpeg, image/png, image/webp, up to 10485760 bytes. Saves nothing: check the rows, then create a Table with them.
+ * Images: image/jpeg, image/png, image/webp, up to 10485760 bytes. Reads up to 500 rows. Saves nothing: check the rows, then create a Table with them.
  * Access is reading the image. 422 `not_image` for other files, `no_table` when the image holds no table.
  */
 export const postDriveFilesImageTable = <ThrowOnError extends boolean = false>(options: Options<PostDriveFilesImageTableData, ThrowOnError>): RequestResult<PostDriveFilesImageTableResponses, PostDriveFilesImageTableErrors, ThrowOnError> => (options.client ?? client).post<PostDriveFilesImageTableResponses, PostDriveFilesImageTableErrors, ThrowOnError>({

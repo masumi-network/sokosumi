@@ -2,7 +2,7 @@ import { createRoute, z } from "@hono/zod-openapi";
 import { FileSourceKind, FileSourceScope } from "@sokosumi/database";
 import {
   isTableImage,
-  resolveUserUploadContentType,
+  sniffImageMimeFromBytes,
   TABLE_IMAGE_CONTENT_TYPES,
   TABLE_IMAGE_MAX_BYTES,
 } from "@sokosumi/utils";
@@ -26,7 +26,7 @@ import {
   type OpenAPIHonoWithAuth,
   withCoworkerContextHeaderParameters,
 } from "@/lib/hono";
-import { readImageTable } from "@/lib/image-table";
+import { IMAGE_TABLE_MAX_ROWS, readImageTable } from "@/lib/image-table";
 
 const MAX_MB = TABLE_IMAGE_MAX_BYTES / 1024 / 1024;
 
@@ -45,7 +45,7 @@ const route = withCoworkerContextHeaderParameters(
     path: "/image-table",
     description: [
       "Read the table or list in a Drive image (a photo or screenshot of a price list, menu, stock sheet or sign-up list) as rows of cells, column names first.",
-      `Images: ${TABLE_IMAGE_CONTENT_TYPES.join(", ")}, up to ${TABLE_IMAGE_MAX_BYTES} bytes. Saves nothing: check the rows, then create a Table with them.`,
+      `Images: ${TABLE_IMAGE_CONTENT_TYPES.join(", ")}, up to ${TABLE_IMAGE_MAX_BYTES} bytes. Reads up to ${IMAGE_TABLE_MAX_ROWS - 1} rows. Saves nothing: check the rows, then create a Table with them.`,
       "Access is reading the image. 422 `not_image` for other files, `no_table` when the image holds no table.",
     ].join("\n"),
     tags: ["Drive"],
@@ -117,11 +117,13 @@ export default function mount(app: OpenAPIHonoWithAuth) {
     const image = new Uint8Array(await new Response(read.stream).arrayBuffer());
     if (image.byteLength > TABLE_IMAGE_MAX_BYTES)
       throw payloadTooLarge(`Images up to ${MAX_MB} MB`);
-    const rows = await readImageTable(
-      image,
-      resolveUserUploadContentType(name, head.contentType ?? "") ??
-        "image/jpeg",
-    );
+    // The bytes decide: a HEIC or GIF renamed to .jpg is not sent.
+    const mediaType = sniffImageMimeFromBytes(image);
+    if (!mediaType || !TABLE_IMAGE_CONTENT_TYPES.includes(mediaType))
+      throw unprocessableEntity("Only JPEG, PNG and WebP images", {
+        kind: "not_image",
+      });
+    const rows = await readImageTable(image, mediaType);
     // A header alone is no table either.
     if (rows.length < 2)
       throw unprocessableEntity("No table was found in this image", {
