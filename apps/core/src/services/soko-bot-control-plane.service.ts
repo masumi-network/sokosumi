@@ -23,6 +23,7 @@ import {
   isSokoBotPreprodCapability,
   limitSokoBotWrites,
   type OwnerAuthorityStopRuleInput,
+  readsContextOnDemand,
   redactSokoBotSensitiveText,
   renderSokoBotMemory,
   SOKO_BOT_BOT_TO_BOT_CAPABILITIES,
@@ -33,6 +34,7 @@ import {
   type SokoBotRuntime,
   sanitizeSokoBotMemoryMarkdown,
   sokoBotContextPacketSchema,
+  sokoBotReadsXDms,
 } from "@sokosumi/soko-bot";
 import { CORE_API_ERROR_KINDS } from "@sokosumi/utils";
 import { waitUntil } from "@vercel/functions";
@@ -189,6 +191,7 @@ import type {
   SokoBotTurnStartResult,
   StartSokoBotTurnInput,
 } from "@/lib/soko-bot/turn-start";
+import { ownerPrivateRoom } from "@/lib/soko-bot/x-inbox";
 import {
   LIVE_CUSO_WHERE,
   ONBOARDING_TURN_PREFIX,
@@ -3388,6 +3391,8 @@ export class SokoBotControlPlane {
             turnCreatedAt: new Date(),
           })
         : null;
+    const onDemand =
+      version.profile !== "cmo" && readsContextOnDemand(version.skills);
     const context = await this.contextBuilder.build({
       networkScope,
       userId: input.userId,
@@ -3422,6 +3427,19 @@ export class SokoBotControlPlane {
         (askedByTeammate
           ? (input.background?.destinationRoomId ?? null)
           : null),
+      onDemand,
+      offered: capabilities,
+      xDms:
+        onDemand &&
+        isPersonalSokoBot(bot) &&
+        !askedByTeammate &&
+        !input.chat?.askedByBot &&
+        input.userId === bot.userId &&
+        sokoBotReadsXDms(version.skills) &&
+        (await ownerPrivateRoom(destinationRoom?.id ?? null, {
+          ownerId: bot.userId,
+          sokoBotId: bot.id,
+        })),
       referencedTaskIds: [
         ...new Set([
           ...classifierContext.namedTaskIds,

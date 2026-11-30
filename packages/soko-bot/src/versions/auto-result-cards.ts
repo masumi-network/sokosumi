@@ -5,6 +5,7 @@ import type { SokoBotVersion } from "./types.js";
 const RESULT_CARD_SKILL_IDS = new Set([
   "result-cards",
   "result-cards-messaging",
+  "result-cards-send-message",
   "chat-result-previews",
 ]);
 
@@ -23,6 +24,7 @@ export const AUTO_RESULT_CARDS_SKILL_USE_WHEN_OVERRIDES: Readonly<
 > = {
   "result-cards": AUTO_RESULT_CARDS_USE_WHEN,
   "result-cards-messaging": AUTO_RESULT_CARDS_USE_WHEN,
+  "result-cards-send-message": AUTO_RESULT_CARDS_USE_WHEN,
   "chat-result-previews": AUTO_RESULT_CARDS_USE_WHEN,
 };
 
@@ -63,6 +65,7 @@ export function applyAutoResultCardsSkill(
   if (RESULT_CARD_SKILL_IDS.has(skill.id)) {
     const usesSendMessage =
       skill.id === "result-cards-messaging" ||
+      skill.id === "result-cards-send-message" ||
       version.messaging === "send_message";
     return {
       ...skill,
