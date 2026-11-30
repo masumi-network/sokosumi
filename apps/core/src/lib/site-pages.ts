@@ -172,7 +172,7 @@ export function pickSitePages(
   const siteLang =
     siteFirst && LANGUAGE_PREFIX.test(siteFirst) ? siteFirst : null;
   const seen = new Set<string>([home]);
-  const unprefixed = new Set<string>();
+  let hasUnprefixed = false;
   const rawCandidates: {
     address: string;
     segments: string[];
@@ -198,18 +198,16 @@ export function pickSitePages(
       !robots.allows(new URL(address).pathname)
     )
       continue;
-    if (!isLang) unprefixed.add(`/${segments.join("/")}`.toLowerCase());
+    if (!isLang) hasUnprefixed = true;
     rawCandidates.push({
       address,
       segments,
       langPrefix: isLang ? first : null,
     });
   }
-  const candidates = rawCandidates.filter(({ segments, langPrefix }) => {
+  const candidates = rawCandidates.filter(({ langPrefix }) => {
     if (!langPrefix || langPrefix === siteLang) return true;
-    const stripped = `/${segments.slice(1).join("/")}`.toLowerCase();
-    if (stripped === "/") return unprefixed.size === 0;
-    return !unprefixed.has(stripped);
+    return !hasUnprefixed;
   });
   const perPart = new Map<string, number>();
   const picked = [home];

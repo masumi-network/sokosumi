@@ -579,8 +579,9 @@ describe("organizeCmoContext with tool highlights (cmo-v24)", () => {
   });
 
   it("keeps a compact brand:essentials fallback instead of dropping it on a tight chat turn", async () => {
-    const heavyBrain = {
-      ...sources().brandBrain,
+    const baseBrain = sources().brandBrain!;
+    const heavyBrain: BrandBrain = {
+      ...baseBrain,
       summary: `${"NMKR gives teams a clean minting API and hosted Studio checkout. ".repeat(12)}`,
       voice: {
         tone: "Direct, technical, plain-spoken",
@@ -617,11 +618,11 @@ describe("organizeCmoContext with tool highlights (cmo-v24)", () => {
       })),
       competitors: Array.from({ length: 10 }, (_, index) => ({
         name: `Rival ${index}`,
-        howWeDiffer: "Long competitive differentiation note. ".repeat(6),
+        note: "Long competitive differentiation note. ".repeat(6),
       })),
       voiceOfCustomer: Array.from({ length: 16 }, (_, index) => ({
         quote: `Customer quote ${index} about onboarding speed. `.repeat(5),
-        kind: "outcome",
+        kind: "outcome" as const,
         source: "G2",
       })),
     };
@@ -638,7 +639,7 @@ describe("organizeCmoContext with tool highlights (cmo-v24)", () => {
       );
     const context = await organizeCmoContext({
       sources: sources({
-        brandBrain: heavyBrain as unknown as CmoContextSources["brandBrain"],
+        brandBrain: heavyBrain,
       }),
       turn: chat(
         "Rewrite week 1 in our brand voice and mention our main offer.",
@@ -664,6 +665,54 @@ describe("organizeCmoContext with tool highlights (cmo-v24)", () => {
     });
     expect(Array.isArray(entry?.content.offers)).toBe(true);
     expect((entry?.content.offers as unknown[]).length).toBeGreaterThan(0);
+  });
+
+  it("reserves room for compact brand:essentials alongside an overflowing named calendar week", async () => {
+    const plan = bigPlan(180);
+    for (const entry of plan.calendar) {
+      entry.date = "2026-12-02";
+      entry.title =
+        "Detailed installation and delivery notes for the copper collection ".repeat(
+          2,
+        );
+    }
+    const data = sources({ strategy: plan });
+    const brain: BrandBrain = {
+      ...data.brandBrain!,
+      summary: "Clay studio ".repeat(30),
+      products: ["Copper"],
+      voice: { tone: "Warm and direct", do: [], dont: [], examples: [] },
+      offers: [{ name: "Copper mug", what: "Glazed mug", price: "$29" }],
+    };
+    const result = await organizeCmoContext({
+      sources: { ...data, brandBrain: brain },
+      turn: chat(
+        "Rewrite the week of December 2 in our voice with our product and offer.",
+      ),
+      now: NOW,
+      picker: async ({ topics }) =>
+        new Map(
+          Object.entries(topics).map(([key, title]) => [
+            key,
+            title.includes("Brand Brain's essentials") ? 1 : 0,
+          ]),
+        ),
+    });
+    const log = logOf(result);
+    expect(log.pickedBytes).toBeLessThanOrEqual(12 * 1_024);
+    expect(log.picked.some((pick) => pick.id.startsWith("calendar:"))).toBe(
+      true,
+    );
+    expect(
+      (
+        result.picked as { id: string; content: Record<string, unknown> }[]
+      ).find((item) => item.id === "brand:essentials")?.content,
+    ).toMatchObject({
+      summary: expect.any(String),
+      voice: { tone: "Warm and direct" },
+      products: ["Copper"],
+      offers: [{ name: "Copper mug" }],
+    });
   });
 
   it("asks Jev nothing new and names no tools without highlights", async () => {

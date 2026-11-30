@@ -500,6 +500,9 @@ function compactBrandEssentials(
     ...(compactVoice(essentials.voice, 0, 0)
       ? { voice: compactVoice(essentials.voice, 0, 0) }
       : {}),
+    ...(stringList(essentials.products, 3, 60)?.length
+      ? { products: stringList(essentials.products, 3, 60) }
+      : {}),
     ...(compactOffers(essentials.offers, 2, false)
       ? { offers: compactOffers(essentials.offers, 2, false) }
       : {}),
@@ -1125,12 +1128,39 @@ export async function organizeCmoContext(input: {
     jev,
     ...(change !== undefined ? { change } : {}),
   };
-  for (const pick of wanted) {
+  const brandPickIndex = wanted.findIndex(
+    (pick) => pick.id === "brand:essentials",
+  );
+  // Reserve room for at least the minimal brand:essentials fallback when it
+  // sits behind a large line-based item (such as a named calendar week).
+  const brandReserve = (() => {
+    if (brandPickIndex === -1) return 0;
+    const brandPick = wanted[brandPickIndex];
+    const brandItem = items.find(
+      (candidate) => candidate.id === "brand:essentials",
+    );
+    if (!brandPick || !brandItem?.short) return 0;
+    const why =
+      brandPick.why === "rule" ? "this kind of turn needs it" : brandPick.why;
+    const fullContent = brandItem.content();
+    const minimalContent = brandItem.short(0);
+    const needed =
+      bytes(fullContent) <= bytes(minimalContent)
+        ? fullContent
+        : minimalContent;
+    return Math.min(budget, bytes({ id: brandItem.id, why, content: needed }));
+  })();
+  for (let index = 0; index < wanted.length; index += 1) {
+    const pick = wanted[index]!;
     const item = items.find((candidate) => candidate.id === pick.id);
     if (!item) continue;
     const why = pick.why === "rule" ? "this kind of turn needs it" : pick.why;
+    const reserved = brandPickIndex > index ? brandReserve : 0;
     const room =
-      budget - log.pickedBytes - bytes({ id: item.id, why, content: null });
+      budget -
+      log.pickedBytes -
+      reserved -
+      bytes({ id: item.id, why, content: null });
     const shown = room > 0 ? render(item, room) : null;
     if (!shown) {
       log.dropped.push(item.id);

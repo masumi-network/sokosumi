@@ -165,17 +165,56 @@ export async function saveBrandBrain(
           questions,
         }
       : null;
+    const superseded = new Set(before?.supersededQuestionIds ?? []);
+    if (options.by !== "cuso") {
+      for (const question of questions) {
+        if (!question.answer) continue;
+        const sentSection = incoming[question.section];
+        if (!sentSection) continue;
+        const prevSection = stored.profile[question.section];
+        const nextSection = profile[question.section];
+        const edited =
+          sentSection.answer !== prevSection?.answer ||
+          (sentSection.findings.length > 0 &&
+            sectionFindingsChanged(
+              prevSection?.findings,
+              nextSection?.findings ?? [],
+            ));
+        if (!edited) continue;
+        const point = answerFinding(question)?.point?.trim();
+        if (!point) continue;
+        const nextPoints = new Set(
+          (nextSection?.findings ?? []).map((finding) => finding.point.trim()),
+        );
+        if (!nextPoints.has(point)) superseded.add(question.id);
+      }
+    }
+    const questionIds = new Set(questions.map((question) => question.id));
+    const supersededQuestionIds = [...superseded].filter((id) =>
+      questionIds.has(id),
+    );
     // Whose words the promise is: a member's rewrite marks it theirs, and
     // Cuso writing it again makes it his.
     const rewritten = promiseOf(merged) !== promiseOf(before);
     const promiseByOwner = rewritten
       ? options.by !== "cuso"
       : before?.promiseByOwner === true;
-    const { promiseByOwner: _sent, ...rest } = (merged ?? {}) as {
+    const {
+      promiseByOwner: _sent,
+      supersededQuestionIds: _sentSuperseded,
+      ...rest
+    } = (merged ?? {}) as {
       promiseByOwner?: boolean;
+      supersededQuestionIds?: string[];
     };
     const essentials = merged
-      ? { ...rest, ...(promiseByOwner ? { promiseByOwner } : {}) }
+      ? {
+          ...rest,
+          ...(promiseByOwner ? { promiseByOwner } : {}),
+          ...(supersededQuestionIds.length > 0
+            ? { supersededQuestionIds }
+            : {}),
+        }
       : null;
     const body = jsonInput(
       essentials ? { ...essentials, profile } : { profile },
@@ -235,6 +274,17 @@ export async function saveStudioBrandCopy(
     });
     return updatedAt.toISOString();
   });
+}
+
+function sectionFindingsChanged(
+  before: readonly CmoBrandFinding[] | undefined,
+  after: readonly CmoBrandFinding[],
+): boolean {
+  const prev = before ?? [];
+  if (prev.length !== after.length) return true;
+  return prev.some(
+    (finding, index) => finding.point.trim() !== after[index]?.point.trim(),
+  );
 }
 
 /**
@@ -487,11 +537,19 @@ export async function answerBrandBrainQuestion(
       ...brain.profile,
       ...(updatedSection ? { [question.section]: updatedSection } : {}),
     };
+    const { supersededQuestionIds: prevSuperseded, ...brainWithoutSuperseded } =
+      brain;
+    const supersededQuestionIds = (prevSuperseded ?? []).filter(
+      (id) => id !== question.id,
+    );
     await tx.brandBrain.update({
       where: { projectId },
       data: {
         body: jsonInput({
-          ...brain,
+          ...brainWithoutSuperseded,
+          ...(supersededQuestionIds.length > 0
+            ? { supersededQuestionIds }
+            : {}),
           profile,
           questions: brain.questions.map((candidate) =>
             candidate.id === question.id ? answered : candidate,
@@ -582,10 +640,13 @@ export function compactBrandBrain(
   brain: BrandBrain | null,
 ): Record<string, unknown> | null {
   if (!brain) return null;
+  const superseded = new Set(
+    (brain as StoredBrandBrainBody).supersededQuestionIds ?? [],
+  );
   const answeredPoints = new Set<string>();
   const answeredBySection = new Map<CmoBrandSectionKey, string[]>();
   for (const question of brain.questions ?? []) {
-    if (!question.answer) continue;
+    if (!question.answer || superseded.has(question.id)) continue;
     const point = answerFinding(question)?.point?.trim();
     if (!point) continue;
     answeredPoints.add(point);
@@ -621,7 +682,8 @@ export function compactBrandBrain(
         let added = 0;
         for (const finding of findings) {
           if (added >= MAX_KEY_FINDING_POINTS) break;
-          if (finding.evidence === "inference") continue;
+          if (finding.evidence !== "fact" || finding.confidence === "low")
+            continue;
           const point = finding.point?.trim();
           if (!point || facts.includes(point)) continue;
           facts.push(point);
@@ -654,7 +716,10 @@ export function compactBrandBrain(
     (question) => !question.answer,
   );
   // Core's own marks stay out: Cuso reads what he and the owner wrote.
-  const { promiseByOwner: _owner, ...essentials } =
-    brain as StoredBrandBrainBody;
+  const {
+    promiseByOwner: _owner,
+    supersededQuestionIds: _superseded,
+    ...essentials
+  } = brain as StoredBrandBrainBody;
   return { ...essentials, profile, questions };
 }

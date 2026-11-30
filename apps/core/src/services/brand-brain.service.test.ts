@@ -20,6 +20,7 @@ import {
   answerBrandBrainQuestion,
   brandBrainCorrections,
   compactBrandBrain,
+  parseBrandBrain,
   requestBrandBrainFix,
   saveBrandBrain,
   saveStudioBrandCopy,
@@ -1133,5 +1134,130 @@ describe("compactBrandBrain", () => {
     expect(packet.profile.positioning?.facts).toEqual([
       "Reliability matters just as much.",
     ]);
+  });
+
+  it("excludes unverified claims and low-confidence guesses from the four verified key-section slots", () => {
+    const packet = compactBrandBrain({
+      ...baseBrain,
+      profile: {
+        pricing: {
+          answer: "Pricing",
+          findings: [
+            {
+              point: "Company claims an 80% saving",
+              evidence: "claim",
+              confidence: "low",
+            },
+            {
+              point: "Company claims instant onboarding",
+              evidence: "claim",
+              confidence: "high",
+              sourceUrl: "https://example.org/pricing",
+            },
+            {
+              point: "Low-confidence pricing note",
+              evidence: "fact",
+              confidence: "low",
+              sourceUrl: "https://example.org/pricing",
+            },
+            {
+              point: "Verified 1",
+              evidence: "fact",
+              confidence: "high",
+              sourceUrl: "https://example.org/pricing",
+            },
+            {
+              point: "Verified 2",
+              evidence: "fact",
+              confidence: "medium",
+              sourceUrl: "https://example.org/pricing",
+            },
+            {
+              point: "Verified 3",
+              evidence: "fact",
+              confidence: "high",
+              sourceUrl: "https://example.org/pricing",
+            },
+            {
+              point: "Verified 4",
+              evidence: "fact",
+              confidence: "high",
+              sourceUrl: "https://example.org/pricing",
+            },
+          ],
+          openQuestions: [],
+        },
+      },
+    } as Parameters<typeof compactBrandBrain>[0]);
+    expect(packet?.profile).toMatchObject({
+      pricing: {
+        facts: ["Verified 1", "Verified 2", "Verified 3", "Verified 4"],
+      },
+    });
+  });
+
+  it("does not restore a superseded answered question after a later owner section edit", async () => {
+    const fact = (point: string) => ({
+      point,
+      evidence: "fact" as const,
+      confidence: "high" as const,
+    });
+    const pricing = {
+      answer: "Starter costs $29",
+      findings: [fact("Starter costs $29")],
+      openQuestions: [],
+    };
+    const stored = {
+      ...baseBrain,
+      questions: [
+        {
+          id: "q1",
+          question: "Does Starter cost $29?",
+          section: "pricing" as const,
+          statement: "Starter costs $29",
+          answer: "yes" as const,
+        },
+      ],
+      profile: { pricing },
+    };
+    brainFindUnique.mockResolvedValue({ body: stored, updatedAt: new Date() });
+
+    await saveBrandBrain(PROJECT_ID, {
+      sections: {
+        pricing: {
+          ...pricing,
+          answer: "Starter costs $39",
+          findings: [fact("Starter costs $39")],
+        },
+      },
+    });
+
+    const saved = brainUpsert.mock.lastCall?.[0].update.body;
+    expect(
+      saved.profile.pricing.findings.map((f: { point: string }) => f.point),
+    ).toEqual(["Starter costs $39"]);
+    const roundTripped = parseBrandBrain(saved);
+    const packet = compactBrandBrain(roundTripped);
+    expect(packet).not.toHaveProperty("supersededQuestionIds");
+    expect(packet?.profile).toMatchObject({
+      pricing: { facts: ["Starter costs $39"] },
+    });
+
+    // Re-answering the question clears the superseded mark so the fresh answer applies.
+    brainFindUnique.mockResolvedValue({ body: saved, updatedAt: new Date() });
+    await answerBrandBrainQuestion(PROJECT_ID, {
+      questionId: "q1",
+      answer: "no",
+      note: "Starter now costs $49",
+    });
+    const reAnswered = brainUpdate.mock.lastCall?.[0].data.body;
+    expect(reAnswered).not.toHaveProperty("supersededQuestionIds");
+    expect(
+      compactBrandBrain(parseBrandBrain(reAnswered))?.profile,
+    ).toMatchObject({
+      pricing: {
+        facts: ["Starter now costs $49", "Starter costs $39"],
+      },
+    });
   });
 });

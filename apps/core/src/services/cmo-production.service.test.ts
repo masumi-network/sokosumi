@@ -734,6 +734,43 @@ describe("advanceCmoProduction", () => {
     turnCount.mockResolvedValue(0);
   });
 
+  it("does not promote a customer complaint in the production brief after a negative cmoPraiseOnly verdict", async () => {
+    const point = "The handoff was delayed by three full weeks.";
+    const verdict = await cmoPraiseOnly(
+      [point],
+      async () =>
+        ({
+          answers: new Map([["p0", { type: "boolean", probability: 0 }]]),
+          costUsd: 0,
+        }) as never,
+    );
+    expect(verdict.points).toEqual([]);
+    const setup = cuso([post({ id: "post-a" })]);
+    botFindUnique.mockResolvedValue({ versionId: "cmo-v23" });
+    getBrandBrain.mockResolvedValueOnce({
+      body: {
+        summary: "Independent studio",
+        voice: { tone: "Plain", do: [], dont: [], examples: [] },
+        audience: [],
+        products: [],
+        competitors: [],
+        channels: [],
+        questions: [],
+        profile: {
+          customers: {
+            answer: "Delivery history",
+            findings: [{ point, evidence: "fact", confidence: "high" }],
+            openQuestions: [],
+          },
+        },
+      },
+    });
+    await advanceCmoProduction(setup, NOW);
+    const message = startTurn.mock.calls[0]?.[0].message;
+    expect(message).toBeTypeOf("string");
+    expect(message).not.toContain(point);
+  });
+
   it("waits until the plan is approved and paid for", async () => {
     isCmoSubscribed.mockResolvedValue(false);
     const result = await advanceCmoProduction(cuso([post({})]), NOW);

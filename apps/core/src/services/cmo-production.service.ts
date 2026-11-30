@@ -85,6 +85,7 @@ import {
   withSocialPostCalendar,
 } from "@/services/marketing-strategy.service";
 import { referenceLibraryAvailable } from "@/services/reference-library.service";
+import { recordSokoBotCheckUsage } from "@/services/soko-bot-billing.service";
 
 /**
  * After the owner approves the strategy and pays, Cuso makes the whole month
@@ -1137,6 +1138,14 @@ export async function advanceCmoProduction(
   const runId = `${approvalRunPrefix(cuso.sokoBotId, approvedAt)}${attempt}:`;
   // A run's end and the sync both move production on. NMKR's test copy,
   // 2026-11-21: both read "starting" and each started attempt 3.
+  const brain = parseBrandBrain((await getBrandBrain(cuso.projectId))?.body);
+  const praise = await cmoPraiseOnly(cmoProofPoints(brain));
+  if (praise.costUsd > 0)
+    await recordSokoBotCheckUsage({
+      sokoBotId: cuso.sokoBotId,
+      key: `cmo-production-proof:${runId}`,
+      costUsd: praise.costUsd,
+    }).catch(() => undefined);
   const message = cmoProductionMessage({
     businessName: cuso.businessName,
     strategy,
@@ -1144,9 +1153,7 @@ export async function advanceCmoProduction(
     connected,
     attempt,
     topUp: runs.some((run) => run.status === "COMPLETED"),
-    proof: cmoProofPoints(
-      parseBrandBrain((await getBrandBrain(cuso.projectId))?.body),
-    ),
+    proof: praise.points,
     failedMedia,
     styles: referenceLibraryAvailable(),
     coreWrites: await cmoCoreWritesMonth(cuso.sokoBotId),

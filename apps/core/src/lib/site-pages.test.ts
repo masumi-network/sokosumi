@@ -152,10 +152,18 @@ describe("pickSitePages", () => {
     expect(
       pickSitePages("https://acme.io", [
         "https://acme.io/pricing",
+        "https://acme.io/about",
         "https://acme.io/de",
         "https://acme.io/de/pricing",
+        "https://acme.io/de/preise",
+        "https://acme.io/de/ueber-uns",
         "https://acme.io/en/pricing",
+        "https://acme.io/en/about-us",
       ]),
-    ).toEqual(["https://acme.io/", "https://acme.io/pricing"]);
+    ).toEqual([
+      "https://acme.io/",
+      "https://acme.io/pricing",
+      "https://acme.io/about",
+    ]);
   });
 });
