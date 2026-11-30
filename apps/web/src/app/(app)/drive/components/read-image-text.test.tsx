@@ -64,6 +64,21 @@ describe("ReadImageText", () => {
     expect(screen.getByRole("button", { name: "make" })).toBeTruthy();
   });
 
+  it("hides on an image stored without a readable extension", () => {
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <ReadImageText
+          pathname="drive/users/u/Scans/receipt"
+          name="receipt"
+          mimeType="image/jpeg"
+          sizeBytes={1024}
+          store={{ scope: "me" }}
+        />
+      </QueryClientProvider>,
+    );
+    expect(screen.queryByRole("button")).toBeNull();
+  });
+
   it("saves the text and opens the new file", async () => {
     mocks.transcribe.mockResolvedValueOnce({
       id: "f_1",

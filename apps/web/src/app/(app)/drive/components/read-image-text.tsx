@@ -51,7 +51,11 @@ export function ReadImageText({
   const router = useRouter();
   const queryClient = useQueryClient();
   const [pending, setPending] = useState(false);
-  if (!isReadableImage(mimeType, name)) return null;
+  // Core names the text file and picks the reader from the stored file
+  // name, so an image stored without a readable extension is not offered.
+  const storedName = pathname.slice(pathname.lastIndexOf("/") + 1);
+  if (!isReadableImage(mimeType, name) || !isReadableImage(null, storedName))
+    return null;
   const label = pending ? t("pending") : t("make");
 
   async function handleClick() {
