@@ -80,6 +80,10 @@ import {
 import { seoRankPoints } from "./project-seo-rank-points";
 import { backfillSeoRankPoints } from "./project-seo-rank-points-backfill";
 import { loadSeoRankPoints } from "./project-seo-rank-sources";
+import {
+  loadSeoRunDiffBaselines,
+  SEO_RUN_DIFF_BASELINES,
+} from "./project-seo-run-diff-baselines";
 import { saveProjectSeoBrandTerms } from "./project-seo-settings.service";
 import { acknowledgeSeoReview } from "./seo-action-reviews";
 import { getSeoBrief } from "./seo-audit-brief.service";
@@ -3181,6 +3185,36 @@ describe.skipIf(!enabled)(
           },
         }),
       ).rejects.toMatchObject({ status: 404 });
+    });
+
+    it("retains the previous Light read past the custom check history limit", async () => {
+      const page = await addProjectSeoPage(actor, {
+        url: "https://example.test/light-history",
+        relationship: "primary",
+      });
+      const base = parsePublicSeoArtifact({
+        ...focusedReport(),
+        kind: "audit_lite",
+      });
+      const put = (time: number, light: boolean) =>
+        storeResult(
+          page.id,
+          {
+            ...base,
+            observedAt: new Date(Date.UTC(2026, 10, 1, time)).toISOString(),
+            ...(light && { lightAudit: true as const }),
+          },
+          { points: false },
+        );
+      const first = await put(0, true);
+      for (let i = 1; i <= SEO_RUN_DIFF_BASELINES; i++) await put(i, false);
+      const recent = await put(SEO_RUN_DIFF_BASELINES + 1, true);
+      const rows = await loadSeoRunDiffBaselines(
+        { projectId, pageIds: { has: page.id } },
+        [recent],
+        1,
+      );
+      expect(rows.some((row) => row.id === first.id)).toBe(true);
     });
 
     it("keeps old rankings reads in the position history past the bounded result list", async () => {

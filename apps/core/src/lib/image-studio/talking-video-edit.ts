@@ -3,6 +3,8 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 
 import {
+  isNeutral,
+  normalizeHex,
   SHORT_VIDEO_TEXT_FORMATS,
   type ShortVideoFormat,
   type VideoShape,
@@ -507,6 +509,38 @@ const WHITE = "&H00FFFFFF";
 const INK = "&H00101010";
 /** ASS colours are blue-green-red: this is yellow. */
 const SPOKEN = "&H0000E6FF";
+/** Relative luminance of `INK` (#101010), for WCAG contrast checks. */
+const INK_LUMINANCE = 0.005181516702;
+const MIN_ACCENT_CONTRAST = 4.5;
+
+function relativeLuminance(hex: string): number {
+  const channel = (at: number) => {
+    const srgb = Number.parseInt(hex.slice(at, at + 2), 16) / 255;
+    return srgb <= 0.03928 ? srgb / 12.92 : ((srgb + 0.055) / 1.055) ** 2.4;
+  };
+  return 0.2126 * channel(1) + 0.7152 * channel(3) + 0.0722 * channel(5);
+}
+
+/**
+ * Picks the brand's first non-neutral colour with high WCAG contrast (>= 4.5)
+ * against the dark caption outline/box (`#101010`), formatted as ASS
+ * `&H00BBGGRR`. Returns null when none qualifies so captions keep yellow.
+ */
+export function talkingVideoCaptionAccent(
+  colors: readonly string[],
+): string | null {
+  for (const raw of colors) {
+    const hex = normalizeHex(raw);
+    if (!hex || isNeutral(hex)) continue;
+    const contrast = (relativeLuminance(hex) + 0.05) / (INK_LUMINANCE + 0.05);
+    if (contrast < MIN_ACCENT_CONTRAST) continue;
+    const r = hex.slice(1, 3);
+    const g = hex.slice(3, 5);
+    const b = hex.slice(5, 7);
+    return `&H00${b}${g}${r}`.toUpperCase();
+  }
+  return null;
+}
 
 /**
  * The captions and the hook line as an ASS subtitle file. Captions sit just
@@ -519,7 +553,10 @@ export function talkingVideoSubtitles(
   /** The line under the logo on the end card, and whether the card is dark. */
   endCard: { text: string; dark: boolean } | null = null,
   layout: VideoLayout = VIDEO_LAYOUTS["9:16"],
+  /** Spoken-word accent in ASS `&H00BBGGRR` format; defaults to yellow. */
+  accentColour: string | null = null,
 ): string {
+  const spoken = accentColour ?? SPOKEN;
   const { frame, text: sizes } = layout;
   const { left, right, top, bottom } = layout.safe;
   const sideMargin = Math.max(left, frame.width - right);
@@ -560,7 +597,7 @@ export function talkingVideoSubtitles(
         .map(assText)
         .map((word, index) =>
           index === caption.active
-            ? `{\\c${SPOKEN}&}${word}{\\c${WHITE}&}`
+            ? `{\\c${spoken}&}${word}{\\c${WHITE}&}`
             : word,
         )
         .join(" ");
@@ -608,7 +645,7 @@ export function talkingVideoSubtitles(
     }),
     style("Number", {
       size: sizes.number,
-      colour: SPOKEN,
+      colour: spoken,
       outlineColour: INK,
       borderStyle: 1,
       outline: 10,
@@ -898,6 +935,8 @@ interface EditExtras {
   music?: Uint8Array;
   /** Designed stills over the cut (`renderVideoCards`), in the shape's frame. */
   cards?: { png: Uint8Array; start: number; end: number }[];
+  /** Brand accent for spoken-word captions (`&H00BBGGRR`), else yellow. */
+  accentColour?: string;
 }
 
 export interface TalkingVideoEditInput extends EditExtras {
@@ -972,7 +1011,13 @@ async function renderEdit(
     await Promise.all([
       writeFile(
         path.join(dir, "captions.ass"),
-        talkingVideoSubtitles(plan, hookLine, sources.endCard ?? null, layout),
+        talkingVideoSubtitles(
+          plan,
+          hookLine,
+          sources.endCard ?? null,
+          layout,
+          sources.accentColour ?? null,
+        ),
       ),
       ...named.flatMap(([name, bytes]) =>
         name && bytes ? [writeFile(path.join(dir, name), bytes)] : [],

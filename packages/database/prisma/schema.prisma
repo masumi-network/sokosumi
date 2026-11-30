@@ -564,6 +564,7 @@ model Project {
   events           ProjectEvent[]
   stars            ProjectStar[]
   hides            ProjectHide[]
+  publicShare      PublicShare?
 
   socialConnections       ProjectSocialConnection[]
   socialPosts             SocialPost[]
@@ -2119,6 +2120,7 @@ enum TaskFileOrigin {
   TASK_OUTPUT
 }
 
+/// SQL-only check `jobShare_single_target_check`: exactly one of jobId, taskId and projectId is set.
 model PublicShare {
   id        String   @id @default(uuid(7))
   createdAt DateTime @default(now())
@@ -2129,6 +2131,10 @@ model PublicShare {
 
   taskId String? @unique
   task   Task?   @relation(fields: [taskId], references: [id], onDelete: Cascade)
+
+  /// A Project's client progress link: names, statuses and due dates of its public Tasks only.
+  projectId String?  @unique @db.Uuid
+  project   Project? @relation(fields: [projectId], references: [id], onDelete: Cascade)
 
   // Security & Access
   token String @unique

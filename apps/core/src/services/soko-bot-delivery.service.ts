@@ -7,7 +7,10 @@ import {
 } from "@sokosumi/soko-bot";
 import { taskNotificationHref } from "@sokosumi/utils";
 import { z } from "zod";
-import { RESULT_SNAPSHOTS_KEY } from "@/helpers/chat-result-metadata";
+import {
+  preprodTag,
+  RESULT_SNAPSHOTS_KEY,
+} from "@/helpers/chat-result-metadata";
 import { invalidateChatRoomMessageReaders } from "@/helpers/chat-room-message-created-effects";
 import { seoTaskResultHint } from "@/helpers/seo-task-notification";
 import { writableAssistantRoomWhere } from "@/helpers/shared-soko-bot-room";
@@ -25,7 +28,9 @@ import { sokoBotActingUserId } from "@/lib/soko-bot/acting-user";
 import { backgroundFailureText } from "@/lib/soko-bot/background-failure";
 import { sanitizePersistedValue } from "@/lib/soko-bot/persisted-value";
 import { TASK_SUMMARY_CLIENT_TURN_PREFIX } from "@/lib/soko-bot/system-routes";
+import { parseBrandBrain } from "@/services/brand-brain.service";
 import { collectTurnResultSnapshots } from "@/services/chat-result-preview.service";
+import { ONBOARDING_TURN_PREFIX } from "@/services/cmo-cuso.service";
 import { STRATEGY_TURN_PREFIX } from "@/services/marketing-strategy.service";
 import { persistSokoBotChatTurn } from "./soko-bot-chat.service";
 import { deliverSokoBotEffect } from "./soko-bot-effect-outbox.service";
@@ -65,6 +70,23 @@ function fillsChatPlaceholder(turn: {
   return turn.source === "CHAT" && !turn.parentTurnId;
 }
 
+async function hasCompleteBrandBrain(
+  tx: Prisma.TransactionClient,
+  sokoBotId: string,
+): Promise<boolean> {
+  const bot = await tx.sokoBot.findFirst({
+    where: { id: sokoBotId },
+    select: {
+      project: {
+        select: {
+          brandBrain: { select: { body: true } },
+        },
+      },
+    },
+  } satisfies Prisma.SokoBotFindFirstArgs);
+  return parseBrandBrain(bot?.project?.brandBrain?.body) !== null;
+}
+
 /** Called inside the settlement transaction; no historical turn backfill. */
 export async function enqueueSokoBotDelivery(
   tx: Prisma.TransactionClient,
@@ -81,11 +103,26 @@ export async function enqueueSokoBotDelivery(
   // A background run reports wherever it ends, failure included: the owner
   // was told it would.
   const background = Boolean(turn.parentTurnId);
+  const onboarding = Boolean(
+    turn.clientTurnId?.startsWith(ONBOARDING_TURN_PREFIX),
+  );
+  // Suppress foreground onboarding delivery only once a complete Brand Brain
+  // exists: if research finishes without one to ask a clarifying question,
+  // SiteStep reads that question from the room's messages.
+  const suppressForegroundOnboarding =
+    !background &&
+    onboarding &&
+    turn.status === "COMPLETED" &&
+    !(turn.source === "CHAT" && !isChat) &&
+    (await hasCompleteBrandBrain(tx, turn.sokoBotId));
   // A stopped run stays quiet: whoever stopped it already said so, and the
   // note arrived an hour later when the cancellation finally settled.
   // A Cuso's month is one progress card in CMO; a production run's answer
   // (receipts, "timed out") is not for the owner. Nor is a strategy turn's:
   // a first round read as the finished plan, so Core says once when it is.
+  // Nor is an onboarding research turn's once the Brand Brain is saved: CMO
+  // onboarding shows the Brand Brain and progress directly instead of posting
+  // a raw summary to chat.
   const reason = background
     ? !turn.destinationRoomId
       ? "NO_DESTINATION"
@@ -93,18 +130,22 @@ export async function enqueueSokoBotDelivery(
         ? "CANCELLED"
         : turn.clientTurnId?.startsWith(CMO_PRODUCTION_TURN_PREFIX)
           ? "CMO_PRODUCTION"
-          : null
+          : onboarding
+            ? "CMO_ONBOARDING"
+            : null
     : turn.source === "CHAT" && !isChat
       ? "ASSISTANT_PAGE"
       : turn.clientTurnId?.startsWith(STRATEGY_TURN_PREFIX)
         ? "CMO_STRATEGY"
-        : !turn.destinationRoomId
-          ? "NO_DESTINATION"
-          : silent
-            ? "SILENT"
-            : !isChat && turn.status !== "COMPLETED"
-              ? turn.status
-              : null;
+        : suppressForegroundOnboarding
+          ? "CMO_ONBOARDING"
+          : !turn.destinationRoomId
+            ? "NO_DESTINATION"
+            : silent
+              ? "SILENT"
+              : !isChat && turn.status !== "COMPLETED"
+                ? turn.status
+                : null;
   await tx.sokoBotDelivery.upsert({
     where: {
       turnId_destinationKind_destinationId_purpose: {
@@ -456,6 +497,7 @@ export async function deliverSokoBotDelivery(id: string): Promise<boolean> {
                 : {}),
               soko_bot: {
                 turn_id: turn.id,
+                ...preprodTag(turn),
                 source: turn.source,
                 ...(turn.backgroundTitle
                   ? { background_run_title: turn.backgroundTitle }

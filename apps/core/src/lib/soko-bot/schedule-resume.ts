@@ -24,17 +24,8 @@ export type ScheduledTurnProvenance = Pick<
   "network" | "expectedPreprodGeneration"
 >;
 
-/**
- * Slice 30-3 opens fresh Preprod turns. Until then the schedule and Job event
- * pickups leave Preprod work waiting, so it takes no place in a tick.
- */
-export function freshPreprodTurnsDeferred(): boolean {
-  return true;
-}
-
 export async function scheduleTurnProvenance(
   schedule: ScheduleSource,
-  deferFreshPreprodTurn = false,
 ): Promise<ScheduledTurnProvenance> {
   if (schedule.jobId == null) {
     return { network: createNetworkScope("mainnet").network };
@@ -48,11 +39,6 @@ export async function scheduleTurnProvenance(
     select: { id: true },
   });
   if (!job) throw staleScheduleNetwork();
-  // Slice 30-3 opens fresh Preprod turns. Until then leave their occurrences due.
-  if (deferFreshPreprodTurn && freshPreprodTurnsDeferred())
-    throw new DetachedNetworkRefusal(
-      CORE_API_ERROR_KINDS.PREPROD_CONTROL_UNAVAILABLE,
-    );
   return {
     network: scope.network,
     expectedPreprodGeneration: schedule.preprodGeneration,

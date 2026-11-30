@@ -89,7 +89,7 @@ export function HistorySokoBotGroup({
           />
           <span
             className={cn(
-              "text-muted-foreground whitespace-nowrap tabular-nums sm:text-right",
+              "text-foreground text-sm whitespace-nowrap tabular-nums sm:text-right",
               showOwner
                 ? "sm:col-start-5 sm:row-start-1"
                 : "sm:col-start-4 sm:row-start-1",

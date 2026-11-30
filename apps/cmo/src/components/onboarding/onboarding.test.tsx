@@ -548,16 +548,16 @@ describe("Brand", () => {
           colors: ["a", "b", "c", "d", "e", "f"].map((d) => `#${d.repeat(6)}`),
           fonts: [],
           siteName: "Acme",
-          designMdUrl: null,
+          designMdUrl: "https://acme.io/DESIGN.md",
           images: [],
         },
       }),
     );
-    expect(html).toContain("Your site");
-    expect(html).toContain("acme.io homepage");
-    expect(html).toContain("acme.io on a phone");
-    // The pages Cuso read and what he cut from them, under one fold.
+    // Keep the 7 Brand Brain rows above the fold without a giant hero screenshot card.
+    expect(html).not.toContain("ob-sitecard");
+    // The pages Cuso read and what he cut from them stay accessible under one fold.
     expect(html).toContain("What I found on your site");
+    expect(html).toContain('alt="Home page"');
     expect(html).toContain('alt="Your logo"');
     expect(html).toContain('alt="Your mark"');
     expect(html).not.toContain("on a dark background");
@@ -565,13 +565,34 @@ describe("Brand", () => {
     expect(html).toContain(
       "Pricing on the Pricing page: Plans for every launch",
     );
-    // The colours show once, in "Your look", not again under the site.
+    // The colours show once, in "Your look", not again under the site, and never leak DESIGN.md.
     expect(html).not.toContain("ob-swatches");
-    const site = html.slice(html.indexOf(">Your site<"));
-    // The site card ends where the next card starts.
-    expect(site.slice(0, site.indexOf('class="card'))).not.toContain("#aaaaaa");
+    expect(html).not.toContain("Open DESIGN.md");
     expect(html).toContain("#aaaaaa");
-    expect(render(draft())).not.toContain("Your site");
+  });
+
+  it("marks a tile with a pending fix using ob-tile-pending so CSS never hides it, and hides plain source lines", () => {
+    const html = render(
+      draft({
+        brandBrain: {
+          ...brain,
+          profile: {
+            customers: {
+              answer: "Enterprise ops teams",
+              fix: {
+                note: "We sell to indie studios",
+                at: "2026-10-05T10:00:00Z",
+                fixed: false,
+              },
+            },
+          },
+        },
+      }),
+    );
+    expect(html).toContain(
+      'class="ob-tile-source ob-tile-pending">Your fix is waiting for Cuso</span>',
+    );
+    expect(html).toContain('class="ob-tile-source">Source:');
   });
 
   it("leaves out a voice Cuso could not read, and names the font as a font", () => {
@@ -668,7 +689,11 @@ describe("Plan", () => {
     expect(html).toContain("Writing your strategy");
     expect(html).toContain("This takes a few minutes.");
     expect(html).toContain(" so far");
-    expect(html).toContain("Your channels");
+    expect(html).toContain("Reviewing your channels");
+    expect(html).toContain("Mapping your positioning and topics");
+    expect(html).toContain("Writing your posts");
+    expect(html).not.toContain("Planning four weeks, day by day");
+    expect(html).toContain("Checking the strategy against your brand");
     expect(html).toContain("Choosing your idea, channels and pillars");
     expect(html).not.toContain("Approve strategy");
   });
@@ -685,7 +710,7 @@ describe("Plan", () => {
       }),
       "planning",
     );
-    expect(html).toContain("Your channels");
+    expect(html).toContain("Reviewing your channels");
     expect(html).not.toContain("save_strategy");
     expect(html).not.toContain("working-why");
   });
@@ -848,6 +873,34 @@ describe("Plan", () => {
       expect(html).toContain(tab);
     }
     expect(html).toContain('role="tablist"');
+  });
+
+  it("hides the Your month tab completely when the strategy holds only example posts", () => {
+    const examples = plan(
+      draft({
+        strategy: {
+          ...strategy,
+          monthWriter: { state: "examples", attempts: 0 },
+        },
+      }),
+    );
+    expect(examples).toContain("Your funnel");
+    expect(examples).toContain("How we know it works");
+    expect(examples).not.toContain("Your month");
+    expect(examples).not.toContain("ob-tab-month");
+    expect(examples).toContain("Where it shows up");
+
+    // Once Core has written the full month, Your month returns.
+    const written = plan(
+      draft({
+        strategy: {
+          ...strategy,
+          monthWriter: { state: "written", attempts: 1 },
+        },
+      }),
+    );
+    expect(written).toContain("Your month");
+    expect(written).toContain("ob-tab-month");
   });
 
   it("tells a viewer who cannot approve who does, and hides Approve", () => {
@@ -1092,13 +1145,15 @@ describe("Launch", () => {
     expect(html).not.toMatch(/Newsletter, \+/);
   });
 
-  it("launches once one of the plan's networks is connected", () => {
+  it("launches once one of the plan's networks is connected, with a skip hatch while waiting", () => {
     const before = render(approved());
     expect(before).toContain("Connect LinkedIn or X to launch.");
+    expect(before).toContain("Skip for now, I&#x27;ll connect inside");
     expect(launchOff(before)).toBe(true);
 
     const after = render(approved({ channels: [active("x")] }));
     expect(after).not.toContain("to launch.");
+    expect(after).not.toContain("Skip for now");
     expect(after).toContain("only does what your approved strategy says");
     expect(after).toContain("@acme");
     expect(launchOff(after)).toBe(false);
@@ -1158,6 +1213,14 @@ describe("plan tab keyboard", () => {
     expect(planTabAfterKey({ key: "Home" }, 2)).toBe(0);
     expect(planTabAfterKey({ key: "End" }, 0)).toBe(2);
     expect(planTabAfterKey({ key: "Enter" }, 0)).toBeNull();
+  });
+
+  it("wraps cleanly across two tabs when Your month is hidden", () => {
+    expect(planTabAfterKey({ key: "ArrowRight" }, 0, 2)).toBe(1);
+    expect(planTabAfterKey({ key: "ArrowRight" }, 1, 2)).toBe(0);
+    expect(planTabAfterKey({ key: "ArrowLeft" }, 0, 2)).toBe(1);
+    expect(planTabAfterKey({ key: "Home" }, 1, 2)).toBe(0);
+    expect(planTabAfterKey({ key: "End" }, 0, 2)).toBe(1);
   });
 });
 

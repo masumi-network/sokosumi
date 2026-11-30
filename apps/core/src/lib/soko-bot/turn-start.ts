@@ -99,6 +99,15 @@ export interface StartSokoBotTurnInput {
     chainDepth?: number;
   };
   /**
+   * Runtime events persisted atomically in the turn-creation transaction
+   * BEFORE runtime dispatch (e.g. `cmo.production.snapshot` for production
+   * turns), so runtime tools can never run without them.
+   */
+  initialRuntimeEvents?: readonly {
+    type: string;
+    data: Record<string, unknown>;
+  }[];
+  /**
    * The bot's own schedule this run belongs to. The turn may update or delete
    * that schedule even when its route has no schedule tools.
    */

@@ -1,10 +1,6 @@
 import { PrismaRaw } from "@sokosumi/database/client";
 import { netTable, sharedTable } from "@sokosumi/database/sql-tables";
-import {
-  convertCreditsToCents,
-  SEO_FULL_AUDIT_CREDITS,
-  SEO_FULL_AUDIT_MARKUP_PERCENT,
-} from "@sokosumi/utils";
+import { convertCreditsToCents } from "@sokosumi/utils";
 import { taskEventCountsOnSql } from "@/lib/credits/policy";
 import type { Network } from "@/lib/network";
 
@@ -16,7 +12,11 @@ const MICRO_USD_PER_USD = 1_000_000;
 const CREDIT_UNITS = convertCreditsToCents(1);
 const BILLING_NETWORK: Network = "mainnet";
 
-/** Compute payment status once so pagination, counts, alerts and the billing breakdown agree. */
+/**
+ * Compute payment status once so pagination, counts, alerts and the billing breakdown agree.
+ * Each run settles on the terms stored in its request, which `metered` has already matched
+ * against an approved price: a Light audit's minimum is not a full audit's.
+ */
 export function seoBillingCtes() {
   // The SQL form of `taskEventCountsOn`: a Preprod receipt of an equal transaction id never counts as Mainnet debit evidence or attempted credits.
   const eventCountsOnNetwork = taskEventCountsOnSql("e", BILLING_NETWORK);
@@ -26,6 +26,8 @@ export function seoBillingCtes() {
       r.request #> '{price,maxCredits}' AS cap, paid.debit, paid.charges, paid.matched,
       attempt.cents AS attempted, r.request ? 'fullAuditCost' AS settled_receipt,
       coalesce(r.request -> 'fullAuditCost', r.request -> 'pendingFullAuditCost') AS receipt,
+      (r.request #>> '{price,minimumCredits}')::numeric AS minimum_units,
+      (r.request #>> '{price,markupPercent}')::numeric AS markup_percent,
       CASE WHEN jsonb_typeof(r.request #> '{limits,usd}')='number'
         THEN (r.request #>> '{limits,usd}')::numeric END AS data_budget
     FROM progress r
@@ -49,8 +51,9 @@ export function seoBillingCtes() {
       AND jsonb_typeof(receipt)='object'
       AND (CASE WHEN jsonb_typeof(receipt)='object' THEN receipt - ARRAY['version','gatewayMicroUsd','directModelMicroUsd','dataForSeoMicroUsd','otherApiMicroUsd'] END) = '{}'::jsonb
       AND parts.n=4 AND parts.total <= ${Number.MAX_SAFE_INTEGER}::numeric
-      THEN least((cap #>> '{}')::numeric, greatest(${SEO_FULL_AUDIT_CREDITS}::numeric,
-        ceil(parts.total * ${CREDITS_PER_USD * (1 + SEO_FULL_AUDIT_MARKUP_PERCENT / 100)}::numeric / ${MICRO_USD_PER_USD}::numeric))) * ${CREDIT_UNITS}::numeric
+      -- PostgreSQL's least ignores NULL: an uncapped price has no ceiling.
+      THEN least((cap #>> '{}')::numeric, greatest(minimum_units,
+        ceil(parts.total * ${CREDITS_PER_USD}::numeric * (1 + markup_percent / 100) / ${MICRO_USD_PER_USD}::numeric))) * ${CREDIT_UNITS}::numeric
       END AS receipt_units, parts.data_cost
     FROM billing_evidence b LEFT JOIN LATERAL (
       SELECT count(n) FILTER (WHERE n>=0 AND n=trunc(n)) AS n, sum(n) AS total,

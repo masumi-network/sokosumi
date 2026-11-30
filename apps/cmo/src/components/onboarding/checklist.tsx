@@ -83,15 +83,27 @@ export const RESEARCH_PHASES = [
   { kinds: ["brain"], label: "Writing your Brand Brain" },
 ] as const satisfies readonly WorkPhase[];
 
-export const PLANNING_PHASES = [
-  { kinds: ["other"], label: "Your channels", advanceWhenDone: true },
-  { kinds: ["strategy"], label: "Four weeks, day by day" },
+/** Before the first save lands, the writer mode (examples vs four weeks) is not yet known. */
+export const INITIAL_PLANNING_PHASES = [
+  { kinds: ["other"], label: "Reviewing your channels", advanceWhenDone: true },
+  { kinds: ["strategy"], label: "Mapping your positioning and topics" },
+  { kinds: [], label: "Writing your posts" },
+  { kinds: [], label: "Checking the strategy against your brand" },
 ] as const satisfies readonly WorkPhase[];
 
-/** cmo-v22: the plan and its example posts; the month comes after payment. */
+export const PLANNING_PHASES = [
+  { kinds: ["other"], label: "Reviewing your channels", advanceWhenDone: true },
+  { kinds: ["strategy"], label: "Mapping your positioning and topics" },
+  { kinds: [], label: "Planning four weeks, day by day" },
+  { kinds: [], label: "Checking the strategy against your brand" },
+] as const satisfies readonly WorkPhase[];
+
+/** cmo-v22: the strategy and its example posts; the month comes after payment. */
 export const EXAMPLE_PLANNING_PHASES = [
-  { kinds: ["other"], label: "Your channels", advanceWhenDone: true },
-  { kinds: ["strategy"], label: "A few example posts" },
+  { kinds: ["other"], label: "Reviewing your channels", advanceWhenDone: true },
+  { kinds: ["strategy"], label: "Mapping your positioning and topics" },
+  { kinds: [], label: "Writing example posts" },
+  { kinds: [], label: "Checking the strategy against your brand" },
 ] as const satisfies readonly WorkPhase[];
 
 /**

@@ -188,16 +188,31 @@ function screenKinds(screen: Screen): string[] {
  * A proposed channel as a phone of stand-in pieces in its own formats, so the
  * founder sees what adding it would bring.
  */
-export function proposalScreens(strategy: Strategy): Screen[] {
+export function proposalScreens(
+  strategy: Strategy,
+  planned: Screen[] = feedScreens(strategy.calendar),
+): Screen[] {
+  const seen = new Set(
+    planned.flatMap((screen) => [
+      screen.key,
+      screen.icon,
+      ...screen.entries.map(
+        (entry) => channelKey(entry.channel) ?? entry.channel,
+      ),
+    ]),
+  );
   return (strategy.proposals ?? []).flatMap((proposal) => {
     // A copy-only format (a video in another shape) is no piece of its own.
     const key = channelKey(proposal.channel);
+    const screenId = screenKey({ channel: proposal.channel } as Entry);
+    const channelId = key ?? proposal.channel;
+    const dedupeKey = screenId === "ads" ? channelId : screenId;
+    if (seen.has(dedupeKey) || seen.has(channelId)) return [];
     const formats = key ? cmoOfferedFormats(key) : [];
-    const base = SCREENS.find(
-      (screen) =>
-        screen.key === screenKey({ channel: proposal.channel } as Entry),
-    );
+    const base = SCREENS.find((screen) => screen.key === screenId);
     if (!base || formats.length === 0) return [];
+    seen.add(dedupeKey);
+    seen.add(channelId);
     const count = Math.min(proposal.perMonth, 6);
     const entries = Array.from({ length: count }, (_, index) => ({
       id: `${proposal.channel}-${index}`,
@@ -232,10 +247,8 @@ export function PhoneFeeds({
   overview: CmoOverview;
   strategy: Strategy;
 }) {
-  const screens = [
-    ...feedScreens(strategy.calendar),
-    ...proposalScreens(strategy),
-  ];
+  const planned = feedScreens(strategy.calendar);
+  const screens = [...planned, ...proposalScreens(strategy, planned)];
   if (screens.length === 0) return null;
   return (
     <div className="pf">

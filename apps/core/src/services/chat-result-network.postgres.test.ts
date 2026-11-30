@@ -218,6 +218,10 @@ async function seedShared() {
     },
   });
   if (onSplitLayout) {
+    // A private copy: control rows another file left in its template go.
+    await prisma.syncMetadata.deleteMany({
+      where: { key: { in: [PREPROD_PAUSE_KEY, PREPROD_GENERATION_KEY] } },
+    });
     await prisma.syncMetadata.createMany({
       data: [
         { key: PREPROD_PAUSE_KEY, cursorId: "open", lastSyncedAt: CLOCK },
@@ -319,11 +323,34 @@ async function turn(turnId: string, network: Network, status = "RUNNING") {
   });
 }
 
+/**
+ * The Organization may use Preprod while `work` runs, as a Preprod turn's
+ * tool call and settlement require of its asker (30-3); a viewer's access is
+ * set by each case.
+ */
+async function withTurnAccess<T>(work: () => Promise<T>): Promise<T> {
+  const { preprodEnabled } = await prisma.organization.findUniqueOrThrow({
+    where: { id: ORG },
+    select: { preprodEnabled: true },
+  });
+  await prisma.organization.update({
+    where: { id: ORG },
+    data: { preprodEnabled: true },
+  });
+  try {
+    return await work();
+  } finally {
+    await prisma.organization.update({
+      where: { id: ORG },
+      data: { preprodEnabled },
+    });
+  }
+}
+
 async function previewTool(turnId: string, jobId: string) {
   const runtimeRoutes = (await import("@/routes/v1/soko-bot-runtime")).default;
-  const response = await runtimeRoutes.request(
-    `/turns/${turnId}/tools/preview_result`,
-    {
+  const response = await withTurnAccess(async () =>
+    runtimeRoutes.request(`/turns/${turnId}/tools/preview_result`, {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
@@ -337,7 +364,7 @@ async function previewTool(turnId: string, jobId: string) {
         input: { reference: ref(jobId) },
         toolCallId: `preview-${jobId}`,
       }),
-    },
+    }),
   );
   const text = await response.text();
   expect(response.status, text).toBe(200);
@@ -1318,6 +1345,80 @@ describe.runIf(Boolean(privateDatabase))(
     });
 
     it.runIf(onSplitLayout)(
+      "tags a Preprod turn's reply whether it answers, fails or is cancelled, and never a Mainnet one",
+      async () => {
+        const { persistSokoBotChatTurn } = await import(
+          "./soko-bot-chat.service"
+        );
+        let n = 0;
+        for (const network of ["mainnet", "preprod"] as const)
+          for (const status of ["COMPLETED", "FAILED", "CANCELLED"] as const) {
+            n += 1;
+            const asked = await prisma.chatRoomMessage.create({
+              data: {
+                id: id(600 + n),
+                roomId: ROOM,
+                senderUserId: OWNER,
+                content: "@Result reader how is it going?",
+                createdAt: CLOCK,
+              },
+            });
+            const reply = await prisma.chatRoomMessage.create({
+              data: {
+                id: id(700 + n),
+                roomId: ROOM,
+                senderSokoBotId: BOT,
+                content: "",
+                createdAt: CLOCK,
+              },
+            });
+            const mention = await prisma.chatRoomMention.create({
+              data: {
+                messageId: asked.id,
+                sokoBotId: BOT,
+                status: "sent",
+                responseMessageId: reply.id,
+                network,
+                ...(network === "preprod" ? { preprodGeneration: 7 } : {}),
+              },
+            });
+            const turnId = id(800 + n);
+            await turn(turnId, network);
+            await prisma.sokoBotTurn.update({
+              where: { id: turnId },
+              data: {
+                status,
+                finalAnswer: status === "COMPLETED" ? "All good." : null,
+                chatMentionId: mention.id,
+                chatResponseMessageId: reply.id,
+                completedAt: CLOCK,
+              },
+            });
+            // The asker keeps access, so a Preprod answer is published.
+            await withTurnAccess(() =>
+              prisma.$transaction((tx) => persistSokoBotChatTurn(turnId, tx)),
+            );
+            const { metadata, content } =
+              await prisma.chatRoomMessage.findUniqueOrThrow({
+                where: { id: reply.id },
+                select: { metadata: true, content: true },
+              });
+            expect(content, `${network} ${status}`).toBe(
+              status === "COMPLETED" ? "All good." : "",
+            );
+            const tag = (metadata as { soko_bot?: Record<string, unknown> })
+              .soko_bot;
+            expect(tag, `${network} ${status}`).toMatchObject({
+              turn_id: turnId,
+            });
+            if (network === "preprod")
+              expect(tag, status).toMatchObject({ network: "preprod" });
+            else expect(tag, status).not.toHaveProperty("network");
+          }
+      },
+    );
+
+    it.runIf(onSplitLayout)(
       "tags a Preprod turn's live preview and leaves a Mainnet one untagged",
       async () => {
         await turn(id(101), "mainnet");
@@ -1986,9 +2087,8 @@ describe.runIf(Boolean(privateDatabase))(
         await turn(id(186), "preprod");
         const runtimeRoutes = (await import("@/routes/v1/soko-bot-runtime"))
           .default;
-        const response = await runtimeRoutes.request(
-          `/turns/${id(186)}/tools/preview_result`,
-          {
+        const response = await withTurnAccess(async () =>
+          runtimeRoutes.request(`/turns/${id(186)}/tools/preview_result`, {
             method: "POST",
             headers: {
               "Content-Type": "application/json",
@@ -2002,7 +2102,7 @@ describe.runIf(Boolean(privateDatabase))(
               input: { reference: { kind: "task", id: mine.id } },
               toolCallId: "preview-task",
             }),
-          },
+          }),
         );
         expect(response.status).toBe(200);
         expect((await response.json()).result.result).not.toHaveProperty(
@@ -2075,6 +2175,17 @@ describe.runIf(Boolean(privateDatabase))(
         });
         const usage = () =>
           mainnet.networkDb.sokoBotUsage.count({ where: { sokoBotId: BOT } });
+        // The Organization's Mainnet wallet pays for either Network's turn.
+        const wallet = { organizationId: ORG, userId: null };
+        await mainnet.networkDb.transaction.create({
+          data: {
+            ...wallet,
+            amount: 1_000_000_000_000_000n,
+            sourceCreditBucket: {
+              create: { ...wallet, amount: 1_000_000_000_000_000n },
+            },
+          },
+        });
         await prisma.syncMetadata.update({
           where: { key: PREPROD_PAUSE_KEY },
           data: { cursorId: "paused" },
@@ -2087,7 +2198,12 @@ describe.runIf(Boolean(privateDatabase))(
             await turn(turnId, network);
             await prisma.sokoBotTurn.update({
               where: { id: turnId },
-              data: { leaseToken: `lease-${turnId}`, finalAnswer: "Done." },
+              // The model ran: settlement charges what it cost.
+              data: {
+                leaseToken: `lease-${turnId}`,
+                finalAnswer: "Done.",
+                costUsdMicros: 10_000n,
+              },
             });
             await prisma.sokoBotToolCall.create({
               data: {
@@ -2117,15 +2233,18 @@ describe.runIf(Boolean(privateDatabase))(
           }
           // A Mainnet turn's settlement reads no Preprod control: a pause
           // cannot fail it.
+          const before = await usage();
           const onMainnet = await recordedRun(() => settle(id(195)));
           expect(onMainnet.outcome).toBe(true);
           expect(onMainnet.tables.has("shared.sync_metadata")).toBe(false);
           const charged = await usage();
-          // A Preprod turn settles once while paused: shared cards are
-          // prepared, its Job card keeps what the turn recorded, and nothing
-          // is charged (settlement's existing rule for a refused Network).
-          expect(await settle(id(196))).toBe(true);
-          expect(await usage()).toBe(charged);
+          expect(charged).toBe(before + 1);
+          // A Preprod turn whose model answered settles once while paused
+          // (30-3, coordinator's correction of decision e): its answer is
+          // kept and charged on Mainnet exactly as a Mainnet turn's, shared
+          // cards are prepared and its Job card keeps what it recorded.
+          expect(await withTurnAccess(() => settle(id(196)))).toBe(true);
+          expect(await usage()).toBe(charged + 1);
           const settled = await prisma.sokoBotTurn.findUniqueOrThrow({
             where: { id: id(196) },
             select: { status: true },
@@ -2148,8 +2267,8 @@ describe.runIf(Boolean(privateDatabase))(
             where: { key: PREPROD_PAUSE_KEY },
             data: { cursorId: "open" },
           });
-          expect(await settle(id(196))).toBe(false);
-          expect(await usage()).toBe(charged);
+          expect(await withTurnAccess(() => settle(id(196)))).toBe(false);
+          expect(await usage()).toBe(charged + 1);
         } finally {
           await prisma.syncMetadata.update({
             where: { key: PREPROD_PAUSE_KEY },

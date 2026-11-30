@@ -15,7 +15,12 @@ import {
 import { listCardanoBillableUnitSpellings } from "@/helpers/agent-cost";
 import { internalServerError, notFound } from "@/helpers/error";
 import { isUsableAssetDecimals } from "@/helpers/x402-pricing";
-import type { NetworkDb, NetworkScope, SharedDb } from "@/lib/db/network-scope";
+import {
+  type NetworkDb,
+  type NetworkScope,
+  networkUsesSharedSchema,
+  type SharedDb,
+} from "@/lib/db/network-scope";
 import type { Network } from "@/lib/network";
 import { readinessKey, readReadiness } from "./readiness";
 import {
@@ -482,10 +487,21 @@ export const x402ReadySources = async (
 // rows and decides how to read this catalog on the charge's connection.
 type CatalogChargeTransaction = Prisma.TransactionClient;
 
-export function requireRates(
+export async function requireRates(
   scope: NetworkScope,
   tx?: CatalogChargeTransaction,
 ) {
+  if (tx && !networkUsesSharedSchema()) {
+    // The split layout: the shared transaction reads its Network's rates in
+    // raw SQL, at its own snapshot; today's layout keeps the model read.
+    const rates = await tx.$queryRaw<CreditCost[]>`
+      SELECT id, "createdAt", "updatedAt", unit, "centsPerUnit"
+      FROM ${scope.networkTable("CreditCost")}`;
+    if (rates.length === 0) {
+      throw internalServerError("Failed to get credit information for agents");
+    }
+    return rates;
+  }
   return getCreditCostsOrThrow((tx ?? scope.networkDb).creditCost);
 }
 

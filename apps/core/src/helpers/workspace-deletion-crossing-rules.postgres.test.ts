@@ -4,7 +4,7 @@ import { netTable, sharedTable } from "@sokosumi/database/sql-tables";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import type { Network } from "@/lib/network";
-import { onSplitLayout } from "@/test/split-layout";
+import { onSplitLayout, testSchemaNames } from "@/test/split-layout";
 import {
   digests,
   dropFlowCrossingKeys,
@@ -202,6 +202,15 @@ describe.runIf(ON_POSTGRES)("workspace deletion and crossing keys", () => {
     try {
       await prisma.$transaction(
         async (tx) => {
+          // The split test layout drops this key (ticket 29, slice 3);
+          // production keeps it until ticket 54, so the rules are compared
+          // with it, in this rolled-back transaction.
+          if (onSplitLayout) {
+            const names = testSchemaNames();
+            await tx.$executeRawUnsafe(
+              `ALTER TABLE "${names.DATABASE_SCHEMA_SHARED}"."taskEvent" ADD CONSTRAINT "taskEvent_transactionId_fkey" FOREIGN KEY ("transactionId") REFERENCES "${names.DATABASE_SCHEMA_MAINNET}"."Transaction"(id) ON UPDATE CASCADE ON DELETE SET NULL NOT VALID`,
+            );
+          }
           const world = newWorkspaceDeletionWorld(flow);
           await seedWorkspaceDeletionWorld(tx, flow, networks, world);
           if (preprod === "open") {

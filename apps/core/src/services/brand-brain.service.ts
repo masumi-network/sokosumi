@@ -296,10 +296,16 @@ export async function requestBrandBrainFix(
 ): Promise<BrandBrain> {
   const write = async (tx: Prisma.TransactionClient) => {
     const brain = parseBrandBrain((await lockBrandBrain(tx, projectId))?.body);
-    const section = brain?.profile[input.section];
-    if (!brain || !section) {
+    if (!brain) {
       throw notFound("That section is not in the Brand Brain");
     }
+    // Sectionless Brand tiles (Your look, Profiles) queue under marketing even
+    // when research did not populate that section yet.
+    const section = brain.profile[input.section] ?? {
+      answer: "Not captured yet.",
+      findings: [],
+      openQuestions: [],
+    };
     const open = section.fix && !section.fix.fixed ? section.fix.note : null;
     const note = open ? `${open} ${input.note}` : input.note;
     // Cut to fit, the newest correction would be lost while the owner reads

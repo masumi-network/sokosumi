@@ -57,6 +57,8 @@ export function SeoActions({
       model.data.indexTriage?.assessments.length,
   );
   const hasActions = overview.actions.length > 0 || evidence.length > 0;
+  // Dismissed actions keep their fold under an empty list: nothing shows as lost.
+  const hasDismissed = overview.dismissedActions.length > 0;
   const csv = (
     <SeoExportMenu
       name="actions"
@@ -82,12 +84,16 @@ export function SeoActions({
         // An empty list says its state in its own title, so the section title would say it twice.
         // An empty list with strategy actions under it returns early above, with the strategy title.
         titleHidden={
-          !hasActions && !hasCheckDetails && !overview.diagnostics.length
+          !hasActions &&
+          !hasDismissed &&
+          !hasCheckDetails &&
+          !overview.diagnostics.length
         }
       >
-        {hasActions ? (
+        {hasActions || hasDismissed ? (
           <SeoActionWorklist
             actions={overview.actions}
+            dismissed={overview.dismissedActions}
             evidence={evidence}
             isExperiment={overview.isExperiment}
             severity={overview.actionSeverity}

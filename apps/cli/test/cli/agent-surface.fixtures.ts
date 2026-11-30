@@ -1898,6 +1898,16 @@ export const CLI_SURFACE_FIXTURES: Record<string, CliSurfaceFixture> = {
       '{"operationId": "00000000-0000-4000-8000-0000000000f1", "rule": {"expr": "0 9 * * 1", "timezone": "UTC"}, "analysis": {"kind": "page_check", "pageIds": ["00000000-0000-4000-8000-0000000000e1"], "countryCode": "US", "languageCode": "en", "devices": ["desktop"], "idempotencyKey": "analysis-1"}}',
     ],
   },
+  "PUT /seo/audits/{id}/actions/dismissal": {
+    argv: [
+      ...API,
+      "seo",
+      "audit-set-action-dismissed",
+      "00000000-0000-4000-8000-0000000000a1",
+      "--input-json",
+      '{"observationId":"00000000-0000-4000-8000-0000000000f1","actionId":"action-1","dismissed":true}',
+    ],
+  },
   "POST /seo/audits/{id}/actions/reviews": {
     argv: [
       ...API,
@@ -2099,6 +2109,16 @@ export const CLI_SURFACE_FIXTURES: Record<string, CliSurfaceFixture> = {
       "00000000-0000-4000-8000-0000000000b1",
       "--input-json",
       '{"operationId": "00000000-0000-4000-8000-0000000000f1", "rule": {"expr": "0 9 * * 1", "timezone": "UTC"}, "analysis": {"kind": "page_check", "pageIds": ["00000000-0000-4000-8000-0000000000e1"], "countryCode": "US", "languageCode": "en", "devices": ["desktop"], "idempotencyKey": "analysis-1"}}',
+    ],
+  },
+  "PUT /projects/{id}/seo/actions/dismissal": {
+    argv: [
+      ...API,
+      "seo",
+      "project-set-action-dismissed",
+      "00000000-0000-4000-8000-0000000000b1",
+      "--input-json",
+      '{"observationId":"00000000-0000-4000-8000-0000000000f1","actionId":"action-1","dismissed":false}',
     ],
   },
   "POST /projects/{id}/seo/actions/reviews": {

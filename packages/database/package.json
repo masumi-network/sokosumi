@@ -24,6 +24,7 @@
       "import": "./src/sql-tables.ts",
       "default": "./src/sql-tables.ts"
     },
+    "./network-rehearsal": "./scripts/network-rehearsal/runner.ts",
     "./repositories": {
       "types": "./src/repositories/index.ts",
       "import": "./src/repositories/index.ts",

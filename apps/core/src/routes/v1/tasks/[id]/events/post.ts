@@ -269,7 +269,11 @@ function mountTaskEventRoute(
           billed: { userId: task.ownerId, organizationId: task.organizationId },
           db: tx,
         });
-        if (masumiPayment) requireMainnetMasumiPayment(scope);
+        // Every charge, credit-only included, is Mainnet's: 403 before any
+        // read or write of the charge. Reads nothing; never throws while
+        // routing is off.
+        // shortcut: no Preprod Task payment yet; 29-3c opens it.
+        requireMainnetMasumiPayment(scope);
         const settled = await settleTaskEventCharge({
           task,
           credits,
@@ -309,13 +313,14 @@ function mountTaskEventRoute(
 
       let taskPaymentClaimId: string | null = null;
       if (chargedMasumiPayment && masumiPayment !== undefined) {
-        if (!transactionId) {
+        if (!transactionId || !chargedScope) {
           throw internalServerError(
             "Charged Masumi task payment has no transaction",
           );
         }
         taskPaymentClaimId = await createTaskPaymentClaim({
-          network: getEnv().NETWORK,
+          scope: chargedScope,
+          deploymentNetwork: getEnv().NETWORK,
           // Dedupe key only. Lowercased so the (network, blockchainIdentifier)
           // unique index catches a resubmission that differs solely in casing
           // — without it that payment would claim a second row, and the outbox
@@ -408,7 +413,9 @@ function mountTaskEventRoute(
         event: await mapCreatedTaskEventForResponse(
           tx,
           createdEvent.id,
-          requestsCharge,
+          // The SEO settlement receipt takes its credits and transactionId from
+          // the shared event. Its debit lives in the billing network's ledger.
+          requestsCharge && mode !== "seo-settlement",
         ),
         addedParticipantUserIds,
         userId: task.ownerId,
@@ -565,7 +572,7 @@ function mountTaskEventRoute(
       });
     }
 
-    if (masumiPayment != null && taskPaymentClaimId) {
+    if (masumiPayment != null && taskPaymentClaimId && chargedScope) {
       const taskEventId = event.id;
 
       Sentry.addBreadcrumb({
@@ -594,7 +601,10 @@ function mountTaskEventRoute(
       // lands on this request's event.
       const masumiPurchasePromise = runAsBackgroundWork(async () => {
         try {
-          const result = await processTaskPaymentClaim(taskPaymentClaimId);
+          const result = await processTaskPaymentClaim(
+            chargedScope,
+            taskPaymentClaimId,
+          );
           if (result.status === "purchased") {
             createCoreLogger({
               ...purchaseContext,
