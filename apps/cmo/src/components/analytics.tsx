@@ -1,11 +1,12 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 
 import {
   type AnalyticsUser,
   useAnalyticsTag,
 } from "../hooks/effects/use-analytics";
+import { useCookieBarHeight } from "../hooks/effects/use-cookie-bar-height";
 import { type AnalyticsConsent, CONSENT_COOKIE } from "../lib/analytics";
 
 const CONSENT_MAX_AGE_S = 180 * 24 * 60 * 60;
@@ -34,22 +35,31 @@ interface AnalyticsProps {
 export function Analytics({ consent, signedIn, readUser }: AnalyticsProps) {
   const [choice, setChoice] = useState(consent);
   const gpc = useAnalyticsTag(choice, signedIn, readUser);
+  const panelRef = useRef<HTMLElement>(null);
+  const showing = choice === "ask" && !gpc;
+  useCookieBarHeight(panelRef, showing);
 
-  if (choice !== "ask" || gpc) return null;
+  if (!showing) return null;
   const decide = (value: "granted" | "denied") => {
     saveChoice(value);
     setChoice(value);
   };
   return (
-    <section className="cookie-panel" aria-label="Your privacy choices">
-      <h2>Your privacy choices</h2>
-      <p>
-        Google Analytics helps us see which pages people visit. Allow it or turn
-        it off. You can change this any time on www.cmo.xyz.{" "}
-        <a href="https://www.cmo.xyz/privacy#cookies-and-similar-storage">
-          How we use cookies
-        </a>
-      </p>
+    <section
+      ref={panelRef}
+      className="cookie-panel"
+      aria-label="Your privacy choices"
+    >
+      <div className="cookie-copy">
+        <h2>Your privacy choices</h2>
+        <p>
+          Google Analytics helps us see which pages people visit. Allow it or
+          turn it off. You can change this any time on www.cmo.xyz.{" "}
+          <a href="https://www.cmo.xyz/privacy#cookies-and-similar-storage">
+            How we use cookies
+          </a>
+        </p>
+      </div>
       <div className="cookie-actions">
         <button
           type="button"

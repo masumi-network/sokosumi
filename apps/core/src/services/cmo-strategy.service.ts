@@ -41,7 +41,10 @@ import {
   withdrawBrandBrainFix,
 } from "@/services/brand-brain.service";
 import { isCmoProjectUnpaid } from "@/services/cmo-billing.service";
-import { cmoApplyLogOf } from "@/services/cmo-change-apply.service";
+import {
+  cmoApplyLogOf,
+  hasOpenCmoApply,
+} from "@/services/cmo-change-apply.service";
 import {
   CmoConflictError,
   CmoNotFoundError,
@@ -127,6 +130,24 @@ export function cmoTurnExecutesPlan(turn: {
     turn.source === "SCHEDULE" ||
     (turn.clientTurnId?.startsWith(CMO_PRODUCTION_TURN_PREFIX) ?? false)
   );
+}
+
+/**
+ * Extracts the approval timestamp (ms) embedded in a CMO production turn's
+ * `clientTurnId` (`cmo:production:<sokoBotId>:<approvedAtMs>:...`), or
+ * `undefined` if not a version-stamped production turn.
+ */
+export function parseCmoProductionTurnApprovedAtMs(
+  clientTurnId: string | null | undefined,
+  sokoBotId: string,
+): number | undefined {
+  if (!clientTurnId) return undefined;
+  const prefix = `${CMO_PRODUCTION_TURN_PREFIX}${sokoBotId}:`;
+  if (!clientTurnId.startsWith(prefix)) return undefined;
+  const raw = clientTurnId.slice(prefix.length).split(":")[0];
+  if (!raw || !/^\d{10,}$/.test(raw)) return undefined;
+  const ms = Number(raw);
+  return Number.isSafeInteger(ms) ? ms : undefined;
 }
 
 /**
@@ -1698,6 +1719,22 @@ export async function saveCmoStrategy(
     baseVersionId?: string;
     /** Core-internal (cmoApplyChanges): update this specific unapproved candidate on repair rounds of the same step. */
     candidateId?: string;
+    /** Core-internal (cmo-month-writer / production): expected approvedAt (ms) of the strategy version. */
+    expectedApprovedAtMs?: number;
+    /** Core-internal (cmo-month-writer / production): expected revisions of touched posts captured at read time. */
+    expectedPostRevisions?: Readonly<Record<string, number>>;
+    /** Core-internal (production): reject any existing post absent from `expectedPostRevisions` when a full start snapshot was taken. */
+    forbidUnexpectedExistingPosts?: boolean;
+    /** Core-internal (direct production): fallback updatedAt ceiling for untouched posts without a full snapshot. */
+    expectedPostUnchangedSince?: {
+      defaultAt: Date;
+      byPostId?: ReadonlyMap<string, Date>;
+    };
+    /** Core-internal (direct production): callback reporting ONLY revisions written/canceled/created by this save. */
+    onWrittenPostRevisions?: (written: {
+      revisions: Record<string, number>;
+      writtenAt: Date;
+    }) => void;
     /** Lists Cuso empties because the owner asked; sent empty, they clear. */
     clear?: readonly string[];
     /** Cuso's own save: one that breaks a hard rule saves nothing. */
@@ -1756,6 +1793,24 @@ export async function saveCmoStrategy(
           "Pieces fill in the approved strategy; no version is approved yet; until the owner approves, change entries with part patch (only those entries, by id) or the whole month with part calendar",
         );
       }
+      if (options.baseVersionId && approved.id !== options.baseVersionId) {
+        throw new CmoConflictError(
+          "The approved strategy changed while pieces were being written; reread the latest month before saving pieces",
+        );
+      }
+      if (
+        options.expectedApprovedAtMs !== undefined &&
+        approved.approvedAt?.getTime() !== options.expectedApprovedAtMs
+      ) {
+        throw new CmoConflictError(
+          "The approved strategy changed while pieces were being written; reread the latest month before saving pieces",
+        );
+      }
+      if (await hasOpenCmoApply(tx, cuso.projectId)) {
+        throw new CmoConflictError(
+          "A strategy change is currently being applied to this project; wait for it to finish before writing pieces",
+        );
+      }
       if (options.turnId && referenceLibraryAvailable()) {
         const problem = await pictureStyleProblem(
           tx,
@@ -1781,6 +1836,18 @@ export async function saveCmoStrategy(
           "sokoBotId" in where
             ? { sokoBotId: cuso.sokoBotId }
             : { userId: where.userId },
+        ...(options.expectedPostRevisions
+          ? { expectedPostRevisions: options.expectedPostRevisions }
+          : {}),
+        ...(options.forbidUnexpectedExistingPosts
+          ? { forbidUnexpectedExistingPosts: true }
+          : {}),
+        ...(options.expectedPostUnchangedSince
+          ? { expectedPostUnchangedSince: options.expectedPostUnchangedSince }
+          : {}),
+        ...(options.onWrittenPostRevisions
+          ? { onWrittenPostRevisions: options.onWrittenPostRevisions }
+          : {}),
       });
       return keepFilePieces(
         tx,

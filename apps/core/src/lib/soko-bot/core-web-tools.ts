@@ -93,14 +93,22 @@ export async function runCoreWebTool(input: {
     toolCallId: input.toolCallId,
     toolInput: input.toolInput,
   });
-  const report = (status: "completed" | "failed", output: unknown) =>
-    recordSandboxActionResult(claims, {
+  const report = (status: "completed" | "failed", output: unknown) => {
+    const serialized = JSON.stringify(output ?? null);
+    const truncated =
+      serialized.length > 8_000 ||
+      (typeof output === "object" &&
+        output !== null &&
+        (output as { truncated?: unknown }).truncated === true);
+    return recordSandboxActionResult(claims, {
       name: input.capability,
       toolCallId: input.toolCallId,
       status,
-      output: JSON.stringify(output ?? null).slice(0, 8_000),
+      output: serialized.slice(0, 8_000),
       sources: citableSources(input.capability, output),
+      ...(truncated ? { truncated: true } : {}),
     }).catch(() => undefined);
+  };
   try {
     const evalWorkspace = await evalTurnWorkspace(input.turnId);
     const run = (): Promise<unknown> =>

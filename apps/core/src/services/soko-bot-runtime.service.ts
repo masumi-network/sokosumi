@@ -176,10 +176,12 @@ export interface ExecuteSokoBotToolInput extends RuntimeAuthorizationInput {
   capability: SokoBotCapability;
   toolCallId: string;
   input: unknown;
-  /** Core-internal only (cmo-strategy-step): pin a patch to an approved base version instead of the newest unapproved draft. */
+  /** Core-internal only (cmo-strategy-step / cmo-month-writer): pin a patch or piece write to a specific approved base version. */
   cmoBaseVersionId?: string;
   /** Core-internal only (cmo-strategy-step): repair round target candidate created in the same step. */
   cmoCandidateId?: string;
+  /** Core-internal only (cmo-month-writer): expected post revisions captured when production read the month. */
+  cmoExpectedPostRevisions?: Readonly<Record<string, number>>;
 }
 
 export class SokoBotRuntimeAuthorizationError extends Error {}

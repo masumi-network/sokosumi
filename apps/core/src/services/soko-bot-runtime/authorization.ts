@@ -1,6 +1,9 @@
 import { type Prisma } from "@sokosumi/database";
 import { sharedTable } from "@sokosumi/database/sql-tables";
-import { type SokoBotCapability } from "@sokosumi/soko-bot";
+import {
+  isSokoBotPreprodCapability,
+  type SokoBotCapability,
+} from "@sokosumi/soko-bot";
 import { getEnv } from "@/config/env";
 import {
   sokoBotTurnAudience,
@@ -13,9 +16,9 @@ import prisma from "@/lib/db/prisma";
 import { serializableTransaction } from "@/lib/db/transaction";
 import { sokoBotActingUserId } from "@/lib/soko-bot/acting-user";
 import {
+  admittedTurnProvenance,
+  admittedTurnScope,
   DetachedNetworkRefusal,
-  detachedNetworkScope,
-  turnProvenance,
 } from "@/lib/soko-bot/detached-network";
 import { isStoredMeetingPrep } from "@/lib/soko-bot/system-routes";
 import {
@@ -115,17 +118,16 @@ export async function authorize(
   ) {
     throw new SokoBotRuntimeAuthorizationError("Runtime session mismatch");
   }
-  const scope = await detachedNetworkScope(turn).catch(
-    async (error: unknown) => {
-      if (error instanceof DetachedNetworkRefusal && error.final) {
-        const { sokoBotControlPlane } = await import(
-          "../soko-bot-control-plane.service"
-        );
-        await sokoBotControlPlane.finishStaleTurn(turn.id);
-      }
-      throw error;
-    },
-  );
+  // An admitted turn runs to the end: a pause passes, a raise is stale.
+  const scope = await admittedTurnScope(turn).catch(async (error: unknown) => {
+    if (error instanceof DetachedNetworkRefusal && error.final) {
+      const { sokoBotControlPlane } = await import(
+        "../soko-bot-control-plane.service"
+      );
+      await sokoBotControlPlane.finishStaleTurn(turn.id);
+    }
+    throw error;
+  });
   const now = await databaseNow();
   if (
     turn.deadlineAt <= now ||
@@ -148,6 +150,17 @@ export async function authorize(
     meetingPrep ? { ...turn, capabilityNames: [] } : turn,
     input.sessionId,
   );
+  // A Preprod turn runs only Preprod's tools, whatever its row was granted
+  // (the grant above holds no other).
+  if (
+    input.capability &&
+    turn.network === "preprod" &&
+    !isSokoBotPreprodCapability(input.capability)
+  ) {
+    throw new SokoBotRuntimeAuthorizationError(
+      "Capability is not available on Preprod",
+    );
+  }
   if (input.capability && !grant.capabilities.includes(input.capability)) {
     throw new SokoBotRuntimeAuthorizationError(
       "Capability is not granted for this turn",
@@ -259,7 +272,7 @@ export async function authorize(
 
   return {
     scope,
-    provenance: turnProvenance(turn),
+    provenance: admittedTurnProvenance(turn),
     grant,
     ...(meetingPrep ? { meetingPrep: true as const } : {}),
     toolCallLimit: sokoBotToolCallLimit(turn),

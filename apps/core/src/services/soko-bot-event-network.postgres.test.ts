@@ -2,16 +2,23 @@
  * The Job event wake reads each scanned page on the split layout in one
  * statement: the delegations with their Mainnet Job, its newest event and the
  * shared parent Task (ticket 24, slice 6); today's layout keeps origin/main's
- * relation loader. It leaves Preprod
- * Job delegations out of the scan while fresh Preprod turns are deferred
- * (slice 30-3 builds the admitted Preprod wake), and scopes the failed-turn
- * lookup of a follow-up retry by Network.
+ * relation loader. A Preprod Job delegation joins the scan only while
+ * Preprod is open at the generation it was saved under, reads its Job from
+ * preprod, and moves its cursors only with an admitted start (slice 30-3);
+ * the failed-turn lookup of a follow-up retry is scoped by Network.
  */
 import { randomUUID } from "node:crypto";
+import { appendFileSync } from "node:fs";
+import { CORE_API_ERROR_KINDS } from "@sokosumi/utils";
 import { Client, Pool, type PoolClient } from "pg";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-const flag = vi.hoisted(() => ({ on: false }));
+const flag = vi.hoisted(() => {
+  // The split layout's SQL may name Preprod's tables; `flag` switches it on.
+  if (process.env.DATABASE_SCHEMA_PREPROD === "preprod")
+    process.env.NETWORK_PREPROD_ENABLED = "true";
+  return { on: false };
+});
 vi.mock("@/lib/network", async (original) => {
   const network = await original<typeof import("@/lib/network")>();
   return {
@@ -33,6 +40,7 @@ import {
 import { createNetworkScope } from "@/lib/db/network-scope";
 import prisma from "@/lib/db/prisma";
 import type { Network } from "@/lib/network";
+import { DetachedNetworkRefusal } from "@/lib/soko-bot/detached-network";
 import { reserveEventOccurrence } from "@/lib/soko-bot/event-inbox";
 import { FOLLOW_UP_RETRY_SUFFIX } from "@/lib/soko-bot/follow-up-retry";
 import type { StartSokoBotTurnInput } from "@/lib/soko-bot/turn-start";
@@ -1849,7 +1857,7 @@ describe.runIf(onSplitLayout)(
 );
 
 describe.runIf(onSplitLayout)(
-  "Preprod exclusion and split loader on split layout",
+  "Preprod admission and split loader on split layout",
   () => {
     beforeEach(() => {
       flag.on = true;
@@ -1866,7 +1874,9 @@ describe.runIf(onSplitLayout)(
       await runContendedDeletionCheck(botId, turnId, parent);
     });
 
-    it("never selects, loads, writes, or starts Preprod Job delegations over several ticks, across pause and generation changes", async () => {
+    it("admits a Preprod Job wake only while Preprod is open at its generation, once", async () => {
+      // The unreadable control is reported once, by the one tick that meets it.
+      expectCoreLog("error", "Could not read the Preprod pause and generation");
       const { botId, turnId } = await createBot(owner);
       const preprodJob = await createJob("preprod", { name: "Preprod Job" });
       const preprod = await delegate(turnId, "preprod", {
@@ -1874,27 +1884,23 @@ describe.runIf(onSplitLayout)(
       });
       const before = await row(preprod.id);
       recordStarts();
-
-      const transitions: (() => Promise<unknown>)[] = [
-        () => setControl("open", String(GENERATION)),
-        () => setControl("paused", String(GENERATION)),
-        () => setControl("open", "not a count"),
-        async () => {
-          await setControl("open", String(GENERATION));
-          await raisePreprodGeneration();
-        },
+      const closed: [string, () => Promise<unknown>][] = [
+        [
+          "off",
+          async () => {
+            flag.on = false;
+            await setControl("open", String(GENERATION));
+          },
+        ],
+        ["paused", () => setControl("paused", String(GENERATION))],
+        ["unreadable", () => setControl("open", "not a count")],
       ];
-      for (const [index, transition] of transitions.entries()) {
+      for (const [state, transition] of closed) {
         await transition();
-        const mainnetJob = await createJob("mainnet", {
-          name: `Mainnet Job ${index}`,
-        });
-        await delegate(turnId, "mainnet", { jobId: mainnetJob.id });
-        starts = [];
         const recorded = recordStatements();
-        expect(await tick(botId)).toMatchObject({
-          scanned: index + 1,
-          woken: 1,
+        expect(await tick(botId), state).toMatchObject({
+          scanned: 0,
+          woken: 0,
           failed: 0,
         });
         recorded.restore();
@@ -1904,14 +1910,212 @@ describe.runIf(onSplitLayout)(
               sql.includes('"preprod"."Job"') ||
               sql.includes('"preprod"."jobEvent"'),
           ),
+          state,
         ).toBe(false);
-        expect(starts.map((start) => start.network)).toEqual(["mainnet"]);
-        expect(await row(preprod.id)).toEqual(before);
+        expect(starts, state).toEqual([]);
+        expect(await row(preprod.id), state).toEqual(before);
+        flag.on = true;
       }
+
+      await setControl("open", String(GENERATION));
+      expect(await tick(botId)).toMatchObject({
+        scanned: 1,
+        woken: 1,
+        failed: 0,
+      });
+      expect(starts).toEqual([
+        expect.objectContaining({
+          network: "preprod",
+          expectedPreprodGeneration: GENERATION,
+          eventBatch: [
+            expect.objectContaining({
+              entityId: preprodJob.id,
+              status: "COMPLETED",
+            }),
+          ],
+        }),
+      ]);
+      expect(starts[0]?.message).toContain("Preprod Job");
+      expect(await row(preprod.id)).toMatchObject({
+        lastSeenStatus: "COMPLETED",
+        lastSeenEventId: preprodJob.eventId,
+      });
+      starts = [];
+      expect(await tick(botId)).toMatchObject({ woken: 0 });
+
+      // A new generation leaves the old one's work out of every later tick.
+      const job = await createJob("preprod", { name: "Older generation" });
+      const older = await delegate(turnId, "preprod", { jobId: job.id });
+      const olderBefore = await row(older.id);
+      await raisePreprodGeneration();
+      expect(await tick(botId)).toMatchObject({ scanned: 0, woken: 0 });
+      expect(starts).toEqual([]);
+      expect(await row(older.id)).toEqual(olderBefore);
+    });
+
+    it("leaves a paused Preprod bot's pending and baseline cursors byte-identical, then wakes once from the same status", async () => {
+      const { botId, turnId } = await createBot(owner);
+      const pendingJob = await createJob("preprod", { name: "Pending" });
+      const pending = await delegate(turnId, "preprod", {
+        jobId: pendingJob.id,
+      });
+      // A sibling seen for the first time: an ordinary, non-waking baseline.
+      const siblingJob = await createJob("preprod", {
+        name: "Sibling",
+        status: "RUNNING",
+      });
+      const sibling = await prisma.sokoBotDelegation.create({
+        data: {
+          turnId,
+          toolCallId: randomUUID(),
+          kind: "JOB",
+          action: "delegate",
+          network: "preprod",
+          preprodGeneration: GENERATION,
+          lastSeenStatus: null,
+          jobId: siblingJob.id,
+        },
+      });
+      await setControl("open", String(GENERATION));
+      const rows = async () => [await row(pending.id), await row(sibling.id)];
+      const before = await rows();
+      // The pause commits after the page read, before admission.
+      recordStarts(async (input) => {
+        if (input.network === "preprod")
+          throw new DetachedNetworkRefusal(CORE_API_ERROR_KINDS.PREPROD_PAUSED);
+      });
+      for (let index = 0; index < 2; index++)
+        expect(await tick(botId)).toMatchObject({ woken: 0, deferred: 1 });
+      expect(await rows()).toEqual(before);
+
+      vi.restoreAllMocks();
+      vi.spyOn(proactive, "proactiveGate").mockResolvedValue({
+        ok: true,
+        usedToday: 0,
+        limit: 20,
+      });
+      starts = [];
+      recordStarts();
+      expect(await tick(botId)).toMatchObject({ woken: 1, failed: 0 });
+      expect(starts).toHaveLength(1);
+      expect(starts[0]?.message).toContain("is now COMPLETED (was RUNNING)");
+      expect(await row(sibling.id)).toMatchObject({
+        lastSeenStatus: "RUNNING",
+        lastSeenEventId: siblingJob.eventId,
+      });
+      starts = [];
+      expect(await tick(botId)).toMatchObject({ woken: 0 });
+    });
+
+    // Astra, #8659: a final refusal for lost access was retried every tick.
+    it("sees a Preprod Job change once when its asker lost access, and refuses it no more", async () => {
+      const { botId, turnId } = await createBot(owner);
+      const job = await createJob("preprod", { name: "Refused for access" });
+      const refused = await delegate(turnId, "preprod", { jobId: job.id });
+      const siblingJob = await createJob("preprod", { status: "RUNNING" });
+      const sibling = await prisma.sokoBotDelegation.create({
+        data: {
+          turnId,
+          toolCallId: randomUUID(),
+          kind: "JOB",
+          action: "delegate",
+          network: "preprod",
+          preprodGeneration: GENERATION,
+          lastSeenStatus: null,
+          jobId: siblingJob.id,
+        },
+      });
+      await setControl("open", String(GENERATION));
+      recordStarts(async (input) => {
+        if (input.network === "preprod")
+          throw new DetachedNetworkRefusal(
+            CORE_API_ERROR_KINDS.PREPROD_ACCESS_REQUIRED,
+          );
+      });
+      const perTick: unknown[] = [];
+      for (let index = 0; index < 4; index++) perTick.push(await tick(botId));
+      expect(perTick).toEqual([
+        expect.objectContaining({ woken: 0, failed: 1 }),
+        expect.objectContaining({ woken: 0, failed: 0 }),
+        expect.objectContaining({ woken: 0, failed: 0 }),
+        expect.objectContaining({ woken: 0, failed: 0 }),
+      ]);
+      expect(starts).toHaveLength(1);
+      // The refused change and its sibling's baseline are seen, once.
+      expect(await row(refused.id)).toMatchObject({
+        lastSeenStatus: "COMPLETED",
+        lastSeenEventId: job.eventId,
+      });
+      expect(await row(sibling.id)).toMatchObject({
+        lastSeenStatus: "RUNNING",
+        lastSeenEventId: siblingJob.eventId,
+      });
+    });
+
+    it("leaves a stale Preprod Job change unseen for the next generation to drop", async () => {
+      const { botId, turnId } = await createBot(owner);
+      const job = await createJob("preprod", { name: "Raised during start" });
+      const stale = await delegate(turnId, "preprod", { jobId: job.id });
+      const before = await row(stale.id);
+      await setControl("open", String(GENERATION));
+      recordStarts(async (input) => {
+        if (input.network !== "preprod") return;
+        await raisePreprodGeneration();
+        throw new DetachedNetworkRefusal(
+          CORE_API_ERROR_KINDS.SOKO_BOT_NETWORK_STALE,
+        );
+      });
+      expect(await tick(botId)).toMatchObject({ woken: 0, failed: 1 });
+      expect(await row(stale.id)).toEqual(before);
+    });
+
+    it("counts an admitted Preprod start and drains it when a sibling's cursor vanished meanwhile", async () => {
+      const { botId, turnId } = await createBot(owner);
+      const pendingJob = await createJob("preprod", { name: "Pending" });
+      const pending = await delegate(turnId, "preprod", {
+        jobId: pendingJob.id,
+      });
+      const siblingJob = await createJob("preprod", { status: "RUNNING" });
+      const sibling = await prisma.sokoBotDelegation.create({
+        data: {
+          turnId,
+          toolCallId: randomUUID(),
+          kind: "JOB",
+          action: "delegate",
+          network: "preprod",
+          preprodGeneration: GENERATION,
+          lastSeenStatus: null,
+          jobId: siblingJob.id,
+        },
+      });
+      await setControl("open", String(GENERATION));
+      // The sibling is deleted after admission commits, before its cursor write.
+      recordStarts(() =>
+        prisma.sokoBotDelegation.delete({ where: { id: sibling.id } }),
+      );
+      const recorded = vi
+        .mocked(sokoBotControlPlane.startTurn)
+        .getMockImplementation();
+      vi.mocked(sokoBotControlPlane.startTurn).mockImplementation(
+        async (input) => ({
+          ...(await recorded!(input)),
+          status: "STARTING",
+          reconciliationLeaseToken: "lease",
+        }),
+      );
+      const reconcile = vi
+        .spyOn(sokoBotControlPlane, "reconcileTurn")
+        .mockResolvedValue(undefined as never);
+      expectCoreLog("error", "", 0);
+      expect(await tick(botId)).toMatchObject({ woken: 1, failed: 0 });
+      expect(reconcile).toHaveBeenCalledTimes(1);
+      expect(await row(pending.id)).toMatchObject({
+        lastSeenStatus: "COMPLETED",
+      });
     });
 
     it.each([0, 1, 200])(
-      "starts all 20 waiting Mainnet wakes on a saturated 500-row page behind %i older Preprod Job delegations",
+      "starts all 20 waiting Mainnet wakes on a saturated 500-row page behind %i older refused Preprod Job delegations",
       async (preprodCount) => {
         await setControl("open", String(GENERATION));
         const cursor = await prisma.syncMetadata.findUniqueOrThrow({
@@ -1990,12 +2194,36 @@ describe.runIf(onSplitLayout)(
             },
           });
         }
-        recordStarts();
+        // Admitted to the page, the Preprod bot's start is refused each tick.
+        recordStarts(async (input) => {
+          if (input.network === "preprod")
+            throw new DetachedNetworkRefusal(
+              CORE_API_ERROR_KINDS.PREPROD_PAUSED,
+            );
+        });
 
         const perTick: number[] = [];
+        // Astra, #8659: Mainnet's first wake waits on no Preprod statement.
+        const recorded = recordStatements();
+        let beforeFirstMainnetWake: string[] | undefined;
+        let firstWakeMs: number | undefined;
+        const tickStarted = performance.now();
+        const counting = vi
+          .mocked(sokoBotControlPlane.startTurn)
+          .getMockImplementation();
+        vi.mocked(sokoBotControlPlane.startTurn).mockImplementation(
+          async (input) => {
+            if (input.network === "mainnet" && !beforeFirstMainnetWake) {
+              beforeFirstMainnetWake = [...recorded.texts];
+              firstWakeMs = performance.now() - tickStarted;
+            }
+            return counting!(input);
+          },
+        );
         for (let index = 0; index < 4; index++) {
           starts = [];
           await tick();
+          if (index === 0) recorded.restore();
           perTick.push(
             starts.filter(
               (start) =>
@@ -2004,7 +2232,21 @@ describe.runIf(onSplitLayout)(
             ).length,
           );
         }
+        const recordingPath = process.env.SOKO_BOT_FIRST_WAKE_RECORDING;
+        if (recordingPath)
+          appendFileSync(
+            recordingPath,
+            `${JSON.stringify({ preprodCount, statements: beforeFirstMainnetWake?.length, ms: firstWakeMs })}\n`,
+          );
         expect(perTick).toEqual([20, 0, 0, 0]);
+        expect(beforeFirstMainnetWake).toBeDefined();
+        expect(
+          beforeFirstMainnetWake?.filter(
+            (sql) =>
+              sql.includes('"preprodGeneration" =') ||
+              sql.includes('"preprod"."Job"'),
+          ),
+        ).toEqual([]);
         expect(await preprodRows()).toEqual(before);
       },
       120_000,
