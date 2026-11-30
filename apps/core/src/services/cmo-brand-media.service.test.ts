@@ -729,6 +729,35 @@ describe("the Project's brand research", () => {
       ["f-new", "photo"],
       ["f-plain", "photo"],
     ]);
+
+    // Physical products sold to a software audience still rank photos first.
+    const workwearForDevs = brain({
+      summary: "We sew workwear for software developers.",
+      products: ["Handmade apparel", "Cotton jackets"],
+    });
+    expect(isNonSoftwareBrand(workwearForDevs)).toBe(true);
+    const workwearImages = await listCmoBrandPictures("project-1", {
+      brain: workwearForDevs,
+    });
+    expect(workwearImages[0]?.kind).toBe("photo");
+
+    // Vertical SaaS serving physical/local buyers still ranks screenshots first.
+    expect(
+      isNonSoftwareBrand(
+        brain({
+          summary: "Booking platform for dental clinics.",
+          products: ["Online scheduling dashboard", "SMS reminders"],
+        }),
+      ),
+    ).toBe(false);
+    expect(
+      isNonSoftwareBrand(
+        brain({
+          summary: "POS app for restaurants and bakeries.",
+          products: ["Table POS system"],
+        }),
+      ),
+    ).toBe(false);
   });
 
   it("shows CMO the pages read, their sections, competitors and pictures from the Project's files", async () => {

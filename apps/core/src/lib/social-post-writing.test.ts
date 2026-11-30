@@ -29,12 +29,14 @@ const post = (
     firstComment: string;
     linkInPost: boolean;
     texts: string[];
+    format: string | null;
   }> = {},
 ) => ({
   texts: extra.texts ?? [body, extra.firstComment ?? null],
   body,
   firstComment: extra.firstComment ?? null,
   linkInPost: extra.linkInPost,
+  format: extra.format,
 });
 
 describe("formatting a bot's post", () => {
@@ -163,6 +165,24 @@ describe("formatting a bot's post", () => {
         post("New post: https://nmkr.io/blog", { linkInPost: true }),
       ),
     ).toBeNull();
+    expect(
+      socialPostFormattingError(
+        "x",
+        post("Workshop registration. Link below.\nhttps://example.org/book", {
+          linkInPost: true,
+        }),
+      ),
+    ).toBeNull();
+    // Explicit "Link in the first comment." still requires a URL in firstComment.
+    expect(
+      socialPostFormattingError(
+        "x",
+        post(
+          "Workshop registration. Link in the first comment.\nhttps://example.org/book",
+          { linkInPost: true },
+        ),
+      ),
+    ).toMatch(/firstComment holds no link/);
   });
 
   it("sends back copy the writing guide bans: em dashes, stock phrases, hedges", () => {
@@ -220,7 +240,17 @@ describe("formatting a bot's post", () => {
     ).toBeNull();
   });
 
-  it("code-enforces YouTube Shorts searchable 40 to 70 character titles", () => {
+  it("code-enforces YouTube Shorts searchable 40 to 70 character titles and leaves ordinary videos alone", () => {
+    // Ordinary full-length YouTube videos (no short format / no #Shorts tag) accept owner titles.
+    expect(
+      socialPostFormattingError("youtube", post("2026 annual report")),
+    ).toBeNull();
+    expect(
+      socialPostFormattingError(
+        "youtube",
+        post("2026 annual report\n\nFull recap.", { format: "video" }),
+      ),
+    ).toBeNull();
     expect(
       socialPostFormattingError(
         "youtube",
@@ -234,6 +264,7 @@ describe("formatting a bot's post", () => {
         "youtube",
         post(
           `${"How to dial in single-origin espresso ".repeat(3)}\n\nDetails.`,
+          { format: "short" },
         ),
       ),
     ).toMatch(/40 to 70 character title/);
@@ -242,6 +273,7 @@ describe("formatting a bot's post", () => {
         "youtube",
         post(
           "HOW TO FIX A SLOW PUNCTURE IN 60 SECONDS FAST\n\nUse soapy water.",
+          { format: "short" },
         ),
       ),
     ).toMatch(/ALL CAPS/);
@@ -255,6 +287,7 @@ describe("formatting a bot's post", () => {
         "youtube",
         post(
           "How to find a slow bike puncture in 60 seconds\n\nThe water bowl trick our mechanics use.\n\n#BikeRepair #Shorts",
+          { format: "short" },
         ),
       ),
     ).toBeNull();

@@ -3,7 +3,9 @@ import { describe, expect, it } from "vitest";
 
 import {
   CMO_PLAYBOOKS_SKILL,
+  cmoRevisedWritingSkills,
   cmoWritingSkills,
+  getSokoBotVersion,
   judgedWritingRules,
   renderWritingSkill,
   SOKO_BOT_SKILLS,
@@ -100,30 +102,49 @@ describe("writing skills", () => {
   });
 
   it("asks the evaluator one ending rule per post and no bait rule", () => {
-    const endings = (channel: string) =>
-      judgedWritingRules(channel, "post").filter((rule) =>
+    const endings = (channel: string, revised = [] as typeof WRITING_SKILLS) =>
+      judgedWritingRules(channel, "post", revised).filter((rule) =>
         /ends cleanly|ends with/.test(rule),
       );
+    // Base WRITING_SKILLS stay immutable for frozen versions.
     expect(endings("linkedin")).toEqual([
-      "It ends cleanly on a takeaway, a genuine question or, on an action or offer post, one call to action (never stacked asks or forced CTAs).",
+      "It ends with a single question, takeaway or call to action.",
     ]);
     expect(judgedWritingRules("facebook", "image").join(" ")).not.toMatch(
       /bait/,
     );
-    expect(judgedWritingRules("instagram", "image")).not.toContain(
+    // Live cmo-v23+ revised writing skills drop the mandatory CTA/question tax.
+    const v23Revised = cmoRevisedWritingSkills(
+      getSokoBotVersion("cmo-v23").skills,
+      WRITING_SKILLS,
+    );
+    expect(endings("linkedin", v23Revised)).toEqual([
+      "It ends cleanly on a takeaway, a genuine question or, on an action or offer post, one call to action (never stacked asks or forced CTAs).",
+      "It ends cleanly on a takeaway, a genuine question or, on an offer piece, one action (never stacked asks or a forced CTA).",
+    ]);
+    expect(judgedWritingRules("instagram", "image", v23Revised)).not.toContain(
       "It ends with one call to action.",
     );
   });
 
-  it("keeps TikTok clickbait-free, Instagram Reels current, and supports revised LinkedIn rules", () => {
-    const tiktok = WRITING_SKILLS.find((skill) => skill.id === "tiktok")!;
+  it("keeps live cmo-v23+ TikTok clickbait-free, Instagram Reels current, and base skills immutable", () => {
+    const v23Revised = cmoRevisedWritingSkills(
+      getSokoBotVersion("cmo-v23").skills,
+      WRITING_SKILLS,
+    );
+    const tiktok = v23Revised.find((skill) => skill.id === "tiktok")!;
     expect(renderWritingSkill(tiktok)).not.toMatch(
       /Wait for the last (?:cut|step)\./,
     );
     expect(tiktok.content).toContain("Spoken hook and visual-first pacing");
-    const instagram = WRITING_SKILLS.find((skill) => skill.id === "instagram")!;
+    const instagram = v23Revised.find((skill) => skill.id === "instagram")!;
     expect(instagram.content).not.toContain("five seconds with no words");
     expect(instagram.content).toContain("15 to 30 vertical seconds");
+    for (const skill of v23Revised) {
+      expect(renderWritingSkill(skill)).not.toContain("—");
+      expect(skill.checklist.length).toBeGreaterThanOrEqual(3);
+      expect(skill.checklist.length).toBeLessThanOrEqual(8);
+    }
     const customLinkedin = {
       ...WRITING_SKILLS.find((skill) => skill.id === "linkedin")!,
       checklist: [

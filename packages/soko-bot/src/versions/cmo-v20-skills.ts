@@ -3,9 +3,14 @@ import {
   SHORT_VIDEO_FORMAT_GUIDE,
 } from "@sokosumi/utils";
 import { CMO_PRODUCTION_TURN_PREFIX } from "../cmo.js";
+import {
+  cmoV23RevisedWritingSkills,
+  reviseCmoLinkedinSkill,
+} from "../writing-skills/cmo-revised.js";
 import { LINKEDIN_HOOK_RULE } from "../writing-skills/social.js";
 import type { WritingSkill } from "../writing-skills/types.js";
 import { CMO_PLAIN_WORDS_STRATEGY_SKILL } from "./cmo-v15-skills.js";
+import { CMO_CONTEXT_ON_DEMAND_SKILL } from "./cmo-v23-skills.js";
 import type { SokoBotSkill } from "./skills.js";
 
 /**
@@ -46,7 +51,7 @@ export const CMO_SPECIFIC_LINKEDIN_SKILL: Omit<WritingSkill, "audience"> = {
   group: "social",
   name: "LinkedIn",
   description:
-    "Read before any LinkedIn post: one specific story, number or decision from the business, its first line before 'see more', short paragraphs, clean close.",
+    "Read before any LinkedIn post: one specific story, number or decision from the business, its first line before 'see more', short paragraphs, one ask.",
   channels: ["linkedin"],
   content: `# LinkedIn
 
@@ -55,7 +60,7 @@ People at work read LinkedIn on a phone. They see about two lines (roughly 140 c
 ## First pick the post's one specific thing
 
 Take it from the Brand Brain and the piece's story or claim, in this order:
-1. **A story or real moment**: a named customer, the founder or the team did something, made a craft choice or saw a shift in real work ("Francis's about.me page had not changed in 13 years. So he built Entry.").
+1. **A story**: a named customer, the founder or the team did something and something came of it ("Francis's about.me page had not changed in 13 years. So he built Entry.").
 2. **A number and what it means**, worked out for the reader ("50 tokens at the 2 ADA minimum is 100 ADA before you sell one.").
 3. **A decision the business made** and what it changes for the reader ("We delete an unclaimed preview after 24 hours. Here is what that means for you.").
 4. **A dated event or launch** and what the business brings to it.
@@ -69,7 +74,7 @@ When the piece's story is a fact rather than something that happened, use it as 
 - **Then pay it off** in three to six short paragraphs of one or two sentences, a blank line between each: what happened or what the number means, one concrete example with real names (the product, plan, price, place), and what the reader can do with it.
 - **Concrete, not abstract**: say what actually happens instead of "a way to", "can help", "useful", "a clearer view", "a chance to".
 - **Length**: 600 to 1,300 characters. A post under 400 characters is too thin here: tell more of the story or work the example through, never add filler.
-- **Clean close, never two asks**: end on a sharp takeaway, a genuine question the reader can answer from their own work, or on an offer piece the offer's single action. Never force a CTA onto an awareness post, and never stack two asks.
+- **One ask at the end, never two**: a question the reader can answer from their own work, or on an offer piece the offer's action. Not a question and an action.
 - **Links** go in firstComment; the post can say "Link in the first comment."
 - **Hashtags** add little: usually none, at most 3 specific ones on the last line.
 
@@ -94,7 +99,7 @@ When the piece's story is a fact rather than something that happened, use it as 
 
 [What it changes for the reader]
 
-[Closing takeaway, genuine question, or on an offer piece one action]
+[One ask: a question about their own work, or the offer's action]
 \`\`\`
 
 ## Example shape
@@ -128,13 +133,13 @@ What would you stop making if you looked at your numbers?
       rule: "Short paragraphs of one or two sentences with blank lines between them.",
     },
     {
-      rule: "It is built on one real experience, craft decision, result or number, the business's or a named customer's, not generic tips or a list of things to check.",
+      rule: "It is built on one real experience, result or decision, the business's or a named customer's, not generic tips or a list of things to check.",
     },
     {
       rule: "It is written as the business or about the person in its story, and never cites the business's own site or materials as a source.",
     },
     {
-      rule: "It ends cleanly on a takeaway, a genuine question or, on an offer piece, one action (never stacked asks or a forced CTA).",
+      rule: "It ends with one ask: a question or the offer's action, not both.",
     },
     {
       rule: "Multi-image post: the text introduces one story told across the images and tells people to swipe.",
@@ -147,6 +152,13 @@ What would you stop making if you looked at your numbers?
   ],
 };
 
+/**
+ * Live (`cmo-v23+`) LinkedIn skill derived from `CMO_SPECIFIC_LINKEDIN_SKILL`,
+ * keeping the frozen `cmo-v20..cmo-v22` constant unchanged.
+ */
+export const CMO_V23_LINKEDIN_SKILL: Omit<WritingSkill, "audience"> =
+  reviseCmoLinkedinSkill(CMO_SPECIFIC_LINKEDIN_SKILL);
+
 /** Whether a Cuso version's month writer gives each piece its point (cmo-v20). */
 export function cmoMarksPoints(skills: readonly string[]): boolean {
   return skills.includes(CMO_MONTH_POINTS_SKILL);
@@ -158,6 +170,14 @@ export function cmoRevisedWritingSkills(
   shared: readonly WritingSkill[],
 ): WritingSkill[] {
   if (!cmoMarksPoints(skills)) return [];
+  // Live cmo-v23+ versions get the platform-native revised writing skills while
+  // frozen cmo-v20..cmo-v22 keep their historical LinkedIn override unchanged.
+  if (
+    skills.includes(CMO_CONTEXT_ON_DEMAND_SKILL) ||
+    skills.includes("cmo-strategy-archetype")
+  ) {
+    return cmoV23RevisedWritingSkills(shared, CMO_SPECIFIC_LINKEDIN_SKILL);
+  }
   const audience = shared.find((skill) => skill.id === "linkedin")?.audience;
   return [
     { ...CMO_SPECIFIC_LINKEDIN_SKILL, ...(audience ? { audience } : {}) },
@@ -176,7 +196,9 @@ const NOT_IN_PRODUCTION: ReadonlySet<string> = new Set([
   CMO_V20_STRATEGY_SKILL,
   "cmo-strategy-v21",
   "cmo-strategy-v22",
+  "cmo-strategy-archetype",
   "cmo-brand-brain-groups",
+  "cmo-brand-brain-groups-v2",
 ]);
 
 /** The skills a turn's system prompt carries, by the kind of turn. */
@@ -231,16 +253,34 @@ const NEW_MENU =
  * brief. One source with the studio's script writer: the format guides.
  */
 export const CMO_SHORTS_WRITING_GUIDE = `## Short videos
-A short video (tiktok video, instagram reel, youtube short) has no person on camera. Core cuts it from the brand's own pictures (and its website when showing a page or software flow) to a voice or music, so it gets these besides its visual:
-- shortFormat, one of ${CMO_WRITTEN_SHORT_VIDEO_FORMATS.join(", ")}. Choose the kind that fits the business and story; do not force every kind onto every business, and avoid repeating the same kind twice in a row:
-  - Lead with voiceover and slideshow for physical products, food, venues and services (behind-the-scenes craft, quick demo, myth or mistake, customer moment, sensory detail).
-  - Use site_tour only when the piece genuinely walks through a real web page or software screen (never force website tours onto restaurants, venues or physical shops, and never when the brand has no website).
-  - Use top_three sparingly for genuine three-point contrasts rather than repeating "Three ways to..." every week.
+A short video (tiktok video, instagram reel, youtube short) has no person on camera. Core cuts it from the brand's pictures and its website to a voice, so it gets these besides its visual:
+- shortFormat, one of ${CMO_WRITTEN_SHORT_VIDEO_FORMATS.join(", ")}. Vary them across the month: no two short videos in a row take the same kind, and every kind is used. site_tour only when the brand has a website.
 ${CMO_WRITTEN_SHORT_VIDEO_FORMATS.map((format) => `  - ${format}: ${SHORT_VIDEO_FORMAT_GUIDE[format]}`).join("\n")}
-- script: for a voiced kind, the spoken words, hook first, 150 to 400 characters, in the brand's own first-person voice, never as a customer and never describing music, footage or cuts. Vary the angle across behind-the-scenes craft, quick demos, common mistakes, customer moments and walkthroughs. For a slideshow, its lines, one per row.
+- script: for a voiced kind, the spoken words, hook first, 150 to 400 characters, in the brand's own voice, never as a customer and never describing music, footage or cuts. For a slideshow, its lines, one per row.
 - hookLine: at most six words on screen over the first seconds, saying what the viewer gets; not the hook sentence word for word. Null for a slideshow.
-- visual: one concrete scene from the buyer's world or the brand's real product, space or craft that the short opens on. Never a generic screen, phone or laptop mock unless showing a real product page.
-The draft is the post's platform-native caption: search-intent 40 to 70 character title plus short description on YouTube Shorts, casual one-line context on TikTok, and save-worthy context on Instagram Reels.`;
+- visual: one scene from the buyer's world that the short opens on, a place, hands, an object, light. Never a screen, a phone or a laptop showing anything: the website is shown from its real page.
+The draft is the post's caption, as for any video.`;
+
+/**
+ * Live (`cmo-v23+`) short-video writing guide, leaving frozen `CMO_SHORTS_WRITING_GUIDE`
+ * unchanged for historical `cmo-v20..cmo-v22` versions.
+ */
+export const CMO_V23_SHORTS_WRITING_GUIDE = `## Short videos
+A short video (tiktok video, instagram reel, youtube short) has no person on camera. Core cuts it from the brand's pictures and its website to a voice, so it gets these besides its visual:
+- shortFormat, one of ${CMO_WRITTEN_SHORT_VIDEO_FORMATS.join(", ")}. Vary them across the month to match the business and the post: no two short videos in a row take the same kind; never force website tours onto restaurants, venues or physical shops, and use site_tour only when the brand has a website and showing a live page actually helps.
+${CMO_WRITTEN_SHORT_VIDEO_FORMATS.map((format) => `  - ${format}: ${SHORT_VIDEO_FORMAT_GUIDE[format]}`).join("\n")}
+- script: for a voiced kind, the spoken words, hook first, 150 to 400 characters, in the brand's own voice, never as a customer and never describing music, footage or cuts. For a slideshow, its lines, one per row.
+- hookLine: at most six words on screen over the first seconds, saying what the viewer gets; not the hook sentence word for word. Null for a slideshow.
+- visual: one scene from the buyer's world that the short opens on, a place, hands, an object, light. Never a screen, a phone or a laptop showing anything: the website is shown from its real page.
+The draft is the post's caption, as for any video. On YouTube Shorts the first line is a searchable 40 to 70 character title (not the full caption) followed by a blank line and the short description.`;
+
+/** Selects the version-appropriate short-video writing guide. */
+export function cmoShortsWritingGuide(skills: readonly string[]): string {
+  return skills.includes(CMO_CONTEXT_ON_DEMAND_SKILL) ||
+    skills.includes("cmo-strategy-archetype")
+    ? CMO_V23_SHORTS_WRITING_GUIDE
+    : CMO_SHORTS_WRITING_GUIDE;
+}
 
 function swap(content: string, from: string, to: string): string {
   if (!content.includes(from))

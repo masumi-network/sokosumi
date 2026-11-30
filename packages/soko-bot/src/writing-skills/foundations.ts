@@ -186,11 +186,11 @@ Deliver what the hook promised, quickly. One idea, the detail that makes it beli
 
 ## The ending
 
-End cleanly when the point is made. Do not force a call to action or question onto every post:
+End with one thing for the reader to do or think:
 
-- on awareness, craft or insight posts, a sharp closing line or one-line takeaway is enough;
-- add a question only when the reader can genuinely answer from their own experience ("What did your first client pay you?");
-- reserve a direct call to action for action and offer posts: follow, visit, book, order. Name the action and what they get ("Book a tasting in the link in the first comment.").
+- a question they can answer from their own experience ("What did your first client pay you?");
+- a clear takeaway in one line;
+- one plain call to action for the funnel stage: follow, save, reply, visit, book. Name the action and what they get ("Book a tasting in the link in the first comment.").
 
 Never end on "Agree?", "Thoughts?" or "Let me know in the comments!": those are bait, and networks show bait to fewer people. Never stack several calls to action.
 
@@ -206,7 +206,7 @@ Read only the first line. Would a stranger in the right audience stop for it? If
         counted: true,
       },
       {
-        rule: "It ends cleanly on a takeaway, a genuine question or, on an action or offer post, one call to action (never stacked asks or forced CTAs).",
+        rule: "It ends with a single question, takeaway or call to action.",
       },
     ],
   },

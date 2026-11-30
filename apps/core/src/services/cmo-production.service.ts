@@ -71,6 +71,7 @@ import {
   cmoPillarShares,
   parseCmoMonthReview,
 } from "@/services/cmo-month-review.service";
+import { cmoQuietDayShortfall } from "@/services/cmo-month-slots";
 import { cmoMonthByCore } from "@/services/cmo-plan-review.service";
 import { scheduleCmoSitePages } from "@/services/cmo-site-pages.service";
 import {
@@ -892,7 +893,13 @@ export async function readCmoProduction(
       ?.owner === "connect";
   const floor = byCore
     ? {
-        promised: cmoMonthFloor(plan.channels, level).total,
+        promised: Math.max(
+          0,
+          cmoMonthFloor(plan.channels, level).total -
+            (plan.monthWriter?.start
+              ? cmoQuietDayShortfall(plan, level, plan.monthWriter.start)
+              : 0),
+        ),
         // A post the owner paused counts as theirs to hold back.
         made: strategy.calendar.filter(
           (entry) =>

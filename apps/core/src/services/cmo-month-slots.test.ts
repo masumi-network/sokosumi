@@ -22,6 +22,7 @@ import {
   cmoMonthChunks,
   cmoPlanMonthSlots,
   cmoQuietDates,
+  cmoQuietDayShortfall,
   cmoQuota,
   cmoSlotNetworks,
   cmoSpread,
@@ -662,5 +663,178 @@ describe("quiet holidays, campaigns and newsletter slots", () => {
       start: START,
     });
     expect(biweekly).toHaveLength(2);
+  });
+
+  it("allocates a nested campaign with required assets a launch slot inside a month-long campaign", () => {
+    const winter = {
+      id: "winter",
+      name: "Winter menu",
+      message: "Winter menu",
+      channels: ["linkedin"],
+      assets: ["Menu announcement"],
+      start: START,
+      end: "2026-12-28",
+      metric: "Visits",
+    };
+    const launch = {
+      ...winter,
+      id: "launch",
+      name: "Private dining launch",
+      start: "2026-12-08",
+      end: "2026-12-14",
+      assets: ["Announce launch"],
+    };
+    const base = {
+      ...plan({ channels: [{ channel: "linkedin", cadence: "weekly" }] }),
+      campaigns: [winter, launch],
+    };
+    const ids = cmoPlanMonthSlots({
+      plan: base,
+      start: START,
+      level: "steady",
+    }).map((slot) => slot.campaignId);
+    expect(ids).toContain("launch");
+    expect(ids).toContain("winter");
+  });
+
+  it("avoids duplicate TikTok publish times in a compressed quiet week", () => {
+    const base = {
+      ...plan({ channels: [{ channel: "tiktok", cadence: "top rate" }] }),
+      start: {
+        working: [
+          { text: "No posts on Dec 25 or Dec 26.", basis: "fact" as const },
+        ],
+        gaps: [],
+        resources: [],
+      },
+    };
+    const slots = cmoPlanMonthSlots({
+      plan: base,
+      start: START,
+      level: "all_in",
+    });
+    const times = slots.map((slot) => `${slot.date} ${slot.time}`);
+    expect(new Set(times).size).toBe(times.length);
+  });
+
+  it("preserves U.S. Thanksgiving quiet day without blacking out the next day's launch or prep deadlines", () => {
+    const thanksgiving = cmoQuietDates(
+      {
+        start: {
+          working: [
+            {
+              basis: "fact",
+              text: "Nov 26: U.S. Thanksgiving. Leave the day quiet. Nov 27: Black Friday.",
+            },
+          ],
+          gaps: [],
+          resources: [],
+        },
+        weeks: [
+          {
+            focus: "Holiday",
+            tasks: [
+              {
+                task: "Leave Thanksgiving quiet; start open-source examples November 27.",
+                due: "2026-11-27",
+                owner: "cuso",
+                approval: false,
+              },
+            ],
+          },
+        ],
+      },
+      "2026-11-26",
+    );
+    expect([...thanksgiving]).toEqual(["2026-11-26"]);
+
+    const prepDeadline = cmoQuietDates(
+      {
+        weeks: [
+          {
+            focus: "Holiday",
+            tasks: [
+              {
+                task: "Prepare the Dec 25 no posts notice",
+                due: "2026-12-20",
+                owner: "cuso",
+                approval: false,
+              },
+            ],
+          },
+        ],
+      },
+      "2026-12-01",
+    );
+    expect([...prepDeadline]).toEqual(["2026-12-25"]);
+  });
+
+  it("keeps an owner's weekly X quota within daily production caps and computes quiet-day floor shortfall", () => {
+    const base = {
+      ...plan({
+        channels: [{ channel: "x", cadence: "20 a week", setByOwner: true }],
+      }),
+      start: {
+        working: [{ text: "No posts on Dec 8.", basis: "fact" as const }],
+        resources: [],
+        gaps: [],
+      },
+    };
+    const items = asEntries(
+      cmoPlanMonthSlots({ plan: base, start: START, level: "steady" }),
+    );
+    const eligible = cmoMonthAtLevel(items, "steady", START);
+    expect(eligible.made.size).toBe(items.length);
+    // 20/wk capped at 3/day over 6 open days in week 2 leaves a 2-post quiet shortfall.
+    expect(cmoQuietDayShortfall(base, "steady", START)).toBe(2);
+    // Default daily X (3/day on steady) with 1 quiet day has a 3-post quiet shortfall.
+    expect(
+      cmoQuietDayShortfall(
+        {
+          channels: [{ channel: "x", cadence: "top rate" }],
+          start: base.start,
+        },
+        "steady",
+        START,
+      ),
+    ).toBe(3);
+  });
+
+  it.each([
+    ["once per month", 1],
+    ["once a month", 1],
+    ["every other week", 2],
+    ["twice a month", 2],
+    ["2x/month", 2],
+  ])("respects newsletter cadence %s", (cadence, expected) => {
+    const base = plan({
+      channels: [{ channel: "newsletter", cadence, setByOwner: true }],
+    });
+    expect(
+      cmoPlanMonthSlots({ plan: base, start: START, level: "steady" }),
+    ).toHaveLength(expected);
+  });
+
+  it("moves a monthly newsletter to an open week when week one is completely quiet", () => {
+    const base = {
+      ...plan({ channels: [{ channel: "newsletter", cadence: "monthly" }] }),
+      start: {
+        working: [
+          {
+            basis: "fact" as const,
+            text: "No posts on Dec 1, Dec 2, Dec 3, Dec 4, Dec 5, Dec 6 or Dec 7.",
+          },
+        ],
+        resources: [],
+        gaps: [],
+      },
+    };
+    const slots = cmoPlanMonthSlots({
+      plan: base,
+      start: START,
+      level: "steady",
+    });
+    expect(slots).toHaveLength(1);
+    expect(slots[0]!.date >= "2026-12-08").toBe(true);
   });
 });

@@ -47,6 +47,7 @@ import {
   type CmoMonthSlot,
   cmoMonthChunks,
   cmoPlanMonthSlots,
+  cmoQuietDayShortfall,
   cmoSlotNetworks,
 } from "@/services/cmo-month-slots";
 import {
@@ -888,7 +889,11 @@ export async function runCmoMonthCalendar(
     const whole = result.missing === 0;
     const calendar = [...plan.calendar, ...result.entries];
     const problems = cmoMonthCalendarProblems(plan, calendar);
-    const floor = cmoMonthFloor(plan.channels, level).total;
+    const quietShortfall = cmoQuietDayShortfall(plan, level, start);
+    const floor = Math.max(
+      0,
+      cmoMonthFloor(plan.channels, level).total - quietShortfall,
+    );
     const planned = cmoMonthPostsPlanned(
       calendar.filter((entry) => {
         const day = (Date.parse(entry.date) - Date.parse(start)) / DAY_MS;

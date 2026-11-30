@@ -44,7 +44,11 @@ import {
   CMO_SITE_PAGES,
   cmoV20Strategy,
 } from "./cmo-v20-skills.js";
-import { CMO_INDUSTRY, cmoV21Strategy } from "./cmo-v21-skills.js";
+import {
+  CMO_INDUSTRY,
+  cmoArchetypeStrategy,
+  cmoV21Strategy,
+} from "./cmo-v21-skills.js";
 import { cmoV22Strategy } from "./cmo-v22-skills.js";
 import { CMO_CONTEXT_ON_DEMAND } from "./cmo-v23-skills.js";
 import { CMO_TOOL_HIGHLIGHTS } from "./cmo-v24-skills.js";
@@ -415,8 +419,8 @@ Hand over: who buys and who uses it (role, what they want, what worries them), t
 Hand over: the competitors and alternatives, each with its homepage link, size, founding year and headquarters when found; for the three closest their promise (the headline promise in their words), price (the entry price as published, or "Not public"), and a strength and a weakness only from what buyers wrote; and two axes that really separate this market, with the business and the five closest placed on them from 0 to 100.`,
   social: `Up to 3 searches and 3 page reads. Find the social accounts: web_fetch the homepage first, and take the accounts its header and footer link to from its profiles field; then one search_exa for the networks still missing, with includeDomains set to them (linkedin.com, x.com, instagram.com, facebook.com, youtube.com, tiktok.com, github.com) and a query asking for the business's official accounts. Never use category company for this. Call read_social_profile for each account you found on their site (never a lookalike handle a search turned up), and web_fetch the blog or news page. Count what you can see: followers, posts in the last 30 days, the newest post, the formats (short video, carousels, text posts, long videos) and the two to four themes they post about. Note whether the site offers a newsletter signup, how often the blog publishes, and what the site does well or misses for search and for turning visitors into customers. Check the home and pricing pages against seven points: within five seconds a visitor can tell what it is and for whom; the headline promises an outcome; there is one main button and it says what happens; proof sits near that button; the price or the next step is visible; the common objection is answered on the page; it works on a phone. Keep what each page says today. For ads, one search_exa for the business's ads; when nothing shows, say unknown, never "none".
 Hand over: every channel with its exact profile URL; for each account you read its followers, posts a month, last post, formats, themes and whether you counted or estimated; the blog cadence, the newsletter, up to four website notes with what the home and pricing pages say today; and the ads.`,
-  reviews: `Up to 5 searches and 2 page reads. Search where its customers write reviews: software and developer tools on g2.com, capterra.com, trustpilot.com, reddit.com, producthunt.com, github.com (Issues and Discussions) and news.ycombinator.com; restaurants, hotels, shops and local services on Google Maps reviews, tripadvisor.com, yelp.com, trustpilot.com, thefork.com and reddit.com; consumer and e-commerce products on their own product-page reviews, trustpilot.com, reddit.com and amazon.com. Always verify the reviewer is talking about this exact business (matching domain, city or product), never a different company with a similar name. When the business is early-stage or has fewer than four public reviews of its own, also mine buyer reviews of its closest competitors for the pains, triggers and objections buyers express in this category, noting the source clearly and never attributing a competitor review to this business. Copy customers' exact words as you read: a quote is a customer's only when a customer wrote it (a review, a forum post, a testimonial with a name or a company); the business's own headlines and taglines never are. Look for named customers, case studies, awards and trust signals.
-Hand over: up to 12 customer quotes, copied word for word, each tagged pain, trigger, outcome or objection, with its sourceUrl (a quote you cannot link stays out; competitor-category quotes clearly marked as buyer category quotes); the named customers; the recurring praise and complaints; and the awards and trust signals.`,
+  reviews: `Up to 5 searches and 2 page reads. Search where its customers write reviews: software and online services on g2.com, capterra.com, trustpilot.com, reddit.com and producthunt.com; restaurants, hotels, shops and local services on tripadvisor.com, yelp.com, trustpilot.com, thefork.com and reddit.com; consumer products on trustpilot.com, reddit.com and amazon.com. Ask what customers say about the business. Copy customers' exact words as you read: a quote is a customer's only when a customer wrote it (a review, a forum post, a testimonial with a name or a company); the business's own headlines and taglines never are. Look for named customers, case studies, awards and trust signals.
+Hand over: up to 12 customer quotes, copied word for word, each tagged pain, trigger, outcome or objection, with its sourceUrl (a quote you cannot link stays out); the named customers; the recurring praise and complaints; and the awards and trust signals.`,
   news: `Up to 4 searches and 2 page reads. One search for the business's own story, the things a local or a fan would tell you first: the founding story and founder, records and awards ("oldest", "first", a Guinness record), its signature product or programme, and its locations (how many, which cities). search_exa with category news and startPublishedDate one year back: launches, funding, hires, press. search_exa with category people for the founders and leaders.
 Hand over: the strongest thing the business is famous for, with its source; the year's launches, funding, hires and press, each dated; and the founders and leaders by name and role.`,
 };
@@ -736,6 +740,39 @@ const claims = claimsStrategy(everyNetwork);
 const seo = SKILLS.find((skill) => skill.id === "cmo-seo");
 if (!seo) throw new Error("cmo-seo is missing");
 
+/**
+ * Upgraded parallel Brand Brain research skill (new versioned identity so
+ * frozen `cmo-brand-brain-groups` remains immutable): broadens review channels
+ * (Google Maps, PDPs, GitHub/HN) and keeps competitor-category observations
+ * strictly separate from the brand's own `voiceOfCustomer`.
+ */
+export const CMO_BRAND_BRAIN_GROUPS_V2_SKILL = "cmo-brand-brain-groups-v2";
+
+const GROUP_BRIEFS_V2: Record<string, string> = {
+  ...GROUP_BRIEFS,
+  reviews: `Up to 5 searches and 2 page reads. Search where its customers write reviews: software and developer tools on g2.com, capterra.com, trustpilot.com, reddit.com, producthunt.com, github.com and news.ycombinator.com; restaurants, hotels, shops and local services on Google Maps reviews, tripadvisor.com, yelp.com, trustpilot.com, thefork.com and reddit.com; consumer and e-commerce products on trustpilot.com, reddit.com, amazon.com and the site's own product-page reviews. Ask what customers say about the business first; verify the business name and location or domain so you never mix in another brand. When direct brand reviews are thin (for example a brand-new launch), also search what buyers complain about or praise in the two closest competitors' reviews and community threads to capture real buyer pains, triggers and objections for this market. Copy customers' exact words as you read: a quote is a customer's only when a customer wrote it (a review, a forum post, a testimonial with a name or a company); the business's own headlines and taglines never are. Keep competitor-category observations out of voiceOfCustomer: place buyer pains, triggers or objections drawn from competitors' reviews in profile.problems or profile.competition with explicit competitor attribution so only quotes about this business enter voiceOfCustomer. Look for named customers, case studies, awards and trust signals.
+Hand over: up to 12 customer quotes about this business, copied word for word, each tagged pain, trigger, outcome or objection, with its sourceUrl (a quote you cannot link stays out); any competitor-category buyer observations labeled clearly by competitor for profile.problems or profile.competition (never voiceOfCustomer); the named customers; the recurring praise and complaints; and the awards and trust signals.`,
+};
+
+const BRAND_BRAIN_GROUP_RESEARCH_V2 = BRAND_BRAIN_GROUP_RESEARCH.replace(
+  CMO_RESEARCH_GROUPS.map(
+    (group) =>
+      `### ${group.label}\nSections: ${group.sections.join(", ")}. ${GROUP_BRIEFS[group.key]}`,
+  ).join("\n\n"),
+  CMO_RESEARCH_GROUPS.map(
+    (group) =>
+      `### ${group.label}\nSections: ${group.sections.join(", ")}. ${GROUP_BRIEFS_V2[group.key]}`,
+  ).join("\n\n"),
+);
+
+const BRAND_BRAIN_GROUPS_V2: SokoBotSkill = {
+  id: CMO_BRAND_BRAIN_GROUPS_V2_SKILL,
+  name: "Brand Brain",
+  description:
+    "Learns the business in six research parts at once (website, buyers, competitors, social accounts, reviews, news), with broader review channels and separate competitor buyer evidence.",
+  content: `${BRAND_BRAIN_INTRO}${BRAND_BRAIN_GROUP_RESEARCH_V2}${BRAND_BRAIN_SECTIONS}${BRAND_BRAIN_GROUP_SAVING}${BRAND_BRAIN_ESSENTIALS}`,
+};
+
 const v21Strategy = cmoV21Strategy(
   cmoV20Strategy(
     stageSpreadStrategy(
@@ -743,9 +780,11 @@ const v21Strategy = cmoV21Strategy(
     ),
   ),
 );
+const v22Strategy = cmoV22Strategy(v21Strategy);
 
 export const CMO_SKILLS: readonly SokoBotSkill[] = [
   ...SKILLS,
+  BRAND_BRAIN_GROUPS_V2,
   productionWithStyles(production),
   batched,
   varied,
@@ -765,7 +804,8 @@ export const CMO_SKILLS: readonly SokoBotSkill[] = [
     ),
   ),
   v21Strategy,
-  cmoV22Strategy(v21Strategy),
+  v22Strategy,
+  cmoArchetypeStrategy(v22Strategy),
   seoPlain(seoReports(seo)),
   CMO_MONTH_POINTS,
   CMO_SITE_PAGES,

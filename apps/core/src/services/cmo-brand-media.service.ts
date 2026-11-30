@@ -228,15 +228,25 @@ export interface CmoBrandPicture {
 }
 
 const SOFTWARE_BRAND_RE =
-  /\b(saas|software|api|sdk|developer|devtools|cloud platform|crm|erp|blockchain|web3|protocol|open[- ]source|browser extension|ai agent)\b/i;
+  /\b(saas|software|api|sdk|devtools|developer tools?|cloud platform|web app|mobile app|booking platform|booking system|scheduling platform|scheduling app|analytics dashboard|pos app|pos system|\bpos\b|platform|dashboard|crm|erp|blockchain|web3|protocol|open[- ]source|browser extension|ai agent|automation tool|workflow tool|marketplace)\b/i;
 
 const PHYSICAL_OR_LOCAL_BRAND_RE =
-  /\b(restaurant|cafe|café|coffee|roaster|bakery|bistro|bar|hotel|venue|buffet|menu|dish|food|kitchen|catering|brewery|winery|salon|barber|spa|dentist|dental|clinic|gym|fitness|boutique|apparel|clothing|shoes|sneakers|fashion|jewelry|furniture|ceramics|flowers|florist|shop|store|retail|whole[- ]bean|handmade|handcrafted|artisan|plumber|electrician|veterinary|pharmacy)\b/i;
+  /\b(restaurant|cafe|café|coffee|roaster|roastery|bakery|patisserie|bistro|pizzeria|bar|hotel|venue|buffet|menu|dish|food|kitchen|catering|brewery|winery|salon|barber|spa|dentist|dental|clinic|gym|fitness|boutique|apparel|clothing|workwear|jackets?|shoes|sneakers|fashion|jewelry|furniture|ceramics|flowers|florist|shop|store|retail|whole[- ]bean|handmade|handcrafted|artisan|tailor(?:ing)?|cosmetics|skincare|plumber|electrician|veterinary|pharmacy)\b/i;
+
+/** Strips "for <target buyer>" / "serving <audience>" clauses so what the business sells beats whom it serves. */
+const TARGET_AUDIENCE_CLAUSE_RE =
+  /\b(?:built\s+for|designed\s+for|made\s+for|tailored\s+(?:to|for)|serving|for)\s+[^.,;!?()]+/gi;
+
+function stripTargetAudience(text: string): string {
+  return text.replace(TARGET_AUDIENCE_CLAUSE_RE, " ");
+}
 
 /**
  * Whether the brand sells physical products, food, hospitality or local
  * services rather than software, so real product/food/venue photos should lead
- * ahead of website screenshots.
+ * ahead of website screenshots. Evaluates what the business sells (products,
+ * offers) ahead of whom it serves ("workwear for software developers" is
+ * non-software; "booking platform for dental clinics" is software).
  */
 export function isNonSoftwareBrand(
   brain:
@@ -245,19 +255,26 @@ export function isNonSoftwareBrand(
     | undefined,
 ): boolean {
   if (!brain) return false;
-  const primaryText = [
-    brain.summary,
+  const offerText = [
     ...(brain.products ?? []),
     ...(brain.offers ?? []).flatMap((offer) => [offer.name, offer.what]),
-    brain.profile?.company?.answer,
     brain.profile?.offer?.answer,
   ]
-    .filter(Boolean)
+    .filter((text): text is string => Boolean(text))
+    .map(stripTargetAudience)
     .join(" ");
-  if (!primaryText) return false;
+  if (offerText.trim()) {
+    if (SOFTWARE_BRAND_RE.test(offerText)) return false;
+    if (PHYSICAL_OR_LOCAL_BRAND_RE.test(offerText)) return true;
+  }
+  const summaryText = [brain.summary, brain.profile?.company?.answer]
+    .filter((text): text is string => Boolean(text))
+    .map(stripTargetAudience)
+    .join(" ");
+  if (!summaryText.trim()) return false;
   return (
-    PHYSICAL_OR_LOCAL_BRAND_RE.test(primaryText) &&
-    !SOFTWARE_BRAND_RE.test(primaryText)
+    PHYSICAL_OR_LOCAL_BRAND_RE.test(summaryText) &&
+    !SOFTWARE_BRAND_RE.test(summaryText)
   );
 }
 

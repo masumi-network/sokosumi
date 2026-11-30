@@ -97,7 +97,7 @@ LinkedIn rewards posts that teach something from real experience: a lesson, a re
 - **Short paragraphs**: one or two sentences, a blank line between each. Never a block of text.
 - **Experience over advice**: "We tried X, this happened, here is what we do now" beats "5 tips for X". Writing for a business, the experience is the business's own or a named customer's, from the Brand Brain: the piece's story when the brief gives one. A customer's result told plainly counts ("Studio Lena moved 300 clients off paper forms in a weekend. Here is the step that mattered."). A checklist of what readers should check is not an experience.
 - **One idea**, taken all the way: what happened, why, what the reader can take from it.
-- **End cleanly** on a crisp takeaway, or a genuine question when it fits; reserve direct calls to action for action and offer posts.
+- **End with a question or a one-line takeaway.**
 - **Length**: a text post reads best at 800 to 1,500 characters. Shorter is fine when the idea is done.
 - **Links** go in firstComment; the post can say "Link in the first comment."
 - **Hashtags** add little: usually none, at most 3 specific ones on the last line.
@@ -194,9 +194,9 @@ On Instagram the picture or video does the stopping; the caption makes people st
 ## What works
 
 - **First line**: one line that adds to the picture. Name the topic in words people search for (the product, the place, the problem).
-- **Saves and shares** are what Instagram rewards: make posts worth keeping (a how-to, a sensory detail, a recipe, a look behind the scenes).
+- **Saves and shares** are what Instagram rewards: make posts worth keeping (a how-to, a list, a recipe, a look behind the scenes).
 - **Short paragraphs** with blank lines; a list is fine.
-- **Ending**: close on a crisp line or sensory detail; reserve a direct call to action (visit the link in bio, book, order) for action and offer posts, and only suggest saving when the post is a genuinely reusable checklist or reference.
+- **End with one call to action**: save this, send it to someone, comment with a word, visit the link in bio.
 - **Links are not clickable** in captions. Never paste a URL; say "Link in bio."
 - **Hashtags**: 3 to 5 specific ones on the last line. Never a wall of tags.
 - **Emoji**: follow the voice; when it says nothing, at most one.
@@ -205,15 +205,15 @@ On Instagram the picture or video does the stopping; the caption makes people st
 
 **image**: a caption of 2 to 6 short paragraphs. The first line says what is interesting about the picture, not what it shows.
 
-**quote_card**: the card holds one line people want to save or share, 6 to 15 words, in the brand's voice, with no hashtags and no logo talk. The caption gives the context in two or three lines.
+**quote_card**: the card holds one line people want to save or share, 6 to 15 words, in the brand's voice, with no hashtags and no logo talk. The caption gives the context in two or three lines and asks people to share it with someone who needs it.
 
 **carousel** (3 to 10 slides): one idea per slide, a few words each, readable in two seconds. Choose its shape first: a step-by-step walkthrough, a problem then the proof, a list of tips, a before and after.
 - Slide 1 is the hook: a promise or a question ("5 mistakes that make bread dense"), and there are exactly as many slides as it promises.
 - The middle slides deliver, one point each, in the same layout.
-- The last slide closes cleanly on the takeaway, or one clear action on an offer post (never force "Save this" onto an obvious tip).
+- The last slide closes: the takeaway and one action ("Save this for your next bake.").
 - The caption repeats the hook in words and adds what the slides cannot.
 
-**reel** (short vertical video): 15 to 30 vertical seconds with voiceover or on-screen text and captions. Write a save-worthy caption of one to three short lines that adds context or searchable detail beyond what the video already says, without repeating the spoken hook word for word.
+**reel** (short vertical video): Core makes it, five seconds with no words in the picture, and most people watch muted, so the caption carries the message. The caption is one to three lines: the hook in the first, the keywords, one action.
 
 ## Example shape
 
@@ -227,6 +227,8 @@ Three things that keep them standing:
 - Cold water, never warm
 - A tall vase that holds two thirds of the stem
 
+Save this for the next bunch you buy.
+
 #Tulips #FlowerCare #CutFlowers
 \`\`\`
 
@@ -235,22 +237,19 @@ Three things that keep them standing:
 - A URL in the caption
 - More than 5 hashtags, or hashtags in the middle of a sentence
 - A caption that only describes the picture
-- Forcing "Save this" onto tips nobody would bookmark
 - "Link in bio" when the brand has no link in bio for this (check the Brand Brain)`,
     checklist: [
       {
         rule: "The first line adds to the picture and names the topic in words people search for.",
       },
       { rule: "Short paragraphs with blank lines, worth saving or sharing." },
-      {
-        rule: "It uses concrete or sensory brand detail rather than generic advice or forced 'Save this' prompts.",
-      },
+      { rule: "It ends with one call to action." },
       {
         rule: "Carousel: the caption repeats the slides' hook in words and adds what the slides cannot.",
         formats: ["carousel"],
       },
       {
-        rule: "Quote image: the caption gives the line's context in two or three lines.",
+        rule: "Quote image: the caption gives the line's context in two or three lines and asks people to share it.",
         formats: ["quote_card"],
       },
       {
@@ -276,14 +275,14 @@ Facebook is people talking to people they know. Posts that reach far are short, 
 
 - **Short**: the point in the first line or two, before "See more". Many of the best posts are under 80 characters plus a picture.
 - **Conversational**: write the way the owner would talk to a regular customer.
-- **Warm, never forced**: end cleanly on a neighborly observation, update or real choice people care about ("Sourdough or rye for the weekend?"); do not tack a forced question or CTA onto every post.
+- **Ask something easy to answer**: a choice, a memory, an opinion ("Sourdough or rye for the weekend?").
 - **Pictures and video** reach far more people than links.
 - **Links** go in firstComment ("Link in the comments.").
 - **Hashtags** add little: at most 3, usually none.
 
 ## Formats
 
-**image**: one to four short lines about the picture, ending cleanly or with a real question or invitation when it fits.
+**image**: one to four short lines about the picture, ending with a question or an invitation.
 
 **link** (a post that sends people to the site): the post gives the reason to click in one or two lines; the link itself goes in firstComment, and the post says so. The post still works for someone who never clicks.
 
@@ -308,7 +307,7 @@ What should we teach next: brakes or gears?
       { rule: "Short: the point in the first line or two." },
       { rule: "Conversational, like talking to a regular customer." },
       {
-        rule: "It sounds warm and neighborly without forced closing questions.",
+        rule: "It asks something people can easily answer, or invites them to something.",
       },
       {
         rule: "No engagement bait ('Like if', 'Tag a friend').",
@@ -343,7 +342,7 @@ A Short is found two ways: in the Shorts feed, where the video does the work, an
 ## Description (the lines after it)
 
 - First line of the description: what the video shows, with the main keyword.
-- One or two more short lines: why it matters, plus one clear action on action or offer posts (no forced CTA on informational Shorts).
+- One or two more short lines: why it matters, and one action (subscribe, visit, watch the full guide).
 - Links are fine here, each on its own line.
 - 3 to 5 relevant hashtags on the last line; #Shorts is allowed as one of them.
 
@@ -384,44 +383,38 @@ No bowl? A spray bottle with soapy water works too.
     group: "social",
     name: "TikTok",
     description:
-      "Read before any TikTok caption: one or two conversational lines with searchable words, native pacing and zero clickbait.",
+      "Read before any TikTok caption: one or two lines with the words people search for.",
     audience:
       "Younger consumers discovering products, places and trends. A main channel for consumer brands, food, fashion and venues that reach people under 35. Rarely right for a business that sells to companies.",
     channels: ["tiktok"],
     content: `# TikTok
 
-On TikTok the video is the post. The first two seconds of the visual and spoken hook decide whether people stay; the caption adds casual context and helps TikTok search without repeating the whole script.
+On TikTok the video is the post. The caption helps search and gives people a reason to watch to the end or comment.
 
 ## What works
 
-- **Spoken hook and visual-first pacing**: open immediately in the middle of the action, demonstration, taste test, mistake or real moment. Never waste the first line on a preamble or teaser.
-- **Casual, searchable caption**: one or two short lines in everyday language using the words people search for (the dish, product, neighborhood or problem).
-- **Add context, not clickbait**: give a quick behind-the-scenes detail, price, location or honest reaction that pairs with the clip. Do not copy an Instagram caption or YouTube description word for word.
-- **No forced CTA tax**: reserve "link in bio" for action and offer posts; let craft, demo and behind-the-scenes clips end naturally.
-- **3 to 5 specific hashtags** at the end: the niche topic and one broader one.
-- **Links are not clickable** in captions; never paste a URL.
+- One or two short lines.
+- The words people search for, naturally: the product, the problem, the place.
+- A hook or a question that makes people watch to the end or answer ("Wait for the last cut.").
+- 3 to 5 hashtags: the niche topic and one broader one.
+- Links are not clickable in captions; never paste a URL.
 
 ## Example shape
 
 \`\`\`
-Two drops of wood glue and a folded coaster stop a cafe table from rocking all service.
+The 10-second fix for a wobbly table. Wait for the last step.
 
-#CafeLife #BehindTheScenes #WorkshopFix
+#DIY #FurnitureRepair #HomeHacks
 \`\`\`
 
 ## Never
 
-- Clickbait teasers ("Wait for the last cut", "Wait for the last step", "Watch till the end")
-- Long captions or walls of text
-- A URL in the caption
+- Long captions
+- A URL
 - Hashtags unrelated to the video`,
     checklist: [
-      {
-        rule: "One or two conversational lines with the words people search for.",
-      },
-      {
-        rule: "Adds genuine context or reaction to the video without teaser gimmicks ('Wait for the last cut') or forced closing questions.",
-      },
+      { rule: "One or two short lines with the words people search for." },
+      { rule: "A hook or question that makes people watch or comment." },
       { rule: "No URL; 3 to 5 relevant hashtags.", counted: true },
     ],
   },

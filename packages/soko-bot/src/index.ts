@@ -366,6 +366,7 @@ export {
   cmoWritingSkills,
 } from "./versions/cmo-playbooks-skill.js";
 export {
+  CMO_BRAND_BRAIN_GROUPS_V2_SKILL,
   CMO_PICKED_PIECE_WRITING_GUIDE,
   CMO_PIECE_WRITING_GUIDE,
   CMO_SCENE_PIECE_WRITING_GUIDE,
@@ -390,10 +391,14 @@ export {
   CMO_SHORTS_WRITING_GUIDE,
   CMO_SITE_PAGES_SKILL,
   CMO_V20_STRATEGY_SKILL,
+  CMO_V23_LINKEDIN_SKILL,
+  CMO_V23_SHORTS_WRITING_GUIDE,
   cmoMarksPoints,
   cmoRevisedWritingSkills,
+  cmoShortsWritingGuide,
 } from "./versions/cmo-v20-skills.js";
 export {
+  CMO_ARCHETYPE_STRATEGY_SKILL,
   CMO_V21_STRATEGY_SKILL,
   cmoReadsIndustry,
 } from "./versions/cmo-v21-skills.js";

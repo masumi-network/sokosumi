@@ -217,12 +217,30 @@ const URL = /https?:\/\/\S+/i;
 const UNCLICKABLE_LINKS = new Set<SocialPostProvider>(["instagram", "tiktok"]);
 /** Networks that show posts with a link to fewer people. */
 const LINK_PENALTY = new Set<SocialPostProvider>(["x", "linkedin", "facebook"]);
-/** "Link in the first comment.", "the link is in the comments", "Link below.", "Link in the reply." */
-const POINTS_TO_COMMENT_LINK =
-  /\blink (?:is )?(?:in (?:the )?(?:first )?(?:comments?|repl(?:y|ies))|below)\b/i;
+/** Explicit comment/reply link pointer ("Link in the first comment.", "Link in replies."). */
+const POINTS_TO_EXPLICIT_COMMENT_LINK =
+  /\blink (?:is )?in (?:the )?(?:first )?(?:comments?|repl(?:y|ies))\b/i;
+/** "Link below." / "The link is below." — refers to firstComment unless linkInPost places a URL in the body. */
+const POINTS_TO_LINK_BELOW = /\b(?:the )?link (?:is )?below\b/i;
 
 const YOUTUBE_TITLE_MIN = 40;
 const YOUTUBE_TITLE_MAX = 70;
+const YOUTUBE_SHORT_TAG_RE = /#shorts?\b/i;
+
+/**
+ * Whether a YouTube post is a YouTube Short (by planned format or explicit
+ * `#Shorts` tag), where the 40 to 70 character searchable title gate applies.
+ * Ordinary landscape YouTube videos are never forced into Short title bounds.
+ */
+export function isYoutubeShortFormat(
+  format: string | null | undefined,
+  body?: string,
+): boolean {
+  if (format != null) {
+    return format === "short" || format === "talking_video";
+  }
+  return Boolean(body && YOUTUBE_SHORT_TAG_RE.test(body));
+}
 
 /**
  * YouTube Shorts take the first non-empty line as the searchable video title:
@@ -262,6 +280,8 @@ export function socialPostFormattingError(
     firstComment: string | null;
     /** The owner asked for the link in the post itself. */
     linkInPost?: boolean;
+    /** Planned post format when known (e.g. `short`, `talking_video`, `video`). */
+    format?: string | null;
   },
 ): string | null {
   const problems: string[] = [];
@@ -280,7 +300,7 @@ export function socialPostFormattingError(
     problems.push(
       "it uses fake bold or italic letters, which screen readers spell out and search cannot find; write plain letters",
     );
-  if (provider === "youtube") {
+  if (provider === "youtube" && isYoutubeShortFormat(post.format, post.body)) {
     const titleProblem = youtubeTitleProblem(post.body);
     if (titleProblem) problems.push(titleProblem);
   }
@@ -311,9 +331,13 @@ export function socialPostFormattingError(
         `the link in the post body makes ${provider} show it to fewer people; move it to firstComment`,
       );
   }
+  const pointsToComment =
+    POINTS_TO_EXPLICIT_COMMENT_LINK.test(post.body) ||
+    (POINTS_TO_LINK_BELOW.test(post.body) &&
+      !(post.linkInPost && URL.test(post.body)));
   if (
     LINK_PENALTY.has(provider) &&
-    POINTS_TO_COMMENT_LINK.test(post.body) &&
+    pointsToComment &&
     !URL.test(post.firstComment ?? "")
   )
     problems.push(

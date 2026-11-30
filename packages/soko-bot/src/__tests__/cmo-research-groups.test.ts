@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { CMO_RESEARCH_GROUPS } from "../cmo.js";
 import { CMO_BRAND_SECTION_KEYS } from "../project-marketing.js";
+import { CMO_BRAND_BRAIN_GROUPS_V2_SKILL } from "../versions/cmo-skills.js";
 import {
   CMO_SOKO_BOT_VERSION_ID,
   getSokoBotSkill,
@@ -64,9 +65,17 @@ describe("Cuso's research in groups (SOKD-167)", () => {
     );
     expect(brief("Website")).toContain("never one store's listing");
     expect(brief("Social accounts")).toContain("its profiles field");
-    expect(brief("Reviews")).toContain("Google Maps reviews");
-    expect(brief("Reviews")).toContain("github.com");
-    expect(brief("Reviews")).toContain("closest competitors");
-    expect(brief("Reviews")).toContain("product-page reviews");
+    // Frozen cmo-brand-brain-groups stays immutable; v2 expands review channels
+    // and keeps competitor observations out of voiceOfCustomer.
+    const v2Skill = getSokoBotSkill(CMO_BRAND_BRAIN_GROUPS_V2_SKILL).content;
+    const v2Brief = (label: string) =>
+      v2Skill.slice(v2Skill.indexOf(`### ${label}`)).split("\n\n")[0] ?? "";
+    expect(v2Brief("Reviews")).toContain("Google Maps reviews");
+    expect(v2Brief("Reviews")).toContain("github.com");
+    expect(v2Brief("Reviews")).toContain("closest competitors");
+    expect(v2Brief("Reviews")).toContain("product-page reviews");
+    expect(v2Brief("Reviews")).toContain(
+      "Keep competitor-category observations out of voiceOfCustomer",
+    );
   });
 });
