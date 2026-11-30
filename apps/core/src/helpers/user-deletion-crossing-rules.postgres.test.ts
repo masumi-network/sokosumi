@@ -197,6 +197,9 @@ async function dropCrossingKeys(tx: Tx): Promise<number> {
   return statements.length;
 }
 
+// S4 stays until 54-15 removes it (open question 4); inside the Network the
+// database key does its work, so the statement changes no row.
+const KEPT_SCHEDULE_RULE = "soko_bot_schedule.jobId";
 describe.runIf(ON_POSTGRES)(
   "the account deletion and the crossing keys",
   () => {
@@ -373,8 +376,8 @@ describe.runIf(ON_POSTGRES)(
           orphansByCoreAlone = await countOrphans(tx);
         }, preprod);
 
-        // 24 keys from each Network into shared, 8 from shared into Mainnet.
-        expect(droppedKeys).toBe(24 * networks.length + 8);
+        // 29 keys from each Network into shared, 7 from shared into Mainnet.
+        expect(droppedKeys).toBe(29 * networks.length + 7);
         expect(byTheKeys).not.toEqual(seeded);
         expect(byCoreBesideTheKeys).toEqual(byTheKeys);
         expect(byCoreAlone).toEqual(byTheKeys);
@@ -388,11 +391,17 @@ describe.runIf(ON_POSTGRES)(
         // Without them every statement does its key's work.
         const keys = [
           ...new Set(parents.map(({ key }) => key.split(" ")[1])),
+          KEPT_SCHEDULE_RULE,
         ].sort();
         expect(Object.keys(changedAlone).sort()).toEqual(keys);
         expect(
-          Object.entries(changedAlone).filter(([, rows]) => rows === 0),
+          Object.entries(changedAlone).filter(
+            ([key, rows]) => rows === 0 && key !== KEPT_SCHEDULE_RULE,
+          ),
         ).toEqual([]);
+        // The schedule's key to its Job is inside each Network and is not
+        // dropped: the database removed the schedules before the statement ran.
+        expect(changedAlone[KEPT_SCHEDULE_RULE]).toBe(0);
         expect(orphansByCoreAlone.filter(({ count }) => count > 0n)).toEqual(
           [],
         );
@@ -401,8 +410,8 @@ describe.runIf(ON_POSTGRES)(
         // every Network the key applies to: the deletion removed a row it
         // pointed at. A key added to the table without a row here fails this.
         expect(keysThatFired).toEqual(parents.map(({ key }) => key));
-        // 13 keys out of a Network and 8 into Mainnet; 3 of the 8 into Preprod.
-        expect(parents).toHaveLength(networks.length === 2 ? 37 : 21);
+        // 13 keys out of a Network and 7 into Mainnet; 2 of the 7 into Preprod.
+        expect(parents).toHaveLength(networks.length === 2 ? 35 : 20);
       },
       120_000,
     );

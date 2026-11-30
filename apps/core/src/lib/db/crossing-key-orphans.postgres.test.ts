@@ -147,7 +147,7 @@ describe.runIf(ON_POSTGRES)("crossing key orphan check", () => {
       await tx.$executeRaw`SET TRANSACTION READ ONLY`;
       return countOrphans(tx);
     });
-    expect(counts).toHaveLength(onSplitLayout ? 64 : 32);
+    expect(counts).toHaveLength(onSplitLayout ? 72 : 36);
     for (const row of counts) {
       expect(row.count, `${row.network} ${row.key}`).toBe(0n);
     }
