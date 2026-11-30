@@ -219,6 +219,24 @@ it("describes Reply with the start of a long message only", () => {
   );
 });
 
+// A quote-only reply of a long answer must not read the whole answer.
+it("describes Reply on a long quote with its start only", () => {
+  const item = feedItem();
+  const long = "a".repeat(CHAT_MESSAGE_PREVIEW_MAX_LENGTH + 10);
+  render(
+    row({
+      ...item,
+      message: { ...item.message, content: "", quote: { snippet: long } },
+    } as never),
+  );
+
+  expect(
+    screen.getByRole("button", { name: "Reply" }),
+  ).toHaveAccessibleDescription(
+    `Bob: ${"a".repeat(CHAT_MESSAGE_PREVIEW_MAX_LENGTH - 1)}\u2026`,
+  );
+});
+
 // Two quote-only replies in one card must still read apart.
 it("describes Reply on a quote-only message by its quote", () => {
   const item = feedItem();

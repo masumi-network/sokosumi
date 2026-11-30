@@ -30,14 +30,14 @@ const MESSAGE_TEXT_INSET_CLASS = "pl-11.5";
 
 /**
  * The sender and the start of the text: what Reply and Done act on. The
- * shared preview cuts a long message and names its mentions; a message with
- * only a quote shows the quote.
+ * shared preview cuts a long message and prints a mention by its slug; a
+ * message with only a quote shows the start of the quote.
  */
 function actionSummary(message: ChatFeedItem["message"]): string {
   const sender = messageSender(message).name;
   const text =
     buildChatMessagePreview(message.content) ||
-    message.quote?.snippet ||
+    buildChatMessagePreview(message.quote?.snippet ?? "") ||
     message.quote?.attachments?.[0]?.fileName;
   return text ? `${sender}: ${text}` : sender;
 }
