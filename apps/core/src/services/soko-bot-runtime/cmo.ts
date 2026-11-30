@@ -1,6 +1,5 @@
 import { type Prisma } from "@sokosumi/database";
 import {
-  type BrandBrain,
   CMO_PRODUCTION_TURN_PREFIX,
   cmoStrategySaveClears,
   cmoStrategySavePart,
@@ -42,7 +41,12 @@ import {
   requireCuso,
   startCmoProduction,
 } from "@/services/cmo-cuso.service";
-import { cmoIndustryPillarProblems } from "@/services/cmo-industry.service";
+import {
+  cmoIndustryLine,
+  cmoIndustryPillarProblems,
+  cmoReadsIndustry,
+  readCmoIndustry,
+} from "@/services/cmo-industry.service";
 import {
   cmoMakesVariedMonth,
   cmoWritesSceneVisuals,
@@ -63,12 +67,14 @@ import {
   cmoPillarFacts,
   cmoPlanDrift,
   cmoPlanProblemsSince,
+  cmoPointFacts,
   cmoRejectedTermProblems,
   cmoRejectedTerms,
   cmoReplySafety,
   cmoSideChannelFit,
   cmoSpreadPoints,
   cmoStrategyRules,
+  cmoTouchedEntryIds,
 } from "@/services/cmo-plan-review.service";
 import {
   CMO_PRODUCTION_SNAPSHOT_EVENT,
@@ -303,9 +309,16 @@ export async function reviewCmoPlan(
     const brain = owner?.projectId
       ? parseBrandBrain((await getBrandBrain(owner.projectId))?.body)
       : null;
+    const industry =
+      owner?.projectId && cmoReadsIndustry(authorized.turn.versionId)
+        ? await readCmoIndustry(owner.projectId).catch(() => null)
+        : null;
     const praise = await cmoPraiseOnly(cmoProofPoints(brain));
     await chargeCheck(input, SOKO_BOT_JEV_MODEL, praise.costUsd);
-    const facts = cmoPointFacts(brain, praise.points);
+    const facts = [
+      ...cmoPointFacts(brain, praise.points),
+      ...(industry?.items.map(cmoIndustryLine) ?? []),
+    ];
     const spread = await cmoSpreadPoints(strategy.calendar, facts);
     await chargeCheck(input, COMPETITOR_CHECK_MODEL, spread.costUsd);
     if (spread.pieces.size > 0)
@@ -395,6 +408,12 @@ export async function reviewCmoPlan(
   // repeats among the entries it sent, and once all four weeks are in he
   // hears every one. Named all at once on every weekly save, they kept him
   // fixing old weeks and his months came out short.
+  const midMonthPatch = Boolean(
+    !fresh && earlier && earlier.calendar.length > 0,
+  );
+  const touchedIds = midMonthPatch
+    ? cmoTouchedEntryIds(strategy, earlier)
+    : null;
   const monthIn = cmoCalendarWeeks(strategy.calendar) >= 4;
   const whole = reviewed < budget || (rules.claims === true && monthIn);
   if (whole || rules.claims) {
@@ -410,7 +429,9 @@ export async function reviewCmoPlan(
     problems.push(
       ...repeats.problems.filter(
         (problem) =>
-          !known.has(problem) && (whole || namesAnyEntry(problem, sent)),
+          !known.has(problem) &&
+          (whole || namesAnyEntry(problem, sent)) &&
+          (!touchedIds || namesAnyEntry(problem, touchedIds)),
       ),
     );
   }
@@ -429,7 +450,10 @@ export async function reviewCmoPlan(
   }
   // A cmo-v3 side channel serves one buyer: Jev reads its titles against them.
   if (weekly && plan.calendarSent) {
-    const fit = await cmoSideChannelFit(strategy);
+    const fit = await cmoSideChannelFit(
+      strategy,
+      midMonthPatch ? earlier : null,
+    );
     problems.push(...fit.problems);
     await chargeCheck(input, SOKO_BOT_JEV_MODEL, fit.costUsd);
   }
@@ -443,7 +467,14 @@ export async function reviewCmoPlan(
     ? parseBrandBrain((await getBrandBrain(bot.projectId))?.body)
     : null;
   if (rules.everyNetwork && brain)
-    problems.push(...cmoNewNetworkProblems(strategy, brain, connectedNetworks));
+    problems.push(
+      ...cmoNewNetworkProblems(
+        strategy,
+        brain,
+        connectedNetworks,
+        midMonthPatch ? earlier : null,
+      ),
+    );
   // cmo-v21: every pillar is an industry topic resting on the research.
   const topics =
     rules.industryTopics && plan.planSent && bot?.projectId
@@ -507,21 +538,6 @@ export async function reviewCmoPlan(
 
 /** New claims, checked again: a rewrite can land close to another claim. */
 const DISTINCT_CLAIM_PASSES = 3;
-
-/** What a point needs from the Brand Brain: its proof, products and offers. */
-function cmoPointFacts(
-  brain: BrandBrain | null,
-  proof: readonly string[],
-): string[] {
-  if (!brain) return [];
-  return [
-    ...proof,
-    ...brain.products,
-    ...(brain.offers ?? []).map(
-      (offer) => `${offer.name}: ${offer.what} (${offer.price})`,
-    ),
-  ].slice(0, 60);
-}
 
 /** The saved version with these entries' fields replaced; `fallback` when it is gone. */
 async function withEntries(

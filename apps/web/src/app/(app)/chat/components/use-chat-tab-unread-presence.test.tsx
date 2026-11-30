@@ -28,6 +28,7 @@ vi.mock("next-intl", () => ({
   useTranslations: () => (key: string) => {
     if (key === "Metadata.Title.template") return "Sokosumi - %s";
     if (key === "Channels.Metadata.title") return "Chat";
+    if (key === "Metadata.home") return "Home";
     return key;
   },
 }));
@@ -232,7 +233,7 @@ describe("Elsewhere rooms in the unread signals", () => {
       </AppMobileChrome>,
     );
 
-    await waitFor(() => expect(document.title).toBe("(3) Sokosumi - Chat"));
+    await waitFor(() => expect(document.title).toBe("(3) Sokosumi - Home"));
   });
 
   it("counts a pinned room once in the tab title, and a read one not at all", async () => {
@@ -254,7 +255,7 @@ describe("Elsewhere rooms in the unread signals", () => {
       </AppMobileChrome>,
     );
 
-    await waitFor(() => expect(document.title).toBe("(2) Sokosumi - Chat"));
+    await waitFor(() => expect(document.title).toBe("(2) Sokosumi - Home"));
   });
 
   describe("the rail's Chats dot, for a pinned room", () => {
@@ -699,7 +700,7 @@ describe("useChatTabUnreadPresence", () => {
         "data-unread",
         "true",
       );
-      expect(document.title).toBe("(2) Sokosumi - Chat");
+      expect(document.title).toBe("(2) Sokosumi - Home");
       expect(listRoomsMock).toHaveBeenCalledTimes(1);
     },
   );

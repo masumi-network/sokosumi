@@ -133,6 +133,7 @@ import {
   cmoBrandMedia,
   cmoCompetitorPages,
   cmoOwnPages,
+  isNonSoftwareBrand,
   listCmoBrandPictures,
   readCmoBrandLogo,
   scheduleCmoBrandMedia,
@@ -687,6 +688,82 @@ describe("the Project's brand research", () => {
         kind: "page",
       },
     ]);
+  });
+
+  it("prioritizes real photos ahead of website screenshots for non-software brands", async () => {
+    const restaurantBrain = brain({
+      summary: "Haus Hiltl is Zurich's vegetarian restaurant and buffet.",
+      products: ["Vegetarian buffet", "Catering"],
+    });
+    const coffeeBrain = brain({
+      summary:
+        "Blue Bottle Coffee roasts specialty whole-bean coffee for cafes and home brewers.",
+      products: ["Whole-bean coffee", "Cafe espresso"],
+    });
+    const saasBrain = brain({
+      summary:
+        "Cal.com is open-source scheduling software and booking API for teams.",
+      products: ["Scheduling API", "Team routing"],
+    });
+
+    expect(isNonSoftwareBrand(restaurantBrain)).toBe(true);
+    expect(isNonSoftwareBrand(coffeeBrain)).toBe(true);
+    expect(isNonSoftwareBrand(saasBrain)).toBe(false);
+
+    const forRestaurant = await listCmoBrandPictures("project-1", {
+      brain: restaurantBrain,
+    });
+    expect(
+      forRestaurant.map((picture) => [picture.fileId, picture.kind]),
+    ).toEqual([
+      ["f-new", "photo"],
+      ["f-plain", "photo"],
+      ["f-home", "page"],
+      ["f-pricing", "page"],
+      ["f-plans", "section"],
+      ["f-plain-part", "section"],
+    ]);
+
+    const forSaas = await listCmoBrandPictures("project-1", {
+      brain: saasBrain,
+    });
+    expect(forSaas.map((picture) => [picture.fileId, picture.kind])).toEqual([
+      ["f-home", "page"],
+      ["f-pricing", "page"],
+      ["f-plans", "section"],
+      ["f-plain-part", "section"],
+      ["f-new", "photo"],
+      ["f-plain", "photo"],
+    ]);
+
+    // Physical products sold to a software audience still rank photos first.
+    const workwearForDevs = brain({
+      summary: "We sew workwear for software developers.",
+      products: ["Handmade apparel", "Cotton jackets"],
+    });
+    expect(isNonSoftwareBrand(workwearForDevs)).toBe(true);
+    const workwearImages = await listCmoBrandPictures("project-1", {
+      brain: workwearForDevs,
+    });
+    expect(workwearImages[0]?.kind).toBe("photo");
+
+    // Vertical SaaS serving physical/local buyers still ranks screenshots first.
+    expect(
+      isNonSoftwareBrand(
+        brain({
+          summary: "Booking platform for dental clinics.",
+          products: ["Online scheduling dashboard", "SMS reminders"],
+        }),
+      ),
+    ).toBe(false);
+    expect(
+      isNonSoftwareBrand(
+        brain({
+          summary: "POS app for restaurants and bakeries.",
+          products: ["Table POS system"],
+        }),
+      ),
+    ).toBe(false);
   });
 
   it("shows CMO the pages read, their sections, competitors and pictures from the Project's files", async () => {

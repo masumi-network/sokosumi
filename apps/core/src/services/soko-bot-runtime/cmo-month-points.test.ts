@@ -142,6 +142,37 @@ describe("cmoCapPoints", () => {
     );
     expect(claims.size).toBe(5);
   });
+
+  it("prefers globally unused industry facts and avoids same-network same-week repeats", () => {
+    const calendar = [
+      entry("x1", { channel: "x", date: "2026-11-02" }),
+      entry("x2", { channel: "x", date: "2026-11-04" }),
+      entry("li1", { channel: "linkedin", date: "2026-11-03" }),
+      entry("li2", { channel: "linkedin", date: "2026-11-05" }),
+    ];
+    const points = [
+      { id: "p1", pillar: "Owner control", factId: "i1", point: "Angle one" },
+      { id: "p2", pillar: "Owner control", factId: "i2", point: "Angle two" },
+      { id: "p3", pillar: "Owner control", factId: "i3", point: "Angle three" },
+      { id: "p4", pillar: "Owner control", factId: "i4", point: "Angle four" },
+    ];
+    const claims = cmoCapPoints({
+      calendar,
+      points,
+      // Model tries to pick the same fact for all four posts in week 1.
+      picks: new Map([
+        ["x1", "p1"],
+        ["x2", "p1"],
+        ["li1", "p1"],
+        ["li2", "p1"],
+      ]),
+    });
+    // Same-week on X moves x2 off p1; LinkedIn avoids repeating same-week too.
+    expect(claims.get("x1")).toBe("Angle one");
+    expect(claims.get("x2")).not.toBe("Angle one");
+    expect(claims.get("li1")).not.toBe(claims.get("li2"));
+    expect(new Set(claims.values()).size).toBeGreaterThanOrEqual(3);
+  });
 });
 
 describe("cmoSourcedPoints", () => {

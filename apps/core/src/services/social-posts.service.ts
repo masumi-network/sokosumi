@@ -318,6 +318,8 @@ export interface CreateSocialPostInput
   timezone?: string;
   /** A Soko Bot keeps a link in the post body because the owner asked. */
   linkInPost?: boolean;
+  /** Reject non-active connections (such as reauthorization_required) inside the save transaction. */
+  requireActiveConnection?: boolean;
 }
 
 export interface UpdateSocialPostInput
@@ -683,6 +685,12 @@ function requireTextWithinLimit(
 }
 
 /** A Soko Bot's post that would show raw Markdown or a wall of hashtags. */
+function planningFormatOf(raw: unknown): string | null {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+  const format = (raw as Record<string, unknown>).format;
+  return typeof format === "string" ? format : null;
+}
+
 function requireBotFormatting(
   provider: string,
   post: Parameters<typeof socialPostFormattingError>[1],
@@ -861,6 +869,7 @@ export async function botSocialPostUpdateProblems(input: {
       body: text,
       firstComment,
       linkInPost: input.linkInPost,
+      format: planningFormatOf(post.planning),
     });
     if (formatting) problems.push(formatting);
   }
@@ -1857,11 +1866,17 @@ export async function createSocialPost(
       tx,
     );
   } else if (input.socialConnectionId) {
-    connection = await requireProjectConnection(
-      input.projectId,
-      input.socialConnectionId,
-      tx,
-    );
+    connection = input.requireActiveConnection
+      ? await requireActiveProjectConnection(
+          input.projectId,
+          input.socialConnectionId,
+          tx,
+        )
+      : await requireProjectConnection(
+          input.projectId,
+          input.socialConnectionId,
+          tx,
+        );
   }
 
   const provider = connection?.provider ?? "x";
@@ -2195,6 +2210,7 @@ export async function updateSocialPost(
       body: text,
       firstComment,
       linkInPost: input.linkInPost,
+      format: planningFormatOf(post.planning),
     });
   if (
     input.sokoBotId &&

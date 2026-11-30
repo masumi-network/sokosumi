@@ -1,6 +1,51 @@
 import { describe, expect, it, vi } from "vitest";
 
+const crawlerMocks = vi.hoisted(() => ({
+  findCusoForBot: vi.fn(),
+  cusoDrive: vi.fn(),
+  readCmoResearchJson: vi.fn(),
+  capturePage: vi.fn(),
+  withBrowser: vi.fn(),
+  readRobots: vi.fn(),
+  readSitemapPages: vi.fn(),
+  observedQueue: [] as string[],
+}));
+
 vi.mock("@/lib/db/prisma", () => ({ default: {} }));
+vi.mock("@/services/cmo-cuso.service", () => ({
+  findCusoForBot: crawlerMocks.findCusoForBot,
+}));
+vi.mock("@/services/cuso-project-files.service", () => ({
+  cusoDrive: crawlerMocks.cusoDrive,
+}));
+vi.mock("@/services/cmo-brand-media.service", async (importOriginal) => ({
+  ...(await importOriginal<
+    typeof import("@/services/cmo-brand-media.service")
+  >()),
+  readCmoResearchJson: crawlerMocks.readCmoResearchJson,
+  saveCmoResearchFile: vi.fn(),
+}));
+vi.mock("@/lib/files/in-process-indexer", () => ({
+  nudgeFileIndexing: vi.fn(),
+}));
+vi.mock("@/lib/site-capture", () => ({
+  DESKTOP: {},
+  MOBILE: {},
+  capturePage: crawlerMocks.capturePage,
+  withBrowser: crawlerMocks.withBrowser,
+}));
+vi.mock("@/lib/site-pages", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/site-pages")>();
+  return {
+    ...actual,
+    readRobots: crawlerMocks.readRobots,
+    readSitemapPages: crawlerMocks.readSitemapPages,
+    pickSitePages: (...args: Parameters<typeof actual.pickSitePages>) => {
+      crawlerMocks.observedQueue = actual.pickSitePages(...args);
+      return [];
+    },
+  };
+});
 
 import {
   cmoReadsSitePages,
@@ -9,6 +54,7 @@ import {
   cmoSitePageNote,
   cmoSitePagesContext,
   cmoSitePagesDue,
+  documentCmoSitePages,
 } from "./cmo-site-pages.service";
 
 describe("cmoSitePagesDue", () => {
@@ -154,5 +200,45 @@ describe("cmoReadsSitePages", () => {
   it("is cmo-v20's, not cmo-v15's", () => {
     expect(cmoReadsSitePages("cmo-v20")).toBe(true);
     expect(cmoReadsSitePages("cmo-v15")).toBe(false);
+  });
+});
+
+describe("documentCmoSitePages", () => {
+  it("preserves the owner's explicit websiteUrl locale prefix when picking pages", async () => {
+    crawlerMocks.observedQueue = [];
+    crawlerMocks.findCusoForBot.mockResolvedValue({
+      projectId: "project-1",
+      websiteUrl: "https://example.test/fr/",
+    });
+    crawlerMocks.cusoDrive.mockResolvedValue({});
+    crawlerMocks.readCmoResearchJson.mockResolvedValue(null);
+    crawlerMocks.readRobots.mockResolvedValue({
+      allows: () => true,
+      sitemaps: [],
+    });
+    crawlerMocks.readSitemapPages.mockResolvedValue([]);
+    crawlerMocks.capturePage.mockResolvedValue({
+      onSiteLinks: [
+        "https://example.test/fr/offers",
+        "https://example.test/en/offers",
+        "https://example.test/de/offers",
+      ],
+    });
+    crawlerMocks.withBrowser.mockImplementation(
+      async (fn: (browser: unknown) => Promise<void>) => fn({}),
+    );
+
+    await documentCmoSitePages("bot-1");
+
+    expect(crawlerMocks.readRobots).toHaveBeenCalledWith(
+      "https://example.test",
+    );
+    expect(crawlerMocks.readSitemapPages).toHaveBeenCalledWith(
+      "https://example.test",
+      expect.anything(),
+    );
+    expect(
+      crawlerMocks.observedQueue.filter((url) => url.endsWith("/offers")),
+    ).toEqual(["https://example.test/fr/offers"]);
   });
 });

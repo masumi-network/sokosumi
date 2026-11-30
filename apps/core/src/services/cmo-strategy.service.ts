@@ -83,6 +83,10 @@ import {
   type PlanReviewOptions,
 } from "@/services/cmo-plan-review.service";
 import {
+  cmoSiteFacts,
+  readCmoSitePages,
+} from "@/services/cmo-site-pages.service";
+import {
   approvedMarketingStrategy,
   CMO_STRATEGY_BRIEF_MARK,
   cmoAlsoOnProblem,
@@ -790,8 +794,11 @@ async function cmoThinPillars(
   round: number,
   rules: PlanReviewOptions,
 ): Promise<string[]> {
+  const brain = parseBrandBrain(cuso.brandBrain);
   const topics = rules.industryTopics
-    ? await cmoIndustryPillarProblems(cuso.projectId, plan).catch(() => null)
+    ? await cmoIndustryPillarProblems(cuso.projectId, plan, brain).catch(
+        () => null,
+      )
     : null;
   if (topics) {
     await recordSokoBotCheckUsage({
@@ -801,9 +808,14 @@ async function cmoThinPillars(
     });
     return topics.problems;
   }
-  const brain = parseBrandBrain(cuso.brandBrain);
   if (!brain) return [];
-  const counted = await cmoPillarFacts(plan, brain).catch(() => null);
+  const sitePages = await readCmoSitePages(cuso.projectId).catch(() => null);
+  const counted = await cmoPillarFacts(
+    plan,
+    brain,
+    undefined,
+    cmoSiteFacts(sitePages?.pages ?? []),
+  ).catch(() => null);
   if (!counted) return [];
   await recordSokoBotCheckUsage({
     sokoBotId: cuso.sokoBotId,

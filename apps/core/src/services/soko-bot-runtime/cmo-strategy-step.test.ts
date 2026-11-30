@@ -231,6 +231,9 @@ describe("Core's strategy step", () => {
     expect(brief).toContain(
       "owner-supplied facts, figures, and proof points in each added or rewritten entry's brief",
     );
+    expect(brief).toContain(
+      "only the strategy fields and upcoming entries whose content actually states or relies on that outdated fact; leave unrelated briefs and entries untouched",
+    );
   });
 });
 

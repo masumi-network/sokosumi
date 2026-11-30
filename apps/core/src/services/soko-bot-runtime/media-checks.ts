@@ -12,7 +12,10 @@ import { HTTPException } from "hono/http-exception";
 import { z } from "zod";
 import { networkUsesSharedSchema } from "@/lib/db/network-scope";
 import prisma from "@/lib/db/prisma";
-import { requireProjectAccess } from "@/lib/image-studio/access";
+import {
+  requireProjectAccess,
+  requireWorkspaceAccess,
+} from "@/lib/image-studio/access";
 import { resolveImageSettings } from "@/lib/image-studio/catalog";
 import { ensureImageCatalogFresh } from "@/lib/image-studio/fal-catalog-refresh";
 import {
@@ -78,6 +81,10 @@ import { actingMemberOf } from "./acting-scope";
 import { MAX_IMAGES_PER_TURN, MAX_VIDEOS_PER_TURN } from "./execution-limits";
 import { botImageModel } from "./media-models";
 import { type RuntimeOperations } from "./operations";
+import {
+  currentOwnerInstruction,
+  withoutQuotedCopy,
+} from "./social-destination";
 
 /**
  * Images and videos one turn may start. Cuso's production run makes a
@@ -175,9 +182,13 @@ function summarizeSingleAuthorityMediaAllowance(
           limits: { ...authority.limits, grantId: grantIdOverride },
         }
       : authority;
+  const scopedProjectId =
+    effectiveAuthority.targetScope.kind === "project"
+      ? effectiveAuthority.targetScope.projectId
+      : undefined;
   const summarized = summarizeGrantBuckets([{ authority: effectiveAuthority }]);
   if (summarized.unboundedPerTurn) {
-    return {};
+    return scopedProjectId ? { scopedProjectId } : {};
   }
   const total = (key: "images" | "maxMediaCredits") => {
     const given = summarized.grants.flatMap((grant) =>
@@ -192,6 +203,7 @@ function summarizeSingleAuthorityMediaAllowance(
     maxCredits: total("maxMediaCredits"),
     grants: summarized.grants,
     unboundedPerTurn: false,
+    ...(scopedProjectId ? { scopedProjectId } : {}),
   };
 }
 
@@ -241,6 +253,14 @@ export async function mayMakeMediaForOwner(
         authorized.turn.botProjectId ??
         origin.watchAuthority.botProjectId ??
         null;
+      const targetScope = liveProjectId
+        ? {
+            kind: "project" as const,
+            projectId: liveProjectId,
+          }
+        : persisted.targetScope.kind === "project"
+          ? persisted.targetScope
+          : undefined;
       const effective = intersectOwnerAuthority(persisted, {
         sokoBotId: authorized.turn.sokoBotId,
         workspaceId: authorized.turn.workspaceId,
@@ -250,14 +270,7 @@ export async function mayMakeMediaForOwner(
         sharedBot,
         source: origin.source,
         ...(persisted.scheduleId ? { scheduleId: persisted.scheduleId } : {}),
-        ...(liveProjectId
-          ? {
-              targetScope: {
-                kind: "project" as const,
-                projectId: liveProjectId,
-              },
-            }
-          : {}),
+        ...(targetScope ? { targetScope } : {}),
         hasWorkspaceAccess: true,
         botAlive: true,
         ...(origin.watchAuthority.revoked ? { revoked: true } : {}),
@@ -328,6 +341,14 @@ export async function mayMakeMediaForOwner(
         authorized.turn.botProjectId ??
         origin.scheduleAuthority.botProjectId ??
         null;
+      const targetScope = liveProjectId
+        ? {
+            kind: "project" as const,
+            projectId: liveProjectId,
+          }
+        : persisted.targetScope.kind === "project"
+          ? persisted.targetScope
+          : undefined;
       const effective = intersectOwnerAuthority(persisted, {
         sokoBotId: authorized.turn.sokoBotId,
         workspaceId: authorized.turn.workspaceId,
@@ -337,14 +358,7 @@ export async function mayMakeMediaForOwner(
         sharedBot,
         source: "SCHEDULE",
         scheduleId: origin.scheduleAuthority.scheduleId,
-        ...(liveProjectId
-          ? {
-              targetScope: {
-                kind: "project" as const,
-                projectId: liveProjectId,
-              },
-            }
-          : {}),
+        ...(targetScope ? { targetScope } : {}),
         hasWorkspaceAccess: true,
         botAlive: true,
         ...(origin.scheduleAuthority.revoked ? { revoked: true } : {}),
@@ -392,7 +406,10 @@ export async function mayMakeMediaForOwner(
       if (authorized.turn.source === "ADMIN_RETRY") {
         return null;
       }
-      return (await runtime.mayActForOwner(authorized)) ? {} : null;
+      if (!(await runtime.mayActForOwner(authorized))) return null;
+      return effective.authority.targetScope.kind === "project"
+        ? { scopedProjectId: effective.authority.targetScope.projectId }
+        : {};
     }
   }
 
@@ -585,12 +602,22 @@ export async function mayMakeMediaForOwner(
       ? given.reduce((sum, value) => sum + value, 0)
       : undefined;
   };
+  const scopedIds = new Set(
+    matchedEffective.map((item) =>
+      item.authority.targetScope.kind === "project"
+        ? item.authority.targetScope.projectId
+        : null,
+    ),
+  );
+  const scopedProjectId =
+    scopedIds.size === 1 ? ([...scopedIds][0] ?? undefined) : undefined;
   return {
     images: total("images"),
     maxCredits: total("maxMediaCredits"),
     planTurnIds: turns,
     grants: matchedSummarized.unboundedPerTurn ? [] : allSummarized.grants,
     unboundedPerTurn: matchedSummarized.unboundedPerTurn,
+    ...(scopedProjectId ? { scopedProjectId } : {}),
   };
 }
 
@@ -650,6 +677,326 @@ export interface MediaAllowance {
   grants?: MediaSpendGrant[];
   /** True when carried owner authority did not impose explicit media count/credit caps. */
   unboundedPerTurn?: boolean;
+  /** Verified Project target carried by a project-scoped persisted grant when projectId was omitted. */
+  scopedProjectId?: string;
+}
+
+const MAX_PROJECT_CHOICES = 12;
+const MAX_IMAGE_REQUEST_CHAIN_DEPTH = 8;
+const DEFAULT_PROJECT_NAME = /^(?:general|default|personal)$/i;
+
+export interface ImageProjectResolverScope {
+  askedByKind?: AuthorizedSokoBotRuntime["askedByKind"];
+  reader: Pick<AuthorizedSokoBotRuntime["reader"], "sharedScope">;
+  turn: Pick<
+    AuthorizedSokoBotRuntime["turn"],
+    | "id"
+    | "sokoBotId"
+    | "workspaceId"
+    | "actingUserId"
+    | "source"
+    | "chainDepth"
+  > & {
+    botProjectId?: string | null;
+    clientTurnId?: string | null;
+  };
+}
+
+function escapeProjectRegex(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+function findProjectNameSpans(
+  message: string,
+  projectName: string,
+): Array<readonly [number, number]> {
+  const trimmed = projectName.trim();
+  if (!trimmed) return [];
+  const regex = new RegExp(
+    `(^|[^\\p{L}\\p{N}_@])(${escapeProjectRegex(trimmed)})(?![\\p{L}\\p{N}_])`,
+    "giu",
+  );
+  const spans: Array<readonly [number, number]> = [];
+  for (const match of message.matchAll(regex)) {
+    const start = match.index + (match[1]?.length ?? 0);
+    const len = match[2]?.length ?? trimmed.length;
+    spans.push([start, start + len]);
+  }
+  return spans;
+}
+
+const QUOTED_TARGET_SEGMENT =
+  /(?:"([^"\n]{1,120})"|“([^”\n]{1,120})”|'([^'\n]{1,120})')/;
+
+function extractExplicitQuotedProjectTargets(instruction: string): Set<string> {
+  const targets = new Set<string>();
+  const addQuotedList = (tail: string) => {
+    let rest = tail;
+    const first = new RegExp(`^\\s*${QUOTED_TARGET_SEGMENT.source}`).exec(rest);
+    if (!first) return;
+    const firstVal = (first[1] ?? first[2] ?? first[3] ?? "")
+      .trim()
+      .toLowerCase();
+    if (firstVal) targets.add(firstVal);
+    rest = rest.slice(first[0].length);
+    const nextPattern = new RegExp(
+      `^(?:\\s*(?:,|\\band\\b|\\bor\\b)\\s*)${QUOTED_TARGET_SEGMENT.source}`,
+      "i",
+    );
+    let next = nextPattern.exec(rest);
+    while (next) {
+      const val = (next[1] ?? next[2] ?? next[3] ?? "").trim().toLowerCase();
+      if (val) targets.add(val);
+      rest = rest.slice(next[0].length);
+      next = nextPattern.exec(rest);
+    }
+  };
+
+  for (const match of instruction.matchAll(
+    /\bprojects?(?:\s+(?:named|called))?\s*:?/gi,
+  )) {
+    addQuotedList(instruction.slice(match.index + match[0].length));
+  }
+
+  const beforeProject = new RegExp(
+    `${QUOTED_TARGET_SEGMENT.source}\\s+project\\b`,
+    "gi",
+  );
+  for (const match of instruction.matchAll(beforeProject)) {
+    const val = (match[1] ?? match[2] ?? match[3] ?? "").trim().toLowerCase();
+    if (val) targets.add(val);
+  }
+
+  for (const match of instruction.matchAll(
+    /(?:^|[\s(,;])(?:in|into|under|inside)\s+(?:the\s+)?/gi,
+  )) {
+    const prefix = instruction.slice(
+      Math.max(0, match.index - 24),
+      match.index,
+    );
+    if (
+      /\b(?:caption|text|copy|headline|title|saying|reads|quote)\s*$/i.test(
+        prefix,
+      )
+    ) {
+      continue;
+    }
+    addQuotedList(instruction.slice(match.index + match[0].length));
+  }
+
+  for (const match of instruction.matchAll(
+    /\b(?:save|put|store|place|create|generate|make|keep|send|move)\b[^.\n]{0,40}\b(?:to|for)\s+(?:the\s+)?/gi,
+  )) {
+    if (
+      /\b(?:caption|text|copy|headline|title|saying|reads|quote)\b/i.test(
+        match[0],
+      )
+    ) {
+      continue;
+    }
+    addQuotedList(instruction.slice(match.index + match[0].length));
+  }
+
+  return targets;
+}
+
+async function rootOwnerChatMessage(
+  authorized: ImageProjectResolverScope,
+): Promise<string | null> {
+  if (
+    authorized.askedByKind !== "OWNER" ||
+    (authorized.turn.chainDepth ?? 0) !== 0
+  ) {
+    return null;
+  }
+  if (
+    authorized.turn.source === "SCHEDULE" ||
+    authorized.turn.source === "EVENT"
+  ) {
+    return null;
+  }
+  if (
+    authorized.turn.source === "ADMIN_RETRY" &&
+    authorized.turn.clientTurnId?.startsWith("admin-schedule-retry:")
+  ) {
+    return null;
+  }
+  const select = {
+    userMessage: true,
+    parentTurnId: true,
+    source: true,
+    clientTurnId: true,
+  } as const;
+  let current = await prisma.sokoBotTurn.findUnique({
+    where: { id: authorized.turn.id },
+    select,
+  });
+  for (let depth = 0; current?.parentTurnId; depth += 1) {
+    if (depth === MAX_IMAGE_REQUEST_CHAIN_DEPTH) return null;
+    current = await prisma.sokoBotTurn.findUnique({
+      where: { id: current.parentTurnId },
+      select,
+    });
+  }
+  if (!current) return null;
+  if (current.source === "CHAT") {
+    return currentOwnerInstruction(current.userMessage);
+  }
+  if (current.source === "ADMIN_RETRY") {
+    if (current.clientTurnId?.startsWith("admin-schedule-retry:")) {
+      return null;
+    }
+    if (
+      current.clientTurnId?.startsWith("admin-retry:") &&
+      typeof prisma.sokoBotTurn?.findFirst === "function"
+    ) {
+      const origin = await resolveSocialWriteOrigin(
+        {
+          id: authorized.turn.id,
+          sokoBotId: authorized.turn.sokoBotId,
+          source: authorized.turn.source,
+          clientTurnId: current.clientTurnId,
+        },
+        prisma,
+      );
+      if (origin.source !== "CHAT") return null;
+    }
+    return currentOwnerInstruction(current.userMessage);
+  }
+  return null;
+}
+
+function formatProjectChoices(
+  projects: readonly { id: string; name: string }[],
+): string {
+  const shown = projects.slice(0, MAX_PROJECT_CHOICES);
+  const more = projects.length - shown.length;
+  const choices = shown
+    .map((project) => `"${project.name}" (projectId ${project.id})`)
+    .join(", ");
+  return `${choices}${more > 0 ? ` (and ${more} more)` : ""}`;
+}
+
+/**
+ * Resolves the target Project for `generate_image` when the caller omits
+ * `projectId`: uses a verified project-scoped grant target, a pinned bot's
+ * Project, the workspace's only open Project, a uniquely named Project from the
+ * owner's current instruction (including explicit quoted destinations), or a
+ * single obvious workspace/default Project when no Project was named; otherwise
+ * refuses with concrete open Project choices so the bot never deadlocks asking
+ * "Which project?" twice.
+ */
+export async function resolveImageProjectId(
+  authorized: ImageProjectResolverScope,
+  requestedProjectId: string | undefined,
+  scopedProjectId?: string,
+): Promise<string> {
+  if (requestedProjectId) return requestedProjectId;
+  if (scopedProjectId) return scopedProjectId;
+
+  const pinnedProjectId =
+    authorized.reader.sharedScope?.projectId ??
+    authorized.turn.botProjectId ??
+    null;
+  if (pinnedProjectId) return pinnedProjectId;
+
+  try {
+    await requireWorkspaceAccess({
+      workspaceId: authorized.turn.workspaceId,
+      userId: actingMemberOf(authorized),
+    });
+  } catch (error) {
+    if (error instanceof HTTPException) {
+      throw new SokoBotRuntimeValidationError(
+        "That Project is not one your owner can open.",
+      );
+    }
+    throw error;
+  }
+
+  const projects = await prisma.project.findMany({
+    where: {
+      workspaceId: authorized.turn.workspaceId,
+      closedAt: null,
+      closingAt: null,
+    },
+    orderBy: [{ updatedAt: "desc" }, { id: "desc" }],
+    select: {
+      id: true,
+      name: true,
+      workspace: {
+        select: { organization: { select: { name: true } } },
+      },
+    },
+  });
+
+  if (projects.length === 0) {
+    throw new SokoBotRuntimeValidationError(
+      "This workspace has no open Project for Content Studio. Create a Project with create_project first, or ask the owner where to save the image.",
+    );
+  }
+  if (projects.length === 1 && projects[0]) {
+    return projects[0].id;
+  }
+
+  const ownerInstruction = await rootOwnerChatMessage(authorized);
+  if (ownerInstruction) {
+    const cleaned = withoutQuotedCopy(ownerInstruction);
+    const quotedTargets = extractExplicitQuotedProjectTargets(ownerInstruction);
+    const unquotedSpans = projects.map((project) => ({
+      project,
+      spans: findProjectNameSpans(cleaned, project.name),
+    }));
+    const allSpans = unquotedSpans.flatMap((entry) => entry.spans);
+    const namedMatches = unquotedSpans
+      .filter(({ project, spans }) => {
+        if (quotedTargets.has(project.name.trim().toLowerCase())) {
+          return true;
+        }
+        return spans.some(
+          ([start, end]) =>
+            !allSpans.some(
+              ([otherStart, otherEnd]) =>
+                otherStart <= start &&
+                otherEnd >= end &&
+                (otherStart < start || otherEnd > end),
+            ),
+        );
+      })
+      .map((entry) => entry.project);
+
+    if (namedMatches.length === 1 && namedMatches[0]) {
+      return namedMatches[0].id;
+    }
+    if (namedMatches.length > 1) {
+      throw new SokoBotRuntimeValidationError(
+        `Multiple open Projects match the owner's request: ${formatProjectChoices(namedMatches)}. Call generate_image again with the projectId that fits the owner's request, or ask the owner once with these concrete choices (or preview_result project_selection).`,
+      );
+    }
+  }
+
+  const orgName = projects[0]?.workspace?.organization?.name
+    ?.trim()
+    .toLowerCase();
+  if (orgName) {
+    const orgMatches = projects.filter(
+      (project) => project.name.trim().toLowerCase() === orgName,
+    );
+    if (orgMatches.length === 1 && orgMatches[0]) {
+      return orgMatches[0].id;
+    }
+  }
+
+  const defaultMatches = projects.filter((project) =>
+    DEFAULT_PROJECT_NAME.test(project.name.trim()),
+  );
+  if (defaultMatches.length === 1 && defaultMatches[0]) {
+    return defaultMatches[0].id;
+  }
+
+  throw new SokoBotRuntimeValidationError(
+    `Multiple open Projects can hold this image, and no single default Project is obvious: ${formatProjectChoices(projects)}. Call generate_image again with the projectId that fits the owner's request, or ask the owner once with these concrete choices (or preview_result project_selection).`,
+  );
 }
 
 export async function checkImageRequest(
@@ -659,11 +1006,27 @@ export async function checkImageRequest(
   toolCallId: string,
   operationKey: string | null = null,
 ) {
-  const input = generateImageInputSchema.parse(raw);
-  const allowance = await mayMakeMediaForOwner(runtime, authorized, {
-    projectId: input.projectId,
+  const parsed = generateImageInputSchema.parse(raw);
+  const initialAllowance = await mayMakeMediaForOwner(runtime, authorized, {
+    projectId: parsed.projectId,
     capability: "generate_image",
   });
+  if (!initialAllowance)
+    throw new SokoBotRuntimeAuthorizationError(
+      "Images are generated only when a person asks in chat. Describe the image you would make instead.",
+    );
+  const projectId = await resolveImageProjectId(
+    authorized,
+    parsed.projectId,
+    initialAllowance.scopedProjectId,
+  );
+  const input = { ...parsed, projectId };
+  const allowance = parsed.projectId
+    ? initialAllowance
+    : await mayMakeMediaForOwner(runtime, authorized, {
+        projectId: input.projectId,
+        capability: "generate_image",
+      });
   if (!allowance)
     throw new SokoBotRuntimeAuthorizationError(
       "Images are generated only when a person asks in chat. Describe the image you would make instead.",

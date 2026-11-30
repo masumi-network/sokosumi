@@ -9,7 +9,7 @@ import {
   CMO_STRATEGY_EXAMPLES,
   CMO_V20_STRATEGY_SKILL,
   CMO_V21_STRATEGY_SKILL,
-  CMO_V22_STRATEGY_SKILL,
+  cmoWritesExamplesOnly,
   cmoWritesStrategyStep,
   type MarketingStrategyPlan,
 } from "@sokosumi/soko-bot";
@@ -155,6 +155,156 @@ export function cmoMonthByCore(
   return strategy.monthWriter != null;
 }
 
+const HEDGED_TITLE_RE =
+  /\b(check|read|compare)\b[^.!?\n]{0,30}\b(details|product page|fit details)\b/i;
+
+interface PatchBaseline {
+  touchedIds: ReadonlySet<string>;
+  missingClaimIds: ReadonlySet<string>;
+  missingStoryIds: ReadonlySet<string>;
+  hedgedTitles: ReadonlyMap<string, string>;
+  missingStageIds: ReadonlySet<string>;
+  emptyStages: ReadonlySet<string>;
+  singleStageNetworks: ReadonlySet<string>;
+  unpillaredExamplePillars: ReadonlyMap<string, string | undefined>;
+  thinExampleMissingFields: ReadonlyMap<string, ReadonlySet<string>>;
+}
+
+function sameJsonValue(a: unknown, b: unknown): boolean {
+  if (Object.is(a, b)) return true;
+  if (
+    typeof a !== "object" ||
+    typeof b !== "object" ||
+    a === null ||
+    b === null
+  ) {
+    return false;
+  }
+  if (Array.isArray(a) || Array.isArray(b)) {
+    if (!Array.isArray(a) || !Array.isArray(b) || a.length !== b.length) {
+      return false;
+    }
+    return a.every((item, index) => sameJsonValue(item, b[index]));
+  }
+  const aObj = a as Record<string, unknown>;
+  const bObj = b as Record<string, unknown>;
+  const aKeys = Object.keys(aObj).filter((key) => aObj[key] !== undefined);
+  const bKeys = Object.keys(bObj).filter((key) => bObj[key] !== undefined);
+  if (aKeys.length !== bKeys.length) return false;
+  return aKeys.every(
+    (key) => key in bObj && sameJsonValue(aObj[key], bObj[key]),
+  );
+}
+
+/**
+ * Active entry IDs in `strategy.calendar` that were newly added, revived from
+ * `skipped`, or modified relative to `before`.
+ */
+export function cmoTouchedEntryIds(
+  strategy: MarketingStrategyPlan,
+  before: MarketingStrategyPlan | null,
+): Set<string> {
+  if (!before) {
+    return new Set(
+      strategy.calendar
+        .filter((entry) => entry.status !== "skipped")
+        .map((entry) => entry.id),
+    );
+  }
+  const beforeById = new Map(before.calendar.map((entry) => [entry.id, entry]));
+  const touched = new Set<string>();
+  for (const entry of strategy.calendar) {
+    if (entry.status === "skipped") continue;
+    const prev = beforeById.get(entry.id);
+    if (!prev || prev.status === "skipped" || !sameJsonValue(entry, prev)) {
+      touched.add(entry.id);
+    }
+  }
+  return touched;
+}
+
+function missingExampleFields(
+  entry: MarketingStrategyPlan["calendar"][number],
+  options: PlanReviewOptions,
+): Set<string> {
+  const missing = new Set<string>();
+  if (!entry.brief?.trim()) missing.add("brief");
+  if (!entry.why?.trim()) missing.add("why");
+  if (!entry.approach) missing.add("approach");
+  if (options.stageSpread && !entry.stage) missing.add("stage");
+  if (options.claims && !entry.claim?.trim()) missing.add("claim");
+  return missing;
+}
+
+function buildPatchBaseline(
+  strategy: MarketingStrategyPlan,
+  before: MarketingStrategyPlan,
+  options: PlanReviewOptions,
+): PatchBaseline {
+  const touchedIds = cmoTouchedEntryIds(strategy, before);
+  const pieces = before.calendar.filter((entry) => entry.status !== "skipped");
+  const missingClaimIds = new Set(
+    arguing(pieces)
+      .filter((entry) => !entry.claim?.trim())
+      .map((entry) => entry.id),
+  );
+  const proofOnly = options.claims === true;
+  const missingStoryIds = new Set(
+    pieces
+      .filter(
+        (entry) =>
+          ((!proofOnly && entry.channel === "linkedin") ||
+            entry.approach === "social-proof") &&
+          !entry.story,
+      )
+      .map((entry) => entry.id),
+  );
+  const hedgedTitles = new Map(
+    pieces
+      .filter((entry) => HEDGED_TITLE_RE.test(entry.title))
+      .map((entry) => [entry.id, entry.title]),
+  );
+  const missingStageIds = new Set(
+    pieces.filter((entry) => !entry.stage).map((entry) => entry.id),
+  );
+  const emptyStages = new Set<string>(
+    CMO_AIDA_STAGES.filter(
+      (stage) => !pieces.some((entry) => entry.stage === stage),
+    ),
+  );
+  const singleStageNetworks = new Set<string>();
+  for (const network of new Set(pieces.map((entry) => entry.channel))) {
+    const own = pieces.filter((entry) => entry.channel === network);
+    const stages = new Set(own.map((entry) => entry.stage).filter(Boolean));
+    if (own.length >= SPREAD_FROM && stages.size === 1) {
+      singleStageNetworks.add(network);
+    }
+  }
+  const pillarOf = (entry: (typeof pieces)[number]) =>
+    before.pillars.find(
+      (pillar) => entry.pillar && samePillar(entry.pillar, pillar.name),
+    )?.name;
+  const unpillaredExamplePillars = new Map(
+    pieces
+      .filter((entry) => !pillarOf(entry))
+      .map((entry) => [entry.id, entry.pillar]),
+  );
+  const thinExampleMissingFields = new Map(
+    pieces.map((entry) => [entry.id, missingExampleFields(entry, options)]),
+  );
+  return {
+    touchedIds,
+    missingClaimIds,
+    missingStoryIds,
+    hedgedTitles,
+    missingStageIds,
+    emptyStages,
+    singleStageNetworks,
+    unpillaredExamplePillars,
+    thinExampleMissingFields,
+  };
+}
+
 /**
  * What a cmo-v22 strategy's example posts break: they show the owner the
  * range of the month before payment, so they spread over its pillars and
@@ -163,6 +313,7 @@ export function cmoMonthByCore(
 export function cmoExampleProblems(
   strategy: MarketingStrategyPlan,
   options: PlanReviewOptions = {},
+  baseline?: PatchBaseline,
 ): string[] {
   const examples = strategy.calendar.filter(
     (entry) => entry.status !== "skipped",
@@ -178,7 +329,14 @@ export function cmoExampleProblems(
     strategy.pillars.find(
       (pillar) => entry.pillar && samePillar(entry.pillar, pillar.name),
     )?.name;
-  const unpillared = examples.filter((entry) => !pillarOf(entry));
+  const unpillared = examples.filter(
+    (entry) =>
+      !pillarOf(entry) &&
+      !(
+        baseline?.unpillaredExamplePillars.has(entry.id) &&
+        baseline.unpillaredExamplePillars.get(entry.id) === entry.pillar
+      ),
+  );
   if (unpillared.length > 0)
     problems.push(
       `${unpillared.map((entry) => entry.id).join(", ")} name${unpillared.length === 1 ? "s" : ""} no pillar of the strategy; give each example one of: ${strategy.pillars.map((pillar) => pillar.name).join(", ")}.`,
@@ -215,14 +373,13 @@ export function cmoExampleProblems(
     problems.push(
       `no example is a short video; make one a ${shortNetworks.map((key) => `${key} ${cmoShortVideoFormat(key)}`).join(" or ")} with the other short-video networks in alsoOn.`,
     );
-  const thin = examples.filter(
-    (entry) =>
-      !entry.brief?.trim() ||
-      !entry.why?.trim() ||
-      !entry.approach ||
-      (options.stageSpread && !entry.stage) ||
-      (options.claims && !entry.claim?.trim()),
-  );
+  const thin = examples.filter((entry) => {
+    const missing = missingExampleFields(entry, options);
+    if (missing.size === 0) return false;
+    const prevMissing = baseline?.thinExampleMissingFields.get(entry.id);
+    if (!prevMissing) return true;
+    return [...missing].some((field) => !prevMissing.has(field));
+  });
   if (thin.length > 0)
     problems.push(
       `${thin.map((entry) => entry.id).join(", ")} ${thin.length === 1 ? "is" : "are"} not whole examples; give each its brief, why, approach${options.stageSpread ? ", stage" : ""}${options.claims ? " and claim" : ""}.`,
@@ -292,6 +449,14 @@ export function cmoPlanProblems(
   strategy: MarketingStrategyPlan,
   options: PlanReviewOptions = {},
 ): string[] {
+  return cmoPlanProblemsInternal(strategy, options);
+}
+
+function cmoPlanProblemsInternal(
+  strategy: MarketingStrategyPlan,
+  options: PlanReviewOptions = {},
+  baseline?: PatchBaseline,
+): string[] {
   const problems: string[] = [];
   if (strategy.mix.length === 0)
     problems.push("mix is empty; give two to four approaches.");
@@ -307,7 +472,7 @@ export function cmoPlanProblems(
       ...askedForNothingProblems(strategy),
     );
   if (options.channelFit)
-    problems.push(...cmoChannelFitProblems(strategy, options));
+    problems.push(...cmoChannelFitProblems(strategy, options, baseline));
   if (options.plainWords) problems.push(...cmoPlainWordsProblems(strategy));
   if (!strategy.idea)
     problems.push(
@@ -355,9 +520,9 @@ export function cmoPlanProblems(
     (entry) => entry.status !== "skipped",
   );
   if (cmoShowsExamples(strategy)) {
-    problems.push(...cmoExampleProblems(strategy, options));
-    problems.push(...storyProblems(pieces, options.claims === true));
-    problems.push(...repeatedTitles(pieces));
+    problems.push(...cmoExampleProblems(strategy, options, baseline));
+    problems.push(...storyProblems(pieces, options.claims === true, baseline));
+    problems.push(...repeatedTitles(pieces, baseline));
   } else if (pieces.length > 0) {
     const formats = new Set(
       pieces.map((entry) => `${entry.channel}/${entry.format}`),
@@ -366,10 +531,10 @@ export function cmoPlanProblems(
       problems.push(
         `calendar uses ${formats.size} formats; use at least ${MIN_FORMATS}.`,
       );
-    const hedged = pieces.filter((entry) =>
-      /\b(check|read|compare)\b[^.!?\n]{0,30}\b(details|product page|fit details)\b/i.test(
-        entry.title,
-      ),
+    const hedged = pieces.filter(
+      (entry) =>
+        HEDGED_TITLE_RE.test(entry.title) &&
+        baseline?.hedgedTitles.get(entry.id) !== entry.title,
     );
     if (hedged.length > 0)
       problems.push(
@@ -391,9 +556,9 @@ export function cmoPlanProblems(
         ),
       );
     problems.push(...crowdedNetworks(pieces, options.channelFit === true));
-    problems.push(...storyProblems(pieces, options.claims === true));
-    if (options.claims) problems.push(...claimProblems(pieces));
-    problems.push(...repeatedTitles(pieces));
+    problems.push(...storyProblems(pieces, options.claims === true, baseline));
+    if (options.claims) problems.push(...claimProblems(pieces, baseline));
+    problems.push(...repeatedTitles(pieces, baseline));
     const videos = pieces.filter(isVideoFormat).length;
     const talking = pieces.filter(isTalkingVideo).length;
     if (options.channelFit) {
@@ -428,13 +593,19 @@ export function cmoPlanProblemsSince(
     ownerRequestedSkip?: boolean;
   } = {},
 ): string[] {
-  const problems = cmoPlanProblems(strategy, options);
-  if (!before || before.calendar.length === 0) return problems;
+  if (!before || before.calendar.length === 0) {
+    return cmoPlanProblems(strategy, options);
+  }
+  const baseline = options.fresh
+    ? undefined
+    : buildPatchBaseline(strategy, before, options);
+  const problems = cmoPlanProblemsInternal(strategy, options, baseline);
   // A new month is held to the volume it promises, whatever the last had.
   const fresh = new Set(options.fresh ? cmoPromiseGaps(strategy, options) : []);
   // A calendar already short of the month's totals stays short by any
   // count: adding one piece must not demand the other twelve. The same holds
-  // for pre-existing week-count and pace shortfalls on a mid-month edit.
+  // for pre-existing week-count, pace, cadence, picture-share, and example
+  // coverage shortfalls on a mid-month patch.
   const isWeekCoverageLoss = (problem: string) =>
     /^calendar covers \d+ of four weeks;/.test(problem);
   const rule = (problem: string) => {
@@ -442,18 +613,34 @@ export function cmoPlanProblemsSince(
       /^calendar (has \d+ pieces; plan at least|uses \d+ formats;) /.test(
         problem,
       )
-    )
+    ) {
       return problem.replace(/\d+/g, "#");
-    if (isWeekCoverageLoss(problem))
-      return problem.replace(
-        /^calendar covers \d+ of four weeks;/,
-        "calendar covers # of four weeks;",
-      );
-    if (/^calendar has about \d+ pieces a week;/.test(problem))
+    }
+    if (
+      isWeekCoverageLoss(problem) ||
+      /^(?:x|linkedin|facebook|instagram) has \d+ of \d+ posts (?:with a picture|without a picture or video);/.test(
+        problem,
+      ) ||
+      /^the calendar holds \d+ example posts?;/.test(problem) ||
+      /^the examples cover \d+ of the \d+ pillars;/.test(problem) ||
+      /^the examples go out on \d+ networks?;/.test(problem)
+    ) {
+      return problem.replace(/\d+/g, "#");
+    }
+    if (/^calendar has about \d+ pieces a week;/.test(problem)) {
       return problem.replace(
         /^calendar has about \d+ pieces a week;/,
         "calendar has about # pieces a week;",
       );
+    }
+    if (
+      /^[a-z0-9_-]+ has \d+ calendar pieces, but its cadence "/i.test(problem)
+    ) {
+      return problem.replace(
+        /^([a-z0-9_-]+) has \d+ calendar pieces,/i,
+        "$1 has # calendar pieces,",
+      );
+    }
     return problem;
   };
   const had = new Set(cmoPlanProblems(before, options).map(rule));
@@ -463,13 +650,19 @@ export function cmoPlanProblemsSince(
   // Skipping the last active entries of a week on an otherwise full four-week
   // calendar still reports coverage loss unless the owner asked to skip a week.
   const withoutSkips = new Set(
-    cmoPlanProblems(withSkipsUndone(strategy, before), options).map(counted),
+    cmoPlanProblemsInternal(
+      withSkipsUndone(strategy, before),
+      options,
+      baseline,
+    ).map(counted),
   );
   // A fresh month (or finish turn) asks for missing weeks via `fresh`; a
-  // mid-month edit on an already partial calendar inherits its existing span.
+  // mid-month patch inherits its existing span and only fails on newly
+  // introduced regressions (or unrequested week coverage loss on a full calendar).
   return problems.filter(
     (problem) =>
       fresh.has(problem) ||
+      (options.fresh === true && problem.startsWith("calendar covers ")) ||
       (!had.has(rule(problem)) &&
         (withoutSkips.has(counted(problem)) ||
           (isWeekCoverageLoss(problem) && !options.ownerRequestedSkip))),
@@ -521,8 +714,8 @@ export const EVERY_NETWORK_STRATEGY_SKILL = "cmo-strategy-every-network";
 
 /** What the strategy review asks of a Cuso, from the strategy skill his version reads. */
 export function cmoStrategyRules(skills: readonly string[]): PlanReviewOptions {
-  // cmo-v22's strategy skill is cmo-v21's with example posts, not the month.
-  const examplesOnly = skills.includes(CMO_V22_STRATEGY_SKILL);
+  // cmo-v22+ strategy skills show example posts, not the full month.
+  const examplesOnly = cmoWritesExamplesOnly(skills);
   // cmo-v21's strategy skill is cmo-v20's with pillars as industry topics.
   const industryTopics =
     examplesOnly || skills.includes(CMO_V21_STRATEGY_SKILL);
@@ -644,16 +837,26 @@ export function cmoNewNetworkProblems(
   strategy: MarketingStrategyPlan,
   brain: BrandBrain,
   connected: readonly string[] = [],
+  earlier: MarketingStrategyPlan | null = null,
 ): string[] {
   const found = [
     ...(brain.channels ?? []),
     ...(brain.marketingToday?.channels ?? []),
   ].map((channel) => channel.name.trim().toLowerCase());
+  const earlierUnmarked = new Set(
+    (earlier?.channels ?? [])
+      .filter((channel) => !/^new:/i.test(channel.why?.trim() ?? ""))
+      .map((channel) => channel.channel.toLowerCase()),
+  );
   const names = CMO_CHANNELS as Record<string, { name: string }>;
   const unmarked = strategy.channels
     .filter((channel) => {
       const key = channel.channel.toLowerCase();
-      if (!CMO_LIVE_NETWORKS.includes(key) || connected.includes(key))
+      if (
+        !CMO_LIVE_NETWORKS.includes(key) ||
+        connected.includes(key) ||
+        earlierUnmarked.has(key)
+      )
         return false;
       const known = [key, names[key]?.name.toLowerCase() ?? key];
       if (key === "x") known.push("twitter", "x (twitter)");
@@ -1249,6 +1452,7 @@ const GENERIC_VIDEO_NAME = /\b(talking|short)[ -]videos?\b/i;
 export function cmoChannelFitProblems(
   strategy: MarketingStrategyPlan,
   options: PlanReviewOptions = {},
+  baseline?: PatchBaseline,
 ): string[] {
   const problems: string[] = [];
   const pieces = strategy.calendar.filter(
@@ -1283,7 +1487,12 @@ export function cmoChannelFitProblems(
   const playsOn = (item: MarketingStrategyPlan["funnel"][number] | undefined) =>
     (item?.plays ?? []).map((play) => play.channel.toLowerCase());
   problems.push(
-    ...funnelStageProblems(strategy, social, options.stageSpread === true),
+    ...funnelStageProblems(
+      strategy,
+      social,
+      options.stageSpread === true,
+      baseline,
+    ),
   );
   const desire = stage("desire");
   if (desire && !playsOn(desire).some(social))
@@ -1350,6 +1559,7 @@ export function funnelStageProblems(
   strategy: MarketingStrategyPlan,
   social: (key: string) => boolean,
   stageSpread = false,
+  baseline?: PatchBaseline,
 ): string[] {
   const problems: string[] = [];
   const brand = brandWords(strategy);
@@ -1368,7 +1578,7 @@ export function funnelStageProblems(
       );
   }
   return stageSpread
-    ? [...problems, ...stageSpreadProblems(strategy, social)]
+    ? [...problems, ...stageSpreadProblems(strategy, social, baseline)]
     : problems;
 }
 
@@ -1382,26 +1592,32 @@ const SPREAD_FROM = 8;
 function stageSpreadProblems(
   strategy: MarketingStrategyPlan,
   social: (key: string) => boolean,
+  baseline?: PatchBaseline,
 ): string[] {
   const pieces = strategy.calendar.filter(
     (entry) => entry.status !== "skipped",
   );
   if (pieces.length === 0) return [];
-  const untagged = pieces.filter((entry) => !entry.stage);
-  if (untagged.length > 0)
-    return [
-      `${untagged.length} calendar entries have no stage (${untagged
-        .slice(0, 6)
-        .map((entry) => entry.id)
-        .join(
-          ", ",
-        )}${untagged.length > 6 ? ", …" : ""}); give each the funnel step it serves: awareness, interest, desire or action.`,
-    ];
-  // A few examples cannot cover every step; Core spreads the month.
-  if (cmoShowsExamples(strategy)) return [];
+  const untagged = pieces.filter(
+    (entry) => !entry.stage && !baseline?.missingStageIds.has(entry.id),
+  );
   const problems: string[] = [];
+  if (untagged.length > 0) {
+    const message = `${untagged.length} calendar entries have no stage (${untagged
+      .slice(0, 6)
+      .map((entry) => entry.id)
+      .join(
+        ", ",
+      )}${untagged.length > 6 ? ", …" : ""}); give each the funnel step it serves: awareness, interest, desire or action.`;
+    if (!baseline) return [message];
+    problems.push(message);
+  }
+  // A few examples cannot cover every step; Core spreads the month.
+  if (cmoShowsExamples(strategy)) return problems;
   const empty = CMO_AIDA_STAGES.filter(
-    (stage) => !pieces.some((entry) => entry.stage === stage),
+    (stage) =>
+      !pieces.some((entry) => entry.stage === stage) &&
+      !baseline?.emptyStages.has(stage),
   );
   if (empty.length > 0)
     problems.push(
@@ -1409,9 +1625,10 @@ function stageSpreadProblems(
     );
   const networks = new Set(pieces.map((entry) => entry.channel));
   for (const network of networks) {
-    if (!social(network)) continue;
+    if (!social(network) || baseline?.singleStageNetworks.has(network))
+      continue;
     const own = pieces.filter((entry) => entry.channel === network);
-    const stages = new Set(own.map((entry) => entry.stage));
+    const stages = new Set(own.map((entry) => entry.stage).filter(Boolean));
     if (own.length >= SPREAD_FROM && stages.size === 1)
       problems.push(
         `all ${own.length} ${network} pieces serve ${[...stages][0]}; every network carries every step. It may lean toward what it does best, but give it pieces at other steps too.`,
@@ -1805,12 +2022,14 @@ function storyProblems(
   pieces: MarketingStrategyPlan["calendar"],
   /** cmo-v8: a LinkedIn piece argues its own claim; only proof needs a story. */
   proofOnly = false,
+  baseline?: PatchBaseline,
 ): string[] {
   const missing = pieces.filter(
     (entry) =>
       ((!proofOnly && entry.channel === "linkedin") ||
         entry.approach === "social-proof") &&
-      !entry.story,
+      !entry.story &&
+      !baseline?.missingStoryIds.has(entry.id),
   );
   if (missing.length === 0) return [];
   return [
@@ -1829,8 +2048,13 @@ function arguing(
   return pieces.filter((entry) => entry.status !== "skipped" && !entry.videoOf);
 }
 
-function claimProblems(pieces: MarketingStrategyPlan["calendar"]): string[] {
-  const missing = arguing(pieces).filter((entry) => !entry.claim?.trim());
+function claimProblems(
+  pieces: MarketingStrategyPlan["calendar"],
+  baseline?: PatchBaseline,
+): string[] {
+  const missing = arguing(pieces).filter(
+    (entry) => !entry.claim?.trim() && !baseline?.missingClaimIds.has(entry.id),
+  );
   if (missing.length === 0) return [];
   return [
     `${missing.length} calendar entries have no claim (${missing
@@ -2089,45 +2313,98 @@ function opening(draft: string): string {
 export async function cmoDraftProblems(
   calendar: MarketingStrategyPlan["calendar"],
   embed?: EmbedTexts,
-): Promise<{ problems: string[]; costUsd: number }> {
-  const drafted = calendar.filter(
+  options?: { only?: ReadonlySet<string> },
+): Promise<{
+  problems: string[];
+  /** Every affected entry id mapped to its first problem, before the 6-message display cap. */
+  problemById: Map<string, string>;
+  costUsd: number;
+}> {
+  const only = options?.only;
+  const include = (id: string | undefined) =>
+    Boolean(id && (!only || only.has(id)));
+  const allDrafted = calendar.filter(
     (entry) => entry.draft && entry.status !== "skipped",
   );
+  // When scoped to one batch, keep prior-batch drafts first so opening and
+  // meaning checks always compare the scoped batch against every earlier draft
+  // regardless of calendar position.
+  const drafted = only
+    ? [
+        ...allDrafted.filter((entry) => !only.has(entry.id)),
+        ...allDrafted.filter((entry) => only.has(entry.id)),
+      ]
+    : allDrafted;
   const problems: string[] = [];
+  const problemById = new Map<string, string>();
+  const recordProblem = (id: string, message: string) => {
+    problems.push(message);
+    if (!problemById.has(id)) problemById.set(id, message);
+  };
   const seen = new Map<string, string>();
   for (const entry of drafted) {
     const draft = entry.draft ?? "";
-    for (const problem of bannedCopyProblems(draft))
-      problems.push(`${entry.id} ${problem}.`);
+    if (include(entry.id)) {
+      for (const problem of bannedCopyProblems(draft))
+        recordProblem(entry.id, `${entry.id} ${problem}.`);
+    }
     const start = opening(draft);
     const first = seen.get(start);
-    if (start.split(" ").length === 4 && first)
-      problems.push(
-        `${entry.id} opens like ${first} ("${start}…"); give it its own first line.`,
-      );
-    else seen.set(start, entry.id);
+    if (start.split(" ").length === 4 && first) {
+      if (include(entry.id))
+        recordProblem(
+          entry.id,
+          `${entry.id} opens like ${first} ("${start}…"); give it its own first line.`,
+        );
+    } else {
+      seen.set(start, entry.id);
+    }
   }
   for (const entry of calendar)
-    if (entry.searchAd && !entry.searchAd.location)
-      problems.push(
+    if (include(entry.id) && entry.searchAd && !entry.searchAd.location)
+      recordProblem(
+        entry.id,
         `${entry.id}'s searchAd has no location; name the country or city the business serves, as Google names it.`,
       );
+  const phraseFindings = repeatedPhraseFindings(
+    drafted,
+    (entry) => entry.draft ?? "",
+    5,
+    "drafts",
+    only,
+  );
+  for (const finding of phraseFindings) {
+    for (const id of finding.ids) {
+      if (include(id) && !problemById.has(id)) {
+        problemById.set(id, finding.message);
+      }
+    }
+  }
   problems.push(
-    ...repeatedPhrases(drafted, (entry) => entry.draft ?? "", 5, "drafts"),
+    ...phraseFindings.slice(0, 2).map((finding) => finding.message),
   );
-  const { repeats, costUsd } = await findRepeats(
-    drafted.map((entry) => entry.draft ?? ""),
-    "post",
-    embed,
-  );
+  const hasScopedDrafts = !only || drafted.some((entry) => only.has(entry.id));
+  const { repeats, costUsd } = hasScopedDrafts
+    ? await findRepeats(
+        drafted.map((entry) => entry.draft ?? ""),
+        "post",
+        embed,
+      )
+    : { repeats: [], costUsd: 0 };
   repeats.forEach((earlier, index) => {
     const repeated = earlier === null ? undefined : drafted[earlier];
-    if (repeated)
-      problems.push(
-        `${drafted[index]?.id} says nearly what ${repeated.id} says; give it its own message from its pillar.`,
+    const current = drafted[index];
+    if (repeated && current && include(current.id))
+      recordProblem(
+        current.id,
+        `${current.id} says nearly what ${repeated.id} says; give it its own message from its pillar.`,
       );
   });
-  return { problems: problems.slice(0, MAX_DRAFT_PROBLEMS), costUsd };
+  return {
+    problems: problems.slice(0, MAX_DRAFT_PROBLEMS),
+    problemById,
+    costUsd,
+  };
 }
 
 /** Entries whose texts say one thing, by meaning: each group in calendar order. */
@@ -2281,12 +2558,13 @@ function words(text: string): string[] {
 }
 
 /** Phrases of `size` words that recur across more pieces than the skill allows. */
-function repeatedPhrases(
+function repeatedPhraseFindings(
   entries: MarketingStrategyPlan["calendar"],
   text: (entry: MarketingStrategyPlan["calendar"][number]) => string,
   size: number,
   what: string,
-): string[] {
+  only?: ReadonlySet<string>,
+): { message: string; ids: string[] }[] {
   const pieces = new Map<string, Set<string>>();
   for (const entry of entries) {
     const said = words(text(entry));
@@ -2297,48 +2575,91 @@ function repeatedPhrases(
   }
   const reported = new Set<string>();
   return [...pieces]
-    .filter(([, ids]) => ids.size > MAX_PHRASE_PIECES)
+    .filter(
+      ([, ids]) =>
+        ids.size > MAX_PHRASE_PIECES &&
+        (!only || [...ids].some((id) => only.has(id))),
+    )
     .sort(([, a], [, b]) => b.size - a.size)
     .flatMap(([phrase, ids]) => {
       const key = [...ids].sort().join();
       if (reported.has(key)) return [];
       reported.add(key);
+      const shown = only
+        ? [
+            ...[...ids].filter((id) => !only.has(id)).slice(0, 2),
+            ...[...ids].filter((id) => only.has(id)),
+          ].slice(0, 4)
+        : [...ids].slice(0, 4);
       return [
-        `"${phrase}" is in ${ids.size} ${what} (${[...ids].slice(0, 4).join(", ")}); keep it in at most ${MAX_PHRASE_PIECES} and say something new in the rest.`,
+        {
+          message: `"${phrase}" is in ${ids.size} ${what} (${shown.join(", ")}); keep it in at most ${MAX_PHRASE_PIECES} and say something new in the rest.`,
+          ids: [...ids],
+        },
       ];
-    })
-    .slice(0, 2);
+    });
+}
+
+function repeatedPhrases(
+  entries: MarketingStrategyPlan["calendar"],
+  text: (entry: MarketingStrategyPlan["calendar"][number]) => string,
+  size: number,
+  what: string,
+  only?: ReadonlySet<string>,
+): string[] {
+  return repeatedPhraseFindings(entries, text, size, what, only)
+    .slice(0, 2)
+    .map((finding) => finding.message);
 }
 
 /**
  * Plans repeated one fact a dozen times ("since 1898", "F40 JAMIE") and gave
  * two pieces the same title; the owner sees it on the calendar at a glance.
  */
-function repeatedTitles(pieces: MarketingStrategyPlan["calendar"]): string[] {
-  const byTitle = new Map<string, string[]>();
+function repeatedTitles(
+  pieces: MarketingStrategyPlan["calendar"],
+  baseline?: PatchBaseline,
+): string[] {
+  const byTitle = new Map<string, { dates: string[]; ids: string[] }>();
   for (const entry of pieces) {
     const key = words(entry.title).join(" ");
-    byTitle.set(key, [...(byTitle.get(key) ?? []), entry.date]);
+    const group = byTitle.get(key) ?? { dates: [], ids: [] };
+    group.dates.push(entry.date);
+    group.ids.push(entry.id);
+    byTitle.set(key, group);
   }
-  const same = [...byTitle].filter(([, dates]) => dates.length > 1);
+  const same = [...byTitle].filter(
+    ([, group]) =>
+      group.dates.length > 1 &&
+      (!baseline || group.ids.some((id) => baseline.touchedIds.has(id))),
+  );
   const problems = same
     .slice(0, 2)
     .map(
-      ([, dates]) =>
-        `${dates.length} calendar entries share a title (${dates.join(", ")}); give each piece its own message and title.`,
+      ([, group]) =>
+        `${group.dates.length} calendar entries share a title (${group.dates.join(", ")}); give each piece its own message and title.`,
     );
   const facts = new Map<string, Set<string>>();
   for (const entry of pieces)
     for (const fact of words(entry.title).filter((word) => /\d{2,}/.test(word)))
       facts.set(fact, (facts.get(fact) ?? new Set()).add(entry.id));
   for (const [fact, ids] of facts)
-    if (ids.size > MAX_PHRASE_PIECES)
+    if (
+      ids.size > MAX_PHRASE_PIECES &&
+      (!baseline || [...ids].some((id) => baseline.touchedIds.has(id)))
+    )
       problems.push(
         `"${fact}" is in ${ids.size} calendar titles; keep one fact in at most ${MAX_PHRASE_PIECES} and give the rest their own.`,
       );
   return [
     ...problems,
-    ...repeatedPhrases(pieces, (entry) => entry.title, 4, "calendar titles"),
+    ...repeatedPhrases(
+      pieces,
+      (entry) => entry.title,
+      4,
+      "calendar titles",
+      baseline?.touchedIds,
+    ),
   ].slice(0, 4);
 }
 
@@ -2938,6 +3259,21 @@ const respreadSchema = z.object({
     }),
   ),
 });
+
+/** What a point needs from the Brand Brain: its proof, products and offers. */
+export function cmoPointFacts(
+  brain: BrandBrain | null,
+  proof: readonly string[],
+): string[] {
+  if (!brain) return [];
+  return [
+    ...proof,
+    ...brain.products,
+    ...(brain.offers ?? []).map(
+      (offer) => `${offer.name}: ${offer.what} (${offer.price})`,
+    ),
+  ].slice(0, 60);
+}
 
 /** A piece Core moved onto a point of its own. */
 export interface CmoRespreadPiece {
