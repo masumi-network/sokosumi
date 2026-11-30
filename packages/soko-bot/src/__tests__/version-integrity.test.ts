@@ -253,13 +253,71 @@ describe("version integrity", () => {
         /\bwithout editing the strategy until they answer\b/i,
       );
 
+      // Connected-channel fallback: never offer focusing on connected channels
+      // unconditionally when no channel is connected.
+      expect(CMO_CHAT_GUIDANCE).toContain(
+        "only offer focusing on connected channels instead when at least one channel is actually connected",
+      );
+      expect(CMO_CHAT_GUIDANCE).toContain(
+        "never suggest focusing on connected channels when none are connected",
+      );
+      expect(CMO_CHAT_GUIDANCE).not.toContain(
+        "or focus on connected channels instead",
+      );
+
+      // Final chat reply completeness & standalone post discovery:
+      // override bare card-pointer replies and require list_social_posts
+      // alongside read_calendar when rescheduling, updating, or removing posts.
+      expect(CMO_CHAT_GUIDANCE).toContain(
+        'never send a bare pointer reply such as "Done, it is in the card below."',
+      );
+      expect(CMO_CHAT_GUIDANCE).toContain(
+        "(a) the exact changes applied (including old vs new values, dates, times, or channels)",
+      );
+      expect(CMO_CHAT_GUIDANCE).toContain(
+        "(b) which posts or drafts changed versus remained untouched",
+      );
+      expect(CMO_CHAT_GUIDANCE).toContain(
+        "(c) anything still in draft, unlaunched, or waiting for the owner's action",
+      );
+      expect(CMO_CHAT_GUIDANCE).toContain(
+        "check list_social_posts in addition to read_calendar",
+      );
+      expect(CMO_CHAT_GUIDANCE).toContain("standalone or outside-plan drafts");
+
+      // cmo-apply-changes skill carries the same reply-summary and
+      // standalone-post discovery rules on apply-enabled versions, and
+      // composed prompts replace cmo-v7's card-only rule so there is one rule.
+      const applyPrompt = composeSystemPrompt(
+        getSokoBotVersion("cmo-v28-apply"),
+      );
+      expect(applyPrompt).toContain(
+        'never send a bare pointer reply such as "Done, it is in the card below."',
+      );
+      expect(applyPrompt).toContain(
+        "check list_social_posts in addition to read_calendar",
+      );
+      expect(applyPrompt).toContain(
+        "direct social post tools (create_social_post, update_social_post, update_social_posts, cancel_social_post)",
+      );
+      expect(applyPrompt).not.toContain("your answer never says what changed");
+      expect(applyPrompt).not.toContain(
+        "Never say a post changed if it is not in postsChanged.",
+      );
+
       // Mixed-intent & explicit preview requests remain actionable alongside
-      // cmo-v1's same-turn owner rule on opted-in CMO versions.
+      // cmo-v1's same-turn owner rule on opted-in CMO versions, and the
+      // card-only rule is replaced without mutating frozen base versions.
       for (const id of ["cmo-v24", "cmo-v25"] as const) {
+        const base = getSokoBotVersion(id);
+        expect(composeSystemPrompt(base)).toContain(
+          "your answer never says what changed",
+        );
         const prompt = composeSystemPrompt({
-          ...getSokoBotVersion(id),
+          ...base,
           cmoChatGuidance: true as const,
         });
+        expect(prompt).not.toContain("your answer never says what changed");
         expect(prompt).toContain("The owner's words win.");
         expect(prompt).toContain(
           "Still carry out any explicit change the owner already asked for in the same message under your usual authority rules.",
@@ -323,6 +381,20 @@ describe("version integrity", () => {
       );
       expect(versionIntegrityProblems(cmo, missingAccounts)).toContain(
         "every turn: cmoChatGuidance names list_project_social_accounts, not offered",
+      );
+
+      const missingPosts = everyTurn(cmo).filter(
+        (tool) => tool !== "list_social_posts",
+      );
+      expect(versionIntegrityProblems(cmo, missingPosts)).toContain(
+        "every turn: cmoChatGuidance names list_social_posts, not offered",
+      );
+
+      const missingCalendar = everyTurn(cmo).filter(
+        (tool) => tool !== "read_calendar",
+      );
+      expect(versionIntegrityProblems(cmo, missingCalendar)).toContain(
+        "every turn: cmoChatGuidance names read_calendar, not offered",
       );
 
       const missingReport = everyTurn(cmo).filter(

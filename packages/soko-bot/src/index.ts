@@ -454,6 +454,7 @@ export {
   applyVersionCapabilities,
   CMO_SOKO_BOT_VERSION_ID,
   CMO_SOKO_BOT_VERSION_IDS,
+  cmoSelfContainedChatReply,
   cmoWhatsNew,
   composeSystemPrompt,
   composeTurnPreamble,
