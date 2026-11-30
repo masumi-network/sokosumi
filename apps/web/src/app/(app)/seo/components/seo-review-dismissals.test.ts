@@ -4,6 +4,7 @@ import {
   seoReviewDismissals,
   seoReviewKey,
   seoReviewTargetId,
+  seoReviewView,
 } from "./seo-review-dismissals";
 
 it("names each kind of review item as Core stores it", () => {
@@ -50,4 +51,18 @@ it("finds a dismissal by kind, check and target, and only there", () => {
   expect(seoReviewKey(target)).toBe(
     JSON.stringify(["finding", "check-1", "f1"]),
   );
+});
+
+it("keeps a named audit scope when a page filter remains in the URL", () => {
+  const dates = { from: "2026-10-01", to: "2026-10-31" };
+  expect(seoReviewView({ id: "audit-scope", ...dates }, "page")).toEqual({
+    scopeId: "audit-scope",
+    pageId: undefined,
+    ...dates,
+  });
+  expect(seoReviewView({ id: null, ...dates }, "page")).toEqual({
+    scopeId: undefined,
+    pageId: "page",
+    ...dates,
+  });
 });

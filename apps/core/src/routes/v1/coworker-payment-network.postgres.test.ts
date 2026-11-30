@@ -1291,10 +1291,12 @@ describe.runIf(enabled && onSplitLayout)(
       status: 422,
       body: { kind: "insufficient_balance" },
     };
-    // Every Preprod Task charge is refused before any side effect (29-3b),
-    // also with `taskEvent.transactionId`'s key to Mainnet's Transaction
-    // dropped in the test layout: nothing is written on either Network.
-    const preprodRefused = { status: 403, body: { kind: "network_mismatch" } };
+    // Preprod costs no credits: the charge is recorded at its price on
+    // Preprod's Transaction, and its shared event links that debit. The test
+    // layout has no foreign key from `taskEvent.transactionId` to Mainnet's
+    // Transaction (ticket 29, slice 3; production keeps it until ticket 54).
+    // Admitted only while Preprod is open (29-3c): the tests open it.
+    const recordedOnPreprod = { status: 201 };
 
     it(
       "routes authenticated registry browsing and refuses deferred Preprod payments before booking or sending",
@@ -1306,10 +1308,8 @@ describe.runIf(enabled && onSplitLayout)(
             true,
           );
           const task = await world.task(owner);
-          const payment = (await masumiPayments(loaded, world))(
-            "preprod claim",
-            { network: "Preprod" },
-          );
+          // A Cardano Task payment on Preprod is no longer refused (29-3c):
+          // `routes/v1/tasks/[id]/events/post-preprod-claim.postgres.test.ts`.
           const agent = await x402Agent(loaded, world, "Preprod");
           const stored = (await x402Agent(loaded, world, "Mainnet")).pay(
             "verified-replay",
@@ -1431,12 +1431,6 @@ describe.runIf(enabled && onSplitLayout)(
                 undefined,
                 (await world.coworker()).token,
                 "preprod_access_required",
-              ],
-              [
-                `/v1/tasks/${task}/events`,
-                { masumiPayment: payment },
-                (await world.coworker()).token,
-                "network_mismatch",
               ],
               [
                 `/v1/tasks/${task}/x402-payments`,
@@ -1590,10 +1584,9 @@ describe.runIf(enabled && onSplitLayout)(
       expect(answer.rows.events).toEqual([]);
     }
 
-    // A Preprod charge is refused (`preprodRefused`). So the proof is which
-    // Network the charge goes to: Preprod's is refused and leaves Mainnet's
-    // credits untouched, and a Mainnet charge without Mainnet credits pauses
-    // the Task as out of credits.
+    // The proof is which Network the charge goes to: Preprod's is recorded at
+    // its price there and leaves Mainnet's credits untouched, and a Mainnet
+    // charge without Mainnet credits pauses the Task as out of credits.
     it(
       "charges a Task event's credits on the Network the request names, and only there",
       {
@@ -1617,6 +1610,7 @@ describe.runIf(enabled && onSplitLayout)(
           await world.networkDb("mainnet").transaction.deleteMany({
             where: { userId: onPreprod.id },
           });
+          await syncMetadata(loaded, world, "network-pause:preprod", "open");
           const charge = async (
             owner: { id: string; workspaceId: string },
             headers?: Record<string, string>,
@@ -1630,13 +1624,16 @@ describe.runIf(enabled && onSplitLayout)(
             );
 
           const namedPreprod = await charge(onMainnet, preprod);
-          expect(namedPreprod).toMatchObject(preprodRefused);
-          expectNothingWritten(namedPreprod);
+          expect(namedPreprod).toMatchObject(recordedOnPreprod);
+          expect(spent(namedPreprod, "preprod")).toEqual([ONE_CREDIT]);
+          expect(spent(namedPreprod, "mainnet")).toEqual([]);
+          expect(namedPreprod.rows.events.at(-1)?.network).toBe("preprod");
 
           for (const headers of [undefined, mainnet]) {
             const answer = await charge(onPreprod, headers);
             expect(answer).toMatchObject(outOfCredits);
-            expect(spent(answer, "preprod")).toEqual([]);
+            // Only the Preprod charge above.
+            expect(spent(answer, "preprod")).toEqual([ONE_CREDIT]);
           }
 
           const noHeader = await charge(onMainnet);
@@ -1649,7 +1646,8 @@ describe.runIf(enabled && onSplitLayout)(
             ONE_CREDIT,
             ONE_CREDIT,
           ]);
-          expect(spent(namedMainnet, "preprod")).toEqual([]);
+          // Still only the Preprod charge of the first request.
+          expect(spent(namedMainnet, "preprod")).toEqual([ONE_CREDIT]);
         }),
     );
 
@@ -1662,6 +1660,7 @@ describe.runIf(enabled && onSplitLayout)(
         withWorld(async (world) => {
           const optedIn = await world.person("opted-in owner", credits, true);
           const plain = await world.person("owner not opted in", credits);
+          await syncMetadata(loaded, world, "network-pause:preprod", "open");
           const events = async (taskId: Promise<string>) =>
             `/v1/tasks/${await taskId}/events`;
 
@@ -1688,7 +1687,7 @@ describe.runIf(enabled && onSplitLayout)(
           expectNothingWritten(inClosed);
 
           // The Organization's flag is on; its member needs none. The charge
-          // passes the access check and is refused after it (`preprodRefused`).
+          // passes the access check and is recorded on Preprod.
           const open = await world.organization(
             plain.id,
             { mainnet: 10 },
@@ -1701,8 +1700,9 @@ describe.runIf(enabled && onSplitLayout)(
             { credits: 1 },
             preprod,
           );
-          expect(inOpen).toMatchObject(preprodRefused);
-          expectNothingWritten(inOpen);
+          expect(inOpen).toMatchObject(recordedOnPreprod);
+          expect(spent(inOpen, "preprod")).toEqual([ONE_CREDIT]);
+          expect(spent(inOpen, "mainnet")).toEqual([]);
         }),
     );
 

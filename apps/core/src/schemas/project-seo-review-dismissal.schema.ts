@@ -17,4 +17,19 @@ export const seoReviewTargetSchema = z
   })
   .openapi("ProjectSeoReviewTarget");
 
+export const SEO_DISMISSAL_REASON_MAX_LENGTH = 280;
+
+export const seoDismissalReasonSchema = z
+  .string()
+  .trim()
+  .min(1)
+  .max(SEO_DISMISSAL_REASON_MAX_LENGTH)
+  .describe(
+    "Optional short note on why the owner dismissed this. Authorized viewers of the same audit see it when the dismissal is shared.",
+  );
+
+export const seoReviewDismissalSchema = seoReviewTargetSchema
+  .extend({ reason: seoDismissalReasonSchema.optional() })
+  .openapi("ProjectSeoReviewDismissal");
+
 export type SeoReviewTarget = z.infer<typeof seoReviewTargetSchema>;

@@ -373,7 +373,10 @@ const UNREADABLE = {
  * An admitted turn's own write (`admittedTurnProvenance`) runs to the end:
  * the same fence and generation, and a pause passes. Admitted is read here,
  * in the generation's statement: a Preprod `soko_bot_turn` row with that id
- * and that generation exists, and only an admission writes one.
+ * and that generation exists, and only an admission writes one. A Task
+ * payment claim's write (`admittedClaim`) runs to the end the same way: only
+ * the payment's admission writes a claim, and its expected generation must
+ * be given.
  */
 export async function networkStamp(
   input: Network | DetachedTurnProvenance,
@@ -410,9 +413,12 @@ export async function networkStamp(
           FROM (SELECT 1) AS one
           LEFT JOIN ${sharedTable("sync_metadata")} m
             ON m."key" = ${PREPROD_GENERATION_KEY}`);
-    admitted = generation.some((row) => "admitted" in row && row.admitted);
+    admitted =
+      (typeof input !== "string" && input.admittedClaim === true) ||
+      generation.some((row) => "admitted" in row && row.admitted);
     // Only a locked, existing pause row fences the stamp: an admitted turn
-    // with none to lock has an unreadable control, not a paused one at 0.
+    // or claim with none to lock has an unreadable control, not a paused one
+    // at 0.
     if (admitted && pause.length === 0) {
       throw new Error(`Preprod pause row is missing: ${PREPROD_PAUSE_KEY}`);
     }

@@ -17,10 +17,13 @@ import {
 } from "./seo-run-diff-model";
 import { SeoFoldSummary } from "./seo-shared";
 
+const CARD_CLASS = "border-border mt-1 space-y-3 border-t pt-3 text-sm";
+
 /**
  * What the newest check changed, open on the Agent tab: how many failed tests are new, fixed and still failing, the
  * backlink and linking-site counts of the selected pages as both checks read them, the failed test to fix first,
- * and every change in a fold. A comparison with no issue counts stays in its fold.
+ * the first move of the previous plan where the earlier check wrote one, and every change in a fold. A comparison
+ * with no issue counts stays in its fold.
  */
 export function SeoRunDiffCard({ diff }: { diff: ProjectSeoRunDiff }) {
   const t = useSeoResultTranslations("App.Seo");
@@ -38,17 +41,24 @@ export function SeoRunDiffCard({ diff }: { diff: ProjectSeoRunDiff }) {
       </div>
     </details>
   );
+  // The first move of the plan the earlier check wrote: only where it had one.
+  const previous = diff.previousPlan ? (
+    <SeoRunDiffPreviousPlan plan={diff.previousPlan} />
+  ) : null;
   // Not comparable, or a check with no issue total, such as a ranking check: three counts would claim a scope it lacks.
   if (view.kind === "notComparable" || !view.issues)
-    return fold(t("runDiff.open"), true);
+    return previous ? (
+      <div lang="en" className={CARD_CLASS}>
+        {previous}
+        {fold(t("runDiff.open"), true)}
+      </div>
+    ) : (
+      fold(t("runDiff.open"), true)
+    );
   const priority = seoRunDiffPriority(diff);
   return (
     // No region of its own: the full comparison in its fold already is one, under the same name.
-    <div
-      lang="en"
-      className="border-border mt-1 space-y-3 border-t pt-3 text-sm"
-      data-testid="seo-agent-run-diff-card"
-    >
+    <div lang="en" className={CARD_CLASS} data-testid="seo-agent-run-diff-card">
       <div>
         <h4 className="font-medium">{title}</h4>
         {/* Before and now, or now alone after a check with no issue count: the counts under it add up to it. */}
@@ -102,6 +112,7 @@ export function SeoRunDiffCard({ diff }: { diff: ProjectSeoRunDiff }) {
           ) : null}
         </div>
       ) : null}
+      {previous}
       {priority ? (
         <div className="space-y-1">
           <SeoRunDiffLabelledList label={t("runDiff.priority.label")}>
@@ -119,6 +130,31 @@ export function SeoRunDiffCard({ diff }: { diff: ProjectSeoRunDiff }) {
         </SeoRunDiffLabelledList>
       ) : null}
       {fold(t("runDiff.all"), false)}
+    </div>
+  );
+}
+
+/**
+ * The priority of the plan the earlier check wrote, what this check found on it, and the one next action. The counts
+ * and lists around it are the evidence, so this names none: it says what the check read, not that the move caused it.
+ */
+function SeoRunDiffPreviousPlan({
+  plan,
+}: {
+  plan: NonNullable<ProjectSeoRunDiff["previousPlan"]>;
+}) {
+  const t = useSeoResultTranslations("App.Seo");
+  return (
+    <div className="space-y-1">
+      <p className="text-muted-foreground text-xs font-medium">
+        {t("runDiff.previousPlan.label")}
+      </p>
+      <p>{plan.action}</p>
+      {/* A move this check did not measure has no result yet: the plan's own check says what to measure. */}
+      <p className="text-muted-foreground">
+        {t(`runDiff.previousPlan.status.${plan.status}`)}
+      </p>
+      {plan.status === "unmeasured" ? <p>{plan.nextCheck}</p> : null}
     </div>
   );
 }

@@ -55,12 +55,14 @@ export default function mount(app: OpenAPIHonoWithAuth) {
     const { reason } = c.req.valid("json");
     const operator = requireAdminAuthContext(c.var.authContext);
     requireMainnetMasumiPayment(c.var.networkScope);
-    // On the split layout the Mainnet scope below reaches Mainnet's own claims:
-    // a request naming a Network the middleware refused gets its refusal first.
-    if (!networkUsesSharedSchema()) void c.var.networkScope.network;
+    // Today's deployment also handles a Preprod header while the switch is
+    // off. Only the split layout passes the request's scope to the service.
+    const scope = networkUsesSharedSchema()
+      ? createNetworkScope("mainnet")
+      : c.var.networkScope;
     const result = await refundReviewedTaskPaymentClaim(
-      // shortcut: operator tools act on Mainnet's claims; 29-4 gives them the request's Network.
-      createNetworkScope("mainnet"),
+      // The guard above keeps Preprod recovery closed until claims have their generation fence.
+      scope,
       {
         claimId: id,
         operatorId: operator.userId,

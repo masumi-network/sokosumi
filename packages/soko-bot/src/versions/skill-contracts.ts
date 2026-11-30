@@ -54,8 +54,9 @@ export function isFrozenVersion(version: Pick<SokoBotVersion, "id">): boolean {
  * finding AND on any stale key left behind once a fix lands.
  */
 export const KNOWN_LIVE_CONTRACT_DRIFT: Readonly<Record<string, string>> = {
-  // Check 1b: cmo-v24 and cmo-v26 (`skillsOnDemand`) drop `read_writing_skill`
-  // in favor of `read_skill`; skillIndexSection currently bridges the alias.
+  // Check 1b: cmo-v24, cmo-v26, and cmo-v29 (`skillsOnDemand`) drop
+  // `read_writing_skill` in favor of `read_skill`; skillIndexSection currently
+  // bridges the alias.
   "check1b:cmo-v24:systemPrompt:read_writing_skill":
     "cmo-v24 inherits cmo-v23 systemPrompt; skillIndexSection aliases read_writing_skill to read_skill",
   "check1b:cmo-v24:skill:cmo-production-picked:read_writing_skill":
@@ -72,6 +73,14 @@ export const KNOWN_LIVE_CONTRACT_DRIFT: Readonly<Record<string, string>> = {
     "shared skill uses read_writing_skill; skillIndexSection aliases it to read_skill on cmo-v26",
   "check1b:cmo-v26:skill:cmo-newsletter:read_writing_skill":
     "shared skill uses read_writing_skill; skillIndexSection aliases it to read_skill on cmo-v26",
+  "check1b:cmo-v29:systemPrompt:read_writing_skill":
+    "cmo-v29 inherits cmo-v26 systemPrompt; skillIndexSection aliases read_writing_skill to read_skill",
+  "check1b:cmo-v29:skill:cmo-production-picked:read_writing_skill":
+    "shared skill uses read_writing_skill; skillIndexSection aliases it to read_skill on cmo-v29",
+  "check1b:cmo-v29:skill:cmo-competitor-ads:read_writing_skill":
+    "shared skill uses read_writing_skill; skillIndexSection aliases it to read_skill on cmo-v29",
+  "check1b:cmo-v29:skill:cmo-newsletter:read_writing_skill":
+    "shared skill uses read_writing_skill; skillIndexSection aliases it to read_skill on cmo-v29",
 };
 
 /** Tool-like snake_case verb prefixes used to spot misspelled/removed tool names in backticks. */

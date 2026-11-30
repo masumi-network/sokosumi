@@ -13758,6 +13758,14 @@
         "keyword": "Keyword",
         "market": "Markt",
         "volume": "Suchen pro Monat",
+        "sort": {
+          "reset": "Empfohlene Reihenfolge wiederherstellen",
+          "recommended": "Empfohlene Reihenfolge",
+          "az": "{column}, A bis Z",
+          "za": "{column}, Z bis A",
+          "easiest": "{column}, leichteste zuerst",
+          "hardest": "{column}, schwerste zuerst"
+        },
         "volumeUnit": "{count, plural, one {Suche pro Monat} other {Suchen pro Monat}}",
         "position": "Position",
         "priority": "Priorität",
@@ -14008,7 +14016,20 @@
           "competition": "Die Konkurrenz ist für eine Empfehlung zu stark.",
           "gainUnknown": "Für Platz 3 fehlt eine Klickschätzung.",
           "noGain": "Platz 3 verspricht keine zusätzlichen Klicks.",
-          "smallGain": "Platz 3 brächte weniger als {min, number} zusätzliche Klicks pro Monat."
+          "smallGain": "Platz 3 brächte weniger als {min, number} zusätzliche Klicks pro Monat.",
+          "gainCondition": "Die Schätzung setzt voraus, dass die Seite den angegebenen Platz erreicht.",
+          "help": {
+            "title": "So entstehen Empfehlungen",
+            "criteria": "Das Audit empfiehlt eine Idee, wenn sie diese Bedingungen erfüllt.",
+            "fit": "Laut Audit führen Suchende wahrscheinlich die gewünschte Aktion auf dieser Seite aus.",
+            "difficulty": "Die gemessene Schwierigkeit liegt unter {limit} von 100.",
+            "gain": "Platz 3 brächte mindestens {min, number} zusätzliche Klicks pro Monat.",
+            "order": "Empfohlene Ideen stehen zuerst. Innerhalb jeder Gruppe stehen Ideen mit mehr zusätzlichen Klicks auf Platz 3 vorn, dann die mit mehr auf Platz 10, dann die ursprüngliche Reihenfolge im Audit. Wähle eine Spaltenüberschrift oder nutze auf dem Smartphone die Sortierauswahl."
+          },
+          "why": {
+            "recommended": "Warum diese Idee empfohlen wird",
+            "notRecommended": "Warum diese Idee nicht empfohlen wird"
+          }
         }
       },
       "competitors": {
@@ -14110,7 +14131,15 @@
           "restored": "Aktion wiederhergestellt",
           "note": "Ausgeblendet entfernt die Aktion nur aus den Listen. Sie ist damit nicht verifiziert: Die Prüfungen behalten, was sie gefunden haben, und eine spätere Prüfung kann sie erneut vorschlagen.",
           "reviewSaved": "Ausgeblendet. Bleibt unter „Ausgeblendet“, und die Prüfungen behalten, was sie gefunden haben.",
-          "reviewRestored": "Wiederhergestellt"
+          "reviewRestored": "Wiederhergestellt",
+          "reasonSaved": "Grund gespeichert",
+          "reasonPrefix": "Grund:",
+          "reasonAdd": "Grund hinzufügen",
+          "reasonEdit": "Bearbeiten",
+          "reasonLabel": "Grund für das Verwerfen",
+          "reasonPlaceholder": "Warum trifft das nicht zu? Sichtbar für alle mit Zugriff auf diese Prüfung.",
+          "reasonSave": "Speichern",
+          "reasonCancel": "Abbrechen"
         },
         "topicPhrase": "The public headlines contain the same phrase.",
         "topicSection": "The publisher assigned these articles to the same section.",
@@ -15117,6 +15146,19 @@
           "label": "Zuerst beheben",
           "new": "Bei der vorherigen Prüfung war diese Regel unauffällig.",
           "stillOpen": "Dieser Test ist bei beiden Prüfungen fehlgeschlagen."
+        },
+        "previousPlan": {
+          "label": "Priorität des letzten Audits",
+          "status": {
+            "cleared": "Das Problem ist in dieser Prüfung nicht mehr vorhanden. Wiederhole diese Korrektur nicht mehr und mach weiter.",
+            "still_open": "Das Problem ist weiterhin vorhanden. Prüfe die veröffentlichte Seite, bevor du eine weitere Korrektur versuchst.",
+            "partial": "Teilweise behoben, der Rest ist weiterhin vorhanden. Mach mit den restlichen Korrekturen weiter.",
+            "ranks_up": "Die Rankings sind gestiegen. Miss weiter, bevor du darauf aufbaust.",
+            "ranks_down": "Die Rankings sind gefallen. Überdenke den Ansatz.",
+            "ranks_mixed": "Die Rankings haben sich in beide Richtungen bewegt. Sieh dir die Ergebnisse pro Gerät und Anfrage an.",
+            "ranks_stable": "Die Rankings waren stabil. Vergleiche sie nach der nächsten Prüfung erneut.",
+            "unmeasured": "Diese Prüfung hat es nicht gemessen."
+          }
         },
         "baseline": "Diese Zahlen bilden die Grundlage für den nächsten Vergleich."
       },

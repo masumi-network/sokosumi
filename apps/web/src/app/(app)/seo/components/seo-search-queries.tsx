@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowDown, ArrowUp, Plug, RefreshCw, Settings2 } from "lucide-react";
+import { Plug, RefreshCw, Settings2 } from "lucide-react";
 import { useFormatter, useTranslations } from "next-intl";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
@@ -26,7 +26,6 @@ import {
   positionBuckets,
   SEO_DEFAULT_QUERY_SORT,
   SEO_POSITION_BUCKETS,
-  type SeoQuerySort,
   type SeoQuerySortKey,
   sortQueryRows,
 } from "./seo-search-model";
@@ -38,6 +37,7 @@ import {
   SeoPeriod,
   SeoSection,
 } from "./seo-shared";
+import { SeoSortHead } from "./seo-sort-head";
 import { savedSeoStatistics, seoQueryPeriod } from "./seo-statistics-model";
 import { seoSearchTypeHasQueries } from "./seo-traffic-model";
 import { useSeoConnectionStatus } from "./use-seo-connection";
@@ -52,37 +52,6 @@ const SORT_COLUMNS: { key: SeoQuerySortKey; label: string }[] = [
   { key: "ctr", label: "queries.ctr" },
   { key: "averagePosition", label: "queries.position" },
 ];
-
-function SortHead({
-  column,
-  sort,
-  onSort,
-}: {
-  column: (typeof SORT_COLUMNS)[number];
-  sort: SeoQuerySort;
-  onSort: (key: SeoQuerySortKey) => void;
-}) {
-  const t = useTranslations("App.Seo");
-  const active = sort.key === column.key;
-  const Arrow = sort.ascending ? ArrowUp : ArrowDown;
-  return (
-    <TableHead
-      className="text-right"
-      aria-sort={
-        active ? (sort.ascending ? "ascending" : "descending") : undefined
-      }
-    >
-      <button
-        type="button"
-        className="hover:text-foreground inline-flex items-center gap-1 font-medium"
-        onClick={() => onSort(column.key)}
-      >
-        {t(column.label)}
-        {active ? <Arrow className="size-3" aria-hidden /> : null}
-      </button>
-    </TableHead>
-  );
-}
 
 /** Measured Search Console rows. Not search volume and not a live rank. */
 export function SeoSearchQueries({ model }: { model: SeoWorkspaceModel }) {
@@ -314,11 +283,13 @@ export function SeoSearchQueries({ model }: { model: SeoWorkspaceModel }) {
                 <TableRow>
                   <TableHead>{t("queries.query")}</TableHead>
                   {SORT_COLUMNS.map((column) => (
-                    <SortHead
+                    <SeoSortHead
                       key={column.key}
-                      column={column}
-                      sort={sort}
-                      onSort={(key) => setSort(nextQuerySort(sort, key))}
+                      className="text-right"
+                      label={t(column.label)}
+                      active={sort.key === column.key}
+                      ascending={sort.ascending}
+                      onSort={() => setSort(nextQuerySort(sort, column.key))}
                     />
                   ))}
                   <TableHead>

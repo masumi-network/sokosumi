@@ -1,4 +1,5 @@
 import type { PublicSeoPayload } from "@/helpers/project-seo-report";
+import { scopedAuditPlan } from "@/helpers/seo-audit-plan";
 import {
   SEO_RUN_DIFF_ITEMS,
   type SeoRunDiff,
@@ -8,7 +9,12 @@ import {
   issueIdentity,
   SEO_ISSUE_SEVERITIES,
 } from "./project-seo-check-identity";
-import { seoRankMoves, seoRunMismatch } from "./project-seo-monitor-change";
+import {
+  isSeoRankMove,
+  seoRankMoves,
+  seoRankNoiseBand,
+  seoRunMismatch,
+} from "./project-seo-monitor-change";
 import { normalizeSeoUrl } from "./project-seo-store";
 
 /** One stored check of the selected pages with its parsed result. */
@@ -191,6 +197,126 @@ const onlyRules = (
 const bySeverity = (a: Issue, b: Issue) =>
   SEVERITY_ORDER.indexOf(a.severity) - SEVERITY_ORDER.indexOf(b.severity);
 
+type PreviousPlanStatus = NonNullable<SeoRunDiff["previousPlan"]>["status"];
+
+/** Match the plan's named queries by page and device. Reused or ambiguous reads give no verdict. */
+function planRankStatus(
+  previous: PublicSeoPayload,
+  latest: PublicSeoPayload,
+  page: string,
+  targets: string[],
+): PreviousPlanStatus {
+  const normalize = (term: string) =>
+    term.normalize("NFKC").trim().toLowerCase();
+  const queries = new Set(targets.map(normalize));
+  type Reading = PublicSeoPayload["keywords"][number];
+  function reads(report: PublicSeoPayload) {
+    const rows = new Map<string, Reading | null>();
+    for (const row of report.keywords) {
+      const query = normalize(row.keyword);
+      if (!queries.has(query) || normalizeSeoUrl(row.pageUrl) !== page)
+        continue;
+      const key = JSON.stringify([query, row.device]);
+      rows.set(key, rows.has(key) ? null : row);
+    }
+    return rows;
+  }
+  const earlier = reads(previous),
+    later = reads(latest);
+  const measured = new Set<string>();
+  let up = false,
+    down = false;
+  for (const [key, before] of earlier) {
+    const after = later.get(key);
+    if (
+      !before ||
+      !after ||
+      before.positionStatus !== "ranked" ||
+      after.positionStatus !== "ranked" ||
+      before.position === null ||
+      after.position === null ||
+      after.position < 1 ||
+      seoRankNoiseBand(before.position) === null ||
+      !(Date.parse(after.observedAt) > Date.parse(before.observedAt))
+    )
+      return "unmeasured";
+    measured.add(normalize(before.keyword));
+    if (isSeoRankMove(before.position, after.position)) {
+      if (after.position < before.position) up = true;
+      else down = true;
+    }
+  }
+  if (measured.size !== queries.size) return "unmeasured";
+  if (up && down) return "ranks_mixed";
+  if (up) return "ranks_up";
+  if (down) return "ranks_down";
+  return "ranks_stable";
+}
+
+/** Measure only the earlier lead and the evidence it names, while both full reports are visible. */
+function previousPlanOutcome(
+  previous: PublicSeoPayload,
+  latest: PublicSeoPayload,
+  selected: Selected,
+  fixed: Issue[],
+  stillOpen: Issue[],
+): SeoRunDiff["previousPlan"] {
+  if (
+    !previous.plan ||
+    previous.kind !== "audit_full" ||
+    latest.kind !== "audit_full" ||
+    !previous.pageUrls.length ||
+    !previous.pageUrls.every(selected) ||
+    !latest.pageUrls.length ||
+    !latest.pageUrls.every(selected)
+  )
+    return;
+  const step = scopedAuditPlan(previous.plan, selected, previous.pageUrls)
+    ?.steps[0];
+  if (!step) return;
+  const outcome = (status: PreviousPlanStatus) => ({
+    action: step.action,
+    nextCheck: step.nextCheck,
+    status,
+  });
+  if (!step.pageUrl) return outcome("unmeasured");
+  const page = normalizeSeoUrl(step.pageUrl);
+  const onPage = (row: { pageUrl: string }) =>
+    normalizeSeoUrl(row.pageUrl) === page;
+  if (step.kind === "fix" || step.kind === "access") {
+    const resolved = new Set(fixed.map((row) => issueKey(previous, row)));
+    const open = new Set(stillOpen.map((row) => issueKey(previous, row)));
+    const findings = new Map(
+      previous.findings.filter(onPage).map((row) => [row.id, row]),
+    );
+    const results = new Set<"cleared" | "still_open">();
+    for (const id of step.actionIds) {
+      const action = previous.actions.find(
+        (row) => row.id === id && onPage(row),
+      );
+      if (!action?.findingIds.length) return outcome("unmeasured");
+      for (const findingId of action.findingIds) {
+        const finding = findings.get(findingId);
+        if (!finding || !SEO_ISSUE_SEVERITIES.has(finding.severity))
+          return outcome("unmeasured");
+        const key = issueKey(previous, finding);
+        if (resolved.has(key)) results.add("cleared");
+        else if (open.has(key)) results.add("still_open");
+        else return outcome("unmeasured");
+      }
+    }
+    if (results.size === 2) return outcome("partial");
+    return outcome(results.values().next().value ?? "unmeasured");
+  }
+  if (
+    (step.kind === "content" || step.kind === "measure") &&
+    step.queries?.length
+  ) {
+    return outcome(planRankStatus(previous, latest, page, step.queries));
+  }
+  return outcome("unmeasured");
+}
+
 /**
  * What the later check changed against the earlier one, per issue of the selected pages. An issue is new only where
  * the earlier check read its rule on a device that fails now and found no issue, and fixed only where the later check read it on every device it failed on and
@@ -292,12 +418,22 @@ export function compareSeoRuns(
   const moves = reason
     ? []
     : seoRankMoves(earlier, later).filter((move) => selected(move.pageUrl));
+  const previousPlan =
+    !reason &&
+    previousPlanOutcome(
+      previous.payload,
+      latest.payload,
+      selected,
+      fixed,
+      stillOpen,
+    );
   const list = (issues: Issue[]) =>
     issues.sort(bySeverity).slice(0, SEO_RUN_DIFF_ITEMS);
   return {
     from: previous.observedAt.toISOString(),
     to: latest.observedAt.toISOString(),
     comparable: !reason,
+    ...(previousPlan && { previousPlan }),
     ...(reason && { reason }),
     ...(!reason &&
       shared && {

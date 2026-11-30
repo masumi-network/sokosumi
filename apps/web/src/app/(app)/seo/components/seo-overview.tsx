@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button";
 import { HOLDER_ITEM_CLASS } from "@/components/ui/holder-surface";
 import { useSeoResultTranslations } from "@/i18n/use-seo-result-translations";
 import { cn } from "@/lib/utils";
+import { SeoDismissalReason } from "./seo-dismissal-reason";
 import {
   checkName,
   seoCheckedAt,
@@ -16,6 +17,7 @@ import {
 } from "./seo-overview-model";
 import { SeoPages } from "./seo-pages";
 import {
+  seoFindingDismissalReason,
   seoReviewDismissals,
   seoReviewTargetId,
 } from "./seo-review-dismissals";
@@ -71,6 +73,8 @@ export function SeoFindingList({
         targetId: id,
       }),
     );
+  const dismissalReason = (finding: SeoFinding) =>
+    seoFindingDismissalReason(reviewDismissals, finding);
   function dismiss(finding: SeoFinding) {
     return model.setReviewDismissed(
       findingReviewTargets(finding),
@@ -184,6 +188,21 @@ export function SeoFindingList({
                 {gone(finding) ? (
                   <p className="text-xs">{result("actions.dismissed.chip")}</p>
                 ) : null}
+                {gone(finding) ? (
+                  <SeoDismissalReason
+                    reason={dismissalReason(finding)}
+                    canEdit={canEdit}
+                    pending={model.pending}
+                    onSave={(reason) =>
+                      model.setReviewDismissed(
+                        findingReviewTargets(finding),
+                        true,
+                        result("actions.dismissed.reasonSaved"),
+                        reason,
+                      )
+                    }
+                  />
+                ) : null}
                 {canEdit ? (
                   // A quiet word under the evidence: the open row's own content is what the check found.
                   <Button
@@ -247,6 +266,8 @@ export function SeoHealth({ model }: { model: SeoWorkspaceModel }) {
   const earlierShown = earlier.filter((finding) => !dismissed(finding));
   // Only an issue the lists showed stands in the fold: one an action fixes is the action's to dismiss.
   const dismissedRows = [...unplannedAll, ...earlier].filter(dismissed);
+  const dismissalReason = (finding: SeoFinding) =>
+    seoFindingDismissalReason(reviewDismissals, finding);
   function restore(finding: SeoFinding) {
     return model.setReviewDismissed(findingReviewTargets(finding), false);
   }
@@ -288,9 +309,22 @@ export function SeoHealth({ model }: { model: SeoWorkspaceModel }) {
                 key={seoIssueKey(finding)}
                 className="flex items-start gap-3 px-4 py-2.5"
               >
-                <span lang="en" className="min-w-0 flex-1 text-sm break-words">
-                  {checkName(finding.title)}
-                </span>
+                <div className="min-w-0 flex-1 text-sm break-words">
+                  <span lang="en">{checkName(finding.title)}</span>
+                  <SeoDismissalReason
+                    reason={dismissalReason(finding)}
+                    canEdit={data.availableActions.canEdit}
+                    pending={model.pending}
+                    onSave={(reason) =>
+                      model.setReviewDismissed(
+                        findingReviewTargets(finding),
+                        true,
+                        t("actions.dismissed.reasonSaved"),
+                        reason,
+                      )
+                    }
+                  />
+                </div>
                 <Button
                   size="sm"
                   variant="link"

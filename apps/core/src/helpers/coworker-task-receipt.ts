@@ -1,6 +1,9 @@
+import type { TaskPaymentClaim } from "@sokosumi/database";
+import { sharedTable } from "@sokosumi/database/sql-tables";
 import { masumiClients } from "@/clients/masumi";
 import { getEnv } from "@/config/env";
 import { badGateway, internalServerError } from "@/helpers/error";
+import type { NetworkScope } from "@/lib/db/network-scope";
 import prisma from "@/lib/db/prisma";
 import { parsePurchasePayload } from "@/services/task-payment-claim.service";
 
@@ -32,10 +35,26 @@ const NO_CLAIM: TaskSellerReceipt = {
   withdrawnForSeller: [],
 };
 
+async function newestMainnetClaim(scope: NetworkScope, taskId: string) {
+  const [claim] = await scope.networkDb.$queryRaw<
+    Pick<
+      TaskPaymentClaim,
+      "blockchainIdentifier" | "purchasePayload" | "status"
+    >[]
+  >`
+    SELECT c."blockchainIdentifier", c."purchasePayload", c.status::text
+    FROM ${scope.networkTable("task_payment_claim")} c
+    JOIN ${sharedTable("taskEvent")} e ON e.id = c."taskEventId"
+    WHERE c.network = 'Mainnet' AND e."taskId" = ${taskId}
+    ORDER BY c."createdAt" DESC LIMIT 1
+  `;
+  return claim;
+}
+
 export async function resolveTaskSellerReceipt(
   taskId: string,
   db: Pick<typeof prisma, "taskPaymentClaim"> = prisma,
-  options: { signal?: AbortSignal } = {},
+  options: { signal?: AbortSignal; mainnetScope?: NetworkScope } = {},
 ): Promise<TaskSellerReceipt> {
   // The pilot has one payment per task, so the newest claim is the one to
   // prove. Known limitation: if a task is later re-charged (a second claim),
@@ -43,13 +62,20 @@ export async function resolveTaskSellerReceipt(
   // would then read as settled:false. A claim whose TaskEvent was deleted
   // (taskEventId set null) is not found either. Revisit with a status-aware
   // selection if re-charging Coworker tasks becomes a real flow.
-  const claim = await db.taskPaymentClaim.findFirst({
-    // Same network scope as the claim sync: only this deployment's node can
-    // resolve the claim.
-    where: { network: getEnv().NETWORK, taskEvent: { taskId } },
-    orderBy: { createdAt: "desc" },
-    select: { blockchainIdentifier: true, purchasePayload: true, status: true },
-  });
+  const scope = options.mainnetScope;
+  const claim = scope
+    ? await newestMainnetClaim(scope, taskId)
+    : await db.taskPaymentClaim.findFirst({
+        // Same network scope as the claim sync: only this deployment's node can
+        // resolve the claim.
+        where: { network: getEnv().NETWORK, taskEvent: { taskId } },
+        orderBy: { createdAt: "desc" },
+        select: {
+          blockchainIdentifier: true,
+          purchasePayload: true,
+          status: true,
+        },
+      });
   if (!claim) return NO_CLAIM;
 
   const base: TaskSellerReceipt = {
@@ -69,7 +95,7 @@ export async function resolveTaskSellerReceipt(
 
   const timeout = AbortSignal.timeout(RECEIPT_REQUEST_TIMEOUT_MS);
   const resolved = await masumiClients(
-    "mainnet",
+    scope?.network ?? "mainnet",
   ).payment.resolveMasumiTaskPaymentPurchase(payload, {
     signal: options.signal
       ? AbortSignal.any([options.signal, timeout])

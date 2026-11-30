@@ -104,7 +104,11 @@ export function createSeoWorkspaceRouter(ownerKind: "project" | "audit") {
       const workspace = await getProjectSeoWorkspace(
         actor,
         c.req.valid("query"),
-        { includePrivateReviews: true, includeAuditPerformance: true },
+        {
+          includePrivateReviews: true,
+          includeAuditPerformance: true,
+          includeTaskPlans: true,
+        },
       );
       // A shared statistics snapshot can belong to another member. Only this user's selected property guides setup.
       return ok(c, {

@@ -2272,6 +2272,11 @@ export const CLI_COMMAND_CATALOG = [
     operation: "POST /chats/rooms/{id}/files",
   },
   {
+    command: "chats upload-url",
+    usage: "ROOM_ID --input-json JSON",
+    operation: "POST /chats/rooms/{id}/files/upload-url",
+  },
+  {
     command: "chats saved",
     usage: "",
     operation: "GET /chats/saved-messages",

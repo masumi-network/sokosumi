@@ -12,6 +12,7 @@ import { SeoCopyButton, useSeoActionInstructions } from "./seo-action-copy";
 import { SeoActionTaskButton, useSeoActionFinding } from "./seo-action-finding";
 import { SeoActionImpact } from "./seo-action-impact";
 import { SeoBriefFollowUp, SeoBriefPagePriority } from "./seo-brief-summary";
+import { SeoDismissalReason } from "./seo-dismissal-reason";
 import { seoFollowUpText } from "./seo-followup-review";
 import { SeoFindingList } from "./seo-overview";
 import { type SeoIssueSeverity, seoOverviewModel } from "./seo-overview-model";
@@ -183,6 +184,14 @@ export function SeoActionDetail({
           <p className="text-muted-foreground text-xs">
             {t("actions.dismissed.note")}
           </p>
+        )}
+        {dismissed && (
+          <SeoDismissalReason
+            reason={action.dismissedReason}
+            canEdit={model.data.availableActions.canEdit}
+            pending={model.pending}
+            onSave={(reason) => model.setActionDismissed(action, true, reason)}
+          />
         )}
         {/* A quiet word under the facts, not a fourth button in the bar: the bar is for the work. Dismiss only
             with the edit right, and never in place of a verification; Restore is the way back. */}
