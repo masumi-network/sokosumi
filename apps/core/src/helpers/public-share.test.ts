@@ -7,12 +7,17 @@ import {
 
 import { getPublicSharedResourceByToken } from "./public-share";
 
-const { publicShareFindUniqueMock, taskFindFirstMock, projectFindUniqueMock } =
-  vi.hoisted(() => ({
-    publicShareFindUniqueMock: vi.fn(),
-    taskFindFirstMock: vi.fn(),
-    projectFindUniqueMock: vi.fn(),
-  }));
+const {
+  publicShareFindUniqueMock,
+  taskFindFirstMock,
+  taskCountMock,
+  projectFindUniqueMock,
+} = vi.hoisted(() => ({
+  publicShareFindUniqueMock: vi.fn(),
+  taskFindFirstMock: vi.fn(),
+  taskCountMock: vi.fn(),
+  projectFindUniqueMock: vi.fn(),
+}));
 
 vi.mock("@/lib/db/prisma", () => ({
   default: {
@@ -21,6 +26,7 @@ vi.mock("@/lib/db/prisma", () => ({
     },
     task: {
       findFirst: (...args: unknown[]) => taskFindFirstMock(...args),
+      count: (...args: unknown[]) => taskCountMock(...args),
     },
     project: {
       findUnique: (...args: unknown[]) => projectFindUniqueMock(...args),
@@ -972,6 +978,7 @@ describe("getPublicSharedResourceByToken", () => {
 
     it("lists only public, unarchived Tasks with name, status, due day and last change", async () => {
       publicShareFindUniqueMock.mockResolvedValue(projectShare);
+      taskCountMock.mockResolvedValueOnce(2).mockResolvedValueOnce(0);
       projectFindUniqueMock.mockResolvedValue({
         name: "Spring launch",
         tasks: [
@@ -1019,6 +1026,8 @@ describe("getPublicSharedResourceByToken", () => {
       if (parsed.kind !== "project") return;
       expect(parsed.project).toEqual({
         name: "Spring launch",
+        taskCount: 2,
+        doneTaskCount: 0,
         tasks: [
           {
             id: "tsk_1",
@@ -1037,6 +1046,47 @@ describe("getPublicSharedResourceByToken", () => {
         ],
       });
       expect(parsed.share.allowSearchIndexing).toBe(false);
+    });
+
+    it("counts every public Task when the list stops at 500", async () => {
+      publicShareFindUniqueMock.mockResolvedValue(projectShare);
+      taskCountMock.mockResolvedValueOnce(501).mockResolvedValueOnce(120);
+      projectFindUniqueMock.mockResolvedValue({
+        name: "Big launch",
+        tasks: Array.from({ length: 500 }, (_, index) => ({
+          id: `tsk_${index}`,
+          name: `Task ${index}`,
+          status: "COMPLETED",
+          dueOn: null,
+          updatedAt: new Date("2026-11-28T09:00:00.000Z"),
+        })),
+      });
+
+      const resource = await getPublicSharedResourceByToken(
+        "public-project-token",
+      );
+
+      expect(projectFindUniqueMock).toHaveBeenCalledWith(
+        expect.objectContaining({
+          select: expect.objectContaining({
+            tasks: expect.objectContaining({ take: 500 }),
+          }),
+        }),
+      );
+      const scope = {
+        projectId: projectShare.projectId,
+        visibility: "PUBLIC",
+        archivedAt: null,
+      };
+      expect(taskCountMock).toHaveBeenCalledWith({ where: scope });
+      expect(taskCountMock).toHaveBeenCalledWith({
+        where: { ...scope, status: { in: ["COMPLETED", "CANCELED"] } },
+      });
+      const parsed = publicSharedResourceResponseSchema.parse(resource);
+      if (parsed.kind !== "project") throw new Error("not a project");
+      expect(parsed.project.tasks).toHaveLength(500);
+      expect(parsed.project.taskCount).toBe(501);
+      expect(parsed.project.doneTaskCount).toBe(120);
     });
 
     it("returns null when the Project is gone", async () => {

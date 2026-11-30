@@ -16181,7 +16181,8 @@
       "Page": {
         "eyebrow": "Project progress",
         "progress": "{done} of {total} tasks done",
-        "empty": "No tasks to show yet."
+        "empty": "No tasks to show yet.",
+        "limited": "Showing the first {shown} of {total} tasks."
       }
     }
   },

@@ -16181,7 +16181,8 @@
       "Page": {
         "eyebrow": "Progreso del proyecto",
         "progress": "{done} de {total} tareas hechas",
-        "empty": "Todavía no hay tareas que mostrar."
+        "empty": "Todavía no hay tareas que mostrar.",
+        "limited": "Se muestran las primeras {shown} de {total} tareas."
       }
     }
   },

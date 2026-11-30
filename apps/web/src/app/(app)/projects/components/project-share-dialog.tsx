@@ -1,6 +1,5 @@
 "use client";
 
-import type { ProjectShare } from "@sokosumi/core-client";
 import { Copy } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { useTransition } from "react";
@@ -20,17 +19,15 @@ import { Label } from "@/components/ui/label";
 import { copyTextWithToast } from "@/hooks/effects/use-clipboard";
 
 import { shareProjectAction, stopProjectShareAction } from "../actions";
-
-/** null: no link yet; undefined: still reading it. */
-export type ShareState = ProjectShare | null | undefined;
+import { type ShareLink, toShareLink } from "./project-share-link";
 
 interface ProjectShareDialogProps {
   projectId: string;
   open: boolean;
   onOpenChange: (open: boolean) => void;
   /** Read by the menu item that opened the dialog. */
-  share: ShareState;
-  onShareChange: (share: ShareState) => void;
+  link: ShareLink;
+  onLinkChange: (link: ShareLink) => void;
 }
 
 /**
@@ -41,19 +38,15 @@ export function ProjectShareDialog({
   projectId,
   open,
   onOpenChange,
-  share,
-  onShareChange,
+  link,
+  onLinkChange,
 }: ProjectShareDialogProps) {
   const t = useTranslations("App.Projects.Detail.share");
   const [isPending, startTransition] = useTransition();
-  const link = share
-    ? new URL(`/share/${share.token}`, window.location.origin).toString()
-    : null;
-
-  function run(action: () => Promise<ShareState>, error: string) {
+  function run(action: () => Promise<ShareLink>, error: string) {
     startTransition(async () => {
       try {
-        onShareChange(await action());
+        onLinkChange(await action());
       } catch {
         toast.error(error);
       }
@@ -104,7 +97,7 @@ export function ProjectShareDialog({
           </div>
         ) : null}
         <DialogFooter>
-          {share ? (
+          {link ? (
             <Button
               type="button"
               variant="destructive"
@@ -122,10 +115,14 @@ export function ProjectShareDialog({
           ) : (
             <Button
               type="button"
-              loading={isPending || share === undefined}
-              disabled={share === undefined}
+              loading={isPending || link === undefined}
+              disabled={link === undefined}
               onClick={() =>
-                run(() => shareProjectAction({ projectId }), t("createError"))
+                run(
+                  async () =>
+                    toShareLink(await shareProjectAction({ projectId })),
+                  t("createError"),
+                )
               }
             >
               {t("create")}

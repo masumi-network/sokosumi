@@ -112,14 +112,18 @@ describe("Project client progress link", () => {
       where: { id: PROJECT_ID, workspaceId: WORKSPACE_ID },
       select: { id: true },
     });
-    expect(shareUpsertMock).toHaveBeenCalledWith(
-      expect.objectContaining({
-        where: { projectId: PROJECT_ID },
-        create: expect.objectContaining({ allowSearchIndexing: false }),
-        // A second create keeps the first token, so a sent link keeps working.
-        update: {},
-      }),
-    );
+    // Scalar create with the where's unique key and no nested write, so
+    // Prisma runs one INSERT … ON CONFLICT: parallel first creates agree.
+    expect(shareUpsertMock).toHaveBeenCalledWith({
+      where: { projectId: PROJECT_ID },
+      create: {
+        projectId: PROJECT_ID,
+        token: expect.any(String),
+        allowSearchIndexing: false,
+      },
+      // A second create keeps the first token, so a sent link keeps working.
+      update: {},
+    });
   });
 
   it("stops the link by deleting it", async () => {

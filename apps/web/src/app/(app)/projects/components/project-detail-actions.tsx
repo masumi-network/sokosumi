@@ -38,7 +38,8 @@ import { closeProject } from "@/lib/actions/project/action";
 import { cn } from "@/lib/utils";
 
 import { getProjectShareAction } from "../actions";
-import { ProjectShareDialog, type ShareState } from "./project-share-dialog";
+import { ProjectShareDialog } from "./project-share-dialog";
+import { type ShareLink, toShareLink } from "./project-share-link";
 import {
   type ProjectHideLabels,
   type ProjectMenuChange,
@@ -125,15 +126,18 @@ export function ProjectDetailActions({
   const [closeReason, setCloseReason] = useState("");
   const [isClosing, startCloseTransition] = useTransition();
   const [isShareOpen, setIsShareOpen] = useState(false);
-  const [share, setShare] = useState<ShareState>(undefined);
+  const [shareLink, setShareLink] = useState<ShareLink>(undefined);
 
   function openShare(readError: string) {
-    setShare(undefined);
+    setShareLink(undefined);
     setIsShareOpen(true);
-    getProjectShareAction({ projectId }).then(setShare, () => {
-      setIsShareOpen(false);
-      toast.error(readError);
-    });
+    getProjectShareAction({ projectId }).then(
+      (share) => setShareLink(toShareLink(share)),
+      () => {
+        setIsShareOpen(false);
+        toast.error(readError);
+      },
+    );
   }
 
   if (
@@ -203,7 +207,8 @@ export function ProjectDetailActions({
               </Link>
             </DropdownMenuItem>
           ) : null}
-          {labels.share && !readOnly && !isClosingOrClosed ? (
+          {/* Kept on a closing or closed Project: its link must stay stoppable. */}
+          {labels.share && !readOnly ? (
             <DropdownMenuItem
               onSelect={() => labels.share && openShare(labels.share.readError)}
             >
@@ -260,8 +265,8 @@ export function ProjectDetailActions({
           projectId={projectId}
           open={isShareOpen}
           onOpenChange={setIsShareOpen}
-          share={share}
-          onShareChange={setShare}
+          link={shareLink}
+          onLinkChange={setShareLink}
         />
       ) : null}
 

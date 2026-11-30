@@ -148,6 +148,15 @@ const publicSharedProjectResourceSchema = z
     project: z
       .object({
         name: z.string().openapi({ example: "Spring launch" }),
+        taskCount: z.number().int().nonnegative().openapi({
+          description:
+            "Every public, unarchived Task in the Project. `tasks` lists at most the first 500.",
+          example: 12,
+        }),
+        doneTaskCount: z.number().int().nonnegative().openapi({
+          description: "Of those, the Completed and Canceled ones.",
+          example: 5,
+        }),
         tasks: z.array(publicSharedProjectTaskSchema),
       })
       .openapi("PublicSharedProject"),

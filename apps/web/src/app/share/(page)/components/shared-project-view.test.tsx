@@ -16,6 +16,8 @@ vi.mock("next-intl/server", () => ({
 
 const project = {
   name: "Spring launch",
+  taskCount: 2,
+  doneTaskCount: 1,
   tasks: [
     {
       id: "t1",
@@ -51,10 +53,30 @@ describe("SharedProjectView", () => {
       "2026-12-04",
     );
     expect(within(second).getByText("none")).toBeInTheDocument();
+    expect(screen.queryByText(/^limited/)).not.toBeInTheDocument();
+  });
+
+  it("counts every Task and says so when the list stops early", async () => {
+    render(
+      await SharedProjectView({
+        project: { ...project, taskCount: 501, doneTaskCount: 120 },
+      }),
+    );
+
+    expect(
+      screen.getByText('progress {"done":120,"total":501}'),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText('limited {"shown":2,"total":501}'),
+    ).toBeInTheDocument();
   });
 
   it("says when there is nothing to show", async () => {
-    render(await SharedProjectView({ project: { name: "Empty", tasks: [] } }));
+    render(
+      await SharedProjectView({
+        project: { name: "Empty", taskCount: 0, doneTaskCount: 0, tasks: [] },
+      }),
+    );
 
     expect(screen.getByText("empty")).toBeInTheDocument();
     expect(screen.queryByRole("list")).not.toBeInTheDocument();

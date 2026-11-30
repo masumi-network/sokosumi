@@ -2,11 +2,7 @@ import type { PublicSharedProject } from "@sokosumi/core-client";
 import { getFormatter, getTranslations } from "next-intl/server";
 
 import { TaskStatusBadge } from "@/app/tasks/components/task-status-badge";
-import {
-  DUE_DAY_FORMAT,
-  dueDayDate,
-  FINISHED_STATUSES,
-} from "@/app/tasks/utils/task-due";
+import { DUE_DAY_FORMAT, dueDayDate } from "@/app/tasks/utils/task-due";
 import { buildTaskStatusLabels } from "@/app/tasks/utils/task-status-labels";
 import { HOLDER_CLASS } from "@/components/ui/holder-surface";
 
@@ -26,9 +22,6 @@ export async function SharedProjectView({
     getTranslations("App.Tasks.Filters.statusOptions"),
   ]);
   const statusLabels = buildTaskStatusLabels((key) => tStatus(key));
-  const done = project.tasks.filter((task) =>
-    FINISHED_STATUSES.includes(task.status),
-  ).length;
 
   return (
     <div className="w-full space-y-4 md:pt-4">
@@ -37,9 +30,12 @@ export async function SharedProjectView({
           {t("eyebrow")}
         </p>
         <h1 className="text-2xl font-semibold text-balance">{project.name}</h1>
-        {project.tasks.length > 0 ? (
+        {project.taskCount > 0 ? (
           <p className="text-muted-foreground text-sm tabular-nums">
-            {t("progress", { done, total: project.tasks.length })}
+            {t("progress", {
+              done: project.doneTaskCount,
+              total: project.taskCount,
+            })}
           </p>
         ) : null}
       </div>
@@ -80,6 +76,14 @@ export async function SharedProjectView({
             ))}
           </ul>
         )}
+        {project.tasks.length < project.taskCount ? (
+          <p className="text-muted-foreground p-2 text-xs tabular-nums">
+            {t("limited", {
+              shown: project.tasks.length,
+              total: project.taskCount,
+            })}
+          </p>
+        ) : null}
       </div>
     </div>
   );

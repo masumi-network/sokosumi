@@ -62985,6 +62985,18 @@ export const PublicSharedProjectSchema = {
             type: 'string',
             example: 'Spring launch'
         },
+        taskCount: {
+            type: 'integer',
+            minimum: 0,
+            description: 'Every public, unarchived Task in the Project. `tasks` lists at most the first 500.',
+            example: 12
+        },
+        doneTaskCount: {
+            type: 'integer',
+            minimum: 0,
+            description: 'Of those, the Completed and Canceled ones.',
+            example: 5
+        },
         tasks: {
             type: 'array',
             items: {
@@ -62994,6 +63006,8 @@ export const PublicSharedProjectSchema = {
     },
     required: [
         'name',
+        'taskCount',
+        'doneTaskCount',
         'tasks'
     ]
 } as const;

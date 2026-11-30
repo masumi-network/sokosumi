@@ -23,6 +23,9 @@ import {
 import prisma from "@/lib/db/prisma";
 import { serializeJobDetails } from "@/types/job";
 
+/** The most Tasks a Project's client page lists; its counts cover them all. */
+const PUBLIC_PROJECT_TASK_LIMIT = 500;
+
 interface PublicSharedTaskMilestone {
   id: string;
   createdAt: Date;
@@ -374,28 +377,40 @@ export async function getPublicSharedResourceByToken(token: string) {
 async function getPublicSharedProject<Share extends { projectId: string }>(
   share: Share,
 ) {
-  const project = await prisma.project.findUnique({
-    where: { id: share.projectId },
-    select: {
-      name: true,
-      tasks: {
-        where: { visibility: TaskVisibility.PUBLIC, archivedAt: null },
-        select: {
-          id: true,
-          name: true,
-          status: true,
-          dueOn: true,
-          updatedAt: true,
+  const visible = { visibility: TaskVisibility.PUBLIC, archivedAt: null };
+  const scope = { projectId: share.projectId, ...visible };
+  const [project, taskCount, doneTaskCount] = await Promise.all([
+    prisma.project.findUnique({
+      where: { id: share.projectId },
+      select: {
+        name: true,
+        tasks: {
+          where: visible,
+          select: {
+            id: true,
+            name: true,
+            status: true,
+            dueOn: true,
+            updatedAt: true,
+          },
+          orderBy: [
+            { dueOn: { sort: "asc", nulls: "last" } },
+            { createdAt: "asc" },
+          ],
+          // ponytail: lists the first 500; the counts cover every Task, and
+          // the page says when the list stops. Page it if Projects outgrow it.
+          take: PUBLIC_PROJECT_TASK_LIMIT,
         },
-        orderBy: [
-          { dueOn: { sort: "asc", nulls: "last" } },
-          { createdAt: "asc" },
-        ],
-        // ponytail: first 500 Tasks only; page the list if a Project outgrows it.
-        take: 500,
       },
-    },
-  });
+    }),
+    prisma.task.count({ where: scope }),
+    prisma.task.count({
+      where: {
+        ...scope,
+        status: { in: [TaskStatus.COMPLETED, TaskStatus.CANCELED] },
+      },
+    }),
+  ]);
   if (!project) return null;
 
   return {
@@ -403,6 +418,8 @@ async function getPublicSharedProject<Share extends { projectId: string }>(
     share,
     project: {
       name: project.name,
+      taskCount,
+      doneTaskCount,
       tasks: project.tasks.map((task) => ({
         ...task,
         dueOn: task.dueOn ? task.dueOn.toISOString().slice(0, 10) : null,

@@ -109,10 +109,12 @@ export default function mount(app: OpenAPIHonoWithAuth) {
       workspaceId,
       c.req.valid("param").id,
     );
+    // Scalar create keyed by the where's unique projectId, no nested write:
+    // Prisma runs one INSERT … ON CONFLICT, so parallel first creates agree.
     const share = await prisma.publicShare.upsert({
       where: { projectId },
       create: {
-        project: { connect: { id: projectId } },
+        projectId,
         token: crypto.randomUUID(),
         allowSearchIndexing: false,
       },

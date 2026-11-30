@@ -15448,6 +15448,14 @@ export type PublicSharedProjectResource = {
 
 export type PublicSharedProject = {
     name: string;
+    /**
+     * Every public, unarchived Task in the Project. `tasks` lists at most the first 500.
+     */
+    taskCount: number;
+    /**
+     * Of those, the Completed and Canceled ones.
+     */
+    doneTaskCount: number;
     tasks: Array<PublicSharedProjectTask>;
 };
 

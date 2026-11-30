@@ -586,6 +586,28 @@ describe("ProjectDetailActions", () => {
       ).toBeInTheDocument();
     });
 
+    it("still stops a link after the project closes", async () => {
+      getProjectShareActionMock.mockResolvedValue(SHARE);
+      stopProjectShareActionMock.mockResolvedValue(undefined);
+      const user = userEvent.setup();
+      render(
+        <ProjectDetailActions
+          projectId="project-1"
+          labels={SHARE_LABELS}
+          isClosingOrClosed
+        />,
+      );
+      await user.click(screen.getByRole("button", { name: "More actions" }));
+      await user.click(
+        screen.getByRole("menuitem", { name: "Share with client" }),
+      );
+      await user.click(await screen.findByRole("button", { name: "stop" }));
+
+      expect(stopProjectShareActionMock).toHaveBeenCalledWith({
+        projectId: "project-1",
+      });
+    });
+
     it("is not offered on a CMO project", async () => {
       const user = userEvent.setup();
       render(
