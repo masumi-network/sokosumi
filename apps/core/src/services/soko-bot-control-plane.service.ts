@@ -3404,6 +3404,27 @@ export class SokoBotControlPlane {
           });
         }
         await this.bindTurnReservation(tx, input, bot.id, created.id, message);
+        if (input.initialRuntimeEvents?.length) {
+          const initialSessionId = `init:${created.id}`;
+          const eventTime = await databaseNow(tx);
+          for (const [
+            index,
+            initEvent,
+          ] of input.initialRuntimeEvents.entries()) {
+            await tx.sokoBotRuntimeEvent.create({
+              data: {
+                turnId: created.id,
+                sessionId: initialSessionId,
+                startIndex: index,
+                eventId: `evt_${randomUUID()}`,
+                type: initEvent.type,
+                data: jsonInput(initEvent.data),
+                createdAt: eventTime,
+                occurredAt: eventTime,
+              },
+            });
+          }
+        }
         // A background run leaves the chat's status and session alone.
         const acquired = await tx.sokoBot.updateMany({
           where: {
