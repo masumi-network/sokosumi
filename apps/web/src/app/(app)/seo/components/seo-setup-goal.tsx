@@ -52,15 +52,20 @@ export function SeoSetupGoal({
         open={model.setupGoalAdvanced}
         onOpenChange={model.setSetupGoalAdvanced}
       >
-        <CollapsibleTrigger
-          ref={advanced}
-          className="group flex min-h-8 items-center gap-1.5 text-sm font-medium"
-        >
-          {t("setup.goal.advanced")}
-          <ChevronDown
-            aria-hidden
-            className="size-3.5 transition-transform group-data-[state=open]:rotate-180 motion-reduce:transition-none"
-          />
+        {/* The fold is a quiet disclosure, as "Change options" of the run dialog: the Run button under it leads. */}
+        <CollapsibleTrigger ref={advanced} asChild>
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            className="group -ml-2 text-muted-foreground"
+          >
+            {t("setup.goal.advanced")}
+            <ChevronDown
+              aria-hidden
+              className="size-3.5 transition-transform group-data-[state=open]:rotate-180 motion-reduce:transition-none"
+            />
+          </Button>
         </CollapsibleTrigger>
         <CollapsibleContent className="grid min-w-0 gap-3 pt-2">
           {goal.canEdit ? (

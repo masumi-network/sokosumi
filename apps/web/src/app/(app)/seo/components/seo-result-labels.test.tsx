@@ -11,7 +11,7 @@ it("uses English for an audit row's impact and search count in a German workspac
     <NextIntlClientProvider locale="de" messages={german} timeZone="UTC">
       <SeoResultMessagesProvider messages={english.App.Seo}>
         <SeoSeverity severity="major" />
-        <SeoBarNumber value={1234} max={2000} unit="searches a month" />
+        <SeoBarNumber value={1234} max={2000} />
       </SeoResultMessagesProvider>
     </NextIntlClientProvider>,
   );
@@ -19,5 +19,6 @@ it("uses English for an audit row's impact and search count in a German workspac
     "lang",
     "en",
   );
-  expect(screen.getByText("1,234")).toHaveTextContent("1,234searches a month");
+  // The count carries no unit: its column head, or on a phone the label of its cell, names it.
+  expect(screen.getByText("1,234")).toHaveAttribute("lang", "en");
 });

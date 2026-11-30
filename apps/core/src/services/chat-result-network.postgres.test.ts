@@ -878,7 +878,8 @@ describe.runIf(Boolean(privateDatabase))(
     // (`chat-result-credentials.base.json`, written by this case on
     // origin/main's sources with RECORD_RESULT_CREDENTIALS_BASE=true); a
     // Preprod card reads live only where the Network middleware grants the
-    // request a Preprod scope.
+    // request a Preprod scope. A request whose scope the middleware refuses
+    // gets that refusal: those cells of the file hold the 403 and its body.
     it("answers each credential and header on the four result mounts as origin/main does", async () => {
       const routes = await app();
       const user = (fields: object) => ({
@@ -1040,15 +1041,29 @@ describe.runIf(Boolean(privateDatabase))(
       // The message whose turn id is no UUID is answered, as on main.
       expect(cells["session / no header / access / batch"]?.status).toBe(200);
       // Carbon, round 3: a Preprod-bound key the header contradicts, or
-      // without any entitlement, reads a Mainnet turn's cards: origin/main's
-      // answer for these requests (recorded above), so head's too.
-      for (const cell of [
-        "api key (Preprod) / mainnet / access / turn-results",
-        "api key (Preprod) / no header / no access / turn-results",
-        "api key (Preprod) / preprod / no access / turn-results-by-id",
-        "api key (Mainnet) / preprod / no access / message",
-      ])
-        expect(cells[cell], cell).toEqual(base[cell]);
+      // without any entitlement, gets the middleware's refusal, not a
+      // Mainnet turn's cards.
+      for (const [cell, kind] of [
+        [
+          "api key (Preprod) / mainnet / access / turn-results",
+          "api_key_network_mismatch",
+        ],
+        [
+          "api key (Preprod) / no header / no access / turn-results",
+          onSplitLayout ? "preprod_access_required" : "preprod_off",
+        ],
+        [
+          "api key (Preprod) / preprod / no access / turn-results-by-id",
+          onSplitLayout ? "preprod_access_required" : "preprod_off",
+        ],
+        [
+          "api key (Mainnet) / preprod / no access / message",
+          "api_key_network_mismatch",
+        ],
+      ] as const) {
+        expect(cells[cell]?.status, cell).toBe(403);
+        expect(cells[cell]?.body, cell).toMatchObject({ kind });
+      }
       await prisma.chatRoomMessage.deleteMany({
         where: { id: { in: [id(282), id(283)] } },
       });
@@ -1115,13 +1130,31 @@ describe.runIf(Boolean(privateDatabase))(
               const granted =
                 (name === "session" && header === "preprod") ||
                 (name === "api key (Preprod)" && header !== "mainnet");
+              // Refused by the middleware: a contradicted key, or no Preprod
+              // scope for this credential on a Preprod request.
+              const refused =
+                !granted &&
+                (header === "preprod" ||
+                  (name === "api key (Preprod)" && header === "mainnet"));
               const cell = `${name} / ${header ?? "no header"}`;
               for (const path of [
                 `/${ROOM}/messages/${id(292)}/results`,
                 `/${ROOM}/message-results?messageIds=${id(292)}`,
               ]) {
                 const run = await recordedRun(() => get(routes, path, header));
-                expect(run.outcome.status, `${cell} ${path}`).toBe(200);
+                expect(run.outcome.status, `${cell} ${path}`).toBe(
+                  refused ? 403 : 200,
+                );
+                if (refused) {
+                  // Only the Organization and Workspace middleware's reads:
+                  // no message, turn or card row.
+                  expect([...run.tables].sort(), `${cell} ${path}`).toEqual([
+                    "shared.member",
+                    "shared.organization",
+                    "shared.workspace",
+                  ]);
+                  continue;
+                }
                 const data = JSON.parse(run.outcome.body).data;
                 const cards = path.includes("message-results")
                   ? data[0].results
@@ -1142,10 +1175,6 @@ describe.runIf(Boolean(privateDatabase))(
                 );
                 // Refused: a contradicted key (403) or no Preprod scope for
                 // this credential on a Preprod request; else main's 404.
-                const refused =
-                  !granted &&
-                  (header === "preprod" ||
-                    (name === "api key (Preprod)" && header === "mainnet"));
                 expect(run.outcome.status, `${cell} ${mount}`).toBe(
                   granted ? 200 : refused ? 403 : 404,
                 );
@@ -1390,8 +1419,23 @@ describe.runIf(Boolean(privateDatabase))(
         try {
           // No header, Mainnet named, Preprod named without access (the
           // middleware's refusing scope): the saved card, nothing on Preprod.
+          // The refusing scope answers its refusal.
           for (const network of [undefined, "mainnet", "preprod"] as const) {
             for (const path of passive) {
+              if (network === "preprod") {
+                const run = await recordedRun(() => get(routes, path, network));
+                expect(run.outcome.status, path).toBe(403);
+                expect(JSON.parse(run.outcome.body).kind, path).toBe(
+                  "preprod_access_required",
+                );
+                expect(
+                  [...run.tables].filter((table) =>
+                    table.startsWith("preprod."),
+                  ),
+                  path,
+                ).toEqual([]);
+                continue;
+              }
               const run = await recordedRun(() =>
                 getJson(routes, path, network),
               );

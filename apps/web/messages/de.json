@@ -13383,7 +13383,7 @@
       "brief": {
         "completionEvent": "Google-Analytics-Ereignis, wenn ein Besucher das Ziel erreicht (optional)",
         "title": "Audit-Briefing",
-        "private": "Nur du kannst dieses Briefing lesen. Ein vollständiges Audit teilt ein Seitenziel nur, wenn du es auswählst.",
+        "private": "Sag dem Agenten, was Besucher auf deiner Website erreichen sollen. Nur du kannst dieses Briefing lesen. Ein vollständiges Audit teilt ein Seitenziel nur, wenn du es auswählst.",
         "confirmed": "Von dir am {date} bestätigt.",
         "objective": "Ziel der Website",
         "audience": "An wen richtet sich die Website?",
@@ -13402,6 +13402,7 @@
         "edit": "Briefing bearbeiten",
         "add": "Briefing hinzufügen",
         "readFailed": "Dein Briefing konnte nicht geladen werden.",
+        "loading": "Dein Briefing wird geladen.",
         "retry": "Erneut versuchen",
         "conflict": "Das Briefing wurde während der Bearbeitung geändert. Lade zum Fortfahren die gespeicherte Version.",
         "reload": "Gespeichertes Briefing laden",
@@ -13539,7 +13540,7 @@
         "failedCheck": "<prefix>Problem:</prefix> {name}",
         "checkedOn": "Geprüft am",
         "diagnostics": "Seitendetails",
-        "diagnosticsHelp": "Was wir auf deinen Seiten gefunden haben.",
+        "diagnosticsHelp": "Nutze die Messwerte, um Probleme auf den einzelnen Seiten zu untersuchen.",
         "rank": {
           "title": "Google-Ranking",
           "absent": "Nicht in Googles Top {top}",
@@ -14029,7 +14030,7 @@
           "fix": "Bestätigtes Problem",
           "opportunity": "Vorschlag"
         },
-        "problem": "{check}. Gefunden: {found}",
+        "problem": "Fehlgeschlagene Prüfung: {check}\nErgebnis: {found}",
         "copyFix": "Änderung kopieren",
         "copyInstructions": "Anweisungen für Agenten kopieren",
         "copyInstructionsFor": "Anweisungen für Agenten kopieren: {title}",
@@ -14176,7 +14177,8 @@
         "labLcp": "Das größte Element wurde im Test nach {seconds} s sichtbar.",
         "trace": "Suche das größte Bild oder Textfeld. Prüfe, was seine Anzeige verzögert.",
         "retest": "Wiederhole denselben Test ({device}) und vergleiche die Zeiten.",
-        "inspectionHistory": "Prüfverlauf"
+        "inspectionHistory": "Prüfverlauf",
+        "help": "Nutze die Begründung des Audits, um deinen nächsten Schritt zu wählen."
       },
       "research": {
         "latest": "Zuletzt",
@@ -14318,7 +14320,8 @@
         "recoverPageSpeed": "Lade Seitenleistung aus dem gespeicherten Bericht",
         "speedChecked": "Seitenleistung aus dem Bericht geladen",
         "noPageMetrics": "Für diese Prüfung wurden keine Leistungsdaten zu den Seiten gespeichert.",
-        "consoleResults": "Search Console-Ergebnisse"
+        "consoleResults": "Search Console-Ergebnisse",
+        "description": "Öffne den Prüfbericht oder sieh dir die Daten zu einem Befund an."
       },
       "timeline": {
         "statuses": {
@@ -14407,15 +14410,15 @@
         "htmlService": "Dieser Prüfdienst unterstützt HTML-Seitenprüfungen. Suchdaten und vollständige Audits sind hier nicht verfügbar.",
         "submit": "Prüfung starten",
         "queued": "Prüfung angefragt",
-        "publicLinkScope": "Das Audit folgt automatisch internen Links auf der freigegebenen öffentlichen Website. Es prüft eine Stichprobe von bis zu {limit} Seiten und {limit} Ziel-URLs. Bei verbundener Search Console beschränken sich Google-Prüfungen auf die freigegebene Property. Ein Upload ist nicht erforderlich.",
+        "publicLinkScope": "Das Audit folgt automatisch internen Links auf der freigegebenen öffentlichen Website und prüft eine Stichprobe von bis zu {limit} Ziel-URLs. Ein Upload ist nicht erforderlich. Bei verbundener Search Console beschränken sich Google-Prüfungen auf die freigegebene Property.",
         "customSitemap": "Öffentliche Sitemap-URL (optional)",
         "customSitemapHelp": "Verwende eine öffentliche XML-Sitemap der ausgewählten Website.",
         "importSitemap": "XML-Sitemap importieren (optional)",
         "importSitemapHelp": "Bis zu {count} aufgeführte Seiten-URLs werden für dieses Audit freigegeben. Die XML-Datei bleibt auf deinem Gerät.",
         "sitemapReading": "Sitemap wird gelesen…",
         "sitemapInvalid": "Wähle eine XML-Sitemap unter 512 KiB mit öffentlichen Seiten dieser Website.",
-        "includePropertyTotals": "Suchdaten, Seiten und Suchanfragen der gesamten Search Console-Property in den Bericht aufnehmen. Alle, die das Audit sehen, sehen sie auch.",
-        "includeSitemaps": "Den Status der bei Google eingereichten Sitemaps dieser Property in den Bericht aufnehmen. Alle, die das Audit sehen, sehen ihn auch.",
+        "includePropertyTotals": "Suchdaten, Seiten und Suchanfragen der gesamten Search Console-Property in den Bericht aufnehmen.",
+        "includeSitemaps": "Den Status der bei Google eingereichten Sitemaps dieser Property in den Bericht aufnehmen.",
         "alreadyRunning": "Eine Prüfung läuft. Warte auf ihr Ergebnis, bevor du die nächste startest.",
         "noPermission": "Für diese Seiten kann keine Prüfung angefragt werden.",
         "running": "Laufende Prüfungen",
@@ -14435,7 +14438,8 @@
           "links_refresh": "Backlink-Übersicht"
         },
         "budgetTooLow": "Wähle weniger Keywords und Wettbewerberseiten.",
-        "scopeTooLarge": "Wähle für diese Prüfung eine einzelne Seite oder eine Gruppe mit bis zu {count} Seiten."
+        "scopeTooLarge": "Wähle für diese Prüfung eine einzelne Seite oder eine Gruppe mit bis zu {count} Seiten.",
+        "includeShared": "Wer dieses Audit sehen kann, sieht auch die Google-Daten, die du einbeziehst."
       },
       "statistics": {
         "title": "Google-Verbindungen",
@@ -14527,7 +14531,7 @@
         "noRunYet": "Noch kein Durchlauf",
         "pausedNext": "Pausiert. Kein Durchlauf geplant.",
         "left": "Verbleibende Durchläufe",
-        "leftCount": "{count, plural, =0 {Keine} one {# Durchlauf} other {# Durchläufe}}",
+        "leftCount": "{count, plural, =0 {Keine} one {#} other {#}}",
         "leftUntil": "Bis",
         "leftUntilStopped": "Bis jemand sie stoppt",
         "pagesDiffer": "Die gewählte Seitengruppe hat sich geändert, nachdem diese Prüfung geplant wurde. Sie prüft weiter ihre {count, plural, one {# gespeicherte Seite} other {# gespeicherten Seiten}}. Plane eine neue Prüfung für die aktuellen Seiten.",
@@ -14614,7 +14618,6 @@
         "restore": "Wiederherstellen",
         "restoreLabel": "{name} wiederherstellen",
         "restoreFailed": "Das Audit konnte nicht wiederhergestellt werden. Prüfe deinen Zugriff auf die zugehörigen Aufgaben und versuche es erneut.",
-        "continue": "Weiter",
         "create": "Audit erstellen",
         "saved": "Gespeicherte Audits",
         "updated": "Aktualisiert",
@@ -14624,26 +14627,18 @@
         "checkUnfinished": "Letzte Prüfung nicht beendet",
         "projectWorkspace": "SEO-Arbeitsbereich des Projekts",
         "emptyBody": "Erstelle ein Audit und füge die erste Seite hinzu. Weitere Seiten kannst du später hinzufügen.",
-        "createHelp": "Füge eine öffentliche Seiten-URL hinzu. Eine kostenlose Seitenprüfung startet sofort.",
-        "name": "Audit-Name",
+        "createHelp": "Füge die URL einer öffentlichen Seite hinzu. Weitere Seiten kannst du später hinzufügen.",
+        "name": "Audit-Name (optional)",
         "firstPage": "URL der ersten Seite",
         "createFailed": "Das Audit konnte nicht erstellt werden. Prüfe Name und URL und versuche es erneut.",
         "all": "Alle Audits",
-        "nameHelp": "Optional. Lass das Feld leer, um die Domain der Seite zu verwenden.",
+        "nameHelp": "Standardmäßig die Domain der Seite.",
         "urlPlaceholder": "https://example.com/seite",
+        "disclosure": "Beim Erstellen wird eine kostenlose Seitenprüfung angefordert. Kostenpflichtige Prüfungen laufen nur, wenn du sie startest.",
         "onboarding": {
-          "eyebrow": "SEO-Agent",
           "title": "Starte dein erstes SEO-Audit",
           "titleProject": "Starte das erste SEO-Audit dieses Projekts",
-          "body": "Dein Agent verfolgt Rankings, findet Probleme auf Seiten und entwirft Korrekturen. Du gibst jede einzeln frei.",
-          "addTitle": "Seite hinzufügen",
-          "addBody": "Beginne mit einer öffentlichen Seite. Eine kostenlose Seitenprüfung startet sofort. Weitere Seiten kannst du später hinzufügen.",
-          "connectTitle": "Google verbinden",
-          "connectBody": "Verbinde Google, um Suchanfragen und Klicks deiner Seite zu sehen. Das machst du, nachdem du das Audit erstellt hast.",
-          "checkTitle": "Erste Prüfung starten",
-          "checkBody": "Der Agent liest deine Seiten, findet Probleme und entwirft Korrekturen.",
-          "trust": "Die erste Seitenprüfung ist kostenlos. Kostenpflichtige Prüfungen laufen nur, wenn du sie startest.",
-          "steps": "Einrichtungsschritte"
+          "body": "Beginne mit einer öffentlichen Seite und füge weitere Seiten später hinzu. Dein Agent verfolgt Rankings, findet Probleme auf Seiten und entwirft Korrekturen. Du gibst jede einzeln frei."
         }
       },
       "chat": {
@@ -14684,7 +14679,8 @@
         "disconnectTitle": "{provider} trennen?",
         "disconnectBody": "Statistiken werden in keinem Audit dieses Arbeitsbereichs mehr über dieses Konto aktualisiert, bis du es wieder verbindest. Gespeicherte Statistiken bleiben erhalten.",
         "unavailable": "Verbindungen sind in dieser Umgebung nicht verfügbar.",
-        "loadFailed": "Die Verbindung konnte nicht geprüft werden. Versuche es erneut.",
+        "checking": "Google-Verbindung wird geprüft…",
+        "loadFailed": "Die Verbindung konnte nicht geprüft werden.",
         "connectFailed": "{provider} konnte nicht verbunden werden. Versuche es erneut.",
         "disconnectFailed": "{provider} konnte nicht getrennt werden. Versuche es erneut.",
         "popupBlocked": "Erlaube Pop-ups für {provider} und versuche es erneut.",
@@ -14736,6 +14732,7 @@
         "help": "Search-Console-Suchanfragen: die Google-Suchen, bei denen diese Seiten erschienen. Impressionen zählen, wie oft eine Seite gezeigt wurde, nicht das Suchvolumen. Die Position ist der Durchschnitt des Zeitraums.",
         "lastSynced": "Zuletzt synchronisiert",
         "truncated": "Nur die ersten {count} Zeilen nach Klicks sind gespeichert",
+        "loading": "Search Console-Suchanfragen werden geladen.",
         "notLoaded": "Noch keine Suchanfragen gespeichert",
         "notLoadedBody": "Der Agent lädt die Suchanfragen hinter deinen gespeicherten Statistiken automatisch.",
         "notConnected": "Search Console ist nicht verbunden",
@@ -14768,13 +14765,14 @@
         "sortHighest": "{column}, höchste zuerst",
         "sortLowest": "{column}, niedrigste zuerst",
         "sortBest": "{column}, beste zuerst",
-        "sortWorst": "{column}, schlechteste zuerst"
+        "sortWorst": "{column}, schlechteste zuerst",
+        "purpose": "Sieh, welche Suchanfragen zu Klicks führten und bei welchen deine Seiten ohne Klick erschienen."
       },
       "planMessage": {
-        "title": "Dein Plan",
+        "title": "Plan für diese Prüfung",
         "pdf": "Vollständiges Audit als PDF öffnen",
         "pdfMissing": "Keine PDF für diese Prüfung",
-        "overview": "Audit-Überblick",
+        "reasoning": "Begründung",
         "direction": "Richtung:",
         "steps": "Schritte des Plans",
         "order": "Warum an dieser Stelle:",
@@ -14863,7 +14861,8 @@
         "ask": "SEO-Agent fragen",
         "title": "SEO-Agent",
         "refreshing": "Google-Statistiken werden geladen.",
-        "refreshFailed": "Google-Statistiken konnten nicht geladen werden. Versuche es erneut.",
+        "refreshingAgain": "Google-Statistiken werden aktualisiert.",
+        "refreshFailed": "Google-Statistiken konnten nicht geladen werden.",
         "nextTitle": "Der Agent schlägt vor",
         "chart": "Angezeigtes Diagramm",
         "chartKeywords": "Keyword-Suchen",
@@ -14889,7 +14888,7 @@
             "ga4": "Verbinde Google Analytics, um Besuche und Seitenaufrufe zu messen."
           },
           "sync": {
-            "search_console": "Search Console ist verbunden. Statistiken für die ausgewählten Seiten werden automatisch geladen.",
+            "search_console": "Statistiken für die ausgewählten Seiten werden automatisch geladen.",
             "ga4": "Google Analytics ist verbunden. Statistiken für die ausgewählten Seiten werden automatisch geladen."
           },
           "competitors": {
@@ -15077,7 +15076,7 @@
           "shareDetails": "Wenn du dieses Ziel einbeziehst, erhält das öffentliche Audit die URL {url} und das Ziel „{goal}“."
         },
         "historyUnavailable": "Die Audit-Einrichtung konnte nicht geprüft werden. Versuche es erneut, bevor du eine Prüfung startest.",
-        "googleBody": "Verbinde Google, um deine Suchstatistiken einzubeziehen, oder prüfe nur öffentliche Seiten.",
+        "googleBody": "Verbinde Google, um die Suchanfragen und Klicks deiner Seite zu sehen. Ohne Google werden nur öffentliche Seiten geprüft.",
         "skipGoogle": "Ohne Google fortfahren",
         "title": "Dieses Audit einrichten",
         "steps": "Einrichtungsschritte",
@@ -15100,7 +15099,8 @@
         "checkEnded": "Die Prüfung ist beendet.",
         "checkLeft": "Noch etwa {minutes, plural, one {# Minute} other {# Minuten}} (Schätzung).",
         "checkLate": "Es dauert länger als üblich.",
-        "checkProgress": "Fortschritt der Prüfung (Schätzung)"
+        "checkProgress": "Fortschritt der Prüfung (Schätzung)",
+        "googleTitle": "Suchstatistiken"
       },
       "strategy": {
         "title": "Keyword-Strategie",
@@ -15320,7 +15320,8 @@
         "brandListedOnly": "Diese Zahlen zählen nur die aufgeführten Suchanfragen. Die Tagessummen konnten nicht verglichen werden, deshalb gibt es keine Anteile.",
         "brandUnavailable": "Die Suchanfragen für diesen Zeitraum konnten nicht gelesen werden. Deshalb gibt es keine Markenaufteilung.",
         "brandLoading": "Die Markenaufteilung wird gelesen…",
-        "brandEmpty": "Fügen Sie Ihre Markenbegriffe hinzu. Dann sehen Sie, wie viele Zugriffe aus Suchen nach Ihrem Namen kommen."
+        "brandEmpty": "Füge deine Markenbegriffe hinzu, um zu sehen, wie viel Traffic über Suchen nach deinem Namen kommt.",
+        "pagesHelp": "Finde Seiten mit vielen Impressionen und wenigen Klicks."
       },
       "traffic": {
         "periodInsight": {
@@ -15381,7 +15382,8 @@
         "brandSaved": "Markenbegriffe gespeichert",
         "noQueryData": "Für diesen Suchtyp gibt es keine Suchanfragen",
         "keyEventsNotRead": "Nicht gelesen: teilt einen Landingpage-Pfad mit einer anderen ausgewählten Seite",
-        "keyEventsNotSelected": "Nicht in diesem Abruf"
+        "keyEventsNotSelected": "Nicht in diesem Abruf",
+        "brandSplitHelp": "Vergleiche Suchanfragen, die deine Marke nennen, mit solchen, die andere Begriffe verwenden."
       },
       "export": {
         "menu": "Exportieren: {table}",

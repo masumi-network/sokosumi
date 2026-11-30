@@ -142,7 +142,6 @@ export function OrganizationInviteLinkForm({
             <label className="flex items-center gap-2 text-sm">
               <input
                 type="checkbox"
-                className="size-4 rounded border"
                 checked={unlimitedUses}
                 onChange={(event) => setUnlimitedUses(event.target.checked)}
                 disabled={loading}

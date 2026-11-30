@@ -414,3 +414,73 @@ it("shows the reported GA4 event, private periods and counts, without treating a
   expect(outcomes.getByText(/comparable periods/)).toBeVisible();
   expect(outcomes.queryByText("Before the change")).toBeNull();
 });
+
+type BriefRead = { data?: SeoAuditBrief; error?: boolean; retrying?: boolean };
+const showBriefLine = (brief: BriefRead) => {
+  const reload = vi.fn();
+  const edit = vi.fn();
+  const component = (read: BriefRead) => (
+    <SeoBriefSummary
+      model={
+        { data, brief: { ...read, reload } } as unknown as SeoWorkspaceModel
+      }
+      edit={edit}
+    />
+  );
+  const { rerender } = render(component(brief), { wrapper });
+  return {
+    reload,
+    edit,
+    update: (read: BriefRead) => rerender(component(read)),
+  };
+};
+
+it("names the running brief read and offers no button until it ends", () => {
+  const { edit } = showBriefLine({ data: undefined, error: false });
+  expect(screen.getByRole("status")).toHaveTextContent(
+    messages.App.Seo.brief.loading,
+  );
+  expect(screen.queryByText(messages.App.Seo.loading)).toBeNull();
+  expect(screen.queryByRole("button", { name: /brief/i })).toBeNull();
+  expect(edit).not.toHaveBeenCalled();
+});
+
+it("retries a failed brief read in place of Add brief", async () => {
+  const { reload, update } = showBriefLine({ data: undefined, error: true });
+  expect(screen.getByRole("alert")).toHaveTextContent(
+    messages.App.Seo.brief.readFailed,
+  );
+  expect(screen.queryByRole("button", { name: /brief/i })).toBeNull();
+  await userEvent.click(
+    screen.getByRole("button", { name: messages.App.Seo.brief.retry }),
+  );
+  expect(reload).toHaveBeenCalledTimes(1);
+  update({ retrying: true });
+  const retry = screen.getByRole("button", {
+    name: messages.App.Seo.brief.retry,
+  });
+  expect(retry).toHaveFocus();
+  expect(retry).toHaveAttribute("aria-busy", "true");
+});
+
+it("offers Add brief only once a read says there is none", async () => {
+  const { edit } = showBriefLine({
+    data: {
+      ...fixture,
+      revision: 0,
+      updatedAt: null,
+      objective: null,
+      outcome: null,
+      audience: null,
+      constraints: null,
+      pages: [],
+    },
+    error: false,
+  });
+  expect(screen.getByText(messages.App.Seo.brief.empty)).toBeVisible();
+  expect(screen.queryByRole("status")).toBeNull();
+  await userEvent.click(
+    screen.getByRole("button", { name: messages.App.Seo.brief.add }),
+  );
+  expect(edit).toHaveBeenCalledTimes(1);
+});

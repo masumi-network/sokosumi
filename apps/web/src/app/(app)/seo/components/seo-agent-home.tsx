@@ -57,6 +57,7 @@ import {
 import { SEO_ROW_LIST_CLASS, SeoDate, SeoFoldSummary } from "./seo-shared";
 import {
   latestSeoMeasurements,
+  savedSeoStatistics,
   seoReportedPeriod,
   seoSearchTraffic,
 } from "./seo-statistics-model";
@@ -326,10 +327,14 @@ function SeoAgentPanel({
     canRequestAnalysis &&
     !model.filters.from &&
     !model.filters.to;
+  // With saved figures in view a read brings new ones: it refreshes, and the saved figures stay until it ends.
+  const refreshing = savedSeoStatistics(model.data.metrics)
+    ? t("agent.refreshingAgain")
+    : t("agent.refreshing");
   const upkeep =
     statisticsSync.state === "loading" ? (
       <p role="status" className="text-muted-foreground text-sm">
-        {t("agent.refreshing")}
+        {refreshing}
       </p>
     ) : statisticsSync.state === "failed" ? (
       <div role="alert" className="space-y-2 text-sm">
@@ -401,6 +406,9 @@ function SeoAgentPanel({
       </p>
       {/* First on the tab, in one place on every width: a move would remount the control and drop an approval in flight. */}
       {banner}
+      {analyticsStep && !setup ? (
+        <SeoAgentStatistics model={model} line={analyticsLine} />
+      ) : null}
       {/* Keep the pending approval above the plan. How the pages do in search comes before the plan, in its own card. */}
       {setup || !message ? null : hasPlanFigures ? (
         <section
@@ -597,9 +605,6 @@ function SeoAgentPanel({
           ) : null}
         </div>
       )}
-      {analyticsStep && !setup ? (
-        <SeoAgentStatistics model={model} line={analyticsLine} />
-      ) : null}
       {/* With a written plan the picture sits above it; the verdict card keeps its own below. */}
       {!setup && !message ? <SeoAgentGraphics model={model} /> : null}
       {/* The setup card has no line for upkeep, so it sits under the card. */}

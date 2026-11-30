@@ -3,7 +3,7 @@
 import type { ProjectSeoAction } from "@sokosumi/core-client";
 import { ChevronRight } from "lucide-react";
 import { useTranslations } from "next-intl";
-import { useId, useRef, useState } from "react";
+import { Fragment, useId, useRef, useState } from "react";
 import {
   SEGMENTED_CONTROL_CLASS_NAME,
   SEGMENTED_CONTROL_ITEM_CLASS_NAME,
@@ -30,7 +30,6 @@ import {
   SeoPageLink,
   SeoSeverity,
   SeoShowMore,
-  SeoState,
   seoPageLabel,
   seoPageName,
   seoSiteUrl,
@@ -311,28 +310,36 @@ function SeoWorklistRow({
               {page}
             </span>
           </span>
+          {/* The impact, the state and the effort describe the title in one quiet line: the title and its page lead. */}
           <span
             id={labelsId}
             lang="en"
-            className="flex flex-wrap items-center gap-1.5 max-sm:mt-1"
+            className="text-muted-foreground flex flex-wrap items-center gap-x-2 gap-y-1 text-xs max-sm:mt-1"
           >
-            {recommendedTest && action.status === "recommended" && (
-              <SeoState>{t("actions.testRecommendation")}</SeoState>
-            )}
-            {action.followUpReview && action.status !== "needs_review" && (
-              <SeoState>{t("actions.reviewAgain")}</SeoState>
-            )}
-            {severity ? (
-              <SeoSeverity severity={severity} />
-            ) : (
-              <SeoState>{t(`actions.kind.${action.kind}`)}</SeoState>
-            )}
-            {/* Once a Task exists its state counts more than the effort. */}
-            <SeoState>
-              {action.status === "recommended" && action.effort !== "unknown"
+            {[
+              recommendedTest && action.status === "recommended"
+                ? t("actions.testRecommendation")
+                : null,
+              action.followUpReview && action.status !== "needs_review"
+                ? t("actions.reviewAgain")
+                : null,
+              severity ? (
+                <SeoSeverity severity={severity} />
+              ) : (
+                t(`actions.kind.${action.kind}`)
+              ),
+              // Once a Task exists its state counts more than the effort.
+              action.status === "recommended" && action.effort !== "unknown"
                 ? `${t("actions.effort")}: ${t(`priority.${action.effort}`)}`
-                : t(`actions.${action.status}`)}
-            </SeoState>
+                : t(`actions.${action.status}`),
+            ]
+              .filter(Boolean)
+              .map((label, at) => (
+                <Fragment key={at}>
+                  {at > 0 && <span aria-hidden>·</span>}
+                  <span>{label}</span>
+                </Fragment>
+              ))}
           </span>
         </span>
         <ChevronRight className={cn(SEO_ROW_ARROW_CLASS, "self-center")} />
