@@ -6,7 +6,7 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { TeamStandupForm } from "./team-standup-form";
 
 const saveTeamStandup = vi.fn();
@@ -44,6 +44,16 @@ describe("TeamStandupForm", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     saveTeamStandup.mockResolvedValue({ ok: true, value: initial });
+    // The runtime lists about 420 zones, and finding one option by role walks all of them.
+    // `getTimezoneOptions` still adds UTC and the saved zone to this short list.
+    vi.spyOn(Intl, "supportedValuesOf").mockReturnValue([
+      "America/New_York",
+      "Europe/Berlin",
+    ]);
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
   });
 
   it("asks for the time with a time picker", () => {
