@@ -1031,9 +1031,10 @@ async function buildReferenceUrls(
       asset.bytes > LIMITS.IMAGE_STUDIO_MAX_REFERENCE_BYTES
     )
       throw unprocessableEntity("A reference image is too large to send.");
-    const bytes = await readAssetBytes(pathname);
-    if (bytes.byteLength > LIMITS.IMAGE_STUDIO_MAX_REFERENCE_BYTES)
-      throw unprocessableEntity("A reference image is too large to send.");
+    const bytes = await readAssetBytes(
+      pathname,
+      LIMITS.IMAGE_STUDIO_MAX_REFERENCE_BYTES,
+    );
     urls.push(
       await uploadReference({
         bytes,
@@ -2608,6 +2609,7 @@ async function sendClaimedJob(
 
 interface RenderJobIdentity {
   id: string;
+  projectId: string;
   idempotencyKey: string;
   kind: ProjectImageJobKind;
   parentAssetId: string | null;
@@ -2634,7 +2636,13 @@ async function withRenderFallback<T extends { id: string } | { count: number }>(
     if ("count" in result && result.count === 0)
       return { result, restored: null };
     const [restored] = await tx.projectImageAsset.updateManyAndReturn({
-      where: { id: parentId, hiddenAt: { not: null } },
+      where: {
+        id: parentId,
+        projectId: job.projectId,
+        jobId: job.idempotencyKey.slice("studio-realistic:".length),
+        model: RECRAFT_VECTOR_ENDPOINT,
+        hiddenAt: { not: null },
+      },
       data: { hiddenAt: null },
       select: {
         id: true,
@@ -3158,6 +3166,7 @@ export async function failImageJob(
     select: {
       id: true,
       kind: true,
+      projectId: true,
       parentAssetId: true,
       idempotencyKey: true,
       settings: true,
@@ -4865,6 +4874,7 @@ async function finaliseCancellations(
       pendingMediaUrl: true,
       settings: true,
       falRequestId: true,
+      projectId: true,
       parentAssetId: true,
       idempotencyKey: true,
       kind: true,

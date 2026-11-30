@@ -10,7 +10,11 @@ import {
   type ShortVideoFormat,
   type VideoShape,
 } from "@sokosumi/utils";
-import { internalServerError, notFound } from "@/helpers/error";
+import {
+  internalServerError,
+  notFound,
+  unprocessableEntity,
+} from "@/helpers/error";
 import prisma from "@/lib/db/prisma";
 import {
   requireProjectAccess,
@@ -532,6 +536,7 @@ export async function openAssetStream(options: {
 /** Server-internal read used when building a provider reference. */
 export async function readAssetBytes(
   blobPathname: string,
+  maxBytes = Number.POSITIVE_INFINITY,
 ): Promise<Uint8Array> {
   const result = await studioGet(blobPathname, {
     access: "private",
@@ -546,8 +551,12 @@ export async function readAssetBytes(
   for (;;) {
     const { done, value } = await reader.read();
     if (done) break;
-    chunks.push(value);
     total += value.byteLength;
+    if (total > maxBytes) {
+      await reader.cancel();
+      throw unprocessableEntity("The studio asset exceeds the allowed size.");
+    }
+    chunks.push(value);
   }
   const bytes = new Uint8Array(total);
   let offset = 0;

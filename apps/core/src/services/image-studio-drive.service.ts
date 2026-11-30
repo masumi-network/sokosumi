@@ -172,6 +172,7 @@ export async function ensureStudioAssetDriveFile(input: {
       ...downloadableAssetWhere,
     },
     select: {
+      bytes: true,
       blobPathname: true,
       contentType: true,
       prompt: true,
@@ -220,7 +221,7 @@ export async function ensureStudioAssetDriveFile(input: {
   return writeStudioDriveFile({
     ...input,
     name,
-    bytes: await readAssetBytes(asset.blobPathname),
+    bytes: await readAssetBytes(asset.blobPathname, asset.bytes),
     contentType: asset.contentType,
   });
 }
