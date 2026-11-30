@@ -1,4 +1,4 @@
-import type { Prisma, ProjectSeoObservation } from "@sokosumi/database";
+import { Prisma, type ProjectSeoObservation } from "@sokosumi/database";
 import { publicSeoPayloadSchema } from "@/helpers/project-seo-report";
 import prisma from "@/lib/db/prisma";
 import type { SeoRunDiffSource } from "./project-seo-run-diff";
@@ -21,13 +21,22 @@ export async function loadSeoRunDiffBaselines(
   const kinds = [...new Set(evidence.map((row) => row.kind))].filter(
     (kind) => kind !== "page_change",
   );
+  const groups = kinds.flatMap(
+    (kind): Prisma.ProjectSeoObservationWhereInput[] =>
+      kind === "audit_lite"
+        ? [
+            { kind, payload: { path: ["lightAudit"], equals: true } },
+            { kind, payload: { path: ["lightAudit"], equals: Prisma.DbNull } },
+          ]
+        : [{ kind }],
+  );
   const rows = await Promise.all(
-    kinds.map((kind) =>
+    groups.map((group) =>
       prisma.projectSeoObservation.findMany({
         where: {
           ...where,
           ownerId: null,
-          kind,
+          ...group,
           // A row the list holds would take a place a hidden check needs.
           id: { notIn: [...loaded] },
           // The same time as the oldest row: a row of that time can fall just outside the list.

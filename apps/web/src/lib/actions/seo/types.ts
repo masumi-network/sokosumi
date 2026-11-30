@@ -65,6 +65,11 @@ export function seoReviewIdentity(command: SeoCommand) {
       : command.kind === "create_monitor"
         ? command.body?.analysis
         : undefined;
-  if (analysis?.kind === "audit_full" || analysis?.setupGoal) return "session";
+  if (
+    analysis?.kind === "audit_full" ||
+    analysis?.lightAudit ||
+    analysis?.setupGoal
+  )
+    return "session";
   return analysis?.sharedBrief ? "viewer" : null;
 }

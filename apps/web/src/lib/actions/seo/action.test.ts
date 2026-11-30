@@ -399,6 +399,28 @@ it.each(["request_analysis", "create_monitor"] as const)(
   },
 );
 
+it.each(["request_analysis", "create_monitor"] as const)(
+  "rejects a Light %s confirmation from a replaced session",
+  async (kind) => {
+    const analysis = { kind: "audit_lite", lightAudit: true };
+    const body = kind === "create_monitor" ? { analysis } : analysis;
+    const result = await mutateSeo({
+      owner: OWNER,
+      command: { kind, body } as SeoCommand,
+      briefViewer: {
+        userId: "reader",
+        organizationId: "team",
+        sessionId: "previous",
+      },
+    });
+    expect(result).toMatchObject({
+      ok: false,
+      error: { status: 409, kind: "seo_viewer_changed" },
+    });
+    expect(requestAnalysisMock).not.toHaveBeenCalled();
+  },
+);
+
 it("returns only the safe refusal kind when Search Console access fails during launch", async () => {
   requestAnalysisMock.mockRejectedValueOnce(
     new CoreApiRequestError("private Google access details", {
