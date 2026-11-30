@@ -14,7 +14,7 @@ import { useTabFallbackFocus } from "../../hooks/effects/use-tab-fallback-focus"
 import { AGENT_NAME } from "../../lib/agent";
 import { channelLabel } from "../../lib/calendar";
 import { changeIdeas } from "../../lib/change-ideas";
-import { channelInfo } from "../../lib/channels";
+import { channelInfo, formatMedia } from "../../lib/channels";
 import { calendarIsExamples, strategyApproved } from "../../lib/strategy";
 import { WriteNewStrategy } from "../app/write-new-strategy";
 import { ChannelIcon } from "../channel-icon";
@@ -82,6 +82,8 @@ const DAY_MS = 86_400_000;
 const MIN_EXAMPLE_POSTS = 3;
 /** Matches Core's cmoCalendarWeeks >= 4 review gate. */
 const FULL_MONTH_WEEKS = 4;
+const PROMISES_VIDEO = /\b(videos?|shorts|reels?|clips?)\b/i;
+const VIDEO_ONLY_NETWORKS = ["youtube", "tiktok"];
 
 /** Weeks spanned by non-skipped calendar entries (0..4), matching Core's cmoCalendarWeeks. */
 function savedCalendarWeeks(calendar: Strategy["calendar"]): number {
@@ -94,25 +96,61 @@ function savedCalendarWeeks(calendar: Strategy["calendar"]): number {
   return Math.min(FULL_MONTH_WEEKS, Math.floor(span / 7) + 1);
 }
 
+function goesOutOn(entry: Entry, network: string): boolean {
+  const key = network.toLowerCase();
+  return (
+    entry.channel.toLowerCase() === key ||
+    (entry.alsoOn ?? []).some((item) => item.toLowerCase() === key)
+  );
+}
+
+function isVideoEntry(entry: Entry): boolean {
+  return formatMedia(entry.channel, entry.format) === "video";
+}
+
+function hasMissingFunnelVideo(
+  strategy: Strategy,
+  live: readonly Entry[],
+): boolean {
+  const planned = new Set(
+    strategy.channels.map((channel) => channel.channel.toLowerCase()),
+  );
+  const videoOn = (key: string) =>
+    live.some((entry) => isVideoEntry(entry) && goesOutOn(entry, key));
+  for (const stage of strategy.funnel ?? []) {
+    for (const play of stage.plays ?? []) {
+      const key = play.channel.toLowerCase();
+      if (planned.has(key) && PROMISES_VIDEO.test(play.what) && !videoOn(key)) {
+        return true;
+      }
+    }
+  }
+  return VIDEO_ONLY_NETWORKS.some((key) => planned.has(key) && !videoOn(key));
+}
+
 /**
  * Whether the strategy's calendar holds enough saved coverage to move past
- * writing into final checks:
- * - Example-only (cmo-v22): at least 3 non-skipped example posts.
- * - Full-month (two-call or weekly writer): no Core strategy shortfall and at
- *   least 4 weeks spanned, so week-1 saves never prematurely check off all four weeks.
+ * writing into final checks. Prefers Core's authoritative
+ * `strategyCalendarIncomplete` flag (which uses `cmoPromiseGaps` and the bot's
+ * version rules, catching missing weeks, shortfalls, and missing funnel-promised
+ * videos during finish turns), falling back to calendar inspection when absent.
  */
 function calendarComplete(
   strategy: Strategy | null,
   strategyShort: CmoOverview["strategyShort"] = null,
+  calendarIncomplete?: boolean,
 ): boolean {
   if (!strategy) return false;
   const live = strategy.calendar.filter((entry) => entry.status !== "skipped");
   if (live.length === 0) return false;
+  if (calendarIncomplete === true) return false;
+  if (calendarIncomplete === false) return true;
   if (calendarIsExamples(strategy)) {
     return live.length >= MIN_EXAMPLE_POSTS;
   }
   if (strategyShort) return false;
-  return savedCalendarWeeks(live) >= FULL_MONTH_WEEKS;
+  if (savedCalendarWeeks(live) < FULL_MONTH_WEEKS) return false;
+  return !hasMissingFunnelVideo(strategy, live);
 }
 
 /**
@@ -125,6 +163,7 @@ export function planningRows(
   strategy: Strategy | null,
   running: boolean,
   strategyShort: CmoOverview["strategyShort"] = null,
+  calendarIncomplete?: boolean,
 ): FeedRow[] {
   const rows: FeedRow[] = steps.filter((step) => step.kind !== "strategy");
   if (strategy) {
@@ -164,7 +203,7 @@ export function planningRows(
       kind: "strategy",
       label: !strategy
         ? "Choosing your idea, channels and pillars"
-        : calendarComplete(strategy, strategyShort)
+        : calendarComplete(strategy, strategyShort, calendarIncomplete)
           ? "Checking the strategy against your brand"
           : calendarIsExamples(strategy)
             ? "Writing example posts"
@@ -196,13 +235,18 @@ export function planningChecklist(
   strategy: Strategy | null,
   running: boolean,
   strategyShort: CmoOverview["strategyShort"] = null,
+  calendarIncomplete?: boolean,
 ): ChecklistItem[] {
   const phases = !strategy
     ? INITIAL_PLANNING_PHASES
     : calendarIsExamples(strategy)
       ? EXAMPLE_PLANNING_PHASES
       : PLANNING_PHASES;
-  const hasCalendarDone = calendarComplete(strategy, strategyShort);
+  const hasCalendarDone = calendarComplete(
+    strategy,
+    strategyShort,
+    calendarIncomplete,
+  );
   const hasCore =
     hasCalendarDone ||
     Boolean(strategy && strategy.calendar.length > 0) ||
@@ -327,12 +371,14 @@ function Planning({
     overview.strategy ?? null,
     running,
     overview.strategyShort ?? null,
+    overview.strategyCalendarIncomplete,
   );
   const checklist = planningChecklist(
     steps,
     overview.strategy ?? null,
     running,
     overview.strategyShort ?? null,
+    overview.strategyCalendarIncomplete,
   );
   return (
     <section className="ob-wait">

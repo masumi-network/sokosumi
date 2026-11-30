@@ -94,7 +94,24 @@ it("moves focus to the fallback tab when the removed tab or its panel held focus
   expect(document.activeElement?.id).toBe("tab-plan");
 });
 
-it("does not steal focus from outside controls or blurred state", () => {
+it("moves focus to the fallback tab even when Blink fires focusout before detaching the removed tab", () => {
+  act(() => root.render(<Harness showMonth />));
+  const monthTab = host.querySelector<HTMLButtonElement>("#tab-month");
+  monthTab?.focus();
+  expect(document.activeElement?.id).toBe("tab-month");
+
+  // Simulate Blink firing focusout(relatedTarget: null) while the button is
+  // still connected right as React removes it in the same commit.
+  act(() => {
+    monthTab?.dispatchEvent(
+      new FocusEvent("focusout", { bubbles: true, relatedTarget: null }),
+    );
+    root.render(<Harness showMonth={false} />);
+  });
+  expect(document.activeElement?.id).toBe("tab-plan");
+});
+
+it("does not steal focus from outside controls or blurred state", async () => {
   act(() => root.render(<Harness showMonth />));
   host.querySelector<HTMLButtonElement>("#outside")?.focus();
   expect(document.activeElement?.id).toBe("outside");
@@ -102,13 +119,14 @@ it("does not steal focus from outside controls or blurred state", () => {
   act(() => root.render(<Harness showMonth={false} />));
   expect(document.activeElement?.id).toBe("outside");
 
-  // Blurred back to document body stays on body.
+  // Blurred back to document body stays on body once the microtask settles.
   act(() => root.unmount());
   root = createRoot(host);
   act(() => root.render(<Harness showMonth />));
   const monthTab = host.querySelector<HTMLButtonElement>("#tab-month");
   monthTab?.focus();
   monthTab?.blur();
+  await Promise.resolve();
 
   act(() => root.render(<Harness showMonth={false} />));
   expect(document.activeElement?.id).not.toBe("tab-plan");

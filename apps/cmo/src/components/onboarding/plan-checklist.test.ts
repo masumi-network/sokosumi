@@ -109,14 +109,85 @@ it("keeps full-month writing active through partial weeks and strategy shortfall
       ?.label,
   ).toBe("Writing four weeks, day by day");
 
-  // All 4 weeks spanned and no shortfall -> ticks phase 3 done and moves to final checks.
-  expect(states(planningChecklist([], fourWeekStrategy, true))).toEqual([
+  // All 4 weeks spanned, but Core still reports remaining calendar work (e.g. finish turn adding a video).
+  expect(
+    states(planningChecklist([], fourWeekStrategy, true, null, true)),
+  ).toEqual(["done", "done", "working", "next"]);
+  expect(planningRows([], fourWeekStrategy, true, null, true)[0]?.label).toBe(
+    "Writing four weeks, day by day",
+  );
+
+  // Client fallback when Core flag is absent also catches a four-week calendar missing a funnel-promised video.
+  const missingInstagramVideo: Strategy = {
+    ...fourWeekStrategy,
+    channels: [
+      { channel: "linkedin", cadence: "1 a week" },
+      { channel: "instagram", cadence: "1 a week" },
+    ],
+    funnel: [
+      {
+        stage: "interest",
+        goal: "Show proof",
+        channels: ["instagram"],
+        owner: "cuso",
+        cusoDoes: "Weekly video",
+        plays: [
+          {
+            channel: "instagram",
+            what: "Moments, including weekly video",
+          },
+        ],
+        metric: "Saves",
+      },
+    ],
+    calendar: [
+      ...fourWeekStrategy.calendar,
+      {
+        id: "ig1",
+        date: "2026-10-08",
+        channel: "instagram",
+        format: "image",
+        title: "Picture 1",
+        status: "idea",
+      },
+    ],
+  };
+  expect(states(planningChecklist([], missingInstagramVideo, true))).toEqual([
+    "done",
+    "done",
+    "working",
+    "next",
+  ]);
+  expect(planningRows([], missingInstagramVideo, true)[0]?.label).toBe(
+    "Writing four weeks, day by day",
+  );
+  const withInstagramVideo: Strategy = {
+    ...missingInstagramVideo,
+    calendar: [
+      ...missingInstagramVideo.calendar,
+      {
+        id: "ig-vid",
+        date: "2026-10-15",
+        channel: "linkedin",
+        format: "talking_video",
+        alsoOn: ["instagram"],
+        title: "Weekly demo",
+        status: "idea",
+      },
+    ],
+  };
+  expect(states(planningChecklist([], withInstagramVideo, true))).toEqual([
     "done",
     "done",
     "done",
     "working",
   ]);
-  expect(planningRows([], fourWeekStrategy, true)[0]?.label).toBe(
+
+  // All 4 weeks spanned and no shortfall or remaining calendar work -> ticks phase 3 done and moves to final checks.
+  expect(
+    states(planningChecklist([], fourWeekStrategy, true, null, false)),
+  ).toEqual(["done", "done", "done", "working"]);
+  expect(planningRows([], fourWeekStrategy, true, null, false)[0]?.label).toBe(
     "Checking the strategy against your brand",
   );
 

@@ -1,6 +1,6 @@
 "use client";
 
-import { type RefObject, useEffect, useRef } from "react";
+import { type RefObject, useEffect, useLayoutEffect, useRef } from "react";
 
 interface TabFallbackFocusOptions {
   /** Increments each time the selected tab disappears and falls back. */
@@ -46,11 +46,19 @@ export function useTabFallbackFocus({
         focusedInsideRef.current = inside(event.relatedTarget);
         return;
       }
-      // Removing a focused node drops activeElement without a real blur in
-      // browsers; if a DOM engine still fires focusout on detach, ignore it
-      // once the node is disconnected so the fallback effect still restores focus.
-      if (event.target instanceof Node && event.target.isConnected) {
-        focusedInsideRef.current = false;
+      const target = event.target;
+      // Blink fires focusout before disconnecting a removed element, so
+      // `target.isConnected` is still true synchronously during unmount.
+      // Deferring to a microtask distinguishes a genuine blur (target stays
+      // connected and focus is outside) from React removing the focused tab
+      // or panel (target is detached before the microtask runs, while the
+      // layout effect below restores focus synchronously before paint).
+      if (target instanceof Node) {
+        queueMicrotask(() => {
+          if (target.isConnected && !inside(document.activeElement)) {
+            focusedInsideRef.current = false;
+          }
+        });
       }
     };
 
@@ -62,7 +70,7 @@ export function useTabFallbackFocus({
     };
   }, [tabListRef, panelRef]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (fallbackCount === handledFallbackRef.current) return;
     handledFallbackRef.current = fallbackCount;
     if (!enabled || !focusedInsideRef.current) return;
