@@ -673,6 +673,10 @@
       "cli": "seo project-create-monitor",
       "mcp": "seo_project_create_monitor"
     },
+    "PUT /projects/{id}/seo/actions/dismissal": {
+      "cli": "seo project-set-action-dismissed",
+      "mcp": "seo_project_set_action_dismissed"
+    },
     "POST /projects/{id}/seo/actions/reviews": {
       "cli": "seo project-review-action",
       "mcp": "seo_project_review_action"
