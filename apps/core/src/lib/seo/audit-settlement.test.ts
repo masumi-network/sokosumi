@@ -16,6 +16,7 @@ const task = {
   organizationId: null,
   projectId: "project-1",
   assigneeId: "coworker-1",
+  status: "RUNNING" as const,
 };
 const USD = 1_000_000;
 const receipt = (dataForSeoMicroUsd: number) => ({

@@ -12,6 +12,7 @@ import { SeoEmpty } from "./seo-shared";
 
 export function SeoPageError({
   resetHref,
+  listProjectId,
   invalidFilters = false,
   status,
   owner,
@@ -20,6 +21,7 @@ export function SeoPageError({
   onRetry,
 }: {
   resetHref: string;
+  listProjectId?: string | null;
   invalidFilters?: boolean;
   status?: number;
   owner?: SeoOwner;
@@ -33,6 +35,7 @@ export function SeoPageError({
   useSeoPageErrorRefresh(askPage, router);
   const model = seoLoadRecovery({
     status,
+    listProjectId,
     invalidFilters,
     owner,
     hasSelection,

@@ -458,6 +458,7 @@ describe("GET /history", () => {
                 {
                   // A hit only in a full audit's hidden `seo_audit` line is no hit.
                   // The same rule applies to the continuation's `seo_crawl_next` line.
+                  // `seo_job` rows need a visible-text check for Light audits.
                   OR: [
                     {
                       description: {
@@ -476,6 +477,12 @@ describe("GET /history", () => {
                           {
                             description: {
                               contains: "seo\\_crawl\\_next",
+                              mode: "insensitive",
+                            },
+                          },
+                          {
+                            description: {
+                              contains: "seo\\_job",
                               mode: "insensitive",
                             },
                           },

@@ -23,7 +23,7 @@ import prisma from "@/lib/db/prisma";
  * was read is missed until the next search; it never matches by its line.
  */
 const PRIVATE_MARKER = {
-  OR: SEO_PRIVATE_MARKERS.map((marker) => ({
+  OR: [...SEO_PRIVATE_MARKERS, "seo_job"].map((marker) => ({
     description: {
       contains: marker.replaceAll("_", String.raw`\_`),
       mode: "insensitive" as const,
@@ -31,6 +31,7 @@ const PRIVATE_MARKER = {
   })),
 };
 const LINE_PREFIX = seoRequestLinePrefix(SEO_PRIVATE_MARKERS);
+const FOCUSED_LINE_PREFIX = seoRequestLinePrefix("seo_job");
 const OUTER_SPACE = `^${SEO_LINE_SPACE}+|${SEO_LINE_SPACE}+$`;
 
 /**
@@ -51,6 +52,7 @@ const MAX_JSON_OPENERS = 1000;
  */
 export function visibleDescriptionSql(description: Prisma.Sql): Prisma.Sql {
   const rest = Prisma.sql`regexp_replace(s.line, ${LINE_PREFIX}, '', 'i')`;
+  const focused = Prisma.sql`regexp_replace(s.line, ${FOCUSED_LINE_PREFIX}, '', 'i')`;
   return Prisma.sql`(
     SELECT CASE WHEN bool_or(l.hidden)
       THEN regexp_replace(
@@ -59,13 +61,20 @@ export function visibleDescriptionSql(description: Prisma.Sql): Prisma.Sql {
       ELSE ${description} END
     FROM (
       SELECT s.line, s.n,
-        s.line ~* ${LINE_PREFIX} AND CASE
+        CASE WHEN s.line ~* ${LINE_PREFIX} THEN CASE
           WHEN left(ltrim(${rest}, E' \t\r\n'), 1) IN ('[', '{')
             AND length(${rest}) - length(translate(${rest}, '[{', '')) > ${MAX_JSON_OPENERS}
             THEN true
           WHEN pg_input_is_valid(${rest}, 'json')
             THEN json_typeof(${rest}::json) IN ('object', 'array')
-          ELSE false END AS hidden
+          ELSE false END
+        WHEN s.line ~* ${FOCUSED_LINE_PREFIX} THEN CASE
+          WHEN length(${focused}) - length(translate(${focused}, '[{', '')) > ${MAX_JSON_OPENERS}
+            THEN true
+          WHEN pg_input_is_valid(${focused}, 'jsonb')
+            THEN coalesce((${focused}::jsonb -> 'lightAudit') = 'true'::jsonb, false)
+          ELSE false END
+        ELSE false END AS hidden
       FROM regexp_split_to_table(${description}, E'\r?\n') WITH ORDINALITY s(line, n)
     ) l
   )`;

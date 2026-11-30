@@ -8,14 +8,47 @@
  *
  *   RUN_DATABASE_INTEGRATION_TESTS=true DATABASE_URL=postgresql://… \
  *     pnpm --filter core test src/helpers/admin-seo-billing.postgres.test.ts
+ *
+ * The second suite approves a Light audit through the API, settles it through the worker's event
+ * route, and reads the admin billing and alerts back.
  */
 import { randomUUID } from "node:crypto";
 import type { Prisma } from "@sokosumi/database";
 import { PrismaRaw } from "@sokosumi/database/client";
 import { seoFullAuditPrice } from "@sokosumi/utils";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-
+import { getEnv } from "@/config/env";
+import mountTaskEvents from "@/routes/v1/tasks/[id]/events/post";
+import {
+  requestSeoAnalysisSchema,
+  type SeoActor,
+} from "@/schemas/project-seo.schema";
+import { SEO_LIGHT_AUDIT_PRICE } from "@/schemas/seo-audit-price.schema";
+import { addProjectSeoPage } from "@/services/project-seo.service";
+import { requestProjectSeoAnalysis } from "@/services/project-seo-operations.service";
 import { onSplitLayout } from "@/test/split-layout";
+import {
+  createTaskScheduleTestApp,
+  jsonRequest,
+} from "@/test-fixtures/task-schedule-app";
+
+vi.mock("@/middleware/auth", async (original) => ({
+  ...(await original<typeof import("@/middleware/auth")>()),
+  authMiddleware: (await import("@/test-fixtures/auth-middleware"))
+    .stubAuthMiddleware,
+}));
+vi.mock("@/clients/composio.client", async (original) => ({
+  ...(await original<typeof import("@/clients/composio.client")>()),
+  getComposio: () => ({}),
+}));
+vi.mock("@vercel/functions", async (original) => ({
+  ...(await original<typeof import("@vercel/functions")>()),
+  waitUntil: vi.fn(),
+}));
+// The flow publishes over Ably; the test env has no real key.
+vi.mock("@/lib/ably/client", async () =>
+  (await import("@/test/ably-client")).fakeAblyClientModule(),
+);
 
 // Before any import reads the environment: Preprod is on on the split layout.
 await vi.hoisted(async () => {
@@ -161,11 +194,11 @@ describe.runIf(onPostgres)(
         WITH progress AS (
           SELECT 'codex' AS run, 'RUNNING' AS task_status, false AS needs_credits, false AS retrying, false AS price_pending, '{}'::jsonb AS request, ${ids.codex}::text AS "taskId", ${coworkerId}::text AS approved_worker, true AS metered
           UNION ALL
-          SELECT 'unmatched', 'COMPLETED', false, false, false, ${JSON.stringify({ fullAuditCost: COST_900 })}::jsonb, ${ids.unmatched}::text, ${coworkerId}::text, true
+          SELECT 'unmatched', 'COMPLETED', false, false, false, ${JSON.stringify({ price: seoFullAuditPrice(), fullAuditCost: COST_900 })}::jsonb, ${ids.unmatched}::text, ${coworkerId}::text, true
           UNION ALL
-          SELECT 'untagged', 'COMPLETED', false, false, false, ${JSON.stringify({ fullAuditCost: COST_900 })}::jsonb, ${ids.untagged}::text, ${coworkerId}::text, true
+          SELECT 'untagged', 'COMPLETED', false, false, false, ${JSON.stringify({ price: seoFullAuditPrice(), fullAuditCost: COST_900 })}::jsonb, ${ids.untagged}::text, ${coworkerId}::text, true
           UNION ALL
-          SELECT 'mainnet', 'COMPLETED', false, false, false, ${JSON.stringify({ fullAuditCost: COST_900 })}::jsonb, ${ids.mainnet}::text, ${coworkerId}::text, true
+          SELECT 'mainnet', 'COMPLETED', false, false, false, ${JSON.stringify({ price: seoFullAuditPrice(), fullAuditCost: COST_900 })}::jsonb, ${ids.mainnet}::text, ${coworkerId}::text, true
         ), ${seoBillingCtes()}
         SELECT run, charged_credits::text, attempted_credits::text, billing_status
         FROM billing_summary
@@ -668,6 +701,243 @@ describe.runIf(onPostgres)(
             where: { id: { in: preprodEventIds } },
           });
         }
+      },
+      CASE_TIMEOUT,
+    );
+  },
+);
+
+/**
+ * A Light audit approved through the API and settled by its assigned worker through the event route
+ * bills at its stored terms: the settled charge is 150 credits, not the full audit's 750 minimum, and a
+ * paused settlement shows the attempted charge. A Light audit has no Search Console step, so its
+ * missing consent is not an alert.
+ */
+describe.runIf(onPostgres)(
+  "admin SEO billing of a settled Light audit (PostgreSQL)",
+  () => {
+    let network: typeof import("@/lib/db/network-scope");
+    let prisma: typeof import("@/lib/db/prisma").default;
+    let env: ReturnType<typeof getEnv>;
+    const previous = {
+      executor: getEnv().SEO_ANALYSIS_EXECUTOR,
+      dispatch: getEnv().SEO_ANALYSIS_DISPATCH_ENABLED,
+    };
+    const userId = randomUUID();
+    const workspaceId = randomUUID();
+    const auditId = randomUUID();
+    const vendorId = randomUUID();
+    const coworkerId = randomUUID();
+    const actor: SeoActor = {
+      owner: { kind: "audit", id: auditId },
+      userId,
+      workspaceId,
+      organizationId: null,
+    };
+    const expectedContext = {
+      ownerId: userId,
+      organizationId: null,
+      workspaceId,
+    };
+    let pageId: string;
+    const lightAudit = () =>
+      requestSeoAnalysisSchema.parse({
+        kind: "audit_lite",
+        lightAudit: true,
+        analyses: ["page.inspect", "links.refresh"],
+        pageIds: [pageId],
+        countryCode: "US",
+        languageCode: "en",
+        maxProviderCalls: 1,
+        idempotencyKey: randomUUID(),
+      });
+    const lightCost = {
+      version: 1,
+      gatewayMicroUsd: 0,
+      directModelMicroUsd: 0,
+      dataForSeoMicroUsd: 1_000_000,
+      otherApiMicroUsd: 0,
+    };
+    async function setBalance(credits: bigint) {
+      const db = network.createNetworkScope("mainnet").networkDb;
+      await db.creditBucket.deleteMany({ where: { userId } });
+      if (credits === 0n) return;
+      const topUp = await db.transaction.create({
+        data: { amount: credits * CREDIT, userId },
+        select: { id: true },
+      });
+      await db.creditBucket.create({
+        data: {
+          amount: credits * CREDIT,
+          userId,
+          sourceTransactionId: topUp.id,
+        },
+      });
+    }
+    const post = (
+      taskId: string,
+      path: string,
+      body: Record<string, unknown>,
+    ) =>
+      createTaskScheduleTestApp(
+        mountTaskEvents,
+        { actor: "coworker", coworkerId, vendorId },
+        null,
+      ).request(
+        `http://localhost/${taskId}/events${path}`,
+        jsonRequest("POST", { expectedContext, ...body }),
+      );
+    const billingRow = async (taskId: string) =>
+      (
+        await listAdminSeoAlerts({
+          period: "all",
+          page: 1,
+          view: "billing",
+        })
+      ).billing.find((row) => row.taskId === taskId);
+    const alertRow = async (taskId: string) =>
+      (await listAdminSeoAlerts({ period: "all", page: 1 })).items.find(
+        (row) => row.taskId === taskId,
+      );
+    let listAdminSeoAlerts: typeof import("@/services/admin-seo-alerts").listAdminSeoAlerts;
+
+    beforeAll(async () => {
+      network = await import("@/lib/db/network-scope");
+      ({ default: prisma } = await import("@/lib/db/prisma"));
+      ({ listAdminSeoAlerts: listAdminSeoAlerts } = await import(
+        "@/services/admin-seo-alerts"
+      ));
+      env = getEnv();
+      env.SEO_ANALYSIS_DISPATCH_ENABLED = true;
+      env.SEO_ANALYSIS_EXECUTOR = {
+        coworkerId,
+        workspaceId,
+        ownerId: userId,
+        organizationId: null,
+        canUsePaidSearchData: true,
+        canSchedule: true,
+      };
+      await prisma.user.create({
+        data: {
+          id: userId,
+          name: "SEO Light billing",
+          email: `${userId}@example.test`,
+          emailVerified: true,
+          createdAt: new Date(),
+          updatedAt: new Date(),
+          workspace: { create: { id: workspaceId } },
+        },
+      });
+      await prisma.seoAudit.create({
+        data: { id: auditId, workspaceId, createdById: userId, name: "Light" },
+      });
+      await prisma.vendor.create({
+        data: { id: vendorId, slug: vendorId, name: "SEO Light vendor" },
+      });
+      await prisma.coworker.create({
+        data: {
+          id: coworkerId,
+          slug: coworkerId,
+          name: "SEO checks",
+          vendorId,
+          isWhitelisted: true,
+          capabilities: ["tasks"],
+        },
+      });
+      pageId = (
+        await addProjectSeoPage(actor, {
+          url: "https://example.test/light",
+          relationship: "primary",
+        })
+      ).id;
+    }, SETUP_TIMEOUT);
+
+    afterAll(async () => {
+      env.SEO_ANALYSIS_EXECUTOR = previous.executor;
+      env.SEO_ANALYSIS_DISPATCH_ENABLED = previous.dispatch;
+      await prisma.projectSeoAnalysis.deleteMany({ where: { auditId } });
+      await prisma.task.deleteMany({ where: { workspaceId } });
+      const db = network.createNetworkScope("mainnet").networkDb;
+      await db.creditBucket.deleteMany({ where: { userId } });
+      await db.transaction.deleteMany({ where: { userId } });
+      await prisma.workspace.deleteMany({ where: { id: workspaceId } });
+      await prisma.user.deleteMany({ where: { id: userId } });
+      await prisma.coworker.deleteMany({ where: { vendorId } });
+      await prisma.vendor.deleteMany({ where: { id: vendorId } });
+    }, SETUP_TIMEOUT);
+
+    it(
+      "settles at the approved Light minimum and shows a paused settlement as needing credits",
+      async () => {
+        await setBalance(150n);
+        const settled = await requestProjectSeoAnalysis(actor, lightAudit());
+        const settledTaskId = settled.taskId!;
+        expect(settled.request).toMatchObject({
+          lightAudit: true,
+          price: SEO_LIGHT_AUDIT_PRICE,
+        });
+        expect(
+          (await post(settledTaskId, "/context-v1", { status: "RUNNING" }))
+            .status,
+        ).toBe(201);
+        const settledResponse = await post(
+          settledTaskId,
+          "/seo-settlement-v1",
+          {
+            status: "COMPLETED",
+            credits: 150,
+            fullAuditCost: lightCost,
+          },
+        );
+        expect(settledResponse.status).toBe(201);
+        expect((await settledResponse.json()).data).toMatchObject({
+          status: "COMPLETED",
+          credits: 150,
+          transactionId: expect.any(String),
+        });
+        expect(await billingRow(settledTaskId)).toMatchObject({
+          status: "settled",
+          approvedMaxCredits: null,
+          chargedCredits: 150,
+          attemptedCredits: 150,
+          cost: lightCost,
+        });
+        expect(await alertRow(settledTaskId)).toBeUndefined();
+
+        await setBalance(150n);
+        const paused = await requestProjectSeoAnalysis(actor, lightAudit());
+        const pausedTaskId = paused.taskId!;
+        expect(
+          (await post(pausedTaskId, "/context-v1", { status: "RUNNING" }))
+            .status,
+        ).toBe(201);
+        await setBalance(100n);
+        expect(
+          (
+            await post(pausedTaskId, "/seo-settlement-v1", {
+              status: "COMPLETED",
+              credits: 150,
+              fullAuditCost: lightCost,
+            })
+          ).status,
+        ).toBe(422);
+        expect(
+          await prisma.projectSeoAnalysis.findUniqueOrThrow({
+            where: { taskId: pausedTaskId },
+          }),
+        ).toMatchObject({
+          request: { pendingFullAuditCost: lightCost },
+        });
+        expect(await billingRow(pausedTaskId)).toMatchObject({
+          status: "needsCredits",
+          chargedCredits: null,
+          attemptedCredits: 150,
+          cost: lightCost,
+        });
+        expect(await alertRow(pausedTaskId)).toMatchObject({
+          severity: "warning",
+          reasons: ["priceNeedsCredits"],
+        });
       },
       CASE_TIMEOUT,
     );

@@ -13678,6 +13678,7 @@ export type ProjectSeoAction = {
             sessions: number;
         };
     };
+    dismissed?: boolean;
     taskId: string | null;
     status: 'recommended' | 'needs_review' | 'task_created' | 'unavailable' | 'implemented' | 'verified' | 'canceled' | 'failed';
     completedAt?: Date;
@@ -14228,6 +14229,17 @@ export type ProjectSeoRunDiff = {
             to: number;
         }>;
         moveCount: number;
+        pageLinks?: Array<{
+            pageUrl: string;
+            backlinks: {
+                from: number;
+                to: number;
+            } | null;
+            referringDomains: {
+                from: number;
+                to: number;
+            } | null;
+        }>;
     };
 };
 
@@ -14366,6 +14378,10 @@ export type RequestProjectSeoAnalysisRequest = {
     devices?: Array<'mobile' | 'desktop'>;
     competitorUrls?: Array<string>;
     analyses?: Array<'page.inspect' | 'keyword.refresh' | 'links.refresh'>;
+    /**
+     * Approve a Light audit from 150 credits per run. Use audit_lite with page.inspect and links.refresh on owned pages, with no keywords or competitors.
+     */
+    lightAudit?: true;
     maxProviderCalls?: number;
     fullAuditCredits?: 750;
     /**
@@ -14446,6 +14462,12 @@ export type AcknowledgeProjectSeoReviewRequest = {
     period?: string;
     baselineObservationId: string;
     observationId: string;
+};
+
+export type SetProjectSeoActionDismissedRequest = {
+    observationId: string;
+    actionId: string;
+    dismissed: boolean;
 };
 
 export type ProjectSeoStatisticsProperties = {
@@ -85918,6 +85940,110 @@ export type AcknowledgeProjectSeoReviewResponses = {
 
 export type AcknowledgeProjectSeoReviewResponse = AcknowledgeProjectSeoReviewResponses[keyof AcknowledgeProjectSeoReviewResponses];
 
+export type SetProjectSeoActionDismissedData = {
+    body: SetProjectSeoActionDismissedRequest;
+    headers?: {
+        /**
+         * Optional organization slug to set the organization context.
+         */
+        'X-Organization-Slug'?: string;
+    };
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/projects/{id}/seo/actions/dismissal';
+};
+
+export type SetProjectSeoActionDismissedErrors = {
+    /**
+     * Invalid SEO request
+     */
+    400: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Forbidden
+     */
+    403: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Not found
+     */
+    404: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Concurrent edit or conflicting request
+     */
+    409: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type SetProjectSeoActionDismissedError = SetProjectSeoActionDismissedErrors[keyof SetProjectSeoActionDismissedErrors];
+
+export type SetProjectSeoActionDismissedResponses = {
+    /**
+     * Action dismissal updated
+     */
+    204: void;
+};
+
+export type SetProjectSeoActionDismissedResponse = SetProjectSeoActionDismissedResponses[keyof SetProjectSeoActionDismissedResponses];
+
 export type ListProjectSeoStatisticsPropertiesData = {
     body?: never;
     headers?: {
@@ -89259,6 +89385,110 @@ export type AcknowledgeSeoAuditReviewResponses = {
 };
 
 export type AcknowledgeSeoAuditReviewResponse = AcknowledgeSeoAuditReviewResponses[keyof AcknowledgeSeoAuditReviewResponses];
+
+export type SetSeoAuditActionDismissedData = {
+    body: SetProjectSeoActionDismissedRequest;
+    headers?: {
+        /**
+         * Optional organization slug to set the organization context.
+         */
+        'X-Organization-Slug'?: string;
+    };
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/seo/audits/{id}/actions/dismissal';
+};
+
+export type SetSeoAuditActionDismissedErrors = {
+    /**
+     * Invalid SEO request
+     */
+    400: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Forbidden
+     */
+    403: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Not found
+     */
+    404: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Concurrent edit or conflicting request
+     */
+    409: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type SetSeoAuditActionDismissedError = SetSeoAuditActionDismissedErrors[keyof SetSeoAuditActionDismissedErrors];
+
+export type SetSeoAuditActionDismissedResponses = {
+    /**
+     * Action dismissal updated
+     */
+    204: void;
+};
+
+export type SetSeoAuditActionDismissedResponse = SetSeoAuditActionDismissedResponses[keyof SetSeoAuditActionDismissedResponses];
 
 export type ListSeoAuditStatisticsPropertiesData = {
     body?: never;

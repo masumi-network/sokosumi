@@ -13379,7 +13379,16 @@
       "editScope": "Editar selección de páginas",
       "runAnalysis": "Iniciar comprobación",
       "runFullAudit": "Iniciar auditoría completa",
-      "runPageCheck": "Iniciar comprobación de página",
+      "runPageCheck": "Ejecutar comprobación de página",
+      "retryPageCheck": "Repetir comprobación de página (gratis)",
+      "runMenu": {
+        "label": "Más comprobaciones y programación",
+        "runOnce": "Ejecutar una vez",
+        "moreChecks": "Más comprobaciones",
+        "lightAudit": "Auditoría ligera",
+        "lightAuditHint": "Revisión de páginas y backlinks de las páginas seleccionadas",
+        "customCheckHint": "Posiciones de palabras clave y backlinks a tu elección"
+      },
       "brief": {
         "completionEvent": "Evento de Google Analytics cuando un visitante completa el objetivo (opcional)",
         "title": "Objetivos de la auditoría",
@@ -14044,6 +14053,15 @@
         "needs_review": "Review again",
         "laterMeasurement": "Later audit",
         "markReviewed": "Mark reviewed",
+        "dismiss": "Descartar",
+        "dismissed": {
+          "title": "Descartadas ({count})",
+          "chip": "Descartada",
+          "restore": "Restaurar",
+          "saved": "Acción descartada",
+          "restored": "Acción restaurada",
+          "note": "Descartada solo oculta la acción de las listas. No está verificada: las comprobaciones conservan lo que encontraron y una comprobación posterior puede proponerla de nuevo."
+        },
         "topicPhrase": "The public headlines contain the same phrase.",
         "topicSection": "The publisher assigned these articles to the same section.",
         "topicQuery": "Your private Search Console data recorded “{query}” for {count, number} of these pages from {from} to {to}.",
@@ -14382,19 +14400,25 @@
           "limited": "Iniciar auditoría limitada",
           "limitedMonitor": "Programar auditorías limitadas"
         },
-        "title": "Iniciar comprobación",
         "description": "El agente empieza con estos ajustes. Los resultados existentes siguen disponibles mientras se ejecuta.",
         "options": "Cambiar opciones",
         "summary": {
           "keywordCount": "{count} palabras clave"
         },
-        "kind": "Tipo de comprobación",
         "page_check": "Comprobación de página",
         "rankings": "Posiciones de palabras clave",
         "links": "Resumen de enlaces entrantes",
         "audit_lite": "Comprobación personalizada",
         "audit_full": "Auditoría completa",
         "crawl_next": "Siguientes 500 páginas",
+        "start": {
+          "page_check": "Iniciar comprobación de página",
+          "audit_light": "Iniciar auditoría ligera",
+          "rankings": "Comprobar posiciones de palabras clave",
+          "links": "Comprobar enlaces entrantes",
+          "audit_lite": "Iniciar comprobación personalizada",
+          "audit_full": "Iniciar auditoría completa"
+        },
         "keywords": "Palabras clave, una por línea",
         "competitors": "URL de competidores, una por línea",
         "country": "País de búsqueda",
@@ -14402,13 +14426,15 @@
         "devices": "Dispositivos",
         "mobile": "Móvil",
         "desktop": "Ordenador",
-        "htmlOnly": "Lee el HTML de las páginas seleccionadas. Esta comprobación no usa datos de búsqueda de pago ni llamadas a modelos.",
+        "htmlOnly": "Revisa el HTML de cada página seleccionada para detectar problemas como la falta de un título. No usa datos de búsqueda de pago ni modelos de IA.",
+        "freePrice": "Gratis, 0 créditos",
+        "freePricePerRun": "Gratis, 0 créditos por ejecución",
+        "fullNeedsOneHost": "Para iniciar una auditoría completa, selecciona páginas del mismo host.",
         "maxCredits": "Hasta {credits, plural, =1 {# crédito} other {# créditos}}",
         "maxCreditsPerRun": "Hasta {credits, plural, =1 {# crédito} other {# créditos}} por ejecución",
         "fullAuditCredits": "Aproximadamente {credits, plural, =1 {# crédito} other {# créditos}}",
         "fullAuditCreditsPerRun": "Aproximadamente {credits, plural, =1 {# crédito} other {# créditos}} por ejecución",
         "htmlService": "Este servicio admite comprobaciones de páginas HTML. Los datos de búsqueda y las auditorías completas no están disponibles aquí.",
-        "submit": "Iniciar comprobación",
         "queued": "Comprobación solicitada",
         "publicLinkScope": "La auditoría sigue automáticamente los enlaces internos del sitio público aprobado y toma una muestra de hasta {limit} URL de destino. No hace falta subir archivos. Con Search Console conectado, Google solo inspecciona URL de la propiedad aprobada.",
         "customSitemap": "URL pública del sitemap (opcional)",
@@ -14417,18 +14443,15 @@
         "importSitemapHelp": "Se compartirán hasta {count} URL de páginas de la lista en esta auditoría. El archivo XML permanece en tu dispositivo.",
         "sitemapReading": "Leyendo sitemap…",
         "sitemapInvalid": "Elige un sitemap de menos de 512 KiB con páginas públicas de este sitio.",
-        "includePropertyTotals": "Incluir en el informe los totales, las páginas y las consultas de búsqueda web de toda la propiedad.",
-        "includeSitemaps": "Incluir en el informe el estado de los sitemaps enviados a Google para esta propiedad.",
         "alreadyRunning": "Hay una comprobación en curso. Espera su resultado antes de iniciar la siguiente.",
         "noPermission": "No se puede solicitar una comprobación para estas páginas.",
         "running": "Comprobaciones en curso",
         "requested": "Solicitada",
         "completed": "Completada",
         "failed": "Fallida",
-        "invalid": "Revisa las páginas, palabras clave, mercado y dispositivos. Las auditorías completas admiten una palabra clave y ambos dispositivos.",
+        "invalid": "Revisa las páginas, palabras clave, mercado y dispositivos.",
         "keywordsHelp": "Introduce hasta 20 palabras clave, con un máximo de 80 caracteres cada una.",
         "relatedPages": "{added, plural, =0 {La auditoría cubre las páginas seleccionadas.} one {La auditoría cubre las páginas seleccionadas y puede añadir # página más de este sitio que encaje con tu objetivo.} other {La auditoría cubre las páginas seleccionadas y puede añadir hasta # páginas más de este sitio que encajen con tu objetivo.}} También comprueba la indexación de otras páginas relevantes, hasta {count} páginas en total.",
-        "fullHelp": "Las auditorías completas admiten una palabra clave y ambos dispositivos. Todas las páginas seleccionadas usan el mismo mercado.",
         "serviceUnavailable": "Las comprobaciones no están disponibles en este espacio de trabajo. Vuelve a la auditoría.",
         "returnToAudit": "Volver a la auditoría",
         "modules": "Revisiones incluidas",
@@ -14439,7 +14462,13 @@
         },
         "budgetTooLow": "Selecciona menos palabras clave y páginas competidoras.",
         "scopeTooLarge": "Para esta revisión, elige una página o un grupo de hasta {count} páginas.",
-        "includeShared": "Quienes puedan ver esta auditoría también podrán ver los datos de Google que incluyas."
+        "audit_light": "Auditoría ligera",
+        "lightOnly": "Detecta problemas en las páginas y mide sus backlinks.",
+        "lightCredits": "Desde {credits, plural, =1 {# crédito} other {# créditos}}",
+        "lightCreditsPerRun": "Desde {credits, plural, =1 {# crédito} other {# créditos}} por ejecución",
+        "includeGoogle": "Incluir datos de búsqueda de Google",
+        "googleShared": "Quienes vean el informe también podrán ver los datos de Search Console incluidos.",
+        "paidUnavailable": "Esta comprobación necesita datos de búsqueda de pago, que el servicio de comprobaciones de este espacio de trabajo no ofrece. No se envió nada."
       },
       "statistics": {
         "title": "Conexiones de Google",
@@ -14511,6 +14540,14 @@
         "unavailable": "Las comprobaciones programadas no están disponibles aquí. Vuelve a la auditoría.",
         "title": "Comprobaciones programadas",
         "create": "Programar revisiones",
+        "schedule": {
+          "page_check": "Programar comprobación de página",
+          "audit_light": "Programar auditoría ligera",
+          "rankings": "Programar comprobación de posiciones",
+          "links": "Programar comprobación de enlaces entrantes",
+          "audit_lite": "Programar comprobación personalizada",
+          "audit_full": "Programar auditoría completa"
+        },
         "description": "El agente repite esta revisión según un plan. Puedes pausarla o terminarla en cualquier momento.",
         "created": "Seguimiento SEO programado",
         "next": "Próxima ejecución",
@@ -14585,7 +14622,9 @@
           "interval": "cada {days} días a las {time}",
           "endsOn": "Termina el {date}."
         },
-        "onceADay": "Una comprobación de página se ejecuta como máximo una vez al día, a una hora."
+        "onceADay": "Una comprobación de página se ejecuta como máximo una vez al día, a una hora.",
+        "check": "Comprobación a programar",
+        "runsPlanned": "{count, plural, one {# ejecución programada} other {# ejecuciones programadas}}"
       },
       "pageChange": {
         "title": "Registrar un cambio",
@@ -14933,6 +14972,10 @@
         "reviewEvidence": "Ver {count, plural, one {# acción de la auditoría} other {# acciones de la auditoría}}",
         "connectedSearch": "Search Console está conectado",
         "statisticsMissing": "Las estadísticas no están configuradas",
+        "analyticsNotice": {
+          "title": "Google Analytics no está conectado",
+          "impact": "Analytics te muestra cuántas visitas reciben las páginas de esta auditoría."
+        },
         "demand": {
           "title": "Palabras clave comprobadas con más búsquedas",
           "unit": "Búsquedas al mes",
@@ -15005,7 +15048,18 @@
           "stillOpen": "Siguen fallando"
         },
         "rulebookChange": "Las pruebas cambiaron entre las dos comprobaciones. Se {compared, plural, one {compara # prueba que ejecutaron ambas} other {comparan # pruebas que ejecutaron ambas}}; {other, plural, one {# queda fuera} other {# quedan fuera}}.",
-        "firstNew": "Primeras pruebas fallidas nuevas"
+        "pageLinks": {
+          "title": "Enlaces entrantes y sitios que enlazan",
+          "change": "{metric}: {from, number} → {to, number}",
+          "count": "{metric}: {count, number}",
+          "unmeasured": "{metric}: no disponible"
+        },
+        "priority": {
+          "label": "Corregir primero",
+          "new": "La comprobación anterior no detectó problemas con esta regla.",
+          "stillOpen": "Esta prueba falló en ambas comprobaciones."
+        },
+        "baseline": "Estas cifras sirven de referencia para la próxima comparación."
       },
       "filterDates": "Filtrar por fecha",
       "syncNow": "Sincronizar ahora",
@@ -15872,6 +15926,18 @@
           "other": "The speed test did not finish."
         }
       },
+      "fixCheck": {
+        "action": "Comprobar corrección",
+        "checking": "Comprobando esta página",
+        "running": "Hay una comprobación en curso",
+        "queued": "Se solicitó una nueva comprobación gratuita de la página.",
+        "help": "Vuelve a comprobar el HTML de esta página para detectar el problema indicado. Cuesta 0 créditos.",
+        "fixed": "Corregido en la comprobación del {day}",
+        "failing": "Sigue fallando en la comprobación del {day}",
+        "completed": "Comprobación de la página completada.",
+        "confirmed": "Corregido: «{title}».",
+        "stillFailing": "Sigue fallando: «{title}»."
+      },
       "siteCrawl": {
         "title": "Site crawl",
         "read": "Pages read: {count}",
@@ -15969,7 +16035,8 @@
           "moreFindings": "{count, plural, one {# more issue} other {# more issues}}",
           "skipped": "Picked but not audited"
         }
-      }
+      },
+      "runLightAudit": "Ejecutar auditoría ligera"
     },
     "AdDataConsent": {
       "title": "Datos de anuncios",

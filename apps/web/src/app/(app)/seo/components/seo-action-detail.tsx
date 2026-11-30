@@ -1,7 +1,8 @@
 "use client";
 
 import type { ProjectSeoAction } from "@sokosumi/core-client";
-import { useTranslations } from "next-intl";
+import { SearchCheck } from "lucide-react";
+import { useFormatter, useTranslations } from "next-intl";
 import type { ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { DialogTitle } from "@/components/ui/dialog";
@@ -22,6 +23,7 @@ import {
   seoPageLabel,
   seoSiteUrl,
 } from "./seo-shared";
+import { useSeoActionCheck } from "./use-seo-action-check";
 import type { SeoWorkspaceModel } from "./use-seo-workspace";
 
 /**
@@ -51,8 +53,10 @@ export function SeoActionDetail({
   severity: SeoIssueSeverity | null;
 }) {
   const t = useTranslations("App.Seo");
+  const format = useFormatter();
   const report = useSeoResultTranslations("App.Seo");
   const finding = useSeoActionFinding(action, model);
+  const check = useSeoActionCheck(action, model);
   const instructions = useSeoActionInstructions(action, finding);
   const rankedKeywordsRef = "rankingData.page.ranked";
   const references = action.decision
@@ -76,6 +80,8 @@ export function SeoActionDetail({
   );
   const tint = TINT[severity ?? "none"];
   const effort = `${report("actions.effort")}: ${report(`priority.${action.effort}`)}`;
+  // Dismissed is a reader's decision, not a state a check confirmed: it says so apart from the status chips.
+  const dismissed = action.dismissed === true;
   return (
     <>
       {/* The top padding keeps the close button clear of the title. */}
@@ -139,12 +145,59 @@ export function SeoActionDetail({
               {report(`actions.${action.status}`)}
             </Chip>
           ) : null}
+          {/* What a later check of this page read, as Core read the rule the fix names. A check that was only
+              requested, or that finished without reading the rule, says nothing and shows nothing. */}
+          {check.result && check.resultAt ? (
+            <Chip
+              title={t("fixCheck.help")}
+              className={
+                check.result === "fixed"
+                  ? "bg-chart-3-quinary border-chart-3"
+                  : cn(tint.fill, tint.edge)
+              }
+            >
+              {t(`fixCheck.${check.result}`, {
+                day: format.dateTime(check.resultAt, {
+                  dateStyle: "medium",
+                  timeZone: "UTC",
+                }),
+              })}
+            </Chip>
+          ) : null}
           {action.effort !== "unknown" && (
             <Chip className="bg-muted text-muted-foreground" title={effort}>
               {effort}
             </Chip>
           )}
+          {dismissed && (
+            <Chip className="text-muted-foreground border border-dashed">
+              {report("actions.dismissed.chip")}
+            </Chip>
+          )}
         </div>
+        {/* The words keep a dismissed action from reading as verified: the check still finds the issue. */}
+        {dismissed && (
+          <p className="text-muted-foreground text-xs">
+            {t("actions.dismissed.note")}
+          </p>
+        )}
+        {/* A quiet word under the facts, not a fourth button in the bar: the bar is for the work. Dismiss only
+            with the edit right, and never in place of a verification; Restore is the way back. */}
+        {model.data.availableActions.canEdit &&
+          (dismissed || action.status !== "verified") && (
+            <Button
+              type="button"
+              size="sm"
+              variant="link"
+              className="text-muted-foreground h-auto p-0 text-xs"
+              loading={model.pending}
+              onClick={() => void model.setActionDismissed(action, !dismissed)}
+            >
+              {dismissed
+                ? t("actions.dismissed.restore")
+                : t("actions.dismiss")}
+            </Button>
+          )}
       </div>
       {/* The body gives up its room first, down to a floor: on a very short screen the whole dialog scrolls, so
           the buttons at the foot stay in reach. */}
@@ -401,6 +454,28 @@ export function SeoActionDetail({
           </Button>
         )}
         <SeoActionTaskButton action={action} model={model} />
+        {/* A fix that is in place needs no Task: the free check of its page says whether it is. It waits for the
+            check in flight, as Core runs one at a time. */}
+        {check.target.ok && check.canRequest ? (
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            title={t("fixCheck.help")}
+            loading={model.pending}
+            disabled={check.blocked}
+            onClick={() => {
+              void check.request();
+            }}
+          >
+            <SearchCheck />
+            {check.checking
+              ? t("fixCheck.checking")
+              : check.blocked
+                ? t("fixCheck.running")
+                : t("fixCheck.action")}
+          </Button>
+        ) : null}
         {action.status !== "needs_review" && (
           <SeoCopyButton
             text={instructions}

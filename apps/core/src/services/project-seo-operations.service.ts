@@ -5,12 +5,9 @@ import type {
 } from "@sokosumi/database";
 import {
   CORE_API_ERROR_KINDS,
-  SEO_FULL_AUDIT_MAX_PROVIDER_USD,
   seasonalUpdateHasPassed,
-  seoFullAuditAutoPages,
   seoTaskDescription,
 } from "@sokosumi/utils";
-
 import { badRequest, conflict, notFound } from "@/helpers/error";
 import {
   publicDecisionAction,
@@ -29,19 +26,20 @@ import {
   seoAnalysisAdmissionCredits,
 } from "@/lib/seo/analysis-price";
 import { fullAuditBillingContext } from "@/lib/seo/audit-settlement";
-import { auditSitemapInput } from "@/lib/seo/audit-sitemap-input";
 import { seoVisibilityFor } from "@/lib/seo/data-visibility";
-import { seoPageComparisonKey } from "@/lib/seo/related-page-selection";
 import { searchOpportunities } from "@/lib/seo/search-opportunities";
-import { selectedModules, seoTaskSummary } from "@/lib/seo/seo-task-summary";
+import { seoTaskName, seoTaskSummary } from "@/lib/seo/seo-task-summary";
 import type {
   RequestSeoAnalysis,
   SeoActor,
 } from "@/schemas/project-seo.schema";
-import { SEO_MAX_PAGES } from "@/schemas/project-seo.schema";
 import { nativeSeoMetricsSchema } from "@/schemas/project-seo-native-metrics.schema";
-import { SEO_MAX_PACKET_CHARS } from "@/schemas/seo-task-pages.schema";
+import type { SeoLightAuditPrice } from "@/schemas/seo-audit-price.schema";
 import { requireNoActiveSeoAnalysis } from "./project-seo-analysis-concurrency";
+import {
+  seoTaskPacket,
+  validateSeoAnalysis,
+} from "./project-seo-analysis-request";
 import {
   type PlannedSeoMonitorRun,
   requirePlannedSeoMonitorRun,
@@ -60,10 +58,7 @@ import {
   sha256,
 } from "./project-seo-store";
 import { requireLockedOpenProject } from "./project-social-connections.service";
-import {
-  type PublicPageGoals,
-  pinSeoAuditBrief,
-} from "./seo-audit-brief-dispatch";
+import { pinSeoAuditBrief } from "./seo-audit-brief-dispatch";
 import {
   type AuditSearchConsoleProof,
   assertAuditSearchConsoleCurrent,
@@ -83,153 +78,6 @@ async function requireSeoTaskProject(
       workspaceId: actor.workspaceId,
     });
   return owner.projectId;
-}
-
-// Same disallowed priced operators as the public worker request protocol.
-const PRICED_SEARCH_OPERATOR =
-  /(?:^|[\s("'+-])(?:allinanchor|allintext|allintitle|allinurl|cache|define|definition|filetype|id|inanchor|info|intext|intitle|inurl|link|site):/i;
-const keywordIdentity = (value: string) =>
-  value.normalize("NFC").toLowerCase().trim().replace(/\s+/g, " ");
-
-/** The Task packet the SEO worker reads. Refuse it here when the worker would refuse it. */
-export function seoTaskPacket(
-  input: RequestSeoAnalysis,
-  pageUrls: string[],
-  requestId: string,
-  context?: PublicPageGoals,
-): Prisma.InputJsonObject {
-  if (
-    Boolean(input.sharedBrief) !== Boolean(context) ||
-    (context && input.kind !== "audit_full")
-  )
-    throw badRequest("Choose shared page goals for one full audit only");
-  const price =
-    input.fullAuditPrice ??
-    (input.fullAuditCredits === undefined
-      ? undefined
-      : { kind: "fixed", credits: input.fullAuditCredits });
-  if (
-    input.kind === "audit_full" &&
-    price &&
-    new Set(pageUrls.map(seoPageComparisonKey)).size !== pageUrls.length
-  )
-    throw badRequest(
-      "Select each audit page once, including equivalent URL encodings",
-    );
-  const autoPages = seoFullAuditAutoPages(pageUrls.length);
-  const packet: Prisma.InputJsonObject =
-    input.kind === "audit_full"
-      ? {
-          version: context ? 2 : 1,
-          ...(context ? { context } : {}),
-          requestId,
-          pageUrls,
-          ...(price ? { price, inspectRelated: true } : {}),
-          // The worker adds pages only with this count. The stored request freezes it for the import.
-          ...(price && autoPages ? { autoPages } : {}),
-          ...auditSitemapInput(input, pageUrls),
-          ...(input.keywords[0] ? { keyword: input.keywords[0] } : {}),
-          countryCode: input.countryCode,
-          languageCode: input.languageCode,
-          ...(input.fullAuditLimits ? { limits: input.fullAuditLimits } : {}),
-        }
-      : {
-          version: 1,
-          requestId,
-          kind: input.kind,
-          pageUrls,
-          competitorUrls: input.competitorUrls.map(normalizeSeoUrl),
-          keywords: input.keywords,
-          countryCode: input.countryCode,
-          languageCode: input.languageCode,
-          devices: input.devices,
-          ...(input.analyses ? { analyses: input.analyses } : {}),
-          budget: {
-            maxPages: pageUrls.length,
-            maxKeywords: input.keywords.length,
-            maxCompetitors: input.competitorUrls.length,
-            maxProviderCalls: input.maxProviderCalls,
-          },
-        };
-  if (JSON.stringify(packet).length > SEO_MAX_PACKET_CHARS)
-    throw badRequest(
-      "The SEO request is too long for the worker. Use shorter URLs or fewer pages, keywords or competitors",
-    );
-  return packet;
-}
-
-export function validateSeoAnalysis(
-  input: RequestSeoAnalysis,
-  pageUrls: string[],
-): void {
-  if (
-    (input.allowLimitedAudit ||
-      input.searchConsolePropertyId ||
-      input.includeSitemaps ||
-      input.includePropertyTotals) &&
-    input.kind !== "audit_full"
-  )
-    throw badRequest("Search Console audit choices apply only to a full audit");
-  auditSitemapInput(input, pageUrls);
-  if (!pageUrls.length || pageUrls.length > SEO_MAX_PAGES)
-    throw badRequest("Select between one and ten pages for an analysis");
-  if (new Set(input.devices).size !== input.devices.length)
-    throw badRequest("Select each device once");
-  if (
-    new Set(input.keywords.map(keywordIdentity)).size !== input.keywords.length
-  )
-    throw badRequest("Select each keyword once");
-  if (input.keywords.some((word) => PRICED_SEARCH_OPERATOR.test(word)))
-    throw badRequest("Remove the search operator from the keyword");
-  if (input.analyses && new Set(input.analyses).size !== input.analyses.length)
-    throw badRequest("Select each analysis once");
-  if (
-    new Set(input.competitorUrls.map(normalizeSeoUrl)).size !==
-    input.competitorUrls.length
-  )
-    throw badRequest("Select each competitor once");
-  if (input.kind === "audit_full") {
-    if (
-      (input.fullAuditPrice || input.fullAuditCredits !== undefined) &&
-      (input.fullAuditLimits?.usd ?? 0) > SEO_FULL_AUDIT_MAX_PROVIDER_USD
-    )
-      throw badRequest(
-        "The full-audit data budget exceeds the provider allowance",
-      );
-    if (input.analyses || input.competitorUrls.length)
-      throw badRequest("Full audits cannot use focused analysis options");
-    if (input.keywords.length > 1)
-      throw badRequest("A full audit accepts one optional target keyword");
-    if (input.devices.length !== 2)
-      throw badRequest("A full audit checks both mobile and desktop");
-    if (new Set(pageUrls.map((url) => new URL(url).host)).size !== 1)
-      throw badRequest("A full related-page audit uses pages on the same host");
-    return;
-  }
-  if (input.fullAuditPrice || input.fullAuditCredits !== undefined)
-    throw badRequest("A full-audit price applies only to full audits");
-  if (input.fullAuditLimits)
-    throw badRequest("Full-audit limits apply only to full audits");
-  const modules = selectedModules(input);
-  if (input.kind !== "audit_lite" && input.analyses)
-    throw badRequest("Choose individual checks only for Audit Lite");
-  if (modules.includes("keyword.refresh") && !input.keywords.length)
-    throw badRequest("Add keywords for a ranking refresh");
-  if (!modules.includes("links.refresh") && input.competitorUrls.length)
-    throw badRequest("Competitor targets require a links refresh");
-  const calls =
-    (modules.includes("keyword.refresh")
-      ? input.keywords.length * input.devices.length
-      : 0) +
-    (modules.includes("links.refresh")
-      ? pageUrls.length + input.competitorUrls.length
-      : 0);
-  if (calls > input.maxProviderCalls)
-    throw badRequest("The selected checks exceed the provider-call budget");
-  if (
-    input.competitorUrls.some((url) => pageUrls.includes(normalizeSeoUrl(url)))
-  )
-    throw badRequest("An owned page cannot also be a competitor target");
 }
 
 /** Check the same scope, executor, idempotency key and spending limit before Google and again before dispatch. */
@@ -380,6 +228,7 @@ export async function requestProjectSeoAnalysisInTransaction(
     frozenScopeVersion?: number;
     requireScheduledExecutor?: boolean;
     plannedMonitorRun?: PlannedSeoMonitorRun;
+    lightAuditPrice?: SeoLightAuditPrice;
   } = {},
 ) {
   const { frozenScopeVersion, requireScheduledExecutor, plannedMonitorRun } =
@@ -455,7 +304,13 @@ export async function requestProjectSeoAnalysisInTransaction(
           input.setupGoal,
         )
       : undefined;
-  const packet = seoTaskPacket(input, pageUrls, analysis.id, context);
+  const packet = seoTaskPacket(
+    input,
+    pageUrls,
+    analysis.id,
+    context,
+    options.lightAuditPrice,
+  );
   const task = await createTaskForActor(
     {
       actor: actor.sokoBotId
@@ -465,7 +320,7 @@ export async function requestProjectSeoAnalysisInTransaction(
       organizationId: actor.organizationId,
       workspaceId: actor.workspaceId,
       projectId,
-      name: `SEO ${input.kind.replaceAll("_", " ")}`,
+      name: seoTaskName(input),
       description: seoTaskDescription(
         seoTaskSummary(
           input,
@@ -486,7 +341,7 @@ export async function requestProjectSeoAnalysisInTransaction(
     ...(access !== undefined && {
       searchConsoleAccess: access && { ...access },
     }),
-    ...(input.fullAuditPrice && {
+    ...((input.fullAuditPrice || input.lightAudit) && {
       fullAuditBillingContext: fullAuditBillingContext(task),
     }),
   };
@@ -522,7 +377,7 @@ async function canReadSeoMetricsSource(
  * A Task source is a public report action, or an opportunity recomputed from a
  * stored Search Console observation the actor may read. Client text is never used.
  */
-async function resolveSeoTaskSource(
+export async function resolveSeoActionSource(
   tx: Prisma.TransactionClient,
   actor: SeoActor,
   input: { observationId: string; actionId: string },
@@ -660,7 +515,7 @@ export async function createProjectSeoActionTask(
       decision,
       seasonalIdea,
       rankMarket,
-    } = await resolveSeoTaskSource(tx, actor, input);
+    } = await resolveSeoActionSource(tx, actor, input);
     // Stable opportunity IDs refer to the same work across later audits and Search Console syncs.
     const sameOpportunity = evidence.length
       ? await tx.projectSeoActionTask.findFirst({

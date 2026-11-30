@@ -7,6 +7,7 @@ import {
   SEO_DEFAULT_FULL_AUDIT_USD,
   SEO_FULL_AUDIT_CREDITS,
   SEO_FULL_AUDIT_MARKUP_PERCENT,
+  SEO_LIGHT_AUDIT_MIN_CREDITS,
   SEO_PAGE_CEILING_CENTS,
   type SeoTaskMarker,
   seoCreditsForCents,
@@ -20,9 +21,11 @@ import { createNetworkScope } from "@/lib/db/network-scope";
 import type { RequestSeoAnalysis } from "@/schemas/project-seo.schema";
 import {
   seoCrawlNextPriceSchema,
+  seoLightAuditPriceSchema,
   storedSeoFullAuditPriceSchema,
 } from "@/schemas/seo-audit-price.schema";
 import { getSeoAnalysisExecution } from "./analysis-executor-config";
+import { requireFullAuditBillingContext } from "./audit-settlement";
 import { originalSeoAuditPacket } from "./related-page-selection";
 
 /** Balance required before dispatch. Uncapped full audits check only their minimum here. */
@@ -30,6 +33,7 @@ export function seoAnalysisAdmissionCredits(
   input: RequestSeoAnalysis,
   pageCount: number,
 ): number {
+  if (input.lightAudit) return SEO_LIGHT_AUDIT_MIN_CREDITS;
   return input.kind === "audit_full"
     ? (input.fullAuditPrice?.maxCredits ??
         input.fullAuditPrice?.minimumCredits ??
@@ -221,6 +225,38 @@ export async function requireSeoTaskStartBalance(
       throw unprocessableEntity(
         "The SEO check has no approved scope, price or billing owner",
       );
+    return requireSeoAnalysisBalance(
+      tx,
+      {
+        userId: task.ownerId,
+        organizationId: task.organizationId,
+        projectId: task.projectId,
+      },
+      terms.data.price.minimumCredits,
+    );
+  }
+  if (
+    currentPacket &&
+    typeof currentPacket === "object" &&
+    "lightAudit" in currentPacket
+  ) {
+    const terms = z
+      .object({
+        lightAudit: z.literal(true),
+        price: seoLightAuditPriceSchema,
+      })
+      .safeParse(currentPacket);
+    if (analysis.kind !== "audit_lite" || !terms.success || !task.ownerId)
+      throw unprocessableEntity(
+        "The Light audit has no approved price or billing owner",
+      );
+    if (
+      analysis.request &&
+      typeof analysis.request === "object" &&
+      "fullAuditCost" in analysis.request
+    )
+      throw conflict("This Light audit has already been charged");
+    requireFullAuditBillingContext(task, analysis.request);
     return requireSeoAnalysisBalance(
       tx,
       {

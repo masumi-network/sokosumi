@@ -4,7 +4,8 @@ import {
   type SeoBriefContent,
   saveSeoAuditBriefRequestSchema,
 } from "@/schemas/seo-audit-brief.schema";
-import { seoTaskPacket } from "./project-seo-operations.service";
+import { seoTaskPacket } from "./project-seo-analysis-request";
+
 import { publicPageGoals } from "./seo-audit-brief-dispatch";
 import { briefFollowUp } from "./seo-audit-brief-follow-up";
 import { briefPriorities } from "./seo-audit-brief-priorities";
