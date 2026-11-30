@@ -14003,7 +14003,7 @@
           "chartKey": "Recommended · estimated extra clicks at position 10",
           "summary": "{count, plural, one {# idea is recommended} other {# ideas are recommended}}: a high chance to convert, low competition and at least {min, number} more clicks/month at position 3.",
           "none": "No ideas in view meet all three criteria: a high chance to convert, low competition and at least {min, number} more clicks/month at position 3.",
-          "noEstimates": "These ideas have no click estimates.",
+          "noEstimates": "No idea with a high chance to convert and low competition has a click estimate yet.",
           "difficult": "{cause, select, needsAssessment {No idea is recommended, because most ideas have no estimate of their chance to convert yet.} fit {No assessed idea has a high chance to convert. Look for searches that ask for the product itself.} competition {No idea with a high chance to convert has a known low competition. Look for narrower, longer searches.} other {No idea with a high chance to convert and low competition has an estimated gain of at least {min, number} more clicks/month at position 3. Look for related searches with room to gain.}}",
           "badge": "Difficult topic",
           "articleIdeas": "Show the article ideas",
@@ -14025,7 +14025,7 @@
             "fit": "The audit rates a searcher as likely to take the action this page asks for.",
             "difficulty": "The measured difficulty is below {limit} out of 100.",
             "gain": "Reaching position 3 would bring at least {min, number} more clicks a month.",
-            "order": "By default, recommended ideas come first. Within each group, ideas with more extra clicks at position 3 come first, then those with more at position 10, then the original audit order. Select a column heading, or use Sort by on your phone."
+            "order": "By default, recommended ideas come first. Within each group, ideas with more extra clicks at position 3 come first, then those with more at position 10. Select a column heading, or use Sort by on your phone."
           },
           "why": {
             "recommended": "Why this idea is recommended",

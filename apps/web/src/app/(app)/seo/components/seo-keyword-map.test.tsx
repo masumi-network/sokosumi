@@ -968,6 +968,12 @@ it("says in the popover whether an idea is recommended, and how ideas qualify", 
   }
   const recommended = seen.get("mac app battery health")!;
   const other = seen.get("battery cycle count on macbook")!;
+  // The fold states the position-3 floor and that the recommended order is only the default.
+  await user.click(within(other).getByText("How recommendations work"));
+  expect(other).toHaveTextContent(
+    "Reaching position 3 would bring at least 5 more clicks a month.",
+  );
+  expect(other).toHaveTextContent("By default, recommended ideas come first.");
   expect(recommended).toHaveTextContent("Recommended");
   expect(recommended).toHaveTextContent("Why this idea is recommended");
   expect(other).toHaveTextContent("Why this idea is not recommended");

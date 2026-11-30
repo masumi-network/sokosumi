@@ -132,14 +132,16 @@ export function SeoKeywordIdeas({
   const visible = (listed === ordered && priorityCount) || SEO_LIST_PAGE_SIZE;
   const rows =
     expanded || model.keywordSearch ? listed : listed.slice(0, visible);
-  const hasClickEstimates = comparisonIdeas.some(
-    (group) => group.clicks != null,
-  );
-  // A filter can hide the recommended ideas: the cause comes from the whole list. Most ideas without an estimate is no
-  // difficult topic: the sentence says so, and the filter lists them.
-  const cause = priorityCount
-    ? null
-    : shortlistCause(assessKeywordIdeas(comparisonIdeas));
+  // The cause comes from the ideas the heading counts: a search's matches, before the filter (which can hide the
+  // recommended ideas). Most ideas without an estimate is no difficult topic: the sentence says so, and the filter
+  // lists them.
+  const cause = priorityCount ? null : shortlistCause(assessments);
+  // Too few clicks rests on the ideas that pass fit and competition: none of them has a click estimate.
+  const unmeasured =
+    cause === "demand" &&
+    ![...assessments.values()].some(
+      ({ reason }) => reason === "noGain" || reason === "smallGain",
+    );
   const shown = {
     volume:
       sort?.key === "volume" ||
@@ -149,7 +151,9 @@ export function SeoKeywordIdeas({
       sort?.key === "difficulty" ||
       comparisonIdeas.some((group) => group.difficulty !== null),
     // Only a check that estimates conversion fills the column.
-    gain: sort?.key === "gain" || hasClickEstimates,
+    gain:
+      sort?.key === "gain" ||
+      comparisonIdeas.some((group) => group.clicks != null),
     // One reason on every row in view tells no idea from another: "Related search" stood on ten of ten rows.
   };
   // A row names its page only when it is not the primary page: the header says "and its page" only when a row
@@ -227,12 +231,7 @@ export function SeoKeywordIdeas({
               </Badge>{" "}
             </>
           ) : null}
-          {seoShortlistSentence(
-            result,
-            priorityCount,
-            cause,
-            hasClickEstimates,
-          )}
+          {seoShortlistSentence(result, priorityCount, cause, unmeasured)}
           {/* A difficult topic sent the audit to look for article topics: the way to them. */}
           {cause &&
           cause !== "needsAssessment" &&
@@ -569,13 +568,12 @@ function seoShortlistSentence(
   result: ReturnType<typeof useSeoResultTranslations>,
   count: number,
   cause: ShortlistCause | null,
-  hasClickEstimates: boolean,
+  unmeasured: boolean,
 ) {
   if (count)
     return result("keywords.shortlist.summary", { count, min: MIN_GAIN_AT_3 });
-  // Too few clicks needs a click estimate: without any, the sentence says the estimates are missing.
-  if (cause === "demand" && !hasClickEstimates)
-    return result("keywords.shortlist.noEstimates");
+  // Too few clicks needs a click estimate: without one, the sentence says the estimates are missing.
+  if (unmeasured) return result("keywords.shortlist.noEstimates");
   return cause
     ? result("keywords.shortlist.difficult", { cause, min: MIN_GAIN_AT_3 })
     : result("keywords.shortlist.none", { min: MIN_GAIN_AT_3 });

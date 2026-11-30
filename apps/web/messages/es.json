@@ -14003,7 +14003,7 @@
           "chartKey": "Recomendada · clics adicionales estimados en la posición 10",
           "summary": "{count, plural, one {# idea recomendada} other {# ideas recomendadas}}: alta probabilidad de conversión, baja competencia y al menos {min, number} clics adicionales al mes en la posición 3.",
           "none": "Ninguna idea de esta vista cumple los tres criterios: alta probabilidad de conversión, baja competencia y al menos {min, number} clics adicionales al mes en la posición 3.",
-          "noEstimates": "Estas ideas no tienen estimaciones de clics.",
+          "noEstimates": "Ninguna idea con alta probabilidad de conversión y baja competencia tiene aún una estimación de clics.",
           "difficult": "{cause, select, needsAssessment {No hay ideas recomendadas porque la mayoría aún no tiene una estimación de su probabilidad de conversión.} fit {Ninguna idea evaluada tiene una alta probabilidad de conversión. Busca búsquedas que pidan el producto en sí.} competition {Ninguna idea con alta probabilidad de conversión tiene una competencia baja conocida. Busca búsquedas más concretas y largas.} other {Para ninguna idea con alta probabilidad de conversión y baja competencia se estiman al menos {min, number} clics adicionales al mes en la posición 3. Busca búsquedas relacionadas con margen para crecer.}}",
           "badge": "Tema difícil",
           "articleIdeas": "Ver las ideas de artículos",
@@ -14025,7 +14025,7 @@
             "fit": "La auditoría considera probable que quien busca esto realice la acción que propone la página.",
             "difficulty": "La dificultad medida es inferior a {limit} sobre 100.",
             "gain": "Llegar al puesto 3 aportaría al menos {min, number} clics adicionales al mes.",
-            "order": "Por defecto, las ideas recomendadas aparecen primero. Dentro de cada grupo van antes las ideas con más clics adicionales en el puesto 3, después las que tienen más en el puesto 10 y luego el orden original de la auditoría. Selecciona un encabezado de columna o usa el selector de orden en el móvil."
+            "order": "Por defecto, las ideas recomendadas aparecen primero. Dentro de cada grupo van antes las ideas con más clics adicionales en el puesto 3 y después las que tienen más en el puesto 10. Selecciona un encabezado de columna o usa el selector de orden en el móvil."
           },
           "why": {
             "recommended": "Por qué se recomienda esta idea",
