@@ -55,6 +55,7 @@ import { cmoV26 } from "./cmo-v26.js";
 import { cmoV28Apply } from "./cmo-v28-apply.js";
 import { cmoV29 } from "./cmo-v29.js";
 import { readsContextOnDemand } from "./context-on-demand-skills.js";
+import { BUILD_ON_RESULT_RULE, DECLINE_OPTIONS_RULE } from "./handoff-rules.js";
 import {
   skillIndexSection,
   splitSkillsForTurn,
@@ -150,7 +151,7 @@ export const SOKO_BOT_VERSIONS: readonly SokoBotVersion[] = [
   v39,
   v40,
 ];
-export const DEFAULT_SOKO_BOT_VERSION_ID = "v34";
+export const DEFAULT_SOKO_BOT_VERSION_ID = "v40";
 
 /**
  * Versions of other products built on Soko Bots (CMO's Cuso). Kept out of
@@ -185,7 +186,7 @@ export const SOKO_BOT_PRODUCT_VERSIONS: readonly SokoBotVersion[] = [
   ...CMO_MODEL_TRIALS,
 ];
 /** The Cuso version a new hire starts on. */
-export const CMO_SOKO_BOT_VERSION_ID = cmoV23.id;
+export const CMO_SOKO_BOT_VERSION_ID = cmoV29.id;
 /**
  * Every Cuso version. A Cuso stays on the version he was hired on until he is
  * moved, so finding one means any of these, never only the newest.
@@ -401,6 +402,8 @@ export function cmoSelfContainedChatReply(
   );
 }
 
+export { BUILD_ON_RESULT_RULE, DECLINE_OPTIONS_RULE };
+
 /**
  * Base prompt followed by the turn's skills: every skill in full, or for a
  * version that loads skills on demand, the ones the turn always needs and
@@ -431,6 +434,8 @@ export function composeSystemPrompt(
     ...(version.profile === "cmo" && version.cmoChatGuidance
       ? [CMO_CHAT_GUIDANCE]
       : []),
+    ...(version.declineOptions ? [DECLINE_OPTIONS_RULE] : []),
+    ...(version.buildOnResult ? [BUILD_ON_RESULT_RULE] : []),
     ...systemSkillsPrompt(version, turn),
     ...perBot.slice(1),
   ].join("\n\n");

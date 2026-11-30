@@ -6,6 +6,7 @@ import {
   CMO_PRODUCTION_TOOLS,
   cmoCompactProduction,
 } from "./cmo-v26-skills.js";
+import { DECLINE_OPTIONS_RULE } from "./handoff-rules.js";
 import { SKILL_INDEX, type SkillOccasion } from "./skill-index.js";
 import { SOKO_BOT_SKILLS } from "./skills.js";
 import type { SokoBotVersion } from "./types.js";
@@ -174,6 +175,9 @@ export function versionIntegrityProblems(
   if (version.strongOwnerChat === true && !version.strongModel) {
     problems.push("strongOwnerChat requires strongModel");
   }
+  if (version.strongOwnerFollowUps === true && !version.strongModel) {
+    problems.push("strongOwnerFollowUps requires strongModel");
+  }
   if (version.strongPostWriter === true) {
     if (version.profile !== "cmo") {
       problems.push("strongPostWriter is only supported on CMO versions");
@@ -197,6 +201,13 @@ export function versionIntegrityProblems(
     for (const tool of namedTools(CMO_CHAT_GUIDANCE)) {
       if (!everyTurnSet.has(tool)) {
         problems.push(`every turn: cmoChatGuidance names ${tool}, not offered`);
+      }
+    }
+  }
+  if (version.declineOptions) {
+    for (const tool of namedTools(DECLINE_OPTIONS_RULE)) {
+      if (!everyTurnSet.has(tool)) {
+        problems.push(`every turn: declineOptions names ${tool}, not offered`);
       }
     }
   }

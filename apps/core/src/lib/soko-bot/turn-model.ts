@@ -21,6 +21,8 @@ export type TurnModelReason =
   | "complex"
   | "complex_thread"
   | "owner_chat"
+  | "owner_followup"
+  | "owner_schedule"
   | "post_rewrite";
 
 /**
@@ -57,7 +59,12 @@ export const MIN_REFERS_TO_EARLIER = 0.7;
 export interface TurnModelInput {
   version: Pick<
     SokoBotVersion,
-    "model" | "strongModel" | "profile" | "strongOwnerChat" | "strongPostWriter"
+    | "model"
+    | "strongModel"
+    | "profile"
+    | "strongOwnerChat"
+    | "strongOwnerFollowUps"
+    | "strongPostWriter"
   >;
   clientTurnId: string;
   /** Core wrote the turn's route itself: a rhythm, a sync or a CMO step. */
@@ -69,6 +76,17 @@ export interface TurnModelInput {
    * ingest, bot-to-bot, or a teammate on a personal bot).
    */
   ownerChat?: boolean;
+  /**
+   * Owner-request follow-up wake (`event:*` Coworker/Job reply or decline, or
+   * `watch:*` follow-up tied to an owner's active request; never system
+   * rhythms, mail syncs, or CMO production runs).
+   */
+  ownerFollowUp?: boolean;
+  /**
+   * Owner-authored non-system schedule run (`schedule.systemKey === null`;
+   * never built-in dreaming, stand-up, briefing, or CMO system rhythms).
+   */
+  ownerSchedule?: boolean;
   classification: Pick<TurnClassification, "route" | "complexity" | "signals">;
   /** The bot's last foreground chat turn for the same person, if any. */
   previous: { modelReason: string | null; createdAt: Date } | null;
@@ -111,6 +129,14 @@ function strongReason(input: TurnModelInput): TurnModelReason | null {
     input.clientTurnId.startsWith(BACKGROUND_RUN_CLIENT_TURN_PREFIX)
   )
     return "background_run";
+  if (
+    input.version.strongOwnerFollowUps === true &&
+    !input.clientTurnId.startsWith(CMO_PRODUCTION_TURN_PREFIX)
+  ) {
+    if (input.ownerFollowUp === true) return "owner_followup";
+    if (input.ownerSchedule === true && !input.background)
+      return "owner_schedule";
+  }
   if (input.preset) return null;
   const { route, complexity } = input.classification;
   if (route === "HIRE_AGENT" || route === "MIXED") return "orchestration";

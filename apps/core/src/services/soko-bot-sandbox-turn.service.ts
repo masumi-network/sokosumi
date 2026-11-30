@@ -849,6 +849,29 @@ export async function recordSandboxReasoning(
   );
 }
 
+/** Records a deterministic stall-detector nudge or stop from the sandbox runner. */
+export async function recordSandboxStall(
+  claims: TurnTokenClaims,
+  event: {
+    pattern: "repeat_same" | "alternating_ab" | "poll_no_progress";
+    tools: readonly string[];
+    count: number;
+    strike: number;
+    action: "nudged" | "stopped";
+  },
+): Promise<void> {
+  await authorizeTurn(claims);
+  await logFor(claims).append(
+    runtimeEvent("stall.detected", {
+      pattern: event.pattern,
+      tools: [...event.tools],
+      count: event.count,
+      strike: event.strike,
+      action: event.action,
+    }),
+  );
+}
+
 /** The loop finished: build the owner's answer and settle. */
 export async function completeSandboxTurn(
   claims: TurnTokenClaims,

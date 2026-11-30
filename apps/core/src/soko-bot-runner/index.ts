@@ -32,6 +32,11 @@ import {
   MODEL_CALL_MAX_MS,
   streamModelCall,
 } from "../lib/soko-bot/stream-model-call";
+import {
+  CoreRejected,
+  classifyRunnerToolError,
+  isTypedToolErrorPayload,
+} from "../lib/soko-bot/tool-errors";
 import { fitToolResult } from "../lib/soko-bot/tool-result-fit";
 import {
   estimateInputTokens,
@@ -60,6 +65,7 @@ import {
   writeWorkspaceFile,
 } from "./local-tools";
 import { runTurnLoop } from "./loop";
+import type { TurnStallEvent } from "./stall-detector";
 import { superviseRunner } from "./supervise";
 
 interface TurnStart {
@@ -84,6 +90,10 @@ interface TurnStart {
   preamble?: string;
   /** Core runs update_plan for the whole request; an older Core sends none. */
   planLoop?: boolean;
+  /** E8 deterministic stall detector; an older Core sends none. */
+  stallDetector?: boolean;
+  /** Core classifies tool failures into typed recovery notes (experiment E5). */
+  typedToolErrors?: boolean;
   /** Jev completion decider (experiment E3): run doneCheck even without a plan. */
   completionDecider?: boolean;
   /** The turn starts with a plan from earlier in its request. */
@@ -100,16 +110,6 @@ interface TurnStart {
   partSystem?: string;
   /** Core vs deferred tool split when `version.deferredTools` is active. */
   deferredTools?: PreparedDeferredTools | null;
-}
-
-class CoreRejected extends Error {
-  constructor(
-    message: string,
-    readonly status: number,
-    readonly kind?: string,
-  ) {
-    super(message);
-  }
 }
 
 // Its own process, outside any request: standalone events, on Core's drain.
@@ -241,6 +241,7 @@ async function callCore<T>(route: string, body: unknown): Promise<T> {
   const payload = (await response.json().catch(() => ({}))) as {
     message?: string;
     kind?: string;
+    toolError?: unknown;
   } & T;
   const rejected = response.ok
     ? null
@@ -248,6 +249,9 @@ async function callCore<T>(route: string, body: unknown): Promise<T> {
         payload.message ?? `Core answered ${response.status}`,
         response.status,
         payload.kind,
+        isTypedToolErrorPayload(payload.toolError)
+          ? payload.toolError
+          : undefined,
       );
   if (rejected && isInactive(rejected)) stopped.abort();
   if (rejected) throw rejected;
@@ -341,6 +345,8 @@ function buildTools(
     descriptions?: Partial<Record<SokoBotCapability, string>>;
     /** Core keeps the plan, so update_plan goes to Core. */
     planLoop?: boolean;
+    /** Keep CoreRejected status/kind and emit typed tool errors (experiment E5). */
+    typedToolErrors?: boolean;
     /** Core vs deferred split for the main loop; ignored for subagents. */
     deferredTools?: PreparedDeferredTools | null;
   },
@@ -385,6 +391,7 @@ function buildTools(
     deferredTools: options.forSubagent ? null : (options.deferredTools ?? null),
     descriptions: options.descriptions,
     planLoop: options.planLoop,
+    typedToolErrors: options.typedToolErrors,
     executeCapability: async (capability, input, callOptions) => {
       const runLocal =
         capability === "update_plan" && options.planLoop
@@ -392,13 +399,22 @@ function buildTools(
           : local[capability];
       // What the sandbox returns reaches the model here, not through
       // Core's runTurnTool, so it is fitted here too.
-      if (runLocal)
-        return fitToolResult(
-          capability,
-          await sandboxTool(capability, callOptions.toolCallId, input, () =>
-            runLocal(input as never),
-          ),
-        );
+      if (runLocal) {
+        try {
+          return fitToolResult(
+            capability,
+            await sandboxTool(capability, callOptions.toolCallId, input, () =>
+              runLocal(input as never),
+            ),
+          );
+        } catch (error) {
+          if (isInactive(error)) throw error;
+          if (options.typedToolErrors) {
+            throw classifyRunnerToolError(error, capability, input);
+          }
+          throw error;
+        }
+      }
       try {
         const { result } = await callCore<{ result: unknown }>(
           `/tools/${capability}`,
@@ -409,6 +425,10 @@ function buildTools(
         );
         return await withWorkspaceCopy(capability, input, result);
       } catch (error) {
+        if (isInactive(error)) throw error;
+        if (options.typedToolErrors) {
+          throw classifyRunnerToolError(error, capability, input);
+        }
         throw new Error(error instanceof Error ? error.message : "Tool failed");
       }
     },
@@ -539,6 +559,20 @@ async function reportReasoning(summary: string): Promise<void> {
   );
 }
 
+/**
+ * Reports a deterministic stall-detector nudge or stop to Core as a runtime
+ * event, matching in-process turns. Losing telemetry must not fail the turn.
+ */
+async function reportStall(event: TurnStallEvent): Promise<void> {
+  await callCore("/stall", {
+    pattern: event.pattern,
+    tools: [...event.tools],
+    count: event.count,
+    strike: event.strike,
+    action: event.action,
+  }).catch(() => undefined);
+}
+
 async function main(): Promise<void> {
   let start: TurnStart;
   try {
@@ -590,6 +624,7 @@ async function main(): Promise<void> {
         forSubagent: false,
         descriptions: start.toolDescriptions,
         planLoop: start.planLoop,
+        typedToolErrors: start.typedToolErrors,
         deferredTools: start.deferredTools,
       },
     );
@@ -609,11 +644,17 @@ async function main(): Promise<void> {
             budget,
             part: true,
             background: false,
+            typedToolErrors: start.typedToolErrors,
             deadline: Math.min(deadline, Date.now() + TURN_PART_MAX_MS),
             stopped: stopped.signal,
           })
         ).text,
     );
+    const offeredCapabilities = start.deferredTools
+      ? start.deferredTools.granted.filter((capability) =>
+          start.capabilities.includes(capability),
+        )
+      : undefined;
     const { text, finishReason } = await runTurnLoop({
       model: gateway(start.model),
       system: start.system,
@@ -622,12 +663,16 @@ async function main(): Promise<void> {
       maxSteps: start.maxSteps,
       budget,
       background: Boolean(start.background),
+      typedToolErrors: start.typedToolErrors,
       deadline,
       stopped: stopped.signal,
       onReasoning: reportReasoning,
       shortForms: start.shortForms ?? [],
       cacheKey: start.cacheKey,
       fullCacheKey: start.fullCacheKey,
+      stallDetector: Boolean(start.stallDetector),
+      ...(offeredCapabilities ? { offeredCapabilities } : {}),
+      ...(start.stallDetector ? { onStall: reportStall } : {}),
       ...(start.planLoop || start.completionDecider
         ? {
             plan: {

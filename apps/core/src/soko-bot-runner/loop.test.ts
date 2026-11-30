@@ -2,6 +2,11 @@ import { simulateReadableStream, tool } from "ai";
 import { MockLanguageModelV3 } from "ai/test";
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
+import { buildTurnToolSet } from "../lib/soko-bot/deferred-tools";
+import {
+  classifyCoreToolError,
+  TypedToolError,
+} from "../lib/soko-bot/tool-errors";
 import { turnTokenBudget } from "../lib/soko-bot/turn-budget";
 import { runTurnLoop, type TurnLoopPlan } from "./loop";
 import {
@@ -10,6 +15,7 @@ import {
   REPORT_RESERVE_MS,
   TIME_UP_PROMPT,
 } from "./rounds";
+import type { TurnStallEvent } from "./stall-detector";
 
 const MINUTE = 60_000;
 const usage = {
@@ -1360,5 +1366,690 @@ describe("the done check (planLoop)", () => {
       "Before you finish: complete the remaining work.",
     ]);
     expect(result.text).toBe("Answer 2.");
+  });
+});
+
+describe("runTurnLoop typedToolErrors fresh recovery note", () => {
+  it("delivers one fresh user-side recovery note after a TypedToolError and stops injecting once a step succeeds", async () => {
+    let step = 0;
+    const model = new MockLanguageModelV3({
+      doStream: async () => {
+        step += 1;
+        if (step === 1) {
+          return streamOf({
+            content: [
+              {
+                type: "tool-call",
+                toolCallId: "call_conflict",
+                toolName: "create_table",
+                input: '{"slug":"investors"}',
+              },
+            ],
+            finishReason: { unified: "tool-calls", raw: "tool_calls" },
+            warnings: [],
+            usage,
+          });
+        }
+        if (step === 2) {
+          return streamOf({
+            content: [
+              {
+                type: "tool-call",
+                toolCallId: "call_list",
+                toolName: "list_tables",
+                input: "{}",
+              },
+            ],
+            finishReason: { unified: "tool-calls", raw: "tool_calls" },
+            warnings: [],
+            usage,
+          });
+        }
+        return streamOf({
+          content: [{ type: "text", text: "Created the table cleanly." }],
+          finishReason: { unified: "stop", raw: "stop" },
+          warnings: [],
+          usage,
+        });
+      },
+    });
+
+    const result = await runTurnLoop({
+      model,
+      system: "You are a bot.",
+      message: "Create an investor table.",
+      tools: {
+        create_table: tool({
+          inputSchema: z.object({ slug: z.string() }),
+          execute: async (): Promise<unknown> => {
+            throw new TypedToolError(
+              classifyCoreToolError({
+                status: 409,
+                message: "Table identifier already exists",
+              }),
+            );
+          },
+        }),
+        list_tables: tool({
+          inputSchema: z.object({}),
+          execute: async () => ({ tables: [] }),
+        }),
+      },
+      maxSteps: 10,
+      background: false,
+      typedToolErrors: true,
+      deadline: 60 * MINUTE,
+      stopped: new AbortController().signal,
+      now: () => 0,
+    });
+
+    expect(result.text).toBe("Created the table cleanly.");
+    expect(model.doStreamCalls).toHaveLength(3);
+
+    // Step 2 sees tool error immediately followed by a fresh user-side recovery note.
+    const step2Prompt = model.doStreamCalls[1]?.prompt ?? [];
+    expect(step2Prompt.map((message) => message.role)).toEqual([
+      "system",
+      "user",
+      "assistant",
+      "tool",
+      "user",
+    ]);
+    const recoveryMsg = step2Prompt.at(-1);
+    const recoveryText =
+      recoveryMsg && Array.isArray(recoveryMsg.content)
+        ? recoveryMsg.content.map((p) => ("text" in p ? p.text : "")).join("")
+        : "";
+    expect(recoveryText).toContain(
+      "Tool error recovery note (from Core, not the owner):",
+    );
+    expect(recoveryText).toContain('"kind":"conflict"');
+    expect(recoveryText).toContain('"retryable":true');
+
+    // Step 3 (after list_tables succeeded) does NOT inject another recovery note.
+    const step3Prompt = model.doStreamCalls[2]?.prompt ?? [];
+    expect(step3Prompt.map((message) => message.role)).toEqual([
+      "system",
+      "user",
+      "assistant",
+      "tool",
+      "user",
+      "assistant",
+      "tool",
+    ]);
+  });
+
+  it("injects no recovery note when typedToolErrors is off", async () => {
+    let step = 0;
+    const model = new MockLanguageModelV3({
+      doStream: async () => {
+        step += 1;
+        if (step === 1) {
+          return streamOf({
+            content: [
+              {
+                type: "tool-call",
+                toolCallId: "call_1",
+                toolName: "create_table",
+                input: "{}",
+              },
+            ],
+            finishReason: { unified: "tool-calls", raw: "tool_calls" },
+            warnings: [],
+            usage,
+          });
+        }
+        return streamOf({
+          content: [{ type: "text", text: "Failed." }],
+          finishReason: { unified: "stop", raw: "stop" },
+          warnings: [],
+          usage,
+        });
+      },
+    });
+
+    await runTurnLoop({
+      model,
+      system: "You are a bot.",
+      message: "Create a table.",
+      tools: {
+        create_table: tool({
+          inputSchema: z.object({}),
+          execute: async (): Promise<unknown> => {
+            throw new TypedToolError(
+              classifyCoreToolError({
+                status: 409,
+                message: "Table identifier already exists",
+              }),
+            );
+          },
+        }),
+      },
+      maxSteps: 10,
+      background: false,
+      deadline: 60 * MINUTE,
+      stopped: new AbortController().signal,
+      now: () => 0,
+    });
+
+    const step2Prompt = model.doStreamCalls[1]?.prompt ?? [];
+    expect(step2Prompt.map((message) => message.role)).toEqual([
+      "system",
+      "user",
+      "assistant",
+      "tool",
+    ]);
+  });
+
+  it("unwraps deferred call_tool capability names in recovery notes for schema, forbidden, and inner errors", async () => {
+    let step = 0;
+    const model = new MockLanguageModelV3({
+      doStream: async () => {
+        step += 1;
+        if (step === 1) {
+          return streamOf({
+            content: [
+              {
+                type: "tool-call",
+                toolCallId: "deferred_schema",
+                toolName: "call_tool",
+                input: JSON.stringify({
+                  name: "create_newsletter_issue",
+                  input: { badField: 1 },
+                }),
+              },
+              {
+                type: "tool-call",
+                toolCallId: "deferred_forbidden",
+                toolName: "call_tool",
+                input: JSON.stringify({
+                  name: "send_email_draft",
+                  input: { draftId: "d1" },
+                }),
+              },
+              {
+                type: "tool-call",
+                toolCallId: "deferred_conflict",
+                toolName: "call_tool",
+                input: JSON.stringify({
+                  name: "list_tables",
+                  input: {},
+                }),
+              },
+            ],
+            finishReason: { unified: "tool-calls", raw: "tool_calls" },
+            warnings: [],
+            usage,
+          });
+        }
+        return streamOf({
+          content: [{ type: "text", text: "Handled deferred errors." }],
+          finishReason: { unified: "stop", raw: "stop" },
+          warnings: [],
+          usage,
+        });
+      },
+    });
+
+    const { tools: deferredTools } = buildTurnToolSet({
+      capabilities: [
+        "list_tasks",
+        "list_tables",
+        "send_email_draft",
+        "create_newsletter_issue",
+      ],
+      deferredTools: {
+        core: ["list_tasks"],
+        deferred: [
+          "list_tables",
+          "send_email_draft",
+          "create_newsletter_issue",
+        ],
+        granted: ["list_tasks", "list_tables", "create_newsletter_issue"],
+      },
+      typedToolErrors: true,
+      executeCapability: async () => {
+        throw new TypedToolError(
+          classifyCoreToolError({
+            status: 409,
+            message: "Table state changed",
+          }),
+        );
+      },
+    });
+
+    const result = await runTurnLoop({
+      model,
+      system: "You are a bot.",
+      message: "Run deferred tools.",
+      tools: deferredTools,
+      maxSteps: 10,
+      background: false,
+      typedToolErrors: true,
+      deadline: 60 * MINUTE,
+      stopped: new AbortController().signal,
+      now: () => 0,
+    });
+
+    expect(result.text).toBe("Handled deferred errors.");
+    const step2Prompt = model.doStreamCalls[1]?.prompt ?? [];
+    const recoveryMsg = step2Prompt.at(-1);
+    const recoveryText =
+      recoveryMsg && Array.isArray(recoveryMsg.content)
+        ? recoveryMsg.content.map((p) => ("text" in p ? p.text : "")).join("")
+        : "";
+    expect(recoveryText).toContain(
+      "Tool error recovery note (from Core, not the owner):",
+    );
+    expect(recoveryText).toContain(
+      '- create_newsletter_issue: {"kind":"invalid_input","retryable":true,',
+    );
+    expect(recoveryText).toContain(
+      '- send_email_draft: {"kind":"forbidden","retryable":false,',
+    );
+    expect(recoveryText).toContain(
+      '- list_tables: {"kind":"conflict","retryable":true,',
+    );
+    expect(recoveryText).not.toContain("- call_tool:");
+  });
+});
+
+describe("the stall detector (E8)", () => {
+  function stuckPollTools() {
+    let waitForCalls = 0;
+    let pollCalls = 0;
+    let sleepCalls = 0;
+    const set = {
+      get_task_status: tool({
+        inputSchema: z.object({ taskId: z.string() }),
+        execute: async ({ taskId }) => {
+          pollCalls += 1;
+          return {
+            taskId,
+            status: "RUNNING",
+            checkedAt: `2026-11-27T01:0${pollCalls}:00Z`,
+          };
+        },
+      }),
+      bash: tool({
+        inputSchema: z.object({ command: z.string() }),
+        execute: async () => {
+          sleepCalls += 1;
+          return { exitCode: 0, stdout: "" };
+        },
+      }),
+      wait_for: tool({
+        inputSchema: z.object({ kind: z.string(), id: z.string() }),
+        execute: async ({ id }) => {
+          waitForCalls += 1;
+          return { watchId: `watch-${id}`, status: "WAITING" };
+        },
+      }),
+    };
+    return {
+      tools: set,
+      counts: () => ({ pollCalls, sleepCalls, waitForCalls }),
+    };
+  }
+
+  function pollingModel(options: { recoverAfterNudge: boolean }) {
+    const prompts: { toolChoice: unknown; lastUser: string }[] = [];
+    let callNum = 0;
+    const model = new MockLanguageModelV3({
+      doStream: async (callOptions) => {
+        callNum += 1;
+        const last = callOptions.prompt.findLast((m) => m.role === "user");
+        const lastUser =
+          last && Array.isArray(last.content)
+            ? last.content.map((p) => ("text" in p ? p.text : "")).join("")
+            : "";
+        prompts.push({ toolChoice: callOptions.toolChoice, lastUser });
+        if (callOptions.toolChoice?.type === "none") {
+          return streamOf({
+            content: [
+              {
+                type: "text",
+                text: "DONE: Blocked waiting for task-1; existing follow-up remains active.",
+              },
+            ],
+            finishReason: { unified: "stop", raw: "stop" },
+            warnings: [],
+            usage,
+          });
+        }
+        if (
+          options.recoverAfterNudge &&
+          lastUser.includes("Stop repeating that loop")
+        ) {
+          if (
+            callOptions.prompt.some(
+              (m) =>
+                m.role === "tool" &&
+                Array.isArray(m.content) &&
+                m.content.some(
+                  (part) =>
+                    part.type === "tool-result" && part.toolName === "wait_for",
+                ),
+            )
+          ) {
+            return streamOf({
+              content: [
+                {
+                  type: "text",
+                  text: "DONE: Registered wait_for on task-1 and ended without polling.",
+                },
+              ],
+              finishReason: { unified: "stop", raw: "stop" },
+              warnings: [],
+              usage,
+            });
+          }
+          return streamOf({
+            content: [
+              {
+                type: "tool-call",
+                toolCallId: `wait_${callNum}`,
+                toolName: "wait_for",
+                input: JSON.stringify({ kind: "background_run", id: "task-1" }),
+              },
+            ],
+            finishReason: { unified: "tool-calls", raw: "tool_calls" },
+            warnings: [],
+            usage,
+          });
+        }
+        // Alternates get_task_status and bash sleep 120 on a stuck Task.
+        const isSleepStep = callNum % 2 === 0;
+        return streamOf({
+          content: [
+            {
+              type: "tool-call",
+              toolCallId: `poll_${callNum}`,
+              toolName: isSleepStep ? "bash" : "get_task_status",
+              input: JSON.stringify(
+                isSleepStep ? { command: "sleep 120" } : { taskId: "task-1" },
+              ),
+            },
+          ],
+          finishReason: { unified: "tool-calls", raw: "tool_calls" },
+          warnings: [],
+          usage,
+        });
+      },
+    });
+    return { model, prompts };
+  }
+
+  it("nudges on Strike 1 so a stuck-Coworker polling run switches to wait_for instead of timing out", async () => {
+    const { tools: pollTools, counts } = stuckPollTools();
+    const { model, prompts } = pollingModel({ recoverAfterNudge: true });
+    const events: TurnStallEvent[] = [];
+
+    const result = await runTurnLoop({
+      model,
+      system: "You are a bot.",
+      message: "Watch task-1.",
+      tools: pollTools,
+      maxSteps: 60,
+      background: true,
+      deadline: 20 * MINUTE,
+      stopped: new AbortController().signal,
+      now: () => 0,
+      stallDetector: true,
+      onStall: (event) => {
+        events.push(event);
+      },
+    });
+
+    expect(events).toEqual([
+      {
+        pattern: "poll_no_progress",
+        tools: ["get_task_status"],
+        count: 3,
+        strike: 1,
+        action: "nudged",
+      },
+    ]);
+    expect(counts().pollCalls).toBe(3);
+    expect(counts().waitForCalls).toBe(1);
+    expect(prompts.some((p) => p.lastUser.includes("wait_for"))).toBe(true);
+    expect(result.text).toBe(
+      "Registered wait_for on task-1 and ended without polling.",
+    );
+  });
+
+  it("ends a background run cleanly with a blocked report on Strike 2 without deleting watches", async () => {
+    const { tools: pollTools, counts } = stuckPollTools();
+    const { model, prompts } = pollingModel({ recoverAfterNudge: false });
+    const events: TurnStallEvent[] = [];
+
+    const result = await runTurnLoop({
+      model,
+      system: "You are a bot.",
+      message: "Watch task-1.",
+      tools: pollTools,
+      maxSteps: 60,
+      background: true,
+      deadline: 20 * MINUTE,
+      stopped: new AbortController().signal,
+      now: () => 0,
+      stallDetector: true,
+      onStall: (event) => {
+        events.push(event);
+      },
+    });
+
+    expect(events).toEqual([
+      {
+        pattern: "poll_no_progress",
+        tools: ["get_task_status"],
+        count: 3,
+        strike: 1,
+        action: "nudged",
+      },
+      {
+        pattern: "poll_no_progress",
+        tools: ["get_task_status"],
+        count: 3,
+        strike: 2,
+        action: "stopped",
+      },
+    ]);
+    // Stopped after 6 unchanged polls (instead of spinning 60 steps / 20 min).
+    expect(counts().pollCalls).toBe(6);
+    const finalCall = prompts.at(-1);
+    expect(finalCall?.toolChoice).toEqual({ type: "none" });
+    expect(finalCall?.lastUser).toContain(
+      "watch or follow-up remains in place",
+    );
+    expect(result.text).toBe(
+      "Blocked waiting for task-1; existing follow-up remains active.",
+    );
+  });
+
+  it("leaves flag-off versions unchanged when polling repeats", async () => {
+    const { tools: pollTools, counts } = stuckPollTools();
+    const { model } = pollingModel({ recoverAfterNudge: false });
+
+    await runTurnLoop({
+      model,
+      system: "You are a bot.",
+      message: "Watch task-1.",
+      tools: pollTools,
+      maxSteps: 10,
+      background: true,
+      deadline: 20 * MINUTE,
+      stopped: new AbortController().signal,
+      now: () => 0,
+    });
+
+    // Without stallDetector, all 10 steps run before wrap-up (5 polls + 5 sleeps).
+    expect(counts().pollCalls).toBe(5);
+    expect(counts().sleepCalls).toBe(5);
+  });
+
+  it("catches foreground repeat_same and skips doneCheck bounce after Strike 2 stop", async () => {
+    let calls = 0;
+    let doneCheckCalls = 0;
+    const events: TurnStallEvent[] = [];
+    const readTools = {
+      list_tasks: tool({
+        inputSchema: z.object({ state: z.string() }),
+        execute: async () => ({ tasks: [{ id: "t1", status: "RUNNING" }] }),
+      }),
+    };
+    const model = new MockLanguageModelV3({
+      doStream: async (callOptions) => {
+        calls += 1;
+        if (callOptions.toolChoice?.type === "none") {
+          return streamOf({
+            content: [
+              { type: "text", text: "Blocked: task list never changed." },
+            ],
+            finishReason: { unified: "stop", raw: "stop" },
+            warnings: [],
+            usage,
+          });
+        }
+        return streamOf({
+          content: [
+            {
+              type: "tool-call",
+              toolCallId: `list_${calls}`,
+              toolName: "list_tasks",
+              input: JSON.stringify({ state: "open" }),
+            },
+          ],
+          finishReason: { unified: "tool-calls", raw: "tool_calls" },
+          warnings: [],
+          usage,
+        });
+      },
+    });
+
+    const result = await runTurnLoop({
+      model,
+      system: "You are a bot.",
+      message: "Check tasks.",
+      tools: readTools,
+      maxSteps: 40,
+      background: false,
+      deadline: 10 * MINUTE,
+      stopped: new AbortController().signal,
+      now: () => 0,
+      stallDetector: true,
+      onStall: (event) => {
+        events.push(event);
+      },
+      plan: {
+        inherited: true,
+        doneCheck: async () => {
+          doneCheckCalls += 1;
+          return "Go back.";
+        },
+        openSteps: async () => "- s1 [pending] Wait for t1",
+        changeTools: new Set(),
+      },
+    });
+
+    expect(events.map((e) => [e.pattern, e.strike, e.action])).toEqual([
+      ["repeat_same", 1, "nudged"],
+      ["repeat_same", 2, "stopped"],
+    ]);
+    expect(doneCheckCalls).toBe(0);
+    expect(result.text).toBe("Blocked: task list never changed.");
+  });
+
+  it("includes wait_for and update_plan guidance when deferred capabilities are offered via call_tool", async () => {
+    const prompts: string[] = [];
+    const events: TurnStallEvent[] = [];
+    let polls = 0;
+
+    const deferredOnlyTools = {
+      call_tool: tool({
+        inputSchema: z.object({
+          name: z.string(),
+          input: z.record(z.string(), z.unknown()).optional(),
+        }),
+        execute: async ({ name }) => {
+          polls += 1;
+          return {
+            tool: name,
+            status: "RUNNING",
+            checkedAt: `2026-11-30T10:0${polls}:00Z`,
+          };
+        },
+      }),
+    };
+
+    const model = new MockLanguageModelV3({
+      doStream: async (callOptions) => {
+        const lastUser = callOptions.prompt.findLast((m) => m.role === "user");
+        const lastText =
+          lastUser && Array.isArray(lastUser.content)
+            ? lastUser.content
+                .map((part) => ("text" in part ? part.text : ""))
+                .join("")
+            : "";
+        prompts.push(lastText);
+        if (lastText.includes("Stop repeating that loop")) {
+          return streamOf({
+            content: [{ type: "text", text: "Waiting on image via watch." }],
+            finishReason: { unified: "stop", raw: "stop" },
+            warnings: [],
+            usage,
+          });
+        }
+        return streamOf({
+          content: [
+            {
+              type: "tool-call",
+              toolCallId: `deferred_${prompts.length}`,
+              toolName: "call_tool",
+              input: JSON.stringify({
+                name: "get_image",
+                input: { jobId: "img-42" },
+              }),
+            },
+          ],
+          finishReason: { unified: "tool-calls", raw: "tool_calls" },
+          warnings: [],
+          usage,
+        });
+      },
+    });
+
+    const result = await runTurnLoop({
+      model,
+      system: "You are a bot.",
+      message: "Check the image render.",
+      tools: deferredOnlyTools,
+      offeredCapabilities: ["get_image", "wait_for", "update_plan"],
+      maxSteps: 20,
+      background: false,
+      deadline: 10 * MINUTE,
+      stopped: new AbortController().signal,
+      now: () => 0,
+      stallDetector: true,
+      onStall: (event) => {
+        events.push(event);
+      },
+    });
+
+    expect(events).toEqual([
+      {
+        pattern: "poll_no_progress",
+        tools: ["get_image"],
+        count: 3,
+        strike: 1,
+        action: "nudged",
+      },
+    ]);
+    const nudge = prompts.find((text) =>
+      text.includes("Stop repeating that loop"),
+    );
+    expect(nudge).toContain("`wait_for`");
+    expect(nudge).toContain("`update_plan`");
+    expect(result.text).toBe("Waiting on image via watch.");
   });
 });
