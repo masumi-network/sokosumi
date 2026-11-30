@@ -73,6 +73,7 @@ import {
   getSokoBotVersion,
   SOKO_BOT_WEB_TAINTED_OUTWARD_CAPABILITIES,
 } from "@sokosumi/soko-bot";
+import { studioLink } from "@/services/soko-bot-runtime/media-models";
 import { expectCoreLogWhys } from "@/test/core-log";
 import { withPromptCache } from "./stream-model-call";
 import {
@@ -1076,6 +1077,18 @@ describe("finishTurn", () => {
         studioUrl: "/studio?projectId=p1&assetId=a1",
       },
       { jobId: "img-1", status: "SUCCEEDED", failureReason: null, file: null },
+      {
+        jobId: "img-1",
+        status: "SUCCEEDED",
+        failureReason: null,
+        studioUrl: studioLink("p1", null),
+      },
+      {
+        jobId: "img-1",
+        status: "SUCCEEDED",
+        failureReason: null,
+        studioUrl: "/studio?projectId=p1&v=",
+      },
     ]) {
       claimsActionMock.mockClear();
       toolCallFind.mockResolvedValue([
@@ -1090,6 +1103,63 @@ describe("finishTurn", () => {
         "Started image",
       ]);
     }
+
+    // Real studioLink(projectId, null) on get_video also stays Started video;
+    // real studioLink(projectId, assetId) (&v=...) confirms ready in Content Studio.
+    claimsActionMock.mockClear();
+    toolCallFind.mockResolvedValue([
+      {
+        capability: "generate_video",
+        result: { jobId: "vid-null", status: "QUEUED" },
+      },
+      {
+        capability: "get_video",
+        result: {
+          jobId: "vid-null",
+          status: "SUCCEEDED",
+          failureReason: null,
+          studioUrl: studioLink("p1", null),
+        },
+      },
+    ]);
+    await finish("I started your video.", true);
+    expect(claimsActionMock).toHaveBeenCalledWith("I started your video.", [
+      "Started video",
+    ]);
+
+    claimsActionMock.mockClear();
+    toolCallFind.mockResolvedValue([
+      {
+        capability: "generate_image",
+        result: { jobId: "img-v", status: "QUEUED" },
+      },
+      {
+        capability: "get_image",
+        result: {
+          jobId: "img-v",
+          status: "SUCCEEDED",
+          failureReason: null,
+          studioUrl: studioLink("p1", "asset-123"),
+        },
+      },
+      {
+        capability: "update_schedule",
+        result: {
+          name: "Morning check",
+          cronExpression: "0 9 * * 1-5",
+          timezone: "UTC",
+          enabled: true,
+        },
+      },
+    ]);
+    await finish("Your image is ready and the schedule is updated.", true);
+    expect(claimsActionMock).toHaveBeenCalledWith(
+      "Your image is ready and the schedule is updated.",
+      [
+        "Generated image (ready in Content Studio)",
+        'Updated schedule "Morning check" (cron: 0 9 * * 1-5 (weekdays at 09:00); timezone: UTC; enabled)',
+      ],
+    );
 
     // Mixed turn: one finished job + one still running job preserves both facts accurately.
     claimsActionMock.mockClear();

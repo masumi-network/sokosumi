@@ -1252,6 +1252,27 @@ function hasNonEmptyText(value: string | null | undefined): value is string {
   return typeof value === "string" && value.trim().length > 0;
 }
 
+/**
+ * `getStudioJob` always emits `studioUrl: "/studio?projectId=..."` even when
+ * `job.assetId` is null; only a studio link carrying a concrete asset query
+ * param (`v` from `studioLink`, or `assetId`) proves an asset exists in Studio.
+ */
+function hasStudioAssetUrl(value: string | null | undefined): boolean {
+  if (!hasNonEmptyText(value)) return false;
+  try {
+    const parsed = new URL(value.trim(), "https://sokosumi.local");
+    if (parsed.pathname === "/studio" || parsed.pathname.endsWith("/studio")) {
+      return (
+        hasNonEmptyText(parsed.searchParams.get("v")) ||
+        hasNonEmptyText(parsed.searchParams.get("assetId"))
+      );
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 function mediaJobId(result: unknown): string | null {
   const parsed = mediaJobIdSchema.safeParse(result);
   return parsed.success && hasNonEmptyText(parsed.data.jobId)
@@ -1279,7 +1300,7 @@ function parseReadyMediaResult(
           hasNonEmptyText(parsed.data.file.name)),
     ) || hasNonEmptyText(parsed.data.fileId);
   const inStudio =
-    hasNonEmptyText(parsed.data.studioUrl) ||
+    hasStudioAssetUrl(parsed.data.studioUrl) ||
     hasNonEmptyText(parsed.data.assetId) ||
     hasNonEmptyText(parsed.data.url) ||
     hasNonEmptyText(parsed.data.imageUrl) ||

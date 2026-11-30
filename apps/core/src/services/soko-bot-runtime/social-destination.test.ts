@@ -225,9 +225,13 @@ describe("requireChosenSocialDestination", () => {
       "CONTEXT (last 2 messages in #launch):\n- Owner: Draft an X post.\n- Assistant (personal assistant): Which account?\n\n1. @acme_hq\n2. @pat\n\nOwner mentioned you in #launch:\n\nUse @acme_hq",
       "Use @acme\\_hq",
       "acme_hq",
+      "yes, use acme_hq",
+      "ok: acme_hq please!",
       "Post it on acme_hq, please.",
       "Use Acme Official.",
       "Use @acme_hq, not @pat.",
+      "Not @pat, use @acme_hq.",
+      "Don't post on @pat, post on @acme_hq.",
     ]) {
       ownerSays(message, ROOM);
       await expect(check(onCompany)).resolves.toEqual({});
@@ -254,6 +258,52 @@ describe("requireChosenSocialDestination", () => {
     ownerSays("Use @acme-hq");
     await expect(check(onPersonal)).resolves.toEqual({});
     await expect(check(onCompany)).rejects.toThrow(/owner named @acme-hq /);
+  });
+
+  it("fails closed on pronoun-bridged negations, avoid/put negations, and negated disjunctions", async () => {
+    const withDisplayNames = [
+      { ...candidates[0], displayName: "Acme Official" },
+      { ...candidates[1], displayName: "Pat" },
+    ];
+    db.connectionFindMany.mockResolvedValue(withDisplayNames);
+
+    for (const message of [
+      "Don't use @acme_hq or @pat.",
+      "Do not post on @acme_hq or @pat.",
+      "Skip @acme_hq and @pat.",
+      "Not @acme_hq or @pat.",
+      "Neither @acme_hq nor @pat.",
+      "Don't post it on @pat.",
+      "Do not draft this on @pat.",
+      "Never publish that to @pat.",
+      "Avoid @pat.",
+      "Don't put it on @pat.",
+      "Don't post it on Acme Official.",
+    ]) {
+      ownerSays(message, ROOM);
+      await expect(check(onPersonal)).rejects.toThrow(ASK_WHICH_ACCOUNT);
+      await expect(check(onCompany)).rejects.toThrow(ASK_WHICH_ACCOUNT);
+    }
+
+    // Dotted handles in a negated disjunction must not split the clause at the dot.
+    db.connectionFindMany.mockResolvedValue([
+      { ...candidates[0], externalHandle: "acme.dev" },
+      candidates[1],
+    ]);
+    ownerSays("Don't use @acme.dev or @pat.", ROOM);
+    await expect(check(onPersonal)).rejects.toThrow(ASK_WHICH_ACCOUNT);
+  });
+
+  it("evaluates repeated standalone filler keywords in linear time without ReDoS", async () => {
+    for (const message of [
+      `${"yes  ".repeat(25)}!`,
+      `${"yes  ".repeat(60)}!`,
+    ]) {
+      ownerSays(message, ROOM);
+      const startedAt = performance.now();
+      await expect(check(onCompany)).rejects.toThrow(ASK_WHICH_ACCOUNT);
+      expect(performance.now() - startedAt).toBeLessThan(50);
+    }
   });
 
   it("fails closed and opens an account question when the owner names two candidate accounts ambiguously", async () => {

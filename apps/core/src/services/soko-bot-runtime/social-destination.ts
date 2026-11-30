@@ -166,13 +166,99 @@ export function ownerAskedForUnconnectedPreview(message: string): boolean {
 }
 
 const NEGATED_SELECTION_PREFIX =
-  /\b(?:not|never|don['’]?t|do\s+not|instead\s+of|rather\s+than|skip|except|other\s+than|excluding)(?:\s+(?:use|using|pick|choose|select|post|draft|publish|schedule|on|for|from|to))*\s*(?:the\s+)?(?:(?:x|twitter|linkedin|instagram|tiktok|youtube|threads|facebook|social)\s+)?(?:account|handle|profile|channel)?\s*$/i;
+  /\b(?:not|never|neither|don['’]?t|do\s+not|instead\s+of|rather\s+than|skip|avoid|without|except|other\s+than|excluding)(?:\s+(?:use|using|pick|picking|choose|choosing|select|selecting|post|posting|draft|drafting|publish|publishing|schedule|scheduling|put|putting|it|this|that|them|the|a|an|drafts|posts|on|for|from|to|via|under|x|twitter|linkedin|instagram|tiktok|youtube|threads|facebook|social|account|handle|profile|channel)){0,8}\s*$/i;
+
+const SELECTION_MODIFIER_WORDS = new Set([
+  "the",
+  "x",
+  "twitter",
+  "linkedin",
+  "instagram",
+  "tiktok",
+  "youtube",
+  "threads",
+  "facebook",
+  "social",
+  "account",
+  "handle",
+  "profile",
+  "channel",
+]);
+
+const LIST_SEPARATOR_SUFFIX = /,\s*(?:or|nor|and)$|,$|\b(?:or|nor|and)$/i;
+const MAX_STANDALONE_ACCOUNT_ANSWER_CHARS = 200;
 
 const PLATFORM_MODIFIER =
   "(?:(?:x|twitter|linkedin|instagram|tiktok|youtube|threads|facebook|social)\\s+)?";
 const ACCOUNT_NOUN = "(?:account|handle|profile|channel)";
 const BARE_SELECTION_VERB =
   "(?:use|using|pick|choose|select|switch\\s+to|go\\s+with|post(?:\\s+(?:it|this|that|them|the\\s+post|draft))?\\s+(?:on|to|from|via|under)|draft(?:\\s+(?:it|this|that|them|the\\s+post))?\\s+(?:on|for|to|from|via|under)|publish(?:\\s+(?:it|this|that|them|the\\s+post))?\\s+(?:on|to|from|via|under)|schedule(?:\\s+(?:it|this|that|them|the\\s+post))?\\s+(?:on|for|to|from|via|under)|put(?:\\s+(?:it|this|that|them))?\\s+on|account|handle|profile|channel)";
+
+function currentClauseTail(window: string): string {
+  for (let i = window.length - 1; i >= 0; i -= 1) {
+    const ch = window[i] ?? "";
+    if (ch === "\n" || ch === "!" || ch === "?" || ch === ";" || ch === ":") {
+      return window.slice(i + 1);
+    }
+    if (
+      ch === "." &&
+      (i === window.length - 1 || /\s/.test(window[i + 1] ?? ""))
+    ) {
+      return window.slice(i + 1);
+    }
+  }
+  return window;
+}
+
+function lastWhitespaceSpan(value: string): {
+  beforeEnd: number;
+  wordStart: number;
+} {
+  let i = value.length - 1;
+  while (i >= 0 && !/\s/.test(value[i] ?? "")) i -= 1;
+  const wordStart = i + 1;
+  while (i >= 0 && /\s/.test(value[i] ?? "")) i -= 1;
+  return { beforeEnd: i + 1, wordStart };
+}
+
+function stripTrailingModifiers(prefix: string): string {
+  let trimmed = prefix.trimEnd();
+  for (let step = 0; step < 3 && trimmed.length > 0; step += 1) {
+    const { beforeEnd, wordStart } = lastWhitespaceSpan(trimmed);
+    const word = trimmed.slice(wordStart);
+    if (!SELECTION_MODIFIER_WORDS.has(word.toLowerCase())) break;
+    trimmed = trimmed.slice(0, beforeEnd);
+  }
+  return trimmed;
+}
+
+function isNegatedSelection(window: string): boolean {
+  const clause = currentClauseTail(window);
+  if (NEGATED_SELECTION_PREFIX.test(clause)) return true;
+  let prefix = stripTrailingModifiers(clause);
+  for (let step = 0; step < 5; step += 1) {
+    const sep = LIST_SEPARATOR_SUFFIX.exec(prefix);
+    if (!sep) break;
+    const beforeSep = prefix.slice(0, sep.index).trimEnd();
+    if (!beforeSep) break;
+    let nextPrefix: string | null = null;
+    let remaining = beforeSep;
+    for (let words = 0; words < 3 && remaining.length > 0; words += 1) {
+      const { beforeEnd, wordStart } = lastWhitespaceSpan(remaining);
+      const itemWord = remaining.slice(wordStart);
+      if (!itemWord || /[,()]/.test(itemWord)) break;
+      const beforeItem = remaining.slice(0, beforeEnd);
+      if (NEGATED_SELECTION_PREFIX.test(`${beforeItem} `)) return true;
+      if (words === 0 || LIST_SEPARATOR_SUFFIX.test(beforeItem)) {
+        nextPrefix = beforeItem;
+      }
+      remaining = beforeItem;
+    }
+    if (!nextPrefix) break;
+    prefix = stripTrailingModifiers(nextPrefix);
+  }
+  return false;
+}
 
 function hasPositiveMatch(text: string, pattern: RegExp): boolean {
   const global = new RegExp(
@@ -182,7 +268,7 @@ function hasPositiveMatch(text: string, pattern: RegExp): boolean {
   for (const match of text.matchAll(global)) {
     const start = match.index ?? 0;
     const window = text.slice(Math.max(0, start - 60), start);
-    if (!NEGATED_SELECTION_PREFIX.test(window)) return true;
+    if (!isNegatedSelection(window)) return true;
   }
   return false;
 }
@@ -213,12 +299,15 @@ function containsHandle(text: string, handle: string): boolean {
  */
 function namesBareAccountToken(text: string, token: string): boolean {
   const escaped = escape(token);
-  const standalone = new RegExp(
-    `^(?:@[\\p{L}\\p{N}_.-]+[:,]?\\s+)?(?:(?:yes|yeah|yep|ok|okay|sure|please|go\\s+ahead(?:\\s+with)?|let['’]?s\\s+(?:use|go\\s+with)|use|pick|choose|select|the)\\s*[,:]?\\s*)*${PLATFORM_MODIFIER}(?:${ACCOUNT_NOUN}\\s+)?${escaped}(?:\\s+${PLATFORM_MODIFIER}(?:${ACCOUNT_NOUN}|page|one|please|thanks))*\\s*[.!?]*$`,
-    "iu",
-  );
-  if (standalone.test(text.trim())) {
-    return true;
+  const trimmed = text.trim();
+  if (trimmed.length <= MAX_STANDALONE_ACCOUNT_ANSWER_CHARS) {
+    const standalone = new RegExp(
+      `^(?:@[\\p{L}\\p{N}_.-]+[:,]?\\s+)?(?:(?:yes|yeah|yep|ok|okay|sure|please|go\\s+ahead(?:\\s+with)?|let['’]?s\\s+(?:use|go\\s+with)|use|pick|choose|select|the)(?:[,:]\\s*|\\s+))*${PLATFORM_MODIFIER}(?:${ACCOUNT_NOUN}\\s+)?${escaped}(?:\\s+${PLATFORM_MODIFIER}(?:${ACCOUNT_NOUN}|page|one|please|thanks))*\\s*[.!?]*$`,
+      "iu",
+    );
+    if (standalone.test(trimmed)) {
+      return true;
+    }
   }
   const tokenBoundary = `(?<![\\p{L}\\p{N}_@.-])${escaped}(?![\\p{L}\\p{N}_]|[.-][\\p{L}\\p{N}_]|['’]s\\b)`;
   const prefixSelected = new RegExp(
