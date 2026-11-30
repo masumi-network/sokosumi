@@ -6,6 +6,7 @@ import {
   SEO_STRATEGY_LABEL_MAX_LENGTH,
   SEO_TOPIC_WORDS_MAX,
   type SeoKeywordReach,
+  seoArticleIdeasCauseSchema,
   seoArticleIdeasSchema,
   seoFeatureReachSchema,
   seoRivalHostSchema,
@@ -59,6 +60,11 @@ const articleIdeas = z.object({
         .nullable(),
     }),
   ),
+});
+// The site's keyword verdict (SEO bot rule v2). Only a labeled cause asks for article ideas; "unassessed" asks for none.
+const verdict = z.object({
+  status: z.literal("difficult"),
+  cause: seoArticleIdeasCauseSchema.unwrap(),
 });
 // The site's keyword rows as the SEO bot reads them for its topic words (related-topics.ts `siteRows`). Each page and
 // each row is read alone: a row Core cannot read does not count, and the other rows still give the topic words.
@@ -196,6 +202,7 @@ export function publicSeoKeywordReach(
 ): SeoKeywordReach {
   const reach = featureReach.safeParse(raw.featureReach);
   const ideas = articleIdeas.safeParse(raw.articleIdeas);
+  const cause = verdict.safeParse(raw.keywordVerdict);
   const hosts = Array.isArray(raw.rivalKeywords) ? raw.rivalKeywords : [];
   // Topic words come most rows first, so the cut keeps the strongest. A word longer than a stored label is not kept.
   const topic = hosts.length
@@ -220,7 +227,10 @@ export function publicSeoKeywordReach(
       ? { featureReach: kept.featureReach.data }
       : {}),
     ...(kept.articleIdeas.success && kept.articleIdeas.data
-      ? { articleIdeas: kept.articleIdeas.data }
+      ? {
+          articleIdeas: kept.articleIdeas.data,
+          ...(cause.success ? { articleIdeasCause: cause.data.cause } : {}),
+        }
       : {}),
     ...(rivalKeywords.length ? { rivalKeywords } : {}),
   };
