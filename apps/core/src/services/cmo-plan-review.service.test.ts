@@ -1095,6 +1095,34 @@ describe("cmoDraftProblems", () => {
       "b2-repeat says nearly what b1-topic says; give it its own message from its pillar.",
     ]);
   });
+
+  it("returns every affected entry id in problemById even when display problems are capped at 6", async () => {
+    const anchor = piece(
+      "older",
+      "Our studio prints on paper made from cotton. A visit to the kiln.",
+    );
+    const entries = [
+      anchor,
+      ...Array.from({ length: 5 }, (_, index) =>
+        piece(
+          `p${index + 1}`,
+          `Our studio prints on paper made from cotton in run p${index + 1}.`,
+        ),
+      ),
+      piece("p6", "Cotton paper comes from the mill and goes to the kiln."),
+    ];
+    const result = await cmoDraftProblems(entries, topicEmbed([/kiln/i]), {
+      only: new Set(["p1", "p2", "p3", "p4", "p5", "p6"]),
+    });
+
+    expect(result.problems).toHaveLength(6);
+    expect(result.problemById.get("p6")).toBe(
+      "p6 says nearly what older says; give it its own message from its pillar.",
+    );
+    for (const id of ["p1", "p2", "p3", "p4", "p5", "p6"]) {
+      expect(result.problemById.has(id)).toBe(true);
+    }
+  });
 });
 
 describe("repeated phrases in drafts", () => {

@@ -2029,7 +2029,12 @@ export async function cmoDraftProblems(
   calendar: MarketingStrategyPlan["calendar"],
   embed?: EmbedTexts,
   options?: { only?: ReadonlySet<string> },
-): Promise<{ problems: string[]; costUsd: number }> {
+): Promise<{
+  problems: string[];
+  /** Every affected entry id mapped to its first problem, before the 6-message display cap. */
+  problemById: Map<string, string>;
+  costUsd: number;
+}> {
   const only = options?.only;
   const include = (id: string | undefined) =>
     Boolean(id && (!only || only.has(id)));
@@ -2046,18 +2051,24 @@ export async function cmoDraftProblems(
       ]
     : allDrafted;
   const problems: string[] = [];
+  const problemById = new Map<string, string>();
+  const recordProblem = (id: string, message: string) => {
+    problems.push(message);
+    if (!problemById.has(id)) problemById.set(id, message);
+  };
   const seen = new Map<string, string>();
   for (const entry of drafted) {
     const draft = entry.draft ?? "";
     if (include(entry.id)) {
       for (const problem of bannedCopyProblems(draft))
-        problems.push(`${entry.id} ${problem}.`);
+        recordProblem(entry.id, `${entry.id} ${problem}.`);
     }
     const start = opening(draft);
     const first = seen.get(start);
     if (start.split(" ").length === 4 && first) {
       if (include(entry.id))
-        problems.push(
+        recordProblem(
+          entry.id,
           `${entry.id} opens like ${first} ("${start}…"); give it its own first line.`,
         );
     } else {
@@ -2066,17 +2077,26 @@ export async function cmoDraftProblems(
   }
   for (const entry of calendar)
     if (include(entry.id) && entry.searchAd && !entry.searchAd.location)
-      problems.push(
+      recordProblem(
+        entry.id,
         `${entry.id}'s searchAd has no location; name the country or city the business serves, as Google names it.`,
       );
+  const phraseFindings = repeatedPhraseFindings(
+    drafted,
+    (entry) => entry.draft ?? "",
+    5,
+    "drafts",
+    only,
+  );
+  for (const finding of phraseFindings) {
+    for (const id of finding.ids) {
+      if (include(id) && !problemById.has(id)) {
+        problemById.set(id, finding.message);
+      }
+    }
+  }
   problems.push(
-    ...repeatedPhrases(
-      drafted,
-      (entry) => entry.draft ?? "",
-      5,
-      "drafts",
-      only,
-    ),
+    ...phraseFindings.slice(0, 2).map((finding) => finding.message),
   );
   const hasScopedDrafts = !only || drafted.some((entry) => only.has(entry.id));
   const { repeats, costUsd } = hasScopedDrafts
@@ -2089,12 +2109,17 @@ export async function cmoDraftProblems(
   repeats.forEach((earlier, index) => {
     const repeated = earlier === null ? undefined : drafted[earlier];
     const current = drafted[index];
-    if (repeated && include(current?.id))
-      problems.push(
-        `${current?.id} says nearly what ${repeated.id} says; give it its own message from its pillar.`,
+    if (repeated && current && include(current.id))
+      recordProblem(
+        current.id,
+        `${current.id} says nearly what ${repeated.id} says; give it its own message from its pillar.`,
       );
   });
-  return { problems: problems.slice(0, MAX_DRAFT_PROBLEMS), costUsd };
+  return {
+    problems: problems.slice(0, MAX_DRAFT_PROBLEMS),
+    problemById,
+    costUsd,
+  };
 }
 
 /** Entries whose texts say one thing, by meaning: each group in calendar order. */
@@ -2248,13 +2273,13 @@ function words(text: string): string[] {
 }
 
 /** Phrases of `size` words that recur across more pieces than the skill allows. */
-function repeatedPhrases(
+function repeatedPhraseFindings(
   entries: MarketingStrategyPlan["calendar"],
   text: (entry: MarketingStrategyPlan["calendar"][number]) => string,
   size: number,
   what: string,
   only?: ReadonlySet<string>,
-): string[] {
+): { message: string; ids: string[] }[] {
   const pieces = new Map<string, Set<string>>();
   for (const entry of entries) {
     const said = words(text(entry));
@@ -2282,10 +2307,24 @@ function repeatedPhrases(
           ].slice(0, 4)
         : [...ids].slice(0, 4);
       return [
-        `"${phrase}" is in ${ids.size} ${what} (${shown.join(", ")}); keep it in at most ${MAX_PHRASE_PIECES} and say something new in the rest.`,
+        {
+          message: `"${phrase}" is in ${ids.size} ${what} (${shown.join(", ")}); keep it in at most ${MAX_PHRASE_PIECES} and say something new in the rest.`,
+          ids: [...ids],
+        },
       ];
-    })
-    .slice(0, 2);
+    });
+}
+
+function repeatedPhrases(
+  entries: MarketingStrategyPlan["calendar"],
+  text: (entry: MarketingStrategyPlan["calendar"][number]) => string,
+  size: number,
+  what: string,
+  only?: ReadonlySet<string>,
+): string[] {
+  return repeatedPhraseFindings(entries, text, size, what, only)
+    .slice(0, 2)
+    .map((finding) => finding.message);
 }
 
 /**

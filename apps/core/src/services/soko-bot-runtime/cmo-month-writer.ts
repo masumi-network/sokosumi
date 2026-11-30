@@ -593,15 +593,27 @@ export async function writeCmoMonthPieces(
     );
   // Write parent video pieces before their videoOf child copies so child
   // captions always see the parent's finished script and visual.
+  const failedVisualParents = new Set(
+    strategy.calendar
+      .filter(
+        (entry) =>
+          failedMedia.has(entry.id) &&
+          cmoPieceNeedsMedia(entry) &&
+          !cmoPieceIsTalking(entry),
+      )
+      .map((entry) => entry.id),
+  );
   const allWriterPieces = cmoWriterPieces(pending);
   const pendingIds = new Set(allWriterPieces.map((piece) => piece.id));
+  const waitingOnParent = (piece: CmoPiece) =>
+    Boolean(
+      piece.videoOf &&
+        (pendingIds.has(piece.videoOf) ||
+          failedVisualParents.has(piece.videoOf)),
+    );
   const orderedPending = [
-    ...allWriterPieces.filter(
-      (piece) => !piece.videoOf || !pendingIds.has(piece.videoOf),
-    ),
-    ...allWriterPieces.filter((piece) =>
-      Boolean(piece.videoOf && pendingIds.has(piece.videoOf)),
-    ),
+    ...allWriterPieces.filter((piece) => !waitingOnParent(piece)),
+    ...allWriterPieces.filter((piece) => waitingOnParent(piece)),
   ];
   const batch = orderedPending.slice(0, PIECES_PER_CALL);
   if (batch.length === 0)
@@ -820,13 +832,15 @@ export async function writeCmoMonthPieces(
   const savedShorts = new Set<string>();
   for (const entry of strategy.calendar) {
     if (entry.shortFormat && entry.script?.trim()) savedShorts.add(entry.id);
-    // Do not pre-seed an in-batch parent whose script/visual is incomplete or
-    // whose previous media failed: Phase 1 must save it before Phase 2 writes
-    // any dependent videoOf child captions.
+    // Do not pre-seed any parent whose previous media failed or whose
+    // script/visual is incomplete (whether in this batch or waiting outside
+    // it): dependent videoOf children must wait until a replacement visual is
+    // saved.
+    const needsReplacementVisual = failedVisualParents.has(entry.id);
     const inBatchRewrite =
       primaryIds.has(entry.id) &&
       (failedMedia.has(entry.id) || !parentVideoReady(entry));
-    if (!inBatchRewrite && parentVideoReady(entry)) {
+    if (!needsReplacementVisual && !inBatchRewrite && parentVideoReady(entry)) {
       parentVideos.set(entry.id, {
         format: entry.format,
         channel: entry.channel,
@@ -922,9 +936,28 @@ export async function writeCmoMonthPieces(
     ) {
       return { ok: false, reason: shortVideoRefusalReason(written) };
     }
-    const visual = written.visual?.trim()
-      ? written.visual
-      : short && piece.visual?.trim()
+    const normalizeVisual = (value: string | null | undefined) =>
+      (value ?? "").trim().replace(/\s+/g, " ");
+    const needsReplacementVisual =
+      failedMedia.has(piece.id) &&
+      cmoPieceNeedsMedia(piece) &&
+      !cmoPieceIsTalking(piece);
+    const writtenVisual = written.visual?.trim() || null;
+    if (
+      needsReplacementVisual &&
+      (!writtenVisual ||
+        (piece.visual?.trim() &&
+          normalizeVisual(writtenVisual) === normalizeVisual(piece.visual)))
+    ) {
+      return {
+        ok: false,
+        reason:
+          "Its previous visual failed: write a different visual description.",
+      };
+    }
+    const visual = writtenVisual
+      ? writtenVisual
+      : short && piece.visual?.trim() && !needsReplacementVisual
         ? piece.visual
         : null;
     if (needsShortScript && short && !visual) {
@@ -1142,10 +1175,10 @@ export async function writeCmoMonthPieces(
       for (const [id, why] of outcome.refused) refused.set(id, why);
     }));
   const primaryPieces = batch
-    .filter((piece) => !piece.videoOf || !batchIds.has(piece.videoOf))
+    .filter((piece) => !piece.videoOf || parentVideos.has(piece.videoOf))
     .map(hydrateVideoChild);
   const childPieces = batch.filter((piece) =>
-    Boolean(piece.videoOf && batchIds.has(piece.videoOf)),
+    Boolean(piece.videoOf && !parentVideos.has(piece.videoOf)),
   );
   const primaryChunks = cmoWriterChunks(primaryPieces);
   const totalChunks =
@@ -1224,11 +1257,22 @@ export async function writeCmoMonthPieces(
       ? await cmoDraftProblems(month.strategy?.calendar ?? [], undefined, {
           only: batchIds,
         })
-      : { problems: [], costUsd: 0 };
+      : { problems: [], problemById: new Map<string, string>(), costUsd: 0 };
   await chargeCheck(input, EMBEDDING_MODEL, drafts.costUsd);
+  const draftProblemsById = new Map<string, string>();
+  if (drafts.problemById) {
+    for (const [id, problem] of drafts.problemById) {
+      if (batchIds.has(id) && !draftProblemsById.has(id)) {
+        draftProblemsById.set(id, problem);
+      }
+    }
+  }
   for (const problem of drafts.problems) {
     const id = cmoProblemPiece(problem, batchIds);
-    if (!id || refused.has(id)) continue;
+    if (id && !draftProblemsById.has(id)) draftProblemsById.set(id, problem);
+  }
+  for (const [id, problem] of draftProblemsById) {
+    if (refused.has(id)) continue;
     const draft =
       month.strategy?.calendar.find((entry) => entry.id === id)?.draft ?? null;
     refused.set(id, {
@@ -1324,6 +1368,13 @@ export async function writeCmoMonthPieces(
         );
         await chargeCheck(input, EMBEDDING_MODEL, recheck.costUsd);
         const stillBroken = new Map<string, string>();
+        if (recheck.problemById) {
+          for (const [id, problem] of recheck.problemById) {
+            if (repairedDraftIds.has(id) && !stillBroken.has(id)) {
+              stillBroken.set(id, problem);
+            }
+          }
+        }
         for (const problem of recheck.problems) {
           const id = cmoProblemPiece(problem, repairedDraftIds);
           if (id && !stillBroken.has(id)) stillBroken.set(id, problem);
@@ -1346,7 +1397,19 @@ export async function writeCmoMonthPieces(
           }
         }
       } else {
-        for (const id of repairedDraftIds) refused.delete(id);
+        for (const id of repairedDraftIds) {
+          const prior = refused.get(id);
+          const draft = savedDraftById.get(id) ?? prior?.draft ?? null;
+          refused.set(id, {
+            draft,
+            reason: prior?.reason
+              ? `${prior.reason} (repaired draft could not be rechecked before the call deadline; verify or rewrite it)`
+              : "Repaired draft could not be rechecked before the call deadline; verify or rewrite it.",
+            needsEntry: false,
+            needsDraft: true,
+            mustChangeDraft: true,
+          });
+        }
       }
     }
   }
@@ -1359,7 +1422,12 @@ export async function writeCmoMonthPieces(
     (piece) => !after.some((left) => left.id === piece.id),
   ).length;
   const blockedByParent = (piece: CmoPiece) =>
-    Boolean(piece.videoOf && refused.has(piece.videoOf));
+    Boolean(
+      piece.videoOf &&
+        (refused.has(piece.videoOf) ||
+          (failedVisualParents.has(piece.videoOf) &&
+            !parentVideos.has(piece.videoOf))),
+    );
   const blocked = after.filter(
     (piece) => !refused.has(piece.id) && blockedByParent(piece),
   );
@@ -1412,7 +1480,9 @@ export async function writeCmoMonthPieces(
           ? blocked.length > 0
             ? "Fix each refused piece yourself (the refused Social posts' words in one update_social_posts call, revisions from get_social_post, save_strategy part pieces for its visual or script), then call write_month_pieces again for the dependent video copies waiting on them, write the pieces your brief lists as yours and report."
             : "Fix each refused piece yourself (the refused Social posts' words in one update_social_posts call, revisions from get_social_post, save_strategy part pieces for its visual or script), then write the pieces your brief lists as yours and report."
-          : "Write the pieces your brief lists as yours, then report.",
+          : blocked.length > 0
+            ? "Write the replacement visual for the parent video pieces listed in your brief (save_strategy part pieces), then call write_month_pieces again for the dependent video copies waiting on them, then report."
+            : "Write the pieces your brief lists as yours, then report.",
   };
 }
 
