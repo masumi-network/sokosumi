@@ -2,11 +2,12 @@ import { useLocale, useTranslations } from "next-intl";
 import { Badge } from "@/components/ui/badge";
 import { useSeoResultTranslations } from "@/i18n/use-seo-result-translations";
 import { MEDIUM_DIFFICULTY_FROM } from "./seo-keyword-recommendations";
+import { MIN_GAIN_AT_3 } from "./seo-keyword-shortlist";
 import { SeoFoldSummary } from "./seo-shared";
 
 /**
  * The one place that says how ideas are recommended and ordered. A row's own details give its reason only, so
- * the market medians are not repeated on every idea.
+ * the criteria are not repeated on every idea.
  */
 export function SeoKeywordRecommendationHelp() {
   const result = useSeoResultTranslations("App.Seo");
@@ -24,10 +25,10 @@ export function SeoKeywordRecommendationHelp() {
               limit: MEDIUM_DIFFICULTY_FROM,
             })}
           </li>
-          <li>{result("keywords.shortlist.help.gain")}</li>
-          <li>{result("keywords.shortlist.help.lift")}</li>
+          <li>
+            {result("keywords.shortlist.help.gain", { min: MIN_GAIN_AT_3 })}
+          </li>
         </ul>
-        <p>{result("keywords.shortlist.help.medians")}</p>
         <p>{result("keywords.shortlist.help.order")}</p>
       </div>
     </details>

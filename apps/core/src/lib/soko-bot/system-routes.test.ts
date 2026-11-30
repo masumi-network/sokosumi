@@ -12,6 +12,7 @@ import {
   inheritedFollowUpRoute,
   inheritedScheduleRoute,
   isStoredMeetingPrep,
+  isSystemTurnRoute,
   PERSON_SCHEDULE_CAPABILITIES,
   SYSTEM_TURN_ROUTES,
   scheduleAuthorityRoute,
@@ -365,6 +366,21 @@ describe("system turn routes", () => {
   it("leaves owner-written schedules to Jev", () => {
     expect(systemScheduleRoute(null)).toBeUndefined();
     expect(systemScheduleRoute("toString")).toBeUndefined();
+  });
+
+  it("recognizes every SYSTEM_TURN_ROUTES preset and shallow copy via isSystemTurnRoute", () => {
+    for (const preset of Object.values(SYSTEM_TURN_ROUTES)) {
+      expect(isSystemTurnRoute(preset)).toBe(true);
+      expect(isSystemTurnRoute({ ...preset })).toBe(true);
+    }
+    expect(isSystemTurnRoute(undefined)).toBe(false);
+    expect(
+      isSystemTurnRoute({
+        route: "MANAGE_WORK",
+        reason: "Owner custom schedule",
+        capabilities: ["list_tasks"],
+      }),
+    ).toBe(false);
   });
 
   it.each(Object.entries(SYSTEM_TURN_ROUTES))(

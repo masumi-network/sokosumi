@@ -28,6 +28,7 @@ import { buildSokoBotReaderJobVisibilitySql } from "@/lib/soko-bot/job-visibilit
 import { unattendedChaseRefusal } from "@/lib/soko-bot/unattended-comment";
 import { unattendedHireRefusal } from "@/lib/soko-bot/unattended-hire";
 import { readSplitBotJob } from "@/services/chat-result-preview.service";
+import { resolveSokoBotVersion } from "@/services/soko-bot-version.service";
 import {
   type AuthorizedSokoBotRuntime,
   type ExecuteSokoBotToolInput,
@@ -37,6 +38,53 @@ import { findHireableAgents } from "./agents";
 import { latestEventAt, repeatedPollRefusal } from "./delegated-poll";
 import { type RuntimeOperations } from "./operations";
 import { setTaskParent } from "./task-parent";
+
+export interface CoworkerFailureTask {
+  status: string;
+  assigneeCoworkerId: string | null;
+  events: readonly {
+    status: string | null;
+    comment: string | null;
+    author: { coworkerId: string | null };
+  }[];
+}
+
+/**
+ * Checks whether an unattended `reply_to_task` comment chases people and, on
+ * `declineOptions` versions (E13), reads the Task through Core's Task scope
+ * (workspace, reader, archive rules) to quote the Coworker's latest `FAILED`
+ * reason instead of returning a generic status-chase refusal.
+ */
+export async function checkReplyToTaskChaseRefusal(
+  readTask: (taskId: string) => Promise<CoworkerFailureTask | null>,
+  input: {
+    turn: {
+      versionId: string | null;
+      source: string | null;
+      chainDepth: number;
+    };
+    taskId: string;
+    comment: string;
+    shared: boolean;
+  },
+): Promise<string | null> {
+  return unattendedChaseRefusal({
+    turn: input.turn,
+    comment: input.comment,
+    shared: input.shared,
+    coworkerFailure: async () => {
+      if (!(await resolveSokoBotVersion(input.turn.versionId)).declineOptions) {
+        return null;
+      }
+      const task = await readTask(input.taskId);
+      if (task?.status !== "FAILED" || !task.assigneeCoworkerId) return null;
+      const failed = task.events.findLast((event) => event.status === "FAILED");
+      return failed?.author.coworkerId === task.assigneeCoworkerId
+        ? { reason: failed.comment ?? "" }
+        : null;
+    },
+  });
+}
 
 export async function dispatchTasksTools(
   runtime: RuntimeOperations,
@@ -102,11 +150,15 @@ export async function dispatchTasksTools(
 
     case "reply_to_task": {
       const { fileIds, ...reply } = replyToTaskInputSchema.parse(input.input);
-      const chaseRefusal = await unattendedChaseRefusal({
-        turn: authorized.turn,
-        comment: reply.comment,
-        shared: !!authorized.reader.sharedScope,
-      });
+      const chaseRefusal = await checkReplyToTaskChaseRefusal(
+        (taskId) => runtime.readTask(authorized, taskId),
+        {
+          turn: authorized.turn,
+          taskId: reply.taskId,
+          comment: reply.comment,
+          shared: !!authorized.reader.sharedScope,
+        },
+      );
       if (chaseRefusal) throw new SokoBotRuntimeValidationError(chaseRefusal);
       const replied = await runtime.replyToTask(
         authorized,

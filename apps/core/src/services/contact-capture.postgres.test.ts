@@ -189,9 +189,17 @@ async function contactsOf(id: string) {
   });
 }
 
-async function addBot(workspace: string, providers: string[]) {
+async function addBot(
+  workspace: string,
+  providers: string[],
+  versionId?: string,
+) {
   const bot = await prisma.sokoBot.create({
-    data: { userId: alice, workspaceId: workspace },
+    data: {
+      userId: alice,
+      workspaceId: workspace,
+      ...(versionId ? { versionId } : {}),
+    },
   });
   for (const provider of providers)
     await prisma.sokoBotIntegration.create({
@@ -1203,7 +1211,7 @@ describe.runIf(enabled)("contact capture on PostgreSQL", () => {
           upsert: false,
         });
       });
-      await addBot(xWorkspaceId, ["twitter"]);
+      await addBot(xWorkspaceId, ["twitter"], "v34");
       mocks.runIntegrationTool.mockImplementation(async (...args: unknown[]) =>
         xTool(args[0], args[1] as string),
       );
