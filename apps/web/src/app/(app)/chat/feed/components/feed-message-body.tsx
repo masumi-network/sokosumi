@@ -4,11 +4,12 @@ import type {
   ChatFeedItem,
   ChatRoomCoworkerParticipant,
 } from "@sokosumi/core-client";
+import { buildChatMessagePreview } from "@sokosumi/utils";
 import { Check } from "lucide-react";
 import Link from "next/link";
 import { useTranslations } from "next-intl";
 import { useRef, useState } from "react";
-import { pendingQuoteFromMessage } from "@/app/chat/components/room-helpers";
+import { messageSender } from "@/app/chat/components/room-helpers";
 import { ChatMessageRow } from "@/app/chat/components/room-message-row";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
@@ -27,17 +28,18 @@ const NO_COWORKERS = new Map<string, ChatRoomCoworkerParticipant>();
  */
 const MESSAGE_TEXT_INSET_CLASS = "pl-11.5";
 
-/** Enough of a message to tell its actions from a sibling reply's. */
-const ACTION_SUMMARY_MAX_CHARS = 80;
-
-/** The sender and the start of the text: what Reply and Done act on. */
+/**
+ * The sender and the start of the text: what Reply and Done act on. The
+ * shared preview cuts a long message and names its mentions; a message with
+ * only a quote shows the quote.
+ */
 function actionSummary(message: ChatFeedItem["message"]): string {
-  const { authorName, snippet, attachments } = pendingQuoteFromMessage(message);
-  const text = snippet || attachments[0]?.fileName || "";
-  if (!text) return authorName;
-  return text.length > ACTION_SUMMARY_MAX_CHARS
-    ? `${authorName}: ${text.slice(0, ACTION_SUMMARY_MAX_CHARS)}…`
-    : `${authorName}: ${text}`;
+  const sender = messageSender(message).name;
+  const text =
+    buildChatMessagePreview(message.content) ||
+    message.quote?.snippet ||
+    message.quote?.attachments?.[0]?.fileName;
+  return text ? `${sender}: ${text}` : sender;
 }
 
 /**
