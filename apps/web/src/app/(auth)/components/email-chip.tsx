@@ -2,7 +2,8 @@
 
 import { PencilIcon } from "lucide-react";
 import { useTranslations } from "next-intl";
-
+import { useRef, useState } from "react";
+import { useLayoutResizeObserver } from "@/hooks/effects/use-resize-observer";
 import { cn } from "@/lib/utils";
 
 interface EmailChipProps {
@@ -10,6 +11,31 @@ interface EmailChipProps {
   /** Back to the email step; absent when an invitation fixes the address. */
   onChange?: (() => void) | undefined;
   disabled?: boolean | undefined;
+}
+
+/**
+ * Cuts the address's name after the last whole character that fits, with "…"
+ * right behind it. CSS `text-overflow` drops a whole glyph and keeps the box,
+ * which opens a gap before the domain.
+ */
+function fitName(name: HTMLElement, dots: HTMLElement) {
+  name.style.maxWidth = "";
+  dots.hidden = true;
+  const text = name.firstChild;
+  if (!text || name.scrollWidth <= name.clientWidth) return;
+  dots.hidden = false;
+  const left = name.getBoundingClientRect().left;
+  const room = name.clientWidth;
+  const range = document.createRange();
+  range.setStart(text, 0);
+  let width = 0;
+  for (let end = 1; end <= (text.textContent?.length ?? 0); end++) {
+    range.setEnd(text, end);
+    const right = range.getBoundingClientRect().right - left;
+    if (right > room) break;
+    width = right;
+  }
+  name.style.maxWidth = `${Math.ceil(width)}px`;
 }
 
 const CHIP_CLASS =
@@ -24,6 +50,20 @@ const CHIP_CLASS =
 export function EmailChip({ email, onChange, disabled }: EmailChipProps) {
   const t = useTranslations("Auth.Email.Form");
   const at = email.lastIndexOf("@");
+  // The frame's width comes from the page, not the address, so fitting the
+  // name never resizes what is observed.
+  const [frame, setFrame] = useState<HTMLDivElement | null>(null);
+  const nameRef = useRef<HTMLSpanElement>(null);
+  const dotsRef = useRef<HTMLSpanElement>(null);
+  useLayoutResizeObserver(
+    frame,
+    () => {
+      if (nameRef.current && dotsRef.current) {
+        fitName(nameRef.current, dotsRef.current);
+      }
+    },
+    { immediate: true, resetKey: email },
+  );
   const content = (
     <>
       <span
@@ -37,7 +77,15 @@ export function EmailChip({ email, onChange, disabled }: EmailChipProps) {
       <span aria-hidden className="flex min-w-0 font-medium" title={email}>
         {at > 0 ? (
           <>
-            <span className="min-w-0 truncate">{email.slice(0, at)}</span>
+            <span
+              ref={nameRef}
+              className="min-w-0 overflow-hidden whitespace-nowrap"
+            >
+              {email.slice(0, at)}
+            </span>
+            <span ref={dotsRef} hidden className="shrink-0">
+              …
+            </span>
             {/* Cut only when the domain alone is wider than the chip. */}
             <span className="max-w-full shrink-0 truncate">
               {email.slice(at)}
@@ -53,7 +101,10 @@ export function EmailChip({ email, onChange, disabled }: EmailChipProps) {
   // Its own inline size, so a long address is cut off instead of widening
   // the page.
   return (
-    <div className="flex min-w-0 justify-center contain-inline-size">
+    <div
+      ref={setFrame}
+      className="flex min-w-0 justify-center contain-inline-size"
+    >
       {onChange ? (
         <button
           type="button"
