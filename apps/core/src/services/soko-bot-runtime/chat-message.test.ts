@@ -61,6 +61,7 @@ vi.mock("../soko-bot-runtime.service", () => ({
   SokoBotRuntimeValidationError: class extends Error {},
 }));
 
+import { SokoBotRuntimeValidationError } from "../soko-bot-runtime.service";
 import {
   resolveRecipient,
   sendMessage,
@@ -526,5 +527,60 @@ describe("sendMessage", () => {
     });
     expect(runtime.postChat).toHaveBeenCalledTimes(1);
     expect(watches.registerWatch).not.toHaveBeenCalled();
+    expect(db.sokoBotToolCall.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: {
+          result: expect.objectContaining({
+            messageId: "m-2",
+            roomId: "launch",
+            waiting: false,
+            note: expect.stringMatching(/Do not resend/i),
+          }),
+        },
+      }),
+    );
+
+    // Case 3: full watch queue throws SokoBotRuntimeValidationError AFTER the
+    // message has already committed — return & persist the committed message ID
+    // with waiting: false and a definitive watch refusal without throwing.
+    runtime.postChat.mockClear();
+    watches.registerWatch.mockClear();
+    db.sokoBotToolCall.update.mockClear();
+    taint.isTaintBlocked.mockResolvedValue(false);
+    watches.registerWatch.mockRejectedValueOnce(
+      new SokoBotRuntimeValidationError(
+        "10 background checks are already waiting; let one finish first.",
+      ),
+    );
+    const fullQueueResult = await send(
+      {
+        to: "#Launch team",
+        message: "Roundup 3",
+        then: "wait for replies",
+      },
+      scheduleAuthorized,
+    );
+    expect(fullQueueResult).toMatchObject({
+      messageId: "m-2",
+      roomId: "launch",
+      waiting: false,
+      note: expect.stringMatching(
+        /10 background checks are already waiting.*Do not resend/i,
+      ),
+    });
+    expect(runtime.postChat).toHaveBeenCalledTimes(1);
+    expect(db.sokoBotToolCall.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: {
+          result: expect.objectContaining({
+            messageId: "m-2",
+            waiting: false,
+            note: expect.stringMatching(
+              /10 background checks are already waiting.*Do not resend/i,
+            ),
+          }),
+        },
+      }),
+    );
   });
 });

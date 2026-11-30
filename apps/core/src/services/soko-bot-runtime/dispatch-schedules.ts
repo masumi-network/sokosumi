@@ -34,7 +34,10 @@ import {
   runScheduleTool,
 } from "./schedule-scope";
 export async function dispatchSchedulesTools(
-  runtime: RuntimeOperations,
+  runtime: Pick<
+    RuntimeOperations,
+    "requireMutationAuthority" | "commitReceipt"
+  >,
   input: ExecuteSokoBotToolInput,
   authorized: AuthorizedSokoBotRuntime,
 ): Promise<unknown> {
@@ -114,6 +117,19 @@ export async function dispatchSchedulesTools(
     case "delete_schedule":
       return runScheduleTool(() =>
         serializableTransaction(async (tx) => {
+          // Take the turn's runtime-event advisory lock BEFORE
+          // requireMutationAuthority (which locks soko_bot_turn FOR UPDATE) so
+          // schedule writes and RuntimeEventLog taint appends always acquire
+          // locks in the exact same order (advisory -> soko_bot_turn -> soko_bot).
+          const checksTaint =
+            input.capability === "create_schedule" ||
+            input.capability === "update_schedule";
+          if (checksTaint) {
+            const { lockTurnRuntimeEvents } = await import(
+              "@/lib/soko-bot/turn-loop"
+            );
+            await lockTurnRuntimeEvents(tx, authorized.turn.id);
+          }
           await runtime.requireMutationAuthority(
             tx,
             authorized,
@@ -129,16 +145,10 @@ export async function dispatchSchedulesTools(
             requireScheduledRunNoPromptMutation(input.capability, input.input);
           }
           let turnTainted = false;
-          if (
-            input.capability === "create_schedule" ||
-            input.capability === "update_schedule"
-          ) {
-            const {
-              isTainted,
-              lockTurnRuntimeEvents,
-              SokoBotTaintedActionError,
-            } = await import("@/lib/soko-bot/turn-loop");
-            await lockTurnRuntimeEvents(tx, authorized.turn.id);
+          if (checksTaint) {
+            const { isTainted, SokoBotTaintedActionError } = await import(
+              "@/lib/soko-bot/turn-loop"
+            );
             turnTainted = await isTainted(authorized.turn.id, tx);
             if (turnTainted) {
               throw new SokoBotTaintedActionError(input.capability);

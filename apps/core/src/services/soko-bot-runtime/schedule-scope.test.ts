@@ -1440,19 +1440,113 @@ describe("resolveRequestedScheduleCapabilities and capability-aware authority ed
       socialMode: "none",
     });
 
-    // Direct top-level owner chat editing capabilities on a system schedule upgrades to owner_writes.
+    // Direct top-level owner chat editing capabilities on a clean system
+    // schedule keeps the tool edit functional (`owner_writes`) while marking
+    // `unapprovedInstructionEdit: true` so owner budget & tainted delivery
+    // still require explicit prompt approval.
+    const upgradedCleanSystem = resolveBotScheduleAuthority(
+      directOwnerTurn,
+      { capabilities: ["read_table", "write_table_rows"] },
+      { isUpdate: true },
+    )({ ...baseContext, existingAuthority: systemAuthority });
+    expect(upgradedCleanSystem).toMatchObject({
+      origin: "owner_chat",
+      ownerUserId: OWNER_ID,
+      scope: "owner_writes",
+      socialMode: "draft_only",
+      unapprovedInstructionEdit: true,
+    });
+    expect(upgradedCleanSystem?.issuedAt).toBeUndefined();
+
+    // A non-owner prompt edit on a system OR legacy null schedule MUST set
+    // `unapprovedInstructionEdit: true`, and later owner capability-only or
+    // stop-rule-only edits (Chat or UI) without `editsPrompt: true` must keep
+    // `scope: "read_only"` / `unapprovedInstructionEdit: true` while allowing
+    // the stop rule to bind cleanly.
+    const teammateTurn = authorizedTurn({
+      id: LATER_TURN_ID,
+      source: "CHAT",
+      askedByUserId: TEAMMATE_ID,
+      askedByKind: "TEAMMATE",
+      botProjectId: null,
+    });
+    const downgradedSystem = resolveBotScheduleAuthority(
+      teammateTurn,
+      { editsPrompt: true },
+      { isUpdate: true },
+    )({ ...baseContext, existingAuthority: systemAuthority });
+    expect(downgradedSystem).toMatchObject({
+      origin: "system",
+      scope: "read_only",
+      socialMode: "none",
+      unapprovedInstructionEdit: true,
+    });
+    const downgradedLegacy = resolveBotScheduleAuthority(
+      teammateTurn,
+      { editsPrompt: true },
+      { isUpdate: true },
+    )({ ...baseContext, existingAuthority: null });
+    expect(downgradedLegacy).toMatchObject({
+      origin: "system",
+      scope: "read_only",
+      socialMode: "none",
+      unapprovedInstructionEdit: true,
+    });
+
+    // Capability-only owner edit on a teammate-edited system schedule refuses
+    // to upgrade out of read_only.
     expect(
       resolveBotScheduleAuthority(
         directOwnerTurn,
         { capabilities: ["read_table", "write_table_rows"] },
         { isUpdate: true },
-      )({ ...baseContext, existingAuthority: systemAuthority }),
-    ).toMatchObject({
+      )({ ...baseContext, existingAuthority: downgradedSystem! }),
+    ).toBeUndefined();
+
+    // Stop-rule-only owner edit (Chat & UI) on a teammate-edited system
+    // schedule binds the stop rule while staying read_only + unapproved.
+    const stopRuleOnUnapprovedChat = resolveBotScheduleAuthority(
+      directOwnerTurn,
+      { stopRule: { mode: "ends_after_runs", maxRuns: 3 } },
+      { isUpdate: true },
+    )({ ...baseContext, existingAuthority: downgradedSystem! });
+    expect(stopRuleOnUnapprovedChat).toMatchObject({
       origin: "owner_chat",
-      ownerUserId: OWNER_ID,
-      scope: "owner_writes",
-      socialMode: "draft_only",
+      scope: "read_only",
+      socialMode: "none",
+      unapprovedInstructionEdit: true,
+      stopRule: { mode: "ends_after_runs", scheduleId: OWN, maxRuns: 3 },
     });
+    expect(stopRuleOnUnapprovedChat?.issuedAt).toBeUndefined();
+
+    const stopRuleOnUnapprovedUi = resolveUiScheduleAuthority(
+      OWNER_ID,
+      { mode: "ends_after_runs", maxRuns: 3 },
+      { isUpdate: true, editsPrompt: false },
+    )({ ...baseContext, existingAuthority: downgradedLegacy! });
+    expect(stopRuleOnUnapprovedUi).toMatchObject({
+      origin: "owner_ui",
+      scope: "read_only",
+      socialMode: "none",
+      unapprovedInstructionEdit: true,
+      stopRule: { mode: "ends_after_runs", scheduleId: OWN, maxRuns: 3 },
+    });
+    expect(stopRuleOnUnapprovedUi?.issuedAt).toBeUndefined();
+
+    // UI stop-rule-only update on a clean legacy `null` schedule binds the
+    // stop rule cleanly while requiring explicit prompt approval (`editsPrompt:
+    // true`) before owner budget & tainted delivery apply.
+    const stopRuleOnCleanLegacyUi = resolveUiScheduleAuthority(
+      OWNER_ID,
+      { mode: "ends_after_runs", maxRuns: 5 },
+      { isUpdate: true, editsPrompt: false },
+    )({ ...baseContext, existingAuthority: null });
+    expect(stopRuleOnCleanLegacyUi).toMatchObject({
+      origin: "owner_ui",
+      unapprovedInstructionEdit: true,
+      stopRule: { mode: "ends_after_runs", scheduleId: OWN, maxRuns: 5 },
+    });
+    expect(stopRuleOnCleanLegacyUi?.issuedAt).toBeUndefined();
   });
 
   it("downgrades owner authority while preserving stopRule on non-owner prompt/name edits, refuses bare owner rename restoration, and restores only on untainted direct owner prompt edit", async () => {

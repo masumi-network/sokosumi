@@ -22,7 +22,37 @@ const UUID_RE =
 const SCHEDULE_CLIENT_TURN_RE =
   /^schedule:([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}):/i;
 const SCHEDULE_RUN_HEADER_RE =
-  /^\[Schedule "[\s\S]*?" \(scheduleId [0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\)\.[^\]]*\]\s*/i;
+  /^\[Schedule "[\s\S]*?" \(scheduleId [0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}(?:; [^)\]]*)?\)\.[^\]]*\]\s*/i;
+const SCHEDULE_RUN_AUTH_HEADER_RE =
+  /^\[Schedule "[^"\]]*" \(scheduleId ([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})(?:; (owner grant ([A-Za-z0-9._-]+)|standard))?\)\./i;
+
+export type ScheduleRunOwnerAuthorization =
+  | { kind: "owner"; grantId: string }
+  | { kind: "standard" };
+
+/**
+ * Parses the claim-time owner-schedule authorization marker stamped by Core's
+ * `scheduleRunPrompt` inside the immutable occurrence header. Returns `null`
+ * only for pre-rollout occurrences or historical null-prompt rows that carry
+ * no persisted claim-time marker.
+ */
+export function parseScheduleRunOwnerAuthorization(
+  occurrencePrompt: string | null | undefined,
+  expectedScheduleId: string,
+): ScheduleRunOwnerAuthorization | null {
+  if (typeof occurrencePrompt !== "string") return null;
+  const match = SCHEDULE_RUN_AUTH_HEADER_RE.exec(occurrencePrompt);
+  if (!match) return null;
+  if (match[1]!.toLowerCase() !== expectedScheduleId.toLowerCase()) return null;
+  if (!match[2]) return null;
+  if (match[3]) {
+    return { kind: "owner", grantId: match[3] };
+  }
+  if (match[2].toLowerCase() === "standard") {
+    return { kind: "standard" };
+  }
+  return null;
+}
 const URL_RE = /\b(?:https?:\/\/|mailto:)\S+/gi;
 const MARKDOWN_LINK_URL_RE = /(?<=\])\([^)]*\)/g;
 
@@ -396,7 +426,12 @@ const CONTEXTUAL_ROOM_CONTENT_NOUN_RE =
 const DOWNSTREAM_RECIPIENT_AFTER_TO_RE =
   /^(?:(?:the\s+)?(?:team|board|group|org|organization|company|leadership|execs|executives|founders|staff|everyone|all|channel|room|owner)|me|us|him|her|them|dm|dms|chat|slack|email|inbox|@[\p{L}\p{N}_-])(?![\p{L}\p{N}\p{M}])/iu;
 const PURE_COORDINATION_GAP_RE =
-  /^\s*(?:,\s*(?:(?:and|also|plus|as\s+well\s+as)\s+)?|(?:and|&|also|plus|as\s+well\s+as)\s+)$/i;
+  /^\s*(?:,\s*(?:(?:(?:and|&)\s+(?:also\s+)?|also\s+|plus\s+|as\s+well\s+as\s+))?|(?:(?:and|&)\s+(?:also\s+)?|also\s+|plus\s+|as\s+well\s+as\s+))$/i;
+const TARGET_LIST_SEP_RE =
+  /^\s*(?:,\s*(?:(?:(?:and|&)\s+(?:also\s+)?|also\s+|plus\s+|as\s+well\s+as\s+))?|(?:(?:and|&)\s+(?:also\s+)?|plus\s+|as\s+well\s+as\s+))/iu;
+const COORDINATED_HEADER_PREP_RE = /^(?:to|in|into)\s+(?:the\s+)?/iu;
+const ADDITIVE_VERB_PREFIX_RE =
+  /(?:^|[\s,;—–-])(?:(?:and|&)\s+(?:also\s+)?|also|plus|as\s+well\s+as)\s*$/iu;
 
 const DELIVERY_VERB_RE = new RegExp(
   `(?<![\\p{L}\\p{N}\\p{M}])(${DIRECT_DELIVERY_VERBS}|write|writing)(?![\\p{L}\\p{N}\\p{M}])`,
@@ -445,9 +480,7 @@ function measureTargetListEndPos(
     const matched = matchChannelAt(lowerText, cursor, catalog, options);
     if (!matched) break;
     lastEnd = matched.endPos;
-    const sep = /^\s*(?:,\s*(?:and\s+)?|\band\s+|&\s+)/u.exec(
-      lowerText.slice(matched.endPos),
-    );
+    const sep = TARGET_LIST_SEP_RE.exec(lowerText.slice(matched.endPos));
     if (!sep) break;
     cursor = matched.endPos + sep[0].length;
   }
@@ -577,16 +610,23 @@ function collectTargetListAt(
   lowerText: string,
   startPos: number,
   catalog: ChannelCatalog,
-  options: { requireExplicitFormat: boolean; preposition: string },
+  options: {
+    requireExplicitFormat: boolean;
+    preposition: string;
+    allowCoordinatedPreposition?: boolean;
+  },
   excludedRoomIds: ReadonlySet<string>,
   allowedRoomIds: Set<string>,
-): void {
+): { lastEndPos: number | null; admittedCount: number } {
   let cursor = startPos;
+  let lastEndPos: number | null = null;
+  let admittedCount = 0;
   while (cursor < lowerText.length) {
     const matched = matchChannelAt(lowerText, cursor, catalog, {
       requireExplicitFormat: options.requireExplicitFormat,
     });
     if (!matched) break;
+    lastEndPos = matched.endPos;
     if (matched.rooms.length === 1) {
       const room = matched.rooms[0]!;
       if (
@@ -595,14 +635,18 @@ function collectTargetListAt(
         !excludedRoomIds.has(room.id)
       ) {
         allowedRoomIds.add(room.id);
+        admittedCount += 1;
       }
     }
-    const sep = /^\s*(?:,\s*(?:and\s+)?|\band\s+|&\s+)/u.exec(
-      lowerText.slice(matched.endPos),
-    );
+    const sep = TARGET_LIST_SEP_RE.exec(lowerText.slice(matched.endPos));
     if (!sep) break;
     cursor = matched.endPos + sep[0].length;
+    if (options.allowCoordinatedPreposition) {
+      const prep = COORDINATED_HEADER_PREP_RE.exec(lowerText.slice(cursor));
+      if (prep) cursor += prep[0].length;
+    }
   }
+  return { lastEndPos, admittedCount };
 }
 
 /**
@@ -649,24 +693,55 @@ export function resolveOwnerScheduleDestinationRoomIds(
   const allowedRoomIds = new Set<string>();
   for (const clause of affirmativeClauses) {
     DELIVERY_HEADER_RE.lastIndex = 0;
+    const consumedHeaderRanges: Array<[number, number]> = [];
+    let headerAdmittedRecipient = false;
     let headerMatch: RegExpExecArray | null;
     while ((headerMatch = DELIVERY_HEADER_RE.exec(clause)) !== null) {
-      collectTargetListAt(
+      const targetStart = headerMatch.index + headerMatch[0].length;
+      const collected = collectTargetListAt(
         clause,
-        headerMatch.index + headerMatch[0].length,
+        targetStart,
         catalog,
-        { requireExplicitFormat: false, preposition: "header" },
+        {
+          requireExplicitFormat: false,
+          preposition: "header",
+          allowCoordinatedPreposition: true,
+        },
         globalExcluded,
         allowedRoomIds,
       );
+      const consumedEnd = collected.lastEndPos ?? targetStart;
+      if (collected.admittedCount > 0 || collected.lastEndPos !== null) {
+        headerAdmittedRecipient = true;
+      }
+      consumedHeaderRanges.push([headerMatch.index, consumedEnd]);
+      DELIVERY_HEADER_RE.lastIndex = consumedEnd;
+    }
+    let proseClause = clause;
+    if (consumedHeaderRanges.length > 0) {
+      let rebuilt = "";
+      let cursor = 0;
+      for (const [start, end] of consumedHeaderRanges) {
+        if (start > cursor) rebuilt += clause.slice(cursor, start);
+        rebuilt += " ; ";
+        cursor = Math.max(cursor, end);
+      }
+      if (cursor < clause.length) rebuilt += clause.slice(cursor);
+      proseClause = rebuilt;
     }
 
     DELIVERY_VERB_RE.lastIndex = 0;
     const verbMatches: Array<{ verb: string; start: number; end: number }> = [];
     let verbMatch: RegExpExecArray | null;
-    while ((verbMatch = DELIVERY_VERB_RE.exec(clause)) !== null) {
+    while ((verbMatch = DELIVERY_VERB_RE.exec(proseClause)) !== null) {
       const verb = verbMatch[1]!.toLowerCase();
-      if (isLikelyNounOccurrence(clause, verbMatch.index, verb)) continue;
+      if (isLikelyNounOccurrence(proseClause, verbMatch.index, verb)) continue;
+      if (
+        headerAdmittedRecipient &&
+        !ADDITIVE_VERB_PREFIX_RE.test(proseClause.slice(0, verbMatch.index))
+      ) {
+        continue;
+      }
       verbMatches.push({
         verb,
         start: verbMatch.index,
@@ -678,10 +753,10 @@ export function resolveOwnerScheduleDestinationRoomIds(
       const requireExplicitFormat =
         current.verb === "write" || current.verb === "writing";
       const scopeEnd = Math.min(
-        verbMatches[index + 1]?.start ?? clause.length,
+        verbMatches[index + 1]?.start ?? proseClause.length,
         current.end + 160,
       );
-      const scope = clause.slice(current.end, scopeEnd);
+      const scope = proseClause.slice(current.end, scopeEnd);
       TARGET_PREPOSITION_RE.lastIndex = 0;
       const prepMatches: Array<{
         preposition: string;
@@ -701,7 +776,7 @@ export function resolveOwnerScheduleDestinationRoomIds(
           .filter((word) => word.length > 0);
         const targetStart = current.end + prepMatch.index + prepMatch[0].length;
         const targetEndPos = measureTargetListEndPos(
-          clause,
+          proseClause,
           targetStart,
           catalog,
           { requireExplicitFormat },
@@ -728,10 +803,10 @@ export function resolveOwnerScheduleDestinationRoomIds(
         // Destination-first vs coordinated multi-destination: once this verb
         // scope has already accepted a channel destination, a later preposition
         // is admitted ONLY when purely coordinated right after it (e.g. "to
-        // #Everyone and to #Engineering"), never after object/source text (e.g.
-        // "Post to #Everyone a summary of approvals in #Finance").
+        // #Everyone and also to #Engineering"), never after object/source text
+        // (e.g. "Post to #Everyone a summary of approvals in #Finance").
         if (lastAcceptedTargetEndPos !== null) {
-          const gap = clause.slice(
+          const gap = proseClause.slice(
             lastAcceptedTargetEndPos,
             current.end + prep.index,
           );
@@ -748,7 +823,7 @@ export function resolveOwnerScheduleDestinationRoomIds(
           // updates in #Finance every morning in #Everyone", "Share the thread
           // in #Finance with the team in #Everyone", "Post a summary of alerts
           // in #Finance and #Legal to #Everyone"). Purely coordinated
-          // multi-destinations ("in #Everyone and in #Engineering") remain allowed.
+          // multi-destinations ("in #Everyone and also in #Engineering") remain allowed.
           const hasLaterNonCoordinatedDeliveryTarget =
             middleWords.length > 0 &&
             prepMatches.some((other) => {
@@ -756,7 +831,7 @@ export function resolveOwnerScheduleDestinationRoomIds(
               if (
                 targetEndPos !== null &&
                 PURE_COORDINATION_GAP_RE.test(
-                  clause.slice(targetEndPos, current.end + other.index),
+                  proseClause.slice(targetEndPos, current.end + other.index),
                 )
               ) {
                 return false;
@@ -775,7 +850,7 @@ export function resolveOwnerScheduleDestinationRoomIds(
               }
               if (other.hasChannelTarget) return true;
               return DOWNSTREAM_RECIPIENT_AFTER_TO_RE.test(
-                clause.slice(other.targetStart),
+                proseClause.slice(other.targetStart),
               );
             });
           if (hasLaterNonCoordinatedDeliveryTarget) continue;
@@ -815,7 +890,7 @@ export function resolveOwnerScheduleDestinationRoomIds(
           }
         }
         collectTargetListAt(
-          clause,
+          proseClause,
           targetStart,
           catalog,
           {
@@ -1039,19 +1114,41 @@ export async function resolvePinnedOwnerSchedulePolicy(input: {
     return null;
   }
 
+  // Honor the occurrence's persisted claim-time authorization decision when
+  // present in the immutable Core schedule header: an occurrence claimed as
+  // `standard` must never be promoted by a later owner approval, and an
+  // occurrence claimed under `owner grant <grantId>` must still match the live
+  // grantId (in addition to live revocation/expiry checks below).
+  const claimedAuth = !hasExistingPositivePolicy
+    ? parseScheduleRunOwnerAuthorization(
+        input.occurrencePrompt,
+        input.schedule.id,
+      )
+    : null;
+  if (claimedAuth?.kind === "standard") {
+    return null;
+  }
+
   // Always intersect with live schedule authority (revocation, downgrade,
-  // unapproved instruction edit, expiry). For unpinned/historical runs, also
-  // enforce `authority.issuedAt <= occurrenceCreatedAt`.
+  // unapproved instruction edit, expiry). For unpinned/historical runs without
+  // a persisted claim-time marker, also enforce `authority.issuedAt <=
+  // occurrenceCreatedAt`.
   if (
     !isOwnerAuthoredCustomSchedule(input.schedule, {
       revoked: input.revoked,
       now: input.now,
-      ...(hasExistingPositivePolicy
+      ...(hasExistingPositivePolicy || claimedAuth?.kind === "owner"
         ? {}
         : { occurrenceCreatedAt: input.occurrenceCreatedAt ?? null }),
     })
   ) {
     return null;
+  }
+  if (claimedAuth?.kind === "owner") {
+    const liveAuthority = parseOwnerAuthority(input.schedule.authority);
+    if (!liveAuthority || liveAuthority.grantId !== claimedAuth.grantId) {
+      return null;
+    }
   }
   if (hasExistingPositivePolicy && input.existingPolicy) {
     return {
@@ -1239,6 +1336,12 @@ async function resolveOwnerScheduleGrantForTurn(
   ) {
     return null;
   }
+  const claimedAuth = !pinned
+    ? parseScheduleRunOwnerAuthorization(occurrencePrompt, schedule.id)
+    : null;
+  if (claimedAuth?.kind === "standard") {
+    return null;
+  }
   const revoked = await isScheduleAuthorityRevoked(
     schedule,
     client as OwnerAuthorityRevocationClient,
@@ -1246,10 +1349,18 @@ async function resolveOwnerScheduleGrantForTurn(
   if (
     !isOwnerAuthoredCustomSchedule(schedule, {
       revoked,
-      ...(pinned ? {} : { occurrenceCreatedAt }),
+      ...(pinned || claimedAuth?.kind === "owner"
+        ? {}
+        : { occurrenceCreatedAt }),
     })
   ) {
     return null;
+  }
+  if (claimedAuth?.kind === "owner") {
+    const liveAuthority = parseOwnerAuthority(schedule.authority);
+    if (!liveAuthority || liveAuthority.grantId !== claimedAuth.grantId) {
+      return null;
+    }
   }
 
   if (pinned) {

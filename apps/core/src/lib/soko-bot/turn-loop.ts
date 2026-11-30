@@ -37,6 +37,7 @@ import { messageSafeErrorFields } from "@/lib/safe-error-fields";
 import {
   ACTION_CAPABILITIES,
   ACTION_RECEIPT_CAPABILITIES,
+  actionInputHash,
 } from "@/lib/soko-bot/action-receipts";
 import {
   evaluateTurnWebTaint,
@@ -965,6 +966,61 @@ function notOpen(capability: string, error: unknown): unknown {
     : error;
 }
 
+/**
+ * Checks whether this turn already holds a committed `COMPLETED` receipt for
+ * the exact `(capability, inputHash)` (matched by `toolCallId` or same-turn
+ * action input). When true, a post-taint retry delegates to `executeTool`'s
+ * authorized receipt replay instead of throwing a taint error that makes an
+ * already-committed delivery look unsent.
+ */
+async function hasCommittedReplayReceipt(
+  turnId: string,
+  toolCallId: string,
+  capability: SokoBotCapability,
+  toolInput: unknown,
+): Promise<boolean> {
+  if (!prisma.sokoBotToolCall) return false;
+  const inputHash = actionInputHash(toolInput ?? null);
+  if (typeof prisma.sokoBotToolCall.findUnique === "function") {
+    const byCallId = await prisma.sokoBotToolCall.findUnique({
+      where: { turnId_toolCallId: { turnId, toolCallId } },
+      select: {
+        capability: true,
+        inputHash: true,
+        status: true,
+        disposition: true,
+      },
+    });
+    if (
+      byCallId &&
+      byCallId.capability === capability &&
+      byCallId.inputHash === inputHash &&
+      byCallId.status === "COMPLETED" &&
+      byCallId.disposition !== "REJECTED" &&
+      byCallId.disposition !== "UNKNOWN"
+    ) {
+      return true;
+    }
+  }
+  if (
+    ACTION_CAPABILITIES.has(capability) &&
+    typeof prisma.sokoBotToolCall.findFirst === "function"
+  ) {
+    const byInput = await prisma.sokoBotToolCall.findFirst({
+      where: {
+        turnId,
+        capability,
+        inputHash,
+        status: "COMPLETED",
+        disposition: { in: ["APPLIED", "ALREADY_SATISFIED"] },
+      },
+      select: { id: true },
+    });
+    if (byInput) return true;
+  }
+  return false;
+}
+
 export async function runTurnTool(input: {
   log: RuntimeEventLog;
   capability: SokoBotCapability;
@@ -1012,7 +1068,15 @@ export async function runTurnTool(input: {
     capability,
     input.toolInput,
   );
-  if (taint.blocked) {
+  if (
+    taint.blocked &&
+    !(await hasCommittedReplayReceipt(
+      log.turnId,
+      callId,
+      capability,
+      input.toolInput,
+    ))
+  ) {
     throw new SokoBotTaintedActionError(capability, taint.detail);
   }
   await log.append(

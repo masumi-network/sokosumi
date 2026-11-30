@@ -77,7 +77,12 @@ export async function requireUnattendedPostIsAllowed(
 
 /** Post into a room the bot belongs to, as the bot's Soko Bot identity. */
 export async function postChat(
-  runtime: RuntimeOperations,
+  runtime: Pick<
+    RuntimeOperations,
+    | "requireMutationAuthority"
+    | "requireChatMembership"
+    | "requireUnattendedPostIsAllowed"
+  >,
   authorized: AuthorizedSokoBotRuntime,
   input: {
     roomId: string;
@@ -114,6 +119,17 @@ export async function postChat(
     );
   }
   const persist = async (tx: Prisma.TransactionClient) => {
+    // Take the turn's runtime-event advisory lock BEFORE requireMutationAuthority
+    // (which locks soko_bot_turn FOR UPDATE) so chat writes and RuntimeEventLog
+    // taint appends always acquire locks in the exact same order (advisory ->
+    // soko_bot_turn -> soko_bot) and can never deadlock.
+    let webTaintedUnattended = false;
+    if (authorized.turn.source !== "CHAT") {
+      const { lockTurnRuntimeEvents } = await import(
+        "@/lib/soko-bot/turn-loop"
+      );
+      await lockTurnRuntimeEvents(tx, authorized.turn.id);
+    }
     await runtime.requireMutationAuthority(
       tx,
       authorized,
@@ -154,11 +170,10 @@ export async function postChat(
     // membership inside this write transaction, and never summon Coworkers or
     // other Soko Bots from fetched/untrusted text.
     const chainDepth = nextChatChainDepth(authorized.turn.chainDepth);
-    let webTaintedUnattended = false;
     if (authorized.turn.source !== "CHAT") {
-      const { isTainted, lockTurnRuntimeEvents, SokoBotTaintedActionError } =
-        await import("@/lib/soko-bot/turn-loop");
-      await lockTurnRuntimeEvents(tx, authorized.turn.id);
+      const { isTainted, SokoBotTaintedActionError } = await import(
+        "@/lib/soko-bot/turn-loop"
+      );
       webTaintedUnattended = await isTainted(authorized.turn.id, tx);
       if (webTaintedUnattended) {
         const { requireTaintedSchedulePostAllowed } = await import(

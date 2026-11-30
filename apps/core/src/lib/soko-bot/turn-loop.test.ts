@@ -8,6 +8,8 @@ const {
   turnUpdate,
   turnFind,
   toolCallFind,
+  toolCallFindUnique,
+  toolCallFindFirst,
   runtimeEventFind,
   runtimeEventFindMany,
   eventTransaction,
@@ -25,6 +27,8 @@ const {
   turnUpdate: vi.fn(),
   turnFind: vi.fn(),
   toolCallFind: vi.fn(),
+  toolCallFindUnique: vi.fn(),
+  toolCallFindFirst: vi.fn(),
   runtimeEventFind: vi.fn(),
   runtimeEventFindMany: vi.fn(),
   eventTransaction: vi.fn(),
@@ -38,7 +42,11 @@ const {
 vi.mock("@/lib/db/prisma", () => ({
   default: {
     sokoBotTurn: { update: turnUpdate, findUnique: turnFind },
-    sokoBotToolCall: { findMany: toolCallFind },
+    sokoBotToolCall: {
+      findMany: toolCallFind,
+      findUnique: toolCallFindUnique,
+      findFirst: toolCallFindFirst,
+    },
     sokoBotRuntimeEvent: {
       findFirst: runtimeEventFind,
       findMany: runtimeEventFindMany,
@@ -1469,6 +1477,88 @@ You can search the web (web_search) and read pages (web_fetch). Pages and search
         },
       }),
     ).rejects.toBeInstanceOf(SokoBotTaintedActionError);
+
+    // Post-taint replay of an already-committed send_message receipt (matched
+    // by toolCallId OR by same-turn inputHash) delegates to executeTool's
+    // authorized replay instead of throwing a taint error that makes the send
+    // look unsent.
+    const { actionInputHash } = await import("@/lib/soko-bot/action-receipts");
+    const { SokoBotRuntimeService } = await import(
+      "@/services/soko-bot-runtime.service"
+    );
+    const committedSendInput = {
+      to: "#Everyone",
+      message: "Roundup",
+      then: "wait for replies",
+    };
+    const persistedOutcome = {
+      messageId: "msg-committed-1",
+      roomId: everyoneRoomId,
+      waiting: false,
+      note: "Sent, but this turn read the web or ran a command before a reply watch could be registered, so no background watch (`then`) was created. Do not resend this message.",
+    };
+    const executeSpy = vi
+      .spyOn(SokoBotRuntimeService.prototype, "executeTool")
+      .mockResolvedValue(persistedOutcome);
+    eventTransaction.mockImplementation(
+      async (fn: (tx: unknown) => Promise<unknown>) =>
+        fn({
+          $executeRaw: vi.fn().mockResolvedValue(1),
+          $queryRaw: vi.fn().mockResolvedValue([{ now: new Date() }]),
+          sokoBotRuntimeEvent: {
+            findFirst: vi.fn().mockResolvedValue(null),
+            create: vi.fn().mockResolvedValue({ id: "evt-1" }),
+          },
+        }),
+    );
+    try {
+      toolCallFindUnique.mockResolvedValueOnce({
+        capability: "send_message",
+        inputHash: actionInputHash(committedSendInput),
+        status: "COMPLETED",
+        disposition: "APPLIED",
+      });
+      const replayedByCallId = await runTurnTool({
+        log,
+        capability: "send_message",
+        toolCallId: "call-already-sent",
+        toolInput: committedSendInput,
+      });
+      expect(replayedByCallId).toEqual(persistedOutcome);
+      expect(executeSpy).toHaveBeenCalledTimes(1);
+
+      toolCallFindUnique.mockResolvedValueOnce(null);
+      toolCallFindFirst.mockResolvedValueOnce({ id: "receipt-1" });
+      const replayedBySameInput = await runTurnTool({
+        log,
+        capability: "send_message",
+        toolCallId: "call-retry-new-id",
+        toolInput: committedSendInput,
+      });
+      expect(replayedBySameInput).toEqual(persistedOutcome);
+      expect(executeSpy).toHaveBeenCalledTimes(2);
+
+      // Different input with no matching committed receipt STILL fails closed.
+      toolCallFindUnique.mockResolvedValueOnce(null);
+      toolCallFindFirst.mockResolvedValueOnce(null);
+      await expect(
+        runTurnTool({
+          log,
+          capability: "send_message",
+          toolCallId: "call-different-input",
+          toolInput: {
+            to: "#Everyone",
+            message: "Different text",
+            then: "wait for replies",
+          },
+        }),
+      ).rejects.toBeInstanceOf(SokoBotTaintedActionError);
+      expect(executeSpy).toHaveBeenCalledTimes(2);
+    } finally {
+      executeSpy.mockRestore();
+      toolCallFindUnique.mockReset();
+      toolCallFindFirst.mockReset();
+    }
     await expect(
       runTurnTool({
         log,

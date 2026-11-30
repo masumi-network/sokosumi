@@ -486,9 +486,18 @@ function transactionClient() {
     },
     sokoBotSchedule: {
       count: scheduleCountMock,
+      findFirst: scheduleFindFirstMock,
+      findMany: vi.fn().mockResolvedValue([]),
+      findUniqueOrThrow: scheduleFindFirstMock,
       update: scheduleUpdateMock,
       // A built-in rhythm insert runs in its own retried transaction.
       create: vi.fn().mockResolvedValue({}),
+    },
+    sokoBotScheduleRunChange: {
+      findMany: vi.fn().mockResolvedValue([]),
+    },
+    workspace: {
+      findFirst: workspaceFindFirstMock,
     },
     sokoBotScheduleRun: {
       findUnique: scheduleRunFindUniqueMock,
@@ -3560,6 +3569,95 @@ describe("SokoBotControlPlane lifecycle", () => {
         null,
       );
       expect(olderUnstarted).not.toHaveProperty("ownerSchedule");
+
+      // 6. RETRY_SCHEDULE_RUN intersects the original turn's capabilities with
+      //    the current schedule & grant so a formerly read-only turn never gains
+      //    write tools after an owner edit, and falls back strictly to read-only
+      //    when the original turn's capability list is unavailable (turn: null).
+      const widenedSchedule = {
+        ...schedule,
+        capabilityNames: [
+          "list_social_posts",
+          "read_table",
+          "write_table_rows",
+          "post_chat",
+          "create_social_post",
+        ],
+      };
+      const readOnlyRetry = await scheduleRetryInput(
+        bot as never,
+        {
+          id: "run_readonly_orig",
+          scheduledFor: new Date("2026-11-29T18:00:00.000Z"),
+          createdAt: new Date("2026-11-29T18:00:00.000Z"),
+          prompt: "Read table and summarize.",
+          schedule: widenedSchedule,
+          turn: {
+            id: "turn_readonly_orig",
+            source: "SCHEDULE",
+            clientTurnId: `schedule:${scheduleId}:2026-11-29T18:00:00.000Z`,
+            route: "DELEGATE_TASK",
+            capabilityNames: ["read_table", "list_social_posts"],
+            classification: { budgetClass: "default" },
+            classifierVersion: "jev-v1",
+            userMessage: "Read table and summarize.",
+            status: "FAILED",
+            network: "mainnet",
+            preprodGeneration: null,
+          },
+        } as never,
+        null,
+      );
+      expect(readOnlyRetry.presetRoute?.capabilities).toEqual([
+        "read_table",
+        "list_social_posts",
+      ]);
+      expect(readOnlyRetry.presetRoute).toMatchObject({ sandbox: false });
+
+      const missingTurnRetry = await scheduleRetryInput(
+        bot as never,
+        {
+          id: "run_no_turn",
+          scheduledFor: new Date("2026-11-29T18:00:00.000Z"),
+          createdAt: new Date("2026-11-29T18:00:00.000Z"),
+          prompt: "Post today's roundup to #Everyone.",
+          schedule: widenedSchedule,
+          turn: null,
+        } as never,
+        null,
+      );
+      expect(missingTurnRetry.presetRoute?.capabilities).toEqual([
+        "list_social_posts",
+        "read_table",
+      ]);
+      expect(missingTurnRetry.presetRoute).toMatchObject({ sandbox: false });
+
+      const emptyTurnCapsRetry = await scheduleRetryInput(
+        bot as never,
+        {
+          id: "run_empty_caps",
+          scheduledFor: new Date("2026-11-29T18:00:00.000Z"),
+          createdAt: new Date("2026-11-29T18:00:00.000Z"),
+          prompt: "Plain summary.",
+          schedule: widenedSchedule,
+          turn: {
+            id: "turn_empty_caps",
+            source: "SCHEDULE",
+            clientTurnId: `schedule:${scheduleId}:2026-11-29T18:00:00.000Z`,
+            route: "DELEGATE_TASK",
+            capabilityNames: [],
+            classification: { budgetClass: "default" },
+            classifierVersion: "jev-v1",
+            userMessage: "Plain summary.",
+            status: "FAILED",
+            network: "mainnet",
+            preprodGeneration: null,
+          },
+        } as never,
+        null,
+      );
+      expect(emptyTurnCapsRetry.presetRoute?.capabilities).toEqual([]);
+      expect(emptyTurnCapsRetry.presetRoute).toMatchObject({ sandbox: false });
     } finally {
       chatRoomFindManyMock.mockResolvedValue([]);
       workspaceFindUniqueMock.mockResolvedValue({ organizationId: "org_1" });
@@ -6282,6 +6380,8 @@ describe("SokoBotControlPlane lifecycle", () => {
           source: "SCHEDULE",
           clientTurnId: `schedule:${scheduleId}:2026-11-26T12:00:00.000Z`,
           status: "FAILED",
+          route: "DELEGATE_TASK",
+          capabilityNames: storedCaps,
         },
       });
       await controlPlane.performAdminAction({

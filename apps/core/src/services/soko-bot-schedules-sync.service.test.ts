@@ -233,6 +233,7 @@ describe("SokoBotSchedulesSyncService", () => {
               $queryRaw: queryRawMock,
               sokoBotScheduleRunChange: { findMany: runChangeFindManyMock },
               sokoBotSchedule: {
+                findFirst: dueScheduleFindFirstMock,
                 update: scheduleUpdateMock,
                 updateMany: scheduleUpdateManyMock,
               },
@@ -798,7 +799,11 @@ describe("SokoBotSchedulesSyncService", () => {
     });
 
     expect(runCreateMock).toHaveBeenCalledWith({
-      data: expect.objectContaining({ prompt: scheduleRunPrompt(dueSchedule) }),
+      data: expect.objectContaining({
+        prompt: scheduleRunPrompt(dueSchedule, {
+          ownerAuthorization: { kind: "standard" },
+        }),
+      }),
     });
   });
 
@@ -1846,5 +1851,106 @@ describe("SokoBotSchedulesSyncService", () => {
     const malformedRoute = await fireWithAuthority({ invalid: true });
     expect(malformedRoute.capabilities).toEqual(["list_social_posts"]);
     expect(malformedRoute.sandbox).toBe(false);
+  });
+
+  it("re-reads prompt and authority from the locked schedule row on claim and stamps claim-time authorization onto the occurrence prompt", async () => {
+    const stalePreLock = {
+      ...dueSchedule,
+      prompt: "Post stale secret summary to #Finance.",
+      authority: null,
+    };
+    const ownerGrantId = "grant-locked-owner-1";
+    const freshLocked = {
+      ...dueSchedule,
+      prompt: "Post approved roundup to #Everyone.",
+      authority: {
+        version: 1 as const,
+        grantId: ownerGrantId,
+        origin: "owner_ui" as const,
+        sokoBotId: dueSchedule.sokoBotId,
+        workspaceId: dueSchedule.workspaceId,
+        ownerUserId: dueSchedule.requestedByUserId,
+        rootTurnId: null,
+        targetScope: { kind: "workspace" as const },
+        scheduleId: dueSchedule.id,
+        scope: "owner_writes" as const,
+        socialMode: "draft_only" as const,
+        stopRule: { mode: "never" as const },
+        issuedAt: "2026-08-17T11:59:00.000Z",
+      },
+      sokoBot: {
+        userId: dueSchedule.requestedByUserId,
+        projectId: null,
+        versionId: "v36",
+      },
+    };
+    const lockedPrompt = scheduleRunPrompt(freshLocked, {
+      ownerAuthorization: { kind: "owner", grantId: ownerGrantId },
+    });
+    dueScheduleFindFirstMock
+      .mockResolvedValueOnce(stalePreLock) // pre-tx due scan
+      .mockResolvedValueOnce(freshLocked); // locked re-read inside claim tx
+    runCreateMock.mockResolvedValueOnce({
+      ...claimedRun,
+      prompt: lockedPrompt,
+    });
+    workspaceFindUniqueMock.mockResolvedValue({ organizationId: "org_1" });
+    chatRoomFindManyMock.mockResolvedValue([
+      {
+        id: "01960001-0001-7001-8001-000000000101",
+        name: "Everyone",
+        slug: "everyone",
+        kind: "channel",
+        discoverability: "public",
+        sokoBotMembers: [{ sokoBotId: dueSchedule.sokoBotId }],
+      },
+      {
+        id: "01960001-0001-7001-8001-000000000102",
+        name: "Finance",
+        slug: "finance",
+        kind: "channel",
+        discoverability: "private",
+        sokoBotMembers: [{ sokoBotId: dueSchedule.sokoBotId }],
+      },
+    ]);
+
+    await new SokoBotSchedulesSyncService().syncDueSchedules({
+      shouldContinue: continueFor(1),
+    });
+
+    expect(queryRawMock).toHaveBeenCalled();
+    expect(runCreateMock).toHaveBeenCalledWith({
+      data: expect.objectContaining({ prompt: lockedPrompt }),
+    });
+    expect(startTurnMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        message: lockedPrompt,
+        ownerSchedule: {
+          scheduleId: dueSchedule.id,
+          allowedRoomIds: ["01960001-0001-7001-8001-000000000101"],
+        },
+      }),
+    );
+
+    // Recovery of an occurrence claimed as `; standard` stays non-owner even
+    // after the owner later approves a replacement grant on the live schedule.
+    startTurnMock.mockClear();
+    const standardClaimedPrompt = scheduleRunPrompt(stalePreLock, {
+      ownerAuthorization: { kind: "standard" },
+    });
+    runFindFirstMock.mockResolvedValueOnce(
+      expiredClaimedRun({
+        prompt: standardClaimedPrompt,
+        createdAt: new Date("2026-08-17T12:00:00.000Z"),
+        schedule: freshLocked,
+      }),
+    );
+    await new SokoBotSchedulesSyncService().syncDueSchedules({
+      shouldContinue: continueFor(1),
+    });
+    expect(startTurnMock).toHaveBeenCalledTimes(1);
+    expect(startTurnMock.mock.calls[0]?.[0]).not.toHaveProperty(
+      "ownerSchedule",
+    );
   });
 });

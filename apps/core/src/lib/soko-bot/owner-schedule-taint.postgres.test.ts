@@ -6,6 +6,7 @@
  * RUN_DATABASE_INTEGRATION_TESTS=true DATABASE_URL=postgresql://… pnpm --filter core test src/lib/soko-bot/owner-schedule-taint.postgres.test.ts
  */
 import { randomUUID } from "node:crypto";
+import { sharedTable } from "@sokosumi/database/sql-tables";
 import type { SokoBotRuntime } from "@sokosumi/soko-bot";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { jsonInput } from "@/helpers/prisma-json";
@@ -34,9 +35,18 @@ import {
   WEB_TAINT_EVENT,
 } from "@/lib/soko-bot/turn-loop";
 import { SokoBotControlPlane } from "@/services/soko-bot-control-plane.service";
-import { resolveBotScheduleAuthority } from "@/services/soko-bot-runtime/schedule-scope";
+import { requireMutationAuthority } from "@/services/soko-bot-runtime/authorization";
+import { postChat } from "@/services/soko-bot-runtime/chat-post";
+import { dispatchSchedulesTools } from "@/services/soko-bot-runtime/dispatch-schedules";
+import {
+  resolveBotScheduleAuthority,
+  resolveUiScheduleAuthority,
+} from "@/services/soko-bot-runtime/schedule-scope";
 import type { AuthorizedSokoBotRuntime } from "@/services/soko-bot-runtime.service";
-import { recordCompletedScheduleRun } from "@/services/soko-bot-schedule.service";
+import {
+  recordCompletedScheduleRun,
+  updateSokoBotSchedule,
+} from "@/services/soko-bot-schedule.service";
 import { registerWatch } from "@/services/soko-bot-watches.service";
 
 vi.mock("@/lib/ably/client", async () =>
@@ -249,6 +259,7 @@ describe.skipIf(!enabled)(
           userMessage: "Post the daily roundup to #Everyone.",
           capabilityNames: ["web_fetch", "post_chat", "wait_for"],
           deadlineAt: new Date(Date.now() + 30 * 60_000),
+          leaseExpiresAt: new Date(Date.now() + 30 * 60_000),
         },
       });
     }
@@ -653,6 +664,475 @@ describe.skipIf(!enabled)(
         completedRuns: 4,
         enabled: false,
       });
+    });
+
+    it("serializes actual postChat and dispatchSchedules transactions with WEB_TAINT_EVENT in both lock orderings without deadlock", async () => {
+      const seedPendingToolCall = async (
+        turnId: string,
+        toolCallId: string,
+        capability: "post_chat" | "create_schedule",
+      ) => {
+        await prisma.sokoBotToolCall.create({
+          data: {
+            turnId,
+            toolCallId,
+            capability,
+            actorBotId: botId,
+            inputHash: `hash-${toolCallId}`,
+            input: {},
+            status: "PENDING",
+          },
+        });
+      };
+
+      const makeChatRuntime = (hooks?: {
+        onAfterAuth?: () => Promise<void>;
+      }) => ({
+        requireMutationAuthority: async (
+          tx: Parameters<typeof requireMutationAuthority>[1],
+          authorized: Parameters<typeof requireMutationAuthority>[2],
+          approved: boolean,
+          capability?: Parameters<typeof requireMutationAuthority>[4],
+          targets?: Parameters<typeof requireMutationAuthority>[5],
+        ) => {
+          const result = await requireMutationAuthority(
+            { requireWriteScope: async () => undefined },
+            tx,
+            authorized,
+            approved,
+            capability,
+            targets,
+          );
+          await hooks?.onAfterAuth?.();
+          return result;
+        },
+        requireChatMembership: async () => ({
+          id: roomId,
+          name: "Everyone",
+          kind: "channel",
+          sokoBotId: botId,
+          organizationId: orgId,
+          authorName: "Schedule Bot",
+        }),
+        requireUnattendedPostIsAllowed: async () => undefined,
+      });
+
+      const makeScheduleRuntime = (hooks?: {
+        onAfterAuth?: () => Promise<void>;
+      }) => ({
+        requireMutationAuthority: async (
+          tx: Parameters<typeof requireMutationAuthority>[1],
+          authorized: Parameters<typeof requireMutationAuthority>[2],
+          approved: boolean,
+          capability?: Parameters<typeof requireMutationAuthority>[4],
+          targets?: Parameters<typeof requireMutationAuthority>[5],
+        ) => {
+          const result = await requireMutationAuthority(
+            { requireWriteScope: async () => undefined },
+            tx,
+            authorized,
+            approved,
+            capability,
+            targets,
+          );
+          await hooks?.onAfterAuth?.();
+          return result;
+        },
+        commitReceipt: async <T>(
+          _authorized: AuthorizedSokoBotRuntime,
+          _toolCallId: string,
+          _targetId: string,
+          result: T,
+        ) => result,
+      });
+
+      // --- 1A. postChat Ordering A: taint holds advisory lock -> postChat waits,
+      //     hits 40001 on soko_bot_turn FOR UPDATE, retries, sees taint, blocks.
+      const chatTurnA = await seedScheduleTurn(
+        `schedule:${randomUUID()}:2026-11-29T19:00:00.000Z`,
+      );
+      await seedPendingToolCall(chatTurnA.id, "call-chat-a", "post_chat");
+      const chatLogA = new RuntimeEventLog(chatTurnA.id, "sess-chat-a");
+      const taintChatAHeld = deferred();
+      const releaseTaintChatA = deferred();
+      const taintChatAPromise = chatLogA.appendUnless(
+        runtimeEvent(WEB_TAINT_EVENT, {
+          source: "web_fetch",
+          url: "https://example.test/chat-a",
+        }),
+        [],
+        async () => {
+          taintChatAHeld.resolve();
+          await releaseTaintChatA.promise;
+          return true;
+        },
+      );
+      await taintChatAHeld.promise;
+
+      const chatAuthA: AuthorizedSokoBotRuntime = {
+        ...watchAuth(chatTurnA.id, chatTurnA.clientTurnId),
+        grant: {
+          ...watchAuth(chatTurnA.id, chatTurnA.clientTurnId).grant,
+          capabilities: ["post_chat", "web_fetch"],
+        },
+      };
+      const postChatAPromise = postChat(makeChatRuntime(), chatAuthA, {
+        roomId,
+        content: "Roundup A",
+        toolCallId: "call-chat-a",
+      });
+      await waitForAdvisoryWaiter();
+      releaseTaintChatA.resolve();
+
+      expect(await taintChatAPromise).toBe(true);
+      await expect(postChatAPromise).rejects.toBeInstanceOf(
+        SokoBotTaintedActionError,
+      );
+      expect(await prisma.chatRoomMessage.count({ where: { roomId } })).toBe(0);
+
+      // --- 1B. postChat Ordering B: postChat holds advisory + turn locks first,
+      //     taint waits on advisory lock -> postChat commits cleanly, then taint
+      //     commits cleanly with ZERO deadlock.
+      const chatTurnB = await seedScheduleTurn(
+        `schedule:${randomUUID()}:2026-11-29T19:05:00.000Z`,
+      );
+      await seedPendingToolCall(chatTurnB.id, "call-chat-b", "post_chat");
+      const chatLogB = new RuntimeEventLog(chatTurnB.id, "sess-chat-b");
+      const postChatBHeld = deferred();
+      const releasePostChatB = deferred();
+      const chatAuthB: AuthorizedSokoBotRuntime = {
+        ...watchAuth(chatTurnB.id, chatTurnB.clientTurnId),
+        grant: {
+          ...watchAuth(chatTurnB.id, chatTurnB.clientTurnId).grant,
+          capabilities: ["post_chat", "web_fetch"],
+        },
+      };
+      const postChatBPromise = postChat(
+        makeChatRuntime({
+          onAfterAuth: async () => {
+            postChatBHeld.resolve();
+            await releasePostChatB.promise;
+          },
+        }),
+        chatAuthB,
+        {
+          roomId,
+          content: "Roundup B",
+          toolCallId: "call-chat-b",
+        },
+      );
+      await postChatBHeld.promise;
+      const taintChatBPromise = chatLogB.append(
+        runtimeEvent(WEB_TAINT_EVENT, {
+          source: "web_fetch",
+          url: "https://example.test/chat-b",
+        }),
+      );
+      await waitForAdvisoryWaiter();
+      releasePostChatB.resolve();
+
+      const postedB = await postChatBPromise;
+      await taintChatBPromise;
+      expect(postedB.messageId).toBeTruthy();
+      expect(await prisma.chatRoomMessage.count({ where: { roomId } })).toBe(1);
+
+      // --- 2A. dispatchSchedules (create_schedule) Ordering A: taint holds lock
+      //     -> schedule write waits, hits 40001, retries, sees taint, blocks.
+      const schedTurnA = await prisma.sokoBotTurn.create({
+        data: {
+          sokoBotId: botId,
+          requestedByUserId: ownerId,
+          workspaceId,
+          versionId: "v36",
+          source: "CHAT",
+          status: "RUNNING",
+          clientTurnId: `chat:${randomUUID()}`,
+          userMessage: "Create a daily schedule.",
+          capabilityNames: ["create_schedule", "web_fetch"],
+          deadlineAt: new Date(Date.now() + 30 * 60_000),
+          leaseExpiresAt: new Date(Date.now() + 30 * 60_000),
+        },
+      });
+      await seedPendingToolCall(
+        schedTurnA.id,
+        "call-sched-a",
+        "create_schedule",
+      );
+      const schedLogA = new RuntimeEventLog(schedTurnA.id, "sess-sched-a");
+      const taintSchedAHeld = deferred();
+      const releaseTaintSchedA = deferred();
+      const taintSchedAPromise = schedLogA.appendUnless(
+        runtimeEvent(WEB_TAINT_EVENT, {
+          source: "web_fetch",
+          url: "https://example.test/sched-a",
+        }),
+        [],
+        async () => {
+          taintSchedAHeld.resolve();
+          await releaseTaintSchedA.promise;
+          return true;
+        },
+      );
+      await taintSchedAHeld.promise;
+
+      const schedAuthA: AuthorizedSokoBotRuntime = {
+        ...watchAuth(schedTurnA.id, schedTurnA.clientTurnId),
+        grant: {
+          ...watchAuth(schedTurnA.id, schedTurnA.clientTurnId).grant,
+          capabilities: ["create_schedule", "web_fetch"],
+        },
+        turn: {
+          ...watchAuth(schedTurnA.id, schedTurnA.clientTurnId).turn,
+          source: "CHAT",
+        },
+      };
+      const schedAPromise = dispatchSchedulesTools(
+        makeScheduleRuntime(),
+        {
+          sessionId: "sess-sched-a",
+          turnId: schedTurnA.id,
+          capability: "create_schedule",
+          toolCallId: "call-sched-a",
+          input: {
+            name: "Tainted schedule",
+            timezone: "UTC",
+            cronExpression: "0 9 * * *",
+            prompt: "Summarize updates.",
+          },
+        },
+        schedAuthA,
+      );
+      await waitForAdvisoryWaiter();
+      releaseTaintSchedA.resolve();
+
+      expect(await taintSchedAPromise).toBe(true);
+      await expect(schedAPromise).rejects.toBeInstanceOf(
+        SokoBotTaintedActionError,
+      );
+      expect(
+        await prisma.sokoBotSchedule.count({ where: { sokoBotId: botId } }),
+      ).toBe(0);
+
+      // --- 2B. dispatchSchedules (create_schedule) Ordering B: schedule write
+      //     holds advisory + turn locks first, taint waits on advisory lock ->
+      //     schedule commits cleanly, then taint commits with ZERO deadlock.
+      const schedTurnB = await prisma.sokoBotTurn.create({
+        data: {
+          sokoBotId: botId,
+          requestedByUserId: ownerId,
+          workspaceId,
+          versionId: "v36",
+          source: "CHAT",
+          status: "RUNNING",
+          clientTurnId: `chat:${randomUUID()}`,
+          userMessage: "Create a daily schedule.",
+          capabilityNames: ["create_schedule", "web_fetch"],
+          deadlineAt: new Date(Date.now() + 30 * 60_000),
+          leaseExpiresAt: new Date(Date.now() + 30 * 60_000),
+        },
+      });
+      await seedPendingToolCall(
+        schedTurnB.id,
+        "call-sched-b",
+        "create_schedule",
+      );
+      const schedLogB = new RuntimeEventLog(schedTurnB.id, "sess-sched-b");
+      const schedBHeld = deferred();
+      const releaseSchedB = deferred();
+      const schedAuthB: AuthorizedSokoBotRuntime = {
+        ...watchAuth(schedTurnB.id, schedTurnB.clientTurnId),
+        grant: {
+          ...watchAuth(schedTurnB.id, schedTurnB.clientTurnId).grant,
+          capabilities: ["create_schedule", "web_fetch"],
+        },
+        turn: {
+          ...watchAuth(schedTurnB.id, schedTurnB.clientTurnId).turn,
+          source: "CHAT",
+        },
+      };
+      const schedBPromise = dispatchSchedulesTools(
+        makeScheduleRuntime({
+          onAfterAuth: async () => {
+            schedBHeld.resolve();
+            await releaseSchedB.promise;
+          },
+        }),
+        {
+          sessionId: "sess-sched-b",
+          turnId: schedTurnB.id,
+          capability: "create_schedule",
+          toolCallId: "call-sched-b",
+          input: {
+            name: "Clean schedule",
+            timezone: "UTC",
+            cronExpression: "0 9 * * *",
+            prompt: "Summarize updates.",
+          },
+        },
+        schedAuthB,
+      );
+      await schedBHeld.promise;
+      const taintSchedBPromise = schedLogB.append(
+        runtimeEvent(WEB_TAINT_EVENT, {
+          source: "web_fetch",
+          url: "https://example.test/sched-b",
+        }),
+      );
+      await waitForAdvisoryWaiter();
+      releaseSchedB.resolve();
+
+      await schedBPromise;
+      await taintSchedBPromise;
+      expect(
+        await prisma.sokoBotSchedule.count({ where: { sokoBotId: botId } }),
+      ).toBe(1);
+    });
+
+    it("serializes a concurrent owner UI stop-rule edit behind a teammate downgrade so the downgrade is never undone on PostgreSQL", async () => {
+      const rootTurnId = randomUUID();
+      const schedule = await prisma.sokoBotSchedule.create({
+        data: {
+          sokoBotId: botId,
+          workspaceId,
+          requestedByUserId: ownerId,
+          name: "Concurrent stop rule schedule",
+          timezone: "UTC",
+          cronExpression: "0 18 * * *",
+          prompt: "Post digest to #Everyone.",
+          enabled: true,
+          nextRunAt: new Date(Date.now() + 60 * 60_000),
+        },
+      });
+      const initialAuthority = attenuateForChildWork(
+        mintTurnOwnerAuthority({
+          turn: {
+            id: rootTurnId,
+            sokoBotId: botId,
+            workspaceId,
+            versionId: "v36",
+            source: "CHAT",
+            parentTurnId: null,
+            chainDepth: 0,
+            askedByUserId: ownerId,
+            requestedByUserId: ownerId,
+          },
+          actingUserId: ownerId,
+          askedByKind: "OWNER",
+          targetScope: { kind: "workspace" },
+        }),
+        "schedule",
+        {
+          versionId: "v36",
+          scheduleId: schedule.id,
+          scheduleEdit: {
+            kind: "owner_chat",
+            actorUserId: ownerId,
+            sokoBotId: botId,
+            workspaceId,
+            turnId: rootTurnId,
+            source: "CHAT",
+            parentTurnId: null,
+            chainDepth: 0,
+            askedByKind: "OWNER",
+          },
+          stopRule: { mode: "never" },
+        },
+      );
+      await prisma.sokoBotSchedule.update({
+        where: { id: schedule.id },
+        data: { authority: jsonInput(initialAuthority) },
+      });
+
+      const teammateLocked = deferred();
+      const releaseTeammate = deferred();
+      const downgradedAuthority = resolveBotScheduleAuthority(
+        {
+          askedByKind: "TEAMMATE",
+          turn: {
+            id: randomUUID(),
+            clientTurnId: null,
+            sokoBotId: botId,
+            workspaceId,
+            actingUserId: ownerId,
+            requestedByUserId: ownerId,
+            askedByUserId: teammateId,
+            parentTurnId: null,
+            botProjectId: null,
+            eveSessionId: "sess-tm-race",
+            versionId: "v36",
+            modelId: null,
+            source: "CHAT",
+            chainDepth: 0,
+            intentId: null,
+            intentRevision: 0,
+          },
+        },
+        { editsPrompt: true },
+        { isUpdate: true },
+      )({
+        scheduleId: schedule.id,
+        sokoBotId: botId,
+        workspaceId,
+        existingAuthority: initialAuthority,
+        botProjectId: null,
+        botVersionId: "v36",
+        sharedBot: false,
+      })!;
+
+      // Teammate holds FOR UPDATE and downgrades the schedule + changes prompt.
+      const teammatePromise = prisma.$transaction(async (tx) => {
+        await tx.$queryRaw`
+          SELECT "id" FROM ${sharedTable("soko_bot_schedule")}
+          WHERE "id" = ${schedule.id}::uuid
+          FOR UPDATE
+        `;
+        await tx.sokoBotSchedule.update({
+          where: { id: schedule.id },
+          data: {
+            prompt: "Teammate prompt: post to #Finance.",
+            authority: jsonInput(downgradedAuthority),
+          },
+        });
+        teammateLocked.resolve();
+        await releaseTeammate.promise;
+      });
+      await teammateLocked.promise;
+
+      // Owner concurrently edits ONLY stopRule via the UI path (no tx passed).
+      const ownerStopRulePromise = updateSokoBotSchedule({
+        userId: ownerId,
+        scheduleId: schedule.id,
+        workspaceId,
+        sokoBotId: botId,
+        resolveAuthority: resolveUiScheduleAuthority(
+          ownerId,
+          { mode: "ends_after_runs", maxRuns: 4 },
+          { isUpdate: true, editsPrompt: false },
+        ),
+      });
+      // Give the owner transaction a moment to start its snapshot & block on FOR UPDATE.
+      await new Promise((resolve) => setTimeout(resolve, 60));
+      releaseTeammate.resolve();
+
+      await teammatePromise;
+      await ownerStopRulePromise;
+
+      const finalRow = await prisma.sokoBotSchedule.findUniqueOrThrow({
+        where: { id: schedule.id },
+        include: { sokoBot: { select: { userId: true } } },
+      });
+      expect(finalRow.prompt).toBe("Teammate prompt: post to #Finance.");
+      expect(finalRow.authority).toMatchObject({
+        scope: "read_only",
+        socialMode: "none",
+        unapprovedInstructionEdit: true,
+        stopRule: {
+          mode: "ends_after_runs",
+          scheduleId: schedule.id,
+          maxRuns: 4,
+        },
+      });
+      expect(isOwnerAuthoredCustomSchedule(finalRow)).toBe(false);
     });
   },
 );

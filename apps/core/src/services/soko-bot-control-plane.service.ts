@@ -5016,7 +5016,10 @@ export class SokoBotControlPlane {
         resolveAuthority:
           rest.resolveAuthority ??
           (rest.userId !== null
-            ? resolveUiScheduleAuthority(rest.userId, stopRule)
+            ? resolveUiScheduleAuthority(rest.userId, stopRule, {
+                isUpdate: false,
+                editsPrompt: true,
+              })
             : undefined),
       }),
     );
@@ -5033,6 +5036,7 @@ export class SokoBotControlPlane {
       (rest.userId !== null &&
       (stopRule !== undefined || rest.prompt !== undefined)
         ? resolveUiScheduleAuthority(rest.userId, stopRule, {
+            isUpdate: true,
             editsPrompt: rest.prompt !== undefined,
           })
         : undefined);

@@ -568,19 +568,35 @@ async function recordReply(
   toolCallId: string,
   extra: Record<string, unknown>,
 ) {
+  if (typeof prisma.sokoBotToolCall?.update !== "function") return;
   const where = { turnId_toolCallId: { turnId, toolCallId } };
-  const row = await prisma.sokoBotToolCall.findUnique({
-    where,
-    select: { result: true },
-  });
+  const row =
+    typeof prisma.sokoBotToolCall.findUnique === "function"
+      ? await prisma.sokoBotToolCall.findUnique({
+          where,
+          select: { result: true },
+        })
+      : null;
   const base =
     row?.result && typeof row.result === "object" && !Array.isArray(row.result)
       ? row.result
       : {};
-  await prisma.sokoBotToolCall.update({
-    where,
-    data: { result: persistedToolResult({ ...base, ...extra }) },
-  });
+  try {
+    await prisma.sokoBotToolCall.update({
+      where,
+      data: { result: persistedToolResult({ ...base, ...extra }) },
+    });
+  } catch (error) {
+    if (
+      error &&
+      typeof error === "object" &&
+      "code" in error &&
+      error.code === "P2025"
+    ) {
+      return;
+    }
+    throw error;
+  }
 }
 
 export async function sendMessage(
@@ -718,22 +734,27 @@ export async function sendMessage(
     }
     await new Promise((resolve) => setTimeout(resolve, POLL_MS));
   }
-  if (!input.then?.trim())
-    return {
+  if (!input.then?.trim()) {
+    const outcome = {
       ...result,
       waiting: false,
       note: agent
         ? "No answer yet, and you gave no `then`, so nothing will wake you. Tell the person you work for that you asked and that the answer will be in that room."
         : "Sent. A person answers later: give `then` next time so Core wakes you with their answer.",
     };
+    await recordReply(authorized.turn.id, input.toolCallId, outcome);
+    return outcome;
+  }
   const sendWatchTaintNote =
     "Sent, but this turn read the web or ran a command before a reply watch could be registered, so no background watch (`then`) was created. Do not resend this message.";
   if (await isTaintBlocked(authorized.turn.id, "wait_for")) {
-    return {
+    const outcome = {
       ...result,
       waiting: false,
       note: sendWatchTaintNote,
     };
+    await recordReply(authorized.turn.id, input.toolCallId, outcome);
+    return outcome;
   }
   let waiting: Awaited<ReturnType<typeof registerWatch>>;
   try {
@@ -744,17 +765,32 @@ export async function sendMessage(
     });
   } catch (error) {
     if (error instanceof SokoBotTaintedActionError) {
-      return {
+      const outcome = {
         ...result,
         waiting: false,
         note: sendWatchTaintNote,
       };
+      await recordReply(authorized.turn.id, input.toolCallId, outcome);
+      return outcome;
+    }
+    if (error instanceof SokoBotRuntimeValidationError) {
+      // The message is already committed and delivered: report the definitive
+      // watch refusal on the receipt without throwing or suggesting another send.
+      const outcome = {
+        ...result,
+        waiting: false,
+        note: `Sent, but no reply watch (\`then\`) could be created: ${error.message} Do not resend this message.`,
+      };
+      await recordReply(authorized.turn.id, input.toolCallId, outcome);
+      return outcome;
     }
     throw error;
   }
-  return {
+  const outcome = {
     ...result,
     ...waiting,
     note: "No answer yet. Core wakes you with everything they said once they have finished. Finish any independent steps the owner asked for first; once nothing else can proceed, end your turn and say in one sentence who you asked.",
   };
+  await recordReply(authorized.turn.id, input.toolCallId, outcome);
+  return outcome;
 }
