@@ -61,6 +61,7 @@ export default function mount(app: OpenAPIHonoWithAuth) {
         items: page.items.map((item) => ({
           ...item,
           message: mapChatRoomMessage(item.message, userId),
+          before: item.before && mapChatRoomMessage(item.before, userId),
         })),
         nextCursor:
           page.hasMore && last ? encodeChatDecisionCursor(last) : null,

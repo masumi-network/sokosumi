@@ -19,7 +19,8 @@ vi.mock("@/services/chat-feed.service", () => ({
 }));
 vi.mock("@/routes/v1/chats/rooms/helpers", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/routes/v1/chats/rooms/helpers")>()),
-  mapChatRoomMessage: () => MESSAGE_DTO,
+  // Keeps each row's id, so a test can tell the item from its before message.
+  mapChatRoomMessage: (row: { id: string }) => ({ ...MESSAGE_DTO, id: row.id }),
 }));
 
 import mountGetChatFeed from "./get";
@@ -28,6 +29,7 @@ const USER_ID = "user-1";
 const ORG_ID = "org-1";
 const ROOM_ID = "00000000-0000-4000-8000-000000000001";
 const MESSAGE_ID = "00000000-0000-4000-8000-000000000002";
+const BEFORE_ID = "00000000-0000-4000-8000-000000000003";
 const CREATED_AT = new Date("2026-11-25T10:00:00.000Z");
 
 /** The DTO the mapper returns; the mapper has its own tests. */
@@ -102,7 +104,9 @@ describe("GET /v1/chats/feed", () => {
         {
           lane: "feed",
           room: { id: ROOM_ID, name: "launch", kind: "channel" },
+          reason: "mention",
           message: { id: MESSAGE_ID, createdAt: CREATED_AT },
+          before: null,
         },
       ],
       hasMore: true,
@@ -129,6 +133,28 @@ describe("GET /v1/chats/feed", () => {
       }),
       unreadCount: 3,
     });
+  });
+
+  // An unmapped row fails the response schema and turns the page into a 500.
+  it("maps the message before an item like the item itself", async () => {
+    listChatFeedMock.mockResolvedValue({
+      items: [
+        {
+          lane: "feed",
+          room: { id: ROOM_ID, name: "launch", kind: "channel" },
+          reason: "mention",
+          message: { id: MESSAGE_ID, createdAt: CREATED_AT },
+          before: { id: BEFORE_ID, createdAt: CREATED_AT },
+        },
+      ],
+      hasMore: false,
+      unreadCount: 1,
+    });
+    const response = await createApp().request("/");
+    expect(response.status).toBe(200);
+    const { data } = await response.json();
+    expect(data.items[0].message.id).toBe(MESSAGE_ID);
+    expect(data.items[0].before.id).toBe(BEFORE_ID);
   });
 
   it("ends paging on the last page", async () => {

@@ -10845,6 +10845,14 @@
         "unreadCount": "{count, plural, one {# unread message} other {# unread messages}}",
         "unreadCountCapped": "More than {max} unread messages",
         "inThread": "In a thread",
+        "Reason": {
+          "mention": "Mentioned you",
+          "asked": "Asked you",
+          "answer": "Answered you",
+          "direct": "Direct message"
+        },
+        "before": "Before",
+        "threadStart": "Thread start",
         "empty": "Nothing needs you right now",
         "emptyDescription": "Messages that mention you, ask you something or answer you show up here.",
         "loadMore": "Show more",

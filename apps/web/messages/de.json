@@ -10845,6 +10845,14 @@
         "unreadCount": "{count, plural, one {# ungelesene Nachricht} other {# ungelesene Nachrichten}}",
         "unreadCountCapped": "Mehr als {max} ungelesene Nachrichten",
         "inThread": "In einem Thread",
+        "Reason": {
+          "mention": "Hat dich erwähnt",
+          "asked": "Hat dich gefragt",
+          "answer": "Hat dir geantwortet",
+          "direct": "Direktnachricht"
+        },
+        "before": "Davor",
+        "threadStart": "Thread-Anfang",
         "empty": "Gerade braucht dich nichts",
         "emptyDescription": "Nachrichten, die dich erwähnen, dich etwas fragen oder dir antworten, erscheinen hier.",
         "loadMore": "Mehr anzeigen",

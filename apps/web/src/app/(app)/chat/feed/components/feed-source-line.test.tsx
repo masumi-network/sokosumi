@@ -34,6 +34,8 @@ function feedItem(
 ): ChatFeedItem {
   return {
     lane: "feed",
+    reason: "mention",
+    before: null,
     room,
     message: {
       id: "m1",
@@ -68,7 +70,10 @@ describe("FeedSourceLine", () => {
       feedItem({ id: "room-1", name: "launch-plans", kind: "channel" }),
     );
 
+    // The "#" is for screen readers: the visible Hash icon is hidden from them.
     expect(line).toHaveTextContent(/^#launch-plans$/);
+    // The "#" must stay in the link's name, not only in its text.
+    expect(screen.getByRole("link")).toHaveAccessibleName(/^#\s*launch-plans$/);
     expect(line).toHaveAttribute("href", "/chat/rooms/room-1?message=m1");
   });
 
@@ -78,7 +83,7 @@ describe("FeedSourceLine", () => {
       feedItem({ id: "room-1", name: "launch-plans", kind: "channel" }, "m0"),
     );
 
-    expect(line).toHaveTextContent("#launch-plans · In a thread");
+    expect(line).toHaveTextContent("launch-plans · In a thread");
   });
 
   // A Direct's stored name is not one a person reads. The line must never

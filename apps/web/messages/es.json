@@ -10845,6 +10845,14 @@
         "unreadCount": "{count, plural, one {# mensaje sin leer} other {# mensajes sin leer}}",
         "unreadCountCapped": "Más de {max} mensajes sin leer",
         "inThread": "En un hilo",
+        "Reason": {
+          "mention": "Te mencionó",
+          "asked": "Te preguntó",
+          "answer": "Te respondió",
+          "direct": "Mensaje directo"
+        },
+        "before": "Antes",
+        "threadStart": "Inicio del hilo",
         "empty": "Ahora no hay nada que te necesite",
         "emptyDescription": "Los mensajes que te mencionan, te preguntan algo o te responden aparecen aquí.",
         "loadMore": "Mostrar más",

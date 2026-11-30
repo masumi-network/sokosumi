@@ -13218,14 +13218,37 @@ export const ChatFeedItemSchema = {
                 'kind'
             ]
         },
+        reason: {
+            type: 'string',
+            enum: [
+                'mention',
+                'asked',
+                'answer',
+                'direct'
+            ],
+            description: 'Why the message is in the Feed: it mentions the viewer, it is a question or decision Jev addressed to them, it is an agent\'s answer to them, or it is a person\'s message in a Direct. The first that holds, in that order.'
+        },
         message: {
             $ref: '#/components/schemas/ChatRoomMessage'
+        },
+        before: {
+            anyOf: [
+                {
+                    $ref: '#/components/schemas/ChatRoomMessage'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            description: 'The message to read before this one: a Thread reply\'s Thread start, otherwise the room\'s last earlier message outside a Thread, skipping deleted messages and join, leave and rename notes. Null when there is none, or when the Thread start was deleted or is in another room.'
         }
     },
     required: [
         'lane',
         'room',
-        'message'
+        'reason',
+        'message',
+        'before'
     ]
 } as const;
 

@@ -16,6 +16,7 @@ import {
 import { cn } from "@/lib/utils";
 
 import { FeedItemRow } from "./feed-item-row";
+import { groupFeedPages } from "./group-feed-items";
 import { useChatFeed } from "./use-chat-feed";
 import { useFeedDone } from "./use-feed-item-actions";
 
@@ -45,69 +46,86 @@ export function FeedView({
         <p className="text-muted-foreground text-sm">{t("description")}</p>
       </div>
       <div className={cn(HOLDER_CLASS, "flex flex-col gap-2")}>
-        <div className={cn(HOLDER_ITEM_CLASS, "flex flex-col p-2")}>
-          {query.isError && items.length === 0 ? (
-            <div className="flex flex-col items-start gap-2 px-2 py-2">
-              <p className="text-muted-foreground text-sm">{t("loadError")}</p>
-              <Button
-                type="button"
-                size="sm"
-                variant="outline"
-                onClick={() => void query.refetch()}
-              >
-                {t("retry")}
-              </Button>
-            </div>
-          ) : query.isPending ? (
+        {query.isError && items.length === 0 ? (
+          <div
+            className={cn(
+              HOLDER_ITEM_CLASS,
+              "flex flex-col items-start gap-2 p-4",
+            )}
+          >
+            <p className="text-muted-foreground text-sm">{t("loadError")}</p>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              onClick={() => void query.refetch()}
+            >
+              {t("retry")}
+            </Button>
+          </div>
+        ) : query.isPending ? (
+          <div className={cn(HOLDER_ITEM_CLASS, "flex flex-col p-2")}>
             <Loader2
               className="text-muted-foreground size-5 animate-spin motion-reduce:animate-none"
               aria-label={t("listLabel")}
             />
-          ) : items.length === 0 ? (
+          </div>
+        ) : items.length === 0 ? (
+          <div className={cn(HOLDER_ITEM_CLASS, "flex flex-col p-2")}>
             <ChatEmptyState
               icon={Inbox}
               title={t("empty")}
               description={t("emptyDescription")}
               testId="feed-empty"
             />
-          ) : (
-            <>
-              <ul
-                aria-label={t("listLabel")}
-                className="flex flex-col gap-3"
-                data-testid="feed"
-              >
-                {items.map((item) => (
-                  <FeedItemRow
-                    key={`${item.lane}:${item.message.id}`}
-                    item={{ ...item, message: withDone(item.message) }}
-                    currentUserId={currentUserId}
-                    scope={scope}
-                    onDone={markDone}
-                  />
-                ))}
-              </ul>
-              {query.hasNextPage ? (
-                <ThreadListLoadMore
-                  boundaryKey={items.at(-1)?.message.id ?? ""}
-                  status={
-                    query.isFetchingNextPage
-                      ? "loading"
-                      : query.isFetchNextPageError
-                        ? "failed"
-                        : "idle"
-                  }
-                  onLoad={() => void query.fetchNextPage()}
-                  labels={{
-                    load: t("loadMore"),
-                    error: t("loadError"),
-                    retry: t("retry"),
-                  }}
+          </div>
+        ) : (
+          <>
+            {/* Each item is its own card, so items read apart. The replies
+                of one Thread on one page share a card; no card holds two
+                Threads' replies. */}
+            <ul
+              aria-label={t("listLabel")}
+              className="flex flex-col gap-2"
+              data-testid="feed"
+            >
+              {groupFeedPages(
+                (query.data?.pages ?? []).map((page) =>
+                  page.items.map((item) => ({
+                    ...item,
+                    message: withDone(item.message),
+                  })),
+                ),
+              ).map((group) => (
+                <FeedItemRow
+                  key={group.key}
+                  group={group}
+                  currentUserId={currentUserId}
+                  scope={scope}
+                  onDone={markDone}
                 />
-              ) : null}
-            </>
-          )}
-        </div>
+              ))}
+            </ul>
+            {query.hasNextPage ? (
+              <ThreadListLoadMore
+                boundaryKey={items.at(-1)?.message.id ?? ""}
+                status={
+                  query.isFetchingNextPage
+                    ? "loading"
+                    : query.isFetchNextPageError
+                      ? "failed"
+                      : "idle"
+                }
+                onLoad={() => void query.fetchNextPage()}
+                labels={{
+                  load: t("loadMore"),
+                  error: t("loadError"),
+                  retry: t("retry"),
+                }}
+              />
+            ) : null}
+          </>
+        )}
       </div>
     </div>
   );

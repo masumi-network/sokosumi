@@ -183,7 +183,15 @@ export const chatFeedItemSchema = z
       name: z.string(),
       kind: z.enum(["channel", "direct"]),
     }),
+    reason: z.enum(["mention", "asked", "answer", "direct"]).openapi({
+      description:
+        "Why the message is in the Feed: it mentions the viewer, it is a question or decision Jev addressed to them, it is an agent's answer to them, or it is a person's message in a Direct. The first that holds, in that order.",
+    }),
     message: chatRoomMessageSchema,
+    before: z.union([chatRoomMessageSchema, z.null()]).openapi({
+      description:
+        "The message to read before this one: a Thread reply's Thread start, otherwise the room's last earlier message outside a Thread, skipping deleted messages and join, leave and rename notes. Null when there is none, or when the Thread start was deleted or is in another room.",
+    }),
   })
   .openapi("ChatFeedItem");
 

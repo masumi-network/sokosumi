@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  getChatsFeedResponseTransformer,
   getCmoCompetitorsForProjectResponseTransformer,
   getProjectsByIdAdsAccountsByAccountIdCampaignsByCampaignIdResponseTransformer,
   getProjectsByIdAdsMarketAdsResponseTransformer,
@@ -322,4 +323,22 @@ it("SEO impact claim: an empty queue keeps its claim null", async () => {
 
   expect(result.data).toBeNull();
   expect(result.meta.timestamp).toBeInstanceOf(Date);
+});
+
+it("Feed: an item with no message before keeps before null and revives one that has it", async () => {
+  const message = { createdAt: meta.timestamp };
+  const result = await getChatsFeedResponseTransformer({
+    data: {
+      items: [
+        { message: { ...message }, before: null },
+        { message: { ...message }, before: { ...message } },
+      ],
+    },
+    meta: { ...meta },
+  });
+
+  expect(result.data.items[0]?.before).toBeNull();
+  expect(result.data.items[1]?.before?.createdAt).toEqual(
+    new Date(meta.timestamp),
+  );
 });
