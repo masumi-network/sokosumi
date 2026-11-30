@@ -5729,7 +5729,11 @@ async function runRenameSchedule(
     if (schedule === "workspaceDeletedDuringDetailRead") {
       // The Job's foreign key restricts the delete: it fails at once.
       expect(record.writerDuringRead).toEqual({
-        settled: expect.objectContaining({ ok: false, code: "23001" }),
+        // PostgreSQL 17 reports a restricted delete as 23503, 18 as 23001.
+        settled: expect.objectContaining({
+          ok: false,
+          code: expect.stringMatching(/^(23001|23503)$/),
+        }),
       });
     }
   } finally {
