@@ -4572,7 +4572,8 @@ function onceRenameCommitted(
           return;
         }
         ran = true;
-        await interleave();
+        // The other writer runs on its own timers, as `settleWriter`'s do.
+        await compressedTimers.run(1, interleave);
       },
     };
   };
