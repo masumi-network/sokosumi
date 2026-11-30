@@ -165,7 +165,8 @@ async function TaskScheduleDetailContent({
         });
   const manualTaskIds = new Set(manualRuns.map((run) => run.releasedTaskId));
   const upcomingRuns = runs
-    .filter((run) => run.state !== "CANCELED")
+    // A RELEASED row can only show here when its release lands mid-render.
+    .filter((run) => run.state !== "CANCELED" && run.state !== "RELEASED")
     .slice(0, UPCOMING_RUNS_LIMIT);
   // Run times read on the schedule's own clock, as its rule does.
   const timeZone = schedule.rule.timezone;

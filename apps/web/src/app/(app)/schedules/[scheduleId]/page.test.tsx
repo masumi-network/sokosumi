@@ -36,7 +36,7 @@ vi.mock("next/server", () => ({
 vi.mock("next-intl/server", () => ({
   getTranslations: async () => (key: string) => key,
   getFormatter: async () => ({
-    dateTime: () => "date",
+    dateTime: (date: Date) => date.toISOString(),
     number: (value: number) => String(value),
   }),
 }));
@@ -252,7 +252,9 @@ describe("TaskScheduleDetailPage", () => {
       const nextRun = screen.getByText("Detail.nextRun").nextElementSibling;
       expect(nextRun).toHaveTextContent("Detail.dueNow");
       expect(nextRun).toHaveTextContent("Detail.dueNowHint");
-      expect(screen.getByText("Detail.thenRun")).toBeInTheDocument();
+      expect(
+        screen.getByText("Detail.thenRun").nextElementSibling,
+      ).toHaveTextContent(laterRun.effectiveScheduledAt.toISOString());
     });
 
     it("keeps a paused schedule's next run as it is", async () => {
@@ -265,7 +267,9 @@ describe("TaskScheduleDetailPage", () => {
 
       await renderPage();
 
-      expect(listUpcomingRunsMock.mock.calls[0]?.[1].from).not.toBe(dueAt);
+      expect(
+        listUpcomingRunsMock.mock.calls[0]?.[1].from.getTime(),
+      ).toBeGreaterThan(dueAt.getTime());
       expect(screen.queryByText(/Detail\.dueNow/)).not.toBeInTheDocument();
       expect(screen.queryByText("Detail.thenRun")).not.toBeInTheDocument();
     });
