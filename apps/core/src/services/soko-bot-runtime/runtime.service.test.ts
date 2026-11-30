@@ -34,6 +34,7 @@ const {
   botFindUniqueMock,
   brandBrainFindUniqueMock,
   marketingStrategyFindFirstMock,
+  projectFindManyMock,
   chatRoomFindFirstMock,
   chatRoomDeleteManyMock,
   chatRoomUserMemberFindFirstMock,
@@ -153,6 +154,7 @@ const {
   chatRoomUserMemberFindFirstMock: vi.fn(),
   chatRoomUserMemberFindManyMock: vi.fn(),
   workspaceFindUniqueMock: vi.fn(),
+  projectFindManyMock: vi.fn().mockResolvedValue([]),
   runtimeEventFindFirstMock: vi.fn(),
   uploadGrantMock: vi.fn(),
   speakMock: vi.fn(),
@@ -496,6 +498,7 @@ vi.mock("@/lib/image-studio/image-model", () => ({
 }));
 vi.mock("@/lib/image-studio/access", () => ({
   requireProjectAccess: images.access,
+  requireWorkspaceAccess: vi.fn(async () => ({})),
 }));
 vi.mock("@/services/image-studio-assets.service", () => ({
   getJob: images.getJob,
@@ -652,7 +655,10 @@ vi.mock("@/lib/db/prisma", () => ({
     dataRoom: { findMany: files.rooms },
     contact: { findUniqueOrThrow: research.contactName },
     projectImageAsset: { findFirst: images.assetFindFirst },
-    project: { findFirst: social.postingInstructions },
+    project: {
+      findFirst: social.postingInstructions,
+      findMany: projectFindManyMock,
+    },
     $transaction: transactionMock,
     $executeRaw: hireAttachExecuteRawMock,
     user: { findUnique: social.owner, findMany: userFindManyMock },
@@ -13440,6 +13446,27 @@ describe("Soko Bot project social tools", () => {
     );
   });
 
+  it("enforces save-time active connection status inside the draft transaction on personal owner chat turns", async () => {
+    await new SokoBotRuntimeService().executeTool({
+      ...SCOPE,
+      capability: "create_social_post",
+      toolCallId: "create-active-check",
+      input: {
+        projectId,
+        text: "Launch draft",
+        socialConnectionId: accountId,
+      },
+    });
+    expect(social.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        projectId,
+        socialConnectionId: accountId,
+        requireActiveConnection: true,
+      }),
+      tx,
+    );
+  });
+
   it.each([
     [
       "update_social_post",
@@ -16522,6 +16549,63 @@ describe("Content Studio image tools", () => {
         jobId: "01960001-0001-7001-8001-00000000a0ee",
       }),
     ).resolves.toBeNull();
+  });
+
+  it("dispatches the exact image Project resolved at preflight even if workspace Projects change before Studio submission", async () => {
+    getEnvMock.mockReturnValue({ SOKO_BOT_ENABLED: true });
+    transactionToolCallCreateMock.mockResolvedValue({});
+    toolCallFindUniqueMock.mockResolvedValue(null);
+    transactionToolCallFindUniqueMock.mockResolvedValue(null);
+    transactionToolCallCountMock.mockResolvedValue(0);
+    toolCallUpdateManyMock.mockReset().mockResolvedValue({ count: 1 });
+    serializableTransactionMock.mockImplementation(async (operation) =>
+      operation({
+        $queryRaw: transactionTurnLockMock,
+        sokoBotTurn: {
+          findFirst: vi.fn().mockResolvedValue({ id: SCOPE.turnId }),
+        },
+        workspace: {
+          findFirst: vi
+            .fn()
+            .mockResolvedValue({ id: SCOPE.workspaceId, organizationId: null }),
+        },
+        sokoBotToolCall: {
+          findUnique: transactionToolCallFindUniqueMock,
+          count: transactionToolCallCountMock,
+          create: transactionToolCallCreateMock,
+          updateMany: toolCallUpdateManyMock,
+        },
+      }),
+    );
+    const svc = new SokoBotRuntimeService();
+    svc.authorize = vi.fn().mockResolvedValue(ownerChat);
+    images.create.mockResolvedValue({ id: "job-local", status: "QUEUED" });
+    projectFindManyMock
+      .mockResolvedValueOnce([
+        {
+          id: "project-1",
+          name: "General",
+          workspace: { organization: null },
+        },
+      ])
+      .mockResolvedValueOnce([
+        {
+          id: "project-2",
+          name: "General",
+          workspace: { organization: null },
+        },
+      ]);
+
+    await svc.executeTool({
+      ...SCOPE,
+      capability: "generate_image",
+      toolCallId: "preflight-pinned-project",
+      input: { prompt: request.prompt, maxCredits: request.maxCredits },
+    });
+
+    expect(images.create).toHaveBeenCalledWith(
+      expect.objectContaining({ projectId: "project-1" }),
+    );
   });
 
   it("records a studio refusal after the reservation as rejected", async () => {

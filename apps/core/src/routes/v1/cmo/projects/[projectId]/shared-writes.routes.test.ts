@@ -36,6 +36,7 @@ const m = vi.hoisted(() => ({
   startCmoProductionForProject: vi.fn(),
   initiateProjectSocialConnection: vi.fn(),
   finalizeProjectSocialConnection: vi.fn(),
+  disconnectProjectSocialConnection: vi.fn(),
   scheduleSocialAccountRefresh: vi.fn(),
 }));
 
@@ -110,6 +111,7 @@ vi.mock("@/services/cmo-cuso.service", async (importOriginal) => ({
 vi.mock("@/services/project-social-connections.service", () => ({
   initiateProjectSocialConnection: m.initiateProjectSocialConnection,
   finalizeProjectSocialConnection: m.finalizeProjectSocialConnection,
+  disconnectProjectSocialConnection: m.disconnectProjectSocialConnection,
 }));
 vi.mock("@/services/social-account-sync", () => ({
   scheduleSocialAccountRefresh: m.scheduleSocialAccountRefresh,
@@ -241,6 +243,13 @@ const WRITES = [
     status: 201,
     reaches: m.finalizeProjectSocialConnection,
   },
+  {
+    name: "social connection disconnect",
+    method: "DELETE",
+    path: `${BASE}/social-connections/${CONNECTION_ID}`,
+    status: 200,
+    reaches: m.disconnectProjectSocialConnection,
+  },
 ] as const;
 
 function named(name: (typeof WRITES)[number]["name"]) {
@@ -289,6 +298,21 @@ beforeEach(() => {
     connectedAt: AT,
     disconnectedAt: null,
   });
+  m.disconnectProjectSocialConnection.mockResolvedValue({
+    connection: {
+      id: CONNECTION_ID,
+      provider: "x",
+      externalHandle: "acme",
+      displayName: "Acme",
+      subscriptionType: null,
+      avatarUrl: null,
+      status: "disconnected",
+      connectedAt: AT,
+      disconnectedAt: AT,
+      personalProfile: false,
+    },
+    providerRevocation: "succeeded",
+  });
   m.scheduleSocialAccountRefresh.mockResolvedValue(undefined);
 });
 
@@ -324,6 +348,20 @@ describe("CMO's own routes for its writes on the Cuso's Project", () => {
       action: "connect",
       provider: "x",
       accountChoice: true,
+    });
+
+    const disconnected = await send(named("social connection disconnect"));
+    expect(disconnected.status).toBe(200);
+    expect(m.disconnectProjectSocialConnection).toHaveBeenCalledWith({
+      projectId: PROJECT_ID,
+      workspaceId: WORKSPACE_ID,
+      userId: "user-1",
+      socialConnectionId: CONNECTION_ID,
+    });
+    expect((await disconnected.json()).data).toMatchObject({
+      id: CONNECTION_ID,
+      status: "disconnected",
+      providerRevocation: "succeeded",
     });
   });
 
@@ -384,11 +422,13 @@ describe("CMO's own routes for its writes on the Cuso's Project", () => {
     for (const write of [
       named("social connection initiate"),
       named("social connection finalize"),
+      named("social connection disconnect"),
     ]) {
       const response = await send(write, otherApp);
       expect(response.status, write.name).toBe(403);
     }
     expect(m.initiateProjectSocialConnection).not.toHaveBeenCalled();
+    expect(m.disconnectProjectSocialConnection).not.toHaveBeenCalled();
   });
 
   it("refuses a return address outside the first-party apps", async () => {

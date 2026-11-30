@@ -109,7 +109,6 @@ function strongReason(input: TurnModelInput): TurnModelReason | null {
   )
     return "complex_thread";
   if (
-    input.version.profile === "cmo" &&
     input.version.strongOwnerChat === true &&
     input.ownerChat === true &&
     !input.background

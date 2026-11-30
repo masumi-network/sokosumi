@@ -54,6 +54,7 @@ import {
 } from "@/lib/soko-bot/turn-model";
 import type { AuthorizedSokoBotRuntime } from "@/services/soko-bot-runtime.service";
 import { resolveRunnableSokoBotVersion } from "@/services/soko-bot-version.service";
+import { deduplicateAccountQuestionInAnswer } from "./account-question";
 import {
   type ActionNarrative,
   buildActionResponse,
@@ -62,8 +63,10 @@ import {
 import * as answerClaims from "./answer-claims";
 import { citationsIn, dropUnverifiedLinks } from "./citations";
 import {
+  SCHEDULED_RUN_BACKGROUND_HINT,
   SCHEDULED_RUN_OWNER_REPORT_HINT,
   scheduledRunOwnerReportHint,
+  scheduledRunTaskCapabilityHint,
 } from "./context-packet";
 import { emitStoredRouteDecisionReceipt } from "./decision-receipts";
 import type { PreparedDeferredTools } from "./deferred-tools";
@@ -584,18 +587,32 @@ export function turnToolDescriptions(
   };
 }
 
+function packetTriggerHints(packet: unknown): readonly string[] {
+  if (!packet || typeof packet !== "object" || Array.isArray(packet)) {
+    return [];
+  }
+  const trigger =
+    "trigger" in packet ? (packet as { trigger?: unknown }).trigger : undefined;
+  if (!trigger || typeof trigger !== "object" || Array.isArray(trigger)) {
+    return [];
+  }
+  const hints =
+    "hints" in trigger ? (trigger as { hints?: unknown }).hints : undefined;
+  if (!Array.isArray(hints)) return [];
+  return hints.filter((hint): hint is string => typeof hint === "string");
+}
+
 function packetHasScheduledOwnerReportHint(packet: unknown): boolean {
-  if (!packet || typeof packet !== "object") return false;
-  const trigger = (packet as { trigger?: unknown }).trigger;
-  if (!trigger || typeof trigger !== "object") return false;
-  const hints = (trigger as { hints?: unknown }).hints;
-  return (
-    Array.isArray(hints) &&
-    hints.some(
-      (hint) =>
-        typeof hint === "string" &&
-        hint.includes(SCHEDULED_RUN_OWNER_REPORT_HINT),
-    )
+  return packetTriggerHints(packet).some((hint) =>
+    hint.includes(SCHEDULED_RUN_OWNER_REPORT_HINT),
+  );
+}
+
+function packetHasScheduledTaskHint(packet: unknown): boolean {
+  return packetTriggerHints(packet).some(
+    (hint) =>
+      hint.includes(SCHEDULED_RUN_BACKGROUND_HINT) ||
+      hint.includes("This scheduled run can create and manage Tasks"),
   );
 }
 
@@ -639,14 +656,32 @@ export async function prepareTurn(
         fixed: await modelContextBlock(context.packet, meetingPrep),
         perTurn: [],
       };
+  const grantedAndOffered = authorized.grant.capabilities.filter((capability) =>
+    capabilities.includes(capability),
+  );
+  const scheduleTaskHint =
+    !meetingPrep && !packetHasScheduledTaskHint(context.packet)
+      ? scheduledRunTaskCapabilityHint(
+          authorized.turn.source,
+          grantedAndOffered,
+          { meetingPrep },
+        )
+      : null;
   const scheduleReportHint = !packetHasScheduledOwnerReportHint(context.packet)
-    ? scheduledRunOwnerReportHint(authorized.turn.source, { meetingPrep })
+    ? scheduledRunOwnerReportHint(authorized.turn.source, {
+        meetingPrep,
+        shared:
+          Boolean(authorized.reader?.sharedScope) ||
+          authorized.turn.actingUserId === null,
+        cmo: version.profile === "cmo",
+      })
     : null;
-  if (scheduleReportHint) {
+  for (const scheduleHint of [scheduleTaskHint, scheduleReportHint]) {
+    if (!scheduleHint) continue;
     if (stable) {
-      contextParts.perTurn.push("", scheduleReportHint);
+      contextParts.perTurn.push("", scheduleHint);
     } else {
-      contextParts.fixed.push("", scheduleReportHint);
+      contextParts.fixed.push("", scheduleHint);
     }
   }
   const allowsTaintedOwnerPostOps =
@@ -1584,6 +1619,11 @@ export async function finishTurn(input: {
     input.requiresActionProof
       ? await ownerNarrative(input.text, input.turnId)
       : undefined,
+  );
+  response.answerText = await deduplicateAccountQuestionInAnswer(
+    prisma,
+    input.turnId,
+    response.answerText,
   );
   // Settlement rebuilds the answer from the stored narrative, so its message
   // is checked as well as the text shown now.

@@ -300,13 +300,25 @@ async function matchActingOwnerForDirectReply(
     const origin = await prisma.sokoBotTurn.findUnique({
       where: { id: turnId },
       select: {
+        destinationRoomId: true,
         chatMention: {
           select: { message: { select: { room: { select: { kind: true } } } } },
         },
       },
     });
-    const roomKind = origin?.chatMention?.message?.room?.kind ?? null;
-    if (roomKind !== null && roomKind !== "direct") return null;
+    let roomKind = origin?.chatMention?.message?.room?.kind ?? null;
+    if (
+      roomKind === null &&
+      origin?.destinationRoomId &&
+      typeof prisma.chatRoom?.findUnique === "function"
+    ) {
+      const destinationRoom = await prisma.chatRoom.findUnique({
+        where: { id: origin.destinationRoomId },
+        select: { kind: true },
+      });
+      roomKind = destinationRoom?.kind ?? null;
+    }
+    if (roomKind !== "direct") return null;
   }
   return {
     userId: owner.userId,
@@ -456,6 +468,16 @@ async function conversationTurnIds(turnId: string): Promise<string[]> {
   return [origin, ...children.map((child) => child.id)];
 }
 
+function isRedirectedOwnerSelfMessageResult(result: unknown): boolean {
+  return (
+    result !== null &&
+    typeof result === "object" &&
+    !Array.isArray(result) &&
+    "deliveredInFinalReply" in result &&
+    result.deliveredInFinalReply === true
+  );
+}
+
 /** What the bot already sent in this conversation: in all, and to `recipient`. */
 async function messagesSent(
   runtime: RuntimeOperations,
@@ -463,14 +485,17 @@ async function messagesSent(
   turnIds: string[],
   recipient: SokoBotRecipient,
 ) {
-  const calls = await prisma.sokoBotToolCall.findMany({
+  const rows = await prisma.sokoBotToolCall.findMany({
     where: {
       turnId: { in: turnIds },
       capability: "send_message",
       status: "COMPLETED",
     },
-    select: { input: true },
+    select: { input: true, result: true },
   });
+  const calls = rows.filter(
+    (call) => !isRedirectedOwnerSelfMessageResult(call.result),
+  );
   const key = recipientKey(recipient);
   const earlier = [
     ...new Set(

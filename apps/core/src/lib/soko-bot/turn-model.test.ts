@@ -208,48 +208,58 @@ describe("chooseTurnModel", () => {
     ).toBe("default");
   });
 
-  it("promotes direct CMO owner chat turns to strongModel when strongOwnerChat is enabled", () => {
+  it("promotes direct owner chat turns to strongModel on both Soko Bot and CMO when strongOwnerChat is enabled", () => {
+    const sokoStrong = {
+      model: "openai/gpt-6-luna",
+      strongModel: "openai/gpt-6.2-sol",
+      strongOwnerChat: true as const,
+    };
     const cmoStrong = {
       ...routed,
       profile: "cmo" as const,
       strongOwnerChat: true as const,
     };
 
-    // Simple, normal, clarify, and missing-complexity direct owner chats all promote.
-    for (const classification of [
-      { route: "MANAGE_WORK" as const, complexity: complexity("SIMPLE", 0.05) },
-      {
-        route: "DIRECT_RESPONSE" as const,
-        complexity: complexity("NORMAL", 0.2),
-      },
-      { route: "CLARIFY" as const },
-    ]) {
-      const picked = chooseTurnModel(
-        input({
-          version: cmoStrong,
-          ownerChat: true,
-          classification,
-        }),
-      );
-      expect(picked).toEqual({
-        model: "openai/strong",
-        reason: "owner_chat",
-      });
-      // Promoting to strongModel also drops the low-effort cap on light turns.
-      expect(
-        turnReasoningEffortOptions({
-          version: cmoStrong,
-          model: picked.model,
-          complexity: classification.complexity?.label,
-        }),
-      ).toEqual({});
+    // Simple, normal, clarify, and missing-complexity direct owner chats all promote on both profiles.
+    for (const version of [sokoStrong, cmoStrong]) {
+      for (const classification of [
+        {
+          route: "MANAGE_WORK" as const,
+          complexity: complexity("SIMPLE", 0.05),
+        },
+        {
+          route: "DIRECT_RESPONSE" as const,
+          complexity: complexity("NORMAL", 0.2),
+        },
+        { route: "CLARIFY" as const },
+      ]) {
+        const picked = chooseTurnModel(
+          input({
+            version,
+            ownerChat: true,
+            classification,
+          }),
+        );
+        expect(picked).toEqual({
+          model: version.strongModel,
+          reason: "owner_chat",
+        });
+        // Promoting to strongModel also drops the low-effort cap on light turns.
+        expect(
+          turnReasoningEffortOptions({
+            version,
+            model: picked.model,
+            complexity: classification.complexity?.label,
+          }),
+        ).toEqual({});
+      }
     }
 
     // Preserves higher-specificity reasons and cmoStrategyStepTurn exemption.
     expect(
       chooseTurnModel(
         input({
-          version: cmoStrong,
+          version: sokoStrong,
           ownerChat: true,
           classification: {
             route: "MANAGE_WORK",
@@ -257,7 +267,7 @@ describe("chooseTurnModel", () => {
           },
         }),
       ),
-    ).toEqual({ model: "openai/strong", reason: "complex" });
+    ).toEqual({ model: "openai/gpt-6.2-sol", reason: "complex" });
     expect(
       chooseTurnModel(
         input({
@@ -269,27 +279,36 @@ describe("chooseTurnModel", () => {
       ),
     ).toEqual({ model: "openai/gpt-6-luna", reason: "default" });
 
-    // Non-ownerChat, presets, background child turns, unflagged CMO, non-CMO,
+    // Non-ownerChat, presets, background child turns, unflagged versions,
     // and versions without strongModel stay on the default model.
-    expect(
-      chooseTurnModel(input({ version: cmoStrong, ownerChat: false })),
-    ).toEqual({ model: "openai/gpt-6-luna", reason: "default" });
-    expect(chooseTurnModel(input({ version: cmoStrong }))).toEqual({
-      model: "openai/gpt-6-luna",
-      reason: "default",
-    });
-    expect(
-      chooseTurnModel(
-        input({ version: cmoStrong, ownerChat: true, preset: true }),
-      ),
-    ).toEqual({ model: "openai/gpt-6-luna", reason: "default" });
+    for (const version of [sokoStrong, cmoStrong]) {
+      expect(chooseTurnModel(input({ version, ownerChat: false }))).toEqual({
+        model: "openai/gpt-6-luna",
+        reason: "default",
+      });
+      expect(chooseTurnModel(input({ version }))).toEqual({
+        model: "openai/gpt-6-luna",
+        reason: "default",
+      });
+      expect(
+        chooseTurnModel(input({ version, ownerChat: true, preset: true })),
+      ).toEqual({ model: "openai/gpt-6-luna", reason: "default" });
+      expect(
+        chooseTurnModel(
+          input({
+            version,
+            ownerChat: true,
+            background: true,
+            clientTurnId: "cmo:production:bot:1:0",
+          }),
+        ),
+      ).toEqual({ model: "openai/gpt-6-luna", reason: "default" });
+    }
     expect(
       chooseTurnModel(
         input({
-          version: cmoStrong,
+          version: { ...routed },
           ownerChat: true,
-          background: true,
-          clientTurnId: "cmo:production:bot:1:0",
         }),
       ),
     ).toEqual({ model: "openai/gpt-6-luna", reason: "default" });
@@ -304,7 +323,10 @@ describe("chooseTurnModel", () => {
     expect(
       chooseTurnModel(
         input({
-          version: { ...routed, strongOwnerChat: true as const },
+          version: {
+            model: "openai/gpt-6-luna",
+            strongOwnerChat: true as const,
+          },
           ownerChat: true,
         }),
       ),
@@ -326,7 +348,7 @@ describe("chooseTurnModel", () => {
     expect(
       chooseTurnModel(
         input({
-          version: cmoStrong,
+          version: sokoStrong,
           ownerChat: false,
           previous: {
             modelReason: "owner_chat",

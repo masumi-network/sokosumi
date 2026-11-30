@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import type { AgentJobStatus, Job, Prisma } from "@sokosumi/database";
 import { PrismaRaw } from "@sokosumi/database/client";
 import type {
+  SokoBotCapability,
   SokoBotContextPacket,
   TurnClassification,
 } from "@sokosumi/soko-bot";
@@ -124,8 +125,12 @@ export interface BuildContextPacketInput extends ContextPacketReaderInput {
   referencedTaskIds?: readonly string[];
   /** A person typed this turn: it holds every tool, and the route is a guess. */
   personAsked?: boolean;
+  /** Capabilities granted on this turn, used to clarify scheduled-run tools. */
+  grantedCapabilities?: readonly SokoBotCapability[];
   /** Meeting-prep scheduled turns keep their compact prompt without scheduled-run hints. */
   meetingPrep?: boolean;
+  /** True when the bot runs on Cuso's CMO profile (no single owner direct chat). */
+  cmo?: boolean;
   /** State Core holds for this turn, such as an open account question. */
   extraHints?: readonly string[];
   /** The lasting preference saved from this message before the turn. */
@@ -147,16 +152,68 @@ export const SCHEDULED_RUN_OWNER_REPORT_HINT =
   "To report to your owner on a scheduled run, write the report directly in your final reply — it is delivered to your owner's chat automatically. Do not call send_message with your owner's name.";
 
 /**
- * Clarifies owner reporting on non-meeting-prep SCHEDULE turns so the run
- * delivers its report in the final reply instead of calling `send_message`
- * addressed to the owner's own name.
+ * Clarifies owner reporting on personal non-meeting-prep SCHEDULE turns so the
+ * run delivers its report in the final reply instead of calling `send_message`
+ * addressed to the owner's own name. Shared team bots and Cuso CMO have no
+ * single owner direct chat and skip this hint.
  */
 export function scheduledRunOwnerReportHint(
   source: string | null | undefined,
+  options?: { meetingPrep?: boolean; shared?: boolean; cmo?: boolean },
+): string | null {
+  if (
+    source !== "SCHEDULE" ||
+    options?.meetingPrep ||
+    options?.shared ||
+    options?.cmo
+  ) {
+    return null;
+  }
+  return SCHEDULED_RUN_OWNER_REPORT_HINT;
+}
+
+const SCHEDULED_TASK_CAPABILITIES = [
+  "create_task",
+  "assign_task",
+  "update_task",
+  "reply_to_task",
+  "find_coworkers",
+  "list_tasks",
+  "get_task_status",
+  "link_tasks",
+] as const satisfies readonly SokoBotCapability[];
+
+export const SCHEDULED_RUN_BACKGROUND_HINT =
+  "This turn is already a scheduled background run: start_background_run is neither needed nor available here, so never refuse or give up because you cannot start a background run. Carry out the scheduled work directly in this turn using your available tools.";
+
+/**
+ * Clarifies scheduled-run execution on non-meeting-prep SCHEDULE turns where
+ * `start_background_run` is not granted (whether or not `create_task` is
+ * granted), so the run carries out work directly instead of refusing over
+ * unavailable interactive background runs, and names direct Task tools when
+ * `create_task` is granted.
+ */
+export function scheduledRunTaskCapabilityHint(
+  source: string | null | undefined,
+  grantedCapabilities: readonly string[] | undefined,
   options?: { meetingPrep?: boolean },
 ): string | null {
-  if (source !== "SCHEDULE" || options?.meetingPrep) return null;
-  return SCHEDULED_RUN_OWNER_REPORT_HINT;
+  if (
+    source !== "SCHEDULE" ||
+    options?.meetingPrep ||
+    !grantedCapabilities?.length ||
+    grantedCapabilities.includes("start_background_run")
+  ) {
+    return null;
+  }
+  const grantedSet = new Set(grantedCapabilities);
+  if (!grantedSet.has("create_task")) {
+    return SCHEDULED_RUN_BACKGROUND_HINT;
+  }
+  const available = SCHEDULED_TASK_CAPABILITIES.filter((capability) =>
+    grantedSet.has(capability),
+  );
+  return `${SCHEDULED_RUN_BACKGROUND_HINT} This scheduled run can create and manage Tasks directly (${available.join(", ")}): create and assign Coworker Tasks directly with create_task (passing followUp for steps that run once the Task finishes) rather than declining for lack of Task or background-run capability.`;
 }
 
 /**
@@ -165,10 +222,20 @@ export function scheduledRunOwnerReportHint(
  */
 export function triggerHints(input: BuildContextPacketInput): string[] {
   if (!input.personAsked) {
+    const scheduleTaskHint = scheduledRunTaskCapabilityHint(
+      input.source,
+      input.grantedCapabilities,
+      { meetingPrep: input.meetingPrep },
+    );
     const reportHint = scheduledRunOwnerReportHint(input.source, {
       meetingPrep: input.meetingPrep,
+      shared: Boolean(input.sharedScope) || input.userId === null,
+      cmo: input.cmo === true,
     });
-    return reportHint ? [reportHint] : [];
+    return [
+      ...(scheduleTaskHint ? [scheduleTaskHint] : []),
+      ...(reportHint ? [reportHint] : []),
+    ];
   }
   const { signals } = input.classification;
   return [
@@ -1049,7 +1116,10 @@ export class ContextPacketBuilder {
       storedMemory,
       TEXT_LIMITS.memoryBytes,
     );
-    const hints = [...triggerHints(input), ...(input.extraHints ?? [])];
+    const hints = [
+      ...triggerHints(marketing ? { ...input, cmo: true } : input),
+      ...(input.extraHints ?? []),
+    ];
     const packetWithoutHash: ContextPacketWithoutHash = {
       schemaVersion: 1,
       generatedAt,

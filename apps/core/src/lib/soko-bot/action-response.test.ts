@@ -2379,4 +2379,76 @@ describe("authoritative action responses", () => {
     );
     expect(result.answerText).toBe("Nothing to add.");
   });
+
+  it("ignores redirected self-DM send_message calls in both direct owner CHAT and SCHEDULE turns", async () => {
+    const redirected = receipt({
+      capability: "send_message",
+      status: "COMPLETED",
+      disposition: null,
+      verification: "NONE",
+      committedAt: null,
+      targetId: null,
+      result: {
+        deliveredInFinalReply: true,
+        to: "Robin Keller (owner)",
+        waiting: false,
+        note: "This turn already delivers your final reply to your owner's chat.",
+      },
+    });
+
+    db.sokoBotToolCall.findMany.mockResolvedValueOnce([redirected]);
+    db.sokoBotTurn.findUnique.mockResolvedValue({
+      source: "CHAT",
+      parentTurnId: null,
+      versionId: "v37",
+    });
+    const chatResponse = await buildActionResponse(
+      prisma,
+      "turn-current",
+      "Here is your summary.",
+      false,
+    );
+    expect(chatResponse.unfulfilledActions).toEqual([]);
+    expect(chatResponse.appliedReceiptIds).toEqual([]);
+    expect(chatResponse.answerText).toBe("Here is your summary.");
+    expect(chatResponse.answerText).not.toContain("Not confirmed");
+
+    db.sokoBotToolCall.findMany.mockResolvedValueOnce([redirected]);
+    db.sokoBotTurn.findUnique.mockResolvedValue({
+      source: "SCHEDULE",
+      parentTurnId: null,
+      versionId: "v37",
+    });
+    const scheduleResponse = await buildActionResponse(
+      prisma,
+      "turn-current",
+      "Weekly report: all clear.",
+      false,
+    );
+    expect(scheduleResponse.unfulfilledActions).toEqual([]);
+    expect(scheduleResponse.appliedReceiptIds).toEqual([]);
+    expect(scheduleResponse.answerText).toBe("Weekly report: all clear.");
+    expect(scheduleResponse.answerText).not.toContain("Not confirmed");
+
+    // Also keeps workCompletedCleanly true on SCHEDULE turns with a confirmed action.
+    db.sokoBotToolCall.findMany.mockResolvedValueOnce([
+      receipt({ capability: "create_social_post", targetId: "post-one" }),
+      redirected,
+    ]);
+    const scheduleWithAction = await buildActionResponse(
+      prisma,
+      "turn-current",
+      "",
+      true,
+      {
+        kind: "CLARIFY",
+        message: null,
+        question: "DETAILS",
+        observationToolCallIds: [],
+      },
+    );
+    expect(scheduleWithAction.unfulfilledActions).toEqual([]);
+    expect(scheduleWithAction.answerText).toBe("Created social post.");
+    expect(scheduleWithAction.answerText).not.toContain("additional details");
+  });
 });

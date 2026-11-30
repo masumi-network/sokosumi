@@ -4,7 +4,7 @@ const { db, watches, taint, deliver } = vi.hoisted(() => ({
   db: {
     workspace: { findUnique: vi.fn() },
     sokoBot: { findMany: vi.fn() },
-    chatRoom: { findMany: vi.fn(), findFirst: vi.fn() },
+    chatRoom: { findMany: vi.fn(), findFirst: vi.fn(), findUnique: vi.fn() },
     sokoBotTurn: { findMany: vi.fn(), findUnique: vi.fn() },
     sokoBotToolCall: {
       findMany: vi.fn(),
@@ -471,5 +471,49 @@ describe("sendMessage", () => {
     await expect(
       send({ to: "Robin's assistant" }, authorized({ source: "SCHEDULE" })),
     ).rejects.toThrow(/Nobody here is called "Robin's assistant"/);
+  });
+
+  it("fails closed on CHAT self-target when chatMention is null unless destinationRoomId resolves to a direct room", async () => {
+    db.sokoBotTurn.findUnique.mockResolvedValueOnce({
+      destinationRoomId: null,
+      chatMention: null,
+    });
+    await expect(
+      send({ to: "Robin Keller" }, authorized({ source: "CHAT" })),
+    ).rejects.toThrow(/Nobody here is called "Robin Keller"/);
+
+    db.sokoBotTurn.findUnique.mockResolvedValueOnce({
+      destinationRoomId: "room-group",
+      chatMention: null,
+    });
+    db.chatRoom.findUnique.mockResolvedValueOnce({ kind: "channel" });
+    await expect(
+      send({ to: "Robin Keller" }, authorized({ source: "CHAT" })),
+    ).rejects.toThrow(/Nobody here is called "Robin Keller"/);
+
+    db.sokoBotTurn.findUnique.mockResolvedValueOnce({
+      destinationRoomId: "room-direct",
+      chatMention: null,
+    });
+    db.chatRoom.findUnique.mockResolvedValueOnce({ kind: "direct" });
+    const directViaDestination = await send(
+      { to: "Robin Keller", message: "Summary for you." },
+      authorized({ source: "CHAT" }),
+    );
+    expect(directViaDestination).toMatchObject({
+      deliveredInFinalReply: true,
+      waiting: false,
+    });
+  });
+
+  it("does not count redirected self-DM send_message calls against the conversation message limit", async () => {
+    db.sokoBotToolCall.findMany.mockResolvedValue(
+      Array.from({ length: 8 }, () => ({
+        input: { to: "Robin Keller" },
+        result: { deliveredInFinalReply: true },
+      })),
+    );
+    await send({ to: "Mira", message: "Can you check this?" });
+    expect(runtime.askCoworker).toHaveBeenCalledTimes(1);
   });
 });

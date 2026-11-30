@@ -1571,6 +1571,47 @@ describe("SokoBotControlPlane lifecycle", () => {
       modelId: flaggedCmo.model,
       modelReason: "default",
     });
+
+    // Flagged Soko Bot direct owner CHAT -> promoted to strongModel too, while
+    // unflagged v37, teammate asks on a personal bot, assistant hops, and schedules stay default.
+    const baseSoko = getSokoBotVersion("v37");
+    const flaggedSoko = {
+      ...baseSoko,
+      strongModel: "openai/gpt-6.2-sol",
+      strongOwnerChat: true as const,
+    };
+    expect(await startWith(flaggedSoko)).toMatchObject({
+      modelId: "openai/gpt-6.2-sol",
+      modelReason: "owner_chat",
+    });
+    expect(await startWith(baseSoko)).toMatchObject({
+      modelId: baseSoko.model,
+      modelReason: "default",
+    });
+    expect(
+      await startWith(flaggedSoko, {
+        chat: { askedByUserId: "teammate_2" },
+      }),
+    ).toMatchObject({
+      modelId: flaggedSoko.model,
+      modelReason: "default",
+    });
+    expect(
+      await startWith(flaggedSoko, {
+        chat: { askedByBot: true, chainDepth: 1 },
+      }),
+    ).toMatchObject({
+      modelId: flaggedSoko.model,
+      modelReason: "default",
+    });
+    expect(
+      await startWith(flaggedSoko, {
+        source: "SCHEDULE",
+      }),
+    ).toMatchObject({
+      modelId: flaggedSoko.model,
+      modelReason: "default",
+    });
   });
 
   it("reserves a meeting brief without adding the CMO profile's tools", async () => {
