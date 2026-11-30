@@ -63,6 +63,27 @@ const ideas = keywordGroups([
   idea(UNKNOWN),
 ]).ideas;
 
+/** A workspace whose audit found article ideas. */
+function withArticleIdeas() {
+  const data = seoTestWorkspace();
+  data.strategy = {
+    ...seoTestStrategy(),
+    articleIdeas: [
+      {
+        topic: "how long should a macbook battery last",
+        feature: "Cycle count",
+        keyword: null,
+        demand: null,
+        reach: "open",
+        position: null,
+        note: null,
+        suggestions: null,
+      },
+    ],
+  };
+  return data;
+}
+
 const RESTORE = "Restore recommended order";
 const NO_ESTIMATES =
   "No idea with a high chance to convert and low competition has a click estimate yet.";
@@ -135,33 +156,45 @@ describe("SEO keyword idea sorting", () => {
         <SeoKeywordIdeas
           ideas={matches}
           comparisonIdeas={[...matches, ...outside]}
-          model={model}
+          model={{ ...model, data: withArticleIdeas() }}
+          onArticleIdeas={vi.fn()}
         />
       </NextIntlClientProvider>,
     );
     expect(screen.getByText(NO_ESTIMATES)).toBeVisible();
     expect(screen.queryByText(/room to gain/)).toBeNull();
+    // The audit has a recommended idea: the topic is not difficult, and the article ideas stay out of the way.
+    expect(screen.queryByText("Difficult topic")).toBeNull();
+    expect(
+      screen.queryByRole("button", { name: "Show the article ideas" }),
+    ).toBeNull();
   });
+
+  it.each([
+    ["no", 0],
+    ["a small", 2],
+  ])(
+    "names too few clicks when an easy, high-fit idea has %s measured gain",
+    (_, extra) => {
+      renderIdeas(
+        keywordGroups([
+          idea(CYCLES, { conversion: "high", difficulty: 0 }),
+          idea(APP, {
+            conversion: "high",
+            difficulty: 4,
+            clicks: clicks(extra),
+          }),
+        ]).ideas,
+      );
+      expect(screen.getByText(/room to gain/)).toBeVisible();
+      expect(screen.queryByText(NO_ESTIMATES)).toBeNull();
+    },
+  );
 
   it("gives the article ideas link in the app language when estimates are missing", async () => {
     const user = userEvent.setup();
     const onArticleIdeas = vi.fn();
-    const data = seoTestWorkspace();
-    data.strategy = {
-      ...seoTestStrategy(),
-      articleIdeas: [
-        {
-          topic: "how long should a macbook battery last",
-          feature: "Cycle count",
-          keyword: null,
-          demand: null,
-          reach: "open",
-          position: null,
-          note: null,
-          suggestions: null,
-        },
-      ],
-    };
+    const data = withArticleIdeas();
     render(
       <NextIntlClientProvider locale="de" messages={deMessages} timeZone="UTC">
         <SeoResultMessagesProvider messages={messages.App.Seo}>

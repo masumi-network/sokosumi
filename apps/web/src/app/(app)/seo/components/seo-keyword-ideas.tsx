@@ -136,6 +136,16 @@ export function SeoKeywordIdeas({
   // recommended ideas). Most ideas without an estimate is no difficult topic: the sentence says so, and the filter
   // lists them.
   const cause = priorityCount ? null : shortlistCause(assessments);
+  // The label and the way to article ideas speak for the whole audit: a search can hide its recommended idea.
+  const audit = priorityCount
+    ? null
+    : shortlistCause(assessKeywordIdeas(comparisonIdeas));
+  const difficult = Boolean(
+    cause &&
+      cause !== "needsAssessment" &&
+      audit &&
+      audit !== "needsAssessment",
+  );
   // Too few clicks rests on the ideas that pass fit and competition: none of them has a click estimate.
   const unmeasured =
     cause === "demand" &&
@@ -224,7 +234,7 @@ export function SeoKeywordIdeas({
       description={
         <>
           {/* The label of an empty shortlist, so it reads at a glance; the sentence gives the reason. */}
-          {cause && cause !== "needsAssessment" ? (
+          {difficult ? (
             <>
               <Badge variant="outline" className="align-text-bottom">
                 {result("keywords.shortlist.badge")}
@@ -233,8 +243,7 @@ export function SeoKeywordIdeas({
           ) : null}
           {seoShortlistSentence(result, priorityCount, cause, unmeasured)}
           {/* A difficult topic sent the audit to look for article topics: the way to them. */}
-          {cause &&
-          cause !== "needsAssessment" &&
+          {difficult &&
           onArticleIdeas &&
           model.data.strategy?.articleIdeas?.length ? (
             <>
