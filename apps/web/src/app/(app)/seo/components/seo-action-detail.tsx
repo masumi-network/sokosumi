@@ -2,7 +2,7 @@
 
 import type { ProjectSeoAction } from "@sokosumi/core-client";
 import { SearchCheck } from "lucide-react";
-import { useFormatter, useTranslations } from "next-intl";
+import { useFormatter, useLocale, useTranslations } from "next-intl";
 import type { ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { DialogTitle } from "@/components/ui/dialog";
@@ -16,6 +16,7 @@ import { SeoDismissalReason } from "./seo-dismissal-reason";
 import { seoFollowUpText } from "./seo-followup-review";
 import { SeoFindingList } from "./seo-overview";
 import { type SeoIssueSeverity, seoOverviewModel } from "./seo-overview-model";
+import { seoActionPlanPriority } from "./seo-report-plan-model";
 import {
   SEO_SEVERITY_MARK_CLASS,
   SeoFoldSummary,
@@ -29,8 +30,8 @@ import { useSeoActionCheck } from "./use-seo-action-check";
 import type { SeoWorkspaceModel } from "./use-seo-workspace";
 
 /**
- * The tint of the impact chip and the found line follows the impact: the orange of an issue, the grey of a minor
- * one or a suggestion, as the dot of the impact label.
+ * The tint of the severity chip and the found line follows the severity: the orange of an issue, the grey of a minor
+ * one or a suggestion, as the dot of the severity label.
  */
 const TINT: Record<SeoIssueSeverity | "none", { fill: string; edge: string }> =
   {
@@ -55,6 +56,7 @@ export function SeoActionDetail({
   severity: SeoIssueSeverity | null;
 }) {
   const t = useTranslations("App.Seo");
+  const locale = useLocale();
   const format = useFormatter();
   const report = useSeoResultTranslations("App.Seo");
   const finding = useSeoActionFinding(action, model);
@@ -86,6 +88,8 @@ export function SeoActionDetail({
   const effort = `${report("actions.effort")}: ${report(`priority.${action.effort}`)}`;
   // Dismissed is a reader's decision, not a state a check confirmed: it says so apart from the status chips.
   const dismissed = action.dismissed === true;
+  // The plan's own rating of the step this action belongs to. A dismissed action is no step of the plan any more.
+  const priority = dismissed ? null : seoActionPlanPriority(model.data, action);
   return (
     <>
       {/* The top padding keeps the close button clear of the title. */}
@@ -128,21 +132,30 @@ export function SeoActionDetail({
             ],
           ]}
         />
-        {/* The impact, the state and the effort describe the action; they stand under its page, not over its title. */}
+        {/* The severity of the issue, the plan's rating of its step, the state and the effort describe the action;
+            they stand under its page, not over its title. */}
         <div lang="en" className="flex flex-wrap items-center gap-1.5">
           {severity ? (
             <Chip
-              title={report(`severityHint.${severity}`)}
               className={tint.fill}
               mark={SEO_SEVERITY_MARK_CLASS[severity]}
             >
-              {report(`severity.${severity}`)}
+              {report("issueSeverity.label")}:{" "}
+              {report(`issueSeverity.${severity}`)}
             </Chip>
           ) : (
             <Chip className="text-muted-foreground border">
               {report(`actions.kind.${action.kind}`)}
             </Chip>
           )}
+          {priority ? (
+            <Chip className="text-muted-foreground border">
+              <span lang={locale}>
+                {t("planMessage.priorityName")}:{" "}
+                {t(`planMessage.priority.${priority}`)}
+              </span>
+            </Chip>
+          ) : null}
           {action.status !== "recommended" &&
           action.status !== "needs_review" ? (
             <Chip className="text-muted-foreground border">
@@ -169,9 +182,7 @@ export function SeoActionDetail({
             </Chip>
           ) : null}
           {action.effort !== "unknown" && (
-            <Chip className="bg-muted text-muted-foreground" title={effort}>
-              {effort}
-            </Chip>
+            <Chip className="bg-muted text-muted-foreground">{effort}</Chip>
           )}
           {dismissed && (
             <Chip className="text-muted-foreground border border-dashed">
@@ -179,6 +190,17 @@ export function SeoActionDetail({
             </Chip>
           )}
         </div>
+        {/* What each level means, in words: a touch and a keyboard cannot hover a caption for its hint. */}
+        {severity || priority ? (
+          <div className="text-muted-foreground space-y-0.5 text-xs">
+            {severity ? (
+              <p lang="en">{report(`severityHint.${severity}`)}</p>
+            ) : null}
+            {priority ? (
+              <p lang={locale}>{t(`planMessage.priorityHint.${priority}`)}</p>
+            ) : null}
+          </div>
+        ) : null}
         {/* The words keep a dismissed action from reading as verified: the check still finds the issue. */}
         {dismissed && action.status !== "verified" && (
           <p className="text-muted-foreground text-xs">

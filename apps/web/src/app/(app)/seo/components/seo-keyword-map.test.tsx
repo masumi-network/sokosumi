@@ -830,3 +830,41 @@ it("marks the recommended keyword itself and keeps group counts out of table row
   expect(within(keyword).getByText("Recommended")).toBeVisible();
   expect(screen.getAllByRole("row")).toHaveLength(2);
 });
+
+it("says in the popover whether an idea is recommended, and how ideas qualify", async () => {
+  const user = userEvent.setup();
+  renderMap([
+    row({
+      keyword: "mac app battery health",
+      source: "opportunity",
+      volume: 110,
+      difficulty: 4,
+      conversion: "high",
+      clicks: { now: 0, top10: 6, top3: 21, top1: 42 },
+    }),
+    // Easier and more searched, but its fit was never assessed: the reader must see why it is not recommended.
+    row({
+      keyword: "battery cycle count on macbook",
+      source: "gap",
+      volume: 480,
+      difficulty: 0,
+      clicks: { now: 0, top10: 4, top3: 29, top1: 60 },
+    }),
+  ]);
+  const map = screen.getByRole("group", { name: "Keyword opportunities" });
+  const seen = new Map<string, HTMLElement>();
+  for (let step = 1; step <= 2; step++) {
+    map.focus();
+    await user.keyboard(`${"{ArrowRight}".repeat(step)}{Enter}`);
+    const popover = await screen.findByTestId("seo-keyword-popover");
+    seen.set(within(popover).getByRole("heading").textContent!, popover);
+    expect(within(popover).getByText("How recommendations work")).toBeVisible();
+    if (step === 1) await user.keyboard("{Escape}");
+  }
+  const recommended = seen.get("mac app battery health")!;
+  const other = seen.get("battery cycle count on macbook")!;
+  expect(recommended).toHaveTextContent("Recommended");
+  expect(recommended).toHaveTextContent("Why this idea is recommended");
+  expect(other).toHaveTextContent("Why this idea is not recommended");
+  expect(other).toHaveTextContent("Product fit unassessed");
+});

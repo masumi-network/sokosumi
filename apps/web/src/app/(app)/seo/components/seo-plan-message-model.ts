@@ -8,7 +8,8 @@ import {
 } from "./seo-overview-model";
 import {
   type SeoReviewTarget,
-  seoReviewKey,
+  seoActionFindingsDismissed,
+  seoReviewDismissals,
   seoReviewTargetId,
 } from "./seo-review-dismissals";
 
@@ -48,15 +49,20 @@ export function seoPlanMessage(
 ) {
   const plan = report?.auditPlan;
   if (!report || !plan?.summary || !plan.steps?.length) return null;
-  const dismissed = new Set(
-    (workspace.reviewDismissals ?? []).map(seoReviewKey),
-  );
+  const dismissed = seoReviewDismissals(workspace);
   const byId = new Map(
     workspace.actions
       .filter((action) => action.observationId === report.id)
       .map((action) => [action.id, action]),
   );
+  // Every finding the fix is for was dismissed by the owner, also one carried from an earlier check with the same
+  // evidence: it is no recommendation, whatever the plan's writer proposed. A fix with an open finding stays, and
+  // so does one with a Task: its work is progress, not a recommendation.
+  const settled = (action: ProjectSeoAction) =>
+    seoActionFindingsDismissed(action, dismissed);
   const linked = new Set<ProjectSeoAction>();
+  // Steps that stand only on such fixes. They leave the plan with their findings, and come back on their Restore.
+  const settledSteps = new Set<number>();
   const steps = plan.steps.map((step, index): SeoPlanMessageStep => {
     // Linked fixes can be verified before the requested measurement has taken place.
     const backing = (
@@ -69,7 +75,9 @@ export function seoPlanMessage(
       return [action];
     });
     // A dismissed action is no recommendation: its step stays as text, as for an action a later check replaced.
-    const actions = backing.filter((action) => action.dismissed !== true);
+    const actions = backing.filter(
+      (action) => action.dismissed !== true && !settled(action),
+    );
     const single =
       step.kind !== "measure" && backing.length === 1 ? backing[0] : null;
     const planTarget = seoPlanStepTarget(report, index);
@@ -78,8 +86,10 @@ export function seoPlanMessage(
       : { kind: "plan_step", target: planTarget };
     const stepDismissed = single
       ? single.dismissed === true
-      : dismissed.has(seoReviewKey(planTarget));
+      : dismissed.has(planTarget);
     if (!stepDismissed) for (const action of backing) linked.add(action);
+    if (!stepDismissed && backing.length && backing.every(settled))
+      settledSteps.add(index);
     const severities = new Set(actions.map(severity));
     return {
       ...step,
@@ -105,18 +115,50 @@ export function seoPlanMessage(
         action.observationId === report.id &&
         WAITING.has(action.status) &&
         action.dismissed !== true &&
+        !settled(action) &&
         !linked.has(action),
     )
     .map((action) => ({ action, severity: severity(action) }))
     .toSorted(
       (a, b) => actionSeverityRank(b.severity) - actionSeverityRank(a.severity),
     );
+  const visibleSteps = steps.filter(
+    (step) => !step.dismissed && !settledSteps.has(step.index),
+  );
+  // The writer explained the original first move. If its findings are dismissed, lead with the next active step's evidence.
+  const leadSettled = settledSteps.has(0);
   return {
-    summary: plan.summary,
-    strategy: plan.strategy,
-    steps: steps.filter((step) => !step.dismissed),
+    summary: leadSettled ? (visibleSteps[0]?.why ?? "") : plan.summary,
+    strategy: leadSettled ? undefined : plan.strategy,
+    ...seoPlanReasoning(leadSettled ? {} : plan),
+    steps: visibleSteps,
     dismissedSteps: steps.filter((step) => step.dismissed),
     remaining,
+  };
+}
+
+/**
+ * The worker's reasoning beyond its summary and strategy: the option it weighed and turned down, and what to
+ * look at again later. A blank text, or one the summary or strategy already says, is left out.
+ */
+export function seoPlanReasoning(
+  plan: Pick<
+    NonNullable<Report["auditPlan"]>,
+    "summary" | "strategy" | "alternative" | "revisit"
+  >,
+) {
+  const said = new Set([plan.summary?.trim(), plan.strategy?.trim()]);
+  const own = (text: string | undefined) => {
+    const trimmed = text?.trim();
+    return trimmed && !said.has(trimmed) ? trimmed : undefined;
+  };
+  const option = plan.alternative?.option.trim();
+  const whyNot = plan.alternative?.whyNot.trim();
+  return {
+    alternative: option
+      ? { option, whyNot: whyNot && whyNot !== option ? whyNot : "" }
+      : undefined,
+    revisit: own(plan.revisit),
   };
 }
 

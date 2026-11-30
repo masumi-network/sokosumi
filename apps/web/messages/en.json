@@ -13758,6 +13758,14 @@
         "keyword": "Keyword",
         "market": "Market",
         "volume": "Searches a month",
+        "sort": {
+          "reset": "Restore recommended order",
+          "recommended": "Recommended order",
+          "az": "{column}, alphabetical order",
+          "za": "{column}, reverse alphabetical order",
+          "easiest": "{column}, easiest first",
+          "hardest": "{column}, hardest first"
+        },
         "volumeUnit": "{count, plural, one {search a month} other {searches a month}}",
         "position": "Position",
         "priority": "Priority",
@@ -13987,21 +13995,37 @@
         "shortlist": {
           "label": "Recommended",
           "chartKey": "Recommended · estimated extra clicks at position 10",
-          "summary": "{count, plural, one {# idea is recommended} other {# ideas are recommended}} for a high chance to convert, low competition and potential extra clicks.",
-          "none": "No ideas meet all three criteria: a high chance to convert, low competition and potential extra clicks.",
+          "summary": "{count, plural, one {# idea is recommended} other {# ideas are recommended}}. Recommended ideas appear first by default. Within each group, ideas with more estimated extra clicks at #10 come first.",
+          "none": "These ideas are ordered by estimated extra clicks at #10 by default.",
+          "noEstimates": "These ideas have no click estimates.",
           "gain": "Est. gain at #10",
           "clicks": "{count, plural, =0 {0 clicks/mo} one {+# click/mo} other {+# clicks/mo}}",
           "lift": "{percent} more monthly clicks than the current estimate.",
-          "priority": "High chance to convert and low difficulty. The middle gain for ideas in this market is {median, number} extra clicks/month.",
-          "fitUnknown": "Chance to convert has not been assessed.",
+          "priority": "High chance to convert and low difficulty. Reaching #10 could bring {count, plural, one {# extra click} other {# extra clicks}} a month.",
+          "fitUnknown": "Product fit unassessed. The audit has not checked whether someone making this search is likely to take action on this page.",
           "medium": "The chance to convert is medium.",
           "low": "The chance to convert is low.",
           "difficultyUnknown": "Difficulty has not been measured.",
           "competition": "Competition is too high for a recommendation.",
           "gainUnknown": "There is no click estimate for position 10.",
           "noGain": "Reaching position 10 would add no estimated clicks.",
-          "smallerGain": "This gain is below the middle estimate of {median, number} extra clicks/month in this market.",
-          "smallerLift": "The percentage gain is below the median for ideas with a click baseline in this market."
+          "smallerGain": "Reaching position 10 would add fewer clicks than is usual in this market.",
+          "smallerLift": "The gain at position 10 is a smaller share of today's clicks than is usual in this market.",
+          "gainCondition": "Estimated gains assume the page reaches the position shown.",
+          "help": {
+            "title": "How recommendations work",
+            "criteria": "The audit recommends an idea when it meets these conditions.",
+            "fit": "The audit rates a searcher as likely to take the action this page asks for.",
+            "difficulty": "The measured difficulty is below {limit} out of 100.",
+            "gain": "The estimated extra clicks a month at position 10 are above 0 and at least the market median.",
+            "lift": "If current estimated clicks are above zero, the percentage increase must also reach the market median.",
+            "medians": "The median is the middle estimate among ideas with data for the same country and language. Filtering this list keeps that benchmark.",
+            "order": "Within each group, ties on extra clicks go to the larger percentage increase, then to the original audit order. Select a column heading, or use Sort by on your phone."
+          },
+          "why": {
+            "recommended": "Why this idea is recommended",
+            "notRecommended": "Why this idea is not recommended"
+          }
         }
       },
       "competitors": {
@@ -14137,6 +14161,8 @@
         "filter": {
           "label": "Filter actions",
           "all": "All",
+          "high": "Serious issues",
+          "low": "Other fixes",
           "suggestions": "Suggestions"
         },
         "alternative": "Alternative",
@@ -14569,9 +14595,15 @@
         "minor": "Low impact"
       },
       "severityHint": {
-        "critical": "The page cannot appear in search results.",
-        "major": "A Google ranking rule is not met, or the page loses a search feature.",
-        "minor": "A rule for the look of the search result or for user experience is not met."
+        "critical": "The check\u2019s highest rating of a rule the page fails. Its effect on search is not measured.",
+        "major": "The check\u2019s middle rating of a rule the page fails. Its effect on search is not measured.",
+        "minor": "The check\u2019s lowest rating of a rule the page fails. Its effect on search is not measured."
+      },
+      "issueSeverity": {
+        "label": "Issue severity",
+        "critical": "Critical",
+        "major": "High",
+        "minor": "Low"
       },
       "priority": {
         "low": "Low",
@@ -14864,6 +14896,9 @@
         "pdfMissing": "No PDF for this check",
         "reasoning": "Reasoning",
         "direction": "Direction:",
+        "alternative": "Alternative considered:",
+        "whyNot": "Why not:",
+        "revisit": "Revisit:",
         "steps": "Steps of the plan",
         "order": "Why at this position:",
         "ideas": "Ideas to try",
@@ -14881,11 +14916,12 @@
         },
         "moreSteps": "{count, plural, one {# more step} other {# more steps}}",
         "moreStepsLabel": "More steps of the plan",
+        "priorityName": "Plan priority",
         "priority": {
-          "high": "High priority",
-          "medium": "Medium priority",
-          "low": "Low priority",
-          "uncertain": "Priority uncertain"
+          "high": "High",
+          "medium": "Medium",
+          "low": "Low",
+          "uncertain": "Uncertain"
         },
         "priorityHint": {
           "high": "Do this before the other steps.",

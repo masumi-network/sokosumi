@@ -87,6 +87,24 @@ function observation(
 }
 
 describe("SEO overview relevance", () => {
+  it("stops recommending a waiting fix while its only finding is dismissed and leaves a path to restore it", () => {
+    const workspace = seoTestWorkspace();
+    const fix = action("fix", ["one"]);
+    workspace.actions = [fix];
+    workspace.findings = [finding("one", "minor")];
+    workspace.reviewDismissals = [
+      { kind: "finding", observationId: fix.observationId, targetId: "one" },
+    ];
+    const hidden = seoOverviewModel(workspace);
+    expect(hidden.actions).toEqual([]);
+    expect(hidden.recommendedActions).toEqual([]);
+    expect(hidden.unplanned.map((row) => row.id)).toEqual(["one"]);
+    expect(
+      seoOverviewModel({ ...workspace, reviewDismissals: [] })
+        .recommendedActions,
+    ).toEqual([fix]);
+  });
+
   it("treats requested module failures as incomplete without counting unrequested modules as skipped rules", () => {
     const workspace = seoTestWorkspace();
     workspace.observations = [observation(12)];

@@ -119,6 +119,8 @@ export const seoObservationSchema = z
     auditPlan: seoAuditPlanSchema.optional(),
     /** Present only when the visible plan came from a Task file the viewer can read. */
     auditPlanAudience: z.literal("task").optional(),
+    /** Whether the audit chat audience can read this Task plan. */
+    auditPlanChatAvailable: z.boolean().optional(),
     checklistBreakdown: seoChecklistBreakdown.optional(),
     pageSpeed: seoPageSpeed.optional(),
     pageSpeedRecoveryFileId: seoIdSchema.optional(),

@@ -7,6 +7,7 @@ import {
   seoPlanExcerpt,
   seoPlanLead,
   seoPlanMessage,
+  seoPlanReasoning,
 } from "./seo-plan-message-model";
 import { seoTestObservation, seoTestWorkspace } from "./seo-test-fixture";
 
@@ -425,4 +426,123 @@ it("leads with the evidence and the direction, one sentence each, and keeps the 
     summaryRest: "",
     directionRest: "Three.",
   });
+});
+
+it("keeps the alternative and the revisit note of the plan, and drops a blank or repeated one", () => {
+  const alternative = { option: "Rewrite the template", whyNot: "Too wide." };
+  const message = seoPlanMessage(
+    { actions: [] },
+    report({ alternative, revisit: "Look again next month." }),
+    none,
+  );
+  expect(message?.alternative).toEqual(alternative);
+  expect(message?.revisit).toBe("Look again next month.");
+  expect(seoPlanMessage({ actions: [] }, report(), none)).toMatchObject({
+    alternative: undefined,
+    revisit: undefined,
+  });
+  expect(
+    seoPlanReasoning({
+      summary: "Same words.",
+      revisit: " Same words. ",
+      alternative: { option: "  ", whyNot: "Too wide." },
+    }),
+  ).toEqual({ alternative: undefined, revisit: undefined });
+  expect(
+    seoPlanReasoning({ alternative: { option: "Option", whyNot: " " } })
+      .alternative,
+  ).toEqual({ option: "Option", whyNot: "" });
+});
+
+it("promotes no fix whose only findings the owner dismissed, also when the writer proposes it, and keeps one with other open findings", () => {
+  const observationId = seoTestObservation(data).id;
+  const favicon = `${observationId}:sn-19`;
+  const price = `${observationId}:o-06`;
+  const reason = "The favicon is set by the shop platform";
+  // The owner dismissed the favicon finding. A dismissal carried from an earlier check reads the same.
+  const reviewDismissals = [
+    { kind: "finding" as const, observationId, targetId: favicon, reason },
+  ];
+  const fix = action("fav", { findingIds: [favicon] });
+  const both = action("both", { findingIds: [favicon, price] });
+  const priced = action("price", { findingIds: [price] });
+  // A contrary draft: the writer still names the favicon fix, alone and next to an open one.
+  const plan = report({
+    strategy: "Fix the favicon first.",
+    steps: [
+      step({ action: "Add a favicon", actionIds: ["fav"] }),
+      step({
+        action: "Fix the head",
+        why: "The offer markup still needs a price.",
+        actionIds: ["fav", "price"],
+      }),
+      step({ action: "Fix the head and price", actionIds: ["both"] }),
+      step({ action: "Recheck", kind: "measure" }),
+    ],
+  });
+  // A fix no step names waits in the fold of the rest only while its finding is open.
+  const actions = [
+    fix,
+    both,
+    priced,
+    action("orphan", { findingIds: [favicon] }),
+  ];
+  const message = seoPlanMessage({ actions, reviewDismissals }, plan, none);
+  expect(
+    message?.steps.map((row) => [row.action, row.actions.map((a) => a.id)]),
+  ).toEqual([
+    ["Fix the head", ["price"]],
+    ["Fix the head and price", ["both"]],
+    ["Recheck", []],
+  ]);
+  expect(message?.summary).toBe("The offer markup still needs a price.");
+  expect(message?.strategy).toBeUndefined();
+  expect(seoPlanMessage({ actions }, plan, none)?.strategy).toBe(
+    "Fix the favicon first.",
+  );
+  // The step left the plan with its finding: the finding's Restore brings both back, so the plan offers none.
+  expect(message?.dismissedSteps).toEqual([]);
+  expect(message?.remaining).toEqual([]);
+  expect(JSON.stringify(message)).not.toContain(reason);
+  // A Task plan for the same report follows the same dismissal.
+  const task = {
+    ...plan,
+    auditPlanAudience: "task" as const,
+    sourceTaskId: "task_audit",
+  };
+  expect(
+    seoPlanMessage({ actions, reviewDismissals }, task, none)?.steps.map(
+      (row) => row.action,
+    ),
+  ).toEqual(["Fix the head", "Fix the head and price", "Recheck"]);
+  // Restored, or never dismissed (changed evidence carries no dismissal): the fix is a step again.
+  const restored = seoPlanMessage({ actions }, plan, none);
+  expect(restored?.steps[0]).toMatchObject({
+    action: "Add a favicon",
+    actions: [fix],
+  });
+  expect(restored?.remaining.map((row) => row.action.id)).toEqual(["orphan"]);
+  // A fix with a Task stays on its step: the plan shows the work in progress.
+  const started = {
+    ...fix,
+    status: "task_created" as const,
+    taskId: "task_fix",
+  };
+  expect(
+    seoPlanMessage({ actions: [started], reviewDismissals }, plan, none)
+      ?.steps[0],
+  ).toMatchObject({ action: "Add a favicon", state: "started" });
+  // A dismissal of another check's finding names another row.
+  expect(
+    seoPlanMessage(
+      {
+        actions,
+        reviewDismissals: [
+          { ...reviewDismissals[0], observationId: "another-report" },
+        ],
+      },
+      plan,
+      none,
+    )?.steps[0].action,
+  ).toBe("Add a favicon");
 });

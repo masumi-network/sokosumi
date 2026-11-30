@@ -68,6 +68,24 @@ export function seoReviewDismissals(
 
 export type SeoReviewDismissals = ReturnType<typeof seoReviewDismissals>;
 
+/** A waiting action is settled only when every finding that supports it was dismissed on its report. */
+export function seoActionFindingsDismissed(
+  action: ProjectSeoWorkspace["actions"][number],
+  reviews: SeoReviewDismissals,
+) {
+  return (
+    (action.status === "recommended" || action.status === "needs_review") &&
+    action.findingIds.length > 0 &&
+    action.findingIds.every((targetId) =>
+      reviews.has({
+        kind: "finding",
+        observationId: action.observationId,
+        targetId,
+      }),
+    )
+  );
+}
+
 /** One reason per finding row: a row of two devices is dismissed together, and the first note given stands for it. */
 export function seoFindingDismissalReason(
   dismissals: SeoReviewDismissals,
