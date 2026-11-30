@@ -13612,6 +13612,7 @@ describe.runIf(enabled)("an owner's chat change on the running month", () => {
         text: string;
         clipped?: boolean;
       }>,
+      previousAssistantReply?: string,
     ): Promise<boolean> => {
       const wCase = await seed();
       const bot = await prisma.sokoBot.create({
@@ -13687,6 +13688,7 @@ describe.runIf(enabled)("an owner's chat change on the running month", () => {
         },
         ownerAuthorization: {
           ownerMessage,
+          ...(previousAssistantReply ? { previousAssistantReply } : {}),
           sourceExcerpts: excerpts.excerpts,
           verify: (v) => ownerChatAuthorizesCandidate(v, positiveStub as never),
         },
@@ -13756,6 +13758,144 @@ describe.runIf(enabled)("an owner's chat change on the running month", () => {
           {
             web: true,
             target: "https://catalog.example/prices?sku=AbC123",
+            text: "Wholesale price: $71.",
+          },
+        ],
+      ),
+    ).toBe(true);
+
+    // 6. Named-source arithmetic beats stale chat/owner historical figures,
+    //    direct numeric discount directives require the calculated result, and
+    //    URL normalization preserves trailing slashes and repeated query order.
+    const namedDiscount =
+      "Apply a 10% discount to the wholesale price in tiers.pdf.";
+    const citedSheet = [
+      { target: "tiers.pdf", text: "Wholesale price: $100." },
+    ];
+    expect(
+      await runCase(
+        namedDiscount,
+        "Wholesale price: $26.10.",
+        citedSheet,
+        "Last month’s wholesale caption used $29.",
+      ),
+    ).toBe(false);
+    expect(
+      await runCase(
+        namedDiscount,
+        "Wholesale price: $90.",
+        citedSheet,
+        "Last month’s wholesale caption used $29.",
+      ),
+    ).toBe(true);
+    expect(
+      await runCase(
+        `Last month we charged $29. ${namedDiscount}`,
+        "Wholesale price: $26.10.",
+        citedSheet,
+      ),
+    ).toBe(false);
+    expect(
+      await runCase(
+        "Take 10% off $100 and use the final amount in the post.",
+        "Weekend price: $100.",
+        [],
+      ),
+    ).toBe(false);
+    expect(
+      await runCase(
+        "Take 10% off $100 and use the final amount in the post.",
+        "Weekend price: $90.",
+        [],
+      ),
+    ).toBe(true);
+    expect(
+      await runCase(
+        "Use the wholesale price from https://catalog.example/prices/.",
+        "Wholesale price: $71.",
+        [
+          {
+            web: true,
+            target: "https://catalog.example/prices",
+            text: "Wholesale price: $71.",
+          },
+        ],
+      ),
+    ).toBe(false);
+    expect(
+      await runCase(
+        "Use the wholesale price from https://catalog.example/prices/.",
+        "Wholesale price: $71.",
+        [
+          {
+            web: true,
+            target: "https://catalog.example/prices/",
+            text: "Wholesale price: $71.",
+            clipped: true,
+          },
+          {
+            web: true,
+            target: "https://catalog.example/prices",
+            text: "Wholesale price: $71.",
+            clipped: false,
+          },
+        ],
+      ),
+    ).toBe(false);
+    expect(
+      await runCase(
+        "Use the wholesale price from https://catalog.example/prices/.",
+        "Wholesale price: $71.",
+        [
+          {
+            web: true,
+            target: "https://catalog.example/prices/",
+            text: "Wholesale price: $71.",
+          },
+        ],
+      ),
+    ).toBe(true);
+    expect(
+      await runCase(
+        "Use the wholesale price from https://catalog.example/item?sku=RED&sku=BLUE.",
+        "Wholesale price: $71.",
+        [
+          {
+            web: true,
+            target: "https://catalog.example/item?sku=BLUE&sku=RED",
+            text: "Wholesale price: $71.",
+          },
+        ],
+      ),
+    ).toBe(false);
+    expect(
+      await runCase(
+        "Use the wholesale price from https://catalog.example/item?sku=RED&sku=BLUE.",
+        "Wholesale price: $71.",
+        [
+          {
+            web: true,
+            target: "https://catalog.example/item?sku=RED&sku=BLUE",
+            text: "Wholesale price: $71.",
+            clipped: true,
+          },
+          {
+            web: true,
+            target: "https://catalog.example/item?sku=BLUE&sku=RED",
+            text: "Wholesale price: $71.",
+            clipped: false,
+          },
+        ],
+      ),
+    ).toBe(false);
+    expect(
+      await runCase(
+        "Use the wholesale price from https://catalog.example/item?sku=RED&sku=BLUE.",
+        "Wholesale price: $71.",
+        [
+          {
+            web: true,
+            target: "https://catalog.example/item?sku=RED&sku=BLUE",
             text: "Wholesale price: $71.",
           },
         ],

@@ -1990,8 +1990,25 @@ function extractOwnerTransformSpec(input: {
 const VERBATIM_QUOTE_CUE_RE =
   /\b(?:say(?:s|ing)?\s+exactly|exact\s+(?:text|copy|words|wording|caption|line)|verbatim|word\s+for\s+word)\b/i;
 
-const EXPLICIT_PRICE_CALC_REQUEST_RE =
-  /(?:\bapply\s+(?:a\s+|an\s+|the\s+)?(?:\d[\d,]*(?:\.\d+)?\s*(?:%|percent\b)|[$€£¥]\s*\d[\d,]*(?:\.\d+)?|\d[\d,]*(?:\.\d+)?\s*(?:usd|eur|gbp|chf|cad|aud|jpy|dollars?|euros?|pounds?|cents?))\s*(?:discount|markdown|reduction|markup|surcharge|increase|off)\b|\b(?:discount|reduce|cut|lower|drop|deduct|subtract|mark\s+down|increase|raise|mark\s+up|hike|bump\s+up)\s+(?:the\s+|our\s+|its\s+|their\s+|all\s+)?(?:[\w$-]+\s+){0,4}(?:price|pricing|rate|fee|cost|tier|plan|wholesale|retail|amount)\b|\b(?:discount(?:ed)?|reduce(?:d)?|cut|lower(?:ed)?|drop(?:ped)?|mark(?:ed)?\s+(?:down|up)|increase(?:d)?|raise(?:d)?|hike(?:d)?|bump(?:ed)?\s+up)\b[^.!?\n]*\bby\s+(?:\d[\d,]*(?:\.\d+)?\s*(?:%|percent\b)|[$€£¥]\s*\d|\d[\d,]*(?:\.\d+)?\s*(?:usd|eur|gbp|dollars?|euros?|pounds?|cents?))|\b(?:set|update|change|calculate|compute)\s+(?:the\s+|our\s+)?(?:[\w-]+\s+){0,3}(?:price|pricing|rate|fee|cost|wholesale|retail)\s+to\s+(?:\d[\d,]*(?:\.\d+)?\s*(?:%|percent\b)\s+off|[$€£¥]\s*\d[\d,]*(?:\.\d+)?\s+off|half|double|triple)\b|\btake\s+(?:\d[\d,]*(?:\.\d+)?\s*(?:%|percent\b)|[$€£¥]\s*\d[\d,]*(?:\.\d+)?)\s+off\s+(?:the\s+|our\s+)?(?:[\w$-]+\s+){0,3}(?:price|pricing|rate|fee|cost|wholesale|retail)\b|\b(?:double|halve|triple)\s+(?:the\s+|our\s+|its\s+)?(?:[\w$-]+\s+){0,3}(?:price|pricing|rate|fee|cost|tier|plan|wholesale|retail|amount)\b)/i;
+const DIRECT_CURRENCY_OPERAND_SRC =
+  "(?:[$€£¥]\\s*\\d[\\d,]*(?:\\.\\d+)?|\\d[\\d,]*(?:\\.\\d+)?\\s*(?:usd|eur|gbp|chf|cad|aud|jpy|dollars?|euros?|pounds?|cents?)\\b)";
+const PCT_OR_CURRENCY_OPERAND_SRC =
+  "(?:\\d[\\d,]*(?:\\.\\d+)?\\s*(?:%|percent\\b)|[$€£¥]\\s*\\d[\\d,]*(?:\\.\\d+)?|\\d[\\d,]*(?:\\.\\d+)?\\s*(?:usd|eur|gbp|chf|cad|aud|jpy|dollars?|euros?|pounds?|cents?)\\b)";
+
+const EXPLICIT_PRICE_CALC_REQUEST_RE = new RegExp(
+  [
+    `\\bapply\\s+(?:a\\s+|an\\s+|the\\s+)?${PCT_OR_CURRENCY_OPERAND_SRC}\\s*(?:discount|markdown|reduction|markup|surcharge|increase|off)\\b`,
+    "\\b(?:discount|reduce|cut|lower|drop|deduct|subtract|mark\\s+down|increase|raise|mark\\s+up|hike|bump\\s+up)\\s+(?:the\\s+|our\\s+|its\\s+|their\\s+|all\\s+)?(?:[\\w$-]+\\s+){0,4}(?:price|pricing|rate|fee|cost|tier|plan|wholesale|retail|amount)\\b",
+    `\\b(?:discount(?:ed)?|reduce(?:d)?|cut|lower(?:ed)?|drop(?:ped)?|mark(?:ed)?\\s+(?:down|up)|increase(?:d)?|raise(?:d)?|hike(?:d)?|bump(?:ed)?\\s+up)\\b[^.!?\\n]*\\bby\\s+${PCT_OR_CURRENCY_OPERAND_SRC}`,
+    "\\b(?:set|update|change|calculate|compute)\\s+(?:the\\s+|our\\s+)?(?:[\\w-]+\\s+){0,3}(?:price|pricing|rate|fee|cost|wholesale|retail)\\s+to\\s+(?:\\d[\\d,]*(?:\\.\\d+)?\\s*(?:%|percent\\b)\\s+off|[$€£¥]\\s*\\d[\\d,]*(?:\\.\\d+)?\\s+off|half|double|triple)\\b",
+    `\\btake\\s+${PCT_OR_CURRENCY_OPERAND_SRC}\\s+off\\s+(?:${DIRECT_CURRENCY_OPERAND_SRC}|(?:the\\s+|our\\s+)?(?:[\\w$-]+\\s+){0,3}(?:price|pricing|rate|fee|cost|wholesale|retail|amount)\\b)`,
+    `\\b(?:deduct|subtract)\\s+${PCT_OR_CURRENCY_OPERAND_SRC}\\s+from\\s+(?:${DIRECT_CURRENCY_OPERAND_SRC}|(?:the\\s+|our\\s+|its\\s+)?(?:[\\w$-]+\\s+){0,3}(?:price|pricing|rate|fee|cost|wholesale|retail|amount)\\b)`,
+    `\\badd\\s+${PCT_OR_CURRENCY_OPERAND_SRC}\\s+to\\s+(?:${DIRECT_CURRENCY_OPERAND_SRC}|(?:the\\s+|our\\s+|its\\s+)?(?:[\\w$-]+\\s+){0,3}(?:price|pricing|rate|fee|cost|wholesale|retail|amount)\\b)`,
+    `\\b(?:double|halve|triple)\\s+(?:${DIRECT_CURRENCY_OPERAND_SRC}|(?:the\\s+|our\\s+|its\\s+)?(?:[\\w$-]+\\s+){0,3}(?:price|pricing|rate|fee|cost|tier|plan|wholesale|retail|amount)\\b)`,
+    "\\b(?:calculate|compute|use)\\s+(?:the\\s+)?(?:final|resulting|calculated|discounted|reduced|marked[\\s-]up|adjusted)\\s+(?:price|pricing|amount|total|rate|fee|cost)\\b",
+  ].join("|"),
+  "i",
+);
 
 function isDerivedCurrencyFigure(input: {
   token: string;
@@ -3690,15 +3707,15 @@ function normalizeSourceUrl(raw: string): NormalizedSourceUrl | null {
   if (!/^https?:\/\//i.test(trimmed)) return null;
   try {
     const url = new URL(trimmed);
-    // Lowercase ONLY scheme + host per RFC 3986; preserve exact case for
-    // pathname and query keys/values so `?sku=AbC123` never matches `?sku=abc123`.
+    // Lowercase ONLY scheme + host per RFC 3986; preserve exact case, trailing
+    // slashes, and repeated query-value order so `/prices` never matches
+    // `/prices/`, `?sku=AbC123` never matches `?sku=abc123`, and
+    // `?sku=RED&sku=BLUE` never matches `?sku=BLUE&sku=RED`.
     const origin = url.origin.toLowerCase();
     const hostname = url.hostname.toLowerCase();
-    const rawPath = url.pathname.replace(/\/+$/, "");
-    const pathname = rawPath || "/";
-    const sortedParams = [...url.searchParams.entries()].sort(
-      ([ka, va], [kb, vb]) =>
-        ka === kb ? (va < vb ? -1 : va > vb ? 1 : 0) : ka < kb ? -1 : 1,
+    const pathname = url.pathname || "/";
+    const sortedParams = [...url.searchParams.entries()].sort(([ka], [kb]) =>
+      ka < kb ? -1 : ka > kb ? 1 : 0,
     );
     const search =
       sortedParams.length > 0
@@ -4337,6 +4354,7 @@ export async function ownerChatAuthorizesCandidate(
   const directOwnerFigures = extractTypedFactualFigures(
     [ownerMessage, previousAssistantReply ?? ""].join("\n"),
   );
+  const scopedSourceFigures = extractTypedFactualFigures(scopedSourceText);
   const trustedFigures = extractTypedFactualFigures(
     [ownerMessage, previousAssistantReply ?? "", scopedSourceText].join("\n"),
   );
@@ -4345,7 +4363,11 @@ export async function ownerChatAuthorizesCandidate(
   const baseFigures = extractBaseFiguresFromSummary(input.candidateSummary);
   // When the owner explicitly selects an external source (e.g. "Apply a 10%
   // discount to the wholesale price in tiers.pdf"), bind arithmetic base
-  // operands strictly to that source rather than pooling stale caption prices.
+  // operands strictly to that scoped source rather than pooling stale caption
+  // prices or stale conversation figures from ownerMessage / previousAssistantReply.
+  const arithmeticTrustedFigures = ownerReferencedExternal
+    ? scopedSourceFigures
+    : trustedFigures;
   const arithmeticBaseFigures = ownerReferencedExternal
     ? new Set<string>()
     : baseFigures;
@@ -4354,14 +4376,15 @@ export async function ownerChatAuthorizesCandidate(
     newFigures.every(
       (fig) =>
         directOwnerFigures.has(fig) ||
-        isDerivedCurrencyFigure({
-          token: fig,
-          ownerMessage,
-          previousAssistantReply,
-          trustedFigures: directOwnerFigures,
-          directOwnerFigures,
-          baseFigures: arithmeticBaseFigures,
-        }),
+        (!ownerReferencedExternal &&
+          isDerivedCurrencyFigure({
+            token: fig,
+            ownerMessage,
+            previousAssistantReply,
+            trustedFigures: directOwnerFigures,
+            directOwnerFigures,
+            baseFigures: arithmeticBaseFigures,
+          })),
     );
   const hasMathCue =
     DECREASE_MATH_CUE_RE.test(ownerMessage) ||
@@ -4383,7 +4406,7 @@ export async function ownerChatAuthorizesCandidate(
           token: fig,
           ownerMessage,
           previousAssistantReply,
-          trustedFigures,
+          trustedFigures: arithmeticTrustedFigures,
           directOwnerFigures,
           baseFigures: arithmeticBaseFigures,
         }),
@@ -4407,7 +4430,7 @@ export async function ownerChatAuthorizesCandidate(
       const transformSpec = extractOwnerTransformSpec({
         ownerMessage,
         previousAssistantReply,
-        trustedFigures,
+        trustedFigures: arithmeticTrustedFigures,
         directOwnerFigures,
       });
       const nonDeltaNewCurrency = newCurrencyFigures.filter(
@@ -4432,7 +4455,7 @@ export async function ownerChatAuthorizesCandidate(
             currencyCodes: newCurrencyCodes,
             ownerMessage,
             previousAssistantReply,
-            trustedFigures,
+            trustedFigures: arithmeticTrustedFigures,
             directOwnerFigures,
             baseFigures: arithmeticBaseFigures,
           }) &&
@@ -4441,7 +4464,7 @@ export async function ownerChatAuthorizesCandidate(
               token: fig,
               ownerMessage,
               previousAssistantReply,
-              trustedFigures,
+              trustedFigures: arithmeticTrustedFigures,
               directOwnerFigures,
               baseFigures: arithmeticBaseFigures,
             }),

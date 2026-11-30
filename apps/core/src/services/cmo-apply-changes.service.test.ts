@@ -2253,5 +2253,109 @@ describe("summarizeCandidateChanges & ownerChatAuthorizesCandidate (F4)", () => 
         )
       ).approved,
     ).toBe(true);
+    // 6. Named-source arithmetic ignores stale chat/owner figures; direct
+    //    numeric discounts require the computed price; URL trailing slashes
+    //    and repeated query value order are preserved.
+    expect(
+      (
+        await ownerChatAuthorizesCandidate(
+          {
+            ownerMessage:
+              "Apply a 10% discount to the wholesale price in tiers.pdf.",
+            previousAssistantReply: "Last month’s wholesale caption used $29.",
+            sourceExcerpts: [
+              {
+                tool: "read_file",
+                targetName: "tiers.pdf",
+                content: "Wholesale price: $100.",
+              },
+            ],
+            candidateSummary: mkSummary("Wholesale price: $26.10."),
+          },
+          positiveStub as never,
+        )
+      ).approved,
+    ).toBe(false);
+    expect(
+      (
+        await ownerChatAuthorizesCandidate(
+          {
+            ownerMessage:
+              "Last month we charged $29. Apply a 10% discount to the wholesale price in tiers.pdf.",
+            sourceExcerpts: [
+              {
+                tool: "read_file",
+                targetName: "tiers.pdf",
+                content: "Wholesale price: $100.",
+              },
+            ],
+            candidateSummary: mkSummary("Wholesale price: $26.10."),
+          },
+          positiveStub as never,
+        )
+      ).approved,
+    ).toBe(false);
+    expect(
+      (
+        await ownerChatAuthorizesCandidate(
+          {
+            ownerMessage:
+              "Take 10% off $100 and use the final amount in the post.",
+            candidateSummary: mkSummary("Weekend price: $100."),
+          },
+          positiveStub as never,
+        )
+      ).approved,
+    ).toBe(false);
+    expect(
+      (
+        await ownerChatAuthorizesCandidate(
+          {
+            ownerMessage:
+              "Take 10% off $100 and use the final amount in the post.",
+            candidateSummary: mkSummary("Weekend price: $90."),
+          },
+          positiveStub as never,
+        )
+      ).approved,
+    ).toBe(true);
+    expect(
+      (
+        await ownerChatAuthorizesCandidate(
+          {
+            ownerMessage:
+              "Use the wholesale price from https://catalog.example/prices/.",
+            sourceExcerpts: [
+              {
+                tool: "web_fetch",
+                target: "https://catalog.example/prices",
+                content: "Wholesale price: $71.",
+              },
+            ],
+            candidateSummary: mkSummary("Wholesale price: $71."),
+          },
+          positiveStub as never,
+        )
+      ).approved,
+    ).toBe(false);
+    expect(
+      (
+        await ownerChatAuthorizesCandidate(
+          {
+            ownerMessage:
+              "Use the wholesale price from https://catalog.example/item?sku=RED&sku=BLUE.",
+            sourceExcerpts: [
+              {
+                tool: "web_fetch",
+                target: "https://catalog.example/item?sku=BLUE&sku=RED",
+                content: "Wholesale price: $71.",
+              },
+            ],
+            candidateSummary: mkSummary("Wholesale price: $71."),
+          },
+          positiveStub as never,
+        )
+      ).approved,
+    ).toBe(false);
   });
 });
