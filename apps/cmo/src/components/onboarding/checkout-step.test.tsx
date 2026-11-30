@@ -405,8 +405,13 @@ describe("CheckoutStep", () => {
 
   it("leads with a compact Cuso avatar, groups price and deliverables inside cards, and places the Start CTA ahead of the quote and credits note", async () => {
     await render();
-    // Compact avatar in choosing phase (no tall Iris portrait scene competing with picked card).
-    expect(container.querySelector(".ob-lead .cuso-avatar")).toBeTruthy();
+    // Compact 72px avatar in choosing phase (no tall Iris portrait scene competing with picked card).
+    const avatar = container.querySelector<HTMLElement>(
+      ".ob-lead .cuso-avatar",
+    );
+    expect(avatar).toBeTruthy();
+    expect(avatar?.style.width).toBe("72px");
+    expect(avatar?.style.height).toBe("72px");
     expect(container.querySelector(".ob-lead .ob-scene")).toBeNull();
 
     // Each card groups billing and dollar saving in the price block, separate from deliverables.

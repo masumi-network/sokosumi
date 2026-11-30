@@ -306,7 +306,7 @@ export function CheckoutStep({
   return (
     <section className="ob-checkout">
       <div className="ob-lead">
-        <CusoAvatar pose="done" size={96} />
+        <CusoAvatar pose="done" size={72} />
         <h1 className="ob-h1">Your strategy is ready.</h1>
         <p className="muted">Pick a plan and I start right away.</p>
         <ul
