@@ -21,9 +21,15 @@ import { createNetworkScope } from "@/lib/db/network-scope";
 import * as exaAgent from "@/lib/exa-agent";
 import { buildPdfFixture } from "@/lib/files/pdf-fixture";
 import {
+  decodeSearchCursor,
+  encodeSearchCursor,
+} from "@/lib/files/search-session";
+import {
   actionInputHash,
   actionOperationKey,
 } from "@/lib/soko-bot/action-receipts";
+import { TOOL_RESULT_MAX_BYTES } from "@/lib/soko-bot/persisted-value";
+import { fitToolResult } from "@/lib/soko-bot/tool-result-fit";
 import { websiteOnlyBrain } from "@/services/evals/eval-cmo-cases";
 import cmoBrandBrains from "@/services/evals/fixtures/cmo-brand-brains.json";
 import * as portfolio from "@/services/fundraising-paths.service";
@@ -1181,6 +1187,98 @@ describe("SokoBotRuntimeService authorization", () => {
       });
       return service;
     }
+
+    it("replays both large Drive pages and continues from the stored signed cursor", async () => {
+      const service = serviceForDispatch();
+      const secret = "test-search-secret";
+      const windowId = "01960001-0001-7001-8001-0000000000fe";
+      const query = "launch";
+      const items = Array.from({ length: 39 }, (_, i) => ({
+        id: `file-${i}`,
+        displayName:
+          i === 0
+            ? "password: private-filename"
+            : `launch-${i}-${"界".repeat(120)}`,
+        tags: [{ displayName: "資料".repeat(200) }],
+        snippet: { text: '章"'.repeat(150) },
+      }));
+      workspaceFindUniqueMock.mockResolvedValue({
+        id: SCOPE.workspaceId,
+        organizationId: null,
+      });
+      files.adopt.mockResolvedValue({ ran: false });
+      files.search.mockImplementation(async (request) => {
+        expect(request).toMatchObject({
+          workspaceId: SCOPE.workspaceId,
+          actor: { userId: SCOPE.userId, kind: "soko_bot", sokoBotScope: null },
+          query,
+          sortBy: "relevance",
+          filters: {},
+        });
+        const cursor =
+          request.cursor && decodeSearchCursor(request.cursor, secret);
+        if (cursor) expect(cursor.w).toBe(windowId);
+        const start = cursor?.p ?? 0;
+        const end = start + request.limit;
+        const hasMore = end < items.length;
+        return {
+          items: items.slice(start, end),
+          search: {
+            hasMore,
+            nextCursor: hasMore
+              ? encodeSearchCursor({ v: 1, w: windowId, p: end }, secret)
+              : null,
+          },
+        };
+      });
+      const seen: string[] = [];
+      let cursor: string | null = null;
+      for (const page of [1, 2]) {
+        const input: { query: string; cursor?: string } = {
+          query,
+          ...(cursor ? { cursor } : {}),
+        };
+        const call = {
+          ...SCOPE,
+          capability: "list_files" as const,
+          input,
+          toolCallId: `drive-${page}`,
+        };
+        toolCallFindUniqueMock.mockResolvedValue(null);
+        const live = await service.executeTool(call);
+        const data = toolCallUpdateManyMock.mock.lastCall?.[0].data;
+        expect(data.status).toBe("COMPLETED");
+        const stored = JSON.stringify(data.result);
+        expect(stored).not.toContain("private-filename");
+        expect(Buffer.byteLength(stored)).toBeLessThanOrEqual(
+          TOOL_RESULT_MAX_BYTES,
+        );
+        toolCallFindUniqueMock.mockResolvedValue({
+          ...data,
+          capability: call.capability,
+          inputHash: actionInputHash(input),
+          result: JSON.parse(stored),
+        });
+        const replay = (await service.executeTool(call)) as {
+          files: { id: string; name: string }[];
+          hasMore: boolean;
+          nextCursor: string | null;
+        };
+        expect(replay.files.map((file) => file.id)).toEqual(
+          items.slice(seen.length, seen.length + 20).map((file) => file.id),
+        );
+        expect(fitToolResult(call.capability, live)).toBe(live);
+        expect(fitToolResult(call.capability, replay)).toBe(replay);
+        if (page === 1)
+          expect(replay.files[0].name).toBe("[Sensitive value removed]");
+        expect(replay.hasMore).toBe(page === 1);
+        cursor = replay.nextCursor;
+        seen.push(...replay.files.map((file) => file.id));
+      }
+      expect(cursor).toBeNull();
+      expect(seen).toEqual(items.map((file) => file.id));
+      expect(files.search).toHaveBeenCalledTimes(2);
+    });
 
     it.each(fundraising.FUNDRAISING_CAPABILITIES)(
       "returns and records the %s handler result",
