@@ -1,5 +1,6 @@
 import "./rooms-client-harness";
 import type { ChatRoomMessage } from "@sokosumi/core-client";
+import { CHAT_PRESENCE_ONLINE_WINDOW_MS } from "@sokosumi/utils";
 import { act, screen, waitFor } from "@testing-library/react";
 import { type ReactNode, type Ref, useImperativeHandle } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -189,6 +190,37 @@ describe("RoomsClient reads a room only at the end of its transcript", () => {
     await deliver(peerMessage("peer-1", "arrived at the end"));
     expect(markOrganizationChatRoomReadAction).toHaveBeenCalledTimes(1);
   });
+
+  it.each(["idle", "unfocused"] as const)(
+    "holds a peer message in a visible %s window until the reader returns",
+    async (state) => {
+      const focus = vi.spyOn(document, "hasFocus").mockReturnValue(true);
+      const now = Date.now();
+      const clock = vi.spyOn(Date, "now").mockReturnValue(now);
+      renderWithQueryClient(
+        <RoomsClient {...baseProps} messages={[sampleMessage()]} />,
+      );
+      await waitFor(() =>
+        expect(markOrganizationChatRoomReadAction).toHaveBeenCalledTimes(1),
+      );
+      vi.mocked(markOrganizationChatRoomReadAction).mockClear();
+
+      if (state === "idle") {
+        clock.mockReturnValue(now + CHAT_PRESENCE_ONLINE_WINDOW_MS + 1);
+      } else {
+        focus.mockReturnValue(false);
+        window.dispatchEvent(new Event("blur"));
+      }
+      await deliver(peerMessage("peer-1", "arrived while away"));
+      expect(markOrganizationChatRoomReadAction).not.toHaveBeenCalled();
+
+      focus.mockReturnValue(true);
+      await act(async () =>
+        window.dispatchEvent(new Event(state === "idle" ? "keydown" : "focus")),
+      );
+      expect(markOrganizationChatRoomReadAction).toHaveBeenCalledTimes(1);
+    },
+  );
 
   it("holds messages that arrive while scrolled up until the reader reaches the end", async () => {
     renderWithQueryClient(

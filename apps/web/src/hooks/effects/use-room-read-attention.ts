@@ -1,6 +1,7 @@
 "use client";
 
 import type { ChatRoom } from "@sokosumi/core-client";
+import { CHAT_PRESENCE_ONLINE_WINDOW_MS } from "@sokosumi/utils";
 import { useCallback, useEffect, useRef } from "react";
 import { markThreadReadAction } from "@/app/chat/actions";
 import {
@@ -18,6 +19,10 @@ import {
   beginRoomAttentionChange,
   settleRoomAttentionChange,
 } from "@/components/chat/room-read-overlay";
+import {
+  CHAT_ACTIVITY_EVENTS,
+  isChatForeground,
+} from "@/lib/chat/reader-activity";
 
 interface RoomReadAttentionOptions {
   room: ChatRoom | null;
@@ -57,12 +62,14 @@ export function useRoomReadAttention(options: RoomReadAttentionOptions) {
   snapshotRef.current = options;
   const mountedRef = useRef(true);
   const readMarkerRef = useRef<RoomReadAttentionSnapshot | null>(null);
+  const lastActivityAt = useRef(0);
 
   const canReadRoom = useCallback((roomId: string) => {
     const current = snapshotRef.current;
     return (
       mountedRef.current &&
-      document.visibilityState === "visible" &&
+      isChatForeground() &&
+      Date.now() - lastActivityAt.current <= CHAT_PRESENCE_ONLINE_WINDOW_MS &&
       current.committedRoomId === roomId &&
       current.room?.id === roomId &&
       !current.messagesPending &&
@@ -204,13 +211,33 @@ export function useRoomReadAttention(options: RoomReadAttentionOptions) {
 
   useEffect(() => {
     mountedRef.current = true;
+    lastActivityAt.current = Date.now();
+    const handleActivity = () => {
+      if (!isChatForeground()) return;
+      const now = Date.now();
+      const wasIdle =
+        now - lastActivityAt.current > CHAT_PRESENCE_ONLINE_WINDOW_MS;
+      lastActivityAt.current = now;
+      if (wasIdle) void readCurrentRoom();
+    };
     const handleVisible = () => {
+      if (!isChatForeground()) return;
+      lastActivityAt.current = Date.now();
       void readCurrentRoom();
     };
+    for (const event of CHAT_ACTIVITY_EVENTS) {
+      window.addEventListener(event, handleActivity, {
+        capture: true,
+        passive: true,
+      });
+    }
     window.addEventListener("focus", handleVisible);
     document.addEventListener("visibilitychange", handleVisible);
     return () => {
       mountedRef.current = false;
+      for (const event of CHAT_ACTIVITY_EVENTS) {
+        window.removeEventListener(event, handleActivity, true);
+      }
       window.removeEventListener("focus", handleVisible);
       document.removeEventListener("visibilitychange", handleVisible);
     };
