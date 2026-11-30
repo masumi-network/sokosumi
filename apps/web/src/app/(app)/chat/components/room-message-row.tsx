@@ -1367,12 +1367,19 @@ function MessageActionControls({
 // and covers the tail of the line above instead — one you have finished
 // reading, rather than the first line of the message you are pointing at. The
 // quarter left behind is what keeps it attached to its own row.
+//
+// A header carrying Jev's tags has no empty lane either. It lifts all the
+// way, its bottom on the row's top edge: three quarters would still cover
+// the top of the tags and their actions.
 const MESSAGE_ACTIONS_PILL_CLASS =
   "border-border bg-background absolute top-0 right-2 items-center gap-0.5 rounded-full border p-0.5 shadow-sm";
 
 /** Where the pill rides, by what the row leads with. See the class above. */
-function messageActionsPillLiftClass(isContinuation: boolean): string {
-  return isContinuation ? "-translate-y-3/4" : "-translate-y-1/4";
+function messageActionsPillLiftClass(
+  lead: "header" | "continuation" | "tags",
+): string {
+  if (lead === "tags") return "-translate-y-full";
+  return lead === "continuation" ? "-translate-y-3/4" : "-translate-y-1/4";
 }
 
 // Debounce the reveal: scrolling drags a stationary pointer across row after
@@ -1405,7 +1412,7 @@ function MessageActions({
   showCopyLinkButton,
   showEditButton,
   showDeleteButton,
-  isContinuation,
+  lead,
 }: {
   message: ChatRoomMessage;
   onToggleReaction?: (message: ChatRoomMessage, emoji: string) => void;
@@ -1431,7 +1438,8 @@ function MessageActions({
   showEditButton: boolean;
   showDeleteButton: boolean;
   /** No header on the row, so the pill has no empty lane to park in. */
-  isContinuation: boolean;
+  /** What the row's first line holds, which sets how far the pill lifts. */
+  lead: "header" | "continuation" | "tags";
 }) {
   const [moreOpen, setMoreOpen] = useState(false);
   const frequentlyUsedEmojis = useFrequentlyUsedEmojis();
@@ -1454,7 +1462,7 @@ function MessageActions({
       data-message-actions="hover"
       className={cn(
         MESSAGE_ACTIONS_PILL_CLASS,
-        messageActionsPillLiftClass(isContinuation),
+        messageActionsPillLiftClass(lead),
         "hidden transition-[opacity,pointer-events] transition-discrete focus-within:opacity-100 [@media(hover:hover)]:pointer-events-none [@media(hover:hover)]:flex [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover:opacity-100",
         MESSAGE_ACTIONS_PILL_REVEAL_DELAY_CLASS,
         // The upper half covers the row above, and an opacity-0 pill still
@@ -3292,7 +3300,9 @@ export const ChatMessageRow = memo(function ChatMessageRow({
               showCopyLinkButton={canCopyLink}
               showEditButton={canEdit}
               showDeleteButton={canDelete}
-              isContinuation={isContinuation}
+              lead={
+                isContinuation ? "continuation" : hasSignals ? "tags" : "header"
+              }
             />
           ) : null}
           {sheetMounted ? (

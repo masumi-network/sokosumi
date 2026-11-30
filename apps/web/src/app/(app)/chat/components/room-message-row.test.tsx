@@ -1356,6 +1356,26 @@ describe("ChatMessageRow", () => {
     expect(hoverPill()?.className.split(/\s+/)).toContain("-translate-y-3/4");
   });
 
+  it("lifts the hover pill clear of a header that carries tags", async () => {
+    const user = userEvent.setup();
+    renderRow({
+      message: userMessage({
+        signal: {
+          tags: ["decisionMade"],
+          probabilities: {},
+          addressedUserIds: [],
+          commitmentDueAt: null,
+          loopClosedAt: null,
+          loopTaskId: null,
+          correctedTags: [],
+        },
+      }),
+    });
+    await user.hover(screen.getByRole("article"));
+
+    expect(hoverPill()?.className.split(/\s+/)).toContain("-translate-y-full");
+  });
+
   it("keeps the hover pill inert while its More menu is open", async () => {
     const user = userEvent.setup();
     renderRow();
