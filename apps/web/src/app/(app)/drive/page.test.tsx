@@ -2895,6 +2895,7 @@ describe("one catalog, not two", () => {
         allowDownload: false,
         watermark: true,
         notifyOnFirstVisit: true,
+        companyFromProfile: false,
         storage: "private",
         token: "tok",
         createdByUserId: "user_1",

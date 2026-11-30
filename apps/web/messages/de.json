@@ -6140,6 +6140,7 @@
           "competitors": "Wettbewerber",
           "newsletter": "Newsletter",
           "contacts": "Kontakte",
+          "company": "Unternehmen",
           "groups": {
             "work": "Arbeit",
             "records": "Unterlagen",
@@ -11281,6 +11282,8 @@
         },
         "Company": {
           "intro": "Die rechtlichen Angaben des Unternehmens auf der Unternehmensseite des Raums. Besucher können sie lesen, aber nicht ändern. Lass den Firmennamen leer, um die Seite auszublenden.",
+          "fromProfile": "Diese Angaben kommen aus dem Tab Unternehmen und gelten für jeden Raum. Ändere sie dort.",
+          "editInCompany": "Im Unternehmen bearbeiten",
           "sections": {
             "company": "Unternehmen",
             "addresses": "Adressen und Kontakt",
@@ -12103,6 +12106,7 @@
         "contacts": "Nachfassungen",
         "marketing": "Marketingstrategie",
         "sokoBot": "Soko Bot",
+        "leave": "Abwesenheiten",
         "canceled": "Abgebrochene Ereignisse anzeigen"
       },
       "source": {
@@ -12214,6 +12218,11 @@
         "running": "Läuft",
         "done": "Erledigt",
         "failed": "Fehlgeschlagen"
+      },
+      "leaveKind": {
+        "HOLIDAY": "Urlaub",
+        "SICK": "Krankheit",
+        "OTHER": "Andere Abwesenheit"
       }
     },
     "You": {
@@ -13351,6 +13360,239 @@
         "close": "Fertig",
         "noMailbox": "Entwürfe landen über deinen Soko Bot in deinem eigenen Gmail. Verbinde Gmail dort zuerst.",
         "connect": "Soko Bots öffnen"
+      }
+    },
+    "Company": {
+      "title": "Unternehmen",
+      "description": "Profil, Team, Abwesenheiten und Finanzierungsrunde deines Unternehmens an einem Ort.",
+      "loading": "Unternehmen wird geladen",
+      "personalWorkspaceTitle": "Unternehmen gehört in einen Organisations-Workspace",
+      "personalWorkspace": "Wechsle in den Workspace deiner Organisation, um Profil, Team, Abwesenheiten und Runde hier zu führen.",
+      "error": {
+        "title": "Unternehmen konnte nicht geladen werden",
+        "description": "Etwas ist schiefgelaufen. Versuch es noch einmal.",
+        "retry": "Noch einmal versuchen"
+      },
+      "tabs": {
+        "profile": "Profil",
+        "team": "Team",
+        "holidays": "Abwesenheiten",
+        "fundraising": "Fundraising"
+      },
+      "saveFailed": "Änderung konnte nicht gespeichert werden",
+      "saved": "Gespeichert",
+      "remove": "Entfernen",
+      "cancel": "Abbrechen",
+      "add": "Hinzufügen",
+      "save": "Speichern",
+      "none": "—",
+      "profile": {
+        "intro": "Das Unternehmen hinter diesem Workspace. Jeder Datenraum zeigt diese rechtlichen Angaben auf seiner Unternehmensseite.",
+        "draftFromRoom": "Aus deinem Datenraum übernommen. Einmal speichern, um es hier zu behalten.",
+        "sections": {
+          "basics": "Unternehmen",
+          "legal": "Rechtsträger",
+          "addresses": "Adressen und Kontakt",
+          "euRepresentative": "EU-Vertreter (DSGVO Artikel 27)",
+          "ukRepresentative": "UK-Vertreter",
+          "taxAndShares": "Steuern und Anteile"
+        },
+        "fields": {
+          "tradingName": "Handelsname",
+          "headcount": "Mitarbeitende",
+          "description": "Beschreibung",
+          "legalName": "Rechtlicher Name",
+          "legalForm": "Rechtsform",
+          "jurisdiction": "Gerichtsstand",
+          "registrationAuthority": "Registerbehörde",
+          "registrationNumber": "Registernummer",
+          "incorporated": "Gründungsdatum",
+          "registeredOffice": "Eingetragener Sitz",
+          "registeredAgent": "Zustellungsbevollmächtigter",
+          "businessAddress": "Geschäftsadresse",
+          "contactEmail": "Rechtliche Kontakt-E-Mail",
+          "websites": "Websites",
+          "eu": {
+            "name": "Name",
+            "email": "E-Mail",
+            "address": "Postanschrift"
+          },
+          "uk": {
+            "name": "Name",
+            "email": "E-Mail",
+            "address": "Postanschrift"
+          },
+          "vatId": "USt-IdNr.",
+          "ein": "EIN",
+          "authorizedShares": "Genehmigte Anteile",
+          "parValue": "Nennwert"
+        },
+        "legalNameRequired": "Gib zuerst den rechtlichen Namen des Unternehmens an.",
+        "save": "Profil speichern",
+        "saved": "Profil gespeichert"
+      },
+      "team": {
+        "emptyTitle": "Noch niemand im Team",
+        "empty": "Füge die Menschen hinzu, die hier arbeiten. Verknüpfe jede Person mit ihrem Sokosumi-Konto, damit sie ihre eigene Zeile sieht.",
+        "emptyMember": "Deine Zeile ist noch nicht da. Bitte den Inhaber der Organisation, dich zum Team hinzuzufügen.",
+        "addPerson": "Person hinzufügen",
+        "columns": {
+          "name": "Name",
+          "role": "Rolle",
+          "start": "Seit",
+          "type": "Art",
+          "location": "Ort",
+          "manager": "Vorgesetzte Person",
+          "holidays": "Resturlaub"
+        },
+        "noAllowance": "Kein Anspruch",
+        "daysLeft": "{count, plural, one {# Tag} other {# Tage}}",
+        "fields": {
+          "name": "Name",
+          "roleTitle": "Rolle",
+          "startDate": "Startdatum",
+          "employmentType": "Beschäftigungsart",
+          "location": "Ort",
+          "userId": "Sokosumi-Konto",
+          "noUser": "Nicht auf Sokosumi",
+          "managerId": "Vorgesetzte Person",
+          "noManager": "Keine vorgesetzte Person",
+          "allowanceDays": "Urlaubstage pro Jahr",
+          "notes": "Notizen",
+          "email": "E-Mail",
+          "phone": "Telefon",
+          "dateOfBirth": "Geburtsdatum",
+          "idNumbers": "Ausweisnummern",
+          "emergencyContact": "Notfallkontakt"
+        },
+        "sections": {
+          "work": "Arbeit",
+          "personal": "Kontakt und persönliche Angaben",
+          "compensation": "Vergütung"
+        },
+        "personalHint": "Sichtbar für Inhaber, Admins und die Person selbst.",
+        "compensationHint": "Nur für den Inhaber der Organisation sichtbar.",
+        "compensation": {
+          "salary": "Gehalt",
+          "currency": "Währung",
+          "equity": "Beteiligung",
+          "lastChangeAt": "Letzte Änderung",
+          "history": "Frühere Konditionen",
+          "noHistory": "Keine früheren Konditionen",
+          "addHistory": "Frühere Konditionen hinzufügen",
+          "note": "Notiz",
+          "contract": "Vertrag",
+          "uploadContract": "Vertrag hochladen",
+          "noContract": "Kein Vertrag hinterlegt",
+          "contractUploaded": "Vertrag hochgeladen",
+          "uploadFailed": "Vertrag konnte nicht hochgeladen werden"
+        },
+        "removeTitle": "{name} aus dem Team entfernen?",
+        "removeBody": "Abwesenheiten und Vergütung werden mit entfernt.",
+        "addDialog": {
+          "title": "Person hinzufügen",
+          "description": "Jetzt Name und Rolle, der Rest kann warten.",
+          "nameRequired": "Ein Name ist nötig."
+        }
+      },
+      "holidays": {
+        "emptyTitle": "Noch keine Abwesenheiten",
+        "empty": "Erfasse Urlaub, Krankheitstage und andere Abwesenheiten. Jede erscheint im Kalender.",
+        "emptyNoPeople": "Füge zuerst jemanden zum Team hinzu und erfasse dann die Abwesenheiten.",
+        "addLeave": "Abwesenheit erfassen",
+        "export": "CSV exportieren",
+        "openCalendar": "Im Kalender öffnen",
+        "columns": {
+          "person": "Person",
+          "from": "Von",
+          "to": "Bis",
+          "kind": "Art",
+          "days": "Tage",
+          "note": "Notiz"
+        },
+        "fields": {
+          "person": "Person",
+          "from": "Von",
+          "to": "Bis",
+          "kind": "Art",
+          "note": "Notiz"
+        },
+        "kinds": {
+          "HOLIDAY": "Urlaub",
+          "SICK": "Krank",
+          "OTHER": "Andere"
+        },
+        "allowance": "{taken} von {allowance} Urlaubstagen in diesem Jahr genommen",
+        "allowanceNone": "{taken} Urlaubstage in diesem Jahr genommen",
+        "endBeforeStart": "Das Ende liegt vor dem Anfang.",
+        "dialog": {
+          "title": "Abwesenheit erfassen",
+          "description": "Erster und letzter Tag, einschließlich. Wochenenden zählen nicht."
+        }
+      },
+      "fundraising": {
+        "roundsTitle": "Runden",
+        "emptyRoundsTitle": "Noch keine Runde",
+        "emptyRounds": "Füge die Runde hinzu, die du aufnimmst: Ziel, Pre-Money, Instrument und Abschlussdatum.",
+        "addRound": "Runde hinzufügen",
+        "editRound": "Runde bearbeiten",
+        "committed": "Zugesagt",
+        "committedHint": "Vom Fundraising-Board: jeder Investor in der Stufe Zugesagt.",
+        "committedNotTracked": "Hier nicht erfasst",
+        "openBoard": "Fundraising-Board öffnen",
+        "columns": {
+          "round": "Runde",
+          "target": "Ziel",
+          "preMoney": "Pre-Money",
+          "instrument": "Instrument",
+          "status": "Status",
+          "closeDate": "Abschlussdatum"
+        },
+        "fields": {
+          "name": "Name",
+          "targetUsd": "Ziel (USD)",
+          "preMoneyUsd": "Pre-Money (USD)",
+          "instrument": "Instrument",
+          "status": "Status",
+          "closeDate": "Abschlussdatum"
+        },
+        "statuses": {
+          "PLANNED": "Geplant",
+          "OPEN": "Offen",
+          "CLOSED": "Abgeschlossen"
+        },
+        "documentsTitle": "Dokumente",
+        "emptyDocumentsTitle": "Noch keine Dokumente",
+        "emptyDocuments": "Füge Deck, Vorlagen und Links hinzu, nach denen Investoren fragen. Teile eine Datei in einen Datenraum, und sie landet im Ordner Documents dieses Raums.",
+        "addDocument": "Dokument hinzufügen",
+        "documentColumns": {
+          "title": "Titel",
+          "kind": "Art",
+          "file": "Datei oder Link",
+          "room": "Geteilt in"
+        },
+        "documentFields": {
+          "title": "Titel",
+          "kind": "Art",
+          "file": "Datei",
+          "url": "Link",
+          "dataRoomId": "In Datenraum teilen"
+        },
+        "kinds": {
+          "DECK": "Deck",
+          "DATA_ROOM_LINK": "Datenraum-Link",
+          "TEMPLATE": "Vorlage",
+          "OTHER": "Anderes"
+        },
+        "notShared": "Nicht geteilt",
+        "noRooms": "Noch kein Datenraum",
+        "fileOrLink": "Füge eine Datei oder einen Link hinzu.",
+        "uploading": "Wird hochgeladen",
+        "uploadFailed": "Datei konnte nicht hochgeladen werden",
+        "removeDocumentTitle": "{title} entfernen?",
+        "removeDocumentBody": "Eine in einen Datenraum geteilte Kopie wird ebenfalls entfernt.",
+        "removeRoundTitle": "Die Runde {name} entfernen?",
+        "removeRoundBody": "Die Investoren auf dem Fundraising-Board bleiben."
       }
     },
     "Seo": {

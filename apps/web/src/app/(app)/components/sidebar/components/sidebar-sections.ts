@@ -3,6 +3,7 @@ import {
   Binoculars,
   Bot,
   Briefcase,
+  Building2,
   CalendarDays,
   Clapperboard,
   FolderArchive,
@@ -91,6 +92,14 @@ export const NAV_DESTINATIONS = [
     Icon: CalendarDays,
     group: "work",
     prefetchContent: true,
+  },
+  // The organization's own records: profile, team, holidays, the round.
+  {
+    key: "company",
+    href: "/company",
+    labelKey: "company",
+    Icon: Building2,
+    group: "records",
   },
   // Workspace-wide like Files, so it is not scoped to the reader's project.
   {

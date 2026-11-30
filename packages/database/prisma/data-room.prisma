@@ -58,6 +58,7 @@ model DataRoom {
   events     DataRoomEvent[]
   entries    DataRoomEntry[]
   questions  DataRoomQuestion[]
+  companyDocuments CompanyDocument[]
 
   /// Pathnames are keyed by owner, not workspace, so one owner's rooms never overlap.
   @@unique([sourceScope, ownerId, folderPath])

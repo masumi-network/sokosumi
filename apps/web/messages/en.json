@@ -6140,6 +6140,7 @@
           "competitors": "Competitors",
           "newsletter": "Newsletter",
           "contacts": "Contacts",
+          "company": "Company",
           "groups": {
             "work": "Work",
             "records": "Records",
@@ -11281,6 +11282,8 @@
         },
         "Company": {
           "intro": "The company's legal details, on the room's Company page. Viewers can read them but not change them. Leave the legal name empty to hide the page.",
+          "fromProfile": "These details come from the Company tab and every room shows them. Change them there.",
+          "editInCompany": "Edit in Company",
           "sections": {
             "company": "Company",
             "addresses": "Addresses and contact",
@@ -12103,6 +12106,7 @@
         "contacts": "Follow-ups",
         "marketing": "Marketing strategy",
         "sokoBot": "Soko Bot",
+        "leave": "Holidays",
         "canceled": "Show canceled events"
       },
       "source": {
@@ -12214,6 +12218,11 @@
         "running": "Running",
         "done": "Done",
         "failed": "Failed"
+      },
+      "leaveKind": {
+        "HOLIDAY": "Holiday",
+        "SICK": "Sick leave",
+        "OTHER": "Other leave"
       }
     },
     "You": {
@@ -13351,6 +13360,239 @@
         "close": "Done",
         "noMailbox": "Drafts go into your own Gmail through your Soko Bot. Connect Gmail there first.",
         "connect": "Open Soko Bots"
+      }
+    },
+    "Company": {
+      "title": "Company",
+      "description": "Your company's profile, team, holidays and round in one place.",
+      "loading": "Loading the company",
+      "personalWorkspaceTitle": "Company lives in an organization workspace",
+      "personalWorkspace": "Switch to your organization's workspace to keep its profile, team, holidays and round here.",
+      "error": {
+        "title": "Could not load the company",
+        "description": "Something went wrong. Try again.",
+        "retry": "Try again"
+      },
+      "tabs": {
+        "profile": "Profile",
+        "team": "Team",
+        "holidays": "Holidays",
+        "fundraising": "Fundraising"
+      },
+      "saveFailed": "Could not save the change",
+      "saved": "Saved",
+      "remove": "Remove",
+      "cancel": "Cancel",
+      "add": "Add",
+      "save": "Save",
+      "none": "—",
+      "profile": {
+        "intro": "The company behind this workspace. Every data room shows these legal details on its Company page.",
+        "draftFromRoom": "Filled in from your data room. Save once to keep it here.",
+        "sections": {
+          "basics": "Company",
+          "legal": "Legal entity",
+          "addresses": "Addresses and contact",
+          "euRepresentative": "EU representative (GDPR article 27)",
+          "ukRepresentative": "UK representative",
+          "taxAndShares": "Tax and shares"
+        },
+        "fields": {
+          "tradingName": "Trading name",
+          "headcount": "Headcount",
+          "description": "Description",
+          "legalName": "Legal name",
+          "legalForm": "Legal form",
+          "jurisdiction": "Jurisdiction",
+          "registrationAuthority": "Registration authority",
+          "registrationNumber": "File number",
+          "incorporated": "Date of incorporation",
+          "registeredOffice": "Registered office",
+          "registeredAgent": "Registered agent",
+          "businessAddress": "Business address",
+          "contactEmail": "Legal contact email",
+          "websites": "Websites",
+          "eu": {
+            "name": "Name",
+            "email": "Email",
+            "address": "Postal address"
+          },
+          "uk": {
+            "name": "Name",
+            "email": "Email",
+            "address": "Postal address"
+          },
+          "vatId": "VAT ID",
+          "ein": "EIN",
+          "authorizedShares": "Authorized shares",
+          "parValue": "Par value"
+        },
+        "legalNameRequired": "Give the company its legal name first.",
+        "save": "Save profile",
+        "saved": "Profile saved"
+      },
+      "team": {
+        "emptyTitle": "Nobody on the team yet",
+        "empty": "Add the people who work here. Link each to their Sokosumi account so they see their own row.",
+        "emptyMember": "Your row is not here yet. Ask the organization's owner to add you to the team.",
+        "addPerson": "Add person",
+        "columns": {
+          "name": "Name",
+          "role": "Role",
+          "start": "Started",
+          "type": "Type",
+          "location": "Location",
+          "manager": "Manager",
+          "holidays": "Holidays left"
+        },
+        "noAllowance": "No allowance",
+        "daysLeft": "{count, plural, one {# day} other {# days}}",
+        "fields": {
+          "name": "Name",
+          "roleTitle": "Role",
+          "startDate": "Start date",
+          "employmentType": "Employment type",
+          "location": "Location",
+          "userId": "Sokosumi account",
+          "noUser": "Not on Sokosumi",
+          "managerId": "Manager",
+          "noManager": "No manager",
+          "allowanceDays": "Holiday days a year",
+          "notes": "Notes",
+          "email": "Email",
+          "phone": "Phone",
+          "dateOfBirth": "Date of birth",
+          "idNumbers": "ID numbers",
+          "emergencyContact": "Emergency contact"
+        },
+        "sections": {
+          "work": "Work",
+          "personal": "Contact and personal details",
+          "compensation": "Compensation"
+        },
+        "personalHint": "Seen by the owner, admins and the person.",
+        "compensationHint": "Seen by the organization's owner only.",
+        "compensation": {
+          "salary": "Salary",
+          "currency": "Currency",
+          "equity": "Equity",
+          "lastChangeAt": "Last change",
+          "history": "Earlier terms",
+          "noHistory": "No earlier terms",
+          "addHistory": "Add earlier terms",
+          "note": "Note",
+          "contract": "Contract",
+          "uploadContract": "Upload contract",
+          "noContract": "No contract on file",
+          "contractUploaded": "Contract uploaded",
+          "uploadFailed": "Could not upload the contract"
+        },
+        "removeTitle": "Remove {name} from the team?",
+        "removeBody": "Their holidays and compensation go with them.",
+        "addDialog": {
+          "title": "Add a person",
+          "description": "Name and role now; the rest can wait.",
+          "nameRequired": "A name is needed."
+        }
+      },
+      "holidays": {
+        "emptyTitle": "No days away yet",
+        "empty": "Record holidays, sick days and other time away. Each shows in the Calendar.",
+        "emptyNoPeople": "Add someone to the team first, then record their days away.",
+        "addLeave": "Record days away",
+        "export": "Export CSV",
+        "openCalendar": "Open in Calendar",
+        "columns": {
+          "person": "Person",
+          "from": "From",
+          "to": "To",
+          "kind": "Kind",
+          "days": "Days",
+          "note": "Note"
+        },
+        "fields": {
+          "person": "Person",
+          "from": "From",
+          "to": "To",
+          "kind": "Kind",
+          "note": "Note"
+        },
+        "kinds": {
+          "HOLIDAY": "Holiday",
+          "SICK": "Sick",
+          "OTHER": "Other"
+        },
+        "allowance": "{taken} of {allowance} holiday days taken this year",
+        "allowanceNone": "{taken} holiday days taken this year",
+        "endBeforeStart": "The end is before the start.",
+        "dialog": {
+          "title": "Record days away",
+          "description": "First and last day, inclusive. Weekends do not count."
+        }
+      },
+      "fundraising": {
+        "roundsTitle": "Rounds",
+        "emptyRoundsTitle": "No round yet",
+        "emptyRounds": "Add the round you are raising: target, pre-money, instrument and close date.",
+        "addRound": "Add round",
+        "editRound": "Edit round",
+        "committed": "Committed",
+        "committedHint": "From the Fundraising board: every investor at stage Committed.",
+        "committedNotTracked": "Not tracked here",
+        "openBoard": "Open Fundraising board",
+        "columns": {
+          "round": "Round",
+          "target": "Target",
+          "preMoney": "Pre-money",
+          "instrument": "Instrument",
+          "status": "Status",
+          "closeDate": "Close date"
+        },
+        "fields": {
+          "name": "Name",
+          "targetUsd": "Target (USD)",
+          "preMoneyUsd": "Pre-money (USD)",
+          "instrument": "Instrument",
+          "status": "Status",
+          "closeDate": "Close date"
+        },
+        "statuses": {
+          "PLANNED": "Planned",
+          "OPEN": "Open",
+          "CLOSED": "Closed"
+        },
+        "documentsTitle": "Documents",
+        "emptyDocumentsTitle": "No documents yet",
+        "emptyDocuments": "Add the deck, templates and links investors ask for. Share a file to a data room and it lands in that room's Documents folder.",
+        "addDocument": "Add document",
+        "documentColumns": {
+          "title": "Title",
+          "kind": "Kind",
+          "file": "File or link",
+          "room": "Shared to"
+        },
+        "documentFields": {
+          "title": "Title",
+          "kind": "Kind",
+          "file": "File",
+          "url": "Link",
+          "dataRoomId": "Share to data room"
+        },
+        "kinds": {
+          "DECK": "Deck",
+          "DATA_ROOM_LINK": "Data room link",
+          "TEMPLATE": "Template",
+          "OTHER": "Other"
+        },
+        "notShared": "Not shared",
+        "noRooms": "No data room yet",
+        "fileOrLink": "Add a file or a link.",
+        "uploading": "Uploading",
+        "uploadFailed": "Could not upload the file",
+        "removeDocumentTitle": "Remove {title}?",
+        "removeDocumentBody": "A copy shared to a data room is taken out too.",
+        "removeRoundTitle": "Remove the round {name}?",
+        "removeRoundBody": "The investors on the Fundraising board stay."
       }
     },
     "Seo": {

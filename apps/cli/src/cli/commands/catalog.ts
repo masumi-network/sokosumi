@@ -2651,6 +2651,74 @@ export const CLI_COMMAND_CATALOG = [
     usage: "",
     operation: "GET /soko-bots/integrations/catalog",
   },
+  // Company tab: profile, team, holidays, rounds and documents
+  // (docs/adr/0088-company-tab.md). Personal details and compensation stay
+  // off the agent surface.
+  {
+    command: "company get",
+    usage: "",
+    operation: "GET /company",
+  },
+  {
+    command: "company set-profile",
+    usage: "--input-json JSON",
+    operation: "PUT /company/profile",
+  },
+  {
+    command: "company add-person",
+    usage: "--input-json JSON",
+    operation: "POST /company/people",
+  },
+  {
+    command: "company remove-person",
+    usage: "PERSON_ID",
+    operation: "DELETE /company/people/{id}",
+  },
+  {
+    command: "company add-leave",
+    usage: "--input-json JSON",
+    operation: "POST /company/leave",
+  },
+  {
+    command: "company remove-leave",
+    usage: "LEAVE_ID",
+    operation: "DELETE /company/leave/{id}",
+  },
+  {
+    command: "company export-leave",
+    usage: "",
+    operation: "GET /company/leave/export.csv",
+  },
+  {
+    command: "company add-round",
+    usage: "--input-json JSON",
+    operation: "POST /company/rounds",
+  },
+  {
+    command: "company update-round",
+    usage: "ROUND_ID --input-json JSON",
+    operation: "PATCH /company/rounds/{id}",
+  },
+  {
+    command: "company remove-round",
+    usage: "ROUND_ID",
+    operation: "DELETE /company/rounds/{id}",
+  },
+  {
+    command: "company add-document",
+    usage: "--input-json JSON",
+    operation: "POST /company/documents",
+  },
+  {
+    command: "company update-document",
+    usage: "DOCUMENT_ID --input-json JSON",
+    operation: "PATCH /company/documents/{id}",
+  },
+  {
+    command: "company remove-document",
+    usage: "DOCUMENT_ID",
+    operation: "DELETE /company/documents/{id}",
+  },
 ] as const satisfies readonly CliCommandCatalogEntry[];
 
 type CliCommand = (typeof CLI_COMMAND_CATALOG)[number]["command"];

@@ -19204,6 +19204,9 @@ export const DataRoomSchema = {
                 }
             ]
         },
+        companyFromProfile: {
+            type: 'boolean'
+        },
         logoFileId: {
             anyOf: [
                 {
@@ -19254,6 +19257,7 @@ export const DataRoomSchema = {
         'title',
         'welcomeNote',
         'company',
+        'companyFromProfile',
         'logoFileId',
         'allowedDomains',
         'expiresAt',
@@ -23374,6 +23378,1522 @@ export const ReleaseExportLeaseBodySchema = {
         'token'
     ],
     additionalProperties: false
+} as const;
+
+export const CompanySchema = {
+    type: 'object',
+    properties: {
+        access: {
+            $ref: '#/components/schemas/CompanyAccess'
+        },
+        profile: {
+            $ref: '#/components/schemas/CompanyProfileRead'
+        },
+        people: {
+            type: 'array',
+            items: {
+                $ref: '#/components/schemas/CompanyPerson'
+            }
+        },
+        leave: {
+            type: 'array',
+            items: {
+                $ref: '#/components/schemas/CompanyLeave'
+            }
+        },
+        rounds: {
+            type: 'array',
+            items: {
+                $ref: '#/components/schemas/CompanyRound'
+            }
+        },
+        documents: {
+            type: 'array',
+            items: {
+                $ref: '#/components/schemas/CompanyDocument'
+            }
+        },
+        committedUsd: {
+            anyOf: [
+                {
+                    type: 'integer'
+                },
+                {
+                    type: 'null'
+                }
+            ]
+        },
+        fundraisingEnabled: {
+            type: 'boolean'
+        },
+        rooms: {
+            type: 'array',
+            items: {
+                type: 'object',
+                properties: {
+                    id: {
+                        type: 'string',
+                        format: 'uuid'
+                    },
+                    title: {
+                        type: 'string'
+                    }
+                },
+                required: [
+                    'id',
+                    'title'
+                ]
+            }
+        },
+        generatedAt: {
+            type: 'string',
+            format: 'date-time',
+            example: '2021-01-01T00:00:00.000Z'
+        }
+    },
+    required: [
+        'access',
+        'profile',
+        'people',
+        'leave',
+        'rounds',
+        'documents',
+        'committedUsd',
+        'fundraisingEnabled',
+        'rooms',
+        'generatedAt'
+    ]
+} as const;
+
+export const CompanyAccessSchema = {
+    type: 'object',
+    properties: {
+        role: {
+            type: 'string',
+            enum: [
+                'owner',
+                'admin',
+                'member'
+            ]
+        },
+        manage: {
+            type: 'boolean'
+        },
+        compensation: {
+            type: 'boolean'
+        }
+    },
+    required: [
+        'role',
+        'manage',
+        'compensation'
+    ]
+} as const;
+
+export const CompanyProfileReadSchema = {
+    type: 'object',
+    properties: {
+        profile: {
+            anyOf: [
+                {
+                    $ref: '#/components/schemas/CompanyProfile'
+                },
+                {
+                    type: 'null'
+                }
+            ]
+        },
+        source: {
+            type: 'string',
+            enum: [
+                'profile',
+                'room',
+                'none'
+            ],
+            description: 'profile: stored. room: a draft copied from the newest data room, not stored until saved. none: nothing yet.'
+        }
+    },
+    required: [
+        'profile',
+        'source'
+    ]
+} as const;
+
+export const CompanyProfileSchema = {
+    type: 'object',
+    properties: {
+        legal: {
+            $ref: '#/components/schemas/DataRoomCompany'
+        },
+        tradingName: {
+            anyOf: [
+                {
+                    type: 'string',
+                    maxLength: 200
+                },
+                {
+                    type: 'null'
+                }
+            ]
+        },
+        headcount: {
+            anyOf: [
+                {
+                    type: 'integer',
+                    minimum: 0
+                },
+                {
+                    type: 'null'
+                }
+            ]
+        },
+        description: {
+            anyOf: [
+                {
+                    type: 'string',
+                    maxLength: 2000
+                },
+                {
+                    type: 'null'
+                }
+            ]
+        }
+    },
+    required: [
+        'legal'
+    ]
+} as const;
+
+export const CompanyPersonSchema = {
+    type: 'object',
+    properties: {
+        id: {
+            type: 'string',
+            format: 'uuid'
+        },
+        name: {
+            type: 'string',
+            minLength: 1,
+            maxLength: 200
+        },
+        roleTitle: {
+            anyOf: [
+                {
+                    type: 'string',
+                    maxLength: 200
+                },
+                {
+                    type: 'null'
+                }
+            ]
+        },
+        startDate: {
+            anyOf: [
+                {
+                    type: 'string',
+                    pattern: '^\\d{4}-\\d{2}-\\d{2}$',
+                    example: '2026-01-31'
+                },
+                {
+                    type: 'null'
+                }
+            ]
+        },
+        employmentType: {
+            anyOf: [
+                {
+                    type: 'string',
+                    maxLength: 100
+                },
+                {
+                    type: 'null'
+                }
+            ]
+        },
+        location: {
+            anyOf: [
+                {
+                    type: 'string',
+                    maxLength: 200
+                },
+                {
+                    type: 'null'
+                }
+            ]
+        },
+        userId: {
+            anyOf: [
+                {
+                    type: 'string',
+                    minLength: 1
+                },
+                {
+                    type: 'null'
+                }
+            ]
+        },
+        managerId: {
+            anyOf: [
+                {
+                    type: 'string',
+                    format: 'uuid'
+                },
+                {
+                    type: 'null'
+                }
+            ]
+        },
+        notes: {
+            anyOf: [
+                {
+                    type: 'string',
+                    maxLength: 5000
+                },
+                {
+                    type: 'null'
+                }
+            ]
+        },
+        allowanceDays: {
+            anyOf: [
+                {
+                    type: 'integer',
+                    minimum: 0
+                },
+                {
+                    type: 'null'
+                }
+            ]
+        },
+        remainingDays: {
+            anyOf: [
+                {
+                    type: 'integer'
+                },
+                {
+                    type: 'null'
+                }
+            ]
+        },
+        holidayDaysTaken: {
+            type: 'integer'
+        }
+    },
+    required: [
+        'id',
+        'name',
+        'roleTitle',
+        'startDate',
+        'employmentType',
+        'location',
+        'userId',
+        'managerId',
+        'notes',
+        'allowanceDays',
+        'remainingDays',
+        'holidayDaysTaken'
+    ]
+} as const;
+
+export const CompanyLeaveSchema = {
+    type: 'object',
+    properties: {
+        id: {
+            type: 'string',
+            format: 'uuid'
+        },
+        personId: {
+            type: 'string',
+            format: 'uuid'
+        },
+        from: {
+            type: 'string',
+            pattern: '^\\d{4}-\\d{2}-\\d{2}$',
+            example: '2026-01-31'
+        },
+        to: {
+            type: 'string',
+            pattern: '^\\d{4}-\\d{2}-\\d{2}$',
+            example: '2026-01-31'
+        },
+        kind: {
+            $ref: '#/components/schemas/CompanyLeaveKind'
+        },
+        note: {
+            anyOf: [
+                {
+                    type: 'string'
+                },
+                {
+                    type: 'null'
+                }
+            ]
+        },
+        days: {
+            type: 'integer'
+        }
+    },
+    required: [
+        'id',
+        'personId',
+        'from',
+        'to',
+        'kind',
+        'note',
+        'days'
+    ]
+} as const;
+
+export const CompanyLeaveKindSchema = {
+    type: 'string',
+    enum: [
+        'HOLIDAY',
+        'SICK',
+        'OTHER'
+    ]
+} as const;
+
+export const CompanyRoundSchema = {
+    type: 'object',
+    properties: {
+        id: {
+            type: 'string',
+            format: 'uuid'
+        },
+        name: {
+            type: 'string',
+            minLength: 1,
+            maxLength: 200
+        },
+        targetUsd: {
+            anyOf: [
+                {
+                    type: 'integer',
+                    minimum: 0
+                },
+                {
+                    type: 'null'
+                }
+            ]
+        },
+        preMoneyUsd: {
+            anyOf: [
+                {
+                    type: 'integer',
+                    minimum: 0
+                },
+                {
+                    type: 'null'
+                }
+            ]
+        },
+        instrument: {
+            anyOf: [
+                {
+                    type: 'string',
+                    maxLength: 100
+                },
+                {
+                    type: 'null'
+                }
+            ]
+        },
+        status: {
+            $ref: '#/components/schemas/CompanyRoundStatus'
+        },
+        closeDate: {
+            anyOf: [
+                {
+                    type: 'string',
+                    pattern: '^\\d{4}-\\d{2}-\\d{2}$',
+                    example: '2026-01-31'
+                },
+                {
+                    type: 'null'
+                }
+            ]
+        }
+    },
+    required: [
+        'id',
+        'name',
+        'targetUsd',
+        'preMoneyUsd',
+        'instrument',
+        'status',
+        'closeDate'
+    ]
+} as const;
+
+export const CompanyRoundStatusSchema = {
+    type: 'string',
+    enum: [
+        'PLANNED',
+        'OPEN',
+        'CLOSED'
+    ]
+} as const;
+
+export const CompanyDocumentSchema = {
+    type: 'object',
+    properties: {
+        id: {
+            type: 'string',
+            format: 'uuid'
+        },
+        title: {
+            type: 'string'
+        },
+        kind: {
+            $ref: '#/components/schemas/CompanyDocumentKind'
+        },
+        fileId: {
+            anyOf: [
+                {
+                    type: 'string',
+                    format: 'uuid'
+                },
+                {
+                    type: 'null'
+                }
+            ]
+        },
+        fileName: {
+            anyOf: [
+                {
+                    type: 'string'
+                },
+                {
+                    type: 'null'
+                }
+            ]
+        },
+        url: {
+            anyOf: [
+                {
+                    type: 'string'
+                },
+                {
+                    type: 'null'
+                }
+            ]
+        },
+        dataRoomId: {
+            anyOf: [
+                {
+                    type: 'string',
+                    format: 'uuid'
+                },
+                {
+                    type: 'null'
+                }
+            ]
+        },
+        sharedPath: {
+            anyOf: [
+                {
+                    type: 'string'
+                },
+                {
+                    type: 'null'
+                }
+            ]
+        }
+    },
+    required: [
+        'id',
+        'title',
+        'kind',
+        'fileId',
+        'fileName',
+        'url',
+        'dataRoomId',
+        'sharedPath'
+    ]
+} as const;
+
+export const CompanyDocumentKindSchema = {
+    type: 'string',
+    enum: [
+        'DECK',
+        'DATA_ROOM_LINK',
+        'TEMPLATE',
+        'OTHER'
+    ]
+} as const;
+
+export const PutCompanyProfileRequestSchema = {
+    type: 'object',
+    properties: {
+        legal: {
+            $ref: '#/components/schemas/DataRoomCompany'
+        },
+        tradingName: {
+            anyOf: [
+                {
+                    type: 'string',
+                    maxLength: 200
+                },
+                {
+                    type: 'null'
+                }
+            ]
+        },
+        headcount: {
+            anyOf: [
+                {
+                    type: 'integer',
+                    minimum: 0
+                },
+                {
+                    type: 'null'
+                }
+            ]
+        },
+        description: {
+            anyOf: [
+                {
+                    type: 'string',
+                    maxLength: 2000
+                },
+                {
+                    type: 'null'
+                }
+            ]
+        }
+    },
+    required: [
+        'legal'
+    ]
+} as const;
+
+export const CreateCompanyPersonRequestSchema = {
+    type: 'object',
+    properties: {
+        name: {
+            type: 'string',
+            minLength: 1,
+            maxLength: 200
+        },
+        roleTitle: {
+            anyOf: [
+                {
+                    type: 'string',
+                    maxLength: 200
+                },
+                {
+                    type: 'null'
+                }
+            ]
+        },
+        startDate: {
+            anyOf: [
+                {
+                    type: 'string',
+                    pattern: '^\\d{4}-\\d{2}-\\d{2}$',
+                    example: '2026-01-31'
+                },
+                {
+                    type: 'null'
+                }
+            ]
+        },
+        employmentType: {
+            anyOf: [
+                {
+                    type: 'string',
+                    maxLength: 100
+                },
+                {
+                    type: 'null'
+                }
+            ]
+        },
+        location: {
+            anyOf: [
+                {
+                    type: 'string',
+                    maxLength: 200
+                },
+                {
+                    type: 'null'
+                }
+            ]
+        },
+        userId: {
+            anyOf: [
+                {
+                    type: 'string',
+                    minLength: 1
+                },
+                {
+                    type: 'null'
+                }
+            ]
+        },
+        managerId: {
+            anyOf: [
+                {
+                    type: 'string',
+                    format: 'uuid'
+                },
+                {
+                    type: 'null'
+                }
+            ]
+        },
+        notes: {
+            anyOf: [
+                {
+                    type: 'string',
+                    maxLength: 5000
+                },
+                {
+                    type: 'null'
+                }
+            ]
+        },
+        allowanceDays: {
+            anyOf: [
+                {
+                    type: 'integer',
+                    minimum: 0
+                },
+                {
+                    type: 'null'
+                }
+            ]
+        }
+    },
+    required: [
+        'name'
+    ]
+} as const;
+
+export const CompanyPersonDetailSchema = {
+    type: 'object',
+    properties: {
+        id: {
+            type: 'string',
+            format: 'uuid'
+        },
+        name: {
+            type: 'string',
+            minLength: 1,
+            maxLength: 200
+        },
+        roleTitle: {
+            anyOf: [
+                {
+                    type: 'string',
+                    maxLength: 200
+                },
+                {
+                    type: 'null'
+                }
+            ]
+        },
+        startDate: {
+            anyOf: [
+                {
+                    type: 'string',
+                    pattern: '^\\d{4}-\\d{2}-\\d{2}$',
+                    example: '2026-01-31'
+                },
+                {
+                    type: 'null'
+                }
+            ]
+        },
+        employmentType: {
+            anyOf: [
+                {
+                    type: 'string',
+                    maxLength: 100
+                },
+                {
+                    type: 'null'
+                }
+            ]
+        },
+        location: {
+            anyOf: [
+                {
+                    type: 'string',
+                    maxLength: 200
+                },
+                {
+                    type: 'null'
+                }
+            ]
+        },
+        userId: {
+            anyOf: [
+                {
+                    type: 'string',
+                    minLength: 1
+                },
+                {
+                    type: 'null'
+                }
+            ]
+        },
+        managerId: {
+            anyOf: [
+                {
+                    type: 'string',
+                    format: 'uuid'
+                },
+                {
+                    type: 'null'
+                }
+            ]
+        },
+        notes: {
+            anyOf: [
+                {
+                    type: 'string',
+                    maxLength: 5000
+                },
+                {
+                    type: 'null'
+                }
+            ]
+        },
+        allowanceDays: {
+            anyOf: [
+                {
+                    type: 'integer',
+                    minimum: 0
+                },
+                {
+                    type: 'null'
+                }
+            ]
+        },
+        remainingDays: {
+            anyOf: [
+                {
+                    type: 'integer'
+                },
+                {
+                    type: 'null'
+                }
+            ]
+        },
+        holidayDaysTaken: {
+            type: 'integer'
+        },
+        email: {
+            anyOf: [
+                {
+                    type: 'string',
+                    maxLength: 320
+                },
+                {
+                    type: 'null'
+                }
+            ]
+        },
+        phone: {
+            anyOf: [
+                {
+                    type: 'string',
+                    maxLength: 50
+                },
+                {
+                    type: 'null'
+                }
+            ]
+        },
+        dateOfBirth: {
+            anyOf: [
+                {
+                    type: 'string',
+                    pattern: '^\\d{4}-\\d{2}-\\d{2}$',
+                    example: '2026-01-31'
+                },
+                {
+                    type: 'null'
+                }
+            ]
+        },
+        idNumbers: {
+            anyOf: [
+                {
+                    type: 'string',
+                    maxLength: 1000
+                },
+                {
+                    type: 'null'
+                }
+            ]
+        },
+        emergencyContact: {
+            anyOf: [
+                {
+                    type: 'string',
+                    maxLength: 1000
+                },
+                {
+                    type: 'null'
+                }
+            ]
+        },
+        compensation: {
+            $ref: '#/components/schemas/CompanyCompensation'
+        }
+    },
+    required: [
+        'id',
+        'name',
+        'roleTitle',
+        'startDate',
+        'employmentType',
+        'location',
+        'userId',
+        'managerId',
+        'notes',
+        'allowanceDays',
+        'remainingDays',
+        'holidayDaysTaken',
+        'email',
+        'phone',
+        'dateOfBirth',
+        'idNumbers',
+        'emergencyContact'
+    ]
+} as const;
+
+export const CompanyCompensationSchema = {
+    type: 'object',
+    properties: {
+        salary: {
+            anyOf: [
+                {
+                    type: 'integer',
+                    minimum: 0
+                },
+                {
+                    type: 'null'
+                }
+            ]
+        },
+        currency: {
+            anyOf: [
+                {
+                    type: 'string',
+                    maxLength: 10
+                },
+                {
+                    type: 'null'
+                }
+            ]
+        },
+        equity: {
+            anyOf: [
+                {
+                    type: 'string',
+                    maxLength: 200
+                },
+                {
+                    type: 'null'
+                }
+            ]
+        },
+        lastChangeAt: {
+            anyOf: [
+                {
+                    type: 'string',
+                    pattern: '^\\d{4}-\\d{2}-\\d{2}$',
+                    example: '2026-01-31'
+                },
+                {
+                    type: 'null'
+                }
+            ]
+        },
+        history: {
+            type: 'array',
+            items: {
+                $ref: '#/components/schemas/CompanyCompensationHistoryEntry'
+            }
+        },
+        contractFileId: {
+            anyOf: [
+                {
+                    type: 'string',
+                    format: 'uuid'
+                },
+                {
+                    type: 'null'
+                }
+            ]
+        },
+        contractFileName: {
+            anyOf: [
+                {
+                    type: 'string'
+                },
+                {
+                    type: 'null'
+                }
+            ]
+        }
+    },
+    required: [
+        'salary',
+        'currency',
+        'equity',
+        'lastChangeAt',
+        'history',
+        'contractFileId',
+        'contractFileName'
+    ]
+} as const;
+
+export const CompanyCompensationHistoryEntrySchema = {
+    type: 'object',
+    properties: {
+        at: {
+            type: 'string',
+            pattern: '^\\d{4}-\\d{2}-\\d{2}$',
+            example: '2026-01-31'
+        },
+        salary: {
+            anyOf: [
+                {
+                    type: 'integer',
+                    minimum: 0
+                },
+                {
+                    type: 'null'
+                }
+            ]
+        },
+        currency: {
+            anyOf: [
+                {
+                    type: 'string',
+                    maxLength: 10
+                },
+                {
+                    type: 'null'
+                }
+            ]
+        },
+        equity: {
+            anyOf: [
+                {
+                    type: 'string',
+                    maxLength: 200
+                },
+                {
+                    type: 'null'
+                }
+            ]
+        },
+        note: {
+            anyOf: [
+                {
+                    type: 'string',
+                    maxLength: 500
+                },
+                {
+                    type: 'null'
+                }
+            ]
+        }
+    },
+    required: [
+        'at',
+        'salary',
+        'currency',
+        'equity',
+        'note'
+    ]
+} as const;
+
+export const UpdateCompanyPersonRequestSchema = {
+    type: 'object',
+    properties: {
+        name: {
+            type: 'string',
+            minLength: 1,
+            maxLength: 200
+        },
+        roleTitle: {
+            anyOf: [
+                {
+                    type: 'string',
+                    maxLength: 200
+                },
+                {
+                    type: 'null'
+                }
+            ]
+        },
+        startDate: {
+            anyOf: [
+                {
+                    type: 'string',
+                    pattern: '^\\d{4}-\\d{2}-\\d{2}$',
+                    example: '2026-01-31'
+                },
+                {
+                    type: 'null'
+                }
+            ]
+        },
+        employmentType: {
+            anyOf: [
+                {
+                    type: 'string',
+                    maxLength: 100
+                },
+                {
+                    type: 'null'
+                }
+            ]
+        },
+        location: {
+            anyOf: [
+                {
+                    type: 'string',
+                    maxLength: 200
+                },
+                {
+                    type: 'null'
+                }
+            ]
+        },
+        userId: {
+            anyOf: [
+                {
+                    type: 'string',
+                    minLength: 1
+                },
+                {
+                    type: 'null'
+                }
+            ]
+        },
+        managerId: {
+            anyOf: [
+                {
+                    type: 'string',
+                    format: 'uuid'
+                },
+                {
+                    type: 'null'
+                }
+            ]
+        },
+        notes: {
+            anyOf: [
+                {
+                    type: 'string',
+                    maxLength: 5000
+                },
+                {
+                    type: 'null'
+                }
+            ]
+        },
+        allowanceDays: {
+            anyOf: [
+                {
+                    type: 'integer',
+                    minimum: 0
+                },
+                {
+                    type: 'null'
+                }
+            ]
+        },
+        email: {
+            anyOf: [
+                {
+                    type: 'string',
+                    maxLength: 320
+                },
+                {
+                    type: 'null'
+                }
+            ]
+        },
+        phone: {
+            anyOf: [
+                {
+                    type: 'string',
+                    maxLength: 50
+                },
+                {
+                    type: 'null'
+                }
+            ]
+        },
+        dateOfBirth: {
+            anyOf: [
+                {
+                    type: 'string',
+                    pattern: '^\\d{4}-\\d{2}-\\d{2}$',
+                    example: '2026-01-31'
+                },
+                {
+                    type: 'null'
+                }
+            ]
+        },
+        idNumbers: {
+            anyOf: [
+                {
+                    type: 'string',
+                    maxLength: 1000
+                },
+                {
+                    type: 'null'
+                }
+            ]
+        },
+        emergencyContact: {
+            anyOf: [
+                {
+                    type: 'string',
+                    maxLength: 1000
+                },
+                {
+                    type: 'null'
+                }
+            ]
+        },
+        compensation: {
+            type: 'object',
+            properties: {
+                salary: {
+                    anyOf: [
+                        {
+                            type: 'integer',
+                            minimum: 0
+                        },
+                        {
+                            type: 'null'
+                        }
+                    ]
+                },
+                currency: {
+                    anyOf: [
+                        {
+                            type: 'string',
+                            maxLength: 10
+                        },
+                        {
+                            type: 'null'
+                        }
+                    ]
+                },
+                equity: {
+                    anyOf: [
+                        {
+                            type: 'string',
+                            maxLength: 200
+                        },
+                        {
+                            type: 'null'
+                        }
+                    ]
+                },
+                lastChangeAt: {
+                    anyOf: [
+                        {
+                            type: 'string',
+                            pattern: '^\\d{4}-\\d{2}-\\d{2}$',
+                            example: '2026-01-31'
+                        },
+                        {
+                            type: 'null'
+                        }
+                    ]
+                },
+                history: {
+                    type: 'array',
+                    items: {
+                        $ref: '#/components/schemas/CompanyCompensationHistoryEntry'
+                    }
+                },
+                contractFileId: {
+                    anyOf: [
+                        {
+                            type: 'string',
+                            format: 'uuid'
+                        },
+                        {
+                            type: 'null'
+                        }
+                    ]
+                }
+            }
+        }
+    }
+} as const;
+
+export const CreateCompanyLeaveRequestSchema = {
+    type: 'object',
+    properties: {
+        personId: {
+            type: 'string',
+            format: 'uuid'
+        },
+        from: {
+            type: 'string',
+            pattern: '^\\d{4}-\\d{2}-\\d{2}$',
+            example: '2026-01-31'
+        },
+        to: {
+            type: 'string',
+            pattern: '^\\d{4}-\\d{2}-\\d{2}$',
+            example: '2026-01-31'
+        },
+        kind: {
+            $ref: '#/components/schemas/CompanyLeaveKind'
+        },
+        note: {
+            anyOf: [
+                {
+                    type: 'string',
+                    maxLength: 500
+                },
+                {
+                    type: 'null'
+                }
+            ]
+        }
+    },
+    required: [
+        'personId',
+        'from',
+        'to'
+    ]
+} as const;
+
+export const CreateCompanyRoundRequestSchema = {
+    type: 'object',
+    properties: {
+        name: {
+            type: 'string',
+            minLength: 1,
+            maxLength: 200
+        },
+        targetUsd: {
+            anyOf: [
+                {
+                    type: 'integer',
+                    minimum: 0
+                },
+                {
+                    type: 'null'
+                }
+            ]
+        },
+        preMoneyUsd: {
+            anyOf: [
+                {
+                    type: 'integer',
+                    minimum: 0
+                },
+                {
+                    type: 'null'
+                }
+            ]
+        },
+        instrument: {
+            anyOf: [
+                {
+                    type: 'string',
+                    maxLength: 100
+                },
+                {
+                    type: 'null'
+                }
+            ]
+        },
+        status: {
+            $ref: '#/components/schemas/CompanyRoundStatus'
+        },
+        closeDate: {
+            anyOf: [
+                {
+                    type: 'string',
+                    pattern: '^\\d{4}-\\d{2}-\\d{2}$',
+                    example: '2026-01-31'
+                },
+                {
+                    type: 'null'
+                }
+            ]
+        }
+    },
+    required: [
+        'name'
+    ]
+} as const;
+
+export const UpdateCompanyRoundRequestSchema = {
+    type: 'object',
+    properties: {
+        name: {
+            type: 'string',
+            minLength: 1,
+            maxLength: 200
+        },
+        targetUsd: {
+            anyOf: [
+                {
+                    type: 'integer',
+                    minimum: 0
+                },
+                {
+                    type: 'null'
+                }
+            ]
+        },
+        preMoneyUsd: {
+            anyOf: [
+                {
+                    type: 'integer',
+                    minimum: 0
+                },
+                {
+                    type: 'null'
+                }
+            ]
+        },
+        instrument: {
+            anyOf: [
+                {
+                    type: 'string',
+                    maxLength: 100
+                },
+                {
+                    type: 'null'
+                }
+            ]
+        },
+        status: {
+            $ref: '#/components/schemas/CompanyRoundStatus'
+        },
+        closeDate: {
+            anyOf: [
+                {
+                    type: 'string',
+                    pattern: '^\\d{4}-\\d{2}-\\d{2}$',
+                    example: '2026-01-31'
+                },
+                {
+                    type: 'null'
+                }
+            ]
+        }
+    }
+} as const;
+
+export const CreateCompanyDocumentRequestSchema = {
+    type: 'object',
+    properties: {
+        title: {
+            type: 'string',
+            minLength: 1,
+            maxLength: 200
+        },
+        kind: {
+            $ref: '#/components/schemas/CompanyDocumentKind'
+        },
+        fileId: {
+            anyOf: [
+                {
+                    type: 'string',
+                    format: 'uuid'
+                },
+                {
+                    type: 'null'
+                }
+            ]
+        },
+        url: {
+            anyOf: [
+                {
+                    type: 'string',
+                    maxLength: 2000,
+                    format: 'uri'
+                },
+                {
+                    type: 'null'
+                }
+            ]
+        },
+        dataRoomId: {
+            anyOf: [
+                {
+                    type: 'string',
+                    format: 'uuid'
+                },
+                {
+                    type: 'null'
+                }
+            ]
+        }
+    },
+    required: [
+        'title'
+    ]
+} as const;
+
+export const UpdateCompanyDocumentRequestSchema = {
+    type: 'object',
+    properties: {
+        title: {
+            type: 'string',
+            minLength: 1,
+            maxLength: 200
+        },
+        kind: {
+            $ref: '#/components/schemas/CompanyDocumentKind'
+        },
+        fileId: {
+            anyOf: [
+                {
+                    type: 'string',
+                    format: 'uuid'
+                },
+                {
+                    type: 'null'
+                }
+            ]
+        },
+        url: {
+            anyOf: [
+                {
+                    type: 'string',
+                    maxLength: 2000,
+                    format: 'uri'
+                },
+                {
+                    type: 'null'
+                }
+            ]
+        },
+        dataRoomId: {
+            anyOf: [
+                {
+                    type: 'string',
+                    format: 'uuid'
+                },
+                {
+                    type: 'null'
+                }
+            ]
+        }
+    }
 } as const;
 
 export const FundraisingAccessSchema = {
@@ -40572,6 +42092,9 @@ export const WorkspaceCalendarEntrySchema = {
                 },
                 {
                     $ref: '#/components/schemas/SokoBotRunCalendarItem'
+                },
+                {
+                    $ref: '#/components/schemas/CompanyLeaveCalendarItem'
                 }
             ]
         }
@@ -41311,6 +42834,96 @@ export const SokoBotRunCalendarItemSchema = {
         'runState',
         'originalAt',
         'canChange',
+        'sourceId',
+        'sourceProjectId',
+        'sourceWorkspaceId',
+        'sourceType'
+    ]
+} as const;
+
+export const CompanyLeaveCalendarItemSchema = {
+    type: 'object',
+    properties: {
+        kind: {
+            type: 'string',
+            enum: [
+                'companyLeave'
+            ]
+        },
+        id: {
+            type: 'string'
+        },
+        scheduledAt: {
+            type: 'string',
+            format: 'date-time',
+            example: '2021-01-01T00:00:00.000Z'
+        },
+        leaveId: {
+            type: 'string',
+            format: 'uuid'
+        },
+        personId: {
+            type: 'string',
+            format: 'uuid'
+        },
+        personName: {
+            type: 'string'
+        },
+        leaveKind: {
+            type: 'string',
+            enum: [
+                'HOLIDAY',
+                'SICK',
+                'OTHER'
+            ]
+        },
+        date: {
+            type: 'string',
+            pattern: '^\\d{4}-\\d{2}-\\d{2}$'
+        },
+        from: {
+            type: 'string',
+            pattern: '^\\d{4}-\\d{2}-\\d{2}$'
+        },
+        to: {
+            type: 'string',
+            pattern: '^\\d{4}-\\d{2}-\\d{2}$'
+        },
+        allDay: {
+            type: 'boolean',
+            enum: [
+                true
+            ]
+        },
+        sourceId: {
+            type: 'string'
+        },
+        sourceProjectId: {
+            type: 'null'
+        },
+        sourceWorkspaceId: {
+            type: 'string',
+            format: 'uuid'
+        },
+        sourceType: {
+            type: 'string',
+            enum: [
+                'WORKSPACE'
+            ]
+        }
+    },
+    required: [
+        'kind',
+        'id',
+        'scheduledAt',
+        'leaveId',
+        'personId',
+        'personName',
+        'leaveKind',
+        'date',
+        'from',
+        'to',
+        'allDay',
         'sourceId',
         'sourceProjectId',
         'sourceWorkspaceId',
@@ -80409,7 +82022,8 @@ export const WorkspaceCalendarSourcesResponseSchema = {
                     'newsletter',
                     'contacts',
                     'marketing',
-                    'sokoBot'
+                    'sokoBot',
+                    'leave'
                 ],
                 description: 'A Calendar feature the Show filter can include'
             },

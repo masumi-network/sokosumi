@@ -53,6 +53,7 @@ const room = {
   allowDownload: false,
   watermark: true,
   notifyOnFirstVisit: true,
+  companyFromProfile: false,
   createdByUserId: "u1",
   createdAt: "2026-11-09T00:00:00.000Z",
 };
