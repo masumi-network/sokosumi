@@ -55,6 +55,11 @@ export function FeedItemRow({
   const [focusAsked, setFocusAsked] = useState(false);
   // The reply sent from this row. A link to a reply opens its Thread.
   const [sentReplyId, setSentReplyId] = useState<string | null>(null);
+  // A send closes the composer only if the reader left it open since: a
+  // close and reopen while it saves starts a new reply that must stay open.
+  const closeOnSent = useRef(false);
+  // A Done pressed here is said out loud; the signal bar shows it on screen.
+  const [doneHere, setDoneHere] = useState(false);
   const message = item.message;
 
   return (
@@ -91,6 +96,7 @@ export function FeedItemRow({
             // Safari does not focus a clicked button; closing would drop
             // focus from the hidden editor to the page.
             replyButton.current?.focus();
+            closeOnSent.current = false;
             // A new reply starts without the last one's confirmation.
             if (!replying) setSentReplyId(null);
             setComposerOpened(true);
@@ -108,6 +114,7 @@ export function FeedItemRow({
             onClick={() => {
               // Done goes away once pressed; the reader stays on this row.
               replyButton.current?.focus();
+              setDoneHere(true);
               onDone(message);
             }}
           >
@@ -116,7 +123,7 @@ export function FeedItemRow({
           </Button>
         ) : null}
         <span role="status" className="text-muted-foreground px-2 text-sm">
-          {message.signal?.loopClosedAt != null ? (
+          {doneHere && message.signal?.loopClosedAt != null ? (
             <span className="sr-only">{t("Signals.loopClosed")}</span>
           ) : null}
           {sentReplyId ? (
@@ -144,8 +151,13 @@ export function FeedItemRow({
             scope={scope}
             currentUserId={currentUserId}
             focusOnMount={replying && focusAsked}
+            onSendStart={() => {
+              closeOnSent.current = true;
+            }}
             onSent={(reply) => {
               setSentReplyId(reply.id);
+              if (!closeOnSent.current) return;
+              closeOnSent.current = false;
               // The sent reply closes the composer; focus leaves the hidden
               // editor for Reply, unless the reader already moved on.
               if (composerBox.current?.contains(document.activeElement)) {

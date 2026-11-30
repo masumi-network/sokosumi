@@ -127,10 +127,13 @@ export function feedReplySend(
 export function useFeedReply({
   item,
   currentUserId,
+  onSendStart,
   onSent,
 }: {
   item: ChatFeedItem;
   currentUserId: string;
+  /** A send leaves the composer. */
+  onSendStart?: () => void;
   /** The reply as Core saved it. */
   onSent: (reply: ChatRoomMessage) => void;
 }) {
@@ -142,6 +145,7 @@ export function useFeedReply({
     if (inFlight.current) return false;
     inFlight.current = true;
     setIsSending(true);
+    onSendStart?.();
     return true;
   };
 

@@ -12,15 +12,29 @@ import { FeedItemRow } from "./feed-item-row";
 vi.mock("./feed-reply-composer", () => ({
   FeedReplyComposer: ({
     focusOnMount,
+    onSendStart,
     onSent,
   }: {
     focusOnMount: boolean;
+    onSendStart: () => void;
     onSent: (reply: { id: string }) => void;
   }) => (
     <>
       <textarea aria-label="reply" data-focus={String(focusOnMount)} />
-      <button type="button" onClick={() => onSent({ id: "reply-1" })}>
+      <button
+        type="button"
+        onClick={() => {
+          onSendStart();
+          onSent({ id: "reply-1" });
+        }}
+      >
         send
+      </button>
+      <button type="button" onClick={onSendStart}>
+        start send
+      </button>
+      <button type="button" onClick={() => onSent({ id: "reply-1" })}>
+        finish send
       </button>
     </>
   ),
@@ -32,30 +46,43 @@ vi.mock("@/app/chat/components/room-message-row", () => ({
 
 const ME = "user-me";
 
-function feedItem(): ChatFeedItem {
+function feedItem(signal: object | null = null): ChatFeedItem {
   return {
     lane: "feed",
     room: { id: "room-1", name: "launch", kind: "channel" },
     message: {
       id: "m1",
       parentMessageId: null,
-      signal: null,
+      signal,
     } as unknown as ChatRoomMessage,
   };
 }
 
-function renderRow() {
-  return render(
+/** A question for the reader, open or closed at `loopClosedAt`. */
+function question(loopClosedAt: Date | null) {
+  return {
+    tags: ["question"],
+    addressedUserIds: [ME],
+    loopClosedAt,
+  };
+}
+
+function row(item = feedItem()) {
+  return (
     <NextIntlClientProvider locale="en" messages={messages}>
       <FeedItemRow
-        item={feedItem()}
+        item={item}
         currentUserId={ME}
         scope={{ userId: ME, workspaceId: null }}
         onDone={vi.fn()}
       />
       <button type="button">elsewhere</button>
-    </NextIntlClientProvider>,
+    </NextIntlClientProvider>
   );
+}
+
+function renderRow() {
+  return render(row());
 }
 
 describe("FeedItemRow", () => {
@@ -101,6 +128,38 @@ describe("FeedItemRow", () => {
 
     await user.click(reply);
     expect(screen.getByRole("status")).not.toHaveTextContent("Reply sent.");
+  });
+
+  // A slow save that lands after the reader closed and reopened Reply must
+  // not close the new reply under them.
+  it("keeps a reopened composer open when an earlier send lands", async () => {
+    const user = userEvent.setup();
+    renderRow();
+    const reply = screen.getByRole("button", { name: "Reply" });
+    await user.click(reply);
+
+    await user.click(screen.getByRole("button", { name: "start send" }));
+    await user.click(reply);
+    await user.click(reply);
+    await user.click(screen.getByRole("button", { name: "finish send" }));
+
+    expect(reply).toHaveAttribute("aria-expanded", "true");
+    expect(screen.getByRole("status")).toHaveTextContent("Reply sent.");
+  });
+
+  // The signal bar already shows Done on screen; the live region speaks only
+  // for a Done pressed here.
+  it("announces Done only for a Done pressed in this row", async () => {
+    const user = userEvent.setup();
+    const closed = render(row(feedItem(question(new Date()))));
+    expect(screen.getByRole("status")).not.toHaveTextContent("Done");
+    closed.unmount();
+
+    const open = render(row(feedItem(question(null))));
+    await user.click(screen.getByRole("button", { name: "Done" }));
+    open.rerender(row(feedItem(question(new Date()))));
+
+    expect(screen.getByRole("status")).toHaveTextContent("Done");
   });
 
   it("gives up focus for the composer once the reader leaves the row", async () => {

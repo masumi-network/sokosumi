@@ -35,6 +35,7 @@ export function FeedReplyComposer({
   scope,
   currentUserId,
   focusOnMount,
+  onSendStart,
   onSent,
 }: {
   item: ChatFeedItem;
@@ -42,6 +43,7 @@ export function FeedReplyComposer({
   currentUserId: string;
   /** Moves focus into the composer when it shows, and again when this turns true. */
   focusOnMount: boolean;
+  onSendStart?: () => void;
   onSent: (reply: ChatRoomMessage) => void;
 }) {
   const t = useTranslations("App.Channels");
@@ -72,7 +74,12 @@ export function FeedReplyComposer({
       ),
     [currentUserId, room, t],
   );
-  const reply = useFeedReply({ item, currentUserId, onSent });
+  const reply = useFeedReply({
+    item,
+    currentUserId,
+    onSendStart,
+    onSent,
+  });
   const senderName = chatMessageSenderName(item.message);
 
   const status =
