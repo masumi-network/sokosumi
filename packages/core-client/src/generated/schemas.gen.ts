@@ -27861,7 +27861,9 @@ export const OrganizationDeletionEvaluationSchema = {
                     'LAST_WORKSPACE',
                     'IN_FLIGHT_JOB',
                     'UNSETTLED_ON_CHAIN_JOB',
-                    'IN_FLIGHT_TASK'
+                    'IN_FLIGHT_TASK',
+                    'TASK_PAYMENT_CLAIM_REVIEW_REQUIRED',
+                    'TASK_PAYMENT_CLAIM_PENDING'
                 ]
             },
             description: 'Current Organization-deletion blockers. Empty means the existing wipe may proceed.',
