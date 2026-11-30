@@ -30,6 +30,7 @@ const spec = {
       "Authorized recorded turn results",
     ),
     401: jsonErrorResponse("Unauthorized"),
+    403: jsonErrorResponse("Forbidden"),
     404: jsonErrorResponse("Not Found"),
   },
 };
