@@ -1972,7 +1972,7 @@ function joinMessageUnits(
 }
 
 /** A sentence saying something was done: created, sent, scheduled and the like. */
-const CHANGE_CLAIM =
+export const CHANGE_CLAIM =
   /\b(created|assigned|sent|posted|scheduled|spread|queued|slated|set up|hired|generated|made|drafted|prepared|uploaded|archived|updated|changed|saved|added|booked|published|replied|emailed|messaged|moved|deleted|removed|started|launched)\b/i;
 
 const CLAUSE_START = new RegExp(

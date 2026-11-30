@@ -15,6 +15,7 @@ import {
   HELD_BACK_REPLY,
   parseActionNarrativeText,
   REPLY_CHECK_NOTES,
+  sameEffect,
 } from "./action-response";
 import { DetachedNetworkRefusal } from "./detached-network-refusal";
 
@@ -2719,5 +2720,263 @@ describe("authoritative action responses", () => {
     expect(pendingOnly.answerText).toBe(
       "Saved a new strategy version waiting for your approval; no upcoming post changed.",
     );
+  });
+});
+
+describe("sameEffect target- and field-aware retry matching", () => {
+  const t1 = new Date("2026-11-30T10:00:00.000Z");
+  const t2 = new Date("2026-11-30T10:01:00.000Z");
+
+  it("matches fixed-argument retries on social post lifecycle tools by postId without masking other posts", () => {
+    for (const capability of [
+      "schedule_social_post",
+      "publish_social_post",
+      "cancel_social_post",
+    ]) {
+      expect(
+        sameEffect(
+          {
+            capability,
+            createdAt: t1,
+            targetId: null,
+            input: {
+              postId: "post-1",
+              revision: 1,
+              scheduledAt: "2025-01-01T00:00:00Z",
+            },
+          },
+          {
+            capability,
+            createdAt: t2,
+            targetId: "post-1",
+            input: {
+              postId: "post-1",
+              revision: 2,
+              scheduledAt: "2026-12-01T09:00:00Z",
+            },
+          },
+        ),
+      ).toBe(true);
+      expect(
+        sameEffect(
+          {
+            capability,
+            createdAt: t1,
+            targetId: "post-1",
+            input: { postId: "post-1", revision: 1 },
+          },
+          {
+            capability,
+            createdAt: t2,
+            targetId: "post-2",
+            input: { postId: "post-2", revision: 1 },
+          },
+        ),
+      ).toBe(false);
+    }
+  });
+
+  it("matches update_social_post retries covering every earlier mutated field without masking distinct field edits", () => {
+    // Fixed shortened text + bumped revision on same postId -> matches.
+    expect(
+      sameEffect(
+        {
+          capability: "update_social_post",
+          createdAt: t1,
+          targetId: "post-1",
+          input: { postId: "post-1", revision: 1, text: "A".repeat(320) },
+        },
+        {
+          capability: "update_social_post",
+          createdAt: t2,
+          targetId: "post-1",
+          input: {
+            postId: "post-1",
+            revision: 2,
+            text: "Short caption",
+            timezone: "UTC",
+          },
+        },
+      ),
+    ).toBe(true);
+
+    // Distinct mutated field on same postId -> does NOT mask.
+    expect(
+      sameEffect(
+        {
+          capability: "update_social_post",
+          createdAt: t1,
+          targetId: "post-1",
+          input: { postId: "post-1", revision: 1, text: "Caption" },
+        },
+        {
+          capability: "update_social_post",
+          createdAt: t2,
+          targetId: "post-1",
+          input: { postId: "post-1", revision: 1, threadParts: [] },
+        },
+      ),
+    ).toBe(false);
+
+    // Partial field retry missing earlier media update -> does NOT mask.
+    expect(
+      sameEffect(
+        {
+          capability: "update_social_post",
+          createdAt: t1,
+          targetId: "post-1",
+          input: {
+            postId: "post-1",
+            revision: 1,
+            text: "Caption",
+            media: [{ fileId: "f-1" }],
+          },
+        },
+        {
+          capability: "update_social_post",
+          createdAt: t2,
+          targetId: "post-1",
+          input: { postId: "post-1", revision: 2, text: "Shorter caption" },
+        },
+      ),
+    ).toBe(false);
+  });
+
+  it("matches create_social_post fixed text/account retries without masking distinct accounts or unrelated posts", () => {
+    // Shortened text on same account -> matches.
+    expect(
+      sameEffect(
+        {
+          capability: "create_social_post",
+          createdAt: t1,
+          targetId: null,
+          input: {
+            projectId: "proj-1",
+            socialConnectionId: "conn-x",
+            text: "We just shipped automated CSV exports for every workspace — download your full invoice ledger in one click and share with finance.",
+          },
+        },
+        {
+          capability: "create_social_post",
+          createdAt: t2,
+          targetId: "post-1",
+          input: {
+            projectId: "proj-1",
+            socialConnectionId: "conn-x",
+            text: "Automated CSV exports are live — download your invoice ledger in one click.",
+          },
+        },
+      ),
+    ).toBe(true);
+
+    // Missing account supplied on retry -> matches.
+    expect(
+      sameEffect(
+        {
+          capability: "create_social_post",
+          createdAt: t1,
+          targetId: null,
+          input: { projectId: "proj-1", text: "Launch update" },
+        },
+        {
+          capability: "create_social_post",
+          createdAt: t2,
+          targetId: "post-2",
+          input: {
+            projectId: "proj-1",
+            socialConnectionId: "conn-x",
+            accountQuestionId: "q-1",
+            text: "Launch update for Monday",
+          },
+        },
+      ),
+    ).toBe(true);
+
+    // Cross-posting to a different account (even with identical text) does NOT mask.
+    expect(
+      sameEffect(
+        {
+          capability: "create_social_post",
+          createdAt: t1,
+          targetId: null,
+          input: {
+            projectId: "proj-1",
+            socialConnectionId: "conn-x",
+            text: "Automated CSV exports are live today.",
+          },
+        },
+        {
+          capability: "create_social_post",
+          createdAt: t2,
+          targetId: "post-3",
+          input: {
+            projectId: "proj-1",
+            socialConnectionId: "conn-li",
+            text: "Automated CSV exports are live today.",
+          },
+        },
+      ),
+    ).toBe(false);
+
+    // Completely unrelated second post on the same account does NOT mask.
+    expect(
+      sameEffect(
+        {
+          capability: "create_social_post",
+          createdAt: t1,
+          targetId: null,
+          input: {
+            projectId: "proj-1",
+            socialConnectionId: "conn-x",
+            text: "Announcing our Q4 pricing update for enterprise teams.",
+          },
+        },
+        {
+          capability: "create_social_post",
+          createdAt: t2,
+          targetId: "post-4",
+          input: {
+            projectId: "proj-1",
+            socialConnectionId: "conn-x",
+            text: "Hiring a staff engineer to lead infrastructure reliability.",
+          },
+        },
+      ),
+    ).toBe(false);
+  });
+
+  it("matches write_strategy and write_month_pieces request-scoped recoveries", () => {
+    expect(
+      sameEffect(
+        {
+          capability: "write_strategy",
+          createdAt: t1,
+          targetId: null,
+          input: { change: "Update week 1" },
+        },
+        {
+          capability: "write_strategy",
+          createdAt: t2,
+          targetId: null,
+          input: { change: "Update week 1 LinkedIn posts for new pricing" },
+        },
+      ),
+    ).toBe(true);
+    expect(
+      sameEffect(
+        {
+          capability: "write_month_pieces",
+          createdAt: t1,
+          targetId: null,
+          input: {},
+        },
+        {
+          capability: "write_month_pieces",
+          createdAt: t2,
+          targetId: null,
+          input: {},
+        },
+      ),
+    ).toBe(true);
   });
 });
