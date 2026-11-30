@@ -11,6 +11,7 @@ import {
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { stripVTControlCharacters } from "node:util";
 import { describe, it } from "vitest";
 
 import { fixtureGitEnv } from "./fixture-git-env.mjs";
@@ -671,7 +672,7 @@ describe("Vercel web turbo build command", () => {
     );
 
     assert.equal(result.status, 0, `${result.stdout}\n${result.stderr}`);
-    assert.match(result.stdout, /Tests\s+1 passed/);
+    assert.match(stripVTControlCharacters(result.stdout), /Tests\s+1 passed/);
     assert.equal(git("rev-parse", "HEAD"), beforeHead);
     assert.equal(git("rev-list", "--all", "--count"), beforeCount);
     assert.equal(git("status", "--porcelain"), "");
