@@ -11420,7 +11420,7 @@
       "ImageText": {
         "make": "Make text from this image",
         "pending": "Reading the text…",
-        "saved": "Saved {name} next to this image.",
+        "saved": "Saved {name} next to {image}.",
         "exists": "{name} is already in this folder.",
         "taken": "A file or folder with that name is already in this folder. Rename it, then try again.",
         "tooLarge": "This image is over {max} MB, the most that can be read.",

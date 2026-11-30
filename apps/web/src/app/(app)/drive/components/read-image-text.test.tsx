@@ -90,8 +90,20 @@ describe("ReadImageText", () => {
       expect(mocks.push).toHaveBeenCalledWith("/drive/files/f_1"),
     );
     expect(mocks.transcribe).toHaveBeenCalledWith(PATH);
-    expect(mocks.toast.success).toHaveBeenCalledWith("saved:Receipt text.md");
+    expect(mocks.toast.success).toHaveBeenCalledWith(
+      "saved:Receipt text.md,Receipt.jpg",
+    );
     expect(mocks.invalidate).toHaveBeenCalled();
+  });
+
+  it("shows the request as busy at the button while it runs", async () => {
+    mocks.transcribe.mockReturnValueOnce(new Promise(() => {}));
+    renderButton();
+    const button = screen.getByRole("button", { name: "make" });
+    await userEvent.click(button);
+    const busy = await screen.findByRole("button", { name: "pending" });
+    expect(busy).toHaveAttribute("aria-busy", "true");
+    expect(busy.querySelector(".animate-spin")).not.toBeNull();
   });
 
   it("opens the text file that is already there", async () => {

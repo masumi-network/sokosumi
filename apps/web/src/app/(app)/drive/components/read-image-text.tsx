@@ -5,7 +5,7 @@ import {
   VOICE_TRANSCRIPTION_MAX_BYTES,
 } from "@sokosumi/utils";
 import { useQueryClient } from "@tanstack/react-query";
-import { ScanText } from "lucide-react";
+import { Loader2, ScanText } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { useState } from "react";
@@ -67,7 +67,7 @@ export function ReadImageText({
     try {
       const file = await transcribeDriveRecording(pathname);
       void invalidateDrive(queryClient, store);
-      toast.success(t("saved", { name: file.name }));
+      toast.success(t("saved", { name: file.name, image: name }));
       router.push(`/drive/files/${file.id}`);
     } catch (error) {
       if (error instanceof DriveTranscriptError && error.file) {
@@ -92,7 +92,13 @@ export function ReadImageText({
       variant="ghost"
       onClick={handleClick}
     >
-      <ScanText className="size-4" aria-hidden="true" />
+      {/* The loading bar is clipped by the round toolbar button, so the icon
+          spins too: progress shows at the trigger. */}
+      {pending ? (
+        <Loader2 className="size-4 animate-spin" aria-hidden="true" />
+      ) : (
+        <ScanText className="size-4" aria-hidden="true" />
+      )}
     </Button>
   );
 }
