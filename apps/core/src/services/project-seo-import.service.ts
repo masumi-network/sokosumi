@@ -54,6 +54,7 @@ import {
   seoOwnerWhere,
   sha256,
 } from "./project-seo-store";
+import { readTaskSearchPlan, saveTaskSearchPlan } from "./seo-task-search-plan";
 
 const omitRecheckState = { needsAuditRecheck: true } as const;
 
@@ -259,12 +260,12 @@ export async function importProjectSeoAudit(
     throw badRequest("The SEO report is not valid JSON");
   }
   // Only an audit approved with Search Console may return Search Console sections.
-  if (
-    storedSeoAuditSearchConsoleSchema.safeParse(analysis?.request).data
-      ?.searchConsoleAccess
-  )
-    raw = withoutApprovedSearchConsole(raw);
+  const access = storedSeoAuditSearchConsoleSchema.safeParse(analysis?.request)
+    .data?.searchConsoleAccess;
+  const taskReport = raw;
+  if (access) raw = withoutApprovedSearchConsole(raw);
   const payload = parsePublicSeoArtifact(raw);
+  const taskPlan = readTaskSearchPlan(taskReport, payload, access?.propertyId);
   // The worker's plan binds to the audit's own pages and actions. A plan that is not readable is left out.
   const plan = readAuditPlan(raw, payload);
   if (plan) payload.plan = plan;
@@ -423,6 +424,7 @@ export async function importProjectSeoAudit(
         needsAuditRecheck,
       },
     });
+    if (taskPlan) await saveTaskSearchPlan(tx, actor, taskPlan, observation);
     const rankPoints = seoRankPoints(observation.id, payload);
     if (rankPoints.length)
       await tx.projectSeoRankPoint.createMany({ data: rankPoints });

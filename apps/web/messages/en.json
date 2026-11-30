@@ -14103,7 +14103,15 @@
           "restored": "Action restored",
           "note": "Dismissed only hides the action from the lists. It is not verified: the checks keep what they found, and a later check can propose it again.",
           "reviewSaved": "Dismissed. It stays under Dismissed, and the checks keep what they found.",
-          "reviewRestored": "Restored"
+          "reviewRestored": "Restored",
+          "reasonSaved": "Reason saved",
+          "reasonPrefix": "Reason:",
+          "reasonAdd": "Add a reason",
+          "reasonEdit": "Edit",
+          "reasonLabel": "Reason for dismissing",
+          "reasonPlaceholder": "Why does this not apply? Visible to everyone with access to this audit.",
+          "reasonSave": "Save",
+          "reasonCancel": "Cancel"
         },
         "topicPhrase": "The public headlines contain the same phrase.",
         "topicSection": "The publisher assigned these articles to the same section.",
@@ -15110,6 +15118,19 @@
           "label": "Fix first",
           "new": "The previous check found no issue with this rule.",
           "stillOpen": "This test failed in both checks."
+        },
+        "previousPlan": {
+          "label": "Last audit’s priority",
+          "status": {
+            "cleared": "The issue is gone from this check. Stop repeating this fix and move on.",
+            "still_open": "The issue is still present. Check the published page before trying another fix.",
+            "partial": "Part of it is fixed, the rest is still present. Continue with the remaining fixes.",
+            "ranks_up": "Rankings moved up. Keep measuring before building on it.",
+            "ranks_down": "Rankings moved down. Review the approach.",
+            "ranks_mixed": "Rankings moved both ways. Look at the results per device and query.",
+            "ranks_stable": "Rankings held steady. Compare them again after the next check.",
+            "unmeasured": "This check did not measure it."
+          }
         },
         "baseline": "These counts are the baseline for the next comparison."
       },

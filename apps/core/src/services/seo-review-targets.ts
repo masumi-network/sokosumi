@@ -17,6 +17,7 @@ export type SeoReviewCandidate = {
   target: SeoReviewTarget;
   source:
     | { kind: "public" }
+    | { kind: "task_plan"; taskId: string }
     | { kind: "index"; taskId: string; receiptHash: string }
     | { kind: "site"; taskId: string }
     | { kind: "search_console"; taskId: string };
@@ -67,8 +68,14 @@ export function seoReviewTargets(workspace: SeoReviewWorkspace) {
       );
       // scopedAuditPlan keeps or omits the whole plan, so this is the original step index.
       // A step with one backing action uses that action's own dismissal.
-      if (step.kind === "measure" || backingActions.size !== 1)
-        add("plan_step", report.id, String(index));
+      if (step.kind === "measure" || backingActions.size !== 1) {
+        if (report.auditPlanAudience === "task" && report.sourceTaskId) {
+          add("plan_step", report.id, `task-plan:${index}`, {
+            kind: "task_plan",
+            taskId: report.sourceTaskId,
+          });
+        } else add("plan_step", report.id, String(index));
+      }
     });
   }
   const speed = workspace.observations.find((row) => row.kind === "audit_full");

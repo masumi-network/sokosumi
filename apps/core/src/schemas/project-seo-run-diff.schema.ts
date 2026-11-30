@@ -1,6 +1,7 @@
 import { z } from "@hono/zod-openapi";
 
 import { dateTimeSchema } from "@/helpers/datetime";
+import { seoAuditPlanStepSchema } from "./seo-audit-plan.schema";
 import { SEO_MAX_PAGES } from "./seo-page.schema";
 
 /** Rows of each kind a check diff lists. The counts cover all of them. */
@@ -32,6 +33,22 @@ export const seoRunDiffSchema = z
     reason: z.enum(["market", "rulebook", "pages"]).optional(),
     /** Set where the rulebook changed: only the rules both checks tested are compared, `other` rules only one tested. */
     rulebookChange: z.object({ compared: count, other: count }).optional(),
+    /** What the later report measured for the first step of the earlier plan. */
+    previousPlan: seoAuditPlanStepSchema
+      .pick({ action: true, nextCheck: true })
+      .extend({
+        status: z.enum([
+          "cleared",
+          "still_open",
+          "partial",
+          "unmeasured",
+          "ranks_up",
+          "ranks_down",
+          "ranks_mixed",
+          "ranks_stable",
+        ]),
+      })
+      .optional(),
     new: issues,
     newCount: count,
     fixed: issues,

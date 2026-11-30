@@ -1,7 +1,6 @@
 import { Prisma, type ProjectSeoObservation } from "@sokosumi/database";
 import { publicSeoPayloadSchema } from "@/helpers/project-seo-report";
 import prisma from "@/lib/db/prisma";
-import type { SeoRunDiffSource } from "./project-seo-run-diff";
 
 /** Older checks of each kind loaded past a full evidence list: enough to find the check of the same Market. */
 export const SEO_RUN_DIFF_BASELINES = 10;
@@ -14,7 +13,7 @@ export async function loadSeoRunDiffBaselines(
   where: Prisma.ProjectSeoObservationWhereInput,
   evidence: ProjectSeoObservation[],
   limit: number,
-): Promise<SeoRunDiffSource[]> {
+) {
   const oldest = evidence.at(-1);
   if (evidence.length < limit || !oldest) return [];
   const loaded = new Set(evidence.map((row) => row.id));

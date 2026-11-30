@@ -23,6 +23,8 @@ import {
 import prisma from "@/lib/db/prisma";
 import { serializeJobDetails } from "@/types/job";
 
+import { taskHoldsSearchConsoleData } from "./public-share-seo";
+
 /** The most Tasks a Project's client page lists; its counts cover them all. */
 const PUBLIC_PROJECT_TASK_LIMIT = 500;
 
@@ -190,7 +192,10 @@ async function getSplitPublicSharedTask(token: string) {
   return {
     kind: "task" as const,
     share: { ...shareRow, job: null, task: withRelations },
-    task: mapPublicTask(withRelations),
+    task: mapPublicTask(
+      withRelations,
+      await taskHoldsSearchConsoleData(withRelations),
+    ),
   };
 }
 
@@ -237,7 +242,10 @@ function mapPublicTaskMilestone(
   };
 }
 
-function mapPublicTaskJob(taskJob: PublicTaskWithRelations["jobs"][number]) {
+function mapPublicTaskJob(
+  taskJob: PublicTaskWithRelations["jobs"][number],
+  holdsSearchConsoleData: boolean,
+) {
   const job = mapJobWithStatus(taskJob);
 
   return {
@@ -247,11 +255,15 @@ function mapPublicTaskJob(taskJob: PublicTaskWithRelations["jobs"][number]) {
     name: taskJob.name,
     status: job.status,
     agentName: getAgentName(taskJob.agent),
-    shareToken: taskJob.share?.token ?? null,
+    // A Job link opens the Job's result, which can carry the same report.
+    shareToken: holdsSearchConsoleData ? null : (taskJob.share?.token ?? null),
   };
 }
 
-function mapPublicTask(task: PublicTaskWithRelations) {
+function mapPublicTask(
+  task: PublicTaskWithRelations,
+  holdsSearchConsoleData: boolean,
+) {
   const coworkerAssignee = task.assignee
     ? {
         id: task.assignee.id,
@@ -283,11 +295,11 @@ function mapPublicTask(task: PublicTaskWithRelations) {
     assignee,
     /** @deprecated Use `assignee`. Coworker assignee only. */
     coworker: coworkerAssignee,
-    jobs: task.jobs.map((job) => mapPublicTaskJob(job)),
+    jobs: task.jobs.map((job) => mapPublicTaskJob(job, holdsSearchConsoleData)),
     events: task.events
       .map((event) => mapPublicTaskMilestone(event))
       .filter((event): event is PublicSharedTaskMilestone => event !== null),
-    files: (task.files ?? [])
+    files: (holdsSearchConsoleData ? [] : (task.files ?? []))
       .filter(
         (file): file is typeof file & { fileUrl: string } =>
           file.fileUrl !== null,
@@ -328,12 +340,18 @@ export async function getPublicSharedResourceByToken(token: string) {
     if (share.job.taskId) {
       const parentTask = await prisma.task.findFirst({
         where: { id: share.job.taskId },
-        select: { visibility: true, archivedAt: true },
+        select: {
+          id: true,
+          description: true,
+          visibility: true,
+          archivedAt: true,
+        },
       });
       if (
         !parentTask ||
         parentTask.archivedAt !== null ||
-        parentTask.visibility === TaskVisibility.PRIVATE
+        parentTask.visibility === TaskVisibility.PRIVATE ||
+        (await taskHoldsSearchConsoleData(parentTask))
       ) {
         return null;
       }
@@ -358,7 +376,10 @@ export async function getPublicSharedResourceByToken(token: string) {
     return {
       kind: "task" as const,
       share,
-      task: mapPublicTask(share.task),
+      task: mapPublicTask(
+        share.task,
+        await taskHoldsSearchConsoleData(share.task),
+      ),
     };
   }
 

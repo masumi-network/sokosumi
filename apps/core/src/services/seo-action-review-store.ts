@@ -1,3 +1,4 @@
+import { z } from "@hono/zod-openapi";
 import {
   isPrivateReview,
   recommendationEpisodeKey,
@@ -7,6 +8,7 @@ import type {
   ProjectSeoWorkspace,
   SeoActor,
 } from "@/schemas/project-seo.schema";
+import { seoDismissalReasonSchema } from "@/schemas/project-seo-review-dismissal.schema";
 import { seoOwnerWhere, sha256 } from "./project-seo-store";
 import type { PrivateRecommendationReviews } from "./seo-private-recommendation-reviews";
 
@@ -14,6 +16,12 @@ export const dismissalKind = "action_dismissal";
 export function dismissalKey(observationId: string, actionId: string) {
   return `${dismissalKind}:${sha256(JSON.stringify([observationId, actionId]))}`;
 }
+
+const dismissalPayloadSchema = z.object({
+  reason: seoDismissalReasonSchema.optional(),
+});
+const dismissalReason = (payload: unknown) =>
+  dismissalPayloadSchema.safeParse(payload).data?.reason;
 
 export const reviewKind = "recommendation_review";
 export const pageSource = (pageId: string) => `reviewed-page:${pageId}`;
@@ -81,19 +89,28 @@ export async function readSeoActionState(
         },
       ],
     },
-    select: { kind: true, sourceKey: true, artifactHash: true },
+    select: {
+      kind: true,
+      sourceKey: true,
+      artifactHash: true,
+      payload: true,
+    },
   });
   if (!receipts.length) return workspace.actions;
   const reviewed = new Set(
     receipts.filter((r) => r.kind === reviewKind).map((r) => r.artifactHash),
   );
-  const dismissed = new Set(
-    receipts.filter((r) => r.kind === dismissalKind).map((r) => r.sourceKey),
+  const dismissed = new Map(
+    receipts
+      .filter((r) => r.kind === dismissalKind)
+      .map((r) => [r.sourceKey, dismissalReason(r.payload)] as const),
   );
   // Resolve only the selected episode. Looking for another candidate here can resurrect older evidence.
   return workspace.actions.flatMap((row) => {
-    const action = dismissed.has(dismissalKey(row.observationId, row.id))
-      ? { ...row, dismissed: true }
+    const key = dismissalKey(row.observationId, row.id);
+    const reason = dismissed.get(key);
+    const action = dismissed.has(key)
+      ? { ...row, dismissed: true, ...(reason && { dismissedReason: reason }) }
       : row;
     const { followUpReview, ...original } = action;
     if (
