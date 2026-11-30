@@ -60,6 +60,45 @@ describe("read_skill", () => {
     expect(isSkillRead("read_calendar")).toBe(false);
   });
 
+  it("serves revised cmo-v23+ writing skills on read_skill and read_writing_skill while keeping frozen versions immutable", async () => {
+    resolveSokoBotVersion.mockResolvedValue(getSokoBotVersion("cmo-v24"));
+    const v24Tiktok = await readSkill(authorized("cmo-v24"), {
+      skill: "tiktok",
+    });
+    expect(v24Tiktok.content).toContain("Clickbait teasers");
+    expect(v24Tiktok.content).not.toContain("Wait for the last cut.\n\n#");
+    const v24Instagram = await readSkillAgain(
+      authorized("cmo-v24"),
+      "read_writing_skill",
+      { skill: "instagram" },
+    );
+    expect(v24Instagram.content).toContain(
+      "15 to 30 vertical seconds with voiceover or on-screen text and captions",
+    );
+    expect(v24Instagram.content).not.toContain("five seconds with no words");
+
+    // Frozen cmo-v22 and non-CMO versions keep the frozen base TikTok & Instagram skills.
+    resolveSokoBotVersion.mockResolvedValue(getSokoBotVersion("cmo-v22"));
+    const v22Tiktok = await readSkill(authorized("cmo-v22"), {
+      skill: "tiktok",
+    });
+    expect(v22Tiktok.content).not.toContain("Clickbait teasers");
+    const v22Instagram = await readSkillAgain(
+      authorized("cmo-v22"),
+      "read_writing_skill",
+      { skill: "instagram" },
+    );
+    expect(v22Instagram.content).toContain("five seconds with no words");
+
+    resolveSokoBotVersion.mockResolvedValue(getSokoBotVersion("v36"));
+    const personalTiktok = await readSkillAgain(
+      authorized("v36"),
+      "read_writing_skill",
+      { skill: "tiktok" },
+    );
+    expect(personalTiktok.content).not.toContain("Clickbait teasers");
+  });
+
   it("answers an unknown id with the closest ids and every id it can read", async () => {
     resolveSokoBotVersion.mockResolvedValue(getSokoBotVersion("cmo-v24"));
     const unknown = readSkill(authorized("cmo-v24"), {

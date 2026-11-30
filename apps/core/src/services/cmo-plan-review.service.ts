@@ -9,7 +9,7 @@ import {
   CMO_STRATEGY_EXAMPLES,
   CMO_V20_STRATEGY_SKILL,
   CMO_V21_STRATEGY_SKILL,
-  CMO_V22_STRATEGY_SKILL,
+  cmoWritesExamplesOnly,
   cmoWritesStrategyStep,
   type MarketingStrategyPlan,
 } from "@sokosumi/soko-bot";
@@ -497,8 +497,8 @@ export const EVERY_NETWORK_STRATEGY_SKILL = "cmo-strategy-every-network";
 
 /** What the strategy review asks of a Cuso, from the strategy skill his version reads. */
 export function cmoStrategyRules(skills: readonly string[]): PlanReviewOptions {
-  // cmo-v22's strategy skill is cmo-v21's with example posts, not the month.
-  const examplesOnly = skills.includes(CMO_V22_STRATEGY_SKILL);
+  // cmo-v22+ strategy skills show example posts, not the full month.
+  const examplesOnly = cmoWritesExamplesOnly(skills);
   // cmo-v21's strategy skill is cmo-v20's with pillars as industry topics.
   const industryTopics =
     examplesOnly || skills.includes(CMO_V21_STRATEGY_SKILL);

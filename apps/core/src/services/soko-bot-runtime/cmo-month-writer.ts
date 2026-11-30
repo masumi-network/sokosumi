@@ -9,6 +9,7 @@ import {
   CMO_VARIED_PIECE_WRITING_GUIDE,
   type CmoCalendarEntry,
   cmoRevisedWritingSkills,
+  cmoShortsWritingGuide,
   getSokoBotVersion,
   type MarketingStrategyPlan,
   PICTURE_KINDS,
@@ -283,6 +284,8 @@ export function cmoWriterSystem(input: {
   chunkSkills?: boolean;
   /** cmo-v20: short videos are cut from a script; whether the brand has a site. */
   shorts?: { website: boolean };
+  /** The turn version's skills so cmo-v23+ receives revised shorts & writing guides. */
+  versionSkills?: readonly string[];
   /** cmo-v20: the site's pages, one line each with its screenshot. */
   sitePages?: readonly string[];
   /** cmo-v21: the industry research, one line each with its source. */
@@ -290,6 +293,12 @@ export function cmoWriterSystem(input: {
 }): string {
   const { strategy } = input;
   const live = strategy.calendar.filter((entry) => entry.status !== "skipped");
+  const shortsGuide = input.versionSkills
+    ? cmoShortsWritingGuide(input.versionSkills)
+    : CMO_SHORTS_WRITING_GUIDE;
+  const revisedSkills = input.versionSkills
+    ? cmoRevisedWritingSkills(input.versionSkills, WRITING_SKILLS)
+    : undefined;
   return [
     `You are Cuso, the CMO of ${input.businessName}. You write pieces of its approved month. Core checks and saves each piece you return, makes its picture or video and schedules it.`,
     `Voice and cleanliness: Always write in ${input.businessName}'s own first-person voice ("we"/"our" or the founder's "I", matching the brand's language and Brand Brain voice). Never write in third-person brand self-citation (never "${input.businessName}'s page states…", "${input.businessName} offers…", "At ${input.businessName}…", or "A reviewer wrote…" from the brand's own account). Never include prompt meta-labels (such as "Hook:", "CTA:", "Caption:", or "Slide 1:") in drafts, scripts, hookLine, headline, or slides. Never add meta or compliance disclaimers (such as "sample rules, not a recommended model" or "for illustrative purposes only") unless the Brand Brain explicitly requires one.`,
@@ -306,11 +315,14 @@ export function cmoWriterSystem(input: {
         ? "Pictures here take an old print's style: give every piece with a picture a styleLook, and a headline or slideHeadlines."
         : "Pictures here are made from the brand's own pictures: leave styleLook, headline and slideHeadlines null.",
     input.shorts
-      ? `${CMO_SHORTS_WRITING_GUIDE}${input.shorts.website ? "" : "\nThis brand has no website: never site_tour."}`
+      ? `${shortsGuide}${input.shorts.website ? "" : "\nThis brand has no website: never site_tour."}`
       : "Leave shortFormat and hookLine null.",
     input.chunkSkills
       ? ""
-      : writingSkillsBrief(live.map((entry) => entry.channel)),
+      : writingSkillsBrief(
+          live.map((entry) => entry.channel),
+          revisedSkills,
+        ),
     "Brand Brain:",
     JSON.stringify(compactBrandBrain(input.brain)),
     input.proof.length > 0
@@ -756,6 +768,7 @@ export async function writeCmoMonthPieces(
         writerInputFailed(null, authorized.turn.id, "industry"),
       )
     : null;
+  const versionSkills = getSokoBotVersion(authorized.turn.versionId).skills;
   const system = cmoWriterSystem({
     businessName: cuso.businessName,
     strategy,
@@ -769,6 +782,7 @@ export async function writeCmoMonthPieces(
     scenes: cmoWritesSceneVisuals(authorized.turn.versionId),
     picked: picksPictures,
     chunkSkills: points,
+    versionSkills,
     ...(shorts ? { shorts: { website: Boolean(cuso.websiteUrl) } } : {}),
     sitePages: cmoReadsSitePages(authorized.turn.versionId)
       ? cmoWriterSitePages(
@@ -785,10 +799,7 @@ export async function writeCmoMonthPieces(
     points
       ? writingSkillsBrief(
           [channel],
-          cmoRevisedWritingSkills(
-            getSokoBotVersion(authorized.turn.versionId).skills,
-            WRITING_SKILLS,
-          ),
+          cmoRevisedWritingSkills(versionSkills, WRITING_SKILLS),
         )
       : undefined;
   const byId = new Map(batch.map((piece) => [piece.id, piece]));
