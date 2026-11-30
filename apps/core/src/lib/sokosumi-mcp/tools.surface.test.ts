@@ -1145,6 +1145,10 @@ const FIXTURES: Record<string, Record<string, unknown>> = {
   chats_earlier_threads: { limit: 20 },
   chats_messages: { id: "room-1", limit: 20 },
   chats_send: { id: "room-1", body: { content: "Draft is ready." } },
+  chats_upload_url: {
+    id: "room-1",
+    body: { filename: "launch.png", contentType: "image/png", size: 2048 },
+  },
   chats_get_message: { id: "room-1", messageId: "msg-1" },
   chats_edit_message: {
     id: "room-1",
