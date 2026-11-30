@@ -1061,12 +1061,16 @@ export async function readCmoProduction(
   const all = await productionRuns(cuso.sokoBotId, approvedAt, runsNow);
   const prefix = approvalRunPrefix(cuso.sokoBotId, approvedAt);
   const runs = all.filter((run) => run.clientTurnId.startsWith(prefix));
-  // A follow-up a run left behind (wait_for) works on the same pieces.
+  // A follow-up a run left behind (wait_for) works on the same pieces, and an
+  // active foreground owner chat turn can still edit posts or report updates.
   const following = await prisma.sokoBotTurn.count({
     where: {
       sokoBotId: cuso.sokoBotId,
-      clientTurnId: { startsWith: "watch:" },
       status: { in: [...RUN_ACTIVE] },
+      OR: [
+        { clientTurnId: { startsWith: "watch:" } },
+        { source: "CHAT", parentTurnId: null },
+      ],
     },
   });
   const working =
@@ -1125,6 +1129,7 @@ export async function readCmoProduction(
 export async function advanceCmoProduction(
   cuso: Cuso,
   now: Date = new Date(),
+  options: { onlyIfPending?: boolean } = {},
 ): Promise<CmoProductionStatus> {
   const connected = await cmoConnectedChannels(cuso.projectId);
   const {
@@ -1144,6 +1149,9 @@ export async function advanceCmoProduction(
     subscribed: await isCmoSubscribed(cuso),
     now,
   });
+  if (options.onlyIfPending && (working || pending.length === 0)) {
+    return current;
+  }
   if (current.state === "planning" && version && strategy?.monthWriter) {
     if (cmoMonthCalendarDue(strategy.monthWriter, current.level, now))
       kickCmoMonthCalendar(cuso, version.id, current.level);
@@ -1332,6 +1340,15 @@ async function onlyOnce(
         where: { sokoBotId, clientTurnId: { startsWith: attemptPrefix } },
       });
       if (existing > 0) return false;
+      const activeChat = await tx.sokoBotTurn.count({
+        where: {
+          sokoBotId,
+          source: "CHAT",
+          parentTurnId: null,
+          status: { in: [...RUN_ACTIVE] },
+        },
+      });
+      if (activeChat > 0) return false;
       await start();
       return true;
     },
@@ -1340,11 +1357,16 @@ async function onlyOnce(
 }
 
 /** Starts production in the background; the caller's request does not wait. */
-export function kickCmoProduction(sokoBotId: string): void {
+export function kickCmoProduction(
+  sokoBotId: string,
+  options?: { onlyIfPending?: boolean },
+): void {
   waitUntil(
     runAsBackgroundWork(() =>
       findCusoForBot(sokoBotId)
-        .then((cuso) => (cuso ? advanceCmoProduction(cuso) : null))
+        .then((cuso) =>
+          cuso ? advanceCmoProduction(cuso, undefined, options) : null,
+        )
         .catch((error: unknown) => {
           // Production errors can quote the plan or a prompt: name and code.
           emitCoreWarning(

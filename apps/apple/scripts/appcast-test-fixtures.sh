@@ -1,23 +1,20 @@
 #!/usr/bin/env bash
 #
-# Checks check-appcast.sh and release-notes.sh against hand-built appcasts,
-# signed with a throwaway key, without Sparkle, a build or the network.
+# Builds appcast fixtures for __tests__/appcast.test.ts, signed with a throwaway
+# key, without Sparkle, an app build or the network.
 #
-#   apps/apple/scripts/test-check-appcast.sh
+#   pnpm exec vitest run --config apps/apple/scripts/vitest.appcast.config.mts
 #
-# It also runs check-exported-app.sh on an unsigned bundle, which must fail
-# naming the step rather than stopping silently.
+# The unsigned bundle lets the suite exercise check-exported-app.sh's named
+# failure when codesign cannot read the bundle.
 #
 # `Swift lint and format` runs it on pull requests. It never touches the real
 # Sparkle key.
 
 set -euo pipefail
 
-SCRIPTS="$(cd "$(dirname "$0")" && pwd)"
-WORK="$(mktemp -d)"
-trap 'rm -rf "$WORK"' EXIT
+WORK="${1:?usage: appcast-test-fixtures.sh <work-directory>}"
 REPO_URL="https://github.com/masumi-network/sokosumi"
-failures=0
 
 cat > "$WORK/sign.swift" <<'SWIFT'
 import CryptoKit
@@ -47,7 +44,6 @@ fi
 PRIVATE_KEY="$(sed -n 1p "$WORK/key")"
 OTHER_PRIVATE_KEY="$(sed -n 1p "$WORK/other-key")"
 SPARKLE_ED_PUBLIC_KEY="$(sed -n 2p "$WORK/key")"
-export SPARKLE_ED_PUBLIC_KEY
 
 cat > "$WORK/CHANGELOG.md" <<'MD'
 # Changelog
@@ -136,90 +132,39 @@ appcast() {
 XML
 }
 
-pass() {
-  local name="$1"
-  shift
-  if "$@" > "$WORK/out" 2>&1; then
-    echo "ok   $name"
-  else
-    echo "FAIL $name: expected success"
-    sed 's/^/     /' "$WORK/out"
-    failures=$((failures + 1))
-  fi
-}
+# The release notes cases compare against these hand-written sections.
+printf '%s' "$NOTES_110" > "$WORK/notes-1.1.0.txt"
+printf '%s' "$NOTES_100" > "$WORK/notes-1.0.0.txt"
 
-reject() {
-  local name="$1" reason="$2"
-  shift 2
-  if "$@" > "$WORK/out" 2>&1; then
-    echo "FAIL $name: expected a failure"
-    failures=$((failures + 1))
-  elif ! grep -q "$reason" "$WORK/out"; then
-    echo "FAIL $name: failed without naming \"$reason\""
-    sed 's/^/     /' "$WORK/out"
-    failures=$((failures + 1))
-  else
-    echo "ok   $name"
-  fi
-}
-
-check() {
-  "$SCRIPTS/check-appcast.sh" "$1" "${2:-$DMG}" "$APP" "$WORK/CHANGELOG.md"
-}
-
-# release-notes.sh
-pass "notes for 1.1.0 are its changelog section and the release link" \
-  test "$("$SCRIPTS/release-notes.sh" "$WORK/CHANGELOG.md" 1.1.0)" = "$NOTES_110"
-pass "notes for the first release read its unlinked heading" \
-  test "$("$SCRIPTS/release-notes.sh" "$WORK/CHANGELOG.md" 1.0.0)" = "$NOTES_100"
-reject "notes for a version the changelog lacks" "no section for 1.2.0" \
-  "$SCRIPTS/release-notes.sh" "$WORK/CHANGELOG.md" 1.2.0
-
-# check-appcast.sh
+# Appcasts for check-appcast.sh.
 appcast "$WORK/good.xml"
-pass "a signed appcast for the disk image" check "$WORK/good.xml"
 
 appcast "$WORK/other-key.xml" signature="$("$WORK/sign" sign "$OTHER_PRIVATE_KEY" "$DMG")"
-reject "a signature from another key" "signature does not verify" check "$WORK/other-key.xml"
 
 cp "$DMG" "$WORK/tampered.dmg"
 # Flip the byte rather than write a fixed one: the image is random, so a
 # fixed byte already sits there 1 time in 256 and nothing changes.
 byte="$(od -An -tu1 -j100 -N1 "$WORK/tampered.dmg" | tr -d ' ')"
 printf "\\$(printf '%03o' $(((byte + 1) % 256)))" | dd of="$WORK/tampered.dmg" bs=1 seek=100 conv=notrunc 2> /dev/null
-reject "a disk image changed after signing" "signature does not verify" check "$WORK/good.xml" "$WORK/tampered.dmg"
 
 appcast "$WORK/length.xml" length=4095
-reject "a length that is not the disk image's" "length" check "$WORK/length.xml"
 
 appcast "$WORK/mutable-url.xml" url="$REPO_URL/releases/download/macos-latest/Sokosumi.dmg"
-reject "an item pointing at the mutable macos-latest copy" "macos-v1.1.0" check "$WORK/mutable-url.xml"
 
 appcast "$WORK/build.xml" version=8122
-reject "a build number that is not the app's" "sparkle:version" check "$WORK/build.xml"
 
 appcast "$WORK/short.xml" short=1.0.0
-reject "a version that is not the app's" "sparkle:shortVersionString" check "$WORK/short.xml"
 
 appcast "$WORK/old-notes.xml" notes="$NOTES_100"
-reject "notes from another version's section" "description" check "$WORK/old-notes.xml"
 
 appcast "$WORK/no-link.xml" notes="${NOTES_110%$'\n\n'*}"
-reject "notes without the release link" "description" check "$WORK/no-link.xml"
 
 appcast "$WORK/two-items.xml" extra="<item><title>beta</title></item>"
-reject "an appcast with more than one item" "one item" check "$WORK/two-items.xml"
 
 # check-exported-app.sh: an unsigned bundle must fail by name, not silently.
 UNSIGNED="$WORK/Unsigned.app"
 mkdir -p "$UNSIGNED/Contents/MacOS"
 cp "$WORK/sign" "$UNSIGNED/Contents/MacOS/Sokosumi"
 cp "$APP/Contents/Info.plist" "$UNSIGNED/Contents/Info.plist"
-reject "an exported app codesign cannot read" "::error::codesign" \
-  "$SCRIPTS/check-exported-app.sh" "$UNSIGNED"
 
-if ((failures > 0)); then
-  echo "$failures appcast check test(s) failed" >&2
-  exit 1
-fi
-echo "Appcast checks behave."
+printf '%s\n' "$SPARKLE_ED_PUBLIC_KEY"

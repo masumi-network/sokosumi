@@ -3,6 +3,11 @@ import {
   ACTION_LABELS,
   SOKO_BOT_SEO_WRITE_CAPABILITIES,
 } from "@sokosumi/soko-bot";
+import {
+  SOCIAL_POST_TEXT_LIMITS,
+  type SocialPostProvider,
+  socialPostProviderLabel,
+} from "@sokosumi/utils";
 import { z } from "zod";
 
 /** A comment that also changed the status says which change it was. */
@@ -186,6 +191,43 @@ export async function seoTaskLabels(
   );
 }
 
+const SOCIAL_POST_SNIPPET_MAX = 48;
+
+function isKnownSocialProvider(value: string): value is SocialPostProvider {
+  return value in SOCIAL_POST_TEXT_LIMITS;
+}
+
+function socialPostSnippet(text: string): string {
+  const normalized = text.replace(/\s+/g, " ").trim();
+  if (!normalized) return "";
+  const chars = [...normalized];
+  if (chars.length <= SOCIAL_POST_SNIPPET_MAX) return normalized;
+  const clipped = chars.slice(0, SOCIAL_POST_SNIPPET_MAX).join("");
+  const boundary = clipped.lastIndexOf(" ");
+  const head =
+    boundary >= Math.floor(SOCIAL_POST_SNIPPET_MAX / 2)
+      ? clipped.slice(0, boundary)
+      : clipped;
+  return `${head.trimEnd()}…`;
+}
+
+function socialPostLinkLabel(post: {
+  provider?: string | null;
+  text?: string | null;
+}): string {
+  const normalizedProvider = post.provider?.toLowerCase();
+  const provider =
+    normalizedProvider && isKnownSocialProvider(normalizedProvider)
+      ? socialPostProviderLabel(normalizedProvider)
+      : null;
+  const snippet =
+    typeof post.text === "string" ? socialPostSnippet(post.text) : "";
+  if (provider && snippet) return `Open ${provider} post: ${snippet}`;
+  if (snippet) return `Open post: ${snippet}`;
+  if (provider) return `Open ${provider} post`;
+  return "Open post";
+}
+
 /** Literal text inside markdown: a Task called "[TEST] Launch" keeps its brackets. */
 export function linkText(value: string): string {
   return value.slice(0, 120).replace(/[[\]\\]/g, "\\$&");
@@ -259,11 +301,15 @@ export function actionTarget(
   }
   if (SOCIAL_POST_CAPABILITIES.has(call.capability)) {
     const post = z
-      .object({ projectId: z.string().min(1) })
+      .object({
+        projectId: z.string().min(1),
+        provider: z.string().nullable().optional(),
+        text: z.string().nullable().optional(),
+      })
       .safeParse(call.result);
-    return post.success
-      ? `([Open post](/social?projectId=${encodeURIComponent(post.data.projectId)}&postId=${encodeURIComponent(id)}))`
-      : "";
+    if (!post.success) return "";
+    const label = socialPostLinkLabel(post.data);
+    return `([${linkText(label)}](/social?projectId=${encodeURIComponent(post.data.projectId)}&postId=${encodeURIComponent(id)}))`;
   }
   if (AD_CAMPAIGN_CAPABILITIES.has(call.capability)) {
     const campaign = z

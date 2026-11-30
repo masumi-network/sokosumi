@@ -1,9 +1,7 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import { test } from 'node:test';
 import vm from 'node:vm';
-
-const source = readFileSync(new URL('../public/cookie-consent.js', import.meta.url), 'utf8');
+import { test } from 'vitest';
+import source from '../public/cookie-consent.js?raw';
 const key = 'cmo-cookie-consent-v1';
 function browser({ choice, age = 0, gpc = false, analytics = 'G-TEST', geo = { consentRequired: true }, shared, hostname = 'www.cmo.xyz' } = {}) {
   const nodes = [];

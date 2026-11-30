@@ -88,6 +88,18 @@ describe("persistedToolResult", () => {
     );
   });
 
+  it("redacts untrusted nextCursor fields even on a calendar read", () => {
+    const secret = "pm_abcdefghijkl";
+    const stored = persistedToolResult(
+      { nextCursor: secret, pieces: [{ nextCursor: secret }] },
+      "read_calendar",
+    );
+    expect(stored).toEqual({
+      nextCursor: "[Sensitive value removed]",
+      pieces: [{ nextCursor: "[Sensitive value removed]" }],
+    });
+  });
+
   it("stores a small result as it is", () => {
     expect(persistedToolResult({ url: "https://example.com/a" })).toEqual({
       url: "https://example.com/a",

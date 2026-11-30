@@ -977,6 +977,18 @@ describe("ad campaign management contracts", () => {
     });
   });
 
+  it("guides clean prompt removal on update_schedule and clear draft approval status on social/newsletter drafts", () => {
+    expect(SOKO_BOT_TOOL_DESCRIPTIONS.update_schedule).toMatch(
+      /delete that instruction cleanly.*rather than leaving negative reminders/i,
+    );
+    expect(SOKO_BOT_TOOL_DESCRIPTIONS.create_social_post).toMatch(
+      /Needs approval \(NEEDS_APPROVAL\).*unpublished draft awaiting approval.*review and approve/i,
+    );
+    expect(SOKO_BOT_TOOL_DESCRIPTIONS.newsletter_draft_issue).toMatch(
+      /unsent DRAFT.*not sent yet.*Newsletter UI/i,
+    );
+  });
+
   describe("mechanical trap guardrails in tool contracts", () => {
     it("steers visual requests to generate_image raster output and documents model credit tiers", () => {
       const imageDesc = SOKO_BOT_TOOL_DESCRIPTIONS.generate_image;

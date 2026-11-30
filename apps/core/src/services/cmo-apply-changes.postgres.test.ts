@@ -80,8 +80,8 @@ import {
 import {
   CMO_CALENDAR_RESPONSE_CAP_BYTES,
   CMO_READ_CAP_BYTES,
-  executeCmoRead,
-} from "@/services/soko-bot-runtime/cmo-reads";
+} from "@/services/soko-bot-runtime/cmo-calendar-pagination";
+import { executeCmoRead } from "@/services/soko-bot-runtime/cmo-reads";
 import {
   buildCmoStrategyChangeBrief,
   cmoChangeCalendar,

@@ -6,6 +6,11 @@
     "node": "26.x"
   },
   "scripts": {
-    "test": "node --test scripts/test-cookie-consent.mjs scripts/test-analytics.mjs"
+    "test": "vitest run",
+    "test:quick": "vitest run --since-last-run",
+    "test:ci": "vitest run"
+  },
+  "devDependencies": {
+    "vitest": "5.1.2"
   }
 }

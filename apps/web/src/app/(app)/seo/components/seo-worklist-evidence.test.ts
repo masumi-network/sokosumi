@@ -2,8 +2,18 @@ import { createTranslator, type Messages } from "next-intl";
 import { expect, it } from "vitest";
 import type { useSeoResultTranslations } from "@/i18n/use-seo-result-translations";
 import messages from "../../../../../messages/en.json";
-import { seoTestObservation, seoTestWorkspace } from "./seo-test-fixture";
-import { seoWorklistEvidence } from "./seo-worklist-evidence";
+import { currentDiscoveryResult } from "./seo-audit-discovery";
+import { seoStrategyRows } from "./seo-places-model";
+import { seoReviewDismissals } from "./seo-review-dismissals";
+import {
+  seoTestObservation,
+  seoTestStrategy,
+  seoTestWorkspace,
+} from "./seo-test-fixture";
+import {
+  seoDismissedEvidence,
+  seoWorklistEvidence,
+} from "./seo-worklist-evidence";
 
 const t: ReturnType<typeof useSeoResultTranslations<"App.Seo">> =
   createTranslator<Messages, "App.Seo">({
@@ -190,4 +200,276 @@ it("joins a home page measurement to rows that name the page without its root sl
   data.findings = [{ ...finding, id: "access", rowId: "AC-01", evidence: [] }];
   data.observations[0].checklistBreakdown = breakdown([gap]);
   expect(rows()).toHaveLength(0);
+});
+
+it("names each recommendation as Core does, and moves a dismissed one from the lists to the fold", () => {
+  const data = seoTestWorkspace(),
+    audit = seoTestObservation(data);
+  const pageUrl = data.pages[0].url;
+  data.observations = [
+    {
+      ...audit,
+      kind: "audit_full",
+      sourceTaskId: "task-1",
+      pageSpeed: [
+        {
+          device: "mobile",
+          pageUrl,
+          testedUrl: pageUrl,
+          lab: {
+            status: "measured",
+            median: { lcp: 7350, cls: 0, tbt: 18, fcp: 1200, si: 2680 },
+            lighthouse: "13.6.0",
+            ok: 1,
+            runs: 1,
+            pageSpeed: { scores: { performance: 76 }, insights: [] },
+          },
+          field: { status: "not_checked" },
+        },
+      ],
+    },
+  ];
+  data.auditSearchConsole = [
+    {
+      taskId: "task-1",
+      observationId: "search-observation",
+      propertyId: "sc-domain:example.com",
+      from: new Date("2026-01-01T00:00:00Z"),
+      to: new Date("2026-01-03T00:00:00Z"),
+      pageUrls: [pageUrl],
+      measuredPages: [],
+      coverage: "complete",
+      clicks: 1,
+      impressions: 2,
+      ctr: 0.5,
+      averagePosition: 3,
+      opportunities: [],
+      previous: null,
+      queries: { rows: [], truncated: false },
+      discovery: {
+        checkedAt: new Date("2026-01-03T00:00:00Z"),
+        status: "available",
+        sitemaps: [],
+        inspections: [],
+        changes: [],
+        publicSitemaps: [],
+        actions: [
+          {
+            url: "https://example.com/sitemap.xml",
+            action: "Submit the sitemap",
+            evidence: "Not submitted.",
+          },
+        ],
+      },
+      pageDiscovery: {
+        recent: {
+          from: new Date("2026-01-01T00:00:00Z"),
+          to: new Date("2026-01-02T00:00:00Z"),
+        },
+        previous: {
+          from: new Date("2025-12-30T00:00:00Z"),
+          to: new Date("2025-12-31T00:00:00Z"),
+        },
+        limited: false,
+        pages: [
+          {
+            pageUrl,
+            reason: "lowCtr",
+            totals: { clicks: 1, impressions: 2 },
+            recent: { clicks: 1, impressions: 2 },
+            previous: { clicks: 1, impressions: 2 },
+            query: null,
+            suggestion: "Rewrite the title",
+          },
+        ],
+      },
+    },
+  ];
+  data.siteEvidence = {
+    taskId: "task-2",
+    observationId: "site-observation",
+    auditPageUrl: pageUrl,
+    observedAt: audit.observedAt,
+    sampledPages: [pageUrl],
+    complete: true,
+    targets: [
+      {
+        targetUrl: "https://example.com/gone",
+        donorUrls: [],
+        contentDonorUrls: [],
+        sitemapUrls: [],
+        status: "fix_link",
+        action: "Fix the link",
+        httpStatus: 404,
+      },
+      {
+        targetUrl: "https://example.com/ok",
+        donorUrls: [],
+        contentDonorUrls: [],
+        sitemapUrls: [],
+        status: "observed",
+        action: "Nothing to do",
+      },
+    ],
+  };
+  data.strategy = {
+    ...seoTestStrategy(),
+    observationId: "strategy-observation",
+    actions: [
+      {
+        kind: "promote",
+        title: "Post in the community",
+        why: "Threads ask for it.",
+        expectedEffect: "Links.",
+        effort: "low",
+        limit: null,
+        place: {
+          name: "Reddit",
+          url: "https://reddit.com/r/battery",
+          form: "post",
+        },
+        targets: [
+          {
+            url: "https://reddit.com/r/battery/t1",
+            title: "A thread",
+            type: "forum",
+            serps: 3,
+            state: "not mentioned",
+          },
+        ],
+      },
+      {
+        kind: "get listed",
+        title: "Ask to be added to these lists",
+        why: "Lists exist.",
+        expectedEffect: "Listed.",
+        effort: "medium",
+        limit: null,
+        targets: [
+          {
+            url: "https://lists.example/best",
+            title: "Best apps",
+            type: "listicle",
+            serps: 2,
+            state: "not mentioned",
+          },
+          {
+            url: "https://lists.example/linked",
+            title: "Linked",
+            type: "listicle",
+            serps: 2,
+            state: "links",
+          },
+        ],
+      },
+      {
+        kind: "new page",
+        title: "Write a comparison page",
+        why: "People search it.",
+        expectedEffect: "Traffic.",
+        effort: "high",
+        limit: null,
+        targets: [],
+      },
+    ],
+  };
+  const report = currentDiscoveryResult(data);
+  const rows = seoWorklistEvidence(data, report, [], t);
+  expect(rows.map((row) => row.review)).toEqual([
+    {
+      kind: "page_speed",
+      observationId: audit.id,
+      targetId: JSON.stringify([pageUrl, "mobile"]),
+    },
+    {
+      kind: "discovery_action",
+      observationId: "search-observation",
+      targetId: JSON.stringify([
+        "https://example.com/sitemap.xml",
+        "Submit the sitemap",
+      ]),
+    },
+    {
+      kind: "property_suggestion",
+      observationId: "search-observation",
+      targetId: pageUrl,
+    },
+    {
+      kind: "site_target",
+      observationId: "site-observation",
+      targetId: "https://example.com/gone",
+    },
+    // A community stands for its action as a whole; a listing page is one target of its action.
+    {
+      kind: "strategy_action",
+      observationId: "strategy-observation",
+      targetId: "2",
+    },
+    {
+      kind: "strategy_action",
+      observationId: "strategy-observation",
+      targetId: "0",
+    },
+    {
+      kind: "strategy_action",
+      observationId: "strategy-observation",
+      targetId: JSON.stringify([1, "https://lists.example/best"]),
+    },
+  ]);
+  const dismissals = seoReviewDismissals({
+    reviewDismissals: [
+      {
+        kind: "site_target",
+        observationId: "site-observation",
+        targetId: "https://example.com/gone",
+      },
+      {
+        kind: "strategy_action",
+        observationId: "strategy-observation",
+        targetId: JSON.stringify([1, "https://lists.example/best"]),
+      },
+      // A dismissal of another check hides nothing here.
+      {
+        kind: "page_speed",
+        observationId: "another-check",
+        targetId: JSON.stringify([pageUrl, "mobile"]),
+      },
+    ],
+  });
+  const shown = seoWorklistEvidence(data, report, [], t, dismissals);
+  expect(shown.map((row) => row.title)).toEqual(
+    rows
+      .filter((row) => !row.review || !dismissals.has(row.review))
+      .map((row) => row.title),
+  );
+  expect(shown).toHaveLength(rows.length - 2);
+  const dismissed = seoDismissedEvidence(data, report, [], t, dismissals);
+  expect(dismissed.map((row) => row.review)).toEqual([
+    {
+      kind: "site_target",
+      observationId: "site-observation",
+      targetId: "https://example.com/gone",
+    },
+    {
+      kind: "strategy_action",
+      observationId: "strategy-observation",
+      targetId: JSON.stringify([1, "https://lists.example/best"]),
+    },
+  ]);
+  // A dismissal whose evidence a later check took away lists nothing.
+  data.siteEvidence = undefined;
+  expect(
+    seoDismissedEvidence(data, report, [], t, dismissals).map(
+      (row) => row.review?.kind,
+    ),
+  ).toEqual(["strategy_action"]);
+  // The step that counts the strategy rows counts the ones left.
+  expect(seoStrategyRows(data.strategy, dismissals.has)).toMatchObject({
+    count: 2,
+    places: false,
+  });
+  expect(seoStrategyRows(data.strategy)).toMatchObject({
+    count: 3,
+    places: false,
+  });
 });

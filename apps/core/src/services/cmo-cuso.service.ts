@@ -380,11 +380,18 @@ export async function listCusosWithApprovedStrategy(): Promise<Cuso[]> {
 }
 
 /** Paid and approved: Cuso makes the whole month now (cmo-production.service). */
-export async function startCmoProduction(sokoBotId: string): Promise<void> {
+export async function startCmoProduction(
+  sokoBotId: string,
+  options?: { onlyIfPending?: boolean },
+): Promise<void> {
   const { kickCmoProduction } = await import(
     "@/services/cmo-production.service"
   );
-  kickCmoProduction(sokoBotId);
+  if (options) {
+    kickCmoProduction(sokoBotId, options);
+  } else {
+    kickCmoProduction(sokoBotId);
+  }
 }
 
 /** A Project's Cuso, if it has one, makes its newly approved month. */
