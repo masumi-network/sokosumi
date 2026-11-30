@@ -36,6 +36,8 @@ export interface CmoMonthSlot {
   pillar: string;
   approach: Approach;
   stage: Stage;
+  /** Campaign id from `plan.campaigns` when this slot falls in its window. */
+  campaignId?: string;
   /** What the post builds on: a research item or a Brand Brain fact. */
   seed?: string;
 }
@@ -207,23 +209,225 @@ function bucketNetwork(entry: Pick<CmoCalendarEntry, "channel" | "format">) {
 
 type Position = Omit<CmoMonthSlot, "id" | "pillar" | "approach" | "stage">;
 
-/** `count` days of a week, spread evenly from its first. */
-function weekDays(count: number): number[] {
-  if (count >= 7)
-    return Array.from({ length: count }, (_, index) => index % 7).sort(
-      (a, b) => a - b,
-    );
-  return Array.from({ length: count }, (_, index) =>
-    Math.floor((index * 7) / count),
+const QUIET_DAY_RE =
+  /\b(stay quiet|keep\b[^.!?\n]{0,40}\bquiet|no posts?|do not post|don't post|post nothing|pause posting|quiet day)\b/i;
+
+const MONTH_NUMBERS: Readonly<Record<string, number>> = {
+  jan: 1,
+  january: 1,
+  januar: 1,
+  feb: 2,
+  february: 2,
+  februar: 2,
+  mar: 3,
+  march: 3,
+  mär: 3,
+  märz: 3,
+  maerz: 3,
+  apr: 4,
+  april: 4,
+  may: 5,
+  mai: 5,
+  jun: 6,
+  june: 6,
+  juni: 6,
+  jul: 7,
+  july: 7,
+  juli: 7,
+  aug: 8,
+  august: 8,
+  sep: 9,
+  sept: 9,
+  september: 9,
+  oct: 10,
+  october: 10,
+  okt: 10,
+  oktober: 10,
+  nov: 11,
+  november: 11,
+  dec: 12,
+  december: 12,
+  dez: 12,
+  dezember: 12,
+};
+
+function resolveMonthDay(
+  month: number,
+  day: number,
+  start: string,
+  end: string,
+): string | null {
+  if (month < 1 || month > 12 || day < 1 || day > 31) return null;
+  const years = [
+    ...new Set([Number(start.slice(0, 4)), Number(end.slice(0, 4))]),
+  ];
+  for (const year of years) {
+    const candidate = `${year}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
+    const parsed = new Date(`${candidate}T00:00:00Z`);
+    if (
+      parsed.getUTCFullYear() === year &&
+      parsed.getUTCMonth() + 1 === month &&
+      parsed.getUTCDate() === day &&
+      candidate >= start &&
+      candidate <= end
+    ) {
+      return candidate;
+    }
+  }
+  return null;
+}
+
+const MONTH_NAMES_PATTERN = Object.keys(MONTH_NUMBERS).join("|");
+const ABBREV_MONTH_END_RE = new RegExp(
+  `\\b(?:${MONTH_NAMES_PATTERN})\\.$`,
+  "i",
+);
+const ORDINAL_DAY_END_RE = /\b\d{1,2}\.$/;
+const MONTH_DAY_END_RE = new RegExp(
+  `\\b(?:${MONTH_NAMES_PATTERN})\\.?\\s+\\d{1,2}\\.$`,
+  "i",
+);
+const STARTS_WITH_MONTH_ONLY_RE = new RegExp(
+  `^(?:${MONTH_NAMES_PATTERN})\\b(?!\\.?\\s+\\d{1,2}\\b)`,
+  "i",
+);
+
+function splitSentences(text: string): string[] {
+  const sentences: string[] = [];
+  for (const line of text.split(/\r?\n+/)) {
+    const raw = line
+      .split(/(?<=[.!?])\s+/)
+      .map((part) => part.trim())
+      .filter(Boolean);
+    const withAbbrevMonths: string[] = [];
+    for (const part of raw) {
+      const prev = withAbbrevMonths.at(-1);
+      if (
+        prev !== undefined &&
+        ABBREV_MONTH_END_RE.test(prev) &&
+        /^(?:\d{1,2}|\d{4})\b/.test(part)
+      ) {
+        withAbbrevMonths[withAbbrevMonths.length - 1] = `${prev} ${part}`;
+      } else {
+        withAbbrevMonths.push(part);
+      }
+    }
+    const merged: string[] = [];
+    for (const part of withAbbrevMonths) {
+      const prev = merged.at(-1);
+      if (
+        prev !== undefined &&
+        ORDINAL_DAY_END_RE.test(prev) &&
+        !MONTH_DAY_END_RE.test(prev) &&
+        STARTS_WITH_MONTH_ONLY_RE.test(part)
+      ) {
+        merged[merged.length - 1] = `${prev} ${part}`;
+      } else {
+        merged.push(part);
+      }
+    }
+    sentences.push(...merged);
+  }
+  return sentences;
+}
+
+function datesInClause(clause: string, start: string, end: string): string[] {
+  const found = new Set<string>();
+  for (const match of clause.matchAll(/\b(\d{4}-\d{2}-\d{2})\b/g)) {
+    const date = match[1]!;
+    if (date >= start && date <= end) found.add(date);
+  }
+  const monthFirst = new RegExp(
+    `\\b(${MONTH_NAMES_PATTERN})\\.?\\s+(\\d{1,2})(?:st|nd|rd|th)?\\b`,
+    "gi",
   );
+  for (const match of clause.matchAll(monthFirst)) {
+    const month = MONTH_NUMBERS[match[1]!.toLowerCase()];
+    const day = Number(match[2]);
+    const resolved = month ? resolveMonthDay(month, day, start, end) : null;
+    if (resolved) found.add(resolved);
+  }
+  const dayFirst = new RegExp(
+    `\\b(\\d{1,2})(?:\\.|st|nd|rd|th)?\\s+(${MONTH_NAMES_PATTERN})\\b`,
+    "gi",
+  );
+  for (const match of clause.matchAll(dayFirst)) {
+    const day = Number(match[1]);
+    const month = MONTH_NUMBERS[match[2]!.toLowerCase()];
+    const resolved = month ? resolveMonthDay(month, day, start, end) : null;
+    if (resolved) found.add(resolved);
+  }
+  return [...found];
+}
+
+/**
+ * Quiet holiday dates inside the 28-day month window, read from `plan.start`
+ * notes ("Dec 8: Immaculate Conception, stay quiet") and `plan.weeks` tasks
+ * ("Keep US Thanksgiving quiet").
+ */
+export function cmoQuietDates(
+  plan: Pick<Partial<MarketingStrategyPlan>, "start" | "weeks">,
+  start: string,
+): Set<string> {
+  const end = addDays(start, CMO_MONTH_DAYS - 1);
+  const quiet = new Set<string>();
+  for (const point of plan.start?.working ?? []) {
+    for (const sentence of splitSentences(point.text)) {
+      if (!QUIET_DAY_RE.test(sentence)) continue;
+      for (const date of datesInClause(sentence, start, end)) quiet.add(date);
+    }
+  }
+  for (const week of plan.weeks ?? []) {
+    for (const task of week.tasks ?? []) {
+      if (!QUIET_DAY_RE.test(task.task)) continue;
+      if (task.due && task.due >= start && task.due <= end) quiet.add(task.due);
+      for (const date of datesInClause(task.task, start, end)) quiet.add(date);
+    }
+  }
+  return quiet;
+}
+
+/** `count` days of a week, spread evenly across non-quiet days. */
+function weekDays(
+  count: number,
+  quietDays: ReadonlySet<number> = new Set(),
+): number[] {
+  const open = [0, 1, 2, 3, 4, 5, 6].filter((day) => !quietDays.has(day));
+  if (open.length === 0 || count <= 0) return [];
+  if (count >= open.length)
+    return Array.from(
+      { length: count },
+      (_, index) => open[index % open.length]!,
+    ).sort((a, b) => a - b);
+  return Array.from(
+    { length: count },
+    (_, index) => open[Math.floor((index * open.length) / count)]!,
+  );
+}
+
+/** Issues over a four-week month for a planned newsletter channel (clamped 1..4). */
+function newsletterIssuesPerMonth(cadence: string | undefined): number {
+  const text = (cadence ?? "").trim().toLowerCase();
+  if (!text) return 4;
+  if (/\b(bi-?weekly|fortnight|every\s*(2|two)\s*weeks)\b/.test(text)) return 2;
+  const monthly = text.match(
+    /(\d+)\s*(?:issues?|emails?|posts?)?\s*(?:a|per|each)\s*month/,
+  );
+  if (monthly) return Math.min(4, Math.max(1, Number(monthly[1])));
+  if (/\bmonthly\b/.test(text)) return 1;
+  const weekly = text.match(
+    /(\d+)\s*(?:issues?|emails?|posts?)?\s*(?:a|per|each)\s*week/,
+  );
+  if (weekly) return Math.min(4, Math.max(1, Number(weekly[1]) * 4));
+  return 4;
 }
 
 /**
  * The posts the month still needs, where and when: each network at its
  * rate, the short videos shared by TikTok, Reels and Shorts, a weekly
- * talking video on every network that takes one. What the calendar holds
- * already (the strategy's examples, a month written before) fills its own
- * place first.
+ * talking video on every network that takes one, plus newsletter issues when
+ * planned. Quiet holiday dates are skipped. What the calendar holds already
+ * (the strategy's examples, a month written before) fills its own place first.
  */
 export function cmoMonthPositions(input: {
   channels: MarketingStrategyPlan["channels"];
@@ -233,8 +437,17 @@ export function cmoMonthPositions(input: {
     CmoCalendarEntry,
     "date" | "channel" | "format" | "status" | "alsoOn"
   >[];
+  quietDates?: ReadonlySet<string>;
 }): Position[] {
   const { start, level } = input;
+  const quiet = input.quietDates ?? new Set<string>();
+  const quietInWeek = (week: number) => {
+    const days = new Set<number>();
+    for (let day = 0; day < 7; day++) {
+      if (quiet.has(addDays(start, week * 7 + day))) days.add(day);
+    }
+    return days;
+  };
   const targets = cmoMonthTargets(input.channels, level);
   const live = input.existing.filter((entry) => {
     const day = dayIndex(start, entry.date);
@@ -264,10 +477,12 @@ export function cmoMonthPositions(input: {
     const times = TIMES[network] ?? ["10:00"];
     if (target.per === "day") {
       for (let day = 0; day < CMO_MONTH_DAYS; day++) {
+        const date = addDays(start, day);
+        if (quiet.has(date)) continue;
         const missing = target.rate - held(network, day, 1);
         for (let slot = 0; slot < missing; slot++)
           positions.push({
-            date: addDays(start, day),
+            date,
             time: times[slot % times.length]!,
             channel: network,
             format: nextFormat(network),
@@ -277,7 +492,9 @@ export function cmoMonthPositions(input: {
     }
     for (let week = 0; week < 4; week++) {
       const missing = target.rate - held(network, week * 7, 7);
-      const days = weekDays(target.rate).slice(target.rate - missing);
+      const days = weekDays(target.rate, quietInWeek(week)).slice(
+        target.rate - Math.max(0, missing),
+      );
       const video = WEEKLY_VIDEO[network];
       days.forEach((day, index) => {
         const sameDay = days.slice(0, index).filter((d) => d === day).length;
@@ -295,9 +512,10 @@ export function cmoMonthPositions(input: {
     let lead = 0;
     for (let week = 0; week < 4; week++) {
       const missing = targets.shortVideosPerWeek - held("short", week * 7, 7);
-      const days = weekDays(targets.shortVideosPerWeek).slice(
-        targets.shortVideosPerWeek - Math.max(0, missing),
-      );
+      const days = weekDays(
+        targets.shortVideosPerWeek,
+        quietInWeek(week),
+      ).slice(targets.shortVideosPerWeek - Math.max(0, missing));
       days.forEach((day, index) => {
         const network = shortNetworks[lead % shortNetworks.length]!;
         lead += 1;
@@ -310,6 +528,38 @@ export function cmoMonthPositions(input: {
           format: cmoShortVideoFormat(network)!,
           ...(others.length > 0 ? { alsoOn: [...others] } : {}),
         });
+      });
+    }
+  }
+  const newsletter = input.channels.find(
+    (channel) => channel.channel.toLowerCase() === "newsletter",
+  );
+  if (newsletter) {
+    const wanted = newsletterIssuesPerMonth(newsletter.cadence);
+    const existingCount = held("newsletter", 0, CMO_MONTH_DAYS);
+    const missing = Math.max(0, wanted - existingCount);
+    const candidateWeeks = Array.from({ length: wanted }, (_, index) =>
+      Math.floor((index * 4) / wanted),
+    );
+    const openWeeks = candidateWeeks.filter(
+      (week) => held("newsletter", week * 7, 7) === 0,
+    );
+    const weekIndexes = (
+      openWeeks.length >= missing
+        ? openWeeks
+        : [
+            ...openWeeks,
+            ...candidateWeeks.filter((week) => !openWeeks.includes(week)),
+          ]
+    ).slice(0, missing);
+    for (const week of weekIndexes) {
+      const days = weekDays(1, quietInWeek(week));
+      if (days.length === 0) continue;
+      positions.push({
+        date: addDays(start, week * 7 + days[0]!),
+        time: "09:00",
+        channel: "newsletter",
+        format: "issue",
       });
     }
   }
@@ -550,7 +800,8 @@ export function cmoPlanMonthSlots(input: {
   plan: Pick<
     MarketingStrategyPlan,
     "channels" | "pillars" | "mix" | "calendar"
-  >;
+  > &
+    Partial<Pick<MarketingStrategyPlan, "campaigns" | "weeks" | "start">>;
   level: CmoVolumeLevel;
   start: string;
   /** Material per pillar, handed out in turn: research items, then facts. */
@@ -560,12 +811,28 @@ export function cmoPlanMonthSlots(input: {
 }): CmoMonthSlot[] {
   const { plan } = input;
   const live = plan.calendar.filter((entry) => entry.status !== "skipped");
+  const quietDates = cmoQuietDates(plan, input.start);
   const positions = cmoMonthPositions({
     channels: plan.channels,
     level: input.level,
     start: input.start,
     existing: live,
+    quietDates,
   });
+  const campaigns = plan.campaigns ?? [];
+  const campaignFor = (position: Position): string | undefined => {
+    if (campaigns.length === 0) return undefined;
+    const networks = cmoSlotNetworks(position).map((net) => net.toLowerCase());
+    return campaigns.find(
+      (campaign) =>
+        position.date >= campaign.start &&
+        position.date <= campaign.end &&
+        (campaign.channels.length === 0 ||
+          campaign.channels.some((channel) =>
+            networks.includes(channel.toLowerCase()),
+          )),
+    )?.id;
+  };
   const pillarWeights = new Map(
     plan.pillars.map((pillar) => [pillar.name, pillar.share]),
   );
@@ -644,12 +911,14 @@ export function cmoPlanMonthSlots(input: {
         seed = pillarSeeds[turn % pillarSeeds.length];
         seedTurn.set(pillar, turn + 1);
       }
+      const campaignId = campaignFor(position);
       slots.push({
         ...position,
         id: slotId(position, taken),
         pillar,
         approach,
         stage,
+        ...(campaignId ? { campaignId } : {}),
         ...(seed ? { seed } : {}),
       });
     });

@@ -9,9 +9,11 @@ const {
   notifyCusoLowCredits,
   otherClaimArgued,
   referenceFindMany,
+  socialPostFindMany,
 } = vi.hoisted(() => ({
   otherClaimArgued: vi.fn(),
   referenceFindMany: vi.fn(),
+  socialPostFindMany: vi.fn(),
   evaluateWithJev: vi.fn(),
   updateMany: vi.fn(),
   readPieceText: vi.fn(),
@@ -27,6 +29,7 @@ vi.mock("@/lib/db/prisma", () => ({
   default: {
     marketingStrategy: { updateMany },
     referenceImage: { findMany: referenceFindMany },
+    socialPost: { findMany: socialPostFindMany },
   },
 }));
 vi.mock("@/services/social-posts.service", () => ({ otherClaimArgued }));
@@ -42,6 +45,9 @@ vi.mock("@/helpers/cuso-low-credit-notification", () => ({
 
 import {
   advanceCmoMonthReview,
+  CMO_HUMAN_NON_SLOP_RULE,
+  CMO_MONTH_REVIEW_MAX_CONCURRENCY,
+  CMO_MONTH_REVIEW_PASS_PROBABILITY,
   type CmoMonthReview,
   cmoBrandFacts,
   cmoCountedProblems,
@@ -362,14 +368,94 @@ describe("readCmoMonth", () => {
     });
   });
 
-  it("leaves a failed batch out, marked for nothing", async () => {
-    evaluateWithJev.mockRejectedValueOnce(new Error("Jev down"));
+  it("leaves a failed batch out after retrying once, and reports failedBatches", async () => {
+    evaluateWithJev.mockRejectedValue(new Error("Jev down"));
     const read = await readCmoMonth({
       pillars: PILLARS,
       voice: VOICE,
       pieces: [made("a")],
+      retryDelayMs: 0,
     });
-    expect(read).toEqual({ pieces: {}, writing: {}, costUsd: 0 });
+    expect(evaluateWithJev).toHaveBeenCalledTimes(2);
+    expect(read).toEqual({
+      pieces: {},
+      writing: {},
+      costUsd: 0,
+      failedBatches: 1,
+    });
+  });
+
+  it("retries a transient Jev failure once and recovers the batch", async () => {
+    evaluateWithJev.mockRejectedValueOnce(new Error("transient 502"));
+    jevReads({ pillar: "p0", skill: 0.85, voice: 0.9 });
+    const read = await readCmoMonth({
+      pillars: PILLARS,
+      voice: VOICE,
+      pieces: [made("a")],
+      retryDelayMs: 0,
+    });
+    expect(evaluateWithJev).toHaveBeenCalledTimes(2);
+    expect(read.failedBatches).toBeUndefined();
+    expect(read.pieces).toEqual({ a: "Lead routing" });
+    expect(read.writing.a).toMatchObject({
+      followsSkill: true,
+      soundsLikeBrand: true,
+    });
+  });
+
+  it("enforces PASS_PROBABILITY = 0.55, human-non-slop rule, and CMO_SPECIFIC_LINKEDIN_SKILL", async () => {
+    expect(CMO_MONTH_REVIEW_PASS_PROBABILITY).toBe(0.55);
+    expect(CMO_MONTH_REVIEW_MAX_CONCURRENCY).toBe(12);
+    // 0.45 passed under the old 0.35 threshold, but now fails under 0.55.
+    jevReads(
+      { pillar: "p0", skill: 0.45, voice: 0.9 },
+      { pillar: "p1", skill: 0.6, voice: 0.9 },
+    );
+    const read = await readCmoMonth({
+      pillars: PILLARS,
+      voice: VOICE,
+      pieces: [made("a", "linkedin"), made("b", "linkedin")],
+    });
+    expect(read.writing.a?.followsSkill).toBe(false);
+    expect(read.writing.a?.missed).toContain(CMO_HUMAN_NON_SLOP_RULE);
+    expect(
+      read.writing.a?.missed.some((rule) =>
+        rule.includes("never cites the business's own site"),
+      ),
+    ).toBe(true);
+    expect(read.writing.b?.followsSkill).toBe(true);
+  });
+
+  it("bounds concurrent Jev calls to maxConcurrency", async () => {
+    let active = 0;
+    let peak = 0;
+    evaluateWithJev.mockImplementation(async ({ questions }) => {
+      active += 1;
+      peak = Math.max(peak, active);
+      await new Promise((resolve) => setTimeout(resolve, 10));
+      active -= 1;
+      return {
+        answers: new Map(
+          Object.keys(questions as Record<string, unknown>).map((key) => [
+            key,
+            key.startsWith("pillar")
+              ? { type: "choice", choice: "p0", probabilities: {} }
+              : { type: "boolean", probability: 0.9 },
+          ]),
+        ),
+        costUsd: 0.001,
+      };
+    });
+    const many = Array.from({ length: 21 }, (_, index) => made(`p-${index}`));
+    const read = await readCmoMonth({
+      pillars: PILLARS,
+      voice: VOICE,
+      pieces: many,
+      maxConcurrency: 3,
+      retryDelayMs: 0,
+    });
+    expect(peak).toBeLessThanOrEqual(3);
+    expect(Object.keys(read.writing)).toHaveLength(21);
   });
 });
 
@@ -466,7 +552,7 @@ describe("cmoCountedProblems", () => {
     ]);
   });
 
-  it("wants a newsletter's subject and preview, and leaves social posts to their save", () => {
+  it("wants a newsletter's subject and preview, checks YouTube titles, and leaves other social posts to their save", () => {
     expect(cmoCountedProblems("newsletter", "issue", "Hi,\n\nNews.")).toEqual([
       "it has no Subject line",
       "it has no Preview line",
@@ -478,15 +564,34 @@ describe("cmoCountedProblems", () => {
         "Subject: The 3 breads we are dropping\nPreview: And why.",
       ),
     ).toEqual([]);
+    expect(
+      cmoCountedProblems("youtube", "short", "Too short\n\nBody text."),
+    ).toEqual([
+      "its YouTube title (the first line) is 9 characters; make it a searchable 40 to 70 character title",
+    ]);
+    expect(
+      cmoCountedProblems(
+        "youtube",
+        "short",
+        "How to find a slow bike puncture in 60 seconds\n\nBody text.",
+      ),
+    ).toEqual([]);
     expect(cmoCountedProblems("linkedin", "post", "**Bold** wall")).toEqual([]);
   });
 });
 
 describe("cmoBrandFacts", () => {
-  it("holds the prices, customers, reviews and the plan's offer a piece may state", () => {
-    const section = (answer: string) => ({
+  it("holds full profile facts, sitePages, industryResearch, and the plan's offer", () => {
+    const section = (
+      answer: string,
+      findings: {
+        point: string;
+        evidence: "fact" | "claim" | "inference";
+        confidence: "high" | "medium" | "low";
+      }[] = [],
+    ) => ({
       answer,
-      findings: [],
+      findings,
       openQuestions: [],
     });
     const planOffer = {
@@ -506,10 +611,37 @@ describe("cmoBrandFacts", () => {
           pricing: section("Teams has a 14-day trial"),
           customers: section("Sales teams"),
           reputation: section("4.5 on G2"),
-          company: section("Founded 2021"),
+          company: section("Founded 2021", [
+            {
+              point: "Headquartered in Zurich.",
+              evidence: "fact",
+              confidence: "high",
+            },
+            {
+              point: "Probably raises soon.",
+              evidence: "inference",
+              confidence: "low",
+            },
+          ]),
         },
       } as unknown as BrandBrain,
       planOffer,
+      {
+        sitePages: [
+          {
+            url: "https://acme.io/pricing",
+            title: "Pricing",
+            facts: ["Starter is $29/mo"],
+          },
+        ],
+        industry: [
+          {
+            id: "i1",
+            point: "Response speed doubles conversion.",
+            sourceTitle: "SaaS Benchmark",
+          },
+        ],
+      },
     );
     expect(facts).toMatchObject({
       customerQuotes: ["Set up in ten minutes"],
@@ -517,9 +649,28 @@ describe("cmoBrandFacts", () => {
       pricing: { answer: "Teams has a 14-day trial" },
       customers: { answer: "Sales teams" },
       reputation: { answer: "4.5 on G2" },
+      profileFacts: {
+        company: {
+          answer: "Founded 2021",
+          facts: ["Headquartered in Zurich."],
+        },
+      },
+      sitePages: [
+        {
+          url: "https://acme.io/pricing",
+          title: "Pricing",
+          facts: ["Starter is $29/mo"],
+        },
+      ],
+      industryResearch: [
+        {
+          id: "i1",
+          point: "Response speed doubles conversion.",
+          sourceTitle: "SaaS Benchmark",
+        },
+      ],
       planOffer,
     });
-    expect(facts).not.toHaveProperty("company");
   });
 });
 
@@ -546,6 +697,19 @@ describe("cmoRewriteMessage", () => {
     expect(message).not.toContain('<skill id="linkedin">');
     expect(message).toContain("Change only what a piece's line names");
     expect(message).toContain("DONE:");
+
+    const linkedinMessage = cmoRewriteMessage({
+      businessName: "acme.io",
+      shares: [],
+      pieces: [
+        {
+          ...entry("li-1", { channel: "linkedin" }),
+          reasons: ["misses its network's writing skill"],
+          offPillar: false,
+        },
+      ],
+    });
+    expect(linkedinMessage).toContain("Never cite the business's own site");
   });
 
   it("leaves the pillar shares out when no piece here is off its pillar", () => {
@@ -835,5 +999,77 @@ describe("advanceCmoMonthReview", () => {
       .join(" ");
     expect(asked).toMatch(/Article:/);
     expect(asked).not.toMatch(/Page fix/);
+  });
+
+  it("grades videoOf captions, scripts, hookLine, slides, and firstComment without double-counting videoOf pillars", async () => {
+    socialPostFindMany.mockResolvedValueOnce([
+      { id: "v1", firstComment: "Unlock — https://acme.io" },
+    ]);
+    jevReads({ pillar: "p0" }, { skill: 0.9 }, { pillar: "p1" });
+    await advanceCmoMonthReview({
+      ...base,
+      strategy: {
+        pillars: PILLARS,
+        calendar: [
+          entry("v1", {
+            channel: "instagram",
+            format: "reel",
+            draft: "Watch our team route leads in real time.",
+            script: "Hook: Every lead hits the right rep in seconds.",
+            hookLine: "Wait for the last cut",
+          }),
+          entry("v1@youtube", {
+            channel: "youtube",
+            format: "short",
+            videoOf: "v1",
+            draft: "Short\n\nWatch how routing works.",
+          }),
+          entry("c1", {
+            channel: "instagram",
+            format: "carousel",
+            pillar: "Setup in minutes",
+            draft: "Three steps to connect your CRM today.",
+            slides: ["Slide 1: Check your routing rules", "Map every owner"],
+          }),
+        ],
+      },
+      version: { id: "v1", monthReview: null },
+      runs: [],
+    });
+
+    const [call] = evaluateWithJev.mock.calls[0] ?? [];
+    // videoOf child is sent to Jev for skill/voice grading, but has NO pillar question.
+    expect(call.state.pieces).toHaveLength(3);
+    expect(call.state.pieces[0]).toMatchObject({
+      script: "Hook: Every lead hits the right rep in seconds.",
+      hookLine: "Wait for the last cut",
+      firstComment: "Unlock — https://acme.io",
+    });
+    expect(call.state.pieces[2]).toMatchObject({
+      slides: ["Slide 1: Check your routing rules", "Map every owner"],
+    });
+    expect(call.questions.pillar0).toBeDefined();
+    expect(call.questions.pillar1).toBeUndefined();
+    expect(call.questions.pillar2).toBeDefined();
+
+    const storedReview = updateMany.mock.calls[0]?.[0].data.monthReview;
+    // Pillar counts include ONLY v1 and c1 (50/50), NOT v1@youtube.
+    expect(storedReview.pieces).toEqual({
+      v1: "Lead routing",
+      c1: "Setup in minutes",
+    });
+    expect(storedReview.writing.v1.problems).toEqual(
+      expect.arrayContaining([
+        expect.stringMatching(/its script leaks a prompt label/),
+        expect.stringMatching(/its hookLine uses clickbait/),
+        expect.stringMatching(/its firstComment has an em dash/),
+      ]),
+    );
+    expect(storedReview.writing["v1@youtube"].problems).toEqual([
+      "its YouTube title (the first line) is 5 characters; make it a searchable 40 to 70 character title",
+    ]);
+    expect(storedReview.writing.c1.problems).toEqual([
+      'slide 1 leaks a prompt label ("Hook:", "CTA:", "Caption:", "Slide 1:") into the post text',
+    ]);
   });
 });

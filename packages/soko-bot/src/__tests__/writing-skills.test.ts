@@ -102,13 +102,38 @@ describe("writing skills", () => {
   it("asks the evaluator one ending rule per post and no bait rule", () => {
     const endings = (channel: string) =>
       judgedWritingRules(channel, "post").filter((rule) =>
-        /ends with/.test(rule),
+        /ends cleanly|ends with/.test(rule),
       );
     expect(endings("linkedin")).toEqual([
-      "It ends with a single question, takeaway or call to action.",
+      "It ends cleanly on a takeaway, a genuine question or, on an action or offer post, one call to action (never stacked asks or forced CTAs).",
     ]);
     expect(judgedWritingRules("facebook", "image").join(" ")).not.toMatch(
       /bait/,
+    );
+    expect(judgedWritingRules("instagram", "image")).not.toContain(
+      "It ends with one call to action.",
+    );
+  });
+
+  it("keeps TikTok clickbait-free, Instagram Reels current, and supports revised LinkedIn rules", () => {
+    const tiktok = WRITING_SKILLS.find((skill) => skill.id === "tiktok")!;
+    expect(renderWritingSkill(tiktok)).not.toMatch(
+      /Wait for the last (?:cut|step)\./,
+    );
+    expect(tiktok.content).toContain("Spoken hook and visual-first pacing");
+    const instagram = WRITING_SKILLS.find((skill) => skill.id === "instagram")!;
+    expect(instagram.content).not.toContain("five seconds with no words");
+    expect(instagram.content).toContain("15 to 30 vertical seconds");
+    const customLinkedin = {
+      ...WRITING_SKILLS.find((skill) => skill.id === "linkedin")!,
+      checklist: [
+        {
+          rule: "Never cite the business's own site as a source.",
+        },
+      ],
+    };
+    expect(judgedWritingRules("linkedin", "post", [customLinkedin])).toContain(
+      "Never cite the business's own site as a source.",
     );
   });
 

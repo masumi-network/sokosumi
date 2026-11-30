@@ -43,6 +43,11 @@ describe("cmo-v21", () => {
     expect(strategy).toContain(
       "Keep social-proof whenever the Brand Brain names",
     );
+    // Local shops, hospitality and DTC brands get craft/product/trust pillars and mix.
+    expect(strategy).toContain("local shops, restaurants, venues, services");
+    expect(strategy).toContain(
+      "adapt the mix to the business type and buyer barrier",
+    );
   });
 
   it("leaves the strategy out of a production run", () => {

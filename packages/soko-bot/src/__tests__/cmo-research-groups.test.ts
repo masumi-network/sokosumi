@@ -64,5 +64,9 @@ describe("Cuso's research in groups (SOKD-167)", () => {
     );
     expect(brief("Website")).toContain("never one store's listing");
     expect(brief("Social accounts")).toContain("its profiles field");
+    expect(brief("Reviews")).toContain("Google Maps reviews");
+    expect(brief("Reviews")).toContain("github.com");
+    expect(brief("Reviews")).toContain("closest competitors");
+    expect(brief("Reviews")).toContain("product-page reviews");
   });
 });

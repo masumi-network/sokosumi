@@ -128,6 +128,7 @@ import {
   cmoBrandMedia,
   cmoCompetitorPages,
   cmoOwnPages,
+  isNonSoftwareBrand,
   listCmoBrandPictures,
   scheduleCmoBrandMedia,
   scheduleMissingCmoBrandIndex,
@@ -680,6 +681,53 @@ describe("the Project's brand research", () => {
         alt: "Home on a phone page screenshot",
         kind: "page",
       },
+    ]);
+  });
+
+  it("prioritizes real photos ahead of website screenshots for non-software brands", async () => {
+    const restaurantBrain = brain({
+      summary: "Haus Hiltl is Zurich's vegetarian restaurant and buffet.",
+      products: ["Vegetarian buffet", "Catering"],
+    });
+    const coffeeBrain = brain({
+      summary:
+        "Blue Bottle Coffee roasts specialty whole-bean coffee for cafes and home brewers.",
+      products: ["Whole-bean coffee", "Cafe espresso"],
+    });
+    const saasBrain = brain({
+      summary:
+        "Cal.com is open-source scheduling software and booking API for teams.",
+      products: ["Scheduling API", "Team routing"],
+    });
+
+    expect(isNonSoftwareBrand(restaurantBrain)).toBe(true);
+    expect(isNonSoftwareBrand(coffeeBrain)).toBe(true);
+    expect(isNonSoftwareBrand(saasBrain)).toBe(false);
+
+    const forRestaurant = await listCmoBrandPictures("project-1", {
+      brain: restaurantBrain,
+    });
+    expect(
+      forRestaurant.map((picture) => [picture.fileId, picture.kind]),
+    ).toEqual([
+      ["f-new", "photo"],
+      ["f-plain", "photo"],
+      ["f-home", "page"],
+      ["f-pricing", "page"],
+      ["f-plans", "section"],
+      ["f-plain-part", "section"],
+    ]);
+
+    const forSaas = await listCmoBrandPictures("project-1", {
+      brain: saasBrain,
+    });
+    expect(forSaas.map((picture) => [picture.fileId, picture.kind])).toEqual([
+      ["f-home", "page"],
+      ["f-pricing", "page"],
+      ["f-plans", "section"],
+      ["f-plain-part", "section"],
+      ["f-new", "photo"],
+      ["f-plain", "photo"],
     ]);
   });
 

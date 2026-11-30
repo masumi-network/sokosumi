@@ -88,6 +88,27 @@ const BANNED_COPY: readonly { pattern: RegExp; problem: string }[] = [
     pattern: /🧵|^\s*(a )?thread:/im,
     problem: 'labels itself ("Thread:", 🧵) instead of opening with the point',
   },
+  {
+    pattern: /^\s*1\/\s/m,
+    problem:
+      'opens with a thread number ("1/") instead of leading with the point',
+  },
+  {
+    pattern:
+      /^\s*(?:here'?s why\b|in a world where\b|stop doing\b|nobody talks about this\b|you won'?t believe\b|stop scrolling\b)/im,
+    problem:
+      'opens with a stock hook ("Here\'s why", "In a world where", "Stop doing", "Stop scrolling") instead of a concrete detail from the business',
+  },
+  {
+    pattern: /\bwait for the last (?:cut|step|second|part)\b/i,
+    problem:
+      'uses clickbait ("Wait for the last cut") instead of naming what the viewer gets',
+  },
+  {
+    pattern: /^\s*(?:hook|cta|caption|slide\s*\d+)\s*:/im,
+    problem:
+      'leaks a prompt label ("Hook:", "CTA:", "Caption:", "Slide 1:") into the post text',
+  },
   { pattern: /—/, problem: "has an em dash" },
   {
     pattern:
@@ -105,25 +126,31 @@ const BANNED_COPY: readonly { pattern: RegExp; problem: string }[] = [
 /** Lines that start with an emoji before an emoji-bulleted post is flagged. */
 const MAX_EMOJI_LINES = 2;
 const EMOJI_START = /^\s*\p{Extended_Pictographic}/u;
-/** Paragraphs that are each one short sentence before a post reads as broetry. */
-const MIN_BROETRY_PARAGRAPHS = 6;
+/** Consecutive one-sentence paragraphs before a post reads as broetry. */
+const MIN_BROETRY_PARAGRAPHS = 4;
 const BROETRY_LINE_CHARS = 90;
+const HASHTAG_ONLY_LINE = /^(?:#[\p{L}\p{N}_]+\s*)+$/u;
 
-/** Every paragraph one short line: one sentence per line for a whole post. */
+function isSingleShortSentence(paragraph: string): boolean {
+  return (
+    !paragraph.includes("\n") &&
+    !/[.!?]\s+\S/.test(paragraph) &&
+    paragraph.length <= BROETRY_LINE_CHARS
+  );
+}
+
+/** Four or more consecutive short one-sentence paragraphs read as broetry. */
 function isBroetry(text: string): boolean {
   const paragraphs = text
     .split(/\n\s*\n/)
     .map((paragraph) => paragraph.trim())
-    .filter(Boolean);
-  return (
-    paragraphs.length >= MIN_BROETRY_PARAGRAPHS &&
-    paragraphs.every(
-      (paragraph) =>
-        !paragraph.includes("\n") &&
-        !/[.!?]\s+\S/.test(paragraph) &&
-        paragraph.length <= BROETRY_LINE_CHARS,
-    )
-  );
+    .filter((paragraph) => paragraph && !HASHTAG_ONLY_LINE.test(paragraph));
+  let run = 0;
+  for (const paragraph of paragraphs) {
+    run = isSingleShortSentence(paragraph) ? run + 1 : 0;
+    if (run >= MIN_BROETRY_PARAGRAPHS) return true;
+  }
+  return false;
 }
 
 /** Phrases that qualify a fact instead of stating it. */
@@ -190,8 +217,37 @@ const URL = /https?:\/\/\S+/i;
 const UNCLICKABLE_LINKS = new Set<SocialPostProvider>(["instagram", "tiktok"]);
 /** Networks that show posts with a link to fewer people. */
 const LINK_PENALTY = new Set<SocialPostProvider>(["x", "linkedin", "facebook"]);
-/** "Link in the first comment.", "the link is in the comments" and the like. */
-const POINTS_TO_COMMENT_LINK = /\blink (?:is )?in the (?:first )?comments?\b/i;
+/** "Link in the first comment.", "the link is in the comments", "Link below.", "Link in the reply." */
+const POINTS_TO_COMMENT_LINK =
+  /\blink (?:is )?(?:in (?:the )?(?:first )?(?:comments?|repl(?:y|ies))|below)\b/i;
+
+const YOUTUBE_TITLE_MIN = 40;
+const YOUTUBE_TITLE_MAX = 70;
+
+/**
+ * YouTube Shorts take the first non-empty line as the searchable video title:
+ * enforce the 40 to 70 character range, no URL in the title, and no ALL CAPS.
+ */
+export function youtubeTitleProblem(body: string): string | null {
+  const title =
+    body
+      .split(/\r?\n/)
+      .find((line) => line.trim().length > 0)
+      ?.trim() ?? "";
+  if (!title) {
+    return "its YouTube title (the first line) is missing; write a searchable 40 to 70 character title";
+  }
+  if (URL.test(title)) {
+    return "its YouTube title (the first line) contains a URL; move links to the description lines below";
+  }
+  if (title.length < YOUTUBE_TITLE_MIN || title.length > YOUTUBE_TITLE_MAX) {
+    return `its YouTube title (the first line) is ${title.length} characters; make it a searchable ${YOUTUBE_TITLE_MIN} to ${YOUTUBE_TITLE_MAX} character title`;
+  }
+  if (/^\P{Ll}+$/u.test(title) && /\p{Lu}{4}/u.test(title)) {
+    return "its YouTube title (the first line) is in ALL CAPS; use normal sentence case";
+  }
+  return null;
+}
 
 /**
  * Mistakes that make a bot-written post look broken or reach fewer people,
@@ -224,6 +280,10 @@ export function socialPostFormattingError(
     problems.push(
       "it uses fake bold or italic letters, which screen readers spell out and search cannot find; write plain letters",
     );
+  if (provider === "youtube") {
+    const titleProblem = youtubeTitleProblem(post.body);
+    if (titleProblem) problems.push(titleProblem);
+  }
   const wall = PARAGRAPH_NETWORKS.has(provider) ? wallOfText(post.body) : null;
   if (wall)
     problems.push(

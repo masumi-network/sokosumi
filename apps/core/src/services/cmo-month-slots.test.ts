@@ -21,6 +21,7 @@ import {
   type CmoMonthSlot,
   cmoMonthChunks,
   cmoPlanMonthSlots,
+  cmoQuietDates,
   cmoQuota,
   cmoSlotNetworks,
   cmoSpread,
@@ -506,5 +507,160 @@ describe("cmoQuota and cmoSpread", () => {
         ]),
       ),
     ).toEqual(["a", "b", "c", "a"]);
+  });
+});
+
+describe("quiet holidays, campaigns and newsletter slots", () => {
+  it("extracts quiet holiday dates from start notes and weekly tasks including year rollover", () => {
+    const quiet = cmoQuietDates(
+      {
+        start: {
+          working: [
+            {
+              text: "Normal day on Dec 24. Dec. 25: Christmas Day, stay quiet. Dec 26: Boxing Day.",
+              basis: "fact",
+            },
+            {
+              text: "1. Januar: New Year's Day; do not post.",
+              basis: "fact",
+            },
+          ],
+          gaps: [],
+          resources: [],
+        },
+        weeks: [
+          {
+            focus: "Holiday week",
+            tasks: [
+              {
+                task: "Keep Dec 31 quiet for family evening.",
+                owner: "cuso",
+                due: "2026-12-31",
+                approval: false,
+              },
+            ],
+          },
+        ],
+      },
+      "2026-12-15",
+    );
+    expect([...quiet].sort()).toEqual([
+      "2026-12-25",
+      "2026-12-31",
+      "2027-01-01",
+    ]);
+  });
+
+  it("skips quiet holidays without breaking weekly network quotas or cmoMonthAtLevel", () => {
+    const base = {
+      ...plan(),
+      start: {
+        working: [
+          {
+            text: "Dec 8: Immaculate Conception, a public holiday in Zug; stay quiet. Dec 9: Normal work day.",
+            basis: "fact" as const,
+          },
+        ],
+        gaps: [],
+        resources: [],
+      },
+    };
+    const slots = cmoPlanMonthSlots({
+      plan: base,
+      level: "steady",
+      start: START,
+    });
+    expect(slots.filter((slot) => slot.date === "2026-12-08")).toEqual([]);
+    // Weekly networks still keep their full monthly quota.
+    expect(
+      slots.filter((slot) => cmoSlotNetworks(slot).includes("linkedin")).length,
+    ).toBe(20 + 4);
+    expect(
+      slots.filter((slot) => cmoSlotNetworks(slot).includes("facebook")).length,
+    ).toBe(20);
+    // Every planned slot remains within cmoMonthAtLevel.
+    const entries = asEntries(slots);
+    expect(cmoMonthAtLevel(entries, "steady", START).made.size).toBe(
+      entries.length,
+    );
+  });
+
+  it("assigns campaignId to slots inside each campaign window and channel list", () => {
+    const base = {
+      ...plan({
+        channels: [
+          { channel: "instagram", cadence: "top rate" },
+          { channel: "linkedin", cadence: "top rate" },
+        ],
+      }),
+      campaigns: [
+        {
+          id: "winter-menu",
+          name: "Winter Tasting Menu",
+          message: "Seasonal fondue and warm stews",
+          channels: ["instagram"],
+          assets: [],
+          start: "2026-12-08",
+          end: "2026-12-14",
+          metric: "Table bookings",
+        },
+      ],
+    };
+    const slots = cmoPlanMonthSlots({
+      plan: base,
+      level: "steady",
+      start: START,
+    });
+    const inWindowIg = slots.filter(
+      (slot) =>
+        slot.channel === "instagram" &&
+        slot.date >= "2026-12-08" &&
+        slot.date <= "2026-12-14",
+    );
+    expect(inWindowIg.length).toBeGreaterThan(0);
+    expect(inWindowIg.every((slot) => slot.campaignId === "winter-menu")).toBe(
+      true,
+    );
+    const inWindowLi = slots.filter(
+      (slot) =>
+        slot.channel === "linkedin" &&
+        slot.date >= "2026-12-08" &&
+        slot.date <= "2026-12-14",
+    );
+    expect(inWindowLi.every((slot) => slot.campaignId === undefined)).toBe(
+      true,
+    );
+    const outsideWindowIg = slots.filter(
+      (slot) =>
+        slot.channel === "instagram" &&
+        (slot.date < "2026-12-08" || slot.date > "2026-12-14"),
+    );
+    expect(outsideWindowIg.every((slot) => slot.campaignId === undefined)).toBe(
+      true,
+    );
+  });
+
+  it("generates newsletter issue slots when newsletter is planned in channels", () => {
+    const weekly = cmoPlanMonthSlots({
+      plan: plan({
+        channels: [
+          { channel: "linkedin", cadence: "top rate" },
+          { channel: "newsletter", cadence: "1 a week" },
+        ],
+      }),
+      level: "steady",
+      start: START,
+    }).filter((slot) => slot.channel === "newsletter");
+    expect(weekly).toHaveLength(4);
+    expect(weekly.every((slot) => slot.format === "issue")).toBe(true);
+
+    const biweekly = cmoPlanMonthSlots({
+      plan: plan({
+        channels: [{ channel: "newsletter", cadence: "biweekly" }],
+      }),
+      level: "steady",
+      start: START,
+    });
+    expect(biweekly).toHaveLength(2);
   });
 });

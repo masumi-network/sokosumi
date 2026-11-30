@@ -7,6 +7,7 @@ import {
   socialPostFormattingError,
   stackedCaveatsProblem,
   tagOwnLinks,
+  youtubeTitleProblem,
 } from "./social-post-writing";
 
 describe("social post writing guides", () => {
@@ -131,6 +132,28 @@ describe("formatting a bot's post", () => {
         ),
       ).toBeNull();
     }
+    for (const xBody of [
+      "We cut checkout steps from six to two. Link below.",
+      "New fee breakdown for teams. The link is below.",
+      "Read the full notes. Link in the reply.",
+      "Benchmarks from 50 launches. Link in replies.",
+    ]) {
+      expect(socialPostFormattingError("x", post(xBody))).toMatch(
+        /firstComment holds no link/,
+      );
+      expect(
+        socialPostFormattingError(
+          "x",
+          post(xBody, { firstComment: "https://acme.io/notes" }),
+        ),
+      ).toBeNull();
+    }
+    expect(
+      socialPostFormattingError(
+        "x",
+        post("Link your calendar before Monday so bookings sync."),
+      ),
+    ).toBeNull();
   });
 
   it("keeps a link the owner asked for in the post", () => {
@@ -189,7 +212,52 @@ describe("formatting a bot's post", () => {
         ),
       ),
     ).toBeNull();
-    expect(socialPostFormattingError("youtube", post(wall))).toBeNull();
+    expect(
+      socialPostFormattingError(
+        "youtube",
+        post(`How our spring menu changed across ten dishes\n\n${wall}`),
+      ),
+    ).toBeNull();
+  });
+
+  it("code-enforces YouTube Shorts searchable 40 to 70 character titles", () => {
+    expect(
+      socialPostFormattingError(
+        "youtube",
+        post("Short title\n\nDescription here.\n\n#Shorts"),
+      ),
+    ).toMatch(
+      /YouTube title \(the first line\) is 11 characters; make it a searchable 40 to 70/,
+    );
+    expect(
+      socialPostFormattingError(
+        "youtube",
+        post(
+          `${"How to dial in single-origin espresso ".repeat(3)}\n\nDetails.`,
+        ),
+      ),
+    ).toMatch(/40 to 70 character title/);
+    expect(
+      socialPostFormattingError(
+        "youtube",
+        post(
+          "HOW TO FIX A SLOW PUNCTURE IN 60 SECONDS FAST\n\nUse soapy water.",
+        ),
+      ),
+    ).toMatch(/ALL CAPS/);
+    expect(
+      youtubeTitleProblem(
+        "Check https://acme.io/guide for 60 second tips\n\nMore details.",
+      ),
+    ).toMatch(/contains a URL/);
+    expect(
+      socialPostFormattingError(
+        "youtube",
+        post(
+          "How to find a slow bike puncture in 60 seconds\n\nThe water bowl trick our mechanics use.\n\n#BikeRepair #Shorts",
+        ),
+      ),
+    ).toBeNull();
   });
 });
 
@@ -203,6 +271,24 @@ describe("the copy rules code checks", () => {
     );
     expect(bannedCopyProblems("Let that sink in.")).toHaveLength(1);
     expect(bannedCopyProblems("Thread: how we price")).toHaveLength(1);
+    expect(bannedCopyProblems("1/ How we set prices")).toHaveLength(1);
+    expect(bannedCopyProblems("Here's why most teams overpay.")).toHaveLength(
+      1,
+    );
+    expect(
+      bannedCopyProblems("In a world where every cafe rushes coffee."),
+    ).toHaveLength(1);
+    expect(bannedCopyProblems("Stop doing manual invoices.")).toHaveLength(1);
+    expect(bannedCopyProblems("Stop scrolling and read this.")).toHaveLength(1);
+    expect(
+      bannedCopyProblems("Quick pour-over tip. Wait for the last cut."),
+    ).toHaveLength(1);
+    expect(bannedCopyProblems("Hook: Three ways to roast beans")).toHaveLength(
+      1,
+    );
+    expect(bannedCopyProblems("Slide 1: Check the Other route")).toHaveLength(
+      1,
+    );
     expect(bannedCopyProblems("Tag a friend who bakes")).toHaveLength(1);
     expect(
       bannedCopyProblems("Fresh rye today. Like if you agree"),
@@ -220,16 +306,35 @@ describe("the copy rules code checks", () => {
     expect(bannedCopyProblems("We cut our fees to 3%.")).toEqual([]);
   });
 
-  it("refuses emoji bullets and one sentence per line", () => {
+  it("refuses emoji bullets and 4+ line broetry while allowing normal 3-part captions", () => {
     expect(bannedCopyProblems("Why:\n✅ Fast\n✅ Cheap\n✅ Simple")).toEqual([
       "uses emoji as bullets; start lines with words or '-'",
     ]);
-    const broetry = Array.from({ length: 6 }, (_, i) => `Line ${i}.`).join(
-      "\n\n",
-    );
-    expect(bannedCopyProblems(broetry)).toEqual([
+    const fourLineBroetry = [
+      "Most founders overthink pricing.",
+      "They copy competitors.",
+      "They guess.",
+      "Pricing is positioning.",
+      "#Startups #Pricing",
+    ].join("\n\n");
+    expect(bannedCopyProblems(fourLineBroetry)).toEqual([
       "puts every sentence on its own line; join related sentences into short paragraphs",
     ]);
+    const mixedWithFourLineRun = [
+      "We rebuilt checkout in March. Drop-offs fell by 14%.",
+      "Line one.",
+      "Line two.",
+      "Line three.",
+      "Line four.",
+    ].join("\n\n");
+    expect(bannedCopyProblems(mixedWithFourLineRun)).toHaveLength(1);
+    const shortYoutube = [
+      "How to find a slow bike puncture in 60 seconds",
+      "The water bowl trick our mechanics use.",
+      "A spray bottle with soapy water works too.",
+      "#BikeRepair #Shorts",
+    ].join("\n\n");
+    expect(bannedCopyProblems(shortYoutube)).toEqual([]);
   });
 });
 
