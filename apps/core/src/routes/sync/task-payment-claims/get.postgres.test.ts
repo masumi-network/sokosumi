@@ -6,13 +6,33 @@
  * - Mainnet: every statement of a tick, its binds and its transactions, as
  *   `origin/main` sent them (`claims-mainnet.base.json`, recorded on
  *   `origin/main` with RECORD_CLAIMS_MAINNET_BASE=true), on both layouts.
+ * - Preprod, before it runs: switched off (both layouts) or forced off by
+ *   Core's own environment parser, nothing is sent; an unreadable control or
+ *   a pause takes one read and no lock; a change before the run's start ends
+ *   it skipped.
+ * - Preprod at work (split layout): a tick admitted while open finishes its
+ *   claims through a pause; a raise, an unreadable control or a lost lease
+ *   refuses every claim write, the claim left as it was. Every write of a
+ *   tick takes the pause row and then its Lock row in its own transaction,
+ *   decided by PostgreSQL's plans. Ticket 41's contract (a claim of an old
+ *   generation after a reopen without a wipe) is pinned as it behaves.
+ * - Mainnet's tick is not held up by a Preprod tick whose node never
+ *   answers, and sends no statement to Preprod. Opt-in
+ *   (`RUN_HIRE_LOCK_HOLD=true`): nor by Preprod's claim table locked 6.25 s.
+ * - A deletion while the switch is off, with a PENDING Preprod claim, and
+ *   the tick after the switch is on again.
  *
  * RUN_DATABASE_INTEGRATION_TESTS=true DATABASE_URL=postgresql://… pnpm --filter core test src/routes/sync/task-payment-claims/get.postgres.test.ts
  */
+// First: the deletion cases load Core's `/v1` router, whose schemas need
+// `.openapi` on the ones `@sokosumi/utils` exports.
+import "@hono/zod-openapi";
+
 import { readFileSync, writeFileSync } from "node:fs";
 import { createPrismaClient } from "@sokosumi/database/client";
+import { expectConsole } from "@sokosumi/utils/test-console";
 import { err, ok } from "neverthrow";
-import type { Pool } from "pg";
+import { Client, type Pool } from "pg";
 import {
   afterAll,
   afterEach,
@@ -24,8 +44,14 @@ import {
   vi,
 } from "vitest";
 import type { Network } from "@/lib/network";
+import { coreLogEvents, expectCoreLog } from "@/test/core-log";
 import { copyPostgresTestDatabase } from "@/test/postgres-database-copy";
-import { observePool, observing } from "@/test/spend-comparison";
+import {
+  holdCommit,
+  inFlow,
+  observePool,
+  observing,
+} from "@/test/spend-comparison";
 import { onSplitLayout, testSchemaNames } from "@/test/split-layout";
 
 type Deployment = "Mainnet" | "Preprod";
@@ -35,6 +61,9 @@ type ResolveAnswer = "ok" | "ambiguous" | "mismatch";
 const state = vi.hoisted(() => ({
   pools: [] as Pool[],
   on: false,
+  /** The environment as Core's own parser read it, when a case sets one. */
+  parsed: undefined as undefined | Record<string, unknown>,
+  validateEnv: undefined as undefined | (() => Record<string, unknown>),
   deployment: "Mainnet" as "Mainnet" | "Preprod",
   checkIn: vi.fn((..._args: unknown[]) => "test-check-in"),
   captureMessage: vi.fn(),
@@ -42,14 +71,16 @@ const state = vi.hoisted(() => ({
 }));
 vi.mock("@/config/env", async (load) => {
   const actual = await load<typeof import("@/config/env")>();
+  state.validateEnv = actual.validateEnv as () => Record<string, unknown>;
   return {
     ...actual,
-    getEnv: () => ({
-      ...actual.getEnv(),
-      DATABASE_URL: process.env.DATABASE_URL!,
-      NETWORK: state.deployment,
-      NETWORK_PREPROD_ENABLED: state.on,
-    }),
+    getEnv: () =>
+      state.parsed ?? {
+        ...actual.getEnv(),
+        DATABASE_URL: process.env.DATABASE_URL!,
+        NETWORK: state.deployment,
+        NETWORK_PREPROD_ENABLED: state.on,
+      },
   };
 });
 vi.mock("@sentry/node", async (load) => ({
@@ -59,7 +90,11 @@ vi.mock("@sentry/node", async (load) => ({
   captureException: state.captureException,
 }));
 
-const pending = vi.hoisted(() => [] as Promise<unknown>[]);
+/** The work each request deferred, kept apart when requests overlap. */
+const deferred = await vi.hoisted(async () => {
+  const { AsyncLocalStorage } = await import("node:async_hooks");
+  return new AsyncLocalStorage<Promise<unknown>[]>();
+});
 // Partial: `prisma.ts` also imports `attachDatabasePool` from here.
 vi.mock("@vercel/functions", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@vercel/functions")>()),
@@ -68,9 +103,45 @@ vi.mock("@vercel/functions", async (importOriginal) => ({
     observePool(pool);
   },
   waitUntil: vi.fn((work: Promise<unknown>) => {
-    pending.push(work);
+    deferred.getStore()?.push(work);
   }),
 }));
+
+/** Runs once the tick has started its claim sync, before any claim write. */
+const hooks = vi.hoisted(() => ({
+  beforeSync: undefined as undefined | (() => Promise<void>),
+}));
+vi.mock("@/services/task-payment-claim.service", async (importOriginal) => {
+  const actual =
+    await importOriginal<
+      typeof import("@/services/task-payment-claim.service")
+    >();
+  return {
+    ...actual,
+    syncPendingTaskPaymentClaims: (async (...args) => {
+      const before = hooks.beforeSync;
+      hooks.beforeSync = undefined;
+      await before?.();
+      return actual.syncPendingTaskPaymentClaims(...args);
+    }) satisfies typeof actual.syncPendingTaskPaymentClaims,
+  };
+});
+
+vi.mock("@/helpers/background-email", () => ({
+  sendEmailInBackground: vi.fn(),
+}));
+vi.mock("@/services/webhook.service", async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import("@/services/webhook.service")>();
+  return {
+    ...actual,
+    webhookService: {
+      ...actual.webhookService,
+      callAccountCreated: vi.fn().mockResolvedValue(undefined),
+      callUserWebhook: vi.fn().mockResolvedValue(undefined),
+    },
+  };
+});
 
 /** Each Network's payment node: what it answers and what it was asked. */
 const node = vi.hoisted(() => ({
@@ -81,6 +152,13 @@ const node = vi.hoisted(() => ({
   }[],
   create: {} as Record<string, CreateAnswer>,
   resolve: {} as Record<string, ResolveAnswer>,
+  /** Answers of one claim, by its reference, before its Network's. */
+  byReference: {} as Record<
+    string,
+    { create?: CreateAnswer; resolve?: ResolveAnswer }
+  >,
+  /** While set for a Network, its node answers nothing until this settles. */
+  silent: {} as Record<string, Promise<void>>,
   /** Runs once the node has answered, before the claim's write. */
   afterReply: undefined as undefined | (() => Promise<void>),
 }));
@@ -103,9 +181,13 @@ vi.mock("@/clients/masumi", async (importOriginal) => {
             call: "create",
             reference: payload.blockchainIdentifier,
           });
-          const answer = node.create[network] ?? "ok";
-          if (answer === "throw") throw new Error("node client crashed");
+          await node.silent[network];
+          const answer =
+            node.byReference[payload.blockchainIdentifier]?.create ??
+            node.create[network] ??
+            "ok";
           await replied();
+          if (answer === "throw") throw new Error("node client crashed");
           if (answer === "ok")
             return ok({ id: `purchase-${payload.blockchainIdentifier}` });
           return err({ kind: answer, message: `node says ${answer}` });
@@ -118,7 +200,11 @@ vi.mock("@/clients/masumi", async (importOriginal) => {
             call: "resolve",
             reference: payload.blockchainIdentifier,
           });
-          const answer = node.resolve[network] ?? "ambiguous";
+          await node.silent[network];
+          const answer =
+            node.byReference[payload.blockchainIdentifier]?.resolve ??
+            node.resolve[network] ??
+            "ambiguous";
           await replied();
           if (answer === "ok")
             return ok({ id: `purchase-${payload.blockchainIdentifier}` });
@@ -146,10 +232,16 @@ const ids = {
   user: "01970000-0000-7000-8000-0000000000a1",
   grant: "01970000-0000-7000-8000-0000000000b1",
   bucket: "01970000-0000-7000-8000-0000000000c1",
-  debit: (n: number) => `01970000-0000-7000-8000-0000000001${n}0`,
-  consumption: (n: number) => `01970000-0000-7000-8000-0000000002${n}0`,
-  claim: (n: number) => `01970000-0000-7000-8000-0000000003${n}0`,
+  debit: (n: number) => idOf("1", n),
+  consumption: (n: number) => idOf("2", n),
+  claim: (n: number) => idOf("3", n),
 };
+/** The n-th fixed id of a kind; below 10 as the recordings bind them. */
+function idOf(kind: string, n: number) {
+  return n < 10
+    ? `01970000-0000-7000-8000-000000000${kind}${n}0`
+    : `01970000-0000-7000-8000-${kind}${String(n).padStart(11, "0")}`;
+}
 const reference = (n: number) => `${"ab".repeat(19)}${n}${n}`;
 
 /** A stored V1 purchase payload the claim service parses. */
@@ -170,6 +262,7 @@ function purchasePayload(blockchainIdentifier: string) {
 
 let app: import("hono").Hono;
 let prisma: typeof import("@/lib/db/prisma").default;
+let control: typeof import("@/helpers/preprod-control");
 let database: Awaited<ReturnType<typeof copyPostgresTestDatabase>>;
 /** Past Core's clients and the switch: each names its schema itself. */
 let fixtures: Record<Network, ReturnType<typeof createPrismaClient>>;
@@ -195,7 +288,8 @@ async function seedPayer() {
       updatedAt: NOW,
     },
   });
-  for (const network of networksInRun()) {
+  // Preprod takes no credits: the payer has none there.
+  for (const network of ["mainnet"] as const) {
     await db(network).transaction.create({
       data: {
         id: ids.grant,
@@ -294,13 +388,27 @@ async function emptyTables() {
   await prisma.syncMetadata.deleteMany();
 }
 
+/** Calls the cron as Vercel does; `done` waits for the run it started. */
+async function start(network: Network = "mainnet") {
+  const work: Promise<unknown>[] = [];
+  const response = await deferred.run(work, () =>
+    app.request(
+      `/sync${network === "preprod" ? "/preprod" : ""}/task-payment-claims`,
+      auth,
+    ),
+  );
+  return {
+    response,
+    done: async () => {
+      while (work.length > 0) await Promise.allSettled(work.splice(0));
+    },
+  };
+}
+
 /** Runs the cron as Vercel calls it and waits for its deferred work. */
 async function tick(network: Network = "mainnet") {
-  const response = await app.request(
-    `/sync${network === "preprod" ? "/preprod" : ""}/task-payment-claims`,
-    auth,
-  );
-  while (pending.length > 0) await Promise.allSettled(pending.splice(0));
+  const { response, done } = await start(network);
+  await done();
   return response;
 }
 
@@ -434,6 +542,7 @@ beforeAll(async () => {
   vi.stubEnv("DATABASE_URL", database.url);
   vi.stubEnv("DATABASE_URL_UNPOOLED", database.url);
   prisma = (await import("@/lib/db/prisma")).default;
+  control = await import("@/helpers/preprod-control");
   const schemas = testSchemaNames();
   fixtures = {
     mainnet: createPrismaClient(database.url, {
@@ -470,6 +579,10 @@ beforeEach(async () => {
   node.create = {};
   node.resolve = {};
   node.afterReply = undefined;
+  node.byReference = {};
+  node.silent = {};
+  hooks.beforeSync = undefined;
+  state.parsed = undefined;
   state.checkIn.mockClear();
   state.captureMessage.mockClear();
   state.captureException.mockClear();
@@ -540,3 +653,989 @@ describe.runIf(enabled)("the Task payment claim cron", () => {
     },
   );
 });
+
+const PREPROD_LOCK_KEY = "preprod:task-payment-claims-sync";
+const REFUSAL_LOG = "Left a Preprod Task payment claim unchanged";
+const UNREADABLE_LOG = "Could not read the Preprod pause and generation";
+const NOT_RELEASED_LOG = "A scheduled sync's lock was not released";
+const PROCESS_FAILED_LOG = "Could not process a task payment claim";
+const LEASE_MS = 2 * MINUTE;
+
+/** Preprod's pause and generation rows as given; `null` removes a row. */
+async function setControl(pause: string | null, generation: string | null) {
+  for (const [key, value] of [
+    [control.PREPROD_PAUSE_KEY, pause],
+    [control.PREPROD_GENERATION_KEY, generation],
+  ] as const) {
+    if (value === null) {
+      await prisma.syncMetadata.deleteMany({ where: { key } });
+      continue;
+    }
+    await prisma.syncMetadata.upsert({
+      where: { key },
+      create: { key, cursorId: value, lastSyncedAt: new Date() },
+      update: { cursorId: value },
+    });
+  }
+}
+
+/** The operator's real pause. */
+function pause() {
+  return control.setPreprodPaused({
+    paused: true,
+    operatorId: ids.user,
+    reason: "claim cron test",
+  });
+}
+
+const claimOf = (network: Network, n: number) =>
+  db(network).taskPaymentClaim.findUniqueOrThrow({
+    where: { id: ids.claim(n) },
+  });
+
+/** The run events the ticks of this test emitted. */
+function runs() {
+  return coreLogEvents().filter(
+    (event) =>
+      event.operation === "cron_sync" &&
+      typeof (event.sync as { outcome?: unknown } | undefined)?.outcome ===
+        "string",
+  );
+}
+
+/** What PostgreSQL plans for a statement: the tables it writes and reads. */
+async function planOf(text: string) {
+  const client = new Client({ connectionString: database.url });
+  await client.connect();
+  try {
+    const { rows } = await client.query(
+      `EXPLAIN (GENERIC_PLAN, VERBOSE, FORMAT JSON) ${text}`,
+    );
+    const writes: string[] = [];
+    const reads: string[] = [];
+    const walk = (plan: Record<string, unknown>) => {
+      const relation = plan["Relation Name"];
+      if (typeof relation === "string") {
+        const name = `${String(plan.Schema)}.${relation}`;
+        if (plan["Node Type"] === "ModifyTable") writes.push(name);
+        else reads.push(name);
+      }
+      for (const child of (plan.Plans as Record<string, unknown>[]) ?? [])
+        walk(child);
+    };
+    for (const entry of rows[0]["QUERY PLAN"] as { Plan: object }[])
+      walk(entry.Plan as Record<string, unknown>);
+    return { writes, reads };
+  } finally {
+    await client.end();
+  }
+}
+
+/** Transaction control, which PostgreSQL does not plan. */
+const isControl = (text: string) =>
+  /^(BEGIN|COMMIT|ROLLBACK)\b/i.test(text.trim());
+
+/** A PENDING Preprod claim that is due, its lease free. */
+const preprodClaim = (n: number, seed: Omit<ClaimSeed, "n" | "network"> = {}) =>
+  seedClaim({ n, network: "preprod", ...seed });
+
+describe.runIf(enabled)("Preprod's tick before it runs", () => {
+  it("does nothing while the switch is off: no statement, no Lock row, no node call (row 1)", async () => {
+    state.on = false;
+    await seedPayer();
+    await seedClaim({ n: 1 });
+    const { log, outcome } = await observing(async () => {
+      const response = await tick("preprod");
+      return [response.status, await response.json()];
+    });
+    expect(outcome).toEqual([200, { message: "Sync skipped", reason: "off" }]);
+    expect(log).toEqual([]);
+    expect(await prisma.lock.count()).toBe(0);
+    expect(node.calls).toEqual([]);
+    expect(state.checkIn.mock.calls).toEqual([
+      [{ monitorSlug: "preprod-task-payment-claims-sync", status: "ok" }],
+    ]);
+  });
+
+  it("does nothing when the switch is on in the environment and a Preprod payment variable is missing (row 2)", async () => {
+    const production = {
+      NODE_ENV: "production",
+      VERCEL_ENV: "production",
+      NETWORK_PREPROD_ENABLED: "true",
+      DATABASE_SCHEMA_SHARED: "shared",
+      DATABASE_SCHEMA_MAINNET: "mainnet",
+      DATABASE_SCHEMA_PREPROD: "preprod",
+      TURNSTILE_SECRET_KEY: "turnstile-fixture",
+      SOKO_BOT_ENABLED: "false",
+      MAINNET_PAYMENT_API_URL: "https://payment.mainnet.example",
+      MAINNET_PAYMENT_API_KEY: "mainnet-payment-key",
+      MAINNET_REGISTRY_API_URL: "https://registry.mainnet.example",
+      MAINNET_REGISTRY_API_KEY: "mainnet-registry-key",
+      PREPROD_PAYMENT_API_URL: "https://payment.preprod.example",
+      PREPROD_PAYMENT_API_KEY: "",
+      PREPROD_REGISTRY_API_URL: "https://registry.preprod.example",
+      PREPROD_REGISTRY_API_KEY: "preprod-registry-key",
+    };
+    const kept = Object.fromEntries(
+      Object.keys(production).map((name) => [name, process.env[name]]),
+    );
+    for (const [name, value] of Object.entries(production))
+      vi.stubEnv(name, value);
+    expectCoreLog(
+      "warn",
+      "Preprod is disabled because its Masumi configuration is incomplete",
+    );
+    let parsed: Record<string, unknown>;
+    try {
+      parsed = state.validateEnv!();
+    } finally {
+      for (const [name, value] of Object.entries(kept)) vi.stubEnv(name, value);
+    }
+    expect(parsed).toMatchObject({
+      NETWORK_PREPROD_ENABLED: false,
+      missingPreprodMasumiVariables: ["PREPROD_PAYMENT_API_KEY"],
+    });
+    state.parsed = parsed;
+    const { log, outcome } = await observing(async () => {
+      const response = await tick("preprod");
+      return [response.status, await response.json()];
+    });
+    expect(outcome).toEqual([200, { message: "Sync skipped", reason: "off" }]);
+    expect(log).toEqual([]);
+    expect(node.calls).toEqual([]);
+  });
+
+  describe.runIf(onSplitLayout)("on the split layout", () => {
+    /** One tick with its statements; every Lock row after it. */
+    async function observedTick() {
+      const { log, outcome } = await observing(async () => {
+        const response = await tick("preprod");
+        return [response.status, await response.json()];
+      });
+      return { log, outcome, locks: await prisma.lock.count() };
+    }
+
+    it("reads the control once and stops when it cannot be read (row 3)", async () => {
+      await seedPayer();
+      await preprodClaim(1);
+      await setControl("open", "x");
+      expectCoreLog("error", UNREADABLE_LOG);
+      const { log, outcome, locks } = await observedTick();
+      expect(outcome).toEqual([
+        200,
+        { message: "Sync skipped", reason: "unavailable" },
+      ]);
+      expect(log).toHaveLength(1);
+      expect(locks).toBe(0);
+      expect(node.calls).toEqual([]);
+    });
+
+    it.each([
+      ["with no pause row", null, null],
+      ["at generation 1", "paused", "1"],
+      ["after the wipe's raise", "paused", "2"],
+    ] as const)(
+      "reads the control once and starts no tick while paused %s (row 4)",
+      async (_name, paused, generation) => {
+        await seedPayer();
+        await preprodClaim(1);
+        await setControl(paused, generation);
+        const before = await claimOf("preprod", 1);
+        const { log, outcome, locks } = await observedTick();
+        expect(outcome).toEqual([
+          200,
+          { message: "Sync skipped", reason: "paused" },
+        ]);
+        // The one statement reads both control rows and nothing of Preprod's.
+        expect(log).toHaveLength(1);
+        expect(log[0]?.values).toEqual(
+          expect.arrayContaining([
+            control.PREPROD_PAUSE_KEY,
+            control.PREPROD_GENERATION_KEY,
+          ]),
+        );
+        expect((await planOf(log[0]!.text)).reads).toEqual([
+          `${testSchemaNames().DATABASE_SCHEMA_SHARED}.sync_metadata`,
+        ]);
+        expect(locks).toBe(0);
+        expect(await claimOf("preprod", 1)).toEqual(before);
+        expect(node.calls).toEqual([]);
+      },
+    );
+
+    it("takes its own Lock row while open, and answers 409 while that row is held (row 5)", async () => {
+      await setControl("open", "1");
+      expect((await tick("preprod")).status).toBe(200);
+      expect(
+        await prisma.lock.findMany({ select: { key: true, isLocked: true } }),
+      ).toEqual([{ key: PREPROD_LOCK_KEY, isLocked: false }]);
+      await prisma.lock.update({
+        where: { key: PREPROD_LOCK_KEY },
+        data: { isLocked: true, lockedAt: new Date(), lockedBy: "another" },
+      });
+      const response = await tick("preprod");
+      expect(response.status).toBe(409);
+      expect(await response.json()).toEqual({
+        message: "Syncing already in progress",
+      });
+    });
+
+    it.each(["pause", "raise"] as const)(
+      "ends the run skipped when a %s commits between the response and the run's start (row 6)",
+      async (action) => {
+        await seedPayer();
+        await preprodClaim(1);
+        await setControl("open", "1");
+        const before = await claimOf("preprod", 1);
+        const held = holdCommit("lease");
+        const run = inFlow("lease", () => tick("preprod"));
+        try {
+          await held.reached;
+          if (action === "pause") await pause();
+          else await control.raisePreprodGeneration();
+        } finally {
+          held.release();
+          await run;
+        }
+        expect(await claimOf("preprod", 1)).toEqual(before);
+        expect(node.calls).toEqual([]);
+        expect(
+          await prisma.lock.findUniqueOrThrow({
+            where: { key: PREPROD_LOCK_KEY },
+          }),
+        ).toMatchObject({ isLocked: false });
+        expect(runs().at(-1)).toMatchObject({
+          sync: { outcome: "skipped", lock: "released" },
+        });
+      },
+    );
+  });
+});
+
+describe.runIf(enabled && onSplitLayout)("Preprod's tick at work", () => {
+  beforeEach(async () => {
+    await seedPayer();
+    await setControl("open", "1");
+  });
+
+  /** Where a change lands in the tick: before the lease, or after the reply. */
+  type Point = "at the lease" | "after the node's reply";
+  function at(point: Point, change: () => Promise<unknown>) {
+    if (point === "at the lease")
+      hooks.beforeSync = async () => {
+        await change();
+      };
+    else
+      node.afterReply = async () => {
+        await change();
+      };
+  }
+
+  const workers: {
+    name: string;
+    seed?: Omit<ClaimSeed, "n" | "network">;
+    create?: CreateAnswer;
+    resolve?: ResolveAnswer;
+    calls: ("create" | "resolve")[];
+    expected: Record<string, unknown>;
+    log?: string;
+    points?: Point[];
+  }[] = [
+    {
+      name: "a purchase (row 8)",
+      create: "ok",
+      calls: ["create"],
+      expected: {
+        status: "PURCHASED",
+        externalPurchaseId: `purchase-${reference(1)}`,
+        attemptCount: 1,
+      },
+    },
+    {
+      name: "a purchase the lookup finds (row 8)",
+      seed: { attemptCount: 1 },
+      resolve: "ok",
+      calls: ["resolve"],
+      expected: {
+        status: "PURCHASED",
+        externalPurchaseId: `purchase-${reference(1)}`,
+        attemptCount: 2,
+      },
+    },
+    {
+      name: "a refusal for good (row 9)",
+      create: "permanent",
+      calls: ["create"],
+      expected: {
+        status: "REFUNDED",
+        failureReason: "node says permanent",
+        refundTransactionId: null,
+        attemptCount: 1,
+      },
+    },
+    {
+      name: "a mismatch on lookup (row 9)",
+      seed: { attemptCount: 1 },
+      resolve: "mismatch",
+      calls: ["resolve"],
+      expected: {
+        status: "REFUNDED",
+        failureReason: "node says mismatch",
+        refundTransactionId: null,
+        attemptCount: 2,
+      },
+    },
+    {
+      name: "an uncertain answer (row 10)",
+      create: "transient",
+      resolve: "ambiguous",
+      calls: ["create", "resolve"],
+      expected: {
+        status: "PENDING",
+        failureReason:
+          "node says transient; reconciliation: node says ambiguous",
+        reviewRequiredAt: null,
+        attemptCount: 1,
+      },
+    },
+    {
+      name: "an uncertain answer at attempt 8 (row 10)",
+      seed: { attemptCount: 7 },
+      resolve: "ambiguous",
+      calls: ["resolve"],
+      expected: {
+        status: "PENDING",
+        failureReason: "node says ambiguous",
+        reviewRequiredAt: expect.any(Date),
+        attemptCount: 8,
+      },
+    },
+    {
+      name: "a stored payload that does not parse (row 10)",
+      seed: { payload: { blockchainIdentifier: reference(1) } },
+      calls: [],
+      expected: {
+        status: "PENDING",
+        reviewRequiredAt: expect.any(Date),
+        attemptCount: 1,
+      },
+      points: ["at the lease"],
+    },
+    {
+      name: "a worker that throws (row 11)",
+      create: "throw",
+      calls: ["create"],
+      expected: {
+        status: "PENDING",
+        failureReason: "node client crashed",
+        reviewRequiredAt: expect.any(Date),
+        attemptCount: 1,
+      },
+      log: PROCESS_FAILED_LOG,
+    },
+  ];
+  const workerCases = workers.flatMap((worker) =>
+    (
+      worker.points ?? (["at the lease", "after the node's reply"] as Point[])
+    ).map((point) => ({ ...worker, point })),
+  );
+
+  it.each(workerCases)(
+    "writes $name when a pause lands $point (rows 7 to 11)",
+    async ({ seed, create, resolve, calls, expected, log, point }) => {
+      await preprodClaim(1, seed);
+      if (create) node.create.preprod = create;
+      if (resolve) node.resolve.preprod = resolve;
+      if (log) expectCoreLog("error", log);
+      at(point, pause);
+      const started = Date.now();
+      expect((await tick("preprod")).status).toBe(200);
+      const claim = await claimOf("preprod", 1);
+      expect(await control.readPreprodControl()).toMatchObject({
+        state: "paused",
+      });
+      // The lease is cleared and its attempt recorded (row 7).
+      expect(claim).toMatchObject({
+        ...expected,
+        processingToken: null,
+        processingStartedAt: null,
+        lastAttemptAt: expect.any(Date),
+      });
+      expect(claim.lastAttemptAt!.getTime()).toBeGreaterThanOrEqual(
+        started - 1_000,
+      );
+      if (claim.status === "PENDING") {
+        expect(claim.nextAttemptAt.getTime()).toBeGreaterThan(started);
+      }
+      if (log) {
+        // Parked for review, its next attempt 30 minutes out.
+        expect(claim.nextAttemptAt.getTime()).toBeGreaterThanOrEqual(
+          started + 30 * MINUTE - 1_000,
+        );
+      }
+      expect(node.calls.map(({ call }) => call)).toEqual(calls);
+      expect(node.calls.every(({ network }) => network === "preprod")).toBe(
+        true,
+      );
+      // Preprod restores nothing: no bucket, no refund row.
+      expect((await rowsOf("preprod")).buckets).toEqual([]);
+      expect(
+        (await rowsOf("preprod")).transactions.map(({ id }) => id),
+      ).toEqual([ids.debit(1)]);
+    },
+  );
+
+  it("attaches by lookup, once the control reads again at its generation, the purchase a write could not record (the claim that crossed a pause)", async () => {
+    await preprodClaim(1);
+    node.create.preprod = "ok";
+    node.resolve.preprod = "ok";
+    at("after the node's reply", () => setControl("open", "x"));
+    expectCoreLog("error", UNREADABLE_LOG);
+    expectCoreLog("warn", REFUSAL_LOG);
+    await tick("preprod");
+    const stranded = await claimOf("preprod", 1);
+    expect(stranded).toMatchObject({
+      status: "PENDING",
+      attemptCount: 1,
+      processingToken: expect.any(String),
+    });
+    await setControl("open", "1");
+    // Within its lease no tick takes it.
+    await tick("preprod");
+    expect(await claimOf("preprod", 1)).toEqual(stranded);
+    await db("preprod").taskPaymentClaim.update({
+      where: { id: ids.claim(1) },
+      data: {
+        processingStartedAt: new Date(Date.now() - LEASE_MS - 1_000),
+      },
+    });
+    await tick("preprod");
+    expect(await claimOf("preprod", 1)).toMatchObject({
+      status: "PURCHASED",
+      externalPurchaseId: `purchase-${reference(1)}`,
+      attemptCount: 2,
+    });
+    expect(node.calls.map(({ call }) => call)).toEqual(["create", "resolve"]);
+  });
+
+  /** Each change that ends what an admitted tick may write. */
+  const refusals: {
+    cause: string;
+    change: () => Promise<unknown>;
+    logs: [level: "warn" | "error", message: string][];
+  }[] = [
+    {
+      cause: "a raised generation",
+      change: () => control.raisePreprodGeneration(),
+      logs: [],
+    },
+    {
+      cause: "the pause row deleted",
+      change: () => setControl(null, "1"),
+      logs: [["error", UNREADABLE_LOG]],
+    },
+    {
+      cause: "the generation text x",
+      change: () => setControl("open", "x"),
+      logs: [["error", UNREADABLE_LOG]],
+    },
+    {
+      cause: "the Lock row taken over",
+      change: () =>
+        prisma.lock.update({
+          where: { key: PREPROD_LOCK_KEY },
+          data: { lockedBy: "successor", lockedAt: new Date() },
+        }),
+      logs: [["warn", NOT_RELEASED_LOG]],
+    },
+    {
+      cause: "the Lock row expired, its owner unchanged",
+      change: () =>
+        prisma.lock.update({
+          where: { key: PREPROD_LOCK_KEY },
+          data: { lockedAt: new Date(0) },
+        }),
+      logs: [],
+    },
+  ];
+
+  it.each(
+    refusals.flatMap((refusal) =>
+      (["at the lease", "after the node's reply"] as Point[]).map((point) => ({
+        ...refusal,
+        point,
+      })),
+    ),
+  )(
+    "writes nothing after $cause $point (rows 12 and 13)",
+    async ({ change, logs, point }) => {
+      await preprodClaim(1);
+      node.create.preprod = "ok";
+      let before = await claimOf("preprod", 1);
+      at(point, async () => {
+        if (point === "after the node's reply")
+          before = await claimOf("preprod", 1);
+        await change();
+      });
+      for (const [level, message] of logs) expectCoreLog(level, message);
+      const refused = expectCoreLog("warn", REFUSAL_LOG);
+      expect((await tick("preprod")).status).toBe(200);
+      expect(await claimOf("preprod", 1)).toEqual(before);
+      if (point === "at the lease") {
+        expect(before.attemptCount).toBe(0);
+        expect(node.calls).toEqual([]);
+      } else {
+        // Leased once, the node asked once; the row stays as leased.
+        expect(before).toMatchObject({
+          attemptCount: 1,
+          processingToken: expect.any(String),
+        });
+        expect(node.calls.map(({ call }) => call)).toEqual(["create"]);
+      }
+      expect(refused[0]?.event).toMatchObject({
+        operation: "task_payment_claim_fence",
+        claimId: ids.claim(1),
+      });
+      expect(JSON.stringify(refused[0]?.event)).toContain(
+        point === "at the lease" ? ids.claim(1) : `purchase-${reference(1)}`,
+      );
+      expect((await rowsOf("preprod")).transactions).toHaveLength(1);
+    },
+  );
+
+  it("writes nothing when its Lock row runs out while the write waits for that row", async () => {
+    const { getEnv } = await import("@/config/env");
+    await preprodClaim(1);
+    const before = await claimOf("preprod", 1);
+    const holder = new Client({ connectionString: database.url });
+    await holder.connect();
+    let released: Promise<void> | undefined;
+    hooks.beforeSync = async () => {
+      // The lease has 1.5 s left; another session holds its row for longer.
+      await prisma.lock.update({
+        where: { key: PREPROD_LOCK_KEY },
+        data: {
+          lockedAt: new Date(Date.now() - getEnv().LOCK_TIMEOUT + 1_500),
+        },
+      });
+      const {
+        rows: [self],
+      } = await holder.query("SELECT pg_backend_pid() AS pid");
+      await holder.query("BEGIN");
+      await holder.query(
+        `SELECT 1 FROM "${testSchemaNames().DATABASE_SCHEMA_SHARED}"."Lock" WHERE "key" = $1 FOR UPDATE`,
+        [PREPROD_LOCK_KEY],
+      );
+      released = (async () => {
+        await vi.waitFor(
+          async () => {
+            const { rows } = await holder.query(
+              "SELECT count(*)::int AS n FROM pg_stat_activity WHERE $1::int = ANY(pg_blocking_pids(pid))",
+              [self.pid],
+            );
+            expect(rows[0].n).toBe(1);
+          },
+          { timeout: 10_000, interval: 25 },
+        );
+        await new Promise((resolve) => setTimeout(resolve, 2_500));
+        await holder.query("ROLLBACK");
+      })();
+    };
+    expectCoreLog("warn", REFUSAL_LOG);
+    try {
+      await tick("preprod");
+    } finally {
+      await released;
+      await holder.end();
+    }
+    expect(await claimOf("preprod", 1)).toEqual(before);
+    expect(node.calls).toEqual([]);
+  }, 30_000);
+
+  it("refuses each claim of a batch once, at most ten, after a raise at the lease", async () => {
+    for (let n = 1; n <= 11; n += 1)
+      await preprodClaim(n, {
+        nextAttemptAt: new Date(NOW.getTime() - (20 - n) * MINUTE),
+      });
+    const before = await rowsOf("preprod");
+    at("at the lease", () => control.raisePreprodGeneration());
+    const refused = expectCoreLog("warn", REFUSAL_LOG, 10);
+    await tick("preprod");
+    expect(await rowsOf("preprod")).toEqual(before);
+    expect(node.calls).toEqual([]);
+    expect(refused.map(({ event }) => event.claimId)).toEqual(
+      Array.from({ length: 10 }, (_unused, index) => ids.claim(index + 1)),
+    );
+  });
+
+  it("parks an uncertain answer with its lease held as row 10, not as a refusal", async () => {
+    await preprodClaim(1);
+    node.create.preprod = "transient";
+    node.resolve.preprod = "ambiguous";
+    await tick("preprod");
+    expect(await claimOf("preprod", 1)).toMatchObject({
+      status: "PENDING",
+      failureReason: "node says transient; reconciliation: node says ambiguous",
+      processingToken: null,
+      attemptCount: 1,
+    });
+  });
+
+  it("ticket 41's contract: reopened after a raise without a wipe, the tick takes the old claim and looks it up first (row 15)", async () => {
+    // Admitted at generation 1 and sent to the node once.
+    await preprodClaim(1, { attemptCount: 1 });
+    await pause();
+    expect(await control.raisePreprodGeneration()).toBe(2);
+    await control.setPreprodPaused({
+      paused: false,
+      operatorId: ids.user,
+      reason: "claim cron test",
+    });
+    node.resolve.preprod = "ok";
+    await tick("preprod");
+    expect(await claimOf("preprod", 1)).toMatchObject({
+      status: "PURCHASED",
+      externalPurchaseId: `purchase-${reference(1)}`,
+      attemptCount: 2,
+    });
+    expect(node.calls.map(({ call }) => call)).toEqual(["resolve"]);
+  });
+
+  it("fences every write of a tick with the pause row and then its Lock row, in the write's own transaction", async () => {
+    const answers: [CreateAnswer | undefined, ResolveAnswer | undefined][] = [
+      ["ok", undefined],
+      ["permanent", undefined],
+      ["transient", "ambiguous"],
+      [undefined, "ok"],
+      ["throw", undefined],
+    ];
+    for (const [index, [create, resolve]] of answers.entries()) {
+      const n = index + 1;
+      await preprodClaim(n, {
+        nextAttemptAt: new Date(NOW.getTime() - (20 - n) * MINUTE),
+        attemptCount: resolve === "ok" ? 1 : 0,
+      });
+      node.byReference[reference(n)] = { create, resolve };
+    }
+    await preprodClaim(6, {
+      nextAttemptAt: new Date(NOW.getTime() - 14 * MINUTE),
+      payload: {},
+    });
+    expectCoreLog("error", PROCESS_FAILED_LOG);
+    const { log } = await observing(() => tick("preprod"));
+    expect(
+      (await rowsOf("preprod")).claims.map(({ status }) => status),
+    ).toEqual([
+      "PURCHASED",
+      "REFUNDED",
+      "PENDING",
+      "PURCHASED",
+      "PENDING",
+      "PENDING",
+    ]);
+
+    // Each statement with its transaction: the statements of one
+    // connection from its BEGIN to its COMMIT or ROLLBACK.
+    const open = new Map<number, Sent[]>();
+    const transactions: Sent[][] = [];
+    const outside: Sent[] = [];
+    for (const entry of log) {
+      const current = open.get(entry.connection);
+      if (/^BEGIN\b/i.test(entry.text.trim())) {
+        const started = [entry];
+        open.set(entry.connection, started);
+        transactions.push(started);
+      } else if (current) {
+        current.push(entry);
+        if (isControl(entry.text)) open.delete(entry.connection);
+      } else outside.push(entry);
+    }
+    const plans = new Map<string, Awaited<ReturnType<typeof planOf>>>();
+    for (const { text } of log) {
+      if (!isControl(text) && !plans.has(text))
+        plans.set(text, await planOf(text));
+    }
+    const writes = (entry: Sent) => plans.get(entry.text)?.writes ?? [];
+    const binds = (entry: Sent, value: string) => entry.values.includes(value);
+
+    const unfenced: string[] = [];
+    let fenced = 0;
+    for (const transaction of transactions) {
+      const first = transaction.findIndex((entry) => writes(entry).length > 0);
+      if (first === -1) continue;
+      const pauseAt = transaction.findIndex((entry) =>
+        binds(entry, control.PREPROD_PAUSE_KEY),
+      );
+      const leaseAt = transaction.findIndex((entry) =>
+        binds(entry, PREPROD_LOCK_KEY),
+      );
+      if (pauseAt === 1 && leaseAt > pauseAt && leaseAt < first) fenced += 1;
+      else unfenced.push(...transaction.flatMap((entry) => writes(entry)));
+    }
+    unfenced.push(...outside.flatMap((entry) => writes(entry)));
+    // The only writes without the fence: the handler takes the cron's lock
+    // (one transaction) and releases it (one statement) on the shared Lock
+    // table, before and after the run; neither writes Preprod's rows.
+    const NOT_FENCED: Record<string, string> = {
+      [`${testSchemaNames().DATABASE_SCHEMA_SHARED}.Lock`]:
+        "the handler takes and releases the cron's lock",
+    };
+    expect([...new Set(unfenced)]).toEqual(Object.keys(NOT_FENCED));
+    // Leases of six claims, five writes after the node, the refund, the
+    // escalation of the throw and the parked payload.
+    expect(fenced).toBeGreaterThanOrEqual(12);
+  });
+});
+
+describe.runIf(enabled && onSplitLayout)(
+  "Mainnet's tick beside a Preprod tick whose node never answers",
+  () => {
+    const MAINNET_CLAIMS = Array.from({ length: 40 }, (_unused, i) => i + 10);
+
+    beforeEach(async () => {
+      await seedPayer();
+      await setControl("open", "1");
+      for (const n of MAINNET_CLAIMS)
+        await seedClaim({
+          n,
+          nextAttemptAt: new Date(NOW.getTime() - (100 - n) * MINUTE),
+        });
+    });
+
+    it.each([0, 1, 10])(
+      "buys ten Mainnet claims a tick beside %i due Preprod claims, and sends nothing to Preprod",
+      async (due) => {
+        for (let n = 10; n < 10 + due; n += 1) await preprodClaim(n);
+        const silence = Promise.withResolvers<void>();
+        node.silent.preprod = silence.promise;
+        node.create.preprod = "transient";
+        const preprodRuns: Promise<unknown>[] = [];
+        const statuses: number[][] = [];
+        const sent: Sent[] = [];
+        try {
+          for (let round = 0; round < 4; round += 1) {
+            node.calls.length = 0;
+            const { log } = await observing(async () => {
+              const [mainnet, preprod] = await Promise.all([
+                inFlow("mainnet", () => start("mainnet")),
+                inFlow("preprod", () => start("preprod")),
+              ]);
+              preprodRuns.push(preprod.done());
+              statuses.push([mainnet.response.status, preprod.response.status]);
+              await mainnet.done();
+            });
+            sent.push(...log.filter(({ flow }) => flow === "mainnet"));
+            expect(
+              node.calls.filter(({ network }) => network === "mainnet"),
+            ).toEqual(
+              MAINNET_CLAIMS.slice(round * 10, round * 10 + 10).map((n) => ({
+                network: "mainnet",
+                call: "create",
+                reference: reference(n),
+              })),
+            );
+          }
+          // A Preprod tick holding its lock answers 409 to the next; Mainnet
+          // takes its own lock every time.
+          expect(statuses.map(([mainnet]) => mainnet)).toEqual([
+            200, 200, 200, 200,
+          ]);
+          if (due > 0)
+            expect(statuses.map(([, preprod]) => preprod)).toEqual([
+              200, 409, 409, 409,
+            ]);
+          expect(
+            (await rowsOf("mainnet")).claims.map(({ status }) => status),
+          ).toEqual(MAINNET_CLAIMS.map(() => "PURCHASED"));
+        } finally {
+          silence.resolve();
+          await Promise.allSettled(preprodRuns);
+        }
+        const texts = [...new Set(sent.map(({ text }) => text))].filter(
+          (text) => !isControl(text),
+        );
+        const names = testSchemaNames();
+        const mainnetSchemas = [
+          names.DATABASE_SCHEMA_SHARED,
+          names.DATABASE_SCHEMA_MAINNET,
+        ];
+        for (const text of texts) {
+          const { reads, writes } = await planOf(text);
+          for (const table of [...reads, ...writes])
+            expect(mainnetSchemas).toContain(table.split(".")[0]);
+        }
+        for (const { values } of sent) {
+          expect(values).not.toContain(control.PREPROD_PAUSE_KEY);
+          expect(values).not.toContain(control.PREPROD_GENERATION_KEY);
+          expect(values).not.toContain(PREPROD_LOCK_KEY);
+        }
+        expect(
+          (await prisma.lock.findMany({ orderBy: { key: "asc" } })).map(
+            ({ key }) => key,
+          ),
+        ).toEqual([PREPROD_LOCK_KEY, "task-payment-claims-sync"]);
+      },
+      60_000,
+    );
+
+    it.runIf(process.env.RUN_HIRE_LOCK_HOLD === "true")(
+      "does not wait while Preprod's claim table is locked exclusively for 6.25 s",
+      async () => {
+        await preprodClaim(1);
+        const holder = new Client({ connectionString: database.url });
+        await holder.connect();
+        const held = Date.now();
+        try {
+          await holder.query("BEGIN");
+          await holder.query(
+            `LOCK TABLE "${testSchemaNames().DATABASE_SCHEMA_PREPROD}"."task_payment_claim" IN ACCESS EXCLUSIVE MODE`,
+          );
+          const preprod = inFlow("preprod", () => start("preprod"));
+          await tick("mainnet");
+          expect(Date.now() - held).toBeLessThan(6_250);
+          expect(
+            node.calls.filter(({ network }) => network === "mainnet"),
+          ).toHaveLength(10);
+          await new Promise((resolve) =>
+            setTimeout(resolve, 6_250 - (Date.now() - held)),
+          );
+          await holder.query("ROLLBACK");
+          await (await preprod).done();
+        } finally {
+          await holder.end();
+        }
+      },
+      30_000,
+    );
+  },
+);
+
+describe.runIf(enabled && onSplitLayout)(
+  "a deletion while the switch is off, then Preprod's tick",
+  () => {
+    it.each(["Organization", "account"] as const)(
+      "records what the %s deletion does with a PENDING Preprod claim, and the tick then buys it",
+      async (kind) => {
+        const { createCoreApp, createPasswordUser, ORIGIN, signIn } =
+          await import("@/test-fixtures/core-session");
+        const { createPersonalWorkspace } = await import(
+          "@/helpers/personal-workspace"
+        );
+        const { workspaceRepository } = await import(
+          "@sokosumi/database/repositories"
+        );
+        const core = createCoreApp();
+        const owner = await createPasswordUser("Claim cron deletion");
+        await createPersonalWorkspace(owner.id);
+        const cookie = await signIn(core, owner.email);
+        let organizationId: string | null = null;
+        if (kind === "Organization") {
+          const created = await prisma.organization.create({
+            data: {
+              slug: `claim-cron-${owner.id}`,
+              name: "Claim cron Organization",
+              members: { create: { userId: owner.id, role: "owner" } },
+            },
+          });
+          organizationId = created.id;
+          await workspaceRepository.upsertOrganizationWorkspace({
+            organizationId,
+            tx: prisma,
+          });
+        }
+        // Admitted while the switch was on: Preprod's debit and its claim.
+        await db("preprod").transaction.create({
+          data: {
+            id: ids.debit(1),
+            amount: -1_000_000n,
+            userId: owner.id,
+            organizationId,
+          },
+        });
+        await db("preprod").taskPaymentClaim.create({
+          data: {
+            id: ids.claim(1),
+            network: "Preprod",
+            blockchainIdentifier: reference(1),
+            purchasePayload: purchasePayload(reference(1)),
+            transactionId: ids.debit(1),
+            nextAttemptAt: new Date(Date.now() - MINUTE),
+          },
+        });
+        await seedPayer();
+        await seedClaim({ n: 2, status: "PURCHASED" });
+        await setControl("open", "1");
+
+        state.on = false;
+        if (kind === "account") {
+          // The account's Preprod debit cannot go while its claim holds it:
+          // the deletion fails, and nothing of it is kept.
+          expectCoreLog("error", "PrismaClientKnownRequestError");
+          expectConsole("error", "# SERVER_ERROR:");
+        }
+        const response = await core.request(
+          kind === "Organization"
+            ? `${ORIGIN}/auth/organization/delete`
+            : `${ORIGIN}/auth/delete-user`,
+          {
+            method: "POST",
+            headers: {
+              origin: ORIGIN,
+              cookie,
+              "content-type": "application/json",
+            },
+            body: JSON.stringify(
+              kind === "Organization" ? { organizationId } : {},
+            ),
+          },
+        );
+        const left = {
+          status: response.status,
+          owner: await prisma.user.count({ where: { id: owner.id } }),
+          organization: organizationId
+            ? await prisma.organization.count({
+                where: { id: organizationId },
+              })
+            : null,
+          claim: await db("preprod").taskPaymentClaim.findUnique({
+            where: { id: ids.claim(1) },
+            select: { status: true, reviewRequiredAt: true },
+          }),
+          debit: await db("preprod").transaction.findUnique({
+            where: { id: ids.debit(1) },
+            select: { userId: true, organizationId: true },
+          }),
+        };
+        expect(left).toEqual(
+          kind === "Organization"
+            ? {
+                status: 200,
+                owner: 1,
+                organization: 0,
+                claim: { status: "PENDING", reviewRequiredAt: null },
+                debit: { userId: owner.id, organizationId: null },
+              }
+            : {
+                status: 500,
+                owner: 1,
+                organization: null,
+                claim: { status: "PENDING", reviewRequiredAt: null },
+                debit: { userId: owner.id, organizationId: null },
+              },
+        );
+
+        state.on = true;
+        const mainnet = await rowsOf("mainnet");
+        node.create.preprod = "ok";
+        await tick("preprod");
+        expect(await claimOf("preprod", 1)).toMatchObject({
+          status: "PURCHASED",
+          externalPurchaseId: `purchase-${reference(1)}`,
+        });
+        expect((await rowsOf("preprod")).buckets).toEqual([]);
+        expect(await rowsOf("mainnet")).toEqual(mainnet);
+      },
+      60_000,
+    );
+  },
+);
