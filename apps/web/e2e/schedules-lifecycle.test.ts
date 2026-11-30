@@ -10,7 +10,7 @@ import { signUpWithOrganization } from "./sign-up.ts";
 // A new user runs a Schedule through its whole life: create a weekly,
 // unassigned Schedule that ends after 3 runs, Run now (its Task is unassigned,
 // so nothing spends credits) and see the Task listed as Run now while
-// "Scheduled runs so far" stays 0, pause and resume, add Thursday, then End:
+// "Scheduled runs" stays 0, pause and resume, add Thursday, then End:
 // the Ends row says "Ended" and the Ended tab lists it. Each size signs up its
 // own disposable mail.tm inbox. Free only.
 const BASE_URL = resolveBaseUrl(process.env);
@@ -107,10 +107,7 @@ for (const { name: size, isMobile, ...viewport } of PROJECTS) {
       await page.getByText("Task created").waitFor();
       const task = page.getByRole("link", { name: new RegExp(SCHEDULE) });
       await task.filter({ hasText: "Run now" }).waitFor();
-      assert.equal(
-        await property(page, "Scheduled runs so far").innerText(),
-        "0",
-      );
+      assert.equal(await property(page, "Scheduled runs").innerText(), "0");
       await noSidewaysScroll(page);
       await shot(page, size, "3-run-now");
 
@@ -144,12 +141,25 @@ for (const { name: size, isMobile, ...viewport } of PROJECTS) {
       await noSidewaysScroll(page);
       await shot(page, size, "4-ended");
 
-      await page.goto(`${BASE_URL}/schedules?scheduleState=ENDED`);
+      // Back to the list and through the state tabs, as a user switches them.
+      await page
+        .getByRole("main")
+        .getByRole("link", { name: "Schedules" })
+        .click();
+      await page.waitForURL(/\/schedules$/);
+      await page.getByRole("tab", { name: "Ended" }).click();
+      await page.waitForURL(/scheduleState=ENDED/);
       await page
         .getByRole("tabpanel", { name: "Ended" })
         .getByRole("link", { name: SCHEDULE })
         .waitFor();
       await shot(page, size, "5-ended-tab");
+      await page.getByRole("tab", { name: "All" }).click();
+      await page.waitForURL(/\/schedules$/);
+      const all = page.getByRole("tabpanel", { name: "All" });
+      await all.getByRole("link", { name: SCHEDULE }).waitFor();
+      // The list is no longer busy once the All rows have landed.
+      assert.equal(await all.getAttribute("aria-busy"), null);
 
       assert.deepEqual(errors, []);
       await context.close();

@@ -406,7 +406,7 @@ function formatEnds(
   t: Awaited<ReturnType<typeof getTranslations<"App.Tasks.Schedules">>>,
   formatDate: (date: Date) => string,
 ): string {
-  // Ending early leaves the planned end in the rule; it no longer applies.
+  // An ended schedule keeps its planned end in the rule; once ended, it no longer applies.
   if (schedule.state === TaskScheduleState.ENDED) {
     return t(`state.${TaskScheduleState.ENDED}`);
   }

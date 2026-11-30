@@ -239,7 +239,7 @@ export function TaskSchedulesView({
       <TabsContent
         className={cn(
           HOLDER_CLASS,
-          "flex flex-col gap-4 transition-opacity",
+          "flex flex-col gap-4 motion-safe:transition-opacity",
           isFiltering && "opacity-50",
         )}
         value={shownValue}
