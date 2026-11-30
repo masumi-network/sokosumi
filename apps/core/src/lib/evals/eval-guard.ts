@@ -79,13 +79,6 @@ export async function isEvalOrganizationNow(
   return Boolean(lane);
 }
 
-/** A lane's organization: its chat rooms belong to the eval world too. */
-export async function isEvalOrganization(
-  organizationId: string,
-): Promise<boolean> {
-  return (await evalLanes())?.organizationIds.has(organizationId) ?? false;
-}
-
 /**
  * Fail-closed: whether the workspace is a lane's, read now (in the caller's
  * transaction when given one). A guard that keeps a lane from sending, or
