@@ -229,6 +229,48 @@ describe("SEO Google connection", () => {
     expect(within(card).queryByText(/through your google account/i)).toBeNull();
   });
 
+  it("keeps a Search Console approval in a row when Google Analytics starts to read pending", async () => {
+    const statuses: { search_console: Status; ga4: Status } = {
+      search_console: "not_connected",
+      ga4: "not_connected",
+    };
+    let callback = (_: unknown) => {};
+    m.popup.mockImplementation(async (run) => ({
+      kind: "completed",
+      value: await run({
+        nonce: "n",
+        navigate: vi.fn(),
+        waitForCallback: () => new Promise((resolve) => (callback = resolve)),
+      }),
+    }));
+    m.initiate.mockResolvedValue({
+      ok: true,
+      value: { connectionId: "sc", redirectUrl: "https://x" },
+    });
+    m.finalize.mockResolvedValue({ ok: false, error: null });
+    show(statuses, { inRow: true });
+    await userEvent.click(
+      await screen.findByRole("button", { name: "Connect Google" }),
+    );
+    await screen.findByText(copy.waiting);
+    // Another tab starts Google Analytics while this approval window is open.
+    statuses.ga4 = "pending";
+    await clients.at(-1)?.invalidateQueries();
+    await screen.findByRole("button", {
+      name: "Start a new Google Analytics connection",
+    });
+    // The Search Console control stayed mounted: its approval still finishes.
+    callback({
+      kind: "callback",
+      payload: { status: "success", connectionId: "sc" },
+    });
+    await waitFor(() =>
+      expect(m.finalize).toHaveBeenCalledWith(
+        expect.objectContaining({ connectionId: "sc" }),
+      ),
+    );
+  });
+
   it("keeps the Google Analytics control mounted when the Search Console status changes", async () => {
     const statuses = {
       search_console: "connected",

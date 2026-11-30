@@ -106,7 +106,9 @@ function SeoConnectionControl({
   // In a view that owns the account (a shared model), the restart stays for the whole run.
   const switching =
     data?.status === "connected" &&
-    (model.waiting || (shared !== undefined && model.busy === "connect"));
+    (model.waiting ||
+      model.replacing ||
+      (shared !== undefined && model.busy === "connect"));
   // The restart replaces the account chip, which had focus. Focus that left with the chip
   // goes to the restart; focus that the user moved elsewhere stays there.
   useFocusWhen(
@@ -219,11 +221,10 @@ function SeoConnectionControl({
             ? t("connections.reconnect", { provider: name })
             : (connectLabel ?? t("connections.connect", { provider: name }))}
       </Button>
-      {note ? (
-        <p role="status" className="text-muted-foreground text-sm">
-          {t(note, { provider: name })}
-        </p>
-      ) : null}
+      {/* Mounted while empty: a screen reader announces a change, not a region that appears. */}
+      <p role="status" className="text-muted-foreground text-sm empty:sr-only">
+        {note ? t(note, { provider: name }) : null}
+      </p>
       {ownError ? (
         <p role="alert" className="text-destructive text-sm">
           {ownError}

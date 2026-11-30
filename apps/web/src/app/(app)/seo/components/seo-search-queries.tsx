@@ -174,9 +174,7 @@ export function SeoSearchQueries({ model }: { model: SeoWorkspaceModel }) {
                     provider: t("statistics.search_console"),
                   })
                 : status === "pending"
-                  ? t("connections.pending", {
-                      provider: t("statistics.search_console"),
-                    })
+                  ? t("connections.pending")
                   : t("loading")
           }
         >

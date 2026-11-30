@@ -84,6 +84,9 @@ export function useSeoConnection(
   // that window is still open, so a new connection may replace it.
   const [waiting, setWaiting] = useState(false);
   const waitingRef = useRef(false);
+  // A new connection replaces one that waits. Until its window opens, the restart
+  // stays in view: the control that took the press keeps focus.
+  const [replacing, setReplacing] = useState(false);
   // Each connection gets a number: a replaced one must not change the state of the next.
   const runRef = useRef(0);
   const alive = useSeoConnectionAlive();
@@ -98,11 +101,13 @@ export function useSeoConnection(
     if (runRef.current !== run) return;
     waitingRef.current = value;
     setWaiting(value);
+    if (value) setReplacing(false);
   }
   async function connect() {
     if (busyRef.current && !waitingRef.current) return;
     const run = ++runRef.current;
     const current = () => alive.current && runRef.current === run;
+    setReplacing(busyRef.current);
     busyRef.current = true;
     setWaitingFor(run, false);
     setError(null);
@@ -193,6 +198,7 @@ export function useSeoConnection(
       if (runRef.current === run) {
         busyRef.current = false;
         setWaitingFor(run, false);
+        setReplacing(false);
         setBusy(null);
       }
     }
@@ -265,5 +271,14 @@ export function useSeoConnection(
       if (alive.current) setBusy(null);
     }
   }
-  return { status, busy, waiting, error, connect, resume, disconnect };
+  return {
+    status,
+    busy,
+    waiting,
+    replacing,
+    error,
+    connect,
+    resume,
+    disconnect,
+  };
 }

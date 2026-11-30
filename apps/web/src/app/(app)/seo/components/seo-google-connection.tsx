@@ -91,17 +91,19 @@ function GoogleConnectionStep({
       onConnected={() => onConnected?.("ga4")}
     />
   );
-  // A Google Analytics repair keeps its control while its approval reads pending:
-  // unmounting it would cancel the approval and hide its restart.
-  if (inRow && ga4 !== "needs_reconnect" && ga4 !== "pending")
-    return searchButton;
   // Once one source is connected, both sources are one card: one account, one check per source,
   // one menu. Only "connected" switches: a pending first approval keeps the control that runs it.
   if (!inRow && (cardNow || card))
     return <SeoGoogleAccounts onSettings={onSettings} />;
   // No status yet, a failed read, or no connections here: the button says all there is to say.
+  // A row shows Google Analytics only for a repair. Its approval reads pending, and
+  // unmounting the control then would cancel that approval and hide its restart.
+  const analyticsInView = inRow
+    ? ga4 === "needs_reconnect" || ga4 === "pending"
+    : analyticsStarted;
+  // The note is as wide as the row: beside the row's text it squeezes that text.
   const note =
-    search && search !== "unavailable" && !analyticsStarted
+    !inRow && search && search !== "unavailable" && !analyticsStarted
       ? "connections.analyticsNext"
       : null;
   // One tree shape in every state: a status that changes during an approval
@@ -112,7 +114,7 @@ function GoogleConnectionStep({
       {searchButton}
       {/* The second approval is on offer once the first one is done. */}
       {/* A Google Analytics account that exists has its row before Search Console is done too. */}
-      {analyticsStarted ? analyticsButton : null}
+      {analyticsInView ? analyticsButton : null}
       {note ? (
         <p role="status" className="text-muted-foreground text-sm">
           {t(note)}
