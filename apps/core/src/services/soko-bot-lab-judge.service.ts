@@ -257,35 +257,6 @@ export interface JudgeCall {
   };
 }
 
-/**
- * No maxOutputTokens: that cap includes reasoning, so gpt-5.5 can finish
- * `length` with empty JSON (SOKOSUMI-CORE-3D). The schema bounds the verdict;
- * JUDGE_TIMEOUT_MS bounds the call.
- */
-export async function generateSokoBotJudgeText(options: {
-  model: string;
-  payload: unknown;
-  abortSignal?: AbortSignal;
-}) {
-  const result = await generateText({
-    ...sokoBotModelRequest({
-      role: "judge",
-      model: options.model,
-      purpose: "evals",
-    }),
-    output: Output.object({ schema: sokoBotJudgeVerdictSchema }),
-    abortSignal: options.abortSignal,
-    instructions: SOKO_BOT_JUDGE_RUBRIC,
-    prompt: JSON.stringify(options.payload),
-    telemetry: modelCallTelemetryFor("soko-bot-judge"),
-  }).catch((error: unknown) => rethrowAiGatewayFailure(error, "evals"));
-  assertSokoBotInferenceRegion(result.providerMetadata, {
-    model: options.model,
-    role: "judge",
-  });
-  return result;
-}
-
 export const PER_ITEM_JUDGE_VOTES = 3;
 const PER_ITEM_JUDGE_CONCURRENCY = 4;
 

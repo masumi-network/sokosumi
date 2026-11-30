@@ -54,7 +54,6 @@ import type { OwnerJourney } from "@/services/evals/ownerbench/journeys";
 import { rejudgeEvalRunReport } from "@/services/evals/ownerbench/per-item-judge";
 import { rubricHash } from "@/services/evals/ownerbench/rubric-splits";
 import {
-  generateSokoBotJudgeText,
   isFatalJudgeError,
   type JudgeRunStopSignal,
   judgeEvalChainPerItem,
@@ -119,30 +118,6 @@ function budgetSensitiveJudgeModel() {
 }
 
 describe("soko-bot lab judge generateText", () => {
-  it("applies EU routing to the production judge call", async () => {
-    const actual = await vi.importActual<typeof import("ai")>("ai");
-    vi.mocked(generateText).mockImplementationOnce((options) =>
-      actual.generateText({ ...options, model: budgetSensitiveJudgeModel() }),
-    );
-    await generateSokoBotJudgeText({
-      model: "anthropic/claude-haiku-4.5",
-      payload: {},
-    });
-    expect(generateText).toHaveBeenLastCalledWith(
-      expect.objectContaining({
-        model: expect.objectContaining({
-          modelId: "anthropic/claude-haiku-4.5",
-        }),
-        maxRetries: 0,
-        providerOptions: {
-          gateway: {
-            only: ["vertex", "bedrock"],
-            inferenceRegion: { scope: "zone", geoRegion: "eu" },
-          },
-        },
-      }),
-    );
-  });
   it.each([800, 8_000])(
     "throws AI_NoOutputGeneratedError when a %s-token cap is set",
     async (maxOutputTokens) => {
@@ -175,11 +150,6 @@ describe("soko-bot lab judge generateText", () => {
 });
 
 describe("soko-bot judge failure reporting", () => {
-  it("rejects an unapproved model before sending a request", async () => {
-    await expect(
-      generateSokoBotJudgeText({ model: "typesafe-ai/jev", payload: {} }),
-    ).rejects.toThrow("not approved");
-  });
   it("treats a judge miss as miss even though it is also a lab-judge error", () => {
     const miss = new SokoBotJudgeFailure("No output generated.", {
       inputTokens: 0,
