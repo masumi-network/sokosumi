@@ -1,6 +1,7 @@
 import { setTimeout as sleep } from "node:timers/promises";
 import type { Prisma } from "@sokosumi/database";
 import {
+  CMO_VIDEO_SHAPES_SKILL,
   type CmoCalendarEntry,
   cmoAppliesChanges,
   getSokoBotVersion,
@@ -178,7 +179,12 @@ export type StepEnd =
 /** The strategy skills a version writes by, without the step's own. */
 function strategySkills(version: SokoBotVersion): string[] {
   return version.skills
-    .filter((id) => id.startsWith("cmo-strategy") || id === "cmo-industry")
+    .filter(
+      (id) =>
+        id.startsWith("cmo-strategy") ||
+        id === "cmo-industry" ||
+        id === CMO_VIDEO_SHAPES_SKILL,
+    )
     .flatMap((id) => {
       const skill = SOKO_BOT_SKILLS.find((candidate) => candidate.id === id);
       return skill ? [skill.content.trim()] : [];

@@ -1,8 +1,10 @@
 import {
   applyVersionCapabilities,
+  CMO_VIDEO_SHAPES_SKILL,
   getSokoBotVersion,
   type MarketingStrategyPlan,
   marketingStrategyPlanSchema,
+  SOKO_BOT_SKILLS,
 } from "@sokosumi/soko-bot";
 import { describe, expect, it, vi } from "vitest";
 import prisma from "@/lib/db/prisma";
@@ -109,6 +111,22 @@ describe("Core's strategy step", () => {
     expect(system).toContain("example posts");
     expect(system).not.toContain("# Core writes the strategy");
     expect(cmoStrategyStepSystem(getSokoBotVersion("cmo-v25"))).toBe(system);
+  });
+
+  it("includes CMO_VIDEO_SHAPES only on versions that list it (cmo-v26, not frozen cmo-v25)", () => {
+    const videoShapes = SOKO_BOT_SKILLS.find(
+      (skill) => skill.id === CMO_VIDEO_SHAPES_SKILL,
+    )?.content.trim();
+    expect(videoShapes).toBeTruthy();
+    const v26System = cmoStrategyStepSystem(getSokoBotVersion("cmo-v26"));
+    const v25System = cmoStrategyStepSystem(getSokoBotVersion("cmo-v25"));
+    const applySystem = cmoStrategyStepSystem(
+      getSokoBotVersion("cmo-v28-apply"),
+    );
+
+    expect(v26System).toContain(videoShapes);
+    expect(v25System).not.toContain(videoShapes);
+    expect(applySystem).not.toContain(videoShapes);
   });
 
   it("lists the calendar as the owner sees it, under the ids a patch names (Codex round 15)", () => {
