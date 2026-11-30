@@ -146,10 +146,12 @@ export function MessageSignalBar({
   const t = useTranslations("App.Channels.Signals");
   const format = useFormatter();
   // The answer to a correction, until the room's next read brings it, and
-  // the message's signal it answered.
+  // the message's signal it answered. `ownsLoop` marks an answer that closed
+  // the loop itself (a Task made here), which no older read reopens.
   const [override, setOverride] = useState<{
     signal: ChatMessageSignal | null;
     from: ChatMessageSignal | null;
+    ownsLoop: boolean;
   } | null>(null);
   const [isSaving, startSaving] = useTransition();
   const wizard = useOptionalNewTaskWizard();
@@ -177,7 +179,7 @@ export function MessageSignalBar({
   // A correction answers for the tags. The loop comes from the message once
   // the message changed since (a newer read, or the Feed's Done).
   const signal =
-    override?.signal && base && override.from !== base
+    override?.signal && base && override.from !== base && !override.ownsLoop
       ? {
           ...override.signal,
           loopClosedAt: base.loopClosedAt,
@@ -193,12 +195,13 @@ export function MessageSignalBar({
 
   function applyResult(
     result: Awaited<ReturnType<typeof correctChatSignalTagAction>>,
+    ownsLoop = false,
   ) {
     if (!result.ok) {
       toast.error(t("error"));
       return;
     }
-    setOverride({ signal: result.value.signal ?? null, from: base });
+    setOverride({ signal: result.value.signal ?? null, from: base, ownsLoop });
   }
 
   function correct(tags: readonly ChatSignalTag[], applies: boolean) {
@@ -265,7 +268,7 @@ export function MessageSignalBar({
         void setChatSignalLoopAction(message.id, {
           closed: true,
           taskId,
-        }).then(applyResult);
+        }).then((result) => applyResult(result, true));
       },
     });
   }
