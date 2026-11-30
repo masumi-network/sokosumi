@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { CMO_CHAT_GUIDANCE } from "../cmo-texts.js";
 import { SOKO_BOT_CAPABILITIES } from "../policy.js";
+import { CMO_APPLY_CHANGES } from "../versions/cmo-apply-changes-skill.js";
 import {
   applyVersionCapabilities,
   composeSystemPrompt,
@@ -157,6 +158,36 @@ describe("version integrity", () => {
     ).toEqual([]);
   });
 
+  it("keeps strongPostWriter off on every frozen registered version and enforces CMO + strongModel when opted in", () => {
+    expect(
+      VERSIONS.filter((version) => version.strongPostWriter === true),
+    ).toEqual([]);
+
+    const v36 = getSokoBotVersion("v36");
+    expect(
+      versionIntegrityProblems(
+        { ...v36, strongPostWriter: true },
+        everyTurn(v36),
+      ),
+    ).toContain("strongPostWriter is only supported on CMO versions");
+
+    const cmoV9 = getSokoBotVersion("cmo-v9");
+    expect(
+      versionIntegrityProblems(
+        { ...cmoV9, strongPostWriter: true },
+        everyTurn(cmoV9),
+      ),
+    ).toContain("strongPostWriter requires strongModel");
+
+    const cmoV25 = getSokoBotVersion("cmo-v25");
+    expect(
+      versionIntegrityProblems(
+        { ...cmoV25, strongPostWriter: true },
+        everyTurn(cmoV25),
+      ),
+    ).toEqual([]);
+  });
+
   describe("cmoChatGuidance opt-in flag", () => {
     it("stays disabled on every registered live and test version", () => {
       for (const version of VERSIONS) {
@@ -238,10 +269,34 @@ describe("version integrity", () => {
         );
       }
 
-      // Cuso wording hygiene: no Sokosumi places or em-dashes in guidance text.
-      expect(CMO_CHAT_GUIDANCE).not.toMatch(
-        /Sokosumi|Soko Bot|Project Social|Newsletter UI|Ads page|Content Studio|\bDrive\b|preview_result|—/,
-      );
+      // Concrete plan-shift on channels with existing drafts, narrow fact fixes,
+      // and stopping immediately after report_update appear only on opt-in
+      // guidance (CMO_CHAT_GUIDANCE / CMO_APPLY_CHANGES), never on frozen versions.
+      for (const text of [CMO_CHAT_GUIDANCE, CMO_APPLY_CHANGES.content]) {
+        expect(text).toContain(
+          "already has drafts in the calendar or plan (even if that channel is not connected yet)",
+        );
+        expect(text).toContain(
+          "remind the owner to connect that channel before publishing",
+        );
+        expect(text).toContain("leave unrelated briefs and entries untouched");
+        expect(text).toContain("report_update");
+        expect(text).toMatch(
+          /stop .*after report_update|after report_update.*stop/i,
+        );
+        expect(text).not.toMatch(
+          /Sokosumi|Soko Bot|Project Social|Newsletter UI|Ads page|Content Studio|\bDrive\b|preview_result|—/,
+        );
+      }
+
+      // Every frozen shipped CMO version (cmo-v1..cmo-v25) remains untouched.
+      for (const version of SOKO_BOT_PRODUCT_VERSIONS) {
+        if (version.id === "cmo-v28-apply") continue;
+        expect(version.skills, version.id).not.toContain(CMO_APPLY_CHANGES.id);
+        expect(composeSystemPrompt(version), version.id).not.toContain(
+          CMO_CHAT_GUIDANCE,
+        );
+      }
     });
 
     it("rejects cmoChatGuidance on non-CMO versions and when required tools are missing", () => {
@@ -268,6 +323,13 @@ describe("version integrity", () => {
       );
       expect(versionIntegrityProblems(cmo, missingAccounts)).toContain(
         "every turn: cmoChatGuidance names list_project_social_accounts, not offered",
+      );
+
+      const missingReport = everyTurn(cmo).filter(
+        (tool) => tool !== "report_update",
+      );
+      expect(versionIntegrityProblems(cmo, missingReport)).toContain(
+        "every turn: cmoChatGuidance names report_update, not offered",
       );
     });
   });

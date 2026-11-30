@@ -19,6 +19,7 @@ import { SokosumiJobStatus } from "@sokosumi/utils";
 import { createNetworkScope, type NetworkScope } from "@/lib/db/network-scope";
 import {
   attenuateForChildWork,
+  isWatchClientTurnId,
   mintTurnOwnerAuthority,
   mintUiOwnerAuthority,
   type OwnerAuthorityAskedByKind,
@@ -84,11 +85,12 @@ function directOwnerChatScheduleEdit(
     askedByKind === "OWNER" &&
     (askedByUserId === null ||
       askedByUserId === authorized.turn.requestedByUserId);
-  const cmoTeammateAsked = isCmo && askedByKind === "TEAMMATE";
+  const cmoTeammateAsked = isCmo && sharedBot && askedByKind === "TEAMMATE";
   if (
     authorized.turn.source !== "CHAT" ||
     (authorized.turn.parentTurnId ?? null) !== null ||
     authorized.turn.chainDepth !== 0 ||
+    isWatchClientTurnId(authorized.turn.clientTurnId) ||
     actorUserId === null ||
     (!ownerAsked && !cmoTeammateAsked)
   ) {
@@ -154,10 +156,19 @@ export function resolveBotScheduleAuthority(
     allowScheduledPosts?: boolean;
     /** Job-specific capabilities requested on create/update, when updating job scope. */
     capabilities?: readonly SokoBotCapability[];
+    /** True when this edit explicitly supplies/approves `prompt`. */
+    editsPrompt?: boolean;
+    /** True when this edit mutates `name`. */
+    editsName?: boolean;
   },
-  options: { isUpdate: boolean },
+  options: { isUpdate: boolean; tainted?: boolean; now?: Date },
 ): ResolveScheduleAuthority {
   return (context) => {
+    if (options.tainted === true) {
+      throw new OwnerAuthorityError(
+        "A tainted turn cannot create or edit owner-authorized schedules",
+      );
+    }
     const isCmo =
       getSokoBotVersion(authorized.turn.versionId ?? context.botVersionId)
         .profile === "cmo";
@@ -168,18 +179,43 @@ export function resolveBotScheduleAuthority(
     const wantsAuthorityEdit =
       input.stopRule !== undefined || input.allowScheduledPosts !== undefined;
     const wantsCapabilitiesEdit = input.capabilities !== undefined;
+    const editsPrompt = input.editsPrompt === true;
+    const editsAnyInstruction = editsPrompt || input.editsName === true;
+    const existingIsUnapproved =
+      context.existingAuthority?.unapprovedInstructionEdit === true;
+    const existingIsSystemOrNull =
+      context.existingAuthority === null ||
+      context.existingAuthority.origin === "system";
+    // Only explicit `prompt` approval (never a bare `name` rename, tool-list
+    // change, or stop-rule change) may restore an unapproved/downgraded
+    // schedule or promote a system/legacy schedule to full owner budget and
+    // tainted delivery authority.
+    const restoresOwnerOnPromptApproval =
+      editsPrompt &&
+      scheduleEdit !== undefined &&
+      (existingIsUnapproved || existingIsSystemOrNull);
     const upgradesSystemToOwner =
       wantsCapabilitiesEdit &&
       scheduleEdit !== undefined &&
+      !existingIsUnapproved &&
       context.existingAuthority?.origin === "system";
     const initializesLegacyCapabilities =
       wantsCapabilitiesEdit && context.existingAuthority === null;
+    // Any prompt/name mutation outside a direct untainted top-level owner chat
+    // turn (teammate on a personal bot, chat_reply watch wake, background run,
+    // EVENT turn, etc.) must clamp scope to `read_only` / `none` and mark
+    // `unapprovedInstructionEdit: true` on owner, system, AND legacy null
+    // schedules alike while preserving any owner-set `stopRule`.
+    const downgradesNonOwnerInstructionEdit =
+      editsAnyInstruction && scheduleEdit === undefined;
 
     if (options.isUpdate || context.existingAuthority !== null) {
       if (
         !wantsAuthorityEdit &&
+        !restoresOwnerOnPromptApproval &&
         !upgradesSystemToOwner &&
-        !initializesLegacyCapabilities
+        !initializesLegacyCapabilities &&
+        !downgradesNonOwnerInstructionEdit
       ) {
         return undefined;
       }
@@ -188,11 +224,50 @@ export function resolveBotScheduleAuthority(
           "Only a direct top-level owner chat turn may change a schedule's stop rule or posting permission",
         );
       }
-      if (
-        context.existingAuthority !== null &&
-        context.existingAuthority.origin !== "system"
-      ) {
-        let next = context.existingAuthority;
+      if (downgradesNonOwnerInstructionEdit) {
+        if (context.existingAuthority) {
+          return narrowOwnerAuthority(context.existingAuthority, {
+            scheduleId: context.scheduleId,
+            scope: "read_only",
+            socialMode: "none",
+            keepStopRule: true,
+            unapprovedInstructionEdit: true,
+          });
+        }
+        const projectId = context.botProjectId ?? authorized.turn.botProjectId;
+        const downgradedSystemParent = mintTurnOwnerAuthority({
+          turn: {
+            id: authorized.turn.id,
+            sokoBotId: context.sokoBotId,
+            workspaceId: context.workspaceId,
+            versionId: authorized.turn.versionId ?? context.botVersionId,
+            source: "EVENT",
+            parentTurnId: authorized.turn.parentTurnId ?? null,
+            chainDepth: authorized.turn.chainDepth,
+            askedByUserId: authorized.turn.askedByUserId ?? null,
+            requestedByUserId: authorized.turn.requestedByUserId,
+          },
+          actingUserId: authorized.turn.actingUserId,
+          askedByKind: "TEAMMATE",
+          targetScope: projectId
+            ? { kind: "project", projectId }
+            : { kind: "workspace" },
+        });
+        return narrowOwnerAuthority(
+          attenuateForChildWork(downgradedSystemParent, "schedule", {
+            versionId: authorized.turn.versionId ?? context.botVersionId,
+            scheduleId: context.scheduleId,
+          }),
+          {
+            scheduleId: context.scheduleId,
+            scope: "read_only",
+            socialMode: "none",
+            unapprovedInstructionEdit: true,
+          },
+        );
+      }
+      if (!restoresOwnerOnPromptApproval && !existingIsSystemOrNull) {
+        let next = context.existingAuthority!;
         if (input.allowScheduledPosts !== undefined) {
           assertDirectOwnerScheduleEdit(
             next,
@@ -201,7 +276,7 @@ export function resolveBotScheduleAuthority(
               ? "authorize a personal schedule to schedule posts"
               : "change a schedule's posting permission",
           );
-          if (!isCmo) {
+          if (!isCmo && !existingIsUnapproved) {
             next = input.allowScheduledPosts
               ? ownerAuthoritySchema.parse({
                   ...next,
@@ -228,13 +303,29 @@ export function resolveBotScheduleAuthority(
 
     const askedByKind = resolveAskedByKind(authorized, context.sharedBot);
     const projectId = context.botProjectId ?? authorized.turn.botProjectId;
+    const forceSystem = isWatchClientTurnId(authorized.turn.clientTurnId);
+    const preservedStopRule =
+      input.stopRule ??
+      (restoresOwnerOnPromptApproval &&
+      context.existingAuthority &&
+      context.existingAuthority.stopRule.mode !== "never"
+        ? context.existingAuthority.stopRule
+        : undefined);
+    const preservedLimits =
+      restoresOwnerOnPromptApproval && context.existingAuthority?.limits
+        ? context.existingAuthority.limits
+        : undefined;
+    const preservedExpiresAt =
+      restoresOwnerOnPromptApproval && context.existingAuthority?.expiresAt
+        ? context.existingAuthority.expiresAt
+        : undefined;
     const parent = mintTurnOwnerAuthority({
       turn: {
         id: authorized.turn.id,
         sokoBotId: context.sokoBotId,
         workspaceId: context.workspaceId,
         versionId: authorized.turn.versionId ?? context.botVersionId,
-        source: authorized.turn.source,
+        source: forceSystem ? "EVENT" : authorized.turn.source,
         parentTurnId: authorized.turn.parentTurnId ?? null,
         chainDepth: authorized.turn.chainDepth,
         askedByUserId: authorized.turn.askedByUserId ?? null,
@@ -245,6 +336,8 @@ export function resolveBotScheduleAuthority(
       targetScope: projectId
         ? { kind: "project", projectId }
         : { kind: "workspace" },
+      ...(preservedLimits ? { limits: preservedLimits } : {}),
+      ...(preservedExpiresAt ? { expiresAt: preservedExpiresAt } : {}),
     });
 
     if (input.allowScheduledPosts === false && !scheduleEdit) {
@@ -253,13 +346,37 @@ export function resolveBotScheduleAuthority(
       );
     }
 
-    return attenuateForChildWork(parent, "schedule", {
+    const promptApproved = editsPrompt || !options.isUpdate;
+    const attenuated = attenuateForChildWork(parent, "schedule", {
       versionId: authorized.turn.versionId ?? context.botVersionId,
       scheduleId: context.scheduleId,
       scheduleEdit,
-      stopRule: input.stopRule,
-      allowScheduledPosts: input.allowScheduledPosts,
+      stopRule: preservedStopRule,
+      allowScheduledPosts:
+        existingIsUnapproved && !promptApproved
+          ? undefined
+          : input.allowScheduledPosts,
     });
+    if (attenuated.origin === "owner_chat") {
+      if (!promptApproved) {
+        // Keep capability and stop-rule edits on system/legacy schedules
+        // functional while withholding owner budget and tainted delivery until
+        // the owner explicitly approves the current prompt revision.
+        return narrowOwnerAuthority(attenuated, {
+          scheduleId: context.scheduleId,
+          ...(existingIsUnapproved
+            ? { scope: "read_only" as const, socialMode: "none" as const }
+            : {}),
+          keepStopRule: true,
+          unapprovedInstructionEdit: true,
+        });
+      }
+      return ownerAuthoritySchema.parse({
+        ...attenuated,
+        issuedAt: (options.now ?? new Date()).toISOString(),
+      });
+    }
+    return attenuated;
   };
 }
 
@@ -270,6 +387,7 @@ export function resolveBotScheduleAuthority(
 export function resolveUiScheduleAuthority(
   userId: string,
   stopRule?: OwnerAuthorityStopRuleInput,
+  options?: { editsPrompt?: boolean; isUpdate?: boolean; now?: Date },
 ): ResolveScheduleAuthority {
   return (context) => {
     const uiEdit: DirectOwnerScheduleEdit = {
@@ -279,16 +397,53 @@ export function resolveUiScheduleAuthority(
       workspaceId: context.workspaceId,
       allowWorkspaceMember: context.sharedBot,
     };
+    const existingIsUnapproved =
+      context.existingAuthority?.unapprovedInstructionEdit === true;
+    const existingIsSystemOrNull =
+      context.existingAuthority === null ||
+      context.existingAuthority.origin === "system";
+    const promptApproved =
+      options?.editsPrompt === true ||
+      (context.existingAuthority === null &&
+        options?.isUpdate !== true &&
+        options?.editsPrompt !== false);
+    const restoresOnPromptApproval =
+      options?.editsPrompt === true &&
+      (existingIsUnapproved || context.existingAuthority?.origin === "system");
+    if (
+      context.existingAuthority === null &&
+      stopRule === undefined &&
+      !promptApproved
+    ) {
+      return undefined;
+    }
     if (context.existingAuthority !== null) {
-      if (stopRule === undefined) return undefined;
-      if (context.existingAuthority.origin !== "system") {
+      if (stopRule === undefined && !restoresOnPromptApproval) {
+        return undefined;
+      }
+      if (!restoresOnPromptApproval && !existingIsSystemOrNull) {
         return bindScheduleStopRule(context.existingAuthority, {
           scheduleId: context.scheduleId,
-          stopRule,
+          stopRule: stopRule!,
           edit: uiEdit,
         });
       }
     }
+    const preservedStopRule =
+      stopRule ??
+      (restoresOnPromptApproval &&
+      context.existingAuthority &&
+      context.existingAuthority.stopRule.mode !== "never"
+        ? context.existingAuthority.stopRule
+        : undefined);
+    const preservedLimits =
+      restoresOnPromptApproval && context.existingAuthority?.limits
+        ? context.existingAuthority.limits
+        : undefined;
+    const preservedExpiresAt =
+      restoresOnPromptApproval && context.existingAuthority?.expiresAt
+        ? context.existingAuthority.expiresAt
+        : undefined;
     const parent = mintUiOwnerAuthority({
       sokoBotId: context.sokoBotId,
       workspaceId: context.workspaceId,
@@ -296,12 +451,30 @@ export function resolveUiScheduleAuthority(
       targetScope: context.botProjectId
         ? { kind: "project", projectId: context.botProjectId }
         : { kind: "workspace" },
+      ...(preservedLimits ? { limits: preservedLimits } : {}),
+      ...(preservedExpiresAt ? { expiresAt: preservedExpiresAt } : {}),
     });
-    return attenuateForChildWork(parent, "schedule", {
+    const attenuated = attenuateForChildWork(parent, "schedule", {
       versionId: context.botVersionId,
       scheduleId: context.scheduleId,
       scheduleEdit: uiEdit,
-      stopRule,
+      stopRule: preservedStopRule,
+    });
+    if (!promptApproved) {
+      // Keep UI stop-rule edits on system/legacy schedules functional while
+      // requiring explicit prompt approval for owner budget and tainted delivery.
+      return narrowOwnerAuthority(attenuated, {
+        scheduleId: context.scheduleId,
+        ...(existingIsUnapproved
+          ? { scope: "read_only" as const, socialMode: "none" as const }
+          : {}),
+        keepStopRule: true,
+        unapprovedInstructionEdit: true,
+      });
+    }
+    return ownerAuthoritySchema.parse({
+      ...attenuated,
+      issuedAt: (options?.now ?? new Date()).toISOString(),
     });
   };
 }
@@ -529,4 +702,32 @@ export async function requireOwnScheduleScope(
     throw new SokoBotRuntimeValidationError(
       `This run may only change its own schedule "${run.schedule.name}" (${run.schedule.id})`,
     );
+}
+
+/**
+ * A scheduled run may end itself when its stop rule allows, or adjust its
+ * cadence when permitted, but it must never rewrite a schedule's `name` or
+ * `prompt` — otherwise untrusted content read during a schedule run could
+ * rewrite the prompt to authorize new delivery rooms on later runs.
+ */
+export function requireScheduledRunNoPromptMutation(
+  capability: SokoBotCapability,
+  rawInput: unknown,
+): void {
+  if (capability !== "update_schedule") return;
+  const parsed = updateScheduleInputSchema.safeParse(rawInput);
+  const rawRecord =
+    typeof rawInput === "object" && rawInput !== null
+      ? (rawInput as { prompt?: unknown; name?: unknown })
+      : null;
+  if (
+    (parsed.success &&
+      (parsed.data.prompt !== undefined || parsed.data.name !== undefined)) ||
+    rawRecord?.prompt !== undefined ||
+    rawRecord?.name !== undefined
+  ) {
+    throw new SokoBotRuntimeValidationError(
+      "A scheduled run may not change a schedule's name or prompt. Ask the owner in chat to edit the schedule.",
+    );
+  }
 }

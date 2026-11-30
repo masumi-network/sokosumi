@@ -654,19 +654,35 @@ async function recordReply(
   toolCallId: string,
   extra: Record<string, unknown>,
 ) {
+  if (typeof prisma.sokoBotToolCall?.update !== "function") return;
   const where = { turnId_toolCallId: { turnId, toolCallId } };
-  const row = await prisma.sokoBotToolCall.findUnique({
-    where,
-    select: { result: true },
-  });
+  const row =
+    typeof prisma.sokoBotToolCall.findUnique === "function"
+      ? await prisma.sokoBotToolCall.findUnique({
+          where,
+          select: { result: true },
+        })
+      : null;
   const base =
     row?.result && typeof row.result === "object" && !Array.isArray(row.result)
       ? row.result
       : {};
-  await prisma.sokoBotToolCall.update({
-    where,
-    data: { result: persistedToolResult({ ...base, ...extra }) },
-  });
+  try {
+    await prisma.sokoBotToolCall.update({
+      where,
+      data: { result: persistedToolResult({ ...base, ...extra }) },
+    });
+  } catch (error) {
+    if (
+      error &&
+      typeof error === "object" &&
+      "code" in error &&
+      error.code === "P2025"
+    ) {
+      return;
+    }
+    throw error;
+  }
 }
 
 export async function sendMessage(
@@ -723,12 +739,43 @@ export async function sendMessage(
     input.to,
     matches,
   );
-  if (recipient.kind === "person" || recipient.kind === "room") {
-    const { isTaintBlocked } = await import("@/lib/soko-bot/turn-loop");
-    if (await isTaintBlocked(authorized.turn.id, "post_chat"))
-      throw new SokoBotRuntimeAuthorizationError(
-        "This turn read the web or ran a command, so it cannot write to people or rooms. Show the owner the message and ask; their reply starts a turn that can send it. Coworkers and assistants you may still ask.",
+  const { isTaintBlocked, SokoBotTaintedActionError } = await import(
+    "@/lib/soko-bot/turn-loop"
+  );
+  const hasWatchThen =
+    typeof input.then === "string" && input.then.trim().length > 0;
+  if (hasWatchThen && (await isTaintBlocked(authorized.turn.id, "wait_for"))) {
+    throw new SokoBotTaintedActionError(
+      "send_message",
+      "This turn read the web or ran a command, so send_message cannot register a reply watch (`then`). Post the update without `then` instead.",
+    );
+  }
+  if (recipient.kind === "room") {
+    if (
+      await isTaintBlocked(authorized.turn.id, "post_chat", {
+        roomId: recipient.roomId,
+      })
+    ) {
+      throw new SokoBotTaintedActionError(
+        "send_message",
+        "This turn read the web or ran a command, so it cannot write to that room. On an owner-authored custom schedule, only internal workspace rooms explicitly named as delivery destinations in this occurrence's prompt may be posted to; otherwise show the owner the message and ask.",
       );
+    }
+  } else if (recipient.kind === "person") {
+    if (await isTaintBlocked(authorized.turn.id, "open_direct_chat")) {
+      throw new SokoBotTaintedActionError(
+        "send_message",
+        "This turn read the web or ran a command, so it cannot write to people. Show the owner the message and ask; their reply starts a turn that can send it. Coworkers and assistants you may still ask.",
+      );
+    }
+  } else if (
+    authorized.turn.source !== "CHAT" &&
+    (await isTaintBlocked(authorized.turn.id, "ask_coworker"))
+  ) {
+    throw new SokoBotTaintedActionError(
+      "send_message",
+      "This turn read the web or ran a command, so it cannot message Coworkers or other assistants on an unattended run. Show the owner what you would ask.",
+    );
   }
   const conversation = await conversationTurnIds(authorized.turn.id);
   const sent = await messagesSent(runtime, authorized, conversation, recipient);
@@ -794,22 +841,63 @@ export async function sendMessage(
     }
     await new Promise((resolve) => setTimeout(resolve, POLL_MS));
   }
-  if (!input.then)
-    return {
+  if (!input.then?.trim()) {
+    const outcome = {
       ...result,
       waiting: false,
       note: agent
         ? "No answer yet, and you gave no `then`, so nothing will wake you. Tell the person you work for that you asked and that the answer will be in that room."
         : "Sent. A person answers later: give `then` next time so Core wakes you with their answer.",
     };
-  const waiting = await registerWatch(authorized, {
-    kind: "chat_reply",
-    id: posted.roomId,
-    then: input.then,
-  });
-  return {
+    await recordReply(authorized.turn.id, input.toolCallId, outcome);
+    return outcome;
+  }
+  const sendWatchTaintNote =
+    "Sent, but this turn read the web or ran a command before a reply watch could be registered, so no background watch (`then`) was created. Do not resend this message.";
+  if (await isTaintBlocked(authorized.turn.id, "wait_for")) {
+    const outcome = {
+      ...result,
+      waiting: false,
+      note: sendWatchTaintNote,
+    };
+    await recordReply(authorized.turn.id, input.toolCallId, outcome);
+    return outcome;
+  }
+  let waiting: Awaited<ReturnType<typeof registerWatch>>;
+  try {
+    waiting = await registerWatch(authorized, {
+      kind: "chat_reply",
+      id: posted.roomId,
+      then: input.then,
+    });
+  } catch (error) {
+    if (error instanceof SokoBotTaintedActionError) {
+      const outcome = {
+        ...result,
+        waiting: false,
+        note: sendWatchTaintNote,
+      };
+      await recordReply(authorized.turn.id, input.toolCallId, outcome);
+      return outcome;
+    }
+    if (error instanceof SokoBotRuntimeValidationError) {
+      // The message is already committed and delivered: report the definitive
+      // watch refusal on the receipt without throwing or suggesting another send.
+      const outcome = {
+        ...result,
+        waiting: false,
+        note: `Sent, but no reply watch (\`then\`) could be created: ${error.message} Do not resend this message.`,
+      };
+      await recordReply(authorized.turn.id, input.toolCallId, outcome);
+      return outcome;
+    }
+    throw error;
+  }
+  const outcome = {
     ...result,
     ...waiting,
     note: "No answer yet. Core wakes you with everything they said once they have finished. Finish any independent steps the owner asked for first; once nothing else can proceed, end your turn and say in one sentence who you asked.",
   };
+  await recordReply(authorized.turn.id, input.toolCallId, outcome);
+  return outcome;
 }

@@ -117,10 +117,27 @@ export const SOKO_BOT_TAINTED_OWNER_UNSENT_POST_CAPABILITIES = [
   "cancel_social_post",
 ] as const satisfies readonly (typeof SOKO_BOT_WEB_TAINTED_BLOCKED_CAPABILITIES)[number][];
 
+/**
+ * Safe workspace artifact capabilities a tainted owner-authored custom
+ * `SCHEDULE` turn (`systemKey === null`, `chainDepth === 0`, `parentTurnId === null`)
+ * may still run after reading the web or shell. Everything else in
+ * `SOKO_BOT_WEB_TAINTED_BLOCKED_CAPABILITIES` stays refused on tainted schedule
+ * turns except posting to an internal non-DM workspace room explicitly named in
+ * the immutable owner-authored occurrence prompt.
+ */
+export const SOKO_BOT_TAINTED_OWNER_SCHEDULE_ARTIFACT_CAPABILITIES = [
+  "upload_file",
+  "generate_image",
+] as const satisfies readonly (typeof SOKO_BOT_WEB_TAINTED_BLOCKED_CAPABILITIES)[number][];
+
 export const SOKO_BOT_WEB_TAINTED_OUTWARD_CAPABILITIES = [
   "run_integration_tool",
   "post_chat",
   "open_direct_chat",
+  // A schedule's prompt authorizes future unattended turns (including
+  // owner-authored delivery rooms); a web-tainted turn must not plant or edit one.
+  "create_schedule",
+  "update_schedule",
   "update_social_post",
   "update_social_posts",
   "schedule_social_post",

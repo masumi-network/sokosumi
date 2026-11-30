@@ -218,11 +218,21 @@ export function cmoCapPoints(input: {
 }): Map<string, string> {
   const byId = new Map(input.points.map((point) => [point.id, point]));
   const count = new Map<string, number>();
+  const globalCount = new Map<string, number>();
+  const weekUsed = new Set<string>();
+  const pieces = input.calendar.filter(ownPiece);
+  const start = pieces.map((entry) => entry.date).sort()[0];
+  const weekKeyOf = (channel: string, date: string, fact: string) =>
+    `${channel}|${start ? weekOf(date, start) : 0}|${key(fact)}`;
   const used = (channel: string, fact: string) =>
     count.get(`${channel}|${key(fact)}`) ?? 0;
-  const bump = (channel: string, fact: string) =>
-    count.set(`${channel}|${key(fact)}`, used(channel, fact) + 1);
-  const pieces = input.calendar.filter(ownPiece);
+  const globalUsed = (fact: string) => globalCount.get(key(fact)) ?? 0;
+  const bump = (channel: string, date: string, fact: string) => {
+    const fk = key(fact);
+    count.set(`${channel}|${fk}`, used(channel, fact) + 1);
+    globalCount.set(fk, globalUsed(fact) + 1);
+    weekUsed.add(weekKeyOf(channel, date, fact));
+  };
   const onNetwork = new Map<string, number>();
   for (const entry of pieces)
     onNetwork.set(entry.channel, (onNetwork.get(entry.channel) ?? 0) + 1);
@@ -232,25 +242,43 @@ export function cmoCapPoints(input: {
   );
   for (const entry of pieces)
     if (entry.claim?.trim())
-      bump(entry.channel, factOf.get(key(entry.claim)) ?? entry.claim);
+      bump(
+        entry.channel,
+        entry.date,
+        factOf.get(key(entry.claim)) ?? entry.claim,
+      );
   const claims = new Map<string, string>();
   for (const entry of pieces) {
     if (entry.claim?.trim()) continue;
     const picked = byId.get(input.picks.get(entry.id) ?? "");
     if (!picked) continue;
     const cap = cmoPointCap(onNetwork.get(entry.channel) ?? 0);
+    const pickedInWeek = weekUsed.has(
+      weekKeyOf(entry.channel, entry.date, picked.factId),
+    );
     const open = input.points
       .filter((point) => used(entry.channel, point.factId) < cap)
       .sort(
         (a, b) =>
           Number(b.pillar === picked.pillar) -
             Number(a.pillar === picked.pillar) ||
+          Number(weekUsed.has(weekKeyOf(entry.channel, entry.date, a.factId))) -
+            Number(
+              weekUsed.has(weekKeyOf(entry.channel, entry.date, b.factId)),
+            ) ||
+          globalUsed(a.factId) - globalUsed(b.factId) ||
           used(entry.channel, a.factId) - used(entry.channel, b.factId),
       );
-    const point = used(entry.channel, picked.factId) < cap ? picked : open[0];
+    const pickedOk =
+      used(entry.channel, picked.factId) < cap &&
+      (!pickedInWeek ||
+        open.every((candidate) =>
+          weekUsed.has(weekKeyOf(entry.channel, entry.date, candidate.factId)),
+        ));
+    const point = pickedOk ? picked : open[0];
     if (!point) continue;
     claims.set(entry.id, point.point);
-    bump(entry.channel, point.factId);
+    bump(entry.channel, entry.date, point.factId);
   }
   return claims;
 }
@@ -347,6 +375,8 @@ export async function assignCmoPoints(input: {
   timeoutMs: number;
   /** cmo-v21: the industry research's items. */
   industry?: readonly CmoIndustryFact[];
+  /** Opt-in reasoning effort when `strongPostWriter` runs on `strongModel`. */
+  reasoningEffort?: "low" | "medium";
 }): Promise<{
   claims: Map<string, string>;
   call: Awaited<ReturnType<typeof generateText>> | null;
@@ -366,6 +396,14 @@ export async function assignCmoPoints(input: {
   );
   const result = await generateText({
     ...input.request,
+    ...(input.reasoningEffort
+      ? {
+          providerOptions: {
+            ...input.request.providerOptions,
+            openai: { reasoningEffort: input.reasoningEffort },
+          },
+        }
+      : {}),
     system,
     prompt,
     output: Output.object({ schema: pointsSchema }),

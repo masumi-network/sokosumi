@@ -1,13 +1,54 @@
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
-vi.mock("@/lib/db/prisma", () => ({ default: {} }));
+const mocks = vi.hoisted(() => ({
+  generateText: vi.fn(),
+  searchExa: vi.fn(),
+  cusoDrive: vi.fn(),
+  saveCmoResearchFile: vi.fn(),
+  recordSokoBotCheckUsage: vi.fn(),
+  marketingStrategyFindFirst: vi.fn(),
+}));
 
+vi.mock("@/lib/db/prisma", () => ({
+  default: {
+    marketingStrategy: {
+      findFirst: mocks.marketingStrategyFindFirst,
+    },
+  },
+}));
+vi.mock("ai", async (actual) => ({
+  ...(await actual<typeof import("ai")>()),
+  generateText: mocks.generateText,
+}));
+vi.mock("@/lib/soko-bot/exa", () => ({
+  searchExa: mocks.searchExa,
+}));
+vi.mock("@/services/cuso-project-files.service", () => ({
+  cusoDrive: mocks.cusoDrive,
+}));
+vi.mock("@/services/cmo-brand-media.service", async (actual) => ({
+  ...(await actual<typeof import("@/services/cmo-brand-media.service")>()),
+  readCmoResearchJson: vi.fn(async () => null),
+  saveCmoResearchFile: mocks.saveCmoResearchFile,
+}));
+vi.mock("@/services/soko-bot-billing.service", () => ({
+  recordSokoBotCheckUsage: mocks.recordSokoBotCheckUsage,
+}));
+vi.mock("@/lib/files/in-process-indexer", () => ({
+  nudgeFileIndexing: vi.fn(),
+}));
+
+import { AiGatewayBudgetError } from "@/lib/ai-gateway-budget";
 import {
+  CMO_INDUSTRY_BUCKETS,
   CMO_INDUSTRY_COVERAGE_SYSTEM,
+  CMO_INDUSTRY_MAX_ITEMS,
   CMO_INDUSTRY_PLAN_SYSTEM,
   CMO_INDUSTRY_RESEARCH_VERSION,
   CMO_INDUSTRY_SYNTHESIS_SYSTEM,
+  type CmoIndustryItem,
   type CmoIndustryResearch,
+  cmoIndustryBalancedSlice,
   cmoIndustryContext,
   cmoIndustryDue,
   cmoIndustryFromAnswer,
@@ -15,6 +56,9 @@ import {
   cmoIndustryPillarProblems,
   cmoMergeResults,
   cmoReadsIndustry,
+  deduplicateIndustryItems,
+  researchCmoIndustry,
+  resolveIndustryLocale,
 } from "./cmo-industry.service";
 import {
   cmoPillarFactProblems,
@@ -224,32 +268,622 @@ describe("research of the buyer's job", () => {
   it("plans from the job, keeps what touches it and checks coverage", () => {
     expect(CMO_INDUSTRY_PLAN_SYSTEM).toContain("the buyer's own job");
     expect(CMO_INDUSTRY_PLAN_SYSTEM).toContain("their own ecosystem");
+    expect(CMO_INDUSTRY_PLAN_SYSTEM).toContain("local_smb");
+    expect(CMO_INDUSTRY_PLAN_SYSTEM).toContain("dtc_ecommerce");
+    expect(CMO_INDUSTRY_PLAN_SYSTEM).toContain("news_shifts");
+    expect(CMO_INDUSTRY_PLAN_SYSTEM).toContain("buyer_debates");
+    expect(CMO_INDUSTRY_PLAN_SYSTEM).toContain("practical_craft");
+    expect(CMO_INDUSTRY_PLAN_SYSTEM).toContain("stats_benchmarks");
     expect(CMO_INDUSTRY_SYNTHESIS_SYSTEM).toContain(
       "Keep only items that touch the buyer's day-to-day job",
     );
     expect(CMO_INDUSTRY_SYNTHESIS_SYSTEM).toContain(
       "unless the buyers are institutions",
     );
-    expect(CMO_INDUSTRY_COVERAGE_SYSTEM).toContain("At most three searches");
-    expect(CMO_INDUSTRY_RESEARCH_VERSION).toBe(3);
+    expect(CMO_INDUSTRY_SYNTHESIS_SYSTEM).not.toContain("Write in English.");
+    expect(CMO_INDUSTRY_COVERAGE_SYSTEM).toContain("At most four searches");
+    expect(CMO_INDUSTRY_RESEARCH_VERSION).toBe(4);
   });
 
-  it("numbers a gap round's results on from the first, each address once", () => {
+  it("numbers a gap round's results on from the first, each canonical address once", () => {
     const first = cmoMergeResults(
       [],
       [
-        { title: "A", url: "https://a.example/", passages: [] },
-        { title: "A again", url: "https://a.example/", passages: [] },
+        {
+          title: "A",
+          url: "https://a.example/post?utm_source=x",
+          passages: [],
+        },
+        { title: "A again", url: "https://a.example/post/#top", passages: [] },
       ],
     );
     expect(first.map((result) => result.id)).toEqual(["r1"]);
     const both = cmoMergeResults(first, [
-      { title: "A", url: "https://a.example/", passages: [] },
+      { title: "A dup", url: "https://a.example/post", passages: [] },
+      { title: "Case path", url: "https://a.example/Post", passages: [] },
       { title: "B", url: "https://b.example/", passages: [] },
     ]);
     expect(both.map((result) => `${result.id} ${result.url}`)).toEqual([
-      "r1 https://a.example/",
-      "r2 https://b.example/",
+      "r1 https://a.example/post?utm_source=x",
+      "r2 https://a.example/Post",
+      "r3 https://b.example/",
     ]);
+  });
+});
+
+describe("localized deep multi-angle industry pool", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mocks.cusoDrive.mockResolvedValue({ folderId: "folder-1" });
+    mocks.saveCmoResearchFile.mockResolvedValue(undefined);
+    mocks.recordSokoBotCheckUsage.mockResolvedValue(undefined);
+    mocks.marketingStrategyFindFirst.mockResolvedValue(null);
+  });
+
+  it("resolves locale from contentLanguage, website ccTLD/path, and Brand Brain language", () => {
+    expect(
+      resolveIndustryLocale({
+        brain: {
+          summary:
+            "Unsere Bäckerei backt frisches Sauerteigbrot für Kunden in Zürich und der Schweiz.",
+          audience: ["Familien und Berufstätige in Zürich"],
+          profile: {},
+        },
+        websiteUrl: "https://sauerteig-zurich.ch",
+      }),
+    ).toEqual({ language: "German", geography: "Switzerland" });
+
+    expect(
+      resolveIndustryLocale({
+        brain: {
+          summary: "Modern developer API platform.",
+          audience: ["Engineers"],
+          profile: {},
+        },
+        websiteUrl: "https://api-tool.example/fr/docs",
+        contentLanguage: "Spanish",
+      }),
+    ).toEqual({ language: "Spanish", geography: null });
+  });
+
+  it("deduplicates cross-bucket near-duplicates, interleaves across four buckets, and remaps topic itemIds", () => {
+    const raw: CmoIndustryItem[] = [
+      {
+        id: "news_shifts:i1",
+        kind: "news",
+        bucket: "news_shifts",
+        point:
+          "Specialty coffee bean prices climbed 18 percent in Q4 across European roasters.",
+        date: "2026-11-12",
+        sourceTitle: "Trade Wire",
+        sourceUrl: "https://trade.example/coffee-q4",
+      },
+      {
+        id: "stats_benchmarks:i1",
+        kind: "trend",
+        bucket: "stats_benchmarks",
+        point:
+          "Specialty coffee bean prices climbed 18 percent in Q4 across European roasters!",
+        date: "2026-11-12",
+        sourceTitle: "Trade Wire",
+        sourceUrl: "https://trade.example/coffee-q4?utm_medium=social",
+      },
+      {
+        id: "buyer_debates:i1",
+        kind: "problem",
+        bucket: "buyer_debates",
+        point:
+          "Home baristas debate conical versus flat burrs for light-roast filter extraction clarity.",
+        date: null,
+        sourceTitle: "Brew Forum",
+        sourceUrl: "https://brew.example/burrs",
+      },
+      {
+        id: "practical_craft:i1",
+        kind: "problem",
+        bucket: "practical_craft",
+        point:
+          "Resting light-roast espresso beans 10 days after roasting prevents channeling and sour shots.",
+        date: null,
+        sourceTitle: "Roast Craft",
+        sourceUrl: "https://craft.example/resting",
+      },
+      {
+        id: "stats_benchmarks:i2",
+        kind: "trend",
+        bucket: "stats_benchmarks",
+        point:
+          "Survey of 2,400 Swiss coffee buyers shows 64 percent now brew whole beans at home daily.",
+        date: "2026-10-01",
+        sourceTitle: "Swiss Coffee Report",
+        sourceUrl: "https://report.example/swiss-coffee",
+      },
+    ];
+
+    const deduped = deduplicateIndustryItems(raw, [
+      {
+        name: "Bean economics",
+        why: "Roast costs and home demand",
+        itemIds: ["stats_benchmarks:i1", "stats_benchmarks:i2"],
+      },
+    ]);
+
+    expect(deduped.items).toHaveLength(4);
+    expect(deduped.items.map((item) => item.id)).toEqual([
+      "i1",
+      "i2",
+      "i3",
+      "i4",
+    ]);
+    expect(deduped.topics).toEqual([
+      {
+        name: "Bean economics",
+        why: "Roast costs and home demand",
+        itemIds: ["i1", "i4"],
+      },
+    ]);
+  });
+
+  it("balances compact context slices and full-length pools evenly across all four buckets", () => {
+    const items: CmoIndustryItem[] = CMO_INDUSTRY_BUCKETS.flatMap((bucket) =>
+      Array.from({ length: 25 }, (_, index) => ({
+        id: `${bucket}-${index + 1}`,
+        kind: "trend" as const,
+        bucket,
+        point: `Distinct ${bucket} insight number ${index + 1} with unique token alpha${index}`,
+        date: null,
+        sourceTitle: "Source",
+        sourceUrl: `https://example.test/${bucket}/${index}`,
+      })),
+    );
+    const slice = cmoIndustryBalancedSlice(items, 24);
+    expect(slice).toHaveLength(24);
+    for (const bucket of CMO_INDUSTRY_BUCKETS) {
+      expect(slice.filter((item) => item.bucket === bucket)).toHaveLength(6);
+    }
+
+    // Even when limit >= items.length (e.g. maxItems = 120 or full pool), items interleave across buckets.
+    const fullInterleaved = cmoIndustryBalancedSlice(items, 120);
+    expect(fullInterleaved).toHaveLength(100);
+    for (const bucket of CMO_INDUSTRY_BUCKETS) {
+      expect(
+        fullInterleaved.slice(0, 60).filter((item) => item.bucket === bucket),
+      ).toHaveLength(15);
+    }
+
+    // cmoIndustryContext scopes topic itemIds to those present in the 24-item slice.
+    const ctx = cmoIndustryContext({
+      version: CMO_INDUSTRY_RESEARCH_VERSION,
+      researchedAt: "2026-11-28T10:00:00Z",
+      industry: "Coffee",
+      buyer: "Home baristas",
+      items: fullInterleaved.map((item, idx) => ({
+        ...item,
+        id: `i${idx + 1}`,
+      })),
+      topics: [
+        {
+          name: "Visible topic",
+          why: "Has sliced items",
+          itemIds: ["i1", "i99"],
+        },
+        {
+          name: "Hidden topic",
+          why: "Only past 24",
+          itemIds: ["i80", "i81"],
+        },
+      ],
+    });
+    expect(ctx.items).toHaveLength(24);
+    expect(ctx.topics).toEqual(["Visible topic: Has sliced items (i1)"]);
+  });
+
+  it("avoids false non-English locale detection on English brands, supports English on local ccTLDs, Unicode markers, and BCP-47 paths", () => {
+    expect(
+      resolveIndustryLocale({
+        brain: {
+          summary:
+            "Cloud billing at $29 per seat per month, up to 1000 events per second.",
+          audience: ["Engineering leaders"],
+          profile: {},
+        },
+        websiteUrl: "https://acme.com",
+        contentLanguage: null,
+      }),
+    ).toEqual({ language: "English", geography: null });
+
+    expect(
+      resolveIndustryLocale({
+        brain: {
+          summary:
+            "Founded by MIT alumni; MIT licensed SDK built for MIT researchers.",
+          audience: ["Developers and clients"],
+          profile: {},
+        },
+        websiteUrl: "https://devtools.io",
+        contentLanguage: null,
+      }),
+    ).toEqual({ language: "English", geography: null });
+
+    // Clearly English Brand Brain on .ch stays English while keeping Switzerland geography.
+    expect(
+      resolveIndustryLocale({
+        brain: {
+          summary:
+            "We build cloud developer tooling for engineering teams across Europe and North America.",
+          audience: ["Software engineers and CTOs"],
+          profile: {},
+        },
+        websiteUrl: "https://acme.ch",
+        contentLanguage: null,
+      }),
+    ).toEqual({ language: "English", geography: "Switzerland" });
+
+    // Non-ASCII Unicode word boundaries match Austrian/French/Italian markers cleanly.
+    expect(
+      resolveIndustryLocale({
+        brain: {
+          summary: "Höchste Qualität in Österreich und Deutschland.",
+          audience: [],
+          profile: {},
+        },
+        websiteUrl: "https://example.com",
+        contentLanguage: null,
+      }).language,
+    ).toBe("German");
+
+    // BCP-47 locale path prefixes resolve their language subtag.
+    expect(
+      resolveIndustryLocale({
+        brain: { summary: "Craft coffee", audience: [], profile: {} },
+        websiteUrl: "https://roastery.com/de-ch/shop",
+        contentLanguage: null,
+      }),
+    ).toEqual({ language: "German", geography: null });
+  });
+
+  it("throws instead of overwriting Drive with empty items when all bucket syntheses fail or budget is exhausted", async () => {
+    mocks.marketingStrategyFindFirst.mockResolvedValue(null);
+    mocks.searchExa.mockResolvedValue({
+      results: [
+        {
+          title: "Article",
+          url: "https://example.com/1",
+          publishedDate: "2026-11-20",
+          passages: ["Real passage"],
+        },
+      ],
+      costUsd: 0.005,
+    });
+    const brain = {
+      summary: "We build cloud developer tooling for engineering teams.",
+      voice: { tone: "Clear", do: [], dont: [], examples: [] },
+      audience: ["Engineers"],
+      products: ["CLI"],
+      offers: [],
+      competitors: [],
+      alternatives: [],
+      channels: [],
+      profile: {},
+      questions: [],
+    };
+    const planOutput = {
+      output: {
+        job: {
+          goal: "Ship faster",
+          success: "Reliable deploys",
+          struggles: "Flaky CI",
+          ecosystem: "DevOps",
+        },
+        industry: "DevOps",
+        buyer: "Platform engineers",
+        language: "English",
+        geography: null,
+        archetype: "dev_tools",
+        searches: CMO_INDUSTRY_BUCKETS.map((bucket) => ({
+          part: "new",
+          bucket,
+          query: `devops ${bucket}`,
+          recent: false,
+        })),
+      },
+      usage: { inputTokens: 100, outputTokens: 100 },
+      providerMetadata: {},
+    };
+
+    // Total round-1 synthesis failure throws instead of writing empty items:[] to Drive.
+    let call = 0;
+    mocks.generateText.mockImplementation(async () => {
+      call += 1;
+      if (call === 1) return planOutput;
+      throw new Error("transient 503");
+    });
+    await expect(
+      researchCmoIndustry(
+        {
+          sokoBotId: "bot-err",
+          projectId: "proj-err",
+          workspaceId: "ws-err",
+          businessName: "DevCo",
+          websiteUrl: "https://devco.ch",
+          brandBrain: brain,
+        } as never,
+        new Date("2026-11-28T10:00:00Z"),
+      ),
+    ).rejects.toThrow("transient 503");
+    expect(mocks.saveCmoResearchFile).not.toHaveBeenCalled();
+
+    // Planner received contentLanguage: null + languageHint: "English" when no strategy set it.
+    const planPrompt = JSON.parse(
+      mocks.generateText.mock.calls[0]![0].prompt as string,
+    ) as {
+      contentLanguage: string | null;
+      languageHint: string;
+      geographyHint: string | null;
+    };
+    expect(planPrompt.contentLanguage).toBeNull();
+    expect(planPrompt.languageHint).toBe("English");
+    expect(planPrompt.geographyHint).toBe("Switzerland");
+
+    // Fatal AiGatewayBudgetError propagates immediately even on partial failure.
+    let call2 = 0;
+    mocks.generateText.mockImplementation(async () => {
+      call2 += 1;
+      if (call2 === 1) return planOutput;
+      if (call2 === 2) throw new AiGatewayBudgetError();
+      return {
+        output: {
+          items: [
+            {
+              kind: "trend",
+              point:
+                "Teams adopt ephemeral environments to cut CI flake by 40%.",
+              source: "r1",
+            },
+          ],
+          topics: [{ name: "CI reliability", why: "Cuts flake", items: [1] }],
+        },
+        usage: { inputTokens: 100, outputTokens: 100 },
+        providerMetadata: {},
+      };
+    });
+    await expect(
+      researchCmoIndustry(
+        {
+          sokoBotId: "bot-budget",
+          projectId: "proj-budget",
+          workspaceId: "ws-budget",
+          businessName: "DevCo",
+          websiteUrl: "https://devco.com",
+          brandBrain: brain,
+        } as never,
+        new Date("2026-11-28T10:00:00Z"),
+      ),
+    ).rejects.toBeInstanceOf(AiGatewayBudgetError);
+    expect(mocks.saveCmoResearchFile).not.toHaveBeenCalled();
+  });
+
+  it("runs localized 4-bucket synthesis to build a 100-item pool for a non-English local SMB", async () => {
+    mocks.marketingStrategyFindFirst.mockResolvedValue({
+      plan: { contentLanguage: "German" },
+    });
+    let searchCounter = 0;
+    mocks.searchExa.mockImplementation(async ({ query }: { query: string }) => {
+      searchCounter += 1;
+      return {
+        results: Array.from({ length: 4 }, (_, index) => ({
+          title: `Artikel ${searchCounter}-${index + 1}`,
+          url: `https://quelle.ch/${searchCounter}/${index + 1}`,
+          publishedDate: "2026-11-15",
+          passages: [`${query} Befund ${searchCounter}-${index + 1}`],
+        })),
+        costUsd: 0.01,
+      };
+    });
+
+    mocks.generateText.mockImplementation(
+      async ({ prompt }: { prompt: string }) => {
+        const parsed = JSON.parse(prompt) as {
+          bucket?: (typeof CMO_INDUSTRY_BUCKETS)[number];
+          totalItems?: number;
+          results?: { id: string }[];
+        };
+        if (parsed.bucket) {
+          const resultIds = (parsed.results ?? []).map((item) => item.id);
+          const subjects = [
+            "Sauerteigbrot",
+            "Mittagsmenüs",
+            "Kaffeebohnen",
+            "Gemüsekisten",
+            "Abendkarte",
+            "Tischreservierung",
+            "Lieferservice",
+            "Käseauswahl",
+            "Weinkarte",
+            "Küchenpersonal",
+            "Lebensmittelabfälle",
+            "Sonntagsbrunch",
+            "Terrassenplätze",
+            "Pflanzenmilch",
+            "Tagesfisch",
+            "Saisonobst",
+            "Allergene",
+            "Takeaway",
+            "Stammkundschaft",
+            "Catering",
+            "Kräutergarten",
+            "Preiskalkulation",
+            "Energiekosten",
+            "Barista",
+            "Dessertkarte",
+            "Wochenmarkt",
+          ];
+          const angles = [
+            "kürzen Wartezeiten",
+            "steigern Deckungsbeitrag",
+            "prägen Bestellgewohnheiten",
+            "drücken Einkaufspreise",
+            "fördern Wiederkehr",
+            "entlasten Schichtplanung",
+            "verbessern Wareneinsatz",
+            "verändern Trinkgeldquote",
+            "reduzieren Stromverbrauch",
+            "erleichtern Lagerhaltung",
+            "beeinflussen Bewertungen",
+            "verkürzen Zubereitung",
+            "vermeiden Retouren",
+            "vergrößern Bonwert",
+            "schärfen Positionierung",
+            "stabilisieren Auslastung",
+            "senken Personalfluktuation",
+            "verhindern Engpässe",
+            "vereinfachen Nachbestellung",
+            "erhöhen Weiterempfehlung",
+            "klären Herkunftsfragen",
+            "modernisieren Kassensystem",
+            "optimieren Kühlkette",
+            "stärken Nachbarschaftsbezug",
+            "beschleunigen Tischwechsel",
+            "mindern Überproduktion",
+          ];
+          const districts = [
+            "Seefeld",
+            "Wiedikon",
+            "Enge",
+            "Oerlikon",
+            "Altstetten",
+            "Hottingen",
+            "Wollishofen",
+            "Wipkingen",
+            "Höngg",
+            "Riesbach",
+            "Fluntern",
+            "Unterstrass",
+            "Oberstrass",
+          ];
+          return {
+            output: {
+              items: subjects.map((subject, index) => ({
+                kind:
+                  parsed.bucket === "news_shifts"
+                    ? "news"
+                    : parsed.bucket === "stats_benchmarks"
+                      ? "trend"
+                      : "problem",
+                point: `${subject} ${angles[index]}: Umfrage ${parsed.bucket} in ${districts[index % districts.length]} meldet Faktor ${index + 17}.`,
+                source: resultIds[index % resultIds.length]!,
+              })),
+              topics: [
+                {
+                  name: `Thema ${parsed.bucket}`,
+                  why: `Wichtig für Gäste im Bereich ${parsed.bucket}`,
+                  items: [1, 2, 3, 4],
+                },
+              ],
+            },
+            usage: { inputTokens: 1000, outputTokens: 800 },
+            providerMetadata: {},
+          };
+        }
+        if (typeof parsed.totalItems === "number") {
+          return {
+            output: {
+              covered: { struggles: true, new: true, success: true },
+              gaps: [],
+            },
+            usage: { inputTokens: 500, outputTokens: 100 },
+            providerMetadata: {},
+          };
+        }
+        return {
+          output: {
+            job: {
+              goal: "Frische regionale Mittagsküche in Zürich entdecken",
+              success:
+                "Saisonale Zutaten, klare Herkunft und schnelle Mittagspause",
+              struggles: "Überfüllte Lokale und intransparente Zutaten",
+              ecosystem: "Zürcher Gastronomie und lokale Wochenmärkte",
+            },
+            industry: "Urbane Gastronomie in Zürich",
+            buyer: "Berufstätige Gäste in Zürich",
+            language: "German",
+            geography: "Zurich, Switzerland",
+            archetype: "local_smb",
+            searches: CMO_INDUSTRY_BUCKETS.flatMap((bucket) =>
+              Array.from({ length: 4 }, (_, index) => ({
+                part:
+                  bucket === "news_shifts"
+                    ? "new"
+                    : bucket === "buyer_debates"
+                      ? "struggles"
+                      : bucket === "practical_craft"
+                        ? "success"
+                        : "market",
+                bucket,
+                query: `Zürich Gastronomie ${bucket} Suche ${index + 1}`,
+                recent: bucket === "news_shifts",
+              })),
+            ),
+          },
+          usage: { inputTokens: 800, outputTokens: 400 },
+          providerMetadata: {},
+        };
+      },
+    );
+
+    const research = await researchCmoIndustry(
+      {
+        sokoBotId: "bot-zh",
+        projectId: "proj-zh",
+        workspaceId: "ws-zh",
+        businessName: "Küche Limmat",
+        websiteUrl: "https://kueche-limmat.ch",
+        brandBrain: {
+          summary:
+            "Saisonale Mittagsküche in Zürich mit frischen Zutaten aus der Region.",
+          voice: {
+            tone: "Herzlich und direkt",
+            do: [],
+            dont: [],
+            examples: [],
+          },
+          audience: ["Berufstätige in Zürich"],
+          products: ["Saisonales Mittagsmenü"],
+          offers: [],
+          competitors: [],
+          alternatives: [],
+          channels: [],
+          profile: {},
+          questions: [],
+        },
+      } as never,
+      new Date("2026-11-28T10:00:00Z"),
+    );
+
+    expect(research).not.toBeNull();
+    expect(research?.version).toBe(CMO_INDUSTRY_RESEARCH_VERSION);
+    expect(research?.language).toBe("German");
+    expect(research?.geography).toBe("Zurich, Switzerland");
+    expect(research?.archetype).toBe("local_smb");
+    expect(research?.items.length).toBeGreaterThanOrEqual(80);
+    expect(research?.items.length).toBeLessThanOrEqual(CMO_INDUSTRY_MAX_ITEMS);
+    for (const bucket of CMO_INDUSTRY_BUCKETS) {
+      expect(
+        research?.items.filter((item) => item.bucket === bucket).length,
+      ).toBeGreaterThanOrEqual(20);
+    }
+    // Planner received explicit strategy contentLanguage, languageHint & Switzerland geography hint.
+    const planPrompt = JSON.parse(
+      mocks.generateText.mock.calls[0]![0].prompt as string,
+    ) as {
+      contentLanguage: string | null;
+      languageHint: string;
+      geographyHint: string;
+    };
+    expect(planPrompt.contentLanguage).toBe("German");
+    expect(planPrompt.languageHint).toBe("German");
+    expect(planPrompt.geographyHint).toBe("Switzerland");
+    // Compact context caps at 24 balanced items while full research holds 100+.
+    expect(cmoIndustryContext(research!).items).toHaveLength(24);
   });
 });
