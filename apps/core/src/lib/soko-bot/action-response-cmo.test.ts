@@ -82,6 +82,23 @@ async function replyOn(versionId: string, message: string) {
   });
   db.sokoBotToolCall.count.mockResolvedValue(0);
   db.sokoBotToolCall.findMany.mockResolvedValue(receipts);
+  db.sokoBotToolCall.findUnique.mockImplementation(
+    async ({ where }: { where: { id: string } }) => {
+      const found = receipts.find((item) => item.id === where.id);
+      return found
+        ? {
+            ...found,
+            turn: {
+              requestedByUserId: "user-one",
+              workspaceId: "workspace-one",
+            },
+          }
+        : null;
+    },
+  );
+  db.task.findFirst.mockImplementation(
+    async ({ where }: { where: { id: string } }) => ({ id: where.id }),
+  );
   db.task.findMany.mockResolvedValue(
     receipts.map(({ targetId }) => ({
       id: targetId,

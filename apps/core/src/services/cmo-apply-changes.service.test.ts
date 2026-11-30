@@ -455,6 +455,10 @@ describe("ownerChatRequestsChange (G2)", () => {
             "candidateMatchesOwnerRequest",
             { type: "boolean" as const, probability: 0.95 },
           ],
+          [
+            "candidateFactsGrounded",
+            { type: "boolean" as const, probability: 0.95 },
+          ],
         ]),
         costUsd: 0.00001,
       }),
