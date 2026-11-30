@@ -1281,6 +1281,28 @@ describe.runIf(enabled && onSplitLayout)("Preprod's tick at work", () => {
     });
   });
 
+  it("selects no claim that is parked, closed, leased or not yet due (row 14)", async () => {
+    const now = Date.now();
+    await preprodClaim(1, { reviewRequiredAt: new Date(now - MINUTE) });
+    await preprodClaim(2, { status: "PURCHASED" });
+    await preprodClaim(3, { status: "REFUNDED" });
+    await preprodClaim(4, {
+      attemptCount: 1,
+      processingStartedAt: new Date(now - LEASE_MS + MINUTE),
+    });
+    await preprodClaim(5, { nextAttemptAt: new Date(now + MINUTE) });
+    const before = await rowsOf("preprod");
+    const { log } = await observing(() => tick("preprod"));
+    expect(await rowsOf("preprod")).toEqual(before);
+    expect(node.calls).toEqual([]);
+    // Nothing of Preprod's claim table was written, decided by its plans.
+    const claimTable = `${testSchemaNames().DATABASE_SCHEMA_PREPROD}.task_payment_claim`;
+    for (const { text } of log) {
+      if (!isControl(text))
+        expect((await planOf(text)).writes).not.toContain(claimTable);
+    }
+  });
+
   it("ticket 41's contract: reopened after a raise without a wipe, the tick takes the old claim and looks it up first (row 15)", async () => {
     // Admitted at generation 1 and sent to the node once.
     await preprodClaim(1, { attemptCount: 1 });
