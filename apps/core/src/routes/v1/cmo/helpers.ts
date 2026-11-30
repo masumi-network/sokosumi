@@ -53,6 +53,9 @@ function mapOverview(overview: CmoOverview) {
     brandMedia: overview.brandMedia,
     strategy: overview.strategy,
     strategyShort: overview.strategyShort,
+    ...(overview.strategyCalendarIncomplete !== undefined
+      ? { strategyCalendarIncomplete: overview.strategyCalendarIncomplete }
+      : {}),
     approvedStrategy: overview.approvedStrategy,
     media: overview.media,
     postRevisions: overview.postRevisions,

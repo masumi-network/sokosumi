@@ -718,3 +718,62 @@ describe("hire screen on a phone", () => {
     expect(rule).toMatch(/right:\s*calc\(16px - \(100vw - 200px\) \/ 2\)/);
   });
 });
+
+describe("Subscribe layout", () => {
+  const css =
+    FILES.find((file) => file.rel === "components/onboarding/onboarding.css")
+      ?.text ?? "";
+  const rule = (selector: string) =>
+    css.match(
+      new RegExp(
+        `\\n${selector.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")} \\{([^}]*)\\}`,
+      ),
+    )?.[1] ?? "";
+  const mediaBlock = (query: string) => {
+    const start = css.indexOf(query);
+    if (start === -1) return "";
+    const open = css.indexOf("{", start);
+    let depth = 0;
+    for (let index = open; index < css.length; index += 1) {
+      if (css[index] === "{") depth += 1;
+      else if (css[index] === "}") {
+        depth -= 1;
+        if (depth === 0) return css.slice(open + 1, index);
+      }
+    }
+    return "";
+  };
+
+  it("gives the three pricing cards a 920px column, 20px gap, 24px padding and a hairline before deliverables", () => {
+    expect(rule(".ob-main > .ob-checkout")).toContain("--ob-col: 920px");
+    expect(rule(".ob-checkout > .ob-plan-options")).toContain("gap: 20px");
+    expect(rule(".ob-plan-option")).toContain("padding: 24px");
+    expect(rule(".ob-plan-includes")).toContain(
+      "border-top: 1px solid var(--border)",
+    );
+  });
+
+  it("stacks Subscribe cards into one column and keeps Start sticky at 768px and under", () => {
+    const tablet = mediaBlock("@media (max-width: 768px)");
+    expect(tablet).toMatch(
+      /\.ob-checkout > \.ob-plan-options\s*\{[^}]*grid-template-columns:\s*1fr;/,
+    );
+    expect(tablet).toMatch(/\.ob-start\s*\{[^}]*position:\s*sticky;/);
+    expect(mediaBlock("@media (max-width: 599px)")).not.toContain(".ob-start");
+  });
+
+  it("tightens Subscribe vertical rhythm on short laptop viewports so Start stays above the fold", () => {
+    const shortLaptop = mediaBlock(
+      "@media (min-width: 769px) and (max-height: 820px)",
+    );
+    expect(shortLaptop).toMatch(
+      /\.ob-checkout:not\(\.ob-checkout-confirming\)\s*\{[^}]*gap:\s*12px;/,
+    );
+    expect(shortLaptop).toMatch(
+      /\.ob-checkout \.ob-billing button\s*\{[^}]*height:\s*36px;/,
+    );
+    expect(shortLaptop).toMatch(
+      /\.ob-checkout \.ob-plan-option\s*\{[^}]*padding:\s*16px 24px;/,
+    );
+  });
+});

@@ -55,6 +55,15 @@ export const TABS: { id: PlanTab; label: string }[] = [
   { id: "results", label: "How we know it works" },
 ];
 
+/** Tabs shown for a strategy: hide "Your month" while it only holds example posts. */
+export function planTabs(
+  strategy: Pick<Strategy, "monthWriter">,
+): readonly { id: PlanTab; label: string }[] {
+  return calendarIsExamples(strategy)
+    ? TABS.filter((tab) => tab.id !== "month")
+    : TABS;
+}
+
 const WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 /** How many entries "Up first" lists. */
 const UP_FIRST = 3;
