@@ -3396,6 +3396,7 @@ export class SokoBotControlPlane {
       classification: classification.classification,
       personAsked,
       grantedCapabilities: capabilities,
+      ...(version.profile === "cmo" ? { cmo: true } : {}),
       ...(input.presetRoute?.systemKey === "meeting-prep"
         ? { meetingPrep: true }
         : {}),

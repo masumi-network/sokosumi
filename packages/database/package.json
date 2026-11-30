@@ -66,6 +66,7 @@
     "data-migration:cmo-clear-first-competitor-week": "tsx scripts/cmo-clear-first-competitor-week.ts",
     "count-soko-bot-network-catch-up": "tsx scripts/count-soko-bot-network-catch-up.ts",
     "test": "vitest run",
+    "test:quick": "vitest run --since-last-run",
     "test:ci": "vitest run",
     "test:watch": "vitest"
   },
