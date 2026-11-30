@@ -150,7 +150,7 @@ export const SOKO_BOT_VERSIONS: readonly SokoBotVersion[] = [
   v39,
   v40,
 ];
-export const DEFAULT_SOKO_BOT_VERSION_ID = "v34";
+export const DEFAULT_SOKO_BOT_VERSION_ID = "v40";
 
 /**
  * Versions of other products built on Soko Bots (CMO's Cuso). Kept out of
@@ -185,7 +185,7 @@ export const SOKO_BOT_PRODUCT_VERSIONS: readonly SokoBotVersion[] = [
   ...CMO_MODEL_TRIALS,
 ];
 /** The Cuso version a new hire starts on. */
-export const CMO_SOKO_BOT_VERSION_ID = cmoV23.id;
+export const CMO_SOKO_BOT_VERSION_ID = cmoV29.id;
 /**
  * Every Cuso version. A Cuso stays on the version he was hired on until he is
  * moved, so finding one means any of these, never only the newest.
