@@ -414,11 +414,11 @@ describe("versions", () => {
     ).toEqual(["create_task"]);
   });
 
-  it("keeps cmoRouting opt-in and off on every registered live version", () => {
+  it("keeps cmoRouting opt-in and enabled only on cmo-v29", () => {
     expect(
-      [...SOKO_BOT_VERSIONS, ...SOKO_BOT_PRODUCT_VERSIONS].filter(
-        (version) => version.cmoRouting === true,
-      ),
-    ).toEqual([]);
+      [...SOKO_BOT_VERSIONS, ...SOKO_BOT_PRODUCT_VERSIONS]
+        .filter((version) => version.cmoRouting === true)
+        .map((version) => version.id),
+    ).toEqual(["cmo-v29"]);
   });
 });

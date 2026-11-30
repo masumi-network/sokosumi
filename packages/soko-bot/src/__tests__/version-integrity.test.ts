@@ -122,10 +122,12 @@ describe("version integrity", () => {
     },
   );
 
-  it("keeps strongOwnerChat off on every registered version and enforces strongModel on both Soko Bot and CMO when opted in", () => {
+  it("keeps strongOwnerChat off on every frozen version and enforces strongModel on both Soko Bot and CMO when opted in", () => {
     expect(
-      VERSIONS.filter((version) => version.strongOwnerChat === true),
-    ).toEqual([]);
+      VERSIONS.filter((version) => version.strongOwnerChat === true).map(
+        (version) => version.id,
+      ),
+    ).toEqual(["v40", "cmo-v29"]);
 
     const v33 = getSokoBotVersion("v33");
     expect(
@@ -162,8 +164,10 @@ describe("version integrity", () => {
 
   it("keeps strongPostWriter off on every frozen registered version and enforces CMO + strongModel when opted in", () => {
     expect(
-      VERSIONS.filter((version) => version.strongPostWriter === true),
-    ).toEqual([]);
+      VERSIONS.filter((version) => version.strongPostWriter === true).map(
+        (version) => version.id,
+      ),
+    ).toEqual(["cmo-v29"]);
 
     const v36 = getSokoBotVersion("v36");
     expect(
@@ -191,10 +195,12 @@ describe("version integrity", () => {
   });
 
   describe("cmoChatGuidance opt-in flag", () => {
-    it("stays disabled on every registered live and test version", () => {
-      for (const version of VERSIONS) {
-        expect(version.cmoChatGuidance, version.id).toBeUndefined();
-      }
+    it("is enabled only on cmo-v29 and stays disabled on every frozen version", () => {
+      expect(
+        VERSIONS.filter((version) => version.cmoChatGuidance === true).map(
+          (version) => version.id,
+        ),
+      ).toEqual(["cmo-v29"]);
     });
 
     it("appends general review and unconnected-channel guidance only on opted-in CMO versions", () => {
@@ -400,9 +406,10 @@ describe("version integrity", () => {
       });
       expect(optedInCmo25Desc).toBe(applyWriteStrategyDesc);
 
-      // Every frozen shipped CMO version (cmo-v1..cmo-v25) remains untouched.
+      // Every frozen shipped CMO version (cmo-v1..cmo-v26) remains untouched.
       for (const version of SOKO_BOT_PRODUCT_VERSIONS) {
-        if (version.id === "cmo-v28-apply") continue;
+        if (version.id === "cmo-v28-apply" || version.id === "cmo-v29")
+          continue;
         expect(version.skills, version.id).not.toContain(CMO_APPLY_CHANGES.id);
         expect(composeSystemPrompt(version), version.id).not.toContain(
           CMO_CHAT_GUIDANCE,

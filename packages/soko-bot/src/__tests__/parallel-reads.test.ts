@@ -22,14 +22,22 @@ const ALL_REGISTERED_VERSIONS = [
 ];
 
 describe("parallelReads version flag (E16 / R7-A)", () => {
-  it("is disabled on every registered live version and leaves their prompts unchanged", () => {
+  it("is enabled only on v40 and cmo-v29 and leaves all frozen versions unchanged", () => {
+    const optedIn = new Set(["v40", "cmo-v29"]);
     for (const version of ALL_REGISTERED_VERSIONS) {
-      expect(version.parallelReads, `${version.id} must stay unflagged`).toBe(
-        undefined,
-      );
-      expect(composeSystemPrompt(version)).not.toContain(
-        PARALLEL_READS_GUIDANCE,
-      );
+      if (optedIn.has(version.id)) {
+        expect(version.parallelReads, version.id).toBe(true);
+        expect(composeSystemPrompt(version), version.id).toContain(
+          PARALLEL_READS_GUIDANCE,
+        );
+      } else {
+        expect(version.parallelReads, `${version.id} must stay unflagged`).toBe(
+          undefined,
+        );
+        expect(composeSystemPrompt(version), version.id).not.toContain(
+          PARALLEL_READS_GUIDANCE,
+        );
+      }
     }
   });
 

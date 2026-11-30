@@ -183,6 +183,18 @@ export const SKILL_INDEX: Readonly<Record<string, SkillIndexEntry>> = {
       "an owner's chat message about the strategy: do the clear parts, ask about a part left to guess, decide when they leave it to you.",
     preloadOn: ["chat"],
   },
+  "cmo-apply-changes": {
+    useWhen:
+      "an owner's chat request to change the running month's strategy or upcoming posts: Core applies the change at once and Cuso reports only confirmed updates.",
+    preloadOn: ["chat"],
+    requiresTools: ["write_strategy", "report_update"],
+  },
+  "cmo-read-links": {
+    useWhen:
+      "a link the owner sent in chat (a page, video or post): fetch and read it before asking about it.",
+    preloadOn: ["chat"],
+    requiresTools: ["web_fetch"],
+  },
   "cmo-compact-production": {
     useWhen:
       "a production run: what its small context holds and how to read the rest.",
