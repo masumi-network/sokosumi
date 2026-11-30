@@ -6,6 +6,7 @@ import { describe, expect, it, vi } from "vitest";
 import messages from "@/messages/en.json";
 
 import { FeedItemRow } from "./feed-item-row";
+import { groupFeedItems } from "./group-feed-items";
 
 // The composer stands in as a plain text box that keeps what was typed for as
 // long as it stays mounted, and shows whether it was asked to take focus.
@@ -73,7 +74,7 @@ function row(item = feedItem()) {
   return (
     <NextIntlClientProvider locale="en" messages={messages}>
       <FeedItemRow
-        item={item}
+        group={groupFeedItems([item])[0]!}
         currentUserId={ME}
         scope={{ userId: ME, workspaceId: null }}
         onDone={vi.fn()}
@@ -340,6 +341,29 @@ describe("FeedItemRow context", () => {
     expect(screen.getByTestId("feed-before-line")).toHaveTextContent(
       "Before:Ada Lovelacebudget.xlsx",
     );
+  });
+
+  // One Thread's replies share a card. Each reply still needs its own Reply,
+  // and the shared header and Thread start show once, not once per reply.
+  it("shows one Thread start and each reply's own actions", () => {
+    const reply = (id: string) => ({
+      ...contextItem({ before: before("The pricing draft") }, "m0"),
+      message: { id, parentMessageId: "m0", signal: null } as never,
+    });
+    render(
+      <NextIntlClientProvider locale="en" messages={messages}>
+        <FeedItemRow
+          group={groupFeedItems([reply("r2"), reply("r1")])[0]!}
+          currentUserId={ME}
+          scope={{ userId: ME, workspaceId: null }}
+          onDone={vi.fn()}
+        />
+      </NextIntlClientProvider>,
+    );
+
+    expect(screen.getAllByTestId("feed-before-line")).toHaveLength(1);
+    expect(screen.getAllByTestId("feed-reason")).toHaveLength(1);
+    expect(screen.getAllByRole("button", { name: "Reply" })).toHaveLength(2);
   });
 
   it("shows no before line when there is no message before", () => {
