@@ -34,6 +34,7 @@ import {
   applyCmoChange,
   type CmoApplyOutcome,
   type CmoTurnSourceExcerpts,
+  formatProjectLocalDate,
   loadPreviousAssistantReply,
   loadTurnSourceExcerpts,
   ownerChatApproves,
@@ -60,6 +61,7 @@ import {
   listMarketingStrategyPosts,
   type MarketingStrategyPost,
   parseMarketingPlan,
+  planTimeZone,
   UNPUBLISHED_POST_STATUSES,
   withMarketingFiles,
 } from "@/services/marketing-strategy.service";
@@ -1530,7 +1532,7 @@ export function cmoStrategyStepAnswer(
       ...(surfaceOutside ? outsideFields : {}),
       next: surfaceOutside
         ? `The change is saved as a new strategy version that waits for the owner's approval; no planned post has changed yet. Do the rest of what the owner asked in this turn, then tell them what the change does (toOwner says it), that it takes effect once they approve it, and what else you did.${outsideNote}${clippedNote}${incompleteNote}`
-        : "The change is saved as a new strategy version that waits for the owner's approval; no upcoming post has changed yet. Do the rest of what the owner asked in this turn, then tell them what the change does (toOwner says it), that it takes effect once they approve it, and what else you did.",
+        : "The change is saved as a new strategy version that waits for the owner's approval; this strategy version has not changed any planned posts yet. Do the rest of what the owner asked in this turn, then tell them what the change does (toOwner says it), that the strategy change takes effect once they approve it, and what else you did.",
     };
   }
   return {
@@ -1547,7 +1549,14 @@ export interface OwnerApplyGateResult {
   declinedReason?: string;
   /** Cached previous assistant reply for post-generation candidate verification. */
   previousAssistantReply?: string;
+  /** Cached in-turn source and project context reads reused by post-generation verification. */
+  sourceReads?: CmoTurnSourceExcerpts;
   costUsd: number;
+}
+
+async function resolveCusoTimeZone(sokoBotId: string): Promise<string> {
+  const cuso = await findCusoForBot(sokoBotId);
+  return cuso ? planTimeZone(cuso.projectId) : "UTC";
 }
 
 /**
@@ -1563,14 +1572,19 @@ export async function resolveOwnerApplyGate(
       id: string;
       versionId: string | null;
       actingUserId: string | null;
+      sokoBotId?: string;
     };
     strategyTurn: boolean;
     change: string | null;
     ownerMessage: string;
+    /** Originating owner turn timestamp for resolving relative dates in intent check. */
+    ownerMessageAt?: Date;
   },
   deps: {
     approves?: typeof ownerChatApproves;
     previousReply?: typeof loadPreviousAssistantReply;
+    loadSourceExcerpts?: typeof loadTurnSourceExcerpts;
+    loadTimeZone?: (sokoBotId: string) => Promise<string>;
     requestsChange?: typeof ownerChatRequestsChange;
   } = {},
 ): Promise<OwnerApplyGateResult> {
@@ -1586,13 +1600,30 @@ export async function resolveOwnerApplyGate(
   if (!(await approves(input.turn))) {
     return { apply: false, costUsd: 0 };
   }
-  const previousAssistantReply = await (
-    deps.previousReply ?? loadPreviousAssistantReply
-  )(input.turn.id);
+  const loadSources = deps.loadSourceExcerpts ?? loadTurnSourceExcerpts;
+  const loadTimeZone = deps.loadTimeZone ?? resolveCusoTimeZone;
+  const [previousAssistantReply, sourceReads, timeZone] = await Promise.all([
+    (deps.previousReply ?? loadPreviousAssistantReply)(input.turn.id),
+    loadSources(input.turn.id).catch(
+      (): CmoTurnSourceExcerpts | undefined => undefined,
+    ),
+    input.ownerMessageAt
+      ? input.turn.sokoBotId
+        ? loadTimeZone(input.turn.sokoBotId).catch(() => "UTC")
+        : Promise.resolve("UTC")
+      : Promise.resolve(undefined),
+  ]);
+  const currentDate =
+    input.ownerMessageAt && timeZone
+      ? formatProjectLocalDate(input.ownerMessageAt, timeZone)
+      : undefined;
   const intent = await (deps.requestsChange ?? ownerChatRequestsChange)({
     ownerMessage: input.ownerMessage,
     proposedChange: input.change,
     previousAssistantReply,
+    ...(sourceReads ? { sourceExcerpts: sourceReads.excerpts } : {}),
+    ...(currentDate ? { currentDate } : {}),
+    ...(timeZone ? { timeZone } : {}),
   });
   if (!intent.approved) {
     return {
@@ -1604,6 +1635,7 @@ export async function resolveOwnerApplyGate(
   return {
     apply: true,
     ...(previousAssistantReply ? { previousAssistantReply } : {}),
+    ...(sourceReads ? { sourceReads } : {}),
     costUsd: intent.costUsd,
   };
 }
@@ -1882,12 +1914,16 @@ export async function withOwnerApply(
     };
   }
   let sourceReads: CmoTurnSourceExcerpts;
-  try {
-    sourceReads = await (deps.loadSourceExcerpts ?? loadTurnSourceExcerpts)(
-      turn.id,
-    );
-  } catch {
-    sourceReads = { excerpts: [], truncated: true };
+  if (input.gate.sourceReads) {
+    sourceReads = input.gate.sourceReads;
+  } else {
+    try {
+      sourceReads = await (deps.loadSourceExcerpts ?? loadTurnSourceExcerpts)(
+        turn.id,
+      );
+    } catch {
+      sourceReads = { excerpts: [], truncated: true };
+    }
   }
   const apply = await (deps.applyChange ?? applyCmoChange)({
     candidateId: end.versionId,
@@ -2053,6 +2089,7 @@ export async function writeCmoStrategy(
           strategyTurn,
           change,
           ownerMessage: turn.userMessage,
+          ownerMessageAt: turn.createdAt,
         }).catch(
           (): OwnerApplyGateResult => ({
             apply: false,

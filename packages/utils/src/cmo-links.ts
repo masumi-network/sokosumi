@@ -39,15 +39,87 @@ function opensSokosumi(url: string, origin: string): boolean {
  */
 export function withoutSokosumiLinks(text: string, webOrigin: string): string {
   const origin = new URL(webOrigin).origin;
-  const withoutLinks = rewrite(text, MARKDOWN_LINK, (match) => {
-    const [whole, open, label, url, close] = match;
-    if (!opensSokosumi(url ?? "", origin)) return whole;
-    if (open && close) return null;
-    return `${open ?? ""}${label}${close ?? ""}`;
-  });
+  const withoutLinks = rewriteMarkdownLinks(text, origin);
   return rewrite(withoutLinks, BARE_ADDRESS, ([url]) =>
     opensSokosumi(url, origin) ? null : url,
   );
+}
+
+/**
+ * Rewrites markdown links in a single linear pass. Dropped parenthesized
+ * Sokosumi links (`([Open post](/social?...))`) also clean orphan list
+ * separators (`": , , ."` → `"."`, `": ([...]), Item B."` → `": Item B."`)
+ * so already-stored and live CMO receipt lists never show dangling commas.
+ */
+function rewriteMarkdownLinks(text: string, origin: string): string {
+  let out = "";
+  let last = 0;
+  let droppedPrev = false;
+  let droppedAfterColon = false;
+  for (const match of text.matchAll(MARKDOWN_LINK)) {
+    const before = text.slice(last, match.index);
+    const [whole, open, label, url, close] = match;
+    const isSokosumi = opensSokosumi(url ?? "", origin);
+    const drop = isSokosumi && Boolean(open && close);
+    if (drop) {
+      if (droppedPrev && /^[ \t]*,[ \t]*$/.test(before)) {
+        // Consecutive dropped link in the same comma-separated list.
+      } else {
+        out = appendAfterDropped(
+          out,
+          before.trimEnd(),
+          droppedPrev,
+          droppedAfterColon,
+          false,
+        );
+        droppedAfterColon = out.endsWith(":");
+      }
+      droppedPrev = true;
+    } else {
+      const replacement = isSokosumi
+        ? `${open ?? ""}${label}${close ?? ""}`
+        : whole;
+      out =
+        appendAfterDropped(out, before, droppedPrev, droppedAfterColon, true) +
+        replacement;
+      droppedPrev = false;
+      droppedAfterColon = false;
+    }
+    last = match.index + whole.length;
+  }
+  return appendAfterDropped(
+    out,
+    text.slice(last),
+    droppedPrev,
+    droppedAfterColon,
+    false,
+  );
+}
+
+function appendAfterDropped(
+  out: string,
+  tail: string,
+  droppedPrev: boolean,
+  droppedAfterColon: boolean,
+  beforeKeptMatch: boolean,
+): string {
+  if (!droppedPrev) return out + tail;
+  if ((droppedAfterColon && out.endsWith(":")) || out.endsWith(",")) {
+    const commaMatch = /^[ \t]*,[ \t]*/.exec(tail);
+    if (commaMatch) {
+      const rest = tail.slice(commaMatch[0].length);
+      return /^[.!?;\n]/.test(rest) || (!beforeKeptMatch && rest === "")
+        ? out.slice(0, -1) + rest
+        : `${out} ${rest}`;
+    }
+    if (
+      /^[ \t]*[.!?;\n]/.test(tail) ||
+      (!beforeKeptMatch && /^[ \t]*$/.test(tail))
+    ) {
+      return out.slice(0, -1) + tail.trimStart();
+    }
+  }
+  return out + tail;
 }
 
 /** Replaces each match; `null` drops it together with the spaces before it. */

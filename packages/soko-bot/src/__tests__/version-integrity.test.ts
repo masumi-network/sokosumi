@@ -280,6 +280,12 @@ describe("version integrity", () => {
           "remind the owner to connect that channel before publishing",
         );
         expect(text).toContain("leave unrelated briefs and entries untouched");
+        expect(text).toContain(
+          "unrelated strategy sections such as the funnel and unrelated ad briefs",
+        );
+        expect(text).toContain(
+          "state the old and new values clearly in your final reply",
+        );
         expect(text).toContain("report_update");
         expect(text).toMatch(
           /stop .*after report_update|after report_update.*stop/i,

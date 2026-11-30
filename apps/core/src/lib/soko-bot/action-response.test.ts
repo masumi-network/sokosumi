@@ -1335,6 +1335,38 @@ describe("authoritative action responses", () => {
     expect(cuso.answerText).toContain(REPLY_CHECK_NOTES.cut);
   });
 
+  it("formats multiple CMO social post receipts cleanly as 'Updated social post (3×).' without orphan commas", async () => {
+    const projectId = "01a0f400-0000-7000-8000-000000000001";
+    const updates = ["post-1", "post-2", "post-3"].map((postId, index) =>
+      receipt({
+        id: `receipt-${index + 1}`,
+        toolCallId: `call-${index + 1}`,
+        capability: "update_social_post",
+        targetId: postId,
+        result: { projectId, id: postId },
+      }),
+    );
+    db.sokoBotTurn.findUnique.mockResolvedValue({
+      source: "CHAT",
+      versionId: "cmo-v28-apply",
+    });
+    db.sokoBotToolCall.count.mockResolvedValue(0);
+    db.sokoBotToolCall.findMany.mockResolvedValueOnce(updates);
+
+    const cuso = await buildActionResponse(prisma, "turn-current", "", true, {
+      kind: "REPORT",
+      message: "Updated the three posts.",
+      question: null,
+      observationToolCallIds: [],
+      replyCheck: "cut",
+    });
+
+    expect(cuso.answerText).toContain("Updated social post (3×).");
+    expect(cuso.answerText).not.toContain(",,");
+    expect(cuso.answerText).not.toContain(":.");
+    expect(cuso.answerText).not.toContain("/social?");
+  });
+
   it("keeps Cuso's answer after he saved the Brand Brain", async () => {
     db.sokoBotToolCall.findMany.mockResolvedValueOnce([]);
     db.sokoBotTurn.findUnique.mockResolvedValue({

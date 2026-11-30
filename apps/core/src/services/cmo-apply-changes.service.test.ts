@@ -12,12 +12,17 @@ import {
 } from "@/helpers/cmo-post-plan";
 import { persistedToolResult } from "@/lib/soko-bot/persisted-value";
 
-vi.mock("@/lib/db/prisma", () => ({ default: {} }));
+const prismaMock = vi.hoisted(() => ({
+  sokoBotToolCall: { findMany: vi.fn() },
+}));
+
+vi.mock("@/lib/db/prisma", () => ({ default: prismaMock }));
 
 const {
   cmoApplyReceipt,
   cmoChangeOps,
   hasSourceResultTruncation,
+  loadTurnSourceExcerpts,
   ownerChatAuthorizesCandidate,
   ownerChatRequestsChange,
   summarizeCandidateChanges,
@@ -447,6 +452,164 @@ describe("ownerChatRequestsChange (G2)", () => {
     );
     expect(empty.approved).toBe(false);
     expect(unused).not.toHaveBeenCalled();
+
+    const tooLongProposed = await ownerChatRequestsChange(
+      {
+        ownerMessage: "Update our pricing posts.",
+        proposedChange: "x".repeat(4_001),
+      },
+      unused as never,
+    );
+    expect(tooLongProposed).toMatchObject({ approved: false, costUsd: 0 });
+    expect(unused).not.toHaveBeenCalled();
+  });
+
+  it("passes bounded in-turn sourceExcerpts and currentDate/timeZone and instructs Jev to allow grounded operational details and clarifying-question replies", async () => {
+    let capturedInput:
+      | {
+          state: Record<string, unknown>;
+          questions: Record<string, { instructions: string }>;
+          timeoutMs?: number;
+        }
+      | undefined;
+    const inspectEval = vi.fn(
+      async (input: {
+        state: Record<string, unknown>;
+        questions: Record<string, { instructions: string }>;
+        timeoutMs?: number;
+      }) => {
+        capturedInput = input;
+        return {
+          answers: new Map([
+            [
+              "asksToApplyChange",
+              { type: "boolean" as const, probability: 0.94 },
+            ],
+            [
+              "matchesOwnerRequest",
+              { type: "boolean" as const, probability: 0.93 },
+            ],
+          ]),
+          costUsd: 0.00002,
+        };
+      },
+    );
+
+    const longBody = "Metric detail ".repeat(300);
+    const result = await ownerChatRequestsChange(
+      {
+        ownerMessage:
+          "It's our self-serve analytics module, goes live next Tuesday — update the calendar around it.",
+        proposedChange:
+          "Add launch posts on 2026-12-08 for entry e-launch-1 citing the 4.2% benchmark from the attached report and shift existing slot e-4.",
+        previousAssistantReply:
+          "What are you launching and when does it go live so I can update the schedule?",
+        sourceExcerpts: [
+          {
+            tool: "read_file",
+            target: "file-1",
+            targetName: "launch-notes.pdf",
+            content: longBody,
+          },
+          {
+            tool: "list_social_post_statistics",
+            target: "linkedin",
+            content: "Top post: 4.2% engagement, 840 impressions.",
+          },
+          {
+            tool: "read_file",
+            target: "file-2",
+            targetName: "clipped.pdf",
+            content: "Should never be sent when truncated",
+            truncated: true,
+          },
+        ],
+        currentDate: "2026-12-03 (Thursday)",
+        timeZone: "America/New_York",
+      },
+      inspectEval as never,
+    );
+
+    expect(result).toEqual({ approved: true, costUsd: 0.00002 });
+    expect(capturedInput?.timeoutMs).toBe(6_000);
+    expect(capturedInput?.state).toMatchObject({
+      currentDate: "2026-12-03 (Thursday)",
+      timeZone: "America/New_York",
+    });
+    const sentSources = capturedInput?.state.sourceExcerpts as Array<
+      Record<string, unknown>
+    >;
+    expect(sentSources).toHaveLength(3);
+    expect(typeof sentSources[0]?.content).toBe("string");
+    expect((sentSources[0]?.content as string).length).toBeLessThanOrEqual(
+      2_500,
+    );
+    expect(sentSources[1]).toMatchObject({
+      tool: "list_social_post_statistics",
+      target: "linkedin",
+      content: "Top post: 4.2% engagement, 840 impressions.",
+    });
+    // Truncated external sources forward metadata only, never clipped content.
+    expect(sentSources[2]).toEqual({
+      tool: "read_file",
+      target: "file-2",
+      targetName: "clipped.pdf",
+      truncated: true,
+    });
+    expect(capturedInput?.questions.asksToApplyChange?.instructions).toContain(
+      "clarifying follow-up question",
+    );
+    expect(
+      capturedInput?.questions.matchesOwnerRequest?.instructions,
+    ).toContain("sourceExcerpts");
+    expect(
+      capturedInput?.questions.matchesOwnerRequest?.instructions,
+    ).toContain("expected operational details");
+    expect(
+      capturedInput?.questions.matchesOwnerRequest?.instructions,
+    ).toContain("adding paid ads or raising budget");
+  });
+
+  it("caps total sourceExcerpts chars passed into ownerChatRequestsChange at 12,000", async () => {
+    let capturedSources: Array<Record<string, unknown>> = [];
+    const inspectEval = vi.fn(
+      async (input: { state: Record<string, unknown> }) => {
+        capturedSources =
+          (input.state.sourceExcerpts as Array<Record<string, unknown>>) ?? [];
+        return {
+          answers: new Map([
+            [
+              "asksToApplyChange",
+              { type: "boolean" as const, probability: 0.92 },
+            ],
+            [
+              "matchesOwnerRequest",
+              { type: "boolean" as const, probability: 0.92 },
+            ],
+          ]),
+          costUsd: 0.00001,
+        };
+      },
+    );
+    await ownerChatRequestsChange(
+      {
+        ownerMessage: "Update next week's posts using the research reads.",
+        proposedChange: "Update next week's posts with the findings.",
+        sourceExcerpts: Array.from({ length: 8 }, (_, index) => ({
+          tool: "read_calendar",
+          target: `week-${index}`,
+          content: `w${index} `.repeat(1_000),
+        })),
+      },
+      inspectEval as never,
+    );
+    const totalChars = capturedSources.reduce(
+      (sum, item) =>
+        sum + (typeof item.content === "string" ? item.content.length : 0),
+      0,
+    );
+    expect(totalChars).toBeLessThanOrEqual(12_000);
+    expect(totalChars).toBeGreaterThan(0);
   });
 });
 
@@ -2357,5 +2520,141 @@ describe("summarizeCandidateChanges & ownerChatAuthorizesCandidate (F4)", () => 
         )
       ).approved,
     ).toBe(false);
+  });
+
+  it("loads internal CMO context reads cleanly alongside external reads without causing spurious truncation blocks", async () => {
+    prismaMock.sokoBotToolCall.findMany.mockResolvedValueOnce([
+      {
+        capability: "read_file",
+        input: { fileId: "file-pricing" },
+        result: { name: "pricing.pdf", text: "Pro plan is $49/month." },
+      },
+      {
+        capability: "list_social_posts",
+        input: { network: "linkedin" },
+        result: {
+          posts: [{ id: "post-1", text: "Old post" }],
+          hasMore: true,
+          nextCursor: "cursor-2",
+        },
+      },
+      {
+        capability: "list_social_post_statistics",
+        input: { network: "x" },
+        result: {
+          output: `Engagement summary: 4.5% rate. ${"row ".repeat(1_200)}`,
+        },
+      },
+      {
+        capability: "get_social_post",
+        input: { postId: "post-99" },
+        result: { id: "post-99", text: "Scheduled post copy." },
+      },
+    ]);
+
+    const loaded = await loadTurnSourceExcerpts("turn-mixed");
+    expect(loaded.truncated).toBe(false);
+    expect(loaded.excerpts).toHaveLength(4);
+    expect(loaded.excerpts[0]).toMatchObject({
+      tool: "read_file",
+      target: "file-pricing",
+      targetName: "pricing.pdf",
+    });
+    expect(loaded.excerpts[0]?.truncated).toBeUndefined();
+    // Paginated internal CMO reads stay usable (never marked truncated).
+    expect(loaded.excerpts[1]).toMatchObject({
+      tool: "list_social_posts",
+      target: "linkedin",
+    });
+    expect(loaded.excerpts[1]?.truncated).toBeUndefined();
+    // Long internal CMO context reads are clipped cleanly within cap.
+    expect(loaded.excerpts[2]?.tool).toBe("list_social_post_statistics");
+    expect(loaded.excerpts[2]?.content.length).toBeLessThanOrEqual(3_000);
+    expect(loaded.excerpts[2]?.truncated).toBeUndefined();
+    expect(loaded.excerpts[3]).toMatchObject({
+      tool: "get_social_post",
+      target: "post-99",
+    });
+
+    // External read overflow still fails closed with truncated: true.
+    prismaMock.sokoBotToolCall.findMany.mockResolvedValueOnce([
+      {
+        capability: "read_file",
+        input: { fileId: "huge-file" },
+        result: { output: "a".repeat(24_001) },
+      },
+      {
+        capability: "read_calendar",
+        input: { part: "calendar" },
+        result: { entries: [] },
+      },
+    ]);
+    const overflow = await loadTurnSourceExcerpts("turn-overflow");
+    expect(overflow.truncated).toBe(true);
+  });
+
+  it("prevents stale figures in internal CMO reads from grounding external-source requests while allowing internal reads without external sources", async () => {
+    const positiveStub = vi.fn(async () => ({
+      answers: new Map([
+        [
+          "candidateMatchesOwnerRequest",
+          { type: "boolean" as const, probability: 0.95 },
+        ],
+        [
+          "candidateFactsGrounded",
+          { type: "boolean" as const, probability: 0.95 },
+        ],
+      ]),
+      costUsd: 0.00001,
+    }));
+    const makeSummary = (newLine: string) =>
+      summarizeCandidateChanges({
+        basePlan,
+        candidatePlan: marketingStrategyPlanSchema.parse({
+          ...basePlan,
+          calendar: [entry("e-1", "2026-12-05", "x", { brief: newLine })],
+        }),
+        ops: [],
+        timeZone: "UTC",
+      });
+
+    // External source requested ("the attached price sheet"), but only an old
+    // internal social post had $199 — must fail closed.
+    const blocked = await ownerChatAuthorizesCandidate(
+      {
+        ownerMessage: "Update our post using the attached price sheet.",
+        sourceExcerpts: [
+          {
+            tool: "list_social_posts",
+            target: "x",
+            content: "Old launch copy: $199/month.",
+          },
+        ],
+        candidateSummary: makeSummary("New price: $199/month."),
+      },
+      positiveStub as never,
+    );
+    expect(blocked.approved).toBe(false);
+    expect(positiveStub).not.toHaveBeenCalled();
+
+    // Pure internal CMO context reads (no external source or math cue):
+    // candidate citing a Brand Brain metric still reaches Jev without spurious
+    // deterministic rejection.
+    const allowed = await ownerChatAuthorizesCandidate(
+      {
+        ownerMessage: "Shift next week's post to focus on our reliability.",
+        sourceExcerpts: [
+          {
+            tool: "read_calendar",
+            target: "calendar",
+            content: "Entry e-1 on 2026-12-05.",
+          },
+        ],
+        candidateSummary: makeSummary("Backed by 99.9% uptime."),
+      },
+      positiveStub as never,
+    );
+    expect(allowed.approved).toBe(true);
+    expect(positiveStub).toHaveBeenCalledOnce();
   });
 });

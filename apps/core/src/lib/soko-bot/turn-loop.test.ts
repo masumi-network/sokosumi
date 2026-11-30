@@ -83,6 +83,7 @@ import {
   OWNER_SCHEDULE_WEB_TAINT_NOTE,
   offeredCapabilities,
   PENDING_STRATEGY_LABEL,
+  PENDING_STRATEGY_WITH_POST_CHANGES_LABEL,
   prepareDeferredTools,
   promptCacheKey,
   RuntimeEventLog,
@@ -849,6 +850,32 @@ describe("finishTurn", () => {
     expect(claimsActionMock).toHaveBeenCalledWith(
       "Done, the update is in the card below.",
       [PENDING_STRATEGY_LABEL, "Saved marketing strategy"],
+    );
+  });
+
+  it("omits 'no upcoming post changed' from the pending strategy label when the same turn directly updated social posts", async () => {
+    const v2 = "0196a000-0000-7000-8000-0000000000b2";
+    toolCallFind.mockResolvedValue([
+      {
+        capability: "write_strategy",
+        result: { written: true, versionId: v2 },
+      },
+      {
+        capability: "update_social_post",
+        result: { id: "post-1", projectId: "proj-1" },
+      },
+    ]);
+    strategyFind.mockResolvedValue([{ id: v2 }]);
+    await finish(
+      "I updated the post and saved the strategy version for your approval.",
+      true,
+    );
+    expect(claimsActionMock).toHaveBeenCalledWith(
+      "I updated the post and saved the strategy version for your approval.",
+      [PENDING_STRATEGY_WITH_POST_CHANGES_LABEL, "Updated social post"],
+    );
+    expect(PENDING_STRATEGY_WITH_POST_CHANGES_LABEL).not.toContain(
+      "no upcoming post changed",
     );
   });
 

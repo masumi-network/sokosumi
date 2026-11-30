@@ -631,21 +631,6 @@ export async function buildActionResponse(
       .filter((call) => call.capability === "assign_task")
       .map((call) => call.targetId),
   );
-  // One line per kind of effect: a hire recorded twice, or one Task reached
-  // two ways, is still one thing done, and thirteen archives are one line.
-  const receiptLines = collapseActionLines(
-    unique.map((call) => ({
-      head: `${call.turnId !== turnId ? "Previously verified: " : ""}${
-        call.disposition === "ALREADY_SATISFIED"
-          ? "Already satisfied"
-          : actionLabel(call)
-      }`,
-      target: actionTarget(call, tasks, jobAgents, assignedTaskIds, seoTasks),
-    })),
-  );
-  // Cuso reports through a card in the founder's chat. Once he filed one this
-  // turn, the receipts repeat the card; only refusals and unknowns, which the
-  // card does not carry, still follow as lines.
   // One read of the turn serves every question about it below.
   let turnRow:
     | Promise<{
@@ -661,9 +646,40 @@ export async function buildActionResponse(
     });
     return turnRow;
   };
-  const isCmo = async () =>
+  const cmo =
     getSokoBotVersion((await turnInfo())?.versionId).profile === "cmo";
-  const reportedByCard = await cmoReportedByCard(tx, turnId, await isCmo());
+  const webOrigin = cmo ? getWebAppBaseUrl() : null;
+  // One line per kind of effect: a hire recorded twice, or one Task reached
+  // two ways, is still one thing done, and thirteen archives are one line.
+  // For CMO turns, strip Sokosumi link targets before joining while keeping
+  // each distinct raw target as the dedup key so repeated post edits format
+  // cleanly as "Updated social post (3×)." instead of orphan commas.
+  const receiptLines = collapseActionLines(
+    unique.map((call) => {
+      const rawTarget = actionTarget(
+        call,
+        tasks,
+        jobAgents,
+        assignedTaskIds,
+        seoTasks,
+      );
+      return {
+        head: `${call.turnId !== turnId ? "Previously verified: " : ""}${
+          call.disposition === "ALREADY_SATISFIED"
+            ? "Already satisfied"
+            : actionLabel(call)
+        }`,
+        target: webOrigin
+          ? withoutSokosumiLinks(rawTarget, webOrigin).trim()
+          : rawTarget,
+        key: rawTarget,
+      };
+    }),
+  );
+  // Cuso reports through a card in the founder's chat. Once he filed one this
+  // turn, the receipts repeat the card; only refusals and unknowns, which the
+  // card does not carry, still follow as lines.
+  const reportedByCard = await cmoReportedByCard(tx, turnId, cmo);
   const actionText: string[] = reportedByCard ? [] : receiptLines;
   // A file link on its own line renders as the file's card in chat.
   const attachments = [
@@ -776,7 +792,7 @@ export async function buildActionResponse(
       : narrative?.message || null;
   let savedCmoRecord: boolean | undefined;
   const hasCmoSavedRecord = async () => {
-    savedCmoRecord ??= await cmoSavedRecord(tx, turnId, await isCmo());
+    savedCmoRecord ??= await cmoSavedRecord(tx, turnId, cmo);
     return savedCmoRecord;
   };
   const workCompletedCleanly =
@@ -802,8 +818,7 @@ export async function buildActionResponse(
   // the same in plain words, so they are shown only when it wrote none. A
   // CMO bot (Cuso) never shows them: its reports are cards in the founder's
   // chat, and raw ids and statuses there read as a leak.
-  const showObservations =
-    !message && observations.length > 0 && !(await isCmo());
+  const showObservations = !message && observations.length > 0 && !cmo;
   const narrativeText = message
     ? [message]
     : actionText.length
@@ -847,7 +862,7 @@ export async function buildActionResponse(
   // (28×)." beside them is bookkeeping. Refusals and unknowns still show.
   // When Core cut his words, the receipts are what says what he did.
   const receiptsShown =
-    message && !narrative?.replyCheck && (await isCmo())
+    message && !narrative?.replyCheck && cmo
       ? actionText.filter((line) => !receiptLines.includes(line))
       : actionText;
   const text =
@@ -866,7 +881,7 @@ export async function buildActionResponse(
             // it, or call a delivered video "nothing changed".
             "Nothing to add."
           : actionRequested && !(await hasCmoSavedRecord())
-            ? (await isCmo()) && Boolean((await turnInfo())?.parentTurnId)
+            ? cmo && Boolean((await turnInfo())?.parentTurnId)
               ? // A follow-up of Cuso's that changed nothing (it fetched a
                 // finished picture) has nothing to tell: CMO's chat already
                 // shows what was made, where he started it.
@@ -912,8 +927,8 @@ export async function buildActionResponse(
     observations,
     unfulfilledActions,
     // Cuso's owner reads this in CMO.xyz, where nothing opens Sokosumi.
-    answerText: (await isCmo())
-      ? withoutSokosumiLinks(checked, getWebAppBaseUrl())
+    answerText: webOrigin
+      ? withoutSokosumiLinks(checked, webOrigin)
       : linkCalendarContacts(checked, turnCalls),
   };
 }

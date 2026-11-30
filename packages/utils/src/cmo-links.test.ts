@@ -22,6 +22,55 @@ describe("withoutSokosumiLinks", () => {
     ).toBe("Started image.");
   });
 
+  it("cleans orphan punctuation when dropping comma-separated Sokosumi receipt links", () => {
+    expect(
+      withoutSokosumiLinks(
+        "Updated social post (3×): ([Open post](/social?projectId=p1&postId=s1)), ([Open post](/social?projectId=p1&postId=s2)), ([Open post](/social?projectId=p1&postId=s3)).",
+        web,
+      ),
+    ).toBe("Updated social post (3×).");
+    expect(
+      withoutSokosumiLinks(
+        [
+          "Updated social post (2×): ([Open post](/social?projectId=p1&postId=s1)), ([Open post](/social?projectId=p1&postId=s2)).",
+          "Created task [Launch](/tasks/t1) → Elena.",
+          "Started image (2×): ([Open in Content Studio](/studio?projectId=p1&job=1)), ([Open in Content Studio](/studio?projectId=p1&job=2)).",
+        ].join("\n"),
+        web,
+      ),
+    ).toBe(
+      [
+        "Updated social post (2×).",
+        "Created task Launch → Elena.",
+        "Started image (2×).",
+      ].join("\n"),
+    );
+    expect(
+      withoutSokosumiLinks(
+        "Updated: ([Open post](/social?projectId=p1&postId=s1)), Item B.",
+        web,
+      ),
+    ).toBe("Updated: Item B.");
+    expect(
+      withoutSokosumiLinks(
+        "Updated: Item A, ([Open post](/social?projectId=p1&postId=s2)).",
+        web,
+      ),
+    ).toBe("Updated: Item A.");
+    expect(
+      withoutSokosumiLinks(
+        "Updated: Item A, ([Open post](/social?projectId=p1&postId=s2)), Item B.",
+        web,
+      ),
+    ).toBe("Updated: Item A, Item B.");
+    expect(
+      withoutSokosumiLinks(
+        "Updated: ([Open post](/social?projectId=p1&postId=s1)), ([Open post](/social?projectId=p1&postId=s2)), [x.com](https://x.com/acme/status/1).",
+        web,
+      ),
+    ).toBe("Updated: [x.com](https://x.com/acme/status/1).");
+  });
+
   it("keeps the name of what a Sokosumi link pointed at", () => {
     expect(
       withoutSokosumiLinks("Created task [Launch](/tasks/t1) → Bob.", web),
