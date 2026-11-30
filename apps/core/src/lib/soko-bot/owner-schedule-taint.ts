@@ -211,7 +211,16 @@ export interface OwnerAuthoredScheduleCandidate {
  */
 export function isOwnerAuthoredCustomSchedule(
   schedule: OwnerAuthoredScheduleCandidate,
-  options?: { revoked?: boolean; now?: Date },
+  options?: {
+    revoked?: boolean;
+    now?: Date;
+    /**
+     * When resolving an unpinned/historical occurrence without a recorded
+     * positive grant, require `persisted.issuedAt <= occurrenceCreatedAt` so a
+     * later owner rewrite cannot retroactively bless an older non-owner run.
+     */
+    occurrenceCreatedAt?: Date | null;
+  },
 ): boolean {
   if (schedule.systemKey !== null) return false;
   if (options?.revoked === true || isScheduleRowRevoked(schedule)) return false;
@@ -231,6 +240,7 @@ export function isOwnerAuthoredCustomSchedule(
   if (persisted.origin !== "owner_chat" && persisted.origin !== "owner_ui") {
     return false;
   }
+  if (persisted.unapprovedInstructionEdit === true) return false;
   if (persisted.scope === "read_only") return false;
   if (
     persisted.sokoBotId !== schedule.sokoBotId ||
@@ -246,6 +256,15 @@ export function isOwnerAuthoredCustomSchedule(
   }
   if (isOwnerAuthorityExpired(persisted, options?.now ?? new Date())) {
     return false;
+  }
+  if (options?.occurrenceCreatedAt && persisted.issuedAt) {
+    const issuedMs = Date.parse(persisted.issuedAt);
+    if (
+      Number.isNaN(issuedMs) ||
+      issuedMs > options.occurrenceCreatedAt.getTime()
+    ) {
+      return false;
+    }
   }
   return persisted.ownerUserId === botUserId;
 }
@@ -354,20 +373,30 @@ const AMBIGUOUS_NOUN_DELIVERY_WORDS: ReadonlySet<string> = new Set([
   "share",
   "drop",
 ]);
-const SOURCE_OR_NEGATION_WORD_RE =
-  /^(?:from|read|reading|check|checking|fetch|fetching|pull|pulling|scan|scanning|review|reviewing|inspect|inspecting|monitor|monitoring|watch|watching|not|never|avoid|skip|without|except|instead|rather|don't|don’t)$/i;
+const NEGATION_WORD_RE =
+  /^(?:not|never|avoid|skip|without|except|instead|rather|don't|don’t)$/i;
+const SOURCE_VERB_BEFORE_IN_RE =
+  /^(?:from|read|reading|check|checking|checked|fetch|fetching|fetched|pull|pulling|pulled|scan|scanning|scanned|review|reviewing|reviewed|inspect|inspecting|inspected|monitor|monitoring|monitored|watch|watching|watched|found|seen|logged|posted|shared|reported|sent|written|discussed|mentioned|raised|opened|filed|created|happened|changed)$/i;
 const READ_OR_SOURCE_VERB_RE =
   /^(?:check|checking|read|reading|summarize|summarizing|review|reviewing|scan|scanning|fetch|fetching|pull|pulling|inspect|inspecting|monitor|monitoring|watch|watching|track|tracking|find|finding|search|searching|list|listing|count|counting|collect|collecting|gather|gathering|extract|extracting|look|looking|see|seeing|spot|spotting|catch|catching|detect|detecting|analyze|analyzing|audit|auditing|log|logging|note|noting)$/i;
 const VERB_INTRODUCER_RE =
   /^(?:to|will|would|should|shall|can|could|must|may|might|please|always|also|just|simply|directly|automatically|then|immediately|only|go|help|try)$/i;
+const CADENCE_ADVERB_RE =
+  /^(?:daily|weekly|monthly|hourly|nightly|quarterly|annually)$/i;
 const NOUN_PRECEDING_WORD_RE =
   /^(?:a|an|the|any|every|each|all|some|no|this|that|these|those|my|our|your|their|his|her|its|another|other|of|new|latest|recent|last|first|next|previous|prior|open|unread|pending|price|stock|market|revenue|sales|status|weekly|daily|monthly|hourly|quarterly|annual|final|draft|full|short|brief|slack|chat|channel|room|team|user|customer|client|internal|external|big|sudden|major|minor|single)$/i;
 const CADENCE_ADVERBIAL_TAIL_RE =
   /\b(?:every|each)\s+(?:morning|evening|afternoon|night|day|weekday|week|month|hour|monday|tuesday|wednesday|thursday|friday|saturday|sunday)s?$/i;
-const ROOM_CONTENT_NOUN_RE =
-  /^(?:messages?|posts?|threads?|replies|reply|alerts?|activity|conversations?|discussions?|mentions?|chats?|comments?|notes?|invoices?|tickets?|issues?|updates?|items?)$/i;
+const DETERMINER_BEFORE_CONTENT_RE =
+  /^(?:the|any|all|every|each|these|those|this|that|new|recent|latest|open|unread|existing|pending|my|our|their|of)$/i;
+const STRONG_ROOM_CONTENT_NOUN_RE =
+  /^(?:messages?|posts?|threads?|replies|reply|alerts?|conversations?|discussions?|mentions?|chats?|comments?|invoices?|tickets?|items?|approvals?|questions?|requests?)$/i;
+const CONTEXTUAL_ROOM_CONTENT_NOUN_RE =
+  /^(?:updates?|activity|notes?|issues?|deals?|numbers?|backlog|feedback|bugs?|events?|logs?|changes?|entries|records?|files?|docs?|documents?|links?)$/i;
 const DOWNSTREAM_RECIPIENT_AFTER_TO_RE =
-  /^(?:me|us|him|her|them|owner|dm|dms|chat|slack|email|inbox|channel|room|@[\p{L}\p{N}_-])(?![\p{L}\p{N}\p{M}])/iu;
+  /^(?:(?:the\s+)?(?:team|board|group|org|organization|company|leadership|execs|executives|founders|staff|everyone|all|channel|room|owner)|me|us|him|her|them|dm|dms|chat|slack|email|inbox|@[\p{L}\p{N}_-])(?![\p{L}\p{N}\p{M}])/iu;
+const PURE_COORDINATION_GAP_RE =
+  /^\s*(?:,\s*(?:(?:and|also|plus|as\s+well\s+as)\s+)?|(?:and|&|also|plus|as\s+well\s+as)\s+)$/i;
 
 const DELIVERY_VERB_RE = new RegExp(
   `(?<![\\p{L}\\p{N}\\p{M}])(${DIRECT_DELIVERY_VERBS}|write|writing)(?![\\p{L}\\p{N}\\p{M}])`,
@@ -394,9 +423,48 @@ function isLikelyNounOccurrence(
     .filter((word) => word.length > 0);
   if (words.length === 0) return false;
   const prevWord = words[words.length - 1]!;
+  // Clause-initial bare cadence adverbs ("Daily post the roundup to #Everyone")
+  // introduce a delivery verb rather than modifying a noun, whereas "the daily
+  // report" or "check daily report" carries a preceding determiner or read verb.
+  if (words.length === 1 && CADENCE_ADVERB_RE.test(prevWord)) return false;
   if (VERB_INTRODUCER_RE.test(prevWord)) return false;
   if (NOUN_PRECEDING_WORD_RE.test(prevWord)) return true;
   if (words.some((word) => READ_OR_SOURCE_VERB_RE.test(word))) return true;
+  return false;
+}
+
+function measureTargetListEndPos(
+  lowerText: string,
+  startPos: number,
+  catalog: ChannelCatalog,
+  options: { requireExplicitFormat: boolean },
+): number | null {
+  let cursor = startPos;
+  let lastEnd: number | null = null;
+  while (cursor < lowerText.length) {
+    const matched = matchChannelAt(lowerText, cursor, catalog, options);
+    if (!matched) break;
+    lastEnd = matched.endPos;
+    const sep = /^\s*(?:,\s*(?:and\s+)?|\band\s+|&\s+)/u.exec(
+      lowerText.slice(matched.endPos),
+    );
+    if (!sep) break;
+    cursor = matched.endPos + sep[0].length;
+  }
+  return lastEnd;
+}
+
+function spanContainsChannelRef(
+  span: string,
+  catalog: ChannelCatalog,
+): boolean {
+  for (let i = 0; i < span.length; i++) {
+    if (i > 0 && isWordChar(span[i - 1])) continue;
+    const matched = matchChannelAt(span, i, catalog, {
+      requireExplicitFormat: false,
+    });
+    if (matched) return true;
+  }
   return false;
 }
 
@@ -618,8 +686,10 @@ export function resolveOwnerScheduleDestinationRoomIds(
       const prepMatches: Array<{
         preposition: string;
         index: number;
+        middle: string;
         middleWords: string[];
         targetStart: number;
+        targetEndPos: number | null;
         hasChannelTarget: boolean;
       }> = [];
       let prepMatch: RegExpExecArray | null;
@@ -630,63 +700,118 @@ export function resolveOwnerScheduleDestinationRoomIds(
           .split(/[\s,()[\]{}:"“”]+/)
           .filter((word) => word.length > 0);
         const targetStart = current.end + prepMatch.index + prepMatch[0].length;
-        const hasChannelTarget =
-          matchChannelAt(clause, targetStart, catalog, {
-            requireExplicitFormat,
-          }) !== null;
+        const targetEndPos = measureTargetListEndPos(
+          clause,
+          targetStart,
+          catalog,
+          { requireExplicitFormat },
+        );
         prepMatches.push({
           preposition,
           index: prepMatch.index,
+          middle,
           middleWords,
           targetStart,
-          hasChannelTarget,
+          targetEndPos,
+          hasChannelTarget: targetEndPos !== null,
         });
       }
+      let lastAcceptedTargetEndPos: number | null = null;
       for (const prep of prepMatches) {
-        const { preposition, middleWords, targetStart } = prep;
-        const maxMiddleWords = preposition === "in" ? 12 : 18;
+        const { preposition, middle, middleWords, targetStart, targetEndPos } =
+          prep;
+        const maxMiddleWords = preposition === "in" ? 16 : 18;
         if (middleWords.length > maxMiddleWords) continue;
-        if (
-          preposition === "in" &&
-          middleWords.some((word) => SOURCE_OR_NEGATION_WORD_RE.test(word))
-        ) {
+        if (middleWords.some((word) => NEGATION_WORD_RE.test(word))) {
           continue;
         }
-        if (
-          preposition !== "in" &&
-          middleWords.some((word) =>
-            /^(?:not|never|avoid|skip|without|except|instead|rather|don't|don’t)$/i.test(
-              word,
-            ),
-          )
-        ) {
-          continue;
+        // Destination-first vs coordinated multi-destination: once this verb
+        // scope has already accepted a channel destination, a later preposition
+        // is admitted ONLY when purely coordinated right after it (e.g. "to
+        // #Everyone and to #Engineering"), never after object/source text (e.g.
+        // "Post to #Everyone a summary of approvals in #Finance").
+        if (lastAcceptedTargetEndPos !== null) {
+          const gap = clause.slice(
+            lastAcceptedTargetEndPos,
+            current.end + prep.index,
+          );
+          if (!PURE_COORDINATION_GAP_RE.test(gap)) {
+            continue;
+          }
         }
         if (preposition === "in") {
-          // Suppress `in <targetList>` whenever this same verb scope has a
-          // downstream `to`/`into` delivery target (even with time qualifiers
-          // or multiple source rooms in between, e.g. "Post a summary of alerts
-          // in #Finance and #Legal from today to #Everyone" or "Send the
-          // updates in #Finance every morning to #Everyone").
-          const hasDownstreamDeliveryTarget = prepMatches.some((other) => {
-            if (other.index <= prep.index) return false;
-            if (other.preposition !== "to" && other.preposition !== "into") {
-              return false;
-            }
-            if (other.hasChannelTarget) return true;
-            return DOWNSTREAM_RECIPIENT_AFTER_TO_RE.test(
-              clause.slice(other.targetStart),
-            );
-          });
-          if (hasDownstreamDeliveryTarget) continue;
-          // Also suppress partitive `of ... <room-content> in <room>` when no
-          // delivery target follows (e.g. "Post a summary of messages in #Finance").
+          // Suppress an object-modifying `in <targetList>` (`middleWords.length > 0`,
+          // not verb-adjacent like "Post in #Everyone what changed in #Finance")
+          // whenever a later non-coordinated `in`/`to`/`into` in the same verb
+          // scope targets a channel or group recipient (e.g. "Send the updates
+          // in #Finance every morning to the team in #Everyone", "Post the
+          // updates in #Finance every morning in #Everyone", "Share the thread
+          // in #Finance with the team in #Everyone", "Post a summary of alerts
+          // in #Finance and #Legal to #Everyone"). Purely coordinated
+          // multi-destinations ("in #Everyone and in #Engineering") remain allowed.
+          const hasLaterNonCoordinatedDeliveryTarget =
+            middleWords.length > 0 &&
+            prepMatches.some((other) => {
+              if (other.index <= prep.index) return false;
+              if (
+                targetEndPos !== null &&
+                PURE_COORDINATION_GAP_RE.test(
+                  clause.slice(targetEndPos, current.end + other.index),
+                )
+              ) {
+                return false;
+              }
+              if (other.preposition === "in") {
+                if (!other.hasChannelTarget) return false;
+                const otherWordBeforeIn =
+                  other.middleWords[other.middleWords.length - 1] ?? "";
+                if (
+                  SOURCE_VERB_BEFORE_IN_RE.test(otherWordBeforeIn) ||
+                  STRONG_ROOM_CONTENT_NOUN_RE.test(otherWordBeforeIn)
+                ) {
+                  return false;
+                }
+                return true;
+              }
+              if (other.hasChannelTarget) return true;
+              return DOWNSTREAM_RECIPIENT_AFTER_TO_RE.test(
+                clause.slice(other.targetStart),
+              );
+            });
+          if (hasLaterNonCoordinatedDeliveryTarget) continue;
+
+          // Scope source-verb and room-content-noun checks to the phrase
+          // directly preceding `in`: "Post updates from #Finance in #Everyone"
+          // and "Post a summary of #Finance activity in #Everyone" already
+          // bound their source to `#Finance`, so `in #Everyone` is the delivery
+          // target; whereas "Send the updates in #Finance", "Post a summary of
+          // messages in #Finance", and "Send what you read in #Finance" modify
+          // the source noun/verb and must not authorize `#Finance`.
           const wordBeforeIn = middleWords[middleWords.length - 1] ?? "";
-          if (
-            middleWords.includes("of") &&
-            ROOM_CONTENT_NOUN_RE.test(wordBeforeIn)
-          ) {
+          if (SOURCE_VERB_BEFORE_IN_RE.test(wordBeforeIn)) {
             continue;
+          }
+          const middleBeforeNoun =
+            wordBeforeIn.length > 0
+              ? middle.slice(0, middle.lastIndexOf(wordBeforeIn))
+              : middle;
+          const alreadyHasSourceChannel = spanContainsChannelRef(
+            middleBeforeNoun,
+            catalog,
+          );
+          if (!alreadyHasSourceChannel) {
+            if (STRONG_ROOM_CONTENT_NOUN_RE.test(wordBeforeIn)) {
+              continue;
+            }
+            const prevWordBeforeNoun =
+              middleWords[middleWords.length - 2] ?? "";
+            if (
+              CONTEXTUAL_ROOM_CONTENT_NOUN_RE.test(wordBeforeIn) &&
+              (middleWords.includes("of") ||
+                DETERMINER_BEFORE_CONTENT_RE.test(prevWordBeforeNoun))
+            ) {
+              continue;
+            }
           }
         }
         collectTargetListAt(
@@ -700,6 +825,9 @@ export function resolveOwnerScheduleDestinationRoomIds(
           globalExcluded,
           allowedRoomIds,
         );
+        if (targetEndPos !== null) {
+          lastAcceptedTargetEndPos = targetEndPos;
+        }
       }
     }
   }
@@ -798,6 +926,7 @@ interface StoredTurnRow {
   requestedByUserId: string | null;
   chainDepth: number;
   classification?: unknown;
+  createdAt?: Date;
   sokoBot: { userId: string | null } | null;
 }
 
@@ -876,23 +1005,55 @@ async function loadOrgChannelsForScheduleResolution(
 export async function resolvePinnedOwnerSchedulePolicy(input: {
   schedule: OwnerAuthoredScheduleCandidate & { prompt: string };
   occurrencePrompt?: string | null;
+  /**
+   * When re-checking a retry of an existing turn, pass its persisted
+   * `classification.budgetClass`. If a turn already recorded a negative
+   * decision (`budgetClass !== null` without `existingPolicy`), honor that
+   * decision and never promote it after a later owner schedule edit.
+   */
+  recordedBudgetClass?: SokoBotTurnBudgetClass | null;
+  /**
+   * Creation time of the occurrence or failed turn. For unpinned/historical
+   * occurrences, require `authority.issuedAt <= occurrenceCreatedAt` so a later
+   * owner rewrite cannot retroactively bless an older run.
+   */
+  occurrenceCreatedAt?: Date | null;
   revoked?: boolean;
   existingPolicy?: OwnerSchedulePolicy | null;
   client?: OwnerScheduleTaintClient;
   now?: Date;
 }): Promise<OwnerSchedulePolicy | null> {
+  const hasExistingPositivePolicy =
+    input.existingPolicy !== null &&
+    input.existingPolicy !== undefined &&
+    input.existingPolicy.scheduleId === input.schedule.id;
+
+  // Honor an explicit recorded negative decision from a prior run: if the
+  // failed turn recorded a post-pin `budgetClass` without `ownerSchedule`, a
+  // later owner edit to the schedule must never retroactively promote it.
+  if (
+    !hasExistingPositivePolicy &&
+    input.recordedBudgetClass !== undefined &&
+    input.recordedBudgetClass !== null
+  ) {
+    return null;
+  }
+
+  // Always intersect with live schedule authority (revocation, downgrade,
+  // unapproved instruction edit, expiry). For unpinned/historical runs, also
+  // enforce `authority.issuedAt <= occurrenceCreatedAt`.
   if (
     !isOwnerAuthoredCustomSchedule(input.schedule, {
       revoked: input.revoked,
       now: input.now,
+      ...(hasExistingPositivePolicy
+        ? {}
+        : { occurrenceCreatedAt: input.occurrenceCreatedAt ?? null }),
     })
   ) {
     return null;
   }
-  if (
-    input.existingPolicy &&
-    input.existingPolicy.scheduleId === input.schedule.id
-  ) {
+  if (hasExistingPositivePolicy && input.existingPolicy) {
     return {
       scheduleId: input.schedule.id,
       allowedRoomIds: [...input.existingPolicy.allowedRoomIds],
@@ -932,6 +1093,7 @@ interface VerifiedOwnerScheduleGrant {
 
 export type OwnerScheduleTurnNode = TurnAuthorityNode & {
   classification?: unknown;
+  createdAt?: Date;
 };
 
 async function resolveOwnerScheduleGrantForTurn(
@@ -966,20 +1128,30 @@ async function resolveOwnerScheduleGrantForTurn(
   }
 
   let classification = turn.classification;
+  let turnCreatedAt = turn.createdAt ?? null;
   if (classification === undefined) {
-    const stored = await runQuery<{ classification?: unknown } | null>(
-      client.sokoBotTurn?.findUnique,
-      {
-        where: { id: turn.id },
-        select: { classification: true },
-      },
-    );
+    const stored = await runQuery<{
+      classification?: unknown;
+      createdAt?: Date;
+    } | null>(client.sokoBotTurn?.findUnique, {
+      where: { id: turn.id },
+      select: { classification: true, createdAt: true },
+    });
     classification = stored?.classification;
+    turnCreatedAt = stored?.createdAt ?? turnCreatedAt;
   }
   const pinned = storedOwnerSchedulePolicy(classification);
+  const recordedBudgetClass = storedTurnBudgetClass(classification);
+  // Honor an explicit negative decision recorded at turn start: if the turn
+  // persisted `classification.budgetClass` without `ownerSchedule`, never
+  // fall back to live schedule authority/prompt.
+  if (!pinned && recordedBudgetClass !== null) {
+    return null;
+  }
 
   let schedule: ResolvedOwnerSchedule | null = null;
   let occurrencePrompt: string | null = null;
+  let occurrenceCreatedAt: Date | null = turnCreatedAt;
 
   if (pinned) {
     schedule = await runQuery<ResolvedOwnerSchedule | null>(
@@ -992,16 +1164,19 @@ async function resolveOwnerScheduleGrantForTurn(
   } else if (turn.source === "SCHEDULE") {
     const run = await runQuery<{
       prompt?: string | null;
+      createdAt?: Date;
       schedule?: ResolvedOwnerSchedule | null;
     } | null>(client.sokoBotScheduleRun?.findFirst, {
       where: { turnId: turn.id, schedule: { sokoBotId: turn.sokoBotId } },
       select: {
         prompt: true,
+        createdAt: true,
         schedule: { select: OWNER_SCHEDULE_TAINT_SELECT },
       },
     });
     schedule = run?.schedule ?? null;
     occurrencePrompt = run?.prompt ?? null;
+    occurrenceCreatedAt = run?.createdAt ?? occurrenceCreatedAt;
     if (!schedule) {
       const clientTurnId = turn.clientTurnId ?? null;
       const match = clientTurnId
@@ -1042,17 +1217,18 @@ async function resolveOwnerScheduleGrantForTurn(
           select: OWNER_SCHEDULE_TAINT_SELECT,
         },
       );
-      const run = await runQuery<{ prompt?: string | null } | null>(
-        client.sokoBotScheduleRun?.findFirst,
-        {
-          where: {
-            turnId: turn.id,
-            schedule: { sokoBotId: turn.sokoBotId },
-          },
-          select: { prompt: true },
+      const run = await runQuery<{
+        prompt?: string | null;
+        createdAt?: Date;
+      } | null>(client.sokoBotScheduleRun?.findFirst, {
+        where: {
+          turnId: turn.id,
+          schedule: { sokoBotId: turn.sokoBotId },
         },
-      );
+        select: { prompt: true, createdAt: true },
+      });
       occurrencePrompt = run?.prompt ?? null;
+      occurrenceCreatedAt = run?.createdAt ?? occurrenceCreatedAt;
     }
   }
 
@@ -1067,7 +1243,12 @@ async function resolveOwnerScheduleGrantForTurn(
     schedule,
     client as OwnerAuthorityRevocationClient,
   );
-  if (!isOwnerAuthoredCustomSchedule(schedule, { revoked })) {
+  if (
+    !isOwnerAuthoredCustomSchedule(schedule, {
+      revoked,
+      ...(pinned ? {} : { occurrenceCreatedAt }),
+    })
+  ) {
     return null;
   }
 
@@ -1301,6 +1482,7 @@ export async function requireTaintedSchedulePostAllowed(
         requestedByUserId: true,
         chainDepth: true,
         classification: true,
+        createdAt: true,
         sokoBot: { select: { userId: true } },
       },
     },
@@ -1348,6 +1530,7 @@ export async function isVerifiedOwnerScheduleTurn(
         requestedByUserId: true,
         chainDepth: true,
         classification: true,
+        createdAt: true,
         sokoBot: { select: { userId: true } },
       },
     },

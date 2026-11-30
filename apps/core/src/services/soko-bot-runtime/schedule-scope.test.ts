@@ -1,6 +1,7 @@
 import type { Prisma } from "@sokosumi/database";
 import {
   bindScheduleStopRule,
+  evaluateScheduleStopRule,
   type OwnerAuthority,
   OwnerAuthorityError,
 } from "@sokosumi/soko-bot";
@@ -1454,7 +1455,7 @@ describe("resolveRequestedScheduleCapabilities and capability-aware authority ed
     });
   });
 
-  it("downgrades owner authority when a teammate, watch wake, background run, or EVENT edits a schedule prompt, and restores it only on subsequent untainted direct owner confirmation", () => {
+  it("downgrades owner authority while preserving stopRule on non-owner prompt/name edits, refuses bare owner rename restoration, and restores only on untainted direct owner prompt edit", async () => {
     const existingOwnerAuthority = scheduleAuthority({
       stopRule: { mode: "ends_after_runs", maxRuns: 4 },
     });
@@ -1499,19 +1500,27 @@ describe("resolveRequestedScheduleCapabilities and capability-aware authority ed
     ] as const;
 
     for (const [_label, editor] of nonOwnerEditors) {
-      const downgraded = resolveBotScheduleAuthority(
-        editor,
-        { editsInstructions: true },
-        { isUpdate: true },
-      )({ ...baseContext, existingAuthority: existingOwnerAuthority });
-      expect(downgraded).toMatchObject({
-        origin: "system",
-        ownerUserId: null,
-        scheduleId: OWN,
-        scope: "read_only",
-        socialMode: "none",
-        stopRule: { mode: "never" },
-      });
+      for (const editFlags of [
+        { editsPrompt: true, editsName: false },
+        { editsPrompt: false, editsName: true },
+      ]) {
+        const downgraded = resolveBotScheduleAuthority(editor, editFlags, {
+          isUpdate: true,
+        })({ ...baseContext, existingAuthority: existingOwnerAuthority });
+        expect(downgraded).toMatchObject({
+          origin: "owner_chat",
+          ownerUserId: OWNER_ID,
+          scheduleId: OWN,
+          scope: "read_only",
+          socialMode: "none",
+          unapprovedInstructionEdit: true,
+          stopRule: {
+            mode: "ends_after_runs",
+            scheduleId: OWN,
+            maxRuns: 4,
+          },
+        });
+      }
     }
 
     // Tainted direct owner chat cannot mint or preserve owner authority.
@@ -1523,48 +1532,117 @@ describe("resolveRequestedScheduleCapabilities and capability-aware authority ed
     expect(() =>
       resolveBotScheduleAuthority(
         directOwnerTurn,
-        { editsInstructions: true },
+        { editsPrompt: true },
         { isUpdate: false, tainted: true },
       )(baseContext),
     ).toThrow(OwnerAuthorityError);
     expect(() =>
       resolveBotScheduleAuthority(
         directOwnerTurn,
-        { editsInstructions: true },
+        { editsPrompt: true },
         { isUpdate: true, tainted: true },
       )({ ...baseContext, existingAuthority: existingOwnerAuthority }),
     ).toThrow(OwnerAuthorityError);
 
-    // After a teammate edit downgraded the schedule to `system`, subsequent
-    // untainted direct owner chat confirmation restores `owner_chat`, and an
-    // authenticated owner UI save restores `owner_ui`.
+    // After a teammate edit downgraded the schedule while preserving maxRuns: 4,
+    // verify the scheduler still enforces the 4-run cutoff on the downgraded schedule.
     const downgradedByTeammate = resolveBotScheduleAuthority(
       nonOwnerEditors[0][1],
-      { editsInstructions: true },
+      { editsPrompt: true },
       { isUpdate: true },
     )({ ...baseContext, existingAuthority: existingOwnerAuthority })!;
-    expect(downgradedByTeammate.origin).toBe("system");
+    expect(downgradedByTeammate.unapprovedInstructionEdit).toBe(true);
+    expect(downgradedByTeammate.stopRule).toEqual({
+      mode: "ends_after_runs",
+      scheduleId: OWN,
+      maxRuns: 4,
+    });
+    expect(
+      evaluateScheduleStopRule(downgradedByTeammate, {
+        ownScheduleId: OWN,
+        targetScheduleId: OWN,
+        sokoBotId: BOT_ID,
+        workspaceId: WORKSPACE_ID,
+        now: new Date("2026-11-29T12:00:00.000Z"),
+        completedRuns: 3,
+      }),
+    ).toEqual({ allowed: false, reason: "run_count_not_reached" });
+    expect(
+      evaluateScheduleStopRule(downgradedByTeammate, {
+        ownScheduleId: OWN,
+        targetScheduleId: OWN,
+        sokoBotId: BOT_ID,
+        workspaceId: WORKSPACE_ID,
+        now: new Date("2026-11-29T12:00:00.000Z"),
+        completedRuns: 4,
+      }),
+    ).toEqual({ allowed: true });
 
+    // Bare owner rename (`editsName: true, editsPrompt: false`) in chat or UI
+    // MUST NOT approve an unreviewed prompt or upgrade system/legacy authority.
+    expect(
+      resolveBotScheduleAuthority(
+        directOwnerTurn,
+        { editsName: true, editsPrompt: false },
+        { isUpdate: true, tainted: false },
+      )({ ...baseContext, existingAuthority: downgradedByTeammate }),
+    ).toBeUndefined();
+    expect(
+      resolveBotScheduleAuthority(
+        directOwnerTurn,
+        { editsName: true, editsPrompt: false },
+        { isUpdate: true, tainted: false },
+      )({ ...baseContext, existingAuthority: null }),
+    ).toBeUndefined();
+    expect(
+      resolveUiScheduleAuthority(OWNER_ID, undefined, {
+        editsPrompt: false,
+      })({ ...baseContext, existingAuthority: downgradedByTeammate }),
+    ).toBeUndefined();
+    expect(
+      resolveUiScheduleAuthority(OWNER_ID, undefined, {
+        editsPrompt: false,
+      })({ ...baseContext, existingAuthority: null }),
+    ).toBeUndefined();
+
+    // Only an explicit untainted direct owner prompt edit restores owner_writes,
+    // clears unapprovedInstructionEdit, stamps fresh issuedAt, and preserves maxRuns: 4!
+    const restorationTime = new Date("2026-11-29T15:00:00.000Z");
     const confirmedInChat = resolveBotScheduleAuthority(
       directOwnerTurn,
-      { editsInstructions: true },
-      { isUpdate: true, tainted: false },
+      { editsPrompt: true },
+      { isUpdate: true, tainted: false, now: restorationTime },
     )({ ...baseContext, existingAuthority: downgradedByTeammate });
     expect(confirmedInChat).toMatchObject({
       origin: "owner_chat",
       ownerUserId: OWNER_ID,
       scheduleId: OWN,
       scope: "owner_writes",
+      issuedAt: restorationTime.toISOString(),
+      stopRule: {
+        mode: "ends_after_runs",
+        scheduleId: OWN,
+        maxRuns: 4,
+      },
     });
+    expect(confirmedInChat?.unapprovedInstructionEdit).toBeUndefined();
 
     const confirmedInUi = resolveUiScheduleAuthority(OWNER_ID, undefined, {
-      editsInstructions: true,
+      editsPrompt: true,
+      now: restorationTime,
     })({ ...baseContext, existingAuthority: downgradedByTeammate });
     expect(confirmedInUi).toMatchObject({
       origin: "owner_ui",
       ownerUserId: OWNER_ID,
       scheduleId: OWN,
       scope: "owner_writes",
+      issuedAt: restorationTime.toISOString(),
+      stopRule: {
+        mode: "ends_after_runs",
+        scheduleId: OWN,
+        maxRuns: 4,
+      },
     });
+    expect(confirmedInUi?.unapprovedInstructionEdit).toBeUndefined();
   });
 });

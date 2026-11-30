@@ -474,26 +474,57 @@ describe("sendMessage", () => {
     ).rejects.toBeInstanceOf(taint.SokoBotTaintedActionError);
   });
 
-  it("propagates serialized watch taint refusal when web taint lands before registerWatch commits", async () => {
+  it("returns the committed message without creating a watch when web taint lands after posting", async () => {
     const scheduleAuthorized = authorized({ source: "SCHEDULE" });
+    // Case 1: taint lands between postToRecipient and registerWatch (registerWatch
+    // rejects with SokoBotTaintedActionError under the serialized lock).
     taint.isTaintBlocked.mockResolvedValue(false);
     watches.registerWatch.mockRejectedValueOnce(
       new taint.SokoBotTaintedActionError("wait_for"),
     );
-    await expect(
-      send(
-        {
-          to: "#Launch team",
-          message: "Roundup",
-          then: "spawn follow-up",
-        },
-        scheduleAuthorized,
-      ),
-    ).rejects.toThrow(/send_message cannot register a reply watch/);
+    const raceResult = await send(
+      {
+        to: "#Launch team",
+        message: "Roundup",
+        then: "spawn follow-up",
+      },
+      scheduleAuthorized,
+    );
+    expect(raceResult).toMatchObject({
+      messageId: "m-2",
+      roomId: "launch",
+      waiting: false,
+      note: expect.stringMatching(/Do not resend/i),
+    });
+    expect(runtime.postChat).toHaveBeenCalledTimes(1);
     expect(watches.registerWatch).toHaveBeenCalledWith(scheduleAuthorized, {
       kind: "chat_reply",
       id: "launch",
       then: "spawn follow-up",
     });
+
+    // Case 2: taint flips true right after postToRecipient before registerWatch runs.
+    runtime.postChat.mockClear();
+    watches.registerWatch.mockClear();
+    taint.isTaintBlocked
+      .mockResolvedValueOnce(false) // pre-send wait_for check
+      .mockResolvedValueOnce(false) // pre-send post_chat check
+      .mockResolvedValueOnce(true); // post-send wait_for check
+    const postCheckResult = await send(
+      {
+        to: "#Launch team",
+        message: "Roundup 2",
+        then: "spawn follow-up",
+      },
+      scheduleAuthorized,
+    );
+    expect(postCheckResult).toMatchObject({
+      messageId: "m-2",
+      roomId: "launch",
+      waiting: false,
+      note: expect.stringMatching(/Do not resend/i),
+    });
+    expect(runtime.postChat).toHaveBeenCalledTimes(1);
+    expect(watches.registerWatch).not.toHaveBeenCalled();
   });
 });

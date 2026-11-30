@@ -192,7 +192,7 @@ export async function dispatchSchedulesTools(
                     stopRule,
                     allowScheduledPosts,
                     capabilities: capabilityNames,
-                    editsInstructions: true,
+                    editsPrompt: true,
                   },
                   { isUpdate: false, tainted: turnTainted },
                 ),
@@ -239,9 +239,8 @@ export async function dispatchSchedulesTools(
                     stopRule,
                     allowScheduledPosts,
                     capabilities: capabilityNames,
-                    editsInstructions:
-                      scheduleInput.prompt !== undefined ||
-                      scheduleInput.name !== undefined,
+                    editsPrompt: scheduleInput.prompt !== undefined,
+                    editsName: scheduleInput.name !== undefined,
                   },
                   { isUpdate: true, tainted: turnTainted },
                 ),

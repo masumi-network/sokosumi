@@ -107,6 +107,12 @@ export interface StartSokoBotTurnInput {
     runId: string;
     attempt: number;
     leaseToken: string;
+    /**
+     * Exact stored `SokoBotScheduleRun.prompt` expected at reservation time.
+     * Omitted means `message`; explicit `null` matches a legacy pre-snapshot
+     * row whose stored prompt remained null during pending-run recovery.
+     */
+    expectedPrompt?: string | null;
   };
   adminScheduleReservation?:
     | {

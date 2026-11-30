@@ -375,6 +375,50 @@ describe("isOwnerAuthoredCustomSchedule", () => {
         }),
       ),
     ).toBe(false);
+    // Downgraded schedule after unapproved non-owner prompt/name edit fails closed
+    // even when origin/ownerUserId/stopRule remain intact.
+    expect(
+      isOwnerAuthoredCustomSchedule(
+        scheduleRow({
+          authority: ownerUiAuthority({
+            scope: "read_only",
+            socialMode: "none",
+            unapprovedInstructionEdit: true,
+          }),
+        }),
+      ),
+    ).toBe(false);
+    expect(
+      isOwnerAuthoredCustomSchedule(
+        scheduleRow({
+          authority: ownerUiAuthority({
+            unapprovedInstructionEdit: true,
+          }),
+        }),
+      ),
+    ).toBe(false);
+    // Authority issued AFTER an unstarted historical occurrence cannot retroactively
+    // authorize that older occurrence.
+    expect(
+      isOwnerAuthoredCustomSchedule(
+        scheduleRow({
+          authority: ownerUiAuthority({
+            issuedAt: "2026-11-29T12:00:00.000Z",
+          }),
+        }),
+        { occurrenceCreatedAt: new Date("2026-11-29T11:00:00.000Z") },
+      ),
+    ).toBe(false);
+    expect(
+      isOwnerAuthoredCustomSchedule(
+        scheduleRow({
+          authority: ownerUiAuthority({
+            issuedAt: "2026-11-29T12:00:00.000Z",
+          }),
+        }),
+        { occurrenceCreatedAt: new Date("2026-11-29T12:00:00.000Z") },
+      ),
+    ).toBe(true);
   });
 });
 
@@ -491,6 +535,106 @@ describe("resolveOwnerScheduleDestinationRoomIds", () => {
         DEFAULT_ROOMS,
       ),
     ).toEqual([EVERYONE_ROOM_ID]);
+    // Codex #2 + neon3 #4: source `in <channel>` before later `in`/`to`/`into`
+    // channel or group recipient, destination-first followed by source `in <channel>`,
+    // coordinated multi-destinations, bare room-content nouns, and clause-initial
+    // cadence adverbs (`Daily`/`Weekly`).
+    expect(
+      resolveOwnerScheduleDestinationRoomIds(
+        "Send the updates in #Finance every morning to the team in #Everyone.",
+        DEFAULT_ROOMS,
+      ),
+    ).toEqual([EVERYONE_ROOM_ID]);
+    expect(
+      resolveOwnerScheduleDestinationRoomIds(
+        "Post the updates in #Finance every morning in #Everyone.",
+        DEFAULT_ROOMS,
+      ),
+    ).toEqual([EVERYONE_ROOM_ID]);
+    expect(
+      resolveOwnerScheduleDestinationRoomIds(
+        "Share the thread in #Finance with the team in #Everyone.",
+        DEFAULT_ROOMS,
+      ),
+    ).toEqual([EVERYONE_ROOM_ID]);
+    expect(
+      resolveOwnerScheduleDestinationRoomIds(
+        "Send the updates in #Finance every morning, and post a digest to #Everyone.",
+        DEFAULT_ROOMS,
+      ),
+    ).toEqual([EVERYONE_ROOM_ID]);
+    expect(
+      resolveOwnerScheduleDestinationRoomIds(
+        "Summarize #Finance and report the items in #Finance to the board in #Everyone.",
+        DEFAULT_ROOMS,
+      ),
+    ).toEqual([EVERYONE_ROOM_ID]);
+    expect(
+      resolveOwnerScheduleDestinationRoomIds(
+        "Post updates from #Finance in #Everyone.",
+        DEFAULT_ROOMS,
+      ),
+    ).toEqual([EVERYONE_ROOM_ID]);
+    expect(
+      resolveOwnerScheduleDestinationRoomIds(
+        "Post a summary of #Finance activity in #Everyone.",
+        DEFAULT_ROOMS,
+      ),
+    ).toEqual([EVERYONE_ROOM_ID]);
+    expect(
+      resolveOwnerScheduleDestinationRoomIds(
+        "Post to #Everyone a summary of approvals in #Finance.",
+        DEFAULT_ROOMS,
+      ),
+    ).toEqual([EVERYONE_ROOM_ID]);
+    expect(
+      resolveOwnerScheduleDestinationRoomIds(
+        "Post in #Everyone what changed in #Finance.",
+        DEFAULT_ROOMS,
+      ),
+    ).toEqual([EVERYONE_ROOM_ID]);
+    expect(
+      resolveOwnerScheduleDestinationRoomIds(
+        "Post in #Everyone the updates in #Finance.",
+        DEFAULT_ROOMS,
+      ),
+    ).toEqual([EVERYONE_ROOM_ID]);
+    expect(
+      resolveOwnerScheduleDestinationRoomIds(
+        "Post a summary in #Everyone of messages in #Finance.",
+        DEFAULT_ROOMS,
+      ),
+    ).toEqual([EVERYONE_ROOM_ID]);
+    expect(
+      resolveOwnerScheduleDestinationRoomIds(
+        "Post to #Everyone and to #Engineering.",
+        DEFAULT_ROOMS,
+      ),
+    ).toEqual([EVERYONE_ROOM_ID, ENGINEERING_ROOM_ID].sort());
+    expect(
+      resolveOwnerScheduleDestinationRoomIds(
+        "Post in #Everyone and in #Engineering.",
+        DEFAULT_ROOMS,
+      ),
+    ).toEqual([EVERYONE_ROOM_ID, ENGINEERING_ROOM_ID].sort());
+    expect(
+      resolveOwnerScheduleDestinationRoomIds(
+        "Daily post the roundup to #Everyone.",
+        DEFAULT_ROOMS,
+      ),
+    ).toEqual([EVERYONE_ROOM_ID]);
+    expect(
+      resolveOwnerScheduleDestinationRoomIds(
+        "Weekly report the PR summary to #Everyone.",
+        DEFAULT_ROOMS,
+      ),
+    ).toEqual([EVERYONE_ROOM_ID]);
+    expect(
+      resolveOwnerScheduleDestinationRoomIds(
+        "Check the daily report in #Finance.",
+        DEFAULT_ROOMS,
+      ),
+    ).toEqual([]);
 
     // Explicit delivery headers (`Deliver to:` / `Post in:`) vs bare `Channel:` / `Room:`
     expect(
@@ -789,6 +933,43 @@ describe("resolvePinnedOwnerSchedulePolicy & evaluateOwnerScheduleWebTaint", () 
         unpinnedNoRunClient,
       ),
     ).toEqual({ blocked: false });
+
+    // Recorded negative budget decision (`budgetClass: "default"`, no
+    // `ownerSchedule`) MUST stay non-owner even if the live schedule was later
+    // restored by an owner edit.
+    expect(
+      await resolvePinnedOwnerSchedulePolicy({
+        schedule: scheduleRow(),
+        occurrencePrompt: "Post the summary to #Everyone.",
+        existingPolicy: null,
+        recordedBudgetClass: "default",
+        client,
+      }),
+    ).toBeNull();
+    expect(
+      await evaluateOwnerScheduleWebTaint(
+        scheduleTurn({ classification: { budgetClass: "default" } }),
+        "upload_file",
+        { filename: "chart.svg", content: "<svg/>" },
+        client,
+      ),
+    ).toEqual({ blocked: true });
+
+    // Pre-pin / unstarted historical run older than `authority.issuedAt` stays
+    // non-owner instead of retroactively inheriting later owner restoration.
+    expect(
+      await resolvePinnedOwnerSchedulePolicy({
+        schedule: scheduleRow({
+          authority: ownerUiAuthority({
+            issuedAt: "2026-11-29T12:00:00.000Z",
+          }),
+        }),
+        occurrencePrompt: "Post the summary to #Everyone.",
+        occurrenceCreatedAt: new Date("2026-11-29T10:00:00.000Z"),
+        existingPolicy: null,
+        client,
+      }),
+    ).toBeNull();
   });
 
   it("allows create-only upload_file and generate_image while refusing overwrite: true", async () => {

@@ -24,6 +24,7 @@ import {
   type OwnerSchedulePolicy,
   resolvePinnedOwnerSchedulePolicy,
   storedOwnerSchedulePolicy,
+  storedTurnBudgetClass,
 } from "@/lib/soko-bot/owner-schedule-taint";
 import {
   failedTurnRoute,
@@ -214,6 +215,8 @@ export async function scheduleRetryInput(
     ? await resolvePinnedOwnerSchedulePolicy({
         schedule: { ...run.schedule, sokoBot: { userId: bot.userId } },
         occurrencePrompt: savedOccurrencePrompt,
+        occurrenceCreatedAt: run.createdAt ?? run.scheduledFor,
+        recordedBudgetClass: storedTurnBudgetClass(run.turn?.classification),
         revoked,
         existingPolicy: storedOwnerSchedulePolicy(run.turn?.classification),
       })
@@ -399,6 +402,8 @@ export async function failedRetryInput(
             occurrencePrompt: failed.userMessage.trim()
               ? failed.userMessage
               : null,
+            occurrenceCreatedAt: failed.createdAt ?? null,
+            recordedBudgetClass: storedTurnBudgetClass(failed.classification),
             revoked: origin.scheduleAuthority.revoked,
             existingPolicy: storedOwnerSchedulePolicy(failed.classification),
           });

@@ -195,6 +195,19 @@ export const ownerAuthoritySchema = z
     limits: ownerAuthorityLimitsSchema.optional(),
     stopRule: ownerAuthorityStopRuleSchema,
     expiresAt: isoDateTimeSchema.optional(),
+    /**
+     * Timestamp when this owner authority was minted or restored by a direct
+     * owner prompt approval. Used to ensure historical occurrences created
+     * before an upgrade cannot retroactively inherit newer owner authority.
+     */
+    issuedAt: isoDateTimeSchema.optional(),
+    /**
+     * Set when a non-owner turn mutated a schedule's instructions (`prompt` or
+     * `name`): clamps execution to `read_only` / `none` and withdraws owner
+     * schedule delivery/budget grants while preserving any owner-set `stopRule`
+     * (such as `ends_after_runs`) until the owner explicitly approves `prompt`.
+     */
+    unapprovedInstructionEdit: z.literal(true).optional(),
   })
   .strict()
   .superRefine((value, ctx) => {
@@ -441,6 +454,8 @@ export interface NarrowOwnerAuthorityInput {
    */
   keepStopRule?: boolean;
   expiresAt?: string;
+  /** Marks a schedule authority as pending owner re-approval after a non-owner instruction edit. */
+  unapprovedInstructionEdit?: true;
 }
 
 /**
@@ -472,6 +487,11 @@ export function narrowOwnerAuthority(
   const stopRule: OwnerAuthorityStopRule = requested.keepStopRule
     ? parent.stopRule
     : { mode: "never" };
+  const unapprovedInstructionEdit =
+    requested.unapprovedInstructionEdit === true ||
+    parent.unapprovedInstructionEdit === true
+      ? true
+      : undefined;
 
   return ownerAuthoritySchema.parse({
     version: 1,
@@ -488,6 +508,8 @@ export function narrowOwnerAuthority(
     ...(limits ? { limits } : {}),
     stopRule,
     ...(expiresAt ? { expiresAt } : {}),
+    ...(parent.issuedAt ? { issuedAt: parent.issuedAt } : {}),
+    ...(unapprovedInstructionEdit ? { unapprovedInstructionEdit } : {}),
   });
 }
 

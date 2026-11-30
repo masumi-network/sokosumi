@@ -3365,6 +3365,65 @@ describe("SokoBotControlPlane lifecycle", () => {
           allowedRoomIds: [roomId],
         },
       });
+
+      // 4. Recorded negative decision (`budgetClass: "default"` without
+      //    `ownerSchedule`) on a failed turn MUST NOT be promoted after a later
+      //    owner edit (Codex #5).
+      const negativeFailedTurn = {
+        ...failedTurn,
+        classification: { budgetClass: "default" },
+      };
+      scheduleRunFindFirstMock.mockResolvedValue({
+        id: "run_neg_1",
+        scheduledFor: new Date("2026-11-29T18:00:00.000Z"),
+        createdAt: new Date("2026-11-29T18:00:00.000Z"),
+        prompt: negativeFailedTurn.userMessage,
+        schedule,
+        turn: negativeFailedTurn,
+      });
+      scheduleFindFirstMock.mockResolvedValue(schedule);
+      const negByRun = await scheduleRetryInput(
+        bot as never,
+        {
+          id: "run_neg_1",
+          scheduledFor: new Date("2026-11-29T18:00:00.000Z"),
+          createdAt: new Date("2026-11-29T18:00:00.000Z"),
+          prompt: negativeFailedTurn.userMessage,
+          schedule,
+          turn: negativeFailedTurn,
+        } as never,
+        null,
+      );
+      const negByFailed = await failedRetryInput(
+        bot as never,
+        negativeFailedTurn as never,
+        `admin-retry:${failedTurnId}:op-neg`,
+      );
+      expect(negByRun).not.toHaveProperty("ownerSchedule");
+      expect(negByFailed).not.toHaveProperty("ownerSchedule");
+
+      // 5. Unstarted historical run (`turn: null`) created BEFORE the live
+      //    schedule's `authority.issuedAt` stays non-owner (Codex #5).
+      const restoredLaterSchedule = {
+        ...schedule,
+        authority: {
+          ...authority,
+          issuedAt: "2026-11-29T12:00:00.000Z",
+        },
+      };
+      const olderUnstarted = await scheduleRetryInput(
+        bot as never,
+        {
+          id: "run_old_unstarted",
+          scheduledFor: new Date("2026-11-28T18:00:00.000Z"),
+          createdAt: new Date("2026-11-28T18:00:00.000Z"),
+          prompt: "Post today's roundup to #Everyone.",
+          schedule: restoredLaterSchedule,
+          turn: null,
+        } as never,
+        null,
+      );
+      expect(olderUnstarted).not.toHaveProperty("ownerSchedule");
     } finally {
       chatRoomFindManyMock.mockResolvedValue([]);
       workspaceFindUniqueMock.mockResolvedValue({ organizationId: "org_1" });
@@ -3857,6 +3916,58 @@ describe("SokoBotControlPlane lifecycle", () => {
     });
     expect(scheduleRunUpdateManyMock.mock.invocationCallOrder[0]).toBeLessThan(
       createSession.mock.invocationCallOrder[0] ?? 0,
+    );
+  });
+
+  it("matches prompt: null when scheduleReservation carries expectedPrompt: null for a legacy pending run", async () => {
+    botFindFirstMock.mockResolvedValue(adminBot());
+    botFindUniqueMock.mockResolvedValue(adminBot());
+    turnFindUniqueMock.mockResolvedValue(null);
+    turnFindFirstMock.mockResolvedValue(null);
+    turnCreateMock.mockResolvedValue({
+      id: "turn_legacy_null_prompt",
+      leaseToken: "turn_lease_legacy",
+    });
+    const createSession = vi
+      .fn<SokoBotRuntime["createSession"]>()
+      .mockResolvedValue({
+        sessionId: "session_legacy",
+        runtimeVersion: "eve-test",
+        acceptedAt: "2026-08-18T12:00:00.000Z",
+      });
+    const runtime = runtimeWithReset(vi.fn());
+    runtime.createSession = createSession;
+    const contextBuilder = {
+      build: vi.fn().mockResolvedValue(builtContext()),
+    } as ContextPacketBuilder;
+
+    await new SokoBotControlPlane(
+      runtime,
+      contextBuilder,
+      new JevTurnClassifier(),
+    ).startTurn({
+      network: "mainnet",
+      userId: "user_1",
+      workspaceId: "workspace_1",
+      clientTurnId: "schedule:schedule_1:2026-08-18T12:00:00.000Z",
+      message: "Live schedule prompt used for execution",
+      source: "SCHEDULE",
+      scheduleReservation: {
+        runId: "run_legacy_null",
+        attempt: 2,
+        leaseToken: "run_lease_legacy",
+        expectedPrompt: null,
+      },
+    });
+
+    expect(scheduleRunUpdateManyMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          id: "run_legacy_null",
+          prompt: null,
+        }),
+        data: { turnId: "turn_legacy_null_prompt" },
+      }),
     );
   });
 

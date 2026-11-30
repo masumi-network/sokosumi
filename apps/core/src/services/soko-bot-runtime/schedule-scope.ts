@@ -156,10 +156,12 @@ export function resolveBotScheduleAuthority(
     allowScheduledPosts?: boolean;
     /** Job-specific capabilities requested on create/update, when updating job scope. */
     capabilities?: readonly SokoBotCapability[];
-    /** True when this edit mutates `prompt` or `name`. */
-    editsInstructions?: boolean;
+    /** True when this edit explicitly supplies/approves `prompt`. */
+    editsPrompt?: boolean;
+    /** True when this edit mutates `name`. */
+    editsName?: boolean;
   },
-  options: { isUpdate: boolean; tainted?: boolean },
+  options: { isUpdate: boolean; tainted?: boolean; now?: Date },
 ): ResolveScheduleAuthority {
   return (context) => {
     if (options.tainted === true) {
@@ -177,22 +179,35 @@ export function resolveBotScheduleAuthority(
     const wantsAuthorityEdit =
       input.stopRule !== undefined || input.allowScheduledPosts !== undefined;
     const wantsCapabilitiesEdit = input.capabilities !== undefined;
-    const editsInstructions = input.editsInstructions === true;
+    const editsPrompt = input.editsPrompt === true;
+    const editsAnyInstruction = editsPrompt || input.editsName === true;
+    const existingIsUnapproved =
+      context.existingAuthority?.unapprovedInstructionEdit === true;
+    // Only explicit `prompt` approval (never a bare `name` rename!) may restore
+    // an unapproved/downgraded schedule or promote a system/legacy schedule to
+    // owner authority. Capability-only upgrades still work on system/null
+    // schedules that are NOT awaiting prompt approval.
+    const restoresOwnerOnPromptApproval =
+      editsPrompt &&
+      scheduleEdit !== undefined &&
+      (existingIsUnapproved ||
+        context.existingAuthority === null ||
+        context.existingAuthority.origin === "system");
     const upgradesSystemToOwner =
-      (wantsCapabilitiesEdit || editsInstructions) &&
+      wantsCapabilitiesEdit &&
       scheduleEdit !== undefined &&
       context.existingAuthority?.origin === "system";
     const initializesLegacyCapabilities =
-      (wantsCapabilitiesEdit ||
-        (editsInstructions && scheduleEdit !== undefined)) &&
-      context.existingAuthority === null;
+      wantsCapabilitiesEdit && context.existingAuthority === null;
     // Any prompt/name mutation outside a direct untainted top-level owner chat
     // turn (teammate on a personal bot, chat_reply watch wake, background run,
-    // EVENT turn, etc.) must not retain owner_ui/owner_chat authority; it falls
-    // through and downgrades the schedule to read-only system authority until
-    // the owner explicitly re-saves or confirms it.
+    // EVENT turn, etc.) must not retain owner delivery/write authority. Clamp
+    // scope to `read_only` / `none` and mark `unapprovedInstructionEdit: true`
+    // while preserving the owner's `stopRule` (e.g. `ends_after_runs`) so the
+    // scheduler continues enforcing the run limit until the owner explicitly
+    // approves the prompt.
     const downgradesNonOwnerInstructionEdit =
-      editsInstructions &&
+      editsAnyInstruction &&
       scheduleEdit === undefined &&
       context.existingAuthority !== null &&
       context.existingAuthority.origin !== "system";
@@ -200,6 +215,7 @@ export function resolveBotScheduleAuthority(
     if (options.isUpdate || context.existingAuthority !== null) {
       if (
         !wantsAuthorityEdit &&
+        !restoresOwnerOnPromptApproval &&
         !upgradesSystemToOwner &&
         !initializesLegacyCapabilities &&
         !downgradesNonOwnerInstructionEdit
@@ -211,8 +227,17 @@ export function resolveBotScheduleAuthority(
           "Only a direct top-level owner chat turn may change a schedule's stop rule or posting permission",
         );
       }
+      if (downgradesNonOwnerInstructionEdit && context.existingAuthority) {
+        return narrowOwnerAuthority(context.existingAuthority, {
+          scheduleId: context.scheduleId,
+          scope: "read_only",
+          socialMode: "none",
+          keepStopRule: true,
+          unapprovedInstructionEdit: true,
+        });
+      }
       if (
-        !downgradesNonOwnerInstructionEdit &&
+        !restoresOwnerOnPromptApproval &&
         context.existingAuthority !== null &&
         context.existingAuthority.origin !== "system"
       ) {
@@ -252,9 +277,22 @@ export function resolveBotScheduleAuthority(
 
     const askedByKind = resolveAskedByKind(authorized, context.sharedBot);
     const projectId = context.botProjectId ?? authorized.turn.botProjectId;
-    const forceSystem =
-      downgradesNonOwnerInstructionEdit ||
-      isWatchClientTurnId(authorized.turn.clientTurnId);
+    const forceSystem = isWatchClientTurnId(authorized.turn.clientTurnId);
+    const preservedStopRule =
+      input.stopRule ??
+      (restoresOwnerOnPromptApproval &&
+      context.existingAuthority &&
+      context.existingAuthority.stopRule.mode !== "never"
+        ? context.existingAuthority.stopRule
+        : undefined);
+    const preservedLimits =
+      restoresOwnerOnPromptApproval && context.existingAuthority?.limits
+        ? context.existingAuthority.limits
+        : undefined;
+    const preservedExpiresAt =
+      restoresOwnerOnPromptApproval && context.existingAuthority?.expiresAt
+        ? context.existingAuthority.expiresAt
+        : undefined;
     const parent = mintTurnOwnerAuthority({
       turn: {
         id: authorized.turn.id,
@@ -272,6 +310,8 @@ export function resolveBotScheduleAuthority(
       targetScope: projectId
         ? { kind: "project", projectId }
         : { kind: "workspace" },
+      ...(preservedLimits ? { limits: preservedLimits } : {}),
+      ...(preservedExpiresAt ? { expiresAt: preservedExpiresAt } : {}),
     });
 
     if (input.allowScheduledPosts === false && !scheduleEdit) {
@@ -280,13 +320,20 @@ export function resolveBotScheduleAuthority(
       );
     }
 
-    return attenuateForChildWork(parent, "schedule", {
+    const attenuated = attenuateForChildWork(parent, "schedule", {
       versionId: authorized.turn.versionId ?? context.botVersionId,
       scheduleId: context.scheduleId,
       scheduleEdit,
-      stopRule: input.stopRule,
+      stopRule: preservedStopRule,
       allowScheduledPosts: input.allowScheduledPosts,
     });
+    if (attenuated.origin === "owner_chat") {
+      return ownerAuthoritySchema.parse({
+        ...attenuated,
+        issuedAt: (options.now ?? new Date()).toISOString(),
+      });
+    }
+    return attenuated;
   };
 }
 
@@ -297,7 +344,7 @@ export function resolveBotScheduleAuthority(
 export function resolveUiScheduleAuthority(
   userId: string,
   stopRule?: OwnerAuthorityStopRuleInput,
-  options?: { editsInstructions?: boolean },
+  options?: { editsPrompt?: boolean; now?: Date },
 ): ResolveScheduleAuthority {
   return (context) => {
     const uiEdit: DirectOwnerScheduleEdit = {
@@ -307,14 +354,26 @@ export function resolveUiScheduleAuthority(
       workspaceId: context.workspaceId,
       allowWorkspaceMember: context.sharedBot,
     };
+    const existingIsUnapproved =
+      context.existingAuthority?.unapprovedInstructionEdit === true;
+    const restoresOnPromptApproval =
+      options?.editsPrompt === true &&
+      (existingIsUnapproved || context.existingAuthority?.origin === "system");
+    if (
+      context.existingAuthority === null &&
+      stopRule === undefined &&
+      options?.editsPrompt === false
+    ) {
+      return undefined;
+    }
     if (context.existingAuthority !== null) {
-      const upgradesSystemOnInstructionSave =
-        options?.editsInstructions === true &&
-        context.existingAuthority.origin === "system";
-      if (stopRule === undefined && !upgradesSystemOnInstructionSave) {
+      if (stopRule === undefined && !restoresOnPromptApproval) {
         return undefined;
       }
-      if (context.existingAuthority.origin !== "system") {
+      if (
+        !restoresOnPromptApproval &&
+        context.existingAuthority.origin !== "system"
+      ) {
         return bindScheduleStopRule(context.existingAuthority, {
           scheduleId: context.scheduleId,
           stopRule: stopRule!,
@@ -322,6 +381,21 @@ export function resolveUiScheduleAuthority(
         });
       }
     }
+    const preservedStopRule =
+      stopRule ??
+      (restoresOnPromptApproval &&
+      context.existingAuthority &&
+      context.existingAuthority.stopRule.mode !== "never"
+        ? context.existingAuthority.stopRule
+        : undefined);
+    const preservedLimits =
+      restoresOnPromptApproval && context.existingAuthority?.limits
+        ? context.existingAuthority.limits
+        : undefined;
+    const preservedExpiresAt =
+      restoresOnPromptApproval && context.existingAuthority?.expiresAt
+        ? context.existingAuthority.expiresAt
+        : undefined;
     const parent = mintUiOwnerAuthority({
       sokoBotId: context.sokoBotId,
       workspaceId: context.workspaceId,
@@ -329,12 +403,18 @@ export function resolveUiScheduleAuthority(
       targetScope: context.botProjectId
         ? { kind: "project", projectId: context.botProjectId }
         : { kind: "workspace" },
+      ...(preservedLimits ? { limits: preservedLimits } : {}),
+      ...(preservedExpiresAt ? { expiresAt: preservedExpiresAt } : {}),
     });
-    return attenuateForChildWork(parent, "schedule", {
+    const attenuated = attenuateForChildWork(parent, "schedule", {
       versionId: context.botVersionId,
       scheduleId: context.scheduleId,
       scheduleEdit: uiEdit,
-      stopRule,
+      stopRule: preservedStopRule,
+    });
+    return ownerAuthoritySchema.parse({
+      ...attenuated,
+      issuedAt: (options?.now ?? new Date()).toISOString(),
     });
   };
 }

@@ -1,5 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
 import type { Prisma } from "@sokosumi/database";
+import { sharedTable } from "@sokosumi/database/sql-tables";
 import {
   ACTION_LABELS,
   applyVersionCapabilities,
@@ -227,16 +228,31 @@ const APPEND_TRANSACTION_OPTIONS = { maxWait: 10_000, timeout: 30_000 };
  * Serializes a transaction with `RuntimeEventLog` appends (including
  * `WEB_TAINT_EVENT`) for `turnId` using the exact same transaction-scoped
  * PostgreSQL advisory lock.
+ *
+ * When `lockTurnRow` is true (default for `SERIALIZABLE` write guards), also
+ * takes `SELECT ... FOR UPDATE` on the parent `soko_bot_turn` row. Because
+ * `RuntimeEventLog.write` touches that same row when committing
+ * `WEB_TAINT_EVENT`, any `SERIALIZABLE` transaction whose MVCC snapshot
+ * predates a concurrent taint commit immediately raises `40001` (`P2034`) and
+ * retries under `serializableTransaction` with a fresh post-taint snapshot.
  */
 export async function lockTurnRuntimeEvents(
-  tx: Partial<Pick<Prisma.TransactionClient, "$executeRaw">>,
+  tx: Partial<Pick<Prisma.TransactionClient, "$executeRaw" | "$queryRaw">>,
   turnId: string,
+  options: { lockTurnRow?: boolean } = {},
 ): Promise<void> {
   if (typeof tx.$executeRaw !== "function") return;
   const key = `soko-bot-runtime-event:${turnId}`;
   await tx.$executeRaw`
     SELECT pg_advisory_xact_lock(hashtextextended(${key}::TEXT, 0))
   `;
+  if (options.lockTurnRow !== false && typeof tx.$queryRaw === "function") {
+    await tx.$queryRaw`
+      SELECT "id" FROM ${sharedTable("soko_bot_turn")}
+      WHERE "id" = ${turnId}::uuid
+      FOR UPDATE
+    `;
+  }
 }
 
 /**
@@ -286,7 +302,7 @@ export class RuntimeEventLog {
     shouldAppend?: (tx: Prisma.TransactionClient) => Promise<boolean>,
   ): Promise<boolean> {
     return prisma.$transaction(async (tx) => {
-      await lockTurnRuntimeEvents(tx, this.turnId);
+      await lockTurnRuntimeEvents(tx, this.turnId, { lockTurnRow: false });
       if (unless.length > 0) {
         const held = await tx.sokoBotRuntimeEvent.findFirst({
           where: { turnId: this.turnId, type: { in: [...unless] } },
@@ -312,6 +328,20 @@ export class RuntimeEventLog {
           occurredAt: new Date(event.meta.at),
         },
       });
+      if (
+        event.type === WEB_TAINT_EVENT &&
+        typeof tx.$executeRaw === "function"
+      ) {
+        // Bump the parent turn's row version under the same advisory lock so
+        // any concurrent SERIALIZABLE writer whose snapshot predates this taint
+        // commit hits 40001 on `lockTurnRuntimeEvents`'s `FOR UPDATE` and
+        // retries with a fresh snapshot that sees `WEB_TAINT_EVENT`.
+        await tx.$executeRaw`
+          UPDATE ${sharedTable("soko_bot_turn")}
+          SET "updatedAt" = "updatedAt"
+          WHERE "id" = ${this.turnId}::uuid
+        `;
+      }
       return true;
     }, APPEND_TRANSACTION_OPTIONS);
   }

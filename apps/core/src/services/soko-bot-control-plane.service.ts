@@ -955,13 +955,15 @@ export class SokoBotControlPlane {
   ): Promise<void> {
     const reservation = input.scheduleReservation;
     if (!reservation) return;
+    const expectedPrompt =
+      "expectedPrompt" in reservation ? reservation.expectedPrompt : message;
     const bound = await tx.sokoBotScheduleRun.updateMany({
       where: {
         id: reservation.runId,
         status: "CLAIMED",
         attempt: reservation.attempt,
         leaseToken: reservation.leaseToken,
-        prompt: message,
+        prompt: expectedPrompt,
         schedule: {
           sokoBotId,
           ...sokoBotScheduleActingUserWhere(input.userId),
@@ -4606,12 +4608,9 @@ export class SokoBotControlPlane {
     const resolveAuthority =
       rest.resolveAuthority ??
       (rest.userId !== null &&
-      (stopRule !== undefined ||
-        rest.prompt !== undefined ||
-        rest.name !== undefined)
+      (stopRule !== undefined || rest.prompt !== undefined)
         ? resolveUiScheduleAuthority(rest.userId, stopRule, {
-            editsInstructions:
-              rest.prompt !== undefined || rest.name !== undefined,
+            editsPrompt: rest.prompt !== undefined,
           })
         : undefined);
     return translateScheduleErrors(() =>

@@ -125,6 +125,7 @@ interface ClaimedOccurrence {
     id: string;
     attempt: number;
     scheduledFor: Date;
+    createdAt?: Date;
     prompt: string | null;
     turnId: string | null;
     leaseToken: string;
@@ -378,6 +379,7 @@ export class SokoBotSchedulesSyncService {
         id: run.id,
         attempt: pending.attempt + 1,
         scheduledFor: run.scheduledFor,
+        createdAt: run.createdAt,
         prompt: run.prompt,
         turnId: run.turnId,
         leaseToken,
@@ -519,6 +521,7 @@ export class SokoBotSchedulesSyncService {
         id: claimed.id,
         attempt: claimed.attempt,
         scheduledFor,
+        createdAt: claimed.createdAt,
         prompt: claimed.prompt,
         turnId: claimed.turnId,
         leaseToken,
@@ -744,6 +747,7 @@ export class SokoBotSchedulesSyncService {
               // Pin room permissions strictly from the saved occurrence prompt
               // (never live `schedule.prompt` if a historical row had none).
               occurrencePrompt: run.prompt,
+              occurrenceCreatedAt: run.createdAt ?? null,
               revoked: scheduleRevoked,
             })
           : null;
@@ -778,6 +782,9 @@ export class SokoBotSchedulesSyncService {
             runId: run.id,
             attempt: run.attempt,
             leaseToken: run.leaseToken,
+            ...(run.prompt === null && !schedule.systemKey
+              ? { expectedPrompt: null }
+              : {}),
           },
         });
         turnId = started.turnId;

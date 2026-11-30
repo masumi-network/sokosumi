@@ -498,7 +498,10 @@ describe("SokoBotSchedulesSyncService", () => {
     // Pending-run recovery must not copy the live edited prompt into the historical row.
     const updateCall = runUpdateManyMock.mock.calls[0]?.[0];
     expect(updateCall?.data).not.toHaveProperty("prompt");
-    // Room delivery is strictly withheld for the historical occurrence.
+    // Room delivery is strictly withheld for the historical occurrence, and
+    // scheduleReservation explicitly carries `expectedPrompt: null` so
+    // `bindScheduleReservation` matches the legacy null prompt row instead of
+    // throwing a lease-replaced error against the execution message.
     expect(startTurnMock).toHaveBeenCalledWith(
       expect.objectContaining({
         source: "SCHEDULE",
@@ -506,7 +509,47 @@ describe("SokoBotSchedulesSyncService", () => {
           scheduleId: dueSchedule.id,
           allowedRoomIds: [],
         },
+        scheduleReservation: expect.objectContaining({
+          runId: historicalRun.id,
+          expectedPrompt: null,
+        }),
       }),
+    );
+
+    // A historical pending run created BEFORE a later owner restoration's
+    // `authority.issuedAt` stays non-owner (omits `ownerSchedule`).
+    startTurnMock.mockClear();
+    const olderThanAuthority = expiredClaimedRun({
+      prompt: "Post roundup to #Finance.",
+      turnId: null,
+      createdAt: new Date("2026-11-28T10:00:00.000Z"),
+      schedule: {
+        ...dueSchedule,
+        prompt: "Post roundup to #Finance.",
+        authority: {
+          version: 1,
+          grantId: "grant-owner-ui",
+          origin: "owner_ui",
+          sokoBotId: dueSchedule.sokoBotId,
+          workspaceId: dueSchedule.workspaceId,
+          ownerUserId: dueSchedule.requestedByUserId,
+          rootTurnId: null,
+          scheduleId: dueSchedule.id,
+          targetScope: { kind: "workspace" },
+          scope: "owner_writes",
+          socialMode: "draft_only",
+          stopRule: { mode: "never" },
+          issuedAt: "2026-11-29T10:00:00.000Z",
+        },
+      },
+    });
+    runFindFirstMock.mockResolvedValue(olderThanAuthority);
+    await new SokoBotSchedulesSyncService().syncDueSchedules({
+      shouldContinue: continueFor(1),
+    });
+    expect(startTurnMock).toHaveBeenCalledTimes(1);
+    expect(startTurnMock.mock.calls[0]?.[0]).not.toHaveProperty(
+      "ownerSchedule",
     );
   });
 
