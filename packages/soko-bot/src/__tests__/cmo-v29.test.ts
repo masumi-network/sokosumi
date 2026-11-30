@@ -46,7 +46,7 @@ describe("cmo-v29", () => {
     expect(cmoV29.skillsOnDemand).toBe(true);
     expect(cmoV29.deferredTools).toBe(true);
     expect(cmoV29.parallelReads).toBe(true);
-    expect(cmoV29.autoResultCards).toBe(true);
+    expect(cmoV29.autoResultCards).toBeUndefined();
     expect(cmoV29.completionDecider).toBe(true);
     expect(cmoV29.skills).toEqual([
       ...cmoV26.skills,

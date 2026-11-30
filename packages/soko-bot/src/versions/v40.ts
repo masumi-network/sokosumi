@@ -16,7 +16,7 @@ export const v40: SokoBotVersion = {
   summary:
     "v39 upgraded to GPT-6.2 Sol for direct owner chat, with deferred tool loading, parallel independent reads, automatic result cards from committed writes, and a completion check before replying.",
   releaseNote:
-    "Direct chats now run on a stronger model with faster parallel lookups, leaner tool loading, and automatic result cards for items I create or update.",
+    "I now run direct chats on a stronger model, handle independent lookups in parallel, load only the tools each request needs, and attach result cards automatically for items I create or update.",
   strongModel: "openai/gpt-6.2-sol",
   strongOwnerChat: true,
   deferredTools: true,
