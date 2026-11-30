@@ -1881,6 +1881,7 @@ model Job {
 
   events             JobEvent[]
   sokoBotDelegations SokoBotDelegation[]
+  delegationJobs     SokoBotDelegationJob[]
   sokoBotSchedules   SokoBotSchedule[]
 
   purchase JobPurchase?
@@ -3304,10 +3305,29 @@ model SokoBotDelegation {
   /// created before OwnerAuthority persistence.
   authority      Json?
 
+  jobLink SokoBotDelegationJob?
+
+  @@unique([id, network], map: "soko_bot_delegation_id_network_key")
   @@unique([turnId, toolCallId])
   @@index([taskId])
   @@index([jobId])
   @@map("soko_bot_delegation")
+}
+
+/// A delegation's Job link sits in the Network its tag names. The SQL-only CHECK
+/// `soko_bot_delegation_job_network_check` fixes network to the physical table's
+/// Network ('mainnet', or 'preprod' in Preprod). A writer must supply the tag.
+model SokoBotDelegationJob {
+  delegationId String            @db.Uuid
+  network      String
+  delegation   SokoBotDelegation @relation(fields: [delegationId, network], references: [id, network], onDelete: Cascade, onUpdate: NoAction)
+
+  jobId String
+  job   Job    @relation(fields: [jobId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+
+  @@id([delegationId, network])
+  @@index([jobId])
+  @@map("soko_bot_delegation_job")
 }
 
 /// Durable spend reservation and settlement ledger keyed by OwnerAuthority
