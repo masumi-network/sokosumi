@@ -53,7 +53,7 @@ BEGIN
       refusals := 0;
     EXCEPTION WHEN lock_not_available OR deadlock_detected THEN
       refusals := refusals + 1;
-      IF refusals > max_refusals THEN RAISE; END IF;
+      IF refusals >= max_refusals THEN RAISE; END IF;
     END;
     COMMIT;
     IF refusals > 0 THEN PERFORM pg_sleep(0.2); END IF;
@@ -87,11 +87,11 @@ BEGIN
     EXCEPTION
       WHEN lock_not_available OR deadlock_detected THEN
         refusals := refusals + 1;
-        IF refusals > max_refusals THEN RAISE; END IF;
+        IF refusals >= max_refusals THEN RAISE; END IF;
       WHEN foreign_key_violation THEN
         GET STACKED DIAGNOSTICS refused_constraint = CONSTRAINT_NAME;
         refusals := refusals + 1;
-        IF refusals > max_refusals OR refused_constraint NOT IN
+        IF refusals >= max_refusals OR refused_constraint NOT IN
           ('task_event_charge_transactionId_fkey', 'task_event_charge_taskEventId_network_fkey') THEN RAISE; END IF;
     END;
     COMMIT;
