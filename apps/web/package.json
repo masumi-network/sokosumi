@@ -22,6 +22,7 @@
     "messages:parity": "node ./scripts/check-message-key-parity.mjs",
     "messages:parity:write": "node ./scripts/check-message-key-parity.mjs --write",
     "test": "pnpm messages:parity && vitest run",
+    "test:quick": "pnpm messages:parity && vitest run --since-last-run",
     "test:ci": "pnpm messages:parity && vitest run",
     "test:watch": "vitest",
     "e2e": "node --test --test-concurrency=1 \"e2e/*.test.ts\"",

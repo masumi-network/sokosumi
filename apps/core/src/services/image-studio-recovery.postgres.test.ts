@@ -107,12 +107,14 @@ let prisma: typeof import("@/lib/db/prisma").default;
 /** The charge's Network, created by name as the entry points do. */
 let scope: MainnetScope;
 let failImageJob: Recovery["failImageJob"];
+let createDrawnSvgJob: Recovery["createDrawnSvgJob"];
 let reconcileJob: Recovery["reconcileJob"];
 let reconcileProjectJobs: Recovery["reconcileProjectJobs"];
 let reconcileStaleJobs: Recovery["reconcileStaleJobs"];
 let settleWithMedia: Recovery["settleWithMedia"];
 let getAsset: Assets["getAsset"];
 let openAssetStream: Assets["openAssetStream"];
+let sweepStalledSubmissions: Recovery["sweepStalledSubmissions"];
 let userId: string;
 let workspaceId: string;
 let projectId: string;
@@ -126,10 +128,12 @@ beforeAll(async () => {
   scope = createNetworkScope("mainnet");
   ({
     failImageJob,
+    createDrawnSvgJob,
     reconcileJob,
     reconcileProjectJobs,
     reconcileStaleJobs,
     settleWithMedia,
+    sweepStalledSubmissions,
   } = await import("@/services/image-studio-jobs.service"));
   ({ getAsset, openAssetStream } = await import(
     "@/services/image-studio-assets.service"
@@ -191,6 +195,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   accessMock.mockResolvedValue({ projectId, workspaceId, userId });
   ensureStudioAssetDriveFileMock.mockResolvedValue({ id: "restored" });
+  publishStudioAssetToFilesMock.mockResolvedValue(undefined);
   downloadMediaMock.mockResolvedValue({
     bytes: pngBytes(1024, 1024),
     contentType: "image/png",
@@ -325,6 +330,81 @@ describe.skipIf(!enabled)(
     );
   },
 );
+describe.skipIf(!enabled)("drawing delivery and stale recovery", () => {
+  it.each(["sweeper", "delivery"])(
+    "charges only when %s wins the job",
+    async (winner) => {
+      const amount = convertCreditsToCents(1);
+      const grant = await scope.networkDb.transaction.create({
+        data: { userId, amount },
+      });
+      await scope.networkDb.creditBucket.create({
+        data: { userId, amount, sourceTransactionId: grant.id },
+      });
+      const debits = () =>
+        scope.networkDb.transaction.count({
+          where: { userId, amount: -amount },
+        });
+      const before = await debits();
+      accessMock.mockResolvedValue({
+        projectId,
+        workspaceId,
+        userId,
+        organizationId: null,
+      });
+      const input = {
+        scope,
+        projectId,
+        workspaceId,
+        userId,
+        aspectRatio: "1:1",
+        prompt: "Square",
+        svg: '<svg width="2" height="2"></svg>',
+        idempotencyKey: randomUUID(),
+      };
+      const uploading = Promise.withResolvers<void>();
+      const resume = Promise.withResolvers<void>();
+      putMock.mockImplementationOnce(async (pathname: string) => {
+        uploading.resolve();
+        await resume.promise;
+        return { pathname };
+      });
+      const render = createDrawnSvgJob(input);
+      try {
+        await Promise.race([
+          uploading.promise,
+          render.then(() => {
+            throw new Error("Drawing ended before upload");
+          }),
+        ]);
+        const replay = await createDrawnSvgJob(input);
+        expect(replay.status).toBe("RUNNING");
+        await prisma.projectImageJob.update({
+          where: { id: replay.id },
+          data: { createdAt: new Date(Date.now() - 600_000) },
+        });
+        if (winner === "sweeper") await sweepStalledSubmissions();
+      } finally {
+        resume.resolve();
+      }
+      const drawn = await render;
+      if (winner === "delivery") await sweepStalledSubmissions();
+      const final = await prisma.projectImageJob.findUniqueOrThrow({
+        where: { id: drawn.id },
+        include: { asset: true },
+      });
+      if (winner === "delivery") {
+        expect(final.status).toBe("SUCCEEDED");
+        expect(final.asset?.contentType).toBe("image/png");
+        expect(await debits()).toBe(before + 1);
+      } else {
+        expect(final.failureReason).toBe("invalid_vector_image");
+        expect(final.asset).toBeNull();
+        expect(await debits()).toBe(before);
+      }
+    },
+  );
+});
 
 describe.skipIf(!enabled)("Talking video history", () => {
   it("reads older project videos across a timestamp tie without repeating a page", async () => {

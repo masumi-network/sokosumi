@@ -363,20 +363,22 @@ export function countedLabel(label: string, count: number): string {
 }
 
 export function collapseActionLines(
-  lines: { head: string; target: string }[],
+  lines: { head: string; target: string; key?: string }[],
 ): string[] {
-  const groups = new Map<string, string[]>();
-  for (const { head, target } of lines) {
-    const targets = groups.get(head) ?? [];
-    if (!targets.includes(target)) targets.push(target);
+  const groups = new Map<string, Map<string, string>>();
+  for (const { head, target, key } of lines) {
+    const targets = groups.get(head) ?? new Map<string, string>();
+    const dedupeKey = key ?? target;
+    if (!targets.has(dedupeKey)) targets.set(dedupeKey, target);
     groups.set(head, targets);
   }
   return [...groups].map(([head, targets]) => {
-    if (targets.length === 1)
-      return `${[head, targets[0]].filter(Boolean).join(" ")}.`;
-    const named = targets.filter(Boolean);
-    const label = countedLabel(head, targets.length);
-    return named.length && targets.length <= MAX_NAMED_TARGETS
+    const values = [...targets.values()];
+    if (values.length === 1)
+      return `${[head, values[0]].filter(Boolean).join(" ")}.`;
+    const named = values.filter(Boolean);
+    const label = countedLabel(head, values.length);
+    return named.length && values.length <= MAX_NAMED_TARGETS
       ? `${label}: ${named.join(", ")}.`
       : `${label}.`;
   });
