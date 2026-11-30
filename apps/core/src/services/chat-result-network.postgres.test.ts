@@ -1205,6 +1205,16 @@ describe.runIf(Boolean(privateDatabase))(
                 expect(run.outcome.status, `${cell} ${mount}`).toBe(
                   granted ? 200 : refused ? 403 : 404,
                 );
+                if (refused) {
+                  // Only the Organization and Workspace middleware's reads:
+                  // the refusal comes before any turn or card lookup.
+                  expect([...run.tables].sort(), `${cell} ${mount}`).toEqual([
+                    "shared.member",
+                    "shared.organization",
+                    "shared.workspace",
+                  ]);
+                  continue;
+                }
                 if (granted)
                   expect(
                     JSON.parse(run.outcome.body).data.map(
