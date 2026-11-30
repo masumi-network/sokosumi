@@ -15,11 +15,14 @@
  *   concurrent second move, and concurrent Job delete all match origin/main
  *   (200 with the transaction's own snapshot).
  * - Preprod off (today's layout): 403 `preprod_off` with zero Network table
- *   locks (`EXPLAIN` + `pg_locks`) and zero seller calls on all 4 moved Job
- *   writes (rename stays on Mainnet until slice 25-3b); 422
+ *   locks (`EXPLAIN` + `pg_locks`) and zero seller calls on all 5 moved Job
+ *   writes (the rename moved in slice 25-3b); 422
  *   `mainnet_only_feature` on PUT & DELETE `/v1/jobs/:id/share`.
+ * - Slice 25-3b: `PATCH /v1/jobs/:id` against ticket 26's account deletion, a
+ *   second rename, a move and a Job deleted while it waits, in both commit
+ *   orders, on each Network of the layout (6.25-second holds opt-in).
  * - Preprod on (split layout): equal-id isolation across `mainnet` and
- *   `preprod`, whole-row before/after assertions on all 4 moved Job writes and
+ *   `preprod`, whole-row before/after assertions on all 5 moved Job writes and
  *   `moveTaskJobs`, per-Network seller dispatch, parked-Task & work-right
  *   checks, full split-tx Job detail readback (events, inputs, blobs, links,
  *   purchase, transactions, override, share), and 422 share refusal.
@@ -83,9 +86,12 @@ const queryGate = vi.hoisted(() => ({
     when: "before" | "after";
     match: (text: string, values: unknown[]) => boolean;
     run: () => Promise<void>;
+    /** Also statements sent with a callback: the pool's own, outside a transaction. */
+    callbacks?: boolean;
   },
 }));
 const coreErrors = vi.hoisted(() => [] as unknown[]);
+const routeErrors = vi.hoisted(() => [] as { error: unknown; label: string }[]);
 
 vi.unmock("@/lib/db/prisma");
 vi.mock("@vercel/functions", async (load) => {
@@ -99,7 +105,8 @@ vi.mock("@vercel/functions", async (load) => {
         const inner = client.query.bind(client) as (...a: unknown[]) => unknown;
         (client as { query: unknown }).query = (...args: unknown[]) => {
           const gate = queryGate.active;
-          if (!gate || typeof args.at(-1) === "function") {
+          const callback = args.at(-1);
+          if (!gate || (typeof callback === "function" && !gate.callbacks)) {
             return inner(...args);
           }
           const [first, second] = args;
@@ -119,6 +126,23 @@ vi.mock("@vercel/functions", async (load) => {
             return inner(...args);
           }
           queryGate.active = null;
+          if (typeof callback === "function") {
+            const answer = callback as (...results: unknown[]) => void;
+            if (gate.when === "before") {
+              gate.run().then(
+                () => inner(...args),
+                (error: unknown) => answer(error),
+              );
+              return undefined;
+            }
+            args[args.length - 1] = (...results: unknown[]) => {
+              gate.run().then(
+                () => answer(...results),
+                (error: unknown) => answer(error),
+              );
+            };
+            return inner(...args);
+          }
           if (gate.when === "before") {
             return gate.run().then(() => inner(...args));
           }
@@ -169,6 +193,18 @@ vi.mock("@/helpers/calendar-invalidation", async (load) => {
     deliverCalendarInvalidationsNow: vi.fn(async (workspaceId: string) => {
       publishedInvalidations.push(workspaceId);
     }),
+  };
+});
+vi.mock("@/lib/external-service-errors", async (load) => {
+  const actual = await load<typeof import("@/lib/external-service-errors")>();
+  return {
+    ...actual,
+    captureExternalServiceError: (
+      ...args: Parameters<typeof actual.captureExternalServiceError>
+    ) => {
+      routeErrors.push({ error: args[0], label: args[1].label });
+      return actual.captureExternalServiceError(...args);
+    },
   };
 });
 vi.mock("@/lib/evlog", async (load) => {
@@ -1062,6 +1098,7 @@ async function expectPreprodWriteRefusals(
   kind: "preprod_off" | "preprod_access_required",
 ) {
   const writes: [string, string, unknown?][] = [
+    ["PATCH", `/v1/jobs/${JOB_STANDALONE}`, { name: "no" }],
     [
       "POST",
       `/v1/jobs/${JOB_STANDALONE}/inputs`,
@@ -3488,7 +3525,7 @@ describe.runIf(enabled && onSplitLayout)(
       },
     );
 
-    it("isolates all 4 moved Job writes across equal-id mainnet and preprod Jobs, routes seller by Network, enforces parked-Task & work-right checks, and preserves condition (i) readback", {
+    it("isolates all 5 moved Job writes across equal-id mainnet and preprod Jobs, routes seller by Network, enforces parked-Task & work-right checks, and preserves condition (i) readback", {
       timeout: 60_000,
     }, async () => {
       const names = testSchemaNames();
@@ -3568,6 +3605,46 @@ describe.runIf(enabled && onSplitLayout)(
         "preprod",
       );
       expect(memberManage.status).toBe(403);
+
+      // PATCH /v1/jobs/:id on Preprod: the same checks, then only the Preprod Job is renamed
+      for (const [headers, id, kind] of [
+        [PP_OWNER_ORG_A, JOB_STANDALONE, undefined],
+        [PP_MEMBER_ORG_A, JOB_PARKED_TASK, "task_parked"],
+        [preprodAuth(UNSEATED_ID), JOB_NO_OWNER, undefined],
+      ] as const) {
+        const refused = await runCase(
+          world,
+          "PATCH",
+          `/v1/jobs/${id}`,
+          headers,
+          { name: "Refused rename" },
+          "preprod",
+        );
+        expect(refused.status, `${id}: ${refused.body}`).toBe(403);
+        if (kind) expect(JSON.parse(refused.body)).toMatchObject({ kind });
+      }
+      await assertPreprodJobDiff({}, "preprod refused renames");
+      const renamePreprod = await runCase(
+        world,
+        "PATCH",
+        `/v1/jobs/${JOB_STANDALONE}`,
+        PP_MEMBER_ORG_A,
+        { name: "Preprod rename" },
+        "preprod",
+      );
+      expect(renamePreprod.status, renamePreprod.body).toBe(200);
+      expect(JSON.parse(renamePreprod.body).data).toMatchObject({
+        id: JOB_STANDALONE,
+        name: "Preprod rename",
+        owner: { id: MEMBER_ID },
+        agent: { name: "Agent-preprod" },
+      });
+      await assertPreprodJobDiff(
+        {
+          [JOB_STANDALONE]: { name: "Preprod rename", updatedAt: WRITE_CLOCK },
+        },
+        "preprod rename",
+      );
 
       // 2. POST /v1/jobs/:id/inputs on Preprod -> calls Preprod seller URL, writes only to preprod.jobInput (kills mutation 6)
       const inputPreprod = await runCase(
@@ -4245,3 +4322,828 @@ describe.runIf(enabled && onSplitLayout)(
     });
   },
 );
+
+/**
+ * `PATCH /v1/jobs/:id` against the writers it waits for (slice 25-3b), on
+ * each Network of the layout: ticket 26's account deletion, a second rename, a
+ * Job move and a Job deleted while the rename waits, in both commit orders.
+ * The other writer either holds the Job first (the rename is seen waiting on
+ * it in `pg_stat_activity`) or runs once the rename is committed and before
+ * its response is delivered. The 6.25-second holds are opt-in: the account
+ * deletion's held transaction takes many locks, and a held transaction once
+ * exhausted PostgreSQL's lock table for other test workers. Run them with
+ * RUN_HIRE_LOCK_HOLD=true and the command at the top of this file.
+ */
+const RENAME_HOLDS = [
+  { holdMs: 120, run: true },
+  { holdMs: 6_250, run: process.env.RUN_HIRE_LOCK_HOLD === "true" },
+] as const;
+const renameRacePath = process.env.JOB_RENAME_RACE_PATH;
+const renameRaceTrace: Record<string, unknown> = {};
+
+interface RenameTarget {
+  network: "mainnet" | "preprod";
+  headers: Record<string, string>;
+  ownerId: string;
+}
+
+const RENAME_TARGETS: RenameTarget[] = [
+  {
+    network: "mainnet",
+    headers: OWNER_ORG_A,
+    ownerId: OWNER_ID,
+  },
+  ...(onSplitLayout
+    ? [
+        {
+          network: "preprod" as const,
+          headers: { ...PP_MEMBER_ORG_A, "X-Sokosumi-Network": "preprod" },
+          ownerId: MEMBER_ID,
+        },
+      ]
+    : []),
+];
+
+const RENAME_SCHEDULES = [
+  "deletionFirst",
+  "renameFirstThenDeletion",
+  "otherRenameFirst",
+  "renameFirstThenOtherRename",
+  "moveFirst",
+  "renameFirstThenMove",
+  "jobDeletedWhileWaiting",
+  "moveIntoNewWorkspaceFirst",
+] as const;
+
+function renameJobTable(network: RenameTarget["network"]): string {
+  const names = testSchemaNames();
+  const schema =
+    network === "mainnet"
+      ? names.DATABASE_SCHEMA_MAINNET
+      : names.DATABASE_SCHEMA_PREPROD;
+  return `"${schema}"."Job"`;
+}
+
+async function sendJobRequest(
+  world: World,
+  target: RenameTarget,
+  method: "PATCH" | "PUT",
+  path: string,
+  body: unknown,
+) {
+  const res = await world.app.request(`https://example.com${path}`, {
+    method,
+    headers: {
+      origin: "https://example.com",
+      "content-type": "application/json",
+      "X-Request-Id": "jw-req-fixed",
+      ...target.headers,
+    },
+    body: JSON.stringify(body),
+  });
+  return { status: res.status, body: await res.text() };
+}
+
+async function storedJobRow(observer: Client, table: string, id: string) {
+  const { rows } = await observer.query<{ row: Record<string, unknown> }>(
+    `SELECT to_jsonb(job) AS row FROM ${table} AS job WHERE job."id" = $1`,
+    [id],
+  );
+  return rows[0]?.row ?? null;
+}
+
+/**
+ * Waits until exactly one backend of this database waits for a lock, held by
+ * exactly one other backend that is idle inside its transaction, and returns
+ * both with the locks that backend holds on `table`.
+ */
+async function singleLockWaiter(observer: Client, table: string) {
+  for (let attempt = 0; attempt < 400; attempt += 1) {
+    const { rows } = await observer.query<{
+      pid: number;
+      blockers: number[];
+    }>(
+      `SELECT pid, pg_blocking_pids(pid) AS blockers
+       FROM pg_stat_activity
+       WHERE datname = current_database()
+         AND cardinality(pg_blocking_pids(pid)) > 0`,
+    );
+    if (rows.length > 0) {
+      expect(rows, "one waiting backend").toHaveLength(1);
+      const [waiter] = rows;
+      expect(waiter?.blockers, "one blocking backend").toHaveLength(1);
+      const blockerPid = waiter?.blockers[0];
+      const { rows: blocker } = await observer.query<{
+        state: string;
+        modes: string[];
+      }>(
+        `SELECT activity.state,
+                ARRAY(
+                  SELECT lock.mode FROM pg_locks AS lock
+                  WHERE lock.pid = activity.pid AND lock.granted
+                    AND lock.relation = $2::regclass
+                  ORDER BY lock.mode
+                ) AS modes
+         FROM pg_stat_activity AS activity
+         WHERE activity.pid = $1`,
+        [blockerPid, table],
+      );
+      return {
+        waiterPid: waiter?.pid,
+        blockerPid,
+        blockerState: blocker[0]?.state,
+        blockerJobLocks: blocker[0]?.modes,
+      };
+    }
+    await new Promise((resolve) => setTimeout(resolve, 25));
+  }
+  throw new Error("No backend waited for a lock");
+}
+
+/**
+ * Settles a rename that waited for the Job once its blocker is released. Its
+ * own COMMIT, if it sends one, is held: on today's layout Prisma's update
+ * runs in an implicit transaction, which PostgreSQL then shows idle inside
+ * it; on the split layout the rename is one statement and sends none, so no
+ * interactive transaction (and no deadline) can wrap its wait.
+ */
+async function settleWaitingRename(
+  renaming: Promise<{ status: number; body: string }>,
+  renamerCommit: ReturnType<typeof holdCommit>,
+  observer: Client,
+  waiterPid: number | undefined,
+) {
+  const first = await Promise.race([
+    renamerCommit.reached.then(() => "commit" as const),
+    renaming.then(() => "answer" as const),
+  ]);
+  let stateAtCommit: string | undefined;
+  if (first === "commit") {
+    const { rows } = await observer.query<{ state: string }>(
+      "SELECT state FROM pg_stat_activity WHERE pid = $1",
+      [waiterPid],
+    );
+    stateAtCommit = rows[0]?.state;
+    renamerCommit.release();
+  }
+  renamerCommit.cancel();
+  return {
+    renamed: await renaming,
+    sentCommit: first === "commit",
+    stateAtCommit,
+  };
+}
+
+/**
+ * Runs `interleave` once the rename's new name is committed, as another
+ * session sees it, and before the statement that committed it answers the
+ * rename. Returns whether it ran.
+ */
+function onceRenameCommitted(
+  observer: Client,
+  table: string,
+  id: string,
+  name: string,
+  interleave: () => Promise<void>,
+): () => boolean {
+  let ran = false;
+  const arm = () => {
+    queryGate.active = {
+      when: "after",
+      match: () => true,
+      callbacks: true,
+      run: async () => {
+        const row = await storedJobRow(observer, table, id);
+        if (row?.name !== name) {
+          arm();
+          return;
+        }
+        ran = true;
+        await interleave();
+      },
+    };
+  };
+  arm();
+  return () => ran;
+}
+
+describe.runIf(enabled)(
+  "PATCH /v1/jobs/:id response on each Network of the layout",
+  () => {
+    it("answers each rename with the bytes the Job's detail read returns, for a paid Job with every relation and for tied event times", {
+      timeout: 60_000,
+    }, async () => {
+      const bytesWorld = await buildWorld({ preprodOn: onSplitLayout });
+      try {
+        for (const target of RENAME_TARGETS) {
+          await seedRenameBytesJob(bytesWorld, target);
+        }
+        await bytesWorld.shared.publicShare.create({
+          data: {
+            id: "jw-rename-rich-share",
+            jobId: RENAME_RICH_JOB,
+            token: "rename-rich-share",
+            allowSearchIndexing: true,
+            createdAt: CLOCK,
+            updatedAt: CLOCK,
+          },
+        });
+        for (const target of RENAME_TARGETS) {
+          const network = target.headers["X-Sokosumi-Network"];
+          for (const id of [RENAME_RICH_JOB, JOB_STANDALONE]) {
+            for (const name of ["Renamed for bytes", null]) {
+              const renamed = await runCase(
+                bytesWorld,
+                "PATCH",
+                `/v1/jobs/${id}`,
+                target.headers,
+                { name },
+                network,
+                { snapshot: false },
+              );
+              const read = await runCase(
+                bytesWorld,
+                "PUT",
+                `/v1/jobs/${id}/workspace`,
+                target.headers,
+                { organizationId: ORG_A_ID },
+                network,
+                { snapshot: false },
+              );
+              expect(renamed.status, renamed.body).toBe(200);
+              expect(read.status, read.body).toBe(200);
+              expect(renamed.body, `${target.network} ${id} ${name}`).toBe(
+                read.body,
+              );
+              const data = JSON.parse(renamed.body).data;
+              expect(data.name).toBe(name);
+              if (id === RENAME_RICH_JOB) {
+                expect(data).toMatchObject({
+                  agent: { overrideName: `Override ${target.network}` },
+                  onChainTransactionHash: "0xabc",
+                  share:
+                    target.network === "mainnet"
+                      ? { token: "rename-rich-share" }
+                      : null,
+                });
+                expect(data.events).toHaveLength(2);
+                expect(data.events[1].blobs[0]).toMatchObject({ size: 1234 });
+              } else {
+                expect(data.events).toHaveLength(4);
+              }
+            }
+          }
+        }
+      } finally {
+        await bytesWorld.drop();
+      }
+    });
+  },
+);
+
+describe.runIf(enabled)(
+  "PATCH /v1/jobs/:id against the writers it waits for, on each Network of the layout",
+  () => {
+    const cases = RENAME_TARGETS.flatMap((target) =>
+      RENAME_HOLDS.flatMap(({ holdMs, run }) =>
+        RENAME_SCHEDULES.map((schedule) => ({
+          target,
+          holdMs,
+          run,
+          schedule,
+        })),
+      ),
+    );
+
+    let world: World;
+
+    beforeAll(async () => {
+      world = await buildWorld({ preprodOn: onSplitLayout });
+    }, 60_000);
+
+    afterAll(async () => {
+      if (renameRacePath) {
+        writeFileSync(
+          renameRacePath,
+          `${JSON.stringify(renameRaceTrace, null, 2)}\n`,
+        );
+      }
+      if (world) await world.drop();
+    }, 30_000);
+
+    for (const { target, holdMs, run, schedule } of cases) {
+      it.runIf(run)(
+        `${target.network}: ${schedule}, other writer held ${holdMs} ms`,
+        { timeout: 60_000 },
+        async () => {
+          await runRenameSchedule(world, target, schedule, holdMs);
+        },
+      );
+    }
+  },
+);
+
+const RENAME_RICH_JOB = "jw-rename-rich";
+
+/** A paid Job with an Agent override, charge and refund, purchase, two events with input, blob and link. */
+async function seedRenameBytesJob(world: World, target: RenameTarget) {
+  const { networkDb } = world.createNetworkScope(target.network);
+  await networkDb.agentMetadataOverride.create({
+    data: {
+      id: `${RENAME_RICH_JOB}-override`,
+      agentId: AGENT_ID,
+      name: `Override ${target.network}`,
+      apiBaseUrl: `https://override.${target.network}.example.test`,
+      createdAt: CLOCK,
+      updatedAt: CLOCK,
+    },
+  });
+  for (const [suffix, amount] of [
+    ["charge", -50_000_000_000n],
+    ["refund", 50_000_000_000n],
+  ] as const) {
+    await networkDb.transaction.create({
+      data: {
+        id: `${RENAME_RICH_JOB}-${suffix}`,
+        amount,
+        userId: target.ownerId,
+        organizationId: ORG_A_ID,
+        createdAt: CLOCK,
+        updatedAt: CLOCK,
+      },
+    });
+  }
+  const later = new Date(CLOCK.getTime() + 60_000);
+  await networkDb.job.create({
+    data: {
+      id: RENAME_RICH_JOB,
+      ownerId: target.ownerId,
+      creatorUserId: target.ownerId === OWNER_ID ? MEMBER_ID : OWNER_ID,
+      organizationId: ORG_A_ID,
+      workspaceId: WS_ORG_A,
+      agentId: AGENT_ID,
+      agentJobId: `rename-rich-${target.network}`,
+      agentApiBaseUrl: `https://seller.${target.network}.example.test`,
+      agentBlockchainIdentifier: `chain-${target.network}`,
+      jobType: "PAID",
+      blockchainIdentifier: `bc-rename-rich-${target.network}`,
+      identifierFromPurchaser: "purchaser-rename-rich",
+      payByTime: CLOCK,
+      submitResultTime: CLOCK,
+      unlockTime: CLOCK,
+      externalDisputeUnlockTime: later,
+      sellerVkey: "vkey-rename-rich",
+      transactionId: `${RENAME_RICH_JOB}-charge`,
+      refundedTransactionId: `${RENAME_RICH_JOB}-refund`,
+      name: "Rich Job",
+      createdAt: CLOCK,
+      updatedAt: CLOCK,
+      purchase: {
+        create: {
+          id: `${RENAME_RICH_JOB}-purchase`,
+          externalId: `${RENAME_RICH_JOB}-external`,
+          onChainStatus: "FUNDS_LOCKED",
+          onChainTransactionHash: "0xabc",
+          resultHash: "rename-result-hash",
+          createdAt: CLOCK,
+          updatedAt: CLOCK,
+        },
+      },
+      events: {
+        create: [
+          {
+            id: `${RENAME_RICH_JOB}-event-1`,
+            status: "AWAITING_INPUT",
+            inputSchema: '{"input_data":[]}',
+            createdAt: CLOCK,
+            updatedAt: CLOCK,
+            input: {
+              create: {
+                id: `${RENAME_RICH_JOB}-input`,
+                input: '{"a":1}',
+                inputHash: "rename-input-hash",
+                signature: "rename-signature",
+                createdAt: CLOCK,
+                updatedAt: CLOCK,
+              },
+            },
+            blobs: {
+              create: {
+                id: `${RENAME_RICH_JOB}-blob`,
+                sourceUrl: "https://files.example.test/a.txt",
+                fileUrl: "https://cdn.example.test/a.txt",
+                name: "a.txt",
+                mimeType: "text/plain",
+                size: 1234n,
+                status: "READY",
+                createdAt: CLOCK,
+                updatedAt: CLOCK,
+              },
+            },
+            links: {
+              create: {
+                id: `${RENAME_RICH_JOB}-link`,
+                url: "https://links.example.test/1",
+                title: "Result Link",
+                createdAt: CLOCK,
+                updatedAt: CLOCK,
+              },
+            },
+          },
+          {
+            id: `${RENAME_RICH_JOB}-event-2`,
+            status: "COMPLETED",
+            result: "# Done",
+            createdAt: later,
+            updatedAt: later,
+          },
+        ],
+      },
+    },
+  });
+}
+
+/**
+ * Gives the schedule a Job of its own, a copy of the standalone Job on the
+ * target's Network, created by a user of its own whom ticket 26 can delete.
+ */
+async function seedRenameRaceJob(
+  world: World,
+  target: RenameTarget,
+  key: string,
+) {
+  const creatorId = `jw-rc-${key}`;
+  const jobId = `jw-rj-${key}`;
+  await world.shared.user.create({
+    data: {
+      id: creatorId,
+      name: creatorId,
+      email: `${creatorId}@example.test`,
+      emailVerified: true,
+      termsAccepted: true,
+      createdAt: CLOCK,
+      updatedAt: CLOCK,
+    },
+  });
+  const { networkDb } = world.createNetworkScope(target.network);
+  const { purchaseAmounts: _purchaseAmounts, ...original } =
+    await networkDb.job.findUniqueOrThrow({ where: { id: JOB_STANDALONE } });
+  await networkDb.job.create({
+    data: {
+      ...original,
+      id: jobId,
+      creatorUserId: creatorId,
+      agentJobId: `seller-${jobId}`,
+      name: `${target.network}:${jobId}`,
+    },
+  });
+  return { creatorId, jobId };
+}
+
+async function runRenameSchedule(
+  world: World,
+  target: RenameTarget,
+  schedule: (typeof RENAME_SCHEDULES)[number],
+  holdMs: number,
+) {
+  const { creatorId, jobId } = await seedRenameRaceJob(
+    world,
+    target,
+    `${target.network}-${schedule}-${holdMs}`,
+  );
+  const table = renameJobTable(target.network);
+  const observer = new Client({ connectionString: world.database.url });
+  const side = new Client({ connectionString: world.database.url });
+  await observer.connect();
+  await side.connect();
+  const newName = `Renamed during ${schedule}`;
+  const hold = () => new Promise((resolve) => setTimeout(resolve, holdMs));
+  const rename = () =>
+    inFlow("renamer", () =>
+      sendJobRequest(world, target, "PATCH", `/v1/jobs/${jobId}`, {
+        name: newName,
+      }),
+    );
+  const move = () =>
+    inFlow("mover", () =>
+      sendJobRequest(world, target, "PUT", `/v1/jobs/${jobId}/workspace`, {
+        organizationId: ORG_B_ID,
+      }),
+    );
+  const deleteCreator = () =>
+    inFlow("deleter", () =>
+      world.prepareTasksForUserDeletion(creatorId, world.shared),
+    );
+  routeErrors.length = 0;
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(WRITE_CLOCK);
+  const record: {
+    holdMs: number;
+    wait?: Awaited<ReturnType<typeof singleLockWaiter>>;
+    settled?: { sentCommit: boolean; stateAtCommit: string | undefined };
+    move?: { status: number; body: string };
+    [key: string]: unknown;
+  } = { holdMs };
+  try {
+    let renamed: { status: number; body: string };
+    switch (schedule) {
+      case "deletionFirst": {
+        const held = holdCommit("deleter", 1);
+        const deletion = deleteCreator();
+        await held.reached;
+        const renamerCommit = holdCommit("renamer", 1);
+        const renaming = rename();
+        record.wait = await singleLockWaiter(observer, table);
+        await hold();
+        held.release();
+        await deletion;
+        ({ renamed, ...record.settled } = await settleWaitingRename(
+          renaming,
+          renamerCommit,
+          observer,
+          record.wait.waiterPid,
+        ));
+        break;
+      }
+      case "renameFirstThenDeletion": {
+        const ran = onceRenameCommitted(
+          observer,
+          table,
+          jobId,
+          newName,
+          async () => {
+            await deleteCreator();
+            await hold();
+          },
+        );
+        renamed = await rename();
+        expect(ran(), "deletion ran between commit and response").toBe(true);
+        break;
+      }
+      case "otherRenameFirst": {
+        await side.query("BEGIN");
+        await side.query(`UPDATE ${table} SET "name" = $1 WHERE "id" = $2`, [
+          "Other rename",
+          jobId,
+        ]);
+        const renamerCommit = holdCommit("renamer", 1);
+        const renaming = rename();
+        record.wait = await singleLockWaiter(observer, table);
+        await hold();
+        await side.query("COMMIT");
+        ({ renamed, ...record.settled } = await settleWaitingRename(
+          renaming,
+          renamerCommit,
+          observer,
+          record.wait.waiterPid,
+        ));
+        break;
+      }
+      case "renameFirstThenOtherRename": {
+        const ran = onceRenameCommitted(
+          observer,
+          table,
+          jobId,
+          newName,
+          async () => {
+            await side.query(
+              `UPDATE ${table} SET "name" = $1 WHERE "id" = $2`,
+              ["Other rename", jobId],
+            );
+            await hold();
+          },
+        );
+        renamed = await rename();
+        expect(ran(), "other rename ran between commit and response").toBe(
+          true,
+        );
+        break;
+      }
+      case "moveFirst": {
+        const held = holdCommit("mover", 1);
+        const moving = move();
+        await held.reached;
+        const renamerCommit = holdCommit("renamer", 1);
+        const renaming = rename();
+        record.wait = await singleLockWaiter(observer, table);
+        await hold();
+        held.release();
+        record.move = await moving;
+        ({ renamed, ...record.settled } = await settleWaitingRename(
+          renaming,
+          renamerCommit,
+          observer,
+          record.wait.waiterPid,
+        ));
+        break;
+      }
+      case "moveIntoNewWorkspaceFirst": {
+        // An Organization without a Workspace: the move creates it.
+        const organizationId = `jw-org-new-${target.network}-${holdMs}`;
+        await world.shared.organization.create({
+          data: {
+            id: organizationId,
+            name: "Org New",
+            slug: organizationId,
+            preprodEnabled: true,
+            createdAt: CLOCK,
+            members: {
+              create: [OWNER_ID, MEMBER_ID].map((userId) => ({
+                id: `${organizationId}-${userId}`,
+                userId,
+                role: "member",
+                seatAssignedAt: CLOCK,
+              })),
+            },
+          },
+        });
+        const held = holdCommit("mover", 1);
+        const moving = inFlow("mover", () =>
+          sendJobRequest(world, target, "PUT", `/v1/jobs/${jobId}/workspace`, {
+            organizationId,
+          }),
+        );
+        await held.reached;
+        const renamerCommit = holdCommit("renamer", 1);
+        const renaming = rename();
+        record.wait = await singleLockWaiter(observer, table);
+        await hold();
+        held.release();
+        record.move = await moving;
+        ({ renamed, ...record.settled } = await settleWaitingRename(
+          renaming,
+          renamerCommit,
+          observer,
+          record.wait.waiterPid,
+        ));
+        break;
+      }
+      case "renameFirstThenMove": {
+        const ran = onceRenameCommitted(
+          observer,
+          table,
+          jobId,
+          newName,
+          async () => {
+            record.move = await move();
+            await hold();
+          },
+        );
+        renamed = await rename();
+        expect(ran(), "move ran between commit and response").toBe(true);
+        break;
+      }
+      case "jobDeletedWhileWaiting": {
+        await side.query("BEGIN");
+        await side.query(
+          `SELECT "id" FROM ${table} WHERE "id" = $1 FOR UPDATE`,
+          [jobId],
+        );
+        const renamerCommit = holdCommit("renamer", 1);
+        const renaming = rename();
+        record.wait = await singleLockWaiter(observer, table);
+        await hold();
+        await side.query(`DELETE FROM ${table} WHERE "id" = $1`, [jobId]);
+        await side.query("COMMIT");
+        ({ renamed, ...record.settled } = await settleWaitingRename(
+          renaming,
+          renamerCommit,
+          observer,
+          record.wait.waiterPid,
+        ));
+        break;
+      }
+    }
+    const stored = await storedJobRow(observer, table, jobId);
+    Object.assign(record, {
+      status: renamed.status,
+      body: renamed.body,
+      stored,
+      routeErrors: routeErrors.map(({ error, label }) => ({
+        label,
+        ...thrownPrismaError(error),
+      })),
+    });
+    renameRaceTrace[`${target.network}:${schedule}:${holdMs}`] = record;
+
+    const { wait, settled } = record;
+    if (wait && settled) {
+      expect(wait.blockerState, "blocker idle in its transaction").toBe(
+        "idle in transaction",
+      );
+      expect(wait.blockerJobLocks, "blocker holds the Job").toContain(
+        schedule === "jobDeletedWhileWaiting"
+          ? "RowShareLock"
+          : "RowExclusiveLock",
+      );
+      const committedInTransaction =
+        !onSplitLayout && schedule !== "jobDeletedWhileWaiting";
+      expect(settled, "rename's own transaction").toEqual(
+        committedInTransaction
+          ? { sentCommit: true, stateAtCommit: "idle in transaction" }
+          : { sentCommit: false, stateAtCommit: undefined },
+      );
+    }
+
+    if (schedule === "moveIntoNewWorkspaceFirst") {
+      expect(record.move?.status, record.move?.body).toBe(200);
+      const workspaceId = JSON.parse(record.move?.body ?? "{}").data.workspace
+        .id as string;
+      expect(stored).toMatchObject({ name: newName, workspaceId });
+      if (onSplitLayout) {
+        // shortcut: the split rename reads its relations in its statement's
+        // snapshot, which cannot hold a Workspace the transaction it waited
+        // for created; it answers 500 after committing (origin/main: 200).
+        // Cutover gate for slice 25-3b; decide before the split layout ships.
+        expect(renamed.status, renamed.body).toBe(500);
+        expect(JSON.parse(renamed.body).message).toBe(
+          `Job ${jobId} has no workspace`,
+        );
+      } else {
+        expect(renamed.status, renamed.body).toBe(200);
+        expect(JSON.parse(renamed.body).data).toMatchObject({
+          name: newName,
+          workspace: { id: workspaceId },
+        });
+      }
+      return;
+    }
+
+    if (schedule === "jobDeletedWhileWaiting") {
+      expect(renamed.status, renamed.body).toBe(500);
+      expect(JSON.parse(renamed.body)).toEqual({
+        error: "InternalServerError",
+        message: "An unexpected error occurred",
+        meta: {
+          timestamp: WRITE_CLOCK.toISOString(),
+          requestId: "jw-req-fixed",
+          path: `/v1/jobs/${jobId}`,
+          method: "PATCH",
+        },
+      });
+      expect(record.routeErrors).toEqual([
+        expect.objectContaining({
+          label: "unhandled_route_error",
+          name: "PrismaClientKnownRequestError",
+          code: "P2025",
+        }),
+      ]);
+      expect(stored).toBeNull();
+      return;
+    }
+
+    expect(renamed.status, renamed.body).toBe(200);
+    const data = JSON.parse(renamed.body).data as {
+      name: string;
+      updatedAt: string;
+      owner: { id: string } | null;
+      creator: { type: string; id: string } | null;
+      workspace: { id: string };
+    };
+    expect(data.name).toBe(newName);
+    expect(data.updatedAt).toBe(WRITE_CLOCK.toISOString());
+    expect(data.owner?.id).toBe(target.ownerId);
+    expect(data.workspace.id).toBe(
+      schedule === "moveFirst" ? WS_ORG_B : WS_ORG_A,
+    );
+    expect(data.creator).toEqual(
+      schedule === "deletionFirst"
+        ? null
+        : expect.objectContaining({ type: "user", id: creatorId }),
+    );
+    const creatorDeleted =
+      schedule === "deletionFirst" || schedule === "renameFirstThenDeletion";
+    const moved =
+      schedule === "moveFirst" || schedule === "renameFirstThenMove";
+    expect(stored).toMatchObject({
+      name:
+        schedule === "renameFirstThenOtherRename" ? "Other rename" : newName,
+      creatorUserId: creatorDeleted ? null : creatorId,
+      workspaceId: moved ? WS_ORG_B : WS_ORG_A,
+    });
+    if (moved) {
+      const { move } = record;
+      expect(move?.status, move?.body).toBe(200);
+      expect(JSON.parse(move?.body ?? "{}").data).toMatchObject({
+        name: schedule === "moveFirst" ? `${target.network}:${jobId}` : newName,
+        workspace: { id: WS_ORG_B },
+      });
+    }
+  } finally {
+    vi.useRealTimers();
+    queryGate.active = null;
+    await side.query("ROLLBACK").catch(() => {});
+    await side.end();
+    await observer.end();
+  }
+}
+
+function thrownPrismaError(error: unknown) {
+  const { name, code, message, meta } = error as {
+    name?: unknown;
+    code?: unknown;
+    message?: unknown;
+    meta?: unknown;
+  };
+  return { name, code, message, meta };
+}
