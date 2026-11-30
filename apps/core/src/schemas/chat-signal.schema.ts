@@ -190,7 +190,7 @@ export const chatFeedItemSchema = z
     message: chatRoomMessageSchema,
     before: z.union([chatRoomMessageSchema, z.null()]).openapi({
       description:
-        "The message to read before this one: a Thread reply's Thread start, otherwise the room's last earlier message outside a Thread. Null when there is none or it was deleted.",
+        "The message to read before this one: a Thread reply's Thread start, otherwise the room's last earlier message outside a Thread, skipping join, leave and rename notes. Null when there is none, or it was deleted or is in another room.",
     }),
   })
   .openapi("ChatFeedItem");
