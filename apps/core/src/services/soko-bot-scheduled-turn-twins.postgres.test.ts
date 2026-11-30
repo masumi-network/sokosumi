@@ -315,6 +315,7 @@ describe.skipIf(!enabled)(
       await seedRun("settled", "failing", {
         status: "RUNNING",
         leaseToken: null,
+        errorDetail: "An earlier detail",
         turnId: ids.turns.settled,
       });
       await seedRun("stopPendingTurn", "stop", {
@@ -366,7 +367,7 @@ describe.skipIf(!enabled)(
         expectedPrompt?: string | null;
         leaseToken?: string;
         bot?: "bot" | "otherBot";
-        actingUser?: boolean;
+        actingUser?: boolean | "other";
         bound: number;
       }[] = [
         {
@@ -421,6 +422,13 @@ describe.skipIf(!enabled)(
           bound: 0,
         },
         {
+          name: "a run acting for another person",
+          run: "claimed",
+          turn: "new",
+          actingUser: "other",
+          bound: 0,
+        },
+        {
           name: "a shared bot's schedule, acting for nobody",
           run: "sameAttempt",
           turn: "new",
@@ -436,7 +444,12 @@ describe.skipIf(!enabled)(
           leaseToken: c.leaseToken ?? LEASE,
           expectedPrompt: "expectedPrompt" in c ? c.expectedPrompt : PROMPT,
           sokoBotId: ids[c.bot ?? "bot"],
-          actingUserId: c.actingUser === false ? null : ids.user,
+          actingUserId:
+            c.actingUser === false
+              ? null
+              : c.actingUser === "other"
+                ? randomUUID()
+                : ids.user,
           workspaceId: ids.workspace,
           turnId: ids.turns[c.turn],
         };

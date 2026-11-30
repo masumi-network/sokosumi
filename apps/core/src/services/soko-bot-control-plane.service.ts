@@ -1379,10 +1379,8 @@ export class SokoBotControlPlane {
     // Prisma refuses an undefined filter value before it sends anything.
     if (input.expectedPrompt === undefined)
       throw new Error("A schedule reservation's expected prompt is undefined");
-    const run = scope.networkTable("soko_bot_schedule_run");
-    const schedule = scope.networkTable("soko_bot_schedule");
     const bound = await tx.$queryRaw<{ id: string }[]>`
-      UPDATE ${run} AS r
+      UPDATE ${scope.networkTable("soko_bot_schedule_run")} AS r
       SET "turnId" = ${input.turnId}::uuid, "updatedAt" = ${new Date()}
       WHERE r."id" = ${input.runId}::uuid
         AND r."status" = 'CLAIMED'::${netType(scope.network, "SokoBotScheduleRunStatus")}
@@ -1390,10 +1388,10 @@ export class SokoBotControlPlane {
         AND r."leaseToken" = ${input.leaseToken}
         AND r."prompt" IS NOT DISTINCT FROM ${input.expectedPrompt}
         AND EXISTS (
-          SELECT 1 FROM ${schedule} s
+          SELECT 1 FROM ${scope.networkTable("soko_bot_schedule")} s
           WHERE s."id" = r."scheduleId"
             AND s."sokoBotId" = ${input.sokoBotId}::uuid
-            ${input.actingUserId === null ? PrismaRaw.empty : PrismaRaw.sql`AND s."requestedByUserId" = ${input.actingUserId}`}
+            AND (${input.actingUserId}::text IS NULL OR s."requestedByUserId" = ${input.actingUserId})
             AND s."workspaceId" = ${input.workspaceId}::uuid
         )
         AND (
@@ -1401,7 +1399,7 @@ export class SokoBotControlPlane {
           OR (
             r."turnId" IS NULL
             AND EXISTS (
-              SELECT 1 FROM ${schedule} s
+              SELECT 1 FROM ${scope.networkTable("soko_bot_schedule")} s
               WHERE s."id" = r."scheduleId" AND (s."enabled" OR s."runOnce")
             )
           )
@@ -1580,10 +1578,9 @@ export class SokoBotControlPlane {
       message: string;
     },
   ): Promise<number> {
-    const runStatus = netType(scope.network, "SokoBotScheduleRunStatus");
     const bound = await tx.$queryRaw<{ id: string }[]>`
       UPDATE ${scope.networkTable("soko_bot_schedule_run")} AS r
-      SET "status" = 'RUNNING'::${runStatus},
+      SET "status" = 'RUNNING'::${netType(scope.network, "SokoBotScheduleRunStatus")},
         "attempt" = r."attempt" + 1,
         "turnId" = ${input.turnId}::uuid,
         "prompt" = ${input.message},
@@ -1594,7 +1591,7 @@ export class SokoBotControlPlane {
         "leaseExpiresAt" = NULL,
         "updatedAt" = ${new Date()}
       WHERE r."id" = ${input.runId}::uuid
-        AND r."status" = ${input.expectedStatus}::${runStatus}
+        AND r."status" = ${input.expectedStatus}::${netType(scope.network, "SokoBotScheduleRunStatus")}
         AND r."attempt" = ${input.expectedAttempt}
         AND r."turnId" IS NOT DISTINCT FROM ${input.previousTurnId}::uuid
         AND r."prompt" IS NOT DISTINCT FROM ${input.expectedPrompt}
@@ -1602,7 +1599,7 @@ export class SokoBotControlPlane {
           SELECT 1 FROM ${scope.networkTable("soko_bot_schedule")} s
           WHERE s."id" = r."scheduleId"
             AND s."sokoBotId" = ${input.sokoBotId}::uuid
-            ${input.actingUserId === null ? PrismaRaw.empty : PrismaRaw.sql`AND s."requestedByUserId" = ${input.actingUserId}`}
+            AND (${input.actingUserId}::text IS NULL OR s."requestedByUserId" = ${input.actingUserId})
             AND s."workspaceId" = ${input.workspaceId}::uuid
         )
       RETURNING r."id"
@@ -2837,7 +2834,6 @@ export class SokoBotControlPlane {
       select: SETTLEMENT_TURN_SELECT,
     });
     if (!turn) return null;
-    const run = scope.networkTable("soko_bot_schedule_run");
     const [scheduleRun] = await tx.$queryRaw<
       {
         id: string;
@@ -2847,7 +2843,7 @@ export class SokoBotControlPlane {
         leaseToken: string | null;
         turnId: string | null;
       }[]
-    >`SELECT ${run}."id", ${run}."scheduleId", ${run}."status"::text, ${run}."attempt", ${run}."leaseToken", ${run}."turnId" FROM ${run} WHERE ${run}."turnId" = ${turnId} OFFSET ${"0"}`;
+    >`SELECT ${scope.networkTable("soko_bot_schedule_run")}."id", ${scope.networkTable("soko_bot_schedule_run")}."scheduleId", ${scope.networkTable("soko_bot_schedule_run")}."status"::text, ${scope.networkTable("soko_bot_schedule_run")}."attempt", ${scope.networkTable("soko_bot_schedule_run")}."leaseToken", ${scope.networkTable("soko_bot_schedule_run")}."turnId" FROM ${scope.networkTable("soko_bot_schedule_run")} WHERE ${scope.networkTable("soko_bot_schedule_run")}."turnId" = ${turnId} OFFSET ${"0"}`;
     if (!scheduleRun) return { ...turn, scheduleRun: null };
     const { turnId: _turnId, ...selected } = scheduleRun;
     return { ...turn, scheduleRun: selected };
@@ -2874,18 +2870,17 @@ export class SokoBotControlPlane {
       errorDetail: string | null | undefined;
     },
   ): Promise<{ count: number }> {
-    const runStatus = netType(scope.network, "SokoBotScheduleRunStatus");
     const settled = await tx.$queryRaw<{ id: string }[]>`
       UPDATE ${scope.networkTable("soko_bot_schedule_run")}
-      SET "status" = ${input.completed ? "COMPLETED" : "FAILED"}::${runStatus},
+      SET "status" = ${input.completed ? "COMPLETED" : "FAILED"}::${netType(scope.network, "SokoBotScheduleRunStatus")},
         "completedAt" = ${input.now},
         "leaseToken" = NULL,
         "leaseExpiresAt" = NULL,
         "errorKind" = ${input.errorKind},
-        ${input.errorDetail !== undefined ? PrismaRaw.sql`"errorDetail" = ${input.errorDetail},` : PrismaRaw.empty}
+        "errorDetail" = CASE WHEN ${input.errorDetail === undefined}::boolean THEN "errorDetail" ELSE ${input.errorDetail ?? null}::text END,
         "updatedAt" = ${new Date()}
       WHERE "id" = ${input.run.id}::uuid
-        AND "status" = ${input.run.status}::${runStatus}
+        AND "status" = ${input.run.status}::${netType(scope.network, "SokoBotScheduleRunStatus")}
         AND "attempt" = ${input.run.attempt}
         AND "leaseToken" IS NOT DISTINCT FROM ${input.run.leaseToken}
       RETURNING "id"

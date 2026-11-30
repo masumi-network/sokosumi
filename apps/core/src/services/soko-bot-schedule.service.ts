@@ -1249,17 +1249,16 @@ async function fenceUnstartedScheduleRunsOnSplitTx(
   scheduleId: string,
   now: Date,
 ): Promise<void> {
-  const runStatus = netType(scope.network, "SokoBotScheduleRunStatus");
   await tx.$executeRaw`
     UPDATE ${scope.networkTable("soko_bot_schedule_run")}
-    SET "status" = 'DEAD_LETTER'::${runStatus},
+    SET "status" = 'DEAD_LETTER'::${netType(scope.network, "SokoBotScheduleRunStatus")},
       "completedAt" = ${now},
       "leaseToken" = NULL,
       "leaseExpiresAt" = NULL,
       "errorKind" = 'schedule_stop_rule_met',
       "updatedAt" = ${new Date()}
     WHERE "scheduleId" = ${scheduleId}::uuid
-      AND "status" IN ('PENDING'::${runStatus}, 'CLAIMED'::${runStatus})
+      AND "status" IN ('PENDING'::${netType(scope.network, "SokoBotScheduleRunStatus")}, 'CLAIMED'::${netType(scope.network, "SokoBotScheduleRunStatus")})
       AND "turnId" IS NULL
   `;
 }
