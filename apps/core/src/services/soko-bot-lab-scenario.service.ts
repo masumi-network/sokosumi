@@ -157,6 +157,7 @@ export async function loadLabScenarioTurn(turnId: string) {
   const turn = await prisma.sokoBotTurn.findUniqueOrThrow({
     where: { id: turnId },
     select: {
+      clientTurnId: true,
       status: true,
       route: true,
       userMessage: true,

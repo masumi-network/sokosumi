@@ -2109,6 +2109,7 @@ export class SokoBotControlPlane {
       sokoBotId: string;
       userId: string | null;
       clientTurnId: string | null;
+      turnId: string;
     } | null = null;
     let deliver = false;
 
@@ -2332,6 +2333,7 @@ export class SokoBotControlPlane {
           sokoBotId: turn.sokoBotId,
           userId: turn.requestedByUserId,
           clientTurnId: turn.clientTurnId,
+          turnId: input.turnId,
         };
       }
       const outcome = staleNetwork
@@ -2453,6 +2455,7 @@ export class SokoBotControlPlane {
             sokoBotId: string;
             userId: string | null;
             clientTurnId: string | null;
+            turnId: string;
           } = cmoTurnEnded;
           waitUntil(
             import("@/services/cmo-strategy.service")
