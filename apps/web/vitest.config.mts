@@ -4,6 +4,8 @@ import { fileURLToPath } from "node:url";
 import react from "@vitejs/plugin-react";
 import { defaultExclude, defineConfig } from "vitest/config";
 
+import { largeSuiteMaxWorkers } from "../../scripts/test/vitest-workers.mjs";
+
 const rootDir = fileURLToPath(new URL(".", import.meta.url));
 
 function resolvePath(relativePath: string): string {
@@ -93,14 +95,14 @@ export default defineConfig({
   test: {
     passWithNoTests: true,
     /**
-     * Leave the machine half its cores. Vitest otherwise takes all but one,
+     * Keep the half-core limit on smaller machines. Vitest otherwise takes all but one,
      * and a happy-dom suite this size then starves WindowServer badly enough
      * that its watchdog kills it — the desktop freezes, which is worse than a
      * slower test run. Especially easy to hit when this suite, the Core suite
      * and a typecheck run at once. CI boxes are dedicated and small, so they
      * keep full parallelism.
      */
-    maxWorkers: process.env.CI ? undefined : "50%",
+    maxWorkers: largeSuiteMaxWorkers,
     /**
      * Files share a worker instead of reloading every module per file; that
      * cut Vitest time by about a quarter. Files run in a random order so a

@@ -15,7 +15,7 @@
 import { mkdirSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { chromium } from "playwright";
+import { type Browser, chromium } from "playwright";
 import { createServer } from "vite";
 import { FIXTURES } from "../harness/fixtures.ts";
 
@@ -62,13 +62,14 @@ const server = await createServer({
   logLevel: "error",
   server: { port: 0, strictPort: false },
 });
-await server.listen();
-const origin = server.resolvedUrls?.local[0];
-const browser = await chromium.launch({
-  channel: process.env.PLAYWRIGHT_CHANNEL,
-});
+let browser: Browser | undefined;
 
 try {
+  await server.listen();
+  const origin = server.resolvedUrls?.local[0];
+  browser = await chromium.launch({
+    channel: process.env.PLAYWRIGHT_CHANNEL,
+  });
   for (const { view, fixture, theme, width, play, step, retheme } of shots) {
     const page = await browser.newPage({
       viewport: { width, height: 900 },
@@ -154,6 +155,9 @@ try {
     await page.close();
   }
 } finally {
-  await browser.close();
-  await server.close();
+  try {
+    await browser?.close();
+  } finally {
+    await server.close();
+  }
 }

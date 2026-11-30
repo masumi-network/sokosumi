@@ -198,11 +198,6 @@ const summary = {
   failedRequests: [],
   ok: false,
 };
-// Fresh temp profile per run: never the user's personal Chrome profile.
-const browser = await chromium.launch({
-  channel: process.env.VERIFY_SOKOSUMI_CHANNEL || "chrome",
-  headless: !args.includes("--headed"),
-});
 const [vw, vh] = (flag("--viewport") || "1440x900").split("x").map(Number);
 // Reuse the last session (gitignored state dir) so repeated runs do not trip the sign-in rate limit.
 const AUTH_STATE = authStatePath(
@@ -210,26 +205,9 @@ const AUTH_STATE = authStatePath(
   WEB,
   EMAIL,
 );
-const context = await browser.newContext({
-  viewport: { width: vw, height: vh },
-  recordVideo: { dir: VIDEO_TMP, size: { width: vw, height: vh } },
-  storageState:
-    !args.includes("--no-sign-in") && existsSync(AUTH_STATE)
-      ? AUTH_STATE
-      : undefined,
-});
-const page = await context.newPage();
-page.on(
-  "console",
-  (m) =>
-    m.type() === "error" && summary.consoleErrors.push(m.text().slice(0, 300)),
-);
-page.on(
-  "response",
-  (r) =>
-    r.status() >= 500 &&
-    summary.failedRequests.push(`${r.status()} ${r.url().split("?")[0]}`),
-);
+let browser;
+let context;
+let page;
 
 // The dev server resizes each image on first request, so a shot taken at once shows
 // blank tiles. Wait for the images on screen; record the ones that never load.
@@ -331,6 +309,32 @@ async function signIn() {
 }
 
 try {
+  // Fresh temp profile per run: never the user's personal Chrome profile.
+  browser = await chromium.launch({
+    channel: process.env.VERIFY_SOKOSUMI_CHANNEL || "chrome",
+    headless: !args.includes("--headed"),
+  });
+  context = await browser.newContext({
+    viewport: { width: vw, height: vh },
+    recordVideo: { dir: VIDEO_TMP, size: { width: vw, height: vh } },
+    storageState:
+      !args.includes("--no-sign-in") && existsSync(AUTH_STATE)
+        ? AUTH_STATE
+        : undefined,
+  });
+  page = await context.newPage();
+  page.on(
+    "console",
+    (m) =>
+      m.type() === "error" &&
+      summary.consoleErrors.push(m.text().slice(0, 300)),
+  );
+  page.on(
+    "response",
+    (r) =>
+      r.status() >= 500 &&
+      summary.failedRequests.push(`${r.status()} ${r.url().split("?")[0]}`),
+  );
   if (!args.includes("--no-sign-in")) {
     // Step 2 of /signin occasionally never opens on a cold dev server; one fresh retry.
     await signIn().catch(async (error) => {
@@ -342,11 +346,14 @@ try {
   summary.ok = true;
 } catch (error) {
   summary.error = String(error?.message || error).split("\n")[0];
-  await shot("failure").catch(() => {});
+  if (page) await shot("failure").catch(() => {});
   console.error(`journey failed: ${summary.error}`);
 } finally {
-  await context.close();
-  await browser.close();
+  try {
+    await context?.close();
+  } finally {
+    await browser?.close();
+  }
   const [video] = readdirSync(VIDEO_TMP);
   if (video)
     renameSync(path.join(VIDEO_TMP, video), path.join(OUT, "video.webm"));

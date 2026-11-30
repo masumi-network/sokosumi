@@ -25,8 +25,8 @@
     "test:quick": "pnpm messages:parity && vitest run --since-last-run",
     "test:ci": "pnpm messages:parity && vitest run",
     "test:watch": "vitest",
-    "e2e": "vitest run --config vitest.e2e.config.mts",
-    "test:webkit": "vitest run --config vitest.webkit.config.mts"
+    "e2e": "sh ../../scripts/test/run-local-heavy.sh vitest run --config vitest.e2e.config.mts",
+    "test:webkit": "sh ../../scripts/test/run-local-heavy.sh vitest run --config vitest.webkit.config.mts"
   },
   "dependencies": {
     "@ai-sdk/react": "4.0.188",

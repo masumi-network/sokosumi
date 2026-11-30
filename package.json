@@ -35,7 +35,7 @@
     "chatgpt-plan:logout": "pnpm --filter @sokosumi/core chatgpt-plan logout",
     "evals:local": "pnpm --filter @sokosumi/core evals:local",
     "bench:coworker-chat": "tsx --env-file=apps/core/.env apps/core/scripts/bench-coworker-chat.mts",
-    "test": "turbo run test test:scripts",
+    "test": "sh scripts/test/run-local-heavy.sh turbo run test test:scripts",
     "test:quick": "turbo run test:quick test:scripts:quick",
     "web:test": "pnpm --filter web test",
     "core:test": "pnpm --filter core test",

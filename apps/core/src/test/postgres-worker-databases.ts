@@ -36,18 +36,48 @@ export default async function setup(project: TestProject) {
 
   // Any database on the server will do for issuing CREATE DATABASE; the
   // template itself must not be the one connected to.
-  const admin = new Client({
+  const adminConfig = {
     connectionString: Object.assign(new URL(templateUrl), {
       pathname: "/postgres",
     }).toString(),
-  });
+  };
+  const admin = new Client(adminConfig);
+  const created: string[] = [];
+
+  async function dropCreatedDatabases(client: Client) {
+    for (const name of created) {
+      await client.query(
+        `DROP DATABASE IF EXISTS ${client.escapeIdentifier(name)} WITH (FORCE)`,
+      );
+    }
+  }
+
   await admin.connect();
   try {
     for (const name of names) {
-      await admin.query(`DROP DATABASE IF EXISTS "${name}"`);
-      await admin.query(`CREATE DATABASE "${name}" TEMPLATE "${template}"`);
+      const database = admin.escapeIdentifier(name);
+      await admin.query(`DROP DATABASE IF EXISTS ${database}`);
+      await admin.query(
+        `CREATE DATABASE ${database} TEMPLATE ${admin.escapeIdentifier(template)}`,
+      );
+      created.push(name);
     }
+  } catch (error) {
+    if (!process.env.CI) await dropCreatedDatabases(admin);
+    throw error;
   } finally {
     await admin.end();
+  }
+
+  if (!process.env.CI) {
+    return async () => {
+      const cleanup = new Client(adminConfig);
+      await cleanup.connect();
+      try {
+        await dropCreatedDatabases(cleanup);
+      } finally {
+        await cleanup.end();
+      }
+    };
   }
 }

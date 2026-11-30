@@ -3,6 +3,8 @@ import { fileURLToPath } from "node:url";
 
 import { configDefaults, defineConfig } from "vitest/config";
 
+import { largeSuiteMaxWorkers } from "../../scripts/test/vitest-workers.mjs";
+
 /**
  * Every Core test runs in UTC, as CI's runner does: set here, before Vitest
  * starts a worker, so no test file sees another zone. `pg` sends a JavaScript
@@ -211,7 +213,7 @@ export default defineConfig({
     // The log prints the seed; `--sequence.seed=<seed>` replays the order.
     sequence: { shuffle: { files: shuffleFiles, tests: false } },
     /** Same cap as web, for the same reason — see `apps/web/vitest.config.mts`. */
-    maxWorkers: process.env.CI ? undefined : "50%",
+    maxWorkers: largeSuiteMaxWorkers,
     projects: [
       {
         extends: true,

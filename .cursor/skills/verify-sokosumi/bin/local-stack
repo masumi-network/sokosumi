@@ -3,6 +3,7 @@
 # no Neon key, no secrets. Throwaway Postgres (PGlite + pgvector/pg_trgm/unaccent),
 # migrations, auth fixtures (alice@sokosumi.test), Core and Web on plain localhost ports.
 #
+#   .cursor/skills/verify-sokosumi/bin/local-stack run <command> [args...] # tear down on exit
 #   .cursor/skills/verify-sokosumi/bin/local-stack up       # start, wait until sign-in works
 #   .cursor/skills/verify-sokosumi/bin/local-stack doctor   # read-only health
 #   .cursor/skills/verify-sokosumi/bin/local-stack down     # stop only what `up` started, drop the DB
@@ -27,6 +28,8 @@ PGLITE_HOME="${XDG_CACHE_HOME:-$HOME/.cache}/verify-sokosumi/pglite"
 DB_URL="postgresql://postgres:postgres@127.0.0.1:${PG_PORT}/postgres?schema=public&sslmode=disable"
 WEB_URL="http://localhost:${WEB_PORT}"
 CORE_URL="http://localhost:${CORE_PORT}"
+subcommand="${1:-}"
+run_pid=
 
 listening() { lsof -nP -iTCP:"$1" -sTCP:LISTEN >/dev/null 2>&1; }
 code() { curl -s -o /dev/null -w '%{http_code}' --max-time "${2:-10}" "$1" || true; }
@@ -105,6 +108,9 @@ up() {
       exit 1
     fi
   done
+  trap cleanup_stack EXIT
+  trap 'exit 130' INT
+  trap 'exit 143' TERM
   [[ -f apps/core/.env && -f apps/web/.env ]] || pnpm env:bootstrap >/dev/null
   [[ -d node_modules ]] || pnpm install --frozen-lockfile >/dev/null
   ensure_pglite
@@ -139,6 +145,7 @@ up() {
   echo "web_url=$WEB_URL"
   echo "core_url=$CORE_URL"
   echo "next: VERIFY_SOKOSUMI_WEB_URL=$WEB_URL node .cursor/skills/verify-sokosumi/bin/drive.mjs studio-composer"
+  if [[ "$subcommand" == up ]]; then trap - EXIT INT TERM; fi
 }
 
 doctor() {
@@ -169,6 +176,7 @@ kill_tree() { # pid: stop the process group `start` created, then any stragglers
 
 down() {
   local name pid
+  local pids=()
   for name in web core pglite; do
     if [[ -f "$STATE/$name.pid" && ! -f "$STATE/$name.started" ]]; then
       pid="$(cat "$STATE/$name.pid")"
@@ -179,10 +187,18 @@ down() {
     fi
   done
   for name in web core pglite; do
-    if pid="$(owned_pid "$name")"; then kill_tree "$pid"; fi
-    rm -f "$STATE/$name.pid" "$STATE/$name.started"
+    if pid="$(owned_pid "$name")"; then
+      pids+=("$pid")
+      kill_tree "$pid"
+    fi
   done
   sleep 2
+  for pid in "${pids[@]+${pids[@]}}"; do
+    kill -KILL -- "-$pid" 2>/dev/null || true
+  done
+  for name in web core pglite; do
+    rm -f "$STATE/$name.pid" "$STATE/$name.started"
+  done
   rm -rf "$STATE/pglite-data"
   local auth_origin
   auth_origin="$(node -p 'encodeURIComponent(new URL(process.argv[1]).origin)' "$WEB_URL")"
@@ -190,14 +206,42 @@ down() {
   echo "stopped local stack; evidence under .cursor/verify-sokosumi-artifacts/ kept"
 }
 
-if [[ "${1:-}" != up && -f "$STATE/ports" ]]; then
+cleanup_stack() {
+  trap '' INT TERM
+  if [[ -n "$run_pid" ]]; then
+    kill -TERM -- "-$run_pid" 2>/dev/null || true
+  fi
+  down
+  if [[ -n "$run_pid" ]]; then
+    kill -KILL -- "-$run_pid" 2>/dev/null || true
+    wait "$run_pid" 2>/dev/null || true
+  fi
+}
+
+run() {
+  if [[ $# == 0 ]]; then
+    echo "Usage: local-stack run <command> [args...]" >&2
+    return 2
+  fi
+  up
+  # Keep the command's children in one group for cancellation and teardown.
+  set -m
+  VERIFY_SOKOSUMI_WEB_URL="$WEB_URL" VERIFY_SOKOSUMI_CORE_URL="$CORE_URL" "$@" &
+  run_pid=$!
+  local status=0
+  wait "$run_pid" || status=$?
+  return "$status"
+}
+
+if [[ "$subcommand" != up && "$subcommand" != run && -f "$STATE/ports" ]]; then
   read -r used_web used_core <"$STATE/ports"
   [[ "$used_web" =~ ^[0-9]+$ && "$used_core" =~ ^[0-9]+$ ]] || exit 1
   WEB_URL="http://localhost:$used_web"
   CORE_URL="http://localhost:$used_core"
 fi
 
-case "${1:-}" in
+case "$subcommand" in
+  run) shift; run "$@" ;;
   up) up ;;
   doctor) doctor ;;
   down) down ;;
