@@ -4,11 +4,13 @@ import {
   type BrandBrain,
   CMO_PRODUCTION_TURN_PREFIX,
   type CmoCalendarEntry,
+  cmoCompactProduction,
   cmoWritesMonthAtOnce,
   getSokoBotVersion,
   type MarketingStrategyPlan,
   SOKO_BOT_CMO_RHYTHMS,
   writingSkillsBrief,
+  writingSkillsForChannels,
 } from "@sokosumi/soko-bot";
 import {
   CMO_CHANNELS,
@@ -522,6 +524,8 @@ export function cmoProductionMessage(input: {
   styles?: boolean;
   /** Core writes the social pieces (write_month_pieces); Cuso gets the rest. */
   coreWrites?: boolean;
+  /** cmo-v26: name the writing skills by id; Cuso reads each with read_skill. */
+  skillsById?: boolean;
 }): string {
   const { strategy } = input;
   const forCore = input.coreWrites ? cmoWriterPieces(input.pending) : [];
@@ -578,29 +582,38 @@ export function cmoProductionMessage(input: {
       : "",
     "",
     // A piece Core hands back names its network: read_writing_skill opens it.
-    writingSkillsBrief(batch.map((piece) => piece.channel)),
+    input.skillsById
+      ? writingSkillIds([
+          ...batch.map((piece) => piece.channel),
+          ...forCore.map((piece) => piece.channel),
+        ])
+      : writingSkillsBrief(batch.map((piece) => piece.channel)),
     "When every piece is made, report with report_update kind production: how many pieces you made per channel, what is scheduled and what waits for a connection. Then end with DONE: and one sentence for the owner. A reply without DONE: is treated as a progress note and you will be asked to continue.",
   ]
     .filter((line) => line !== "")
     .join("\n");
 }
 
-/** Whether Cuso's version has Core write the month (cmo-v6 on). */
-async function cmoCoreWritesMonth(sokoBotId: string): Promise<boolean> {
-  const bot = await prisma.sokoBot.findUnique({
-    where: { id: sokoBotId },
-    select: { versionId: true },
-  });
-  return cmoWritesMonthAtOnce(getSokoBotVersion(bot?.versionId).skills);
+/** The writing skills a run's pieces need, by id, for read_skill (cmo-v26). */
+function writingSkillIds(channels: readonly string[]): string {
+  const ids = writingSkillsForChannels(channels).map((skill) => skill.id);
+  return ids.length > 0
+    ? `Writing skills for this month's pieces: ${ids.join(", ")}. Read the ones a piece needs with read_skill before you write or fix it yourself.`
+    : "";
 }
 
-/** Whether a Cuso's version picks each picture from five alternatives (cmo-v11). */
-async function cmoBotPicksPictures(sokoBotId: string): Promise<boolean> {
+/** Cuso's version flags read once per production advance. */
+async function cmoBotVersionFlags(sokoBotId: string) {
   const bot = await prisma.sokoBot.findUnique({
     where: { id: sokoBotId },
     select: { versionId: true },
   });
-  return cmoPicksPictures(bot?.versionId);
+  const { skills } = getSokoBotVersion(bot?.versionId);
+  return {
+    coreWrites: cmoWritesMonthAtOnce(skills),
+    skillsById: cmoCompactProduction(skills),
+    picksPictures: cmoPicksPictures(bot?.versionId),
+  };
 }
 
 /** The turn a run hangs under: the newest top-level turn of Cuso's bot. */
@@ -1260,18 +1273,21 @@ export async function advanceCmoProduction(
       await stopCmoMonthCalendar(cuso, version.id, current.level, now);
     return current;
   }
-  let coreWrites: boolean | null = null;
-  const getCoreWrites = async () =>
-    (coreWrites ??= await cmoCoreWritesMonth(cuso.sokoBotId));
+  let versionFlags:
+    | Promise<Awaited<ReturnType<typeof cmoBotVersionFlags>>>
+    | undefined;
+  const loadVersionFlags = () =>
+    (versionFlags ??= cmoBotVersionFlags(cuso.sokoBotId));
   // Core makes the pictures from the visuals saved so far, runs or no runs.
-  if (version && current.state !== "waiting")
+  if (version && current.state !== "waiting") {
+    const flags = await loadVersionFlags();
     await advanceCmoMedia(
       {
         cuso,
         versionId: version.id,
         connected,
-        schedulesEveryPost: await getCoreWrites(),
-        picksPictures: await cmoBotPicksPictures(cuso.sokoBotId),
+        schedulesEveryPost: flags.coreWrites,
+        picksPictures: flags.picksPictures,
       },
       scopedPieces,
     ).catch((error: unknown) => {
@@ -1286,10 +1302,11 @@ export async function advanceCmoProduction(
         { failure: messageSafeErrorFields(error) },
       );
     });
+  }
   if (!strategy || !approvedAt || working) return current;
   let scopedRunPending = scopedPending;
   if (options.onlyIfPending || scopeIds) {
-    const schedulesEveryPost = await getCoreWrites();
+    const schedulesEveryPost = (await loadVersionFlags()).coreWrites;
     scopedRunPending = scopedPending.filter((piece) =>
       cmoPieceNeedsProductionRun(piece, {
         connected,
@@ -1350,6 +1367,7 @@ export async function advanceCmoProduction(
       key: `cmo-production-proof:${runId}`,
       costUsd: praise.costUsd,
     }).catch(() => undefined);
+  const flags = await loadVersionFlags();
   const message = cmoProductionMessage({
     businessName: cuso.businessName,
     strategy,
@@ -1360,7 +1378,8 @@ export async function advanceCmoProduction(
     proof: praise.points,
     failedMedia,
     styles: referenceLibraryAvailable(),
-    coreWrites: await getCoreWrites(),
+    coreWrites: flags.coreWrites,
+    skillsById: flags.skillsById,
   });
   const started = await onlyOnce(cuso.sokoBotId, runId, () =>
     startProductionRun(

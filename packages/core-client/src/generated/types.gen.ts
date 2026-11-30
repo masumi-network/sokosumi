@@ -4296,6 +4296,27 @@ export type CreateChatRoomFileUploadSessionRequest = {
     size: number;
 };
 
+export type ChatRoomFileUploadUrl = {
+    /**
+     * PUT the file's bytes here, with `headers`. Takes one upload, then answers 400.
+     */
+    uploadUrl: string;
+    method: 'PUT';
+    headers: {
+        'x-content-type': string;
+    };
+    /**
+     * A page where a person drops the file in their browser, for hosts that can't send bytes.
+     */
+    pageUrl: string;
+    /**
+     * Where the file is served once uploaded. Put it in the message Markdown: `![alt](url)`.
+     */
+    url: string;
+    expiresAt: Date;
+    maxSizeBytes: number;
+};
+
 export type ChatSavedMessageListItem = {
     messageId: string;
     savedAt: Date;
@@ -37400,6 +37421,132 @@ export type PostChatsRoomsByIdFilesResponses = {
 };
 
 export type PostChatsRoomsByIdFilesResponse = PostChatsRoomsByIdFilesResponses[keyof PostChatsRoomsByIdFilesResponses];
+
+export type PostChatsRoomsByIdFilesUploadUrlData = {
+    body: CreateChatRoomFileUploadSessionRequest;
+    headers?: {
+        /**
+         * Optional organization slug to set the organization context.
+         */
+        'X-Organization-Slug'?: string;
+    };
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/chats/rooms/{id}/files/upload-url';
+};
+
+export type PostChatsRoomsByIdFilesUploadUrlErrors = {
+    /**
+     * Bad Request
+     */
+    400: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Forbidden
+     */
+    403: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Room not found
+     */
+    404: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Payload Too Large
+     */
+    413: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Service Unavailable
+     */
+    503: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type PostChatsRoomsByIdFilesUploadUrlError = PostChatsRoomsByIdFilesUploadUrlErrors[keyof PostChatsRoomsByIdFilesUploadUrlErrors];
+
+export type PostChatsRoomsByIdFilesUploadUrlResponses = {
+    /**
+     * One-use upload link created
+     */
+    201: {
+        data: ChatRoomFileUploadUrl;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            pagination?: PaginationMetadata;
+        };
+    };
+};
+
+export type PostChatsRoomsByIdFilesUploadUrlResponse = PostChatsRoomsByIdFilesUploadUrlResponses[keyof PostChatsRoomsByIdFilesUploadUrlResponses];
 
 export type GetChatsSavedMessagesData = {
     body?: never;
@@ -91931,6 +92078,22 @@ export type PostSeoImpactClaimsByClaimIdVerdictResponses = {
 };
 
 export type PostSeoImpactClaimsByClaimIdVerdictResponse = PostSeoImpactClaimsByClaimIdVerdictResponses[keyof PostSeoImpactClaimsByClaimIdVerdictResponses];
+
+export type GetPublicChatUploadData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/public/chat-upload';
+};
+
+export type GetPublicChatUploadResponses = {
+    /**
+     * Upload page
+     */
+    200: string;
+};
+
+export type GetPublicChatUploadResponse = GetPublicChatUploadResponses[keyof GetPublicChatUploadResponses];
 
 export type GetPublicNewsletterUnsubscribeData = {
     body?: never;

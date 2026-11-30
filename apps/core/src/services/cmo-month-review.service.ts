@@ -8,6 +8,7 @@ import {
   getSokoBotVersion,
   judgedWritingRules,
   type MarketingStrategyPlan,
+  SOCIAL_POSTS_PER_BATCH,
   WRITING_SKILLS,
   writingSkillsBrief,
 } from "@sokosumi/soko-bot";
@@ -1209,7 +1210,7 @@ export function cmoRewriteMessage(input: {
       : []),
     "",
     "Keep each piece's id, date, time, approach and campaign; keep its picture unless it shows something the new words no longer say, and keep a scheduled post scheduled.",
-    `A Social post's caption or firstComment (by its id): get_social_post for its revision, then update_social_posts with every post to fix in one call.${hasMediaPlanningFixes ? " A video script, hookLine or carousel slideHeadlines cannot be edited with update_social_posts: save_strategy part pieces with that entry's id and the fixed script, hookLine or slideHeadlines so Core regenerates its media." : ""} Any other piece: save_strategy part pieces with that entry's id and its new draft.`,
+    `A Social post's caption or firstComment (by its id): get_social_post for its revision, then update_social_posts with the posts to fix, at most ${SOCIAL_POSTS_PER_BATCH} a call.${hasMediaPlanningFixes ? " A video script, hookLine or carousel slideHeadlines cannot be edited with update_social_posts: save_strategy part pieces with that entry's id and the fixed script, hookLine or slideHeadlines so Core regenerates its media." : ""} Any other piece: save_strategy part pieces with that entry's id and its new draft.`,
     "",
     `Pieces (${input.pieces.length}):`,
     ...input.pieces.map((piece) => {

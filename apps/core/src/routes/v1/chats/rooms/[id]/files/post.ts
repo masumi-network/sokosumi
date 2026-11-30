@@ -1,15 +1,6 @@
 import { createRoute, z } from "@hono/zod-openapi";
-import {
-  CHAT_ROOM_FILE_MAX_SIZE_BYTES,
-  resolveUserUploadContentType,
-} from "@sokosumi/utils";
+import { CHAT_ROOM_FILE_MAX_SIZE_BYTES } from "@sokosumi/utils";
 
-import { getEnv } from "@/config/env";
-import {
-  badRequest,
-  payloadTooLarge,
-  serviceUnavailable,
-} from "@/helpers/error";
 import { jsonErrorResponse, jsonSuccessResponse } from "@/helpers/openapi";
 import { created } from "@/helpers/response";
 import { createChatRoomFileUploadSession } from "@/lib/blob";
@@ -33,6 +24,7 @@ import {
   requireChatRoomSokoBotAccess,
 } from "../../helpers";
 import { requireWritableChatRoom } from "../../writable-chat-room";
+import { requireChatRoomFileUpload } from "./upload-policy";
 
 const paramsSchema = z.object({
   id: z
@@ -98,28 +90,7 @@ export default function mount(app: OpenAPIHonoWithAuth) {
     const { authContext } = c.var;
     const body = c.req.valid("json");
 
-    const token = getEnv().BLOB_READ_WRITE_TOKEN;
-    if (!token) {
-      throw serviceUnavailable("Blob storage is not configured");
-    }
-
-    if (body.size > CHAT_ROOM_FILE_MAX_SIZE_BYTES) {
-      throw payloadTooLarge(
-        `File is too large. Maximum size is ${CHAT_ROOM_FILE_MAX_SIZE_BYTES} bytes.`,
-      );
-    }
-
-    const resolvedContentType = resolveUserUploadContentType(
-      body.filename,
-      body.contentType,
-    );
-    if (!resolvedContentType) {
-      throw badRequest(
-        `Unsupported content type. Allowed types match user uploads (e.g. application/pdf, image/png, text/plain).`,
-      );
-    }
-
-    const filename = body.filename.trim() || "file";
+    const { token, file } = requireChatRoomFileUpload(body);
 
     if (isSokoBotAuthContext(authContext)) {
       await requireChatRoomSokoBotAccess(roomId, authContext.sokoBotId, prisma);
@@ -130,12 +101,7 @@ export default function mount(app: OpenAPIHonoWithAuth) {
           sokoBotId: authContext.sokoBotId,
         },
         roomId,
-        {
-          filename,
-          contentType: resolvedContentType,
-          size: body.size,
-          maxSizeBytes: CHAT_ROOM_FILE_MAX_SIZE_BYTES,
-        },
+        { ...file, maxSizeBytes: CHAT_ROOM_FILE_MAX_SIZE_BYTES },
         token,
       );
 
@@ -152,12 +118,7 @@ export default function mount(app: OpenAPIHonoWithAuth) {
       const session = await createChatRoomFileUploadSession(
         { kind: "coworker", coworkerId: authContext.coworkerId },
         roomId,
-        {
-          filename,
-          contentType: resolvedContentType,
-          size: body.size,
-          maxSizeBytes: CHAT_ROOM_FILE_MAX_SIZE_BYTES,
-        },
+        { ...file, maxSizeBytes: CHAT_ROOM_FILE_MAX_SIZE_BYTES },
         token,
       );
 
@@ -170,12 +131,7 @@ export default function mount(app: OpenAPIHonoWithAuth) {
     const session = await createChatRoomFileUploadSession(
       { kind: "user", userId: userContext.userId },
       roomId,
-      {
-        filename,
-        contentType: resolvedContentType,
-        size: body.size,
-        maxSizeBytes: CHAT_ROOM_FILE_MAX_SIZE_BYTES,
-      },
+      { ...file, maxSizeBytes: CHAT_ROOM_FILE_MAX_SIZE_BYTES },
       token,
     );
 

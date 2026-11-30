@@ -3127,6 +3127,16 @@ export const CLI_SURFACE_FIXTURES: Record<string, CliSurfaceFixture> = {
       '{"filename":"brief.pdf","contentType":"application/pdf","size":1024}',
     ],
   },
+  "POST /chats/rooms/{id}/files/upload-url": {
+    argv: [
+      ...API,
+      "chats",
+      "upload-url",
+      "room-1",
+      "--input-json",
+      '{"filename":"launch.png","contentType":"image/png","size":2048}',
+    ],
+  },
   "GET /chats/saved-messages": {
     argv: [...API, "chats", "saved"],
   },
