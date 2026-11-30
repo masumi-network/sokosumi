@@ -12244,6 +12244,7 @@
       "whatsappSender": "Absender",
       "whatsappMessage": "Nachricht",
       "whatsappCut": "Dieser Chat hat {count, number} Nachrichten. Nur die neuesten {limit, number} werden importiert.",
+      "whatsappLimit": "Chats bis 5 MB können importiert werden.",
       "fileMissing": "Die Datei konnte nicht geöffnet werden. Sie ist nicht mehr verfügbar.",
       "createDescription": "Mit einer leeren Tabelle beginnen oder eine CSV-Datei importieren.",
       "title": "Titel",

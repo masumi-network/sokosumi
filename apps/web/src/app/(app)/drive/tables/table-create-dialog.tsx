@@ -222,6 +222,8 @@ export function TableCreateDialog({
   const [csvName, setCsvName] = useState("");
   const sourceKind =
     sourceFile && (sourceFile.kind ?? spreadsheetKind("", sourceFile.name));
+  const sizeLimit =
+    sourceKind === "whatsapp" ? t("whatsappLimit") : t("csvLimit");
   /** A workbook's sheets, to choose which one becomes the Table. */
   const [sheets, setSheets] = useState<Spreadsheet[]>([]);
   const [sheetIndex, setSheetIndex] = useState(0);
@@ -277,7 +279,7 @@ export function TableCreateDialog({
   async function handleCsv(file: File | undefined) {
     if (!file) return;
     try {
-      if (file.size > CSV_LIMIT) throw new Error(t("csvLimit"));
+      if (file.size > CSV_LIMIT) throw new Error(sizeLimit);
       // Only a workbook from Files or chat, or its recovery pick, is Excel.
       if (sourceKind === "xlsx") {
         const read = await readSpreadsheet(
@@ -357,7 +359,7 @@ export function TableCreateDialog({
     setCsvName(sourceFile.name);
     try {
       const file = await fileRead.read(sourceFile, {
-        tooLarge: t("csvLimit"),
+        tooLarge: sizeLimit,
         missing: t("fileMissing"),
       });
       if (!file) return;

@@ -480,6 +480,16 @@ describe("TableCreateDialog from a WhatsApp chat export", () => {
     ]);
   });
 
+  it("refuses a chat over 5 MB in a chat's words", async () => {
+    openFromFiles(
+      new Response("x", { headers: { "content-length": "5000001" } }),
+      "WhatsApp Chat with Bakery.txt",
+      "whatsapp",
+    );
+
+    expect(await screen.findByText("whatsappLimit")).toBeTruthy();
+  });
+
   it("says a text file holds no WhatsApp messages and offers no CSV picker", async () => {
     openFromFiles(
       new Response("Shopping list\nflour\n"),
