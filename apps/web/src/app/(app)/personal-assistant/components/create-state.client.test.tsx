@@ -1,4 +1,11 @@
-import { act, render, screen, waitFor, within } from "@testing-library/react";
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { NextIntlClientProvider } from "next-intl";
 import { NuqsAdapter } from "nuqs/adapters/react";
@@ -78,6 +85,8 @@ function fakeHistory(search: string) {
   let index = 0;
   replace(null, "", entries[0]);
   const go = (delta: number) => {
+    // Like a browser, Back or Forward past either end does nothing.
+    if (!entries[index + delta]) return;
     index += delta;
     replace(null, "", entries[index]);
     window.dispatchEvent(new PopStateEvent("popstate"));
@@ -212,17 +221,60 @@ describe("CreateState", () => {
     expect(screen.getByRole("button", { name: "Create Atlas" })).toBeTruthy();
   });
 
-  it("pops its own entry on Back, so Back and Continue do not stack up", async () => {
+  it("swaps entries on Back and Continue, so they do not stack up", async () => {
     const user = userEvent.setup();
     const { history } = renderCreate();
+    const back = () => user.click(screen.getByRole("button", { name: "Back" }));
+    const next = () =>
+      user.click(screen.getByRole("button", { name: "Continue" }));
     await user.type(screen.getByLabelText("Name"), "Atlas{Enter}");
     await urlHas("step", "picture");
 
-    await user.click(screen.getByRole("button", { name: "Back" }));
-    expect(window.history.back).toHaveBeenCalledTimes(1);
+    // The review's sequence: Continue, Back, browser Forward, Back, Continue.
+    // Back swaps the picture entry for a name one, so Forward has nowhere to
+    // go and stays on the name step; Continue takes that entry back.
+    await back();
+    await urlHas("step", "name");
+    await act(async () => window.history.forward());
+    expect(screen.getByLabelText("Name")).toHaveValue("Atlas");
+    await next();
+    await urlHas("step", "picture");
+    await back();
+    await urlHas("step", "name");
+    await next();
+    await urlHas("step", "picture");
+
+    expect(history.entries()).toBe(2);
+    expect(window.history.back).not.toHaveBeenCalled();
+    // The first entry is still setup's own name step.
+    await act(async () => window.history.back());
+    expect(screen.getByLabelText("Name")).toHaveValue("Atlas");
+    expect(window.location.search).toBe("");
+  });
+
+  // Back while the picture's push still waits in nuqs' write queue.
+  it("stays in setup when Back comes before the picture's URL is written", async () => {
+    const user = userEvent.setup();
+    const { history } = renderCreate();
+    // Synchronous events, so Back lands inside the 50 ms write window.
+    fireEvent.change(screen.getByLabelText("Name"), {
+      target: { value: "Atlas" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Continue" }));
+    expect(window.location.search).toBe("");
+    fireEvent.click(screen.getByRole("button", { name: "Back" }));
+    expect(window.location.search).toBe("");
+    expect(window.history.back).not.toHaveBeenCalled();
+    await urlHas("step", "name");
+    expect(screen.getByLabelText("Name")).toHaveValue("Atlas");
+    expect(history.entries()).toBeLessThanOrEqual(2);
+
     await user.click(screen.getByRole("button", { name: "Continue" }));
     await urlHas("step", "picture");
-    expect(history.entries()).toBe(2);
+    expect(
+      screen.getByRole("heading", { name: "Choose a look for Atlas" }),
+    ).toBeTruthy();
+    expect(history.entries()).toBeLessThanOrEqual(2);
   });
 
   it("reopens the picture step from the URL after a reload", async () => {
@@ -240,7 +292,7 @@ describe("CreateState", () => {
     await user.click(screen.getByRole("button", { name: "Back" }));
     expect(window.history.back).not.toHaveBeenCalled();
     expect(screen.getByLabelText("Name")).toHaveValue("Atlas");
-    await urlHas("step", null);
+    await urlHas("step", "name");
     expect(history.entries()).toBe(1);
   });
 

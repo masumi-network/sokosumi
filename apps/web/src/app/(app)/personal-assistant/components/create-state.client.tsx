@@ -72,7 +72,8 @@ const AvatarStudio = dynamic(
  * phone's back and forward gestures land on a step with the name still in it.
  */
 const SETUP_PARAMS = {
-  step: parseAsStringLiteral(["picture"]),
+  // "name" marks a name entry this flow's Back left in place of the picture.
+  step: parseAsStringLiteral(["picture", "name"]),
   name: parseAsString,
   look: parseAsString,
 };
@@ -124,8 +125,6 @@ export function CreateState({
   // Generated on the client when entering the picture step so SSR stays
   // deterministic; kept here so Back and Continue keep the look picked.
   const lastLook = useRef(avatarCode);
-  // True once this flow pushed the picture entry, so its Back can pop it.
-  const ownsPictureEntry = useRef(false);
   // True once the lazy-loaded AvatarStudio chunk has mounted its preview.
   const [studioReady, setStudioReady] = useState(false);
   // More details scrolls the big preview away, so the pinned bar shows a small one.
@@ -157,23 +156,18 @@ export function CreateState({
   function showPicture() {
     const look = lastLook.current ?? formatAvatarCode(randomAvatarLook());
     lastLook.current = look;
-    ownsPictureEntry.current = true;
-    // A history entry, so the back gesture returns to the name step.
+    // A history entry, so the back gesture returns to the name step. A name
+    // entry left by this flow's Back was the picture's: take it back.
     void setParams(
       { step: "picture", name: name.trim(), look },
-      { history: "push" },
+      { history: params.step === "name" ? "replace" : "push" },
     );
   }
 
+  // Swaps the picture entry for a name one, so Back and Continue do not stack
+  // up. Never `history.back()`: it could leave setup while a push is pending.
   function showName() {
-    // Pop the entry this flow pushed, so Back and Continue do not stack up;
-    // after a reload on the picture step there is none to pop.
-    if (ownsPictureEntry.current) {
-      ownsPictureEntry.current = false;
-      window.history.back();
-    } else {
-      void setParams({ step: null });
-    }
+    void setParams({ step: "name" });
   }
 
   function pickLook(look: string) {
