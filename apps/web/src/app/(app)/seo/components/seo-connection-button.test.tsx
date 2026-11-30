@@ -3,7 +3,7 @@ import {
   QueryClientProvider,
   useQuery,
 } from "@tanstack/react-query";
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { NextIntlClientProvider } from "next-intl";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -477,6 +477,38 @@ describe("native SEO connection consent", () => {
     ).toBeVisible();
     expect(m.disconnect).not.toHaveBeenCalled();
     expect(m.finalize).not.toHaveBeenCalled();
+  });
+
+  it("replaces the account chip with a focused restart while a switch waits, and shows the chip again when it ends", async () => {
+    m.status = "connected";
+    let end: (result: { kind: "cancelled" }) => void = () => {};
+    m.callback.mockImplementationOnce(
+      () => new Promise((resolve) => (end = resolve)),
+    );
+    show();
+    await userEvent.click(
+      await screen.findByRole("button", { name: "Search Console connected" }),
+    );
+    await userEvent.click(
+      await screen.findByRole("menuitem", { name: "Switch account" }),
+    );
+    const restart = await screen.findByRole("button", {
+      name: "Start a new Search Console connection",
+    });
+    // Focus left with the chip: it lands on the restart, not on the page.
+    await waitFor(() => expect(restart).toHaveFocus());
+    expect(restart).not.toHaveAttribute("aria-disabled");
+    expect(
+      screen.getByText(/If you closed that window, start a new connection/),
+    ).toBeVisible();
+    expect(
+      screen.queryByRole("button", { name: "Search Console connected" }),
+    ).toBeNull();
+    await act(async () => end({ kind: "cancelled" }));
+    expect(
+      await screen.findByRole("button", { name: "Search Console connected" }),
+    ).toBeVisible();
+    expect(m.initiate).toHaveBeenCalledTimes(1);
   });
 
   it("keeps a connected account in view when a later status read fails", async () => {

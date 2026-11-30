@@ -2,9 +2,10 @@
 
 import { Plug, RotateCw } from "lucide-react";
 import { useTranslations } from "next-intl";
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
+import { useFocusWhen } from "@/hooks/effects/use-focus-when";
 import { useSession } from "@/lib/auth/auth.client";
 import { SeoConnectedAccount } from "./seo-connected-account";
 import { SEO_WRAP_CLASS } from "./seo-shared";
@@ -84,6 +85,7 @@ function SeoConnectionControl({
   const model = shared ?? own;
   const { data } = model.status;
   const { error } = model;
+  const connectRef = useRef<HTMLButtonElement>(null);
   // The view shows an error next to a button that can try again. A control
   // without that button, and a control that left the view, report none.
   const reported = data?.status === "unavailable" ? null : error;
@@ -100,6 +102,20 @@ function SeoConnectionControl({
     loading: model.busy === action,
     disabled: model.busy !== null && model.busy !== action,
   });
+  // A switch of the connected account that waits shows the restart below, not the account.
+  // In a view that owns the account (a shared model), the restart stays for the whole run.
+  const switching =
+    data?.status === "connected" &&
+    (model.waiting || (shared !== undefined && model.busy === "connect"));
+  // The restart replaces the account chip, which had focus. Focus that left with the chip
+  // goes to the restart; focus that the user moved elsewhere stays there.
+  useFocusWhen(
+    () =>
+      !document.activeElement || document.activeElement === document.body
+        ? connectRef.current
+        : null,
+    switching,
+  );
   // The state is not known yet, so no button can have the right label. A screen reader hears the wait.
   if (model.status.isPending)
     return (
@@ -135,11 +151,6 @@ function SeoConnectionControl({
         {t("connections.unavailable")}
       </p>
     );
-  // A switch of the connected account that waits shows the restart below, not the account.
-  // In a view that owns the account (a shared model), the restart stays for the whole run.
-  const switching =
-    data?.status === "connected" &&
-    (model.waiting || (shared !== undefined && model.busy === "connect"));
   if (data?.status === "connected" && !switching)
     return (
       <div className={STACK_CLASS}>
@@ -182,6 +193,7 @@ function SeoConnectionControl({
         </Button>
       ) : null}
       <Button
+        ref={connectRef}
         type="button"
         variant={variant}
         size="sm"
