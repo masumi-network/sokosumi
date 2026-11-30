@@ -95,6 +95,13 @@
         "transaction": null
       }
     ],
+    "fanOut": [
+      {
+        "reads": 3,
+        "connections": 3,
+        "sentBeforeAnyAnswered": true
+      }
+    ],
     "locks": [
       {
         "id": "<id 1>",
@@ -297,6 +304,13 @@
           "test-instance-id:<id 2>"
         ],
         "transaction": null
+      }
+    ],
+    "fanOut": [
+      {
+        "reads": 3,
+        "connections": 3,
+        "sentBeforeAnyAnswered": true
       }
     ],
     "locks": [
@@ -659,6 +673,13 @@
         "transaction": null
       }
     ],
+    "fanOut": [
+      {
+        "reads": 3,
+        "connections": 3,
+        "sentBeforeAnyAnswered": true
+      }
+    ],
     "locks": [
       {
         "id": "<id 1>",
@@ -944,6 +965,13 @@
         "transaction": null
       }
     ],
+    "fanOut": [
+      {
+        "reads": 3,
+        "connections": 3,
+        "sentBeforeAnyAnswered": true
+      }
+    ],
     "locks": [
       {
         "id": "<id 1>",
@@ -1176,6 +1204,13 @@
         "transaction": null
       }
     ],
+    "fanOut": [
+      {
+        "reads": 3,
+        "connections": 3,
+        "sentBeforeAnyAnswered": true
+      }
+    ],
     "locks": [
       {
         "id": "<id 1>",
@@ -1378,6 +1413,13 @@
           "test-instance-id:<id 2>"
         ],
         "transaction": null
+      }
+    ],
+    "fanOut": [
+      {
+        "reads": 3,
+        "connections": 3,
+        "sentBeforeAnyAnswered": true
       }
     ],
     "locks": [
@@ -1740,6 +1782,13 @@
         "transaction": null
       }
     ],
+    "fanOut": [
+      {
+        "reads": 3,
+        "connections": 3,
+        "sentBeforeAnyAnswered": true
+      }
+    ],
     "locks": [
       {
         "id": "<id 1>",
@@ -2025,6 +2074,13 @@
         "transaction": null
       }
     ],
+    "fanOut": [
+      {
+        "reads": 3,
+        "connections": 3,
+        "sentBeforeAnyAnswered": true
+      }
+    ],
     "locks": [
       {
         "id": "<id 1>",
@@ -2257,6 +2313,13 @@
         "transaction": null
       }
     ],
+    "fanOut": [
+      {
+        "reads": 3,
+        "connections": 3,
+        "sentBeforeAnyAnswered": true
+      }
+    ],
     "locks": [
       {
         "id": "<id 1>",
@@ -2459,6 +2522,13 @@
           "test-instance-id:<id 2>"
         ],
         "transaction": null
+      }
+    ],
+    "fanOut": [
+      {
+        "reads": 3,
+        "connections": 3,
+        "sentBeforeAnyAnswered": true
       }
     ],
     "locks": [
@@ -2821,6 +2891,13 @@
         "transaction": null
       }
     ],
+    "fanOut": [
+      {
+        "reads": 3,
+        "connections": 3,
+        "sentBeforeAnyAnswered": true
+      }
+    ],
     "locks": [
       {
         "id": "<id 1>",
@@ -3106,6 +3183,13 @@
         "transaction": null
       }
     ],
+    "fanOut": [
+      {
+        "reads": 3,
+        "connections": 3,
+        "sentBeforeAnyAnswered": true
+      }
+    ],
     "locks": [
       {
         "id": "<id 1>",
@@ -3338,6 +3422,13 @@
         "transaction": null
       }
     ],
+    "fanOut": [
+      {
+        "reads": 3,
+        "connections": 3,
+        "sentBeforeAnyAnswered": true
+      }
+    ],
     "locks": [
       {
         "id": "<id 1>",
@@ -3540,6 +3631,13 @@
           "test-instance-id:<id 2>"
         ],
         "transaction": null
+      }
+    ],
+    "fanOut": [
+      {
+        "reads": 3,
+        "connections": 3,
+        "sentBeforeAnyAnswered": true
       }
     ],
     "locks": [
@@ -3902,6 +4000,13 @@
         "transaction": null
       }
     ],
+    "fanOut": [
+      {
+        "reads": 3,
+        "connections": 3,
+        "sentBeforeAnyAnswered": true
+      }
+    ],
     "locks": [
       {
         "id": "<id 1>",
@@ -4185,6 +4290,13 @@
           "test-instance-id:<id 2>"
         ],
         "transaction": null
+      }
+    ],
+    "fanOut": [
+      {
+        "reads": 3,
+        "connections": 3,
+        "sentBeforeAnyAnswered": true
       }
     ],
     "locks": [

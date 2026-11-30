@@ -3,7 +3,9 @@
  * on a real PostgreSQL: the real route, the real handler and lease, the real
  * claim service, and a double of each Network's payment node.
  *
- * - Mainnet: every statement of a tick, its binds and its transactions, as
+ * - Mainnet: every statement of a tick as the driver sent its text, its
+ *   binds and its transactions, and how the queue's reads went out together
+ *   (how many, on how many connections, each before any was answered), as
  *   `origin/main` sent them (`claims-mainnet.base.json`, recorded on
  *   `origin/main` with RECORD_CLAIMS_MAINNET_BASE=true), on both layouts.
  * - Preprod, before it runs: switched off (both layouts) or forced off by
@@ -457,37 +459,70 @@ async function rowsOf(network: Network) {
 type Sent = Awaited<ReturnType<typeof observing>>["log"][number];
 
 /**
- * The statements in the order sent, each with the transaction it ran in
- * (numbered by its BEGIN) or `null` outside one. Reads outside a transaction
- * that follow each other have no order a caller depends on (the tick sends
- * three at once): each such run is sorted.
+ * Each statement as sent, its text as the driver sent it, with the
+ * transaction it ran in (numbered by its BEGIN) or `null` outside one, split
+ * into runs: reads outside a transaction that follow each other form one run
+ * (the tick sends three at once), every other statement is a run of its own.
  */
-function inSendOrder(log: readonly Sent[]) {
+function runsOf(log: readonly Sent[]) {
   const open = new Map<number, number>();
   let begun = 0;
-  const entries = log.map((entry) => {
-    const text = entry.text.replace(/\s+/g, " ").trim();
+  const entries = log.map((entry, index) => {
     let transaction = open.get(entry.connection) ?? null;
-    if (/^BEGIN\b/i.test(text)) {
+    if (/^\s*BEGIN\b/i.test(entry.text)) {
       transaction = begun++;
       open.set(entry.connection, transaction);
-    } else if (/^(COMMIT|ROLLBACK)\b/i.test(text)) {
+    } else if (/^\s*(COMMIT|ROLLBACK)\b/i.test(entry.text)) {
       open.delete(entry.connection);
     }
-    return { text, values: entry.values, transaction };
+    return { index, entry, transaction };
   });
-  const isLooseRead = (entry: (typeof entries)[number]) =>
-    entry.transaction === null && /^SELECT\b/i.test(entry.text);
+  const isLooseRead = (item: (typeof entries)[number]) =>
+    item.transaction === null && /^\s*SELECT\b/i.test(item.entry.text);
   const runs: (typeof entries)[] = [];
-  for (const entry of entries) {
+  for (const item of entries) {
     const run = runs.at(-1);
-    if (run && isLooseRead(entry) && run.every(isLooseRead)) run.push(entry);
-    else runs.push([entry]);
+    if (run && isLooseRead(item) && run.every(isLooseRead)) run.push(item);
+    else runs.push([item]);
   }
-  const key = (entry: (typeof entries)[number]) => JSON.stringify(entry);
-  return runs.flatMap((run) =>
-    run.sort((a, b) => (key(a) < key(b) ? -1 : key(a) > key(b) ? 1 : 0)),
+  return runs;
+}
+
+/**
+ * The statements in the order sent; within a run of reads outside a
+ * transaction, whose order no caller depends on, sorted.
+ */
+function inSendOrder(log: readonly Sent[]) {
+  const key = (statement: unknown) => JSON.stringify(statement);
+  return runsOf(log).flatMap((run) =>
+    run
+      .map(({ entry, transaction }) => ({
+        text: entry.text,
+        values: entry.values,
+        transaction,
+      }))
+      .sort((a, b) => (key(a) < key(b) ? -1 : key(a) > key(b) ? 1 : 0)),
   );
+}
+
+/**
+ * Each run of more than one read outside a transaction (the queue's three
+ * reads): how many, on how many connections, and whether each was sent while
+ * every earlier read of its run was still unanswered (`pendingAtSend`). Not
+ * which connection: the pool's numbering changes as idle clients return.
+ */
+function fanOutsOf(log: readonly Sent[]) {
+  return runsOf(log)
+    .filter((run) => run.length > 1)
+    .map((run) => ({
+      reads: run.length,
+      connections: new Set(run.map(({ entry }) => entry.connection)).size,
+      sentBeforeAnyAnswered: run.every(({ entry }, at) =>
+        run
+          .slice(0, at)
+          .every(({ index }) => entry.pendingAtSend?.includes(index)),
+      ),
+    }));
 }
 
 const UUID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/g;
@@ -520,13 +555,24 @@ async function observedMainnetTick() {
   node.calls.length = 0;
   state.checkIn.mockClear();
   state.captureMessage.mockClear();
-  const { log, outcome } = await observing(async () => {
-    const response = await tick("mainnet");
-    return [response.status, await response.json()];
-  });
+  // Unobserved: three connections of the queue's pool open first. A pool
+  // still opening one answers an earlier read before it sends a later one,
+  // which says nothing of how the tick sends them.
+  const queue = onSplitLayout
+    ? (await import("@/lib/db/prisma")).networkPrisma("mainnet")
+    : prisma;
+  await Promise.all([1, 2, 3].map(() => queue.$queryRaw`SELECT 1`));
+  const { log, outcome } = await observing(
+    async () => {
+      const response = await tick("mainnet");
+      return [response.status, await response.json()];
+    },
+    { trackResponses: true },
+  );
   return stable({
     outcome,
     sql: inSendOrder(log),
+    fanOut: fanOutsOf(log),
     locks: await prisma.lock.findMany({ orderBy: { key: "asc" } }),
     rows: await rowsOf("mainnet"),
     node: node.calls,
