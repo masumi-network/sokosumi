@@ -22,6 +22,7 @@
     "CreditBucket": "credit_bucket",
     "CreditConsumption": "credit_consumption",
     "CreditCost": "CreditCost",
+    "TaskEventCharge": "task_event_charge",
     "TaskPaymentClaim": "task_payment_claim",
     "TaskPaymentClaimAction": "task_payment_claim_action",
     "TaskX402Payment": "task_x402_payment",

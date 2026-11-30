@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { type ChildProcess } from "node:child_process";
 import { createHash } from "node:crypto";
 import { EventEmitter } from "node:events";
-import test from "node:test";
+import { test } from "vitest";
 
 import {
   buildAuthorizationUrl,

@@ -1001,6 +1001,46 @@ export async function executeSocialTool(
                   SOKO_BOT_TOOL_INPUT_SCHEMAS.create_social_post.parse(
                     input.input,
                   );
+                const isOwnerChatRetry = async (): Promise<boolean> => {
+                  if (
+                    authorized.turn.clientTurnId?.startsWith(
+                      "admin-schedule-retry:",
+                    )
+                  ) {
+                    return false;
+                  }
+                  if (typeof tx.sokoBotTurn?.findFirst !== "function") {
+                    return true;
+                  }
+                  const current = await tx.sokoBotTurn.findFirst({
+                    where: {
+                      id: authorized.turn.id,
+                      sokoBotId: authorized.turn.sokoBotId,
+                    },
+                    select: { clientTurnId: true },
+                  });
+                  const clientTurnId =
+                    current?.clientTurnId ?? authorized.turn.clientTurnId ?? "";
+                  if (clientTurnId.startsWith("admin-schedule-retry:")) {
+                    return false;
+                  }
+                  if (clientTurnId.startsWith("admin-retry:")) {
+                    return (
+                      (await resolveSocialWriteOrigin(authorized.turn, tx))
+                        .source === "CHAT"
+                    );
+                  }
+                  return true;
+                };
+                const requireActiveConnection =
+                  Boolean(params.socialConnectionId) &&
+                  getSokoBotVersion(authorized.turn.versionId).profile !==
+                    "cmo" &&
+                  authorized.askedByKind === "OWNER" &&
+                  authorized.turn.chainDepth === 0 &&
+                  (authorized.turn.source === "CHAT" ||
+                    (authorized.turn.source === "ADMIN_RETRY" &&
+                      (await isOwnerChatRetry())));
                 const created = await createSocialPost(
                   {
                     ...params,
@@ -1008,6 +1048,9 @@ export async function executeSocialTool(
                     media,
                     threadParts,
                     sokoBotId: authorized.turn.sokoBotId,
+                    ...(requireActiveConnection
+                      ? { requireActiveConnection: true }
+                      : {}),
                     scheduledAt: params.scheduledAt
                       ? new Date(params.scheduledAt)
                       : undefined,

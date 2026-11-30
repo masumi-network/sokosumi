@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import test from "node:test";
+import { test, vi } from "vitest";
 
 import type { CredentialStore } from "../../src/auth/secure-store.js";
 import {
@@ -189,10 +189,10 @@ test("§V78 bounds stdin by UTF-8 bytes at 16 KiB", () => {
   );
 });
 
-test("§V78 read and save use only the injected runtime store without HTTP", (context) => {
+test("§V78 read and save use only the injected runtime store without HTTP", () => {
   const { store, calls } = fixture();
   let requests = 0;
-  context.mock.method(globalThis, "fetch", () => {
+  vi.spyOn(globalThis, "fetch").mockImplementation(() => {
     requests += 1;
     throw new Error("must not request Core");
   });

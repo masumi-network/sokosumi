@@ -27,6 +27,7 @@
     "check:write": "biome check --write .",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
+    "test:quick": "vitest run --since-last-run",
     "test:ci": "vitest run",
     "test:watch": "vitest",
     "write-openapi-snapshot": "turbo run build prisma:generate --filter=@sokosumi/core^... --output-logs=errors-only && tsx scripts/write-openapi-snapshot.mts",

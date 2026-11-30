@@ -41,6 +41,45 @@ describe("claimsAction", () => {
       reply: "I updated memory.",
       confirmedChanges: ["Updated memory"],
     });
+    expect(
+      evaluateMock.mock.calls[0][0].questions.claimsAction.instructions,
+    ).toContain("scheduled or updated a check-in, schedule, or reminder");
+    expect(
+      evaluateMock.mock.calls[0][0].questions.claimsAction.instructions,
+    ).toContain("timing, timezone, status, or updated prompt/scope");
+  });
+
+  it("instructs Jev to allow confirmed ready media while keeping Started image strict", async () => {
+    evaluateMock.mockResolvedValue({
+      answers: { claimsAction: { probability: 0.05 } },
+    });
+    await expect(
+      claimsAction("Your hero image is ready and saved to your Files.", [
+        "Generated image (ready in Content Studio; saved to Files)",
+      ]),
+    ).resolves.toBe(false);
+    const call = evaluateMock.mock.calls[0][0];
+    expect(call.state).toEqual({
+      reply: "Your hero image is ready and saved to your Files.",
+      confirmedChanges: [
+        "Generated image (ready in Content Studio; saved to Files)",
+      ],
+    });
+    expect(call.questions.claimsAction.instructions).toContain(
+      "confirmed ready image or video",
+    );
+    expect(call.questions.claimsAction.instructions).toContain(
+      "only lists Started image or Started video (not ready)",
+    );
+
+    evaluateMock.mockResolvedValueOnce({
+      answers: { claimsAction: { probability: 0.9 } },
+    });
+    await expect(
+      claimsAction("Your hero image is ready and saved to your Files.", [
+        "Started image",
+      ]),
+    ).resolves.toBe(true);
   });
 
   it("reports a failed or malformed check as unchecked", async () => {

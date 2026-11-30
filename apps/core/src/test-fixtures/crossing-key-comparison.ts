@@ -30,7 +30,7 @@ export async function dropFlowCrossingKeys(
     JOIN pg_attribute att ON att.attrelid = con.conrelid AND att.attnum = con.conkey[1]
     JOIN unnest(
       ${keys.map(([child]) => child)}::text[],
-      ${keys.map(([, column]) => column)}::text[],
+      ${keys.map(([, [column]]) => column)}::text[],
       ${keys.map(([, , parent]) => parent)}::text[]
     ) AS key(child, column_name, parent)
       ON key.child = child.relname

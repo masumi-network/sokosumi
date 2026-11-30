@@ -3,8 +3,8 @@ import { spawnSync } from "node:child_process";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { describe, it } from "node:test";
 import { pathToFileURL } from "node:url";
+import { describe, it, vi } from "vitest";
 
 import {
   resetUsageMessage,
@@ -301,8 +301,8 @@ describe("runPreviewDbResetComment", () => {
     assert.deepEqual(slept, [5000]);
   });
 
-  it("resets each network's exact preview branch, then redeploys Core only", async (t) => {
-    const timeout = t.mock.method(AbortSignal, "timeout");
+  it("resets each network's exact preview branch, then redeploys Core only", async () => {
+    const timeout = vi.spyOn(AbortSignal, "timeout");
     const { options, posted, reactions, created, neonCalls } = setup();
     const result = await runPreviewDbResetComment(options);
 
@@ -335,12 +335,12 @@ describe("runPreviewDbResetComment", () => {
     // Each Neon request gets its own 30-second limit. The workflow's
     // timeout-minutes counts on it.
     assert.deepEqual(
-      timeout.mock.calls.map((call) => call.arguments),
+      timeout.mock.calls,
       neonCalls.map(() => [30_000]),
     );
     assert.deepEqual(
       neonCalls.map((call) => call.signal),
-      timeout.mock.calls.map((call) => call.result),
+      timeout.mock.results.map((result) => result.value),
     );
     assert.deepEqual(
       created.map((input) => [input.target.name, input.ref, input.sha]),
@@ -553,8 +553,8 @@ describe("runPreviewDbResetComment", () => {
     }
   });
 
-  it("keeps the success reply when the rocket reaction fails", async (t) => {
-    const warn = t.mock.method(console, "warn", () => {});
+  it("keeps the success reply when the rocket reaction fails", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     const { options, posted } = setup({
       commentBody: "/reset-db mainnet",
       addReaction: async (content) => {
@@ -568,11 +568,11 @@ describe("runPreviewDbResetComment", () => {
     assert.deepEqual(posted, [
       "Reset `preview/gh-99-pr-7` to its parent on mainnet and redeployed Core. The Core build ran `prisma migrate deploy` on the clean branch.",
     ]);
-    assert.equal(warn.mock.callCount(), 1);
+    assert.equal(warn.mock.calls.length, 1);
   });
 
-  it("does not reply failed when only the success reply fails", async (t) => {
-    const warn = t.mock.method(console, "warn", () => {});
+  it("does not reply failed when only the success reply fails", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     const { options, reactions } = setup({
       commentBody: "/reset-db mainnet",
       postComment: async () => {
@@ -582,10 +582,9 @@ describe("runPreviewDbResetComment", () => {
     const result = await runPreviewDbResetComment(options);
     assert.equal(result.kind, "reset");
     assert.deepEqual(reactions, ["eyes", "rocket"]);
-    assert.deepEqual(
-      warn.mock.calls.map((call) => call.arguments),
-      [["Success reply failed: GitHub 502: {}."]],
-    );
+    assert.deepEqual(warn.mock.calls, [
+      ["Success reply failed: GitHub 502: {}."],
+    ]);
   });
 
   it("says the reset happened when the Core redeploy fails", async () => {
@@ -691,8 +690,8 @@ describe("the frozen Preprod", () => {
     "/deploy all --reset-db",
     "/deploy mainnet preprod --reset-db",
   ]) {
-    it(`still resets Mainnet for \`${commentBody}\` when every comment fails with a 502`, async (t) => {
-      t.mock.method(console, "warn", () => {});
+    it(`still resets Mainnet for \`${commentBody}\` when every comment fails with a 502`, async () => {
+      vi.spyOn(console, "warn").mockImplementation(() => {});
       const { options, reactions, created, neonCalls } = setup({
         commentBody,
         postComment: async () => {
@@ -886,7 +885,7 @@ describe("the /reset-db script", () => {
   // must route those comments to the deploy flow.
   it("runs /deploy --reset-db comments when started as a script", (t) => {
     const dir = mkdtempSync(path.join(tmpdir(), "reset-db-cli-"));
-    t.after(() => rmSync(dir, { recursive: true, force: true }));
+    t.onTestFinished(() => rmSync(dir, { recursive: true, force: true }));
     const eventPath = path.join(dir, "event.json");
     writeFileSync(
       eventPath,

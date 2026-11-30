@@ -1,8 +1,7 @@
 import assert from "node:assert/strict";
 import { mkdirSync } from "node:fs";
-import { after, before, describe, test } from "node:test";
-
 import { type Browser, chromium } from "playwright";
+import { afterAll, beforeAll, describe, test } from "vitest";
 
 import { resolveBaseUrl } from "./base-url.ts";
 
@@ -27,6 +26,7 @@ const SKIP =
   STORAGE_STATE && PROJECT
     ? false
     : "needs E2E_SOCIAL_APPROVAL_STORAGE_STATE and E2E_SOCIAL_APPROVAL_PROJECT";
+if (SKIP) process.stderr.write(`${SKIP}\n`);
 const RESULTS_DIR = new URL("./results/", import.meta.url).pathname;
 
 const PROJECTS = [
@@ -37,7 +37,7 @@ const PROJECTS = [
 
 let browser: Browser | undefined;
 let baseUrl = "";
-before(async () => {
+beforeAll(async () => {
   if (SKIP) return;
   baseUrl = resolveBaseUrl(process.env);
   assert.match(
@@ -48,11 +48,13 @@ before(async () => {
   mkdirSync(RESULTS_DIR, { recursive: true });
   browser = await chromium.launch();
 });
-after(() => browser?.close());
+afterAll(() => browser?.close());
 
 for (const { name, ...viewport } of PROJECTS) {
   describe(name, () => {
-    test("approves two waiting posts at once", { skip: SKIP }, async () => {
+    test("approves two waiting posts at once", {
+      skip: Boolean(SKIP),
+    }, async () => {
       assert.ok(browser && STORAGE_STATE && PROJECT);
       const context = await browser.newContext({
         viewport,

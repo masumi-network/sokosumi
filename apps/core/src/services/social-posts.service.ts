@@ -96,6 +96,7 @@ import {
   loadBlockedCandidateMonthPosts,
 } from "@/services/cmo-change-apply.service";
 import {
+  RECONNECT_SENSITIVE_POST_STATUSES,
   requireLockedOpenProject,
   requireScopedProject,
 } from "@/services/project-social-connections.service";
@@ -146,14 +147,6 @@ const PUBLISH_NOW_STATUSES: readonly SocialPostStatus[] = [
 ];
 const DUPLICATABLE_STATUSES: readonly SocialPostStatus[] = [
   "PUBLISHED",
-  "FAILED",
-  "MISSED",
-];
-/** Statuses where a stale connection blocks the next publish. */
-const RECONNECT_SENSITIVE_STATUSES: readonly SocialPostStatus[] = [
-  "DRAFT",
-  "NEEDS_APPROVAL",
-  "SCHEDULED",
   "FAILED",
   "MISSED",
 ];
@@ -318,6 +311,8 @@ export interface CreateSocialPostInput
   timezone?: string;
   /** A Soko Bot keeps a link in the post body because the owner asked. */
   linkInPost?: boolean;
+  /** Reject non-active connections (such as reauthorization_required) inside the save transaction. */
+  requireActiveConnection?: boolean;
 }
 
 export interface UpdateSocialPostInput
@@ -561,7 +556,7 @@ export function mapSocialPost(record: SocialPostRecord): SocialPostSummary {
     canApprove: providerEnabled && record.status === "NEEDS_APPROVAL",
     canReject: record.status === "NEEDS_APPROVAL",
     connectionNeedsReconnect:
-      RECONNECT_SENSITIVE_STATUSES.includes(record.status) &&
+      RECONNECT_SENSITIVE_POST_STATUSES.includes(record.status) &&
       record.socialConnection !== null &&
       record.socialConnection.status !== "active",
   };
@@ -1864,11 +1859,17 @@ export async function createSocialPost(
       tx,
     );
   } else if (input.socialConnectionId) {
-    connection = await requireProjectConnection(
-      input.projectId,
-      input.socialConnectionId,
-      tx,
-    );
+    connection = input.requireActiveConnection
+      ? await requireActiveProjectConnection(
+          input.projectId,
+          input.socialConnectionId,
+          tx,
+        )
+      : await requireProjectConnection(
+          input.projectId,
+          input.socialConnectionId,
+          tx,
+        );
   }
 
   const provider = connection?.provider ?? "x";

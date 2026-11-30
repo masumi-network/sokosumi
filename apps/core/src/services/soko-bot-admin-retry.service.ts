@@ -1,5 +1,6 @@
 import type { Prisma, SokoBot, SokoBotTurn } from "@sokosumi/database";
 import {
+  isSokoBotCapability,
   isSokoBotSandboxCapability,
   parseOwnerAuthority,
 } from "@sokosumi/soko-bot";
@@ -8,17 +9,26 @@ import {
   sokoBotActingUserId,
   sokoBotScheduleActingUserId,
 } from "@/lib/soko-bot/acting-user";
+import type { PresetRoute } from "@/lib/soko-bot/classifier";
 import {
   detachedNetworkScope,
   turnProvenance,
 } from "@/lib/soko-bot/detached-network";
 import {
   capabilitiesForWatchFollowUp,
+  isReadOnlyCapability,
   isScheduleAuthorityRevoked,
   isWatchClientTurnId,
   type OwnerAuthorityAskedByKind,
   resolveSocialWriteOrigin,
 } from "@/lib/soko-bot/owner-authority";
+import {
+  OWNER_SCHEDULE_TAINT_SELECT,
+  type OwnerSchedulePolicy,
+  resolvePinnedOwnerSchedulePolicy,
+  storedOwnerSchedulePolicy,
+  storedTurnBudgetClass,
+} from "@/lib/soko-bot/owner-schedule-taint";
 import {
   failedTurnRoute,
   isStoredMeetingPrep,
@@ -26,6 +36,7 @@ import {
   scheduleAuthorityRoute,
   storedMeetingPrepKind,
   storedMeetingRetrySlot,
+  storedScheduleCapabilities,
   systemScheduleRoute,
 } from "@/lib/soko-bot/system-routes";
 import type { StartSokoBotTurnInput } from "@/lib/soko-bot/turn-start";
@@ -58,6 +69,8 @@ export function loadAdminScheduleRun(sokoBotId: string, runId: string) {
       turn: {
         select: {
           ...ORIGIN_TURN,
+          route: true,
+          capabilityNames: true,
           userMessage: true,
           status: true,
           network: true,
@@ -179,29 +192,130 @@ export async function scheduleRetryInput(
     !systemRoute && hasPersistedAuthority
       ? await isScheduleAuthorityRevoked(run.schedule)
       : false;
-  const presetRoute =
-    systemRoute ??
-    (hasPersistedAuthority
-      ? scheduleAuthorityRoute({
+  const actingUserId = sokoBotScheduleActingUserId({
+    requestedByUserId: run.schedule.requestedByUserId,
+    systemKey: run.schedule.systemKey,
+    sokoBot: bot,
+  });
+  // Intersect the original turn's capability list with the current schedule
+  // and live grant so a formerly read-only occurrence can never gain write
+  // tools after a later owner edit. When the original turn's capability list
+  // is unavailable (e.g. run failed before creating a turn), fall back
+  // restrictively to read-only capabilities.
+  let presetRoute: PresetRoute | undefined = systemRoute;
+  if (!systemRoute) {
+    const hasOriginalTurnCaps = Array.isArray(run.turn?.capabilityNames);
+    const currentScheduleCaps = (run.schedule.capabilityNames ?? []).filter(
+      isSokoBotCapability,
+    );
+    const routeKind = run.turn?.route ?? "DELEGATE_TASK";
+    if (hasOriginalTurnCaps) {
+      const originalCaps =
+        run.turn!.capabilityNames.filter(isSokoBotCapability);
+      const scheduleCapSet = new Set(currentScheduleCaps);
+      const narrowedCaps =
+        currentScheduleCaps.length > 0
+          ? originalCaps.filter((capability) => scheduleCapSet.has(capability))
+          : originalCaps;
+      if (narrowedCaps.length === 0) {
+        presetRoute = {
+          route: routeKind,
+          reason:
+            "Schedule run retry restricted: original turn had no overlapping capabilities with the current schedule.",
+          capabilities: [],
+          sandbox: false,
+        };
+      } else if (hasPersistedAuthority) {
+        const intersected = scheduleAuthorityRoute({
           id: run.schedule.id,
           sokoBotId: run.schedule.sokoBotId,
           workspaceId: run.schedule.workspaceId,
-          capabilityNames: run.schedule.capabilityNames ?? [],
+          capabilityNames: narrowedCaps,
           authority: run.schedule.authority,
-          actingUserId: sokoBotScheduleActingUserId({
-            requestedByUserId: run.schedule.requestedByUserId,
-            systemKey: run.schedule.systemKey,
-            sokoBot: bot,
-          }),
+          actingUserId,
           botUserId: bot.userId,
           botProjectId: bot.projectId ?? null,
           botVersionId: bot.versionId ?? null,
           ...(revoked ? { revoked: true } : {}),
-        })
-      : undefined);
+        });
+        presetRoute = {
+          ...intersected,
+          route: routeKind,
+        };
+      } else {
+        presetRoute = {
+          route: routeKind,
+          reason:
+            "Schedule run retry restricted to original turn capabilities.",
+          capabilities: narrowedCaps,
+          sandbox: narrowedCaps.some(isSokoBotSandboxCapability),
+        };
+      }
+    } else {
+      const fallbackReadOnlyCaps = storedScheduleCapabilities(
+        run.schedule.capabilityNames ?? [],
+      ).filter(isReadOnlyCapability);
+      if (fallbackReadOnlyCaps.length === 0) {
+        presetRoute = {
+          route: routeKind,
+          reason:
+            "Schedule run retry restricted: original turn capability list is unavailable.",
+          capabilities: [],
+          sandbox: false,
+        };
+      } else if (hasPersistedAuthority) {
+        const intersected = scheduleAuthorityRoute({
+          id: run.schedule.id,
+          sokoBotId: run.schedule.sokoBotId,
+          workspaceId: run.schedule.workspaceId,
+          capabilityNames: fallbackReadOnlyCaps,
+          authority: run.schedule.authority,
+          actingUserId,
+          botUserId: bot.userId,
+          botProjectId: bot.projectId ?? null,
+          botVersionId: bot.versionId ?? null,
+          ...(revoked ? { revoked: true } : {}),
+        });
+        const readOnlyCaps = (intersected.capabilities ?? []).filter(
+          isReadOnlyCapability,
+        );
+        presetRoute = {
+          route: routeKind,
+          reason:
+            "Schedule run retry restricted to read-only capabilities because the original turn capability list is unavailable.",
+          capabilities: readOnlyCaps,
+          sandbox: false,
+        };
+      } else {
+        presetRoute = {
+          route: routeKind,
+          reason:
+            "Schedule run retry restricted to read-only capabilities because the original turn capability list is unavailable.",
+          capabilities: fallbackReadOnlyCaps,
+          sandbox: false,
+        };
+      }
+    }
+  }
+  // Recover the original frozen occurrence instruction (`run.prompt` or the
+  // failed turn's immutable `userMessage`). Never fall back to live
+  // `run.schedule.prompt` when computing room permissions: a later schedule
+  // edit must not redirect an earlier occurrence.
+  const savedOccurrencePrompt = run.prompt ?? run.turn?.userMessage ?? null;
+  const ownerSchedule = !systemRoute
+    ? await resolvePinnedOwnerSchedulePolicy({
+        schedule: { ...run.schedule, sokoBot: { userId: bot.userId } },
+        occurrencePrompt: savedOccurrencePrompt,
+        occurrenceCreatedAt: run.createdAt ?? run.scheduledFor,
+        recordedBudgetClass: storedTurnBudgetClass(run.turn?.classification),
+        revoked,
+        existingPolicy: storedOwnerSchedulePolicy(run.turn?.classification),
+      })
+    : null;
   return {
-    message: run.prompt ?? run.schedule.prompt,
+    message: savedOccurrencePrompt ?? run.schedule.prompt,
     presetRoute,
+    ...(ownerSchedule ? { ownerSchedule } : {}),
   };
 }
 
@@ -260,6 +374,7 @@ export async function failedRetryInput(
     sokoBot: bot,
   });
   let presetRoute = slot ? undefined : failedTurnRoute(failed);
+  let ownerSchedule: OwnerSchedulePolicy | null = null;
   if (
     !slot &&
     (failed.source === "SCHEDULE" ||
@@ -340,25 +455,64 @@ export async function failedRetryInput(
       origin.source === "SCHEDULE" &&
       origin.scheduleAuthority.kind === "schedule"
     ) {
-      const intersected = scheduleAuthorityRoute({
-        id: origin.scheduleAuthority.scheduleId,
-        sokoBotId: bot.id,
-        workspaceId: failed.workspaceId,
-        capabilityNames: failed.capabilityNames,
-        authority: origin.scheduleAuthority.authority,
-        actingUserId,
-        botUserId: bot.userId,
-        botProjectId: bot.projectId ?? null,
-        botVersionId: bot.versionId ?? null,
-        ...(origin.scheduleAuthority.revoked ? { revoked: true } : {}),
-      });
-      presetRoute = {
-        route: failed.route ?? intersected.route,
-        writeScope: presetRoute?.writeScope,
-        reason: intersected.reason,
-        capabilities: intersected.capabilities,
-        sandbox: intersected.sandbox,
-      };
+      const originalFailedCaps =
+        failed.capabilityNames.filter(isSokoBotCapability);
+      if (originalFailedCaps.length === 0) {
+        presetRoute = {
+          route: failed.route ?? "DELEGATE_TASK",
+          writeScope: presetRoute?.writeScope,
+          reason:
+            "Schedule turn retry restricted: original turn had no capabilities.",
+          capabilities: [],
+          sandbox: false,
+        };
+      } else {
+        const intersected = scheduleAuthorityRoute({
+          id: origin.scheduleAuthority.scheduleId,
+          sokoBotId: bot.id,
+          workspaceId: failed.workspaceId,
+          capabilityNames: originalFailedCaps,
+          authority: origin.scheduleAuthority.authority,
+          actingUserId,
+          botUserId: bot.userId,
+          botProjectId: bot.projectId ?? null,
+          botVersionId: bot.versionId ?? null,
+          ...(origin.scheduleAuthority.revoked ? { revoked: true } : {}),
+        });
+        presetRoute = {
+          route: failed.route ?? intersected.route,
+          writeScope: presetRoute?.writeScope,
+          reason: intersected.reason,
+          capabilities: intersected.capabilities,
+          sandbox: intersected.sandbox,
+        };
+      }
+      if (
+        !origin.scheduleAuthority.revoked &&
+        failed.chainDepth === 0 &&
+        failed.parentTurnId === null &&
+        !(failed.askedByUserId && failed.askedByUserId !== bot.userId)
+      ) {
+        const scheduleRow = await prisma.sokoBotSchedule.findFirst({
+          where: {
+            id: origin.scheduleAuthority.scheduleId,
+            sokoBotId: bot.id,
+          },
+          select: OWNER_SCHEDULE_TAINT_SELECT,
+        });
+        if (scheduleRow) {
+          ownerSchedule = await resolvePinnedOwnerSchedulePolicy({
+            schedule: { ...scheduleRow, sokoBot: { userId: bot.userId } },
+            occurrencePrompt: failed.userMessage.trim()
+              ? failed.userMessage
+              : null,
+            occurrenceCreatedAt: failed.createdAt ?? null,
+            recordedBudgetClass: storedTurnBudgetClass(failed.classification),
+            revoked: origin.scheduleAuthority.revoked,
+            existingPolicy: storedOwnerSchedulePolicy(failed.classification),
+          });
+        }
+      }
     }
   }
   const input = slot
@@ -373,6 +527,7 @@ export async function failedRetryInput(
     source: "ADMIN_RETRY",
     clientTurnId,
     ...input,
+    ...(ownerSchedule ? { ownerSchedule } : {}),
     // A retry replays untrusted text, so it must not replay it with a
     // wider grant than the turn that failed. Dropping these turned a
     // failed depth-1 turn another assistant asked for — read-only, and

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { describe, it } from "node:test";
+import { describe, it, vi } from "vitest";
 
 import {
   applyUrlsToProcessEnv,
@@ -119,18 +119,19 @@ const AGENT_HOST = "ep-agent.us-east-1.aws.neon.tech";
 const AGENT_URL = `postgresql://u:p@${AGENT_HOST}/neondb`;
 const AGENT_POOLED_URL = AGENT_URL.replace("ep-agent", "ep-agent-pooler");
 
-it("gives the migration child both verified URLs even when the ambient URLs target another branch", (t) => {
-  t.mock.property(process, "env", {
-    DATABASE_URL: AGENT_POOLED_URL.replace("ep-agent", "ep-other"),
-    DATABASE_URL_UNPOOLED: AGENT_URL.replace("ep-agent", "ep-other"),
-  });
-  const spawn = t.mock.fn(() => ({ status: 0 }));
+it("gives the migration child both verified URLs even when the ambient URLs target another branch", () => {
+  vi.stubEnv("DATABASE_URL", AGENT_POOLED_URL.replace("ep-agent", "ep-other"));
+  vi.stubEnv(
+    "DATABASE_URL_UNPOOLED",
+    AGENT_URL.replace("ep-agent", "ep-other"),
+  );
+  const spawn = vi.fn(() => ({ status: 0 }));
   runMigrations(
     { databaseUrl: AGENT_POOLED_URL, databaseUrlUnpooled: AGENT_URL },
     spawn,
   );
-  assert.equal(spawn.mock.callCount(), 1);
-  const [command, args, { env }] = spawn.mock.calls[0].arguments;
+  assert.equal(spawn.mock.calls.length, 1);
+  const [command, args, { env }] = spawn.mock.calls[0];
   assert.equal(command, "pnpm");
   assert.deepEqual(args, ["prisma:migrate:deploy"]);
   assert.equal(env.DATABASE_URL, AGENT_POOLED_URL);
@@ -386,7 +387,7 @@ describe("seedDatabase", () => {
 
   it("pairs the provisioned URL with the public layout when with-db.mjs launches the seed", async (t) => {
     const repoRoot = await mkdtemp(path.join(tmpdir(), "agent-db-seed-"));
-    t.after(() => rm(repoRoot, { recursive: true, force: true }));
+    t.onTestFinished(() => rm(repoRoot, { recursive: true, force: true }));
     await writeEnvFile(repoRoot, PROVISIONED);
     // What with-db.mjs does before it starts the command: the provisioned
     // URLs replace the shell's, the shell's schema names stay.

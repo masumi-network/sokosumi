@@ -153,6 +153,22 @@ describe("cmo-v4", () => {
       ).toBe(true);
   });
 
+  it("keeps create_social_post aligned with Core picker registration for personal bots and Cuso's preview handler", () => {
+    const personal = SOKO_BOT_TOOL_DESCRIPTIONS.create_social_post;
+    expect(personal).toContain(
+      "call create_social_post without socialConnectionId so Core registers the account question",
+    );
+    expect(personal).not.toContain(
+      "ask the owner which account to use before calling create_social_post",
+    );
+
+    const cuso = sokoBotToolDescription("create_social_post", v4);
+    expect(cuso).not.toContain("accountQuestionId");
+    expect(cuso).not.toContain("Project Social");
+    expect(cuso).toContain("X preview draft");
+    expect(cuso).toContain("Channels page");
+  });
+
   it("leaves every other bot's words alone", () => {
     for (const version of [v2, getSokoBotVersion("v33")]) {
       expect(sokoBotIdentity(version)).toContain("You are Soko Bot");

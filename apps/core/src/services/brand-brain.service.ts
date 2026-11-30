@@ -5,7 +5,6 @@ import type {
 import { sharedTable } from "@sokosumi/database/sql-tables";
 import {
   type BrandBrain,
-  brandBrainSchema,
   CMO_BRAND_SECTION_KEYS,
   type CmoBrandAnswer,
   type CmoBrandFinding,
@@ -165,17 +164,56 @@ export async function saveBrandBrain(
           questions,
         }
       : null;
+    const superseded = new Set(before?.supersededQuestionIds ?? []);
+    if (options.by !== "cuso") {
+      for (const question of questions) {
+        if (!question.answer) continue;
+        const sentSection = incoming[question.section];
+        if (!sentSection) continue;
+        const prevSection = stored.profile[question.section];
+        const nextSection = profile[question.section];
+        const edited =
+          sentSection.answer !== prevSection?.answer ||
+          (sentSection.findings.length > 0 &&
+            sectionFindingsChanged(
+              prevSection?.findings,
+              nextSection?.findings ?? [],
+            ));
+        if (!edited) continue;
+        const point = answerFinding(question)?.point?.trim();
+        if (!point) continue;
+        const nextPoints = new Set(
+          (nextSection?.findings ?? []).map((finding) => finding.point.trim()),
+        );
+        if (!nextPoints.has(point)) superseded.add(question.id);
+      }
+    }
+    const questionIds = new Set(questions.map((question) => question.id));
+    const supersededQuestionIds = [...superseded].filter((id) =>
+      questionIds.has(id),
+    );
     // Whose words the promise is: a member's rewrite marks it theirs, and
     // Cuso writing it again makes it his.
     const rewritten = promiseOf(merged) !== promiseOf(before);
     const promiseByOwner = rewritten
       ? options.by !== "cuso"
       : before?.promiseByOwner === true;
-    const { promiseByOwner: _sent, ...rest } = (merged ?? {}) as {
+    const {
+      promiseByOwner: _sent,
+      supersededQuestionIds: _sentSuperseded,
+      ...rest
+    } = (merged ?? {}) as {
       promiseByOwner?: boolean;
+      supersededQuestionIds?: string[];
     };
     const essentials = merged
-      ? { ...rest, ...(promiseByOwner ? { promiseByOwner } : {}) }
+      ? {
+          ...rest,
+          ...(promiseByOwner ? { promiseByOwner } : {}),
+          ...(supersededQuestionIds.length > 0
+            ? { supersededQuestionIds }
+            : {}),
+        }
       : null;
     const body = jsonInput(
       essentials ? { ...essentials, profile } : { profile },
@@ -209,7 +247,7 @@ export async function saveStudioBrandCopy(
         'copy.tone: this Project has no voice tone yet, and the brand kit can\'t be saved without one. Ask the person how the brand should sound (for example "Warm and direct") and send that as copy.tone.',
       );
     const body = jsonInput(
-      brandBrainSchema.parse({
+      storedBrandBrainSchema.parse({
         products: [],
         competitors: [],
         channels: [],
@@ -235,6 +273,17 @@ export async function saveStudioBrandCopy(
     });
     return updatedAt.toISOString();
   });
+}
+
+function sectionFindingsChanged(
+  before: readonly CmoBrandFinding[] | undefined,
+  after: readonly CmoBrandFinding[],
+): boolean {
+  const prev = before ?? [];
+  if (prev.length !== after.length) return true;
+  return prev.some(
+    (finding, index) => finding.point.trim() !== after[index]?.point.trim(),
+  );
 }
 
 /**
@@ -493,11 +542,19 @@ export async function answerBrandBrainQuestion(
       ...brain.profile,
       ...(updatedSection ? { [question.section]: updatedSection } : {}),
     };
+    const { supersededQuestionIds: prevSuperseded, ...brainWithoutSuperseded } =
+      brain;
+    const supersededQuestionIds = (prevSuperseded ?? []).filter(
+      (id) => id !== question.id,
+    );
     await tx.brandBrain.update({
       where: { projectId },
       data: {
         body: jsonInput({
-          ...brain,
+          ...brainWithoutSuperseded,
+          ...(supersededQuestionIds.length > 0
+            ? { supersededQuestionIds }
+            : {}),
           profile,
           questions: brain.questions.map((candidate) =>
             candidate.id === question.id ? answered : candidate,
@@ -546,40 +603,128 @@ function storedBrandBrain(value: unknown): { profile: CmoBrandProfile } {
   return { ...record, profile: profile.success ? profile.data : {} };
 }
 
+/** Key business sections whose concrete findings stay in the compact packet. */
+const KEY_FINDING_SECTIONS: ReadonlySet<CmoBrandSectionKey> = new Set([
+  "offer",
+  "pricing",
+  "problems",
+  "value",
+  "positioning",
+  "company",
+  "sales",
+]);
+/** Non-owner key findings kept per key section so the packet stays bounded. */
+const MAX_KEY_FINDING_POINTS = 4;
+
 /**
- * The Brand Brain as a turn reads it: each section's headline, answer, what
- * its findings mean and its open questions. The findings themselves stay
- * stored; a full profile no longer fits a context packet.
+ * Owner-confirmed facts: answers from `answerBrandBrainQuestion` and facts
+ * added or confirmed in the Brand Brain UI (`ownerFinding`) carry high
+ * confidence with no external sourceUrl and typically no implication.
+ */
+function isOwnerConfirmedFinding(
+  finding: CmoBrandFinding,
+  answeredPoints: ReadonlySet<string>,
+): boolean {
+  const point = finding.point?.trim();
+  if (!point) return false;
+  if (answeredPoints.has(point)) return true;
+  return (
+    finding.evidence === "fact" &&
+    finding.confidence === "high" &&
+    !finding.sourceUrl
+  );
+}
+
+/**
+ * The Brand Brain as a turn reads it: each section's headline, answer,
+ * owner-confirmed facts (even without an implication), key business findings,
+ * what its findings mean and its open questions. Full evidence metadata stays
+ * stored so a full profile never overflows a context packet.
  */
 export function compactBrandBrain(
   brain: BrandBrain | null,
 ): Record<string, unknown> | null {
   if (!brain) return null;
-  const profile = Object.fromEntries(
-    Object.entries(brain.profile ?? {}).flatMap(([key, section]) =>
-      section
-        ? [
-            [
-              key,
-              {
-                headline: section.headline,
-                answer: section.answer,
-                soWhat: section.findings
-                  .map((finding) => finding.implication)
-                  .filter(Boolean)
-                  .slice(0, 2),
-                openQuestions: section.openQuestions,
-                findingsStored: section.findings.length,
-              },
-            ],
-          ]
-        : [],
-    ),
+  const superseded = new Set(
+    (brain as StoredBrandBrainBody).supersededQuestionIds ?? [],
   );
-  // An answered question already lives in its section as a finding.
-  const questions = brain.questions.filter((question) => !question.answer);
+  const answeredPoints = new Set<string>();
+  const answeredBySection = new Map<CmoBrandSectionKey, string[]>();
+  for (const question of brain.questions ?? []) {
+    if (!question.answer || superseded.has(question.id)) continue;
+    const point = answerFinding(question)?.point?.trim();
+    if (!point) continue;
+    answeredPoints.add(point);
+    const list = answeredBySection.get(question.section) ?? [];
+    if (!list.includes(point)) list.push(point);
+    answeredBySection.set(question.section, list);
+  }
+
+  const profileKeys = new Set<string>(Object.keys(brain.profile ?? {}));
+  for (const key of answeredBySection.keys()) profileKeys.add(key);
+
+  const profile = Object.fromEntries(
+    [...profileKeys].flatMap((key) => {
+      const sectionKey = key as CmoBrandSectionKey;
+      const section = brain.profile?.[sectionKey];
+      const answered = answeredBySection.get(sectionKey) ?? [];
+      if (!section && answered.length === 0) return [];
+      const findings = section?.findings ?? [];
+      const ownerFacts: string[] = [];
+      const addFact = (list: string[], raw: string | undefined) => {
+        const text = raw?.trim();
+        if (text && !list.includes(text)) list.push(text);
+      };
+      for (const finding of findings) {
+        if (isOwnerConfirmedFinding(finding, answeredPoints)) {
+          addFact(ownerFacts, finding.point);
+        }
+      }
+      for (const point of answered) addFact(ownerFacts, point);
+
+      const facts = [...ownerFacts];
+      if (KEY_FINDING_SECTIONS.has(sectionKey)) {
+        let added = 0;
+        for (const finding of findings) {
+          if (added >= MAX_KEY_FINDING_POINTS) break;
+          if (finding.evidence !== "fact" || finding.confidence === "low")
+            continue;
+          const point = finding.point?.trim();
+          if (!point || facts.includes(point)) continue;
+          facts.push(point);
+          added += 1;
+        }
+      }
+
+      return [
+        [
+          key,
+          {
+            ...(section?.headline !== undefined
+              ? { headline: section.headline }
+              : {}),
+            answer: section?.answer ?? ownerFacts[0] ?? "",
+            ...(facts.length > 0 ? { facts } : {}),
+            soWhat: findings
+              .map((finding) => finding.implication)
+              .filter(Boolean)
+              .slice(0, 2),
+            openQuestions: section?.openQuestions ?? [],
+            findingsStored: findings.length,
+          },
+        ],
+      ];
+    }),
+  );
+  // Answered questions are already preserved in their sections' `facts`.
+  const questions = (brain.questions ?? []).filter(
+    (question) => !question.answer,
+  );
   // Core's own marks stay out: Cuso reads what he and the owner wrote.
-  const { promiseByOwner: _owner, ...essentials } =
-    brain as StoredBrandBrainBody;
+  const {
+    promiseByOwner: _owner,
+    supersededQuestionIds: _superseded,
+    ...essentials
+  } = brain as StoredBrandBrainBody;
   return { ...essentials, profile, questions };
 }

@@ -18,6 +18,11 @@ import {
 } from "@/lib/soko-bot/detached-network";
 import { isScheduleAuthorityRevoked } from "@/lib/soko-bot/owner-authority";
 import {
+  isOwnerAuthoredCustomSchedule,
+  resolvePinnedOwnerSchedulePolicy,
+  type ScheduleRunOwnerAuthorization,
+} from "@/lib/soko-bot/owner-schedule-taint";
+import {
   isRetryableSokoBotRuntimeError,
   SokoBotRuntimeUnavailableError,
 } from "@/lib/soko-bot/runtime-errors";
@@ -124,6 +129,7 @@ interface ClaimedOccurrence {
     id: string;
     attempt: number;
     scheduledFor: Date;
+    createdAt?: Date;
     prompt: string | null;
     turnId: string | null;
     leaseToken: string;
@@ -233,18 +239,23 @@ export function sokoBotScheduleClientTurnId(
  * is, so the run can end a follow-up whose purpose is done, then the prompt.
  * Built-in rhythms keep their own prompt.
  */
-export function scheduleRunPrompt(schedule: {
-  id: string;
-  name: string;
-  prompt: string;
-  systemKey: string | null;
-  runOnce: boolean;
-  cronExpression: string;
-  timezone: string;
-  taskId: string | null;
-  jobId: string | null;
-  authority?: unknown;
-}): string {
+export function scheduleRunPrompt(
+  schedule: {
+    id: string;
+    name: string;
+    prompt: string;
+    systemKey: string | null;
+    runOnce: boolean;
+    cronExpression: string;
+    timezone: string;
+    taskId: string | null;
+    jobId: string | null;
+    authority?: unknown;
+  },
+  options?: {
+    ownerAuthorization?: ScheduleRunOwnerAuthorization;
+  },
+): string {
   if (schedule.systemKey) return schedule.prompt;
   const watches = schedule.taskId
     ? ` It watches Task ${schedule.taskId}; Core removes it once that Task finishes.`
@@ -276,7 +287,16 @@ export function scheduleRunPrompt(schedule: {
       lifecycle = `It repeats (cron "${schedule.cronExpression}", ${schedule.timezone}). Its owner stop rule allows ending it once ${kind} ${stopRule.targetId} is settled; only then remove it with delete_schedule and scheduleId ${schedule.id}.`;
     }
   }
-  return `[Schedule "${schedule.name}" (scheduleId ${schedule.id}). ${lifecycle}${watches}]\n\n${schedule.prompt}`;
+  // Keep schedule.name inside quotes without closing quotes/brackets so a
+  // schedule name can never spoof the Core-stamped scheduleId/authority marker.
+  const safeName = schedule.name.replace(/["\]\r\n]+/g, " ").trim();
+  const authMarker =
+    options?.ownerAuthorization?.kind === "owner"
+      ? `; owner grant ${options.ownerAuthorization.grantId}`
+      : options?.ownerAuthorization?.kind === "standard"
+        ? "; standard"
+        : "";
+  return `[Schedule "${safeName}" (scheduleId ${schedule.id}${authMarker}). ${lifecycle}${watches}]\n\n${schedule.prompt}`;
 }
 
 export class SokoBotSchedulesSyncService {
@@ -361,7 +381,10 @@ export class SokoBotSchedulesSyncService {
       data: {
         status: "CLAIMED",
         attempt: { increment: 1 },
-        prompt: pending.prompt ?? pending.schedule.prompt,
+        // Never overwrite a historical null prompt with the live schedule
+        // prompt; older occurrences without a saved prompt must not inherit a
+        // later destination edit.
+        ...(pending.prompt !== null ? { prompt: pending.prompt } : {}),
         leaseToken,
         leaseExpiresAt,
       },
@@ -373,7 +396,8 @@ export class SokoBotSchedulesSyncService {
         id: run.id,
         attempt: pending.attempt + 1,
         scheduledFor: run.scheduledFor,
-        prompt: run.prompt ?? pending.schedule.prompt,
+        createdAt: run.createdAt,
+        prompt: run.prompt,
         turnId: run.turnId,
         leaseToken,
         leaseExpiresAt,
@@ -436,91 +460,167 @@ export class SokoBotSchedulesSyncService {
     }
 
     const scheduledFor = due.nextRunAt;
-    const walkFrom = new Date(Math.max(scheduledFor.getTime(), Date.now()));
-    const nextCronAt = due.runOnce
-      ? scheduledFor
-      : computeNextRunWithMinimumInterval(
-          {
-            cron: due.cronExpression,
-            timezone: due.timezone,
-            from: walkFrom,
-          },
-          MIN_SCHEDULE_INTERVAL_MS,
-        );
-    if (!nextCronAt) {
-      await prisma.sokoBotSchedule.update({
-        where: { id: due.id },
-        data: {
-          enabled: false,
-          consecutiveFailures: { increment: 1 },
-        },
-      });
-      return null;
-    }
-
     const leaseToken = randomUUID();
     const leaseExpiresAt = new Date(Date.now() + SCHEDULE_LEASE_MS);
+    let stopRuleScheduleId: string | null = null;
+    let disabledForFailures: ScheduleFailures | null = null;
     const claimed = await prisma.$transaction(async (tx) => {
-      let nextRunAt = nextCronAt;
-      // Only schedules a member or the bot set up have runs moved or skipped.
-      if (!due.runOnce && !due.systemKey && !due.taskId && !due.jobId) {
-        // Same lock a Calendar run change takes before it writes, so the
-        // walk below sees every run moved or skipped up to this claim.
+      // Built-in rhythms have no Calendar run changes and never carry custom
+      // OwnerAuthority or owner-authored prompts; skip the row lock for them.
+      // For every custom schedule (`systemKey === null`), lock the schedule row
+      // FIRST (same lock updateSokoBotSchedule and Calendar run changes take),
+      // then re-read prompt, authority, cron, and counters from this exact
+      // locked revision so an occurrence can never combine a stale pre-lock
+      // prompt with a newer grant.
+      let locked = due;
+      if (!due.systemKey) {
         await tx.$queryRaw`
           SELECT "id" FROM ${sharedTable("soko_bot_schedule")}
           WHERE "id" = ${due.id}::uuid
           FOR UPDATE
         `;
+        if (typeof tx.sokoBotSchedule.findFirst === "function") {
+          const fresh = await tx.sokoBotSchedule.findFirst({
+            where: {
+              id: due.id,
+              enabled: true,
+              nextRunAt: scheduledFor,
+              sokoBot: {
+                archivedAt: null,
+                status: { not: "PAUSED" },
+                proactivePaused: false,
+              },
+            },
+            include: {
+              sokoBot: {
+                select: { userId: true, projectId: true, versionId: true },
+              },
+            },
+          });
+          if (!fresh?.nextRunAt) return null;
+          locked = fresh;
+        }
+      }
+      if (locked.consecutiveFailures >= MAX_CONSECUTIVE_SCHEDULE_FAILURES) {
+        const disabled = await tx.sokoBotSchedule.updateMany({
+          where: { id: locked.id, enabled: true },
+          data: { enabled: false },
+        });
+        if (disabled.count > 0) disabledForFailures = locked;
+        return null;
+      }
+      const lockedAuthority = parseOwnerAuthority(locked.authority);
+      if (
+        lockedAuthority?.stopRule.mode === "ends_after_runs" &&
+        locked.completedRuns >= lockedAuthority.stopRule.maxRuns
+      ) {
+        stopRuleScheduleId = locked.id;
+        return null;
+      }
+      const walkFrom = new Date(Math.max(scheduledFor.getTime(), Date.now()));
+      const nextCronAt = locked.runOnce
+        ? scheduledFor
+        : computeNextRunWithMinimumInterval(
+            {
+              cron: locked.cronExpression,
+              timezone: locked.timezone,
+              from: walkFrom,
+            },
+            MIN_SCHEDULE_INTERVAL_MS,
+          );
+      if (!nextCronAt) {
+        await tx.sokoBotSchedule.update({
+          where: { id: locked.id },
+          data: {
+            enabled: false,
+            consecutiveFailures: { increment: 1 },
+          },
+        });
+        return null;
+      }
+      let nextRunAt = nextCronAt;
+      // Only schedules a member or the bot set up have runs moved or skipped.
+      if (
+        !locked.runOnce &&
+        !locked.systemKey &&
+        !locked.taskId &&
+        !locked.jobId
+      ) {
         const changes = await tx.sokoBotScheduleRunChange.findMany({
-          where: { scheduleId: due.id },
+          where: { scheduleId: locked.id },
           select: { originalAt: true, scheduledAt: true },
         });
         // Cron runs a late claim missed coalesce into `nextCronAt`, but a
         // moved run after this one fires even when its time already passed:
         // moves walk from `scheduledFor`, cron times from `nextCronAt`.
         nextRunAt =
-          nextEffectiveRun(due, changes, scheduledFor, nextCronAt) ??
+          nextEffectiveRun(locked, changes, scheduledFor, nextCronAt) ??
           nextCronAt;
       }
       const moved = await tx.sokoBotSchedule.updateMany({
         where: {
-          id: due.id,
+          id: locked.id,
           enabled: true,
           nextRunAt: scheduledFor,
         },
         // A one-time schedule is spent by its claim; a failed run retries
         // through its run row, not the schedule.
-        data: due.runOnce
+        data: locked.runOnce
           ? { enabled: false, lastRunAt: scheduledFor }
           : { nextRunAt, lastRunAt: scheduledFor },
       });
       if (moved.count === 0) return null;
-      return tx.sokoBotScheduleRun.create({
+      let ownerAuthorization: ScheduleRunOwnerAuthorization | undefined;
+      if (!locked.systemKey) {
+        const claimRevoked =
+          locked.authority != null
+            ? await isScheduleAuthorityRevoked(locked, tx)
+            : false;
+        ownerAuthorization =
+          lockedAuthority &&
+          isOwnerAuthoredCustomSchedule(locked, { revoked: claimRevoked })
+            ? { kind: "owner", grantId: lockedAuthority.grantId }
+            : { kind: "standard" };
+      }
+      const run = await tx.sokoBotScheduleRun.create({
         data: {
-          scheduleId: due.id,
+          scheduleId: locked.id,
           scheduledFor,
-          prompt: scheduleRunPrompt(due),
+          prompt: scheduleRunPrompt(
+            locked,
+            ownerAuthorization ? { ownerAuthorization } : undefined,
+          ),
           status: "CLAIMED",
           attempt: 1,
           leaseToken,
           leaseExpiresAt,
         },
       });
+      return { run, schedule: locked };
     });
+    if (disabledForFailures) {
+      reportScheduleDisabled(disabledForFailures);
+      return null;
+    }
+    if (stopRuleScheduleId) {
+      await disableScheduleIfCountLimitMet(stopRuleScheduleId, new Date());
+      return null;
+    }
     if (!claimed) return null;
     return {
       provenance,
       run: {
-        id: claimed.id,
-        attempt: claimed.attempt,
+        id: claimed.run.id,
+        attempt: claimed.run.attempt,
         scheduledFor,
-        prompt: claimed.prompt,
-        turnId: claimed.turnId,
+        createdAt: claimed.run.createdAt,
+        prompt: claimed.run.prompt,
+        turnId: claimed.run.turnId,
         leaseToken,
         leaseExpiresAt,
         status: "CLAIMED",
       },
-      schedule: due,
+      schedule: claimed.schedule,
       scheduledFor,
     };
   }
@@ -733,6 +833,16 @@ export class SokoBotSchedulesSyncService {
           !systemRoute && schedule.authority != null
             ? await isScheduleAuthorityRevoked(schedule)
             : false;
+        const ownerSchedule = !systemRoute
+          ? await resolvePinnedOwnerSchedulePolicy({
+              schedule,
+              // Pin room permissions strictly from the saved occurrence prompt
+              // (never live `schedule.prompt` if a historical row had none).
+              occurrencePrompt: run.prompt,
+              occurrenceCreatedAt: run.createdAt ?? null,
+              revoked: scheduleRevoked,
+            })
+          : null;
         const started = await sokoBotControlPlane.startTurn({
           ...provenance,
           userId: actingUserId,
@@ -742,6 +852,7 @@ export class SokoBotSchedulesSyncService {
           message,
           source: "SCHEDULE",
           ownScheduleId: schedule.systemKey ? undefined : schedule.id,
+          ...(ownerSchedule ? { ownerSchedule } : {}),
           // Built-in rhythms run on the route Core gives them; a schedule the
           // owner or the bot wrote runs with its stored tools intersected
           // against its persisted OwnerAuthority.
@@ -763,6 +874,9 @@ export class SokoBotSchedulesSyncService {
             runId: run.id,
             attempt: run.attempt,
             leaseToken: run.leaseToken,
+            ...(run.prompt === null && !schedule.systemKey
+              ? { expectedPrompt: null }
+              : {}),
           },
         });
         turnId = started.turnId;

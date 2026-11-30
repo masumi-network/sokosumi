@@ -1195,7 +1195,8 @@ describe.runIf(enabled && !onSplitLayout)(
         },
         image_studio_state_read: {
           status: 200,
-          statementCount: 43,
+          // Studio reads also sweep stale agent drawings in the requested project.
+          statementCount: 44,
           providers: [
             "fal.fetchQueueStatus",
             "fal.fetchQueueResult",
@@ -1206,7 +1207,7 @@ describe.runIf(enabled && !onSplitLayout)(
         },
         project_image_studio_read: {
           status: 200,
-          statementCount: 49,
+          statementCount: 50,
           providers: [
             "fal.fetchQueueStatus",
             "fal.fetchQueueResult",
@@ -1217,7 +1218,7 @@ describe.runIf(enabled && !onSplitLayout)(
         },
         project_image_studio_talking_videos_read: {
           status: 200,
-          statementCount: 15,
+          statementCount: 16,
           providers: [],
         },
         project_image_studio_write: {

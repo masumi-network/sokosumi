@@ -74,8 +74,12 @@ export const cmoMonthReviewSchema = z.object({
       }),
     )
     .default({}),
-  /** The rewrite run this review started, by its client turn id. */
+  /** The active (or latest) rewrite run this review started, by its client turn id. */
   rewriteRunId: z.string().optional(),
+  /** All chunked rewrite run ids started for round 1 (in dispatch order). */
+  rewriteRunIds: z.array(z.string()).optional(),
+  /** Remaining rewrite piece-id chunks waiting to run sequentially (1 chunk per turn). */
+  rewriteQueue: z.array(z.array(z.string())).optional(),
   /** Entry ids whose Jev verdict was missing/failed and must resume before closing this round. */
   incomplete: z.array(z.string()).optional(),
   /** How many of the month's styled pictures took each kind of print. */
@@ -1119,6 +1123,53 @@ export async function readCmoMonth(input: {
   };
 }
 
+/** Maximum flagged pieces handled by one rewrite turn to prevent single-shot timeouts. */
+export const CMO_REWRITE_CHUNK_SIZE = 12;
+
+/**
+ * Splits flagged pieces into bounded rewrite batches (grouped by channel in
+ * date order so each batch shares network writing skills and stays well inside
+ * a turn's step and time budget).
+ */
+export function cmoRewriteChunks(
+  pieces: readonly CmoPieceToRewrite[],
+  chunkSize = CMO_REWRITE_CHUNK_SIZE,
+): CmoPieceToRewrite[][] {
+  if (pieces.length === 0) return [];
+  const limit = Math.max(1, chunkSize);
+  const byChannel = new Map<string, CmoPieceToRewrite[]>();
+  const ordered = [...pieces].sort(
+    (a, b) =>
+      a.channel.localeCompare(b.channel) ||
+      `${a.date}${a.time ?? ""}${a.id}`.localeCompare(
+        `${b.date}${b.time ?? ""}${b.id}`,
+      ),
+  );
+  for (const piece of ordered) {
+    byChannel.set(piece.channel, [
+      ...(byChannel.get(piece.channel) ?? []),
+      piece,
+    ]);
+  }
+  const chunks: CmoPieceToRewrite[][] = [];
+  let tail: CmoPieceToRewrite[] = [];
+  for (const group of byChannel.values()) {
+    for (let index = 0; index < group.length; index += limit) {
+      const slice = group.slice(index, index + limit);
+      if (slice.length === limit) {
+        chunks.push(slice);
+      } else if (tail.length + slice.length <= limit) {
+        tail.push(...slice);
+      } else {
+        if (tail.length > 0) chunks.push(tail);
+        tail = [...slice];
+      }
+    }
+  }
+  if (tail.length > 0) chunks.push(tail);
+  return chunks;
+}
+
 const MEDIA_PLANNING_REASON_RE =
   /\b(?:its script|its hookLine|slide \d+ headline)\b/i;
 
@@ -1127,6 +1178,7 @@ export function cmoRewriteMessage(input: {
   businessName: string;
   shares: readonly CmoPillarShare[];
   pieces: readonly CmoPieceToRewrite[];
+  chunk?: { index: number; total: number };
 }): string {
   // The shares only matter to Cuso when a piece here is off its pillar.
   const off = input.pieces.some((piece) => piece.offPillar)
@@ -1134,11 +1186,15 @@ export function cmoRewriteMessage(input: {
         (share) => Math.abs(share.made - share.planned) > CMO_SHARE_TOLERANCE,
       )
     : [];
+  const batchSuffix =
+    input.chunk && input.chunk.total > 1
+      ? ` (batch ${input.chunk.index} of ${input.chunk.total})`
+      : "";
   const hasMediaPlanningFixes = input.pieces.some((piece) =>
     piece.reasons.some((reason) => MEDIA_PLANNING_REASON_RE.test(reason)),
   );
   return [
-    `Background run: rewrite pieces in ${input.businessName}'s month`,
+    `Background run: rewrite pieces in ${input.businessName}'s month${batchSuffix}`,
     "An evaluator read every piece you made. The pieces below miss their pillar, their network's writing skill or the brand's voice. Rewrite each one's words to fix what its line says, following your production skill and the writing skills below. Change only what a piece's line names: keep its other sentences, its facts from the Brand Brain and the strategy's offer, and its labelled lines as they are.",
     ...(off.length > 0
       ? [
@@ -1211,9 +1267,11 @@ async function enrichFactsForVersion(
 }
 
 /**
- * Reviews a made month once, and once more after its rewrite run.
- * `startRewrite` starts the run under the given id. Safe to call from any
- * sync: a review another caller already stored is left alone.
+ * Reviews a made month once, and once more after its rewrite run(s).
+ * `startRewrite` starts each rewrite chunk under its own id (bounded by
+ * `rewriteChunkSize`, defaulting to `CMO_REWRITE_CHUNK_SIZE`) sequentially so
+ * large months never time out in a single 50-post rewrite turn. Safe to call
+ * from any sync: a review another caller already stored is left alone.
  */
 export async function advanceCmoMonthReview(input: {
   sokoBotId: string;
@@ -1227,6 +1285,7 @@ export async function advanceCmoMonthReview(input: {
   runIdPrefix: string;
   ready: number;
   now: Date;
+  rewriteChunkSize?: number;
   startRewrite: (message: string, clientTurnId: string) => Promise<unknown>;
 }): Promise<void> {
   const { version, strategy, now } = input;
@@ -1243,10 +1302,106 @@ export async function advanceCmoMonthReview(input: {
       ["STARTING", "RUNNING", "CANCEL_REQUESTED"].includes(run.status)
     )
       return;
+    // Dispatch the next queued rewrite chunk (without re-running Jev) before Round 2.
+    if (before.rewriteQueue && before.rewriteQueue.length > 0) {
+      const pendingById = new Map(
+        cmoPiecesToRewrite(strategy, before, now).map((piece) => [
+          piece.id,
+          piece,
+        ]),
+      );
+      let queueIndex = 0;
+      let nextPieces: CmoPieceToRewrite[] = [];
+      while (queueIndex < before.rewriteQueue.length) {
+        const ids = before.rewriteQueue[queueIndex] ?? [];
+        queueIndex += 1;
+        nextPieces = ids.flatMap((id) => {
+          const piece = pendingById.get(id);
+          return piece ? [piece] : [];
+        });
+        if (nextPieces.length > 0) break;
+      }
+      if (nextPieces.length > 0) {
+        const startedIds = before.rewriteRunIds ?? [before.rewriteRunId!];
+        const nextIndex = startedIds.length + 1;
+        const remainingQueue = before.rewriteQueue.slice(queueIndex);
+        const totalChunks = startedIds.length + 1 + remainingQueue.length;
+        const nextRunId = `${input.runIdPrefix}review:${input.ready}:${nextIndex}`;
+        const nextReview: CmoMonthReview = {
+          ...before,
+          rewriteRunId: nextRunId,
+          rewriteRunIds: [...startedIds, nextRunId],
+          ...(remainingQueue.length > 0
+            ? { rewriteQueue: remainingQueue }
+            : { rewriteQueue: undefined }),
+        };
+        const { rewriteQueue, ...withoutEmptyQueue } = nextReview;
+        const persisted = rewriteQueue
+          ? nextReview
+          : (withoutEmptyQueue as CmoMonthReview);
+        const updated = await prisma.marketingStrategy.updateMany({
+          where: {
+            id: version.id,
+            monthReview: {
+              equals: version.monthReview as Prisma.InputJsonValue,
+            },
+          },
+          data: {
+            monthReview: persisted,
+          },
+        });
+        if (updated.count === 0) return;
+        try {
+          await input.startRewrite(
+            cmoRewriteMessage({
+              businessName: input.businessName,
+              shares: cmoPillarShares(strategy.pillars, before),
+              pieces: nextPieces,
+              chunk: { index: nextIndex, total: totalChunks },
+            }),
+            nextRunId,
+          );
+        } catch (error) {
+          // Roll back the CAS advance if starting the turn threw before creating
+          // the SokoBotTurn row so the next sync retries cleanly instead of wedging.
+          await prisma.marketingStrategy
+            .updateMany({
+              where: {
+                id: version.id,
+                monthReview: { equals: persisted as Prisma.InputJsonValue },
+              },
+              data: {
+                monthReview: version.monthReview as Prisma.InputJsonValue,
+              },
+            })
+            .catch(() => undefined);
+          throw error;
+        }
+        return;
+      }
+    }
   }
+  const clearDrainedQueue = async () => {
+    if (!before?.rewriteQueue || before.rewriteQueue.length === 0) return;
+    const { rewriteQueue: _drained, ...withoutQueue } = before;
+    await prisma.marketingStrategy
+      .updateMany({
+        where: {
+          id: version.id,
+          monthReview: {
+            equals: version.monthReview as Prisma.InputJsonValue,
+          },
+        },
+        data: { monthReview: withoutQueue as Prisma.InputJsonValue },
+      })
+      .catch(() => undefined);
+  };
   const round = before ? (resuming ? before.round : 2) : 1;
   const made = await madePieces(version, strategy.calendar);
-  if (made.length === 0) return;
+  if (made.length === 0) {
+    await clearDrainedQueue();
+    return;
+  }
   const pendingIds = resuming ? new Set(before!.incomplete) : null;
   const toCheck = pendingIds
     ? made.filter((piece) => pendingIds.has(piece.id))
@@ -1317,27 +1472,49 @@ export async function advanceCmoMonthReview(input: {
     !resuming &&
     Object.keys(mergedPieces).length === 0 &&
     Object.keys(mergedWriting).length === 0
-  )
+  ) {
+    await clearDrainedQueue();
     return;
+  }
   const review: CmoMonthReview = {
     round,
     checkedAt: now.toISOString(),
     pieces: mergedPieces,
     writing: mergedWriting,
     ...(before?.rewriteRunId ? { rewriteRunId: before.rewriteRunId } : {}),
+    ...(before?.rewriteRunIds ? { rewriteRunIds: before.rewriteRunIds } : {}),
     ...(remainingIncomplete.length > 0
       ? { incomplete: remainingIncomplete }
       : {}),
     pictureKinds,
   };
-  // Never close the round or launch the single rewrite run while pieces still
+  // Never close the round or launch the rewrite run(s) while pieces still
   // await Jev grading; resume missing answers on the next sync first.
   const rewrite =
     remainingIncomplete.length > 0 || round === 2
       ? []
       : cmoPiecesToRewrite(strategy, review, now);
+  const chunks = cmoRewriteChunks(
+    rewrite,
+    input.rewriteChunkSize ?? CMO_REWRITE_CHUNK_SIZE,
+  );
+  const firstChunk = chunks[0] ?? [];
+  const multiChunk = chunks.length > 1;
   const runId =
-    rewrite.length > 0 ? `${input.runIdPrefix}review:${input.ready}` : null;
+    firstChunk.length > 0
+      ? multiChunk
+        ? `${input.runIdPrefix}review:${input.ready}:1`
+        : `${input.runIdPrefix}review:${input.ready}`
+      : null;
+  const remainingQueue = multiChunk
+    ? chunks.slice(1).map((chunk) => chunk.map((piece) => piece.id))
+    : null;
+  const persistedReview: CmoMonthReview = {
+    ...review,
+    ...(runId ? { rewriteRunId: runId } : {}),
+    ...(multiChunk && runId ? { rewriteRunIds: [runId] } : {}),
+    ...(remainingQueue ? { rewriteQueue: remainingQueue } : {}),
+  };
   const stored = await prisma.marketingStrategy.updateMany({
     where: {
       id: version.id,
@@ -1346,16 +1523,34 @@ export async function advanceCmoMonthReview(input: {
         : { equals: Prisma.DbNull },
     },
     data: {
-      monthReview: { ...review, ...(runId ? { rewriteRunId: runId } : {}) },
+      monthReview: persistedReview,
     },
   });
   if (stored.count === 0 || !runId) return;
-  await input.startRewrite(
-    cmoRewriteMessage({
-      businessName: input.businessName,
-      shares: cmoPillarShares(strategy.pillars, review),
-      pieces: rewrite,
-    }),
-    runId,
-  );
+  try {
+    await input.startRewrite(
+      cmoRewriteMessage({
+        businessName: input.businessName,
+        shares: cmoPillarShares(strategy.pillars, review),
+        pieces: firstChunk,
+        ...(multiChunk ? { chunk: { index: 1, total: chunks.length } } : {}),
+      }),
+      runId,
+    );
+  } catch (error) {
+    await prisma.marketingStrategy
+      .updateMany({
+        where: {
+          id: version.id,
+          monthReview: { equals: persistedReview as Prisma.InputJsonValue },
+        },
+        data: {
+          monthReview: before
+            ? (version.monthReview as Prisma.InputJsonValue)
+            : Prisma.DbNull,
+        },
+      })
+      .catch(() => undefined);
+    throw error;
+  }
 }

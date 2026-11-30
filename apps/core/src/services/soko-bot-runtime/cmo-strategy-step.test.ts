@@ -231,6 +231,9 @@ describe("Core's strategy step", () => {
     expect(brief).toContain(
       "owner-supplied facts, figures, and proof points in each added or rewritten entry's brief",
     );
+    expect(brief).toContain(
+      "only the strategy fields and upcoming entries whose content actually states or relies on that outdated fact; leave unrelated briefs and entries untouched",
+    );
   });
 });
 
@@ -649,6 +652,8 @@ describe("owner apply gate (G1/G2) and pinned-base saves (O2)", () => {
   it("keeps the same owner's options/advice chat pending while applying an explicit change request", async () => {
     const approves = vi.fn(async () => true);
     const previousReply = vi.fn(async () => null);
+    const emptySources = { excerpts: [], truncated: false };
+    const loadSourceExcerpts = vi.fn(async () => emptySources);
 
     const optionsGate = await resolveOwnerApplyGate(
       {
@@ -660,6 +665,7 @@ describe("owner apply gate (G1/G2) and pinned-base saves (O2)", () => {
       {
         approves,
         previousReply,
+        loadSourceExcerpts,
         requestsChange: vi.fn(async () => ({
           approved: false,
           costUsd: 0.00001,
@@ -701,13 +707,155 @@ describe("owner apply gate (G1/G2) and pinned-base saves (O2)", () => {
       {
         approves,
         previousReply,
+        loadSourceExcerpts,
         requestsChange: vi.fn(async () => ({
           approved: true,
           costUsd: 0.00001,
         })),
       },
     );
-    expect(explicitGate).toEqual({ apply: true, costUsd: 0.00001 });
+    expect(explicitGate).toEqual({
+      apply: true,
+      costUsd: 0.00001,
+    });
+  });
+
+  it("loads and forwards sourceExcerpts + currentDate/timeZone in resolveOwnerApplyGate and reloads fresh sourceExcerpts in withOwnerApply", async () => {
+    const preGenSources = {
+      excerpts: [
+        {
+          tool: "read_calendar",
+          target: "calendar",
+          content: "Entry e-1 on 2026-12-05.",
+        },
+      ],
+      truncated: false,
+    };
+    const postGenSources = {
+      excerpts: [
+        ...preGenSources.excerpts,
+        {
+          tool: "read_file",
+          target: "file-1",
+          targetName: "brief.pdf",
+          content: "Launch date: 2026-12-08. Starter: $25/mo.",
+        },
+      ],
+      truncated: false,
+    };
+    const loadSourceExcerpts = vi
+      .fn()
+      .mockResolvedValueOnce(preGenSources)
+      .mockResolvedValueOnce(postGenSources);
+    const loadTimeZone = vi.fn(async () => "America/Los_Angeles");
+    const requestsChange = vi.fn(async () => ({
+      approved: true,
+      costUsd: 0.00002,
+    }));
+    const ownerMessageAt = new Date("2026-12-03T20:00:00Z");
+
+    const gate = await resolveOwnerApplyGate(
+      {
+        turn: { ...ownerTurn, sokoBotId: "bot-cuso" },
+        strategyTurn: false,
+        change: "Update entry e-1 for the 2026-12-08 launch at $25/mo",
+        ownerMessage: "Update the calendar from brief.pdf for next Tuesday.",
+        ownerMessageAt,
+      },
+      {
+        approves: vi.fn(async () => true),
+        previousReply: vi.fn(async () => "Which file should I use?"),
+        loadSourceExcerpts,
+        loadTimeZone,
+        requestsChange,
+      },
+    );
+
+    expect(gate).toEqual({
+      apply: true,
+      previousAssistantReply: "Which file should I use?",
+      costUsd: 0.00002,
+    });
+    expect(loadSourceExcerpts).toHaveBeenCalledTimes(1);
+    expect(loadTimeZone).toHaveBeenCalledWith("bot-cuso");
+    expect(requestsChange).toHaveBeenCalledWith({
+      ownerMessage: "Update the calendar from brief.pdf for next Tuesday.",
+      proposedChange: "Update entry e-1 for the 2026-12-08 launch at $25/mo",
+      previousAssistantReply: "Which file should I use?",
+      sourceExcerpts: preGenSources.excerpts,
+      currentDate: "2026-12-03 (Thursday)",
+      timeZone: "America/Los_Angeles",
+    });
+
+    const applyChange = vi.fn(async () => ({
+      applied: true as const,
+      receipts: [],
+      refused: [],
+    }));
+    await withOwnerApply(
+      {
+        state: "saved",
+        versionId: "v2",
+        toOwner: "Updated the launch post.",
+        fixed: 0,
+        left: [],
+        base: { versionId: "v1", updatedAt: "2026-11-28T00:00:00.000Z" },
+      },
+      {
+        authorized: {
+          turn: {
+            id: "turn-1",
+            versionId: "cmo-v28-apply",
+            actingUserId: "owner-1",
+          },
+        } as never,
+        toolInput: {
+          turnId: "turn-1",
+          sessionId: "sess-1",
+          capability: "write_strategy",
+          toolCallId: "tc-1",
+          input: {},
+        },
+        strategyTurn: false,
+        ownerMessage: "Update the calendar from brief.pdf for next Tuesday.",
+        ownerMessageAt,
+        gate,
+      },
+      {
+        applyChange,
+        loadSourceExcerpts,
+        loadVersion: vi.fn(async () => ({
+          projectId: "proj-1",
+          approvedAt: ownerMessageAt,
+          plan: {
+            month: "2026-12",
+            summary: "Plan",
+            goals: ["Grow"],
+            pillars: [{ name: "Product", share: 100, why: "Core" }],
+            mix: [{ approach: "educational", share: 100, why: "Teach" }],
+            channels: [],
+            calendar: [entry("e-1", "Launch")],
+          },
+        })),
+        loadApprovedVersion: vi.fn(async () => null),
+        listOutsidePlanPosts: vi.fn(async () => ({
+          items: [],
+          more: 0,
+        })),
+      },
+    );
+
+    // Reloads fresh sourceExcerpts post-generation so concurrent reads completing
+    // during strategy generation are never missed by candidate verification.
+    expect(loadSourceExcerpts).toHaveBeenCalledTimes(2);
+    expect(applyChange).toHaveBeenCalledWith(
+      expect.objectContaining({
+        ownerAuthorization: expect.objectContaining({
+          sourceExcerpts: postGenSources.excerpts,
+          sourceExcerptsTruncated: false,
+        }),
+      }),
+    );
   });
 
   it("never calls intent evaluation for non-apply versions, strategy turns, or rejected provenance (G1)", async () => {
@@ -1920,6 +2068,9 @@ describe("owner apply gate (G1/G2) and pinned-base saves (O2)", () => {
     );
     expect(String(partialRefusal.next)).toContain("postsChanged");
     expect(String(partialRefusal.next)).toContain("postsNotChanged");
+    expect(String(partialRefusal.next)).toContain(
+      "In your final chat message itself (not only in a report card)",
+    );
   });
 
   it("distinguishes campaign milestone dates from explicit single-post restrictions in the change brief", () => {
