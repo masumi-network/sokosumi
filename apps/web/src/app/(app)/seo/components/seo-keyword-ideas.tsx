@@ -132,11 +132,16 @@ export function SeoKeywordIdeas({
   const visible = (listed === ordered && priorityCount) || SEO_LIST_PAGE_SIZE;
   const rows =
     expanded || model.keywordSearch ? listed : listed.slice(0, visible);
+  const hasClickEstimates = comparisonIdeas.some(
+    (group) => group.clicks != null,
+  );
   // A filter can hide the recommended ideas: the cause comes from the whole list. Most ideas without an estimate is no
-  // difficult topic: the sentence says so, and the filter lists them.
-  const cause = priorityCount
+  // difficult topic: the sentence says so, and the filter lists them. Too few clicks needs a click estimate: without
+  // any, the sentence says the estimates are missing.
+  const found = priorityCount
     ? null
     : shortlistCause(assessKeywordIdeas(comparisonIdeas));
+  const cause = found === "demand" && !hasClickEstimates ? null : found;
   const shown = {
     volume:
       sort?.key === "volume" ||
@@ -146,9 +151,7 @@ export function SeoKeywordIdeas({
       sort?.key === "difficulty" ||
       comparisonIdeas.some((group) => group.difficulty !== null),
     // Only a check that estimates conversion fills the column.
-    gain:
-      sort?.key === "gain" ||
-      comparisonIdeas.some((group) => group.clicks != null),
+    gain: sort?.key === "gain" || hasClickEstimates,
     // One reason on every row in view tells no idea from another: "Related search" stood on ten of ten rows.
   };
   // A row names its page only when it is not the primary page: the header says "and its page" only when a row
@@ -226,7 +229,12 @@ export function SeoKeywordIdeas({
               </Badge>{" "}
             </>
           ) : null}
-          {seoShortlistSentence(result, priorityCount, cause)}
+          {seoShortlistSentence(
+            result,
+            priorityCount,
+            cause,
+            hasClickEstimates,
+          )}
           {/* A difficult topic sent the audit to look for article topics: the way to them. */}
           {cause &&
           cause !== "needsAssessment" &&
@@ -562,10 +570,16 @@ function seoShortlistSentence(
   result: ReturnType<typeof useSeoResultTranslations>,
   count: number,
   cause: ShortlistCause | null,
+  hasClickEstimates: boolean,
 ) {
   if (count)
     return result("keywords.shortlist.summary", { count, min: MIN_GAIN_AT_3 });
-  return cause
-    ? result("keywords.shortlist.difficult", { cause, min: MIN_GAIN_AT_3 })
-    : result("keywords.shortlist.none", { min: MIN_GAIN_AT_3 });
+  if (cause)
+    return result("keywords.shortlist.difficult", {
+      cause,
+      min: MIN_GAIN_AT_3,
+    });
+  return hasClickEstimates
+    ? result("keywords.shortlist.none", { min: MIN_GAIN_AT_3 })
+    : result("keywords.shortlist.noEstimates");
 }

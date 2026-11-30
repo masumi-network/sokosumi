@@ -14003,6 +14003,7 @@
           "chartKey": "Recommended · estimated extra clicks at position 10",
           "summary": "{count, plural, one {# idea is recommended} other {# ideas are recommended}}: a high chance to convert, low competition and at least {min, number} more clicks/month at position 3.",
           "none": "No ideas in view meet all three criteria: a high chance to convert, low competition and at least {min, number} more clicks/month at position 3.",
+          "noEstimates": "These ideas have no click estimates.",
           "difficult": "{cause, select, needsAssessment {No idea is recommended, because most ideas have no estimate of their chance to convert yet.} fit {No assessed idea has a high chance to convert. Look for searches that ask for the product itself.} competition {No idea with a high chance to convert has a known low competition. Look for narrower, longer searches.} other {No idea with a high chance to convert and low competition has an estimated gain of at least {min, number} more clicks/month at position 3. Look for related searches with room to gain.}}",
           "badge": "Difficult topic",
           "articleIdeas": "Show the article ideas",

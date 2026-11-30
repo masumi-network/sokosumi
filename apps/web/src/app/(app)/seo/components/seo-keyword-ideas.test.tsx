@@ -15,7 +15,7 @@ type Keyword = ProjectSeoWorkspace["keywords"][number];
 
 afterEach(cleanup);
 
-/** Clicks now and at the first-page places, with `extra` more at position 10. */
+/** Clicks now and at the first-page places, with `extra` more at position 10 and twice that at position 3. */
 function clicks(extra: number) {
   return { now: 0, top10: extra, top3: extra * 2, top1: extra * 3 };
 }
@@ -49,7 +49,8 @@ const ideas = keywordGroups([
     volume: 110,
     difficulty: 4,
     conversion: "high",
-    clicks: clicks(1),
+    // 6 more clicks at position 3 clears the floor of 5.
+    clicks: clicks(3),
   }),
   idea(ZERO, { volume: 0, difficulty: 2, clicks: clicks(0) }),
   idea(POPULAR, { volume: 960 }),
@@ -98,7 +99,13 @@ function sortButton(table: HTMLElement, name: RegExp) {
 
 describe("SEO keyword idea sorting", () => {
   it("says when every click estimate is missing", () => {
-    const table = renderIdeas(keywordGroups([idea(APP), idea(CYCLES)]).ideas);
+    // Assessed ideas: an unassessed list names that cause first.
+    const table = renderIdeas(
+      keywordGroups([
+        idea(APP, { conversion: "high", difficulty: 4 }),
+        idea(CYCLES, { conversion: "high", difficulty: 0 }),
+      ]).ideas,
+    );
     expect(
       within(table).queryByRole("columnheader", { name: GAIN }),
     ).toBeNull();

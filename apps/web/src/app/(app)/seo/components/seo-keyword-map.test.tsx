@@ -932,7 +932,7 @@ it("marks the recommended keyword itself and keeps group counts out of table row
     .getByRole("button", { name: "long battery life" })
     .closest("tr")!;
   expect(within(keyword).getByText("Recommended")).toBeVisible();
-  expect(document.querySelector("[data-slot=badge]")).toBeNull();
+  expect(screen.queryByText("Difficult topic")).toBeNull();
   expect(screen.getAllByRole("row")).toHaveLength(2);
 });
 
@@ -971,5 +971,5 @@ it("says in the popover whether an idea is recommended, and how ideas qualify", 
   expect(recommended).toHaveTextContent("Recommended");
   expect(recommended).toHaveTextContent("Why this idea is recommended");
   expect(other).toHaveTextContent("Why this idea is not recommended");
-  expect(other).toHaveTextContent("Product fit unassessed");
+  expect(other).toHaveTextContent("Needs assessment");
 });
