@@ -29,7 +29,7 @@ import {
 } from "@/components/ui/select";
 import { companyService } from "@/lib/services/company.client";
 import { cn } from "@/lib/utils";
-import { personNameOf } from "../company-view";
+import { personKey, personNameOf } from "../company-view";
 import { useCompany, useCompanyWrite } from "../use-company";
 import { CompanyPage } from "./company-page";
 import { Field } from "./field";
@@ -71,9 +71,8 @@ export function HolidaysPanel({
   return (
     <CompanyPage
       title={tc("tabs.holidays")}
-      description={t("intro")}
       actions={
-        <div className="flex flex-wrap gap-2">
+        <>
           <Button asChild size="sm" variant="outline">
             <Link href="/calendar?types=leave">
               {t("openCalendar")}
@@ -89,15 +88,11 @@ export function HolidaysPanel({
             <Download aria-hidden className="size-4" />
             {t("export")}
           </Button>
-          <Button
-            size="sm"
-            onClick={() => setAdding(true)}
-            disabled={company.people.length === 0}
-          >
+          <Button size="sm" onClick={() => setAdding(true)}>
             <Plus aria-hidden className="size-4" />
             {t("addLeave")}
           </Button>
-        </div>
+        </>
       }
     >
       {company.people.length > 0 ? (
@@ -109,7 +104,7 @@ export function HolidaysPanel({
         >
           {company.people.map((person) => (
             <div
-              key={person.id}
+              key={personKey(person)}
               className={cn(
                 HOLDER_ITEM_CLASS,
                 "flex flex-col gap-0.5 px-3 py-2",
@@ -136,9 +131,7 @@ export function HolidaysPanel({
           <EmptyState
             icon={CalendarOff}
             title={t("emptyTitle")}
-            description={
-              company.people.length === 0 ? t("emptyNoPeople") : t("empty")
-            }
+            description={t("empty")}
           />
         ) : (
           <ul className="flex flex-col gap-2">
@@ -212,7 +205,10 @@ function AddLeaveDialog({
   const tc = useTranslations("App.Company");
   const { run, busy } = useCompanyWrite();
   const today = new Date().toISOString().slice(0, 10);
-  const [personId, setPersonId] = useState(company.people[0]?.id ?? "");
+  // The account or the row: a member's row is made with their first leave.
+  const [personKeyValue, setPersonKeyValue] = useState(
+    company.people[0] ? personKey(company.people[0]) : "",
+  );
   const [from, setFrom] = useState(today);
   const [to, setTo] = useState(today);
   const [kind, setKind] = useState<CompanyLeaveKind>("HOLIDAY");
@@ -225,9 +221,15 @@ function AddLeaveDialog({
       setError(t("endBeforeStart"));
       return;
     }
+    const person = company.people.find(
+      (candidate) => personKey(candidate) === personKeyValue,
+    );
+    if (!person) return;
     const added = await run(() =>
       companyService.addLeave({
-        personId,
+        ...(person.id
+          ? { personId: person.id }
+          : { userId: person.userId ?? "" }),
         from,
         to,
         kind,
@@ -252,13 +254,13 @@ function AddLeaveDialog({
           ) : null}
           <div className="grid gap-1.5">
             <Label>{t("fields.person")}</Label>
-            <Select value={personId} onValueChange={setPersonId}>
+            <Select value={personKeyValue} onValueChange={setPersonKeyValue}>
               <SelectTrigger>
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
                 {company.people.map((person) => (
-                  <SelectItem key={person.id} value={person.id}>
+                  <SelectItem key={personKey(person)} value={personKey(person)}>
                     {person.name}
                   </SelectItem>
                 ))}
@@ -307,7 +309,7 @@ function AddLeaveDialog({
             <Button type="button" variant="outline" onClick={onClose}>
               {tc("cancel")}
             </Button>
-            <Button type="submit" loading={busy} disabled={!personId}>
+            <Button type="submit" loading={busy} disabled={!personKeyValue}>
               {tc("add")}
             </Button>
           </DialogFooter>

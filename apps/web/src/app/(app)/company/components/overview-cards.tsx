@@ -106,7 +106,6 @@ export function OverviewCards({
   if (company.access.manage && isFreshCompany(company)) {
     const steps: { key: string; href: string; done: boolean }[] = [
       { key: "profile", href: "/company/profile", done: false },
-      { key: "people", href: "/company/team", done: false },
       { key: "room", href: "/company/data-rooms", done: false },
       { key: "round", href: "/company/fundraising", done: false },
     ];

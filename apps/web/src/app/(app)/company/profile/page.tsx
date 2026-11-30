@@ -24,7 +24,7 @@ export default async function CompanyProfilePage() {
   if (!company.access.manage)
     return <OwnerOnlyNotice title={t("tabs.profile")} />;
   return (
-    <CompanyPage title={t("tabs.profile")} description={t("profile.intro")}>
+    <CompanyPage title={t("tabs.profile")}>
       <ProfilePanel company={company} />
     </CompanyPage>
   );

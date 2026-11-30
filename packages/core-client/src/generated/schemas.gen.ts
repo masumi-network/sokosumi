@@ -23640,8 +23640,15 @@ export const CompanyPersonSchema = {
     type: 'object',
     properties: {
         id: {
-            type: 'string',
-            format: 'uuid'
+            anyOf: [
+                {
+                    type: 'string',
+                    format: 'uuid'
+                },
+                {
+                    type: 'null'
+                }
+            ]
         },
         name: {
             type: 'string',
@@ -23737,6 +23744,16 @@ export const CompanyPersonSchema = {
                 }
             ]
         },
+        image: {
+            anyOf: [
+                {
+                    type: 'string'
+                },
+                {
+                    type: 'null'
+                }
+            ]
+        },
         remainingDays: {
             anyOf: [
                 {
@@ -23762,6 +23779,7 @@ export const CompanyPersonSchema = {
         'managerId',
         'notes',
         'allowanceDays',
+        'image',
         'remainingDays',
         'holidayDaysTaken'
     ]
@@ -24059,18 +24077,22 @@ export const CreateCompanyPersonRequestSchema = {
                 }
             ]
         }
-    },
-    required: [
-        'name'
-    ]
+    }
 } as const;
 
 export const CompanyPersonDetailSchema = {
     type: 'object',
     properties: {
         id: {
-            type: 'string',
-            format: 'uuid'
+            anyOf: [
+                {
+                    type: 'string',
+                    format: 'uuid'
+                },
+                {
+                    type: 'null'
+                }
+            ]
         },
         name: {
             type: 'string',
@@ -24166,6 +24188,16 @@ export const CompanyPersonDetailSchema = {
                 }
             ]
         },
+        image: {
+            anyOf: [
+                {
+                    type: 'string'
+                },
+                {
+                    type: 'null'
+                }
+            ]
+        },
         remainingDays: {
             anyOf: [
                 {
@@ -24250,6 +24282,7 @@ export const CompanyPersonDetailSchema = {
         'managerId',
         'notes',
         'allowanceDays',
+        'image',
         'remainingDays',
         'holidayDaysTaken',
         'email',
@@ -24639,6 +24672,10 @@ export const CreateCompanyLeaveRequestSchema = {
             type: 'string',
             format: 'uuid'
         },
+        userId: {
+            type: 'string',
+            minLength: 1
+        },
         from: {
             type: 'string',
             pattern: '^\\d{4}-\\d{2}-\\d{2}$',
@@ -24665,7 +24702,6 @@ export const CreateCompanyLeaveRequestSchema = {
         }
     },
     required: [
-        'personId',
         'from',
         'to'
     ]

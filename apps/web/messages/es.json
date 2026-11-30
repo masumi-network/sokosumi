@@ -13455,10 +13455,7 @@
         }
       },
       "team": {
-        "emptyTitle": "Todavía no hay nadie en el equipo",
-        "empty": "Añade a las personas que trabajan aquí. Vincula a cada una con su cuenta de Sokosumi para que vea su propia fila.",
-        "emptyMember": "Tu fila todavía no está aquí. Pide al propietario de la organización que te añada al equipo.",
-        "addPerson": "Añadir persona",
+        "addPerson": "Añadir a alguien sin cuenta",
         "columns": {
           "name": "Nombre",
           "role": "Puesto",
@@ -13476,8 +13473,6 @@
           "startDate": "Fecha de inicio",
           "employmentType": "Tipo de contrato",
           "location": "Ubicación",
-          "userId": "Cuenta de Sokosumi",
-          "noUser": "No está en Sokosumi",
           "managerId": "Responsable",
           "noManager": "Sin responsable",
           "allowanceDays": "Días de vacaciones al año",
@@ -13513,24 +13508,22 @@
         "removeTitle": "¿Quitar a {name} del equipo?",
         "removeBody": "Sus ausencias y su retribución se quitan también.",
         "addDialog": {
-          "title": "Añadir una persona",
-          "description": "Nombre y puesto ahora; el resto puede esperar.",
+          "title": "Añadir a alguien sin cuenta",
+          "description": "Para personas que trabajan aquí pero no tienen cuenta de Sokosumi. Los miembros ya están en el equipo.",
           "nameRequired": "Hace falta un nombre."
         },
-        "people": "{count, plural, one {# persona} other {# personas}} en el equipo",
         "reportsTo": "reporta a {name}",
         "noDetailsYet": "Todavía sin puesto ni ubicación",
         "since": "Desde {date}",
         "daysLeftShort": "{count, plural, one {# día} other {# días}} restantes",
         "you": "Tú",
-        "memberHint": "Al elegir un miembro, la fila queda vinculada a su cuenta: la persona ve y mantiene sus propios datos.",
         "ownRowHint": "Esta es tu fila. Tu nombre y tu foto vienen de tu cuenta.",
-        "accountSettings": "Ajustes de la cuenta"
+        "accountSettings": "Ajustes de la cuenta",
+        "leavesWithOrganization": "Los miembros salen del equipo cuando salen de la organización."
       },
       "holidays": {
         "emptyTitle": "Todavía no hay ausencias",
         "empty": "Registra vacaciones, bajas y otras ausencias. Cada una aparece en el Calendario.",
-        "emptyNoPeople": "Añade primero a alguien al equipo y luego registra sus ausencias.",
         "addLeave": "Registrar ausencia",
         "export": "Exportar CSV",
         "openCalendar": "Abrir en el Calendario",
@@ -13561,7 +13554,6 @@
           "title": "Registrar ausencia",
           "description": "Primer y último día, inclusive. Los fines de semana no cuentan."
         },
-        "intro": "Vacaciones, bajas y otras ausencias. Cada una aparece en el Calendario. Los fines de semana no cuentan.",
         "days": "{count, plural, one {# día} other {# días}}",
         "calendarTitle": "En el calendario"
       },
@@ -13598,7 +13590,6 @@
         },
         "removeRoundTitle": "¿Quitar la ronda {name}?",
         "removeRoundBody": "Los inversores del tablero de Fundraising se quedan.",
-        "intro": "La ronda que estás levantando y los documentos que piden los inversores.",
         "committedLine": "{amount} comprometidos en el tablero de Fundraising",
         "closes": "cierra {date}",
         "targetLine": "Objetivo {amount}",
@@ -13652,15 +13643,11 @@
         "completeness": "{filled} de {total} datos rellenados",
         "draftFromRoom": "Tomado de tu sala de datos, aún sin guardar",
         "openProfile": "Abrir perfil",
-        "firstSteps": "Todavía no hay nada. Cuatro pasos ponen en marcha la empresa.",
+        "firstSteps": "Todavía no hay nada. Tres pasos ponen en marcha la empresa.",
         "steps": {
           "profile": {
             "title": "Rellenar el perfil",
             "body": "Nombre legal, registro y direcciones. Cada sala de datos los muestra."
-          },
-          "people": {
-            "title": "Añadir el equipo",
-            "body": "Una fila por persona, vinculada a su cuenta de Sokosumi."
           },
           "room": {
             "title": "Crear una sala de datos",
@@ -13679,7 +13666,6 @@
       },
       "dataRooms": {
         "title": "Salas de datos",
-        "description": "Carpetas de Archivos que solo pueden abrir las personas que dejas entrar. Todo lo que abren queda registrado.",
         "make": "Nueva sala de datos",
         "emptyTitle": "Todavía no hay sala de datos",
         "empty": "Elige una carpeta en Archivos y conviértela en sala, o crea una aquí a partir de una carpeta que ya tengas.",

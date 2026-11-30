@@ -13455,10 +13455,7 @@
         }
       },
       "team": {
-        "emptyTitle": "Nobody on the team yet",
-        "empty": "Add the people who work here. Link each to their Sokosumi account so they see their own row.",
-        "emptyMember": "Your row is not here yet. Ask the organization's owner to add you to the team.",
-        "addPerson": "Add person",
+        "addPerson": "Add someone without an account",
         "columns": {
           "name": "Name",
           "role": "Role",
@@ -13476,8 +13473,6 @@
           "startDate": "Start date",
           "employmentType": "Employment type",
           "location": "Location",
-          "userId": "Sokosumi account",
-          "noUser": "Not on Sokosumi",
           "managerId": "Manager",
           "noManager": "No manager",
           "allowanceDays": "Holiday days a year",
@@ -13513,24 +13508,22 @@
         "removeTitle": "Remove {name} from the team?",
         "removeBody": "Their holidays and compensation go with them.",
         "addDialog": {
-          "title": "Add a person",
-          "description": "Name and role now; the rest can wait.",
+          "title": "Add someone without an account",
+          "description": "For people who work here but do not have a Sokosumi account. Members are on the team already.",
           "nameRequired": "A name is needed."
         },
-        "people": "{count, plural, one {# person} other {# people}} on the team",
         "reportsTo": "reports to {name}",
         "noDetailsYet": "No role or location yet",
         "since": "Since {date}",
         "daysLeftShort": "{count, plural, one {# day} other {# days}} left",
         "you": "You",
-        "memberHint": "Picking a member links the row to their account: they see and keep their own details.",
         "ownRowHint": "This is your row. Your name and photo come from your account.",
-        "accountSettings": "Account settings"
+        "accountSettings": "Account settings",
+        "leavesWithOrganization": "Members leave the team when they leave the organization."
       },
       "holidays": {
         "emptyTitle": "No days away yet",
         "empty": "Record holidays, sick days and other time away. Each shows in the Calendar.",
-        "emptyNoPeople": "Add someone to the team first, then record their days away.",
         "addLeave": "Record days away",
         "export": "Export CSV",
         "openCalendar": "Open in Calendar",
@@ -13561,7 +13554,6 @@
           "title": "Record days away",
           "description": "First and last day, inclusive. Weekends do not count."
         },
-        "intro": "Holidays, sick days and other time away. Each shows in the Calendar. Weekends do not count.",
         "days": "{count, plural, one {# day} other {# days}}",
         "calendarTitle": "On the calendar"
       },
@@ -13598,7 +13590,6 @@
         },
         "removeRoundTitle": "Remove the round {name}?",
         "removeRoundBody": "The investors on the Fundraising board stay.",
-        "intro": "The round you are raising and the documents investors ask for.",
         "committedLine": "{amount} committed on the Fundraising board",
         "closes": "closes {date}",
         "targetLine": "Target {amount}",
@@ -13652,15 +13643,11 @@
         "completeness": "{filled} of {total} facts filled in",
         "draftFromRoom": "Drafted from your data room, not saved yet",
         "openProfile": "Open profile",
-        "firstSteps": "Nothing here yet. Four steps set the company up.",
+        "firstSteps": "Nothing here yet. Three steps set the company up.",
         "steps": {
           "profile": {
             "title": "Fill in the profile",
             "body": "Legal name, registration and addresses. Every data room shows them."
-          },
-          "people": {
-            "title": "Add the team",
-            "body": "One row per person, linked to their Sokosumi account."
           },
           "room": {
             "title": "Make a data room",
@@ -13679,7 +13666,6 @@
       },
       "dataRooms": {
         "title": "Data rooms",
-        "description": "Folders in Files that only the people you let in can open. Everything they open is logged.",
         "make": "New data room",
         "emptyTitle": "No data room yet",
         "empty": "Pick a folder in Files and turn it into a room, or make one here from a folder you already have.",

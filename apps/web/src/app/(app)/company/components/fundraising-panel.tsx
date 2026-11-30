@@ -120,33 +120,32 @@ export function FundraisingPanel({
       : t("committedLine", { amount: usd(format, company.committedUsd) ?? "" });
 
   return (
-    <CompanyPage
-      title={tc("tabs.fundraising")}
-      description={committed ?? t("intro")}
-      actions={
-        company.fundraisingEnabled ? (
-          <Button asChild size="sm" variant="outline">
-            <Link href="/fundraising">
-              {t("openBoard")}
-              <ArrowUpRight aria-hidden className="size-4" />
-            </Link>
-          </Button>
-        ) : undefined
-      }
-    >
+    <CompanyPage title={tc("tabs.fundraising")}>
       <div className={cn(HOLDER_CLASS, "flex flex-col gap-2")}>
         <PanelHeading
           title={t("roundsTitle")}
-          detail={committed ? t("committedHint") : undefined}
+          detail={
+            committed ? `${committed} · ${t("committedHint")}` : undefined
+          }
           action={
-            <Button
-              size="sm"
-              variant="outline"
-              onClick={() => setRoundDialog({ kind: "add" })}
-            >
-              <Plus aria-hidden className="size-4" />
-              {t("addRound")}
-            </Button>
+            <div className="flex flex-wrap gap-2">
+              {company.fundraisingEnabled ? (
+                <Button asChild size="sm" variant="outline">
+                  <Link href="/fundraising">
+                    {t("openBoard")}
+                    <ArrowUpRight aria-hidden className="size-4" />
+                  </Link>
+                </Button>
+              ) : null}
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => setRoundDialog({ kind: "add" })}
+              >
+                <Plus aria-hidden className="size-4" />
+                {t("addRound")}
+              </Button>
+            </div>
           }
         />
         {company.rounds.length === 0 ? (

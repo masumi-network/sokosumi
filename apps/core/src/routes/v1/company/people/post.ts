@@ -14,7 +14,7 @@ const route = createRoute({
   path: "/people",
   tags: ["Company"],
   description:
-    "Add a person to the team: name, role, start date, employment type, location, their Sokosumi account (`userId`, an organization member), manager and holiday allowance. Owner and admins.",
+    "Every organization member is on the team already. With `userId`, returns that member's row, made if missing (a member may send their own). Without, adds someone without a Sokosumi account: name, role, start date, employment type, location, manager and holiday allowance. Owner and admins.",
   request: {
     body: {
       required: true,

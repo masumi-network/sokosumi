@@ -14,7 +14,7 @@ const route = createRoute({
   path: "/leave",
   tags: ["Company"],
   description:
-    "Record days away for a person: `from` and `to` inclusive, `kind` HOLIDAY, SICK or OTHER. No approval. A member records their own; owner and admins anyone's. Shows in the Calendar as all-day entries.",
+    "Record days away for a person (`personId`, or `userId` for a member without a row yet): `from` and `to` inclusive, `kind` HOLIDAY, SICK or OTHER. No approval. A member records their own; owner and admins anyone's. Shows in the Calendar as all-day entries.",
   request: {
     body: {
       required: true,

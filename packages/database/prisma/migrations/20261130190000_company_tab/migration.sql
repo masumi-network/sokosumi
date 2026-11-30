@@ -102,6 +102,9 @@ CREATE INDEX "company_people_workspaceId_idx" ON "company_people"("workspaceId")
 CREATE INDEX "company_people_userId_idx" ON "company_people"("userId");
 
 -- CreateIndex
+CREATE UNIQUE INDEX "company_people_workspaceId_userId_key" ON "company_people"("workspaceId", "userId");
+
+-- CreateIndex
 CREATE INDEX "company_leave_workspaceId_startsOn_idx" ON "company_leave"("workspaceId", "startsOn");
 
 -- CreateIndex

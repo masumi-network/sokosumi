@@ -11,6 +11,20 @@ import { useScopedQuery } from "@/queries/scoped-queries";
 
 export const COMPANY_KEY = ["company"] as const;
 
+/**
+ * The row id to write to. A member has none until something is written for
+ * them; the first write makes the row and returns it.
+ */
+export async function ensurePersonId(
+  person: Pick<Company["people"][number], "id" | "userId">,
+): Promise<string> {
+  if (person.id) return person.id;
+  if (!person.userId) throw new Error("A person needs a row or an account");
+  const row = await companyService.addPerson({ userId: person.userId });
+  if (!row.id) throw new Error("Core returned a row without an id");
+  return row.id;
+}
+
 /** The organization whose Company this is; null while the session loads. */
 export function useCompanyOrganization(): string | null {
   return useFundraisingOrganization();

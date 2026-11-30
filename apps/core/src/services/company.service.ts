@@ -85,6 +85,16 @@ export function companyRoleOf(memberRole: string): CompanyRole {
   return "member";
 }
 
+/** What a member's account lends their row: name, email and picture. */
+export interface CompanyAccount {
+  id: string;
+  name: string;
+  email: string;
+  image: string | null;
+}
+
+const ACCOUNT_SELECT = { id: true, name: true, email: true, image: true };
+
 /** Whether the actor may see a person's row. */
 export function canSeePerson(
   actor: Pick<CompanyActor, "manage" | "userId">,
@@ -279,12 +289,14 @@ function profileDto(profile: CompanyProfile): CompanyProfileDto | null {
 export function personDto(
   person: CompanyPerson,
   leave: readonly Pick<CompanyLeave, "startsOn" | "endsOn" | "kind">[],
+  account: CompanyAccount | null = null,
   year = new Date().getUTCFullYear(),
 ): CompanyPersonDto {
   const taken = holidayDaysTaken(leave, year);
   return {
     id: person.id,
-    name: person.name,
+    name: account ? account.name || account.email : person.name,
+    image: account?.image ?? null,
     roleTitle: person.roleTitle,
     startDate: isoDate(person.startDate),
     employmentType: person.employmentType,
@@ -348,6 +360,53 @@ async function compensationDto(
   };
 }
 
+/** A member nothing has been written for: the account, and nothing else. */
+function memberStub(account: CompanyAccount): CompanyPersonDto {
+  return {
+    id: null,
+    name: account.name || account.email,
+    image: account.image,
+    roleTitle: null,
+    startDate: null,
+    employmentType: null,
+    location: null,
+    userId: account.id,
+    managerId: null,
+    notes: null,
+    allowanceDays: null,
+    remainingDays: null,
+    holidayDaysTaken: 0,
+  };
+}
+
+/**
+ * The team: every member of the organization, with their row when one
+ * exists, plus the rows of people without an account. Name order.
+ */
+export function mergeTeam(
+  members: readonly CompanyAccount[],
+  rows: readonly CompanyPerson[],
+  leave: readonly Pick<
+    CompanyLeave,
+    "personId" | "startsOn" | "endsOn" | "kind"
+  >[],
+): CompanyPersonDto[] {
+  const leaveOf = (row: CompanyPerson) =>
+    leave.filter((entry) => entry.personId === row.id);
+  const linked = new Set<string>();
+  const people = members.map((account) => {
+    const row = rows.find((candidate) => candidate.userId === account.id);
+    if (row) linked.add(row.id);
+    return row ? personDto(row, leaveOf(row), account) : memberStub(account);
+  });
+  for (const row of rows)
+    if (!linked.has(row.id)) people.push(personDto(row, leaveOf(row)));
+  return people.sort(
+    (a, b) =>
+      a.name.localeCompare(b.name) || (a.id ?? "").localeCompare(b.id ?? ""),
+  );
+}
+
 // ---------------------------------------------------------------------------
 // Reads
 // ---------------------------------------------------------------------------
@@ -384,58 +443,66 @@ export async function readCompanyProfile(
 
 export async function readCompany(actor: CompanyActor): Promise<CompanyDto> {
   const peopleWhere = visiblePeopleWhere(actor);
-  const [profile, people, leave, rounds, rooms, committed] = await Promise.all([
-    readCompanyProfile(actor),
-    prisma.companyPerson.findMany({
-      where: peopleWhere,
-      orderBy: [{ name: "asc" }, { id: "asc" }],
-    }),
-    prisma.companyLeave.findMany({
-      where: { person: peopleWhere },
-      orderBy: [{ startsOn: "desc" }, { id: "asc" }],
-    }),
-    actor.manage
-      ? prisma.companyRound.findMany({
-          where: { workspaceId: actor.workspaceId },
-          orderBy: [{ createdAt: "asc" }, { id: "asc" }],
-        })
-      : [],
-    actor.manage
-      ? prisma.dataRoom.findMany({
-          where: { workspaceId: actor.workspaceId },
-          select: {
-            id: true,
-            title: true,
-            folderPath: true,
-            workspaceId: true,
-            sourceScope: true,
-            ownerId: true,
-            members: { select: { lastVisitAt: true } },
-            _count: {
-              select: {
-                events: {
-                  where: {
-                    kind: DataRoomEventKind.VIEW,
-                    createdAt: { gte: new Date(Date.now() - 7 * DAY_MS) },
+  const [profile, members, people, leave, rounds, rooms, committed] =
+    await Promise.all([
+      readCompanyProfile(actor),
+      prisma.member.findMany({
+        where: {
+          organizationId: actor.organizationId,
+          ...(actor.manage ? {} : { userId: actor.userId }),
+        },
+        select: { user: { select: ACCOUNT_SELECT } },
+      }),
+      prisma.companyPerson.findMany({
+        where: peopleWhere,
+        orderBy: [{ name: "asc" }, { id: "asc" }],
+      }),
+      prisma.companyLeave.findMany({
+        where: { person: peopleWhere },
+        orderBy: [{ startsOn: "desc" }, { id: "asc" }],
+      }),
+      actor.manage
+        ? prisma.companyRound.findMany({
+            where: { workspaceId: actor.workspaceId },
+            orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+          })
+        : [],
+      actor.manage
+        ? prisma.dataRoom.findMany({
+            where: { workspaceId: actor.workspaceId },
+            select: {
+              id: true,
+              title: true,
+              folderPath: true,
+              workspaceId: true,
+              sourceScope: true,
+              ownerId: true,
+              members: { select: { lastVisitAt: true } },
+              _count: {
+                select: {
+                  events: {
+                    where: {
+                      kind: DataRoomEventKind.VIEW,
+                      createdAt: { gte: new Date(Date.now() - 7 * DAY_MS) },
+                    },
                   },
+                  questions: { where: { answer: null } },
                 },
-                questions: { where: { answer: null } },
               },
             },
-          },
-          orderBy: { folderPath: "asc" },
-        })
-      : [],
-    actor.manage && fundraisingEnabled(actor.organizationId)
-      ? prisma.fundraisingProspect.findMany({
-          where: {
-            workspaceId: actor.workspaceId,
-            stage: FundraisingStage.COMMITTED,
-          },
-          select: { committedUsd: true },
-        })
-      : null,
-  ]);
+            orderBy: { folderPath: "asc" },
+          })
+        : [],
+      actor.manage && fundraisingEnabled(actor.organizationId)
+        ? prisma.fundraisingProspect.findMany({
+            where: {
+              workspaceId: actor.workspaceId,
+              stage: FundraisingStage.COMMITTED,
+            },
+            select: { committedUsd: true },
+          })
+        : null,
+    ]);
   // The room's Documents folder, as the Fundraising page shows it.
   const roomFiles = await Promise.all(
     rooms.map((room) => listDataRoomFiles(room)),
@@ -447,11 +514,10 @@ export async function readCompany(actor: CompanyActor): Promise<CompanyDto> {
       compensation: actor.compensation,
     },
     profile,
-    people: people.map((person) =>
-      personDto(
-        person,
-        leave.filter((row) => row.personId === person.id),
-      ),
+    people: mergeTeam(
+      members.map((member) => member.user),
+      people,
+      leave,
     ),
     leave: leave.map(leaveDto),
     rounds: rounds.map(roundDto),
@@ -502,15 +568,21 @@ export async function readCompanyPerson(
   personId: string,
 ): Promise<z.infer<typeof companyPersonDetailSchema>> {
   const person = await requireVisiblePerson(actor, personId);
-  const [leave, compensation] = await Promise.all([
+  const [leave, compensation, account] = await Promise.all([
     prisma.companyLeave.findMany({ where: { personId } }),
     actor.compensation
       ? prisma.companyCompensation.findUnique({ where: { personId } })
       : null,
+    person.userId
+      ? prisma.user.findUnique({
+          where: { id: person.userId },
+          select: ACCOUNT_SELECT,
+        })
+      : null,
   ]);
   return {
-    ...personDto(person, leave),
-    email: person.email,
+    ...personDto(person, leave, account),
+    email: person.email ?? account?.email ?? null,
     phone: person.phone,
     dateOfBirth: isoDate(person.dateOfBirth),
     idNumbers: person.idNumbers,
@@ -563,12 +635,37 @@ export async function putCompanyProfile(
   return profile;
 }
 
-async function requireMember(organizationId: string, userId: string) {
+async function requireMember(
+  organizationId: string,
+  userId: string,
+): Promise<CompanyAccount> {
   const member = await prisma.member.findUnique({
     where: { userId_organizationId: { userId, organizationId } },
-    select: { id: true },
+    select: { user: { select: ACCOUNT_SELECT } },
   });
   if (!member) throw badRequest("That user is not in this organization");
+  return member.user;
+}
+
+/**
+ * The member's row, made on this first write. A member may ask for their
+ * own; the owner and admins for anyone's.
+ */
+export async function ensurePersonForUser(
+  actor: CompanyActor,
+  userId: string,
+): Promise<CompanyPerson> {
+  if (!actor.manage && userId !== actor.userId) requireManage(actor);
+  const account = await requireMember(actor.organizationId, userId);
+  return prisma.companyPerson.upsert({
+    where: { workspaceId_userId: { workspaceId: actor.workspaceId, userId } },
+    create: {
+      workspaceId: actor.workspaceId,
+      userId,
+      name: account.name || account.email,
+    },
+    update: {},
+  });
 }
 
 async function requireManager(workspaceId: string, managerId: string) {
@@ -583,8 +680,12 @@ export async function createCompanyPerson(
   actor: CompanyActor,
   input: z.infer<typeof createCompanyPersonRequestSchema>,
 ): Promise<CompanyPersonDto> {
+  if (input.userId) {
+    const row = await ensurePersonForUser(actor, input.userId);
+    return readCompanyPerson(actor, row.id);
+  }
   requireManage(actor);
-  if (input.userId) await requireMember(actor.organizationId, input.userId);
+  if (!input.name) throw badRequest("A name is needed");
   if (input.managerId) await requireManager(actor.workspaceId, input.managerId);
   const person = await prisma.companyPerson.create({
     data: {
@@ -594,7 +695,6 @@ export async function createCompanyPerson(
       startDate: dateField(input.startDate) ?? null,
       employmentType: input.employmentType ?? null,
       location: input.location ?? null,
-      userId: input.userId ?? null,
       managerId: input.managerId ?? null,
       notes: input.notes ?? null,
       allowanceDays: input.allowanceDays ?? null,
@@ -629,7 +729,15 @@ export async function updateCompanyPerson(
     );
   if (compensation !== undefined && !actor.compensation)
     throw forbidden("Only the organization's owner can change compensation");
-  if (fields.userId) await requireMember(actor.organizationId, fields.userId);
+  if (fields.userId) {
+    await requireMember(actor.organizationId, fields.userId);
+    const taken = await prisma.companyPerson.findFirst({
+      where: { workspaceId: actor.workspaceId, userId: fields.userId },
+      select: { id: true },
+    });
+    if (taken && taken.id !== person.id)
+      throw badRequest("That member already has a row on the team");
+  }
   if (fields.managerId) {
     if (fields.managerId === person.id)
       throw badRequest("A person cannot be their own manager");
@@ -720,17 +828,34 @@ export async function deleteCompanyPerson(
   personId: string,
 ): Promise<void> {
   requireManage(actor);
-  const { count } = await prisma.companyPerson.deleteMany({
+  const person = await prisma.companyPerson.findFirst({
     where: { id: personId, workspaceId: actor.workspaceId },
+    select: { userId: true },
   });
-  if (count === 0) throw notFound("Person not found");
+  if (!person) throw notFound("Person not found");
+  if (person.userId) {
+    const member = await prisma.member.findUnique({
+      where: {
+        userId_organizationId: {
+          userId: person.userId,
+          organizationId: actor.organizationId,
+        },
+      },
+      select: { id: true },
+    });
+    if (member)
+      throw badRequest("A member leaves the team by leaving the organization");
+  }
+  await prisma.companyPerson.delete({ where: { id: personId } });
 }
 
 export async function createCompanyLeave(
   actor: CompanyActor,
   input: z.infer<typeof createCompanyLeaveRequestSchema>,
 ): Promise<CompanyLeaveDto> {
-  const person = await requireVisiblePerson(actor, input.personId);
+  const person = input.personId
+    ? await requireVisiblePerson(actor, input.personId)
+    : await ensurePersonForUser(actor, input.userId ?? "");
   const startsOn = dateInput(input.from);
   const endsOn = dateInput(input.to);
   if (endsOn < startsOn) throw badRequest("The end is before the start");

@@ -3220,7 +3220,7 @@ export const putCompanyProfile = <ThrowOnError extends boolean = false>(options:
 });
 
 /**
- * Add a person to the team: name, role, start date, employment type, location, their Sokosumi account (`userId`, an organization member), manager and holiday allowance. Owner and admins.
+ * Every organization member is on the team already. With `userId`, returns that member's row, made if missing (a member may send their own). Without, adds someone without a Sokosumi account: name, role, start date, employment type, location, manager and holiday allowance. Owner and admins.
  */
 export const postCompanyPeople = <ThrowOnError extends boolean = false>(options: Options<PostCompanyPeopleData, ThrowOnError>): RequestResult<PostCompanyPeopleResponses, PostCompanyPeopleErrors, ThrowOnError> => (options.client ?? client).post<PostCompanyPeopleResponses, PostCompanyPeopleErrors, ThrowOnError>({
     responseTransformer: postCompanyPeopleResponseTransformer,
@@ -3233,7 +3233,7 @@ export const postCompanyPeople = <ThrowOnError extends boolean = false>(options:
 });
 
 /**
- * Remove a person from the team, with their holidays and compensation. Owner and admins.
+ * Remove someone without a Sokosumi account from the team, with their holidays and compensation. A member leaves the team by leaving the organization. Owner and admins.
  */
 export const deleteCompanyPeopleById = <ThrowOnError extends boolean = false>(options: Options<DeleteCompanyPeopleByIdData, ThrowOnError>): RequestResult<DeleteCompanyPeopleByIdResponses, DeleteCompanyPeopleByIdErrors, ThrowOnError> => (options.client ?? client).delete<DeleteCompanyPeopleByIdResponses, DeleteCompanyPeopleByIdErrors, ThrowOnError>({ url: '/company/people/{id}', ...options });
 
@@ -3265,7 +3265,7 @@ export const patchCompanyPeopleById = <ThrowOnError extends boolean = false>(opt
 export const getCompanyLeaveExportCsv = <ThrowOnError extends boolean = false>(options?: Options<GetCompanyLeaveExportCsvData, ThrowOnError>): RequestResult<GetCompanyLeaveExportCsvResponses, GetCompanyLeaveExportCsvErrors, ThrowOnError> => (options?.client ?? client).get<GetCompanyLeaveExportCsvResponses, GetCompanyLeaveExportCsvErrors, ThrowOnError>({ url: '/company/leave/export.csv', ...options });
 
 /**
- * Record days away for a person: `from` and `to` inclusive, `kind` HOLIDAY, SICK or OTHER. No approval. A member records their own; owner and admins anyone's. Shows in the Calendar as all-day entries.
+ * Record days away for a person (`personId`, or `userId` for a member without a row yet): `from` and `to` inclusive, `kind` HOLIDAY, SICK or OTHER. No approval. A member records their own; owner and admins anyone's. Shows in the Calendar as all-day entries.
  */
 export const postCompanyLeave = <ThrowOnError extends boolean = false>(options: Options<PostCompanyLeaveData, ThrowOnError>): RequestResult<PostCompanyLeaveResponses, PostCompanyLeaveErrors, ThrowOnError> => (options.client ?? client).post<PostCompanyLeaveResponses, PostCompanyLeaveErrors, ThrowOnError>({
     responseTransformer: postCompanyLeaveResponseTransformer,

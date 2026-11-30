@@ -62,6 +62,7 @@ export const companyLeaveKindSchema = z
   .openapi("CompanyLeaveKind");
 
 const personFields = {
+  /** From the account for a member; typed for someone without one. */
   name: text(200).min(1),
   roleTitle: optionalText(200),
   startDate: optionalDate,
@@ -86,8 +87,11 @@ const personalFields = {
 
 export const companyPersonSchema = z
   .object({
-    id: uuid,
+    /** Null for a member nothing has been written for yet; the first write makes the row. */
+    id: z.union([uuid, z.null()]),
     ...personFields,
+    /** The account's picture, for a member. */
+    image: z.union([z.string(), z.null()]),
     /** Holiday days left this year; null without an allowance. */
     remainingDays: z.union([z.int(), z.null()]),
     /** Holiday days taken this year. */
@@ -132,8 +136,20 @@ export const companyPersonDetailSchema = companyPersonSchema
   })
   .openapi("CompanyPersonDetail");
 
+/**
+ * With `userId`: the member's row, made if missing, nothing else written.
+ * Without: someone without a Sokosumi account, `name` required.
+ */
 export const createCompanyPersonRequestSchema = z
-  .object({ ...personFields, email: personalFields.email })
+  .object({
+    ...personFields,
+    name: personFields.name.optional(),
+    email: personalFields.email,
+  })
+  .refine((input) => input.userId || input.name, {
+    message: "A name or a userId is needed",
+    path: ["name"],
+  })
   .openapi("CreateCompanyPersonRequest");
 
 export const updateCompanyPersonRequestSchema = z
@@ -165,11 +181,17 @@ export type CompanyLeaveDto = z.infer<typeof companyLeaveSchema>;
 
 export const createCompanyLeaveRequestSchema = z
   .object({
-    personId: uuid,
+    /** The person's row; or `userId` for a member whose row does not exist yet. */
+    personId: uuid.optional(),
+    userId: z.string().min(1).optional(),
     from: date,
     to: date,
     kind: companyLeaveKindSchema.default("HOLIDAY"),
     note: optionalText(500),
+  })
+  .refine((input) => input.personId || input.userId, {
+    message: "A personId or a userId is needed",
+    path: ["personId"],
   })
   .openapi("CreateCompanyLeaveRequest");
 

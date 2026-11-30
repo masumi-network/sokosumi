@@ -79,7 +79,6 @@ export function DataRoomsList({ organizationId }: { organizationId: string }) {
   return (
     <CompanyPage
       title={t("title")}
-      description={t("description")}
       actions={
         <Button size="sm" onClick={() => setMaking(true)}>
           <Plus aria-hidden className="size-4" />

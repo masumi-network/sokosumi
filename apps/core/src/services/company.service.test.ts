@@ -8,6 +8,7 @@ import {
   companyRoleOf,
   holidayDaysTaken,
   leaveDays,
+  mergeTeam,
   profileFromRooms,
   remainingDays,
   sumCommitted,
@@ -77,6 +78,59 @@ describe("leave maths", () => {
   it("subtracts from the allowance, or has none", () => {
     expect(remainingDays(25, 9)).toBe(16);
     expect(remainingDays(null, 9)).toBeNull();
+  });
+});
+
+describe("mergeTeam", () => {
+  const account = (id: string, name: string, image: string | null = null) => ({
+    id,
+    name,
+    email: `${id}@x.io`,
+    image,
+  });
+  const row = (id: string, userId: string | null, name: string) =>
+    ({
+      id,
+      userId,
+      name,
+      roleTitle: null,
+      startDate: null,
+      employmentType: null,
+      location: null,
+      managerId: null,
+      notes: null,
+      allowanceDays: 20,
+    }) as never;
+
+  it("lists every member, with their row when it exists, plus people without an account", () => {
+    const people = mergeTeam(
+      [account("u2", "Zoe", "https://img/zoe"), account("u1", "")],
+      [row("r1", "u2", "typed name"), row("r9", null, "Contractor")],
+      [
+        {
+          personId: "r1",
+          startsOn: day("2026-06-01"),
+          endsOn: day("2026-06-05"),
+          kind: "HOLIDAY",
+        },
+      ],
+    );
+    expect(people.map((p) => [p.id, p.userId, p.name, p.image])).toEqual([
+      ["r9", null, "Contractor", null],
+      [null, "u1", "u1@x.io", null],
+      ["r1", "u2", "Zoe", "https://img/zoe"],
+    ]);
+    // The account names the row; the row carries the allowance and the days.
+    expect(people[2]).toMatchObject({ allowanceDays: 20, holidayDaysTaken: 5 });
+    expect(people[1]).toMatchObject({
+      allowanceDays: null,
+      remainingDays: null,
+    });
+  });
+
+  it("keeps a row whose account left the organization, as someone without one", () => {
+    const people = mergeTeam([], [row("r1", "gone", "Left")], []);
+    expect(people.map((p) => [p.id, p.userId])).toEqual([["r1", "gone"]]);
   });
 });
 

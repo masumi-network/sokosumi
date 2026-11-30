@@ -3,14 +3,16 @@ import {
   awayOn,
   isFreshCompany,
   parseWholeNumber,
+  personKey,
   personNameOf,
   profileCompleteness,
   upcomingLeave,
 } from "./company-view";
 
 const people = [
-  { id: "a", name: "Ada" },
-  { id: "b", name: "Bob" },
+  { id: "a", name: "Ada", userId: "ua" },
+  { id: "b", name: "Bob", userId: null },
+  { id: null, name: "Cy", userId: "uc" },
 ] as never;
 const leave = [
   { id: "1", personId: "a", from: "2026-12-07", to: "2026-12-11" },
@@ -30,6 +32,14 @@ describe("personNameOf", () => {
     expect(personNameOf(people, "a")).toBe("Ada");
     expect(personNameOf(people, "z")).toBeNull();
     expect(personNameOf(people, null)).toBeNull();
+  });
+});
+
+describe("personKey", () => {
+  it("is the account when there is one, else the row", () => {
+    expect(personKey({ id: "a", userId: "ua" })).toBe("ua");
+    expect(personKey({ id: "b", userId: null })).toBe("b");
+    expect(personKey({ id: null, userId: "uc" })).toBe("uc");
   });
 });
 
@@ -93,6 +103,8 @@ describe("isFreshCompany", () => {
     expect(fresh({ profile: { profile: null, source: "profile" } })).toBe(
       false,
     );
-    expect(fresh({ people: [{}] })).toBe(false);
+    // Members are the team: they do not make the company less fresh.
+    expect(fresh({ people: [{}] })).toBe(true);
+    expect(fresh({ rounds: [{}] })).toBe(false);
   });
 });

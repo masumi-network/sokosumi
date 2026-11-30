@@ -6637,7 +6637,7 @@ export type CompanyProfile = {
 };
 
 export type CompanyPerson = {
-    id: string;
+    id: string | null;
     name: string;
     roleTitle: string | null;
     startDate: string | null;
@@ -6647,6 +6647,7 @@ export type CompanyPerson = {
     managerId: string | null;
     notes: string | null;
     allowanceDays: number | null;
+    image: string | null;
     remainingDays: number | null;
     holidayDaysTaken: number;
 };
@@ -6695,7 +6696,7 @@ export type PutCompanyProfileRequest = {
 };
 
 export type CreateCompanyPersonRequest = {
-    name: string;
+    name?: string;
     roleTitle?: string | null;
     startDate?: string | null;
     employmentType?: string | null;
@@ -6708,7 +6709,7 @@ export type CreateCompanyPersonRequest = {
 };
 
 export type CompanyPersonDetail = {
-    id: string;
+    id: string | null;
     name: string;
     roleTitle: string | null;
     startDate: string | null;
@@ -6718,6 +6719,7 @@ export type CompanyPersonDetail = {
     managerId: string | null;
     notes: string | null;
     allowanceDays: number | null;
+    image: string | null;
     remainingDays: number | null;
     holidayDaysTaken: number;
     email: string | null;
@@ -6772,7 +6774,8 @@ export type UpdateCompanyPersonRequest = {
 };
 
 export type CreateCompanyLeaveRequest = {
-    personId: string;
+    personId?: string;
+    userId?: string;
     from: string;
     to: string;
     kind?: CompanyLeaveKind;

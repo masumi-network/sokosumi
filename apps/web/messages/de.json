@@ -13455,10 +13455,7 @@
         }
       },
       "team": {
-        "emptyTitle": "Noch niemand im Team",
-        "empty": "Füge die Menschen hinzu, die hier arbeiten. Verknüpfe jede Person mit ihrem Sokosumi-Konto, damit sie ihre eigene Zeile sieht.",
-        "emptyMember": "Deine Zeile ist noch nicht da. Bitte den Inhaber der Organisation, dich zum Team hinzuzufügen.",
-        "addPerson": "Person hinzufügen",
+        "addPerson": "Jemanden ohne Konto hinzufügen",
         "columns": {
           "name": "Name",
           "role": "Rolle",
@@ -13476,8 +13473,6 @@
           "startDate": "Startdatum",
           "employmentType": "Beschäftigungsart",
           "location": "Ort",
-          "userId": "Sokosumi-Konto",
-          "noUser": "Nicht auf Sokosumi",
           "managerId": "Vorgesetzte Person",
           "noManager": "Keine vorgesetzte Person",
           "allowanceDays": "Urlaubstage pro Jahr",
@@ -13513,24 +13508,22 @@
         "removeTitle": "{name} aus dem Team entfernen?",
         "removeBody": "Abwesenheiten und Vergütung werden mit entfernt.",
         "addDialog": {
-          "title": "Person hinzufügen",
-          "description": "Jetzt Name und Rolle, der Rest kann warten.",
+          "title": "Jemanden ohne Konto hinzufügen",
+          "description": "Für Menschen, die hier arbeiten, aber kein Sokosumi-Konto haben. Mitglieder sind schon im Team.",
           "nameRequired": "Ein Name ist nötig."
         },
-        "people": "{count, plural, one {# Person} other {# Personen}} im Team",
         "reportsTo": "berichtet an {name}",
         "noDetailsYet": "Noch keine Rolle oder kein Ort",
         "since": "Seit {date}",
         "daysLeftShort": "{count, plural, one {# Tag} other {# Tage}} übrig",
         "you": "Du",
-        "memberHint": "Mit einem Mitglied wird die Zeile mit dessen Konto verknüpft: die Person sieht und pflegt ihre eigenen Angaben.",
         "ownRowHint": "Das ist deine Zeile. Name und Foto kommen aus deinem Konto.",
-        "accountSettings": "Kontoeinstellungen"
+        "accountSettings": "Kontoeinstellungen",
+        "leavesWithOrganization": "Mitglieder verlassen das Team, wenn sie die Organisation verlassen."
       },
       "holidays": {
         "emptyTitle": "Noch keine Abwesenheiten",
         "empty": "Erfasse Urlaub, Krankheitstage und andere Abwesenheiten. Jede erscheint im Kalender.",
-        "emptyNoPeople": "Füge zuerst jemanden zum Team hinzu und erfasse dann die Abwesenheiten.",
         "addLeave": "Abwesenheit erfassen",
         "export": "CSV exportieren",
         "openCalendar": "Im Kalender öffnen",
@@ -13561,7 +13554,6 @@
           "title": "Abwesenheit erfassen",
           "description": "Erster und letzter Tag, einschließlich. Wochenenden zählen nicht."
         },
-        "intro": "Urlaub, Krankheitstage und andere Abwesenheiten. Jede erscheint im Kalender. Wochenenden zählen nicht.",
         "days": "{count, plural, one {# Tag} other {# Tage}}",
         "calendarTitle": "Im Kalender"
       },
@@ -13598,7 +13590,6 @@
         },
         "removeRoundTitle": "Die Runde {name} entfernen?",
         "removeRoundBody": "Die Investoren auf dem Fundraising-Board bleiben.",
-        "intro": "Die Runde, die du aufnimmst, und die Dokumente, nach denen Investoren fragen.",
         "committedLine": "{amount} auf dem Fundraising-Board zugesagt",
         "closes": "Abschluss {date}",
         "targetLine": "Ziel {amount}",
@@ -13652,15 +13643,11 @@
         "completeness": "{filled} von {total} Angaben ausgefüllt",
         "draftFromRoom": "Aus deinem Datenraum übernommen, noch nicht gespeichert",
         "openProfile": "Profil öffnen",
-        "firstSteps": "Noch nichts hier. Vier Schritte richten das Unternehmen ein.",
+        "firstSteps": "Noch nichts hier. Drei Schritte richten das Unternehmen ein.",
         "steps": {
           "profile": {
             "title": "Profil ausfüllen",
             "body": "Rechtlicher Name, Register und Adressen. Jeder Datenraum zeigt sie."
-          },
-          "people": {
-            "title": "Team hinzufügen",
-            "body": "Eine Zeile pro Person, verknüpft mit dem Sokosumi-Konto."
           },
           "room": {
             "title": "Datenraum anlegen",
@@ -13679,7 +13666,6 @@
       },
       "dataRooms": {
         "title": "Datenräume",
-        "description": "Ordner in Dateien, die nur die von dir eingelassenen Personen öffnen können. Alles, was sie öffnen, wird protokolliert.",
         "make": "Neuer Datenraum",
         "emptyTitle": "Noch kein Datenraum",
         "empty": "Wähle in Dateien einen Ordner und mache ihn zum Raum, oder lege hier einen aus einem vorhandenen Ordner an.",

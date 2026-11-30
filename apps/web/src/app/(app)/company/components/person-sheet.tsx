@@ -13,7 +13,6 @@ import { useFormatter, useTranslations } from "next-intl";
 import { useRef, useState } from "react";
 import { toast } from "sonner";
 import { InlineField } from "@/app/contacts/components/inline-field";
-import { useOrganizationMembers } from "@/app/fundraising/use-fundraising";
 import { Button } from "@/components/ui/button";
 import {
   Select,
@@ -32,12 +31,26 @@ import {
 import { companyService } from "@/lib/services/company.client";
 import { uploadDriveFile } from "@/lib/utils/drive-file-upload.client";
 import { useScopedQuery } from "@/queries/scoped-queries";
-import { parseWholeNumber } from "../company-view";
-import { useCompanyOrganization, useCompanyWrite } from "../use-company";
+import { parseWholeNumber, personKey } from "../company-view";
+import {
+  ensurePersonId,
+  useCompanyOrganization,
+  useCompanyWrite,
+} from "../use-company";
 import { ConfirmRemove } from "./confirm-remove";
 import { Field } from "./field";
 
 const NONE = "none";
+
+const NO_COMPENSATION: CompanyCompensation = {
+  salary: null,
+  currency: null,
+  equity: null,
+  lastChangeAt: null,
+  history: [],
+  contractFileId: null,
+  contractFileName: null,
+};
 
 function Row({
   label,
@@ -54,7 +67,11 @@ function Row({
   );
 }
 
-/** One person's details beside the table: work, personal, and for the owner compensation. */
+/**
+ * One person's details beside the list: work, personal, and for the owner
+ * compensation. A member without a row yet reads as empty; the first save
+ * makes the row.
+ */
 export function PersonSheet({
   person,
   company,
@@ -73,22 +90,41 @@ export function PersonSheet({
   const format = useFormatter();
   const cache = useQueryClient();
   const organizationId = useCompanyOrganization();
-  const members = useOrganizationMembers();
   const { run, busy } = useCompanyWrite();
   const [removing, setRemoving] = useState(false);
-  const detailKey = ["company-person", person?.id ?? ""] as const;
+  const detailKey = [
+    "company-person",
+    person ? personKey(person) : "",
+  ] as const;
   const detail = useScopedQuery({
     scope: organizationId,
     queryKey: detailKey,
     queryFn: () => companyService.person(person?.id ?? ""),
-    enabled: organizationId !== null && person !== null,
+    enabled: organizationId !== null && person !== null && person.id !== null,
   });
-  const row: CompanyPersonDetail | null = detail.data ?? null;
   const { manage, compensation: canSeePay } = company.access;
+  // Nothing written for this member yet: every field empty, until the first save.
+  const row: CompanyPersonDetail | null =
+    detail.data ??
+    (person && person.id === null
+      ? {
+          ...person,
+          email: null,
+          phone: null,
+          dateOfBirth: null,
+          idNumbers: null,
+          emergencyContact: null,
+          ...(canSeePay ? { compensation: NO_COMPENSATION } : {}),
+        }
+      : null);
+  const linked = person?.userId !== null;
 
   async function save(change: UpdateCompanyPersonRequest) {
     if (!person) return;
-    await run(() => companyService.updatePerson(person.id, change));
+    await run(async () => {
+      const id = await ensurePersonId(person);
+      return companyService.updatePerson(id, change);
+    });
     await cache.invalidateQueries({ queryKey: [organizationId, ...detailKey] });
   }
   const text = (value: string | null | undefined) => value ?? "";
@@ -136,14 +172,16 @@ export function PersonSheet({
                 <h3 className="text-sm font-semibold">{t("sections.work")}</h3>
                 {manage ? (
                   <>
-                    <Row label={t("fields.name")}>
-                      <InlineField
-                        label={t("fields.name")}
-                        value={person.name}
-                        placeholder={tc("none")}
-                        onSave={(name) => save({ name })}
-                      />
-                    </Row>
+                    {linked ? null : (
+                      <Row label={t("fields.name")}>
+                        <InlineField
+                          label={t("fields.name")}
+                          value={person.name}
+                          placeholder={tc("none")}
+                          onSave={(name) => save({ name })}
+                        />
+                      </Row>
+                    )}
                     <Row label={t("fields.roleTitle")}>
                       <InlineField
                         label={t("fields.roleTitle")}
@@ -186,32 +224,6 @@ export function PersonSheet({
                         }
                       />
                     </Row>
-                    <Row label={t("fields.userId")}>
-                      <Select
-                        value={person.userId ?? NONE}
-                        disabled={busy}
-                        onValueChange={(value) =>
-                          void save({ userId: value === NONE ? null : value })
-                        }
-                      >
-                        <SelectTrigger aria-label={t("fields.userId")}>
-                          <SelectValue />
-                        </SelectTrigger>
-                        <SelectContent>
-                          <SelectItem value={NONE}>
-                            {t("fields.noUser")}
-                          </SelectItem>
-                          {(members.data ?? []).map((member) => (
-                            <SelectItem
-                              key={member.user.id}
-                              value={member.user.id}
-                            >
-                              {member.user.name || member.user.email}
-                            </SelectItem>
-                          ))}
-                        </SelectContent>
-                      </Select>
-                    </Row>
                     <Row label={t("fields.managerId")}>
                       <Select
                         value={person.managerId ?? NONE}
@@ -230,11 +242,15 @@ export function PersonSheet({
                             {t("fields.noManager")}
                           </SelectItem>
                           {company.people
-                            .filter((candidate) => candidate.id !== person.id)
+                            .filter(
+                              (candidate) =>
+                                candidate.id !== null &&
+                                candidate.id !== person.id,
+                            )
                             .map((candidate) => (
                               <SelectItem
-                                key={candidate.id}
-                                value={candidate.id}
+                                key={candidate.id ?? ""}
+                                value={candidate.id ?? ""}
                               >
                                 {candidate.name}
                               </SelectItem>
@@ -350,13 +366,13 @@ export function PersonSheet({
 
               {canSeePay && row?.compensation ? (
                 <CompensationSection
-                  personId={person.id}
+                  person={person}
                   compensation={row.compensation}
                   onSave={(compensation) => save({ compensation })}
                 />
               ) : null}
 
-              {manage ? (
+              {manage && !linked ? (
                 <Button
                   variant="outline"
                   className="justify-self-start"
@@ -366,6 +382,11 @@ export function PersonSheet({
                   {tc("remove")}
                 </Button>
               ) : null}
+              {manage && linked ? (
+                <p className="text-muted-foreground text-xs">
+                  {t("leavesWithOrganization")}
+                </p>
+              ) : null}
             </div>
             <ConfirmRemove
               open={removing}
@@ -374,7 +395,8 @@ export function PersonSheet({
               busy={busy}
               onCancel={() => setRemoving(false)}
               onConfirm={async () => {
-                await run(() => companyService.removePerson(person.id));
+                if (!person.id) return;
+                await run(() => companyService.removePerson(person.id ?? ""));
                 setRemoving(false);
                 onClose();
               }}
@@ -392,11 +414,11 @@ type CompensationChange = NonNullable<
 
 /** Pay, equity, the earlier terms and the contract. The owner only. */
 function CompensationSection({
-  personId,
+  person,
   compensation,
   onSave,
 }: {
-  personId: string;
+  person: CompanyPerson;
   compensation: CompanyCompensation;
   onSave: (change: CompensationChange) => Promise<void>;
 }) {
@@ -423,6 +445,7 @@ function CompensationSection({
     if (!organizationId) return;
     setUploading(true);
     try {
+      const personId = await ensurePersonId(person);
       const uploaded = await uploadDriveFile(file, {
         scope: "org",
         organizationId,

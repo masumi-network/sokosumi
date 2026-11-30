@@ -3132,19 +3132,19 @@ export const MCP_TOOLS: readonly McpTool[] = [
     name: "company_add_person",
     operation: "POST /company/people",
     description:
-      "Add a person to the team: `body.name`, `body.roleTitle`, `body.startDate` (YYYY-MM-DD), `body.employmentType`, `body.location`, `body.userId` (their Sokosumi account), `body.managerId`, `body.allowanceDays`. Owner and admins.",
+      "Every organization member is on the team already; `body.userId` returns that member's row, made if missing. Without it, adds someone without a Sokosumi account: `body.name`, `body.roleTitle`, `body.startDate` (YYYY-MM-DD), `body.employmentType`, `body.location`, `body.managerId`, `body.allowanceDays`. Owner and admins.",
   },
   {
     name: "company_remove_person",
     operation: "DELETE /company/people/{id}",
     description:
-      "Remove a person from the team with their holidays and compensation. Owner and admins.",
+      "Remove someone without a Sokosumi account from the team, with their holidays and compensation. Members leave with the organization. Owner and admins.",
   },
   {
     name: "company_add_leave",
     operation: "POST /company/leave",
     description:
-      "Record days away: `body.personId`, `body.from` and `body.to` (YYYY-MM-DD, inclusive), `body.kind` HOLIDAY, SICK or OTHER, `body.note`. A member records their own; owner and admins anyone's.",
+      "Record days away: `body.personId` (or `body.userId` for a member without a row yet), `body.from` and `body.to` (YYYY-MM-DD, inclusive), `body.kind` HOLIDAY, SICK or OTHER, `body.note`. A member records their own; owner and admins anyone's.",
   },
   {
     name: "company_remove_leave",

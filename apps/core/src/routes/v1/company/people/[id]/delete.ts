@@ -10,7 +10,7 @@ const route = createRoute({
   path: "/people/{id}",
   tags: ["Company"],
   description:
-    "Remove a person from the team, with their holidays and compensation. Owner and admins.",
+    "Remove someone without a Sokosumi account from the team, with their holidays and compensation. A member leaves the team by leaving the organization. Owner and admins.",
   request: { params: z.object({ id: z.uuid() }) },
   responses: {
     204: { description: "Removed" },

@@ -7,12 +7,24 @@ export function parseWholeNumber(text: string): number | null | undefined {
   return /^\d+$/.test(trimmed) ? Number(trimmed) : undefined;
 }
 
-/** The person's name for an id, or the id's absence. */
+/** The person's name for a row id, or the id's absence. */
 export function personNameOf(
-  people: readonly { id: string; name: string }[],
+  people: readonly { id: string | null; name: string }[],
   id: string | null,
 ): string | null {
+  if (id === null) return null;
   return people.find((person) => person.id === id)?.name ?? null;
+}
+
+/**
+ * What tells a person apart in the list: the account for a member, whose
+ * row id appears on their first write; the row id for someone without one.
+ */
+export function personKey(person: {
+  id: string | null;
+  userId: string | null;
+}): string {
+  return person.userId ?? person.id ?? "";
 }
 
 /** The people away on `day` (YYYY-MM-DD), in list order. */
@@ -25,7 +37,9 @@ export function awayOn(
       .filter((row) => row.from <= day && day <= row.to)
       .map((row) => row.personId),
   );
-  return company.people.filter((person) => away.has(person.id));
+  return company.people.filter(
+    (person) => person.id !== null && away.has(person.id),
+  );
 }
 
 /** The next stretch of leave starting on or after `day`, soonest first. */
@@ -65,11 +79,10 @@ export function profileCompleteness(profile: CompanyProfile | null): {
   };
 }
 
-/** Nothing recorded yet: the overview shows the first steps instead of empty cards. */
+/** Nothing recorded yet: the overview shows the first steps instead of empty cards. The team is the members, so it never counts. */
 export function isFreshCompany(company: Company): boolean {
   return (
     company.profile.source !== "profile" &&
-    company.people.length === 0 &&
     company.rooms.length === 0 &&
     company.rounds.length === 0
   );

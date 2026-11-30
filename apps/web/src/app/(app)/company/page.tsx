@@ -23,7 +23,7 @@ export default async function CompanyOverviewPage() {
   ]);
   if (!company) return <PersonalWorkspaceNotice title={t("title")} />;
   return (
-    <CompanyPage title={t("overview.title")} description={t("description")}>
+    <CompanyPage title={t("overview.title")}>
       <OverviewCards company={company} viewerUserId={session.user.id} />
     </CompanyPage>
   );

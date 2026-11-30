@@ -5,32 +5,27 @@ import { WorkspacePageShell } from "@/app/components/workspace-page-shell";
 import { EmptyState } from "@/components/common/empty-state";
 
 /**
- * One Company page: a heading row with the page's actions, then its panels.
- * The sidebar names the section, so the `h1` stays with the shell.
+ * One Company page: its panels, content first, like Tasks and Contacts. The
+ * sidebar names the page, so the `h1` is the shell's and read only by screen
+ * readers. Actions sit in a toolbar row above the panels.
  */
 export function CompanyPage({
   title,
-  description,
   actions,
   children,
 }: {
   title: string;
-  description?: string;
   actions?: ReactNode;
   children: ReactNode;
 }) {
   return (
     <WorkspacePageShell title={title}>
-      <div className="flex min-w-0 flex-col gap-4 p-4">
-        <header className="flex min-w-0 flex-wrap items-end gap-3">
-          <div className="min-w-0 flex-1">
-            <h2 className="text-lg font-semibold tracking-tight">{title}</h2>
-            {description ? (
-              <p className="text-muted-foreground text-sm">{description}</p>
-            ) : null}
+      <div className="flex min-w-0 flex-col gap-3 p-4">
+        {actions ? (
+          <div className="flex min-w-0 flex-wrap items-center justify-end gap-2">
+            {actions}
           </div>
-          {actions}
-        </header>
+        ) : null}
         {children}
       </div>
     </WorkspacePageShell>

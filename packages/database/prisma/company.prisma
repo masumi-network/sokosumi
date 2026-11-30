@@ -39,8 +39,9 @@ model CompanyProfile {
   @@map("company_profile")
 }
 
-/// One person on the team. Linked to a Sokosumi account when they have one,
-/// so they can see their own row.
+/// The Team is the organization's members; this row is what the Company
+/// adds to one of them, made on the first write, or someone without a
+/// Sokosumi account. Linked rows read name and photo from the account.
 model CompanyPerson {
   id          String    @id @default(uuid(7)) @db.Uuid
   workspaceId String    @db.Uuid
@@ -73,6 +74,7 @@ model CompanyPerson {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
+  @@unique([workspaceId, userId])
   @@index([workspaceId])
   @@index([userId])
   @@map("company_people")
