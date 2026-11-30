@@ -1,0 +1,81 @@
+import type { ChatFeedItem, ChatRoomMessage } from "@sokosumi/core-client";
+import { render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { NextIntlClientProvider } from "next-intl";
+import { describe, expect, it, vi } from "vitest";
+import messages from "@/messages/en.json";
+
+import { FeedItemRow } from "./feed-item-row";
+
+// The composer stands in as a plain text box that keeps what was typed for as
+// long as it stays mounted, and shows whether it was asked to take focus.
+vi.mock("./feed-reply-composer", () => ({
+  FeedReplyComposer: ({ focusOnMount }: { focusOnMount: boolean }) => (
+    <textarea aria-label="reply" data-focus={String(focusOnMount)} />
+  ),
+}));
+vi.mock("./feed-source-line", () => ({ FeedSourceLine: () => null }));
+vi.mock("@/app/chat/components/room-message-row", () => ({
+  ChatMessageRow: () => null,
+}));
+
+const ME = "user-me";
+
+function feedItem(): ChatFeedItem {
+  return {
+    lane: "feed",
+    room: { id: "room-1", name: "launch", kind: "channel" },
+    message: {
+      id: "m1",
+      parentMessageId: null,
+      signal: null,
+    } as unknown as ChatRoomMessage,
+  };
+}
+
+function renderRow() {
+  return render(
+    <NextIntlClientProvider locale="en" messages={messages}>
+      <FeedItemRow
+        item={feedItem()}
+        currentUserId={ME}
+        scope={{ userId: ME, workspaceId: null }}
+        onDone={vi.fn()}
+      />
+      <button type="button">elsewhere</button>
+    </NextIntlClientProvider>,
+  );
+}
+
+describe("FeedItemRow", () => {
+  it("keeps the reply draft when Reply is closed and opened again", async () => {
+    const user = userEvent.setup();
+    renderRow();
+    const reply = screen.getByRole("button", { name: "Reply" });
+
+    await user.click(reply);
+    await user.type(screen.getByLabelText("reply"), "on it");
+    await user.click(reply);
+    expect(reply).toHaveAttribute("aria-expanded", "false");
+    await user.click(reply);
+
+    expect(screen.getByLabelText("reply")).toHaveValue("on it");
+  });
+
+  it("gives up focus for the composer once the reader leaves the row", async () => {
+    const user = userEvent.setup();
+    renderRow();
+
+    await user.click(screen.getByRole("button", { name: "Reply" }));
+    expect(screen.getByLabelText("reply")).toHaveAttribute(
+      "data-focus",
+      "true",
+    );
+
+    await user.click(screen.getByRole("button", { name: "elsewhere" }));
+    expect(screen.getByLabelText("reply")).toHaveAttribute(
+      "data-focus",
+      "false",
+    );
+  });
+});

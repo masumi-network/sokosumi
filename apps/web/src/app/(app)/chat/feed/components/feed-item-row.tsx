@@ -39,12 +39,25 @@ export function FeedItemRow({
   const t = useTranslations("App.Channels");
   const replyButton = useRef<HTMLButtonElement>(null);
   const [replying, setReplying] = useState(false);
+  // Once opened, the composer stays mounted while closed: a send still in
+  // flight can then hand a failed draft back, and the next draft stays.
+  const [composerOpened, setComposerOpened] = useState(false);
+  // Reply asks for focus; the room read can finish after the reader moved on,
+  // so leaving the row takes the ask back.
+  const [focusAsked, setFocusAsked] = useState(false);
   // The reply sent from this row. A link to a reply opens its Thread.
   const [sentReplyId, setSentReplyId] = useState<string | null>(null);
   const message = item.message;
 
   return (
-    <li className="flex flex-col gap-1">
+    <li
+      className="flex flex-col gap-1"
+      onBlur={(event) => {
+        if (!event.currentTarget.contains(event.relatedTarget)) {
+          setFocusAsked(false);
+        }
+      }}
+    >
       <FeedSourceLine item={item} currentUserId={currentUserId} />
       <ChatMessageRow
         message={message}
@@ -61,7 +74,11 @@ export function FeedItemRow({
           size="sm"
           variant="ghost"
           aria-expanded={replying}
-          onClick={() => setReplying((open) => !open)}
+          onClick={() => {
+            setComposerOpened(true);
+            setFocusAsked(true);
+            setReplying((open) => !open);
+          }}
         >
           {t("Signals.Briefing.reply")}
         </Button>
@@ -94,13 +111,16 @@ export function FeedItemRow({
           ) : null}
         </span>
       </div>
-      {replying ? (
-        <FeedReplyComposer
-          item={item}
-          scope={scope}
-          currentUserId={currentUserId}
-          onSent={(reply) => setSentReplyId(reply.id)}
-        />
+      {composerOpened ? (
+        <div hidden={!replying}>
+          <FeedReplyComposer
+            item={item}
+            scope={scope}
+            currentUserId={currentUserId}
+            focusOnMount={replying && focusAsked}
+            onSent={(reply) => setSentReplyId(reply.id)}
+          />
+        </div>
       ) : null}
     </li>
   );

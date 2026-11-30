@@ -30,11 +30,14 @@ export function FeedReplyComposer({
   item,
   scope,
   currentUserId,
+  focusOnMount,
   onSent,
 }: {
   item: ChatFeedItem;
   scope: ChatQueryScopeInput;
   currentUserId: string;
+  /** Moves focus into the composer when it shows, and again when this turns true. */
+  focusOnMount: boolean;
   onSent: (reply: ChatRoomMessage) => void;
 }) {
   const t = useTranslations("App.Channels");
@@ -56,7 +59,7 @@ export function FeedReplyComposer({
       ),
     [currentUserId, room, t],
   );
-  const reply = useFeedReply({ item, scope, currentUserId, onSent });
+  const reply = useFeedReply({ item, currentUserId, onSent });
 
   const status = roomQuery.isPending ? (
     <Loader2
@@ -115,6 +118,7 @@ export function FeedReplyComposer({
       onBeforeSend={reply.onBeforeSend}
       onSend={(request) => reply.send(request, mentionIndex)}
       currentUserId={currentUserId}
+      focusOnMount={focusOnMount}
     />
   );
 }

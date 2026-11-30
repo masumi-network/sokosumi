@@ -1,7 +1,7 @@
 "use client";
 
 import type { ChatFeedItem, ChatRoomMessage } from "@sokosumi/core-client";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useMutation } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
 import { useRef, useState } from "react";
 import { toast } from "sonner";
@@ -16,7 +16,6 @@ import type {
 } from "@/app/chat/components/room-session-composer";
 import { setChatSignalLoopAction } from "@/app/chat/signal-actions";
 import { signalNeedsReader } from "@/components/chat/signals/signal-chips";
-import { type ChatQueryScopeInput, chatQueryKeys } from "@/queries/chat";
 
 /** Done is offered where the message waits on this reader and is still open. */
 export function canMarkFeedMessageDone(
@@ -112,23 +111,20 @@ export function feedReplySend(
 
 /**
  * Sends a Feed reply. One send at a time; a failed send hands the draft back
- * to the composer. A sent reply refreshes the Feed, as the reply changes
- * what the reader has read.
+ * to the composer. A reply changes no Feed row: the Feed lists messages by
+ * who they need, not by what was read, so the pages stay as they are.
  */
 export function useFeedReply({
   item,
-  scope,
   currentUserId,
   onSent,
 }: {
   item: ChatFeedItem;
-  scope: ChatQueryScopeInput;
   currentUserId: string;
   /** The reply as Core saved it. */
   onSent: (reply: ChatRoomMessage) => void;
 }) {
   const t = useTranslations("App.Channels.Signals.Briefing");
-  const queryClient = useQueryClient();
   const inFlight = useRef(false);
   const [isSending, setIsSending] = useState(false);
 
@@ -161,12 +157,6 @@ export function useFeedReply({
         return { ok: false };
       }
       onSent(result.value);
-      // A "Show more" in flight stays: cancelling it would drop the page the
-      // reader asked for.
-      void queryClient.invalidateQueries(
-        { queryKey: chatQueryKeys.feedPages(scope) },
-        { cancelRefetch: false },
-      );
       return { ok: true };
     } finally {
       inFlight.current = false;
