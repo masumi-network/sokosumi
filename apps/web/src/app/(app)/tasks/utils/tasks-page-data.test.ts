@@ -6,6 +6,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const connectionMock = vi.fn(async () => undefined);
 const getSessionResultMock = vi.fn();
 const getSessionMock = vi.fn();
+const listProjectsMock = vi.fn(async () => ({ projects: [] }));
 const getTasksColumnPageMock = vi.fn(async (_params: { sort?: string }) => ({
   tasks: [],
   nextCursor: null,
@@ -27,7 +28,7 @@ vi.mock("@/lib/services/coworker.service", () => ({
 }));
 vi.mock("@/lib/services/project.service", () => ({
   projectService: {
-    listProjects: async () => ({ projects: [] }),
+    listProjects: () => listProjectsMock(),
     getProjectById: async (id: string) =>
       id === URL_PROJECT_ID || id === SAVED_PROJECT_ID
         ? { id, name: "Project", logo: null, designMd: null }
@@ -94,6 +95,7 @@ describe("loadTasksPageData", () => {
     vi.clearAllMocks();
     getSessionResultMock.mockReset();
     getSessionMock.mockReset();
+    listProjectsMock.mockImplementation(async () => ({ projects: [] }));
   });
 
   // connection() would drop the page from every link prefetch.
@@ -189,5 +191,41 @@ describe("loadTasksPageData", () => {
 
     expect(data.activeFilters.status).toBeNull();
     expect(data.restoredQuery).toBe("");
+  });
+
+  // The board must not wait for the project list.
+  it("starts the board reads while the project list is still loading", async () => {
+    getSessionResultMock.mockResolvedValue(ok(SESSION));
+    let releaseProjects: () => void = () => undefined;
+    listProjectsMock.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          releaseProjects = () => resolve({ projects: [] });
+        }),
+    );
+
+    const pending = load("board");
+    await vi.waitFor(() => expect(getTasksColumnPageMock).toHaveBeenCalled());
+    releaseProjects();
+    await pending;
+  });
+
+  it("waits for the checked filters when the URL names a project", async () => {
+    getSessionResultMock.mockResolvedValue(ok(SESSION));
+    let releaseProjects: () => void = () => undefined;
+    listProjectsMock.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          releaseProjects = () => resolve({ projects: [] });
+        }),
+    );
+
+    const pending = load("board", {
+      filterParams: { projectId: URL_PROJECT_ID },
+    });
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(getTasksColumnPageMock).not.toHaveBeenCalled();
+    releaseProjects();
+    await pending;
   });
 });

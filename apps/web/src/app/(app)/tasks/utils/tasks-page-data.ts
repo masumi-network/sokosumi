@@ -1,5 +1,6 @@
 import "server-only";
 
+import type { Coworker } from "@sokosumi/core-client";
 import { TaskStatus } from "@sokosumi/core-client";
 import type { Session } from "@sokosumi/utils";
 import { cacheLife } from "next/cache";
@@ -69,11 +70,76 @@ function emptyColumnNextCursorById(): Record<KanbanColumnId, string | null> {
   ) as Record<KanbanColumnId, string | null>;
 }
 
-async function loadTasksPageOptions() {
-  return await Promise.all([
-    coworkerService.listCoworkers("tasks").catch(() => []),
-    projectService.listProjects({ limit: PROJECT_FILTER_OPTIONS_LIMIT }),
-    sokoBotService.getMine().catch(() => null),
+type ActiveFilters = ReturnType<typeof parseTasksFilters>;
+
+/** The first page of every column (or the list) and the parked count. */
+function startBoardReads(
+  activeFilters: ActiveFilters,
+  viewMode: TasksViewMode,
+  coworkersById: Map<string, Coworker>,
+  personalAssistantFallback: string,
+) {
+  const shouldCountGrantPendingTasks =
+    activeFilters.status == null ||
+    activeFilters.status === TaskStatus.GRANT_PENDING;
+
+  const listPageParams = {
+    cursor: null as string | null,
+    limit: TASKS_COLUMN_PAGE_LIMIT,
+    scope: activeFilters.scope,
+    assigneeId: activeFilters.assigneeId,
+    assigneeSokoBotId: activeFilters.assigneeSokoBotId,
+    assigneeUserId: activeFilters.assigneeUserId,
+    status: activeFilters.status,
+    projectId: activeFilters.projectId,
+    visibility: activeFilters.visibility,
+    search: activeFilters.search,
+    tag: activeFilters.tag,
+    stuck: activeFilters.stuck,
+    needsMe: activeFilters.needsMe,
+    mentions: activeFilters.mentions,
+    // The order the menu shows, so the first page holds what the board claims.
+    sort: effectiveTasksSort(activeFilters.sort, viewMode),
+    coworkersById,
+    personalAssistantFallback,
+  };
+
+  return Promise.all([
+    viewMode === "list"
+      ? getTasksListPage(listPageParams).then((page) => ({
+          mode: "list" as const,
+          page,
+        }))
+      : Promise.all(
+          KANBAN_COLUMNS.map(async (column) => {
+            const page = await getTasksColumnPage({
+              columnId: column.id,
+              ...listPageParams,
+            });
+
+            return [column.id, page] as const;
+          }),
+        ).then((columnPages) => ({
+          mode: "board" as const,
+          columnPages,
+        })),
+    shouldCountGrantPendingTasks
+      ? taskService.listTasks({
+          status: TaskStatus.GRANT_PENDING,
+          search: activeFilters.search,
+          ...getTaskTagQuery(activeFilters.tag),
+          scope: tasksQueryScope(activeFilters.scope, activeFilters),
+          ...(activeFilters.mentions ? { unansweredMention: true } : {}),
+          assigneeId: activeFilters.assigneeId ?? undefined,
+          assigneeSokoBotId: activeFilters.assigneeSokoBotId ?? undefined,
+          assigneeUserId: activeFilters.assigneeUserId ?? undefined,
+          projectId: activeFilters.projectId ?? undefined,
+          ...(activeFilters.visibility
+            ? { visibility: activeFilters.visibility }
+            : {}),
+          limit: 1,
+        })
+      : Promise.resolve({ tasks: [], pagination: null }),
   ]);
 }
 
@@ -88,20 +154,53 @@ async function readTasksPageData(
   session: Session | null,
 ) {
   const activeOrganizationId = session?.session.activeOrganizationId ?? null;
-  const [[taskCoworkers, projectsPage, ownerBot], memberOptions, savedView] =
-    await Promise.all([
-      loadTasksPageOptions(),
-      listTaskAssigneeMemberOptions(activeOrganizationId),
-      restoreSavedView ? readSavedTasksView() : null,
-    ]);
+  // Every read below starts now. A failure still throws where it is awaited;
+  // the no-op catches only keep one from going unhandled meanwhile.
+  const coworkersPromise = coworkerService
+    .listCoworkers("tasks")
+    .catch(() => []);
+  const memberOptionsPromise =
+    listTaskAssigneeMemberOptions(activeOrganizationId);
+  const wave1 = Promise.all([
+    coworkersPromise,
+    projectService.listProjects({ limit: PROJECT_FILTER_OPTIONS_LIMIT }),
+    sokoBotService.getMine().catch(() => null),
+    memberOptionsPromise,
+    restoreSavedView ? readSavedTasksView() : null,
+  ]);
+  wave1.catch(() => undefined);
   // Runs beside the board reads, not after them.
   const canCreateTaskPromise =
     organizationSeatService.hasAssignedSeat(activeOrganizationId);
+  canCreateTaskPromise.catch(() => undefined);
   // Core decides schedule eligibility; start that request before loading the board.
-  const coworkerOptionsPromise = listTaskAssigneeOptions(
-    activeOrganizationId,
-    memberOptions,
+  const coworkerOptionsPromise = memberOptionsPromise.then((members) =>
+    listTaskAssigneeOptions(activeOrganizationId, members),
   );
+  coworkerOptionsPromise.catch(() => undefined);
+  // The board reads wait for the coworkers only. Projects, the bot and the
+  // members just check filters, and a URL that names none keeps its filters
+  // as they are. A saved view rewrites them, so that path stays serial.
+  const urlFilters = parseTasksFilters(filterParams, activeOrganizationId);
+  let earlyBoardReads: ReturnType<typeof startBoardReads> | null = null;
+  if (
+    !restoreSavedView &&
+    !urlFilters.assigneeId &&
+    !urlFilters.assigneeSokoBotId &&
+    !urlFilters.assigneeUserId &&
+    !urlFilters.projectId
+  ) {
+    const earlyCoworkers = await coworkersPromise;
+    earlyBoardReads = startBoardReads(
+      urlFilters,
+      viewMode,
+      new Map(earlyCoworkers.map((coworker) => [coworker.id, coworker])),
+      personalAssistantFallback,
+    );
+    earlyBoardReads.catch(() => undefined);
+  }
+  const [taskCoworkers, projectsPage, ownerBot, memberOptions, savedView] =
+    await wave1;
   // The saved view fills the view keys the URL left out; the project stays
   // the URL's. The checks below drop assignees and coworkers that went stale
   // since it was saved. A deleted tag stays and shows as a removable chip.
@@ -181,68 +280,13 @@ async function readTasksPageData(
         ? filters.projectId
         : null,
   };
-  const shouldCountGrantPendingTasks =
-    activeFilters.status == null ||
-    activeFilters.status === TaskStatus.GRANT_PENDING;
-
-  const listPageParams = {
-    cursor: null as string | null,
-    limit: TASKS_COLUMN_PAGE_LIMIT,
-    scope: activeFilters.scope,
-    assigneeId: activeFilters.assigneeId,
-    assigneeSokoBotId: activeFilters.assigneeSokoBotId,
-    assigneeUserId: activeFilters.assigneeUserId,
-    status: activeFilters.status,
-    projectId: activeFilters.projectId,
-    visibility: activeFilters.visibility,
-    search: activeFilters.search,
-    tag: activeFilters.tag,
-    stuck: activeFilters.stuck,
-    needsMe: activeFilters.needsMe,
-    mentions: activeFilters.mentions,
-    // The order the menu shows, so the first page holds what the board claims.
-    sort: effectiveTasksSort(activeFilters.sort, viewMode),
-    coworkersById,
-    personalAssistantFallback,
-  };
-
-  const [tasksPageResult, parkedTasksPage] = await Promise.all([
-    viewMode === "list"
-      ? getTasksListPage(listPageParams).then((page) => ({
-          mode: "list" as const,
-          page,
-        }))
-      : Promise.all(
-          KANBAN_COLUMNS.map(async (column) => {
-            const page = await getTasksColumnPage({
-              columnId: column.id,
-              ...listPageParams,
-            });
-
-            return [column.id, page] as const;
-          }),
-        ).then((columnPages) => ({
-          mode: "board" as const,
-          columnPages,
-        })),
-    shouldCountGrantPendingTasks
-      ? taskService.listTasks({
-          status: TaskStatus.GRANT_PENDING,
-          search: activeFilters.search,
-          ...getTaskTagQuery(activeFilters.tag),
-          scope: tasksQueryScope(activeFilters.scope, activeFilters),
-          ...(activeFilters.mentions ? { unansweredMention: true } : {}),
-          assigneeId: activeFilters.assigneeId ?? undefined,
-          assigneeSokoBotId: activeFilters.assigneeSokoBotId ?? undefined,
-          assigneeUserId: activeFilters.assigneeUserId ?? undefined,
-          projectId: activeFilters.projectId ?? undefined,
-          ...(activeFilters.visibility
-            ? { visibility: activeFilters.visibility }
-            : {}),
-          limit: 1,
-        })
-      : Promise.resolve({ tasks: [], pagination: null }),
-  ]);
+  const [tasksPageResult, parkedTasksPage] = await (earlyBoardReads ??
+    startBoardReads(
+      activeFilters,
+      viewMode,
+      coworkersById,
+      personalAssistantFallback,
+    ));
 
   const tasks =
     tasksPageResult.mode === "list"
