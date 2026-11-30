@@ -625,8 +625,9 @@ export async function updateSokoBotSchedule(
     // Lock the schedule row FIRST (same lock claimDueOccurrence and Calendar
     // run changes take) and re-read it before resolving authority or writing so
     // a concurrent UI stop-rule edit can never overwrite a teammate's downgrade.
+    // shortcut: Mainnet's table, 54-15 passes the scope
     await tx.$queryRaw`
-      SELECT "id" FROM ${sharedTable("soko_bot_schedule")}
+      SELECT "id" FROM ${netTable("mainnet", "soko_bot_schedule")}
       WHERE "id" = ${found.id}::uuid
       FOR UPDATE
     `;
@@ -907,8 +908,9 @@ async function changeScheduleRun(
     );
   }
   const mutate = async (tx: Prisma.TransactionClient) => {
+    // shortcut: Mainnet's table, 54-15 passes the scope
     await tx.$queryRaw`
-      SELECT "id" FROM ${sharedTable("soko_bot_schedule")}
+      SELECT "id" FROM ${netTable("mainnet", "soko_bot_schedule")}
       WHERE "id" = ${schedule.id}::uuid
       FOR UPDATE
     `;
@@ -1358,8 +1360,9 @@ export async function disableScheduleIfCountLimitMet(
   },
 ): Promise<boolean> {
   const result = await serializableTransaction(async (tx) => {
+    // shortcut: Mainnet's table, 54-15 passes the scope
     await tx.$queryRaw`
-      SELECT "id" FROM ${sharedTable("soko_bot_schedule")}
+      SELECT "id" FROM ${netTable("mainnet", "soko_bot_schedule")}
       WHERE "id" = ${scheduleId}::uuid
       FOR UPDATE
     `;
@@ -1547,8 +1550,9 @@ async function deleteSpentOneTimeSchedules(
   retentionCutoff: Date,
 ): Promise<number> {
   if (candidateIds.length === 0) return 0;
+  // shortcut: Mainnet's table, 54-15 passes the scope
   return prisma.$executeRaw`
-    DELETE FROM ${sharedTable("soko_bot_schedule")} s
+    DELETE FROM ${netTable("mainnet", "soko_bot_schedule")} s
     WHERE s."id" = ANY(${candidateIds}::uuid[])
       AND s."systemKey" IS NULL
       AND s."runOnce" = true
@@ -1557,7 +1561,7 @@ async function deleteSpentOneTimeSchedules(
       AND s."updatedAt" < ${retentionCutoff}
       AND NOT EXISTS (
         SELECT 1
-        FROM ${sharedTable("soko_bot_schedule_run")} r
+        FROM ${netTable("mainnet", "soko_bot_schedule_run")} r
         WHERE r."scheduleId" = s."id"
           AND r."status"::text IN ('PENDING', 'CLAIMED', 'RUNNING')
       )
@@ -1624,8 +1628,9 @@ async function deleteWatchedWorkSchedules(
   retentionCutoff: Date,
 ): Promise<number> {
   if (candidateIds.length === 0) return 0;
+  // shortcut: Mainnet's table, 54-15 passes the scope
   return prisma.$executeRaw`
-    DELETE FROM ${sharedTable("soko_bot_schedule")} s
+    DELETE FROM ${netTable("mainnet", "soko_bot_schedule")} s
     WHERE s."id" = ANY(${candidateIds}::uuid[])
       AND s."systemKey" IS NULL
       AND (
@@ -1645,7 +1650,7 @@ async function deleteWatchedWorkSchedules(
       )
       AND NOT EXISTS (
         SELECT 1
-        FROM ${sharedTable("soko_bot_schedule_run")} r
+        FROM ${netTable("mainnet", "soko_bot_schedule_run")} r
         WHERE r."scheduleId" = s."id"
           AND r."status"::text IN ('PENDING', 'CLAIMED', 'RUNNING')
       )
@@ -1716,8 +1721,9 @@ async function retireWatchedWorkSchedules(
   retentionCutoff: Date,
 ): Promise<number> {
   if (candidateIds.length === 0) return 0;
+  // shortcut: Mainnet's table, 54-15 passes the scope
   return prisma.$executeRaw`
-    UPDATE ${sharedTable("soko_bot_schedule")} s
+    UPDATE ${netTable("mainnet", "soko_bot_schedule")} s
     SET
       "enabled" = false,
       "runOnce" = true,
@@ -1742,7 +1748,7 @@ async function retireWatchedWorkSchedules(
       )
       AND NOT EXISTS (
         SELECT 1
-        FROM ${sharedTable("soko_bot_schedule_run")} r
+        FROM ${netTable("mainnet", "soko_bot_schedule_run")} r
         WHERE r."scheduleId" = s."id"
           AND r."status"::text IN ('PENDING', 'CLAIMED', 'RUNNING')
       )

@@ -31,7 +31,8 @@ type CrossingKey<Child, Parent> = readonly [
 // the event's id and its Network tag (ticket 54). The owners are the Core
 // deletion flows that delete the parent and do the key's work themselves as
 // well (ticket 26). An empty list means none does: no Core flow deletes a
-// Coworker, and task_event_charge's two actions are the database's alone.
+// Coworker, task_event_charge's two actions are the database's alone, and so
+// are the five keys of the Soko Bot schedule tables (ticket 54).
 export const NETWORK_TO_SHARED_KEYS = [
   ["Transaction", ["userId"], "user", "Cascade", "Cascade", true, ["user"]],
   ["credit_bucket", ["userId"], "user", "Cascade", "Cascade", true, ["user"]],
@@ -205,6 +206,43 @@ export const NETWORK_TO_SHARED_KEYS = [
     false,
     [],
   ],
+  [
+    "soko_bot_schedule",
+    ["sokoBotId"],
+    "soko_bot",
+    "Cascade",
+    "Cascade",
+    false,
+    [],
+  ],
+  [
+    "soko_bot_schedule",
+    ["workspaceId"],
+    "workspace",
+    "Cascade",
+    "Cascade",
+    false,
+    [],
+  ],
+  ["soko_bot_schedule", ["taskId"], "task", "Cascade", "Cascade", true, []],
+  [
+    "soko_bot_schedule",
+    ["requestedByUserId"],
+    "user",
+    "SetNull",
+    "Cascade",
+    true,
+    [],
+  ],
+  [
+    "soko_bot_schedule_run",
+    ["turnId"],
+    "soko_bot_turn",
+    "SetNull",
+    "Cascade",
+    true,
+    [],
+  ],
 ] as const satisfies readonly CrossingKey<NetworkTableName, SharedTableName>[];
 
 export const SHARED_TO_NETWORK_KEYS = [
@@ -223,16 +261,6 @@ export const SHARED_TO_NETWORK_KEYS = [
     ["jobId"],
     "Job",
     "SetNull",
-    "Cascade",
-    true,
-    ["user"],
-    "tagged",
-  ],
-  [
-    "soko_bot_schedule",
-    ["jobId"],
-    "Job",
-    "Cascade",
     "Cascade",
     true,
     ["user"],

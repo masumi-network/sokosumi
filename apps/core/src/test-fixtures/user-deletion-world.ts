@@ -377,7 +377,7 @@ export async function seedDeletionWorld(
       jobId,
       network: tag,
     });
-    await insertRow(tx, sharedTable("soko_bot_schedule"), {
+    await insertRow(tx, netTable(tag ?? "mainnet", "soko_bot_schedule"), {
       id: id(`schedule.${name}`),
       updatedAt: AT,
       sokoBotId: id("sokoBot.bob"),

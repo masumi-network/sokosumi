@@ -6,7 +6,7 @@
  * RUN_DATABASE_INTEGRATION_TESTS=true DATABASE_URL=postgresql://… pnpm --filter core test src/lib/soko-bot/owner-schedule-taint.postgres.test.ts
  */
 import { randomUUID } from "node:crypto";
-import { sharedTable } from "@sokosumi/database/sql-tables";
+import { netTable } from "@sokosumi/database/sql-tables";
 import type { SokoBotRuntime } from "@sokosumi/soko-bot";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { jsonInput } from "@/helpers/prisma-json";
@@ -1082,7 +1082,7 @@ describe.skipIf(!enabled)(
       // Teammate holds FOR UPDATE and downgrades the schedule + changes prompt.
       const teammatePromise = prisma.$transaction(async (tx) => {
         await tx.$queryRaw`
-          SELECT "id" FROM ${sharedTable("soko_bot_schedule")}
+          SELECT "id" FROM ${netTable("mainnet", "soko_bot_schedule")}
           WHERE "id" = ${schedule.id}::uuid
           FOR UPDATE
         `;

@@ -27,6 +27,10 @@ const TABLES = [
   "soko_bot_schedule",
 ] as const;
 
+// Ticket 54: the schedule is a Network table, read here in Mainnet's schema.
+const tableOf = (name: (typeof TABLES)[number]) =>
+  name === "soko_bot_schedule" ? netTable("mainnet", name) : sharedTable(name);
+
 class Rollback extends Error {}
 
 describe.skipIf(!enabled)("Soko Bot network migration", () => {
@@ -35,7 +39,7 @@ describe.skipIf(!enabled)("Soko Bot network migration", () => {
       // Recreate the old layout on the disposable worker database. Rollback
       // restores the original columns, rows and catalog after the test.
       for (const table of TABLES) {
-        await tx.$executeRaw`ALTER TABLE ${sharedTable(table)} DROP COLUMN "network"`;
+        await tx.$executeRaw`ALTER TABLE ${tableOf(table)} DROP COLUMN "network"`;
       }
 
       const userId = randomUUID();
@@ -150,7 +154,7 @@ describe.skipIf(!enabled)("Soko Bot network migration", () => {
         const rows = await tx.$queryRaw<
           { id: string; network: string | null; updatedAt: Date }[]
         >`
-          SELECT "id", "network", "updatedAt" FROM ${sharedTable(table)}
+          SELECT "id", "network", "updatedAt" FROM ${tableOf(table)}
           WHERE "id" = ANY(${ids.map(({ id }) => id)}::uuid[])
         `;
         return ids.map(({ id }) => rows.find((row) => row.id === id));

@@ -197,9 +197,6 @@ export type SharedTableName =
   | "soko_bot_account_question"
   | "soko_bot_pending_decision"
   | "soko_bot_runtime_event"
-  | "soko_bot_schedule"
-  | "soko_bot_schedule_run"
-  | "soko_bot_schedule_run_change"
   | "soko_bot_secret"
   | "soko_bot_setting"
   | "soko_bot_task_action_claim"
@@ -275,6 +272,9 @@ export type NetworkTableName =
   | "task_x402_payment"
   | "task_x402_payment_action"
   | "coworker_usage"
+  | "soko_bot_schedule"
+  | "soko_bot_schedule_run"
+  | "soko_bot_schedule_run_change"
   | "soko_bot_usage"
   | "_AgentCategory"
   | "_AgentMetadataOverrideToTag"
@@ -309,6 +309,9 @@ export type NetworkModelName =
   | "TaskX402Payment"
   | "TaskX402PaymentAction"
   | "CoworkerUsage"
+  | "SokoBotSchedule"
+  | "SokoBotScheduleRun"
+  | "SokoBotScheduleRunChange"
   | "SokoBotUsage";
 
 /** An enum type in each Network's schema; every other enum is shared. */
@@ -326,6 +329,7 @@ export type NetworkEnumName =
   | "PaymentType"
   | "PricingType"
   | "RiskClassification"
+  | "SokoBotScheduleRunStatus"
   | "TaskPaymentClaimStatus"
   | "TaskX402PaymentRefundKind"
   | "TaskX402PaymentStatus";

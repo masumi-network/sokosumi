@@ -32,6 +32,7 @@ import {
   orphanGate,
   sequenceChecksum,
   sokoBotCatchUpGate,
+  sokoBotScheduleTagsGate,
   statusCounts,
   summarizeTable,
   type TriggerProbeEvidence,
@@ -758,6 +759,7 @@ export async function rehearse(
           gates.push(
             await taskPaymentClaimsGate(db, layouts.public),
             await taskEventTagsGate(db, layouts.public),
+            await sokoBotScheduleTagsGate(db, layouts.public),
             await historyJobTagsGate(db, layouts.public),
             await sokoBotCatchUpGate(db, layouts.public),
             await orphanGate(db, crossingKeys(before)),

@@ -15,7 +15,7 @@ const enabled =
   process.env.DATABASE_URL?.startsWith("postgres");
 
 const layout = sqlTableLayoutFromEnv(process.env);
-const { sharedTable } = createSqlTables(layout);
+const { netTable, sharedTable } = createSqlTables(layout);
 const migration = readFileSync(
   new URL(
     "../../../../../packages/database/prisma/migrations/20261127115610_preprod_generation/migration.sql",
@@ -29,6 +29,10 @@ const SOKO_BOT_TABLES = [
   "soko_bot_schedule",
 ] as const;
 const TABLES = [...SOKO_BOT_TABLES, "chat_room_mention"] as const;
+
+// Ticket 54: the schedule is a Network table, read here in Mainnet's schema.
+const tableOf = (name: (typeof TABLES)[number]) =>
+  name === "soko_bot_schedule" ? netTable("mainnet", name) : sharedTable(name);
 
 class Rollback extends Error {}
 
@@ -58,7 +62,7 @@ describe.skipIf(!enabled)("Preprod generation migration", () => {
       // The old layout on the disposable worker database; the rollback puts
       // the columns, rows and catalog back after the test.
       for (const table of SOKO_BOT_TABLES) {
-        await tx.$executeRaw`ALTER TABLE ${sharedTable(table)} DROP COLUMN "preprodGeneration"`;
+        await tx.$executeRaw`ALTER TABLE ${tableOf(table)} DROP COLUMN "preprodGeneration"`;
       }
       await tx.$executeRaw`
         ALTER TABLE ${sharedTable("chat_room_mention")}
@@ -177,7 +181,7 @@ describe.skipIf(!enabled)("Preprod generation migration", () => {
         const out: unknown[] = [];
         for (const [index, table] of TABLES.entries()) {
           const rows = await tx.$queryRaw<unknown[]>`
-            SELECT "network", "preprodGeneration" FROM ${sharedTable(table)}
+            SELECT "network", "preprodGeneration" FROM ${tableOf(table)}
             WHERE "id" = ${ids[index]}::uuid`;
           out.push(...rows);
         }

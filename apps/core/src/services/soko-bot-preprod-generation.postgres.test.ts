@@ -13,7 +13,7 @@ import "@hono/zod-openapi";
 
 import { randomUUID } from "node:crypto";
 import type { Prisma } from "@sokosumi/database";
-import { sharedTable } from "@sokosumi/database/sql-tables";
+import { netTable, sharedTable } from "@sokosumi/database/sql-tables";
 import type { SokoBotCapability } from "@sokosumi/soko-bot";
 import { HTTPException } from "hono/http-exception";
 import {
@@ -1869,7 +1869,7 @@ describe.skipIf(!enabled)(
       const holdScheduleInserts = () =>
         holdOpen(
           (tx) =>
-            tx.$executeRaw`LOCK TABLE ${sharedTable("soko_bot_schedule")} IN SHARE MODE`,
+            tx.$executeRaw`LOCK TABLE ${netTable("mainnet", "soko_bot_schedule")} IN SHARE MODE`,
         );
 
       it("lets a pause wait for a Preprod row being written, which keeps the generation it read", async () => {

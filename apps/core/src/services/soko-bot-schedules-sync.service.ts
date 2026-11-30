@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { sharedTable } from "@sokosumi/database/sql-tables";
+import { netTable } from "@sokosumi/database/sql-tables";
 import {
   parseOwnerAuthority,
   redactSokoBotSensitiveText,
@@ -474,8 +474,9 @@ export class SokoBotSchedulesSyncService {
       // prompt with a newer grant.
       let locked = due;
       if (!due.systemKey) {
+        // shortcut: Mainnet's table, 54-15 passes the scope
         await tx.$queryRaw`
-          SELECT "id" FROM ${sharedTable("soko_bot_schedule")}
+          SELECT "id" FROM ${netTable("mainnet", "soko_bot_schedule")}
           WHERE "id" = ${due.id}::uuid
           FOR UPDATE
         `;

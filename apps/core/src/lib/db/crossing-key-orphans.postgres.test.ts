@@ -66,6 +66,17 @@ async function plantNetworkOrphans(
        "agentId", "transactionId", "taskEventId")
     VALUES (gen_random_uuid(), now(), gen_random_uuid(), 'test', 'test', '1', 'test', ${missing},
        ${missing}, ${transaction}, ${missing})`;
+  const schedule = randomUUID();
+  await tx.$executeRaw`
+    INSERT INTO ${netTable(network, "soko_bot_schedule")}
+      (id, "updatedAt", "sokoBotId", "workspaceId", name, timezone, "cronExpression",
+       prompt, "nextRunAt", "taskId", "requestedByUserId")
+    VALUES (${schedule}::uuid, now(), ${missing}::uuid, ${missing}::uuid, 'test', 'UTC', '* * * * *',
+      'test', now(), ${missing}, ${missing})`;
+  await tx.$executeRaw`
+    INSERT INTO ${netTable(network, "soko_bot_schedule_run")}
+      (id, "updatedAt", "scheduleId", "turnId", "scheduledFor")
+    VALUES (gen_random_uuid(), now(), ${schedule}::uuid, ${missing}::uuid, now())`;
   // The event exists, untagged: only a check on both of the key's columns
   // finds that no event (id, network) matches this link.
   const untagged = randomUUID();
@@ -90,12 +101,6 @@ async function plantTaggedSharedOrphans(
     INSERT INTO ${sharedTable("soko_bot_delegation")}
       (id, "updatedAt", "turnId", "toolCallId", kind, action, "jobId", network)
     VALUES (gen_random_uuid(), now(), gen_random_uuid(), gen_random_uuid(), 'JOB', 'test', ${job}, ${tag})`;
-  await tx.$executeRaw`
-    INSERT INTO ${sharedTable("soko_bot_schedule")}
-      (id, "updatedAt", "sokoBotId", "workspaceId", name, timezone, "cronExpression",
-       prompt, "nextRunAt", "jobId", network)
-    VALUES (gen_random_uuid(), now(), gen_random_uuid(), gen_random_uuid(), 'test', 'UTC', '* * * * *',
-      'test', now(), ${job}, ${tag})`;
 }
 
 async function plantMainnetOnlySharedOrphans(

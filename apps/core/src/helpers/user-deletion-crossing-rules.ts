@@ -460,7 +460,7 @@ export async function applyJobRules(
       WHERE "jobId" = ANY(${jobIds}) AND COALESCE("network", 'mainnet') = ${network}
     `,
     "soko_bot_schedule.jobId": await tx.$executeRaw`
-      DELETE FROM ${sharedTable("soko_bot_schedule")}
+      DELETE FROM ${netTable(network, "soko_bot_schedule")}
       WHERE "jobId" = ANY(${jobIds}) AND COALESCE("network", 'mainnet') = ${network}
     `,
     ...(network === "mainnet"
