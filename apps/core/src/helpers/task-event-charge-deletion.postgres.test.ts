@@ -4,8 +4,9 @@
  *
  * Each case charges Tasks through Core's `/v1` with a real Coworker key, then
  * runs one deletion twice on those same rows inside one transaction that is
- * rolled back: once as charged, and once after the links were removed, which
- * is the state a release without the link leaves. The answer, the rule counts
+ * rolled back: once as charged, and once after History's bodies were put back
+ * to the ones that read the event's column and the links were removed, which
+ * is the database a release without the link has. The answer, the rule counts
  * and every row of every other table must be equal. On the rows as charged:
  * no link is left for a deleted event or a deleted debit, and the event of a
  * deleted debit stays with its tag and, on today's layout, an empty column.
@@ -181,6 +182,7 @@ import {
 import { onSplitLayout, testSchemaNames } from "@/test/split-layout";
 import { createCoreApp } from "@/test-fixtures/core-session";
 import { digests, refusal } from "@/test-fixtures/crossing-key-comparison";
+import { historyReadsLinkReverse } from "@/test-fixtures/history-reads-link-reverse";
 import {
   coworkerOf,
   credits,
@@ -333,6 +335,13 @@ async function deletedTwice<T>(
           await tx.$executeRawUnsafe("SAVEPOINT charged");
           for (const side of ["as charged", "without links"] as const) {
             if (side === "without links") {
+              // First the database of such a release: History reads the
+              // event's column and the link table has no trigger (slice 4).
+              for (const statement of historyReadsLinkReverse(
+                onSplitLayout ? "split" : "today",
+              )) {
+                await tx.$executeRawUnsafe(statement);
+              }
               for (const on of LINK_NETWORKS) {
                 await tx.$executeRawUnsafe(
                   `DELETE FROM ${network(on, "task_event_charge")}`,

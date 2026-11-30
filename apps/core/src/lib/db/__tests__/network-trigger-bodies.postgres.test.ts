@@ -263,6 +263,100 @@ describe.runIf(ON_POSTGRES)("Network trigger bodies", () => {
         });
       });
 
+      // Only Mainnet's links count towards a Task's amount, so only
+      // Mainnet's copy refreshes the Task's History row. The other Network
+      // holds a link and a debit under the same ids, with another amount.
+      // Whether a write refreshed the row is read off the row: its amount is
+      // first set to a value no refresh computes.
+      it("refreshes a Task's History row from its own link table, on Mainnet only", async () => {
+        const [task, charge] = [randomUUID(), randomUUID()];
+        const MARKED = 777;
+
+        const rows = await firing(
+          {
+            task_event_charge: ["history_task_event_charge_sync"],
+            Transaction: ["history_transaction_sync"],
+          },
+          async (db) => {
+            await db.query(
+              `INSERT INTO shared.task (id, "updatedAt", name, "workspaceId")
+               VALUES ($1, now(), 'A Task', gen_random_uuid())`,
+              [task],
+            );
+            await db.query(
+              `INSERT INTO shared.history (id, kind, "entityId", title, status, "sortAt", amount)
+               VALUES ($1, 'TASK', $1, 'A Task', 'READY', now(), ${MARKED})`,
+              [task],
+            );
+            // An event's id is its debit's here.
+            await db.query(
+              `INSERT INTO shared."taskEvent" (id, "updatedAt", "taskId", "transactionId", network)
+               VALUES ($2, now(), $1, $2, $3)`,
+              [task, charge, network],
+            );
+            for (const [schema, cents] of [
+              [network, 700],
+              [other, 900],
+            ]) {
+              await db.query(
+                `INSERT INTO ${schema}."Transaction" (id, "updatedAt", amount)
+                 VALUES ($1, now(), -$2::bigint)`,
+                [charge, cents],
+              );
+            }
+            await db.query(
+              `INSERT INTO ${other}.task_event_charge ("taskEventId", network, "transactionId")
+               VALUES ($1, '${other}', $1)`,
+              [charge],
+            );
+          },
+          async (db) => {
+            const seen: unknown[] = [];
+            const after = async (sql: string) => {
+              await db.query(
+                `UPDATE shared.history SET amount = ${MARKED}
+                 WHERE kind = 'TASK' AND "entityId" = $1`,
+                [task],
+              );
+              await db.query(sql, [charge]);
+              const { rows: found } = await db.query(
+                `SELECT amount::int FROM shared.history WHERE kind = 'TASK' AND "entityId" = $1`,
+                [task],
+              );
+              seen.push(found[0]?.amount ?? null);
+            };
+            await after(
+              `INSERT INTO ${network}.task_event_charge ("taskEventId", network, "transactionId")
+               VALUES ($1, '${network}', $1)`,
+            );
+            await after(
+              `UPDATE ${network}.task_event_charge SET "transactionId" = "transactionId"
+               WHERE "taskEventId" = $1`,
+            );
+            await after(
+              `UPDATE ${network}."Transaction" SET amount = -800 WHERE id = $1`,
+            );
+            await after(
+              `DELETE FROM ${network}.task_event_charge WHERE "taskEventId" = $1`,
+            );
+            const away = await db.query(
+              `SELECT "transactionId" FROM ${RENAMED_OTHER_SCHEMA}.task_event_charge
+               WHERE "taskEventId" = $1`,
+              [charge],
+            );
+            return { seen, away: away.rows };
+          },
+        );
+
+        expect(rows).toEqual({
+          seen:
+            network === "mainnet"
+              ? [700, 700, 800, 0]
+              : [MARKED, MARKED, MARKED, MARKED],
+          away: [{ transactionId: charge }],
+        });
+      });
+
       // Where each copy reads and writes. That the two Networks' rows stay
       // apart is the test below, with neither schema renamed away.
       it("keeps a Job's shared History row from its own tables", async () => {
