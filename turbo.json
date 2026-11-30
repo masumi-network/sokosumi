@@ -63,6 +63,10 @@
     "test": {
       "dependsOn": ["^build", "prisma:generate"]
     },
+    "test:quick": {
+      "dependsOn": ["^build", "prisma:generate"],
+      "cache": false
+    },
     "test:ci": {
       "dependsOn": ["^build", "prisma:generate"]
     },
