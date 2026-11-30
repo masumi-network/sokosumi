@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { FileSourceKind, FileSourceScope } from "@sokosumi/database";
 import { CMO_SOKO_BOT_VERSION_ID } from "@sokosumi/soko-bot";
 import { z } from "zod";
+import { LINKEDIN_ORGANIZATION_URN_PREFIX } from "@/helpers/linkedin-person";
 import { jsonInput } from "@/helpers/prisma-json";
 import { getCredits } from "@/lib/credits/balance";
 import { createNetworkScope } from "@/lib/db/network-scope";
@@ -102,6 +103,40 @@ const SEED_MESSAGES = [
   },
 ] as const;
 
+/**
+ * External account id for a lane's seeded social connection. The seeded
+ * outreach LinkedIn account represents a company Page, so it carries the
+ * organization URN prefix (`isLinkedInPage` / `!postsAsPerson`).
+ */
+export function evalLaneExternalAccountId(
+  lane: number,
+  provider: "x" | "linkedin",
+): string {
+  const key = `eval-${lane}-${provider}`;
+  return provider === "linkedin"
+    ? `${LINKEDIN_ORGANIZATION_URN_PREFIX}${key}`
+    : key;
+}
+
+/**
+ * Upgrades pre-seeded eval lane LinkedIn Page rows that were created with a
+ * bare `eval-<lane>-linkedin` id before organization URNs were used.
+ */
+export async function syncEvalLaneLinkedInPage(
+  lane: Pick<EvalLaneRecord, "lane" | "world">,
+): Promise<void> {
+  const legacyId = `eval-${lane.lane}-linkedin`;
+  const pageId = evalLaneExternalAccountId(lane.lane, "linkedin");
+  await prisma.projectSocialConnection.updateMany({
+    where: {
+      projectId: lane.world.outreachProjectId,
+      provider: "linkedin",
+      externalAccountId: legacyId,
+    },
+    data: { externalAccountId: pageId },
+  });
+}
+
 async function createWorld(input: {
   lane: number;
   ownerId: string;
@@ -121,23 +156,28 @@ async function createWorld(input: {
   );
   const now = new Date();
   await prisma.projectSocialConnection.createMany({
-    data: [
-      {
-        projectId: marketing.id,
-        provider: "x",
-        handle: "sokosumi",
-        name: "Sokosumi",
-      },
-      {
-        projectId: outreach.id,
-        provider: "linkedin",
-        handle: "utxo-ag",
-        name: "utxo AG",
-      },
-    ].map((account) => ({
+    data: (
+      [
+        {
+          projectId: marketing.id,
+          provider: "x",
+          handle: "sokosumi",
+          name: "Sokosumi",
+        },
+        {
+          projectId: outreach.id,
+          provider: "linkedin",
+          handle: "utxo-ag",
+          name: "utxo AG",
+        },
+      ] as const
+    ).map((account) => ({
       projectId: account.projectId,
       provider: account.provider,
-      externalAccountId: `eval-${input.lane}-${account.provider}`,
+      externalAccountId: evalLaneExternalAccountId(
+        input.lane,
+        account.provider,
+      ),
       externalHandle: account.handle,
       displayName: account.name,
       composioConnectedAccountId: `${EVAL_CONNECTED_ACCOUNT_PREFIX}${input.lane}:${account.provider}`,
@@ -343,9 +383,13 @@ export async function ensureEvalLanes(
           select: { id: true },
         })
       : null;
-    lanes.push(
-      row && bot && row.cusoBotId ? toRecord(row) : await createLane(lane),
-    );
+    if (row && bot && row.cusoBotId) {
+      const record = toRecord(row);
+      await syncEvalLaneLinkedInPage(record);
+      lanes.push(record);
+    } else {
+      lanes.push(await createLane(lane));
+    }
   }
   return lanes;
 }
@@ -362,6 +406,7 @@ export async function prepareEvalLane(
   lane: EvalLaneRecord,
   versions: { sokoBot: string; cuso: string },
 ): Promise<void> {
+  await syncEvalLaneLinkedInPage(lane);
   await prisma.sokoBot.update({
     where: { id: lane.sokoBotId },
     data: { versionId: versions.sokoBot, proactivePaused: true },
@@ -671,6 +716,7 @@ export async function resetEvalLaneForSokoBot(
   await prisma.projectSocialConnection.deleteMany({
     where: { projectId: lane.cusoProjectId },
   });
+  await syncEvalLaneLinkedInPage(lane);
   await prisma.newsletterIssue.deleteMany({ where: { workspaceId } });
   await prisma.contact.deleteMany({ where: { workspaceId } });
   // An earlier case's table (and its retry keys, which cascade) would refuse

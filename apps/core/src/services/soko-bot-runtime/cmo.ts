@@ -321,6 +321,15 @@ export async function reviewCmoPlan(
   if (reviewed >= ruleChecks) return null;
   // The plan this turn built on, as it was before the turn touched it.
   const before =
+    (input.cmoBaseVersionId
+      ? await prisma.marketingStrategy.findFirst({
+          where: {
+            id: input.cmoBaseVersionId,
+            projectId: plan.projectId,
+          },
+          select: { plan: true },
+        })
+      : null) ??
     (plan.executing ? await approvedMarketingStrategy(plan.projectId) : null) ??
     (await prisma.marketingStrategy.findFirst({
       where: {

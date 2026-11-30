@@ -23,5 +23,7 @@ export const CMO_APPLY_CHANGES: SokoBotSkill = {
 When the owner asks in chat to change the running month, their message is the approval. Core applies the change to the upcoming posts that have not gone out yet: it moves, cancels, rewrites, adds or swaps them, and never publishes anything.
 - Put the whole change into write_strategy's change, in the owner's words. A new fact, such as a price or an offer's name, also goes into every upcoming entry that mentions it, so Core rewrites those posts.
 - write_strategy's answer lists in postsChanged what Core did to which post. Tell the owner only those lines, in plain words. Never say a post changed if it is not in postsChanged. A line under postsNotChanged says why Core left that post alone.
+- When rescheduling, updating, or removing upcoming posts, check list_social_posts in addition to read_calendar so standalone or outside-plan drafts and scheduled posts are discovered and updated or removed too.
+- Even when you also call report_update, never send a bare pointer reply such as "Done, it is in the card below." Your final chat message itself must always state concisely in plain words: (a) the exact changes applied (including old vs new values, dates, times, or channels), (b) which posts or drafts changed versus remained untouched, and (c) anything still in draft, unlaunched, or waiting for the owner's action.
 - When the answer says the change waits for approval (a teammate asked, or it came from a background turn), say exactly that. Nothing changed yet.`,
 };

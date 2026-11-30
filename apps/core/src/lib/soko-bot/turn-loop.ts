@@ -1002,6 +1002,9 @@ async function confirmedChanges(turnId: string): Promise<string[]> {
         if (call.capability === "create_social_post") {
           return [socialPostConfirmedLabel(call.result)];
         }
+        if (SCHEDULE_CAPABILITIES.has(call.capability)) {
+          return [scheduleConfirmedLabel(call.capability, call.result)];
+        }
         return [ACTION_LABELS[call.capability] ?? call.capability];
       }),
     ),
@@ -1082,6 +1085,119 @@ function socialPostConfirmedLabel(result: unknown): string {
       : `${base} (draft awaiting approval; not scheduled)`;
   }
   return base;
+}
+
+const SCHEDULE_CAPABILITIES = new Set([
+  "create_schedule",
+  "update_schedule",
+  "delete_schedule",
+  "save_task_schedule",
+  "delete_task_schedule",
+]);
+
+const CRON_WEEKDAYS = [
+  "Sundays",
+  "Mondays",
+  "Tuesdays",
+  "Wednesdays",
+  "Thursdays",
+  "Fridays",
+  "Saturdays",
+] as const;
+
+const MAX_CONFIRMED_SCHEDULE_PROMPT_CHARS = 600;
+
+const scheduleReceiptFieldsSchema = z.object({
+  name: z.string().optional(),
+  cronExpression: z.string().nullable().optional(),
+  cron: z.string().nullable().optional(),
+  runAt: z.union([z.string(), z.date()]).nullable().optional(),
+  timezone: z.string().nullable().optional(),
+  enabled: z.boolean().optional(),
+  state: z.string().optional(),
+  prompt: z.string().optional(),
+  taskSchedule: z
+    .object({
+      name: z.string().optional(),
+      cron: z.string().nullable().optional(),
+      timezone: z.string().nullable().optional(),
+      state: z.string().optional(),
+    })
+    .optional(),
+});
+
+function describeSimpleCron(expr: string): string | null {
+  const parts = expr.trim().split(/\s+/);
+  if (parts.length !== 5) return null;
+  const [minuteRaw, hourRaw, dayOfMonth, month, dayOfWeek] = parts;
+  if (!/^\d{1,2}$/.test(minuteRaw) || !/^\d{1,2}$/.test(hourRaw)) return null;
+  const minute = Number(minuteRaw);
+  const hour = Number(hourRaw);
+  if (minute < 0 || minute > 59 || hour < 0 || hour > 23) return null;
+  const time = `${String(hour).padStart(2, "0")}:${String(minute).padStart(2, "0")}`;
+  if (dayOfMonth !== "*" || month !== "*") return `at ${time}`;
+  if (dayOfWeek === "*") return `daily at ${time}`;
+  if (dayOfWeek === "1-5") return `weekdays at ${time}`;
+  if (dayOfWeek === "0,6" || dayOfWeek === "6,0" || dayOfWeek === "0,7")
+    return `weekends at ${time}`;
+  if (/^[0-7](,[0-7])*$/.test(dayOfWeek)) {
+    const days = [
+      ...new Set(dayOfWeek.split(",").map((d) => CRON_WEEKDAYS[Number(d) % 7])),
+    ];
+    return `${days.join(", ")} at ${time}`;
+  }
+  return `at ${time}`;
+}
+
+/**
+ * Enriches schedule receipts with the committed schedule's name, timing,
+ * timezone, status, and prompt so the claim check can verify details the bot
+ * reports about the schedule it just created, updated, or deleted.
+ */
+export function scheduleConfirmedLabel(
+  capability: string,
+  result: unknown,
+): string {
+  const base = ACTION_LABELS[capability] ?? capability;
+  const parsed = scheduleReceiptFieldsSchema.safeParse(result);
+  if (!parsed.success) return base;
+  const data = parsed.data;
+  const taskSchedule = data.taskSchedule;
+  const name = (taskSchedule?.name ?? data.name)?.trim() || null;
+  const cron =
+    (taskSchedule?.cron ?? data.cronExpression ?? data.cron)?.trim() || null;
+  const runAt =
+    data.runAt instanceof Date
+      ? data.runAt.toISOString()
+      : data.runAt?.trim() || null;
+  const timezone = (taskSchedule?.timezone ?? data.timezone)?.trim() || null;
+  const state = (taskSchedule?.state ?? data.state)?.trim() || null;
+  const status =
+    typeof data.enabled === "boolean"
+      ? data.enabled
+        ? "enabled"
+        : "paused"
+      : state
+        ? `state: ${state}`
+        : null;
+  const rawPrompt = data.prompt?.replace(/\s+/g, " ").trim() || null;
+  const prompt =
+    rawPrompt && rawPrompt.length > MAX_CONFIRMED_SCHEDULE_PROMPT_CHARS
+      ? `${rawPrompt.slice(0, MAX_CONFIRMED_SCHEDULE_PROMPT_CHARS - 3)}...`
+      : rawPrompt;
+
+  const details: string[] = [];
+  if (cron) {
+    const human = describeSimpleCron(cron);
+    details.push(human ? `cron: ${cron} (${human})` : `cron: ${cron}`);
+  }
+  if (runAt) details.push(`runAt: ${runAt}`);
+  if (timezone) details.push(`timezone: ${timezone}`);
+  if (status) details.push(status);
+  if (prompt) details.push(`prompt: ${prompt}`);
+
+  const head = name ? `${base} "${name}"` : base;
+  return details.length > 0 ? `${head} (${details.join("; ")})` : head;
 }
 
 /**

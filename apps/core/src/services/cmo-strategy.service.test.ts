@@ -1,5 +1,8 @@
 import { Prisma } from "@sokosumi/database";
-import type { MarketingStrategyPlan } from "@sokosumi/soko-bot";
+import {
+  type MarketingStrategyPlan,
+  marketingStrategyPlanSchema,
+} from "@sokosumi/soko-bot";
 import {
   afterEach,
   beforeEach,
@@ -3129,6 +3132,141 @@ describe("withoutUnaskedAds", () => {
       ads: { ...plan.ads, setByOwner: true },
     } as MarketingStrategyPlan;
     expect(withoutUnaskedAds(yes)).toBe(yes);
+  });
+
+  it("preserves already-approved paid ads during mid-month patches while still blocking unasked ads on unapproved plans", async () => {
+    cusoFind.mockResolvedValue({
+      sokoBotId: "bot-1",
+      projectId: "project-1",
+      workspaceId: "workspace-1",
+    });
+    sokoBotFindUnique.mockResolvedValue({ versionId: "cmo-v5" });
+    const approvedWithAds: MarketingStrategyPlan =
+      marketingStrategyPlanSchema.parse({
+        ...strategy,
+        channels: [
+          { channel: "linkedin", cadence: "3 a week", role: "main" },
+          { channel: "google_ads", cadence: "2 ads this month", role: "side" },
+        ],
+        calendar: [
+          {
+            ...strategy.calendar[0]!,
+            id: "li-1",
+            channel: "linkedin",
+            format: "post",
+          },
+          {
+            ...strategy.calendar[0]!,
+            id: "ad-1",
+            channel: "google_ads",
+            format: "search_ad",
+            title: "Approved search ad",
+          },
+        ],
+        funnel: [
+          {
+            stage: "awareness",
+            name: "Hear",
+            goal: "Reach buyers",
+            channels: ["linkedin", "google_ads"],
+            metric: "Visits",
+            plays: [
+              { channel: "linkedin", what: "Posts", cadence: "3 a week" },
+              {
+                channel: "google_ads",
+                what: "Search ads",
+                cadence: "2 ads this month",
+              },
+            ],
+          },
+        ],
+        ads: {
+          monthly: 500,
+          currency: "USD",
+          expect: "Qualified clicks",
+          without: "Organic reach",
+          setByOwner: false,
+        },
+      });
+    const approvedRow = seedStrategy(approvedWithAds, {
+      approvedAt: new Date("2026-10-01T09:00:00Z"),
+    });
+
+    // Round 1 patch on the approved base preserves approved paid ads.
+    const round1 = await saveCmoStrategy(
+      { sokoBotId: "bot-1" },
+      { summary: "Updated summary mid-month" },
+      {
+        turnId: "turn-patch-ads",
+        part: "patch",
+        baseVersionId: approvedRow.id,
+      },
+    );
+    const round1Plan = round1.plan as MarketingStrategyPlan;
+    expect(round1Plan.ads?.monthly).toBe(500);
+    expect(round1Plan.channels.map((item) => item.channel)).toContain(
+      "google_ads",
+    );
+    expect(
+      round1Plan.calendar.find((item) => item.id === "ad-1")?.status,
+    ).not.toBe("skipped");
+
+    // Round 2 repair patch with baseVersionId + candidateId still preserves approved ads.
+    const round2 = await saveCmoStrategy(
+      { sokoBotId: "bot-1" },
+      { summary: "Repaired summary mid-month" },
+      {
+        turnId: "turn-patch-ads",
+        part: "patch",
+        baseVersionId: approvedRow.id,
+        candidateId: round1.id,
+      },
+    );
+    const round2Plan = round2.plan as MarketingStrategyPlan;
+    expect(round2Plan.ads?.monthly).toBe(500);
+    expect(round2Plan.channels.map((item) => item.channel)).toContain(
+      "google_ads",
+    );
+
+    // Explicitly zeroing monthly ads still strips paid ad channels via withoutUnpaidAds.
+    const pausedAds = await saveCmoStrategy(
+      { sokoBotId: "bot-1" },
+      {
+        ads: {
+          monthly: 0,
+          currency: "USD",
+          expect: "None",
+          without: "Organic only",
+          setByOwner: true,
+        },
+      },
+      {
+        turnId: "turn-pause-ads",
+        part: "patch",
+        baseVersionId: approvedRow.id,
+      },
+    );
+    const pausedPlan = pausedAds.plan as MarketingStrategyPlan;
+    expect(pausedPlan.channels.map((item) => item.channel)).not.toContain(
+      "google_ads",
+    );
+
+    // Unapproved base with setByOwner: false still strips unasked ads.
+    const unapprovedRow = seedStrategy(approvedWithAds, { approvedAt: null });
+    const unapprovedPatch = await saveCmoStrategy(
+      { sokoBotId: "bot-1" },
+      { summary: "Draft tweak" },
+      {
+        turnId: "turn-draft-ads",
+        part: "patch",
+        baseVersionId: unapprovedRow.id,
+      },
+    );
+    const unapprovedPlan = unapprovedPatch.plan as MarketingStrategyPlan;
+    expect(unapprovedPlan.ads?.monthly).toBe(0);
+    expect(unapprovedPlan.channels.map((item) => item.channel)).not.toContain(
+      "google_ads",
+    );
   });
 });
 

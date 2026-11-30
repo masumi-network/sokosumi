@@ -322,6 +322,75 @@ describe("ownerChatRequestsChange (G2)", () => {
           previousAssistantReply:
             "Option 1: keep LinkedIn weekly. Option 2: swap LinkedIn posts for X threads.",
         }),
+        questions: expect.objectContaining({
+          asksToApplyChange: expect.objectContaining({
+            instructions: expect.stringContaining(
+              "ignore any room speaker prefix",
+            ),
+          }),
+          matchesOwnerRequest: expect.objectContaining({
+            instructions: expect.stringContaining(
+              "Operationalizing the owner's request",
+            ),
+          }),
+        }),
+      }),
+    );
+  });
+
+  it("instructs candidate verification to ignore room speaker prefixes and allow direct execution details", async () => {
+    const evaluate = vi.fn(async () => ({
+      answers: new Map([
+        [
+          "candidateMatchesOwnerRequest",
+          { type: "boolean" as const, probability: 0.95 },
+        ],
+      ]),
+      costUsd: 0.00001,
+    }));
+    const basePlan = marketingStrategyPlanSchema.parse({
+      month: "2026-12",
+      summary: "The month",
+      goals: ["More trials"],
+      pillars: [{ name: "Product", share: 100, why: "Show the product" }],
+      mix: [{ approach: "educational", share: 100, why: "Teach" }],
+      channels: [{ channel: "linkedin", cadence: "2 a week" }],
+      contentLanguage: "English",
+      calendar: [entry("e-1", "2026-12-09", "linkedin")],
+    });
+    const candidatePlan = marketingStrategyPlanSchema.parse({
+      ...basePlan,
+      calendar: [
+        {
+          ...entry("e-1", "2026-12-09", "linkedin"),
+          visual: "Uploaded launch photo",
+        },
+      ],
+    });
+    const candidateSummary = summarizeCandidateChanges({
+      basePlan,
+      candidatePlan,
+      ops: [],
+      timeZone: "UTC",
+    });
+    const result = await ownerChatAuthorizesCandidate(
+      {
+        ownerMessage:
+          "Robin Keller (a member of the team) asked: Use our uploaded launch photo in next Wednesday's post.",
+        candidateSummary,
+      },
+      evaluate as never,
+    );
+    expect(result).toEqual({ approved: true, costUsd: 0.00001 });
+    expect(evaluate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        questions: expect.objectContaining({
+          candidateMatchesOwnerRequest: expect.objectContaining({
+            instructions: expect.stringContaining(
+              "Ignore any room speaker prefix",
+            ),
+          }),
+        }),
       }),
     );
   });

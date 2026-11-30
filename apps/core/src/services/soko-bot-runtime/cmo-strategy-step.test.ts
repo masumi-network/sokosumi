@@ -1518,5 +1518,8 @@ describe("owner apply gate (G1/G2) and pinned-base saves (O2)", () => {
     );
     expect(String(partialRefusal.next)).toContain("postsChanged");
     expect(String(partialRefusal.next)).toContain("postsNotChanged");
+    expect(String(partialRefusal.next)).toContain(
+      "In your final chat message itself (not only in a report card)",
+    );
   });
 });

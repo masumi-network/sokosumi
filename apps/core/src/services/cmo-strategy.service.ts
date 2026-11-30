@@ -1912,6 +1912,27 @@ export async function saveCmoStrategy(
     throw unprocessableEntity(
       `The talking video ${unscripted.id} has no script. Give it script (the spoken words: a hook first, one point, one next step, 150 to 400 characters, never as a customer), presenter and voice, then save again.`,
     );
+  const preTurnBase =
+    own && options.turnId && (options.rules || options.part === "patch")
+      ? await db.marketingStrategy.findFirst({
+          where: options.baseVersionId
+            ? {
+                id: options.baseVersionId,
+                projectId: cuso.projectId,
+              }
+            : {
+                projectId: cuso.projectId,
+                OR: [
+                  { authorTurnId: null },
+                  { authorTurnId: { not: options.turnId } },
+                ],
+              },
+          orderBy: { createdAt: "desc" },
+          select: { approvedAt: true, plan: true },
+        })
+      : base;
+  const preTurnPlan =
+    own && options.turnId ? parseMarketingPlan(preTurnBase?.plan) : before;
   if (options.rules) {
     // A plan part saved before its calendar is checked with the calendar.
     const sendsCalendar =
@@ -1919,29 +1940,7 @@ export async function saveCmoStrategy(
     // A change is refused only for a rule it breaks anew, measured against
     // the plan as it was before this turn, never a part this turn saved
     // unchecked.
-    const earlier =
-      own && options.turnId
-        ? parseMarketingPlan(
-            (
-              await db.marketingStrategy.findFirst({
-                where: options.baseVersionId
-                  ? {
-                      id: options.baseVersionId,
-                      projectId: cuso.projectId,
-                    }
-                  : {
-                      projectId: cuso.projectId,
-                      OR: [
-                        { authorTurnId: null },
-                        { authorTurnId: { not: options.turnId } },
-                      ],
-                    },
-                orderBy: { createdAt: "desc" },
-                select: { plan: true },
-              })
-            )?.plan,
-          )
-        : before;
+    const earlier = preTurnPlan;
     // A cadence the owner lowered cuts the calendar in Core: shares that cut
     // moves were never Cuso's to keep, so the plan before is cut the same way.
     const baseline = earlier
@@ -1965,7 +1964,14 @@ export async function saveCmoStrategy(
   }
   stored = withoutUnpaidAds(stored);
   // On cmo-v5 ads wait for the owner's Yes, whatever Cuso saved.
-  if (await asksBeforeAds(cuso.sokoBotId, db))
+  // A patch to an already-approved strategy that already carries paid ads
+  // keeps those approved ads unless the patch itself turns ads off (monthly 0).
+  const approvedBaseHadAds =
+    options.part === "patch" &&
+    Boolean(preTurnBase?.approvedAt) &&
+    (preTurnPlan?.ads?.monthly ?? 0) > 0 &&
+    (stored.ads?.monthly ?? 0) > 0;
+  if (!approvedBaseHadAds && (await asksBeforeAds(cuso.sokoBotId, db)))
     stored = withoutUnaskedAds(stored);
   const planJson = jsonInput(stored);
   const createData = {
