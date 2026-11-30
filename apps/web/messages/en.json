@@ -3813,7 +3813,25 @@
           "title": "Bots for this project",
           "empty": "No bots for this project yet. A project bot sees the project's public Tasks, and everyone talks to it in one room."
         },
-        "sectionTitle": "{section} · {project}"
+        "sectionTitle": "{section} · {project}",
+        "share": {
+          "menu": "Share with client",
+          "readError": "Couldn't open sharing. Try again.",
+          "title": "Share progress with a client",
+          "description": "Anyone with this link can see this project without signing in.",
+          "sees": "They see the project name and, for each task, its name, status and due date.",
+          "neverSees": "They never see briefs, results, files, comments, people or private tasks.",
+          "later": "New tasks show up too, until you stop sharing.",
+          "linkLabel": "Client link",
+          "copy": "Copy",
+          "copied": "Link copied",
+          "copyError": "Couldn't copy the link.",
+          "create": "Create link",
+          "createError": "Couldn't create the link. Try again.",
+          "stop": "Stop sharing",
+          "stopped": "Sharing stopped. The link no longer works.",
+          "stopError": "Couldn't stop sharing. Try again."
+        }
       },
       "Newsletter": {
         "title": "Newsletter",
@@ -13380,10 +13398,19 @@
       "runAnalysis": "Run a check",
       "runFullAudit": "Run full audit",
       "runPageCheck": "Run page check",
+      "retryPageCheck": "Retry page check (free)",
+      "runMenu": {
+        "label": "More checks and schedule",
+        "runOnce": "Run once",
+        "moreChecks": "More checks",
+        "lightAudit": "Light audit",
+        "lightAuditHint": "Page inspection and backlinks of the selected pages",
+        "customCheckHint": "Your choice of keyword positions and backlinks"
+      },
       "brief": {
         "completionEvent": "Google Analytics event when a visitor completes the goal (optional)",
         "title": "Audit brief",
-        "private": "Only you can read this brief. A full audit shares a page goal only when you select it.",
+        "private": "Tell the agent what visitors should accomplish on your site. Only you can read this brief. A full audit shares a page goal only when you select it.",
         "confirmed": "Confirmed by you on {date}.",
         "objective": "Site goal",
         "audience": "Who is the site for?",
@@ -13402,6 +13429,7 @@
         "edit": "Edit brief",
         "add": "Add brief",
         "readFailed": "Your brief could not be loaded.",
+        "loading": "Loading your brief.",
         "retry": "Try again",
         "conflict": "This brief changed while you were editing. Reload the saved version to continue.",
         "reload": "Reload saved brief",
@@ -13539,7 +13567,7 @@
         "failedCheck": "<prefix>Issue:</prefix> {name}",
         "checkedOn": "Checked",
         "diagnostics": "Page details",
-        "diagnosticsHelp": "What we found on your pages.",
+        "diagnosticsHelp": "Use the measured values to investigate problems on each page.",
         "rank": {
           "title": "Google ranking",
           "absent": "Not in Google's top {top}",
@@ -14029,7 +14057,7 @@
           "fix": "Confirmed issue",
           "opportunity": "Suggestion"
         },
-        "problem": "{check}. Found: {found}",
+        "problem": "Failed check: {check}\nFound: {found}",
         "copyFix": "Copy change",
         "copyInstructions": "Copy agent instructions",
         "copyInstructionsFor": "Copy agent instructions: {title}",
@@ -14043,6 +14071,15 @@
         "needs_review": "Review again",
         "laterMeasurement": "Later audit",
         "markReviewed": "Mark reviewed",
+        "dismiss": "Dismiss",
+        "dismissed": {
+          "title": "Dismissed ({count})",
+          "chip": "Dismissed",
+          "restore": "Restore",
+          "saved": "Action dismissed",
+          "restored": "Action restored",
+          "note": "Dismissed only hides the action from the lists. It is not verified: the checks keep what they found, and a later check can propose it again."
+        },
         "topicPhrase": "The public headlines contain the same phrase.",
         "topicSection": "The publisher assigned these articles to the same section.",
         "topicQuery": "Your private Search Console data recorded “{query}” for {count, number} of these pages from {from} to {to}.",
@@ -14176,7 +14213,8 @@
         "labLcp": "The largest item appeared after {seconds} s in the test.",
         "trace": "Find the largest image or text block. Check what delays it.",
         "retest": "Rerun the same {device} test and compare times.",
-        "inspectionHistory": "Inspection history"
+        "inspectionHistory": "Inspection history",
+        "help": "Use the audit’s reasoning to choose what to work on next."
       },
       "research": {
         "latest": "Latest",
@@ -14318,7 +14356,8 @@
         "recoverPageSpeed": "Read page speed from the saved report",
         "speedChecked": "Read page speed from the saved report",
         "noPageMetrics": "No page performance figures were saved for this check.",
-        "consoleResults": "Search Console results"
+        "consoleResults": "Search Console results",
+        "description": "Open a check’s report or inspect the data behind a finding."
       },
       "timeline": {
         "statuses": {
@@ -14379,19 +14418,25 @@
           "limited": "Start limited audit",
           "limitedMonitor": "Schedule limited audits"
         },
-        "title": "Run a check",
         "description": "The agent starts with these settings. Existing results remain available while it runs.",
         "options": "Change options",
         "summary": {
           "keywordCount": "{count} keywords"
         },
-        "kind": "Check type",
         "page_check": "Page check",
         "rankings": "Keyword positions",
         "links": "Backlink overview",
         "audit_lite": "Custom check",
         "audit_full": "Full audit",
         "crawl_next": "Next 500 pages",
+        "start": {
+          "page_check": "Start page check",
+          "audit_light": "Start light audit",
+          "rankings": "Start keyword positions check",
+          "links": "Start backlink check",
+          "audit_lite": "Start custom check",
+          "audit_full": "Start full audit"
+        },
         "keywords": "Keywords, one per line",
         "competitors": "Competitor URLs, one per line",
         "country": "Search country",
@@ -14399,33 +14444,32 @@
         "devices": "Devices",
         "mobile": "Mobile",
         "desktop": "Desktop",
-        "htmlOnly": "Reads the selected pages’ HTML. This check uses no paid search data or model calls.",
+        "htmlOnly": "Checks the HTML of each selected page for issues such as a missing title. Uses no paid search data or AI models.",
+        "freePrice": "Free, 0 credits",
+        "freePricePerRun": "Free, 0 credits per run",
+        "fullNeedsOneHost": "To run a full audit, select pages from the same host.",
         "maxCredits": "Up to {credits, plural, =1 {# credit} other {# credits}}",
         "maxCreditsPerRun": "Up to {credits, plural, =1 {# credit} other {# credits}} per run",
         "fullAuditCredits": "Approximately {credits, plural, =1 {# credit} other {# credits}}",
         "fullAuditCreditsPerRun": "Approximately {credits, plural, =1 {# credit} other {# credits}} per run",
         "htmlService": "This check service supports HTML page checks. Search data and full audits are unavailable here.",
-        "submit": "Start check",
         "queued": "Check requested",
-        "publicLinkScope": "The audit automatically follows internal links on the approved public site. It samples up to {limit} pages and {limit} target URLs. With Search Console connected, Google inspections cover only the approved property. No upload is needed.",
+        "publicLinkScope": "The audit automatically follows internal links on the approved public site and samples up to {limit} target URLs. No upload is needed. With Search Console connected, Google inspections cover only the approved property.",
         "customSitemap": "Public sitemap URL (optional)",
         "customSitemapHelp": "Use a public XML sitemap on the selected site.",
         "importSitemap": "Import a sitemap XML file (optional)",
         "importSitemapHelp": "Review the first {count} eligible page URLs below. Starting the audit shares those URLs. The XML file stays on your device.",
         "sitemapReading": "Reading sitemap…",
         "sitemapInvalid": "Choose a sitemap URL set under 512 KiB with public pages from this site.",
-        "includePropertyTotals": "Include property-wide web search totals, pages, and search queries in the report. Everyone who can see the audit sees them.",
-        "includeSitemaps": "Include Google’s submitted sitemap status for this property in the report. Everyone who can see the audit sees it.",
         "alreadyRunning": "A check is running. Wait for its result before you start the next one.",
         "noPermission": "A check cannot be requested for these pages.",
         "running": "Checks in progress",
         "requested": "Requested",
         "completed": "Completed",
         "failed": "Failed",
-        "invalid": "Check the page selection, keywords, market and devices. Full audits accept one keyword and both devices.",
+        "invalid": "Check the page selection, keywords, market and devices.",
         "keywordsHelp": "Enter up to 20 keywords, each with up to 80 characters.",
         "relatedPages": "{added, plural, =0 {The audit covers the pages you selected.} one {The audit covers the pages you selected and can add # more page of this site that fits your goal.} other {The audit covers the pages you selected and can add up to # more pages of this site that fit your goal.}} It also checks indexing for other relevant pages, up to {count} pages total.",
-        "fullHelp": "Full audits accept one keyword and both devices. Each selected page keeps the same market.",
         "serviceUnavailable": "Checks are unavailable in this workspace. Return to the audit.",
         "returnToAudit": "Return to audit",
         "modules": "Checks to include",
@@ -14435,7 +14479,14 @@
           "links_refresh": "Backlink overview"
         },
         "budgetTooLow": "Select fewer keywords and competitor pages.",
-        "scopeTooLarge": "Choose a single page or a group with up to {count} pages for this check."
+        "scopeTooLarge": "Choose a single page or a group with up to {count} pages for this check.",
+        "audit_light": "Light audit",
+        "lightOnly": "Checks page health and measures backlinks.",
+        "lightCredits": "From {credits, plural, =1 {# credit} other {# credits}}",
+        "lightCreditsPerRun": "From {credits, plural, =1 {# credit} other {# credits}} per run",
+        "includeGoogle": "Include Google search data",
+        "googleShared": "Report viewers can see included Search Console data.",
+        "paidUnavailable": "This check needs paid search data, which this workspace's check service does not provide. Nothing was sent."
       },
       "statistics": {
         "title": "Google connections",
@@ -14507,6 +14558,14 @@
         "unavailable": "Scheduled checks are unavailable here. Return to the audit.",
         "title": "Scheduled checks",
         "create": "Schedule checks",
+        "schedule": {
+          "page_check": "Schedule page check",
+          "audit_light": "Schedule light audit",
+          "rankings": "Schedule keyword positions check",
+          "links": "Schedule backlink check",
+          "audit_lite": "Schedule custom check",
+          "audit_full": "Schedule full audit"
+        },
         "description": "The agent repeats this check on a schedule. You can pause or end it at any time.",
         "created": "SEO monitoring scheduled",
         "next": "Next run",
@@ -14527,7 +14586,7 @@
         "noRunYet": "No run yet",
         "pausedNext": "Paused. No run is planned.",
         "left": "Runs left",
-        "leftCount": "{count, plural, =0 {None} one {# run} other {# runs}}",
+        "leftCount": "{count, plural, =0 {None} one {#} other {#}}",
         "leftUntil": "Until",
         "leftUntilStopped": "Until someone stops it",
         "pagesDiffer": "The selected page group changed after this check was scheduled. It still checks its {count, plural, one {# saved page} other {# saved pages}}. Schedule a new check for the current pages.",
@@ -14581,7 +14640,9 @@
           "interval": "every {days} days at {time}",
           "endsOn": "Ends on {date}."
         },
-        "onceADay": "A page check runs at most once a day, at one time."
+        "onceADay": "A page check runs at most once a day, at one time.",
+        "check": "Check to schedule",
+        "runsPlanned": "{count, plural, one {# scheduled run} other {# scheduled runs}}"
       },
       "pageChange": {
         "title": "Record a change",
@@ -14614,7 +14675,6 @@
         "restore": "Restore",
         "restoreLabel": "Restore {name}",
         "restoreFailed": "Could not restore this audit. Check your access to its related tasks and try again.",
-        "continue": "Continue",
         "create": "Create audit",
         "saved": "Saved audits",
         "updated": "Updated",
@@ -14624,26 +14684,18 @@
         "checkUnfinished": "Last check did not finish",
         "projectWorkspace": "Project SEO workspace",
         "emptyBody": "Create an audit and add its first page. You can add related pages later.",
-        "createHelp": "Add a public page URL. A free page check starts right away.",
-        "name": "Audit name",
+        "createHelp": "Add a public page URL. You can add related pages later.",
+        "name": "Audit name (optional)",
         "firstPage": "First page URL",
         "createFailed": "Could not create the audit. Check the name and URL, then try again.",
         "all": "All audits",
-        "nameHelp": "Optional. Leave it empty to use the page's domain.",
+        "nameHelp": "Defaults to the page’s domain.",
         "urlPlaceholder": "https://example.com/page",
+        "disclosure": "Creating the audit requests a free page check. Paid checks only run when you start them.",
         "onboarding": {
-          "eyebrow": "SEO agent",
           "title": "Start your first SEO audit",
           "titleProject": "Start this project's first SEO audit",
-          "body": "Your agent tracks rankings, finds page issues and drafts fixes. You approve each one.",
-          "addTitle": "Add a page",
-          "addBody": "Start with one public page. A free page check starts right away. You can add related pages later.",
-          "connectTitle": "Connect Google",
-          "connectBody": "Connect Google to see the searches and clicks of your page. You do this after you create the audit.",
-          "checkTitle": "Run the first check",
-          "checkBody": "The agent reads your pages, finds issues and drafts fixes.",
-          "trust": "The first page check is free. Paid checks only run when you start them.",
-          "steps": "Setup steps"
+          "body": "Start with one public page and add related pages later. Your agent tracks rankings, finds page issues and drafts fixes. You approve each one."
         }
       },
       "chat": {
@@ -14684,7 +14736,8 @@
         "disconnectTitle": "Disconnect {provider}?",
         "disconnectBody": "Statistics will stop updating through this account in every audit of this workspace until you connect it again. Saved statistics stay.",
         "unavailable": "Connections are unavailable in this environment.",
-        "loadFailed": "Could not check this connection. Try again.",
+        "checking": "Checking the Google connection…",
+        "loadFailed": "Could not check this connection.",
         "connectFailed": "Could not connect {provider}. Try again.",
         "disconnectFailed": "Could not disconnect {provider}. Try again.",
         "popupBlocked": "Allow popups to connect {provider}, then try again.",
@@ -14736,6 +14789,7 @@
         "help": "Search Console queries: the Google searches that showed these pages. Impressions count how often a page was shown, not search volume. Position is the average for the period.",
         "lastSynced": "Last synced",
         "truncated": "Only the first {count} rows by clicks are kept",
+        "loading": "Loading Search Console queries.",
         "notLoaded": "No query rows saved yet",
         "notLoadedBody": "The agent loads the searches behind your saved statistics automatically.",
         "notConnected": "Search Console is not connected",
@@ -14768,13 +14822,14 @@
         "sortHighest": "{column}, highest first",
         "sortLowest": "{column}, lowest first",
         "sortBest": "{column}, best first",
-        "sortWorst": "{column}, worst first"
+        "sortWorst": "{column}, worst first",
+        "purpose": "See which searches led to clicks and which showed your pages without a click."
       },
       "planMessage": {
-        "title": "Your plan",
+        "title": "Plan for this check",
         "pdf": "Open full audit PDF",
         "pdfMissing": "No PDF for this check",
-        "overview": "Audit overview",
+        "reasoning": "Reasoning",
         "direction": "Direction:",
         "steps": "Steps of the plan",
         "order": "Why at this position:",
@@ -14863,7 +14918,8 @@
         "ask": "Ask the SEO agent",
         "title": "SEO agent",
         "refreshing": "Loading Google statistics.",
-        "refreshFailed": "Google statistics could not load. Try again.",
+        "refreshingAgain": "Refreshing Google statistics.",
+        "refreshFailed": "Google statistics could not load.",
         "nextTitle": "The agent proposes",
         "chart": "Picture to show",
         "chartKeywords": "Keyword searches",
@@ -14889,7 +14945,7 @@
             "ga4": "Connect Google Analytics to measure visits and page views."
           },
           "sync": {
-            "search_console": "Search Console is connected. Statistics for the selected pages load automatically.",
+            "search_console": "Statistics for the selected pages load automatically.",
             "ga4": "Google Analytics is connected. Statistics for the selected pages load automatically."
           },
           "competitors": {
@@ -14934,6 +14990,10 @@
         "reviewEvidence": "Review {count, plural, one {# audit action} other {# audit actions}}",
         "connectedSearch": "Search Console is connected",
         "statisticsMissing": "Statistics are not set up",
+        "analyticsNotice": {
+          "title": "Google Analytics is not connected",
+          "impact": "Analytics shows how many visits the pages in this audit receive."
+        },
         "demand": {
           "title": "Checked keywords with the most searches",
           "unit": "Searches a month",
@@ -15006,7 +15066,18 @@
           "stillOpen": "Still failing"
         },
         "rulebookChange": "The tests changed between the two checks. {compared, plural, one {# test both checks ran is} other {# tests both checks ran are}} compared, {other, number} left out.",
-        "firstNew": "First new failed tests"
+        "pageLinks": {
+          "title": "Backlinks and linking sites",
+          "change": "{metric}: {from, number} → {to, number}",
+          "count": "{metric}: {count, number}",
+          "unmeasured": "{metric}: not available"
+        },
+        "priority": {
+          "label": "Fix first",
+          "new": "The previous check found no issue with this rule.",
+          "stillOpen": "This test failed in both checks."
+        },
+        "baseline": "These counts are the baseline for the next comparison."
       },
       "filterDates": "Filter by date",
       "syncNow": "Sync now",
@@ -15077,7 +15148,7 @@
           "shareDetails": "If you include it, the public audit will receive {url} and the goal “{goal}”."
         },
         "historyUnavailable": "Could not check audit setup. Try again before starting a check.",
-        "googleBody": "Connect Google to include your search statistics, or continue with public-page checks only.",
+        "googleBody": "Connect Google to see the searches and clicks of your page. Without it, checks read public pages only.",
         "skipGoogle": "Continue without Google",
         "title": "Set up this audit",
         "steps": "Setup steps",
@@ -15100,7 +15171,8 @@
         "checkEnded": "The check ended.",
         "checkLeft": "About {minutes, plural, one {# minute} other {# minutes}} left (estimate).",
         "checkLate": "It takes longer than usual.",
-        "checkProgress": "Progress of the check (estimate)"
+        "checkProgress": "Progress of the check (estimate)",
+        "googleTitle": "Search statistics"
       },
       "strategy": {
         "title": "Keyword strategy",
@@ -15320,7 +15392,8 @@
         "brandListedOnly": "These numbers count the listed queries only. The day totals could not be compared, so there are no shares.",
         "brandUnavailable": "Could not read the queries for this period, so there is no brand split.",
         "brandLoading": "Reading the brand split…",
-        "brandEmpty": "Add your brand terms to see how much traffic comes from searches for your name."
+        "brandEmpty": "Add your brand terms to see how much traffic comes from searches for your name.",
+        "pagesHelp": "Find pages with many impressions and few clicks."
       },
       "traffic": {
         "periodInsight": {
@@ -15381,7 +15454,8 @@
         "brandSaved": "Brand terms saved",
         "noQueryData": "This search type has no query data",
         "keyEventsNotRead": "Not read: shares a landing path with another selected page",
-        "keyEventsNotSelected": "Not in this read"
+        "keyEventsNotSelected": "Not in this read",
+        "brandSplitHelp": "Compare searches that mention your brand with searches that use other terms."
       },
       "export": {
         "menu": "Export: {table}",
@@ -15870,6 +15944,18 @@
           "other": "The speed test did not finish."
         }
       },
+      "fixCheck": {
+        "action": "Check fix",
+        "checking": "Checking this page",
+        "running": "A check is running",
+        "queued": "Free page recheck requested.",
+        "help": "Rechecks this page’s HTML for the reported issue. Costs 0 credits.",
+        "fixed": "Fixed in the check on {day}",
+        "failing": "Still failing in the check on {day}",
+        "completed": "Page recheck completed.",
+        "confirmed": "Fixed: “{title}”.",
+        "stillFailing": "Still failing: “{title}”."
+      },
       "siteCrawl": {
         "title": "Site crawl",
         "read": "Pages read: {count}",
@@ -15967,7 +16053,8 @@
           "moreFindings": "{count, plural, one {# more issue} other {# more issues}}",
           "skipped": "Picked but not audited"
         }
-      }
+      },
+      "runLightAudit": "Run light audit"
     },
     "AdDataConsent": {
       "title": "Ad data",
@@ -16152,6 +16239,17 @@
         "parValue": "Par value",
         "websites": "{count, plural, one {Website} other {Websites}}",
         "formation": "Formation documents"
+      }
+    },
+    "Projects": {
+      "Metadata": {
+        "title": "Project progress"
+      },
+      "Page": {
+        "eyebrow": "Project progress",
+        "progress": "{done} of {total} tasks done",
+        "empty": "No tasks to show yet.",
+        "limited": "Showing the first {shown} of {total} tasks."
       }
     }
   },

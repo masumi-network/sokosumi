@@ -114,6 +114,20 @@ export const hideProjectAction = withSession<
   thenRevalidateProjects(projectService.hideProject(projectId)),
 );
 
+export const getProjectShareAction = withSession<
+  ProjectPinParams,
+  Awaited<ReturnType<typeof projectService.getProjectShare>>
+>(async ({ projectId }) => projectService.getProjectShare(projectId));
+
+export const shareProjectAction = withSession<
+  ProjectPinParams,
+  Awaited<ReturnType<typeof projectService.shareProject>>
+>(async ({ projectId }) => projectService.shareProject(projectId));
+
+export const stopProjectShareAction = withSession<ProjectPinParams, void>(
+  async ({ projectId }) => projectService.stopProjectShare(projectId),
+);
+
 export const showProjectAction = withSession<
   ProjectPinParams,
   Awaited<ReturnType<typeof projectService.showProject>>

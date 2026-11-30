@@ -2251,6 +2251,33 @@ export function cmoStrategyShortfall(
 }
 
 /**
+ * Whether an unapproved strategy draft still has remaining calendar writing
+ * work: missing weeks, pace/cadence shortfalls, top-volume gaps, funnel-promised
+ * videos (e.g. a weekly finish turn still adding a video), or fewer than the
+ * minimum example posts on example-only versions.
+ */
+export function cmoStrategyCalendarIncomplete(
+  versionId: string | null,
+  plan: unknown,
+): boolean {
+  if (!versionId) return false;
+  const parsed = parseMarketingPlan(plan);
+  if (!parsed) return true;
+  const rules = cmoStrategyRules(getSokoBotVersion(versionId).skills);
+  const pieces = parsed.calendar.filter((entry) => entry.status !== "skipped");
+  if (rules.examplesOnly || cmoShowsExamples(parsed)) {
+    return pieces.length < CMO_STRATEGY_EXAMPLES.min;
+  }
+  if (pieces.length === 0) return true;
+  if (rules.weekly) {
+    return (
+      cmoCalendarWeeks(pieces) < 4 || cmoPromiseGaps(parsed, rules).length > 0
+    );
+  }
+  return cmoCalendarWeeks(pieces) < 4;
+}
+
+/**
  * The owner approves what they read: never a strategy that still shows an
  * answer they said no to, nor a month that does not hold what it promises.
  */

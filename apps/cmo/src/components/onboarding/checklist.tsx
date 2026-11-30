@@ -64,31 +64,59 @@ export function elapsedLabel(seconds: number): string {
   return `${Math.floor(minutes / 60)} h so far`;
 }
 
+export interface WorkPhase {
+  kinds: readonly string[];
+  label: string;
+  /**
+   * True for a quick single-call phase whose completion immediately starts
+   * waiting on the next phase before Core reports its first step (e.g.
+   * checking accounts before writing the strategy). Multi-call phases omit
+   * this so they stay "working" between sequential calls until a later phase
+   * starts.
+   */
+  advanceWhenDone?: true;
+}
+
 export const RESEARCH_PHASES = [
   { kinds: ["read"], label: "Reading your site" },
   { kinds: ["search", "study"], label: "Comparing your competitors" },
   { kinds: ["brain"], label: "Writing your Brand Brain" },
-] as const;
+] as const satisfies readonly WorkPhase[];
+
+/** Before the first save lands, the writer mode (examples vs four weeks) is not yet known. */
+export const INITIAL_PLANNING_PHASES = [
+  { kinds: ["other"], label: "Reviewing your channels", advanceWhenDone: true },
+  { kinds: ["strategy"], label: "Mapping your positioning and topics" },
+  { kinds: [], label: "Writing your posts" },
+  { kinds: [], label: "Checking the strategy against your brand" },
+] as const satisfies readonly WorkPhase[];
 
 export const PLANNING_PHASES = [
-  { kinds: ["other"], label: "Your channels" },
-  { kinds: ["strategy"], label: "Four weeks, day by day" },
-] as const;
+  { kinds: ["other"], label: "Reviewing your channels", advanceWhenDone: true },
+  { kinds: ["strategy"], label: "Mapping your positioning and topics" },
+  { kinds: [], label: "Planning four weeks, day by day" },
+  { kinds: [], label: "Checking the strategy against your brand" },
+] as const satisfies readonly WorkPhase[];
 
-/** cmo-v22: the plan and its example posts; the month comes after payment. */
+/** cmo-v22: the strategy and its example posts; the month comes after payment. */
 export const EXAMPLE_PLANNING_PHASES = [
-  { kinds: ["other"], label: "Your channels" },
-  { kinds: ["strategy"], label: "A few example posts" },
-] as const;
+  { kinds: ["other"], label: "Reviewing your channels", advanceWhenDone: true },
+  { kinds: ["strategy"], label: "Mapping your positioning and topics" },
+  { kinds: [], label: "Writing example posts" },
+  { kinds: [], label: "Checking the strategy against your brand" },
+] as const satisfies readonly WorkPhase[];
 
 /**
  * The work's steps as a checklist. A phase is done once a later one has
  * started, even when Cuso skipped it (no channels to check), so no step
- * stays unticked behind the active one.
+ * stays unticked behind the active one. While running, multi-call phases stay
+ * working between sequential tool calls until a later phase actually starts
+ * (or a single-call phase with `advanceWhenDone` completes), so the checklist
+ * never jumps backwards.
  */
 export function workChecklist(
   steps: Work["steps"],
-  phases: readonly { kinds: readonly string[]; label: string }[],
+  phases: readonly WorkPhase[],
   running: boolean,
 ): ChecklistItem[] {
   const touched = (at: number) =>
@@ -98,15 +126,20 @@ export function workChecklist(
     const laterStarted = phases
       .slice(index + 1)
       .some((_, offset) => touched(index + 1 + offset).length > 0);
-    const state: ChecklistItem["state"] = laterStarted
-      ? "done"
-      : mine.some((step) => step.status === "running")
-        ? "working"
-        : mine.length > 0
-          ? index === phases.length - 1 && running
-            ? "working"
-            : "done"
-          : "next";
+    const doneEarly =
+      index < phases.length - 1 &&
+      Boolean(phase.advanceWhenDone) &&
+      mine.some((step) => step.status === "done");
+    const state: ChecklistItem["state"] =
+      laterStarted || doneEarly
+        ? "done"
+        : mine.some((step) => step.status === "running")
+          ? "working"
+          : mine.length > 0
+            ? running
+              ? "working"
+              : "done"
+            : "next";
     return { label: phase.label, state };
   });
   // Core reports a phase's first step a moment after the work starts; until

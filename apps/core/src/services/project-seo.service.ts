@@ -61,7 +61,7 @@ import {
   seoOwnerWhere,
   sha256,
 } from "./project-seo-store";
-import { pendingSeoActionReviews } from "./seo-action-review-store";
+import { readSeoActionState } from "./seo-action-review-store";
 import { readAuditPerformanceSummaries } from "./seo-audit-performance-summary";
 import { SEO_LANDING_OUTCOMES_KIND } from "./seo-brief-landing-outcomes";
 import { seoDispatchInputs } from "./seo-crawl-next.service";
@@ -684,18 +684,14 @@ export async function getProjectSeoWorkspace(
     ...(await seoDispatchInputs(actor, executor, { query, scope, pages })),
     monitors,
   });
-  const reviewedActions = await pendingSeoActionReviews(
-    actor,
-    workspace,
-    privateReviews,
-  );
+  const reviewed = await readSeoActionState(actor, workspace, privateReviews);
   const impact =
     options.actionImpact ??
     (options.includeAuditPerformance && !actor.sokoBotId ? {} : null);
   const actions =
     impact && privateMetricsAllowed
-      ? await withSeoActionImpact(actor, reviewedActions, impact)
-      : reviewedActions;
+      ? await withSeoActionImpact(actor, reviewed, impact)
+      : reviewed;
   const sourceTask = new Map(
     observations.map((row) => [row.id, row.sourceTaskId]),
   );

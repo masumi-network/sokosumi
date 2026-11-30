@@ -95,25 +95,29 @@ describe("SEO audit list", () => {
     ).toBeVisible();
   });
 
-  it("links to each report without offering a row menu", () => {
-    const shared = {
-      ...AUDIT,
-      id: "shared",
-      name: "Shared audit",
-      projectId: "project-id",
-    };
-    show([AUDIT, shared], false);
-    const rows = within(screen.getByRole("list"));
-    expect(rows.getByRole("link", { name: /Battery audit/ })).toHaveAttribute(
-      "href",
-      `/seo?auditId=${AUDIT.id}`,
-    );
-    expect(rows.getByRole("link", { name: /Shared audit/ })).toHaveAttribute(
-      "href",
-      "/seo?projectId=project-id&auditId=shared",
-    );
-    expect(rows.queryByRole("button")).toBeNull();
-  });
+  it.each([undefined, "chosen-project"])(
+    "opens each report within the list scope %s",
+    (projectId) => {
+      const shared = {
+        ...AUDIT,
+        id: "shared",
+        name: "Shared audit",
+        projectId: "project-id",
+      };
+      show([AUDIT, shared], false, { projectId });
+      const prefix = projectId ? `/seo?projectId=${projectId}&` : "/seo?";
+      const rows = within(screen.getByRole("list"));
+      expect(rows.getByRole("link", { name: /Battery audit/ })).toHaveAttribute(
+        "href",
+        `${prefix}auditId=${AUDIT.id}`,
+      );
+      expect(rows.getByRole("link", { name: /Shared audit/ })).toHaveAttribute(
+        "href",
+        `${prefix}auditId=shared`,
+      );
+      expect(rows.queryByRole("button")).toBeNull();
+    },
+  );
 
   it("says in each row whether the audit's newest check runs, failed or when it finished", () => {
     const at = new Date();
@@ -148,6 +152,15 @@ describe("SEO audit list", () => {
     expect(
       row("Done").queryByText(messages.App.Seo.setup.checkRunningBadge),
     ).toBeNull();
+    // The newest check leads; the creation date follows it.
+    const done = row("Done");
+    expect(
+      done
+        .getByText(/Last check: Page check/)
+        .compareDocumentPosition(
+          done.getByText(messages.App.Seo.audits.created),
+        ) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
   });
 
   it("reads the list again while a check runs and shows the finished check without a reload", async () => {
@@ -424,7 +437,7 @@ describe("SEO audit list", () => {
     await user.dblClick(restore);
     expect(setSeoAuditArchivedAction).toHaveBeenCalledExactlyOnceWith({
       auditId: AUDIT.id,
-      projectId: scoped.projectId,
+      projectId: null,
       archived: false,
     });
     expect(
@@ -466,21 +479,26 @@ describe("SEO audit list", () => {
     expect(screen.queryByRole("textbox", { name: /URL/ })).toBeNull();
   });
 
-  it("starts with only the website form and Continue, before Google or the audit step", () => {
+  it("starts with only the website form and Create audit, before Google or the audit step", () => {
     show([], false);
-    expect(screen.getAllByRole("listitem")).toHaveLength(1);
-    expect(screen.getByRole("button", { name: "Continue" })).toBeVisible();
-    expect(
-      screen.queryByText(messages.App.Seo.audits.onboarding.connectTitle),
-    ).toBeNull();
-    expect(
-      screen.queryByText(messages.App.Seo.audits.onboarding.checkTitle),
-    ).toBeNull();
+    expect(screen.queryAllByRole("listitem")).toHaveLength(0);
+    expect(screen.getByRole("button", { name: "Create audit" })).toBeVisible();
+    expect(screen.queryByText(messages.App.Seo.setup.googleTitle)).toBeNull();
+    expect(screen.getAllByRole("heading", { level: 2 })).toHaveLength(1);
   });
 
   it("opens the form for a new Audit when the link asks for it, one time", async () => {
     show([AUDIT], true);
-    expect(screen.getByRole("dialog", { name: "Create audit" })).toBeVisible();
+    const dialog = screen.getByRole("dialog", { name: "Create audit" });
+    expect(dialog).toBeVisible();
+    // The cost line sits right above the submit, and the description does not repeat it.
+    const disclosure = within(dialog).getByText(
+      messages.App.Seo.audits.disclosure,
+    );
+    expect(disclosure.nextElementSibling).toContainElement(
+      within(dialog).getByRole("button", { name: "Create audit" }),
+    );
+    expect(within(dialog).getAllByText(/free/)).toHaveLength(1);
     await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
     expect(screen.queryByRole("dialog")).toBeNull();
     // A reload must not open the form again.
@@ -497,7 +515,12 @@ describe("SEO audit list", () => {
       screen.getByRole("textbox", { name: /URL/ }),
       "https://example.com/",
     );
-    await userEvent.click(screen.getByRole("button", { name: "Create audit" }));
+    // The dialog's submit; the toolbar button behind it says the same.
+    await userEvent.click(
+      within(screen.getByRole("dialog")).getByRole("button", {
+        name: "Create audit",
+      }),
+    );
     await waitFor(() =>
       expect(router.push).toHaveBeenCalledExactlyOnceWith(
         `/seo?auditId=${AUDIT.id}`,
@@ -516,18 +539,18 @@ describe("SEO audit list", () => {
     show([], false);
     const url = screen.getByRole("textbox", { name: /URL/ });
     await userEvent.type(url, "example.com");
-    await userEvent.click(screen.getByRole("button", { name: "Continue" }));
+    await userEvent.click(screen.getByRole("button", { name: "Create audit" }));
     await waitFor(() => expect(createSeoAuditAction).toHaveBeenCalledTimes(1));
-    await userEvent.click(screen.getByRole("button", { name: "Continue" }));
+    await userEvent.click(screen.getByRole("button", { name: "Create audit" }));
     await waitFor(() => expect(createSeoAuditAction).toHaveBeenCalledTimes(2));
     await userEvent.clear(url);
     await userEvent.type(url, "example.org");
-    await userEvent.click(screen.getByRole("button", { name: "Continue" }));
+    await userEvent.click(screen.getByRole("button", { name: "Create audit" }));
     await waitFor(() => expect(createSeoAuditAction).toHaveBeenCalledTimes(3));
     // Back to the first input: its first create may exist, so the same key again.
     await userEvent.clear(url);
     await userEvent.type(url, "example.com");
-    await userEvent.click(screen.getByRole("button", { name: "Continue" }));
+    await userEvent.click(screen.getByRole("button", { name: "Create audit" }));
     await waitFor(() => expect(createSeoAuditAction).toHaveBeenCalledTimes(4));
     const keys = vi
       .mocked(createSeoAuditAction)
@@ -548,7 +571,7 @@ describe("SEO audit list", () => {
       screen.getByRole("textbox", { name: /URL/ }),
       "example.com",
     );
-    await userEvent.click(screen.getByRole("button", { name: "Continue" }));
+    await userEvent.click(screen.getByRole("button", { name: "Create audit" }));
     await waitFor(() =>
       expect(createSeoAuditAction).toHaveBeenCalledExactlyOnceWith({
         body: expect.objectContaining({

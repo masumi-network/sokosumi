@@ -42,7 +42,7 @@ export function CusoFace({ size }: { size: 26 | 36 | 48 }) {
 
 interface CusoAvatarProps {
   pose: Pose;
-  size?: 36 | 48 | 96 | 176;
+  size?: 36 | 48 | 72 | 96 | 176;
 }
 
 /** Cuso's pose on his light circle: the status of the screen. */

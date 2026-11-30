@@ -14,7 +14,7 @@ export function seoIndexHref(
 /** The audit list with its form for a new Audit open. */
 export const SEO_ADD_PAGE_HREF = "/seo?add=1";
 
-/** An Audit opens in its own Project's scope, so the header names that Project. */
+/** Open the audit within the supplied navigation scope. */
 export function seoAuditHref(auditId: string, projectId: string | null) {
   const params = new URLSearchParams();
   if (projectId) params.set("projectId", projectId);
@@ -53,18 +53,5 @@ export function seoHrefWithout(
   for (const [name, value] of Object.entries(query))
     if (!keys.includes(name))
       for (const one of [value ?? []].flat()) params.append(name, one);
-  return `/seo?${params}`;
-}
-
-/** The same SEO URL in another Project scope. Tabs, filters and the open Audit stay. */
-export function seoRescopedHref(
-  query: Record<string, string | string[] | undefined>,
-  projectId: string | null,
-) {
-  const params = new URLSearchParams();
-  if (projectId) params.set("projectId", projectId);
-  for (const [key, value] of Object.entries(query))
-    if (key !== "projectId")
-      for (const one of [value ?? []].flat()) params.append(key, one);
   return `/seo?${params}`;
 }

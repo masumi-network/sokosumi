@@ -25,12 +25,46 @@ describe("SEO header run action", () => {
     // A page outside the selection does not count.
     expect(seoRunAction(workspace)?.kind).toBe("audit_full");
     workspace.scope.pageIds.push(other);
+    // Pages on several hosts with paid data: the Light audit is the run.
+    expect(seoRunAction(workspace)).toMatchObject({
+      kind: "audit_light",
+      label: "runLightAudit",
+    });
+    workspace.availableActions.canUsePaidSearchData = false;
     expect(seoRunAction(workspace)).toMatchObject({
       kind: "page_check",
       label: "runPageCheck",
     });
     workspace.scope.pageIds = [];
     expect(seoRunAction(workspace)).toBeNull();
+  });
+
+  it("offers only the checks the run is not: the Light audit and the custom check with paid data", () => {
+    // Beside the full audit: the Light audit and the custom check.
+    expect(seoRunAction(seoTestWorkspace())?.kinds).toEqual([
+      "audit_light",
+      "audit_lite",
+    ]);
+    // Pages on several hosts: the run is the Light audit itself, so the menu holds the custom check.
+    const hosts = seoTestWorkspace();
+    const other = "0c9c0f5e-2f0b-4d0e-9a57-3a4b1f6d2c11";
+    hosts.pages.push({
+      ...hosts.pages[0],
+      id: other,
+      url: "https://shop.example.com/",
+    });
+    hosts.scope.pageIds.push(other);
+    expect(seoRunAction(hosts)).toMatchObject({
+      kind: "audit_light",
+      kinds: ["audit_lite"],
+    });
+    // Without paid search data the custom check has no keyword or backlink to choose: it would repeat the run.
+    const free = seoTestWorkspace();
+    free.availableActions.canUsePaidSearchData = false;
+    expect(seoRunAction(free)).toMatchObject({
+      kind: "page_check",
+      kinds: [],
+    });
   });
 });
 
@@ -45,17 +79,19 @@ describe("SEO run action after a failed free first check", () => {
     createdAt: new Date("2026-01-02T12:00:00Z"),
   });
 
-  it("offers the free page check again, also where the paid full audit is possible", () => {
+  it("keeps the full audit as the primary action and offers a free retry", () => {
     const workspace = seoTestWorkspace();
     expect(seoRunAction(workspace)?.kind).toBe("audit_full");
     workspace.analyses = [failedFirst("page_check")];
     expect(seoRunAction(workspace)).toMatchObject({
-      kind: "page_check",
-      label: "runPageCheck",
+      kind: "audit_full",
+      label: "runFullAudit",
+      retriesFreeFirstCheck: true,
+      kinds: ["audit_light", "audit_lite"],
     });
   });
 
-  it("offers the full audit again after the free retry failed too", () => {
+  it("keeps the full audit after the free retry failed too", () => {
     const workspace = seoTestWorkspace();
     workspace.analyses = [
       failedFirst("page_check"),
@@ -68,6 +104,7 @@ describe("SEO run action after a failed free first check", () => {
     expect(seoRunAction(workspace)).toMatchObject({
       kind: "audit_full",
       label: "runFullAudit",
+      retriesFreeFirstCheck: false,
     });
   });
 

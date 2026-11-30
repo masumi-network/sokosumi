@@ -74,6 +74,8 @@ export function OnboardingFlow({
   const [confirming, setConfirming] = useState(returnedFromCheckout);
   // A finished step opened again from the markers.
   const [viewing, setViewing] = useState<OnboardingStep | null>(null);
+  // Launch celebration screen: hides the onboarding footer and destructive reset.
+  const [launchCelebrating, setLaunchCelebrating] = useState(false);
   // Why a connection came back without an account, read before the query goes.
   const returnNotice = useOnboardingReturnNotice(returnedFromCheckout);
 
@@ -127,6 +129,9 @@ export function OnboardingFlow({
   const [prevStep, setPrevStep] = useState(step);
   if (prevStep !== step) {
     setPrevStep(step);
+    if (step !== "launch" && launchCelebrating) {
+      setLaunchCelebrating(false);
+    }
   }
   const current = stepIndex(step);
   useOnboardingStepScroll(step);
@@ -337,29 +342,32 @@ export function OnboardingFlow({
             onSetPresenter={actions.setPresenter}
             onClearPresenter={actions.clearPresenter}
             notice={returnNotice}
+            onCelebratingChange={setLaunchCelebrating}
             // Core is done at the first connection, so the celebration is
             // client-only. Go to Today records the finish in a cookie, and a
             // cookie written in a server action re-renders the page into the
             // app; its redirect is no failure to show.
-            onGoToday={() => {
-              actions.finishAccounts().catch(() => {});
+            onGoToday={async () => {
+              await actions.finishAccounts();
             }}
           />
         )}
       </main>
-      <footer className="ob-foot">
-        {step === "checkout" ? null : (
-          <p className="ob-small muted">
-            You can close this page and come back any time to continue.
-          </p>
-        )}
-        <StartOver
-          className="button button-ghost button-small"
-          label="Use another website"
-          startOver={actions.startOver}
-          subscribed={cusoSubscribed(overview)}
-        />
-      </footer>
+      {launchCelebrating ? null : (
+        <footer className="ob-foot">
+          {step === "checkout" ? null : (
+            <p className="ob-small muted">
+              You can close this page and come back any time to continue.
+            </p>
+          )}
+          <StartOver
+            className="button button-ghost button-small"
+            label="Use another website"
+            startOver={actions.startOver}
+            subscribed={cusoSubscribed(overview)}
+          />
+        </footer>
+      )}
     </div>
   );
 }

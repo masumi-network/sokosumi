@@ -2799,6 +2799,7 @@ describe("SokoBotRuntimeService authorization", () => {
     const { where } = taskCountMock.mock.calls[0][0];
     // The description a reader sees: a hit only in the hidden `seo_audit` line is no hit.
     // The same rule applies to the continuation's `seo_crawl_next` line.
+    // `seo_job` rows need a visible-text check for Light audits.
     const visibleDescription = (word: string) => ({
       OR: [
         {
@@ -2812,6 +2813,7 @@ describe("SokoBotRuntimeService authorization", () => {
                   mode: "insensitive",
                 },
               },
+              { description: { contains: "seo\\_job", mode: "insensitive" } },
             ],
           },
         },

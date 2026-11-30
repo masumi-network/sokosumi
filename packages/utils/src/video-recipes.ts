@@ -24,13 +24,6 @@ export const VIDEO_SHAPE_FRAMES: Record<
   "16:9": { width: 1920, height: 1080 },
 };
 
-export const VIDEO_SHAPE_LABELS: Record<VideoShape, string> = {
-  "9:16": "Vertical",
-  "4:5": "Feed",
-  "1:1": "Square",
-  "16:9": "Widescreen",
-};
-
 /** A video with a presenter, or one of the shorts without one. */
 export const VIDEO_KINDS = ["presenter", ...SHORT_VIDEO_FORMATS] as const;
 export type VideoKind = (typeof VIDEO_KINDS)[number];

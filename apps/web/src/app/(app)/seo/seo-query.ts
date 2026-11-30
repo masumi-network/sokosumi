@@ -52,7 +52,7 @@ export const seoFilterQuerySchema = z
 
 export const seoPageQuerySchema = seoFilterQuerySchema.safeExtend({
   auditId: z.uuid().optional(),
-  // The header's Project scope. It sits beside an open Audit: the page moves a mismatch to the Audit's Project.
+  // The header's Project scope. An open audit uses its ID independently of this filter.
   projectId: z.uuid().optional(),
   cursor: z.string().max(200).optional(),
   q: z.string().optional(),

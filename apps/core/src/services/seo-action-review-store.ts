@@ -7,8 +7,13 @@ import type {
   ProjectSeoWorkspace,
   SeoActor,
 } from "@/schemas/project-seo.schema";
-import { seoOwnerWhere } from "./project-seo-store";
+import { seoOwnerWhere, sha256 } from "./project-seo-store";
 import type { PrivateRecommendationReviews } from "./seo-private-recommendation-reviews";
+
+export const dismissalKind = "action_dismissal";
+export function dismissalKey(observationId: string, actionId: string) {
+  return `${dismissalKind}:${sha256(JSON.stringify([observationId, actionId]))}`;
+}
 
 export const reviewKind = "recommendation_review";
 export const pageSource = (pageId: string) => `reviewed-page:${pageId}`;
@@ -23,11 +28,12 @@ export const reviewSourceKey = (
     : `${reviewKind}:${pageId}:${key}`;
 
 /** Read only receipts for episodes this view could reopen, using the scoped unique source key. */
-export async function pendingSeoActionReviews(
+export async function readSeoActionState(
   actor: SeoActor,
   workspace: Pick<ProjectSeoWorkspace, "actions" | "pages">,
   personal?: PrivateRecommendationReviews,
 ) {
+  if (!workspace.actions.length) return workspace.actions;
   const pages = new Map(workspace.pages.map((p) => [p.url, p.id]));
   const keys: string[] = [];
   const privateKeys: string[] = [];
@@ -50,26 +56,45 @@ export async function pendingSeoActionReviews(
       );
     }
   }
-  if (!keys.length && !privateKeys.length) return workspace.actions;
   const receipts = await prisma.projectSeoObservation.findMany({
     where: {
       ...seoOwnerWhere(actor),
-      kind: reviewKind,
       OR: [
-        { ownerId: null, sourceKey: { in: keys } },
         {
+          kind: dismissalKind,
+          OR: [
+            { ownerId: null },
+            { ownerId: actor.userId, visibility: "PRIVATE" },
+          ],
+          sourceKey: {
+            in: workspace.actions.map((a) =>
+              dismissalKey(a.observationId, a.id),
+            ),
+          },
+        },
+        { kind: reviewKind, ownerId: null, sourceKey: { in: keys } },
+        {
+          kind: reviewKind,
           ownerId: actor.userId,
           visibility: "PRIVATE",
           sourceKey: { in: privateKeys },
         },
       ],
     },
-    select: { artifactHash: true },
+    select: { kind: true, sourceKey: true, artifactHash: true },
   });
   if (!receipts.length) return workspace.actions;
-  const reviewed = new Set(receipts.map((r) => r.artifactHash));
+  const reviewed = new Set(
+    receipts.filter((r) => r.kind === reviewKind).map((r) => r.artifactHash),
+  );
+  const dismissed = new Set(
+    receipts.filter((r) => r.kind === dismissalKind).map((r) => r.sourceKey),
+  );
   // Resolve only the selected episode. Looking for another candidate here can resurrect older evidence.
-  return workspace.actions.flatMap((action) => {
+  return workspace.actions.flatMap((row) => {
+    const action = dismissed.has(dismissalKey(row.observationId, row.id))
+      ? { ...row, dismissed: true }
+      : row;
     const { followUpReview, ...original } = action;
     if (
       !followUpReview ||

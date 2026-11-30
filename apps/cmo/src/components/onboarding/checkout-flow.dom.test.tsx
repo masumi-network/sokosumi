@@ -107,8 +107,21 @@ it("shows Subscribe as the fourth step, before Launch, and starts Polar's checko
   );
   expect(currentStep()).toContain("4");
   expect(currentStep()).toContain("Subscribe");
+  expect(
+    container.querySelector(".ob-checkout .ob-lead .cuso-avatar"),
+  ).toBeTruthy();
   expect(text()).toContain("$417 a month");
   expect(text()).not.toContain("Launch Cuso");
+  const startEl = container.querySelector(".ob-start");
+  const quoteEl = container.querySelector(".ob-quote");
+  expect(
+    startEl &&
+      quoteEl &&
+      Boolean(
+        startEl.compareDocumentPosition(quoteEl) &
+          Node.DOCUMENT_POSITION_FOLLOWING,
+      ),
+  ).toBe(true);
   await press("Scale");
   await press("Start Scale");
   expect(startPlanCheckout).toHaveBeenCalledWith("year", "scale");
@@ -180,15 +193,30 @@ it("celebrates on Launch once paid and connected, and stays there", async () => 
     ),
   );
   expect(currentStep()).toContain("Launch");
+  expect(text()).toContain("Use another website");
   await press("Launch Cuso");
   expect(text()).toContain("is on it.");
   expect(container.querySelector('[role="alert"]')).toBeNull();
+  // The post-launch success screen hides the onboarding footer and destructive reset.
+  expect(container.querySelector(".ob-foot")).toBeNull();
+  expect(text()).not.toContain("Use another website");
+  expect(text()).not.toContain("You can close this page");
   // Core is done at the connection; the poll does not jump to the app.
   await act(async () => vi.advanceTimersByTimeAsync(2_500));
   expect(assign).not.toHaveBeenCalled();
   expect(finishAccounts).not.toHaveBeenCalled();
+  // Returning to settings restores the onboarding footer.
+  await press("Change settings");
+  expect(container.querySelector(".ob-foot")).not.toBeNull();
+  await press("Launch Cuso");
+  expect(container.querySelector(".ob-foot")).toBeNull();
+  const goButton = [...container.querySelectorAll("button")].find((b) =>
+    b.textContent?.includes("Go to Today"),
+  );
   await press("Go to Today");
   expect(finishAccounts).toHaveBeenCalledTimes(1);
+  expect(goButton?.disabled).toBe(true);
+  expect(goButton?.textContent).toContain("Opening Today…");
 });
 
 it("skips Subscribe for a Cuso with Tester credits", async () => {

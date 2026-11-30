@@ -1,6 +1,6 @@
 import {
   jobInclude,
-  type Prisma,
+  Prisma,
   TaskStatus,
   TaskVisibility,
 } from "@sokosumi/database";
@@ -22,6 +22,9 @@ import {
 } from "@/lib/db/network-scope";
 import prisma from "@/lib/db/prisma";
 import { serializeJobDetails } from "@/types/job";
+
+/** The most Tasks a Project's client page lists; its counts cover them all. */
+const PUBLIC_PROJECT_TASK_LIMIT = 500;
 
 interface PublicSharedTaskMilestone {
   id: string;
@@ -149,6 +152,12 @@ async function getSplitPublicSharedTask(token: string) {
   // shortcut: a Job token on the split layout reads as on today's layout; ticket 33.
   if (share.jobId !== null) return "job" as const;
   const { task, ...shareRow } = share;
+  if (shareRow.projectId !== null) {
+    return getPublicSharedProject({
+      ...shareRow,
+      projectId: shareRow.projectId,
+    });
+  }
   if (!task) {
     throw new Error(`Public share ${share.id} is missing a target resource`);
   }
@@ -353,5 +362,72 @@ export async function getPublicSharedResourceByToken(token: string) {
     };
   }
 
+  if (share.projectId !== null) {
+    return getPublicSharedProject({ ...share, projectId: share.projectId });
+  }
+
   throw new Error(`Public share ${share.id} is missing a target resource`);
+}
+
+/**
+ * A Project's client progress link: the Project name and, for each public,
+ * unarchived Task in it, only the name, status, due day and last change.
+ * Private Tasks never leave Core, nor do briefs, results, files or people.
+ */
+async function getPublicSharedProject<Share extends { projectId: string }>(
+  share: Share,
+) {
+  const visible = { visibility: TaskVisibility.PUBLIC, archivedAt: null };
+  const scope = { projectId: share.projectId, ...visible };
+  // One snapshot: the list and both counts never disagree during a Task write.
+  const [project, taskCount, doneTaskCount] = await prisma.$transaction(
+    [
+      prisma.project.findUnique({
+        where: { id: share.projectId },
+        select: {
+          name: true,
+          tasks: {
+            where: visible,
+            select: {
+              id: true,
+              name: true,
+              status: true,
+              dueOn: true,
+              updatedAt: true,
+            },
+            orderBy: [
+              { dueOn: { sort: "asc", nulls: "last" } },
+              { createdAt: "asc" },
+            ],
+            // ponytail: lists the first 500; the counts cover every Task, and
+            // the page says when the list stops. Page it if Projects outgrow it.
+            take: PUBLIC_PROJECT_TASK_LIMIT,
+          },
+        },
+      }),
+      prisma.task.count({ where: scope }),
+      prisma.task.count({
+        where: {
+          ...scope,
+          status: { in: [TaskStatus.COMPLETED, TaskStatus.CANCELED] },
+        },
+      }),
+    ],
+    { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead },
+  );
+  if (!project) return null;
+
+  return {
+    kind: "project" as const,
+    share,
+    project: {
+      name: project.name,
+      taskCount,
+      doneTaskCount,
+      tasks: project.tasks.map((task) => ({
+        ...task,
+        dueOn: task.dueOn ? task.dueOn.toISOString().slice(0, 10) : null,
+      })),
+    },
+  };
 }

@@ -4,6 +4,7 @@ import { seoSearchTypeHasQueries } from "@sokosumi/utils";
 import { useFormatter, useTranslations } from "next-intl";
 import { useState } from "react";
 import { HOLDER_ITEM_CLASS } from "@/components/ui/holder-surface";
+import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
 import {
   SEO_BRAND_BUCKETS,
@@ -45,7 +46,10 @@ export function SeoSiteBrand({
   const points = split?.points[bucket] ?? [];
   const label = `${t(`siteTraffic.brandBuckets.${bucket}`)} · ${t(`siteTraffic.${metric}`)}`;
   return (
-    <SeoSection title={t("traffic.brandSplit")}>
+    <SeoSection
+      title={t("traffic.brandSplit")}
+      description={terms.length ? t("traffic.brandSplitHelp") : undefined}
+    >
       <div className={cn(HOLDER_ITEM_CLASS, "space-y-4 p-4 sm:p-5")}>
         {split ? (
           <>
@@ -110,17 +114,20 @@ export function SeoSiteBrand({
               )}
             </p>
           </>
+        ) : loading ? (
+          // The shares and the chart as bones while the split of a new term list loads; the status text is for a
+          // screen reader.
+          <div role="status" className="space-y-3">
+            <p className="sr-only">{t("siteTraffic.brandLoading")}</p>
+            <Skeleton className="h-7 w-64 max-w-full" />
+            <Skeleton className="h-40 w-full" />
+          </div>
         ) : (
-          <p
-            className="text-muted-foreground text-sm"
-            role={loading ? "status" : undefined}
-          >
+          <p className="text-muted-foreground text-sm">
             {t(
               !terms.length
                 ? "siteTraffic.brandEmpty"
-                : loading
-                  ? "siteTraffic.brandLoading"
-                  : "siteTraffic.brandUnavailable",
+                : "siteTraffic.brandUnavailable",
             )}
           </p>
         )}

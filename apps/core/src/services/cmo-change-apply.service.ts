@@ -909,27 +909,6 @@ export async function setCmoApplyState(
   });
 }
 
-/** What recovery does with one op of a crashed apply. */
-export type CmoApplyRecoveryStep =
-  /** The op may have reached its post: undo it (revision-guarded). */
-  | { op: CmoApplyOp; action: "undo" }
-  /** Refused, so nothing to undo. */
-  | { op: CmoApplyOp; action: "none" };
-
-/**
- * A crashed apply's way back (design v5). An apply never commits before all
- * its post changes are done, so one stuck in `applying` or `undoing` is
- * rolled back, newest op first: every op that may have written (done, or an
- * intent whose post may carry its id) is undone, a swap by taking off the
- * replacement it made and keeping the original. Nothing is finished forward.
- */
-export function cmoApplyRecovery(log: CmoApplyLog): CmoApplyRecoveryStep[] {
-  if (log.state !== "applying" && log.state !== "undoing") return [];
-  return [...log.ops]
-    .reverse()
-    .map((op) => ({ op, action: op.state === "refused" ? "none" : "undo" }));
-}
-
 /**
  * Versions whose apply is still applying or undoing but whose log has not
  * moved past its limit: a change or a Go back (whose version is still

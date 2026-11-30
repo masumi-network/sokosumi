@@ -265,7 +265,10 @@ export function SeoChatTurn({
         </p>
         <SeoChatQuestion text={turn.question} />
         <p className="text-muted-foreground text-xs">
-          {t("chat.pages", { count: turn.scope.pageIds.length })} ·{" "}
+          {/* No page count when the scope names none: "0 pages" explains nothing. */}
+          {turn.scope.pageIds.length > 0 ? (
+            <>{t("chat.pages", { count: turn.scope.pageIds.length })} · </>
+          ) : null}
           <SeoDate value={turn.createdAt} />
         </p>
       </div>

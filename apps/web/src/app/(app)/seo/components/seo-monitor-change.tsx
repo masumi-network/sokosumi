@@ -7,10 +7,8 @@ import {
   CollapsibleContent,
   CollapsibleTrigger,
 } from "@/components/ui/collapsible";
-import {
-  useSeoResultFormatter,
-  useSeoResultTranslations,
-} from "@/i18n/use-seo-result-translations";
+import { SEO_RESULT_LOCALE } from "@/i18n/seo-result-messages";
+import { useSeoResultTranslations } from "@/i18n/use-seo-result-translations";
 import { cn } from "@/lib/utils";
 import {
   seoMonitorChangeOf,
@@ -35,7 +33,6 @@ export function SeoMonitorChange({
   const change = seoMonitorChangeOf(stored);
   const t = useSeoResultTranslations("App.Seo.monitor.change");
   const devices = useSeoResultTranslations("App.Seo.breakdown.devices");
-  const format = useSeoResultFormatter();
   const summary = seoMonitorChangeSummary(change);
   if (summary.kind === "none")
     return (
@@ -55,26 +52,60 @@ export function SeoMonitorChange({
         {t("same")}
       </p>
     );
+  // Each part keeps its own tone: a fix is good news beside a new failure, so the
+  // whole line is not painted red.
+  const worse = "text-status-destructive";
+  const better = "text-status-success";
   const parts = [
-    summary.newFailures
-      ? t("newFailures", { count: summary.newFailures })
-      : null,
-    summary.fixed ? t("fixed", { count: summary.fixed }) : null,
-    summary.drops ? t("drops", { count: summary.drops }) : null,
-    summary.rises ? t("rises", { count: summary.rises }) : null,
-    summary.lostCitations
-      ? t("lostCitations", { count: summary.lostCitations })
-      : null,
-  ].filter((part): part is string => part !== null);
-  const worse =
-    summary.newFailures > 0 || summary.drops > 0 || summary.lostCitations > 0;
+    summary.newFailures && {
+      tone: worse,
+      text: t("newFailures", { count: summary.newFailures }),
+    },
+    summary.fixed && {
+      tone: better,
+      text: t("fixed", { count: summary.fixed }),
+    },
+    summary.drops && {
+      tone: worse,
+      text: t("drops", { count: summary.drops }),
+    },
+    summary.rises && {
+      tone: better,
+      text: t("rises", { count: summary.rises }),
+    },
+    summary.lostCitations && {
+      tone: worse,
+      text: t("lostCitations", { count: summary.lostCitations }),
+    },
+  ].filter((part): part is { tone: string; text: string } => Boolean(part));
+  // The report is English whatever the reader's language, so the list joins in English too.
+  const list = new Intl.ListFormat(SEO_RESULT_LOCALE, {
+    style: "long",
+    type: "conjunction",
+  });
+  const texts = parts.map((part) => part.text);
+  const sentence = t("summary", { parts: list.format(texts) });
+  // The sentence is the trigger's name; on screen each part carries its own tone.
+  const [lead, tail] = sentence.split(list.format(texts));
+  let element = 0;
   return (
     <Collapsible lang="en" className="text-xs">
-      <CollapsibleTrigger className="group flex items-center gap-1 py-1 text-left">
-        <span
-          className={cn(worse ? "text-status-destructive" : "text-foreground")}
-        >
-          {t("summary", { parts: format.list(parts) })}
+      <CollapsibleTrigger
+        aria-label={sentence}
+        className="group flex items-center gap-1 py-1 text-left"
+      >
+        <span aria-hidden>
+          {lead}
+          {list.formatToParts(texts).map((item, index) =>
+            item.type === "element" ? (
+              <span key={index} className={parts[element++]?.tone}>
+                {item.value}
+              </span>
+            ) : (
+              item.value
+            ),
+          )}
+          {tail}
         </span>
         <ChevronDown
           aria-hidden

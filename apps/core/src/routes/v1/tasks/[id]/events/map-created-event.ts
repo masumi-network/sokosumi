@@ -1,6 +1,7 @@
 import type { Prisma } from "@sokosumi/database";
 import { internalServerError } from "@/helpers/error";
 import { mapTaskEvent } from "@/helpers/task";
+import { taskEventReadInclude } from "@/helpers/task-event-transactions";
 import { taskEventApiInclude } from "@/types/task";
 
 const { transaction: _transaction, ...taskEventActorInclude } =
@@ -14,7 +15,9 @@ export async function mapCreatedTaskEventForResponse(
   const row = await tx.taskEvent.findUnique({
     where: { id: eventId },
     // A request without a charge only needs shared data for its response.
-    include: includeTransaction ? taskEventApiInclude : taskEventActorInclude,
+    include: includeTransaction
+      ? taskEventReadInclude(taskEventApiInclude)
+      : taskEventActorInclude,
   });
   if (!row) {
     throw internalServerError(`Task event not found after create: ${eventId}`);

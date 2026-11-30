@@ -18,10 +18,10 @@ import { SeoAuditIndex } from "./components/seo-audit-index";
 import { SeoPageError } from "./components/seo-page-error";
 import { SeoWorkspace } from "./components/seo-workspace";
 import { SeoWorkspaceSwitchDialog } from "./components/seo-workspace-switch-dialog";
-import { seoHrefWithout, seoRescopedHref } from "./seo-href";
+import { seoHrefWithout, seoIndexHref } from "./seo-href";
 import { seoLoadErrorStatus } from "./seo-load-error-model";
 import { loadSeoAuditIndex, loadSeoAuditSearch } from "./seo-page-data";
-import { readSeoPageQuery, seoTab } from "./seo-query";
+import { readSeoPageQuery, seoPageQuerySchema, seoTab } from "./seo-query";
 import { seoAuditSwitchFor } from "./seo-workspace-switch";
 
 export const instant = false;
@@ -38,12 +38,17 @@ export default async function SeoPage({
   const t = await getTranslations("App.Seo");
   const raw = await searchParams;
   const parsed = readSeoPageQuery(raw);
-  if (!parsed.success)
+  if (!parsed.success) {
+    const scope = seoPageQuerySchema.shape.projectId.safeParse(raw.projectId);
     return (
       <WorkspacePageShell title={t("title")}>
-        <SeoPageError invalidFilters resetHref="/seo" />
+        <SeoPageError
+          invalidFilters
+          resetHref={seoIndexHref(scope.data ?? null)}
+        />
       </WorkspacePageShell>
     );
+  }
   const { auditId, projectId, cursor, view, add, tab, q, ...query } =
     parsed.data;
   // The search type and the channel are Traffic controls (useSeoWorkspace): every other tab reads web search
@@ -98,12 +103,10 @@ export default async function SeoPage({
       );
     }
     const workspace = await seoService.getWorkspace(owner, query);
-    // An Audit opens in its own Project's scope (or the workspace view for none).
-    if (auditId && (projectId ?? null) !== (workspace.projectId ?? null))
-      redirect(seoRescopedHref(raw, workspace.projectId ?? null));
+    // The audit ID selects its data. Navigation keeps the project the reader selected.
     const results = (
       <SearchablePageContent key={workspace.auditId ?? workspace.projectId}>
-        <SeoWorkspace workspace={workspace} />
+        <SeoWorkspace workspace={workspace} listProjectId={projectId ?? null} />
       </SearchablePageContent>
     );
     return (
@@ -133,7 +136,8 @@ export default async function SeoPage({
     return (
       <WorkspacePageShell title={t("title")}>
         <SeoPageError
-          resetHref="/seo"
+          resetHref={seoIndexHref(projectId ?? null)}
+          listProjectId={projectId}
           status={status}
           owner={owner}
           hasSelection={Boolean(query.pageId || query.scopeId)}
