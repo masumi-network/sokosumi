@@ -14025,7 +14025,7 @@
             "fit": "Laut Audit führen Suchende wahrscheinlich die gewünschte Aktion auf dieser Seite aus.",
             "difficulty": "Die gemessene Schwierigkeit liegt unter {limit} von 100.",
             "gain": "Platz 3 brächte mindestens {min, number} zusätzliche Klicks pro Monat.",
-            "order": "Empfohlene Ideen stehen zuerst. Innerhalb jeder Gruppe stehen Ideen mit mehr zusätzlichen Klicks auf Platz 3 vorn, dann die mit mehr auf Platz 10, dann die ursprüngliche Reihenfolge im Audit. Wähle eine Spaltenüberschrift oder nutze auf dem Smartphone die Sortierauswahl."
+            "order": "Standardmäßig stehen empfohlene Ideen zuerst. Innerhalb jeder Gruppe stehen Ideen mit mehr zusätzlichen Klicks auf Platz 3 vorn, dann die mit mehr auf Platz 10, dann die ursprüngliche Reihenfolge im Audit. Wähle eine Spaltenüberschrift oder nutze auf dem Smartphone die Sortierauswahl."
           },
           "why": {
             "recommended": "Warum diese Idee empfohlen wird",

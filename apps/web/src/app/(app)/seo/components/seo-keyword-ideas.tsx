@@ -136,12 +136,10 @@ export function SeoKeywordIdeas({
     (group) => group.clicks != null,
   );
   // A filter can hide the recommended ideas: the cause comes from the whole list. Most ideas without an estimate is no
-  // difficult topic: the sentence says so, and the filter lists them. Too few clicks needs a click estimate: without
-  // any, the sentence says the estimates are missing.
-  const found = priorityCount
+  // difficult topic: the sentence says so, and the filter lists them.
+  const cause = priorityCount
     ? null
     : shortlistCause(assessKeywordIdeas(comparisonIdeas));
-  const cause = found === "demand" && !hasClickEstimates ? null : found;
   const shown = {
     volume:
       sort?.key === "volume" ||
@@ -249,7 +247,8 @@ export function SeoKeywordIdeas({
                 className="h-auto p-0 align-baseline"
                 onClick={onArticleIdeas}
               >
-                {result("keywords.shortlist.articleIdeas")}
+                {/* A control: it follows the app language, like the filter. */}
+                {t("keywords.shortlist.articleIdeas")}
               </Button>
             </>
           ) : null}
@@ -574,12 +573,10 @@ function seoShortlistSentence(
 ) {
   if (count)
     return result("keywords.shortlist.summary", { count, min: MIN_GAIN_AT_3 });
-  if (cause)
-    return result("keywords.shortlist.difficult", {
-      cause,
-      min: MIN_GAIN_AT_3,
-    });
-  return hasClickEstimates
-    ? result("keywords.shortlist.none", { min: MIN_GAIN_AT_3 })
-    : result("keywords.shortlist.noEstimates");
+  // Too few clicks needs a click estimate: without any, the sentence says the estimates are missing.
+  if (cause === "demand" && !hasClickEstimates)
+    return result("keywords.shortlist.noEstimates");
+  return cause
+    ? result("keywords.shortlist.difficult", { cause, min: MIN_GAIN_AT_3 })
+    : result("keywords.shortlist.none", { min: MIN_GAIN_AT_3 });
 }

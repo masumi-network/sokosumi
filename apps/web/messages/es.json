@@ -14025,7 +14025,7 @@
             "fit": "La auditoría considera probable que quien busca esto realice la acción que propone la página.",
             "difficulty": "La dificultad medida es inferior a {limit} sobre 100.",
             "gain": "Llegar al puesto 3 aportaría al menos {min, number} clics adicionales al mes.",
-            "order": "Las ideas recomendadas aparecen primero. Dentro de cada grupo van antes las ideas con más clics adicionales en el puesto 3, después las que tienen más en el puesto 10 y luego el orden original de la auditoría. Selecciona un encabezado de columna o usa el selector de orden en el móvil."
+            "order": "Por defecto, las ideas recomendadas aparecen primero. Dentro de cada grupo van antes las ideas con más clics adicionales en el puesto 3, después las que tienen más en el puesto 10 y luego el orden original de la auditoría. Selecciona un encabezado de columna o usa el selector de orden en el móvil."
           },
           "why": {
             "recommended": "Por qué se recomienda esta idea",
