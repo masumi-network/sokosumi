@@ -333,7 +333,6 @@ function MessageQuoteAttachmentThumb({
     case "image":
       return (
         <div className={thumbClassName} aria-hidden>
-          {/* eslint-disable-next-line @next/next/no-img-element */}
           <img
             src={attachment.url}
             alt=""
@@ -508,7 +507,6 @@ function MessageUnfurlImage({
   const [loaded, setLoaded] = useState(size.width != null);
 
   return (
-    // eslint-disable-next-line @next/next/no-img-element
     <img
       src={imageUrl}
       alt={t("imageAlt", { title })}

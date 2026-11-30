@@ -59,7 +59,10 @@ import {
   type CmoUpdateRecord,
   listCmoReports,
 } from "@/services/cmo-reports.service";
-import { cmoStrategyShortfall } from "@/services/cmo-strategy.service";
+import {
+  cmoStrategyCalendarIncomplete,
+  cmoStrategyShortfall,
+} from "@/services/cmo-strategy.service";
 import { type CmoUpgrade, cmoUpgradeFor } from "@/services/cmo-upgrade.service";
 import { contactListNameKey } from "@/services/contact-lists.service";
 import {
@@ -169,6 +172,12 @@ export interface CmoOverview {
   strategy: MarketingStrategyPlan | null;
   /** A draft short of the volume it promises: Core refuses to approve it. */
   strategyShort: { planned: number; promised: number } | null;
+  /**
+   * Whether the newest unapproved strategy draft still has remaining calendar
+   * writing work (missing weeks, shortfalls, funnel-promised videos, or fewer
+   * than the minimum example posts).
+   */
+  strategyCalendarIncomplete?: boolean;
   /**
    * The approved version's plan as Cuso carries it out, with the pieces he
    * made. Differs from `strategy` while a change waits for approval.
@@ -508,6 +517,9 @@ export async function getCmoOverview(
     strategyShort: newest?.approvedAt
       ? null
       : cmoStrategyShortfall(bot.versionId, newest?.plan),
+    strategyCalendarIncomplete: newest?.approvedAt
+      ? false
+      : cmoStrategyCalendarIncomplete(bot.versionId, newest?.plan),
     approvedStrategy: approved ? running : null,
     strategyVersions,
     hiredAt,

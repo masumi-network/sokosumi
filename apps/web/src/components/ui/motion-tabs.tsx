@@ -20,7 +20,6 @@ type TabsContextType<T extends string> = {
   getTriggerElement: (value: T) => HTMLElement | null;
 };
 
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
 const TabsContext = React.createContext<TabsContextType<any> | undefined>(
   undefined,
 );
@@ -407,16 +406,4 @@ function TabsContent({
   );
 }
 
-export {
-  Tabs,
-  TabsList,
-  TabsTrigger,
-  TabsContents,
-  TabsContent,
-  type TabsContextType,
-  type TabsProps,
-  type TabsListProps,
-  type TabsTriggerProps,
-  type TabsContentsProps,
-  type TabsContentProps,
-};
+export { Tabs, TabsList, TabsTrigger, TabsContents, TabsContent };

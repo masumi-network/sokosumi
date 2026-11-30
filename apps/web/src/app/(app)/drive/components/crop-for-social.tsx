@@ -428,7 +428,6 @@ function CropStage({
           onLostPointerCapture={onLostPointerCapture}
         >
           {/* Not next/image: authorized same-origin bytes the canvas reads. */}
-          {/* eslint-disable-next-line @next/next/no-img-element */}
           <img
             ref={imageRef}
             src={source}
