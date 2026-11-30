@@ -793,6 +793,7 @@ export async function prepareTurn(
       version,
       model: turnRunModel(version, authorized.turn.modelId),
       complexity: authorized.complexity,
+      clientTurnId: authorized.turn.clientTurnId,
     }),
     parallelReads: version.parallelReads === true,
     shortForms,

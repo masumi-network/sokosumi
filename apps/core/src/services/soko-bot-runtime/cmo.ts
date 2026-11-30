@@ -1,6 +1,5 @@
 import { type Prisma } from "@sokosumi/database";
 import {
-  type BrandBrain,
   CMO_PRODUCTION_TURN_PREFIX,
   cmoStrategySaveClears,
   cmoStrategySavePart,
@@ -42,7 +41,12 @@ import {
   requireCuso,
   startCmoProduction,
 } from "@/services/cmo-cuso.service";
-import { cmoIndustryPillarProblems } from "@/services/cmo-industry.service";
+import {
+  cmoIndustryLine,
+  cmoIndustryPillarProblems,
+  cmoReadsIndustry,
+  readCmoIndustry,
+} from "@/services/cmo-industry.service";
 import {
   cmoMakesVariedMonth,
   cmoWritesSceneVisuals,
@@ -63,6 +67,7 @@ import {
   cmoPillarFacts,
   cmoPlanDrift,
   cmoPlanProblemsSince,
+  cmoPointFacts,
   cmoRejectedTermProblems,
   cmoRejectedTerms,
   cmoReplySafety,
@@ -303,9 +308,16 @@ export async function reviewCmoPlan(
     const brain = owner?.projectId
       ? parseBrandBrain((await getBrandBrain(owner.projectId))?.body)
       : null;
+    const industry =
+      owner?.projectId && cmoReadsIndustry(authorized.turn.versionId)
+        ? await readCmoIndustry(owner.projectId).catch(() => null)
+        : null;
     const praise = await cmoPraiseOnly(cmoProofPoints(brain));
     await chargeCheck(input, SOKO_BOT_JEV_MODEL, praise.costUsd);
-    const facts = cmoPointFacts(brain, praise.points);
+    const facts = [
+      ...cmoPointFacts(brain, praise.points),
+      ...(industry?.items.map(cmoIndustryLine) ?? []),
+    ];
     const spread = await cmoSpreadPoints(strategy.calendar, facts);
     await chargeCheck(input, COMPETITOR_CHECK_MODEL, spread.costUsd);
     if (spread.pieces.size > 0)
@@ -491,21 +503,6 @@ export async function reviewCmoPlan(
 
 /** New claims, checked again: a rewrite can land close to another claim. */
 const DISTINCT_CLAIM_PASSES = 3;
-
-/** What a point needs from the Brand Brain: its proof, products and offers. */
-function cmoPointFacts(
-  brain: BrandBrain | null,
-  proof: readonly string[],
-): string[] {
-  if (!brain) return [];
-  return [
-    ...proof,
-    ...brain.products,
-    ...(brain.offers ?? []).map(
-      (offer) => `${offer.name}: ${offer.what} (${offer.price})`,
-    ),
-  ].slice(0, 60);
-}
 
 /** The saved version with these entries' fields replaced; `fallback` when it is gone. */
 async function withEntries(

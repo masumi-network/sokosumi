@@ -36,6 +36,13 @@ export interface SokoBotVersion {
    * Omitted on all live versions until measured.
    */
   strongOwnerChat?: true;
+  /**
+   * CMO only: run month post copywriting (`write_month_pieces`) and
+   * month-review rewrite runs on `strongModel` (e.g. `openai/gpt-6.2-sol`)
+   * at `reasoningEffort: "medium"`. Omitted on all frozen shipped versions
+   * until opted in on a new version.
+   */
+  strongPostWriter?: true;
   systemPrompt: string;
   skills: readonly string[];
   /**

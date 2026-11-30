@@ -699,6 +699,7 @@ export async function proxySandboxModelCall(
     version,
     model,
     complexity: authorized.complexity,
+    clientTurnId: authorized.turn.clientTurnId,
   });
   const openaiOptions = {
     ...summary.openai,

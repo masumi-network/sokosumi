@@ -157,6 +157,36 @@ describe("version integrity", () => {
     ).toEqual([]);
   });
 
+  it("keeps strongPostWriter off on every frozen registered version and enforces CMO + strongModel when opted in", () => {
+    expect(
+      VERSIONS.filter((version) => version.strongPostWriter === true),
+    ).toEqual([]);
+
+    const v36 = getSokoBotVersion("v36");
+    expect(
+      versionIntegrityProblems(
+        { ...v36, strongPostWriter: true },
+        everyTurn(v36),
+      ),
+    ).toContain("strongPostWriter is only supported on CMO versions");
+
+    const cmoV9 = getSokoBotVersion("cmo-v9");
+    expect(
+      versionIntegrityProblems(
+        { ...cmoV9, strongPostWriter: true },
+        everyTurn(cmoV9),
+      ),
+    ).toContain("strongPostWriter requires strongModel");
+
+    const cmoV25 = getSokoBotVersion("cmo-v25");
+    expect(
+      versionIntegrityProblems(
+        { ...cmoV25, strongPostWriter: true },
+        everyTurn(cmoV25),
+      ),
+    ).toEqual([]);
+  });
+
   describe("cmoChatGuidance opt-in flag", () => {
     it("stays disabled on every registered live and test version", () => {
       for (const version of VERSIONS) {
