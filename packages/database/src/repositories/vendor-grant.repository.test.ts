@@ -49,6 +49,7 @@ describe("vendorGrantRepository", () => {
         resolvedAt: (createCall as { data: { resolvedAt: Date } }).data
           .resolvedAt,
         resolvedById: "user-1",
+        grantedOnWorkspaceCreate: true,
       },
     });
     assert.ok(

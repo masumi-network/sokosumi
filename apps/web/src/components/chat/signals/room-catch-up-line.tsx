@@ -11,6 +11,7 @@ import {
   RoomSummaryPopover,
   useRoomSummary,
 } from "@/components/chat/signals/room-summary-popover";
+import { chatQueryKeys } from "@/queries/chat";
 
 /** Below this many unread messages a room is read faster than summarised. */
 export const BUSY_ROOM_UNREAD = 5;
@@ -40,7 +41,7 @@ export function RoomCatchUpLine({
   // Decided once per visit: reading the room drops its unread to zero.
   const [busy] = useState(unreadAtOpen >= BUSY_ROOM_UNREAD);
   const { data } = useQuery({
-    queryKey: ["chat-room-catch-up", roomId],
+    queryKey: chatQueryKeys.roomCatchUp(roomId),
     queryFn: async (): Promise<ChatRoomCatchUp | null> => {
       const result = await getChatRoomCatchUpAction(roomId);
       return result.ok ? result.value : null;
@@ -70,7 +71,7 @@ export function RoomCatchUpLine({
   return (
     <div
       data-testid="room-catch-up-line"
-      className="text-muted-foreground mb-1.5 flex min-w-0 items-center gap-2 px-1 text-sm"
+      className="pointer-events-auto text-muted-foreground mb-1.5 flex min-w-0 items-center gap-2 rounded-lg bg-background px-1 text-sm"
     >
       <Sunrise className="size-4 shrink-0" aria-hidden />
       <p className="min-w-0 flex-1 truncate">

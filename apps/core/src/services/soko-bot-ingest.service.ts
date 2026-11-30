@@ -1,9 +1,13 @@
 import {
+  getSokoBotVersion,
   SOKO_BOT_BRIEF_FORMAT,
   type SokoBotCalendarEvent,
   type SokoBotInboxMessage,
 } from "@sokosumi/soko-bot";
+import { createError } from "evlog";
 import prisma from "@/lib/db/prisma";
+import { createCoreLogger } from "@/lib/evlog";
+import { messageSafeErrorFields } from "@/lib/safe-error-fields";
 import { sokoBotSelfStarter } from "@/lib/soko-bot/acting-user";
 import {
   MAIL_TRIAGE_GUIDE,
@@ -11,6 +15,7 @@ import {
   triagedMailLines,
   triageMail,
 } from "@/lib/soko-bot/mail-triage";
+import { reportSokoBotReconciliationLeaseLoss } from "@/lib/soko-bot/reconciliation-lease";
 import { SYSTEM_TURN_ROUTES } from "@/lib/soko-bot/system-routes";
 import { calendarPeopleBlock } from "@/services/contacts-context.service";
 import {
@@ -25,7 +30,16 @@ import {
   withOwnerReplies,
 } from "@/services/soko-bot-integrations.service";
 import { autoReadBulkMail } from "@/services/soko-bot-mail-auto-read.service";
-import { proactiveGate } from "@/services/soko-bot-proactive.service";
+import {
+  isIdleSokoBot,
+  proactiveGate,
+} from "@/services/soko-bot-proactive.service";
+import {
+  MAX_X_DMS_PER_PACKET,
+  ownerXDms,
+  triageXDms,
+  X_DM_GUIDE,
+} from "@/services/soko-bot-x-dms.service";
 
 const HOUR_MS = 60 * 60 * 1_000;
 /** New mail is checked at most this often per bot. */
@@ -49,6 +63,32 @@ const LATE_MAIL_MS = 6 * HOUR_MS;
 const MAX_MAIL_PER_FETCH = 300;
 const MAX_MAIL_PER_BRIEFING = 40;
 const MAX_EVENTS_PER_PACKET = 15;
+
+const OPERATION = "soko_bot_ingest";
+
+/**
+ * The ingest cron runs after its response, so a failure the run survives is
+ * its own error event with the context of that bot. `why` is Core's own
+ * sentence; the error goes into `cause`, except where it can quote a mail, a
+ * calendar entry or a prompt built from them (`readsMail`): then the event
+ * keeps only `messageSafeErrorFields`, never the error's text.
+ */
+function logIngestFailure(
+  error: unknown,
+  failure: { message: string; why: string; fix: string; readsMail?: true },
+  context: Record<string, unknown> = {},
+): void {
+  const log = createCoreLogger({ operation: OPERATION, ...context });
+  log.error(
+    createError({
+      message: failure.message,
+      why: failure.why,
+      fix: failure.fix,
+      cause: !failure.readsMail && error instanceof Error ? error : undefined,
+    }),
+  );
+  log.emit();
+}
 
 export interface SokoBotIngestSyncInput {
   abortSignal: AbortSignal;
@@ -116,7 +156,10 @@ export function buildIngestMessage(input: {
   events: SokoBotCalendarEvent[];
   /** Contacts lines for the people on the calendar. */
   people?: string[];
+  /** The owner's X direct messages, triaged like mail. */
+  xMessages?: readonly TriagedMail[];
 }): string {
+  const xMessages = input.xMessages ?? [];
   const lines: string[] = [];
   if (input.kind === "briefing") {
     lines.push(
@@ -124,14 +167,16 @@ export function buildIngestMessage(input: {
     );
   } else {
     lines.push(
-      "New mail arrived that Jev triaged as urgent. Tell the owner briefly what each urgent one needs and by when, as described in your inbox skill, then any notable mail one line each under Notable. Leave out any that, on reading, can wait for tomorrow's briefing; if no urgent mail is left, reply exactly `Nothing new worth flagging.`",
+      "New mail or X direct messages arrived that Jev triaged as urgent. Tell the owner briefly what each urgent one needs and by when, as described in your inbox skill, then any notable mail one line each under Notable. Leave out any that, on reading, can wait for tomorrow's briefing; if no urgent mail is left, reply exactly `Nothing new worth flagging.`",
     );
   }
   if (input.mail.some((item) => item.matchesRule))
     lines.push(
       "Some mail matches a saved rule of the owner's (listed first). For each, read it with `read_email` and do what the rule says, such as `save_email_attachment` into the folder it names, then say in one line what you filed where. Do nothing a rule does not ask for.",
     );
-  lines.push(MAIL_TRIAGE_GUIDE, "");
+  lines.push(MAIL_TRIAGE_GUIDE);
+  if (xMessages.length > 0) lines.push(X_DM_GUIDE);
+  lines.push("");
   if (input.events.length > 0) {
     lines.push(`## Calendar (${input.timeZone})`);
     for (const event of input.events) {
@@ -155,8 +200,18 @@ export function buildIngestMessage(input: {
       limit:
         input.kind === "briefing" ? MAX_MAIL_PER_BRIEFING : MAX_MAIL_PER_CHECK,
     }),
+    ...triagedMailLines({
+      timeZone: input.timeZone,
+      mail: xMessages,
+      limit: MAX_X_DMS_PER_PACKET,
+      title: "X direct messages",
+    }),
   );
-  if (input.mail.length === 0 && input.events.length === 0) {
+  if (
+    input.mail.length === 0 &&
+    input.events.length === 0 &&
+    xMessages.length === 0
+  ) {
     lines.push("Nothing new in mail or calendar.");
   }
   return lines.join("\n").trim();
@@ -169,7 +224,7 @@ export async function buildIngestDeltaMessageForBot(
 ): Promise<string> {
   const bot = await prisma.sokoBot.findUniqueOrThrow({
     where: { id: sokoBotId },
-    select: { ingestTimezone: true },
+    select: { id: true, userId: true, ingestTimezone: true, versionId: true },
   });
   const since = new Date(Date.now() - hours * HOUR_MS);
   const mail: SokoBotInboxMessage[] = [];
@@ -191,11 +246,13 @@ export async function buildIngestDeltaMessageForBot(
     source: "lab",
   });
   triage.log.emit();
+  const xDms = await ownerXDms(bot, { briefing: true, since });
   return buildIngestMessage({
     kind: "delta",
     timeZone: bot.ingestTimezone,
     mail: triage.mail,
     events: [],
+    xMessages: await triageXDms(sokoBotId, xDms.messages, "delta"),
   });
 }
 
@@ -215,13 +272,16 @@ export class SokoBotIngestSyncService {
     try {
       const disconnected = await sweepLeaverSokoBotIntegrations();
       if (disconnected > 0) {
-        console.info("[soko-bot-ingest] Disconnected leavers' integrations", {
-          disconnected,
-        });
+        createCoreLogger({
+          operation: OPERATION,
+          leaverIntegrations: { disconnected },
+        }).emit();
       }
     } catch (error) {
-      console.error("Soko Bot leaver integration sweep failed", {
-        error: error instanceof Error ? error.message : "unknown",
+      logIngestFailure(error, {
+        message: "Could not disconnect the integrations of members who left",
+        why: "The leaver sweep failed",
+        fix: "This run may still read the mailbox of a member who left. The next soko-bot-ingest sync sweeps again; if it fails every run, read error.cause and disconnect those integrations by hand.",
       });
     }
     const bots = await prisma.sokoBot.findMany({
@@ -236,6 +296,7 @@ export class SokoBotIngestSyncService {
         ingestTimezone: true,
         lastBriefingAt: true,
         mailAutoRead: true,
+        versionId: true,
       },
     });
     for (const bot of bots) {
@@ -250,10 +311,19 @@ export class SokoBotIngestSyncService {
           continue;
         }
         result.failed += 1;
-        console.error("Soko Bot ingest failed", {
-          sokoBotId: bot.id,
-          error: error instanceof Error ? error.message : "unknown",
-        });
+        logIngestFailure(
+          error,
+          {
+            message: "Could not check a Soko Bot's mail and calendar",
+            why: "Reading the mailbox, the calendar or Jev's tags failed",
+            readsMail: true,
+            fix: "The next soko-bot-ingest sync checks this bot again. If it fails every run, check failure.operation and failure.status, and the mailbox's state on the bot's console tile.",
+          },
+          {
+            sokoBot: { id: bot.id },
+            failure: messageSafeErrorFields(error),
+          },
+        );
       }
     }
     return result;
@@ -268,10 +338,16 @@ export class SokoBotIngestSyncService {
       ingestTimezone: string;
       lastBriefingAt: Date | null;
       mailAutoRead: boolean;
+      versionId: string | null;
     },
     abortSignal: AbortSignal,
   ): Promise<"briefings" | "deltas" | "skipped"> {
     const now = new Date();
+    if (
+      getSokoBotVersion(bot.versionId).profile !== "cmo" &&
+      (await isIdleSokoBot(bot.id, now))
+    )
+      return "skipped";
     const hasStandup = await prisma.sokoBotSchedule.findFirst({
       where: { sokoBotId: bot.id, systemKey: "standup", enabled: true },
       select: { id: true },
@@ -287,11 +363,13 @@ export class SokoBotIngestSyncService {
         briefing || !last || now.getTime() - last.getTime() >= DELTA_INTERVAL_MS
       );
     });
-    if (!briefing && dueMail.length === 0) return "skipped";
+    const dayAgo = new Date(now.getTime() - LOOKBACK_MS);
+    const xDms = await ownerXDms(bot, { briefing, since: dayAgo });
+    if (!briefing && dueMail.length === 0 && xDms.messages.length === 0)
+      return "skipped";
 
     const mail: SokoBotInboxMessage[] = [];
     const cursors = new Map<string, MailCursor>();
-    const dayAgo = new Date(now.getTime() - LOOKBACK_MS);
     for (const integration of dueMail) {
       const previous = cursorDate(integration.cursor, "newestSeenAt");
       // The briefing summarises the whole last day, mail the hourly checks
@@ -313,11 +391,22 @@ export class SokoBotIngestSyncService {
       } catch (error) {
         // Surfaced on the console tile by the integrations service; the
         // bot must not treat an unreadable mailbox as an empty one.
-        console.error("Soko Bot ingest mail fetch failed", {
-          sokoBotId: bot.id,
-          provider: integration.provider.id,
-          error: error instanceof Error ? error.message : "unknown",
-        });
+        logIngestFailure(
+          error,
+          {
+            message: "Could not read a Soko Bot's mailbox",
+            why: `${integration.provider.name} rejected reading the mailbox`,
+            readsMail: true,
+            fix: "The mailbox is skipped this check and its cursor is kept, so no mail is lost. If it keeps failing, ask the owner to reconnect the mailbox.",
+          },
+          {
+            sokoBot: { id: bot.id },
+            integration: {
+              provider: integration.provider.id,
+              ...messageSafeErrorFields(error),
+            },
+          },
+        );
         continue;
       }
       // A cursor from before `seenIds` handled everything up to its newest.
@@ -401,6 +490,7 @@ export class SokoBotIngestSyncService {
           },
         });
       }
+      if (consumed) await xDms.markSeen(now);
       if (briefing && consumed) {
         await prisma.sokoBot.update({
           where: { id: bot.id },
@@ -409,7 +499,7 @@ export class SokoBotIngestSyncService {
       }
     };
 
-    if (!briefing && mail.length === 0) {
+    if (!briefing && mail.length === 0 && xDms.messages.length === 0) {
       await stamp();
       return "skipped";
     }
@@ -417,17 +507,20 @@ export class SokoBotIngestSyncService {
     // A personal bot runs for its owner; a shared bot runs for nobody.
     const starter = sokoBotSelfStarter(bot);
     const kind = briefing ? "briefing" : "delta";
-    const gate = await proactiveGate(bot.id, now);
+    const gate = await proactiveGate(bot.id);
     if (!gate.ok) {
       // Logged like the events sync's withheld wake: a capped bot and a quiet
       // inbox look the same from the outside.
-      console.info("[soko-bot-ingest] Wake withheld", {
-        sokoBotId: bot.id,
-        reason: gate.reason,
-        usedToday: gate.usedToday,
-        limit: gate.limit,
-        mail: mail.length,
-      });
+      createCoreLogger({
+        operation: OPERATION,
+        sokoBot: { id: bot.id },
+        wakeWithheld: {
+          reason: gate.reason,
+          usedToday: gate.usedToday,
+          limit: gate.limit,
+          mail: mail.length,
+        },
+      }).emit();
       // A capped bot is not woken, but its owner's bulk mail is still read.
       if (bot.mailAutoRead && mail.length > 0) {
         const tagged = await triageMail({
@@ -437,7 +530,7 @@ export class SokoBotIngestSyncService {
         });
         tagged.log.set({
           outcome: "withheld",
-          mailAutoRead: await autoReadBulkMail(bot.id, tagged.mail),
+          mailAutoRead: await autoReadBulkMail(bot.id, tagged.mail, tagged.log),
         });
         tagged.log.emit();
       }
@@ -457,11 +550,13 @@ export class SokoBotIngestSyncService {
     });
     if (bot.mailAutoRead)
       triage.log.set({
-        mailAutoRead: await autoReadBulkMail(bot.id, triage.mail),
+        mailAutoRead: await autoReadBulkMail(bot.id, triage.mail, triage.log),
       });
+    const xTriage = await triageXDms(bot.id, xDms.messages, kind);
     if (
       !briefing &&
-      !triage.mail.some((item) => item.tag === "URGENT" || item.matchesRule)
+      !triage.mail.some((item) => item.tag === "URGENT" || item.matchesRule) &&
+      !xTriage.some((item) => item.tag === "URGENT")
     ) {
       triage.log.set({ outcome: "quiet" });
       triage.log.emit();
@@ -471,6 +566,7 @@ export class SokoBotIngestSyncService {
     let started: Awaited<ReturnType<typeof sokoBotControlPlane.startTurn>>;
     try {
       started = await sokoBotControlPlane.startTurn({
+        network: "mainnet",
         ...starter,
         workspaceId: bot.workspaceId,
         sokoBotId: bot.id,
@@ -481,6 +577,7 @@ export class SokoBotIngestSyncService {
           mail: triage.mail,
           events,
           people,
+          xMessages: xTriage,
         }),
         source: "INGEST",
         presetRoute: SYSTEM_TURN_ROUTES[`ingest:${kind}`],
@@ -508,10 +605,23 @@ export class SokoBotIngestSyncService {
           started.reconciliationLeaseToken,
         )
         .catch((error) => {
-          console.error("Soko Bot ingest turn reconciliation failed", {
-            turnId: started.turnId,
-            error: error instanceof Error ? error.message : "unknown",
-          });
+          if (reportSokoBotReconciliationLeaseLoss(started.turnId, error))
+            return;
+          logIngestFailure(
+            error,
+            {
+              message:
+                "Could not reconcile a Soko Bot turn that ingest started",
+              why: "Turn reconciliation threw",
+              fix: "The soko-bot-turns sync picks the turn up. If the turn stays stuck, check failure.errorName and failure.status, and the turn's events.",
+              readsMail: true,
+            },
+            {
+              sokoBot: { id: bot.id },
+              turn: { id: started.turnId },
+              failure: messageSafeErrorFields(error),
+            },
+          );
         });
     }
     return briefing ? "briefings" : "deltas";

@@ -15,7 +15,6 @@ vi.mock("next/image", () => ({
     alt: string;
     src: string;
   }) => (
-    // eslint-disable-next-line @next/next/no-img-element
     <img alt={alt} src={src} />
   ),
 }));
@@ -184,7 +183,7 @@ describe("FileChipMiniPreviewFrame", () => {
       />,
     );
 
-    const link = screen.getByRole("link");
+    const link = screen.getByRole("link", { name: "archive.zip" });
     expect(link).toHaveClass("cursor-pointer");
     expect(link).toHaveAttribute(
       "href",
@@ -230,7 +229,7 @@ describe("FileChipMiniPreviewFrame", () => {
     );
   });
 
-  it("renders an inline audio player for audio attachments on the sent-message frame", () => {
+  it("renders the compact voice player for audio attachments on the sent-message frame", () => {
     const { container } = render(
       <FileChipMiniPreviewFrame
         url="https://blob.example.com/uploads/track.mp3"
@@ -246,7 +245,7 @@ describe("FileChipMiniPreviewFrame", () => {
       "src",
       "https://blob.example.com/uploads/track.mp3",
     );
-    expect(screen.getByTestId("file-chip-audio")).toBeInTheDocument();
+    expect(screen.getByTestId("voice-player")).toBeInTheDocument();
   });
 });
 

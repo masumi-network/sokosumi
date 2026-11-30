@@ -1,5 +1,6 @@
 import { type Prisma, TaskStatus, TaskVisibility } from "@sokosumi/database";
 import { PrismaRaw } from "@sokosumi/database/client";
+import { sharedTable, sharedType } from "@sokosumi/database/sql-tables";
 import { internalServerError } from "@/helpers/error";
 import { isPersonalSokoBot } from "@/helpers/soko-bot-kind";
 
@@ -351,7 +352,7 @@ function buildCoworkerVendorFamilySql(
         t."assigneeId" IS DISTINCT FROM ${coworkerId}
         AND EXISTS (
           SELECT 1
-          FROM coworker c
+          FROM ${sharedTable("coworker")} c
           WHERE c.id = t."assigneeId"
             AND c."vendorId" = ${vendorId}::uuid
         )
@@ -371,11 +372,11 @@ export function buildCoworkerTaskAccessSql(
   if (params.hasWorkspaceGrant) {
     // GRANTED opens public non-draft Tasks, but private stays on vendor family.
     return PrismaRaw.sql`
-      AND t.status != ${TaskStatus.DRAFT}::"TaskStatus"
+      AND t.status != ${TaskStatus.DRAFT}::${sharedType("TaskStatus")}
       AND (
-        t.visibility = ${TaskVisibility.PUBLIC}::"TaskVisibility"
+        t.visibility = ${TaskVisibility.PUBLIC}::${sharedType("TaskVisibility")}
         OR (
-          t.visibility = ${TaskVisibility.PRIVATE}::"TaskVisibility"
+          t.visibility = ${TaskVisibility.PRIVATE}::${sharedType("TaskVisibility")}
           AND ${vendorFamily}
         )
       )
@@ -383,7 +384,7 @@ export function buildCoworkerTaskAccessSql(
   }
 
   return PrismaRaw.sql`
-    AND t.status != ${TaskStatus.DRAFT}::"TaskStatus"
+    AND t.status != ${TaskStatus.DRAFT}::${sharedType("TaskStatus")}
     AND ${vendorFamily}
   `;
 }
@@ -391,11 +392,43 @@ export function buildCoworkerTaskAccessSql(
 export function buildHumanTaskVisibilitySql(userId: string): PrismaRaw.Sql {
   return PrismaRaw.sql`
     AND (
-      t.visibility = ${TaskVisibility.PUBLIC}::"TaskVisibility"
+      t.visibility = ${TaskVisibility.PUBLIC}::${sharedType("TaskVisibility")}
       OR (
-        t.visibility = ${TaskVisibility.PRIVATE}::"TaskVisibility"
+        t.visibility = ${TaskVisibility.PRIVATE}::${sharedType("TaskVisibility")}
         AND t."ownerId" = ${userId}
       )
     )
   `;
+}
+
+/** The list and detail Job predicates use a left join to the shared Task. */
+export function buildHumanJobParentVisibilitySql(
+  userId: string,
+): PrismaRaw.Sql {
+  return PrismaRaw.sql`
+    AND (
+      j."taskId" IS NULL
+      OR (t.id IS NOT NULL ${buildHumanTaskVisibilitySql(userId)})
+    )
+  `;
+}
+
+export function buildCoworkerJobParentTaskSql(
+  coworkerId: string,
+  vendorId?: string,
+) {
+  const privateSibling = vendorId
+    ? PrismaRaw.sql`
+        OR (
+          t.visibility = ${TaskVisibility.PRIVATE}::${sharedType("TaskVisibility")}
+          AND c."vendorId" = ${vendorId}::uuid
+        )
+      `
+    : PrismaRaw.empty;
+  return {
+    join: vendorId
+      ? PrismaRaw.sql`LEFT JOIN ${sharedTable("coworker")} c ON c.id = t."assigneeId"`
+      : PrismaRaw.empty,
+    predicate: PrismaRaw.sql`AND (t."assigneeId" = ${coworkerId} ${privateSibling})`,
+  };
 }

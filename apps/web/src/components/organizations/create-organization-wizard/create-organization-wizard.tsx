@@ -14,12 +14,11 @@ import {
   Check,
   CloudUpload,
   Copy,
-  ExternalLink,
+  ImageOff,
   Info,
   Link2,
   Loader2,
   RotateCw,
-  Sparkles,
 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
@@ -27,7 +26,6 @@ import {
   type Dispatch,
   type SetStateAction,
   useCallback,
-  useEffect,
   useId,
   useMemo,
   useRef,
@@ -59,6 +57,7 @@ import {
 import {
   Form,
   FormControl,
+  FormErrorText,
   FormField,
   FormItem,
   FormLabel,
@@ -84,16 +83,17 @@ import {
   ORGANIZATION_LOGO_UPLOAD_CLIENT_TIMEOUT_MS,
 } from "@/lib/constants/organization-logo";
 import type { PersistedDesignMd } from "@/lib/services/design-md.service";
-import { cn } from "@/lib/utils";
-import {
-  cleanupOrganizationLogoBestEffort,
-  getOrganizationLogoUploadErrorMessage,
-  uploadOrganizationLogoDirect,
-} from "@/lib/utils/organization-logo-upload.client";
 import {
   ClientTimeoutError,
   raceWithTimeout,
 } from "@/lib/utils/race-with-timeout";
+import { stripInlineMarkdown } from "@/lib/utils/strip-markdown";
+import {
+  cleanupOwnedLogoBestEffort,
+  getUserFileUploadErrorMessage,
+  uploadOwnedLogoDirect,
+} from "@/lib/utils/user-file-upload.client";
+import { sweepWorkspace } from "@/lib/workspace-sweep";
 
 const TOTAL_STEPS = 4;
 /**
@@ -150,9 +150,9 @@ interface CreateOrganizationWizardProps {
 }
 
 /**
- * What the saved brand guidelines say, in plain words: colour swatches, fonts
- * and tone. Rows the guidelines leave out are skipped; with none, one line
- * says they are saved.
+ * What the saved brand guidelines say, in plain words: colour swatches, fonts,
+ * tone and voice. Rows the guidelines leave out are skipped; with none, one
+ * line says they are saved.
  */
 function BrandLookSummary({ look }: { look: PersistedDesignMd["look"] }) {
   const t = useTranslations(
@@ -182,6 +182,12 @@ function BrandLookSummary({ look }: { look: PersistedDesignMd["look"] }) {
       ? { label: t("Brand.fonts"), value: look.fonts.join(", ") }
       : null,
     look?.tone ? { label: t("Brand.tone"), value: look.tone } : null,
+    look?.voice
+      ? {
+          label: t("Brand.voice"),
+          value: <BrandVoice voice={stripInlineMarkdown(look.voice)} />,
+        }
+      : null,
   ].filter((row) => row !== null);
 
   if (rows.length === 0) {
@@ -195,7 +201,7 @@ function BrandLookSummary({ look }: { look: PersistedDesignMd["look"] }) {
   return (
     <dl className="bg-card-background mx-auto w-full max-w-sm divide-y rounded-xl border text-left text-sm">
       {rows.map((row) => (
-        <div key={row.label} className="flex items-center gap-4 px-4 py-3">
+        <div key={row.label} className="flex items-start gap-4 px-4 py-3">
           <dt className="text-muted-foreground w-24 shrink-0">{row.label}</dt>
           <dd className="min-w-0 break-words">{row.value}</dd>
         </div>
@@ -204,7 +210,62 @@ function BrandLookSummary({ look }: { look: PersistedDesignMd["look"] }) {
   );
 }
 
-export function CreateOrganizationWizard({
+/**
+ * Longest voice shown whole, in characters as read (graphemes); a longer one
+ * opens from a preview this long.
+ */
+const VOICE_PREVIEW_CHARS = 48;
+const GRAPHEMES = new Intl.Segmenter(undefined, { granularity: "grapheme" });
+
+/**
+ * The voice can be a paragraph, which would push the settings hint and the
+ * step's actions out of view. A long one shows its first words and opens in
+ * place with a native disclosure, so a tap or the keyboard reads all of it.
+ */
+function BrandVoice({ voice }: { voice: string }) {
+  const t = useTranslations(
+    "Components.Organizations.CreateOrganizationWizard",
+  );
+  const graphemes = Array.from(GRAPHEMES.segment(voice), (g) => g.segment);
+  if (graphemes.length <= VOICE_PREVIEW_CHARS) return voice;
+  const head = graphemes.slice(0, VOICE_PREVIEW_CHARS).join("");
+  // Drop a word the cut lands in, unless it is the only one.
+  const preview = (
+    /\s/.test(graphemes[VOICE_PREVIEW_CHARS] ?? "")
+      ? head
+      : head.replace(/\s+\S*$/, "")
+  ).replace(/[\s,;:.]+$/, "");
+
+  return (
+    <details className="group">
+      <summary className="focus-visible:outline-ring cursor-pointer list-none rounded-sm focus-visible:outline-2 focus-visible:outline-offset-2 [&::-webkit-details-marker]:hidden">
+        <span className="group-open:hidden">{preview}… </span>
+        <span className="font-medium underline underline-offset-4">
+          <span className="group-open:hidden">{t("Brand.voiceShowAll")}</span>
+          <span className="hidden group-open:inline">
+            {t("Brand.voiceShowLess")}
+          </span>
+        </span>
+      </summary>
+      <p className="mt-1">{voice}</p>
+    </details>
+  );
+}
+
+export function CreateOrganizationWizard(props: CreateOrganizationWizardProps) {
+  const [wasOpen, setWasOpen] = useState(props.open);
+  const [sessionKey, setSessionKey] = useState(0);
+  // Reset to a clean slate whenever the wizard is (re)opened.
+  if (props.open !== wasOpen) {
+    setWasOpen(props.open);
+    if (props.open) {
+      setSessionKey((count) => count + 1);
+    }
+  }
+  return <CreateOrganizationWizardContent key={sessionKey} {...props} />;
+}
+
+function CreateOrganizationWizardContent({
   open,
   onOpenChange,
   onOrganizationReady,
@@ -214,7 +275,7 @@ export function CreateOrganizationWizard({
   );
   const tDesignMd = useTranslations(DESIGN_MD_TRANSLATION_NAMESPACE);
   const router = useRouter();
-  const { handleSelectWorkspace } = useWorkspaceSwitcher();
+  const { handleSelectWorkspace, whenSettled } = useWorkspaceSwitcher();
 
   const [step, setStep] = useState(0);
   const [organizationId, setOrganizationId] = useState<string | null>(null);
@@ -236,7 +297,7 @@ export function CreateOrganizationWizard({
   const [copied, setCopied] = useState(false);
   const [emails, setEmails] = useState("");
   const [isSendingInvites, setIsSendingInvites] = useState(false);
-  /** Shared error id for the details step (message lives outside FormField). */
+  /** Error id prefix for the details step (messages live outside FormField). */
   const detailsErrorId = useId();
   const inviteFieldsId = useId();
   const logoDropzoneTitleId = useId();
@@ -247,6 +308,17 @@ export function CreateOrganizationWizard({
   const linkStartedRef = useRef(false);
   /** The first logo replaces the drop target, so focus moves to "Replace". */
   const focusReplaceLogoRef = useRef(false);
+  /** Step whose heading last took focus. The opening step keeps Name focused. */
+  const focusedStepRef = useRef(0);
+  const stepRef = useRef(step);
+  stepRef.current = step;
+  // Each step's buttons unmount with it, so focus fell back to the dialog and
+  // a screen reader heard only "2 / 4". Start the new step at its title.
+  const focusStepHeading = useCallback((node: HTMLHeadingElement | null) => {
+    if (!node || focusedStepRef.current === stepRef.current) return;
+    focusedStepRef.current = stepRef.current;
+    node.focus();
+  }, []);
   const orgCreateInFlightRef = useRef(false);
   // Lock callbacks synchronously, before React renders the pending state.
   const leavingRef = useRef(false);
@@ -300,44 +372,6 @@ export function CreateOrganizationWizard({
     owner: designMdOwner,
   });
 
-  const resetAll = useCallback(() => {
-    setStep(0);
-    setOrganizationId(null);
-    setOrganizationName("");
-    setNormalizedUrl(null);
-    setIsCreatingOrg(false);
-    setIsLeaving(false);
-    leavingRef.current = false;
-    setLogoUrl("");
-    setIsResolvingLogo(false);
-    setPendingLogoFiles([]);
-    setIsUploadingLogo(false);
-    setInviteLink(null);
-    setIsCreatingLink(false);
-    setLinkFailed(false);
-    setCopied(false);
-    setEmails("");
-    setIsSendingInvites(false);
-    logoStartedRef.current = false;
-    brandStartedRef.current = false;
-    linkStartedRef.current = false;
-    orgCreateInFlightRef.current = false;
-    savedValuesRef.current = null;
-    brandForceRef.current = false;
-    brand.reset();
-    setBrandResult(null);
-    form.reset({ name: "", url: "" });
-  }, [brand, form]);
-
-  // Reset to a clean slate whenever the wizard is (re)opened.
-  const wasOpenRef = useRef(false);
-  useEffect(() => {
-    if (open && !wasOpenRef.current) {
-      resetAll();
-    }
-    wasOpenRef.current = open;
-  }, [open, resetAll]);
-
   const persistLogo = useCallback(
     async (nextLogo: string | null, previousLogo?: string) => {
       if (!organizationId) return;
@@ -346,7 +380,11 @@ export function CreateOrganizationWizard({
         data: { logo: nextLogo },
       });
       if (previousLogo && previousLogo !== nextLogo) {
-        void cleanupOrganizationLogoBestEffort(organizationId, previousLogo);
+        void cleanupOwnedLogoBestEffort(
+          "organization",
+          organizationId,
+          previousLogo,
+        );
       }
     },
     [organizationId],
@@ -368,7 +406,11 @@ export function CreateOrganizationWizard({
             data: { logo: result.value.url },
           });
           if (previousLogo && previousLogo !== result.value.url) {
-            void cleanupOrganizationLogoBestEffort(orgId, previousLogo);
+            void cleanupOwnedLogoBestEffort(
+              "organization",
+              orgId,
+              previousLogo,
+            );
           }
         }
       } catch (error) {
@@ -381,14 +423,27 @@ export function CreateOrganizationWizard({
   );
 
   /**
+   * Shown in the dialog under the fields, not as a toast: a toast was gone
+   * before anyone looked, and the dialog sat there unchanged. The next
+   * Continue clears it (react-hook-form drops `root` errors on submit).
+   */
+  const showCreateError = useCallback(
+    (message?: string | null) => {
+      form.setError("root", { message: message ?? t("Errors.createFailed") });
+    },
+    [form, t],
+  );
+
+  /**
    * Creates the organization on first continue, and on later passes applies
    * any edits made after stepping back. A changed website invalidates both
    * derived artifacts, so the logo and brand guidelines are re-derived from
    * the new site rather than silently keeping the first one.
    */
-  const handleCreateOrganization = useCallback(async (): Promise<
-    string | null
-  > => {
+  const handleCreateOrganization = useCallback(async (): Promise<{
+    id: string;
+    url: string;
+  } | null> => {
     if (orgCreateInFlightRef.current) return null;
 
     const values = form.getValues();
@@ -399,7 +454,7 @@ export function CreateOrganizationWizard({
       const saved = savedValuesRef.current;
       const nameChanged = saved?.name !== values.name;
       const urlChanged = saved?.url !== url;
-      if (!nameChanged && !urlChanged) return organizationId;
+      if (!nameChanged && !urlChanged) return { id: organizationId, url };
 
       orgCreateInFlightRef.current = true;
       setIsCreatingOrg(true);
@@ -421,7 +476,7 @@ export function CreateOrganizationWizard({
         });
 
         if (result.error) {
-          toast.error(result.error.message ?? t("Errors.createFailed"));
+          showCreateError(result.error.message);
           return null;
         }
 
@@ -439,10 +494,10 @@ export function CreateOrganizationWizard({
           setBrandResult(null);
         }
 
-        return organizationId;
+        return { id: organizationId, url };
       } catch (error) {
         console.error("Failed to update organization", error);
-        toast.error(t("Errors.createFailed"));
+        showCreateError();
         return null;
       } finally {
         orgCreateInFlightRef.current = false;
@@ -461,16 +516,15 @@ export function CreateOrganizationWizard({
       });
 
       if (!created.ok) {
-        const message = created.error.message ?? t("Errors.createFailed");
         if (created.error.code === CommonErrorCode.UNAUTHENTICATED) {
-          toast.error(message, {
+          toast.error(created.error.message ?? t("Errors.createFailed"), {
             action: {
               label: t("Errors.unauthorizedAction"),
               onClick: () => router.push("/signin"),
             },
           });
         } else {
-          toast.error(message);
+          showCreateError(created.error.message);
         }
         return null;
       }
@@ -480,49 +534,27 @@ export function CreateOrganizationWizard({
       setOrganizationName(values.name);
       setNormalizedUrl(url);
       savedValuesRef.current = { name: values.name, url };
-      return createdId;
+      return { id: createdId, url };
     } catch (error) {
       console.error("Failed to create organization", error);
-      toast.error(t("Errors.createFailed"));
+      showCreateError();
       return null;
     } finally {
       orgCreateInFlightRef.current = false;
       setIsCreatingOrg(false);
     }
-  }, [brand, form, organizationId, router, t]);
+  }, [brand, form, organizationId, router, showCreateError, t]);
 
   const handleDetailsContinue = form.handleSubmit(async () => {
-    const orgId = await handleCreateOrganization();
-    if (orgId) setStep(1);
-  });
-
-  // Step 1 — resolve the favicon once we have an org + website.
-  useEffect(() => {
-    if (
-      step === 1 &&
-      organizationId &&
-      normalizedUrl &&
-      !logoStartedRef.current
-    ) {
+    const org = await handleCreateOrganization();
+    if (!org) return;
+    setStep(1);
+    // Step 1 — resolve the favicon once we have an org + website.
+    if (!logoStartedRef.current) {
       logoStartedRef.current = true;
-      void resolveLogoFromWebsite(organizationId, normalizedUrl);
+      void resolveLogoFromWebsite(org.id, org.url);
     }
-  }, [step, organizationId, normalizedUrl, resolveLogoFromWebsite]);
-
-  // Step 2 — generate the brand guidelines once.
-  useEffect(() => {
-    if (
-      step === 2 &&
-      organizationId &&
-      normalizedUrl &&
-      !brandStartedRef.current
-    ) {
-      brandStartedRef.current = true;
-      const force = brandForceRef.current;
-      brandForceRef.current = false;
-      void brand.generate({ force, url: normalizedUrl });
-    }
-  }, [step, organizationId, normalizedUrl, brand]);
+  });
 
   // Step 3 — mint the shareable invite link once (retry via button on failure).
   const mintInviteLink = useCallback(async () => {
@@ -548,17 +580,24 @@ export function CreateOrganizationWizard({
     }
   }, [organizationId, t]);
 
-  useEffect(() => {
-    if (
-      step === SUCCESS_STEP &&
-      organizationId &&
-      !isLeaving &&
-      !linkStartedRef.current
-    ) {
+  function handleLogoContinue() {
+    setStep(2);
+    // Step 2 — generate the brand guidelines once.
+    if (organizationId && normalizedUrl && !brandStartedRef.current) {
+      brandStartedRef.current = true;
+      const force = brandForceRef.current;
+      brandForceRef.current = false;
+      void brand.generate({ force, url: normalizedUrl });
+    }
+  }
+
+  function handleBrandContinue() {
+    setStep(SUCCESS_STEP);
+    if (organizationId && !leavingRef.current && !linkStartedRef.current) {
       linkStartedRef.current = true;
       void mintInviteLink();
     }
-  }, [step, organizationId, isLeaving, mintInviteLink]);
+  }
 
   const handleLogoUpload = useCallback(
     async (files: File[]) => {
@@ -568,9 +607,14 @@ export function CreateOrganizationWizard({
       const previousLogo = logoUrl;
       try {
         const uploaded = await raceWithTimeout(
-          uploadOrganizationLogoDirect(organizationId, logoFile, {
-            allowedContentTypes: [...ORGANIZATION_LOGO_ALLOWED_MIME_TYPES],
-            maxSizeBytes: ORGANIZATION_LOGO_MAX_SIZE_BYTES,
+          uploadOwnedLogoDirect({
+            kind: "organization",
+            ownerId: organizationId,
+            file: logoFile,
+            options: {
+              allowedContentTypes: [...ORGANIZATION_LOGO_ALLOWED_MIME_TYPES],
+              maxSizeBytes: ORGANIZATION_LOGO_MAX_SIZE_BYTES,
+            },
           }),
           ORGANIZATION_LOGO_UPLOAD_CLIENT_TIMEOUT_MS,
         );
@@ -581,10 +625,7 @@ export function CreateOrganizationWizard({
         toast.error(
           error instanceof ClientTimeoutError
             ? t("Logo.uploadError")
-            : getOrganizationLogoUploadErrorMessage(
-                error,
-                t("Logo.uploadError"),
-              ),
+            : getUserFileUploadErrorMessage(error, t("Logo.uploadError")),
         );
       } finally {
         setPendingLogoFiles([]);
@@ -648,12 +689,21 @@ export function CreateOrganizationWizard({
         onOrganizationReady(orgId);
         return false;
       }
-      void handleSelectWorkspace(orgId, {
-        shouldRedirectAgentJobsBasePath: false,
+      // The dialog stays up until the sweep covers the screen, so the old
+      // workspace never shows between it and the new one.
+      leavingRef.current = true;
+      setIsLeaving(true);
+      void sweepWorkspace(async () => {
+        onOpenChange(false);
+        const settled = whenSettled();
+        await handleSelectWorkspace(orgId, {
+          shouldRedirectAgentJobsBasePath: false,
+        });
+        await settled;
       });
-      return true;
+      return false;
     },
-    [handleSelectWorkspace, onOrganizationReady],
+    [handleSelectWorkspace, onOpenChange, onOrganizationReady, whenSettled],
   );
 
   const isBusy = isCreatingOrg || isUploadingLogo || isLeaving;
@@ -686,26 +736,8 @@ export function CreateOrganizationWizard({
           {t("description")}
         </DialogDescription>
 
-        <div className="relative flex items-center px-6 py-5 sm:px-8 sm:py-6">
-          <div className="absolute inset-x-0 top-0 flex h-[3px] gap-1">
-            {Array.from({ length: TOTAL_STEPS }).map((_, index) => (
-              <span
-                key={index}
-                className="bg-border h-full flex-1 overflow-hidden"
-              >
-                <span
-                  className={cn(
-                    "bg-primary block size-full origin-left transition-transform duration-200 ease-out motion-reduce:transition-none",
-                    index <= step ? "scale-x-100" : "scale-x-0",
-                  )}
-                />
-              </span>
-            ))}
-          </div>
-          <span className="text-muted-foreground text-2xs font-medium tracking-[0.16em] tabular-nums">
-            {String(step + 1).padStart(2, "0")} /{" "}
-            {String(TOTAL_STEPS).padStart(2, "0")}
-          </span>
+        {/* Keeps the close button's row; the step is only announced. */}
+        <div className="h-14 sm:h-16">
           <span className="sr-only" aria-live="polite">
             {step + 1} / {TOTAL_STEPS}
           </span>
@@ -726,7 +758,11 @@ export function CreateOrganizationWizard({
                   <div className="flex min-h-24 flex-none items-center justify-center">
                     <OrgInitialTile control={form.control} />
                   </div>
-                  <h2 className="mt-8 text-2xl leading-[1.15] font-semibold tracking-[-0.02em] text-balance sm:text-3xl">
+                  <h2
+                    ref={focusStepHeading}
+                    tabIndex={-1}
+                    className="outline-none mt-8 text-2xl leading-[1.15] font-semibold tracking-[-0.02em] text-balance sm:text-3xl"
+                  >
                     {t("Details.title")}
                   </h2>
                   <p className="text-muted-foreground mx-auto mt-3 max-w-[46ch] text-base leading-[1.6] text-balance">
@@ -746,7 +782,7 @@ export function CreateOrganizationWizard({
                             <FormControl
                               aria-describedby={
                                 form.formState.errors.name
-                                  ? detailsErrorId
+                                  ? `${detailsErrorId}-name`
                                   : undefined
                               }
                             >
@@ -771,7 +807,7 @@ export function CreateOrganizationWizard({
                             <FormControl
                               aria-describedby={
                                 form.formState.errors.url
-                                  ? detailsErrorId
+                                  ? `${detailsErrorId}-url`
                                   : undefined
                               }
                             >
@@ -786,20 +822,26 @@ export function CreateOrganizationWizard({
                         )}
                       />
                     </div>
-                    {/* Fixed slot so a validation message never resizes the stage */}
-                    <div className="min-h-5 text-left">
-                      {/* Plain <p>, not <FormMessage>: lives outside FormField so
-                          both fields can share one error line without growing
-                          the card. FormControl aria-invalid still comes from
-                          field state; aria-describedby points here. */}
-                      <p
-                        id={detailsErrorId}
-                        role="alert"
-                        className="text-destructive text-sm"
-                      >
-                        {form.formState.errors.name?.message ??
-                          form.formState.errors.url?.message}
-                      </p>
+                    {/* Reserved slot so the first message does not move the hint */}
+                    <div className="mt-2 flex min-h-5 flex-col gap-1 text-left">
+                      {/* Below the card, not <FormMessage> inside it, so the
+                          card keeps its shape. Each field's error is its own
+                          line, so both show at once and each field's
+                          aria-describedby names only its own error. A failed
+                          create (`root`) shares the slot, next to Continue.
+                          FormControl aria-invalid still comes from field state. */}
+                      {(["name", "url", "root"] as const).map((field) => {
+                        const message = form.formState.errors[field]?.message;
+                        return message ? (
+                          <FormErrorText
+                            key={field}
+                            id={`${detailsErrorId}-${field}`}
+                            role="alert"
+                          >
+                            {message}
+                          </FormErrorText>
+                        ) : null;
+                      })}
                     </div>
                     <p className="text-muted-foreground text-left text-sm">
                       {t("Details.urlHint")}
@@ -833,7 +875,11 @@ export function CreateOrganizationWizard({
                     )}
                   </div>
                 ) : null}
-                <h2 className="text-2xl leading-[1.15] font-semibold tracking-[-0.02em] text-balance sm:text-3xl">
+                <h2
+                  ref={focusStepHeading}
+                  tabIndex={-1}
+                  className="outline-none text-2xl leading-[1.15] font-semibold tracking-[-0.02em] text-balance sm:text-3xl"
+                >
                   {t("Logo.title")}
                 </h2>
                 <p className="text-muted-foreground mx-auto mt-3 max-w-[46ch] text-base leading-[1.6] text-balance">
@@ -940,7 +986,7 @@ export function CreateOrganizationWizard({
                     </div>
                   ) : brand.status === "failed" ? (
                     <div className="bg-muted flex size-24 items-center justify-center rounded-lg border">
-                      <Sparkles className="text-muted-foreground size-6" />
+                      <ImageOff className="text-muted-foreground size-6" />
                     </div>
                   ) : (
                     <div className="bg-muted flex size-24 items-center justify-center rounded-lg border transition-colors duration-200">
@@ -949,7 +995,11 @@ export function CreateOrganizationWizard({
                   )}
                 </div>
 
-                <h2 className="mt-8 text-2xl leading-[1.15] font-semibold tracking-[-0.02em] text-balance sm:text-3xl">
+                <h2
+                  ref={focusStepHeading}
+                  tabIndex={-1}
+                  className="outline-none mt-8 text-2xl leading-[1.15] font-semibold tracking-[-0.02em] text-balance sm:text-3xl"
+                >
                   {t("Brand.title")}
                 </h2>
 
@@ -998,17 +1048,6 @@ export function CreateOrganizationWizard({
                     <p className="text-muted-foreground mx-auto mt-4 max-w-[46ch] text-sm text-balance">
                       {t("Brand.editHint")}
                     </p>
-                    {brandResult && (
-                      <a
-                        href={brandResult.previewUrl ?? brandResult.url}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="text-foreground focus-visible:ring-ring mt-3 inline-flex items-center gap-1.5 rounded-sm text-sm font-medium underline underline-offset-4 outline-none focus-visible:ring-2"
-                      >
-                        {t("Brand.viewFull")}
-                        <ExternalLink aria-hidden className="size-3.5" />
-                      </a>
-                    )}
                   </div>
                 )}
 
@@ -1045,7 +1084,11 @@ export function CreateOrganizationWizard({
                     <Check className="text-foreground animate-in fade-in-0 size-6 duration-200" />
                   </div>
                 </div>
-                <h2 className="mt-4 text-2xl leading-[1.15] font-semibold tracking-[-0.02em] text-balance sm:text-3xl">
+                <h2
+                  ref={focusStepHeading}
+                  tabIndex={-1}
+                  className="outline-none mt-4 text-2xl leading-[1.15] font-semibold tracking-[-0.02em] text-balance sm:text-3xl"
+                >
                   {organizationName
                     ? t("Invite.title", { organization: organizationName })
                     : t("Invite.titleFallback")}
@@ -1208,7 +1251,7 @@ export function CreateOrganizationWizard({
               variant="primary"
               size="lg"
               className="h-11 px-6"
-              onClick={() => setStep((current) => current + 1)}
+              onClick={handleLogoContinue}
               disabled={isBusy}
             >
               {logoUrl ? t("Nav.next") : t("Nav.skipForNow")}
@@ -1222,7 +1265,7 @@ export function CreateOrganizationWizard({
               variant="primary"
               size="lg"
               className="h-11 px-6"
-              onClick={() => setStep((current) => current + 1)}
+              onClick={handleBrandContinue}
               disabled={isBusy}
             >
               {t("Nav.finishSetup")}

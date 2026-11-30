@@ -1,11 +1,15 @@
 import { OpenAPIHono } from "@hono/zod-openapi";
 
 import { defaultValidationHook } from "@/lib/hono";
+import { requireMainnetOnlyFeature } from "@/middleware/mainnet-only-feature";
 import {
   type AgentGrantContext,
   requireAgentGrant,
 } from "@/routes/image-studio-agent/authorize";
 
+import mountAssetHeadline from "./asset-headline.js";
+import mountBrandContext from "./brand-context-get.js";
+import mountProducts from "./products-get.js";
 import mountRecordInitialTurn from "./sessions-initial-turn-post.js";
 import mountRegisterSession from "./sessions-post.js";
 
@@ -17,6 +21,7 @@ import mountRegisterSession from "./sessions-post.js";
  * and authorization calls remain on the older unversioned surface; this router
  * exists because recording a conversation persists a row, and that is held to
  * the documented contract rather than to the shape of its neighbours.
+ * The project catalog also uses this versioned grant surface.
  *
  * Holding it to the contract means its failures too: `defaultValidationHook`
  * turns a schema failure into the documented envelope, and the grant check
@@ -32,10 +37,14 @@ const app = new OpenAPIHono<{
 
 app.use("*", async (c, next) => {
   c.set("agentGrant", await requireAgentGrant(c.req.raw));
+  requireMainnetOnlyFeature(c);
   await next();
 });
 
 mountRegisterSession(app);
 mountRecordInitialTurn(app);
+mountProducts(app);
+mountBrandContext(app);
+mountAssetHeadline(app);
 
 export default app;

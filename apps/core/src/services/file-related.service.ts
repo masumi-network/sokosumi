@@ -1,7 +1,9 @@
 import { FileExtractionState, FileMetadataState } from "@sokosumi/database";
 import { PrismaRaw } from "@sokosumi/database/client";
+import { sharedTable } from "@sokosumi/database/sql-tables";
 
 import prisma from "@/lib/db/prisma";
+import { tryUseLiveLogger } from "@/lib/evlog";
 import type { FileActor } from "@/lib/files/actor";
 import {
   buildAuthorizedResourceSql,
@@ -252,13 +254,16 @@ export async function findRelatedFiles(input: {
     const state = seed.extractionState;
     if (state !== null && !EXTRACTION_STILL_RUNNING.includes(state)) {
       if (state === FileExtractionState.INDEXED) {
-        console.info("[files] indexed document has no chunks", {
-          resourceId: seed.id,
-          contentRevision: seed.contentRevision,
-          consequence:
-            "Reported as having no readable text. Extraction reported " +
-            "success, so this is more likely an extraction fault than a " +
-            "document without text.",
+        // Reported as having no readable text. Extraction reported success,
+        // so this is more likely an extraction fault than a document
+        // without text. Read in a request: a field on its event.
+        tryUseLiveLogger()?.set({
+          relatedFiles: {
+            indexedWithoutChunks: {
+              resourceId: seed.id,
+              contentRevision: seed.contentRevision,
+            },
+          },
         });
       }
       return { items: [], state: "no-text" };
@@ -315,12 +320,12 @@ export async function findRelatedFiles(input: {
         SELECT COUNT(*) AS total
         FROM (
           SELECT 1
-          FROM file_resource fr
+          FROM ${sharedTable("file_resource")} fr
           WHERE ${authorized}
             AND EXISTS (
               SELECT 1
-              FROM file_version fv
-              JOIN file_chunk fc ON fc."versionId" = fv.id
+              FROM ${sharedTable("file_version")} fv
+              JOIN ${sharedTable("file_chunk")} fc ON fc."versionId" = fv.id
               WHERE fv."resourceId" = fr.id
             )
           LIMIT ${RELATED_DF_PROBE_CAP}
@@ -367,12 +372,12 @@ export async function findRelatedFiles(input: {
             SELECT COUNT(*)
             FROM (
               SELECT 1
-              FROM file_resource fr
+              FROM ${sharedTable("file_resource")} fr
               WHERE ${authorized}
                 AND EXISTS (
                   SELECT 1
-                  FROM file_version fv
-                  JOIN file_chunk fc ON fc."versionId" = fv.id
+                  FROM ${sharedTable("file_version")} fv
+                  JOIN ${sharedTable("file_chunk")} fc ON fc."versionId" = fv.id
                   WHERE fv."resourceId" = fr.id
                     AND fc.search_vector @@ plainto_tsquery('simple', t.word)
                 )
@@ -457,16 +462,16 @@ export async function findRelatedFiles(input: {
         -- so multiplying it back out gives a figure comparable across
         -- seeds. See RELATED_MIN_RANK.
         MAX(ts_rank(fc.search_vector, q.tsq)) * q.terms AS rank
-      FROM file_resource fr
-      JOIN file_version fv
+      FROM ${sharedTable("file_resource")} fr
+      JOIN ${sharedTable("file_version")} fv
         ON fv."resourceId" = fr.id AND fv.revision = fr."contentRevision"
-      JOIN file_chunk fc ON fc."versionId" = fv.id
+      JOIN ${sharedTable("file_chunk")} fc ON fc."versionId" = fv.id
       CROSS JOIN q
       WHERE ${authorized}
         AND q.tsq IS NOT NULL
         AND fr.id <> ${seed.id}::uuid
         AND (fr."lineageId" IS NULL OR fr."lineageId" IS DISTINCT FROM (
-          SELECT seed."lineageId" FROM file_resource seed WHERE seed.id = ${seed.id}::uuid
+          SELECT seed."lineageId" FROM ${sharedTable("file_resource")} seed WHERE seed.id = ${seed.id}::uuid
         ))
         AND fc.search_vector @@ q.tsq
       GROUP BY fr.id, q.terms

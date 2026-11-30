@@ -1,5 +1,6 @@
 import { Prisma } from "@sokosumi/database";
 import { PrismaRaw } from "@sokosumi/database/client";
+import { sharedTable } from "@sokosumi/database/sql-tables";
 import { SOCIAL_POST_TEXT_LIMITS } from "@sokosumi/utils";
 import { z } from "zod";
 import {
@@ -14,7 +15,7 @@ import {
   socialPostMetricsSchema,
   socialPostStatisticsSummarySchema,
 } from "@/schemas/social-post-statistics.schema";
-import { projectExecutorUserId } from "@/services/project-social-connections.service";
+import { connectionExecutorUserId } from "@/services/project-social-connections.service";
 import {
   getSocialPost,
   type ListSocialPostsInput,
@@ -75,7 +76,7 @@ export async function listSocialPostStatistics(
               ELSE false END
         )
       THEN statistics->'metrics' ELSE NULL END AS metrics
-      FROM social_post
+      FROM ${sharedTable("social_post")}
       WHERE "projectId" = ${input.projectId}::uuid
         AND "workspaceId" = ${input.workspaceId}::uuid
         AND status = 'PUBLISHED'
@@ -152,7 +153,10 @@ export async function refreshSocialPostStatistics(input: {
       await fetchSocialPostStatistics({
         provider: connection.provider as keyof typeof SOCIAL_POST_TEXT_LIMITS,
         connectedAccountId: connection.composioConnectedAccountId,
-        executorUserId: projectExecutorUserId(input.projectId),
+        executorUserId: connectionExecutorUserId({
+          projectId: input.projectId,
+          executorProjectId: connection.executorProjectId,
+        }),
         externalAccountId: connection.externalAccountId,
         externalId: post.publishedExternalId,
       }),

@@ -8,20 +8,14 @@ import {
   TaskVisibility,
   VendorGrantStatus,
 } from "@sokosumi/database";
-import {
-  canArchiveTaskStatus,
-  countSetAssignees,
-  getTaskCannotArchiveMessage,
-  hasAssigneeValue,
-  isAgentOnlyTaskStatus,
-  isTaskEditableStatus,
-} from "@sokosumi/utils";
+import { hasAssigneeValue, isTaskEditableStatus } from "@sokosumi/utils";
 import {
   requireTaskAssignableCoworker,
   requireTaskAssignableUser,
   requireTaskWriteAccess,
   type TaskAssigner,
 } from "@/helpers/access-control";
+import { lockCalendarScope, lockTaskRows } from "@/helpers/calendar-locks";
 import {
   badRequest,
   conflict,
@@ -29,6 +23,10 @@ import {
   notFound,
   unprocessableEntity,
 } from "@/helpers/error";
+import {
+  requireSeoTaskExecutionUnchanged,
+  seoAuditTextUnchanged,
+} from "@/helpers/seo-task-execution";
 import { isSharedSokoBot } from "@/helpers/soko-bot-kind";
 import {
   type AssignedTask,
@@ -36,6 +34,13 @@ import {
 } from "@/helpers/soko-bot-task-assign";
 import { nextAssigneeWrite } from "@/helpers/task-assignee-alias";
 import { taskCreationEvents } from "@/helpers/task-creation-events";
+import { TASK_MOVED_TO_PROJECT_COMMENT } from "@/helpers/task-reopen-instructions";
+import {
+  newSubtaskPosition,
+  requireNotSubtask,
+  requireSubtaskParent,
+  requireSubtreeCanChangeProject,
+} from "@/helpers/task-subtasks";
 import {
   buildSokoBotScopeTaskWhere,
   sokoBotSharedScopeOf,
@@ -48,6 +53,16 @@ import {
   throwGrantAccessError,
 } from "@/helpers/vendor-grants";
 import { creatorFields } from "@/helpers/work-creator";
+import { archiveTaskRecord } from "./task-domain-archive";
+import {
+  requireAssigneeForExecutableStatus,
+  requireAssigneeXor,
+  requireNoHumanAssigneeOnPrivateTask,
+  taskAssigner,
+} from "./task-domain-assignee-guards";
+import { eventActorFields } from "./task-domain-event-actor";
+
+export { requireNoHumanAssigneeOnPrivateTask };
 
 export type TaskDomainActor =
   | { kind: "user"; userId: string }
@@ -85,9 +100,16 @@ export interface CreateTaskDomainInput {
     | typeof TaskStatus.READY;
   /** Set together with QUEUED: the one time the Task moves to Ready. */
   runAt?: Date | null;
+  /** The day the Task should be done by, at 00:00 UTC. */
+  dueOn?: Date | null;
   channel?: Channel;
   /** Server-reserved effect identity, committed with this operation. */
   effectEventId?: string;
+  /**
+   * Makes the Task a sub-task of `taskId`, directly after `afterTaskId` or
+   * last. Project and visibility come from the parent.
+   */
+  parent?: { taskId: string; afterTaskId?: string | null };
 }
 
 export interface UpdateTaskDomainInput {
@@ -120,48 +142,6 @@ interface PendingGrantState {
   grantResumeStatus: GrantResumeStatus;
 }
 
-function requireAssigneeXor(
-  assigneeId: string | null | undefined,
-  assigneeSokoBotId: string | null | undefined,
-  assigneeUserId?: string | null | undefined,
-): void {
-  if (countSetAssignees(assigneeId, assigneeSokoBotId, assigneeUserId) > 1) {
-    throw unprocessableEntity(
-      "Task cannot be assigned to more than one assignee",
-    );
-  }
-}
-
-export function requireNoHumanAssigneeOnPrivateTask(
-  visibility: TaskVisibility,
-  assigneeUserId: string | null | undefined,
-): void {
-  if (
-    visibility === TaskVisibility.PRIVATE &&
-    hasAssigneeValue(assigneeUserId)
-  ) {
-    throw badRequest("Private Tasks cannot be assigned to a human teammate");
-  }
-}
-
-function requireAssigneeForExecutableStatus(
-  status: TaskStatus,
-  assigneeId: string | null | undefined,
-  assigneeSokoBotId?: string | null,
-  assigneeUserId?: string | null | undefined,
-): void {
-  requireAssigneeXor(assigneeId, assigneeSokoBotId, assigneeUserId);
-  if (
-    isAgentOnlyTaskStatus(status) &&
-    !hasAssigneeValue(assigneeId) &&
-    !hasAssigneeValue(assigneeSokoBotId)
-  ) {
-    throw unprocessableEntity(
-      "An agent (Coworker or Soko Bot) assignee is required for this status",
-    );
-  }
-}
-
 const SOKO_BOT_UPDATE_STATUSES = [TaskStatus.DRAFT, TaskStatus.READY] as const;
 const SOKO_BOT_ASSIGN_STATUSES = SOKO_BOT_UPDATE_STATUSES;
 
@@ -177,18 +157,6 @@ async function requireProjectInWorkspace(
     select: { id: true },
   });
   if (!project) throw notFound("Project not found");
-}
-
-/** Only a user or a Soko Bot acting for itself carries tasking authority. */
-function taskAssigner(actor: TaskDomainActor): TaskAssigner {
-  switch (actor.kind) {
-    case "user":
-      return { kind: "user", userId: actor.userId };
-    case "soko_bot":
-      return { kind: "soko_bot", sokoBotId: actor.sokoBotId };
-    case "coworker":
-      return { kind: "other" };
-  }
 }
 
 export async function requireTaskReferences(
@@ -232,29 +200,6 @@ export async function requireTaskReferences(
       input.workspaceId,
       tx,
     );
-  }
-}
-
-function eventActorFields(actor: TaskDomainActor) {
-  switch (actor.kind) {
-    case "user":
-      return {
-        userId: actor.userId,
-        coworkerId: null,
-        sokoBotId: null,
-      };
-    case "coworker":
-      return {
-        userId: null,
-        coworkerId: actor.coworkerId,
-        sokoBotId: null,
-      };
-    case "soko_bot":
-      return {
-        userId: null,
-        coworkerId: null,
-        sokoBotId: actor.sokoBotId,
-      };
   }
 }
 
@@ -317,10 +262,28 @@ export async function createTaskForActor(
   );
   if (input.ownerId === null && !(await isSharedSokoBotActor(input.actor, tx)))
     throw badRequest("Only a shared Soko Bot makes a Task without an Owner");
-  const visibility =
-    input.visibility === "PRIVATE" &&
-    input.organizationId != null &&
-    !(await isSharedSokoBotActor(input.actor, tx))
+  const parent = input.parent
+    ? await requireSubtaskParent(tx, {
+        parentTaskId: input.parent.taskId,
+        workspaceId: input.workspaceId,
+        ownerId: input.ownerId,
+      })
+    : null;
+  if (parent) {
+    if (input.projectId !== undefined && input.projectId !== parent.projectId)
+      throw unprocessableEntity("A sub-task stays in its parent's project");
+    if (
+      input.visibility !== undefined &&
+      input.visibility !== parent.visibility
+    )
+      throw unprocessableEntity("A sub-task has its parent's visibility");
+  }
+  const projectId = parent ? parent.projectId : (input.projectId ?? null);
+  const visibility = parent
+    ? parent.visibility
+    : input.visibility === "PRIVATE" &&
+        input.organizationId != null &&
+        !(await isSharedSokoBotActor(input.actor, tx))
       ? TaskVisibility.PRIVATE
       : TaskVisibility.PUBLIC;
 
@@ -333,7 +296,8 @@ export async function createTaskForActor(
   await requireTaskReferences(
     {
       ...input,
-      assignedTask: { visibility, projectId: input.projectId ?? null },
+      projectId,
+      assignedTask: { visibility, projectId },
     },
     tx,
   );
@@ -368,7 +332,17 @@ export async function createTaskForActor(
       ownerId: input.ownerId,
       organizationId: input.organizationId,
       workspaceId: input.workspaceId,
-      projectId: input.projectId ?? null,
+      projectId,
+      ...(parent
+        ? {
+            parentTaskId: parent.id,
+            position: await newSubtaskPosition(
+              tx,
+              parent.id,
+              input.parent?.afterTaskId,
+            ),
+          }
+        : {}),
       name: input.name,
       description,
       assigneeId: assigneeId ?? null,
@@ -377,10 +351,11 @@ export async function createTaskForActor(
       ...creatorFields(input.actor),
       status,
       visibility,
-      priority: input.priority,
+      ...(input.priority !== undefined ? { priority: input.priority } : {}),
       grantResumeStatus: pendingGrant?.grantResumeStatus ?? null,
       pendingVendorGrantId: pendingGrant?.pendingVendorGrantId ?? null,
       runAt: input.runAt ?? null,
+      dueOn: input.dueOn ?? null,
       events: {
         create: taskCreationEvents({
           status,
@@ -503,55 +478,25 @@ async function requireMutableTask(
   return task;
 }
 
-/** Shared archive mutation after the caller has established archive access. */
-export async function archiveTaskRecord(
+/**
+ * Locks a Project change in the order a sub-task create, PATCH and move take:
+ * the Workspace, both Projects, then the Task before its sub-tasks, top-down
+ * as an archive locks them. The update renumbers in the new Project and keys
+ * the old one, so a Task lock taken first deadlocks with a sub-task create.
+ */
+async function lockProjectChange(
   tx: Prisma.TransactionClient,
-  task: Task,
-  options: {
-    expectedUpdatedAt?: Date;
-    actor?: TaskDomainActor;
-    effectEventId?: string;
-  } = {},
+  task: Pick<Task, "id" | "workspaceId" | "projectId">,
+  projectId: string | null | undefined,
 ): Promise<void> {
-  if (!canArchiveTaskStatus(task.status))
-    throw unprocessableEntity(getTaskCannotArchiveMessage(task.status));
-  // A generated Task is independent of its recurring parent (ADR 0041).
-  // The bot must not cancel a future one-off run as a side effect of archive.
   if (
-    options.actor?.kind === "soko_bot" &&
-    task.runAt &&
-    task.runAt > new Date()
-  ) {
-    throw unprocessableEntity(
-      "Remove the future Run at before archiving this Task",
-    );
-  }
-  if (
-    options.expectedUpdatedAt &&
-    task.updatedAt.getTime() !== options.expectedUpdatedAt.getTime()
+    !(await lockCalendarScope(tx, task.workspaceId, [
+      task.projectId,
+      projectId,
+    ])) ||
+    !(await lockTaskRows(tx, [task.id]))
   )
     throw conflict("Task changed; read it again");
-  const result = await tx.task.updateMany({
-    where: {
-      id: task.id,
-      archivedAt: null,
-      status: task.status,
-      updatedAt: task.updatedAt,
-    },
-    data: { archivedAt: new Date() },
-  });
-  if (result.count !== 1)
-    throw conflict("Task was modified concurrently; retry archive");
-  if (options.effectEventId && options.actor) {
-    await tx.taskEvent.create({
-      data: {
-        id: options.effectEventId,
-        taskId: task.id,
-        comment: "Task archived",
-        ...eventActorFields(options.actor),
-      },
-    });
-  }
 }
 
 /**
@@ -569,9 +514,10 @@ export async function updateTaskForActor(
       );
     }
   }
+  const { projectId, status } = input;
   const projectMoveOnly =
     input.actor.kind === "soko_bot" &&
-    input.projectId !== undefined &&
+    projectId !== undefined &&
     input.name === undefined &&
     input.description === undefined &&
     input.status === undefined &&
@@ -589,25 +535,33 @@ export async function updateTaskForActor(
   }
   if (projectMoveOnly && !input.archive) {
     const task = await findActorTask(input, tx);
+    await requireSeoTaskExecutionUnchanged(tx, task, { projectId });
     if (
       input.expectedUpdatedAt &&
       task.updatedAt.getTime() !== input.expectedUpdatedAt.getTime()
     )
       throw conflict("Task changed; read it again");
-    await requireProjectInWorkspace(input.projectId, task.workspaceId, tx);
+    await requireProjectInWorkspace(projectId, task.workspaceId, tx);
+    if (projectId !== task.projectId) {
+      requireNotSubtask(task);
+      await lockProjectChange(tx, task, projectId);
+      await requireSubtreeCanChangeProject(tx, task.id);
+    }
     return tx.task.update({
       where: { id: task.id, updatedAt: task.updatedAt },
       data: {
-        projectId: input.projectId,
-        events: input.effectEventId
+        projectId,
+        ...(input.effectEventId
           ? {
-              create: {
-                id: input.effectEventId,
-                comment: "Task moved to a project",
-                ...eventActorFields(input.actor),
+              events: {
+                create: {
+                  id: input.effectEventId,
+                  comment: TASK_MOVED_TO_PROJECT_COMMENT,
+                  ...eventActorFields(input.actor),
+                },
               },
             }
-          : undefined,
+          : {}),
       },
     });
   }
@@ -624,6 +578,10 @@ export async function updateTaskForActor(
   }
 
   const task = await requireMutableTask(input, tx);
+  // Readers see a full audit's description without its request line; a write of that text keeps it.
+  const description = seoAuditTextUnchanged(task.description, input.description)
+    ? undefined
+    : input.description;
   if (
     input.expectedUpdatedAt &&
     task.updatedAt.getTime() !== input.expectedUpdatedAt.getTime()
@@ -686,6 +644,18 @@ export async function updateTaskForActor(
     input.actor.kind === "soko_bot"
       ? sokoBotEditableStatuses(input.intent)
       : [TaskStatus.DRAFT, TaskStatus.QUEUED, TaskStatus.READY];
+  await requireSeoTaskExecutionUnchanged(tx, task, {
+    description,
+    projectId: input.projectId,
+    ...(assigneeWrite ?? {}),
+  });
+  if (input.projectId !== undefined && input.projectId !== task.projectId) {
+    // A sub-task keeps its parent's Project; the trigger would refuse it as a 500.
+    requireNotSubtask(task);
+    await lockProjectChange(tx, task, input.projectId);
+    await requireSubtreeCanChangeProject(tx, task.id);
+  }
+  const changedStatus = status !== undefined && status !== task.status;
   return tx.task.update({
     where: {
       id: task.id,
@@ -694,30 +664,27 @@ export async function updateTaskForActor(
       ...(input.workspaceId ? { workspaceId: input.workspaceId } : {}),
     },
     data: {
-      name: input.name,
-      description: input.description,
-      projectId: input.projectId,
+      ...(input.name !== undefined ? { name: input.name } : {}),
+      ...(description !== undefined ? { description } : {}),
+      ...(input.projectId !== undefined ? { projectId: input.projectId } : {}),
       ...(assigneeWrite ?? {}),
-      status: input.status,
+      ...(status !== undefined ? { status } : {}),
       // Record a status event only for a real transition; a Soko Bot
       // re-assignment that keeps DRAFT must not spam the task timeline.
-      events:
-        input.effectEventId ||
-        (input.status !== undefined && input.status !== task.status)
-          ? {
+      ...(input.effectEventId || changedStatus
+        ? {
+            events: {
               create: {
-                id: input.effectEventId,
-                status: input.status !== task.status ? input.status : undefined,
-                comment:
-                  input.effectEventId &&
-                  (input.status === undefined || input.status === task.status)
-                    ? "Task updated"
-                    : undefined,
+                ...(input.effectEventId !== undefined
+                  ? { id: input.effectEventId }
+                  : {}),
+                ...(changedStatus ? { status } : { comment: "Task updated" }),
                 channel: input.channel ?? Channel.SOKOSUMI,
                 ...eventActorFields(input.actor),
               },
-            }
-          : undefined,
+            },
+          }
+        : {}),
     },
   });
 }

@@ -1,18 +1,26 @@
 import * as Sentry from "@sentry/node";
 import type { Prisma } from "@sokosumi/database";
+import { sharedTable } from "@sokosumi/database/sql-tables";
 import { buildChatMessagePreview, readChatMentionKeys } from "@sokosumi/utils";
 import { generateText } from "ai";
 import { z } from "zod";
 import { loadDirectRoomNamesByReader } from "@/helpers/chat-direct-room-names";
 import {
+  AiGatewayBudgetError,
+  rethrowAiGatewayFailure,
+} from "@/lib/ai-gateway-budget";
+import {
   CHAT_CATCH_UP_BUCKETS,
   type ChatCatchUpBucket,
   chatCatchUpBucket,
+  type StoredChatSignal,
   sqlChatSignalHasTag,
   storedChatSignalTags,
 } from "@/lib/chat-signals/derive";
+import { sokoBotFace } from "@/lib/cuso-face";
 import prisma from "@/lib/db/prisma";
 import { createCoreLogger } from "@/lib/evlog";
+import { readBackgroundMessageContent } from "@/lib/soko-bot/background-failure";
 import { gatewayCostUsd } from "@/lib/soko-bot/gateway-cost";
 import { sokoBotModelRequest } from "@/lib/soko-bot/model-policy";
 import {
@@ -117,6 +125,7 @@ const defaultDeps: ChatSummaryDeps = {
     });
     const result = await generateText({
       ...request,
+      telemetry: { functionId: "chat-catch-up" },
       providerOptions: {
         ...request.providerOptions,
         google: { thinkingConfig: { thinkingLevel: "low" } },
@@ -125,7 +134,7 @@ const defaultDeps: ChatSummaryDeps = {
       prompt,
       maxOutputTokens: MAX_OUTPUT_TOKENS,
       abortSignal: AbortSignal.timeout(TIMEOUT_MS),
-    });
+    }).catch(rethrowAiGatewayFailure);
     return {
       text: result.text,
       costUsd: gatewayCostUsd(result.providerMetadata),
@@ -244,11 +253,15 @@ const messageSelect = {
   roomId: true,
   parentMessageId: true,
   senderUserId: true,
+  senderSokoBotId: true,
   content: true,
+  metadata: true,
   createdAt: true,
   senderUser: { select: { name: true, image: true } },
   senderCoworker: { select: { name: true, image: true } },
-  senderSokoBot: { select: { name: true, avatarImageUrl: true } },
+  senderSokoBot: {
+    select: { name: true, avatarImageUrl: true, versionId: true },
+  },
   signal: { select: chatSignalSelect },
 } as const satisfies Prisma.ChatRoomMessageSelect;
 
@@ -260,21 +273,24 @@ type SummaryMessage = Prisma.ChatRoomMessageGetPayload<{
 async function unreadTaggedMessages(
   roomIds: readonly string[],
   userId: string,
+  since: Date = new Date(0),
 ): Promise<SummaryMessage[]> {
   if (roomIds.length === 0) return [];
   const user = `$${roomIds.length + 1}`;
+  const after = `$${roomIds.length + 2}`;
   const rows = await prisma.$queryRawUnsafe<Array<{ id: string }>>(
     `SELECT m.id
-    FROM "chat_message_signal" s
-    INNER JOIN "chat_room_message" m ON m.id = s."messageId"
-    LEFT JOIN "chat_room_read_state" room_read
+    FROM ${sharedTable("chat_message_signal").sql} s
+    INNER JOIN ${sharedTable("chat_room_message").sql} m ON m.id = s."messageId"
+    LEFT JOIN ${sharedTable("chat_room_read_state").sql} room_read
       ON room_read."roomId" = m."roomId" AND room_read."userId" = ${user}
-    LEFT JOIN "chat_room_thread_read_state" thread_read
+    LEFT JOIN ${sharedTable("chat_room_thread_read_state").sql} thread_read
       ON thread_read."parentMessageId" = m."parentMessageId" AND thread_read."userId" = ${user}
     WHERE s."roomId" IN (${roomIds.map((_, i) => `$${i + 1}::uuid`).join(", ")})
       AND s.state = 'tagged'
       AND s."loopClosedAt" IS NULL
       AND m."deletedAt" IS NULL
+      AND m."createdAt" >= ${after}
       AND (m."senderUserId" IS NULL OR m."senderUserId" <> ${user})
       AND NOT ${sqlChatSignalHasTag("s", "chitChat")}
       AND (
@@ -287,6 +303,7 @@ async function unreadTaggedMessages(
     LIMIT ${MAX_MESSAGES}`,
     ...roomIds,
     userId,
+    since,
   );
   const messages = await prisma.chatRoomMessage.findMany({
     where: { id: { in: rows.map((row) => row.id) } },
@@ -311,7 +328,11 @@ async function mentionNames(
 interface MessageSender {
   senderUser: { name: string; image: string | null } | null;
   senderCoworker: { name: string; image: string | null } | null;
-  senderSokoBot: { name: string | null; avatarImageUrl: string | null } | null;
+  senderSokoBot: {
+    name: string | null;
+    avatarImageUrl: string | null;
+    versionId: string | null;
+  } | null;
 }
 
 /** Who wrote it: a person, a Coworker or a Soko Bot, with their picture. */
@@ -331,9 +352,10 @@ function messageSender(message: MessageSender): {
       senderImageUrl: message.senderCoworker.image,
     };
   }
+  const bot = message.senderSokoBot;
   return {
-    senderName: message.senderSokoBot?.name ?? "Someone",
-    senderImageUrl: message.senderSokoBot?.avatarImageUrl ?? null,
+    senderName: bot?.name ?? "Someone",
+    senderImageUrl: bot ? sokoBotFace(bot).avatarImageUrl : null,
   };
 }
 
@@ -343,6 +365,8 @@ function toItem(
     roomId: string;
     parentMessageId: string | null;
     content: string;
+    metadata: unknown;
+    senderSokoBotId: string | null;
     createdAt: Date;
   } & MessageSender,
   room: Room,
@@ -357,7 +381,10 @@ function toItem(
     roomKind: room.kind,
     parentMessageId: message.parentMessageId,
     ...messageSender(message),
-    excerpt: buildChatMessagePreview(message.content, names),
+    excerpt: buildChatMessagePreview(
+      readBackgroundMessageContent(message),
+      names,
+    ),
     bucket,
     createdAt: message.createdAt,
     dueAt,
@@ -375,6 +402,8 @@ async function withReplyContext(
 ): Promise<ChatCatchUpItem[]> {
   const select = {
     content: true,
+    metadata: true,
+    senderSokoBotId: true,
     senderUser: { select: { name: true } },
   } as const;
   return Promise.all(
@@ -399,12 +428,13 @@ async function withReplyContext(
             })
           : null);
       if (!earlier) return item;
-      const names = await mentionNames([earlier.content]);
+      const content = readBackgroundMessageContent(earlier);
+      const names = await mentionNames([content]);
       return {
         ...item,
         inReplyTo: {
           senderName: earlier.senderUser?.name ?? "Someone",
-          excerpt: buildChatMessagePreview(earlier.content, names),
+          excerpt: buildChatMessagePreview(content, names),
         },
       };
     }),
@@ -488,7 +518,10 @@ export function buildChatCatchUpTopics(
     topics.push(
       topic([entry], {
         title: messageSender(entry.message).senderName,
-        summary: buildChatMessagePreview(entry.message.content, names),
+        summary: buildChatMessagePreview(
+          readBackgroundMessageContent(entry.message),
+          names,
+        ),
         status,
       }),
     );
@@ -534,11 +567,11 @@ async function unreadMentions(
   const user = `$${roomIds.length + 1}`;
   const rows = await prisma.$queryRawUnsafe<Array<{ id: string }>>(
     `SELECT DISTINCT ON (m."roomId") m.id
-    FROM "chat_room_user_mention" um
-    INNER JOIN "chat_room_message" m ON m.id = um."messageId"
-    LEFT JOIN "chat_room_read_state" room_read
+    FROM ${sharedTable("chat_room_user_mention").sql} um
+    INNER JOIN ${sharedTable("chat_room_message").sql} m ON m.id = um."messageId"
+    LEFT JOIN ${sharedTable("chat_room_read_state").sql} room_read
       ON room_read."roomId" = m."roomId" AND room_read."userId" = ${user}
-    LEFT JOIN "chat_room_thread_read_state" thread_read
+    LEFT JOIN ${sharedTable("chat_room_thread_read_state").sql} thread_read
       ON thread_read."parentMessageId" = m."parentMessageId" AND thread_read."userId" = ${user}
     WHERE um."userId" = ${user}
       AND m."roomId" IN (${roomIds.map((_, i) => `$${i + 1}::uuid`).join(", ")})
@@ -917,7 +950,10 @@ async function writtenSummary(input: {
       key,
       bucket,
       author: messageSender(message).senderName,
-      text: readableChatSignalText(message.content, input.names),
+      text: readableChatSignalText(
+        readBackgroundMessageContent(message),
+        input.names,
+      ),
     });
     groups.set(room.id, group);
   }
@@ -962,14 +998,102 @@ async function writtenSummary(input: {
     log.set({
       chatSummary: {
         outcome: "failed",
-        reason: error instanceof Error ? error.name : "unknown",
+        reason:
+          error instanceof AiGatewayBudgetError
+            ? error.code
+            : error instanceof Error
+              ? error.name
+              : "unknown",
       },
     });
-    Sentry.captureException(error, {
-      tags: { context: "chat_catch_up_summary" },
-    });
+    if (!(error instanceof AiGatewayBudgetError))
+      Sentry.captureException(error, {
+        tags: { context: "chat_catch_up_summary" },
+      });
     return null;
   } finally {
     log.emit();
   }
+}
+
+/**
+ * What Home lists from chat: a message is worth a row when it asks something
+ * of the reader or changes their work. Questions to others, news and small
+ * talk wait for Catch up.
+ */
+const HOME_BUCKETS: ReadonlySet<ChatCatchUpBucket> = new Set([
+  "needsYou",
+  "escalation",
+  "urgent",
+  "blocker",
+  "bug",
+  "decisionMade",
+  "announcement",
+  "needsDecision",
+  "workRequest",
+  "review",
+]);
+
+/**
+ * Of unread messages from others, newest first: the newest per room since
+ * `since` whose bucket Home lists, at most `limit`.
+ */
+export function pickImportantChatMessages<
+  T extends {
+    roomId: string;
+    createdAt: Date;
+    signal: StoredChatSignal | null;
+  },
+>(
+  messages: readonly T[],
+  viewerId: string,
+  since: Date,
+  limit: number,
+): { message: T; bucket: ChatCatchUpBucket }[] {
+  const picked: { message: T; bucket: ChatCatchUpBucket }[] = [];
+  for (const message of messages) {
+    if (picked.length === limit) break;
+    if (message.createdAt < since || !message.signal) continue;
+    if (picked.some((entry) => entry.message.roomId === message.roomId))
+      continue;
+    const bucket = chatCatchUpBucket(
+      storedChatSignalTags(message.signal),
+      message.signal.addressedUserIds,
+      viewerId,
+    );
+    if (bucket && HOME_BUCKETS.has(bucket)) picked.push({ message, bucket });
+  }
+  return picked;
+}
+
+/**
+ * The reader's important unread chat messages since `since`, newest first:
+ * one per room, from someone else, that Jev tagged as asking something of
+ * them or changing their work.
+ */
+export async function listImportantChatItems(input: {
+  userId: string;
+  organizationId: string | null;
+  since: Date;
+  limit: number;
+}): Promise<ChatCatchUpItem[]> {
+  const rooms = await summaryRooms(input.userId, input.organizationId, null);
+  const roomById = new Map(rooms.map((room) => [room.id, room]));
+  const picked = pickImportantChatMessages(
+    await unreadTaggedMessages(
+      rooms.map((room) => room.id),
+      input.userId,
+      input.since,
+    ),
+    input.userId,
+    input.since,
+    input.limit,
+  );
+  const names = await mentionNames(
+    picked.map(({ message }) => message.content),
+  );
+  return picked.flatMap(({ message, bucket }) => {
+    const room = roomById.get(message.roomId);
+    return room ? [toItem(message, room, bucket, names)] : [];
+  });
 }

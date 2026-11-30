@@ -4,10 +4,13 @@ import type {
   SokoBotIntegrationCatalogEntry,
   SokoBotIntegrations,
 } from "@sokosumi/core-client";
-import { keepPreviousData, useQuery } from "@tanstack/react-query";
-import { ChevronDown, Search } from "lucide-react";
-import { useFormatter, useTranslations } from "next-intl";
-import { useEffect, useRef, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { ChevronDown, Loader2 } from "lucide-react";
+import { useFormatter, useNow, useTranslations } from "next-intl";
+import { useContext, useRef, useState } from "react";
+import { LoadErrorState } from "@/components/common/load-error-state";
+import { PageListSearchContext } from "@/components/page-list-search";
+import { PageSearchField } from "@/components/page-search-field";
 import { SOKO_BOT_PROVIDER_LOGOS } from "@/components/soko-bot/provider-logos";
 import { Button } from "@/components/ui/button";
 import {
@@ -20,7 +23,10 @@ import {
   HOLDER_CLASS,
   HOLDER_ITEM_CLASS,
 } from "@/components/ui/holder-surface";
-import { Input } from "@/components/ui/input";
+import { Skeleton } from "@/components/ui/skeleton";
+import { useScrollIntoViewWhen } from "@/hooks/effects/use-scroll-into-view-when";
+import { useTimeout } from "@/hooks/effects/use-timeout";
+import { useToolConnectorsLinkedQuerySeed } from "@/hooks/effects/use-tool-connectors-linked-query-seed";
 import { searchSokoBotIntegrationCatalogAction } from "@/lib/actions/soko-bot/action";
 import { cn } from "@/lib/utils";
 import {
@@ -35,6 +41,8 @@ const POPULAR_SHOWN = 6;
 /** A phone stacks one per row, so it shows fewer. */
 const POPULAR_SHOWN_ON_PHONE = 3;
 const SEARCH_DELAY_MS = 250;
+/** `searchSokoBotIntegrationCatalogAction` refuses a longer search. */
+const SEARCH_MAX_LENGTH = 100;
 
 interface Connector {
   provider: string;
@@ -45,51 +53,96 @@ interface Connector {
   hiddenOnPhone: boolean;
 }
 
-/** Composio's apps for a search; the empty search is the most used ones. */
-function useCatalog(query: string) {
-  const [debounced, setDebounced] = useState(query);
-  useEffect(() => {
-    const timer = setTimeout(() => setDebounced(query), SEARCH_DELAY_MS);
-    return () => clearTimeout(timer);
-  }, [query]);
-  return useQuery({
-    queryKey: ["soko-bot-integration-catalog", debounced.trim()],
+/**
+ * Composio's apps for a search; the empty search is the most used ones. Each
+ * search keeps its own answer, so a slow one never lands on a newer search.
+ * `phase` is about what is typed now: an older or stale answer never stands
+ * in for it, and a failed search stays failed while Try again runs.
+ */
+function useCatalog(query: string, enabled: boolean) {
+  const trimmed = query.trim();
+  const [debounced, setDebounced] = useState(trimmed);
+  if (trimmed === "" && debounced !== "") {
+    setDebounced("");
+  }
+  const activeQuery = trimmed === "" ? "" : debounced;
+  useTimeout(
+    () => setDebounced(trimmed),
+    trimmed === "" || trimmed === debounced ? null : SEARCH_DELAY_MS,
+    trimmed,
+  );
+  const catalog = useQuery({
+    queryKey: ["soko-bot-integration-catalog", activeQuery],
     queryFn: async (): Promise<SokoBotIntegrationCatalogEntry[]> => {
       const result = await searchSokoBotIntegrationCatalogAction({
-        query: debounced.trim(),
+        query: activeQuery,
       });
-      return result.ok ? result.value : [];
+      // A failed search is not an empty one; Try again is the retry.
+      if (!result.ok) throw new Error("Catalog search failed");
+      return result.value;
     },
-    placeholderData: keepPreviousData,
+    enabled,
+    retry: false,
+    refetchOnWindowFocus: false,
     staleTime: 5 * 60_000,
   });
+  // Running or paused offline: either way no answer is in yet.
+  const inFlight = catalog.fetchStatus !== "idle";
+  // A retry with no answer yet puts the query back to pending; its last
+  // outcome is still the failure.
+  const failed =
+    catalog.isError ||
+    (inFlight && catalog.errorUpdatedAt > catalog.dataUpdatedAt);
+  const phase: "searching" | "failed" | "done" =
+    trimmed !== activeQuery
+      ? "searching"
+      : failed
+        ? "failed"
+        : inFlight
+          ? "searching"
+          : "done";
+  return { ...catalog, inFlight, phase };
 }
 
 /**
  * The apps the assistant can use, each with its connection state and one
  * action: Connect, Reconnect, or Manage once it works. The search reaches
  * every app Composio connects in one click; `focusProvider` (from a bot's
- * connect link) opens with that app searched and marked.
+ * connect link) opens with that app searched and marked. `readOnly` (Cuso,
+ * ADR 0066) lists only the bot's own apps, with no search or action.
  */
 export function ToolConnectors({
   integrations,
   focusProvider = null,
+  readOnly = false,
 }: {
   integrations: SokoBotIntegrations;
   focusProvider?: string | null;
+  readOnly?: boolean;
 }) {
   const t = useTranslations("App.SokoBot.Integrations");
   const format = useFormatter();
+  const now = useNow({ updateInterval: 60_000 });
   const { busy, connect, disconnect } = useIntegrationActions();
-  const [query, setQuery] = useState(focusProvider ?? "");
-  const catalog = useCatalog(query);
+  // A connect link's search obeys the same limit as a typed one.
+  const linkedQuery = (focusProvider ?? "").slice(0, SEARCH_MAX_LENGTH);
+  const [localQuery, setLocalQuery] = useState(linkedQuery);
+  const pageSearch = useContext(PageListSearchContext);
+  const query = (pageSearch?.query ?? localQuery).slice(0, SEARCH_MAX_LENGTH);
+  useToolConnectorsLinkedQuerySeed(
+    linkedQuery,
+    readOnly,
+    integrations.configured,
+  );
+  const catalog = useCatalog(query, !readOnly);
   const focused = useRef<HTMLLIElement>(null);
-  const searching = query.trim().length > 0;
+  // A connect link never searches on a read-only bot.
+  const searching = !readOnly && query.trim().length > 0;
 
-  useEffect(() => {
-    if (focusProvider && catalog.data)
-      focused.current?.scrollIntoView({ block: "center" });
-  }, [focusProvider, catalog.data]);
+  useScrollIntoViewWhen(focused, catalog.data ? focusProvider : false, {
+    block: "center",
+    resetKey: catalog.data,
+  });
 
   if (!integrations.configured) {
     return <p className="text-muted-foreground text-sm">{t("unavailable")}</p>;
@@ -111,7 +164,7 @@ export function ToolConnectors({
       name: integration?.name ?? entry.name,
       logoUrl: integration?.logoUrl ?? entry.logoUrl,
       caption: integration
-        ? describeIntegration(integration, t, format)
+        ? describeIntegration(integration, t, format, now)
         : (entry.description ?? t("kindsGeneric")),
       integration,
       hiddenOnPhone: !searching && index >= POPULAR_SHOWN_ON_PHONE,
@@ -124,7 +177,7 @@ export function ToolConnectors({
           provider: integration.provider,
           name: integration.name,
           logoUrl: integration.logoUrl,
-          caption: describeIntegration(integration, t, format),
+          caption: describeIntegration(integration, t, format, now),
           integration,
           hiddenOnPhone: false,
         })),
@@ -136,22 +189,16 @@ export function ToolConnectors({
 
   return (
     <div className="space-y-3">
-      <div className="relative">
-        <Search
-          aria-hidden
-          className="text-muted-foreground pointer-events-none absolute start-3 top-1/2 size-4 -translate-y-1/2"
-        />
-        <Input
-          type="search"
-          value={query}
-          onChange={(event) => setQuery(event.target.value)}
+      {!pageSearch && !readOnly && (
+        <PageSearchField
+          maxLength={SEARCH_MAX_LENGTH}
+          value={localQuery}
+          onValueChange={setLocalQuery}
           placeholder={t("searchPlaceholder")}
-          aria-label={t("searchPlaceholder")}
-          className="ps-9"
         />
-      </div>
-      {searching && catalog.data?.length === 0 && !catalog.isFetching ? (
-        <p className="text-muted-foreground px-1 text-sm">{t("noResults")}</p>
+      )}
+      {searching && (catalog.phase !== "done" || !catalog.data?.length) ? (
+        <SearchOutcome query={query.trim()} catalog={catalog} />
       ) : (
         <ul
           className={cn(
@@ -190,17 +237,103 @@ export function ToolConnectors({
                     {connector.caption}
                   </p>
                 </div>
-                <ConnectorAction
-                  connector={connector}
-                  busy={busy === connector.provider}
-                  onConnect={() => connect(connector.provider)}
-                  onDisconnect={() => disconnect(connector.provider)}
-                />
+                {readOnly ? null : (
+                  <ConnectorAction
+                    connector={connector}
+                    busy={busy === connector.provider}
+                    onConnect={() => connect(connector.provider)}
+                    onDisconnect={() => disconnect(connector.provider)}
+                  />
+                )}
               </li>
             );
           })}
         </ul>
       )}
+    </div>
+  );
+}
+
+/** A search with no apps to list: still running, failed, or found none. */
+function SearchOutcome({
+  query,
+  catalog,
+}: {
+  query: string;
+  catalog: ReturnType<typeof useCatalog>;
+}) {
+  const t = useTranslations("App.SokoBot.Integrations");
+  if (catalog.phase === "searching") return <SearchPlaceholder query={query} />;
+  if (catalog.phase === "failed")
+    return (
+      <LoadErrorState
+        data-testid="app-search-error"
+        description={t("searchFailedHelp")}
+        retrying={catalog.inFlight}
+        retryLabel={t("tryAgain")}
+        title={t("searchFailed")}
+        variant="banner"
+        // Try again stays mounted and busy while it runs, and through another
+        // failure. Results replace it without moving focus on purpose: the
+        // browser drops focus to the page and the next Tab continues from
+        // where the button was, which never pulls a user who moved on back.
+        onRetry={() => void catalog.refetch()}
+      />
+    );
+  return (
+    <p className="text-muted-foreground px-1 text-sm" role="status">
+      {t("noResults")}
+    </p>
+  );
+}
+
+/** The search for `query` is running: cards the size of the answer's. */
+function SearchPlaceholder({ query }: { query: string }) {
+  const t = useTranslations("App.SokoBot.Integrations");
+  return (
+    <div className="space-y-3">
+      <p
+        className="text-muted-foreground flex items-center gap-2 px-1 text-sm"
+        role="status"
+      >
+        <Loader2
+          aria-hidden
+          className="size-4 animate-spin motion-reduce:animate-none"
+        />
+        <span className="min-w-0 truncate">{t("searching", { query })}</span>
+      </p>
+      <ul
+        aria-hidden
+        className={cn(HOLDER_CLASS, "grid gap-2 sm:grid-cols-2 xl:grid-cols-3")}
+      >
+        {Array.from({ length: POPULAR_SHOWN }, (_, index) => (
+          <li
+            key={index}
+            data-testid="connector-placeholder"
+            className={cn(
+              HOLDER_ITEM_CLASS,
+              "flex items-center gap-3 p-3",
+              index >= POPULAR_SHOWN_ON_PHONE && "max-sm:hidden",
+            )}
+          >
+            <Skeleton className="size-9 shrink-0" />
+            {/* A real card's line boxes: name (text-sm) over a two-line
+                caption (text-xs), then its Connect button. */}
+            <div className="min-w-0 flex-1">
+              <div className="flex h-5 items-center">
+                <Skeleton className="h-3.5 w-24" />
+              </div>
+              <div className="flex h-4 items-center">
+                <Skeleton className="h-3 w-full max-w-40" />
+              </div>
+              <div className="flex h-4 items-center">
+                <Skeleton className="h-3 w-3/4 max-w-28" />
+              </div>
+            </div>
+            <Skeleton className="h-8 w-20 shrink-0" />
+          </li>
+        ))}
+      </ul>
     </div>
   );
 }

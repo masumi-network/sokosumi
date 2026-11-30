@@ -3,6 +3,7 @@ import {
   Prisma,
 } from "../generated/prisma/client.js";
 import { memberRepository } from "../repositories/member.repository.js";
+import type { SharedDb } from "../types/shared-db.js";
 import { resolveOrganizationBillingPlan } from "./organization-billing-plan.js";
 
 export interface PersonalCreditBucketScopeContext {
@@ -23,6 +24,15 @@ export interface OrganizationCreditBucketScopeContext {
   poolAccess: OrganizationCreditPoolAccess;
 }
 
+/**
+ * The Project a charge or balance read is for. Without one, Organization scope
+ * sees only buckets with no Project; with one, it also sees that Project's
+ * credits (ADR 0067). Personal scope ignores it.
+ */
+export interface CreditBucketProjectOption {
+  projectId?: string | null;
+}
+
 export type CreditBucketScopeContext =
   | PersonalCreditBucketScopeContext
   | OrganizationCreditBucketScopeContext;
@@ -30,7 +40,7 @@ export type CreditBucketScopeContext =
 export async function resolveCreditBucketScopeContext(
   userId: string | null,
   organizationId: string | null,
-  tx: Prisma.TransactionClient,
+  tx: SharedDb,
   now: Date = new Date(),
 ): Promise<CreditBucketScopeContext> {
   if (!organizationId) {
@@ -99,8 +109,9 @@ function isConsumableEnterprisePlan(
  */
 export async function buildOrganizationPoolScopeSql(
   organizationId: string,
-  tx: Prisma.TransactionClient,
+  tx: SharedDb,
   now: Date = new Date(),
+  { projectId }: CreditBucketProjectOption = {},
 ): Promise<Prisma.Sql> {
   const billingPlan = await resolveOrganizationBillingPlan(
     organizationId,
@@ -110,13 +121,14 @@ export async function buildOrganizationPoolScopeSql(
   return organizationPoolSql(
     organizationId,
     isConsumableEnterprisePlan(billingPlan),
+    projectId,
   );
 }
 
 export async function hasAssignedOrganizationSeat(
   userId: string,
   organizationId: string | null,
-  tx: Prisma.TransactionClient,
+  tx: SharedDb,
 ): Promise<boolean> {
   if (!organizationId) {
     return true;
@@ -167,6 +179,7 @@ function buildOrganizationSharedScopeSql(
 
 export function buildCreditBucketScopeSql(
   context: CreditBucketScopeContext,
+  { projectId }: CreditBucketProjectOption = {},
 ): Prisma.Sql {
   if (context.workspace === "personal") {
     return Prisma.sql`cb."userId" = ${context.userId} AND cb."organizationId" IS NULL`;
@@ -179,17 +192,37 @@ export function buildCreditBucketScopeSql(
   return organizationPoolSql(
     context.organizationId,
     context.poolAccess === "enterprise",
+    projectId,
   );
 }
 
 function organizationPoolSql(
   organizationId: string,
   includeEnterprise: boolean,
+  projectId: string | null | undefined,
 ): Prisma.Sql {
+  const projectSql = projectId
+    ? Prisma.sql`(cb."projectId" IS NULL OR cb."projectId" = ${projectId})`
+    : Prisma.sql`cb."projectId" IS NULL`;
   return Prisma.sql`
     cb."organizationId" = ${organizationId}
+    AND ${projectSql}
     AND ${buildOrganizationSharedScopeSql(includeEnterprise)}
   `;
+}
+
+/**
+ * The spend order as a whole ORDER BY clause: soonest expiry, smallest
+ * original amount, oldest, then id. Spend order key: the charge's Project
+ * credits before the pool (ADR 0067).
+ */
+export function creditBucketSpendOrderSql(
+  projectId: string | null | undefined,
+): Prisma.Sql {
+  const order = Prisma.sql`"expiresAt" ASC NULLS LAST, amount ASC, "createdAt" ASC, id ASC`;
+  return projectId
+    ? Prisma.sql`ORDER BY ("projectId" IS NULL) ASC, ${order}`
+    : Prisma.sql`ORDER BY ${order}`;
 }
 
 export function buildEnterprisePoolScopeSql(

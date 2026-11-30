@@ -2,29 +2,43 @@
 
 import type { CmoOverview } from "@sokosumi/core-client";
 import { ArrowRight, Check, CircleAlert, Loader2 } from "lucide-react";
-import { AnimatePresence, motion } from "motion/react";
-import { type KeyboardEvent, useRef, useState, useTransition } from "react";
+import { AnimatePresence, MotionConfig, motion } from "motion/react";
+import {
+  type KeyboardEvent,
+  type ReactNode,
+  useRef,
+  useState,
+  useTransition,
+} from "react";
+import { useTabFallbackFocus } from "../../hooks/effects/use-tab-fallback-focus";
 import { AGENT_NAME } from "../../lib/agent";
 import { channelLabel } from "../../lib/calendar";
 import { changeIdeas } from "../../lib/change-ideas";
-import { channelInfo } from "../../lib/channels";
-import { strategyApproved } from "../../lib/strategy";
+import { channelInfo, formatMedia } from "../../lib/channels";
+import { calendarIsExamples, strategyApproved } from "../../lib/strategy";
+import { WriteNewStrategy } from "../app/write-new-strategy";
+import { ChannelIcon } from "../channel-icon";
 import { CusoAvatar } from "../cuso";
 import { EntrySheet } from "../entry-sheet";
-import { AdBudget, money, PACES, PacePicker } from "../strategy-core";
+import { AdsChoice } from "../strategy-core";
 import { outcomeLine } from "../strategy-reveal";
 import { SubmitButton } from "../submit-button";
+import type { SkipSubscription, StartTopUp } from "../top-up";
 import {
   Checklist,
+  type ChecklistItem,
+  EXAMPLE_PLANNING_PHASES,
+  INITIAL_PLANNING_PHASES,
   PLANNING_PHASES,
   useElapsed,
-  workChecklist,
+  workNow,
 } from "./checklist";
+import { CusoScene } from "./cuso-scene";
 import {
-  type ConnectMeasurement,
   MonthPanel,
   PlanPanel,
   type PlanTab,
+  planTabs,
   ResultsPanel,
   TABS,
 } from "./plan-tabs";
@@ -49,16 +63,94 @@ type FeedRow = Omit<Step, "at">;
 export function planTabAfterKey(
   event: Pick<KeyboardEvent<HTMLButtonElement>, "key">,
   index: number,
+  count = TABS.length,
 ): number | null {
+  if (count <= 0) return null;
   if (event.key === "ArrowRight" || event.key === "ArrowDown") {
-    return (index + 1) % TABS.length;
+    return (index + 1) % count;
   }
   if (event.key === "ArrowLeft" || event.key === "ArrowUp") {
-    return (index - 1 + TABS.length) % TABS.length;
+    return (index - 1 + count) % count;
   }
   if (event.key === "Home") return 0;
-  if (event.key === "End") return TABS.length - 1;
+  if (event.key === "End") return count - 1;
   return null;
+}
+
+const DAY_MS = 86_400_000;
+/** Matches CMO_STRATEGY_EXAMPLES.min in packages/soko-bot. */
+const MIN_EXAMPLE_POSTS = 3;
+/** Matches Core's cmoCalendarWeeks >= 4 review gate. */
+const FULL_MONTH_WEEKS = 4;
+const PROMISES_VIDEO = /\b(videos?|shorts|reels?|clips?)\b/i;
+const VIDEO_ONLY_NETWORKS = ["youtube", "tiktok"];
+
+/** Weeks spanned by non-skipped calendar entries (0..4), matching Core's cmoCalendarWeeks. */
+function savedCalendarWeeks(calendar: Strategy["calendar"]): number {
+  const days = calendar
+    .filter((entry) => entry.status !== "skipped")
+    .map((entry) => Date.parse(entry.date))
+    .filter(Number.isFinite);
+  if (days.length === 0) return 0;
+  const span = (Math.max(...days) - Math.min(...days)) / DAY_MS;
+  return Math.min(FULL_MONTH_WEEKS, Math.floor(span / 7) + 1);
+}
+
+function goesOutOn(entry: Entry, network: string): boolean {
+  const key = network.toLowerCase();
+  return (
+    entry.channel.toLowerCase() === key ||
+    (entry.alsoOn ?? []).some((item) => item.toLowerCase() === key)
+  );
+}
+
+function isVideoEntry(entry: Entry): boolean {
+  return formatMedia(entry.channel, entry.format) === "video";
+}
+
+function hasMissingFunnelVideo(
+  strategy: Strategy,
+  live: readonly Entry[],
+): boolean {
+  const planned = new Set(
+    strategy.channels.map((channel) => channel.channel.toLowerCase()),
+  );
+  const videoOn = (key: string) =>
+    live.some((entry) => isVideoEntry(entry) && goesOutOn(entry, key));
+  for (const stage of strategy.funnel ?? []) {
+    for (const play of stage.plays ?? []) {
+      const key = play.channel.toLowerCase();
+      if (planned.has(key) && PROMISES_VIDEO.test(play.what) && !videoOn(key)) {
+        return true;
+      }
+    }
+  }
+  return VIDEO_ONLY_NETWORKS.some((key) => planned.has(key) && !videoOn(key));
+}
+
+/**
+ * Whether the strategy's calendar holds enough saved coverage to move past
+ * writing into final checks. Prefers Core's authoritative
+ * `strategyCalendarIncomplete` flag (which uses `cmoPromiseGaps` and the bot's
+ * version rules, catching missing weeks, shortfalls, and missing funnel-promised
+ * videos during finish turns), falling back to calendar inspection when absent.
+ */
+function calendarComplete(
+  strategy: Strategy | null,
+  strategyShort: CmoOverview["strategyShort"] = null,
+  calendarIncomplete?: boolean,
+): boolean {
+  if (!strategy) return false;
+  const live = strategy.calendar.filter((entry) => entry.status !== "skipped");
+  if (live.length === 0) return false;
+  if (calendarIncomplete === true) return false;
+  if (calendarIncomplete === false) return true;
+  if (calendarIsExamples(strategy)) {
+    return live.length >= MIN_EXAMPLE_POSTS;
+  }
+  if (strategyShort) return false;
+  if (savedCalendarWeeks(live) < FULL_MONTH_WEEKS) return false;
+  return !hasMissingFunnelVideo(strategy, live);
 }
 
 /**
@@ -70,6 +162,8 @@ export function planningRows(
   steps: Step[],
   strategy: Strategy | null,
   running: boolean,
+  strategyShort: CmoOverview["strategyShort"] = null,
+  calendarIncomplete?: boolean,
 ): FeedRow[] {
   const rows: FeedRow[] = steps.filter((step) => step.kind !== "strategy");
   if (strategy) {
@@ -98,26 +192,80 @@ export function planningRows(
         ...done,
         id: `pillar:${pillar.name}`,
         kind: "brain",
-        label: `${pillar.name}: ${pillar.share}% of pieces`,
+        label: `Topic: ${pillar.name}`,
       });
     }
   }
   if (running) {
-    const pieces = strategy?.calendar.length ?? 0;
     // On top, so what Cuso is on stays in view above the plan so far.
     rows.unshift({
       id: strategy ? "calendar" : "plan",
       kind: "strategy",
       label: !strategy
         ? "Choosing your idea, channels and pillars"
-        : pieces > 0
-          ? `Writing four weeks, day by day: ${pieces} pieces so far`
-          : "Writing four weeks, day by day",
+        : calendarComplete(strategy, strategyShort, calendarIncomplete)
+          ? "Checking the strategy against your brand"
+          : calendarIsExamples(strategy)
+            ? "Writing example posts"
+            : "Writing four weeks, day by day",
       url: null,
       status: "running",
     });
   }
   return rows;
+}
+
+function hasStrategyCore(strategy: Strategy | null): boolean {
+  if (!strategy) return false;
+  return (
+    strategy.channels.length > 0 ||
+    strategy.pillars.length > 0 ||
+    (strategy.funnel?.length ?? 0) > 0 ||
+    strategy.summary.trim().length > 0
+  );
+}
+
+/**
+ * The planning checklist, strictly forward-only from real Core tool calls and
+ * saved strategy fields: channels reviewed -> core strategy saved -> expected
+ * calendar coverage saved -> final checks until the turn finishes.
+ */
+export function planningChecklist(
+  steps: Step[],
+  strategy: Strategy | null,
+  running: boolean,
+  strategyShort: CmoOverview["strategyShort"] = null,
+  calendarIncomplete?: boolean,
+): ChecklistItem[] {
+  const phases = !strategy
+    ? INITIAL_PLANNING_PHASES
+    : calendarIsExamples(strategy)
+      ? EXAMPLE_PLANNING_PHASES
+      : PLANNING_PHASES;
+  const hasCalendarDone = calendarComplete(
+    strategy,
+    strategyShort,
+    calendarIncomplete,
+  );
+  const hasCore =
+    hasCalendarDone ||
+    Boolean(strategy && strategy.calendar.length > 0) ||
+    hasStrategyCore(strategy);
+  const hasStrategyStep = steps.some((step) => step.kind === "strategy");
+  const channelsDone =
+    hasCore ||
+    hasStrategyStep ||
+    steps.some((step) => step.kind === "other" && step.status === "done");
+  const completed = hasCalendarDone ? 3 : hasCore ? 2 : channelsDone ? 1 : 0;
+  return phases.map((phase, index) => ({
+    label: phase.label,
+    state:
+      index < completed
+        ? "done"
+        : index === completed && running
+          ? "working"
+          : "next",
+  }));
 }
 
 const ANSWER_WORDS: Record<string, string> = {
@@ -130,8 +278,6 @@ const ANSWER_WORDS: Record<string, string> = {
 interface PlanStepProps {
   overview: CmoOverview;
   phase: PlanPhase;
-  /** The tab to open, such as Results after a measurement connection. */
-  initialTab?: PlanTab;
   /** Cuso writes or changes the plan; a refusal comes back as text. */
   onRequest: (note?: string) => Promise<string | null>;
   /** The owner's own monthly ad budget; a refusal comes back as text. */
@@ -144,11 +290,16 @@ interface PlanStepProps {
   /** A no changed something: Cuso fits the plan to the answers. */
   onUpdate: () => Promise<string | null>;
   onApprove: () => Promise<void>;
-  onConnectMeasurement: ConnectMeasurement;
   /** The plan was just requested: wait for Cuso's work to show up. */
   starting?: boolean;
   /** Set when the founder opened the plan again: leads on to where they were. */
   ahead?: { label: string; onClick: () => void };
+  /** The top-up checkout; left out or null when this Cuso may not top up. */
+  topUp?: StartTopUp | null;
+  /** The plan checkout, set when Cuso is paused without a CMO plan. */
+  subscribe?: StartTopUp | null;
+  /** Continues without a subscription, for a tester Core allows it. */
+  skip?: SkipSubscription | null;
 }
 
 /**
@@ -157,18 +308,36 @@ interface PlanStepProps {
  * While Cuso writes or changes it, the plan stays on screen and fills in.
  */
 export function PlanStep(props: PlanStepProps) {
-  const { overview, phase, onRequest } = props;
+  const {
+    overview,
+    phase,
+    onRequest,
+    topUp = null,
+    subscribe = null,
+    skip = null,
+  } = props;
   if (phase === "planning") {
     return (
       <Planning
         overview={overview}
         starting={props.starting ?? false}
         onRetry={() => onRequest()}
+        topUp={topUp}
+        subscribe={subscribe}
+        skip={skip}
       />
     );
   }
   if (phase === "writing-needed" || !overview.strategy) {
-    return <WriteNeeded overview={overview} onWrite={() => onRequest()} />;
+    return (
+      <WriteNeeded
+        overview={overview}
+        onWrite={() => onRequest()}
+        topUp={topUp}
+        subscribe={subscribe}
+        skip={skip}
+      />
+    );
   }
   return <PlanReview {...props} />;
 }
@@ -177,48 +346,78 @@ interface PlanningProps {
   overview: CmoOverview;
   starting: boolean;
   onRetry: () => Promise<string | null>;
+  topUp: StartTopUp | null;
+  subscribe: StartTopUp | null;
+  skip: SkipSubscription | null;
 }
 
 /** The first plan is being written: the checklist, and the way to try again. */
-function Planning({ overview, starting, onRetry }: PlanningProps) {
+function Planning({
+  overview,
+  starting,
+  onRetry,
+  topUp,
+  subscribe,
+  skip,
+}: PlanningProps) {
   const work = overview.work;
   const running =
     starting || (work?.kind === "strategy" && work.status === "running");
   const noCredits = !running && overview.billing.availableCredits <= 0;
   const elapsed = useElapsed(work?.startedAt, running);
+  const steps = work?.kind === "strategy" ? work.steps : [];
   const rows = planningRows(
-    work?.kind === "strategy" ? work.steps : [],
+    steps,
     overview.strategy ?? null,
     running,
+    overview.strategyShort ?? null,
+    overview.strategyCalendarIncomplete,
+  );
+  const checklist = planningChecklist(
+    steps,
+    overview.strategy ?? null,
+    running,
+    overview.strategyShort ?? null,
+    overview.strategyCalendarIncomplete,
   );
   return (
-    <section className="panel ob-wait">
-      <div className={running ? "card ob-says" : "card card-focus ob-says"}>
-        <CusoAvatar pose="reporting" size={96} />
+    <section className="ob-wait">
+      <div className="ob-lead">
+        {running ? (
+          <CusoScene
+            scene="planning"
+            now={workNow(steps, checklist) ?? "Getting started"}
+          />
+        ) : (
+          <CusoAvatar pose="needs-you" size={176} />
+        )}
         <h1 className="ob-h1">
-          {running ? "Writing your plan" : "Planning stopped"}
+          {running ? "Writing your strategy" : "Writing stopped"}
         </h1>
         {noCredits ? (
-          <Refusal text="credits" topUpUrl={overview.subscribeUrl} />
+          <Refusal
+            text="credits"
+            topUp={topUp}
+            subscribe={subscribe}
+            skip={skip}
+          />
         ) : (
           <p className="muted">
             {running
-              ? `Every post and ad ${AGENT_NAME} will make, and when. This takes a few minutes.`
+              ? overview.strategy
+                ? calendarIsExamples(overview.strategy)
+                  ? `Your plan and a few example posts. This takes a few minutes.`
+                  : `Every post and ad ${AGENT_NAME} will make, and when. This takes a few minutes.`
+                : `Your strategy and first posts. This takes a few minutes.`
               : `Nothing was lost. Try again and I start over.`}
           </p>
         )}
         {elapsed ? <p className="ob-small muted num">{elapsed}</p> : null}
-        <Checklist
-          items={workChecklist(
-            work?.kind === "strategy" ? work.steps : [],
-            PLANNING_PHASES,
-            running,
-          )}
-        />
+        <Checklist items={checklist} />
         <div className="ob-feed" aria-label="What Cuso is writing">
           <p className="ob-feed-title">
             <span className={running ? "ob-live on" : "ob-live"} />
-            {running ? "Live" : "What Cuso wrote"}
+            {running ? "Live" : `What ${AGENT_NAME} wrote`}
           </p>
           {rows.length === 0 ? (
             <p className="ob-feed-empty">
@@ -257,7 +456,12 @@ function Planning({ overview, starting, onRetry }: PlanningProps) {
           )}
         </div>
         {running ? null : (
-          <RetryButton onRetry={onRetry} topUpUrl={overview.subscribeUrl} />
+          <RetryButton
+            onRetry={onRetry}
+            topUp={topUp}
+            subscribe={subscribe}
+            skip={skip}
+          />
         )}
       </div>
     </section>
@@ -267,17 +471,26 @@ function Planning({ overview, starting, onRetry }: PlanningProps) {
 interface WriteNeededProps {
   overview: CmoOverview;
   onWrite: () => Promise<string | null>;
+  topUp: StartTopUp | null;
+  subscribe: StartTopUp | null;
+  skip: SkipSubscription | null;
 }
 
 /** Brand is confirmed and nothing writes the plan: one button does. */
-function WriteNeeded({ overview, onWrite }: WriteNeededProps) {
+function WriteNeeded({
+  overview,
+  onWrite,
+  topUp,
+  subscribe,
+  skip,
+}: WriteNeededProps) {
   const [pending, startTransition] = useTransition();
   const [refusal, setRefusal] = useState<string | null>(null);
   return (
-    <section className="panel ob-wait">
-      <div className="card card-focus ob-says">
-        <CusoAvatar pose="reporting" size={96} />
-        <h1 className="ob-h1">Ready to write your plan</h1>
+    <section className="ob-wait">
+      <div className="ob-lead">
+        <CusoScene scene="planning" />
+        <h1 className="ob-h1">Ready to write your strategy</h1>
         <p className="muted">
           I build it from your Brand Brain and your answers.
         </p>
@@ -295,11 +508,16 @@ function WriteNeeded({ overview, onWrite }: WriteNeededProps) {
             })
           }
         >
-          {pending ? "Starting…" : "Write my plan"}
+          {pending ? "Starting…" : "Write my strategy"}
           {pending ? null : <ArrowRight size={16} aria-hidden="true" />}
         </button>
         {refusal ? (
-          <Refusal text={refusal} topUpUrl={overview.subscribeUrl} />
+          <Refusal
+            text={refusal}
+            topUp={topUp}
+            subscribe={subscribe}
+            skip={skip}
+          />
         ) : null}
       </div>
     </section>
@@ -315,17 +533,41 @@ interface PlanReviewProps extends Omit<PlanStepProps, "phase" | "starting"> {
 export function PlanReview({
   overview,
   readOnly = false,
-  initialTab = "plan",
   onRequest,
   onSetAds,
   onAnswer,
   onUpdate,
   onApprove,
-  onConnectMeasurement,
   ahead,
+  topUp = null,
+  subscribe = null,
+  skip = null,
 }: PlanReviewProps) {
   const strategy = overview.strategy as Strategy;
-  const [tab, setTab] = useState<PlanTab>(initialTab);
+  const tabs = planTabs(strategy);
+  const [tab, selectTab] = useState<PlanTab>("plan");
+  const [tabFallbackCount, setTabFallbackCount] = useState(0);
+  const tabAvailable = tabs.some((candidate) => candidate.id === tab);
+  const activeTab: PlanTab = tabAvailable ? tab : "plan";
+  if (!tabAvailable) {
+    // Commit the fallback so restoring "Your month" later keeps "Your funnel" selected.
+    selectTab("plan");
+    setTabFallbackCount((count) => count + 1);
+  }
+  // The plan's detail, folded until asked for. On the app's Strategy page
+  // the plan is the page, so it starts open.
+  const [full, setFull] = useState(readOnly);
+  const fullHead = useRef<HTMLHeadingElement>(null);
+  const tabListRef = useRef<HTMLDivElement>(null);
+  const tabPanelRef = useRef<HTMLDivElement>(null);
+  const fallbackTabRef = useRef<HTMLButtonElement>(null);
+  useTabFallbackFocus({
+    fallbackCount: tabFallbackCount,
+    enabled: full,
+    tabListRef,
+    panelRef: tabPanelRef,
+    fallbackTabRef,
+  });
   const [open, setOpen] = useState<Entry | null>(null);
   const [asking, setAsking] = useState(false);
   const [note, setNote] = useState("");
@@ -335,7 +577,6 @@ export function PlanReview({
   const changing = sending !== null;
   const [going, startGoing] = useTransition();
   const [refusal, setRefusal] = useState<string | null>(null);
-  const [budgetOpen, setBudgetOpen] = useState(false);
   const input = useRef<HTMLInputElement>(null);
   const work = overview.work;
   const writing = work?.kind === "strategy" && work.status === "running";
@@ -346,6 +587,7 @@ export function PlanReview({
   // From the tap until the new plan lands, the old one is not shown as if it held.
   const replanning = sending ?? (writing && asked ? asked : null);
   const changes = strategy.changes ?? [];
+  const fitted = strategy.fitted ?? [];
   const approved = strategyApproved(overview);
   const locked = readOnly || approved;
   const [questions, answer] = useAnswers(strategy.questions ?? [], onAnswer);
@@ -354,10 +596,6 @@ export function PlanReview({
     ...overview,
     strategy: { ...strategy, questions },
   });
-  const pieces = strategy.calendar.length;
-  const pages =
-    overview.brandMedia?.pages.filter((page) => page.device === "desktop")
-      .length ?? 0;
 
   // Plain async, not a transition: React holds a transition's state updates
   // until it ends, and the re-planning screen must show on the tap. A refusal
@@ -387,14 +625,16 @@ export function PlanReview({
     );
   }
 
-  const written = strategy.contentLanguage
-    ? ` Written in ${strategy.contentLanguage}.`
-    : "";
-  const line =
-    pages > 0
-      ? `${AGENT_NAME} · built from your answers and ${pages} ${pages === 1 ? "page" : "pages"} of your site.${written}`
-      : `${AGENT_NAME} · ${pieces} ${pieces === 1 ? "piece" : "pieces"} for the next four weeks.${written}${approved ? "" : " Nothing goes out until you approve the plan."}`;
-  // The short goal is the headline; the long sentence sits under it.
+  // Same path as a change, and not in a transition (which would hold the
+  // waiting screen back): the plan waits while Cuso refits it.
+  const update = () => {
+    setRefusal(null);
+    send("Fitting your strategy to your answers", onUpdate).catch(() => {});
+  };
+
+  // Before approval one line says what approving does; no post count.
+  const line = approved ? null : "Nothing goes out until you approve.";
+  // The short goal is the headline.
   const sentence = strategy.idea?.sentence ?? strategy.summary;
   const goal = outcomeLine(strategy) || firstClause(sentence);
 
@@ -404,7 +644,7 @@ export function PlanReview({
       <ArrowRight size={16} aria-hidden="true" />
     </button>
   ) : locked ? null : !overview.viewerCanApprove && !unfitted ? (
-    <p className="muted">An owner or admin approves the plan.</p>
+    <p className="muted">An owner or admin approves the strategy.</p>
   ) : (
     <button
       type="button"
@@ -412,10 +652,8 @@ export function PlanReview({
       disabled={going || busy}
       onClick={() => {
         setRefusal(null);
-        // Same path as a change, and not in a transition (which would hold
-        // the waiting screen back): the plan waits while Cuso refits it.
         if (unfitted) {
-          send("Fitting your plan to your answers", onUpdate).catch(() => {});
+          update();
           return;
         }
         // A refused approval (a new version on its way) stays here.
@@ -433,13 +671,13 @@ export function PlanReview({
       ) : writing ? (
         <>
           <Loader2 size={16} className="spin" aria-hidden="true" />
-          {asked
+          {asked || work?.change
             ? `${AGENT_NAME} is changing it`
             : `${AGENT_NAME} is finishing`}
         </>
       ) : (
         <>
-          {unfitted ? "Update plan" : "Approve plan"}
+          {unfitted ? "Update strategy" : "Approve strategy"}
           <ArrowRight size={16} aria-hidden="true" />
         </>
       )}
@@ -447,42 +685,59 @@ export function PlanReview({
   );
 
   const ads = strategy.ads;
-  const pace = PACES.find((option) => option.level === strategy.pace?.level);
+  // A no the plan already follows is only kept; anything else re-plans.
+  async function setAds(monthly: number, currency: string) {
+    if (monthly === 0 && ads?.monthly === 0) {
+      const refused = await onSetAds(0, currency);
+      setRefusal(refused);
+      if (refused) throw new Error(refused);
+      return;
+    }
+    await send(
+      monthly > 0 ? `Ad budget: ${currency} ${monthly} a month` : "No ads",
+      () => onSetAds(monthly, currency),
+    );
+  }
   const hasChecks = questions.length > 0 || strategy.pace || ads;
+  // An approval covers what the owner said yes or no to, not what stayed open.
+  const answers = approved
+    ? questions.filter(
+        (question) => question.answer === "yes" || question.answer === "no",
+      )
+    : questions;
 
   return (
     <section className="ob-plan">
-      <div className="ob-title-row">
-        <CusoAvatar pose="reporting" size={48} />
-        <div className="ob-title-copy">
-          <p className="muted">{line}</p>
-        </div>
-        <div className="ob-title-action">
-          {locked ? null : (
-            <button
-              type="button"
-              className="button button-secondary"
-              aria-expanded={asking}
-              disabled={busy}
-              onClick={() => {
-                setAsking(!asking);
-                if (!asking) window.setTimeout(() => input.current?.focus(), 0);
-              }}
-            >
-              Ask for a change
-            </button>
-          )}
-          {primary}
-        </div>
+      <div className="ob-lead">
+        {/* Cuso leads the hiring step; the app's Strategy page has its own head. */}
+        {readOnly ? null : (
+          <CusoScene
+            scene="planning"
+            now={
+              writing
+                ? asked
+                  ? "Changing your strategy"
+                  : "Finishing your strategy"
+                : null
+            }
+          />
+        )}
+        {readOnly || !line ? null : <p className="muted">{line}</p>}
       </div>
 
       {asking && !locked ? (
-        <div className="panel">
+        <div>
           <form
             className="card ob-change"
             onSubmit={(event) => {
               event.preventDefault();
-              requestChange(note);
+              // The field's own value: autofill or a pasted fill can leave
+              // it there without an input event reaching the state.
+              const typed = String(
+                new FormData(event.currentTarget).get("change") ?? "",
+              );
+              setNote(typed);
+              requestChange(typed);
             }}
           >
             <label htmlFor="ob-change-input">
@@ -491,6 +746,7 @@ export function PlanReview({
             <div className="ob-change-row">
               <input
                 id="ob-change-input"
+                name="change"
                 ref={input}
                 value={note}
                 onChange={(event) => setNote(event.target.value)}
@@ -520,41 +776,79 @@ export function PlanReview({
                 </button>
               ))}
             </div>
+            <p className="ob-small muted">
+              Or start over: {AGENT_NAME} writes a whole new strategy from your
+              Brand Brain.{" "}
+              <button
+                type="button"
+                className="sc-link"
+                disabled={busy}
+                onClick={() => {
+                  setRefusal(null);
+                  send("Writing your strategy again", () => onRequest()).catch(
+                    () => {},
+                  );
+                }}
+              >
+                Write a new strategy
+              </button>
+            </p>
           </form>
         </div>
       ) : null}
 
       {refusal ? (
-        <Refusal text={refusal} topUpUrl={overview.subscribeUrl} />
+        <Refusal
+          text={refusal}
+          topUp={topUp}
+          subscribe={subscribe}
+          skip={skip}
+        />
       ) : null}
       {stopped ? (
         <p className="alert" role="alert">
           {asked
             ? "That change didn't go through. Ask again."
-            : `${AGENT_NAME} stopped before he finished. Ask him to finish the plan.`}
+            : `${AGENT_NAME} stopped before he finished. Ask him to finish the strategy.`}
         </p>
       ) : null}
 
       {replanning ? (
-        <div className="panel">
-          <div className="card ob-replanning" role="status">
+        <div>
+          <div className="ob-replanning" role="status">
             <Loader2 size={20} className="spin" aria-hidden="true" />
             <p className="ob-value">{AGENT_NAME} is re-planning your month</p>
             <p className="muted">
-              {replanning}. About two minutes; your new plan opens here.
+              {/[.?!]$/.test(replanning) ? replanning : `${replanning}.`} About
+              two minutes; your new strategy opens here.
             </p>
           </div>
         </div>
       ) : null}
 
-      <div className="ob-plan-body panel" hidden={replanning !== null}>
+      <div className="ob-plan-body" hidden={replanning !== null}>
+        {/* The goal alone: the long sentence repeated it (owner, 2026-11-23). */}
         <GoalBlock
           label="The goal"
           headline
           goal={goal}
-          statement={sentence !== goal ? sentence : undefined}
           facts={goalFacts(strategy)}
         />
+
+        {fitted.length > 0 && !writing ? (
+          <div className="card ob-changed">
+            <h2>Less than Cuso planned</h2>
+            <p className="note">
+              Cuso could not fill the whole month, so these networks post less
+              than he first wrote:
+            </p>
+            <ul className="ob-list">
+              {fitted.map((line) => (
+                <li key={line}>{line}</li>
+              ))}
+            </ul>
+          </div>
+        ) : null}
 
         {changes.length > 0 && !writing ? (
           <div className="card ob-changed">
@@ -567,42 +861,58 @@ export function PlanReview({
           </div>
         ) : null}
 
-        {locked && hasChecks ? (
-          <div className="card ob-checks">
-            <h2>{approved ? "What you approved" : "Your answers"}</h2>
-            <ul className="ob-approved">
-              {questions.map((question) => (
-                <li key={question.id}>
-                  {question.question}{" "}
-                  <b>{ANSWER_WORDS[question.answer ?? ""]}</b>
-                  {question.answer === "no" && question.note
-                    ? `: ${question.note}`
-                    : ""}
-                </li>
-              ))}
-              {pace ? (
-                <li>
-                  Pace: <b>{pace.name}</b>, {pace.does.toLowerCase()}
-                </li>
-              ) : null}
-              {ads ? (
-                <li>
-                  {ads.monthly > 0
-                    ? `${money(ads.monthly, ads.currency)} a month for ads`
-                    : "No ads"}
-                </li>
-              ) : null}
-            </ul>
-          </div>
-        ) : hasChecks ? (
-          <div
-            className={
-              questions.some((question) => !question.answer)
-                ? "card card-focus ob-checks"
-                : "card ob-checks"
+        {approved && !readOnly ? (
+          // An approved strategy before the first plan: the owner can still
+          // start over (NMKR, 2026-11-23, had no way back from Subscribe).
+          // What that cancels is said in the confirm step, not on the page.
+          <WriteNewStrategy
+            overview={overview}
+            explain={`${AGENT_NAME} writes a whole new strategy from your Brand Brain, and you approve it before you pick a plan. Then this one's posts that have not gone out are canceled.`}
+            onWriteNew={() =>
+              send("Writing your strategy again", () => onRequest()).then(
+                () => null,
+                // send shows the refusal itself.
+                () => null,
+              )
             }
-          >
-            <h2>Check these</h2>
+          />
+        ) : null}
+        {locked ? (
+          <>
+            {answers.length > 0 ? (
+              <div className="card ob-checks">
+                <h2>{approved ? "What you approved" : "Your answers"}</h2>
+                <ul className="ob-approved">
+                  {answers.map((question) => (
+                    <li key={question.id}>
+                      {question.question}{" "}
+                      <b>{ANSWER_WORDS[question.answer ?? ""]}</b>
+                      {question.answer === "no" && question.note
+                        ? `: ${question.note}`
+                        : ""}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ) : null}
+            {/* Ads stay the owner's Yes or No after approval too (NMKR, 2026-11-24). */}
+            {ads ? (
+              <div className="card ob-checks">
+                <div className="ob-budget">
+                  <AdsChoice
+                    // A new version resets the choice to what it holds.
+                    key={overview.strategyVersion?.id}
+                    ads={ads}
+                    approved={approved}
+                    onSetAds={overview.viewerCanApprove ? setAds : undefined}
+                  />
+                </div>
+              </div>
+            ) : null}
+          </>
+        ) : hasChecks ? (
+          <div className="card ob-checks">
+            <h2>Did I get these right?</h2>
             {questions.map((question) => (
               <PlanQuestionChip
                 key={question.id}
@@ -610,98 +920,158 @@ export function PlanReview({
                 onAnswer={(value, text) => answer(question.id, value, text)}
               />
             ))}
-            {strategy.pace ? (
-              <div className="ob-pace">
-                <PacePicker
-                  pace={strategy.pace}
-                  onAsk={(text, label) =>
-                    send(label ?? text, () => onRequest(text))
-                  }
-                />
+            {unfitted ? (
+              <div className="ob-unfitted" role="status">
+                <p>This strategy still shows your old answer.</p>
+                <button
+                  type="button"
+                  className="button button-secondary button-small"
+                  disabled={busy}
+                  onClick={update}
+                >
+                  Update strategy
+                </button>
               </div>
             ) : null}
             {ads ? (
               <div className="ob-budget">
-                <div className="ob-budget-row">
-                  <p>
-                    {ads.monthly > 0
-                      ? `${money(ads.monthly, ads.currency)} a month for ads`
-                      : "No ads"}
-                  </p>
-                  <button
-                    type="button"
-                    className="button button-ghost button-small"
-                    aria-expanded={budgetOpen}
-                    onClick={() => setBudgetOpen(!budgetOpen)}
-                  >
-                    {ads.monthly > 0 ? "Change" : "Add a budget"}
-                  </button>
-                </div>
-                {budgetOpen ? (
-                  <AdBudget
-                    ads={ads}
-                    onSetAds={(monthly, currency) =>
-                      send(`Ad budget: ${currency} ${monthly} a month`, () =>
-                        onSetAds(monthly, currency),
-                      )
-                    }
-                  />
-                ) : null}
+                <AdsChoice
+                  key={overview.strategyVersion?.id}
+                  ads={ads}
+                  onSetAds={setAds}
+                />
               </div>
             ) : null}
           </div>
         ) : null}
 
-        <div className="ob-tabs" role="tablist" aria-label="Plan">
-          {TABS.map((candidate, index) => (
+        <div className="ob-fullplan" data-open={full}>
+          <h2 ref={fullHead} className="ob-fullplan-head">
             <button
-              key={candidate.id}
               type="button"
-              role="tab"
-              id={`ob-tab-${candidate.id}`}
-              aria-selected={tab === candidate.id}
-              aria-controls={`ob-tabpanel-${candidate.id}`}
-              tabIndex={tab === candidate.id ? 0 : -1}
-              onClick={() => setTab(candidate.id)}
-              onKeyDown={(event) => {
-                const next = planTabAfterKey(event, index);
-                if (next === null) return;
-                event.preventDefault();
-                setTab(TABS[next]!.id);
-                document.getElementById(`ob-tab-${TABS[next]!.id}`)?.focus();
-              }}
+              aria-expanded={full}
+              aria-controls="ob-fullplan-body"
+              onClick={() => setFull(!full)}
             >
-              {candidate.label}
+              <span>The full strategy</span>
+              <span className="ob-small">
+                {tabs.map((candidate) => candidate.label).join(" · ")}
+              </span>
             </button>
-          ))}
-        </div>
-        <div
-          className="card ob-tabpanel"
-          role="tabpanel"
-          id={`ob-tabpanel-${tab}`}
-          aria-labelledby={`ob-tab-${tab}`}
-        >
-          {tab === "plan" ? (
-            <PlanPanel
-              overview={overview}
-              strategy={strategy}
-              onAsk={
-                locked
-                  ? undefined
-                  : (text, label) => send(label ?? text, () => onRequest(text))
-              }
-            />
-          ) : tab === "month" ? (
-            <MonthPanel strategy={strategy} onOpen={setOpen} />
-          ) : (
-            <ResultsPanel
-              overview={overview}
-              strategy={strategy}
-              onConnectMeasurement={onConnectMeasurement}
-            />
-          )}
+          </h2>
+          {/* Stays mounted, so opening only has to grow it. */}
+          <MotionConfig reducedMotion="user">
+            <motion.div
+              id="ob-fullplan-body"
+              className="ob-fullplan-body"
+              inert={!full}
+              initial={false}
+              animate={{ height: full ? "auto" : 0, opacity: full ? 1 : 0 }}
+              transition={{ type: "spring", bounce: 0, duration: 0.5 }}
+            >
+              <div
+                ref={tabListRef}
+                className="ob-tabs"
+                role="tablist"
+                aria-label="Strategy"
+              >
+                {tabs.map((candidate, index) => (
+                  <button
+                    key={candidate.id}
+                    ref={candidate.id === "plan" ? fallbackTabRef : undefined}
+                    type="button"
+                    role="tab"
+                    id={`ob-tab-${candidate.id}`}
+                    aria-selected={activeTab === candidate.id}
+                    aria-controls={`ob-tabpanel-${candidate.id}`}
+                    tabIndex={activeTab === candidate.id ? 0 : -1}
+                    onClick={() => selectTab(candidate.id)}
+                    onKeyDown={(event) => {
+                      const next = planTabAfterKey(event, index, tabs.length);
+                      if (next === null) return;
+                      event.preventDefault();
+                      const nextTab = tabs[next]!;
+                      selectTab(nextTab.id);
+                      document.getElementById(`ob-tab-${nextTab.id}`)?.focus();
+                    }}
+                  >
+                    {candidate.label}
+                  </button>
+                ))}
+              </div>
+              <div
+                ref={tabPanelRef}
+                className="ob-tabpanel"
+                role="tabpanel"
+                id={`ob-tabpanel-${activeTab}`}
+                aria-labelledby={`ob-tab-${activeTab}`}
+              >
+                {activeTab === "plan" ? (
+                  <PlanPanel
+                    overview={overview}
+                    strategy={strategy}
+                    onAsk={
+                      locked
+                        ? undefined
+                        : (text, label) =>
+                            send(label ?? text, () => onRequest(text))
+                    }
+                  />
+                ) : activeTab === "month" ? (
+                  <MonthPanel
+                    strategy={strategy}
+                    onOpen={setOpen}
+                    pending={!approved}
+                  />
+                ) : (
+                  <ResultsPanel strategy={strategy} approved={approved} />
+                )}
+              </div>
+              <button
+                type="button"
+                className="button button-ghost button-small ob-fullplan-hide"
+                onClick={() => {
+                  setFull(false);
+                  // The body goes inert, so focus moves to the row that reopens it.
+                  fullHead.current?.querySelector("button")?.focus({
+                    preventScroll: true,
+                  });
+                  fullHead.current?.scrollIntoView({
+                    block: "center",
+                    behavior: window.matchMedia(
+                      "(prefers-reduced-motion: reduce)",
+                    ).matches
+                      ? "auto"
+                      : "smooth",
+                  });
+                }}
+              >
+                Hide the full strategy
+              </button>
+            </motion.div>
+          </MotionConfig>
         </div>
       </div>
+
+      {locked && !primary ? null : (
+        <div className="ob-bar">
+          {locked ? null : (
+            <button
+              type="button"
+              className="button button-secondary"
+              aria-expanded={asking}
+              disabled={busy}
+              onClick={() => {
+                setAsking(!asking);
+                if (!asking) window.setTimeout(() => input.current?.focus(), 0);
+              }}
+            >
+              Ask for a change
+            </button>
+          )}
+          {primary}
+        </div>
+      )}
 
       <AnimatePresence>
         {open ? (
@@ -722,28 +1092,29 @@ function firstClause(text: string): string {
   return clause || text;
 }
 
-/** Who, what, where and how much, from whatever the plan fills in. */
-function goalFacts(strategy: Strategy): { term: string; value: string }[] {
+/** Who, what and where, from whatever the plan fills in; no post counts (owner, 2026-11-23). */
+function goalFacts(strategy: Strategy): { term: string; value: ReactNode }[] {
   const who =
     strategy.focus?.segment ?? strategy.idea?.who ?? strategy.audience;
   const offer =
     strategy.offer?.what ?? strategy.idea?.offer ?? strategy.ladder?.core.what;
-  const where = strategy.channels
-    .map((channel) => channelLabel(channel.channel))
-    .join(", ");
-  const pieces = strategy.calendar.length;
-  const facts = [
+  const where =
+    strategy.channels.length > 0 ? (
+      <span className="ob-goal-networks">
+        {strategy.channels.map(({ channel }) => (
+          <span key={channel} title={channelLabel(channel)}>
+            <ChannelIcon channel={channel} size={16} />
+            <span className="sr-only">{channelLabel(channel)}</span>
+          </span>
+        ))}
+      </span>
+    ) : null;
+  const facts: { term: string; value: ReactNode }[] = [
     { term: "Who", value: who },
     { term: "The offer", value: offer },
     { term: "Where", value: where },
-    {
-      term: "This month",
-      value: pieces > 0 ? `${pieces} ${pieces === 1 ? "piece" : "pieces"}` : "",
-    },
   ];
-  return facts.filter((fact): fact is { term: string; value: string } =>
-    Boolean(fact.value),
-  );
+  return facts.filter((fact) => Boolean(fact.value));
 }
 
 interface PlanQuestionChipProps {

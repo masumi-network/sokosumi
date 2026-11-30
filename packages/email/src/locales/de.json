@@ -28,10 +28,10 @@
       "footer": "Wenn du diese Einladung nicht angefordert hast, kannst du diese E-Mail ignorieren."
     },
     "emailCode": {
-      "subject": "Dein Sokosumi-Code: {code}",
-      "title": "Dein Sokosumi-Code",
+      "subject": "Dein {product}-Code: {code}",
+      "title": "Dein {product}-Code",
       "greeting": "Hallo",
-      "message": "Gib diesen Code in Sokosumi ein, um fortzufahren. Er läuft in {minutes} Minuten ab.",
+      "message": "Gib diesen Code in {product} ein, um fortzufahren. Er läuft in {minutes} Minuten ab.",
       "footer": "Wenn du diesen Code nicht angefordert hast, kannst du diese E-Mail ignorieren. Gib den Code niemals weiter."
     }
   },
@@ -49,6 +49,7 @@
   "jobs": {
     "failureNotification": {
       "subject": "Sokosumi - Job {jobId} fehlgeschlagen",
+      "preprodSubject": "[Preprod] Sokosumi - Job {jobId} fehlgeschlagen",
       "preview": "Job {jobId} ist fehlgeschlagen",
       "title": "Dein Job ist fehlgeschlagen",
       "description": "Das hat der Job gemeldet.",
@@ -136,6 +137,7 @@
           }
         },
         "completed": {
+          "seoButton": "SEO-Ergebnisse öffnen",
           "subject": "Sokosumi - {coworkerName} hat {taskName} abgeschlossen",
           "title": "Aufgabe abgeschlossen",
           "body": "{coworkerName} hat {taskName} abgeschlossen."
@@ -150,6 +152,14 @@
             "canceled": {
               "subject": "Sokosumi - {taskName} wurde abgebrochen",
               "body": "{taskName} wurde abgebrochen."
+            },
+            "seoMonitorWorse": {
+              "subject": "Sokosumi - SEO-Ergebnisse für {site} haben sich verschlechtert",
+              "body": "Die neueste geplante Prüfung von {site} ({taskName}) ist schlechter als die davor. Neu fehlgeschlagene Prüfungen: {newFailures}. Ranking-Verluste: {drops}. Verlorene Nennungen in der KI-Übersicht: {lostCitations}."
+            },
+            "seoMonitorClicksDrop": {
+              "subject": "Sokosumi - Search-Console-Klicks für {site} sind gesunken",
+              "body": "Die Search-Console-Klicks für {site} sind gegenüber dem Zeitraum davor von {clicksFrom} auf {clicksTo} gesunken. Bemerkt bei der neuesten geplanten Prüfung ({taskName})."
             },
             "updated": {
               "subject": "Sokosumi - {taskName} hat sich geändert",
@@ -252,6 +262,14 @@
         "title": "Credits werden knapp",
         "body": "Deine Credits werden knapp. Es sind noch {credits} übrig. Die Arbeit stoppt, wenn sie aufgebraucht sind.",
         "button": "Credits aufladen"
+      },
+      "cusoLowCredits": {
+        "subject": "CMO - {cusoName} für {businessName} gehen die Credits aus",
+        "preview": "{cusoName} hat noch {credits} Credits.",
+        "title": "Credits werden knapp",
+        "body": "{cusoName} für {businessName} hat noch {credits} Credits. Er pausiert, wenn sie aufgebraucht sind.",
+        "nextGrant": "Seine nächsten Plan-Credits kommen am {date}.",
+        "button": "Aufladen oder Plan ändern"
       }
     }
   },
@@ -269,5 +287,32 @@
       "expiry": "Dieser Link läuft nach 7 Tagen ab. Wenn du dieses Abonnement nicht angefordert hast, kannst du diese E-Mail ignorieren."
     },
     "website": "Website"
+  },
+  "dataRoom": {
+    "invitation": {
+      "subject": "Einladung in den Datenraum {roomName}",
+      "title": "Datenraum {roomName}",
+      "greeting": "Hallo",
+      "message": "{invitorUsername} hat dich in den Datenraum {roomName} auf Sokosumi eingeladen. Öffne ihn mit dem Button unten; zum Anmelden bekommst du einen Code per E-Mail.",
+      "button": "Datenraum öffnen",
+      "linkInstructions": "Oder kopiere diese URL in deinen Browser:",
+      "footer": "Wenn du diese Einladung nicht erwartet hast, kannst du diese E-Mail ignorieren."
+    },
+    "code": {
+      "subject": "Dein Code für {roomName}: {code}",
+      "title": "Dein Code für {roomName}",
+      "greeting": "Hallo",
+      "message": "Gib diesen Code ein, um den Datenraum {roomName} zu öffnen. Er läuft in {minutes} Minuten ab.",
+      "footer": "Wenn du diesen Code nicht angefordert hast, kannst du diese E-Mail ignorieren. Gib den Code niemals weiter."
+    },
+    "firstVisit": {
+      "subject": "{visitor} hat {roomName} geöffnet",
+      "title": "Erster Besuch in {roomName}",
+      "greeting": "Hallo",
+      "message": "{visitor} hat den Datenraum {roomName} gerade zum ersten Mal geöffnet.",
+      "button": "Aktivität ansehen",
+      "linkInstructions": "Oder kopiere diese URL in deinen Browser:",
+      "footer": "Du bekommst diese Nachricht einmal pro Person. Abschalten kannst du sie in den Einstellungen des Raums."
+    }
   }
 }

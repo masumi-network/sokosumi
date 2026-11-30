@@ -20,12 +20,14 @@ import {
 import Link from "next/link";
 import { useTranslations } from "next-intl";
 import { useState, useTransition } from "react";
+import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
 import { sendSokoBotTurnFeedbackAction } from "@/lib/actions/soko-bot/action";
 import { useSession } from "@/lib/auth/auth.client";
 import { sokoBotConsoleRoute } from "@/lib/soko-bot/constants";
 import { cn } from "@/lib/utils";
+import { SokoBotConversationButton } from "./soko-bot-conversation-dialog";
 
 interface SokoBotMessageMetadata {
   turn_id: string;
@@ -36,6 +38,7 @@ interface SokoBotMessageMetadata {
   schedule_name?: string;
   schedule_key?: string | null;
   background_run_title?: string;
+  background_failure_kind?: string;
 }
 
 function readSokoBotMetadata(metadata: unknown): SokoBotMessageMetadata | null {
@@ -65,6 +68,19 @@ function readSokoBotMetadata(metadata: unknown): SokoBotMessageMetadata | null {
       typeof record.background_run_title === "string"
         ? record.background_run_title
         : undefined,
+    background_failure_kind:
+      typeof record.background_failure_kind === "string"
+        ? record.background_failure_kind
+        : undefined,
+  };
+}
+
+export function readSokoBotBackgroundFailure(metadata: unknown) {
+  const info = readSokoBotMetadata(metadata);
+  if (!info?.background_run_title || !info.background_failure_kind) return null;
+  return {
+    title: info.background_run_title,
+    kind: info.background_failure_kind,
   };
 }
 
@@ -156,9 +172,17 @@ export function SokoBotFeedbackButtons({
     return null;
   const turnId = info.turn_id;
   function send(useful: boolean) {
+    setSent(useful);
     startTransition(async () => {
-      const result = await sendSokoBotTurnFeedbackAction({ turnId, useful });
-      if (result.ok) setSent(useful);
+      // A rejected call is a failed write too: the thumb must not stay
+      // filled for a rating Core never stored.
+      const result = await sendSokoBotTurnFeedbackAction({
+        turnId,
+        useful,
+      }).catch(() => null);
+      if (result?.ok) return;
+      setSent(null);
+      toast.error(t("feedbackError"));
     });
   }
   const options = [
@@ -167,6 +191,10 @@ export function SokoBotFeedbackButtons({
   ];
   return (
     <>
+      <SokoBotConversationButton
+        turnId={turnId}
+        buttonClassName={buttonClassName}
+      />
       {options.map(({ useful, Icon, label }) => (
         <Button
           key={label}

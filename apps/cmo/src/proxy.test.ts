@@ -1,9 +1,10 @@
+import { listCmoCusos } from "@sokosumi/core-client";
 import { unstable_doesMiddlewareMatch } from "next/experimental/testing/server";
 import { NextRequest } from "next/server";
 import { afterEach, expect, it, vi } from "vitest";
 
 import { hasSessionCookie, renewSession } from "./lib/auth";
-import { config, LANDING_PATH, proxy, showsLanding } from "./proxy";
+import { config, proxy } from "./proxy";
 
 /** CMO's public origin, as `getAuth().options.baseURL` reports it. */
 const cmo = vi.hoisted(() => ({ baseURL: "https://app.cmo.xyz" }));
@@ -14,30 +15,26 @@ vi.mock("./lib/auth", () => ({
   renewSession: vi.fn(),
 }));
 
+vi.mock("@sokosumi/core-client", () => ({ listCmoCusos: vi.fn() }));
+vi.mock("./lib/core", () => ({
+  asSignedInPersonInPage: vi.fn(async () => ({})),
+}));
+
 afterEach(() => {
   cmo.baseURL = "https://app.cmo.xyz";
   vi.unstubAllEnvs();
   vi.mocked(renewSession).mockReset();
+  vi.mocked(listCmoCusos).mockReset();
 });
 
-it("shows the waitlist site to a signed-out visitor of the home page", async () => {
+it("lets the home page send a signed-out visitor on to sign in", async () => {
   vi.mocked(renewSession).mockResolvedValue(
     new Response(null, { status: 204 }),
   );
 
   const response = await proxy(new NextRequest("https://app.cmo.xyz/"));
 
-  expect(response.headers.get("x-middleware-rewrite")).toBe(
-    `https://app.cmo.xyz${LANDING_PATH}`,
-  );
-});
-
-it("leaves the app to the signed in, and errors and other pages to the app", () => {
-  const url = (path: string) => new URL(`https://app.cmo.xyz${path}`);
-  expect(showsLanding(url("/"), false)).toBe(true);
-  expect(showsLanding(url("/"), true)).toBe(false);
-  expect(showsLanding(url("/?error=state_mismatch"), false)).toBe(false);
-  expect(showsLanding(url("/login"), false)).toBe(false);
+  expect(response.headers.has("x-middleware-rewrite")).toBe(false);
 });
 
 it("renders the app for a visitor with a session", async () => {
@@ -51,16 +48,64 @@ it("renders the app for a visitor with a session", async () => {
   expect(response.headers.has("x-middleware-rewrite")).toBe(false);
 });
 
-const BRANCH_ALIAS = "https://sokosumi-cmo-git-sok-1-fix.preview.cmo.xyz";
+it("forgets the sign out once someone is signed in", async () => {
+  vi.mocked(renewSession).mockResolvedValue(
+    new Response(null, { status: 204 }),
+  );
+  const visit = () =>
+    proxy(
+      new NextRequest("https://app.cmo.xyz/login", {
+        headers: { cookie: "cmo-signed-out=1" },
+      }),
+    );
+
+  const signedOut = await visit();
+  vi.mocked(hasSessionCookie).mockReturnValueOnce(true);
+  const signedIn = await visit();
+
+  expect(signedOut.cookies.has("cmo-signed-out")).toBe(false);
+  expect(signedIn.cookies.get("cmo-signed-out")?.value).toBe("");
+});
+
+it("remembers on this device the Cuso an address opens", async () => {
+  vi.mocked(hasSessionCookie).mockReturnValue(true);
+  vi.mocked(renewSession).mockResolvedValue(
+    new Response(null, { status: 204 }),
+  );
+
+  vi.mocked(listCmoCusos).mockResolvedValue({
+    data: { data: { cusos: [{ projectId: "project-2" }], mayHire: true } },
+  } as Awaited<ReturnType<typeof listCmoCusos>>);
+
+  const opened = await proxy(
+    new NextRequest("https://app.cmo.xyz/strategy?project=project-2"),
+  );
+  expect(opened.cookies.get("cmo-last-cuso")).toMatchObject({
+    value: "project-2",
+    httpOnly: true,
+    maxAge: 60 * 60 * 24 * 365,
+  });
+
+  const unavailable = await proxy(
+    new NextRequest("https://app.cmo.xyz/?project=project-gone", {
+      headers: { cookie: "cmo-last-cuso=project-2" },
+    }),
+  );
+  expect(unavailable.cookies.get("cmo-last-cuso")).toBeUndefined();
+
+  const plain = await proxy(new NextRequest("https://app.cmo.xyz/strategy"));
+  expect(plain.cookies.get("cmo-last-cuso")).toBeUndefined();
+  vi.mocked(hasSessionCookie).mockReturnValue(false);
+});
+
+const BRANCH_ALIAS = "https://cmo-app-git-sok-1-fix.preview.cmo.xyz";
 
 it("moves a preview's deployment URL to its branch alias, where sign in lands", async () => {
   vi.stubEnv("VERCEL_ENV", "preview");
   cmo.baseURL = BRANCH_ALIAS;
 
   const response = await proxy(
-    new NextRequest(
-      "https://sokosumi-cmo-abc123.preview.cmo.xyz/signin?ref=mail",
-    ),
+    new NextRequest("https://cmo-app-abc123.preview.cmo.xyz/signin?ref=mail"),
   );
 
   expect(response.status).toBe(308);
@@ -75,9 +120,7 @@ it("keeps a protocol-relative path on the branch alias", async () => {
   cmo.baseURL = BRANCH_ALIAS;
 
   const response = await proxy(
-    new NextRequest(
-      "https://sokosumi-cmo-abc123.preview.cmo.xyz//evil.example/x",
-    ),
+    new NextRequest("https://cmo-app-abc123.preview.cmo.xyz//evil.example/x"),
   );
 
   expect(response.status).toBe(308);
@@ -91,7 +134,7 @@ it.each([
   ["a preview on its branch alias", "preview", `${BRANCH_ALIAS}/`],
   // Behind a local proxy, Next.js sees its own host, not CMO's origin.
   ["local development", undefined, "http://cmo-internal:3100/"],
-  ["production", "production", "https://sokosumi-cmo.vercel.app/"],
+  ["production", "production", "https://cmo-app.vercel.app/"],
 ])("keeps the host for %s", async (_case, vercelEnv, url) => {
   vi.stubEnv("VERCEL_ENV", vercelEnv);
   if (vercelEnv === "preview") cmo.baseURL = BRANCH_ALIAS;

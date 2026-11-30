@@ -43,11 +43,14 @@ function jittered(delayMs: number): number {
  * nothing is ever retried: the route has no timeout of its own around the Core
  * read (`core.request.ts`), so it can hang past any of these deadlines.
  *
- * 9s sits above the route's own 8s session-read budget, so a slow but living
- * read is never killed for being slow, and below the smallest caller budget
- * (20s in `fetch-sidebar-room-collection.ts`) by enough for one full retry.
+ * 13s sits above the route's own 12s session-read budget
+ * (`CORE_AUTH_REQUEST_TIMEOUT_MS`), so a read slowed by a Core cold start is
+ * never killed for being slow, and below the chat reads' 20s budget
+ * (`fetch-sidebar-room-collection.ts`) by enough for one retry against a warm
+ * Core. The 10s callers (feature badges, skill search) end at their own
+ * deadline first; a cold Core outlasts them with or without a retry.
  */
-const ATTEMPT_STALL_TIMEOUT_MS = 9_000;
+const ATTEMPT_STALL_TIMEOUT_MS = 13_000;
 
 function wait(ms: number, signal: AbortSignal): Promise<void> {
   // A signal that is already aborted never fires an `abort` event, so the
@@ -56,10 +59,10 @@ function wait(ms: number, signal: AbortSignal): Promise<void> {
   if (signal.aborted) return Promise.reject(signal.reason);
   return new Promise((resolve, reject) => {
     const onAbort = () => {
-      window.clearTimeout(timer);
+      clearTimeout(timer);
       reject(signal.reason);
     };
-    const timer = window.setTimeout(() => {
+    const timer = setTimeout(() => {
       signal.removeEventListener("abort", onAbort);
       resolve();
     }, ms);
@@ -75,8 +78,11 @@ export async function fetchBackgroundJson(
   signal?: AbortSignal,
 ): Promise<unknown> {
   const controller = new AbortController();
-  const timeout = window.setTimeout(() => controller.abort(), timeoutMs);
-  const cancel = () => controller.abort();
+  const timeout = setTimeout(() => controller.abort(), timeoutMs);
+  const cancel = () => {
+    clearTimeout(timeout);
+    controller.abort();
+  };
   if (signal?.aborted) cancel();
   signal?.addEventListener("abort", cancel, { once: true });
   try {
@@ -86,13 +92,25 @@ export async function fetchBackgroundJson(
       // before the request is even made, which would turn every background
       // read into a silent four-second failure.
       const attemptController = new AbortController();
-      const abortAttempt = () =>
+      let attemptTimer: ReturnType<typeof setTimeout> | undefined;
+      const abortAttempt = () => {
+        if (attemptTimer !== undefined) {
+          clearTimeout(attemptTimer);
+          attemptTimer = undefined;
+        }
         attemptController.abort(controller.signal.reason);
-      controller.signal.addEventListener("abort", abortAttempt, { once: true });
-      const attemptTimer = window.setTimeout(
-        () => attemptController.abort(),
-        ATTEMPT_STALL_TIMEOUT_MS,
-      );
+      };
+      if (controller.signal.aborted) {
+        abortAttempt();
+      } else {
+        controller.signal.addEventListener("abort", abortAttempt, {
+          once: true,
+        });
+        attemptTimer = setTimeout(
+          () => attemptController.abort(),
+          ATTEMPT_STALL_TIMEOUT_MS,
+        );
+      }
       let stalled: boolean;
       try {
         const response = await fetch(url, {
@@ -149,7 +167,7 @@ export async function fetchBackgroundJson(
         // too, and `wait` below turns it into `null` on the spot.
         stalled = true;
       } finally {
-        window.clearTimeout(attemptTimer);
+        clearTimeout(attemptTimer);
         controller.signal.removeEventListener("abort", abortAttempt);
       }
 
@@ -163,7 +181,7 @@ export async function fetchBackgroundJson(
   } catch {
     return null;
   } finally {
-    window.clearTimeout(timeout);
+    clearTimeout(timeout);
     signal?.removeEventListener("abort", cancel);
   }
 }

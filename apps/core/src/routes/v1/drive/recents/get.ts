@@ -8,7 +8,7 @@ import {
 import { getEnv } from "@/config/env";
 import { requireCoworkerCapability } from "@/helpers/access-control";
 import { requireAuthorizedUserContext } from "@/helpers/coworker-user-context-binding";
-import { listDataTables, resolveTableActor } from "@/helpers/data-table";
+import { listDataTables, type TableActor } from "@/helpers/data-table";
 import { requireDriveFileAccess } from "@/helpers/drive-file-access";
 import { fetchDriveRecentsPage } from "@/helpers/drive-recents";
 import {
@@ -21,7 +21,7 @@ import {
   fetchDriveTaskOutputRecentsBatch,
 } from "@/helpers/drive-task-output-catalog";
 import { resolveDriveTasksWorkspace } from "@/helpers/drive-tasks-workspace";
-import { badRequest, forbidden, serviceUnavailable } from "@/helpers/error";
+import { badRequest, forbidden } from "@/helpers/error";
 import {
   jsonErrorResponse,
   jsonPaginatedSuccessResponse,
@@ -85,14 +85,11 @@ export default function mount(app: OpenAPIHonoWithAuth) {
     }
 
     const env = getEnv();
-    const token = env.BLOB_READ_WRITE_TOKEN;
-    if (!token) {
-      throw serviceUnavailable("Blob storage is not configured");
-    }
 
     let prefix: string;
     let scope: "user" | "organization";
     let ownerId: string;
+    let hiddenRoomFolders: string[] = [];
 
     if (query.scope === "me") {
       ownerId = userContext.userId;
@@ -102,7 +99,11 @@ export default function mount(app: OpenAPIHonoWithAuth) {
     } else if (query.scope === "org") {
       ownerId = query.organizationId!;
       scope = "organization";
-      await requireDriveFileAccess(authContext, scope, ownerId);
+      ({ hiddenRoomFolders } = await requireDriveFileAccess(
+        authContext,
+        scope,
+        ownerId,
+      ));
       prefix = buildOrganizationDriveFilePrefix(ownerId);
     } else {
       throw badRequest("Invalid scope. Must be 'me' or 'org'.");
@@ -156,13 +157,19 @@ export default function mount(app: OpenAPIHonoWithAuth) {
           })
         : undefined;
     // Agents reach tables only through a task's scope, never a workspace list.
-    const tableActor = isUserAuthContext(authContext)
-      ? await resolveTableActor(authContext, workspaceContext.workspaceId)
+    // The store checks above already proved this person may read the
+    // workspace; API keys and OAuth carry no active workspace header (SOKD-484).
+    const tableActor: TableActor | null = isUserAuthContext(authContext)
+      ? {
+          workspaceId: workspaceContext.workspaceId,
+          userId: userContext.userId,
+          actorId: userContext.userId,
+          actorKind: "user",
+        }
       : null;
 
     const page = await fetchDriveRecentsPage({
       prefix,
-      token,
       limit: take,
       cursor,
       cursorSecret: env.BETTER_AUTH_SECRET,
@@ -173,12 +180,16 @@ export default function mount(app: OpenAPIHonoWithAuth) {
       },
       ...(searchQuery ? { searchQuery } : {}),
       ...(driveFilePathnames ? { driveFilePathnames } : {}),
+      hiddenRoomFolders,
       fetchTaskOutputs: ({ cursor: taskCursor, take: taskTake }) =>
         fetchDriveTaskOutputRecentsBatch({
           baseTaskWhere,
           cursor: taskCursor,
           take: taskTake,
           ...(searchQuery ? { searchQuery } : {}),
+          rawReaderCoworkerId: isCoworkerAuthContext(authContext)
+            ? authContext.coworkerId
+            : null,
         }),
       ...(tableActor
         ? {

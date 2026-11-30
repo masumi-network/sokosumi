@@ -4,6 +4,7 @@ import type {
   WorkspaceCalendarSource,
 } from "@sokosumi/core-client";
 import {
+  act,
   fireEvent,
   render,
   screen,
@@ -478,11 +479,35 @@ describe("WorkspaceCalendar Social-only view", () => {
       expect(getProjectCalendarMock).not.toHaveBeenCalled();
     });
 
-    it("shows posts alone, with no Show filter to undo it", () => {
+    it("shows posts alone, with only the canceled toggle under Show & filter", () => {
       renderCalendar({ types: ["social"], items: [POST] });
 
       expect(renderedEventTitles()).toEqual(["Launch news"]);
-      expect(screen.queryByTestId("calendar-show")).not.toBeInTheDocument();
+      expect(filterDropdownMenuMock).toHaveBeenCalledWith(
+        expect.objectContaining({
+          quickFilters: expect.objectContaining({ menu: expect.anything() }),
+        }),
+      );
+    });
+
+    it("hides canceled posts until Show canceled events is on", () => {
+      const canceled = {
+        ...POST,
+        id: "social:canceled",
+        status: "CANCELED" as const,
+      };
+      const { unmount } = renderCalendar({
+        types: ["social"],
+        items: [POST, canceled],
+      });
+      expect(renderedEventTitles()).toHaveLength(1);
+      unmount();
+
+      renderCalendar(
+        { types: ["social"], items: [POST, canceled] },
+        "?timezone=UTC&showCanceled=true",
+      );
+      expect(renderedEventTitles()).toHaveLength(2);
     });
 
     it("opens on the month, not the workspace calendar's week", () => {
@@ -867,8 +892,10 @@ describe("WorkspaceCalendar Social-only view", () => {
         // Drawn at the new time before Core answers, like a drop.
         expect(renderedPostStart(POST.id)).toBe("2030-01-05T13:30:00.000Z");
 
-        resolve({ ok: true, value: {} });
-        await waitFor(() => expect(refreshMock).toHaveBeenCalled());
+        await act(async () => {
+          resolve({ ok: true, value: {} });
+        });
+        expect(refreshMock).not.toHaveBeenCalled();
       });
 
       it("puts the post back and says why when Core refuses", async () => {
@@ -926,7 +953,7 @@ describe("WorkspaceCalendar Social-only view", () => {
               scheduledAt: "2030-01-05T14:30:00.000Z",
             }),
           );
-          await waitFor(() => expect(refreshMock).toHaveBeenCalled());
+          expect(refreshMock).not.toHaveBeenCalled();
         } finally {
           vi.unstubAllGlobals();
         }

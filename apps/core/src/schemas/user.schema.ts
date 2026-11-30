@@ -3,10 +3,12 @@ import {
   isFirstAndLastNameWithinLimit,
   NOTIFICATION_CATEGORIES,
   NOTIFICATION_CHANNELS,
+  USER_NAME_MAX_LENGTH,
 } from "@sokosumi/utils";
 
 import { dateTimeSchema } from "@/helpers/datetime";
 import { SOCIAL_PROVIDER_IDS } from "@/lib/auth-social-providers";
+import { NETWORKS } from "@/lib/network";
 import { subscriptionSchema } from "@/schemas/subscription.schema";
 
 const creditBucketBreakdownItemSchema = z
@@ -24,20 +26,30 @@ const creditBucketBreakdownItemSchema = z
       description: "When this bucket expires; null if it does not expire",
       example: "2026-07-01T00:00:00.000Z",
     }),
+    project: z
+      .object({
+        id: z.string(),
+        name: z.string().nullable(),
+      })
+      .optional()
+      .openapi({
+        description:
+          "Set on Project credits: only that Project's work spends them, and they are left out of the organization's totals",
+      }),
   })
   .openapi("CreditBucketBreakdown");
 
-/** Rollup of non-subscription credits (sums over `extra.buckets` lines). */
+/** Rollup of non-subscription credits (sums over `extra.buckets` lines without a `project`). */
 const creditsResponseExtraCreditsSchema = z
   .object({
     total: z.number().openapi({
       description:
-        "Sum of original amounts granted across non-subscription buckets listed in `extra.buckets`",
+        "Sum of original amounts granted across non-subscription buckets listed in `extra.buckets`, leaving out Project credits (lines with a `project`)",
       example: 25,
     }),
     remaining: z.number().openapi({
       description:
-        "Sum of remaining balances across those buckets (matches sum of each line’s `remaining`)",
+        "Sum of remaining balances across those buckets (matches sum of each of their lines’ `remaining`)",
       example: 12.5,
     }),
     used: z.number().openapi({
@@ -67,7 +79,7 @@ const creditsResponseExtraSchema = z
     }),
     buckets: z.array(creditBucketBreakdownItemSchema).openapi({
       description:
-        "Non-subscription buckets with remaining balance (subscription-period and enterprise pool buckets omitted). Order: earliest expiresAt (non-expiring last), then smallest original allocation, then oldest createdAt, then id",
+        "Non-subscription buckets with remaining balance (subscription-period and enterprise pool buckets omitted). Order: earliest expiresAt (non-expiring last), then smallest original allocation, then oldest createdAt, then id. In the organization's own view, every Project's credits follow as their own rows with `project` set; `credits` leaves them out",
     }),
     enterprise: creditsResponseEnterpriseSchema.nullable().openapi({
       deprecated: true,
@@ -310,7 +322,7 @@ export const creditsResponseSchema = z.object({
   }),
   extra: creditsResponseExtraSchema.openapi({
     description:
-      "`extra.credits`: non-subscription totals (sums over `extra.buckets`). `extra.buckets`: per-bucket lines.",
+      "`extra.credits`: non-subscription totals (sums over `extra.buckets` lines without a `project`). `extra.buckets`: per-bucket lines, Project credits included.",
   }),
   enterprise: creditsResponseEnterpriseWalletSchema.nullable().openapi({
     description:
@@ -321,16 +333,53 @@ export const creditsResponseSchema = z.object({
     description:
       "Deprecated: prefer `spendable`, top-level `subscription`, and `extra.credits`. `total` equals `spendable`; `buffer` is extra remaining with the enterprise pool stripped.",
   }),
+  network: z.enum(NETWORKS),
 });
 
 export const updateUserNameSchema = z
   .object({
-    firstName: z.string().trim().min(1).openapi({ example: "Ada" }),
-    lastName: z.string().trim().min(1).openapi({ example: "Lovelace" }),
+    firstName: z.string().trim().min(1).optional().openapi({ example: "Ada" }),
+    lastName: z
+      .string()
+      .trim()
+      .min(1)
+      .optional()
+      .openapi({ example: "Lovelace" }),
+    name: z
+      .string()
+      .trim()
+      .min(1)
+      .max(USER_NAME_MAX_LENGTH)
+      .optional()
+      .openapi({
+        example: "Ada Lovelace",
+        description:
+          "The display name other members see. Omitted, it stays as it is.",
+      }),
   })
-  .refine(
-    ({ firstName, lastName }) =>
-      isFirstAndLastNameWithinLimit(firstName, lastName),
-    { path: ["lastName"], error: "First and last name are too long" },
-  )
+  .superRefine(({ firstName, lastName, name }, ctx) => {
+    if ((firstName === undefined) !== (lastName === undefined)) {
+      ctx.addIssue({
+        code: "custom",
+        path: [firstName === undefined ? "firstName" : "lastName"],
+        message: "Send firstName and lastName together.",
+      });
+    } else if (firstName === undefined && name === undefined) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["name"],
+        message: "Send name (the display name), or firstName and lastName.",
+      });
+    } else if (
+      firstName !== undefined &&
+      lastName !== undefined &&
+      !isFirstAndLastNameWithinLimit(firstName, lastName)
+    ) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["lastName"],
+        message: "First and last name are too long",
+      });
+    }
+  })
   .openapi("UpdateUserName");

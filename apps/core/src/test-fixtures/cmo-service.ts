@@ -10,6 +10,7 @@ import { vi } from "vitest";
 
 export const memberFindMany = vi.fn();
 export const sokoBotFindUnique = vi.fn();
+export const sokoBotUpdateMany = vi.fn();
 export const cusoFindMany = vi.fn();
 export const memberFindUnique = vi.fn();
 export const chatRoomDelete = vi.fn();
@@ -21,13 +22,25 @@ export const subscriptionFindFirst = vi.fn();
 export const subscriptionCreate = vi.fn();
 export const subscriptionUpdate = vi.fn();
 export const projectFindUnique = vi.fn();
+/** The gate's free-hiring read: null unless a test is hiring. */
+export const projectFindFirst = vi.fn();
 export const projectUpdate = vi.fn();
 export const turnFindFirst = vi.fn();
+/** Recent turns for the finish resume; none unless a test seeds them. */
+export const turnFindMany = vi.fn(async (): Promise<unknown[]> => []);
+/** The turn a save runs in; null unless a test gives its message. */
+export const turnFindUnique = vi.fn();
 export const toolCallFindMany = vi.fn();
+export const toolCallFindFirst = vi.fn();
 export const connectionFindMany = vi.fn();
 export const workspaceFindUnique = vi.fn();
+/** Other Projects of the organization (another Cuso for the same site). */
+export const projectFindMany = vi.fn(async (): Promise<unknown[]> => []);
 export const postFindFirst = vi.fn();
+export const postFindUnique = vi.fn();
 export const postFindMany = vi.fn();
+/** Reference library rows a save's style ids are looked up in. */
+export const referenceFindMany = vi.fn();
 export const postUpdate = vi.fn();
 export const postCreateMany = vi.fn();
 export const postUpdateMany = vi.fn();
@@ -44,6 +57,10 @@ export const createOrganizationWorkspace = vi.fn();
 export const organizationFindFirst = vi.fn();
 export const organizationUpdate = vi.fn();
 export const creditBucketFindFirst = vi.fn();
+/** The gate's Tester credits read: none unless a test grants them. */
+export const creditBucketFindMany = vi.fn();
+/** The Project's CMO subscription that has not ended: none unless a test seeds one. */
+export const polarSubscriptionFindFirst = vi.fn();
 export const grantFreeCredits = vi.fn();
 export const getUserWorkspace = vi.fn();
 export const messageUpsert = vi.fn();
@@ -55,6 +72,10 @@ export const projectUpdateMany = vi.fn();
 export const brainFindUnique = vi.fn();
 export const brainUpsert = vi.fn();
 export const brainUpdate = vi.fn();
+export const userFindUnique = vi.fn();
+
+/** Env values a test sets over the real ones, e.g. the hire allowlist. */
+export const envOverrides: Partial<import("@/config/env").EnvConfig> = {};
 
 type CusoFixture = {
   sokoBotId?: string;
@@ -65,6 +86,7 @@ type CusoFixture = {
   brandBrain?: unknown;
   brandBrainUpdatedAt?: Date | null;
   brandBrainConfirmedAt?: Date | null;
+  pendingAdBudget?: unknown;
 };
 
 /**
@@ -82,6 +104,7 @@ export function asCusoBot(cuso: unknown) {
       id: fixture.projectId ?? "project-1",
       workspaceId: fixture.workspaceId ?? "ws-1",
       websiteUrl: fixture.websiteUrl ?? "https://acme.io",
+      cmoPendingAdBudget: fixture.pendingAdBudget ?? null,
       workspace: { organizationId: "org-1" },
       brandBrain: fixture.brandBrain
         ? {
@@ -108,6 +131,9 @@ function matchesStrategy(row: MarketingStrategy, where: StrategyWhere = {}) {
     const actual = row[key as keyof MarketingStrategy];
     if (value && typeof value === "object" && "not" in value) {
       return actual !== (value as { not: unknown }).not;
+    }
+    if (value && typeof value === "object" && "in" in value) {
+      return (value as { in: unknown[] }).in.includes(actual);
     }
     return actual === value;
   });
@@ -193,14 +219,16 @@ const client = {
   // Runs the callback against this same mock, as one transaction would.
   $transaction: (callback: (tx: unknown) => unknown) => callback(client),
   $executeRaw: vi.fn(async () => 1),
+  $queryRaw: async (...args: unknown[]) => {
+    const project = await projectFindFirst(...args);
+    return project ? [project] : [];
+  },
   brandBrain: {
     findUnique: brainFindUnique,
     upsert: brainUpsert,
     update: brainUpdate,
   },
-  user: {
-    findUnique: async () => ({ preferredOrganizationId: "org-1" }),
-  },
+  user: { findUnique: userFindUnique },
   member: {
     findUnique: memberFindUnique,
     // An organization role read by workspace answers like one by organization.
@@ -212,6 +240,7 @@ const client = {
     // Finding Cuso by his bot or by a member: the Cuso `cusoFind` stands for.
     findFirst: async (args: unknown) => asCusoBot(await cusoFind(args)),
     findMany: cusoFindMany,
+    updateMany: sokoBotUpdateMany,
   },
   chatRoom: { delete: chatRoomDelete, update: chatRoomUpdate },
   chatRoomMessage: {
@@ -224,12 +253,16 @@ const client = {
     create: projectCreate,
     delete: projectDelete,
     findUnique: projectFindUnique,
+    // Other Cusos for the same website: none unless a test says so.
+    findMany: projectFindMany,
     update: projectUpdate,
     updateMany: projectUpdateMany,
-    // Cuso's Project lives in the business's organization (ADR 0060).
-    findFirst: async () => ({
-      workspace: { id: "ws-1", userId: null, organizationId: "org-1" },
-    }),
+    // Cuso's Project lives in the business's organization (ADR 0065); the
+    // gate's free-hiring read is `projectFindFirst`.
+    findFirst: async (args: { select?: { workspace?: unknown } }) =>
+      args.select?.workspace
+        ? { workspace: { id: "ws-1", userId: null, organizationId: "org-1" } }
+        : projectFindFirst(args),
   },
   marketingStrategy,
   fileProjectLink: { findMany: fileLinkFindMany },
@@ -237,23 +270,34 @@ const client = {
     findFirst: organizationFindFirst,
     update: organizationUpdate,
   },
-  creditBucket: { findFirst: creditBucketFindFirst },
+  creditBucket: {
+    findFirst: creditBucketFindFirst,
+    findMany: creditBucketFindMany,
+  },
+  polarSubscription: { findFirst: polarSubscriptionFindFirst },
   subscription: {
     findFirst: subscriptionFindFirst,
     create: subscriptionCreate,
     update: subscriptionUpdate,
   },
   workspace: { findUnique: workspaceFindUnique },
-  sokoBotTurn: { findFirst: turnFindFirst },
-  sokoBotToolCall: { findMany: toolCallFindMany },
+  sokoBotTurn: {
+    findFirst: turnFindFirst,
+    findUnique: turnFindUnique,
+    findMany: turnFindMany,
+  },
+  sokoBotToolCall: { findMany: toolCallFindMany, findFirst: toolCallFindFirst },
   projectSocialConnection: { findMany: connectionFindMany },
   socialPost: {
     findFirst: postFindFirst,
+    findUnique: postFindUnique,
     findMany: postFindMany,
     update: postUpdate,
     createMany: postCreateMany,
     updateMany: postUpdateMany,
   },
+  referenceImage: { findMany: referenceFindMany },
+  socialComment: { findMany: vi.fn(async (): Promise<unknown[]> => []) },
   // No piece of the approved version is written to Files unless a test says so.
   marketingStrategyFile: { findMany: async () => [] },
   // Calendar times read in UTC unless a test gives Cuso's rhythms a zone.
@@ -269,13 +313,25 @@ const client = {
 export const funding = {
   spendable: 100,
   requireFunding: vi.fn(),
-  BillingError: class extends Error {},
+  /** A hirer's Seat in the organization: allowed unless a test refuses it. */
+  requireMemberSeat: vi.fn(),
+  BillingError: class extends Error {
+    constructor(
+      message: string,
+      readonly reason: "seat" | "credits" | "cmo_paused" = "credits",
+    ) {
+      super(message);
+    }
+  },
 };
 
 /** The module mocks, keyed by what they stand for. */
 export const cmoServiceMocks = {
-  prisma: { default: client },
-  env: (actual: typeof import("@/config/env")) => actual,
+  prisma: { default: client, networkPrisma: () => client },
+  env: (actual: typeof import("@/config/env")) => ({
+    ...actual,
+    getEnv: () => ({ ...actual.getEnv(), ...envOverrides }),
+  }),
   socialPosts: { cancelSocialPost },
   sharedCreate: { createSharedSokoBot: createBot },
   controlPlane: {
@@ -291,6 +347,7 @@ export const cmoServiceMocks = {
   },
   billing: {
     requireSokoBotTurnFunding: funding.requireFunding,
+    requireMemberSeat: funding.requireMemberSeat,
     SokoBotBillingAccessError: funding.BillingError,
   },
   vercelFunctions: { waitUntil: vi.fn() },
@@ -341,8 +398,23 @@ export const revised = { ...strategy, summary: "Twice the LinkedIn posts." };
 export function resetCmoServiceMocks(): void {
   vi.clearAllMocks();
   strategyRows.length = 0;
+  // The person asking is on the hire allowlist unless a test says otherwise.
+  userFindUnique.mockResolvedValue({
+    email: "lena@harborbikes.com",
+    emailVerified: true,
+    preferredOrganizationId: "org-1",
+  });
+  for (const key of Object.keys(envOverrides)) {
+    delete envOverrides[key as keyof typeof envOverrides];
+  }
+  envOverrides.CMO_HIRE_ALLOWLIST = ["lena@harborbikes.com"];
   expireTurn.mockResolvedValue(true);
+  polarSubscriptionFindFirst.mockResolvedValue(null);
+  creditBucketFindFirst.mockResolvedValue(null);
+  creditBucketFindMany.mockResolvedValue([]);
+  projectFindFirst.mockResolvedValue(null);
   toolCallFindMany.mockResolvedValue([]);
+  toolCallFindFirst.mockResolvedValue(null);
   // A report message comes back as it was written.
   messageUpsert.mockImplementation(async (args) => ({
     id: args.create.id,
@@ -350,13 +422,19 @@ export function resetCmoServiceMocks(): void {
     metadata: args.create.metadata,
   }));
   projectUpdateMany.mockResolvedValue({ count: 1 });
+  // The Tester credit grant's liveness write finds the live Cuso unless a test archives him.
+  sokoBotUpdateMany.mockResolvedValue({ count: 1 });
   messageFindMany.mockResolvedValue([]);
-  // Every hire lives in the business's organization (ADR 0060), and the
+  // Every hire lives in the business's organization (ADR 0065), and the
   // member asking owns it unless a test says otherwise.
   workspaceFindUnique.mockResolvedValue({ organizationId: "org-1" });
   memberFindUnique.mockResolvedValue({ role: "owner" });
-  // A Project with no logo, DESIGN.md, site platform or Brand research files.
+  // A Project with no logo, DESIGN.md, site platform or Brand research files,
+  // in the business's organization (the access check a named Project passes).
   projectFindUnique.mockResolvedValue({
+    id: "project-1",
+    workspaceId: "ws-1",
+    workspace: { userId: null, organizationId: "org-1" },
     logo: null,
     designMdUrl: null,
     sitePlatform: null,
@@ -364,6 +442,8 @@ export function resetCmoServiceMocks(): void {
   fileLinkFindMany.mockResolvedValue([]);
   // No Social posts or connections unless a test seeds them.
   postFindMany.mockResolvedValue([]);
+  postUpdateMany.mockResolvedValue({ count: 1 });
+  referenceFindMany.mockResolvedValue([]);
   connectionFindMany.mockResolvedValue([]);
   // The Cuso a member works with is the one `cusoFind` stands for here, in
   // the business's organization.

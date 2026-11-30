@@ -27,20 +27,68 @@ export interface PublishErrorClassification {
   summary: string;
 }
 
+/**
+ * A network's monthly cap on our app's posting (X's pay-per-use spend cap):
+ * our account's limit, never the owner's, and it lifts when we raise it or
+ * the month turns.
+ */
+const PLATFORM_PAUSE = /spend.?cap|usage.?cap|UsageCapExceeded/i;
+
+/** What `lastError` says while a network pauses our posting: our words, no cap. */
+export function platformPausedSummary(provider: SocialPostProvider): string {
+  return `${socialPostProviderLabel(provider)} paused our posting for now. We try again every hour.`;
+}
+
+export const PLATFORM_PAUSED = "platform_paused";
+
 function summarize(value: string | null | undefined): string {
   const flat = (value ?? "").replace(/\s+/g, " ").trim();
   return flat ? flat.slice(0, SUMMARY_LIMIT) : UNKNOWN_SUMMARY;
 }
 
-function classifyApiError(error: ComposioApiError): PublishErrorClassification {
+function isXImageRejection(message: string): boolean {
+  return (
+    message.startsWith("X could not upload the image") &&
+    [
+      "The image type was rejected. Try a JPEG or PNG image.",
+      "The image file is too large. Use an image under 5 MB.",
+      "The image upload request has invalid parameters. Try again or use a different image.",
+      "The image file is invalid or damaged. Try a different image.",
+      "The image file is missing. Attach it again.",
+    ].some((reason) => message.endsWith(`: ${reason}`))
+  );
+}
+
+function classifyApiError(
+  error: ComposioApiError,
+  provider: SocialPostProvider,
+): PublishErrorClassification {
+  if (PLATFORM_PAUSE.test(error.message)) {
+    return {
+      kind: PLATFORM_PAUSED,
+      transient: true,
+      summary: platformPausedSummary(provider),
+    };
+  }
   const summary = summarize(error.message);
-  if (error.httpStatus === 429) {
+  const status = error.providerStatus ?? error.httpStatus;
+  const imageMessage = error.message.startsWith("X could not upload the image")
+    ? error.message
+    : "";
+  if (status === 429 || /rate.?limit/i.test(imageMessage)) {
     return { kind: "rate_limited", transient: true, summary };
   }
-  if (error.httpStatus === 401 || error.httpStatus === 403) {
+  if (
+    status === 401 ||
+    (status === 403 && !isXImageRejection(error.message)) ||
+    /unauthori[sz]ed|missing permission/i.test(imageMessage)
+  ) {
     return { kind: "unauthorized", transient: false, summary };
   }
-  if (error.httpStatus >= 500) {
+  if (/timed out|timeout/i.test(imageMessage)) {
+    return { kind: "timeout", transient: true, summary };
+  }
+  if (status >= 500 || /temporarily/i.test(imageMessage)) {
     return {
       kind: /timed out|timeout/i.test(error.message)
         ? "timeout"
@@ -58,17 +106,26 @@ function classifyToolError(
 ): PublishErrorClassification {
   const providerMessage = error.providerMessage ?? "";
   const status = error.providerStatus;
+  if (PLATFORM_PAUSE.test(`${providerMessage} ${error.message}`)) {
+    return {
+      kind: PLATFORM_PAUSED,
+      transient: true,
+      summary: platformPausedSummary(provider),
+    };
+  }
   const label = socialPostProviderLabel(provider);
   const summary = summarize(
-    providerMessage
-      ? `${label} rejected the post${status ? ` (${status})` : ""}: ${providerMessage}`
-      : error.message,
+    provider === "x" && error.message.startsWith("X could not upload the image")
+      ? error.message
+      : providerMessage
+        ? `${label} rejected the post${status ? ` (${status})` : ""}: ${providerMessage}`
+        : error.message,
   );
   const isXMediaStep = provider === "x" && /media|upload/i.test(error.message);
   if (
     status === 401 ||
     (status === 403 &&
-      (isXMediaStep ||
+      ((isXMediaStep && !isXImageRejection(error.message)) ||
         /permission|scope|forbidden|unauthori[sz]ed/i.test(providerMessage))) ||
     (isXMediaStep && /\b40[13]\b/.test(providerMessage)) ||
     /unauthori[sz]ed|expired.?token|token.*expired|missing.?permission|missing.?scope/i.test(
@@ -118,7 +175,8 @@ export function classifyPublishError(
   if (error instanceof ComposioPublishOutcomeUnknownError) {
     return { kind: "unknown", transient: false, summary: error.message };
   }
-  if (error instanceof ComposioApiError) return classifyApiError(error);
+  if (error instanceof ComposioApiError)
+    return classifyApiError(error, provider);
   if (error instanceof ComposioToolError)
     return classifyToolError(error, provider);
   if (error instanceof SocialPostMediaError) {

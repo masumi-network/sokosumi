@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   renderAccessRequestEmail,
   renderChatRoomInvitationEmail,
+  renderCusoLowCreditsEmail,
   renderEmailCodeEmail,
   renderJobFailureNotificationEmail,
   renderLowBalanceEmail,
@@ -81,6 +82,26 @@ describe("email renderers", () => {
     expect(rendered.html).not.toContain("href=");
   });
 
+  it.each([
+    ["en", "Your CMO.XYZ code: 042917", "Enter this code in CMO.XYZ"],
+    ["de", "Dein CMO.XYZ-Code: 042917", "Gib diesen Code in CMO.XYZ ein"],
+    ["es", "Tu código de CMO.XYZ: 042917", "Introduce este código en CMO.XYZ"],
+  ] as const)(
+    "names CMO.XYZ, never Sokosumi, in a code asked for from CMO (%s)",
+    async (locale, subject, message) => {
+      const rendered = await renderEmailCodeEmail({
+        brand: "cmo",
+        locale,
+        code: "042917",
+        expiresInMinutes: 10,
+      });
+
+      expect(rendered.subject).toBe(subject);
+      expect(rendered.html).toContain(message);
+      expect(rendered.html.toLowerCase()).not.toContain("sokosumi");
+    },
+  );
+
   it("writes the email code email in the reader's language", async () => {
     const rendered = await renderEmailCodeEmail({
       locale: "de",
@@ -122,26 +143,42 @@ describe("email renderers", () => {
     );
   });
 
-  it("renders job failure notification emails with formatted output", async () => {
-    const rendered = await renderJobFailureNotificationEmail({
-      agentBlockchainIdentifier: "agent-blockchain-id",
-      agentId: "agent-id",
-      agentName: "Planner",
-      agentStatus: "failed",
-      jobBlockchainIdentifier: "job-blockchain-id",
-      jobId: "job-id",
-      locale: "en",
-      network: "mainnet",
-      onChainStatus: "withdrawn",
-      result: JSON.stringify({ error: "failure" }),
-      resultHash: "result-hash",
-    });
+  it.each([
+    ["en", "Sokosumi - Job job-id failed"],
+    ["de", "Sokosumi - Job job-id fehlgeschlagen"],
+    ["es", "Sokosumi - El job job-id ha fallado"],
+  ])(
+    "renders job failure subjects and formatted output in %s",
+    async (locale, subject) => {
+      const job = {
+        agentBlockchainIdentifier: "agent-blockchain-id",
+        agentId: "agent-id",
+        agentName: "Planner",
+        agentStatus: "failed",
+        jobBlockchainIdentifier: "job-blockchain-id",
+        jobId: "job-id",
+        locale,
+        onChainStatus: "withdrawn",
+        result: JSON.stringify({ error: "failure" }),
+        resultHash: "result-hash",
+      };
+      const rendered = await renderJobFailureNotificationEmail({
+        ...job,
+        network: "Mainnet",
+      });
+      const preprod = await renderJobFailureNotificationEmail({
+        ...job,
+        network: "Preprod",
+        isPreprodJob: true,
+      });
 
-    expect(rendered.subject).toBe("Sokosumi - Job job-id failed");
-    expect(rendered.html).toContain("agent-blockchain-id");
-    expect(rendered.html).toContain("&quot;error&quot;: &quot;failure&quot;");
-    expect(rendered.html).toContain("result-hash");
-  });
+      expect(rendered.subject).toBe(subject);
+      expect(preprod.subject).toBe(`[Preprod] ${subject}`);
+      expect(rendered.html).toContain("agent-blockchain-id");
+      expect(rendered.html).toContain("&quot;error&quot;: &quot;failure&quot;");
+      expect(rendered.html).toContain("result-hash");
+    },
+  );
 
   it("renders a low-balance billing email with the remaining credits", async () => {
     const rendered = await renderLowBalanceEmail({
@@ -157,6 +194,39 @@ describe("email renderers", () => {
     expect(rendered.html).toContain(
       "https://app.sokosumi.com/billing?tab=credits",
     );
+  });
+
+  it("renders a Cuso's low-credit email with his credits, his next grant and CMO's link", async () => {
+    const rendered = await renderCusoLowCreditsEmail({
+      actionUrl: "https://app.cmo.xyz/settings?project=p-1",
+      businessName: "acme.com",
+      credits: 900,
+      cusoName: "Cuso",
+      locale: "en",
+      nextGrantAt: new Date("2026-12-01T00:00:00.000Z"),
+      recipientName: "Sandro",
+    });
+
+    expect(rendered.subject).toBe(
+      "CMO - Cuso for acme.com is running low on credits",
+    );
+    expect(rendered.html).toContain("900");
+    expect(rendered.html).toContain("December 1, 2026");
+    expect(rendered.html).toContain("https://app.cmo.xyz/settings?project=p-1");
+    expect(rendered.html).not.toContain("/billing");
+  });
+
+  it("names no next grant when a Cuso has none coming", async () => {
+    const rendered = await renderCusoLowCreditsEmail({
+      actionUrl: "https://app.cmo.xyz/settings?project=p-1",
+      businessName: "acme.com",
+      credits: 12,
+      cusoName: "Cuso",
+      locale: "en",
+      nextGrantAt: null,
+    });
+
+    expect(rendered.html).not.toContain("next plan credits");
   });
 
   it("links the notification settings from the footer", async () => {

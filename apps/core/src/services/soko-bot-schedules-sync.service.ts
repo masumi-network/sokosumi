@@ -1,24 +1,35 @@
 import { randomUUID } from "node:crypto";
+import { sharedTable } from "@sokosumi/database/sql-tables";
 import {
-  getSokoBotVersion,
+  parseOwnerAuthority,
   redactSokoBotSensitiveText,
-  SOKO_BOT_CMO_RHYTHMS,
-  SOKO_BOT_SYSTEM_SCHEDULES,
-  sokoBotSystemSchedulePrompt,
 } from "@sokosumi/soko-bot";
+import { CORE_API_ERROR_KINDS } from "@sokosumi/utils";
 import { HTTPException } from "hono/http-exception";
 import { getEnv } from "@/config/env";
 import { computeNextRunWithMinimumInterval } from "@/helpers/cron";
-import { isSharedSokoBot } from "@/helpers/soko-bot-kind";
 import prisma from "@/lib/db/prisma";
 import { CONCURRENCY_CONFLICT_KIND } from "@/lib/db/transaction";
+import { createCoreLogger, emitCoreError, logCoreWarning } from "@/lib/evlog";
 import { sokoBotScheduleActingUserId } from "@/lib/soko-bot/acting-user";
+import {
+  DetachedNetworkRefusal,
+  requireDetachedTurnProvenance,
+} from "@/lib/soko-bot/detached-network";
+import { isScheduleAuthorityRevoked } from "@/lib/soko-bot/owner-authority";
 import {
   isRetryableSokoBotRuntimeError,
   SokoBotRuntimeUnavailableError,
 } from "@/lib/soko-bot/runtime-errors";
 import {
-  inheritedScheduleRoute,
+  finishStaleSchedule,
+  isTemporaryScheduleRefusal,
+  type ScheduledTurnProvenance,
+  scheduleTurnProvenance,
+} from "@/lib/soko-bot/schedule-resume";
+import { nextEffectiveRun } from "@/lib/soko-bot/schedule-run-changes";
+import {
+  scheduleAuthorityRoute,
   systemScheduleRoute,
 } from "@/lib/soko-bot/system-routes";
 import {
@@ -28,11 +39,16 @@ import {
   sokoBotControlPlane,
 } from "@/services/soko-bot-control-plane.service";
 import {
-  buildSystemBeatMessage,
   proactiveGate,
   stageSokoBotNudges,
 } from "@/services/soko-bot-proactive.service";
-import { MAX_CONSECUTIVE_SCHEDULE_FAILURES } from "@/services/soko-bot-schedule.service";
+import {
+  disableScheduleIfCountLimitMet,
+  isPlatformTurnFailure,
+  MAX_CONSECUTIVE_SCHEDULE_FAILURES,
+  recordCompletedScheduleRun,
+} from "@/services/soko-bot-schedule.service";
+import { buildScheduledSystemBeat } from "@/services/soko-bot-scheduled-beat.service";
 
 const SCHEDULE_LEASE_MS = 5 * 60 * 1_000;
 const BUSY_RETRY_DELAY_MS = 60_000;
@@ -46,20 +62,64 @@ const MAX_SCHEDULE_ERROR_DETAIL_BYTES = 1_000;
 
 export interface SokoBotScheduleSyncInput {
   shouldContinue: () => boolean;
+  /**
+   * Claim only this schedule's due or recoverable runs. The owner benchmark
+   * fires its own schedule this way without touching anyone else's work.
+   */
+  scheduleId?: string;
   enqueueReconciliation?: (input: {
     turnId: string;
-    leaseToken?: string;
+    leaseToken: string;
   }) => void;
 }
 
 export interface SokoBotScheduleSyncResult {
   claimed: number;
+  /** The schedule runs this sync claimed. */
+  runIds: string[];
   completed: number;
   failed: number;
   deferred: number;
 }
 
+interface ScheduleFailures {
+  id: string;
+  sokoBotId: string;
+  systemKey: string | null;
+  consecutiveFailures: number;
+}
+
+function disablesSchedule(consecutiveFailures: number): boolean {
+  return consecutiveFailures + 1 >= MAX_CONSECUTIVE_SCHEDULE_FAILURES;
+}
+
+/** After a counted failure: alerts when that failure switched it off. */
+function reportIfDisabled(schedule: ScheduleFailures): void {
+  if (disablesSchedule(schedule.consecutiveFailures))
+    reportScheduleDisabled(schedule);
+}
+
+/**
+ * A schedule that switched itself off stays off until someone turns it back
+ * on; a built-in rhythm is never re-created, so the bot loses it for good.
+ */
+function reportScheduleDisabled(schedule: ScheduleFailures): void {
+  emitCoreError(
+    {
+      operation: "soko_bot_schedules_sync",
+      sokoBot: { id: schedule.sokoBotId },
+      schedule: { id: schedule.id, systemKey: schedule.systemKey },
+    },
+    {
+      message: "A Soko Bot schedule switched itself off",
+      why: `It failed ${MAX_CONSECUTIVE_SCHEDULE_FAILURES} runs in a row for reasons of its own (platform failures do not count)`,
+      fix: "Read its runs' errorKind and errorDetail in soko_bot_schedule_run, fix the cause, then enable the schedule again (set consecutiveFailures to 0).",
+    },
+  );
+}
+
 interface ClaimedOccurrence {
+  provenance: ScheduledTurnProvenance;
   run: {
     id: string;
     attempt: number;
@@ -68,23 +128,33 @@ interface ClaimedOccurrence {
     turnId: string | null;
     leaseToken: string;
     leaseExpiresAt: Date | null;
-    status: string;
+    status: "CLAIMED";
   };
   schedule: {
     id: string;
+    jobId: string | null;
+    network: string | null;
+    preprodGeneration: number | null;
     sokoBotId: string;
     requestedByUserId: string | null;
-    sokoBot: { userId: string | null };
+    sokoBot: {
+      userId: string | null;
+      projectId?: string | null;
+      versionId?: string | null;
+    };
     workspaceId: string;
     cronExpression: string;
     timezone: string;
     prompt: string;
     systemKey: string | null;
     capabilityNames: string[];
+    authority?: unknown;
     consecutiveFailures: number;
   };
   scheduledFor: Date;
 }
+
+type PickupResult = ClaimedOccurrence | "skipped" | null;
 
 function prismaErrorCode(error: unknown): string | null {
   if (!error || typeof error !== "object" || !("code" in error)) return null;
@@ -173,6 +243,7 @@ export function scheduleRunPrompt(schedule: {
   timezone: string;
   taskId: string | null;
   jobId: string | null;
+  authority?: unknown;
 }): string {
   if (schedule.systemKey) return schedule.prompt;
   const watches = schedule.taskId
@@ -180,41 +251,105 @@ export function scheduleRunPrompt(schedule: {
     : schedule.jobId
       ? ` It watches Job ${schedule.jobId}; Core removes it once that Job finishes.`
       : "";
-  const lifecycle = schedule.runOnce
-    ? "It runs once; Core removes it after this run."
-    : `It repeats (cron "${schedule.cronExpression}", ${schedule.timezone}). When its purpose is done, remove it with delete_schedule and scheduleId ${schedule.id}.`;
+  const keepsRunning = `It repeats (cron "${schedule.cronExpression}", ${schedule.timezone}) and keeps running: only the owner ends it. Never delete or switch it off; if it looks done or outdated, say so and let the owner decide.`;
+  let lifecycle: string;
+  if (schedule.runOnce) {
+    lifecycle = "It runs once; Core removes it after this run.";
+  } else {
+    // Persisted OwnerAuthority is the single source of truth; legacy null or
+    // malformed rows keep running until an owner explicitly binds a stop rule.
+    const authority = parseOwnerAuthority(schedule.authority);
+    const stopRule = authority?.stopRule;
+    if (
+      !stopRule ||
+      stopRule.mode === "never" ||
+      stopRule.mode === "owner_authorized_stop"
+    ) {
+      lifecycle = keepsRunning;
+    } else if (stopRule.mode === "ends_on") {
+      lifecycle = `It repeats (cron "${schedule.cronExpression}", ${schedule.timezone}). Its owner stop rule allows ending it on or after ${stopRule.endsOn}; once that time is reached, remove it with delete_schedule and scheduleId ${schedule.id}.`;
+    } else if (stopRule.mode === "ends_after_runs") {
+      const unit = stopRule.maxRuns === 1 ? "run" : "runs";
+      lifecycle = `It repeats (cron "${schedule.cronExpression}", ${schedule.timezone}). Its owner stop rule ends it automatically after ${stopRule.maxRuns} successful ${unit}; do not delete or switch it off yourself.`;
+    } else {
+      const kind = stopRule.targetKind === "task" ? "Task" : "Job";
+      lifecycle = `It repeats (cron "${schedule.cronExpression}", ${schedule.timezone}). Its owner stop rule allows ending it once ${kind} ${stopRule.targetId} is settled; only then remove it with delete_schedule and scheduleId ${schedule.id}.`;
+    }
+  }
   return `[Schedule "${schedule.name}" (scheduleId ${schedule.id}). ${lifecycle}${watches}]\n\n${schedule.prompt}`;
 }
 
 export class SokoBotSchedulesSyncService {
-  private async claimRecoverableRun(): Promise<ClaimedOccurrence | null> {
+  private async claimRecoverableRun(
+    scheduleId: string | undefined,
+    skipped: Set<string>,
+  ): Promise<PickupResult> {
     const now = new Date();
     const pending = await prisma.sokoBotScheduleRun.findFirst({
       where: {
+        ...(scheduleId ? { scheduleId } : {}),
         schedule: {
+          ...(skipped.size ? { id: { notIn: [...skipped] } } : {}),
           sokoBot: {
             archivedAt: null,
             status: { not: "PAUSED" },
           },
         },
-        OR: [
+        AND: [
           {
-            status: "PENDING",
-            OR: [{ leaseExpiresAt: null }, { leaseExpiresAt: { lte: now } }],
+            // Keep one-time retries (`runOnce: true`) and reconciliation of
+            // already-started turns (`turnId !== null`), while fencing
+            // unstarted occurrences on disabled recurring schedules (e.g.
+            // after `ends_after_runs` disables the schedule).
+            OR: [
+              { turnId: { not: null } },
+              { schedule: { enabled: true } },
+              { schedule: { runOnce: true } },
+            ],
           },
           {
-            status: "CLAIMED",
-            leaseExpiresAt: { lte: now },
+            OR: [
+              {
+                status: "PENDING",
+                OR: [
+                  { leaseExpiresAt: null },
+                  { leaseExpiresAt: { lte: now } },
+                ],
+              },
+              {
+                status: "CLAIMED",
+                leaseExpiresAt: { lte: now },
+              },
+            ],
           },
         ],
       },
       include: {
-        schedule: { include: { sokoBot: { select: { userId: true } } } },
+        schedule: {
+          include: {
+            sokoBot: {
+              select: { userId: true, projectId: true, versionId: true },
+            },
+          },
+        },
       },
       orderBy: [{ leaseExpiresAt: "asc" }, { id: "asc" }],
     });
     if (!pending) return null;
+    const { schedule, ...run } = pending;
+    const provenance = await scheduleTurnProvenance(schedule).catch(
+      (error: unknown) => {
+        if (error instanceof DetachedNetworkRefusal) return error;
+        throw error;
+      },
+    );
+    if (provenance instanceof DetachedNetworkRefusal) {
+      if (provenance.final) await finishStaleSchedule(schedule, run);
+      skipped.add(schedule.id);
+      return "skipped";
+    }
     const leaseToken = randomUUID();
+    const leaseExpiresAt = new Date(Date.now() + SCHEDULE_LEASE_MS);
     const claimed = await prisma.sokoBotScheduleRun.updateMany({
       where: {
         id: pending.id,
@@ -228,12 +363,12 @@ export class SokoBotSchedulesSyncService {
         attempt: { increment: 1 },
         prompt: pending.prompt ?? pending.schedule.prompt,
         leaseToken,
-        leaseExpiresAt: new Date(Date.now() + SCHEDULE_LEASE_MS),
+        leaseExpiresAt,
       },
     });
     if (claimed.count === 0) return null;
-    const { schedule, ...run } = pending;
     return {
+      provenance,
       run: {
         id: run.id,
         attempt: pending.attempt + 1,
@@ -241,7 +376,7 @@ export class SokoBotSchedulesSyncService {
         prompt: run.prompt ?? pending.schedule.prompt,
         turnId: run.turnId,
         leaseToken,
-        leaseExpiresAt: new Date(Date.now() + SCHEDULE_LEASE_MS),
+        leaseExpiresAt,
         status: "CLAIMED",
       },
       schedule,
@@ -249,11 +384,16 @@ export class SokoBotSchedulesSyncService {
     };
   }
 
-  private async claimDueOccurrence(): Promise<ClaimedOccurrence | null> {
+  private async claimDueOccurrence(
+    scheduleId: string | undefined,
+    skipped: Set<string>,
+  ): Promise<PickupResult> {
     // Platform kill switch: nothing the bot starts on its own may run.
     if (getEnv().SOKO_BOT_PROACTIVE_PAUSED) return null;
     const due = await prisma.sokoBotSchedule.findFirst({
       where: {
+        ...(scheduleId ? { id: scheduleId } : {}),
+        ...(skipped.size ? { NOT: { id: { in: [...skipped] } } } : {}),
         enabled: true,
         nextRunAt: { lte: new Date() },
         sokoBot: {
@@ -266,26 +406,48 @@ export class SokoBotSchedulesSyncService {
           proactivePaused: false,
         },
       },
-      include: { sokoBot: { select: { userId: true } } },
+      include: {
+        sokoBot: { select: { userId: true, projectId: true, versionId: true } },
+      },
       orderBy: [{ nextRunAt: "asc" }, { id: "asc" }],
     });
     if (!due?.nextRunAt) return null;
+    const provenance = await scheduleTurnProvenance(due).catch(
+      (error: unknown) => {
+        if (error instanceof DetachedNetworkRefusal) return error;
+        throw error;
+      },
+    );
+    if (provenance instanceof DetachedNetworkRefusal) {
+      if (provenance.final) await finishStaleSchedule(due);
+      skipped.add(due.id);
+      return "skipped";
+    }
     if (await this.disableIfFailureBudgetExceeded(due)) {
+      return null;
+    }
+    const dueAuthority = parseOwnerAuthority(due.authority);
+    if (
+      dueAuthority?.stopRule.mode === "ends_after_runs" &&
+      due.completedRuns >= dueAuthority.stopRule.maxRuns &&
+      (await disableScheduleIfCountLimitMet(due.id, new Date()))
+    ) {
       return null;
     }
 
     const scheduledFor = due.nextRunAt;
-    const nextRunAt = due.runOnce
+    const walkFrom = new Date(Math.max(scheduledFor.getTime(), Date.now()));
+    const nextCronAt = due.runOnce
       ? scheduledFor
       : computeNextRunWithMinimumInterval(
           {
             cron: due.cronExpression,
             timezone: due.timezone,
-            from: new Date(Math.max(scheduledFor.getTime(), Date.now())),
+            from: walkFrom,
           },
           MIN_SCHEDULE_INTERVAL_MS,
         );
-    if (!nextRunAt) {
+    if (!nextCronAt) {
       await prisma.sokoBotSchedule.update({
         where: { id: due.id },
         data: {
@@ -299,6 +461,27 @@ export class SokoBotSchedulesSyncService {
     const leaseToken = randomUUID();
     const leaseExpiresAt = new Date(Date.now() + SCHEDULE_LEASE_MS);
     const claimed = await prisma.$transaction(async (tx) => {
+      let nextRunAt = nextCronAt;
+      // Only schedules a member or the bot set up have runs moved or skipped.
+      if (!due.runOnce && !due.systemKey && !due.taskId && !due.jobId) {
+        // Same lock a Calendar run change takes before it writes, so the
+        // walk below sees every run moved or skipped up to this claim.
+        await tx.$queryRaw`
+          SELECT "id" FROM ${sharedTable("soko_bot_schedule")}
+          WHERE "id" = ${due.id}::uuid
+          FOR UPDATE
+        `;
+        const changes = await tx.sokoBotScheduleRunChange.findMany({
+          where: { scheduleId: due.id },
+          select: { originalAt: true, scheduledAt: true },
+        });
+        // Cron runs a late claim missed coalesce into `nextCronAt`, but a
+        // moved run after this one fires even when its time already passed:
+        // moves walk from `scheduledFor`, cron times from `nextCronAt`.
+        nextRunAt =
+          nextEffectiveRun(due, changes, scheduledFor, nextCronAt) ??
+          nextCronAt;
+      }
       const moved = await tx.sokoBotSchedule.updateMany({
         where: {
           id: due.id,
@@ -326,6 +509,7 @@ export class SokoBotSchedulesSyncService {
     });
     if (!claimed) return null;
     return {
+      provenance,
       run: {
         id: claimed.id,
         attempt: claimed.attempt,
@@ -341,21 +525,27 @@ export class SokoBotSchedulesSyncService {
     };
   }
 
-  private async claimNextOccurrence(): Promise<ClaimedOccurrence | null> {
-    return (await this.claimRecoverableRun()) ?? this.claimDueOccurrence();
+  private async claimNextOccurrence(
+    scheduleId: string | undefined,
+    skipped: Set<string>,
+  ): Promise<PickupResult> {
+    return (
+      (await this.claimRecoverableRun(scheduleId, skipped)) ??
+      this.claimDueOccurrence(scheduleId, skipped)
+    );
   }
 
-  private async disableIfFailureBudgetExceeded(schedule: {
-    id: string;
-    consecutiveFailures: number;
-  }): Promise<boolean> {
+  private async disableIfFailureBudgetExceeded(
+    schedule: ScheduleFailures,
+  ): Promise<boolean> {
     if (schedule.consecutiveFailures < MAX_CONSECUTIVE_SCHEDULE_FAILURES) {
       return false;
     }
-    await prisma.sokoBotSchedule.updateMany({
+    const disabled = await prisma.sokoBotSchedule.updateMany({
       where: { id: schedule.id, enabled: true },
       data: { enabled: false },
     });
+    if (disabled.count > 0) reportScheduleDisabled(schedule);
     return true;
   }
 
@@ -365,7 +555,7 @@ export class SokoBotSchedulesSyncService {
   } {
     return {
       consecutiveFailures: { increment: 1 },
-      ...(consecutiveFailures + 1 >= MAX_CONSECUTIVE_SCHEDULE_FAILURES
+      ...(disablesSchedule(consecutiveFailures)
         ? { enabled: false as const }
         : {}),
     };
@@ -375,9 +565,11 @@ export class SokoBotSchedulesSyncService {
     claimed: ClaimedOccurrence,
     turnId: string | null,
     turnStatus: "COMPLETED" | "FAILED" | "CANCELLED",
+    turnErrorKind: string | null = null,
   ): Promise<boolean> {
     const completed = turnStatus === "COMPLETED";
-    return prisma.$transaction(async (tx) => {
+    const counts = !completed && !isPlatformTurnFailure(turnErrorKind);
+    const settled = await prisma.$transaction(async (tx) => {
       const settled = await tx.sokoBotScheduleRun.updateMany({
         where: {
           id: claimed.run.id,
@@ -387,7 +579,7 @@ export class SokoBotSchedulesSyncService {
         },
         data: {
           status: completed ? "COMPLETED" : "FAILED",
-          turnId: turnId ?? undefined,
+          ...(turnId != null ? { turnId } : {}),
           completedAt: new Date(),
           leaseToken: null,
           leaseExpiresAt: null,
@@ -395,14 +587,20 @@ export class SokoBotSchedulesSyncService {
         },
       });
       if (settled.count === 0) return false;
-      await tx.sokoBotSchedule.update({
-        where: { id: claimed.schedule.id },
-        data: completed
-          ? { consecutiveFailures: 0 }
-          : this.scheduleFailureUpdate(claimed.schedule.consecutiveFailures),
-      });
+      if (completed) {
+        await recordCompletedScheduleRun(tx, claimed.schedule.id, new Date());
+      } else if (counts) {
+        await tx.sokoBotSchedule.update({
+          where: { id: claimed.schedule.id },
+          data: this.scheduleFailureUpdate(
+            claimed.schedule.consecutiveFailures,
+          ),
+        });
+      }
       return true;
     });
+    if (settled && counts) reportIfDisabled(claimed.schedule);
+    return settled;
   }
 
   async syncDueSchedules(
@@ -410,6 +608,7 @@ export class SokoBotSchedulesSyncService {
   ): Promise<SokoBotScheduleSyncResult> {
     const result: SokoBotScheduleSyncResult = {
       claimed: 0,
+      runIds: [],
       completed: 0,
       failed: 0,
       deferred: 0,
@@ -417,12 +616,14 @@ export class SokoBotSchedulesSyncService {
     if (!getEnv().SOKO_BOT_ENABLED) return result;
 
     const claimed: ClaimedOccurrence[] = [];
+    const skipped = new Set<string>();
     while (input.shouldContinue() && claimed.length < BATCH_SIZE) {
-      const next = await this.claimNextOccurrence();
+      const next = await this.claimNextOccurrence(input.scheduleId, skipped);
       if (!next) break;
-      claimed.push(next);
+      if (next !== "skipped") claimed.push(next);
     }
     result.claimed = claimed.length;
+    result.runIds = claimed.map((occurrence) => occurrence.run.id);
     if (claimed.length === 0) return result;
 
     const outcomes = await Promise.allSettled(
@@ -444,19 +645,25 @@ export class SokoBotSchedulesSyncService {
     claimed: ClaimedOccurrence,
     enqueueReconciliation?: SokoBotScheduleSyncInput["enqueueReconciliation"],
   ): Promise<"completed" | "failed" | "deferred"> {
-    const { run, schedule, scheduledFor } = claimed;
+    const { run, schedule, scheduledFor, provenance } = claimed;
     try {
       let turnId = run.turnId;
       let turnStatus: string | null = null;
       let turnErrorKind: string | null = null;
       let reconciliationLeaseToken: string | undefined;
-      let startedFresh = false;
       if (turnId) {
         const existing = await prisma.sokoBotTurn.findUnique({
           where: { id: turnId },
-          select: { id: true, status: true, errorKind: true },
+          select: {
+            id: true,
+            status: true,
+            errorKind: true,
+            network: true,
+            preprodGeneration: true,
+          },
         });
         if (existing) {
+          requireDetachedTurnProvenance(provenance, existing);
           turnStatus = existing.status;
           turnErrorKind = existing.errorKind;
         } else {
@@ -481,36 +688,12 @@ export class SokoBotSchedulesSyncService {
             },
           });
           if (bot) {
-            // A CMO bot's rhythms carry one prompt, its own: a dream there
-            // must not read like an assistant's with its morning stand-up.
-            const cmo = getSokoBotVersion(bot.versionId).profile === "cmo";
-            const cmoRhythm = cmo
-              ? SOKO_BOT_CMO_RHYTHMS.find(
-                  (candidate) => candidate.key === schedule.systemKey,
-                )
-              : undefined;
-            const rhythm = SOKO_BOT_SYSTEM_SCHEDULES.find(
-              (candidate) => candidate.key === schedule.systemKey,
-            );
-            const beat = await buildSystemBeatMessage({
+            const beat = await buildScheduledSystemBeat(
               bot,
-              key: schedule.systemKey,
-              // Registry prompt wins so wording changes ship without a migration.
-              prompt: cmo
-                ? (cmoRhythm?.prompt ?? schedule.prompt)
-                : ((rhythm &&
-                    sokoBotSystemSchedulePrompt(
-                      rhythm,
-                      isSharedSokoBot(bot),
-                    )) ??
-                  schedule.prompt),
-              // Meeting prep reads the window after its own half-hour slot,
-              // so a late or retried run briefs the same meetings, once.
-              now:
-                schedule.systemKey === "meeting-prep"
-                  ? new Date(scheduledFor)
-                  : new Date(),
-            });
+              schedule.systemKey,
+              scheduledFor,
+              schedule.prompt,
+            );
             // Nothing to brief on (no external meeting, no mail waiting):
             // the occurrence is done without a turn or a cent spent.
             if (beat.skip) {
@@ -544,8 +727,15 @@ export class SokoBotSchedulesSyncService {
             "Soko Bot has reached its owner's daily limit",
           );
         }
+        const actingUserId = sokoBotScheduleActingUserId(schedule);
+        const systemRoute = systemScheduleRoute(schedule.systemKey);
+        const scheduleRevoked =
+          !systemRoute && schedule.authority != null
+            ? await isScheduleAuthorityRevoked(schedule)
+            : false;
         const started = await sokoBotControlPlane.startTurn({
-          userId: sokoBotScheduleActingUserId(schedule),
+          ...provenance,
+          userId: actingUserId,
           sokoBotId: schedule.sokoBotId,
           workspaceId: schedule.workspaceId,
           clientTurnId: sokoBotScheduleClientTurnId(schedule.id, scheduledFor),
@@ -553,10 +743,22 @@ export class SokoBotSchedulesSyncService {
           source: "SCHEDULE",
           ownScheduleId: schedule.systemKey ? undefined : schedule.id,
           // Built-in rhythms run on the route Core gives them; a schedule the
-          // owner or the bot wrote is classified like any message.
+          // owner or the bot wrote runs with its stored tools intersected
+          // against its persisted OwnerAuthority.
           presetRoute:
-            systemScheduleRoute(schedule.systemKey) ??
-            inheritedScheduleRoute(schedule.capabilityNames),
+            systemRoute ??
+            scheduleAuthorityRoute({
+              id: schedule.id,
+              sokoBotId: schedule.sokoBotId,
+              workspaceId: schedule.workspaceId,
+              capabilityNames: schedule.capabilityNames,
+              authority: schedule.authority ?? null,
+              actingUserId,
+              botUserId: schedule.sokoBot.userId,
+              botProjectId: schedule.sokoBot.projectId ?? null,
+              botVersionId: schedule.sokoBot.versionId ?? null,
+              ...(scheduleRevoked ? { revoked: true } : {}),
+            }),
           scheduleReservation: {
             runId: run.id,
             attempt: run.attempt,
@@ -567,7 +769,6 @@ export class SokoBotSchedulesSyncService {
         turnStatus = started.status;
         turnErrorKind = started.errorKind ?? null;
         reconciliationLeaseToken = started.reconciliationLeaseToken;
-        startedFresh = true;
         if (nudgeKeys.length > 0) {
           await stageSokoBotNudges(
             schedule.sokoBotId,
@@ -576,6 +777,15 @@ export class SokoBotSchedulesSyncService {
             started.turnId,
           );
         }
+      }
+
+      if (
+        provenance.network === "preprod" &&
+        turnErrorKind === CORE_API_ERROR_KINDS.SOKO_BOT_NETWORK_STALE
+      ) {
+        return (await finishStaleSchedule(schedule, { ...run, turnId }))
+          ? "failed"
+          : "deferred";
       }
 
       if (
@@ -597,6 +807,7 @@ export class SokoBotSchedulesSyncService {
           claimed,
           turnId,
           turnStatus,
+          turnErrorKind,
         );
         if (!settled) return "deferred";
         return completed ? "completed" : "failed";
@@ -613,21 +824,55 @@ export class SokoBotSchedulesSyncService {
         data: { status: "RUNNING" },
       });
       if (linked.count === 0) return "deferred";
-      if (startedFresh && turnId) {
+      if (reconciliationLeaseToken && turnId) {
         try {
           enqueueReconciliation?.({
             turnId,
             leaseToken: reconciliationLeaseToken,
           });
         } catch (error) {
-          console.warn("Failed to enqueue scheduled turn reconciliation", {
-            turnId,
-            error: error instanceof Error ? error.message : "unknown",
+          // The schedules cron runs after its response: its own event.
+          const log = createCoreLogger({
+            operation: "soko_bot_schedules_sync",
+            turn: { id: turnId },
           });
+          logCoreWarning(
+            log,
+            {
+              message: "Could not start draining a scheduled Soko Bot turn",
+              why: "Enqueueing the reconciliation threw",
+              fix: "The turn has started; the soko-bot-turns sync drains it instead.",
+            },
+            // The raw error is redacted detail, never the why.
+            { cause: error },
+          );
+          log.emit();
         }
       }
       return "deferred";
     } catch (error) {
+      if (isTemporaryScheduleRefusal(schedule, error)) {
+        await prisma.sokoBotScheduleRun.updateMany({
+          where: {
+            id: run.id,
+            status: "CLAIMED",
+            attempt: run.attempt,
+            leaseToken: run.leaseToken,
+          },
+          data: {
+            status: "PENDING",
+            attempt: { decrement: 1 },
+            leaseToken: null,
+            leaseExpiresAt: null,
+          },
+        });
+        return "deferred";
+      }
+      if (error instanceof DetachedNetworkRefusal && error.final) {
+        return (await finishStaleSchedule(schedule, run))
+          ? "failed"
+          : "deferred";
+      }
       const noDestination = error instanceof SokoBotNoDestinationError;
       const transient = isRetryableScheduleFailure(error);
       const maxAttempts = noDestination
@@ -667,10 +912,10 @@ export class SokoBotSchedulesSyncService {
           },
         });
         if (updated.count === 0) return false;
-        // A missing room is configuration, not schedule execution failure.
-        // Bound this occurrence, while keeping future occurrences eligible
-        // once the owner restores an authorized destination.
-        if (!retrying && !noDestination) {
+        // A missing room is configuration, and a transient failure (the
+        // daily limit, a runtime or database hiccup) is the platform's: they
+        // bound this occurrence but keep the schedule's later ones eligible.
+        if (!transient && !noDestination) {
           await tx.sokoBotSchedule.update({
             where: { id: claimed.schedule.id },
             data: this.scheduleFailureUpdate(
@@ -680,6 +925,8 @@ export class SokoBotSchedulesSyncService {
         }
         return true;
       });
+      if (settled && !transient && !noDestination)
+        reportIfDisabled(claimed.schedule);
       if (!settled) return "deferred";
       return retrying ? "deferred" : "failed";
     }

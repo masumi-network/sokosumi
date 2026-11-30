@@ -7,7 +7,8 @@ import { betterAuth } from "better-auth/minimal";
 import { jwt } from "better-auth/plugins";
 import { emailOTP } from "better-auth/plugins/email-otp";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { isProductionEnvironment } from "@/config/env";
+import { getEnv, isProductionEnvironment } from "@/config/env";
+import { expectCoreLog } from "@/test/core-log";
 import { emailCodeSignIn } from "./auth-email-code-sign-in";
 import { afterNewSession } from "./auth-new-session";
 import {
@@ -16,7 +17,9 @@ import {
   isRefreshTokenRotating,
   jwtKeyStoreOptions,
   oauthRefreshTokenOptions,
+  signsInToCmo,
 } from "./auth-oauth-provider";
+import { betterAuthLogger } from "./evlog-library-logs";
 
 type MemoryDb = Record<string, Record<string, unknown>[]>;
 
@@ -419,7 +422,7 @@ describe("isRefreshTokenRotating", () => {
 describe("acceptCmoPreviewCallback", () => {
   const CMO_CALLBACK = "https://app.cmo.xyz/api/auth/callback/sokosumi";
   const PREVIEW_CALLBACK =
-    "https://sokosumi-cmo-git-feat-x.preview.cmo.xyz/api/auth/callback/sokosumi";
+    "https://cmo-app-git-feat-x.preview.cmo.xyz/api/auth/callback/sokosumi";
 
   // Better Auth's authorize endpoint on an in-memory store, with the hook.
   async function authorize(registeredUris: string[], redirectUri: string) {
@@ -488,7 +491,7 @@ describe("acceptCmoPreviewCallback", () => {
   it("accepts a branch alias Vercel truncated with a hash", () => {
     expect(
       acceptCmoPreviewCallback(
-        "https://sokosumi-cmo-git-claude-sidebar-new-badge-featu-fceb86.preview.cmo.xyz/api/auth/callback/sokosumi",
+        "https://cmo-app-git-claude-sidebar-new-badge-featu-fceb86.preview.cmo.xyz/api/auth/callback/sokosumi",
         [CMO_CALLBACK],
         false,
       ),
@@ -502,12 +505,20 @@ describe("acceptCmoPreviewCallback", () => {
       "https://sokosumi-knutofq4p.preview.cmo.xyz/api/auth/callback/sokosumi",
     ],
     [
+      "a cmo-app per-deployment URL",
+      "https://cmo-app-knutofq4p.preview.cmo.xyz/api/auth/callback/sokosumi",
+    ],
+    [
       "another project on the suffix",
       "https://evil-git-x.preview.cmo.xyz/api/auth/callback/sokosumi",
     ],
     [
       "a lookalike domain",
-      "https://sokosumi-cmo-git-x.preview.cmo.xyz.evil.com/api/auth/callback/sokosumi",
+      "https://cmo-app-git-x.preview.cmo.xyz.evil.com/api/auth/callback/sokosumi",
+    ],
+    [
+      "the project's old name",
+      "https://sokosumi-cmo-git-x.preview.cmo.xyz/api/auth/callback/sokosumi",
     ],
     ["plain HTTP", PREVIEW_CALLBACK.replace("https:", "http:")],
     ["a port", PREVIEW_CALLBACK.replace(".xyz/", ".xyz:8443/")],
@@ -531,6 +542,7 @@ describe("jwtKeyStoreOptions", () => {
 
   function createSigner(db: MemoryDb, secret: string, isProduction: boolean) {
     return betterAuth({
+      logger: betterAuthLogger,
       baseURL: "https://auth.example.com",
       basePath: "/auth",
       secret,
@@ -557,6 +569,11 @@ describe("jwtKeyStoreOptions", () => {
   }
 
   it("signs with a key of its own when the stored key is another secret's", async () => {
+    expectCoreLog(
+      "warn",
+      "Skipped 1 JWKS signing key(s) encrypted with another secret",
+      3,
+    );
     const db = await forkedDb();
     const preview = createSigner(db, PREVIEW_SECRET, false);
 
@@ -569,6 +586,11 @@ describe("jwtKeyStoreOptions", () => {
   });
 
   it("publishes only the keys it can sign with", async () => {
+    expectCoreLog(
+      "warn",
+      "Skipped 1 JWKS signing key(s) encrypted with another secret",
+      3,
+    );
     const db = await forkedDb();
     const preview = createSigner(db, PREVIEW_SECRET, false);
     await sign(preview);
@@ -615,6 +637,7 @@ describe("answerCreatePromptWithNewSession", () => {
     const db = createDb();
     db.oauthClient[0].skipConsent = true;
     const codes = new Map<string, string>();
+    const askedFromCmo = new Map<string, boolean>();
     const auth = betterAuth({
       baseURL: "https://auth.example.com",
       basePath: "/auth",
@@ -633,6 +656,7 @@ describe("answerCreatePromptWithNewSession", () => {
           emailOTP({
             sendVerificationOTP: async ({ email, otp }) => {
               codes.set(email, otp);
+              askedFromCmo.set(email, await signsInToCmo());
             },
           }),
         ),
@@ -697,7 +721,7 @@ describe("answerCreatePromptWithNewSession", () => {
       });
     }
 
-    return { authorize, post, signInWithCode };
+    return { askedFromCmo, authorize, post, signInWithCode };
   }
 
   function sessionCookie(response: Response) {
@@ -743,6 +767,33 @@ describe("answerCreatePromptWithNewSession", () => {
       expectCmoCallback(result.url);
     },
   );
+
+  it("knows a code asked for inside CMO's request from one asked for on Sokosumi", async () => {
+    const env = getEnv();
+    const cmoClientId = env.CMO_OAUTH_CLIENT_ID;
+    env.CMO_OAUTH_CLIENT_ID = CLIENT_ID;
+    try {
+      const { askedFromCmo, authorize, post } = createSignUpAuth();
+      const signup = await authorize("create");
+
+      await post("/email-otp/send-verification-otp", {
+        email: EMAIL,
+        type: "sign-in",
+        oauth_query: signup.searchParams.toString(),
+      });
+      await post("/email-otp/send-verification-otp", {
+        email: "user@example.com",
+        type: "sign-in",
+      });
+
+      expect(Object.fromEntries(askedFromCmo)).toEqual({
+        [EMAIL]: true,
+        "user@example.com": false,
+      });
+    } finally {
+      env.CMO_OAUTH_CLIENT_ID = cmoClientId;
+    }
+  });
 
   it("still asks a person already signed in which account to use, though their session renews", async () => {
     const { authorize, signInWithCode } = createSignUpAuth();

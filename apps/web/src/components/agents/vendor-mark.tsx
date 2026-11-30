@@ -33,14 +33,12 @@ function VendorLogoImages({
 }) {
   return (
     <>
-      {/* eslint-disable-next-line @next/next/no-img-element */}
       <img
         src={lightSrc}
         alt={alt}
         onError={onError}
         className={cn("w-auto object-contain dark:hidden", className)}
       />
-      {/* eslint-disable-next-line @next/next/no-img-element */}
       <img
         src={darkSrc}
         alt={alt}

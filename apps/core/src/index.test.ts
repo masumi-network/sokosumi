@@ -1,5 +1,6 @@
 import { Hono } from "hono";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { expectCoreLogWhys } from "@/test/core-log";
 
 const {
   createMarkdownFromOpenApiMock,
@@ -8,7 +9,6 @@ const {
   getOpenAPI31DocumentMock,
   initSentryMock,
   serveMock,
-  validateEnvMock,
 } = vi.hoisted(() => ({
   createMarkdownFromOpenApiMock: vi.fn(),
   getBetterAuthPublicBaseUrlMock: vi.fn(),
@@ -16,7 +16,6 @@ const {
   getOpenAPI31DocumentMock: vi.fn(),
   initSentryMock: vi.fn(),
   serveMock: vi.fn(),
-  validateEnvMock: vi.fn(),
 }));
 
 vi.mock("@hono/node-server", () => ({
@@ -36,7 +35,6 @@ vi.mock("@scalar/openapi-to-markdown", () => ({
 vi.mock("@/config/env", () => ({
   getBetterAuthPublicBaseUrl: getBetterAuthPublicBaseUrlMock,
   getEnv: getEnvMock,
-  validateEnv: validateEnvMock,
 }));
 
 vi.mock("@/lib/sentry", () => ({
@@ -108,10 +106,6 @@ describe("core index", () => {
       PORT: 8787,
     });
     getBetterAuthPublicBaseUrlMock.mockReturnValue("http://localhost:8787");
-    validateEnvMock.mockReturnValue({
-      NODE_ENV: "development",
-      PORT: 8787,
-    });
     getOpenAPI31DocumentMock.mockReturnValue({
       openapi: "3.1.0",
       info: {
@@ -201,7 +195,8 @@ describe("core index", () => {
 
     const fetchHandler = await loadFetchHandler();
 
-    expect(validateEnvMock).toHaveBeenCalledTimes(1);
+    expect(getEnvMock).toHaveBeenCalledBefore(initSentryMock);
+    expect(initSentryMock).toHaveBeenCalledBefore(serveMock);
     expect(initSentryMock).toHaveBeenCalledTimes(1);
     expect(createMarkdownFromOpenApiMock).not.toHaveBeenCalled();
 
@@ -257,6 +252,12 @@ describe("core index", () => {
   });
 
   it("returns 500 when llms generation fails and retries on the next request", async () => {
+    // The failed request's event carries the error, without its text.
+    const errors = expectCoreLogWhys(
+      "error",
+      "A request failed with an unexpected error",
+      ["The route threw an error it did not handle"],
+    );
     createMarkdownFromOpenApiMock
       .mockRejectedValueOnce(new Error("boom"))
       .mockResolvedValueOnce("# llms");
@@ -268,6 +269,7 @@ describe("core index", () => {
     );
     expect(failedResponse.status).toBe(500);
     expect(createMarkdownFromOpenApiMock).toHaveBeenCalledTimes(1);
+    expect(errors[0]?.event).toMatchObject({ failure: { errorName: "Error" } });
 
     const recoveredResponse = await fetchHandler(
       new Request("http://localhost/llms.txt"),

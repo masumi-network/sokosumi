@@ -1,0 +1,63 @@
+# PostgreSQL test files that do not pass on the split layout yet, each with the
+# ticket it waits for. CI's `Test Core PostgreSQL split layout` job runs every
+# other file and fails when one fails; it then runs these and fails when one
+# of them passes: delete its line then.
+#
+# The list can grow. If a new test fails on the split layout only, and you
+# cannot make it pass there, add its line with the ticket it waits for; the
+# line shows in your diff for review. A file that fails on today's layout cannot be listed
+# away: `Test Core PostgreSQL` fails on it. Checked by
+# `scripts/split-layout-pending.mts` and `src/test/split-layout-pending.test.ts`.
+#
+# Ticket numbers are the Network switch plan's issues. Each is the first
+# ticket the file waits for, read from the first error of each failing test
+# (2026-11-24). A file can fail for a later reason once that ticket lands
+# (many also read Network tables through the shared client, tickets 20 to
+# 33): then change its ticket instead of deleting the line.
+#   19  a trigger or function body names `public.` or an unqualified table.
+#       Done (part 2, 2026-11-26): every body names its schemas, and no file
+#       waits for it. The 18 files that still failed got the ticket that owns
+#       their next error, each run alone and read from the server log.
+#   25  the shared client reads a Network table of Jobs or Agents
+#   30, 29  the shared client reads a Network table (Soko Bot, Coworker usage)
+#   27  the shared client reaches tables for Network credit balances
+#   26  a delete or erasure reaches a Network table through the shared client
+#   18  the test replays a migration written for one schema
+#   17  unqualified raw SQL, or the test's own client or SQL on `public`
+#
+# <file from apps/core> <ticket>  # reason
+src/helpers/__tests__/task-parent-links-to-subtasks.postgres.test.ts 18  # replayed migration: SQL outside a trigger names bare task_link
+src/helpers/__tests__/task-subtask-reparent-migration.postgres.test.ts 18  # replayed migration: SQL outside a trigger names bare task (from the server log; the test reports AssertionError: expected PrismaClientKnownRequestError{ …(7))
+src/helpers/soko-bot-owner-scope-backfill.postgres.test.ts 18  # replayed migration: SQL outside a trigger names bare soko_bot
+src/helpers/task-visibility.postgres.test.ts 17  # SQL outside a trigger names bare task
+src/lib/files/evidence-scope.postgres.test.ts 17  # SQL outside a trigger names bare task
+src/routes/v1/chats/rooms/retire-org-directs.postgres.test.ts 18  # replayed migration: SQL outside a trigger names bare chat_room
+src/routes/v1/tasks/task-worker-context.postgres.test.ts 27  # the shared client reaches the Network table Transaction (from the server log; the test reports a failed hook)
+src/schemas/default-coworker-chat-examples-migration.postgres.test.ts 18  # replayed migration: SQL outside a trigger names bare coworker
+src/services/chat-room-soko-bot-retry.postgres.test.ts 17  # SQL outside a trigger names bare chat_room_mention
+src/services/cmo-seo.postgres.test.ts 27  # the shared client reaches the Network table Transaction
+src/services/cmo-tester-credits.postgres.test.ts 18  # replayed migration: SQL outside a trigger names bare credit_bucket
+src/services/competitor-check-project.postgres.test.ts 27  # the shared client reaches the Network table Transaction
+src/services/competitor-feed.postgres.test.ts 27  # the shared client reaches the Network table Transaction
+src/services/competitors-overview.postgres.test.ts 27  # the shared client reaches the Network table Transaction
+src/services/competitors.postgres.test.ts 27  # the shared client reaches the Network table Transaction
+src/services/contact-suggestions.postgres.test.ts 27  # the shared client reaches the Network table Transaction (from the server log; the test reports a failed hook)
+src/services/evals/eval-lanes.postgres.test.ts 27  # the shared client reaches the Network table Transaction
+src/services/file-table-index.postgres.test.ts 17  # SQL outside a trigger names bare data_table
+src/services/fts-cut-drops-newest.postgres.test.ts 17  # SQL outside a trigger names bare file_chunk (from the server log; the test reports a failed hook)
+src/services/fts-document-drop.postgres.test.ts 17  # SQL outside a trigger names bare file_chunk
+src/services/fts-tiebreak-both-sites.postgres.test.ts 17  # SQL outside a trigger names bare file_chunk (from the server log; the test reports a failed hook)
+src/services/project-seo-close.postgres.test.ts 27  # the shared client reaches the Network table Transaction
+src/services/project-seo.postgres.test.ts 27  # the shared client reaches the Network table Transaction (from the server log; the test reports a failed hook)
+src/services/seo-analysis-concurrency.postgres.test.ts 17  # SQL outside a trigger names bare seo_audit
+src/services/seo-analysis-executor.postgres.test.ts 27  # the shared client reaches the Network table Transaction
+src/services/seo-chat-billing.postgres.test.ts 27  # the shared client reaches the Network table Transaction
+src/services/seo-chat-spend.postgres.test.ts 27  # the shared client reaches the Network table Transaction (the reservation reads the turn's debit, before any charge; origin/main stops at the same statement)
+src/services/seo-chat-quota.postgres.test.ts 27  # the shared client reaches the Network table Transaction
+src/services/seo-chat.postgres.test.ts 27  # the shared client reaches the Network table Transaction (from the server log; the test reports a failed hook)
+src/services/seo-shared-context.postgres.test.ts 27  # the shared client reaches the Network table Transaction (from the server log; the test reports a failed hook)
+src/services/soko-bot-follow-ups.postgres.test.ts 30  # fresh admission still reads shared.Job (30-2); Task charges read shared.Transaction (30-1b); schedule purge also reads shared.Job
+src/services/soko-bot-lease-clock.postgres.test.ts 17  # lock fixtures name bare soko_bot, soko_bot_intent and soko_bot_turn
+src/services/soko-bot-plan-loop.postgres.test.ts 17  # runtime authorize locks bare soko_bot
+src/services/soko-bot-schedule-run-changes.postgres.test.ts 30  # schedule purge reads shared.Job (slice 30-5)
+src/services/studio-campaign.postgres.test.ts 27  # the shared client reaches the Network table Transaction (from the server log; the test reports a failed hook)

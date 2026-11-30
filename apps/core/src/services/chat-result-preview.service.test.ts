@@ -1,4 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { notFound } from "@/helpers/error";
+import { createNetworkScope } from "@/lib/db/network-scope";
 import { persistedToolResult } from "@/lib/soko-bot/persisted-value";
 import { chatResultSnapshotSchema } from "@/schemas/chat-result-preview.schema";
 
@@ -37,7 +39,9 @@ const {
   projects: vi.fn(),
   reportMessage: vi.fn(),
 }));
+const networkScope = createNetworkScope("mainnet");
 vi.mock("@/lib/db/prisma", () => ({
+  networkPrisma: () => ({ job: { findFirst: job } }),
   default: {
     workspace: {
       findFirst: workspace,
@@ -132,6 +136,7 @@ describe("authorized chat results", () => {
   });
   it("records the real task state and turns revoked access into an opaque fallback", async () => {
     const snapshot = await resolveChatResultReference({
+      networkScope,
       reference: { kind: "task", id: "task-1" },
       actor,
       previewId: id,
@@ -158,6 +163,28 @@ describe("authorized chat results", () => {
     ]);
   });
 
+  it("shows a removed task again once it can be read, and stays unavailable while it cannot", async () => {
+    const removed = chatResultSnapshotSchema.parse({
+      workspaceId: "workspace",
+      reference: { kind: "task", id: "task-1" },
+      data: {
+        id,
+        state: "unavailable",
+        capturedAt: capturedAt.toISOString(),
+        kind: "task",
+      },
+    });
+    const [restored] = await hydrateChatResultSnapshots([removed], "owner");
+    expect(restored).toMatchObject({
+      state: "available",
+      title: "Launch campaign",
+    });
+    readTask.mockRejectedValue(notFound("Task not found"));
+    expect(await hydrateChatResultSnapshots([removed], "owner")).toEqual([
+      { id, state: "unavailable" },
+    ]);
+  });
+
   it("keeps historical task state while showing the recorded input question", async () => {
     readTask.mockResolvedValue({
       id: "task-1",
@@ -168,6 +195,7 @@ describe("authorized chat results", () => {
       events: [{ comment: "Which audience?" }],
     });
     const snapshot = await resolveChatResultReference({
+      networkScope,
       reference: { kind: "task", id: "task-1" },
       actor,
     });
@@ -190,8 +218,28 @@ describe("authorized chat results", () => {
       ],
     );
   });
+  it("summarizes an SEO Task without its machine request line", async () => {
+    readTask.mockResolvedValue({
+      id: "task-1",
+      name: "SEO audit full",
+      status: "READY",
+      description:
+        'Full SEO audit of 1 selected page:\n\nseo_audit: {"version":1}',
+      number: 12,
+      schedule: null,
+      events: [],
+    });
+    const snapshot = await resolveChatResultReference({
+      networkScope,
+      reference: { kind: "task", id: "task-1" },
+      actor,
+    });
+    expect(snapshot.data.summary).toBe("Full SEO audit of 1 selected page:");
+  });
+
   it("shows tags added after the turn while keeping the reported status", async () => {
     const snapshot = await resolveChatResultReference({
+      networkScope,
       reference: { kind: "task", id: "task-1" },
       actor,
     });
@@ -233,10 +281,12 @@ describe("authorized chat results", () => {
       runOnce: true,
     });
     const execution = await resolveChatResultReference({
+      networkScope,
       reference: { kind: "task_schedule", id: "schedule-1" },
       actor,
     });
     const followUp = await resolveChatResultReference({
+      networkScope,
       reference: { kind: "bot_schedule", id: "follow-up" },
       actor,
     });
@@ -249,20 +299,93 @@ describe("authorized chat results", () => {
       kind: "bot_schedule",
       status: "PAUSED",
       recurrence: null,
+      sourceHref: "/personal-assistant?schedule=follow-up",
+    });
+    // A card recorded with the old page link opens the schedule's row.
+    const [relinked] = await hydrateChatResultSnapshots(
+      [
+        {
+          ...followUp,
+          data: { ...followUp.data, sourceHref: "/personal-assistant" },
+        },
+      ],
+      "owner",
+    );
+    expect(relinked).toMatchObject({
+      sourceHref: "/personal-assistant?schedule=follow-up",
     });
     expect(botSchedule).toHaveBeenCalledWith(
       expect.objectContaining({
         where: {
           id: "follow-up",
-          requestedByUserId: "owner",
           workspaceId: "workspace",
+          OR: [
+            { requestedByUserId: "owner" },
+            { sokoBot: { userId: "owner" } },
+          ],
         },
+      }),
+    );
+    // In an Organization the member also reaches its shared bots' schedules.
+    workspace.mockResolvedValueOnce({
+      id: "workspace",
+      userId: null,
+      organizationId: "organization",
+    });
+    await resolveChatResultReference({
+      networkScope,
+      reference: { kind: "bot_schedule", id: "follow-up" },
+      actor,
+    });
+    expect(botSchedule).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          OR: [
+            { requestedByUserId: "owner" },
+            { sokoBot: { userId: "owner" } },
+            { sokoBot: { userId: null, deletedAt: null } },
+          ],
+        }),
       }),
     );
     botSchedule.mockResolvedValue(null);
     expect(
       await hydrateChatResultSnapshots([followUp], "someone-else"),
     ).toEqual([{ id: followUp.data.id, state: "unavailable" }]);
+  });
+  it("hides a schedule's full-audit request line, also on a card saved before", async () => {
+    taskSchedule.mockResolvedValue({
+      id: "schedule-1",
+      name: "Weekly audit",
+      state: "ACTIVE",
+      description:
+        'Full SEO audit of 2 selected pages:\n\nseo_audit: {"version":1}',
+      nextRunAt: capturedAt,
+      timezone: "Europe/Prague",
+      expr: "0 9 * * 1",
+    });
+    const card = await resolveChatResultReference({
+      networkScope,
+      reference: { kind: "task_schedule", id: "schedule-1" },
+      actor,
+    });
+    expect(card.data).toMatchObject({
+      summary: "Full SEO audit of 2 selected pages:",
+    });
+    const [hydrated] = await hydrateChatResultSnapshots(
+      [
+        {
+          ...card,
+          data: { ...card.data, summary: 'seo_monitor: {"version":2}' },
+        },
+      ],
+      "owner",
+    );
+    // The card keeps what it showed when saved, as a sentence, not the raw plan.
+    expect(hydrated).toMatchObject({
+      summary:
+        "SEO monitor. Review its saved plan before the next scheduled run.",
+    });
   });
   it("reads scheduled posts through project access outside the Ads beta", async () => {
     socialPost.mockResolvedValue({
@@ -279,6 +402,7 @@ describe("authorized chat results", () => {
       media: [],
     });
     const snapshot = await resolveChatResultReference({
+      networkScope,
       reference: { kind: "social_post", id: "post", projectId: "project" },
       actor,
     });
@@ -322,6 +446,7 @@ describe("authorized chat results", () => {
         media: [],
       });
       const snapshot = await resolveChatResultReference({
+        networkScope,
         reference: { kind: "social_post", id: "post", projectId: "project" },
         actor,
       });
@@ -384,6 +509,15 @@ describe("authorized chat results", () => {
       mimeType: "image/png",
       kind: "image",
     };
+    const initialMedia = {
+      ...oldMedia,
+      transformation: {
+        provider: "x",
+        code: "smaller_file",
+        notice: "X needs a smaller file.",
+        original: oldMedia,
+      },
+    };
     const post = {
       id: "post",
       projectId: "project",
@@ -397,7 +531,7 @@ describe("authorized chat results", () => {
       scheduledAt: capturedAt,
       publishedAt: null,
       timezone: "UTC",
-      media: [oldMedia],
+      media: [initialMedia],
       project: { workspace: { organization: null } },
       socialConnection: {
         provider: "x",
@@ -411,22 +545,33 @@ describe("authorized chat results", () => {
     liveFiles.mockResolvedValue([
       {
         id: "old-file",
+        sourceId: oldMedia.pathname,
         displayName: oldMedia.name,
         mimeType: oldMedia.mimeType,
         sizeBytes: oldMedia.size,
       },
     ]);
     const snapshot = await resolveChatResultReference({
+      networkScope,
       reference: { kind: "social_post", id: "post", projectId: "project" },
       actor,
       capturedAt,
     });
+    expect(snapshot.data.outputs[0].transformation).toEqual(
+      initialMedia.transformation,
+    );
     const scheduledAt = new Date("2026-10-07T11:00:00Z");
     const newMedia = {
       ...oldMedia,
       pathname: "drive/users/owner/after.png",
       fileUrl: "https://store.public.blob.vercel-storage.com/after.png",
       name: "after.png",
+      transformation: {
+        provider: "linkedin",
+        code: "resize",
+        notice: "LinkedIn will resize this image.",
+        original: oldMedia,
+      },
     };
     projects.mockResolvedValue([{ id: "project", workspaceId: "workspace" }]);
     socialPosts.mockResolvedValue([
@@ -437,7 +582,8 @@ describe("authorized chat results", () => {
         revision: 4,
         scheduledAt,
         timezone: "Europe/Berlin",
-        media: [newMedia],
+        media: [],
+        threadParts: [{ media: [newMedia] }],
         socialConnection: {
           provider: "linkedin",
           externalHandle: "after",
@@ -456,6 +602,7 @@ describe("authorized chat results", () => {
     liveFiles.mockResolvedValue([
       {
         id: "new-file",
+        sourceId: newMedia.pathname,
         displayName: newMedia.name,
         mimeType: newMedia.mimeType,
         sizeBytes: newMedia.size,
@@ -488,6 +635,7 @@ describe("authorized chat results", () => {
       outputs: [
         {
           name: "after.png",
+          transformation: newMedia.transformation,
           openHref: "/drive/files/new-file?scope=me",
           previewHref: "/api/drive/files/new-file/content?scope=me",
         },
@@ -506,6 +654,7 @@ describe("authorized chat results", () => {
         assetId: null,
       });
       const snapshot = await resolveChatResultReference({
+        networkScope,
         reference: {
           kind: "studio_job",
           id: "generation",
@@ -535,6 +684,7 @@ describe("authorized chat results", () => {
       bytes: 1200,
     });
     const snapshot = await resolveChatResultReference({
+      networkScope,
       reference: { kind: "studio_job", id: "generation", projectId: "project" },
       actor,
     });
@@ -583,6 +733,7 @@ describe("authorized chat results", () => {
   ])("summarizes a $status job as plain text", async (state) => {
     job.mockResolvedValue(jobRow(state));
     const snapshot = await resolveChatResultReference({
+      networkScope,
       reference: { kind: "job", id: "job" },
       actor,
       previewId: id,
@@ -605,6 +756,7 @@ describe("authorized chat results", () => {
       }),
     );
     const snapshot = await resolveChatResultReference({
+      networkScope,
       reference: { kind: "job", id: "job" },
       actor,
     });
@@ -657,6 +809,7 @@ describe("authorized chat results", () => {
       }),
     );
     const snapshot = await resolveChatResultReference({
+      networkScope,
       reference: { kind: "job", id: "job" },
       actor,
     });
@@ -674,6 +827,7 @@ describe("authorized chat results", () => {
   it("keeps a job card live after the turn that recorded it", async () => {
     job.mockResolvedValue(jobRow({ status: "processing" }));
     const snapshot = await resolveChatResultReference({
+      networkScope,
       reference: { kind: "job", id: "job" },
       actor,
     });
@@ -688,6 +842,7 @@ describe("authorized chat results", () => {
         { id: "file", displayName: "Output", mimeType, sizeBytes: null },
       ]);
       const snapshot = await resolveChatResultReference({
+        networkScope,
         reference: { kind: "file", id: "file" },
         actor,
       });
@@ -706,6 +861,7 @@ describe("authorized chat results", () => {
       },
     ]);
     const snapshot = await resolveChatResultReference({
+      networkScope,
       reference: { kind: "file", id: "file" },
       actor,
     });
@@ -735,6 +891,7 @@ describe("authorized chat results", () => {
     };
     decision.mockResolvedValue(row);
     const snapshot = await resolveChatResultReference({
+      networkScope,
       reference: { kind: "decision", id },
       actor,
     });
@@ -769,6 +926,7 @@ describe("authorized chat results", () => {
       room: { sharedSokoBot: { projectId: "project-1" } },
     });
     const snapshot = await resolveChatResultReference({
+      networkScope,
       reference: { kind: "cmo_report", id },
       actor,
     });
@@ -823,6 +981,7 @@ describe("authorized chat results", () => {
       }),
     );
     const snapshot = await resolveChatResultReference({
+      networkScope,
       reference: { kind: "job", id: "job" },
       actor,
     });
@@ -835,6 +994,7 @@ describe("authorized chat results", () => {
   });
   it("hydrates mixed-access collections without leaking an inaccessible file", async () => {
     const task = await resolveChatResultReference({
+      networkScope,
       reference: { kind: "task", id: "task-1" },
       actor,
     });
@@ -847,6 +1007,7 @@ describe("authorized chat results", () => {
       },
     ]);
     const file = await resolveChatResultReference({
+      networkScope,
       reference: { kind: "file", id: "private-file" },
       actor,
     });
@@ -872,6 +1033,7 @@ describe("project selection previews", () => {
       { id, name: "Books", identifier: "BOOK", logo: null },
     ]);
     const snapshot = await resolveChatResultReference({
+      networkScope,
       reference: { kind: "project_selection", projectIds: [id] },
       actor,
     });
@@ -897,6 +1059,7 @@ describe("project selection previews", () => {
       { id, name: "Books", identifier: null, logo: null },
     ]);
     const snapshot = await resolveChatResultReference({
+      networkScope,
       reference: { kind: "project_selection", projectIds: [id] },
       actor,
     });
@@ -904,5 +1067,20 @@ describe("project selection previews", () => {
     expect(await hydrateChatResultSnapshots([snapshot], "removed")).toEqual([
       { id: snapshot.data.id, state: "unavailable" },
     ]);
+  });
+
+  it("ignores non-UUID projectIds without querying Prisma with invalid UUID syntax", async () => {
+    workspace.mockResolvedValue({
+      id: "workspace",
+      userId: "owner",
+      organizationId: null,
+    });
+    const snapshot = await resolveChatResultReference({
+      networkScope,
+      reference: { kind: "project_selection", projectIds: ["Acme Marketing"] },
+      actor,
+    });
+    expect(projects).not.toHaveBeenCalled();
+    expect(snapshot.data.projectOptions).toEqual([]);
   });
 });

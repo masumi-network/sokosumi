@@ -1,11 +1,56 @@
+import {
+  CMO_CHAT_GUIDANCE,
+  CUSO_IDENTITY,
+  composeCusoPersona,
+  cusoToolDescription,
+} from "../cmo-texts.js";
 import { composeSokoBotPersona, type SokoBotPersona } from "../persona.js";
 import {
   isSokoBotCmoCapability,
+  isSokoBotCmoReadCapability,
+  isSokoBotCompetitorCapability,
   SOKO_BOT_CMO_CAPABILITIES,
+  SOKO_BOT_COMPETITOR_CAPABILITIES,
   type SokoBotCapability,
 } from "../policy.js";
+import { SOKO_BOT_TOOL_DESCRIPTIONS } from "../tool-contracts.js";
+import {
+  AUTO_RESULT_CARDS_SKILL_USE_WHEN_OVERRIDES,
+  applyAutoResultCardsSkill,
+  applyAutoResultCardsToolDescription,
+} from "./auto-result-cards.js";
 import { CMO_MODEL_TRIALS } from "./cmo-model-trials.js";
+import { cmoWritesMonthAtOnce } from "./cmo-skills.js";
 import { cmoV1 } from "./cmo-v1.js";
+import { cmoV2 } from "./cmo-v2.js";
+import { cmoV3 } from "./cmo-v3.js";
+import { cmoV4 } from "./cmo-v4.js";
+import { cmoV5 } from "./cmo-v5.js";
+import { cmoV6 } from "./cmo-v6.js";
+import { cmoV7 } from "./cmo-v7.js";
+import { cmoV8 } from "./cmo-v8.js";
+import { cmoV9 } from "./cmo-v9.js";
+import { cmoV10 } from "./cmo-v10.js";
+import { cmoV11 } from "./cmo-v11.js";
+import { cmoV12 } from "./cmo-v12.js";
+import { cmoV13 } from "./cmo-v13.js";
+import { cmoV14 } from "./cmo-v14.js";
+import { cmoV15 } from "./cmo-v15.js";
+import { cmoV20 } from "./cmo-v20.js";
+import { cmoTurnSkills } from "./cmo-v20-skills.js";
+import { cmoV21 } from "./cmo-v21.js";
+import { cmoV22 } from "./cmo-v22.js";
+import { cmoV23 } from "./cmo-v23.js";
+import { cmoReadsOnDemand } from "./cmo-v23-skills.js";
+import { cmoV24 } from "./cmo-v24.js";
+import { cmoV25 } from "./cmo-v25.js";
+import { cmoWritesStrategyStep } from "./cmo-v25-skills.js";
+import { cmoV28Apply } from "./cmo-v28-apply.js";
+import {
+  skillIndexSection,
+  splitSkillsForTurn,
+  turnSkillsSection,
+} from "./skill-index.js";
 import {
   getSokoBotSkill,
   SOKO_BOT_SKILLS,
@@ -45,6 +90,10 @@ import { v30 } from "./v30.js";
 import { v31 } from "./v31.js";
 import { v32 } from "./v32.js";
 import { v33 } from "./v33.js";
+import { v34 } from "./v34.js";
+import { v35 } from "./v35.js";
+import { v36 } from "./v36.js";
+import { v37 } from "./v37.js";
 
 /** Newest last. To iterate, add `vN.ts` and append it here. */
 export const SOKO_BOT_VERSIONS: readonly SokoBotVersion[] = [
@@ -81,8 +130,12 @@ export const SOKO_BOT_VERSIONS: readonly SokoBotVersion[] = [
   v31,
   v32,
   v33,
+  v34,
+  v35,
+  v36,
+  v37,
 ];
-export const DEFAULT_SOKO_BOT_VERSION_ID = "v33";
+export const DEFAULT_SOKO_BOT_VERSION_ID = "v34";
 
 /**
  * Versions of other products built on Soko Bots (CMO's Cuso). Kept out of
@@ -91,10 +144,31 @@ export const DEFAULT_SOKO_BOT_VERSION_ID = "v33";
  */
 export const SOKO_BOT_PRODUCT_VERSIONS: readonly SokoBotVersion[] = [
   cmoV1,
+  cmoV2,
+  cmoV3,
+  cmoV4,
+  cmoV5,
+  cmoV6,
+  cmoV7,
+  cmoV8,
+  cmoV9,
+  cmoV10,
+  cmoV11,
+  cmoV12,
+  cmoV13,
+  cmoV14,
+  cmoV15,
+  cmoV20,
+  cmoV21,
+  cmoV22,
+  cmoV23,
+  cmoV24,
+  cmoV25,
+  cmoV28Apply,
   ...CMO_MODEL_TRIALS,
 ];
 /** The Cuso version a new hire starts on. */
-export const CMO_SOKO_BOT_VERSION_ID = cmoV1.id;
+export const CMO_SOKO_BOT_VERSION_ID = cmoV23.id;
 /**
  * Every Cuso version. A Cuso stays on the version he was hired on until he is
  * moved, so finding one means any of these, never only the newest.
@@ -104,8 +178,43 @@ export const CMO_SOKO_BOT_VERSION_IDS: readonly string[] =
     (version) => version.id,
   );
 
+/** A Cuso version's number (cmo-v15 is 15); null for a model trial. */
+function cmoVersionNumber(id: string | null | undefined): number | null {
+  const match = /^cmo-v(\d+)$/.exec(id ?? "");
+  return match ? Number(match[1]) : null;
+}
+
+/**
+ * What an owner reads after their Cuso moved from one version to a newer
+ * one: the `whatsNew` lines of every version the move skipped over, newest
+ * first, at most four. Empty for a move that is not an upgrade.
+ */
+export function cmoWhatsNew(
+  fromVersionId: string | null | undefined,
+  toVersionId: string | null | undefined,
+): string[] {
+  const from = cmoVersionNumber(fromVersionId);
+  const to = cmoVersionNumber(toVersionId);
+  if (from === null || to === null || to <= from) return [];
+  return SOKO_BOT_PRODUCT_VERSIONS.filter((version) => {
+    const n = cmoVersionNumber(version.id);
+    return n !== null && n > from && n <= to;
+  })
+    .reverse()
+    .flatMap((version) => version.whatsNew ?? [])
+    .slice(0, 4);
+}
+
 export type { SokoBotSkill, SokoBotVersion };
-export { getSokoBotSkill, SOKO_BOT_SKILLS };
+export { applyAutoResultCardsSkill, getSokoBotSkill, SOKO_BOT_SKILLS };
+
+/** One version skill as this version's bot reads it. */
+export function getSokoBotSkillForVersion(
+  id: string,
+  version: Pick<SokoBotVersion, "autoResultCards" | "messaging">,
+): SokoBotSkill {
+  return applyAutoResultCardsSkill(getSokoBotSkill(id), version);
+}
 
 export function getSokoBotVersion(
   id: string | null | undefined,
@@ -130,20 +239,182 @@ export const SHARED_SOKO_BOT_GUIDANCE = [
   'You have no owner: every member of the team can ask you for help. Wherever these instructions, tool results or packets say "the owner" or "your owner", that means the member who asked you in a turn a member started, and the team in a turn you started yourself (a schedule, a Task event or mail). There is no owner\'s chat: you speak in your shared room, where every member can read what you write.',
 ].join("\n");
 
-/** Base prompt followed by every included skill. */
+/**
+ * Added to the static system prompt only when `version.parallelReads` is set
+ * (`R7-A` / `E16`). Same wording for Soko Bot and Cuso; zero tool names so
+ * every version's tool allowlist stays clean and the prompt prefix stays cached.
+ */
+export const PARALLEL_READS_GUIDANCE = [
+  "# Parallel reads",
+  "When several reads or lookups do not depend on each other, call them together in the same step instead of one by one. Keep writes and external actions one at a time unless the owner asked for several of the same kind, and never call a read in the same step as a call whose result it needs.",
+].join("\n");
+
+/** Description rewrites for `messaging: "send_message"` versions that drop `post_chat` and `ask_coworker`. */
+const SEND_MESSAGE_DESCRIPTION_REWRITES: Readonly<
+  Partial<Record<SokoBotCapability, readonly (readonly [string, string])[]>>
+> = {
+  create_schedule: [
+    ["posting in a chat (post_chat)", "messaging a chat (send_message)"],
+  ],
+  preview_result: [
+    [
+      "Use post_chat resultReferences for another authorized chat.",
+      "Use send_message resultReferences for another authorized chat.",
+    ],
+  ],
+  wait_for: [
+    [
+      "the next answer in a chat room (chat_reply, its roomId, for example after ask_coworker)",
+      "the next answer in a chat room (chat_reply, its roomId)",
+    ],
+    [
+      "never post_chat it into another room",
+      "never send_message it into another room",
+    ],
+  ],
+};
+
+/** A tool's description as this version's bot reads it. */
+export function sokoBotToolDescription(
+  capability: SokoBotCapability,
+  version: Pick<SokoBotVersion, "texts" | "autoResultCards" | "messaging">,
+): string {
+  const base =
+    version.texts === "cmo"
+      ? cusoToolDescription(capability)
+      : SOKO_BOT_TOOL_DESCRIPTIONS[capability];
+  const swaps =
+    version.messaging === "send_message"
+      ? SEND_MESSAGE_DESCRIPTION_REWRITES[capability]
+      : undefined;
+  const rewritten = swaps
+    ? swaps.reduce((text, [from, to]) => {
+        if (!text.includes(from))
+          throw new Error(
+            `send_message description rewrite for ${capability} no longer finds: ${from}`,
+          );
+        return text.replaceAll(from, to);
+      }, base)
+    : base;
+  return applyAutoResultCardsToolDescription(capability, rewritten, version);
+}
+
+/** Whether a version opts into R11-B tainted direct-owner unsent post ops. */
+export function sokoBotAllowsTaintedOwnerPostOps(
+  version: Pick<SokoBotVersion, "taintedOwnerPostOps">,
+): boolean {
+  return version.taintedOwnerPostOps === true;
+}
+
+/** Who the bot is told it is, ahead of its operating instructions. */
+export function sokoBotIdentity(
+  version: Pick<SokoBotVersion, "texts">,
+): string {
+  return version.texts === "cmo"
+    ? CUSO_IDENTITY
+    : "You are Soko Bot, the owner's autonomous Sokosumi project manager. Your operating instructions arrive each turn as the versioned OPERATING INSTRUCTIONS block; follow them exactly.";
+}
+
+/**
+ * The skills in the system prompt: every one in full, or for a version that
+ * loads skills on demand, the every-turn ones and the index. That prompt is
+ * then the same on every turn of the version, so the provider caches it.
+ */
+function systemSkillsPrompt(
+  version: SokoBotVersion,
+  turn: SokoBotPromptTurn | undefined,
+): string[] {
+  if (!version.skillsOnDemand)
+    return cmoTurnSkills(version.skills, turn?.clientTurnId).map((id) =>
+      getSokoBotSkillForVersion(id, version).content.trim(),
+    );
+  const { always, indexed } = splitSkillsForTurn(version, []);
+  const index = skillIndexSection(
+    indexed.map((id) => getSokoBotSkillForVersion(id, version)),
+    version.profile === "cmo",
+    version.autoResultCards
+      ? AUTO_RESULT_CARDS_SKILL_USE_WHEN_OVERRIDES
+      : undefined,
+  );
+  return [
+    ...always.map((id) =>
+      getSokoBotSkillForVersion(id, version).content.trim(),
+    ),
+    ...(index ? [index] : []),
+  ];
+}
+
+/** What Core knows about a turn before the model starts. */
+export interface SokoBotPromptTurn {
+  clientTurnId: string | null;
+  /** The turn's kind, route and source, as `SkillOccasion`s. */
+  occasions?: readonly string[];
+}
+
+/**
+ * Base prompt followed by the turn's skills: every skill in full, or for a
+ * version that loads skills on demand, the ones the turn always needs and
+ * an index of the rest.
+ */
 export function composeSystemPrompt(
   version: SokoBotVersion,
   persona?: SokoBotPersona,
+  turn?: SokoBotPromptTurn,
 ): string {
+  const perBot = version.skillsOnDemand ? [] : personaPrompt(version, persona);
   return [
-    ...(persona ? [composeSokoBotPersona(persona)] : []),
+    ...perBot.slice(0, 1),
     version.systemPrompt.trim(),
-    ...version.skills.map((id) => getSokoBotSkill(id).content.trim()),
-    ...(persona?.shared ? [SHARED_SOKO_BOT_GUIDANCE] : []),
+    ...(version.parallelReads ? [PARALLEL_READS_GUIDANCE] : []),
+    ...(version.profile === "cmo" && version.cmoChatGuidance
+      ? [CMO_CHAT_GUIDANCE]
+      : []),
+    ...systemSkillsPrompt(version, turn),
+    ...perBot.slice(1),
   ].join("\n\n");
 }
 
-const RESULT_CARD_SKILLS = new Set(["chat-result-previews", "result-cards"]);
+/** Who this bot is: its persona, and the shared-bot guidance for a team's. */
+function personaPrompt(
+  version: SokoBotVersion,
+  persona: SokoBotPersona | undefined,
+): string[] {
+  if (!persona) return [];
+  return [
+    version.texts === "cmo"
+      ? composeCusoPersona(persona.name?.trim() || "Cuso")
+      : composeSokoBotPersona(persona),
+    ...(persona.shared ? [SHARED_SOKO_BOT_GUIDANCE] : []),
+  ];
+}
+
+/**
+ * For a version that loads skills on demand, what its system prompt leaves
+ * to the turn's first message: the skills this kind of turn always needs,
+ * then this bot's persona. Empty for every other version.
+ */
+export function composeTurnPreamble(
+  version: SokoBotVersion,
+  persona?: SokoBotPersona,
+  turn?: SokoBotPromptTurn,
+): string {
+  if (!version.skillsOnDemand) return "";
+  const { forTurn } = splitSkillsForTurn(version, turn?.occasions ?? []);
+  return [
+    turnSkillsSection(
+      forTurn.map((id) => getSokoBotSkillForVersion(id, version)),
+    ),
+    ...personaPrompt(version, persona),
+  ]
+    .filter(Boolean)
+    .join("\n\n");
+}
+
+const RESULT_CARD_SKILLS = new Set([
+  "chat-result-previews",
+  "result-cards",
+  "result-cards-messaging",
+]);
 
 /** Whether the version teaches the bot to attach result cards. */
 export function versionShowsResultCards(
@@ -155,21 +426,50 @@ export function versionShowsResultCards(
 /**
  * Route ceiling ∩ version allowlist; a version narrows, it never widens. The
  * one exception is a product's own tools: a CMO bot always carries its Brand
- * Brain and strategy tools, and no other bot ever does.
+ * Brain and strategy tools, and no other bot ever does. It always carries
+ * the competitor tools too, which other bots get from their route.
  */
 export function applyVersionCapabilities(
   version: SokoBotVersion,
   capabilities: readonly SokoBotCapability[],
 ): SokoBotCapability[] {
+  const cmo = version.profile === "cmo";
+  const messagingTools: readonly SokoBotCapability[] =
+    version.messaging === "send_message"
+      ? ["post_chat", "open_direct_chat", "ask_coworker"]
+      : ["send_message", "list_recipients"];
   const routed = capabilities.filter(
-    (capability) => !isSokoBotCmoCapability(capability),
+    (capability) =>
+      capability !== "read_skill" &&
+      !isSokoBotCmoCapability(capability) &&
+      !(cmo && isSokoBotCompetitorCapability(capability)) &&
+      !messagingTools.includes(capability),
   );
   const allowed = version.capabilities
     ? routed.filter((capability) =>
         (version.capabilities as readonly string[]).includes(capability),
       )
     : routed;
-  return version.profile === "cmo"
-    ? [...allowed, ...SOKO_BOT_CMO_CAPABILITIES]
-    : allowed;
+  // A version that loads skills on demand reads them, writing skills too.
+  const skillReads: SokoBotCapability[] = version.skillsOnDemand
+    ? ["read_skill"]
+    : [];
+  return cmo
+    ? [
+        ...allowed,
+        ...skillReads,
+        // Core's month writer belongs to the production skill that calls it.
+        ...SOKO_BOT_CMO_CAPABILITIES.filter(
+          (capability) =>
+            !(version.skillsOnDemand && capability === "read_writing_skill") &&
+            (capability !== "write_month_pieces" ||
+              cmoWritesMonthAtOnce(version.skills)) &&
+            (capability !== "write_strategy" ||
+              cmoWritesStrategyStep(version.skills)) &&
+            (!isSokoBotCmoReadCapability(capability) ||
+              cmoReadsOnDemand(version.skills)),
+        ),
+        ...SOKO_BOT_COMPETITOR_CAPABILITIES,
+      ]
+    : [...allowed, ...skillReads];
 }

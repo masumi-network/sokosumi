@@ -187,6 +187,16 @@ export function firstSentence(text: string): string {
   return match ? match[0] : text;
 }
 
+/**
+ * The line under the voice's first sentence. Cuso keeps the voice as rules
+ * ("Name the product"), so the line names them as how the brand writes.
+ */
+export function voiceDetail(voice: BrandBrain["voice"]): string {
+  const rule =
+    voice.tone.slice(firstSentence(voice.tone).length).trim() || voice.do[0];
+  return rule ? `How you write: ${rule}` : "";
+}
+
 interface VoiceProps {
   brain: BrandBrain;
 }
@@ -207,7 +217,10 @@ export function Voice({ brain }: VoiceProps) {
         <blockquote className="bb-quote">“{example}”</blockquote>
       ) : null}
       <div className="bb-rules">
-        <ul>
+        <ul aria-label="How you write">
+          {brain.voice.do.length > 0 ? (
+            <li className="label">How you write</li>
+          ) : null}
           {brain.voice.do.slice(0, 3).map((rule) => (
             <li key={`do:${rule}`}>
               <Check size={14} aria-hidden="true" className="rv-yes" />
@@ -215,7 +228,10 @@ export function Voice({ brain }: VoiceProps) {
             </li>
           ))}
         </ul>
-        <ul>
+        <ul aria-label="What you avoid">
+          {brain.voice.dont.length > 0 ? (
+            <li className="label">What you avoid</li>
+          ) : null}
           {brain.voice.dont.slice(0, 3).map((rule) => (
             <li key={`dont:${rule}`}>
               <X size={14} aria-hidden="true" className="rv-no" />
@@ -631,12 +647,14 @@ export function AskForm({
   /** Ties the input to a visible label, which then names it. */
   inputId?: string;
   sentNote?: string;
-  onAsk: (text: string) => Promise<void>;
+  /** Returns a refusal message when the server declined the note, else null/void. */
+  onAsk: (text: string) => Promise<string | null | void>;
   onCancel?: () => void;
 }) {
   const [text, setText] = useState("");
-  const [state, setState] = useState<"idle" | "sent" | "failed">("idle");
-  if (state === "sent") {
+  const [sent, setSent] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  if (sent) {
     return (
       <p className="bp-sent" aria-live="polite">
         <Check size={14} aria-hidden="true" />
@@ -647,18 +665,27 @@ export function AskForm({
   return (
     <form
       className="bp-ask"
-      action={async () => {
-        const value = text.trim();
+      action={async (form) => {
+        // The field's own value: autofill or a pasted fill can leave it
+        // there without an input event reaching the state.
+        const value = String(form.get("ask") ?? "").trim();
+        setText(value);
         if (!value && !optional) return;
+        setError(null);
         try {
-          await onAsk(value);
-          setState("sent");
+          const refused = await onAsk(value);
+          if (typeof refused === "string" && refused) {
+            setError(refused);
+            return;
+          }
+          setSent(true);
         } catch {
-          setState("failed");
+          setError("That didn't send. Try again.");
         }
       }}
     >
       <input
+        name="ask"
         value={text}
         onChange={(event) => setText(event.target.value)}
         id={inputId}
@@ -678,9 +705,9 @@ export function AskForm({
           Cancel
         </button>
       ) : null}
-      {state === "failed" ? (
+      {error ? (
         <p className="alert" role="alert">
-          That didn't send. Try again.
+          {error}
         </p>
       ) : null}
     </form>

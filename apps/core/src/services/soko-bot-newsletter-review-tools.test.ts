@@ -1,10 +1,10 @@
 import type { NewsletterIssue } from "@sokosumi/database";
+import { ACTION_LABELS } from "@sokosumi/soko-bot";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   ACTION_CAPABILITIES,
   EXTERNAL_EFFECT_CAPABILITIES,
 } from "@/lib/soko-bot/action-receipts";
-import { ACTION_LABELS } from "@/lib/soko-bot/action-response";
 import {
   NEWSLETTER,
   NEWSLETTER_ISSUE,
@@ -12,6 +12,7 @@ import {
   NEWSLETTER_PROJECT_ID,
   NEWSLETTER_WORKSPACE_ID,
 } from "@/test/newsletter";
+import { testNetworkScope } from "@/test-fixtures/network-scope";
 
 // The issue service runs for real against this in-memory issue; the email
 // renderer and the Task domain are mocked, so nothing renders or mails.
@@ -38,17 +39,24 @@ const m = vi.hoisted(() => ({
   workspaceRead: vi.fn(),
 }));
 vi.mock("@/config/env", () => ({
-  getEnv: () => ({}),
+  getEnv: () => ({ BLOB_READ_WRITE_TOKEN: "t" }),
   getWebAppBaseUrl: () => "https://app.example.com",
 }));
 vi.mock("@sokosumi/email", () => ({ renderNewsletterEmail: m.render }));
 vi.mock("@/services/task-domain.service", () => ({
   createTaskForActor: m.createTask,
+}));
+vi.mock("@/services/task-domain-archive", () => ({
   archiveTaskRecord: vi.fn(),
+}));
+// PostgreSQL's clock is the test clock here.
+vi.mock("@/lib/db/database-now", () => ({
+  databaseNow: async () => new Date(),
 }));
 vi.mock("@/lib/db/prisma", () => ({
   default: {
     sokoBotToolCall: { findUnique: m.receipt, updateMany: m.finish },
+    dataRoom: { findMany: async () => [] },
     newsletterIssue: { findUnique: async () => m.issue.current },
     user: { findMany: async () => [] },
     workspace: { findUnique: m.workspaceRead },
@@ -115,6 +123,7 @@ const INPUTS: Record<Tool, Record<string, unknown>> = {
   },
 };
 const AUTHORIZED: AuthorizedSokoBotRuntime = {
+  provenance: { network: "mainnet" },
   turn: {
     id: "turn",
     sokoBotId: BOT_ID,
@@ -145,6 +154,7 @@ const AUTHORIZED: AuthorizedSokoBotRuntime = {
   },
   reader: { userId: "user", audience: "OWNER", sharedScope: null },
   classificationConfidence: 1,
+  scope: testNetworkScope(),
   toolCallLimit: 10,
   askedByKind: "OWNER",
 };

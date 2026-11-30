@@ -1,11 +1,14 @@
 import { fireEvent, render, screen } from "@testing-library/react";
+import type { ReactNode } from "react";
 import { describe, expect, it, vi } from "vitest";
 
 import {
   DriveFilePreview,
   DriveItemCard,
   DriveItemName,
+  driveFileUrl,
   driveItemActivation,
+  forcedDownloadUrl,
 } from "@/app/drive/components/drive-item-card";
 import {
   driveItemActionsClass,
@@ -25,7 +28,11 @@ vi.mock("@/components/ui/document-viewer", () => ({
     open ? <div data-testid="opened" data-viewer={`document-${kind}`} /> : null,
 }));
 
-function openFile(name: string, sizeBytes: number | null = 2048) {
+function openFile(
+  name: string,
+  sizeBytes: number | null = 2048,
+  mediaFooter?: ReactNode,
+) {
   const fileUrl = `https://store.public.blob.vercel-storage.com/drive/users/u/${name}`;
   render(
     <DriveFilePreview
@@ -33,6 +40,7 @@ function openFile(name: string, sizeBytes: number | null = 2048) {
       fileUrl={fileUrl}
       sizeBytes={sizeBytes}
       detailsHref="/drive/files/res-1"
+      mediaFooter={mediaFooter}
     >
       {({ activate, nameEl, viewers }) => (
         <DriveItemCard viewMode="list" {...driveItemActivation(activate, name)}>
@@ -93,6 +101,13 @@ describe("DriveFilePreview opens every file", () => {
     expect(screen.getByRole("link", { name: "viewerDetails" })).toHaveAttribute(
       "href",
       "/drive/files/res-1",
+    );
+  });
+
+  it("shows what goes under the player, such as the transcript", () => {
+    openFile("call.m4a", 2048, <p>transcript panel</p>);
+    expect(screen.getByTestId("drive-file-viewer")).toHaveTextContent(
+      "transcript panel",
     );
   });
 
@@ -176,5 +191,25 @@ describe("DriveItemCard actions positioning", () => {
 
     const actions = screen.getByRole("button", { name: "more" }).parentElement;
     expect(actions?.className).not.toContain("absolute");
+  });
+});
+
+describe("where a Drive file opens", () => {
+  const file = {
+    fileUrl: "https://store.public.blob.vercel-storage.com/drive/users/u/a.pdf",
+    pathname: "drive/users/u/Series A/a b.pdf",
+  };
+
+  it("opens an ordinary file at its storage URL", () => {
+    expect(driveFileUrl({ ...file, dataRoom: false })).toBe(file.fileUrl);
+    expect(forcedDownloadUrl(file.fileUrl)).toBe(`${file.fileUrl}?download=1`);
+  });
+
+  it("opens a data room's file through the app, never its storage URL", () => {
+    const url = driveFileUrl({ ...file, dataRoom: true });
+    expect(url).toBe(
+      "/api/drive/content?pathname=drive%2Fusers%2Fu%2FSeries+A%2Fa+b.pdf",
+    );
+    expect(forcedDownloadUrl(url)).toBe(`${url}&download=true`);
   });
 });

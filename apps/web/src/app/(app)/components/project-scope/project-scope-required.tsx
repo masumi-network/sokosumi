@@ -6,13 +6,15 @@ import { useId, useRef } from "react";
 import { createPortal } from "react-dom";
 
 import { Button } from "@/components/ui/button";
-import { useMountEffect } from "@/hooks/use-mount-effect";
+import { HOLDER_CLASS } from "@/components/ui/holder-surface";
+import { useProjectScopeRequiredCleanup } from "@/hooks/effects/use-project-scope-required-cleanup";
+import { useRequireProjectScope } from "@/hooks/effects/use-require-project-scope";
+import { cn } from "@/lib/utils";
 
 import {
   openProjectScope,
   openScopeCreate,
   type ProjectScopeRequest,
-  setScopeCreateOpen,
 } from "./sidebar-project-scope-state";
 import { useHasAnyScopeProject } from "./use-scope-projects";
 
@@ -29,7 +31,7 @@ import { useHasAnyScopeProject } from "./use-scope-projects";
 export function RequireProjectScope(
   request: Omit<ProjectScopeRequest, "required">,
 ) {
-  useMountEffect(() => openProjectScope({ ...request, required: true }));
+  useRequireProjectScope(request);
   return null;
 }
 
@@ -48,6 +50,8 @@ export function ProjectScopeRequired({
   autoOpen = false,
   body,
   children,
+  createActionLabel,
+  onCreated,
   onSelect,
   testId,
   title,
@@ -62,6 +66,9 @@ export function ProjectScopeRequired({
   body: string;
   /** The page's backdrop; a plain project tile when it has none. */
   children?: React.ReactNode;
+  /** Offers project creation as an explicit second entry point. */
+  createActionLabel?: string;
+  onCreated?: ProjectScopeRequest["onCreated"];
   onSelect?: ProjectScopeRequest["onSelect"];
   testId?: string;
   title?: string;
@@ -76,21 +83,17 @@ export function ProjectScopeRequired({
     null,
   );
 
-  useMountEffect(() => () => {
-    if (cancelRequest.current) {
-      cancelRequest.current();
-      setScopeCreateOpen(false);
-    }
-  });
+  useProjectScopeRequiredCleanup(cancelRequest);
 
-  function handleSelectProject(event: React.MouseEvent<HTMLButtonElement>) {
+  function handleProjectAction(opener: HTMLButtonElement, create: boolean) {
     cancelRequest.current = openProjectScope({
       required: true,
       reason: body,
       onSelect,
+      ...(onCreated ? { onCreated } : {}),
     });
-    if (shouldCreateProject) {
-      openScopeCreate(event.currentTarget);
+    if (create) {
+      openScopeCreate(opener);
     }
   }
 
@@ -101,8 +104,12 @@ export function ProjectScopeRequired({
       aria-labelledby={variant === "prompt" && title ? headingId : undefined}
       className={
         variant === "action"
-          ? "flex justify-center"
-          : "flex w-full min-w-0 flex-col items-center py-10 text-center sm:py-16"
+          ? "flex flex-wrap justify-center gap-2"
+          : // A panel, so the tile and the backdrop's cards sit on a surface, not the page.
+            cn(
+              HOLDER_CLASS,
+              "flex w-full min-w-0 flex-col items-center py-10 text-center sm:py-16",
+            )
       }
       data-testid={testId}
     >
@@ -137,11 +144,24 @@ export function ProjectScopeRequired({
         <Button
           className={variant === "prompt" ? "mt-6" : undefined}
           data-testid="project-scope-select-button"
-          onClick={handleSelectProject}
+          onClick={(event) =>
+            handleProjectAction(event.currentTarget, shouldCreateProject)
+          }
           type="button"
           variant="primary"
         >
-          {shouldCreateProject ? t("create") : t("selectProject")}
+          {shouldCreateProject
+            ? (createActionLabel ?? t("create"))
+            : t("selectProject")}
+        </Button>
+      ) : null}
+      {createActionLabel && !shouldAutoOpen && !isPending && hasProjects ? (
+        <Button
+          onClick={(event) => handleProjectAction(event.currentTarget, true)}
+          type="button"
+          variant="outline"
+        >
+          {createActionLabel}
         </Button>
       ) : null}
     </Wrapper>

@@ -1,20 +1,44 @@
 import type { Prisma } from "@sokosumi/database";
-import { creditBucketRepository } from "@sokosumi/database/repositories";
+import { PrismaRaw } from "@sokosumi/database/client";
+import { hasAssignedOrganizationSeat } from "@sokosumi/database/helpers";
+import { CMO_SOKO_BOT_VERSION_IDS } from "@sokosumi/soko-bot";
 import { convertCreditsToCents } from "@sokosumi/utils";
+import { v7 as uuidv7 } from "uuid";
 import { getEnv } from "@/config/env";
 import { isPersonalSokoBot, isSharedSokoBot } from "@/helpers/soko-bot-kind";
+import { getBalance, getOrganizationPoolBalance } from "@/lib/credits/balance";
+import { spend } from "@/lib/credits/spend";
+import { createNetworkScope, type MainnetScope } from "@/lib/db/network-scope";
 import prisma from "@/lib/db/prisma";
 import { serializableTransaction } from "@/lib/db/transaction";
 
 const SOKO_BOT_TURN_COST_HISTORY_SIZE = 3;
 const SOKO_BOT_BILLING_SHORTFALL_ERROR_KIND = "insufficient_credits";
 
-export class SokoBotBillingAccessError extends Error {}
+/** A turn cannot start: the member has no Seat, or there are not enough credits. */
+export class SokoBotBillingAccessError extends Error {
+  constructor(
+    message: string,
+    /** `cmo_paused`: a Cuso without a paid CMO plan (ADR 0068). */
+    readonly reason: "seat" | "credits" | "cmo_paused" = "credits",
+  ) {
+    super(message);
+  }
+}
 
 export interface SokoBotUsageChargeResult {
   chargedCents: bigint;
   expectedCents: bigint;
   shortfall: boolean;
+  /** The wallet the charge drew on: its organization, null for a personal
+   * one. Null too when the turn had nothing to charge. */
+  organizationId: string | null;
+  /**
+   * A Cuso's Project, whose Project credits (plan, top-up, Tester) pay his
+   * charges first (ADR 0067): the pool's low-credit notice, which links to
+   * Sokosumi's pool top-up, is not his. Null for every other bot.
+   */
+  cusoProjectId: string | null;
 }
 
 function sokoBotTurnUsageIdempotencyKey(turnId: string): string {
@@ -47,49 +71,108 @@ export interface SokoBotPayer {
   /** Personal owner; null for a shared bot, which only the organization pays for. */
   userId: string | null;
   organizationId: string | null;
+  /** The bot's Project (Cuso's): its Project credits pay first (ADR 0067). */
+  projectId?: string | null;
+  /**
+   * Cuso in free hiring (ADR 0068): his turns are not charged and start
+   * without credits.
+   */
+  freeHiring?: boolean;
+  /** A Cuso: the CMO subscription gate applies to his turns. */
+  cuso?: boolean;
+}
+
+/** The credit scope a bot's charges and gates read: its Project, or none. */
+function payerProjectScope(payer: SokoBotPayer | null): {
+  projectId: string | null;
+} {
+  return { projectId: payer?.projectId ?? null };
 }
 
 /**
  * Bots in an organization workspace bill the organization, like its Tasks.
  * A member's turn spends through that member, whose Seat gates it; a turn
- * nobody asked for draws on the pool with no Seat check (ADR 0057).
+ * nobody asked for draws on the pool with no Seat check (ADR 0057). This is
+ * where a charge's Project is resolved from Cuso, so free hiring is decided
+ * here too.
  */
 async function sokoBotPayer(
+  scope: MainnetScope,
   sokoBotId: string,
-  client: Pick<Prisma.TransactionClient, "sokoBot">,
+  client: Pick<Prisma.TransactionClient, "sokoBot" | "$queryRaw">,
 ): Promise<SokoBotPayer | null> {
   const bot = await client.sokoBot.findUnique({
     where: { id: sokoBotId },
-    select: { userId: true, workspace: { select: { organizationId: true } } },
+    select: {
+      userId: true,
+      projectId: true,
+      versionId: true,
+      workspace: { select: { organizationId: true } },
+    },
   });
-  return bot
-    ? { userId: bot.userId, organizationId: bot.workspace.organizationId }
-    : null;
+  if (!bot) return null;
+  const mayBeCuso =
+    bot.userId === null &&
+    bot.projectId !== null &&
+    CMO_SOKO_BOT_VERSION_IDS.includes(bot.versionId ?? "");
+  return {
+    userId: bot.userId,
+    organizationId: bot.workspace.organizationId,
+    projectId: bot.projectId,
+    freeHiring: mayBeCuso && (await cusoInFreeHiring(scope, sokoBotId, client)),
+    cuso: mayBeCuso,
+  };
+}
+
+async function cusoInFreeHiring(
+  scope: MainnetScope,
+  sokoBotId: string,
+  client: Pick<Prisma.TransactionClient, "sokoBot" | "$queryRaw">,
+): Promise<boolean> {
+  const { isCusoInFreeHiring } = await import("@/services/cmo-billing.service");
+  return isCusoInFreeHiring(scope, sokoBotId, client);
+}
+
+async function cusoMayWork(
+  scope: MainnetScope,
+  projectId: string,
+): Promise<boolean> {
+  const { cmoSubscriptionAllowsWork } = await import(
+    "@/services/cmo-billing.service"
+  );
+  return cmoSubscriptionAllowsWork(scope, projectId, new Date());
 }
 
 /** A shared bot's payer is its organization alone, whoever asked. */
 export function sokoBotPayerKey(payer: SokoBotPayer): string {
   return isPersonalSokoBot(payer)
     ? `${payer.userId}:${payer.organizationId ?? ""}`
-    : `org:${payer.organizationId ?? ""}`;
+    : `org:${payer.organizationId ?? ""}${payer.projectId ? `:${payer.projectId}` : ""}`;
 }
 
 /**
  * A shared bot has no member to read through, so it reads the pool without
  * a seat check. That answers "is the pool empty?" for the notice only.
  */
-async function sokoBotPayerBalance(payer: SokoBotPayer): Promise<bigint> {
+async function sokoBotPayerBalance(
+  scope: MainnetScope,
+  payer: SokoBotPayer,
+): Promise<bigint> {
   if (isPersonalSokoBot(payer)) {
-    return await creditBucketRepository.getBalance(
+    return await getBalance(
+      scope,
       payer.userId,
       payer.organizationId,
-      prisma,
+      scope.sharedDb,
+      payerProjectScope(payer),
     );
   }
   if (payer.organizationId === null) return 0n;
-  return await creditBucketRepository.getOrganizationPoolBalance(
+  return await getOrganizationPoolBalance(
+    scope,
     payer.organizationId,
-    prisma,
+    scope.sharedDb,
+    payerProjectScope(payer),
   );
 }
 
@@ -110,6 +193,7 @@ export async function notifySokoBotOutOfCredits(
     where: { id: sokoBotId },
     select: {
       userId: true,
+      projectId: true,
       workspace: {
         select: {
           organizationId: true,
@@ -122,6 +206,7 @@ export async function notifySokoBotOutOfCredits(
   const payer: SokoBotPayer = {
     userId: bot.userId,
     organizationId: bot.workspace.organizationId,
+    projectId: bot.projectId,
   };
   if (isSharedSokoBot(payer)) {
     const outOfCredits = await sokoBotIdsOutOfCredits([
@@ -152,11 +237,15 @@ export async function sokoBotIdsOutOfCredits(
   const payers = [
     ...new Map(bots.map((bot) => [sokoBotPayerKey(bot), bot])).values(),
   ];
+  const scope = createNetworkScope("mainnet");
   const balances = new Map(
     await Promise.all(
       payers.map(
         async (bot) =>
-          [sokoBotPayerKey(bot), await sokoBotPayerBalance(bot)] as const,
+          [
+            sokoBotPayerKey(bot),
+            await sokoBotPayerBalance(scope, bot),
+          ] as const,
       ),
     ),
   );
@@ -180,7 +269,26 @@ export async function requireSokoBotTurnFunding(
   userId: string | null,
   sokoBotId: string,
 ): Promise<void> {
-  const payer = await sokoBotPayer(sokoBotId, prisma);
+  const scope = createNetworkScope("mainnet");
+  const payer = await sokoBotPayer(scope, sokoBotId, scope.sharedDb);
+  if (payer?.freeHiring) {
+    // Nothing is charged, so only a member's Seat still gates the turn.
+    if (userId !== null && payer.organizationId !== null) {
+      await requireMemberSeat(userId, payer.organizationId);
+    }
+    return;
+  }
+  // Pool credits alone never pay for a Cuso's turn (ADR 0068).
+  if (
+    payer?.cuso &&
+    payer.projectId &&
+    !(await cusoMayWork(scope, payer.projectId))
+  ) {
+    throw new SokoBotBillingAccessError(
+      "Cuso is paused: his Project has no active CMO subscription.",
+      "cmo_paused",
+    );
+  }
   const shared = payer !== null && isSharedSokoBot(payer);
   // Turns record the Requester; usage records the member who paid.
   const historyMember = shared ? {} : { requestedByUserId: userId };
@@ -212,7 +320,7 @@ export async function requireSokoBotTurnFunding(
   ]);
   const [recentUsage, shortfallUsage] = await Promise.all([
     completedTurns.length > 0
-      ? prisma.sokoBotUsage.findMany({
+      ? scope.networkDb.sokoBotUsage.findMany({
           where: {
             sokoBotId,
             ...usageMember,
@@ -226,7 +334,7 @@ export async function requireSokoBotTurnFunding(
         })
       : [],
     shortfallTurn
-      ? prisma.sokoBotUsage.findUnique({
+      ? scope.networkDb.sokoBotUsage.findUnique({
           where: {
             sokoBotId_idempotencyKey: {
               sokoBotId,
@@ -237,9 +345,6 @@ export async function requireSokoBotTurnFunding(
         })
       : null,
   ]);
-  const minimumCents = convertCreditsToCents(
-    getEnv().SOKO_BOT_MIN_TURN_CREDITS,
-  );
   const recentTurnCents = recentUsage.reduce(
     (maximum, usage) => (usage.cents > maximum ? usage.cents : maximum),
     0n,
@@ -252,19 +357,45 @@ export async function requireSokoBotTurnFunding(
       ? shortfallExpectedCents - (shortfallUsage?.cents ?? 0n)
       : 0n;
   const organizationId = payer?.organizationId ?? null;
-  const balance = await creditBucketRepository.getBalance(
+  const balance = await getBalance(
+    scope,
     userId,
     organizationId,
-    prisma,
+    scope.sharedDb,
+    payerProjectScope(payer),
   );
   if (balance < shortfallCents) {
     throw new SokoBotBillingAccessError(
       `Insufficient ${payerLabel(organizationId)} credits to cover the unpaid remainder from a prior Soko Bot turn.`,
     );
   }
+  requireTurnMinimum(balance, organizationId, recentTurnCents);
+}
+
+function requireTurnMinimum(
+  balance: bigint,
+  organizationId: string | null,
+  recentTurnCents = 0n,
+): void {
+  const minimumCents = convertCreditsToCents(
+    getEnv().SOKO_BOT_MIN_TURN_CREDITS,
+  );
   if (balance < minimumCents || balance < recentTurnCents) {
     throw new SokoBotBillingAccessError(
       `Insufficient ${payerLabel(organizationId)} credits to start a Soko Bot turn.`,
+    );
+  }
+}
+
+/** A member's turn in a paid organization needs their Seat (ADR 0057). */
+export async function requireMemberSeat(
+  userId: string,
+  organizationId: string,
+): Promise<void> {
+  if (!(await hasAssignedOrganizationSeat(userId, organizationId, prisma))) {
+    throw new SokoBotBillingAccessError(
+      "An assigned seat is required to use this organization",
+      "seat",
     );
   }
 }
@@ -280,8 +411,10 @@ export async function recordSokoBotTurnUsage(
     ranModel?: boolean;
   },
   tx: Prisma.TransactionClient,
+  scope: MainnetScope,
 ): Promise<SokoBotUsageChargeResult> {
   return chargeSokoBotUsage(
+    scope,
     {
       sokoBotId: input.sokoBotId,
       userId: input.userId,
@@ -306,12 +439,29 @@ export async function recordSokoBotCheckUsage(input: {
   key: string;
   costUsd: number;
 }): Promise<SokoBotUsageChargeResult> {
-  const expectedCents = convertCreditsToCents(
-    input.costUsd * getEnv().SOKO_BOT_CREDITS_PER_USD,
-  );
+  return chargeSokoBotCredits({
+    sokoBotId: input.sokoBotId,
+    key: input.key,
+    credits: input.costUsd * getEnv().SOKO_BOT_CREDITS_PER_USD,
+  });
+}
+
+/**
+ * A price in credits for work Core does for a bot outside any turn, charged
+ * once per `key` to the bot's payer. A payer with less than the price pays
+ * what is left (`shortfall`); one with nothing pays nothing.
+ */
+export async function chargeSokoBotCredits(input: {
+  sokoBotId: string;
+  key: string;
+  credits: number;
+}): Promise<SokoBotUsageChargeResult> {
+  const scope = createNetworkScope("mainnet");
+  const expectedCents = convertCreditsToCents(input.credits);
   return serializableTransaction(async (tx) => {
-    const payer = await sokoBotPayer(input.sokoBotId, tx);
+    const payer = await sokoBotPayer(scope, input.sokoBotId, tx);
     return chargeSokoBotUsage(
+      scope,
       {
         sokoBotId: input.sokoBotId,
         userId: payer?.userId ?? null,
@@ -325,6 +475,7 @@ export async function recordSokoBotCheckUsage(input: {
 }
 
 async function chargeSokoBotUsage(
+  scope: MainnetScope,
   input: {
     sokoBotId: string;
     userId: string | null;
@@ -335,67 +486,106 @@ async function chargeSokoBotUsage(
   tx: Prisma.TransactionClient,
 ): Promise<SokoBotUsageChargeResult> {
   const { expectedCents, idempotencyKey } = input;
+  const payer = await sokoBotPayer(scope, input.sokoBotId, tx);
+  const cusoProjectId = payer?.cuso ? (payer.projectId ?? null) : null;
   if (expectedCents <= 0n) {
-    return { chargedCents: 0n, expectedCents, shortfall: false };
+    return {
+      chargedCents: 0n,
+      expectedCents,
+      shortfall: false,
+      organizationId: null,
+      cusoProjectId,
+    };
   }
 
-  const existing = await tx.sokoBotUsage.findUnique({
-    where: {
-      sokoBotId_idempotencyKey: {
-        sokoBotId: input.sokoBotId,
-        idempotencyKey,
-      },
-    },
-    select: { cents: true },
-  });
+  // Both receipt statements retain the original public-layout SQL on this transaction.
+  const usage = scope.networkTable("soko_bot_usage");
+  const [existing] = await tx.$queryRaw<
+    { cents: bigint; organizationId: string | null }[]
+  >`SELECT ${usage}."id", ${usage}."cents", ${usage}."organizationId" FROM ${usage} WHERE ((${usage}."sokoBotId" = ${input.sokoBotId} AND ${usage}."idempotencyKey" = ${idempotencyKey}) AND 1=1) LIMIT ${1n} OFFSET ${0n}`;
   if (existing) {
     return {
       chargedCents: existing.cents,
       expectedCents,
       shortfall: existing.cents < expectedCents,
+      organizationId: existing.organizationId,
+      cusoProjectId,
     };
   }
 
-  const organizationId =
-    (await sokoBotPayer(input.sokoBotId, tx))?.organizationId ?? null;
-  const balance = await creditBucketRepository.getBalance(
-    input.userId,
-    organizationId,
-    tx,
-  );
-  const chargedCents = balance < expectedCents ? balance : expectedCents;
-  if (chargedCents <= 0n) {
-    return { chargedCents: 0n, expectedCents, shortfall: true };
+  // No usage row: a shortfall would make the next turn pay the remainder.
+  if (payer?.freeHiring) {
+    // Nothing drawn, so no wallet for the low-balance check.
+    return {
+      chargedCents: 0n,
+      expectedCents,
+      shortfall: false,
+      organizationId: null,
+      cusoProjectId,
+    };
   }
-  const consumptions = await creditBucketRepository.prepareConsumption(
+  const organizationId = payer?.organizationId ?? null;
+  // An empty wallet pays nothing; credits gone after the balance covered the
+  // charge throw, and the caller's transaction rolls back.
+  const spent = await spend({
+    // A turn's model usage always bills Mainnet, a Preprod turn's too.
+    scope,
+    tx,
+    kind: "soko_bot_turn",
+    payer: {
+      userId: input.userId,
+      organizationId,
+      projectId: payerProjectScope(payer).projectId,
+    },
+    quotedCents: expectedCents,
+    mode: "up_to_balance",
+  });
+  if (spent.outcome === "not_charged") {
+    return {
+      chargedCents: 0n,
+      expectedCents,
+      shortfall: true,
+      organizationId,
+      cusoProjectId,
+    };
+  }
+  const { chargedCents } = spent;
+  // Match Prisma's uuid(7): IDs increase within a millisecond and precede the row time.
+  const id = uuidv7();
+  const now = new Date();
+  const columns = [
+    "id",
+    "createdAt",
+    "updatedAt",
+    "idempotencyKey",
+    "referenceId",
+    "sokoBotId",
+    "userId",
+    "organizationId",
+    "cents",
+    "transactionId",
+  ].map((name) => PrismaRaw.raw(`"${name}"`));
+  const values = [
+    id,
+    now,
+    now,
+    idempotencyKey,
+    input.referenceId,
+    input.sokoBotId,
     input.userId,
     organizationId,
     chargedCents,
-    tx,
-  );
-  const transaction = await tx.transaction.create({
-    data: {
-      amount: -chargedCents,
-      userId: input.userId,
-      organizationId,
-      creditConsumptions: { createMany: { data: consumptions } },
-    },
-    select: { id: true },
-  });
-  await tx.sokoBotUsage.create({
-    data: {
-      sokoBotId: input.sokoBotId,
-      userId: input.userId,
-      organizationId,
-      idempotencyKey,
-      referenceId: input.referenceId,
-      cents: chargedCents,
-      transactionId: transaction.id,
-    },
-  });
+    spent.transactionId,
+  ];
+  await tx.$executeRaw`INSERT INTO ${usage} (${PrismaRaw.join(columns)}) VALUES (${PrismaRaw.join(values)}) RETURNING ${PrismaRaw.join(
+    columns.map((column) => PrismaRaw.sql`${usage}.${column}`),
+    ", ",
+  )}`;
   return {
     chargedCents,
     expectedCents,
-    shortfall: chargedCents < expectedCents,
+    shortfall: spent.shortfall,
+    organizationId,
+    cusoProjectId,
   };
 }

@@ -9,7 +9,7 @@ import {
 import { Check, Copy } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useFormatter, useTranslations } from "next-intl";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useState } from "react";
 import { toast } from "sonner";
 import {
   AlertDialog,
@@ -31,6 +31,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
+import { useScheduledTimeout } from "@/hooks/effects/use-scheduled-timeout";
 import { revokeOrganizationInviteLink } from "@/lib/actions/organization/invite-link-action";
 
 const COPIED_RESET_MS = 2000;
@@ -93,8 +94,11 @@ export function OrganizationInviteLinkList({
           <TableHead>{t("columnStatus")}</TableHead>
           <TableHead>{t("columnUses")}</TableHead>
           <TableHead>{t("columnExpires")}</TableHead>
-          <TableHead>{t("columnCreated")}</TableHead>
-          <TableHead className="text-right">{t("columnActions")}</TableHead>
+          <TableHead className="max-lg:hidden">{t("columnCreated")}</TableHead>
+          {/* Pinned so Copy and Revoke stay on screen while the row scrolls on narrow cards. */}
+          <TableHead className="bg-card sticky right-0 text-right [tr:hover_&]:bg-accent">
+            {t("columnActions")}
+          </TableHead>
         </TableRow>
       </TableHeader>
       <TableBody>
@@ -131,35 +135,21 @@ function InviteLinkRow({
   const [copied, setCopied] = useState(false);
   const [revoking, setRevoking] = useState(false);
   const [confirmOpen, setConfirmOpen] = useState(false);
-  const copiedResetTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(
-    null,
-  );
+  const copiedResetTimeout = useScheduledTimeout();
   const status = evaluateInviteLinkStatus(link);
   const statusLabel = t(statusLabelKey(status));
-
-  useEffect(() => {
-    return () => {
-      if (copiedResetTimeoutRef.current !== null) {
-        clearTimeout(copiedResetTimeoutRef.current);
-      }
-    };
-  }, []);
 
   const handleCopy = useCallback(async () => {
     try {
       await navigator.clipboard.writeText(link.url);
       setCopied(true);
-      if (copiedResetTimeoutRef.current !== null) {
-        clearTimeout(copiedResetTimeoutRef.current);
-      }
-      copiedResetTimeoutRef.current = setTimeout(() => {
-        copiedResetTimeoutRef.current = null;
+      copiedResetTimeout.schedule(() => {
         setCopied(false);
       }, COPIED_RESET_MS);
     } catch {
       toast.error(t("copyError"));
     }
-  }, [link.url, t]);
+  }, [copiedResetTimeout, link.url, t]);
 
   async function handleConfirmRevoke() {
     setRevoking(true);
@@ -198,10 +188,10 @@ function InviteLinkRow({
       <TableCell>
         {formatter.dateTime(link.expiresAt, "dateTimeMedium")}
       </TableCell>
-      <TableCell>
+      <TableCell className="max-lg:hidden">
         {formatter.dateTime(link.createdAt, "dateTimeMedium")}
       </TableCell>
-      <TableCell>
+      <TableCell className="bg-card sticky right-0 [tr:hover_&]:bg-accent">
         <div className="flex items-center justify-end gap-1">
           <Button
             type="button"

@@ -8,8 +8,8 @@ import {
   type ChatMembershipRevokeReason,
   type ChatRoomCollection,
   type ChatRoomMessageEventType,
-  makeAgentJobsChannelName,
   makeChatRoomChannelName,
+  makeJobStatusChannelName,
   makeUserCalendarControlChannelName,
   makeUserChatControlChannelName,
   makeUserNotificationsChannelName,
@@ -17,6 +17,14 @@ import {
   makeWorkspaceCalendarChannelName,
   SokosumiJobStatus,
 } from "@sokosumi/utils";
+import prisma from "@/lib/db/prisma";
+import { emitCoreWarning, recordCoreError } from "@/lib/evlog";
+import {
+  canUsePreprodInWorkspace,
+  isPreprodOn,
+  type Network,
+} from "@/lib/network";
+import { messageSafeErrorFields } from "@/lib/safe-error-fields";
 import type { ChatRoomMessage } from "@/schemas/chat-room.schema";
 
 import {
@@ -29,12 +37,16 @@ import { getRealtimeChannelEnvironment } from "./realtime-channel-environment";
 
 interface JobStatusData {
   jobId: string;
+  /** Lets an Agent's job list tell its own Jobs on the Workspace's channel. */
+  agentId: string;
   jobStatus: SokosumiJobStatus;
   jobStatusSettled: boolean;
 }
 
 interface PublishJobStatusDataInput extends JobStatusData {
-  agentId: string;
+  /** The Job's Network. */
+  network: Network;
+  workspaceId: string;
   userId: string;
 }
 
@@ -59,6 +71,8 @@ interface NotificationEventData {
   isRead: boolean;
   readAt: string | null;
   createdAt: string;
+  /** Network of the Job the row points at; null when it points at none. */
+  network: Network | null;
   /**
    * Whether the app shows this at all: the Notification Center for a feed
    * kind, the in-app toast for a browser-only one. False when the reader
@@ -172,6 +186,8 @@ interface NotificationPushData
   messageParams: string;
   /** Omitted, not null, when the notification carries no metadata. */
   metadata?: string;
+  /** Omitted, not null, when the notification points at no Network. */
+  network?: Network;
   /** Decimal, because push data is a string-to-string map. Omitted when the
    * notification carries no count. */
   groupCount?: string;
@@ -226,6 +242,7 @@ function toNotificationPushData(
     ...(notification.metadata !== null && {
       metadata: JSON.stringify(notification.metadata),
     }),
+    ...(notification.network !== null && { network: notification.network }),
     ...(notification.groupCount !== undefined && {
       groupCount: String(notification.groupCount),
     }),
@@ -246,19 +263,77 @@ export async function publishTaskEventData({
   });
 }
 
+/**
+ * Whether a Job's Owner may use Preprod in the Job's Workspace now: the token
+ * that granted the channel is a snapshot up to five minutes old. One read.
+ */
+async function ownerHasPreprodAccess(
+  userId: string,
+  workspaceId: string,
+): Promise<boolean> {
+  const owner = await prisma.user.findUnique({
+    where: { id: userId },
+    select: {
+      role: true,
+      preprodEnabled: true,
+      workspace: { select: { id: true } },
+      members: {
+        where: { organization: { workspace: { id: workspaceId } } },
+        select: { organization: { select: { preprodEnabled: true } } },
+      },
+    },
+  });
+  if (!owner) return false;
+  const membership = owner.members[0];
+  // The rule is for a Workspace the user is in: neither a flag nor the admin
+  // role opens another one, such as an Organization's they have left.
+  if (!membership && owner.workspace?.id !== workspaceId) return false;
+  return canUsePreprodInWorkspace(owner, owner.role, {
+    organization: membership?.organization ?? null,
+  });
+}
+
+/**
+ * Publishes a Job's new status on its Owner's channel of the Job's Network
+ * and Workspace. A Mainnet event reads nothing. A Preprod event is published
+ * only while Preprod is on and the Owner still has access; otherwise it is
+ * dropped, and the saved status shows on the next reload.
+ */
 export async function publishJobStatusData({
-  agentId,
+  network,
+  workspaceId,
   userId,
   jobId,
+  agentId,
   jobStatus,
   jobStatusSettled,
 }: PublishJobStatusDataInput) {
+  if (network !== "mainnet") {
+    if (!isPreprodOn()) return;
+    if (!(await ownerHasPreprodAccess(userId, workspaceId))) {
+      emitCoreWarning(
+        { operation: "job_status_publish", job: { id: jobId } },
+        {
+          message: "Dropped a Preprod job status event",
+          why: "The job's owner has no Preprod access in the job's workspace any more",
+          fix: "Nothing to do: the status is saved and shows on the next reload.",
+        },
+      );
+      return;
+    }
+  }
   const client = getRestClient();
   const channel = client.channels.get(
-    makeAgentJobsChannelName(agentId, userId, getRealtimeChannelEnvironment()),
+    makeJobStatusChannelName(
+      network,
+      workspaceId,
+      userId,
+      getRealtimeChannelEnvironment(),
+    ),
   );
   await channel.publish("job_status_data", {
     jobId,
+    agentId,
     jobStatus,
     jobStatusSettled,
   });
@@ -399,11 +474,28 @@ async function publishToUsers(
     return;
   }
   const results = await Promise.allSettled(uniqueUserIds.map(publish));
-  for (const result of results) {
-    if (result.status === "rejected") {
-      console.error(`Failed to publish ${label} to a user`, result.reason);
-    }
-  }
+  const failures = results.flatMap((result, index) =>
+    result.status === "rejected"
+      ? [{ userId: uniqueUserIds[index], reason: result.reason as unknown }]
+      : [],
+  );
+  if (failures.length === 0) return;
+  // One event for the fan-out: the first error as cause, each user's below.
+  recordCoreError(
+    { operation: "ably_user_publish", ablyPublish: { label } },
+    {
+      message: "Could not send a realtime update to some users",
+      why: "Ably rejected the publish to their channels",
+      fix: "Their apps catch up on the next reload. ablyPublishFailures lists each user.",
+      cause: failures[0]?.reason,
+    },
+    {
+      ablyPublishFailures: failures.map(({ userId, reason }) => ({
+        userId,
+        ...messageSafeErrorFields(reason),
+      })),
+    },
+  );
 }
 
 /** Best-effort fan-out of revoke signals; one failure does not block others. */
@@ -462,16 +554,16 @@ export async function publishChatRoomsChanged({
         channels.slice(offset, offset + CHAT_CONTROL_BATCH_CHANNEL_LIMIT),
       );
     }
+    // One event for the whole publish: a failed channel or batch each adds
+    // an item, the first error is its cause.
+    const failures: { channel?: string; batch?: number; reason: unknown }[] =
+      [];
     const outcomes = await Promise.allSettled(
       batches.map(async (batch) => {
         const result = await client.batchPublish({ channels: batch, messages });
         for (const entry of result.results) {
           if ("error" in entry) {
-            console.error(
-              "Failed to publish chat rooms changed to channel",
-              entry.channel,
-              entry.error,
-            );
+            failures.push({ channel: entry.channel, reason: entry.error });
             Sentry.captureException(entry.error, {
               tags: { context: "chat_rooms_changed" },
               extra: { roomId, channel: entry.channel },
@@ -480,20 +572,46 @@ export async function publishChatRoomsChanged({
         }
       }),
     );
-    for (const outcome of outcomes) {
+    outcomes.forEach((outcome, batch) => {
       if (outcome.status === "rejected") {
-        console.error(
-          "Failed to publish chat rooms changed batch",
-          outcome.reason,
-        );
+        failures.push({ batch, reason: outcome.reason });
         Sentry.captureException(outcome.reason, {
           tags: { context: "chat_rooms_changed" },
           extra: { roomId },
         });
       }
+    });
+    if (failures.length > 0) {
+      recordCoreError(
+        { operation: "ably_chat_rooms_changed" },
+        {
+          message:
+            "Could not tell some users' apps that their chat rooms changed",
+          why: "Ably rejected the publish on some channels, or a batch request failed",
+          fix: "Their sidebars catch up on the next change or reload. Sentry has each error.",
+          cause: failures[0]?.reason,
+        },
+        {
+          roomId,
+          chatRoomsChangedFailures: failures.map(({ reason, ...failure }) => ({
+            ...failure,
+            ...messageSafeErrorFields(reason),
+          })),
+        },
+      );
     }
   } catch (error) {
-    console.error("Failed to publish chat rooms changed", error);
+    recordCoreError(
+      { operation: "ably_chat_rooms_changed" },
+      {
+        message:
+          "Could not tell some users' apps that their chat rooms changed",
+        why: "Creating the Ably client or sending the publish failed",
+        fix: "Their sidebars catch up on the next change or reload. Check the Ably configuration if it repeats.",
+        cause: error,
+      },
+      { roomId },
+    );
     Sentry.captureException(error, {
       tags: { context: "chat_rooms_changed" },
       extra: { roomId },

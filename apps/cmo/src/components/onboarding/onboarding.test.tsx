@@ -4,7 +4,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 
 import { planWeeks } from "../../lib/calendar";
-import { cmoStrategyVersion } from "../../test-fixtures/cmo";
+import { cmoBilling, cmoStrategyVersion } from "../../test-fixtures/cmo";
 import {
   asking,
   brain,
@@ -15,8 +15,7 @@ import {
 } from "../../test-fixtures/onboarding";
 import { Onboarding } from "../onboarding";
 import { feedScreens } from "../phone-feeds";
-import { showcaseEntries } from "../showcases";
-import { BrandStep } from "./brand-step";
+import { BrandStep, fixWaitNote } from "./brand-step";
 import {
   LaunchStep,
   optionalChannels,
@@ -68,7 +67,6 @@ const plan = (
       onAnswer={noop}
       onUpdate={async () => null}
       onApprove={noop}
-      onConnectMeasurement={async () => ({ url: null, error: null })}
     />,
   );
 const questionsOn = (answers: ("yes" | "no" | undefined)[]) => {
@@ -98,13 +96,50 @@ describe("pre-hire Site", () => {
       />,
     );
     expect(html).toContain(
-      "Give me your website. I&#x27;ll bring back a plan.",
+      "Give me your website. I&#x27;ll show you a plan and the first posts.",
     );
     expect(html).toContain("Start reading");
     expect(html).toContain('value="acme.io"');
-    expect(html).toContain("3 min");
-    expect(html).toContain("Drafts your first month");
-    expect(html).toMatch(/aria-current="step"[^>]*>(?:(?!<\/li>).)*Site/);
+    expect(html).not.toContain("3 min");
+    expect(html).toContain("Drafts your first posts");
+    expect(html).toMatch(/aria-current="step"[^>]*>(?:(?!<\/li>).)*Research/);
+    // No organizations: nothing asks where Cuso goes.
+    expect(html).not.toContain('name="organizationId"');
+  });
+
+  it("marks a test copy and leaves out where he goes: Core puts him beside his source", () => {
+    const html = renderToStaticMarkup(
+      <Onboarding
+        organizations={[{ id: "org-1", name: "Agency" }]}
+        testCopyOf="project-source"
+        onboard={async () => ({ attempt: 0, websiteUrl: "", errors: {} })}
+      />,
+    );
+    expect(html).toContain('name="testCopyOf" value="project-source"');
+    expect(html).toContain("Test copy.");
+    expect(html).not.toContain('name="organizationId"');
+  });
+
+  it("asks where Cuso goes, with a new organization selected", () => {
+    const html = renderToStaticMarkup(
+      <Onboarding
+        organizations={[
+          { id: "org-1", name: "Agency" },
+          { id: "org-2", name: "Studio" },
+        ]}
+        onboard={async () => ({ attempt: 0, websiteUrl: "", errors: {} })}
+      />,
+    );
+    const options = [
+      ...html.matchAll(/<input[^>]*name="organizationId"[^>]*>/g),
+    ].map(([tag]) => [/value="([^"]*)"/.exec(tag)?.[1], /checked/.test(tag)]);
+    expect(options).toEqual([
+      ["", true],
+      ["org-1", false],
+      ["org-2", false],
+    ]);
+    expect(html).toContain("New organization (named after your website)");
+    expect(html).toContain("Agency");
   });
 });
 
@@ -115,9 +150,9 @@ describe("step markers", () => {
       new RegExp(
         `<li class="ob-step (\\w+)"[^>]*>(?:(?!</li>).)*${label}`,
       ).exec(html)?.[1];
-    expect(marker("Site")).toBe("done");
+    expect(marker("Research")).toBe("done");
     expect(marker("Brand")).toBe("done");
-    expect(marker("Plan")).toBe("now");
+    expect(marker("Strategy")).toBe("now");
     expect(marker("Launch")).toBe("next");
     expect(html.match(/aria-current="step"/g)).toHaveLength(1);
   });
@@ -136,6 +171,19 @@ describe("step markers", () => {
 });
 
 describe("Site while Cuso reads", () => {
+  it("shows his steps, never his raw thinking", () => {
+    const html = site({
+      ...reading(),
+      activity: {
+        step: "Comparing competitors",
+        reasoning: "It seems like I might not need to do competitor research.",
+      },
+    });
+    expect(html).toContain("Reading your site");
+    expect(html).not.toContain("It seems like");
+    expect(html).not.toContain("working-why");
+  });
+
   it("shows the read live and says questions come when it lands", () => {
     const html = site(reading());
     expect(html).toContain("Reading acme.io.");
@@ -143,7 +191,10 @@ describe("Site while Cuso reads", () => {
     expect(html).toContain("Reading your site");
     expect(html).toContain("Cuso is reading · ");
     expect(html).toContain(" so far");
-    expect(html).toContain("/cuso/reading.png");
+    expect(html).toContain("/cuso/researching.svg");
+    // The wait shows: what he is doing now, and the running bar.
+    expect(html).toContain("ob-scene-now");
+    expect(html).toContain("ob-scene-bar");
     expect(html).toContain("What I found so far");
     expect(html).toContain("7 of 16 sections");
     expect(html).toContain("questions come when the read lands");
@@ -179,6 +230,67 @@ describe("Site while Cuso reads", () => {
     expect(html).toContain("Now I&#x27;m putting your 16 sections together");
     expect(html).not.toContain("ob-skeleton");
     expect(html).not.toContain("questions come when the read lands");
+  });
+
+  it("keeps the research checklist forward-only between competitor calls and advances once sections are saved", () => {
+    const checklistStates = (html: string) =>
+      [...html.matchAll(/<li class="(done|working|next)">/g)].map(
+        (match) => match[1],
+      );
+    const pausedBetweenSearches = site(
+      reading({
+        work: work("research", {
+          sectionsSaved: 0,
+          steps: [
+            {
+              id: "s1",
+              kind: "read",
+              label: "Reading acme.io/pricing",
+              url: "https://acme.io/pricing",
+              status: "done",
+              at: new Date("2026-10-05T09:00:05Z"),
+            },
+            {
+              id: "s2",
+              kind: "search",
+              label: "Searching “acme competitors”",
+              url: null,
+              status: "done",
+              at: new Date("2026-10-05T09:00:15Z"),
+            },
+          ],
+        }),
+      }),
+    );
+    expect(checklistStates(pausedBetweenSearches)).toEqual([
+      "done",
+      "working",
+      "next",
+    ]);
+
+    const sectionsSavedWithoutBrainStep = site(
+      reading({ work: work("research", { sectionsSaved: 3 }) }),
+    );
+    expect(checklistStates(sectionsSavedWithoutBrainStep)).toEqual([
+      "done",
+      "done",
+      "working",
+    ]);
+
+    const failedRetryWithSavedSections = site(
+      reading({
+        work: work("research", {
+          status: "failed",
+          sectionsSaved: 3,
+          steps: [],
+        }),
+      }),
+    );
+    expect(checklistStates(failedRetryWithSavedSections)).toEqual([
+      "done",
+      "done",
+      "next",
+    ]);
   });
 
   it("asks the questions once the read lands, with Skip", () => {
@@ -221,11 +333,47 @@ describe("Site while Cuso reads", () => {
       reading({
         work: null,
         learning: "failed",
-        billing: { plan: null, subscriptionStatus: null, availableCredits: 0 },
+        billing: cmoBilling({ availableCredits: 0 }),
       }),
     );
     expect(html).toContain("out of credits");
     expect(html).toContain("Try again");
+    // Hiring is before the subscription: no top-up without one.
+    expect(html).not.toContain("Top up");
+  });
+
+  it("offers the top-up when credits ran out for a Cuso who may have one", () => {
+    const html = site(
+      reading({
+        work: null,
+        learning: "failed",
+        billing: cmoBilling({ availableCredits: 0 }),
+      }),
+      { topUp: async () => ({ url: null, error: null }) },
+    );
+    expect(html).toContain("out of credits");
+    expect(html).toContain(">Top up</button>");
+  });
+});
+
+describe("a Cuso with Tester credits who ran out before his plan", () => {
+  const ranOut = reading({
+    work: null,
+    learning: "failed",
+    subscriptionActive: false,
+    billing: cmoBilling({
+      availableCredits: 0,
+      status: null,
+      hasTesterCredits: true,
+    }),
+  });
+  const subscribe = async () => ({ url: null, error: null });
+
+  it("offers the plan checkout on the read, not a top-up", () => {
+    const html = site(ranOut, { subscribe });
+    expect(html).toContain("out of credits");
+    expect(html).toContain(">Subscribe</button>");
+    expect(html).not.toMatch(/top up/i);
   });
 });
 
@@ -249,10 +397,21 @@ describe("Brand", () => {
   it("leads with the promise and one primary: Looks like us", () => {
     const html = render(draft({ brandBrainConfirmedAt: null, strategy: null }));
     expect(html).toContain("Here&#x27;s acme.io as I see it.");
-    expect(html).toContain("tap any tile to see the source or fix it");
+    expect(html).toContain("Tap any line to see the source or fix it.");
     expect(html).toContain("Your promise, in one line");
     expect(html).toContain("Looks like us");
     expect(html).toContain("Source: acme.io");
+  });
+
+  it("drops the site as the promise's source once the owner rewrote it", () => {
+    const promise = (html: string) =>
+      html.slice(html.indexOf("ob-promise"), html.indexOf("ob-tiles"));
+    expect(promise(render(draft()))).toContain("Source: acme.io");
+    const html = promise(
+      render(draft({ brandBrain: { ...brain, promiseByOwner: true } })),
+    );
+    expect(html).toContain("Your promise, in one line");
+    expect(html).not.toContain("Source:");
   });
 
   it("shows only the tiles that have data, in order", () => {
@@ -269,6 +428,55 @@ describe("Brand", () => {
     // No marketing-today data, so no such tile.
     expect(html).not.toContain(">Marketing today<");
     expect(html).toContain("Rocket Pro");
+  });
+
+  it("shows who buys as the owner corrected it", () => {
+    const html = render(
+      draft({
+        brandBrain: {
+          ...brain,
+          reveal: {
+            positioning: "Rockets for founders",
+            insights: [],
+            buyers: [{ role: "Home brewer", wants: "Fresh beans", worry: "" }],
+          },
+          profile: {
+            customers: {
+              headline: "Cafe regulars come first",
+              answer:
+                "Most customers are cafe regulars; home brewers come second.",
+              findings: [],
+              openQuestions: [],
+              fix: { note: "Regulars first", at: "2026-11-20", fixed: true },
+            },
+          },
+        },
+      }),
+    );
+    expect(html).toContain("Cafe regulars come first");
+    expect(html).not.toContain("Home brewer<");
+    expect(html).not.toContain("Wants: Fresh beans");
+  });
+
+  it("shows what they sell as the owner corrected it", () => {
+    const html = render(
+      draft({
+        brandBrain: {
+          ...brain,
+          profile: {
+            offer: {
+              headline: "Rocket rentals by the day",
+              answer: "Acme rents rockets by the day; it sells none.",
+              findings: [],
+              openQuestions: [],
+              fix: { note: "We rent", at: "2026-11-20", fixed: true },
+            },
+          },
+        },
+      }),
+    );
+    expect(html).toContain("Rocket rentals by the day");
+    expect(html).toContain("Acme rents rockets by the day; it sells none.");
   });
 
   it("keeps tile values short and puts the long text in the detail", () => {
@@ -307,15 +515,115 @@ describe("Brand", () => {
         brandMedia: {
           capturedAt: "2026-10-05T09:02:00Z",
           pages: [
-            { ...shot, label: "Home", device: "desktop" },
-            { ...shot, label: "Home", device: "mobile" },
+            { ...shot, label: "Home", device: "desktop", fullUrl: null },
+            { ...shot, label: "Home", device: "mobile", fullUrl: null },
+            {
+              ...shot,
+              url: "/pricing.jpg",
+              label: "Pricing",
+              pageUrl: "https://acme.io/plans",
+              device: "desktop",
+              fullUrl: null,
+            },
+          ],
+          sections: [
+            {
+              ...shot,
+              url: "/plans.jpg",
+              kind: "pricing",
+              title: "Plans for every launch",
+              pageLabel: "Pricing",
+            },
           ],
           competitors: [],
           pictures: [],
+          logos: {
+            logo: { url: "/logo.png", fileId: null },
+            dark: null,
+            mark: { url: "/mark.png", fileId: null },
+          },
         },
         brandVisual: {
           logoUrl: null,
           colors: ["a", "b", "c", "d", "e", "f"].map((d) => `#${d.repeat(6)}`),
+          fonts: [],
+          siteName: "Acme",
+          designMdUrl: "https://acme.io/DESIGN.md",
+          images: [],
+        },
+      }),
+    );
+    // Keep the 7 Brand Brain rows above the fold without a giant hero screenshot card.
+    expect(html).not.toContain("ob-sitecard");
+    // The pages Cuso read and what he cut from them stay accessible under one fold.
+    expect(html).toContain("What I found on your site");
+    expect(html).toContain('alt="Home page"');
+    expect(html).toContain('alt="Your logo"');
+    expect(html).toContain('alt="Your mark"');
+    expect(html).not.toContain("on a dark background");
+    expect(html).toContain('href="https://acme.io/plans"');
+    expect(html).toContain(
+      "Pricing on the Pricing page: Plans for every launch",
+    );
+    // The colours show once, in "Your look", not again under the site, and never leak DESIGN.md.
+    expect(html).not.toContain("ob-swatches");
+    expect(html).not.toContain("Open DESIGN.md");
+    expect(html).toContain("#aaaaaa");
+  });
+
+  it("marks a tile with a pending fix using ob-tile-pending so CSS never hides it, and hides plain source lines", () => {
+    const html = render(
+      draft({
+        brandBrain: {
+          ...brain,
+          profile: {
+            customers: {
+              answer: "Enterprise ops teams",
+              fix: {
+                note: "We sell to indie studios",
+                at: "2026-10-05T10:00:00Z",
+                fixed: false,
+              },
+            },
+          },
+        },
+      }),
+    );
+    expect(html).toContain(
+      'class="ob-tile-source ob-tile-pending">Your fix is waiting for Cuso</span>',
+    );
+    expect(html).toContain('class="ob-tile-source">Source:');
+  });
+
+  it("leaves out a voice Cuso could not read, and names the font as a font", () => {
+    const html = render(
+      draft({
+        brandBrain: { ...brain, voice: { ...brain.voice, tone: "Unknown." } },
+        brandVisual: {
+          logoUrl: null,
+          colors: [],
+          fonts: ["Auto Pro"],
+          siteName: "Acme",
+          designMdUrl: null,
+          images: [],
+        },
+      }),
+    );
+    expect(html).not.toContain(">Your voice<");
+    expect(html).not.toContain("Unknown.");
+    expect(html.replace(/<[^>]+>/g, "")).toContain("Font: Auto Pro");
+    // The name stands in its own face where the device has it.
+    expect(html).toContain(
+      "font-family:&quot;Auto Pro&quot;, var(--font-sans)",
+    );
+  });
+
+  it("shows the brand's colours as swatches in the look row, never as hex codes", () => {
+    const html = render(
+      draft({
+        brandVisual: {
+          logoUrl: null,
+          colors: ["#ff51ff", "#0c0c0c"],
           fonts: [],
           siteName: "Acme",
           designMdUrl: null,
@@ -323,12 +631,39 @@ describe("Brand", () => {
         },
       }),
     );
-    expect(html).toContain("Your site");
-    expect(html).toContain("acme.io homepage");
-    expect(html).toContain("acme.io on a phone");
-    expect(html.match(/ob-swatches/g)).toHaveLength(1);
-    expect(html.match(/<li style="background:/g)).toHaveLength(5);
-    expect(render(draft())).not.toContain("Your site");
+    const row = html.slice(html.indexOf(">Your look<"));
+    const detail = row.slice(0, row.indexOf("</button>"));
+    expect(detail).toContain('class="ob-look-dots"');
+    expect(detail).toContain("background:#ff51ff");
+    expect(detail.replace(/<[^>]+>/g, "")).not.toContain("#ff51ff");
+  });
+
+  it("counts an account the owner connected as a profile, and says when the site links to none", () => {
+    const onlySite = {
+      ...brain,
+      channels: [{ name: "Website", url: "https://acme.io" }],
+    };
+    const none = render(draft({ brandBrain: onlySite, channels: [] }));
+    expect(none).toContain("1 profile");
+    expect(none).toContain("No social profile is linked on your site.");
+    const connected = render(
+      draft({
+        brandBrain: onlySite,
+        channels: [
+          {
+            id: "c1",
+            provider: "x",
+            handle: "@acme",
+            displayName: "Acme",
+            status: "ACTIVE",
+            personalProfile: false,
+          },
+        ],
+      }),
+    );
+    expect(connected).toContain("2 profiles");
+    expect(connected).toContain("Website, X");
+    expect(connected).not.toContain("No social profile is linked");
   });
 
   it("counts unanswered questions", () => {
@@ -339,8 +674,8 @@ describe("Brand", () => {
   });
 
   it("leads on to where the founder was when opened again", () => {
-    const html = render(draft(), { label: "Plan", onClick: () => {} });
-    expect(html).toContain("Continue to Plan");
+    const html = render(draft(), { label: "Strategy", onClick: () => {} });
+    expect(html).toContain("Continue to Strategy");
     expect(html).not.toContain("Looks like us");
   });
 });
@@ -351,12 +686,33 @@ describe("Plan", () => {
       draft({ strategy: null, work: work("strategy") }),
       "planning",
     );
-    expect(html).toContain("Writing your plan");
+    expect(html).toContain("Writing your strategy");
     expect(html).toContain("This takes a few minutes.");
     expect(html).toContain(" so far");
-    expect(html).toContain("Your channels");
+    expect(html).toContain("Reviewing your channels");
+    expect(html).toContain("Mapping your positioning and topics");
+    expect(html).toContain("Writing your posts");
+    expect(html).not.toContain("Planning four weeks, day by day");
+    expect(html).toContain("Checking the strategy against your brand");
     expect(html).toContain("Choosing your idea, channels and pillars");
-    expect(html).not.toContain("Approve plan");
+    expect(html).not.toContain("Approve strategy");
+  });
+
+  it("shows his steps while he plans, never his raw thinking", () => {
+    const html = plan(
+      draft({
+        strategy: null,
+        work: work("strategy"),
+        activity: {
+          step: "Planning",
+          reasoning: "I'm thinking about the save_strategy part patch.",
+        },
+      }),
+      "planning",
+    );
+    expect(html).toContain("Reviewing your channels");
+    expect(html).not.toContain("save_strategy");
+    expect(html).not.toContain("working-why");
   });
 
   it("shows the plan in the feed as Cuso saves it", () => {
@@ -376,9 +732,9 @@ describe("Plan", () => {
     );
     expect(after).toContain("Show the rockets working.");
     expect(after).toContain("LinkedIn, 2 a week");
-    expect(after).toContain("Product stories: 100% of pieces");
+    expect(after).toContain("Topic: Product stories");
     expect(after).toContain("Writing four weeks, day by day");
-    expect(after).not.toContain("Writing your strategy");
+    expect(after.match(/Writing your strategy/g)).toHaveLength(1);
   });
 
   it("offers to try again when planning stopped", () => {
@@ -386,11 +742,11 @@ describe("Plan", () => {
       draft({ strategy: null, work: work("strategy", { status: "failed" }) }),
       "planning",
     );
-    expect(html).toContain("Planning stopped");
+    expect(html).toContain("Writing stopped");
     expect(html).toContain("Try again");
   });
 
-  it("makes the short goal the one H1, with the long sentence under it", () => {
+  it("makes the short goal the one H1, without the long sentence", () => {
     const sentence =
       "We'll reach marketing leads with recurring backlogs, show named specialists turning briefs into finished files, and invite them to try the Free plan.";
     const base = draft();
@@ -412,9 +768,8 @@ describe("Plan", () => {
     expect(html).toMatch(
       /<h1 class="ob-goal-headline">More marketing teams starting Free<\/h1>/,
     );
-    expect(html).toContain(
-      `<p class="ob-goal-statement">${sentence.replaceAll("'", "&#x27;")}</p>`,
-    );
+    // The sentence repeated the goal, Who and The offer (owner, 2026-11-23).
+    expect(html).not.toContain("ob-goal-statement");
   });
 
   it("shows what stops people buying, the other plans and the rest closed", () => {
@@ -433,15 +788,15 @@ describe("Plan", () => {
     });
     expect(html).toContain("What stops people buying");
     expect(html).toContain("Teams fear vendors that go quiet.");
-    expect(html).toContain("I also looked at 1 other plan.");
+    expect(html).toContain("I also looked at 1 other strategy.");
     expect(html).toContain("Compare them");
     expect(html).not.toContain("Lead with price.");
     expect(html).toMatch(/<details class="ob-more">/);
-    expect(html).toContain("Everything in the plan");
-    expect(html).toContain("Why this plan");
+    expect(html).toContain("Everything in the strategy");
+    expect(html).toContain("Why this strategy");
   });
 
-  it("is read-only once approved: answers, pace and budget as text, no change", () => {
+  it("is read-only once approved, except the owner's Yes or No to ads", () => {
     const base = draft(cmoStrategyVersion(new Date()));
     const html = renderToStaticMarkup(
       <PlanStep
@@ -474,70 +829,110 @@ describe("Plan", () => {
         onAnswer={noop}
         onUpdate={async () => null}
         onApprove={noop}
-        onConnectMeasurement={async () => ({ url: null, error: null })}
       />,
     );
     expect(html).toContain("Continue to Launch");
     expect(html).toContain("Do you ship every month?");
     expect(html).toContain("Every quarter");
-    expect(html).toContain("Pace:");
-    expect(html).toContain("about one a day");
-    expect(html).toContain("€200 a month for ads");
+    expect(html).not.toContain("Pace:");
+    expect(html).not.toContain("two a day on each network");
+    // Ads cost the owner money, so they stay theirs to change (NMKR, 2026-11-24).
+    expect(html).toContain("€200 a month. Some sales");
+    expect(html).toMatch(/aria-pressed="true"[^>]*>Yes</);
+    expect(html).toContain("They start once you approve it.");
     for (const live of [
       "Ask for a change",
-      "Approve plan",
-      "Update plan",
+      "Approve strategy",
+      "Update strategy",
       ">All-in<",
       ">Change<",
-      ">Yes<",
     ]) {
       expect(html).not.toContain(live);
     }
+    // Before the first plan the owner can still start over (NMKR, 2026-11-23).
+    // What starting over cancels is said in its confirm step, not on the page.
+    expect(html).toContain("Write a new strategy");
+    expect(html).not.toContain(
+      "then its posts that have not gone out are canceled",
+    );
   });
 
   it("asks for the plan when Brand is confirmed and nothing writes it", () => {
     const html = plan(draft({ strategy: null }), "writing-needed");
-    expect(html).toContain("Write my plan");
+    expect(html).toContain("Write my strategy");
   });
 
   it("shows the goal, the plan and Approve plan as the primary", () => {
     const html = plan(draft());
     expect(html).toContain("The goal");
     expect(html).toContain("More demo requests");
-    expect(html).toContain("Approve plan");
+    expect(html).toContain("Approve strategy");
     expect(html).toContain("Ask for a change");
     expect(html).toContain("X now once a week");
-    for (const tab of ["Three moves", "Your month", "How we know it works"]) {
+    for (const tab of ["Your funnel", "Your month", "How we know it works"]) {
       expect(html).toContain(tab);
     }
     expect(html).toContain('role="tablist"');
   });
 
+  it("hides the Your month tab completely when the strategy holds only example posts", () => {
+    const examples = plan(
+      draft({
+        strategy: {
+          ...strategy,
+          monthWriter: { state: "examples", attempts: 0 },
+        },
+      }),
+    );
+    expect(examples).toContain("Your funnel");
+    expect(examples).toContain("How we know it works");
+    expect(examples).not.toContain("Your month");
+    expect(examples).not.toContain("ob-tab-month");
+    expect(examples).toContain("Where it shows up");
+
+    // Once Core has written the full month, Your month returns.
+    const written = plan(
+      draft({
+        strategy: {
+          ...strategy,
+          monthWriter: { state: "written", attempts: 1 },
+        },
+      }),
+    );
+    expect(written).toContain("Your month");
+    expect(written).toContain("ob-tab-month");
+  });
+
   it("tells a viewer who cannot approve who does, and hides Approve", () => {
     const html = plan(draft({ viewerCanApprove: false }));
-    expect(html).not.toContain("Approve plan");
-    expect(html).toContain("An owner or admin approves the plan.");
+    expect(html).not.toContain("Approve strategy");
+    expect(html).toContain("An owner or admin approves the strategy.");
   });
 
   it("asks the plan's questions as chips with Yes and No", () => {
     const html = plan(questionsOn([undefined, "yes"]));
-    expect(html).toContain("Check these");
+    expect(html).toContain("Did I get these right?");
     expect(html).toContain("Do you sell 0 things?");
     expect(html).toContain("Do you sell 1 things?");
     expect(html.match(/>Yes</g)).toHaveLength(2);
     expect(html.match(/>No</g)).toHaveLength(2);
     expect(html.match(/>Not sure</g)).toHaveLength(2);
-    expect(html).toContain("Approve plan");
+    expect(html).toContain("Approve strategy");
   });
 
   it("updates the plan instead of approving while a no is not fitted", () => {
     const html = plan(questionsOn(["yes", "no"]));
-    expect(html).toContain("Update plan");
-    expect(html).not.toContain("Approve plan");
+    expect(html).toContain("Update strategy");
+    expect(html).not.toContain("Approve strategy");
+    // Said beside the checks, where the owner just answered.
+    expect(html).toContain("still shows your old answer");
+    expect(plan(questionsOn(["yes", "yes"]))).not.toContain(
+      "still shows your old answer",
+    );
     expect(html).toContain("Many more");
   });
 
-  it("asks about pace and the ad budget in the same strip", () => {
+  it("asks about the ad budget in the checks strip, with no pace", () => {
     const base = draft();
     const html = plan({
       ...base,
@@ -552,9 +947,59 @@ describe("Plan", () => {
         },
       },
     });
-    expect(html).toContain("Active");
-    expect(html).toContain("€200 a month for ads");
+    expect(html).toContain("Do you want ads?");
+    expect(html).toContain("Ads are extra to your plan");
+    // The strategy has ads: Yes is picked and the amount can be changed.
+    expect(html).toMatch(/aria-pressed="true"[^>]*>Yes</);
+    expect(html).toContain('value="200"');
     expect(html).not.toContain("OK for ads");
+  });
+
+  it("asks Yes or No to ads with Cuso's suggestion in words, the budget field only after a Yes", () => {
+    const html = plan({
+      ...draft(),
+      strategy: {
+        ...strategy,
+        ads: {
+          monthly: 0,
+          currency: "CHF",
+          expect: "20 to 40 clicks a month",
+          without: "Posts and search bring the calls.",
+          suggest: { channel: "google_ads", monthly: 600 },
+        },
+      },
+    });
+    expect(html).toContain("Do you want ads?");
+    expect(html.replace(/<!-- -->/g, "")).toMatch(
+      /Cuso suggests CHF\s600 a month on Google Ads\. 20 to 40 clicks a month/,
+    );
+    // Unanswered: neither is picked, and the budget field waits for a Yes.
+    expect(html).toContain(
+      '<button type="button" aria-pressed="false">Yes</button><button type="button" aria-pressed="false">No</button>',
+    );
+    expect(html).not.toContain("Monthly ad budget");
+    // Ad blockers hide elements labelled "Ads" or classed "*-ads" (Brave, 2026-11-24).
+    expect(html).not.toMatch(/aria-label="Ads"|class="[^"]*-ads\b/);
+  });
+
+  it("shows the owner's No to ads as picked", () => {
+    const html = plan({
+      ...draft(),
+      strategy: {
+        ...strategy,
+        ads: {
+          monthly: 0,
+          currency: "CHF",
+          expect: "20 to 40 clicks a month",
+          without: "Posts and search bring the calls.",
+          suggest: { channel: "google_ads", monthly: 600 },
+          setByOwner: true,
+        },
+      },
+    });
+    expect(html).toMatch(/aria-pressed="true"[^>]*>No</);
+    expect(html).toContain("No ads. Posts and search bring the calls.");
+    expect(html).not.toContain("Cuso suggests");
   });
 });
 
@@ -593,7 +1038,8 @@ describe("Launch", () => {
         overview={value}
         onConnect={async () => ({ url: null, error: null })}
         onConnectAds={async () => ({ url: null, error: null })}
-        onLaunch={noop}
+        onSetPresenter={async () => ({ error: null })}
+        onClearPresenter={async () => ({ error: null })}
         onGoToday={() => {}}
       />,
     );
@@ -605,13 +1051,14 @@ describe("Launch", () => {
     handle: "acme",
     displayName: "Acme",
     status: "ACTIVE",
+    personalProfile: false,
   });
 
   it("offers to connect only the social networks in the plan", () => {
     expect(strategySocialChannels(draft())).toEqual(["linkedin", "x"]);
   });
 
-  it("shows the plan's own ads as optional too", () => {
+  it("shows the month's own ads as planned, never as an optional extra", () => {
     const ad = {
       id: "ad-1",
       date: "2026-10-05",
@@ -621,26 +1068,65 @@ describe("Launch", () => {
       status: "idea" as const,
     };
     const ads = feedScreens([ad]).find((screen) => screen.key === "ads");
-    expect(ads).toMatchObject({
-      optional: true,
-      perMonth: 1,
-      name: "Meta ads",
-    });
+    expect(ads).toMatchObject({ name: "Meta ads", ads: "meta_ads" });
+    expect(ads?.optional).toBeUndefined();
   });
 
-  it("makes ads and proposed channels optional, and leaves the newsletter out", () => {
+  it("offers every channel CMO can connect beyond the plan's networks, and leaves the newsletter out", () => {
+    // The plan's ads and Cuso's proposals first, then every other network.
     expect(optionalChannels(approved()).map((channel) => channel.key)).toEqual([
       "meta_ads",
       "google_ads",
       "instagram",
+      "facebook",
+      "youtube",
     ]);
+    const html = render(approved());
+    for (const name of ["Facebook", "YouTube", "Google Ads"])
+      expect(html).toMatch(new RegExp(`button-small[^>]*>${name}[,<]`));
+    expect(html).not.toContain("TikTok");
   });
 
-  it("lists only the plan's networks, with their pieces, and no newsletter", () => {
+  it("offers TikTok where Core lets this Project connect it", () => {
+    expect(
+      optionalChannels(approved({ tiktokEnabled: true })).map(
+        (channel) => channel.key,
+      ),
+    ).toContain("tiktok");
+  });
+
+  it("offers the places Cuso reads the numbers from, until each is connected", () => {
+    const source = (
+      provider: CmoOverview["measurement"][number]["provider"],
+      name: string,
+      status: CmoOverview["measurement"][number]["status"],
+    ) => ({ provider, name, measures: "Visits", status });
+    const overview = approved({
+      measurement: [
+        source("google_analytics", "Google Analytics", "none"),
+        source("google_search_console", "Search Console", "connected"),
+      ] as CmoOverview["measurement"],
+    });
+    const html = renderToStaticMarkup(
+      <LaunchStep
+        overview={overview}
+        onConnect={async () => ({ url: null, error: null })}
+        onConnectAds={async () => ({ url: null, error: null })}
+        onConnectMeasurement={async () => ({ url: null, error: null })}
+        onSetPresenter={async () => ({ error: null })}
+        onClearPresenter={async () => ({ error: null })}
+        onGoToday={() => {}}
+      />,
+    );
+    expect(html).toContain(">Google Analytics</button>");
+    expect(html).not.toContain(">Search Console</button>");
+  });
+
+  it("lists only the plan's networks, with their pieces, and says where the newsletter's list goes", () => {
     const html = render(approved());
     expect(html).toContain("One thing, then I start.");
     expect(html).toContain("LinkedIn");
-    expect(html).toContain("1 of 4 pieces go here");
+    expect(html).toContain("1 of 4 posts go here");
     // Either network unlocks Launch, so neither row claims to be needed.
     expect(html).not.toContain("Needed to start");
     // The chips say what each would add.
@@ -651,18 +1137,24 @@ describe("Launch", () => {
     expect(html).not.toContain("Can wait");
     expect(html).toContain("Add later");
     expect(html).toContain("Facebook &amp; Instagram ads");
-    expect(html).not.toContain("Newsletter");
-    expect(html).not.toContain("mailing list");
+    // The newsletter is set up after hiring: a note, never a row or a chip.
+    expect(html).toContain(
+      "Newsletter: add your mailing list on the Channels page.",
+    );
+    expect(html).not.toContain(">Newsletter</button>");
+    expect(html).not.toMatch(/Newsletter, \+/);
   });
 
-  it("launches once one of the plan's networks is connected", () => {
+  it("launches once one of the plan's networks is connected, with a skip hatch while waiting", () => {
     const before = render(approved());
     expect(before).toContain("Connect LinkedIn or X to launch.");
+    expect(before).toContain("Skip for now, I&#x27;ll connect inside");
     expect(launchOff(before)).toBe(true);
 
     const after = render(approved({ channels: [active("x")] }));
     expect(after).not.toContain("to launch.");
-    expect(after).toContain("only does what your approved plan says");
+    expect(after).not.toContain("Skip for now");
+    expect(after).toContain("only does what your approved strategy says");
     expect(after).toContain("@acme");
     expect(launchOff(after)).toBe(false);
   });
@@ -722,6 +1214,14 @@ describe("plan tab keyboard", () => {
     expect(planTabAfterKey({ key: "End" }, 0)).toBe(2);
     expect(planTabAfterKey({ key: "Enter" }, 0)).toBeNull();
   });
+
+  it("wraps cleanly across two tabs when Your month is hidden", () => {
+    expect(planTabAfterKey({ key: "ArrowRight" }, 0, 2)).toBe(1);
+    expect(planTabAfterKey({ key: "ArrowRight" }, 1, 2)).toBe(0);
+    expect(planTabAfterKey({ key: "ArrowLeft" }, 0, 2)).toBe(1);
+    expect(planTabAfterKey({ key: "Home" }, 1, 2)).toBe(0);
+    expect(planTabAfterKey({ key: "End" }, 0, 2)).toBe(1);
+  });
 });
 
 describe("strategy helpers the screens build on", () => {
@@ -731,11 +1231,33 @@ describe("strategy helpers the screens build on", () => {
     expect(weeks[0]?.days[0]).toBe("2026-10-05");
     expect(weeks[3]?.days[6]).toBe("2026-11-01");
   });
+});
 
-  it("groups pieces into account previews, written drafts first", () => {
-    const groups = showcaseEntries(strategy);
-    expect(groups.get("linkedin")?.map((entry) => entry.id)).toEqual(["a"]);
-    expect(groups.get("x")?.map((entry) => entry.id)).toEqual(["b"]);
-    expect(groups.get("newsletter")?.map((entry) => entry.id)).toEqual(["c"]);
+describe("how long a correction waits", () => {
+  it("says the strategy comes first, and how long, while Cuso writes it", () => {
+    expect(
+      fixWaitNote(
+        draft({
+          botStatus: "RUNNING",
+          work: work("strategy", { change: null }),
+        }),
+      ),
+    ).toBe(
+      "Cuso is writing your strategy now. He makes this fix as soon as he is done, usually within 15 minutes, and updates the strategy to match.",
+    );
+  });
+
+  it("promises a quick fix otherwise", () => {
+    expect(fixWaitNote(draft({ work: null }))).toBe(
+      "Cuso will fix this and update your strategy.",
+    );
+    expect(
+      fixWaitNote(
+        draft({
+          botStatus: "RUNNING",
+          work: work("strategy", { change: "patch" }),
+        }),
+      ),
+    ).toBe("Cuso will fix this and update your strategy.");
   });
 });

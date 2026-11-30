@@ -1,8 +1,23 @@
 import { randomUUID } from "node:crypto";
-import { jobInclude, type Prisma } from "@sokosumi/database";
+import {
+  type Job,
+  type Blob as JobBlob,
+  type JobEvent,
+  type JobInput,
+  type JobPurchase,
+  jobInclude,
+  type Link,
+  type Prisma,
+  type Transaction,
+} from "@sokosumi/database";
+import { PrismaRaw } from "@sokosumi/database/client";
 import { mapJobWithStatus } from "@sokosumi/database/helpers";
 import { type ChatResultReference } from "@sokosumi/soko-bot";
-import { formatTaskIdentifier } from "@sokosumi/utils";
+import {
+  formatTaskIdentifier,
+  removeSeoTaskRequest,
+  type SocialPostMediaRef,
+} from "@sokosumi/utils";
 import { HTTPException } from "hono/http-exception";
 import { socialProviderProjectSelect } from "@/config/social-providers";
 import {
@@ -20,9 +35,21 @@ import { digestJob, plainExcerpt } from "@/helpers/job-digest";
 import { parseSocialPostMedia } from "@/helpers/social-post-media";
 import { sokoBotWorkspaceAccessWhere } from "@/helpers/soko-bot-workspace-access";
 import { mapTaskTags } from "@/helpers/task-tags";
+import { buildHumanParentTaskVisibilityWhere } from "@/helpers/task-visibility";
+import { sokoBotFace } from "@/lib/cuso-face";
+import {
+  createNetworkScope,
+  type NetworkDb,
+  type NetworkScope,
+  networkUsesSharedSchema,
+} from "@/lib/db/network-scope";
 import prisma from "@/lib/db/prisma";
 import type { FileActor } from "@/lib/files/actor";
 import { requireProjectAccess } from "@/lib/image-studio/access";
+import {
+  savedScheduleSummaryForUser,
+  seoMonitorDescriptionForUser,
+} from "@/lib/seo/monitor-plan";
 import { persistedToolResult } from "@/lib/soko-bot/persisted-value";
 import {
   type ChatResultAvailable,
@@ -37,7 +64,7 @@ import {
   getSocialPost,
   isSocialPostProviderEnabled,
 } from "@/services/social-posts.service";
-import { taskScheduleVisibilityWhere } from "@/services/task-schedule.service";
+import { taskScheduleVisibilityWhere } from "@/services/task-schedule-read.service";
 
 export interface ChatResultActor {
   userId: string;
@@ -79,6 +106,7 @@ function previewAssignee(source: {
     name: string | null;
     avatarImageUrl: string | null;
     avatarSeed: string | null;
+    versionId: string | null;
   } | null;
 }) {
   if (source.assignee)
@@ -98,7 +126,7 @@ function previewAssignee(source: {
     ? {
         id: bot.id,
         name: (bot.name ?? "Soko Bot").slice(0, 500),
-        image: bot.avatarImageUrl,
+        image: sokoBotFace(bot).avatarImageUrl,
         avatarSeed: bot.avatarSeed,
         kind: "sokoBot" as const,
       }
@@ -112,6 +140,7 @@ interface ResolvedWorkspace {
 }
 
 interface ResultOutput {
+  transformation?: SocialPostMediaRef["transformation"];
   name: string;
   contentType: string | null;
   sizeBytes: number | null;
@@ -127,14 +156,20 @@ function driveFileOutputs(
     displayName: string;
     mimeType: string | null;
     sizeBytes: number | null;
+    sourceId?: string;
   }>,
+  media: readonly SocialPostMediaRef[] = [],
 ): ResultOutput[] {
   const scope = organizationId
     ? `scope=org&organizationId=${encodeURIComponent(organizationId)}`
     : "scope=me";
   return resources.map((file) => {
     const href = `/api/drive/files/${encodeURIComponent(file.id)}/content?${scope}`;
+    const transformation = media.find(
+      (item) => item.pathname === file.sourceId,
+    )?.transformation;
     return {
+      ...(transformation ? { transformation } : {}),
       name: file.displayName.slice(0, 500),
       contentType: file.mimeType,
       sizeBytes: file.sizeBytes,
@@ -187,10 +222,17 @@ export interface ChatResultHydrationScope {
   workspaces: Map<string, ResolvedWorkspace>;
   social: Map<string, SocialHydration>;
   studio: Map<string, StudioHydration>;
+  /** The saved Preprod Job cards' parent Tasks the viewer may see now. */
+  savedParents: Set<string>;
 }
 
 function emptyHydrationScope(): ChatResultHydrationScope {
-  return { workspaces: new Map(), social: new Map(), studio: new Map() };
+  return {
+    workspaces: new Map(),
+    social: new Map(),
+    studio: new Map(),
+    savedParents: new Set(),
+  };
 }
 
 /** Org membership is already proven by the workspace query's `members.some`. */
@@ -203,11 +245,17 @@ function canReadProject(workspace: ResolvedWorkspace, viewerUserId: string) {
  * One read per resource kind for a whole result page.
  *
  * An empty id list is not a query: Prisma renders it as `AND 1=0`.
+ *
+ * `liveScope` is the scope the page's Preprod Job cards read live on (the
+ * request's own Preprod scope, or a turn's): without one they show saved, so
+ * the parent Tasks they recorded are read (shared rows only), once for the
+ * page.
  */
 export async function preloadChatResultHydration(
   snapshots: ChatResultSnapshot[],
   viewerUserId: string,
   client: Prisma.TransactionClient = prisma,
+  liveScope?: NetworkScope,
 ): Promise<ChatResultHydrationScope> {
   if (snapshots.length === 0) return emptyHydrationScope();
 
@@ -306,6 +354,7 @@ export async function preloadChatResultHydration(
         publishedAt: true,
         timezone: true,
         media: true,
+        threadParts: { select: { media: true }, orderBy: { position: "asc" } },
         project: { select: socialProviderProjectSelect },
         socialConnection: {
           select: {
@@ -318,11 +367,20 @@ export async function preloadChatResultHydration(
       },
     });
     const pathnamesByPost = new Map<string, string[]>();
+    const mediaByPost = new Map<string, SocialPostMediaRef[]>();
     const pathnamesByWorkspace = new Map<string, Set<string>>();
     for (const post of posts) {
-      const pathnames = parseSocialPostMedia(post.media, post.id).map(
-        (media) => media.pathname,
+      const media = [
+        ...parseSocialPostMedia(post.media, post.id),
+        ...(post.threadParts ?? []).flatMap((part) =>
+          parseSocialPostMedia(part.media, post.id),
+        ),
+      ];
+      mediaByPost.set(
+        entityKey(post.workspaceId, post.projectId, post.id),
+        media,
       );
+      const pathnames = media.map((item) => item.pathname);
       pathnamesByPost.set(
         entityKey(post.workspaceId, post.projectId, post.id),
         pathnames,
@@ -379,6 +437,7 @@ export async function preloadChatResultHydration(
           displayName: string;
           mimeType: string | null;
           sizeBytes: number | null;
+          sourceId?: string;
         }
       >
     >();
@@ -408,6 +467,7 @@ export async function preloadChatResultHydration(
         const resource = live?.get(id);
         return resource ? [resource] : [];
       });
+      const media = mediaByPost.get(key) ?? [];
       social.set(key, {
         text: post.text,
         provider: post.provider,
@@ -420,7 +480,7 @@ export async function preloadChatResultHydration(
         publishedAt: post.publishedAt,
         timezone: post.timezone,
         socialConnection: post.socialConnection,
-        outputs: driveFileOutputs(workspace.organizationId, resources),
+        outputs: driveFileOutputs(workspace.organizationId, resources, media),
       });
     }
   }
@@ -460,7 +520,50 @@ export async function preloadChatResultHydration(
     }
   }
 
-  return { workspaces, social, studio };
+  const savedParentIds = liveScope
+    ? []
+    : [
+        ...new Set(
+          snapshots.flatMap((snapshot) =>
+            snapshot.network === "preprod" &&
+            typeof snapshot.parentTaskId === "string" &&
+            workspaces.has(snapshot.workspaceId)
+              ? [snapshot.parentTaskId]
+              : [],
+          ),
+        ),
+      ];
+  return {
+    workspaces,
+    social,
+    studio,
+    savedParents:
+      savedParentIds.length > 0
+        ? new Set(
+            (
+              await client.task.findMany({
+                // Visible to the viewer now, in a Workspace the viewer
+                // can read now (where the Task is, not where it was).
+                where: {
+                  id: { in: savedParentIds },
+                  ...buildHumanParentTaskVisibilityWhere(viewerUserId),
+                  workspace: {
+                    OR: [
+                      { userId: viewerUserId },
+                      {
+                        organization: {
+                          members: { some: { userId: viewerUserId } },
+                        },
+                      },
+                    ],
+                  },
+                },
+                select: { id: true },
+              })
+            ).map((task) => task.id),
+          )
+        : new Set(),
+  };
 }
 
 /** Membership is checked afresh; a stored workspace id is never an access grant. */
@@ -480,8 +583,100 @@ async function readWorkspace(
   };
 }
 
+type JobJsonRow<T> = Omit<T, "createdAt" | "updatedAt"> & {
+  createdAt: string;
+  updatedAt: string;
+};
+
+type JobJsonEvent = JobJsonRow<JobEvent> & {
+  input: JobJsonRow<JobInput> | null;
+  blobs: JobJsonRow<Omit<JobBlob, "size"> & { size: string | null }>[];
+  links: JobJsonRow<Link>[];
+};
+
+type SplitBotJobRow = Job & {
+  agentName: string;
+  agentIcon: string | null;
+  events: JobJsonEvent[];
+  purchase: JobJsonRow<JobPurchase> | null;
+  charge: JobJsonRow<Omit<Transaction, "amount"> & { amount: string }> | null;
+};
+
+/** PostgreSQL embeds Prisma's timestamp-without-time-zone fields as UTC text. */
+function jobJsonDates<T extends { createdAt: string; updatedAt: string }>(
+  row: T,
+) {
+  const { createdAt, updatedAt, ...fields } = row;
+  return {
+    ...fields,
+    createdAt: new Date(`${createdAt}Z`),
+    updatedAt: new Date(`${updatedAt}Z`),
+  };
+}
+
+/** Split detail reads only the relations used by the Job card and status tool. */
+export async function readSplitBotJob(
+  scope: NetworkScope,
+  db: NetworkDb | Prisma.TransactionClient,
+  jobId: string,
+  workspaceId: string,
+  visibility: PrismaRaw.Sql = PrismaRaw.empty,
+) {
+  const [row] = await db.$queryRaw<SplitBotJobRow[]>`
+    SELECT j.*, a.name AS "agentName", a.icon AS "agentIcon", to_jsonb(p) AS purchase,
+           CASE WHEN tx.id IS NOT NULL
+                THEN to_jsonb(tx) || jsonb_build_object('amount', tx.amount::text)
+           END AS charge,
+           COALESCE((
+             SELECT jsonb_agg(
+               to_jsonb(e) || jsonb_build_object(
+                 'input', to_jsonb(i),
+                 'blobs', ARRAY(
+                   SELECT to_jsonb(b) || jsonb_build_object('size', b.size::text)
+                   FROM ${scope.networkTable("blob")} b WHERE b."eventId" = e.id
+                 ),
+                 'links', ARRAY(
+                   SELECT to_jsonb(l)
+                   FROM ${scope.networkTable("link")} l WHERE l."eventId" = e.id
+                 )
+               ) ORDER BY e."createdAt" DESC
+             )
+             FROM ${scope.networkTable("jobEvent")} e
+             LEFT JOIN ${scope.networkTable("jobInput")} i ON i."eventId" = e.id
+             WHERE e."jobId" = j.id
+           ), '[]'::jsonb) AS events
+    FROM ${scope.networkTable("Job")} j
+    JOIN ${scope.networkTable("Agent")} a ON a.id = j."agentId"
+    LEFT JOIN ${scope.networkTable("jobPurchase")} p ON p."jobId" = j.id
+    LEFT JOIN ${scope.networkTable("Transaction")} tx ON tx.id = j."transactionId"
+    WHERE j.id = ${jobId} AND j."workspaceId" = ${workspaceId}::uuid
+    ${visibility}
+  `;
+  if (!row) return null;
+  const { agentName, agentIcon, purchase, charge, events, ...job } = row;
+  return {
+    ...job,
+    agent: { name: agentName, icon: agentIcon },
+    purchase: purchase && jobJsonDates(purchase),
+    transaction: charge && {
+      ...jobJsonDates(charge),
+      amount: BigInt(charge.amount),
+    },
+    events: events.map(({ input, blobs, links, ...event }) => ({
+      ...jobJsonDates(event),
+      input: input && jobJsonDates(input),
+      blobs: blobs.map((blob) => ({
+        ...jobJsonDates(blob),
+        size: blob.size === null ? null : BigInt(blob.size),
+      })),
+      links: links.map(jobJsonDates),
+    })),
+  };
+}
+
 export async function resolveChatResultReference(
   input: {
+    networkScope: NetworkScope;
     reference: ChatResultReference;
     actor: ChatResultActor;
     previewId?: string;
@@ -489,7 +684,7 @@ export async function resolveChatResultReference(
     scope?: ChatResultHydrationScope;
   },
   client: Prisma.TransactionClient = prisma,
-): Promise<ChatResultSnapshot> {
+): Promise<Omit<ChatResultSnapshot, "data"> & { data: ChatResultAvailable }> {
   const { reference: ref, actor, scope } = input;
   const workspace = scope
     ? scope.workspaces.get(actor.workspaceId)
@@ -507,15 +702,20 @@ export async function resolveChatResultReference(
     organizationId,
     kind: actor.kind ?? "interactive",
   };
-  async function files(ids: string[]) {
+  async function files(
+    ids: string[],
+    media: readonly SocialPostMediaRef[] = [],
+  ) {
     const resources = await loadLiveResources({
       workspaceId: actor.workspaceId,
       actor: fileActor,
       resourceIds: ids.slice(0, 12),
     });
-    return driveFileOutputs(organizationId, resources);
+    return driveFileOutputs(organizationId, resources, media);
   }
   let data: ChatResultAvailable;
+  /** A Job card's parent Task when captured, for its saved snapshot. */
+  let jobParentTaskId: string | null = null;
   switch (ref.kind) {
     case "cmo_report": {
       // Any member of the Workspace reads Cuso's shared room.
@@ -541,12 +741,23 @@ export async function resolveChatResultReference(
       break;
     }
     case "project_selection": {
-      const projects = await client.project.findMany({
-        where: { workspaceId: actor.workspaceId, id: { in: ref.projectIds } },
-        select: { id: true, name: true, identifier: true, logo: true },
-        orderBy: { name: "asc" },
-        take: 12,
-      });
+      const validProjectIds = ref.projectIds.filter((projectId) =>
+        /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
+          projectId,
+        ),
+      );
+      const projects =
+        validProjectIds.length === 0
+          ? []
+          : await client.project.findMany({
+              where: {
+                workspaceId: actor.workspaceId,
+                id: { in: validProjectIds },
+              },
+              select: { id: true, name: true, identifier: true, logo: true },
+              orderBy: { name: "asc" },
+              take: 12,
+            });
       data = chatResultAvailableSchema.parse({
         ...base,
         title: "Choose a project",
@@ -573,6 +784,7 @@ export async function resolveChatResultReference(
               name: true,
               avatarImageUrl: true,
               avatarSeed: true,
+              versionId: true,
             },
           },
           project: {
@@ -620,7 +832,9 @@ export async function resolveChatResultReference(
           tags: mapTaskTags(task),
         },
         status: task.status,
-        summary: task.description?.slice(0, 4000) ?? null,
+        summary: task.description
+          ? removeSeoTaskRequest(task.description).slice(0, 4000) || null
+          : null,
         sourceHref: `/tasks/${encodeURIComponent(task.id)}`,
         assignee:
           task.assignee?.name ??
@@ -662,6 +876,7 @@ export async function resolveChatResultReference(
               name: true,
               avatarImageUrl: true,
               avatarSeed: true,
+              versionId: true,
             },
           },
         },
@@ -673,7 +888,9 @@ export async function resolveChatResultReference(
         actor: previewAssignee(schedule),
         projectInfo: previewProject(schedule.project),
         status: schedule.state,
-        summary: schedule.description?.slice(0, 4000) ?? null,
+        summary:
+          seoMonitorDescriptionForUser(schedule.description)?.slice(0, 4000) ??
+          null,
         sourceHref: `/schedules/${encodeURIComponent(schedule.id)}`,
         scheduledAt: schedule.nextRunAt,
         timezone: schedule.timezone,
@@ -691,8 +908,17 @@ export async function resolveChatResultReference(
       const schedule = await client.sokoBotSchedule.findFirst({
         where: {
           id: ref.id,
-          requestedByUserId: actor.userId,
           workspaceId: actor.workspaceId,
+          // The schedule tools reach the member's personal bot and the
+          // Organization's shared bots whoever asked (`memberSokoBot`), so an
+          // update to such a schedule needs its card too.
+          OR: [
+            { requestedByUserId: actor.userId },
+            { sokoBot: { userId: actor.userId } },
+            ...(organizationId
+              ? [{ sokoBot: { userId: null, deletedAt: null } }]
+              : []),
+          ],
         },
         include: {
           sokoBot: {
@@ -701,6 +927,7 @@ export async function resolveChatResultReference(
               name: true,
               avatarImageUrl: true,
               avatarSeed: true,
+              versionId: true,
             },
           },
         },
@@ -714,7 +941,8 @@ export async function resolveChatResultReference(
           : null,
         status: schedule.enabled ? "ACTIVE" : "PAUSED",
         summary: schedule.prompt.slice(0, 4000),
-        sourceHref: "/personal-assistant",
+        // The bot's page scrolls to this schedule and highlights it.
+        sourceHref: `/personal-assistant?schedule=${encodeURIComponent(schedule.id)}`,
         scheduledAt: schedule.nextRunAt,
         timezone: schedule.timezone,
         recurrence: schedule.runOnce ? null : schedule.cronExpression,
@@ -741,7 +969,11 @@ export async function resolveChatResultReference(
               },
               client,
             );
-            const pathnames = loaded.media.map((media) => media.pathname);
+            const media = [
+              ...loaded.media,
+              ...(loaded.threadParts ?? []).flatMap((part) => part.media),
+            ];
+            const pathnames = media.map((item) => item.pathname);
             return {
               text: loaded.text,
               provider: loaded.provider,
@@ -768,6 +1000,7 @@ export async function resolveChatResultReference(
                         take: 12,
                       })
                     ).map((file) => file.id),
+                media,
               ),
             };
           })();
@@ -854,12 +1087,24 @@ export async function resolveChatResultReference(
       break;
     }
     case "job": {
-      await requireJobRead(workspace, ref.id, client, actor.userId);
-      const row = await client.job.findFirst({
-        where: { id: ref.id, workspaceId: actor.workspaceId },
-        include: jobInclude,
-      });
+      const { networkScope } = input;
+      const legacyTx = client === prisma ? undefined : client;
+      await requireJobRead(
+        workspace,
+        ref.id,
+        networkScope,
+        actor.userId,
+        legacyTx,
+      );
+      const db = legacyTx ?? networkScope.networkDb;
+      const row = networkUsesSharedSchema()
+        ? await db.job.findFirst({
+            where: { id: ref.id, workspaceId: actor.workspaceId },
+            include: jobInclude,
+          })
+        : await readSplitBotJob(networkScope, db, ref.id, actor.workspaceId);
       if (!row) throw notFound("Result unavailable");
+      jobParentTaskId = row.taskId ?? null;
       const job = mapJobWithStatus(row);
       const digest = digestJob(job);
       const href = `/agents/${encodeURIComponent(job.agentId)}/jobs/${encodeURIComponent(job.id)}`;
@@ -927,7 +1172,16 @@ export async function resolveChatResultReference(
       break;
     }
   }
-  const snapshot = { workspaceId: actor.workspaceId, reference: ref, data };
+  const snapshot = {
+    workspaceId: actor.workspaceId,
+    // Only a Job card lives on a Network; every other kind is a shared row.
+    // Its parent Task decides who may see it saved later.
+    ...(ref.kind === "job" && input.networkScope.network === "preprod"
+      ? { network: "preprod" as const, parentTaskId: jobParentTaskId }
+      : {}),
+    reference: ref,
+    data,
+  };
   // The existing tool ledger stores at most 16 KB. Keep the card intact rather
   // than letting its JSON become the generic truncated-text result wrapper.
   for (const field of ["summary", "question"] as const) {
@@ -949,20 +1203,76 @@ export async function resolveChatResultReference(
     throw unprocessableEntity(
       "Result is too large to preview; open its source",
     );
-  return persisted.data;
+  return snapshot;
 }
 
+/**
+ * A snapshot reads only the Network that recorded it; untagged is Mainnet.
+ * `turnScope` reads every card of a turn on that turn's Network. Otherwise a
+ * Preprod Job card reads live only on `preprodScope`, the request's own
+ * Preprod scope (`requestPreprodScope`). Any other request reads no Preprod
+ * table for a card (owner, 2026-11-29: "only the saved snapshot"): it gets the
+ * saved snapshot, for a member of the card's Workspace (checked afresh) while
+ * the parent Task the card recorded exists and the viewer may see it (no
+ * parent at capture passes). A Job moved to another Workspace after capture
+ * keeps showing saved to that Workspace's members.
+ */
 export async function hydrateChatResultSnapshots(
   snapshots: ChatResultSnapshot[],
   viewerUserId: string,
   scope?: ChatResultHydrationScope,
+  turnScope?: NetworkScope,
+  preprodScope?: NetworkScope,
 ): Promise<ChatResultPreview[]> {
+  // Built when a card needs it: a page of Preprod cards needs none.
+  let mainnet: NetworkScope | undefined;
+  const mainnetScope = () => (mainnet ??= createNetworkScope("mainnet"));
   const resolved =
-    scope ?? (await preloadChatResultHydration(snapshots, viewerUserId));
+    scope ??
+    (await preloadChatResultHydration(
+      snapshots,
+      viewerUserId,
+      prisma,
+      turnScope ?? preprodScope,
+    ));
   return Promise.all(
     snapshots.map(async (snapshot): Promise<ChatResultPreview> => {
+      if (!turnScope && snapshot.network === "preprod" && !preprodScope)
+        // The documented card: a removed record is `ChatResultUnavailable`.
+        return snapshot.data.state === "available" &&
+          resolved.workspaces.has(snapshot.workspaceId) &&
+          (snapshot.parentTaskId === null ||
+            (snapshot.parentTaskId !== undefined &&
+              resolved.savedParents.has(snapshot.parentTaskId)))
+          ? snapshot.data
+          : { id: snapshot.data.id, state: "unavailable" };
+      const cardScope =
+        turnScope ??
+        (snapshot.network === "preprod" && preprodScope
+          ? preprodScope
+          : mainnetScope());
+      if (snapshot.data.state === "unavailable") {
+        try {
+          const current = await resolveChatResultReference({
+            networkScope: cardScope,
+            reference: snapshot.reference,
+            actor: { userId: viewerUserId, workspaceId: snapshot.workspaceId },
+            previewId: snapshot.data.id,
+            scope: resolved,
+          });
+          return current.data;
+        } catch (error) {
+          if (
+            error instanceof HTTPException &&
+            (error.status === 403 || error.status === 404)
+          )
+            return { id: snapshot.data.id, state: "unavailable" };
+          throw error;
+        }
+      }
       try {
         const current = await resolveChatResultReference({
+          networkScope: cardScope,
           reference: snapshot.reference,
           actor: { userId: viewerUserId, workspaceId: snapshot.workspaceId },
           previewId: snapshot.data.id,
@@ -990,6 +1300,13 @@ export async function hydrateChatResultSnapshots(
                 outputs: current.data.outputs,
               }
             : {}),
+          // Cards recorded before follow-ups linked to their row open it too.
+          ...(snapshot.data.kind === "bot_schedule"
+            ? { sourceHref: current.data.sourceHref }
+            : // Cards saved before the plan sentence held the raw seo_monitor line.
+              snapshot.data.kind === "task_schedule"
+              ? { summary: savedScheduleSummaryForUser(snapshot.data.summary) }
+              : {}),
           // A report the owner reverted says so on its card.
           ...(snapshot.data.kind === "cmo_report"
             ? { status: current.data.status }

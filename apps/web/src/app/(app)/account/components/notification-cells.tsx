@@ -2,7 +2,7 @@
 
 import { Bell, type LucideIcon, Mail, Smartphone } from "lucide-react";
 import { useTranslations } from "next-intl";
-import { type ReactNode, useEffect, useId, useMemo, useState } from "react";
+import { type ReactNode, useId, useMemo, useState } from "react";
 
 import { cn } from "@/lib/utils";
 import {
@@ -32,10 +32,15 @@ import type { KindChoice } from "./use-notification-delivery";
  * the finger has already made, which is the one part of it a reader feels.
  */
 const CELL =
-  "focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring flex size-8 shrink-0 items-center justify-center rounded-md border transition-[color,background-color,border-color,scale] ease-out outline-none";
+  "focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background flex size-8 shrink-0 items-center justify-center rounded-md border transition-[color,background-color,border-color,scale] ease-out outline-none";
 /** Press feedback applies only to cells that save a preference. */
 const CELL_PRESS = "motion-safe:active:scale-95";
-const CELL_ON = "border-foreground bg-primary text-primary-foreground";
+/**
+ * Ink, not Iris: a page of these held a dozen Iris squares, and Iris is the
+ * view's one accent. Fill against outline tells on from off without colour.
+ * The ring is ink too, so `CELL` offsets it from the fill, as Button does.
+ */
+const CELL_ON = "border-foreground bg-foreground text-background";
 const CELL_OFF =
   "text-muted-foreground border-control-border hover:bg-accent hover:text-accent-foreground";
 /**
@@ -275,31 +280,26 @@ export function KindCells({
   } | null>(null);
   const [awaiting, setAwaiting] = useState(false);
 
-  useEffect(() => {
-    if (awaiting) {
-      if (saving) {
-        return;
-      }
+  if (awaiting && !saving) {
+    const on = cellSpecs
+      .filter((spec) => channels.includes(spec.id))
+      .map((spec) => t(spec.labelKey));
 
-      const on = cellSpecs
-        .filter((spec) => channels.includes(spec.id))
-        .map((spec) => t(spec.labelKey));
-
-      setAwaiting(false);
-      setArrival({
-        channels,
-        text: t("channelsAnnounce", {
-          kind: label,
-          channels: on.length > 0 ? on.join(", ") : t("channelsNone"),
-        }),
-      });
-      return;
-    }
-
-    if (arrival && !sameChannels(arrival.channels, channels)) {
-      setArrival(null);
-    }
-  }, [arrival, awaiting, saving, cellSpecs, channels, label, t]);
+    setAwaiting(false);
+    setArrival({
+      channels,
+      text: t("channelsAnnounce", {
+        kind: label,
+        channels: on.length > 0 ? on.join(", ") : t("channelsNone"),
+      }),
+    });
+  } else if (
+    !awaiting &&
+    arrival &&
+    !sameChannels(arrival.channels, channels)
+  ) {
+    setArrival(null);
+  }
 
   /**
    * The email column on this row, which is one of two different things.

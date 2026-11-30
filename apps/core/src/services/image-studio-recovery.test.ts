@@ -1,3 +1,4 @@
+import { Hono } from "hono";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 /**
@@ -61,6 +62,8 @@ vi.mock("@/lib/db/prisma", () => {
       findUnique: jobFindUniqueMock,
       findUniqueOrThrow: jobFindUniqueOrThrowMock,
       findMany: jobFindManyMock,
+      // No shape of a delivered video waits to be cut.
+      findFirst: vi.fn().mockResolvedValue(null),
       update: jobUpdateMock,
       updateMany: jobUpdateManyMock,
       count: jobCountMock,
@@ -73,6 +76,7 @@ vi.mock("@/lib/db/prisma", () => {
       create: vi.fn(),
     },
     project: { findUnique: vi.fn() },
+    projectImagePromptSnapshot: { upsert: vi.fn() },
     $transaction: (run: (tx: unknown) => unknown) => run(client),
   };
   return { default: client };
@@ -102,13 +106,20 @@ vi.mock("@/services/image-studio-assets.service", () => ({
   readAssetBytes: vi.fn(),
 }));
 
+import type { MainnetScope } from "@/lib/db/network-scope";
+import { coreEvlogMiddleware } from "@/lib/evlog";
 import { imageModel } from "@/lib/image-studio/catalog";
 import {
   reconcileJob,
+  reconcileProjectJobs,
   recoverUnclaimedReservations,
   requestCancel,
   settleWithMedia,
 } from "@/services/image-studio-jobs.service";
+import { expectCoreLog, expectCoreLogWhys } from "@/test/core-log";
+
+/** The charge's Network, handed down as the entry point would. */
+const scope = { network: "mainnet" } as MainnetScope;
 
 /** The default model's generate endpoint, from the catalog. */
 const DEFAULT_IMAGE_ENDPOINT_GENERATE = imageModel().generateEndpoint;
@@ -125,6 +136,7 @@ function queuedJob(overrides: Record<string, unknown> = {}) {
     settings: {},
     parentAssetId: null,
     referenceAssetIds: [],
+    referenceFileIds: [],
     status: "QUEUED",
     falRequestId: "fal-1",
     submitAttempts: 1,
@@ -132,6 +144,7 @@ function queuedJob(overrides: Record<string, unknown> = {}) {
     cancelRequestedAt: null,
     createdAt: new Date(),
     asset: null,
+    idempotencyKey: "key-abcdefgh",
     ...overrides,
   };
 }
@@ -162,7 +175,7 @@ describe("a reconcile that never reached the provider", () => {
       message: "socket hang up",
     });
 
-    await reconcileJob("job-1");
+    await reconcileJob(scope, "job-1");
 
     // The whole point: a transport blip used to write FAILED, after which
     // every later reconcile and the provider's own callback skipped the job,
@@ -182,7 +195,7 @@ describe("a reconcile that never reached the provider", () => {
     jobFindUniqueMock.mockResolvedValue(queuedJob());
     fetchQueueStatusMock.mockResolvedValue({ kind: "not_found" });
 
-    await reconcileJob("job-1");
+    await reconcileJob(scope, "job-1");
 
     expect(jobUpdateManyMock).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -199,7 +212,7 @@ describe("completion when the requester has lost access", () => {
       Object.assign(new Error("not found"), { status: 404 }),
     );
 
-    await settleWithMedia("job-1", "https://v3b.fal.media/files/a.png");
+    await settleWithMedia(scope, "job-1", "https://v3b.fal.media/files/a.png");
 
     // No download, no blob write, no version — the three things that used to
     // happen for a user who had been removed from the organization.
@@ -221,7 +234,7 @@ describe("completion when the requester has lost access", () => {
     });
     downloadMediaMock.mockRejectedValue(new Error("stop here"));
 
-    await settleWithMedia("job-1", "https://v3b.fal.media/files/a.png");
+    await settleWithMedia(scope, "job-1", "https://v3b.fal.media/files/a.png");
 
     expect(requireProjectAccessForUserMock).toHaveBeenCalledWith({
       projectId: "project-1",
@@ -246,6 +259,7 @@ describe("cancellation", () => {
     prisma.projectImageJob.findFirst = vi.fn().mockResolvedValue(queuedJob());
 
     const result = await requestCancel({
+      scope,
       jobId: "job-1",
       projectId: "project-1",
       workspaceId: "workspace-1",
@@ -278,7 +292,7 @@ describe("cancellation", () => {
     });
     downloadMediaMock.mockRejectedValue(new Error("stop after the decision"));
 
-    await reconcileJob("job-1");
+    await reconcileJob(scope, "job-1");
 
     // Reaching the download at all is the assertion: the job was not treated
     // as over because somebody asked for it to stop.
@@ -297,7 +311,7 @@ describe("a download that fails after the provider produced the image", () => {
     downloadMediaMock.mockRejectedValue(new Error("connection reset"));
     jobUpdateMock.mockResolvedValue({ statusUnreachableSince: new Date() });
 
-    await settleWithMedia("job-1", "https://v3b.fal.media/files/a.png");
+    await settleWithMedia(scope, "job-1", "https://v3b.fal.media/files/a.png");
 
     // The image exists and has been paid for. Marking the job FAILED here
     // offered the person a "free-looking" retry that buys a second one.
@@ -328,7 +342,7 @@ describe("the unreachable grace period", () => {
       statusUnreachableSince: new Date(Date.now() - 60_000),
     });
 
-    await reconcileJob("job-1");
+    await reconcileJob(scope, "job-1");
 
     const written = jobUpdateManyMock.mock.calls.map((call) => call[0].data);
     expect(written.some((data) => data.status === "FAILED")).toBe(false);
@@ -348,7 +362,7 @@ describe("the unreachable grace period", () => {
       statusUnreachableSince: new Date(Date.now() - 7 * 60 * 60 * 1000),
     });
 
-    await reconcileJob("job-1");
+    await reconcileJob(scope, "job-1");
 
     const written = jobUpdateManyMock.mock.calls.map((call) => call[0].data);
     // Never FAILED: FAILED advertises a free retry, and this request was sent.
@@ -370,7 +384,7 @@ describe("an access check that cannot answer", () => {
     );
     jobUpdateMock.mockResolvedValue({ statusUnreachableSince: new Date() });
 
-    await settleWithMedia("job-1", "https://v3b.fal.media/files/a.png");
+    await settleWithMedia(scope, "job-1", "https://v3b.fal.media/files/a.png");
 
     const written = jobUpdateManyMock.mock.calls.map((call) => call[0].data);
     expect(written.some((data) => data.status === "ORPHANED")).toBe(false);
@@ -387,7 +401,7 @@ describe("a cancellation the provider has since forgotten", () => {
     );
     fetchQueueStatusMock.mockResolvedValue({ kind: "not_found" });
 
-    await reconcileJob("job-1");
+    await reconcileJob(scope, "job-1");
 
     const written = jobUpdateManyMock.mock.calls.map((call) => call[0].data);
     expect(written.some((data) => data.status === "CANCELED")).toBe(true);
@@ -410,6 +424,7 @@ describe("a reservation whose process died before it claimed submission", () => 
       projectId: "project-1",
       workspaceId: "workspace-1",
       userId: "user-1",
+      organizationId: null,
     });
     jobUpdateManyMock.mockResolvedValue({ count: 1 });
     jobFindUniqueOrThrowMock.mockResolvedValue(
@@ -430,6 +445,7 @@ describe("a reservation whose process died before it claimed submission", () => 
         }),
       }),
     );
+    expect(submitToQueueMock).toHaveBeenCalledOnce();
     expect(result.submitted).toBe(1);
   });
 
@@ -461,6 +477,11 @@ describe("a reservation whose process died before it claimed submission", () => 
   });
 
   it("leaves one alone when the access check itself is unavailable", async () => {
+    const warnings = expectCoreLogWhys(
+      "warn",
+      "Could not check access before recovering an image reservation",
+      ["The project access check failed without an answer"],
+    );
     jobFindManyMock.mockResolvedValue([
       {
         id: "job-12",
@@ -479,6 +500,12 @@ describe("a reservation whose process died before it claimed submission", () => 
     expect(submitToQueueMock).not.toHaveBeenCalled();
     expect(result.denied).toBe(0);
     expect(result.abandoned).toBe(0);
+    expect(warnings[0]?.event).toMatchObject({
+      operation: "image_job_recovery",
+      imageJobs: [{ id: "job-12", failure: { errorName: "Error" } }],
+    });
+    // The failure sits on the job's own entry, not as a separate cause.
+    expect(warnings[0]?.cause).toBeUndefined();
   });
 
   it("only looks at the project it was asked about", async () => {
@@ -512,5 +539,201 @@ describe("a reservation whose process died before it claimed submission", () => 
         data: expect.objectContaining({ status: "FAILED" }),
       }),
     );
+  });
+});
+
+describe("several failing jobs in one request", () => {
+  /** Runs `work` inside a request, so every warning lands on its one event. */
+  async function inRequest(work: () => Promise<unknown>) {
+    const app = new Hono();
+    app.use(coreEvlogMiddleware());
+    app.get("/projects/:id/images", async (c) => {
+      await work();
+      return c.json({ ok: true });
+    });
+    await app.request("http://localhost/projects/project-1/images");
+  }
+
+  function prismaError(code: string) {
+    return Object.assign(new Error(`row ${code} failed`), {
+      name: "PrismaClientKnownRequestError",
+      code,
+    });
+  }
+
+  function reservation(id: string) {
+    return {
+      id,
+      createdAt: new Date(Date.now() - 120_000),
+      projectId: "project-1",
+      requestedByUserId: "user-1",
+    };
+  }
+
+  it("cuts one waiting video shape beside a full set of provider jobs", async () => {
+    const prisma = (await import("@/lib/db/prisma")).default;
+    prisma.projectImageJob.findFirst = vi
+      .fn()
+      .mockResolvedValueOnce({ id: "shape-1" })
+      .mockResolvedValue(null);
+    jobFindManyMock
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([
+        { id: "job-a" },
+        { id: "job-b" },
+        { id: "job-c" },
+      ]);
+    jobFindUniqueMock.mockResolvedValue(null);
+
+    await inRequest(() => reconcileProjectJobs(scope, "project-1"));
+
+    expect(prisma.projectImageJob.findFirst).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          projectId: "project-1",
+          falRequestId: null,
+          idempotencyKey: { startsWith: "video-shape:" },
+        }),
+      }),
+    );
+    expect(jobFindUniqueMock.mock.calls.map(([args]) => args.where.id)).toEqual(
+      ["job-a", "job-b", "job-c", "shape-1"],
+    );
+  });
+
+  it("keeps each job's id and failure when a poll fails to reconcile two", async () => {
+    const warnings = expectCoreLog(
+      "warn",
+      "Could not reconcile an image job",
+      2,
+    );
+    // No shape of a delivered video waits (a test above swaps findFirst).
+    const prisma = (await import("@/lib/db/prisma")).default;
+    prisma.projectImageJob.findFirst = vi.fn().mockResolvedValue(null);
+    jobFindManyMock.mockResolvedValueOnce([]).mockResolvedValueOnce([
+      { id: "job-a", idempotencyKey: "key-a" },
+      { id: "job-b", idempotencyKey: "key-b" },
+    ]);
+    jobFindUniqueMock.mockImplementation(
+      ({ where }: { where: { id: string } }) =>
+        Promise.reject(prismaError(where.id === "job-a" ? "P2024" : "P2034")),
+    );
+
+    await inRequest(() => reconcileProjectJobs(scope, "project-1"));
+
+    expect(warnings[1]?.event.imageJobs).toEqual([
+      {
+        id: "job-a",
+        failure: { errorName: "PrismaClientKnownRequestError", code: "P2024" },
+      },
+      {
+        id: "job-b",
+        failure: { errorName: "PrismaClientKnownRequestError", code: "P2034" },
+      },
+    ]);
+  });
+
+  it("keeps each job's id when the access check is unavailable for two", async () => {
+    const warnings = expectCoreLog(
+      "warn",
+      "Could not check access before recovering an image reservation",
+      2,
+    );
+    jobFindManyMock.mockResolvedValue([
+      reservation("job-c"),
+      reservation("job-d"),
+    ]);
+    requireProjectAccessForUserMock.mockRejectedValue(
+      new Error("connection pool timeout"),
+    );
+
+    await inRequest(() => recoverUnclaimedReservations());
+
+    expect(warnings[1]?.event.imageJobs).toEqual([
+      { id: "job-c", failure: { errorName: "Error" } },
+      { id: "job-d", failure: { errorName: "Error" } },
+    ]);
+  });
+
+  it("keeps each access failure with its own job, around an unrelated warning", async () => {
+    const access = expectCoreLog(
+      "warn",
+      "Could not check access before recovering an image reservation",
+      2,
+    );
+    const sends = expectCoreLog(
+      "warn",
+      "Could not send a recovered image reservation",
+    );
+    jobFindManyMock.mockResolvedValue([
+      { ...reservation("job-g"), requestedByUserId: "user-g" },
+      { ...reservation("job-h"), requestedByUserId: "user-h" },
+      { ...reservation("job-i"), requestedByUserId: "user-i" },
+    ]);
+    requireProjectAccessForUserMock.mockImplementation(
+      ({ userId }: { userId: string }) =>
+        userId === "user-h"
+          ? Promise.resolve({
+              projectId: "project-1",
+              workspaceId: "workspace-1",
+              userId,
+              organizationId: null,
+            })
+          : Promise.reject(
+              prismaError(userId === "user-g" ? "P1001" : "P2024"),
+            ),
+    );
+    jobFindUniqueOrThrowMock.mockRejectedValue(prismaError("P2025"));
+
+    await inRequest(() => recoverUnclaimedReservations());
+
+    expect(sends).toHaveLength(1);
+    expect(access.map((warning) => warning.cause)).toEqual([
+      undefined,
+      undefined,
+    ]);
+    expect(access[1]?.event.imageJobs).toEqual([
+      {
+        id: "job-g",
+        failure: { errorName: "PrismaClientKnownRequestError", code: "P1001" },
+      },
+      {
+        id: "job-h",
+        failure: { errorName: "PrismaClientKnownRequestError", code: "P2025" },
+      },
+      {
+        id: "job-i",
+        failure: { errorName: "PrismaClientKnownRequestError", code: "P2024" },
+      },
+    ]);
+  });
+
+  it("keeps each job's id and failure when two recovered sends fail", async () => {
+    const warnings = expectCoreLog(
+      "warn",
+      "Could not send a recovered image reservation",
+      2,
+    );
+    jobFindManyMock.mockResolvedValue([
+      reservation("job-e"),
+      reservation("job-f"),
+    ]);
+    jobFindUniqueOrThrowMock.mockImplementation(
+      ({ where }: { where: { id: string } }) =>
+        Promise.reject(prismaError(where.id === "job-e" ? "P2025" : "P2028")),
+    );
+
+    await inRequest(() => recoverUnclaimedReservations());
+
+    expect(warnings[1]?.event.imageJobs).toEqual([
+      {
+        id: "job-e",
+        failure: { errorName: "PrismaClientKnownRequestError", code: "P2025" },
+      },
+      {
+        id: "job-f",
+        failure: { errorName: "PrismaClientKnownRequestError", code: "P2028" },
+      },
+    ]);
   });
 });

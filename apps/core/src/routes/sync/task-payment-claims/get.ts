@@ -12,12 +12,14 @@ export default function mount(app: Hono) {
       c,
       TASK_PAYMENT_CLAIMS_SYNC_LOCK_KEY,
       async (context) => {
-        const result = await syncPendingTaskPaymentClaims({
+        const result = await syncPendingTaskPaymentClaims(context.scope, {
           abortSignal: context.abortSignal,
           shouldContinue: context.shouldContinue,
         });
-        console.info("[sync/task-payment-claims] Completed sync", result);
+        context.log.set({ result });
       },
+      // Mainnet's claims only; ticket 23 adds the Preprod run.
+      { errorDetail: "safe-fields", network: "mainnet" },
     );
   });
 }

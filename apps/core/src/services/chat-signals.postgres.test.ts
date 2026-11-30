@@ -21,7 +21,7 @@ import {
   correctChatMessageSignal,
   getChatRoomCatchUp,
   getChatRoomNeedsYouCounts,
-  listChatNeedsYou,
+  listChatDecisions,
   listChatOpenLoops,
   listChatRoomMessagesWithTag,
   setChatMessageSignalLoop,
@@ -44,11 +44,14 @@ const carla = randomUUID();
 const organizationId = randomUUID();
 const channelId = randomUUID();
 const quietChannelId = randomUUID();
+const carlaOnlyChannelId = randomUUID();
+const otherOrganizationId = randomUUID();
+const otherChannelId = randomUUID();
 const HOUR = 60 * 60 * 1000;
 const now = Date.now();
 
 /** Jev, scripted by what each message says. */
-const evaluate: ChatSignalEvaluator = async ({ state }) => {
+const evaluate: ChatSignalEvaluator = async ({ state, questions }) => {
   const messages = state.messages as { key: string; text: string }[];
   const answers: Record<string, unknown> = {};
   for (const { key, text } of messages) {
@@ -71,10 +74,18 @@ const evaluate: ChatSignalEvaluator = async ({ state }) => {
     answers[`${key}_due`] = { choice: "NONE", probabilities: { NONE: 0.9 } };
     if (text.includes("pricing sheet")) {
       yes("question", 0.97);
-      // Bob wrote it; Jev picks Alice, the first person besides him.
+      // Bob wrote it; Jev picks Alice by name, regardless of member order.
+      const addressee = questions[`${key}_addressee`];
+      const choice =
+        addressee?.type === "choice"
+          ? Object.entries(addressee.criteria).find(
+              ([, name]) => name === "Alice",
+            )?.[0]
+          : undefined;
+      if (!choice) throw new Error("Missing Alice from the addressee choices");
       answers[`${key}_addressee`] = {
-        choice: "p0",
-        probabilities: { p0: 0.9 },
+        choice,
+        probabilities: { [choice]: 0.9 },
       };
     } else if (text.startsWith("Decided")) {
       yes("decisionMade", 0.98);
@@ -111,6 +122,41 @@ async function postMessage(
   });
   await prisma.chatMessageSignal.create({
     data: { messageId: message.id, roomId: channelId, createdAt },
+  });
+  return message.id;
+}
+
+/** A message Jev already read as a decision (or not), straight to the store. */
+async function taggedMessage(input: {
+  roomId: string;
+  content: string;
+  createdAt: Date;
+  decision?: boolean;
+  parentMessageId?: string;
+  deletedAt?: Date;
+}): Promise<string> {
+  const message = await prisma.chatRoomMessage.create({
+    data: {
+      roomId: input.roomId,
+      senderUserId: carla,
+      content: input.content,
+      createdAt: input.createdAt,
+      ...(input.parentMessageId !== undefined
+        ? { parentMessageId: input.parentMessageId }
+        : {}),
+      ...(input.deletedAt !== undefined ? { deletedAt: input.deletedAt } : {}),
+    },
+  });
+  await prisma.chatMessageSignal.create({
+    data: {
+      messageId: message.id,
+      roomId: input.roomId,
+      state: "tagged",
+      probabilities: {
+        decisionMade: input.decision === false ? 0.1 : 0.95,
+      },
+      taggedAt: input.createdAt,
+    },
   });
   return message.id;
 }
@@ -187,9 +233,15 @@ describe.runIf(enabled)("chat signals on PostgreSQL", () => {
 
   afterAll(async () => {
     await prisma.chatRoom.deleteMany({
-      where: { id: { in: [channelId, quietChannelId] } },
+      where: {
+        id: {
+          in: [channelId, quietChannelId, carlaOnlyChannelId, otherChannelId],
+        },
+      },
     });
-    await prisma.organization.deleteMany({ where: { id: organizationId } });
+    await prisma.organization.deleteMany({
+      where: { id: { in: [organizationId, otherOrganizationId] } },
+    });
     await prisma.user.deleteMany({
       where: { id: { in: [alice, bob, carla] } },
     });
@@ -232,8 +284,6 @@ describe.runIf(enabled)("chat signals on PostgreSQL", () => {
     expect(await getChatRoomNeedsYouCounts([channelId], carla)).toEqual(
       new Map(),
     );
-    const needsYou = await listChatNeedsYou(alice, organizationId);
-    expect(needsYou.map((item) => item.message.id)).toEqual([question]);
   });
 
   it("buckets the catch-up line, one bucket per unread message", async () => {
@@ -361,10 +411,15 @@ describe.runIf(enabled)("chat signals on PostgreSQL", () => {
     // The prompt carries no ids, only message keys, authors, labels and text.
     expect(generate.mock.calls[0][0].prompt).not.toContain(channelId);
 
-    await getChatCatchUpSummary(
+    await prisma.chatCatchUpSummary.update({
+      where: { userId_scope: { userId: alice, scope: "all" } },
+      data: { content: { headline: "Cached pricing summary", topics: [] } },
+    });
+    const cached = await getChatCatchUpSummary(
       { userId: alice, organizationId, roomId: null },
       { generate },
     );
+    expect(cached.headline).toBe("Cached pricing summary");
     expect(generate).toHaveBeenCalledOnce();
 
     await postMessage(
@@ -378,6 +433,167 @@ describe.runIf(enabled)("chat signals on PostgreSQL", () => {
       { generate },
     );
     expect(generate).toHaveBeenCalledTimes(2);
+  });
+
+  it("rewrites old background failures in catch-up excerpts and the summary prompt", async () => {
+    const room = await prisma.chatRoom.create({
+      data: {
+        organizationId,
+        name: "failure-review",
+        slug: `failure-${channelId.slice(0, 8)}`,
+        kind: "channel",
+        discoverability: "public",
+        createdByUserId: alice,
+        userMembers: { create: [{ userId: alice }] },
+        readStates: {
+          create: {
+            userId: alice,
+            lastReadAt: new Date(now - 2 * HOUR),
+            createdAt: new Date(now - 2 * HOUR),
+          },
+        },
+      },
+    });
+    const workspace = await prisma.workspace.create({
+      data: { organizationId },
+    });
+    try {
+      const bot = await prisma.sokoBot.create({
+        data: { workspaceId: workspace.id, name: "Assistant" },
+      });
+      const failure = await prisma.chatRoomMessage.create({
+        data: {
+          roomId: room.id,
+          senderSokoBotId: bot.id,
+          createdAt: new Date(now - HOUR),
+          content:
+            'Background run "Review" failed before it could report. (Raw provider diagnostic)',
+          metadata: { soko_bot: { background_run_title: "Review" } },
+        },
+      });
+      const input = { userId: alice, organizationId, roomId: room.id };
+      const quiet = await getChatCatchUpSummary(input);
+      expect(quiet.quietRooms[0]?.latest).toMatchObject({
+        messageId: failure.id,
+        excerpt: expect.stringContaining('Background run "Review" failed'),
+      });
+      expect(JSON.stringify(quiet.quietRooms)).not.toContain(
+        "Raw provider diagnostic",
+      );
+      await prisma.chatMessageSignal.create({
+        data: {
+          messageId: failure.id,
+          roomId: room.id,
+          state: "tagged",
+          probabilities: { urgent: 0.95 },
+        },
+      });
+      const reply = await taggedMessage({
+        roomId: room.id,
+        parentMessageId: failure.id,
+        content: "Decided to postpone the review.",
+        createdAt: new Date(now),
+      });
+      const generate = vi.fn<ChatSummaryDeps["generate"]>(async () => ({
+        text: JSON.stringify({ headline: "Review postponed", topics: [] }),
+        costUsd: 0,
+      }));
+
+      const summary = await getChatCatchUpSummary(input, { generate });
+      expect(
+        summary.topics.find((topic) => topic.id === failure.id),
+      ).toMatchObject({
+        summary: expect.stringContaining('Background run "Review" failed'),
+        messages: [
+          {
+            excerpt: expect.stringContaining('Background run "Review" failed'),
+          },
+        ],
+      });
+      expect(
+        summary.decisions.find((item) => item.messageId === reply)?.inReplyTo
+          ?.excerpt,
+      ).toContain('Background run "Review" failed');
+      expect(JSON.stringify(summary)).not.toContain("Raw provider diagnostic");
+      expect(summary.headline).toBe("Review postponed");
+      expect(generate.mock.calls[0][0].prompt).not.toContain(
+        "Raw provider diagnostic",
+      );
+    } finally {
+      await prisma.chatRoom.delete({ where: { id: room.id } });
+      await prisma.workspace.delete({ where: { id: workspace.id } });
+    }
+  });
+
+  it("keeps old provider diagnostics out of Jev's earlier and parent context", async () => {
+    const workspace = await prisma.workspace.create({
+      data: { organizationId },
+    });
+    const room = await prisma.chatRoom.create({
+      data: {
+        organizationId,
+        name: "jev-review",
+        slug: `jev-${channelId.slice(0, 8)}`,
+        kind: "channel",
+        discoverability: "public",
+        createdByUserId: alice,
+        userMembers: { create: [{ userId: alice }, { userId: bob }] },
+      },
+    });
+    const diagnostic = "Raw provider diagnostic in Jev context";
+    const createdAt = new Date();
+    try {
+      const bot = await prisma.sokoBot.create({
+        data: { workspaceId: workspace.id },
+      });
+      const failure = await prisma.chatRoomMessage.create({
+        data: {
+          roomId: room.id,
+          senderSokoBotId: bot.id,
+          createdAt: new Date(createdAt.getTime() - 1),
+          content: `Background run "Review" failed before it could report. (${diagnostic})`,
+          metadata: { soko_bot: { background_run_title: "Review" } },
+        },
+      });
+      const reply = await prisma.chatRoomMessage.create({
+        data: {
+          roomId: room.id,
+          parentMessageId: failure.id,
+          senderUserId: bob,
+          createdAt,
+          content: "The review can wait until Monday.",
+        },
+      });
+      await prisma.chatMessageSignal.create({
+        data: { messageId: reply.id, roomId: room.id, createdAt },
+      });
+      const classify = vi.fn(evaluate);
+      await tagRoomChatSignals(room.id, { source: "live", evaluate: classify });
+
+      const state = classify.mock.calls[0]?.[0].state;
+      const safeHeading =
+        'Background run "Review" failed before it could report.';
+      expect(state?.earlierMessages).toEqual(
+        expect.arrayContaining([
+          { author: "Someone", text: expect.stringContaining(safeHeading) },
+        ]),
+      );
+      expect(state?.messages).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            text: "The review can wait until Monday.",
+            repliesTo: expect.stringContaining(safeHeading),
+          }),
+        ]),
+      );
+      expect
+        .soft(JSON.stringify(state?.earlierMessages))
+        .not.toContain(diagnostic);
+      expect.soft(JSON.stringify(state?.messages)).not.toContain(diagnostic);
+    } finally {
+      await prisma.chatRoom.delete({ where: { id: room.id } });
+      await prisma.workspace.delete({ where: { id: workspace.id } });
+    }
   });
 
   it("sweeps a lease a crashed batch left, and fails rows out of attempts", async () => {
@@ -514,5 +730,191 @@ describe.runIf(enabled)("chat signals on PostgreSQL", () => {
     expect(
       forBob.quietRooms.find((room) => room.roomId === quietChannelId),
     ).toMatchObject({ mentionsYou: false });
+  });
+  it("lists decisions across rooms, read or not, muted, in Threads, paged by position", async () => {
+    // Bob has read the channel and muted it: the decision stays listed.
+    await prisma.chatRoomReadState.updateMany({
+      where: { roomId: channelId, userId: bob },
+      data: { lastReadAt: new Date() },
+    });
+    await prisma.chatRoomUserMember.updateMany({
+      where: { roomId: channelId, userId: bob },
+      data: { mutedAt: new Date() },
+    });
+    const sameInstant = new Date(now - 2 * HOUR);
+    const inThread = await taggedMessage({
+      roomId: channelId,
+      content: "Agreed in the thread: blue, not orange.",
+      createdAt: sameInstant,
+      parentMessageId: decision,
+    });
+    const alsoThen = await taggedMessage({
+      roomId: channelId,
+      content: "We go with the annual plan only.",
+      createdAt: sameInstant,
+    });
+    await taggedMessage({
+      roomId: channelId,
+      content: "Deleted: we drop the beta.",
+      createdAt: new Date(now - HOUR),
+      deletedAt: new Date(),
+    });
+    await taggedMessage({
+      roomId: channelId,
+      content: "Lunch at noon?",
+      createdAt: new Date(now - HOUR),
+      decision: false,
+    });
+    await prisma.chatRoom.create({
+      data: {
+        id: carlaOnlyChannelId,
+        organizationId,
+        name: "carla-only",
+        slug: `carla-only-${carlaOnlyChannelId.slice(0, 8)}`,
+        kind: "channel",
+        discoverability: "private",
+        createdByUserId: carla,
+        userMembers: { create: [{ userId: carla }] },
+      },
+    });
+    const elsewhere = await taggedMessage({
+      roomId: carlaOnlyChannelId,
+      content: "Private call: we hire two people.",
+      createdAt: new Date(now - HOUR),
+    });
+
+    // One row per page walks every decision once, the equal timestamps too.
+    const seen: string[] = [];
+    let after: { createdAt: Date; id: string } | undefined;
+    for (let pages = 0; pages < 10; pages++) {
+      const page = await listChatDecisions(bob, organizationId, {
+        after,
+        take: 1,
+      });
+      expect(page.total).toBe(3);
+      seen.push(...page.messages.map((message) => message.id));
+      const last = page.messages.at(-1);
+      if (!page.hasMore || !last) break;
+      after = { createdAt: last.createdAt, id: last.id };
+    }
+    expect(seen).toHaveLength(3);
+    expect(new Set(seen)).toEqual(new Set([inThread, alsoThen, decision]));
+    expect(seen.at(-1)).toBe(decision);
+
+    // Carla sees her private room's decision; Bob never does.
+    const carlaIds = (
+      await listChatDecisions(carla, organizationId, { take: 10 })
+    ).messages.map((message) => message.id);
+    expect(carlaIds[0]).toBe(elsewhere);
+    expect(seen).not.toContain(elsewhere);
+
+    // Another workspace's sidebar does not list this organization's rooms.
+    expect(
+      (await listChatDecisions(bob, randomUUID(), { take: 10 })).messages,
+    ).toEqual([]);
+
+    // A reader's correction takes a decision out for everyone.
+    await correctChatMessageSignal({
+      messageId: alsoThen,
+      userId: carla,
+      tag: "decisionMade",
+      applies: false,
+    });
+    expect(
+      (await listChatDecisions(bob, organizationId, { take: 10 })).total,
+    ).toBe(2);
+  });
+  it("keeps workspaces apart, survives a deleted page boundary, and drops a room the reader left", async () => {
+    await prisma.organization.create({
+      data: {
+        id: otherOrganizationId,
+        name: "Signals other",
+        slug: `signals-other-${otherOrganizationId}`,
+      },
+    });
+    await prisma.member.createMany({
+      data: [bob, carla].map((userId) => ({
+        userId,
+        organizationId: otherOrganizationId,
+      })),
+    });
+    await prisma.chatRoom.create({
+      data: {
+        id: otherChannelId,
+        organizationId: otherOrganizationId,
+        name: "other",
+        slug: `other-${otherChannelId.slice(0, 8)}`,
+        kind: "channel",
+        discoverability: "public",
+        createdByUserId: carla,
+        userMembers: { create: [bob, carla].map((userId) => ({ userId })) },
+      },
+    });
+    const newest = await taggedMessage({
+      roomId: otherChannelId,
+      content: "We sign with the Berlin studio.",
+      createdAt: new Date(now - 10 * 60 * 1000),
+    });
+    const middle = await taggedMessage({
+      roomId: otherChannelId,
+      content: "Budget stays at 40k.",
+      createdAt: new Date(now - 20 * 60 * 1000),
+    });
+    const corrected = await taggedMessage({
+      roomId: otherChannelId,
+      content: "Let's keep Fridays meeting-free.",
+      createdAt: new Date(now - 30 * 60 * 1000),
+      decision: false,
+    });
+    // A reader marks a message Jev missed: it joins the list.
+    await correctChatMessageSignal({
+      messageId: corrected,
+      userId: carla,
+      tag: "decisionMade",
+      applies: true,
+    });
+
+    const ids = async (organization: string, userId = bob) =>
+      (
+        await listChatDecisions(userId, organization, { take: 50 })
+      ).messages.map((message) => message.id);
+
+    // Each workspace lists only its own rooms' decisions.
+    expect(await ids(otherOrganizationId)).toEqual([newest, middle, corrected]);
+    const firstWorkspace = await ids(organizationId);
+    expect(firstWorkspace).toContain(decision);
+    for (const id of [newest, middle, corrected]) {
+      expect(firstWorkspace).not.toContain(id);
+    }
+
+    // The boundary row is deleted between pages: the next page still
+    // starts right after it.
+    const first = await listChatDecisions(bob, otherOrganizationId, {
+      take: 1,
+    });
+    expect(first.messages.map((message) => message.id)).toEqual([newest]);
+    const boundary = first.messages[0];
+    await prisma.chatRoomMessage.update({
+      where: { id: newest },
+      data: { deletedAt: new Date() },
+    });
+    const next = await listChatDecisions(bob, otherOrganizationId, {
+      after: { createdAt: boundary.createdAt, id: boundary.id },
+      take: 5,
+    });
+    expect(next.messages.map((message) => message.id)).toEqual([
+      middle,
+      corrected,
+    ]);
+    expect(next.total).toBe(2);
+
+    // Bob leaves the first workspace's channel after reading its decisions.
+    await prisma.chatRoomUserMember.deleteMany({
+      where: { roomId: channelId, userId: bob },
+    });
+    expect(await ids(organizationId)).not.toContain(decision);
+    expect(await ids(organizationId, carla)).toContain(decision);
+    // The other workspace is untouched.
+    expect(await ids(otherOrganizationId)).toEqual([middle, corrected]);
   });
 });

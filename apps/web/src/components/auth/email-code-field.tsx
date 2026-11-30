@@ -2,7 +2,7 @@
 
 import { REGEXP_ONLY_DIGITS } from "input-otp";
 import { useTranslations } from "next-intl";
-import { type Ref, type RefObject, useEffect, useId, useRef } from "react";
+import { type Ref, type RefObject, useId, useRef } from "react";
 import * as z from "zod";
 import { FormErrorText } from "@/components/ui/form";
 import {
@@ -11,6 +11,7 @@ import {
   InputOTPSlot,
 } from "@/components/ui/input-otp";
 import { Label } from "@/components/ui/label";
+import { useEmailCodeRefusalFocus } from "@/hooks/effects/use-email-code-refusal-focus";
 import { cn } from "@/lib/utils";
 
 import { ResendCodeButton } from "./resend-code-button";
@@ -92,12 +93,7 @@ export function useEmailCodeRefusal({
   const completedCodeRef = useRef("");
   const focusPending = useRef(false);
 
-  // Runs after every render, and focuses once per refusal when unlocked.
-  useEffect(() => {
-    if (!focusPending.current || isLocked) return;
-    focusPending.current = false;
-    focus();
-  });
+  useEmailCodeRefusalFocus(focusPending, focus, isLocked);
 
   /** Clears the field and returns the reason to show beside it. */
   const refuse = (answer: EmailCodeError): string => {
@@ -144,9 +140,10 @@ interface EmailCodeFieldProps {
   autoFocus?: boolean;
   inputRef?: Ref<HTMLInputElement>;
   /**
-   * Centers the field's lines on the auth pages: where the code went sits
-   * above the label, and a quiet "Didn't get it?" line with "Send a new code"
-   * sits under the field instead of beside the label.
+   * Centers the field's lines on the auth pages, under the address chip: a
+   * line saying the code went to that address sits above the label, and a
+   * quiet "Didn't get it?" line with "Send a new code" sits under the field
+   * instead of beside the label.
    */
   centered?: boolean;
 }
@@ -191,10 +188,15 @@ export function EmailCodeField({
       isSending={isResending || Boolean(disabled)}
     />
   );
-  // Without an address the page shows it above the field, and the slots show
-  // the length, so the line only tells a screen reader a code went out. A long
-  // address wraps instead of being cut off.
-  const hint = unsent ? null : (
+  // The auth pages show the address in a chip above, so the line points at it
+  // instead of repeating it. Elsewhere without an address the page shows it,
+  // and the slots show the length, so the line only tells a screen reader a
+  // code went out. A long address wraps instead of being cut off.
+  const hint = unsent ? null : centered ? (
+    <p id={hintId} className="text-muted-foreground text-sm">
+      {t("sentToThisAddress")}
+    </p>
+  ) : (
     <p
       id={hintId}
       className={
@@ -248,6 +250,13 @@ export function EmailCodeField({
           }
         }}
         onPasteCapture={(event) => {
+          // A paste built in script (Lighthouse, some autofill tools) has no
+          // clipboard. There is nothing to paste, and InputOTP's own handler
+          // would read it anyway, so it stops here.
+          if (!event.clipboardData) {
+            event.stopPropagation();
+            return;
+          }
           // InputOTP pastes at the caret, which sits on the last slot of a
           // full field; a whole code replaces what is there instead.
           const pasted = keepDigits(event.clipboardData.getData("text/plain"));

@@ -64,6 +64,8 @@ vi.mock("@/lib/ably/channel-occupancy", () => ({
 
 vi.mock("@/lib/db/prisma", () => {
   const client = {
+    // A customer room: not an eval lane's.
+    chatRoom: { findUnique: async () => ({ organizationId: null }) },
     notification: {
       findUnique: async (query: { where: { id: string } }) => {
         const read = await notificationFindUniqueMock(query);
@@ -192,6 +194,7 @@ function mention(overrides: Partial<Notification> = {}): Notification {
     isRead: false,
     readAt: null,
     createdAt: NOW,
+    network: null,
     inApp: true,
     emailId: null,
     emailScheduledAt: null,

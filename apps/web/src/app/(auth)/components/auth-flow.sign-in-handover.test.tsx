@@ -68,7 +68,9 @@ describe("AuthFlow signIn after Register handed over", () => {
     expect(codeField()).toBeVisible();
     expect(screen.getByText("Handover.codeSent")).toBeVisible();
     // Focus lands on the field, so the reason is read with it.
-    expect(codeField()).toHaveAccessibleDescription("Handover.codeSent sent");
+    expect(codeField()).toHaveAccessibleDescription(
+      "Handover.codeSent sentToThisAddress",
+    );
     expect(screen.getByTestId("auth-email-chip")).toHaveTextContent(
       "ada@example.com",
     );
@@ -156,7 +158,7 @@ describe("AuthFlow signIn after Register handed over", () => {
       "invited@example.com",
     );
     expect(
-      screen.queryByRole("button", { name: "changeEmail" }),
+      screen.queryByRole("button", { name: /changeEmail$/ }),
     ).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: /resendIn/ })).toBeDisabled();
     expect(emailStatusMock).not.toHaveBeenCalled();
@@ -181,7 +183,7 @@ describe("AuthFlow signIn after Register handed over", () => {
     expect(screen.getByLabelText("Fields.Password.label")).toBeVisible();
     expect(screen.getByText("Handover.password")).toBeVisible();
     expect(
-      screen.queryByRole("button", { name: "changeEmail" }),
+      screen.queryByRole("button", { name: /changeEmail$/ }),
     ).not.toBeInTheDocument();
     expect(sendEmailCodeMock).not.toHaveBeenCalled();
   });

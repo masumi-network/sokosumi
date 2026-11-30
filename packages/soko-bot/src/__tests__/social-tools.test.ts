@@ -190,7 +190,7 @@ describe("Social tool contracts", () => {
         "# Social performance",
       );
     }
-    expect(DEFAULT_SOKO_BOT_VERSION_ID).toBe("v33");
+    expect(DEFAULT_SOKO_BOT_VERSION_ID).toBe("v34");
   });
 
   it("tells the bot to read posting instructions before drafting", () => {
@@ -284,7 +284,7 @@ describe("Social tool contracts", () => {
       schemas.create_social_post.safeParse({
         projectId,
         text: "",
-        media: Array.from({ length: 11 }, () => media),
+        media: Array.from({ length: 21 }, () => media),
       }).success,
     ).toBe(false);
     expect(
@@ -294,6 +294,35 @@ describe("Social tool contracts", () => {
         revision: 0,
         text: "",
         socialConnectionId: null,
+      }).success,
+    ).toBe(true);
+  });
+
+  it.each(["create_social_post", "update_social_post"] as const)(
+    "%s accepts 20 media items for X posts",
+    (capability) => {
+      const input = {
+        ...inputs[capability],
+        socialConnectionId,
+        media: Array.from({ length: 20 }, () => media),
+      };
+      expect(schemas[capability].safeParse(input).success).toBe(true);
+      expect(
+        schemas[capability].safeParse({
+          ...input,
+          media: Array.from({ length: 21 }, () => media),
+        }).success,
+      ).toBe(false);
+    },
+  );
+
+  it("accepts 20 media items when creating a scheduled X post", () => {
+    expect(
+      schemas.create_social_post.safeParse({
+        ...inputs.create_social_post,
+        socialConnectionId,
+        media: Array.from({ length: 20 }, () => media),
+        scheduledAt,
       }).success,
     ).toBe(true);
   });
@@ -499,10 +528,63 @@ describe("Social capability ceilings", () => {
     }
   });
 
+  it("accepts scheduledAt and timezone on update_social_post and update_social_posts for draft time moves", () => {
+    expect(
+      schemas.update_social_post.parse({
+        projectId,
+        postId,
+        revision: 0,
+        scheduledAt,
+        timezone: "Europe/Berlin",
+      }),
+    ).toEqual({
+      projectId,
+      postId,
+      revision: 0,
+      scheduledAt,
+      timezone: "Europe/Berlin",
+    });
+    expect(
+      schemas.update_social_posts.parse({
+        projectId,
+        posts: [{ postId, revision: 1, scheduledAt, timezone: "UTC" }],
+      }),
+    ).toEqual({
+      projectId,
+      posts: [{ postId, revision: 1, scheduledAt, timezone: "UTC" }],
+    });
+    for (const invalid of [
+      { scheduledAt: "2026-10-01T12:00:00" },
+      { scheduledAt: "not-a-date" },
+      { scheduledAt: null },
+      { timezone: "Mars/Olympus" },
+    ]) {
+      expect(
+        schemas.update_social_post.safeParse({
+          projectId,
+          postId,
+          revision: 0,
+          ...invalid,
+        }).success,
+      ).toBe(false);
+    }
+    expect(SOKO_BOT_TOOL_DESCRIPTIONS.update_social_post).toContain(
+      "DRAFT or NEEDS_APPROVAL",
+    );
+    expect(SOKO_BOT_TOOL_DESCRIPTIONS.update_social_post).toContain(
+      "schedule_social_post",
+    );
+  });
+
   it("exposes social tools through the current version without widening ceilings", () => {
     const version = getSokoBotVersion(DEFAULT_SOKO_BOT_VERSION_ID);
     const social = capabilitiesForClassification(classification("SOCIAL"));
-    expect(applyVersionCapabilities(version, social)).toEqual(social);
+    expect(applyVersionCapabilities(version, social)).toEqual(
+      social.filter(
+        (capability) =>
+          capability !== "send_message" && capability !== "list_recipients",
+      ),
+    );
     expect(
       applyVersionCapabilities(
         { ...version, capabilities: [...reads, ...writes] },

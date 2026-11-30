@@ -1,4 +1,5 @@
 import { render, screen } from "@testing-library/react";
+import type { ReactNode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const listSharedMock = vi.fn();
@@ -8,6 +9,11 @@ const loadAdsMock = vi.fn();
 
 vi.mock("next-intl/server", () => ({
   getTranslations: async () => (key: string) => key,
+}));
+vi.mock("@/components/back-link", () => ({
+  BackLink: ({ href, children }: { href: string; children: ReactNode }) => (
+    <a href={href}>{children}</a>
+  ),
 }));
 vi.mock("next/navigation", () => ({
   notFound: () => {
@@ -59,6 +65,7 @@ async function renderPage(
   archivedAt: Date | null,
   viewerCanManage = true,
   query: Record<string, string> = { view: "advanced" },
+  cuso = false,
 ): Promise<void> {
   listSharedMock.mockResolvedValue([
     {
@@ -68,6 +75,7 @@ async function renderPage(
       sharedRoomId: "room-1",
       projectId: "project-1",
       viewerCanManage,
+      cuso,
     },
   ]);
   chatStateMock.mockResolvedValue({ bot: { viewerCanManage } });
@@ -112,6 +120,25 @@ describe("SharedSokoBotPage", () => {
     );
   });
 
+  it("hands Cuso's console his CMO Project", async () => {
+    await renderPage(null, true, {}, true);
+    expect(consoleMock).toHaveBeenCalledWith(
+      expect.objectContaining({ cmoProjectId: "project-1" }),
+    );
+  });
+
+  it("gives any other Project bot the plain console", async () => {
+    await renderPage(null, true, {});
+    expect(consoleMock).toHaveBeenCalledWith(
+      expect.objectContaining({ cmoProjectId: null }),
+    );
+  });
+
+  it("offers no Reactivate for an archived Cuso", async () => {
+    await renderPage(new Date("2026-11-01T00:00:00Z"), true, {}, true);
+    expect(screen.queryByTestId("reactivate")).not.toBeInTheDocument();
+  });
+
   it("lets a member who cannot manage see the console without managing", async () => {
     await renderPage(null, false);
     expect(consoleMock).toHaveBeenCalledWith(
@@ -125,7 +152,7 @@ describe("SharedSokoBotPage", () => {
     expect(screen.queryByTestId("console")).not.toBeInTheDocument();
     expect(screen.getByRole("link", { name: "back" })).toHaveAttribute(
       "href",
-      "/soko-bots",
+      "/agents",
     );
   });
 

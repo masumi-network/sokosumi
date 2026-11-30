@@ -11,16 +11,16 @@ import {
   Search,
   ShoppingBag,
 } from "lucide-react";
-import { useEffect, useState, useTransition } from "react";
+import { useId, useState, useTransition } from "react";
 
 import { channelLabel } from "../lib/calendar";
 import { channelKey } from "../lib/channels";
+import { stageShares } from "../lib/strategy";
 import { ChannelIcon } from "./channel-icon";
 import { StatusText } from "./status";
 
 type Strategy = NonNullable<CmoOverview["strategy"]>;
 type Stage = NonNullable<Strategy["funnel"]>[number];
-type Pace = NonNullable<Strategy["pace"]>["level"];
 type Source = CmoOverview["measurement"][number];
 
 const SOURCE_ICONS = {
@@ -28,26 +28,6 @@ const SOURCE_ICONS = {
   google_search_console: Search,
   shopify: ShoppingBag,
 } as const;
-
-/** The four parts of the strategy, under the sentence that joins them. */
-export function IdeaParts({ idea }: { idea: NonNullable<Strategy["idea"]> }) {
-  const parts: [string, string][] = [
-    ["Who", idea.who],
-    ["Positioned as", idea.position],
-    ["How they find you", idea.attract],
-    ["The offer", idea.offer],
-  ];
-  return (
-    <dl className="sc-parts">
-      {parts.map(([label, value]) => (
-        <div key={label}>
-          <dt>{label}</dt>
-          <dd>{value}</dd>
-        </div>
-      ))}
-    </dl>
-  );
-}
 
 /** The other strategies Cuso weighed; one tap asks him to switch. */
 export function Alternatives({
@@ -57,7 +37,8 @@ export function Alternatives({
   alternatives: NonNullable<Strategy["alternatives"]>;
   onAsk?: (text: string, label?: string) => Promise<void>;
 }) {
-  // Plain state, not a transition, for the same reason as PacePicker.
+  // Plain state, not a transition: the host shows its re-planning screen at
+  // once, and a refusal stays here instead of throwing.
   const [picked, setPicked] = useState<string | null>(null);
   const switching = picked !== null;
   return (
@@ -123,108 +104,121 @@ export function OfferLadder({
   );
 }
 
-const OWNERS: Record<NonNullable<Stage["owner"]>, string> = {
-  cuso: `${AGENT_NAME} runs this`,
-  you: "On your side",
-  shared: `${AGENT_NAME} and you`,
+/**
+ * The classic funnel step each stage is, and what people do there. Cuso
+ * writes AIDA's four; the last three are stages of strategies saved before.
+ */
+const STAGES: Record<Stage["stage"], { label: string; people: string }> = {
+  awareness: { label: "Awareness", people: "People find out about you" },
+  interest: { label: "Interest", people: "They look at what you offer" },
+  desire: { label: "Desire", people: "They want it" },
+  action: { label: "Action", people: "They sign up, buy or book" },
+  consideration: { label: "Consideration", people: "They weigh you up" },
+  conversion: { label: "Conversion", people: "They buy or sign up" },
+  loyalty: { label: "Loyalty", people: "They come back" },
 };
 
-const BASES = {
-  measured: "Measured",
-  estimated: "Estimate",
-  unknown: "Not measured yet",
-} as const;
+/** The classic name of a stage: "Awareness". */
+export function stageLabel(stage: Stage["stage"]): string {
+  return STAGES[stage].label;
+}
 
 /**
- * The three moves, top to bottom: each stage's job, what every channel does
- * there and how often, who moves it, and today's number with how it is known.
+ * The funnel: one drawing at fixed proportions, a slice per stage narrowing
+ * to the sale, beside the steps in the same order. Each step says its goal
+ * and about how much of the month serves it; every network carries every
+ * step, so the networks stay in "Where it shows up".
  */
 export function FunnelPlan({
   stages,
-  improvements,
+  calendar,
 }: {
   stages: Stage[];
-  improvements: NonNullable<Strategy["improvements"]>;
+  calendar: Strategy["calendar"];
 }) {
+  const shares = stageShares(calendar);
   return (
-    <ol className="sc-funnel">
-      {stages.map((stage, index) => (
-        <li
-          key={stage.stage}
-          className={`sc-stage ${stage.owner ?? "cuso"}`}
-          style={{ ["--sc-step" as string]: index }}
-        >
-          <div className="sc-stage-head">
-            <span className="sc-stage-name">{stage.name}</span>
-            <span className={`sc-owner ${stage.owner ?? "cuso"}`}>
-              {OWNERS[stage.owner ?? "cuso"]}
-            </span>
-          </div>
-          <p className="sc-goal">{stage.goal}</p>
-          {(stage.plays ?? []).length > 0 ? (
-            <ul className="sc-plays">
-              {(stage.plays ?? []).map((play) => (
-                <li key={`${play.channel}:${play.what}`}>
-                  <ChannelIcon
-                    channel={channelKey(play.channel) ?? play.channel}
-                    size={16}
-                  />
-                  <span className="sc-play-channel">
-                    {channelLabel(play.channel)}
-                  </span>
-                  <span>{play.what}</span>
-                  {play.cadence ? (
-                    <span className="sc-cadence">{play.cadence}</span>
-                  ) : null}
-                </li>
-              ))}
-            </ul>
-          ) : null}
-          {stage.owner === "you" || stage.owner === "shared" ? (
-            <StageImprovements stage={stage} improvements={improvements} />
-          ) : null}
-          <p className="sc-measure">
-            <span>{stage.metric}</span>
-            {stage.measure?.value ? (
-              <b className="num">{stage.measure.value}</b>
-            ) : null}
-            <span className={`sc-basis ${stage.measure?.basis ?? "unknown"}`}>
-              {BASES[stage.measure?.basis ?? "unknown"]}
-              {stage.measure?.basis === "measured" && stage.measure.source
-                ? ` · ${stage.measure.source}`
-                : ""}
-            </span>
-          </p>
-        </li>
-      ))}
-    </ol>
+    <div className="sc-funnel-wrap">
+      <FunnelShape stages={stages} />
+      <ol className="sc-funnel">
+        {stages.map((stage, index) => {
+          const { label, people } = STAGES[stage.stage];
+          const share = shares?.get(stage.stage);
+          return (
+            <li key={stage.stage} className="sc-stage">
+              <div className="sc-stage-head">
+                <span
+                  className={`sc-stage-number num ${sliceFill(index, stages.length)}`}
+                >
+                  {index + 1}
+                </span>
+                <h3 className="sc-stage-name">{label}</h3>
+                <span className="sc-stage-people">{people}</span>
+              </div>
+              <p className="sc-goal">{stage.goal}</p>
+              {share !== undefined ? (
+                <p className="sc-share">
+                  About <b className="num">{share}%</b> of this month's posts
+                </p>
+              ) : null}
+            </li>
+          );
+        })}
+      </ol>
+    </div>
   );
 }
 
-/** The owner's own pages at a conversion stage: Cuso suggests, they decide. */
-function StageImprovements({
-  stage,
-  improvements,
-}: {
-  stage: Stage;
-  improvements: NonNullable<Strategy["improvements"]>;
-}) {
-  const relevant =
-    stage.stage === "conversion"
-      ? improvements.filter((item) =>
-          ["landing", "pricing", "checkout"].includes(item.area),
-        )
-      : [];
-  if (relevant.length === 0) return null;
+/** How wide the funnel still is, in percent, where its last stage ends. */
+const FUNNEL_END = 36;
+/** One slice's height in the drawing, where the funnel is 100 wide. */
+const SLICE_HEIGHT = 24;
+/** A stage's fill, top to bottom; the last one, the sale, is always green. */
+const SLICE_FILLS = ["paper", "iris", "yellow"] as const;
+
+function sliceFill(index: number, of: number): string {
+  return index === of - 1 ? "green" : (SLICE_FILLS[index] ?? "yellow");
+}
+
+/**
+ * The funnel drawn once in its own proportions (the viewBox keeps them), so
+ * it never stretches with the text beside it: each slice as wide at its top
+ * as the one above ends, narrower at its bottom.
+ */
+function FunnelShape({ stages }: { stages: Stage[] }) {
+  const of = Math.max(stages.length, 1);
+  const height = of * SLICE_HEIGHT;
+  const edge = (at: number) => ((100 - FUNNEL_END) / 2) * (at / of);
   return (
-    <ul className="sc-fixes">
-      {relevant.map((item) => (
-        <li key={item.idea}>
-          <b>{item.idea}</b>
-          <span className="note">{item.why}</span>
-        </li>
+    <div
+      className="sc-funnel-shape"
+      style={{ aspectRatio: `100 / ${height}` }}
+      aria-hidden="true"
+    >
+      <svg viewBox={`0 0 100 ${height}`}>
+        {stages.map((stage, index) => {
+          const [top, bottom] = [edge(index), edge(index + 1)];
+          const [y0, y1] = [index * SLICE_HEIGHT, (index + 1) * SLICE_HEIGHT];
+          return (
+            <polygon
+              key={stage.stage}
+              className={`sc-segment ${sliceFill(index, stages.length)}`}
+              points={`${top},${y0} ${100 - top},${y0} ${100 - bottom},${y1} ${bottom},${y1}`}
+              vectorEffect="non-scaling-stroke"
+            />
+          );
+        })}
+      </svg>
+      {stages.map((stage, index) => (
+        <span
+          key={stage.stage}
+          className={`sc-slice-label ${sliceFill(index, stages.length)}`}
+          style={{ top: `${((index + 0.5) / of) * 100}%` }}
+        >
+          {STAGES[stage.stage].label}
+        </span>
       ))}
-    </ul>
+    </div>
   );
 }
 
@@ -260,66 +254,6 @@ export function BeforeAfter({
   );
 }
 
-export const PACES: { level: Pace; name: string; does: string }[] = [
-  { level: "steady", name: "Steady", does: "A few strong pieces a week" },
-  { level: "active", name: "Active", does: "About one a day" },
-  { level: "all_in", name: "All-in", does: "Several a day" },
-];
-
-/** How hard the plan publishes: Cuso's pick, one tap to change. */
-export function PacePicker({
-  pace,
-  onAsk,
-}: {
-  pace: NonNullable<Strategy["pace"]>;
-  onAsk?: (text: string, label?: string) => Promise<void>;
-}) {
-  // Plain state, not a transition: the host shows its re-planning screen the
-  // moment this is tapped, and a refusal stays here instead of throwing.
-  const [asked, setAsked] = useState<Pace | null>(null);
-  const changing = asked !== null;
-  return (
-    <div className="sc-pace">
-      <div className="sc-pace-options" role="group" aria-label="Pace">
-        {PACES.map((option) => {
-          const current = option.level === pace.level;
-          return (
-            <button
-              key={option.level}
-              type="button"
-              className={current ? "sc-pace-option current" : "sc-pace-option"}
-              aria-pressed={current}
-              disabled={!onAsk || current || changing}
-              onClick={async () => {
-                setAsked(option.level);
-                try {
-                  await onAsk?.(
-                    `Change the pace to ${option.name} (${option.does.toLowerCase()}) and re-plan the calendar to match.`,
-                    `${option.name} pace`,
-                  );
-                } catch {
-                  // The host shows the refusal.
-                } finally {
-                  setAsked(null);
-                }
-              }}
-            >
-              <b>{option.name}</b>
-              <span>{option.does}</span>
-              {changing && asked === option.level ? (
-                <Loader2 size={14} className="spin" aria-hidden="true" />
-              ) : null}
-            </button>
-          );
-        })}
-      </div>
-      <p className="note">
-        {pace.perWeek} pieces a week. {pace.why}
-      </p>
-    </div>
-  );
-}
-
 export function money(amount: number, currency: string): string {
   try {
     return new Intl.NumberFormat("en", {
@@ -333,89 +267,122 @@ export function money(amount: number, currency: string): string {
 }
 
 /**
- * Paid ads, the only part that costs more: Cuso's amount and what it should
- * bring, what happens without it, and the owner's own figure.
+ * Ads cost the owner money on top of their plan, so they are a Yes or No of
+ * their own. Until the owner answers, neither is picked and Cuso's
+ * suggestion is said in words; the budget only shows after a Yes. Saving a
+ * budget asks him to plan the ads, and No takes them out again.
  */
-export function AdBudget({
+export function AdsChoice({
   ads,
   onSetAds,
+  approved = false,
 }: {
   ads: NonNullable<Strategy["ads"]>;
   onSetAds?: (monthly: number, currency: string) => Promise<void>;
+  /** The plan is approved: a new budget writes a version to approve. */
+  approved?: boolean;
 }) {
-  const [editing, setEditing] = useState(false);
-  const [amount, setAmount] = useState(String(ads.monthly));
+  const on = ads.monthly > 0;
+  const [wants, setWants] = useState<boolean | null>(
+    on ? true : ads.setByOwner ? false : null,
+  );
+  const [amount, setAmount] = useState(
+    String(on ? ads.monthly : (ads.suggest?.monthly ?? "")),
+  );
   const [saving, setSaving] = useState(false);
   const value = Number(amount.replace(/[^\d.]/g, ""));
+  const suggested = ads.suggest;
+  const questionId = useId();
+
+  async function save(monthly: number) {
+    if (!onSetAds) return;
+    setSaving(true);
+    try {
+      await onSetAds(monthly, ads.currency);
+    } catch {
+      // The host shows the refusal; the choice stays to try again.
+    } finally {
+      setSaving(false);
+    }
+  }
+
   return (
-    <div className="sc-ads">
-      <p className="sc-ads-amount">
-        <b className="num">{money(ads.monthly, ads.currency)}</b>
-        <span className="note">
-          a month
-          {ads.setByOwner ? ", your budget" : `, ${AGENT_NAME}'s suggestion`}
-        </span>
+    <div className="sc-budget">
+      <p id={questionId} className="sc-budget-question">
+        Do you want ads?
       </p>
-      <p>{ads.monthly > 0 ? ads.expect : ads.without}</p>
-      {ads.monthly > 0 ? (
-        <p className="note">Without ads: {ads.without}</p>
+      {suggested && !on && wants !== false ? (
+        <p>
+          {AGENT_NAME} suggests {money(suggested.monthly, ads.currency)} a month
+          on {channelLabel(suggested.channel)}. {ads.expect}
+        </p>
+      ) : on ? (
+        <p>
+          {money(ads.monthly, ads.currency)} a month. {ads.expect}
+        </p>
       ) : null}
       <p className="note">
-        Ads are the only extra cost. You pay the ad networks directly;{" "}
-        {AGENT_NAME}
-        never spends more than this.
+        Ads are extra to your plan: you pay the ad network directly, and{" "}
+        {AGENT_NAME} never spends more than the budget you set.
       </p>
-      {onSetAds ? (
-        editing ? (
-          <form
-            className="sc-ads-form"
-            onSubmit={async (event) => {
-              event.preventDefault();
-              if (!Number.isFinite(value) || value < 0) return;
-              setSaving(true);
-              try {
-                await onSetAds(value, ads.currency);
-                setEditing(false);
-              } catch {
-                // The host shows the refusal; the amount stays to try again.
-              } finally {
-                setSaving(false);
-              }
-            }}
-          >
-            <label className="sc-ads-input">
-              <span>{ads.currency}</span>
-              <input
-                inputMode="decimal"
-                value={amount}
-                onChange={(event) => setAmount(event.target.value)}
-                aria-label={`Monthly ad budget in ${ads.currency}`}
-              />
-            </label>
-            <button
-              type="submit"
-              className="button button-secondary button-small"
-              disabled={saving}
-            >
-              {saving ? "Saving…" : "Set budget"}
-            </button>
-            <button
-              type="button"
-              className="button button-ghost button-small"
-              onClick={() => setEditing(false)}
-            >
-              Cancel
-            </button>
-          </form>
-        ) : (
+      {/* Ad blockers hide anything labelled "Ads" (Brave hid these buttons, 2026-11-24). */}
+      <div className="ob-tabs" role="group" aria-labelledby={questionId}>
+        <button
+          type="button"
+          aria-pressed={wants === true}
+          disabled={!onSetAds || saving}
+          onClick={() => setWants(true)}
+        >
+          Yes
+        </button>
+        <button
+          type="button"
+          aria-pressed={wants === false}
+          disabled={!onSetAds || saving}
+          onClick={() => {
+            setWants(false);
+            if (on || !ads.setByOwner) void save(0);
+          }}
+        >
+          No
+        </button>
+      </div>
+      {wants && approved ? (
+        <p className="note">
+          {AGENT_NAME} plans the ads into a new version of your strategy. They
+          start once you approve it.
+        </p>
+      ) : null}
+      {wants ? (
+        <form
+          className="sc-budget-form"
+          onSubmit={(event) => {
+            event.preventDefault();
+            if (!Number.isFinite(value) || value <= 0) return;
+            void save(value);
+          }}
+        >
+          <label className="sc-budget-input">
+            <span>{ads.currency}</span>
+            <input
+              inputMode="decimal"
+              value={amount}
+              onChange={(event) => setAmount(event.target.value)}
+              aria-label={`Monthly ad budget in ${ads.currency}`}
+              disabled={!onSetAds}
+            />
+            <span className="note">a month</span>
+          </label>
           <button
-            type="button"
-            className="sc-link"
-            onClick={() => setEditing(true)}
+            type="submit"
+            className="button button-secondary button-small"
+            disabled={!onSetAds || saving || (on && value === ads.monthly)}
           >
-            Set your own budget
+            {saving ? "Saving…" : on ? "Change budget" : "Start ads"}
           </button>
-        )
+        </form>
+      ) : wants === false ? (
+        <p className="note">No ads. {ads.without}</p>
       ) : null}
     </div>
   );
@@ -443,20 +410,30 @@ export function Improvements({
     <ul className="sc-improve">
       {items.map((item) => (
         <li key={item.idea}>
-          <span className="label">{AREAS[item.area]}</span>
-          {item.now ? <span className="note">Now: {item.now}</span> : null}
+          <p className="sc-improve-area">
+            {AREAS[item.area]}
+            {item.url ? (
+              <>
+                {" · "}
+                <a href={item.url} target="_blank" rel="noreferrer">
+                  {item.url
+                    .replace(/^https?:\/\/(www\.)?/, "")
+                    .replace(/\/$/, "")}
+                </a>
+              </>
+            ) : null}
+          </p>
           <b>{item.idea}</b>
-          <span className="note">{item.why}</span>
-          {item.url ? (
-            <a
-              href={item.url}
-              target="_blank"
-              rel="noreferrer"
-              className="note"
-            >
-              {item.url.replace(/^https?:\/\/(www\.)?/, "").replace(/\/$/, "")}
-            </a>
-          ) : null}
+          <dl className="sc-improve-facts">
+            {item.now ? (
+              <>
+                <dt>Today</dt>
+                <dd>{item.now}</dd>
+              </>
+            ) : null}
+            <dt>Why</dt>
+            <dd>{item.why}</dd>
+          </dl>
         </li>
       ))}
     </ul>
@@ -470,23 +447,20 @@ export function Improvements({
 export function MeasureFunnel({
   sources,
   onConnect,
+  measureError = null,
+  connectedLinks = {},
 }: {
   sources: Source[];
+  /** What a connected source leads to, beside its "Connected". */
+  connectedLinks?: Partial<Record<Source["provider"], React.ReactNode>>;
   onConnect: (
     provider: Source["provider"],
   ) => Promise<{ url: string | null; error: string | null }>;
+  measureError?: string | null;
 }) {
   const [pending, setPending] = useState<Source["provider"] | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(measureError);
   const [, startTransition] = useTransition();
-
-  useEffect(() => {
-    if (
-      new URLSearchParams(window.location.search).get("measure") === "failed"
-    ) {
-      setError("That connection didn't finish. Try again.");
-    }
-  }, []);
 
   function connect(provider: Source["provider"]) {
     setPending(provider);
@@ -521,7 +495,10 @@ export function MeasureFunnel({
                 <span className="note">{source.measures}</span>
               </span>
               {source.status === "connected" ? (
-                <StatusText>Connected</StatusText>
+                <span className="sc-source-status">
+                  <StatusText>Connected</StatusText>
+                  {connectedLinks[source.provider]}
+                </span>
               ) : (
                 <button
                   type="button"

@@ -1,16 +1,17 @@
 import type { Prisma, Project } from "@sokosumi/database";
 import { CORE_API_ERROR_KINDS, isOwnedProjectLogoUrl } from "@sokosumi/utils";
-
 import { deliverCalendarInvalidationsNow } from "@/helpers/calendar-invalidation";
 import { conflict, notFound, unprocessableEntity } from "@/helpers/error";
 import { isProjectIdentifierUniqueConstraintError } from "@/helpers/prisma";
 import prisma from "@/lib/db/prisma";
+import { recordCoreWarning } from "@/lib/evlog";
 import {
   deleteProjectBriefingBlob,
   ensureProjectFilesToken,
   generateProjectFilesToken,
   uploadProjectBriefingFile,
 } from "@/lib/project-files-blob";
+import type { StudioLogoPosition } from "@/schemas/project-image-studio.schema";
 
 export interface CreateProjectInput {
   name: string;
@@ -24,6 +25,7 @@ export interface UpdateProjectInput {
   briefing?: string | null;
   websiteUrl?: string | null;
   logo?: string | null;
+  studioLogoPosition?: StudioLogoPosition | null;
   identifier?: string;
   postingInstructionsMd?: string | null;
 }
@@ -49,7 +51,9 @@ export async function createProject(
       data: {
         workspaceId,
         name: input.name,
-        identifier: input.identifier,
+        ...(input.identifier !== undefined
+          ? { identifier: input.identifier }
+          : {}),
         filesToken,
         briefing,
         websiteUrl: input.websiteUrl ?? null,
@@ -93,6 +97,9 @@ export async function updateProject(
     }
     data.logo = input.logo ?? null;
   }
+  if (input.logo === null) data.studioLogoPosition = null;
+  else if (input.studioLogoPosition !== undefined)
+    data.studioLogoPosition = input.studioLogoPosition;
   if (input.postingInstructionsMd !== undefined) {
     data.postingInstructionsMd = input.postingInstructionsMd?.trim() || null;
   }
@@ -118,9 +125,15 @@ export async function updateProject(
       );
       data.briefingUrl = briefingUrl;
       if (!briefingUrl) {
-        console.warn("Project briefing saved without a Blob URL", {
-          projectId: id,
-        });
+        recordCoreWarning(
+          { operation: "project_update" },
+          {
+            message: "Saved a project's briefing without its file",
+            why: "The project briefing upload to Blob storage returned no URL",
+            fix: "The briefing text is saved; saving the project again uploads the file. If it keeps happening, check Blob storage.",
+          },
+          { project: { id } },
+        );
       }
       if (existing.briefingUrl !== briefingUrl) {
         briefingUrlToDelete = existing.briefingUrl;

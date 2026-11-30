@@ -5,6 +5,8 @@ import {
   type Prisma,
 } from "../generated/prisma/client.js";
 import { buildFreeCreditReferenceId } from "./credit.js";
+import type { CreditBucketProjectOption } from "./credit-bucket-scope.js";
+import { insertCreditGrant } from "./credit-grant-sql.js";
 
 export class GrantFreeCreditsError extends Error {
   constructor(message: string) {
@@ -13,12 +15,18 @@ export class GrantFreeCreditsError extends Error {
   }
 }
 
-interface GrantFreeCreditsParams {
+/** A `projectId` makes them Project credits of the organization (ADR 0067). */
+interface GrantFreeCreditsParams extends CreditBucketProjectOption {
   credits: number;
+  /** FREE unless the grant has a type of its own (Tester credits). */
+  referenceType?:
+    | typeof CreditBucketReferenceType.FREE
+    | typeof CreditBucketReferenceType.CMO_TESTER_CREDITS;
   expiresAt: Date | null;
   grantId: string;
   organizationId: string | null;
   referenceNote: string | null;
+  splitSql?: boolean;
   targetId: string;
   targetType: "user" | "organization";
   transactionUserId: string | null;
@@ -52,6 +60,12 @@ export async function grantFreeCredits(
     );
   }
 
+  if (params.targetType === "user" && params.projectId) {
+    throw new GrantFreeCreditsError(
+      "User free credits cannot be scoped to a Project",
+    );
+  }
+
   if (params.targetType === "user" && params.transactionUserId === null) {
     throw new GrantFreeCreditsError(
       "User free credits require a transaction actor user id",
@@ -75,6 +89,25 @@ export async function grantFreeCredits(
   const amount = convertCreditsToCents(params.credits);
   const bucketUserId = params.targetType === "user" ? params.targetId : null;
 
+  if (params.splitSql) {
+    const { bucketId } = await insertCreditGrant(
+      {
+        amount,
+        expiresAt: params.expiresAt,
+        organizationId: params.organizationId,
+        projectId: params.projectId,
+        referenceId,
+        referenceNote: params.referenceNote,
+        referenceType: params.referenceType ?? CreditBucketReferenceType.FREE,
+        transactionUserId: params.transactionUserId,
+        userId: bucketUserId,
+      },
+      tx,
+    );
+
+    return { bucketId };
+  }
+
   const transaction = await tx.transaction.create({
     data: {
       amount,
@@ -85,9 +118,12 @@ export async function grantFreeCredits(
           amount,
           expiresAt: params.expiresAt,
           organizationId: params.organizationId,
+          ...(params.projectId !== undefined && {
+            projectId: params.projectId,
+          }),
           referenceId,
           referenceNote: params.referenceNote,
-          referenceType: CreditBucketReferenceType.FREE,
+          referenceType: params.referenceType ?? CreditBucketReferenceType.FREE,
           userId: bucketUserId,
         },
       },

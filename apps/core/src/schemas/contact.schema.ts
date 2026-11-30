@@ -9,6 +9,7 @@ import {
   CONTACT_REPLY_STATES,
   CONTACT_SORT_FIELDS,
   CONTACT_STAGES,
+  CONTACT_X_FOLLOWS,
   calendarDateSchema,
   contactFilterSchema,
 } from "@sokosumi/utils";
@@ -29,7 +30,7 @@ const contactListColorSchema = z
   .enum(CONTACT_LIST_COLORS)
   .openapi("ContactListColor");
 
-const personSchema = z
+export const contactPersonSchema = z
   .object({ id: z.string(), name: z.string(), image: z.string().nullable() })
   .openapi("ContactPerson");
 
@@ -59,10 +60,14 @@ const contactListRefSchema = z
   })
   .openapi("ContactListRef");
 
-export const contactKnownBySchema = personSchema
+export const contactKnownBySchema = contactPersonSchema
   .extend({
     interactionCount: z.int(),
     lastInteractionAt: dateTimeSchema.nullable(),
+    /** They follow this teammate on X. */
+    followsOnX: z.boolean(),
+    /** This teammate follows them on X. */
+    followedOnX: z.boolean(),
   })
   .openapi("ContactKnownBy");
 
@@ -122,6 +127,8 @@ export const contactSchema = z
     channels: z.array(contactChannelSchema),
     lists: z.array(contactListRefSchema),
     knownBy: z.array(contactKnownBySchema),
+    /** The workspace member this contact is, e.g. the reader themselves. */
+    user: z.union([contactPersonSchema, z.null()]),
   })
   .openapi("Contact");
 
@@ -142,7 +149,7 @@ export const contactInteractionSchema = z
     summary: z.string(),
     sourceRef: z.string().nullable(),
     sourceUrl: z.string().nullable(),
-    user: z.union([personSchema, z.null()]),
+    user: z.union([contactPersonSchema, z.null()]),
     sokoBot: z.union([
       z
         .object({ id: z.uuid(), name: z.string().nullable() })
@@ -168,7 +175,7 @@ export const contactActivitySchema = z
       ])
       .openapi("ContactActivityKind"),
     changes: z.record(z.string(), z.unknown()),
-    user: z.union([personSchema, z.null()]),
+    user: z.union([contactPersonSchema, z.null()]),
     sokoBot: z.union([
       z.object({ id: z.uuid(), name: z.string().nullable() }),
       z.null(),
@@ -179,7 +186,11 @@ export const contactActivitySchema = z
 
 export const contactMergeSuggestionSchema = z
   .object({
-    reason: z.enum(["shared_channel", "same_name"]),
+    // Closed for shipped Apple builds: a new value would fail their contact read.
+    reason: z.enum(["shared_channel", "same_name"]).openapi({
+      description:
+        "`same_name` is any duplicate group: the same name, or the same surname, first initial and company email domain. `GET /contacts/duplicates?contactId=` says which.",
+    }),
     contactIds: z.array(z.uuid()),
   })
   .openapi("ContactMergeSuggestion");
@@ -227,6 +238,10 @@ export const contactListSchema = z
 export const contactDuplicateGroupSchema = z
   .object({
     name: z.string(),
+    reason: z.enum(["same_name", "same_company"]).openapi({
+      description:
+        "Why they were grouped: `same_name` (the same name, case and spacing ignored) or `same_company` (the same surname and first initial, with emails at the same company domain).",
+    }),
     contacts: z.array(contactSchema),
   })
   .openapi("ContactDuplicateGroup");
@@ -302,11 +317,16 @@ export const contactListQuerySchema = cursorPaginationQuerySchema.extend({
   }),
   knownByUserId: z.string().min(1).max(200).optional(),
   knownByMe: booleanQuery,
+  xFollow: z.enum(CONTACT_X_FOLLOWS).optional().openapi("ContactXFollowState", {
+    description:
+      "How they and the reader follow each other on X: FOLLOWS_YOU (not followed back), YOU_FOLLOW (they don't follow back) or MUTUAL.",
+  }),
   lastContactAfter: z.iso.datetime({ offset: true }).optional(),
   lastContactBefore: z.iso.datetime({ offset: true }).optional(),
   lastContactOlderThanDays: positiveDays,
   createdWithinDays: positiveDays,
   followUpDue: booleanQuery,
+  hasFollowUp: booleanQuery,
   hasChannel: contactChannelTypeSchema.optional(),
   hasInteractions: booleanQuery,
   organization: z.string().trim().min(1).max(200).optional().openapi({
@@ -421,8 +441,27 @@ export const contactCompanySchema = z
         "warm: in touch within 30 days; cooling: within 180; cold: longer; none: never.",
     }),
     strongestStage: z.union([contactStageSchema, z.null()]),
+    listIds: z
+      .array(z.uuid())
+      .openapi({ description: "The company lists it is on." }),
   })
   .openapi("ContactCompany");
+
+export const contactCompanyListSchema = z
+  .object({
+    id: z.uuid(),
+    name: z.string(),
+    color: contactListColorSchema,
+    description: z.string().nullable(),
+    count: z
+      .int()
+      .openapi({ description: "Companies on it that someone still works at." }),
+    createdByUserId: z.string().nullable(),
+    createdBySokoBotId: z.string().nullable(),
+    createdAt: dateTimeSchema,
+    updatedAt: dateTimeSchema,
+  })
+  .openapi("ContactCompanyList");
 
 export const contactCompanyDetailSchema = z
   .object({
@@ -461,3 +500,21 @@ export const contactCompanyDetailSchema = z
     ),
   })
   .openapi("ContactCompanyDetail");
+
+export const contactLinkedInImportInputSchema = z
+  .object({
+    /** The text of LinkedIn's Connections.csv export, at most 5 MB. */
+    csv: z.string().min(1).max(5_000_000),
+  })
+  .openapi("ContactLinkedInImportInput");
+
+export const contactLinkedInImportResultSchema = z
+  .object({
+    /** Rows that named a LinkedIn profile. */
+    connections: z.int(),
+    created: z.int(),
+    updated: z.int(),
+    /** The "LinkedIn connections" list every imported person is on. */
+    listId: z.uuid(),
+  })
+  .openapi("ContactLinkedInImportResult");

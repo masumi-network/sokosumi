@@ -1,4 +1,4 @@
-import { render, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, waitFor } from "@testing-library/react";
 import { type Action, toast } from "sonner";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -332,6 +332,36 @@ describe("OrganizationSubscriptionSection", () => {
     expect(queryByText("seatsInputLabel")).not.toBeInTheDocument();
   });
 
+  it("gives each plan card the picked seat count, or null while invalid", () => {
+    const { getByRole } = render(
+      <OrganizationSubscriptionSection
+        assignedCount={0}
+        isEnterpriseConsumable={false}
+        isEnterpriseContract={false}
+        scheduledCancelDate={null}
+        scheduledReduction={null}
+        currentSeats={1}
+        memberCount={2}
+        organizationId="org-1"
+        plans={createPlans().map((plan) => ({
+          ...plan,
+          isCurrent: plan.name === "free",
+        }))}
+        returnPath="/billing?tab=subscription"
+      />,
+    );
+
+    fireEvent.change(getByRole("spinbutton"), { target: { value: "3" } });
+    expect(subscriptionPlanCardMock).toHaveBeenLastCalledWith(
+      expect.objectContaining({ seats: 3 }),
+    );
+
+    fireEvent.change(getByRole("spinbutton"), { target: { value: "0" } });
+    expect(subscriptionPlanCardMock).toHaveBeenLastCalledWith(
+      expect.objectContaining({ seats: null }),
+    );
+  });
+
   it("hides the seats card during a consumable enterprise contract", () => {
     render(
       <OrganizationSubscriptionSection
@@ -424,7 +454,7 @@ describe("OrganizationSubscriptionSection", () => {
           props.plan?.name === "standard",
       );
 
-    await currentPlanProps?.onAction("standard");
+    await act(async () => currentPlanProps?.onAction("standard"));
 
     await waitFor(() => {
       expect(upgradeOrganizationSubscriptionMock).toHaveBeenCalledWith({
@@ -471,7 +501,7 @@ describe("OrganizationSubscriptionSection", () => {
           props.plan?.name === "standard",
       );
 
-    await standardPlanProps?.onAction("standard");
+    await act(async () => standardPlanProps?.onAction("standard"));
 
     await waitFor(() => {
       expect(toast.success).toHaveBeenCalledWith("statusSuccess");

@@ -54,10 +54,24 @@ vi.mock("next-intl", async () => {
   return {
     useFormatter: () => formatter,
     useLocale: () => "en",
-    useTranslations: () => (key: string, values?: Record<string, string>) =>
-      key === "event.accessibleName"
-        ? `${values?.task}, ${values?.source}`
-        : key,
+    useTranslations: () =>
+      Object.assign(
+        (key: string, values?: Record<string, string>) =>
+          key === "event.accessibleName"
+            ? `${values?.task}, ${values?.source}`
+            : key,
+        {
+          rich: (
+            key: string,
+            values?: Record<string, (chunks: string) => React.ReactNode>,
+          ) => (
+            <>
+              {key}
+              {values?.plus?.("+")}
+            </>
+          ),
+        },
+      ),
   };
 });
 
@@ -191,6 +205,62 @@ describe("WorkspaceCalendar", () => {
     expect(getWorkspaceCalendarMock).toHaveBeenCalledTimes(1);
   });
 
+  function renderHalfLoaded(view: "week" | "agenda") {
+    // The next page never answers, so the period stays half loaded.
+    getWorkspaceCalendarMock.mockReturnValue(new Promise(() => {}));
+    return render(
+      <NuqsTestingAdapter
+        searchParams={`?view=${view}&date=2026-08-18&timezone=UTC`}
+      >
+        <WorkspaceCalendar
+          initialDate="2026-08-18"
+          items={[]}
+          pagination={CALENDAR_PAGE.pagination}
+          range={CALENDAR_PAGE.range}
+          sources={SOURCES}
+        />
+      </NuqsTestingAdapter>,
+    );
+  }
+
+  it("says the week is loading, not empty, while it drains later pages", () => {
+    renderHalfLoaded("week");
+
+    expect(getWorkspaceCalendarMock).toHaveBeenCalled();
+    expect(screen.queryByText("empty.title")).not.toBeInTheDocument();
+    expect(screen.getByTestId("calendar-load-status")).toHaveTextContent(
+      "agenda.loading",
+    );
+  });
+
+  it("offers Load more, not empty or loading, while the agenda waits for the user", () => {
+    renderHalfLoaded("agenda");
+
+    expect(getWorkspaceCalendarMock).not.toHaveBeenCalled();
+    expect(screen.queryByText("empty.title")).not.toBeInTheDocument();
+    expect(screen.queryByText("agenda.loading")).not.toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "agenda.loadMore" }),
+    ).toBeEnabled();
+    // Registered before any loading starts, so its first update is read.
+    expect(screen.getByTestId("calendar-load-status")).toHaveTextContent("");
+  });
+
+  it("says the agenda is loading once its next page is requested", async () => {
+    const user = userEvent.setup();
+    renderHalfLoaded("agenda");
+    const status = screen.getByTestId("calendar-load-status");
+
+    await user.click(screen.getByRole("button", { name: "agenda.loadMore" }));
+
+    expect(getWorkspaceCalendarMock).toHaveBeenCalledWith(
+      expect.objectContaining({ cursor: "cursor-2" }),
+    );
+    expect(screen.getByTestId("calendar-load-status")).toBe(status);
+    expect(status).toHaveTextContent("agenda.loading");
+    expect(screen.queryByText("empty.title")).not.toBeInTheDocument();
+  });
+
   it("renders Calendar items received after the initial client render", async () => {
     const { rerender } = render(
       <NuqsTestingAdapter searchParams="?view=agenda&date=2026-08-18&timezone=UTC">
@@ -221,7 +291,7 @@ describe("WorkspaceCalendar", () => {
     ).toHaveLength(1);
   });
 
-  it("never commits a stale/clickable item for a frame when a fresh server page arrives", () => {
+  it("never commits a stale/clickable item for a frame when a fresh server page arrives", async () => {
     // Bypasses RTL's act()-wrapped render/rerender on purpose: act() flushes
     // passive effects synchronously, so a useEffect-based prop sync would
     // always look correct through it, masking exactly the transient commit
@@ -246,32 +316,34 @@ describe("WorkspaceCalendar", () => {
     }
 
     try {
-      flushSync(() => {
-        root.render(<Tree items={ITEMS} />);
+      await act(async () => {
+        flushSync(() => {
+          root.render(<Tree items={ITEMS} />);
+        });
+
+        expect(
+          within(container).getAllByRole("button", {
+            name: /Prepare release notes/,
+          }).length,
+        ).toBeGreaterThan(0);
+
+        // Simulate `router.refresh()` delivering a fresh server page where the
+        // task was cleared/rescheduled out of view — a brand-new `items` array.
+        flushSync(() => {
+          root.render(<Tree items={[]} />);
+        });
+
+        // Assert immediately after the synchronous commit, before any passive
+        // effect can run: the cleared item must already be gone, not still
+        // rendered (and clickable) for one commit.
+        expect(
+          within(container).queryAllByRole("button", {
+            name: /Prepare release notes/,
+          }),
+        ).toHaveLength(0);
       });
-
-      expect(
-        within(container).getAllByRole("button", {
-          name: /Prepare release notes/,
-        }).length,
-      ).toBeGreaterThan(0);
-
-      // Simulate `router.refresh()` delivering a fresh server page where the
-      // task was cleared/rescheduled out of view — a brand-new `items` array.
-      flushSync(() => {
-        root.render(<Tree items={[]} />);
-      });
-
-      // Assert immediately after the synchronous commit, before any passive
-      // effect can run: the cleared item must already be gone, not still
-      // rendered (and clickable) for one commit.
-      expect(
-        within(container).queryAllByRole("button", {
-          name: /Prepare release notes/,
-        }),
-      ).toHaveLength(0);
     } finally {
-      root.unmount();
+      act(() => root.unmount());
       container.remove();
     }
   });
@@ -418,6 +490,31 @@ describe("WorkspaceCalendar", () => {
     ).toBeInTheDocument();
   });
 
+  it("puts the zone in a URL without one, with no second server render", async () => {
+    const onUrlUpdate = vi.fn();
+    vi.spyOn(Intl.DateTimeFormat.prototype, "resolvedOptions").mockReturnValue({
+      ...new Intl.DateTimeFormat().resolvedOptions(),
+      timeZone: "UTC",
+    });
+
+    render(
+      <NuqsTestingAdapter onUrlUpdate={onUrlUpdate} searchParams="">
+        <WorkspaceCalendar
+          items={ITEMS}
+          initialDate="2026-08-18"
+          renderedTimezone="UTC"
+          sources={SOURCES}
+          workspaceId="workspace-1"
+        />
+      </NuqsTestingAdapter>,
+    );
+
+    await waitFor(() => expect(onUrlUpdate).toHaveBeenCalled());
+    const [event] = onUrlUpdate.mock.calls[0];
+    expect(event.searchParams.get("timezone")).toBe("UTC");
+    expect(event.options.shallow).toBe(true);
+  });
+
   it("uses the task-style scope filter", async () => {
     const onUrlUpdate = vi.fn();
 
@@ -459,7 +556,11 @@ describe("WorkspaceCalendar", () => {
       "status",
       "timezone",
     ]);
-    props.sections.find((section) => section.id === "scope")?.onChange("owned");
+    await act(async () => {
+      props.sections
+        .find((section) => section.id === "scope")
+        ?.onChange("owned");
+    });
     await waitFor(() => expect(onUrlUpdate).toHaveBeenCalledTimes(1));
 
     const updates = onUrlUpdate.mock.calls.map(([event]) =>
@@ -549,9 +650,11 @@ describe("WorkspaceCalendar", () => {
         onChange: (value: string | null) => void;
       }>;
     };
-    props.sections
-      .find((section) => section.id === "coworker")
-      ?.onChange("coworker-1");
+    await act(async () => {
+      props.sections
+        .find((section) => section.id === "coworker")
+        ?.onChange("coworker-1");
+    });
 
     await waitFor(() => expect(onUrlUpdate).toHaveBeenCalledTimes(1));
     const updates = onUrlUpdate.mock.calls.map(([event]) =>
@@ -580,9 +683,11 @@ describe("WorkspaceCalendar", () => {
         onChange: (value: string | null) => void;
       }>;
     };
-    props.sections
-      .find((section) => section.id === "status")
-      ?.onChange("READY");
+    await act(async () => {
+      props.sections
+        .find((section) => section.id === "status")
+        ?.onChange("READY");
+    });
 
     await waitFor(() => expect(onUrlUpdate).toHaveBeenCalledTimes(1));
     const updates = onUrlUpdate.mock.calls.map(([event]) =>
@@ -1257,7 +1362,7 @@ describe("WorkspaceCalendar", () => {
           from: new Date("2026-08-01T00:00:00.000Z"),
           to: new Date("2026-09-01T00:00:00.000Z"),
           // Project drops Follow-ups; owned drops Marketing.
-          types: "tasks,social,newsletter",
+          types: "tasks,social,newsletter,sokoBot",
           timeZone: "UTC",
           agendaOnly: undefined,
           cursor: "cursor-2",
@@ -1278,7 +1383,67 @@ describe("WorkspaceCalendar", () => {
       </NuqsTestingAdapter>,
     );
 
-    expect(screen.getByText("empty.title")).toBeInTheDocument();
+    expect(screen.getByText("empty.filtered")).toBeInTheDocument();
+  });
+
+  it("names the filters that empty the week and clears them, keeping week, view and zone", async () => {
+    const onUrlUpdate = vi.fn();
+    render(
+      <NuqsTestingAdapter
+        onUrlUpdate={onUrlUpdate}
+        searchParams="?view=week&date=2026-08-18&timezone=UTC&assigneeId=coworker-2&status=READY&types=tasks"
+      >
+        <WorkspaceCalendar items={ITEMS} initialDate="2026-08-18" />
+      </NuqsTestingAdapter>,
+    );
+
+    const chips = within(screen.getByRole("list", { name: "activeFilters" }));
+    expect(chips.getByText("statusLabel")).toBeInTheDocument();
+    expect(chips.getByText("statusOptions.READY")).toBeInTheDocument();
+    expect(chips.getByText("coworker-2")).toBeInTheDocument();
+    expect(chips.getByText("show.label")).toBeInTheDocument();
+    expect(chips.queryByText("timezone.label")).not.toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole("button", { name: "clear" }));
+
+    await waitFor(() => expect(onUrlUpdate).toHaveBeenCalled());
+    const params = onUrlUpdate.mock.lastCall?.[0].searchParams;
+    for (const key of ["assigneeId", "status", "types", "scope"]) {
+      expect(params.get(key)).toBeNull();
+    }
+    expect(params.get("view")).toBe("week");
+    expect(params.get("date")).toBe("2026-08-18");
+    expect(params.get("timezone")).toBe("UTC");
+  });
+
+  it("points a phone at the + button when nothing is scheduled", () => {
+    vi.stubGlobal("innerWidth", 767);
+    vi.stubGlobal(
+      "matchMedia",
+      vi.fn(() => ({
+        matches: true,
+        media: "(max-width: 767px)",
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+      })),
+    );
+
+    try {
+      render(
+        <NuqsTestingAdapter searchParams="?timezone=UTC">
+          <WorkspaceCalendar
+            items={[]}
+            initialDate="2026-08-18"
+            sources={SOURCES}
+          />
+        </NuqsTestingAdapter>,
+      );
+
+      expect(screen.getByText("empty.createHintMobile")).toBeInTheDocument();
+      expect(screen.queryByText("empty.createHint")).not.toBeInTheDocument();
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it("links a Project Calendar to that Project's schedules", () => {

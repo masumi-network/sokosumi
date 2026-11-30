@@ -3,10 +3,6 @@
 import type { ChatCatchUpSummary } from "@sokosumi/core-client";
 import { useQuery } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
-import {
-  ChatCaughtUp,
-  ChatUnreadViewHeader,
-} from "@/app/chat/components/chat-unread-view-header";
 import { isCatchUpSummaryEmpty } from "@/components/chat/signals/catch-up-summary-body";
 import { fetchCatchUpSummary } from "@/components/chat/signals/fetch-catch-up-summary";
 import { useOtherWorkspaceRooms } from "@/components/chat/use-other-workspace-rooms";
@@ -17,6 +13,7 @@ import {
 } from "@/components/ui/holder-surface";
 import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
+import { chatQueryKeys } from "@/queries/chat";
 import {
   BriefingHeader,
   BriefingTopics,
@@ -24,6 +21,7 @@ import {
   QuietRooms,
 } from "./catch-up-briefing";
 import { CatchUpElsewhereRooms } from "./catch-up-elsewhere-rooms";
+import { CatchUpEmpty } from "./catch-up-empty";
 
 interface CatchUpViewProps {
   currentUserId: string;
@@ -50,7 +48,7 @@ export function CatchUpView({
       enabled: true,
     });
   const { data, isError, refetch, isFetching } = useQuery({
-    queryKey: ["chat-catch-up-summary"],
+    queryKey: chatQueryKeys.catchUpSummary(),
     queryFn: (): Promise<ChatCatchUpSummary> => fetchCatchUpSummary(),
     refetchOnWindowFocus: false,
     retry: false,
@@ -69,7 +67,7 @@ export function CatchUpView({
 
   return (
     <div className="flex w-full min-w-0 flex-col gap-4 pb-4">
-      <ChatUnreadViewHeader title={t("whileYouWereAwayTitle")} />
+      <h1 className="sr-only">{t("catchUp")}</h1>
       {!showsSummary ? (
         <>
           <div className={HOLDER_CLASS}>
@@ -103,14 +101,10 @@ export function CatchUpView({
         elsewhereRooms.length > 0 ? (
           elsewhere
         ) : (
-          <div className={HOLDER_CLASS}>
-            <div className={HOLDER_ITEM_CLASS}>
-              <ChatCaughtUp
-                title={t("caughtUpTitle")}
-                description={t("caughtUpDescription")}
-              />
-            </div>
-          </div>
+          <CatchUpEmpty
+            currentUserId={currentUserId}
+            organizationId={organizationId}
+          />
         )
       ) : (
         <>

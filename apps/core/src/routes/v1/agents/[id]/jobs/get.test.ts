@@ -31,10 +31,8 @@ vi.mock("@/helpers/organization-assigned-seat", () => ({
 
 // Sibling route (GET /{id}/reviews) dependencies, used by the
 // "gate does not spread" test.
-vi.mock("@/helpers/agent", () => ({
-  buildAvailableAgentWhereClause: vi.fn(() => ({})),
-  getCardanoV2ReadySources: vi.fn(),
-  getCreditCostsOrThrow: vi.fn(),
+vi.mock("@/lib/agent-catalog/availability", () => ({
+  requireAvailableAgent: vi.fn().mockResolvedValue(undefined),
 }));
 
 const { agentRatingMock, prismaMock } = vi.hoisted(() => ({
@@ -51,7 +49,10 @@ const { agentRatingMock, prismaMock } = vi.hoisted(() => ({
 
 vi.mock("@/helpers/agent-rating", () => agentRatingMock);
 
-vi.mock("@/lib/db/prisma", () => ({ default: prismaMock }));
+vi.mock("@/lib/db/prisma", () => ({
+  default: prismaMock,
+  networkPrisma: () => prismaMock,
+}));
 
 vi.mock("@sokosumi/database/repositories", async (importOriginal) => {
   const actual =
@@ -75,9 +76,10 @@ vi.mock("@/helpers/vendor-grants", async (importOriginal) => {
   };
 });
 
-vi.mock("@/helpers/job", () => ({
-  getUserJobs: getUserJobsMock,
-}));
+vi.mock("@/helpers/job", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/helpers/job")>();
+  return { ...actual, getUserJobs: getUserJobsMock };
+});
 
 function createApp() {
   const app = new OpenAPIHonoWithAuth();
@@ -157,6 +159,7 @@ describe("GET /agents/{id}/jobs", () => {
 
     expect(response.status).toBe(200);
     expect(getUserJobsMock).toHaveBeenCalledWith(
+      expect.objectContaining({ network: "mainnet" }),
       expect.objectContaining({
         userContext: {
           source: "session",
@@ -204,6 +207,7 @@ describe("GET /agents/{id}/jobs", () => {
 
     expect(response.status).toBe(200);
     expect(getUserJobsMock).toHaveBeenCalledWith(
+      expect.objectContaining({ network: "mainnet" }),
       expect.any(Object),
       expect.objectContaining({
         agentId: "agent_123",
@@ -241,6 +245,7 @@ describe("GET /agents/{id}/jobs", () => {
 
     expect(response.status).toBe(200);
     expect(getUserJobsMock).toHaveBeenCalledWith(
+      expect.objectContaining({ network: "mainnet" }),
       {
         userContext: {
           source: "context",

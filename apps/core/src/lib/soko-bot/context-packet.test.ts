@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { createNetworkScope } from "@/lib/db/network-scope";
 
 const {
   agentCountMock,
@@ -17,6 +18,7 @@ const {
   projectFindManyMock,
   recentTurnCountMock,
   recentTurnFindManyMock,
+  sokoBotFindUniqueMock,
   taskCountMock,
   taskFindManyMock,
   transactionMock,
@@ -24,6 +26,7 @@ const {
   userFindUniqueMock,
   workspaceFindFirstMock,
 } = vi.hoisted(() => ({
+  sokoBotFindUniqueMock: vi.fn(),
   agentCountMock: vi.fn(),
   agentFindManyMock: vi.fn(),
   billingMock: vi.fn(),
@@ -48,18 +51,21 @@ const {
   workspaceFindFirstMock: vi.fn(),
 }));
 
-vi.mock("@/helpers/subscription", () => ({
+vi.mock("@/lib/credits/funding", () => ({
   buildCreditsPayload: billingMock,
 }));
 vi.mock("@/lib/db/prisma", () => ({
-  default: {
+  networkPrisma: () => ({
     $transaction: transactionMock,
-    sokoBotNudge: { findMany: vi.fn().mockResolvedValue([]) },
     agent: { count: agentCountMock, findMany: agentFindManyMock },
-    brandBrain: { findUnique: brandBrainFindUniqueMock },
-    coworker: { count: coworkerCountMock, findMany: coworkerFindManyMock },
     creditCost: { findMany: creditCostFindManyMock },
     job: { count: jobCountMock, findMany: jobFindManyMock },
+  }),
+  default: {
+    sokoBot: { findUnique: sokoBotFindUniqueMock },
+    sokoBotNudge: { findMany: vi.fn().mockResolvedValue([]) },
+    brandBrain: { findUnique: brandBrainFindUniqueMock },
+    coworker: { count: coworkerCountMock, findMany: coworkerFindManyMock },
     project: { count: projectCountMock, findMany: projectFindManyMock },
     sokoBotTurn: {
       count: recentTurnCountMock,
@@ -121,6 +127,7 @@ function billingSummary() {
 
 function buildInput() {
   return {
+    networkScope: createNetworkScope("mainnet"),
     userId: "user-1",
     sokoBotId: "01960001-0001-7001-8001-000000000001",
     workspaceId: "01960001-0001-7001-8001-000000000002",
@@ -250,6 +257,9 @@ beforeEach(() => {
     name: "Ada",
     metadata: JSON.stringify({ locale: "de-CH", timezone: "Europe/Zurich" }),
   });
+  sokoBotFindUniqueMock.mockResolvedValue({
+    ingestTimezone: "America/Los_Angeles",
+  });
   projectFindManyMock.mockResolvedValue([]);
   taskFindManyMock.mockResolvedValue([]);
   coworkerFindManyMock.mockResolvedValue([]);
@@ -282,6 +292,21 @@ afterEach(() => {
 });
 
 describe("ContextPacketBuilder", () => {
+  it("keeps Job reads on Prisma on today's layout", async () => {
+    const input = buildInput();
+    const networkTable = vi
+      .spyOn(input.networkScope, "networkTable")
+      .mockImplementation(() => {
+        throw new Error("Split packet SQL called on today's layout");
+      });
+
+    await new ContextPacketBuilder().build(input);
+
+    expect(jobFindManyMock).toHaveBeenCalledOnce();
+    expect(jobCountMock).toHaveBeenCalledOnce();
+    expect(networkTable).not.toHaveBeenCalled();
+  });
+
   it("prioritizes exact referents while retaining recent related tasks within the cap", async () => {
     taskFindManyMock
       .mockResolvedValueOnce([task("referenced")])
@@ -334,6 +359,35 @@ describe("ContextPacketBuilder", () => {
       new Date(NOW.getTime() - 7 * 24 * 60 * 60 * 1_000),
     );
     expect(openQuery.take + finishedQuery.take).toBe(24);
+  });
+
+  it("gives the owner the bot's zone, from their browser at setup, when they saved none", async () => {
+    userFindUniqueOrThrowMock.mockResolvedValue({
+      id: "user-1",
+      name: "Ada",
+      metadata: null,
+    });
+
+    const result = await new ContextPacketBuilder().build(buildInput());
+
+    expect(result.packet.actor.timezone).toBe("America/Los_Angeles");
+    expect(sokoBotFindUniqueMock).toHaveBeenCalledWith({
+      where: { id: buildInput().sokoBotId },
+      select: { ingestTimezone: true },
+    });
+  });
+
+  it("drops a bot zone that is not a real time zone", async () => {
+    userFindUniqueOrThrowMock.mockResolvedValue({
+      id: "user-1",
+      name: "Ada",
+      metadata: null,
+    });
+    sokoBotFindUniqueMock.mockResolvedValue({ ingestTimezone: "Mars/Base" });
+
+    const result = await new ContextPacketBuilder().build(buildInput());
+
+    expect(result.packet.actor.timezone).toBeNull();
   });
 
   it("leaves the marketplace out of turns that cannot hire", async () => {
@@ -580,6 +634,24 @@ describe("ContextPacketBuilder", () => {
     );
   });
 
+  it("reads the workspace membership without a user filter for a self-started turn", async () => {
+    const input = buildInput();
+    await new ContextPacketBuilder().build({
+      ...input,
+      userId: null,
+      sharedScope: {
+        sokoBotId: input.sokoBotId,
+        workspaceId: input.workspaceId,
+        projectId: null,
+      },
+    });
+
+    expect(
+      workspaceFindFirstMock.mock.lastCall?.[0].select.organization.select
+        .members,
+    ).toStrictEqual({ select: { role: true }, take: 1 });
+  });
+
   it("builds a shared bot's packet from its scope and never as OWNER", async () => {
     const sharedScope = {
       sokoBotId: buildInput().sokoBotId,
@@ -600,6 +672,10 @@ describe("ContextPacketBuilder", () => {
     expect(userFindUniqueMock).toHaveBeenCalledWith(
       expect.objectContaining({ where: { id: "user-1" } }),
     );
+    expect(
+      workspaceFindFirstMock.mock.lastCall?.[0].select.organization.select
+        .members.where,
+    ).toStrictEqual({ userId: "user-1" });
     expect(taskFindManyMock).toHaveBeenCalledWith(
       expect.objectContaining({
         where: expect.objectContaining({
@@ -628,6 +704,10 @@ describe("ContextPacketBuilder", () => {
       expect.objectContaining({
         where: { sokoBotId: sharedScope.sokoBotId },
       }),
+    );
+    // Cuso's credits: his Project's with the pool (ADR 0067).
+    expect(billingMock).toHaveBeenCalledWith(
+      expect.objectContaining({ projectId: "project-1" }),
     );
   });
 
@@ -1019,6 +1099,38 @@ describe("ContextPacketBuilder", () => {
 
     expect(result.packet.memory.version).toBe(3);
     expect(result.packet.recentTurns).toHaveLength(1);
+    expect(result.omissions).not.toHaveProperty("memory");
+  });
+
+  it("counts the stored memory a long memory's packet leaves out", async () => {
+    const entries = (word: string) =>
+      Array.from(
+        { length: 12 },
+        (_, i) =>
+          `- ${word} ${i}: ${"keep the launch plan on track ".repeat(13)}`,
+      );
+    memoryFindFirstMock.mockResolvedValue({
+      id: "memory-1",
+      version: 4,
+      hash: "memory-hash",
+      markdown: [
+        "# Soko Bot memory",
+        "## Active goals",
+        ...entries("Goal"),
+        "## Preferences",
+        ...entries("Preference"),
+        "## Follow-ups",
+        ...entries("Follow-up"),
+      ].join("\n"),
+    });
+
+    const result = await new ContextPacketBuilder().build(buildInput());
+
+    expect(
+      Buffer.byteLength(result.packet.memory.markdown),
+    ).toBeLessThanOrEqual(8_192);
+    expect(result.omissions.memory).toBeGreaterThan(4_000);
+    expect(result.packet.omissions.memory).toBe(result.omissions.memory);
   });
   it("scopes pending offers and conversation history to the current room and requester", async () => {
     const result = await new ContextPacketBuilder().build({
@@ -1070,11 +1182,7 @@ describe("ContextPacketBuilder", () => {
 describe("triggerHints", () => {
   const typed = (classification: object, extra: object = {}) =>
     triggerHints({
-      userId: "user-1",
-      sokoBotId: "bot-1",
-      workspaceId: "ws-1",
-      sharedScope: null,
-      source: "CHAT",
+      ...buildInput(),
       classification: { ...CLASSIFICATION, ...classification },
       personAsked: true,
       ...extra,

@@ -1,15 +1,24 @@
 import {
-  type BrandBrain,
   type MarketingStrategyPlan,
   SOKO_BOT_CMO_RHYTHMS,
+  type StoredBrandBrainBody,
 } from "@sokosumi/soko-bot";
 import { waitUntil } from "@vercel/functions";
 import { getWebAppBaseUrl } from "@/config/env";
-import { buildCreditsPayload } from "@/helpers/subscription";
+import { socialProviderWorkspace } from "@/config/social-providers";
+import { cmoReportForOwner } from "@/helpers/cmo-report-card";
+import { buildCreditsPayload } from "@/lib/credits/funding";
+import { createNetworkScope } from "@/lib/db/network-scope";
 import prisma from "@/lib/db/prisma";
+import { recordCoreWarning, runAsBackgroundWork } from "@/lib/evlog";
 import type { CmoBrandMedia } from "@/schemas/cmo.schema";
 import { parseBrandBrain } from "@/services/brand-brain.service";
-import { isCmoSubscribed } from "@/services/cmo-billing.service";
+import {
+  type CmoBilling,
+  isCmoSubscribed,
+  maySkipCmoSubscription,
+  readCmoBilling,
+} from "@/services/cmo-billing.service";
 import { cmoBrandMedia } from "@/services/cmo-brand-media.service";
 import {
   type CmoBrandVisual,
@@ -18,12 +27,21 @@ import {
 import {
   type CmoLearningState,
   type Cuso,
+  type CusoTarget,
   cmoPayer,
-  findCusoForUser,
+  findCusoForProject,
   listCmoChannels,
 } from "@/services/cmo-cuso.service";
 import {
+  type CmoDraft,
+  type CmoReportAttachments,
+  cmoReportAttachments,
+  listCmoDrafts,
+} from "@/services/cmo-drafts.service";
+import {
+  type CmoActivity,
   type CmoWork,
+  cmoActivity,
   cmoLearningState,
   cmoWork,
 } from "@/services/cmo-hiring.service";
@@ -41,6 +59,11 @@ import {
   type CmoUpdateRecord,
   listCmoReports,
 } from "@/services/cmo-reports.service";
+import {
+  cmoStrategyCalendarIncomplete,
+  cmoStrategyShortfall,
+} from "@/services/cmo-strategy.service";
+import { type CmoUpgrade, cmoUpgradeFor } from "@/services/cmo-upgrade.service";
 import { contactListNameKey } from "@/services/contact-lists.service";
 import {
   approvedMarketingStrategy,
@@ -70,13 +93,15 @@ export interface CmoUpNextItem {
 /**
  * Where Hiring Cuso stands, read from the data (ADR 0062): the Brand Brain
  * until a member confirms it, the Marketing strategy until a version is
- * approved, the accounts until the Project has an active Social connection.
- * CMO's own cookie may skip the accounts (ADR 0062).
+ * approved, the checkout until his Project has a CMO subscription (ADR 0068),
+ * then the accounts until the Project has an active Social connection.
+ * CMO's own cookie records that Launch was pressed (ADR 0062).
  */
 /** Hiring Cuso's steps, in order. */
 export const CMO_ONBOARDING_STEPS = [
   "brandBrain",
   "strategy",
+  "checkout",
   "accounts",
   "done",
 ] as const;
@@ -86,9 +111,18 @@ export function cmoOnboardingStep(input: {
   brandBrainConfirmed: boolean;
   strategyApproved: boolean;
   connected: boolean;
+  /** His Project has a CMO subscription that has not ended. */
+  subscribed: boolean;
+  /** Hired before CMO plans: such a Cuso never owes the checkout. */
+  hasTesterCredits: boolean;
 }): CmoOnboardingStep {
-  if (input.strategyApproved) return input.connected ? "done" : "accounts";
-  return input.brandBrainConfirmed ? "strategy" : "brandBrain";
+  if (!input.strategyApproved) {
+    return input.brandBrainConfirmed ? "strategy" : "brandBrain";
+  }
+  // The person pays before connecting accounts: a paid plan is what lets
+  // Cuso make the month, and the accounts only decide where it goes.
+  if (!input.subscribed && !input.hasTesterCredits) return "checkout";
+  return input.connected ? "done" : "accounts";
 }
 
 export interface CmoOverview {
@@ -96,18 +130,26 @@ export interface CmoOverview {
   onboardingStep: CmoOnboardingStep;
   /** The image or video attached to each calendar piece, viewable by URL. */
   media: CmoCalendarMedia[];
+  /** Each month post's revision by post id, for an owner's edit of its words. */
+  postRevisions: Record<string, number>;
   /** Cuso's Workspace's organization, when it is not a personal one. */
   organizationSlug: string | null;
   projectName: string;
   learning: CmoLearningState;
   /** Cuso's latest research or strategy work, step by step. */
   work: CmoWork | null;
+  /** The step and reasoning of the turn Cuso runs now; null while he rests. */
+  activity: CmoActivity | null;
   /** The Project's logo and DESIGN.md, with the research pictures. */
   brandVisual: CmoBrandVisual | null;
   /** Brand research screenshots and pictures, the Project's files. */
   brandMedia: CmoBrandMedia | null;
   /** The Project's logo (the site's best icon), when one was found. */
   projectLogo: string | null;
+  /** The owner gave their photo, with consent, to front talking videos. */
+  presenterSet: boolean;
+  /** Cuso's newest version move, while this member has not closed its dialog. */
+  upgrade: CmoUpgrade | null;
   /** What Cuso does when, for Settings. */
   routines: {
     key: string;
@@ -118,13 +160,24 @@ export interface CmoOverview {
     /** The timezone "when" is in, so the next run reads the same way. */
     timezone: string | null;
   }[];
+  /** The time zone Cuso's routines run in. */
+  timeZone: string;
   roomId: string;
+  /** The CMO subscription gate (`isCmoSubscribed`): false is paused. */
   subscriptionActive: boolean;
   /** This member may approve the strategy. */
   viewerCanApprove: boolean;
-  brandBrain: BrandBrain | null;
+  brandBrain: StoredBrandBrainBody | null;
   /** The newest Marketing strategy version's plan: what the owner reviews. */
   strategy: MarketingStrategyPlan | null;
+  /** A draft short of the volume it promises: Core refuses to approve it. */
+  strategyShort: { planned: number; promised: number } | null;
+  /**
+   * Whether the newest unapproved strategy draft still has remaining calendar
+   * writing work (missing weeks, shortfalls, funnel-promised videos, or fewer
+   * than the minimum example posts).
+   */
+  strategyCalendarIncomplete?: boolean;
   /**
    * The approved version's plan as Cuso carries it out, with the pieces he
    * made. Differs from `strategy` while a change waits for approval.
@@ -135,26 +188,32 @@ export interface CmoOverview {
   /** When a plan was first approved; a later approval does not move it. */
   hiredAt: Date | null;
   botStatus: string;
-  updates: CmoUpdateRecord[];
+  updates: (CmoUpdateRecord & CmoReportAttachments)[];
+  /** Social posts that wait for the owner's approval, newest first. */
+  drafts: CmoDraft[];
   channels: Awaited<ReturnType<typeof listCmoChannels>>;
   upNext: CmoUpNextItem[];
   connectChannelUrl: string;
+  /** TikTok may be connected to this Cuso's Project (`socialProviderWorkspace`). */
+  tiktokEnabled: boolean;
   /** Ad providers with an active connection on Cuso's Project. */
   adProviders: string[];
-  /** Sokosumi's Ads page for Cuso's Project, where ad accounts connect. */
-  connectAdsUrl: string;
   /** Google Analytics, Search Console and Shopify, as connected to Cuso. */
   measurement: CmoMeasurementStatus[];
   /** The month's production after approval: how many pieces are made. */
   production: import("@/services/cmo-production.service").CmoProductionStatus;
   /** People on the newsletter list. */
   mailingListSize: number;
+  /** Comments Cuso answered or left for the owner in the last few days. */
+  comments: Awaited<ReturnType<typeof recentHandledSocialComments>>;
   /** This person is in Sokosumi's Ads beta, so CMO offers ad connections. */
-  subscribeUrl: string;
-  billing: {
-    plan: string | null;
-    subscriptionStatus: string | null;
+  /** Cuso's CMO plan (ADR 0068) and what his Project can spend. */
+  billing: CmoBilling & {
     availableCredits: number;
+    /** This member may change the plan and open the portal. */
+    viewerCanManage: boolean;
+    /** This person is a tester who may continue without a subscription now. */
+    maySkipSubscription: boolean;
   };
   /** Real post counts by status from Project Social; no invented metrics. */
   posts: Record<string, number>;
@@ -197,11 +256,26 @@ export function cmoUpNext(
 }
 
 /** Everything the CMO app shows, in one read, for one member of the business. */
+/**
+ * The plan as CMO shows it: a piece a patch skipped (status skipped drops
+ * one) is no longer in the month, on any screen.
+ */
+export function withoutSkippedPieces<
+  T extends Pick<MarketingStrategyPlan, "calendar"> | null,
+>(plan: T): T {
+  if (!plan?.calendar.some((entry) => entry.status === "skipped")) return plan;
+  return {
+    ...plan,
+    calendar: plan.calendar.filter((entry) => entry.status !== "skipped"),
+  };
+}
+
 export async function getCmoOverview(
-  userId: string,
+  target: CusoTarget,
   now: Date = new Date(),
 ): Promise<CmoOverview | null> {
-  const cuso = await findCusoForUser(userId);
+  const { userId } = target;
+  const cuso = await findCusoForProject(target);
   if (!cuso) return null;
   const payer = await cmoPayer(cuso);
   const [organization, project, bot, channels] = await Promise.all([
@@ -218,6 +292,8 @@ export async function getCmoOverview(
         logo: true,
         designMdUrl: true,
         sitePlatform: true,
+        presenterFileId: true,
+        presenterConsentAt: true,
       },
     }),
     prisma.sokoBot.findUnique({
@@ -227,22 +303,26 @@ export async function getCmoOverview(
         workspaceId: true,
         status: true,
         sharedRoomId: true,
+        ingestTimezone: true,
+        versionId: true,
         workspace: { select: { organizationId: true } },
       },
     }),
     listCmoChannels(cuso.projectId),
   ]);
-  const [adConnections, mailingListSize, measurement] = await Promise.all([
-    // An ad connection counts once an ad account is attached to it.
-    prisma.projectAdAccount.findMany({
-      where: { projectId: cuso.projectId, connection: { status: "active" } },
-      select: { provider: true },
-    }),
-    cmoMailingListSize(cuso),
-    listCmoMeasurement(cuso.sokoBotId, project?.sitePlatform ?? null),
-  ]);
+  const [adConnections, mailingListSize, measurement, comments] =
+    await Promise.all([
+      // An ad connection counts once an ad account is attached to it.
+      prisma.projectAdAccount.findMany({
+        where: { projectId: cuso.projectId, connection: { status: "active" } },
+        select: { provider: true },
+      }),
+      cmoMailingListSize(cuso),
+      listCmoMeasurement(cuso.sokoBotId, project?.sitePlatform ?? null),
+      recentHandledSocialComments(cuso.projectId, now),
+    ]);
   if (project && project.sitePlatform === null) {
-    waitUntil(learnCmoSitePlatform(cuso));
+    waitUntil(runAsBackgroundWork(() => learnCmoSitePlatform(cuso)));
   }
   const postGroups = await prisma.socialPost.groupBy({
     by: ["status"],
@@ -271,7 +351,7 @@ export async function getCmoOverview(
       ])
     : [[], new Map<string, MarketingStrategyFilePiece>()];
   const planOf = (version: typeof newest) => {
-    const plan = parseMarketingPlan(version?.plan);
+    const plan = withoutSkippedPieces(parseMarketingPlan(version?.plan));
     return plan && version?.approvedAt
       ? withMarketingFiles(withSocialPostCalendar(plan, posts), files)
       : plan;
@@ -280,20 +360,40 @@ export async function getCmoOverview(
   // Up next is what is carried out: the approved version's calendar.
   const running = approved ? planOf(approved) : strategy;
   const web = getWebAppBaseUrl().replace(/\/+$/, "");
-  const [credits, viewerCanApprove] = await Promise.all([
-    buildCreditsPayload({
+  const [credits, viewerCanApprove, billing, maySkipSubscription] =
+    await Promise.all([
+      buildCreditsPayload({
+        userId,
+        organizationId: payer.organizationId,
+        referenceId: payer.referenceId,
+        projectId: cuso.projectId,
+        scope: createNetworkScope("mainnet"),
+      }),
+      mayApproveMarketingStrategy(
+        userId,
+        {
+          id: cuso.workspaceId,
+          userId: null,
+          organizationId: payer.organizationId,
+        },
+        prisma,
+        cuso.projectId,
+      ),
+      readCmoBilling(cuso.projectId),
+      maySkipCmoSubscription(userId, cuso.projectId),
+    ]);
+  const subscribed = await isCmoSubscribed(cuso);
+  const updates = await listCmoReports(cuso.sokoBotId, CMO_REPORTS_SHOWN);
+  const [drafts, attachments] = await Promise.all([
+    listCmoDrafts(cuso.projectId),
+    cmoReportAttachments({
+      reports: updates,
+      projectId: cuso.projectId,
+      workspaceId: bot.workspaceId,
+      organizationId: bot.workspace.organizationId,
       userId,
-      organizationId: payer.organizationId,
-      referenceId: payer.referenceId,
-      tx: prisma,
-    }),
-    mayApproveMarketingStrategy(userId, {
-      id: cuso.workspaceId,
-      userId: null,
-      organizationId: payer.organizationId,
     }),
   ]);
-  const subscribed = await isCmoSubscribed(cuso);
   const mediaOf = (plan: typeof strategy) =>
     cmoCalendarMedia({
       strategy: plan,
@@ -326,8 +426,9 @@ export async function getCmoOverview(
     subscribed,
     now,
   });
-  const learning = await cmoLearningState(cuso, now);
-  const work = await cmoWork(cuso, now);
+  const learning = await cmoLearningState(cuso);
+  const work = await cmoWork(cuso);
+  const activity = await cmoActivity(cuso);
   const brandBrain = parseBrandBrain(cuso.brandBrain);
   // Blob storage not answering leaves the research out, not the page.
   const brandMedia = await cmoBrandMedia({
@@ -335,10 +436,15 @@ export async function getCmoOverview(
     websiteUrl: cuso.websiteUrl,
     brain: brandBrain,
   }).catch((error) => {
-    console.warn("CMO brand media not read", {
-      projectId: cuso.projectId,
-      error: error instanceof Error ? error.message : "unknown",
-    });
+    recordCoreWarning(
+      { operation: "cmo_overview", project: { id: cuso.projectId } },
+      {
+        message: "Could not read the brand media for the CMO overview",
+        why: "Blob storage did not answer",
+        fix: "The overview shows no research pictures until storage answers again. If it keeps failing, read the error under warnings[].cause.",
+        cause: error,
+      },
+    );
     return null;
   });
   const brandVisual = await cmoBrandVisual(
@@ -354,7 +460,7 @@ export async function getCmoOverview(
       timezone: true,
     },
   });
-  const routines = SOKO_BOT_CMO_RHYTHMS.map((routine) => {
+  const rhythms = SOKO_BOT_CMO_RHYTHMS.map((routine) => {
     const row = schedules.find((s) => s.systemKey === routine.key);
     return {
       key: routine.key,
@@ -365,6 +471,11 @@ export async function getCmoOverview(
       timezone: row?.timezone ?? null,
     };
   });
+  const { cmoSeoAuditRoutine } = await import(
+    "@/services/cmo-seo-audit.service"
+  );
+  const searchCheck = await cmoSeoAuditRoutine(cuso, bot.ingestTimezone);
+  const routines = searchCheck ? [...rhythms, searchCheck] : rhythms;
   return {
     cuso,
     onboardingStep: cmoOnboardingStep({
@@ -373,14 +484,29 @@ export async function getCmoOverview(
       // Once a network was connected hiring is over: a lapsed or removed
       // connection is fixed on Channels, not by hiring again.
       connected: channels.length > 0,
+      subscribed: billing.status !== null,
+      hasTesterCredits: billing.hasTesterCredits,
     }),
     media,
+    postRevisions: Object.fromEntries(
+      posts.map((post) => [post.entry.id, post.revision]),
+    ),
     learning,
     work,
+    activity,
     brandVisual,
     brandMedia,
     projectLogo: project.logo,
+    presenterSet: Boolean(
+      project.presenterFileId && project.presenterConsentAt,
+    ),
+    upgrade: await cmoUpgradeFor({
+      sokoBotId: cuso.sokoBotId,
+      versionId: bot.versionId,
+      userId,
+    }),
     routines,
+    timeZone: bot.ingestTimezone,
     organizationSlug: organization?.slug ?? null,
     projectName: project.name,
     roomId: bot.sharedRoomId,
@@ -388,11 +514,22 @@ export async function getCmoOverview(
     viewerCanApprove,
     brandBrain,
     strategy,
+    strategyShort: newest?.approvedAt
+      ? null
+      : cmoStrategyShortfall(bot.versionId, newest?.plan),
+    strategyCalendarIncomplete: newest?.approvedAt
+      ? false
+      : cmoStrategyCalendarIncomplete(bot.versionId, newest?.plan),
     approvedStrategy: approved ? running : null,
     strategyVersions,
     hiredAt,
     botStatus: bot.status,
-    updates: await listCmoReports(cuso.sokoBotId, CMO_REPORTS_SHOWN),
+    updates: updates.map((update) => ({
+      ...cmoReportForOwner(update),
+      posts: attachments.get(update.id)?.posts ?? [],
+      media: attachments.get(update.id)?.media ?? [],
+    })),
+    drafts,
     channels,
     upNext: cmoUpNext(
       running,
@@ -403,17 +540,20 @@ export async function getCmoOverview(
     ),
     // Connecting an account is a human OAuth step in Sokosumi's Social page.
     connectChannelUrl: `${web}/social?projectId=${cuso.projectId}`,
+    tiktokEnabled:
+      socialProviderWorkspace(organization?.slug ?? null, cuso.workspaceId)
+        .tiktokEnabled === true,
     adProviders: [...new Set(adConnections.map((row) => row.provider))],
-    connectAdsUrl: `${web}/ads?projectId=${cuso.projectId}`,
     measurement,
     production: production.status,
     mailingListSize,
-    // Sokosumi's billing page on Cuso's organization: its credits pay for him.
-    subscribeUrl: `${web}/billing?organizationId=${payer.organizationId}`,
+    comments,
     billing: {
-      plan: credits.subscription?.plan ?? null,
-      subscriptionStatus: credits.subscription?.status ?? null,
+      ...billing,
       availableCredits: credits.spendable,
+      // Owners and admins, as for approving the strategy (ADR 0061).
+      viewerCanManage: viewerCanApprove,
+      maySkipSubscription,
     },
     posts: Object.fromEntries(
       postGroups.map((group) => [group.status, group._count._all]),
@@ -440,4 +580,43 @@ async function cmoMailingListSize(
       contact: { mergedIntoId: null },
     },
   });
+}
+
+/** Comments Cuso answered or left for the owner in the last few days, newest first. */
+export async function recentHandledSocialComments(
+  projectId: string,
+  now: Date = new Date(),
+) {
+  const rows = await prisma.socialComment.findMany({
+    where: {
+      projectId,
+      status: { in: ["REPLIED", "OWNER"] },
+      handledAt: { gte: new Date(now.getTime() - 3 * 86_400_000) },
+    },
+    orderBy: { handledAt: "desc" },
+    take: 10,
+    select: {
+      id: true,
+      provider: true,
+      status: true,
+      authorName: true,
+      text: true,
+      reply: true,
+      note: true,
+      handledAt: true,
+      socialPost: { select: { publishedUrl: true } },
+    },
+  });
+  return rows.map((row) => ({
+    id: row.id,
+    network: row.provider,
+    status:
+      row.status === "REPLIED" ? ("replied" as const) : ("owner" as const),
+    author: row.authorName,
+    text: row.text.slice(0, 280),
+    reply: row.reply,
+    note: row.note,
+    handledAt: (row.handledAt ?? now).toISOString(),
+    postUrl: row.socialPost.publishedUrl,
+  }));
 }

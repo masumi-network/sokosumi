@@ -1,4 +1,5 @@
 import { createRoute } from "@hono/zod-openapi";
+import { sharedTable } from "@sokosumi/database/sql-tables";
 
 import { notFound } from "@/helpers/error";
 import { jsonErrorResponse, jsonSuccessResponse } from "@/helpers/openapi";
@@ -6,6 +7,7 @@ import { ok } from "@/helpers/response";
 import { publishChatMembershipRevokedToUsers } from "@/lib/ably/publish";
 import prisma from "@/lib/db/prisma";
 import type { OpenAPIHonoWithAuth } from "@/lib/hono";
+import { recordMembershipPublishFailures } from "@/routes/v1/chats/rooms/channel-membership";
 import {
   adminArchivedMatchedChannelSchema,
   adminMatchedChannelRoomParamsSchema,
@@ -48,7 +50,7 @@ export default function mount(app: OpenAPIHonoWithAuth) {
         }>
       >`
         SELECT "id", "organizationId", "kind", "discoverability", "archivedAt"
-        FROM "chat_room"
+        FROM ${sharedTable("chat_room")}
         WHERE "id" = ${roomId}::uuid
         FOR UPDATE
       `;
@@ -83,18 +85,17 @@ export default function mount(app: OpenAPIHonoWithAuth) {
     });
 
     if (archived.memberIds.length > 0) {
-      try {
-        await publishChatMembershipRevokedToUsers(
+      const [revokeResult] = await Promise.allSettled([
+        publishChatMembershipRevokedToUsers(
           archived.id,
           archived.memberIds,
           "removed",
-        );
-      } catch (error) {
-        console.error(
-          "Failed to publish chat membership revoke after matched archive",
-          error,
-        );
-      }
+        ),
+      ]);
+      recordMembershipPublishFailures(
+        { operation: "admin_matched_channel_archive", roomId: archived.id },
+        [["membership_revoked", revokeResult]],
+      );
     }
 
     return ok(

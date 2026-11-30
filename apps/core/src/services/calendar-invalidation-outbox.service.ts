@@ -1,4 +1,5 @@
 import type { Prisma } from "@sokosumi/database";
+import { sharedTable } from "@sokosumi/database/sql-tables";
 import { z } from "zod";
 import { lockCalendarWorkspaceMembership } from "@/helpers/calendar-membership-fence";
 import { cancelNotificationEmails } from "@/helpers/notification-email-dispatch";
@@ -7,6 +8,7 @@ import {
   publishCalendarInvalidationToUsers,
 } from "@/lib/ably/publish";
 import prisma from "@/lib/db/prisma";
+import { recordCoreError } from "@/lib/evlog";
 
 const INVALIDATION_BATCH_SIZE = 25;
 const INVALIDATION_LEASE_MS = 60_000;
@@ -103,17 +105,26 @@ function affectedProjectIds(payload: Prisma.JsonValue): string[] {
 async function prunePublishedInvalidations(): Promise<void> {
   try {
     await prisma.$executeRaw`
-      DELETE FROM "calendar_invalidation_outbox"
+      DELETE FROM ${sharedTable("calendar_invalidation_outbox")}
       WHERE id IN (
         SELECT id
-        FROM "calendar_invalidation_outbox"
-        WHERE "publishedAt" < NOW() - (${INVALIDATION_RETENTION_DAYS} * INTERVAL '1 day')
+        FROM ${sharedTable("calendar_invalidation_outbox")}
+        WHERE "publishedAt" < (NOW() AT TIME ZONE 'UTC') - (${INVALIDATION_RETENTION_DAYS} * INTERVAL '1 day')
         ORDER BY "publishedAt" ASC, id ASC
         LIMIT ${INVALIDATION_PRUNE_BATCH_SIZE}
       )
     `;
   } catch (error) {
-    console.error("Failed to prune Calendar invalidations", error);
+    // The request's event when a request delivers; standalone for the cron.
+    recordCoreError(
+      { operation: "calendar_invalidation_prune" },
+      {
+        message: "Could not delete old published Calendar invalidations",
+        why: "The database delete failed",
+        fix: "Nothing is lost: the next Calendar invalidation sync deletes them. If it fails every run, read the database error under error.cause.",
+        cause: error,
+      },
+    );
   }
 }
 
@@ -280,7 +291,7 @@ export const calendarInvalidationOutboxService = {
 
               const lockedRows = await tx.$queryRaw<Array<{ id: string }>>`
             SELECT id
-            FROM "calendar_invalidation_outbox"
+            FROM ${sharedTable("calendar_invalidation_outbox")}
             WHERE id = ${readyInvalidation.id}::UUID
               AND attempts = ${attempts}
               AND "publishedAt" IS NULL

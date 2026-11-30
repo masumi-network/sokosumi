@@ -22,9 +22,18 @@ import mountGetProjectBrandBrain from "./[id]/brand-brain/get.js";
 import mountPutProjectBrandBrain from "./[id]/brand-brain/put.js";
 import mountGetProjectCalendar from "./[id]/calendar/get.js";
 import mountProjectCloseRoutes from "./[id]/close/routes.js";
+import mountRemoveProjectCompetitor from "./[id]/competitors/[competitorId]/delete.js";
+import mountUpdateProjectCompetitor from "./[id]/competitors/[competitorId]/patch.js";
+import mountRestoreProjectCompetitor from "./[id]/competitors/[competitorId]/restore/post.js";
+import mountRunProjectCompetitorCheck from "./[id]/competitors/check/post.js";
+import mountSetProjectCompetitorChecks from "./[id]/competitors/checks/put.js";
+import mountGetProjectCompetitors from "./[id]/competitors/get.js";
+import mountAddProjectCompetitor from "./[id]/competitors/post.js";
+import mountSuggestProjectCompetitors from "./[id]/competitors/suggestions/post.js";
 import mountGetProjectContextMd from "./[id]/context-md/get.js";
 import mountDeleteProject from "./[id]/delete.js";
 import mountDeleteProjectDesignMd from "./[id]/design-md/delete.js";
+import mountPostProjectDesignMdFromOrganization from "./[id]/design-md/from-organization/post.js";
 import mountPutProjectDesignMd from "./[id]/design-md/put.js";
 import mountGetProject from "./[id]/get.js";
 import mountDeleteProjectHide from "./[id]/hide/delete.js";
@@ -32,10 +41,29 @@ import mountGetProjectHide from "./[id]/hide/get.js";
 import mountPostProjectHide from "./[id]/hide/post.js";
 import mountPostProjectImageAssetCaption from "./[id]/image-studio/asset-caption-post.js";
 import mountGetProjectImageAssetContent from "./[id]/image-studio/asset-content-get.js";
+import mountRecordStudioAssetEvent from "./[id]/image-studio/asset-events-post.js";
+import mountSetStudioAssetFeedback from "./[id]/image-studio/asset-feedback-put.js";
+import mountSaveStudioAdHeadline from "./[id]/image-studio/asset-headline-put.js";
+import mountHideStudioAsset from "./[id]/image-studio/asset-hide-post.js";
 import mountGetProjectImageAssetSocialMedia from "./[id]/image-studio/asset-social-media-get.js";
+import mountListStudioBatchAssets from "./[id]/image-studio/batch-assets-get.js";
+import mountStudioBrandKit from "./[id]/image-studio/brand-kit.js";
+import mountStudioBrandLogo from "./[id]/image-studio/brand-logo-post.js";
+import mountStudioWebsiteLogo from "./[id]/image-studio/brand-logo-website-post.js";
+import mountGetStudioComparePair from "./[id]/image-studio/compare-get.js";
+import mountSaveStudioPairwisePick from "./[id]/image-studio/compare-put.js";
 import mountGetProjectImageStudio from "./[id]/image-studio/get.js";
 import mountCancelProjectImageJob from "./[id]/image-studio/job-cancel-post.js";
 import mountCreateProjectImageJob from "./[id]/image-studio/jobs-post.js";
+import mountGetStudioModelScoreboard from "./[id]/image-studio/model-scoreboard-get.js";
+import mountGetStudioProductCatalog from "./[id]/image-studio/products/get.js";
+import mountImportStudioProductCatalog from "./[id]/image-studio/products/import/post.js";
+import mountAttachStudioProductPhoto from "./[id]/image-studio/products/photo/post.js";
+import mountReplaceStudioProductCatalog from "./[id]/image-studio/products/put.js";
+import mountCreateProjectShortVideoJob from "./[id]/image-studio/short-video-jobs-post.js";
+import mountCreateProjectTalkingVideoJob from "./[id]/image-studio/talking-video-jobs-post.js";
+import mountWriteProjectTalkingVideoScripts from "./[id]/image-studio/talking-video-scripts-post.js";
+import mountGetProjectTalkingVideos from "./[id]/image-studio/talking-videos-get.js";
 import mountCreateProjectVideoJob from "./[id]/image-studio/video-jobs-post.js";
 import mountDeleteProjectJob from "./[id]/jobs/[jobId]/delete.js";
 import mountPostProjectJob from "./[id]/jobs/post.js";
@@ -76,11 +104,14 @@ import mountImportNewsletterSubscribers from "./[id]/newsletter/subscribers/impo
 import mountAddNewsletterSubscriber from "./[id]/newsletter/subscribers/post.js";
 import mountPatchProject from "./[id]/patch.js";
 import mountGetProjectPostingInstructions from "./[id]/posting-instructions/get.js";
+import seo from "./[id]/seo/index.js";
+import mountProjectShareRoutes from "./[id]/share/routes.js";
 import mountRecycleSocialAccountPost from "./[id]/social-account-posts/[accountPostId]/recycle/post.js";
 import mountDeleteProjectSocialConnection from "./[id]/social-connections/[connectionId]/delete.js";
 import mountRefreshSocialAccountStatistics from "./[id]/social-connections/[connectionId]/statistics/refresh/post.js";
 import mountGetSocialConnectionSubscription from "./[id]/social-connections/[connectionId]/subscription/get.js";
 import mountListSocialConnectionSuggestedTimes from "./[id]/social-connections/[connectionId]/suggested-times/get.js";
+import mountGetTikTokCreator from "./[id]/social-connections/[connectionId]/tiktok-creator/get.js";
 import mountFinalizeProjectSocialConnection from "./[id]/social-connections/finalize/post.js";
 import mountListProjectSocialConnections from "./[id]/social-connections/get.js";
 import mountInitiateProjectSocialConnection from "./[id]/social-connections/initiate/post.js";
@@ -107,6 +138,7 @@ import mountPostProjectStar from "./[id]/star/post.js";
 import mountDeleteProjectTask from "./[id]/tasks/[taskId]/delete.js";
 import mountPostProjectTask from "./[id]/tasks/post.js";
 import mountGetProjectActivity from "./activity/get.js";
+import { cmoProjectLock } from "./cmo-project-lock.js";
 import mountListProjects from "./get.js";
 import mountPostProject from "./post.js";
 import mountGetStarredProjects from "./starred/get.js";
@@ -115,7 +147,17 @@ import mountGetProjectStats from "./stats/get.js";
 const app = new OpenAPIHonoWithAuth({
   includeWorkspaceContext: true,
   requireOrganizationProductSeat: true,
+  mainnetOnly: [
+    "/:id/seo",
+    "/:id/seo/*",
+    "/:id/image-studio",
+    "/:id/image-studio/*",
+    "/:id/competitors",
+    "/:id/competitors/*",
+  ],
 });
+
+app.use("*", cmoProjectLock);
 
 mountListProjects(app);
 mountPostProject(app);
@@ -130,6 +172,14 @@ mountGetProjectContextMd(app);
 mountGetProjectPostingInstructions(app);
 mountGetProjectBrandBrain(app);
 mountPutProjectBrandBrain(app);
+mountGetProjectCompetitors(app);
+mountAddProjectCompetitor(app);
+mountUpdateProjectCompetitor(app);
+mountRemoveProjectCompetitor(app);
+mountRestoreProjectCompetitor(app);
+mountSetProjectCompetitorChecks(app);
+mountRunProjectCompetitorCheck(app);
+mountSuggestProjectCompetitors(app);
 mountConfirmProjectBrandBrain(app);
 mountAnswerProjectBrandBrainQuestion(app);
 mountListProjectMarketingStrategies(app);
@@ -138,9 +188,11 @@ mountGetProjectMarketingStrategy(app);
 mountApproveProjectMarketingStrategy(app);
 mountAnswerProjectMarketingStrategyQuestion(app);
 mountPutProjectDesignMd(app);
+mountPostProjectDesignMdFromOrganization(app);
 mountDeleteProjectDesignMd(app);
 mountGetProjectCalendar(app);
 mountProjectCloseRoutes(app);
+mountProjectShareRoutes(app);
 mountGetProjectNeedsAttention(app);
 mountGetProjectNewsletter(app);
 mountGetNewsletterAnalytics(app);
@@ -180,6 +232,7 @@ mountPostProjectHide(app);
 mountDeleteProjectHide(app);
 mountListProjectSocialConnections(app);
 mountGetSocialConnectionSubscription(app);
+mountGetTikTokCreator(app);
 mountListSocialAccountStatistics(app);
 mountExportSocialAccountStatistics(app);
 mountRefreshSocialAccountStatistics(app);
@@ -222,13 +275,33 @@ mountCancelProjectSocialPost(app);
 mountDuplicateProjectSocialPost(app);
 mountRecycleSocialAccountPost(app);
 mountGetProjectImageStudio(app);
+mountListStudioBatchAssets(app);
+mountGetStudioComparePair(app);
+mountSaveStudioPairwisePick(app);
+mountGetStudioModelScoreboard(app);
+mountStudioBrandKit(app);
+mountStudioBrandLogo(app);
+mountStudioWebsiteLogo(app);
 mountCreateProjectImageJob(app);
+mountGetStudioProductCatalog(app);
+mountImportStudioProductCatalog(app);
+mountReplaceStudioProductCatalog(app);
+mountAttachStudioProductPhoto(app);
 mountCreateProjectVideoJob(app);
+mountCreateProjectTalkingVideoJob(app);
+mountCreateProjectShortVideoJob(app);
+mountWriteProjectTalkingVideoScripts(app);
+mountGetProjectTalkingVideos(app);
 mountCancelProjectImageJob(app);
 mountGetProjectImageAssetContent(app);
+mountRecordStudioAssetEvent(app);
+mountSetStudioAssetFeedback(app);
+mountHideStudioAsset(app);
+mountSaveStudioAdHeadline(app);
 mountGetProjectImageAssetSocialMedia(app);
 mountPostProjectImageAssetCaption(app);
 mountGetProject(app);
+app.route("/:id/seo", seo);
 mountPatchProject(app);
 mountDeleteProject(app);
 

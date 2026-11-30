@@ -4,16 +4,14 @@ import { describe, expect, it, vi } from "vitest";
 import {
   buildComposioCallbackInlineScript,
   buildComposioHandoffInlineScript,
+  buildZernioCallbackInlineScript,
   COMPOSIO_BOT_ID_STORAGE_KEY,
   COMPOSIO_HANDOFF_STORAGE_KEY,
-  COMPOSIO_OAUTH_ACK_TYPE,
   COMPOSIO_OAUTH_BROADCAST_CHANNEL,
   COMPOSIO_OAUTH_MESSAGE_TYPE,
   COMPOSIO_OAUTH_NONCE_STORAGE_KEY,
   getComposioOAuthPopupName,
-  isComposioOAuthAckPayload,
   isComposioOAuthCallbackPayload,
-  parseComposioCallbackSearchParams,
   readComposioHandoff,
   rememberComposioBotId,
 } from "@/lib/composio/oauth-popup-protocol";
@@ -40,72 +38,6 @@ describe("oauth-popup-protocol", () => {
       }),
     ).toBe(false);
     expect(isComposioOAuthCallbackPayload({ type: "other" })).toBe(false);
-  });
-
-  it("recognizes ack payloads", () => {
-    expect(
-      isComposioOAuthAckPayload({
-        type: COMPOSIO_OAUTH_ACK_TYPE,
-        nonce: "nonce_123",
-      }),
-    ).toBe(true);
-  });
-
-  it("parses Composio callback query params", () => {
-    expect(
-      parseComposioCallbackSearchParams(
-        "?status=success&connected_account_id=ca_123",
-      ),
-    ).toEqual({
-      status: "success",
-      connectionId: "ca_123",
-      sessionUri: null,
-      errorMessage: null,
-    });
-    expect(
-      parseComposioCallbackSearchParams("?id=ca_456&error=access_denied"),
-    ).toEqual({
-      status: "error",
-      connectionId: "ca_456",
-      sessionUri: null,
-      errorMessage: "access_denied",
-    });
-    expect(
-      parseComposioCallbackSearchParams(
-        "?status=failed&connected_account_id=ca_failed",
-      ),
-    ).toEqual({
-      status: "error",
-      connectionId: "ca_failed",
-      sessionUri: null,
-      errorMessage: null,
-    });
-    expect(
-      parseComposioCallbackSearchParams(
-        "?status=expired&connectionId=ca_expired",
-      ),
-    ).toEqual({
-      status: "error",
-      connectionId: "ca_expired",
-      sessionUri: null,
-      errorMessage: null,
-    });
-    expect(
-      parseComposioCallbackSearchParams(
-        "?session_uri=https%3A%2F%2Fbackend.composio.dev%2Fsession%2Fsingle-use",
-      ),
-    ).toEqual({
-      status: "success",
-      connectionId: null,
-      sessionUri: "https://backend.composio.dev/session/single-use",
-      errorMessage: null,
-    });
-    expect(parseComposioCallbackSearchParams("?foo=bar")).toEqual({
-      status: "error",
-      connectionId: null,
-      sessionUri: null,
-      errorMessage: null,
-    });
   });
 
   it("builds a self-contained inline callback script", () => {
@@ -223,7 +155,7 @@ describe("same-tab Composio verification", () => {
       });
 
       expect(replace).toHaveBeenCalledExactlyOnceWith(
-        `/personal-assistant/integrations/verify?session_uri=${encodeURIComponent(sessionUri)}`,
+        `/personal-assistant/integrations/verify?session_uri=${encodeURIComponent(sessionUri)}&__sokosumi_owner_verification=1`,
       );
       expect(broadcast).not.toHaveBeenCalled();
       expect(postMessage).not.toHaveBeenCalled();
@@ -274,7 +206,7 @@ describe("same-tab verification for a shared Soko Bot", () => {
       [COMPOSIO_BOT_ID_STORAGE_KEY]: BOT_ID,
     });
     expect(replace).toHaveBeenCalledExactlyOnceWith(
-      `/personal-assistant/integrations/verify?session_uri=one-use&botId=${BOT_ID}`,
+      `/personal-assistant/integrations/verify?session_uri=one-use&__sokosumi_owner_verification=1&botId=${BOT_ID}`,
     );
     expect(removeItem).toHaveBeenCalledWith(COMPOSIO_BOT_ID_STORAGE_KEY);
   });
@@ -282,7 +214,7 @@ describe("same-tab verification for a shared Soko Bot", () => {
   it("ignores a botId on Composio's query and verifies the caller's own bot", () => {
     const { replace } = runCallback({});
     expect(replace).toHaveBeenCalledExactlyOnceWith(
-      "/personal-assistant/integrations/verify?session_uri=one-use",
+      "/personal-assistant/integrations/verify?session_uri=one-use&__sokosumi_owner_verification=1",
     );
   });
 
@@ -350,34 +282,146 @@ describe("hand-off from another first-party app", () => {
     );
   });
 
-  it("sends Composio's callback back to that app with the connection", () => {
-    const replace = vi.fn();
-    const removeItem = vi.fn();
-    const stored = JSON.stringify({
+  it.each([
+    {
+      host: "app.sokosumi.com",
       returnUrl: "https://app.cmo.xyz/connect/callback",
-      connectionId: "ca_1",
-      at: Date.now(),
-    });
-    runInNewContext(buildComposioCallbackInlineScript(), {
-      URL,
+      expected:
+        "https://app.cmo.xyz/connect/callback?session_uri=one-use&connected_account_id=ca_1",
+    },
+    {
+      // Only the Preprod host returns to a preview.
+      host: "preprod.sokosumi.com",
+      returnUrl:
+        "https://sokosumi-app-preprod-git-feat-seo-workspace.preview.sokosumi.com/seo/connections/callback?provider=ga4&viewer=alice&organization=team&seo_state=attempt-123",
+      expected:
+        "https://sokosumi-app-preprod-git-feat-seo-workspace.preview.sokosumi.com/seo/connections/callback?provider=ga4&viewer=alice&organization=team&seo_state=attempt-123&session_uri=one-use&connected_account_id=ca_1",
+    },
+  ])(
+    "sends Composio's callback to $returnUrl with its exact connection",
+    ({ host, returnUrl, expected }) => {
+      const replace = vi.fn();
+      const removeItem = vi.fn();
+      const stored = JSON.stringify({
+        returnUrl,
+        connectionId: "ca_1",
+        at: Date.now(),
+      });
+      runInNewContext(buildComposioCallbackInlineScript(), {
+        URL,
+        URLSearchParams,
+        window: {
+          sessionStorage: {
+            getItem: (key: string) =>
+              key === COMPOSIO_HANDOFF_STORAGE_KEY ? stored : null,
+            removeItem,
+          },
+          name: "",
+          location: {
+            origin: `https://${host}`,
+            hostname: host,
+            search: "?session_uri=one-use",
+            replace,
+          },
+        },
+      });
+      expect(replace).toHaveBeenCalledExactlyOnceWith(expected);
+      expect(removeItem).toHaveBeenCalledWith(COMPOSIO_HANDOFF_STORAGE_KEY);
+    },
+  );
+});
+
+describe("Zernio TikTok popup", () => {
+  const success =
+    "connected=tiktok&profileId=p1&accountId=a1&connection=zernio:p1&proof=secret";
+
+  it.each([
+    [success, "success"],
+    [success + "&error=denied", "error"],
+    [success.replace("profileId=p1", "profileId=other"), "error"],
+    [success.replace("proof=secret", ""), "error"],
+    ["error=access_denied", "error"],
+  ])("delivers the matching attempt outcome for %s", (search, status) => {
+    const postMessage = vi.fn();
+    const close = vi.fn();
+    runInNewContext(buildZernioCallbackInlineScript(), {
       URLSearchParams,
+      setTimeout: vi.fn(),
       window: {
-        sessionStorage: {
-          getItem: (key: string) =>
-            key === COMPOSIO_HANDOFF_STORAGE_KEY ? stored : null,
-          removeItem,
-        },
-        name: "",
-        location: {
-          origin: "https://app.sokosumi.com",
-          search: "?session_uri=one-use",
-          replace,
-        },
+        sessionStorage: { getItem: () => "nonce1", removeItem: vi.fn() },
+        opener: { postMessage },
+        location: { search, origin: "https://app.sokosumi.com" },
+        addEventListener: vi.fn(),
+        close,
       },
     });
-    expect(replace).toHaveBeenCalledExactlyOnceWith(
-      "https://app.cmo.xyz/connect/callback?session_uri=one-use&connected_account_id=ca_1",
+    expect(postMessage).toHaveBeenCalledWith(
+      expect.objectContaining({
+        nonce: "nonce1",
+        status,
+        callbackProof: status === "success" ? "secret" : undefined,
+      }),
+      "https://app.sokosumi.com",
     );
-    expect(removeItem).toHaveBeenCalledWith(COMPOSIO_HANDOFF_STORAGE_KEY);
+    expect(close).toHaveBeenCalledOnce();
+  });
+});
+
+describe("Zernio LinkedIn popup", () => {
+  const waiting =
+    "profileId=p1&platform=linkedin&step=select_organization&pendingDataToken=pending&connect_token=connect&connection=zernio:p1&proof=secret";
+  const kept =
+    "connected=linkedin&profileId=p1&accountId=a1&connection=zernio:p1&proof=secret";
+
+  function run(search: string) {
+    const postMessage = vi.fn();
+    runInNewContext(buildZernioCallbackInlineScript(), {
+      URLSearchParams,
+      setTimeout: vi.fn(),
+      window: {
+        sessionStorage: { getItem: () => "nonce1", removeItem: vi.fn() },
+        opener: { postMessage },
+        location: { search, origin: "https://app.sokosumi.com" },
+        addEventListener: vi.fn(),
+        close: vi.fn(),
+      },
+    });
+    return postMessage.mock.calls[0]?.[0];
+  }
+
+  it("hands a sign-in that waits for its account to the page with Zernio's handles", () => {
+    expect(run(waiting)).toMatchObject({
+      status: "success",
+      connectionId: "zernio:p1",
+      callbackProof: "secret",
+      pendingDataToken: "pending",
+      connectToken: "connect",
+    });
+  });
+
+  it("finishes a sign-in Zernio kept at once, with no handles", () => {
+    expect(run(kept)).toMatchObject({
+      status: "success",
+      callbackProof: "secret",
+      pendingDataToken: undefined,
+      connectToken: undefined,
+    });
+  });
+
+  it.each([
+    [waiting + "&error=oauth_denied", "a denied sign-in"],
+    [waiting.replace("connect_token=connect&", ""), "no connect token"],
+    [
+      waiting.replace("platform=linkedin", "platform=twitter"),
+      "another network",
+    ],
+    [waiting.replace("profileId=p1", "profileId=p2"), "another profile"],
+  ])("refuses %s (%s)", (search) => {
+    expect(run(search)).toMatchObject({
+      status: "error",
+      callbackProof: undefined,
+      pendingDataToken: undefined,
+      connectToken: undefined,
+    });
   });
 });

@@ -1,4 +1,5 @@
 import { Prisma } from "@sokosumi/database";
+import { sharedTable } from "@sokosumi/database/sql-tables";
 import {
   CMO_SOKO_BOT_VERSION_IDS,
   createEmptySokoBotMemory,
@@ -9,8 +10,10 @@ import { conflict, forbidden } from "@/helpers/error";
 import { isPersonalSokoBot } from "@/helpers/soko-bot-kind";
 import { assertSokoBotManagement } from "@/helpers/soko-bot-management";
 import { memberSokoBot } from "@/helpers/soko-bot-resolver";
+import { CUSO_FACE_URL, isCusoVersion } from "@/lib/cuso-face";
 import prisma from "@/lib/db/prisma";
-import { claimAvatar } from "@/services/soko-bot-avatar.service";
+import { recordCoreError } from "@/lib/evlog";
+import { giveNewSokoBotAvatar } from "@/services/soko-bot-avatar-code.service";
 import {
   memoryHash,
   SokoBotNotFoundError,
@@ -27,7 +30,7 @@ export interface CreateSharedSokoBotInput {
   projectId: string | null;
   name: string;
   avatarSeed?: string | null;
-  avatarId?: string | null;
+  avatarCode?: string | null;
   personalityTone?: number | null;
   personalityDetail?: number | null;
   personalityStyle?: number | null;
@@ -69,7 +72,7 @@ async function touchOpenProject(
   workspaceId: string,
 ): Promise<boolean> {
   const open = await tx.$queryRaw<{ id: string }[]>`
-    UPDATE "project" SET "closedAt" = "closedAt"
+    UPDATE ${sharedTable("project")} SET "closedAt" = "closedAt"
     WHERE "id" = ${projectId}::uuid
       AND "workspaceId" = ${workspaceId}::uuid
       AND "closingAt" IS NULL
@@ -104,7 +107,7 @@ export async function createSharedSokoBot(
   const created = await client.$transaction(
     async (tx) => {
       await tx.$queryRaw`
-        SELECT "id" FROM "organization"
+        SELECT "id" FROM ${sharedTable("organization")}
         WHERE "id" = ${organizationId}
         FOR NO KEY UPDATE
       `;
@@ -112,7 +115,7 @@ export async function createSharedSokoBot(
       // Project, so taking the bot insert's workspace key share later would
       // deadlock against it.
       await tx.$queryRaw`
-        SELECT 1 FROM "workspace"
+        SELECT 1 FROM ${sharedTable("workspace")}
         WHERE "id" = ${input.workspaceId}::uuid
         FOR KEY SHARE
       `;
@@ -121,7 +124,7 @@ export async function createSharedSokoBot(
       // 20261016100200 migration comment says it does not): the row locks make
       // a delete wait for this commit, so its trigger then removes the leaver.
       const members = await tx.$queryRaw<{ userId: string }[]>`
-        SELECT "userId" FROM "member"
+        SELECT "userId" FROM ${sharedTable("member")}
         WHERE "organizationId" = ${organizationId}
         ORDER BY "createdAt"
         FOR KEY SHARE
@@ -168,11 +171,24 @@ export async function createSharedSokoBot(
           workspaceId: input.workspaceId,
           name,
           versionId,
-          avatarSeed: input.avatarSeed,
-          personalityTone: input.personalityTone,
-          personalityDetail: input.personalityDetail,
-          personalityStyle: input.personalityStyle,
-          ingestTimezone: input.timezone,
+          ...(isCusoVersion(versionId)
+            ? { avatarImageUrl: CUSO_FACE_URL }
+            : {}),
+          ...(input.avatarSeed !== undefined
+            ? { avatarSeed: input.avatarSeed }
+            : {}),
+          ...(input.personalityTone !== undefined
+            ? { personalityTone: input.personalityTone }
+            : {}),
+          ...(input.personalityDetail !== undefined
+            ? { personalityDetail: input.personalityDetail }
+            : {}),
+          ...(input.personalityStyle !== undefined
+            ? { personalityStyle: input.personalityStyle }
+            : {}),
+          ...(input.timezone !== undefined
+            ? { ingestTimezone: input.timezone }
+            : {}),
           memoryVersion: 1,
           memoryHash: hash,
         },
@@ -207,20 +223,32 @@ export async function createSharedSokoBot(
         where: { id: bot.id },
         data: { sharedRoomId: room.id },
       });
-      if (input.avatarId) await claimAvatar(bot.id, input.avatarId, tx);
       return shared;
     },
     { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted },
   );
+  // Outside the transaction: it uploads to Blob.
+  if (!isCusoVersion(versionId)) {
+    const look = await giveNewSokoBotAvatar(created.id, input.avatarCode);
+    if (look) Object.assign(created, look);
+  }
   // Shared bots get their built-in rhythms switched off; a member turns them on.
   const { ensureSystemSchedules } = await import(
     "@/services/soko-bot-proactive.service"
   );
   await ensureSystemSchedules(created).catch((error) => {
-    console.error("Soko Bot system schedules failed", {
-      sokoBotId: created.id,
-      error: error instanceof Error ? error.message : "unknown",
-    });
+    // Awaited inside the create request (Web, CMO onboarding); an eval lane
+    // creates outside one and gets its own event.
+    recordCoreError(
+      { operation: "soko_bot_shared_create" },
+      {
+        message: "Created a shared Soko Bot without its built-in rhythms",
+        why: "Creating the system schedules failed",
+        fix: "The bot works without them. A member can add the rhythms on the bot's Schedules page, or rerun the create once the database is healthy.",
+        cause: error,
+      },
+      { sokoBot: { id: created.id } },
+    );
   });
   return created;
 }
@@ -263,7 +291,7 @@ export async function reactivateSharedSokoBot(
       data: {
         archivedAt: null,
         // A durable administrator pause survives reactivation.
-        status: bot.adminPausedAt === null ? "IDLE" : undefined,
+        ...(bot.adminPausedAt === null ? { status: "IDLE" } : {}),
       },
     });
     if (count === 0) throw new SokoBotNotFoundError("Soko Bot not found");

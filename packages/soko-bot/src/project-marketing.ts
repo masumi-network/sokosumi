@@ -1,3 +1,7 @@
+import {
+  CMO_VOLUME_LEVELS,
+  CMO_WRITTEN_SHORT_VIDEO_FORMATS,
+} from "@sokosumi/utils";
 import { z } from "zod";
 
 /**
@@ -5,6 +9,19 @@ import { z } from "zod";
  * plan and a Social post's planning (ADR 0062). Sokosumi validates every
  * write with them; CMO's Cuso is one writer among the Project's bots.
  */
+
+/**
+ * The kinds of picture a cmo-v11 styled picture is drawn as. The reference
+ * lends only its layout, the brand's look sets the rest, and the kind keeps a
+ * month from being one flat illustration after another.
+ */
+export const PICTURE_KINDS = [
+  "flat illustration",
+  "bold graphic",
+  "photographic scene",
+  "isometric illustration",
+] as const;
+export type PictureKind = (typeof PICTURE_KINDS)[number];
 
 export const shortText = z.string().trim().min(1).max(400);
 export const longText = z.string().trim().min(1).max(2_000);
@@ -61,8 +78,21 @@ export const cmoBrandSectionSchema = z.object({
   findings: z.array(cmoBrandFindingSchema).max(6).default([]),
   /** What still needs the owner or a source to confirm. */
   openQuestions: z.array(shortText).max(3).default([]),
+  /**
+   * The owner's correction: what is true instead, when they asked, and
+   * whether the section was rewritten to match it. Set by Core; anything a
+   * save sends here is ignored.
+   */
+  fix: z
+    .object({
+      /** Every correction waiting on the section, a no's statement with its note included. */
+      note: longText,
+      /** When the owner asked, as an ISO time. */
+      at: z.string().max(40),
+      fixed: z.boolean(),
+    })
+    .optional(),
 });
-export type CmoBrandSection = z.infer<typeof cmoBrandSectionSchema>;
 
 const section = cmoBrandSectionSchema.optional();
 export const cmoBrandProfileSchema = z.object({
@@ -133,7 +163,6 @@ export const cmoBrandRevealSchema = z.object({
     )
     .max(3),
 });
-export type CmoBrandReveal = z.infer<typeof cmoBrandRevealSchema>;
 
 /** How a number was found: read from a source, Cuso's estimate, or not known. */
 export const CMO_MEASURE_BASES = ["measured", "estimated", "unknown"] as const;
@@ -181,7 +210,6 @@ export const cmoMarketingTodaySchema = z.object({
     })
     .optional(),
 });
-export type CmoMarketingToday = z.infer<typeof cmoMarketingTodaySchema>;
 
 export const CMO_BRAND_ANSWERS = ["yes", "no", "unsure"] as const;
 export type CmoBrandAnswer = (typeof CMO_BRAND_ANSWERS)[number];
@@ -196,7 +224,10 @@ export const cmoBrandQuestionSchema = z.object({
   /** The profile section the answer lands in. */
   section: z.enum(CMO_BRAND_SECTION_KEYS),
   answer: z.enum(CMO_BRAND_ANSWERS).optional(),
-  /** The owner's own words after a no: what is true instead. */
+  /**
+   * The owner's own words: after a no, what is true instead; on a Brand Brain
+   * question, details to any answer.
+   */
   note: shortText.optional(),
   /**
    * Set by Core on a no: false until the section is rewritten to match it,
@@ -301,6 +332,17 @@ export const brandBrainSchema = z.object({
 });
 export type BrandBrain = z.infer<typeof brandBrainSchema>;
 
+/**
+ * The Brand Brain as Core stores and serves it: Cuso's essentials plus what
+ * only Core sets. Cuso's save_brand_brain takes `brandBrainSchema`, so a
+ * save never sets these.
+ */
+export const storedBrandBrainSchema = brandBrainSchema.extend({
+  /** A member rewrote the promise, so it is their words, not the site's. */
+  promiseByOwner: z.boolean().optional(),
+});
+export type StoredBrandBrainBody = z.infer<typeof storedBrandBrainSchema>;
+
 export const CMO_CALENDAR_STATUSES = [
   "idea",
   "draft",
@@ -322,7 +364,6 @@ export const CMO_CONTENT_APPROACHES = [
   "research-led",
   "promotional",
 ] as const;
-export type CmoContentApproach = (typeof CMO_CONTENT_APPROACHES)[number];
 
 /** Why people do not buy yet, which decides the mix. */
 export const CMO_BUYING_BARRIERS = [
@@ -375,6 +416,14 @@ export const cmoSearchAdSchema = z.object({
 });
 export type CmoSearchAd = z.infer<typeof cmoSearchAdSchema>;
 
+/** The funnel's four stages, top to bottom: the classic AIDA funnel. */
+export const CMO_AIDA_STAGES = [
+  "awareness",
+  "interest",
+  "desire",
+  "action",
+] as const;
+
 export const cmoCalendarEntrySchema = z.object({
   /** Stable id Cuso chooses so later saves update the same entry. */
   id: z.string().trim().min(1).max(64),
@@ -399,19 +448,93 @@ export const cmoCalendarEntrySchema = z.object({
   why: shortText.optional(),
   socialPostId: z.string().uuid().optional(),
   /**
+   * Why its post did not go out at its time, in the owner's words. Set by
+   * Core; Cuso never sends it.
+   */
+  notSent: z.string().trim().min(1).max(300).optional(),
+  /**
    * What the piece's picture or video shows, for a format that has one. Core
    * makes it from this, attaches it and makes each carousel slide.
    */
   visual: longText.optional(),
-  /** Brand pictures (brandPictures fileIds) the visual is made from. */
+  /**
+   * Brand pictures (brandPictures fileIds) the visual is made from. A styled
+   * picture shows them inside its style, so it names one only when it must
+   * show that page, screen or product.
+   */
   visualFileIds: z.array(z.string().max(100)).max(3).optional(),
+  /**
+   * A reference library image (find_style_references) whose look the
+   * picture borrows: an old ad, poster or label. Core makes it in that style
+   * with the brand's logo, colours and DESIGN.md.
+   */
+  styleReferenceId: z.string().uuid().optional(),
+  /**
+   * The kind of picture a styled picture is drawn as (cmo-v11): it borrows
+   * only its reference's layout and draws it in the brand's look, so the kind
+   * is what keeps a month's pictures varied.
+   */
+  pictureKind: z.enum(PICTURE_KINDS).optional(),
+  /**
+   * The few words lettered into a styled picture, spelled exactly; left out,
+   * the picture carries no words.
+   */
+  headline: z.string().trim().min(1).max(60).optional(),
   /** A carousel's slides in order: what each one shows and its few words. */
   slides: z.array(shortText).max(10).optional(),
+  /**
+   * A styled carousel's words: one entry per slide, in order, lettered into
+   * that slide and spelled exactly.
+   */
+  slideHeadlines: z.array(z.string().trim().min(1).max(60)).max(10).optional(),
+  /**
+   * A talking video's spoken words, hook first, in the brand's own voice.
+   * Never a customer's account. The post's draft is its caption.
+   */
+  script: z.string().trim().min(20).max(600).optional(),
+  /** Who speaks it: a stock presenter id, or "owner" for the owner's photo. */
+  presenter: z.string().trim().min(1).max(40).optional(),
+  /** The stock voice that speaks it. */
+  voice: z.string().trim().min(1).max(40).optional(),
+  /**
+   * A short video's kind (cmo-v20): Core cuts it from the brand's pictures
+   * and website to its script. Left out, a short animates its picture.
+   */
+  shortFormat: z.enum(CMO_WRITTEN_SHORT_VIDEO_FORMATS).optional(),
+  /** A short video's words on screen over its first seconds. */
+  hookLine: z.string().trim().min(1).max(48).optional(),
+  /** ISO 639-1 language of the script, e.g. "de". */
+  languageCode: z.string().trim().length(2).optional(),
+  /**
+   * The other networks a talking video also goes out on. Core makes the
+   * video once and keeps one Social post per network, each with its own
+   * caption.
+   */
+  alsoOn: z
+    .array(z.string().trim().toLowerCase().min(1).max(40))
+    .max(4)
+    .optional(),
+  /**
+   * On a talking video's post for another network: the entry whose video it
+   * shows. Set by Core; Cuso never sends it.
+   */
+  videoOf: z.string().max(64).optional(),
+  /**
+   * On a post in another shape (cmo-video-shapes): true when the video it
+   * shows is a talking video, false when it is a short or an animated
+   * picture. Set by Core; Cuso never sends it.
+   */
+  videoOfTalking: z.boolean().optional(),
   /**
    * The one real moment the piece is built on, from the Brand Brain: a
    * customer and what they did, a launch, a number, a decision.
    */
   story: shortText.optional(),
+  /**
+   * The one point the piece argues, in a sentence (cmo-v8). Core compares
+   * the month's claims by meaning, so no point is made again in other words.
+   */
+  claim: shortText.optional(),
   imageFileId: z.string().max(100).optional(),
   /** A carousel's slides in order, the cover first (also its imageFileId). */
   slideFileIds: z.array(z.string().max(100)).max(10).optional(),
@@ -437,6 +560,8 @@ export const cmoCalendarEntrySchema = z.object({
   approach: z.enum(CMO_CONTENT_APPROACHES).optional(),
   /** The topic (pillar) it covers. */
   pillar: shortText.optional(),
+  /** The funnel step it serves (cmo-v20): every network carries every step. */
+  stage: z.enum(CMO_AIDA_STAGES).optional(),
 });
 export type CmoCalendarEntry = z.infer<typeof cmoCalendarEntrySchema>;
 
@@ -445,26 +570,83 @@ export type CmoCalendarEntry = z.infer<typeof cmoCalendarEntrySchema>;
  * 0062): the entry's id and its planning fields. The post itself holds the
  * words, media, network and time.
  */
-export const socialPostPlanningSchema = cmoCalendarEntrySchema.pick({
-  id: true,
-  title: true,
-  format: true,
-  hook: true,
-  brief: true,
-  why: true,
-  approach: true,
-  pillar: true,
-  campaignId: true,
-  visual: true,
-  visualFileIds: true,
-  slides: true,
-  story: true,
-});
+export const socialPostPlanningSchema = cmoCalendarEntrySchema
+  .pick({
+    id: true,
+    title: true,
+    format: true,
+    hook: true,
+    brief: true,
+    why: true,
+    approach: true,
+    pillar: true,
+    stage: true,
+    campaignId: true,
+    visual: true,
+    visualFileIds: true,
+    styleReferenceId: true,
+    pictureKind: true,
+    headline: true,
+    slides: true,
+    slideHeadlines: true,
+    script: true,
+    presenter: true,
+    voice: true,
+    shortFormat: true,
+    hookLine: true,
+    languageCode: true,
+    alsoOn: true,
+    videoOf: true,
+    videoOfTalking: true,
+    story: true,
+    claim: true,
+  })
+  .extend({
+    /** The owner's change op that last wrote it (design v5): recovery finds it by this. */
+    applyOpId: z.string().optional(),
+    /** The owner's change op that made it; later writes keep it, so a replayed create finds it. */
+    applyCreateOpId: z.string().optional(),
+    /** True when the post text is an explicit approved/authored caption rather than a placeholder brief/title. */
+    textAuthored: z.boolean().optional(),
+  });
 export type SocialPostPlanning = z.infer<typeof socialPostPlanningSchema>;
 
-/** The funnel's stages, top to bottom. */
+/** The kinds of print in the reference library. */
+export const REFERENCE_KINDS = [
+  "ad",
+  "poster",
+  "magazine-cover",
+  "label",
+  "trade-card",
+  "playbill",
+  "record-cover",
+  "book-cover",
+  "illustration",
+  "infographic",
+  "other",
+] as const;
+
+/** What a reference suits as a piece's style: Cuso searches by these. */
+export const REFERENCE_PURPOSES = [
+  "product",
+  "announcement",
+  "event",
+  "offer",
+  "how-to",
+  "data",
+  "comparison",
+  "quote",
+  "people",
+  "story",
+  "brand",
+] as const;
+
+/**
+ * Every stage a saved funnel may hold: AIDA's four, and the three a Cuso
+ * before cmo-v5 wrote, which older strategies still carry.
+ */
 export const CMO_FUNNEL_STAGES = [
-  "awareness",
+  ...CMO_AIDA_STAGES,
   "consideration",
   "conversion",
   "loyalty",
@@ -482,7 +664,6 @@ const strategyPointSchema = z.object({
 
 /** How hard a plan publishes; Cuso recommends one and the owner can switch. */
 export const CMO_PACES = ["steady", "active", "all_in"] as const;
-export type CmoPace = (typeof CMO_PACES)[number];
 
 /** Who moves a funnel stage: Cuso, the owner (their site, pricing, checkout), or both. */
 export const CMO_STAGE_OWNERS = ["cuso", "you", "shared"] as const;
@@ -539,6 +720,8 @@ const strategyPlanShape = {
       why: shortText,
       /** Pieces a week across all channels. */
       perWeek: z.number().int().min(1).max(200),
+      /** Set by Core: the owner asked for this lower pace. */
+      setByOwner: z.boolean().optional(),
     })
     .optional(),
   /**
@@ -554,6 +737,16 @@ const strategyPlanShape = {
       without: shortText,
       /** The owner set the amount; Cuso keeps it. */
       setByOwner: z.boolean().default(false),
+      /**
+       * What Cuso would start with if the owner says yes to ads (cmo-v5):
+       * ads are planned only after that yes.
+       */
+      suggest: z
+        .object({
+          channel: channelKey,
+          monthly: z.number().min(0).max(10_000_000),
+        })
+        .optional(),
     })
     .optional(),
   /** Each channel before Cuso and in this plan, from the Brand Brain's marketing today. */
@@ -665,9 +858,13 @@ const strategyPlanShape = {
     .array(
       z.object({
         stage: z.enum(CMO_FUNNEL_STAGES),
-        /** What people do here, in their words: "Hear about us". */
-        name: shortText,
+        /** A name of Cuso's own for the stage; only older strategies have one. */
+        name: shortText.optional(),
         goal: shortText,
+        /** What Cuso does at this stage, in one plain sentence. */
+        cusoDoes: shortText.optional(),
+        /** What the owner does at this stage, when it needs them. */
+        youDo: shortText.optional(),
         channels: z.array(channelKey).max(6).default([]),
         metric: shortText,
         target: shortText.optional(),
@@ -696,6 +893,15 @@ const strategyPlanShape = {
       }),
     )
     .max(4)
+    .default([]),
+  /**
+   * Live social networks this strategy leaves out because they clearly do
+   * not fit the buyer, each with its reason. Every other live network is in
+   * `channels` (cmo-v5).
+   */
+  leftOut: z
+    .array(z.object({ channel: channelKey, why: shortText }))
+    .max(6)
     .default([]),
   /**
    * Channels Cuso runs that this plan leaves out because the owner has no
@@ -825,7 +1031,250 @@ export const cmoPreviewSchema = z.object({
   title: shortText,
   body: longText,
 });
-export type CmoPreview = z.infer<typeof cmoPreviewSchema>;
+
+/**
+ * Where Core's calendar for a cmo-v22 month stands: examples before payment,
+ * writing while Core writes it, written once it holds the plan's month,
+ * stopped when every try for the plan's level ended short.
+ */
+export const CMO_MONTH_WRITER_STATES = [
+  "examples",
+  "writing",
+  "written",
+  "stopped",
+] as const;
+
+export const cmoMonthWriterSchema = z.object({
+  state: z.enum(CMO_MONTH_WRITER_STATES),
+  /** The plan level the calendar was last written for. */
+  level: z.enum(CMO_VOLUME_LEVELS).optional(),
+  /** The month's first day, fixed by the first write, so a refill keeps its days. */
+  start: z
+    .string()
+    .regex(/^\d{4}-\d{2}-\d{2}$/)
+    .optional(),
+  /** Writes started for this approval; a failed one is retried. */
+  attempts: z.number().int().min(0).max(1000).default(0),
+  /** When the last write started (ISO), so a stale one is retried. */
+  startedAt: z.string().max(40).optional(),
+  /** When the last write ended (ISO), whole or short. */
+  endedAt: z.string().max(40).optional(),
+  /** Why the last write stopped short, for Core's logs; never shown. */
+  error: z.string().max(300).optional(),
+  /** What every write of this month cost on the model, in US dollars. */
+  costUsd: z.number().min(0).optional(),
+  /** When Core raised that the made month fell short of the plan's floor. */
+  floorAlertAt: z.string().max(40).optional(),
+});
+export type CmoMonthWriter = z.infer<typeof cmoMonthWriterSchema>;
+
+/**
+ * Where an owner's change to the running month stands (cmo-v25): applying
+ * its post changes, applied (this version approved), being undone, undone,
+ * or left as a proposal because the month changed meanwhile.
+ */
+export const CMO_APPLY_STATES = [
+  "applying",
+  "applied",
+  "undoing",
+  "undone",
+  "left",
+] as const;
+export const CMO_APPLY_OP_KINDS = [
+  "move",
+  "update",
+  "cancel",
+  "create",
+  "swap",
+] as const;
+/** intent: written before Social is called; done/refused: after. */
+export const CMO_APPLY_OP_STATES = ["intent", "done", "refused"] as const;
+
+/** A post as it was before an op, so undo can restore it. */
+const cmoApplyPostStateSchema = z.object({
+  status: z.string().max(40),
+  scheduledAt: z.string().max(40).nullable(),
+  timezone: z.string().max(80).nullable().optional(),
+  text: z.string().max(10_000),
+  /** The post's media attachments as JSON text, so talking-video undo restores recordings. */
+  media: z.string().max(40_000).optional(),
+  /** The post's planning as JSON text, so the plan stays plain JSON. */
+  planning: z.string().max(20_000).nullable(),
+  socialConnectionId: z.string().max(64).nullable(),
+  scheduledByUserId: z.string().max(64).nullable().optional(),
+  scheduledByCoworkerId: z.string().max(64).nullable().optional(),
+  nextAttemptAt: z.string().max(40).nullable().optional(),
+  revision: z.number().int(),
+});
+
+/** A video copy as it was before a talking-video rewrite touched it. */
+const cmoApplyCopyPriorSchema = z.object({
+  postId: z.string().max(64),
+  status: z.string().max(40),
+  media: z.string().max(40_000),
+  planning: z.string().max(20_000).nullable(),
+  scheduledByUserId: z.string().max(64).nullable(),
+  scheduledByCoworkerId: z.string().max(64).nullable(),
+  nextAttemptAt: z.string().max(40).nullable(),
+  lastError: z.string().max(4_000).nullable().optional(),
+  needsAttentionReason: z.string().max(400).nullable().optional(),
+  revision: z.number().int(),
+});
+
+/** A video copy modified by a talking-video rewrite, with its post-write revision. */
+const cmoApplyCopyAfterSchema = z.object({
+  postId: z.string().max(64),
+  prior: cmoApplyCopyPriorSchema.omit({ postId: true }),
+  revision: z.number().int(),
+});
+
+/** A dependent quoting post moved when its quoted post shifted later. */
+const cmoApplyQuotePriorSchema = z.object({
+  postId: z.string().max(64),
+  scheduledAt: z.string().max(40).nullable(),
+  targetScheduledAt: z.string().max(40),
+  nextAttemptAt: z.string().max(40).nullable(),
+  revision: z.number().int(),
+});
+
+const cmoApplyQuoteAfterSchema = z.object({
+  postId: z.string().max(64),
+  prior: cmoApplyQuotePriorSchema.omit({ postId: true }),
+  revision: z.number().int(),
+});
+
+/** A dependent quoting post flagged or failed when its quoted post was canceled. */
+const cmoApplyFlaggedQuotePriorSchema = z.object({
+  postId: z.string().max(64),
+  status: z.string().max(40),
+  nextAttemptAt: z.string().max(40).nullable(),
+  lastError: z.string().max(4_000).nullable(),
+  needsAttentionReason: z.string().max(400).nullable(),
+  revision: z.number().int(),
+});
+
+const cmoApplyFlaggedQuoteAfterSchema = z.object({
+  postId: z.string().max(64),
+  prior: cmoApplyFlaggedQuotePriorSchema.omit({ postId: true }),
+  revision: z.number().int(),
+});
+
+/** Max persisted linked records per apply op and ops per apply log. */
+export const CMO_APPLY_MAX_COPIES = 20;
+export const CMO_APPLY_MAX_QUOTES = 50;
+export const CMO_APPLY_MAX_OPS = 2_000;
+
+/** Durable record of what rollback wrote for an op, so sequential/resumed undos chain revisions safely. */
+const cmoApplyUndoneSchema = z.object({
+  revision: z.number().int().nullable(),
+  copies: z
+    .array(
+      z.object({
+        postId: z.string().max(64),
+        revision: z.number().int(),
+      }),
+    )
+    .max(CMO_APPLY_MAX_COPIES)
+    .optional(),
+  quotes: z
+    .array(
+      z.object({
+        postId: z.string().max(64),
+        revision: z.number().int(),
+      }),
+    )
+    .max(CMO_APPLY_MAX_QUOTES)
+    .optional(),
+  flaggedQuotes: z
+    .array(
+      z.object({
+        postId: z.string().max(64),
+        revision: z.number().int(),
+      }),
+    )
+    .max(CMO_APPLY_MAX_QUOTES)
+    .optional(),
+});
+
+/** One post change of an owner's change, durable before and after it runs. */
+export const cmoApplyOpSchema = z.object({
+  /** Durable id, written before Social is called; a created post carries it. */
+  opId: z.string().max(64),
+  entryId: z.string().max(64),
+  kind: z.enum(CMO_APPLY_OP_KINDS),
+  /** The existing post it changes (null for a create). */
+  postId: z.string().max(64).nullable(),
+  prior: cmoApplyPostStateSchema.nullable(),
+  /** For move ops: the intended scheduledAt ISO time, so intent crash recovery proves ownership. */
+  targetScheduledAt: z.string().max(40).nullable().optional(),
+  /** For update ops: snapshots of videoOf copies before planSocialPost runs (crash-recovery safe). */
+  copyPriors: z
+    .array(cmoApplyCopyPriorSchema)
+    .max(CMO_APPLY_MAX_COPIES)
+    .optional(),
+  /** For move ops: snapshots of dependent quoting posts that cascade-move with this post. */
+  quotePriors: z
+    .array(cmoApplyQuotePriorSchema)
+    .max(CMO_APPLY_MAX_QUOTES)
+    .optional(),
+  /** For cancel/swap ops: snapshots of dependent quoting posts flagged or failed when this post is canceled. */
+  flaggedQuotePriors: z
+    .array(cmoApplyFlaggedQuotePriorSchema)
+    .max(CMO_APPLY_MAX_QUOTES)
+    .optional(),
+  state: z.enum(CMO_APPLY_OP_STATES),
+  reason: z.string().max(400).optional(),
+  after: z
+    .object({
+      /** The changed post's revision, which undo must still find. */
+      revision: z.number().int().nullable(),
+      /** The post a create or swap made. */
+      postId: z.string().max(64).nullable(),
+      /** Initial revision of the created post so undo never cancels a later owner edit. */
+      createdRevision: z.number().int().nullable().optional(),
+      /** Video copies planSocialPost modified, with their exact prior state and post-write revision. */
+      copies: z
+        .array(cmoApplyCopyAfterSchema)
+        .max(CMO_APPLY_MAX_COPIES)
+        .optional(),
+      /** Dependent quoting posts cascade-moved with this post, with prior state and post-write revision. */
+      quotes: z
+        .array(cmoApplyQuoteAfterSchema)
+        .max(CMO_APPLY_MAX_QUOTES)
+        .optional(),
+      /** Dependent quoting posts flagged/failed when this post was canceled, with prior state and post-write revision. */
+      flaggedQuotes: z
+        .array(cmoApplyFlaggedQuoteAfterSchema)
+        .max(CMO_APPLY_MAX_QUOTES)
+        .optional(),
+    })
+    .optional(),
+  undone: cmoApplyUndoneSchema.optional(),
+});
+export type CmoApplyOp = z.infer<typeof cmoApplyOpSchema>;
+
+export const cmoApplyLogSchema = z.object({
+  baseVersionId: z.string().max(64),
+  baseUpdatedAt: z.string().max(40),
+  /** SHA-256 of the candidate plan (excluding applyLog) authorized to apply; checked at commit. */
+  candidateDigest: z.string().max(64).optional(),
+  /** User who started the apply, so stale recovery never depends solely on base.approvedByUserId. */
+  actorUserId: z.string().max(64).optional(),
+  state: z.enum(CMO_APPLY_STATES),
+  startedAt: z.string().max(40),
+  /** Refreshed on every write: a live apply keeps it recent, a crashed one doesn't. */
+  updatedAt: z.string().max(40),
+  endedAt: z.string().max(40).optional(),
+  ops: z.array(cmoApplyOpSchema).max(CMO_APPLY_MAX_OPS).default([]),
+});
+export type CmoApplyLog = z.infer<typeof cmoApplyLogSchema>;
+
+/** Whether Core writes this strategy's calendar after payment (cmo-v22). */
+export function cmoCalendarAfterPayment(
+  plan: { monthWriter?: unknown } | null | undefined,
+): boolean {
+  return plan?.monthWriter != null;
+}
 
 export const marketingStrategyPlanSchema = z.object({
   /** The month the plan covers, YYYY-MM. */
@@ -835,7 +1284,7 @@ export const marketingStrategyPlanSchema = z.object({
   why: longText.optional(),
   goals: z.array(shortText).min(1).max(6),
   audience: shortText.optional(),
-  /** The language posts, ads and emails are written in, named in English ("German"). */
+  /** The language every piece is in, its calendar title and brief included, named in English ("German"). */
   contentLanguage: shortText.optional(),
   positioning: longText.optional(),
   pillars: cmoPillarsSchema,
@@ -846,14 +1295,58 @@ export const marketingStrategyPlanSchema = z.object({
         cadence: shortText,
         /** Why this channel at this cadence, for this audience. */
         why: shortText.optional(),
+        /**
+         * A social network's place in the plan (cmo-v3): main where the main
+         * buyer and most of the audience are, at the pace's full rate; side
+         * for another buyer, two to three a week.
+         */
+        role: z.enum(["main", "side"]).optional(),
+        /** The Brand Brain buyer a side channel's pieces are written for. */
+        buyer: shortText.optional(),
+        /** Set by Core: the owner asked for this lower cadence. */
+        setByOwner: z.boolean().optional(),
       }),
     )
     .max(10),
   ...strategyPlanShape,
-  calendar: z.array(cmoCalendarEntrySchema).max(120),
+  calendar: z.array(cmoCalendarEntrySchema),
   /** Up to one sample each of a post, an ad, an SEO piece, a newsletter. */
   previews: z.array(cmoPreviewSchema).max(4).default([]),
   /** After a change request: what is different from the last version. */
   changes: z.array(shortText).max(10).default([]),
+  /**
+   * Set by Core when Cuso's finish turns could not fill the month and the
+   * strategy was fitted to its calendar: each cadence it lowered, in words
+   * the owner reads. The next whole save clears it.
+   */
+  fitted: z.array(shortText).max(12).optional(),
+  /**
+   * cmo-v22: Core writes the month's calendar after payment, sized to the
+   * plan bought; until then the calendar holds the strategy's example posts.
+   * Present on every strategy of that shape, whatever its state, so a full
+   * calendar written before (every strategy before cmo-v22) never has it.
+   * Set by Core; Cuso never sends it.
+   */
+  monthWriter: cmoMonthWriterSchema.optional(),
+  /**
+   * cmo-v25: an owner's change applied to the running month, op by op, so
+   * a crash is resumed or undone and Go back undoes exactly it. Set by Core;
+   * Cuso never sends it.
+   */
+  applyLog: cmoApplyLogSchema.optional(),
+  /**
+   * What the last patch changed: each entry it touched, with the entry as it
+   * was before (null when the patch added it), so CMO can strike it through.
+   * Set by Core; the next whole save clears it.
+   */
+  patched: z
+    .array(
+      z.object({
+        id: z.string().trim().min(1).max(64),
+        was: cmoCalendarEntrySchema.nullable(),
+      }),
+    )
+    // Every entry a turn's patches touched or added.
+    .default([]),
 });
 export type MarketingStrategyPlan = z.infer<typeof marketingStrategyPlanSchema>;

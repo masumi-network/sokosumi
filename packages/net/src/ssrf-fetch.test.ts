@@ -222,10 +222,15 @@ describe("ssrfSafeFetch", () => {
         mockRequestImplementation({ status: 200, body: "ok" }),
       );
 
+    const onFinalUrl = vi.fn();
     const response = await ssrfSafeFetch("https://example.com/file.pdf", {
       maxResponseBytes: 1024,
+      onFinalUrl,
     });
 
+    expect(onFinalUrl).toHaveBeenCalledExactlyOnceWith(
+      "https://cdn.example.com/file.pdf",
+    );
     expect(response.status).toBe(200);
     expect(httpsRequestMock).toHaveBeenCalledTimes(2);
     expect(useAgentMock).toHaveBeenCalledWith(
@@ -249,6 +254,36 @@ describe("ssrfSafeFetch", () => {
 
     expect(response.status).toBe(302);
     expect(httpsRequestMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('does NOT follow GET redirects when redirect is "manual"', async () => {
+    const captured: CapturedRequest[] = [];
+    httpsRequestMock.mockImplementation(
+      mockRequestImplementation(
+        {
+          status: 302,
+          headers: { location: "https://evil.example.com/steal" },
+        },
+        captured,
+      ),
+    );
+
+    const response = await ssrfSafeFetch(
+      "https://coworker.example.com/v1/responses/r1",
+      {
+        method: "GET",
+        headers: { Authorization: "Bearer single-use-jti" },
+        redirect: "manual",
+        maxResponseBytes: 1024,
+      },
+    );
+
+    expect(response.status).toBe(302);
+    expect(httpsRequestMock).toHaveBeenCalledTimes(1);
+    expect(captured).toHaveLength(1);
+    expect(captured[0].url.href).toBe(
+      "https://coworker.example.com/v1/responses/r1",
+    );
   });
 
   it("throws once the GET redirect limit is exceeded", async () => {

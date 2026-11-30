@@ -1,10 +1,8 @@
 import type { TaskX402PaymentRefundKind } from "@sokosumi/database";
 import { describe, expect, it } from "vitest";
 
-import {
-  mapTransactionHistoryRow,
-  type TransactionHistoryRow,
-} from "./transaction-history";
+import { mapTransactionHistoryRow } from "@/helpers/transaction-history";
+import { type TransactionHistoryRow } from "@/lib/credits/history";
 
 function sokoBotRow(
   overrides: Partial<TransactionHistoryRow> = {},
@@ -282,6 +280,25 @@ describe("mapTransactionHistoryRow refund rows", () => {
     expect(map(refundRow({ topUpSource: "STRIPE_TOPUP" }))).toMatchObject({
       title: "Credit top up",
       description: null,
+    });
+  });
+
+  it("names a CMO subscription's monthly grant and a Project top-up", () => {
+    expect(
+      map(
+        refundRow({
+          topUpSource: "POLAR_SUBSCRIPTION_MONTH",
+          topUpNote: "Growth",
+          projectId: "01960001-0001-7001-8001-000000000042",
+        }),
+      ),
+    ).toMatchObject({
+      title: "CMO plan credits",
+      description: "Growth",
+      projectId: "01960001-0001-7001-8001-000000000042",
+    });
+    expect(map(refundRow({ topUpSource: "PROJECT_TOP_UP" }))).toMatchObject({
+      title: "Project top-up",
     });
   });
 });

@@ -1,5 +1,6 @@
 import { render, screen } from "@testing-library/react";
 import { err, ok } from "neverthrow";
+import { NextIntlClientProvider } from "next-intl";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import englishMessages from "@/../messages/en.json";
 
@@ -9,7 +10,10 @@ const { getSessionMock, listUserAccountsMock } = vi.hoisted(() => ({
 }));
 
 vi.mock("next-intl/server", () => ({
-  getTranslations: async () => (key: string) => {
+  getTranslations: async (namespace: string) => (key: string) => {
+    if (namespace === "App.Connections") {
+      return englishMessages.App.Connections[key as "title" | "description"];
+    }
     const messages: Record<string, string> = {
       title: "Sign-in",
       description: "Use these accounts to sign in.",
@@ -62,6 +66,18 @@ vi.mock("./mcp-active-key-view", () => ({
 
 import { ConnectionsPage } from "./connections-page";
 
+async function renderPage() {
+  return render(
+    <NextIntlClientProvider
+      locale="en"
+      timeZone="UTC"
+      messages={englishMessages}
+    >
+      {await ConnectionsPage()}
+    </NextIntlClientProvider>,
+  );
+}
+
 describe("ConnectionsPage", () => {
   beforeEach(() => {
     getSessionMock.mockReset();
@@ -70,8 +86,19 @@ describe("ConnectionsPage", () => {
     listUserAccountsMock.mockResolvedValue(ok([]));
   });
 
+  it("names the page in one top-level heading with a short summary", async () => {
+    await renderPage();
+
+    expect(
+      screen.getByRole("heading", { level: 1, name: "Connections" }),
+    ).toBeVisible();
+    expect(
+      screen.getByText("Sign-in accounts, connected apps and MCP."),
+    ).toBeVisible();
+  });
+
   it("titles the sign-in providers above the account rows", async () => {
-    render(await ConnectionsPage());
+    await renderPage();
 
     const section = screen.getByTestId("connections-sign-in");
     expect(
@@ -88,7 +115,7 @@ describe("ConnectionsPage", () => {
       err({ path: "/auth/list-accounts", reason: "http", status: 500 }),
     );
 
-    render(await ConnectionsPage());
+    await renderPage();
 
     expect(screen.getByTestId("connections-load-error")).toBeVisible();
     expect(screen.getByText("Could not load connected accounts")).toBeVisible();

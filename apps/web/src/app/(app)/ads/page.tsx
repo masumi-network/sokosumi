@@ -1,14 +1,15 @@
 import type { Metadata } from "next";
-import { connection } from "next/server";
 import { getTranslations } from "next-intl/server";
 import type { SearchParams } from "nuqs/server";
 import { Suspense } from "react";
 
 import { ProjectScopeRequired } from "@/app/components/project-scope/project-scope-required";
 import { WorkspacePageShell } from "@/app/components/workspace-page-shell";
-import { adsService } from "@/lib/services/ads.service";
-import { projectService } from "@/lib/services/project.service";
+import { CmoProjectBanner } from "@/components/cmo-project-banner";
+import { RefreshPrefetchedPage } from "@/components/refresh-prefetched-page.client";
+import { SearchablePageContent } from "@/components/searchable-page-content";
 
+import { loadAdsPageScope } from "./ads-page-data";
 import { loadAdsSearchParams, selectAccount } from "./ads-query";
 import { AdsCampaignsSection } from "./components/ads-campaigns-section";
 import { AdsCampaignsToolbar } from "./components/ads-campaigns-toolbar";
@@ -40,32 +41,33 @@ export async function generateMetadata(): Promise<Metadata> {
  * backdrop of sample ads.
  */
 export default async function AdsPage({ searchParams }: AdsPageProps) {
-  await connection();
-
   const query = await loadAdsSearchParams(searchParams);
   const t = await getTranslations("App.Ads");
   const projectId = query.projectId?.trim();
-  const project = projectId
-    ? await projectService.getProjectById(projectId)
-    : null;
+  const scope = projectId ? await loadAdsPageScope(projectId) : null;
 
-  if (!project) {
+  if (!scope) {
     return (
       <WorkspacePageShell title={t("title")}>
-        <ProjectScopeRequired
-          // Not `notFound()` for a lost id: it came from a switchable scope,
-          // so the repair is to pick another project.
-          body={projectId ? t("pickUnavailable") : t("pickBody")}
-          testId="ads-no-project"
-          title={t("pickTitle")}
-        >
-          <AdsNoProjectBackdrop />
-        </ProjectScopeRequired>
+        {/* A lost project came from the cached read, so a client visit
+            renders it again rather than keep it for the cache's stale time. */}
+        {projectId ? <RefreshPrefetchedPage everyVisit /> : null}
+        <SearchablePageContent>
+          <ProjectScopeRequired
+            // Not `notFound()` for a lost id: it came from a switchable scope,
+            // so the repair is to pick another project.
+            body={projectId ? t("pickUnavailable") : t("pickBody")}
+            testId="ads-no-project"
+            title={t("pickTitle")}
+          >
+            <AdsNoProjectBackdrop />
+          </ProjectScopeRequired>
+        </SearchablePageContent>
       </WorkspacePageShell>
     );
   }
 
-  const accounts = await adsService.listAccounts(project.id);
+  const { project, accounts } = scope;
   const account = selectAccount(accounts, query.account);
 
   // Only load campaigns while the Campaigns tab is the one showing: they come
@@ -80,6 +82,7 @@ export default async function AdsPage({ searchParams }: AdsPageProps) {
         account={account}
         projectId={project.id}
         range={query.range}
+        readOnly={project.cmo}
       />
     </Suspense>
   ) : null;
@@ -89,6 +92,7 @@ export default async function AdsPage({ searchParams }: AdsPageProps) {
       accounts={accounts}
       projectId={project.id}
       range={query.range}
+      readOnly={project.cmo}
     />
   ) : null;
 
@@ -96,17 +100,22 @@ export default async function AdsPage({ searchParams }: AdsPageProps) {
   const market =
     query.tab === "market" ? (
       <Suspense fallback={<AdsRowsSkeleton />}>
-        <AdsMarketSection projectId={project.id} />
+        <AdsMarketSection projectId={project.id} readOnly={project.cmo} />
       </Suspense>
     ) : null;
 
   return (
     <WorkspacePageShell title={t("title")}>
+      <RefreshPrefetchedPage />
+      {project.cmo ? (
+        <CmoProjectBanner className="mb-4" projectId={project.id} />
+      ) : null}
       <AdsTabs
         accounts={accounts}
         campaigns={campaigns}
         market={market}
         projectId={project.id}
+        readOnly={project.cmo}
         toolbar={toolbar}
       />
     </WorkspacePageShell>

@@ -1,8 +1,10 @@
 import * as Sentry from "@sentry/node";
 import { nodeProfilingIntegration } from "@sentry/profiling-node";
-
 import { getEnv } from "../config/env.js";
+import { PREPROD_MASUMI_WARNING } from "../config/masumi.js";
 import { getEnvSecrets, redactDeep } from "./secret-redaction.js";
+
+let reportedMissingPreprodMasumi = false;
 
 export function initSentry() {
   const env = getEnv();
@@ -10,6 +12,10 @@ export function initSentry() {
   if (!env.SENTRY_DSN) {
     return;
   }
+  const composioAccountPath = new URL(
+    "/api/v3.1/connected_accounts/",
+    env.COMPOSIO_API_BASE_URL ?? "https://backend.composio.dev",
+  ).href;
 
   Sentry.init({
     dsn: env.SENTRY_DSN,
@@ -65,6 +71,10 @@ export function initSentry() {
       // spans and release sessions are unaffected; only the incoming
       // server span is dropped.
       Sentry.httpIntegration({ disableIncomingRequestSpans: true }),
+      // The native fetch URL includes the connected account ID in its path.
+      Sentry.nativeNodeFetchIntegration({
+        ignoreOutgoingRequests: (url) => url.startsWith(composioAccountPath),
+      }),
       // The default RequestData integration attaches the raw request URL to
       // every event. Paths carry capability tokens (share links, invite
       // links, password reset links) and the headers carry the
@@ -88,4 +98,13 @@ export function initSentry() {
     // exception values, and breadcrumbs are all covered by the walk.
     beforeSend: (event) => redactDeep(event, getEnvSecrets()),
   });
+
+  if (env.missingPreprodMasumiVariables && !reportedMissingPreprodMasumi) {
+    Sentry.captureMessage(PREPROD_MASUMI_WARNING, {
+      level: "warning",
+      tags: { operation: "masumi_configuration" },
+      extra: { missingVariables: env.missingPreprodMasumiVariables },
+    });
+    reportedMissingPreprodMasumi = true;
+  }
 }

@@ -6,7 +6,11 @@ import {
   SokosumiJobStatus,
 } from "@sokosumi/utils";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-
+import {
+  causeMessage,
+  expectCoreLog,
+  expectCoreLogWhys,
+} from "@/test/core-log";
 import {
   MAX_PUSH_PARAM_LENGTH,
   publishCalendarAccessRevoked,
@@ -20,22 +24,34 @@ import {
   publishTaskEventData,
 } from "./publish";
 
-const { envMock, publishMock, batchPublishMock, getMock, getRestClientMock } =
-  vi.hoisted(() => ({
-    envMock: {
-      NETWORK: "Mainnet",
-      VERCEL_ENV: "production" as "production" | "preview",
-      VERCEL_GIT_COMMIT_REF: "main" as string | undefined,
-    },
-    publishMock: vi.fn(),
-    batchPublishMock: vi.fn(),
-    getMock: vi.fn(),
-    getRestClientMock: vi.fn(),
-  }));
+const {
+  envMock,
+  publishMock,
+  batchPublishMock,
+  getMock,
+  getRestClientMock,
+  findOwnerMock,
+} = vi.hoisted(() => ({
+  envMock: {
+    NETWORK: "Mainnet",
+    NETWORK_PREPROD_ENABLED: false,
+    VERCEL_ENV: "production" as "production" | "preview",
+    VERCEL_GIT_COMMIT_REF: "main" as string | undefined,
+  },
+  publishMock: vi.fn(),
+  batchPublishMock: vi.fn(),
+  getMock: vi.fn(),
+  getRestClientMock: vi.fn(),
+  findOwnerMock: vi.fn(),
+}));
 
 vi.mock("@sentry/node", () => ({ captureException: vi.fn() }));
 
 vi.mock("@/config/env", () => ({ getEnv: () => envMock }));
+
+vi.mock("@/lib/db/prisma", () => ({
+  default: { user: { findUnique: findOwnerMock } },
+}));
 
 vi.mock("./client", () => ({
   getRestClient: () => getRestClientMock(),
@@ -55,6 +71,7 @@ getRestClientMock.mockImplementation(() => ({
 beforeEach(() => {
   envMock.VERCEL_ENV = "production";
   envMock.VERCEL_GIT_COMMIT_REF = "main";
+  envMock.NETWORK_PREPROD_ENABLED = false;
 });
 
 describe("calendar invalidation publishing", () => {
@@ -126,23 +143,125 @@ describe("publishTaskEventData", () => {
 });
 
 describe("publishJobStatusData", () => {
-  it("publishes job status data to the agent-user channel", async () => {
-    await publishJobStatusData({
-      agentId: "agent_123",
-      userId: "user_123",
-      jobId: "job_123",
-      jobStatus: SokosumiJobStatus.PROCESSING,
-      jobStatusSettled: false,
-    });
+  const WORKSPACE_ID = "workspace_123";
+  const status = {
+    workspaceId: WORKSPACE_ID,
+    userId: "user_123",
+    jobId: "job_123",
+    agentId: "agent_123",
+    jobStatus: SokosumiJobStatus.PROCESSING,
+    jobStatusSettled: false,
+  };
+  const PREPROD_CHANNEL =
+    "agent_jobs:preprod:workspace_workspace_123:user_user_123";
+  /** The Owner as the access read returns them. */
+  const owner = (overrides: Record<string, unknown> = {}) => ({
+    role: "user",
+    preprodEnabled: false,
+    workspace: { id: "workspace_personal" },
+    members: [],
+    ...overrides,
+  });
 
-    expect(getMock).toHaveBeenCalledWith(
-      "agent_jobs:agent_agent_123:user_user_123",
+  beforeEach(() => {
+    publishMock.mockClear();
+    getMock.mockClear();
+    findOwnerMock.mockReset();
+  });
+
+  it.each([false, true])(
+    "publishes a Mainnet status once, on the Network and Workspace name, reading nothing (Preprod on: %s)",
+    async (preprodOn) => {
+      envMock.NETWORK_PREPROD_ENABLED = preprodOn;
+
+      await publishJobStatusData({ network: "mainnet", ...status });
+
+      expect(getMock.mock.calls).toEqual([
+        ["agent_jobs:mainnet:workspace_workspace_123:user_user_123"],
+      ]);
+      expect(publishMock.mock.calls).toEqual([
+        [
+          "job_status_data",
+          {
+            jobId: "job_123",
+            agentId: "agent_123",
+            jobStatus: SokosumiJobStatus.PROCESSING,
+            jobStatusSettled: false,
+          },
+        ],
+      ]);
+      expect(findOwnerMock).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each([
+    [
+      "a member of the Workspace's opted-in Organization",
+      owner({ members: [{ organization: { preprodEnabled: true } }] }),
+    ],
+    [
+      "an opted-in person in their personal Workspace",
+      owner({ preprodEnabled: true, workspace: { id: WORKSPACE_ID } }),
+    ],
+    [
+      "a platform admin in their Workspace",
+      owner({ role: "admin", workspace: { id: WORKSPACE_ID } }),
+    ],
+  ])("publishes a Preprod status to %s", async (_who, row) => {
+    envMock.NETWORK_PREPROD_ENABLED = true;
+    findOwnerMock.mockResolvedValue(row);
+
+    await publishJobStatusData({ network: "preprod", ...status });
+
+    expect(findOwnerMock).toHaveBeenCalledTimes(1);
+    expect(getMock.mock.calls).toEqual([[PREPROD_CHANNEL]]);
+    expect(publishMock).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    [
+      "a person who is not opted in",
+      owner({ workspace: { id: WORKSPACE_ID } }),
+    ],
+    [
+      "a member of an Organization that is not opted in, opted in themselves",
+      owner({
+        preprodEnabled: true,
+        members: [{ organization: { preprodEnabled: false } }],
+      }),
+    ],
+    [
+      "an opted-in person in a Workspace that is not theirs",
+      owner({ preprodEnabled: true }),
+    ],
+    [
+      "a platform admin in a Workspace that is not theirs",
+      owner({ role: "admin" }),
+    ],
+    ["an Owner who is gone", null],
+  ])("drops a Preprod status for %s, with a warning", async (_who, row) => {
+    envMock.NETWORK_PREPROD_ENABLED = true;
+    findOwnerMock.mockResolvedValue(row);
+    const warnings = expectCoreLog(
+      "warn",
+      "Dropped a Preprod job status event",
     );
-    expect(publishMock).toHaveBeenCalledWith("job_status_data", {
-      jobId: "job_123",
-      jobStatus: SokosumiJobStatus.PROCESSING,
-      jobStatusSettled: false,
-    });
+
+    await expect(
+      publishJobStatusData({ network: "preprod", ...status }),
+    ).resolves.toBeUndefined();
+
+    expect(getMock).not.toHaveBeenCalled();
+    expect(publishMock).not.toHaveBeenCalled();
+    expect(warnings[0]?.event).toMatchObject({ job: { id: "job_123" } });
+  });
+
+  it("publishes no Preprod status while Preprod is off, reading nothing", async () => {
+    await publishJobStatusData({ network: "preprod", ...status });
+
+    expect(findOwnerMock).not.toHaveBeenCalled();
+    expect(getMock).not.toHaveBeenCalled();
+    expect(publishMock).not.toHaveBeenCalled();
   });
 });
 
@@ -159,6 +278,7 @@ describe("publishNotificationEvent", () => {
     isRead: false,
     readAt: null,
     createdAt: "2026-06-17T12:00:00.000Z",
+    network: null,
     inApp: true,
     osBanner: false,
     created: true,
@@ -399,6 +519,34 @@ describe("publishNotificationEvent", () => {
       JSON.stringify(notification.messageParams),
     );
   });
+
+  it("names the Network in the push data of a row that has one", async () => {
+    const tagged = { ...notification, network: "preprod" as const };
+    await publishNotificationEvent({
+      userId: "user_123",
+      notification: tagged,
+      push: true,
+    });
+
+    expect(publishMock).toHaveBeenCalledWith({
+      name: "notification_created",
+      data: tagged,
+      extras: {
+        push: {
+          data: {
+            id: notification.id,
+            kind: notification.kind,
+            referenceId: notification.referenceId,
+            messageKey: notification.messageKey,
+            createdAt: notification.createdAt,
+            messageParams: JSON.stringify(notification.messageParams),
+            metadata: JSON.stringify(notification.metadata),
+            network: "preprod",
+          },
+        },
+      },
+    });
+  });
 });
 
 describe("publishChatRoomMessageEvent", () => {
@@ -565,6 +713,32 @@ describe("publishChatMembershipRevoked", () => {
     );
   });
 
+  it("logs one error naming each user a revoke did not reach", async () => {
+    const errors = expectCoreLogWhys(
+      "error",
+      "Could not send a realtime update to some users",
+      ["Ably rejected the publish to their channels"],
+      ["denied"],
+    );
+    publishMock
+      .mockRejectedValueOnce(new Error("denied"))
+      .mockRejectedValueOnce(new Error("denied"));
+
+    await publishChatMembershipRevokedToUsers(
+      "660e8400-e29b-41d4-a716-446655440000",
+      ["user_a", "user_b"],
+      "removed",
+    );
+
+    expect(errors[0]?.event).toMatchObject({
+      ablyPublish: { label: "chat membership revoke" },
+      ablyPublishFailures: [
+        { userId: "user_a", errorName: "Error" },
+        { userId: "user_b", errorName: "Error" },
+      ],
+    });
+  });
+
   it("no-ops when fan-out user list is empty", async () => {
     publishMock.mockClear();
     getMock.mockClear();
@@ -576,6 +750,9 @@ describe("publishChatMembershipRevoked", () => {
     expect(publishMock).not.toHaveBeenCalled();
   });
 });
+
+const ROOMS_CHANGED =
+  "Could not tell some users' apps that their chat rooms changed";
 
 describe("publishChatRoomsChanged", () => {
   beforeEach(() => {
@@ -639,7 +816,9 @@ describe("publishChatRoomsChanged", () => {
 
   it("logs per-channel failures without replaying successful channels", async () => {
     const error = new Error("denied");
-    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    const errors = expectCoreLogWhys("error", ROOMS_CHANGED, [
+      "Ably rejected the publish on some channels, or a batch request failed",
+    ]);
     batchPublishMock.mockResolvedValueOnce({
       successCount: 1,
       failureCount: 1,
@@ -654,16 +833,18 @@ describe("publishChatRoomsChanged", () => {
       roomId: null,
     });
     expect(batchPublishMock).toHaveBeenCalledTimes(1);
-    expect(log).toHaveBeenCalledWith(
-      "Failed to publish chat rooms changed to channel",
-      "chat_control:user_b",
-      error,
-    );
-    log.mockRestore();
+    expect(causeMessage(errors[0]?.cause)).toBe("denied");
+    expect(errors[0]?.event).toMatchObject({
+      chatRoomsChangedFailures: [
+        { channel: "chat_control:user_b", errorName: "Error" },
+      ],
+    });
   });
 
   it("attempts remaining batches when one request rejects", async () => {
-    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    const errors = expectCoreLogWhys("error", ROOMS_CHANGED, [
+      "Ably rejected the publish on some channels, or a batch request failed",
+    ]);
     batchPublishMock.mockRejectedValueOnce(new Error("unavailable"));
     await expect(
       publishChatRoomsChanged({
@@ -686,8 +867,9 @@ describe("publishChatRoomsChanged", () => {
         },
       ],
     });
-    expect(log).toHaveBeenCalledTimes(1);
-    log.mockRestore();
+    expect(errors[0]?.event).toMatchObject({
+      chatRoomsChangedFailures: [{ batch: 0, errorName: "Error" }],
+    });
   });
 
   it("does not publish for an empty audience", async () => {
@@ -703,7 +885,12 @@ describe("publishChatRoomsChanged", () => {
     getRestClientMock.mockImplementationOnce(() => {
       throw new Error("no ably");
     });
-    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    expectCoreLogWhys(
+      "error",
+      ROOMS_CHANGED,
+      ["Creating the Ably client or sending the publish failed"],
+      ["no ably"],
+    );
     await expect(
       publishChatRoomsChanged({
         userIds: ["a"],
@@ -711,8 +898,6 @@ describe("publishChatRoomsChanged", () => {
         roomId: null,
       }),
     ).resolves.toBeUndefined();
-    expect(log).toHaveBeenCalled();
-    log.mockRestore();
   });
 });
 
@@ -722,7 +907,7 @@ describe("chat room invalidation reporting", () => {
     async (failure) => {
       vi.mocked(Sentry.captureException).mockClear();
       const error = new Error("invalidation failed");
-      const log = vi.spyOn(console, "error").mockImplementation(() => {});
+      expectCoreLog("error", ROOMS_CHANGED);
       if (failure === "channel") {
         batchPublishMock.mockResolvedValueOnce({
           results: [{ channel: "chat_control:user_a", error }],
@@ -748,7 +933,6 @@ describe("chat room invalidation reporting", () => {
             ? { roomId: "room", channel: "chat_control:user_a" }
             : { roomId: "room" },
       });
-      log.mockRestore();
     },
   );
 });

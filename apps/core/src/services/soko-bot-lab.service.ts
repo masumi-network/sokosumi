@@ -126,6 +126,7 @@ export async function simulateSokoBotTaskEvent(input: {
   let started: Awaited<ReturnType<typeof sokoBotControlPlane.startTurn>>;
   try {
     started = await sokoBotControlPlane.startTurn({
+      network: "mainnet",
       userId: input.userId,
       workspaceId: input.workspaceId,
       // `lab:` keeps it out of the owner's proactive allowance, which is for

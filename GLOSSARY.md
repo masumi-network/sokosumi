@@ -24,6 +24,7 @@ _Avoid_: Task, run (unless a UI label)
 
 **Task**:
 Work assigned to a Coworker. Not a Job.
+A Task in an Organization workspace belongs to the workspace, not to the person who made it, so a refund on it has no user and shows only in the Workspace's credit history.
 _Avoid_: Job, run (unless a UI label), treating a Task as an Agent hire
 
 **Coworker**:
@@ -99,16 +100,51 @@ The product at cmo.xyz: an AI agent that runs a business's marketing end to end 
 _Avoid_: Sokosumi marketing module, second Web app, CMO account
 
 **Cuso**:
-CMO's mascot, and for now the name of every CMO agent: a shared Soko Bot on the CMO profile that works in one Project of the business's organization, for every member of it. A Project has at most one, and he is found as that bot, with no CMO record beside it. The brand guide wants each person to name their own agent, so Cuso as the agent's name is temporary.
+CMO's mascot and the name of every CMO agent: a shared Soko Bot on the CMO profile that markets one Business from one Project of an organization, for every member of it. A Project has at most one, an organization may hold several, and he is found as that bot, with no CMO record beside it.
 _Avoid_: CMO bot, marketing assistant, the CMO (that is the product), CMO hire (what he knows and plans belongs to the Project)
 
+**CMO Project**:
+A Project with a live Cuso. Sokosumi shows it read-only and sends every change to CMO; after Start over it is an ordinary Project again.
+_Avoid_: Cuso Project, managed Project, locked Project
+
+**Business**:
+The company one Cuso markets, known by his website and named after its host. It belongs to his Project, not to the organization; one organization may market several.
+_Avoid_: Organization (when meaning this), brand, client
+
+**Cuso picker**:
+CMO's list of every Cuso a person can work with, across their organizations, with the way to hire another. CMO opens on it only when a person has several Cusos and none was opened last on that device.
+_Avoid_: Workspace switcher (that is Sokosumi's), Cuso switcher, Business picker
+
 **Hiring Cuso**:
-CMO's flow after identity onboarding, from the start form (website and main goal) until the person finishes it and CMO opens on the chat. It reuses what identity onboarding already learned instead of asking again.
+CMO's flow after identity onboarding, from the start form (website, main goal, and a new or an existing organization) until the person finishes it and CMO opens on the chat. Its last step is the checkout for a CMO plan. Every hire creates a new Project. It reuses what identity onboarding already learned instead of asking again.
 _Avoid_: Onboarding, CMO onboarding (both collide with Identity onboarding)
+
+**Tester credits**:
+The 10,000 credits a person whose verified email is on Core's `CMO_SUBSCRIPTION_SKIP_ALLOWLIST` gives a Cuso in place of a CMO subscription, again once they are used up; the credits each Hiring Cuso granted before CMO subscriptions are Tester credits now ([ADR 0068](docs/adr/0068-cmo-sells-its-plans-through-polar.md)). They are Project credits of his Project with their own credit bucket type, never expire, keep him working while unspent, end his hiring without a checkout, and are written off when he stops being live ([ADR 0067](docs/adr/0067-cuso-starter-credits-are-project-credits.md)).
+_Avoid_: Starter credits (the former name), trial credits (CMO has no trial), free credits (that is any admin grant), skip credits
+
+**Test copy**:
+A Cuso hired as the copy of another Cuso in the same organization, to test CMO end to end ([ADR 0073](docs/adr/0073-a-cmo-test-copy-links-its-sources-connected-accounts.md)). His Project carries the mark, his Social connections are links to the source's connected accounts, none of his posts ever publishes, and he is torn down within six hours.
+
+**CMO plan**:
+One of the three tiers CMO sells, monthly or yearly: a price and the credits it grants each month.
+_Avoid_: Subscription plan (that is Sokosumi's seat-based plan), tier, package
+
+**CMO subscription**:
+One Cuso's paid CMO plan, bought through Polar. Its monthly grant is Project credits of his Project that expire at the end of the month; without an active one Cuso is paused.
+_Avoid_: Subscription (alone, that is the organization's Stripe plan), CMO hire, membership
+
+**Project top-up**:
+A one-time purchase of Project credits for one subscribed Cuso's Project, bought through Polar. They expire 12 months after purchase.
+_Avoid_: Top-up (alone, that is a Stripe purchase into the Organization credit pool), credit pack, refill
+
+**Polar customer**:
+The Organization as Polar knows it. Every CMO subscription and Project top-up belongs to it, whoever in the Organization pays.
+_Avoid_: Customer (alone), payer
 
 **Marketing strategy**:
 A Project's marketing plan: one sentence (who, positioned as, how they find you, the offer), its funnel, channel mix and pace. Each rewrite is a new version; the Workspace's owners or admins approve one, and only that one is carried out. Its social entries are the Project's Social posts; its other pieces show on the Calendar under Marketing.
-_Avoid_: CMO hire, strategy history (older versions are versions), content calendar (that is the Calendar)
+_Avoid_: Plan (in anything a person or Cuso reads; that is a CMO plan), CMO hire, strategy history (older versions are versions), content calendar (that is the Calendar)
 
 **Brand Brain**:
 What a Project knows about the business it works for (summary, voice, audience, products, competitors, channels). Every bot in the Project reads it and any member of its Workspace edits it; Cuso drafts it while Hiring Cuso. Its look (logo, colours, fonts) is the Project's logo and DESIGN.md, not part of it.
@@ -140,6 +176,10 @@ _Avoid_: Schedule, scheduled task (for a single Task), once mode
 The day a Task should be done by: a calendar day with no time, set on the Task page in any status except Grant pending (Web only for now; the CLI and Apple apps do not show it). Past that day, by the reader's own time zone, an unfinished Task reads **Overdue**; a Completed or Canceled one never does. It does not start, remind or move the Task, and a duplicate does not copy it. Distinct from Run at, which is when the Task starts.
 _Avoid_: Deadline (in UI copy), due time
 
+**Archived Task**:
+A Task taken off the board with Archive. Its record stays; the Tasks page's Archived view lists the archived Tasks of the active workspace the reader can see, latest first, and Restore puts one back (same access as Archive). A Task that was Queued, Ready or Grant pending comes back as a Draft without its Run at, so restoring never starts work; Draft, Completed, Failed and Canceled keep their status. Notifications read at archive stay read.
+_Avoid_: Deleted task, trash
+
 **Task Schedule**:
 A repeating rule plus the blueprint of the Task it makes: each Run creates a new Task from that blueprint. Not a Task; it has no Task status, only Active, Paused, or Ended. Editing it changes future Runs only.
 _Avoid_: Recurring task, series task, template Task, automation
@@ -167,13 +207,17 @@ The person who asked a Soko Bot to act, recorded on its turns and Soko Bot sched
 _Avoid_: Context user, on-behalf-of user, initiator, owner
 
 **Task participant**:
-A person who follows a Task to hear about it. Distinct from Participant, which belongs to Threads.
-_Avoid_: Participant (when meaning a Task), follower, watcher
+A person on a Task's participant list: added by an @-mention or by joining the Task themselves. Each one hears by the bell when the Task completes, fails, is canceled, goes overdue or has its due date moved later. Distinct from Participant, which belongs to Threads, and from Task follower.
+_Avoid_: Participant (when meaning a Task), watcher
+
+**Task follower**:
+A person whose personal Soko Bot follows a Task for them. The bot tells them the same moments in its 1:1, and writes a summary when the Task completes; without a live bot they hear by the bell. Following needs a personal Soko Bot (a paused one is fine; while paused, the moments go to the bell), never adds them to the participant list, and leaving that list never stops it. UI copy says "Follow task with Soko Bot".
+_Avoid_: Subscribed participant, subscriber, interested
 
 ### Calendar
 
 **Calendar**:
-A destination of its own in the sidebar (`/calendar`) that shows everything with a date. Each feature is a filter on it, chosen with Show: Tasks (Runs and Run at), Social posts, Newsletter, Follow-ups and Marketing plan. It follows the Project scope. Social embeds it locked to Social posts.
+A destination of its own in the sidebar (`/calendar`) that shows everything with a date. Each feature is a filter on it, chosen with Show: Tasks (Runs and Run at), Social posts, Newsletter, Follow-ups, Marketing plan and Soko Bot (the runs of your own Soko Bot's schedules and of the Project and workspace bots you share, still to come and from the last week's history, never built-in rhythms or follow-ups; any of a bot's runs in the next 90 days can be moved, skipped or restored there, as Task Schedule Runs can; the cron stays as it is). It follows the Project scope. Social embeds it locked to Social posts.
 _Avoid_: Tasks calendar tab, content calendar (one calendar per feature)
 
 ### Social publishing
@@ -406,6 +450,18 @@ _Avoid_: Activity feed (when meaning the Notification Center), history (the full
 A project whose close has finished: its scheduled work is stopped, its history kept, and it cannot be reopened. Out of the Project switcher's list, and in the Projects list only under its Closed view; the Open view is the default. Opening one still makes it the Project scope, so its history stays readable, and the switcher then marks it Closed. A project that is closing, or whose close failed, is not yet Closed. Closed is the archive: there is no separate archived state.
 _Avoid_: Archived project, deleted project, inactive project
 
+**Tracked competitor**:
+A competitor a Project watches, up to five. Members add, change and remove them on the Project's Competitors page; in a CMO Project, Cuso's Brand Brain research fills the list and CMO changes it ([ADR-0072](docs/adr/0072-competitor-monitoring-is-a-project-feature.md)).
+_Avoid_: SEO competitor (a site that ranks for the Project's keywords), rival, watched company
+
+**Competitor check**:
+The weekly reading of a Project's Tracked competitors: each one's website and pricing page, news, ads and Instagram numbers. Off until a member turns it on; 3 credits per competitor a week. A CMO Project's runs while its Cuso is paid for.
+_Avoid_: Competitor scan, competitor audit, monitoring run
+
+**Competitor signal**:
+One thing a Competitor check found, with its source's title, publisher, address, date and own words. Written once and never edited; "This week" may only say what its signals say.
+_Avoid_: Finding, alert, competitor update
+
 **Pinned project**:
 The current user's personal pin of a project they can read. Not shared, and not capped. Product UI: Pin / Unpin; the API and database say star ([ADR-0036](docs/adr/0036-project-pins.md)). Activity never moves a Pinned project, and there is no reorder mode: the order is `starredAt` ascending, which here really is the time of pinning. Pinned from the Projects list row or the project header, never from the Project switcher, which is a shortcut rather than a place to curate. Closing a project keeps the pin but drops it out of the switcher for good. Distinct from a Pinned room and a Pinned message.
 _Avoid_: Starred project (API-only name), favorite, treating this as a Pinned room
@@ -418,6 +474,20 @@ _Avoid_: Archived project, muted project, unfollowed project, leaving a project 
 A project this reader opened, newest first, tracked per device rather than on the server. Follows the Pinned projects in the Project switcher's list, ahead of the rest in activity order. Distinct from the activity order the projects list uses: `lastActivityAt` is derived from task, job and project events, so opening a project does not move it and the two orders disagree on purpose.
 _Avoid_: Recent project (says nothing about whose), active project, last activity
 
+### Networks
+
+**Network**:
+Mainnet or Preprod: the side of Sokosumi a person is working on. Their account, Organizations, Workspaces, subscriptions and plans are the same across Sokosumi (fiat billing is Mainnet-only); every Agent, Job, credit and on-chain or x402 payment belongs to exactly one Network.
+_Avoid_: Environment (that is production, preview or local), deployment, testnet, test mode
+
+**Preprod credits**:
+Admin-granted credits for testing on Preprod. Spent only on Preprod and never counted with Mainnet credits; not bought through Stripe or Polar.
+_Avoid_: Test credits, sandbox credits, Tester credits (a CMO term)
+
+**Network scope**:
+The Network and shared data available to work on one Network.
+_Avoid_: Network unit of work, Network context, current Network
+
 ### Billing
 
 **Seat**:
@@ -427,6 +497,10 @@ _Avoid_: License, slot (unless a UI label), workstation, treating a Seat as a pe
 **Organization credit pool**:
 Credits owned by an Organization. Free period grant is the free monthly amount (250), shared by every member. Paid self-serve period grant is purchased seats × credits per seat, spent by assigned Seats. Enterprise keeps its own shared pool. OTC/admin grants sit in the same pool. Distinct from personal credits.
 _Avoid_: Org balance (ambiguous with Stripe), member credits, seat credits (that reads as a private per-member grant), scaling the free 250 by member count
+
+**Project credits**:
+Organization credits only a charge for one Project may spend, drawn before the Organization credit pool. Seats still gate them. Left out of the organization's balance. They come from a CMO subscription's monthly grant, a Project top-up, or Tester credits.
+_Avoid_: Project balance (it also includes the pool), project budget, project wallet
 
 **Personal credits**:
 Credits owned by a User with no Organization. Spent only in a personal workspace.
@@ -447,7 +521,7 @@ An optional short description of what a Channel is for. Distinct from the Channe
 _Avoid_: Description, purpose, bio, treating a Direct as having a topic
 
 **Sidebar row**:
-Any one-line item in the app sidebar: Soko Bots, a nav destination, a section heading (a nav group's, Chats, or a chat section's), Catch up, a room row, an archived row. 28px with a pointer, 44px on the phone sheet. Its leading mark sits in one 24px slot centred 28px from the sidebar's left edge, and its label starts on one column at 48px; the denser row moved neither, because a 24px slot still fits a 28px row. An icon in the slot is 14px with a pointer and 16px on the phone sheet, so a 14px glyph leaves 5px of the slot on each side and the label 13px clear of it. A section heading is the one row with no leading mark: its title starts at the slot's left edge, and its chevron follows the title, hidden at rest and kept, pointing right, while the section is closed. The slot's left edge is what is fixed, not its width: a group Direct's stack of up to three faces grows it to the right, so that row's first face still sits on the axis and only its name starts later than the column. A Channel row's mark is its kind glyph; every face in the sidebar is 20px, the Soko Bot row's included, because a filled circle that fills the 24px slot edge to edge outweighs the 14px hairline glyph beside it. A stack pays 2px of leading padding a lone face does not, so its first face lands on the same line. Height, slot and icon size belong to the row primitive (`SidebarMenuButton`, `SidebarRowSlot`), not to each list, so a new kind of row cannot drift from the rule. Not a Sidebar row: the 64px header with its Workspace switcher, Search and New task buttons (controls in the header, not nav rows), the project title under the Soko Bot row (the project scope's name, semibold, shortened with "…", with switch arrows, not a chevron, so it does not read as a section's fold; it opens the project menu; it titles Work, Records and Marketing, which hang from a hairline down their leading side 16px in, under its first letter, so their rows keep the slot and the label column but sit 17px further in than the Chats block, which is outside it; its name starts at 16px like a section heading's title, with no mark and no slot), the account chip (footer chrome pinned to the bottom edge, 48px, its face still on the 28px axis), and six items that may take more than one line because a 28px row cannot hold what they say — the Soko Bot row while it shows a bot's name and status line, a guest room's host organisation line, an Elsewhere row's workspace line, a pending External invitation's card with Accept and Decline, a section's empty text, and a room's inset unread Thread rows ([ADR-0037](docs/adr/0037-thread-unread-leaves-room-unread.md)). The first five still use the slot and the label column. A row that takes more than one line keeps its own height, never less than a row's, and its hover covers every line. The inset Thread rows sit under their room's row rather than in it, present only while a Thread is unread and never more than three and an overflow row.
+Any one-line item in the app sidebar: Soko Bots, a nav destination, a section heading (a nav group's, Chats, or a chat section's), Catch up, a room row, an archived row. 28px with a pointer, 44px on the phone sheet. Its leading mark sits in one 24px slot centred 28px from the sidebar's left edge, and its label starts on one column at 48px; the denser row moved neither, because a 24px slot still fits a 28px row. An icon in the slot is 14px with a pointer and 16px on the phone sheet, so a 14px glyph leaves 5px of the slot on each side and the label 13px clear of it. A section heading is the one row with no leading mark: its title starts at the slot's left edge, and its chevron follows the title, hidden at rest and kept, pointing right, while the section is closed. The slot's left edge is what is fixed, not its width: a group Direct's stack of up to three faces grows it to the right, so that row's first face still sits on the axis and only its name starts later than the column. A Channel row's mark is its kind glyph; every face in the sidebar is 20px, the Soko Bot row's included, because a filled circle that fills the 24px slot edge to edge outweighs the 14px hairline glyph beside it. A stack pays 2px of leading padding a lone face does not, so its first face lands on the same line. Height, slot and icon size belong to the row primitive (`SidebarMenuButton`, `SidebarRowSlot`), not to each list, so a new kind of row cannot drift from the rule. Not a Sidebar row: the 64px header with its Workspace switcher, Search and New task buttons (controls in the header, not nav rows), the project title under the Soko Bot row (the project scope's name, semibold, shortened with "…", with switch arrows, not a chevron, so it does not read as a section's fold; it opens the project menu; it titles Work, Records and Marketing, which hang from a hairline down their leading side 16px in, under its first letter, so their rows keep the slot and the label column but sit 17px further in than the Chats block, which is outside it; its name starts at 16px like a section heading's title, with no mark and no slot), the account chip (footer chrome pinned to the bottom edge, 48px, its face still on the 28px axis), and six items that may take more than one line because a 28px row cannot hold what they say — the Soko Bot row while it shows a bot's name and status line (or, where Direct messages lists your Direct with that bot, that Direct in its place: the bot's status line under the name and the team's Soko Bots as a link at its end, so the bot is listed once), a guest room's host organisation line, an Elsewhere row's workspace line, a pending External invitation's card with Accept and Decline, a section's empty text, and a room's inset unread Thread rows ([ADR-0037](docs/adr/0037-thread-unread-leaves-room-unread.md)). The first five still use the slot and the label column. A row that takes more than one line keeps its own height, never less than a row's, and its hover covers every line. The inset Thread rows sit under their room's row rather than in it, present only while a Thread is unread and never more than three and an overflow row.
 _Avoid_: A taller featured row, a card in the row list, a per-list leading box, a mark that grows outward from its centre, a Channel avatar or a colour per Channel (Channels have no image, and five hues repeat across a dozen Channels so the repeats read as meaning)
 
 **Chats** (sidebar):
@@ -557,6 +631,10 @@ _Avoid_: Announcement (a use of this), pinned room, thread pin
 **Saved message**:
 A room message one reader saved for later, on their private Saved list (Catch up's Saved tab). Any message they can read, in a Channel, Direct or Thread. Nobody else sees it. The list reads each message live, so a deleted message or a room they left drops out. Distinct from a Pinned message, which is shared, and from Send to yourself, which copies the message.
 _Avoid_: Bookmark, starred message
+
+**Decisions list**:
+Catch up's Decisions tab: every message Jev read as a decision made (chat signals, readers' corrections applied) in the rooms the reader's sidebar lists, newest first. Read or unread, muted rooms and Thread replies included, because muting silences alerts, not access. A deleted message or a room they left drops out. Distinct from a room's decision log (one room, in its header) and from the Catch up overview, which covers unread decisions only. A detected decision, not a formal approval.
+_Avoid_: Decision register, approvals
 
 ### Chat reactions
 
@@ -738,3 +816,21 @@ _Avoid_: Production build, GA, latest (the newest build of any kind)
 **Beta build**:
 The newest build of the Mac app from main, signed and notarized for direct download but never offered as an update. Testers install it by hand and leave it when a newer Stable release reaches them.
 _Avoid_: Prerelease (the GitHub mechanism, not the product term), nightly, Alpha build (the TestFlight track was removed on 2026-10-09)
+
+### SEO
+
+**Audit**:
+VERIFIED: A named, Workspace-owned collection of related pages, checks, evidence, statistics and action Tasks. It can be created without a Sokosumi Project. An optional native Project link supplies work context. Evidence: `packages/database/prisma/seo.prisma` (`SeoAudit`) and `apps/core/src/services/seo-audit.service.ts` (`createSeoAudit`).
+_Avoid_: SEO project, personal assistant, bot profile
+
+**Page selection**:
+VERIFIED: A saved subset of an Audit's pages for repeated checks and monitoring. Each execution freezes the selected page IDs and version. Evidence: `ProjectSeoScope` and `ProjectSeoAnalysis` in `packages/database/prisma/seo.prisma`.
+_Avoid_: Project, Audit (when referring only to a saved subset)
+
+**Check**:
+VERIFIED: One SEO analysis execution over selected pages. Full and light audits are check kinds; their output is a Report. Evidence: `seoAnalysisKindSchema` in `apps/core/src/schemas/project-seo.schema.ts`.
+_Avoid_: Audit (when referring to the persistent collection)
+
+**Report**:
+VERIFIED: Captured evidence from a completed check, imported with its source and observation time. Evidence: `apps/core/src/services/project-seo-import.service.ts`.
+_Avoid_: Project, Audit (when referring to the evidence file alone)

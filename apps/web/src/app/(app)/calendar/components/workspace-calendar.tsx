@@ -8,11 +8,8 @@ import "@fullcalendar/react/skeleton.css";
 import "@fullcalendar/react/themes/classic/theme.css";
 import "@fullcalendar/react/themes/classic/palette.css";
 import {
-  type ProjectSocialProvider as ProjectSocialProviderValue,
   type SocialPostCalendarItem,
-  SocialPostStatus,
   type SocialPostStatus as SocialPostStatusValue,
-  TaskStatus,
   type TaskStatus as TaskStatusValue,
   type WorkspaceCalendarEntry,
   type WorkspaceCalendarItem,
@@ -29,14 +26,16 @@ import {
   startOfWeek,
 } from "date-fns";
 import {
+  Bot,
   Building2,
   ChevronLeft,
   ChevronRight,
   CircleDashed,
   Clock3,
   Ellipsis,
+  Plus,
   Repeat,
-  Sparkles,
+  User,
 } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -46,17 +45,10 @@ import {
   useLocale,
   useTranslations,
 } from "next-intl";
-import {
-  parseAsArrayOf,
-  parseAsString,
-  parseAsStringEnum,
-  parseAsStringLiteral,
-  useQueryStates,
-} from "nuqs";
+import { useQueryStates } from "nuqs";
 import {
   type PointerEvent,
   type ReactNode,
-  useEffect,
   useId,
   useRef,
   useState,
@@ -64,8 +56,15 @@ import {
 import { toast } from "sonner";
 import { Temporal } from "temporal-polyfill";
 import {
+  CALENDAR_STATUSES,
+  CALENDAR_VIEWS,
+  type CalendarView,
+  calendarParsers,
+  SOCIAL_CALENDAR_VIEWS,
+  SOCIAL_POST_STATUSES,
+} from "@/app/calendar/calendar-parsers";
+import {
   availableCalendarTypes,
-  CALENDAR_TYPES,
   type CalendarType,
   calendarTypesQuery,
   isSocialOnly,
@@ -75,20 +74,15 @@ import { ListMobileCreateFab } from "@/app/components/list-mobile-create-fab";
 import { useReportMovedSocialPostQuotes } from "@/app/projects/components/social-posts/social-post-quote";
 import { AssigneeAvatar } from "@/app/tasks/components/assignee-avatar";
 import { useCreateTaskModal } from "@/app/tasks/components/create-task-modal";
+import { storeTasksReturnPath } from "@/app/tasks/components/task-navigation";
 import { TaskStatusBadge } from "@/app/tasks/components/task-status-badge";
 import type { TaskAssigneeView } from "@/app/tasks/types/task-board";
 import {
   TASK_SCHEDULES_PATH,
   taskSchedulePath,
 } from "@/app/tasks/utils/task-schedule-view";
-import {
-  FilterDropdownMenu,
-  type FilterDropdownMenuSection,
-} from "@/components/common/filter-dropdown-menu";
-import {
-  SOCIAL_POST_PROVIDERS,
-  socialPlatformFilterSection,
-} from "@/components/social-platform-filter";
+import { type FilterDropdownMenuSection } from "@/components/common/filter-dropdown-menu";
+import { socialPlatformFilterSection } from "@/components/social-platform-filter";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -98,9 +92,14 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { UserProfileAvatar } from "@/components/user/user-profile-avatar";
-import { useLoadWhenVisible } from "@/hooks/use-load-when-visible";
-import { useIsMobile } from "@/hooks/use-mobile";
-import { useMountEffect } from "@/hooks/use-mount-effect";
+import { useCalendarMobileAgendaDefault } from "@/hooks/effects/use-calendar-mobile-agenda-default";
+import { useEventListener } from "@/hooks/effects/use-event-listener";
+import { useLoadWhenVisible } from "@/hooks/effects/use-load-when-visible";
+import { useIsMobile } from "@/hooks/effects/use-mobile";
+import { useResizeObserver } from "@/hooks/effects/use-resize-observer";
+import { useUrlTimezone } from "@/hooks/effects/use-url-timezone";
+import { useWorkspaceCalendarGridPageDrain } from "@/hooks/effects/use-workspace-calendar-grid-page-drain";
+import { useWorkspaceCalendarRenderEpoch } from "@/hooks/effects/use-workspace-calendar-render-epoch";
 import { CalendarRealtimeBridge } from "@/lib/ably/calendar-realtime-bridge";
 import { coreClient } from "@/lib/clients/core.browser.client";
 import {
@@ -112,8 +111,13 @@ import {
 import { utcToDateTimeLocalInTimezone } from "@/lib/schedules/zoned-datetime";
 import { cn } from "@/lib/utils";
 import { schedulableRunAtLocalIso } from "@/lib/utils/task-schedule";
-import { CalendarShowFilter } from "./calendar-show-filter";
 import {
+  type CalendarFilterSurface,
+  CalendarFilters,
+} from "./calendar-filters";
+import {
+  type BotRunHandlers,
+  type ChangeableBotRun,
   calendarCardClassName,
   FeatureCalendarEvent,
   featureEntryPlacement,
@@ -122,6 +126,7 @@ import {
   type ChangeableRun,
   changeRun,
   isChangeableRun,
+  isMovedRun,
   isTaskEntry,
   useReportRunChangeFailure,
 } from "./run-change";
@@ -140,16 +145,8 @@ import {
 import { SocialPostMoveDialog } from "./social-post-move-dialog";
 import { SocialStatusSummary } from "./social-status-summary";
 import { SourceMarker } from "./source-marker";
-
-const CALENDAR_VIEWS = ["month", "week", "agenda"] as const;
-type CalendarView = (typeof CALENDAR_VIEWS)[number];
-// Social lists its drafts and failures in tabs of its own, and the month grid
-// already shows what is coming up, so its calendar has no agenda list.
-const SOCIAL_CALENDAR_VIEWS = ["month", "week"] as const;
-const CALENDAR_STATUSES = Object.values(TaskStatus);
-const SOCIAL_POST_STATUSES = Object.values(SocialPostStatus).filter(
-  (status) => status !== SocialPostStatus.DRAFT,
-);
+import { useBotRunChanges } from "./use-bot-run-changes";
+import { useRunChanges } from "./use-run-changes";
 
 function isCalendarStatus(value: string | null): value is TaskStatusValue {
   return value !== null && CALENDAR_STATUSES.some((status) => status === value);
@@ -203,6 +200,7 @@ function findCalendarPeople(
 }
 
 interface WorkspaceCalendarProps {
+  searchField?: ReactNode;
   /**
    * A fixed set of features, as when another page embeds the Calendar: the
    * Show filter is left out rather than offered and then ignored.
@@ -224,29 +222,11 @@ interface WorkspaceCalendarProps {
     from: Date;
     to: Date;
   };
+  renderedTimezone?: string;
   coworkers?: CalendarCoworker[];
   lockedProjectId?: string;
   workspaceId?: string | null;
 }
-
-const calendarParsers = {
-  assigneeId: parseAsString,
-  assigneeUserId: parseAsString,
-  date: parseAsString,
-  projectId: parseAsString,
-  scope: parseAsStringLiteral(["owned", "workspace"]).withDefault("workspace"),
-  types: parseAsArrayOf(parseAsStringLiteral(CALENDAR_TYPES)),
-  status: parseAsStringEnum<TaskStatusValue>(CALENDAR_STATUSES),
-  postStatus:
-    parseAsStringEnum<Exclude<SocialPostStatusValue, "DRAFT">>(
-      SOCIAL_POST_STATUSES,
-    ),
-  provider: parseAsStringEnum<ProjectSocialProviderValue>(
-    SOCIAL_POST_PROVIDERS,
-  ),
-  timezone: parseAsString,
-  view: parseAsStringLiteral(CALENDAR_VIEWS),
-};
 
 function parseCalendarDate(value: string, fallback: string): Date {
   try {
@@ -347,15 +327,7 @@ function isDraggableCalendarEntry(item: WorkspaceCalendarEntry) {
   return isChangeableRun(item) || isChangeableSocialPost(item);
 }
 
-/** A moved Run is planned at a time other than the rule's. */
-function isMovedRun(item: WorkspaceCalendarItem): boolean {
-  return (
-    item.originalScheduledAt !== null &&
-    item.originalScheduledAt.getTime() !== item.scheduledAt.getTime()
-  );
-}
-
-interface RunHandlers {
+interface RunHandlers extends BotRunHandlers {
   onMoveRun: (item: ChangeableRun) => void;
   onRestoreRun: (item: ChangeableRun) => void;
   onSkipRun: (item: ChangeableRun) => void;
@@ -572,6 +544,7 @@ function CalendarView({
   canCreate,
   coworkers,
   date,
+  emptyState,
   items,
   onDateClick,
   runHandlers,
@@ -585,6 +558,8 @@ function CalendarView({
   canCreate: boolean;
   coworkers: CalendarCoworker[];
   date: Date;
+  /** What an empty period says: nothing yet, or nothing matching. */
+  emptyState: ReactNode;
   items: WorkspaceCalendarEntry[];
   onDateClick: (date: Date) => void;
   runHandlers: RunHandlers;
@@ -597,34 +572,36 @@ function CalendarView({
   timeZone: string;
   view: CalendarView;
 }) {
-  const router = useRouter();
   const isMobile = useIsMobile();
-  const calendarRef = useRef<HTMLDivElement>(null);
+  const [calendarElement, setCalendarElement] = useState<HTMLDivElement | null>(
+    null,
+  );
   const [fillHeight, setFillHeight] = useState<number | null>(null);
   const socialChips = socialPostVariant !== "compact";
   // Social's week is one row of days; let it reach the bottom of the screen
   // rather than stop under the last chip.
   const fillSpace = socialChips && view === "week" && !isMobile;
-  useEffect(() => {
-    if (!fillSpace || !calendarRef.current) return;
-    const element = calendarRef.current;
-    const measure = () => {
-      setFillHeight(
-        Math.max(
-          320,
-          window.innerHeight - element.getBoundingClientRect().top - 24,
-        ),
-      );
-    };
-    measure();
-    const observer = new ResizeObserver(measure);
-    observer.observe(element.parentElement ?? element);
-    window.addEventListener("resize", measure);
-    return () => {
-      observer.disconnect();
-      window.removeEventListener("resize", measure);
-    };
-  }, [fillSpace]);
+  const measureFillHeight = () => {
+    if (!calendarElement) return;
+    setFillHeight(
+      Math.max(
+        320,
+        window.innerHeight - calendarElement.getBoundingClientRect().top - 24,
+      ),
+    );
+  };
+  useResizeObserver(
+    fillSpace && calendarElement
+      ? (calendarElement.parentElement ?? calendarElement)
+      : null,
+    measureFillHeight,
+    { immediate: true },
+  );
+  useEventListener(
+    fillSpace && calendarElement ? "window" : null,
+    "resize",
+    measureFillHeight,
+  );
   const formatDate = useFormatter().dateTime;
   const t = useTranslations("App.Calendar");
   const reportRunChangeFailure = useReportRunChangeFailure();
@@ -691,7 +668,9 @@ function CalendarView({
           reportRunChangeFailure(result.error.kind);
           return;
         }
-        router.refresh();
+        // No router.refresh() after a write here: each action revalidates,
+        // so its response already carries this page. A refresh on top holds
+        // that render back until a second full page render ends.
       } catch {
         clearPendingMove(item.id);
         info.revert();
@@ -730,7 +709,6 @@ function CalendarView({
         return;
       }
       reportMovedQuotes(result.value);
-      router.refresh();
     } catch {
       clearPendingMove(item.id);
       revert?.();
@@ -788,11 +766,14 @@ function CalendarView({
         className="bg-card-background flex flex-col gap-4 rounded-xl p-3"
         data-testid="calendar-agenda"
       >
-        <h2 className="text-lg font-semibold">{t("agenda.upcoming")}</h2>
-        {items.length === 0 ? (
-          <p className="bg-background text-muted-foreground rounded-lg border border-border p-8 text-center text-sm">
-            {t(socialOnly ? "empty.socialOnly" : "empty.title")}
-          </p>
+        {/* Panel section label, inset to match Files' day labels (24px from the panel edge). */}
+        <h2 className="text-muted-foreground px-3 text-xs font-medium">
+          {t("agenda.upcoming")}
+        </h2>
+        {items.length === 0 && emptyState ? (
+          <div className="bg-background text-muted-foreground rounded-lg border border-border p-8 text-center text-sm">
+            {emptyState}
+          </div>
         ) : null}
         {Array.from(days, ([day, dayItems]) => (
           <section
@@ -839,6 +820,7 @@ function CalendarView({
                   ) : (
                     <FeatureCalendarEvent
                       item={item}
+                      {...runHandlers}
                       source={sources.find(
                         ({ sourceId }) => sourceId === item.sourceId,
                       )}
@@ -860,7 +842,7 @@ function CalendarView({
     <>
       <div
         className="app-scrollbar workspace-calendar-theme overflow-x-auto rounded-xl bg-card-background"
-        ref={calendarRef}
+        ref={setCalendarElement}
         data-can-create={canCreate ? "true" : undefined}
         data-view={view}
         data-testid={`calendar-${view}`}
@@ -894,6 +876,9 @@ function CalendarView({
             durationEditable: false,
           }))}
           timeZone={timeZone}
+          // Every entry is an instant. FullCalendar's default hour ran a run
+          // after 11 PM into the next day's cell.
+          defaultTimedEventDuration={0}
           headerToolbar={false}
           height={fillSpace && fillHeight ? fillHeight : "auto"}
           // Timed events default to "list-item" (dot + time + title); the card
@@ -988,6 +973,7 @@ function CalendarView({
               return (
                 <FeatureCalendarEvent
                   item={item}
+                  {...runHandlers}
                   source={sources.find(
                     ({ sourceId }) => sourceId === item.sourceId,
                   )}
@@ -1022,6 +1008,25 @@ function CalendarView({
 }
 
 export function WorkspaceCalendar({
+  calendarKey,
+  ...props
+}: WorkspaceCalendarProps & { calendarKey?: string }) {
+  // Choosing features reloads the data scope. Keep its open controls across that remount.
+  const [surface, setSurface] = useState<CalendarFilterSurface>(null);
+  return (
+    <WorkspaceCalendarView
+      key={calendarKey}
+      {...props}
+      surface={surface}
+      setSurface={setSurface}
+    />
+  );
+}
+
+function WorkspaceCalendarView({
+  surface,
+  setSurface,
+  searchField,
   activeOrganizationId = null,
   currentUserId = null,
   initialDate,
@@ -1030,12 +1035,16 @@ export function WorkspaceCalendar({
   sources = [],
   pagination = null,
   range,
+  renderedTimezone,
   coworkers = [],
   lockedProjectId,
   workspaceId = null,
   types,
   newsletterEnabled = false,
-}: WorkspaceCalendarProps) {
+}: WorkspaceCalendarProps & {
+  surface: CalendarFilterSurface;
+  setSurface: (next: CalendarFilterSurface) => void;
+}) {
   const t = useTranslations("App.Calendar");
   const locale = useLocale();
   const tFilters = useTranslations("App.Tasks.Filters");
@@ -1056,6 +1065,7 @@ export function WorkspaceCalendar({
         }
       : queryState;
   const [loadedItems, setLoadedItems] = useState(items);
+  const [shownItems, changeShownRun] = useRunChanges(loadedItems);
   const [nextCursor, setNextCursor] = useState(pagination?.nextCursor ?? null);
   const [loadMoreError, setLoadMoreError] = useState(false);
   const [isLoadingRuns, setIsLoadingRuns] = useState(false);
@@ -1067,7 +1077,10 @@ export function WorkspaceCalendar({
     items: WorkspaceCalendarEntry[];
   } | null>(null);
   const [movingRun, setMovingRun] = useState<ChangeableRun | null>(null);
-  const [calendarRenderEpoch, setCalendarRenderEpoch] = useState(0);
+  const [movingBotRun, setMovingBotRun] = useState<ChangeableBotRun | null>(
+    null,
+  );
+  const { moveBotRun, restoreBotRun, skipBotRun } = useBotRunChanges();
   const calendarAccessGeneration = useRef(0);
   const hasActivatedRef = useRef(false);
 
@@ -1092,28 +1105,7 @@ export function WorkspaceCalendar({
     setLoadMoreError(false);
   }
 
-  useMountEffect(() => {
-    // Defer past React StrictMode's synchronous setup -> cleanup -> setup
-    // dev-mode cycle: only the microtask from the setup that survives (isn't
-    // cancelled by an immediate synthetic cleanup) marks activation or
-    // recreates the Calendar views once for a real reactivation.
-    let cancelled = false;
-
-    queueMicrotask(() => {
-      if (cancelled) {
-        return;
-      }
-      if (hasActivatedRef.current) {
-        setCalendarRenderEpoch((epoch) => epoch + 1);
-        return;
-      }
-      hasActivatedRef.current = true;
-    });
-
-    return () => {
-      cancelled = true;
-    };
-  });
+  const calendarRenderEpoch = useWorkspaceCalendarRenderEpoch(hasActivatedRef);
 
   const requestedDate = parseCalendarDate(
     state.date ?? initialDate,
@@ -1184,17 +1176,15 @@ export function WorkspaceCalendar({
         (!lockedProjectId || source.sourceId === `project:${lockedProjectId}`),
     );
 
-  useMountEffect(() => {
-    if (!isValidTimezone(state.timezone)) {
-      void setState({ timezone: timeZone }, { shallow: false });
-    }
-  });
-
-  useEffect(() => {
-    if (isMobile && state.view === null && !socialOnly) {
-      void setState({ view: "agenda" }, { shallow: false });
-    }
-  }, [isMobile, state.view, setState, socialOnly]);
+  const filtersActive =
+    state.scope === "owned" ||
+    (!socialOnly &&
+      (state.assigneeId !== null ||
+        state.assigneeUserId !== null ||
+        state.status !== null)) ||
+    (socialOnly && (state.postStatus !== null || state.provider !== null));
+  useUrlTimezone(state.timezone, timeZone, renderedTimezone, setState);
+  useCalendarMobileAgendaDefault(isMobile, socialOnly);
 
   function isVisible(item: WorkspaceCalendarEntry, anyPostStatus = false) {
     // Only Social posts survive a Social-only Show / embed lock. Grid views
@@ -1203,6 +1193,7 @@ export function WorkspaceCalendar({
     if (socialOnly && item.kind !== "socialPost") return false;
     if (item.kind === "socialPost")
       return (
+        (state.showCanceled || item.status !== "CANCELED") &&
         (view !== "agenda" ||
           (["SCHEDULED", "PUBLISHING"].includes(item.status) &&
             getCalendarItemDateKey(item.scheduledAt, timeZone) >=
@@ -1238,7 +1229,7 @@ export function WorkspaceCalendar({
     );
   }
 
-  const visibleItems = loadedItems
+  const visibleItems = shownItems
     .filter((item) => isVisible(item))
     .sort(
       (left, right) => left.scheduledAt.getTime() - right.scheduledAt.getTime(),
@@ -1248,12 +1239,21 @@ export function WorkspaceCalendar({
   // but status itself, so pressing one does not hide the others.
   const inShownPeriod = (item: WorkspaceCalendarEntry) =>
     isInPeriod(getCalendarItemDateKey(item.scheduledAt, timeZone), date, view);
+  // Later pages may still hold this period, so never call it empty then.
+  // Grids drain them on their own; the agenda loads one when asked.
+  const morePages = nextCursor !== null && !loadMoreError;
+  const periodEmpty =
+    view === "agenda"
+      ? visibleItems.length === 0
+      : !visibleItems.some(inShownPeriod);
+  const loadingPeriod =
+    periodEmpty && morePages && (view !== "agenda" || isLoadingRuns);
   const statusCounts = new Map<
     Exclude<SocialPostStatusValue, "DRAFT">,
     number
   >();
   if (socialOnly) {
-    for (const item of loadedItems) {
+    for (const item of shownItems) {
       if (
         item.kind === "socialPost" &&
         isSocialPostStatus(item.status) &&
@@ -1337,29 +1337,20 @@ export function WorkspaceCalendar({
     openCreateDialog(`${getCalendarDayKey(date)}T12:00`);
   }
 
-  const reportRunChangeFailure = useReportRunChangeFailure();
-
-  async function handleRunChange(
-    item: ChangeableRun,
-    change: { action: "skip" | "restore" },
-  ) {
-    try {
-      const result = await changeRun(item, change);
-      if (!result.ok) {
-        reportRunChangeFailure(result.error.kind);
-        return;
-      }
-      router.refresh();
-    } catch {
-      reportRunChangeFailure("failed");
-    }
-  }
-
   const runHandlers: RunHandlers = {
     onMoveRun: setMovingRun,
-    onRestoreRun: (item) => void handleRunChange(item, { action: "restore" }),
-    onSkipRun: (item) => void handleRunChange(item, { action: "skip" }),
-    onOpen: (path) => router.push(path),
+    onRestoreRun: (item) => changeShownRun(item, { action: "restore" }),
+    onSkipRun: (item) => changeShownRun(item, { action: "skip" }),
+    onMoveBotRun: setMovingBotRun,
+    onSkipBotRun: (item) => void skipBotRun(item),
+    onRestoreBotRun: restoreBotRun,
+    onOpen: (path) => {
+      // A task opened here offers Back to this view, period and filters.
+      if (path.startsWith("/tasks/")) {
+        storeTasksReturnPath(path);
+      }
+      router.push(path);
+    },
   };
 
   async function loadNextPage() {
@@ -1415,6 +1406,7 @@ export function WorkspaceCalendar({
     setNextCursor(null);
     setLoadMoreError(false);
     setMovingRun(null);
+    setMovingBotRun(null);
   }
 
   function handleCalendarInvalidated() {
@@ -1425,23 +1417,17 @@ export function WorkspaceCalendar({
     handleCalendarInvalidated();
     setLoadMoreError(false);
     setMovingRun(null);
+    setMovingBotRun(null);
   }
 
-  // Month/week grids must show every event: a day holding three of its five
-  // events looks complete. Drain the remaining pages as soon as one appears.
-  useEffect(() => {
-    const requested = requestedPageRef.current;
-    if (
-      view === "agenda" ||
-      !nextCursor ||
-      loadMoreError ||
-      (requested?.cursor === nextCursor && requested.items === items)
-    ) {
-      return;
-    }
-    requestedPageRef.current = { cursor: nextCursor, items };
-    void loadNextPage();
-  }, [view, items, nextCursor, loadMoreError, loadNextPage]);
+  useWorkspaceCalendarGridPageDrain({
+    view,
+    items,
+    nextCursor,
+    loadMoreError,
+    loadNextPage,
+    requestedPageRef,
+  });
 
   useLoadWhenVisible(agendaBoundaryRef, {
     armed:
@@ -1458,7 +1444,7 @@ export function WorkspaceCalendar({
       {
         id: "coworker",
         label: tFilters("coworkerLabel"),
-        icon: Sparkles,
+        icon: Bot,
         value: state.assigneeId,
         allLabel: tFilters("all"),
         options: coworkers
@@ -1478,7 +1464,7 @@ export function WorkspaceCalendar({
       {
         id: "human",
         label: tFilters("humanLabel"),
-        icon: Sparkles,
+        icon: User,
         value: state.assigneeUserId,
         allLabel: tFilters("all"),
         options: coworkers
@@ -1590,6 +1576,100 @@ export function WorkspaceCalendar({
     },
   ];
 
+  // What hides the period, named so one press can bring it back. The week,
+  // view and time zone stay: they say where to look, not what to hide.
+  const filterChips = filterSections.flatMap((section) =>
+    section.id === "timezone" ||
+    section.value === null ||
+    (section.id === "scope" && section.value !== "owned")
+      ? []
+      : [
+          {
+            id: section.id,
+            label: section.label,
+            value:
+              section.options.find((option) => option.value === section.value)
+                ?.label ?? section.value,
+          },
+        ],
+  );
+  if (!types && shownTypes.length < availableTypes.length) {
+    filterChips.push({
+      id: "types",
+      label: t("show.label"),
+      value: shownTypes.map((type) => t(`show.${type}`)).join(", "),
+    });
+  }
+  function clearFilters() {
+    void setState(
+      {
+        scope: null,
+        assigneeId: null,
+        assigneeUserId: null,
+        status: null,
+        ...(types ? {} : { types: null }),
+      },
+      { shallow: false },
+    );
+  }
+
+  // A filter, or a feature hidden under Show, can empty a busy period; an
+  // empty one otherwise is a new workspace, so say what lands here and how.
+  const emptyState = socialOnly ? (
+    t("empty.socialOnly")
+  ) : filtersActive || shownTypes.length < availableTypes.length ? (
+    <>
+      <span className="block">{t("empty.filtered")}</span>
+      {filterChips.length > 0 ? (
+        <>
+          <ul
+            aria-label={tFilters("activeFilters")}
+            className="mt-3 flex flex-wrap justify-center gap-2"
+          >
+            {filterChips.map((chip) => (
+              <li
+                key={chip.id}
+                className="text-foreground inline-flex min-h-8 items-center gap-1.5 rounded-full border px-3"
+              >
+                <span className="text-muted-foreground">{chip.label}</span>
+                {chip.value}
+              </li>
+            ))}
+          </ul>
+          <Button className="mt-4" variant="outline" onClick={clearFilters}>
+            {tFilters("clear")}
+          </Button>
+        </>
+      ) : null}
+    </>
+  ) : (
+    <>
+      <span className="text-foreground block font-medium">
+        {t("empty.title", { view })}
+      </span>
+      <span className="mt-1 block">{t("empty.hint")}</span>
+      {canCreate ? (
+        <span className="block">
+          {isMobile
+            ? // Phones have only the + button; name it as drawn.
+              t.rich("empty.createHintMobile", {
+                plus: (chunks) => (
+                  <span className="bg-primary text-primary-foreground mx-0.5 inline-flex size-5 items-center justify-center rounded-full align-middle font-medium">
+                    {chunks}
+                  </span>
+                ),
+              })
+            : t("empty.createHint", { view })}
+        </span>
+      ) : null}
+    </>
+  );
+  const emptyOrLoading = loadingPeriod
+    ? t("agenda.loading")
+    : morePages
+      ? null
+      : emptyState;
+
   return (
     <div className="flex w-full flex-col gap-5 pb-6">
       {currentUserId && workspaceId ? (
@@ -1601,7 +1681,7 @@ export function WorkspaceCalendar({
           onInvalidated={handleCalendarInvalidated}
         />
       ) : null}
-      <div className="flex flex-wrap items-center gap-x-4 gap-y-3">
+      <div className="@container/page-toolbar flex flex-wrap items-center gap-x-4 gap-y-3">
         {view === "month" || view === "week" ? (
           <div
             className={cn(
@@ -1668,44 +1748,47 @@ export function WorkspaceCalendar({
           className={cn(
             "ms-auto flex min-w-0 max-w-full flex-wrap items-center justify-end gap-2 max-sm:w-full max-sm:justify-between",
             socialOnly && "max-md:order-1 max-md:w-full max-md:justify-between",
+            searchField && "max-sm:justify-end",
           )}
         >
-          <ToggleGroup
-            type="single"
-            aria-label={t("view.label")}
-            value={view}
-            onValueChange={(value) => {
-              const nextView = views.find((candidate) => candidate === value);
-              if (nextView) {
-                handleViewChange(nextView);
-              }
-            }}
-            className={cn(
-              "app-scrollbar h-auto min-w-0 flex-wrap max-sm:flex-nowrap max-sm:justify-start max-sm:gap-0 max-sm:overflow-x-auto",
-              socialOnly && "min-h-11 md:min-h-8",
-            )}
-            data-testid="calendar-views"
+          <div
+            className={
+              searchField
+                ? "flex w-full min-w-0 max-w-full flex-wrap items-center justify-end gap-2 @2xl/page-toolbar:w-auto"
+                : "contents"
+            }
           >
-            {views.map((calendarView) => (
-              <ToggleGroupItem
-                className={cn(
-                  "max-sm:px-1.5 max-sm:text-xs",
-                  socialOnly && "min-h-11 shrink-0 md:min-h-8",
-                )}
-                key={calendarView}
-                value={calendarView}
-              >
-                {t(`view.${calendarView}`)}
-              </ToggleGroupItem>
-            ))}
-          </ToggleGroup>
-          {types ? null : (
-            <CalendarShowFilter
-              available={availableTypes}
-              selected={shownTypes}
-              onChange={handleTypesChange}
-            />
-          )}
+            {searchField}
+            <ToggleGroup
+              type="single"
+              aria-label={t("view.label")}
+              value={view}
+              onValueChange={(value) => {
+                const nextView = views.find((candidate) => candidate === value);
+                if (nextView) {
+                  handleViewChange(nextView);
+                }
+              }}
+              className={cn(
+                "app-scrollbar h-auto min-w-0 flex-wrap max-sm:flex-nowrap max-sm:justify-start max-sm:gap-0 max-sm:overflow-x-auto",
+                socialOnly && "min-h-11 md:min-h-8",
+              )}
+              data-testid="calendar-views"
+            >
+              {views.map((calendarView) => (
+                <ToggleGroupItem
+                  className={cn(
+                    "max-sm:px-1.5 max-sm:text-xs",
+                    socialOnly && "min-h-11 shrink-0 md:min-h-8",
+                  )}
+                  key={calendarView}
+                  value={calendarView}
+                >
+                  {t(`view.${calendarView}`)}
+                </ToggleGroupItem>
+              ))}
+            </ToggleGroup>
+          </div>
           {lockedProjectId && !socialOnly ? (
             <Button asChild size="sm" variant="outline">
               <Link
@@ -1717,27 +1800,35 @@ export function WorkspaceCalendar({
             </Button>
           ) : null}
           <div>
-            <FilterDropdownMenu
-              buttonLabel={tFilters("title")}
-              emptyResultsLabel={tFilters("emptyResults")}
-              searchPlaceholder={tFilters("searchPlaceholder")}
+            <CalendarFilters
+              available={availableTypes}
+              selected={shownTypes}
+              onChange={types ? undefined : handleTypesChange}
+              showCanceled={state.showCanceled}
+              onShowCanceledChange={(showCanceled) =>
+                void setState(
+                  { showCanceled: showCanceled || null },
+                  { shallow: false },
+                )
+              }
               sections={filterSections}
-              triggerClassName={
-                socialOnly
-                  ? "min-h-11 min-w-11 sm:min-h-8 sm:min-w-0"
-                  : undefined
-              }
-              showActiveIndicator={
-                state.scope === "owned" ||
-                (!socialOnly &&
-                  (state.assigneeId !== null ||
-                    state.assigneeUserId !== null ||
-                    state.status !== null)) ||
-                (socialOnly &&
-                  (state.postStatus !== null || state.provider !== null))
-              }
+              filtersActive={filtersActive}
+              socialOnly={socialOnly}
+              surface={surface}
+              setSurface={setSurface}
             />
           </div>
+          {canCreate ? (
+            // Phones have the + button; a day click is pointer-only.
+            <Button
+              className="max-md:hidden"
+              type="button"
+              onClick={handleAgendaCreate}
+            >
+              <Plus aria-hidden />
+              {t("create.fab")}
+            </Button>
+          ) : null}
         </div>
       </div>
       {canCreate ? (
@@ -1759,9 +1850,15 @@ export function WorkspaceCalendar({
             statuses={SOCIAL_POST_STATUSES}
           />
         ) : null}
-        {visibleItems.length === 0 && view !== "agenda" ? (
-          <div className="bg-background text-muted-foreground rounded-lg border border-border p-8 text-center text-sm">
-            {t(socialOnly ? "empty.socialOnly" : "empty.title")}
+        {/* Mounted before loading starts, so its first message is read. */}
+        <p className="sr-only" data-testid="calendar-load-status" role="status">
+          {loadingPeriod ? t("agenda.loading") : null}
+        </p>
+        {/* The grid's period, not the whole loaded range: an empty week next
+            to a busy one still says so. */}
+        {view !== "agenda" && periodEmpty && emptyOrLoading ? (
+          <div className="bg-card-background text-muted-foreground rounded-xl p-8 text-center text-sm">
+            {emptyOrLoading}
           </div>
         ) : null}
         <CalendarView
@@ -1769,6 +1866,7 @@ export function WorkspaceCalendar({
           canCreate={canCreate}
           coworkers={coworkers}
           date={date}
+          emptyState={emptyOrLoading}
           items={visibleItems}
           onDateClick={handleDateClick}
           runHandlers={runHandlers}
@@ -1802,9 +1900,23 @@ export function WorkspaceCalendar({
       {movingRun ? (
         <RunMoveDialog
           key={movingRun.id}
-          item={movingRun}
+          name={movingRun.taskName}
+          scheduledAt={movingRun.scheduledAt}
           timeZone={timeZone}
           onClose={() => setMovingRun(null)}
+          onMove={(scheduledAt) =>
+            changeShownRun(movingRun, { action: "move", scheduledAt })
+          }
+        />
+      ) : null}
+      {movingBotRun ? (
+        <RunMoveDialog
+          key={movingBotRun.id}
+          name={movingBotRun.name}
+          scheduledAt={movingBotRun.scheduledAt}
+          timeZone={timeZone}
+          onClose={() => setMovingBotRun(null)}
+          onMove={(scheduledAt) => moveBotRun(movingBotRun, scheduledAt)}
         />
       ) : null}
     </div>

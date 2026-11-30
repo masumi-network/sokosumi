@@ -18,7 +18,10 @@ import {
 } from "./preview-resources.ts";
 
 const NETWORKS = ["mainnet", "preprod"];
-const APPS = ["web", "core", "cmo"];
+const APPS = ["web", "core", "cmo", "cmo-website"];
+// Every `/deploy` builds these; the CMO.XYZ website joins them only when the
+// PR changes it (see previewApps).
+export const BASE_PREVIEW_APPS = APPS.filter((app) => app !== "cmo-website");
 const WRITE_PERMISSIONS = new Set(["admin", "maintain", "write"]);
 
 export const VERCEL_TEAM_ID = "team_vDNcRyOgTGZegIQbMw4QXF0n";
@@ -33,20 +36,16 @@ export const VERCEL_PROJECTS = {
       id: "prj_GrqmJbIxWe0I6aYiZHZC2hiJYLiH",
       name: "sokosumi-core-mainnet",
     },
-    // CMO has no preprod project; it signs in against mainnet Core only.
+    // CMO signs in against mainnet Core only.
     cmo: {
       id: "prj_xtwf8SX1HCG9xfjBiNZ3JmOTlqsN",
-      name: "sokosumi-cmo",
+      name: "cmo-app",
     },
-  },
-  preprod: {
-    web: {
-      id: "prj_DsK6SqWjSU47g7O3unja5h4jtxMk",
-      name: "sokosumi-app-preprod",
-    },
-    core: {
-      id: "prj_CSgdc8zCRyR5ZT1LH8VkDJBJTtff",
-      name: "sokosumi-core-preprod",
+    // The CMO.XYZ website is static and talks to no network; it rides along
+    // with CMO on mainnet.
+    "cmo-website": {
+      id: "prj_EC4gIS0vwLaFoOKZwP6y4ew6nACW",
+      name: "cmo-website",
     },
   },
 };
@@ -55,12 +54,19 @@ export const VERCEL_PROJECTS = {
 // colliding commit between the approval and the deploy.
 const FULL_SHA = /^[0-9a-f]{40}$/;
 
+export const FORCE_FLAG = "--force";
+
 /**
  * Parse `<command> <mainnet|preprod> [mainnet|preprod] [sha]` or
  * `<command> all [sha]` from the first line of a PR comment. `sha` is the
- * full head commit the commenter approves, or null.
+ * full head commit the commenter approves, or null. With `allowForce`, a
+ * `--force` token sets `force: true`; otherwise it is a usage error.
  */
-export function parseNetworkCommand(body, command) {
+export function parseNetworkCommand(
+  body,
+  command,
+  { allowForce = false } = {},
+) {
   const firstLine = String(body ?? "")
     .replace(/^\uFEFF/, "")
     .split(/\r?\n/, 1)[0]
@@ -70,7 +76,9 @@ export function parseNetworkCommand(body, command) {
     return { kind: "ignore" };
   }
 
-  const rest = tokens.slice(1).map((token) => token.toLowerCase());
+  const all = tokens.slice(1).map((token) => token.toLowerCase());
+  const force = allowForce && all.includes(FORCE_FLAG);
+  const rest = force ? all.filter((token) => token !== FORCE_FLAG) : all;
   const shas = [...new Set(rest.filter((token) => FULL_SHA.test(token)))];
   const unique = [...new Set(rest.filter((token) => !FULL_SHA.test(token)))];
   if (unique.length === 0 || shas.length > 1) {
@@ -78,8 +86,10 @@ export function parseNetworkCommand(body, command) {
   }
   const sha = shas[0] ?? null;
 
+  const flags = force ? { force: true } : {};
+
   if (unique.length === 1 && unique[0] === "all") {
-    return { kind: "run", networks: [...NETWORKS], sha };
+    return { kind: "run", networks: [...NETWORKS], sha, ...flags };
   }
 
   if (unique.some((token) => !NETWORKS.includes(token))) {
@@ -90,14 +100,8 @@ export function parseNetworkCommand(body, command) {
     kind: "run",
     networks: NETWORKS.filter((network) => unique.includes(network)),
     sha,
+    ...flags,
   };
-}
-
-export function parseDeployComment(body) {
-  const parsed = parseNetworkCommand(body, "/deploy");
-  return parsed.kind === "run"
-    ? { kind: "deploy", networks: parsed.networks, sha: parsed.sha }
-    : parsed;
 }
 
 export function isWritePermission(permission) {
@@ -106,25 +110,41 @@ export function isWritePermission(permission) {
 
 export function usageMessage() {
   return [
-    "Usage: `/deploy <mainnet|preprod> [mainnet|preprod]` or `/deploy all`",
+    "Usage: `/deploy mainnet` or `/deploy all`",
     "",
     "`/deploy mainnet`",
-    "`/deploy preprod`",
-    "`/deploy mainnet preprod`",
-    "`/deploy all`",
+    "`/deploy all` (the same as `/deploy mainnet`)",
     "",
-    "Deploys web + core for the named network(s), plus CMO on mainnet, at this PR's current HEAD. Later pushes stay undeployed until you comment again.",
+    "Deploys web + core on mainnet, plus CMO (and the CMO.XYZ website when the PR changes it), at this PR's current HEAD. Later pushes stay undeployed until you comment again.",
     "",
-    "On a pull request from a fork, add the full 40-character head commit SHA you reviewed (for example `/deploy preprod <sha>`). The preview builds that commit with preview secrets, so review the whole diff at that commit first. Commits pushed later never deploy on their own.",
+    "The old Preprod is frozen and gets no previews. A command that names `preprod` deploys nothing on Preprod.",
     "",
-    "Add `--reset-db` on the first line (for example `/deploy preprod --reset-db`) to first reset this PR's Neon preview database to its parent. The Core build then applies every migration the parent lacks, this PR's included.",
+    "On a pull request from a fork, add the full 40-character head commit SHA you reviewed (for example `/deploy mainnet <sha>`). The preview builds that commit with preview secrets, so review the whole diff at that commit first. Commits pushed later never deploy on their own.",
+    "",
+    "Add `--reset-db` on the first line (for example `/deploy mainnet --reset-db`) to first reset this PR's Neon preview database to its parent. The Core build then applies every migration the parent lacks, this PR's included.",
+    "",
+    "Add `--force` (for example `/deploy mainnet --force`) to deploy a PR that changes nothing under `apps/web/`, `apps/core/`, `apps/cmo/`, `apps/cmo-website/`, or `packages/`, such as an empty commit. It builds the same apps as a plain `/deploy`. Not available on fork PRs or with `--reset-db`, which needs an earlier `/deploy`.",
   ].join("\n");
+}
+
+/**
+ * The reply to a command that names Preprod. The old Preprod is frozen, so
+ * nothing runs there; with `mainnetContinues`, the Mainnet part still runs.
+ */
+export function preprodFrozenMessage(mainnetContinues) {
+  return [
+    "The old Preprod is frozen, so it has no previews anymore. Nothing was deployed or reset on Preprod.",
+    mainnetContinues
+      ? "The Mainnet part of this command continues."
+      : "Comment `/deploy mainnet` for a preview on Mainnet.",
+  ].join(" ");
 }
 
 export function deployTargets(networks, apps = APPS) {
   const targets = [];
   for (const network of NETWORKS) {
-    if (!networks.includes(network)) {
+    // The frozen Preprod has no project here: it is never deployed or cleaned up.
+    if (!networks.includes(network) || !VERCEL_PROJECTS[network]) {
       continue;
     }
     for (const app of apps) {
@@ -153,16 +173,22 @@ export const PREVIEW_RELEVANT_PREFIXES = [
   "apps/web/",
   "apps/core/",
   "apps/cmo/",
+  "apps/cmo-website/",
   "packages/",
 ];
 
-export function isPreviewRelevantPath(filePath) {
-  if (typeof filePath !== "string" || filePath.length === 0) {
-    return false;
+function normalizedPath(filePath) {
+  if (typeof filePath !== "string") {
+    return "";
   }
-  const normalized = filePath.startsWith("./") ? filePath.slice(2) : filePath;
-  return PREVIEW_RELEVANT_PREFIXES.some((prefix) =>
-    normalized.startsWith(prefix),
+  return filePath.startsWith("./") ? filePath.slice(2) : filePath;
+}
+
+export function isPreviewRelevantPath(filePath) {
+  const normalized = normalizedPath(filePath);
+  return (
+    normalized.length > 0 &&
+    PREVIEW_RELEVANT_PREFIXES.some((prefix) => normalized.startsWith(prefix))
   );
 }
 
@@ -190,12 +216,49 @@ export function changesVercelConfig(files) {
   );
 }
 
+/**
+ * The apps a `/deploy` builds. The CMO.XYZ website is static and depends on
+ * nothing else, so it builds only when the PR adds or edits a file under
+ * `apps/cmo-website/`. Branches from before the move into the monorepo, or a
+ * PR that deletes the site, lack its root directory, and its failed build
+ * would fail the whole command.
+ * shortcut: a truncated file list (3,000+ files) may hide a site change and
+ * skips the site; read the head tree for `apps/cmo-website` if that matters.
+ */
+export function previewApps(files) {
+  const changesSite =
+    Array.isArray(files) &&
+    files.some(
+      (file) =>
+        file?.status !== "removed" &&
+        normalizedPath(
+          typeof file === "string" ? file : file?.filename,
+        ).startsWith("apps/cmo-website/"),
+    );
+  return changesSite ? APPS : BASE_PREVIEW_APPS;
+}
+
 export function noPreviewChangesMessage() {
   return [
-    "No preview deployment: this pull request has no changes under `apps/web/`, `apps/core/`, `apps/cmo/`, or `packages/`.",
+    "No preview deployment: this pull request has no changes under `apps/web/`, `apps/core/`, `apps/cmo/`, `apps/cmo-website/`, or `packages/`.",
     "",
-    "Previews only build web, core, CMO, and their package dependencies. If you still need a preview, push a change under one of those paths and comment `/deploy <network>` again.",
+    "Previews only build web, core, CMO, the CMO.XYZ website, and their package dependencies. If you still need a preview, comment `/deploy <network> --force`, or on a fork PR push a change under one of those paths and comment `/deploy <network> <sha>` again.",
   ].join("\n");
+}
+
+/** The reply to a `--force` deploy that the changed-files check would have skipped. */
+export function forcedPreviewMessage(targets) {
+  const list = NETWORKS.map((network) => [
+    network,
+    targets.filter((target) => target.network === network),
+  ])
+    .filter(([, inNetwork]) => inNetwork.length > 0)
+    .map(
+      ([network, inNetwork]) =>
+        `${inNetwork.map((target) => target.app).join(", ")} on ${network}`,
+    )
+    .join("; ");
+  return `\`--force\`: this pull request changes nothing a preview builds from, so the changed-files check was skipped. Deploying ${list} at this PR's current HEAD.`;
 }
 
 export async function createGitDeployment({
@@ -680,7 +743,9 @@ export async function runPullRequestCommand(options, command) {
     return { kind: "ignore" };
   }
 
-  const parsed = parseNetworkCommand(commentBody, command.name);
+  const parsed = parseNetworkCommand(commentBody, command.name, {
+    allowForce: command.allowForce,
+  });
   if (parsed.kind === "ignore") {
     return parsed;
   }
@@ -735,6 +800,26 @@ export async function runPullRequestCommand(options, command) {
     return parsed;
   }
 
+  // The old Preprod is frozen: answer, deploy nothing there, and keep any
+  // Mainnet part of the command (`all`, `mainnet preprod`).
+  if (parsed.networks.includes("preprod")) {
+    parsed.networks = parsed.networks.filter(
+      (network) => network !== "preprod",
+    );
+    if (parsed.networks.length === 0) {
+      await comment(preprodFrozenMessage(false));
+      return { kind: "preprod-frozen" };
+    }
+    // Only a notice: a failed comment must not stop the Mainnet part.
+    try {
+      await comment(preprodFrozenMessage(true));
+    } catch (error) {
+      console.warn(
+        `Preprod frozen comment failed: ${error instanceof Error ? error.message : String(error)}`,
+      );
+    }
+  }
+
   const pullRequest = await (readPullRequest
     ? readPullRequest()
     : githubJson(
@@ -753,6 +838,14 @@ export async function runPullRequestCommand(options, command) {
       `${command.subject} is only available for branches in this repository, not forks.`,
     );
     return { kind: "fork" };
+  }
+
+  // Fork PRs keep every guard, the changed-files check included.
+  if (fork && parsed.force) {
+    await comment(
+      `\`${FORCE_FLAG}\` is only available for branches in this repository, not forks.`,
+    );
+    return { kind: "fork-force" };
   }
 
   if (pullRequest.state !== "open") {
@@ -781,6 +874,7 @@ export async function runPullRequestCommand(options, command) {
     await react("eyes");
     return await command.run({
       networks: parsed.networks,
+      force: parsed.force === true,
       pullRequest,
       comment,
       react,
@@ -813,7 +907,8 @@ export async function runPreviewDeployComment(options) {
     action: "trigger preview deployments",
     usage: usageMessage(),
     allowFork: true,
-    run: async ({ networks, pullRequest, comment, react }) => {
+    allowForce: true,
+    run: async ({ networks, force, pullRequest, comment, react }) => {
       const files = await (listFiles
         ? listFiles()
         : listPullRequestFiles({
@@ -826,16 +921,29 @@ export async function runPreviewDeployComment(options) {
       // A truncated list (GitHub caps PR files at GITHUB_PR_FILES_LIMIT) may hide
       // relevant changes further down, so only skip on a provably complete list.
       // Truncated lists fall through to a conservative deploy.
-      if (!isTruncatedFileList(files) && !hasPreviewRelevantChanges(files)) {
+      const noChanges =
+        !isTruncatedFileList(files) && !hasPreviewRelevantChanges(files);
+      if (noChanges && !force) {
         await comment(noPreviewChangesMessage());
         return { kind: "skip" };
       }
+      const apps = previewApps(files);
       const fork = !isSameRepoPullRequest(pullRequest);
       if (!fork && pullRequest.head.ref.startsWith("preview-fork/")) {
         await comment(
           "Branches under `preview-fork/` are reserved for fork previews. Push this change to another branch and open a new pull request to preview it.",
         );
         return { kind: "reserved-branch" };
+      }
+      // Only a notice: a failed comment must not stop the deploy.
+      if (noChanges) {
+        try {
+          await comment(forcedPreviewMessage(deployTargets(networks, apps)));
+        } catch (error) {
+          console.warn(
+            `Forced deploy comment failed: ${error instanceof Error ? error.message : String(error)}`,
+          );
+        }
       }
       // Vercel reads `git.deploymentEnabled` from the pushed commit, so a fork's
       // config could start builds on our branch in projects nobody approved.
@@ -865,10 +973,11 @@ export async function runPreviewDeployComment(options) {
           vercelToken,
           teamId,
         },
-        deployTargets(networks),
+        deployTargets(networks, apps),
       );
       const result = await settlePreviewDeployments({
         networks,
+        apps,
         git: previewGitSource(pullRequest, repoId),
         vercelToken,
         teamId,

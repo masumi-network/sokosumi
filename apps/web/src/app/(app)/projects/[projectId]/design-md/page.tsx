@@ -1,6 +1,9 @@
+import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { getFormatter, getTranslations } from "next-intl/server";
-
+import { projectPageMetadata } from "@/app/projects/[projectId]/project-page-metadata";
+import { BrandKitDownloadButton } from "@/app/projects/components/brand-kit-download-button";
+import { DesignMdDocument } from "@/app/projects/components/design-md-document";
 import {
   ProjectBrandCard,
   ProjectBrandProvider,
@@ -10,9 +13,9 @@ import {
   getProjectWorkspaceLabels,
   ProjectWorkspaceShell,
 } from "@/app/projects/components/project-workspace-shell";
-import { SECTION_MARKDOWN_HEADINGS } from "@/app/projects/components/section-markdown-headings";
+import { PROJECT_LINE_DATE } from "@/app/projects/constants";
+import { organizationBrandName } from "@/app/projects/organization-brand-name";
 import { fetchDesignMdMarkdown } from "@/components/design-md/design-md-edit-page-shared";
-import Markdown from "@/components/markdown";
 import { projectService } from "@/lib/services/project.service";
 
 // Wait for the current session and project access before rendering, as the
@@ -21,6 +24,19 @@ export const instant = false;
 
 interface ProjectDesignPageProps {
   params: Promise<{ projectId: string }>;
+}
+
+/** The section's name, then the project's, as the tab title. */
+export async function generateMetadata({
+  params,
+}: {
+  params: Promise<{ projectId: string }>;
+}): Promise<Metadata> {
+  const [{ projectId }, t] = await Promise.all([
+    params,
+    getTranslations("App.Projects.Detail"),
+  ]);
+  return projectPageMetadata(projectId, t("tabs.design"));
 }
 
 /**
@@ -43,10 +59,11 @@ export default async function ProjectDesignPage({
     notFound();
   }
 
-  const [t, tDesignMd, formatter] = await Promise.all([
+  const [t, tDesignMd, formatter, organizationName] = await Promise.all([
     getTranslations("App.Projects.Detail"),
     getTranslations("App.DesignMd"),
     getFormatter(),
+    organizationBrandName(project),
   ]);
   const workspaceLabels = await getProjectWorkspaceLabels();
 
@@ -57,6 +74,7 @@ export default async function ProjectDesignPage({
     <ProjectWorkspaceShell
       actions={
         <ProjectHeaderActions
+          cmo={project.cmo}
           closedAt={project.closedAt}
           closingAt={project.closingAt}
           projectId={project.id}
@@ -64,8 +82,11 @@ export default async function ProjectDesignPage({
           scheduledSocialPostCount={project.scheduledSocialPostCount}
         />
       }
+      cmo={project.cmo}
       createdAt={formatter.dateTime(project.createdAt, "dateTime")}
       updatedAt={formatter.dateTime(project.updatedAt, "dateTime")}
+      createdOn={formatter.dateTime(project.createdAt, PROJECT_LINE_DATE)}
+      updatedOn={formatter.dateTime(project.updatedAt, PROJECT_LINE_DATE)}
       labels={workspaceLabels}
       identifier={project.identifier}
       projectId={project.id}
@@ -75,14 +96,27 @@ export default async function ProjectDesignPage({
     >
       <ProjectBrandProvider
         key={project.designMd?.url ?? "project-brand-empty"}
+        // CMO writes a CMO Project's brand; never start one from here.
+        autoStart={!project.cmo}
         projectId={project.id}
         initialDesignMd={project.designMd}
         websiteUrl={project.websiteUrl}
       >
         <div className="max-w-3xl min-w-0 space-y-8">
           <ProjectBrandCard
+            readOnly={project.cmo}
             projectId={project.id}
             websiteUrl={project.websiteUrl}
+            organizationName={organizationName}
+            headerAction={
+              loaded && "markdown" in loaded ? (
+                <BrandKitDownloadButton
+                  projectName={project.name}
+                  markdown={loaded.markdown}
+                  logoUrl={project.logo}
+                />
+              ) : null
+            }
           />
 
           {/* With no DESIGN.md the brand section above already says so and
@@ -96,12 +130,14 @@ export default async function ProjectDesignPage({
                 {t("design.document")}
               </h2>
               {"markdown" in loaded ? (
-                <Markdown
-                  className="text-foreground"
-                  components={SECTION_MARKDOWN_HEADINGS}
-                >
-                  {loaded.markdown}
-                </Markdown>
+                <DesignMdDocument
+                  markdown={loaded.markdown}
+                  labels={{
+                    colors: t("design.colors"),
+                    typography: t("design.typography"),
+                    frontMatter: t("design.frontMatter"),
+                  }}
+                />
               ) : (
                 <p className="text-muted-foreground text-sm">
                   {tDesignMd("editLoadErrorDescription")}

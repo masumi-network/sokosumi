@@ -1,8 +1,7 @@
 "use client";
 
-import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
-import { useTransition } from "react";
+import { useRef, useState, useTransition } from "react";
 import { toast } from "sonner";
 
 import {
@@ -22,61 +21,90 @@ import {
   deleteSokoBotScheduleAction,
   updateSokoBotScheduleAction,
 } from "@/lib/actions/soko-bot/action";
+import { focusScheduleForm } from "./schedule-form-focus";
 import { useSokoBotTargetId } from "./soko-bot-target";
 
 interface ScheduleRowActionsProps {
   scheduleId: string;
+  /** Names each control, so a row is clear without its truncated title. */
+  name: string;
   enabled: boolean;
   /** Built-in rhythms can be paused but not deleted. */
   deletable?: boolean;
+  /** Told at once that a delete began (true), and that it failed (false). */
+  onRemovedChange?: (removed: boolean) => void;
 }
 
 export function ScheduleRowActions({
   scheduleId,
+  name,
   enabled,
   deletable = true,
+  onRemovedChange,
 }: ScheduleRowActionsProps) {
   const t = useTranslations("App.SokoBot.Schedules");
-  const router = useRouter();
   const botId = useSokoBotTargetId();
   const [isPending, startTransition] = useTransition();
+  // Committed state, not `useOptimistic`. `enabled` comes from the bot state,
+  // which takes fresh props in an effect: one commit after the transition
+  // ends. An optimistic value would show the old state in between.
+  const [shown, setShown] = useState(enabled);
+  // Whatever the server last told us. When that changes it wins over what
+  // this switch remembers.
+  const [savedEnabled, setSavedEnabled] = useState<boolean | null>(enabled);
+  if (savedEnabled !== enabled) {
+    setSavedEnabled(enabled);
+    setShown(enabled);
+  }
 
   function toggle(next: boolean) {
+    setShown(next);
     startTransition(async () => {
+      // A rejected call is a failed write too: the switch must not stay on
+      // a state Core never saved.
       const result = await updateSokoBotScheduleAction({
         botId,
         input: { scheduleId, patch: { enabled: next } },
-      });
-      if (!result.ok) {
-        toast.error(result.error.message ?? t("updateError"));
-        return;
+      }).catch(() => null);
+      if (!result?.ok) {
+        // Forget what the server said, so the next render takes its newest
+        // word. That can differ from the state before the click when a
+        // read landed while this write was open.
+        setSavedEnabled(null);
+        toast.error(result?.error.message ?? t("updateError"));
       }
-      router.refresh();
     });
   }
 
+  // Set once Delete is confirmed: the row and its Delete button leave with it.
+  const removing = useRef(false);
+
   function remove() {
+    removing.current = true;
+    onRemovedChange?.(true);
     startTransition(async () => {
       const result = await deleteSokoBotScheduleAction({
         scheduleId,
         botId,
-      });
-      if (!result.ok) {
-        toast.error(result.error.message ?? t("deleteError"));
+      }).catch(() => null);
+      if (!result?.ok) {
+        removing.current = false;
+        onRemovedChange?.(false);
+        toast.error(result?.error.message ?? t("deleteError"));
         return;
       }
       toast.success(t("deleted"));
-      router.refresh();
     });
   }
 
   return (
     <div className="flex shrink-0 items-center gap-2">
       <Switch
-        checked={enabled}
+        checked={shown}
         onCheckedChange={toggle}
         disabled={isPending}
-        aria-label={enabled ? t("disable") : t("enable")}
+        // One name in both states (ARIA switch); its checked state says on or off.
+        aria-label={name}
       />
       {deletable ? (
         <AlertDialog>
@@ -87,13 +115,24 @@ export function ScheduleRowActions({
               size="sm"
               disabled={isPending}
               className="text-muted-foreground hover:text-destructive"
+              aria-label={t("deleteNamed", { name })}
             >
               {t("delete")}
             </Button>
           </AlertDialogTrigger>
-          <AlertDialogContent>
+          <AlertDialogContent
+            // The row leaves on delete, so focus has no Delete to return to;
+            // the schedule form sits right under the list.
+            onCloseAutoFocus={(event) => {
+              if (removing.current && focusScheduleForm())
+                event.preventDefault();
+            }}
+          >
             <AlertDialogHeader>
-              <AlertDialogTitle>{t("deleteTitle")}</AlertDialogTitle>
+              {/* wrap-anywhere: a long unbroken name would widen the dialog past the screen. */}
+              <AlertDialogTitle className="wrap-anywhere">
+                {t("deleteTitle", { name })}
+              </AlertDialogTitle>
               <AlertDialogDescription>
                 {t("deleteDescription")}
               </AlertDialogDescription>

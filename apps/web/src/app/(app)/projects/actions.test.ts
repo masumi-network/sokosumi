@@ -9,12 +9,19 @@ const projectServiceMock = {
   listProjects: vi.fn(),
   pinProject: vi.fn(),
   unpinProject: vi.fn(),
+  hideProject: vi.fn(),
+  showProject: vi.fn(),
 };
 
 // Mock only the session source and exercise the real `withSession` wrapper so
 // its auth guard (and forged-session override) is covered, not reimplemented.
 vi.mock("@/lib/auth/auth.server", () => ({
   getSessionResult: (...args: unknown[]) => getSessionResultMock(...args),
+}));
+
+const revalidatePathMock = vi.fn();
+vi.mock("next/cache", () => ({
+  revalidatePath: (...args: unknown[]) => revalidatePathMock(...args),
 }));
 
 vi.mock("@/lib/services/project.service", () => ({
@@ -126,6 +133,30 @@ describe("loadMoreProjects", () => {
       pinnedFirst: false,
     });
   });
+
+  it("rejects before calling Core when the active organization or viewer changed", async () => {
+    const { loadMoreProjects } = await import("./actions");
+
+    await expect(
+      loadMoreProjects({
+        cursor: null,
+        state: "hidden",
+        expectedOrganizationId: "org-other",
+        expectedViewerId: "user-1",
+      }),
+    ).rejects.toThrow("Active workspace changed");
+
+    await expect(
+      loadMoreProjects({
+        cursor: null,
+        state: "hidden",
+        expectedOrganizationId: "org-1",
+        expectedViewerId: "user-other",
+      }),
+    ).rejects.toThrow("Active viewer changed");
+
+    expect(projectServiceMock.listProjects).not.toHaveBeenCalled();
+  });
 });
 
 describe("project Pin actions", () => {
@@ -152,6 +183,8 @@ describe("project Pin actions", () => {
       { projectId: "project-1", starredAt },
     );
     expect(projectServiceMock.pinProject).toHaveBeenCalledWith("project-1");
+    // The answer carries the new page, so the caller needs no refresh.
+    expect(revalidatePathMock).toHaveBeenCalledWith("/projects");
   });
 
   it("Unpins a project for the signed-in reader", async () => {
@@ -166,7 +199,24 @@ describe("project Pin actions", () => {
       unpinProjectAction({ projectId: "project-1" }),
     ).resolves.toEqual({ projectId: "project-1", starredAt: null });
     expect(projectServiceMock.unpinProject).toHaveBeenCalledWith("project-1");
+    expect(revalidatePathMock).toHaveBeenCalledWith("/projects");
   });
+
+  it.each([
+    ["hideProjectAction", "hideProject"],
+    ["showProjectAction", "showProject"],
+  ] as const)(
+    "%s revalidates the Projects page after the write",
+    async (action, write) => {
+      projectServiceMock[write].mockResolvedValue({ projectId: "project-1" });
+
+      const actions = await import("./actions");
+      await actions[action]({ projectId: "project-1" });
+
+      expect(projectServiceMock[write]).toHaveBeenCalledWith("project-1");
+      expect(revalidatePathMock).toHaveBeenCalledWith("/projects");
+    },
+  );
 
   it("rejects unauthenticated callers before touching a Pin", async () => {
     const { err } = await import("neverthrow");

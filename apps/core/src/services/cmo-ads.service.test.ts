@@ -77,6 +77,7 @@ vi.mock("@/services/project-ad-accounts.service", () => ({
 
 import {
   cmoMaxCpc,
+  connectCmoAds,
   finalizeCmoAds,
   launchCmoSearchAd,
   setCmoAdCampaignStatus,
@@ -123,6 +124,12 @@ const google = {
   currency: "EUR",
 };
 
+const testCopy = vi.hoisted(() => ({ is: vi.fn(async () => false) }));
+vi.mock("@/services/project-test-copy", async (original) => ({
+  ...(await original<typeof import("@/services/project-test-copy")>()),
+  isTestCopyProject: testCopy.is,
+}));
+
 beforeEach(() => {
   vi.clearAllMocks();
   mayApprove.mockResolvedValue(true);
@@ -139,7 +146,11 @@ beforeEach(() => {
 
 describe("launching a search ad", () => {
   it("builds the Google campaign from Cuso's parts, keeps it, then starts it", async () => {
-    await launchCmoSearchAd({ userId: "user-1", entryId: "ad-1" });
+    await launchCmoSearchAd({
+      projectId: "project-1",
+      userId: "user-1",
+      entryId: "ad-1",
+    });
 
     expect(createCampaign).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -183,7 +194,11 @@ describe("launching a search ad", () => {
       ]),
     );
     await expect(
-      launchCmoSearchAd({ userId: "user-1", entryId: "ad-1" }),
+      launchCmoSearchAd({
+        projectId: "project-1",
+        userId: "user-1",
+        entryId: "ad-1",
+      }),
     ).rejects.toThrow(/does not say where it runs/);
     expect(createCampaign).not.toHaveBeenCalled();
   });
@@ -199,22 +214,61 @@ describe("launching a search ad", () => {
       campaigns: [{ id: "other", status: "ACTIVE", dailyBudget: 5 }],
     });
     await expect(
-      launchCmoSearchAd({ userId: "user-1", entryId: "ad-1" }),
-    ).rejects.toThrow(/plan allows EUR 10.00/);
+      launchCmoSearchAd({
+        projectId: "project-1",
+        userId: "user-1",
+        entryId: "ad-1",
+      }),
+    ).rejects.toThrow(/strategy allows EUR 10.00/);
     expect(createCampaign).not.toHaveBeenCalled();
   });
 
   it("refuses an ad account that bills in another currency", async () => {
     accounts.mockResolvedValue([{ ...google, currency: "USD" }]);
     await expect(
-      launchCmoSearchAd({ userId: "user-1", entryId: "ad-1" }),
+      launchCmoSearchAd({
+        projectId: "project-1",
+        userId: "user-1",
+        entryId: "ad-1",
+      }),
     ).rejects.toBeInstanceOf(CmoConflictError);
+  });
+
+  it("never connects, launches or starts an ad on a test copy", async () => {
+    testCopy.is.mockResolvedValue(true);
+    const target = { projectId: "project-1", userId: "user-1" };
+
+    await expect(
+      launchCmoSearchAd({ ...target, entryId: "ad-1" }),
+    ).rejects.toThrow("A test copy sends nothing at once");
+    await expect(
+      setCmoAdCampaignStatus({
+        ...target,
+        accountId: "account-1",
+        campaignId: "campaign-1",
+        status: "ACTIVE",
+      }),
+    ).rejects.toBeInstanceOf(CmoConflictError);
+    await expect(
+      connectCmoAds({
+        ...target,
+        provider: "google_ads",
+        returnUrl: "https://app.cmo.xyz/ads/callback",
+      }),
+    ).rejects.toThrow("A test copy sends nothing at once");
+    expect(createCampaign).not.toHaveBeenCalled();
+    expect(updateCampaign).not.toHaveBeenCalled();
+    testCopy.is.mockResolvedValue(false);
   });
 
   it("is only for owners and admins", async () => {
     mayApprove.mockResolvedValueOnce(false);
     await expect(
-      launchCmoSearchAd({ userId: "user-1", entryId: "ad-1" }),
+      launchCmoSearchAd({
+        projectId: "project-1",
+        userId: "user-1",
+        entryId: "ad-1",
+      }),
     ).rejects.toBeInstanceOf(CmoForbiddenError);
   });
 });
@@ -225,6 +279,7 @@ describe("starting a paused campaign", () => {
       campaigns: [{ id: "campaign-1", status: "ACTIVE", dailyBudget: 10 }],
     });
     await setCmoAdCampaignStatus({
+      projectId: "project-1",
       userId: "user-1",
       accountId: "account-1",
       campaignId: "campaign-1",
@@ -238,6 +293,7 @@ describe("starting a paused campaign", () => {
   it("pauses without checking the budget", async () => {
     approved.mockResolvedValue(null);
     await setCmoAdCampaignStatus({
+      projectId: "project-1",
       userId: "user-1",
       accountId: "account-1",
       campaignId: "campaign-1",
@@ -257,6 +313,7 @@ describe("finishing an ad connection", () => {
     adAccountCount.mockResolvedValue(0);
     await expect(
       finalizeCmoAds({
+        projectId: "project-1",
         userId: "user-1",
         connectionId: "ca_1",
         sessionUri: "https://composio/session",
@@ -279,6 +336,7 @@ describe("finishing an ad connection", () => {
     });
     adAccountCount.mockResolvedValue(0);
     const result = await finalizeCmoAds({
+      projectId: "project-1",
       userId: "user-1",
       connectionId: "ca_1",
       sessionUri: null,

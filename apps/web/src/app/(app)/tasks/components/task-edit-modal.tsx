@@ -5,18 +5,18 @@ import { usePathname, useRouter } from "next/navigation";
 import { useCallback, useState } from "react";
 import type { ProjectFilterOption } from "@/app/tasks/utils/tasks-filters";
 import type { CoworkerOption } from "@/lib/types/coworker";
-
 import type {
   TaskFormInitialDesignMdAttachment,
   TaskFormLabels,
 } from "./task-form";
 import { TaskForm } from "./task-form";
 import { TaskFormModal } from "./task-form-modal";
+import type { TaskFormTagPrefill } from "./task-form-types";
 
 interface TaskEditModalProps {
   taskId: string;
   title: string;
-  initialValues: {
+  initialValues: TaskFormTagPrefill & {
     name: string;
     description: string;
     assigneeId: string;
@@ -67,8 +67,22 @@ export function TaskEditModal({
       title={title}
       cancelLabel={labels.cancel}
       isDismissDisabled={isDismissDisabled}
+      // Radix focuses the first button, Cancel, so Enter or Space right after
+      // opening closed the dialog. Start in the title instead.
+      onOpenAutoFocus={(event) => {
+        const title = (
+          event.currentTarget as HTMLElement | null
+        )?.querySelector<HTMLElement>("#task-name");
+        if (!title) return;
+        event.preventDefault();
+        title.focus();
+      }}
     >
       <TaskForm
+        // Next keeps a closed edit route mounted but hidden, with the draft
+        // in it. Each opening is a new navigation with a new bfcacheId, so
+        // Edit starts from the saved task, not from an edit that was cancelled.
+        key={router.bfcacheId}
         mode="edit"
         showCancel={false}
         labels={labels}

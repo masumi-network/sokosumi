@@ -38,6 +38,10 @@
       "schedule": "*/5 * * * *"
     },
     {
+      "path": "/sync/preprod/agents",
+      "schedule": "*/5 * * * *"
+    },
+    {
       "path": "/sync/image-jobs",
       "schedule": "*/5 * * * *"
     },
@@ -54,11 +58,23 @@
       "schedule": "* * * * *"
     },
     {
+      "path": "/sync/drive-google-sheets",
+      "schedule": "*/10 * * * *"
+    },
+    {
       "path": "/sync/agents-summary",
       "schedule": "*/5 * * * *"
     },
     {
+      "path": "/sync/preprod/agents-summary",
+      "schedule": "*/5 * * * *"
+    },
+    {
       "path": "/sync/source-import",
+      "schedule": "*/5 * * * *"
+    },
+    {
+      "path": "/sync/preprod/source-import",
       "schedule": "*/5 * * * *"
     },
     {
@@ -76,6 +92,10 @@
     {
       "path": "/sync/coworker-late-responses",
       "schedule": "* * * * *"
+    },
+    {
+      "path": "/sync/admin-seo-alerts",
+      "schedule": "*/15 * * * *"
     },
     {
       "path": "/sync/chat-room-guest-invitations-expire",
@@ -106,11 +126,19 @@
       "schedule": "* * * * *"
     },
     {
+      "path": "/sync/data-rooms",
+      "schedule": "* * * * *"
+    },
+    {
       "path": "/sync/calendar-invalidations",
       "schedule": "* * * * *"
     },
     {
       "path": "/sync/task-x402-payment-headers-purge",
+      "schedule": "30 * * * *"
+    },
+    {
+      "path": "/sync/preprod/task-x402-payment-headers-purge",
       "schedule": "30 * * * *"
     },
     {
@@ -124,6 +152,18 @@
     {
       "path": "/sync/cmo-production",
       "schedule": "*/10 * * * *"
+    },
+    {
+      "path": "/sync/competitors",
+      "schedule": "20 * * * *"
+    },
+    {
+      "path": "/sync/seo-impact",
+      "schedule": "15 6 * * *"
+    },
+    {
+      "path": "/sync/polar-yearly-grants",
+      "schedule": "*/5 * * * *"
     },
     {
       "path": "/sync/soko-bot-turns",

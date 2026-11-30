@@ -1,10 +1,21 @@
 import type { TaskEvent } from "@sokosumi/core-client";
 import { Channel, TaskEventStatus, TaskStatus } from "@sokosumi/core-client";
+import { expectConsole } from "@sokosumi/utils/test-console";
 import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { TaskActivitySection } from "@/app/tasks/components/task-activity";
 import { defaultOrbSeed } from "@/lib/aurora-orb";
+
+async function submitCommentWithHappyDomError() {
+  const errorCalls = expectConsole("error", "");
+  await userEvent.click(screen.getByRole("button", { name: "Submit" }));
+  expect(errorCalls[0]?.[0]).toBeInstanceOf(DOMException);
+  expect(errorCalls[0]?.[0]).toMatchObject({
+    name: "NotFoundError",
+    message: "The specified element is not owned by this form element",
+  });
+}
 
 const {
   uploadTaskAttachmentMock,
@@ -60,6 +71,7 @@ vi.mock("next-intl", () => ({
       actionChargedCredits: "charged {credits} credits",
       actionTriedChargedCredits: "tried to charge {credits} credits",
       uploadFileErrorRetry: "Failed to upload file, please try again!",
+      commentSendError: "Failed to post comment. Try again.",
       fileLabel: "File",
       "channelApp.sokosumi": "Sokosumi",
       "channelApp.slack": "Slack",
@@ -164,6 +176,7 @@ vi.mock("sonner", () => ({
     custom: (...args: unknown[]) => toastCustomMock(...args),
     dismiss: (...args: unknown[]) => toastDismissMock(...args),
     error: (...args: unknown[]) => toastErrorMock(...args),
+    loading: vi.fn(),
     success: vi.fn(),
   },
 }));
@@ -485,6 +498,107 @@ describe("TaskActivitySection", () => {
     );
   });
 
+  it("downloads a finished result as a PDF named after the Task", async () => {
+    const fetchMock = vi.fn(
+      async (_url: string, _init?: RequestInit) => new Response("%PDF"),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+    vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:x");
+    vi.spyOn(URL, "revokeObjectURL").mockReturnValue(undefined);
+    const saved: string[] = [];
+    vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function (
+      this: HTMLAnchorElement,
+    ) {
+      saved.push(this.download);
+    });
+    const events: TaskEvent[] = [
+      createEvent("completed-with-comment", {
+        createdAt: "2026-01-01T12:00:00.000Z",
+        status: TaskStatus.COMPLETED,
+        comment: [
+          "## Plan by @agent-1",
+          "",
+          "- Newsletter",
+          "- LinkedIn",
+          "",
+          "1. Draft",
+          "2. Review",
+          "",
+          "| Channel | Budget |",
+          "| --- | --- |",
+          "| Ads | 500 |",
+        ].join("\n"),
+      }),
+    ];
+    render(
+      <TaskActivitySection
+        {...baseProps}
+        events={events}
+        agentNameById={new Map([["agent-1", "Writer"]])}
+        taskName="Launch plan"
+      />,
+    );
+
+    await userEvent.click(screen.getByRole("button", { name: "download" }));
+    await userEvent.click(
+      await screen.findByRole("menuitem", { name: "exportAsPdf" }),
+    );
+
+    await waitFor(() => expect(saved).toEqual(["Launch plan.pdf"]));
+    const [url, init] = fetchMock.mock.calls[0]!;
+    expect(url).toBe("/api/export/pdf");
+    const { html, fileName } = JSON.parse(String(init?.body));
+    expect(fileName).toBe("Launch plan");
+    // A file opened outside Sokosumi gets the mention as a name, not an app link.
+    expect(html).toContain("<h2>Plan by @Writer</h2>");
+    expect(html).not.toContain("/agents/");
+    expect(html).toMatch(/<ul>\s*<li>Newsletter<\/li>\s*<li>LinkedIn<\/li>/);
+    expect(html).toMatch(/<ol>\s*<li>Draft<\/li>\s*<li>Review<\/li>/);
+    expect(html).toMatch(/<table>[\s\S]*<th>Channel<\/th>[\s\S]*<td>500<\/td>/);
+    expect(toastErrorMock).not.toHaveBeenCalled();
+  });
+
+  it("offers no download on a comment that is not the result", () => {
+    const events: TaskEvent[] = [
+      createEvent("running-with-comment", {
+        createdAt: "2026-01-01T12:00:00.000Z",
+        status: TaskStatus.RUNNING,
+        comment: "Still working on it.",
+      }),
+    ];
+
+    render(<TaskActivitySection {...baseProps} events={events} />);
+
+    expect(
+      screen.queryByRole("button", { name: "download" }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("links a result that has its own page in place of the export of its done comment", () => {
+    const events: TaskEvent[] = [
+      createEvent("completed-with-comment", {
+        createdAt: "2026-01-01T12:00:00.000Z",
+        status: TaskStatus.COMPLETED,
+        comment: "The SEO audit is done. The Report follows as a file.",
+      }),
+    ];
+
+    render(
+      <TaskActivitySection
+        {...baseProps}
+        events={events}
+        resultLink={{ href: "/seo?auditId=a1", label: "Open SEO audit" }}
+      />,
+    );
+
+    expect(
+      screen.getByRole("link", { name: "Open SEO audit" }),
+    ).toHaveAttribute("href", "/seo?auditId=a1");
+    expect(
+      screen.queryByRole("button", { name: "download" }),
+    ).not.toBeInTheDocument();
+  });
+
   it("does not force-expand a non-completed comment's markdown", () => {
     const events: TaskEvent[] = [
       createEvent("running-with-comment", {
@@ -647,6 +761,27 @@ describe("TaskActivitySection", () => {
     expect(screen.getByText("from Email")).toBeInTheDocument();
     expect(screen.getByLabelText("from Sokosumi")).toBeInTheDocument();
     expect(screen.getByLabelText("from Email")).toBeInTheDocument();
+  });
+
+  it("names no origin when the app is unknown", () => {
+    const events: TaskEvent[] = [
+      createEvent("created-unknown", {
+        createdAt: "2026-01-01T10:00:00.000Z",
+        status: TaskEventStatus.CREATED,
+        channel: Channel.UNKNOWN,
+      }),
+      createEvent("status-unknown", {
+        createdAt: "2026-01-01T10:00:00.001Z",
+        status: TaskStatus.READY,
+        channel: Channel.UNKNOWN,
+      }),
+    ];
+
+    render(<TaskActivitySection {...baseProps} events={events} />);
+
+    expect(screen.getByText("created the task")).toBeInTheDocument();
+    expect(screen.queryByText("from Unknown")).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("from Unknown")).not.toBeInTheDocument();
   });
 
   it("uses created copy for CREATED events instead of a status update", () => {
@@ -1324,13 +1459,16 @@ describe("TaskActivitySection", () => {
     });
 
     it("does not send the viewer when they @ themselves", async () => {
+      // happy-dom bug: requestSubmit() sets event.submitter to the form, not null,
+      // so React's new FormData(form, submitter) throws.
+      // https://github.com/capricorn86/happy-dom/issues/2438
       createTaskCommentMock.mockResolvedValue(undefined);
       render(<TaskActivitySection {...baseProps} mentionableUsers={members} />);
 
       act(() => {
         editorProps.current?.onChange("joining @user-1:user");
       });
-      await userEvent.click(screen.getByRole("button", { name: "Submit" }));
+      await submitCommentWithHappyDomError();
 
       await waitFor(() => {
         expect(createTaskCommentMock).toHaveBeenCalledWith({
@@ -1342,6 +1480,9 @@ describe("TaskActivitySection", () => {
     });
 
     it("sends mentioned workspace members with the comment", async () => {
+      // happy-dom bug: requestSubmit() sets event.submitter to the form, not null,
+      // so React's new FormData(form, submitter) throws.
+      // https://github.com/capricorn86/happy-dom/issues/2438
       createTaskCommentMock.mockResolvedValue(undefined);
       render(
         <TaskActivitySection
@@ -1356,7 +1497,7 @@ describe("TaskActivitySection", () => {
           "Thanks @user-2:ada and @agent-1:writer, again @user-2:ada",
         );
       });
-      await userEvent.click(screen.getByRole("button", { name: "Submit" }));
+      await submitCommentWithHappyDomError();
 
       await waitFor(() => {
         expect(createTaskCommentMock).toHaveBeenCalledWith({
@@ -1368,6 +1509,9 @@ describe("TaskActivitySection", () => {
     });
 
     it("does not send human mentions when mentionableUsers is empty", async () => {
+      // happy-dom bug: requestSubmit() sets event.submitter to the form, not null,
+      // so React's new FormData(form, submitter) throws.
+      // https://github.com/capricorn86/happy-dom/issues/2438
       createTaskCommentMock.mockResolvedValue(undefined);
       render(
         <TaskActivitySection
@@ -1380,7 +1524,7 @@ describe("TaskActivitySection", () => {
       act(() => {
         editorProps.current?.onChange("Thanks @user-2:ada");
       });
-      await userEvent.click(screen.getByRole("button", { name: "Submit" }));
+      await submitCommentWithHappyDomError();
 
       await waitFor(() => {
         expect(createTaskCommentMock).toHaveBeenCalledWith({
@@ -1716,17 +1860,19 @@ describe("TaskActivitySection", () => {
   });
 
   it("jumps to an optimistic comment before refresh", async () => {
+    // happy-dom bug: requestSubmit() sets event.submitter to the form, not null,
+    // so React's new FormData(form, submitter) throws.
+    // https://github.com/capricorn86/happy-dom/issues/2438
     highlightListMessageMock.mockReturnValue(true);
-    createTaskCommentMock.mockImplementation(
-      () => new Promise(() => undefined),
-    );
+    const sent = Promise.withResolvers<void>();
+    createTaskCommentMock.mockReturnValue(sent.promise);
 
     render(<TaskActivitySection {...baseProps} latestCommentId="c-old" />);
 
     act(() => {
       editorProps.current?.onChange("Brand new");
     });
-    await userEvent.click(screen.getByRole("button", { name: "Submit" }));
+    await submitCommentWithHappyDomError();
 
     await waitFor(() => {
       expect(screen.getByText("Brand new")).toBeInTheDocument();
@@ -1739,16 +1885,21 @@ describe("TaskActivitySection", () => {
     expect(highlightListMessageMock).toHaveBeenCalled();
     const targetId = highlightListMessageMock.mock.calls.at(-1)?.[1];
     expect(String(targetId)).toMatch(/^optimistic:/);
+    // A send left pending holds every later transition in this worker.
+    await act(async () => sent.resolve());
   });
 
   it("restores the draft when the comment fails to send", async () => {
+    // happy-dom bug: requestSubmit() sets event.submitter to the form, not null,
+    // so React's new FormData(form, submitter) throws.
+    // https://github.com/capricorn86/happy-dom/issues/2438
     createTaskCommentMock.mockRejectedValue(new Error("offline"));
     const { container } = render(<TaskActivitySection {...baseProps} />);
 
     act(() => {
       editorProps.current?.onChange("Keep me");
     });
-    await userEvent.click(screen.getByRole("button", { name: "Submit" }));
+    await submitCommentWithHappyDomError();
 
     await waitFor(() => {
       expect(createTaskCommentMock).toHaveBeenCalled();
@@ -1757,9 +1908,15 @@ describe("TaskActivitySection", () => {
     expect(
       container.querySelector('[data-message-id^="optimistic:"]'),
     ).toBeNull();
+    expect(toastErrorMock).toHaveBeenCalledWith(
+      "Failed to post comment. Try again.",
+    );
   });
 
   it("merges text typed during a failed send with the restored draft", async () => {
+    // happy-dom bug: requestSubmit() sets event.submitter to the form, not null,
+    // so React's new FormData(form, submitter) throws.
+    // https://github.com/capricorn86/happy-dom/issues/2438
     let rejectSend!: (error: Error) => void;
     createTaskCommentMock.mockImplementation(
       () =>
@@ -1772,7 +1929,7 @@ describe("TaskActivitySection", () => {
     act(() => {
       editorProps.current?.onChange("Original");
     });
-    await userEvent.click(screen.getByRole("button", { name: "Submit" }));
+    await submitCommentWithHappyDomError();
 
     await waitFor(() => {
       expect(createTaskCommentMock).toHaveBeenCalled();
@@ -1790,5 +1947,46 @@ describe("TaskActivitySection", () => {
     await waitFor(() => {
       expect(editorProps.current?.value).toBe("Original\nTyped while pending");
     });
+  });
+
+  it("resets activity state and shows fresh events when taskId changes", () => {
+    const firstEvents: TaskEvent[] = [
+      createEvent("task-1-comment", {
+        createdAt: "2026-01-01T10:00:00.000Z",
+        status: null,
+        comment: "First task comment",
+      }),
+    ];
+    const secondEvents: TaskEvent[] = [
+      {
+        ...createEvent("task-2-comment", {
+          createdAt: "2026-01-02T10:00:00.000Z",
+          status: null,
+          comment: "Second task comment",
+        }),
+        taskId: "task-2",
+      },
+    ];
+
+    const { rerender } = render(
+      <TaskActivitySection
+        {...baseProps}
+        taskId="task-1"
+        events={firstEvents}
+      />,
+    );
+
+    expect(screen.getByText("First task comment")).toBeInTheDocument();
+
+    rerender(
+      <TaskActivitySection
+        {...baseProps}
+        taskId="task-2"
+        events={secondEvents}
+      />,
+    );
+
+    expect(screen.queryByText("First task comment")).not.toBeInTheDocument();
+    expect(screen.getByText("Second task comment")).toBeInTheDocument();
   });
 });

@@ -13,25 +13,25 @@ export default function mount(app: Hono) {
       c,
       FREE_SUBSCRIPTIONS_RENEWAL_SYNC_LOCK_KEY,
       async (context) => {
-        console.info(
-          "[sync/free-subscriptions-renewal] Starting local free subscription renewal",
-        );
-        const startedAt = Date.now();
         const result =
           await freeSubscriptionSyncService.renewLocalFreeSubscriptions({
             deadlineMs: context.deadlineMs,
             msRemaining: context.msRemaining,
             shouldContinue: context.shouldContinue,
+            scope: context.scope,
           });
 
-        console.info("[sync/free-subscriptions-renewal] Completed sync", {
-          durationMs: Date.now() - startedAt,
-          preCreated: result.preCreated,
-          renewalErrors: result.renewalErrors,
-          renewed: result.renewed,
-          stoppedEarly: result.stoppedEarly,
+        context.log.set({
+          result: {
+            preCreated: result.preCreated,
+            renewalErrors: result.renewalErrors,
+            renewed: result.renewed,
+            stoppedEarly: result.stoppedEarly,
+          },
         });
       },
+      // The free plan's credits are Mainnet's.
+      { errorDetail: "cause", network: "mainnet" },
     );
   });
 }

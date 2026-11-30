@@ -4,11 +4,14 @@ import { readMessageResultSnapshots } from "@/helpers/chat-result-metadata";
 import { jsonErrorResponse, jsonSuccessResponse } from "@/helpers/openapi";
 import { ok } from "@/helpers/response";
 import prisma from "@/lib/db/prisma";
+import { recordCoreError } from "@/lib/evlog";
 import {
   type OpenAPIHonoWithAuth,
   withOrganizationSlugHeaderParameter,
 } from "@/lib/hono";
+import { messageSafeErrorFields } from "@/lib/safe-error-fields";
 import { requireUserAuthContext } from "@/middleware/auth";
+import { requestPreprodScope } from "@/middleware/network-scope";
 import { chatResultPreviewSchema } from "@/schemas/chat-result-preview.schema";
 import {
   hydrateChatResultSnapshots,
@@ -64,6 +67,8 @@ export default function mount(app: OpenAPIHonoWithAuth) {
   app.openapi(route, async (c) => {
     c.header("Cache-Control", "private, no-store");
     const auth = requireUserAuthContext(c.var.authContext);
+    // A refused Network scope answers its refusal here, before any card is read.
+    void c.var.networkScope.network;
     const { id } = c.req.valid("param");
     const { messageIds } = c.req.valid("query");
     await requireChatRoomUserMembership(id, auth.userId, prisma);
@@ -76,9 +81,13 @@ export default function mount(app: OpenAPIHonoWithAuth) {
       messageId: message.id,
       snapshots: readMessageResultSnapshots(message.metadata),
     }));
+    // A Preprod Job card reads live only on a Preprod request's own scope.
+    const preprodScope = requestPreprodScope(c);
     const scope = await preloadChatResultHydration(
       prepared.flatMap((message) => message.snapshots),
       auth.userId,
+      prisma,
+      preprodScope,
     );
     // One message failing to hydrate is omitted, so only its card errors.
     const settled = await Promise.allSettled(
@@ -88,13 +97,32 @@ export default function mount(app: OpenAPIHonoWithAuth) {
           message.snapshots,
           auth.userId,
           scope,
+          undefined,
+          preprodScope,
         ),
       })),
     );
-    for (const outcome of settled) {
-      if (outcome.status === "rejected") {
-        console.error("Failed to hydrate chat message results", outcome.reason);
-      }
+    // Snapshots quote the results a message shows: content-free fields only.
+    const failures = settled.flatMap((outcome, index) =>
+      outcome.status === "rejected"
+        ? [
+            {
+              messageId: prepared[index]?.messageId,
+              failure: messageSafeErrorFields(outcome.reason),
+            },
+          ]
+        : [],
+    );
+    if (failures.length > 0) {
+      recordCoreError(
+        { operation: "chat_message_results_read", roomId: id },
+        {
+          message: "Could not show the results of some chat messages",
+          why: "Hydrating their result snapshots failed",
+          fix: "Only those messages' result cards show an error. If it repeats, look up the error name and code under failures.",
+        },
+        { failures },
+      );
     }
     return ok(
       c,

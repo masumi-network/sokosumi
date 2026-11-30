@@ -1,4 +1,5 @@
 import type { Prisma } from "@sokosumi/database";
+import { CMO_SOKO_BOT_VERSION_IDS } from "@sokosumi/soko-bot";
 import { canManageSokoBot } from "@/helpers/soko-bot-management";
 import {
   ME_SOKO_BOT,
@@ -6,6 +7,7 @@ import {
   type SokoBotSelector,
 } from "@/helpers/soko-bot-resolver";
 import { sokoBotWorkspaceAccessWhere } from "@/helpers/soko-bot-workspace-access";
+import { sokoBotFace } from "@/lib/cuso-face";
 import prisma from "@/lib/db/prisma";
 import {
   ACTIVE_TURN_STATUSES,
@@ -48,6 +50,11 @@ export async function getSokoBotActivity(
   activeTurnId: string | null;
   lastTurnAt: Date | null;
   lastActivityAt: Date | null;
+  id: string;
+  userId: string | null;
+  avatarSeed: string | null;
+  avatarImageUrl: string | null;
+  avatarCode: string | null;
 } | null> {
   const where = await stateWhere(viewerUserId, workspaceId, selector);
   if (!where) return null;
@@ -61,6 +68,12 @@ export async function getSokoBotActivity(
       status: true,
       lastTurnAt: true,
       lastActivityAt: true,
+      id: true,
+      userId: true,
+      avatarSeed: true,
+      avatarImageUrl: true,
+      avatarCode: true,
+      versionId: true,
       turns: {
         where: {
           ...FOREGROUND_TURN,
@@ -78,6 +91,10 @@ export async function getSokoBotActivity(
     activeTurnId: bot.turns[0]?.id ?? null,
     lastTurnAt: bot.lastTurnAt,
     lastActivityAt: bot.lastActivityAt,
+    id: bot.id,
+    userId: bot.userId,
+    avatarSeed: bot.avatarSeed,
+    ...sokoBotFace(bot),
   };
 }
 
@@ -109,6 +126,7 @@ export async function getSokoBotState(
   const memoryRevisions = (bot.memoryRevisions ?? []).map(safeMemoryRevision);
   return {
     ...bot,
+    ...sokoBotFace(bot),
     memoryHash: memoryRevisions[0]?.hash ?? bot.memoryHash,
     memoryRevisions,
     viewerCanManage: await canManageSokoBot(viewerUserId, bot),
@@ -142,9 +160,11 @@ export async function listSharedSokoBots(
       projectId: true,
       avatarSeed: true,
       avatarImageUrl: true,
+      avatarCode: true,
       status: true,
       archivedAt: true,
       sharedRoomId: true,
+      versionId: true,
     },
   });
   const first = bots[0];
@@ -152,10 +172,60 @@ export async function listSharedSokoBots(
   const viewerCanManage = first
     ? await canManageSokoBot(viewerUserId, first)
     : false;
-  return bots.map(({ userId: _userId, workspaceId: _workspaceId, ...bot }) => ({
-    ...bot,
-    scope:
-      bot.projectId === null ? ("workspace" as const) : ("project" as const),
-    viewerCanManage,
-  }));
+  return bots.map(
+    ({ userId: _userId, workspaceId: _workspaceId, versionId, ...bot }) => ({
+      ...bot,
+      ...sokoBotFace({ ...bot, versionId }),
+      // Cuso as `CUSO_BOT_WHERE` finds him: a Project bot on CMO's version.
+      cuso:
+        bot.projectId !== null &&
+        versionId !== null &&
+        CMO_SOKO_BOT_VERSION_IDS.includes(versionId),
+      scope:
+        bot.projectId === null ? ("workspace" as const) : ("project" as const),
+      viewerCanManage,
+    }),
+  );
+}
+
+/**
+ * Where the bot's last failed foreground turn happened, for the person
+ * reading it. A failed chat reply returns its message and room only when the
+ * reader is a member of that room and the reply still exists; anything else
+ * (scheduled or event work, a room they cannot open) returns nulls.
+ */
+export async function getSokoBotLastFailure(
+  sokoBotId: string,
+  viewerUserId: string,
+): Promise<{ roomId: string | null; messageId: string | null } | null> {
+  const turn = await prisma.sokoBotTurn.findFirst({
+    where: { sokoBotId, parentTurnId: null, status: "FAILED" },
+    orderBy: { createdAt: "desc" },
+    select: {
+      source: true,
+      destinationRoomId: true,
+      chatResponseMessageId: true,
+    },
+  });
+  if (!turn) return null;
+  const reply =
+    turn.source === "CHAT" &&
+    turn.chatResponseMessageId &&
+    turn.destinationRoomId
+      ? await prisma.chatRoomMessage.findFirst({
+          where: {
+            id: turn.chatResponseMessageId,
+            roomId: turn.destinationRoomId,
+            deletedAt: null,
+            room: {
+              archivedAt: null,
+              userMembers: { some: { userId: viewerUserId } },
+            },
+          },
+          select: { id: true, roomId: true },
+        })
+      : null;
+  return reply
+    ? { roomId: reply.roomId, messageId: reply.id }
+    : { roomId: null, messageId: null };
 }

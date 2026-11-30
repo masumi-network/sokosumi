@@ -51,7 +51,10 @@ describe("FilterDropdownMenu", () => {
     await user.hover(selected);
     expect(await screen.findByRole("tooltip")).toHaveTextContent(full);
     await user.click(selected);
-    await user.type(screen.getByPlaceholderText("Search..."), "Europe/Prague");
+    await user.type(
+      screen.getByRole("combobox", { name: "Search..." }),
+      "Europe/Prague",
+    );
     expect(screen.getByRole("option", { name: full })).toBeVisible();
     expect(screen.getByRole("option", { name: full })).toHaveTextContent(full);
     expect(
@@ -59,6 +62,72 @@ describe("FilterDropdownMenu", () => {
     ).toHaveClass("whitespace-normal");
     await user.click(screen.getByRole("option", { name: full }));
     expect(onChange).toHaveBeenCalledWith("Europe/Prague");
+  });
+
+  it("shows a person's initials as the Task cards do", async () => {
+    const user = userEvent.setup();
+    render(
+      <FilterDropdownMenu
+        buttonLabel="Filter"
+        searchPlaceholder="Search..."
+        emptyResultsLabel="No results"
+        sections={[
+          {
+            id: "coworker",
+            label: "Coworker",
+            icon: Folder,
+            value: null,
+            onChange: vi.fn(),
+            options: [
+              {
+                value: "u-1",
+                label: "Mira Tester",
+                avatarLabel: "Mira Tester",
+              },
+            ],
+          },
+        ]}
+      />,
+    );
+    await user.click(screen.getByLabelText("Filter"));
+    await user.click(screen.getByRole("button", { name: /^Coworker/ }));
+    expect(
+      screen.getByRole("option", { name: /Mira Tester/ }),
+    ).toHaveTextContent("MT");
+  });
+
+  it("ends the menu and the sheet with Reset, which resets and closes", async () => {
+    const user = userEvent.setup();
+    const onReset = vi.fn();
+    render(
+      <FilterDropdownMenu
+        buttonLabel="Filter"
+        searchPlaceholder="Search..."
+        emptyResultsLabel="No results"
+        sections={[
+          {
+            id: "status",
+            label: "Status",
+            icon: Folder,
+            value: null,
+            onChange: vi.fn(),
+            options: [{ value: "done", label: "Done" }],
+          },
+        ]}
+        resetAction={{ label: "Reset filters", onReset }}
+      />,
+    );
+    const [desktop, mobile] = screen.getAllByRole("button", { name: "Filter" });
+
+    await user.click(desktop as HTMLElement);
+    await user.click(screen.getByRole("menuitem", { name: "Reset filters" }));
+    expect(onReset).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole("menu")).toBeNull();
+
+    await user.click(mobile as HTMLElement);
+    await user.click(screen.getByRole("button", { name: "Reset filters" }));
+    expect(onReset).toHaveBeenCalledTimes(2);
+    expect(screen.queryByRole("dialog")).toBeNull();
   });
 
   it("opts mobile sheet scroll area into shrinkable content width", () => {
@@ -96,6 +165,35 @@ describe("FilterDropdownMenu", () => {
 
     const optionLabel = screen.getByText(longTaskName);
     expect(optionLabel).toHaveClass(FILTER_DROPDOWN_OPTION_LABEL_CLASS);
+  });
+
+  it("shows the active filter count on both triggers and names it", () => {
+    render(
+      <FilterDropdownMenu
+        buttonLabel="Filters"
+        searchPlaceholder="Search..."
+        emptyResultsLabel="No results"
+        activeCount={{ count: 2, label: "2 active" }}
+        sections={[
+          {
+            id: "task",
+            label: "Task",
+            icon: Folder,
+            value: null,
+            onChange: vi.fn(),
+            options: [],
+          },
+        ]}
+      />,
+    );
+
+    const triggers = screen.getAllByRole("button", {
+      name: "Filters, 2 active",
+    });
+    expect(triggers).toHaveLength(2);
+    for (const trigger of triggers) {
+      expect(trigger).toHaveTextContent("2");
+    }
   });
 
   it("supports a controlled sheet without the built-in mobile trigger", async () => {
@@ -185,7 +283,10 @@ describe("FilterDropdownMenu", () => {
     );
     await user.click(screen.getByLabelText("Filter"));
     await user.click(screen.getByRole("button", { name: "Status All" }));
-    await user.type(screen.getByPlaceholderText("Search..."), "Done");
+    await user.type(
+      screen.getByRole("combobox", { name: "Search..." }),
+      "Done",
+    );
 
     expect(
       screen.getAllByRole("option").map((option) => option.textContent),

@@ -1,8 +1,7 @@
 "use client";
 
 import { useTranslations } from "next-intl";
-import { useQueryState } from "nuqs";
-import { type ReactNode, useEffect } from "react";
+import { type ReactNode, useRef } from "react";
 
 import {
   SEGMENTED_TAB_TRIGGER_CLASS_NAME,
@@ -12,35 +11,33 @@ import {
   TabsList,
   TabsTrigger,
 } from "@/components/ui/tabs";
+import { useNormalizedQueryTab } from "@/hooks/effects/use-normalized-query-tab";
 import { cn } from "@/lib/utils";
 
-type ConnectionsTabValue = "connected-apps" | "mcp";
+import { OAuthAuthorizedClients } from "./authorized-clients";
+
+const ENABLED_TABS = ["connected-apps", "mcp"] as const;
 
 interface ConnectionsTabsProps {
-  connectedAppsContent: ReactNode;
   mcpContent: ReactNode;
 }
 
-const ENABLED_TABS: ConnectionsTabValue[] = ["connected-apps", "mcp"];
-
-export function ConnectionsTabs({
-  connectedAppsContent,
-  mcpContent,
-}: ConnectionsTabsProps) {
+export function ConnectionsTabs({ mcpContent }: ConnectionsTabsProps) {
   const t = useTranslations("App.Connections");
-  const [tab, setTab] = useQueryState("tab", {
-    defaultValue: "connected-apps",
-  });
+  const [activeTab, setTab] = useNormalizedQueryTab(
+    "tab",
+    ENABLED_TABS,
+    "connected-apps",
+  );
+  const appsTabRef = useRef<HTMLButtonElement>(null);
+  const mcpTabRef = useRef<HTMLButtonElement>(null);
 
-  const activeTab = ENABLED_TABS.includes(tab as ConnectionsTabValue)
-    ? (tab as ConnectionsTabValue)
-    : "connected-apps";
-
-  useEffect(() => {
-    if (!ENABLED_TABS.includes(tab as ConnectionsTabValue)) {
-      void setTab("connected-apps");
-    }
-  }, [setTab, tab]);
+  // The empty apps list's "Set up MCP" leaves a panel that is about to hide,
+  // so focus lands on the MCP tab; its panel is next in the Tab order.
+  function showMcp() {
+    void setTab("mcp");
+    mcpTabRef.current?.focus();
+  }
 
   return (
     <Tabs
@@ -52,17 +49,27 @@ export function ConnectionsTabs({
     >
       <TabsList className={cn(SEGMENTED_TABS_LIST_CLASS_NAME, "w-fit")}>
         <TabsTrigger
+          ref={appsTabRef}
           value="connected-apps"
           className={SEGMENTED_TAB_TRIGGER_CLASS_NAME}
         >
           {t("tabs.connectedApps")}
         </TabsTrigger>
-        <TabsTrigger value="mcp" className={SEGMENTED_TAB_TRIGGER_CLASS_NAME}>
+        <TabsTrigger
+          ref={mcpTabRef}
+          value="mcp"
+          className={SEGMENTED_TAB_TRIGGER_CLASS_NAME}
+        >
           {t("tabs.mcp")}
         </TabsTrigger>
       </TabsList>
 
-      <TabsContent value="connected-apps">{connectedAppsContent}</TabsContent>
+      <TabsContent value="connected-apps">
+        <OAuthAuthorizedClients
+          onSetUpMcp={showMcp}
+          onFocusFallback={() => appsTabRef.current?.focus()}
+        />
+      </TabsContent>
       <TabsContent value="mcp">{mcpContent}</TabsContent>
     </Tabs>
   );

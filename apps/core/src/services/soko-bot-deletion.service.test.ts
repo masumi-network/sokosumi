@@ -16,7 +16,16 @@ const {
   deleteManyCalls,
   revokeIntegrationsMock,
   txIntegrationsFindManyMock,
+  forfeitMock,
+  revokeSubscriptionMock,
+  cancelPostsMock,
+  txRoomUpdateManyMock,
+  txRoomMemberFindManyMock,
+  publishRoomsChangedMock,
 } = vi.hoisted(() => ({
+  txRoomUpdateManyMock: vi.fn(),
+  txRoomMemberFindManyMock: vi.fn(),
+  publishRoomsChangedMock: vi.fn(),
   botFindFirstMock: vi.fn(),
   memberFindFirstMock: vi.fn(),
   txBotFindFirstMock: vi.fn(),
@@ -35,15 +44,36 @@ const {
     uploadedTaskFile: 0,
     taskSchedule: 0,
     job: 0,
+    socialPost: 0,
   },
   deleteManyCalls: [] as string[],
   revokeIntegrationsMock: vi.fn(),
   txIntegrationsFindManyMock: vi.fn(),
+  forfeitMock: vi.fn(),
+  revokeSubscriptionMock: vi.fn(),
+  cancelPostsMock: vi.fn(),
+}));
+
+vi.mock("@/helpers/social-post-quote", () => ({
+  cancelUnpublishedSocialPosts: cancelPostsMock,
+}));
+
+vi.mock("@/helpers/cuso-project-credits", () => ({
+  forfeitCusoProjectCredits: forfeitMock,
+}));
+
+vi.mock("@/services/polar-subscription-end.service", () => ({
+  revokeCusoSubscription: revokeSubscriptionMock,
+  revokeSubscriptionsLeftByEnding: vi.fn(),
 }));
 
 vi.mock("@/helpers/chat-room-mention-status", () => ({
   failOpenChatRoomMentions: failOpenMentionsMock,
   publishChatRoomMentionStatuses: publishMentionStatusesMock,
+}));
+
+vi.mock("@/lib/ably/publish", () => ({
+  publishChatRoomsChanged: publishRoomsChangedMock,
 }));
 
 vi.mock("@/lib/db/prisma", () => ({
@@ -63,6 +93,16 @@ function deleteManyRecorder(table: string) {
   });
 }
 
+// Usage rows and hired Jobs are counted per Network in raw SQL; the
+// PostgreSQL tests cover the statements.
+vi.mock("@/helpers/soko-bot-deletion-crossing-rules", () => ({
+  countSokoBotNetworkRows: vi.fn(async () => ({
+    billingRecords: counts.usage,
+    jobs: counts.job,
+  })),
+  applySokoBotRules: vi.fn(async () => ({})),
+}));
+
 vi.mock("@/lib/db/transaction", () => ({
   serializableTransaction: vi.fn(async (operation: (tx: unknown) => unknown) =>
     operation({
@@ -75,6 +115,8 @@ vi.mock("@/lib/db/transaction", () => ({
       chatRoomSokoBotMember: {
         deleteMany: txSokoBotMemberDeleteManyMock,
       },
+      chatRoom: { updateMany: txRoomUpdateManyMock },
+      chatRoomUserMember: { findMany: txRoomMemberFindManyMock },
       sokoBotTurn: {
         updateMany: txTurnUpdateManyMock,
         deleteMany: deleteManyRecorder("turns"),
@@ -101,11 +143,10 @@ vi.mock("@/lib/db/transaction", () => ({
       taskEvent: {
         count: vi.fn(async () => counts.taskEvent),
       },
-      sokoBotUsage: { count: vi.fn(async () => counts.usage) },
       chatRoomMessage: { count: vi.fn(async () => counts.chatMessage) },
       taskFile: { count: vi.fn(async () => counts.uploadedTaskFile) },
       taskSchedule: { count: vi.fn(async () => counts.taskSchedule) },
-      job: { count: vi.fn(async () => counts.job) },
+      socialPost: { count: vi.fn(async () => counts.socialPost) },
     }),
   ),
 }));
@@ -133,6 +174,25 @@ describe("deleteSokoBot", () => {
     failOpenMentionsMock.mockResolvedValue([]);
     publishMentionStatusesMock.mockResolvedValue(undefined);
     txSokoBotMemberDeleteManyMock.mockResolvedValue({ count: 0 });
+    txRoomUpdateManyMock.mockResolvedValue({ count: 1 });
+    txRoomMemberFindManyMock.mockResolvedValue([
+      { userId: "user_a" },
+      { userId: "user_b" },
+    ]);
+  });
+
+  it("cancels every Social post it made that has not gone out", async () => {
+    counts.socialPost = 3;
+
+    const result = await deleteSokoBot(BOT_ID);
+
+    expect(cancelPostsMock).toHaveBeenCalledWith(expect.any(Object), {
+      creatorSokoBotId: BOT_ID,
+    });
+    // Its posts stay as history, and their creator FK restricts a hard delete.
+    expect(result.outcome).toBe("tombstoned");
+    expect(result.retained.socialPosts).toBe(3);
+    expect(txBotDeleteMock).not.toHaveBeenCalled();
   });
 
   it("removes the row outright when nothing references the bot", async () => {
@@ -178,6 +238,31 @@ describe("deleteSokoBot", () => {
     expect(data).not.toHaveProperty("sharedRoomId");
   });
 
+  // SOKD-487: the room used to stay in every member's list, and nobody could remove it.
+  it("archives a deleted shared bot's room and tells its members", async () => {
+    const roomId = "01960001-0001-7001-8001-0000000000aa";
+    txBotFindFirstMock.mockResolvedValue({ id: BOT_ID, sharedRoomId: roomId });
+
+    await deleteSokoBot(BOT_ID);
+
+    expect(txRoomUpdateManyMock).toHaveBeenCalledWith({
+      where: { id: roomId, archivedAt: null },
+      data: { archivedAt: expect.any(Date) },
+    });
+    expect(publishRoomsChangedMock).toHaveBeenCalledWith({
+      userIds: ["user_a", "user_b"],
+      collections: ["active", "archived"],
+      roomId,
+    });
+  });
+
+  it("leaves rooms alone when the bot has no shared room", async () => {
+    await deleteSokoBot(BOT_ID);
+
+    expect(txRoomUpdateManyMock).not.toHaveBeenCalled();
+    expect(publishRoomsChangedMock).not.toHaveBeenCalled();
+  });
+
   it("tombstones a bot that created a Task Schedule, whose creator FK restricts deletion", async () => {
     counts.taskSchedule = 1;
 
@@ -221,6 +306,7 @@ describe("deleteSokoBot", () => {
     const data = txBotUpdateMock.mock.calls[0]?.[0]?.data;
     expect(data.deletedAt).toBeInstanceOf(Date);
     expect(data.name).toBeNull();
+    expect(data.avatarCode).toBeNull(); // a deleted bot frees its look
   });
 
   it("erases everything the bot owned on either path", async () => {
@@ -321,6 +407,43 @@ describe("deleteSokoBot", () => {
     txBotFindFirstMock.mockResolvedValue(null);
 
     await expect(deleteSokoBot(BOT_ID)).rejects.toThrow();
+  });
+
+  it.each([
+    ["deleted", 0],
+    ["tombstoned", 1],
+  ])(
+    "offers the bot to the Cuso write-off when it is %s",
+    async (outcome, tasks) => {
+      counts.task = tasks;
+
+      const result = await deleteSokoBot(BOT_ID);
+
+      expect(result.outcome).toBe(outcome);
+      expect(forfeitMock).toHaveBeenCalledExactlyOnceWith(
+        BOT_ID,
+        expect.any(Object),
+      );
+    },
+  );
+
+  it("ends Cuso's subscription at Polar before the write-off", async () => {
+    await deleteSokoBot(BOT_ID);
+
+    expect(revokeSubscriptionMock).toHaveBeenCalledExactlyOnceWith(BOT_ID);
+    expect(revokeSubscriptionMock.mock.invocationCallOrder[0]).toBeLessThan(
+      forfeitMock.mock.invocationCallOrder[0] ?? 0,
+    );
+  });
+
+  it("deletes nothing and writes nothing off when Polar refuses", async () => {
+    revokeSubscriptionMock.mockRejectedValueOnce(new Error("polar refused"));
+
+    await expect(deleteSokoBot(BOT_ID)).rejects.toThrow("polar refused");
+
+    expect(forfeitMock).not.toHaveBeenCalled();
+    expect(txBotDeleteMock).not.toHaveBeenCalled();
+    expect(txBotUpdateMock).not.toHaveBeenCalled();
   });
 
   it("keeps a tombstone when the assistant uploaded a task file", async () => {

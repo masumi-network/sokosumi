@@ -1,7 +1,11 @@
 import type { SokoBotCapability } from "@sokosumi/soko-bot";
+import type { Network } from "@/lib/network";
 import type { PresetRoute } from "@/lib/soko-bot/classifier";
 
 export interface StartSokoBotTurnInput {
+  network: Network;
+  /** Detached work can reserve a Preprod turn only in the generation it read. */
+  expectedPreprodGeneration?: number | null;
   /**
    * The person the turn acts for: the member who asked, or a personal bot's
    * owner. Null when a shared bot acts on its own (ADR 0057).
@@ -25,6 +29,11 @@ export interface StartSokoBotTurnInput {
      * the turn, so a plan reaches exactly one turn; a lost claim aborts it.
      */
     followUpDelegationIds?: string[];
+    /**
+     * The failed turn these plans were handed to first: this turn may take
+     * them over from it, once (`soko-bot-events-sync`).
+     */
+    followUpRetryOfTurnId?: string;
     status: string;
     taskCursorAt?: Date;
     delegationEventAt?: Date;
@@ -72,9 +81,24 @@ export interface StartSokoBotTurnInput {
      * never tilts a plain "yes" towards a clarifying question.
      */
     classifyMessage?: string;
+    /**
+     * What the person typed in this message, without the room's earlier
+     * messages. Cuso's context organizer reads only these, so a date in an
+     * older message never picks a calendar week.
+     */
+    said?: string;
     /** Bot-to-bot hops behind this turn; see lib/soko-bot/chat-chain.ts. */
     chainDepth?: number;
   };
+  /**
+   * Runtime events persisted atomically in the turn-creation transaction
+   * BEFORE runtime dispatch (e.g. `cmo.production.snapshot` for production
+   * turns), so runtime tools can never run without them.
+   */
+  initialRuntimeEvents?: readonly {
+    type: string;
+    data: Record<string, unknown>;
+  }[];
   /**
    * The bot's own schedule this run belongs to. The turn may update or delete
    * that schedule even when its route has no schedule tools.
@@ -111,5 +135,11 @@ export interface SokoBotTurnStartResult {
   capabilities: readonly SokoBotCapability[];
   duplicate: boolean;
   errorKind?: string | null;
+  /**
+   * The lease this call owns after committing its acknowledgement. If the
+   * acknowledgement response was lost, a CAS proves the commit and renews
+   * the lease. A duplicate can receive it when this call claimed and
+   * acknowledged the start itself. A read of an existing row carries no grant.
+   */
   reconciliationLeaseToken?: string;
 }

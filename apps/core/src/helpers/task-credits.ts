@@ -1,11 +1,13 @@
-import type { Prisma } from "@sokosumi/database";
-import {
-  type Consumption,
-  creditBucketRepository,
-  InsufficientBalanceError,
-} from "@sokosumi/database/repositories";
+import { InsufficientBalanceError } from "@sokosumi/database/repositories";
 import { CORE_API_ERROR_KINDS } from "@sokosumi/utils";
 import { HTTPException } from "hono/http-exception";
+
+import {
+  type SpendResult,
+  spend,
+  spendFailedInPreparation,
+} from "@/lib/credits/spend";
+import type { NetworkScope, SharedDb } from "@/lib/db/network-scope";
 
 import { unprocessableEntity } from "./error";
 
@@ -16,8 +18,16 @@ interface CreateTaskEventTransactionInput {
    */
   userId: string | null;
   organizationId: string | null;
+  /**
+   * The Project the work belongs to: its Project credits are spent first,
+   * then the pool. Absent or null sees only the pool (ADR 0067).
+   */
+  projectId?: string | null;
   cents: bigint;
-  tx: Prisma.TransactionClient;
+  /** The Network whose credits are spent. */
+  scope: NetworkScope;
+  /** The open shared-side transaction the charge commits or rolls back with. */
+  tx: SharedDb;
 }
 
 export function isInsufficientBalanceError(error: unknown): boolean {
@@ -41,46 +51,36 @@ export async function createTaskEventTransaction(
     return null;
   }
 
-  let consumptions: Consumption[];
+  let spent: SpendResult<"in_full">;
   try {
-    consumptions = await creditBucketRepository.prepareConsumption(
-      input.userId,
-      input.organizationId,
-      input.cents,
-      input.tx,
-    );
+    spent = await spend({
+      scope: input.scope,
+      tx: input.tx,
+      kind: "task_credits",
+      payer: {
+        // An empty id is no id, for the bucket choice and the debit alike;
+        // production has none (measured 2026-11-27).
+        userId: input.userId || null,
+        organizationId: input.organizationId || null,
+        projectId: input.projectId ?? null,
+      },
+      quotedCents: input.cents,
+      mode: "in_full",
+    });
   } catch (error) {
-    if (error instanceof InsufficientBalanceError) {
-      throw unprocessableEntity(error.message, {
-        kind: CORE_API_ERROR_KINDS.INSUFFICIENT_BALANCE,
-      });
-    }
-    if (error instanceof Error) {
+    // Any failure before the write is a 422, a refused scope and a conflict
+    // included; a failed write passes as it is.
+    if (spendFailedInPreparation(error) && error instanceof Error) {
       throw unprocessableEntity(error.message);
     }
     throw error;
   }
-
-  const transaction = await input.tx.transaction.create({
-    data: {
-      amount: input.cents * BigInt(-1),
-      ...(input.userId ? { user: { connect: { id: input.userId } } } : {}),
-      ...(input.organizationId
-        ? { organization: { connect: { id: input.organizationId } } }
-        : {}),
-      creditConsumptions: {
-        createMany: {
-          data: consumptions.map((consumption) => ({
-            bucketId: consumption.bucketId,
-            amount: consumption.amount,
-          })),
-        },
-      },
-    },
-    select: {
-      id: true,
-    },
-  });
-
-  return transaction.id;
+  if (spent.outcome === "not_charged") {
+    throw unprocessableEntity(
+      new InsufficientBalanceError(spent.quotedCents, spent.availableCents)
+        .message,
+      { kind: CORE_API_ERROR_KINDS.INSUFFICIENT_BALANCE },
+    );
+  }
+  return spent.transactionId;
 }

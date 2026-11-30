@@ -9,6 +9,8 @@ import {
   SOKO_BOT_NEWSLETTER_CAPABILITIES,
   SOKO_BOT_ROUTE_CAPABILITIES,
   SOKO_BOT_ROUTES,
+  SOKO_BOT_TAINTED_OWN_POST_CAPABILITIES,
+  SOKO_BOT_TAINTED_OWNER_UNSENT_POST_CAPABILITIES,
   SOKO_BOT_WEB_TAINTED_BLOCKED_CAPABILITIES,
   SOKO_BOT_WEB_TAINTED_OUTWARD_CAPABILITIES,
 } from "../policy.js";
@@ -16,6 +18,8 @@ import {
   applyVersionCapabilities,
   DEFAULT_SOKO_BOT_VERSION_ID,
   getSokoBotVersion,
+  SOKO_BOT_VERSIONS,
+  sokoBotAllowsTaintedOwnerPostOps,
 } from "../versions/index.js";
 
 const ADS_WRITES = [
@@ -126,6 +130,11 @@ describe("Soko Bot route capability ceilings", () => {
           SOKO_BOT_BOT_TO_BOT_CAPABILITIES as readonly string[],
         ).not.toContain(read);
       }
+  });
+
+  it("never writes or removes a Task Schedule after reading a page or running a shell", () => {
+    for (const write of ["save_task_schedule", "delete_task_schedule"])
+      expect(SOKO_BOT_WEB_TAINTED_BLOCKED_CAPABILITIES).toContain(write);
   });
 
   it("creates and changes ad campaigns only on MANAGE_WORK, and never from a page's instructions", () => {
@@ -269,6 +278,85 @@ describe("Soko Bot route capability ceilings", () => {
       expect(
         SOKO_BOT_WEB_TAINTED_OUTWARD_CAPABILITIES as readonly string[],
       ).toContain(write);
+  });
+
+  it("allows owner-directed tainted social draft creation and edits while keeping edit/schedule/cancel/publish in the outward exclusion set", () => {
+    // Creating a new draft may be inherited by delegated follow-ups and used on
+    // owner-directed tainted turns (it always waits for approval).
+    expect(SOKO_BOT_WEB_TAINTED_BLOCKED_CAPABILITIES).toContain(
+      "create_social_post",
+    );
+    expect(SOKO_BOT_TAINTED_OWN_POST_CAPABILITIES).toContain(
+      "create_social_post",
+    );
+    expect(
+      SOKO_BOT_WEB_TAINTED_OUTWARD_CAPABILITIES as readonly string[],
+    ).not.toContain("create_social_post");
+
+    // Editing unapproved drafts is allowed on owner-directed tainted chats
+    // (checked via SOKO_BOT_TAINTED_OWN_POST_CAPABILITIES before OUTWARD, and
+    // draft-gated in social.ts), while both edit tools stay in OUTWARD so
+    // delegated follow-up grants never inherit them.
+    for (const draftEdit of [
+      "update_social_post",
+      "update_social_posts",
+    ] as const) {
+      expect(SOKO_BOT_WEB_TAINTED_BLOCKED_CAPABILITIES).toContain(draftEdit);
+      expect(SOKO_BOT_TAINTED_OWN_POST_CAPABILITIES).toContain(draftEdit);
+      expect(SOKO_BOT_WEB_TAINTED_OUTWARD_CAPABILITIES).toContain(draftEdit);
+    }
+    for (const outwardWrite of [
+      "schedule_social_post",
+      "cancel_social_post",
+      "publish_social_post",
+    ] as const) {
+      expect(SOKO_BOT_WEB_TAINTED_BLOCKED_CAPABILITIES).toContain(outwardWrite);
+      expect(SOKO_BOT_WEB_TAINTED_OUTWARD_CAPABILITIES).toContain(outwardWrite);
+      expect(
+        SOKO_BOT_TAINTED_OWN_POST_CAPABILITIES as readonly string[],
+      ).not.toContain(outwardWrite);
+    }
+  });
+
+  it("keeps R11-B taintedOwnerPostOps off on every registered version and excludes publish, ads, and outward sends", () => {
+    for (const version of SOKO_BOT_VERSIONS) {
+      expect(sokoBotAllowsTaintedOwnerPostOps(version), version.id).toBe(false);
+    }
+    expect(
+      sokoBotAllowsTaintedOwnerPostOps({ taintedOwnerPostOps: true }),
+    ).toBe(true);
+    expect([...SOKO_BOT_TAINTED_OWNER_UNSENT_POST_CAPABILITIES]).toEqual([
+      "create_social_post",
+      "update_social_post",
+      "update_social_posts",
+      "schedule_social_post",
+      "cancel_social_post",
+    ]);
+    for (const blocked of [
+      "publish_social_post",
+      ...ADS_WRITES,
+      "post_chat",
+      "open_direct_chat",
+      "send_email_draft",
+      "run_integration_tool",
+      "add_newsletter_subscriber",
+      "publish_announcement",
+    ] as const) {
+      expect(
+        SOKO_BOT_TAINTED_OWNER_UNSENT_POST_CAPABILITIES as readonly string[],
+      ).not.toContain(blocked);
+    }
+    // Existing-post writes stay in OUTWARD so delegated follow-ups never inherit them.
+    for (const existingPostWrite of [
+      "update_social_post",
+      "update_social_posts",
+      "schedule_social_post",
+      "cancel_social_post",
+    ] as const) {
+      expect(SOKO_BOT_WEB_TAINTED_OUTWARD_CAPABILITIES).toContain(
+        existingPostWrite,
+      );
+    }
   });
 
   it("has no newsletter tool that approves, schedules or sends", () => {

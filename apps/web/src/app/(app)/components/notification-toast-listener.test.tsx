@@ -16,7 +16,7 @@ const onNotificationRef = {
 /** Whether the mocked channel is attached, i.e. the page still receives. */
 let isReceiving = true;
 
-vi.mock("@/lib/ably/use-notification-realtime", () => ({
+vi.mock("@/hooks/effects/use-notification-realtime", () => ({
   useNotificationRealtime: ({
     onNotification,
   }: {
@@ -122,6 +122,7 @@ const NOTIFICATION: NotificationEventData = {
   isRead: false,
   readAt: null,
   createdAt: "2026-01-01T00:00:00.000Z",
+  network: null,
   inApp: true,
   osBanner: true,
   created: true,

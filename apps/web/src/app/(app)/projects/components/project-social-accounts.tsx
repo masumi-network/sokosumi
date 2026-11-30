@@ -2,6 +2,8 @@
 
 import type {
   ProjectSocialConnection,
+  SocialAccountChoice,
+  SocialAccountChoices,
   SocialQueueSlots,
 } from "@sokosumi/core-client";
 import { CORE_API_ERROR_KINDS } from "@sokosumi/utils";
@@ -43,7 +45,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { useSocialProviderAvailability } from "@/contexts/social-provider-availability-context";
-import { useMountEffect } from "@/hooks/use-mount-effect";
+import { useProjectSocialAccountsMountedRef } from "@/hooks/effects/use-project-social-accounts-mounted-ref";
 import type { ActionError } from "@/lib/actions/errors/action-error";
 import {
   disconnectProjectSocialConnection,
@@ -54,8 +56,10 @@ import {
 import {
   type ComposioConnectionStage,
   useComposioConnection,
+  type ZernioSignIn,
 } from "@/lib/composio/use-composio-connection";
 import { cn } from "@/lib/utils";
+import { SocialAccountChoiceDialog } from "./social-account-choice-dialog";
 import { ProjectSocialQueueSlots } from "./social-posts/project-social-queue-slots";
 import type { SocialReconnection } from "./social-posts/social-reconnection";
 
@@ -65,6 +69,8 @@ interface ProjectSocialAccountsProps {
   projectId: string;
   /** Closing or closed projects cannot add or replace accounts. */
   connectDisabled?: boolean;
+  /** A CMO Project: CMO connects its accounts, so the list is read-only. */
+  readOnly?: boolean;
   reconnections?: SocialReconnection[];
   onReconnected?: (
     connection: ProjectSocialConnection,
@@ -83,6 +89,22 @@ interface Feedback {
 }
 
 type OAuthAction = "connect" | "reconnect" | "replace";
+
+/** A sign-in that reached several accounts and waits for the person's pick. */
+interface PendingChoice {
+  action: OAuthAction;
+  socialConnectionId?: string;
+  provider: ProjectSocialConnection["provider"];
+  connectionId: string;
+  signIn: ZernioSignIn;
+  choices: SocialAccountChoice[];
+}
+
+function isAccountChoices(
+  value: ProjectSocialConnection | SocialAccountChoices,
+): value is SocialAccountChoices {
+  return "choices" in value;
+}
 
 const STATUS_TRANSLATION_KEYS: Record<
   ProjectSocialConnection["status"],
@@ -154,6 +176,7 @@ export function ProjectSocialAccounts({
   projectId,
   queueSlots,
   connectDisabled = false,
+  readOnly = false,
   reconnections,
   onReconnected,
 }: ProjectSocialAccountsProps) {
@@ -178,6 +201,10 @@ export function ProjectSocialAccounts({
   >(null);
   const [pendingConfirmation, setPendingConfirmation] =
     useState<PendingConfirmation | null>(null);
+  const [pendingChoice, setPendingChoice] = useState<PendingChoice | null>(
+    null,
+  );
+  const [choosing, setChoosing] = useState(false);
   const [refreshing, startRefresh] = useTransition();
   const isBusy = pendingAction !== null || refreshing;
 
@@ -185,13 +212,7 @@ export function ProjectSocialAccounts({
     startRefresh(() => router.refresh());
   }
 
-  useMountEffect(() => {
-    isMountedRef.current = true;
-
-    return () => {
-      isMountedRef.current = false;
-    };
-  });
+  useProjectSocialAccountsMountedRef(isMountedRef);
 
   function showFeedback(nextFeedback: Feedback): void {
     if (!isMountedRef.current) return;
@@ -234,7 +255,10 @@ export function ProjectSocialAccounts({
                 : error.kind ===
                     CORE_API_ERROR_KINDS.SOCIAL_FACEBOOK_PAGE_REQUIRED
                   ? t("errors.facebookPage")
-                  : fallback,
+                  : error.kind ===
+                      CORE_API_ERROR_KINDS.SOCIAL_YOUTUBE_CHANNEL_REQUIRED
+                    ? t("errors.youtubeChannel")
+                    : fallback,
     });
   }
 
@@ -248,6 +272,10 @@ export function ProjectSocialAccounts({
       connections.find((connection) => connection.id === socialConnectionId)
         ?.provider;
     if (!targetProvider || !isProviderEnabled(targetProvider)) return;
+    // What the popup brought back, kept for a second finalize with the pick.
+    const lastSignIn: {
+      current: { connectionId: string; signIn: ZernioSignIn } | null;
+    } = { current: null };
     const outcome = await connect({
       onStart: () => {
         setFeedback(null);
@@ -258,13 +286,29 @@ export function ProjectSocialAccounts({
         initiateProjectSocialConnection({
           projectId,
           action,
+          accountChoice: true,
+          // Zernio returns to this origin; Composio ignores the address.
+          ...(targetProvider === "tiktok" || targetProvider === "linkedin"
+            ? {
+                callbackUrl: new URL("/zernio/callback", window.location.origin)
+                  .href,
+              }
+            : {}),
           ...(provider ? { provider } : {}),
           ...(action !== "connect" && socialConnectionId
             ? { socialConnectionId }
             : {}),
         }),
-      finalize: (connectionId) =>
-        finalizeProjectSocialConnection({ projectId, connectionId }),
+      finalize: (connectionId, signIn) => {
+        lastSignIn.current = { connectionId, signIn };
+        return finalizeProjectSocialConnection({
+          projectId,
+          connectionId,
+          ...signIn,
+          // Core asks only when the sign-in reaches several accounts.
+          offerChoice: true,
+        });
+      },
     });
 
     if (outcome.kind === "in_flight") {
@@ -277,14 +321,21 @@ export function ProjectSocialAccounts({
     }
 
     if (outcome.kind === "connected") {
-      showFeedback({
-        kind: "success",
-        message: t("success.connected", {
-          account: accountName(outcome.value, t("unknownHandle")),
-        }),
-      });
-      if (action === "reconnect" || reconnections) {
-        onReconnected?.(outcome.value, socialConnectionId);
+      const signIn = lastSignIn.current;
+      if (!isAccountChoices(outcome.value)) {
+        showConnected(outcome.value, action, socialConnectionId);
+      } else if (signIn && isMountedRef.current) {
+        // The pick finishes the connection; the busy state stays until then.
+        setPendingChoice({
+          action,
+          socialConnectionId,
+          provider: targetProvider,
+          ...signIn,
+          choices: outcome.value.choices,
+        });
+        return;
+      } else {
+        showFeedback({ kind: "error", message: t("errors.finalize") });
       }
     } else if (outcome.kind === "timeout") {
       showFeedback({ kind: "error", message: t("errors.timeout") });
@@ -296,6 +347,57 @@ export function ProjectSocialAccounts({
     if (action === "replace" || outcome.kind === "connected") {
       refreshAccounts();
     }
+    finishAction();
+  }
+
+  function showConnected(
+    connection: ProjectSocialConnection,
+    action: OAuthAction,
+    socialConnectionId?: string,
+  ): void {
+    showFeedback({
+      kind: "success",
+      message: t("success.connected", {
+        account: accountName(connection, t("unknownHandle")),
+      }),
+    });
+    if (action === "reconnect" || reconnections) {
+      onReconnected?.(connection, socialConnectionId);
+    }
+  }
+
+  async function handleChoose(accountChoiceId: string): Promise<void> {
+    const choice = pendingChoice;
+    if (!choice || choosing) return;
+    setChoosing(true);
+    try {
+      const result = await finalizeProjectSocialConnection({
+        projectId,
+        connectionId: choice.connectionId,
+        ...choice.signIn,
+        accountChoiceId,
+        offerChoice: true,
+      });
+      if (!result.ok) {
+        showActionError(result.error, t("errors.finalize"));
+      } else if (isAccountChoices(result.value)) {
+        showFeedback({ kind: "error", message: t("errors.finalize") });
+      } else {
+        showConnected(result.value, choice.action, choice.socialConnectionId);
+      }
+    } catch {
+      showFeedback({ kind: "error", message: t("errors.finalize") });
+    } finally {
+      endChoice();
+    }
+  }
+
+  /** Nothing was kept for a sign-in nobody finished picking for. */
+  function endChoice(): void {
+    if (!isMountedRef.current) return;
+    setChoosing(false);
+    setPendingChoice(null);
+    refreshAccounts();
     finishAction();
   }
 
@@ -546,74 +648,64 @@ export function ProjectSocialAccounts({
       data-testid="project-social-accounts"
       id="social-accounts"
     >
-      <div className="flex items-center justify-end gap-4">
-        {connectDisabled ? (
-          <p className="text-muted-foreground me-auto text-sm">
-            {t("projectClosed")}
-          </p>
-        ) : null}
-        <DropdownMenu>
-          {/* Disabled on the trigger, not the button: a loading button drops
+      {readOnly ? null : (
+        <div className="flex items-center justify-end gap-4">
+          {connectDisabled ? (
+            <p className="text-muted-foreground me-auto text-sm">
+              {t("projectClosed")}
+            </p>
+          ) : null}
+          <DropdownMenu>
+            {/* Disabled on the trigger, not the button: a loading button drops
               native `disabled`, and only the trigger's own flag stops Radix
               from opening the menu. */}
-          <DropdownMenuTrigger asChild disabled={isBusy || connectDisabled}>
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              className="h-11 shrink-0 md:h-8"
-              loading={pendingAction === "connect"}
-            >
-              <Plus className="size-4" aria-hidden />
-              {t("connectAccount")}
-            </Button>
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="end">
-            {socialProvidersEnabledFirst(enabledProviders).map((provider) => {
-              const { id, name, Icon } = provider;
-              const comingSoon = !isProviderEnabled(provider.id);
-              return (
-                <DropdownMenuItem
-                  key={id}
-                  className="min-h-11"
-                  aria-label={
-                    comingSoon
-                      ? t("connectComingSoon", { provider: name })
-                      : t("connect", { provider: name })
-                  }
-                  disabled={comingSoon}
-                  onSelect={() => {
-                    void startOAuth("connect", undefined, id);
-                  }}
-                >
-                  <Icon
-                    className={cn("size-4", comingSoon && "grayscale")}
-                    aria-hidden
-                  />
-                  {id === "linkedin" && !comingSoon ? (
-                    <span className="flex flex-col">
-                      {name}
-                      <span
-                        className="text-muted-foreground text-xs"
-                        data-testid="linkedin-personal-only"
-                      >
-                        {t("linkedinPersonalOnly")}
-                      </span>
-                    </span>
-                  ) : (
-                    name
-                  )}
-                  {comingSoon ? (
-                    <Badge variant="secondary" className="ms-auto">
-                      {t("comingSoon")}
-                    </Badge>
-                  ) : null}
-                </DropdownMenuItem>
-              );
-            })}
-          </DropdownMenuContent>
-        </DropdownMenu>
-      </div>
+            <DropdownMenuTrigger asChild disabled={isBusy || connectDisabled}>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="h-11 shrink-0 md:h-8"
+                loading={pendingAction === "connect"}
+              >
+                <Plus className="size-4" aria-hidden />
+                {t("connectAccount")}
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end">
+              {socialProvidersEnabledFirst(enabledProviders).map((provider) => {
+                const { id, name, Icon } = provider;
+                const comingSoon = !isProviderEnabled(provider.id);
+                return (
+                  <DropdownMenuItem
+                    key={id}
+                    className="min-h-11"
+                    aria-label={
+                      comingSoon
+                        ? t("connectComingSoon", { provider: name })
+                        : t("connect", { provider: name })
+                    }
+                    disabled={comingSoon}
+                    onSelect={() => {
+                      void startOAuth("connect", undefined, id);
+                    }}
+                  >
+                    <Icon
+                      className={cn("size-4", comingSoon && "grayscale")}
+                      aria-hidden
+                    />
+                    {name}
+                    {comingSoon ? (
+                      <Badge variant="secondary" className="ms-auto">
+                        {t("comingSoon")}
+                      </Badge>
+                    ) : null}
+                  </DropdownMenuItem>
+                );
+              })}
+            </DropdownMenuContent>
+          </DropdownMenu>
+        </div>
+      )}
 
       {feedback ? (
         <p
@@ -678,7 +770,7 @@ export function ProjectSocialAccounts({
                   <p className="text-muted-foreground flex flex-wrap items-center gap-x-2 text-xs">
                     {secondaryHandle ? <span>{secondaryHandle}</span> : null}
                     <span>{t("account", { provider: providerName })}</span>
-                    {connection.provider === "linkedin" ? (
+                    {connection.personalProfile ? (
                       <span data-testid="linkedin-personal-profile">
                         {t("personalProfile")}
                       </span>
@@ -709,99 +801,101 @@ export function ProjectSocialAccounts({
                     </span>
                   </p>
                 </div>
-                <div className="ms-auto flex items-center gap-2">
-                  {canReconnect ? (
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      className="h-11 md:h-8"
-                      disabled={isBusy || connectDisabled || comingSoon}
-                      loading={isRowPending && pendingAction === "reconnect"}
-                      onClick={() => {
-                        void startOAuth("reconnect", connection.id);
-                      }}
-                    >
-                      <RefreshCw className="size-4" aria-hidden />
-                      {t("reconnect")}
-                    </Button>
-                  ) : null}
-                  {canStartOver ? (
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      disabled={isBusy || connectDisabled || comingSoon}
-                      loading={isRowPending && pendingAction === "startOver"}
-                      onClick={() => {
-                        void handleStartOver(connection);
-                      }}
-                    >
-                      <RotateCcw className="size-4" aria-hidden />
-                      {t("startOver")}
-                    </Button>
-                  ) : null}
-                  {canDisconnect ? (
-                    <DropdownMenu>
-                      <DropdownMenuTrigger asChild disabled={isBusy}>
-                        <Button
-                          ref={(node) => {
-                            if (node) {
-                              actionTriggersRef.current.set(
-                                connection.id,
-                                node,
-                              );
-                            } else {
-                              actionTriggersRef.current.delete(connection.id);
+                {readOnly ? null : (
+                  <div className="ms-auto flex items-center gap-2">
+                    {canReconnect ? (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        className="h-11 md:h-8"
+                        disabled={isBusy || connectDisabled || comingSoon}
+                        loading={isRowPending && pendingAction === "reconnect"}
+                        onClick={() => {
+                          void startOAuth("reconnect", connection.id);
+                        }}
+                      >
+                        <RefreshCw className="size-4" aria-hidden />
+                        {t("reconnect")}
+                      </Button>
+                    ) : null}
+                    {canStartOver ? (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        disabled={isBusy || connectDisabled || comingSoon}
+                        loading={isRowPending && pendingAction === "startOver"}
+                        onClick={() => {
+                          void handleStartOver(connection);
+                        }}
+                      >
+                        <RotateCcw className="size-4" aria-hidden />
+                        {t("startOver")}
+                      </Button>
+                    ) : null}
+                    {canDisconnect ? (
+                      <DropdownMenu>
+                        <DropdownMenuTrigger asChild disabled={isBusy}>
+                          <Button
+                            ref={(node) => {
+                              if (node) {
+                                actionTriggersRef.current.set(
+                                  connection.id,
+                                  node,
+                                );
+                              } else {
+                                actionTriggersRef.current.delete(connection.id);
+                              }
+                            }}
+                            type="button"
+                            variant="ghost"
+                            size="icon"
+                            loading={
+                              isRowPending &&
+                              pendingAction !== "reconnect" &&
+                              pendingAction !== "startOver"
                             }
-                          }}
-                          type="button"
-                          variant="ghost"
-                          size="icon"
-                          loading={
-                            isRowPending &&
-                            pendingAction !== "reconnect" &&
-                            pendingAction !== "startOver"
-                          }
-                          aria-label={t("actions", { account: primary })}
-                        >
-                          <MoreHorizontal className="size-4" aria-hidden />
-                        </Button>
-                      </DropdownMenuTrigger>
-                      <DropdownMenuContent align="end">
-                        {connection.status === "active" ? (
+                            aria-label={t("actions", { account: primary })}
+                          >
+                            <MoreHorizontal className="size-4" aria-hidden />
+                          </Button>
+                        </DropdownMenuTrigger>
+                        <DropdownMenuContent align="end">
+                          {connection.status === "active" ? (
+                            <DropdownMenuItem
+                              className="min-h-11"
+                              onSelect={() => {
+                                void handleSyncNow(connection);
+                              }}
+                            >
+                              {t("syncNow")}
+                            </DropdownMenuItem>
+                          ) : null}
+                          {canReplace ? (
+                            <DropdownMenuItem
+                              className="min-h-11"
+                              onSelect={() => {
+                                requestConfirmation("replace", connection);
+                              }}
+                            >
+                              {t("replace")}
+                            </DropdownMenuItem>
+                          ) : null}
                           <DropdownMenuItem
                             className="min-h-11"
+                            variant="destructive"
                             onSelect={() => {
-                              void handleSyncNow(connection);
+                              requestConfirmation("disconnect", connection);
                             }}
                           >
-                            {t("syncNow")}
+                            {t("disconnect")}
                           </DropdownMenuItem>
-                        ) : null}
-                        {canReplace ? (
-                          <DropdownMenuItem
-                            className="min-h-11"
-                            onSelect={() => {
-                              requestConfirmation("replace", connection);
-                            }}
-                          >
-                            {t("replace")}
-                          </DropdownMenuItem>
-                        ) : null}
-                        <DropdownMenuItem
-                          className="min-h-11"
-                          variant="destructive"
-                          onSelect={() => {
-                            requestConfirmation("disconnect", connection);
-                          }}
-                        >
-                          {t("disconnect")}
-                        </DropdownMenuItem>
-                      </DropdownMenuContent>
-                    </DropdownMenu>
-                  ) : null}
-                </div>
+                        </DropdownMenuContent>
+                      </DropdownMenu>
+                    ) : null}
+                  </div>
+                )}
               </li>
             );
           })}
@@ -816,10 +910,25 @@ export function ProjectSocialAccounts({
         </div>
       )}
 
-      {queueSlots ? (
+      {queueSlots && !readOnly ? (
         <ProjectSocialQueueSlots
           projectId={projectId}
           queueSlots={queueSlots}
+        />
+      ) : null}
+
+      {pendingChoice ? (
+        <SocialAccountChoiceDialog
+          choices={pendingChoice.choices}
+          provider={
+            SOCIAL_PROVIDERS.find(({ id }) => id === pendingChoice.provider)
+              ?.name ?? pendingChoice.provider
+          }
+          isConnecting={choosing}
+          onChoose={(accountChoiceId) => {
+            void handleChoose(accountChoiceId);
+          }}
+          onCancel={endChoice}
         />
       ) : null}
 

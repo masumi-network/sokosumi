@@ -1,16 +1,28 @@
 "use client";
 
-import type { CreateProjectVideoJobRequest } from "@sokosumi/core-client";
-import { CORE_API_ERROR_KINDS } from "@sokosumi/utils";
-import { AlertTriangle, Columns2, X } from "lucide-react";
+import type {
+  CreateProjectVideoJobRequest,
+  SetStudioAssetFeedbackData,
+  StudioAdHeadline,
+  StudioLogoPosition,
+  StudioProduct,
+  StudioProductIdentity,
+  StudioProductPhoto,
+} from "@sokosumi/core-client";
+import { CORE_API_ERROR_KINDS, productBrief } from "@sokosumi/utils";
+import {
+  AlertTriangle,
+  ChevronDown,
+  Columns2,
+  Download,
+  X,
+} from "lucide-react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useTranslations } from "next-intl";
 import {
-  type RefObject,
   useCallback,
-  useEffect,
-  useLayoutEffect,
   useMemo,
+  useOptimistic,
   useRef,
   useState,
   useTransition,
@@ -20,49 +32,83 @@ import { toast } from "sonner";
 import { switchScopeHref } from "@/app/components/project-scope/project-scope-href";
 import { openProjectScope } from "@/app/components/project-scope/sidebar-project-scope-state";
 import { Button } from "@/components/ui/button";
+import { useImageStudioSteadyDock } from "@/hooks/effects/use-image-studio-steady-dock";
+import { useImageStudioWorkspaceBrief } from "@/hooks/effects/use-image-studio-workspace-brief";
+import { useIntersectionObserver } from "@/hooks/effects/use-intersection-observer";
+import { useScrollIntoViewWhen } from "@/hooks/effects/use-scroll-into-view-when";
 import useIsApplePlatform from "@/hooks/use-is-apple-platform";
-import { useMountEffect } from "@/hooks/use-mount-effect";
 import {
+  listStudioBatchAssets,
   prepareStudioAssetSocialMedia,
   requestImageJobCancel,
+  saveStudioAdHeadline,
   startVideoGeneration,
   writeStudioAssetCaption,
 } from "@/lib/actions/image-studio/action";
+import {
+  hideStudioAsset,
+  rateStudioAsset,
+  recordStudioAssetView,
+} from "@/lib/actions/image-studio/feedback";
 import { writeSocialComposePrefill } from "@/lib/social-compose-prefill";
 import { cn } from "@/lib/utils";
 
 import {
   clampToModel,
-  curatedModels,
+  defaultModel,
+  defaultVideoModel,
+  imageRepeatRoute,
   modelById,
-  modelIdForRepeat,
   resolveModel,
   settingsOf,
-  supportsVariation,
   videoModelsFor,
 } from "./catalog";
+import {
+  createStudioAdArchive,
+  MAX_ARCHIVE_BYTES,
+  MAX_ARCHIVE_IMAGES,
+  MAX_ARCHIVE_MIB,
+  saveStudioDownload,
+} from "./studio-ad-download";
+import type {
+  StudioBatchDownloadReview,
+  StudioBatchProduct,
+} from "./studio-batch";
+import { StudioChat } from "./studio-chat";
 import {
   STUDIO_COLUMN_FEED_HEIGHT_CLASS,
   STUDIO_COLUMN_MOBILE_APPLE_HEIGHT_CLASS,
   STUDIO_COLUMN_MOBILE_SHELL_CLASS,
   STUDIO_COMPOSER_GUTTER_CLASS,
 } from "./studio-classes";
+import { StudioCompare } from "./studio-compare";
 import { StudioComposer } from "./studio-composer";
+import { StudioCreativeStart } from "./studio-creative-start";
 import { StudioFailedSubmission } from "./studio-failed-submission";
+import { getDistinctProviderError } from "./studio-failure-notice";
 import { StudioGallery } from "./studio-gallery";
+import { StudioGalleryColumn } from "./studio-gallery-column";
+import { readStudioHeadlineKit } from "./studio-headline-kit";
+import { usesExactFontOverlay } from "./studio-lettering";
 import { StudioLightbox } from "./studio-lightbox";
-import { StudioTemplateCarousel } from "./studio-template-picker";
-import type { StudioTemplate } from "./studio-templates";
+import { StudioLogoPositionSelect } from "./studio-logo-position-select";
+import { StudioModelScoreboard } from "./studio-model-scoreboard";
+import { StudioProjectToolbar } from "./studio-project-toolbar";
+import { StudioTemplateCanvas } from "./studio-template-canvas";
+import { type StudioBrief, unfilledTemplateSlots } from "./studio-templates";
 import {
   StudioModeSwitch,
   StudioVideoComposer,
-  type StudioVideoDraft,
-  videoDraftFor,
+  type StudioVideoSettings,
+  videoSettingsFor,
 } from "./studio-video-composer";
+import { StudioWebsiteTools } from "./studio-website-tools";
 import {
   creditsByAssetId,
   elapsedByAssetId,
   isActive,
+  isVideoAsset,
+  MAX_STUDIO_REFERENCES,
   type StudioAsset,
   type StudioCatalog,
   type StudioJob,
@@ -100,18 +146,9 @@ interface StudioCaptionDraft {
  * The studio.
  *
  * An empty studio offers style briefs in the center. Once generation starts,
- * results fill the feed and the styles move into the composer's toolbar. Models
- * and generation settings remain summaries that open on demand.
- *
- * There is no conversational assistant here, by design. Generating images is a
- * form — a brief, some models, a frame — and the thing worth optimising is how
- * many models one brief can reach and how quickly their results can be read
- * side by side. A chat column bought none of that and spent a quarter of the
- * width on it.
- *
- * What the person is aiming at — models and frame — is still held here rather
- * than inside the composer, because the lightbox's "new variation" and the
- * gallery's reference selection both read from it.
+ * results fill the feed and styles move into the composer's toolbar. The ad
+ * editor opens beside the gallery on wide screens. The gallery, lightbox and
+ * composer share the selected references and generation settings.
  */
 export function ImageStudio({
   catalog,
@@ -119,7 +156,12 @@ export function ImageStudio({
   initialState,
   labels,
   projectId,
+  projectLogo: initialProjectLogo,
+  studioLogoPosition: initialLogoPosition,
   projectScopePrompt,
+  recentProjects,
+  websiteUrl,
+  readOnly = false,
 }: {
   /**
    * The model catalog, read once by the page.
@@ -138,7 +180,20 @@ export function ImageStudio({
    * project before anything is sent.
    */
   projectId: string | null;
+  projectLogo?: string | null;
+  studioLogoPosition?: StudioLogoPosition | null;
   projectScopePrompt?: React.ReactNode;
+  /**
+   * All projects in a workspace that already has Studio images: shown in
+   * place of the first-ad hero and its sample-ad backdrop.
+   */
+  recentProjects?: React.ReactNode;
+  websiteUrl?: string | null;
+  /**
+   * A CMO Project: CMO makes its images, so the studio shows them without a
+   * composer, brand tools or draw actions (ADR 0066).
+   */
+  readOnly?: boolean;
 }) {
   // Only for the strings that interpolate a count; see `StudioLabels`.
   const t = useTranslations("App.Studio");
@@ -147,6 +202,11 @@ export function ImageStudio({
   const isApple = useIsApplePlatform();
   const searchParams = useSearchParams();
   const [checkedIds, setCheckedIds] = useState<string[]>([]);
+  const [comparing, setComparing] = useState<{
+    projectId: string;
+    batchId: string;
+    returnFocus: HTMLElement | null;
+  } | null>(null);
   /**
    * Open on the version the URL names.
    *
@@ -164,7 +224,21 @@ export function ImageStudio({
   const [viewing, setViewing] = useState<Viewing>(
     initialSelectedAssetId ? { mode: "single" } : null,
   );
-  const [prompt, setPrompt] = useState("");
+  const [assistant, setAssistant] = useState<{
+    open: boolean;
+    asset: StudioAsset | null;
+  } | null>(null);
+  const assistantTriggerRef = useRef<HTMLButtonElement>(null);
+  const assistantCloseRef = useRef<HTMLButtonElement>(null);
+  const [prompt, setPrompt] = useImageStudioWorkspaceBrief(projectId);
+  const [draftProduct, setDraftProduct] = useState<StudioProductIdentity>();
+  const productDetailsRef = useRef<string | null>(null);
+  const [batchProducts, setBatchProducts] = useState<StudioBatchProduct[]>([]);
+  const catalogPhotoRef = useRef<string | null>(null);
+  const [uploadingPhoto, setUploadingPhoto] = useState(false);
+  const [productPhoto, setProductPhoto] = useState<StudioProductPhoto | null>(
+    null,
+  );
   const [hasNewerSettings, setHasNewerSettings] = useState(false);
   const [composerKey, setComposerKey] = useState(0);
   const [parentAssetId, setParentAssetId] = useState<
@@ -179,6 +253,19 @@ export function ImageStudio({
     [],
   );
   const [pending, startTransition] = useTransition();
+  const [downloadingAds, startAdDownload] = useTransition();
+  const [savedHeadlines, setSavedHeadlines] = useState<
+    Record<string, StudioAdHeadline>
+  >({});
+  const [savingHeadline, startHeadlineSave] = useTransition();
+  const headlineSaveInProgress = useRef(false);
+  const [archiveLogoOverride, setArchiveLogoOverride] =
+    useState<StudioLogoPosition | null>();
+  const [brandKitLogo, setBrandKitLogo] = useState<{
+    projectId: string;
+    logo: string | null;
+    position: StudioLogoPosition | null;
+  }>();
   const [actionError, setActionError] = useState<string | null>(null);
   const [dismissedJobIds, setDismissedJobIds] = useState<string[]>([]);
   const [captionByAssetId, setCaptionByAssetId] = useState<
@@ -190,23 +277,19 @@ export function ImageStudio({
   const hasVideo = catalog.videoModels.length > 0;
   const [mode, setMode] = useState<"image" | "video">("image");
   const [videoSource, setVideoSource] = useState<StudioAsset | null>(null);
-  const [videoDraft, setVideoDraft] = useState<StudioVideoDraft | null>(null);
+  const [videoSettings, setVideoSettings] =
+    useState<StudioVideoSettings | null>(null);
   const [videoBusy, startVideoTransition] = useTransition();
-  const videoModels = videoModelsFor(catalog, videoSource ? "image" : "text");
-  const activeVideoDraft =
-    videoDraft && videoModels.some((model) => model.id === videoDraft.modelId)
-      ? videoDraft
-      : videoModels[0]
-        ? videoDraftFor(videoModels[0])
-        : null;
+  const automaticVideoModel = defaultVideoModel(
+    catalog,
+    videoSource ? "image" : "text",
+  );
+  const activeVideoSettings = automaticVideoModel
+    ? videoSettingsFor(automaticVideoModel, videoSettings)
+    : null;
 
   const [target, setTarget] = useState<StudioTarget>(() => {
-    // The curated five, in Core's order. Only the opening selection: every one
-    // of them can be unselected, the rest of the catalog can be added, and
-    // bulk selection is bounded by the 12-image purchase ceiling. Nothing
-    // below treats these five as special after this line.
     return {
-      modelIds: curatedModels(catalog).map((model) => model.id),
       settings: {
         aspectRatio: "1:1",
         resolution: "1K",
@@ -216,10 +299,13 @@ export function ImageStudio({
     };
   });
 
+  const studioRootRef = useRef<HTMLDivElement>(null);
+
   const syncSelectionToUrl = useCallback(
     (assetId: string | null) => {
-      // A saved image selection needs an explicit project scope.
-      if (!projectId) return;
+      // A saved image selection needs an explicit project scope, and a hidden
+      // or unmounted studio must not rewrite the URL it left behind.
+      if (!projectId || !studioRootRef.current) return;
       const next = new URLSearchParams(searchParams.toString());
       if (assetId) next.set("v", assetId);
       else next.delete("v");
@@ -233,6 +319,14 @@ export function ImageStudio({
   // Keep the queue mounted while the landing page starts work in a project.
   const [pickedProjectId, setPickedProjectId] = useState<string | null>(null);
   const activeProjectId = projectId ?? pickedProjectId;
+  const currentBrandLogo =
+    brandKitLogo?.projectId === activeProjectId ? brandKitLogo : undefined;
+  const projectLogo = currentBrandLogo
+    ? currentBrandLogo.logo
+    : initialProjectLogo;
+  const defaultLogoPosition = currentBrandLogo
+    ? currentBrandLogo.position
+    : initialLogoPosition;
 
   const studio = useStudioState({
     projectId: activeProjectId,
@@ -251,6 +345,96 @@ export function ImageStudio({
     hasOlder,
   } = studio;
 
+  const [ratingBusyIds, setRatingBusyIds] = useState<string[]>([]);
+  const [, startFeedback] = useTransition();
+  const [visibleAssets, updateFeedback] = useOptimistic(
+    state.assets,
+    (
+      assets,
+      update: {
+        asset: StudioAsset;
+        feedback?: SetStudioAssetFeedbackData["body"];
+        hide?: boolean;
+      },
+    ) =>
+      update.hide
+        ? assets.filter((asset) => asset.id !== update.asset.id)
+        : assets.map((asset) => {
+            if (asset.id !== update.asset.id || !update.feedback) return asset;
+            const previous = asset.myThumb ?? null;
+            const thumb = update.feedback.thumb;
+            return {
+              ...asset,
+              myThumb: thumb,
+              myReasons: update.feedback.reasons ?? [],
+              myComment: update.feedback.comment ?? null,
+              thumbsUp:
+                (asset.thumbsUp ?? 0) -
+                Number(previous === 1) +
+                Number(thumb === 1),
+              thumbsDown:
+                (asset.thumbsDown ?? 0) -
+                Number(previous === -1) +
+                Number(thumb === -1),
+            };
+          }),
+  );
+
+  function handleRate(
+    asset: StudioAsset,
+    feedback: SetStudioAssetFeedbackData["body"],
+  ) {
+    if (ratingBusyIds.includes(asset.id)) return;
+    setRatingBusyIds((current) => [...current, asset.id]);
+    startFeedback(async () => {
+      updateFeedback({ asset, feedback });
+      try {
+        const result = await rateStudioAsset({
+          projectId: asset.projectId,
+          assetId: asset.id,
+          feedback,
+        });
+        if (!result.ok) toast.error(t("Rating.saveFailed"));
+        else studio.updateRating(asset.id, result.value);
+      } catch {
+        toast.error(t("Rating.saveFailed"));
+      } finally {
+        setRatingBusyIds((current) => current.filter((id) => id !== asset.id));
+      }
+    });
+  }
+
+  function handleHide(asset: StudioAsset) {
+    if (ratingBusyIds.includes(asset.id)) return;
+    setRatingBusyIds((current) => [...current, asset.id]);
+    startFeedback(async () => {
+      updateFeedback({ asset, hide: true });
+      try {
+        const result = await hideStudioAsset({
+          projectId: asset.projectId,
+          assetId: asset.id,
+        });
+        if (!result.ok) toast.error(t("Rating.hideFailed"));
+        else {
+          studio.removeAsset(asset.id);
+          setCheckedIds((current) => current.filter((id) => id !== asset.id));
+          setViewing(null);
+        }
+      } catch {
+        toast.error(t("Rating.hideFailed"));
+      } finally {
+        setRatingBusyIds((current) => current.filter((id) => id !== asset.id));
+      }
+    });
+  }
+
+  const handleViewed = useCallback((asset: StudioAsset) => {
+    void recordStudioAssetView({
+      projectId: asset.projectId,
+      assetId: asset.id,
+    }).catch(() => {});
+  }, []);
+
   /**
    * Bring the deep-linked tile onto the screen, once.
    *
@@ -259,12 +443,16 @@ export function ImageStudio({
    * DOM-only: there is no React state for "where the gallery is scrolled to",
    * which is exactly the kind of external system an Effect is for.
    */
-  useMountEffect(() => {
-    if (!initialSelectedAssetId) return;
-    document
-      .querySelector(`[data-asset-id="${CSS.escape(initialSelectedAssetId)}"]`)
-      ?.scrollIntoView({ block: "center" });
-  });
+  useScrollIntoViewWhen(
+    () =>
+      initialSelectedAssetId
+        ? document.querySelector(
+            `[data-asset-id="${CSS.escape(initialSelectedAssetId)}"]`,
+          )
+        : null,
+    true,
+    { block: "center" },
+  );
 
   const queue = useGenerationQueue({
     onAccepted: useCallback(
@@ -286,11 +474,209 @@ export function ImageStudio({
   const checkedAssets = useMemo(
     () =>
       checkedIds.flatMap((id) => {
-        const asset = state.assets.find((asset) => asset.id === id);
+        const asset = visibleAssets.find((asset) => asset.id === id);
         return asset ? [asset] : [];
       }),
-    [checkedIds, state.assets],
+    [checkedIds, visibleAssets],
   );
+  const referenceProjectIds = new Set(
+    checkedAssets.map(({ projectId }) => projectId),
+  );
+  const generationProjectId =
+    referenceProjectIds.size > 1
+      ? null
+      : ([...referenceProjectIds][0] ?? activeProjectId);
+
+  function compareBatch(asset: StudioAsset) {
+    if (!asset.batchId) return;
+    const returnFocus = document.querySelector<HTMLButtonElement>(
+      `[data-asset-id="${CSS.escape(asset.id)}"] > button`,
+    );
+    setViewing(null);
+    setComparing({
+      projectId: asset.projectId,
+      batchId: asset.batchId,
+      returnFocus,
+    });
+  }
+
+  function archiveLimitFor(assets: StudioAsset[]) {
+    if (assets.length > MAX_ARCHIVE_IMAGES)
+      return t("archiveImageLimit", { count: MAX_ARCHIVE_IMAGES });
+    if (assets.reduce((sum, asset) => sum + asset.bytes, 0) > MAX_ARCHIVE_BYTES)
+      return t("archiveSizeLimit", { size: MAX_ARCHIVE_MIB });
+    return null;
+  }
+
+  const archiveLimit = archiveLimitFor(checkedAssets);
+  const canBrandArchive =
+    Boolean(projectLogo) &&
+    checkedAssets.length > 1 &&
+    checkedAssets.every(
+      (asset) => asset.projectId === activeProjectId && !isVideoAsset(asset),
+    );
+
+  const archiveLogo = canBrandArchive
+    ? archiveLogoOverride === undefined
+      ? (defaultLogoPosition ?? undefined)
+      : (archiveLogoOverride ?? undefined)
+    : undefined;
+
+  function handleDownloadAds() {
+    if (
+      downloadingAds ||
+      headlineSaveInProgress.current ||
+      archiveLimit ||
+      checkedAssets.length < 2
+    )
+      return;
+    startAdDownload(async () => {
+      try {
+        await downloadArchive(
+          checkedAssets,
+          archiveLogo ? "studio-branded-ads.zip" : "studio-ads.zip",
+          archiveLogo,
+        );
+      } catch {
+        toast.error(
+          t(archiveLogo ? "brandExportFailed" : "archiveDownloadFailed"),
+        );
+      }
+    });
+  }
+
+  function headlineForAsset(asset: StudioAsset) {
+    const saved = savedHeadlines[asset.id];
+    const latest =
+      saved && saved.revision > (asset.headline?.revision ?? 0)
+        ? saved
+        : asset.headline;
+    return latest?.text ?? "";
+  }
+
+  function rememberHeadlines(
+    updates: { assetId: string; headline: StudioAdHeadline }[],
+  ) {
+    if (!updates.length) return;
+    setSavedHeadlines((current) => {
+      const next = { ...current };
+      for (const { assetId, headline } of updates) {
+        if ((next[assetId]?.revision ?? -1) < headline.revision) {
+          next[assetId] = headline;
+        }
+      }
+      return next;
+    });
+  }
+
+  function changeHeadline(asset: StudioAsset, text: string) {
+    if (!usesExactFontOverlay(asset, state.jobs)) return;
+    if (headlineSaveInProgress.current || downloadingAds) return;
+    headlineSaveInProgress.current = true;
+    startHeadlineSave(async () => {
+      try {
+        const saved = await saveStudioAdHeadline({
+          projectId: asset.projectId,
+          assetId: asset.id,
+          text: text || null,
+        });
+        rememberHeadlines([{ assetId: asset.id, headline: saved }]);
+      } catch {
+        toast.error(t("headlineSaveFailed"));
+      } finally {
+        headlineSaveInProgress.current = false;
+      }
+    });
+  }
+
+  async function downloadArchive(
+    assets: StudioAsset[],
+    filename: string,
+    logo?: StudioLogoPosition,
+  ) {
+    const reviewedAssets = assets.flatMap((asset) => {
+      const text =
+        isVideoAsset(asset) || !usesExactFontOverlay(asset, state.jobs)
+          ? ""
+          : headlineForAsset(asset);
+      return text ? [{ id: asset.id, projectId: asset.projectId, text }] : [];
+    });
+    const reviewedProjects = [
+      ...new Set(reviewedAssets.map(({ projectId }) => projectId)),
+    ];
+    const approvals = new Map(
+      await Promise.all(
+        reviewedProjects.map(
+          async (projectId) =>
+            [projectId, await readStudioHeadlineKit(projectId)] as const,
+        ),
+      ),
+    );
+    if (
+      reviewedAssets.some(
+        ({ text, projectId }) =>
+          !approvals.get(projectId)?.approvedLines.includes(text),
+      )
+    ) {
+      toast.error(t("archiveHeadlineRemoved"));
+      return;
+    }
+    const archive = reviewedAssets.length
+      ? await createStudioAdArchive(
+          assets,
+          logo,
+          Object.fromEntries(reviewedAssets.map(({ id, text }) => [id, text])),
+          state.jobs,
+          Object.fromEntries(
+            [...approvals].map(([projectId, kit]) => [projectId, kit.look]),
+          ),
+        )
+      : await createStudioAdArchive(assets, logo, undefined, state.jobs);
+    saveStudioDownload(
+      new Blob([archive], { type: "application/zip" }),
+      filename,
+    );
+  }
+
+  function handleDownloadBatch(
+    { projectId, batchId }: StudioAsset,
+    logo?: StudioLogoPosition,
+    review?: StudioBatchDownloadReview,
+  ) {
+    if (downloadingAds || headlineSaveInProgress.current || !batchId) return;
+    startAdDownload(async () => {
+      try {
+        const assets = await listStudioBatchAssets({ projectId, batchId });
+        if (review) {
+          const reviewedHeadlines = new Map(
+            review.assets.map((asset) => [asset.id, headlineForAsset(asset)]),
+          );
+          if (
+            assets.length !== review.assets.length ||
+            assets.some(
+              (asset) =>
+                reviewedHeadlines.get(asset.id) !== headlineForAsset(asset),
+            )
+          ) {
+            review.onChanged();
+            return;
+          }
+        }
+        const limit = archiveLimitFor(assets);
+        if (limit) {
+          toast.error(limit);
+          return;
+        }
+        await downloadArchive(
+          assets,
+          logo ? "studio-branded-ad-batch.zip" : "studio-ad-batch.zip",
+          logo,
+        );
+      } catch {
+        toast.error(t(logo ? "brandExportFailed" : "archiveDownloadFailed"));
+      }
+    });
+  }
 
   /**
    * The most recent generation that ended badly and has not been superseded.
@@ -311,7 +697,7 @@ export function ImageStudio({
     viewing?.mode === "compare"
       ? checkedAssets.slice(0, 4)
       : viewing?.mode === "single" && selectedAsset
-        ? [selectedAsset]
+        ? visibleAssets.filter((asset) => asset.id === selectedAsset.id)
         : [];
 
   async function scheduleAsset(asset: StudioAsset) {
@@ -374,36 +760,82 @@ export function ImageStudio({
     from: "asset" | "job",
     reroll = false,
   ) {
-    if (
-      from === "asset" &&
-      !reroll &&
-      !supportsVariation(catalog, source.model)
-    )
-      return;
+    const job = from === "job" ? (source as StudioJob) : null;
+    const referenceCount = job
+      ? job.referenceAssetIds.length +
+        (job.useProductCutout ? 0 : (job.referenceFileIds?.length ?? 0))
+      : reroll
+        ? 0
+        : 1;
+    const route = imageRepeatRoute(catalog, source, referenceCount);
+    if (!route || refuseUnfilledSlots([source.prompt], source)) return;
+    const { model, letterExistingBackdrop: letteringEdit } = route;
+    const settings = clampToModel(model, settingsOf(source));
     const id = crypto.randomUUID();
+    const sourceJob =
+      job ??
+      state.jobs.find(
+        (candidate) => candidate.id === (source as StudioAsset).jobId,
+      );
+    const exportHeadline =
+      from === "job"
+        ? job?.exportHeadline
+        : source.lettering === "ideogram"
+          ? headlineForAsset(source as StudioAsset) || sourceJob?.exportHeadline
+          : undefined;
+    const inheritsCutout = job?.useProductCutout && job.parentAssetId !== null;
     const request: QueuedGeneration = {
       id,
       // Whatever it repeats already lives in a project, and Core only accepts
       // references from the project the generation runs in.
       projectId: source.projectId,
       prompt: source.prompt,
-      modelId: modelIdForRepeat(catalog, source.model) ?? "",
-      modelLabel: source.model,
+      ...(job?.templateId ? { templateId: job.templateId } : {}),
+      ...(job?.creativeDirection
+        ? { creativeDirection: job.creativeDirection }
+        : {}),
+      ...(job?.variationIndex !== undefined
+        ? { variationIndex: job.variationIndex }
+        : {}),
+      modelId: model.id,
+      modelLabel: model.label,
+      ...(letteringEdit ? { letterExistingBackdrop: true } : {}),
       // A re-roll is a fresh draw of the same brief: no seed, or the model
       // would hand back the picture it already made.
-      settings: reroll
-        ? { ...settingsOf(source), seed: null }
-        : settingsOf(source),
-      parentAssetId: reroll
-        ? null
-        : from === "asset"
-          ? (source as StudioAsset).id
-          : (source as StudioJob).parentAssetId,
-      referenceAssetIds: reroll
-        ? []
-        : from === "asset"
-          ? [(source as StudioAsset).id]
-          : (source as StudioJob).referenceAssetIds,
+      settings: reroll ? { ...settings, seed: null } : settings,
+      parentAssetId:
+        reroll && !letteringEdit
+          ? null
+          : from === "asset"
+            ? letteringEdit
+              ? ((source as StudioAsset).parentId ?? (source as StudioAsset).id)
+              : (source as StudioAsset).id
+            : (source as StudioJob).parentAssetId,
+      referenceAssetIds:
+        reroll && !letteringEdit
+          ? []
+          : from === "asset"
+            ? [
+                letteringEdit
+                  ? ((source as StudioAsset).parentId ??
+                    (source as StudioAsset).id)
+                  : (source as StudioAsset).id,
+              ]
+            : (source as StudioJob).referenceAssetIds,
+      ...(source.product ? { product: source.product } : {}),
+      ...(source.lettering ? { lettering: source.lettering } : {}),
+      ...(exportHeadline ? { exportHeadline } : {}),
+      ...(!reroll && !inheritsCutout && job?.referenceFileIds?.length
+        ? {
+            referenceFileIds: job.referenceFileIds,
+            ...(job.brandReferenceCount
+              ? { brandReferenceCount: job.brandReferenceCount }
+              : {}),
+          }
+        : {}),
+      ...(!reroll && !inheritsCutout && job?.useProductCutout
+        ? { useProductCutout: true }
+        : {}),
       idempotencyKey: `ui:${id}`,
     };
     queue.enqueue([request]);
@@ -421,26 +853,118 @@ export function ImageStudio({
    * clamped per leg when the batch is built (`clampToModel`), which is the same
    * rule any other frame choice goes through.
    */
-  function applyTemplate(template: StudioTemplate) {
+  function applyTemplate(template: StudioBrief) {
     setHasNewerSettings(true);
     setTemplateUndo(
       (current) => current ?? (prompt.trim() ? { prompt, target } : null),
     );
-    setPrompt(template.prompt);
+    const details = productDetailsRef.current;
+    setPrompt(
+      details && prompt.endsWith(details)
+        ? `${template.prompt}\n\n${details}`
+        : template.prompt,
+    );
     setTarget((current) => ({
       ...current,
+      templateId: template.id,
+      letteringBackdropId: undefined,
+      placementRatios: undefined,
       settings: { ...current.settings, aspectRatio: template.aspectRatio },
     }));
+    if (mode === "video") {
+      setMode("image");
+      setVideoSource(null);
+      requestAnimationFrame(() => promptRef.current?.focus());
+    } else {
+      promptRef.current?.focus();
+    }
+  }
+
+  function useProduct(
+    product: StudioProduct,
+    photo: StudioProductPhoto | null,
+  ) {
+    if (!prompt.trim()) {
+      setTarget((current) => ({ ...current, templateId: undefined }));
+    }
+    setBatchProducts([]);
+    setDraftProduct({ id: product.id, name: product.name });
+    const previousPhotoId = catalogPhotoRef.current;
+    catalogPhotoRef.current = photo?.id ?? null;
+    setProductPhoto(
+      (current) => photo ?? (current?.id === previousPhotoId ? null : current),
+    );
+    const details = productBrief(product);
+    setMode("image");
+    setHasNewerSettings(true);
+    setTemplateUndo(null);
+    const previousDetails = productDetailsRef.current;
+    productDetailsRef.current = details;
+    setPrompt((current) => {
+      const rest =
+        previousDetails && current.endsWith(previousDetails)
+          ? current.slice(0, -previousDetails.length).trim()
+          : current.trim();
+      return [rest, details].filter(Boolean).join("\n\n");
+    });
+    requestAnimationFrame(() => promptRef.current?.focus());
+  }
+
+  function useProductBatch(products: StudioBatchProduct[]) {
+    if (!prompt.trim()) {
+      setTarget((current) => ({ ...current, templateId: undefined }));
+    }
+    const previousDetails = productDetailsRef.current;
+    productDetailsRef.current = null;
+    catalogPhotoRef.current = null;
+    setProductPhoto(null);
+    setDraftProduct(undefined);
+    setBatchProducts(products);
+    setMode("image");
+    setHasNewerSettings(true);
+    setTemplateUndo(null);
+    setPrompt((current) =>
+      previousDetails && current.endsWith(previousDetails)
+        ? current.slice(0, -previousDetails.length).trim()
+        : current,
+    );
+    requestAnimationFrame(() => promptRef.current?.focus());
+  }
+
+  /**
+   * Templates leave slots such as "[product]" to fill in. Sent as they are,
+   * the model draws the brackets and the images are still charged, so a paid
+   * request whose brief still holds one stops here. A saved brief being
+   * repeated goes back into the composer to be finished.
+   */
+  function refuseUnfilledSlots(
+    prompts: string[],
+    saved?: StudioAsset | StudioJob,
+  ) {
+    const slots = unfilledTemplateSlots(prompts.join("\n"));
+    if (!slots.length) return false;
+    if (saved) {
+      setViewing(null);
+      reusePrompt(saved);
+    }
+    setActionError(t("templateSlotsUnfilled", { slots: slots.join(", ") }));
     promptRef.current?.focus();
+    return true;
   }
 
   /** Put an image's brief and frame back in the composer, ready to edit. */
-  function reusePrompt(asset: StudioAsset) {
+  function reusePrompt(asset: StudioAsset | StudioJob) {
+    setBatchProducts([]);
+    setDraftProduct(asset.product);
     setHasNewerSettings(true);
     setTemplateUndo(null);
     setPrompt(asset.prompt);
     setTarget((current) => ({
       ...current,
+      templateId: undefined,
+      creativeDirection: undefined,
+      letteringBackdropId: undefined,
+      placementRatios: undefined,
       settings: { ...current.settings, ...settingsOf(asset), seed: null },
     }));
     promptRef.current?.focus();
@@ -456,21 +980,43 @@ export function ImageStudio({
    */
   function handleGenerate(requests: GenerationRequest[]) {
     setTemplateUndo(null);
-    const referenceProjectIds = new Set(
-      checkedAssets.map((asset) => asset.projectId),
-    );
     if (referenceProjectIds.size > 1) {
       setActionError(t("referencesAcrossProjects"));
       return;
     }
-    const target = [...referenceProjectIds][0] ?? activeProjectId;
-    if (target) {
-      sendTo(target, requests);
+    if (refuseUnfilledSlots(requests.map((request) => request.prompt))) return;
+    if (generationProjectId) {
+      const headlines = requests.flatMap(({ exportHeadline }) =>
+        exportHeadline ? [exportHeadline] : [],
+      );
+      if (headlines.length) {
+        setActionError(null);
+        startTransition(async () => {
+          try {
+            const { approvedLines: approved } =
+              await readStudioHeadlineKit(generationProjectId);
+            if (headlines.some((line) => !approved.includes(line))) {
+              setTarget((current) => ({
+                ...current,
+                exportHeadlines: undefined,
+              }));
+              setActionError(t("campaignHeadlineRemoved"));
+              return;
+            }
+            sendTo(generationProjectId, requests);
+          } catch {
+            setActionError(t("headlineLoadFailed"));
+          }
+        });
+      } else {
+        sendTo(generationProjectId, requests);
+      }
       return;
     }
     openProjectScope({
       required: true,
       reason: t("pickForGeneration"),
+      excludeCmo: true,
       onSelect: (picked) => {
         setPickedProjectId(picked);
         sendTo(picked, requests);
@@ -481,18 +1027,36 @@ export function ImageStudio({
   function sendTo(target: string, requests: GenerationRequest[]) {
     setTemplateUndo(null);
     setActionError(null);
+    const batchId = requests.length > 1 ? crypto.randomUUID() : undefined;
     queue.enqueue(
-      requests.map((request) => ({ ...request, projectId: target })),
+      requests.map((request) => ({
+        ...request,
+        projectId: target,
+        ...(batchId ? { batchId } : {}),
+      })),
     );
-    setPrompt("");
+    setPrompt((current) => (current === prompt ? "" : current));
+    setBatchProducts((current) => (current === batchProducts ? [] : current));
+    setDraftProduct((current) =>
+      current === draftProduct ? undefined : current,
+    );
     setHasNewerSettings(false);
   }
 
   function canEditRequest(request: QueuedGeneration) {
-    const model = modelById(catalog, request.modelId);
-    if (!model || request.projectId !== activeProjectId) return false;
-    const { referenceAssetIds, parentAssetId, settings } = request;
+    const model = request.letterExistingBackdrop
+      ? modelById(catalog, "ideogram-v3")
+      : defaultModel(catalog);
+    if (uploadingPhoto || !model || request.projectId !== activeProjectId)
+      return false;
+    const { referenceAssetIds, referenceFileIds, parentAssetId, settings } =
+      request;
+    const referenceCount =
+      referenceAssetIds.length +
+      (request.useProductCutout ? 0 : (referenceFileIds?.length ?? 0));
     if (
+      referenceCount > MAX_STUDIO_REFERENCES ||
+      (referenceFileIds?.length ?? 0) > 1 ||
       referenceAssetIds.some(
         (id) =>
           !state.assets.some(
@@ -504,8 +1068,8 @@ export function ImageStudio({
           (asset) =>
             asset.id === parentAssetId && asset.projectId === request.projectId,
         )) ||
-      (referenceAssetIds.length > 0 &&
-        (!model.editEndpoint || model.maxReferences < referenceAssetIds.length))
+      (referenceCount > 0 &&
+        (!model.editEndpoint || model.maxReferences < referenceCount))
     ) {
       return false;
     }
@@ -519,7 +1083,9 @@ export function ImageStudio({
   }
 
   function clearReferences() {
+    setArchiveLogoOverride(undefined);
     setTemplateUndo(null);
+    setTarget((current) => ({ ...current, letteringBackdropId: undefined }));
     setCheckedIds([]);
     setParentAssetId(undefined);
     setHasNewerSettings(true);
@@ -551,7 +1117,7 @@ export function ImageStudio({
   /** Open the video composer on a gallery image. */
   function animate(asset: StudioAsset) {
     setVideoSource(asset);
-    setVideoDraft(null);
+    setVideoSettings(null);
     setMode("video");
     setViewing(null);
     requestAnimationFrame(() => promptRef.current?.focus());
@@ -559,24 +1125,24 @@ export function ImageStudio({
 
   function handleGenerateVideo() {
     const projectForVideo = videoSource?.projectId ?? activeProjectId;
-    if (!projectForVideo || !activeVideoDraft) return;
+    if (!projectForVideo || !activeVideoSettings) return;
     const brief = prompt.trim();
+    if (refuseUnfilledSlots([brief])) return;
     // One key per press, reused if the same press is retried.
     const idempotencyKey = `ui:${crypto.randomUUID()}`;
     setActionError(null);
     startVideoTransition(async () => {
       const result = await startVideoGeneration({
         projectId: projectForVideo,
-        modelId: activeVideoDraft.modelId,
         prompt: brief,
         settings: {
-          durationSeconds: activeVideoDraft.settings.durationSeconds,
-          resolution: activeVideoDraft.settings.resolution,
+          durationSeconds: activeVideoSettings.durationSeconds,
+          resolution: activeVideoSettings.resolution,
           // Empty for an image-to-video model: its frame is the still's.
-          ...(activeVideoDraft.settings.aspectRatio
+          ...(activeVideoSettings.aspectRatio
             ? {
-                aspectRatio: activeVideoDraft.settings
-                  .aspectRatio as VideoAspectRatio,
+                aspectRatio:
+                  activeVideoSettings.aspectRatio as VideoAspectRatio,
               }
             : {}),
         },
@@ -637,26 +1203,31 @@ export function ImageStudio({
   // Chat-style feed: the scroller is `flex-col-reverse`, so scrollTop 0 is the
   // newest image and prepending older pages never moves what is on screen. The
   // top sentinel asks for the next older page as it nears the viewport.
-  const topRef = useRef<HTMLDivElement>(null);
-  const loadOlderRef = useRef(loadOlder);
-  loadOlderRef.current = loadOlder;
-  useEffect(() => {
-    const node = topRef.current;
-    if (!node || !hasOlder) return;
-    const observer = new IntersectionObserver(
-      (entries) => {
-        if (entries.some((entry) => entry.isIntersecting)) {
-          void loadOlderRef.current();
-        }
-      },
-      { rootMargin: "400px 0px 0px 0px" },
-    );
-    observer.observe(node);
-    return () => observer.disconnect();
-    // Re-armed per page: a page that does not fill the viewport must fire again.
-  }, [hasOlder, state.assets.length]);
+  const [topSentinel, setTopSentinel] = useState<HTMLDivElement | null>(null);
+  // Re-armed per page: a page that does not fill the viewport must fire again.
+  useIntersectionObserver(
+    hasOlder ? topSentinel : null,
+    (entries) => {
+      if (entries.some((entry) => entry.isIntersecting)) {
+        void loadOlder();
+      }
+    },
+    { rootMargin: "400px 0px 0px 0px", resetKey: state.assets.length },
+  );
 
-  const dock = useSteadyDock(promptRef);
+  const dock = useImageStudioSteadyDock(promptRef, showsNothing);
+  const assistantOpen = assistant?.open === true;
+
+  function openAssistant(asset: StudioAsset | null) {
+    setAssistant({ open: true, asset });
+    setViewing(null);
+    requestAnimationFrame(() => assistantCloseRef.current?.focus());
+  }
+
+  function closeAssistant() {
+    setAssistant((current) => (current ? { ...current, open: false } : null));
+    requestAnimationFrame(() => assistantTriggerRef.current?.focus());
+  }
 
   const modeSwitch = hasVideo ? (
     <StudioModeSwitch
@@ -670,23 +1241,24 @@ export function ImageStudio({
   ) : null;
 
   const composer =
-    mode === "video" && activeVideoDraft ? (
+    mode === "video" && automaticVideoModel && activeVideoSettings ? (
       <StudioVideoComposer
         busy={videoBusy}
         canGenerate={(videoSource?.projectId ?? activeProjectId) !== null}
-        catalog={catalog}
-        draft={activeVideoDraft}
+        model={automaticVideoModel}
+        settings={activeVideoSettings}
         labels={labels}
         modeSwitch={modeSwitch}
         onClearSource={() => {
           setVideoSource(null);
-          setVideoDraft(null);
+          setVideoSettings(null);
         }}
-        onDraftChange={setVideoDraft}
+        onSettingsChange={setVideoSettings}
         onGenerate={handleGenerateVideo}
         onPromptChange={(value) => {
           setTemplateUndo(null);
           setPrompt(value);
+          setTarget((current) => ({ ...current, templateId: undefined }));
         }}
         prompt={prompt}
         promptRef={promptRef}
@@ -698,6 +1270,7 @@ export function ImageStudio({
         modeSwitch={modeSwitch}
         busy={pending}
         catalog={catalog}
+        generationProjectId={generationProjectId}
         labels={labels}
         onApplyTemplate={applyTemplate}
         onClearReferences={clearReferences}
@@ -706,9 +1279,26 @@ export function ImageStudio({
           setHasNewerSettings(true);
         }}
         onGenerate={handleGenerate}
+        onProductPhotoChange={(photo) => {
+          setProductPhoto(photo);
+          setTemplateUndo(null);
+          setHasNewerSettings(true);
+        }}
+        productPhoto={productPhoto}
+        product={draftProduct}
+        batchProducts={batchProducts}
+        onClearProductBatch={() => {
+          setBatchProducts([]);
+          setHasNewerSettings(true);
+        }}
+        uploadingPhoto={uploadingPhoto}
+        onPhotoUploadChange={setUploadingPhoto}
         onPromptChange={(value) => {
           setTemplateUndo(null);
           setPrompt(value);
+          if (!prompt.trim() || !value.trim()) {
+            setTarget((current) => ({ ...current, templateId: undefined }));
+          }
         }}
         onTargetChange={(update) => {
           setTemplateUndo(null);
@@ -720,7 +1310,6 @@ export function ImageStudio({
         promptRef={promptRef}
         referenceAssets={checkedAssets}
         target={target}
-        showTemplates={!showsNothing}
         onUndoTemplate={
           templateUndo
             ? () => {
@@ -734,30 +1323,66 @@ export function ImageStudio({
       />
     );
 
-  return (
-    <div
-      className={cn(
-        "flex min-h-0 min-w-0 flex-col",
-        STUDIO_COLUMN_MOBILE_SHELL_CLASS,
-        isApple && STUDIO_COLUMN_MOBILE_APPLE_HEIGHT_CLASS,
-        STUDIO_COLUMN_FEED_HEIGHT_CLASS,
-      )}
+  const studioColumn = (
+    <StudioGalleryColumn
+      assistantOpen={assistantOpen}
+      showsNothing={showsNothing}
+      studio={studio}
     >
+      {showsNothing && !readOnly && !recentProjects ? (
+        <StudioTemplateCanvas labels={labels} onApplyTemplate={applyTemplate} />
+      ) : null}
       {problem ? <Notice closeLabel={labels.close}>{problem}</Notice> : null}
+      {activeProjectId && !readOnly ? (
+        <StudioProjectToolbar
+          assistantControls={assistant ? "studio-assistant-panel" : undefined}
+          assistantOpen={assistantOpen}
+          assistantTriggerRef={assistantTriggerRef}
+          onAssistantToggle={() => {
+            if (assistantOpen) closeAssistant();
+            else openAssistant(assistant?.asset ?? null);
+          }}
+        >
+          <StudioModelScoreboard
+            catalog={catalog}
+            key={`scores:${activeProjectId}`}
+            projectId={activeProjectId}
+          />
+          <StudioWebsiteTools
+            key={activeProjectId}
+            canUseProduct={!uploadingPhoto}
+            onLogoChange={(logo, position) =>
+              setBrandKitLogo({ projectId: activeProjectId, logo, position })
+            }
+            onUseProduct={useProduct}
+            onUseBatch={useProductBatch}
+            projectId={activeProjectId}
+            websiteUrl={websiteUrl}
+          />
+        </StudioProjectToolbar>
+      ) : null}
 
-      <div className="app-scrollbar flex min-h-0 flex-1 flex-col-reverse overflow-x-hidden overflow-y-auto [overflow-anchor:none]">
+      <div
+        className={cn(
+          showsNothing
+            ? "pointer-events-none mt-auto"
+            : studio.sort === "best"
+              ? "app-scrollbar flex min-h-0 flex-1 flex-col overflow-x-hidden overflow-y-auto [overflow-anchor:none]"
+              : "app-scrollbar flex min-h-0 flex-1 flex-col-reverse overflow-x-hidden overflow-y-auto [overflow-anchor:none]",
+        )}
+      >
         <div
           className={cn(
             "flex min-h-full w-full min-w-0 shrink-0 flex-col gap-4 pb-2",
             // The column cancels the page pad so the prompt docks to the
             // edge; the gallery takes the composer's gutter back. The empty
-            // state's carousel stays edge to edge on purpose.
+            // state's artwork stays edge to edge on purpose.
             showsNothing
               ? "justify-center"
               : cn("justify-end", STUDIO_COMPOSER_GUTTER_CLASS),
           )}
         >
-          <div ref={topRef} />
+          {studio.sort !== "best" ? <div ref={setTopSentinel} /> : null}
           {hasOlder ? (
             <p className="text-muted-foreground text-center text-xs">
               {labels.loadOlder}
@@ -765,27 +1390,57 @@ export function ImageStudio({
           ) : null}
 
           {showsNothing ? (
-            <StudioTemplateCarousel
-              labels={labels}
-              onApplyTemplate={applyTemplate}
-              projectAction={projectScopePrompt}
-            />
+            <div className="space-y-2 px-4 pt-8 text-center">
+              {recentProjects ?? (
+                <>
+                  <h2 className="text-foreground text-3xl font-semibold text-balance">
+                    {labels.emptyTitle}
+                  </h2>
+                  <p className="text-muted-foreground text-sm text-pretty">
+                    {labels.emptyBody}
+                  </p>
+                </>
+              )}
+              <div className="pointer-events-auto inline-flex flex-wrap items-center justify-center gap-2">
+                {projectScopePrompt}
+                {readOnly ? null : (
+                  <StudioCreativeStart
+                    onApplyBrief={applyTemplate}
+                    onFocusPrompt={() => promptRef.current?.focus()}
+                  />
+                )}
+              </div>
+            </div>
           ) : (
             <StudioGallery
               activeJobs={activeJobs}
-              assets={state.assets}
+              assets={visibleAssets}
               cancelRequestedJobIds={cancelRequestedJobIds}
               catalog={catalog}
               labels={labels}
-              onCancelJob={handleCancelJob}
+              sort={studio.sort}
+              onRate={readOnly ? undefined : handleRate}
+              onHide={readOnly ? undefined : handleHide}
+              ratingBusyIds={ratingBusyIds}
+              onCancelJob={readOnly ? undefined : handleCancelJob}
+              onCompare={readOnly ? undefined : compareBatch}
+              onSchedule={readOnly ? undefined : scheduleAsset}
               onOpen={(assetId) => {
                 selectAsset(assetId);
                 setViewing({ mode: "single" });
               }}
-              onReroll={(asset) => repeat(asset, "asset", true)}
-              onReusePrompt={reusePrompt}
-              onVariation={(asset) => repeat(asset, "asset")}
+              onReroll={
+                readOnly ? undefined : (asset) => repeat(asset, "asset", true)
+              }
+              onReusePrompt={readOnly ? undefined : reusePrompt}
+              onVariation={
+                readOnly ? undefined : (asset) => repeat(asset, "asset")
+              }
               onToggleSelect={(assetId) => {
+                setTarget((current) => ({
+                  ...current,
+                  letteringBackdropId: undefined,
+                }));
                 setTemplateUndo(null);
                 setParentAssetId(undefined);
                 setHasNewerSettings(true);
@@ -800,6 +1455,8 @@ export function ImageStudio({
             />
           )}
 
+          {studio.sort === "best" ? <div ref={setTopSentinel} /> : null}
+
           {queue.failed.map((failure) => (
             <StudioFailedSubmission
               key={failure.request.id}
@@ -813,13 +1470,33 @@ export function ImageStudio({
                   ? () => {
                       if (prompt.trim().length > 0 || hasNewerSettings) return;
                       const { request } = failure;
+                      setBatchProducts([]);
+                      setDraftProduct(request.product);
                       setTemplateUndo(null);
                       setPrompt(request.prompt);
                       setTarget({
-                        modelIds: [request.modelId],
+                        templateId: request.templateId,
                         settings: request.settings,
+                        letteringBackdropId: request.letterExistingBackdrop
+                          ? request.referenceAssetIds[0]
+                          : undefined,
+                        useProductCutout: request.useProductCutout,
+                        ...(request.exportHeadline
+                          ? {
+                              exportHeadlines: {
+                                projectId: request.projectId,
+                                lines: [request.exportHeadline],
+                              },
+                            }
+                          : {}),
                       });
                       setCheckedIds(request.referenceAssetIds);
+                      const photoId = request.referenceFileIds?.[0];
+                      setProductPhoto((current) => {
+                        if (!photoId) return null;
+                        if (current?.id === photoId) return current;
+                        return { id: photoId, name: t("productPhoto") };
+                      });
                       setParentAssetId(request.parentAssetId);
                       setHasNewerSettings(true);
                       // A saved failure is one leg, even if its batch had copies.
@@ -886,49 +1563,127 @@ export function ImageStudio({
             <Columns2 aria-hidden />
             {labels.compareSelected}
           </Button>
+          {checkedAssets.length > 1 ? (
+            <Button
+              aria-describedby={
+                archiveLimit ? "studio-archive-limit" : undefined
+              }
+              aria-disabled={archiveLimit ? true : undefined}
+              disabled={savingHeadline}
+              loading={downloadingAds}
+              onClick={handleDownloadAds}
+              size="sm"
+              variant="secondary"
+            >
+              <Download aria-hidden />
+              {t("downloadAdsZip")}
+            </Button>
+          ) : null}
+          {canBrandArchive ? (
+            <StudioLogoPositionSelect
+              disabled={downloadingAds}
+              label={t("archiveLogoPosition")}
+              onChange={(position) => setArchiveLogoOverride(position ?? null)}
+              value={archiveLogo}
+            />
+          ) : null}
+          {archiveLimit ? (
+            <p
+              className="text-muted-foreground basis-full text-right text-xs"
+              id="studio-archive-limit"
+            >
+              {archiveLimit}
+            </p>
+          ) : null}
           <Button onClick={clearReferences} size="sm" variant="ghost">
             {labels.clearSelection}
           </Button>
         </div>
       ) : null}
 
-      <div className="relative shrink-0" ref={dock.slotRef}>
+      <div
+        className={cn(
+          "relative shrink-0",
+          showsNothing && "mx-auto mb-auto w-full max-w-3xl pb-14",
+        )}
+        ref={dock.slotRef}
+      >
         <div
-          className="bg-background absolute inset-x-0 bottom-0 pt-2"
+          className={cn(
+            "pt-2",
+            !showsNothing && "bg-background absolute inset-x-0 bottom-0",
+          )}
           ref={dock.dockRef}
         >
-          {composer}
+          {readOnly ? null : composer}
         </div>
       </div>
 
       {lightboxAssets.length > 0 ? (
         <StudioLightbox
           assets={lightboxAssets}
+          jobs={state.jobs}
+          onRate={readOnly ? undefined : handleRate}
+          onHide={readOnly ? undefined : handleHide}
+          onViewed={handleViewed}
+          ratingBusyIds={ratingBusyIds}
           catalog={catalog}
           creditsByAssetId={credits}
           elapsedByAssetId={elapsed}
+          defaultLogoPosition={defaultLogoPosition}
           labels={labels}
+          projectLogo={
+            lightboxAssets[0]?.projectId === activeProjectId
+              ? projectLogo
+              : undefined
+          }
           onAnimate={
-            videoModelsFor(catalog, "image").length > 0 ? animate : undefined
+            !readOnly && videoModelsFor(catalog, "image").length > 0
+              ? animate
+              : undefined
           }
           onClose={() => setViewing(null)}
-          onRegenerate={(asset) => repeat(asset, "asset")}
-          onSchedule={scheduleAsset}
+          onCompare={
+            !readOnly && lightboxAssets.length === 1 ? compareBatch : undefined
+          }
+          onDownloadBatch={handleDownloadBatch}
+          downloadingBatch={downloadingAds}
+          headlineForAsset={headlineForAsset}
+          savingHeadline={savingHeadline}
+          onHeadlineChange={readOnly ? undefined : changeHeadline}
+          onEditWithAssistant={
+            activeProjectId && !readOnly ? openAssistant : undefined
+          }
+          editWithAssistantLabel={t("Assistant.edit")}
+          onRegenerate={
+            readOnly ? undefined : (asset) => repeat(asset, "asset")
+          }
+          onSchedule={readOnly ? undefined : scheduleAsset}
           onSelect={selectAsset}
-          onUseAsReference={(asset) => {
-            setParentAssetId(undefined);
-            setHasNewerSettings(true);
-            setTemplateUndo(null);
-            setCheckedIds([asset.id]);
-            setPrompt("");
-            setTarget((current) => ({
-              ...current,
-              settings: { ...settingsOf(asset), seed: null },
-            }));
-            setViewing(null);
-            requestAnimationFrame(() => promptRef.current?.focus());
-          }}
-          onWriteCaption={writeCaption}
+          onUseAsReference={
+            readOnly
+              ? undefined
+              : (asset) => {
+                  setBatchProducts([]);
+                  setDraftProduct(asset.product);
+                  setParentAssetId(undefined);
+                  setHasNewerSettings(true);
+                  setTemplateUndo(null);
+                  setCheckedIds([asset.id]);
+                  setPrompt("");
+                  setTarget((current) => ({
+                    ...current,
+                    templateId: undefined,
+                    creativeDirection: undefined,
+                    letteringBackdropId: undefined,
+                    placementRatios: undefined,
+                    settings: { ...settingsOf(asset), seed: null },
+                  }));
+                  setViewing(null);
+                  requestAnimationFrame(() => promptRef.current?.focus());
+                }
+          }
+          onWriteCaption={readOnly ? undefined : writeCaption}
           caption={
             lightboxAssets.length === 1
               ? captionByAssetId[lightboxAssets[0].id]?.text
@@ -985,44 +1740,91 @@ export function ImageStudio({
               },
             }));
           }}
-          siblings={state.assets}
+          siblings={
+            studio.sort === "best"
+              ? [...visibleAssets].sort(
+                  (a, b) => (b.score ?? 0) - (a.score ?? 0),
+                )
+              : [...visibleAssets].reverse()
+          }
         />
+      ) : null}
+      {comparing ? (
+        <StudioCompare
+          batchId={comparing.batchId}
+          catalog={catalog}
+          key={`${comparing.projectId}:${comparing.batchId}`}
+          labels={labels}
+          onClose={() => setComparing(null)}
+          onCloseAutoFocus={(event) => {
+            event.preventDefault();
+            const target = comparing.returnFocus?.isConnected
+              ? comparing.returnFocus
+              : promptRef.current;
+            target?.focus();
+          }}
+          projectId={comparing.projectId}
+        />
+      ) : null}
+    </StudioGalleryColumn>
+  );
+
+  return (
+    <div
+      className={cn(
+        "flex min-w-0",
+        STUDIO_COLUMN_MOBILE_SHELL_CLASS,
+        isApple && STUDIO_COLUMN_MOBILE_APPLE_HEIGHT_CLASS,
+        STUDIO_COLUMN_FEED_HEIGHT_CLASS,
+      )}
+      ref={studioRootRef}
+    >
+      {studioColumn}
+      {assistant && activeProjectId ? (
+        <aside
+          aria-labelledby="studio-assistant-heading"
+          className={cn(
+            "border-border bg-card-background min-h-0 min-w-0 w-full flex-col lg:w-96 lg:shrink-0 lg:border-l",
+            assistantOpen ? "flex" : "hidden",
+          )}
+          id="studio-assistant-panel"
+          hidden={!assistantOpen}
+        >
+          <div className="border-border flex items-center justify-between gap-2 border-b px-4 py-2">
+            <h2 className="text-sm font-medium" id="studio-assistant-heading">
+              {t("Assistant.title")}
+            </h2>
+            <Button
+              aria-label={labels.close}
+              onClick={closeAssistant}
+              ref={assistantCloseRef}
+              size="icon"
+              type="button"
+              variant="ghost"
+            >
+              <X aria-hidden />
+            </Button>
+          </div>
+          <StudioChat
+            assets={state.assets}
+            key={activeProjectId}
+            labels={labels}
+            onActivity={(updates) => {
+              rememberHeadlines(updates);
+              void refresh();
+            }}
+            onPreviewAd={(asset) => {
+              selectAsset(asset.id);
+              setViewing({ mode: "single" });
+            }}
+            onSelectResult={(asset) => setAssistant({ open: true, asset })}
+            projectId={activeProjectId}
+            selectedAsset={assistant.asset}
+          />
+        </aside>
       ) : null}
     </div>
   );
-}
-
-/**
- * Keep the gallery still while the prompt grows.
- *
- * The feed is a bottom-anchored scroller, so anything that shrank it moved
- * every image on screen: each new line of a brief, or a long template landing
- * in the box. The composer is docked over the feed's bottom edge instead, in a
- * slot as tall as the composer minus whatever the prompt has grown past its
- * resting height. A growing brief then rises over the feed, the way a sheet
- * would, and the feed's height only follows the composer's own rows.
- */
-function useSteadyDock(promptRef: RefObject<HTMLTextAreaElement | null>) {
-  const slotRef = useRef<HTMLDivElement>(null);
-  const dockRef = useRef<HTMLDivElement>(null);
-  useLayoutEffect(() => {
-    const slot = slotRef.current;
-    const dock = dockRef.current;
-    if (!slot || !dock) return;
-    const sync = () => {
-      const prompt = promptRef.current;
-      const growth = prompt
-        ? prompt.offsetHeight -
-          Number.parseFloat(getComputedStyle(prompt).minHeight)
-        : 0;
-      slot.style.height = `${dock.offsetHeight - (growth > 0 ? growth : 0)}px`;
-    };
-    sync();
-    const observer = new ResizeObserver(sync);
-    observer.observe(dock);
-    return () => observer.disconnect();
-  }, [promptRef]);
-  return { slotRef, dockRef };
 }
 
 /**
@@ -1031,8 +1833,12 @@ function useSteadyDock(promptRef: RefObject<HTMLTextAreaElement | null>) {
  * A sentence chosen by stable code (never the provider's transport text), the
  * model that failed, that nothing was charged, and one retry. The provider's
  * own words stay one click away for whoever has to report it.
+ *
+ * The line itself is the disclosure: "{model} failed · not charged" opens to
+ * the reason and the provider's words, so the notice is one row beside Try
+ * again instead of a title, a paragraph, a toggle and a button row.
  */
-function FailedJob({
+export function FailedJob({
   catalog,
   job,
   labels,
@@ -1049,52 +1855,96 @@ function FailedJob({
 }) {
   const uncertain = job.retryMayDuplicateCharge;
   const model = resolveModel(catalog, job.model).label;
-  return (
-    <div
-      className="bg-card-background text-muted-foreground flex items-start gap-3 rounded-xl p-3 text-sm"
-      role="status"
+  const dismiss = (
+    <Button
+      aria-label={labels.close}
+      className="hit-area size-6"
+      onClick={onDismiss}
+      size="icon"
+      variant="ghost"
     >
-      <AlertTriangle aria-hidden className="mt-0.5 size-4 shrink-0" />
-      <div className="min-w-0 flex-1 space-y-1">
-        <p className="text-foreground font-medium">
-          {uncertain ? labels.uncertainTitle : `${model}: ${labels.failed}`}
-        </p>
-        <p className="text-pretty">
-          {uncertain
-            ? labels.uncertainBody
-            : job.failureReason === null
-              ? labels.failedBodyUnreported
-              : labels.failedBody[job.failureReason]}{" "}
-          {uncertain ? null : labels.failedNoCharge}
-        </p>
-        {job.error ? (
-          <details>
-            <summary className="hover:text-foreground focus-visible:ring-ring w-fit cursor-pointer rounded text-xs outline-none select-none focus-visible:ring-2">
-              {labels.failedDetails}
-            </summary>
-            <p className="mt-1 font-mono text-xs break-words">{job.error}</p>
-          </details>
-        ) : null}
-        <div className="flex gap-2 pt-1">
-          {uncertain ? (
+      <X aria-hidden className="size-3.5" />
+    </Button>
+  );
+  if (uncertain) {
+    return (
+      <div
+        className="bg-card-background text-muted-foreground flex items-start gap-3 rounded-xl p-3 text-sm"
+        role="status"
+      >
+        <AlertTriangle aria-hidden className="mt-0.5 size-4 shrink-0" />
+        <div className="min-w-0 flex-1 space-y-1">
+          <p className="text-foreground font-medium">{labels.uncertainTitle}</p>
+          <p className="text-pretty">{labels.uncertainBody}</p>
+          {job.error ? (
+            <details>
+              <summary className="hover:text-foreground focus-visible:ring-ring w-fit cursor-pointer rounded text-xs outline-none select-none focus-visible:ring-2">
+                {labels.failedDetails}
+              </summary>
+              <p className="mt-1 font-mono text-xs break-words">{job.error}</p>
+            </details>
+          ) : null}
+          <div className="flex gap-2 pt-1">
             <Button onClick={onRefresh} size="sm" variant="secondary">
               {labels.checkAgain}
             </Button>
-          ) : null}
-          <Button onClick={onRetry} size="sm" variant="secondary">
-            {uncertain ? labels.submitAnyway : labels.tryAgain}
-          </Button>
+            <Button onClick={onRetry} size="sm" variant="secondary">
+              {labels.submitAnyway}
+            </Button>
+          </div>
         </div>
+        {dismiss}
       </div>
-      <Button
-        aria-label={labels.close}
-        className="hit-area size-6"
-        onClick={onDismiss}
-        size="icon"
-        variant="ghost"
-      >
-        <X aria-hidden className="size-3.5" />
-      </Button>
+    );
+  }
+  const summary = `${model} ${labels.failedAfterModel} · ${labels.failedNoCharge}`;
+  const reason =
+    job.failureReason === null
+      ? labels.failedBodyUnreported
+      : labels.failedBody[job.failureReason];
+  const providerError = getDistinctProviderError(reason, job.error);
+  return (
+    <div
+      className="bg-card-background text-muted-foreground grid grid-cols-[minmax(0,1fr)_auto_auto] items-start gap-x-3 rounded-xl p-3 text-sm"
+      role="status"
+    >
+      {/* Previously: Try again sits beside the line, and drops under it only when a
+          longer translation would squeeze the line into a narrow column.
+          The summary now truncates so every control stays on the same row. */}
+      <details className="group col-span-full col-start-1 row-start-1 grid min-w-0 grid-cols-subgrid [&::details-content]:col-span-full">
+        <summary
+          className="text-foreground focus-visible:ring-ring flex min-w-0 cursor-pointer list-none flex-nowrap items-center gap-1 rounded py-1.5 font-medium outline-none select-none focus-visible:ring-2 [&::-webkit-details-marker]:hidden"
+          title={summary}
+        >
+          <AlertTriangle
+            aria-hidden
+            className="text-muted-foreground me-2 size-4 shrink-0"
+          />
+          <span className="min-w-0 shrink-[999999] truncate">{model}</span>
+          <span className="min-w-0 truncate">
+            {` ${labels.failedAfterModel} · ${labels.failedNoCharge}`}
+          </span>
+          <ChevronDown
+            aria-hidden
+            className="text-muted-foreground size-4 shrink-0 transition-transform group-open:rotate-180"
+          />
+        </summary>
+        <p className="text-pretty">{reason}</p>
+        {providerError ? (
+          <p className="mt-1 font-mono text-xs break-words">{providerError}</p>
+        ) : null}
+      </details>
+      {job.failureReason !== "invalid_vector_image" && (
+        <Button
+          className="col-start-2 row-start-1 shrink-0"
+          onClick={onRetry}
+          size="sm"
+          variant="secondary"
+        >
+          {labels.tryAgain}
+        </Button>
+      )}
+      <div className="col-start-3 row-start-1 mt-1 shrink-0">{dismiss}</div>
     </div>
   );
 }

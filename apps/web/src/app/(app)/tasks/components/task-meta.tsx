@@ -1,7 +1,8 @@
 "use client";
 
 import type { ProjectSummary } from "@sokosumi/core-client";
-import { Calendar, MessageSquare } from "lucide-react";
+import { MessageSquare } from "lucide-react";
+import { useTranslations } from "next-intl";
 import { ProjectAvatar } from "@/app/projects/components/project-avatar";
 import { AssigneeAvatar } from "@/app/tasks/components/assignee-avatar";
 import type {
@@ -14,7 +15,6 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
-import { useLocalizedDateTime } from "@/lib/utils/datetime.client";
 
 const MAX_CLUSTER_FACES = 3;
 
@@ -23,8 +23,6 @@ interface TaskMetaDetailsProps {
   assignee: TaskWithCoworker["assignee"];
   participants: TaskWithCoworker["participants"];
   commentsCount: TaskWithCoworker["commentsCount"];
-  createdAt: TaskWithCoworker["createdAt"];
-  variant?: "card" | "list";
 }
 
 function TaskProjectMark({ project }: { project: ProjectSummary }) {
@@ -68,15 +66,17 @@ function collectTaskActors(
   return actors;
 }
 
-function TaskActorCluster({
+export function TaskActorCluster({
   assignee,
   participants,
 }: Pick<TaskMetaDetailsProps, "assignee" | "participants">) {
+  const t = useTranslations("App.Tasks.Detail");
   const actors = collectTaskActors(assignee, participants);
   const faces = actors.slice(0, MAX_CLUSTER_FACES);
   const remainder = actors.length - faces.length;
   const names =
-    actors.map((actor) => actor.name?.trim() || "—").join(", ") || "—";
+    actors.map((actor) => actor.name?.trim() || "—").join(", ") ||
+    t("noAssignee");
 
   return (
     <Tooltip>
@@ -119,50 +119,17 @@ export function TaskMetaDetails({
   assignee,
   participants,
   commentsCount,
-  createdAt,
-  variant = "card",
 }: TaskMetaDetailsProps) {
-  const { formatShortDate } = useLocalizedDateTime();
-
-  if (variant === "list") {
-    return (
-      <>
-        {project ? <TaskProjectMark project={project} /> : null}
-        <TaskActorCluster assignee={assignee} participants={participants} />
-        <div className="text-muted-foreground flex items-center gap-1 text-xs">
-          <MessageSquare className="size-3.5" aria-hidden />
-          <span>{commentsCount}</span>
-        </div>
-        <div className="text-muted-foreground flex items-center gap-1 text-xs">
-          <Calendar className="size-3" aria-hidden />
-          <span className="whitespace-nowrap">
-            {formatShortDate(createdAt)}
-          </span>
-        </div>
-      </>
-    );
-  }
-
   return (
-    <div className="border-border flex items-center justify-between gap-2 border-t pt-2">
-      <div className="flex items-center gap-1.5">
-        {project ? <TaskProjectMark project={project} /> : null}
-        <TaskActorCluster assignee={assignee} participants={participants} />
-      </div>
-      <div className="text-muted-foreground flex items-center gap-2">
-        {commentsCount > 0 && (
-          <div className="flex items-center gap-1">
-            <MessageSquare className="size-3" aria-hidden />
-            <span className="text-2xs tabular-nums">{commentsCount}</span>
-          </div>
-        )}
-        <div className="flex items-center gap-1">
-          <Calendar className="size-3" aria-hidden />
-          <span className="text-2xs tabular-nums">
-            {formatShortDate(createdAt)}
-          </span>
-        </div>
-      </div>
-    </div>
+    <span className="ms-auto flex shrink-0 items-center gap-2">
+      {commentsCount > 0 && (
+        <span className="text-muted-foreground flex items-center gap-1 text-xs">
+          <MessageSquare className="size-3.5" aria-hidden />
+          <span className="tabular-nums">{commentsCount}</span>
+        </span>
+      )}
+      {project ? <TaskProjectMark project={project} /> : null}
+      <TaskActorCluster assignee={assignee} participants={participants} />
+    </span>
   );
 }

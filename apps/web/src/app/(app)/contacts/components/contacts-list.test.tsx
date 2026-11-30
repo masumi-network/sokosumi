@@ -2,11 +2,15 @@ import type { Contact } from "@sokosumi/core-client";
 import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { ContactsList } from "./contacts-list";
-import { ContactsFilterBar } from "./contacts-toolbar";
+import { ContactsBulkBar, ContactsFilterBar } from "./contacts-toolbar";
 
 vi.mock("next-intl", () => ({
   useTranslations: () => (key: string, values?: Record<string, unknown>) =>
     values ? `${key}:${Object.values(values).join(",")}` : key,
+  useFormatter: () => ({
+    relativeTime: () => "3 months ago",
+    dateTime: () => "Nov 30",
+  }),
 }));
 
 const contact = (overrides: Partial<Contact>): Contact => ({
@@ -53,10 +57,69 @@ const contact = (overrides: Partial<Contact>): Contact => ({
   ],
   lists: [],
   knownBy: [],
+  user: null,
   ...overrides,
 });
 
 describe("ContactsList", () => {
+  it("offers Restore per archived row, apart from opening the person", () => {
+    const onOpen = vi.fn();
+    const onRestore = vi.fn();
+    const archived = contact({ archivedAt: new Date("2026-11-01T00:00:00Z") });
+    render(
+      <ContactsList
+        contacts={[archived]}
+        onOpen={onOpen}
+        onRestore={onRestore}
+        hasMore={false}
+        loadingMore={false}
+        onLoadMore={() => {}}
+        footer="1 of 1"
+      />,
+    );
+    fireEvent.click(
+      screen.getByRole("button", { name: "panel.restoreName:Marc Dubois" }),
+    );
+    expect(onRestore).toHaveBeenCalledExactlyOnceWith(archived);
+    expect(onOpen).not.toHaveBeenCalled();
+  });
+
+  it("offers a follow-up next week per quiet row, and shows one once set", () => {
+    const onOpen = vi.fn();
+    const onFollowUp = vi.fn();
+    const quiet = contact({
+      lastContactAt: new Date(Date.now() - 90 * 86_400_000),
+    });
+    const planned = contact({
+      id: "c-2",
+      name: "Ana Ruiz",
+      followUpAt: "2026-11-30",
+    });
+    render(
+      <ContactsList
+        contacts={[quiet, planned]}
+        onOpen={onOpen}
+        onFollowUp={onFollowUp}
+        hasMore={false}
+        loadingMore={false}
+        onLoadMore={() => {}}
+        footer="2 of 2"
+      />,
+    );
+    expect(screen.getAllByText("quiet.lastTalked:3 months ago")).toHaveLength(
+      1,
+    );
+    fireEvent.click(
+      screen.getByRole("button", { name: /^quiet.followUpShort.*Marc Dubois/ }),
+    );
+    expect(onFollowUp).toHaveBeenCalledExactlyOnceWith(quiet);
+    expect(onOpen).not.toHaveBeenCalled();
+    expect(screen.getByText("quiet.followUpOn:Nov 30")).toBeTruthy();
+    // The row says when they last talked, not the reply chip, to keep room.
+    expect(screen.queryByText("replyStates.NO_REPLY")).toBeNull();
+    expect(screen.queryByRole("button", { name: /Ana Ruiz$/ })).toBeNull();
+  });
+
   it("shows the email and how long a reply has been missing, and opens the person", () => {
     const onOpen = vi.fn();
     render(
@@ -94,14 +157,13 @@ describe("ContactsFilterBar", () => {
     const onFilter = vi.fn();
     render(
       <ContactsFilterBar
-        search=""
-        onSearch={vi.fn()}
         filters={{
           stage: null,
           replyState: "NO_REPLY",
           kind: null,
           knownBy: null,
           source: null,
+          xFollow: null,
         }}
         onFilter={onFilter}
         teammates={[]}
@@ -112,5 +174,26 @@ describe("ContactsFilterBar", () => {
       screen.getByRole("button", { name: "toolbar.clearFilter:columns.reply" }),
     );
     expect(onFilter).toHaveBeenCalledWith("replyState", null);
+  });
+});
+
+describe("ContactsBulkBar", () => {
+  it("copies the selected contacts' emails from the bulk bar", () => {
+    const onCopyEmails = vi.fn();
+    render(
+      <ContactsBulkBar
+        count={2}
+        lists={[]}
+        viewList={null}
+        onSetStage={vi.fn()}
+        onAddToList={vi.fn()}
+        onRemoveFromList={vi.fn()}
+        onCopyEmails={onCopyEmails}
+        onMerge={vi.fn()}
+        onClear={vi.fn()}
+      />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "bulk.copyEmails" }));
+    expect(onCopyEmails).toHaveBeenCalledOnce();
   });
 });

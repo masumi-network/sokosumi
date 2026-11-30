@@ -23,9 +23,9 @@ vi.mock("@sentry/node", () => ({
   captureMessage: vi.fn(),
 }));
 vi.mock("@vercel/functions", () => ({
-  waitUntil: (work: Promise<unknown>) => {
+  waitUntil: vi.fn((work: Promise<unknown>) => {
     state.background.push(work);
-  },
+  }),
 }));
 vi.mock("@/lib/ably/channel-occupancy", () => ({
   hasAppInFront: async () => true,
@@ -42,6 +42,8 @@ vi.mock("@/clients/email.client", () => ({
 }));
 vi.mock("@/lib/db/prisma", () => {
   const client = {
+    // A customer room: not an eval lane's.
+    chatRoom: { findUnique: async () => ({ organizationId: null }) },
     notification: {
       findUnique: async () => state.row && { ...state.row },
       findMany: async ({ where }: { where: { metadata?: unknown } }) => {
@@ -138,6 +140,7 @@ function row(): Notification {
     isRead: false,
     readAt: null,
     createdAt: new Date(NOW),
+    network: null,
     emailId: null,
     emailScheduledAt: null,
     publishId: null,

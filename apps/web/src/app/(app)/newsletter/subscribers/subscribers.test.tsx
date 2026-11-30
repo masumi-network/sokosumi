@@ -16,7 +16,8 @@ import {
 import userEvent from "@testing-library/user-event";
 import { NextIntlClientProvider } from "next-intl";
 import { NuqsTestingAdapter } from "nuqs/adapters/testing";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { getEnvPublicConfig } from "@/config/env.public";
 import de from "@/messages/de.json";
 import en from "@/messages/en.json";
 import es from "@/messages/es.json";
@@ -164,6 +165,10 @@ beforeEach(() => {
   mocks.remove.mockResolvedValue({ ok: true, value: null });
 });
 
+afterEach(() => {
+  vi.useRealTimers();
+});
+
 describe("newsletter subscribers", () => {
   it.each(["en", "de", "es"] as const)(
     "labels subscriber card metadata in %s",
@@ -254,16 +259,64 @@ describe("newsletter subscribers", () => {
     expect(screen.getByText("18 matching subscribers")).toBeInTheDocument();
   });
 
-  it("submits an email search and resets the cursor", async () => {
+  it("searches as the reader types and resets the cursor", async () => {
     const user = userEvent.setup();
     renderSubscribers({ searchParams: "?cursor=s1&status=ACTIVE" });
-    await user.type(screen.getByRole("searchbox"), "  example.com  ");
-    await user.click(screen.getByRole("button", { name: COPY.searchButton }));
-    await waitFor(() => expect(mocks.url).toHaveBeenCalled());
+    const searchbox = screen.getByRole("searchbox");
+    await user.type(searchbox, "example.com");
+    expect(searchbox).toHaveValue("example.com");
+    await waitFor(() => expect(mocks.url).toHaveBeenCalledTimes(1));
     const params: URLSearchParams = mocks.url.mock.lastCall?.[0].searchParams;
     expect(params.get("search")).toBe("example.com");
     expect(params.get("status")).toBe("ACTIVE");
     expect(params.has("cursor")).toBe(false);
+  });
+
+  it("cancels a pending debounced search when a competing action runs", async () => {
+    vi.useFakeTimers();
+    renderSubscribers({ searchParams: "?cursor=s1&status=ACTIVE" });
+    const searchbox = screen.getByRole("searchbox");
+    fireEvent.change(searchbox, { target: { value: "ada" } });
+    expect(searchbox).toHaveValue("ada");
+    expect(mocks.url).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole("button", { name: COPY.nextPage }));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    expect(mocks.url).toHaveBeenCalledTimes(1);
+    expect(mocks.url.mock.lastCall?.[0].searchParams.get("cursor")).toBe("s2");
+    expect(mocks.url.mock.lastCall?.[0].searchParams.has("search")).toBe(false);
+    expect(searchbox).toHaveValue("");
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(
+        getEnvPublicConfig().NEXT_PUBLIC_KEYBOARD_INPUT_DEBOUNCE_TIME + 50,
+      );
+    });
+    expect(mocks.url).toHaveBeenCalledTimes(1);
+  });
+
+  it("cancels a pending debounced search on Back navigation to the same query values", async () => {
+    vi.useFakeTimers();
+    renderSubscribers({ searchParams: "?cursor=s1&status=ACTIVE" });
+    const searchbox = screen.getByRole("searchbox");
+    fireEvent.change(searchbox, { target: { value: "ada" } });
+    expect(searchbox).toHaveValue("ada");
+    expect(mocks.url).not.toHaveBeenCalled();
+
+    window.history.replaceState(null, "", "#section");
+    act(() => {
+      window.dispatchEvent(new PopStateEvent("popstate"));
+    });
+    expect(searchbox).toHaveValue("");
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(
+        getEnvPublicConfig().NEXT_PUBLIC_KEYBOARD_INPUT_DEBOUNCE_TIME + 50,
+      );
+    });
+    expect(mocks.url).not.toHaveBeenCalled();
   });
 
   it("links the subscriber's current contact name and the newsletter's list to Contacts", () => {
@@ -388,7 +441,7 @@ describe("newsletter subscribers", () => {
     expect(mocks.url.mock.lastCall?.[0].queryString).toBe("");
   });
 
-  it("validates consent before adding, then adds and refreshes", async () => {
+  it("validates consent before adding, then adds without a second page render", async () => {
     renderSubscribers({ data: EMPTY });
     const { user, dialog } = await openAdd();
     await user.type(dialog.getByLabelText(COPY.Add.email), "new@example.com");
@@ -419,7 +472,7 @@ describe("newsletter subscribers", () => {
     await waitFor(() =>
       expect(screen.queryByRole("dialog")).not.toBeInTheDocument(),
     );
-    expect(mocks.refresh).toHaveBeenCalled();
+    expect(mocks.refresh).not.toHaveBeenCalled();
   });
 
   it("keeps duplicate errors inline and retains the typed subscriber", async () => {
@@ -571,7 +624,7 @@ describe("newsletter subscribers", () => {
         .getAllByText(COPY.Import.doneDescription)
         .filter((node) => !node.closest(".sr-only")),
     ).toHaveLength(1);
-    expect(mocks.refresh).toHaveBeenCalled();
+    expect(mocks.refresh).not.toHaveBeenCalled();
     await user.click(dialog.getByRole("button", { name: COPY.done }));
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
@@ -692,7 +745,7 @@ describe("newsletter subscribers", () => {
         subscriberId: PERSON.id,
         status: NewsletterSubscriberStatus.UNSUBSCRIBED,
       });
-      expect(mocks.refresh).toHaveBeenCalled();
+      expect(mocks.refresh).not.toHaveBeenCalled();
     },
   );
 
@@ -860,7 +913,7 @@ describe("newsletter subscribers", () => {
       projectId: "p1",
       subscriberId: PERSON.id,
     });
-    expect(mocks.refresh).toHaveBeenCalled();
+    expect(mocks.refresh).not.toHaveBeenCalled();
   });
 
   it.each(["de", "es"] as const)(

@@ -1,12 +1,11 @@
 import { randomUUID } from "node:crypto";
 import type { NewsletterSubscriber } from "@sokosumi/database";
-import { SOKO_BOT_TOOL_INPUT_SCHEMAS } from "@sokosumi/soko-bot";
+import { ACTION_LABELS, SOKO_BOT_TOOL_INPUT_SCHEMAS } from "@sokosumi/soko-bot";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   ACTION_CAPABILITIES,
   EXTERNAL_EFFECT_CAPABILITIES,
 } from "@/lib/soko-bot/action-receipts";
-import { ACTION_LABELS } from "@/lib/soko-bot/action-response";
 import { newsletterConsentSchema } from "@/schemas/newsletter.schema";
 import {
   NEWSLETTER,
@@ -14,6 +13,7 @@ import {
   NEWSLETTER_SUBSCRIBER,
   NEWSLETTER_WORKSPACE_ID,
 } from "@/test/newsletter";
+import { testNetworkScope } from "@/test-fixtures/network-scope";
 
 // The Subscribers page's services run for real against these mocks; only the
 // database, the contact links, Jev and the outgoing email are stand-ins.
@@ -47,7 +47,7 @@ vi.mock("@/config/env", () => ({
   getEnv: () => ({}),
   getWebAppBaseUrl: () => "https://app.example.com",
 }));
-vi.mock("@/lib/redis", () => ({ getRedisClient: () => null }));
+vi.mock("@/lib/redis", () => ({ getRedisRateLimitClient: () => null }));
 vi.mock("@/lib/soko-bot/jev", async (importOriginal) => ({
   ...(await importOriginal<object>()),
   evaluateWithJev: m.jev,
@@ -75,6 +75,10 @@ const subscribers = {
   findMany: m.suppressed,
   createManyAndReturn: m.createSubscribers,
 };
+// PostgreSQL's clock is the test clock here.
+vi.mock("@/lib/db/database-now", () => ({
+  databaseNow: async () => new Date(),
+}));
 vi.mock("@/lib/db/prisma", () => ({
   default: {
     sokoBotToolCall: { findUnique: m.receipt, updateMany: m.finish },
@@ -123,6 +127,7 @@ const BOT_ID = "77777777-7777-4777-8777-777777777777";
 const SUBSCRIBER_ID = NEWSLETTER_SUBSCRIBER.id;
 const SUBSCRIBERS_URL = `/newsletter/subscribers?projectId=${NEWSLETTER_PROJECT_ID}`;
 const AUTHORIZED: AuthorizedSokoBotRuntime = {
+  provenance: { network: "mainnet" },
   turn: {
     id: "turn",
     sokoBotId: BOT_ID,
@@ -159,6 +164,7 @@ const AUTHORIZED: AuthorizedSokoBotRuntime = {
   },
   reader: { userId: "user", audience: "OWNER", sharedScope: null },
   classificationConfidence: 1,
+  scope: testNetworkScope(),
   toolCallLimit: 10,
   askedByKind: "OWNER",
 };
@@ -204,15 +210,35 @@ function execute(
   });
 }
 
-/** The owner typed this turn in their own chat. */
+/** The owner typed this turn in their own chat (or started a background run from one). */
 function ownerTurn(userMessage: string, parentTurnId: string | null = null) {
   m.ownerTurn.mockResolvedValue({
+    id: "turn",
+    sokoBotId: "bot",
+    workspaceId: NEWSLETTER_WORKSPACE_ID,
+    versionId: null,
     source: "CHAT",
     parentTurnId,
     askedByUserId: null,
+    requestedByUserId: "owner",
     chainDepth: 0,
     chatMentionId: "mention",
     userMessage,
+    sokoBot: { userId: "owner" },
+    parentTurn: parentTurnId
+      ? {
+          id: parentTurnId,
+          sokoBotId: "bot",
+          workspaceId: NEWSLETTER_WORKSPACE_ID,
+          versionId: null,
+          source: "CHAT",
+          parentTurnId: null,
+          askedByUserId: null,
+          requestedByUserId: "owner",
+          chainDepth: 0,
+          sokoBot: { userId: "owner" },
+        }
+      : null,
   });
 }
 

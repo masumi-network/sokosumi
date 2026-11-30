@@ -25,6 +25,14 @@ export const APP_MAIN_MOBILE_PT_CLASS =
   "pt-[calc(5rem+env(safe-area-inset-top))]" as const;
 
 /**
+ * Scroll margin with the same clearance as `APP_MAIN_MOBILE_PT_CLASS`, so a
+ * block scrolled into view lands below the fixed mobile header instead of
+ * under it. From `md` the header is in flow and needs no margin.
+ */
+export const APP_MAIN_MOBILE_SCROLL_MT_CLASS =
+  "max-md:scroll-mt-[calc(5rem+env(safe-area-inset-top))]" as const;
+
+/**
  * Viewport height below fixed header (`h-16` / 4rem content row + top inset).
  * Replaces bare `100dvh-4rem` under cover.
  *
@@ -33,14 +41,8 @@ export const APP_MAIN_MOBILE_PT_CLASS =
  * room scroll. `dvh` tracks the real layout viewport there. Guarded by
  * `lib/utils/__tests__/src-walk-guards.test.ts`.
  */
-export const APP_SHELL_BELOW_HEADER_HEIGHT_CLASS =
-  "h-[calc(100dvh-4rem-env(safe-area-inset-top))]" as const;
-
 export const APP_SHELL_BELOW_HEADER_MIN_HEIGHT_CLASS =
   "min-h-[calc(100dvh-4rem-env(safe-area-inset-top))]" as const;
-
-export const APP_SHELL_BELOW_HEADER_MAX_HEIGHT_CLASS =
-  "max-h-[calc(100dvh-4rem-env(safe-area-inset-top))]" as const;
 
 /** Sticky desktop main column: same below-header calc (header is in-flow). */
 export const APP_SHELL_BELOW_HEADER_MD_MIN_HEIGHT_CLASS =

@@ -9,6 +9,7 @@ import {
   CmoForbiddenError,
   CmoNotFoundError,
   type Cuso,
+  type CusoTarget,
   cmoPayer,
   requireCuso,
 } from "@/services/cmo-cuso.service";
@@ -31,6 +32,10 @@ import {
   searchProjectAdLocations,
   updateProjectAdCampaign,
 } from "@/services/project-ad-accounts.service";
+import {
+  isTestCopyProject,
+  TEST_COPY_NOTHING_AT_ONCE,
+} from "@/services/project-test-copy";
 
 /**
  * Sokosumi Ads in CMO (the owner's Project ad accounts, ADR 0062): connect
@@ -40,9 +45,16 @@ import {
  * inside the approved plan's ad budget.
  */
 
-/** Cuso, for an owner or admin: only they connect or spend. */
-async function requireAdsOwner(userId: string): Promise<Cuso> {
-  const cuso = await requireCuso({ userId });
+/**
+ * Cuso, for an owner or admin: only they connect or spend. A test copy has
+ * no ad account and never spends (ADR 0073).
+ */
+async function requireAdsOwner(target: CusoTarget): Promise<Cuso> {
+  const { userId } = target;
+  const cuso = await requireCuso(target);
+  if (await isTestCopyProject(cuso.projectId)) {
+    throw new CmoConflictError(TEST_COPY_NOTHING_AT_ONCE);
+  }
   const { organizationId } = await cmoPayer(cuso);
   const mayApprove = await mayApproveMarketingStrategy(userId, {
     id: cuso.workspaceId,
@@ -60,18 +72,19 @@ function scopeOf(cuso: Cuso) {
 }
 
 /** Starts connecting an ad account; the owner comes back to returnUrl on CMO. */
-export async function connectCmoAds(input: {
-  userId: string;
-  provider: string;
-  returnUrl: string;
-}): Promise<{ redirectUrl: string }> {
+export async function connectCmoAds(
+  input: CusoTarget & {
+    provider: string;
+    returnUrl: string;
+  },
+): Promise<{ redirectUrl: string }> {
   if (!isProjectAdProvider(input.provider)) {
     throw new CmoNotFoundError("CMO connects Google Ads and Meta Ads only");
   }
   if (!isFirstPartyAppUrl(input.returnUrl)) {
     throw new CmoConflictError("The return address must be CMO's own page");
   }
-  const cuso = await requireAdsOwner(input.userId);
+  const cuso = await requireAdsOwner(input);
   const { redirectUrl } = await initiateProjectAdConnection({
     ...scopeOf(cuso),
     userId: input.userId,
@@ -93,12 +106,13 @@ export type CmoAdsFinalized =
  * callback, keeps the connection, and attaches its only ad account. Safe to
  * repeat after a reload.
  */
-export async function finalizeCmoAds(input: {
-  userId: string;
-  connectionId: string;
-  sessionUri: string | null;
-}): Promise<CmoAdsFinalized> {
-  const cuso = await requireAdsOwner(input.userId);
+export async function finalizeCmoAds(
+  input: CusoTarget & {
+    connectionId: string;
+    sessionUri: string | null;
+  },
+): Promise<CmoAdsFinalized> {
+  const cuso = await requireAdsOwner(input);
   const scope = scopeOf(cuso);
   const kept = await prisma.projectAdConnection.findUnique({
     where: { composioConnectedAccountId: input.connectionId },
@@ -138,11 +152,12 @@ export async function finalizeCmoAds(input: {
 }
 
 /** The ad accounts a connection reaches, for the owner to pick one. */
-export async function listCmoAdChoices(input: {
-  userId: string;
-  adConnectionId: string;
-}): Promise<AvailableAdAccount[]> {
-  const cuso = await requireAdsOwner(input.userId);
+export async function listCmoAdChoices(
+  input: CusoTarget & {
+    adConnectionId: string;
+  },
+): Promise<AvailableAdAccount[]> {
+  const cuso = await requireAdsOwner(input);
   return listProjectAdConnectionChoices({
     ...scopeOf(cuso),
     adConnectionId: input.adConnectionId,
@@ -150,12 +165,13 @@ export async function listCmoAdChoices(input: {
 }
 
 /** Attaches the ad account the owner picked. */
-export async function chooseCmoAdAccount(input: {
-  userId: string;
-  adConnectionId: string;
-  externalAccountId: string;
-}): Promise<void> {
-  const cuso = await requireAdsOwner(input.userId);
+export async function chooseCmoAdAccount(
+  input: CusoTarget & {
+    adConnectionId: string;
+    externalAccountId: string;
+  },
+): Promise<void> {
+  const cuso = await requireAdsOwner(input);
   await attachProjectAdAccounts({
     ...scopeOf(cuso),
     adConnectionId: input.adConnectionId,
@@ -171,11 +187,12 @@ export interface CmoAdAccountCampaigns {
 }
 
 /** Every attached ad account with its campaigns and numbers over the range. */
-export async function listCmoAdCampaigns(input: {
-  userId: string;
-  range: AdRange;
-}): Promise<CmoAdAccountCampaigns[]> {
-  const cuso = await requireCuso({ userId: input.userId });
+export async function listCmoAdCampaigns(
+  input: CusoTarget & {
+    range: AdRange;
+  },
+): Promise<CmoAdAccountCampaigns[]> {
+  const cuso = await requireCuso(input);
   const scope = scopeOf(cuso);
   const accounts = await listProjectAdAccounts(scope);
   return Promise.all(
@@ -205,12 +222,12 @@ async function dailyAdBudget(cuso: Cuso) {
   const approved = await approvedMarketingStrategy(cuso.projectId);
   const plan = parseMarketingPlan(approved?.plan);
   if (!approved || !plan) {
-    throw new CmoConflictError("Approve a plan before launching ads");
+    throw new CmoConflictError("Approve a strategy before launching ads");
   }
   const ads = plan.ads;
   if (!ads || ads.monthly <= 0) {
     throw new CmoConflictError(
-      "Your plan has no ad budget. Ask Cuso to add one, then launch.",
+      "Your strategy has no ad budget. Ask Cuso to add one, then launch.",
     );
   }
   return {
@@ -219,6 +236,24 @@ async function dailyAdBudget(cuso: Cuso) {
     currency: ads.currency.toUpperCase(),
     monthly: ads.monthly,
     perDay: ads.monthly / 30,
+  };
+}
+
+/**
+ * What the approved strategy lets search ads spend a day, and how many are
+ * written: each gets an equal share at launch. Null without an ad budget.
+ */
+export async function cmoSearchAdBudget(
+  cuso: Cuso,
+): Promise<{ currency: string; perDay: number; searchAds: number } | null> {
+  const approved = await approvedMarketingStrategy(cuso.projectId);
+  const ads = parseMarketingPlan(approved?.plan)?.ads;
+  if (!approved || !ads || ads.monthly <= 0) return null;
+  const files = await listMarketingStrategyFiles(approved);
+  return {
+    currency: ads.currency.toUpperCase(),
+    perDay: roundBudget(ads.monthly / 30),
+    searchAds: [...files.values()].filter((file) => file.searchAd).length,
   };
 }
 
@@ -269,7 +304,7 @@ export async function requireAdBudgetRoom(input: {
   const budget = await dailyAdBudget(input.cuso);
   if (input.account.currency.toUpperCase() !== budget.currency) {
     throw new CmoConflictError(
-      `Your plan's ad budget is in ${budget.currency}, but this ad account bills in ${input.account.currency}. Ask Cuso to set the budget in ${input.account.currency}.`,
+      `Your strategy's ad budget is in ${budget.currency}, but this ad account bills in ${input.account.currency}. Ask Cuso to set the budget in ${input.account.currency}.`,
     );
   }
   const running = await runningPerDay(
@@ -281,7 +316,7 @@ export async function requireAdBudgetRoom(input: {
   );
   if (running + input.dailyBudget > budget.perDay + 0.005) {
     throw new CmoConflictError(
-      `That would spend ${money(running + input.dailyBudget, budget.currency)} a day, and your plan allows ${money(budget.perDay, budget.currency)} (${money(budget.monthly, budget.currency)} a month). Pause another ad or raise the budget.`,
+      `That would spend ${money(running + input.dailyBudget, budget.currency)} a day, and your strategy allows ${money(budget.perDay, budget.currency)} (${money(budget.monthly, budget.currency)} a month). Pause another ad or raise the budget.`,
     );
   }
 }
@@ -348,11 +383,12 @@ export function cmoMaxCpc(dailyBudget: number, cusoMaxCpc?: number): number {
  * plan's daily ad budget, then starts it. A piece launched before is started
  * again. Only an owner or admin launches.
  */
-export async function launchCmoSearchAd(input: {
-  userId: string;
-  entryId: string;
-}): Promise<void> {
-  const cuso = await requireAdsOwner(input.userId);
+export async function launchCmoSearchAd(
+  input: CusoTarget & {
+    entryId: string;
+  },
+): Promise<void> {
+  const cuso = await requireAdsOwner(input);
   const scope = scopeOf(cuso);
   const budget = await dailyAdBudget(cuso);
   const files = await listMarketingStrategyFiles(budget.approved);
@@ -364,6 +400,7 @@ export async function launchCmoSearchAd(input: {
   if (piece.adCampaign) {
     await setCmoAdCampaignStatus({
       userId: input.userId,
+      projectId: input.projectId,
       ...piece.adCampaign,
       status: "ACTIVE",
     });
@@ -441,13 +478,14 @@ export async function launchCmoSearchAd(input: {
  * Pauses or starts a campaign in the Project's ad account. Starting one is
  * held to the plan's daily ad budget.
  */
-export async function setCmoAdCampaignStatus(input: {
-  userId: string;
-  accountId: string;
-  campaignId: string;
-  status: "ACTIVE" | "PAUSED";
-}): Promise<void> {
-  const cuso = await requireAdsOwner(input.userId);
+export async function setCmoAdCampaignStatus(
+  input: CusoTarget & {
+    accountId: string;
+    campaignId: string;
+    status: "ACTIVE" | "PAUSED";
+  },
+): Promise<void> {
+  const cuso = await requireAdsOwner(input);
   const scope = scopeOf(cuso);
   if (input.status === "ACTIVE") {
     const account = (await listProjectAdAccounts(scope)).find(

@@ -4,105 +4,289 @@ import { AGENT_NAME } from "../lib/agent";
 import type { BrandBrain } from "../lib/brand-sections";
 
 type Page = CmoBrandMedia["pages"][number];
+type Section = CmoBrandMedia["sections"][number];
 
-/** The homepage as visitors see it: a browser window with the phone in front. */
-export function SiteShowcase({
-  media,
-  host,
-}: {
-  media: CmoBrandMedia | null;
-  host: string;
-}) {
-  const desktop = media?.pages.find(
-    (page) => page.device === "desktop" && page.label === "Home",
-  );
-  const phone = media?.pages.find((page) => page.device === "mobile");
-  if (!desktop) {
-    return media ? null : (
-      <div className="bm-show bm-pending" aria-hidden="true">
-        <Browser host={host} />
-      </div>
-    );
-  }
-  return (
-    <div className="bm-show">
-      <Browser host={host} page={desktop} />
-      {phone ? (
-        <div className="bm-phone">
-          <img src={phone.url} alt={`${host} on a phone`} loading="lazy" />
-        </div>
-      ) : null}
-    </div>
-  );
+interface CapturedPageGroup {
+  key: string;
+  label: string;
+  pageUrl: string;
+  desktop?: Page;
+  mobile?: Page;
 }
 
-function Browser({ host, page }: { host: string; page?: Page }) {
+/** Pairs desktop and mobile captures of the same page while the site index is still pending. */
+function groupedCapturedPages(pages: Page[]): CapturedPageGroup[] {
+  const groups = new Map<string, CapturedPageGroup>();
+  for (const page of pages) {
+    const key = `${page.pageUrl}\0${page.label}`;
+    const existing = groups.get(key) ?? {
+      key,
+      label: page.label,
+      pageUrl: page.pageUrl,
+    };
+    if (page.device === "mobile") {
+      existing.mobile ??= page;
+    } else {
+      existing.desktop ??= page;
+    }
+    groups.set(key, existing);
+  }
+  return [...groups.values()];
+}
+
+/** How a section of a page is named under its picture. */
+const SECTION_NAMES: Record<Section["kind"], string> = {
+  hero: "Hero",
+  pricing: "Pricing",
+  testimonials: "Testimonials",
+  customers: "Customer logos",
+  faq: "Questions",
+  product: "Product",
+  features: "Features",
+  cta: "Call to action",
+  section: "Section",
+};
+
+/** How many things research kept from the site, for the fold's count. */
+export function siteFinds(media: CmoBrandMedia): number {
   return (
-    <figure className="bm-browser">
-      <div className="bm-bar">
-        <span className="bm-dots" aria-hidden="true">
-          <i />
-          <i />
-          <i />
-        </span>
-        <span className="bm-address">{host}</span>
-      </div>
-      {page ? (
-        <img src={page.url} alt={`${host} homepage`} loading="lazy" />
-      ) : (
-        <div className="bm-shot-empty">Taking screenshots of {host}…</div>
-      )}
-    </figure>
+    Object.values(media.logos).filter(Boolean).length +
+    (media.site?.pages.length ?? groupedCapturedPages(media.pages).length) +
+    media.sections.length +
+    media.pictures.length
   );
 }
 
 /**
- * The material research found on the brand's own site: its key pages and the
- * pictures on them (products, screens, people). Cuso uses them in posts; each
- * opens full size.
+ * What research kept from the brand's own site: the pages it read, each
+ * page's sections (pricing, testimonials, product shots) and the pictures on
+ * them. Cuso makes posts from them; a page opens the site, a picture opens
+ * full size.
  */
 export function SiteGallery({ media }: { media: CmoBrandMedia }) {
-  const pages = media.pages.filter(
-    (page) => page.device === "desktop" && page.label !== "Home",
-  );
-  if (pages.length === 0 && media.pictures.length === 0) return null;
+  const pages = groupedCapturedPages(media.pages);
+  if (siteFinds(media) === 0) return null;
+  const { logo, dark, mark } = media.logos;
   return (
     <div className="bm-gallery">
-      {pages.length > 0 ? (
-        <ul className="bm-pages">
-          {pages.map((page) => (
-            <li key={page.url}>
-              <a href={page.pageUrl} target="_blank" rel="noreferrer">
-                <img src={page.url} alt={`${page.label} page`} loading="lazy" />
-                <span className="bm-caption">
-                  {page.label}
-                  <ArrowUpRight size={14} aria-hidden="true" />
-                </span>
-              </a>
-            </li>
-          ))}
-        </ul>
-      ) : null}
-      {media.pictures.length > 0 ? (
-        <ul className="bm-pictures">
-          {media.pictures.map((picture) => (
-            <li key={picture.url}>
-              <a href={picture.url} target="_blank" rel="noreferrer">
+      {logo || mark ? (
+        <section>
+          <h3>Your logo</h3>
+          <ul className="bm-logos">
+            {logo ? (
+              <li>
+                <img src={logo.url} alt="Your logo" loading="lazy" />
+              </li>
+            ) : null}
+            {dark ? (
+              <li className="bm-logo-dark">
                 <img
-                  src={picture.url}
-                  alt={picture.alt || "A picture from the site"}
+                  src={dark.url}
+                  alt="Your logo on a dark background"
                   loading="lazy"
                 />
-              </a>
-            </li>
-          ))}
-        </ul>
+              </li>
+            ) : null}
+            {mark ? (
+              <li className="bm-logo-mark">
+                <img src={mark.url} alt="Your mark" loading="lazy" />
+              </li>
+            ) : null}
+          </ul>
+        </section>
+      ) : null}
+      {media.site ? (
+        <SitePages site={media.site} />
+      ) : pages.length > 0 ? (
+        <section>
+          <h3>Pages I read</h3>
+          <ul className="bm-pages">
+            {pages.map((entry) =>
+              entry.desktop && entry.mobile ? (
+                <li key={entry.key} className="bm-page-pair">
+                  <div className="bm-site-shots">
+                    <a
+                      href={entry.desktop.pageUrl}
+                      target="_blank"
+                      rel="noreferrer"
+                    >
+                      <img
+                        src={entry.desktop.url}
+                        alt={`${entry.label} page`}
+                        loading="lazy"
+                      />
+                    </a>
+                    <a
+                      href={entry.mobile.pageUrl}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="bm-site-phone"
+                    >
+                      <img
+                        src={entry.mobile.url}
+                        alt={`${entry.label} page on a phone`}
+                        loading="lazy"
+                      />
+                    </a>
+                  </div>
+                  <a
+                    href={entry.pageUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="bm-caption"
+                  >
+                    {entry.label}
+                    <ArrowUpRight size={14} aria-hidden="true" />
+                  </a>
+                </li>
+              ) : (
+                <li key={entry.key}>
+                  <a
+                    href={entry.pageUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                    className={
+                      entry.mobile && !entry.desktop
+                        ? "bm-site-phone"
+                        : undefined
+                    }
+                  >
+                    <img
+                      src={(entry.desktop ?? entry.mobile)?.url}
+                      alt={
+                        entry.desktop
+                          ? `${entry.label} page`
+                          : `${entry.label} page on a phone`
+                      }
+                      loading="lazy"
+                    />
+                    <span className="bm-caption">
+                      {entry.label}
+                      <ArrowUpRight size={14} aria-hidden="true" />
+                    </span>
+                  </a>
+                </li>
+              ),
+            )}
+          </ul>
+        </section>
+      ) : null}
+      {media.sections.length > 0 ? (
+        <section>
+          <h3>What is on them</h3>
+          <ul className="bm-pictures bm-sections">
+            {media.sections.map((section) => (
+              <li key={section.url}>
+                <a href={section.url} target="_blank" rel="noreferrer">
+                  <img
+                    src={section.url}
+                    alt={`${SECTION_NAMES[section.kind]} on the ${section.pageLabel} page: ${section.title}`}
+                    loading="lazy"
+                  />
+                  <span className="bm-caption">
+                    {SECTION_NAMES[section.kind]}
+                  </span>
+                  <span className="bm-about">{section.title}</span>
+                </a>
+              </li>
+            ))}
+          </ul>
+        </section>
+      ) : null}
+      {media.pictures.length > 0 ? (
+        <section>
+          <h3>Pictures</h3>
+          <ul className="bm-pictures">
+            {media.pictures.map((picture) => (
+              <li key={picture.url}>
+                <a href={picture.url} target="_blank" rel="noreferrer">
+                  <img
+                    src={picture.url}
+                    alt={picture.alt || "A picture from the site"}
+                    loading="lazy"
+                  />
+                </a>
+              </li>
+            ))}
+          </ul>
+        </section>
       ) : null}
       <p className="note">
-        Saved to the Project's files in Sokosumi, under Brand research, for your
-        whole team. {AGENT_NAME} uses them in your posts.
+        Saved to your files, under Brand research, for your whole team.{" "}
+        {AGENT_NAME} makes your posts from them.
       </p>
     </div>
+  );
+}
+
+type Site = NonNullable<CmoBrandMedia["site"]>;
+
+/** Every page of the site, one line each; a page opens to its facts and shots. */
+function SitePages({ site }: { site: Site }) {
+  return (
+    <section>
+      <h3>Your site, page by page</h3>
+      <p className="bm-site-note">
+        {site.complete
+          ? `I read ${site.pages.length} ${site.pages.length === 1 ? "page" : "pages"}.`
+          : `I read ${site.pages.length} ${site.pages.length === 1 ? "page" : "pages"} so far and am reading the rest.`}
+      </p>
+      <ul className="bm-site">
+        {site.pages.map((page) => (
+          <li key={page.url}>
+            <details>
+              <summary>
+                <b>{page.title || new URL(page.url).pathname}</b>
+                {page.summary ? <span>{page.summary}</span> : null}
+              </summary>
+              <div className="bm-site-page">
+                {page.facts.length > 0 ? (
+                  <ul className="bm-site-facts">
+                    {page.facts.map((fact) => (
+                      <li key={fact}>{fact}</li>
+                    ))}
+                  </ul>
+                ) : null}
+                <div className="bm-site-shots">
+                  {page.desktop ? (
+                    <a href={page.desktop.url} target="_blank" rel="noreferrer">
+                      <img
+                        src={page.desktop.url}
+                        alt={`${page.title || page.url} on a computer`}
+                        loading="lazy"
+                      />
+                    </a>
+                  ) : null}
+                  {page.phone ? (
+                    <a
+                      href={page.phone.url}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="bm-site-phone"
+                    >
+                      <img
+                        src={page.phone.url}
+                        alt={`${page.title || page.url} on a phone`}
+                        loading="lazy"
+                      />
+                    </a>
+                  ) : null}
+                </div>
+                <a
+                  className="bm-caption"
+                  href={page.url}
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  Open the page
+                  <ArrowUpRight size={14} aria-hidden="true" />
+                </a>
+              </div>
+            </details>
+          </li>
+        ))}
+      </ul>
+    </section>
   );
 }
 

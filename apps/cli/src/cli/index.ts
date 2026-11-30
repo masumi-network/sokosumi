@@ -22,14 +22,17 @@ import { runAuthStatus } from "./auth-status.js";
 import { type AuthWhoamiResult, runAuthWhoami } from "./auth-whoami.js";
 import { runAdminCommand, validateAdminCommand } from "./commands/admin.js";
 import { runAgentsCommand } from "./commands/agents.js";
-import type { CommandOutput } from "./commands/command-helpers.js";
-import { runCoworkersCommand } from "./commands/coworkers.js";
 import {
   CLI_COMMAND_CATALOG,
+  type CliCommandCatalogEntry,
   formatUnknownCommandUsage,
-  runDiscoverCommand,
-} from "./commands/discover.js";
+} from "./commands/catalog.js";
+import { printCommandHelp } from "./commands/command-help.js";
+import type { CommandOutput } from "./commands/command-helpers.js";
+import { runCoworkersCommand } from "./commands/coworkers.js";
+import { runDiscoverCommand } from "./commands/discover.js";
 import { runEvalsCommand } from "./commands/evals.js";
+import { runGenericCommand } from "./commands/generic.js";
 import { runJobsCommand } from "./commands/jobs.js";
 import {
   type RuntimeDependencies,
@@ -37,6 +40,7 @@ import {
 } from "./commands/runtime.js";
 import { runSkillsCommand } from "./commands/skills.js";
 import { runTasksCommand } from "./commands/tasks.js";
+import { runUserFileUpload } from "./commands/user-file-upload.js";
 import { runVendorsCommand } from "./commands/vendors.js";
 import { runWorkspacesCommand } from "./commands/workspaces.js";
 import { buildJsonError, CliError } from "./errors.js";
@@ -84,9 +88,13 @@ const BOOLEAN_OPTION_NAMES = [
   "personal",
   "unassign",
   "clear-project",
+  "include-subtasks",
+  "first",
+  "detach",
   "wait",
   "tick",
   "markdown",
+  "summary-md",
 ] as const;
 
 const VALUE_OPTIONS = new Set<ValueOptionName>([
@@ -137,17 +145,25 @@ const VALUE_OPTIONS = new Set<ValueOptionName>([
   "to",
   "relation",
   "note",
+  "parent",
+  "after",
+  "due",
   "sort",
   "suite",
   "cases",
   "repeats",
   "soko-bot-version",
   "cuso-version",
+  "out",
+  "query",
+  "file",
+  "cursor",
 ]);
 
 const REPEATED_VALUE_OPTIONS = new Set<ValueOptionName>([
   "capability",
   "channel",
+  "query",
 ]);
 
 const BOOLEAN_OPTIONS = new Set<string>(BOOLEAN_OPTION_NAMES);
@@ -157,6 +173,15 @@ const CORE_COMMAND_SECTIONS = new Set(
       section !== "skills" && section !== "runtime" && section !== "auth",
   ),
 );
+const COMMAND_ROWS = new Map<string, CliCommandCatalogEntry>(
+  CLI_COMMAND_CATALOG.map((entry) => [entry.command, entry]),
+);
+const GENERIC_ROWS = CLI_COMMAND_CATALOG.filter(
+  (entry): entry is Extract<typeof entry, { operation: string }> =>
+    "operation" in entry,
+);
+const GENERIC_COMMANDS =
+  "the commands that call one Core operation (see sokosumi --help)";
 interface ParsedArgv {
   positionals: string[];
   options: CliOptions;
@@ -269,18 +294,69 @@ export async function runCli(
     throw error;
   }
   const { positionals, options } = parsed;
+  const genericRow = GENERIC_ROWS.find(
+    (entry) => entry.command === positionals.slice(0, 2).join(" "),
+  );
   const coworkerRegistration =
     positionals[0] === "coworkers" &&
     ["register", "provision", "connect"].includes(positionals[1]);
   const adminOnboarding = positionals[0] === "admin";
 
+  const commandRow = COMMAND_ROWS.get(positionals.slice(0, 2).join(" "));
   if (options.help) {
-    stdout.write(formatHelpText());
+    if (commandRow && positionals.length >= 2) {
+      const apiUrl = commandRow.operation
+        ? bootstrapCliSession({
+            environment: dependencies.env || process.env,
+            loadFiles: dependencies.env === undefined,
+            preprod: options.preprod,
+            preprodDefault: coworkerRegistration || adminOnboarding,
+            apiUrl: options["api-url"],
+            authManager: dependencies.authManager,
+          }).config.apiUrl
+        : "";
+      await printCommandHelp({ row: commandRow, apiUrl, stdout });
+    } else stdout.write(formatHelpText());
     return { help: true };
   }
   if (options.version) {
     stdout.write(`${CLI_VERSION}\n`);
     return { version: CLI_VERSION };
+  }
+
+  if (
+    positionals[0] === "coworkers" &&
+    ["me", "events", "report-usage"].includes(positionals[1])
+  ) {
+    // Core answers these only for a Coworker's own key, which only runtime uses.
+    const error = new Error(
+      `coworkers ${positionals[1]} needs a Coworker's own key. Use sokosumi --preprod runtime ${positionals[1]} --coworker-id COWORKER_ID, with the key from runtime key-import or --api-key-stdin.`,
+    );
+    if (options.json) writeJsonError(stdout, error);
+    throw error;
+  }
+
+  const group = positionals[0];
+  if (
+    positionals.length >= 2 &&
+    !commandRow &&
+    group !== "runtime" && // runtime names its own commands
+    CLI_COMMAND_CATALOG.some((entry) => entry.command.startsWith(`${group} `))
+  ) {
+    const commands = CLI_COMMAND_CATALOG.filter((entry) =>
+      entry.command.startsWith(`${group} `),
+    ).map((entry) => entry.command.slice(group.length + 1));
+    const error = new Error(
+      `Unknown command: sokosumi ${group} ${positionals[1]}. ${group} commands: ${commands.join(", ")}.`,
+    );
+    if (options.json) writeJsonError(stdout, error);
+    throw error;
+  }
+
+  if (options.query !== undefined && !genericRow) {
+    const error = new Error(`--query is only supported by ${GENERIC_COMMANDS}`);
+    if (options.json) writeJsonError(stdout, error);
+    throw error;
   }
 
   if (positionals[0] === "skills") {
@@ -352,9 +428,13 @@ export async function runCli(
         "--personal cannot be combined with organization or Workspace flags",
       );
     if (options["organization-slug"] !== undefined) {
-      if (positionals[0] !== "tasks") {
+      if (
+        positionals[0] !== "tasks" &&
+        positionals[0] !== "jobs" &&
+        !genericRow
+      ) {
         throw new Error(
-          "--organization-slug is only supported by tasks commands",
+          `--organization-slug is only supported by tasks and jobs commands and ${GENERIC_COMMANDS}`,
         );
       }
       organizationSlug = validateOrganizationSlug(options["organization-slug"]);
@@ -414,6 +494,28 @@ export async function runCli(
     }
 
     const [section, command, positionalId, ...rest] = positionals;
+    if (genericRow?.command === "users file-upload") {
+      await requireAuthenticatedSession(session);
+      await runUserFileUpload({
+        client: getCoreClient(session, dependencies, organizationSlug),
+        stdout,
+        json: options.json,
+        args: positionals.slice(2),
+        options,
+      });
+      return {};
+    }
+    if (genericRow) {
+      await requireAuthenticatedSession(session);
+      await runGenericCommand({
+        client: getCoreClient(session, dependencies, organizationSlug),
+        stdout,
+        row: genericRow,
+        args: positionals.slice(2),
+        options,
+      });
+      return {};
+    }
     if (rest.length > 0) {
       throw new Error(`Unexpected argument: ${rest[0]}`);
     }
@@ -525,7 +627,7 @@ export async function runCli(
     }
     if (section === "jobs") {
       await runJobsCommand({
-        client: getCoreClient(session, dependencies),
+        client: getCoreClient(session, dependencies, organizationSlug),
         stdout,
         json: options.json,
         subcommand: command,

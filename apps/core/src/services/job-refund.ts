@@ -1,20 +1,27 @@
 import type { Prisma } from "@sokosumi/database";
-
-import { buildCompensatingRefundTransactionCreate } from "@/helpers/compensating-refund";
+import { chargesCredits } from "@/lib/credits/policy";
+import {
+  COMPENSATED_SPEND_CONSUMPTIONS_SELECT,
+  refund,
+} from "@/lib/credits/refund";
+import type { NetworkDb, NetworkScope } from "@/lib/db/network-scope";
 
 /**
  * Creates a refund transaction and source credit bucket for a job when the job
  * paid for a failed or refunded on-chain outcome. Core job sync is the only caller.
  */
 export async function refundJob(
+  scope: NetworkScope,
   jobId: string,
-  tx: Prisma.TransactionClient,
+  tx: NetworkDb,
 ): Promise<void> {
+  if (!chargesCredits(scope.network)) return;
+
   const job = await tx.job.findUnique({
     where: { id: jobId },
     select: {
       refundedTransaction: true,
-      transaction: true,
+      transaction: { include: COMPENSATED_SPEND_CONSUMPTIONS_SELECT },
     },
   });
 
@@ -28,22 +35,16 @@ export async function refundJob(
     throw new Error("Transaction not found");
   }
 
-  const amount = transaction.amount * BigInt(-1);
-  const actorUserId = transaction.userId;
-  if (actorUserId === null) {
-    throw new Error("Spend transaction is missing userId");
-  }
+  const refundId = await refund({
+    // On split the refund's shared Cuso check uses raw SQL on this connection.
+    scope,
+    tx: tx as unknown as Prisma.TransactionClient,
+    charge: transaction,
+    referenceId: jobId,
+  });
+  if (refundId === null) return;
   await tx.job.update({
     where: { id: jobId },
-    data: {
-      refundedTransaction: {
-        create: buildCompensatingRefundTransactionCreate({
-          amount,
-          actorUserId,
-          organizationId: transaction.organizationId,
-          referenceId: jobId,
-        }),
-      },
-    },
+    data: { refundedTransaction: { connect: { id: refundId } } },
   });
 }

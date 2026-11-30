@@ -20,9 +20,12 @@
 
 import { writeFile } from "node:fs/promises";
 import type { SokoBotTurnStatus } from "@sokosumi/database";
+import { planningMetaOf, postWritten } from "@/helpers/cmo-post-plan";
+import { databaseNow } from "@/lib/db/database-now";
 import prisma from "@/lib/db/prisma";
 import {
-  findCusoForUser,
+  findCusoForProject,
+  listCusosForUser,
   startCmoProductionForProject,
 } from "@/services/cmo-cuso.service";
 import { startCmoResearch } from "@/services/cmo-hiring.service";
@@ -93,7 +96,8 @@ async function settle(turnId: string): Promise<string> {
 
 async function run(email: string, brand: Brand) {
   const user = await prisma.user.findUniqueOrThrow({ where: { email } });
-  const current = await findCusoForUser(user.id);
+  // The lab account's newest Cuso.
+  const [current] = await listCusosForUser(user.id);
   if (!current) throw new Error(`${email} works with no Cuso`);
   // The website and the brand's look are the Project's.
   await prisma.project.update({
@@ -109,7 +113,10 @@ async function run(email: string, brand: Brand) {
     where: { projectId: current.projectId },
   });
   // Read again: his website and business name are the Project's new ones.
-  const cuso = await findCusoForUser(user.id);
+  const cuso = await findCusoForProject({
+    userId: user.id,
+    projectId: current.projectId,
+  });
   if (!cuso) throw new Error(`${email} works with no Cuso`);
   // Hiring progress is read from the data; CMO's screen choices live in its cookie.
   await prisma.marketingStrategy.deleteMany({
@@ -124,14 +131,16 @@ async function run(email: string, brand: Brand) {
       completedAt: new Date(),
     },
   });
-  // An earlier month's production runs would count against today's cap.
+  // An earlier month's production runs would count against today's cap,
+  // whose window is PostgreSQL time.
+  const capNow = (await databaseNow()).getTime();
   await prisma.sokoBotTurn.updateMany({
     where: {
       sokoBotId: cuso.sokoBotId,
       clientTurnId: { startsWith: "cmo:production:" },
-      createdAt: { gt: new Date(Date.now() - 24 * 60 * 60_000) },
+      createdAt: { gt: new Date(capNow - 24 * 60 * 60_000) },
     },
-    data: { createdAt: new Date(Date.now() - 25 * 60 * 60_000) },
+    data: { createdAt: new Date(capNow - 25 * 60 * 60_000) },
   });
   // A lab run is many turns a day; the owner's daily brake would stop it.
   await prisma.sokoBot.update({
@@ -141,7 +150,14 @@ async function run(email: string, brand: Brand) {
   const research = await settle((await startCmoResearch(cuso, user.id)).turnId);
   const plan =
     research === "COMPLETED"
-      ? await settle((await requestCmoStrategy({ userId: user.id })).turnId)
+      ? await settle(
+          (
+            await requestCmoStrategy({
+              userId: user.id,
+              projectId: cuso.projectId,
+            })
+          ).turnId,
+        )
       : "SKIPPED";
   const [brain, strategy] = await Promise.all([
     prisma.brandBrain.findUnique({ where: { projectId: cuso.projectId } }),
@@ -208,12 +224,11 @@ async function makeMonth(
     if (done || Date.now() > deadline) {
       const posts = await prisma.socialPost.findMany({
         where: { marketingStrategyId: strategyId, status: { not: "CANCELED" } },
-        select: { text: true, planning: true },
+        select: { provider: true, text: true, planning: true },
       });
-      const written = posts.filter((post) => {
-        const planning = post.planning as { brief?: unknown; title?: unknown };
-        return post.text !== planning?.brief && post.text !== planning?.title;
-      });
+      const written = posts.filter((post) =>
+        postWritten(post, planningMetaOf(post.planning)),
+      );
       return {
         finished: Boolean(done),
         posts: `${written.length} of ${posts.length} written`,

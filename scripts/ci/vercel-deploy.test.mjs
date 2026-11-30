@@ -18,9 +18,10 @@ import {
   isWritePermission,
   listPullRequestFiles,
   noPreviewChangesMessage,
-  parseDeployComment,
+  parseNetworkCommand,
   pointForkPreviewBranch,
   pollDeploymentUntilSettled,
+  previewApps,
   previewUrl,
   runPreviewDeployComment,
   runPreviewFromGithubEvent,
@@ -57,106 +58,164 @@ function checkoutStep(jobYaml, jobId) {
   return afterName.split(/\n      - name:/)[0];
 }
 
-describe("parseDeployComment", () => {
+describe("parseNetworkCommand /deploy", () => {
   it("ignores comments that are not a leading /deploy command", () => {
-    assert.deepEqual(parseDeployComment("please deploy this"), {
+    assert.deepEqual(parseNetworkCommand("please deploy this", "/deploy"), {
       kind: "ignore",
     });
-    assert.deepEqual(parseDeployComment("please\n/deploy mainnet"), {
+    assert.deepEqual(
+      parseNetworkCommand("please\n/deploy mainnet", "/deploy"),
+      {
+        kind: "ignore",
+      },
+    );
+    assert.deepEqual(parseNetworkCommand("/deploy-mainnet", "/deploy"), {
       kind: "ignore",
     });
-    assert.deepEqual(parseDeployComment("/deploy-mainnet"), { kind: "ignore" });
-    assert.deepEqual(parseDeployComment(""), { kind: "ignore" });
+    assert.deepEqual(parseNetworkCommand("", "/deploy"), { kind: "ignore" });
   });
 
   it("returns help when no network is specified", () => {
-    assert.deepEqual(parseDeployComment("/deploy"), { kind: "usage" });
-    assert.deepEqual(parseDeployComment("  /deploy  \nthanks"), {
+    assert.deepEqual(parseNetworkCommand("/deploy", "/deploy"), {
+      kind: "usage",
+    });
+    assert.deepEqual(parseNetworkCommand("  /deploy  \nthanks", "/deploy"), {
       kind: "usage",
     });
   });
 
   it("returns usage for unknown or extra tokens", () => {
-    assert.deepEqual(parseDeployComment("/deploy both"), { kind: "usage" });
-    assert.deepEqual(parseDeployComment("/deploy mainnet please"), {
+    assert.deepEqual(parseNetworkCommand("/deploy both", "/deploy"), {
       kind: "usage",
     });
-    assert.deepEqual(parseDeployComment("/deploy staging"), { kind: "usage" });
+    assert.deepEqual(parseNetworkCommand("/deploy mainnet please", "/deploy"), {
+      kind: "usage",
+    });
+    assert.deepEqual(parseNetworkCommand("/deploy staging", "/deploy"), {
+      kind: "usage",
+    });
     // The plain /deploy job never deploys a `--reset-db` comment without the
     // reset.
-    assert.deepEqual(parseDeployComment("/deploy all --reset-db"), {
+    assert.deepEqual(parseNetworkCommand("/deploy all --reset-db", "/deploy"), {
       kind: "usage",
     });
-    assert.deepEqual(parseDeployComment("/deploy all mainnet"), {
+    assert.deepEqual(parseNetworkCommand("/deploy all mainnet", "/deploy"), {
       kind: "usage",
     });
-    assert.deepEqual(parseDeployComment("/deploy all preprod"), {
+    assert.deepEqual(parseNetworkCommand("/deploy all preprod", "/deploy"), {
       kind: "usage",
     });
   });
 
   it("parses one or both networks from the first line", () => {
-    assert.deepEqual(parseDeployComment("/deploy mainnet"), {
-      kind: "deploy",
+    assert.deepEqual(parseNetworkCommand("/deploy mainnet", "/deploy"), {
+      kind: "run",
       networks: ["mainnet"],
       sha: null,
     });
-    assert.deepEqual(parseDeployComment("/deploy preprod"), {
-      kind: "deploy",
+    assert.deepEqual(parseNetworkCommand("/deploy preprod", "/deploy"), {
+      kind: "run",
       networks: ["preprod"],
       sha: null,
     });
-    assert.deepEqual(parseDeployComment("/deploy mainnet preprod"), {
-      kind: "deploy",
-      networks: ["mainnet", "preprod"],
-      sha: null,
-    });
-    assert.deepEqual(parseDeployComment("/deploy preprod mainnet"), {
-      kind: "deploy",
-      networks: ["mainnet", "preprod"],
-      sha: null,
-    });
-    assert.deepEqual(parseDeployComment("/Deploy MAINNET"), {
-      kind: "deploy",
+    assert.deepEqual(
+      parseNetworkCommand("/deploy mainnet preprod", "/deploy"),
+      {
+        kind: "run",
+        networks: ["mainnet", "preprod"],
+        sha: null,
+      },
+    );
+    assert.deepEqual(
+      parseNetworkCommand("/deploy preprod mainnet", "/deploy"),
+      {
+        kind: "run",
+        networks: ["mainnet", "preprod"],
+        sha: null,
+      },
+    );
+    assert.deepEqual(parseNetworkCommand("/Deploy MAINNET", "/deploy"), {
+      kind: "run",
       networks: ["mainnet"],
       sha: null,
     });
-    assert.deepEqual(parseDeployComment("/deploy mainnet mainnet"), {
-      kind: "deploy",
-      networks: ["mainnet"],
-      sha: null,
-    });
-    assert.deepEqual(parseDeployComment("/deploy all"), {
-      kind: "deploy",
+    assert.deepEqual(
+      parseNetworkCommand("/deploy mainnet mainnet", "/deploy"),
+      {
+        kind: "run",
+        networks: ["mainnet"],
+        sha: null,
+      },
+    );
+    assert.deepEqual(parseNetworkCommand("/deploy all", "/deploy"), {
+      kind: "run",
       networks: ["mainnet", "preprod"],
       sha: null,
     });
-    assert.deepEqual(parseDeployComment("/deploy ALL"), {
-      kind: "deploy",
+    assert.deepEqual(parseNetworkCommand("/deploy ALL", "/deploy"), {
+      kind: "run",
       networks: ["mainnet", "preprod"],
       sha: null,
     });
   });
 
   it("reads one full head SHA and refuses short or competing SHAs", () => {
-    assert.deepEqual(parseDeployComment(`/deploy preprod ${FORK_SHA}`), {
-      kind: "deploy",
-      networks: ["preprod"],
-      sha: FORK_SHA,
-    });
     assert.deepEqual(
-      parseDeployComment(`/deploy ${FORK_SHA.toUpperCase()} all`),
-      { kind: "deploy", networks: ["mainnet", "preprod"], sha: FORK_SHA },
+      parseNetworkCommand(`/deploy preprod ${FORK_SHA}`, "/deploy"),
+      {
+        kind: "run",
+        networks: ["preprod"],
+        sha: FORK_SHA,
+      },
+    );
+    assert.deepEqual(
+      parseNetworkCommand(`/deploy ${FORK_SHA.toUpperCase()} all`, "/deploy"),
+      { kind: "run", networks: ["mainnet", "preprod"], sha: FORK_SHA },
     );
     // A short prefix is brute-forceable, so it is not an approval.
-    assert.deepEqual(parseDeployComment("/deploy preprod a1b2c3d"), {
-      kind: "usage",
-    });
-    assert.deepEqual(parseDeployComment(`/deploy ${FORK_SHA}`), {
+    assert.deepEqual(
+      parseNetworkCommand("/deploy preprod a1b2c3d", "/deploy"),
+      {
+        kind: "usage",
+      },
+    );
+    assert.deepEqual(parseNetworkCommand(`/deploy ${FORK_SHA}`, "/deploy"), {
       kind: "usage",
     });
     assert.deepEqual(
-      parseDeployComment(`/deploy preprod ${FORK_SHA} ${STALE_SHA}`),
+      parseNetworkCommand(
+        `/deploy preprod ${FORK_SHA} ${STALE_SHA}`,
+        "/deploy",
+      ),
+      { kind: "usage" },
+    );
+  });
+});
+
+describe("parseNetworkCommand --force", () => {
+  it("reads --force only for a command that allows it", () => {
+    assert.deepEqual(
+      parseNetworkCommand("/deploy mainnet --force", "/deploy", {
+        allowForce: true,
+      }),
+      { kind: "run", networks: ["mainnet"], sha: null, force: true },
+    );
+    assert.deepEqual(
+      parseNetworkCommand("/deploy --FORCE all", "/deploy", {
+        allowForce: true,
+      }),
+      { kind: "run", networks: ["mainnet", "preprod"], sha: null, force: true },
+    );
+    // /reset-db does not take the flag.
+    assert.deepEqual(
+      parseNetworkCommand("/reset-db mainnet --force", "/reset-db"),
+      { kind: "usage" },
+    );
+  });
+
+  it("still needs a network", () => {
+    assert.deepEqual(
+      parseNetworkCommand("/deploy --force", "/deploy", { allowForce: true }),
       { kind: "usage" },
     );
   });
@@ -178,46 +237,41 @@ describe("isWritePermission", () => {
 });
 
 describe("usageMessage", () => {
-  it("lists the four commands and does not deploy on its own", () => {
+  it("lists the Mainnet commands, says Preprod is frozen, and does not deploy on its own", () => {
     const message = usageMessage();
-    assert.match(
-      message,
-      /`\/deploy <mainnet\|preprod> \[mainnet\|preprod\]` or `\/deploy all`/,
-    );
-    assert.doesNotMatch(message, /<mainnet\|preprod\|all>/);
+    assert.match(message, /Usage: `\/deploy mainnet` or `\/deploy all`/);
     assert.match(message, /\/deploy mainnet/);
-    assert.match(message, /\/deploy preprod/);
-    assert.match(message, /\/deploy mainnet preprod/);
     assert.match(message, /\/deploy all/);
-    assert.match(message, /CMO on mainnet/);
+    assert.match(message, /old Preprod is frozen/);
+    assert.doesNotMatch(message, /\/deploy preprod/);
+    assert.doesNotMatch(message, /\/deploy mainnet preprod/);
+    assert.match(message, /CMO/);
+    assert.match(message, /`\/deploy mainnet --force`/);
     assert.doesNotMatch(message, /@vercel/);
   });
 });
 
 describe("deployTargets", () => {
-  it("always deploys web and core together per network, and CMO on mainnet", () => {
+  it("always deploys web and core together per network, and CMO and its website on mainnet", () => {
     const mainnet = deployTargets(["mainnet"]);
     assert.deepEqual(
       mainnet.map((target) => `${target.network}:${target.app}`),
-      ["mainnet:web", "mainnet:core", "mainnet:cmo"],
+      ["mainnet:web", "mainnet:core", "mainnet:cmo", "mainnet:cmo-website"],
     );
     assert.equal(mainnet[0].projectId, VERCEL_PROJECTS.mainnet.web.id);
     assert.equal(mainnet[1].projectId, VERCEL_PROJECTS.mainnet.core.id);
     assert.equal(mainnet[2].projectId, VERCEL_PROJECTS.mainnet.cmo.id);
-
-    const both = deployTargets(["mainnet", "preprod"]);
-    assert.deepEqual(
-      both.map((target) => `${target.network}:${target.app}`),
-      [
-        "mainnet:web",
-        "mainnet:core",
-        "mainnet:cmo",
-        "preprod:web",
-        "preprod:core",
-      ],
+    assert.equal(
+      mainnet[3].projectId,
+      VERCEL_PROJECTS.mainnet["cmo-website"].id,
     );
-    assert.equal(both[3].projectId, VERCEL_PROJECTS.preprod.web.id);
-    assert.equal(both[4].projectId, VERCEL_PROJECTS.preprod.core.id);
+
+    // The frozen Preprod has no project: naming it deploys nothing.
+    assert.deepEqual(deployTargets(["preprod"]), []);
+    assert.deepEqual(
+      deployTargets(["mainnet", "preprod"]).map((target) => target.network),
+      mainnet.map((target) => target.network),
+    );
   });
 
   it("limits targets to the named apps", () => {
@@ -225,7 +279,7 @@ describe("deployTargets", () => {
       deployTargets(["mainnet", "preprod"], ["core"]).map(
         (target) => `${target.network}:${target.app}`,
       ),
-      ["mainnet:core", "preprod:core"],
+      ["mainnet:core"],
     );
   });
 });
@@ -240,9 +294,7 @@ describe("project ids", () => {
     );
 
     assert.ok(web.relatedProjects.includes(VERCEL_PROJECTS.mainnet.core.id));
-    assert.ok(web.relatedProjects.includes(VERCEL_PROJECTS.preprod.core.id));
     assert.ok(core.relatedProjects.includes(VERCEL_PROJECTS.mainnet.web.id));
-    assert.ok(core.relatedProjects.includes(VERCEL_PROJECTS.preprod.web.id));
     assert.match(VERCEL_TEAM_ID, /^team_/);
   });
 
@@ -268,7 +320,13 @@ describe("project ids", () => {
       cmo.installCommand,
       "pnpm install --frozen-lockfile --filter cmo...",
     );
-    assert.deepEqual(cmo.git, web.git);
+    // The CMO.XYZ website too: Git deploys main only, previews come from /deploy.
+    for (const app of ["cmo", "cmo-website"]) {
+      const config = JSON.parse(
+        await readFile(path.join(repoRoot, "apps", app, "vercel.json"), "utf8"),
+      );
+      assert.deepEqual(config.git, web.git, app);
+    }
   });
 });
 
@@ -340,7 +398,7 @@ describe("createGitDeployment", () => {
       }),
       {
         message:
-          "Vercel deploy failed for sokosumi-cmo (400): bad_request: Invalid preview suffix",
+          "Vercel deploy failed for cmo-app (400): bad_request: Invalid preview suffix",
       },
     );
   });
@@ -396,7 +454,7 @@ describe("runPreviewDeployComment", () => {
     });
     assert.equal(result.kind, "usage");
     assert.equal(posted.length, 1);
-    assert.match(posted[0], /\/deploy mainnet preprod/);
+    assert.match(posted[0], /Usage: `\/deploy mainnet` or `\/deploy all`/);
   });
 
   it("refuses commenters without write access", async () => {
@@ -469,11 +527,11 @@ describe("runPreviewDeployComment", () => {
   }
 
   it("asks a fork pull request for the head SHA before touching anything", async () => {
-    const run = commentDeploy("/deploy preprod");
+    const run = commentDeploy("/deploy mainnet");
     assert.equal((await run.result).kind, "sha-required");
     assert.equal(run.posted.length, 1);
     assert.match(run.posted[0], /fork/i);
-    assert.ok(run.posted[0].includes("`/deploy preprod <sha>`"));
+    assert.ok(run.posted[0].includes("`/deploy mainnet <sha>`"));
     // Pasting the current head would approve commits nobody reviewed.
     assert.ok(!run.posted[0].includes(FORK_SHA));
     assert.deepEqual(run.reactions, []);
@@ -482,7 +540,7 @@ describe("runPreviewDeployComment", () => {
   });
 
   it("refuses a fork deploy whose SHA is not the current head", async () => {
-    const run = commentDeploy(`/deploy preprod ${STALE_SHA}`);
+    const run = commentDeploy(`/deploy mainnet ${STALE_SHA}`);
     assert.equal((await run.result).kind, "sha-mismatch");
     assert.ok(run.posted[0].includes(STALE_SHA));
     // Pasting the current head would approve commits nobody reviewed.
@@ -493,7 +551,7 @@ describe("runPreviewDeployComment", () => {
   });
 
   it("deploys exactly the approved fork commit from our fork preview branch", async () => {
-    const run = commentDeploy(`/deploy preprod ${FORK_SHA}`);
+    const run = commentDeploy(`/deploy mainnet ${FORK_SHA}`);
     assert.equal((await run.result).kind, "deploy");
     assert.deepEqual(run.posted, []);
     assert.deepEqual(run.reactions, ["eyes", "rocket"]);
@@ -502,7 +560,7 @@ describe("runPreviewDeployComment", () => {
       { branch: "preview-fork/pr-12", sha: FORK_SHA },
       "prepare",
     ]);
-    assert.equal(run.created.length, 2);
+    assert.equal(run.created.length, 3);
     for (const input of run.created) {
       assert.equal(input.repoId, 1);
       assert.equal(input.sha, FORK_SHA);
@@ -516,7 +574,7 @@ describe("runPreviewDeployComment", () => {
     assert.equal(run.upserts[0].sha, FORK_SHA);
     assert.deepEqual(
       run.upserts[0].deployments.map(({ id }) => id),
-      ["dpl_web", "dpl_core"],
+      ["dpl_web", "dpl_core", "dpl_cmo"],
     );
   });
 
@@ -527,7 +585,7 @@ describe("runPreviewDeployComment", () => {
         filename: `apps/web/file-${index}.ts`,
       })),
     ]) {
-      const run = commentDeploy(`/deploy preprod ${FORK_SHA}`, { files });
+      const run = commentDeploy(`/deploy mainnet ${FORK_SHA}`, { files });
       assert.equal((await run.result).kind, "fork-vercel-config");
       assert.match(run.posted[0], /vercel\.json/);
       assert.deepEqual(run.steps, []);
@@ -536,7 +594,7 @@ describe("runPreviewDeployComment", () => {
   });
 
   it("refuses a same-repo pull request from a reserved preview-fork branch", async () => {
-    const run = commentDeploy("/deploy preprod", {
+    const run = commentDeploy("/deploy mainnet", {
       headRepo: { id: 1 },
       headRef: "preview-fork/pr-3",
     });
@@ -546,7 +604,7 @@ describe("runPreviewDeployComment", () => {
   });
 
   it("never writes a branch for a same-repo pull request", async () => {
-    const run = commentDeploy("/deploy preprod", { headRepo: { id: 1 } });
+    const run = commentDeploy("/deploy mainnet", { headRepo: { id: 1 } });
     assert.equal((await run.result).kind, "deploy");
     assert.deepEqual(run.steps, ["prepare"]);
     assert.equal(run.created[0].ref, "main");
@@ -555,13 +613,13 @@ describe("runPreviewDeployComment", () => {
   });
 
   it("treats a pull request whose head repo was deleted as a fork", async () => {
-    const run = commentDeploy("/deploy preprod", { headRepo: null });
+    const run = commentDeploy("/deploy mainnet", { headRepo: null });
     assert.equal((await run.result).kind, "sha-required");
     assert.deepEqual(run.created, []);
   });
 
   it("refuses a same-repo deploy that names a stale SHA", async () => {
-    const run = commentDeploy(`/deploy preprod ${STALE_SHA}`, {
+    const run = commentDeploy(`/deploy mainnet ${STALE_SHA}`, {
       headRepo: { id: 1 },
     });
     assert.equal((await run.result).kind, "sha-mismatch");
@@ -616,6 +674,40 @@ describe("runPreviewDeployComment", () => {
     assert.equal(created[0].repoId, 99);
     assert.deepEqual(posted, []);
     assert.deepEqual(reactions, ["eyes", "rocket"]);
+  });
+
+  it("adds the CMO.XYZ website preview when the PR changes it", async () => {
+    const prepared = [];
+    const created = [];
+    const result = await runPreviewDeployComment({
+      commentBody: "/deploy mainnet",
+      isPullRequest: true,
+      commentAuthor: "alice",
+      repoId: 99,
+      readPermission: async () => "admin",
+      readPullRequest: async () => ({
+        state: "open",
+        number: 12,
+        head: { sha: "deadbeef", ref: "feat/x", repo: { id: 99, fork: false } },
+        base: { repo: { id: 99 } },
+      }),
+      listFiles: async () => [
+        { filename: "apps/cmo-website/public/index.html" },
+      ],
+      prepareResources: async (_options, targets) => {
+        prepared.push(...targets.map((target) => target.app));
+      },
+      createDeployment: async (input) => {
+        created.push(input.target.app);
+        return { id: `dpl_${input.target.app}`, readyState: "READY" };
+      },
+      pollDeployment: async (deployment) => deployment,
+      postComment: async () => {},
+      addReaction: async () => {},
+    });
+    assert.equal(result.kind, "deploy");
+    assert.deepEqual(created, ["web", "core", "cmo", "cmo-website"]);
+    assert.deepEqual(prepared, created);
   });
 
   it("reacts eyes then rocket on the triggering comment via the GitHub API", async () => {
@@ -869,7 +961,7 @@ describe("fork preview comment", () => {
 
   it("keeps a fork deploy successful when the comment fails", async () => {
     const run = runPreviewDeployComment({
-      commentBody: `/deploy preprod ${FORK_SHA}`,
+      commentBody: `/deploy mainnet ${FORK_SHA}`,
       isPullRequest: true,
       issueNumber: 12,
       repoId: 1,
@@ -1134,7 +1226,7 @@ describe("settlePreviewDeployments", () => {
     assert.equal(await settledBefore(run, core.resolve), false);
     // web comes first in the target order, so its create error wins.
     await assert.rejects(run, /Vercel 500/);
-    assert.deepEqual(polled, ["core", "cmo"]);
+    assert.deepEqual(polled, ["core", "cmo", "cmo-website"]);
   });
 });
 
@@ -1247,11 +1339,49 @@ describe("changesVercelConfig", () => {
   });
 });
 
+describe("previewApps", () => {
+  it("builds the CMO.XYZ website only when the PR changes it", () => {
+    assert.deepEqual(previewApps([{ filename: "apps/web/app/page.tsx" }]), [
+      "web",
+      "core",
+      "cmo",
+    ]);
+    assert.deepEqual(
+      previewApps([{ filename: "apps/cmo-website/public/index.html" }]),
+      ["web", "core", "cmo", "cmo-website"],
+    );
+    assert.deepEqual(previewApps(["apps/cmo-website/vercel.json"]), [
+      "web",
+      "core",
+      "cmo",
+      "cmo-website",
+    ]);
+  });
+
+  it("reads ./ paths and skips a PR that only deletes site files", () => {
+    assert.ok(
+      previewApps(["./apps/cmo-website/public/index.html"]).includes(
+        "cmo-website",
+      ),
+    );
+    assert.equal(
+      previewApps([
+        { filename: "apps/cmo-website/public/index.html", status: "removed" },
+      ]).includes("cmo-website"),
+      false,
+    );
+  });
+});
+
 describe("preview change gating", () => {
   it("matches web, core, CMO, and workspace package paths", () => {
     assert.equal(isPreviewRelevantPath("apps/web/app/page.tsx"), true);
     assert.equal(isPreviewRelevantPath("apps/core/src/index.ts"), true);
     assert.equal(isPreviewRelevantPath("apps/cmo/src/app/page.tsx"), true);
+    assert.equal(
+      isPreviewRelevantPath("apps/cmo-website/public/index.html"),
+      true,
+    );
     assert.equal(
       isPreviewRelevantPath("packages/database/prisma/schema.prisma"),
       true,
@@ -1299,7 +1429,8 @@ describe("preview change gating", () => {
     assert.match(message, /No preview deployment/);
     assert.match(message, /apps\/web/);
     assert.match(message, /apps\/core/);
-    assert.match(message, /apps\/cmo/);
+    assert.match(message, /apps\/cmo\//);
+    assert.match(message, /apps\/cmo-website/);
     assert.match(message, /packages\//);
     assert.match(message, /\/deploy <network>/);
   });
@@ -1525,6 +1656,117 @@ describe("preview skip on /deploy", () => {
     assert.deepEqual(reactions, ["eyes"]);
   });
 
+  it("tells the commenter about --force when it skips", () => {
+    assert.match(noPreviewChangesMessage(), /`\/deploy <network> --force`/);
+  });
+
+  it("deploys what the network normally deploys with --force and says so", async () => {
+    const posted = [];
+    const created = [];
+    const result = await runPreviewDeployComment(
+      baseComment({
+        commentBody: "/deploy mainnet --force",
+        listFiles: async () => [],
+        prepareResources: async () => {},
+        createDeployment: async (input) => {
+          created.push(input);
+          return { id: `dpl_${input.target.app}`, readyState: "READY" };
+        },
+        pollDeployment: async (deployment) => deployment,
+        postComment: async (body) => {
+          posted.push(body);
+        },
+      }),
+    );
+    assert.equal(result.kind, "deploy");
+    assert.deepEqual(
+      created.map((input) => input.target.app),
+      ["web", "core", "cmo"],
+    );
+    assert.equal(posted.length, 1);
+    assert.match(posted[0], /--force/);
+    assert.match(posted[0], /web, core, cmo on mainnet/);
+  });
+
+  it("still deploys with --force when the notice comment fails", async () => {
+    const created = [];
+    const result = await runPreviewDeployComment(
+      baseComment({
+        commentBody: "/deploy mainnet --force",
+        listFiles: async () => [],
+        prepareResources: async () => {},
+        createDeployment: async (input) => {
+          created.push(input);
+          return { id: `dpl_${input.target.app}`, readyState: "READY" };
+        },
+        pollDeployment: async (deployment) => deployment,
+        postComment: async () => {
+          throw new Error("rate limited");
+        },
+      }),
+    );
+    assert.equal(result.kind, "deploy");
+    assert.equal(created.length, 3);
+  });
+
+  it("posts nothing extra when --force was not needed", async () => {
+    const posted = [];
+    const result = await runPreviewDeployComment(
+      baseComment({
+        commentBody: "/deploy mainnet --force",
+        listFiles: async () => [{ filename: "apps/core/src/index.ts" }],
+        prepareResources: async () => {},
+        createDeployment: async (input) => ({
+          id: `dpl_${input.target.app}`,
+          readyState: "READY",
+        }),
+        pollDeployment: async (deployment) => deployment,
+        postComment: async (body) => {
+          posted.push(body);
+        },
+      }),
+    );
+    assert.equal(result.kind, "deploy");
+    assert.deepEqual(posted, []);
+  });
+
+  it("refuses --force on a fork pull request before touching anything", async () => {
+    const posted = [];
+    const reactions = [];
+    const created = [];
+    const result = await runPreviewDeployComment(
+      baseComment({
+        commentBody: `/deploy mainnet --force ${FORK_SHA}`,
+        readPullRequest: async () => ({
+          state: "open",
+          number: 12,
+          head: { sha: FORK_SHA, ref: "feat", repo: { id: 2, fork: true } },
+          base: { repo: { id: 99 } },
+        }),
+        listFiles: async () => [],
+        prepareResources: async () => {
+          throw new Error("must not prepare");
+        },
+        createDeployment: async (input) => {
+          created.push(input);
+          return { id: "dpl", readyState: "READY" };
+        },
+        postComment: async (body) => {
+          posted.push(body);
+        },
+        addReaction: async (content) => {
+          reactions.push(content);
+        },
+      }),
+    );
+    assert.equal(result.kind, "fork-force");
+    assert.equal(posted.length, 1);
+    assert.match(posted[0], /--force/);
+    assert.match(posted[0], /fork/);
+    assert.deepEqual(reactions, []);
+    assert.deepEqual(created, []);
+  });
+
   it("deploys when at least one package file changed", async () => {
     const created = [];
     const result = await runPreviewDeployComment(
@@ -1663,5 +1905,248 @@ describe("git preview policy", () => {
       ),
       false,
     );
+  });
+});
+
+describe("the frozen Preprod", () => {
+  function runComment(commentBody, { permission = "write", files } = {}) {
+    const posted = [];
+    const reactions = [];
+    const created = [];
+    const prepared = [];
+    const pointed = [];
+    const result = runPreviewDeployComment({
+      commentBody,
+      isPullRequest: true,
+      commentAuthor: "alice",
+      issueNumber: 12,
+      repoId: 1,
+      readPermission: async () => permission,
+      readPullRequest: async () => ({
+        state: "open",
+        number: 12,
+        head: { sha: FORK_SHA, ref: "feat/x", repo: { id: 1 } },
+        base: { repo: { id: 1 } },
+      }),
+      listFiles: async () => files ?? [{ filename: "apps/web/app/page.tsx" }],
+      pointBranch: async (input) => {
+        pointed.push(input);
+      },
+      prepareResources: async (_options, targets) => {
+        prepared.push(targets);
+      },
+      createDeployment: async (input) => {
+        created.push(input);
+        return { id: `dpl_${input.target.app}`, readyState: "READY" };
+      },
+      pollDeployment: async (deployment) => deployment,
+      postComment: async (body) => {
+        posted.push(body);
+      },
+      addReaction: async (content) => {
+        reactions.push(content);
+      },
+    });
+    return { result, posted, reactions, created, prepared, pointed };
+  }
+
+  const PREPROD_ONLY = [
+    "/deploy preprod",
+    "/Deploy PREPROD",
+    "/deploy preprod --force",
+    "/deploy --force preprod",
+    `/deploy preprod ${FORK_SHA}`,
+    `/deploy preprod --force ${FORK_SHA}`,
+    "/deploy preprod preprod",
+  ];
+
+  for (const body of PREPROD_ONLY) {
+    it(`answers \`${body}\` on the pull request and deploys nothing`, async () => {
+      const run = runComment(body);
+      assert.equal((await run.result).kind, "preprod-frozen");
+      assert.equal(run.posted.length, 1);
+      assert.match(run.posted[0], /old Preprod is frozen/);
+      assert.match(run.posted[0], /Nothing was deployed/);
+      assert.deepEqual(run.reactions, []);
+      assert.deepEqual(run.created, []);
+      assert.deepEqual(run.prepared, []);
+      assert.deepEqual(run.pointed, []);
+    });
+  }
+
+  it("answers before the changed-files check, so an empty PR still gets the Preprod message", async () => {
+    const run = runComment("/deploy preprod --force", { files: [] });
+    assert.equal((await run.result).kind, "preprod-frozen");
+    assert.equal(run.posted.length, 1);
+    assert.doesNotMatch(run.posted[0], /No preview deployment/);
+    assert.deepEqual(run.created, []);
+  });
+
+  it("still refuses a commenter without write access first", async () => {
+    const run = runComment("/deploy preprod", { permission: "read" });
+    assert.equal((await run.result).kind, "denied");
+    assert.match(run.posted[0], /write access/i);
+    assert.deepEqual(run.created, []);
+  });
+
+  for (const body of [
+    "/deploy all",
+    "/deploy mainnet preprod",
+    "/deploy ALL",
+  ]) {
+    it(`deploys Mainnet only for \`${body}\` and says Preprod was skipped`, async () => {
+      const run = runComment(body);
+      assert.equal((await run.result).kind, "deploy");
+      assert.equal(run.posted.length, 1);
+      assert.match(run.posted[0], /old Preprod is frozen/);
+      assert.match(run.posted[0], /Mainnet part of this command continues/);
+      assert.deepEqual(
+        run.created.map(
+          (input) => `${input.target.network}:${input.target.app}`,
+        ),
+        ["mainnet:web", "mainnet:core", "mainnet:cmo"],
+      );
+      assert.deepEqual(
+        run.prepared[0].map((target) => target.network),
+        ["mainnet", "mainnet", "mainnet"],
+      );
+      assert.deepEqual(run.reactions, ["eyes", "rocket"]);
+    });
+  }
+
+  for (const body of [
+    "/deploy all",
+    "/deploy mainnet preprod --force",
+    `/deploy all ${FORK_SHA}`,
+  ]) {
+    it(`still deploys Mainnet for \`${body}\` when the frozen notice fails with a 502`, async (t) => {
+      const warn = t.mock.method(console, "warn", () => {});
+      const created = [];
+      const reactions = [];
+      const result = await runPreviewDeployComment({
+        commentBody: body,
+        isPullRequest: true,
+        commentAuthor: "alice",
+        issueNumber: 12,
+        repoId: 1,
+        readPermission: async () => "write",
+        readPullRequest: async () => ({
+          state: "open",
+          number: 12,
+          head: { sha: FORK_SHA, ref: "feat/x", repo: { id: 1 } },
+          base: { repo: { id: 1 } },
+        }),
+        listFiles: async () => [{ filename: "apps/web/app/page.tsx" }],
+        prepareResources: async () => {},
+        createDeployment: async (input) => {
+          created.push(input);
+          return { id: `dpl_${input.target.app}`, readyState: "READY" };
+        },
+        pollDeployment: async (deployment) => deployment,
+        postComment: async () => {
+          throw new Error("GitHub 502: {}");
+        },
+        addReaction: async (content) => {
+          reactions.push(content);
+        },
+      });
+      assert.equal(result.kind, "deploy");
+      assert.deepEqual(
+        created.map((input) => `${input.target.network}:${input.target.app}`),
+        ["mainnet:web", "mainnet:core", "mainnet:cmo"],
+      );
+      assert.deepEqual(reactions, ["eyes", "rocket"]);
+      assert.match(
+        String(warn.mock.calls[0].arguments[0]),
+        /Preprod frozen comment failed: GitHub 502/,
+      );
+    });
+  }
+
+  it("keeps the normal Mainnet guards when the frozen notice fails", async (t) => {
+    t.mock.method(console, "warn", () => {});
+    const created = [];
+    const posted = [];
+    const result = await runPreviewDeployComment({
+      commentBody: "/deploy all",
+      isPullRequest: true,
+      commentAuthor: "alice",
+      issueNumber: 12,
+      repoId: 1,
+      readPermission: async () => "write",
+      readPullRequest: async () => ({
+        state: "closed",
+        number: 12,
+        head: { sha: FORK_SHA, ref: "feat/x", repo: { id: 1 } },
+        base: { repo: { id: 1 } },
+      }),
+      createDeployment: async (input) => {
+        created.push(input);
+      },
+      postComment: async (body) => {
+        if (/frozen/.test(body)) throw new Error("GitHub 502: {}");
+        posted.push(body);
+      },
+    });
+    assert.equal(result.kind, "closed");
+    assert.deepEqual(posted, [
+      "Preview commands require an open pull request.",
+    ]);
+    assert.deepEqual(created, []);
+  });
+
+  it("keeps a plain `/deploy mainnet` free of any Preprod message", async () => {
+    const run = runComment("/deploy mainnet");
+    assert.equal((await run.result).kind, "deploy");
+    assert.deepEqual(run.posted, []);
+    assert.deepEqual(
+      run.created.map((input) => input.target.network),
+      ["mainnet", "mainnet", "mainnet"],
+    );
+  });
+
+  it("deploys nothing for a Preprod comment on a fork pull request", async () => {
+    const posted = [];
+    const created = [];
+    const result = await runPreviewDeployComment({
+      commentBody: `/deploy preprod ${FORK_SHA}`,
+      isPullRequest: true,
+      commentAuthor: "alice",
+      issueNumber: 12,
+      repoId: 1,
+      readPermission: async () => "write",
+      readPullRequest: async () => ({
+        state: "open",
+        number: 12,
+        head: { sha: FORK_SHA, ref: "main", repo: { id: 2, fork: true } },
+        base: { repo: { id: 1 } },
+      }),
+      listFiles: async () => [{ filename: "apps/web/app/page.tsx" }],
+      pointBranch: async () => {
+        throw new Error("must not point a branch");
+      },
+      prepareResources: async () => {
+        throw new Error("must not prepare");
+      },
+      createDeployment: async (input) => {
+        created.push(input);
+      },
+      postComment: async (body) => {
+        posted.push(body);
+      },
+    });
+    assert.equal(result.kind, "preprod-frozen");
+    assert.equal(posted.length, 1);
+    assert.deepEqual(created, []);
+  });
+});
+
+describe("the preview workflow", () => {
+  it("no longer reads the old Preprod Neon project", async () => {
+    const workflow = await readFile(
+      path.join(repoRoot, ".github/workflows/preview-deploy.yml"),
+      "utf8",
+    );
+    assert.doesNotMatch(workflow, /NEON_PREVIEW_PROJECT_ID_PREPROD/);
   });
 });

@@ -1,9 +1,9 @@
 import { OpenAPIHono } from "@hono/zod-openapi";
 import { PricingType } from "@sokosumi/database";
-import { beforeEach, describe, expect, it, vi } from "vitest";
-
+import { expectConsole } from "@sokosumi/utils/test-console";
+import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { formatZodErrorMessage, unprocessableEntity } from "@/helpers/error";
-
+import { expectCoreLogWhys } from "@/test/core-log";
 import mountGetAgents from "./get";
 
 const {
@@ -35,9 +35,6 @@ const {
 }));
 
 vi.mock("@/helpers/agent", () => ({
-  AGENT_PRICING_READ_TRANSACTION_OPTIONS: { isolationLevel: "RepeatableRead" },
-  getCardanoV2ReadySources: () => Promise.resolve([]),
-  buildAvailableAgentWhereClause: buildAvailableAgentWhereClauseMock,
   getAgentAuthorImage: getAgentAuthorImageMock,
   getAgentDescription: getAgentDescriptionMock,
   getAgentIcon: getAgentIconMock,
@@ -45,7 +42,17 @@ vi.mock("@/helpers/agent", () => ({
   getAgentName: getAgentNameMock,
 }));
 
-vi.mock("@/helpers/x402-readiness", () => ({
+vi.mock("@/lib/agent-catalog/availability", async (load) => ({
+  ...(await load<typeof import("@/lib/agent-catalog/availability")>()),
+  buildAvailableAgentWhereClause: buildAvailableAgentWhereClauseMock,
+  readListingInputs: async () => ({
+    creditCosts: [],
+    cardanoV2ReadySources: [],
+    readySources: [],
+    network: "Preprod",
+  }),
+}));
+vi.mock("@/lib/agent-catalog/x402", () => ({
   getX402ReadySources: () => Promise.resolve([]),
   getX402AgentCatalogWhere: getX402AgentCatalogWhereMock,
   hasValidX402DiscoveryUrl: () => true,
@@ -59,8 +66,8 @@ vi.mock("@/helpers/agent-cost", () => ({
   getAgentCost: getAgentCostMock,
 }));
 
-vi.mock("@/lib/db/prisma", () => ({
-  default: {
+vi.mock("@/lib/db/prisma", () => {
+  const network = {
     agent: {
       findMany: agentFindManyMock,
       count: agentCountMock,
@@ -69,8 +76,11 @@ vi.mock("@/lib/db/prisma", () => ({
       findMany: vi.fn().mockResolvedValue([]),
     },
     $transaction: prismaTransactionMock,
-  },
-}));
+  };
+  // The shared side holds no Network model: the list reads those through
+  // its scope's Network client.
+  return { default: {}, networkPrisma: () => network };
+});
 
 function createApp() {
   const app = new OpenAPIHono({
@@ -416,6 +426,16 @@ describe("GET /agents", () => {
   });
 
   it("advances pagination from the consumed raw row when its summary is skipped", async () => {
+    const warnings = expectCoreLogWhys(
+      "warn",
+      "An agent was left out of a listing while its pricing is rewritten",
+      [
+        "The agent has fixed pricing without amounts, as a registry replay leaves it for a moment",
+      ],
+    );
+    onTestFinished(() => {
+      expect(warnings[0]?.event).toMatchObject({ agentId: "agent_unreadable" });
+    });
     agentFindManyMock.mockResolvedValue([
       {
         id: "agent_unreadable",
@@ -506,20 +526,14 @@ describe("GET /agents", () => {
   });
 
   it("propagates unexpected pricing failures", async () => {
-    const consoleErrorSpy = vi
-      .spyOn(console, "error")
-      .mockImplementation(() => undefined);
+    expectConsole("error", "Error: unexpected pricing failure");
     getAgentCostMock.mockImplementation(() => {
       throw new Error("unexpected pricing failure");
     });
 
-    try {
-      const app = createApp();
-      const response = await app.request("http://localhost/");
+    const app = createApp();
+    const response = await app.request("http://localhost/");
 
-      expect(response.status).toBe(500);
-    } finally {
-      consoleErrorSpy.mockRestore();
-    }
+    expect(response.status).toBe(500);
   });
 });

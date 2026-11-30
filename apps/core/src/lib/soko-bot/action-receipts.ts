@@ -1,6 +1,10 @@
 import { createHash } from "node:crypto";
 
 import type { Prisma } from "@sokosumi/database";
+import {
+  SOKO_BOT_SEO_WRITE_CAPABILITIES,
+  SOKO_BOT_TOOL_INPUT_SCHEMAS,
+} from "@sokosumi/soko-bot";
 import { z } from "zod";
 import { enqueueSokoBotEffect } from "@/services/soko-bot-effect-outbox.service";
 
@@ -9,6 +13,7 @@ export const EXTERNAL_EFFECT_CAPABILITIES = new Set([
   "hire_agent",
   "provide_job_input",
   "run_integration_tool",
+  "run_mcp_tool",
   "upload_file",
   "publish_social_post",
   // Creates a campaign at Google; never repeated after an unclear failure.
@@ -18,13 +23,33 @@ export const EXTERNAL_EFFECT_CAPABILITIES = new Set([
   "edit_ad_campaign",
   "delete_ad_campaign",
   // A paid provider call: never repeated after an unclear failure.
+  "find_investors",
   "generate_image",
   "generate_video",
+  "generate_talking_video",
   "generate_voiceover",
   "draft_email",
   "send_email_draft",
   "save_email_attachment",
 ]);
+
+/**
+ * Input-aware external-effect check shared by receipt tracking and
+ * OwnerAuthority enforcement. Covers always-effectful tools plus
+ * `investor_warm_paths` when `research: true` incurs paid Exa spend and writes
+ * portfolio data.
+ */
+export function isExternalEffectToolCall(
+  capability: string,
+  rawInput: unknown,
+): boolean {
+  if (EXTERNAL_EFFECT_CAPABILITIES.has(capability)) return true;
+  return (
+    capability === "investor_warm_paths" &&
+    SOKO_BOT_TOOL_INPUT_SCHEMAS.investor_warm_paths.safeParse(rawInput).data
+      ?.research === true
+  );
+}
 
 /** A Google campaign id: digits only. */
 const adCampaignIdSchema = z.string().regex(/^\d{1,20}$/);
@@ -50,12 +75,15 @@ const AD_WRITE_RECEIPT_PROOF = {
 } as const;
 
 export const ACTION_CAPABILITIES = new Set([
+  ...SOKO_BOT_SEO_WRITE_CAPABILITIES,
   "newsletter_draft_issue",
   "create_newsletter_issue",
   "update_newsletter_issue",
   "delete_newsletter_issue",
   "submit_newsletter_issue",
   "update_newsletter_settings",
+  "save_announcement",
+  "publish_announcement",
   "add_newsletter_subscriber",
   "import_newsletter_subscribers",
   "add_newsletter_subscribers_from_contacts",
@@ -72,9 +100,12 @@ export const ACTION_CAPABILITIES = new Set([
   "reply_to_task",
   "update_assigned_task",
   "link_tasks",
+  "set_task_parent",
+  "stop_following_task",
   "post_chat",
   "open_direct_chat",
   "ask_coworker",
+  "send_message",
   "upsert_contact",
   "update_contact",
   "log_contact_interaction",
@@ -90,6 +121,8 @@ export const ACTION_CAPABILITIES = new Set([
   "create_schedule",
   "update_schedule",
   "delete_schedule",
+  "save_task_schedule",
+  "delete_task_schedule",
   "update_memory",
   "manage_reminder",
   "create_social_post",
@@ -102,6 +135,12 @@ export const ACTION_CAPABILITIES = new Set([
   "install_skill",
   "remove_skill",
 ]);
+
+/** Warm paths have an action receipt only when the owner requests research. */
+export const ACTION_RECEIPT_CAPABILITIES = [
+  ...ACTION_CAPABILITIES,
+  "investor_warm_paths",
+];
 
 /** Object key order is not part of an operation's identity. */
 export function canonicalActionJson(value: unknown): string {
@@ -211,8 +250,12 @@ export async function commitActionReceipt(
       verification: "LOCAL_TRANSACTION",
       actorBotId: input.actorBotId,
       targetId: input.targetId,
-      effectEventId: input.effectEventId,
-      observedVersion: input.observedVersion,
+      ...(input.effectEventId !== undefined && {
+        effectEventId: input.effectEventId,
+      }),
+      ...(input.observedVersion !== undefined && {
+        observedVersion: input.observedVersion,
+      }),
       committedAt: new Date(),
       result: input.result,
     },
@@ -246,7 +289,9 @@ export async function commitActionReceipt(
       await tx.sokoBotIntent.update({
         where: {
           id: turn.intentId,
-          revision: turn.intentRevision ?? undefined,
+          ...(turn.intentRevision !== null && {
+            revision: turn.intentRevision,
+          }),
         },
         data: { targetIds: [...targets, input.targetId] },
       });
@@ -272,6 +317,13 @@ export async function commitActionReceipt(
   return receipt;
 }
 
+/** Tools that start a Content Studio job and answer with its jobId. */
+export const STUDIO_JOB_CAPABILITIES: ReadonlySet<string> = new Set([
+  "generate_image",
+  "generate_video",
+  "generate_talking_video",
+]);
+
 /** Only specific provider acknowledgments prove an external action. Arbitrary
  * integration payloads cannot attest that the user's requested business effect happened.
  */
@@ -279,7 +331,7 @@ export function externalActionReceipt(capability: string, result: unknown) {
   let targetId: string | null = null;
   // The studio refused before sending, and refunded: nothing happened.
   if (
-    (capability === "generate_image" || capability === "generate_video") &&
+    STUDIO_JOB_CAPABILITIES.has(capability) &&
     z.object({ status: z.literal("FAILED") }).safeParse(result).success
   )
     return {
@@ -312,10 +364,7 @@ export function externalActionReceipt(capability: string, result: unknown) {
         capability as keyof typeof AD_WRITE_RECEIPT_PROOF
       ].safeParse(result);
     if (acknowledged.success) targetId = acknowledged.data.campaignId;
-  } else if (
-    capability === "generate_image" ||
-    capability === "generate_video"
-  ) {
+  } else if (STUDIO_JOB_CAPABILITIES.has(capability)) {
     // Only a job the provider took; an uncertain submission stays UNKNOWN.
     const acknowledged = z
       .object({

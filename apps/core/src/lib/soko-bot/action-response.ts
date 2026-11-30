@@ -1,12 +1,42 @@
 import type { Prisma } from "@sokosumi/database";
-import { getSokoBotVersion, isSokoBotSilentAnswer } from "@sokosumi/soko-bot";
+import { PrismaRaw } from "@sokosumi/database/client";
+import {
+  ACTION_LABELS,
+  getSokoBotVersion,
+  isSokoBotSilentAnswer,
+} from "@sokosumi/soko-bot";
+import { withoutSokosumiLinks } from "@sokosumi/utils";
 import { z } from "zod";
+import { getWebAppBaseUrl } from "@/config/env";
+import {
+  type NetworkScope,
+  networkUsesSharedSchema,
+} from "@/lib/db/network-scope";
+import prisma from "@/lib/db/prisma";
 import { cursorPaginationMetaSchema } from "@/schemas/pagination.schema";
-
+import {
+  ACCOUNT_QUESTION_HEADING,
+  showAccountQuestion,
+} from "./account-question";
 import {
   ACTION_CAPABILITIES,
+  ACTION_RECEIPT_CAPABILITIES,
   verifyTaskArchiveReceipt,
 } from "./action-receipts";
+import {
+  actionLabel,
+  actionTarget,
+  attemptedTarget,
+  collapseActionLines,
+  countedLabel,
+  linkText,
+  missedTasks,
+  seoTaskLabels,
+  TASK_TARGET_CAPABILITIES,
+  taskLabels,
+  UNDONE_TASK_VERBS,
+} from "./action-response-targets";
+import { linkCalendarContacts } from "./calendar-contact-links";
 
 /** Turns an owner asked for; the rest the bot started itself. */
 const OWNER_STARTED_SOURCES = new Set(["CHAT", "ADMIN_RETRY"]);
@@ -14,375 +44,6 @@ const OWNER_STARTED_SOURCES = new Set(["CHAT", "ADMIN_RETRY"]);
 /** Shown when the claim check could not run; meant for someone who asked. */
 export const HELD_BACK_REPLY =
   "I held back this reply because it could not be checked just now.";
-
-export const ACTION_LABELS: Record<string, string> = {
-  newsletter_draft_issue: "Drafted newsletter issue for review",
-  create_newsletter_issue: "Created newsletter draft",
-  update_newsletter_issue: "Updated newsletter issue",
-  delete_newsletter_issue: "Deleted newsletter issue",
-  submit_newsletter_issue: "Submitted newsletter issue for approval",
-  update_newsletter_settings: "Updated newsletter settings",
-  add_newsletter_subscriber: "Added newsletter subscriber",
-  import_newsletter_subscribers: "Imported newsletter subscribers",
-  add_newsletter_subscribers_from_contacts: "Added contacts to the newsletter",
-  update_newsletter_subscriber: "Updated newsletter subscriber",
-  remove_newsletter_subscriber: "Removed newsletter subscriber",
-  manage_reminder: "Updated reminder",
-  create_task: "Created task",
-  create_table: "Created table",
-  write_table_rows: "Updated table rows",
-  update_table_columns: "Updated table columns",
-  update_task: "Updated task",
-  archive_task: "Archived task",
-  assign_task: "Assigned task",
-  reply_to_task: "Added a task comment",
-  update_assigned_task: "Updated assigned task",
-  link_tasks: "Linked tasks",
-  post_chat: "Queued chat message",
-  open_direct_chat: "Queued direct message",
-  ask_coworker: "Asked a Coworker",
-  upsert_contact: "Saved contact",
-  update_contact: "Updated contact",
-  log_contact_interaction: "Logged a contact interaction",
-  merge_contacts: "Merged contacts",
-  manage_contact_lists: "Updated contact list",
-  find_people: "Found people",
-  enrich_contact: "Enriched contact",
-  create_project: "Created project",
-  update_project: "Updated project",
-  create_schedule: "Configured schedule",
-  update_schedule: "Updated schedule",
-  delete_schedule: "Deleted schedule",
-  update_memory: "Updated memory",
-  hire_agent: "Hired agent",
-  provide_job_input: "Submitted job input",
-  run_integration_tool: "Integration acknowledged operation",
-  upload_file: "Uploaded file",
-  generate_voiceover: "Made voice-over",
-  move_file: "Moved file",
-  delete_file: "Deleted file",
-  update_emails: "Updated mail",
-  draft_email: "Drafted email",
-  send_email_draft: "Sent email",
-  save_email_attachment: "Saved email attachment",
-  install_skill: "Installed skill",
-  remove_skill: "Removed skill",
-  generate_image: "Started image",
-  generate_video: "Started video",
-  create_social_post: "Created social post",
-  update_social_post: "Updated social post",
-  schedule_social_post: "Scheduled social post",
-  cancel_social_post: "Canceled social post",
-  publish_social_post: "Published social post",
-  create_ad_campaign: "Created paused ad campaign",
-  update_ad_campaign: "Updated ad campaign",
-  edit_ad_campaign: "Edited ad campaign",
-  // No link: the campaign is gone.
-  delete_ad_campaign: "Deleted ad campaign",
-};
-
-/** A comment that also changed the status says which change it was. */
-function actionLabel(call: { capability: string; result?: unknown }): string {
-  const reply = z
-    .object({ statusChanged: z.literal(true), status: z.string() })
-    .safeParse(call.result);
-  if (call.capability === "reply_to_task" && reply.success)
-    return reply.data.status === "CANCELED"
-      ? "Canceled task"
-      : reply.data.status === "COMPLETED"
-        ? "Completed task"
-        : "Resumed task";
-  if (
-    call.capability === "upload_file" &&
-    z.object({ replaced: z.literal(true) }).safeParse(call.result).success
-  )
-    return "Updated file";
-  return ACTION_LABELS[call.capability] ?? call.capability;
-}
-
-const NEWSLETTER_ISSUE_CAPABILITIES = new Set([
-  "create_newsletter_issue",
-  "update_newsletter_issue",
-  "delete_newsletter_issue",
-  "submit_newsletter_issue",
-]);
-
-const NEWSLETTER_SUBSCRIBER_CAPABILITIES = new Set([
-  "add_newsletter_subscriber",
-  "import_newsletter_subscribers",
-  "add_newsletter_subscribers_from_contacts",
-  "update_newsletter_subscriber",
-  "remove_newsletter_subscriber",
-]);
-
-const TABLE_CAPABILITIES = new Set([
-  "create_table",
-  "write_table_rows",
-  "update_table_columns",
-]);
-
-const CONTACT_CAPABILITIES = new Set([
-  "upsert_contact",
-  "update_contact",
-  "log_contact_interaction",
-  "merge_contacts",
-  "manage_contact_lists",
-  "find_people",
-  "enrich_contact",
-]);
-
-/** The contact or list a contacts receipt names, from its stored result. */
-function contactTarget(result: unknown): string {
-  const named = z
-    .union([
-      z.object({ contact: z.object({ name: z.string().min(1) }) }),
-      z.object({ name: z.string().min(1) }),
-    ])
-    .safeParse(result);
-  if (!named.success) return "";
-  return linkText(
-    "contact" in named.data ? named.data.contact.name : named.data.name,
-  );
-}
-
-const AD_CAMPAIGN_CAPABILITIES = new Set([
-  "create_ad_campaign",
-  "update_ad_campaign",
-  "edit_ad_campaign",
-]);
-
-const SOCIAL_POST_CAPABILITIES = new Set([
-  "create_social_post",
-  "update_social_post",
-  "schedule_social_post",
-  "cancel_social_post",
-  "publish_social_post",
-]);
-
-const TASK_TARGET_CAPABILITIES = new Set([
-  "create_task",
-  "update_task",
-  "archive_task",
-  "assign_task",
-  "reply_to_task",
-  "update_assigned_task",
-]);
-
-interface TaskLabel {
-  name: string;
-  assignee: string | null;
-}
-
-/** Names come from the stored task, never from the model's narration. */
-async function taskLabels(
-  tx: Prisma.TransactionClient,
-  ids: string[],
-): Promise<Map<string, TaskLabel>> {
-  if (!ids.length) return new Map();
-  const tasks = await tx.task.findMany({
-    where: { id: { in: [...new Set(ids)] } },
-    select: {
-      id: true,
-      name: true,
-      assignee: { select: { name: true } },
-      assigneeUser: { select: { name: true } },
-      assigneeSokoBot: { select: { name: true } },
-    },
-  });
-  return new Map(
-    tasks.map((task) => [
-      task.id,
-      {
-        name: task.name,
-        assignee:
-          task.assignee?.name ??
-          task.assigneeUser?.name ??
-          task.assigneeSokoBot?.name ??
-          null,
-      },
-    ]),
-  );
-}
-
-/** Literal text inside markdown: a Task called "[TEST] Launch" keeps its brackets. */
-function linkText(value: string): string {
-  return value.slice(0, 120).replace(/[[\]\\]/g, "\\$&");
-}
-
-function actionTarget(
-  call: { capability: string; targetId: string | null; result?: unknown },
-  tasks: Map<string, TaskLabel>,
-  jobAgents: Map<string, string>,
-  assignedTaskIds: ReadonlySet<string | null>,
-): string {
-  const id = call.targetId ?? "";
-  if (call.capability === "newsletter_draft_issue") {
-    const issue = z.object({ projectId: z.uuid() }).safeParse(call.result);
-    return issue.success
-      ? `([Review draft](/newsletter/issues/${encodeURIComponent(id)}?projectId=${encodeURIComponent(issue.data.projectId)}&draftedBySokoBot=true))`
-      : "";
-  }
-  if (NEWSLETTER_ISSUE_CAPABILITIES.has(call.capability)) {
-    const issue = z.object({ projectId: z.uuid() }).safeParse(call.result);
-    if (!issue.success) return "";
-    const query = `?projectId=${encodeURIComponent(issue.data.projectId)}`;
-    // A deleted issue has no editor left to open.
-    return call.capability === "delete_newsletter_issue"
-      ? `([Open issues](/newsletter/issues${query}))`
-      : `([Open issue](/newsletter/issues/${encodeURIComponent(id)}${query}))`;
-  }
-  if (call.capability === "update_newsletter_settings") {
-    const newsletter = z.object({ projectId: z.uuid() }).safeParse(call.result);
-    return newsletter.success
-      ? `([Open settings](/newsletter/settings?projectId=${encodeURIComponent(newsletter.data.projectId)}))`
-      : "";
-  }
-  if (NEWSLETTER_SUBSCRIBER_CAPABILITIES.has(call.capability)) {
-    const subscribers = z
-      .object({ projectId: z.uuid() })
-      .safeParse(call.result);
-    return subscribers.success
-      ? `([Open subscribers](/newsletter/subscribers?projectId=${encodeURIComponent(subscribers.data.projectId)}))`
-      : "";
-  }
-  if (TABLE_CAPABILITIES.has(call.capability))
-    return `([Open table](/drive/tables/${encodeURIComponent(id)}))`;
-  if (CONTACT_CAPABILITIES.has(call.capability))
-    return contactTarget(call.result);
-  if (
-    call.capability === "create_project" ||
-    call.capability === "update_project"
-  ) {
-    const project = z
-      .object({ name: z.string().min(1) })
-      .safeParse(call.result);
-    return project.success
-      ? `[${linkText(project.data.name)}](/projects/${encodeURIComponent(id)})`
-      : "";
-  }
-  if (SOCIAL_POST_CAPABILITIES.has(call.capability)) {
-    const post = z
-      .object({ projectId: z.string().min(1) })
-      .safeParse(call.result);
-    return post.success
-      ? `([Open post](/social?projectId=${encodeURIComponent(post.data.projectId)}&postId=${encodeURIComponent(id)}))`
-      : "";
-  }
-  if (AD_CAMPAIGN_CAPABILITIES.has(call.capability)) {
-    const campaign = z
-      .object({ link: z.string().startsWith("/ads/campaigns/") })
-      .safeParse(call.result);
-    return campaign.success ? `([Open campaign](${campaign.data.link}))` : "";
-  }
-  if (
-    call.capability === "generate_image" ||
-    call.capability === "generate_video"
-  ) {
-    const studio = z
-      .object({ studioUrl: z.string().startsWith("/studio?") })
-      .safeParse(call.result);
-    if (studio.success)
-      return `([Open in Content Studio](${studio.data.studioUrl}))`;
-  }
-  if (
-    call.capability === "upload_file" ||
-    call.capability === "generate_voiceover"
-  ) {
-    const file = z
-      .object({ filename: z.string().min(1) })
-      .safeParse(call.result);
-    if (!file.success) return "";
-    // Older receipts hold the blob URL and get their card from the line below.
-    return id.startsWith("https://")
-      ? linkText(file.data.filename)
-      : `[${linkText(file.data.filename)}](/drive/files/${encodeURIComponent(id)})`;
-  }
-  if (call.capability === "hire_agent") {
-    const agentId = jobAgents.get(id);
-    return agentId
-      ? `([Open job](/agents/${encodeURIComponent(agentId)}/jobs/${encodeURIComponent(id)}))`
-      : "";
-  }
-  const task = tasks.get(id);
-  // Anything else is named by its label alone: a raw id tells the owner
-  // nothing.
-  if (!task) return "";
-  const link = `[${linkText(task.name)}](/tasks/${encodeURIComponent(id)})`;
-  // Who got it is half of what the owner asked for. A Task created with its
-  // assignee says so on the create line; one assigned afterwards on its own.
-  const namesAssignee =
-    call.capability === "assign_task" ||
-    (call.capability === "create_task" && !assignedTaskIds.has(id));
-  return namesAssignee && task.assignee
-    ? `${link} → ${linkText(task.assignee)}`
-    : link;
-}
-
-/** Names are listed up to this many; past it a count says enough. */
-const MAX_NAMED_TARGETS = 5;
-
-/**
- * What the owner asked for on a Task, said as not done ("Couldn't archive …")
- * or, when it ran but left no proof, as unconfirmed ("Couldn't confirm I
- * archived …").
- */
-const UNDONE_TASK_VERBS: Record<string, [string, string]> = {
-  create_task: ["create", "created"],
-  update_task: ["update", "updated"],
-  archive_task: ["archive", "archived"],
-  assign_task: ["assign", "assigned"],
-  reply_to_task: ["comment on", "commented on"],
-  update_assigned_task: ["update", "updated"],
-};
-
-/** The target a call was aimed at, even one refused before it had a receipt. */
-function attemptedTarget(call: {
-  targetId: string | null;
-  input?: unknown;
-}): string | null {
-  return (
-    call.targetId ??
-    z.object({ taskId: z.string().min(1) }).safeParse(call.input).data
-      ?.taskId ??
-    null
-  );
-}
-
-/** "a Task", one linked Task, or a count that names a few. */
-function missedTasks(links: string[]): string {
-  if (links.length === 1) return links[0] || "a Task";
-  const label = `${links.length} Tasks`;
-  return links.every(Boolean) && links.length <= MAX_NAMED_TARGETS
-    ? `${label}: ${links.join(", ")}`
-    : label;
-}
-
-/** "Archived task" ×4 → "Archived 4 Tasks"; other labels keep a count. */
-function countedLabel(label: string, count: number): string {
-  if (count === 1) return label;
-  const task = /^(.*) task$/i.exec(label);
-  return task ? `${task[1]} ${count} Tasks` : `${label} (${count}×)`;
-}
-
-function collapseActionLines(
-  lines: { head: string; target: string }[],
-): string[] {
-  const groups = new Map<string, string[]>();
-  for (const { head, target } of lines) {
-    const targets = groups.get(head) ?? [];
-    if (!targets.includes(target)) targets.push(target);
-    groups.set(head, targets);
-  }
-  return [...groups].map(([head, targets]) => {
-    if (targets.length === 1)
-      return `${[head, targets[0]].filter(Boolean).join(" ")}.`;
-    const named = targets.filter(Boolean);
-    const label = countedLabel(head, targets.length);
-    return named.length && targets.length <= MAX_NAMED_TARGETS
-      ? `${label}: ${named.join(", ")}.`
-      : `${label}.`;
-  });
-}
 
 const QUESTIONS = {
   TARGET: "Which task or item do you mean?",
@@ -399,18 +60,43 @@ export const actionNarrativeSchema = z
     kind: z.enum(["REPORT", "CLARIFY", "SILENT"]),
     /** The bot's own words; action lines never come from here. */
     message: z.string().trim().max(8_000).nullable().optional(),
+    // A reply of only kind and message is still the narrative: requiring
+    // these would post the raw JSON instead of the message.
     question: z
       .enum(["TARGET", "SCOPE", "TIME", "APPROVAL", "DETAILS"])
-      .nullable(),
+      .nullable()
+      .default(null),
     // A weekly wrap reads a dozen Tasks; rejecting the extra ids would post
     // the raw JSON instead of the message.
     observationToolCallIds: z
       .array(z.string())
+      .default([])
       .transform((ids) => ids.slice(0, MAX_OBSERVATIONS)),
+    /**
+     * Set by Core, never the model: the claim check could not run, or cut
+     * a sentence. The answer then says so beside the message.
+     */
+    replyCheck: z.enum(["unchecked", "cut"]).optional(),
   })
   .strict();
 
+/** Shown under the bot's words when Core left part of them out. */
+export const REPLY_CHECK_NOTES = {
+  unchecked:
+    "(I could not check this reply against my records just now, so I left out anything it said was done that my records do not show.)",
+  cut: "(I left out a line about a change my records do not show.)",
+} as const;
+
 export type ActionNarrative = z.infer<typeof actionNarrativeSchema>;
+
+const ACCOUNT_QUESTION_BLOCK = new RegExp(
+  `\\n\\n${ACCOUNT_QUESTION_HEADING.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?:\\n\\d+\\. [^\\n]+)+$`,
+);
+
+/** The answer without the account question Core added at its end, if any. */
+function withoutAccountQuestionBlock(text: string): string {
+  return text.replace(ACCOUNT_QUESTION_BLOCK, "");
+}
 
 export function parseActionNarrative(value: unknown) {
   const parsed = actionNarrativeSchema.safeParse(value);
@@ -423,7 +109,11 @@ export function parseActionNarrativeText(text: string) {
   const end = text.lastIndexOf("}");
   if (start < 0 || end <= start) return null;
   try {
-    return parseActionNarrative(JSON.parse(text.slice(start, end + 1)));
+    const parsed = parseActionNarrative(JSON.parse(text.slice(start, end + 1)));
+    if (!parsed) return null;
+    // Only Core says that it checked the reply.
+    const { replyCheck: _fromModel, ...narrative } = parsed;
+    return narrative;
   } catch {
     return null;
   }
@@ -596,11 +286,142 @@ function describeRead(capability: string, value: unknown): string[] {
  */
 const FILE_NAMING_KEYS = new Set(["filename", "overwrite"]);
 
-function inputCovers(later: unknown, earlier: unknown): boolean {
+/**
+ * A talking video refused for its price is made again with a shorter script,
+ * as the refusal asks: the same video for the owner.
+ */
+const REWRITTEN_KEYS: Record<string, Set<string>> = {
+  generate_talking_video: new Set(["script", "maxCredits"]),
+  // "Social post was modified, reload and retry": the same change again on
+  // the post's new revision (CMO chat read "Not confirmed: updated social
+  // post (4×)" over four posts it had changed).
+  update_social_post: new Set(["revision"]),
+};
+
+function normalizeMessageTarget(
+  value: unknown,
+  allowRoomHash: boolean,
+): string | null {
+  if (typeof value !== "string") return null;
+  const trimmed = value.trim().toLowerCase();
+  if (!trimmed) return null;
+  if (allowRoomHash && trimmed.startsWith("#")) {
+    const room = trimmed.replace(/^#+/, "").trim();
+    return room.length > 0 ? `#${room}` : null;
+  }
+  const handle = trimmed.replace(/^@+/, "").trim();
+  return handle.length > 0 ? handle : null;
+}
+
+function normalizeMessageText(value: unknown): string | null {
+  if (typeof value !== "string") return null;
+  const normalized = value.trim().replace(/\s+/g, " ");
+  return normalized.length > 0 ? normalized : null;
+}
+
+function sameOptionalText(later: unknown, earlier: unknown): boolean {
+  return normalizeMessageText(later) === normalizeMessageText(earlier);
+}
+
+/**
+ * Structured hand-off fields delivered by `send_message`: two hand-offs with
+ * the same opener ("Please handle this.") but different goals/deliverables are
+ * distinct assignments and must not mask each other.
+ */
+function sameHandoffRequest(later: unknown, earlier: unknown): boolean {
+  const laterObj = isPlainObject(later);
+  const earlierObj = isPlainObject(earlier);
+  if (!laterObj && !earlierObj) return true;
+  if (!laterObj || !earlierObj) return false;
+  return (
+    sameOptionalText(later.goal, earlier.goal) &&
+    sameOptionalText(later.deliverable, earlier.deliverable) &&
+    sameOptionalText(later.deadline, earlier.deadline) &&
+    sameOptionalText(later.context, earlier.context)
+  );
+}
+
+/**
+ * Whether `later` retried the same message to the same recipient as `earlier`.
+ * A rejected attempt whose extra or invalid field (e.g. a bad `projectId`) was
+ * dropped on retry should not print "Not confirmed" beside the confirmed send,
+ * while a different message, a different structured `request`, or a different
+ * address kind (`#Jordan` room vs `Jordan` person) stays reported.
+ */
+function sameMessageRetry(
+  later: unknown,
+  earlier: unknown,
+  capability: string,
+): boolean {
   if (!isPlainObject(later) || !isPlainObject(earlier)) return false;
+  if (capability === "send_message") {
+    const laterTo = normalizeMessageTarget(later.to, true);
+    const earlierTo = normalizeMessageTarget(earlier.to, true);
+    const laterMsg = normalizeMessageText(later.message);
+    const earlierMsg = normalizeMessageText(earlier.message);
+    return (
+      laterTo !== null &&
+      laterTo === earlierTo &&
+      laterMsg !== null &&
+      laterMsg === earlierMsg &&
+      sameHandoffRequest(later.request, earlier.request) &&
+      sameOptionalText(later.then, earlier.then)
+    );
+  }
+  if (capability === "open_direct_chat") {
+    const laterPerson = normalizeMessageTarget(later.person, false);
+    const earlierPerson = normalizeMessageTarget(earlier.person, false);
+    const laterMsg = normalizeMessageText(later.message);
+    const earlierMsg = normalizeMessageText(earlier.message);
+    return (
+      laterPerson !== null &&
+      laterPerson === earlierPerson &&
+      laterMsg !== null &&
+      laterMsg === earlierMsg
+    );
+  }
+  if (capability === "post_chat") {
+    const laterContent = normalizeMessageText(later.content);
+    const earlierContent = normalizeMessageText(earlier.content);
+    return (
+      typeof later.roomId === "string" &&
+      later.roomId === earlier.roomId &&
+      laterContent !== null &&
+      laterContent === earlierContent
+    );
+  }
+  if (capability === "ask_coworker") {
+    if (
+      !Array.isArray(later.coworkerIds) ||
+      !Array.isArray(earlier.coworkerIds)
+    )
+      return false;
+    const laterIds = later.coworkerIds.map(String).sort();
+    const earlierIds = earlier.coworkerIds.map(String).sort();
+    const laterQuestion = normalizeMessageText(later.question);
+    const earlierQuestion = normalizeMessageText(earlier.question);
+    return (
+      laterIds.length > 0 &&
+      laterIds.length === earlierIds.length &&
+      laterIds.every((id, index) => id === earlierIds[index]) &&
+      laterQuestion !== null &&
+      laterQuestion === earlierQuestion
+    );
+  }
+  return false;
+}
+
+function inputCovers(
+  later: unknown,
+  earlier: unknown,
+  capability: string,
+): boolean {
+  if (!isPlainObject(later) || !isPlainObject(earlier)) return false;
+  const rewritten = REWRITTEN_KEYS[capability];
   return Object.entries(earlier).every(
     ([key, value]) =>
       FILE_NAMING_KEYS.has(key) ||
+      rewritten?.has(key) ||
       JSON.stringify(later[key]) === JSON.stringify(value),
   );
 }
@@ -619,9 +440,10 @@ async function cmoReportedByCard(
 }
 
 /**
- * Whether a Cuso turn saved his Brand Brain or strategy. Those writes carry
- * no action receipt, so without this a correction he applied would end on
- * "Nothing was changed in this turn."
+ * Whether a Cuso turn saved his Brand Brain, strategy or SEO suggestions.
+ * Those writes carry no action receipt, so without this a correction he
+ * applied, or a weekly SEO report, would end on "Nothing was changed in this
+ * turn."
  */
 async function cmoSavedRecord(
   tx: Prisma.TransactionClient,
@@ -632,7 +454,14 @@ async function cmoSavedRecord(
   const saves = await tx.sokoBotToolCall.count({
     where: {
       turnId,
-      capability: { in: ["save_brand_brain", "save_strategy"] },
+      capability: {
+        in: [
+          "save_brand_brain",
+          "save_strategy",
+          "write_strategy",
+          "save_seo_suggestions",
+        ],
+      },
       status: "COMPLETED",
     },
   });
@@ -645,16 +474,30 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
 
 /** Model text cannot confer evidence. Replays reference original committed proof. */
 export async function buildActionResponse(
+  scope: NetworkScope,
   tx: Prisma.TransactionClient,
   turnId: string,
   answerText: string,
   actionRequested = false,
   narrativeInput?: unknown,
 ) {
-  const calls = await tx.sokoBotToolCall.findMany({
-    where: { turnId, capability: { in: [...ACTION_CAPABILITIES] } },
+  const narrative: ActionNarrative | null =
+    parseActionNarrative(narrativeInput) ??
+    parseActionNarrativeText(answerText);
+  const turnCalls = await tx.sokoBotToolCall.findMany({
+    where: {
+      turnId,
+      capability: {
+        in: [...ACTION_RECEIPT_CAPABILITIES, "list_calendar_events"],
+      },
+    },
     orderBy: [{ createdAt: "asc" }, { id: "asc" }],
   });
+  const calls = turnCalls.filter(
+    (call) =>
+      ACTION_CAPABILITIES.has(call.capability) ||
+      (call.capability === "investor_warm_paths" && call.disposition !== null),
+  );
   const replayIds = calls.flatMap((call) =>
     call.replayedReceiptId ? [call.replayedReceiptId] : [],
   );
@@ -712,8 +555,9 @@ export async function buildActionResponse(
   const unique = [...new Map(current.map((call) => [call.id, call])).values()];
   const appliedReceiptIds = unique.map((call) => call.id);
   // A refused attempt the bot then made good — the same call on the same
-  // target, or again with the missing fields filled in — is not something the
-  // owner needs to hear about. One whose outcome is unknown always is.
+  // target, a retry of the same message to the same recipient, or again with
+  // the missing fields filled in — is not something the owner needs to hear
+  // about. One whose outcome is unknown always is.
   const madeGood = (call: (typeof calls)[number]) =>
     call.disposition !== "UNKNOWN" &&
     unique.some(
@@ -722,7 +566,8 @@ export async function buildActionResponse(
         applied.capability === call.capability &&
         applied.createdAt > call.createdAt &&
         ((call.targetId !== null && applied.targetId === call.targetId) ||
-          inputCovers(applied.input, call.input)),
+          inputCovers(applied.input, call.input, call.capability) ||
+          sameMessageRetry(applied.input, call.input, call.capability)),
     );
   const unfulfilledActions = calls
     .filter(
@@ -761,16 +606,23 @@ export async function buildActionResponse(
         : [];
     }),
   ]);
+  const seoTasks = await seoTaskLabels(tx, turnId, unique);
   const hiredJobIds = unique.flatMap((call) =>
     call.capability === "hire_agent" && call.targetId ? [call.targetId] : [],
   );
+  // A refusal still permits shared receipt reads, but cannot read a Job.
+  if (hiredJobIds.length) void scope.network;
   const jobAgents = new Map(
     hiredJobIds.length
-      ? (
-          await tx.job.findMany({
-            where: { id: { in: hiredJobIds } },
-            select: { id: true, agentId: true },
-          })
+      ? (tx !== prisma && !networkUsesSharedSchema()
+          ? await tx.$queryRaw<{ id: string; agentId: string }[]>`
+                SELECT id, "agentId" FROM ${scope.networkTable("Job")}
+                WHERE id IN (${PrismaRaw.join(hiredJobIds)})
+              `
+          : await (tx === prisma ? scope.networkDb : tx).job.findMany({
+              where: { id: { in: hiredJobIds } },
+              select: { id: true, agentId: true },
+            })
         ).map((job) => [job.id, job.agentId])
       : [],
   );
@@ -788,7 +640,7 @@ export async function buildActionResponse(
           ? "Already satisfied"
           : actionLabel(call)
       }`,
-      target: actionTarget(call, tasks, jobAgents, assignedTaskIds),
+      target: actionTarget(call, tasks, jobAgents, assignedTaskIds, seoTasks),
     })),
   );
   // Cuso reports through a card in the founder's chat. Once he filed one this
@@ -796,12 +648,16 @@ export async function buildActionResponse(
   // card does not carry, still follow as lines.
   // One read of the turn serves every question about it below.
   let turnRow:
-    | Promise<{ source: string | null; versionId: string | null } | null>
+    | Promise<{
+        source: string | null;
+        versionId: string | null;
+        parentTurnId: string | null;
+      } | null>
     | undefined;
   const turnInfo = () => {
     turnRow ??= tx.sokoBotTurn.findUnique({
       where: { id: turnId },
-      select: { source: true, versionId: true },
+      select: { source: true, versionId: true, parentTurnId: true },
     });
     return turnRow;
   };
@@ -890,9 +746,6 @@ export async function buildActionResponse(
             : `Couldn't ${verbs[0]} ${what()}.`,
     );
   }
-  const narrative =
-    parseActionNarrative(narrativeInput) ??
-    parseActionNarrativeText(answerText);
   const observations: string[] = [];
   if (narrative?.observationToolCallIds.length) {
     const reads = await tx.sokoBotToolCall.findMany({
@@ -921,8 +774,28 @@ export async function buildActionResponse(
     narrative?.message === HELD_BACK_REPLY && !(await isOwnerStarted())
       ? null
       : narrative?.message || null;
+  let savedCmoRecord: boolean | undefined;
+  const hasCmoSavedRecord = async () => {
+    savedCmoRecord ??= await cmoSavedRecord(tx, turnId, await isCmo());
+    return savedCmoRecord;
+  };
+  const workCompletedCleanly =
+    unfulfilledActions.length === 0 &&
+    (appliedReceiptIds.length > 0 ||
+      reportedByCard ||
+      (await hasCmoSavedRecord()));
+  // Suppress the generic DETAILS fallback once work completed cleanly, and
+  // suppress any canned question when the claim check cut/held the message.
+  // Specific questions (TIME, TARGET, SCOPE, APPROVAL) and questions after
+  // refused/unfulfilled work stay intact so the owner can unblock the rest.
+  const suppressQuestion =
+    Boolean(narrative?.replyCheck) ||
+    (narrative?.question === "DETAILS" && workCompletedCleanly);
   const question =
-    !message && narrative?.kind === "CLARIFY" && narrative.question
+    !message &&
+    !suppressQuestion &&
+    narrative?.kind === "CLARIFY" &&
+    narrative.question
       ? QUESTIONS[narrative.question]
       : null;
   // Observations restate reads in fixed wording; the bot's own message says
@@ -960,23 +833,87 @@ export async function buildActionResponse(
       !question &&
       (narrative?.kind === "SILENT" ||
         isSokoBotSilentAnswer(message ?? (narrative ? "" : answerText))));
-  return {
-    appliedReceiptIds,
-    narrative,
-    observations,
-    unfulfilledActions,
-    answerText: silent
+  // A background run of Cuso's (a follow-up once a video is ready) or one
+  // of his schedules (the daily update) that filed its card has delivered:
+  // its closing words would be a second message saying the same, posted
+  // under the card ("The daily update is below.").
+  const cardSaysIt =
+    reportedByCard &&
+    !actionText.length &&
+    !question &&
+    (Boolean((await turnInfo())?.parentTurnId) ||
+      (await turnInfo())?.source === "SCHEDULE");
+  // Cuso's owner reads his words and CMO's cards; "Updated social post
+  // (28×)." beside them is bookkeeping. Refusals and unknowns still show.
+  // When Core cut his words, the receipts are what says what he did.
+  const receiptsShown =
+    message && !narrative?.replyCheck && (await isCmo())
+      ? actionText.filter((line) => !receiptLines.includes(line))
+      : actionText;
+  const text =
+    silent || cardSaysIt
       ? "Nothing to add."
       : calls.length || narrativeText.length
         ? [
-            actionText.join("\n"),
+            receiptsShown.join("\n"),
             reportedByCard ? "" : attachments.join("\n"),
             narrativeText.join("\n"),
           ]
             .filter(Boolean)
             .join("\n\n") || "Nothing to add."
-        : actionRequested && !(await cmoSavedRecord(tx, turnId, await isCmo()))
-          ? "Nothing was changed in this turn."
-          : answerText,
+        : reportedByCard
+          ? // The card says what Cuso did; a line beside it would only repeat
+            // it, or call a delivered video "nothing changed".
+            "Nothing to add."
+          : actionRequested && !(await hasCmoSavedRecord())
+            ? (await isCmo()) && Boolean((await turnInfo())?.parentTurnId)
+              ? // A follow-up of Cuso's that changed nothing (it fetched a
+                // finished picture) has nothing to tell: CMO's chat already
+                // shows what was made, where he started it.
+                "Nothing to add."
+              : "Nothing was changed in this turn."
+            : narrative?.replyCheck
+              ? // Never fall through to raw uncut answerText (or raw JSON)
+                // when Core's claim check already cut or held the message.
+                !(await isOwnerStarted())
+                ? "Nothing to add."
+                : narrative.replyCheck === "unchecked"
+                  ? HELD_BACK_REPLY
+                  : REPLY_CHECK_NOTES.cut
+              : answerText;
+  // Beside the bot's words, never inside them: an 8,000-character reply has
+  // no room left, and the note is Core's, not the bot's.
+  const noted =
+    narrative?.replyCheck &&
+    text !== "Nothing to add." &&
+    text !== HELD_BACK_REPLY &&
+    text !== REPLY_CHECK_NOTES[narrative.replyCheck]
+      ? `${text}\n\n${REPLY_CHECK_NOTES[narrative.replyCheck]}`
+      : text;
+  // A draft Core refused for want of an account: Core asks, with the stored
+  // options in order, so what the owner reads is what the next turn checks.
+  // Settlement rebuilds the answer; the question goes in once.
+  const refusedPost = turnCalls.some(
+    (call) =>
+      call.capability === "create_social_post" && call.status === "FAILED",
+  );
+  // A rebuild from the stored answer drops Core's earlier question first: the
+  // options may have changed since, and the reply shows the current ones.
+  // Only Core's own block goes: the heading and its numbered options, last
+  // in the text, on a turn whose draft was refused. The bot's words stay.
+  const base = refusedPost ? withoutAccountQuestionBlock(noted) : noted;
+  const asked = refusedPost
+    ? await showAccountQuestion(tx, turnId, base !== "Nothing to add.")
+    : null;
+  const checked = asked ? `${base}\n\n${asked}` : base;
+  return {
+    appliedReceiptIds,
+    narrative,
+    observations,
+    unfulfilledActions,
+    // Cuso's owner reads this in CMO.xyz, where nothing opens Sokosumi.
+    answerText: (await isCmo())
+      ? withoutSokosumiLinks(checked, getWebAppBaseUrl())
+      : linkCalendarContacts(checked, turnCalls),
   };
 }

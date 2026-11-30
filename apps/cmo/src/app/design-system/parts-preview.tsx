@@ -4,19 +4,14 @@ import "../../components/onboarding/onboarding.css";
 
 import { CusoStatus } from "../../components/app/cuso-status";
 import { Sidebar } from "../../components/app/sidebar";
-import { CusoAvatar } from "../../components/cuso";
+import { CusoFace } from "../../components/cuso";
 import { Checklist, SkeletonTile } from "../../components/onboarding/checklist";
 import {
   AssumptionChip,
   QuestionCard,
 } from "../../components/onboarding/questions";
 import { StepMarkers } from "../../components/onboarding/step-markers";
-import {
-  GoalBlock,
-  SidePanel,
-  StatRow,
-  Tile,
-} from "../../components/onboarding/tiles";
+import { GoalBlock, SidePanel, Tile } from "../../components/onboarding/tiles";
 import { AGENT_NAME } from "../../lib/agent";
 import { overview } from "./app/fixtures";
 
@@ -129,18 +124,7 @@ export function PartsPreview() {
             { term: "Who", value: "Product teams" },
             { term: "The offer", value: "A 14-day trial" },
             { term: "Where", value: "LinkedIn, X" },
-            { term: "This month", value: "28 pieces" },
-          ]}
-        />
-      </div>
-
-      <div className="ds-part">
-        <p className="ds-t-small muted">Stat row</p>
-        <StatRow
-          stats={[
-            { value: "3 min", line: "I read your site." },
-            { value: "5 taps", line: "You answer a few questions." },
-            { value: "1 plan", line: "You approve it." },
+            { term: "This month", value: "28 posts" },
           ]}
         />
       </div>
@@ -160,17 +144,24 @@ export function PartsPreview() {
         <p className="ds-t-small muted">{AGENT_NAME} status, by pose</p>
         <div className="ds-statuses">
           {STATUS_CARDS.map((card) => (
-            <CusoStatus key={card.label} overview={card.overview} now={AT} />
+            <div key={card.label} className="ds-stage">
+              <CusoStatus
+                overview={card.overview}
+                view="today"
+                now={AT}
+                onOpen={noop}
+              />
+            </div>
           ))}
         </div>
       </div>
 
       <div className="ds-part">
-        <p className="ds-t-small muted">{AGENT_NAME} avatar sizes</p>
+        <p className="ds-t-small muted">{AGENT_NAME} profile picture sizes</p>
         <div className="ds-avatars">
-          <CusoAvatar pose="thinking" size={36} />
-          <CusoAvatar pose="reporting" size={48} />
-          <CusoAvatar pose="done" size={96} />
+          <CusoFace size={26} />
+          <CusoFace size={36} />
+          <CusoFace size={48} />
         </div>
       </div>
     </div>

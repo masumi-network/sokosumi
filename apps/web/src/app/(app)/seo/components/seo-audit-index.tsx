@@ -1,0 +1,337 @@
+"use client";
+
+import type { SeoAuditSummary } from "@sokosumi/core-client";
+import { CORE_API_ERROR_KINDS } from "@sokosumi/utils";
+import {
+  Archive,
+  ArchiveRestore,
+  ArrowUpRight,
+  Ellipsis,
+  Plus,
+  SearchCheck,
+} from "lucide-react";
+import Link from "next/link";
+import { unstable_rethrow } from "next/navigation";
+import { useNow, useTranslations } from "next-intl";
+import { useState, useTransition } from "react";
+import { PageSearchActions } from "@/components/page-search-actions";
+import { StatusBadge } from "@/components/soko-bot/status-badge";
+import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import {
+  HOLDER_CLASS,
+  HOLDER_ITEM_CLASS,
+  HOLDER_ITEM_HOVER_CLASS,
+} from "@/components/ui/holder-surface";
+import { setSeoAuditArchivedAction } from "@/lib/actions/seo/set-audit-archived";
+import { cn } from "@/lib/utils";
+import { seoAuditHref, seoIndexHref, seoProjectHref } from "../seo-href";
+import { SeoAuditForm } from "./seo-audit-form";
+import {
+  SEO_ONBOARDING_TITLE_ID,
+  SeoAuditOnboarding,
+} from "./seo-audit-onboarding";
+import { type SeoAuditLastCheck, seoAuditCheckState } from "./seo-audit-status";
+import { SeoDate } from "./seo-shared";
+import { useCreateSeoAudit } from "./use-create-seo-audit";
+import { useSeoAuditList } from "./use-seo-audit-list";
+
+const SAVED_AUDITS_TITLE_ID = "seo-saved-audits";
+const AUDIT_ROW_CLASS = "flex min-w-0 items-center gap-3 p-4";
+
+export function SeoAuditIndex({
+  audits: serverAudits,
+  nextCursor: serverNextCursor,
+  cursor = null,
+  projectId,
+  addOpen = false,
+  archived = false,
+  searching = false,
+  searchField,
+}: {
+  audits: SeoAuditSummary[];
+  nextCursor: string | null;
+  cursor?: string | null;
+  /** The header's Project scope; a new Audit links to it. */
+  projectId: string | null;
+  /** The link asked for a new Audit, so its form starts open. */
+  addOpen?: boolean;
+  archived?: boolean;
+  searching?: boolean;
+  searchField?: React.ReactNode;
+}) {
+  const t = useTranslations("App.Seo");
+  const tSearch = useTranslations("App.PageSearch");
+  const { audits, nextCursor } = useSeoAuditList(
+    { audits: serverAudits, nextCursor: serverNextCursor },
+    { projectId, archived, cursor, searching },
+  );
+  const hasAudits = audits.length > 0 || Boolean(nextCursor);
+  // The first run has one heading, beside the list menu; the card explains what to enter.
+  const onboarding = !archived && !hasAudits && !searching && !cursor;
+  const form = useCreateSeoAudit(projectId, !archived && addOpen && hasAudits);
+  const [pending, startRestore] = useTransition();
+  const [restoreId, setRestoreId] = useState<string | null>(null);
+  const [restoreError, setRestoreError] = useState<
+    "restoreFailed" | "restoreTaskScopeConflict" | null
+  >(null);
+
+  function handleRestore(audit: SeoAuditSummary) {
+    setRestoreId(audit.id);
+    setRestoreError(null);
+    startRestore(async () => {
+      try {
+        const result = await setSeoAuditArchivedAction({
+          auditId: audit.id,
+          projectId,
+          archived: false,
+        });
+        if (!result.ok) {
+          setRestoreError(
+            result.error.kind ===
+              CORE_API_ERROR_KINDS.SEO_AUDIT_TASK_SCOPE_CONFLICT
+              ? "restoreTaskScopeConflict"
+              : "restoreFailed",
+          );
+        }
+      } catch (error) {
+        unstable_rethrow(error);
+        setRestoreError("restoreFailed");
+      }
+    });
+  }
+
+  return (
+    <div className="space-y-6">
+      <div className="@container/page-toolbar flex flex-wrap items-center justify-between gap-3">
+        <h2
+          id={onboarding ? SEO_ONBOARDING_TITLE_ID : SAVED_AUDITS_TITLE_ID}
+          className="text-xl font-semibold sm:flex-1"
+        >
+          {onboarding
+            ? t(
+                projectId
+                  ? "audits.onboarding.titleProject"
+                  : "audits.onboarding.title",
+              )
+            : t(archived ? "audits.archived" : "audits.saved")}
+        </h2>
+        {/* On a phone the buttons sit beside the heading when they fit; the full-width group
+            left the heading alone on a row of its own above them. */}
+        <PageSearchActions className="@max-md/page-toolbar:w-auto">
+          {searchField}
+          {!archived && hasAudits ? (
+            <>
+              {projectId ? (
+                <Button variant="outline" asChild>
+                  <Link href={seoProjectHref(projectId)}>
+                    {t("audits.projectWorkspace")}
+                  </Link>
+                </Button>
+              ) : null}
+              <Button onClick={() => form.setOpen(true)}>
+                <Plus className="size-4" />
+                {t("audits.create")}
+              </Button>
+            </>
+          ) : null}
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button
+                type="button"
+                size="icon"
+                variant="outline"
+                aria-label={t("audits.listOptions")}
+              >
+                <Ellipsis aria-hidden />
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end">
+              <DropdownMenuItem asChild>
+                <Link href={seoIndexHref(projectId, { archived: !archived })}>
+                  {archived ? (
+                    <SearchCheck aria-hidden />
+                  ) : (
+                    <Archive aria-hidden />
+                  )}
+                  {t(archived ? "audits.showActive" : "audits.showArchived")}
+                </Link>
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+        </PageSearchActions>
+      </div>
+      {hasAudits ? (
+        <section
+          aria-labelledby={SAVED_AUDITS_TITLE_ID}
+          className={cn(HOLDER_CLASS, "min-w-0 space-y-2")}
+        >
+          <ul className="space-y-2" hidden={!audits.length}>
+            {audits.map((audit) => {
+              const description = (
+                <>
+                  <SearchCheck className="size-5 shrink-0" aria-hidden />
+                  <div className="min-w-0 flex-1 space-y-2">
+                    <h3 className="font-medium break-words">{audit.name}</h3>
+                    {/* The newest check leads: it is why the reader comes back to an audit. */}
+                    {audit.lastCheck ? (
+                      <SeoAuditCheckStatus check={audit.lastCheck} />
+                    ) : null}
+                    <p className="text-muted-foreground flex flex-wrap gap-x-2 text-xs">
+                      <span>
+                        {t("pages.count", { count: audit.pageCount })}
+                      </span>
+                      <span aria-hidden>·</span>
+                      <span>
+                        {t("audits.created")}{" "}
+                        <SeoDate value={audit.createdAt} />
+                      </span>
+                    </p>
+                  </div>
+                </>
+              );
+              return (
+                <li key={audit.id}>
+                  {archived ? (
+                    <div className={cn(HOLDER_ITEM_CLASS, "space-y-2")}>
+                      <div className={AUDIT_ROW_CLASS}>
+                        {description}
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          aria-label={t("audits.restoreLabel", {
+                            name: audit.name,
+                          })}
+                          disabled={pending && restoreId !== audit.id}
+                          loading={pending && restoreId === audit.id}
+                          onClick={() => handleRestore(audit)}
+                        >
+                          <ArchiveRestore aria-hidden />
+                          {t("audits.restore")}
+                        </Button>
+                      </div>
+                      {restoreId === audit.id && restoreError ? (
+                        <p
+                          role="alert"
+                          className="text-destructive px-4 pb-4 text-sm"
+                        >
+                          {t(`audits.${restoreError}`)}
+                        </p>
+                      ) : null}
+                    </div>
+                  ) : (
+                    <Link
+                      href={seoAuditHref(audit.id, projectId)}
+                      className={cn(
+                        HOLDER_ITEM_CLASS,
+                        HOLDER_ITEM_HOVER_CLASS,
+                        AUDIT_ROW_CLASS,
+                        "press focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none",
+                      )}
+                    >
+                      {description}
+                      <ArrowUpRight className="size-4 shrink-0" aria-hidden />
+                    </Link>
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+          {nextCursor ? (
+            <div className="px-2">
+              <Button variant="outline" asChild>
+                <Link
+                  href={seoIndexHref(projectId, {
+                    archived,
+                    cursor: nextCursor,
+                  })}
+                >
+                  {t("more")}
+                </Link>
+              </Button>
+            </div>
+          ) : null}
+        </section>
+      ) : searching ? (
+        <p role="status" className="text-muted-foreground text-sm">
+          {tSearch("noMatches")}
+        </p>
+      ) : cursor ? (
+        <Button asChild variant="outline">
+          <Link href={seoIndexHref(projectId, { archived })}>
+            {t(archived ? "audits.archived" : "audits.all")}
+          </Link>
+        </Button>
+      ) : archived ? (
+        <p className="text-muted-foreground text-sm">
+          {t("audits.archivedEmpty")}
+        </p>
+      ) : (
+        <SeoAuditOnboarding form={form} projectId={projectId} />
+      )}
+      <Dialog
+        open={form.open}
+        onOpenChange={(open) => {
+          if (!form.pending) form.setOpen(open);
+        }}
+      >
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>{t("audits.create")}</DialogTitle>
+            <DialogDescription>{t("audits.createHelp")}</DialogDescription>
+          </DialogHeader>
+          <SeoAuditForm form={form} showCancel />
+        </DialogContent>
+      </Dialog>
+    </div>
+  );
+}
+
+/** The newest check of an audit: whether it runs, failed or when it last finished. */
+const CHECK_CLOCK_TICK_MS = 60_000;
+
+function SeoAuditCheckStatus({ check }: { check: SeoAuditLastCheck }) {
+  const t = useTranslations("App.Seo");
+  // A running check turns unfinished after its time limit, so the hydration-safe clock ticks each minute.
+  const state = seoAuditCheckState(
+    check,
+    useNow({ updateInterval: CHECK_CLOCK_TICK_MS }),
+  );
+  if (state === "queued" || state === "running") {
+    return (
+      <StatusBadge
+        tone={state === "queued" ? "neutral" : "working"}
+        live={state === "running"}
+      >
+        {t(state === "queued" ? "runs.queued" : "setup.checkRunningBadge")}
+      </StatusBadge>
+    );
+  }
+  if (state === "failed" || state === "unfinished") {
+    return (
+      <StatusBadge tone={state === "failed" ? "danger" : "warning"}>
+        {t(
+          state === "failed" ? "audits.checkFailed" : "audits.checkUnfinished",
+        )}
+      </StatusBadge>
+    );
+  }
+  return (
+    <p className="text-sm">
+      {t("audits.lastCheck", { kind: t(`analysis.${check.kind}`) })}{" "}
+      <SeoDate value={check.updatedAt} />
+    </p>
+  );
+}

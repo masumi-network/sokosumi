@@ -30,13 +30,16 @@ export const SOCIAL_PUBLIC_PROVIDERS = [
 
 export interface SocialProviderWorkspace {
   organizationSlug: string | null;
+  tiktokEnabled?: boolean;
 }
 
 /** Every workspace gets the public list; the workspace argument keeps call sites stable. */
 export function socialProvidersForWorkspace(
-  _workspace: SocialProviderWorkspace,
+  workspace: SocialProviderWorkspace,
 ): readonly SocialPostProvider[] {
-  return SOCIAL_PUBLIC_PROVIDERS;
+  return workspace.tiktokEnabled
+    ? [...SOCIAL_PUBLIC_PROVIDERS, "tiktok"]
+    : SOCIAL_PUBLIC_PROVIDERS;
 }
 
 export function isSocialProviderEnabled(
@@ -60,7 +63,7 @@ export function socialProviderUnavailableMessage(
 
 export const X_PREMIUM_TEXT_LIMIT = 25_000;
 // Every Premium tier includes longer posts: https://help.x.com/en/using-x/x-premium
-export const X_LONG_POST_SUBSCRIPTION_TYPES = [
+const X_LONG_POST_SUBSCRIPTION_TYPES = [
   "Basic",
   "Premium",
   "PremiumPlus",
@@ -297,6 +300,20 @@ export interface SocialPostMediaRef {
   size: number;
   mimeType: string;
   kind: SocialPostMediaKind;
+  aiGenerated?: boolean;
+  /** Required publishing adaptation; the source stays available for another network. */
+  transformation?: {
+    provider: SocialPostProvider;
+    code:
+      | "pad_4_5"
+      | "pad_1_91_1"
+      | "resize"
+      | "jpeg"
+      | "srgb"
+      | "smaller_file";
+    notice: string;
+    original: Omit<SocialPostMediaRef, "transformation">;
+  };
 }
 
 /** Whether attached media satisfies the provider's presence rule. */
@@ -334,10 +351,11 @@ const SOCIAL_POST_VIDEO_MAX_BYTES = 100 * 1024 * 1024;
  */
 export const SOCIAL_POST_MEDIA_RULES = {
   x: {
-    maxImages: 4,
+    maxImages: 20,
     maxGifs: 1,
     maxVideos: 1,
-    maxImageBytes: 5 * 1024 * 1024,
+    // X documents 5 MB and Composio requires less than 5 MiB.
+    maxImageBytes: 5_000_000,
     maxGifBytes: 15 * 1024 * 1024,
     maxVideoBytes: 100 * 1024 * 1024,
     imageMimeTypes: ["image/jpeg", "image/png", "image/webp"],
@@ -520,6 +538,64 @@ export function socialPostMediaKindForMime(
   return null;
 }
 
+const MIME_LABELS: Readonly<Record<string, string>> = {
+  "image/jpeg": "JPEG",
+  "image/png": "PNG",
+  "image/webp": "WebP",
+  "image/gif": "GIF",
+  "video/mp4": "MP4",
+  "video/quicktime": "MOV",
+};
+
+function inWords(mimes: Iterable<string>): string {
+  const labels = [...new Set([...mimes].map((m) => MIME_LABELS[m] ?? m))];
+  return labels.length > 1
+    ? `${labels.slice(0, -1).join(", ")} or ${labels.at(-1)}`
+    : (labels[0] ?? "");
+}
+
+/** Networks whose posts take only video, such as TikTok and YouTube. */
+export function socialPostVideoOnlyProviders(): SocialPostProvider[] {
+  return (
+    Object.entries(SOCIAL_POST_MEDIA_RULES) as [
+      SocialPostProvider,
+      (typeof SOCIAL_POST_MEDIA_RULES)[SocialPostProvider],
+    ][]
+  )
+    .filter(
+      ([, rules]) =>
+        rules.imageMimeTypes.length === 0 && rules.gifMimeTypes.length === 0,
+    )
+    .map(([provider]) => provider);
+}
+
+/**
+ * The file types a post takes, in words, for one provider or any: "JPEG,
+ * PNG or WebP images, GIF animations, MP4 videos". A refusal names them so
+ * the next attempt can pick or make a file that fits.
+ */
+export function socialPostAcceptedFormats(
+  provider?: SocialPostProvider,
+): string {
+  const rules = provider
+    ? [SOCIAL_POST_MEDIA_RULES[provider]]
+    : Object.values(SOCIAL_POST_MEDIA_RULES);
+  const kinds = [
+    ["images", rules.flatMap((r) => r.imageMimeTypes as readonly string[])],
+    [
+      "GIF animations",
+      rules.flatMap((r) => r.gifMimeTypes as readonly string[]),
+    ],
+    ["videos", rules.flatMap((r) => r.videoMimeTypes as readonly string[])],
+  ] as const;
+  return kinds
+    .filter(([, mimes]) => mimes.length > 0)
+    .map(([kind, mimes]) =>
+      kind === "GIF animations" ? kind : `${inWords(mimes)} ${kind}`,
+    )
+    .join(", ");
+}
+
 /** Supported media mime type derived from a file name's extension, or `null`. */
 export function socialPostMimeForFileName(name: string): string | null {
   const base = name.split("/").pop() ?? name;
@@ -584,4 +660,105 @@ export function validateSocialPostMedia(
     return { ok: false, reason: "too_large" };
   }
   return { ok: true };
+}
+
+/**
+ * Clips text to a provider's effective text limit (using X v3 grapheme-safe
+ * weighted length on X, and UTF-16 length on other providers).
+ */
+export function clipSocialPostText(
+  text: string,
+  provider: string,
+  subscriptionType?: string | null,
+): string {
+  const trimmed = text.trim();
+  const scoped = provider as SocialPostProvider;
+  const limit =
+    scoped in SOCIAL_POST_TEXT_LIMITS
+      ? socialPostTextLimit(scoped, subscriptionType)
+      : 280;
+  if (scoped !== "x") {
+    if (trimmed.length <= limit) return trimmed;
+    const sliced = trimmed.slice(0, limit);
+    const lastCode = sliced.charCodeAt(sliced.length - 1);
+    return lastCode >= 0xd800 && lastCode <= 0xdbff
+      ? sliced.slice(0, -1)
+      : sliced;
+  }
+  if (socialPostTextLength("x", trimmed) <= limit) {
+    return trimmed;
+  }
+  const graphemes = Array.from(
+    X_GRAPHEMES.segment(trimmed),
+    ({ segment }) => segment,
+  );
+  let low = 0;
+  let high = graphemes.length;
+  while (low < high) {
+    const mid = Math.ceil((low + high) / 2);
+    const candidate = graphemes.slice(0, mid).join("").trimEnd();
+    if (socialPostTextLength("x", candidate) <= limit) {
+      low = mid;
+    } else {
+      high = mid - 1;
+    }
+  }
+  let result = graphemes.slice(0, low).join("").trimEnd();
+  while (low > 0 && socialPostTextLength("x", result) > limit) {
+    low -= 1;
+    result = graphemes.slice(0, low).join("").trimEnd();
+  }
+  return result;
+}
+
+/** Planning-placeholder text for a planned post before copy is authored. */
+export function socialPostPlaceholderText(
+  entry: { brief?: string; title: string },
+  provider: string,
+): string {
+  return clipSocialPostText(entry.brief ?? entry.title, provider);
+}
+
+function legacyClipSocialPostText(text: string, provider: string): string {
+  return text
+    .trim()
+    .slice(0, SOCIAL_POST_TEXT_LIMITS[provider as SocialPostProvider] ?? 280);
+}
+
+function matchesSocialPostPlaceholder(
+  text: string,
+  value: string | undefined,
+  provider: string,
+): boolean {
+  if (value === undefined) return false;
+  const trimmed = value.trim();
+  if (trimmed === "") return false;
+  return (
+    text === trimmed ||
+    text === clipSocialPostText(trimmed, provider) ||
+    text === legacyClipSocialPostText(trimmed, provider)
+  );
+}
+
+export interface SocialPostPlanningTextMeta {
+  brief?: string;
+  title?: string;
+  textAuthored?: boolean;
+}
+
+/** Whether a planned post's text is authored copy rather than an unwritten placeholder. */
+export function isSocialPostWritten(
+  post: { text: string; provider: string },
+  planning: SocialPostPlanningTextMeta | null | undefined,
+): boolean {
+  if (post.text.trim() === "") return false;
+  if (!planning || planning.textAuthored === true) return true;
+  if (planning.textAuthored === false) return false;
+  if (matchesSocialPostPlaceholder(post.text, planning.brief, post.provider)) {
+    return false;
+  }
+  if (matchesSocialPostPlaceholder(post.text, planning.title, post.provider)) {
+    return false;
+  }
+  return true;
 }

@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { createRef, type Ref, useRef, useState } from "react";
 import { describe, expect, it, vi } from "vitest";
@@ -170,6 +170,23 @@ describe("EmailCodeField", () => {
     expect(onComplete).toHaveBeenCalledExactlyOnceWith("042917");
   });
 
+  it("ignores a paste that carries no clipboard, as Lighthouse and some autofill tools send", () => {
+    const thrown: unknown[] = [];
+    const onError = (event: ErrorEvent) => {
+      thrown.push(event.error);
+      event.preventDefault();
+    };
+    window.addEventListener("error", onError);
+    render(<Field initialCode="0429" />);
+
+    // A paste built in script, with no clipboard behind it.
+    fireEvent(codeField(), new ClipboardEvent("paste", { bubbles: true }));
+    window.removeEventListener("error", onError);
+
+    expect(thrown).toEqual([]);
+    expect(codeField()).toHaveValue("0429");
+  });
+
   it("hands over the same code only once, and a changed one again", async () => {
     const user = userEvent.setup();
     const onComplete = vi.fn();
@@ -252,23 +269,22 @@ describe("EmailCodeField", () => {
     );
   });
 
-  it("on the auth pages, says where the code went above it and offers a new one below it", () => {
+  it("on the auth pages, points at the address chip above it and offers a new code below it", () => {
     render(
       <EmailCodeField
         centered
         value=""
         onChange={vi.fn()}
-        email="ada@example.com"
         sentAt={0}
         onResend={vi.fn()}
         isResending={false}
       />,
     );
 
-    const sent = screen.getByText("sent");
+    // The chip above shows the address; the line does not repeat it.
+    const sent = screen.getByText("sentToThisAddress");
     expect(sent).toBeVisible();
-    // A long address wraps instead of being cut off.
-    expect(sent).toHaveClass("wrap-anywhere");
+    expect(codeField()).toHaveAccessibleDescription("sentToThisAddress");
     const resendLine = screen.getByText("didntGetIt", { exact: false });
     expect(resendLine).toContainElement(
       screen.getByRole("button", { name: "resend" }),
@@ -283,7 +299,7 @@ describe("EmailCodeField", () => {
     const ref = createRef<HTMLInputElement>();
     render(<Field inputRef={ref} />);
 
-    ref.current?.focus();
+    act(() => ref.current?.focus());
 
     expect(codeField()).toHaveFocus();
   });

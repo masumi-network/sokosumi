@@ -1,35 +1,13 @@
 "use client";
 
-import type {
-  ChatRoom,
-  ChatRoomInvitation,
-  StarredChatRoomOrder,
-} from "@sokosumi/core-client";
-import type { ChatRoomCollection } from "@sokosumi/utils";
-import { useCallback, useEffect, useRef, useState } from "react";
+import type { ChatRoom, ChatRoomInvitation } from "@sokosumi/core-client";
+import { useState, useSyncExternalStore } from "react";
+import { useChatListStoreBinding } from "@/hooks/effects/use-chat-list-store-binding";
+import { useMembershipVisibleRoomsPublisher } from "@/hooks/effects/use-membership-visible-rooms-publisher";
 import { useAblyConnectionHealthy } from "@/lib/ably/ably-connection-health-store";
-import { withPinnedOrder } from "./chat-room-activity-sort";
-import { fetchSidebarRoomCollection } from "./fetch-sidebar-room-collection";
-import {
-  getLatestMembershipVisibleRoomsSnapshot,
-  publishMembershipVisibleRooms,
-  registerMembershipVisibleRoomsPublisher,
-} from "./membership-visible-rooms-store";
-import {
-  subscribeOrganizationChatRoomRead,
-  subscribeOrganizationChatRoomsChanged,
-} from "./organization-chat-events";
-import { keepRoomUnreadState } from "./room-attention";
-import {
-  applyRoomReadOverlays,
-  beginRoomAttentionRefresh,
-  reconcileRoomAttention,
-  rememberRoomRead,
-} from "./room-read-overlay";
-import { useChatRefreshScheduler } from "./use-chat-refresh-scheduler";
 
-/** Poll cadence per collection while the Ably connection is unavailable. */
-const ORGANIZATION_CHAT_FALLBACK_MS = 15_000;
+import { createChatListStore } from "./chat-list-store";
+import { applyRoomReadOverlays } from "./room-read-overlay";
 
 interface UseOrganizationChatRoomsOptions {
   rooms: ChatRoom[];
@@ -75,238 +53,69 @@ export function useOrganizationChatRooms({
   organizationId,
   paintOnly,
 }: UseOrganizationChatRoomsOptions) {
-  const hasOrganization = Boolean(organizationId);
-  const latestAppliedRefreshRef = useRef(0);
-  const latestArchivedRefreshRef = useRef(0);
-  const latestInvitationsRefreshRef = useRef(0);
-  const [roomRows, setRoomRows] = useState(() => {
-    const snapshot = getLatestMembershipVisibleRoomsSnapshot();
-    // Closing the mobile Sheet unmounts this list. Its unchanged RSC seed must
-    // not replace a roster already fetched in this session while Core refreshes.
-    const remountRooms =
-      !paintOnly &&
-      snapshot?.organizationId === organizationId &&
-      snapshot.currentUserId === currentUserId &&
-      snapshot.sourceRooms === rooms
-        ? [...snapshot.rooms]
-        : rooms;
-    return applyRoomReadOverlays(remountRooms);
-  });
-  const [archivedRows, setArchivedRows] = useState(archivedRooms);
-  const [pendingRows, setPendingRows] = useState(pendingInvitations);
-  const [prevRooms, setPrevRooms] = useState(rooms);
-  const [prevArchivedRooms, setPrevArchivedRooms] = useState(archivedRooms);
-  const [prevPendingInvitations, setPrevPendingInvitations] =
-    useState(pendingInvitations);
-
-  // Replace local list when RSC props change (full membership-visible set).
-  if (rooms !== prevRooms) {
-    setPrevRooms(rooms);
-    setRoomRows(applyRoomReadOverlays(rooms));
-  }
-  if (archivedRooms !== prevArchivedRooms) {
-    setPrevArchivedRooms(archivedRooms);
-    setArchivedRows(archivedRooms);
-  }
-  if (pendingInvitations !== prevPendingInvitations) {
-    setPrevPendingInvitations(pendingInvitations);
-    setPendingRows(pendingInvitations);
-  }
-
-  /**
-   * Put a room at the top of the live list, replacing any row already there.
-   * What was unread on that row stays: the answers that land here do not
-   * count it.
-   *
-   * The archived copy goes at the same time: a room is live or archived, never
-   * both, so the two collections cannot be updated apart without the room
-   * appearing twice.
-   */
-  const upsertRoomToTop = useCallback((room: ChatRoom) => {
-    latestAppliedRefreshRef.current = beginRoomAttentionRefresh();
-    latestArchivedRefreshRef.current = latestAppliedRefreshRef.current;
-    setRoomRows((current) => {
-      const held = current.find((row) => row.id === room.id);
-      const without = current.filter((row) => row.id !== room.id);
-      return applyRoomReadOverlays([
-        keepRoomUnreadState(held, room),
-        ...without,
-      ]);
-    });
-    setArchivedRows((current) => current.filter((row) => row.id !== room.id));
-  }, []);
-
-  /**
-   * Swap one room in the live list for a newer copy of itself.
-   *
-   * Mark unread retains the new attention for a later remount with stale
-   * props. The action caller owns its pending operation and rollback.
-   */
-  const replaceRoom = useCallback((updated: ChatRoom) => {
-    if (updated.markedUnread) {
-      rememberRoomRead(updated);
-    }
-    setRoomRows((current) =>
-      applyRoomReadOverlays(
-        current.map((room) => (room.id === updated.id ? updated : room)),
-      ),
-    );
-  }, []);
-
-  /** Write a pinned order's `starredAt` sort keys onto the live list. */
-  const applyPinnedOrder = useCallback((order: StarredChatRoomOrder[]) => {
-    // A list fetch already in flight predates this order; drop it on arrival.
-    latestAppliedRefreshRef.current = beginRoomAttentionRefresh();
-    setRoomRows((current) => withPinnedOrder(current, order));
-  }, []);
-
-  /** Replace the whole live list with a freshly fetched one. */
-  const replaceAllRooms = useCallback(
-    (rooms: ChatRoom[], requestRevision: number) => {
-      if (requestRevision < latestAppliedRefreshRef.current) return;
-      latestAppliedRefreshRef.current = requestRevision;
-      setRoomRows(reconcileRoomAttention(rooms, requestRevision));
-    },
-    [],
-  );
-
-  /** Each collection recovers on its own; a failed read keeps the last rows. */
-  const refreshActive = useCallback(
-    async (isCurrent: () => boolean) => {
-      const requestRevision = beginRoomAttentionRefresh();
-      const page = await fetchSidebarRoomCollection("active");
-      if (!isCurrent() || !page) return;
-      replaceAllRooms(page.rooms, requestRevision);
-    },
-    [replaceAllRooms],
-  );
-  const refreshArchived = useCallback(async (isCurrent: () => boolean) => {
-    const requestRevision = beginRoomAttentionRefresh();
-    const page = await fetchSidebarRoomCollection("archived");
-    if (
-      !isCurrent() ||
-      !page ||
-      requestRevision < latestArchivedRefreshRef.current
-    )
-      return;
-    latestArchivedRefreshRef.current = requestRevision;
-    setArchivedRows(page.rooms);
-  }, []);
-  const refreshInvitations = useCallback(async (isCurrent: () => boolean) => {
-    const requestRevision = beginRoomAttentionRefresh();
-    const invitations = await fetchSidebarRoomCollection("invitations");
-    if (
-      !isCurrent() ||
-      !invitations ||
-      requestRevision < latestInvitationsRefreshRef.current
-    )
-      return;
-    latestInvitationsRefreshRef.current = requestRevision;
-    setPendingRows(invitations);
-  }, []);
-
-  // A workspace or user switch restarts every read, so an in-flight response
-  // for the previous workspace is discarded. Mobile sheet remounts the list
-  // with stale RSC props; the mount read lets Core replace attention from
-  // earlier visits and other tabs.
   const healthy = useAblyConnectionHealthy();
-  const scope = paintOnly ? null : `${organizationId ?? ""}:${currentUserId}`;
-  const requestActive = useChatRefreshScheduler({
-    key: scope && `${scope}:active`,
-    refresh: refreshActive,
-    healthy,
-    fallbackIntervalMs: ORGANIZATION_CHAT_FALLBACK_MS,
-    refreshOnMount: true,
-    refreshOnRecovery: true,
-  });
-  // Archived rooms carry no unread state and arrive with the page, so they
-  // skip the mount read; archive and restore events still ask for them.
-  const requestArchived = useChatRefreshScheduler({
-    key: scope && hasOrganization ? `${scope}:archived` : null,
-    refresh: refreshArchived,
-    healthy,
-    fallbackIntervalMs: ORGANIZATION_CHAT_FALLBACK_MS,
-    refreshOnRecovery: true,
-  });
-  const requestInvitations = useChatRefreshScheduler({
-    key: scope && `${scope}:invitations`,
-    refresh: refreshInvitations,
-    healthy,
-    fallbackIntervalMs: ORGANIZATION_CHAT_FALLBACK_MS,
-    refreshOnMount: true,
-    refreshOnRecovery: true,
-  });
-  const requestCollections = useCallback(
-    (collections?: readonly ChatRoomCollection[]) => {
-      const wanted = new Set<ChatRoomCollection>(
-        collections ?? ["active", "archived", "invitations"],
-      );
-      if (wanted.has("active")) requestActive();
-      if (wanted.has("archived")) requestArchived();
-      if (wanted.has("invitations")) requestInvitations();
-    },
-    [requestActive, requestArchived, requestInvitations],
+  const [store] = useState(() =>
+    createChatListStore({
+      rooms,
+      archivedRooms,
+      pendingInvitations,
+      currentUserId,
+      organizationId,
+      paintOnly,
+      healthy,
+    }),
   );
 
-  useEffect(() => {
-    if (paintOnly) {
-      return;
-    }
+  const snapshot = useSyncExternalStore(
+    store.subscribe,
+    store.getSnapshot,
+    store.getSnapshot,
+  );
 
-    return subscribeOrganizationChatRoomRead(setRoomRows);
-  }, [paintOnly]);
+  // Derive rows from changed RSC props until the layout effect hands them to
+  // the store, so render and passive publishers never pair old rows with a
+  // new RSC seed or publish twice when the store adopts the same array.
+  const overlaidRooms =
+    rooms !== snapshot.sourceRooms ? applyRoomReadOverlays(rooms) : undefined;
+  const roomRows = overlaidRooms ?? snapshot.roomRows;
+  const archivedRows =
+    archivedRooms !== snapshot.sourceArchivedRooms
+      ? archivedRooms
+      : snapshot.archivedRows;
+  const pendingRows =
+    pendingInvitations !== snapshot.sourcePendingInvitations
+      ? pendingInvitations
+      : snapshot.pendingRows;
 
-  useEffect(() => {
-    if (paintOnly) {
-      return;
-    }
+  useChatListStoreBinding({
+    store,
+    rooms,
+    overlaidRooms,
+    archivedRooms,
+    pendingInvitations,
+    currentUserId,
+    organizationId,
+    paintOnly,
+    healthy,
+  });
 
-    return subscribeOrganizationChatRoomsChanged({
-      onRemoved: (removedRoomId) => {
-        latestAppliedRefreshRef.current = beginRoomAttentionRefresh();
-        latestArchivedRefreshRef.current = latestAppliedRefreshRef.current;
-        setRoomRows((current) =>
-          applyRoomReadOverlays(
-            current.filter((row) => row.id !== removedRoomId),
-          ),
-        );
-        setArchivedRows((current) =>
-          current.filter((row) => row.id !== removedRoomId),
-        );
-      },
-      onRoom: upsertRoomToTop,
-      onInvalidated: requestCollections,
-    });
-  }, [paintOnly, requestCollections, upsertRoomToTop]);
-
-  useEffect(() => {
-    if (paintOnly) {
-      return;
-    }
-    publishMembershipVisibleRooms(
-      roomRows,
-      organizationId,
-      currentUserId,
-      rooms,
-    );
-  }, [currentUserId, organizationId, paintOnly, roomRows, rooms]);
-
-  useEffect(() => {
-    if (paintOnly) {
-      return;
-    }
-    return registerMembershipVisibleRoomsPublisher();
-  }, [paintOnly]);
+  useMembershipVisibleRoomsPublisher({
+    rooms: roomRows,
+    organizationId,
+    currentUserId,
+    sourceRooms: rooms,
+    enabled: !paintOnly,
+  });
 
   return {
     roomRows,
     archivedRows,
     pendingRows,
-    setArchivedRows,
-    setPendingRows,
-    upsertRoomToTop,
-    replaceRoom,
-    replaceAllRooms,
-    applyPinnedOrder,
+    setArchivedRows: store.setArchivedRows,
+    setPendingRows: store.setPendingRows,
+    upsertRoomToTop: store.upsertRoomToTop,
+    replaceRoom: store.replaceRoom,
+    replaceAllRooms: store.replaceAllRooms,
+    applyPinnedOrder: store.applyPinnedOrder,
   };
 }

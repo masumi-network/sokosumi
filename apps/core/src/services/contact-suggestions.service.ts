@@ -8,7 +8,6 @@
  * that is that person and fills the contact's empty fields from it.
  */
 import type { Prisma } from "@sokosumi/database";
-import { creditBucketRepository } from "@sokosumi/database/repositories";
 import {
   CORE_API_ERROR_KINDS,
   convertCentsToCredits,
@@ -23,7 +22,10 @@ import {
   unprocessableEntity,
 } from "@/helpers/error";
 import { createTaskEventTransaction } from "@/helpers/task-credits";
+import { rethrowAiGatewayFailure } from "@/lib/ai-gateway-budget";
 import { companyDomain } from "@/lib/contacts/capture-filters";
+import { getBalance } from "@/lib/credits/balance";
+import { createNetworkScope } from "@/lib/db/network-scope";
 import prisma from "@/lib/db/prisma";
 import { ExaUnavailableError, searchExa } from "@/lib/soko-bot/exa";
 import { gatewayCostUsd } from "@/lib/soko-bot/gateway-cost";
@@ -160,6 +162,7 @@ async function askModel(system: string, prompt: string) {
   });
   const result = await generateText({
     ...request,
+    telemetry: { functionId: "contact-suggestions" },
     providerOptions: {
       ...request.providerOptions,
       google: { thinkingConfig: { thinkingLevel: "low" } },
@@ -168,7 +171,7 @@ async function askModel(system: string, prompt: string) {
     prompt,
     maxOutputTokens: 6_000,
     abortSignal: AbortSignal.timeout(MODEL_TIMEOUT_MS),
-  });
+  }).catch(rethrowAiGatewayFailure);
   return {
     text: result.text,
     costUsd: gatewayCostUsd(result.providerMetadata),
@@ -276,7 +279,8 @@ async function requireBalance(
   owner: { userId: string; organizationId: string | null },
   credits: number,
 ) {
-  const balance = await creditBucketRepository.getBalance(
+  const balance = await getBalance(
+    createNetworkScope("mainnet"),
     owner.userId,
     owner.organizationId,
     prisma,
@@ -417,6 +421,7 @@ export async function findPeopleForList(
       userId: owner.userId,
       organizationId: owner.organizationId,
       cents,
+      scope: createNetworkScope("mainnet"),
       tx,
     });
     const run = await tx.contactPeopleSearch.create({
@@ -658,6 +663,7 @@ export async function enrichContactFromWeb(
       userId: owner.userId,
       organizationId: owner.organizationId,
       cents: convertCreditsToCents(credits),
+      scope: createNetworkScope("mainnet"),
       tx,
     });
     await tx.contactPeopleSearch.create({

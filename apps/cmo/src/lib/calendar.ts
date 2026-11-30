@@ -1,6 +1,6 @@
 import type { CmoOverview } from "@sokosumi/core-client";
 
-import { channelInfo } from "./channels";
+import { channelInfo, formatMedia } from "./channels";
 
 type Entry = NonNullable<CmoOverview["strategy"]>["calendar"][number];
 
@@ -22,13 +22,17 @@ export function calendarKind(
   return "post";
 }
 
-/** Social networks Cuso posts to once connected; TikTok follows soon. */
+/**
+ * Social networks Cuso posts to once connected. On TikTok each video waits
+ * for the owner's own confirmation.
+ */
 export const SOCIAL_PROVIDERS = [
   "x",
   "linkedin",
   "instagram",
   "facebook",
   "youtube",
+  "tiktok",
 ] as const;
 
 export type SocialProvider = (typeof SOCIAL_PROVIDERS)[number];
@@ -38,15 +42,49 @@ export function isSocialProvider(channel: string): channel is SocialProvider {
 }
 
 /**
- * Whether Cuso can execute an entry now: it must be on a connected social
- * account. Otherwise it says why it stays in the plan.
+ * A written social post that cannot go out yet because its network is not
+ * connected: it waits for the owner, not for Cuso. Null for every other piece.
  */
-export function entryReadiness(
-  channel: string,
+export function waitsForNetwork(
+  entry: Pick<Entry, "status" | "channel">,
   connected: readonly string[],
-): "ready" | "connect" | "soon" {
-  if (connected.includes(channel)) return "ready";
-  return isSocialProvider(channel) ? "connect" : "soon";
+): SocialProvider | null {
+  const channel = entry.channel.toLowerCase();
+  return entry.status === "draft" &&
+    isSocialProvider(channel) &&
+    !connected.includes(channel)
+    ? channel
+    : null;
+}
+
+/** The networks with a live connection, lower-cased. */
+export function connectedNetworks(channels: CmoOverview["channels"]): string[] {
+  return channels
+    .filter((channel) => channel.status.toUpperCase() === "ACTIVE")
+    .map((channel) => channel.provider.toLowerCase());
+}
+
+/** The opening words of a text, ending on a whole word. */
+export function wholeWords(text: string, max: number): string {
+  if (text.length <= max) return text;
+  const cut = text.slice(0, max + 1);
+  const end = cut.lastIndexOf(" ");
+  return `${cut.slice(0, end > 0 ? end : max).replace(/[\s,;:.]+$/, "")}…`;
+}
+
+/**
+ * Whether a piece is fully made: scheduled or out, or written with its picture
+ * or video when it needs one. Until then the owner sees only that it is coming.
+ */
+export function pieceMade(
+  entry: Pick<Entry, "status" | "channel" | "format">,
+  hasMedia: boolean,
+): boolean {
+  if (entry.status === "scheduled" || entry.status === "published") {
+    return true;
+  }
+  if (entry.status !== "draft") return false;
+  return hasMedia || formatMedia(entry.channel, entry.format) === null;
 }
 
 const DAY_MS = 86_400_000;
@@ -108,63 +146,44 @@ export function planRange(calendar: Pick<Entry, "date">[]): string | null {
   return `${formatDay(first, short)} to ${formatDay(last, short)}`;
 }
 
-/** Social posts a week across the plan, which is what a CMO tier limits. */
-export function socialPostsPerWeek(calendar: Entry[]): number {
-  const social = calendar.filter(
-    (entry) => isSocialProvider(entry.channel) && entry.status !== "skipped",
-  );
-  if (social.length === 0) return 0;
-  const dates = social.map((entry) => entry.date).sort();
-  const days =
-    (utcDate(dates.at(-1) ?? "").getTime() -
-      utcDate(dates[0] ?? "").getTime()) /
-      DAY_MS +
-    1;
-  return social.length / Math.ceil(days / 7);
-}
-
-/** "Mon 5 Oct", or "Today" / "Tomorrow" relative to `today` (YYYY-MM-DD). */
-const CHANNEL_LABELS: Record<string, string> = {
-  linkedin: "LinkedIn",
-  x: "X",
-  twitter: "X",
-  instagram: "Instagram",
-  facebook: "Facebook",
-  tiktok: "TikTok",
-  youtube: "YouTube",
-  threads: "Threads",
-  bluesky: "Bluesky",
-  pinterest: "Pinterest",
-  website: "Website",
-  seo: "Website",
-  email: "Newsletter",
-  newsletter: "Newsletter",
-  ads: "Ads",
-  meta: "Meta ads",
-  google: "Google ads",
-};
-
 /** A channel id as people write it: "linkedin" reads "LinkedIn". */
 export function channelLabel(channel: string): string {
   const key = channel.trim().toLowerCase();
-  return (
-    channelInfo(key)?.name ??
-    CHANNEL_LABELS[key] ??
-    key.charAt(0).toUpperCase() + key.slice(1)
-  );
+  return channelInfo(key)?.name ?? key.charAt(0).toUpperCase() + key.slice(1);
 }
 
-export function relativeDay(date: string, today: string): string {
-  const days = Math.round(
-    (Date.parse(`${date}T00:00:00Z`) - Date.parse(`${today}T00:00:00Z`)) /
-      86_400_000,
-  );
-  if (days === 0) return "Today";
-  if (days === 1) return "Tomorrow";
-  return new Date(`${date}T00:00:00Z`).toLocaleDateString("en-GB", {
-    weekday: "short",
-    day: "numeric",
-    month: "short",
-    timeZone: "UTC",
-  });
+/**
+ * One card per piece: a short video's copies on other networks (`alsoOn`
+ * before approval, `videoOf` entries after it) fold into the video, which
+ * lists every network it goes out on.
+ */
+export function foldCopies<
+  T extends {
+    id: string;
+    channel: string;
+    alsoOn?: string[] | null;
+    videoOf?: string | null;
+  },
+>(calendar: readonly T[]): { entry: T; channels: string[] }[] {
+  const ids = new Set(calendar.map((entry) => entry.id));
+  const copies = new Map<string, string[]>();
+  for (const entry of calendar) {
+    if (!entry.videoOf || !ids.has(entry.videoOf)) continue;
+    copies.set(entry.videoOf, [
+      ...(copies.get(entry.videoOf) ?? []),
+      entry.channel,
+    ]);
+  }
+  return calendar
+    .filter((entry) => !(entry.videoOf && ids.has(entry.videoOf)))
+    .map((entry) => ({
+      entry,
+      channels: [
+        ...new Set([
+          entry.channel,
+          ...(entry.alsoOn ?? []),
+          ...(copies.get(entry.id) ?? []),
+        ]),
+      ],
+    }));
 }

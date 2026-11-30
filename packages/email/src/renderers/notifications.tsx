@@ -247,6 +247,7 @@ export function renderTaskCompletedEmail({
   recipientName,
   settingsUrl,
   taskName,
+  seoResult,
 }: TaskCompletedEmailProps): Promise<RenderedEmail> {
   const { locale: lang, rich, t } = createEmailTranslator(locale);
   const scope = `${EVENT_SCOPE}.task.completed`;
@@ -265,7 +266,9 @@ export function renderTaskCompletedEmail({
     t,
     words: {
       body: t(`${scope}.body`, values),
-      button: t(`${EVENT_SCOPE}.task.button`),
+      button: t(
+        seoResult ? `${scope}.seoButton` : `${EVENT_SCOPE}.task.button`,
+      ),
       subject: t(`${scope}.subject`, values),
       title: t(`${scope}.title`),
     },
@@ -279,16 +282,32 @@ export function renderTaskCompletedEmail({
  */
 export function renderTaskUpdateEmail({
   actionUrl,
+  clicksFrom,
+  clicksTo,
+  drops,
   locale,
+  lostCitations,
+  newFailures,
   projectName,
   reason,
   recipientName,
   settingsUrl,
+  site,
   taskName,
 }: TaskUpdateEmailProps): Promise<RenderedEmail> {
   const { locale: lang, rich, t } = createEmailTranslator(locale);
   const scope = `${EVENT_SCOPE}.task.update`;
-  const values = { taskName: nameOr(t, taskName, "fallbackTaskName") };
+  const name = nameOr(t, taskName, "fallbackTaskName");
+  const values = {
+    taskName: name,
+    // Rows written before the site was stored name the task instead.
+    site: site?.trim() || name,
+    newFailures: newFailures ?? 0,
+    drops: drops ?? 0,
+    lostCitations: lostCitations ?? 0,
+    clicksFrom: clicksFrom ?? 0,
+    clicksTo: clicksTo ?? 0,
+  };
 
   return renderEventEmail({
     lang,

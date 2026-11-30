@@ -1,0 +1,266 @@
+import { describe, expect, it } from "vitest";
+import { CMO_CHAT_GUIDANCE } from "../cmo-texts.js";
+import { SOKO_BOT_CAPABILITIES } from "../policy.js";
+import {
+  applyVersionCapabilities,
+  composeSystemPrompt,
+  getSokoBotVersion,
+  SOKO_BOT_PRODUCT_VERSIONS,
+  SOKO_BOT_VERSIONS,
+} from "../versions/index.js";
+import {
+  type TurnToolProfile,
+  versionIntegrityProblems,
+} from "../versions/integrity.js";
+
+const VERSIONS = [...SOKO_BOT_VERSIONS, ...SOKO_BOT_PRODUCT_VERSIONS];
+
+function everyTurn(version: (typeof VERSIONS)[number]) {
+  return applyVersionCapabilities(version, SOKO_BOT_CAPABILITIES);
+}
+
+describe("version integrity", () => {
+  it.each(VERSIONS.map((version) => [version.id, version] as const))(
+    "%s is whole: every skill exists, is indexed and has the tools it needs",
+    (_id, version) => {
+      expect(versionIntegrityProblems(version, everyTurn(version))).toEqual([]);
+    },
+  );
+
+  it("names a skill a version's text points to but cannot read", () => {
+    const v36 = getSokoBotVersion("v36");
+    const pointing = {
+      ...v36,
+      systemPrompt: `${v36.systemPrompt}\nFor a launch, read_skill cmo-launch-video first.`,
+    };
+    expect(versionIntegrityProblems(pointing, everyTurn(v36))).toContain(
+      "system prompt names skill cmo-launch-video, not in this version",
+    );
+  });
+
+  it("names the skill and the missing tool when a version drops one", () => {
+    const v24 = getSokoBotVersion("cmo-v24");
+    const tools = everyTurn(v24).filter((tool) => tool !== "read_file");
+    expect(versionIntegrityProblems(v24, tools)).toContain(
+      "every turn: cmo-site-pages requires read_file, not offered",
+    );
+  });
+
+  it("checks a narrowed tool set against the skills its turns carry", () => {
+    const v24 = getSokoBotVersion("cmo-v24");
+    const narrow: TurnToolProfile = {
+      id: "production",
+      appliesTo: (version) => version.id === "cmo-v24",
+      occasion: "production",
+      tools: ["write_month_pieces", "report_update"],
+    };
+    const problems = versionIntegrityProblems(v24, everyTurn(v24), [narrow]);
+    expect(problems).toContain(
+      "production: cmo-production-picked requires update_social_post, not offered",
+    );
+    expect(
+      problems.some((problem) => problem.includes("cmo-strategy-v22")),
+    ).toBe(false);
+  });
+
+  it("checks a version that carries every skill up front too", () => {
+    const v23 = getSokoBotVersion("cmo-v23");
+    const tools = everyTurn(v23).filter((tool) => tool !== "read_file");
+    expect(versionIntegrityProblems(v23, tools)).toContain(
+      "every turn: cmo-site-pages requires read_file, not offered",
+    );
+  });
+
+  it("needs read_skill wherever an on-demand version's turns run", () => {
+    const v24 = getSokoBotVersion("cmo-v24");
+    const withoutRead: TurnToolProfile = {
+      id: "production",
+      appliesTo: (version) => version.id === "cmo-v24",
+      occasion: "production",
+      tools: everyTurn(v24).filter((tool) => tool !== "read_skill"),
+    };
+    expect(
+      versionIntegrityProblems(v24, everyTurn(v24), [withoutRead]),
+    ).toContain("production: read_skill not offered, the index cannot be read");
+  });
+
+  it("finds a skill without its index line and a skill listed twice", () => {
+    const v24 = getSokoBotVersion("cmo-v24");
+    const broken = {
+      ...v24,
+      skills: [...v24.skills, "cmo-site-pages", "not-a-skill"],
+    };
+    const problems = versionIntegrityProblems(broken, everyTurn(broken));
+    expect(problems).toContain("cmo-site-pages is listed twice");
+    expect(problems).toContain("not-a-skill is not a skill");
+    expect(problems).toContain("not-a-skill has no index line");
+  });
+
+  it.each(
+    VERSIONS.filter((version) => version.skillsOnDemand).map(
+      (version) => [version.id, version] as const,
+    ),
+  )(
+    "%s keeps its system prompt the same for every bot and turn",
+    (_id, version) => {
+      const a = composeSystemPrompt(version, { name: "Nova" } as never, {
+        clientTurnId: null,
+        occasions: ["strategy"],
+      });
+      const b = composeSystemPrompt(
+        version,
+        { name: "Ada", shared: true } as never,
+        {
+          clientTurnId: "cmo:production:x",
+          occasions: ["chat", "MANAGE_WORK"],
+        },
+      );
+      expect(a).toBe(b);
+    },
+  );
+
+  it("keeps strongOwnerChat off on every registered version and enforces CMO + strongModel when opted in", () => {
+    expect(
+      VERSIONS.filter((version) => version.strongOwnerChat === true),
+    ).toEqual([]);
+
+    const v36 = getSokoBotVersion("v36");
+    expect(
+      versionIntegrityProblems(
+        { ...v36, strongOwnerChat: true },
+        everyTurn(v36),
+      ),
+    ).toContain("strongOwnerChat is only supported on CMO versions");
+
+    const cmoV9 = getSokoBotVersion("cmo-v9");
+    expect(
+      versionIntegrityProblems(
+        { ...cmoV9, strongOwnerChat: true },
+        everyTurn(cmoV9),
+      ),
+    ).toContain("strongOwnerChat requires strongModel");
+
+    const cmoV25 = getSokoBotVersion("cmo-v25");
+    expect(
+      versionIntegrityProblems(
+        { ...cmoV25, strongOwnerChat: true },
+        everyTurn(cmoV25),
+      ),
+    ).toEqual([]);
+  });
+
+  describe("cmoChatGuidance opt-in flag", () => {
+    it("stays disabled on every registered live and test version", () => {
+      for (const version of VERSIONS) {
+        expect(version.cmoChatGuidance, version.id).toBeUndefined();
+      }
+    });
+
+    it("appends general review and unconnected-channel guidance only on opted-in CMO versions", () => {
+      for (const id of ["cmo-v24", "cmo-v25"] as const) {
+        const base = getSokoBotVersion(id);
+        const flagged = { ...base, cmoChatGuidance: true as const };
+
+        expect(composeSystemPrompt(base)).not.toContain(CMO_CHAT_GUIDANCE);
+        const prompt = composeSystemPrompt(flagged);
+        expect(prompt).toContain(CMO_CHAT_GUIDANCE);
+        expect(prompt).toContain("list_social_post_statistics");
+        expect(prompt).toContain("list_project_social_accounts");
+        expect(prompt).toContain("preview drafts for it anyway");
+        expect(versionIntegrityProblems(flagged, everyTurn(flagged))).toEqual(
+          [],
+        );
+      }
+
+      // Cache invariance: stays identical across personas and turns on skillsOnDemand.
+      const flaggedOnDemand = {
+        ...getSokoBotVersion("cmo-v24"),
+        cmoChatGuidance: true as const,
+      };
+      expect(
+        composeSystemPrompt(flaggedOnDemand, { name: "Cuso" } as never, {
+          clientTurnId: null,
+          occasions: ["chat"],
+        }),
+      ).toBe(
+        composeSystemPrompt(
+          flaggedOnDemand,
+          { name: "Ada", shared: true } as never,
+          {
+            clientTurnId: "cmo:production:x",
+            occasions: ["strategy"],
+          },
+        ),
+      );
+    });
+
+    it("scopes confirmation to review-only and exploratory-only edits without contradicting mixed or preview requests", () => {
+      // Review-only: hold Cuso's own proposed review changes for confirmation,
+      // never via a blanket "change nothing yet" that blocks explicit edits.
+      expect(CMO_CHAT_GUIDANCE).toContain(
+        "Do not apply your own proposed review changes until the owner confirms",
+      );
+      expect(CMO_CHAT_GUIDANCE).toContain(
+        "end with a short question asking whether to apply them",
+      );
+      expect(CMO_CHAT_GUIDANCE).not.toMatch(/\bchange nothing yet\b/i);
+
+      // Exploratory-only: hold strategy edits only for the undecided channel,
+      // never via a blanket ban on editing the strategy in that turn.
+      expect(CMO_CHAT_GUIDANCE).toContain(
+        "Do not edit the strategy for that undecided channel until the owner answers",
+      );
+      expect(CMO_CHAT_GUIDANCE).not.toMatch(
+        /\bwithout editing the strategy until they answer\b/i,
+      );
+
+      // Mixed-intent & explicit preview requests remain actionable alongside
+      // cmo-v1's same-turn owner rule on opted-in CMO versions.
+      for (const id of ["cmo-v24", "cmo-v25"] as const) {
+        const prompt = composeSystemPrompt({
+          ...getSokoBotVersion(id),
+          cmoChatGuidance: true as const,
+        });
+        expect(prompt).toContain("The owner's words win.");
+        expect(prompt).toContain(
+          "Still carry out any explicit change the owner already asked for in the same message under your usual authority rules.",
+        );
+        expect(prompt).toContain(
+          "explicit requests to plan or preview drafts for an unconnected channel and any separate explicit owner instructions in the same message remain actionable under your usual authority rules.",
+        );
+      }
+
+      // Cuso wording hygiene: no Sokosumi places or em-dashes in guidance text.
+      expect(CMO_CHAT_GUIDANCE).not.toMatch(
+        /Sokosumi|Soko Bot|Project Social|Newsletter UI|Ads page|Content Studio|\bDrive\b|preview_result|—/,
+      );
+    });
+
+    it("rejects cmoChatGuidance on non-CMO versions and when required tools are missing", () => {
+      const v36 = getSokoBotVersion("v36");
+      const badPersonal = { ...v36, cmoChatGuidance: true as const };
+      expect(composeSystemPrompt(badPersonal)).not.toContain(CMO_CHAT_GUIDANCE);
+      expect(
+        versionIntegrityProblems(badPersonal, everyTurn(badPersonal)),
+      ).toContain('cmoChatGuidance requires profile: "cmo"');
+
+      const cmo = {
+        ...getSokoBotVersion("cmo-v25"),
+        cmoChatGuidance: true as const,
+      };
+      const missingStats = everyTurn(cmo).filter(
+        (tool) => tool !== "list_social_post_statistics",
+      );
+      expect(versionIntegrityProblems(cmo, missingStats)).toContain(
+        "every turn: cmoChatGuidance names list_social_post_statistics, not offered",
+      );
+
+      const missingAccounts = everyTurn(cmo).filter(
+        (tool) => tool !== "list_project_social_accounts",
+      );
+      expect(versionIntegrityProblems(cmo, missingAccounts)).toContain(
+        "every turn: cmoChatGuidance names list_project_social_accounts, not offered",
+      );
+    });
+  });
+});

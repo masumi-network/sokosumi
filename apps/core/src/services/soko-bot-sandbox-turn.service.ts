@@ -1,12 +1,13 @@
 import { randomUUID } from "node:crypto";
 import { z } from "@hono/zod-openapi";
+import type { Prisma } from "@sokosumi/database";
 import {
+  getSokoBotVersion,
   isSokoBotCapability,
   isSokoBotSandboxCapability,
   redactSokoBotSensitiveText,
 } from "@sokosumi/soko-bot";
 import { CORE_API_ERROR_KINDS } from "@sokosumi/utils";
-import { getEnv } from "@/config/env";
 import {
   badGateway,
   badRequest,
@@ -16,13 +17,21 @@ import {
   unprocessableEntity,
 } from "@/helpers/error";
 import { jsonInput } from "@/helpers/prisma-json";
+import { reportAiGatewayBudgetFailure } from "@/lib/ai-gateway-budget";
+import { aiGatewayBudgetScopeFromBody } from "@/lib/ai-gateway-budget-error";
+import { aiGatewayApiKey } from "@/lib/ai-gateway-purpose";
+import { loadSokoBotTurnPurpose } from "@/lib/ai-gateway-turn-purpose";
+import { databaseNow } from "@/lib/db/database-now";
 import prisma from "@/lib/db/prisma";
+import { actionInputHash } from "@/lib/soko-bot/action-receipts";
+import type { PreparedDeferredTools } from "@/lib/soko-bot/deferred-tools";
+import { DetachedNetworkRefusal } from "@/lib/soko-bot/detached-network";
 import {
-  ACTION_CAPABILITIES,
-  actionInputHash,
-} from "@/lib/soko-bot/action-receipts";
-import { withActiveBackgroundRuns } from "@/lib/soko-bot/active-background-runs";
-import { gatewayCallUsage, gatewayRanTool } from "@/lib/soko-bot/gateway-cost";
+  gatewayAgentToolCallCount,
+  gatewayCallUsage,
+  gatewayRanTool,
+} from "@/lib/soko-bot/gateway-cost";
+import { recordModelCall } from "@/lib/soko-bot/model-calls";
 import {
   assertSokoBotInferenceRegion,
   sokoBotInferenceEvidence,
@@ -33,30 +42,51 @@ import {
   sanitizePersistedValue,
   truncateUtf8,
 } from "@/lib/soko-bot/persisted-value";
+import {
+  logRunnerDiagnostic,
+  type RunnerDiagnostic,
+} from "@/lib/soko-bot/runner-log-events";
 import { stopTurnSandbox } from "@/lib/soko-bot/sandbox/sandbox-runtime";
 import type { TurnTokenClaims } from "@/lib/soko-bot/sandbox/turn-token";
 import {
   MODEL_CALL_MAX_MS,
   ModelStreamStalledError,
+  promptCacheTtlOptions,
   readUntilIdle,
 } from "@/lib/soko-bot/stream-model-call";
 import {
   announceTurn,
+  changeTools,
   closeTurn,
   failTurn,
   finishTurn,
   isTaintBlocked,
+  offeredCapabilities,
   type PreparedTurn,
   prepareTurn,
   RuntimeEventLog,
   runTurnTool,
   runtimeEvent,
   SokoBotTaintedActionError,
+  sokoBotInputTokenBudget,
   sokoBotMaxSteps,
+  turnRequiresActionProof,
   WEB_TAINT_EVENT,
 } from "@/lib/soko-bot/turn-loop";
+import {
+  turnReasoningEffortOptions,
+  turnRunModel,
+} from "@/lib/soko-bot/turn-model";
+import {
+  modelUserMessage,
+  withReplyLanguage,
+} from "@/lib/soko-bot/turn-model-context";
 import { wellFormed } from "@/lib/soko-bot/well-formed";
-import { withTurnSkills } from "@/services/chat-message-skills.service";
+import {
+  type SokoBotSandboxShell,
+  sandboxShellFor,
+  sandboxShellNote,
+} from "@/services/soko-bot-secrets.service";
 import { resolveRunnableSokoBotVersion } from "@/services/soko-bot-version.service";
 
 /**
@@ -85,20 +115,35 @@ function asRecord(value: unknown): Record<string, unknown> | undefined {
     : undefined;
 }
 
+/** A prompt cache key as `prepareTurn` makes it: version id and hash. */
+const PROMPT_CACHE_KEY = /^[\w.-]{1,40}:[0-9a-f]{16}$/;
+
 /**
- * The reasoning-summary switches a runner request may carry, and nothing
- * else: a summary is what the provider chooses to show, never raw thoughts.
+ * The reasoning-summary switches a runner request may carry, and its prompt
+ * cache key, and nothing else: a summary is what the provider chooses to
+ * show, never raw thoughts.
  * Replacing the whole `providerOptions` dropped these, so no bot reply ever
  * had a summary to show.
  */
 export function reasoningSummaryOptions(
   value: unknown,
+  model: string,
 ): Record<string, Record<string, unknown>> {
   const options = asRecord(value) ?? {};
   const out: Record<string, Record<string, unknown>> = {};
-  const summary = asRecord(options.openai)?.reasoningSummary;
+  const openai = asRecord(options.openai);
+  const summary = openai?.reasoningSummary;
   if (summary === "auto" || summary === "detailed")
     out.openai = { reasoningSummary: summary };
+  // A version with one fixed system prompt and tool set keys its cache;
+  // Core sets the retention.
+  const cacheKey = openai?.promptCacheKey;
+  if (typeof cacheKey === "string" && PROMPT_CACHE_KEY.test(cacheKey))
+    out.openai = {
+      ...out.openai,
+      promptCacheKey: cacheKey,
+      ...promptCacheTtlOptions(model),
+    };
   const thinking = asRecord(asRecord(options.google)?.thinkingConfig);
   if (thinking?.includeThoughts === true)
     out.google = { thinkingConfig: { includeThoughts: true } };
@@ -115,6 +160,7 @@ function logFor(claims: TurnTokenClaims): RuntimeEventLog {
  * call's failure.
  */
 function turnInactive(error: unknown) {
+  if (error instanceof DetachedNetworkRefusal) return error;
   return conflict(
     error instanceof Error ? error.message : "Turn is not active",
     {
@@ -137,12 +183,46 @@ async function authorizeTurn(claims: TurnTokenClaims) {
   }
 }
 
+/**
+ * A Preprod turn's grant holds no sandbox tool, so its file reads and
+ * uploads are refused before anything is written. Mainnet keeps its checks.
+ */
+function requirePreprodSandboxTool(
+  authorized: Awaited<ReturnType<typeof authorizeTurn>>,
+  capability: string,
+) {
+  if (
+    authorized.scope.network === "preprod" &&
+    !(authorized.grant.capabilities as readonly string[]).includes(capability)
+  )
+    throw forbidden("Tool is not granted");
+}
+
 export interface SandboxTurnStart
-  extends Omit<PreparedTurn, "inferenceRegion"> {
+  extends Omit<
+    PreparedTurn,
+    | "inferenceRegion"
+    | "meetingPrep"
+    | "granted"
+    | "requestPlan"
+    | "scope"
+    | "partSystem"
+    | "deferredTools"
+  > {
   message: string;
   deadlineAt: string;
+  budgetMs: number;
   maxSteps: number;
+  inputTokenBudget: number;
   background: boolean;
+  /** The owner's setup commands and allowed keys, when this turn has a shell. */
+  shell?: SokoBotSandboxShell;
+  /** Tools whose completed call Core records as a change (planLoop). */
+  changeTools?: string[];
+  /** System prompt without `# Deferred tools` for direct-tool `TurnPart`s. */
+  partSystem?: string;
+  /** Core vs deferred tool split when `version.deferredTools` is active. */
+  deferredTools?: PreparedDeferredTools | null;
 }
 
 /** What the runner needs to run the loop; records the turn as started once. */
@@ -150,10 +230,12 @@ export async function startSandboxTurn(
   claims: TurnTokenClaims,
 ): Promise<SandboxTurnStart> {
   let prepared: PreparedTurn;
+  let replyLanguage: string | null;
   try {
-    prepared = await prepareTurn(claims.sessionId, claims.turnId, {
-      sandbox: true,
-    });
+    [prepared, replyLanguage] = await withReplyLanguage(
+      claims.turnId,
+      prepareTurn(claims.sessionId, claims.turnId, { sandbox: true }),
+    );
   } catch (error) {
     throw turnInactive(error);
   }
@@ -169,20 +251,51 @@ export async function startSandboxTurn(
       deadlineAt: true,
       createdAt: true,
       parentTurnId: true,
+      sokoBotId: true,
+      source: true,
+      versionId: true,
     },
   });
   await announceTurn(logFor(claims), stored.userMessage);
-  const { inferenceRegion: _region, ...turn } = prepared;
+  const {
+    inferenceRegion: _region,
+    scope: _scope,
+    meetingPrep: _meetingPrep,
+    // Already in the message below; the runner needs only planInherited.
+    requestPlan: _requestPlan,
+    partSystem,
+    deferredTools,
+    granted,
+    ...turn
+  } = prepared;
+  const shell = await sandboxShellFor(stored.sokoBotId, granted);
+  const shellNote = shell ? sandboxShellNote(shell) : null;
+  const message = await modelUserMessage(
+    prepared,
+    stored.userMessage,
+    replyLanguage,
+  );
   return {
     ...turn,
-    message: await withActiveBackgroundRuns(
-      claims.turnId,
-      await withTurnSkills(claims.turnId, stored.userMessage),
-    ),
+    message: shellNote ? `${message}\n\n${shellNote}` : message,
+    ...(shell ? { shell } : {}),
+    ...(turn.planLoop || turn.completionDecider
+      ? { changeTools: [...changeTools()] }
+      : {}),
+    ...(deferredTools ? { partSystem, deferredTools } : {}),
     deadlineAt: stored.deadlineAt.toISOString(),
+    budgetMs: Math.max(
+      30_000,
+      stored.deadlineAt.getTime() - (await databaseNow()).getTime() - 20_000,
+    ),
     maxSteps: sokoBotMaxSteps(
       stored.deadlineAt.getTime() - stored.createdAt.getTime(),
     ),
+    inputTokenBudget: sokoBotInputTokenBudget({
+      source: stored.source,
+      cmo: getSokoBotVersion(stored.versionId).profile === "cmo",
+      background: Boolean(stored.parentTurnId),
+    }),
     background: Boolean(stored.parentTurnId),
   };
 }
@@ -197,9 +310,21 @@ export async function runSandboxTool(
   input: { capability: string; toolCallId?: string; toolInput: unknown },
 ): Promise<unknown> {
   const { capability } = input;
+  // Search runs in Core, straight against the search API, not as a model call.
+  if (capability === "web_search") {
+    const { runCoreWebTool } = await import("@/lib/soko-bot/core-web-tools");
+    return runCoreWebTool({
+      sessionId: claims.sessionId,
+      turnId: claims.turnId,
+      capability,
+      toolCallId: input.toolCallId ?? `script:${randomUUID()}`,
+      toolInput: input.toolInput,
+    });
+  }
+  // A planLoop version's plan is Core's; Core refuses it on any other.
   if (
     !isSokoBotCapability(capability) ||
-    isSokoBotSandboxCapability(capability)
+    (isSokoBotSandboxCapability(capability) && capability !== "update_plan")
   )
     throw badRequest("Unknown Sokosumi tool");
   return runTurnTool({
@@ -211,6 +336,27 @@ export async function runSandboxTool(
   });
 }
 
+/**
+ * The runner asks about the turn's plan (planLoop): with a draft answer, the
+ * done check; without one, the open steps for a nudge or the time-up report.
+ */
+export async function sandboxPlanNote(
+  claims: TurnTokenClaims,
+  input: { draft?: string },
+): Promise<string | null> {
+  await authorizeTurn(claims);
+  const { evaluateTurnDoneCheck, openStepsNote } = await import(
+    "@/lib/soko-bot/done-check"
+  );
+  return input.draft === undefined
+    ? openStepsNote(claims.turnId)
+    : evaluateTurnDoneCheck({
+        turnId: claims.turnId,
+        sessionId: claims.sessionId,
+        draft: input.draft,
+      });
+}
+
 const MAX_UPLOADS_PER_TURN = 20;
 const UPLOAD_RESERVED_EVENT = "sandbox.upload_reserved";
 
@@ -220,6 +366,7 @@ export async function sandboxFileSource(
   fileId: string,
 ) {
   const authorized = await authorizeTurn(claims);
+  requirePreprodSandboxTool(authorized, "workspace_import_file");
   const { sokoBotRuntimeService } = await import(
     "@/services/soko-bot-runtime.service"
   );
@@ -246,6 +393,7 @@ export async function grantSandboxUpload(
   },
 ) {
   const authorized = await authorizeTurn(claims);
+  requirePreprodSandboxTool(authorized, "upload_file");
   const { sokoBotRuntimeService, WORKSPACE_UPLOAD_GRANTED_EVENT } =
     await import("@/services/soko-bot-runtime.service");
   // The same gates upload_file has: refused after taint where it would be,
@@ -306,8 +454,14 @@ async function markUntrusted(
   log: RuntimeEventLog,
   source: string,
 ): Promise<void> {
+  // One event per source: a write to an MCP server checks that nothing but
+  // that server has put outside text into the turn (ADR 0074).
   const already = await prisma.sokoBotRuntimeEvent.findFirst({
-    where: { turnId: log.turnId, type: WEB_TAINT_EVENT },
+    where: {
+      turnId: log.turnId,
+      type: WEB_TAINT_EVENT,
+      data: { path: ["source"], equals: source },
+    },
     select: { id: true },
   });
   if (!already) await log.append(runtimeEvent(WEB_TAINT_EVENT, { source }));
@@ -373,12 +527,20 @@ export async function recordSandboxActionResult(
     status?: "completed" | "failed";
     output?: string;
     sources?: string[];
+    truncated?: boolean;
   },
 ): Promise<void> {
   await authorizeTurn(claims);
   if (!isSokoBotSandboxCapability(input.name))
     throw forbidden("Not a sandbox tool");
   const failed = input.status === "failed";
+  const clippedOutput =
+    input.output === undefined
+      ? null
+      : truncateUtf8(input.output, SANDBOX_OUTPUT_MAX_BYTES);
+  const outputTruncated =
+    input.truncated === true ||
+    (input.output !== undefined && clippedOutput !== input.output);
   await prisma.sokoBotToolCall.updateMany({
     where: {
       turnId: claims.turnId,
@@ -394,11 +556,9 @@ export async function recordSandboxActionResult(
       // out the sources the answer's citations are checked against.
       result: jsonInput(
         sanitizePersistedValue({
-          output:
-            input.output === undefined
-              ? null
-              : truncateUtf8(input.output, SANDBOX_OUTPUT_MAX_BYTES),
+          output: clippedOutput,
           sources: input.sources ?? [],
+          ...(outputTruncated ? { truncated: true } : {}),
         }),
       ),
       // Redacted as Core's own tool errors are: a failed fetch can echo a URL
@@ -422,52 +582,6 @@ export async function recordSandboxActionResult(
         : { output: sanitizePersistedValue(input.output) }),
     }),
   );
-}
-
-/**
- * The runner's web search, exactly as `searchWeb` sends it: the Gateway's
- * Perplexity tool forced, and one user message that is only the search
- * terms. Perplexity makes no zero-retention commitment, so this call keeps
- * "no prompt training" but not zero retention; anything else — a system
- * prompt, history, another tool — keeps both.
- */
-const MAX_SEARCH_PROMPT_LENGTH = 1_000;
-const gatewaySearchCallSchema = z.object({
-  tools: z.tuple([
-    z.object({
-      type: z.literal("provider"),
-      id: z.literal("gateway.perplexity_search"),
-    }),
-  ]),
-  toolChoice: z.object({
-    type: z.literal("tool"),
-    toolName: z.literal("perplexity_search"),
-  }),
-  prompt: z.tuple([
-    z.object({
-      role: z.literal("user"),
-      content: z.tuple([
-        z.object({
-          type: z.literal("text"),
-          text: z
-            .string()
-            .startsWith("Search the web for: ")
-            .max(MAX_SEARCH_PROMPT_LENGTH),
-        }),
-      ]),
-    }),
-  ]),
-});
-
-function isGatewaySearchCall(payload: Record<string, unknown>): boolean {
-  return gatewaySearchCallSchema.safeParse(payload).success;
-}
-
-function withoutZeroRetention(
-  options: Record<string, unknown>,
-): Record<string, unknown> {
-  const { zeroDataRetention: _dropped, ...rest } = options;
-  return rest;
 }
 
 const UNDICI_TIMEOUT_ERROR_NAMES = new Set([
@@ -530,9 +644,17 @@ function gatewayStreamParts(
   return parts;
 }
 
+function gatewayBudgetScopeFromResponse(text: string) {
+  try {
+    return aiGatewayBudgetScopeFromBody(JSON.parse(text));
+  } catch {
+    // Non-JSON upstream failures are passed through to the SDK.
+  }
+}
+
 /**
  * One model call from the runner. Core owns the Gateway key and the EU
- * routing policy: only the turn's version model, only the Gateway protocol
+ * routing policy: only the turn's model, only the Gateway protocol
  * headers, and Core's provider options in place of whatever the runner sent.
  * Usage is metered here — the runner's own report is never trusted — and
  * before the region check, so a rejected call is still billed.
@@ -551,9 +673,11 @@ export async function proxySandboxModelCall(
   );
   if (request.headers.get("ai-language-model-streaming") !== "true")
     throw badRequest("Model calls must stream");
-  if (request.headers.get("ai-language-model-id") !== version.model)
+  const model = turnRunModel(version, authorized.turn.modelId);
+  if (request.headers.get("ai-language-model-id") !== model)
     throw forbidden("Model is not this turn's");
-  const apiKey = getEnv().AI_GATEWAY_API_KEY;
+  const purpose = await loadSokoBotTurnPurpose(claims.turnId);
+  const apiKey = aiGatewayApiKey(purpose);
   if (!apiKey) throw internalServerError("Model access is not configured");
 
   let payload: Record<string, unknown>;
@@ -566,24 +690,40 @@ export async function proxySandboxModelCall(
   }
   const policy = sokoBotModelRequest({
     role: "agent",
-    model: version.model,
+    model,
     inferenceRegion: version.inferenceRegion,
+    purpose,
   });
-  const reasoning = reasoningSummaryOptions(payload.providerOptions);
-  const gateway = isGatewaySearchCall(payload)
-    ? withoutZeroRetention(policy.providerOptions.gateway)
-    : policy.providerOptions.gateway;
+  const summary = reasoningSummaryOptions(payload.providerOptions, model);
+  const effort = turnReasoningEffortOptions({
+    version,
+    model,
+    complexity: authorized.complexity,
+  });
+  const openaiOptions = {
+    ...summary.openai,
+    ...effort.openai,
+    ...(version.parallelReads && model.startsWith("openai/")
+      ? { parallelToolCalls: true }
+      : {}),
+  };
+  const reasoning = {
+    ...summary,
+    ...(Object.keys(openaiOptions).length > 0 ? { openai: openaiOptions } : {}),
+  };
   payload.providerOptions = {
-    // The runner may only ask for a reasoning summary; routing, region and
-    // retention stay Core's.
+    // The runner may only ask for a reasoning summary and a well-formed
+    // prompt cache key; routing, region, retention and effort stay Core's.
     ...reasoning,
-    // No promptCacheKey or Gateway caching: "auto". Tried on the Personal
-    // CRM run, the cache share fell from 43% to 26% and a step cost 3x.
-    gateway,
+    // No Gateway caching: "auto". A promptCacheKey only comes from a version
+    // whose system prompt and tools stay the same across turns: tried while
+    // the packet sat in the system prompt (the Personal CRM run), a key
+    // dropped the cache share from 43% to 26%.
+    gateway: policy.providerOptions.gateway,
   };
 
   const log = logFor(claims);
-  await log.append(runtimeEvent("step.started", { modelId: version.model }));
+  await log.append(runtimeEvent("step.started", { modelId: model }));
   const headers = new Headers({
     authorization: `Bearer ${apiKey}`,
     "content-type": "application/json",
@@ -615,12 +755,17 @@ export async function proxySandboxModelCall(
       { cause: error },
     );
   }
-  if (!upstream.ok)
+  if (!upstream.ok) {
+    const budgetScope = gatewayBudgetScopeFromResponse(text);
+    if (budgetScope) {
+      await reportAiGatewayBudgetFailure(budgetScope, purpose, apiKey);
+    }
     return {
       status: upstream.status,
       body: text,
       contentType: upstream.headers.get("content-type") ?? "application/json",
     };
+  }
 
   const parts = gatewayStreamParts(text);
   if (!parts) throw badGateway("Unreadable model response");
@@ -628,20 +773,30 @@ export async function proxySandboxModelCall(
   // partial tool calls must not reach the runner.
   const finish = parts.findLast((part) => part.type === "finish");
   if (!finish) throw badGateway("Model stream ended without finishing");
+  const toolCallCount = gatewayAgentToolCallCount(parts);
   const ranSearch =
     gatewayRanTool(parts, "web_search") ||
     gatewayRanTool(parts, "perplexity_search");
+  const searchOnlyStep = ranSearch && toolCallCount === 0;
   await log.append(
     runtimeEvent("step.completed", {
       // A search runs in its own model call; its spend shows as search.
-      modelId: ranSearch ? "web_search" : version.model,
+      modelId: searchOnlyStep ? "web_search" : model,
+      ...(searchOnlyStep ? {} : { toolCallCount }),
       inference: sokoBotInferenceEvidence(finish.providerMetadata),
       usage: gatewayCallUsage(finish),
     }),
   );
+  await recordModelCall({
+    turnId: claims.turnId,
+    role: searchOnlyStep ? "search" : "agent",
+    requestedModel: model,
+    providerMetadata: finish.providerMetadata,
+    usage: gatewayCallUsage(finish),
+  });
   try {
     assertSokoBotInferenceRegion(finish.providerMetadata, {
-      model: version.model,
+      model,
       role: "agent",
     });
   } catch (error) {
@@ -658,36 +813,56 @@ export async function proxySandboxModelCall(
  * first stops any VM still holding the bot's workspace, so the order here
  * cannot race it.
  */
-async function settleAndStop(log: RuntimeEventLog): Promise<void> {
-  await closeTurn(log, log.turnId);
+async function settleAndStop(
+  log: RuntimeEventLog,
+  launchLeaseToken: string | undefined,
+): Promise<void> {
+  await closeTurn(log, launchLeaseToken);
   await stopTurnSandbox(log.turnId);
+}
+
+/**
+ * One model step's reasoning summary, kept on the turn as it arrives so the
+ * chat shows it while the bot works. It is the provider's own summary, never
+ * raw chain of thought; the event projection redacts and bounds it before it
+ * is stored.
+ */
+export async function recordSandboxReasoning(
+  claims: TurnTokenClaims,
+  text: string,
+): Promise<void> {
+  await authorizeTurn(claims);
+  const summary = text.trim();
+  if (!summary) return;
+  await logFor(claims).append(
+    runtimeEvent("reasoning.completed", { text: summary }),
+  );
 }
 
 /** The loop finished: build the owner's answer and settle. */
 export async function completeSandboxTurn(
   claims: TurnTokenClaims,
-  input: { text: string; finishReason: string; reasoning?: string },
+  input: { text: string; finishReason: string },
 ): Promise<void> {
   const authorized = await authorizeTurn(claims);
   const log = logFor(claims);
   try {
-    // The provider's own summary, never raw chain of thought. The event
-    // projection redacts and bounds it before it is stored.
-    const reasoning = input.reasoning?.trim();
-    if (reasoning) {
-      await log.append(
-        runtimeEvent("reasoning.completed", { text: reasoning }),
-      );
-    }
     await finishTurn({
+      scope: authorized.scope,
       log,
       turnId: claims.turnId,
       text: input.text,
       finishReason: input.finishReason,
-      // Same rule the prompt was built with, so the answer is parsed the way
-      // the model was told to write it.
-      requiresActionProof: authorized.grant.capabilities.some((capability) =>
-        ACTION_CAPABILITIES.has(capability),
+      // Same tools and rule the prompt was built with, so the answer is
+      // parsed the way the model was told to write it.
+      requiresActionProof: turnRequiresActionProof(
+        offeredCapabilities(
+          await resolveRunnableSokoBotVersion(
+            authorized.turn.versionId ?? null,
+          ),
+          authorized,
+          { sandbox: true },
+        ),
       ),
     });
   } catch (error) {
@@ -696,17 +871,83 @@ export async function completeSandboxTurn(
       message: error instanceof Error ? error.message : "Could not finish",
     });
   }
-  await settleAndStop(log);
+  await settleAndStop(log, claims.reconciliationLeaseToken);
 }
 
-/** The loop failed inside the sandbox. */
+/**
+ * The loop failed inside the sandbox. A runner's `diagnostic` reaches Core's
+ * drain once per turn: the report that claims the live turn's
+ * `runnerDiagnosticAt` logs it, before the sandbox is stopped.
+ */
 export async function failSandboxTurn(
   claims: TurnTokenClaims,
   error: { code: string; message: string },
+  diagnostic?: RunnerDiagnostic,
 ): Promise<void> {
   // A turn that was cancelled or expired meanwhile is settled elsewhere.
   await authorizeTurn(claims);
   const log = logFor(claims);
-  await failTurn(log, error);
-  await settleAndStop(log);
+  const started = await prisma.sokoBotRuntimeEvent.findFirst({
+    where: { turnId: claims.turnId, type: "turn.started" },
+    select: { id: true },
+  });
+  // The drain skips everything before a turn's start, so a runner that died
+  // before starting has to be announced or its failure settles nothing.
+  if (!started) {
+    const turn = await prisma.sokoBotTurn.findUniqueOrThrow({
+      where: { id: claims.turnId },
+      select: { userMessage: true },
+    });
+    await announceTurn(log, turn.userMessage).catch(() => undefined);
+  }
+  // A runner that died after its answer reached Core changes nothing: the
+  // outcome already recorded stands, and only its settling is finished here.
+  const failure = runtimeEvent("turn.failed", { ...error });
+  // Not turn.cancelled: deadline cleanup appends it too, without the owner
+  // asking, and an expired turn keeps its failure. An owner's cancellation
+  // always commits the row first, so the row below decides it.
+  const outcomes = ["turn.completed", "turn.failed"];
+  // Authorization passed before the lock, so a cancellation can commit in
+  // between. Writing the row waits for a cancellation in flight; one that
+  // committed first leaves the turn to settle CANCELLED.
+  const live = async (tx: Prisma.TransactionClient) => {
+    const { count } = await tx.sokoBotTurn.updateMany({
+      where: {
+        id: claims.turnId,
+        status: { in: ["STARTING", "RUNNING"] },
+        cancellationRequestedAt: null,
+      },
+      data: { updatedAt: new Date() },
+    });
+    return count === 1;
+  };
+  // The diagnostic's claim commits with the failure, so the report that
+  // failed the turn owns it before anyone can settle the turn. The claim is
+  // on the turn's row, which outlives the session's events, and holds only
+  // while the turn is live and not being cancelled.
+  let claimed = false;
+  const liveAndClaim = async (tx: Prisma.TransactionClient) => {
+    if (!(await live(tx))) return false;
+    const { count } = await tx.sokoBotTurn.updateMany({
+      where: { id: claims.turnId, runnerDiagnosticAt: null },
+      data: { runnerDiagnosticAt: new Date() },
+    });
+    claimed = count === 1;
+    return true;
+  };
+  const failed = await log
+    .appendUnless(failure, outcomes, diagnostic ? liveAndClaim : live)
+    .catch(() => {
+      // A claim that broke the write must not keep the turn from failing.
+      claimed = false;
+      return diagnostic
+        ? log.appendUnless(failure, outcomes, live).catch(() => false)
+        : false;
+    });
+  if (failed && claimed && diagnostic)
+    logRunnerDiagnostic(
+      { turnId: claims.turnId, sessionId: claims.sessionId },
+      diagnostic,
+    );
+  await settleAndStop(log, claims.reconciliationLeaseToken);
 }

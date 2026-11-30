@@ -4,10 +4,10 @@ import type { InputSchemaSchemaType } from "@sokosumi/masumi/schemas";
 import { InputType } from "@sokosumi/masumi/types";
 import { HTTPException } from "hono/http-exception";
 import { err, ok } from "neverthrow";
-import { beforeEach, describe, expect, it, vi } from "vitest";
-
+import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { requireAssignedOrganizationSeat } from "@/helpers/organization-assigned-seat";
-
+import { createNetworkScope } from "@/lib/db/network-scope";
+import { coreLogEvents, expectCoreLogWhys } from "@/test/core-log";
 import { createAgentJobForUser } from "./job";
 
 const {
@@ -16,6 +16,7 @@ const {
   createAgentClientMock,
   createPurchaseMock,
   creditBucketPrepareConsumptionMock,
+  creditBucketRecordSpendMock,
   generateJobNameMock,
   getAgentCostMock,
   getCardanoV2ReadySourcesMock,
@@ -32,6 +33,7 @@ const {
   createAgentClientMock: vi.fn(),
   createPurchaseMock: vi.fn(),
   creditBucketPrepareConsumptionMock: vi.fn(),
+  creditBucketRecordSpendMock: vi.fn(),
   generateJobNameMock: vi.fn(),
   getAgentCostMock: vi.fn(),
   getCardanoV2ReadySourcesMock: vi.fn(),
@@ -54,11 +56,17 @@ vi.mock("@/helpers/agent-cost", async (importOriginal) => ({
   getAgentCost: getAgentCostMock,
 }));
 
-vi.mock("@/helpers/agent", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@/helpers/agent")>()),
+vi.mock("@/lib/agent-catalog/availability", async (importOriginal) => ({
+  ...(await importOriginal<
+    typeof import("@/lib/agent-catalog/availability")
+  >()),
   buildAvailableAgentWhereClause: () => ({}),
   getCreditCostsOrThrow: getCreditCostsOrThrowMock,
   getCardanoV2ReadySources: getCardanoV2ReadySourcesMock,
+}));
+
+vi.mock("@/helpers/agent", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/helpers/agent")>()),
   toMasumiAgent: (agent: {
     id: string;
     name: string;
@@ -106,14 +114,16 @@ vi.mock("@/clients/openrouter.client", () => ({
   },
 }));
 
-vi.mock("@/clients/masumi-payment.client", () => ({
-  paymentClient: () => ({
-    createPurchase: createPurchaseMock,
+vi.mock("@/clients/masumi", () => ({
+  masumiClients: () => ({
+    payment: {
+      createPurchase: createPurchaseMock,
+    },
   }),
 }));
 
-vi.mock("@/lib/db/prisma", () => ({
-  default: {
+vi.mock("@/lib/db/prisma", () => {
+  const client = {
     agent: {
       findFirst: agentFindFirstMock,
     },
@@ -121,8 +131,10 @@ vi.mock("@/lib/db/prisma", () => ({
       findFirst: projectFindFirstMock,
     },
     $transaction: prismaTransactionMock,
-  },
-}));
+  };
+  // The hire's lookup reads Mainnet's catalog through its scope.
+  return { default: client, networkPrisma: () => client };
+});
 
 vi.mock("@/helpers/organization-assigned-seat", () => ({
   requireAssignedOrganizationSeat: vi.fn().mockResolvedValue(undefined),
@@ -130,11 +142,12 @@ vi.mock("@/helpers/organization-assigned-seat", () => ({
 
 vi.mock("@sokosumi/database/repositories", () => ({
   creditBucketRepository: {
-    getBalance: getBalanceMock,
+    getNetworkBalance: getBalanceMock,
     prepareConsumption: creditBucketPrepareConsumptionMock,
+    recordSpend: creditBucketRecordSpendMock,
   },
   jobPurchaseRepository: {
-    createJobPurchase: vi.fn(),
+    createJobPurchase: vi.fn().mockResolvedValue({ id: "purchase_1" }),
   },
 }));
 
@@ -239,6 +252,7 @@ function createInput(overrides: Record<string, unknown> = {}) {
   } satisfies InputSchemaSchemaType;
 
   return {
+    scope: createNetworkScope("mainnet"),
     owner: {
       ownerId: "user_1",
       organizationId: "org_1",
@@ -273,11 +287,25 @@ describe("createAgentJobForUser schedule/max-cents behavior", () => {
     ]);
     calculateCentsFromMasumiAmountStringsMock.mockReturnValue(BigInt(2));
     creditBucketPrepareConsumptionMock.mockResolvedValue([]);
+    creditBucketRecordSpendMock.mockResolvedValue("debit_1");
     // A PurchaseFailure shape, not a bare string: registerJobPurchase retries
     // an `ambiguous` verdict, and these tests assert the payload the node
     // receives rather than the retry policy, which has its own tests.
+    // The node accepts the purchase now: a refusal here made every hiring
+    // test take the registration-failure path. Refusals are tested in
+    // `job-purchase-registration.test.ts`.
     createPurchaseMock.mockResolvedValue(
-      err({ kind: "permanent", message: "payment unavailable" }),
+      ok({
+        id: "node-purchase",
+        onChainState: null,
+        resultHash: null,
+        NextAction: {
+          requestedAction: "None",
+          errorType: null,
+          errorNote: null,
+        },
+        CurrentTransaction: null,
+      }),
     );
     agentFindFirstMock.mockResolvedValue(createAgentRecord());
     projectFindFirstMock.mockResolvedValue({ id: "project_1" });
@@ -366,10 +394,13 @@ describe("createAgentJobForUser schedule/max-cents behavior", () => {
     await createAgentJobForUser(createInput());
 
     expect(notifyLowBalanceAfterChargeMock).toHaveBeenCalledTimes(1);
-    expect(notifyLowBalanceAfterChargeMock).toHaveBeenCalledWith({
-      userId: "user_1",
-      organizationId: "org_1",
-    });
+    expect(notifyLowBalanceAfterChargeMock).toHaveBeenCalledWith(
+      {
+        userId: "user_1",
+        organizationId: "org_1",
+      },
+      expect.objectContaining({ network: "mainnet" }),
+    );
     expect(txJobCreateMock).toHaveBeenCalledOnce();
     expect(notifiedInsideTransaction).toBe(false);
   });
@@ -421,7 +452,7 @@ describe("createAgentJobForUser schedule/max-cents behavior", () => {
 
       await createAgentJobForUser(
         createInput({ creator: { kind: "soko_bot", sokoBotId: "bot_1" } }),
-      ).catch(() => undefined);
+      );
 
       const { data } = txJobCreateMock.mock.calls[0]?.[0] ?? {};
       expect(data.creatorSokoBot).toEqual({ connect: { id: "bot_1" } });
@@ -443,9 +474,7 @@ describe("createAgentJobForUser schedule/max-cents behavior", () => {
         startPaidAgentJob: sellerResponding(paidV1JobResponse),
       });
 
-      await createAgentJobForUser(createInput({ creator })).catch(
-        () => undefined,
-      );
+      await createAgentJobForUser(createInput({ creator }));
 
       expect(requireAssignedOrganizationSeat).toHaveBeenCalledWith(
         "user_1",
@@ -453,19 +482,44 @@ describe("createAgentJobForUser schedule/max-cents behavior", () => {
         expect.anything(),
       );
       expect(creditBucketPrepareConsumptionMock).toHaveBeenCalledWith(
+        "mainnet",
         "user_1",
         "org_1",
         BigInt(5),
         expect.anything(),
+        { projectId: null },
+      );
+      expect(creditBucketRecordSpendMock).toHaveBeenCalledWith(
+        "mainnet",
+        {
+          userId: "user_1",
+          organizationId: "org_1",
+          cents: BigInt(5),
+          consumptions: [],
+          createdAt: expect.any(Date),
+        },
+        expect.anything(),
       );
       const { data } = txJobCreateMock.mock.calls[0]?.[0] ?? {};
-      expect(data.transaction.create.user).toEqual({
-        connect: { id: "user_1" },
-      });
-      expect(notifyLowBalanceAfterChargeMock).toHaveBeenCalledWith({
-        userId: "user_1",
-        organizationId: "org_1",
-      });
+      expect(data.transaction).toEqual({ connect: { id: "debit_1" } });
+      // The debit's time is the Job's, its first event's and its input's.
+      const debitTime =
+        creditBucketRecordSpendMock.mock.calls[0]?.[1].createdAt;
+      expect([
+        data.createdAt,
+        data.updatedAt,
+        data.events.create.createdAt,
+        data.events.create.updatedAt,
+        data.events.create.input.create.createdAt,
+        data.events.create.input.create.updatedAt,
+      ]).toEqual(Array(6).fill(debitTime));
+      expect(notifyLowBalanceAfterChargeMock).toHaveBeenCalledWith(
+        {
+          userId: "user_1",
+          organizationId: "org_1",
+        },
+        expect.objectContaining({ network: "mainnet" }),
+      );
     },
   );
 
@@ -497,21 +551,109 @@ describe("createAgentJobForUser schedule/max-cents behavior", () => {
         },
         creator: { kind: "soko_bot", sokoBotId: "bot_1" },
       }),
-    ).catch(() => undefined);
+    );
 
     const { data } = txJobCreateMock.mock.calls[0]?.[0] ?? {};
     expect(data.owner).toBeUndefined();
     expect(data.creatorSokoBot).toEqual({ connect: { id: "bot_1" } });
-    expect(data.transaction.create.user).toBeUndefined();
-    expect(data.transaction.create.organization).toEqual({
-      connect: { id: "org_1" },
-    });
+    expect(creditBucketRecordSpendMock).toHaveBeenCalledWith(
+      "mainnet",
+      {
+        userId: null,
+        organizationId: "org_1",
+        cents: BigInt(5),
+        consumptions: [],
+        createdAt: expect.any(Date),
+      },
+      expect.anything(),
+    );
+    expect(data.transaction).toEqual({ connect: { id: "debit_1" } });
     expect(requireAssignedOrganizationSeat).not.toHaveBeenCalled();
     expect(creditBucketPrepareConsumptionMock).toHaveBeenCalledWith(
+      "mainnet",
       null,
       "org_1",
       BigInt(5),
       expect.anything(),
+      { projectId: null },
+    );
+  });
+
+  it("reads and writes the debit of an empty Owner id as no Owner", async () => {
+    // Decided 2026-11-27: an empty id is not a payer. The nested debit
+    // connected only a present Owner, so its row held no user.
+    agentFindFirstMock.mockResolvedValue(createPaidV1AgentRecord());
+    getAgentCostMock.mockReturnValue({ cents: BigInt(5) });
+    createAgentClientMock.mockReturnValue({
+      startPaidAgentJob: sellerResponding(paidV1JobResponse),
+    });
+
+    await createAgentJobForUser(
+      createInput({
+        owner: {
+          ownerId: "",
+          organizationId: "org_1",
+          workspaceId: "11111111-1111-7111-8111-111111111111",
+        },
+        creator: { kind: "soko_bot", sokoBotId: "bot_1" },
+      }),
+    );
+
+    expect(creditBucketPrepareConsumptionMock).toHaveBeenCalledWith(
+      "mainnet",
+      null,
+      "org_1",
+      BigInt(5),
+      expect.anything(),
+      { projectId: null },
+    );
+    expect(creditBucketRecordSpendMock).toHaveBeenCalledWith(
+      "mainnet",
+      expect.objectContaining({ userId: null, organizationId: "org_1" }),
+      expect.anything(),
+    );
+  });
+
+  it("gates and charges a hire with the Project named for credits, even when the Job has none", async () => {
+    // Cuso hiring: his bot's Project pays, whatever the Job row holds.
+    agentFindFirstMock.mockResolvedValue(createPaidV1AgentRecord());
+    getAgentCostMock.mockReturnValue({ cents: BigInt(5) });
+    createAgentClientMock.mockReturnValue({
+      startPaidAgentJob: sellerResponding(paidV1JobResponse),
+    });
+
+    await createAgentJobForUser(
+      createInput({
+        owner: {
+          ownerId: null,
+          organizationId: "org_1",
+          workspaceId: "11111111-1111-7111-8111-111111111111",
+        },
+        creator: { kind: "soko_bot", sokoBotId: "bot_1" },
+        creditProjectId: "project_cuso",
+      }),
+    );
+
+    const scope = { projectId: "project_cuso" };
+    expect(txJobCreateMock.mock.calls[0]?.[0].data.project).toBeUndefined();
+    // Preflight and the re-check inside the creation transaction.
+    expect(getBalanceMock).toHaveBeenCalledTimes(2);
+    for (const call of getBalanceMock.mock.calls) {
+      expect(call).toEqual([
+        "mainnet",
+        null,
+        "org_1",
+        expect.anything(),
+        scope,
+      ]);
+    }
+    expect(creditBucketPrepareConsumptionMock).toHaveBeenCalledWith(
+      "mainnet",
+      null,
+      "org_1",
+      BigInt(5),
+      expect.anything(),
+      scope,
     );
   });
 
@@ -635,6 +777,78 @@ describe("createAgentJobForUser schedule/max-cents behavior", () => {
     });
   });
 
+  describe("which Project a paid Job charges with", () => {
+    const PROJECT_ID = "aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa";
+
+    beforeEach(() => {
+      agentFindFirstMock.mockResolvedValue(createPaidV1AgentRecord());
+      getAgentCostMock.mockReturnValue({ cents: BigInt(5) });
+      createAgentClientMock.mockReturnValue({
+        startPaidAgentJob: sellerResponding(paidV1JobResponse),
+      });
+    });
+
+    function expectCreditProject(projectId: string | null) {
+      // Preflight, then the re-check inside the creation transaction.
+      expect(getBalanceMock).toHaveBeenCalledTimes(2);
+      for (const call of getBalanceMock.mock.calls) {
+        expect(call).toEqual([
+          "mainnet",
+          "user_1",
+          "org_1",
+          expect.anything(),
+          { projectId },
+        ]);
+      }
+      expect(creditBucketPrepareConsumptionMock).toHaveBeenCalledWith(
+        "mainnet",
+        "user_1",
+        "org_1",
+        BigInt(5),
+        expect.anything(),
+        { projectId },
+      );
+    }
+
+    it("checks and charges with the Job's Project", async () => {
+      await createAgentJobForUser(
+        createInput({
+          agentInput: { ...createInput().agentInput, projectId: PROJECT_ID },
+        }),
+      );
+
+      expectCreditProject(PROJECT_ID);
+    });
+
+    it("checks and charges with an explicit credit Project over the Job's", async () => {
+      await createAgentJobForUser(
+        createInput({
+          agentInput: { ...createInput().agentInput, projectId: PROJECT_ID },
+          creditProjectId: "bbbbbbbb-bbbb-4bbb-bbbb-bbbbbbbbbbbb",
+        }),
+      );
+
+      expectCreditProject("bbbbbbbb-bbbb-4bbb-bbbb-bbbbbbbbbbbb");
+    });
+
+    it("sees only the pool when the credit Project is explicitly none", async () => {
+      await createAgentJobForUser(
+        createInput({
+          agentInput: { ...createInput().agentInput, projectId: PROJECT_ID },
+          creditProjectId: null,
+        }),
+      );
+
+      expectCreditProject(null);
+    });
+
+    it("sees only the pool for a Job with no Project", async () => {
+      await createAgentJobForUser(createInput());
+
+      expectCreditProject(null);
+    });
+  });
+
   it("throws not found when projectId does not belong to the workspace", async () => {
     projectFindFirstMock.mockResolvedValue(null);
 
@@ -692,7 +906,7 @@ describe("createAgentJobForUser schedule/max-cents behavior", () => {
           paymentSources: {
             where: {
               chain: "Cardano",
-              network: "Preprod",
+              network: "Mainnet",
               paymentSourceType: "Web3CardanoV2",
             },
             include: {
@@ -730,10 +944,12 @@ describe("createAgentJobForUser schedule/max-cents behavior", () => {
       [{ unit: "lovelace" }],
     );
     expect(creditBucketPrepareConsumptionMock).toHaveBeenCalledWith(
+      "mainnet",
       "user_1",
       "org_1",
       BigInt(2),
       expect.any(Object),
+      { projectId: null },
     );
   });
 
@@ -805,6 +1021,20 @@ describe("createAgentJobForUser schedule/max-cents behavior", () => {
   });
 
   it("hires a legacy agent that returns V2-shaped payment fields", async () => {
+    const warnings = expectCoreLogWhys(
+      "warn",
+      "A legacy agent's seller returned V2 payment fields",
+      [
+        "The seller of a V1 agent echoed V2 payment fields, as an upgraded seller SDK does",
+      ],
+    );
+    onTestFinished(() => {
+      expect(warnings[0]?.event).toMatchObject({
+        agentId: "agent_1",
+        paymentSourceType: "Web3CardanoV2",
+        supportedPaymentSourceIndex: 0,
+      });
+    });
     // A V1 seller upgrading its SDK may echo V2 fields. main ignored them;
     // rejecting would break those agents mid-rollout, and only after
     // start_job already created a job on the seller side.
@@ -922,10 +1152,12 @@ describe("createAgentJobForUser schedule/max-cents behavior", () => {
 
     expect(startPaidAgentJobMock).toHaveBeenCalled();
     expect(creditBucketPrepareConsumptionMock).toHaveBeenCalledWith(
+      "mainnet",
       "user_1",
       "org_1",
       BigInt(100),
       expect.any(Object),
+      { projectId: null },
     );
   });
 
@@ -992,9 +1224,11 @@ describe("createAgentJobForUser schedule/max-cents behavior", () => {
   });
 
   it("reports an orphaned seller job when the seller echoes another agent", async () => {
-    const consoleErrorSpy = vi
-      .spyOn(console, "error")
-      .mockImplementation(() => {});
+    const errors = expectCoreLogWhys(
+      "error",
+      "A seller started a job that Sokosumi will not track",
+      ["The seller returned a different agent identifier"],
+    );
     agentFindFirstMock.mockResolvedValue(createPaidV2AgentRecord());
     createAgentClientMock.mockReturnValue({
       startPaidAgentJob: sellerResponding({
@@ -1007,28 +1241,24 @@ describe("createAgentJobForUser schedule/max-cents behavior", () => {
       "Paid agent job returned a different agent identifier",
     );
 
-    expect(consoleErrorSpy).toHaveBeenCalledWith(
-      expect.stringContaining(
-        "Seller-side job orphaned after start_job: seller returned a different agent identifier",
-      ),
-      expect.objectContaining({
-        agentId: "agent_1",
-        expectedAgentIdentifier: "agent-chain",
-        receivedAgentIdentifier: "different-agent-chain",
-      }),
-    );
+    expect(errors[0]?.event).toMatchObject({
+      agentId: "agent_1",
+      expectedAgentIdentifier: "agent-chain",
+      receivedAgentIdentifier: "different-agent-chain",
+    });
     expect(sentryCaptureExceptionMock).toHaveBeenCalledTimes(1);
     expect(sentryCaptureExceptionMock.mock.calls[0]?.[0]).toMatchObject({
       message: expect.stringContaining("Seller-side job orphaned"),
     });
     expect(txJobCreateMock).not.toHaveBeenCalled();
-    consoleErrorSpy.mockRestore();
   });
 
   it("reports an orphaned seller job when the seller echoes a different purchaser identifier", async () => {
-    const consoleErrorSpy = vi
-      .spyOn(console, "error")
-      .mockImplementation(() => {});
+    const errors = expectCoreLogWhys(
+      "error",
+      "A seller started a job that Sokosumi will not track",
+      ["The seller returned a different purchaser identifier"],
+    );
     agentFindFirstMock.mockResolvedValue(createPaidV2AgentRecord());
     createAgentClientMock.mockReturnValue({
       // Ignores the nonce we sent and returns its own.
@@ -1043,26 +1273,27 @@ describe("createAgentJobForUser schedule/max-cents behavior", () => {
       "Paid agent job returned a different purchaser identifier",
     );
 
-    expect(consoleErrorSpy).toHaveBeenCalledWith(
-      expect.stringContaining(
-        "Seller-side job orphaned after start_job: seller returned a different purchaser identifier",
-      ),
-      expect.objectContaining({
-        agentId: "agent_1",
-        agentJobId: "agent_job_1",
-        receivedIdentifierFromPurchaser: "not-ours",
-      }),
-    );
+    expect(errors[0]?.event).toMatchObject({
+      agentId: "agent_1",
+      agentJobId: "agent_job_1",
+      receivedIdentifierFromPurchaser: "not-ours",
+    });
     expect(sentryCaptureExceptionMock).toHaveBeenCalledTimes(1);
     expect(sentryCaptureExceptionMock.mock.calls[0]?.[0]).toMatchObject({
       message: expect.stringContaining("Seller-side job orphaned"),
     });
     expect(txJobCreateMock).not.toHaveBeenCalled();
     expect(createPurchaseMock).not.toHaveBeenCalled();
-    consoleErrorSpy.mockRestore();
   });
 
   it("reports a stranded seller job when start_job answers 2xx with an off-contract body", async () => {
+    expectCoreLogWhys(
+      "error",
+      "A seller started a job that Sokosumi will not track",
+      [
+        "The seller accepted start_job but returned a response that does not match the MIP-003 contract",
+      ],
+    );
     agentFindFirstMock.mockResolvedValue(createPaidV2AgentRecord());
     createAgentClientMock.mockReturnValue({
       // The seller accepted the job and is working on it, but omitted the
@@ -1089,6 +1320,18 @@ describe("createAgentJobForUser schedule/max-cents behavior", () => {
   });
 
   it("stays silent when start_job transport fails after dispatch", async () => {
+    const warnings = expectCoreLogWhys(
+      "warn",
+      "A seller's start_job call failed",
+      ["The seller's start_job call timed out or failed after it was sent"],
+    );
+    onTestFinished(() => {
+      expect(warnings[0]?.event).toMatchObject({
+        startJob: { kind: "ambiguous" },
+      });
+      // The seller's text can echo the job's input.
+      expect(JSON.stringify(coreLogEvents())).not.toContain("connection reset");
+    });
     // A timeout or 5xx after dispatch is indistinguishable from ordinary
     // seller flakiness and is the most common way a hire fails. No credits
     // have been charged at this point, so the user simply sees a failed hire.
@@ -1112,6 +1355,13 @@ describe("createAgentJobForUser schedule/max-cents behavior", () => {
   });
 
   it("pages when the seller accepted the job but returned an unusable body", async () => {
+    expectCoreLogWhys(
+      "error",
+      "A seller started a job that Sokosumi will not track",
+      [
+        "The seller accepted start_job but returned a response that does not match the MIP-003 contract",
+      ],
+    );
     // 2xx means the seller took the job and started work. We cannot record
     // it and MIP-003 has no cancel, so this one is a definite strand.
     agentFindFirstMock.mockResolvedValue(createPaidV2AgentRecord());
@@ -1136,6 +1386,9 @@ describe("createAgentJobForUser schedule/max-cents behavior", () => {
   });
 
   it("stays silent when the seller never accepted the job", async () => {
+    expectCoreLogWhys("warn", "A seller's start_job call failed", [
+      "The seller could not be reached or refused the job",
+    ]);
     agentFindFirstMock.mockResolvedValue(createPaidV2AgentRecord());
     createAgentClientMock.mockReturnValue({
       // Explicit non-2xx: nothing was accepted, so an ordinary failed hire
@@ -1215,6 +1468,11 @@ describe("createAgentJobForUser schedule/max-cents behavior", () => {
   });
 
   it("reports an orphaned seller job when the response selects an unknown payment source", async () => {
+    expectCoreLogWhys(
+      "error",
+      "A seller started a job that Sokosumi will not track",
+      ["The seller returned an unexpected payment source"],
+    );
     agentFindFirstMock.mockResolvedValue(createPaidV2AgentRecord());
     createAgentClientMock.mockReturnValue({
       startPaidAgentJob: sellerResponding({
@@ -1269,6 +1527,11 @@ describe("createAgentJobForUser schedule/max-cents behavior", () => {
   });
 
   it("still requires the index when a V2 agent has several sources", async () => {
+    expectCoreLogWhys(
+      "error",
+      "A seller started a job that Sokosumi will not track",
+      ["The seller returned an unexpected payment source"],
+    );
     // Two registered sources: only the seller knows which it will settle
     // through, and guessing would bill from the wrong price.
     agentFindFirstMock.mockResolvedValue(createPaidV2AgentRecord());
@@ -1316,6 +1579,11 @@ describe("createAgentJobForUser schedule/max-cents behavior", () => {
   });
 
   it("reports an orphaned seller job when the seller selects a non-ready source", async () => {
+    expectCoreLogWhys(
+      "error",
+      "A seller started a job that Sokosumi will not track",
+      ["The seller selected a payment source that is not purchase-ready"],
+    );
     // One ready source, one not. Seller echoes the non-ready index after
     // start_job — refuse payment and page the orphan.
     const agent = createPaidV2AgentRecord();
@@ -1386,9 +1654,6 @@ describe("createAgentJobForUser schedule/max-cents behavior", () => {
   });
 
   it("rejects an unbillable ready source before starting seller work", async () => {
-    const consoleErrorSpy = vi
-      .spyOn(console, "error")
-      .mockImplementation(() => {});
     agentFindFirstMock.mockResolvedValue(createPaidV2AgentRecord());
     calculateCentsFromMasumiAmountStringsMock.mockImplementation(() => {
       throw new Error("Credit cost not found for unit some-token");
@@ -1401,17 +1666,12 @@ describe("createAgentJobForUser schedule/max-cents behavior", () => {
       "Paid V2 agent has a purchase-ready source with unbillable units",
     );
 
-    expect(consoleErrorSpy).not.toHaveBeenCalled();
     expect(createAgentClientMock).not.toHaveBeenCalled();
     expect(txJobCreateMock).not.toHaveBeenCalled();
     expect(createPurchaseMock).not.toHaveBeenCalled();
-    consoleErrorSpy.mockRestore();
   });
 
   it("rejects a ready source above the buyer cap before starting seller work", async () => {
-    const consoleErrorSpy = vi
-      .spyOn(console, "error")
-      .mockImplementation(() => {});
     agentFindFirstMock.mockResolvedValue(createPaidV2AgentRecord());
     // Source 2 exceeds the cap. Preflight rejects before seller work starts.
     calculateCentsFromMasumiAmountStringsMock.mockImplementation(
@@ -1435,10 +1695,8 @@ describe("createAgentJobForUser schedule/max-cents behavior", () => {
       ),
     ).rejects.toThrow("Credit cost exceeds maximum accepted credits");
 
-    expect(consoleErrorSpy).not.toHaveBeenCalled();
     expect(createAgentClientMock).not.toHaveBeenCalled();
     expect(txJobCreateMock).not.toHaveBeenCalled();
-    consoleErrorSpy.mockRestore();
   });
 
   it("omits the optional V1 price guard when metadata has more than seven units", async () => {

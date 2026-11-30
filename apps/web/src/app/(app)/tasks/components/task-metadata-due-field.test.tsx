@@ -63,7 +63,10 @@ describe("TaskMetadataDueField", () => {
     renderField(null);
 
     await user.click(screen.getByRole("button", { name: "No due date" }));
-    await user.type(screen.getByLabelText("Due date"), "2026-11-20");
+    await user.type(
+      screen.getByLabelText("Due date", { selector: "input" }),
+      "2026-11-20",
+    );
     await user.click(screen.getByRole("button", { name: "Save" }));
 
     expect(setTaskDueOnMock).toHaveBeenCalledWith({
@@ -71,7 +74,7 @@ describe("TaskMetadataDueField", () => {
       dueOn: "2026-11-20",
     });
     expect(await screen.findByText("Due Nov 20")).toBeInTheDocument();
-    expect(refreshMock).toHaveBeenCalled();
+    expect(refreshMock).not.toHaveBeenCalled();
   });
 
   it("clears a due date", async () => {

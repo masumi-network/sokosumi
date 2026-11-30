@@ -8,6 +8,7 @@ import {
   type ReactNode,
   type Ref,
   useRef,
+  useState,
 } from "react";
 
 import { chatMobileComposerSafeAreaPbClass } from "@/app/chat/components/chat-mobile-tab-registry";
@@ -15,9 +16,9 @@ import { EmojiPicker } from "@/components/chat/emoji-picker";
 import { FileChipMiniPreviewWithMetadata } from "@/components/jobs/job-details/file-chip-with-metadata";
 import { Button } from "@/components/ui/button";
 import { MENTION_ANCHOR_SCROLL_MARGIN_TOP_PX } from "@/components/ui/mention-textarea-utils";
+import { useEventListener } from "@/hooks/effects/use-event-listener";
+import { useKeyboardOpen } from "@/hooks/effects/use-keyboard-open";
 import { recordEmojiUse } from "@/hooks/use-frequently-used-emojis";
-import { useKeyboardOpen } from "@/hooks/use-keyboard-open";
-import { useMountEffect } from "@/hooks/use-mount-effect";
 import { cn } from "@/lib/utils";
 import { withEditableTextSize } from "@/lib/utils/editable-text-size";
 
@@ -104,6 +105,7 @@ interface RoomMessageComposerProps {
    */
   toolbarEnd?: ReactNode;
   sendButtonTestId?: string;
+  mobileControls?: { tools: ReactNode; picker: ReactNode; showSend: boolean };
 }
 
 /**
@@ -132,27 +134,31 @@ export function RoomMessageComposer({
   belowEditor,
   toolbarEnd,
   sendButtonTestId,
+  mobileControls,
 }: RoomMessageComposerProps) {
   const keyboardOpen = useKeyboardOpen();
   const sendBlocked = isSending || sendDisabled;
+  const safeAreaPaddingClassName =
+    withSafeAreaPadding && chatMobileComposerSafeAreaPbClass(keyboardOpen);
   return (
     <form
       ref={formRef}
       className={cn(
-        "relative shrink-0",
+        "pointer-events-none relative isolate shrink-0",
         withOuterPadding && "px-5 pt-2 md:pt-3",
-        withSafeAreaPadding && chatMobileComposerSafeAreaPbClass(keyboardOpen),
+        safeAreaPaddingClassName,
         className,
       )}
       onSubmit={onSubmit}
     >
       {typingLine}
-      {aboveCard}
-      <div className="w-full">
+      <div className="pointer-events-auto contents">{aboveCard}</div>
+      <div className="relative w-full">
         {/* scroll-margin on the shell, not the overflow:auto editor. Chromium
             uses editor scroll-margin during mouse selection and jumps long drafts. */}
+        {/* WebKit needs an explicit rounded clip for corner hit testing. */}
         <div
-          className="border-border overflow-hidden rounded-xl border bg-background"
+          className="pointer-events-auto border-border overflow-hidden rounded-xl border bg-background [clip-path:inset(0_round_calc(var(--radius)+4px))]"
           data-room-composer-mention-anchor
           style={{ scrollMarginTop: MENTION_ANCHOR_SCROLL_MARGIN_TOP_PX }}
         >
@@ -172,23 +178,67 @@ export function RoomMessageComposer({
             </div>
           ) : null}
           {aboveEditor}
-          {children}
-          {belowEditor}
-          <div className="flex items-center justify-between gap-2 px-4 pt-2 pb-3">
-            <div className="app-scrollbar text-muted-foreground flex min-w-0 flex-1 items-center gap-1.5 overflow-x-auto">
-              {toolbarStart}
+          <div
+            className={
+              mobileControls
+                ? "grid grid-cols-[auto_minmax(0,1fr)_auto_auto] items-end gap-x-1 px-2 py-1 md:contents"
+                : "contents"
+            }
+          >
+            <div
+              className={cn("hidden pb-0.5", mobileControls && "max-md:block")}
+            >
+              {mobileControls?.tools}
             </div>
-            <div className="flex shrink-0 items-center gap-2">
-              {toolbarEnd}
-              {submitControl ?? (
-                <RoomComposerSendButton
-                  sendBlocked={sendBlocked}
-                  isSending={isSending}
-                  ariaLabel={sendAriaLabel}
-                  testId={sendButtonTestId}
-                  onPrepareSubmit={onPrepareSubmit}
-                />
+            {children}
+            <div
+              className={cn("hidden pb-0.5", mobileControls && "max-md:block")}
+            >
+              {mobileControls?.picker}
+            </div>
+            {belowEditor ? (
+              <div
+                className={
+                  mobileControls
+                    ? "col-span-full row-start-2 md:contents"
+                    : "contents"
+                }
+              >
+                {belowEditor}
+              </div>
+            ) : null}
+            <div
+              className={cn(
+                "flex items-center justify-between gap-2 px-4 pt-2 pb-3",
+                mobileControls && "max-md:contents",
               )}
+            >
+              <div
+                className={cn(
+                  "app-scrollbar text-muted-foreground flex min-w-0 flex-1 items-center gap-1.5 overflow-x-auto",
+                  mobileControls && "max-md:hidden",
+                )}
+              >
+                {toolbarStart}
+              </div>
+              <div
+                className={cn(
+                  "flex shrink-0 items-center gap-2",
+                  mobileControls && "max-md:pb-0.5",
+                )}
+              >
+                {toolbarEnd}
+                {submitControl ?? (
+                  <RoomComposerSendButton
+                    sendBlocked={sendBlocked}
+                    isSending={isSending}
+                    ariaLabel={sendAriaLabel}
+                    testId={sendButtonTestId}
+                    onPrepareSubmit={onPrepareSubmit}
+                    hideMobile={mobileControls?.showSend === false}
+                  />
+                )}
+              </div>
             </div>
           </div>
         </div>
@@ -198,6 +248,7 @@ export function RoomMessageComposer({
 }
 
 interface RoomComposerSendButtonProps {
+  hideMobile: boolean;
   sendBlocked: boolean;
   isSending: boolean;
   ariaLabel: string;
@@ -211,13 +262,14 @@ interface RoomComposerSendButtonProps {
  * touchstart listener lives and dies with the button it belongs to.
  */
 function RoomComposerSendButton({
+  hideMobile,
   sendBlocked,
   isSending,
   ariaLabel,
   testId,
   onPrepareSubmit,
 }: RoomComposerSendButtonProps) {
-  const buttonRef = useRef<HTMLButtonElement>(null);
+  const [sendButton, setSendButton] = useState<HTMLButtonElement | null>(null);
   const lastPointerSubmitAtRef = useRef(Number.NEGATIVE_INFINITY);
 
   function requestComposerSubmit(form: HTMLFormElement | null) {
@@ -232,17 +284,14 @@ function RoomComposerSendButton({
   // pointerdown alone blurs and the visual viewport grows back, touchstart
   // alone keeps both). React registers `onTouchStart` passively, where
   // preventDefault is a silent no-op, so this has to be a native listener.
-  useMountEffect(() => {
-    const button = buttonRef.current;
-    if (!button) return;
-    const keepEditorFocus = (event: globalThis.TouchEvent) => {
+  useEventListener(
+    sendButton,
+    "touchstart",
+    (event) => {
       event.preventDefault();
-    };
-    button.addEventListener("touchstart", keepEditorFocus, { passive: false });
-    return () => {
-      button.removeEventListener("touchstart", keepEditorFocus);
-    };
-  });
+    },
+    { passive: false },
+  );
 
   function handleSendPointerDown(event: PointerEvent<HTMLButtonElement>) {
     // Covers pointer/mouse; touchstart above is what holds focus on iOS.
@@ -270,11 +319,17 @@ function RoomComposerSendButton({
 
   return (
     <Button
-      ref={buttonRef}
+      ref={setSendButton}
       type="button"
       variant="primary"
       size="icon"
-      className={ROOM_COMPOSER_TOOL_BUTTON_CLASSNAME}
+      // Nothing to send: a neutral ring, not a faded Iris disc. The view's
+      // one accent stays for the moment Send can act.
+      className={cn(
+        ROOM_COMPOSER_TOOL_BUTTON_CLASSNAME,
+        hideMobile && "max-md:hidden",
+        "disabled:border-input disabled:text-disabled-foreground disabled:bg-transparent disabled:opacity-100",
+      )}
       disabled={sendBlocked}
       loading={isSending}
       aria-label={ariaLabel}

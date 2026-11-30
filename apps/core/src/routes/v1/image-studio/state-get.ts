@@ -1,12 +1,13 @@
 import { createRoute } from "@hono/zod-openapi";
 import { jsonErrorResponse, jsonSuccessResponse } from "@/helpers/openapi";
 import { ok } from "@/helpers/response";
+import { createNetworkScope } from "@/lib/db/network-scope";
 import {
   type OpenAPIHonoWithAuth,
   withOrganizationSlugHeaderParameter,
 } from "@/lib/hono";
 import { requireWorkspaceAccess } from "@/lib/image-studio/access";
-import { requireInteractiveUserAuthContext } from "@/middleware/auth";
+import { requireUserAuthContext } from "@/middleware/auth";
 import { requireWorkspaceContext } from "@/middleware/workspace";
 import {
   assetContentPath,
@@ -41,7 +42,7 @@ const route = withOrganizationSlugHeaderParameter(
 
 export default function mount(app: Pick<OpenAPIHonoWithAuth, "openapi">): void {
   app.openapi(route, async (c) => {
-    const userContext = requireInteractiveUserAuthContext(c.var.authContext);
+    const userContext = requireUserAuthContext(c.var.authContext);
     const workspaceContext = requireWorkspaceContext(c.var.workspaceContext);
     const query = c.req.valid("query");
     const scope = {
@@ -53,11 +54,16 @@ export default function mount(app: Pick<OpenAPIHonoWithAuth, "openapi">): void {
     // Ahead of the reconcile for the same reason as the project route: it makes
     // provider calls, and only a member may cause them.
     await requireWorkspaceAccess(scope);
-    await reconcileWorkspaceJobs(scope.workspaceId);
+    // Image Studio is Mainnet only: the charge does not follow the request's Network.
+    await reconcileWorkspaceJobs(
+      createNetworkScope("mainnet"),
+      scope.workspaceId,
+    );
 
     const [assetPage, jobs] = await Promise.all([
       listAssets({
         ...scope,
+        sort: query.sort,
         limit: ASSET_PAGE,
         ...(query.before && query.beforeId
           ? {
