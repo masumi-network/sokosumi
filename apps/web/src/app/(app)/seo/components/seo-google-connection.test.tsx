@@ -137,6 +137,49 @@ describe("SEO Google connection", () => {
     await screen.findByRole("button", { name: "Reconnect Google Analytics" });
   });
 
+  it("keeps the Google Analytics repair and its approval when the row reads pending", async () => {
+    const statuses: { search_console: Status; ga4: Status } = {
+      search_console: "not_connected",
+      ga4: "needs_reconnect",
+    };
+    let callback = (_: unknown) => {};
+    m.popup.mockImplementation(async (run) => ({
+      kind: "completed",
+      value: await run({
+        nonce: "n",
+        navigate: vi.fn(),
+        waitForCallback: () => new Promise((resolve) => (callback = resolve)),
+      }),
+    }));
+    m.initiate.mockImplementation(async () => {
+      statuses.ga4 = "pending";
+      return {
+        ok: true,
+        value: { connectionId: "ga", redirectUrl: "https://x" },
+      };
+    });
+    m.finalize.mockResolvedValue({ ok: false, error: null });
+    show(statuses, { inRow: true });
+    await userEvent.click(
+      await screen.findByRole("button", { name: "Reconnect Google Analytics" }),
+    );
+    await waitFor(() => expect(m.initiate).toHaveBeenCalled());
+    // A status read while the approval window is open.
+    await clients.at(-1)?.invalidateQueries();
+    expect(
+      await screen.findByRole("button", {
+        name: "Start a new Google Analytics connection",
+      }),
+    ).toBeVisible();
+    expect(screen.getByText(copy.waiting)).toBeVisible();
+    // The control stayed mounted: its approval still finishes.
+    callback({
+      kind: "callback",
+      payload: { status: "success", connectionId: "ga" },
+    });
+    await waitFor(() => expect(m.finalize).toHaveBeenCalled());
+  });
+
   it("says Google Analytics is not connected and offers it in its row once Search Console is connected", async () => {
     show({ search_console: "connected", ga4: "not_connected" });
     await screen.findByRole("button", CONNECT_ANALYTICS);
@@ -304,9 +347,11 @@ describe("SEO Google connection", () => {
     await userEvent.click(restart);
     await waitFor(() => expect(m.initiate).toHaveBeenCalledTimes(2));
     // The replaced run has ended. Its cleanup must not unlock a third approval
-    // while the second one still starts.
+    // while the second one still starts. The restart keeps its name the whole time.
     await userEvent.click(
-      screen.getByRole("button", { name: /Search Console/ }),
+      screen.getByRole("button", {
+        name: "Start a new Search Console connection",
+      }),
     );
     expect(m.initiate).toHaveBeenCalledTimes(2);
     second({

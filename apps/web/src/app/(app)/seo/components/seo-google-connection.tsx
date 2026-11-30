@@ -91,7 +91,10 @@ function GoogleConnectionStep({
       onConnected={() => onConnected?.("ga4")}
     />
   );
-  if (inRow && ga4 !== "needs_reconnect") return searchButton;
+  // A Google Analytics repair keeps its control while its approval reads pending:
+  // unmounting it would cancel the approval and hide its restart.
+  if (inRow && ga4 !== "needs_reconnect" && ga4 !== "pending")
+    return searchButton;
   // Once one source is connected, both sources are one card: one account, one check per source,
   // one menu. Only "connected" switches: a pending first approval keeps the control that runs it.
   if (!inRow && (cardNow || card))

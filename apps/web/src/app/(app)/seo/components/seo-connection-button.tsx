@@ -135,12 +135,11 @@ function SeoConnectionControl({
         {t("connections.unavailable")}
       </p>
     );
-  // Approval runs in a Google window, or waits for a retry. The button then starts over.
-  const pending = data?.status === "pending" || model.waiting;
   // A switch of the connected account that waits shows the restart below, not the account.
   // In a view that owns the account (a shared model), the restart stays for the whole run.
   const switching =
-    model.waiting || (shared !== undefined && model.busy === "connect");
+    data?.status === "connected" &&
+    (model.waiting || (shared !== undefined && model.busy === "connect"));
   if (data?.status === "connected" && !switching)
     return (
       <div className={STACK_CLASS}>
@@ -152,6 +151,19 @@ function SeoConnectionControl({
         ) : null}
       </div>
     );
+  // Approval runs in a Google window, waits for a retry, or replaces the account.
+  // The button then starts over.
+  const restart = data?.status === "pending" || model.waiting || switching;
+  // One note at a time: the window that waits says more than the saved state.
+  const note = model.waiting
+    ? "connections.waiting"
+    : data?.status === "pending"
+      ? data.canResume && data.pendingConnectionId
+        ? "connections.pending"
+        : "connections.pendingRestart"
+      : data?.status === "needs_reconnect"
+        ? "connections.needsReconnect"
+        : null;
   return (
     <div className={STACK_CLASS}>
       {data?.canResume && data.pendingConnectionId ? (
@@ -183,32 +195,21 @@ function SeoConnectionControl({
         }}
         // The short text is not unique in a list of sources: the name says which one.
         aria-label={
-          compact && !pending && data?.status !== "needs_reconnect"
+          compact && !restart && data?.status !== "needs_reconnect"
             ? t("connections.connect", { provider: name })
             : undefined
         }
       >
         <Plug />
-        {pending
+        {restart
           ? t("connections.restart", { provider: name })
           : data?.status === "needs_reconnect"
             ? t("connections.reconnect", { provider: name })
             : (connectLabel ?? t("connections.connect", { provider: name }))}
       </Button>
-      {pending ? (
+      {note ? (
         <p role="status" className="text-muted-foreground text-sm">
-          {t(
-            model.waiting
-              ? "connections.waiting"
-              : data?.canResume && data.pendingConnectionId
-                ? "connections.pending"
-                : "connections.pendingRestart",
-          )}
-        </p>
-      ) : null}
-      {data?.status === "needs_reconnect" ? (
-        <p role="status" className="text-muted-foreground text-sm">
-          {t("connections.needsReconnect", { provider: name })}
+          {t(note, { provider: name })}
         </p>
       ) : null}
       {ownError ? (
