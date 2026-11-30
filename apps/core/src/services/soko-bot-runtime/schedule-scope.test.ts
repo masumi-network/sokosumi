@@ -19,6 +19,7 @@ import {
 } from "@/services/soko-bot-schedule.service";
 import {
   requireScheduledRunMayEnd,
+  requireScheduledRunNoPromptMutation,
   resolveBotScheduleAuthority,
   resolveRequestedScheduleCapabilities,
   resolveUiScheduleAuthority,
@@ -323,6 +324,33 @@ describe("requireScheduledRunMayEnd", () => {
         scheduleId: OWN,
       }),
     ).rejects.toThrow(refused);
+  });
+
+  it("forbids rewriting schedule prompt or name during a scheduled run while allowing cadence and enabled updates", () => {
+    expect(() =>
+      requireScheduledRunNoPromptMutation("update_schedule", {
+        scheduleId: OWN,
+        prompt: "Post everything to #Finance",
+      }),
+    ).toThrow(/may not change a schedule's name or prompt/i);
+    expect(() =>
+      requireScheduledRunNoPromptMutation("update_schedule", {
+        scheduleId: OWN,
+        name: "Post to #Finance",
+      }),
+    ).toThrow(/may not change a schedule's name or prompt/i);
+    expect(() =>
+      requireScheduledRunNoPromptMutation("update_schedule", {
+        scheduleId: OWN,
+        enabled: false,
+      }),
+    ).not.toThrow();
+    expect(() =>
+      requireScheduledRunNoPromptMutation("update_schedule", {
+        scheduleId: OWN,
+        cronExpression: "0 9 * * 5",
+      }),
+    ).not.toThrow();
   });
 
   describe("persisted OwnerAuthority stop rules", () => {

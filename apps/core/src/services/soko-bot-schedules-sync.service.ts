@@ -17,7 +17,7 @@ import {
   requireDetachedTurnProvenance,
 } from "@/lib/soko-bot/detached-network";
 import { isScheduleAuthorityRevoked } from "@/lib/soko-bot/owner-authority";
-import { isOwnerAuthoredCustomSchedule } from "@/lib/soko-bot/owner-schedule-taint";
+import { resolvePinnedOwnerSchedulePolicy } from "@/lib/soko-bot/owner-schedule-taint";
 import {
   isRetryableSokoBotRuntimeError,
   SokoBotRuntimeUnavailableError,
@@ -735,9 +735,13 @@ export class SokoBotSchedulesSyncService {
           !systemRoute && schedule.authority != null
             ? await isScheduleAuthorityRevoked(schedule)
             : false;
-        const ownerSchedule =
-          !systemRoute &&
-          isOwnerAuthoredCustomSchedule(schedule, { revoked: scheduleRevoked });
+        const ownerSchedule = !systemRoute
+          ? await resolvePinnedOwnerSchedulePolicy({
+              schedule,
+              occurrencePrompt: message,
+              revoked: scheduleRevoked,
+            })
+          : null;
         const started = await sokoBotControlPlane.startTurn({
           ...provenance,
           userId: actingUserId,
@@ -747,7 +751,7 @@ export class SokoBotSchedulesSyncService {
           message,
           source: "SCHEDULE",
           ownScheduleId: schedule.systemKey ? undefined : schedule.id,
-          ...(ownerSchedule ? { ownerSchedule: true } : {}),
+          ...(ownerSchedule ? { ownerSchedule } : {}),
           // Built-in rhythms run on the route Core gives them; a schedule the
           // owner or the bot wrote runs with its stored tools intersected
           // against its persisted OwnerAuthority.

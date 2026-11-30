@@ -10,6 +10,7 @@ import {
 } from "@sokosumi/soko-bot";
 import { serializableTransaction } from "@/lib/db/transaction";
 import { commitActionReceipt } from "@/lib/soko-bot/action-receipts";
+import { resolveSocialWriteOriginSource } from "@/lib/soko-bot/owner-authority";
 import { persistedToolResult } from "@/lib/soko-bot/persisted-value";
 import { manageSokoBotReminder } from "@/services/soko-bot-proactive.service";
 import {
@@ -27,6 +28,7 @@ import { listSchedules } from "./schedule-reads";
 import {
   requireOwnScheduleScope,
   requireScheduledRunMayEnd,
+  requireScheduledRunNoPromptMutation,
   resolveBotScheduleAuthority,
   resolveRequestedScheduleCapabilities,
   runScheduleTool,
@@ -118,6 +120,14 @@ export async function dispatchSchedulesTools(
             false,
             input.capability,
           );
+          const isScheduledRun =
+            authorized.turn.source === "SCHEDULE" ||
+            (authorized.turn.source === "ADMIN_RETRY" &&
+              (await resolveSocialWriteOriginSource(authorized.turn, tx)) ===
+                "SCHEDULE");
+          if (isScheduledRun) {
+            requireScheduledRunNoPromptMutation(input.capability, input.input);
+          }
           if (authorized.turn.source === "SCHEDULE") {
             await requireScheduledRunMayEnd(
               tx,

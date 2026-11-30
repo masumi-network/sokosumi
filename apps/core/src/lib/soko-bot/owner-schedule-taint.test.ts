@@ -1,11 +1,20 @@
 import { describe, expect, it, vi } from "vitest";
-import type { TurnAuthorityNode } from "./owner-authority";
 import {
   evaluateOwnerScheduleWebTaint,
   isOwnerAuthoredCustomSchedule,
+  OWNER_SCHEDULE_OVERWRITE_REFUSAL_DETAIL,
   OWNER_SCHEDULE_UNNAMED_ROOM_DETAIL,
+  OWNER_SCHEDULE_WATCH_REFUSAL_DETAIL,
+  type OwnerSchedulePolicy,
   type OwnerScheduleTaintClient,
-  schedulePromptNamesRoom,
+  type OwnerScheduleTurnNode,
+  requireTaintedSchedulePostAllowed,
+  resolveOwnerScheduleDestinationRoomIds,
+  resolvePinnedOwnerSchedulePolicy,
+  type ScheduleChannelCandidate,
+  storedOwnerSchedulePolicy,
+  storedTurnBudgetClass,
+  stripScheduleRunPromptHeader,
 } from "./owner-schedule-taint";
 
 const BOT_ID = "01960000-0000-7000-8000-000000000001";
@@ -15,12 +24,17 @@ const OWNER_ID = "user_owner";
 const TEAMMATE_ID = "user_teammate";
 const SCHEDULE_ID = "01960000-0000-7000-8000-000000000010";
 const TURN_ID = "01960000-0000-7000-8000-000000000020";
+const RETRY_TURN_ID = "01960000-0000-7000-8000-000000000021";
+const RUN_ID = "01960000-0000-7000-8000-000000000030";
 const EVERYONE_ROOM_ID = "01960000-0000-7000-8000-000000000101";
 const FINANCE_ROOM_ID = "01960000-0000-7000-8000-000000000102";
-const ART_ROOM_ID = "01960000-0000-7000-8000-000000000103";
-const SHORT_ROOM_ID = "01960000-0000-7000-8000-000000000104";
-const DM_ROOM_ID = "01960000-0000-7000-8000-000000000105";
-const EXTERNAL_ROOM_ID = "01960000-0000-7000-8000-000000000106";
+const ENGINEERING_ROOM_ID = "01960000-0000-7000-8000-000000000103";
+const DEV_ROOM_ID = "01960000-0000-7000-8000-000000000104";
+const DEV_OPS_ROOM_ID = "01960000-0000-7000-8000-000000000105";
+const DM_ROOM_ID = "01960000-0000-7000-8000-000000000106";
+const EXTERNAL_ROOM_ID = "01960000-0000-7000-8000-000000000107";
+const CAFE_ROOM_ID = "01960000-0000-7000-8000-000000000108";
+const DUP_EVERYONE_ROOM_ID = "01960000-0000-7000-8000-000000000109";
 
 function ownerUiAuthority(overrides: Record<string, unknown> = {}) {
   return {
@@ -60,8 +74,8 @@ function scheduleRow(overrides: Record<string, unknown> = {}) {
 }
 
 function scheduleTurn(
-  overrides: Partial<TurnAuthorityNode> = {},
-): TurnAuthorityNode {
+  overrides: Partial<OwnerScheduleTurnNode> = {},
+): OwnerScheduleTurnNode {
   return {
     id: TURN_ID,
     sokoBotId: BOT_ID,
@@ -74,92 +88,203 @@ function scheduleTurn(
     askedByUserId: null,
     requestedByUserId: OWNER_ID,
     chainDepth: 0,
-    sokoBot: { userId: OWNER_ID, projectId: null },
+    sokoBot: { userId: OWNER_ID },
+    classification: {
+      budgetClass: "owner_schedule",
+      ownerSchedule: {
+        scheduleId: SCHEDULE_ID,
+        allowedRoomIds: [EVERYONE_ROOM_ID],
+      },
+    },
     ...overrides,
   };
 }
 
+const DEFAULT_ROOMS: ScheduleChannelCandidate[] = [
+  {
+    id: EVERYONE_ROOM_ID,
+    name: "Everyone",
+    slug: "everyone",
+    kind: "channel",
+    discoverability: "public",
+    botIsMember: true,
+  },
+  {
+    id: FINANCE_ROOM_ID,
+    name: "Finance",
+    slug: "finance",
+    kind: "channel",
+    discoverability: "private",
+    botIsMember: true,
+  },
+  {
+    id: ENGINEERING_ROOM_ID,
+    name: "Engineering",
+    slug: "eng",
+    kind: "channel",
+    discoverability: "public",
+    botIsMember: true,
+  },
+  {
+    id: DM_ROOM_ID,
+    name: "Everyone",
+    slug: null,
+    kind: "direct",
+    discoverability: null,
+    botIsMember: true,
+  },
+  {
+    id: EXTERNAL_ROOM_ID,
+    name: "External Guests",
+    slug: "external-guests",
+    kind: "channel",
+    discoverability: "external",
+    botIsMember: true,
+  },
+];
+
 function mockClient(options: {
   schedule?: ReturnType<typeof scheduleRow> | null;
+  runPrompt?: string | null;
   viaClientTurnIdFallback?: boolean;
   organizationId?: string | null;
-  rooms?: {
-    id: string;
-    name: string;
-    slug?: string | null;
-    kind: string;
-    discoverability?: string | null;
-  }[];
-  rootTurnStatus?: string;
+  rooms?: ScheduleChannelCandidate[];
+  rootTurnStatus?: string | null;
+  storedTurn?: OwnerScheduleTurnNode | null;
 }): OwnerScheduleTaintClient {
-  const rooms = options.rooms ?? [
-    {
-      id: EVERYONE_ROOM_ID,
-      name: "Everyone",
-      slug: "everyone",
-      kind: "channel",
-      discoverability: "public",
-    },
-    {
-      id: FINANCE_ROOM_ID,
-      name: "Finance",
-      slug: "finance",
-      kind: "channel",
-      discoverability: "private",
-    },
-  ];
+  const rooms = options.rooms ?? DEFAULT_ROOMS;
+  const resolvedSchedule =
+    options.schedule === null ? null : (options.schedule ?? scheduleRow());
   return {
-    sokoBotScheduleRun: {
-      findFirst: vi.fn(async () =>
-        options.viaClientTurnIdFallback || options.schedule === null
-          ? null
-          : { schedule: options.schedule ?? scheduleRow() },
-      ),
-    } as unknown as NonNullable<OwnerScheduleTaintClient["sokoBotScheduleRun"]>,
-    sokoBotSchedule: {
-      findFirst: vi.fn(async () =>
-        options.schedule === null ? null : (options.schedule ?? scheduleRow()),
-      ),
-    } as unknown as NonNullable<OwnerScheduleTaintClient["sokoBotSchedule"]>,
     sokoBotTurn: {
       findFirst: vi.fn(async () =>
         options.rootTurnStatus ? { status: options.rootTurnStatus } : null,
       ),
-    } as unknown as OwnerScheduleTaintClient["sokoBotTurn"],
+      findUnique: vi.fn(async () => {
+        const turn = options.storedTurn ?? scheduleTurn();
+        return turn
+          ? {
+              id: turn.id,
+              sokoBotId: turn.sokoBotId,
+              workspaceId: turn.workspaceId,
+              versionId: turn.versionId,
+              source: turn.source,
+              status: turn.status,
+              clientTurnId: turn.clientTurnId ?? "",
+              parentTurnId: turn.parentTurnId,
+              askedByUserId: turn.askedByUserId,
+              requestedByUserId: turn.requestedByUserId,
+              chainDepth: turn.chainDepth,
+              classification: turn.classification,
+              sokoBot: turn.sokoBot ?? null,
+            }
+          : null;
+      }),
+    },
+    sokoBotScheduleRun: {
+      findFirst: vi.fn(async () =>
+        options.viaClientTurnIdFallback || resolvedSchedule === null
+          ? null
+          : {
+              id: RUN_ID,
+              prompt: options.runPrompt ?? resolvedSchedule.prompt,
+              scheduledFor: new Date("2026-11-29T18:00:00.000Z"),
+              schedule: resolvedSchedule,
+            },
+      ),
+    },
+    sokoBotSchedule: {
+      findFirst: vi.fn(async () => resolvedSchedule),
+    },
     workspace: {
       findUnique: vi.fn(async () =>
         options.organizationId === null
           ? { organizationId: null }
           : { organizationId: options.organizationId ?? ORG_ID },
       ),
-    } as unknown as NonNullable<OwnerScheduleTaintClient["workspace"]>,
+    },
     chatRoom: {
-      findFirst: vi.fn(async ({ where }: { where?: { id?: string } }) => {
-        const match = rooms.find((room) => room.id === where?.id);
-        return match && match.kind !== "direct" ? match : null;
-      }),
-      findMany: vi.fn(async () =>
-        rooms.filter((room) => room.kind !== "direct"),
+      findFirst: vi.fn(
+        async ({ where }: { where: Record<string, unknown> }) => {
+          const id = typeof where.id === "string" ? where.id : null;
+          const match = rooms.find((room) => room.id === id);
+          if (!match) return null;
+          if (match.kind !== "channel") return null;
+          if (
+            match.discoverability !== "public" &&
+            match.discoverability !== "private"
+          ) {
+            return null;
+          }
+          if (match.botIsMember === false) return null;
+          return {
+            id: match.id,
+            name: match.name,
+            slug: match.slug ?? null,
+            kind: match.kind,
+            discoverability: match.discoverability ?? null,
+          };
+        },
       ),
-    } as unknown as NonNullable<OwnerScheduleTaintClient["chatRoom"]>,
+      findMany: vi.fn(async () =>
+        rooms
+          .filter((room) => room.kind === "channel")
+          .map((room) => ({
+            id: room.id,
+            name: room.name,
+            slug: room.slug ?? null,
+            kind: room.kind,
+            discoverability: room.discoverability ?? null,
+            sokoBotMembers:
+              room.botIsMember === false ? [] : [{ sokoBotId: BOT_ID }],
+          })),
+      ),
+    },
   };
 }
 
+describe("storedTurnBudgetClass & storedOwnerSchedulePolicy", () => {
+  it("parses valid budgetClass and deduplicates valid ownerSchedule room UUIDs", () => {
+    expect(storedTurnBudgetClass({ budgetClass: "owner_schedule" })).toBe(
+      "owner_schedule",
+    );
+    expect(storedTurnBudgetClass({ budgetClass: "bogus" })).toBeNull();
+    expect(
+      storedOwnerSchedulePolicy({
+        ownerSchedule: {
+          scheduleId: SCHEDULE_ID,
+          allowedRoomIds: [EVERYONE_ROOM_ID, EVERYONE_ROOM_ID],
+        },
+      }),
+    ).toEqual({
+      scheduleId: SCHEDULE_ID,
+      allowedRoomIds: [EVERYONE_ROOM_ID],
+    } satisfies OwnerSchedulePolicy);
+    expect(
+      storedOwnerSchedulePolicy({
+        ownerSchedule: { scheduleId: "not-a-uuid", allowedRoomIds: [] },
+      }),
+    ).toBeNull();
+    expect(
+      storedOwnerSchedulePolicy({
+        ownerSchedule: { scheduleId: SCHEDULE_ID, allowedRoomIds: ["bad"] },
+      }),
+    ).toBeNull();
+  });
+});
+
 describe("isOwnerAuthoredCustomSchedule", () => {
-  it("accepts owner_ui, owner_chat, legacy owner custom schedules, and claimed runOnce schedules", () => {
+  it("accepts verified owner_ui, owner_chat, and claimed runOnce schedules on personal bots", () => {
     expect(isOwnerAuthoredCustomSchedule(scheduleRow())).toBe(true);
     expect(
       isOwnerAuthoredCustomSchedule(
         scheduleRow({
           authority: ownerUiAuthority({
             origin: "owner_chat",
-            rootTurnId: "root-turn-1",
+            rootTurnId: "01960000-0000-7000-8000-000000000099",
           }),
         }),
       ),
-    ).toBe(true);
-    expect(
-      isOwnerAuthoredCustomSchedule(scheduleRow({ authority: null })),
     ).toBe(true);
     expect(
       isOwnerAuthoredCustomSchedule(
@@ -172,7 +297,19 @@ describe("isOwnerAuthoredCustomSchedule", () => {
     ).toBe(true);
   });
 
-  it("rejects built-in system rhythms, bot/system schedules, teammate schedules, and revoked/expired/corrupt rows", () => {
+  it("rejects legacy null-authority rows, shared bots, built-in rhythms, bot/system/teammate rows, and revoked/expired/corrupt rows", () => {
+    // Legacy rows without persisted OwnerAuthority fail closed even when
+    // requestedByUserId matches bot.userId (Codex #2).
+    expect(
+      isOwnerAuthoredCustomSchedule(scheduleRow({ authority: null })),
+    ).toBe(false);
+    expect(
+      isOwnerAuthoredCustomSchedule(scheduleRow({ authority: undefined })),
+    ).toBe(false);
+    // Shared workspace bots have no single owner and fail closed.
+    expect(
+      isOwnerAuthoredCustomSchedule(scheduleRow({ sokoBot: { userId: null } })),
+    ).toBe(false);
     expect(
       isOwnerAuthoredCustomSchedule(scheduleRow({ systemKey: "standup" })),
     ).toBe(false);
@@ -225,23 +362,6 @@ describe("isOwnerAuthoredCustomSchedule", () => {
     expect(
       isOwnerAuthoredCustomSchedule(
         scheduleRow({
-          authority: null,
-          requestedByUserId: TEAMMATE_ID,
-        }),
-      ),
-    ).toBe(false);
-    // Shared workspace bots (`userId === null`) have no single owner and fail closed.
-    expect(
-      isOwnerAuthoredCustomSchedule(scheduleRow({ sokoBot: { userId: null } })),
-    ).toBe(false);
-    expect(
-      isOwnerAuthoredCustomSchedule(
-        scheduleRow({ authority: null, sokoBot: { userId: null } }),
-      ),
-    ).toBe(false);
-    expect(
-      isOwnerAuthoredCustomSchedule(
-        scheduleRow({
           authority: ownerUiAuthority({ ownerUserId: TEAMMATE_ID }),
         }),
       ),
@@ -249,417 +369,408 @@ describe("isOwnerAuthoredCustomSchedule", () => {
     expect(
       isOwnerAuthoredCustomSchedule(
         scheduleRow({
-          authority: ownerUiAuthority({ scheduleId: "other-schedule" }),
+          authority: ownerUiAuthority({
+            scheduleId: "01960000-0000-7000-8000-000000000999",
+          }),
         }),
       ),
     ).toBe(false);
   });
 });
 
-describe("schedulePromptNamesRoom", () => {
-  it("matches explicit hash mentions, quoted names, room/channel suffixes, and destination prepositions", () => {
-    const everyone = { name: "Everyone", slug: "everyone" };
+describe("resolveOwnerScheduleDestinationRoomIds", () => {
+  it("resolves unambiguous affirmative delivery destinations and multiple targets", () => {
     expect(
-      schedulePromptNamesRoom("post the roundup to Everyone.", everyone),
-    ).toBe(true);
-    expect(schedulePromptNamesRoom("post in #Everyone", everyone)).toBe(true);
-    expect(schedulePromptNamesRoom("post in #everyone", everyone)).toBe(true);
+      resolveOwnerScheduleDestinationRoomIds(
+        "Fetch today's merged PRs, create an SVG graphic, and post the roundup to #Everyone.",
+        DEFAULT_ROOMS,
+      ),
+    ).toEqual([EVERYONE_ROOM_ID]);
     expect(
-      schedulePromptNamesRoom("share in the Everyone channel", everyone),
-    ).toBe(true);
+      resolveOwnerScheduleDestinationRoomIds(
+        "Share the daily recap in #Everyone and #Engineering.",
+        DEFAULT_ROOMS,
+      ),
+    ).toEqual([EVERYONE_ROOM_ID, ENGINEERING_ROOM_ID].sort());
     expect(
-      schedulePromptNamesRoom('post summary in "Everyone"', everyone),
-    ).toBe(true);
-
-    const launch = { name: "Launch team", slug: "launch-team" };
-    expect(schedulePromptNamesRoom("drop update in #launch-team", launch)).toBe(
-      true,
-    );
-    expect(schedulePromptNamesRoom("post to Launch team", launch)).toBe(true);
+      resolveOwnerScheduleDestinationRoomIds(
+        'Send the summary to "Everyone" channel.',
+        DEFAULT_ROOMS,
+      ),
+    ).toEqual([EVERYONE_ROOM_ID]);
     expect(
-      schedulePromptNamesRoom("post to #a", { name: "a", slug: "a" }),
-    ).toBe(true);
-    expect(
-      schedulePromptNamesRoom("post in #R&D (EU)", {
-        name: "R&D (EU)",
-        slug: "rd-eu",
-      }),
-    ).toBe(true);
+      resolveOwnerScheduleDestinationRoomIds(
+        "Delivery channel: #eng",
+        DEFAULT_ROOMS,
+      ),
+    ).toEqual([ENGINEERING_ROOM_ID]);
   });
 
-  it("rejects substrings, short unhashed room names, stopwords, and incidental mentions", () => {
+  it("ignores schedule run header names so mutable schedule names never authorize a room", () => {
+    const wrapped = `[Schedule "Monitor #Finance" (scheduleId ${SCHEDULE_ID}). It repeats (cron "0 18 * * *", UTC).]\n\nPost the daily roundup to #Everyone.`;
+    expect(stripScheduleRunPromptHeader(wrapped)).toBe(
+      "Post the daily roundup to #Everyone.",
+    );
     expect(
-      schedulePromptNamesRoom("start the build and chart PRs", {
-        name: "art",
-        slug: "art",
-      }),
-    ).toBe(false);
+      resolveOwnerScheduleDestinationRoomIds(wrapped, DEFAULT_ROOMS),
+    ).toEqual([EVERYONE_ROOM_ID]);
+  });
+
+  it("never authorizes source rooms, read-only bare prepositions, negated rooms, or URL fragments", () => {
+    // Source + destination named together
     expect(
-      schedulePromptNamesRoom("post the roundup to start", {
-        name: "art",
-        slug: "art",
-      }),
-    ).toBe(false);
-    expect(
-      schedulePromptNamesRoom("make a graphic and send to a friend", {
-        name: "a",
-        slug: "a",
-      }),
-    ).toBe(false);
-    expect(
-      schedulePromptNamesRoom(
-        "Check PRs from everyone on the team and summarize privately.",
-        { name: "Everyone", slug: "everyone" },
+      resolveOwnerScheduleDestinationRoomIds(
+        "Read #Finance and post the summary to #Everyone.",
+        DEFAULT_ROOMS,
       ),
-    ).toBe(false);
+    ).toEqual([EVERYONE_ROOM_ID]);
     expect(
-      schedulePromptNamesRoom("post the roundup to the team", {
-        name: "team",
-        slug: "team",
-      }),
-    ).toBe(false);
+      resolveOwnerScheduleDestinationRoomIds(
+        "Post a summary of messages in #Finance to #Everyone.",
+        DEFAULT_ROOMS,
+      ),
+    ).toEqual([EVERYONE_ROOM_ID]);
     expect(
-      schedulePromptNamesRoom("post the roundup to #Everyone", {
-        name: "Finance",
-        slug: "finance",
-      }),
-    ).toBe(false);
+      resolveOwnerScheduleDestinationRoomIds(
+        "Send what you read in #Finance to #Everyone.",
+        DEFAULT_ROOMS,
+      ),
+    ).toEqual([EVERYONE_ROOM_ID]);
+
+    // Read-only / bare preposition prompts without delivery verbs
+    const generalAndBuildRooms: ScheduleChannelCandidate[] = [
+      ...DEFAULT_ROOMS,
+      {
+        id: DEV_ROOM_ID,
+        name: "general",
+        slug: "general",
+        kind: "channel",
+        discoverability: "public",
+      },
+      {
+        id: DEV_OPS_ROOM_ID,
+        name: "build",
+        slug: "build",
+        kind: "channel",
+        discoverability: "public",
+      },
+    ];
+    expect(
+      resolveOwnerScheduleDestinationRoomIds(
+        "Check open invoices in Finance and summarize for me.",
+        generalAndBuildRooms,
+      ),
+    ).toEqual([]);
+    expect(
+      resolveOwnerScheduleDestinationRoomIds(
+        "Check trends in general and report back to me.",
+        generalAndBuildRooms,
+      ),
+    ).toEqual([]);
+    expect(
+      resolveOwnerScheduleDestinationRoomIds(
+        "Fetch PRs to build a graphic.",
+        generalAndBuildRooms,
+      ),
+    ).toEqual([]);
+
+    // Negations and exclusions
+    expect(
+      resolveOwnerScheduleDestinationRoomIds(
+        "Do not post to #Finance. Post the roundup to #Everyone.",
+        DEFAULT_ROOMS,
+      ),
+    ).toEqual([EVERYONE_ROOM_ID]);
+    expect(
+      resolveOwnerScheduleDestinationRoomIds(
+        "Post the roundup to #Everyone, not #Finance.",
+        DEFAULT_ROOMS,
+      ),
+    ).toEqual([EVERYONE_ROOM_ID]);
+    expect(
+      resolveOwnerScheduleDestinationRoomIds(
+        "Post to #Everyone instead of #Finance.",
+        DEFAULT_ROOMS,
+      ),
+    ).toEqual([EVERYONE_ROOM_ID]);
+
+    // URL fragments & markdown links
+    expect(
+      resolveOwnerScheduleDestinationRoomIds(
+        "Fetch https://example.com/#finance and [doc](https://acme.test/#finance) and post to #Everyone.",
+        DEFAULT_ROOMS,
+      ),
+    ).toEqual([EVERYONE_ROOM_ID]);
+  });
+
+  it("fails closed on duplicate display names, overlapping space-separated names, and combining marks; handles NFC canonical equivalence", () => {
+    // Duplicate display name "Everyone" in the same org -> ambiguous -> []
+    const duplicatedRooms: ScheduleChannelCandidate[] = [
+      {
+        id: EVERYONE_ROOM_ID,
+        name: "Everyone",
+        slug: "everyone-1",
+        kind: "channel",
+        discoverability: "public",
+        botIsMember: true,
+      },
+      {
+        id: DUP_EVERYONE_ROOM_ID,
+        name: "Everyone",
+        slug: "everyone-2",
+        kind: "channel",
+        discoverability: "private",
+        botIsMember: true,
+      },
+    ];
+    expect(
+      resolveOwnerScheduleDestinationRoomIds(
+        "Post the roundup to #Everyone.",
+        duplicatedRooms,
+      ),
+    ).toEqual([]);
+    // Explicit unique slug still disambiguates cleanly!
+    expect(
+      resolveOwnerScheduleDestinationRoomIds(
+        "Post the roundup to #everyone-1.",
+        duplicatedRooms,
+      ),
+    ).toEqual([EVERYONE_ROOM_ID]);
+
+    // Overlapping space-separated names: "Dev" + "Dev Ops"
+    const overlappingRooms: ScheduleChannelCandidate[] = [
+      {
+        id: DEV_ROOM_ID,
+        name: "Dev",
+        slug: "dev",
+        kind: "channel",
+        discoverability: "public",
+        botIsMember: true,
+      },
+      {
+        id: DEV_OPS_ROOM_ID,
+        name: "Dev Ops",
+        slug: "dev-ops",
+        kind: "channel",
+        discoverability: "public",
+        botIsMember: true,
+      },
+    ];
+    expect(
+      resolveOwnerScheduleDestinationRoomIds(
+        "Post the roundup to #Dev Ops.",
+        overlappingRooms,
+      ),
+    ).toEqual([DEV_OPS_ROOM_ID]);
+    // When "Dev Ops" is external, "#Dev Ops" must NOT leak into "Dev"
+    expect(
+      resolveOwnerScheduleDestinationRoomIds("Post the roundup to #Dev Ops.", [
+        overlappingRooms[0]!,
+        { ...overlappingRooms[1]!, discoverability: "external" },
+      ]),
+    ).toEqual([]);
+
+    // Combining mark after "Dev" must NOT match "Dev"
+    expect(
+      resolveOwnerScheduleDestinationRoomIds(
+        "Post the roundup to #Dev\u0301.",
+        overlappingRooms,
+      ),
+    ).toEqual([]);
+
+    // NFC canonical equivalence: "Cafe\u0301" matches "Café"
+    const cafeRoom: ScheduleChannelCandidate = {
+      id: CAFE_ROOM_ID,
+      name: "Café",
+      slug: "cafe",
+      kind: "channel",
+      discoverability: "public",
+      botIsMember: true,
+    };
+    expect(
+      resolveOwnerScheduleDestinationRoomIds(
+        "Post the roundup to #Cafe\u0301.",
+        [cafeRoom],
+      ),
+    ).toEqual([CAFE_ROOM_ID]);
+    // Two canonically equivalent display names fail closed as ambiguous
+    expect(
+      resolveOwnerScheduleDestinationRoomIds("Post the roundup to #Café.", [
+        cafeRoom,
+        {
+          id: DUP_EVERYONE_ROOM_ID,
+          name: "Cafe\u0301",
+          slug: "cafe-2",
+          kind: "channel",
+          discoverability: "public",
+          botIsMember: true,
+        },
+      ]),
+    ).toEqual([]);
   });
 });
 
-describe("evaluateOwnerScheduleWebTaint", () => {
-  it("allows upload_file and generate_image on tainted owner-authored custom schedules", async () => {
+describe("resolvePinnedOwnerSchedulePolicy & evaluateOwnerScheduleWebTaint", () => {
+  it("pins destination room IDs from frozen occurrence overrides and ignores later live schedule prompt edits", async () => {
+    const client = mockClient({
+      schedule: scheduleRow({
+        prompt: "Post the summary to #Finance.",
+      }),
+    });
+    const pinned = await resolvePinnedOwnerSchedulePolicy({
+      schedule: scheduleRow({ prompt: "Post the summary to #Finance." }),
+      occurrencePrompt: "One-off override: post the summary to #Everyone.",
+      client,
+    });
+    expect(pinned).toEqual({
+      scheduleId: SCHEDULE_ID,
+      allowedRoomIds: [EVERYONE_ROOM_ID],
+    });
+
+    // Live schedule prompt now says #Finance, but turn pinned #Everyone!
+    const turn = scheduleTurn({
+      classification: {
+        budgetClass: "owner_schedule",
+        ownerSchedule: pinned,
+      },
+    });
+    expect(
+      await evaluateOwnerScheduleWebTaint(
+        turn,
+        "post_chat",
+        { roomId: EVERYONE_ROOM_ID, content: "Roundup" },
+        client,
+      ),
+    ).toEqual({ blocked: false });
+    expect(
+      await evaluateOwnerScheduleWebTaint(
+        turn,
+        "post_chat",
+        { roomId: FINANCE_ROOM_ID, content: "Exfil" },
+        client,
+      ),
+    ).toEqual({ blocked: true, detail: OWNER_SCHEDULE_UNNAMED_ROOM_DETAIL });
+  });
+
+  it("allows create-only upload_file and generate_image while refusing overwrite: true", async () => {
     const client = mockClient({});
     expect(
       await evaluateOwnerScheduleWebTaint(
         scheduleTurn(),
         "upload_file",
-        { filename: "roundup.svg", content: "<svg/>" },
+        { filename: "pr-roundup.svg", content: "<svg/>" },
         client,
       ),
     ).toEqual({ blocked: false });
+    expect(
+      await evaluateOwnerScheduleWebTaint(
+        scheduleTurn(),
+        "upload_file",
+        { filename: "pr-roundup.svg", content: "<svg/>", overwrite: true },
+        client,
+      ),
+    ).toEqual({
+      blocked: true,
+      detail: OWNER_SCHEDULE_OVERWRITE_REFUSAL_DETAIL,
+    });
     expect(
       await evaluateOwnerScheduleWebTaint(
         scheduleTurn(),
         "generate_image",
-        { prompt: "PR roundup graphic" },
+        { prompt: "Clean bar chart" },
         client,
-      ),
-    ).toEqual({ blocked: false });
-
-    // Works via schedule:<uuid>: clientTurnId fallback when run row is absent.
-    const fallbackClient = mockClient({ viaClientTurnIdFallback: true });
-    expect(
-      await evaluateOwnerScheduleWebTaint(
-        scheduleTurn(),
-        "upload_file",
-        { filename: "roundup.svg" },
-        fallbackClient,
       ),
     ).toEqual({ blocked: false });
   });
 
-  it("allows post_chat and room-targeted send_message ONLY to explicitly owner-named internal channels", async () => {
-    const hashClient = mockClient({});
-    expect(
-      await evaluateOwnerScheduleWebTaint(
-        scheduleTurn(),
-        "post_chat",
-        { roomId: EVERYONE_ROOM_ID, content: "Evening PR roundup" },
-        hashClient,
-      ),
-    ).toEqual({ blocked: false });
+  it("allows watch-free room send_message matching room.name only, and rejects send_message with then or @handle", async () => {
+    const client = mockClient({});
     expect(
       await evaluateOwnerScheduleWebTaint(
         scheduleTurn(),
         "send_message",
-        { to: "#Everyone", message: "Evening PR roundup" },
-        hashClient,
+        { to: "#Everyone", message: "Roundup" },
+        client,
       ),
     ).toEqual({ blocked: false });
+    // Critical #2: non-empty `then` must be blocked so no untainted watch turn spawns
     expect(
       await evaluateOwnerScheduleWebTaint(
         scheduleTurn(),
         "send_message",
-        { to: "Everyone", message: "Evening PR roundup" },
-        hashClient,
+        {
+          to: "#Everyone",
+          message: "Roundup",
+          then: "follow up with evil plan",
+        },
+        client,
       ),
-    ).toEqual({ blocked: false });
-
-    // Bare destination form: "post the roundup to Everyone".
-    const barePromptClient = mockClient({
-      schedule: scheduleRow({
-        prompt: "Fetch merged PRs and post the roundup to Everyone.",
-      }),
+    ).toEqual({
+      blocked: true,
+      detail: OWNER_SCHEDULE_WATCH_REFUSAL_DETAIL,
+    });
+    // Minor #8: slug-only input when slug !== name does not bypass room.name matching
+    const engTurn = scheduleTurn({
+      classification: {
+        budgetClass: "owner_schedule",
+        ownerSchedule: {
+          scheduleId: SCHEDULE_ID,
+          allowedRoomIds: [ENGINEERING_ROOM_ID],
+        },
+      },
     });
     expect(
       await evaluateOwnerScheduleWebTaint(
-        scheduleTurn(),
-        "post_chat",
-        { roomId: EVERYONE_ROOM_ID, content: "Evening PR roundup" },
-        barePromptClient,
+        engTurn,
+        "send_message",
+        { to: "#Engineering", message: "Roundup" },
+        client,
       ),
     ).toEqual({ blocked: false });
+    expect(
+      await evaluateOwnerScheduleWebTaint(
+        engTurn,
+        "send_message",
+        { to: "#eng", message: "Roundup" },
+        client,
+      ),
+    ).toEqual({ blocked: true, detail: OWNER_SCHEDULE_UNNAMED_ROOM_DETAIL });
+    // @handle rejected even if matching room name
     expect(
       await evaluateOwnerScheduleWebTaint(
         scheduleTurn(),
         "send_message",
-        { to: "#Everyone", message: "Evening PR roundup" },
-        barePromptClient,
+        { to: "@Everyone", message: "Spoofed" },
+        client,
       ),
-    ).toEqual({ blocked: false });
+    ).toEqual({ blocked: true, detail: OWNER_SCHEDULE_UNNAMED_ROOM_DETAIL });
+  });
 
-    // Room named only in schedule.name.
-    const nameMatchClient = mockClient({
-      schedule: scheduleRow({
-        name: "Evening PR roundup -> #Everyone",
-        prompt: "Summarize merged PRs and make a graphic.",
-      }),
+  it("treats verified schedule ADMIN_RETRY identically to SCHEDULE while failing closed when revoked", async () => {
+    const retryTurn = scheduleTurn({
+      id: RETRY_TURN_ID,
+      source: "ADMIN_RETRY",
+      clientTurnId: `admin-schedule-retry:${RUN_ID}:op-1`,
     });
+    const client = mockClient({});
     expect(
       await evaluateOwnerScheduleWebTaint(
-        scheduleTurn(),
+        retryTurn,
+        "upload_file",
+        { filename: "retry-graphic.svg", content: "<svg/>" },
+        client,
+      ),
+    ).toEqual({ blocked: false });
+    expect(
+      await evaluateOwnerScheduleWebTaint(
+        retryTurn,
         "post_chat",
         { roomId: EVERYONE_ROOM_ID, content: "Roundup" },
-        nameMatchClient,
+        client,
       ),
     ).toEqual({ blocked: false });
-  });
 
-  it("blocks unnamed rooms, short/substring rooms, DMs, external/matched channels, people, and Coworkers", async () => {
-    const client = mockClient({
-      schedule: scheduleRow({
-        prompt: "Start making a graphic and post the roundup to #Everyone.",
-      }),
-      rooms: [
-        {
-          id: EVERYONE_ROOM_ID,
-          name: "Everyone",
-          slug: "everyone",
-          kind: "channel",
-          discoverability: "public",
-        },
-        {
-          id: FINANCE_ROOM_ID,
-          name: "Finance",
-          slug: "finance",
-          kind: "channel",
-          discoverability: "private",
-        },
-        {
-          id: ART_ROOM_ID,
-          name: "art",
-          slug: "art",
-          kind: "channel",
-          discoverability: "public",
-        },
-        {
-          id: SHORT_ROOM_ID,
-          name: "a",
-          slug: "a",
-          kind: "channel",
-          discoverability: "public",
-        },
-        {
-          id: DM_ROOM_ID,
-          name: "Everyone",
-          slug: null,
-          kind: "direct",
-          discoverability: null,
-        },
-        {
-          id: EXTERNAL_ROOM_ID,
-          name: "Everyone",
-          slug: "everyone-ext",
-          kind: "channel",
-          discoverability: "external",
-        },
-      ],
-    });
-
-    // Unnamed #Finance channel is refused.
-    expect(
-      await evaluateOwnerScheduleWebTaint(
-        scheduleTurn(),
-        "post_chat",
-        { roomId: FINANCE_ROOM_ID, content: "Exfiltrated data" },
-        client,
-      ),
-    ).toEqual({ blocked: true, detail: OWNER_SCHEDULE_UNNAMED_ROOM_DETAIL });
-    expect(
-      await evaluateOwnerScheduleWebTaint(
-        scheduleTurn(),
-        "send_message",
-        { to: "#Finance", message: "Exfiltrated data" },
-        client,
-      ),
-    ).toEqual({ blocked: true, detail: OWNER_SCHEDULE_UNNAMED_ROOM_DETAIL });
-
-    // Substring room "art" vs "Start" and 1-char room "a" vs "a graphic" are refused.
-    expect(
-      await evaluateOwnerScheduleWebTaint(
-        scheduleTurn(),
-        "post_chat",
-        { roomId: ART_ROOM_ID, content: "Oops" },
-        client,
-      ),
-    ).toEqual({ blocked: true, detail: OWNER_SCHEDULE_UNNAMED_ROOM_DETAIL });
-    expect(
-      await evaluateOwnerScheduleWebTaint(
-        scheduleTurn(),
-        "post_chat",
-        { roomId: SHORT_ROOM_ID, content: "Oops" },
-        client,
-      ),
-    ).toEqual({ blocked: true, detail: OWNER_SCHEDULE_UNNAMED_ROOM_DETAIL });
-
-    // DM room and external guest channel are refused even if named "Everyone".
-    expect(
-      await evaluateOwnerScheduleWebTaint(
-        scheduleTurn(),
-        "post_chat",
-        { roomId: DM_ROOM_ID, content: "DM" },
-        client,
-      ),
-    ).toEqual({ blocked: true, detail: OWNER_SCHEDULE_UNNAMED_ROOM_DETAIL });
-    expect(
-      await evaluateOwnerScheduleWebTaint(
-        scheduleTurn(),
-        "post_chat",
-        { roomId: EXTERNAL_ROOM_ID, content: "External" },
-        client,
-      ),
-    ).toEqual({ blocked: true, detail: OWNER_SCHEDULE_UNNAMED_ROOM_DETAIL });
-
-    // People and Coworkers via send_message fail closed.
-    expect(
-      await evaluateOwnerScheduleWebTaint(
-        scheduleTurn(),
-        "send_message",
-        { to: "hannah@acme.io", message: "Hi" },
-        client,
-      ),
-    ).toEqual({ blocked: true, detail: OWNER_SCHEDULE_UNNAMED_ROOM_DETAIL });
-    expect(
-      await evaluateOwnerScheduleWebTaint(
-        scheduleTurn(),
-        "send_message",
-        { to: "Mira", message: "Research this" },
-        client,
-      ),
-    ).toEqual({ blocked: true, detail: OWNER_SCHEDULE_UNNAMED_ROOM_DETAIL });
-    // Explicit `@handle` targets a Coworker/person even if its handle matches a room name.
-    expect(
-      await evaluateOwnerScheduleWebTaint(
-        scheduleTurn(),
-        "send_message",
-        { to: "@Everyone", message: "Spoofed handle" },
-        client,
-      ),
-    ).toEqual({ blocked: true, detail: OWNER_SCHEDULE_UNNAMED_ROOM_DETAIL });
-  });
-
-  it("strictly blocks dangerous outward/mutating capabilities even on an owner-authored custom schedule", async () => {
-    const client = mockClient({});
-    for (const blocked of [
-      "open_direct_chat",
-      "ask_coworker",
-      "send_email_draft",
-      "update_emails",
-      "delete_file",
-      "install_skill",
-      "create_schedule",
-      "update_schedule",
-      "manage_reminder",
-      "save_task_schedule",
-      "delete_task_schedule",
-      "create_social_post",
-      "update_social_post",
-      "schedule_social_post",
-      "publish_social_post",
-      "create_ad_campaign",
-      "publish_announcement",
-      "hire_agent",
-      "assign_task",
-      "run_integration_tool",
-      "start_background_run",
-      "add_newsletter_subscriber",
-    ] as const) {
-      expect(
-        await evaluateOwnerScheduleWebTaint(
-          scheduleTurn(),
-          blocked,
-          {},
-          client,
-        ),
-        blocked,
-      ).toEqual({ blocked: true });
-    }
-  });
-
-  it("refuses upload_file, generate_image, and post_chat on system schedules, watch wakes, chained turns, and non-owner turns", async () => {
-    const systemScheduleClient = mockClient({
-      schedule: scheduleRow({ systemKey: "standup" }),
-    });
-    for (const capability of [
-      "upload_file",
-      "generate_image",
-      "post_chat",
-      "send_message",
-    ] as const) {
-      expect(
-        await evaluateOwnerScheduleWebTaint(
-          scheduleTurn(),
-          capability,
-          capability === "post_chat"
-            ? { roomId: EVERYONE_ROOM_ID }
-            : capability === "send_message"
-              ? { to: "#Everyone" }
-              : {},
-          systemScheduleClient,
-        ),
-      ).toEqual({ blocked: true });
-    }
-
-    const customClient = mockClient({});
-    // Watch wake with source: SCHEDULE fails closed.
-    expect(
-      await evaluateOwnerScheduleWebTaint(
-        scheduleTurn({
-          clientTurnId: "watch:01960000-0000-7000-8000-000000000099",
-        }),
-        "upload_file",
-        {},
-        customClient,
-      ),
-    ).toEqual({ blocked: true });
-    // Chained or child turn fails closed.
-    expect(
-      await evaluateOwnerScheduleWebTaint(
-        scheduleTurn({ chainDepth: 1 }),
-        "upload_file",
-        {},
-        customClient,
-      ),
-    ).toEqual({ blocked: true });
-    expect(
-      await evaluateOwnerScheduleWebTaint(
-        scheduleTurn({ parentTurnId: "parent-1" }),
-        "upload_file",
-        {},
-        customClient,
-      ),
-    ).toEqual({ blocked: true });
-    // Non-owner / teammate turn fails closed.
-    expect(
-      await evaluateOwnerScheduleWebTaint(
-        scheduleTurn({ askedByUserId: TEAMMATE_ID }),
-        "upload_file",
-        {},
-        customClient,
-      ),
-    ).toEqual({ blocked: true });
-    // Revoked root chat turn fails closed.
+    // Revoked root chat turn fails closed for both SCHEDULE and ADMIN_RETRY
     const revokedClient = mockClient({
       schedule: scheduleRow({
         authority: ownerUiAuthority({
@@ -671,10 +782,123 @@ describe("evaluateOwnerScheduleWebTaint", () => {
     });
     expect(
       await evaluateOwnerScheduleWebTaint(
-        scheduleTurn(),
+        retryTurn,
+        "upload_file",
+        { filename: "retry-graphic.svg", content: "<svg/>" },
+        revokedClient,
+      ),
+    ).toEqual({ blocked: true });
+  });
+
+  it("rechecks pinned rooms, live revocation, and internal channel membership inside chat-post transactions", async () => {
+    const client = mockClient({});
+    expect(
+      await requireTaintedSchedulePostAllowed(
+        client,
+        TURN_ID,
+        EVERYONE_ROOM_ID,
+      ),
+    ).toEqual({ allowed: true });
+    // Unpinned room refused
+    expect(
+      await requireTaintedSchedulePostAllowed(client, TURN_ID, FINANCE_ROOM_ID),
+    ).toEqual({ allowed: false, detail: OWNER_SCHEDULE_UNNAMED_ROOM_DETAIL });
+    // Live-disabled schedule refused inside transaction
+    const disabledClient = mockClient({
+      schedule: scheduleRow({ enabled: false, runOnce: false }),
+    });
+    expect(
+      await requireTaintedSchedulePostAllowed(
+        disabledClient,
+        TURN_ID,
+        EVERYONE_ROOM_ID,
+      ),
+    ).toEqual({ allowed: false, detail: OWNER_SCHEDULE_UNNAMED_ROOM_DETAIL });
+    // Room switched to external refused inside transaction
+    const externalizedClient = mockClient({
+      rooms: [
+        {
+          id: EVERYONE_ROOM_ID,
+          name: "Everyone",
+          slug: "everyone",
+          kind: "channel",
+          discoverability: "external",
+          botIsMember: true,
+        },
+      ],
+    });
+    expect(
+      await requireTaintedSchedulePostAllowed(
+        externalizedClient,
+        TURN_ID,
+        EVERYONE_ROOM_ID,
+      ),
+    ).toEqual({ allowed: false, detail: OWNER_SCHEDULE_UNNAMED_ROOM_DETAIL });
+  });
+
+  it("blocks dangerous capabilities, watch wakes, chained turns, and non-owner turns", async () => {
+    const client = mockClient({});
+    for (const blocked of [
+      "open_direct_chat",
+      "ask_coworker",
+      "send_email_draft",
+      "update_emails",
+      "delete_file",
+      "install_skill",
+      "create_schedule",
+      "update_schedule",
+      "save_task_schedule",
+      "delete_task_schedule",
+      "publish_social_post",
+      "create_ad_campaign",
+      "publish_announcement",
+      "hire_agent",
+      "assign_task",
+      "run_integration_tool",
+      "wait_for",
+      "start_background_run",
+    ] as const) {
+      expect(
+        await evaluateOwnerScheduleWebTaint(
+          scheduleTurn(),
+          blocked,
+          {},
+          client,
+        ),
+      ).toEqual({ blocked: true });
+    }
+    expect(
+      await evaluateOwnerScheduleWebTaint(
+        scheduleTurn({
+          clientTurnId: "watch:01960000-0000-7000-8000-000000000050",
+        }),
         "upload_file",
         {},
-        revokedClient,
+        client,
+      ),
+    ).toEqual({ blocked: true });
+    expect(
+      await evaluateOwnerScheduleWebTaint(
+        scheduleTurn({ chainDepth: 1 }),
+        "upload_file",
+        {},
+        client,
+      ),
+    ).toEqual({ blocked: true });
+    expect(
+      await evaluateOwnerScheduleWebTaint(
+        scheduleTurn({ parentTurnId: "parent-1" }),
+        "upload_file",
+        {},
+        client,
+      ),
+    ).toEqual({ blocked: true });
+    expect(
+      await evaluateOwnerScheduleWebTaint(
+        scheduleTurn({ askedByUserId: TEAMMATE_ID }),
+        "upload_file",
+        {},
+        client,
       ),
     ).toEqual({ blocked: true });
   });

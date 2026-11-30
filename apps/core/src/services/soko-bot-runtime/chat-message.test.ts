@@ -437,6 +437,21 @@ describe("sendMessage", () => {
     });
     expect(runtime.postChat).toHaveBeenCalledTimes(1);
 
+    // Non-empty `then` watch is blocked before posting or registering a watch (Critical #2).
+    await expect(
+      send(
+        {
+          to: "#Launch team",
+          message: "Roundup",
+          then: "spawn untainted follow-up",
+        },
+        scheduleAuthorized,
+      ),
+    ).rejects.toBeInstanceOf(taint.SokoBotTaintedActionError);
+    expect(taint.isTaintBlocked).toHaveBeenCalledWith("turn-1", "wait_for");
+    expect(runtime.postChat).toHaveBeenCalledTimes(1);
+    expect(watches.registerWatch).not.toHaveBeenCalled();
+
     // Unnamed room is refused with SokoBotTaintedActionError.
     db.chatRoom.findMany.mockResolvedValue([
       { id: "room-finance", name: "Finance", groupName: null },

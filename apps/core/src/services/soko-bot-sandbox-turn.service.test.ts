@@ -34,7 +34,9 @@ const {
   stopSandboxMock,
   reconcileRuntimeCompletionMock,
   afterCommit,
+  scheduleFindFirstMock,
 } = vi.hoisted(() => ({
+  scheduleFindFirstMock: vi.fn(),
   reconcileRuntimeCompletionMock: vi.fn(),
   /** Runs once after the next locked append commits: who waited on its lock. */
   afterCommit: { next: null as null | (() => Promise<void>) },
@@ -72,6 +74,7 @@ vi.mock("@/lib/db/prisma", () => {
     evalLane: { findUnique: vi.fn().mockResolvedValue(null) },
     sokoBotModelCall: { create: modelCallCreateMock },
     sokoBotTurn: {
+      findMany: vi.fn().mockResolvedValue([]),
       findUnique: turnFindUniqueMock,
       findUniqueOrThrow: storedTurnMock,
       updateMany: turnUpdateManyMock,
@@ -79,6 +82,12 @@ vi.mock("@/lib/db/prisma", () => {
     sokoBotToolCall: {
       upsert: toolCallUpsertMock,
       updateMany: toolCallUpdateManyMock,
+    },
+    sokoBot: {
+      findUnique: vi.fn().mockResolvedValue(null),
+    },
+    sokoBotSchedule: {
+      findFirst: scheduleFindFirstMock,
     },
   };
   return {
@@ -294,6 +303,126 @@ describe("sandbox turn service", () => {
     expect(start.partSystem).not.toContain("find_tool");
     expect(start.partSystem).not.toContain("call_tool");
     expect(start.deferredTools?.deferred).toContain("save_brand_brain");
+  });
+
+  it("keeps ordinary CHAT prepared prompts free of the schedule taint note and honors persisted owner_schedule budgetClass despite 12s startup latency", async () => {
+    const { OWNER_SCHEDULE_WEB_TAINT_NOTE, SANDBOX_GUIDANCE } = await import(
+      "@/lib/soko-bot/turn-loop"
+    );
+    const scheduleId = "01960000-0000-7000-8000-000000000810";
+    const roomId = "01960000-0000-7000-8000-000000000811";
+    const version = getSokoBotVersion("v36");
+
+    // 1. Ordinary CHAT control turn: exact SANDBOX_GUIDANCE baseline, zero schedule note.
+    vi.mocked(resolveRunnableSokoBotVersion).mockResolvedValueOnce(version);
+    authorizeMock.mockResolvedValueOnce({
+      turn: {
+        id: claims.turnId,
+        versionId: "v36",
+        source: "CHAT",
+        chainDepth: 0,
+      },
+      grant: { capabilities: ["bash", "web_fetch", "upload_file"] },
+    });
+    getContextMock.mockResolvedValueOnce({
+      version: { id: "v36", name: "v36", systemPrompt: "You are Joseph." },
+      packet: { actor: { name: "Owner" }, memory: { version: 1 } },
+    });
+    storedTurnMock.mockResolvedValueOnce({
+      userMessage: "Summarize my day",
+      createdAt: new Date("2026-11-29T18:00:00.000Z"),
+      deadlineAt: new Date("2026-11-29T19:00:00.000Z"),
+      parentTurnId: null,
+      sokoBotId: "bot_1",
+      source: "CHAT",
+      versionId: "v36",
+      classification: { budgetClass: "person" },
+    });
+    const chatStart = await startSandboxTurn(claims);
+    expect(chatStart.system).toContain(SANDBOX_GUIDANCE);
+    expect(chatStart.system).not.toContain(OWNER_SCHEDULE_WEB_TAINT_NOTE);
+    expect(chatStart.preamble).not.toContain(OWNER_SCHEDULE_WEB_TAINT_NOTE);
+    expect(chatStart.maxSteps).toBe(160);
+
+    // 2. Verified owner custom SCHEDULE turn with 12s startup drift (29m48s):
+    // persisted budgetClass keeps 80 steps (not 79) & 3M tokens, and injects the note.
+    vi.mocked(resolveRunnableSokoBotVersion).mockResolvedValueOnce(version);
+    authorizeMock.mockResolvedValueOnce({
+      turn: {
+        id: claims.turnId,
+        versionId: "v36",
+        source: "SCHEDULE",
+        chainDepth: 0,
+      },
+      grant: {
+        capabilities: ["bash", "web_fetch", "upload_file", "post_chat"],
+      },
+    });
+    getContextMock.mockResolvedValueOnce({
+      version: { id: "v36", name: "v36", systemPrompt: "You are Joseph." },
+      packet: { actor: { name: "Owner" }, memory: { version: 1 } },
+    });
+    const schedTurnRow = {
+      id: claims.turnId,
+      sokoBotId: "bot_1",
+      workspaceId: "ws_1",
+      versionId: "v36",
+      source: "SCHEDULE",
+      status: "RUNNING",
+      clientTurnId: `schedule:${scheduleId}:2026-11-29T18:00:00.000Z`,
+      parentTurnId: null,
+      askedByUserId: null,
+      requestedByUserId: "owner_1",
+      chainDepth: 0,
+      sokoBot: { userId: "owner_1" },
+      userMessage: "Post PR roundup to #Everyone.",
+      createdAt: new Date("2026-11-29T18:00:12.000Z"),
+      deadlineAt: new Date("2026-11-29T18:30:00.000Z"),
+      classification: {
+        budgetClass: "owner_schedule",
+        ownerSchedule: { scheduleId, allowedRoomIds: [roomId] },
+      },
+    };
+    turnFindUniqueMock.mockResolvedValue(schedTurnRow);
+    storedTurnMock.mockResolvedValueOnce(schedTurnRow);
+    scheduleFindFirstMock.mockResolvedValueOnce({
+      id: scheduleId,
+      sokoBotId: "bot_1",
+      workspaceId: "ws_1",
+      name: "Evening roundup",
+      prompt: "Post PR roundup to #Everyone.",
+      systemKey: null,
+      requestedByUserId: "owner_1",
+      enabled: true,
+      runOnce: false,
+      lastRunAt: null,
+      authority: {
+        version: 1,
+        grantId: "grant-1",
+        origin: "owner_ui",
+        sokoBotId: "bot_1",
+        workspaceId: "ws_1",
+        ownerUserId: "owner_1",
+        rootTurnId: null,
+        scheduleId,
+        targetScope: { kind: "workspace" },
+        scope: "owner_writes",
+        socialMode: "draft_only",
+        stopRule: { mode: "never" },
+      },
+      sokoBot: { userId: "owner_1" },
+    });
+    try {
+      const schedStart = await startSandboxTurn(claims);
+      expect(schedStart.maxSteps).toBe(80);
+      expect(schedStart.inputTokenBudget).toBe(3_000_000);
+      expect(schedStart.system).toContain(SANDBOX_GUIDANCE);
+      expect(`${schedStart.system}\n${schedStart.preamble}`).toContain(
+        OWNER_SCHEDULE_WEB_TAINT_NOTE,
+      );
+    } finally {
+      turnFindUniqueMock.mockReset();
+    }
   });
 
   it("marks the 409 of a turn that is no longer active, so the runner stops", async () => {

@@ -19,7 +19,12 @@ import {
   type OwnerAuthorityAskedByKind,
   resolveSocialWriteOrigin,
 } from "@/lib/soko-bot/owner-authority";
-import { isOwnerAuthoredCustomSchedule } from "@/lib/soko-bot/owner-schedule-taint";
+import {
+  OWNER_SCHEDULE_TAINT_SELECT,
+  type OwnerSchedulePolicy,
+  resolvePinnedOwnerSchedulePolicy,
+  storedOwnerSchedulePolicy,
+} from "@/lib/soko-bot/owner-schedule-taint";
 import {
   failedTurnRoute,
   isStoredMeetingPrep,
@@ -200,16 +205,19 @@ export async function scheduleRetryInput(
           ...(revoked ? { revoked: true } : {}),
         })
       : undefined);
-  const ownerSchedule =
-    !systemRoute &&
-    isOwnerAuthoredCustomSchedule(
-      { ...run.schedule, sokoBot: { userId: bot.userId } },
-      { revoked },
-    );
+  const occurrencePrompt = run.prompt ?? run.schedule.prompt;
+  const ownerSchedule = !systemRoute
+    ? await resolvePinnedOwnerSchedulePolicy({
+        schedule: { ...run.schedule, sokoBot: { userId: bot.userId } },
+        occurrencePrompt,
+        revoked,
+        existingPolicy: storedOwnerSchedulePolicy(run.turn?.classification),
+      })
+    : null;
   return {
-    message: run.prompt ?? run.schedule.prompt,
+    message: occurrencePrompt,
     presetRoute,
-    ...(ownerSchedule ? { ownerSchedule: true as const } : {}),
+    ...(ownerSchedule ? { ownerSchedule } : {}),
   };
 }
 
@@ -268,6 +276,7 @@ export async function failedRetryInput(
     sokoBot: bot,
   });
   let presetRoute = slot ? undefined : failedTurnRoute(failed);
+  let ownerSchedule: OwnerSchedulePolicy | null = null;
   if (
     !slot &&
     (failed.source === "SCHEDULE" ||
@@ -367,6 +376,28 @@ export async function failedRetryInput(
         capabilities: intersected.capabilities,
         sandbox: intersected.sandbox,
       };
+      if (
+        !origin.scheduleAuthority.revoked &&
+        failed.chainDepth === 0 &&
+        failed.parentTurnId === null &&
+        !(failed.askedByUserId && failed.askedByUserId !== bot.userId)
+      ) {
+        const scheduleRow = await prisma.sokoBotSchedule.findFirst({
+          where: {
+            id: origin.scheduleAuthority.scheduleId,
+            sokoBotId: bot.id,
+          },
+          select: OWNER_SCHEDULE_TAINT_SELECT,
+        });
+        if (scheduleRow) {
+          ownerSchedule = await resolvePinnedOwnerSchedulePolicy({
+            schedule: { ...scheduleRow, sokoBot: { userId: bot.userId } },
+            occurrencePrompt: failed.userMessage,
+            revoked: origin.scheduleAuthority.revoked,
+            existingPolicy: storedOwnerSchedulePolicy(failed.classification),
+          });
+        }
+      }
     }
   }
   const input = slot
@@ -381,6 +412,7 @@ export async function failedRetryInput(
     source: "ADMIN_RETRY",
     clientTurnId,
     ...input,
+    ...(ownerSchedule ? { ownerSchedule } : {}),
     // A retry replays untrusted text, so it must not replay it with a
     // wider grant than the turn that failed. Dropping these turned a
     // failed depth-1 turn another assistant asked for — read-only, and

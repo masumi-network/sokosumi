@@ -149,18 +149,33 @@ export async function postChat(
     // Who this post summons. A bot may address another bot, but every hop is
     // counted: past the ceiling the message still posts and simply stops being
     // a summons, so an unattended exchange cannot run for ever.
-    // A web-tainted scheduled post to an owner-named room must never summon a
-    // Coworker or another Soko Bot from fetched/untrusted text.
+    // On a web-tainted unattended turn (SCHEDULE / schedule ADMIN_RETRY),
+    // recheck the pinned schedule grant, live revocation, and internal-channel
+    // membership inside this write transaction, and never summon Coworkers or
+    // other Soko Bots from fetched/untrusted text.
     const chainDepth = nextChatChainDepth(authorized.turn.chainDepth);
-    const webTaintedSchedule =
-      authorized.turn.source === "SCHEDULE" &&
-      Boolean(
-        await tx.sokoBotRuntimeEvent?.findFirst?.({
-          where: { turnId: authorized.turn.id, type: "taint.web_read" },
-          select: { id: true },
-        }),
+    let webTaintedUnattended = false;
+    if (authorized.turn.source !== "CHAT") {
+      const { isTainted, SokoBotTaintedActionError } = await import(
+        "@/lib/soko-bot/turn-loop"
       );
-    const mayWakeMentions = chatChainMayWake(chainDepth) && !webTaintedSchedule;
+      webTaintedUnattended = await isTainted(authorized.turn.id, tx);
+      if (webTaintedUnattended) {
+        const { requireTaintedSchedulePostAllowed } = await import(
+          "@/lib/soko-bot/owner-schedule-taint"
+        );
+        const check = await requireTaintedSchedulePostAllowed(
+          tx,
+          authorized.turn.id,
+          room.id,
+        );
+        if (!check.allowed) {
+          throw new SokoBotTaintedActionError("post_chat", check.detail);
+        }
+      }
+    }
+    const mayWakeMentions =
+      chatChainMayWake(chainDepth) && !webTaintedUnattended;
     // Backstop the hop counter cannot provide: it reasons pairwise, so three
     // bots in a triangle could defeat it. This does not care who produced the
     // traffic, only how much of it a room has taken lately.

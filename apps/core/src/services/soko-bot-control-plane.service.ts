@@ -149,6 +149,7 @@ import { reserveEventOccurrence } from "@/lib/soko-bot/event-inbox";
 import { safeEventText, safeReasoningSummary } from "@/lib/soko-bot/event-text";
 import { getSokoBotRuntime } from "@/lib/soko-bot/factory";
 import { recordModelCall, withModelCallTurn } from "@/lib/soko-bot/model-calls";
+import type { SokoBotTurnBudgetClass } from "@/lib/soko-bot/owner-schedule-taint";
 import {
   capturePreference,
   MIN_PREFERENCE_CONFIDENCE,
@@ -2935,20 +2936,25 @@ export class SokoBotControlPlane {
         }),
       };
     }
-    const startNow = (await databaseNow()).getTime();
-    const isOwnerSchedule =
-      input.ownerSchedule === true &&
-      (source === "SCHEDULE" || Boolean(input.adminScheduleReservation));
-    const deadlineAt = new Date(
-      startNow +
-        (input.background
-          ? BACKGROUND_RUN_DEADLINE_MS
-          : personAsked || input.personStarted
-            ? PERSON_TURN_DEADLINE_MS
-            : isOwnerSchedule
-              ? OWNER_SCHEDULE_DEADLINE_MS
-              : TURN_DEADLINE_MS),
-    );
+    const ownerSchedulePolicy =
+      input.ownerSchedule && (source === "SCHEDULE" || source === "ADMIN_RETRY")
+        ? input.ownerSchedule
+        : null;
+    const budgetClass: SokoBotTurnBudgetClass = input.background
+      ? "background"
+      : personAsked || input.personStarted
+        ? "person"
+        : ownerSchedulePolicy
+          ? "owner_schedule"
+          : "default";
+    const budgetDurationMs =
+      budgetClass === "background"
+        ? BACKGROUND_RUN_DEADLINE_MS
+        : budgetClass === "person"
+          ? PERSON_TURN_DEADLINE_MS
+          : budgetClass === "owner_schedule"
+            ? OWNER_SCHEDULE_DEADLINE_MS
+            : TURN_DEADLINE_MS;
     const leaseToken = randomUUID();
     // Eve only offers create-operation idempotency. A fresh session per Core
     // turn makes ambiguous retries exactly-once; Context carries bounded prior
@@ -3199,7 +3205,13 @@ export class SokoBotControlPlane {
             chainDepth: input.chat?.chainDepth ?? 0,
             parentTurnId: input.background?.parentTurnId ?? null,
             backgroundTitle: input.background?.title ?? null,
-            classification: jsonInput(classification.classification),
+            classification: jsonInput({
+              ...classification.classification,
+              budgetClass,
+              ...(ownerSchedulePolicy
+                ? { ownerSchedule: ownerSchedulePolicy }
+                : {}),
+            }),
             classifierModel: classification.model,
             classifierVersion: classification.version,
             classifierLatencyMs: classification.latencyMs,
@@ -3226,7 +3238,7 @@ export class SokoBotControlPlane {
             capabilityNames: [...capabilities],
             eveSessionId: sessionIdForTurn,
             eveStreamIndex: -1,
-            deadlineAt,
+            deadlineAt: new Date(reservedAt.getTime() + budgetDurationMs),
             leaseToken,
             leaseExpiresAt: new Date(reservedAt.getTime() + TURN_LEASE_MS),
             reconcilerHeartbeatAt: reservedAt,

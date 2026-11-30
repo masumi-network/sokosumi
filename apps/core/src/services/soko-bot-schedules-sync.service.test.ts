@@ -69,11 +69,20 @@ vi.mock("@/lib/db/prisma", () => ({
     sokoBotTurn: { findUnique: turnFindUniqueMock },
     sokoBot: { findUnique: botFindUniqueMock },
     member: { findMany: memberFindManyMock },
+    workspace: { findUnique: workspaceFindUniqueMock },
+    chatRoom: { findMany: chatRoomFindManyMock },
   },
 }));
-const { botFindUniqueMock, memberFindManyMock } = vi.hoisted(() => ({
+const {
+  botFindUniqueMock,
+  memberFindManyMock,
+  workspaceFindUniqueMock,
+  chatRoomFindManyMock,
+} = vi.hoisted(() => ({
   botFindUniqueMock: vi.fn(),
   memberFindManyMock: vi.fn(),
+  workspaceFindUniqueMock: vi.fn(),
+  chatRoomFindManyMock: vi.fn(),
 }));
 vi.mock("@/services/soko-bot-control-plane.service", () => ({
   SokoBotBusyError: class SokoBotBusyError extends Error {},
@@ -384,6 +393,66 @@ describe("SokoBotSchedulesSyncService", () => {
     );
   });
 
+  it("pins verified ownerSchedule policy and destination room IDs for owner_ui custom schedules", async () => {
+    const everyoneRoomId = "01960001-0001-7001-8001-000000000101";
+    const financeRoomId = "01960001-0001-7001-8001-000000000102";
+    workspaceFindUniqueMock.mockResolvedValue({ organizationId: "org_1" });
+    chatRoomFindManyMock.mockResolvedValue([
+      {
+        id: everyoneRoomId,
+        name: "Everyone",
+        slug: "everyone",
+        kind: "channel",
+        discoverability: "public",
+        sokoBotMembers: [{ sokoBotId: dueSchedule.sokoBotId }],
+      },
+      {
+        id: financeRoomId,
+        name: "Finance",
+        slug: "finance",
+        kind: "channel",
+        discoverability: "private",
+        sokoBotMembers: [{ sokoBotId: dueSchedule.sokoBotId }],
+      },
+    ]);
+    dueScheduleFindFirstMock.mockResolvedValue({
+      ...dueSchedule,
+      prompt: "Read #Finance and post today's PR roundup to #Everyone.",
+      authority: {
+        version: 1,
+        grantId: "grant-owner-ui",
+        origin: "owner_ui",
+        sokoBotId: dueSchedule.sokoBotId,
+        workspaceId: dueSchedule.workspaceId,
+        ownerUserId: dueSchedule.requestedByUserId,
+        rootTurnId: null,
+        scheduleId: dueSchedule.id,
+        targetScope: { kind: "workspace" },
+        scope: "owner_writes",
+        socialMode: "draft_only",
+        stopRule: { mode: "never" },
+      },
+    });
+    runCreateMock.mockResolvedValue({
+      ...claimedRun,
+      prompt: "Read #Finance and post today's PR roundup to #Everyone.",
+    });
+
+    await new SokoBotSchedulesSyncService().syncDueSchedules({
+      shouldContinue: continueFor(1),
+    });
+
+    expect(startTurnMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        source: "SCHEDULE",
+        ownerSchedule: {
+          scheduleId: dueSchedule.id,
+          allowedRoomIds: [everyoneRoomId],
+        },
+      }),
+    );
+  });
+
   it("immediately enqueues a fresh turn for reconciliation", async () => {
     const enqueueReconciliation = vi.fn();
     startTurnMock.mockResolvedValue({
@@ -403,6 +472,7 @@ describe("SokoBotSchedulesSyncService", () => {
       failed: 0,
       deferred: 1,
     });
+    // Legacy null-authority schedule fails closed and omits ownerSchedule (Codex #2).
     expect(startTurnMock).toHaveBeenCalledWith({
       network: "mainnet",
       userId: dueSchedule.requestedByUserId,
@@ -412,7 +482,6 @@ describe("SokoBotSchedulesSyncService", () => {
       message: dueSchedule.prompt,
       source: "SCHEDULE",
       ownScheduleId: dueSchedule.id,
-      ownerSchedule: true,
       presetRoute: expect.objectContaining({
         route: "DELEGATE_TASK",
         capabilities: PERSON_SCHEDULE_CAPABILITIES,

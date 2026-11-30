@@ -619,6 +619,14 @@ export async function sendMessage(
   const { isTaintBlocked, SokoBotTaintedActionError } = await import(
     "@/lib/soko-bot/turn-loop"
   );
+  const hasWatchThen =
+    typeof input.then === "string" && input.then.trim().length > 0;
+  if (hasWatchThen && (await isTaintBlocked(authorized.turn.id, "wait_for"))) {
+    throw new SokoBotTaintedActionError(
+      "send_message",
+      "This turn read the web or ran a command, so send_message cannot register a reply watch (`then`). Post the update without `then` instead.",
+    );
+  }
   if (recipient.kind === "room") {
     if (
       await isTaintBlocked(authorized.turn.id, "post_chat", {
@@ -627,7 +635,7 @@ export async function sendMessage(
     ) {
       throw new SokoBotTaintedActionError(
         "send_message",
-        "This turn read the web or ran a command, so it cannot write to that room. On an owner-authored custom schedule, only internal workspace rooms explicitly named in the schedule prompt may be posted to; otherwise show the owner the message and ask.",
+        "This turn read the web or ran a command, so it cannot write to that room. On an owner-authored custom schedule, only internal workspace rooms explicitly named as delivery destinations in this occurrence's prompt may be posted to; otherwise show the owner the message and ask.",
       );
     }
   } else if (recipient.kind === "person") {
@@ -710,7 +718,7 @@ export async function sendMessage(
     }
     await new Promise((resolve) => setTimeout(resolve, POLL_MS));
   }
-  if (!input.then)
+  if (!input.then?.trim())
     return {
       ...result,
       waiting: false,
@@ -718,6 +726,12 @@ export async function sendMessage(
         ? "No answer yet, and you gave no `then`, so nothing will wake you. Tell the person you work for that you asked and that the answer will be in that room."
         : "Sent. A person answers later: give `then` next time so Core wakes you with their answer.",
     };
+  if (await isTaintBlocked(authorized.turn.id, "wait_for")) {
+    throw new SokoBotTaintedActionError(
+      "send_message",
+      "This turn read the web or ran a command, so send_message cannot register a reply watch (`then`). Post the update without `then` instead.",
+    );
+  }
   const waiting = await registerWatch(authorized, {
     kind: "chat_reply",
     id: posted.roomId,

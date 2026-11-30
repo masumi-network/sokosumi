@@ -530,3 +530,31 @@ export async function requireOwnScheduleScope(
       `This run may only change its own schedule "${run.schedule.name}" (${run.schedule.id})`,
     );
 }
+
+/**
+ * A scheduled run may end itself when its stop rule allows, or adjust its
+ * cadence when permitted, but it must never rewrite a schedule's `name` or
+ * `prompt` — otherwise untrusted content read during a schedule run could
+ * rewrite the prompt to authorize new delivery rooms on later runs.
+ */
+export function requireScheduledRunNoPromptMutation(
+  capability: SokoBotCapability,
+  rawInput: unknown,
+): void {
+  if (capability !== "update_schedule") return;
+  const parsed = updateScheduleInputSchema.safeParse(rawInput);
+  const rawRecord =
+    typeof rawInput === "object" && rawInput !== null
+      ? (rawInput as { prompt?: unknown; name?: unknown })
+      : null;
+  if (
+    (parsed.success &&
+      (parsed.data.prompt !== undefined || parsed.data.name !== undefined)) ||
+    rawRecord?.prompt !== undefined ||
+    rawRecord?.name !== undefined
+  ) {
+    throw new SokoBotRuntimeValidationError(
+      "A scheduled run may not change a schedule's name or prompt. Ask the owner in chat to edit the schedule.",
+    );
+  }
+}

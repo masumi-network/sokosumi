@@ -1708,4 +1708,42 @@ describe("InProcessSokoBotRuntime", () => {
       2, 1, 0,
     ]);
   });
+
+  it("uses persisted budgetClass even after 12s startup drift and warns while keeping the 240s Vercel cap intact", async () => {
+    vi.stubEnv("VERCEL", "1");
+    const warnings = expectCoreLog(
+      "warn",
+      "In-process Soko Bot turn capped at Vercel invocation budget",
+    );
+    const createdAt = new Date(Date.now() + 12_000);
+    const deadlineAt = new Date(Date.now() + 30 * 60 * 1_000);
+    vi.mocked(prisma.sokoBotTurn.findUniqueOrThrow).mockResolvedValueOnce({
+      createdAt,
+      deadlineAt,
+      source: "SCHEDULE",
+      versionId: "v11",
+      parentTurnId: null,
+      classification: { budgetClass: "owner_schedule" },
+    } as never);
+    try {
+      await new InProcessSokoBotRuntime().createSession({
+        sessionId: null,
+        turnId: TURN_ID,
+        message: "Run owner custom schedule",
+        userId: "user_1",
+        sokoBotId: "bot_1",
+        workspaceId: "workspace_1",
+      });
+      await Promise.all(pendingTurns);
+
+      expect(streamModelCallMock.mock.calls[0]?.[0]?.stopWhen[0]).toBe(80);
+      expect(warnings).toHaveLength(1);
+      expect(warnings[0]?.event).toMatchObject({
+        budgetClass: "owner_schedule",
+        effectiveBudgetMs: 240_000,
+      });
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
 });
