@@ -104,6 +104,29 @@ describe("syncLockService", () => {
     );
   });
 
+  it("answers a unique violation of the transaction as locked", async () => {
+    const syncLockService = await getSyncLockService();
+    prismaTransactionMock.mockRejectedValue(
+      Object.assign(new Error("Unique constraint failed"), { code: "P2002" }),
+    );
+
+    await expect(syncLockService.acquireLock("agents-sync")).rejects.toThrow(
+      "LOCK_IS_LOCKED",
+    );
+  });
+
+  it("rethrows any other error of the transaction unchanged", async () => {
+    const syncLockService = await getSyncLockService();
+    const failure = Object.assign(new Error("connection lost"), {
+      code: "P1001",
+    });
+    prismaTransactionMock.mockRejectedValue(failure);
+
+    await expect(syncLockService.acquireLock("agents-sync")).rejects.toBe(
+      failure,
+    );
+  });
+
   it("acquires lock when a stale lock exists", async () => {
     const syncLockService = await getSyncLockService();
 
