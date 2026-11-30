@@ -21,6 +21,15 @@ import english from "../../../../../../messages/en.json";
 import { StudioCreativeStart } from "./studio-creative-start";
 
 vi.mock("@/lib/auth/auth.client", () => ({ authClient: {} }));
+vi.mock(
+  "@/app/components/project-scope/use-project-scope",
+  async (importOriginal) => ({
+    ...(await importOriginal<
+      typeof import("@/app/components/project-scope/use-project-scope")
+    >()),
+    useProjectScopeSwitch: () => ({ select: vi.fn() }),
+  }),
+);
 // A workspace with projects: the empty state offers Select project and Start
 // from a website beside Choose what to make, the row production showed uneven.
 vi.mock("@/app/components/project-scope/use-scope-projects", () => ({
