@@ -512,8 +512,9 @@ interface AcquireTaskPaymentClaimOptions {
 
 /**
  * Takes the claim's lease. On Preprod the fence comes first in the same
- * transaction: while Preprod is not open at the claim's generation nothing is
- * taken, so the node is not called.
+ * transaction: it takes the lease only while the switch is on, the control
+ * reads, and the generation equals the claim's. A pause at that generation
+ * still lets it through. Otherwise nothing is taken, so the node is not called.
  */
 async function acquireTaskPaymentClaim(
   scope: NetworkScope,
