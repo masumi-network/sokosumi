@@ -8,12 +8,12 @@ import {
   validateTableValues,
 } from "@sokosumi/utils";
 import { useQuery } from "@tanstack/react-query";
-import { Plus, Table, Upload } from "lucide-react";
+import { ImageOff, Plus, Table, Upload } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { type ComponentProps, useRef, useState } from "react";
 import { DRIVE_HEADER_CONTROL_CLASS } from "@/app/drive/components/drive-view-layout";
-import { Alert, AlertDescription } from "@/components/ui/alert";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -335,6 +335,9 @@ export function TableCreateDialog({
   const fileRead = useSourceFileRead();
   const imagePath = sourceFile?.kind === "image" ? sourceFile.pathname : null;
   const fromImage = imagePath !== null;
+  /** A photo that gave no rows: nothing to name or create, only the reason. */
+  const photoFailed = fromImage && !!error && !csv.length && !fileRead.loading;
+  const noTable = photoFailed && error === t("imageNoTable");
   /** The chosen sheet's data rows (its header aside) and columns, when it passes a limit. */
   const chosen = sheets[sheetIndex];
   const sheetCut = chosen?.truncated
@@ -517,48 +520,52 @@ export function TableCreateDialog({
           // into view here rather than trusting the browser to.
           onFocus={(event) => event.target.scrollIntoView({ block: "nearest" })}
         >
-          <div className="grid gap-2">
-            <Label htmlFor="table-title">{t("title")}</Label>
-            <Input
-              id="table-title"
-              value={title}
-              onChange={(event) => {
-                setTitle(event.target.value);
-              }}
-              disabled={pending || !!attempt}
-              maxLength={160}
-            />
-          </div>
-          <div className="grid gap-2">
-            <Label htmlFor="table-project">{t("projectOptional")}</Label>
-            <select
-              id="table-project"
-              className={withEditableTextSize(
-                "bg-background h-10 rounded-md border px-3 py-2",
-              )}
-              value={projectId}
-              onChange={(event) => setProjectId(event.target.value)}
-              disabled={pending || !!attempt}
-            >
-              <option value="">{t("noProject")}</option>
-              {projects.data?.map((project) => (
-                <option value={project.id} key={project.id}>
-                  {project.name}
-                </option>
-              ))}
-            </select>
-          </div>
-          <div className="grid gap-2 sm:col-span-2">
-            <Label htmlFor="table-description">{t("description")}</Label>
-            <Textarea
-              id="table-description"
-              rows={2}
-              className="min-h-16"
-              value={description}
-              onChange={(event) => setDescription(event.target.value)}
-              disabled={pending || !!attempt}
-            />
-          </div>
+          {!photoFailed && (
+            <>
+              <div className="grid gap-2">
+                <Label htmlFor="table-title">{t("title")}</Label>
+                <Input
+                  id="table-title"
+                  value={title}
+                  onChange={(event) => {
+                    setTitle(event.target.value);
+                  }}
+                  disabled={pending || !!attempt}
+                  maxLength={160}
+                />
+              </div>
+              <div className="grid gap-2">
+                <Label htmlFor="table-project">{t("projectOptional")}</Label>
+                <select
+                  id="table-project"
+                  className={withEditableTextSize(
+                    "bg-background h-10 rounded-md border px-3 py-2",
+                  )}
+                  value={projectId}
+                  onChange={(event) => setProjectId(event.target.value)}
+                  disabled={pending || !!attempt}
+                >
+                  <option value="">{t("noProject")}</option>
+                  {projects.data?.map((project) => (
+                    <option value={project.id} key={project.id}>
+                      {project.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className="grid gap-2 sm:col-span-2">
+                <Label htmlFor="table-description">{t("description")}</Label>
+                <Textarea
+                  id="table-description"
+                  rows={2}
+                  className="min-h-16"
+                  value={description}
+                  onChange={(event) => setDescription(event.target.value)}
+                  disabled={pending || !!attempt}
+                />
+              </div>
+            </>
+          )}
           {/* A CSV opened from Files or chat is already chosen: the header
           names it, so the picker and its limits only show for a new table,
           or to choose another file when that one could not be read. */}
@@ -793,7 +800,10 @@ export function TableCreateDialog({
                         <th
                           key={column.id}
                           scope="col"
-                          className="px-2 py-1.5 font-medium whitespace-nowrap"
+                          className={cn(
+                            "px-2 py-1.5 font-medium whitespace-nowrap",
+                            column.type === "number" && "text-right",
+                          )}
                         >
                           {column.name}
                         </th>
@@ -804,7 +814,14 @@ export function TableCreateDialog({
                     {csv.slice(1).map((row, r) => (
                       <tr key={rowIds[r + 1]}>
                         {columns.map((column, i) => (
-                          <td key={column.id} className="px-2 py-1.5 align-top">
+                          <td
+                            key={column.id}
+                            className={cn(
+                              "px-2 py-1.5 align-top",
+                              column.type === "number" &&
+                                "text-right tabular-nums",
+                            )}
+                          >
                             {row[i]}
                           </td>
                         ))}
@@ -815,12 +832,20 @@ export function TableCreateDialog({
               </div>
             </section>
           )}
-          {error && (
-            <Alert variant="destructive" className="sm:col-span-2">
-              <AlertDescription>
-                <span className="min-w-0 break-words">{error}</span>
-              </AlertDescription>
+          {noTable ? (
+            <Alert className="sm:col-span-2">
+              <ImageOff aria-hidden />
+              <AlertTitle>{t("imageNoTableTitle")}</AlertTitle>
+              <AlertDescription>{error}</AlertDescription>
             </Alert>
+          ) : (
+            error && (
+              <Alert variant="destructive" className="sm:col-span-2">
+                <AlertDescription>
+                  <span className="min-w-0 break-words">{error}</span>
+                </AlertDescription>
+              </Alert>
+            )
           )}
           <p
             role="status"
@@ -846,15 +871,21 @@ export function TableCreateDialog({
               {t("openTable")}
             </Button>
           )}
-          <Button
-            variant="primary"
-            loading={pending}
-            // From Files the CSV is the point: no blank Table if it did not load.
-            disabled={fileRead.loading || (!!sourceFile && csv.length === 0)}
-            onClick={() => void handleCreate()}
-          >
-            {attempt?.tableId ? t("retry") : t("create")}
-          </Button>
+          {photoFailed ? (
+            <Button variant="outline" onClick={() => setOpen(false)}>
+              {t("close")}
+            </Button>
+          ) : (
+            <Button
+              variant="primary"
+              loading={pending}
+              // From Files the CSV is the point: no blank Table if it did not load.
+              disabled={fileRead.loading || (!!sourceFile && csv.length === 0)}
+              onClick={() => void handleCreate()}
+            >
+              {attempt?.tableId ? t("retry") : t("create")}
+            </Button>
+          )}
         </DialogFooter>
       </DialogContent>
     </Dialog>

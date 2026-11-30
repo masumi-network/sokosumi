@@ -59,7 +59,7 @@ describe("TableCreateDialog from a photo in Files", () => {
 
   it("shows every value read from the photo, then creates the Table", async () => {
     f.read.mockResolvedValue([
-      ["Item", ""],
+      ["Item", "Price"],
       ["Croissant", "3.50"],
       ["Tea", "2.80"],
     ]);
@@ -68,13 +68,16 @@ describe("TableCreateDialog from a photo in Files", () => {
     const preview = await screen.findByRole("region", { name: "photoRows" });
     expect(f.read).toHaveBeenCalledWith(PATH, expect.any(AbortSignal));
     expect(within(preview).getByText("Croissant")).toBeTruthy();
-    expect(within(preview).getByText("2.80")).toBeTruthy();
+    // Prices are numbers: right-aligned like every numeric column.
+    expect(within(preview).getByText("2.80").className).toContain("text-right");
+    expect(within(preview).getByText("Tea").className).not.toContain(
+      "text-right",
+    );
     expect(screen.getByLabelText("title")).toHaveValue("Price list");
-    // A blank header gets a name, as an Excel sheet's does.
     const names = screen.getAllByLabelText("columnName");
     expect(names.map((input) => (input as HTMLInputElement).value)).toEqual([
       "Item",
-      'untitledColumn {"number":2}',
+      "Price",
     ]);
     // The photo is not a CSV: no picker to choose one instead.
     expect(screen.queryByLabelText("importCsv")).toBeNull();
@@ -99,6 +102,32 @@ describe("TableCreateDialog from a photo in Files", () => {
 
     expect(await screen.findByText(message)).toBeTruthy();
     expect(screen.queryByLabelText("importCsv")).toBeNull();
-    expect(screen.getByRole("button", { name: "create" })).toBeDisabled();
+    // Nothing to name or create: only the reason and a way out.
+    expect(screen.queryByLabelText("title")).toBeNull();
+    expect(screen.queryByRole("button", { name: "create" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "close" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  });
+
+  it("titles the no-table state", async () => {
+    f.read.mockRejectedValue(
+      Object.assign(new Error("x"), { status: 422, kind: "no_table" }),
+    );
+    openPhoto();
+    expect(await screen.findByText("imageNoTableTitle")).toBeTruthy();
+  });
+
+  it("names a blank header, as an Excel sheet's is", async () => {
+    f.read.mockResolvedValue([
+      ["Item", ""],
+      ["Tea", "2.80"],
+    ]);
+    openPhoto();
+    await screen.findByRole("region", { name: "photoRows" });
+    expect(
+      screen
+        .getAllByLabelText("columnName")
+        .map((input) => (input as HTMLInputElement).value),
+    ).toEqual(["Item", 'untitledColumn {"number":2}']);
   });
 });

@@ -175,6 +175,19 @@ describe("ImageViewer", () => {
     expect(screen.queryByTestId("image-viewer")).not.toBeInTheDocument();
   });
 
+  it("keeps Print in the toolbar from md and in More below it", () => {
+    render(
+      <ImageViewer
+        images={[PHOTO]}
+        activeSrc={PHOTO.src}
+        onActiveSrcChange={vi.fn()}
+      />,
+    );
+    expect(screen.getByRole("button", { name: "Print" }).className).toContain(
+      "hidden md:inline-flex",
+    );
+  });
+
   it("prints without injecting markup from alt text into the print document", async () => {
     const maliciousAlt = 'evil" onerror="alert(1)</title></style><script>alert(1)</script>';
     const printSpy = vi.fn();

@@ -12470,11 +12470,13 @@
       "examples": "Beispiele",
       "makeTable": "Tabelle aus Foto erstellen",
       "readingImage": "Tabelle im Foto wird gelesen…",
-      "imageNoTable": "In diesem Foto wurde keine Tabelle oder Liste gefunden.",
+      "imageNoTable": "In diesem Foto wurde keine Tabelle oder Liste gefunden. Versuche ein Foto, auf dem die ganze Liste scharf und vollständig zu sehen ist.",
       "imageTooLarge": "Fotos bis 10 MB können gelesen werden.",
       "imageFailed": "Das Foto konnte nicht gelesen werden. Versuche es erneut.",
       "photoRows": "Zeilen aus dem Foto",
-      "photoCheck": "Aus einem Foto gelesen: Prüfe jeden Wert, bevor du die Tabelle erstellst. Zellen kannst du danach bearbeiten."
+      "photoCheck": "Prüfe jeden Wert, bevor du die Tabelle erstellst. Zahlenspalten lassen Nullen am Ende weg (3.80 wird als 3.8 gespeichert). Zellen kannst du danach bearbeiten.",
+      "imageNoTableTitle": "Keine Tabelle gefunden",
+      "close": "Schließen"
     },
     "ProjectScope": {
       "clearSearch": "Suche löschen",
