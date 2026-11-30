@@ -664,33 +664,87 @@ async function withMonthShape(
 }
 
 /**
- * Whether a settled chat turn auto-applied a marketing strategy edit via
+ * Scoped post-apply production target recorded by a settled chat turn's
  * `write_strategy` (`cmo.strategy_step.ended` with `apply.applied === true`).
+ * Returns `"none"` when no apply ran or all applied patches introduced zero
+ * production entries; `"scoped"` with the union of affected entry IDs when
+ * present; or `"unscoped"` for legacy events without `productionEntryIds`.
  */
-async function turnAppliedCmoStrategy(turnId: string): Promise<boolean> {
+async function cmoTurnAppliedProductionScope(
+  turnId: string,
+): Promise<
+  | { kind: "none" }
+  | { kind: "unscoped" }
+  | { kind: "scoped"; entryIds: string[] }
+> {
   const events = await prisma.sokoBotRuntimeEvent.findMany({
     where: { turnId, type: "cmo.strategy_step.ended" },
     select: { data: true },
   });
-  return events.some((event) => {
+  let sawApplied = false;
+  let sawUnscoped = false;
+  const entryIds = new Set<string>();
+  for (const event of events) {
     const data = event.data;
-    if (!data || typeof data !== "object" || Array.isArray(data)) return false;
-    if (!("state" in data) || data.state !== "saved") return false;
-    if (!("apply" in data)) return false;
+    if (!data || typeof data !== "object" || Array.isArray(data)) continue;
+    if (!("state" in data) || data.state !== "saved") continue;
+    if (!("apply" in data)) continue;
     const apply = data.apply;
-    if (!apply || typeof apply !== "object" || Array.isArray(apply)) {
-      return false;
+    if (!apply || typeof apply !== "object" || Array.isArray(apply)) continue;
+    if (!("applied" in apply) || apply.applied !== true) continue;
+    sawApplied = true;
+    if (
+      "productionEntryIds" in apply &&
+      Array.isArray(apply.productionEntryIds)
+    ) {
+      for (const id of apply.productionEntryIds) {
+        if (typeof id === "string" && id.trim().length > 0) {
+          entryIds.add(id);
+        }
+      }
+    } else {
+      sawUnscoped = true;
     }
-    return "applied" in apply && apply.applied === true;
+  }
+  if (!sawApplied) return { kind: "none" };
+  if (sawUnscoped) return { kind: "unscoped" };
+  if (entryIds.size === 0) return { kind: "none" };
+  return { kind: "scoped", entryIds: [...entryIds] };
+}
+
+/**
+ * Loads the entry-ID scope recorded on a finished `cmo:production:` turn's
+ * `cmo.production.snapshot` event, or `undefined` for unscoped month runs.
+ */
+async function turnProductionScopeEntryIds(
+  turnId: string,
+): Promise<string[] | undefined> {
+  const rows = await prisma.sokoBotRuntimeEvent.findMany({
+    where: { turnId, type: "cmo.production.snapshot" },
+    orderBy: [{ startIndex: "asc" }],
+    select: { data: true },
   });
+  for (const row of rows) {
+    const data = row.data;
+    if (!data || typeof data !== "object" || Array.isArray(data)) continue;
+    if ("delta" in data && data.delta === true) continue;
+    if ("entryIds" in data && Array.isArray(data.entryIds)) {
+      return data.entryIds.filter(
+        (id): id is string => typeof id === "string" && id.trim().length > 0,
+      );
+    }
+    return undefined;
+  }
+  return undefined;
 }
 
 /**
  * After any foreground turn of Cuso ends: the first plan when the research
  * (or a brand fix that ran before it) is in, otherwise the next brand fix
  * the owner asked for meanwhile. After a chat turn that auto-applied a
- * strategy edit, starts production only if undrafted pieces still remain.
- * After a production run, the month's next step.
+ * strategy edit, starts production only for entries the patch itself left
+ * unmaterialized. After a production run, the month's next step (keeping any
+ * entry-ID scope from that run).
  */
 export async function afterCmoTurn(input: {
   sokoBotId: string;
@@ -701,7 +755,19 @@ export async function afterCmoTurn(input: {
   // A production run that ended moves the month on now, not at the next
   // ten-minute sync: NMKR's second run waited eight minutes for it.
   if (input.clientTurnId?.startsWith(CMO_PRODUCTION_TURN_PREFIX)) {
-    await startCmoProduction(input.sokoBotId);
+    const scopedEntryIds = input.turnId
+      ? await turnProductionScopeEntryIds(input.turnId)
+      : undefined;
+    if (scopedEntryIds !== undefined) {
+      if (scopedEntryIds.length > 0) {
+        await startCmoProduction(input.sokoBotId, {
+          onlyIfPending: true,
+          onlyForEntryIds: scopedEntryIds,
+        });
+      }
+    } else {
+      await startCmoProduction(input.sokoBotId);
+    }
     return null;
   }
   const cuso = await findCusoForBot(input.sokoBotId);
@@ -720,12 +786,20 @@ export async function afterCmoTurn(input: {
     !next &&
     input.turnId &&
     !input.clientTurnId?.startsWith(ONBOARDING_TURN_PREFIX) &&
-    !input.clientTurnId?.startsWith(STRATEGY_TURN_PREFIX) &&
-    (await turnAppliedCmoStrategy(input.turnId))
+    !input.clientTurnId?.startsWith(STRATEGY_TURN_PREFIX)
   ) {
     // Deferred from withOwnerApply so production never races the active CHAT
-    // turn and skips spawning any EVENT turn when 0 undrafted pieces remain.
-    await startCmoProduction(cuso.sokoBotId, { onlyIfPending: true });
+    // turn and skips spawning any EVENT turn when the patch left zero newly
+    // unmaterialized pieces (leaving untouched pre-existing entries alone).
+    const productionScope = await cmoTurnAppliedProductionScope(input.turnId);
+    if (productionScope.kind === "scoped") {
+      await startCmoProduction(cuso.sokoBotId, {
+        onlyIfPending: true,
+        onlyForEntryIds: productionScope.entryIds,
+      });
+    } else if (productionScope.kind === "unscoped") {
+      await startCmoProduction(cuso.sokoBotId, { onlyIfPending: true });
+    }
   }
   return next;
 }
