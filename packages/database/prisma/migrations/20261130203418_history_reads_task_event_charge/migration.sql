@@ -7,23 +7,46 @@
 -- the same amount.
 --
 -- One transaction: Prisma sends a file that holds a DO block beside other
--- statements as one query, so all of it applies or none. The order would also
--- be right statement by statement: the guard, the new function, its trigger
--- (beside the old bodies it refreshes a Task to the same amount), then the two
--- bodies that read the link.
+-- statements as one query, so all of it applies or none. LOCK TABLE needs
+-- that: sent alone it fails with 25P01 and nothing is applied. Every
+-- statement is safe to run again. The order: the table locks, the guard, the
+-- new function, its trigger (beside the old bodies it refreshes a Task to the
+-- same amount), then the two bodies that read the link.
+--
+-- The table locks make the guard hold until the new bodies are live. SHARE on
+-- "taskEvent" and `task_event_charge` first waits for every open transaction
+-- that wrote a Task event or a link, so the guard reads what they committed,
+-- and from then to the end of this file no event and no link is written:
+-- writers of Task events wait once, readers do not. Without the locks a
+-- charge of a release before #8763 (an event with its column, no link) could
+-- commit after the guard had read and before the bodies changed, and its
+-- amount would leave the Task at the next refresh.
+--
+-- The locks do not cover "Transaction". With every event's column and link on
+-- the same debit, both bodies read the same debit rows, whatever their
+-- amounts, so a debit that changes beside this file changes no Task's amount
+-- differently under the old bodies and the new. The guard's rule that a
+-- linked debit is a spend therefore holds for the rows the guard read, not
+-- for a debit that changes after.
 --
 -- If the deploy fails here with P3018:
 -- - 55000 ("History cannot read task_event_charge yet"): the guard found a
 --   charged Task event without an equal link (same debit, same Network tag),
---   or a link whose event has no value in its column. Nothing was applied and
---   the previous bodies stay. The cure is data, never an edit of the guard:
---   run the statement of the folder before this one, which links every charge
---   it has evidence for, and explain each row that is still counted (an event
+--   a link whose event has no value in its column, or a link whose debit is
+--   not a spend (its amount is zero or positive). Nothing was applied and the
+--   previous bodies stay. The cure is data, never an edit of the guard: run
+--   the statement of the folder before this one, which links every charge it
+--   has evidence for, and explain each row that is still counted (an event
 --   tagged `preprod`, a debit that is not a spend, a claim or an x402 payment
 --   that names another debit or chain) before anything else is changed.
--- - 55P03 (lock timeout): CREATE TRIGGER waited more than 5 s for an open
---   transaction that wrote a link. Nothing was applied.
--- Either way: `pnpm exec prisma migrate resolve --rolled-back
+-- - 55P03 (lock timeout): a transaction that wrote a Task event or a link
+--   stayed open for more than 5 s. Nothing was applied, the timeout setting
+--   included.
+-- - 40P01 (deadlock): a transaction that had reached the link table first and
+--   then wrote a Task event (a debit's delete, where its key to the link
+--   fires before its key to the event) met the table locks, and PostgreSQL
+--   ended this side. Nothing was applied.
+-- Each time: `pnpm exec prisma migrate resolve --rolled-back
 -- 20261130203418_history_reads_task_event_charge` on the direct URL
 -- (DATABASE_URL_UNPOOLED), then deploy again.
 --
@@ -34,21 +57,26 @@
 -- request).
 SET lock_timeout = '5s';
 
+LOCK TABLE "taskEvent", "task_event_charge" IN SHARE MODE;
+
 DO $guard$
 DECLARE
   without_link bigint;
   without_column bigint;
+  without_spend bigint;
 BEGIN
   SELECT
     count(*) FILTER (WHERE e."transactionId" IS NOT NULL AND (l."taskEventId" IS NULL
       OR l."transactionId" <> e."transactionId" OR l."network" IS DISTINCT FROM e."network")),
-    count(*) FILTER (WHERE l."taskEventId" IS NOT NULL AND e."transactionId" IS NULL)
-  INTO without_link, without_column
+    count(*) FILTER (WHERE l."taskEventId" IS NOT NULL AND e."transactionId" IS NULL),
+    count(*) FILTER (WHERE t."amount" >= 0)
+  INTO without_link, without_column, without_spend
   FROM "taskEvent" e
   LEFT JOIN "task_event_charge" l ON l."taskEventId" = e."id"
+  LEFT JOIN "Transaction" t ON t."id" = l."transactionId"
   WHERE e."transactionId" IS NOT NULL OR l."taskEventId" IS NOT NULL;
-  IF without_link > 0 OR without_column > 0 THEN
-    RAISE EXCEPTION 'History cannot read task_event_charge yet: % charged Task events without an equal link, % links whose event has no charge column', without_link, without_column
+  IF without_link > 0 OR without_column > 0 OR without_spend > 0 THEN
+    RAISE EXCEPTION 'History cannot read task_event_charge yet: % charged Task events without an equal link, % links whose event has no charge column, % links whose debit is not a spend', without_link, without_column, without_spend
       USING ERRCODE = '55000';
   END IF;
 END

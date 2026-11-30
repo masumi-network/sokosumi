@@ -11,7 +11,11 @@
  * plain connection, never inside a transaction of the test's.
  *
  * - The guard refuses with 55000 for each kind of row that would change an
- *   amount, and then nothing is applied.
+ *   amount, and for a linked debit that is no spend, and then nothing is
+ *   applied.
+ * - The second file waits for every open writer of a Task event or a link
+ *   before its guard reads, so a charge without a link that commits beside it
+ *   is refused too; after 5 s of waiting it gives up and leaves nothing.
  * - On agreeing rows both files apply, no History row changes, and a second
  *   run changes nothing.
  * - The second file is right after each of its statements, and so is its
@@ -100,6 +104,88 @@ async function refusalOf(sql: string) {
 
 async function one<T>(sql: string, values: unknown[] = []): Promise<T> {
   return (await db.query(sql, values)).rows[0] as T;
+}
+
+/** More connections to the copy; open transactions are rolled back afterwards. */
+async function withSessions<T>(
+  count: number,
+  run: (sessions: Client[]) => Promise<T>,
+): Promise<T> {
+  const sessions = Array.from(
+    { length: count },
+    () => new Client({ connectionString: copy.url }),
+  );
+  try {
+    await Promise.all(sessions.map((session) => session.connect()));
+    return await run(sessions);
+  } finally {
+    for (const session of sessions) {
+      await session.query("ROLLBACK").catch(() => undefined);
+    }
+    await Promise.all(sessions.map((session) => session.end()));
+  }
+}
+
+async function pidOf(session: Client) {
+  const { rows } = await session.query<{ pid: number }>(
+    "SELECT pg_backend_pid() AS pid",
+  );
+  return rows[0].pid;
+}
+
+/** Waits until PostgreSQL reports `waiter` blocked; the backends it waits for. */
+async function blockersOf(watch: Client, waiter: number) {
+  for (let tries = 0; tries < 400; tries += 1) {
+    const { rows } = await watch.query<{ pids: number[] }>(
+      "SELECT pg_blocking_pids($1) AS pids",
+      [waiter],
+    );
+    if (rows[0].pids.length > 0) return rows[0].pids;
+    await new Promise((resolve) => setTimeout(resolve, 25));
+  }
+  throw new Error(`Backend ${waiter} did not wait`);
+}
+
+/** A charge of a Task: the debit, its tagged event and, unless `link` is false, the link. */
+function charge(
+  on: Client,
+  task: string,
+  id: string,
+  cents: number,
+  link = true,
+) {
+  return on.query(
+    `INSERT INTO "Transaction" (id, "updatedAt", amount) VALUES ('${id}', now(), ${-cents});
+     INSERT INTO "taskEvent" (id, "updatedAt", "taskId", "transactionId", network)
+       VALUES ('${id}', now(), '${task}', '${id}', 'mainnet');
+     ${link ? `INSERT INTO task_event_charge VALUES ('${id}', 'mainnet', '${id}');` : ""}`,
+  );
+}
+
+/** Tasks of the copy's workspace, named by their ids. */
+async function tasks(...ids: string[]) {
+  for (const id of ids) {
+    await db.query(
+      `INSERT INTO task (id, "updatedAt", name, "workspaceId") VALUES ($1, now(), $1, $2)`,
+      [id, WORKSPACE],
+    );
+  }
+}
+
+/** Removes Tasks and the debits whose ids start with a Task's id. */
+async function removeTasks(...ids: string[]) {
+  for (const id of ids) {
+    await db.query("DELETE FROM task WHERE id = $1", [id]);
+    await db.query(`DELETE FROM "Transaction" WHERE id LIKE $1 || '-%'`, [id]);
+  }
+}
+
+async function amountsOf(on: Client, task: string) {
+  const { rows } = await on.query(
+    "SELECT by_column::int, by_link::int, stored::int FROM h54_amounts($1)",
+    [task],
+  );
+  return rows[0];
 }
 
 /** The guard's digest formula of the layout files, for the two bodies. */
@@ -399,44 +485,250 @@ describe.runIf(enabled && !onSplitLayout)(
       [
         "a charged event without a link",
         { tag: "mainnet", column: -7 },
-        [1, 0],
+        [1, 0, 0],
       ],
       [
         "a link that names another debit",
         { tag: "mainnet", column: -7, link: -7 },
-        [1, 0],
+        [1, 0, 0],
       ],
       [
         "a charged event tagged preprod",
         { tag: "preprod", column: -7 },
-        [1, 0],
+        [1, 0, 0],
       ],
       [
-        "a charged event whose debit is no spend",
+        "a charged event without a link whose debit is no spend",
         { tag: null, column: 5 },
-        [1, 0],
+        [1, 0, 0],
       ],
       [
         "a link whose event has no value in its column",
         { tag: "mainnet", column: null, link: -7 },
-        [0, 1],
+        [0, 1, 0],
+      ],
+      [
+        "a charged event with its equal link whose debit is zero",
+        { tag: "mainnet", column: 0, link: "same" },
+        [0, 0, 1],
+      ],
+      [
+        "a charged event with its equal link whose debit is positive",
+        { tag: "mainnet", column: 13, link: "same" },
+        [0, 0, 1],
       ],
     ] as const)(
       "refuses with 55000 and applies nothing while the database holds %s",
-      async (_name, charge, [withoutLink, withoutColumn]) => {
+      async (_name, row, [withoutLink, withoutColumn, withoutSpend]) => {
         await toMain();
-        const remove = await hostile(charge);
+        const remove = await hostile(row);
         try {
           const before = await rows();
           expect(await refusalOf(READS_LINK)).toEqual({
             code: "55000",
-            message: `History cannot read task_event_charge yet: ${withoutLink} charged Task events without an equal link, ${withoutColumn} links whose event has no charge column`,
+            message: `History cannot read task_event_charge yet: ${withoutLink} charged Task events without an equal link, ${withoutColumn} links whose event has no charge column, ${withoutSpend} links whose debit is not a spend`,
           });
           expect(await bodies()).toEqual(MAIN_BODIES);
           expect(await added()).toEqual({ triggers: [], functions: 0 });
           expect(await rows()).toEqual(before);
         } finally {
           await remove();
+        }
+      },
+      CASE_TIMEOUT,
+    );
+
+    // The writers are Read Committed: the table lock holds at every isolation
+    // level, and no serialization failure, which depends on the plan, decides
+    // the case.
+    it(
+      "waits for every open writer of a Task event, and refuses when one of them committed a charge without a link",
+      async () => {
+        const [OLD, LINKED] = ["h54-two-old", "h54-two-linked"];
+        await toMain();
+        expect(await refusalOf(CATCH_UP)).toBeNull();
+        let applying: ReturnType<typeof refusalOf> | undefined;
+        try {
+          await tasks(OLD, LINKED);
+          await charge(db, OLD, `${OLD}-13`, 13);
+          const self = await pidOf(db);
+          const seen = await withSessions(3, async ([old, linked, watch]) => {
+            // A release before the link: the debit and its event, no link.
+            await old.query("BEGIN");
+            await charge(old, OLD, `${OLD}-7`, 7, false);
+            await linked.query("BEGIN");
+            await charge(linked, LINKED, `${LINKED}-5`, 5);
+            applying = refusalOf(READS_LINK);
+            const waitedFor = await blockersOf(watch, self);
+            const writers = [await pidOf(old), await pidOf(linked)];
+            await old.query("COMMIT");
+            await linked.query("COMMIT");
+            return {
+              waitedForBothWriters: writers.every((pid) =>
+                waitedFor.includes(pid),
+              ),
+              refusal: await applying,
+            };
+          });
+          // An event without a charge refreshes the Task under the bodies that are live.
+          await db.query(
+            `INSERT INTO "taskEvent" (id, "updatedAt", "taskId", comment)
+             VALUES ('${OLD}-comment', now(), '${OLD}', 'no charge')`,
+          );
+
+          expect({
+            ...seen,
+            bodies: await bodies(),
+            added: await added(),
+            old: await amountsOf(db, OLD),
+            linked: await amountsOf(db, LINKED),
+          }).toEqual({
+            waitedForBothWriters: true,
+            refusal: {
+              code: "55000",
+              message:
+                "History cannot read task_event_charge yet: 1 charged Task events without an equal link, 0 links whose event has no charge column, 0 links whose debit is not a spend",
+            },
+            bodies: MAIN_BODIES,
+            added: { triggers: [], functions: 0 },
+            old: { by_column: 20, by_link: 13, stored: 20 },
+            linked: { by_column: 5, by_link: 5, stored: 5 },
+          });
+
+          // The cure: the catch-up links the charge, and the amount stays.
+          expect(await refusalOf(CATCH_UP)).toBeNull();
+          expect(await refusalOf(READS_LINK)).toBeNull();
+          expect(await amountsOf(db, OLD)).toEqual({
+            by_column: 20,
+            by_link: 20,
+            stored: 20,
+          });
+        } finally {
+          await applying;
+          await removeTasks(OLD, LINKED);
+        }
+      },
+      CASE_TIMEOUT,
+    );
+
+    it(
+      "gives up with 55P03 after 5 s beside a writer of a Task event that stays open, leaves nothing, and applies when run again",
+      async () => {
+        await toMain();
+        await withSessions(1, async ([open]) => {
+          await open.query("BEGIN");
+          await open.query(
+            `INSERT INTO "taskEvent" (id, "updatedAt", "taskId", comment)
+             VALUES ('h54-stays-open', now(), 'h54-many', 'no charge')`,
+          );
+          expect(await refusalOf(READS_LINK)).toMatchObject({ code: "55P03" });
+          expect(await bodies()).toEqual(MAIN_BODIES);
+          expect(await added()).toEqual({ triggers: [], functions: 0 });
+          expect(await one("SHOW lock_timeout")).toEqual({ lock_timeout: "0" });
+        });
+        expect(await refusalOf(READS_LINK)).toBeNull();
+        expect(await storedAgainstFunction()).toEqual({ tasks: 1, differ: 0 });
+      },
+      CASE_TIMEOUT,
+    );
+
+    // A debit's delete whose key to the link fires before its key to the
+    // event takes the two tables in the other order than the migration.
+    it(
+      "ends one side with 40P01 beside a transaction that holds the link table and then writes a Task event, and whichever side it ends, nothing is half applied",
+      async () => {
+        await toMain();
+        const self = await pidOf(db);
+        const ended = await withSessions(2, async ([writer, watch]) => {
+          await writer.query(
+            "BEGIN; LOCK TABLE task_event_charge IN ROW EXCLUSIVE MODE",
+          );
+          const applying = refusalOf(READS_LINK);
+          await blockersOf(watch, self);
+          const writing = writer
+            .query(
+              `INSERT INTO "taskEvent" (id, "updatedAt", "taskId", comment)
+               VALUES ('h54-other-order', now(), 'h54-many', 'no charge')`,
+            )
+            .then(
+              () => null,
+              (error: { code?: string }) => error.code,
+            );
+          return {
+            migration: (await applying)?.code ?? null,
+            writer: await writing,
+          };
+        });
+        expect([ended.migration, ended.writer].filter(Boolean)).toEqual([
+          "40P01",
+        ]);
+        const applied = ended.migration === null;
+        expect({
+          main: JSON.stringify(await bodies()) === JSON.stringify(MAIN_BODIES),
+          added: await added(),
+        }).toEqual({
+          main: !applied,
+          added: applied
+            ? { triggers: ["history_task_event_charge_sync"], functions: 1 }
+            : { triggers: [], functions: 0 },
+        });
+        expect(await refusalOf(READS_LINK)).toBeNull();
+        expect(await storedAgainstFunction()).toEqual({ tasks: 1, differ: 0 });
+      },
+      CASE_TIMEOUT,
+    );
+
+    // The lock covers events and links, not debits: with every event's column
+    // and link on one debit, both bodies read the same debit rows, whatever
+    // their amounts. So the rule on spends holds for what the guard read, as
+    // it does for a debit that changes a moment after the migration.
+    it(
+      "takes no lock on the debits: one that stops being a spend after the guard read it leaves the amounts equal, and the next run refuses it",
+      async () => {
+        const TASK = "h54-turns";
+        await toMain();
+        let applying: ReturnType<typeof refusalOf> | undefined;
+        try {
+          await tasks(TASK);
+          await charge(db, TASK, `${TASK}-11`, 11);
+          await charge(db, TASK, `${TASK}-7`, 7);
+          const self = await pidOf(db);
+          const seen = await withSessions(
+            3,
+            async ([holder, writer, watch]) => {
+              // SHARE beside the migration's own SHARE: its LOCK TABLE and its
+              // guard pass, and CREATE TRIGGER waits for this session.
+              await holder.query(
+                "BEGIN; LOCK TABLE task_event_charge IN SHARE MODE",
+              );
+              applying = refusalOf(READS_LINK);
+              await blockersOf(watch, self);
+              await writer.query(
+                `UPDATE "Transaction" SET amount = 13 WHERE id = '${TASK}-11'`,
+              );
+              const beforeItApplied = await amountsOf(watch, TASK);
+              await holder.query("COMMIT");
+              return {
+                beforeItApplied,
+                refusal: await applying,
+              };
+            },
+          );
+          expect({ ...seen, applied: await amountsOf(db, TASK) }).toEqual({
+            beforeItApplied: { by_column: 7, by_link: 7, stored: 7 },
+            refusal: null,
+            applied: { by_column: 7, by_link: 7, stored: 7 },
+          });
+
+          await toMain();
+          expect(await refusalOf(READS_LINK)).toEqual({
+            code: "55000",
+            message:
+              "History cannot read task_event_charge yet: 0 charged Task events without an equal link, 0 links whose event has no charge column, 1 links whose debit is not a spend",
+          });
+        } finally {
+          await applying;
+          await removeTasks(TASK);
         }
       },
       CASE_TIMEOUT,
@@ -530,13 +822,6 @@ describe.runIf(enabled && !onSplitLayout)(
           new Client({ connectionString: copy.url }),
           new Client({ connectionString: copy.url }),
         ];
-        const charge = (on: Client, id: string, cents: number) =>
-          on.query(
-            `INSERT INTO "Transaction" (id, "updatedAt", amount) VALUES ('${id}', now(), ${-cents});
-             INSERT INTO "taskEvent" (id, "updatedAt", "taskId", "transactionId", network)
-               VALUES ('${id}', now(), 'h54-open', '${id}', 'mainnet');
-             INSERT INTO task_event_charge VALUES ('${id}', 'mainnet', '${id}');`,
-          );
         await db.query(
           `ALTER TABLE "taskEvent" DROP CONSTRAINT "taskEvent_transactionId_fkey"`,
         );
@@ -546,13 +831,13 @@ describe.runIf(enabled && !onSplitLayout)(
             `INSERT INTO task (id, "updatedAt", name, "workspaceId")
              VALUES ('h54-open', now(), 'Open charge', '${WORKSPACE}')`,
           );
-          await charge(db, "h54-open-1", 3);
-          await charge(db, "h54-open-2", 4);
+          await charge(db, "h54-open", "h54-open-1", 3);
+          await charge(db, "h54-open", "h54-open-2", 4);
 
           const { pid } = (await open.query("SELECT pg_backend_pid() AS pid"))
             .rows[0] as { pid: number };
           await open.query("BEGIN ISOLATION LEVEL SERIALIZABLE");
-          await charge(open, "h54-open-3", 5);
+          await charge(open, "h54-open", "h54-open-3", 5);
           const deleting = other.query(
             `DELETE FROM "Transaction" WHERE id = 'h54-open-2'`,
           );
