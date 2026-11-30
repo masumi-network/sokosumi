@@ -98,6 +98,8 @@ const MODELS: TalkingVideoModel[] = [
 
 export const DEFAULT_TALKING_VIDEO_MODEL_ID = "avatar-6-turbo";
 
+export type TalkingVideoGender = "female" | "male";
+
 export interface TalkingVideoPresenter {
   id: string;
   name: string;
@@ -107,9 +109,38 @@ export interface TalkingVideoPresenter {
   imageUrl: string;
   /** The stock voice that sounds like this presenter, picked with them. */
   voice: TalkingVideoVoice;
+  /** Voice gender paired with this presenter so voices never mismatch them. */
+  gender: TalkingVideoGender;
 }
 
 type TalkingVideoVoice = (typeof SOKO_BOT_VOICEOVER_VOICES)[number];
+
+/** Voice gender for each stock voice, so a stock presenter gets a matching voice. */
+export const TALKING_VIDEO_VOICE_GENDERS: Record<
+  TalkingVideoVoice,
+  TalkingVideoGender | "neutral"
+> = {
+  Aria: "female",
+  Roger: "male",
+  Sarah: "female",
+  Laura: "female",
+  Charlie: "male",
+  George: "male",
+  Callum: "male",
+  River: "neutral",
+  Liam: "male",
+  Charlotte: "female",
+  Alice: "female",
+  Matilda: "female",
+  Will: "male",
+  Jessica: "female",
+  Eric: "male",
+  Chris: "male",
+  Brian: "male",
+  Daniel: "male",
+  Lily: "female",
+  Bill: "male",
+};
 
 const PRESENTER_BASE_URL =
   "https://igcd4cnfvuav1zto.public.blob.vercel-storage.com/vendor/talking-video/presenters";
@@ -119,6 +150,7 @@ function presenter(
   name: string,
   description: string,
   voice: TalkingVideoVoice,
+  gender: TalkingVideoGender,
 ): TalkingVideoPresenter {
   return {
     id,
@@ -126,6 +158,7 @@ function presenter(
     description,
     imageUrl: `${PRESENTER_BASE_URL}/${id}.jpg`,
     voice,
+    gender,
   };
 }
 
@@ -135,48 +168,88 @@ export const TALKING_VIDEO_PRESENTERS: TalkingVideoPresenter[] = [
     "Maya",
     "Woman in her late twenties, casual, at home.",
     "Sarah",
+    "female",
   ),
   presenter(
     "jonas",
     "Jonas",
     "Man in his thirties, casual, in a home office.",
     "Chris",
+    "male",
   ),
   presenter(
     "aisha",
     "Aisha",
     "Woman in her thirties, smart, in an office.",
     "Alice",
+    "female",
   ),
   presenter(
     "leo",
     "Leo",
     "Man in his early twenties, relaxed, in a studio.",
     "Liam",
+    "male",
   ),
   presenter(
     "elena",
     "Elena",
     "Woman in her forties, warm, in a kitchen.",
     "Matilda",
+    "female",
   ),
   presenter(
     "david",
     "David",
     "Man in his fifties, calm, in a workshop.",
     "Brian",
+    "male",
   ),
   presenter(
     "mei",
     "Mei",
     "Woman in her twenties, bright, in a café.",
     "Jessica",
+    "female",
   ),
-  presenter("omar", "Omar", "Man in his forties, friendly, in a shop.", "Eric"),
+  presenter(
+    "omar",
+    "Omar",
+    "Man in his forties, friendly, in a shop.",
+    "Eric",
+    "male",
+  ),
 ];
 
 export const DEFAULT_TALKING_VIDEO_VOICE =
   "Sarah" satisfies (typeof SOKO_BOT_VOICEOVER_VOICES)[number];
+
+/**
+ * Resolves a stock voice for a presenter: stock presenters default to their own
+ * paired voice and replace an opposite-gender voice with their paired voice so a
+ * male presenter never speaks with a female voice (or vice versa). Neutral
+ * voices and owner-photo presenters keep any valid requested voice.
+ */
+export function resolveTalkingVideoVoice(
+  chosen: { kind: "stock"; id: string } | { kind: "file" },
+  requestedVoice?: string | null,
+): TalkingVideoVoice {
+  const validVoice = (SOKO_BOT_VOICEOVER_VOICES as readonly string[]).includes(
+    requestedVoice ?? "",
+  )
+    ? (requestedVoice as TalkingVideoVoice)
+    : null;
+  if (chosen.kind === "stock") {
+    const stock = findTalkingVideoPresenter(chosen.id);
+    if (!stock) return validVoice ?? DEFAULT_TALKING_VIDEO_VOICE;
+    if (!validVoice) return stock.voice;
+    const voiceGender = TALKING_VIDEO_VOICE_GENDERS[validVoice];
+    return voiceGender === "neutral" || voiceGender === stock.gender
+      ? validVoice
+      : stock.voice;
+  }
+  return validVoice ?? DEFAULT_TALKING_VIDEO_VOICE;
+}
 
 export interface TalkingVideoCatalog {
   defaultModelId: string;

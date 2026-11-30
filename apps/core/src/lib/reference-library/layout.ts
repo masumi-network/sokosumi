@@ -3,6 +3,7 @@ import sharp from "sharp";
 import { z } from "zod";
 
 import { rethrowAiGatewayFailure } from "@/lib/ai-gateway-budget";
+import { flattenSurfaceColor } from "@/lib/image-studio/brand-overlay";
 import {
   localChatGptPlanEnabled,
   localChatGptPlanModel,
@@ -40,9 +41,10 @@ function costOf(result: {
 }
 
 async function jpeg(bytes: Uint8Array, px = 1024): Promise<Buffer> {
+  const background = await flattenSurfaceColor(bytes);
   return sharp(bytes)
     .rotate()
-    .flatten({ background: "#ffffff" })
+    .flatten({ background })
     .resize(px, px, { fit: "inside", withoutEnlargement: true })
     .jpeg({ quality: 85 })
     .toBuffer();
@@ -128,8 +130,14 @@ export async function describeBrandPictureStyle(
 }
 
 /** Without a DESIGN.md: a plain modern look in the brand's colours. */
-export function fallbackPictureStyle(colours: readonly string[]): string {
-  return `Clean, modern flat illustration with crisp shapes and generous whitespace, flat depth, no gradients, no paper texture, no grain or ageing${colours.length > 0 ? `, in the brand's colours ${colours.join(", ")} with ${colours[0]} leading` : ""}. Letter the headline in a bold, tightly tracked modern sans-serif.`;
+export function fallbackPictureStyle(
+  colours: readonly string[],
+  options: { darkSurface?: boolean } = {},
+): string {
+  const space = options.darkSurface
+    ? "a dark canvas and generous breathing room"
+    : "generous whitespace";
+  return `Clean, modern flat illustration with crisp shapes and ${space}, flat depth, no gradients, no paper texture, no grain or ageing${colours.length > 0 ? `, in the brand's colours ${colours.join(", ")} with ${colours[0]} leading` : ""}. Letter the headline in a bold, tightly tracked modern sans-serif.`;
 }
 
 const pickSchema = z.object({

@@ -16,6 +16,7 @@ vi.mock("@/services/cmo-brand-visual.service", () => ({
 const files = vi.hoisted(() => ({
   put: vi.fn(),
   list: vi.fn(),
+  head: vi.fn(),
   reserve: vi.fn(),
   activate: vi.fn(),
   updateFileMetadata: vi.fn(),
@@ -33,7 +34,11 @@ vi.mock("@/config/env", async (importOriginal) => {
     getEnv: () => ({ ...actual.getEnv(), BLOB_READ_WRITE_TOKEN: "t" }),
   };
 });
-vi.mock("@vercel/blob", () => ({ put: files.put, list: files.list }));
+vi.mock("@vercel/blob", () => ({
+  put: files.put,
+  list: files.list,
+  head: files.head,
+}));
 vi.mock("@vercel/functions", () => ({ waitUntil: vi.fn() }));
 vi.mock("@/lib/files/in-process-indexer", () => ({
   nudgeFileIndexing: vi.fn(),
@@ -129,6 +134,7 @@ import {
   cmoCompetitorPages,
   cmoOwnPages,
   listCmoBrandPictures,
+  readCmoBrandLogo,
   scheduleCmoBrandMedia,
   scheduleMissingCmoBrandIndex,
 } from "./cmo-brand-media.service";
@@ -773,5 +779,24 @@ describe("the Project's brand research", () => {
       }),
     ).toBeNull();
     expect(files.list).not.toHaveBeenCalled();
+  });
+
+  it("returns the dark logo's fileId when research saved only logo-dark.png", async () => {
+    db.fileProjectLink.findMany.mockResolvedValue([
+      researchFile("f-dark-logo", "Logo/logo-dark.png"),
+    ]);
+    files.head.mockResolvedValue({ url: "https://blob.example/logo-dark.png" });
+    const fetchSpy = vi
+      .spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(new Response(new Uint8Array([9, 8, 7])));
+    try {
+      const result = await readCmoBrandLogo("project-1");
+      expect(result.logo).toBeNull();
+      expect(result.dark).toEqual(new Uint8Array([9, 8, 7]));
+      expect(result.fileId).toBe("f-dark-logo");
+      expect(result.darkFileId).toBe("f-dark-logo");
+    } finally {
+      fetchSpy.mockRestore();
+    }
   });
 });

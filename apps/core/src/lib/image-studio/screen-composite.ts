@@ -106,10 +106,14 @@ export async function placeScreen(
 }
 
 /**
- * Where a phone capture goes: a phone stood in the middle, taller than the
- * panel and narrow, so it stays clear of the logo corner on the right.
+ * Where a phone capture goes: stood inside `SCREEN_PANEL` so it stays clear
+ * of the top-quarter headline above it and the logo corner below it on every
+ * aspect ratio.
  */
-export const PHONE_PANEL = { top: 0.28, bottom: 0.97 } as const;
+export const PHONE_PANEL = {
+  top: SCREEN_PANEL.top,
+  bottom: SCREEN_PANEL.bottom,
+} as const;
 
 /** The phone's bezel, as a share of its screen's width. */
 const BEZEL = 0.045;
@@ -124,24 +128,31 @@ async function placePhone(
     shotSize.height,
     Math.round(shotSize.width * PHONE_SCREEN),
   );
-  const outer = Math.round(
+  const maxWidth = Math.round(
+    size.width * (SCREEN_PANEL.right - SCREEN_PANEL.left),
+  );
+  const maxHeight = Math.round(
     size.height * (PHONE_PANEL.bottom - PHONE_PANEL.top),
   );
-  // The screen's height plus a bezel above and below fills the phone.
-  const screenHeight = Math.round(
-    outer / (1 + (2 * BEZEL * shotSize.width) / shownHeight),
+  // Fit the phone (screen + bezel on all four sides) inside `SCREEN_PANEL`.
+  const maxScreenHeight =
+    maxHeight / (1 + (2 * BEZEL * shotSize.width) / shownHeight);
+  const maxScreenWidth = maxWidth / (1 + 2 * BEZEL);
+  const scale = Math.min(
+    maxScreenHeight / shownHeight,
+    maxScreenWidth / shotSize.width,
   );
-  const screenWidth = Math.max(
-    1,
-    Math.round((screenHeight * shotSize.width) / shownHeight),
-  );
+  const screenHeight = Math.max(1, Math.round(shownHeight * scale));
+  const screenWidth = Math.max(1, Math.round(shotSize.width * scale));
   const bezel = Math.max(2, Math.round(screenWidth * BEZEL));
   const phone = {
     width: screenWidth + 2 * bezel,
     height: screenHeight + 2 * bezel,
   };
   const left = Math.round((size.width - phone.width) / 2);
-  const top = Math.round(size.height * PHONE_PANEL.top);
+  const panelTop = Math.round(size.height * PHONE_PANEL.top);
+  const top =
+    panelTop + Math.max(0, Math.round((maxHeight - phone.height) / 2));
   const radius = Math.round(phone.width * 0.12);
   const body = Buffer.from(
     `<svg xmlns="http://www.w3.org/2000/svg" width="${phone.width}" height="${phone.height}"><rect width="${phone.width}" height="${phone.height}" rx="${radius}" fill="#151515"/></svg>`,

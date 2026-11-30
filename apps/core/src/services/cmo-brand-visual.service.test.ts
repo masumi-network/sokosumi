@@ -48,6 +48,7 @@ import sharp from "sharp";
 
 import {
   cmoBrandVisual,
+  designMdIsDarkSurface,
   learnCmoBrandVisual,
   logoPng,
   saveCmoBrandLogo,
@@ -188,6 +189,9 @@ describe("brand capture", () => {
     expect(mocks.upload).toHaveBeenCalledWith(
       expect.objectContaining({ owner: { kind: "project", id: "project-1" } }),
     );
+    expect(mocks.readBrandVisual).toHaveBeenCalledWith("https://acme.io", {
+      includeDeclaredNeutrals: true,
+    });
   });
 
   it("reads back what it wrote as the brand's look", async () => {
@@ -269,5 +273,20 @@ describe("cmoBrandVisual", () => {
     expect(await cmoBrandVisual({ logo: null, designMdUrl: null }, [])).toBe(
       null,
     );
+  });
+
+  it("detects dark-surface brands from DESIGN.md background and surface roles", () => {
+    expect(
+      designMdIsDarkSurface(
+        "---\ncolors:\n  primary: '#11f250'\n  background: '#09090b'\n---",
+      ),
+    ).toBe(true);
+    expect(
+      designMdIsDarkSurface("---\ncolors:\n  surface: '#111111'\n---"),
+    ).toBe(true);
+    expect(
+      designMdIsDarkSurface("---\ncolors:\n  background: '#ffffff'\n---"),
+    ).toBe(false);
+    expect(designMdIsDarkSurface(null)).toBe(false);
   });
 });

@@ -187,6 +187,7 @@ const {
     access: vi.fn(),
     create: vi.fn(),
     createVideo: vi.fn(),
+    createTalkingVideo: vi.fn(),
     getJob: vi.fn(),
     reconcile: vi.fn(),
     credits: vi.fn(),
@@ -504,6 +505,22 @@ vi.mock("@/services/reference-library.service", () => ({
   referenceLibraryAvailable: images.libraryAvailable,
   readStyleTraits: async () => null,
 }));
+vi.mock("@/services/cmo-picture-style.service", () => ({
+  cmoPictureStyle: async () => ({ text: "Flat brand look.", costUsd: 0 }),
+  referenceComposition: async () => ({
+    text: "Headline band on top.",
+    costUsd: 0,
+  }),
+}));
+vi.mock("@/services/cmo-presenter.service", () => ({
+  talkingVideoPresenter: async ({ presenter }: { presenter: string }) => ({
+    kind: "stock",
+    id: presenter,
+  }),
+}));
+vi.mock("@/services/soko-bot-billing.service", () => ({
+  recordSokoBotCheckUsage: vi.fn(),
+}));
 vi.mock("@/services/cmo-media-maker.service", () => ({
   cmoMakesVariedMonth: () => false,
   cmoWritesSceneVisuals: () => false,
@@ -513,12 +530,22 @@ vi.mock("@/services/cmo-media-maker.service", () => ({
     "nano-banana-2-1",
     "seedream-5-pro",
   ],
-  cmoStylePrompt: (input: {
+  cmoLayoutPrompt: (input: {
     piece: { visual: string; headline?: string };
     brandPictures?: number;
   }) =>
-    `styled: ${input.piece.visual} / ${input.piece.headline ?? "no words"}${input.brandPictures ? ` / ${input.brandPictures} brand` : ""}`,
-  loadStyleBrand: async () => ({ colours: [], logo: null, logoFileId: null }),
+    `layout: ${input.piece.visual} / ${input.piece.headline ?? "no words"}${input.brandPictures ? ` / ${input.brandPictures} brand` : ""}`,
+  withStyleRetryFeedback: (prompt: string, problems?: string | null) =>
+    problems
+      ? `${prompt.split(" Previous attempt failed QA for: ")[0]} Previous attempt failed QA for: ${problems}. Fix those issues while keeping every rule above.`
+      : prompt,
+  loadStyleBrand: async () => ({
+    colours: [],
+    logo: null,
+    darkLogo: null,
+    logoFileId: null,
+    darkSurface: false,
+  }),
   finishCmoChatPicture: images.finishChatPicture,
 }));
 vi.mock("@/services/cmo-cuso.service", async (importOriginal) => {
@@ -536,7 +563,9 @@ vi.mock("@/services/cmo-cuso.service", async (importOriginal) => {
 vi.mock("@/services/image-studio-jobs.service", () => ({
   createImageJob: images.create,
   createVideoJob: images.createVideo,
+  createTalkingVideoJob: images.createTalkingVideo,
   reconcileProjectJobs: images.reconcile,
+  talkingVideoShowsSite: async () => false,
   DEFAULT_SETTINGS: {
     aspectRatio: "1:1",
     resolution: "1K",
@@ -15693,7 +15722,8 @@ describe("Content Studio image tools", () => {
       projectId: "project-1",
       idempotencyKey: `soko-bot:${SCOPE.turnId}:call-s1`,
       referenceLibraryIds: [STYLE],
-      prompt: "styled: A pour-over on a counter / Fresh every week",
+      styleLayoutOnly: true,
+      prompt: "layout: A pour-over on a counter / Fresh every week",
       error: null,
     };
     beforeEach(() => {
@@ -15768,7 +15798,8 @@ describe("Content Studio image tools", () => {
       expect(images.create).toHaveBeenCalledWith(
         expect.objectContaining({
           // The model is the catalogue's, stubbed here; the tries below name theirs.
-          prompt: "styled: A pour-over on a counter / Fresh every week",
+          styleLayoutOnly: true,
+          prompt: "layout: A pour-over on a counter / Fresh every week",
           referenceLibraryIds: [STYLE],
           referenceFileIds: [],
           idempotencyKey: `soko-bot:${SCOPE.turnId}:call-s1`,
@@ -15801,7 +15832,8 @@ describe("Content Studio image tools", () => {
       );
       expect(images.create).toHaveBeenCalledWith(
         expect.objectContaining({
-          prompt: "styled: The pricing page on a counter / no words / 1 brand",
+          styleLayoutOnly: true,
+          prompt: "layout: The pricing page on a counter / no words / 1 brand",
           referenceLibraryIds: [STYLE],
           referenceFileIds: [shot],
         }),
@@ -15870,6 +15902,7 @@ describe("Content Studio image tools", () => {
         expect.objectContaining({
           styleReferenceId: STYLE,
           headline: "Fresh every week",
+          layoutOnly: true,
           drive: {
             workspaceId: SCOPE.workspaceId,
             organizationId: "org-1",
@@ -15905,7 +15938,8 @@ describe("Content Studio image tools", () => {
       expect(images.create).toHaveBeenCalledWith(
         expect.objectContaining({
           modelId: "nano-banana-2-1",
-          prompt: styledJob.prompt,
+          styleLayoutOnly: true,
+          prompt: `${styledJob.prompt} Previous attempt failed QA for: extra words beyond the headline. Fix those issues while keeping every rule above.`,
           referenceLibraryIds: [STYLE],
           settings: expect.objectContaining({
             aspectRatio: "4:5",
@@ -15933,6 +15967,30 @@ describe("Content Studio image tools", () => {
         status: "FAILED",
         note: expect.stringContaining("No model made a picture that passed"),
       });
+    });
+
+    it("pairs a male stock presenter with a matching male voice on generate_talking_video", async () => {
+      images.createTalkingVideo.mockResolvedValue({
+        id: "job-tv-1",
+        status: "QUEUED",
+      });
+      await service["generateTalkingVideo"](
+        ownerChat as never,
+        {
+          projectId: "project-1",
+          presenter: "jonas",
+          script:
+            "Stop emailing back and forth. Share one link and let clients book right away.",
+          maxCredits: 100,
+        },
+        "call-tv-1",
+      );
+      expect(images.createTalkingVideo).toHaveBeenCalledWith(
+        expect.objectContaining({
+          presenter: { kind: "stock", id: "jonas" },
+          voice: "Chris",
+        }),
+      );
     });
   });
 

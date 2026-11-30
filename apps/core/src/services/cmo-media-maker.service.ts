@@ -31,6 +31,7 @@ import { LIMITS } from "@/config/constants";
 import { planningMetaOf, postWritten } from "@/helpers/cmo-post-plan";
 import { parseSocialPostMedia } from "@/helpers/social-post-media";
 import prisma from "@/lib/db/prisma";
+import { readDesignMdContent } from "@/lib/design-md-blob";
 import { isEvalProjectNow } from "@/lib/evals/eval-lane-lookup";
 import { recordCoreWarning } from "@/lib/evlog";
 import { renderStudioPng } from "@/lib/image-studio/brand-overlay";
@@ -42,6 +43,7 @@ import {
 } from "@/lib/image-studio/screen-composite";
 import {
   DEFAULT_TALKING_VIDEO_VOICE,
+  resolveTalkingVideoVoice,
   TALKING_VIDEO_PRESENTERS,
 } from "@/lib/image-studio/talking-video";
 import { DEFAULT_ANIMATE_MODEL_ID } from "@/lib/image-studio/video-model";
@@ -57,7 +59,10 @@ import {
   listCmoBrandPictures,
   readCmoBrandLogo,
 } from "@/services/cmo-brand-media.service";
-import { cmoBrandVisual } from "@/services/cmo-brand-visual.service";
+import {
+  cmoBrandVisual,
+  designMdIsDarkSurface,
+} from "@/services/cmo-brand-visual.service";
 import type { Cuso } from "@/services/cmo-cuso.service";
 import {
   cmoPictureStyle,
@@ -586,6 +591,10 @@ export interface CmoMediaJob {
   prompt: string;
   /** The style check turned the finished picture down: the next try starts. */
   rejected: boolean;
+  /** Why the style check turned this picture down, when it did. */
+  rejectionReason?: string | null;
+  /** Whether this job borrowed only the reference's layout (cmo-v11). */
+  styleLayoutOnly?: boolean;
   /**
    * The try, from its key: "1", "2" … for one picture at a time; "p1" to "p5"
    * for a cmo-v11 picture's alternatives and "r1" for its remake.
@@ -902,6 +911,7 @@ export async function listCmoMediaJobs(
       status: true,
       prompt: true,
       error: true,
+      styleLayoutOnly: true,
       createdAt: true,
       asset: { select: { id: true } },
     },
@@ -919,6 +929,7 @@ export async function listCmoMediaJobs(
         step !== "short")
     )
       return [];
+    const rejected = row.error?.startsWith(CMO_STYLE_REJECTED) ?? false;
     return [
       {
         id: row.id,
@@ -929,7 +940,11 @@ export async function listCmoMediaJobs(
         status: row.status,
         assetId: row.asset?.id ?? null,
         prompt: row.prompt,
-        rejected: row.error?.startsWith(CMO_STYLE_REJECTED) ?? false,
+        rejected,
+        rejectionReason: rejected
+          ? row.error!.slice(CMO_STYLE_REJECTED.length).trim() || null
+          : null,
+        styleLayoutOnly: row.styleLayoutOnly === true,
         attempt: attempt ?? "1",
         createdAt: row.createdAt,
       },
@@ -1034,11 +1049,33 @@ function saturation(hex: string): number {
  * the accent, its darkest as the ink, its lightest as the paper. Five
  * colours (NMKR's blue and grey-green too) gave cream with a little green.
  */
-export function cmoStyleInks(colours: readonly string[]): {
+export function cmoStyleInks(
+  colours: readonly string[],
+  options: { darkSurface?: boolean } = {},
+): {
   accent: string | null;
   ink: string | null;
   paper: string | null;
 } {
+  if (options.darkSurface) {
+    const paper = colours.find(
+      (hex) =>
+        lightness(hex) < 0.25 &&
+        lightness(hex) === Math.min(...colours.map(lightness)),
+    );
+    const ink = colours.find(
+      (hex) =>
+        lightness(hex) > 0.75 &&
+        lightness(hex) === Math.max(...colours.map(lightness)),
+    );
+    const accent =
+      colours.find(
+        (hex) => hex !== ink && hex !== paper && saturation(hex) > 0.35,
+      ) ??
+      colours.find((hex) => hex !== ink && hex !== paper) ??
+      null;
+    return { accent, ink: ink ?? null, paper: paper ?? null };
+  }
   const ink = colours.find(
     (hex) =>
       lightness(hex) < 0.2 &&
@@ -1092,6 +1129,43 @@ function referenceName(traits: StyleTraits): string {
   return `${/^[aeiou]/i.test(era || kind) ? "an" : "a"} ${era}${kind}`;
 }
 
+/** Marker separating a retry QA feedback sentence from the base image prompt. */
+const STYLE_RETRY_FEEDBACK_MARKER = " Previous attempt failed QA for: ";
+const MAX_RETRY_FEEDBACK_CHARS = 240;
+
+/** Concise, deduplicated QA failure summary to feed into a retry or remake prompt. */
+export function cmoRetryFeedback(
+  reasons: readonly (string | null | undefined)[],
+): string | null {
+  const unique = [
+    ...new Set(
+      reasons
+        .flatMap((reason) => (reason ?? "").split(/\s*;\s*/))
+        .map((part) => part.replace(/\s+/g, " ").trim())
+        .filter(
+          (part) => part.length > 0 && part.toLowerCase() !== "did not pass",
+        ),
+    ),
+  ];
+  if (unique.length === 0) return null;
+  const joined = unique.join("; ");
+  return joined.length <= MAX_RETRY_FEEDBACK_CHARS
+    ? joined
+    : `${joined.slice(0, MAX_RETRY_FEEDBACK_CHARS - 3).trimEnd()}...`;
+}
+
+/** Appends (or replaces) prior QA failure feedback on a styled image prompt. */
+export function withStyleRetryFeedback(
+  prompt: string,
+  previousFailure: string | null | undefined,
+): string {
+  const markerAt = prompt.indexOf(STYLE_RETRY_FEEDBACK_MARKER);
+  const base = (markerAt === -1 ? prompt : prompt.slice(0, markerAt)).trimEnd();
+  const feedback = cmoRetryFeedback([previousFailure]);
+  if (!feedback) return base;
+  return `${base}${STYLE_RETRY_FEEDBACK_MARKER}${feedback}. Fix those issues while keeping every rule above.`;
+}
+
 /**
  * A picture in the look of an old print from the reference library, the way
  * the 16 Nov test that Patrick picked made them: image 1 is the reference,
@@ -1117,6 +1191,10 @@ export function cmoStylePrompt(input: {
   traits?: StyleTraits | null;
   /** The brand's logo is the second image, to be drawn into the design. */
   logo?: boolean;
+  /** The brand's primary surface is dark (from DESIGN.md or a light-only logo). */
+  darkSurface?: boolean;
+  /** Why a previous attempt failed QA, so this retry fixes it. */
+  previousFailure?: string | null;
 }): string {
   const { piece, traits } = input;
   const slides = piece.slides?.length ?? 0;
@@ -1127,7 +1205,9 @@ export function cmoStylePrompt(input: {
   const lettered =
     slides === 0 && Boolean(traits && LETTERED_KINDS.has(traits.kind));
   const second = lettered ? cmoStyleSecondLine(piece) : null;
-  const { accent, ink, paper } = cmoStyleInks(input.colours);
+  const { accent, ink, paper } = cmoStyleInks(input.colours, {
+    darkSurface: input.darkSurface,
+  });
   const besides = [
     own > 0 ? "what stands in the brand's own picture" : "",
     input.logo ? "the logo" : "",
@@ -1139,33 +1219,36 @@ export function cmoStylePrompt(input: {
       ? `Letter "${headline}" large in the reference's lettering, spelled exactly${second ? `, the second line "${second}" smaller` : ""}, and "${input.businessName}" small at the foot. No other words${besides ? ` besides ${besides}` : ""}.`
       : `The only words in the picture${besides ? ` besides ${besides}` : ""}: "${headline}", lettered large in the reference's style and spelled exactly. ${STEPS_WITHOUT_WORDS}`
     : `No words, letters or numbers in the picture${besides ? ` besides ${besides}` : ""}.`;
-  return [
-    traits
-      ? `Image 1 is ${referenceName(traits)}, used ONLY as a style reference. Copy its technique (${traits.technique})${traits.lettering && traits.lettering !== "none" ? ` and its lettering (${traits.lettering})` : ""}, and keep its paper and print texture. Compose a new picture around the scene below: none of its figures, objects or drawings.`
-      : "The first image is an old print, used ONLY as a style reference: borrow its illustration technique, layout, lettering and print texture.",
-    "Copy none of its words, names, mastheads, characters or drawings; make an entirely new picture.",
-    input.logo
-      ? `Image 2 is ${input.businessName}'s logo. Place it exactly as drawn, exactly once, as part of the design (in a masthead, a footer or a sign); never redraw, restyle or recolour it, and never repeat it on signs or objects in the scene.`
-      : "",
-    own > 0
-      ? `${own > 1 ? `Images ${firstOwn} and on are` : `Image ${firstOwn} is`} ${input.businessName}'s own picture${own > 1 ? "s" : ""} of its site or product. Set what the scene shows of it into the composition as it is, like a plate printed into the page: its layout, words and colours unchanged and readable. Invent no price, number, plan, label or interface detail it does not show.`
-      : "",
-    `Make an original ad for ${input.businessName}. Scene: ${piece.visual?.trim() ?? piece.title}.${slides > 1 ? " One picture of a series: the others share this same style and colours. Draw no slide number, page number or counter." : ""}${slide ? ` This slide: ${slide}.` : ""}`,
-    input.screen
-      ? `Leave one plain, light, empty panel ${SCREEN_PANEL_WORDS}, with nothing drawn in it and no frame of your own: the brand's real screen is placed there afterwards. Draw no other screen, browser, phone, laptop, monitor or web page anywhere in the picture. Keep the headline in the top quarter, above the panel.`
-      : "",
-    words,
-    "Signs, papers, screens and objects carry no words; no date, issue number, price, printer's credit, caption, signature or seal.",
-    accent || ink || paper
-      ? `Recolour it in the brand's inks instead of the reference's own colours: ${[accent && `${accent} as the accent`, ink && `${ink} as the ink`, paper && `on ${paper} paper`].filter(Boolean).join(", ")}.`
-      : "",
-    input.logo
-      ? "Draw no other logo, brand mark, emblem, coin, currency symbol, signature or watermark."
-      : "Draw no logo, brand mark, emblem, coin, currency symbol, signature or watermark. Keep one corner plain and every word clear of it: the brand's logo is placed there afterwards.",
-    "Never a real, named person.",
-  ]
-    .filter(Boolean)
-    .join(" ");
+  return withStyleRetryFeedback(
+    [
+      traits
+        ? `Image 1 is ${referenceName(traits)}, used ONLY as a style reference. Copy its technique (${traits.technique})${traits.lettering && traits.lettering !== "none" ? ` and its lettering (${traits.lettering})` : ""}, and keep its paper and print texture. Compose a new picture around the scene below: none of its figures, objects or drawings.`
+        : "The first image is an old print, used ONLY as a style reference: borrow its illustration technique, layout, lettering and print texture.",
+      "Copy none of its words, names, mastheads, characters or drawings; make an entirely new picture.",
+      input.logo
+        ? `Image 2 is ${input.businessName}'s logo. Place it exactly as drawn, exactly once, as part of the design (in a masthead, a footer or a sign); never redraw, restyle or recolour it, and never repeat it on signs or objects in the scene.`
+        : "",
+      own > 0
+        ? `${own > 1 ? `Images ${firstOwn} and on are` : `Image ${firstOwn} is`} ${input.businessName}'s own picture${own > 1 ? "s" : ""} of its site or product. Set what the scene shows of it into the composition as it is, like a plate printed into the page: its layout, words and colours unchanged and readable. Invent no price, number, plan, label or interface detail it does not show.`
+        : "",
+      `Make an original ad for ${input.businessName}. Scene: ${piece.visual?.trim() ?? piece.title}.${slides > 1 ? " One picture of a series: the others share this same style and colours. Draw no slide number, page number or counter." : ""}${slide ? ` This slide: ${slide}.` : ""}`,
+      input.screen
+        ? `Leave one plain, light, empty panel ${SCREEN_PANEL_WORDS}, with nothing drawn in it and no frame of your own: the brand's real screen is placed there afterwards. Draw no other screen, browser, phone, laptop, monitor or web page anywhere in the picture. Keep the headline in the top quarter, above the panel.`
+        : "",
+      words,
+      "Signs, papers, screens and objects carry no words; no date, issue number, price, printer's credit, caption, signature or seal.",
+      accent || ink || paper
+        ? `Recolour it in the brand's inks instead of the reference's own colours: ${[accent && `${accent} as the accent`, ink && `${ink} as the ink`, paper && (input.darkSurface ? `on a ${paper} dark background` : `on ${paper} paper`)].filter(Boolean).join(", ")}.`
+        : "",
+      input.logo
+        ? "Draw no other logo, brand mark, emblem, coin, currency symbol, signature or watermark."
+        : "Draw no logo, brand mark, emblem, coin, currency symbol, signature or watermark. Keep one corner plain and every word clear of it: the brand's logo is placed there afterwards.",
+      "Never a real, named person.",
+    ]
+      .filter(Boolean)
+      .join(" "),
+    input.previousFailure,
+  );
 }
 
 /**
@@ -1265,37 +1348,47 @@ export function cmoLayoutPrompt(input: {
   /** The brand's own pictures sent after the block map (and the logo). */
   brandPictures?: number;
   screen?: boolean;
+  /** Why a previous attempt failed QA, so this remake fixes it. */
+  previousFailure?: string | null;
 }): string {
   const { piece } = input;
   const slides = piece.slides?.length ?? 0;
   const slide = piece.slides?.[input.slot]?.trim();
   const headline = cmoStyleHeadline(piece, input.slot);
-  const second = slides === 0 ? cmoStyleSecondLine(piece) : null;
   const own = input.brandPictures ?? 0;
   const firstOwn = input.logo ? 3 : 2;
-  const slots = headline
-    ? `Its text slots take only these words: "${headline}" in the largest slot, spelled exactly${second ? `, "${second}" in a smaller slot` : ""} and "${input.businessName}" in one small slot; leave every other text slot, label, tagline, number or caption out.`
-    : `No words, letters or numbers in the picture${input.logo ? " besides the logo" : ""}.`;
-  return [
-    `Image 1 is a block map of a layout: grey shapes mark where the headline, the subject and the empty space sit. Follow its arrangement only; it has no style.${input.composition ? ` Composition: ${input.composition}` : ""}`,
-    `Draw it as a ${cmoPictureKind(piece)}. ${input.pictureStyle}`,
-    input.logo
-      ? `Image 2 is ${input.businessName}'s logo. Place it exactly as drawn, exactly once, as part of the design (a masthead, a header or a footer); never redraw, restyle or recolour it, and never repeat it on signs or objects in the scene.`
-      : "",
-    own > 0
-      ? `${own > 1 ? `Images ${firstOwn} and on are` : `Image ${firstOwn} is`} ${input.businessName}'s own picture${own > 1 ? "s" : ""} of its site or product. Set what the scene shows of it into the composition as it is: its layout, words and colours unchanged and readable. Invent no price, number, plan, label or interface detail it does not show.`
-      : "",
-    `Make an original ad for ${input.businessName}. Scene: ${piece.visual?.trim() ?? piece.title}.${slides > 1 ? " One picture of a series: the others share this same look. Draw no slide number, page number or counter." : ""}${slide ? ` This slide: ${slide}.` : ""}`,
-    input.screen
-      ? `Leave one plain, light, empty panel ${SCREEN_PANEL_WORDS}, with nothing drawn in it and no frame of your own: the brand's real screen is placed there afterwards. Draw no other screen, browser, phone, laptop, monitor or web page anywhere in the picture.`
-      : "",
-    slots,
-    "Signs, papers, screens and objects in the scene carry no words.",
-    `Draw no ${input.logo ? "other " : ""}logo, brand mark, emblem, coin symbol, signature or watermark.${input.logo ? "" : " Keep one corner plain: the brand's logo is placed there afterwards."}`,
-    "Never a real, named person.",
+  const besides = [
+    own > 0 ? "what stands in the brand's own picture" : "",
+    input.logo ? "the logo" : "",
   ]
     .filter(Boolean)
-    .join(" ");
+    .join(" and ");
+  const slots = headline
+    ? `Its text slots take only these words: "${headline}" in the largest slot, spelled exactly, and "${input.businessName}" in one small slot; leave every other text slot, label, tagline, number or caption out${besides ? ` besides ${besides}` : ""}.`
+    : `No words, letters or numbers in the picture${besides ? ` besides ${besides}` : ""}.`;
+  return withStyleRetryFeedback(
+    [
+      `Image 1 is a block map of a layout: grey shapes mark where the headline, the subject and the empty space sit. Follow its arrangement only; it has no style.${input.composition ? ` Composition: ${input.composition}` : ""}`,
+      `Draw it as a ${cmoPictureKind(piece)}. ${input.pictureStyle}`,
+      input.logo
+        ? `Image 2 is ${input.businessName}'s logo. Place it exactly as drawn, exactly once, as part of the design (a masthead, a header or a footer); never redraw, restyle or recolour it, and never repeat it on signs or objects in the scene.`
+        : "",
+      own > 0
+        ? `${own > 1 ? `Images ${firstOwn} and on are` : `Image ${firstOwn} is`} ${input.businessName}'s own picture${own > 1 ? "s" : ""} of its site or product. Set what the scene shows of it into the composition as it is: its layout, words and colours unchanged and readable. Invent no price, number, plan, label or interface detail it does not show.`
+        : "",
+      `Make an original ad for ${input.businessName}. Scene: ${piece.visual?.trim() ?? piece.title}.${slides > 1 ? " One picture of a series: the others share this same look. Draw no slide number, page number or counter." : ""}${slide ? ` This slide: ${slide}.` : ""}`,
+      input.screen
+        ? `Leave one plain, light, empty panel ${SCREEN_PANEL_WORDS}, with nothing drawn in it and no frame of your own: the brand's real screen is placed there afterwards. Draw no other screen, browser, phone, laptop, monitor or web page anywhere in the picture. Keep the headline in the top quarter, above the panel.`
+        : "",
+      slots,
+      "Signs, papers, screens and objects in the scene carry no words.",
+      `Draw no ${input.logo ? "other " : ""}logo, brand mark, emblem, coin symbol, signature or watermark.${input.logo ? "" : " Keep one corner plain: the brand's logo is placed there afterwards."}`,
+      "Never a real, named person.",
+    ]
+      .filter(Boolean)
+      .join(" "),
+    input.previousFailure,
+  );
 }
 
 /** Brand pictures a styled picture may show inside its style. */
@@ -1393,15 +1486,33 @@ function references(
 }
 
 /**
- * The brand pictures a styled picture shows: only those its visual names.
- * Given the site's screenshot without a reason, Muse Image pasted the
- * homepage into six of six pictures that were not about it (2026-11-19).
+ * Splits a styled piece's named brand media into screenshots (`page` /
+ * `section`, placed in a browser or phone bezel by Core afterwards) and real
+ * brand/product photos (`photo`, sent as image-model references so photos are
+ * never trapped inside UI chrome).
  */
-function styleBrandPictures(
+function styleBrandMedia(
   piece: CmoMediaPiece,
   brandPictures: readonly CmoBrandPicture[],
-): string[] {
-  return namedShots(piece, brandPictures).slice(0, MAX_STYLE_BRAND_PICTURES);
+): { screens: string[]; photos: string[] } {
+  const byId = new Map(
+    brandPictures.map((picture) => [picture.fileId, picture]),
+  );
+  const screens: string[] = [];
+  const photos: string[] = [];
+  for (const fileId of piece.visualFileIds ?? []) {
+    const picture = byId.get(fileId);
+    if (!picture) continue;
+    if (picture.kind === "photo") {
+      if (!photos.includes(fileId) && photos.length < MAX_STYLE_BRAND_PICTURES)
+        photos.push(fileId);
+      continue;
+    }
+    const shot = cmoShotForPiece(piece, fileId, brandPictures);
+    if (!screens.includes(shot) && screens.length < MAX_STYLE_BRAND_PICTURES)
+      screens.push(shot);
+  }
+  return { screens, photos };
 }
 
 interface MediaContext {
@@ -1435,6 +1546,10 @@ interface StyleBrand {
    * drawn into the design. Null when only the Project's icon is known.
    */
   logoFileId: string | null;
+  /** True when `logoFileId` points to `darkLogo` rather than `logo`. */
+  logoFileIsDark?: boolean;
+  /** True when DESIGN.md declares a dark surface or only a light-on-dark logo exists. */
+  darkSurface?: boolean;
 }
 
 /** The brand's colours (DESIGN.md) and logo bytes, read once per run. */
@@ -1443,22 +1558,38 @@ export async function loadStyleBrand(projectId: string): Promise<StyleBrand> {
     where: { id: projectId },
     select: { logo: true, designMdUrl: true },
   });
-  const visual = project ? await cmoBrandVisual(project, []) : null;
-  const saved = await readCmoBrandLogo(projectId);
+  const [visual, designMd, saved] = await Promise.all([
+    project ? cmoBrandVisual(project, []) : null,
+    project?.designMdUrl ? readDesignMdContent(project.designMdUrl) : null,
+    readCmoBrandLogo(projectId),
+  ]);
   let logo = saved.logo;
   // An eval lane uses only its saved brand logo file: the logo URL is never
-  // fetched.
-  if (!logo && project?.logo && !(await isEvalProjectNow(projectId))) {
+  // fetched. When research saved a white-only darkLogo, keep it instead of
+  // replacing it with a favicon that would not match logoFileId.
+  if (
+    !logo &&
+    !saved.dark &&
+    project?.logo &&
+    !(await isEvalProjectNow(projectId))
+  ) {
     const response = await fetch(project.logo, {
       signal: AbortSignal.timeout(15_000),
     }).catch(() => null);
     if (response?.ok) logo = new Uint8Array(await response.arrayBuffer());
   }
+  const darkSurface =
+    designMdIsDarkSurface(designMd) || (!logo && Boolean(saved.dark));
+  const useDarkLogoFile = Boolean(
+    darkSurface && saved.dark && saved.darkFileId,
+  );
   return {
     colours: visual?.colors ?? [],
     logo,
     darkLogo: saved.dark,
-    logoFileId: saved.fileId,
+    logoFileId: useDarkLogoFile ? (saved.darkFileId ?? null) : saved.fileId,
+    logoFileIsDark: useDarkLogoFile || (!logo && Boolean(saved.dark)),
+    darkSurface,
   };
 }
 
@@ -1474,7 +1605,7 @@ export async function logoForPicture(
   style: Pick<StyleBrand, "logo" | "darkLogo">,
   corner: StudioLogoPosition = "bottom-right",
 ): Promise<Uint8Array | null> {
-  if (!style.logo || !style.darkLogo) return style.logo;
+  if (!style.logo || !style.darkLogo) return style.logo ?? style.darkLogo;
   try {
     const { width = 0, height = 0 } = await sharp(picture).metadata();
     const area = {
@@ -1565,7 +1696,12 @@ export async function advanceCmoMedia(
   let look: string | null = null;
   const lookFor = async () => {
     if (look !== null) return look;
-    const style = await cmoPictureStyle(projectId, (await brandFor()).colours);
+    const brand = await brandFor();
+    const style = await cmoPictureStyle(
+      projectId,
+      brand.colours,
+      brand.darkSurface === true,
+    );
     await chargeCheck(context, `cmo-picture-style:${projectId}`, style.costUsd);
     look = style.text;
     return look;
@@ -1579,12 +1715,16 @@ export async function advanceCmoMedia(
     let inOrder = true;
     for (let slot = piece.media.length; slot < slotsOf(piece); slot += 1) {
       const pick = pickOf(piece, slot);
-      let action = cmoSlotAction(piece, slotJobs(piece, slot, jobs), {
+      const existingJobs = slotJobs(piece, slot, jobs);
+      let rejectionReasons: (string | null | undefined)[] = existingJobs
+        .filter((candidate) => candidate.rejected)
+        .map((candidate) => candidate.rejectionReason);
+      let action = cmoSlotAction(piece, existingJobs, {
         picker: picker && styled(piece),
         pick,
       });
       if (action.kind === "pick") {
-        const chosen = await pickPicture(
+        const picked = await pickPicture(
           context,
           drive,
           piece,
@@ -1593,8 +1733,11 @@ export async function advanceCmoMedia(
           await brandFor(),
           await lookFor(),
         );
-        action = chosen
-          ? { kind: "attach", job: chosen }
+        if (!picked.chosen) {
+          rejectionReasons = [...rejectionReasons, ...picked.rejectionReasons];
+        }
+        action = picked.chosen
+          ? { kind: "attach", job: picked.chosen }
           : {
               kind: "start",
               step: "image",
@@ -1664,6 +1807,17 @@ export async function advanceCmoMedia(
               pictureStyle: await lookFor(),
             }
           : null;
+      const styledMedia =
+        styled(piece) && action.step === "image"
+          ? styleBrandMedia(piece, brandPictures)
+          : null;
+      const previousFailure = styled(piece)
+        ? cmoRetryFeedback(rejectionReasons)
+        : null;
+      const styleMeta =
+        styled(piece) && action.step !== "video" && action.step !== "talking"
+          ? await brandFor()
+          : null;
       for (const attempt of attempts) {
         if (capacity <= 0) break;
         const accepted = await start(context, drive, {
@@ -1671,31 +1825,21 @@ export async function advanceCmoMedia(
           slot,
           layout,
           action: { ...action, attempt },
-          // A styled picture's screen is placed by Core, never redrawn.
+          // Screenshots are placed on a plain panel by Core afterwards; real
+          // brand/product photos go as image references instead of UI chrome.
           references:
             action.step === "short"
               ? cmoShortPictures(piece, brandPictures)
-              : action.step === "video" ||
-                  action.step === "talking" ||
-                  styled(piece)
+              : action.step === "video" || action.step === "talking"
                 ? []
-                : references(piece, brandPictures),
-          screen:
-            styled(piece) &&
-            action.step === "image" &&
-            styleBrandPictures(piece, brandPictures).length > 0,
-          colours:
-            styled(piece) &&
-            action.step !== "video" &&
-            action.step !== "talking"
-              ? (await brandFor()).colours
-              : [],
-          logoFileId:
-            styled(piece) &&
-            action.step !== "video" &&
-            action.step !== "talking"
-              ? (await brandFor()).logoFileId
-              : null,
+                : styled(piece)
+                  ? (styledMedia?.photos ?? [])
+                  : references(piece, brandPictures),
+          screen: Boolean(styledMedia && styledMedia.screens.length > 0),
+          colours: styleMeta?.colours ?? [],
+          darkSurface: styleMeta?.darkSurface === true,
+          logoFileId: styleMeta?.logoFileId ?? null,
+          previousFailure,
         });
         // A refusal (credits, the hourly limit) stops starting, never
         // attaching: finished pictures further down still go on their posts.
@@ -1747,9 +1891,10 @@ async function pickPicture(
   alternatives: readonly CmoMediaJob[],
   style: StyleBrand,
   look: string,
-): Promise<CmoMediaJob | null> {
+): Promise<{ chosen: CmoMediaJob | null; rejectionReasons: string[] }> {
   const visualKey = cmoVisualKey(piece);
   const screen = await pieceScreen(context, drive, piece);
+  const rejectionReasons: string[] = [];
   const judged = await Promise.all(
     alternatives.map(async (job) => {
       if (job.status !== ProjectImageJobStatus.SUCCEEDED || !job.assetId)
@@ -1760,14 +1905,18 @@ async function pickPicture(
           styleReferenceId: piece.styleReferenceId,
           headline: cmoStyleHeadline(piece, slot) ?? undefined,
           visual: piece.slides?.[slot]?.trim() || piece.visual,
-          lines: cmoStyleLines(piece, context.cuso.businessName),
+          lines: [context.cuso.businessName],
           layoutOnly: true,
         },
         job,
         style,
         screen,
       );
-      return finished === "rejected" ? null : { job, bytes: finished.bytes };
+      if ("rejected" in finished) {
+        if (finished.reason) rejectionReasons.push(finished.reason);
+        return null;
+      }
+      return { job, bytes: finished.bytes };
     }),
   );
   const passing = judged.filter((entry) => entry !== null);
@@ -1786,7 +1935,7 @@ async function pickPicture(
           ? await layoutBlockMap(reference.bytes)
           : passing[0]!.bytes,
         brief: {
-          scene: piece.visual ?? null,
+          scene: piece.slides?.[slot]?.trim() || piece.visual || null,
           headline: cmoStyleHeadline(piece, slot),
           kind: cmoPictureKind(piece),
         },
@@ -1838,9 +1987,12 @@ async function pickPicture(
   });
   if (stored && costUsd > 0)
     await chargeCheck(context, `cmo-picture-pick:${stored.id}`, costUsd);
-  return stored?.chosenJobId
-    ? (alternatives.find((job) => job.id === stored.chosenJobId) ?? null)
-    : null;
+  return {
+    chosen: stored?.chosenJobId
+      ? (alternatives.find((job) => job.id === stored.chosenJobId) ?? null)
+      : null,
+    rejectionReasons,
+  };
 }
 
 /**
@@ -1944,13 +2096,13 @@ async function talkingVoiceAndPresenter(
   drive: { workspaceId: string; userId: string },
   piece: CmoMediaPiece,
 ) {
-  const voice = pieceVoice(piece);
   // Without a consented photo, "owner" falls back to the first stock presenter.
   const presenter = (await talkingVideoPresenter({
     projectId: context.cuso.projectId,
     userId: drive.userId,
     presenter: piece.presenter ?? "",
   })) ?? { kind: "stock" as const, id: TALKING_VIDEO_PRESENTERS[0]!.id };
+  const voice = resolveTalkingVideoVoice(presenter, piece.voice);
   return { voice, presenter };
 }
 
@@ -1965,12 +2117,16 @@ async function start(
     references: string[];
     /** The brand's colours, for a picture in a reference library style. */
     colours: string[];
+    /** Whether the brand's primary surface is dark. */
+    darkSurface?: boolean;
     /** The brand's logo file, a styled picture's second image. */
     logoFileId?: string | null;
     /** A cmo-v11 picture: the reference's composition and the brand's look. */
     layout?: { composition: string | null; pictureStyle: string } | null;
     /** A styled picture leaves a panel for the brand's real screen. */
     screen?: boolean;
+    /** Why a prior attempt failed QA, fed into retries and remakes. */
+    previousFailure?: string | null;
   },
 ): Promise<boolean> {
   const { piece, slot, action } = input;
@@ -2064,10 +2220,12 @@ async function start(
             piece,
             slot,
             businessName: context.cuso.businessName,
+            brandPictures: input.references.length,
             screen: input.screen ?? false,
             composition: input.layout?.composition ?? null,
             pictureStyle: input.layout?.pictureStyle ?? "",
             logo: Boolean(logoFileId),
+            previousFailure: input.previousFailure,
           })
         : style
           ? cmoStylePrompt({
@@ -2075,9 +2233,12 @@ async function start(
               slot,
               businessName: context.cuso.businessName,
               colours: input.colours,
+              darkSurface: input.darkSurface === true,
+              brandPictures: input.references.length,
               screen: input.screen ?? false,
               traits: await readStyleTraits(style),
               logo: Boolean(logoFileId),
+              previousFailure: input.previousFailure,
             })
           : cmoImagePrompt({
               piece,
@@ -2179,6 +2340,9 @@ async function attachFile(
   style: StyleBrand | null,
 ): Promise<boolean> {
   if (!job.assetId) return false;
+  const layoutOnly =
+    job.styleLayoutOnly === true ||
+    (context.picksPictures === true && /^[pr]\d/.test(job.attempt));
   const finished = style
     ? await checkAndBrand(
         context,
@@ -2186,14 +2350,17 @@ async function attachFile(
           styleReferenceId: piece.styleReferenceId,
           headline: cmoStyleHeadline(piece, job.slot) ?? undefined,
           visual: piece.slides?.[job.slot]?.trim() || piece.visual,
-          lines: cmoStyleLines(piece, context.cuso.businessName),
+          lines: layoutOnly
+            ? [context.cuso.businessName]
+            : cmoStyleLines(piece, context.cuso.businessName),
+          layoutOnly,
         },
         job,
         style,
         job.step === "image" ? await pieceScreen(context, drive, piece) : null,
       )
     : null;
-  if (finished === "rejected") return false;
+  if (finished && "rejected" in finished) return false;
   const file = await ensureStudioAssetDriveFile({
     projectId: context.cuso.projectId,
     assetId: job.assetId,
@@ -2293,7 +2460,8 @@ async function checkAndBrand(
   /** The brand's real screen, placed on the picture's panel before the check. */
   screen: Uint8Array | null = null,
 ): Promise<
-  "rejected" | { bytes: Buffer; contentType: string; verdict: string }
+  | { rejected: true; reason: string | null }
+  | { bytes: Buffer; contentType: string; verdict: string }
 > {
   const asset = await prisma.projectImageAsset.findUnique({
     where: { id: job.assetId ?? "" },
@@ -2302,10 +2470,10 @@ async function checkAndBrand(
   const reference = piece.styleReferenceId
     ? await readReferenceImage(piece.styleReferenceId)
     : null;
-  if (!asset || !reference) return "rejected";
+  if (!asset || !reference) return { rejected: true, reason: null };
   // One verdict per job: a pass that already judged it is followed.
   let judged = await jobVerdict(job.id);
-  if (judged === "rejected") return "rejected";
+  if (judged && "rejected" in judged) return judged;
   const made = await readAssetBytes(asset.blobPathname);
   const picture = screen
     ? asset.contentType === "image/png"
@@ -2315,7 +2483,11 @@ async function checkAndBrand(
           .toBuffer()
     : made;
   // Sent as the second image only when it is the saved logo file.
-  const logoSent = style.logoFileId ? style.logo : null;
+  const logoSent = style.logoFileId
+    ? style.logoFileIsDark
+      ? (style.darkLogo ?? style.logo)
+      : (style.logo ?? style.darkLogo)
+    : null;
   if (judged === null) {
     const check = await checkStyledPicture({
       picture,
@@ -2328,9 +2500,10 @@ async function checkAndBrand(
         ? `${piece.visual ?? ""} ${PLACED_SCREEN_NOTE}`.trim()
         : (piece.visual ?? null),
       colours: style.colours,
-      brandPictures: screen
-        ? [screen]
-        : await jobBrandPictures(job.id, style.logoFileId),
+      brandPictures: [
+        ...(screen ? [screen] : []),
+        ...(await jobBrandPictures(job.id, style.logoFileId)),
+      ],
     });
     await recordSokoBotCheckUsage({
       sokoBotId: context.cuso.sokoBotId,
@@ -2340,23 +2513,26 @@ async function checkAndBrand(
     // Two passes once checked one job at the same time: the first passed and
     // put the picture on its post, the second refused and marked the job.
     // The first verdict stored wins, and a later one follows it.
+    const problemText = check.verdict.problems.join("; ").slice(0, 400);
     const verdict = check.passes
       ? cmoStylePassVerdict(
           check.verdict.logo === "correct" && logoSent
             ? "drawn"
             : (check.verdict.plainCorner ?? "bottom-right"),
         )
-      : `${CMO_STYLE_REJECTED}${check.verdict.problems.join("; ").slice(0, 400) || "did not pass"}`;
+      : `${CMO_STYLE_REJECTED}${problemText || "did not pass"}`;
     await prisma.projectImageJob.updateMany({
       where: { id: job.id, error: null },
       data: { error: verdict },
     });
-    judged = (await jobVerdict(job.id)) ?? {
-      passed: check.passes,
-      error: verdict,
-    };
+    judged =
+      (await jobVerdict(job.id)) ??
+      (check.passes
+        ? { passed: true, error: verdict }
+        : { rejected: true, reason: problemText || null });
   }
-  if (judged === "rejected" || !judged.passed) return "rejected";
+  if ("rejected" in judged) return judged;
+  if (!judged.passed) return { rejected: true, reason: null };
   const placement = cmoPassedLogo(judged.error);
   const logo =
     placement === "drawn"
@@ -2392,14 +2568,22 @@ export const PLACED_SCREEN_NOTE =
 /** The style verdict stored on a job, if a check already judged it. */
 async function jobVerdict(
   jobId: string,
-): Promise<"rejected" | { passed: boolean; error: string } | null> {
+): Promise<
+  | { rejected: true; reason: string | null }
+  | { passed: boolean; error: string }
+  | null
+> {
   const row = await prisma.projectImageJob.findUnique({
     where: { id: jobId },
     select: { error: true },
   });
   if (row?.error && cmoStylePassed(row.error))
     return { passed: true, error: row.error };
-  if (row?.error?.startsWith(CMO_STYLE_REJECTED)) return "rejected";
+  if (row?.error?.startsWith(CMO_STYLE_REJECTED))
+    return {
+      rejected: true,
+      reason: row.error.slice(CMO_STYLE_REJECTED.length).trim() || null,
+    };
   return null;
 }
 
@@ -2409,10 +2593,10 @@ async function pieceScreen(
   drive: CusoDrive,
   piece: CmoMediaPiece,
 ): Promise<Uint8Array | null> {
-  const [fileId] = styleBrandPictures(
+  const [fileId] = styleBrandMedia(
     piece,
     await listCmoBrandPictures(context.cuso.projectId),
-  );
+  ).screens;
   if (!fileId) return null;
   return downloadStudioFileReference(drive.workspaceId, fileId, {
     userId: drive.userId,
@@ -2437,7 +2621,7 @@ async function jobBrandPictures(
       workspace: { select: { organizationId: true } },
     },
   });
-  if (!job) return [];
+  if (!job?.referenceFileIds?.length) return [];
   const pictures = await Promise.all(
     job.referenceFileIds
       .filter((fileId) => fileId !== logoFileId)
@@ -2471,6 +2655,8 @@ export async function finishCmoChatPicture(input: {
   headline: string | null;
   /** What Cuso asked the picture to show. */
   scene?: string | null;
+  /** Whether this chat picture borrowed only the reference's layout. */
+  layoutOnly?: boolean;
 }): Promise<
   | { passed: true; file: { id: string; name: string } }
   | { passed: false; problems: string }
@@ -2490,11 +2676,13 @@ export async function finishCmoChatPicture(input: {
           headline: input.headline ?? undefined,
           visual: input.scene ?? undefined,
           lines: [input.cuso.businessName],
+          layoutOnly: input.layoutOnly ?? false,
         },
         job,
         await loadStyleBrand(input.cuso.projectId),
       );
-  if (finished === "rejected") {
+  if (finished && "rejected" in finished) {
+    if (finished.reason) return { passed: false, problems: finished.reason };
     const row = await prisma.projectImageJob.findUnique({
       where: { id: job.id },
       select: { error: true },

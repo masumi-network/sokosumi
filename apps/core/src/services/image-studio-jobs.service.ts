@@ -70,6 +70,7 @@ import {
   requireStudioBlobToken,
   studioPut,
 } from "@/lib/image-studio/blob-store";
+import { flattenSurfaceColor } from "@/lib/image-studio/brand-overlay";
 import { imageModel, resolveImageSettings } from "@/lib/image-studio/catalog";
 import { RECRAFT_VECTOR_ENDPOINT } from "@/lib/image-studio/catalog-overrides";
 import {
@@ -119,6 +120,7 @@ import {
   keepVideoPicture,
   posesAsCustomerTestimonial,
   readTalkingVideoSettings,
+  resolveTalkingVideoVoice,
   TALKING_VIDEO_BROLL_ENDPOINT,
   TALKING_VIDEO_CAPTION_ENDPOINT,
   TALKING_VIDEO_CUTOUT_ENDPOINT,
@@ -140,6 +142,7 @@ import {
   hookTakesBroll,
   readingTimings,
   type SpokenWord,
+  talkingVideoCaptionAccent,
 } from "@/lib/image-studio/talking-video-edit";
 import { timeSpokenWords } from "@/lib/image-studio/talking-video-words";
 import {
@@ -1010,15 +1013,14 @@ async function uploadFileReference(
     fileId,
     actor,
   );
-  if (onPaper && mimeType === "image/png")
+  if (onPaper && mimeType === "image/png") {
+    const background = await flattenSurfaceColor(bytes);
     return await uploadReference({
-      bytes: await sharp(bytes)
-        .flatten({ background: "#ffffff" })
-        .png()
-        .toBuffer(),
+      bytes: await sharp(bytes).flatten({ background }).png().toBuffer(),
       contentType: "image/png",
       fileName: `${fileId}.png`,
     });
+  }
   return await uploadReference({
     bytes,
     contentType: mimeType,
@@ -1462,7 +1464,7 @@ export async function createTalkingVideoJob(input: CreateTalkingVideoJobInput) {
   const settings: TalkingVideoSettings = {
     durationSeconds: talkingVideoQuotedSeconds(input.script),
     resolution: TALKING_VIDEO_RESOLUTION,
-    voice: input.voice,
+    voice: resolveTalkingVideoVoice(input.presenter, input.voice),
     presenterId: input.presenter.kind === "stock" ? input.presenter.id : null,
     languageCode: input.languageCode,
     words: [],
@@ -3148,6 +3150,7 @@ async function makeShortVideo(
   ]);
   const colors = brand.look?.colors ?? brand.designColors ?? [];
   const colour = colors.find((value) => /^#[0-9a-f]{6}$/i.test(value));
+  const accentColour = talkingVideoCaptionAccent(colors);
   const edited = await editShortVideo({
     ...(settings.format === "launch" && settings.launchDate
       ? {
@@ -3168,6 +3171,7 @@ async function makeShortVideo(
     ...(page ? { page } : {}),
     ...(endCard ? { endCard } : {}),
     ...(colour ? { cardColour: `0x${colour.slice(1)}` } : {}),
+    ...(accentColour ? { accentColour } : {}),
   });
   return edited;
 }
@@ -3432,7 +3436,7 @@ async function storeMedia(
     return;
   } else if (talking && edits) {
     try {
-      const [site, endCard, broll, music] = await Promise.all([
+      const [site, endCard, broll, music, brand] = await Promise.all([
         cutOut
           ? readTalkingVideoSite(
               { falRequestId: sourceRequestId ?? job.falRequestId },
@@ -3455,7 +3459,11 @@ async function storeMedia(
           talking.musicRequestId,
           "audio/wav",
         ),
+        loadStudioBrand(project.id),
       ]);
+      const accentColour = talkingVideoCaptionAccent(
+        brand.look?.colors ?? brand.designColors ?? [],
+      );
       // A shape cut from another job's parts is never charged for them.
       if (
         !talking.sourceJobId &&
@@ -3489,6 +3497,7 @@ async function storeMedia(
         ...(endCard ? { endCard } : {}),
         ...(broll ? { broll } : {}),
         ...(music ? { music } : {}),
+        ...(accentColour ? { accentColour } : {}),
       });
       if (edited) {
         downloaded = { bytes: edited.bytes, contentType: "video/mp4" };
@@ -3888,8 +3897,41 @@ export async function requestVideoShape(
     (!talking.format && talking.words.length === 0)
   )
     return false;
+  let nextTalking = talking;
+  if (
+    shape === "16:9" &&
+    talking.siteShots &&
+    !talking.siteDesktopPagePathname
+  ) {
+    const siteDesktopPagePathname = await storeTalkingVideoSitePage(
+      job,
+      "desktop",
+    );
+    if (siteDesktopPagePathname) {
+      nextTalking = { ...talking, siteDesktopPagePathname };
+      await prisma.projectImageJob.update({
+        where: { id: job.id },
+        data: { settings: jsonInput(nextTalking) },
+        select: { id: true },
+      });
+    }
+  } else if (
+    shape !== "16:9" &&
+    talking.siteShots &&
+    !talking.sitePagePathname
+  ) {
+    const sitePagePathname = await storeTalkingVideoSitePage(job, "phone");
+    if (sitePagePathname) {
+      nextTalking = { ...talking, sitePagePathname };
+      await prisma.projectImageJob.update({
+        where: { id: job.id },
+        data: { settings: jsonInput(nextTalking) },
+        select: { id: true },
+      });
+    }
+  }
   await prisma.projectImageJob.createMany({
-    data: videoShapeJobRows(job, talking, [shape]),
+    data: videoShapeJobRows(job, nextTalking, [shape]),
     skipDuplicates: true,
   });
   return true;

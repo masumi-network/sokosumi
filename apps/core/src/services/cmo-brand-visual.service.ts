@@ -3,6 +3,7 @@ import {
   designMdBrandLook,
   designMdLogo,
   designMdPalette,
+  normalizeHex,
 } from "@sokosumi/utils";
 import sharp from "sharp";
 
@@ -34,6 +35,29 @@ export interface CmoBrandVisual {
   siteName: string | null;
   designMdUrl: string | null;
   images: string[];
+}
+
+/**
+ * Whether a DESIGN.md declares a dark background or surface colour, so dark-mode
+ * brands keep their dark canvas instead of being inverted onto white paper.
+ */
+export function designMdIsDarkSurface(
+  content: string | null | undefined,
+): boolean {
+  if (!content) return false;
+  const block = content.match(
+    /^colors:[ \t]*\r?\n((?:[ \t][^\n]*(?:\n|(?![\s\S])))+)/m,
+  )?.[1];
+  if (!block) return false;
+  const match =
+    block.match(/^[ \t]+background:[ \t]*["']?(#[0-9a-fA-F]{3,6})\b/m) ??
+    block.match(/^[ \t]+surface:[ \t]*["']?(#[0-9a-fA-F]{3,6})\b/m);
+  const hex = match?.[1] ? normalizeHex(match[1]) : null;
+  if (!hex) return false;
+  const r = Number.parseInt(hex.slice(1, 3), 16);
+  const g = Number.parseInt(hex.slice(3, 5), 16);
+  const b = Number.parseInt(hex.slice(5, 7), 16);
+  return (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255 < 0.25;
 }
 
 /**
@@ -321,7 +345,7 @@ export async function refreshCmoBrandLogo(cuso: LogoOwner): Promise<number> {
  */
 export async function learnCmoBrandVisual(cuso: LogoOwner): Promise<void> {
   const [site, , designMd] = await Promise.all([
-    readBrandVisual(cuso.websiteUrl),
+    readBrandVisual(cuso.websiteUrl, { includeDeclaredNeutrals: true }),
     resolveSiteIconAsProjectLogo(cuso.websiteUrl, cuso.projectId)
       .then(async (logo) => {
         if (logo) {

@@ -10,15 +10,20 @@ import prisma from "@/lib/db/prisma";
 import { isEvalWorkspaceNow } from "@/lib/evals/eval-guard";
 import { createCoreLogger, logCoreWarning } from "@/lib/evlog";
 import { requireProjectAccess } from "@/lib/image-studio/access";
-import { DEFAULT_TALKING_VIDEO_VOICE } from "@/lib/image-studio/talking-video";
+import { resolveTalkingVideoVoice } from "@/lib/image-studio/talking-video";
 import { messageSafeErrorFields } from "@/lib/safe-error-fields";
 import { findCusoForBot } from "@/services/cmo-cuso.service";
 import {
-  cmoStylePrompt,
+  cmoLayoutPrompt,
   finishCmoChatPicture,
   loadStyleBrand,
   REFERENCE_STYLE_MODELS,
+  withStyleRetryFeedback,
 } from "@/services/cmo-media-maker.service";
+import {
+  cmoPictureStyle,
+  referenceComposition,
+} from "@/services/cmo-picture-style.service";
 import { talkingVideoPresenter } from "@/services/cmo-presenter.service";
 import { cusoDrive } from "@/services/cuso-project-files.service";
 import { loadLiveResources } from "@/services/file-search.service";
@@ -33,7 +38,7 @@ import {
 } from "@/services/image-studio-jobs.service";
 import { isMarketingFilePiece } from "@/services/marketing-strategy.service";
 import { writeMarketingStrategyFiles } from "@/services/marketing-strategy-files.service";
-import { readStyleTraits } from "@/services/reference-library.service";
+import { recordSokoBotCheckUsage } from "@/services/soko-bot-billing.service";
 import {
   type AuthorizedSokoBotRuntime,
   SokoBotImageRefusedError,
@@ -113,29 +118,56 @@ export async function generateImage(
   if (style && !cuso)
     throw new SokoBotImageRefusedError("This bot has no CMO Project.");
   const brand = style && cuso ? await loadStyleBrand(cuso.projectId) : null;
+  let styledPrompt: string | null = null;
+  if (style && cuso) {
+    const [composition, pictureStyle] = await Promise.all([
+      referenceComposition(style.referenceId),
+      cmoPictureStyle(
+        cuso.projectId,
+        brand?.colours ?? [],
+        brand?.darkSurface === true,
+      ),
+    ]);
+    await Promise.all([
+      composition.costUsd > 0
+        ? recordSokoBotCheckUsage({
+            sokoBotId: cuso.sokoBotId,
+            key: `cmo-reference-composition:${style.referenceId}`,
+            costUsd: composition.costUsd,
+          })
+        : Promise.resolve(),
+      pictureStyle.costUsd > 0
+        ? recordSokoBotCheckUsage({
+            sokoBotId: cuso.sokoBotId,
+            key: `cmo-picture-style:${cuso.projectId}`,
+            costUsd: pictureStyle.costUsd,
+          })
+        : Promise.resolve(),
+    ]);
+    styledPrompt = cmoLayoutPrompt({
+      piece: {
+        id: `${authorized.turn.id}:${toolCallId}`,
+        visual: input.prompt,
+        title: input.prompt,
+        headline: style.headline ?? undefined,
+      },
+      slot: 0,
+      businessName: cuso.businessName,
+      composition: composition.text,
+      pictureStyle: pictureStyle.text,
+      brandPictures: referenceFileIds.length,
+      logo: Boolean(brand?.logoFileId),
+    });
+  }
   const job = await startStudioImage({
     projectId: input.projectId,
     workspaceId: authorized.turn.workspaceId,
     userId: actingMemberOf(authorized),
     sessionId: null,
-    // A styled picture is made the way a month's pictures are: the same
-    // prompt, the reference first, the first of the style models.
-    prompt:
-      style && cuso
-        ? cmoStylePrompt({
-            piece: {
-              visual: input.prompt,
-              title: input.prompt,
-              headline: style.headline ?? undefined,
-            },
-            slot: 0,
-            businessName: cuso.businessName,
-            colours: brand?.colours ?? [],
-            brandPictures: referenceFileIds.length,
-            traits: await readStyleTraits(style.referenceId),
-            logo: Boolean(brand?.logoFileId),
-          })
-        : input.prompt,
+    ...(style && cuso ? { styleLayoutOnly: true } : {}),
+    // A styled picture borrows the reference's layout in the brand's own look,
+    // matching how a CMO month's layout-only pictures are generated.
+    prompt: styledPrompt ?? input.prompt,
     modelId: model.id,
     settings,
     referenceAssetIds: [],
@@ -208,6 +240,7 @@ async function styledChatPicture(
       idempotencyKey: true,
       referenceLibraryIds: true,
       referenceFileIds: true,
+      styleLayoutOnly: true,
       prompt: true,
       error: true,
     },
@@ -239,6 +272,7 @@ async function styledChatPicture(
       styleReferenceId: referenceId,
       headline: asked.success ? (asked.data.headline ?? null) : null,
       scene: asked.success ? asked.data.prompt : null,
+      layoutOnly: row.styleLayoutOnly === true,
     });
     if (finished.passed)
       return {
@@ -264,7 +298,8 @@ async function styledChatPicture(
     workspaceId: authorized.turn.workspaceId,
     userId: actingMemberOf(authorized),
     sessionId: null,
-    prompt: row.prompt,
+    ...(row.styleLayoutOnly ? { styleLayoutOnly: true } : {}),
+    prompt: withStyleRetryFeedback(row.prompt, problems),
     modelId: nextModel,
     settings: {
       ...DEFAULT_SETTINGS,
@@ -366,7 +401,7 @@ export async function generateTalkingVideo(
       userId,
       modelId: model.id,
       script: input.script,
-      voice: input.voice ?? DEFAULT_TALKING_VIDEO_VOICE,
+      voice: resolveTalkingVideoVoice(presenter, input.voice),
       languageCode: input.languageCode ?? "en",
       presenter,
       broll: input.broll,
