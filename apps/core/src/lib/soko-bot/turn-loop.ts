@@ -73,6 +73,8 @@ import * as answerClaims from "./answer-claims";
 import { citationsIn, dropUnverifiedLinks } from "./citations";
 import {
   SCHEDULED_RUN_BACKGROUND_HINT,
+  SCHEDULED_RUN_OWNER_REPORT_HINT,
+  scheduledRunOwnerReportHint,
   scheduledRunTaskCapabilityHint,
 } from "./context-packet";
 import { emitStoredRouteDecisionReceipt } from "./decision-receipts";
@@ -701,23 +703,32 @@ export function turnToolDescriptions(
   };
 }
 
-function packetHasScheduledTaskHint(packet: unknown): boolean {
+function packetTriggerHints(packet: unknown): readonly string[] {
   if (!packet || typeof packet !== "object" || Array.isArray(packet)) {
-    return false;
+    return [];
   }
-  const trigger = (packet as Record<string, unknown>).trigger;
+  const trigger =
+    "trigger" in packet ? (packet as { trigger?: unknown }).trigger : undefined;
   if (!trigger || typeof trigger !== "object" || Array.isArray(trigger)) {
-    return false;
+    return [];
   }
-  const hints = (trigger as Record<string, unknown>).hints;
-  return (
-    Array.isArray(hints) &&
-    hints.some(
-      (hint) =>
-        typeof hint === "string" &&
-        (hint.includes(SCHEDULED_RUN_BACKGROUND_HINT) ||
-          hint.includes("This scheduled run can create and manage Tasks")),
-    )
+  const hints =
+    "hints" in trigger ? (trigger as { hints?: unknown }).hints : undefined;
+  if (!Array.isArray(hints)) return [];
+  return hints.filter((hint): hint is string => typeof hint === "string");
+}
+
+function packetHasScheduledOwnerReportHint(packet: unknown): boolean {
+  return packetTriggerHints(packet).some((hint) =>
+    hint.includes(SCHEDULED_RUN_OWNER_REPORT_HINT),
+  );
+}
+
+function packetHasScheduledTaskHint(packet: unknown): boolean {
+  return packetTriggerHints(packet).some(
+    (hint) =>
+      hint.includes(SCHEDULED_RUN_BACKGROUND_HINT) ||
+      hint.includes("This scheduled run can create and manage Tasks"),
   );
 }
 
@@ -772,11 +783,21 @@ export async function prepareTurn(
           { meetingPrep },
         )
       : null;
-  if (scheduleTaskHint) {
+  const scheduleReportHint = !packetHasScheduledOwnerReportHint(context.packet)
+    ? scheduledRunOwnerReportHint(authorized.turn.source, {
+        meetingPrep,
+        shared:
+          Boolean(authorized.reader?.sharedScope) ||
+          authorized.turn.actingUserId === null,
+        cmo: version.profile === "cmo",
+      })
+    : null;
+  for (const scheduleHint of [scheduleTaskHint, scheduleReportHint]) {
+    if (!scheduleHint) continue;
     if (stable) {
-      contextParts.perTurn.push("", scheduleTaskHint);
+      contextParts.perTurn.push("", scheduleHint);
     } else {
-      contextParts.fixed.push("", scheduleTaskHint);
+      contextParts.fixed.push("", scheduleHint);
     }
   }
   const allowsTaintedOwnerPostOps =
