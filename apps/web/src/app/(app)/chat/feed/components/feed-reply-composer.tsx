@@ -9,6 +9,7 @@ import { useMemo } from "react";
 import { shouldUseCoworkerRoomStream } from "@/app/chat/components/room-helpers";
 import { buildRoomMentionIndex } from "@/app/chat/components/room-mention-index";
 import { RoomSessionComposer } from "@/app/chat/components/room-session-composer";
+import { composeDraftKey } from "@/app/chat/utils/compose-draft-storage";
 import { fetchSidebarRoom } from "@/components/chat/fetch-sidebar-room-collection";
 import { Button } from "@/components/ui/button";
 import { chatRoomMessageHref } from "@/lib/utils/notification-href";
@@ -57,51 +58,48 @@ export function FeedReplyComposer({
   );
   const reply = useFeedReply({ item, scope, currentUserId, onSent });
 
-  if (roomQuery.isPending) {
+  const status = roomQuery.isPending ? (
+    <Loader2
+      className="text-muted-foreground size-4 animate-spin motion-reduce:animate-none"
+      aria-label={t("Feed.replyLoading")}
+    />
+  ) : room == null ? (
+    <div className="flex items-center gap-2 text-sm">
+      <span className="text-muted-foreground">{t("Signals.error")}</span>
+      <Button
+        type="button"
+        size="sm"
+        variant="outline"
+        onClick={() => void roomQuery.refetch()}
+      >
+        {t("Feed.retry")}
+      </Button>
+    </div>
+  ) : room === "gone" || room.isReadOnly ? (
+    <p className="text-muted-foreground text-sm">
+      {t("Feed.replyUnavailable")}
+    </p>
+  ) : shouldUseCoworkerRoomStream(room) ? (
+    <Button asChild size="sm" variant="outline" className="self-start">
+      <Link href={chatRoomMessageHref(roomId, item.message.id)}>
+        {t("Feed.replyInChat")}
+      </Link>
+    </Button>
+  ) : null;
+  // One live region for every state before the composer, so a screen reader
+  // hears the room read finish.
+  if (status) {
     return (
-      <Loader2
-        className="text-muted-foreground size-4 animate-spin motion-reduce:animate-none"
-        aria-label={t("Feed.replyLoading")}
-      />
-    );
-  }
-  if (room == null) {
-    return (
-      <div className="flex items-center gap-2 text-sm">
-        <span className="text-muted-foreground">{t("Signals.error")}</span>
-        <Button
-          type="button"
-          size="sm"
-          variant="outline"
-          onClick={() => void roomQuery.refetch()}
-        >
-          {t("Feed.retry")}
-        </Button>
+      <div role="status" className="flex flex-col">
+        {status}
       </div>
     );
   }
-  if (room === "gone" || room.isReadOnly) {
-    return (
-      <p className="text-muted-foreground text-sm">
-        {t("Feed.replyUnavailable")}
-      </p>
-    );
-  }
-  if (shouldUseCoworkerRoomStream(room)) {
-    return (
-      <Button asChild size="sm" variant="outline" className="self-start">
-        <Link href={chatRoomMessageHref(roomId, item.message.id)}>
-          {t("Feed.replyInChat")}
-        </Link>
-      </Button>
-    );
-  }
 
-  const rootId = item.message.parentMessageId ?? item.message.id;
   return (
     <RoomSessionComposer
       roomId={roomId}
-      draftKey={`feed:${roomId}:${rootId}`}
+      draftKey={composeDraftKey.thread(roomId, item.message.id)}
       mentions={mentionIndex.mentionRecords}
       usersById={mentionIndex.usersById}
       usersBySlug={mentionIndex.usersBySlug}

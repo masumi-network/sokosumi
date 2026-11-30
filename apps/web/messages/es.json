@@ -10852,6 +10852,8 @@
         "retry": "Reintentar",
         "replyLoading": "Cargando el chat…",
         "replyUnavailable": "No puedes responder en este chat.",
+        "replySent": "Respuesta enviada.",
+        "doneError": "No se pudo marcar como hecho. Inténtalo de nuevo.",
         "replyInChat": "Responder en el chat"
       }
     },

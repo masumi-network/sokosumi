@@ -10852,6 +10852,8 @@
         "retry": "Try again",
         "replyLoading": "Loading the chat…",
         "replyUnavailable": "You can't reply in this chat.",
+        "replySent": "Reply sent.",
+        "doneError": "Couldn't mark that done. Try again.",
         "replyInChat": "Reply in the chat"
       }
     },

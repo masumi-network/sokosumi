@@ -10852,6 +10852,8 @@
         "retry": "Erneut versuchen",
         "replyLoading": "Chat wird geladen…",
         "replyUnavailable": "In diesem Chat kannst du nicht antworten.",
+        "replySent": "Antwort gesendet.",
+        "doneError": "Das konnte nicht als erledigt markiert werden. Versuche es erneut.",
         "replyInChat": "Im Chat antworten"
       }
     },

@@ -5,9 +5,9 @@ import type {
   ChatRoomCoworkerParticipant,
 } from "@sokosumi/core-client";
 import { Check } from "lucide-react";
-import { useRouter } from "next/navigation";
+import Link from "next/link";
 import { useTranslations } from "next-intl";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { ChatMessageRow } from "@/app/chat/components/room-message-row";
 import { Button } from "@/components/ui/button";
 import { chatRoomMessageHref } from "@/lib/utils/notification-href";
@@ -36,11 +36,10 @@ export function FeedItemRow({
   scope: ChatQueryScopeInput;
   onDone: (message: ChatFeedItem["message"]) => void;
 }) {
-  const t = useTranslations("App.Channels.Signals");
-  const router = useRouter();
+  const t = useTranslations("App.Channels");
+  const replyButton = useRef<HTMLButtonElement>(null);
   const [replying, setReplying] = useState(false);
-  // The reply sent from this row. A link to a reply opens its Thread, so the
-  // Thread bar goes there.
+  // The reply sent from this row. A link to a reply opens its Thread.
   const [sentReplyId, setSentReplyId] = useState<string | null>(null);
   const message = item.message;
 
@@ -52,46 +51,55 @@ export function FeedItemRow({
         coworkersById={NO_COWORKERS}
         coworkersBySlug={NO_COWORKERS}
         currentUserId={currentUserId}
-        showThreadButton={sentReplyId != null}
-        onOpenThread={() => {
-          if (sentReplyId) {
-            router.push(chatRoomMessageHref(item.room.id, sentReplyId));
-          }
-        }}
+        showThreadButton={false}
         showQuoteButton={false}
       />
-      <div className="flex items-center gap-1">
-        {replying ? null : (
-          <Button
-            type="button"
-            size="sm"
-            variant="ghost"
-            onClick={() => setReplying(true)}
-          >
-            {t("Briefing.reply")}
-          </Button>
-        )}
+      <div className="flex flex-wrap items-center gap-1">
+        <Button
+          ref={replyButton}
+          type="button"
+          size="sm"
+          variant="ghost"
+          aria-expanded={replying}
+          onClick={() => setReplying((open) => !open)}
+        >
+          {t("Signals.Briefing.reply")}
+        </Button>
         {canMarkFeedMessageDone(message, currentUserId) ? (
           <Button
             type="button"
             size="sm"
             variant="ghost"
-            onClick={() => onDone(message)}
+            onClick={() => {
+              // Done goes away once pressed; the reader stays on this row.
+              replyButton.current?.focus();
+              onDone(message);
+            }}
           >
             <Check aria-hidden />
-            {t("done")}
+            {t("Signals.done")}
           </Button>
         ) : null}
+        <span role="status" className="text-muted-foreground px-2 text-sm">
+          {sentReplyId ? (
+            <>
+              {t("Feed.replySent")}{" "}
+              <Link
+                href={chatRoomMessageHref(item.room.id, sentReplyId)}
+                className="text-foreground underline underline-offset-2"
+              >
+                {t("Thread.open")}
+              </Link>
+            </>
+          ) : null}
+        </span>
       </div>
       {replying ? (
         <FeedReplyComposer
           item={item}
           scope={scope}
           currentUserId={currentUserId}
-          onSent={(reply) => {
-            setSentReplyId(reply.id);
-            setReplying(false);
-          }}
+          onSent={(reply) => setSentReplyId(reply.id)}
         />
       ) : null}
     </li>

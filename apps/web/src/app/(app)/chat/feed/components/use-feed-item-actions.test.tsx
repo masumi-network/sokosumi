@@ -1,14 +1,9 @@
 import type {
-  ChatFeed,
   ChatFeedItem,
   ChatRoom,
   ChatRoomMessage,
 } from "@sokosumi/core-client";
-import {
-  type InfiniteData,
-  QueryClient,
-  QueryClientProvider,
-} from "@tanstack/react-query";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { NextIntlClientProvider } from "next-intl";
 import type { ReactNode } from "react";
@@ -16,7 +11,6 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ROOM_MENTION_ALL_ID } from "@/app/chat/components/room-helpers";
 import { buildRoomMentionIndex } from "@/app/chat/components/room-mention-index";
 import messages from "@/messages/en.json";
-import { chatQueryKeys } from "@/queries/chat";
 
 import {
   canMarkFeedMessageDone,
@@ -36,7 +30,6 @@ vi.mock("@/app/chat/actions", () => ({ sendRoomMessageAction: vi.fn() }));
 vi.mock("sonner", () => ({ toast: { error: toastErrorMock } }));
 
 const ME = "user-me";
-const SCOPE = { userId: ME, workspaceId: "org-1" };
 
 function message(id: string, overrides: Partial<ChatRoomMessage> = {}) {
   return {
@@ -93,40 +86,28 @@ describe("useFeedDone", () => {
   });
 
   // Two Done clicks in flight: the one that fails must come back open, and
-  // its rollback must not reopen the other.
-  it("rolls back only the message whose save failed", async () => {
-    const client = new QueryClient();
-    const key = chatQueryKeys.feedPages(SCOPE);
-    client.setQueryData<InfiniteData<ChatFeed, string | undefined>>(key, {
-      pages: [
-        {
-          items: [item(message("m1")), item(message("m2"))],
-          nextCursor: null,
-          unreadCount: 2,
-        },
-      ],
-      pageParams: [undefined],
-    });
+  // its rollback must not reopen the other. A page read that started before
+  // the save hands back the message open; it must still show done.
+  it("rolls back only the failed save and outlasts a stale page", async () => {
     const first = deferred<unknown>();
     const second = deferred<unknown>();
     setLoopMock
       .mockReturnValueOnce(first.promise)
       .mockReturnValueOnce(second.promise);
+    const client = new QueryClient();
     const wrapper = ({ children }: { children: ReactNode }) => (
       <NextIntlClientProvider locale="en" messages={messages}>
         <QueryClientProvider client={client}>{children}</QueryClientProvider>
       </NextIntlClientProvider>
     );
-    const { result } = renderHook(() => useFeedDone(SCOPE), { wrapper });
+    const { result } = renderHook(() => useFeedDone(), { wrapper });
+    // Each read hands the hook the message as an old page holds it: open.
     const closedAt = (id: string) =>
-      client
-        .getQueryData<InfiniteData<ChatFeed>>(key)
-        ?.pages[0]?.items.find((entry) => entry.message.id === id)?.message
-        .signal?.loopClosedAt ?? null;
+      result.current.withDone(message(id)).signal?.loopClosedAt ?? null;
 
     act(() => {
-      result.current(message("m1"));
-      result.current(message("m2"));
+      result.current.markDone(message("m1"));
+      result.current.markDone(message("m2"));
     });
     await waitFor(() => expect(closedAt("m1")).not.toBeNull());
     expect(closedAt("m2")).not.toBeNull();
@@ -137,7 +118,7 @@ describe("useFeedDone", () => {
     await waitFor(() => expect(closedAt("m1")).toBeNull());
     expect(closedAt("m2")).not.toBeNull();
     expect(toastErrorMock).toHaveBeenCalledWith(
-      messages.App.Channels.Signals.error,
+      messages.App.Channels.Feed.doneError,
     );
 
     const saved = message("m2", {

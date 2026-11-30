@@ -1,15 +1,7 @@
 "use client";
 
-import type {
-  ChatFeed,
-  ChatFeedItem,
-  ChatRoomMessage,
-} from "@sokosumi/core-client";
-import {
-  type InfiniteData,
-  useMutation,
-  useQueryClient,
-} from "@tanstack/react-query";
+import type { ChatFeedItem, ChatRoomMessage } from "@sokosumi/core-client";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
 import { useRef, useState } from "react";
 import { toast } from "sonner";
@@ -26,8 +18,6 @@ import { setChatSignalLoopAction } from "@/app/chat/signal-actions";
 import { signalNeedsReader } from "@/components/chat/signals/signal-chips";
 import { type ChatQueryScopeInput, chatQueryKeys } from "@/queries/chat";
 
-type FeedPages = InfiniteData<ChatFeed, string | undefined>;
-
 /** Done is offered where the message waits on this reader and is still open. */
 export function canMarkFeedMessageDone(
   message: ChatRoomMessage,
@@ -42,38 +32,26 @@ export function canMarkFeedMessageDone(
 }
 
 /**
- * Puts one message in place wherever the Feed shows it. Every other item
- * keeps what it holds, so two saves in flight never undo each other.
- */
-export function replaceFeedMessage(
-  data: FeedPages | undefined,
-  message: ChatRoomMessage,
-): FeedPages | undefined {
-  if (!data) return data;
-  return {
-    ...data,
-    pages: data.pages.map((page) => ({
-      ...page,
-      items: page.items.map((item) =>
-        item.message.id === message.id ? { ...item, message } : item,
-      ),
-    })),
-  };
-}
-
-/**
  * Done closes the message for everyone in its room, as catch-up's Done does.
  * The row shows it done at once; a save that fails puts that row back and
  * says so.
+ *
+ * What was marked done here is kept apart from the Feed's pages: a "Show
+ * more" or a refresh that started before the save writes back the pages it
+ * read, and would undo it.
  */
-export function useFeedDone(scope: ChatQueryScopeInput) {
-  const t = useTranslations("App.Channels.Signals");
-  const queryClient = useQueryClient();
-  const queryKey = chatQueryKeys.feedPages(scope);
-  const put = (message: ChatRoomMessage) =>
-    queryClient.setQueryData<FeedPages>(queryKey, (data) =>
-      replaceFeedMessage(data, message),
-    );
+export function useFeedDone() {
+  const t = useTranslations("App.Channels.Feed");
+  const [closedAt, setClosedAt] = useState<ReadonlyMap<string, Date>>(
+    () => new Map(),
+  );
+  const record = (messageId: string, at: Date | null) =>
+    setClosedAt((current) => {
+      const next = new Map(current);
+      if (at) next.set(messageId, at);
+      else next.delete(messageId);
+      return next;
+    });
   const { mutate } = useMutation({
     mutationFn: async (message: ChatRoomMessage) => {
       const result = await setChatSignalLoopAction(message.id, {
@@ -82,24 +60,25 @@ export function useFeedDone(scope: ChatQueryScopeInput) {
       if (!result.ok) throw new Error(result.error.message ?? undefined);
       return result.value;
     },
-    onMutate: (message) => {
-      // No Feed read is cancelled here: the only one that can be in flight
-      // is a "Show more", and cancelling it would drop the reader's request.
-      if (message.signal) {
-        put({
-          ...message,
-          signal: { ...message.signal, loopClosedAt: new Date() },
-        });
+    onMutate: (message) => record(message.id, new Date()),
+    onSuccess: (saved) => {
+      if (saved.signal?.loopClosedAt) {
+        record(saved.id, saved.signal.loopClosedAt);
       }
-      return { previous: message };
     },
-    onSuccess: put,
-    onError: (_error, _message, context) => {
-      if (context) put(context.previous);
-      toast.error(t("error"));
+    onError: (_error, message) => {
+      record(message.id, null);
+      toast.error(t("doneError"));
     },
   });
-  return mutate;
+  /** The message as the reader left it here. */
+  const withDone = (message: ChatRoomMessage): ChatRoomMessage => {
+    const at = closedAt.get(message.id);
+    return at && message.signal
+      ? { ...message, signal: { ...message.signal, loopClosedAt: at } }
+      : message;
+  };
+  return { markDone: mutate, withDone };
 }
 
 /** The send a Feed reply makes: into the message's Thread, with its mentions. */
@@ -133,8 +112,8 @@ export function feedReplySend(
 
 /**
  * Sends a Feed reply. One send at a time; a failed send hands the draft back
- * to the composer. A sent reply refreshes the Feed, which shows the new
- * Thread count.
+ * to the composer. A sent reply refreshes the Feed, as the reply changes
+ * what the reader has read.
  */
 export function useFeedReply({
   item,
@@ -182,9 +161,12 @@ export function useFeedReply({
         return { ok: false };
       }
       onSent(result.value);
-      void queryClient.invalidateQueries({
-        queryKey: chatQueryKeys.feedPages(scope),
-      });
+      // A "Show more" in flight stays: cancelling it would drop the page the
+      // reader asked for.
+      void queryClient.invalidateQueries(
+        { queryKey: chatQueryKeys.feedPages(scope) },
+        { cancelRefetch: false },
+      );
       return { ok: true };
     } finally {
       inFlight.current = false;

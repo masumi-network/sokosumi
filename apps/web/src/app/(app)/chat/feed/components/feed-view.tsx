@@ -35,7 +35,7 @@ export function FeedView({
   const t = useTranslations("App.Channels.Feed");
   const query = useChatFeed({ initialPage, currentUserId, organizationId });
   const scope = { userId: currentUserId, workspaceId: organizationId };
-  const markDone = useFeedDone(scope);
+  const { markDone, withDone } = useFeedDone();
   const items = (query.data?.pages ?? []).flatMap((page) => page.items);
 
   return (
@@ -80,7 +80,7 @@ export function FeedView({
                 {items.map((item) => (
                   <FeedItemRow
                     key={`${item.lane}:${item.message.id}`}
-                    item={item}
+                    item={{ ...item, message: withDone(item.message) }}
                     currentUserId={currentUserId}
                     scope={scope}
                     onDone={markDone}
