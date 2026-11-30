@@ -54,6 +54,7 @@ import {
 } from "@/lib/soko-bot/turn-model";
 import type { AuthorizedSokoBotRuntime } from "@/services/soko-bot-runtime.service";
 import { resolveRunnableSokoBotVersion } from "@/services/soko-bot-version.service";
+import { deduplicateAccountQuestionInAnswer } from "./account-question";
 import {
   type ActionNarrative,
   buildActionResponse,
@@ -61,6 +62,10 @@ import {
 } from "./action-response";
 import * as answerClaims from "./answer-claims";
 import { citationsIn, dropUnverifiedLinks } from "./citations";
+import {
+  SCHEDULED_RUN_BACKGROUND_HINT,
+  scheduledRunTaskCapabilityHint,
+} from "./context-packet";
 import { emitStoredRouteDecisionReceipt } from "./decision-receipts";
 import type { PreparedDeferredTools } from "./deferred-tools";
 import { evaluationBinding } from "./evaluation-dispatch";
@@ -580,6 +585,26 @@ export function turnToolDescriptions(
   };
 }
 
+function packetHasScheduledTaskHint(packet: unknown): boolean {
+  if (!packet || typeof packet !== "object" || Array.isArray(packet)) {
+    return false;
+  }
+  const trigger = (packet as Record<string, unknown>).trigger;
+  if (!trigger || typeof trigger !== "object" || Array.isArray(trigger)) {
+    return false;
+  }
+  const hints = (trigger as Record<string, unknown>).hints;
+  return (
+    Array.isArray(hints) &&
+    hints.some(
+      (hint) =>
+        typeof hint === "string" &&
+        (hint.includes(SCHEDULED_RUN_BACKGROUND_HINT) ||
+          hint.includes("This scheduled run can create and manage Tasks")),
+    )
+  );
+}
+
 export async function prepareTurn(
   sessionId: string,
   turnId: string,
@@ -620,6 +645,24 @@ export async function prepareTurn(
         fixed: await modelContextBlock(context.packet, meetingPrep),
         perTurn: [],
       };
+  const grantedAndOffered = authorized.grant.capabilities.filter((capability) =>
+    capabilities.includes(capability),
+  );
+  const scheduleTaskHint =
+    !meetingPrep && !packetHasScheduledTaskHint(context.packet)
+      ? scheduledRunTaskCapabilityHint(
+          authorized.turn.source,
+          grantedAndOffered,
+          { meetingPrep },
+        )
+      : null;
+  if (scheduleTaskHint) {
+    if (stable) {
+      contextParts.perTurn.push("", scheduleTaskHint);
+    } else {
+      contextParts.fixed.push("", scheduleTaskHint);
+    }
+  }
   const allowsTaintedOwnerPostOps =
     sokoBotAllowsTaintedOwnerPostOps(version) &&
     Boolean(authorized.turn.botProjectId);
@@ -1555,6 +1598,11 @@ export async function finishTurn(input: {
     input.requiresActionProof
       ? await ownerNarrative(input.text, input.turnId)
       : undefined,
+  );
+  response.answerText = await deduplicateAccountQuestionInAnswer(
+    prisma,
+    input.turnId,
+    response.answerText,
   );
   // Settlement rebuilds the answer from the stored narrative, so its message
   // is checked as well as the text shown now.

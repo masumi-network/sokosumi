@@ -88,6 +88,7 @@ vi.mock("@/lib/db/prisma", () => ({
 import {
   ContextPacketBuilder,
   SOKO_BOT_CONTEXT_PACKET_MAX_BYTES,
+  scheduledRunTaskCapabilityHint,
   triggerHints,
 } from "./context-packet";
 
@@ -1228,5 +1229,79 @@ describe("triggerHints", () => {
         { personAsked: false },
       ),
     ).toEqual([]);
+  });
+
+  it("clarifies scheduled background-run execution on SCHEDULE turns without start_background_run, adding Task tools only when create_task is granted", () => {
+    const withTasks = triggerHints({
+      ...buildInput(),
+      source: "SCHEDULE",
+      classification: { ...CLASSIFICATION, route: "DELEGATE_TASK" },
+      personAsked: false,
+      grantedCapabilities: [
+        "find_coworkers",
+        "create_task",
+        "assign_task",
+        "list_tasks",
+        "get_task_status",
+      ],
+    });
+    expect(withTasks).toHaveLength(1);
+    expect(withTasks[0]).toContain(
+      "This turn is already a scheduled background run:",
+    );
+    expect(withTasks[0]).toContain(
+      "This scheduled run can create and manage Tasks directly",
+    );
+    expect(withTasks[0]).toContain("create_task");
+    expect(withTasks[0]).toContain("find_coworkers");
+    expect(withTasks[0]).toContain("start_background_run");
+
+    // Non-Task schedules without start_background_run (e.g. integration + chat digests)
+    // still receive the scheduled background-run hint without claiming Task creation.
+    const withoutCreateTask = triggerHints({
+      ...buildInput(),
+      source: "SCHEDULE",
+      classification: { ...CLASSIFICATION, route: "MANAGE_WORK" },
+      personAsked: false,
+      grantedCapabilities: ["read_integration_tool", "post_chat"],
+    });
+    expect(withoutCreateTask).toHaveLength(1);
+    expect(withoutCreateTask[0]).toContain(
+      "This turn is already a scheduled background run:",
+    );
+    expect(withoutCreateTask[0]).toContain(
+      "start_background_run is neither needed nor available here",
+    );
+    expect(withoutCreateTask[0]).not.toContain(
+      "This scheduled run can create and manage Tasks directly",
+    );
+
+    // Schedules that explicitly grant start_background_run or meetingPrep stay silent.
+    expect(
+      scheduledRunTaskCapabilityHint("SCHEDULE", [
+        "read_integration_tool",
+        "start_background_run",
+      ]),
+    ).toBeNull();
+    expect(
+      triggerHints({
+        ...buildInput(),
+        source: "SCHEDULE",
+        personAsked: false,
+        meetingPrep: true,
+        grantedCapabilities: ["list_tasks"],
+      }),
+    ).toEqual([]);
+
+    // Non-SCHEDULE turns never emit the scheduled-run hint.
+    expect(
+      scheduledRunTaskCapabilityHint("CHAT", ["create_task", "find_coworkers"]),
+    ).toBeNull();
+    expect(
+      scheduledRunTaskCapabilityHint("EVENT", [
+        "create_task",
+        "find_coworkers",
+      ]),
+    ).toBeNull();
   });
 });

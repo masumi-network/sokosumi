@@ -119,6 +119,10 @@ const REWRITES: readonly (readonly [RegExp, string])[] = [
     /Human OAuth connection or reconnection happens in Project Social\./g,
     "Connecting or reconnecting an account is the owner's step on the Channels page of their app.",
   ],
+  [
+    /When no account is connected for the requested network on that Project, do not save an accountless draft unless the owner explicitly asked for an unconnected preview; tell them no account is connected and guide them to connect one or ask explicitly for a preview\. When several accounts fit and the owner named none, call create_social_post without socialConnectionId so Core registers the account question \(its id and options\) and appends the numbered choices once under your reply; do not ask which account or list the accounts again in your reply, and after they answer, pass that accountQuestionId with the socialConnectionId of the option they picked\./g,
+    "Without socialConnectionId (when a planned channel is not connected yet), the post is checked as an X preview draft; never claim an unconnected draft can publish until the owner connects the channel on the Channels page of their app.",
+  ],
   [/ Google campaigns include a link to open in Sokosumi\./g, ""],
   [/ and a link to open it in Sokosumi\./g, "."],
   [

@@ -107,6 +107,7 @@ import { isPreprodOn, requireNetwork } from "@/lib/network";
 import { messageSafeErrorFields } from "@/lib/safe-error-fields";
 import {
   accountQuestionHint,
+  deduplicateAccountQuestionInAnswer,
   openAccountQuestion,
 } from "@/lib/soko-bot/account-question";
 import {
@@ -2270,6 +2271,13 @@ export class SokoBotControlPlane {
               : undefined,
           )
         : null;
+      if (responseContract) {
+        responseContract.answerText = await deduplicateAccountQuestionInAnswer(
+          tx,
+          input.turnId,
+          responseContract.answerText,
+        );
+      }
       const now = await databaseNow(tx);
       const settled = await tx.sokoBotTurn.updateMany({
         where: {
@@ -3360,6 +3368,10 @@ export class SokoBotControlPlane {
       clientTurnId,
       classification: classification.classification,
       personAsked,
+      grantedCapabilities: capabilities,
+      ...(input.presetRoute?.systemKey === "meeting-prep"
+        ? { meetingPrep: true }
+        : {}),
       extraHints: accountQuestion ? [accountQuestionHint(accountQuestion)] : [],
       capturedPreference,
       turnMessage: input.chat?.said ?? input.chat?.classifyMessage ?? message,
