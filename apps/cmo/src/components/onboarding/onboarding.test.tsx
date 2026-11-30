@@ -548,16 +548,16 @@ describe("Brand", () => {
           colors: ["a", "b", "c", "d", "e", "f"].map((d) => `#${d.repeat(6)}`),
           fonts: [],
           siteName: "Acme",
-          designMdUrl: null,
+          designMdUrl: "https://acme.io/DESIGN.md",
           images: [],
         },
       }),
     );
-    expect(html).toContain("Your site");
-    expect(html).toContain("acme.io homepage");
-    expect(html).toContain("acme.io on a phone");
-    // The pages Cuso read and what he cut from them, under one fold.
+    // Keep the 7 Brand Brain rows above the fold without a giant hero screenshot card.
+    expect(html).not.toContain("ob-sitecard");
+    // The pages Cuso read and what he cut from them stay accessible under one fold.
     expect(html).toContain("What I found on your site");
+    expect(html).toContain('alt="Home page"');
     expect(html).toContain('alt="Your logo"');
     expect(html).toContain('alt="Your mark"');
     expect(html).not.toContain("on a dark background");
@@ -565,13 +565,34 @@ describe("Brand", () => {
     expect(html).toContain(
       "Pricing on the Pricing page: Plans for every launch",
     );
-    // The colours show once, in "Your look", not again under the site.
+    // The colours show once, in "Your look", not again under the site, and never leak DESIGN.md.
     expect(html).not.toContain("ob-swatches");
-    const site = html.slice(html.indexOf(">Your site<"));
-    // The site card ends where the next card starts.
-    expect(site.slice(0, site.indexOf('class="card'))).not.toContain("#aaaaaa");
+    expect(html).not.toContain("Open DESIGN.md");
     expect(html).toContain("#aaaaaa");
-    expect(render(draft())).not.toContain("Your site");
+  });
+
+  it("marks a tile with a pending fix using ob-tile-pending so CSS never hides it, and hides plain source lines", () => {
+    const html = render(
+      draft({
+        brandBrain: {
+          ...brain,
+          profile: {
+            customers: {
+              answer: "Enterprise ops teams",
+              fix: {
+                note: "We sell to indie studios",
+                at: "2026-10-05T10:00:00Z",
+                fixed: false,
+              },
+            },
+          },
+        },
+      }),
+    );
+    expect(html).toContain(
+      'class="ob-tile-source ob-tile-pending">Your fix is waiting for Cuso</span>',
+    );
+    expect(html).toContain('class="ob-tile-source">Source:');
   });
 
   it("leaves out a voice Cuso could not read, and names the font as a font", () => {
@@ -1124,13 +1145,15 @@ describe("Launch", () => {
     expect(html).not.toMatch(/Newsletter, \+/);
   });
 
-  it("launches once one of the plan's networks is connected", () => {
+  it("launches once one of the plan's networks is connected, with a skip hatch while waiting", () => {
     const before = render(approved());
     expect(before).toContain("Connect LinkedIn or X to launch.");
+    expect(before).toContain("Skip for now, I&#x27;ll connect inside");
     expect(launchOff(before)).toBe(true);
 
     const after = render(approved({ channels: [active("x")] }));
     expect(after).not.toContain("to launch.");
+    expect(after).not.toContain("Skip for now");
     expect(after).toContain("only does what your approved strategy says");
     expect(after).toContain("@acme");
     expect(launchOff(after)).toBe(false);
