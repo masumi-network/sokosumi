@@ -12,7 +12,12 @@ vi.mock("@/lib/soko-bot/gateway-cost", () => ({
   gatewayCostUsd: () => 0.02,
 }));
 
-import { describeComposition, layoutBlockMap, pickBestPicture } from "./layout";
+import {
+  describeComposition,
+  fallbackPictureStyle,
+  layoutBlockMap,
+  pickBestPicture,
+} from "./layout";
 
 const picture = (background: string) =>
   sharp({ create: { width: 64, height: 80, channels: 3, background } })
@@ -92,5 +97,35 @@ describe("pickBestPicture", () => {
       look: "",
     });
     expect(result.index).toBe(0);
+  });
+
+  it("flattens transparent light artwork onto a dark surface for vision calls", async () => {
+    generateText.mockResolvedValue({ text: "Centered mark." });
+    const whiteLogo = await sharp(
+      Buffer.from(
+        '<svg xmlns="http://www.w3.org/2000/svg" width="40" height="20"><rect x="10" y="5" width="20" height="10" fill="#ffffff"/></svg>',
+      ),
+    )
+      .png()
+      .toBuffer();
+    await describeComposition(new Uint8Array(whiteLogo));
+    const filePart = generateText.mock.calls[0]?.[0].messages[0].content[1];
+    const { data, info } = await sharp(filePart.data)
+      .raw()
+      .toBuffer({ resolveWithObject: true });
+    expect(data[0]).toBeLessThan(35);
+    const center = (10 * info.width + 20) * info.channels;
+    expect(data[center]).toBeGreaterThan(220);
+  });
+});
+
+describe("fallbackPictureStyle", () => {
+  it("preserves dark-surface brands instead of forcing whitespace", () => {
+    const dark = fallbackPictureStyle(["#11f250", "#09090b"], {
+      darkSurface: true,
+    });
+    expect(dark).toContain("a dark canvas and generous breathing room");
+    expect(dark).not.toContain("generous whitespace");
+    expect(fallbackPictureStyle(["#11f250"])).toContain("generous whitespace");
   });
 });

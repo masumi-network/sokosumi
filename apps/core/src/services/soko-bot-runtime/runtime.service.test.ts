@@ -187,6 +187,7 @@ const {
     access: vi.fn(),
     create: vi.fn(),
     createVideo: vi.fn(),
+    createTalkingVideo: vi.fn(),
     getJob: vi.fn(),
     reconcile: vi.fn(),
     credits: vi.fn(),
@@ -504,6 +505,22 @@ vi.mock("@/services/reference-library.service", () => ({
   referenceLibraryAvailable: images.libraryAvailable,
   readStyleTraits: async () => null,
 }));
+vi.mock("@/services/cmo-picture-style.service", () => ({
+  cmoPictureStyle: async () => ({ text: "Flat brand look.", costUsd: 0 }),
+  referenceComposition: async () => ({
+    text: "Headline band on top.",
+    costUsd: 0,
+  }),
+}));
+vi.mock("@/services/cmo-presenter.service", () => ({
+  talkingVideoPresenter: async ({ presenter }: { presenter: string }) => ({
+    kind: "stock",
+    id: presenter,
+  }),
+}));
+vi.mock("@/services/soko-bot-billing.service", () => ({
+  recordSokoBotCheckUsage: vi.fn(),
+}));
 vi.mock("@/services/cmo-media-maker.service", () => ({
   cmoMakesVariedMonth: () => false,
   cmoWritesSceneVisuals: () => false,
@@ -513,12 +530,35 @@ vi.mock("@/services/cmo-media-maker.service", () => ({
     "nano-banana-2-1",
     "seedream-5-pro",
   ],
-  cmoStylePrompt: (input: {
+  cmoLayoutPrompt: (input: {
     piece: { visual: string; headline?: string };
     brandPictures?: number;
   }) =>
-    `styled: ${input.piece.visual} / ${input.piece.headline ?? "no words"}${input.brandPictures ? ` / ${input.brandPictures} brand` : ""}`,
-  loadStyleBrand: async () => ({ colours: [], logo: null, logoFileId: null }),
+    `layout: ${input.piece.visual} / ${input.piece.headline ?? "no words"}${input.brandPictures ? ` / ${input.brandPictures} brand` : ""}`,
+  withStyleRetryFeedback: (prompt: string, problems?: string | null) =>
+    problems
+      ? `${prompt.split(" Previous attempt failed QA for: ")[0]} Previous attempt failed QA for: ${problems}. Fix those issues while keeping every rule above.`
+      : prompt,
+  cmoRetryFeedback: (reasons: readonly (string | null | undefined)[]) => {
+    const parts = [
+      ...new Set(
+        reasons
+          .flatMap((reason) => (reason ?? "").split(/\s*;\s*/))
+          .map((part) => part.replace(/\s+/g, " ").trim())
+          .filter(
+            (part) => part.length > 0 && part.toLowerCase() !== "did not pass",
+          ),
+      ),
+    ];
+    return parts.length > 0 ? parts.join("; ").slice(0, 240) : null;
+  },
+  loadStyleBrand: async () => ({
+    colours: [],
+    logo: null,
+    darkLogo: null,
+    logoFileId: null,
+    darkSurface: false,
+  }),
   finishCmoChatPicture: images.finishChatPicture,
 }));
 vi.mock("@/services/cmo-cuso.service", async (importOriginal) => {
@@ -534,9 +574,12 @@ vi.mock("@/services/cmo-cuso.service", async (importOriginal) => {
   };
 });
 vi.mock("@/services/image-studio-jobs.service", () => ({
+  CMO_MONTH_JOB_KEY_PREFIX: "cmo-media",
   createImageJob: images.create,
   createVideoJob: images.createVideo,
+  createTalkingVideoJob: images.createTalkingVideo,
   reconcileProjectJobs: images.reconcile,
+  talkingVideoShowsSite: async () => false,
   DEFAULT_SETTINGS: {
     aspectRatio: "1:1",
     resolution: "1K",
@@ -15739,7 +15782,8 @@ describe("Content Studio image tools", () => {
       projectId: "project-1",
       idempotencyKey: `soko-bot:${SCOPE.turnId}:call-s1`,
       referenceLibraryIds: [STYLE],
-      prompt: "styled: A pour-over on a counter / Fresh every week",
+      styleLayoutOnly: true,
+      prompt: "layout: A pour-over on a counter / Fresh every week",
       error: null,
     };
     beforeEach(() => {
@@ -15799,6 +15843,214 @@ describe("Content Studio image tools", () => {
       ).rejects.toThrow("only Cuso makes pictures in a library style");
     });
 
+    it("does not inject an unrelated seeded medium from toolCallId on an explicit photographic chat brief", async () => {
+      const maker = await import("@/services/cmo-media-maker.service");
+      const actual = await vi.importActual<
+        typeof import("@/services/cmo-media-maker.service")
+      >("@/services/cmo-media-maker.service");
+      const promptSpy = vi
+        .spyOn(maker, "cmoLayoutPrompt")
+        .mockImplementation(actual.cmoLayoutPrompt);
+      try {
+        images.create.mockResolvedValue({ id: "photo", status: "QUEUED" });
+        const brief = {
+          ...request,
+          prompt:
+            "Photograph the coffee bag in morning light. Use the poster only for layout.",
+          styleReferenceId: STYLE,
+        };
+        const prompts: string[] = [];
+        for (const id of [
+          "chat-photo-a",
+          "chat-photo-b",
+          "chat-photo-c",
+          "chat-photo-d",
+        ]) {
+          await generate(cusoChat, brief, id);
+          prompts.push(images.create.mock.calls.at(-1)![0].prompt);
+        }
+        expect(
+          prompts
+            .map((p) => p.match(/Draw it as a ([^.]+)\./)?.[1])
+            .filter((x) => x && x !== "photographic scene"),
+        ).toEqual([]);
+      } finally {
+        promptSpy.mockRestore();
+      }
+    });
+
+    it("does not run or bill cold-cache style analysis when Studio refuses admission", async () => {
+      const style = await import("@/services/cmo-picture-style.service");
+      const billing = await import("@/services/soko-bot-billing.service");
+      const { HTTPException } = await import("hono/http-exception");
+      const composition = vi
+        .spyOn(style, "referenceComposition")
+        .mockResolvedValue({ text: "a header", costUsd: 0.02 });
+      const brandStyle = vi
+        .spyOn(style, "cmoPictureStyle")
+        .mockResolvedValue({ text: "modern", costUsd: 0.01 });
+      vi.mocked(billing.recordSokoBotCheckUsage).mockClear();
+      try {
+        images.create.mockRejectedValue(
+          new HTTPException(429, { message: "Studio hourly limit" }),
+        );
+        await expect(
+          generate(
+            cusoChat,
+            { ...request, styleReferenceId: STYLE },
+            "limited",
+          ),
+        ).rejects.toThrow("Studio hourly limit");
+        expect(composition).not.toHaveBeenCalled();
+        expect(brandStyle).not.toHaveBeenCalled();
+        expect(billing.recordSokoBotCheckUsage).not.toHaveBeenCalled();
+      } finally {
+        composition.mockRestore();
+        brandStyle.mockRestore();
+      }
+    });
+
+    it("leaves prompt untouched on provider FAILED and preserves prior QA feedback on non-QA retry failures", async () => {
+      // Provider FAILED on attempt 1: no synthetic QA clause appended.
+      images.getJob.mockResolvedValue({
+        id: "job-s1",
+        status: "FAILED",
+        assetId: null,
+      });
+      images.jobFindUnique.mockResolvedValue({
+        ...styledJob,
+        brandReferenceCount: 1,
+        referenceFileIds: ["logo-file-1"],
+      });
+      images.create.mockResolvedValue({ id: "job-s2", status: "QUEUED" });
+      await service["getStudioJob"](cusoChat as never, {
+        projectId: "project-1",
+        jobId: "01960001-0001-7001-8001-00000000a0f1",
+      });
+      expect(images.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          prompt: styledJob.prompt,
+          brandReferenceCount: 1,
+          referenceFileIds: ["logo-file-1"],
+        }),
+      );
+
+      // Provider FAILED on attempt 2 after attempt 1 failed QA: keep attempt 1's QA feedback.
+      const withAttempt1Qa = `${styledJob.prompt} Previous attempt failed QA for: headline misspelled. Fix those issues while keeping every rule above.`;
+      images.create.mockClear();
+      images.jobFindUnique.mockResolvedValue({
+        ...styledJob,
+        idempotencyKey: `${styledJob.idempotencyKey}:style:2`,
+        prompt: withAttempt1Qa,
+      });
+      await service["getStudioJob"](cusoChat as never, {
+        projectId: "project-1",
+        jobId: "01960001-0001-7001-8001-00000000a0f2",
+      });
+      expect(images.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          prompt: withAttempt1Qa,
+        }),
+      );
+
+      // Drive save failure (`qaProblems: null`): keep prior QA feedback intact.
+      images.create.mockClear();
+      images.getJob.mockResolvedValue({
+        id: "job-s2",
+        status: "SUCCEEDED",
+        assetId: "asset-s2",
+      });
+      images.finishChatPicture.mockResolvedValue({
+        passed: false,
+        problems: "its file could not be saved",
+        qaProblems: null,
+      });
+      await service["getStudioJob"](cusoChat as never, {
+        projectId: "project-1",
+        jobId: "01960001-0001-7001-8001-00000000a0f2",
+      });
+      expect(images.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          prompt: withAttempt1Qa,
+        }),
+      );
+
+      // Forward pinned submittedLogoPathname from row.settings on retries.
+      images.create.mockClear();
+      images.getJob.mockResolvedValue({
+        id: "job-s3",
+        status: "FAILED",
+        assetId: null,
+      });
+      images.jobFindUnique.mockResolvedValue({
+        ...styledJob,
+        idempotencyKey: `${styledJob.idempotencyKey}:style:2`,
+        brandReferenceCount: 1,
+        referenceFileIds: ["logo-file-1"],
+        settings: {
+          submittedLogoPathname:
+            "projects/project-1/image-studio/job-s1-logo.png",
+        },
+      });
+      await service["getStudioJob"](cusoChat as never, {
+        projectId: "project-1",
+        jobId: "01960001-0001-7001-8001-00000000a0f3",
+      });
+      expect(images.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          brandReferenceCount: 1,
+          referenceFileIds: ["logo-file-1"],
+          submittedLogoPathname:
+            "projects/project-1/image-studio/job-s1-logo.png",
+        }),
+      );
+    });
+
+    it("applies explicit photographic medium in the prepared Chat prompt when no DESIGN.md exists", async () => {
+      const maker = await import("@/services/cmo-media-maker.service");
+      const realMaker = await vi.importActual<
+        typeof import("@/services/cmo-media-maker.service")
+      >("@/services/cmo-media-maker.service");
+      const style = await import("@/services/cmo-picture-style.service");
+      const layout = await vi.importActual<
+        typeof import("@/lib/reference-library/layout")
+      >("@/lib/reference-library/layout");
+      const promptSpy = vi
+        .spyOn(maker, "cmoLayoutPrompt")
+        .mockImplementation(realMaker.cmoLayoutPrompt);
+      const styleSpy = vi.spyOn(style, "cmoPictureStyle").mockResolvedValue({
+        text: layout.fallbackPictureStyle([]),
+        costUsd: 0,
+      });
+      const compositionSpy = vi
+        .spyOn(style, "referenceComposition")
+        .mockResolvedValue({ text: "Centered composition", costUsd: 0 });
+      try {
+        images.create.mockResolvedValue({ id: "photo", status: "QUEUED" });
+        await generate(
+          cusoChat,
+          {
+            ...request,
+            prompt: "Photograph the coffee bag in morning light.",
+            styleReferenceId: STYLE,
+          },
+          "photo-qa",
+        );
+        const prepared = await images.create.mock.calls
+          .at(-1)?.[0]
+          .preparePrompt();
+        expect(prepared).toContain("Photograph the coffee bag");
+        expect(prepared).toContain("bold, tightly tracked modern sans-serif");
+        expect(prepared).toContain("generous whitespace");
+        expect(prepared).not.toContain("flat illustration");
+        expect(prepared).not.toContain("flat depth");
+      } finally {
+        promptSpy.mockRestore();
+        styleSpy.mockRestore();
+        compositionSpy.mockRestore();
+      }
+    });
+
     it("starts a styled picture on the first style model with the reference", async () => {
       images.create.mockResolvedValue({ id: "job-s1", status: "QUEUED" });
       const result = await generate(
@@ -15814,7 +16066,8 @@ describe("Content Studio image tools", () => {
       expect(images.create).toHaveBeenCalledWith(
         expect.objectContaining({
           // The model is the catalogue's, stubbed here; the tries below name theirs.
-          prompt: "styled: A pour-over on a counter / Fresh every week",
+          styleLayoutOnly: true,
+          prompt: "layout: A pour-over on a counter / Fresh every week",
           referenceLibraryIds: [STYLE],
           referenceFileIds: [],
           idempotencyKey: `soko-bot:${SCOPE.turnId}:call-s1`,
@@ -15847,7 +16100,8 @@ describe("Content Studio image tools", () => {
       );
       expect(images.create).toHaveBeenCalledWith(
         expect.objectContaining({
-          prompt: "styled: The pricing page on a counter / no words / 1 brand",
+          styleLayoutOnly: true,
+          prompt: "layout: The pricing page on a counter / no words / 1 brand",
           referenceLibraryIds: [STYLE],
           referenceFileIds: [shot],
         }),
@@ -15916,6 +16170,7 @@ describe("Content Studio image tools", () => {
         expect.objectContaining({
           styleReferenceId: STYLE,
           headline: "Fresh every week",
+          layoutOnly: true,
           drive: {
             workspaceId: SCOPE.workspaceId,
             organizationId: "org-1",
@@ -15951,7 +16206,8 @@ describe("Content Studio image tools", () => {
       expect(images.create).toHaveBeenCalledWith(
         expect.objectContaining({
           modelId: "nano-banana-2-1",
-          prompt: styledJob.prompt,
+          styleLayoutOnly: true,
+          prompt: `${styledJob.prompt} Previous attempt failed QA for: extra words beyond the headline. Fix those issues while keeping every rule above.`,
           referenceLibraryIds: [STYLE],
           settings: expect.objectContaining({
             aspectRatio: "4:5",
@@ -15979,6 +16235,30 @@ describe("Content Studio image tools", () => {
         status: "FAILED",
         note: expect.stringContaining("No model made a picture that passed"),
       });
+    });
+
+    it("pairs a male stock presenter with a matching male voice on generate_talking_video", async () => {
+      images.createTalkingVideo.mockResolvedValue({
+        id: "job-tv-1",
+        status: "QUEUED",
+      });
+      await service["generateTalkingVideo"](
+        ownerChat as never,
+        {
+          projectId: "project-1",
+          presenter: "jonas",
+          script:
+            "Stop emailing back and forth. Share one link and let clients book right away.",
+          maxCredits: 100,
+        },
+        "call-tv-1",
+      );
+      expect(images.createTalkingVideo).toHaveBeenCalledWith(
+        expect.objectContaining({
+          presenter: { kind: "stock", id: "jonas" },
+          voice: "Chris",
+        }),
+      );
     });
   });
 

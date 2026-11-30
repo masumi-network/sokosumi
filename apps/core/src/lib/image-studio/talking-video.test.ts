@@ -1,6 +1,12 @@
 import { describe, expect, it } from "vitest";
 
-import { posesAsCustomerTestimonial } from "./talking-video";
+import {
+  DEFAULT_TALKING_VIDEO_VOICE,
+  posesAsCustomerTestimonial,
+  resolveTalkingVideoVoice,
+  TALKING_VIDEO_PRESENTERS,
+  TALKING_VIDEO_VOICE_GENDERS,
+} from "./talking-video";
 
 describe("posesAsCustomerTestimonial", () => {
   it.each([
@@ -23,5 +29,44 @@ describe("posesAsCustomerTestimonial", () => {
     "Wir haben eine App gebaut, die deine Woche plant.",
   ])("lets the brand speak for itself: %s", (script) => {
     expect(posesAsCustomerTestimonial(script)).toBe(false);
+  });
+});
+
+describe("resolveTalkingVideoVoice", () => {
+  it("pairs every stock presenter with a matching-gender default voice", () => {
+    for (const stock of TALKING_VIDEO_PRESENTERS) {
+      expect(TALKING_VIDEO_VOICE_GENDERS[stock.voice]).toBe(stock.gender);
+      expect(resolveTalkingVideoVoice({ kind: "stock", id: stock.id })).toBe(
+        stock.voice,
+      );
+    }
+  });
+
+  it("replaces an opposite-gender voice on a stock presenter with their paired voice", () => {
+    expect(
+      resolveTalkingVideoVoice({ kind: "stock", id: "jonas" }, "Sarah"),
+    ).toBe("Chris");
+    expect(
+      resolveTalkingVideoVoice({ kind: "stock", id: "leo" }, "Alice"),
+    ).toBe("Liam");
+    expect(
+      resolveTalkingVideoVoice({ kind: "stock", id: "maya" }, "Brian"),
+    ).toBe("Sarah");
+  });
+
+  it("keeps same-gender, neutral, and owner-photo requested voices", () => {
+    expect(
+      resolveTalkingVideoVoice({ kind: "stock", id: "jonas" }, "Brian"),
+    ).toBe("Brian");
+    expect(
+      resolveTalkingVideoVoice({ kind: "stock", id: "jonas" }, "River"),
+    ).toBe("River");
+    expect(
+      resolveTalkingVideoVoice({ kind: "stock", id: "maya" }, "Alice"),
+    ).toBe("Alice");
+    expect(resolveTalkingVideoVoice({ kind: "file" }, "Brian")).toBe("Brian");
+    expect(resolveTalkingVideoVoice({ kind: "file" })).toBe(
+      DEFAULT_TALKING_VIDEO_VOICE,
+    );
   });
 });

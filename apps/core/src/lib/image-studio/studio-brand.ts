@@ -1,6 +1,9 @@
 import { Prisma } from "@sokosumi/database";
 import {
   designMdBrandLook,
+  designMdPalette,
+  distinctColors,
+  isNeutral,
   isOwnedProjectLogoUrl,
   normalizeHex,
 } from "@sokosumi/utils";
@@ -142,9 +145,18 @@ export async function loadStudioBrand(projectId: string): Promise<StudioBrand> {
     const look = studioBrandLookSchema.safeParse(project.studioBrandLook);
     const design = (await readDesignMdContent(project.designMdUrl))?.trim();
     const designLook = designMdBrandLook(design ?? "");
+    const designColors = design
+      ? distinctColors([
+          ...designLook.colors,
+          ...designMdPalette(design).filter((hex) => !isNeutral(hex)),
+        ])
+      : [];
     return {
-      designMd: designPromptExcerpt(design, designLook),
-      ...(designLook.colors.length ? { designColors: designLook.colors } : {}),
+      designMd: designPromptExcerpt(design, {
+        ...designLook,
+        colors: designColors,
+      }),
+      ...(designColors.length ? { designColors } : {}),
       memory: clipBrandText(project.contextMd),
       brandBrain: brandBrainText(brain),
       ...(approvedLines ? { approvedLines } : {}),
