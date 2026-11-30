@@ -140,13 +140,8 @@ export function versionIntegrityProblems(
   profiles: readonly TurnToolProfile[] = TURN_TOOL_PROFILES,
 ): string[] {
   const problems: string[] = [];
-  if (version.strongOwnerChat === true) {
-    if (version.profile !== "cmo") {
-      problems.push("strongOwnerChat is only supported on CMO versions");
-    }
-    if (!version.strongModel) {
-      problems.push("strongOwnerChat requires strongModel");
-    }
+  if (version.strongOwnerChat === true && !version.strongModel) {
+    problems.push("strongOwnerChat requires strongModel");
   }
   const seen = new Set<string>();
   for (const id of version.skills) {

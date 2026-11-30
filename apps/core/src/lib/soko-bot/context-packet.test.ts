@@ -88,6 +88,7 @@ vi.mock("@/lib/db/prisma", () => ({
 import {
   ContextPacketBuilder,
   SOKO_BOT_CONTEXT_PACKET_MAX_BYTES,
+  scheduledRunTaskCapabilityHint,
   triggerHints,
 } from "./context-packet";
 
@@ -1228,5 +1229,50 @@ describe("triggerHints", () => {
         { personAsked: false },
       ),
     ).toEqual([]);
+  });
+
+  it("clarifies Task and Coworker availability on SCHEDULE turns that grant create_task, and stays silent without it", () => {
+    const withTasks = triggerHints({
+      ...buildInput(),
+      source: "SCHEDULE",
+      classification: { ...CLASSIFICATION, route: "DELEGATE_TASK" },
+      personAsked: false,
+      grantedCapabilities: [
+        "find_coworkers",
+        "create_task",
+        "assign_task",
+        "list_tasks",
+        "get_task_status",
+      ],
+    });
+    expect(withTasks).toHaveLength(1);
+    expect(withTasks[0]).toContain(
+      "This scheduled run can create and manage Tasks directly",
+    );
+    expect(withTasks[0]).toContain("create_task");
+    expect(withTasks[0]).toContain("find_coworkers");
+    expect(withTasks[0]).toContain("start_background_run");
+
+    // Read-only or memory-only schedules without create_task get no Task claim.
+    expect(
+      triggerHints({
+        ...buildInput(),
+        source: "SCHEDULE",
+        classification: { ...CLASSIFICATION, route: "MANAGE_WORK" },
+        personAsked: false,
+        grantedCapabilities: ["list_tasks", "update_memory"],
+      }),
+    ).toEqual([]);
+
+    // Non-SCHEDULE turns never emit the scheduled-run Task hint.
+    expect(
+      scheduledRunTaskCapabilityHint("CHAT", ["create_task", "find_coworkers"]),
+    ).toBeNull();
+    expect(
+      scheduledRunTaskCapabilityHint("EVENT", [
+        "create_task",
+        "find_coworkers",
+      ]),
+    ).toBeNull();
   });
 });

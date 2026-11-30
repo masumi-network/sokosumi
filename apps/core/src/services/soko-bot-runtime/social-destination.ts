@@ -45,6 +45,14 @@ export function withoutQuotedCopy(message: string): string {
     .join("\n");
 }
 
+const EXPLICIT_UNCONNECTED_PREVIEW =
+  /\b(?:preview\s+drafts?|unconnected\s+(?:preview|draft)s?|accountless\s+(?:preview|draft)s?|without\s+(?:an?\s+)?(?:connected\s+)?(?:social\s+)?account|without\s+connecting|draft\s+(?:it|this|one|them|posts?)\s+anyway|save\s+(?:it|this|a\s+draft|a\s+preview|drafts?|previews?)\s+anyway|even\s+(?:without\s+(?:an?\s+)?account|if\s+(?:it'?s|it\s+is|none\s+is)\s+not\s+connected|though\s+(?:it'?s|it\s+is|none\s+is)\s+not\s+connected))\b/i;
+
+/** Whether the owner explicitly asked to save an unconnected/accountless preview draft. */
+export function ownerAskedForUnconnectedPreview(message: string): boolean {
+  return EXPLICIT_UNCONNECTED_PREVIEW.test(withoutQuotedCopy(message));
+}
+
 /** The exact name, never part of a longer one. */
 function contains(text: string, name: string): boolean {
   return new RegExp(
@@ -193,6 +201,46 @@ export async function claimAccountQuestion(
     );
 }
 
+async function refuseAccountlessDraft(
+  authorized: AuthorizedSokoBotRuntime,
+  projectId: string,
+  candidates: readonly Candidate[],
+  projectName?: string,
+): Promise<never> {
+  const otherProjectAccounts: Candidate[] =
+    await prisma.projectSocialConnection.findMany({
+      where: {
+        projectId,
+        status: "active",
+        project: {
+          workspaceId: authorized.turn.workspaceId,
+          closedAt: null,
+          closingAt: null,
+        },
+      },
+      orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+      select: {
+        id: true,
+        externalHandle: true,
+        project: { select: { id: true, name: true } },
+      },
+    });
+  const otherOnProject =
+    otherProjectAccounts.length > 0
+      ? ` Connected accounts on this Project: ${labels(otherProjectAccounts)} (pass that socialConnectionId if you meant one of them).`
+      : "";
+  const otherProjectX =
+    candidates.length === 1 && candidates[0]
+      ? ` Another open Project has a connected X account: ${label(candidates[0])}.`
+      : candidates.length > 1
+        ? ` Other open Projects with connected X accounts: ${labels(candidates.slice(0, SHOWN))}.`
+        : "";
+  const subject = projectName ? `Project "${projectName}"` : "this Project";
+  throw new SokoBotRefusedUnsentError(
+    `No connected account was passed, and ${subject} has no connected X account, so no draft was saved. Do not create an accountless social post unless the owner explicitly asks for an unconnected preview. Tell the owner no account is connected for that network on ${subject}, guide them to connect an account in Project Social, and offer to share the draft text in chat or save a preview draft if they explicitly ask.${otherOnProject}${otherProjectX}`,
+  );
+}
+
 export async function requireChosenSocialDestination(
   authorized: AuthorizedSokoBotRuntime,
   params: {
@@ -227,9 +275,18 @@ export async function requireChosenSocialDestination(
   const picked = params.socialConnectionId
     ? await prisma.projectSocialConnection.findFirst({
         where: { id: params.socialConnectionId, projectId: params.projectId },
-        select: { provider: true },
+        select: { provider: true, status: true },
       })
     : null;
+  if (
+    picked &&
+    typeof picked.status === "string" &&
+    picked.status !== "active"
+  ) {
+    throw new SokoBotRefusedUnsentError(
+      `That social account is ${picked.status} (not active), so no draft was saved. Tell the owner to reconnect the account in Project Social first, or offer to share the draft copy in chat or save an unconnected preview if they explicitly ask.`,
+    );
+  }
   // Without an account the post is checked as an X post (social-posts).
   const provider = picked?.provider ?? "x";
   const candidates: Candidate[] = await prisma.projectSocialConnection.findMany(
@@ -251,7 +308,21 @@ export async function requireChosenSocialDestination(
       },
     },
   );
-  if (candidates.length < 2) return {};
+  if (candidates.length < 2) {
+    if (params.socialConnectionId) return {};
+    const sameProject = candidates.filter(
+      (candidate) => candidate.project.id === params.projectId,
+    );
+    if (sameProject.length === 1 && sameProject[0]) {
+      throw new SokoBotRefusedUnsentError(
+        `Pass socialConnectionId from list_project_social_accounts instead of creating an accountless draft. This Project has ${label(sameProject[0])}. If the requested network has no connected account on this Project, do not save an orphan draft: tell the owner to connect an account in Project Social or explicitly ask for an unconnected preview.`,
+      );
+    }
+    if (request && ownerAskedForUnconnectedPreview(request.userMessage)) {
+      return {};
+    }
+    await refuseAccountlessDraft(authorized, params.projectId, candidates);
+  }
   const named = request ? namedIn(request.userMessage, candidates) : [];
   if (named.length > 0) {
     if (named.some((candidate) => candidate.id === params.socialConnectionId))
@@ -259,6 +330,37 @@ export async function requireChosenSocialDestination(
     throw new SokoBotRefusedUnsentError(
       `The owner named ${labels(named)}. Create the post there, with that socialConnectionId and projectId.`,
     );
+  }
+  // When the owner explicitly named a Project that has zero active accounts for
+  // this network and no socialConnectionId was passed, refuse cleanly rather
+  // than asking them to pick among unrelated Projects' accounts.
+  if (
+    !params.socialConnectionId &&
+    request &&
+    !candidates.some((candidate) => candidate.project.id === params.projectId)
+  ) {
+    const targetProject = await prisma.project.findFirst({
+      where: {
+        id: params.projectId,
+        workspaceId: authorized.turn.workspaceId,
+      },
+      select: { name: true },
+    });
+    const targetName = targetProject?.name.trim() ?? "";
+    if (
+      targetName.length > 0 &&
+      contains(withoutQuotedCopy(request.userMessage), targetName)
+    ) {
+      if (ownerAskedForUnconnectedPreview(request.userMessage)) {
+        return {};
+      }
+      await refuseAccountlessDraft(
+        authorized,
+        params.projectId,
+        candidates,
+        targetName,
+      );
+    }
   }
   // Only the owner's own turn can ask: a run reports the choice back.
   if (!request || background)

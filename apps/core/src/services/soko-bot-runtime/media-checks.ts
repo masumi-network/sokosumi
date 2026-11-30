@@ -12,7 +12,10 @@ import { HTTPException } from "hono/http-exception";
 import { z } from "zod";
 import { networkUsesSharedSchema } from "@/lib/db/network-scope";
 import prisma from "@/lib/db/prisma";
-import { requireProjectAccess } from "@/lib/image-studio/access";
+import {
+  requireProjectAccess,
+  requireWorkspaceAccess,
+} from "@/lib/image-studio/access";
 import { resolveImageSettings } from "@/lib/image-studio/catalog";
 import { ensureImageCatalogFresh } from "@/lib/image-studio/fal-catalog-refresh";
 import {
@@ -78,6 +81,7 @@ import { actingMemberOf } from "./acting-scope";
 import { MAX_IMAGES_PER_TURN, MAX_VIDEOS_PER_TURN } from "./execution-limits";
 import { botImageModel } from "./media-models";
 import { type RuntimeOperations } from "./operations";
+import { withoutQuotedCopy } from "./social-destination";
 
 /**
  * Images and videos one turn may start. Cuso's production run makes a
@@ -652,6 +656,151 @@ export interface MediaAllowance {
   unboundedPerTurn?: boolean;
 }
 
+const MAX_PROJECT_CHOICES = 12;
+const MAX_PROJECT_LOOKUP = 50;
+const MAX_IMAGE_REQUEST_CHAIN_DEPTH = 8;
+const DEFAULT_PROJECT_NAME = /^(?:general|default|personal)$/i;
+
+function escapeProjectRegex(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+function messageNamesProject(message: string, projectName: string): boolean {
+  const trimmed = projectName.trim();
+  if (!trimmed) return false;
+  return new RegExp(
+    `(^|[^\\p{L}\\p{N}_@])${escapeProjectRegex(trimmed)}(?![\\p{L}\\p{N}_])`,
+    "iu",
+  ).test(message);
+}
+
+async function rootOwnerChatMessage(
+  authorized: AuthorizedSokoBotRuntime,
+): Promise<string | null> {
+  if (authorized.turn.source !== "CHAT" || authorized.turn.chainDepth !== 0) {
+    return null;
+  }
+  const select = {
+    userMessage: true,
+    parentTurnId: true,
+    source: true,
+  } as const;
+  let current = await prisma.sokoBotTurn.findUnique({
+    where: { id: authorized.turn.id },
+    select,
+  });
+  for (let depth = 0; current?.parentTurnId; depth += 1) {
+    if (depth === MAX_IMAGE_REQUEST_CHAIN_DEPTH) return null;
+    current = await prisma.sokoBotTurn.findUnique({
+      where: { id: current.parentTurnId },
+      select,
+    });
+  }
+  return current &&
+    (current.source === "CHAT" || current.source === "ADMIN_RETRY")
+    ? current.userMessage
+    : null;
+}
+
+/**
+ * Resolves the target Project for `generate_image` when the caller omits
+ * `projectId`: uses a pinned bot's Project, the workspace's only open Project,
+ * a uniquely named Project from the owner's message, or a single obvious
+ * workspace/default Project; otherwise refuses with concrete open Project
+ * choices so the bot never deadlocks asking "Which project?" twice.
+ */
+export async function resolveImageProjectId(
+  authorized: AuthorizedSokoBotRuntime,
+  requestedProjectId: string | undefined,
+): Promise<string> {
+  if (requestedProjectId) return requestedProjectId;
+
+  const pinnedProjectId =
+    authorized.reader.sharedScope?.projectId ??
+    authorized.turn.botProjectId ??
+    null;
+  if (pinnedProjectId) return pinnedProjectId;
+
+  try {
+    await requireWorkspaceAccess({
+      workspaceId: authorized.turn.workspaceId,
+      userId: actingMemberOf(authorized),
+    });
+  } catch (error) {
+    if (error instanceof HTTPException) {
+      throw new SokoBotRuntimeValidationError(
+        "That Project is not one your owner can open.",
+      );
+    }
+    throw error;
+  }
+
+  const projects = await prisma.project.findMany({
+    where: {
+      workspaceId: authorized.turn.workspaceId,
+      closedAt: null,
+      closingAt: null,
+    },
+    orderBy: [{ updatedAt: "desc" }, { id: "desc" }],
+    take: MAX_PROJECT_LOOKUP,
+    select: {
+      id: true,
+      name: true,
+      workspace: {
+        select: { organization: { select: { name: true } } },
+      },
+    },
+  });
+
+  if (projects.length === 0) {
+    throw new SokoBotRuntimeValidationError(
+      "This workspace has no open Project for Content Studio. Create a Project with create_project first, or ask the owner where to save the image.",
+    );
+  }
+  if (projects.length === 1 && projects[0]) {
+    return projects[0].id;
+  }
+
+  const ownerMessage = await rootOwnerChatMessage(authorized);
+  if (ownerMessage) {
+    const cleaned = withoutQuotedCopy(ownerMessage);
+    const namedMatches = projects.filter((project) =>
+      messageNamesProject(cleaned, project.name),
+    );
+    if (namedMatches.length === 1 && namedMatches[0]) {
+      return namedMatches[0].id;
+    }
+  }
+
+  const orgName = projects[0]?.workspace?.organization?.name
+    ?.trim()
+    .toLowerCase();
+  if (orgName) {
+    const orgMatches = projects.filter(
+      (project) => project.name.trim().toLowerCase() === orgName,
+    );
+    if (orgMatches.length === 1 && orgMatches[0]) {
+      return orgMatches[0].id;
+    }
+  }
+
+  const defaultMatches = projects.filter((project) =>
+    DEFAULT_PROJECT_NAME.test(project.name.trim()),
+  );
+  if (defaultMatches.length === 1 && defaultMatches[0]) {
+    return defaultMatches[0].id;
+  }
+
+  const shown = projects.slice(0, MAX_PROJECT_CHOICES);
+  const more = projects.length - shown.length;
+  const choices = shown
+    .map((project) => `"${project.name}" (projectId ${project.id})`)
+    .join(", ");
+  throw new SokoBotRuntimeValidationError(
+    `Multiple open Projects can hold this image, and no single default Project is obvious: ${choices}${more > 0 ? ` (and ${more} more)` : ""}. Call generate_image again with the projectId that fits the owner's request, or ask the owner once with these concrete choices (or preview_result project_selection).`,
+  );
+}
+
 export async function checkImageRequest(
   runtime: RuntimeOperations,
   authorized: AuthorizedSokoBotRuntime,
@@ -659,11 +808,23 @@ export async function checkImageRequest(
   toolCallId: string,
   operationKey: string | null = null,
 ) {
-  const input = generateImageInputSchema.parse(raw);
-  const allowance = await mayMakeMediaForOwner(runtime, authorized, {
-    projectId: input.projectId,
+  const parsed = generateImageInputSchema.parse(raw);
+  const initialAllowance = await mayMakeMediaForOwner(runtime, authorized, {
+    projectId: parsed.projectId,
     capability: "generate_image",
   });
+  if (!initialAllowance)
+    throw new SokoBotRuntimeAuthorizationError(
+      "Images are generated only when a person asks in chat. Describe the image you would make instead.",
+    );
+  const projectId = await resolveImageProjectId(authorized, parsed.projectId);
+  const input = { ...parsed, projectId };
+  const allowance = parsed.projectId
+    ? initialAllowance
+    : await mayMakeMediaForOwner(runtime, authorized, {
+        projectId: input.projectId,
+        capability: "generate_image",
+      });
   if (!allowance)
     throw new SokoBotRuntimeAuthorizationError(
       "Images are generated only when a person asks in chat. Describe the image you would make instead.",

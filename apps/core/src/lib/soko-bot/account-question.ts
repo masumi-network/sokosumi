@@ -173,3 +173,168 @@ export function accountQuestionHint(
     .join("; ");
   return `Your last reply asked the owner which account a post should go on, and Core listed the options exactly in this order: accountQuestionId ${question.id}, ${options}. If this message picks one, create the post with that accountQuestionId and the option's socialConnectionId and projectId. If it is unclear which one they mean, ask again. These ids are for the tool: never show them to the owner.`;
 }
+
+const escapeRegex = (value: string) =>
+  value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+const TRAILING_ACCOUNT_QUESTION = new RegExp(
+  `\\n\\n${escapeRegex(ACCOUNT_QUESTION_HEADING)}\\n((?:\\d+\\. [^\\n]+(?:\\n|$))+)$`,
+);
+
+interface ParsedShownOption {
+  handle: string | null;
+  projectName: string | null;
+}
+
+function parseShownOptionLine(line: string): ParsedShownOption {
+  const match = /^\d+\.\s+(.+?)\s+\((.+)\)$/.exec(line.trim());
+  if (!match) return { handle: null, projectName: null };
+  const rawHandle = match[1]?.trim() ?? "";
+  const projectName = match[2]?.trim() || null;
+  return {
+    handle: rawHandle.startsWith("@") ? rawHandle.slice(1) : null,
+    projectName,
+  };
+}
+
+function mentionIndex(text: string, token: string): number {
+  const regex = new RegExp(
+    `(^|[^\\p{L}\\p{N}_@])(${escapeRegex(token)})(?![\\p{L}\\p{N}_])`,
+    "iu",
+  );
+  const match = regex.exec(text);
+  if (!match) return -1;
+  return match.index + (match[1]?.length ?? 0);
+}
+
+function optionMentionIndex(
+  text: string,
+  option: ParsedShownOption,
+  all: readonly ParsedShownOption[],
+): number {
+  const indices: number[] = [];
+  if (option.handle) {
+    const atIndex = mentionIndex(text, `@${option.handle}`);
+    if (atIndex >= 0) indices.push(atIndex);
+    const uniqueHandle =
+      all.filter(
+        (other) => other.handle?.toLowerCase() === option.handle?.toLowerCase(),
+      ).length === 1;
+    if (uniqueHandle) {
+      const bareIndex = mentionIndex(text, option.handle);
+      if (bareIndex >= 0) indices.push(bareIndex);
+    }
+  }
+  if (option.projectName) {
+    const uniqueProject =
+      all.filter(
+        (other) =>
+          other.projectName?.toLowerCase() ===
+          option.projectName?.toLowerCase(),
+      ).length === 1;
+    if (uniqueProject) {
+      const projectIndex = mentionIndex(text, option.projectName);
+      if (projectIndex >= 0) indices.push(projectIndex);
+    }
+  }
+  return indices.length > 0 ? Math.min(...indices) : -1;
+}
+
+const ACCOUNT_ASK_WHICH =
+  /\b(?:which|what)\s+(?:of\s+(?:these|the|your|those)\s+)?(?:(?:x|twitter|linkedin|instagram|facebook|tiktok|youtube|social)\s+){0,2}(?:accounts?|handles?|profiles?|channels?|pages?)\b/i;
+
+const ACCOUNT_ASK_IMPERATIVE =
+  /\b(?:pick|choose|select|confirm|tell\s+me|let\s+me\s+know|specify|reply\s+with)\s+(?:which\s+)?(?:(?:x|twitter|linkedin|instagram|facebook|tiktok|youtube|social)\s+)?(?:accounts?|handles?|profiles?|channels?)\b/i;
+
+const ASK_CUE =
+  /\?|\b(?:let\s+me\s+know|tell\s+me|please\s+(?:confirm|pick|choose|select|reply|specify)|confirm\s+which|reply\s+with)\b/i;
+
+/**
+ * Whether the bot's own reply text already asks the owner which social
+ * account to use (so appending Core's heading + list verbatim would double-ask).
+ */
+export function replyAlreadyAsksWhichAccount(
+  text: string,
+  options: readonly ParsedShownOption[] = [],
+): boolean {
+  if (ACCOUNT_ASK_IMPERATIVE.test(text)) return true;
+  if (ACCOUNT_ASK_WHICH.test(text) && ASK_CUE.test(text)) return true;
+  if (options.length >= 2) {
+    const namedCount = options.filter(
+      (option) => optionMentionIndex(text, option, options) >= 0,
+    ).length;
+    if (namedCount >= 2 && text.includes("?")) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * Prevents double-asking when Core appended its numbered account-picker block
+ * onto a reply that already asks which account to use:
+ * - If the reply already names every live option, drops Core's duplicate block
+ *   and aligns the stored `optionIds` order with their appearance in the reply
+ *   so a later numeric answer ("1" / "the first one") matches what the owner read.
+ * - If the reply asks which account without naming all options, drops only the
+ *   duplicate heading line and keeps the numbered options once.
+ * - Otherwise leaves the answer unchanged.
+ */
+export async function deduplicateAccountQuestionInAnswer(
+  tx: Prisma.TransactionClient,
+  turnId: string,
+  answerText: string,
+): Promise<string> {
+  const match = TRAILING_ACCOUNT_QUESTION.exec(answerText);
+  if (!match) return answerText;
+
+  const base = answerText.slice(0, match.index);
+  const optionsBlock = (match[1] ?? "").trimEnd();
+  if (base.endsWith(`\n\n${optionsBlock}`)) return base;
+
+  const parsedOptions = optionsBlock.split("\n").map(parseShownOptionLine);
+  if (!replyAlreadyAsksWhichAccount(base, parsedOptions)) {
+    return answerText;
+  }
+
+  const question = await tx.sokoBotAccountQuestion.findFirst({
+    where: { turnId, answeredTurnId: null, shownAt: { not: null } },
+    orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+    select: { id: true, optionIds: true },
+  });
+  if (question) {
+    const live = await liveOptions(tx, question.optionIds);
+    if (live.length >= 2) {
+      const liveParsed: ParsedShownOption[] = live.map((option) => ({
+        handle: option.externalHandle?.replace(/^@/, "") ?? null,
+        projectName: option.project.name.trim() || null,
+      }));
+      const positioned = live.map((option, idx) => ({
+        option,
+        index: optionMentionIndex(base, liveParsed[idx]!, liveParsed),
+      }));
+      if (positioned.every((item) => item.index >= 0)) {
+        const orderedIds = [...positioned]
+          .sort(
+            (a, b) => a.index - b.index || a.option.number - b.option.number,
+          )
+          .map((item) => item.option.id);
+        if (orderedIds.some((id, idx) => id !== question.optionIds[idx])) {
+          await tx.sokoBotAccountQuestion.update({
+            where: { id: question.id },
+            data: { optionIds: orderedIds },
+          });
+        }
+        return base;
+      }
+      return `${base}\n\n${optionsBlock}`;
+    }
+  }
+
+  const allParsedNamed =
+    parsedOptions.length >= 2 &&
+    parsedOptions.every(
+      (option) => optionMentionIndex(base, option, parsedOptions) >= 0,
+    );
+  return allParsedNamed ? base : `${base}\n\n${optionsBlock}`;
+}

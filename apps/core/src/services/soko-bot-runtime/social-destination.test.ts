@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const db = vi.hoisted(() => ({
   connectionFindFirst: vi.fn(),
   connectionFindMany: vi.fn(),
+  projectFindFirst: vi.fn(),
   turnFindUnique: vi.fn(),
   questionCreate: vi.fn(),
   questionFindFirst: vi.fn(),
@@ -17,6 +18,7 @@ vi.mock("@/lib/db/prisma", () => ({
       findFirst: db.connectionFindFirst,
       findMany: db.connectionFindMany,
     },
+    project: { findFirst: db.projectFindFirst },
     sokoBotTurn: { findUnique: db.turnFindUnique },
     sokoBotAccountQuestion: {
       create: db.questionCreate,
@@ -33,6 +35,7 @@ import type { AuthorizedSokoBotRuntime } from "../soko-bot-runtime.service";
 import {
   ASK_WHICH_ACCOUNT,
   claimAccountQuestion,
+  ownerAskedForUnconnectedPreview,
   requireChosenSocialDestination,
 } from "./social-destination";
 
@@ -117,8 +120,9 @@ const answer = (socialConnectionId: string, projectId: string) =>
 
 beforeEach(() => {
   vi.clearAllMocks();
-  db.connectionFindFirst.mockResolvedValue({ provider: "x" });
+  db.connectionFindFirst.mockResolvedValue({ provider: "x", status: "active" });
   db.connectionFindMany.mockResolvedValue(candidates);
+  db.projectFindFirst.mockResolvedValue(null);
   db.questionCreate.mockResolvedValue({
     id: QUESTION,
     optionIds: [COMPANY, PERSONAL],
@@ -290,6 +294,91 @@ describe("requireChosenSocialDestination", () => {
         requireChosenSocialDestination(other, onCompany),
       ).resolves.toEqual({});
     expect(db.questionCreate).not.toHaveBeenCalled();
+  });
+
+  it("refuses silent accountless drafts when no account is connected on the Project, guiding to connect or ask for a preview", async () => {
+    ownerSays("Draft an X post for our launch.");
+    db.connectionFindMany.mockResolvedValueOnce([]).mockResolvedValueOnce([]);
+    await expect(check({ projectId: "p3" })).rejects.toThrow(
+      /has no connected X account, so no draft was saved.*connect an account in Project Social.*preview/i,
+    );
+    expect(db.questionCreate).not.toHaveBeenCalled();
+  });
+
+  it("refuses accountless draft on a named 0-account Project even when other Projects have X accounts", async () => {
+    ownerSays("Draft an X post for Side project.");
+    db.projectFindFirst.mockResolvedValueOnce({ name: "Side project" });
+    db.connectionFindMany
+      .mockResolvedValueOnce(candidates)
+      .mockResolvedValueOnce([]);
+    await expect(check({ projectId: "p3" })).rejects.toThrow(
+      /Project "Side project" has no connected X account, so no draft was saved.*Other open Projects with connected X accounts: @acme_hq/,
+    );
+    expect(db.questionCreate).not.toHaveBeenCalled();
+  });
+
+  it("refuses omitting socialConnectionId when the Project has a connected X account instead of saving null", async () => {
+    ownerSays("Draft an X post about our release.");
+    db.connectionFindMany.mockResolvedValueOnce([candidates[0]]);
+    await expect(check({ projectId: "p1" })).rejects.toThrow(
+      /Pass socialConnectionId from list_project_social_accounts.*@acme_hq/,
+    );
+    expect(db.questionCreate).not.toHaveBeenCalled();
+  });
+
+  it("lists other connected accounts on the same Project when omitting socialConnectionId on a 0-X Project", async () => {
+    ownerSays("Draft a post for our release.");
+    db.connectionFindMany.mockResolvedValueOnce([]).mockResolvedValueOnce([
+      {
+        id: "li-1",
+        externalHandle: "acme_linkedin",
+        project: { id: "p3", name: "Side project" },
+      },
+    ]);
+    await expect(check({ projectId: "p3" })).rejects.toThrow(
+      /Connected accounts on this Project: @acme_linkedin/,
+    );
+  });
+
+  it("refuses drafting onto an inactive or revoked socialConnectionId", async () => {
+    ownerSays("Draft an X post on @acme_hq.");
+    db.connectionFindFirst.mockResolvedValueOnce({
+      provider: "x",
+      status: "revoked",
+    });
+    await expect(check(onCompany)).rejects.toThrow(
+      /is revoked \(not active\), so no draft was saved.*reconnect/i,
+    );
+  });
+
+  it("allows an accountless preview draft only when the owner explicitly asks outside quoted copy, and keeps Cuso unblocked", async () => {
+    ownerSays("Save a preview draft anyway without connecting an account.");
+    db.connectionFindMany.mockResolvedValueOnce([]);
+    await expect(check({ projectId: "p3" })).resolves.toEqual({});
+
+    // Quoted post copy mentioning "without an account" must NOT bypass the guard.
+    ownerSays('Draft an X post: "Try our free preview without an account!"');
+    db.connectionFindMany.mockResolvedValueOnce([]).mockResolvedValueOnce([]);
+    await expect(check({ projectId: "p3" })).rejects.toThrow(
+      /has no connected X account, so no draft was saved/,
+    );
+    expect(
+      ownerAskedForUnconnectedPreview(
+        'Draft an X post: "Free preview without an account"',
+      ),
+    ).toBe(false);
+    expect(
+      ownerAskedForUnconnectedPreview(
+        "Draft it anyway even without a connected account.",
+      ),
+    ).toBe(true);
+
+    // Cuso keeps creating planned/preview drafts without a connected account.
+    await expect(
+      requireChosenSocialDestination(turn({ versionId: "cmo-v25" }), {
+        projectId: "p3",
+      }),
+    ).resolves.toEqual({});
   });
 });
 

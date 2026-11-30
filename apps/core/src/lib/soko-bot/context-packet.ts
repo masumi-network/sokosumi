@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import type { AgentJobStatus, Job, Prisma } from "@sokosumi/database";
 import { PrismaRaw } from "@sokosumi/database/client";
 import type {
+  SokoBotCapability,
   SokoBotContextPacket,
   TurnClassification,
 } from "@sokosumi/soko-bot";
@@ -123,6 +124,8 @@ export interface BuildContextPacketInput extends ContextPacketReaderInput {
   referencedTaskIds?: readonly string[];
   /** A person typed this turn: it holds every tool, and the route is a guess. */
   personAsked?: boolean;
+  /** Capabilities granted on this turn, used to clarify scheduled-run tools. */
+  grantedCapabilities?: readonly SokoBotCapability[];
   /** State Core holds for this turn, such as an open account question. */
   extraHints?: readonly string[];
   /** The lasting preference saved from this message before the turn. */
@@ -140,12 +143,48 @@ const UNLIKELY_SIGNAL = 0.2;
 /** Tasks a typed turn carries when it is not about the board. */
 const OFF_TOPIC_TASKS = 8;
 
+const SCHEDULED_TASK_CAPABILITIES = [
+  "create_task",
+  "assign_task",
+  "update_task",
+  "reply_to_task",
+  "find_coworkers",
+  "list_tasks",
+  "get_task_status",
+  "link_tasks",
+] as const satisfies readonly SokoBotCapability[];
+
+/**
+ * Clarifies Task/Coworker tool availability on scheduled runs that actually
+ * hold Task creation rights, so the run does not confuse unavailable
+ * interactive background runs with missing Task tools.
+ */
+export function scheduledRunTaskCapabilityHint(
+  source: string | null | undefined,
+  grantedCapabilities: readonly string[] | undefined,
+): string | null {
+  if (source !== "SCHEDULE" || !grantedCapabilities?.includes("create_task")) {
+    return null;
+  }
+  const grantedSet = new Set(grantedCapabilities);
+  const available = SCHEDULED_TASK_CAPABILITIES.filter((capability) =>
+    grantedSet.has(capability),
+  );
+  return `This scheduled run can create and manage Tasks directly (${available.join(", ")}). Background runs (start_background_run) are not available in scheduled runs; create and assign Coworker Tasks directly with create_task (passing followUp for steps that run once the Task finishes) rather than declining for lack of Task or background-run capability.`;
+}
+
 /**
  * What Core noticed about a typed message, in plain words. Each hint adds
  * context; none narrows the turn, which holds every tool whatever Jev said.
  */
 export function triggerHints(input: BuildContextPacketInput): string[] {
-  if (!input.personAsked) return [];
+  if (!input.personAsked) {
+    const scheduleTaskHint = scheduledRunTaskCapabilityHint(
+      input.source,
+      input.grantedCapabilities,
+    );
+    return scheduleTaskHint ? [scheduleTaskHint] : [];
+  }
   const { signals } = input.classification;
   return [
     ...((signals?.refersToEarlier ?? 0) >= LIKELY_SIGNAL

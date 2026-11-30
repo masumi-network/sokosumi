@@ -119,10 +119,18 @@ describe("version integrity", () => {
     },
   );
 
-  it("keeps strongOwnerChat off on every registered version and enforces CMO + strongModel when opted in", () => {
+  it("keeps strongOwnerChat off on every registered version and enforces strongModel on both Soko Bot and CMO when opted in", () => {
     expect(
       VERSIONS.filter((version) => version.strongOwnerChat === true),
     ).toEqual([]);
+
+    const v33 = getSokoBotVersion("v33");
+    expect(
+      versionIntegrityProblems(
+        { ...v33, strongOwnerChat: true },
+        everyTurn(v33),
+      ),
+    ).toContain("strongOwnerChat requires strongModel");
 
     const v36 = getSokoBotVersion("v36");
     expect(
@@ -130,7 +138,7 @@ describe("version integrity", () => {
         { ...v36, strongOwnerChat: true },
         everyTurn(v36),
       ),
-    ).toContain("strongOwnerChat is only supported on CMO versions");
+    ).toEqual([]);
 
     const cmoV9 = getSokoBotVersion("cmo-v9");
     expect(

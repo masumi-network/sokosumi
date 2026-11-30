@@ -3,8 +3,11 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const {
   countMock,
   projectFindUniqueMock,
+  projectFindManyMock,
   requireProjectAccessMock,
+  requireWorkspaceAccessMock,
   delegationFindManyMock,
+  turnFindUniqueMock,
   turnFindFirstMock,
   turnFindManyMock,
   watchFindFirstMock,
@@ -15,8 +18,11 @@ const {
 } = vi.hoisted(() => ({
   countMock: vi.fn(),
   projectFindUniqueMock: vi.fn(),
+  projectFindManyMock: vi.fn(),
   requireProjectAccessMock: vi.fn(),
+  requireWorkspaceAccessMock: vi.fn(),
   delegationFindManyMock: vi.fn(),
+  turnFindUniqueMock: vi.fn(),
   turnFindFirstMock: vi.fn(),
   turnFindManyMock: vi.fn(),
   watchFindFirstMock: vi.fn(),
@@ -29,10 +35,17 @@ const {
 vi.mock("@/lib/db/prisma", () => ({
   default: {
     sokoBotToolCall: { count: countMock, findMany: vi.fn(async () => []) },
-    project: { findUnique: projectFindUniqueMock },
+    project: {
+      findUnique: projectFindUniqueMock,
+      findMany: projectFindManyMock,
+    },
     sokoBotDelegation: { findMany: delegationFindManyMock },
     sokoBotEventInbox: { findMany: async () => [] },
-    sokoBotTurn: { findFirst: turnFindFirstMock, findMany: turnFindManyMock },
+    sokoBotTurn: {
+      findUnique: turnFindUniqueMock,
+      findFirst: turnFindFirstMock,
+      findMany: turnFindManyMock,
+    },
     sokoBotWatch: { findFirst: watchFindFirstMock },
     sokoBotScheduleRun: { findFirst: scheduleRunFindFirstMock },
     sokoBotSchedule: {
@@ -44,9 +57,16 @@ vi.mock("@/lib/db/prisma", () => ({
 }));
 vi.mock("@/lib/image-studio/access", () => ({
   requireProjectAccess: requireProjectAccessMock,
+  requireWorkspaceAccess: requireWorkspaceAccessMock,
 }));
 
-import { checkTalkingVideoRequest, mayMakeMediaForOwner } from "./media-checks";
+import { HTTPException } from "hono/http-exception";
+import {
+  checkImageRequest,
+  checkTalkingVideoRequest,
+  mayMakeMediaForOwner,
+  resolveImageProjectId,
+} from "./media-checks";
 import type { RuntimeOperations } from "./operations";
 
 const runtime = {
@@ -54,6 +74,7 @@ const runtime = {
   refuseCmoRunMedia: vi.fn(),
   mediaPerTurn: vi.fn(),
   requireImageProject: vi.fn(),
+  imageReferenceFiles: vi.fn(async () => []),
 } as unknown as RuntimeOperations;
 
 const authorized = {
@@ -79,11 +100,20 @@ function request(input: Record<string, unknown> = {}) {
 }
 
 beforeEach(() => {
-  vi.mocked(runtime.mayActForOwner).mockResolvedValue(true);
-  vi.mocked(runtime.mediaPerTurn).mockResolvedValue({ images: 4, videos: 2 });
-  countMock.mockResolvedValue(0);
-  projectFindUniqueMock.mockResolvedValue({ websiteUrl: null });
-  requireProjectAccessMock.mockResolvedValue({ organizationId: null });
+  vi.mocked(runtime.mayActForOwner).mockReset().mockResolvedValue(true);
+  vi.mocked(runtime.mediaPerTurn).mockReset().mockResolvedValue({
+    images: 4,
+    videos: 2,
+  });
+  vi.mocked(runtime.imageReferenceFiles).mockReset().mockResolvedValue([]);
+  countMock.mockReset().mockResolvedValue(0);
+  projectFindUniqueMock.mockReset().mockResolvedValue({ websiteUrl: null });
+  projectFindManyMock.mockReset().mockResolvedValue([]);
+  turnFindUniqueMock.mockReset().mockResolvedValue(null);
+  requireProjectAccessMock.mockReset().mockResolvedValue({
+    organizationId: null,
+  });
+  requireWorkspaceAccessMock.mockReset().mockResolvedValue(undefined);
 });
 
 describe("checkTalkingVideoRequest", () => {
@@ -1043,5 +1073,179 @@ describe("mayMakeMediaForOwner", () => {
     expect(siblingAllowance?.images).toBe(2);
     expect(siblingAllowance?.grants).toHaveLength(1);
     expect(siblingAllowance?.grants?.[0]?.grantId).toBe("del-live-grant");
+  });
+});
+
+describe("resolveImageProjectId and projectless generate_image ergonomics", () => {
+  const chatTurn = (overrides: Record<string, unknown> = {}) =>
+    ({
+      askedByKind: "OWNER",
+      reader: { userId: "user-1", audience: "OWNER", sharedScope: null },
+      turn: {
+        id: "turn-img-1",
+        sokoBotId: "bot-1",
+        workspaceId: "workspace-1",
+        actingUserId: "user-1",
+        requestedByUserId: "user-1",
+        versionId: "v37",
+        source: "CHAT",
+        chainDepth: 0,
+        botProjectId: null,
+        ...overrides,
+      },
+    }) as unknown as Parameters<typeof resolveImageProjectId>[0];
+
+  it("respects an explicit projectId without querying workspace Projects", async () => {
+    await expect(
+      resolveImageProjectId(chatTurn(), "project-explicit"),
+    ).resolves.toBe("project-explicit");
+    expect(requireWorkspaceAccessMock).not.toHaveBeenCalled();
+    expect(projectFindManyMock).not.toHaveBeenCalled();
+  });
+
+  it("uses a pinned bot's own Project when projectId is omitted", async () => {
+    await expect(
+      resolveImageProjectId(
+        chatTurn({ botProjectId: "project-pinned" }),
+        undefined,
+      ),
+    ).resolves.toBe("project-pinned");
+    expect(projectFindManyMock).not.toHaveBeenCalled();
+  });
+
+  it("auto-resolves when the workspace has a single open Project", async () => {
+    projectFindManyMock.mockResolvedValueOnce([
+      {
+        id: "project-only",
+        name: "Company marketing",
+        workspace: { organization: { name: "Acme" } },
+      },
+    ]);
+    await expect(resolveImageProjectId(chatTurn(), undefined)).resolves.toBe(
+      "project-only",
+    );
+  });
+
+  it("auto-resolves when multiple open Projects exist and the owner named one outside quoted copy", async () => {
+    projectFindManyMock.mockResolvedValueOnce([
+      {
+        id: "p-alpha",
+        name: "Alpha Launch",
+        workspace: { organization: { name: "Acme" } },
+      },
+      {
+        id: "p-beta",
+        name: "Beta Docs",
+        workspace: { organization: { name: "Acme" } },
+      },
+    ]);
+    turnFindUniqueMock.mockResolvedValueOnce({
+      userMessage: "Make two square images for Beta Docs.",
+      parentTurnId: null,
+      source: "CHAT",
+    });
+    await expect(resolveImageProjectId(chatTurn(), undefined)).resolves.toBe(
+      "p-beta",
+    );
+  });
+
+  it("auto-resolves a single obvious workspace-named or default Project across multiple Projects", async () => {
+    projectFindManyMock.mockResolvedValueOnce([
+      {
+        id: "p-org",
+        name: "Acme",
+        workspace: { organization: { name: "Acme" } },
+      },
+      {
+        id: "p-client",
+        name: "Client Portal",
+        workspace: { organization: { name: "Acme" } },
+      },
+    ]);
+    await expect(resolveImageProjectId(chatTurn(), undefined)).resolves.toBe(
+      "p-org",
+    );
+
+    projectFindManyMock.mockResolvedValueOnce([
+      {
+        id: "p-general",
+        name: "General",
+        workspace: { organization: null },
+      },
+      {
+        id: "p-side",
+        name: "Side Campaign",
+        workspace: { organization: null },
+      },
+    ]);
+    await expect(resolveImageProjectId(chatTurn(), undefined)).resolves.toBe(
+      "p-general",
+    );
+  });
+
+  it("returns concrete available Projects when genuinely ambiguous and refuses cleanly when 0 open Projects exist", async () => {
+    projectFindManyMock.mockResolvedValueOnce([
+      {
+        id: "p-alpha",
+        name: "Alpha Launch",
+        workspace: { organization: { name: "Acme" } },
+      },
+      {
+        id: "p-beta",
+        name: "Beta Support",
+        workspace: { organization: { name: "Acme" } },
+      },
+    ]);
+    await expect(resolveImageProjectId(chatTurn(), undefined)).rejects.toThrow(
+      /Multiple open Projects can hold this image.*"Alpha Launch" \(projectId p-alpha\), "Beta Support" \(projectId p-beta\)/,
+    );
+
+    projectFindManyMock.mockResolvedValueOnce([]);
+    await expect(resolveImageProjectId(chatTurn(), undefined)).rejects.toThrow(
+      /no open Project for Content Studio/i,
+    );
+  });
+
+  it("checks workspace membership and media authorization before listing Projects", async () => {
+    requireWorkspaceAccessMock.mockRejectedValueOnce(
+      new HTTPException(404, { message: "Workspace not found" }),
+    );
+    await expect(resolveImageProjectId(chatTurn(), undefined)).rejects.toThrow(
+      /not one your owner can open/,
+    );
+    expect(projectFindManyMock).not.toHaveBeenCalled();
+
+    vi.mocked(runtime.mayActForOwner).mockResolvedValueOnce(false);
+    await expect(
+      checkImageRequest(
+        runtime,
+        chatTurn({ source: "SCHEDULE" }),
+        { prompt: "Square meetup graphic", maxCredits: 10 },
+        "call-unauth",
+      ),
+    ).rejects.toThrow(/only when a person asks in chat/);
+    expect(projectFindManyMock).not.toHaveBeenCalled();
+  });
+
+  it("checkImageRequest resolves a single open workspace Project when projectId is omitted", async () => {
+    projectFindManyMock.mockResolvedValueOnce([
+      {
+        id: "project-only",
+        name: "Company marketing",
+        workspace: { organization: { name: "Acme" } },
+      },
+    ]);
+    const checked = await checkImageRequest(
+      runtime,
+      chatTurn(),
+      { prompt: "Square meetup graphic", aspectRatio: "1:1", maxCredits: 25 },
+      "call-auto-project",
+    );
+    expect(checked.input.projectId).toBe("project-only");
+    expect(requireProjectAccessMock).toHaveBeenCalledWith({
+      projectId: "project-only",
+      workspaceId: "workspace-1",
+      userId: "user-1",
+    });
   });
 });
