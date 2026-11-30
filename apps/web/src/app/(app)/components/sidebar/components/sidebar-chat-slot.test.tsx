@@ -37,6 +37,11 @@ vi.mock("@/app/components/sidebar-chat-list.client", () => ({
   ),
 }));
 
+// A server row with its own Core read; here it only has to be placed.
+vi.mock("./personal-assistant-nav", () => ({
+  default: () => <li data-testid="personal-assistant-row" />,
+}));
+
 vi.mock("@/components/chat/use-live-chat-rooms", () => ({
   useLiveChatRooms: () => [],
 }));
@@ -169,6 +174,9 @@ describe("SidebarChatSlot", () => {
       expect.anything(),
     );
     expect(screen.getByTestId("chat-catch-up-row")).toBeInTheDocument();
+    // The room list carries this row in its footer. Feed mode has no room
+    // list, so the slot must place the row itself.
+    expect(screen.getByTestId("personal-assistant-row")).toBeInTheDocument();
     expect(screen.queryByText("launch-plans")).toBeNull();
     expect(loadSidebarChatListMock).not.toHaveBeenCalled();
   });
