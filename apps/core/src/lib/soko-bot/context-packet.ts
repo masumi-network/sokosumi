@@ -133,7 +133,20 @@ interface ProjectStatusTask {
   status: string;
 }
 
-type ProjectStatusJob = Parameters<typeof sokoBotJobStatus>[0];
+interface ResolvedPacketJob {
+  id: string;
+  name: string | null;
+  agentId: string;
+  jobType: Job["jobType"];
+  projectId: string | null;
+  updatedAt: Date;
+  transaction: { amount: bigint } | null;
+  status: string | null;
+  pendingInputSchema: string | null;
+  needsInput: boolean;
+}
+
+type ProjectStatusJob = Pick<ResolvedPacketJob, "projectId" | "status">;
 
 export interface BuildContextPacketInput extends ContextPacketReaderInput {
   networkScope: NetworkScope;
@@ -384,6 +397,117 @@ async function openSplitJobsFirst(
       : PrismaRaw.empty;
   const rest = await selectSplitJobs(restWhere, take - open.length);
   return [...open, ...rest];
+}
+
+/**
+ * Legacy (pre-v38 / Cuso) packet Job read: newest Jobs by `updatedAt` with the
+ * latest event's raw status, keeping older versions and Cuso byte- and
+ * statement-identical to main.
+ */
+async function readLegacyPacketJobs(
+  networkScope: NetworkScope,
+  matchingJobs: PrismaRaw.Sql | null,
+  where: Prisma.JobWhereInput,
+  take: number,
+): Promise<ResolvedPacketJob[]> {
+  const rows = matchingJobs
+    ? await networkScope.networkDb.$queryRaw<
+        (Pick<
+          Job,
+          "id" | "name" | "agentId" | "jobType" | "projectId" | "updatedAt"
+        > & {
+          amount: bigint | null;
+          status: AgentJobStatus | null;
+          inputSchema: string | null;
+        })[]
+      >`
+        SELECT matched.*, tx.amount, event.status, event."inputSchema"
+        FROM (
+          SELECT j.id, j.name, j."agentId", j."jobType", j."projectId", j."updatedAt", j."transactionId"
+          ${matchingJobs}
+          ORDER BY j."updatedAt" DESC, j.id DESC
+          LIMIT ${take}
+        ) matched
+        LEFT JOIN ${networkScope.networkTable("Transaction")} tx ON tx.id = matched."transactionId"
+        LEFT JOIN LATERAL (
+          SELECT e.status, e."inputSchema"
+          FROM ${networkScope.networkTable("jobEvent")} e
+          WHERE e."jobId" = matched.id
+          ORDER BY e."createdAt" DESC, e.id DESC
+          LIMIT 1
+        ) event ON true
+        ORDER BY matched."updatedAt" DESC, matched.id DESC
+      `.then((splitRows) =>
+        splitRows.map(({ amount, status, inputSchema, ...job }) => ({
+          ...job,
+          transaction: amount === null ? null : { amount },
+          events: status === null ? [] : [{ status, inputSchema }],
+        })),
+      )
+    : await networkScope.networkDb.job.findMany({
+        where,
+        orderBy: [{ updatedAt: "desc" }, { id: "desc" }],
+        take,
+        select: {
+          id: true,
+          name: true,
+          agentId: true,
+          jobType: true,
+          projectId: true,
+          updatedAt: true,
+          transaction: { select: { amount: true } },
+          events: {
+            orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+            take: 1,
+            select: { status: true, inputSchema: true, createdAt: true },
+          },
+        },
+      });
+  return rows.map((job) => {
+    const latestEvent = job.events[0];
+    return {
+      id: job.id,
+      name: job.name,
+      agentId: job.agentId,
+      jobType: job.jobType,
+      projectId: job.projectId,
+      updatedAt: job.updatedAt,
+      transaction: job.transaction,
+      status: latestEvent?.status ?? null,
+      pendingInputSchema: latestEvent?.inputSchema ?? null,
+      needsInput: latestEvent?.status === "AWAITING_INPUT",
+    };
+  });
+}
+
+/**
+ * On-demand (v38/v39) packet Job read: ranks open Jobs ahead of finished ones
+ * and uses Core's computed Job status (`sokoBotJobStatus`).
+ */
+async function readOnDemandPacketJobs(
+  networkScope: NetworkScope,
+  matchingJobs: PrismaRaw.Sql | null,
+  where: Prisma.JobWhereInput,
+  take: number,
+): Promise<ResolvedPacketJob[]> {
+  const rows = matchingJobs
+    ? await openSplitJobsFirst(networkScope, matchingJobs, take)
+    : await openJobsFirst(networkScope.networkDb, where, take);
+  return rows.map((job) => {
+    const { status, inputSchema } = sokoBotJobStatus(job);
+    return {
+      id: job.id,
+      name: job.name,
+      agentId: job.agentId,
+      jobType: job.jobType,
+      projectId: job.projectId,
+      updatedAt: job.updatedAt,
+      transaction: job.transaction,
+      status,
+      pendingInputSchema: inputSchema,
+      needsInput: status === SokosumiJobStatus.INPUT_REQUIRED,
+    };
+  });
 }
 
 /** A signal at or above this becomes a hint. */
@@ -660,7 +784,8 @@ function projectStatus(
     .map((task) => task.status);
   const jobStatuses = jobs
     .filter((job) => job.projectId === projectId)
-    .map((job) => sokoBotJobStatus(job).status);
+    .map((job) => job.status)
+    .filter((status): status is string => Boolean(status));
 
   return {
     taskCounts: countStatuses(taskStatuses),
@@ -1211,16 +1336,18 @@ export class ContextPacketBuilder {
         },
       }),
       agentsPromise,
-      matchingJobs
-        ? openSplitJobsFirst(
+      plan
+        ? readOnDemandPacketJobs(
             networkScope,
             matchingJobs,
-            plan?.jobs ?? LIMITS.jobs,
-          )
-        : openJobsFirst(
-            networkScope.networkDb,
             { ...scope.jobWhere, workspaceId: input.workspaceId },
-            plan?.jobs ?? LIMITS.jobs,
+            plan.jobs,
+          )
+        : readLegacyPacketJobs(
+            networkScope,
+            matchingJobs,
+            { ...scope.jobWhere, workspaceId: input.workspaceId },
+            LIMITS.jobs,
           ),
       prisma.sokoBotPendingDecision.findMany({
         where: pendingDecisionWhere,
@@ -1553,29 +1680,28 @@ export class ContextPacketBuilder {
         riskClassification: agent.riskClassification,
         trust: "untrusted-data",
       })),
-      jobs: jobs.map((job) => {
-        const { status, inputSchema } = sokoBotJobStatus(job);
-        return {
-          id: boundedIdentifier(job.id),
-          name: sanitizeText(job.name, TEXT_LIMITS.name),
-          agentId: boundedIdentifier(job.agentId),
-          jobType: job.jobType,
-          projectId: boundedIdentifier(job.projectId),
-          status,
-          pendingInput:
-            status === "input_required"
-              ? {
-                  required: true,
-                  schema: sanitizeText(inputSchema, TEXT_LIMITS.inputSchema),
-                }
-              : null,
-          spentCredits: job.transaction
-            ? Math.abs(convertCentsToCredits(job.transaction.amount))
-            : 0,
-          updatedAt: job.updatedAt.toISOString(),
-          trust: "untrusted-data",
-        };
-      }),
+      jobs: jobs.map((job) => ({
+        id: boundedIdentifier(job.id),
+        name: sanitizeText(job.name, TEXT_LIMITS.name),
+        agentId: boundedIdentifier(job.agentId),
+        jobType: job.jobType,
+        projectId: boundedIdentifier(job.projectId),
+        status: job.status,
+        pendingInput: job.needsInput
+          ? {
+              required: true,
+              schema: sanitizeText(
+                job.pendingInputSchema,
+                TEXT_LIMITS.inputSchema,
+              ),
+            }
+          : null,
+        spentCredits: job.transaction
+          ? Math.abs(convertCentsToCredits(job.transaction.amount))
+          : 0,
+        updatedAt: job.updatedAt.toISOString(),
+        trust: "untrusted-data",
+      })),
       pendingDecisions: pendingDecisions.map((decision) => ({
         id: boundedIdentifier(decision.id),
         toolName: sanitizeText(decision.toolName, TEXT_LIMITS.capability),

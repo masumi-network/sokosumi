@@ -3391,6 +3391,8 @@ export class SokoBotControlPlane {
             turnCreatedAt: new Date(),
           })
         : null;
+    const onDemand =
+      version.profile !== "cmo" && readsContextOnDemand(version.skills);
     const context = await this.contextBuilder.build({
       networkScope,
       userId: input.userId,
@@ -3425,10 +3427,10 @@ export class SokoBotControlPlane {
         (askedByTeammate
           ? (input.background?.destinationRoomId ?? null)
           : null),
-      onDemand:
-        version.profile !== "cmo" && readsContextOnDemand(version.skills),
+      onDemand,
       offered: capabilities,
       xDms:
+        onDemand &&
         isPersonalSokoBot(bot) &&
         !askedByTeammate &&
         !input.chat?.askedByBot &&

@@ -347,8 +347,8 @@ describe("ContextPacketBuilder", () => {
 
     await new ContextPacketBuilder().build(input);
 
-    // openJobsFirst runs open-pool + recent-fill queries through Prisma.
-    expect(jobFindManyMock).toHaveBeenCalledTimes(2);
+    // Legacy (non-onDemand) packets run a single Prisma Job read.
+    expect(jobFindManyMock).toHaveBeenCalledOnce();
     expect(jobCountMock).toHaveBeenCalledOnce();
     expect(networkTable).not.toHaveBeenCalled();
   });
@@ -555,14 +555,9 @@ describe("ContextPacketBuilder", () => {
       },
     ]);
     agentFindManyMock.mockResolvedValue([agent("agent-1")]);
-    // The open job comes back from the open-first read; the fill-up read
-    // excludes it by id, as Postgres would.
-    jobFindManyMock.mockImplementation(
-      async (args: { where?: { id?: { notIn?: string[] } } }) =>
-        args.where?.id?.notIn?.includes("job-1")
-          ? []
-          : [job("job-1", '{"input_data":[{"id":"brief","type":"string"}]}')],
-    );
+    jobFindManyMock.mockResolvedValue([
+      job("job-1", '{"input_data":[{"id":"brief","type":"string"}]}'),
+    ]);
     pendingDecisionFindManyMock.mockResolvedValue([
       pendingDecision("decision-1"),
     ]);
@@ -605,19 +600,9 @@ describe("ContextPacketBuilder", () => {
       "project-new",
       "project-old",
     ]);
-    // Open jobs are read first, so finished ones never crowd them out.
-    const openWhere = jobFindManyMock.mock.calls[0]?.[0].where;
-    expect(openWhere.events).toEqual({
-      none: { status: { in: ["COMPLETED", "FAILED"] } },
-    });
-    // A refunded or on-chain-ended Job is not open, whatever its last event.
-    expect(openWhere.refundedTransactionId).toBeNull();
-    expect(openWhere.NOT.purchase.is.onChainStatus.in).toEqual(
-      expect.arrayContaining(["REFUND_WITHDRAWN", "DISPUTED_WITHDRAWN"]),
-    );
     expect(result.packet.projects[0]?.status).toEqual({
       taskCounts: { COMPLETED: 1, RUNNING: 1 },
-      jobCounts: { input_required: 1 },
+      jobCounts: { AWAITING_INPUT: 1 },
       totalTasks: 2,
       totalJobs: 1,
       partial: false,
@@ -653,7 +638,7 @@ describe("ContextPacketBuilder", () => {
       },
     });
     expect(result.packet.jobs[0]).toMatchObject({
-      status: "input_required",
+      status: "AWAITING_INPUT",
       pendingInput: {
         required: true,
         schema: expect.stringContaining("brief"),
@@ -674,7 +659,7 @@ describe("ContextPacketBuilder", () => {
     );
     expect(jobFindManyMock).toHaveBeenCalledWith(
       expect.objectContaining({
-        where: expect.objectContaining({
+        where: {
           ownerId: "user-1",
           workspaceId: buildInput().workspaceId,
           OR: [
@@ -690,12 +675,12 @@ describe("ContextPacketBuilder", () => {
               },
             },
           ],
-        }),
+        },
       }),
     );
   });
 
-  it("keeps an older Job that waits on the owner ahead of newer lapsed payments", async () => {
+  it("keeps an older Job that waits on the owner ahead of newer lapsed payments on v38/v39", async () => {
     const lapsed = Array.from({ length: 6 }, (_, index) => ({
       ...job(`job-lapsed-${index}`),
       purchase: null,
@@ -708,7 +693,18 @@ describe("ContextPacketBuilder", () => {
           ? lapsed.filter((row) => !args.where?.id?.notIn?.includes(row.id))
           : [...lapsed, waiting].slice(0, args.take),
     );
-    const result = await new ContextPacketBuilder().build(buildInput());
+    const result = await new ContextPacketBuilder().build({
+      ...buildInput(),
+      onDemand: true,
+    });
+    const openWhere = jobFindManyMock.mock.calls[0]?.[0].where;
+    expect(openWhere.events).toEqual({
+      none: { status: { in: ["COMPLETED", "FAILED"] } },
+    });
+    expect(openWhere.refundedTransactionId).toBeNull();
+    expect(openWhere.NOT.purchase.is.onChainStatus.in).toEqual(
+      expect.arrayContaining(["REFUND_WITHDRAWN", "DISPUTED_WITHDRAWN"]),
+    );
     const jobs = result.packet.jobs as { id: string; status: string }[];
     expect(jobs[0]).toMatchObject({
       id: "job-waiting",
@@ -719,7 +715,7 @@ describe("ContextPacketBuilder", () => {
     ).toBe(true);
   });
 
-  it("shows a refunded Job as refunded, never as waiting for input", async () => {
+  it("shows a refunded Job as refunded, never as waiting for input on v38/v39", async () => {
     // Not open, so only the fill-up read returns them.
     jobFindManyMock.mockImplementation(
       async (args: { where?: { id?: { notIn?: string[] } } }) =>
@@ -736,12 +732,17 @@ describe("ContextPacketBuilder", () => {
             ]
           : [],
     );
-    const result = await new ContextPacketBuilder().build(buildInput());
+    const result = await new ContextPacketBuilder().build({
+      ...buildInput(),
+      onDemand: true,
+    });
     const jobs = result.packet.jobs as {
       status: string;
       pendingInput: unknown;
     }[];
-    expect(jobs.map((shown) => [shown.status, shown.pendingInput])).toEqual([
+    expect(
+      jobs.map((shown) => [shown.status, shown.pendingInput ?? null]),
+    ).toEqual([
       ["refund_resolved", null],
       ["refund_resolved", null],
     ]);
@@ -1636,7 +1637,9 @@ describe("ContextPacketBuilder on demand (v38)", () => {
       return [];
     });
 
-    const result = await new ContextPacketBuilder().build(buildInput());
+    const result = await new ContextPacketBuilder().build(
+      onDemand("HIRE_AGENT"),
+    );
 
     expect(jobFindManyMock).not.toHaveBeenCalled();
     expect(
@@ -1647,7 +1650,7 @@ describe("ContextPacketBuilder on demand (v38)", () => {
       result.packet.jobs.map((item) => ({
         id: item.id,
         status: item.status,
-        hasPendingInput: item.pendingInput !== null,
+        hasPendingInput: Boolean(item.pendingInput),
       })),
     ).toEqual([
       { id: "job-waiting", status: "input_required", hasPendingInput: true },
