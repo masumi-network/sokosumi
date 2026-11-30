@@ -514,6 +514,79 @@ describe.runIf(enabled && !onSplitLayout)(
       CASE_TIMEOUT,
     );
 
+    // With the event's key to its debit, a debit's delete also updates the
+    // event, whose trigger refreshes the Task twice. Slice 7 drops that key:
+    // then the link's delete is the only refresh, and it must wait for the
+    // History row before it computes.
+    it(
+      "waits for an open charge of the same Task before it refreshes: a debit deleted beside it stores both, also without the event's key to its debit",
+      async () => {
+        await db.query(READS_LINK);
+        const { definition } = await one<{ definition: string }>(
+          `SELECT pg_get_constraintdef(oid) AS definition FROM pg_constraint
+           WHERE conname = 'taskEvent_transactionId_fkey'`,
+        );
+        const [open, other] = [
+          new Client({ connectionString: copy.url }),
+          new Client({ connectionString: copy.url }),
+        ];
+        const charge = (on: Client, id: string, cents: number) =>
+          on.query(
+            `INSERT INTO "Transaction" (id, "updatedAt", amount) VALUES ('${id}', now(), ${-cents});
+             INSERT INTO "taskEvent" (id, "updatedAt", "taskId", "transactionId", network)
+               VALUES ('${id}', now(), 'h54-open', '${id}', 'mainnet');
+             INSERT INTO task_event_charge VALUES ('${id}', 'mainnet', '${id}');`,
+          );
+        await db.query(
+          `ALTER TABLE "taskEvent" DROP CONSTRAINT "taskEvent_transactionId_fkey"`,
+        );
+        try {
+          await Promise.all([open.connect(), other.connect()]);
+          await db.query(
+            `INSERT INTO task (id, "updatedAt", name, "workspaceId")
+             VALUES ('h54-open', now(), 'Open charge', '${WORKSPACE}')`,
+          );
+          await charge(db, "h54-open-1", 3);
+          await charge(db, "h54-open-2", 4);
+
+          const { pid } = (await open.query("SELECT pg_backend_pid() AS pid"))
+            .rows[0] as { pid: number };
+          await open.query("BEGIN ISOLATION LEVEL SERIALIZABLE");
+          await charge(open, "h54-open-3", 5);
+          const deleting = other.query(
+            `DELETE FROM "Transaction" WHERE id = 'h54-open-2'`,
+          );
+          for (let tries = 0; ; tries += 1) {
+            const { waiting } = await one<{ waiting: number }>(
+              `SELECT count(*)::int AS waiting FROM pg_stat_activity
+               WHERE datname = current_database() AND $1::int = ANY(pg_blocking_pids(pid))`,
+              [pid],
+            );
+            if (waiting > 0) break;
+            if (tries > 400) throw new Error("The delete did not wait");
+            await new Promise((resolve) => setTimeout(resolve, 25));
+          }
+          await open.query("COMMIT");
+          await deleting;
+
+          expect(
+            await one(
+              `SELECT by_link::int, stored::int FROM h54_amounts('h54-open')`,
+            ),
+          ).toEqual({ by_link: 8, stored: 8 });
+        } finally {
+          await open.query("ROLLBACK").catch(() => undefined);
+          await Promise.all([open.end(), other.end()]);
+          await db.query(
+            `DELETE FROM task WHERE id = 'h54-open';
+             DELETE FROM "Transaction" WHERE id LIKE 'h54-open-%';
+             ALTER TABLE "taskEvent" ADD CONSTRAINT "taskEvent_transactionId_fkey" ${definition}`,
+          );
+        }
+      },
+      CASE_TIMEOUT,
+    );
+
     it(
       "is right after each of its statements: the amounts agree at every step while the file runs",
       async () => {
