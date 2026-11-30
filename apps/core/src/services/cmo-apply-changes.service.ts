@@ -10,6 +10,7 @@ import {
   type MarketingStrategyPlan,
   socialPostPlanningSchema,
 } from "@sokosumi/soko-bot";
+import { cmoShapedVideoTarget } from "@sokosumi/utils";
 import { conflict } from "@/helpers/error";
 import { jsonInput } from "@/helpers/prisma-json";
 import {
@@ -160,6 +161,26 @@ const upcoming = (entry: CmoCalendarEntry, today: string) =>
   entry.status !== "published" &&
   entry.status !== "skipped";
 
+/**
+ * Whether an unsent `SCHEDULED` row still has a live delivery or retry attempt
+ * pending (including a midnight-crossing retry whose original calendar day is
+ * yesterday, e.g. scheduled 23:59 with nextAttemptAt 00:02).
+ */
+function hasLiveScheduledDelivery(post: CmoApplyPost, now: Date): boolean {
+  if (post.status !== "SCHEDULED") return false;
+  if (post.nextAttemptAt && post.nextAttemptAt >= now) return true;
+  if (post.scheduledAt && post.scheduledAt >= now) return true;
+  if (post.nextAttemptAt && post.lastError) return true;
+  return false;
+}
+
+function entryCopyProvider(target: string): string | null {
+  const normalized = target.trim().toLowerCase();
+  if (!normalized) return null;
+  const shaped = cmoShapedVideoTarget(normalized);
+  return socialPostProvider(shaped?.channel ?? normalized);
+}
+
 function worded(left: CmoCalendarEntry, right: CmoCalendarEntry): boolean {
   return WORDED_FIELDS.some(
     (field) => JSON.stringify(left[field]) !== JSON.stringify(right[field]),
@@ -193,6 +214,8 @@ export function cmoChangeOps(input: {
   base: CmoCalendarEntry[];
   candidate: CmoCalendarEntry[];
   posts: CmoApplyPost[];
+  /** Approved base strategy ID, when known, to prefer base-owned posts over archived retries. */
+  baseVersionId?: string;
   /** Entry IDs that already have an active unpublished main post on the base strategy. */
   existingEntryIds?: ReadonlySet<string>;
   /** Normalized destination keys (`cmoPostDestinationKey`) already settled/delivered in this month. */
@@ -211,22 +234,79 @@ export function cmoChangeOps(input: {
   const blockedEntryIds = new Set<string>(input.existingEntryIds);
   const blockedDestinationKeys = new Set<string>(input.existingDestinationKeys);
   const unpublishedStatuses = UNPUBLISHED_POST_STATUSES as readonly string[];
+  const baseOwnedMainEntryIds = new Set<string>();
+  const mainCountByEntryId = new Map<string, number>();
   for (const post of input.posts) {
     if (post.status === "CANCELED") continue;
     const planning = planningOf(post);
-    if (planning?.videoOf)
+    if (!planning?.videoOf && planning?.id) {
+      mainCountByEntryId.set(
+        planning.id,
+        (mainCountByEntryId.get(planning.id) ?? 0) + 1,
+      );
+      if (
+        input.baseVersionId &&
+        post.marketingStrategyId === input.baseVersionId
+      ) {
+        baseOwnedMainEntryIds.add(planning.id);
+      }
+    }
+  }
+  const matchesOldMainDestination = (
+    post: CmoApplyPost,
+    old: CmoCalendarEntry,
+  ): boolean => {
+    const isArchivedPriorRow = Boolean(
+      input.baseVersionId &&
+        post.marketingStrategyId &&
+        post.marketingStrategyId !== input.baseVersionId,
+    );
+    const hasCompetingMains = (mainCountByEntryId.get(old.id) ?? 0) > 1;
+    if (!isArchivedPriorRow && !hasCompetingMains) {
+      return true;
+    }
+    const oldProvider = socialPostProvider(old.channel);
+    if (!oldProvider) return false;
+    if (post.provider.toLowerCase() !== oldProvider.toLowerCase()) return false;
+    // Archived prior-strategy retries must also match the normalized
+    // destination key (e.g. shaped video vs image) and never shadow a live
+    // post already owned by the approved base strategy.
+    if (isArchivedPriorRow) {
+      if (baseOwnedMainEntryIds.has(old.id)) return false;
+      const planning = planningOf(post);
+      const postDestKey = cmoPostDestinationKey(
+        old.id,
+        post.provider,
+        planning?.format,
+      );
+      const oldDestKey = cmoPostDestinationKey(old.id, oldProvider, old.format);
+      if (postDestKey !== oldDestKey) return false;
+    }
+    return true;
+  };
+  for (const post of input.posts) {
+    if (post.status === "CANCELED") continue;
+    const planning = planningOf(post);
+    if (planning?.videoOf) {
       copiesOf.set(planning.videoOf, [
         ...(copiesOf.get(planning.videoOf) ?? []),
         post,
       ]);
-    else {
+    } else {
       if (planning?.id) {
-        if (unpublishedStatuses.includes(post.status)) {
+        const old = before.get(planning.id);
+        const destKey = cmoPostDestinationKey(
+          planning.id,
+          post.provider,
+          planning.format,
+        );
+        if (
+          unpublishedStatuses.includes(post.status) &&
+          (!old || matchesOldMainDestination(post, old))
+        ) {
           blockedEntryIds.add(planning.id);
         } else {
-          blockedDestinationKeys.add(
-            cmoPostDestinationKey(planning.id, post.provider, planning.format),
-          );
+          blockedDestinationKeys.add(destKey);
         }
       }
       mains.push(post);
@@ -237,9 +317,21 @@ export function cmoChangeOps(input: {
   for (const post of mains) {
     const entryId = planningOf(post)?.id;
     const old = entryId ? before.get(entryId) : undefined;
-    if (!entryId || !old || !upcoming(old, today)) continue;
+    if (!entryId || !old) continue;
+    if (!matchesOldMainDestination(post, old)) continue;
+    const actionableOld =
+      upcoming(old, today) ||
+      (old.status !== "published" &&
+        old.status !== "skipped" &&
+        hasLiveScheduledDelivery(post, input.now));
+    if (!actionableOld) continue;
     matchedEntryIds.add(entryId);
-    const copies = copiesOf.get(entryId) ?? [];
+    const copies = (copiesOf.get(entryId) ?? []).filter(
+      (copy) =>
+        !post.marketingStrategyId ||
+        !copy.marketingStrategyId ||
+        copy.marketingStrategyId === post.marketingStrategyId,
+    );
     const next = after.get(entryId);
     if (!next || next.status === "skipped") {
       ops.push({ kind: "cancel", entryId, post });
@@ -1614,31 +1706,72 @@ function parsePercentToken(token: string): number | null {
   return Number.isFinite(value) ? value : null;
 }
 
-function matchesRoundedAmount(candidate: number, derived: number): boolean {
+function roundHalfUpCents(value: number): number {
+  return Math.floor(value * 100 + 0.5 + 1e-9) / 100;
+}
+
+const WHOLE_UNIT_ROUND_UP_RE =
+  /\bround(?:ed|ing)?\s+up(?:\s+to(?:\s+the)?(?:\s+nearest)?\s+(?:whole\s+)?(?:dollar|euro|pound|unit|integer|whole\s+number))?\b/i;
+const WHOLE_UNIT_ROUND_DOWN_RE =
+  /\bround(?:ed|ing)?\s+down(?:\s+to(?:\s+the)?(?:\s+nearest)?\s+(?:whole\s+)?(?:dollar|euro|pound|unit|integer|whole\s+number))?\b/i;
+const WHOLE_UNIT_ROUND_NEAREST_RE =
+  /\b(?:round(?:ed|ing)?(?:\s+to)?(?:\s+the)?\s+(?:nearest\s+)?(?:whole\s+)?(?:dollar|euro|pound|unit|integer|whole\s+number)|nearest\s+(?:whole\s+)?(?:dollar|euro|pound)|whole\s+(?:dollar|euro|pound)s?)\b/i;
+
+const DECREASE_MATH_CUE_RE =
+  /(?:\b(?:discount(?:ed|ing)?|reduce(?:d|s|ing)?|reduction|cut(?:ting)?|lower(?:ed|ing)?|drop(?:ped|ping)?|markdown|deduct(?:ed|ing)?|subtract(?:ed|ing)?|cheaper)\b|\b(?:minus|less)\s+(?:\d[\d,]*(?:\.\d+)?\s*(?:%|percent\b)|[$€£¥]\s*\d|\d[\d,]*(?:\.\d+)?\s*(?:usd|eur|gbp|chf|cad|aud|jpy|dollars?|euros?|pounds?|cents?))|\b\d[\d,]*(?:\.\d+)?\s*(?:%|percent\b)\s+off\b|\b(?:down|lower)\s+by\b|\b[$€£¥]\s*\d[\d,]*(?:\.\d+)?\s+off\b|\b\d[\d,]*(?:\.\d+)?\s*(?:usd|eur|gbp|dollars?|euros?|pounds?|cents?)\s+off\b)/i;
+
+const INCREASE_MATH_CUE_RE =
+  /(?:\b(?:increase(?:d|s|ing)?|raise(?:d|s|ing)?|markup|mark\s+up|marked\s+up|surcharge|hike(?:d)?|bump(?:ed|ing)?\s+up)\b|\b(?:plus|add(?:ed|ing)?)\s+(?:\d[\d,]*(?:\.\d+)?\s*(?:%|percent\b)|[$€£¥]\s*\d|\d[\d,]*(?:\.\d+)?\s*(?:usd|eur|gbp|chf|cad|aud|jpy|dollars?|euros?|pounds?|cents?))|\b(?:up|higher)\s+by\b|\b\d[\d,]*(?:\.\d+)?\s*(?:%|percent\b)\s+(?:higher|more|increase|markup|surcharge)\b)/i;
+
+function matchesDerivedCurrencyAmount(
+  candidate: number,
+  derived: number,
+  ownerMessage: string,
+): boolean {
   if (!Number.isFinite(derived) || derived < 0) return false;
-  const cents = Math.round(derived * 100) / 100;
-  return (
-    Math.abs(candidate - derived) <= 0.005 ||
-    Math.abs(candidate - cents) <= 0.005 ||
-    candidate === Math.round(derived) ||
-    candidate === Math.floor(derived) ||
-    candidate === Math.ceil(derived)
-  );
+  const exactCents = roundHalfUpCents(derived);
+  if (Math.abs(candidate - exactCents) <= 1e-6) return true;
+  if (WHOLE_UNIT_ROUND_UP_RE.test(ownerMessage)) {
+    return candidate === Math.ceil(derived - 1e-9);
+  }
+  if (WHOLE_UNIT_ROUND_DOWN_RE.test(ownerMessage)) {
+    return candidate === Math.floor(derived + 1e-9);
+  }
+  if (WHOLE_UNIT_ROUND_NEAREST_RE.test(ownerMessage)) {
+    return candidate === Math.floor(derived + 0.5 + 1e-9);
+  }
+  return false;
 }
 
 /**
- * Verifies a derived currency figure ONLY when it equals an exact arithmetic
- * result (percentage discount/markup, currency delta, or double/half/triple)
- * computed from actual typed operands present in the trusted evidence and
- * replaced base values — never granting a blanket arithmetic exemption.
+ * Verifies a derived currency figure ONLY when it matches the explicitly
+ * requested operation direction (discount/cut -> subtract only;
+ * increase/markup/surcharge -> add only; unclear -> fail closed), computed
+ * from actual typed operands in the scoped trusted evidence and replaced base
+ * values, preserving exact cents (half-up) unless whole-unit rounding was
+ * explicitly requested by the owner.
  */
 function isDerivedCurrencyFigure(input: {
   token: string;
   ownerMessage: string;
   trustedFigures: ReadonlySet<string>;
+  directOwnerFigures?: ReadonlySet<string>;
   baseFigures: ReadonlySet<string>;
 }): boolean {
-  if (!RELATIVE_MATH_CUE_RE.test(input.ownerMessage)) return false;
+  const allowDecrease = DECREASE_MATH_CUE_RE.test(input.ownerMessage);
+  const allowIncrease = INCREASE_MATH_CUE_RE.test(input.ownerMessage);
+  const allowDouble = /\bdouble(?:d|s|ing)?\b/i.test(input.ownerMessage);
+  const allowHalf = /\b(?:half|halve(?:d|s|ing)?)\b/i.test(input.ownerMessage);
+  const allowTriple = /\btriple(?:d|s|ing)?\b/i.test(input.ownerMessage);
+  if (
+    !allowDecrease &&
+    !allowIncrease &&
+    !allowDouble &&
+    !allowHalf &&
+    !allowTriple
+  ) {
+    return false;
+  }
   const target = parseCurrencyToken(input.token);
   if (!target) return false;
   const baseAmounts: number[] = [];
@@ -1648,47 +1781,77 @@ function isDerivedCurrencyFigure(input: {
     const cur = parseCurrencyToken(fig);
     if (cur && cur.code === target.code) baseAmounts.push(cur.amount);
   }
-  for (const fig of input.trustedFigures) {
+  const deltaSource = input.directOwnerFigures ?? input.trustedFigures;
+  for (const fig of deltaSource) {
     const cur = parseCurrencyToken(fig);
     if (cur && cur.code === target.code) deltaAmounts.push(cur.amount);
+  }
+  for (const fig of input.trustedFigures) {
     const pct = parsePercentToken(fig);
     if (pct !== null && pct > 0) percents.push(pct);
   }
   for (const base of baseAmounts) {
     for (const pct of percents) {
       if (
+        allowDecrease &&
         pct <= 100 &&
-        matchesRoundedAmount(target.amount, base * (1 - pct / 100))
+        matchesDerivedCurrencyAmount(
+          target.amount,
+          base * (1 - pct / 100),
+          input.ownerMessage,
+        )
       ) {
         return true;
       }
-      if (matchesRoundedAmount(target.amount, base * (1 + pct / 100))) {
+      if (
+        allowIncrease &&
+        matchesDerivedCurrencyAmount(
+          target.amount,
+          base * (1 + pct / 100),
+          input.ownerMessage,
+        )
+      ) {
         return true;
       }
     }
     for (const delta of deltaAmounts) {
-      if (base > delta && matchesRoundedAmount(target.amount, base - delta)) {
+      if (
+        allowDecrease &&
+        base > delta &&
+        matchesDerivedCurrencyAmount(
+          target.amount,
+          base - delta,
+          input.ownerMessage,
+        )
+      ) {
         return true;
       }
-      if (matchesRoundedAmount(target.amount, base + delta)) {
+      if (
+        allowIncrease &&
+        matchesDerivedCurrencyAmount(
+          target.amount,
+          base + delta,
+          input.ownerMessage,
+        )
+      ) {
         return true;
       }
     }
     if (
-      /\bdouble\b/i.test(input.ownerMessage) &&
-      matchesRoundedAmount(target.amount, base * 2)
+      allowDouble &&
+      matchesDerivedCurrencyAmount(target.amount, base * 2, input.ownerMessage)
     ) {
       return true;
     }
     if (
-      /\b(?:half|halve)\b/i.test(input.ownerMessage) &&
-      matchesRoundedAmount(target.amount, base / 2)
+      allowHalf &&
+      matchesDerivedCurrencyAmount(target.amount, base / 2, input.ownerMessage)
     ) {
       return true;
     }
     if (
-      /\btriple\b/i.test(input.ownerMessage) &&
-      matchesRoundedAmount(target.amount, base * 3)
+      allowTriple &&
+      matchesDerivedCurrencyAmount(target.amount, base * 3, input.ownerMessage)
     ) {
       return true;
     }
@@ -1986,6 +2149,7 @@ async function loadEditableVideoCopies(
 async function loadActionableBasePosts(input: {
   projectId: string;
   baseVersionId: string;
+  baseEntries: readonly CmoCalendarEntry[];
   candidateId: string;
   targetMonth?: string;
   sameMonth: boolean;
@@ -1997,7 +2161,16 @@ async function loadActionableBasePosts(input: {
       marketingStrategyId: input.baseVersionId,
       status: { in: [...UNPUBLISHED_POST_STATUSES] },
       leaseToken: null,
-      OR: [{ scheduledAt: null }, { scheduledAt: { gte: input.now } }],
+      OR: [
+        { scheduledAt: null },
+        { scheduledAt: { gte: input.now } },
+        { status: "SCHEDULED", nextAttemptAt: { gte: input.now } },
+        {
+          status: "SCHEDULED",
+          nextAttemptAt: { not: null },
+          lastError: { not: null },
+        },
+      ],
     },
     orderBy: [{ scheduledAt: "asc" }, { id: "asc" }],
     select: APPLY_POST_SELECT,
@@ -2012,7 +2185,47 @@ async function loadActionableBasePosts(input: {
   if (actionablePriorIds.size === 0) return basePosts;
   // Recover active retries left on a superseded same-month strategy (for
   // example a post that was PUBLISHING during A -> B and returned to SCHEDULED
-  // on A) so C can cancel, rewrite, move, or swap it cleanly by real ID/revision.
+  // on A), strictly bound to the approved base entry's destination so a
+  // LinkedIn-only edit never rewrites an archived X retry (or vice versa).
+  const baseMainByEntry = new Map<
+    string,
+    { provider: string; destKey: string }
+  >();
+  const baseCopyProvidersByParent = new Map<string, Set<string>>();
+  for (const entry of input.baseEntries) {
+    if (entry.status === "skipped") continue;
+    const provider = socialPostProvider(entry.channel);
+    if (provider) {
+      baseMainByEntry.set(entry.id, {
+        provider: provider.toLowerCase(),
+        destKey: cmoPostDestinationKey(entry.id, provider, entry.format),
+      });
+    }
+    if (entry.alsoOn && entry.alsoOn.length > 0) {
+      const providers =
+        baseCopyProvidersByParent.get(entry.id) ?? new Set<string>();
+      for (const target of entry.alsoOn) {
+        const copyProvider = entryCopyProvider(target);
+        if (copyProvider) providers.add(copyProvider.toLowerCase());
+      }
+      if (providers.size > 0) {
+        baseCopyProvidersByParent.set(entry.id, providers);
+      }
+    }
+  }
+  const baseOwnedMainEntryIds = new Set<string>();
+  const baseOwnedCopyKeys = new Set<string>();
+  for (const post of basePosts) {
+    const planning = planningOf(post);
+    if (!planning) continue;
+    if (planning.videoOf) {
+      baseOwnedCopyKeys.add(
+        `${planning.videoOf}|${post.provider.toLowerCase()}`,
+      );
+    } else if (planning.id) {
+      baseOwnedMainEntryIds.add(planning.id);
+    }
+  }
   const priorRetries = await prisma.socialPost.findMany({
     where: {
       projectId: input.projectId,
@@ -2028,8 +2241,9 @@ async function loadActionableBasePosts(input: {
   for (const row of priorRetries) {
     if (seen.has(row.id)) continue;
     const planning = planningOf(row);
+    if (!planning) continue;
     // Ignore orphaned apply-create drafts from unapplied candidate versions.
-    if (row.status === "DRAFT" && planning?.applyCreateOpId) continue;
+    if (row.status === "DRAFT" && planning.applyCreateOpId) continue;
     // Scheduled retries remain actionable even if their original scheduledAt
     // passed moments ago while retrying; non-scheduled rows must still be upcoming.
     if (
@@ -2038,6 +2252,30 @@ async function loadActionableBasePosts(input: {
       row.scheduledAt < input.now
     ) {
       continue;
+    }
+    const rowProvider = row.provider.toLowerCase();
+    if (planning.videoOf) {
+      const allowedProviders = baseCopyProvidersByParent.get(planning.videoOf);
+      if (
+        !allowedProviders?.has(rowProvider) ||
+        baseOwnedCopyKeys.has(`${planning.videoOf}|${rowProvider}`)
+      ) {
+        continue;
+      }
+    } else {
+      const expected = baseMainByEntry.get(planning.id);
+      if (!expected || baseOwnedMainEntryIds.has(planning.id)) continue;
+      const rowDestKey = cmoPostDestinationKey(
+        planning.id,
+        row.provider,
+        planning.format,
+      );
+      if (
+        rowProvider !== expected.provider ||
+        rowDestKey !== expected.destKey
+      ) {
+        continue;
+      }
     }
     seen.add(row.id);
     combined.push(row);
@@ -2143,6 +2381,7 @@ export async function applyCmoChange(input: {
     const previewPosts = await loadActionableBasePosts({
       projectId: candidate.projectId,
       baseVersionId: base.id,
+      baseEntries: basePlan.calendar,
       candidateId: input.candidateId,
       targetMonth: nextPlan.month ?? (sameMonth ? basePlan.month : undefined),
       sameMonth,
@@ -2160,6 +2399,7 @@ export async function applyCmoChange(input: {
       base: basePlan.calendar,
       candidate: nextPlan.calendar,
       posts: previewPosts,
+      baseVersionId: base.id,
       existingEntryIds: previewBlocked.unpublishedEntryIds,
       existingDestinationKeys: previewBlocked.destinationKeys,
       sameMonth,
@@ -2288,6 +2528,7 @@ export async function applyCmoChange(input: {
   const posts = await loadActionableBasePosts({
     projectId: candidate.projectId,
     baseVersionId: base.id,
+    baseEntries: basePlan.calendar,
     candidateId: input.candidateId,
     targetMonth: nextPlan.month ?? (sameMonth ? basePlan.month : undefined),
     sameMonth,
@@ -2305,6 +2546,7 @@ export async function applyCmoChange(input: {
     base: basePlan.calendar,
     candidate: nextPlan.calendar,
     posts,
+    baseVersionId: base.id,
     existingEntryIds: blocked.unpublishedEntryIds,
     existingDestinationKeys: blocked.destinationKeys,
     sameMonth,
@@ -2961,6 +3203,8 @@ const CMO_SOURCE_READ_CAPABILITIES = [
 export type CmoSourceReadExcerpt = {
   tool: string;
   target?: string;
+  /** Human-readable display name or filename (e.g. `handbook.md`) alongside an opaque ID target. */
+  targetName?: string;
   content: string;
   /** True when this specific tool result was clipped, paginated, or otherwise incomplete. */
   truncated?: boolean;
@@ -2980,9 +3224,6 @@ function formatProjectLocalDate(now: Date, timeZone: string): string {
   }).format(now);
   return `${dateKey} (${weekday})`;
 }
-
-const RELATIVE_MATH_CUE_RE =
-  /\b(?:by|off|discount|reduce|cut|lower|raise|increase|add|plus|minus|less|more|double|half|halve|triple)\b/i;
 
 const INCOMPLETE_SOURCE_CUES: Readonly<Record<string, RegExp>> = {
   read_file:
@@ -3004,67 +3245,343 @@ const INCOMPLETE_SOURCE_CUES: Readonly<Record<string, RegExp>> = {
     /\b(?:from|in|check|read|use)\s+(?:the\s+|that\s+)?(?:task|job|result|deliverable)\b/i,
 };
 
-function targetTokensForOwnerMatch(target: string | undefined): string[] {
-  if (!target) return [];
-  const trimmed = target.trim().toLowerCase();
-  if (!trimmed) return [];
-  const tokens = new Set<string>([trimmed]);
-  try {
-    const url = new URL(trimmed);
-    if (url.hostname.length >= 4) tokens.add(url.hostname);
-    const lastSeg = url.pathname.split("/").filter(Boolean).at(-1);
-    if (lastSeg && lastSeg.length >= 4) tokens.add(lastSeg);
-  } catch {
-    const baseName = trimmed.split(/[\\/]/).filter(Boolean).at(-1);
-    if (baseName && baseName.length >= 4) tokens.add(baseName);
-  }
-  return [...tokens].filter((token) => token.length >= 4);
+const EXPLICIT_URL_RE = /https?:\/\/[^\s<>)"'`]+/gi;
+const EXPLICIT_FILENAME_RE =
+  /\b[a-z0-9][a-z0-9._-]*\.(?:pdf|md|markdown|txt|csv|tsv|json|docx?|xlsx?|pptx?|html?|xml|rtf)\b/gi;
+const EXPLICIT_SLASH_PATH_RE =
+  /(?:^|[\s("'`])(\/[a-z0-9][a-z0-9/_-]{1,})(?=$|[\s),.;:!?"'`])/gi;
+
+const GENERIC_SOURCE_STEMS = new Set([
+  "file",
+  "files",
+  "doc",
+  "docs",
+  "document",
+  "page",
+  "pages",
+  "index",
+  "home",
+  "main",
+  "info",
+  "data",
+  "text",
+  "post",
+  "posts",
+  "note",
+  "notes",
+  "list",
+  "sheet",
+  "report",
+  "draft",
+]);
+
+const FACT_PRICE_QUALIFIERS = [
+  "wholesale",
+  "retail",
+  "shipping",
+  "delivery",
+  "freight",
+  "handling",
+  "setup",
+  "onboarding",
+  "deposit",
+  "refund",
+  "cancellation",
+  "enterprise",
+  "starter",
+  "pro",
+  "basic",
+] as const;
+
+type NormalizedSourceUrl = {
+  origin: string;
+  hostname: string;
+  pathname: string;
+  originAndPath: string;
+  full: string;
+  hostAndPath: string;
+  lastSegment: string | null;
+};
+
+function escapeRegExp(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
-function ownerMatchesSourceTarget(
-  target: string | undefined,
+function normalizeSourceUrl(raw: string): NormalizedSourceUrl | null {
+  const trimmed = raw.trim().replace(/[),.;:!?'"`]+$/, "");
+  if (!/^https?:\/\//i.test(trimmed)) return null;
+  try {
+    const url = new URL(trimmed);
+    const origin = url.origin.toLowerCase();
+    const hostname = url.hostname.toLowerCase();
+    const rawPath = url.pathname.replace(/\/+$/, "");
+    const pathname = rawPath ? rawPath.toLowerCase() : "/";
+    const search = url.search.toLowerCase();
+    const originAndPath = `${origin}${pathname}`;
+    const hostAndPath = `${hostname}${pathname}`;
+    const lastSegment =
+      pathname === "/"
+        ? null
+        : (pathname.split("/").filter(Boolean).at(-1) ?? null);
+    return {
+      origin,
+      hostname,
+      pathname,
+      originAndPath,
+      full: `${originAndPath}${search}`,
+      hostAndPath,
+      lastSegment,
+    };
+  } catch {
+    return null;
+  }
+}
+
+function extractExplicitOwnerSourceRefs(ownerMessage: string): {
+  urls: NormalizedSourceUrl[];
+  paths: string[];
+  filenames: string[];
+  hasAny: boolean;
+} {
+  const urls: NormalizedSourceUrl[] = [];
+  for (const match of ownerMessage.matchAll(EXPLICIT_URL_RE)) {
+    const parsed = normalizeSourceUrl(match[0]);
+    if (parsed) urls.push(parsed);
+  }
+  const paths: string[] = [];
+  for (const match of ownerMessage.matchAll(EXPLICIT_SLASH_PATH_RE)) {
+    const raw = (match[1] ?? "").replace(/\/+$/, "").toLowerCase();
+    if (raw && raw !== "/") paths.push(raw);
+  }
+  const filenames: string[] = [];
+  for (const match of ownerMessage.matchAll(EXPLICIT_FILENAME_RE)) {
+    const name = match[0].toLowerCase();
+    if (name) filenames.push(name);
+  }
+  return {
+    urls,
+    paths,
+    filenames,
+    hasAny: urls.length > 0 || paths.length > 0 || filenames.length > 0,
+  };
+}
+
+function sourceCanonicalKey(source: {
+  tool: string;
+  target?: string;
+  targetName?: string;
+}): string | null {
+  if (source.target) {
+    const url = normalizeSourceUrl(source.target);
+    if (url) return `${source.tool}|url:${url.full}`;
+    const trimmed = source.target.trim().toLowerCase();
+    if (trimmed) return `${source.tool}|target:${trimmed}`;
+  }
+  if (source.targetName) {
+    const trimmed = source.targetName.trim().toLowerCase();
+    if (trimmed) return `${source.tool}|name:${trimmed}`;
+  }
+  return null;
+}
+
+function hasWordBoundedToken(lowerText: string, token: string): boolean {
+  if (!token) return false;
+  return new RegExp(
+    `(?:^|[^a-z0-9])${escapeRegExp(token)}(?:[^a-z0-9]|$)`,
+    "i",
+  ).test(lowerText);
+}
+
+function ownerMatchesSource(
+  source: { target?: string; targetName?: string },
   ownerMessage: string,
+  ownerRefs = extractExplicitOwnerSourceRefs(ownerMessage),
 ): boolean {
   const lowerOwner = ownerMessage.toLowerCase();
-  for (const token of targetTokensForOwnerMatch(target)) {
-    if (lowerOwner.includes(token)) return true;
+  const candidates = [source.target, source.targetName].filter(
+    (value): value is string => Boolean(value?.trim()),
+  );
+  for (const raw of candidates) {
+    const parsedUrl = normalizeSourceUrl(raw);
+    if (parsedUrl) {
+      if (ownerRefs.urls.length > 0) {
+        if (
+          ownerRefs.urls.some(
+            (ownerUrl) =>
+              ownerUrl.full === parsedUrl.full ||
+              ownerUrl.originAndPath === parsedUrl.originAndPath,
+          )
+        ) {
+          return true;
+        }
+        continue;
+      }
+      if (ownerRefs.paths.length > 0) {
+        if (
+          parsedUrl.pathname !== "/" &&
+          ownerRefs.paths.some((path) => path === parsedUrl.pathname)
+        ) {
+          return true;
+        }
+        continue;
+      }
+      if (parsedUrl.pathname !== "/") {
+        if (lowerOwner.includes(parsedUrl.hostAndPath)) return true;
+        if (
+          parsedUrl.lastSegment &&
+          parsedUrl.lastSegment.length >= 4 &&
+          !GENERIC_SOURCE_STEMS.has(parsedUrl.lastSegment) &&
+          hasWordBoundedToken(lowerOwner, parsedUrl.lastSegment)
+        ) {
+          return true;
+        }
+        continue;
+      }
+      if (
+        parsedUrl.hostname.length >= 4 &&
+        lowerOwner.includes(parsedUrl.hostname)
+      ) {
+        return true;
+      }
+      continue;
+    }
+
+    const trimmed = raw.trim().toLowerCase();
+    if (trimmed.length >= 4 && lowerOwner.includes(trimmed)) return true;
+    const baseName = trimmed.split(/[\\/]/).filter(Boolean).at(-1);
+    if (baseName && baseName.length >= 4 && lowerOwner.includes(baseName)) {
+      return true;
+    }
+    const dotIndex = baseName ? baseName.lastIndexOf(".") : -1;
+    const stem = dotIndex > 0 && baseName ? baseName.slice(0, dotIndex) : null;
+    if (
+      stem &&
+      stem.length >= 5 &&
+      !GENERIC_SOURCE_STEMS.has(stem) &&
+      ownerRefs.filenames.length === 0 &&
+      hasWordBoundedToken(lowerOwner, stem)
+    ) {
+      return true;
+    }
   }
   return false;
 }
 
 function ownerReferencesExternalSource(ownerMessage: string): boolean {
+  if (extractExplicitOwnerSourceRefs(ownerMessage).hasAny) return true;
   return Object.values(INCOMPLETE_SOURCE_CUES).some((cue) =>
     cue.test(ownerMessage),
   );
 }
 
+function qualifiersInText(text: string): Set<string> {
+  const found = new Set<string>();
+  const lower = text.toLowerCase();
+  for (const qualifier of FACT_PRICE_QUALIFIERS) {
+    if (hasWordBoundedToken(lower, qualifier)) {
+      found.add(qualifier);
+    }
+  }
+  return found;
+}
+
+function unwrapSourceText(content: string): string {
+  const trimmed = content.trim();
+  if (trimmed.startsWith("{")) {
+    try {
+      const parsed = JSON.parse(trimmed) as Record<string, unknown>;
+      for (const key of ["text", "output", "content"]) {
+        if (typeof parsed[key] === "string" && parsed[key].trim()) {
+          return parsed[key];
+        }
+      }
+    } catch {
+      // Keep raw content when not valid JSON.
+    }
+  }
+  return content;
+}
+
+function extractScopedSourceEvidenceText(
+  sources: readonly CmoSourceReadExcerpt[],
+  ownerMessage: string,
+): string {
+  const requestedQualifiers = qualifiersInText(ownerMessage);
+  const kept: string[] = [];
+  for (const source of sources) {
+    const rawText = unwrapSourceText(source.content);
+    if (requestedQualifiers.size === 0) {
+      kept.push(rawText);
+      continue;
+    }
+    const sourceNameQualifiers = qualifiersInText(
+      [source.target ?? "", source.targetName ?? ""].join(" "),
+    );
+    const sourceNameMismatched =
+      sourceNameQualifiers.size > 0 &&
+      ![...sourceNameQualifiers].some((q) => requestedQualifiers.has(q));
+    const segments = rawText.split(/\r?\n|(?<=[.!?;])\s+|\s*\(/);
+    for (const segment of segments) {
+      const segQualifiers = qualifiersInText(segment);
+      const segMatchesRequested = [...segQualifiers].some((q) =>
+        requestedQualifiers.has(q),
+      );
+      if (segQualifiers.size > 0 && !segMatchesRequested) {
+        continue;
+      }
+      if (sourceNameMismatched && !segMatchesRequested) {
+        continue;
+      }
+      kept.push(segment);
+    }
+  }
+  return kept.join("\n");
+}
+
+function inferTargetNameFromContent(
+  content: string,
+  target: string | undefined,
+): string | undefined {
+  const trimmed = content.trim();
+  if (!trimmed.startsWith("{")) return undefined;
+  try {
+    const parsed = JSON.parse(trimmed) as Record<string, unknown>;
+    return extractNameFieldFromRecord(parsed, target);
+  } catch {
+    return undefined;
+  }
+}
+
 function hasBlockingIncompleteSource(input: {
-  incompleteSources: readonly { tool: string; target?: string }[];
+  incompleteSources: readonly {
+    tool: string;
+    target?: string;
+    targetName?: string;
+  }[];
   completeSources: readonly CmoSourceReadExcerpt[];
   ownerMessage: string;
   allNewFiguresDirectlyStated: boolean;
 }): boolean {
   if (input.incompleteSources.length === 0) return false;
+  const ownerRefs = extractExplicitOwnerSourceRefs(input.ownerMessage);
   const hasNamedCompleteSource = input.completeSources.some((source) =>
-    ownerMatchesSourceTarget(source.target, input.ownerMessage),
-  );
-  const completeTools = new Set(
-    input.completeSources.map((source) => source.tool),
+    ownerMatchesSource(source, input.ownerMessage, ownerRefs),
   );
   for (const incomplete of input.incompleteSources) {
-    // 1. Owner explicitly named this exact truncated source (e.g. `handbook.md`):
-    //    fail closed unless every changed figure was stated directly by the owner.
-    if (ownerMatchesSourceTarget(incomplete.target, input.ownerMessage)) {
+    // 1. Owner explicitly named this exact truncated source (by fileId, display
+    //    name like `handbook.md`, or exact full URL/path): fail closed unless
+    //    every changed figure was stated directly by the owner.
+    if (ownerMatchesSource(incomplete, input.ownerMessage, ownerRefs)) {
       if (!input.allNewFiguresDirectlyStated) return true;
       continue;
     }
-    // 2. Generic tool-category cue (e.g. "from the attached price sheet"):
-    //    only block when the owner neither stated the changed figures directly
-    //    nor relied on a complete source matching that tool or named target.
+    // 2. Generic tool-category cue (e.g. "from the attached doc"): block when
+    //    the owner neither stated the changed figures directly nor matched a
+    //    specific complete source (an unrelated complete file never clears an
+    //    unmatched clipped file read).
     if (
       !input.allNewFiguresDirectlyStated &&
       !hasNamedCompleteSource &&
-      !completeTools.has(incomplete.tool) &&
       INCOMPLETE_SOURCE_CUES[incomplete.tool]?.test(input.ownerMessage)
     ) {
       return true;
@@ -3179,44 +3696,74 @@ export async function ownerChatAuthorizesCandidate(
   }
   const completeTargetKeys = new Set<string>();
   const completeSources: CmoSourceReadExcerpt[] = [];
-  for (const excerpt of sourceExcerpts) {
+  for (const rawExcerpt of sourceExcerpts) {
+    const targetName =
+      rawExcerpt.targetName ??
+      inferTargetNameFromContent(rawExcerpt.content, rawExcerpt.target);
+    const excerpt: CmoSourceReadExcerpt =
+      targetName && !rawExcerpt.targetName
+        ? { ...rawExcerpt, targetName }
+        : rawExcerpt;
     if (excerpt.truncated !== true) {
       completeSources.push(excerpt);
-      if (excerpt.target) {
-        completeTargetKeys.add(
-          `${excerpt.tool}|${excerpt.target.trim().toLowerCase()}`,
-        );
-      }
+      const canonical = sourceCanonicalKey(excerpt);
+      if (canonical) completeTargetKeys.add(canonical);
     }
   }
   const incompleteSources: Array<{
     tool: string;
     target?: string;
+    targetName?: string;
     truncated: true;
   }> = [];
-  for (const excerpt of sourceExcerpts) {
-    if (excerpt.truncated !== true) continue;
-    if (
-      excerpt.target &&
-      completeTargetKeys.has(
-        `${excerpt.tool}|${excerpt.target.trim().toLowerCase()}`,
-      )
-    ) {
+  for (const rawExcerpt of sourceExcerpts) {
+    if (rawExcerpt.truncated !== true) continue;
+    const targetName =
+      rawExcerpt.targetName ??
+      inferTargetNameFromContent(rawExcerpt.content, rawExcerpt.target);
+    const canonical = sourceCanonicalKey({
+      tool: rawExcerpt.tool,
+      target: rawExcerpt.target,
+      targetName,
+    });
+    if (canonical && completeTargetKeys.has(canonical)) {
       continue;
     }
     incompleteSources.push({
-      tool: excerpt.tool,
-      ...(excerpt.target ? { target: excerpt.target } : {}),
+      tool: rawExcerpt.tool,
+      ...(rawExcerpt.target ? { target: rawExcerpt.target } : {}),
+      ...(targetName ? { targetName } : {}),
       truncated: true,
     });
   }
   // Deterministic fail-closed grounding guard:
-  // 1) Never approve newly introduced concrete currency/percentage figures
+  // 1) Scope complete source evidence to the source(s) the owner actually named
+  //    (when named) and to lines matching the requested pricing qualifier so an
+  //    unrelated file (e.g. shipping.pdf) or unrelated fee never grounds a
+  //    requested fact (e.g. wholesale price from price-list.pdf).
+  // 2) Never approve newly introduced concrete currency/percentage figures
   //    that are absent (with matching unit) from the owner's message, previous
-  //    assistant reply, complete (non-truncated) source receipts, or verified
-  //    arithmetic derived from actual typed operands therein.
-  // 2) Never approve a candidate when a specific source the owner actually
+  //    assistant reply, scoped complete source receipts, or direction-matched
+  //    exact-cent arithmetic derived from actual typed operands therein.
+  // 3) Never approve a candidate when a specific source the owner actually
   //    relied on was clipped/incomplete without a complete replacement read.
+  const ownerRefs = extractExplicitOwnerSourceRefs(ownerMessage);
+  const matchedCompleteSources = completeSources.filter((source) =>
+    ownerMatchesSource(source, ownerMessage, ownerRefs),
+  );
+  const ownerNamedAnySource =
+    ownerRefs.hasAny ||
+    matchedCompleteSources.length > 0 ||
+    incompleteSources.some((source) =>
+      ownerMatchesSource(source, ownerMessage, ownerRefs),
+    );
+  const groundingSources = ownerNamedAnySource
+    ? matchedCompleteSources
+    : completeSources;
+  const scopedSourceText = extractScopedSourceEvidenceText(
+    groundingSources,
+    ownerMessage,
+  );
   const newFigures =
     input.candidateSummary.newFactualFigures ??
     fallbackNewFactualFigures(input.candidateSummary);
@@ -3224,11 +3771,7 @@ export async function ownerChatAuthorizesCandidate(
     [ownerMessage, previousAssistantReply ?? ""].join("\n"),
   );
   const trustedFigures = extractTypedFactualFigures(
-    [
-      ownerMessage,
-      previousAssistantReply ?? "",
-      ...completeSources.map((source) => source.content),
-    ].join("\n"),
+    [ownerMessage, previousAssistantReply ?? "", scopedSourceText].join("\n"),
   );
   const baseFigures = extractBaseFiguresFromSummary(input.candidateSummary);
   const allNewFiguresDirectlyStated =
@@ -3240,12 +3783,24 @@ export async function ownerChatAuthorizesCandidate(
           token: fig,
           ownerMessage,
           trustedFigures: directOwnerFigures,
+          directOwnerFigures,
           baseFigures,
         }),
     );
-  const requiresCompleteReceipt =
-    incompleteSources.length > 0 || ownerReferencesExternalSource(ownerMessage);
-  if (requiresCompleteReceipt && newFigures.length > 0) {
+  const hasMathCue =
+    DECREASE_MATH_CUE_RE.test(ownerMessage) ||
+    INCREASE_MATH_CUE_RE.test(ownerMessage) ||
+    /\b(?:double(?:d|s|ing)?|half|halve(?:d|s|ing)?|triple(?:d|s|ing)?)\b/i.test(
+      ownerMessage,
+    ) ||
+    /\b\d[\d,]*(?:\.\d+)?\s*(?:%|percent\b)/i.test(ownerMessage);
+  const requiresDeterministicFigureCheck =
+    incompleteSources.length > 0 ||
+    completeSources.length > 0 ||
+    ownerNamedAnySource ||
+    ownerReferencesExternalSource(ownerMessage) ||
+    hasMathCue;
+  if (requiresDeterministicFigureCheck && newFigures.length > 0) {
     const hasUngroundedFigure = newFigures.some(
       (fig) =>
         !trustedFigures.has(fig) &&
@@ -3253,6 +3808,7 @@ export async function ownerChatAuthorizesCandidate(
           token: fig,
           ownerMessage,
           trustedFigures,
+          directOwnerFigures,
           baseFigures,
         }),
     );
@@ -3325,6 +3881,31 @@ export async function ownerChatAuthorizesCandidate(
   }
 }
 
+function extractNameFieldFromRecord(
+  record: Record<string, unknown>,
+  target: string | undefined,
+): string | undefined {
+  const normalizedTarget = target?.trim().toLowerCase();
+  for (const key of [
+    "name",
+    "displayName",
+    "fileName",
+    "filename",
+    "path",
+    "title",
+    "subject",
+  ]) {
+    const value = record[key];
+    if (typeof value === "string" && value.trim()) {
+      const candidate = value.trim().slice(0, 300);
+      if (candidate.toLowerCase() !== normalizedTarget) {
+        return candidate;
+      }
+    }
+  }
+  return undefined;
+}
+
 function sourceReadTarget(input: unknown, result: unknown): string | undefined {
   if (input && typeof input === "object" && !Array.isArray(input)) {
     const record = input as Record<string, unknown>;
@@ -3346,7 +3927,14 @@ function sourceReadTarget(input: unknown, result: unknown): string | undefined {
     }
   }
   if (result && typeof result === "object" && !Array.isArray(result)) {
-    const sources = (result as { sources?: unknown }).sources;
+    const record = result as Record<string, unknown>;
+    for (const key of ["url", "id"]) {
+      const value = record[key];
+      if (typeof value === "string" && value.trim()) {
+        return value.trim().slice(0, 300);
+      }
+    }
+    const sources = record.sources;
     if (
       Array.isArray(sources) &&
       typeof sources[0] === "string" &&
@@ -3354,6 +3942,33 @@ function sourceReadTarget(input: unknown, result: unknown): string | undefined {
     ) {
       return sources[0].trim().slice(0, 300);
     }
+  }
+  return undefined;
+}
+
+function sourceReadTargetName(
+  input: unknown,
+  result: unknown,
+  target: string | undefined,
+): string | undefined {
+  if (result && typeof result === "object" && !Array.isArray(result)) {
+    const record = result as Record<string, unknown>;
+    const direct = extractNameFieldFromRecord(record, target);
+    if (direct) return direct;
+    if (
+      typeof record.output === "string" &&
+      record.output.trim().startsWith("{")
+    ) {
+      const fromOutput = inferTargetNameFromContent(record.output, target);
+      if (fromOutput) return fromOutput;
+    }
+  }
+  if (input && typeof input === "object" && !Array.isArray(input)) {
+    const fromInput = extractNameFieldFromRecord(
+      input as Record<string, unknown>,
+      target,
+    );
+    if (fromInput) return fromInput;
   }
   return undefined;
 }
@@ -3503,9 +4118,11 @@ export async function loadTurnSourceExcerpts(
       break;
     }
     const target = sourceReadTarget(row.input, row.result);
+    const targetName = sourceReadTargetName(row.input, row.result, target);
     excerpts.push({
       tool: row.capability,
       ...(target ? { target } : {}),
+      ...(targetName ? { targetName } : {}),
       content,
       ...(rowTruncated ? { truncated: true } : {}),
     });

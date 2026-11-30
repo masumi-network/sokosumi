@@ -1608,4 +1608,354 @@ describe("summarizeCandidateChanges & ownerChatAuthorizesCandidate (F4)", () => 
       }),
     ).toBe(false);
   });
+
+  it("cancels midnight-crossing scheduled retries and binds ops strictly to the approved entry's destination (Codex #1/#2)", () => {
+    // 1. Midnight retry: X post scheduled 23:59 yesterday, nextAttemptAt 00:02 today;
+    //    at 00:01 today removing it MUST emit cancel instead of ignoring yesterday's entry.
+    const midnightBase = [
+      entry("late-x", "2026-11-29", "x", { time: "23:59" }),
+    ];
+    const midnightRetry = {
+      ...post("p-late-x", "late-x", "2026-11-29T23:59:00Z", {
+        provider: "x",
+        status: "SCHEDULED",
+      }),
+      nextAttemptAt: new Date("2026-11-30T00:02:00Z"),
+    };
+    const cancelOps = cmoChangeOps({
+      base: midnightBase,
+      candidate: [],
+      posts: [midnightRetry],
+      timeZone: "UTC",
+      now: new Date("2026-11-30T00:01:00Z"),
+    });
+    expect(cancelOps).toEqual([
+      { kind: "cancel", entryId: "late-x", post: midnightRetry },
+    ]);
+    // Untouched yesterday retry emits zero ops.
+    expect(
+      cmoChangeOps({
+        base: midnightBase,
+        candidate: midnightBase,
+        posts: [midnightRetry],
+        timeZone: "UTC",
+        now: new Date("2026-11-30T00:01:00Z"),
+      }),
+    ).toEqual([]);
+
+    // 2. Destination binding: base B has entry on LinkedIn (liPost on B) while an archived
+    //    X retry (xPost on A) sits in SCHEDULED -> LinkedIn-only edit MUST touch ONLY liPost.
+    const liBase = [entry("price", "2026-12-05", "linkedin")];
+    const liCand = [
+      entry("price", "2026-12-05", "linkedin", {
+        brief: "Updated LinkedIn caption only.",
+      }),
+    ];
+    const liPost = {
+      ...post("p-li", "price", "2026-12-05T09:00:00Z", {
+        provider: "linkedin",
+        status: "DRAFT",
+      }),
+      marketingStrategyId: "strategy-b",
+    };
+    const archivedXRetry = {
+      ...post("p-x-old", "price", "2026-12-05T09:00:00Z", {
+        provider: "x",
+        status: "SCHEDULED",
+      }),
+      marketingStrategyId: "strategy-a",
+    };
+    const liOps = cmoChangeOps({
+      base: liBase,
+      candidate: liCand,
+      posts: [liPost, archivedXRetry],
+      baseVersionId: "strategy-b",
+      timeZone: "UTC",
+      now: NOW,
+    });
+    expect(liOps).toHaveLength(1);
+    expect(liOps[0]).toMatchObject({
+      kind: "update",
+      entryId: "price",
+      post: { id: "p-li", provider: "linkedin" },
+    });
+  });
+
+  it("enforces discount direction/exact-cent rounding, scopes named-source evidence, and matches file names + full URLs (Codex #3/#4/#5)", async () => {
+    const positiveStub = vi.fn(async () => ({
+      answers: new Map([
+        [
+          "candidateMatchesOwnerRequest",
+          { type: "boolean" as const, probability: 0.99 },
+        ],
+        [
+          "candidateFactsGrounded",
+          { type: "boolean" as const, probability: 0.99 },
+        ],
+      ]),
+      costUsd: 0.00001,
+    }));
+    const mkPriceSummary = (brief: string) =>
+      summarizeCandidateChanges({
+        basePlan: marketingStrategyPlanSchema.parse({
+          month: "2026-12",
+          summary: "Grow signups.",
+          goals: ["Signups"],
+          channels: [{ channel: "x", cadence: "1 a week" }],
+          pillars: [{ name: "Proof", why: "Trust", share: 100 }],
+          calendar: [entry("price", "2026-12-05", "x")],
+        }),
+        candidatePlan: marketingStrategyPlanSchema.parse({
+          month: "2026-12",
+          summary: "Grow signups.",
+          goals: ["Signups"],
+          channels: [{ channel: "x", cadence: "1 a week" }],
+          pillars: [{ name: "Proof", why: "Trust", share: 100 }],
+          calendar: [entry("price", "2026-12-05", "x", { brief })],
+        }),
+        ops: [],
+        timeZone: "UTC",
+      });
+
+    // Codex #3: $19 + "10% discount" accepts $17.10, rejects $20.90 (markup!), rejects $17/$18 (unrequested rounding).
+    const priceSheet = [
+      {
+        tool: "read_file",
+        target: "file-price-1",
+        targetName: "price-list.pdf",
+        content: "Wholesale price: $19/month.",
+      },
+    ];
+    expect(
+      (
+        await ownerChatAuthorizesCandidate(
+          {
+            ownerMessage:
+              "Apply a 10% discount to the wholesale price from price-list.pdf.",
+            sourceExcerpts: priceSheet,
+            candidateSummary: mkPriceSummary("Wholesale price: $20.90/month."),
+          },
+          positiveStub as never,
+        )
+      ).approved,
+    ).toBe(false);
+    expect(
+      (
+        await ownerChatAuthorizesCandidate(
+          {
+            ownerMessage:
+              "Apply a 10% discount to the wholesale price from price-list.pdf.",
+            sourceExcerpts: priceSheet,
+            candidateSummary: mkPriceSummary("Wholesale price: $17/month."),
+          },
+          positiveStub as never,
+        )
+      ).approved,
+    ).toBe(false);
+    expect(
+      (
+        await ownerChatAuthorizesCandidate(
+          {
+            ownerMessage:
+              "Add a post announcing a 10% discount on the wholesale price from price-list.pdf.",
+            sourceExcerpts: priceSheet,
+            candidateSummary: mkPriceSummary("Wholesale price: $20.90/month."),
+          },
+          positiveStub as never,
+        )
+      ).approved,
+    ).toBe(false);
+    expect(
+      (
+        await ownerChatAuthorizesCandidate(
+          {
+            ownerMessage:
+              "Apply a 10% discount to the wholesale price from price-list.pdf.",
+            sourceExcerpts: priceSheet,
+            candidateSummary: mkPriceSummary("Wholesale price: $17.10/month."),
+          },
+          positiveStub as never,
+        )
+      ).approved,
+    ).toBe(true);
+    // Explicit nearest-dollar rounding allows $17 (not $18).
+    expect(
+      (
+        await ownerChatAuthorizesCandidate(
+          {
+            ownerMessage:
+              "Apply a 10% discount to the wholesale price from price-list.pdf, rounded to the nearest whole dollar.",
+            sourceExcerpts: priceSheet,
+            candidateSummary: mkPriceSummary("Wholesale price: $17/month."),
+          },
+          positiveStub as never,
+        )
+      ).approved,
+    ).toBe(true);
+    expect(
+      (
+        await ownerChatAuthorizesCandidate(
+          {
+            ownerMessage:
+              "Apply a 10% discount to the wholesale price from price-list.pdf, rounded to the nearest whole dollar.",
+            sourceExcerpts: priceSheet,
+            candidateSummary: mkPriceSummary("Wholesale price: $18/month."),
+          },
+          positiveStub as never,
+        )
+      ).approved,
+    ).toBe(false);
+    // Markup allows $20.90 and rejects $17.10; ambiguous "adjust by 10%" rejects both.
+    expect(
+      (
+        await ownerChatAuthorizesCandidate(
+          {
+            ownerMessage:
+              "Apply a 10% markup to the wholesale price from price-list.pdf.",
+            sourceExcerpts: priceSheet,
+            candidateSummary: mkPriceSummary("Wholesale price: $20.90/month."),
+          },
+          positiveStub as never,
+        )
+      ).approved,
+    ).toBe(true);
+    expect(
+      (
+        await ownerChatAuthorizesCandidate(
+          {
+            ownerMessage:
+              "Apply a 10% markup to the wholesale price from price-list.pdf.",
+            sourceExcerpts: priceSheet,
+            candidateSummary: mkPriceSummary("Wholesale price: $17.10/month."),
+          },
+          positiveStub as never,
+        )
+      ).approved,
+    ).toBe(false);
+    expect(
+      (
+        await ownerChatAuthorizesCandidate(
+          {
+            ownerMessage:
+              "Adjust the wholesale price from price-list.pdf by 10%.",
+            sourceExcerpts: priceSheet,
+            candidateSummary: mkPriceSummary("Wholesale price: $17.10/month."),
+          },
+          positiveStub as never,
+        )
+      ).approved,
+    ).toBe(false);
+
+    // Codex #4: Named price-list.pdf says wholesale is pending; separate complete shipping.pdf lists $49 fee -> MUST reject $49 wholesale.
+    expect(
+      (
+        await ownerChatAuthorizesCandidate(
+          {
+            ownerMessage: "Update our wholesale price from price-list.pdf.",
+            sourceExcerpts: [
+              {
+                tool: "read_file",
+                target: "file-price-1",
+                targetName: "price-list.pdf",
+                content: "Wholesale price is pending.",
+              },
+              {
+                tool: "read_file",
+                target: "file-ship-2",
+                targetName: "shipping.pdf",
+                content: "Shipping fee: $49.",
+              },
+            ],
+            candidateSummary: mkPriceSummary("Wholesale price: $49/month."),
+          },
+          positiveStub as never,
+        )
+      ).approved,
+    ).toBe(false);
+
+    // Codex #5a: Clipped handbook.md (opaque fileId + targetName) MUST fail closed even when an unrelated complete file exists.
+    const guaranteeSummary = mkPriceSummary("Lifetime return guarantee.");
+    expect(
+      (
+        await ownerChatAuthorizesCandidate(
+          {
+            ownerMessage: "Update our return guarantee from handbook.md.",
+            sourceExcerpts: [
+              {
+                tool: "read_file",
+                target: "file-opaque-hb-1",
+                targetName: "handbook.md",
+                content: "Return policy intro...",
+                truncated: true,
+              },
+              {
+                tool: "read_file",
+                target: "file-opaque-faq-2",
+                targetName: "faq.md",
+                content: "We ship worldwide.",
+              },
+            ],
+            candidateSummary: guaranteeSummary,
+          },
+          positiveStub as never,
+        )
+      ).approved,
+    ).toBe(false);
+
+    // Codex #5b: Complete /returns page approves 30-day return window even when /news on the same host was clipped.
+    const returnsSummary = mkPriceSummary(
+      "Backed by our 30-day return window.",
+    );
+    expect(
+      (
+        await ownerChatAuthorizesCandidate(
+          {
+            ownerMessage:
+              "Update our post with the 30-day return window from https://example.com/returns.",
+            sourceExcerpts: [
+              {
+                tool: "web_fetch",
+                target: "https://example.com/returns",
+                content: "Every order includes a 30-day return window.",
+              },
+              {
+                tool: "web_fetch",
+                target: "https://example.com/news",
+                content: "Latest news...",
+                truncated: true,
+              },
+            ],
+            candidateSummary: returnsSummary,
+          },
+          positiveStub as never,
+        )
+      ).approved,
+    ).toBe(true);
+    // Reverse: clipped /returns alongside complete /news MUST refuse.
+    expect(
+      (
+        await ownerChatAuthorizesCandidate(
+          {
+            ownerMessage:
+              "Update our post with the return window from https://example.com/returns.",
+            sourceExcerpts: [
+              {
+                tool: "web_fetch",
+                target: "https://example.com/returns",
+                content: "Return policy intro...",
+                truncated: true,
+              },
+              {
+                tool: "web_fetch",
+                target: "https://example.com/news",
+                content: "Latest company news.",
+              },
+            ],
+            candidateSummary: returnsSummary,
+          },
+          positiveStub as never,
+        )
+      ).approved,
+    ).toBe(false);
+  });
 });

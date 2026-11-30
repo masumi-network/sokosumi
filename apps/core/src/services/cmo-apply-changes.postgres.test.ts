@@ -82,6 +82,8 @@ import {
   executeCmoRead,
 } from "@/services/soko-bot-runtime/cmo-reads";
 import {
+  buildCmoStrategyChangeBrief,
+  cmoChangeCalendar,
   cmoStrategyStepAnswer,
   listOutsidePlanUpcomingPosts,
   replayWriteStrategyResult,
@@ -12175,5 +12177,669 @@ describe.runIf(enabled)("an owner's chat change on the running month", () => {
       new Date(`${day(0)}T12:00:00Z`),
     )) as { pieces: Array<{ id: string }> };
     expect(byRange.pieces.map((piece) => piece.id)).toContain("plan-day-21");
+  });
+
+  it("cancels midnight-crossing scheduled retries and isolates LinkedIn-only edits from archived X retries on PG17 (Codex #1/#2)", async () => {
+    // Codex #1: X post scheduled 23:59 yesterday, nextAttemptAt 00:02 today; at 00:01 owner removes it
+    // -> MUST cancel the connected X row (NOT return applied:true with empty refusals leaving it SCHEDULED).
+    const worldMidnight = await seed();
+    const yesterday = day(-1);
+    const todayStr = day(0);
+    const midnightBasePlan = marketingStrategyPlanSchema.parse({
+      ...plan([
+        {
+          ...entry("price", -1, "x", "Old $29 midnight post."),
+          date: yesterday,
+          time: "23:59",
+        },
+        entry("keep", 7, "x", "Why teams switch."),
+      ]),
+      month: todayStr.slice(0, 7),
+    });
+    const updatedBase = await prisma.marketingStrategy.update({
+      where: { id: worldMidnight.baseId },
+      data: { plan: jsonInput(midnightBasePlan) },
+      select: { updatedAt: true },
+    });
+    await prisma.socialPost.update({
+      where: { id: worldMidnight.posts.price.id },
+      data: {
+        status: "SCHEDULED",
+        leaseToken: null,
+        leaseExpiresAt: null,
+        scheduledAt: new Date(`${yesterday}T23:59:00Z`),
+        nextAttemptAt: new Date(`${todayStr}T00:02:00Z`),
+        lastError: "429 rate limit",
+        planning: jsonInput({
+          id: "price",
+          title: "Piece price",
+          format: "post",
+          date: yesterday,
+          time: "23:59",
+        }),
+      },
+    });
+    const removeMidnightCandidate = await prisma.marketingStrategy.create({
+      data: {
+        projectId: worldMidnight.projectId,
+        plan: jsonInput(
+          marketingStrategyPlanSchema.parse({
+            ...plan([entry("keep", 7, "x", "Why teams switch.")]),
+            month: todayStr.slice(0, 7),
+          }),
+        ),
+      },
+      select: { id: true },
+    });
+    const outMidnight = await applyCmoChange({
+      candidateId: removeMidnightCandidate.id,
+      userId: worldMidnight.ownerId,
+      expectedBase: {
+        versionId: worldMidnight.baseId,
+        updatedAt: updatedBase.updatedAt.toISOString(),
+      },
+      now: new Date(`${todayStr}T00:01:00Z`),
+    });
+    expect(outMidnight.applied).toBe(true);
+    if (outMidnight.applied) {
+      expect(outMidnight.refused).toEqual([]);
+      expect(outMidnight.receipts.join("\n")).toContain("Canceled");
+    }
+    const midnightRowAfter = await prisma.socialPost.findUniqueOrThrow({
+      where: { id: worldMidnight.posts.price.id },
+      select: { status: true },
+    });
+    expect(midnightRowAfter.status).toBe("CANCELED");
+
+    // Codex #2: Approved B moved `price` from X to LinkedIn while X was PUBLISHING on A;
+    // when X returns to SCHEDULED retry on A, C's LinkedIn-only edit MUST rewrite ONLY the
+    // LinkedIn post and leave the archived X retry untouched on A (same caption + marketingStrategyId A).
+    const worldCrossNet = await seed();
+    const originalXText = (
+      await prisma.socialPost.findUniqueOrThrow({
+        where: { id: worldCrossNet.posts.price.id },
+        select: { text: true },
+      })
+    ).text;
+    await prisma.socialPost.update({
+      where: { id: worldCrossNet.posts.price.id },
+      data: {
+        status: "PUBLISHING",
+        leaseToken: "lease-x-pub",
+        leaseExpiresAt: new Date(Date.now() + 60_000),
+      },
+    });
+    const planMoveToLi = await prisma.marketingStrategy.create({
+      data: {
+        projectId: worldCrossNet.projectId,
+        plan: jsonInput(
+          plan([
+            entry("move", 2, "x"),
+            entry("price", 3, "linkedin", "LinkedIn version v1."),
+            entry("drop", 4, "linkedin"),
+            entry("keep", 7, "x", "Why teams switch."),
+          ]),
+        ),
+      },
+      select: { id: true },
+    });
+    const outMoveB = await applyCmoChange({
+      candidateId: planMoveToLi.id,
+      userId: worldCrossNet.ownerId,
+      expectedBase: {
+        versionId: worldCrossNet.baseId,
+        updatedAt: worldCrossNet.baseUpdatedAt,
+      },
+    });
+    expect(outMoveB.applied).toBe(true);
+    const liRowOnB = await prisma.socialPost.findFirstOrThrow({
+      where: {
+        projectId: worldCrossNet.projectId,
+        marketingStrategyId: planMoveToLi.id,
+        provider: "linkedin",
+        planning: { path: ["id"], equals: "price" },
+      },
+      select: { id: true },
+    });
+    // Publisher returns archived X post on A back to SCHEDULED for retry.
+    const xRetryBefore = await prisma.socialPost.update({
+      where: { id: worldCrossNet.posts.price.id },
+      data: {
+        status: "SCHEDULED",
+        leaseToken: null,
+        leaseExpiresAt: null,
+        scheduledAt: new Date(`${day(3)}T09:15:00Z`),
+        nextAttemptAt: new Date(`${day(3)}T09:15:00Z`),
+        lastError: "transient x error",
+      },
+      select: { revision: true, marketingStrategyId: true },
+    });
+    expect(xRetryBefore.marketingStrategyId).toBe(worldCrossNet.baseId);
+    const bUpdated = await prisma.marketingStrategy.findUniqueOrThrow({
+      where: { id: planMoveToLi.id },
+      select: { updatedAt: true },
+    });
+    const planEditLiOnly = await prisma.marketingStrategy.create({
+      data: {
+        projectId: worldCrossNet.projectId,
+        plan: jsonInput(
+          plan([
+            entry("move", 2, "x"),
+            entry("price", 3, "linkedin", "LinkedIn-only updated caption v2."),
+            entry("drop", 4, "linkedin"),
+            entry("keep", 7, "x", "Why teams switch."),
+          ]),
+        ),
+      },
+      select: { id: true },
+    });
+    const outEditC = await applyCmoChange({
+      candidateId: planEditLiOnly.id,
+      userId: worldCrossNet.ownerId,
+      expectedBase: {
+        versionId: planMoveToLi.id,
+        updatedAt: bUpdated.updatedAt.toISOString(),
+      },
+    });
+    expect(outEditC.applied).toBe(true);
+    const liRowAfter = await prisma.socialPost.findUniqueOrThrow({
+      where: { id: liRowOnB.id },
+      select: { marketingStrategyId: true, planning: true, text: true },
+    });
+    expect(liRowAfter.marketingStrategyId).toBe(planEditLiOnly.id);
+    expect(planningMetaOf(liRowAfter.planning)?.brief).toContain(
+      "LinkedIn-only updated caption v2.",
+    );
+    const xRetryAfter = await prisma.socialPost.findUniqueOrThrow({
+      where: { id: worldCrossNet.posts.price.id },
+      select: {
+        marketingStrategyId: true,
+        status: true,
+        text: true,
+        revision: true,
+      },
+    });
+    expect(xRetryAfter).toEqual({
+      marketingStrategyId: worldCrossNet.baseId,
+      status: "SCHEDULED",
+      text: originalXText,
+      revision: xRetryBefore.revision,
+    });
+  });
+
+  it("enforces discount direction/rounding, named-source scoping, persisted file display names + full URL matching, and 20-ID overflow range rereads on PG17 (Codex #3/#4/#5/#6)", async () => {
+    const world = await seed();
+    const bot = await prisma.sokoBot.create({
+      data: {
+        workspaceId: world.workspaceId,
+        projectId: world.projectId,
+        versionId: "cmo-v28-apply",
+        name: "Cuso",
+      },
+      select: { id: true },
+    });
+    const positiveStub = (async () => ({
+      answers: new Map([
+        [
+          "candidateMatchesOwnerRequest",
+          { type: "boolean" as const, probability: 0.99 },
+        ],
+        [
+          "candidateFactsGrounded",
+          { type: "boolean" as const, probability: 0.99 },
+        ],
+      ]),
+      costUsd: 0.00001,
+    })) as never;
+
+    // Codex #3: $19 wholesale + "10% discount" rejects $20.90 and $17 while accepting $17.10.
+    const makeCand = (brief: string) =>
+      prisma.marketingStrategy.create({
+        data: {
+          projectId: world.projectId,
+          plan: jsonInput(
+            plan([
+              ...BASE.filter((item) => item.id !== "price"),
+              entry("price", 3, "x", brief),
+            ]),
+          ),
+        },
+        select: { id: true },
+      });
+
+    const discountTurn = await prisma.sokoBotTurn.create({
+      data: {
+        workspaceId: world.workspaceId,
+        sokoBotId: bot.id,
+        clientTurnId: `chat:discount:${randomUUID()}`,
+        source: "CHAT",
+        status: "RUNNING",
+        versionId: "cmo-v28-apply",
+        userMessage:
+          "Apply a 10% discount to the wholesale price in price-list.pdf.",
+        capabilityNames: [],
+        deadlineAt: new Date(Date.now() + 60_000),
+      },
+      select: { id: true },
+    });
+    await prisma.sokoBotToolCall.create({
+      data: {
+        turnId: discountTurn.id,
+        toolCallId: "tc-price-19",
+        capability: "read_file",
+        inputHash: "hash-price-19",
+        status: "COMPLETED",
+        input: jsonInput({ fileId: "file-uuid-price-19" }),
+        result: jsonInput({
+          id: "file-uuid-price-19",
+          name: "price-list.pdf",
+          type: "application/pdf",
+          text: "Wholesale price: $19/month.",
+          truncated: false,
+        }),
+      },
+    });
+    const discountExcerpts = await loadTurnSourceExcerpts(discountTurn.id);
+    expect(discountExcerpts.excerpts[0]).toMatchObject({
+      tool: "read_file",
+      target: "file-uuid-price-19",
+      targetName: "price-list.pdf",
+    });
+
+    const cand2090 = await makeCand("Wholesale price: $20.90/month.");
+    expect(
+      (
+        await applyCmoChange({
+          candidateId: cand2090.id,
+          userId: world.ownerId,
+          expectedBase: {
+            versionId: world.baseId,
+            updatedAt: world.baseUpdatedAt,
+          },
+          ownerAuthorization: {
+            ownerMessage:
+              "Apply a 10% discount to the wholesale price in price-list.pdf.",
+            sourceExcerpts: discountExcerpts.excerpts,
+            verify: (v) => ownerChatAuthorizesCandidate(v, positiveStub),
+          },
+        })
+      ).applied,
+    ).toBe(false);
+
+    const cand17Whole = await makeCand("Wholesale price: $17/month.");
+    expect(
+      (
+        await applyCmoChange({
+          candidateId: cand17Whole.id,
+          userId: world.ownerId,
+          expectedBase: {
+            versionId: world.baseId,
+            updatedAt: world.baseUpdatedAt,
+          },
+          ownerAuthorization: {
+            ownerMessage:
+              "Apply a 10% discount to the wholesale price in price-list.pdf.",
+            sourceExcerpts: discountExcerpts.excerpts,
+            verify: (v) => ownerChatAuthorizesCandidate(v, positiveStub),
+          },
+        })
+      ).applied,
+    ).toBe(false);
+
+    // Codex #4: Named price-list.pdf (wholesale pending) + separate complete shipping.pdf ($49 fee) -> MUST reject $49 wholesale!
+    const shipTurn = await prisma.sokoBotTurn.create({
+      data: {
+        workspaceId: world.workspaceId,
+        sokoBotId: bot.id,
+        clientTurnId: `chat:ship:${randomUUID()}`,
+        source: "CHAT",
+        status: "RUNNING",
+        versionId: "cmo-v28-apply",
+        userMessage: "Update our wholesale price from price-list.pdf.",
+        capabilityNames: [],
+        deadlineAt: new Date(Date.now() + 60_000),
+      },
+      select: { id: true },
+    });
+    await prisma.sokoBotToolCall.createMany({
+      data: [
+        {
+          turnId: shipTurn.id,
+          toolCallId: "tc-price-pending",
+          capability: "read_file",
+          inputHash: "hash-price-pending",
+          status: "COMPLETED",
+          input: jsonInput({ fileId: "file-uuid-pending" }),
+          result: jsonInput({
+            id: "file-uuid-pending",
+            name: "price-list.pdf",
+            type: "application/pdf",
+            text: "Wholesale price is pending.",
+            truncated: false,
+          }),
+        },
+        {
+          turnId: shipTurn.id,
+          toolCallId: "tc-shipping-49",
+          capability: "read_file",
+          inputHash: "hash-shipping-49",
+          status: "COMPLETED",
+          input: jsonInput({ fileId: "file-uuid-shipping" }),
+          result: jsonInput({
+            id: "file-uuid-shipping",
+            name: "shipping.pdf",
+            type: "application/pdf",
+            text: "Standard shipping fee: $49.",
+            truncated: false,
+          }),
+        },
+      ],
+    });
+    const shipExcerpts = await loadTurnSourceExcerpts(shipTurn.id);
+    const candShip49 = await makeCand("Wholesale price: $49/month.");
+    expect(
+      (
+        await applyCmoChange({
+          candidateId: candShip49.id,
+          userId: world.ownerId,
+          expectedBase: {
+            versionId: world.baseId,
+            updatedAt: world.baseUpdatedAt,
+          },
+          ownerAuthorization: {
+            ownerMessage: "Update our wholesale price from price-list.pdf.",
+            sourceExcerpts: shipExcerpts.excerpts,
+            verify: (v) => ownerChatAuthorizesCandidate(v, positiveStub),
+          },
+        })
+      ).applied,
+    ).toBe(false);
+
+    // Codex #5a: Persisted clipped read_file({ fileId }) for handbook.md + complete unrelated faq.md -> MUST refuse!
+    const hbTurn = await prisma.sokoBotTurn.create({
+      data: {
+        workspaceId: world.workspaceId,
+        sokoBotId: bot.id,
+        clientTurnId: `chat:hb:${randomUUID()}`,
+        source: "CHAT",
+        status: "RUNNING",
+        versionId: "cmo-v28-apply",
+        userMessage: "Update our return guarantee from handbook.md.",
+        capabilityNames: [],
+        deadlineAt: new Date(Date.now() + 60_000),
+      },
+      select: { id: true },
+    });
+    await prisma.sokoBotToolCall.createMany({
+      data: [
+        {
+          turnId: hbTurn.id,
+          toolCallId: "tc-hb-clipped",
+          capability: "read_file",
+          inputHash: "hash-hb-clipped",
+          status: "COMPLETED",
+          input: jsonInput({ fileId: "file-opaque-hb-99" }),
+          result: persistedToolResult(
+            {
+              id: "file-opaque-hb-99",
+              name: "handbook.md",
+              type: "text/markdown",
+              text: `Chapter 1 intro. ${"policy ".repeat(3_000)}`,
+              truncated: true,
+            },
+            "read_file",
+          ),
+        },
+        {
+          turnId: hbTurn.id,
+          toolCallId: "tc-faq-complete",
+          capability: "read_file",
+          inputHash: "hash-faq-complete",
+          status: "COMPLETED",
+          input: jsonInput({ fileId: "file-opaque-faq-88" }),
+          result: jsonInput({
+            id: "file-opaque-faq-88",
+            name: "faq.md",
+            type: "text/markdown",
+            text: "We ship globally.",
+            truncated: false,
+          }),
+        },
+      ],
+    });
+    const hbExcerpts = await loadTurnSourceExcerpts(hbTurn.id);
+    expect(hbExcerpts.excerpts[0]).toMatchObject({
+      tool: "read_file",
+      target: "file-opaque-hb-99",
+      targetName: "handbook.md",
+      truncated: true,
+    });
+    const candGuarantee = await makeCand("Lifetime return guarantee.");
+    expect(
+      (
+        await applyCmoChange({
+          candidateId: candGuarantee.id,
+          userId: world.ownerId,
+          expectedBase: {
+            versionId: world.baseId,
+            updatedAt: world.baseUpdatedAt,
+          },
+          ownerAuthorization: {
+            ownerMessage: "Update our return guarantee from handbook.md.",
+            sourceExcerpts: hbExcerpts.excerpts,
+            verify: (v) => ownerChatAuthorizesCandidate(v, positiveStub),
+          },
+        })
+      ).applied,
+    ).toBe(false);
+
+    // Codex #5b: Persisted complete web_fetch(/returns) + clipped web_fetch(/news) on same host -> MUST approve!
+    const webTurn = await prisma.sokoBotTurn.create({
+      data: {
+        workspaceId: world.workspaceId,
+        sokoBotId: bot.id,
+        clientTurnId: `chat:web:${randomUUID()}`,
+        source: "CHAT",
+        status: "RUNNING",
+        versionId: "cmo-v28-apply",
+        userMessage:
+          "Add our 30-day return window from https://example.com/returns.",
+        capabilityNames: [],
+        deadlineAt: new Date(Date.now() + 60_000),
+      },
+      select: { id: true },
+    });
+    await prisma.sokoBotToolCall.createMany({
+      data: [
+        {
+          turnId: webTurn.id,
+          toolCallId: "tc-web-returns",
+          capability: "web_fetch",
+          inputHash: "hash-web-returns",
+          status: "COMPLETED",
+          input: jsonInput({ url: "https://example.com/returns" }),
+          result: jsonInput({
+            url: "https://example.com/returns",
+            output: "Every purchase includes a 30-day return window.",
+            truncated: false,
+          }),
+        },
+        {
+          turnId: webTurn.id,
+          toolCallId: "tc-web-news",
+          capability: "web_fetch",
+          inputHash: "hash-web-news",
+          status: "COMPLETED",
+          input: jsonInput({ url: "https://example.com/news" }),
+          result: jsonInput({
+            url: "https://example.com/news",
+            output: "Latest news...\n… [500 more characters]",
+            truncated: true,
+          }),
+        },
+      ],
+    });
+    const webExcerpts = await loadTurnSourceExcerpts(webTurn.id);
+    const candReturns = await makeCand("Backed by our 30-day return window.");
+    expect(
+      (
+        await applyCmoChange({
+          candidateId: candReturns.id,
+          userId: world.ownerId,
+          expectedBase: {
+            versionId: world.baseId,
+            updatedAt: world.baseUpdatedAt,
+          },
+          ownerAuthorization: {
+            ownerMessage:
+              "Add our 30-day return window from https://example.com/returns.",
+            sourceExcerpts: webExcerpts.excerpts,
+            verify: (v) => ownerChatAuthorizesCandidate(v, positiveStub),
+          },
+        })
+      ).applied,
+    ).toBe(true);
+
+    // Control for Codex #3: $17.10 with 10% discount on $19 approves on the live base!
+    const returnsRow = await prisma.marketingStrategy.findUniqueOrThrow({
+      where: { id: candReturns.id },
+      select: { updatedAt: true },
+    });
+    const cand1710 = await makeCand("Wholesale price: $17.10/month.");
+    expect(
+      (
+        await applyCmoChange({
+          candidateId: cand1710.id,
+          userId: world.ownerId,
+          expectedBase: {
+            versionId: candReturns.id,
+            updatedAt: returnsRow.updatedAt.toISOString(),
+          },
+          ownerAuthorization: {
+            ownerMessage:
+              "Apply a 10% discount to the wholesale price in price-list.pdf.",
+            sourceExcerpts: discountExcerpts.excerpts,
+            verify: (v) => ownerChatAuthorizesCandidate(v, positiveStub),
+          },
+        })
+      ).applied,
+    ).toBe(true);
+
+    // Codex #6: 21 clipped plan-only entries -> brief caps clippedEntryIds at 20 + clippedEntryIdsMore: 1,
+    // refused-apply answer directs full-month range + nextCursor reread, and executing read_calendar
+    // across cursors finds entry #21 on PG17!
+    const liveMonth = day(21).slice(0, 7);
+    const [oy, om] = liveMonth.split("-").map(Number);
+    const overflowLastDay = new Date(Date.UTC(oy!, om!, 0)).getUTCDate();
+    const overflowRange = {
+      from: `${liveMonth}-01`,
+      to: `${liveMonth}-${String(overflowLastDay).padStart(2, "0")}`,
+    };
+    const twentyOneEntries: CmoCalendarEntry[] = Array.from(
+      { length: 21 },
+      (_, idx) => ({
+        ...entry(
+          `plan-overflow-${String(idx + 1).padStart(2, "0")}`,
+          idx + 1,
+          "x",
+          `Plan-only brief #${idx + 1}: ${"detail ".repeat(80)}`,
+        ),
+        date: `${liveMonth}-${String(idx + 1).padStart(2, "0")}`,
+      }),
+    );
+    const overflowStrategy = await prisma.marketingStrategy.create({
+      data: {
+        projectId: world.projectId,
+        plan: jsonInput(
+          marketingStrategyPlanSchema.parse({
+            ...plan(twentyOneEntries),
+            month: liveMonth,
+          }),
+        ),
+      },
+      select: { id: true },
+    });
+    const overflowBrief = buildCmoStrategyChangeBrief(
+      "Acme",
+      "Update all December pricing.",
+      cmoChangeCalendar(twentyOneEntries, []),
+    );
+    expect(overflowBrief.clippedEntryIds).toHaveLength(20);
+    expect(overflowBrief.clippedEntryIdsMore).toBe(1);
+    const overflowAnswer = cmoStrategyStepAnswer(
+      {
+        state: "saved",
+        versionId: "proposed-overflow",
+        base: {
+          versionId: overflowStrategy.id,
+          updatedAt: new Date().toISOString(),
+        },
+        liveCalendarVersionId: overflowStrategy.id,
+        liveCalendarRange: overflowRange,
+        toOwner: "Updated pricing.",
+        fixed: 0,
+        left: [],
+        ownerRequestedChange: true,
+        apply: { applied: false, reason: "waits for owner approval" },
+        calendarDetailsTruncated: true,
+        clippedEntryIds: overflowBrief.clippedEntryIds,
+        clippedEntryIdsMore: overflowBrief.clippedEntryIdsMore,
+      },
+      false,
+      true,
+    );
+    expect(String(overflowAnswer.next)).toContain(
+      `read_calendar({ versionId: ${JSON.stringify(overflowStrategy.id)}, from: ${JSON.stringify(overflowRange.from)}, to: ${JSON.stringify(overflowRange.to)} })`,
+    );
+    expect(String(overflowAnswer.next)).toContain("nextCursor");
+
+    await prisma.sokoBotContextSnapshot.create({
+      data: {
+        turnId: webTurn.id,
+        generatedAt: new Date(),
+        schemaVersion: 1,
+        hash: `hash-overflow-${randomUUID()}`,
+        packet: jsonInput({ workspace: { marketing: { core: {} } } }),
+        byteSize: 64,
+        tokenEstimate: 16,
+        counts: jsonInput({}),
+        omissions: jsonInput({}),
+      },
+    });
+    const readAuth = {
+      turn: {
+        id: webTurn.id,
+        workspaceId: world.workspaceId,
+        sokoBotId: bot.id,
+        actingUserId: world.ownerId,
+        versionId: "cmo-v28-apply",
+      },
+    } as never;
+    // Paginate through every cursor returned by the emitted range directive -> finds entry #21!
+    const foundIds = new Set<string>();
+    let cursor: string | undefined;
+    for (let page = 0; page < 10; page += 1) {
+      const res = (await executeCmoRead(
+        {
+          turnId: webTurn.id,
+          sessionId: randomUUID(),
+          toolCallId: `tc-overflow-page-${page}`,
+          capability: "read_calendar",
+          input: {
+            versionId: overflowStrategy.id,
+            from: overflowRange.from,
+            to: overflowRange.to,
+            ...(cursor ? { cursor } : {}),
+          },
+        },
+        readAuth,
+        new Date(`${day(0)}T12:00:00Z`),
+      )) as { pieces: Array<{ id: string }>; nextCursor?: string | null };
+      for (const piece of res.pieces) foundIds.add(piece.id);
+      if (!res.nextCursor) break;
+      cursor = res.nextCursor;
+    }
+    expect(foundIds.size).toBe(21);
+    expect(foundIds.has("plan-overflow-21")).toBe(true);
   });
 });

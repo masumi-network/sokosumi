@@ -2083,5 +2083,61 @@ describe("owner apply gate (G1/G2) and pinned-base saves (O2)", () => {
       false,
     );
     expect(String(nonPendingClipped.next)).toContain("get_social_post");
+
+    // 5. Same-version refused apply with 21 clipped plan-only entries (20-ID cap overflow:
+    //    clippedEntryIdsMore: 1) MUST include BOTH ids: clippedEntryIds AND full-range +
+    //    nextCursor reread guidance so entry #21 is reachable!
+    const overflowCalendar = Array.from({ length: 21 }, (_, idx) => ({
+      entry: {
+        id: `plan-${String(idx + 1).padStart(2, "0")}`,
+        date: `2026-12-${String(idx + 1).padStart(2, "0")}`,
+        channel: "linkedin",
+        format: "post",
+        status: "idea" as const,
+        title: `Plan entry ${idx + 1}`,
+        brief: `Detailed brief ${idx + 1}: ${"x".repeat(450)}`,
+      },
+    }));
+    const overflowBrief = buildCmoStrategyChangeBrief(
+      "Acme",
+      "Update pricing across December",
+      overflowCalendar,
+    );
+    expect(overflowBrief.calendarDetailsTruncated).toBe(true);
+    expect(overflowBrief.clippedEntryIds).toHaveLength(20);
+    expect(overflowBrief.clippedEntryIdsMore).toBe(1);
+    const overflowAnswer = cmoStrategyStepAnswer(
+      {
+        state: "saved",
+        versionId: "proposed",
+        base: { versionId: "live", updatedAt: "2026-11-28T00:00:00.000Z" },
+        liveCalendarVersionId: "live",
+        liveCalendarRange: { from: "2026-12-01", to: "2026-12-31" },
+        toOwner: "Updated pricing.",
+        fixed: 0,
+        left: [],
+        ownerRequestedChange: true,
+        apply: { applied: false, reason: "waits for owner approval" },
+        calendarDetailsTruncated: true,
+        clippedEntryIds: overflowBrief.clippedEntryIds,
+        clippedEntryIdsMore: overflowBrief.clippedEntryIdsMore,
+      },
+      false,
+      true,
+    );
+    expect(overflowAnswer).toMatchObject({
+      liveCalendarVersionId: "live",
+      clippedEntryIdsMore: 1,
+    });
+    expect(String(overflowAnswer.next)).toContain(
+      'read_calendar({ versionId: "live", ids: clippedEntryIds })',
+    );
+    expect(String(overflowAnswer.next)).toContain(
+      'read_calendar({ versionId: "live", from: "2026-12-01", to: "2026-12-31" })',
+    );
+    expect(String(overflowAnswer.next)).toContain("nextCursor");
+    expect(String(overflowAnswer.next)).not.toContain(
+      'read_calendar({ versionId: "proposed"',
+    );
   });
 });

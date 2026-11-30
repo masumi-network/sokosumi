@@ -1379,7 +1379,9 @@ export function cmoStrategyStepAnswer(
   };
   const readCalendarDirective = versionArg
     ? canUseClippedEntryIds
-      ? `read_calendar({ versionId: ${versionArg}, ids: clippedEntryIds })`
+      ? clippedEntryIdsMore > 0
+        ? `read_calendar({ versionId: ${versionArg}, ids: clippedEntryIds }) and ${rangeRereadDirective(versionArg)} (because ${clippedEntryIdsMore} more clipped plan-only ${clippedEntryIdsMore === 1 ? "entry was" : "entries were"} omitted by the ${CLIPPED_POST_ID_CAP}-ID cap)`
+        : `read_calendar({ versionId: ${versionArg}, ids: clippedEntryIds })`
       : rangeRereadDirective(versionArg)
     : null;
   const approvalChangedSuffix =

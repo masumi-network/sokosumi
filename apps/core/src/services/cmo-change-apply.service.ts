@@ -10,6 +10,7 @@ import {
   socialPostPlanningSchema,
 } from "@sokosumi/soko-bot";
 import {
+  cmoShapedVideoTarget,
   isCmoShapedVideoFormat,
   normalizeCmoChannelFormat,
 } from "@sokosumi/utils";
@@ -19,6 +20,7 @@ import prisma from "@/lib/db/prisma";
 import {
   parseMarketingPlan,
   planTimeZone,
+  socialPostProvider,
   UNPUBLISHED_POST_STATUSES,
 } from "@/services/marketing-strategy.service";
 
@@ -707,25 +709,108 @@ export async function commitCmoChangeApply(input: {
       });
       if (actionablePriorIds.size > 0) {
         const priorIds = [...actionablePriorIds];
+        const activeMainDestKeys = new Set<string>();
+        const activeCopyDestKeys = new Set<string>();
+        for (const entry of candidate.plan.calendar) {
+          if (entry.status === "skipped") continue;
+          const provider = socialPostProvider(entry.channel);
+          if (provider) {
+            activeMainDestKeys.add(
+              cmoPostDestinationKey(entry.id, provider, entry.format),
+            );
+          }
+          for (const target of entry.alsoOn ?? []) {
+            const normalized = target.trim().toLowerCase();
+            if (!normalized) continue;
+            const shaped = cmoShapedVideoTarget(normalized);
+            const copyProvider = socialPostProvider(
+              shaped?.channel ?? normalized,
+            );
+            if (copyProvider) {
+              activeCopyDestKeys.add(
+                `${entry.id}|${copyProvider.toLowerCase()}`,
+              );
+            }
+          }
+        }
+        const existingCandidateRows = await tx.socialPost.findMany({
+          where: {
+            marketingStrategyId: input.candidateId,
+            status: { not: "CANCELED" },
+          },
+          select: { provider: true, planning: true },
+        });
+        const ownedMainDestKeys = new Set<string>();
+        const ownedCopyDestKeys = new Set<string>();
+        for (const row of existingCandidateRows) {
+          const p = socialPostPlanningSchema.safeParse(row.planning).data;
+          if (!p) continue;
+          if (p.videoOf) {
+            ownedCopyDestKeys.add(`${p.videoOf}|${row.provider.toLowerCase()}`);
+          } else {
+            ownedMainDestKeys.add(
+              cmoPostDestinationKey(p.id, row.provider, p.format),
+            );
+          }
+        }
+        const matchesActiveCandidateDestination = (row: {
+          provider: string;
+          planning: unknown;
+        }): boolean => {
+          const p = socialPostPlanningSchema.safeParse(row.planning).data;
+          if (!p) return false;
+          if (p.videoOf) {
+            const copyKey = `${p.videoOf}|${row.provider.toLowerCase()}`;
+            return (
+              activeCopyDestKeys.has(copyKey) && !ownedCopyDestKeys.has(copyKey)
+            );
+          }
+          const mainKey = cmoPostDestinationKey(p.id, row.provider, p.format);
+          return (
+            activeMainDestKeys.has(mainKey) && !ownedMainDestKeys.has(mainKey)
+          );
+        };
         const touchedIds = log.ops
           .filter((op) => op.state === "done" && op.postId)
           .map((op) => op.postId as string);
         if (touchedIds.length > 0) {
-          await tx.socialPost.updateMany({
+          const touchedRows = await tx.socialPost.findMany({
             where: {
               id: { in: touchedIds },
               marketingStrategyId: { in: priorIds },
               status: { in: [...UNPUBLISHED_POST_STATUSES] },
             },
-            data: { marketingStrategyId: input.candidateId },
+            select: { id: true, provider: true, planning: true },
           });
+          const validTouchedIds = touchedRows
+            .filter(matchesActiveCandidateDestination)
+            .map((row) => row.id);
+          if (validTouchedIds.length > 0) {
+            await tx.socialPost.updateMany({
+              where: {
+                id: { in: validTouchedIds },
+                marketingStrategyId: { in: priorIds },
+                status: { in: [...UNPUBLISHED_POST_STATUSES] },
+              },
+              data: { marketingStrategyId: input.candidateId },
+            });
+            for (const row of touchedRows) {
+              if (!validTouchedIds.includes(row.id)) continue;
+              const p = socialPostPlanningSchema.safeParse(row.planning).data;
+              if (!p) continue;
+              if (p.videoOf) {
+                ownedCopyDestKeys.add(
+                  `${p.videoOf}|${row.provider.toLowerCase()}`,
+                );
+              } else {
+                ownedMainDestKeys.add(
+                  cmoPostDestinationKey(p.id, row.provider, p.format),
+                );
+              }
+            }
+          }
         }
-        const activeEntryIds = new Set(
-          candidate.plan.calendar
-            .filter((entry) => entry.status !== "skipped")
-            .map((entry) => entry.id),
-        );
-        if (activeEntryIds.size > 0) {
+        if (activeMainDestKeys.size > 0 || activeCopyDestKeys.size > 0) {
           const retryRows = await tx.socialPost.findMany({
             where: {
               projectId: candidate.projectId,
@@ -733,13 +818,10 @@ export async function commitCmoChangeApply(input: {
               status: "SCHEDULED",
               leaseToken: null,
             },
-            select: { id: true, planning: true },
+            select: { id: true, provider: true, planning: true },
           });
           const retryIdsToTransfer = retryRows
-            .filter((row) => {
-              const p = socialPostPlanningSchema.safeParse(row.planning).data;
-              return Boolean(p && activeEntryIds.has(p.videoOf ?? p.id));
-            })
+            .filter(matchesActiveCandidateDestination)
             .map((row) => row.id);
           if (retryIdsToTransfer.length > 0) {
             await tx.socialPost.updateMany({
