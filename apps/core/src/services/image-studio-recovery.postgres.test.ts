@@ -209,12 +209,11 @@ describe.skipIf(!enabled)(
       "keeps only the %s when it finishes first",
       async (winner) => {
         const cents = convertCreditsToCents(15);
-        await prisma.creditBucket.create({
-          data: {
-            user: { connect: { id: userId } },
-            amount: cents,
-            sourceTransaction: { create: { userId, amount: cents } },
-          },
+        const grant = await scope.networkDb.transaction.create({
+          data: { userId, amount: cents },
+        });
+        await scope.networkDb.creditBucket.create({
+          data: { userId, amount: cents, sourceTransactionId: grant.id },
         });
         const first = await makeJob({
           status: "SUCCEEDED",
@@ -296,7 +295,7 @@ describe.skipIf(!enabled)(
         }
         const row = await prisma.projectImageJob.findUniqueOrThrow({
           where: { id: render.id },
-          include: { asset: true, transaction: true },
+          include: { asset: true },
         });
         const parent = await prisma.projectImageAsset.findUniqueOrThrow({
           where: { id: layout.id },
@@ -305,7 +304,7 @@ describe.skipIf(!enabled)(
           expect(row).toMatchObject({
             status: "FAILED",
             asset: null,
-            transaction: null,
+            transactionId: null,
           });
           expect(parent.hiddenAt).toBeNull();
           expect(ensureStudioAssetDriveFileMock).toHaveBeenCalledOnce();
@@ -313,8 +312,12 @@ describe.skipIf(!enabled)(
           expect(row).toMatchObject({
             status: "SUCCEEDED",
             asset: { parentId: layout.id },
-            transaction: { amount: -cents },
+            transactionId: expect.any(String),
           });
+          const debit = await scope.networkDb.transaction.findUniqueOrThrow({
+            where: { id: row.transactionId! },
+          });
+          expect(debit.amount).toBe(-cents);
           expect(parent.hiddenAt).not.toBeNull();
           expect(ensureStudioAssetDriveFileMock).not.toHaveBeenCalled();
         }
