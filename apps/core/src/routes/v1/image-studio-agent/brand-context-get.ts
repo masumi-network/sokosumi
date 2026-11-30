@@ -6,7 +6,10 @@ import { ok } from "@/helpers/response";
 import prisma from "@/lib/db/prisma";
 import { readDesignMdContent } from "@/lib/design-md-blob";
 import type { AgentGrantContext } from "@/routes/image-studio-agent/authorize";
-import { studioBrandAssetsSchema } from "@/schemas/studio-brand-kit.schema";
+import {
+  studioBrandAssetsSchema,
+  studioBrandLookSchema,
+} from "@/schemas/studio-brand-kit.schema";
 import { parseBrandBrain } from "@/services/brand-brain.service";
 import {
   newestMarketingStrategy,
@@ -45,7 +48,7 @@ const route = createRoute({
             })
             .optional(),
           assets: studioBrandAssetsSchema.optional(),
-          colors: list.optional(),
+          colors: studioBrandLookSchema.shape.colors.optional(),
           fonts: list.optional(),
         })
         .openapi("StudioAgentBrandContext"),
@@ -77,6 +80,7 @@ export default function mount(
           studioBrandAssets: true,
           brandBrain: { select: { body: true } },
           designMdUrl: true,
+          studioBrandLook: true,
         },
       }),
       newestMarketingStrategy(projectId),
@@ -86,10 +90,15 @@ export default function mount(
     const assets = studioBrandAssetsSchema.parse(
       project.studioBrandAssets ?? [],
     );
-    if (!brain && !plan) return ok(c, assets.length ? { assets } : {});
+    const kit = studioBrandLookSchema.safeParse(project.studioBrandLook).data;
 
-    const design = await readDesignMdContent(project.designMdUrl);
-    const look = designMdBrandLook(design ?? "");
+    const look =
+      kit ??
+      designMdBrandLook(
+        (project.designMdUrl &&
+          (await readDesignMdContent(project.designMdUrl))) ??
+          "",
+      );
     return ok(c, {
       assets: assets.length ? assets : undefined,
       brand: brain
@@ -110,7 +119,7 @@ export default function mount(
             themes: firstFew(plan.pillars.map((pillar) => pillar.name)),
           }
         : undefined,
-      colors: look.colors.length ? firstFew(look.colors) : undefined,
+      colors: look.colors.length ? look.colors : undefined,
       fonts: look.fonts.length ? firstFew(look.fonts) : undefined,
     });
   });

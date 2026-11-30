@@ -1,7 +1,18 @@
 import { createHash } from "node:crypto";
-
 import { FileSourceKind, Prisma } from "@sokosumi/database";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { convertCreditsToCents } from "@sokosumi/utils";
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  type MockInstance,
+  vi,
+} from "vitest";
+import prisma from "@/lib/db/prisma";
+import * as blobStore from "@/lib/image-studio/blob-store";
+import { publishStudioAssetToFiles } from "@/services/image-studio-drive.service";
 
 const {
   jobCountMock,
@@ -180,6 +191,7 @@ import type {
 import { imageModel } from "@/lib/image-studio/catalog";
 import { STUDIO_PROMPT_ASSEMBLY_VERSION } from "@/lib/image-studio/studio-brand";
 import {
+  createDrawnSvgJob,
   createImageJob,
   failImageJob,
   readProviderSize,
@@ -665,6 +677,129 @@ describe("image studio job submission", () => {
     });
   });
 
+  describe("agent drawings", () => {
+    const scope = { network: "mainnet" } as MainnetScope;
+    const input = {
+      ...BASE_INPUT,
+      scope,
+      svg: '<svg width="4" height="3"><rect width="4" height="3" fill="blue"/></svg>',
+      aspectRatio: "4:3",
+      placementId: "slide",
+      experimentArm: "router:sonnet-5" as const,
+    };
+    let studioPutSpy: MockInstance<typeof blobStore.studioPut>;
+    beforeEach(() => {
+      studioPutSpy = vi
+        .spyOn(blobStore, "studioPut")
+        .mockImplementation(async (pathname) => ({ pathname }));
+    });
+    afterEach(() => {
+      studioPutSpy.mockRestore();
+    });
+    it("limits the private SVG source by its UTF-8 byte length before reserving a job", async () => {
+      const svg = `<svg><text>${"界".repeat(45_000)}</text></svg>`;
+      await expect(createDrawnSvgJob({ ...input, svg })).rejects.toThrow(
+        "128 KiB",
+      );
+      expect(jobCreateMock).not.toHaveBeenCalled();
+      expect(studioPutSpy).not.toHaveBeenCalled();
+    });
+    it("refuses unsafe markup before reservation or debit", async () => {
+      await expect(
+        createDrawnSvgJob({ ...input, svg: "<svg onload='bad()'></svg>" }),
+      ).rejects.toThrow("An SVG may not contain event handlers");
+      expect(jobCreateMock).not.toHaveBeenCalled();
+      expect(createTaskEventTransactionMock).not.toHaveBeenCalled();
+    });
+    it("delivers one PNG, debits its quote and replays the finished row", async () => {
+      jobCreateMock.mockImplementation(({ data }) => jobRow(data));
+      const done = jobRow({ status: "SUCCEEDED", model: "studio-draw-svg" });
+      jobFindUniqueOrThrowMock.mockResolvedValue(done);
+      expect(await createDrawnSvgJob(input)).toEqual(done);
+      expect(jobCreateMock).toHaveBeenCalledWith({
+        data: expect.objectContaining({
+          chargedCents: convertCreditsToCents(1),
+          model: "studio-draw-svg",
+          status: "RUNNING",
+          settings: {
+            ...BASE_INPUT.settings,
+            aspectRatio: "4:3",
+            placementId: "slide",
+            route: "svg_diagram",
+            experimentArm: input.experimentArm,
+          },
+          promptSnapshot: {
+            create: expect.objectContaining({
+              finalPrompt: input.prompt,
+              route: "svg_diagram",
+              experimentArm: input.experimentArm,
+            }),
+          },
+        }),
+      });
+      expect(studioPutSpy).toHaveBeenNthCalledWith(
+        1,
+        "projects/project-1/image-studio/job-1-source.svg",
+        Buffer.from(input.svg),
+        expect.objectContaining({
+          access: "private",
+          contentType: "image/svg+xml",
+        }),
+      );
+      const png = studioPutSpy.mock.calls[1]![1] as Buffer;
+      expect(png.subarray(0, 8).toString("hex")).toBe("89504e470d0a1a0a");
+      expect(prisma.projectImageAsset.create).toHaveBeenCalledWith({
+        data: expect.objectContaining({
+          width: 4,
+          height: 3,
+          contentType: "image/png",
+          blobPathname: studioPutSpy.mock.calls[1]![0],
+        }),
+      });
+      expect(publishStudioAssetToFiles).toHaveBeenCalledWith(
+        expect.objectContaining({ contentType: "image/png", bytes: png }),
+      );
+      jobFindUniqueMock.mockResolvedValue(done);
+      expect(await createDrawnSvgJob(input)).toEqual(done);
+      expect(studioPutSpy).toHaveBeenCalledTimes(2);
+      expect(jobCreateMock).toHaveBeenCalledTimes(1);
+      expect(createTaskEventTransactionMock).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({
+          cents: convertCreditsToCents(1),
+          scope,
+        }),
+      );
+      expect(submitToQueueMock).not.toHaveBeenCalled();
+    });
+    it.each(["render", "storage"])(
+      "fails a %s error without charging",
+      async (kind) => {
+        if (kind === "storage")
+          studioPutSpy.mockRejectedValueOnce(new Error("Unavailable"));
+        jobFindUniqueOrThrowMock.mockResolvedValue(
+          jobRow({ status: "FAILED" }),
+        );
+        expect(
+          (
+            await createDrawnSvgJob({
+              ...input,
+              svg: kind === "render" ? "<svg >" : input.svg,
+            })
+          ).status,
+        ).toBe("FAILED");
+        expect(jobUpdateManyMock).toHaveBeenCalledWith(
+          expect.objectContaining({
+            data: expect.objectContaining({
+              status: "FAILED",
+              failureReason: "invalid_vector_image",
+            }),
+          }),
+        );
+        expect(createTaskEventTransactionMock).not.toHaveBeenCalled();
+        expect(submitToQueueMock).not.toHaveBeenCalled();
+      },
+    );
+  });
   it("persists the chosen model before submitting the model-specific payload", async () => {
     const stored = jobRow({
       model: "fal-ai/flux-2-pro",
@@ -1811,13 +1946,56 @@ describe("stalled submission sweep", () => {
       new Date("2026-09-25T12:00:00.000Z"),
     );
 
-    expect(swept).toBe(2);
+    expect(swept).toBe(4);
+    expect(jobUpdateManyMock).toHaveBeenNthCalledWith(
+      2,
+      expect.objectContaining({
+        where: {
+          model: "studio-draw-svg",
+          status: "RUNNING",
+          createdAt: { lt: new Date("2026-09-25T11:57:00.000Z") },
+        },
+        data: expect.objectContaining({
+          status: "FAILED",
+          failureReason: "invalid_vector_image",
+        }),
+      }),
+    );
     const call = jobUpdateManyMock.mock.calls[0]![0];
     expect(call.where.status).toBe("SUBMITTING");
     expect(call.data.status).toBe("SUBMISSION_UNCERTAIN");
     // A crash between the lease and the provider's answer must never become a
     // resubmittable row: that is the duplicate charge.
     expect(call.data.status).not.toBe("PENDING");
+  });
+
+  it("scopes both submitting and drawing sweeps to the requested Project", async () => {
+    const now = new Date("2026-09-25T12:00:00.000Z");
+    const swept = await sweepStalledSubmissions(now, {
+      projectId: "project-1",
+    });
+
+    expect(swept).toBe(4);
+    expect(jobUpdateManyMock).toHaveBeenNthCalledWith(
+      1,
+      expect.objectContaining({
+        where: expect.objectContaining({
+          projectId: "project-1",
+          status: "SUBMITTING",
+        }),
+      }),
+    );
+    expect(jobUpdateManyMock).toHaveBeenNthCalledWith(
+      2,
+      expect.objectContaining({
+        where: {
+          projectId: "project-1",
+          model: "studio-draw-svg",
+          status: "RUNNING",
+          createdAt: { lt: new Date("2026-09-25T11:57:00.000Z") },
+        },
+      }),
+    );
   });
 });
 
@@ -1853,8 +2031,18 @@ export function _settlementTakesOnlyMainnet(
   const mainnet: MainnetScope = create("mainnet");
   const preprod = create("preprod");
   const cancel = { jobId: "j", projectId: "p", workspaceId: "w", userId: "u" };
+  const draw = {
+    projectId: "p",
+    workspaceId: "w",
+    userId: "u",
+    prompt: "Square",
+    idempotencyKey: "k",
+    svg: "<svg/>",
+    aspectRatio: "1:1",
+  };
   const stale = { olderThanMs: 1, limit: 1 };
 
+  void createDrawnSvgJob({ scope: mainnet, ...draw });
   void settleWithMedia(mainnet, "j", "u");
   void failImageJob(mainnet, "j", "unknown");
   void reconcileJob(mainnet, "j");
@@ -1863,6 +2051,8 @@ export function _settlementTakesOnlyMainnet(
   void reconcileStaleJobs({ scope: mainnet, ...stale });
   void requestCancel({ scope: mainnet, ...cancel });
 
+  // @ts-expect-error a request's scope may name Preprod
+  void createDrawnSvgJob({ scope: requestScope, ...draw });
   // @ts-expect-error a request's scope may name Preprod
   void settleWithMedia(requestScope, "j", "u");
   // @ts-expect-error a request's scope may name Preprod
@@ -1878,6 +2068,8 @@ export function _settlementTakesOnlyMainnet(
   // @ts-expect-error a request's scope may name Preprod
   void requestCancel({ scope: requestScope, ...cancel });
 
+  // @ts-expect-error a Preprod scope
+  void createDrawnSvgJob({ scope: preprod, ...draw });
   // @ts-expect-error a Preprod scope
   void settleWithMedia(preprod, "j", "u");
   // @ts-expect-error a Preprod scope
