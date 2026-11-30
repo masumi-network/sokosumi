@@ -280,6 +280,112 @@ interface RenamedJobRelations {
 const TRANSACTION_DATES = { createdAt: true, updatedAt: true } as const;
 
 /**
+ * The relations a renamed Job reaches by a foreign key of its own row, each a
+ * subquery on the row named `updated`, with the column that keys it.
+ */
+function foreignKeyRelations(scope: NetworkScope) {
+  return {
+    agent: {
+      key: "agentId",
+      sql: PrismaRaw.sql`(
+      SELECT to_jsonb(agent_row) FROM ${scope.networkTable("Agent")} AS agent_row
+      WHERE agent_row."id" = updated."agentId"
+      )`,
+    },
+    transaction: {
+      key: "transactionId",
+      sql: PrismaRaw.sql`(
+      SELECT to_jsonb(charge_row) || jsonb_build_object('amount', charge_row."amount"::text)
+      FROM ${scope.networkTable("Transaction")} AS charge_row
+      WHERE charge_row."id" = updated."transactionId"
+      )`,
+    },
+    refundedTransaction: {
+      key: "refundedTransactionId",
+      sql: PrismaRaw.sql`(
+      SELECT to_jsonb(refund_row) || jsonb_build_object('amount', refund_row."amount"::text)
+      FROM ${scope.networkTable("Transaction")} AS refund_row
+      WHERE refund_row."id" = updated."refundedTransactionId"
+      )`,
+    },
+    workspace: {
+      key: "workspaceId",
+      sql: PrismaRaw.sql`(
+      SELECT to_jsonb(workspace_row) || jsonb_build_object('organization', (
+        SELECT jsonb_build_object('id', org."id", 'name', org."name", 'slug', org."slug")
+        FROM ${sharedTable("organization")} AS org
+        WHERE org."id" = workspace_row."organizationId"
+      ))
+      FROM ${sharedTable("workspace")} AS workspace_row
+      WHERE workspace_row."id" = updated."workspaceId"
+      )`,
+    },
+    organization: {
+      key: "organizationId",
+      sql: PrismaRaw.sql`(
+      SELECT to_jsonb(org_row) FROM ${sharedTable("organization")} AS org_row
+      WHERE org_row."id" = updated."organizationId"
+      )`,
+    },
+    owner: {
+      key: "ownerId",
+      sql: PrismaRaw.sql`(
+      SELECT to_jsonb(owner_row) FROM ${sharedTable("user")} AS owner_row
+      WHERE owner_row."id" = updated."ownerId"
+      )`,
+    },
+    creatorUser: {
+      key: "creatorUserId",
+      sql: PrismaRaw.sql`(
+      SELECT jsonb_build_object('id', creator."id", 'name', creator."name", 'image', creator."image")
+      FROM ${sharedTable("user")} AS creator
+      WHERE creator."id" = updated."creatorUserId"
+      )`,
+    },
+    creatorCoworker: {
+      key: "creatorCoworkerId",
+      sql: PrismaRaw.sql`(
+      SELECT jsonb_build_object(
+        'id', coworker."id", 'name', coworker."name", 'image', coworker."image",
+        'slug', coworker."slug", 'vendorId', coworker."vendorId"
+      )
+      FROM ${sharedTable("coworker")} AS coworker
+      WHERE coworker."id" = updated."creatorCoworkerId"
+      )`,
+    },
+    creatorSokoBot: {
+      key: "creatorSokoBotId",
+      sql: PrismaRaw.sql`(
+      SELECT jsonb_build_object(
+        'id', bot."id", 'name', bot."name", 'avatarSeed', bot."avatarSeed",
+        'avatarImageUrl', bot."avatarImageUrl", 'versionId', bot."versionId",
+        'userId', bot."userId",
+        'user', (
+          SELECT jsonb_build_object('id', bot_user."id", 'name', bot_user."name", 'image', bot_user."image")
+          FROM ${sharedTable("user")} AS bot_user
+          WHERE bot_user."id" = bot."userId"
+        )
+      )
+      FROM ${sharedTable("soko_bot")} AS bot
+      WHERE bot."id" = updated."creatorSokoBotId"
+      )`,
+    },
+  } satisfies Partial<
+    Record<keyof RenamedJobRelations, { key: keyof Job; sql: PrismaRaw.Sql }>
+  >;
+}
+
+/** `jsonb_build_object` of the named subqueries. */
+function relationsObject(relations: [string, PrismaRaw.Sql][]) {
+  return PrismaRaw.sql`jsonb_build_object(${PrismaRaw.join(
+    relations.map(
+      ([field, sql]) => PrismaRaw.sql`${PrismaRaw.raw(`'${field}'`)}, ${sql}`,
+    ),
+    ", ",
+  )})`;
+}
+
+/**
  * Renames a Job on the split layout and reads its full details in the same
  * single statement, as `prisma.job.update({ include: jobInclude })` returns
  * them on today's layout. One statement: it waits for the Job's row as long as
@@ -289,18 +395,47 @@ const TRANSACTION_DATES = { createdAt: true, updatedAt: true } as const;
  * updated row's own foreign keys. A Job gone by the time the row is free
  * throws Prisma's P2025, as the update does.
  *
- * shortcut: a relation row created by the transaction the rename waited for
- * is not in that snapshot: renaming a Job while a move into a Workspace the
- * move itself creates holds it answers 500 after committing (origin/main
- * answers 200). Cutover gate of slice 25-3b: decide before the split layout
- * ships.
+ * A row the transaction the rename waited for created (a move into a
+ * Workspace the move creates) is not in that snapshot. So a relation missing
+ * although the updated row's foreign key is set is read once more by that key,
+ * in one further statement, after the rename committed: the key held when the
+ * writer committed, so the row exists. The update and every other relation
+ * still come from the first statement; a relation missing again answers 500.
  */
+/**
+ * Reads `missing` once more for the row `job` names, in one statement, and
+ * returns `detail` with what it found.
+ */
+async function readMissingRelations(
+  scope: NetworkScope,
+  job: Job,
+  missing: [string, { key: keyof Job; sql: PrismaRaw.Sql }][],
+  detail: RenamedJobRelations,
+): Promise<RenamedJobRelations> {
+  const keys = Object.fromEntries(
+    missing.map(([, { key }]) => [key, job[key]]),
+  );
+  const [reread] = await scope.networkDb.$queryRaw<
+    { detail: Partial<RenamedJobRelations> }[]
+  >`
+    WITH updated AS (
+      SELECT * FROM jsonb_populate_record(
+        NULL::${scope.networkTable("Job")}, ${JSON.stringify(keys)}::jsonb
+      )
+    )
+    SELECT ${relationsObject(missing.map(([field, { sql }]) => [field, sql]))} AS "detail"
+    FROM updated
+  `;
+  return { ...detail, ...reread?.detail };
+}
+
 export async function renameJobReturningDetailsOnSplit(
   scope: NetworkScope,
   id: string,
   name: string | null,
 ) {
   const updatedAt = new Date();
+  const relations = foreignKeyRelations(scope);
   const [row] = await scope.networkDb.$queryRaw<
     (Job & { detail: RenamedJobRelations })[]
   >`
@@ -311,25 +446,11 @@ export async function renameJobReturningDetailsOnSplit(
       RETURNING *
     )
     SELECT updated.*, jsonb_build_object(
-      'agent', (
-        SELECT to_jsonb(agent_row) FROM ${scope.networkTable("Agent")} AS agent_row
-        WHERE agent_row."id" = updated."agentId"
-      ),
       'metadataOverride', (
         SELECT to_jsonb(override_row)
         FROM ${scope.networkTable("AgentMetadataOverride")} AS override_row
         WHERE override_row."agentId" = updated."agentId"
         LIMIT 1
-      ),
-      'transaction', (
-        SELECT to_jsonb(charge_row) || jsonb_build_object('amount', charge_row."amount"::text)
-        FROM ${scope.networkTable("Transaction")} AS charge_row
-        WHERE charge_row."id" = updated."transactionId"
-      ),
-      'refundedTransaction', (
-        SELECT to_jsonb(refund_row) || jsonb_build_object('amount', refund_row."amount"::text)
-        FROM ${scope.networkTable("Transaction")} AS refund_row
-        WHERE refund_row."id" = updated."refundedTransactionId"
       ),
       'purchase', (
         SELECT to_jsonb(purchase_row) FROM ${scope.networkTable("jobPurchase")} AS purchase_row
@@ -359,55 +480,13 @@ export async function renameJobReturningDetailsOnSplit(
         FROM ${scope.networkTable("jobEvent")} AS event_row
         WHERE event_row."jobId" = updated."id"
       ), '[]'::jsonb),
-      'workspace', (
-        SELECT to_jsonb(workspace_row) || jsonb_build_object('organization', (
-          SELECT jsonb_build_object('id', org."id", 'name', org."name", 'slug', org."slug")
-          FROM ${sharedTable("organization")} AS org
-          WHERE org."id" = workspace_row."organizationId"
-        ))
-        FROM ${sharedTable("workspace")} AS workspace_row
-        WHERE workspace_row."id" = updated."workspaceId"
-      ),
-      'organization', (
-        SELECT to_jsonb(org_row) FROM ${sharedTable("organization")} AS org_row
-        WHERE org_row."id" = updated."organizationId"
-      ),
-      'owner', (
-        SELECT to_jsonb(owner_row) FROM ${sharedTable("user")} AS owner_row
-        WHERE owner_row."id" = updated."ownerId"
-      ),
-      'creatorUser', (
-        SELECT jsonb_build_object('id', creator."id", 'name', creator."name", 'image', creator."image")
-        FROM ${sharedTable("user")} AS creator
-        WHERE creator."id" = updated."creatorUserId"
-      ),
-      'creatorCoworker', (
-        SELECT jsonb_build_object(
-          'id', coworker."id", 'name', coworker."name", 'image', coworker."image",
-          'slug', coworker."slug", 'vendorId', coworker."vendorId"
-        )
-        FROM ${sharedTable("coworker")} AS coworker
-        WHERE coworker."id" = updated."creatorCoworkerId"
-      ),
-      'creatorSokoBot', (
-        SELECT jsonb_build_object(
-          'id', bot."id", 'name', bot."name", 'avatarSeed', bot."avatarSeed",
-          'avatarImageUrl', bot."avatarImageUrl", 'versionId', bot."versionId",
-          'userId', bot."userId",
-          'user', (
-            SELECT jsonb_build_object('id', bot_user."id", 'name', bot_user."name", 'image', bot_user."image")
-            FROM ${sharedTable("user")} AS bot_user
-            WHERE bot_user."id" = bot."userId"
-          )
-        )
-        FROM ${sharedTable("soko_bot")} AS bot
-        WHERE bot."id" = updated."creatorSokoBotId"
-      ),
       'share', (
         SELECT to_jsonb(share_row) FROM ${sharedTable("jobShare")} AS share_row
         WHERE share_row."jobId" = updated."id" AND ${scope.network}::text = 'mainnet'
       )
-    ) AS "detail"
+    ) || ${relationsObject(
+      Object.entries(relations).map(([field, { sql }]) => [field, sql]),
+    )} AS "detail"
     FROM updated
   `;
   if (!row) {
@@ -421,7 +500,16 @@ export async function renameJobReturningDetailsOnSplit(
     );
   }
 
-  const { detail, ...job } = row;
+  const { detail: firstRead, ...job } = row;
+  const missing = Object.entries(relations).filter(
+    ([field, { key }]) =>
+      firstRead[field as keyof RenamedJobRelations] === null &&
+      job[key] !== null,
+  );
+  const detail =
+    missing.length === 0
+      ? firstRead
+      : await readMissingRelations(scope, job, missing, firstRead);
   if (detail.agent === null) {
     throw internalServerError(`Job ${job.id} has no agent`);
   }

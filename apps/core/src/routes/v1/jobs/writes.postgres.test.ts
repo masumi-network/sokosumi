@@ -32,6 +32,7 @@
  *   task archive) in both orders through explicit gates.
  */
 import "@hono/zod-openapi";
+import { AsyncLocalStorage } from "node:async_hooks";
 import { createHash } from "node:crypto";
 import { readFileSync, writeFileSync } from "node:fs";
 import type { Prisma } from "@sokosumi/database";
@@ -90,6 +91,8 @@ const queryGate = vi.hoisted(() => ({
     callbacks?: boolean;
   },
 }));
+/** Statements of the split rename's second read (`readMissingRelations`). */
+const secondReads = vi.hoisted(() => ({ count: 0 }));
 const coreErrors = vi.hoisted(() => [] as unknown[]);
 const routeErrors = vi.hoisted(() => [] as { error: unknown; label: string }[]);
 
@@ -104,6 +107,15 @@ vi.mock("@vercel/functions", async (load) => {
       pool.on("connect", (client: PoolClient) => {
         const inner = client.query.bind(client) as (...a: unknown[]) => unknown;
         (client as { query: unknown }).query = (...args: unknown[]) => {
+          const sentText = args[0] as string | { text?: string } | undefined;
+          if (
+            (typeof sentText === "string"
+              ? sentText
+              : sentText?.text
+            )?.includes("jsonb_populate_record(")
+          ) {
+            secondReads.count += 1;
+          }
           const gate = queryGate.active;
           const callback = args.at(-1);
           if (!gate || (typeof callback === "function" && !gate.callbacks)) {
@@ -4326,7 +4338,10 @@ describe.runIf(enabled && onSplitLayout)(
 /**
  * `PATCH /v1/jobs/:id` against the writers it waits for (slice 25-3b), on
  * each Network of the layout: ticket 26's account deletion, a second rename, a
- * Job move and a Job deleted while the rename waits, in both commit orders.
+ * Job move and a Job deleted while the rename waits, in both commit orders,
+ * and a move into a Workspace the move creates (then, in one schedule, the
+ * Job moved back and that Workspace deleted before the split rename's second
+ * read).
  * The other writer either holds the Job first (the rename is seen waiting on
  * it in `pg_stat_activity`) or runs once the rename is committed and before
  * its response is delivered. The 6.25-second holds are opt-in: the account
@@ -4373,7 +4388,17 @@ const RENAME_SCHEDULES = [
   "renameFirstThenMove",
   "jobDeletedWhileWaiting",
   "moveIntoNewWorkspaceFirst",
+  "moveIntoNewWorkspaceFirstThenWorkspaceDeleted",
 ] as const;
+
+/**
+ * Timers the rename arms while `compressedTimers` runs it fire this many times
+ * sooner, so a 120 ms hold outlasts a 5-second one: Prisma's interactive
+ * transaction deadline (`timeout`, 5000 ms) is a `setTimeout`, and its
+ * implicit transaction arms none. The 6.25-second holds run on real timers.
+ */
+const TIMER_COMPRESSION = 100;
+const compressedTimers = new AsyncLocalStorage<number>();
 
 function renameJobTable(network: RenameTarget["network"]): string {
   const names = testSchemaNames();
@@ -4617,11 +4642,26 @@ describe.runIf(enabled)(
 
     let world: World;
 
+    const realSetTimeout = globalThis.setTimeout;
+
     beforeAll(async () => {
+      globalThis.setTimeout = ((
+        handler: () => void,
+        ms?: number,
+        ...rest: unknown[]
+      ) =>
+        realSetTimeout(
+          handler,
+          ms !== undefined && ms >= 1000
+            ? ms / (compressedTimers.getStore() ?? 1)
+            : ms,
+          ...rest,
+        )) as unknown as typeof setTimeout;
       world = await buildWorld({ preprodOn: onSplitLayout });
     }, 60_000);
 
     afterAll(async () => {
+      globalThis.setTimeout = realSetTimeout;
       if (renameRacePath) {
         writeFileSync(
           renameRacePath,
@@ -4819,10 +4859,12 @@ async function runRenameSchedule(
   const newName = `Renamed during ${schedule}`;
   const hold = () => new Promise((resolve) => setTimeout(resolve, holdMs));
   const rename = () =>
-    inFlow("renamer", () =>
-      sendJobRequest(world, target, "PATCH", `/v1/jobs/${jobId}`, {
-        name: newName,
-      }),
+    compressedTimers.run(holdMs < 1000 ? TIMER_COMPRESSION : 1, () =>
+      inFlow("renamer", () =>
+        sendJobRequest(world, target, "PATCH", `/v1/jobs/${jobId}`, {
+          name: newName,
+        }),
+      ),
     );
   const move = () =>
     inFlow("mover", () =>
@@ -4835,6 +4877,7 @@ async function runRenameSchedule(
       world.prepareTasksForUserDeletion(creatorId, world.shared),
     );
   routeErrors.length = 0;
+  const secondReadsBefore = secondReads.count;
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(WRITE_CLOCK);
   const record: {
@@ -4937,9 +4980,10 @@ async function runRenameSchedule(
         ));
         break;
       }
-      case "moveIntoNewWorkspaceFirst": {
+      case "moveIntoNewWorkspaceFirst":
+      case "moveIntoNewWorkspaceFirstThenWorkspaceDeleted": {
         // An Organization without a Workspace: the move creates it.
-        const organizationId = `jw-org-new-${target.network}-${holdMs}`;
+        const organizationId = `jw-org-new-${target.network}-${schedule}-${holdMs}`;
         await world.shared.organization.create({
           data: {
             id: organizationId,
@@ -4965,17 +5009,62 @@ async function runRenameSchedule(
         );
         await held.reached;
         const renamerCommit = holdCommit("renamer", 1);
+        // Then: the Job moves back and the new Workspace is deleted, before
+        // the split rename's second read, or once its COMMIT is sent today.
+        const moveBackAndDelete = async () => {
+          const { workspaceId } = (await storedJobRow(
+            observer,
+            table,
+            jobId,
+          )) as { workspaceId: string };
+          // Its own timers: the split gate runs it inside the rename's call.
+          record.moveBack = await compressedTimers.run(1, () =>
+            inFlow("moverBack", () =>
+              sendJobRequest(
+                world,
+                target,
+                "PUT",
+                `/v1/jobs/${jobId}/workspace`,
+                { organizationId: ORG_A_ID },
+              ),
+            ),
+          );
+          const deleted = await side.query(
+            `DELETE FROM "${testSchemaNames().DATABASE_SCHEMA_SHARED}"."workspace" WHERE "id" = $1`,
+            [workspaceId],
+          );
+          record.workspaceDeleted = deleted.rowCount;
+        };
+        let movedBack: Promise<void> | undefined;
+        const deleteAfterMove =
+          schedule === "moveIntoNewWorkspaceFirstThenWorkspaceDeleted";
+        if (deleteAfterMove && onSplitLayout) {
+          queryGate.active = {
+            when: "before",
+            callbacks: true,
+            match: (text) => text.includes("jsonb_populate_record("),
+            run: moveBackAndDelete,
+          };
+        }
         const renaming = rename();
         record.wait = await singleLockWaiter(observer, table);
         await hold();
         held.release();
         record.move = await moving;
+        if (deleteAfterMove && !onSplitLayout) {
+          // Today the rename holds the Job until its COMMIT: the move back
+          // waits for it, so the Workspace outlives the rename's reads.
+          await Promise.race([renamerCommit.reached, renaming]);
+          movedBack = moveBackAndDelete();
+          record.moveBackWait = await singleLockWaiter(observer, table);
+        }
         ({ renamed, ...record.settled } = await settleWaitingRename(
           renaming,
           renamerCommit,
           observer,
           record.wait.waiterPid,
         ));
+        await movedBack;
         break;
       }
       case "renameFirstThenMove": {
@@ -5045,27 +5134,41 @@ async function runRenameSchedule(
       );
     }
 
-    if (schedule === "moveIntoNewWorkspaceFirst") {
+    // The split rename reads a relation once more only when the first
+    // statement's snapshot misses it although the updated row's key is set.
+    record.secondReads = secondReads.count - secondReadsBefore;
+    expect(record.secondReads, "second reads").toBe(
+      onSplitLayout && schedule.startsWith("moveIntoNewWorkspaceFirst") ? 1 : 0,
+    );
+
+    if (schedule.startsWith("moveIntoNewWorkspaceFirst")) {
       expect(record.move?.status, record.move?.body).toBe(200);
       const workspaceId = JSON.parse(record.move?.body ?? "{}").data.workspace
         .id as string;
-      expect(stored).toMatchObject({ name: newName, workspaceId });
-      if (onSplitLayout) {
-        // shortcut: the split rename reads its relations in its statement's
-        // snapshot, which cannot hold a Workspace the transaction it waited
-        // for created; it answers 500 after committing (origin/main: 200).
-        // Cutover gate for slice 25-3b; decide before the split layout ships.
-        expect(renamed.status, renamed.body).toBe(500);
-        expect(JSON.parse(renamed.body).message).toBe(
-          `Job ${jobId} has no workspace`,
+      if (schedule === "moveIntoNewWorkspaceFirstThenWorkspaceDeleted") {
+        const { moveBack } = record as { moveBack?: { status: number } };
+        expect(moveBack?.status).toBe(200);
+        expect(record.workspaceDeleted, "new Workspace deleted").toBe(1);
+        expect(stored).toMatchObject({ name: newName, workspaceId: WS_ORG_A });
+        if (onSplitLayout) {
+          // The rename committed; its second read finds no Workspace.
+          expect(renamed.status, renamed.body).toBe(500);
+          expect(JSON.parse(renamed.body).message).toBe(
+            `Job ${jobId} has no workspace`,
+          );
+          return;
+        }
+        expect(record.moveBackWait, "move back waits for the rename").toEqual(
+          expect.objectContaining({ blockerState: "idle in transaction" }),
         );
       } else {
-        expect(renamed.status, renamed.body).toBe(200);
-        expect(JSON.parse(renamed.body).data).toMatchObject({
-          name: newName,
-          workspace: { id: workspaceId },
-        });
+        expect(stored).toMatchObject({ name: newName, workspaceId });
       }
+      expect(renamed.status, renamed.body).toBe(200);
+      expect(JSON.parse(renamed.body).data).toMatchObject({
+        name: newName,
+        workspace: { id: workspaceId, organization: { name: "Org New" } },
+      });
       return;
     }
 
