@@ -249,6 +249,7 @@ function mountTaskEventRoute(
       let cents: bigint | undefined;
       let transactionId: string | null = null;
       let approvedAuditCompletion = false;
+      let seoAnalysisTask = false;
       const recordAuditCost = await prepareAuditSettlement(
         tx,
         task,
@@ -256,6 +257,9 @@ function mountTaskEventRoute(
         isAgent && mode === "seo-settlement",
         () => {
           approvedAuditCompletion = true;
+        },
+        () => {
+          seoAnalysisTask = true;
         },
       );
       let eventStatus: TaskStatus | null = status ?? null;
@@ -270,10 +274,14 @@ function mountTaskEventRoute(
           billed: { userId: task.ownerId, organizationId: task.organizationId },
           db: tx,
         });
+        // SEO audits are Mainnet's: their billing reads Mainnet's ledger
+        // only. `prepareAuditSettlement`'s read above tells (a settlement
+        // without an analysis never gets here), so this reads nothing; never
+        // throws while routing is off.
         // shortcut: a Cardano payment is Mainnet's until its claim takes the
-        // Preprod fence (29-3c, second part). Reads nothing; never throws
-        // while routing is off.
-        if (masumiPayment) requireMainnetMasumiPayment(scope);
+        // Preprod fence (29-3c, second part).
+        if (masumiPayment || seoAnalysisTask)
+          requireMainnetMasumiPayment(scope);
         // Preprod's admission, before the charge's first write: the pause row
         // is locked FOR SHARE until this transaction commits, so an operator's
         // pause or raise waits for it or makes it retry; paused or unreadable
