@@ -9949,12 +9949,15 @@ it("dismisses a finding from its row, names each of its devices to Core, and kee
     finding("desktop", "desktop"),
   ];
   const dismiss = vi.fn(
-    async (request: { command: { body: { dismissed: boolean } } }) => {
+    async (request: {
+      command: { body: { dismissed: boolean; reason?: string } };
+    }) => {
       workspace.reviewDismissals = request.command.body.dismissed
         ? ["mobile", "desktop"].map((id) => ({
             kind: "finding" as const,
             observationId: audit.id,
             targetId: id,
+            reason: request.command.body.reason,
           }))
         : undefined;
       return { ok: true, value: null };
@@ -9995,6 +9998,21 @@ it("dismisses a finding from its row, names each of its devices to Core, and kee
   expect(within(fold).getByText("Dismissed (1)")).toBeVisible();
   expect(within(fold).getAllByText("Public page issue")).toHaveLength(1);
   await user.click(within(fold).getByText("Dismissed (1)"));
+  // The reason is optional and comes after the dismissal, from the same fold.
+  await user.click(within(fold).getByRole("button", { name: "Add a reason" }));
+  await user.type(
+    within(fold).getByRole("textbox", { name: "Reason for dismissing" }),
+    "Handled by the CMS template",
+  );
+  await user.click(within(fold).getByRole("button", { name: "Save" }));
+  expect(dismiss.mock.lastCall?.[0].command.body).toMatchObject({
+    targetId: "mobile",
+    dismissed: true,
+    reason: "Handled by the CMS template",
+  });
+  await waitFor(() =>
+    expect(within(fold).getByText(/Handled by the CMS template/)).toBeVisible(),
+  );
   await user.click(within(fold).getByRole("button", { name: "Restore" }));
   expect(dismiss.mock.lastCall?.[0].command.body).toMatchObject({
     targetId: "mobile",

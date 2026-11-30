@@ -708,6 +708,31 @@ it("dismisses a recommendation from its row, keeps one copy in the fold, and res
   expect(screen.queryByRole("button", { name: "Dismiss" })).toBeNull();
 });
 
+it("shows a dismissal reason in the fold and saves a later one with a repeat dismissal", async () => {
+  const user = userEvent.setup();
+  const setReviewDismissed = vi.fn().mockResolvedValue(true);
+  const withReason = {
+    ...model.data,
+    reviewDismissals: [{ ...speedRow.review!, reason: "Fixed in the CDN" }],
+  };
+  render(
+    withEvidence([], [speedRow], { setReviewDismissed, data: withReason }),
+  );
+  await user.click(screen.getByText("Dismissed (1)"));
+  expect(screen.getByText(/Fixed in the CDN/)).toBeVisible();
+  await user.click(screen.getByRole("button", { name: "Edit" }));
+  const field = screen.getByRole("textbox", { name: "Reason for dismissing" });
+  await user.clear(field);
+  await user.type(field, "Owner accepted it");
+  await user.click(screen.getByRole("button", { name: "Save" }));
+  expect(setReviewDismissed).toHaveBeenCalledWith(
+    speedRow.review,
+    true,
+    "Reason saved",
+    "Owner accepted it",
+  );
+});
+
 it("shows the plan's own rating of an action's step, and none where the plan rated none", () => {
   // The plan of the check the action belongs to rates the step that names it.
   const report = { ...seoTestObservation(model.data), id: high.observationId };

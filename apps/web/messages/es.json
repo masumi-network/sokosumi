@@ -14088,7 +14088,15 @@
           "restored": "Acción restaurada",
           "note": "Descartada solo oculta la acción de las listas. No está verificada: las comprobaciones conservan lo que encontraron y una comprobación posterior puede proponerla de nuevo.",
           "reviewSaved": "Descartada. Queda bajo «Descartadas», y las comprobaciones conservan lo que encontraron.",
-          "reviewRestored": "Restaurada"
+          "reviewRestored": "Restaurada",
+          "reasonSaved": "Motivo guardado",
+          "reasonPrefix": "Motivo:",
+          "reasonAdd": "Añadir un motivo",
+          "reasonEdit": "Editar",
+          "reasonLabel": "Motivo del descarte",
+          "reasonPlaceholder": "¿Por qué no aplica? Visible para todos los que tienen acceso a esta auditoría.",
+          "reasonSave": "Guardar",
+          "reasonCancel": "Cancelar"
         },
         "topicPhrase": "The public headlines contain the same phrase.",
         "topicSection": "The publisher assigned these articles to the same section.",
@@ -15095,6 +15103,19 @@
           "label": "Corregir primero",
           "new": "La comprobación anterior no detectó problemas con esta regla.",
           "stillOpen": "Esta prueba falló en ambas comprobaciones."
+        },
+        "previousPlan": {
+          "label": "Prioridad del último audit",
+          "status": {
+            "cleared": "El problema ya no aparece en esta comprobación. Deja de repetir esa corrección y sigue adelante.",
+            "still_open": "El problema sigue presente. Revisa la página publicada antes de probar otra corrección.",
+            "partial": "Parte está corregida, el resto sigue presente. Continúa con las correcciones pendientes.",
+            "ranks_up": "Las posiciones subieron. Sigue midiendo antes de ampliarlo.",
+            "ranks_down": "Las posiciones bajaron. Revisa el enfoque.",
+            "ranks_mixed": "Las posiciones se movieron en ambas direcciones. Revisa los resultados por dispositivo y consulta.",
+            "ranks_stable": "Las posiciones se mantuvieron estables. Compáralas de nuevo tras la próxima comprobación.",
+            "unmeasured": "Esta comprobación no lo midió."
+          }
         },
         "baseline": "Estas cifras sirven de referencia para la próxima comparación."
       },

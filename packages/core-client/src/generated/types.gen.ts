@@ -12920,7 +12920,7 @@ export type ProjectSeoWorkspace = {
     competitors: Array<ProjectSeoCompetitor>;
     findings: Array<ProjectSeoFinding>;
     actions: Array<ProjectSeoAction>;
-    reviewDismissals?: Array<ProjectSeoReviewTarget>;
+    reviewDismissals?: Array<ProjectSeoReviewDismissal>;
     metricsStatus: 'not_connected' | 'available' | 'partial' | 'unavailable';
     metrics: Array<ProjectSeoMetric>;
     searchQueries: ProjectSeoSearchQueries | null;
@@ -13307,6 +13307,7 @@ export type ProjectSeoObservation = {
         peaks?: Array<string>;
     }>;
     auditPlan?: SeoAuditPlan;
+    auditPlanAudience?: 'task';
     checklistBreakdown?: {
         passed: number | null;
         flagged: number | null;
@@ -13702,6 +13703,7 @@ export type ProjectSeoAction = {
         };
     };
     dismissed?: boolean;
+    dismissedReason?: string;
     taskId: string | null;
     status: 'recommended' | 'needs_review' | 'task_created' | 'unavailable' | 'implemented' | 'verified' | 'canceled' | 'failed';
     completedAt?: Date;
@@ -13722,6 +13724,13 @@ export type ProjectSeoBodyDraft = {
     devices: Array<'mobile' | 'desktop'>;
     before: string;
     after: string;
+};
+
+export type ProjectSeoReviewDismissal = ProjectSeoReviewTarget & {
+    /**
+     * Optional short note on why the owner dismissed this. Authorized viewers of the same audit see it when the dismissal is shared.
+     */
+    reason?: string;
 };
 
 export type ProjectSeoReviewTarget = {
@@ -14220,6 +14229,11 @@ export type ProjectSeoRunDiff = {
         compared: number;
         other: number;
     };
+    previousPlan?: {
+        action: string;
+        nextCheck: string;
+        status: 'cleared' | 'still_open' | 'partial' | 'unmeasured' | 'ranks_up' | 'ranks_down' | 'ranks_mixed' | 'ranks_stable';
+    };
     new: Array<{
         rowId: string;
         title: string;
@@ -14498,6 +14512,10 @@ export type SetProjectSeoActionDismissedRequest = {
     observationId: string;
     actionId: string;
     dismissed: boolean;
+    /**
+     * Optional short note on why the owner dismissed this. Authorized viewers of the same audit see it when the dismissal is shared.
+     */
+    reason?: string;
 };
 
 export type SetProjectSeoReviewDismissedRequest = {
@@ -14509,6 +14527,10 @@ export type SetProjectSeoReviewDismissedRequest = {
      */
     additionalFindingIds?: Array<string>;
     dismissed: boolean;
+    /**
+     * Optional short note on why the owner dismissed this. Authorized viewers of the same audit see it when the dismissal is shared.
+     */
+    reason?: string;
     view?: {
         scopeId?: string;
         pageId?: string;

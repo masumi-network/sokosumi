@@ -49720,7 +49720,7 @@ export const ProjectSeoWorkspaceSchema = {
         reviewDismissals: {
             type: 'array',
             items: {
-                $ref: '#/components/schemas/ProjectSeoReviewTarget'
+                $ref: '#/components/schemas/ProjectSeoReviewDismissal'
             }
         },
         metricsStatus: {
@@ -51887,6 +51887,12 @@ export const ProjectSeoObservationSchema = {
         },
         auditPlan: {
             $ref: '#/components/schemas/SeoAuditPlan'
+        },
+        auditPlanAudience: {
+            type: 'string',
+            enum: [
+                'task'
+            ]
         },
         checklistBreakdown: {
             type: 'object',
@@ -54284,6 +54290,9 @@ export const ProjectSeoActionSchema = {
         dismissed: {
             type: 'boolean'
         },
+        dismissedReason: {
+            type: 'string'
+        },
         taskId: {
             type: [
                 'string',
@@ -54433,6 +54442,26 @@ export const ProjectSeoBodyDraftSchema = {
                 'before',
                 'after'
             ],
+            additionalProperties: false
+        }
+    ]
+} as const;
+
+export const ProjectSeoReviewDismissalSchema = {
+    allOf: [
+        {
+            $ref: '#/components/schemas/ProjectSeoReviewTarget'
+        },
+        {
+            type: 'object',
+            properties: {
+                reason: {
+                    type: 'string',
+                    minLength: 1,
+                    maxLength: 280,
+                    description: 'Optional short note on why the owner dismissed this. Authorized viewers of the same audit see it when the dismissal is shared.'
+                }
+            },
             additionalProperties: false
         }
     ]
@@ -57232,6 +57261,39 @@ export const ProjectSeoRunDiffSchema = {
                 'other'
             ]
         },
+        previousPlan: {
+            type: 'object',
+            properties: {
+                action: {
+                    type: 'string',
+                    minLength: 1,
+                    maxLength: 200
+                },
+                nextCheck: {
+                    type: 'string',
+                    minLength: 1,
+                    maxLength: 400
+                },
+                status: {
+                    type: 'string',
+                    enum: [
+                        'cleared',
+                        'still_open',
+                        'partial',
+                        'unmeasured',
+                        'ranks_up',
+                        'ranks_down',
+                        'ranks_mixed',
+                        'ranks_stable'
+                    ]
+                }
+            },
+            required: [
+                'action',
+                'nextCheck',
+                'status'
+            ]
+        },
         new: {
             type: 'array',
             items: {
@@ -58719,6 +58781,12 @@ export const SetProjectSeoActionDismissedRequestSchema = {
         },
         dismissed: {
             type: 'boolean'
+        },
+        reason: {
+            type: 'string',
+            minLength: 1,
+            maxLength: 280,
+            description: 'Optional short note on why the owner dismissed this. Authorized viewers of the same audit see it when the dismissal is shared.'
         }
     },
     required: [
@@ -58766,6 +58834,12 @@ export const SetProjectSeoReviewDismissedRequestSchema = {
         },
         dismissed: {
             type: 'boolean'
+        },
+        reason: {
+            type: 'string',
+            minLength: 1,
+            maxLength: 280,
+            description: 'Optional short note on why the owner dismissed this. Authorized viewers of the same audit see it when the dismissal is shared.'
         },
         view: {
             type: 'object',

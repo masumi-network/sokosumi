@@ -14,6 +14,7 @@ import { useSeoWorklistFocus } from "@/hooks/effects/use-seo-worklist-focus";
 import { useSeoResultTranslations } from "@/i18n/use-seo-result-translations";
 import { cn } from "@/lib/utils";
 import { SeoActionDialog } from "./seo-agent-steps";
+import { SeoDismissalReason } from "./seo-dismissal-reason";
 import {
   SEO_ACTION_FILTER_LABEL,
   type SeoActionBucket,
@@ -25,6 +26,7 @@ import {
 import { type SeoPlanPriority } from "./seo-plan-message-model";
 import { SeoPropertyPageFacts } from "./seo-property-page-discovery";
 import { seoActionPlanPriority } from "./seo-report-plan-model";
+import { seoReviewDismissals } from "./seo-review-dismissals";
 import {
   SEO_ROW_ARROW_CLASS,
   SEO_ROW_BUTTON_CLASS,
@@ -385,6 +387,7 @@ function SeoWorklistRow({
   const titleId = useId();
   const factsId = useId();
   const labelsId = useId();
+  const reasonId = useId();
   return (
     <li className={aside ? "flex items-center" : undefined}>
       <button
@@ -392,7 +395,7 @@ function SeoWorklistRow({
         data-action-key={seoActionKey(action)}
         // The title names the row; the page and the finding, then the labels, describe it in the order on screen.
         aria-labelledby={titleId}
-        aria-describedby={`${factsId} ${labelsId}`}
+        aria-describedby={`${factsId} ${labelsId}${dismissed && action.dismissedReason ? ` ${reasonId}` : ""}`}
         className={cn(SEO_ROW_BUTTON_CLASS, "items-stretch px-3 py-2.5")}
         onClick={onOpen}
       >
@@ -418,6 +421,16 @@ function SeoWorklistRow({
             >
               {page}
             </span>
+            {/* A saved reason shows in the folded list too, so the owner need not open each row to read it. */}
+            {dismissed && action.dismissedReason ? (
+              <span
+                id={reasonId}
+                lang="en"
+                className="text-muted-foreground line-clamp-2 block text-xs break-words"
+              >
+                {t("actions.dismissed.reasonPrefix")} {action.dismissedReason}
+              </span>
+            ) : null}
           </span>
           {/* The impact, the state and the effort describe the title in one quiet line: the title and its page lead. */}
           <span
@@ -566,6 +579,21 @@ function DismissedEvidenceRow({
           >
             {action.title}
           </span>
+          {review && (
+            <SeoDismissalReason
+              reason={seoReviewDismissals(model.data).reason(review)}
+              canEdit={canEdit}
+              pending={model.pending}
+              onSave={(reason) =>
+                model.setReviewDismissed(
+                  review,
+                  true,
+                  t("actions.dismissed.reasonSaved"),
+                  reason,
+                )
+              }
+            />
+          )}
         </span>
         <span
           lang="en"

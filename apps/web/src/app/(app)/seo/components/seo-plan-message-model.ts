@@ -142,13 +142,13 @@ export interface SeoPlanMessageStep extends PlanStep {
 }
 
 function seoPlanStepTarget(
-  report: Pick<Report, "id">,
+  report: Pick<Report, "id" | "auditPlanAudience">,
   stepIndex: number,
 ): SeoReviewTarget {
   return {
     kind: "plan_step",
     observationId: report.id,
-    targetId: seoReviewTargetId.planStep(stepIndex),
+    targetId: seoReviewTargetId.planStep(stepIndex, report.auditPlanAudience),
   };
 }
 

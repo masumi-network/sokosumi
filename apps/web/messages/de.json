@@ -14088,7 +14088,15 @@
           "restored": "Aktion wiederhergestellt",
           "note": "Ausgeblendet entfernt die Aktion nur aus den Listen. Sie ist damit nicht verifiziert: Die Prüfungen behalten, was sie gefunden haben, und eine spätere Prüfung kann sie erneut vorschlagen.",
           "reviewSaved": "Ausgeblendet. Bleibt unter „Ausgeblendet“, und die Prüfungen behalten, was sie gefunden haben.",
-          "reviewRestored": "Wiederhergestellt"
+          "reviewRestored": "Wiederhergestellt",
+          "reasonSaved": "Grund gespeichert",
+          "reasonPrefix": "Grund:",
+          "reasonAdd": "Grund hinzufügen",
+          "reasonEdit": "Bearbeiten",
+          "reasonLabel": "Grund für das Verwerfen",
+          "reasonPlaceholder": "Warum trifft das nicht zu? Sichtbar für alle mit Zugriff auf diese Prüfung.",
+          "reasonSave": "Speichern",
+          "reasonCancel": "Abbrechen"
         },
         "topicPhrase": "The public headlines contain the same phrase.",
         "topicSection": "The publisher assigned these articles to the same section.",
@@ -15095,6 +15103,19 @@
           "label": "Zuerst beheben",
           "new": "Bei der vorherigen Prüfung war diese Regel unauffällig.",
           "stillOpen": "Dieser Test ist bei beiden Prüfungen fehlgeschlagen."
+        },
+        "previousPlan": {
+          "label": "Priorität des letzten Audits",
+          "status": {
+            "cleared": "Das Problem ist in dieser Prüfung nicht mehr vorhanden. Wiederhole diese Korrektur nicht mehr und mach weiter.",
+            "still_open": "Das Problem ist weiterhin vorhanden. Prüfe die veröffentlichte Seite, bevor du eine weitere Korrektur versuchst.",
+            "partial": "Teilweise behoben, der Rest ist weiterhin vorhanden. Mach mit den restlichen Korrekturen weiter.",
+            "ranks_up": "Die Rankings sind gestiegen. Miss weiter, bevor du darauf aufbaust.",
+            "ranks_down": "Die Rankings sind gefallen. Überdenke den Ansatz.",
+            "ranks_mixed": "Die Rankings haben sich in beide Richtungen bewegt. Sieh dir die Ergebnisse pro Gerät und Anfrage an.",
+            "ranks_stable": "Die Rankings waren stabil. Vergleiche sie nach der nächsten Prüfung erneut.",
+            "unmeasured": "Diese Prüfung hat es nicht gemessen."
+          }
         },
         "baseline": "Diese Zahlen bilden die Grundlage für den nächsten Vergleich."
       },
