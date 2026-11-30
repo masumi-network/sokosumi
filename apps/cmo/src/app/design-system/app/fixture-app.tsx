@@ -1,5 +1,7 @@
 "use client";
 
+import type { CmoOverview } from "@sokosumi/core-client";
+import { useRef } from "react";
 import { CmoApp, type CmoAppActions } from "../../../components/app/cmo-app";
 import type { View } from "../../../lib/views";
 import { cmoPlans } from "../../../test-fixtures/cmo";
@@ -31,6 +33,7 @@ export const fixtureActions: CmoAppActions = {
   }),
   sendMessage: async () => {},
   changeChannel: async () => ({ url: null, error: null }),
+  disconnectChannel: async () => ({ overview, error: null }),
   skipSubscription: async () => ({ error: null }),
   loadPieceText: async (id) =>
     overview.strategy?.calendar.find((entry) => entry.id === id)?.draft ?? null,
@@ -225,6 +228,18 @@ export function FixtureApp({ view, state }: FixtureAppProps) {
                 },
               }
             : shown;
+  const disconnectedIdsRef = useRef<Set<string>>(new Set());
+  const applyDisconnected = (base: CmoOverview): CmoOverview =>
+    disconnectedIdsRef.current.size === 0
+      ? base
+      : {
+          ...base,
+          channels: base.channels.map((channel) =>
+            disconnectedIdsRef.current.has(channel.id)
+              ? { ...channel, status: "DISCONNECTED" }
+              : channel,
+          ),
+        };
   const loadCompetitors =
     state === "loading"
       ? () => new Promise<null>(() => {})
@@ -243,7 +258,14 @@ export function FixtureApp({ view, state }: FixtureAppProps) {
       mayHire
       actions={{
         ...fixtureActions,
-        loadState: async () => data,
+        loadState: async () => ({
+          ...data,
+          overview: applyDisconnected(data.overview),
+        }),
+        disconnectChannel: async (socialConnectionId) => {
+          disconnectedIdsRef.current.add(socialConnectionId);
+          return { overview: applyDisconnected(data.overview), error: null };
+        },
         ...(state === "blocked"
           ? {
               sendMessage: async () => {

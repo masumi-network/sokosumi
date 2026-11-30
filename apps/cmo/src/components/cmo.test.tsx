@@ -700,7 +700,7 @@ describe("pages", () => {
     ).toBe("How you write: Name the product or feature");
   });
 
-  it("marks connected accounts and offers to connect the rest", () => {
+  it("marks connected accounts, offers Disconnect when wired, and treats DISCONNECTED as not connected", () => {
     const html = renderToStaticMarkup(
       <ChannelsPage
         overview={overview({
@@ -713,10 +713,19 @@ describe("pages", () => {
               status: "ACTIVE",
               personalProfile: false,
             },
+            {
+              id: "c2",
+              provider: "instagram",
+              handle: "@old_acme",
+              displayName: null,
+              status: "DISCONNECTED",
+              personalProfile: false,
+            },
           ],
         })}
         compose={() => {}}
         connect={async () => ({ url: null, error: null })}
+        disconnect={async () => ({ overview: null, error: null })}
         connectAds={async () => ({ url: null, error: null })}
         addMailingList={async () => ({ overview: null, error: null })}
         openSeo={() => {}}
@@ -726,7 +735,10 @@ describe("pages", () => {
     );
     expect(html).toContain("@acme");
     expect(html).toContain("Connected");
+    expect(html).toContain('aria-label="Disconnect X"');
     expect(html).not.toContain("Change");
+    expect(html).not.toContain("@old_acme");
+    expect(html).not.toContain("Reconnect");
   });
 
   it("says when LinkedIn posts as the person, and lets the owner change the account", () => {
