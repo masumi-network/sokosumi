@@ -10,7 +10,7 @@ import { signUpWithOrganization } from "./sign-up.ts";
 // A new user runs a Schedule through its whole life: create a weekly,
 // unassigned Schedule that ends after 3 runs, Run now (its Task is unassigned,
 // so nothing spends credits) and see the Task listed as Run now while
-// "Scheduled runs" stays 0, pause and resume, add Thursday, then End:
+// "Scheduled runs so far" stays 0, pause and resume, add Thursday, then End:
 // the Ends row says "Ended" and the Ended tab lists it. Each size signs up its
 // own disposable mail.tm inbox. Free only.
 const BASE_URL = resolveBaseUrl(process.env);
@@ -107,7 +107,10 @@ for (const { name: size, isMobile, ...viewport } of PROJECTS) {
       await page.getByText("Task created").waitFor();
       const task = page.getByRole("link", { name: new RegExp(SCHEDULE) });
       await task.filter({ hasText: "Run now" }).waitFor();
-      assert.equal(await property(page, "Scheduled runs").innerText(), "0");
+      assert.equal(
+        await property(page, "Scheduled runs so far").innerText(),
+        "0",
+      );
       await noSidewaysScroll(page);
       await shot(page, size, "3-run-now");
 

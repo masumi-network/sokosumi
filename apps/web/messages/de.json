@@ -2673,7 +2673,7 @@
           "assignee": "Zuständig",
           "project": "Projekt",
           "noProject": "Kein Projekt",
-          "released": "Planmäßige Läufe",
+          "released": "Planmäßige Läufe bisher",
           "endsOn": "Am {date}",
           "endsAfter": "Nach {count, plural, one {# Lauf} other {# Läufen}}",
           "endsNever": "Nie"

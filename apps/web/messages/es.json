@@ -2673,7 +2673,7 @@
           "assignee": "Responsable",
           "project": "Proyecto",
           "noProject": "Sin proyecto",
-          "released": "Ejecuciones programadas",
+          "released": "Ejecuciones programadas hasta ahora",
           "endsOn": "El {date}",
           "endsAfter": "Tras {count, plural, one {# ejecución} other {# ejecuciones}}",
           "endsNever": "Nunca"
