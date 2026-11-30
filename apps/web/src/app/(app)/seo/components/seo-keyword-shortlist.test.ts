@@ -1,107 +1,123 @@
 import { expect, it } from "vitest";
 import { keywordGroups } from "./seo-keyword-rows-model";
-import { assessKeywordIdeas, priorityFirst } from "./seo-keyword-shortlist";
+import {
+  assessKeywordIdeas,
+  priorityFirst,
+  shortlistCause,
+} from "./seo-keyword-shortlist";
 import { seoTestKeyword } from "./seo-test-fixture";
 
-function idea(id: string, now: number, gain: number, countryCode = "US") {
+// AWR July 2026: position 10 = 0.81 %, position 3 = 6.02 % (apps/core keyword-clicks.ts).
+const clicksOf = (volume: number, now = 0) => ({
+  now,
+  top10: Math.round(volume * 0.0081),
+  top3: Math.round(volume * 0.0602),
+  top1: Math.round(volume * 0.1938),
+});
+
+function idea(
+  id: string,
+  volume: number,
+  over: Partial<Parameters<typeof seoTestKeyword>[0]> = {},
+) {
   return seoTestKeyword({
     id,
     keyword: id,
-    countryCode,
     source: "opportunity",
     saved: false,
     position: null,
     positionStatus: "unavailable",
     conversion: "high",
     difficulty: 10,
-    clicks: {
-      now,
-      top10: now + gain,
-      top3: now + gain * 2,
-      top1: now + gain * 3,
-    },
+    volume,
+    clicks: clicksOf(volume),
+    ...over,
   });
 }
 
-it("compares absolute and percentage gains within the original market even after filtering", () => {
-  const { ideas } = keywordGroups([
-    idea("small", 1, 2),
-    idea("slow", 20, 10),
-    idea("fast", 2, 10),
-    idea("new", 0, 15),
-    idea("different", 1, 1, "DE"),
-  ]);
-  const review = assessKeywordIdeas(ideas, ideas);
-  expect(review.get("small")?.reason).toBe("smallerGain");
-  expect(review.get("slow")?.reason).toBe("smallerLift");
-  expect(review.get("fast")).toMatchObject({ reason: "priority", lift: 5 });
-  expect(review.get("new")).toMatchObject({ reason: "priority", lift: null });
-  expect(review.get("different")?.reason).toBe("priority");
+const reasons = (rows: ReturnType<typeof idea>[]) => {
+  const review = assessKeywordIdeas(keywordGroups(rows).ideas);
+  return Object.fromEntries(
+    rows.map((row) => [row.id, review.get(row.id)?.reason]),
+  );
+};
+
+it("recommends from 5 more clicks at position 3, also when position 10 adds none", () => {
+  // 75 searches: +5 at #3 and +1 at #10; 74 searches: +4 at #3.
+  expect(reasons([idea("enough", 75), idea("short", 74)])).toEqual({
+    enough: "priority",
+    short: "smallGain",
+  });
   expect(
-    assessKeywordIdeas(
-      ideas.filter((g) => g.lead.id === "small"),
-      ideas,
-    ).get("small"),
-  ).toEqual(review.get("small"));
+    reasons([
+      idea("ranked", 500, { clicks: clicksOf(500, 30) }),
+      idea("unmeasured", 500, { clicks: null }),
+    ]),
+  ).toEqual({ ranked: "noGain", unmeasured: "gainUnknown" });
+});
+
+it("keeps a missing conversion apart from a low one", () => {
+  expect(
+    reasons([
+      idea("unassessed", 500, { conversion: null }),
+      idea("weak", 500, { conversion: "low" }),
+      idea("hard", 500, { difficulty: 30 }),
+      idea("unknown", 500, { difficulty: null }),
+    ]),
+  ).toEqual({
+    unassessed: "needsAssessment",
+    weak: "low",
+    hard: "competition",
+    unknown: "difficultyUnknown",
+  });
+});
+
+it("names the cause when no idea is recommended", () => {
+  const cause = (rows: ReturnType<typeof idea>[]) =>
+    shortlistCause(assessKeywordIdeas(keywordGroups(rows).ideas));
+  expect(cause([idea("ok", 500), idea("hard", 500, { difficulty: 70 })])).toBe(
+    null,
+  );
+  expect(cause([])).toBe(null);
+  expect(
+    cause([
+      idea("a", 500, { conversion: null }),
+      idea("b", 500, { conversion: null }),
+      idea("c", 500, { difficulty: 70 }),
+    ]),
+  ).toBe("needsAssessment");
+  expect(
+    cause([
+      idea("a", 500, { conversion: "medium" }),
+      idea("b", 500, { conversion: null }),
+    ]),
+  ).toBe("fit");
+  expect(
+    cause([
+      idea("a", 500, { difficulty: 70 }),
+      idea("b", 500, { conversion: "low" }),
+    ]),
+  ).toBe("competition");
+  expect(cause([idea("a", 500, { difficulty: 70 }), idea("b", 40)])).toBe(
+    "demand",
+  );
+});
+
+it("orders recommended ideas first, then by clicks at position 3, then audit order", () => {
+  const rows = [
+    idea("low", 40),
+    idea("small", 100),
+    idea("large", 1000),
+    idea("tieA", 100),
+  ];
+  const { ideas } = keywordGroups(rows);
+  const review = assessKeywordIdeas(ideas);
   expect(
     ideas
+      .toReversed()
       .toSorted((a, b) =>
         priorityFirst(review.get(a.lead.id), review.get(b.lead.id)),
       )
-      .slice(0, 3)
       .map((g) => g.lead.id),
-  ).toEqual(["new", "fast", "different"]);
-});
-
-it("keeps every qualifying idea and never substitutes missing evidence or zero gain", () => {
-  const good = Array.from({ length: 6 }, (_, i) => idea(String(i), 0, 5));
-  const { ideas } = keywordGroups([
-    ...good,
-    { ...idea("unknown", 0, 5), clicks: null },
-    { ...idea("hard", 0, 5), difficulty: 70 },
-    { ...idea("weak", 0, 5), conversion: "low" },
-    idea("flat", 5, 0),
-  ]);
-  const decisions = assessKeywordIdeas(ideas);
-  expect(
-    [...decisions.values()].filter((row) => row.reason === "priority"),
-  ).toHaveLength(6);
-  expect(
-    ["unknown", "hard", "weak", "flat"].map((id) => decisions.get(id)?.reason),
-  ).toEqual(["gainUnknown", "competition", "low", "noGain"]);
-});
-
-it("includes measured zeros in the median and keeps audit order for tied priorities", () => {
-  const { ideas } = keywordGroups([
-    idea("flat1", 0, 0),
-    idea("flat2", 0, 0),
-    idea("middle", 0, 2),
-    idea("large", 0, 8),
-  ]);
-  const assessments = assessKeywordIdeas(ideas);
-  expect(assessments.get("middle")).toMatchObject({
-    reason: "priority",
-    medianExtra: 1,
-  });
-  const tied = [idea("z", 0, 5), idea("a", 0, 5)];
-  const ordered = keywordGroups(tied).ideas;
-  const decision = assessKeywordIdeas(ordered);
-  expect(
-    ordered
-      .toReversed()
-      .toSorted((a, b) =>
-        priorityFirst(decision.get(a.lead.id), decision.get(b.lead.id)),
-      ),
-  ).toEqual(ordered);
-});
-
-it("ranks other ideas by estimated extra clicks in both views", () => {
-  const { ideas } = keywordGroups([
-    { ...idea("small", 1, 2), conversion: "low" },
-    { ...idea("large", 1, 20), conversion: "low" },
-  ]);
-  const review = assessKeywordIdeas(ideas);
-  expect(
-    priorityFirst(review.get("small"), review.get("large")),
-  ).toBeGreaterThan(0);
+  ).toEqual(["large", "small", "tieA", "low"]);
 });

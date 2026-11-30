@@ -91,7 +91,6 @@ export function SeoRankings({ model }: { model: SeoWorkspaceModel }) {
         <SeoKeywordMap
           key="ideas"
           model={model}
-          comparisonIdeas={groups.ideas}
           groups={{ checked: [], ideas: filtered.ideas }}
         />
       )}

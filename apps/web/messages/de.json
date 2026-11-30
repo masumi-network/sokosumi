@@ -13987,21 +13987,20 @@
         "shortlist": {
           "label": "Empfohlen",
           "chartKey": "Empfohlen · geschätzte zusätzliche Klicks auf Platz 10",
-          "summary": "{count, plural, one {# Idee wird empfohlen} other {# Ideen werden empfohlen}}: hohe Conversion-Chance, wenig Konkurrenz und Aussicht auf mehr Klicks.",
-          "none": "Keine Idee erfüllt alle drei Kriterien: hohe Conversion-Chance, wenig Konkurrenz und Aussicht auf mehr Klicks.",
+          "summary": "{count, plural, one {# Idee wird empfohlen} other {# Ideen werden empfohlen}}: hohe Conversion-Chance, wenig Konkurrenz und mindestens {min, number} zusätzliche Klicks pro Monat auf Platz 3.",
+          "none": "Keine Idee in dieser Ansicht erfüllt alle drei Kriterien: hohe Conversion-Chance, wenig Konkurrenz und mindestens {min, number} zusätzliche Klicks pro Monat auf Platz 3.",
+          "difficult": "{cause, select, needsAssessment {Schwieriges Thema: Keine Idee wird empfohlen, weil für die meisten Ideen noch keine Conversion-Chance geschätzt ist.} fit {Schwieriges Thema: Keine Idee hat eine hohe Conversion-Chance. Such nach Suchanfragen, die direkt nach dem Produkt fragen.} competition {Schwieriges Thema: Jede Idee mit hoher Conversion-Chance hat starke Konkurrenz. Suchen Sie nach engeren, längeren Suchanfragen.} other {Schwieriges Thema: Keine Idee mit hoher Conversion-Chance und wenig Konkurrenz bringt {min, number} zusätzliche Klicks pro Monat auf Platz 3. Suchen Sie nach verwandten Suchanfragen mit mehr Nachfrage.}}",
           "gain": "Geschätztes Plus auf Platz 10",
           "clicks": "{count, plural, =0 {0 Klicks/Monat} one {+# Klick/Monat} other {+# Klicks/Monat}}",
-          "lift": "{percent} mehr monatliche Klicks als aktuell geschätzt.",
-          "priority": "Hohe Conversion-Chance und geringe Schwierigkeit. Der mittlere Zuwachs für Ideen in diesem Markt beträgt {median, number} zusätzliche Klicks pro Monat.",
-          "fitUnknown": "Die Conversion-Chance wurde noch nicht bewertet.",
+          "priority": "Hohe Conversion-Chance, geringe Schwierigkeit und mindestens {min, number} zusätzliche Klicks pro Monat auf Platz 3.",
+          "needsAssessment": "Bewertung fehlt: Die Conversion-Chance wurde noch nicht geschätzt.",
           "medium": "Die Conversion-Chance ist mittel.",
           "low": "Die Conversion-Chance ist niedrig.",
           "difficultyUnknown": "Die Schwierigkeit wurde noch nicht gemessen.",
           "competition": "Die Konkurrenz ist für eine Empfehlung zu stark.",
-          "gainUnknown": "Für Platz 10 fehlt eine Klickschätzung.",
-          "noGain": "Platz 10 verspricht keine zusätzlichen Klicks.",
-          "smallerGain": "Der Zuwachs liegt unter dem mittleren Schätzwert von {median, number} zusätzlichen Klicks pro Monat in diesem Markt.",
-          "smallerLift": "Der prozentuale Zuwachs liegt unter dem Median der Ideen mit einem Klick-Ausgangswert in diesem Markt."
+          "gainUnknown": "Für Platz 3 fehlt eine Klickschätzung.",
+          "noGain": "Platz 3 verspricht keine zusätzlichen Klicks.",
+          "smallGain": "Platz 3 brächte weniger als {min, number} zusätzliche Klicks pro Monat."
         }
       },
       "competitors": {

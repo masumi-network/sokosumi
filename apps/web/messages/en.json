@@ -13987,21 +13987,20 @@
         "shortlist": {
           "label": "Recommended",
           "chartKey": "Recommended · estimated extra clicks at position 10",
-          "summary": "{count, plural, one {# idea is recommended} other {# ideas are recommended}} for a high chance to convert, low competition and potential extra clicks.",
-          "none": "No ideas meet all three criteria: a high chance to convert, low competition and potential extra clicks.",
+          "summary": "{count, plural, one {# idea is recommended} other {# ideas are recommended}}: a high chance to convert, low competition and at least {min, number} more clicks/month at position 3.",
+          "none": "No ideas in view meet all three criteria: a high chance to convert, low competition and at least {min, number} more clicks/month at position 3.",
+          "difficult": "{cause, select, needsAssessment {Difficult topic: no idea is recommended, because most ideas have no estimate of their chance to convert yet.} fit {Difficult topic: no idea has a high chance to convert. Look for searches that ask for the product itself.} competition {Difficult topic: every idea with a high chance to convert has high competition. Look for narrower, longer searches.} other {Difficult topic: no idea with a high chance to convert and low competition brings {min, number} more clicks/month at position 3. Look for related searches with more demand.}}",
           "gain": "Est. gain at #10",
           "clicks": "{count, plural, =0 {0 clicks/mo} one {+# click/mo} other {+# clicks/mo}}",
-          "lift": "{percent} more monthly clicks than the current estimate.",
-          "priority": "High chance to convert and low difficulty. The middle gain for ideas in this market is {median, number} extra clicks/month.",
-          "fitUnknown": "Chance to convert has not been assessed.",
+          "priority": "High chance to convert, low difficulty and at least {min, number} more clicks/month at position 3.",
+          "needsAssessment": "Needs assessment: the chance to convert has not been estimated yet.",
           "medium": "The chance to convert is medium.",
           "low": "The chance to convert is low.",
           "difficultyUnknown": "Difficulty has not been measured.",
           "competition": "Competition is too high for a recommendation.",
-          "gainUnknown": "There is no click estimate for position 10.",
-          "noGain": "Reaching position 10 would add no estimated clicks.",
-          "smallerGain": "This gain is below the middle estimate of {median, number} extra clicks/month in this market.",
-          "smallerLift": "The percentage gain is below the median for ideas with a click baseline in this market."
+          "gainUnknown": "There is no click estimate for position 3.",
+          "noGain": "Reaching position 3 would add no estimated clicks.",
+          "smallGain": "Position 3 would add fewer than {min, number} clicks/month."
         }
       },
       "competitors": {

@@ -742,9 +742,10 @@ it("marks recommended ideas in the graph and explains the same marker from the k
   await user.keyboard("{ArrowRight}{Enter}");
   const details = within(await screen.findByTestId("seo-keyword-popover"));
   expect(
-    details.getByText(/High chance to convert and low difficulty/),
+    details.getByText(
+      /High chance to convert, low difficulty and at least 5 more clicks/,
+    ),
   ).toBeVisible();
-  expect(details.getByText(/400%/)).toBeVisible();
   expect(
     details.getByRole("button", { name: /Draft in Content Studio/ }),
   ).toBeDisabled();

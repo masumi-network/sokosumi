@@ -13,7 +13,7 @@ import {
   type SeoKeywordGroup,
   seoDifficultyBand,
 } from "./seo-keyword-rows-model";
-import type { IdeaAssessment } from "./seo-keyword-shortlist";
+import { type IdeaAssessment, MIN_GAIN_AT_3 } from "./seo-keyword-shortlist";
 import { SeoPageText, seoMarketName } from "./seo-shared";
 import type { SeoWorkspaceModel } from "./use-seo-workspace";
 
@@ -85,21 +85,9 @@ export function SeoKeywordDraftDetails({
         <div lang="en" className="space-y-1">
           <p className="font-medium">
             {result(`keywords.shortlist.${assessment.reason}`, {
-              median: assessment.medianExtra,
+              min: MIN_GAIN_AT_3,
             })}
           </p>
-          {assessment.lift !== null &&
-            assessment.extra !== null &&
-            assessment.extra > 0 && (
-              <p className="text-xs">
-                {result("keywords.shortlist.lift", {
-                  percent: format.number(assessment.lift, {
-                    style: "percent",
-                    maximumFractionDigits: 1,
-                  }),
-                })}
-              </p>
-            )}
         </div>
       )}
       {gain && (

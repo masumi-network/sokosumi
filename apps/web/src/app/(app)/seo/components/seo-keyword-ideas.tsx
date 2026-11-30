@@ -27,7 +27,9 @@ import { type SeoKeywordGroup } from "./seo-keyword-rows-model";
 import {
   assessKeywordIdeas,
   type IdeaAssessment,
+  MIN_GAIN_AT_3,
   priorityFirst,
+  shortlistCause,
 } from "./seo-keyword-shortlist";
 import { SEO_LIST_PAGE_SIZE } from "./seo-list-model";
 import {
@@ -56,7 +58,7 @@ export function SeoKeywordIdeas({
   const [expanded, setExpanded] = useState(false);
   if (!ideas.length) return null;
   // A search already narrows the list; it shows every match.
-  const assessments = assessKeywordIdeas(ideas, comparisonIdeas);
+  const assessments = assessKeywordIdeas(ideas);
   const assess = (group: SeoKeywordGroup) => assessments.get(group.lead.id)!;
   const ordered = ideas.toSorted((a, b) => priorityFirst(assess(a), assess(b)));
   const priorityCount = ordered.filter(
@@ -106,11 +108,12 @@ export function SeoKeywordIdeas({
       }
       // The one Track sentence: it names the next position check, so it has no place where none can run.
       // The Keywords list has none, because a check tracks its keywords from the start.
-      description={
-        priorityCount
-          ? result("keywords.shortlist.summary", { count: priorityCount })
-          : result("keywords.shortlist.none")
-      }
+      description={seoShortlistSentence(
+        result,
+        priorityCount,
+        // A filter can hide the recommended ideas: the cause comes from the whole list.
+        shortlistCause(assessKeywordIdeas(comparisonIdeas)),
+      )}
     >
       <SeoContentPlanning groups={ideas} model={model} />
       <div className={HOLDER_ITEM_CLASS}>
@@ -328,4 +331,16 @@ function SeoIdeaRow({
       )}
     </>
   );
+}
+
+function seoShortlistSentence(
+  result: ReturnType<typeof useSeoResultTranslations>,
+  count: number,
+  cause: ReturnType<typeof shortlistCause>,
+) {
+  if (count)
+    return result("keywords.shortlist.summary", { count, min: MIN_GAIN_AT_3 });
+  return cause
+    ? result("keywords.shortlist.difficult", { cause, min: MIN_GAIN_AT_3 })
+    : result("keywords.shortlist.none", { min: MIN_GAIN_AT_3 });
 }
