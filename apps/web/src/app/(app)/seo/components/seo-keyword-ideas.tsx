@@ -231,6 +231,7 @@ export function SeoKeywordIdeas({
           <TableHeader>
             <TableRow>
               <SeoSortHead
+                className="sm:whitespace-normal"
                 label={t(
                   pageNamed ? "keywords.keywordAndPage" : "keywords.keyword",
                 )}
