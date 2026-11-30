@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { sharedTable } from "@sokosumi/database/sql-tables";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { errorHandler } from "@/helpers/error-handler";
 import { getPublicSharedResourceByToken } from "@/helpers/public-share";
@@ -71,28 +72,33 @@ describe.skipIf(!enabled)("Project client progress link", () => {
 
   it("gives parallel first creates the same link", async () => {
     // Hold every Project share insert for 250 ms, so the four first creates
-    // overlap for certain and all but one meet the unique projectId.
-    await prisma.$executeRawUnsafe(`
-      CREATE OR REPLACE FUNCTION sokd518_slow_project_share() RETURNS trigger
-      LANGUAGE plpgsql AS $$
-      BEGIN
-        IF NEW."projectId" IS NOT NULL THEN PERFORM pg_sleep(0.25); END IF;
-        RETURN NEW;
-      END $$`);
-    await prisma.$executeRawUnsafe(
-      `CREATE TRIGGER sokd518_slow_project_share BEFORE INSERT ON "jobShare"
-       FOR EACH ROW EXECUTE FUNCTION sokd518_slow_project_share()`,
-    );
-    const responses = await Promise.all(
-      Array.from({ length: 4 }, () => request(projectId, "PUT")),
-    ).finally(async () => {
+    // overlap for certain and all but one meet the unique projectId. Cleanup
+    // also runs when setup fails part way.
+    const table = sharedTable("jobShare").text;
+    let responses: Response[];
+    try {
+      await prisma.$executeRawUnsafe(`
+        CREATE OR REPLACE FUNCTION sokd518_slow_project_share() RETURNS trigger
+        LANGUAGE plpgsql AS $$
+        BEGIN
+          IF NEW."projectId" IS NOT NULL THEN PERFORM pg_sleep(0.25); END IF;
+          RETURN NEW;
+        END $$`);
       await prisma.$executeRawUnsafe(
-        `DROP TRIGGER IF EXISTS sokd518_slow_project_share ON "jobShare"`,
+        `CREATE TRIGGER sokd518_slow_project_share BEFORE INSERT ON ${table}
+         FOR EACH ROW EXECUTE FUNCTION sokd518_slow_project_share()`,
+      );
+      responses = await Promise.all(
+        Array.from({ length: 4 }, () => request(projectId, "PUT")),
+      );
+    } finally {
+      await prisma.$executeRawUnsafe(
+        `DROP TRIGGER IF EXISTS sokd518_slow_project_share ON ${table}`,
       );
       await prisma.$executeRawUnsafe(
         "DROP FUNCTION IF EXISTS sokd518_slow_project_share()",
       );
-    });
+    }
 
     expect(responses.map((response) => response.status)).toEqual([
       200, 200, 200, 200,
