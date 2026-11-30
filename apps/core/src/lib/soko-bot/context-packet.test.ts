@@ -12,12 +12,14 @@ const {
   jobCountMock,
   jobFindManyMock,
   memoryFindFirstMock,
+  networkQueryRawMock,
   pendingDecisionCountMock,
   pendingDecisionFindManyMock,
   projectCountMock,
   projectFindManyMock,
   recentTurnCountMock,
   recentTurnFindManyMock,
+  sharedLayout,
   sokoBotFindUniqueMock,
   taskCountMock,
   taskFindManyMock,
@@ -37,12 +39,14 @@ const {
   jobCountMock: vi.fn(),
   jobFindManyMock: vi.fn(),
   memoryFindFirstMock: vi.fn(),
+  networkQueryRawMock: vi.fn(),
   pendingDecisionCountMock: vi.fn(),
   pendingDecisionFindManyMock: vi.fn(),
   projectCountMock: vi.fn(),
   projectFindManyMock: vi.fn(),
   recentTurnCountMock: vi.fn(),
   recentTurnFindManyMock: vi.fn(),
+  sharedLayout: { value: true },
   taskCountMock: vi.fn(),
   taskFindManyMock: vi.fn(),
   transactionMock: vi.fn(),
@@ -51,12 +55,21 @@ const {
   workspaceFindFirstMock: vi.fn(),
 }));
 
+vi.mock("@/lib/db/network-scope", async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import("@/lib/db/network-scope")>();
+  return {
+    ...actual,
+    networkUsesSharedSchema: () => sharedLayout.value,
+  };
+});
 vi.mock("@/lib/credits/funding", () => ({
   buildCreditsPayload: billingMock,
 }));
 vi.mock("@/lib/db/prisma", () => ({
   networkPrisma: () => ({
     $transaction: transactionMock,
+    $queryRaw: networkQueryRawMock,
     agent: { count: agentCountMock, findMany: agentFindManyMock },
     creditCost: { findMany: creditCostFindManyMock },
     job: { count: jobCountMock, findMany: jobFindManyMock },
@@ -266,6 +279,8 @@ function recentTurn(
 
 beforeEach(() => {
   vi.clearAllMocks();
+  sharedLayout.value = true;
+  networkQueryRawMock.mockResolvedValue([]);
   vi.useFakeTimers();
   vi.setSystemTime(NOW);
 
@@ -1527,5 +1542,117 @@ describe("ContextPacketBuilder on demand (v38)", () => {
       onDemand("DIRECT_RESPONSE"),
     );
     expect(small.byteSize).toBeLessThan(full.byteSize / 2);
+  });
+
+  it("ranks open jobs ahead of recent finished jobs via split-layout SQL (openSplitJobsFirst)", async () => {
+    sharedLayout.value = false;
+    const splitPurchase = (onChainStatus: string) => ({
+      id: `purchase-${onChainStatus}`,
+      createdAt: "2026-08-18T10:00:00.000",
+      updatedAt: "2026-08-18T10:00:00.000",
+      externalId: `ext-${onChainStatus}`,
+      jobId: `job-${onChainStatus}`,
+      onChainStatus,
+      onChainTransactionHash: null,
+      onChainTransactionStatus: null,
+      resultHash: null,
+      nextAction: "NONE",
+      nextActionErrorType: null,
+      nextActionErrorNote: null,
+      errorNote: null,
+      errorNoteKey: null,
+    });
+    const splitRow = (overrides: Record<string, unknown>) => ({
+      id: "job-1",
+      name: "Split Job",
+      agentId: "agent-1",
+      jobType: "PAID",
+      projectId: null,
+      updatedAt: NOW,
+      createdAt: NOW,
+      payByTime: null,
+      submitResultTime: null,
+      externalDisputeUnlockTime: null,
+      refundedTransactionId: null,
+      amount: -500_000_000_000n,
+      purchase: splitPurchase("FUNDS_LOCKED"),
+      eventStatus: "RUNNING",
+      eventInputId: null,
+      eventInputSchema: null,
+      eventCreatedAt: NOW,
+      ...overrides,
+    });
+    const extractSql = (args: readonly unknown[]): string => {
+      const [first, ...rest] = args;
+      const strings = Array.isArray(first) ? first.map(String) : [];
+      return strings
+        .map((chunk, idx) => {
+          const val = rest[idx];
+          if (
+            val &&
+            typeof val === "object" &&
+            "strings" in val &&
+            "values" in val &&
+            Array.isArray(val.strings) &&
+            Array.isArray(val.values)
+          ) {
+            return chunk + extractSql([val.strings, ...val.values]);
+          }
+          return idx < rest.length ? `${chunk}?` : chunk;
+        })
+        .join("");
+    };
+    const queries: string[] = [];
+    networkQueryRawMock.mockImplementation(async (...args: unknown[]) => {
+      const sql = extractSql(args);
+      queries.push(sql);
+      if (sql.includes("SELECT count(*) AS count")) return [{ count: 3n }];
+      if (sql.includes('j."refundedTransactionId" IS NULL')) {
+        return [
+          splitRow({ id: "job-processing", name: "Running job" }),
+          splitRow({
+            id: "job-waiting",
+            name: "Needs owner input",
+            eventStatus: "AWAITING_INPUT",
+            eventInputSchema: '{"field":"answer"}',
+          }),
+          splitRow({
+            id: "job-lapsed",
+            name: "Lapsed payment",
+            purchase: null,
+            payByTime: new Date("2026-08-01T00:00:00.000Z"),
+          }),
+        ];
+      }
+      if (sql.includes("j.id NOT IN")) {
+        return [
+          splitRow({
+            id: "job-completed",
+            name: "Finished job",
+            eventStatus: "COMPLETED",
+          }),
+        ];
+      }
+      return [];
+    });
+
+    const result = await new ContextPacketBuilder().build(buildInput());
+
+    expect(jobFindManyMock).not.toHaveBeenCalled();
+    expect(
+      queries.some((sql) => sql.includes('j."refundedTransactionId" IS NULL')),
+    ).toBe(true);
+    expect(queries.some((sql) => sql.includes("j.id NOT IN"))).toBe(true);
+    expect(
+      result.packet.jobs.map((item) => ({
+        id: item.id,
+        status: item.status,
+        hasPendingInput: item.pendingInput !== null,
+      })),
+    ).toEqual([
+      { id: "job-waiting", status: "input_required", hasPendingInput: true },
+      { id: "job-processing", status: "processing", hasPendingInput: false },
+      { id: "job-completed", status: "completed", hasPendingInput: false },
+    ]);
   });
 });

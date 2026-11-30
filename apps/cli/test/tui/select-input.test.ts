@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { PassThrough } from "node:stream";
-import test from "node:test";
 import { render as inkRender } from "ink";
 import React from "react";
+import { test } from "vitest";
 
 import {
   moveSelectionIndex,

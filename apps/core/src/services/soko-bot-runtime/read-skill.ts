@@ -94,7 +94,13 @@ export async function readSkill(
         : null;
   if (writing) return writing;
   const writingIds =
-    version.profile === "cmo" ? WRITING_SKILLS.map((skill) => skill.id) : [];
+    version.profile === "cmo"
+      ? WRITING_SKILLS.map((skill) => skill.id)
+      : sokoBotReadsPlaybooks(version.skills)
+        ? WRITING_SKILLS.filter((skill) => skill.group === "playbooks").map(
+            (skill) => skill.id,
+          )
+        : [];
   const closest = closestSkillIds(id, [...version.skills, ...writingIds]);
   throw new SokoBotRuntimeValidationError(
     `No skill "${id}". ${closest.length ? `Closest: ${closest.join(", ")}. ` : ""}Your skills: ${version.skills.join(", ")}.${writingIds.length ? ` Writing skills, read the same way: ${writingIds.join(", ")}.` : ""}`,

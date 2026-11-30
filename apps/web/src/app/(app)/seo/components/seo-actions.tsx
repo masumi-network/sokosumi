@@ -22,7 +22,10 @@ import { SeoSiteCrawl } from "./seo-site-crawl";
 import { SeoCrawlNextButton } from "./seo-site-crawl-next";
 import { SeoStrategicPlanning } from "./seo-strategic-planning";
 import { SeoSummaryTiles } from "./seo-summary-tiles";
-import { seoWorklistEvidence } from "./seo-worklist-evidence";
+import {
+  seoDismissedEvidence,
+  seoWorklistEvidence,
+} from "./seo-worklist-evidence";
 
 import type { SeoWorkspaceModel } from "./use-seo-workspace";
 
@@ -50,6 +53,14 @@ export function SeoActions({
     searchResult,
     overview.actions,
     result,
+    model.reviewDismissals,
+  );
+  const dismissedEvidence = seoDismissedEvidence(
+    model.data,
+    searchResult,
+    overview.actions,
+    result,
+    model.reviewDismissals,
   );
   const hasCheckDetails = Boolean(
     model.data.observations.length > 0 ||
@@ -57,8 +68,9 @@ export function SeoActions({
       model.data.indexTriage?.assessments.length,
   );
   const hasActions = overview.actions.length > 0 || evidence.length > 0;
-  // Dismissed actions keep their fold under an empty list: nothing shows as lost.
-  const hasDismissed = overview.dismissedActions.length > 0;
+  // Dismissed actions and recommendations keep their fold under an empty list: nothing shows as lost.
+  const hasDismissed =
+    overview.dismissedActions.length > 0 || dismissedEvidence.length > 0;
   const csv = (
     <SeoExportMenu
       name="actions"
@@ -94,6 +106,7 @@ export function SeoActions({
           <SeoActionWorklist
             actions={overview.actions}
             dismissed={overview.dismissedActions}
+            dismissedEvidence={dismissedEvidence}
             evidence={evidence}
             isExperiment={overview.isExperiment}
             severity={overview.actionSeverity}

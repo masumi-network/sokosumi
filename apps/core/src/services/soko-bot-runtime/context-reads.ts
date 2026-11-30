@@ -9,6 +9,7 @@ import {
   redactSokoBotSensitiveText,
   sokoBotReadContextInputSchema,
 } from "@sokosumi/soko-bot";
+import { z } from "zod";
 import { SETTLED_TASK_STATUSES } from "@/helpers/task-settled-statuses";
 import {
   type NetworkScope,
@@ -90,11 +91,25 @@ interface Cursor {
   id: string;
 }
 
-function parseCursor(cursor: string | undefined): Cursor | null {
+const UUID_SCHEMA = z.string().uuid();
+
+const UUID_CURSOR_SECTIONS = new Set(["conversation", "projects"]);
+
+function parseCursor(
+  cursor: string | undefined,
+  section: string,
+): Cursor | null {
   if (!cursor) return null;
-  const [at, id] = cursor.split("|");
+  const parts = cursor.split("|");
+  const [at, id] = parts;
   const date = at ? new Date(at) : null;
-  if (!date || Number.isNaN(date.getTime()) || !id)
+  if (
+    parts.length !== 2 ||
+    !date ||
+    Number.isNaN(date.getTime()) ||
+    !id ||
+    (UUID_CURSOR_SECTIONS.has(section) && !UUID_SCHEMA.safeParse(id).success)
+  )
     throw new SokoBotRuntimeValidationError(
       "read_context's cursor is the `next` a previous read returned.",
     );
@@ -139,8 +154,18 @@ function page<Row, Item>(
   return { items, next: `${at.toISOString()}|${id}` };
 }
 
+type ReadContextAuthorized = Pick<
+  AuthorizedSokoBotRuntime,
+  "reader" | "askedByKind" | "scope"
+> & {
+  turn: Pick<
+    AuthorizedSokoBotRuntime["turn"],
+    "id" | "sokoBotId" | "workspaceId"
+  >;
+};
+
 /** The packet's filters for this turn, rebuilt the way the control plane built them. */
-async function turnScope(authorized: AuthorizedSokoBotRuntime) {
+async function turnScope(authorized: ReadContextAuthorized) {
   const turn = await prisma.sokoBotTurn.findUniqueOrThrow({
     where: { id: authorized.turn.id },
     select: {
@@ -151,13 +176,14 @@ async function turnScope(authorized: AuthorizedSokoBotRuntime) {
     },
   });
   const { reader } = authorized;
-  const teammate = reader.audience !== undefined && reader.audience !== "OWNER";
+  // Fail closed when audience is missing, matching task-visibility.ts and job-visibility.ts.
+  const teammate = reader.audience !== "OWNER";
   return contextPacketScope({
     userId: reader.userId,
     sokoBotId: authorized.turn.sokoBotId,
     workspaceId: authorized.turn.workspaceId,
     audience: teammate ? "TEAMMATE" : "OWNER",
-    askedByKind: authorized.askedByKind ?? "OWNER",
+    askedByKind: authorized.askedByKind ?? "TEAMMATE",
     askedByUserId: turn.askedByUserId,
     roomId:
       turn.chatMention?.message.roomId ??
@@ -168,7 +194,7 @@ async function turnScope(authorized: AuthorizedSokoBotRuntime) {
 }
 
 export async function readContext(
-  authorized: AuthorizedSokoBotRuntime,
+  authorized: ReadContextAuthorized,
   raw: unknown,
 ): Promise<unknown> {
   const parsed = sokoBotReadContextInputSchema.safeParse(raw);
@@ -178,14 +204,12 @@ export async function readContext(
     );
   const input = parsed.data;
   const limit = input.limit ?? DEFAULT_LIMIT;
-  const cursor = parseCursor(input.cursor);
+  const cursor = parseCursor(input.cursor, input.section);
   const words = queryWords(input.query);
   const scope = await turnScope(authorized);
 
   if (input.section === "conversation") {
-    const historyWhere = authorized.scope
-      ? turnHistoryNetworkWhere(authorized.scope.network)
-      : null;
+    const historyWhere = turnHistoryNetworkWhere(authorized.scope.network);
     const rows = await prisma.sokoBotTurn.findMany({
       where: {
         AND: [
@@ -275,35 +299,32 @@ export async function readContext(
     return { projects: items, ...(next ? { next } : {}) };
   }
 
-  const rows =
-    !networkUsesSharedSchema() && authorized.scope
-      ? await readSplitContextJobs(
-          authorized.scope,
-          authorized.reader,
-          authorized.turn.workspaceId,
-          cursor,
-          words,
-          limit + 1,
-        )
-      : await (authorized.scope?.networkDb ?? prisma).job.findMany({
-          where: {
-            AND: [
-              { ...scope.jobWhere, workspaceId: authorized.turn.workspaceId },
-              after("updatedAt", cursor),
-              ...wordsIn<Prisma.JobWhereInput>(words, (word) => [
-                { name: word },
-              ]),
-            ],
-          },
-          orderBy: [{ updatedAt: "desc" }, { id: "desc" }],
-          take: limit + 1,
-          select: {
-            ...SOKO_BOT_JOB_STATUS_SELECT,
-            id: true,
-            name: true,
-            updatedAt: true,
-          },
-        });
+  const rows = !networkUsesSharedSchema()
+    ? await readSplitContextJobs(
+        authorized.scope,
+        authorized.reader,
+        authorized.turn.workspaceId,
+        cursor,
+        words,
+        limit + 1,
+      )
+    : await authorized.scope.networkDb.job.findMany({
+        where: {
+          AND: [
+            { ...scope.jobWhere, workspaceId: authorized.turn.workspaceId },
+            after("updatedAt", cursor),
+            ...wordsIn<Prisma.JobWhereInput>(words, (word) => [{ name: word }]),
+          ],
+        },
+        orderBy: [{ updatedAt: "desc" }, { id: "desc" }],
+        take: limit + 1,
+        select: {
+          ...SOKO_BOT_JOB_STATUS_SELECT,
+          id: true,
+          name: true,
+          updatedAt: true,
+        },
+      });
   const { items, next } = page(
     rows,
     limit,

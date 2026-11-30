@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import test from "node:test";
+import { test, vi } from "vitest";
 import {
   createApiError,
   createCoreHttpClient,
@@ -233,15 +233,13 @@ test("Core client omits organization selection by default", async () => {
   assert.equal(headers?.has("x-organization-slug"), false);
 });
 
-test("Core client rejects unsafe organization slugs before authentication or HTTP", (context) => {
+test("Core client rejects unsafe organization slugs before authentication or HTTP", () => {
   const authManager = createManager();
-  const tokenLookup = context.mock.method(
-    authManager,
-    "getAuthTokenAsync",
-    async () => {
+  const tokenLookup = vi
+    .spyOn(authManager, "getAuthTokenAsync")
+    .mockImplementation(async () => {
       throw new Error("Unexpected authentication");
-    },
-  );
+    });
   let requests = 0;
   for (const organizationSlug of [
     "",
@@ -273,7 +271,7 @@ test("Core client rejects unsafe organization slugs before authentication or HTT
       /Organization slug must contain only/,
     );
   }
-  assert.equal(tokenLookup.mock.callCount(), 0);
+  assert.equal(tokenLookup.mock.calls.length, 0);
   assert.equal(requests, 0);
 });
 
@@ -452,14 +450,12 @@ test("Coworker runtime never inherits organization selection", async () => {
 });
 
 // V81, V84: runtime calls use only the Coworker credential, directly over HTTP.
-test("Coworker client uses its key on Preprod without developer auth", async (context) => {
-  const developerAuth = context.mock.method(
-    AuthManager.prototype,
-    "getAuthTokenAsync",
-    async () => {
+test("Coworker client uses its key on Preprod without developer auth", async () => {
+  const developerAuth = vi
+    .spyOn(AuthManager.prototype, "getAuthTokenAsync")
+    .mockImplementation(async () => {
       throw new Error("Developer authentication must not run");
-    },
-  );
+    });
   const previousToken = process.env.SOKOSUMI_AUTH_TOKEN;
   const previousApiKey = process.env.SOKOSUMI_API_KEY;
   const previousApiUrl = process.env.SOKOSUMI_API_URL;
@@ -503,7 +499,7 @@ test("Coworker client uses its key on Preprod without developer auth", async (co
     assert.equal(requests[1]?.init?.method, "POST");
     assert.equal(requests[1]?.init?.body, '{"comment":"Task result"}');
     assert.equal(requests[1]?.init?.signal, controller.signal);
-    assert.equal(developerAuth.mock.callCount(), 0);
+    assert.equal(developerAuth.mock.calls.length, 0);
   } finally {
     for (const [name, previous] of [
       ["SOKOSUMI_AUTH_TOKEN", previousToken],
@@ -621,10 +617,10 @@ test("Coworker client rejects an already followed redirect", async () => {
   await assert.rejects(client.get("/v1/coworkers/me"), /must not redirect/);
 });
 
-test("Coworker client redacts failures while reading the response body", async (context) => {
+test("Coworker client redacts failures while reading the response body", async () => {
   const apiKey = "coworker_runtime-secret";
   const response = new Response("{}");
-  context.mock.method(response, "text", async () => {
+  vi.spyOn(response, "text").mockImplementation(async () => {
     throw new Error(`Body interrupted for ${apiKey}`);
   });
   const client = createCoworkerHttpClient({

@@ -1,9 +1,8 @@
 import assert from "node:assert/strict";
 import { once } from "node:events";
 import { PassThrough } from "node:stream";
-import test from "node:test";
-
 import { type Instance, render as inkRender } from "ink";
+import { test } from "vitest";
 import packageJson from "../../package.json" with { type: "json" };
 import type { CoreHttpClient } from "../../src/api/http-client.js";
 import {

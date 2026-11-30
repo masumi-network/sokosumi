@@ -1,6 +1,6 @@
 # CMO.XYZ website
 
-The public landing page and legal pages for CMO.XYZ at https://www.cmo.xyz (`cmo.xyz` redirects there). Plain static files in `public/`, plus one Vercel function (`api/geo.js`): no framework, no build, no dependencies. The signed-in product is [`apps/cmo`](../cmo/AGENTS.md) at app.cmo.xyz. Moved here from the archived [masumi-network/cmo-website](https://github.com/masumi-network/cmo-website) repository; [`README.md`](README.md) and [`PROJECT.md`](PROJECT.md) describe the files, the look and the copy decisions.
+The public landing page and legal pages for CMO.XYZ at https://www.cmo.xyz (`cmo.xyz` redirects there). Plain static files in `public/`, plus one Vercel function (`api/geo.js`): no framework, no build, no runtime dependencies. The signed-in product is [`apps/cmo`](../cmo/AGENTS.md) at app.cmo.xyz. Moved here from the archived [masumi-network/cmo-website](https://github.com/masumi-network/cmo-website) repository; [`README.md`](README.md) and [`PROJECT.md`](PROJECT.md) describe the files, the look and the copy decisions.
 
 - **Preview.** `python3 -m http.server 8000 --directory public` in this folder, then open http://localhost:8000. `/api/geo` (the cookie banner's country check) only answers on Vercel; locally the banner treats the country as unknown and asks.
 - **Deploy.** Vercel project `cmo-website` (team masumi), Root Directory `apps/cmo-website`, output `public/`, no install and no build. Same production and preview flow as the other apps: see [README Deployment](../../README.md#deployment).

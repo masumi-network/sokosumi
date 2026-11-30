@@ -70,6 +70,12 @@
     "test:ci": {
       "dependsOn": ["^build", "prisma:generate"]
     },
+    "//#test:scripts": {
+      "cache": false
+    },
+    "//#test:scripts:quick": {
+      "cache": false
+    },
     "@masumi_network/sokosumi#test": {
       "dependsOn": ["^build", "prisma:generate"],
       "inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/apps/core/agent-surface/**"]

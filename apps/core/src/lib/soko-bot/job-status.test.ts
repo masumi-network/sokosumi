@@ -1,5 +1,8 @@
+import type { JobPurchase, OnChainJobStatus } from "@sokosumi/database";
 import { describe, expect, it } from "vitest";
 import { sokoBotJobStatus } from "./job-status";
+
+type JobStatusInput = Parameters<typeof sokoBotJobStatus>[0];
 
 const NOW = new Date();
 const awaitingInput = (input: { id: string } | null) => ({
@@ -9,10 +12,10 @@ const awaitingInput = (input: { id: string } | null) => ({
   createdAt: NOW,
 });
 
-function job(overrides: Record<string, unknown>) {
+function job(overrides: Partial<JobStatusInput>): JobStatusInput {
   return {
     projectId: null,
-    jobType: "PAID" as const,
+    jobType: "PAID",
     refundedTransactionId: null,
     createdAt: NOW,
     payByTime: null,
@@ -21,12 +24,24 @@ function job(overrides: Record<string, unknown>) {
     purchase: null,
     events: [awaitingInput(null)],
     ...overrides,
-  } as unknown as Parameters<typeof sokoBotJobStatus>[0];
+  };
 }
 
-const purchase = (onChainStatus: string) => ({
+const purchase = (onChainStatus: OnChainJobStatus): JobPurchase => ({
+  id: "purchase-1",
+  createdAt: NOW,
+  updatedAt: NOW,
+  externalId: "ext-1",
+  jobId: "job-1",
   onChainStatus,
+  onChainTransactionHash: null,
+  onChainTransactionStatus: null,
+  resultHash: null,
   nextAction: "NONE",
+  nextActionErrorType: null,
+  nextActionErrorNote: null,
+  errorNote: null,
+  errorNoteKey: null,
 });
 
 describe("sokoBotJobStatus", () => {

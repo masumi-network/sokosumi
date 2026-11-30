@@ -43,8 +43,25 @@ export function SeoReportPlan({
     new Intl.Segmenter("en", { granularity: "sentence" }).segment(reason),
     (part) => part.segment.trim(),
   );
-  const reasonDetails = sentences.length > 2 ? sentences.slice(1) : [];
-  const summary = reasonDetails.length ? sentences[0] : reason;
+  // A summary the worker wrote stands above the plan; the lead row does not repeat one of its sentences as its reason.
+  const summaryText = report.auditPlan?.summary?.trim() ?? "";
+  const summarySentences = new Set(
+    Array.from(
+      new Intl.Segmenter("en", { granularity: "sentence" }).segment(
+        summaryText,
+      ),
+      (part) => part.segment.trim(),
+    ),
+  );
+  const details = sentences.length > 2 ? sentences.slice(1) : [];
+  const reasonDetails = details.filter(
+    (sentence) => !summarySentences.has(sentence),
+  );
+  const summary = summarySentences.has(sentences[0])
+    ? ""
+    : details.length
+      ? sentences[0]
+      : reason;
   const change = seoPlanChange(model.data, report, model.brief?.data, plan);
   const evidenceList = (lines: string[]) =>
     lines.length > 0 && (
@@ -135,6 +152,11 @@ export function SeoReportPlan({
           {change && (
             <p className="font-medium">{t("reportPlan.changedShort")}</p>
           )}
+          {summaryText ? (
+            <p lang="en" className="max-w-prose break-words">
+              {summaryText}
+            </p>
+          ) : null}
           {plan.objective && (
             <p className="text-muted-foreground">
               {t("reportPlan.goal", {

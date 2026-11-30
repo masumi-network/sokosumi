@@ -13,6 +13,7 @@ import {
 } from "@/i18n/use-seo-result-translations";
 import { cn } from "@/lib/utils";
 import { SeoActionCardHead } from "./seo-card-head";
+import type { SeoReviewTarget } from "./seo-review-dismissals";
 import { SeoDate, SeoFoldSummary, SeoPageLink, SeoSource } from "./seo-shared";
 import { SeoStrategyForumQuestions } from "./seo-strategy-forum-questions";
 import {
@@ -273,6 +274,7 @@ function StrategyDraft({ text, titleId }: { text: string; titleId: string }) {
  */
 export function StrategyActionCard({
   action,
+  review,
   model,
   startOpen,
   title = action.title,
@@ -281,6 +283,8 @@ export function StrategyActionCard({
   note,
 }: {
   action: ProjectSeoStrategy["actions"][number];
+  /** What a Dismiss of this card names at Core; absent on a card that is not a row of the Actions tab. */
+  review?: SeoReviewTarget;
   model: SeoWorkspaceModel;
   /** The one action of a list has nothing to choose from, so it starts open. So does the first action after a row that led here. */
   startOpen: boolean;
@@ -336,6 +340,7 @@ export function StrategyActionCard({
       {open ? (
         <StrategyActionBody
           action={action}
+          review={review}
           model={model}
           bodyId={bodyId}
           titleId={titleId}
@@ -349,12 +354,14 @@ export function StrategyActionCard({
 /** What an open strategy action adds under its title row. */
 function StrategyActionBody({
   action,
+  review,
   model,
   bodyId,
   titleId,
   note,
 }: {
   action: ProjectSeoStrategy["actions"][number];
+  review?: SeoReviewTarget;
   model: SeoWorkspaceModel;
   bodyId: string;
   titleId: string;
@@ -479,6 +486,18 @@ function StrategyActionBody({
         >
           <Bot />
           {t("agent.askHow")}
+        </Button>
+      ) : null}
+      {review && model.data.availableActions.canEdit ? (
+        // A quiet word under the card's controls: the card's own buttons are for the work.
+        <Button
+          size="sm"
+          variant="link"
+          className="text-muted-foreground px-0"
+          loading={model.pending}
+          onClick={() => void model.setReviewDismissed(review, true)}
+        >
+          {t("actions.dismiss")}
         </Button>
       ) : null}
     </div>

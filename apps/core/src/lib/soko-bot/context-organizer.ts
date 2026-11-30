@@ -176,12 +176,27 @@ export function memorySections(markdown: string): Record<string, number> {
   const sections: Record<string, number> = {};
   let current: string | null = null;
   for (const line of markdown.split("\n")) {
-    const heading = /^##\s+(.+?)\s*$/.exec(line);
-    if (heading?.[1]) {
-      current = heading[1];
-      sections[current] = 0;
-    } else if (current && /^\s*[-*]\s+\S/.test(line)) {
-      sections[current] = (sections[current] ?? 0) + 1;
+    if (line.startsWith("##")) {
+      const rest = line.slice(2);
+      if (rest.length > 0 && /\s/.test(rest[0]!)) {
+        const title = rest.trim();
+        if (title) {
+          current = title;
+          sections[current] = 0;
+          continue;
+        }
+      }
+    }
+    if (current) {
+      const trimmed = line.trimStart();
+      if (
+        (trimmed.startsWith("-") || trimmed.startsWith("*")) &&
+        trimmed.length > 1 &&
+        /\s/.test(trimmed[1]!) &&
+        trimmed.slice(1).trim().length > 0
+      ) {
+        sections[current] = (sections[current] ?? 0) + 1;
+      }
     }
   }
   return sections;
@@ -321,15 +336,29 @@ function onlyOffered(
   );
 }
 
+type PacketMapInput = Pick<
+  Packet,
+  | "tasks"
+  | "projects"
+  | "coworkers"
+  | "agents"
+  | "jobs"
+  | "recentTurns"
+  | "pendingDecisions"
+  | "counts"
+> & {
+  memory: { markdown: string };
+};
+
 export function packetMap(
-  packet: Packet,
+  packet: PacketMapInput,
   facts: PacketMapFacts,
 ): Record<string, unknown> {
   return onlyOffered(fullPacketMap(packet, facts), facts.offered);
 }
 
 function fullPacketMap(
-  packet: Packet,
+  packet: PacketMapInput,
   facts: PacketMapFacts,
 ): Record<string, unknown> {
   const shownBytes = Buffer.byteLength(packet.memory.markdown, "utf8");

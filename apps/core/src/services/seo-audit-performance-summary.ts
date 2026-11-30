@@ -85,7 +85,7 @@ export async function readAuditPerformanceSummaries(
       source: "search_console",
       sourceTaskId: { in: taskIds },
     },
-    select: { sourceTaskId: true, ownerId: true, payload: true },
+    select: { id: true, sourceTaskId: true, ownerId: true, payload: true },
   });
   // A retry also reads each page's daily rows. A page whose read failed has no impact until then.
   const series = retry.size
@@ -150,6 +150,7 @@ export async function readAuditPerformanceSummaries(
     return [
       {
         taskId: row.sourceTaskId,
+        observationId: row.id,
         ...(requester && { requester }),
         propertyId: data.propertyId,
         ...(!withinSearchConsoleRetention(data.from) && {

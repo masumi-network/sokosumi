@@ -124,7 +124,7 @@ describe("messageSources", () => {
 });
 
 describe("packetMap", () => {
-  const packet = {
+  const packet: Parameters<typeof packetMap>[0] = {
     memory: { markdown: "" },
     tasks: [],
     projects: [],
@@ -134,7 +134,7 @@ describe("packetMap", () => {
     recentTurns: [],
     pendingDecisions: [],
     counts: { tasks: 40, projects: 3 },
-  } as unknown as Parameters<typeof packetMap>[0];
+  };
   const facts = (offered?: string[]): PacketMapFacts => ({
     plan: sokoBotPacketPlan("schedule", chat("DIRECT_RESPONSE")),
     openTasks: 12,

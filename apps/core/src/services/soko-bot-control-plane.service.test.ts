@@ -878,6 +878,7 @@ describe("SokoBotControlPlane lifecycle", () => {
               sokoBotId: BOT_ID,
               userId: "user_1",
               clientTurnId,
+              turnId: "turn_1",
             })
           : expect(afterCmoTurnMock).not.toHaveBeenCalled(),
       );

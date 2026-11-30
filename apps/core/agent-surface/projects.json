@@ -677,6 +677,10 @@
       "cli": "seo project-set-action-dismissed",
       "mcp": "seo_project_set_action_dismissed"
     },
+    "PUT /projects/{id}/seo/review-dismissals": {
+      "cli": "seo project-set-review-dismissed",
+      "mcp": "seo_project_set_review_dismissed"
+    },
     "POST /projects/{id}/seo/actions/reviews": {
       "cli": "seo project-review-action",
       "mcp": "seo_project_review_action"

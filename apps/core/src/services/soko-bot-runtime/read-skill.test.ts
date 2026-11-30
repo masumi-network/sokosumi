@@ -123,6 +123,16 @@ describe("read_skill", () => {
     await expect(
       readSkill(authorized("cmo-v24"), { skill: "cmo-seo" }),
     ).rejects.toThrow(/Closest: [^.]*\bcmo-seo-reports/);
+
+    resolveSokoBotVersion.mockResolvedValue(getSokoBotVersion("v39"));
+    await expect(
+      readSkill(authorized("v39"), { skill: "v39-launch-plan" }),
+    ).rejects.toThrow(
+      /^No skill "v39-launch-plan"\. Closest: [^.]*\blaunch-plan\b.*Writing skills, read the same way:.*landing-page/,
+    );
+    await expect(
+      readSkill(authorized("v39"), { skill: "v39-launch-plan" }),
+    ).rejects.not.toThrow(/\blinkedin\b/);
   });
 
   it("refuses a skill of another version", async () => {
