@@ -1376,6 +1376,9 @@ export class SokoBotControlPlane {
       turnId: string;
     },
   ): Promise<number> {
+    // Prisma refuses an undefined filter value before it sends anything.
+    if (input.expectedPrompt === undefined)
+      throw new Error("A schedule reservation's expected prompt is undefined");
     const run = scope.networkTable("soko_bot_schedule_run");
     const schedule = scope.networkTable("soko_bot_schedule");
     const bound = await tx.$queryRaw<{ id: string }[]>`
@@ -1385,7 +1388,7 @@ export class SokoBotControlPlane {
         AND r."status" = 'CLAIMED'::${netType(scope.network, "SokoBotScheduleRunStatus")}
         AND r."attempt" = ${input.attempt}
         AND r."leaseToken" = ${input.leaseToken}
-        ${input.expectedPrompt === undefined ? PrismaRaw.empty : PrismaRaw.sql`AND r."prompt" IS NOT DISTINCT FROM ${input.expectedPrompt}`}
+        AND r."prompt" IS NOT DISTINCT FROM ${input.expectedPrompt}
         AND EXISTS (
           SELECT 1 FROM ${schedule} s
           WHERE s."id" = r."scheduleId"
@@ -2725,12 +2728,11 @@ export class SokoBotControlPlane {
             !isPlatformTurnFailure(errorKind ?? null)
           ) {
             if (!scheduleNet) {
-              await tx.$executeRaw`
-                UPDATE ${billingScope.networkTable("soko_bot_schedule")}
-                SET "consecutiveFailures" = "consecutiveFailures" + 1,
-                  "updatedAt" = ${new Date()}
-                WHERE "id" = ${scheduleRun.scheduleId}::uuid
-              `;
+              await this.countScheduleFailureOnSplitTx(
+                billingScope,
+                tx,
+                scheduleRun.scheduleId,
+              );
             } else {
               await scheduleNet.sokoBotSchedule.update({
                 where: { id: scheduleRun.scheduleId },
@@ -2889,6 +2891,20 @@ export class SokoBotControlPlane {
       RETURNING "id"
     `;
     return { count: settled.length };
+  }
+
+  /** A failed run counts against its schedule, on the split layout. */
+  private async countScheduleFailureOnSplitTx(
+    scope: NetworkScope,
+    tx: Prisma.TransactionClient,
+    scheduleId: string,
+  ): Promise<void> {
+    await tx.$executeRaw`
+      UPDATE ${scope.networkTable("soko_bot_schedule")}
+      SET "consecutiveFailures" = "consecutiveFailures" + 1,
+        "updatedAt" = ${new Date()}
+      WHERE "id" = ${scheduleId}::uuid
+    `;
   }
 
   private async settleOwnedTurn(

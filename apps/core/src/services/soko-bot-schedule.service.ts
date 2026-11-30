@@ -1366,14 +1366,23 @@ async function disableScheduleIfStopRuleMetTx(
     });
     await fenceUnstartedScheduleRuns(tx, schedule.id, now);
   } else {
-    await tx.$executeRaw`
-      UPDATE ${scope.networkTable("soko_bot_schedule")}
-      SET "enabled" = false, "updatedAt" = ${new Date()}
-      WHERE "id" = ${schedule.id}::uuid
-    `;
+    await disableScheduleOnSplitTx(scope, tx, schedule.id);
     await fenceUnstartedScheduleRunsOnSplitTx(scope, tx, schedule.id, now);
   }
   return { stopped: true };
+}
+
+/** The stop rule's switch-off on the split layout, on the same `tx`. */
+async function disableScheduleOnSplitTx(
+  scope: NetworkScope,
+  tx: Prisma.TransactionClient,
+  scheduleId: string,
+): Promise<void> {
+  await tx.$executeRaw`
+    UPDATE ${scope.networkTable("soko_bot_schedule")}
+    SET "enabled" = false, "updatedAt" = ${new Date()}
+    WHERE "id" = ${scheduleId}::uuid
+  `;
 }
 
 /**

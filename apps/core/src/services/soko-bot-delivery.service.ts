@@ -353,9 +353,10 @@ async function withFollowerSeoResult(
 
 /**
  * The delivery with its turn, on the split layout: the turn's schedule name
- * and key by one raw read on the delivery's transaction.
+ * and key by one raw read on the delivery's transaction. Exported for its
+ * twin test only.
  */
-async function readDeliveryOnSplitTx(
+export async function readDeliveryOnSplitTx(
   scope: NetworkScope,
   tx: Prisma.TransactionClient,
   id: string,
