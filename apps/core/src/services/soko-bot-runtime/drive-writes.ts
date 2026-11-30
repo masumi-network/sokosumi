@@ -25,6 +25,7 @@ import {
   publicDriveUrl,
 } from "@/lib/drive-blob";
 import { nudgeFileIndexing } from "@/lib/files/in-process-indexer";
+import { OWNER_SCHEDULE_OVERWRITE_REFUSAL_DETAIL } from "@/lib/soko-bot/owner-schedule-taint";
 import {
   activateDriveUploadResource,
   reserveDriveUploadResource,
@@ -44,6 +45,17 @@ import {
   SVG_MIME_TYPE,
 } from "./drive-reading";
 import { type RuntimeOperations } from "./operations";
+
+async function requiresTaintedCreateOnlyUpload(
+  authorized: AuthorizedSokoBotRuntime,
+): Promise<boolean> {
+  if (authorized.turn.source === "CHAT") return false;
+  const { isOwnerDirected, isTainted } = await import(
+    "@/lib/soko-bot/turn-loop"
+  );
+  if (!(await isTainted(authorized.turn.id))) return false;
+  return !(await isOwnerDirected(authorized.turn.id));
+}
 
 export async function newsletterImageFileUrl(
   runtime: RuntimeOperations,
@@ -120,7 +132,28 @@ export async function uploadFile(
   }
   // A reused name must not silently replace an owner's file: replacing one
   // takes an explicit `overwrite`, and only a text file can be replaced.
+  // A web-tainted unattended schedule turn is strictly create-only: it may
+  // never replace an existing file even with `overwrite: true`.
+  const createOnly = await requiresTaintedCreateOnlyUpload(authorized);
+  if (createOnly && input.overwrite) {
+    const { SokoBotTaintedActionError } = await import(
+      "@/lib/soko-bot/turn-loop"
+    );
+    throw new SokoBotTaintedActionError(
+      "upload_file",
+      OWNER_SCHEDULE_OVERWRITE_REFUSAL_DETAIL,
+    );
+  }
   const existing = await driveHead(pathname);
+  if (createOnly && existing) {
+    const { SokoBotTaintedActionError } = await import(
+      "@/lib/soko-bot/turn-loop"
+    );
+    throw new SokoBotTaintedActionError(
+      "upload_file",
+      OWNER_SCHEDULE_OVERWRITE_REFUSAL_DETAIL,
+    );
+  }
   if (existing && !input.overwrite) {
     throw new SokoBotRefusedUnsentError(
       `A file named "${input.filename}" already exists. To replace its content, call upload_file again with overwrite: true; to keep it, choose another name.`,
@@ -148,7 +181,7 @@ export async function uploadFile(
   await drivePut(pathname, input.content, {
     contentType,
     addRandomSuffix: false,
-    allowOverwrite: Boolean(existing),
+    allowOverwrite: createOnly ? false : Boolean(existing),
   });
   const activated = await activateDriveUploadResource({
     key,
@@ -486,7 +519,26 @@ export async function saveFileBytes(
     ? drive.pathnameIn(input.folder, input.filename)
     : drive.pathname(input.filename);
   const displayName = pathname.split("/").pop() ?? input.filename;
+  const createOnly = await requiresTaintedCreateOnlyUpload(authorized);
+  if (createOnly && input.overwrite) {
+    const { SokoBotTaintedActionError } = await import(
+      "@/lib/soko-bot/turn-loop"
+    );
+    throw new SokoBotTaintedActionError(
+      "upload_file",
+      OWNER_SCHEDULE_OVERWRITE_REFUSAL_DETAIL,
+    );
+  }
   const existing = await driveExists(pathname);
+  if (createOnly && existing) {
+    const { SokoBotTaintedActionError } = await import(
+      "@/lib/soko-bot/turn-loop"
+    );
+    throw new SokoBotTaintedActionError(
+      "upload_file",
+      OWNER_SCHEDULE_OVERWRITE_REFUSAL_DETAIL,
+    );
+  }
   if (existing && !input.overwrite)
     throw new SokoBotRefusedUnsentError(
       `A file named "${input.filename}" already exists. To replace it, call upload_file again with overwrite: true; to keep it, choose another name.`,
@@ -502,7 +554,7 @@ export async function saveFileBytes(
   await drivePut(pathname, bytes, {
     contentType,
     addRandomSuffix: false,
-    allowOverwrite: existing,
+    allowOverwrite: createOnly ? false : existing,
   });
   const activated = await activateDriveUploadResource({
     key,

@@ -10,6 +10,7 @@ import {
   SOKO_BOT_ROUTE_CAPABILITIES,
   SOKO_BOT_ROUTES,
   SOKO_BOT_TAINTED_OWN_POST_CAPABILITIES,
+  SOKO_BOT_TAINTED_OWNER_SCHEDULE_ARTIFACT_CAPABILITIES,
   SOKO_BOT_TAINTED_OWNER_UNSENT_POST_CAPABILITIES,
   SOKO_BOT_WEB_TAINTED_BLOCKED_CAPABILITIES,
   SOKO_BOT_WEB_TAINTED_OUTWARD_CAPABILITIES,
@@ -332,6 +333,29 @@ describe("Soko Bot route capability ceilings", () => {
       "schedule_social_post",
       "cancel_social_post",
     ]);
+    expect([...SOKO_BOT_TAINTED_OWNER_SCHEDULE_ARTIFACT_CAPABILITIES]).toEqual([
+      "upload_file",
+      "generate_image",
+    ]);
+    for (const artifact of SOKO_BOT_TAINTED_OWNER_SCHEDULE_ARTIFACT_CAPABILITIES) {
+      expect(SOKO_BOT_WEB_TAINTED_BLOCKED_CAPABILITIES).toContain(artifact);
+      expect(
+        SOKO_BOT_WEB_TAINTED_OUTWARD_CAPABILITIES as readonly string[],
+      ).not.toContain(artifact);
+    }
+    // Schedule creation/editing stays in OUTWARD so web-tainted chat or watch
+    // turns cannot plant or edit a future owner-authorized schedule prompt.
+    for (const scheduleMutation of [
+      "create_schedule",
+      "update_schedule",
+    ] as const) {
+      expect(SOKO_BOT_WEB_TAINTED_BLOCKED_CAPABILITIES).toContain(
+        scheduleMutation,
+      );
+      expect(SOKO_BOT_WEB_TAINTED_OUTWARD_CAPABILITIES).toContain(
+        scheduleMutation,
+      );
+    }
     for (const blocked of [
       "publish_social_post",
       ...ADS_WRITES,
