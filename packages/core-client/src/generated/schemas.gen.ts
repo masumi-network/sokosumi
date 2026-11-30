@@ -69901,6 +69901,45 @@ export const CmoUpdateSchema = {
             },
             maxItems: 3
         },
+        experiment: {
+            type: 'object',
+            properties: {
+                priorOutcome: {
+                    type: 'string',
+                    enum: [
+                        'won',
+                        'lost',
+                        'inconclusive',
+                        'none'
+                    ],
+                    description: 'How last week\'s experiment turned out before starting a new one: won, lost, inconclusive, or none when there was no prior experiment.'
+                },
+                hypothesis: {
+                    type: 'string',
+                    minLength: 1,
+                    maxLength: 400,
+                    description: 'What you expect the change to improve and why, grounded in this week\'s numbers.'
+                },
+                change: {
+                    type: 'string',
+                    minLength: 1,
+                    maxLength: 400,
+                    description: 'The exact change being tested next week (at most two variables).'
+                },
+                successMetric: {
+                    type: 'string',
+                    minLength: 1,
+                    maxLength: 400,
+                    description: 'The concrete recorded number and threshold that proves the change worked.'
+                }
+            },
+            required: [
+                'priorOutcome',
+                'hypothesis',
+                'change',
+                'successMetric'
+            ]
+        },
         id: {
             type: 'string'
         },

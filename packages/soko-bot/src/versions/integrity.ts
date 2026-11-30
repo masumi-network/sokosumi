@@ -1,6 +1,9 @@
 import { CMO_CHAT_GUIDANCE } from "../cmo-texts.js";
 import { SOKO_BOT_CAPABILITIES, type SokoBotCapability } from "../policy.js";
-import { WRITING_SKILLS } from "../writing-skills/index.js";
+import {
+  WEEKLY_ADAPTATION_SKILL_ID,
+  WRITING_SKILLS,
+} from "../writing-skills/index.js";
 import { applyAutoResultCardsSkill } from "./auto-result-cards.js";
 import {
   CMO_PRODUCTION_TOOLS,
@@ -66,6 +69,7 @@ const CAPABILITIES: ReadonlySet<string> = new Set(SOKO_BOT_CAPABILITIES);
 const NAMEABLE_SKILL_IDS: readonly string[] = [
   ...SOKO_BOT_SKILLS.map((skill) => skill.id),
   ...WRITING_SKILLS.map((skill) => skill.id),
+  WEEKLY_ADAPTATION_SKILL_ID,
 ].filter((id) => id.includes("-"));
 
 /**
@@ -88,7 +92,12 @@ function unreadableSkillNames(version: SokoBotVersion): string[] {
   const readable = new Set([
     ...version.skills,
     ...(version.profile === "cmo"
-      ? WRITING_SKILLS.map((skill) => skill.id)
+      ? [
+          ...WRITING_SKILLS.map((skill) => skill.id),
+          ...(version.weeklyMetricsAdaptation === true
+            ? [WEEKLY_ADAPTATION_SKILL_ID]
+            : []),
+        ]
       : sokoBotReadsPlaybooks(version.skills)
         ? WRITING_SKILLS.filter((skill) => skill.group === "playbooks").map(
             (skill) => skill.id,
@@ -185,6 +194,9 @@ export function versionIntegrityProblems(
     if (!version.strongModel) {
       problems.push("strongPostWriter requires strongModel");
     }
+  }
+  if (version.weeklyMetricsAdaptation === true && version.profile !== "cmo") {
+    problems.push('weeklyMetricsAdaptation requires profile: "cmo"');
   }
   const seen = new Set<string>();
   for (const id of version.skills) {

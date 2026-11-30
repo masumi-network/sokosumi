@@ -16793,6 +16793,24 @@ export type CmoUpdate = {
     results?: string;
     verdict?: 'hold' | 'fix' | 'test' | 'investigate';
     learnings?: Array<string>;
+    experiment?: {
+        /**
+         * How last week's experiment turned out before starting a new one: won, lost, inconclusive, or none when there was no prior experiment.
+         */
+        priorOutcome: 'won' | 'lost' | 'inconclusive' | 'none';
+        /**
+         * What you expect the change to improve and why, grounded in this week's numbers.
+         */
+        hypothesis: string;
+        /**
+         * The exact change being tested next week (at most two variables).
+         */
+        change: string;
+        /**
+         * The concrete recorded number and threshold that proves the change worked.
+         */
+        successMetric: string;
+    };
     id: string;
     at: Date;
     revertible: boolean;

@@ -159,6 +159,14 @@ export interface SokoBotVersion {
    * taint-blocked. Omitted: existing unapproved-draft-only ceiling holds.
    */
   taintedOwnerPostOps?: true;
+  /**
+   * CMO only: injects a deterministic weekly performance rollup into
+   * `cmo-weekly-review` turns and a recent weekly experiment ledger into
+   * `cmo-monthly-strategy` turns, and exposes the `weekly-adaptation`
+   * playbook. Omitted on all live and frozen versions (`v1..v40`,
+   * `cmo-v1..cmo-v29`), where behavior and DB queries stay byte-identical.
+   */
+  weeklyMetricsAdaptation?: true;
   /** Tool allowlist on top of the route ceiling; omit for all. */
   capabilities?: readonly SokoBotCapability[];
   /** AI Gateway regional inference pin; omit for global routing. */

@@ -1,0 +1,169 @@
+import { cmoJargonIn } from "@sokosumi/utils";
+import { describe, expect, it } from "vitest";
+import {
+  applyVersionCapabilities,
+  CMO_EXPERIMENT_OUTCOMES,
+  cmoReportUpdateInputSchema,
+  cmoWritingSkills,
+  composeSystemPrompt,
+  composeTurnPreamble,
+  getSokoBotVersion,
+  renderWritingSkill,
+  SOKO_BOT_CAPABILITIES,
+  SOKO_BOT_PRODUCT_VERSIONS,
+  SOKO_BOT_VERSIONS,
+  versionIntegrityProblems,
+  WEEKLY_ADAPTATION_SKILL_ID,
+  WEEKLY_ADAPTATION_WRITING_SKILL,
+  WRITING_SKILLS,
+} from "../index.js";
+
+const ALL_VERSIONS = [...SOKO_BOT_VERSIONS, ...SOKO_BOT_PRODUCT_VERSIONS];
+
+describe("weeklyMetricsAdaptation opt-in flag and playbook", () => {
+  it("stays omitted on every shipped and frozen version (v1..v40 and cmo-v1..cmo-v29)", () => {
+    for (const version of ALL_VERSIONS) {
+      expect(version.weeklyMetricsAdaptation, version.id).toBeUndefined();
+    }
+  });
+
+  it("enforces profile cmo in version integrity and passes on opted-in CMO versions", () => {
+    const v40 = getSokoBotVersion("v40");
+    expect(
+      versionIntegrityProblems(
+        { ...v40, weeklyMetricsAdaptation: true },
+        applyVersionCapabilities(v40, SOKO_BOT_CAPABILITIES),
+      ),
+    ).toContain('weeklyMetricsAdaptation requires profile: "cmo"');
+
+    const cmoOptIn = {
+      ...getSokoBotVersion("cmo-v29"),
+      weeklyMetricsAdaptation: true as const,
+    };
+    expect(
+      versionIntegrityProblems(
+        cmoOptIn,
+        applyVersionCapabilities(cmoOptIn, SOKO_BOT_CAPABILITIES),
+      ),
+    ).toEqual([]);
+  });
+
+  it("keeps weekly-adaptation out of frozen WRITING_SKILLS and gates it to opted-in CMO versions", () => {
+    const cmoV29 = getSokoBotVersion("cmo-v29");
+    const optedIn = { ...cmoV29, weeklyMetricsAdaptation: true as const };
+
+    expect(
+      WRITING_SKILLS.some((skill) => skill.id === WEEKLY_ADAPTATION_SKILL_ID),
+    ).toBe(false);
+    expect(
+      cmoWritingSkills(cmoV29.skills).some(
+        (skill) => skill.id === WEEKLY_ADAPTATION_SKILL_ID,
+      ),
+    ).toBe(false);
+    expect(
+      cmoWritingSkills(optedIn.skills, {
+        weeklyMetricsAdaptation: true,
+      }).some((skill) => skill.id === WEEKLY_ADAPTATION_SKILL_ID),
+    ).toBe(true);
+
+    // Static system prompt stays cache-invariant and byte-identical.
+    expect(composeSystemPrompt(optedIn)).toBe(composeSystemPrompt(cmoV29));
+
+    // Turn preamble preloads weekly-adaptation only on weekly turns when opted in.
+    expect(
+      composeTurnPreamble(cmoV29, undefined, {
+        clientTurnId: "cmo-weekly-review:1",
+        occasions: ["weekly"],
+      }),
+    ).not.toContain("# Weekly adaptation");
+    expect(
+      composeTurnPreamble(optedIn, undefined, {
+        clientTurnId: "cmo-weekly-review:1",
+        occasions: ["weekly"],
+      }),
+    ).toContain("# Weekly adaptation");
+    expect(
+      composeTurnPreamble(optedIn, undefined, {
+        clientTurnId: "cmo-daily-run:1",
+        occasions: ["daily"],
+      }),
+    ).not.toContain("# Weekly adaptation");
+  });
+
+  it("holds the weekly-adaptation playbook to plain words, checklist rules, and zero em-dashes or sparkles", () => {
+    const rendered = renderWritingSkill(WEEKLY_ADAPTATION_WRITING_SKILL);
+
+    expect(WEEKLY_ADAPTATION_WRITING_SKILL.id).toBe("weekly-adaptation");
+    expect(WEEKLY_ADAPTATION_WRITING_SKILL.group).toBe("playbooks");
+    expect(WEEKLY_ADAPTATION_WRITING_SKILL.channels).toEqual([]);
+    expect(WEEKLY_ADAPTATION_WRITING_SKILL.description).toMatch(/^Use when /);
+    expect(
+      WEEKLY_ADAPTATION_WRITING_SKILL.description.length,
+    ).toBeLessThanOrEqual(150);
+    expect(
+      WEEKLY_ADAPTATION_WRITING_SKILL.checklist.length,
+    ).toBeGreaterThanOrEqual(3);
+    expect(
+      WEEKLY_ADAPTATION_WRITING_SKILL.checklist.length,
+    ).toBeLessThanOrEqual(8);
+    expect(cmoJargonIn(rendered)).toEqual([]);
+    expect(rendered).not.toContain("\u2014");
+    expect(rendered).not.toContain("\u2013");
+    expect(rendered).not.toContain(String.fromCodePoint(0x2728));
+
+    for (const signal of [
+      "high_reach_low_er",
+      "low_reach_high_er",
+      "winning_segment",
+      "underperforming_segment",
+      "high_er_zero_clicks",
+      "publishing_failures",
+      "insufficient_sample",
+    ]) {
+      expect(rendered).toContain(signal);
+    }
+    expect(rendered).toContain("at most 2 variables");
+    expect(rendered).toContain("priorOutcome");
+  });
+
+  it("keeps report_update experiment optional and validates all four prior outcomes", () => {
+    const legacy = cmoReportUpdateInputSchema.parse({
+      kind: "weekly",
+      headline: "Held steady while collecting data",
+      verdict: "hold",
+      learnings: ["Need at least 10 posts before shifting formats."],
+    });
+    expect(legacy.experiment).toBeUndefined();
+
+    for (const priorOutcome of CMO_EXPERIMENT_OUTCOMES) {
+      const parsed = cmoReportUpdateInputSchema.parse({
+        kind: "weekly",
+        headline: "Scaled customer stories on LinkedIn",
+        verdict: "test",
+        experiment: {
+          priorOutcome,
+          hypothesis:
+            "Customer stories drove 2.1x median reaction rate across 4 posts.",
+          change:
+            "Shift 15% of next week's LinkedIn slots to customer stories.",
+          successMetric:
+            "LinkedIn median reaction rate stays above 4.0% over 5+ posts.",
+        },
+      });
+      expect(parsed.experiment?.priorOutcome).toBe(priorOutcome);
+    }
+
+    expect(
+      cmoReportUpdateInputSchema.safeParse({
+        kind: "weekly",
+        headline: "Invalid outcome",
+        experiment: {
+          priorOutcome: "maybe",
+          hypothesis: "Test",
+          change: "Test",
+          successMetric: "Test",
+        },
+      }).success,
+    ).toBe(false);
+  });
+});

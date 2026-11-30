@@ -15,6 +15,10 @@ import {
 } from "../policy.js";
 import { SOKO_BOT_TOOL_DESCRIPTIONS } from "../tool-contracts.js";
 import {
+  renderWritingSkill,
+  WEEKLY_ADAPTATION_WRITING_SKILL,
+} from "../writing-skills/index.js";
+import {
   AUTO_RESULT_CARDS_SKILL_USE_WHEN_OVERRIDES,
   applyAutoResultCardsSkill,
   applyAutoResultCardsToolDescription,
@@ -466,13 +470,24 @@ export function composeTurnPreamble(
   turn?: SokoBotPromptTurn,
 ): string {
   if (!version.skillsOnDemand) return "";
-  const { forTurn } = splitSkillsForTurn(version, turn?.occasions ?? []);
-  return [
-    turnSkillsSection(
-      forTurn.map((id) => getSokoBotSkillForVersion(id, version)),
-    ),
-    ...personaPrompt(version, persona),
-  ]
+  const occasions = turn?.occasions ?? [];
+  const { forTurn } = splitSkillsForTurn(version, occasions);
+  const turnSkills: SokoBotSkill[] = forTurn.map((id) =>
+    getSokoBotSkillForVersion(id, version),
+  );
+  if (
+    version.profile === "cmo" &&
+    version.weeklyMetricsAdaptation === true &&
+    occasions.includes("weekly")
+  ) {
+    turnSkills.push({
+      id: WEEKLY_ADAPTATION_WRITING_SKILL.id,
+      name: WEEKLY_ADAPTATION_WRITING_SKILL.name,
+      description: WEEKLY_ADAPTATION_WRITING_SKILL.description,
+      content: renderWritingSkill(WEEKLY_ADAPTATION_WRITING_SKILL),
+    });
+  }
+  return [turnSkillsSection(turnSkills), ...personaPrompt(version, persona)]
     .filter(Boolean)
     .join("\n\n");
 }

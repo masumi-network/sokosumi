@@ -5,6 +5,7 @@ import {
   SOKO_BOT_SKILLS,
   SOKO_BOT_TOOL_INPUT_SCHEMAS,
   sokoBotReadsPlaybooks,
+  WEEKLY_ADAPTATION_WRITING_SKILL,
   WRITING_SKILLS,
 } from "@sokosumi/soko-bot";
 import { resolveSokoBotVersion } from "@/services/soko-bot-version.service";
@@ -17,7 +18,18 @@ import {
 export function readWritingSkill(
   id: string,
   versionSkills?: readonly string[],
+  options?: { weeklyMetricsAdaptation?: boolean },
 ) {
+  if (
+    options?.weeklyMetricsAdaptation === true &&
+    id === WEEKLY_ADAPTATION_WRITING_SKILL.id
+  ) {
+    return {
+      skill: WEEKLY_ADAPTATION_WRITING_SKILL.id,
+      name: WEEKLY_ADAPTATION_WRITING_SKILL.name,
+      content: renderWritingSkill(WEEKLY_ADAPTATION_WRITING_SKILL),
+    };
+  }
   const revised = versionSkills
     ? cmoRevisedWritingSkills(versionSkills, WRITING_SKILLS)
     : [];
@@ -42,9 +54,13 @@ export function isSkillRead(capability: string): boolean {
   return SKILL_READS.has(capability);
 }
 
+type SkillReadContext = {
+  turn: Pick<AuthorizedSokoBotRuntime["turn"], "versionId">;
+};
+
 /** A skill read replayed for a retried call: the whole skill again. */
 export async function readSkillAgain(
-  authorized: AuthorizedSokoBotRuntime,
+  authorized: SkillReadContext,
   capability: string,
   input: unknown,
 ) {
@@ -55,6 +71,10 @@ export async function readSkillAgain(
   const skill = readWritingSkill(
     id,
     version.profile === "cmo" ? version.skills : undefined,
+    {
+      weeklyMetricsAdaptation:
+        version.profile === "cmo" && version.weeklyMetricsAdaptation === true,
+    },
   );
   if (!skill) throw new SokoBotRuntimeValidationError("No such writing skill.");
   return skill;
@@ -64,10 +84,7 @@ export async function readSkillAgain(
  * read_skill: one of the turn's version skills in full, or for Cuso a
  * writing skill, for versions whose prompt carries only a skill index.
  */
-export async function readSkill(
-  authorized: AuthorizedSokoBotRuntime,
-  input: unknown,
-) {
+export async function readSkill(authorized: SkillReadContext, input: unknown) {
   const { skill: id } = SOKO_BOT_TOOL_INPUT_SCHEMAS.read_skill.parse(input);
   const version = await resolveSokoBotVersion(authorized.turn.versionId);
   if (version.skills.includes(id)) {
@@ -83,9 +100,13 @@ export async function readSkill(
   }
   // Cuso reads every writing skill (with its version's revisions); a Soko Bot
   // with the playbooks (v39) reads only those, never the per-network post skills.
+  const weeklyAdaptation =
+    version.profile === "cmo" && version.weeklyMetricsAdaptation === true;
   const writing =
     version.profile === "cmo"
-      ? readWritingSkill(id, version.skills)
+      ? readWritingSkill(id, version.skills, {
+          weeklyMetricsAdaptation: weeklyAdaptation,
+        })
       : sokoBotReadsPlaybooks(version.skills) &&
           WRITING_SKILLS.some(
             (skill) => skill.id === id && skill.group === "playbooks",
@@ -95,7 +116,10 @@ export async function readSkill(
   if (writing) return writing;
   const writingIds =
     version.profile === "cmo"
-      ? WRITING_SKILLS.map((skill) => skill.id)
+      ? [
+          ...WRITING_SKILLS.map((skill) => skill.id),
+          ...(weeklyAdaptation ? [WEEKLY_ADAPTATION_WRITING_SKILL.id] : []),
+        ]
       : sokoBotReadsPlaybooks(version.skills)
         ? WRITING_SKILLS.filter((skill) => skill.group === "playbooks").map(
             (skill) => skill.id,

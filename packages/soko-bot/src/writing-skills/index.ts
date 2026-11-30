@@ -7,6 +7,11 @@ import { PAGE_WRITING_SKILLS } from "./pages.js";
 import { SOCIAL_WRITING_SKILLS } from "./social.js";
 import type { WritingSkill, WritingSkillGroup } from "./types.js";
 
+export {
+  WEEKLY_ADAPTATION_SKILL_ID,
+  WEEKLY_ADAPTATION_WRITING_SKILL,
+} from "./weekly-adaptation.js";
+
 export const WRITING_SKILL_GROUPS: readonly {
   key: WritingSkillGroup;
   name: string;
