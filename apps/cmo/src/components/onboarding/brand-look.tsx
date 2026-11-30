@@ -71,7 +71,7 @@ export function BrandLook({ visual }: { visual: BrandVisual }) {
           target="_blank"
           rel="noreferrer"
         >
-          Open DESIGN.md
+          View brand style guide
           <ArrowUpRight size={14} aria-hidden="true" />
         </a>
       ) : null}
