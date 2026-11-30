@@ -13,8 +13,14 @@
  *   A reply that comes back after a pause, a raise or a wipe writes nothing:
  *   the claim stays PENDING as it was, one log event records the purchase,
  *   and once Preprod is open again at that generation recovery looks the
- *   purchase up instead of buying again. Against the operator's real pause,
- *   gated, in both orders.
+ *   purchase up instead of buying again. Against the operator's real pause
+ *   and real raise, gated, in both orders, at admission and at the write
+ *   after the node's reply. Ticket 41's contract: what recovery does to a
+ *   claim of an old generation left in place when Preprod reopens.
+ * - Opt-in (`RUN_HIRE_LOCK_HOLD=true`): the write after the reply behind the
+ *   pause row held 6.25 s meets Prisma's 5 s transaction limit, writes
+ *   nothing, and is recovered by lookup; a Mainnet payment and its purchase
+ *   do not wait while Preprod's claim table is held exclusively 6.25 s.
  * - The owner's answer A (2026-11-29): each Network refuses a second claim of
  *   its own references only. A Preprod claim of a reference, in any status,
  *   changes nothing for a Mainnet payment with it, and the other way round.
@@ -69,6 +75,8 @@ const outside = vi.hoisted(() => ({
   applyHeld: null as Held | null,
   /** Holds the operator's pause after its update, before its commit. */
   operatorHeld: null as Held | null,
+  /** Holds the payment after its admission stamp, before its first write. */
+  chargeHeld: null as Held | null,
   /** The request's deferred purchase does not run: the claim stays as written. */
   deferPurchase: false,
 }));
@@ -168,6 +176,29 @@ vi.mock("@/helpers/preprod-access", async (importOriginal) => {
     }) satisfies typeof actual.recordPreprodAccessChange,
   };
 });
+vi.mock(
+  "@/routes/v1/tasks/[id]/events/settle-charge",
+  async (importOriginal) => {
+    const actual =
+      await importOriginal<
+        typeof import("@/routes/v1/tasks/[id]/events/settle-charge")
+      >();
+    return {
+      settleTaskEventCharge: (async (...args) => {
+        const held = outside.chargeHeld;
+        if (held) {
+          outside.chargeHeld = null;
+          const [{ pid }] = await args[0].tx.$queryRaw<
+            [{ pid: number }]
+          >`SELECT pg_backend_pid() AS pid`;
+          held.reached(pid);
+          await held.release;
+        }
+        return actual.settleTaskEventCharge(...args);
+      }) satisfies typeof actual.settleTaskEventCharge,
+    };
+  },
+);
 vi.mock("@/helpers/billing-notification-email", () => ({
   sendBillingNotificationEmail: vi.fn(async () => undefined),
 }));
@@ -200,6 +231,7 @@ vi.mock("@/helpers/task-notifications", async (importOriginal) => ({
 import { NotificationKind } from "@sokosumi/database";
 
 import {
+  PREPROD_PAUSE_KEY,
   raisePreprodGeneration,
   setPreprodPaused,
 } from "@/helpers/preprod-control";
@@ -218,6 +250,7 @@ import {
   creditCosts,
   credits,
   gate,
+  heldRaise,
   keepControl,
   made,
   networkDb,
@@ -238,6 +271,7 @@ const enabled =
   process.env.RUN_DATABASE_INTEGRATION_TESTS === "true" &&
   Boolean(process.env.DATABASE_URL?.startsWith("postgres")) &&
   onSplitLayout;
+const holding = enabled && process.env.RUN_HIRE_LOCK_HOLD === "true";
 const OUTCOME_DIR = process.env.PREPROD_CLAIM_OUTCOME_DIR;
 const observed: Record<string, unknown> = {};
 
@@ -317,6 +351,7 @@ beforeEach(async () => {
   outside.createHeld = null;
   outside.applyHeld = null;
   outside.operatorHeld = null;
+  outside.chargeHeld = null;
   outside.deferPurchase = false;
   if (enabled) await setControl("open", "10");
 });
@@ -654,6 +689,81 @@ describe.runIf(enabled)("A Cardano Task payment on Preprod", () => {
     CASE_TIMEOUT,
   );
 
+  // Ticket 41's contract: "the reset removes Preprod's Task payment claims
+  // before the pause is lifted". This pins what recovery does when that is
+  // not kept: a claim of an old generation still in Preprod's table while
+  // Preprod is open at a raised one. Its own fence refuses it for good; a
+  // recovery at the current generation takes it, looks its purchase up on
+  // Preprod's node first (never a second create), and writes the old claim
+  // under the new generation. No code path raises without the wipe today.
+  it.each([
+    ["finds the purchase", "ok", "PURCHASED"],
+    ["has no such purchase", "mismatch", "REFUNDED"],
+  ] as const)(
+    "ticket 41's contract: a claim of an old generation left in place when Preprod reopens; recovery at the new generation, whose node %s, writes it",
+    async (_label, resolved, status) => {
+      const scope = createNetworkScope("preprod");
+      const payer = await owner(record);
+      const taskId = await task(record, payer, coworker.id);
+      const atNode = gate();
+      const reply = gate();
+      outside.createHeld = {
+        reached: () => atNode.open(),
+        release: reply.passed,
+      };
+      expect(
+        (
+          await send(app, coworker.token, taskId, {
+            masumiPayment: payment(unit, "Preprod"),
+          })
+        ).status,
+      ).toBe(201);
+      await atNode.passed;
+      const [leased] = (await rows("preprod", payer.id)).claims;
+      if (!leased) throw new Error("no claim");
+      // The reset without its wipe: paused, raised, reopened.
+      await setPreprodPaused({
+        paused: true,
+        operatorId: "fixture-operator",
+        reason: "fixture reset",
+      });
+      expect(await raisePreprodGeneration()).toBe(11);
+      expectCoreLog("warn", REFUSAL_LOG, 2);
+      reply.open();
+      await settleBackground();
+      await setPreprodPaused({
+        paused: false,
+        operatorId: "fixture-operator",
+        reason: "fixture reopen without the wipe",
+      });
+      expect((await rows("preprod", payer.id)).claims).toEqual([leased]);
+      vi.useFakeTimers({ toFake: ["Date"], now: Date.now() + LEASE_MS + 1 });
+      outside.resolve.kind = resolved;
+      // Its own generation: refused, nothing written, no node call.
+      // The claim alone, as the cron's sync runs each claim it finds.
+      await expect(
+        claims.processTaskPaymentClaim(scope, leased.id, {
+          fence: claims.preprodClaimFence(10),
+        }),
+      ).resolves.toEqual({ status: "skipped" });
+      expect((await rows("preprod", payer.id)).claims).toEqual([leased]);
+      expect(outside.node).toEqual([{ network: "preprod", call: "create" }]);
+      // The current generation, as a cron at 11 would pass: taken and written.
+      await claims.processTaskPaymentClaim(scope, leased.id, {
+        fence: claims.preprodClaimFence(11),
+      });
+      vi.useRealTimers();
+      expect((await rows("preprod", payer.id)).claims).toMatchObject([
+        { id: leased.id, status, attemptCount: 2, processingToken: null },
+      ]);
+      expect(outside.node).toEqual([
+        { network: "preprod", call: "create" },
+        { network: "preprod", call: "resolve" },
+      ]);
+    },
+    CASE_TIMEOUT,
+  );
+
   it(
     "takes nothing and calls no node for a claim admitted at an older generation or while paused",
     async () => {
@@ -767,6 +877,165 @@ describe.runIf(enabled)("A Cardano Task payment on Preprod", () => {
         commit.open();
         expect((await pausing).paused).toBe(true);
         await settleBackground();
+        expect((await rows("preprod", payer.id)).claims).toEqual([leased]);
+        expect(outside.node).toEqual([{ network: "preprod", call: "create" }]);
+      } finally {
+        await watch.end();
+      }
+    },
+    CASE_TIMEOUT,
+  );
+  it(
+    "admits a payment that holds the pause row before the operator's raise at the old generation; the raise waits, then its worker writes nothing and calls no node",
+    async () => {
+      const payer = await owner(record);
+      const taskId = await task(record, payer, coworker.id);
+      const watch = await client();
+      try {
+        const at = gate<number | undefined>();
+        const release = gate();
+        outside.chargeHeld = { reached: at.open, release: release.passed };
+        const paying = post(taskId, {
+          masumiPayment: payment(unit, "Preprod"),
+        });
+        const holder = await at.passed;
+        if (holder === undefined) throw new Error("no backend");
+        const raising = raisePreprodGeneration();
+        // The raise's fence waits on the payment's FOR SHARE lock.
+        await waiterOn(watch, holder);
+        expectCoreLog("warn", REFUSAL_LOG, 1);
+        release.open();
+        const answer = await paying;
+        expect(answer.status).toBe(201);
+        expect(await raising).toBe(11);
+        // Admitted at 10, its lease refused at 11: the claim as written.
+        expect((await rows("preprod", payer.id)).claims).toMatchObject([
+          { status: "PENDING", attemptCount: 0, processingToken: null },
+        ]);
+        expect(outside.node).toEqual([]);
+      } finally {
+        await watch.end();
+      }
+    },
+    CASE_TIMEOUT,
+  );
+
+  it(
+    "makes a payment that reaches the pause row after the operator's raise retry and run at the raised generation",
+    async () => {
+      const payer = await owner(record);
+      const taskId = await task(record, payer, coworker.id);
+      const watch = await client();
+      try {
+        const raise = await heldRaise(raisePreprodGeneration, watch);
+        const paying = post(taskId, {
+          masumiPayment: payment(unit, "Preprod"),
+        });
+        // The payment's FOR SHARE waits on the raise's update.
+        await waiterOn(watch, raise.pid);
+        expect(await raise.commit()).toBe(11);
+        const answer = await paying;
+        expect(answer.status).toBe(201);
+        // The serializable payment met the raise's commit (40001), retried,
+        // and was admitted at 11: bought once.
+        expect((await rows("preprod", payer.id)).claims).toMatchObject([
+          { status: "PURCHASED", externalPurchaseId: "purchase-preprod" },
+        ]);
+        expect(outside.node).toEqual([{ network: "preprod", call: "create" }]);
+      } finally {
+        await watch.end();
+      }
+    },
+    CASE_TIMEOUT,
+  );
+
+  it(
+    "applies a reply whose write holds the pause row before the operator's raise, which waits for it",
+    async () => {
+      const payer = await owner(record);
+      const taskId = await task(record, payer, coworker.id);
+      const watch = await client();
+      try {
+        const at = gate<number | undefined>();
+        const release = gate();
+        outside.applyHeld = { reached: at.open, release: release.passed };
+        expect(
+          (
+            await send(app, coworker.token, taskId, {
+              masumiPayment: payment(unit, "Preprod"),
+            })
+          ).status,
+        ).toBe(201);
+        const holder = await at.passed;
+        if (holder === undefined) throw new Error("no backend");
+        const raising = raisePreprodGeneration();
+        await waiterOn(watch, holder);
+        release.open();
+        await settleBackground();
+        expect(await raising).toBe(11);
+        expect((await rows("preprod", payer.id)).claims).toMatchObject([
+          { status: "PURCHASED", externalPurchaseId: "purchase-preprod" },
+        ]);
+        expect(outside.node).toEqual([{ network: "preprod", call: "create" }]);
+      } finally {
+        await watch.end();
+      }
+    },
+    CASE_TIMEOUT,
+  );
+
+  it(
+    "leaves a reply unwritten when the operator's raise holds the row first; its own fence never buys it again",
+    async () => {
+      const scope = createNetworkScope("preprod");
+      const payer = await owner(record);
+      const taskId = await task(record, payer, coworker.id);
+      const reference = randomBytes(20).toString("hex");
+      const watch = await client();
+      try {
+        const atNode = gate();
+        const reply = gate();
+        outside.createHeld = {
+          reached: () => atNode.open(),
+          release: reply.passed,
+        };
+        expect(
+          (
+            await send(app, coworker.token, taskId, {
+              masumiPayment: payment(unit, "Preprod", reference),
+            })
+          ).status,
+        ).toBe(201);
+        await atNode.passed;
+        const [leased] = (await rows("preprod", payer.id)).claims;
+        const raise = await heldRaise(raisePreprodGeneration, watch);
+        expectCoreLog("warn", REFUSAL_LOG, 2);
+        reply.open();
+        // The reply's write waits on the raise's update.
+        await waiterOn(watch, raise.pid);
+        expect(await raise.commit()).toBe(11);
+        await settleBackground();
+        expect((await rows("preprod", payer.id)).claims).toEqual([leased]);
+        const [refusal] = coreLogEvents().filter(
+          (event) => event.operation === "task_payment_claim_fence",
+        ) as { warnings?: { details?: unknown }[] }[];
+        // The purchase is not lost: its id is in the record.
+        expect(refusal?.warnings?.[0]?.details).toEqual({
+          blockchainIdentifier: reference,
+          purchaseId: "purchase-preprod",
+          preprodGeneration: 10,
+          reason: "soko_bot_network_stale",
+        });
+        // Open at 11, the lease run out: its own fence refuses it again,
+        // with no node call; ticket 41's wipe removes it.
+        if (!leased) throw new Error("no claim");
+        vi.useFakeTimers({ toFake: ["Date"], now: Date.now() + LEASE_MS + 1 });
+        await expect(
+          claims.processTaskPaymentClaim(scope, leased.id, {
+            fence: claims.preprodClaimFence(10),
+          }),
+        ).resolves.toEqual({ status: "skipped" });
+        vi.useRealTimers();
         expect((await rows("preprod", payer.id)).claims).toEqual([leased]);
         expect(outside.node).toEqual([{ network: "preprod", call: "create" }]);
       } finally {
@@ -973,3 +1242,147 @@ describe.runIf(enabled)(
     );
   },
 );
+
+describe.runIf(holding)("Preprod's fences and tables held 6.25 s", () => {
+  it(
+    "waits, meets Prisma's 5 s transaction limit, writes nothing, and is recovered by lookup once the row is free",
+    async () => {
+      const scope = createNetworkScope("preprod");
+      const payer = await owner(record);
+      const taskId = await task(record, payer, coworker.id);
+      const reference = randomBytes(20).toString("hex");
+      const holder = await client();
+      const watch = await client();
+      try {
+        const atNode = gate();
+        const reply = gate();
+        outside.createHeld = {
+          reached: () => atNode.open(),
+          release: reply.passed,
+        };
+        const answer = await send(app, coworker.token, taskId, {
+          masumiPayment: payment(unit, "Preprod", reference),
+        });
+        // What the payer gets: the request answered before the reply.
+        expect(answer.status).toBe(201);
+        await atNode.passed;
+        const [leased] = (await rows("preprod", payer.id)).claims;
+        const {
+          rows: [self],
+        } = await holder.query("SELECT pg_backend_pid() AS pid");
+        await holder.query("BEGIN");
+        // The operator's fence: the pause row's update, uncommitted.
+        await holder.query(
+          `UPDATE "${testSchemaNames().DATABASE_SCHEMA_SHARED}"."sync_metadata" SET "cursorId" = "cursorId" WHERE "key" = $1`,
+          [PREPROD_PAUSE_KEY],
+        );
+        expectCoreLog(
+          "error",
+          "Could not read the Preprod pause and generation",
+        );
+        expectCoreLog("warn", REFUSAL_LOG, 1);
+        const released = Date.now();
+        reply.open();
+        await waiterOn(watch, self.pid);
+        await new Promise((resolve) => setTimeout(resolve, 6_250));
+        await holder.query("ROLLBACK");
+        await settleBackground();
+        // It waited at least Prisma's limit, then counted the control as
+        // unreadable: nothing written, the reply's purchase in the record.
+        expect(Date.now() - released).toBeGreaterThanOrEqual(5_000);
+        expect((await rows("preprod", payer.id)).claims).toEqual([leased]);
+        const [refusal] = coreLogEvents().filter(
+          (event) => event.operation === "task_payment_claim_fence",
+        ) as { warnings?: { details?: unknown }[] }[];
+        expect(refusal?.warnings?.[0]?.details).toEqual({
+          blockchainIdentifier: reference,
+          purchaseId: "purchase-preprod",
+          preprodGeneration: 10,
+          reason: "preprod_control_unavailable",
+        });
+        // The row free and the lease run out: looked up, not bought again.
+        outside.resolve.kind = "ok";
+        vi.useFakeTimers({
+          toFake: ["Date"],
+          now: Date.now() + LEASE_MS + 1,
+        });
+        if (!leased) throw new Error("no claim");
+        await expect(
+          claims.processTaskPaymentClaim(scope, leased.id, {
+            fence: claims.preprodClaimFence(10),
+          }),
+        ).resolves.toEqual({
+          status: "purchased",
+          purchaseId: "purchase-preprod",
+        });
+        vi.useRealTimers();
+        expect((await rows("preprod", payer.id)).claims).toMatchObject([
+          { id: leased.id, status: "PURCHASED", attemptCount: 2 },
+        ]);
+        expect(outside.node).toEqual([
+          { network: "preprod", call: "create" },
+          { network: "preprod", call: "resolve" },
+        ]);
+      } finally {
+        await holder.end();
+        await watch.end();
+      }
+    },
+    CASE_TIMEOUT,
+  );
+  it(
+    "runs a Mainnet payment and its purchase without a wait while Preprod's claim table is held exclusively 6.25 s",
+    async () => {
+      const reference = randomBytes(20).toString("hex");
+      const payer = await owner(record);
+      const preprodTask = await task(record, payer, coworker.id);
+      await post(preprodTask, {
+        masumiPayment: payment(unit, "Preprod", reference),
+      });
+      const mainnetPayer = await owner(record);
+      const mainnetTask = await task(record, mainnetPayer, coworker.id);
+      const holder = await client();
+      const watch = await client();
+      try {
+        const {
+          rows: [self],
+        } = await holder.query("SELECT pg_backend_pid() AS pid");
+        await holder.query("BEGIN");
+        await holder.query(
+          `LOCK TABLE "${testSchemaNames().DATABASE_SCHEMA_PREPROD}"."task_payment_claim" IN ACCESS EXCLUSIVE MODE`,
+        );
+        const until = Date.now() + 6_250;
+        outside.node.length = 0;
+        const started = Date.now();
+        // The request and its purchase, same reference as the Preprod claim.
+        const answer = await post(
+          mainnetTask,
+          { masumiPayment: payment(unit, undefined, reference) },
+          "mainnet",
+        );
+        const elapsed = Date.now() - started;
+        // Nobody waited on the held table while the payment ran.
+        const { rows: waiting } = await watch.query(
+          `SELECT count(*)::int AS n FROM pg_stat_activity WHERE $1::int = ANY(pg_blocking_pids(pid))`,
+          [self.pid],
+        );
+        expect(Date.now()).toBeLessThan(until);
+        await new Promise((resolve) =>
+          setTimeout(resolve, Math.max(0, until - Date.now())),
+        );
+        await holder.query("ROLLBACK");
+        expect(answer.status).toBe(201);
+        expect((waiting[0] as { n: number }).n).toBe(0);
+        expect(elapsed).toBeLessThan(6_250);
+        expect(outside.node).toEqual([{ network: "mainnet", call: "create" }]);
+        expect((await rows("mainnet", mainnetPayer.id)).claims).toMatchObject([
+          { status: "PURCHASED", network: "Mainnet" },
+        ]);
+      } finally {
+        await holder.end();
+        await watch.end();
+      }
+    },
+    CASE_TIMEOUT,
+  );
+});
