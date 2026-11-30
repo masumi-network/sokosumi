@@ -10,7 +10,10 @@ import { createPersonalWorkspace } from "@/helpers/personal-workspace";
 import { createNetworkScope, type NetworkDb } from "@/lib/db/network-scope";
 import prisma from "@/lib/db/prisma";
 import type { Network } from "@/lib/network";
-import { markTaskPaymentClaimPurchased } from "@/services/task-payment-claim.service";
+import {
+  markTaskPaymentClaimPurchased,
+  preprodClaimFence,
+} from "@/services/task-payment-claim.service";
 import { onSplitLayout } from "@/test/split-layout";
 import {
   createCoreApp,
@@ -18,6 +21,11 @@ import {
   ORIGIN,
   signIn,
 } from "@/test-fixtures/core-session";
+import {
+  keepControl,
+  made,
+  setControl,
+} from "@/test-fixtures/preprod-task-payment";
 
 await vi.hoisted(async () => {
   const { isSplitLayout } = await import("@/test/split-layout-pending");
@@ -333,12 +341,31 @@ describe.runIf(enabled)(
         await claim(org, "PENDING", false, "preprod", twin.id);
         expect(await preview(org)).toEqual([pending]);
         await refused(await remove(org), pending);
-        await markTaskPaymentClaimPurchased(
-          createNetworkScope("preprod"),
-          twin.id,
-          uuidv7(),
-        );
+        // A Preprod claim settles under its fence, as the route's worker does:
+        // Preprod open at the generation the claim was admitted at.
+        const control = made();
+        await keepControl(control);
+        try {
+          await setControl("open", "10");
+          await markTaskPaymentClaimPurchased(
+            createNetworkScope("preprod"),
+            twin.id,
+            uuidv7(),
+            undefined,
+            preprodClaimFence(10),
+          );
+        } finally {
+          for (const restore of control.removals) await restore();
+        }
         await deleted(org);
+        expect(
+          await createNetworkScope(
+            "mainnet",
+          ).networkDb.taskPaymentClaim.findUniqueOrThrow({
+            where: { id: twin.id },
+            select: { status: true },
+          }),
+        ).toEqual({ status: "PENDING" });
       },
     );
 
