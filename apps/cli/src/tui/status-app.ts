@@ -29,6 +29,7 @@ import {
 import {
   assertApiKeyTarget,
   type CliTargetConfig,
+  type RequestNetwork,
   resolveCliConfig,
   sanitizeApiUrl,
   targetFromUserApiKey,
@@ -77,6 +78,7 @@ export interface StatusAppOptions {
   clientIdOverride?: string;
   targetExplicit?: boolean;
   networkSelectionLocked?: boolean;
+  network?: RequestNetwork;
 }
 
 type AuthScreen =
@@ -335,6 +337,7 @@ function StatusApp({
   clientIdOverride,
   targetExplicit = false,
   networkSelectionLocked = false,
+  network,
   coreClient: coreClientOverride,
 }: Required<Pick<StatusAppOptions, "authManager" | "env" | "config">> &
   Pick<
@@ -348,6 +351,7 @@ function StatusApp({
   > & {
     targetExplicit?: boolean;
     networkSelectionLocked?: boolean;
+    network?: RequestNetwork;
   }) {
   const { exit } = useApp();
   const [authState, setAuthState] = useState<InitialAuthState>({
@@ -393,6 +397,8 @@ function StatusApp({
             clientId: selectedConfig.clientId,
             authBaseUrl: selectedConfig.authBaseUrl,
             clientSecret: selectedConfig.clientSecret,
+            // On the old Preprod host the host is the Network: no header.
+            network: selectedConfig.target === "preprod" ? undefined : network,
           }),
       }),
     // `env` deliberately omitted: callers pass a session-stable object
@@ -406,6 +412,8 @@ function StatusApp({
       selectedConfig.authBaseUrl,
       selectedConfig.clientId,
       selectedConfig.clientSecret,
+      selectedConfig.target,
+      network,
     ],
   );
   const [vendors, setVendors] = useState<Vendor[]>([]);
@@ -1128,6 +1136,7 @@ export async function renderStatusApp({
   clientIdOverride,
   targetExplicit = false,
   networkSelectionLocked = false,
+  network,
 }: StatusAppOptions = {}): Promise<{ tui: true }> {
   const manager = createSessionAuthManager({
     config,
@@ -1148,6 +1157,7 @@ export async function renderStatusApp({
       clientIdOverride,
       targetExplicit,
       networkSelectionLocked,
+      network,
     }),
   );
   await waitUntilExit();

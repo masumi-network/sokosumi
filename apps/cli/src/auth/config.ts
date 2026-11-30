@@ -1,6 +1,10 @@
 import { Buffer } from "node:buffer";
 
+import { CliError } from "../cli/errors.js";
+
 type CliTarget = "mainnet" | "preprod" | "custom";
+
+export type RequestNetwork = "mainnet" | "preprod";
 
 export type CliEnvironment = Readonly<Record<string, string | undefined>>;
 
@@ -115,6 +119,33 @@ function resolveTargetFromApiUrl(apiUrl: string): CliTarget {
   if (normalized === MAINNET_API_URL) return "mainnet";
   if (normalized === PREPROD_API_URL) return "preprod";
   return "custom";
+}
+
+/**
+ * The Network a `/v1` request names (`X-Sokosumi-Network`), from
+ * `SOKOSUMI_NETWORK`. Exact match, no trimming, no case folding: Core's
+ * `namedNetwork` is exact. `undefined` means the request names none.
+ */
+export function resolveRequestNetwork(
+  value: string | undefined,
+  target: CliTargetConfig["target"],
+): RequestNetwork | undefined {
+  if (value === undefined || value === "") return undefined;
+  if (value !== "mainnet" && value !== "preprod") {
+    throw new CliError(
+      "VALIDATION",
+      "SOKOSUMI_NETWORK must be mainnet or preprod.",
+    );
+  }
+  // On the old Preprod host the host is the Network.
+  if (target !== "preprod") return value;
+  if (value === "mainnet") {
+    throw new CliError(
+      "VALIDATION",
+      "SOKOSUMI_NETWORK=mainnet contradicts the Preprod host. Remove --preprod or the variable.",
+    );
+  }
+  return undefined;
 }
 
 export function resolveTargetScope(target: CliTarget, apiUrl: string): string {

@@ -11,7 +11,9 @@ import {
   type CliTargetConfig,
   MAINNET_API_URL,
   PREPROD_API_URL,
+  type RequestNetwork,
   resolveCliConfig,
+  resolveRequestNetwork,
   resolveTargetScope,
   sanitizeApiUrl,
   targetFromUserApiKey,
@@ -54,6 +56,7 @@ export interface CliSession {
   env: AuthEnvironment;
   config: CliTargetConfig;
   targetExplicit: boolean;
+  network: RequestNetwork | undefined;
   authManager: AuthManager;
 }
 
@@ -165,10 +168,12 @@ export function bootstrapCliSession({
     authUrl,
     clientId,
   });
+  const network = resolveRequestNetwork(env.SOKOSUMI_NETWORK, config.target);
   return {
     env,
     config,
     targetExplicit: Boolean(preprod || apiUrl || env.SOKOSUMI_API_URL),
+    network,
     authManager: createSessionAuthManager({
       config,
       environment: env,

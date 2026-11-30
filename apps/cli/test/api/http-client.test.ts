@@ -666,3 +666,82 @@ test("Coworker client redacts response and fetch errors without retrying", async
     assert.equal(requests, 1);
   }
 });
+
+async function coreHeaderNames(
+  options: { network?: "mainnet" | "preprod"; apiUrl?: string } = {},
+) {
+  let headers: Headers | undefined;
+  const client = createCoreHttpClient({
+    apiUrl: options.apiUrl ?? "https://api.example.test",
+    authManager: createManager(),
+    environment: { SOKOSUMI_AUTH_TOKEN: "environment-token" },
+    organizationSlug: "acme",
+    ...(options.network ? { network: options.network } : {}),
+    fetchImpl: async (_input, init) => {
+      headers = new Headers(init?.headers);
+      return new Response(JSON.stringify({ ok: true }), { status: 200 });
+    },
+  });
+  await client.post("/v1/agents", { name: "x" });
+  return { headers: headers as Headers, names: [...(headers?.keys() ?? [])] };
+}
+
+test("Core client without a network sends exactly the headers it sent before", async () => {
+  const { names } = await coreHeaderNames();
+  assert.deepEqual(names, [
+    "accept",
+    "authorization",
+    "content-type",
+    "x-organization-slug",
+  ]);
+});
+
+test("Core client names the Network it is given on every HTTP method", async () => {
+  for (const network of ["preprod", "mainnet"] as const) {
+    const seen: (string | null)[] = [];
+    const client = createCoreHttpClient({
+      apiUrl: "https://api.example.test",
+      authManager: createManager(),
+      network,
+      fetchImpl: async (_input, init) => {
+        seen.push(new Headers(init?.headers).get("x-sokosumi-network"));
+        return new Response(JSON.stringify({ ok: true }), { status: 200 });
+      },
+    });
+    await client.get("/v1/agents");
+    await client.post("/v1/agents", {});
+    await client.put("/v1/agents/a", {});
+    await client.patch("/v1/agents/a", {});
+    await client.delete("/v1/agents/a");
+    assert.deepEqual(seen, [network, network, network, network, network]);
+  }
+});
+
+test("the Network header is the only header the network option adds", async () => {
+  const without = await coreHeaderNames();
+  const withNetwork = await coreHeaderNames({ network: "preprod" });
+  assert.deepEqual(
+    withNetwork.names.filter((name) => !without.names.includes(name)),
+    ["x-sokosumi-network"],
+  );
+  for (const name of without.names) {
+    assert.equal(withNetwork.headers.get(name), without.headers.get(name));
+  }
+});
+
+test("Coworker client never sends the Network header", async () => {
+  let headers: Headers | undefined;
+  const client = createCoworkerHttpClient({
+    apiKey: "coworker_key",
+    contextUserId: "user-1",
+    fetchImpl: async (_input, init) => {
+      headers = new Headers(init?.headers);
+      return new Response(JSON.stringify({ ok: true }), { status: 200 });
+    },
+  });
+  await client.post("/v1/coworkers/me", {});
+  assert.deepEqual(
+    [...(headers?.keys() ?? [])],
+    ["accept", "authorization", "content-type", "x-context-user-id"],
+  );
+});

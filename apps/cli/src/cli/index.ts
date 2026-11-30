@@ -288,6 +288,7 @@ function getCoreClient(
       clientSecret: session.config.clientSecret,
       environment: session.env,
       organizationSlug,
+      network: session.network,
     })
   );
 }
@@ -541,6 +542,7 @@ export async function runCli(
         clientIdOverride: options["client-id"],
         targetExplicit,
         networkSelectionLocked,
+        network: session.network,
         ...(dependencies.coreClient
           ? { coreClient: dependencies.coreClient }
           : {}),
