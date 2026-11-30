@@ -245,8 +245,8 @@ const CHARGES: Record<Charge, (reference: string) => object> = {
   }),
   "credit-only": () => ({ credits: 1 }),
 };
-/** The charges each case runs: a Cardano payment on Preprod is refused here. */
-const KINDS = ["credit-only"] as const satisfies Charge[];
+/** The charges each case runs. */
+const KINDS = ["cardano", "credit-only"] as const satisfies Charge[];
 /** A credit-only event names no Network: its header names Preprod. */
 const headerOf = (charge: Charge): Network | undefined =>
   charge === "credit-only" ? "preprod" : undefined;

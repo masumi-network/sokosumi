@@ -75,6 +75,7 @@ import {
 import { sourceImportService } from "@/services/source-import.service";
 import {
   createTaskPaymentClaim,
+  preprodClaimFence,
   processTaskPaymentClaim,
 } from "@/services/task-payment-claim.service";
 import { createTaskEventRoute, type TaskEventRouteMode } from "./event-route";
@@ -266,6 +267,8 @@ function mountTaskEventRoute(
       let chargedMasumiPayment = false;
       let pausedForInsufficientBalance = false;
       let chargedScope: NetworkScope | undefined;
+      /** Preprod's generation at admission: the claim's fence. */
+      let preprodGeneration: number | undefined;
 
       if (requestsCharge) {
         const namedNetwork = masumiPayment?.PaymentSource?.network;
@@ -278,17 +281,16 @@ function mountTaskEventRoute(
         // only. `prepareAuditSettlement`'s read above tells (a settlement
         // without an analysis never gets here), so this reads nothing; never
         // throws while routing is off.
-        // shortcut: a Cardano payment is Mainnet's until its claim takes the
-        // Preprod fence (29-3c, second part).
-        if (masumiPayment || seoAnalysisTask)
-          requireMainnetMasumiPayment(scope);
+        if (seoAnalysisTask) requireMainnetMasumiPayment(scope);
         // Preprod's admission, before the charge's first write: the pause row
         // is locked FOR SHARE until this transaction commits, so an operator's
         // pause or raise waits for it or makes it retry; paused or unreadable
         // is the retryable 503. Mainnet reads nothing. While routing is off
         // the scope is Mainnet's or the request's refused one, which the
         // charge answers below as on `origin/main`.
-        if (isNetworkRoutingEnabled()) await networkStamp(scope.network, tx);
+        const admitted = isNetworkRoutingEnabled()
+          ? await networkStamp(scope.network, tx)
+          : undefined;
         const settled = await settleTaskEventCharge({
           task,
           credits,
@@ -298,7 +300,10 @@ function mountTaskEventRoute(
         });
         cents = settled.cents;
         transactionId = settled.transactionId;
-        if (transactionId) chargedScope = scope;
+        if (transactionId) {
+          chargedScope = scope;
+          preprodGeneration = admitted?.preprodGeneration;
+        }
         chargedMasumiPayment = settled.chargedMasumiPayment;
         if (settled.eventStatus != null) {
           eventStatus = settled.eventStatus;
@@ -441,6 +446,7 @@ function mountTaskEventRoute(
         taskPaymentClaimId,
         pausedForInsufficientBalance,
         chargedScope,
+        preprodGeneration,
         approvedAuditCompletion,
       };
     };
@@ -476,6 +482,7 @@ function mountTaskEventRoute(
       taskPaymentClaimId,
       pausedForInsufficientBalance,
       chargedScope,
+      preprodGeneration,
     } = transactionResult;
 
     // Retry the original page and date selection at settlement if Google was unavailable at start.
@@ -616,10 +623,13 @@ function mountTaskEventRoute(
       // lands on this request's event.
       const masumiPurchasePromise = runAsBackgroundWork(async () => {
         try {
-          const result = await processTaskPaymentClaim(
-            chargedScope,
-            taskPaymentClaimId,
-          );
+          // A Preprod claim's writes take the fence of the generation it was
+          // admitted at; Mainnet's run as before.
+          const result = await (preprodGeneration === undefined
+            ? processTaskPaymentClaim(chargedScope, taskPaymentClaimId)
+            : processTaskPaymentClaim(chargedScope, taskPaymentClaimId, {
+                fence: preprodClaimFence(preprodGeneration),
+              }));
           if (result.status === "purchased") {
             createCoreLogger({
               ...purchaseContext,
