@@ -890,6 +890,11 @@ describe.runIf(onPostgres)(
           },
         );
         expect(settledResponse.status).toBe(201);
+        expect((await settledResponse.json()).data).toMatchObject({
+          status: "COMPLETED",
+          credits: 150,
+          transactionId: expect.any(String),
+        });
         expect(await billingRow(settledTaskId)).toMatchObject({
           status: "settled",
           approvedMaxCredits: null,
