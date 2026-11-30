@@ -75,6 +75,9 @@ export function FeedItemRow({
           variant="ghost"
           aria-expanded={replying}
           onClick={() => {
+            // Safari does not focus a clicked button; closing would drop
+            // focus from the hidden editor to the page.
+            replyButton.current?.focus();
             setComposerOpened(true);
             setFocusAsked(true);
             setReplying((open) => !open);

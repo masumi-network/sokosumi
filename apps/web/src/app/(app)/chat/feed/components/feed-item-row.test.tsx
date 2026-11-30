@@ -1,5 +1,5 @@
 import type { ChatFeedItem, ChatRoomMessage } from "@sokosumi/core-client";
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { NextIntlClientProvider } from "next-intl";
 import { describe, expect, it, vi } from "vitest";
@@ -60,6 +60,20 @@ describe("FeedItemRow", () => {
     await user.click(reply);
 
     expect(screen.getByLabelText("reply")).toHaveValue("on it");
+  });
+
+  it("keeps focus on Reply when it closes the composer", async () => {
+    const user = userEvent.setup();
+    renderRow();
+    const reply = screen.getByRole("button", { name: "Reply" });
+    await user.click(reply);
+    screen.getByLabelText("reply").focus();
+
+    // fireEvent does not focus the button, as a click in Safari does not.
+    fireEvent.click(reply);
+
+    expect(reply).toHaveAttribute("aria-expanded", "false");
+    expect(reply).toHaveFocus();
   });
 
   it("gives up focus for the composer once the reader leaves the row", async () => {
