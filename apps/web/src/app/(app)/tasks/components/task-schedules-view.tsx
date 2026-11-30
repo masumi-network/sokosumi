@@ -92,7 +92,7 @@ export function TaskSchedulesView({
   const allTabRef = useRef<HTMLButtonElement | null>(null);
   // The filter is server state; show the pick until the navigation lands.
   const [shownState, setShownState] = useOptimistic(selectedState);
-  const [, startFiltering] = useTransition();
+  const [isFiltering, startFiltering] = useTransition();
 
   const { armShowAllFocus, clearShowAllFocus } =
     useTaskSchedulesShowAllFocus(allTabRef);
@@ -235,9 +235,15 @@ export function TaskSchedulesView({
       </div>
 
       {/* One panel, always the shown state's, so the list is its tab's panel. */}
+      {/* The rows stay the old state's until the navigation lands, so dim them. */}
       <TabsContent
-        className={cn(HOLDER_CLASS, "flex flex-col gap-4")}
+        className={cn(
+          HOLDER_CLASS,
+          "flex flex-col gap-4 transition-opacity",
+          isFiltering && "opacity-50",
+        )}
         value={shownValue}
+        aria-busy={isFiltering || undefined}
       >
         {searching && rows.length === 0 ? (
           <p

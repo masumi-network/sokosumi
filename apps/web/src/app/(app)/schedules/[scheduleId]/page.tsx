@@ -406,6 +406,10 @@ function formatEnds(
   t: Awaited<ReturnType<typeof getTranslations<"App.Tasks.Schedules">>>,
   formatDate: (date: Date) => string,
 ): string {
+  // Ending early leaves the planned end in the rule; it no longer applies.
+  if (schedule.state === TaskScheduleState.ENDED) {
+    return t(`state.${TaskScheduleState.ENDED}`);
+  }
   const { endsMode, endsOn, targetRunCount } = schedule.rule;
   if (endsMode === TaskScheduleEndsMode.ON && endsOn) {
     return t("Detail.endsOn", { date: formatDate(endsOn) });

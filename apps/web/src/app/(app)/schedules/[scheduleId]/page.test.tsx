@@ -207,6 +207,20 @@ describe("TaskScheduleDetailPage", () => {
     ).not.toHaveTextContent("Detail.taskRunNow");
   });
 
+  it("says an ended schedule has ended instead of its planned end", async () => {
+    getScheduleMock.mockResolvedValue({
+      ...SCHEDULE,
+      state: "ENDED",
+      rule: { ...SCHEDULE.rule, endsMode: "AFTER", targetRunCount: 3 },
+    });
+
+    await renderPage();
+
+    const ends = screen.getByText("Detail.ends").nextElementSibling;
+    expect(ends).toHaveTextContent("state.ENDED");
+    expect(ends).not.toHaveTextContent("Detail.endsAfter");
+  });
+
   it.each([
     { schedule: SCHEDULE, title: "Weekly report" },
     { schedule: null, title: "title" },

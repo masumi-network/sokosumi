@@ -2673,7 +2673,7 @@
           "assignee": "Assignee",
           "project": "Project",
           "noProject": "No project",
-          "released": "Runs so far",
+          "released": "Scheduled runs so far",
           "endsOn": "On {date}",
           "endsAfter": "After {count, plural, one {# run} other {# runs}}",
           "endsNever": "Never"
