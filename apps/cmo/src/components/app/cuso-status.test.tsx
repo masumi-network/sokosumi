@@ -186,7 +186,7 @@ it("stands in his spotlight, the still of his pose until the rig is live", () =>
     <CusoStatus overview={calm} view="chat" now={NOW} onOpen={() => {}} />,
   );
   expect(html).toMatch(
-    /<span class="cuso-figure" aria-hidden="true"><span class="cuso-ground"><\/span><span class="cuso-poses" data-art="[a-z]+"><span class="cuso-shadow"><\/span><img class="cuso-still"/,
+    /<span class="cuso-figure" aria-hidden="true"><svg class="cuso-scenery".*?<\/svg><span class="cuso-ground"><\/span><span class="cuso-poses" data-art="[a-z]+"><span class="cuso-shadow"><\/span><img class="cuso-still"/,
   );
   // The brand guide's 2D drawing, never a PNG.
   expect(html).toContain(
