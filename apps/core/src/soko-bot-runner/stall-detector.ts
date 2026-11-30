@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { unwrapDeferredToolCall } from "../lib/soko-bot/deferred-tools";
 import { isReadOnlyToolName, isSleepOnlyToolCall } from "./rounds";
 
 /**
@@ -182,30 +183,31 @@ export class TurnStallDetector {
     const classified: ClassifiedCall[] = [];
     for (const call of results) {
       if (isErrorResultOutput(call.output)) continue;
-      const isPoll = POLL_STATUS_TOOLS.has(call.toolName);
-      const isSleep = isSleepOnlyToolCall({
+      const actual = unwrapDeferredToolCall({
         toolName: call.toolName,
         input: call.input,
       });
-      const isRead = isReadOnlyToolName(call.toolName);
+      const isPoll = POLL_STATUS_TOOLS.has(actual.toolName);
+      const isSleep = isSleepOnlyToolCall(actual);
+      const isRead = isReadOnlyToolName(actual.toolName);
       // Domain writes (excluding generic `bash`, which may be read-only
       // commands like `ls`/`echo`) represent confirmed state mutations.
       const isDomainWrite =
         !isRead &&
         !isSleep &&
-        call.toolName !== "bash" &&
-        !NON_PROGRESS_TOOLS.has(call.toolName);
+        actual.toolName !== "bash" &&
+        !NON_PROGRESS_TOOLS.has(actual.toolName);
       // Brand-new non-poll, non-sleep, non-bookkeeping calls (new domain writes
       // or unread reads) count as surrounding progress. Status polls count as
       // progress only on first observation of a target or a changed status.
       const isNonPollProgressEligible =
-        !isPoll && !isSleep && !NON_PROGRESS_TOOLS.has(call.toolName);
-      const inputDigest = canonicalDigest(call.input, false);
+        !isPoll && !isSleep && !NON_PROGRESS_TOOLS.has(actual.toolName);
+      const inputDigest = canonicalDigest(actual.input, false);
       const outputDigest = canonicalDigest(call.output, isPoll);
-      const targetKey = `${call.toolName}|${inputDigest}`;
-      const signature = `${call.toolName}|${inputDigest}|${outputDigest}`;
+      const targetKey = `${actual.toolName}|${inputDigest}`;
+      const signature = `${actual.toolName}|${inputDigest}|${outputDigest}`;
       classified.push({
-        toolName: call.toolName,
+        toolName: actual.toolName,
         isPoll,
         isSleep,
         isDomainWrite,

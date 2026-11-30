@@ -1669,4 +1669,97 @@ describe("the stall detector (E8)", () => {
     expect(doneCheckCalls).toBe(0);
     expect(result.text).toBe("Blocked: task list never changed.");
   });
+
+  it("includes wait_for and update_plan guidance when deferred capabilities are offered via call_tool", async () => {
+    const prompts: string[] = [];
+    const events: TurnStallEvent[] = [];
+    let polls = 0;
+
+    const deferredOnlyTools = {
+      call_tool: tool({
+        inputSchema: z.object({
+          name: z.string(),
+          input: z.record(z.string(), z.unknown()).optional(),
+        }),
+        execute: async ({ name }) => {
+          polls += 1;
+          return {
+            tool: name,
+            status: "RUNNING",
+            checkedAt: `2026-11-30T10:0${polls}:00Z`,
+          };
+        },
+      }),
+    };
+
+    const model = new MockLanguageModelV3({
+      doStream: async (callOptions) => {
+        const lastUser = callOptions.prompt.findLast((m) => m.role === "user");
+        const lastText =
+          lastUser && Array.isArray(lastUser.content)
+            ? lastUser.content
+                .map((part) => ("text" in part ? part.text : ""))
+                .join("")
+            : "";
+        prompts.push(lastText);
+        if (lastText.includes("Stop repeating that loop")) {
+          return streamOf({
+            content: [{ type: "text", text: "Waiting on image via watch." }],
+            finishReason: { unified: "stop", raw: "stop" },
+            warnings: [],
+            usage,
+          });
+        }
+        return streamOf({
+          content: [
+            {
+              type: "tool-call",
+              toolCallId: `deferred_${prompts.length}`,
+              toolName: "call_tool",
+              input: JSON.stringify({
+                name: "get_image",
+                input: { jobId: "img-42" },
+              }),
+            },
+          ],
+          finishReason: { unified: "tool-calls", raw: "tool_calls" },
+          warnings: [],
+          usage,
+        });
+      },
+    });
+
+    const result = await runTurnLoop({
+      model,
+      system: "You are a bot.",
+      message: "Check the image render.",
+      tools: deferredOnlyTools,
+      offeredCapabilities: ["get_image", "wait_for", "update_plan"],
+      maxSteps: 20,
+      background: false,
+      deadline: 10 * MINUTE,
+      stopped: new AbortController().signal,
+      now: () => 0,
+      stallDetector: true,
+      onStall: (event) => {
+        events.push(event);
+      },
+    });
+
+    expect(events).toEqual([
+      {
+        pattern: "poll_no_progress",
+        tools: ["get_image"],
+        count: 3,
+        strike: 1,
+        action: "nudged",
+      },
+    ]);
+    const nudge = prompts.find((text) =>
+      text.includes("Stop repeating that loop"),
+    );
+    expect(nudge).toContain("`wait_for`");
+    expect(nudge).toContain("`update_plan`");
+    expect(result.text).toBe("Waiting on image via watch.");
+  });
 });

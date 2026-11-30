@@ -86,6 +86,11 @@ export interface TurnLoopInput {
   plan?: TurnLoopPlan;
   /** E8 deterministic stall detector; off on versions without the flag. */
   stallDetector?: boolean;
+  /**
+   * Capabilities callable on this turn (including deferred tools behind
+   * `call_tool`), so nudges know whether `wait_for` or `update_plan` can run.
+   */
+  offeredCapabilities?: readonly string[];
   /** Told when the stall detector nudges or stops a turn. */
   onStall?: (event: TurnStallEvent) => void | Promise<void>;
 }
@@ -247,6 +252,7 @@ export async function runTurnLoop(
   let doneChecked = false;
   const stallDetector =
     input.stallDetector && !input.part ? new TurnStallDetector() : undefined;
+  const offeredCapabilities = new Set(input.offeredCapabilities ?? []);
   let stalledOut: StallDetection | null = null;
   // Core is asked about the plan only once there is one: inherited, or
   // written in this turn.
@@ -410,8 +416,11 @@ export async function runTurnLoop(
           content: await withOpenSteps(
             stallNudgePrompt(pendingStall, {
               background: input.background,
-              hasWaitFor: "wait_for" in tools,
-              hasUpdatePlan: "update_plan" in tools,
+              hasWaitFor:
+                "wait_for" in tools || offeredCapabilities.has("wait_for"),
+              hasUpdatePlan:
+                "update_plan" in tools ||
+                offeredCapabilities.has("update_plan"),
             }),
             activePlan,
             reportAt - now() - minRoundMs,

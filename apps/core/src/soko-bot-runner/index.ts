@@ -60,6 +60,7 @@ import {
   writeWorkspaceFile,
 } from "./local-tools";
 import { runTurnLoop } from "./loop";
+import type { TurnStallEvent } from "./stall-detector";
 import { superviseRunner } from "./supervise";
 
 interface TurnStart {
@@ -541,6 +542,20 @@ async function reportReasoning(summary: string): Promise<void> {
   );
 }
 
+/**
+ * Reports a deterministic stall-detector nudge or stop to Core as a runtime
+ * event, matching in-process turns. Losing telemetry must not fail the turn.
+ */
+async function reportStall(event: TurnStallEvent): Promise<void> {
+  await callCore("/stall", {
+    pattern: event.pattern,
+    tools: [...event.tools],
+    count: event.count,
+    strike: event.strike,
+    action: event.action,
+  }).catch(() => undefined);
+}
+
 async function main(): Promise<void> {
   let start: TurnStart;
   try {
@@ -616,6 +631,11 @@ async function main(): Promise<void> {
           })
         ).text,
     );
+    const offeredCapabilities = start.deferredTools
+      ? start.deferredTools.granted.filter((capability) =>
+          start.capabilities.includes(capability),
+        )
+      : undefined;
     const { text, finishReason } = await runTurnLoop({
       model: gateway(start.model),
       system: start.system,
@@ -631,6 +651,8 @@ async function main(): Promise<void> {
       cacheKey: start.cacheKey,
       fullCacheKey: start.fullCacheKey,
       stallDetector: Boolean(start.stallDetector),
+      ...(offeredCapabilities ? { offeredCapabilities } : {}),
+      ...(start.stallDetector ? { onStall: reportStall } : {}),
       ...(start.planLoop || start.completionDecider
         ? {
             plan: {

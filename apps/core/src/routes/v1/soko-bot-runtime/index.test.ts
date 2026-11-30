@@ -16,6 +16,7 @@ const service = vi.hoisted(() => ({
   recordSandboxAction: vi.fn(),
   recordSandboxActionResult: vi.fn(),
   recordSandboxReasoning: vi.fn(),
+  recordSandboxStall: vi.fn(),
   runSandboxTool: vi.fn(),
   sandboxFileSource: vi.fn(),
   startSandboxTurn: vi.fn(),
@@ -176,6 +177,38 @@ describe("POST /turns/:turnId/reasoning", () => {
 
   it("refuses an empty summary", async () => {
     const response = await post("/reasoning", { text: "" });
+
+    expect(response.status).toBe(400);
+  });
+});
+
+describe("POST /turns/:turnId/stall", () => {
+  it("records a valid stall event from the sandbox runner", async () => {
+    const event = {
+      pattern: "poll_no_progress",
+      tools: ["get_image"],
+      count: 3,
+      strike: 1,
+      action: "nudged",
+    };
+
+    const response = await post("/stall", event);
+
+    expect(response.status).toBe(200);
+    expect(service.recordSandboxStall).toHaveBeenCalledWith(
+      expect.objectContaining({ turnId: TURN_ID }),
+      event,
+    );
+  });
+
+  it("refuses malformed stall payloads", async () => {
+    const response = await post("/stall", {
+      pattern: "unknown_pattern",
+      tools: [],
+      count: 0,
+      strike: 1,
+      action: "nudged",
+    });
 
     expect(response.status).toBe(400);
   });

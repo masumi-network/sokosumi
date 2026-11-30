@@ -406,4 +406,107 @@ describe("TurnStallDetector (E8)", () => {
     expect(blocked).toContain("DONE:");
     expect(blocked).toContain("watch or follow-up remains in place");
   });
+
+  describe("deferred call_tool unwrapping", () => {
+    it("catches poll_no_progress on deferred call_tool(get_image) while stripping volatile keys", () => {
+      const detector = new TurnStallDetector();
+      const poll = (checkedAt: string) => ({
+        toolName: "call_tool",
+        input: { name: "get_image", input: { jobId: "img-1" } },
+        output: { status: "RUNNING", checkedAt },
+      });
+
+      expect(detector.observeCall(poll("2026-11-30T10:00:00Z"))).toBeNull();
+      expect(detector.observeCall(poll("2026-11-30T10:00:30Z"))).toBeNull();
+      expect(detector.observeCall(poll("2026-11-30T10:01:00Z"))).toEqual({
+        pattern: "poll_no_progress",
+        tools: ["get_image"],
+        count: 3,
+      });
+    });
+
+    it("catches poll_no_progress on deferred call_tool(bash sleep) and interleaved deferred polls", () => {
+      const sleepDetector = new TurnStallDetector();
+      const sleepCall = {
+        toolName: "call_tool",
+        input: { name: "bash", input: { command: "sleep 30" } },
+        output: { exitCode: 0, stdout: "" },
+      };
+      expect(sleepDetector.observeCall(sleepCall)).toBeNull();
+      expect(sleepDetector.observeCall(sleepCall)).toBeNull();
+      expect(sleepDetector.observeCall(sleepCall)).toEqual({
+        pattern: "poll_no_progress",
+        tools: ["bash"],
+        count: 3,
+      });
+
+      const mixedDetector = new TurnStallDetector();
+      const poll = (checkedAt: string) => ({
+        toolName: "call_tool",
+        input: { name: "get_image", input: { jobId: "img-2" } },
+        output: { status: "RUNNING", checkedAt },
+      });
+      expect(
+        mixedDetector.observeCall(poll("2026-11-30T10:00:00Z")),
+      ).toBeNull();
+      expect(mixedDetector.observeCall(sleepCall)).toBeNull();
+      expect(
+        mixedDetector.observeCall(poll("2026-11-30T10:00:30Z")),
+      ).toBeNull();
+      expect(mixedDetector.observeCall(sleepCall)).toBeNull();
+      expect(mixedDetector.observeCall(poll("2026-11-30T10:01:00Z"))).toEqual({
+        pattern: "poll_no_progress",
+        tools: ["get_image"],
+        count: 3,
+      });
+    });
+
+    it("does not misclassify deferred read calls as domain writes that wipe read/poll streaks", () => {
+      const detector = new TurnStallDetector();
+      const readA = {
+        toolName: "call_tool",
+        input: { name: "list_tasks", input: { status: "open" } },
+        output: { tasks: ["t1"] },
+      };
+      const readB = {
+        toolName: "call_tool",
+        input: { name: "get_task", input: { taskId: "t1" } },
+        output: { id: "t1", status: "RUNNING" },
+      };
+
+      // First two fresh reads seed the window; neither should wipe the other
+      // as a domain write, so continuing A-B-A-B fires alternating_ab at call 6.
+      expect(detector.observeCall(readA)).toBeNull();
+      expect(detector.observeCall(readB)).toBeNull();
+      expect(detector.observeCall(readA)).toBeNull();
+      expect(detector.observeCall(readB)).toBeNull();
+      expect(detector.observeCall(readA)).toBeNull();
+      expect(detector.observeCall(readB)).toEqual({
+        pattern: "alternating_ab",
+        tools: ["list_tasks", "get_task"],
+        count: 6,
+      });
+    });
+
+    it("still treats genuine deferred domain writes as progress that clears read/poll streaks", () => {
+      const detector = new TurnStallDetector();
+      const poll = (checkedAt: string) => ({
+        toolName: "call_tool",
+        input: { name: "get_image", input: { jobId: "img-3" } },
+        output: { status: "RUNNING", checkedAt },
+      });
+
+      expect(detector.observeCall(poll("2026-11-30T10:00:00Z"))).toBeNull();
+      expect(detector.observeCall(poll("2026-11-30T10:00:30Z"))).toBeNull();
+      expect(
+        detector.observeCall({
+          toolName: "call_tool",
+          input: { name: "create_task", input: { name: "Follow up" } },
+          output: { id: "task-9", created: true },
+        }),
+      ).toBeNull();
+      expect(detector.observeCall(poll("2026-11-30T10:01:00Z"))).toBeNull();
+      expect(detector.observeCall(poll("2026-11-30T10:01:30Z"))).toBeNull();
+    });
+  });
 });

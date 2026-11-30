@@ -184,9 +184,15 @@ async function runTurn(
           ["get_task_status", "archive_task"].includes(capability),
         )
       : turn.capabilities;
+    const activeDeferredTools = evaluationBinding() ? null : turn.deferredTools;
+    const offeredCapabilities = activeDeferredTools
+      ? activeDeferredTools.granted.filter((capability) =>
+          activeCapabilities.includes(capability),
+        )
+      : undefined;
     const { tools, partToolsFor } = buildTurnToolSet({
       capabilities: activeCapabilities,
-      deferredTools: evaluationBinding() ? null : turn.deferredTools,
+      deferredTools: activeDeferredTools,
       descriptions: turn.toolDescriptions,
       planLoop: turn.planLoop,
       executeCapability: async (capability, toolInput, options) => {
@@ -341,6 +347,7 @@ async function runTurn(
         cacheKey: turn.cacheKey,
         fullCacheKey: turn.fullCacheKey,
         stallDetector: turn.stallDetector,
+        ...(offeredCapabilities ? { offeredCapabilities } : {}),
         ...(turn.stallDetector
           ? {
               onStall: async (event) => {
