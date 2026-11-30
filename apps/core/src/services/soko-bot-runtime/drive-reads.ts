@@ -1,3 +1,4 @@
+import { redactSokoBotSensitiveText } from "@sokosumi/soko-bot";
 import {
   buildTaskFilePathname,
   clampTaskFileName,
@@ -11,6 +12,12 @@ import {
   FILE_CHUNK_TARGET_CHARS,
   joinExtractedChunks,
 } from "@/lib/files/extraction";
+import {
+  sanitizePersistedValue,
+  TOOL_RESULT_MAX_BYTES,
+  truncateUtf8,
+} from "@/lib/soko-bot/persisted-value";
+import { TOOL_RESULT_MAX_CHARS } from "@/lib/soko-bot/tool-result-fit";
 import { adoptDriveStoreIfPending } from "@/services/file-backfill.service";
 import { downloadBlob } from "@/services/file-index.service";
 import { loadLiveResources, searchFiles } from "@/services/file-search.service";
@@ -27,6 +34,19 @@ import {
 } from "./drive-reading";
 import { type RuntimeOperations } from "./operations";
 import { TASK_TEXT_MAX_CHARS } from "./task-policy";
+
+const PASSAGE_MAX_CHARS = 300;
+const PAGE_MAX_BYTES = Math.min(TOOL_RESULT_MAX_BYTES, TOOL_RESULT_MAX_CHARS);
+
+function fitsDrivePage(page: unknown): boolean {
+  // Redaction can expand short strings. Both the live and replayed page
+  // must fit before either reaches the generic result shortener.
+  return (
+    Buffer.byteLength(JSON.stringify(page)) <= PAGE_MAX_BYTES &&
+    Buffer.byteLength(JSON.stringify(sanitizePersistedValue(page))) <=
+      PAGE_MAX_BYTES
+  );
+}
 
 /** Searches the owner's Drive, or lists its newest files. */
 export async function listFiles(
@@ -49,7 +69,7 @@ export async function listFiles(
     cursor: input.cursor ?? null,
     limit: input.limit ?? 20,
   });
-  return {
+  const page = {
     hasMore: search.hasMore,
     nextCursor: search.hasMore ? search.nextCursor : null,
     files: items.map((file) => ({
@@ -61,10 +81,35 @@ export async function listFiles(
       category: file.category?.displayName ?? null,
       tags: file.tags.map((tag) => tag.displayName),
       folder: file.folderPath,
-      passage: file.snippet?.text.slice(0, 300) ?? null,
+      passage: file.snippet?.text.slice(0, PASSAGE_MAX_CHARS) ?? null,
       extraction: file.extractionState,
     })),
   };
+  if (fitsDrivePage(page)) return page;
+
+  // The signed cursor follows every file in this page, including on replay.
+  // Keep their IDs in order and shorten the metadata around them.
+  const summaries = page.files.map(({ id, name, passage }) => ({
+    id,
+    name: redactSokoBotSensitiveText(name),
+    passage: passage === null ? null : redactSokoBotSensitiveText(passage),
+  }));
+  const compact = {
+    ...page,
+    files: summaries,
+    note: "File details shortened to fit. Use read_file with a file ID for the text.",
+  };
+  if (fitsDrivePage(compact)) return compact;
+
+  // At most twenty UUIDs and one cursor remain when the text budget is zero.
+  for (let bytes = PASSAGE_MAX_CHARS; ; bytes = Math.floor(bytes / 2)) {
+    compact.files = summaries.map(({ id, name, passage }) => ({
+      id,
+      name: truncateUtf8(name, bytes),
+      passage: passage === null ? null : truncateUtf8(passage, bytes),
+    }));
+    if (bytes === 0 || fitsDrivePage(compact)) return compact;
+  }
 }
 
 /** The text the catalog extracted from one Drive file. */
