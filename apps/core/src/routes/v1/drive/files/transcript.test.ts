@@ -207,7 +207,9 @@ describe("POST /drive/files/transcript", () => {
     );
     expect(spies.transcribe).not.toHaveBeenCalled();
     const [, body] = spies.put.mock.calls[0];
-    expect(new TextDecoder().decode(body)).toBe("# Receipt\n\nTotal 12.50\n");
+    expect(new TextDecoder().decode(body)).toBe(
+      "Text from Receipt.jpg\n\n# Receipt\n\nTotal 12.50\n",
+    );
   });
 
   it("refuses an image with no readable text", async () => {

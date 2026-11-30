@@ -9,12 +9,15 @@ const TIMEOUT_MS = 60_000;
 
 const SYSTEM = [
   "Copy all readable text in the image, word for word, in its own language.",
-  "Keep the reading order. Use Markdown only for structure that is there: headings, lists, tables.",
+  "Keep the reading order and the line breaks. Plain text only: no Markdown, no rules, no heading marks.",
   "Do not describe the image, summarise, translate or add anything.",
   `If there is no readable text, answer exactly ${NO_TEXT}.`,
 ].join(" ");
 
-/** The text in an image, as Markdown; empty when it has none. */
+/** A divider line (`---`, `***`, `___`): noise in search snippets. */
+const RULE_LINE = /^\s*([-*_])(\s*\1){2,}\s*$/gm;
+
+/** The text in an image, as plain text; empty when it has none. */
 export async function readImageText(
   image: Uint8Array,
   mediaType: string,
@@ -29,6 +32,6 @@ export async function readImageText(
     maxOutputTokens: 8_000,
     abortSignal: AbortSignal.timeout(TIMEOUT_MS),
   }).catch(rethrowAiGatewayFailure);
-  const text = result.text.trim();
+  const text = result.text.replace(RULE_LINE, "").trim();
   return text === NO_TEXT ? "" : text;
 }

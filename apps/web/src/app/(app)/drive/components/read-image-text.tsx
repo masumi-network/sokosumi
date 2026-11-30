@@ -5,7 +5,7 @@ import {
   VOICE_TRANSCRIPTION_MAX_BYTES,
 } from "@sokosumi/utils";
 import { useQueryClient } from "@tanstack/react-query";
-import { Loader2, ScanText } from "lucide-react";
+import { ScanText } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { useState } from "react";
@@ -86,17 +86,13 @@ export function ReadImageText({
       type="button"
       aria-label={label}
       title={label}
-      aria-busy={pending}
+      loading={pending}
       className={toolbarButtonClassName}
       size="icon"
       variant="ghost"
-      onClick={pending ? undefined : handleClick}
+      onClick={handleClick}
     >
-      {pending ? (
-        <Loader2 className="size-4 animate-spin" aria-hidden="true" />
-      ) : (
-        <ScanText className="size-4" aria-hidden="true" />
-      )}
+      <ScanText className="size-4" aria-hidden="true" />
     </Button>
   );
 }

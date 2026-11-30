@@ -154,7 +154,7 @@ function catalogFile(key: DriveResourceKey) {
 
 async function transcriptExists(key: DriveResourceKey) {
   const file = await catalogFile(key);
-  return conflict("This recording already has a transcript in this folder", {
+  return conflict("This file already has a transcript in this folder", {
     kind: "transcript_exists",
     extensions: file ? { id: file.id, name: file.displayName } : {},
   });
@@ -214,7 +214,7 @@ export default function mount(app: OpenAPIHonoWithAuth) {
       pathname: target,
     });
     if (file?.lifecycle !== FileResourceLifecycle.ACTIVE)
-      throw notFound("This recording has no transcript");
+      throw notFound("This file has no transcript");
     return ok(c, {
       id: file.id,
       name: file.displayName,
@@ -291,7 +291,9 @@ export default function mount(app: OpenAPIHonoWithAuth) {
 
     // Create-only: a file that took this name while the model ran is kept,
     // and its catalog row is untouched because the blob write comes first.
-    const bytes = new TextEncoder().encode(`${text}\n`);
+    // The catalog has no "made from" field, so an image's text names it.
+    const body = image ? `Text from ${recordingName}\n\n${text}` : text;
+    const bytes = new TextEncoder().encode(`${body}\n`);
     try {
       await drivePut(target, Buffer.from(bytes), {
         contentType: MARKDOWN,

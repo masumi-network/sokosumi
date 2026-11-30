@@ -102,6 +102,11 @@ describe("ImageViewer", () => {
     expect(toolbar).toContainElement(
       screen.getByRole("button", { name: "Print" }),
     );
+    // Below md Print lives in More, so the file name keeps its room.
+    expect(screen.getByRole("button", { name: "Print" })).toHaveClass(
+      "hidden",
+      "md:inline-flex",
+    );
     expect(toolbar).toContainElement(
       screen.getByRole("link", { name: "Download image" }),
     );
