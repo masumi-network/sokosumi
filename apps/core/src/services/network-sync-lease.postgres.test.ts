@@ -156,7 +156,7 @@ it.skipIf(!enabled)(
 );
 
 it.runIf(enabled && onSplitLayout)(
-  "hands out its admission generation, and lets a pause pass only the stamp of an admitted claim",
+  "hands out its admission generation, and lets a pause pass only the stamp of an admitted claim, never a pause value the switch does not store",
   async () => {
     const { createNetworkScope } = await import("@/lib/db/network-scope");
     const { DetachedNetworkRefusal } = await import(
@@ -173,11 +173,11 @@ it.runIf(enabled && onSplitLayout)(
     const rows = scope.sharedDb.syncMetadata;
     const keys = [PREPROD_PAUSE_KEY, PREPROD_GENERATION_KEY];
     const kept = await rows.findMany({ where: { key: { in: keys } } });
-    const setControl = async (pause: string, generation: string) => {
+    const setControl = async (pause: string | null, generation: string) => {
       for (const [key, cursorId] of [
         [PREPROD_PAUSE_KEY, pause],
         [PREPROD_GENERATION_KEY, generation],
-      ]) {
+      ] as const) {
         await rows.upsert({
           where: { key },
           create: { key, cursorId, lastSyncedAt: new Date() },
@@ -221,6 +221,22 @@ it.runIf(enabled && onSplitLayout)(
         plain: "soko_bot_network_stale",
         claim: "soko_bot_network_stale",
       });
+      // A pause row whose value is not one the switch stores: a plain stamp
+      // reads it as paused, as before; an admitted claim, which a pause
+      // would pass, finds the control unreadable.
+      const { expectCoreLog } = await import("@/test/core-log");
+      expectCoreLog(
+        "error",
+        "Could not read the Preprod pause and generation",
+        2,
+      );
+      for (const pause of ["unrecognised", null]) {
+        await setControl(pause, "7");
+        expect(await stamps()).toEqual({
+          plain: "preprod_paused",
+          claim: "preprod_control_unavailable",
+        });
+      }
       await setControl("open", "7");
       await scope.sharedDb.lock.update({
         where: { key: lock.key },

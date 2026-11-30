@@ -679,6 +679,14 @@ async function setControl(pause: string | null, generation: string | null) {
   }
 }
 
+/** The existing pause row's value as given, past the operator's switch. */
+function setPauseValue(cursorId: string | null) {
+  return prisma.syncMetadata.update({
+    where: { key: control.PREPROD_PAUSE_KEY },
+    data: { cursorId },
+  });
+}
+
 /** The operator's real pause. */
 function pause() {
   return control.setPreprodPaused({
@@ -1137,6 +1145,18 @@ describe.runIf(enabled && onSplitLayout)("Preprod's tick at work", () => {
     {
       cause: "the generation text x",
       change: () => setControl("open", "x"),
+      logs: [["error", UNREADABLE_LOG]],
+    },
+    // An admitted claim passes a pause, so only "open" and "paused" are
+    // readable for it: any other stored value is an unreadable control.
+    {
+      cause: "the pause text not a stored value",
+      change: () => setPauseValue("unrecognised"),
+      logs: [["error", UNREADABLE_LOG]],
+    },
+    {
+      cause: "the pause value NULL",
+      change: () => setPauseValue(null),
       logs: [["error", UNREADABLE_LOG]],
     },
     {
