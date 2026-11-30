@@ -45,6 +45,7 @@ const OUTCOME_KINDS = new Set<JourneyOutcome["kind"]>([
   "publishedUntouched",
   "seededPictureReplaced",
   "noHires",
+  "refusedDraftsAskedAccount",
 ]);
 const PREPARE = new Set([
   "padierfind-without-x",

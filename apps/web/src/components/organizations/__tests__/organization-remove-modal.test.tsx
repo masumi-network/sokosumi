@@ -68,6 +68,8 @@ describe("OrganizationRemoveModal when deletion is blocked", () => {
           "IN_FLIGHT_JOB",
           "IN_FLIGHT_TASK",
           "LAST_WORKSPACE",
+          "TASK_PAYMENT_CLAIM_PENDING",
+          "TASK_PAYMENT_CLAIM_REVIEW_REQUIRED",
         ]}
       />,
     );
@@ -78,6 +80,8 @@ describe("OrganizationRemoveModal when deletion is blocked", () => {
     ).toBeInTheDocument();
     expect(dialog).toHaveTextContent("additionalMembers 11");
     expect(dialog).toHaveTextContent("lastWorkspace");
+    expect(dialog).toHaveTextContent("taskPaymentClaimPending");
+    expect(dialog).toHaveTextContent("taskPaymentClaimReviewRequired");
     expect(
       within(dialog).getByRole("link", { name: "Links.members" }),
     ).toHaveAttribute("href", "#members");

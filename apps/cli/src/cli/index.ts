@@ -40,6 +40,14 @@ import {
 } from "./commands/runtime.js";
 import { runSkillsCommand } from "./commands/skills.js";
 import { runTasksCommand } from "./commands/tasks.js";
+import {
+  defaultUpdateContext,
+  getCliUpdate,
+  runConfigCommand,
+  runUpdateCommand,
+  runVersionCommand,
+  type UpdateContext,
+} from "./commands/update.js";
 import { runUserFileUpload } from "./commands/user-file-upload.js";
 import { runVendorsCommand } from "./commands/vendors.js";
 import { runWorkspacesCommand } from "./commands/workspaces.js";
@@ -67,6 +75,8 @@ export interface CliDependencies {
   runtime?: RuntimeDependencies;
   /** Waits between `evals run --wait` polls; tests pass a stub. */
   evalsSleep?: (ms: number) => Promise<void>;
+  /** Version checks and installs; tests pass a stub. Off when tests pass `env`. */
+  update?: UpdateContext;
 }
 
 export interface CliResult {
@@ -95,6 +105,7 @@ const BOOLEAN_OPTION_NAMES = [
   "tick",
   "markdown",
   "summary-md",
+  "check",
 ] as const;
 
 const VALUE_OPTIONS = new Set<ValueOptionName>([
@@ -192,6 +203,19 @@ export function parseArgv(argv: string[]): ParsedArgv {
   for (let index = 0; index < argv.length; index += 1) {
     const token = argv[index];
     if (token === "--") continue;
+    // `update --version X` pins a release; elsewhere --version prints this one.
+    if (
+      positionals[0] === "update" &&
+      (token === "--version" || token.startsWith("--version="))
+    ) {
+      const value =
+        token === "--version" ? argv[(index += 1)] : token.slice(10);
+      if (!value || value.startsWith("--")) {
+        throw new CliError("VALIDATION", "Option --version requires a value");
+      }
+      options["pin-version"] = value;
+      continue;
+    }
     if (Object.hasOwn(GLOBAL_BOOLEAN_FLAG_BY_TOKEN, token)) {
       const optionName =
         GLOBAL_BOOLEAN_FLAG_BY_TOKEN[
@@ -266,6 +290,14 @@ function getCoreClient(
       organizationSlug,
     })
   );
+}
+
+function updateContext(dependencies: CliDependencies): UpdateContext {
+  if (dependencies.update) return dependencies.update;
+  // Tests that pass env get no registry calls and no writes to the real home.
+  return dependencies.env === undefined
+    ? defaultUpdateContext()
+    : defaultUpdateContext({ SOKOSUMI_NO_UPDATE_CHECK: "1" });
 }
 
 function writeJsonError(
@@ -357,6 +389,37 @@ export async function runCli(
     const error = new Error(`--query is only supported by ${GENERIC_COMMANDS}`);
     if (options.json) writeJsonError(stdout, error);
     throw error;
+  }
+
+  if (["update", "version", "config"].includes(positionals[0])) {
+    const ctx = updateContext(dependencies);
+    try {
+      if (positionals[0] === "config") {
+        await runConfigCommand(ctx, {
+          args: positionals.slice(1),
+          stdout,
+          json: options.json,
+        });
+      } else if (positionals.length > 1) {
+        throw new Error(`Unexpected argument: ${positionals[1]}`);
+      } else if (positionals[0] === "version") {
+        await runVersionCommand(ctx, { stdout, json: options.json });
+      } else {
+        await runUpdateCommand(ctx, {
+          stdout,
+          json: options.json,
+          check: options.check === true,
+          version:
+            typeof options["pin-version"] === "string"
+              ? options["pin-version"]
+              : undefined,
+        });
+      }
+      return {};
+    } catch (error) {
+      if (options.json) writeJsonError(stdout, error);
+      throw error;
+    }
   }
 
   if (positionals[0] === "skills") {
@@ -646,6 +709,9 @@ export async function runCli(
         config,
         stdout,
         json: options.json,
+        cliUpdate: options.json
+          ? getCliUpdate(updateContext(dependencies))
+          : undefined,
       });
     }
     if (

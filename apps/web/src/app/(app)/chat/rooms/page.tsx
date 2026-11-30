@@ -48,7 +48,7 @@ export default async function ChatPage({ searchParams }: ChatPageProps) {
   const session = await getSession();
   const activeOrganizationId = session?.session.activeOrganizationId ?? null;
   const currentUserId = session?.user.id ?? "";
-  const { rooms, deferred } = await loadSidebarChatList({
+  const { rooms, elsewherePins, deferred } = await loadSidebarChatList({
     userId: currentUserId,
     activeOrganizationId,
   });
@@ -69,6 +69,7 @@ export default async function ChatPage({ searchParams }: ChatPageProps) {
             // screen while the next viewer's read is pending.
             key={`${currentUserId}:${activeOrganizationId ?? "personal"}`}
             rooms={rooms}
+            elsewherePins={elsewherePins}
             deferred={deferred}
             currentUserId={currentUserId}
             organizationId={activeOrganizationId}

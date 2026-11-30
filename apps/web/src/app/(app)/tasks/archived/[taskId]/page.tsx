@@ -5,32 +5,45 @@ import {
 import type { Metadata } from "next";
 import { connection } from "next/server";
 import { getFormatter, getTranslations } from "next-intl/server";
-import { Suspense } from "react";
+import { cache, Suspense } from "react";
 import { TaskDescription } from "@/app/tasks/components/task-description";
 import { TaskStatusBadge } from "@/app/tasks/components/task-status-badge";
+import { TaskTitleHeading } from "@/app/tasks/components/task-title-heading";
 import { HOLDER_CLASS } from "@/components/ui/holder-surface";
 import { taskService } from "@/lib/services/task.service";
 import { cn } from "@/lib/utils";
+import { stripInlineMarkdown } from "@/lib/utils/strip-markdown";
 
 import { ArchivedTaskLoading } from "../archived-tasks-loading";
 import { ArchivedTaskBackLink } from "./archived-task-back-link";
 import { archivedTaskMiss } from "./archived-task-miss";
 import { ArchivedTaskRestoreButton } from "./archived-task-restore-button";
 
-export async function generateMetadata(): Promise<Metadata> {
-  const t = await getTranslations("App.Tasks.Archived");
-  return { title: t("title") };
-}
+// One Core read per request for the title and the page.
+const getArchivedTask = cache((taskId: string) =>
+  taskService.getArchivedTask(taskId),
+);
 
 interface ArchivedTaskPageProps {
   params: Promise<{ taskId: string }>;
+}
+
+/** The task's name as the tab title, as on an open task. */
+export async function generateMetadata({
+  params,
+}: ArchivedTaskPageProps): Promise<Metadata> {
+  const { taskId } = await params;
+  const task = await getArchivedTask(taskId);
+  if (task) return { title: stripInlineMarkdown(task.name) };
+  const t = await getTranslations("App.Tasks.Archived");
+  return { title: t("title") };
 }
 
 async function ArchivedTaskContent({ params }: ArchivedTaskPageProps) {
   await connection();
   const { taskId } = await params;
   const [task, t, tDetail, tStatus, format] = await Promise.all([
-    taskService.getArchivedTask(taskId),
+    getArchivedTask(taskId),
     getTranslations("App.Tasks.Archived"),
     getTranslations("App.Tasks.Detail"),
     getTranslations("App.Tasks.Filters.statusOptions"),
@@ -54,14 +67,20 @@ async function ArchivedTaskContent({ params }: ArchivedTaskPageProps) {
               {/* The identifier leads the title, as on the list row, so no
                   line depends on whether the Task has one and the loading
                   frame holds for both. */}
-              <h1 className="text-xl font-semibold text-pretty wrap-anywhere">
-                {task.identifier ? (
-                  <span className="text-muted-foreground me-2 font-normal tabular-nums">
-                    {task.identifier}
-                  </span>
-                ) : null}
-                {task.name}
-              </h1>
+              <TaskTitleHeading
+                focusKey={task.id}
+                className="w-fit leading-normal tracking-normal text-pretty wrap-anywhere"
+                title={
+                  <>
+                    {task.identifier ? (
+                      <span className="text-muted-foreground me-2 font-normal tabular-nums">
+                        {task.identifier}
+                      </span>
+                    ) : null}
+                    {task.name}
+                  </>
+                }
+              />
               <div className="text-muted-foreground flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
                 <TaskStatusBadge
                   status={task.status}

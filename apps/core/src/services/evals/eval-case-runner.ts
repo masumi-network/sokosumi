@@ -6,14 +6,15 @@ import {
   getSokoBotVersion,
   isSokoBotSandboxCapability,
   type ScenarioCheck,
+  SOKO_BOT_PLAYBOOKS_SKILL,
   type SokoBotJudgeVerdict,
   type SokoBotScenario,
+  sokoBotReadsPlaybooks,
   WRITING_SKILLS,
 } from "@sokosumi/soko-bot";
 import { databaseNow } from "@/lib/db/database-now";
 import prisma from "@/lib/db/prisma";
 import { recordCoreWarning } from "@/lib/evlog";
-import { DETACHED_SOKO_BOT_NETWORK } from "@/lib/network";
 import { messageSafeErrorFields } from "@/lib/safe-error-fields";
 import { sokoBotControlPlane } from "@/services/soko-bot-control-plane.service";
 import {
@@ -86,11 +87,19 @@ import {
   shortFormChecks,
 } from "./eval-cmo-short-forms";
 import { CMO_SKILL_CASE_IDS, skillChecks } from "./eval-cmo-skills";
+import {
+  cmoStrategyRequestChecks,
+  STRATEGY_REQUEST_CASE_IDS,
+} from "./eval-cmo-strategy-request";
 import { CMO_CORRECTION_CASE_ID, correctionChecks } from "./eval-cmo-variety";
 import {
   CMO_WEEKLY_REVIEW_CASE_ID,
   weeklyReviewChecks,
 } from "./eval-cmo-weekly-review";
+import {
+  isContextOnDemandCase,
+  prepareContextOnDemandCase,
+} from "./eval-context-on-demand";
 import {
   type EvalInfrastructureFailure,
   infrastructureCaseOutcome,
@@ -135,6 +144,11 @@ export interface CaseContext {
   startedAt: Date;
   /** The judge model for this run; unset, the configured judge. */
   judgeModel?: string;
+  /**
+   * B8: which wording an owner journey's steps send in this repeat, 0 its
+   * own words, 1 or 2 a frozen variant (`journey-variants.ts`). Unset, 0.
+   */
+  wording?: number;
 }
 
 /** A scenario turn may run until its 15-minute deadline, plus the start. */
@@ -201,7 +215,7 @@ async function startFollowUp(
     asked.capabilityNames,
   );
   const started = await sokoBotControlPlane.startTurn({
-    network: DETACHED_SOKO_BOT_NETWORK,
+    network: "mainnet",
     userId: lane.userId,
     workspaceId: lane.workspaceId,
     sokoBotId: lane.cusoBotId,
@@ -239,7 +253,8 @@ async function lacksPlaybooks(
     where: { id: sokoBotId },
     select: { versionId: true },
   });
-  return !cmoReadsPlaybooks(getSokoBotVersion(bot.versionId).skills);
+  const { skills } = getSokoBotVersion(bot.versionId);
+  return !cmoReadsPlaybooks(skills) && !sokoBotReadsPlaybooks(skills);
 }
 
 async function startScenario(
@@ -275,11 +290,13 @@ async function startScenario(
     }
   }
   if (await botIsBusy(sokoBotId)) return { kind: "busy" };
-  if (bot === "cuso" && (await lacksPlaybooks(scenario, sokoBotId)))
+  if (await lacksPlaybooks(scenario, sokoBotId))
     return {
       kind: "done",
       outcome: skipped(
-        `Needs a Cuso version with the playbooks (${CMO_PLAYBOOKS_SKILL})`,
+        bot === "cuso"
+          ? `Needs a Cuso version with the playbooks (${CMO_PLAYBOOKS_SKILL})`
+          : `Needs a Soko Bot version with the playbooks (${SOKO_BOT_PLAYBOOKS_SKILL})`,
       ),
     };
   let state: Record<string, unknown> = prepare
@@ -290,7 +307,7 @@ async function startScenario(
   if (scenario.setup?.xDms) await seedEvalXDms(lane, scenario.setup.xDms);
   for (const schedule of scenario.setup?.schedules ?? [])
     await createSokoBotSchedule({
-      network: DETACHED_SOKO_BOT_NETWORK,
+      network: "mainnet",
       userId: lane.userId,
       workspaceId: lane.workspaceId,
       sokoBotId,
@@ -301,6 +318,8 @@ async function startScenario(
     await prepareSokoBotCompetitorCase(lane);
   if (bot === "soko-bot" && isSchedulesCase(scenario.id))
     await prepareSchedulesCase(lane, scenario.id);
+  if (bot === "soko-bot" && isContextOnDemandCase(scenario.id))
+    await prepareContextOnDemandCase(lane, scenario.id);
   if (bot === "soko-bot" && isA2aScenario(scenario))
     state = { ...state, ...(await prepareA2aCase(lane, scenario)) };
   if (seoCase) {
@@ -316,7 +335,7 @@ async function startScenario(
           ? await startCusoRhythmTurn(lane, scenario.cusoRhythm)
           : (
               await sokoBotControlPlane.startTurn({
-                network: DETACHED_SOKO_BOT_NETWORK,
+                network: "mainnet",
                 userId: lane.userId,
                 workspaceId: lane.workspaceId,
                 sokoBotId,
@@ -470,6 +489,12 @@ async function pollScenario(
   }
   if (scenario.id === CHANGE_THEN_DRAFTS_CASE_ID) {
     const extra = await cmoChangeThenDraftsChecks(lane, context.startedAt);
+    result.checks.push(...extra);
+    result.total += extra.length;
+    result.passed += extra.filter((check) => check.pass).length;
+  }
+  if (STRATEGY_REQUEST_CASE_IDS.includes(scenario.id)) {
+    const extra = await cmoStrategyRequestChecks(scenario.id, lane, turnId);
     result.checks.push(...extra);
     result.total += extra.length;
     result.passed += extra.filter((check) => check.pass).length;

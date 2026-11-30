@@ -5,6 +5,8 @@ import type {
   ProjectSeoCompetitor,
   ProjectSeoKeyword,
   ProjectSeoWorkspace,
+  SendSeoAuditChatRequest,
+  SetProjectSeoReviewDismissedRequest,
 } from "@sokosumi/core-client";
 import { CORE_API_ERROR_KINDS } from "@sokosumi/utils";
 import { useQuery } from "@tanstack/react-query";
@@ -18,6 +20,7 @@ import {
   shouldRetrySeoLoad,
 } from "@/app/seo/seo-load-error-model";
 import { useLatestRef } from "@/hooks/effects/use-latest-ref";
+import { useSeoFixCheckResults } from "@/hooks/effects/use-seo-fix-check-results";
 import { useSeoWorkspaceSessionGuard } from "@/hooks/effects/use-seo-workspace-session-guard";
 import { CommonErrorCode } from "@/lib/actions/errors/error-codes/common";
 import { mutateSeo } from "@/lib/actions/seo/action";
@@ -30,7 +33,12 @@ import {
 } from "@/lib/seo/owner";
 import { seoSearchConsoleWarning } from "@/lib/seo/search-console-warning";
 import { canSetBriefPage, type SeoSetupGoalChoice } from "./seo-brief-model";
-import { type SeoAnalysisKind, seoKeywordTargetPageId } from "./seo-form-model";
+import { type SeoCheckKind, seoKeywordTargetPageId } from "./seo-form-model";
+import {
+  type SeoReviewTarget,
+  seoReviewDismissals,
+  seoReviewView,
+} from "./seo-review-dismissals";
 import { seoCheckBlocking, seoSetup } from "./seo-setup-model";
 import { type SeoStatisticsProvider } from "./seo-statistics-model";
 import { seoSameSelection } from "./seo-workspace-selection";
@@ -67,6 +75,7 @@ export function useSeoWorkspace(initialData: ProjectSeoWorkspace) {
   const [chatDraft, setChatDraft] = useState<{
     id: number;
     text: string;
+    plan?: SendSeoAuditChatRequest["plan"];
     identity: string;
   } | null>(null);
   const nextChatDraftId = useRef(0);
@@ -147,8 +156,14 @@ export function useSeoWorkspace(initialData: ProjectSeoWorkspace) {
         : false,
   });
   const data = result.data ?? initialData;
+  const reviewDismissals = seoReviewDismissals(data);
   const google = useSeoConnectionStatus("search_console").status;
   const setupIdentity = JSON.stringify([identity, owner.kind, owner.id]);
+  const sessionKey = JSON.stringify([setupIdentity, session?.session.id]);
+  const trackFixCheck = useSeoFixCheckResults(
+    result.isPlaceholderData ? undefined : result.data,
+    sessionKey,
+  );
   const [googleSkippedFor, setGoogleSkippedFor] = useState<string | null>(null);
   const accountChosen =
     google.data?.status === "connected" || googleSkippedFor === setupIdentity;
@@ -209,9 +224,7 @@ export function useSeoWorkspace(initialData: ProjectSeoWorkspace) {
     keyword: string;
     pageId: string | null;
   } | null>(null);
-  const [analysisKind, setAnalysisKind] = useState<SeoAnalysisKind | null>(
-    null,
-  );
+  const [analysisKind, setAnalysisKind] = useState<SeoCheckKind | null>(null);
   const setupScopeKey = JSON.stringify([
     setupIdentity,
     session?.session.id,
@@ -245,12 +258,12 @@ export function useSeoWorkspace(initialData: ProjectSeoWorkspace) {
     setReviewGoal(null);
     setDialogState(value);
   }
-  /** Opens the schedule form on the run button's check: the full audit where these pages allow one. */
+  /** Opens the schedule form on the schedule's default check: the Light audit where paid search data allows it. */
   function openMonitor() {
     setDialog("monitor");
   }
-  /** Opens the check form on one check type; the form falls back to a page check where that type cannot run. */
-  function openAnalysis(kind: SeoAnalysisKind, choice?: SeoSetupGoalChoice) {
+  /** Opens the check form on one check; the form keeps it and refuses it where it cannot run. */
+  function openAnalysis(kind: SeoCheckKind, choice?: SeoSetupGoalChoice) {
     if (requireGoogleSetup() || checkInFlight()) return;
     setReviewGoal(choice ? { ...choice, scopeKey: setupScopeKey } : null);
     setAnalysisKind(kind);
@@ -274,7 +287,6 @@ export function useSeoWorkspace(initialData: ProjectSeoWorkspace) {
     }
     return value;
   }
-  const sessionKey = JSON.stringify([setupIdentity, session?.session.id]);
   const activeSessionKey = useRef<string | null>(sessionKey);
   const unconfirmed = useRef<{
     toastId: string;
@@ -287,6 +299,7 @@ export function useSeoWorkspace(initialData: ProjectSeoWorkspace) {
     command: SeoCommand,
     success = t("saved"),
     handleRefusal?: (kind: string | undefined) => boolean,
+    onAnalysisAccepted?: (analyses: ProjectSeoWorkspace["analyses"]) => void,
   ) {
     if (pendingRef.current || activeSessionKey.current !== sessionKey)
       return false;
@@ -315,14 +328,8 @@ export function useSeoWorkspace(initialData: ProjectSeoWorkspace) {
       command = previous.command;
       success = previous.success;
     }
-    const checkedLaunch =
-      command.kind === "monitor_run_now" ||
-      (command.kind === "request_analysis" &&
-        command.body.kind === "audit_full") ||
-      (command.kind === "create_monitor" &&
-        command.body.analysis.kind === "audit_full");
     function rememberLaunch() {
-      if (!key || !checkedLaunch) return false;
+      if (!key || seoReviewIdentity(command) !== "session") return false;
       const attempt = {
         toastId: previous?.toastId ?? crypto.randomUUID(),
         key,
@@ -410,6 +417,7 @@ export function useSeoWorkspace(initialData: ProjectSeoWorkspace) {
       )
         await brief.invalidate();
       toast.success(success);
+      if (response.value) onAnalysisAccepted?.(response.value);
       setDialog(null);
       await refetchForViewer();
       return true;
@@ -458,12 +466,13 @@ export function useSeoWorkspace(initialData: ProjectSeoWorkspace) {
   if (chatDraft && chatDraft.identity !== chatIdentity) {
     setChatDraft(null);
   }
-  function openChat(draft?: string) {
+  function openChat(draft?: string, plan?: SendSeoAuditChatRequest["plan"]) {
     if (draft) {
       nextChatDraftId.current += 1;
       setChatDraft({
         id: nextChatDraftId.current,
         text: draft,
+        plan,
         identity: chatIdentity,
       });
     }
@@ -522,12 +531,7 @@ export function useSeoWorkspace(initialData: ProjectSeoWorkspace) {
       kind: "acknowledge_review",
       body: {
         pageId: page.id,
-        view: {
-          scopeId: data.scope.id ?? undefined,
-          pageId: !data.scope.id && filters.pageId ? page.id : undefined,
-          from: data.scope.from ?? undefined,
-          to: data.scope.to ?? undefined,
-        },
+        view: seoReviewView(data.scope, filters.pageId ? page.id : null),
         actionId: action.id,
         kind: review.kind,
         period: review.period,
@@ -535,6 +539,53 @@ export function useSeoWorkspace(initialData: ProjectSeoWorkspace) {
         observationId: review.observationId,
       },
     });
+  }
+  /** Dismissed hides an action from the worklists; its findings, evidence and verifications stay. */
+  function setActionDismissed(
+    action: Pick<ProjectSeoAction, "observationId" | "id">,
+    dismissed: boolean,
+    reason?: string,
+  ) {
+    return execute(
+      {
+        kind: "set_action_dismissed",
+        observationId: action.observationId,
+        actionId: action.id,
+        dismissed,
+        reason,
+      },
+      reason
+        ? t("actions.dismissed.reasonSaved")
+        : dismissed
+          ? t("actions.dismissed.saved")
+          : t("actions.dismissed.restored"),
+    );
+  }
+  /**
+   * Dismissed hides a finding, a plan step or a recommendation from its lists; the evidence stays. Core reads the
+   * current view to find the item, as the lists did that show it.
+   */
+  function setReviewDismissed(
+    target: SeoReviewTarget &
+      Pick<SetProjectSeoReviewDismissedRequest, "additionalFindingIds">,
+    dismissed: boolean,
+    success = dismissed
+      ? t("actions.dismissed.reviewSaved")
+      : t("actions.dismissed.reviewRestored"),
+    reason?: string,
+  ) {
+    return execute(
+      {
+        kind: "set_review_dismissed",
+        body: {
+          ...target,
+          dismissed,
+          reason,
+          view: seoReviewView(data.scope, filters.pageId),
+        },
+      },
+      success,
+    );
   }
   function createActionTask(action: ProjectSeoAction) {
     return execute({
@@ -604,6 +655,7 @@ export function useSeoWorkspace(initialData: ProjectSeoWorkspace) {
   });
   return {
     data,
+    reviewDismissals,
     brief,
     setupGoalAdvanced,
     setSetupGoalAdvanced,
@@ -641,6 +693,7 @@ export function useSeoWorkspace(initialData: ProjectSeoWorkspace) {
     openAnalysis,
     openMonitor,
     checkInFlight,
+    trackFixCheck,
     filteredCompetitors,
     toggleKeyword,
     openKeywordEdit,
@@ -648,6 +701,8 @@ export function useSeoWorkspace(initialData: ProjectSeoWorkspace) {
     toggleCompetitor,
     createActionTask,
     acknowledgeReview,
+    setActionDismissed,
+    setReviewDismissed,
     loadingScope: !result.data && !waitingForSession,
     /** The page shows the read of other dates while the read of the picked ones loads. */
     updating: result.isPlaceholderData,
@@ -685,5 +740,6 @@ function seoLaunchKey(command: SeoCommand) {
   if (command.kind === "create_monitor") return command.body.operationId;
   if (command.kind === "monitor_run_now")
     return `run:${command.monitorId}:${command.expectedRevision}`;
+  if (command.kind === "continue_crawl") return command.idempotencyKey;
   return null;
 }

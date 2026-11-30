@@ -3,12 +3,18 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import OrganizationRemoveForm from "@/components/organizations/organization-remove/form";
+import de from "@/messages/de.json";
 
+const claimMessages = de.Components.Organizations.RemoveModal.Blocked;
 const deleteOrganizationMock = vi.fn();
 const mockRouterPush = vi.fn();
 const mockRouterRefresh = vi.fn();
 
 const translations: Record<string, string> = {
+  "Components.Organizations.RemoveModal.Blocked.taskPaymentClaimPending":
+    claimMessages.taskPaymentClaimPending,
+  "Components.Organizations.RemoveModal.Blocked.taskPaymentClaimReviewRequired":
+    claimMessages.taskPaymentClaimReviewRequired,
   "Components.Organizations.RemoveModal.cancel": "Cancel",
   "Components.Organizations.RemoveModal.confirm": "Confirm",
   "Components.Organizations.RemoveModal.confirmLabelPrefix": "Type",
@@ -137,37 +143,45 @@ describe("OrganizationRemoveForm", () => {
     expect(mockRouterRefresh).toHaveBeenCalledOnce();
   });
 
-  it("maps LAST_WORKSPACE if delete is refused after load", async () => {
-    const user = userEvent.setup();
-    const { toast } = await import("sonner");
+  it.each([
+    ["LAST_WORKSPACE", "You cannot delete your last workspace."],
+    ["TASK_PAYMENT_CLAIM_PENDING", claimMessages.taskPaymentClaimPending],
+    [
+      "TASK_PAYMENT_CLAIM_REVIEW_REQUIRED",
+      claimMessages.taskPaymentClaimReviewRequired,
+    ],
+  ])(
+    "shows the translated reason when deletion is refused with %s",
+    async (code, message) => {
+      const user = userEvent.setup();
+      const { toast } = await import("sonner");
 
-    deleteOrganizationMock.mockResolvedValue({
-      data: null,
-      error: {
-        code: "LAST_WORKSPACE",
-        message: "Backend fallback",
-        status: 400,
-        statusText: "Bad Request",
-      },
-    });
+      deleteOrganizationMock.mockResolvedValue({
+        data: null,
+        error: {
+          code,
+          message: "Backend fallback",
+          status: 400,
+          statusText: "Bad Request",
+        },
+      });
 
-    const { container } = render(
-      <OrganizationRemoveForm
-        organization={createOrganization({})}
-        setIsLoading={vi.fn()}
-        onOpenChange={vi.fn()}
-      />,
-    );
-
-    await user.type(screen.getByRole("textbox"), "Acme");
-    fireEvent.submit(container.querySelector("form")!);
-
-    await waitFor(() => {
-      expect(toast.error).toHaveBeenCalledWith(
-        "You cannot delete your last workspace.",
+      const { container } = render(
+        <OrganizationRemoveForm
+          organization={createOrganization({})}
+          setIsLoading={vi.fn()}
+          onOpenChange={vi.fn()}
+        />,
       );
-    });
-  });
+
+      await user.type(screen.getByRole("textbox"), "Acme");
+      fireEvent.submit(container.querySelector("form")!);
+
+      await waitFor(() => {
+        expect(toast.error).toHaveBeenCalledWith(message);
+      });
+    },
+  );
 
   it("shows a clear action message when deletion is blocked by additional members", async () => {
     const user = userEvent.setup();

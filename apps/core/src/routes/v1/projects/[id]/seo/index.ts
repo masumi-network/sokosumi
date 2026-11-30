@@ -20,9 +20,13 @@ import {
   seoProjectParamsSchema,
   seoScopeParamsSchema,
   seoWorkspaceQuerySchema,
+  setSeoActionDismissedSchema,
   updateSeoScopeSchema,
 } from "@/schemas/project-seo.schema";
-import { acknowledgeSeoReviewSchema } from "@/schemas/seo-review-request.schema";
+import {
+  acknowledgeSeoReviewSchema,
+  setSeoReviewDismissedSchema,
+} from "@/schemas/seo-review-request.schema";
 import {
   addProjectSeoPage,
   createProjectSeoScope,
@@ -37,16 +41,27 @@ import {
   createProjectSeoActionTask,
   requestProjectSeoAnalysis,
 } from "@/services/project-seo-operations.service";
-import { acknowledgeSeoReview } from "@/services/seo-action-reviews";
+import {
+  acknowledgeSeoReview,
+  setSeoActionDismissed,
+} from "@/services/seo-action-reviews";
 import { latestSeoSearchConsoleProperty } from "@/services/seo-connections.service";
+import {
+  readSeoReviewDismissals,
+  setSeoReviewDismissed,
+} from "@/services/seo-review-dismissals";
 import { createSeoBrandTermsRouter } from "./brand-terms";
 import { createSeoBriefRouter } from "./brief";
 import { createSeoConsoleExportsRouter } from "./console-exports";
+import { createSeoCrawlContinuationsRouter } from "./crawl-continuations";
 import { createSeoPageChangesRouter } from "./page-changes";
 import { createSeoStatisticsRouter } from "./statistics";
 
 export function createSeoWorkspaceRouter(ownerKind: "project" | "audit") {
-  const app = new OpenAPIHonoWithAuth({ includeWorkspaceContext: true });
+  const app = new OpenAPIHonoWithAuth({
+    includeWorkspaceContext: true,
+    mainnetOnly: true,
+  });
   app.route("/console-exports", createSeoConsoleExportsRouter(ownerKind));
   const responses = {
     200: jsonSuccessResponse(
@@ -89,11 +104,16 @@ export function createSeoWorkspaceRouter(ownerKind: "project" | "audit") {
       const workspace = await getProjectSeoWorkspace(
         actor,
         c.req.valid("query"),
-        { includePrivateReviews: true, includeAuditPerformance: true },
+        {
+          includePrivateReviews: true,
+          includeAuditPerformance: true,
+          includeTaskPlans: true,
+        },
       );
       // A shared statistics snapshot can belong to another member. Only this user's selected property guides setup.
       return ok(c, {
         ...workspace,
+        ...(await readSeoReviewDismissals(actor, workspace)),
         searchConsolePropertyId: workspace.scope.pageIds.length
           ? await latestSeoSearchConsoleProperty(actor, workspace.scope.pageIds)
           : null,
@@ -398,10 +418,87 @@ export function createSeoWorkspaceRouter(ownerKind: "project" | "audit") {
       return c.body(null, 204);
     },
   );
+  app.openapi(
+    withOrganizationSlugHeaderParameter(
+      createRoute({
+        method: "put",
+        path: "/actions/dismissal",
+        operationId: operation(
+          "setProjectSeoActionDismissed",
+          "setSeoAuditActionDismissed",
+        ),
+        tags,
+        request: {
+          params: seoProjectParamsSchema,
+          body: {
+            required: true,
+            content: {
+              "application/json": { schema: setSeoActionDismissedSchema },
+            },
+          },
+        },
+        responses: {
+          204: { description: "Action dismissal updated" },
+          400: responses[400],
+          401: responses[401],
+          403: responses[403],
+          404: responses[404],
+          409: responses[409],
+        },
+      }),
+    ),
+    async (c) => {
+      const actor = requireSeoRouteActor(c.var, {
+        kind: ownerKind,
+        id: c.req.valid("param").id,
+      });
+      await setSeoActionDismissed(actor, c.req.valid("json"));
+      return c.body(null, 204);
+    },
+  );
+  app.openapi(
+    withOrganizationSlugHeaderParameter(
+      createRoute({
+        method: "put",
+        path: "/review-dismissals",
+        operationId: operation(
+          "setProjectSeoReviewDismissed",
+          "setSeoAuditReviewDismissed",
+        ),
+        tags,
+        request: {
+          params: seoProjectParamsSchema,
+          body: {
+            required: true,
+            content: {
+              "application/json": { schema: setSeoReviewDismissedSchema },
+            },
+          },
+        },
+        responses: {
+          204: { description: "Review dismissal updated" },
+          400: responses[400],
+          401: responses[401],
+          403: responses[403],
+          404: responses[404],
+          409: responses[409],
+        },
+      }),
+    ),
+    async (c) => {
+      const actor = requireSeoRouteActor(c.var, {
+        kind: ownerKind,
+        id: c.req.valid("param").id,
+      });
+      await setSeoReviewDismissed(actor, c.req.valid("json"));
+      return c.body(null, 204);
+    },
+  );
   app.route("/statistics", createSeoStatisticsRouter(ownerKind));
   app.route("/", createSeoPageChangesRouter(ownerKind));
   app.route("/", createSeoBrandTermsRouter(ownerKind));
   app.route("/", createSeoBriefRouter(ownerKind));
+  app.route("/", createSeoCrawlContinuationsRouter(ownerKind));
   return app;
 }
 export default createSeoWorkspaceRouter("project");

@@ -23,7 +23,7 @@ cli:
 # Per-leg filters for the required test jobs. Each is `js` minus the
 # sibling apps its turbo filter cannot reach: web, core, and cmo share no
 # workspace dependency in any direction, and packages depend on no app.
-# The web leg also tests cmo, and @sokosumi/mcp-ui, whose token test reads
+# The web leg also tests cmo, cmo-website, and @sokosumi/mcp-ui, whose token test reads
 # apps/web/src/app/globals.css. Root files, packages, and CI changes still
 # run all three.
 web:
@@ -41,15 +41,15 @@ packages:
   - "!apps/core/**"
   - "!apps/cmo/**"
 
-# Advisory legs: the files their `node --test` suites import or read.
+# Advisory legs: the files their Vitest suites import or read.
 # These are positive lists, so `every` needs one pattern each — a file
 # matches the filter when it matches any of the patterns. See the
 # `predicate-quantifier` note in ci.yml.
 local-env:
-  - "{scripts/local-env/**,apps/web/.env.example,apps/core/.env.example,package.json}"
+  - "{scripts/local-env/**,apps/web/.env.example,apps/core/.env.example,package.json,vitest.config.ts}"
 
 agent-db:
-  - "{scripts/agent-db/**,package.json}"
+  - "{scripts/agent-db/**,package.json,vitest.config.ts}"
 
 # The brand guides the `Lint DESIGN.md` job checks, and the files that
 # define the job.
@@ -64,4 +64,4 @@ design-md:
 # Release Please config, the Release Please manifest, the version xcconfig
 # and the Xcode project.
 ci-config:
-  - "{*.md,**/*.md,*.mdc,**/*.mdc,package.json,**/package.json,.github/**,scripts/ci/**,scripts/agent-db/neon-api.mjs,turbo.json,pnpm-workspace.yaml,.vercelignore,apps/*/vercel.json,apps/web/scripts/**,packages/database/src/helpers/migration-prefix-order.test.ts,apps/apple/release-please-config.json,apps/apple/.release-please-manifest.json,apps/apple/Version.xcconfig,apps/apple/Sokosumi.xcodeproj/project.pbxproj}"
+  - "{*.md,**/*.md,*.mdc,**/*.mdc,package.json,**/package.json,.github/**,scripts/ci/**,scripts/agent-db/neon-api.mjs,turbo.json,vitest.config.ts,pnpm-workspace.yaml,.vercelignore,apps/*/vercel.json,apps/web/scripts/**,packages/database/src/helpers/migration-prefix-order.test.ts,apps/apple/release-please-config.json,apps/apple/.release-please-manifest.json,apps/apple/Version.xcconfig,apps/apple/Sokosumi.xcodeproj/project.pbxproj}"

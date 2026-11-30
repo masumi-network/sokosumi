@@ -1,4 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { NetworkScope } from "@/lib/db/network-scope";
+import prisma from "@/lib/db/prisma";
 import {
   coreLogEvents,
   expectCoreLog,
@@ -27,9 +29,11 @@ vi.mock("@sentry/node", () => ({
     callback({ setExtras: () => {} }),
 }));
 
-vi.mock("@/clients/masumi-payment.client", () => ({
-  paymentClient: () => ({
-    getPurchasesDiff: getPurchasesDiffMock,
+vi.mock("@/clients/masumi", () => ({
+  masumiClients: () => ({
+    payment: {
+      getPurchasesDiff: getPurchasesDiffMock,
+    },
   }),
 }));
 
@@ -142,6 +146,11 @@ function createOptions(
   overrides: Partial<PurchaseDiffSyncOptions> = {},
 ): PurchaseDiffSyncOptions {
   return {
+    scope: {
+      network: "mainnet",
+      networkDb: prisma,
+      sharedDb: prisma,
+    } as unknown as NetworkScope,
     abortSignal: new AbortController().signal,
     applyPurchase,
     deadlineMs: Date.now() + 60_000,

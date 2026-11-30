@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { Prisma } from "@sokosumi/database";
 import { hasAssignedOrganizationSeat } from "@sokosumi/database/helpers";
-import { sharedTable } from "@sokosumi/database/sql-tables";
+import { netTable, sharedTable } from "@sokosumi/database/sql-tables";
 import {
   evaluateScheduleStopRule,
   getSokoBotVersion,
@@ -14,6 +14,7 @@ import { z } from "zod";
 import { computeNextRunWithMinimumInterval } from "@/helpers/cron";
 import { conflict } from "@/helpers/error";
 import { requireAssignedOrganizationSeat } from "@/helpers/organization-assigned-seat";
+import { networkStamp } from "@/helpers/preprod-control";
 import { isSharedSokoBot } from "@/helpers/soko-bot-kind";
 import { ME_SOKO_BOT, memberSokoBot } from "@/helpers/soko-bot-resolver";
 import { sokoBotForTurnMember } from "@/helpers/soko-bot-turn-authority";
@@ -33,6 +34,7 @@ import {
   nextEffectiveRun,
   type ScheduleRunChange,
 } from "@/lib/soko-bot/schedule-run-changes";
+import { storedScheduleCapabilities } from "@/lib/soko-bot/system-routes";
 import { RUN_HORIZON_MS } from "@/services/task-schedule-runs.service";
 
 const MIN_SCHEDULE_INTERVAL_MS = 60_000;
@@ -107,6 +109,7 @@ function resolveScheduleAuthorityField(
 
 export interface CreateSokoBotScheduleInput {
   network: Network;
+  expectedPreprodGeneration?: number | null;
   /** The member who asked; null when a shared bot acts on its own. */
   userId: string | null;
   workspaceId: string;
@@ -226,6 +229,12 @@ export interface UpdateSokoBotScheduleInput {
   capabilityNames?: readonly string[];
   /** True when the caller explicitly declared the job's required tool list. */
   explicitCapabilities?: boolean;
+  /**
+   * The editing turn's tools, when a bot edits. A new prompt on the stored
+   * tools needs every one of them: a narrower turn must not rewrite what a
+   * wider job does.
+   */
+  editorCapabilities?: readonly string[];
   /** Skip, move or restore one run, shown to the caller at `expectedAt`. */
   run?: ScheduleRunChangeInput;
   /**
@@ -287,7 +296,10 @@ async function requireSharedBotScheduleSeat(
 
 /** A watched Task or Job must be work of this workspace. */
 async function requireWatchedWork(
-  input: Pick<CreateSokoBotScheduleInput, "taskId" | "jobId" | "workspaceId">,
+  input: Pick<
+    CreateSokoBotScheduleInput,
+    "taskId" | "jobId" | "workspaceId" | "network" | "expectedPreprodGeneration"
+  >,
   db: Prisma.TransactionClient | typeof prisma,
 ) {
   if (input.taskId) {
@@ -301,10 +313,20 @@ async function requireWatchedWork(
       );
   }
   if (input.jobId) {
-    const job = await db.job.findFirst({
+    const query = {
       where: { id: input.jobId, workspaceId: input.workspaceId },
       select: { id: true },
-    });
+    } as const;
+    const job =
+      input.network === "preprod" &&
+      input.expectedPreprodGeneration !== undefined
+        ? (
+            await db.$queryRaw<{ id: string }[]>`
+              SELECT "id" FROM ${netTable("preprod", "Job")}
+              WHERE "id" = ${input.jobId}
+                AND "workspaceId" = ${input.workspaceId}::uuid`
+          )[0]
+        : await db.job.findFirst(query);
     if (!job)
       throw new SokoBotScheduleValidationError(
         "The Job to watch is not in this workspace",
@@ -354,7 +376,10 @@ export async function createSokoBotSchedule(
           select: { id: true },
         });
   if (!workspace) throw new SokoBotScheduleNotFoundError("Workspace not found");
-  await requireWatchedWork(input, db);
+  const derivedPreprod =
+    input.network === "preprod" &&
+    input.expectedPreprodGeneration !== undefined;
+  if (!derivedPreprod) await requireWatchedWork(input, db);
   const botDetails =
     input.resolveAuthority || (input.capabilityNames?.length ?? 0) > 0
       ? await db.sokoBot.findUnique({
@@ -429,9 +454,11 @@ export async function createSokoBotSchedule(
         throw new SokoBotScheduleValidationError(capabilityCheck.detail);
       }
     }
+    const stamp = await networkStamp(input, tx);
+    if (derivedPreprod) await requireWatchedWork(input, tx);
     return tx.sokoBotSchedule.create({
       data: {
-        network: input.network,
+        ...stamp,
         ...(scheduleId ? { id: scheduleId } : {}),
         sokoBotId: bot.id,
         requestedByUserId: input.userId,
@@ -578,231 +605,266 @@ export async function updateSokoBotSchedule(
   input: UpdateSokoBotScheduleInput,
   transaction?: Prisma.TransactionClient,
 ) {
-  const db = transaction ?? prisma;
-  const schedule = await findScheduleForUser(input.userId, input, transaction);
-  await requireSharedBotScheduleSeat(input.userId, schedule.sokoBotId, db);
-  if (input.keepBuiltInRhythms && schedule.systemKey)
-    throw new SokoBotScheduleValidationError(
-      `"${schedule.name}" is one of your built-in rhythms and stays as it is. For something the owner wants on a schedule, such as a reminder, create a separate schedule with create_schedule.`,
+  if (input.run) {
+    const db = transaction ?? prisma;
+    const schedule = await findScheduleForUser(
+      input.userId,
+      input,
+      transaction,
     );
-  // A built-in rhythm keeps its purpose and fixed system route: Joseph's
-  // end-of-day was rewritten into another job (2026-11-08) and the console
-  // went on describing the built-in. Its time, timezone and on/off change;
-  // anything else (name, prompt, or capabilities) is a schedule of its own.
-  const unchangedBuiltInPrompt =
-    input.prompt !== undefined && input.prompt.trim() === schedule.prompt;
-  if (
-    schedule.systemKey &&
-    ((input.name !== undefined && input.name.trim() !== schedule.name) ||
-      (input.prompt !== undefined && !unchangedBuiltInPrompt) ||
-      (input.capabilityNames !== undefined &&
-        (input.explicitCapabilities === true || !unchangedBuiltInPrompt)))
-  )
-    throw new SokoBotScheduleValidationError(
-      `"${schedule.name}" is a built-in rhythm: only its time, timezone and on/off change. For another job, create a schedule of its own, and pause this one if it should stop.`,
-    );
-  if (input.run) return changeScheduleRun(schedule, input.run, transaction);
-  const timezone = input.timezone ?? schedule.timezone;
-  const cronExpression = input.cronExpression ?? schedule.cronExpression;
-  if (input.cronExpression) assertNoDayOrTrap(input.cronExpression);
-  const now = new Date();
-  const nextRunAt = computeNextRunWithMinimumInterval(
-    { cron: cronExpression, timezone, from: now },
-    MIN_SCHEDULE_INTERVAL_MS,
-  );
-  if (!nextRunAt) {
-    throw new SokoBotScheduleValidationError(
-      "Invalid cron expression, timezone, or interval below one minute",
-    );
+    await requireSharedBotScheduleSeat(input.userId, schedule.sokoBotId, db);
+    if (input.keepBuiltInRhythms && schedule.systemKey)
+      throw new SokoBotScheduleValidationError(
+        `"${schedule.name}" is one of your built-in rhythms and stays as it is. For something the owner wants on a schedule, such as a reminder, create a separate schedule with create_schedule.`,
+      );
+    return changeScheduleRun(schedule, input.run, transaction);
   }
-  const timingChanged =
-    input.timezone !== undefined || input.cronExpression !== undefined;
-  const reactivated =
-    input.enabled === true && !schedule.enabled && schedule.nextRunAt <= now;
-  // Turned back on: the next run counts the runs moved or skipped meanwhile.
-  const restartAt =
-    reactivated && !timingChanged
-      ? nextEffectiveRun(
-          { cronExpression, timezone },
-          await db.sokoBotScheduleRunChange.findMany({
-            where: { scheduleId: schedule.id },
-            select: { originalAt: true, scheduledAt: true },
-          }),
-          now,
-          nextRunAt,
-        )
-      : nextRunAt;
-  const existingAuthority = parseOwnerAuthority(schedule.authority);
-  const botDetails =
-    input.resolveAuthority ||
-    (input.capabilityNames !== undefined &&
-      existingAuthority !== null &&
-      schedule.systemKey === null)
-      ? await db.sokoBot.findUnique({
-          where: { id: schedule.sokoBotId },
-          select: { userId: true, projectId: true, versionId: true },
+
+  const mutate = async (tx: Prisma.TransactionClient) => {
+    const found = await findScheduleForUser(input.userId, input, tx);
+    // Lock the schedule row FIRST (same lock claimDueOccurrence and Calendar
+    // run changes take) and re-read it before resolving authority or writing so
+    // a concurrent UI stop-rule edit can never overwrite a teammate's downgrade.
+    await tx.$queryRaw`
+      SELECT "id" FROM ${sharedTable("soko_bot_schedule")}
+      WHERE "id" = ${found.id}::uuid
+      FOR UPDATE
+    `;
+    const schedule =
+      typeof tx.sokoBotSchedule.findUnique === "function"
+        ? await tx.sokoBotSchedule.findUnique({ where: { id: found.id } })
+        : found;
+    if (!schedule) {
+      throw new SokoBotScheduleNotFoundError("Schedule not found.");
+    }
+    await requireSharedBotScheduleSeat(input.userId, schedule.sokoBotId, tx);
+    if (input.keepBuiltInRhythms && schedule.systemKey)
+      throw new SokoBotScheduleValidationError(
+        `"${schedule.name}" is one of your built-in rhythms and stays as it is. For something the owner wants on a schedule, such as a reminder, create a separate schedule with create_schedule.`,
+      );
+    // A built-in rhythm keeps its purpose and fixed system route: Joseph's
+    // end-of-day was rewritten into another job (2026-11-08) and the console
+    // went on describing the built-in. Its time, timezone and on/off change;
+    // anything else (name, prompt, or capabilities) is a schedule of its own.
+    const unchangedBuiltInPrompt =
+      input.prompt !== undefined && input.prompt.trim() === schedule.prompt;
+    if (
+      schedule.systemKey &&
+      ((input.name !== undefined && input.name.trim() !== schedule.name) ||
+        (input.prompt !== undefined && !unchangedBuiltInPrompt) ||
+        (input.capabilityNames !== undefined &&
+          (input.explicitCapabilities === true || !unchangedBuiltInPrompt)))
+    )
+      throw new SokoBotScheduleValidationError(
+        `"${schedule.name}" is a built-in rhythm: only its time, timezone and on/off change. For another job, create a schedule of its own, and pause this one if it should stop.`,
+      );
+    if (
+      input.editorCapabilities &&
+      input.capabilityNames === undefined &&
+      input.prompt !== undefined &&
+      input.prompt.trim() !== schedule.prompt
+    ) {
+      const editor = new Set(input.editorCapabilities);
+      const missing = storedScheduleCapabilities(
+        schedule.capabilityNames,
+      ).filter((capability) => !editor.has(capability));
+      if (missing.length > 0)
+        throw new SokoBotScheduleValidationError(
+          `"${schedule.name}" runs with tools this turn does not have (${missing.slice(0, 8).join(", ")}${missing.length > 8 ? ", …" : ""}), so this turn cannot change its prompt on them. Pass capabilities with only the tools the new job needs from your own, or leave the prompt for the owner to change in chat.`,
+        );
+    }
+    const timezone = input.timezone ?? schedule.timezone;
+    const cronExpression = input.cronExpression ?? schedule.cronExpression;
+    if (input.cronExpression) assertNoDayOrTrap(input.cronExpression);
+    const now = new Date();
+    const nextRunAt = computeNextRunWithMinimumInterval(
+      { cron: cronExpression, timezone, from: now },
+      MIN_SCHEDULE_INTERVAL_MS,
+    );
+    if (!nextRunAt) {
+      throw new SokoBotScheduleValidationError(
+        "Invalid cron expression, timezone, or interval below one minute",
+      );
+    }
+    const timingChanged =
+      input.timezone !== undefined || input.cronExpression !== undefined;
+    const reactivated =
+      input.enabled === true && !schedule.enabled && schedule.nextRunAt <= now;
+    // Turned back on: the next run counts the runs moved or skipped meanwhile.
+    const restartAt =
+      reactivated && !timingChanged
+        ? nextEffectiveRun(
+            { cronExpression, timezone },
+            await tx.sokoBotScheduleRunChange.findMany({
+              where: { scheduleId: schedule.id },
+              select: { originalAt: true, scheduledAt: true },
+            }),
+            now,
+            nextRunAt,
+          )
+        : nextRunAt;
+    const existingAuthority = parseOwnerAuthority(schedule.authority);
+    const botDetails =
+      input.resolveAuthority ||
+      (input.capabilityNames !== undefined &&
+        existingAuthority !== null &&
+        schedule.systemKey === null)
+        ? await tx.sokoBot.findUnique({
+            where: { id: schedule.sokoBotId },
+            select: { userId: true, projectId: true, versionId: true },
+          })
+        : null;
+    const nextAuthority = input.resolveAuthority
+      ? resolveScheduleAuthorityField(input.resolveAuthority, {
+          scheduleId: schedule.id,
+          sokoBotId: schedule.sokoBotId,
+          workspaceId: schedule.workspaceId,
+          existingAuthority,
+          botProjectId: botDetails?.projectId ?? null,
+          botVersionId: botDetails?.versionId ?? null,
+          sharedBot: botDetails ? isSharedSokoBot(botDetails) : false,
         })
-      : null;
-  const nextAuthority = input.resolveAuthority
-    ? resolveScheduleAuthorityField(input.resolveAuthority, {
+      : undefined;
+    const effectiveUpdatedAuthority = nextAuthority ?? existingAuthority;
+    if (
+      effectiveUpdatedAuthority !== null &&
+      schedule.systemKey === null &&
+      (input.capabilityNames?.length ?? 0) > 0
+    ) {
+      const botUserId = botDetails?.userId ?? null;
+      const capabilityCheck = checkScheduleFirstRunCapabilities({
         scheduleId: schedule.id,
         sokoBotId: schedule.sokoBotId,
         workspaceId: schedule.workspaceId,
-        existingAuthority,
+        authority: effectiveUpdatedAuthority,
+        actingUserId: sokoBotScheduleActingUserId({
+          requestedByUserId: schedule.requestedByUserId,
+          systemKey: schedule.systemKey,
+          sokoBot: { userId: botUserId },
+        }),
+        botUserId,
         botProjectId: botDetails?.projectId ?? null,
         botVersionId: botDetails?.versionId ?? null,
-        sharedBot: botDetails ? isSharedSokoBot(botDetails) : false,
-      })
-    : undefined;
-  const effectiveUpdatedAuthority = nextAuthority ?? existingAuthority;
-  if (
-    effectiveUpdatedAuthority !== null &&
-    schedule.systemKey === null &&
-    (input.capabilityNames?.length ?? 0) > 0
-  ) {
-    const botUserId = botDetails?.userId ?? null;
-    const capabilityCheck = checkScheduleFirstRunCapabilities({
-      scheduleId: schedule.id,
-      sokoBotId: schedule.sokoBotId,
-      workspaceId: schedule.workspaceId,
-      authority: effectiveUpdatedAuthority,
-      actingUserId: sokoBotScheduleActingUserId({
-        requestedByUserId: schedule.requestedByUserId,
-        systemKey: schedule.systemKey,
-        sokoBot: { userId: botUserId },
-      }),
-      botUserId,
-      botProjectId: botDetails?.projectId ?? null,
-      botVersionId: botDetails?.versionId ?? null,
-      requestedCapabilities: input.capabilityNames ?? [],
-      explicitCapabilities: input.explicitCapabilities,
-      now,
-    });
-    if (!capabilityCheck.ok) {
-      throw new SokoBotScheduleValidationError(capabilityCheck.detail);
+        requestedCapabilities: input.capabilityNames ?? [],
+        explicitCapabilities: input.explicitCapabilities,
+        now,
+      });
+      if (!capabilityCheck.ok) {
+        throw new SokoBotScheduleValidationError(capabilityCheck.detail);
+      }
     }
-  }
-  const data = {
-    ...(input.name !== undefined ? { name: input.name.trim() } : {}),
-    ...(input.enabled !== undefined ? { enabled: input.enabled } : {}),
-    ...(input.enabled === true && !schedule.enabled
-      ? { consecutiveFailures: 0 }
-      : {}),
-    ...(input.timezone !== undefined ? { timezone: input.timezone } : {}),
-    ...(input.cronExpression !== undefined
-      ? { cronExpression: input.cronExpression }
-      : {}),
-    // A new cron makes a one-time schedule recurring.
-    ...(input.cronExpression ? { runOnce: false } : {}),
-    ...(input.prompt !== undefined ? { prompt: input.prompt.trim() } : {}),
-    ...(input.capabilityNames && !schedule.systemKey
-      ? { capabilityNames: [...input.capabilityNames] }
-      : {}),
-    ...(nextAuthority !== undefined
-      ? { authority: nextAuthority as Prisma.InputJsonValue }
-      : {}),
-    ...(timingChanged || reactivated
-      ? { nextRunAt: restartAt ?? nextRunAt }
-      : {}),
-    // New timing: moved or skipped runs of the old one no longer apply.
-    ...(timingChanged ? { runChanges: { deleteMany: {} } } : {}),
-  };
-  const effectiveAuthority =
-    nextAuthority ?? parseOwnerAuthority(schedule.authority);
-  const wantsEnabled = input.enabled ?? schedule.enabled;
-  // Metadata-only edits (e.g. a chat rename where resolveAuthority returns
-  // undefined) must not re-trigger an already-saved count stop rule; only an
-  // explicit authority/rule update or an explicit re-enable does, and only
-  // after passing the live grant check shared with settlement and due claims.
-  const checksCountLimit =
-    wantsEnabled &&
-    effectiveAuthority?.stopRule.mode === "ends_after_runs" &&
-    (nextAuthority !== undefined || input.enabled === true);
-  if ((input.enabled === true && !schedule.enabled) || checksCountLimit) {
-    const mutate = async (tx: Prisma.TransactionClient) => {
-      let countLimitAlreadyMet = false;
-      let currentlyEnabled = schedule.enabled;
-      if (checksCountLimit) {
-        await tx.$queryRaw`
-          SELECT "id" FROM ${sharedTable("soko_bot_schedule")}
-          WHERE "id" = ${schedule.id}::uuid
-          FOR UPDATE
-        `;
-        const current = await tx.sokoBotSchedule.findUniqueOrThrow({
-          where: { id: schedule.id },
-          select: {
-            completedRuns: true,
-            enabled: true,
-            authority: true,
-            sokoBot: { select: SCHEDULE_STOP_AUTHORITY_BOT_SELECT },
-          },
-        });
-        const liveCompletedRuns =
-          typeof current.completedRuns === "number"
-            ? current.completedRuns
-            : (schedule.completedRuns ?? 0);
-        if (typeof current.enabled === "boolean") {
-          currentlyEnabled = current.enabled;
-        }
-        const liveAuthority =
-          nextAuthority ?? current.authority ?? schedule.authority;
-        const parsedLive = parseOwnerAuthority(liveAuthority);
-        if (
-          parsedLive?.stopRule.mode === "ends_after_runs" &&
-          liveCompletedRuns >= parsedLive.stopRule.maxRuns
-        ) {
-          const liveBot =
-            current.sokoBot ??
-            (await tx.sokoBot.findUnique({
-              where: { id: schedule.sokoBotId },
-              select: SCHEDULE_STOP_AUTHORITY_BOT_SELECT,
-            }));
-          countLimitAlreadyMet = await isCountStopRuleAuthorizedAndMet(
-            tx,
-            {
-              id: schedule.id,
-              sokoBotId: schedule.sokoBotId,
-              workspaceId: schedule.workspaceId,
-              completedRuns: liveCompletedRuns,
-              authority: liveAuthority,
-              sokoBot: liveBot,
-            },
-            now,
-          );
-        }
-      }
-      if (countLimitAlreadyMet) {
-        const updated = await tx.sokoBotSchedule.update({
-          where: { id: schedule.id },
-          data: { ...data, enabled: false },
-        });
-        await fenceUnstartedScheduleRuns(tx, schedule.id, now);
-        return updated;
-      }
-      if (input.enabled === true && !currentlyEnabled) {
-        const activeCount = await tx.sokoBotSchedule.count({
-          where: {
-            sokoBotId: schedule.sokoBotId,
-            enabled: true,
-            systemKey: null,
-          },
-        });
-        if (activeCount >= MAX_ACTIVE_SOKO_BOT_SCHEDULES) {
-          throw new SokoBotScheduleValidationError(
-            `Soko Bot supports at most ${MAX_ACTIVE_SOKO_BOT_SCHEDULES} active schedules`,
-          );
-        }
-      }
-      return tx.sokoBotSchedule.update({ where: { id: schedule.id }, data });
+    const data = {
+      ...(input.name !== undefined ? { name: input.name.trim() } : {}),
+      ...(input.enabled !== undefined ? { enabled: input.enabled } : {}),
+      ...(input.enabled === true && !schedule.enabled
+        ? { consecutiveFailures: 0 }
+        : {}),
+      ...(input.timezone !== undefined ? { timezone: input.timezone } : {}),
+      ...(input.cronExpression !== undefined
+        ? { cronExpression: input.cronExpression }
+        : {}),
+      // A new cron makes a one-time schedule recurring.
+      ...(input.cronExpression ? { runOnce: false } : {}),
+      ...(input.prompt !== undefined ? { prompt: input.prompt.trim() } : {}),
+      ...(input.capabilityNames && !schedule.systemKey
+        ? { capabilityNames: [...input.capabilityNames] }
+        : {}),
+      ...(nextAuthority !== undefined
+        ? { authority: nextAuthority as Prisma.InputJsonValue }
+        : {}),
+      ...(timingChanged || reactivated
+        ? { nextRunAt: restartAt ?? nextRunAt }
+        : {}),
+      // New timing: moved or skipped runs of the old one no longer apply.
+      ...(timingChanged ? { runChanges: { deleteMany: {} } } : {}),
     };
-    return transaction
-      ? mutate(transaction)
-      : serializableTransaction(
-          mutate,
-          "Soko Bot schedule activation collided with another request",
+    const effectiveAuthority =
+      nextAuthority ?? parseOwnerAuthority(schedule.authority);
+    const wantsEnabled = input.enabled ?? schedule.enabled;
+    // Metadata-only edits (e.g. a chat rename where resolveAuthority returns
+    // undefined) must not re-trigger an already-saved count stop rule; only an
+    // explicit authority/rule update or an explicit re-enable does, and only
+    // after passing the live grant check shared with settlement and due claims.
+    const checksCountLimit =
+      wantsEnabled &&
+      effectiveAuthority?.stopRule.mode === "ends_after_runs" &&
+      (nextAuthority !== undefined || input.enabled === true);
+    let countLimitAlreadyMet = false;
+    let currentlyEnabled = schedule.enabled;
+    if (checksCountLimit) {
+      const current = await tx.sokoBotSchedule.findUniqueOrThrow({
+        where: { id: schedule.id },
+        select: {
+          completedRuns: true,
+          enabled: true,
+          authority: true,
+          sokoBot: { select: SCHEDULE_STOP_AUTHORITY_BOT_SELECT },
+        },
+      });
+      const liveCompletedRuns =
+        typeof current.completedRuns === "number"
+          ? current.completedRuns
+          : (schedule.completedRuns ?? 0);
+      if (typeof current.enabled === "boolean") {
+        currentlyEnabled = current.enabled;
+      }
+      const liveAuthority =
+        nextAuthority ?? current.authority ?? schedule.authority;
+      const parsedLive = parseOwnerAuthority(liveAuthority);
+      if (
+        parsedLive?.stopRule.mode === "ends_after_runs" &&
+        liveCompletedRuns >= parsedLive.stopRule.maxRuns
+      ) {
+        const liveBot =
+          current.sokoBot ??
+          (await tx.sokoBot.findUnique({
+            where: { id: schedule.sokoBotId },
+            select: SCHEDULE_STOP_AUTHORITY_BOT_SELECT,
+          }));
+        countLimitAlreadyMet = await isCountStopRuleAuthorizedAndMet(
+          tx,
+          {
+            id: schedule.id,
+            sokoBotId: schedule.sokoBotId,
+            workspaceId: schedule.workspaceId,
+            completedRuns: liveCompletedRuns,
+            authority: liveAuthority,
+            sokoBot: liveBot,
+          },
+          now,
         );
-  }
-  return db.sokoBotSchedule.update({ where: { id: schedule.id }, data });
+      }
+    }
+    if (countLimitAlreadyMet) {
+      const updated = await tx.sokoBotSchedule.update({
+        where: { id: schedule.id },
+        data: { ...data, enabled: false },
+      });
+      await fenceUnstartedScheduleRuns(tx, schedule.id, now);
+      return updated;
+    }
+    if (input.enabled === true && !currentlyEnabled) {
+      const activeCount = await tx.sokoBotSchedule.count({
+        where: {
+          sokoBotId: schedule.sokoBotId,
+          enabled: true,
+          systemKey: null,
+        },
+      });
+      if (activeCount >= MAX_ACTIVE_SOKO_BOT_SCHEDULES) {
+        throw new SokoBotScheduleValidationError(
+          `Soko Bot supports at most ${MAX_ACTIVE_SOKO_BOT_SCHEDULES} active schedules`,
+        );
+      }
+    }
+    return tx.sokoBotSchedule.update({ where: { id: schedule.id }, data });
+  };
+  return transaction
+    ? mutate(transaction)
+    : serializableTransaction(
+        mutate,
+        "Soko Bot schedule update collided with another request",
+      );
 }
 
 /** One run's change from the Calendar; see the request schema. */

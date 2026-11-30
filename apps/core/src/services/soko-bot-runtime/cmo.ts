@@ -1,6 +1,5 @@
 import { type Prisma } from "@sokosumi/database";
 import {
-  type BrandBrain,
   CMO_PRODUCTION_TURN_PREFIX,
   cmoStrategySaveClears,
   cmoStrategySavePart,
@@ -42,7 +41,12 @@ import {
   requireCuso,
   startCmoProduction,
 } from "@/services/cmo-cuso.service";
-import { cmoIndustryPillarProblems } from "@/services/cmo-industry.service";
+import {
+  cmoIndustryLine,
+  cmoIndustryPillarProblems,
+  cmoReadsIndustry,
+  readCmoIndustry,
+} from "@/services/cmo-industry.service";
 import {
   cmoMakesVariedMonth,
   cmoWritesSceneVisuals,
@@ -63,14 +67,18 @@ import {
   cmoPillarFacts,
   cmoPlanDrift,
   cmoPlanProblemsSince,
+  cmoPointFacts,
   cmoRejectedTermProblems,
   cmoRejectedTerms,
   cmoReplySafety,
   cmoSideChannelFit,
   cmoSpreadPoints,
   cmoStrategyRules,
+  cmoTouchedEntryIds,
 } from "@/services/cmo-plan-review.service";
 import {
+  CMO_PRODUCTION_SNAPSHOT_EVENT,
+  type CmoProductionTurnSnapshot,
   cmoPraiseOnly,
   cmoProofPoints,
 } from "@/services/cmo-production.service";
@@ -81,6 +89,7 @@ import {
 } from "@/services/cmo-site-pages.service";
 import {
   cmoTurnExecutesPlan,
+  parseCmoProductionTurnApprovedAtMs,
   saveCmoStrategy,
 } from "@/services/cmo-strategy.service";
 import {
@@ -300,9 +309,16 @@ export async function reviewCmoPlan(
     const brain = owner?.projectId
       ? parseBrandBrain((await getBrandBrain(owner.projectId))?.body)
       : null;
+    const industry =
+      owner?.projectId && cmoReadsIndustry(authorized.turn.versionId)
+        ? await readCmoIndustry(owner.projectId).catch(() => null)
+        : null;
     const praise = await cmoPraiseOnly(cmoProofPoints(brain));
     await chargeCheck(input, SOKO_BOT_JEV_MODEL, praise.costUsd);
-    const facts = cmoPointFacts(brain, praise.points);
+    const facts = [
+      ...cmoPointFacts(brain, praise.points),
+      ...(industry?.items.map(cmoIndustryLine) ?? []),
+    ];
     const spread = await cmoSpreadPoints(strategy.calendar, facts);
     await chargeCheck(input, COMPETITOR_CHECK_MODEL, spread.costUsd);
     if (spread.pieces.size > 0)
@@ -321,6 +337,15 @@ export async function reviewCmoPlan(
   if (reviewed >= ruleChecks) return null;
   // The plan this turn built on, as it was before the turn touched it.
   const before =
+    (input.cmoBaseVersionId
+      ? await prisma.marketingStrategy.findFirst({
+          where: {
+            id: input.cmoBaseVersionId,
+            projectId: plan.projectId,
+          },
+          select: { plan: true },
+        })
+      : null) ??
     (plan.executing ? await approvedMarketingStrategy(plan.projectId) : null) ??
     (await prisma.marketingStrategy.findFirst({
       where: {
@@ -350,9 +375,16 @@ export async function reviewCmoPlan(
     ? await findCusoForBot(authorized.turn.sokoBotId)
     : null;
   const connectedNetworks = cuso ? await cmoSiteAccountNetworks(cuso) : [];
+  const ownerRequestedSkip = Boolean(
+    turn?.userMessage &&
+      /\b(?:skip|pause|cancel|clear|drop|hold|stop|no posts?|nothing)\b[^.!?\n]{0,40}\b(?:week\s*[1-4]|this week|next week|final week|last week|rest of the month|holiday|vacation|break)\b|\b(?:week\s*[1-4]|this week|next week|final week|last week|holiday|vacation|break)\b[^.!?\n]{0,40}\b(?:off|paused?|skipped?|cancel(?:led|ed)?|clear(?:ed)?|no posts?|nothing)\b/i.test(
+        turn.userMessage,
+      ),
+  );
   const problems = cmoPlanProblemsSince(strategy, earlier, {
     ...rules,
     fresh,
+    ownerRequestedSkip,
     connectedNetworks,
   });
   // cmo-v8: what the owner's correction rejected is gone from every field.
@@ -376,6 +408,12 @@ export async function reviewCmoPlan(
   // repeats among the entries it sent, and once all four weeks are in he
   // hears every one. Named all at once on every weekly save, they kept him
   // fixing old weeks and his months came out short.
+  const midMonthPatch = Boolean(
+    !fresh && earlier && earlier.calendar.length > 0,
+  );
+  const touchedIds = midMonthPatch
+    ? cmoTouchedEntryIds(strategy, earlier)
+    : null;
   const monthIn = cmoCalendarWeeks(strategy.calendar) >= 4;
   const whole = reviewed < budget || (rules.claims === true && monthIn);
   if (whole || rules.claims) {
@@ -391,7 +429,9 @@ export async function reviewCmoPlan(
     problems.push(
       ...repeats.problems.filter(
         (problem) =>
-          !known.has(problem) && (whole || namesAnyEntry(problem, sent)),
+          !known.has(problem) &&
+          (whole || namesAnyEntry(problem, sent)) &&
+          (!touchedIds || namesAnyEntry(problem, touchedIds)),
       ),
     );
   }
@@ -410,7 +450,10 @@ export async function reviewCmoPlan(
   }
   // A cmo-v3 side channel serves one buyer: Jev reads its titles against them.
   if (weekly && plan.calendarSent) {
-    const fit = await cmoSideChannelFit(strategy);
+    const fit = await cmoSideChannelFit(
+      strategy,
+      midMonthPatch ? earlier : null,
+    );
     problems.push(...fit.problems);
     await chargeCheck(input, SOKO_BOT_JEV_MODEL, fit.costUsd);
   }
@@ -424,7 +467,14 @@ export async function reviewCmoPlan(
     ? parseBrandBrain((await getBrandBrain(bot.projectId))?.body)
     : null;
   if (rules.everyNetwork && brain)
-    problems.push(...cmoNewNetworkProblems(strategy, brain, connectedNetworks));
+    problems.push(
+      ...cmoNewNetworkProblems(
+        strategy,
+        brain,
+        connectedNetworks,
+        midMonthPatch ? earlier : null,
+      ),
+    );
   // cmo-v21: every pillar is an industry topic resting on the research.
   const topics =
     rules.industryTopics && plan.planSent && bot?.projectId
@@ -489,21 +539,6 @@ export async function reviewCmoPlan(
 /** New claims, checked again: a rewrite can land close to another claim. */
 const DISTINCT_CLAIM_PASSES = 3;
 
-/** What a point needs from the Brand Brain: its proof, products and offers. */
-function cmoPointFacts(
-  brain: BrandBrain | null,
-  proof: readonly string[],
-): string[] {
-  if (!brain) return [];
-  return [
-    ...proof,
-    ...brain.products,
-    ...(brain.offers ?? []).map(
-      (offer) => `${offer.name}: ${offer.what} (${offer.price})`,
-    ),
-  ].slice(0, 60);
-}
-
 /** The saved version with these entries' fields replaced; `fallback` when it is gone. */
 async function withEntries(
   versionId: string,
@@ -554,6 +589,263 @@ export function namesAnyEntry(
 ): boolean {
   const named = problem.split(/ (?:say|argue|tell) one /)[0] ?? "";
   return named.split(", ").some((id) => ids.has(id.trim()));
+}
+
+export { CMO_PRODUCTION_SNAPSHOT_EVENT, type CmoProductionTurnSnapshot };
+
+/** Loads the production turn's initial start snapshot (version, approval time, post revisions) if recorded. */
+export async function loadCmoProductionTurnSnapshot(
+  turnId: string,
+): Promise<CmoProductionTurnSnapshot | null> {
+  const parseEntryIds = (raw: unknown): string[] | undefined =>
+    Array.isArray(raw)
+      ? raw.filter(
+          (id): id is string => typeof id === "string" && id.trim().length > 0,
+        )
+      : undefined;
+  if (typeof prisma.sokoBotRuntimeEvent?.findMany === "function") {
+    const rows = await prisma.sokoBotRuntimeEvent.findMany({
+      where: { turnId, type: CMO_PRODUCTION_SNAPSHOT_EVENT },
+      orderBy: [{ startIndex: "asc" }],
+      select: { data: true },
+    });
+    for (const row of rows) {
+      const data = row.data as
+        | (Partial<CmoProductionTurnSnapshot> & { delta?: unknown })
+        | null
+        | undefined;
+      if (
+        data &&
+        data.delta !== true &&
+        typeof data.versionId === "string" &&
+        typeof data.approvedAtMs === "number" &&
+        data.postRevisions &&
+        typeof data.postRevisions === "object"
+      ) {
+        const entryIds = parseEntryIds(data.entryIds);
+        return {
+          versionId: data.versionId,
+          approvedAtMs: data.approvedAtMs,
+          postRevisions: data.postRevisions,
+          ...(entryIds !== undefined ? { entryIds } : {}),
+        };
+      }
+    }
+    return null;
+  }
+  if (typeof prisma.sokoBotRuntimeEvent?.findFirst !== "function") return null;
+  const row = await prisma.sokoBotRuntimeEvent.findFirst({
+    where: { turnId, type: CMO_PRODUCTION_SNAPSHOT_EVENT },
+    orderBy: [{ startIndex: "asc" }],
+    select: { data: true },
+  });
+  const data = row?.data as
+    | (Partial<CmoProductionTurnSnapshot> & { delta?: unknown })
+    | null
+    | undefined;
+  if (
+    !data ||
+    data.delta === true ||
+    typeof data.versionId !== "string" ||
+    typeof data.approvedAtMs !== "number" ||
+    !data.postRevisions ||
+    typeof data.postRevisions !== "object"
+  ) {
+    return null;
+  }
+  const entryIds = parseEntryIds(data.entryIds);
+  return {
+    versionId: data.versionId,
+    approvedAtMs: data.approvedAtMs,
+    postRevisions: data.postRevisions,
+    ...(entryIds !== undefined ? { entryIds } : {}),
+  };
+}
+
+async function loadDirectProductionTurnGuards(
+  turnId: string,
+  sokoBotId: string,
+  turn: { clientTurnId: string | null; createdAt?: Date } | null,
+): Promise<{
+  baseVersionId?: string;
+  expectedApprovedAtMs?: number;
+  expectedPostRevisions?: Record<string, number>;
+  forbidUnexpectedExistingPosts?: boolean;
+  expectedPostUnchangedSince?: {
+    defaultAt: Date;
+    byPostId?: ReadonlyMap<string, Date>;
+  };
+}> {
+  const turnApprovedAtMs = parseCmoProductionTurnApprovedAtMs(
+    turn?.clientTurnId,
+    sokoBotId,
+  );
+  const isProductionTurn =
+    turn?.clientTurnId?.startsWith(CMO_PRODUCTION_TURN_PREFIX) ?? false;
+  if (!isProductionTurn) {
+    return {};
+  }
+  let baseVersionId: string | undefined;
+  let snapshotApprovedAtMs: number | undefined;
+  let hasFullStartSnapshot = false;
+  const revisions: Record<string, number> = {};
+  const ownWriteAt = new Map<string, Date>();
+
+  type TurnReceipt = {
+    at: Date;
+    seq: number;
+    entries: Array<[string, number]>;
+  };
+  const receipts: TurnReceipt[] = [];
+
+  if (typeof prisma.sokoBotRuntimeEvent?.findMany === "function") {
+    const events = await prisma.sokoBotRuntimeEvent.findMany({
+      where: { turnId, type: CMO_PRODUCTION_SNAPSHOT_EVENT },
+      orderBy: [{ startIndex: "asc" }],
+      select: { data: true, createdAt: true, startIndex: true },
+    });
+    for (const event of events) {
+      const data = event.data as
+        | (Partial<CmoProductionTurnSnapshot> & {
+            delta?: unknown;
+            writtenAt?: unknown;
+          })
+        | null
+        | undefined;
+      if (
+        !data ||
+        typeof data.versionId !== "string" ||
+        typeof data.approvedAtMs !== "number" ||
+        !data.postRevisions ||
+        typeof data.postRevisions !== "object"
+      ) {
+        continue;
+      }
+      if (data.delta !== true) {
+        if (!hasFullStartSnapshot) {
+          hasFullStartSnapshot = true;
+          baseVersionId = data.versionId;
+          snapshotApprovedAtMs = data.approvedAtMs;
+          for (const [key, rev] of Object.entries(data.postRevisions)) {
+            if (typeof rev === "number") revisions[key] = rev;
+          }
+        }
+      } else {
+        baseVersionId ??= data.versionId;
+        snapshotApprovedAtMs ??= data.approvedAtMs;
+        const parsedWrittenAt =
+          typeof data.writtenAt === "string"
+            ? new Date(data.writtenAt)
+            : undefined;
+        const at =
+          parsedWrittenAt && !Number.isNaN(parsedWrittenAt.getTime())
+            ? parsedWrittenAt
+            : event.createdAt;
+        const entries = Object.entries(data.postRevisions).filter(
+          (entry): entry is [string, number] => typeof entry[1] === "number",
+        );
+        if (entries.length > 0) {
+          receipts.push({ at, seq: event.startIndex, entries });
+        }
+      }
+    }
+  } else {
+    const snapshot = await loadCmoProductionTurnSnapshot(turnId);
+    if (snapshot) {
+      hasFullStartSnapshot = true;
+      baseVersionId = snapshot.versionId;
+      snapshotApprovedAtMs = snapshot.approvedAtMs;
+      Object.assign(revisions, snapshot.postRevisions);
+    }
+  }
+
+  if (typeof prisma.sokoBotToolCall?.findMany === "function") {
+    const priorCalls = await prisma.sokoBotToolCall.findMany({
+      where: {
+        turnId,
+        status: "COMPLETED",
+        capability: {
+          in: [
+            "get_social_post",
+            "create_social_post",
+            "update_social_post",
+            "schedule_social_post",
+            "cancel_social_post",
+          ],
+        },
+      },
+      orderBy: [{ updatedAt: "asc" }, { id: "asc" }],
+      select: {
+        capability: true,
+        targetId: true,
+        observedVersion: true,
+        result: true,
+        updatedAt: true,
+      },
+    });
+    for (const [index, call] of priorCalls.entries()) {
+      const res = call.result as {
+        id?: unknown;
+        revision?: unknown;
+        planning?: { id?: unknown; videoOf?: unknown } | null;
+      } | null;
+      const postId =
+        typeof res?.id === "string" ? res.id : (call.targetId ?? undefined);
+      const rev =
+        typeof res?.revision === "number"
+          ? res.revision
+          : call.observedVersion && /^\d+$/.test(call.observedVersion)
+            ? Number(call.observedVersion)
+            : undefined;
+      if (postId && rev !== undefined) {
+        const entries: Array<[string, number]> = [[postId, rev]];
+        if (typeof res?.planning?.id === "string" && !res.planning.videoOf) {
+          entries.push([res.planning.id, rev]);
+        }
+        receipts.push({ at: call.updatedAt, seq: index, entries });
+      }
+    }
+  }
+
+  // Apply write and read receipts in chronological order (on same-millisecond
+  // ties, higher revisions reflect the later sequential write on that post).
+  receipts.sort((left, right) => {
+    const timeDelta = left.at.getTime() - right.at.getTime();
+    if (timeDelta !== 0) return timeDelta;
+    const leftMaxRev = Math.max(...left.entries.map(([, rev]) => rev));
+    const rightMaxRev = Math.max(...right.entries.map(([, rev]) => rev));
+    if (leftMaxRev !== rightMaxRev) return leftMaxRev - rightMaxRev;
+    return left.seq - right.seq;
+  });
+  for (const receipt of receipts) {
+    for (const [key, rev] of receipt.entries) {
+      revisions[key] = rev;
+      const prevAt = ownWriteAt.get(key);
+      if (!prevAt || receipt.at.getTime() >= prevAt.getTime()) {
+        ownWriteAt.set(key, receipt.at);
+      }
+    }
+  }
+
+  const hasRevisions = Object.keys(revisions).length > 0;
+  return {
+    ...(baseVersionId ? { baseVersionId } : {}),
+    ...(snapshotApprovedAtMs !== undefined
+      ? { expectedApprovedAtMs: snapshotApprovedAtMs }
+      : turnApprovedAtMs !== undefined
+        ? { expectedApprovedAtMs: turnApprovedAtMs }
+        : {}),
+    ...(hasRevisions ? { expectedPostRevisions: revisions } : {}),
+    ...(hasFullStartSnapshot ? { forbidUnexpectedExistingPosts: true } : {}),
+    ...(!hasFullStartSnapshot && turn?.createdAt
+      ? {
+          expectedPostUnchangedSince: {
+            defaultAt: turn.createdAt,
+            ...(ownWriteAt.size > 0 ? { byPostId: ownWriteAt } : {}),
+          },
+        }
+      : {}),
+  };
 }
 
 export async function saveCmoRecord(
@@ -683,7 +975,7 @@ export async function saveCmoRecord(
         // A rhythm or production run builds on the approved version.
         const turn = await prisma.sokoBotTurn.findUnique({
           where: { id: authorized.turn.id },
-          select: { source: true, clientTurnId: true },
+          select: { source: true, clientTurnId: true, createdAt: true },
         });
         const executing = turn ? cmoTurnExecutesPlan(turn) : false;
         if (pieces) {
@@ -696,14 +988,66 @@ export async function saveCmoRecord(
               `save_strategy saved nothing: an ad on competitor searches takes only keywords research_competitor_keywords returned (the search and its alsoSearchedAs, spelled the same). Not among them: ${unread.join(", ")}. Take them out, or give a general ad its own entry without campaignId "${COMPETITOR_SEARCHES_CAMPAIGN}".`,
             );
         }
-        const saved = await write((tx) =>
-          saveCmoStrategy(
+        const turnApprovedAtMs = parseCmoProductionTurnApprovedAtMs(
+          turn?.clientTurnId,
+          authorized.turn.sokoBotId,
+        );
+        const directProductionGuards =
+          pieces && !input.cmoBaseVersionId && !input.cmoExpectedPostRevisions
+            ? await loadDirectProductionTurnGuards(
+                authorized.turn.id,
+                authorized.turn.sokoBotId,
+                turn,
+              )
+            : {};
+        const effectiveBaseVersionId =
+          input.cmoBaseVersionId ?? directProductionGuards.baseVersionId;
+        const effectiveExpectedApprovedAtMs =
+          directProductionGuards.expectedApprovedAtMs ?? turnApprovedAtMs;
+        const effectiveExpectedPostRevisions =
+          input.cmoExpectedPostRevisions ??
+          directProductionGuards.expectedPostRevisions;
+        let writtenReceipt:
+          | { revisions: Record<string, number>; writtenAt: Date }
+          | undefined;
+        const saved = await write((tx) => {
+          writtenReceipt = undefined;
+          return saveCmoStrategy(
             where,
             sent,
             {
               turnId: authorized.turn.id,
               part,
               executing,
+              ...(effectiveBaseVersionId
+                ? { baseVersionId: effectiveBaseVersionId }
+                : {}),
+              ...(effectiveExpectedApprovedAtMs !== undefined
+                ? { expectedApprovedAtMs: effectiveExpectedApprovedAtMs }
+                : {}),
+              ...(effectiveExpectedPostRevisions
+                ? { expectedPostRevisions: effectiveExpectedPostRevisions }
+                : {}),
+              ...(directProductionGuards.forbidUnexpectedExistingPosts
+                ? { forbidUnexpectedExistingPosts: true }
+                : {}),
+              ...(directProductionGuards.expectedPostUnchangedSince
+                ? {
+                    expectedPostUnchangedSince:
+                      directProductionGuards.expectedPostUnchangedSince,
+                  }
+                : {}),
+              ...(pieces &&
+              turn?.clientTurnId?.startsWith(CMO_PRODUCTION_TURN_PREFIX)
+                ? {
+                    onWrittenPostRevisions: (written) => {
+                      writtenReceipt = written;
+                    },
+                  }
+                : {}),
+              ...(input.cmoCandidateId
+                ? { candidateId: input.cmoCandidateId }
+                : {}),
               clear: cmoStrategySaveClears(input.input),
               pictureKinds: cmoMakesVariedMonth(authorized.turn.versionId),
               sceneVisuals: cmoWritesSceneVisuals(authorized.turn.versionId),
@@ -713,8 +1057,27 @@ export async function saveCmoRecord(
               rules: !pieces && !executing,
             },
             tx,
-          ),
-        );
+          );
+        });
+        if (
+          pieces &&
+          turn?.clientTurnId?.startsWith(CMO_PRODUCTION_TURN_PREFIX) &&
+          saved.approvedAt &&
+          writtenReceipt &&
+          Object.keys(writtenReceipt.revisions).length > 0
+        ) {
+          await new RuntimeEventLog(authorized.turn.id, input.sessionId)
+            .append(
+              runtimeEvent(CMO_PRODUCTION_SNAPSHOT_EVENT, {
+                versionId: saved.id,
+                approvedAtMs: saved.approvedAt.getTime(),
+                postRevisions: writtenReceipt.revisions,
+                delta: true,
+                writtenAt: writtenReceipt.writtenAt.toISOString(),
+              }),
+            )
+            .catch(() => {});
+        }
         const approved = saved.approvedAt !== null;
         // Fields sent empty were filler: say they stayed, so nobody reads
         // the call as having cleared them.
@@ -736,8 +1099,22 @@ export async function saveCmoRecord(
             ? await runtime.writeCmoPieceFiles(authorized, saved, sent)
             : 0;
         // Visuals saved in a run: Core starts their pictures now.
-        if (pieces && approved && executing)
-          await startCmoProduction(authorized.turn.sokoBotId);
+        if (pieces && approved && executing) {
+          const snapshot = turn?.clientTurnId?.startsWith(
+            CMO_PRODUCTION_TURN_PREFIX,
+          )
+            ? await loadCmoProductionTurnSnapshot(authorized.turn.id)
+            : null;
+          if (snapshot?.entryIds !== undefined) {
+            if (snapshot.entryIds.length > 0) {
+              await startCmoProduction(authorized.turn.sokoBotId, {
+                onlyForEntryIds: snapshot.entryIds,
+              });
+            }
+          } else {
+            await startCmoProduction(authorized.turn.sokoBotId);
+          }
+        }
         // A running plan's social pieces are its Social posts.
         const stored = await readMarketingPlan(saved);
         const calendar = stored?.calendar ?? [];
@@ -861,7 +1238,7 @@ export async function saveCmoRecord(
       toolCallId: input.toolCallId,
       actorBotId: authorized.turn.sokoBotId,
       targetId,
-      result: persistedToolResult(result),
+      result: persistedToolResult(result, input.capability),
     });
   }, "CMO record changed concurrently");
   return result;

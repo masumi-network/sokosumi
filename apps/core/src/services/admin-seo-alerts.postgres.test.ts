@@ -6,6 +6,7 @@ import {
 } from "@sokosumi/database/sql-tables";
 import { expect, it, onTestFinished } from "vitest";
 import prisma from "@/lib/db/prisma";
+import { SEO_LIGHT_AUDIT_PRICE } from "@/schemas/seo-audit-price.schema";
 import { listAdminSeoAlerts } from "./admin-seo-alerts";
 
 const enabled =
@@ -44,7 +45,7 @@ it.skipIf(!enabled)(
           await tx.$executeRaw`RELEASE SAVEPOINT seo_alerts_read`;
         }
       };
-      await tx.$executeRaw`CREATE TABLE ${sharedTable("taskEvent")} ("taskId" text, status text, "coworkerId" text, "createdAt" timestamp, id text, comment text, "userId" text, "sokoBotId" uuid, "transactionId" text, cents bigint)`;
+      await tx.$executeRaw`CREATE TABLE ${sharedTable("taskEvent")} ("taskId" text, status text, "coworkerId" text, "createdAt" timestamp, id text, comment text, "userId" text, "sokoBotId" uuid, "transactionId" text, cents bigint, network text)`;
       await tx.$executeRaw`CREATE TABLE ${netTable("mainnet", "Transaction")} (id text, amount bigint)`;
       for (const ddl of [
         'project_seo_analysis(id uuid, "auditId" uuid, "projectId" uuid, "requestedBy" text, request jsonb, status text, "taskId" text, kind text, "createdAt" timestamp, "updatedAt" timestamp, "failureReason" text)',
@@ -394,8 +395,129 @@ it.skipIf(!enabled)(
         reasons: ["priceUnverified"],
       });
       await tx.$executeRaw`DELETE FROM project_seo_analysis WHERE "taskId"='next31'`;
+
+      // An explicitly approved paid Light audit bills on its stored terms (150 minimum, no cap) like a full
+      // audit. It has no Search Console step and imports an audit_lite report, so neither is a fault.
+      // A custom audit_lite check without that approval stays out of billing and alerts.
+      const lightCost = {
+        version: 1,
+        gatewayMicroUsd: 0,
+        directModelMicroUsd: 0,
+        dataForSeoMicroUsd: 1_000_000,
+        otherApiMicroUsd: 0,
+      };
+      const lightRequest = {
+        kind: "audit_lite",
+        lightAudit: true,
+        price: SEO_LIGHT_AUDIT_PRICE,
+        pageUrls: ["https://example.test/light"],
+        fullAuditBillingContext: {
+          ...fullAuditBillingContext,
+          ownerId: "lightowner",
+        },
+      };
+      for (const n of [41, 42, 43, 44])
+        await tx.$executeRaw`INSERT INTO seo_audit VALUES (${id(n)}::uuid,${workspace}::uuid,NULL)`;
+      for (const [n, request, analysisStatus, taskStatus] of [
+        [
+          41,
+          { ...lightRequest, fullAuditCost: lightCost },
+          "completed",
+          "COMPLETED",
+        ],
+        [
+          42,
+          { ...lightRequest, pendingFullAuditCost: lightCost },
+          "requested",
+          "OUT_OF_CREDITS",
+        ],
+        [
+          43,
+          { ...lightRequest, fullAuditCost: lightCost },
+          "completed",
+          "COMPLETED",
+        ],
+        [
+          44,
+          {
+            kind: "audit_lite",
+            pageUrls: ["https://example.test/light"],
+            budget: { maxProviderCalls: 5 },
+          },
+          "completed",
+          "COMPLETED",
+        ],
+      ] as const) {
+        await tx.$executeRaw`INSERT INTO project_seo_analysis VALUES (${id(360 + n)}::uuid,${id(n)}::uuid,NULL,'lightowner',${JSON.stringify(request)}::jsonb,${analysisStatus},${"light" + n},'audit_lite',timezone('UTC',now()),timezone('UTC',now()),NULL)`;
+        await tx.$executeRaw`INSERT INTO task VALUES (${"light" + n},'worker',${taskStatus},timezone('UTC',now())-interval '20 minutes')`;
+      }
+      await tx.$executeRaw`INSERT INTO ${netTable("mainnet", "Transaction")} VALUES ('light-debit',-1500000000000),('light-wrong-debit',-1200000000000)`;
+      await tx.$executeRaw`INSERT INTO "taskEvent" ("taskId",status,"coworkerId","transactionId",cents,"createdAt",id) VALUES
+        ('light41','COMPLETED','worker','light-debit',1500000000000,timezone('UTC',now())-interval '20 minutes','light-settled'),
+        ('light42','OUT_OF_CREDITS','worker',NULL,1500000000000,timezone('UTC',now()),'light-paused'),
+        ('light43','COMPLETED','different','light-wrong-debit',1200000000000,timezone('UTC',now()),'light-untrusted'),
+        ('light44','COMPLETED','different','light-wrong-debit',1200000000000,timezone('UTC',now()),'custom-paid')`;
+      await tx.$executeRaw`INSERT INTO project_seo_observation VALUES(${id(90)}::uuid,${id(41)}::uuid,NULL,'light41','seo_coworker','audit_lite',NULL,'{}',ARRAY[${id(91)}::uuid],timezone('UTC',now()))`;
+      await tx.$executeRaw`INSERT INTO seo_connection ("workspaceId","userId",provider,status) VALUES (${workspace}::uuid,'lightowner','search_console','NEEDS_RECONNECT')`;
+      const lightBilling = await alerts({
+        period: "all",
+        page: 1,
+        view: "billing",
+      });
+      expect(
+        lightBilling.billing.find((row) => row.taskId === "light41"),
+      ).toMatchObject({
+        status: "settled",
+        approvedMaxCredits: null,
+        chargedCredits: 150,
+        attemptedCredits: 150,
+        cost: lightCost,
+      });
+      expect(
+        lightBilling.billing.find((row) => row.taskId === "light42"),
+      ).toMatchObject({
+        status: "needsCredits",
+        chargedCredits: null,
+        attemptedCredits: 150,
+        cost: lightCost,
+      });
+      expect(
+        lightBilling.billing.find((row) => row.taskId === "light43"),
+      ).toMatchObject({
+        status: "unverified",
+        chargedCredits: 120,
+        cost: null,
+      });
+      expect(lightBilling.billing.some((row) => row.taskId === "light44")).toBe(
+        false,
+      );
+      expect(
+        (await alerts({ period: "all", page: 1 })).items
+          .filter((row) => row.taskId?.startsWith("light"))
+          .map((row) => [row.taskId, row.severity, row.reasons]),
+      ).toEqual([
+        ["light43", "critical", ["priceUnverified"]],
+        ["light42", "warning", ["priceNeedsCredits"]],
+      ]);
+      expect(
+        (
+          await alerts({ period: "all", page: 1, view: "connections" })
+        ).connections.some((row) => row.userId === "lightowner"),
+      ).toBe(false);
+      expect(
+        (await alerts({ period: "all", page: 1 })).items.find(
+          (row) => row.taskId === "light41",
+        ),
+      ).toBeUndefined();
+      await tx.$executeRaw`DELETE FROM project_seo_observation WHERE "sourceTaskId"='light41'`;
+      expect(
+        (await alerts({ period: "all", page: 1 })).items.find(
+          (row) => row.taskId === "light41",
+        ),
+      ).toMatchObject({ severity: "critical", reasons: ["reportMissing"] });
+
       // Close these temporary runs so the existing all-period historic assertions stay independent.
-      await tx.$executeRaw`UPDATE seo_audit SET "archivedAt"=timezone('UTC',now()) WHERE id IN (${id(31)}::uuid,${id(32)}::uuid,${id(33)}::uuid,${id(34)}::uuid,${id(35)}::uuid)`;
+      await tx.$executeRaw`UPDATE seo_audit SET "archivedAt"=timezone('UTC',now()) WHERE id IN (${id(31)}::uuid,${id(32)}::uuid,${id(33)}::uuid,${id(34)}::uuid,${id(35)}::uuid,${id(41)}::uuid,${id(42)}::uuid,${id(43)}::uuid,${id(44)}::uuid)`;
 
       // A later edit to a completed Task does not reset the grace period. A late import clears the incident.
       for (const [n, minutes] of [

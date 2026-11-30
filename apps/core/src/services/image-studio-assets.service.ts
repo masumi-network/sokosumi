@@ -10,21 +10,27 @@ import {
   type ShortVideoFormat,
   type VideoShape,
 } from "@sokosumi/utils";
-import { get } from "@vercel/blob";
-
-import { internalServerError, notFound } from "@/helpers/error";
+import {
+  internalServerError,
+  notFound,
+  unprocessableEntity,
+} from "@/helpers/error";
 import prisma from "@/lib/db/prisma";
 import {
   requireProjectAccess,
   requireWorkspaceAccess,
 } from "@/lib/image-studio/access";
-import { requireStudioBlobToken } from "@/lib/image-studio/blob-store";
+import {
+  requireStudioBlobToken,
+  studioGet,
+} from "@/lib/image-studio/blob-store";
 import {
   type ImageJobFailureReason,
   readImageJobFailureReason,
 } from "@/lib/image-studio/failure-reason";
 import {
   assetSelect,
+  downloadableAssetWhere,
   jobSelect,
   olderStudioRows,
   type StudioPageCursor,
@@ -336,6 +342,7 @@ export async function listRecentStudioProjects(options: {
   const where = {
     workspaceId: options.workspaceId,
     mediaType: ProjectImageMediaType.IMAGE,
+    hiddenAt: null,
     project: {
       closedAt: null,
       hides: { none: { userId: options.userId } },
@@ -444,7 +451,11 @@ export async function getAsset(options: {
 }): Promise<AssetView> {
   await requireProjectAccess(options);
   const asset = await prisma.projectImageAsset.findFirst({
-    where: { id: options.assetId, projectId: options.projectId },
+    where: {
+      id: options.assetId,
+      projectId: options.projectId,
+      ...downloadableAssetWhere,
+    },
     select: assetSelect,
   });
   if (!asset) throw notFound("Image not found");
@@ -478,7 +489,11 @@ export async function openAssetStream(options: {
 }> {
   await requireProjectAccess(options);
   const asset = await prisma.projectImageAsset.findFirst({
-    where: { id: options.assetId, projectId: options.projectId },
+    where: {
+      id: options.assetId,
+      projectId: options.projectId,
+      ...downloadableAssetWhere,
+    },
     select: {
       blobPathname: true,
       contentType: true,
@@ -493,7 +508,7 @@ export async function openAssetStream(options: {
   // on the studio's own store is what stops everyone who never comes through
   // this route at all: a private object is not served without the token, and
   // the token is server-side only.
-  const result = await get(asset.blobPathname, {
+  const result = await studioGet(asset.blobPathname, {
     access: "private",
     token: requireStudioBlobToken(),
     // Uncompressed, so `result.blob.size` is the real length (see driveRead).
@@ -521,8 +536,9 @@ export async function openAssetStream(options: {
 /** Server-internal read used when building a provider reference. */
 export async function readAssetBytes(
   blobPathname: string,
+  maxBytes = Number.POSITIVE_INFINITY,
 ): Promise<Uint8Array> {
-  const result = await get(blobPathname, {
+  const result = await studioGet(blobPathname, {
     access: "private",
     token: requireStudioBlobToken(),
   });
@@ -535,8 +551,12 @@ export async function readAssetBytes(
   for (;;) {
     const { done, value } = await reader.read();
     if (done) break;
-    chunks.push(value);
     total += value.byteLength;
+    if (total > maxBytes) {
+      await reader.cancel();
+      throw unprocessableEntity("The studio asset exceeds the allowed size.");
+    }
+    chunks.push(value);
   }
   const bytes = new Uint8Array(total);
   let offset = 0;
@@ -575,6 +595,7 @@ export interface JobView {
   /** The versions this job referenced, so a retry keeps all of them. */
   referenceAssetIds: string[];
   referenceFileIds?: string[];
+  brandReferenceCount?: number;
   useProductCutout?: boolean;
   lettering?: "overlay" | "ideogram";
   exportHeadline?: string;
@@ -698,6 +719,7 @@ export function toJobView(job: {
   settings: unknown;
   referenceAssetIds: string[];
   referenceFileIds?: string[];
+  brandReferenceCount?: number;
   useProductCutout?: boolean;
   lettering?: string;
   exportHeadline?: string | null;
@@ -740,6 +762,9 @@ export function toJobView(job: {
       ? { talkingVideo: talkingVideoView(job.settings) }
       : {}),
     referenceAssetIds: job.referenceAssetIds,
+    ...(job.brandReferenceCount
+      ? { brandReferenceCount: job.brandReferenceCount }
+      : {}),
     ...(job.referenceFileIds?.length
       ? { referenceFileIds: job.referenceFileIds }
       : {}),

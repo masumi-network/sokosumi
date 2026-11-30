@@ -79,6 +79,7 @@ export function TaskLinkTaskPickerDialog<TOption extends TaskPickerOption>({
   ...bodyProps
 }: TaskLinkTaskPickerDialogProps<TOption>) {
   const { selectedOption } = bodyProps;
+  const tDetailActions = useTranslations("App.Tasks.Detail.actions");
 
   return (
     <CommandDialog
@@ -88,7 +89,10 @@ export function TaskLinkTaskPickerDialog<TOption extends TaskPickerOption>({
       title={selectedOption?.title ?? ""}
       description={selectedOption?.description ?? ""}
       showHeader
-      commandProps={{ shouldFilter: false }}
+      commandProps={{
+        shouldFilter: false,
+        label: tDetailActions("taskPickerSearchPlaceholder"),
+      }}
     >
       {/* Mounted only while open, so every opening starts with an empty search. */}
       <TaskPickerBody {...bodyProps} />

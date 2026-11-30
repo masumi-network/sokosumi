@@ -2,26 +2,26 @@ import * as Sentry from "@sentry/node";
 import {
   AgentEntryType,
   AgentStatus,
-  type Prisma,
   RiskClassification,
 } from "@sokosumi/database";
-import { netTable } from "@sokosumi/database/sql-tables";
 import {
   isV2RegistryIdentifier,
   normalizeMasumiPaymentUnit,
 } from "@sokosumi/masumi";
 import { createError } from "evlog";
-import { registryClient } from "@/clients/masumi-registry.client";
-import { openrouterClient } from "@/clients/openrouter.client";
+import { type masumiClients, requireSameMasumiNetwork } from "@/clients/masumi";
+import type { openrouterClient } from "@/clients/openrouter.client";
 import { getEnv } from "@/config/env";
-import { getAgentDescription, getCardanoV2ReadySources } from "@/helpers/agent";
-import prisma from "@/lib/db/prisma";
+import { getAgentDescription } from "@/helpers/agent";
+import { cardanoV2ReadySources } from "@/lib/agent-catalog/availability";
+import type { NetworkDb, NetworkScope } from "@/lib/db/network-scope";
 import {
   createCoreLogger,
   emitCoreError,
   emitCoreWarning,
   logCoreWarning,
 } from "@/lib/evlog";
+import { networkKey } from "@/lib/network";
 import { messageSafeErrorFields } from "@/lib/safe-error-fields";
 import { getEnvSecrets, redactSecrets } from "@/lib/secret-redaction";
 
@@ -48,6 +48,10 @@ import {
 } from "./agent-sync.projection.js";
 import { syncCardanoV2RailReadiness } from "./agent-sync.readiness.js";
 import { evaluateRevisionExposureGuard } from "./agent-sync.revision-guard.js";
+import {
+  isNetworkSyncRefusal,
+  type networkSyncLease,
+} from "./network-sync-lease.js";
 
 const AGENT_SUMMARY_SYNC_LIMIT = 20;
 /**
@@ -63,6 +67,14 @@ interface SyncExecutionOptions {
   abortSignal: AbortSignal;
   shouldContinue: () => boolean;
 }
+
+type Lease = ReturnType<typeof networkSyncLease>;
+type ProjectionLease = Pick<Lease, "stamp" | "write" | "writeShared">;
+type RegistrySyncOptions = SyncExecutionOptions & {
+  lease: ProjectionLease & Pick<Lease, "writeCursor">;
+  resetCursor?: boolean;
+};
+type SummarySyncOptions = SyncExecutionOptions & Pick<Lease, "write">;
 
 const REGISTRY_SYNC_OPERATION = "agent_registry_sync";
 const SUMMARY_SYNC_OPERATION = "agent_summary_sync";
@@ -95,17 +107,20 @@ interface SyncRunStop {
  * by an order of magnitude.
  */
 async function findAgentIdsByIdentifierCaseInsensitive(
+  scope: NetworkScope,
   agentIdentifier: string,
 ): Promise<string[]> {
-  const rows = await prisma.$queryRaw<Array<{ id: string }>>`
-    SELECT "id" FROM ${netTable("mainnet", "Agent")}
+  const rows = await scope.networkDb.$queryRaw<Array<{ id: string }>>`
+    SELECT "id" FROM ${scope.networkTable("Agent")}
     WHERE lower("blockchainIdentifier") = lower(${agentIdentifier})`;
   return rows.map((row) => row.id);
 }
 
 async function quarantineInvalidRegistryEntry(
+  scope: NetworkScope,
   entry: RegistryDiffEntry,
   issue: string,
+  write: Lease["write"],
 ): Promise<void> {
   // Do not run the full normalizer here: this path exists precisely because a
   // nested registry value may be null or malformed. Only the identifier is
@@ -152,30 +167,34 @@ async function quarantineInvalidRegistryEntry(
       fix: REGISTRY_ENTRY_FIX,
     },
   );
-  const identifierMatchIds =
-    await findAgentIdsByIdentifierCaseInsensitive(agentIdentifier);
+  const identifierMatchIds = await findAgentIdsByIdentifierCaseInsensitive(
+    scope,
+    agentIdentifier,
+  );
 
   // Invalidate only this revision or an older canonical row. Preserve
   // administrator visibility choice: a later corrected registry entry can
   // restore status, but must never silently re-enable a hidden agent.
-  await prisma.agent.updateMany({
-    where: {
-      OR: [
-        ...(version.isValid
-          ? [
-              {
-                registryIdentity: version.registryIdentity,
-                registryVersion: { lte: version.registryVersion },
-              },
-            ]
-          : []),
-        ...(identifierMatchIds.length > 0
-          ? [{ id: { in: identifierMatchIds } }]
-          : []),
-      ],
-    },
-    data: { status: AgentStatus.INVALID },
-  });
+  await write((db) =>
+    db.agent.updateMany({
+      where: {
+        OR: [
+          ...(version.isValid
+            ? [
+                {
+                  registryIdentity: version.registryIdentity,
+                  registryVersion: { lte: version.registryVersion },
+                },
+              ]
+            : []),
+          ...(identifierMatchIds.length > 0
+            ? [{ id: { in: identifierMatchIds } }]
+            : []),
+        ],
+      },
+      data: { status: AgentStatus.INVALID },
+    }),
+  );
 }
 
 /** Stable, comparable rendering of a pricing set for the reprice audit log. */
@@ -232,7 +251,7 @@ function reportAgentRepricing(
  * rows.
  */
 async function replaceAgentPricing(
-  tx: Prisma.TransactionClient,
+  tx: NetworkDb,
   pricingId: string,
   pricing: ParsedAgentPricing,
   agentIdentifier: string,
@@ -302,8 +321,10 @@ async function replaceAgentPricing(
 }
 
 async function upsertRegistryAgent(
+  scope: NetworkScope,
   entry: RegistryDiffEntry,
   pricing: ParsedAgentPricing,
+  lease: ProjectionLease,
 ): Promise<void> {
   const version = resolveRegistryAgentVersion(entry);
   const registryFields = buildRegistryAgentFields(entry, version);
@@ -327,7 +348,7 @@ async function upsertRegistryAgent(
     openApiSpecUrl: true,
     isShown: true,
   } as const;
-  const existingByRegistryIdentity = await prisma.agent.findUnique({
+  const existingByRegistryIdentity = await scope.networkDb.agent.findUnique({
     where: { registryIdentity: version.registryIdentity },
     select: existingAgentSelect,
   });
@@ -337,17 +358,18 @@ async function upsertRegistryAgent(
   const existing =
     existingByRegistryIdentity ??
     (isV2RegistryIdentifier(entry.agentIdentifier)
-      ? await prisma.agent.findFirst({
+      ? await scope.networkDb.agent.findFirst({
           where: {
             id: {
               in: await findAgentIdsByIdentifierCaseInsensitive(
+                scope,
                 entry.agentIdentifier,
               ),
             },
           },
           select: existingAgentSelect,
         })
-      : await prisma.agent.findUnique({
+      : await scope.networkDb.agent.findUnique({
           where: { blockchainIdentifier: entry.agentIdentifier },
           select: existingAgentSelect,
         }));
@@ -394,43 +416,45 @@ async function upsertRegistryAgent(
     // The cost is that an admin re-reviews a re-registered agent. That is the
     // correct place for the decision — a human who can actually tell whether
     // this is the same product.
-    await prisma.agent.create({
-      data: {
-        blockchainIdentifier: entry.agentIdentifier,
-        registryIdentity: version.registryIdentity,
-        registryVersion: version.registryVersion,
-        ...registryFields,
-        tags: { connect: tagReferences },
-        riskClassification: RiskClassification.MINIMAL,
-        isShown: getEnv().SHOW_AGENTS_BY_DEFAULT,
-        pricing: {
-          create: {
-            pricingType: pricing.pricingType,
-            ...(pricing.fixedPricingAmounts
-              ? {
-                  fixedPricing: {
-                    create: {
-                      amounts: {
-                        createMany: {
-                          data: pricing.fixedPricingAmounts,
+    await lease.write((db) =>
+      db.agent.create({
+        data: {
+          blockchainIdentifier: entry.agentIdentifier,
+          registryIdentity: version.registryIdentity,
+          registryVersion: version.registryVersion,
+          ...registryFields,
+          tags: { connect: tagReferences },
+          riskClassification: RiskClassification.MINIMAL,
+          isShown: getEnv().SHOW_AGENTS_BY_DEFAULT,
+          pricing: {
+            create: {
+              pricingType: pricing.pricingType,
+              ...(pricing.fixedPricingAmounts
+                ? {
+                    fixedPricing: {
+                      create: {
+                        amounts: {
+                          createMany: {
+                            data: pricing.fixedPricingAmounts,
+                          },
                         },
                       },
                     },
-                  },
-                }
-              : {}),
+                  }
+                : {}),
+            },
+          },
+          paymentSources: {
+            create: buildPaymentSourcesCreate(paymentSourceRows),
+          },
+          exampleOutput: {
+            createMany: {
+              data: exampleOutputRows,
+            },
           },
         },
-        paymentSources: {
-          create: buildPaymentSourcesCreate(paymentSourceRows),
-        },
-        exampleOutput: {
-          createMany: {
-            data: exampleOutputRows,
-          },
-        },
-      },
-    });
+      }),
+    );
     return;
   }
 
@@ -473,11 +497,12 @@ async function upsertRegistryAgent(
   // Agent_blockchainIdentifier_key exactly as this block exists to prevent.
   const conflictingByIdentifier =
     existing.blockchainIdentifier !== entry.agentIdentifier
-      ? await prisma.agent.findFirst({
+      ? await scope.networkDb.agent.findFirst({
           where: {
             id: {
               in: (
                 await findAgentIdsByIdentifierCaseInsensitive(
+                  scope,
                   entry.agentIdentifier,
                 )
               ).filter((agentId) => agentId !== existing.id),
@@ -495,7 +520,8 @@ async function upsertRegistryAgent(
   // Scalars refresh on every diff. A V2 revision promotion additionally
   // replaces registry-owned collections and invalidates the generated summary
   // so the stable Agent row never presents a mixture of two revisions.
-  await prisma.$transaction(async (tx) => {
+  await scope.netTransactionOnce(async (tx) => {
+    await lease.stamp(tx);
     if (conflictingByIdentifier && conflictingByIdentifier.id !== existing.id) {
       await tx.job.updateMany({
         where: {
@@ -619,9 +645,13 @@ async function upsertRegistryAgent(
   // Deep-link retargeting runs after the park commits — see the function's
   // note on why it must stay out of the transaction.
   if (conflictingByIdentifier && conflictingByIdentifier.id !== existing.id) {
-    await retargetDuplicateAgentNotifications(
-      conflictingByIdentifier.id,
-      existing.id,
+    await lease.writeShared((db) =>
+      retargetDuplicateAgentNotifications(
+        db,
+        scope.network,
+        conflictingByIdentifier.id,
+        existing.id,
+      ),
     );
   }
 }
@@ -699,11 +729,17 @@ type CoreLogger = ReturnType<typeof createCoreLogger>;
  * its counts, where it stopped early, and the failure that ended it.
  */
 async function syncRegistryAgents(
+  scope: NetworkScope,
+  registry: Pick<
+    ReturnType<typeof masumiClients>["registry"],
+    "network" | "getAgentsDiff"
+  >,
   metadataKey: string,
-  options: SyncExecutionOptions & { resetCursor?: boolean },
+  options: RegistrySyncOptions,
 ): Promise<void> {
+  requireSameMasumiNetwork(scope, registry);
   const run: RegistrySyncRun = {
-    metadataKey,
+    metadataKey: networkKey(scope.network, metadataKey),
     cursorReset: false,
     batches: 0,
     processed: 0,
@@ -713,7 +749,7 @@ async function syncRegistryAgents(
   };
   const log = createCoreLogger({ operation: REGISTRY_SYNC_OPERATION });
   try {
-    await runRegistrySync(options, run, log);
+    await runRegistrySync(scope, registry, metadataKey, options, run, log);
   } finally {
     log.set({ agentRegistrySync: run });
     log.emit();
@@ -721,7 +757,13 @@ async function syncRegistryAgents(
 }
 
 async function runRegistrySync(
-  options: SyncExecutionOptions & { resetCursor?: boolean },
+  scope: NetworkScope,
+  registry: Pick<
+    ReturnType<typeof masumiClients>["registry"],
+    "network" | "getAgentsDiff"
+  >,
+  cursorName: string,
+  options: RegistrySyncOptions,
   run: RegistrySyncRun,
   log: CoreLogger,
 ): Promise<void> {
@@ -737,14 +779,12 @@ async function runRegistrySync(
   }
 
   if (options.resetCursor) {
-    await prisma.syncMetadata.deleteMany({
-      where: { key: metadataKey },
-    });
+    await options.lease.writeCursor(cursorName, null);
     // Cursor reset requested — replaying the full registry diff.
     run.cursorReset = true;
   }
 
-  const metadata = await prisma.syncMetadata.findUnique({
+  const metadata = await scope.sharedDb.syncMetadata.findUnique({
     where: {
       key: metadataKey,
     },
@@ -755,18 +795,18 @@ async function runRegistrySync(
   // Loaded once per run: readiness was refreshed immediately before this sync
   // (route ordering), and V2 pricing projection prefers purchase-ready
   // sources so listed prices match hireable sources.
-  const cardanoV2ReadySources = await getCardanoV2ReadySources();
+  const readySources = await cardanoV2ReadySources(scope);
   // Units Sokosumi can convert to credits, for the advisory unbillable-source
   // check below. Normalized so "" / "lovelace" compare as one unit, matching
   // how projectSourcePricing stores them.
   const creditCostUnits = new Set(
-    (await prisma.creditCost.findMany({ select: { unit: true } })).map(
+    (await scope.networkDb.creditCost.findMany({ select: { unit: true } })).map(
       (creditCost) => normalizeMasumiPaymentUnit(creditCost.unit),
     ),
   );
   // Closed by the first readiness success, which also resets the cursor and
   // replays everything deferred while it was open.
-  const deferRollbackUnsafeEntries = cardanoV2ReadySources.length === 0;
+  const deferRollbackUnsafeEntries = readySources.length === 0;
 
   // Loop batches within the run's time budget (shouldStopSync consults the
   // handler deadline) instead of one 50-entry batch per cron run — the full
@@ -779,7 +819,7 @@ async function runRegistrySync(
       return;
     }
 
-    const entriesResult = await registryClient.getAgentsDiff(
+    const entriesResult = await registry.getAgentsDiff(
       lastSyncedAt,
       cursorId,
       AGENT_SYNC_BATCH_SIZE,
@@ -790,14 +830,14 @@ async function runRegistrySync(
     if (entriesResult.isErr()) {
       // The registry client caps this string, but its content is still the
       // far side's, and a proxy that echoes request headers would put
-      // REGISTRY_API_KEY inside it. Sentry redacts in `beforeSend`; stdout
+      // MAINNET_REGISTRY_API_KEY inside it. Sentry redacts in `beforeSend`; stdout
       // has no such hook.
       log.error(
         createError({
           message: "Could not read the agent registry diff",
           why: "The registry did not return the agent diff",
           cause: new Error(redactSecrets(entriesResult.error, getEnvSecrets())),
-          fix: "The next agents sync retries from the same cursor. If it fails every run, check the registry service and REGISTRY_API_KEY.",
+          fix: "The next agents sync retries from the same cursor. If it fails every run, check the registry service and the registry key for this Network.",
         }),
       );
       return;
@@ -831,15 +871,17 @@ async function runRegistrySync(
         return;
       }
 
-      await prisma.tag.upsert({
-        where: {
-          name: tag,
-        },
-        create: {
-          name: tag,
-        },
-        update: {},
-      });
+      await options.lease.write((db) =>
+        db.tag.upsert({
+          where: {
+            name: tag,
+          },
+          create: {
+            name: tag,
+          },
+          update: {},
+        }),
+      );
     }
 
     // Entries fully handled (upserted or deliberately deferred). The cursor
@@ -884,7 +926,12 @@ async function runRegistrySync(
       try {
         const storageIssue = storageIssues[entryIndex];
         if (storageIssue) {
-          await quarantineInvalidRegistryEntry(entry, storageIssue);
+          await quarantineInvalidRegistryEntry(
+            scope,
+            entry,
+            storageIssue,
+            options.lease.write,
+          );
           run.quarantined++;
           processedEntryCount++;
           lastProcessedCursor = entryCursor;
@@ -901,18 +948,26 @@ async function runRegistrySync(
         }
         const normalizedEntry = normalizeRegistryEntry(entry);
         const pricing = resolveEntryPricing(
+          scope,
           normalizedEntry,
-          cardanoV2ReadySources,
+          readySources,
         );
         warnOnUnbillableReadyV2Sources(
+          scope,
           normalizedEntry,
-          cardanoV2ReadySources,
+          readySources,
           creditCostUnits,
         );
-        await upsertRegistryAgent(normalizedEntry, pricing);
+        await upsertRegistryAgent(
+          scope,
+          normalizedEntry,
+          pricing,
+          options.lease,
+        );
         processedEntryCount++;
         lastProcessedCursor = entryCursor;
       } catch (error) {
+        if (isNetworkSyncRefusal(error, scope.network)) throw error;
         // Failure (infra error, or a data shape the defensive parsing above
         // did not anticipate): stop the batch WITHOUT advancing the cursor
         // past this entry so the next run retries it. Transient errors
@@ -956,19 +1011,9 @@ async function runRegistrySync(
       return;
     }
 
-    await prisma.syncMetadata.upsert({
-      where: {
-        key: metadataKey,
-      },
-      create: {
-        key: metadataKey,
-        cursorId: lastProcessedCursor.id,
-        lastSyncedAt: lastProcessedCursor.statusUpdatedAt,
-      },
-      update: {
-        cursorId: lastProcessedCursor.id,
-        lastSyncedAt: lastProcessedCursor.statusUpdatedAt,
-      },
+    await options.lease.writeCursor(cursorName, {
+      cursorId: lastProcessedCursor.id,
+      lastSyncedAt: lastProcessedCursor.statusUpdatedAt,
     });
     run.processed += processedEntryCount;
 
@@ -995,7 +1040,9 @@ interface SummarySyncRun extends SyncRunStop {
 
 /** Runs after the agents-summary cron response: one standalone event per run. */
 async function syncAgentSummaries(
-  options: SyncExecutionOptions,
+  scope: NetworkScope,
+  model: Pick<typeof openrouterClient, "generateAgentSummary">,
+  options: SummarySyncOptions,
 ): Promise<void> {
   const run: SummarySyncRun = {
     candidates: 0,
@@ -1009,7 +1056,7 @@ async function syncAgentSummaries(
   // Created before the run, so the event's duration covers it.
   const log = createCoreLogger({ operation: SUMMARY_SYNC_OPERATION });
   try {
-    await runSummarySync(options, run);
+    await runSummarySync(scope, model, options, run);
   } finally {
     log.set({ agentSummarySync: run });
     log.emit();
@@ -1017,7 +1064,9 @@ async function syncAgentSummaries(
 }
 
 async function runSummarySync(
-  options: SyncExecutionOptions,
+  scope: NetworkScope,
+  model: Pick<typeof openrouterClient, "generateAgentSummary">,
+  options: SummarySyncOptions,
   run: SummarySyncRun,
 ): Promise<void> {
   if (
@@ -1026,7 +1075,7 @@ async function runSummarySync(
     return;
   }
 
-  const agentsWithoutSummary = await prisma.agent.findMany({
+  const agentsWithoutSummary = await scope.networkDb.agent.findMany({
     where: {
       status: AgentStatus.ONLINE,
       isShown: true,
@@ -1058,7 +1107,7 @@ async function runSummarySync(
     }
 
     try {
-      const result = await openrouterClient.generateAgentSummary(description, {
+      const result = await model.generateAgentSummary(description, {
         abortSignal: options.abortSignal,
       });
       if (!result) {
@@ -1078,23 +1127,26 @@ async function runSummarySync(
 
       // A decline is stored so the Agent leaves this candidate set; otherwise
       // it is picked again every run and can crowd out the rest of the batch.
-      await prisma.agent.update({
-        where: {
-          id: agent.id,
-        },
-        data:
-          result.kind === "summary"
-            ? { summary: result.text }
-            : // A decline changes nothing a viewer sees; keep the public
-              // `updatedAt` where it was.
-              { summaryDeclinedAt: new Date(), updatedAt: agent.updatedAt },
-      });
+      await options.write((db) =>
+        db.agent.update({
+          where: {
+            id: agent.id,
+          },
+          data:
+            result.kind === "summary"
+              ? { summary: result.text }
+              : // A decline changes nothing a viewer sees; keep the public
+                // `updatedAt` where it was.
+                { summaryDeclinedAt: new Date(), updatedAt: agent.updatedAt },
+        }),
+      );
       if (result.kind === "declined") {
         run.declined++;
         continue;
       }
       run.updated++;
     } catch (error) {
+      if (isNetworkSyncRefusal(error, scope.network)) throw error;
       run.failed++;
       // The AI call's error can quote the description and the update's the
       // summary, so only the error's shape is logged.

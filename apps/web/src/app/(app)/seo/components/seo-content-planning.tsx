@@ -20,9 +20,9 @@ export function SeoContentPlanning({
   );
   if (!plans.length) return null;
   return (
-    <ul className="space-y-3 py-2 text-sm" lang="en">
+    <ul className="space-y-4 px-2 py-3 text-sm" lang="en">
       {plans.map(({ idea, gap, related }) => (
-        <li key={idea.id}>
+        <li key={idea.id} className="min-w-0 space-y-1">
           <p className="font-medium">
             {idea.editorial?.angle?.nextStep ??
               t(gap ? "gap" : "idea", {
@@ -32,7 +32,12 @@ export function SeoContentPlanning({
           </p>
           {idea.editorial?.angle && (
             <p>
-              <bdi lang={idea.languageCode}>{idea.keyword}</bdi>
+              <bdi
+                lang={idea.languageCode}
+                className="[overflow-wrap:anywhere]"
+              >
+                {idea.keyword}
+              </bdi>
             </p>
           )}
           <SeoPageText url={idea.pageUrl!} workspace={model.data} />

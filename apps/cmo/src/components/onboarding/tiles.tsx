@@ -51,6 +51,8 @@ interface TileProps {
   value: ReactNode;
   detail?: ReactNode;
   source?: string;
+  /** Highlights a pending fix right on the collapsed tile instead of hiding it. */
+  pending?: boolean;
   open?: boolean;
   onToggle?: () => void;
 }
@@ -64,6 +66,7 @@ export function Tile({
   value,
   detail,
   source,
+  pending = false,
   open,
   onToggle,
 }: TileProps) {
@@ -80,7 +83,15 @@ export function Tile({
       </span>
       <span className="ob-tile-value">{value}</span>
       {detail ? <span className="ob-tile-detail">{detail}</span> : null}
-      {source ? <span className="ob-tile-source">{source}</span> : null}
+      {source ? (
+        <span
+          className={
+            pending ? "ob-tile-source ob-tile-pending" : "ob-tile-source"
+          }
+        >
+          {source}
+        </span>
+      ) : null}
     </button>
   );
 }

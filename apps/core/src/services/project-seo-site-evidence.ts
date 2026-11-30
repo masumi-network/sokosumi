@@ -265,6 +265,7 @@ export function projectSiteEvidence(
     const observedAt = row.observedAt.toISOString();
     const version = {
       taskId,
+      observationId: row.id,
       auditPageUrl: data.auditPageUrl,
       observedAt,
       sampledPages: evidence.sampledPages,

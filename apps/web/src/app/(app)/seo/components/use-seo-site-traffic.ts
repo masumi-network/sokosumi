@@ -171,7 +171,8 @@ export function useSeoSiteTraffic(
       (connected ||
         connection.isError ||
         connection.data?.status === "unavailable"),
-    pending:
-      connection.isFetching || (connected && choice.properties.isFetching),
+    // Only a first read is a wait. A refetch on focus of a known state would flash the loading skeleton
+    // over the explanation that the known state gives.
+    pending: connection.isLoading || (connected && choice.properties.isLoading),
   };
 }

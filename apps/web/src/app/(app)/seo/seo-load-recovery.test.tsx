@@ -17,6 +17,7 @@ import messages from "../../../../messages/en.json";
 import {
   SEO_TEST_AUDIT,
   SEO_TEST_PAGE,
+  SEO_TEST_PROJECT,
   seoTestObservation,
   seoTestWorkspace,
 } from "./components/seo-test-fixture";
@@ -241,16 +242,32 @@ describe("SEO load recovery", () => {
     expect(screen.queryByRole("alertdialog")).toBeNull();
   });
 
-  it.each(["pageId", "scopeId"])(
-    "offers an explicit all-pages reset after a stale %s 404",
-    async (selection) => {
+  it.each([
+    ["pageId", undefined],
+    ["scopeId", SEO_TEST_PROJECT],
+  ] as const)(
+    "keeps the project selection when recovering from a stale %s",
+    async (selection, projectId) => {
       boundary.getWorkspace.mockRejectedValue(
         new CoreApiRequestError("Selection unavailable", { status: 404 }),
       );
-      await showPage({ auditId: SEO_TEST_AUDIT, [selection]: SEO_TEST_PAGE });
+      await showPage({
+        auditId: SEO_TEST_AUDIT,
+        [selection]: SEO_TEST_PAGE,
+        ...(projectId && { projectId }),
+      });
       expect(
         screen.getByRole("link", { name: "Open all pages" }),
-      ).toHaveAttribute("href", `/seo?auditId=${SEO_TEST_AUDIT}`);
+      ).toHaveAttribute(
+        "href",
+        projectId
+          ? `/seo?projectId=${projectId}&auditId=${SEO_TEST_AUDIT}`
+          : `/seo?auditId=${SEO_TEST_AUDIT}`,
+      );
+      expect(screen.getByRole("link", { name: "All audits" })).toHaveAttribute(
+        "href",
+        projectId ? `/seo?projectId=${projectId}` : "/seo",
+      );
       // The link opens this Audit here, so the text does not send the reader to another workspace.
       expect(
         screen.getByText(/This audit or selection is not available/),

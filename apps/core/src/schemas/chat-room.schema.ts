@@ -38,19 +38,6 @@ export const CHAT_ROOM_UNREAD_THREAD_CAP = 3;
 export const CHAT_ROOM_UNREAD_THREAD_CONTENT_CHARS = 1000;
 
 /**
- * Non-null channel discoverability. Never chain `.nullable()` onto this named
- * schema — that poisons the OpenAPI component with `null` and loosens every
- * consumer type (including discoverable list rows).
- */
-export const chatRoomDiscoverabilitySchema = z
-  .enum(["public", "private", "external", "matched"])
-  .openapi("ChatRoomDiscoverability", {
-    description:
-      'Channel discoverability: `"public"` (org-discoverable and self-joinable by any member), `"private"` (roster-only for plain members; organization owners/admins can still browse and self-join), `"external"` (org-discoverable / self-joinable for host members; outsiders join only via room invitation as guests), or `"matched"` (org-less, roster-only; never in org discoverable lists).',
-    example: "public",
-  });
-
-/**
  * Org-scoped channel create/update discoverability. Excludes `"matched"` —
  * matched channels are admin-created org-less rooms, not org channel writes.
  */
@@ -229,8 +216,8 @@ export const chatRoomSchema = z
       example: "Launch crew",
     }),
     topic: z.string().nullable().openapi({ example: "Weekly launch planning" }),
-    // Inline nullable enum — do not use chatRoomDiscoverabilitySchema.nullable()
-    // or the shared ChatRoomDiscoverability component gains null.
+    // Inline nullable enum: direct rooms have no discoverability, so null is
+    // part of this field and not of a shared component.
     discoverability: z
       .enum(["public", "private", "external", "matched"])
       .nullable()

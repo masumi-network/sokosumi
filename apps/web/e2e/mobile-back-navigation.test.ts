@@ -1,7 +1,5 @@
 import assert from "node:assert/strict";
 import { mkdirSync } from "node:fs";
-import { after, before, describe, test } from "node:test";
-
 import {
   type Browser,
   type BrowserContext,
@@ -11,6 +9,7 @@ import {
   type Page,
   webkit,
 } from "playwright";
+import { afterAll, beforeAll, describe, test } from "vitest";
 
 import { resolveBaseUrl } from "./base-url.ts";
 import { signUpWithOrganization } from "./sign-up.ts";
@@ -93,8 +92,8 @@ async function createChannel(page: Page) {
   await page.getByRole("link", { name: "Catch up" }).first().click();
   await page.getByRole("button", { name: "Create a channel" }).click();
   await page
-    .getByRole("textbox", { name: "Handle" })
-    .pressSequentially("launch-plans", { delay: 30 });
+    .getByRole("textbox", { name: "Name" })
+    .pressSequentially("Launch Plans", { delay: 30 });
   await page.getByRole("radio", { name: "External" }).click();
   await page.getByRole("button", { name: "Next" }).click();
   await page.getByRole("button", { name: "Create" }).click();
@@ -111,7 +110,7 @@ for (const { name, browserType, device } of PHONES) {
     const shot = (target: Page, step: string) =>
       target.screenshot({ path: `${RESULTS_DIR}${name}-${step}.png` });
 
-    before(async () => {
+    beforeAll(async () => {
       mkdirSync(RESULTS_DIR, { recursive: true });
       browser = await browserType.launch();
       context = await browser.newContext(device);
@@ -130,7 +129,7 @@ for (const { name, browserType, device } of PHONES) {
       // Only the navigation under test counts, not sign-up and onboarding.
       errors.length = 0;
     });
-    after(() => browser.close());
+    afterAll(() => browser.close());
 
     test("Back pops to the list, and a swipe back after it never reopens the room", async () => {
       const lengthOnList = await historyLength(page);

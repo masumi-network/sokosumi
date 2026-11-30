@@ -5,7 +5,6 @@ import {
   ensureInitialLocalFreeSubscriptionPeriod,
   FREE_SUBSCRIPTION_PLAN,
   getCreditExpiryDate,
-  grantSignupBonusCredits,
 } from "@sokosumi/database/helpers";
 import {
   vendorGrantRepository,
@@ -20,7 +19,15 @@ import {
   isPrismaForeignKeyViolation,
   isPrismaUniqueViolation,
 } from "@/helpers/prisma";
+import { applyRulesAfterDelete } from "@/helpers/user-deletion-crossing-rules";
 import { isLastWorkspace } from "@/helpers/workspace-access";
+import {
+  checkWorkspaceDeletion,
+  refuseJobsInWorkspace,
+  workspaceHasDependents,
+} from "@/helpers/workspace-deletion-crossing-rules";
+import { grant, grantLocalFreePeriods } from "@/lib/credits/grant";
+import { createNetworkScope } from "@/lib/db/network-scope";
 import prisma from "@/lib/db/prisma";
 import { markOutOfCreditsTasksAsToppedUp } from "@/services/task-topup.service";
 
@@ -35,6 +42,8 @@ async function grantPersonalWorkspaceCredits(
   const grantedAt = new Date();
   const expiresAt = getCreditExpiryDate(grantedAt, SIGNUP_BONUS_TTL_DAYS);
 
+  // The free plan's credits are Mainnet's too.
+  const mainnet = createNetworkScope("mainnet");
   try {
     await prisma.$transaction(async (tx) => {
       // Delete and recreate can leave two workspace creations granting at once.
@@ -62,6 +71,7 @@ async function grantPersonalWorkspaceCredits(
           await ensureInitialLocalFreeSubscriptionPeriod(
             {
               createdAt: workspaceCreatedAt,
+              grantCredits: grantLocalFreePeriods(mainnet, tx),
               kind: "user",
               stripeCustomerId: user.stripeCustomerId,
               userId,
@@ -71,14 +81,18 @@ async function grantPersonalWorkspaceCredits(
         freePlanGranted = grantsCreated > 0;
       }
 
-      const { created: bonusGranted } = await grantSignupBonusCredits(
-        {
-          credits: SIGNUP_BONUS_CREDITS,
-          expiresAt,
-          userId,
-        },
+      // The sign-up bonus is Mainnet's. The wake below covers it and the
+      // free plan together, so the grant does not wake by itself.
+      const { outcome } = await grant({
+        scope: mainnet,
         tx,
-      );
+        kind: "signup_bonus",
+        userId,
+        credits: SIGNUP_BONUS_CREDITS,
+        expiresAt,
+        wakeTasks: false,
+      });
+      const bonusGranted = outcome === "granted";
 
       if (freePlanGranted || bonusGranted) {
         await markOutOfCreditsTasksAsToppedUp({
@@ -199,22 +213,25 @@ export async function deletePersonalWorkspace(
       }
     }
 
+    // The runtime locks its Bot before inserting into the Workspace. An
+    // early Workspace lock would deadlock against the Bot cascade.
+    const refuse = () => {
+      throw workspaceHasDependents();
+    };
+    const candidates = await checkWorkspaceDeletion(tx, existing.id, refuse);
+    await refuseJobsInWorkspace(tx, existing.id, refuse);
     try {
       await tx.workspace.delete({
         where: { id: existing.id },
       });
     } catch (error) {
       if (isPrismaForeignKeyViolation(error)) {
-        throw conflict(
-          "Cannot delete a personal workspace that still has jobs or tasks",
-          {
-            kind: CORE_API_ERROR_KINDS.WORKSPACE_HAS_DEPENDENTS,
-          },
-        );
+        throw workspaceHasDependents();
       }
       throw error;
     }
 
+    await applyRulesAfterDelete(tx, candidates);
     return existing;
   });
 }

@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import test from "node:test";
+import { test } from "vitest";
 
 import type { OrganizationWorkspace } from "../../src/api/models/organization-workspace.js";
 import type { Vendor } from "../../src/api/models/vendor.js";

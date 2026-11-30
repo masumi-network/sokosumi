@@ -4,13 +4,7 @@ import type { CmoOverview } from "@sokosumi/core-client";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 
-import {
-  calendarKind,
-  planRange,
-  planWeeks,
-  relativeDay,
-  socialPostsPerWeek,
-} from "../lib/calendar";
+import { calendarKind, planRange, planWeeks } from "../lib/calendar";
 import { toCusoMessages } from "../lib/chat-messages";
 import { buildThread, cusoStatus } from "../lib/thread";
 import { VIEW_PATHS, viewFromPath } from "../lib/views";
@@ -81,27 +75,6 @@ describe("calendar", () => {
     expect(planRange(calendar)).toBe("27 Oct to 21 Nov");
   });
 
-  it("counts social posts a week, not website or newsletter pieces", () => {
-    const entry = (date: string, channel: string) => ({
-      id: `${date}-${channel}`,
-      date,
-      channel,
-      title: "Piece",
-      format: "post",
-      status: "idea" as const,
-    });
-    expect(
-      socialPostsPerWeek([
-        entry("2026-10-27", "linkedin"),
-        entry("2026-10-29", "x"),
-        entry("2026-11-03", "linkedin"),
-        entry("2026-11-05", "newsletter"),
-        entry("2026-11-10", "instagram"),
-        entry("2026-11-20", "linkedin"),
-      ]),
-    ).toBeCloseTo(5 / 4);
-  });
-
   it("marks ads, newsletters and articles apart from posts", () => {
     expect(calendarKind({ format: "post", channel: "linkedin" })).toBe("post");
     expect(calendarKind({ format: "ad", channel: "meta" })).toBe("ad");
@@ -111,11 +84,6 @@ describe("calendar", () => {
     expect(calendarKind({ format: "article", channel: "blog" })).toBe(
       "article",
     );
-  });
-
-  it("names nearby days", () => {
-    expect(relativeDay("2026-10-05", "2026-10-05")).toBe("Today");
-    expect(relativeDay("2026-10-06", "2026-10-05")).toBe("Tomorrow");
   });
 });
 
@@ -732,7 +700,7 @@ describe("pages", () => {
     ).toBe("How you write: Name the product or feature");
   });
 
-  it("marks connected accounts and offers to connect the rest", () => {
+  it("marks connected accounts, offers Disconnect when wired, and treats DISCONNECTED as not connected", () => {
     const html = renderToStaticMarkup(
       <ChannelsPage
         overview={overview({
@@ -745,10 +713,19 @@ describe("pages", () => {
               status: "ACTIVE",
               personalProfile: false,
             },
+            {
+              id: "c2",
+              provider: "instagram",
+              handle: "@old_acme",
+              displayName: null,
+              status: "DISCONNECTED",
+              personalProfile: false,
+            },
           ],
         })}
         compose={() => {}}
         connect={async () => ({ url: null, error: null })}
+        disconnect={async () => ({ overview: null, error: null })}
         connectAds={async () => ({ url: null, error: null })}
         addMailingList={async () => ({ overview: null, error: null })}
         openSeo={() => {}}
@@ -758,7 +735,10 @@ describe("pages", () => {
     );
     expect(html).toContain("@acme");
     expect(html).toContain("Connected");
+    expect(html).toContain('aria-label="Disconnect X"');
     expect(html).not.toContain("Change");
+    expect(html).not.toContain("@old_acme");
+    expect(html).not.toContain("Reconnect");
   });
 
   it("says when LinkedIn posts as the person, and lets the owner change the account", () => {
@@ -990,6 +970,7 @@ describe("renderInline", () => {
           [
             "Started image ([Open in Content Studio](/studio?projectId=p1)).",
             "Updated social post ([Open post](/social?projectId=p1&postId=s1)).",
+            "Updated social post (3×): ([Open post](/social?projectId=p1&postId=s1)), ([Open post](/social?projectId=p1&postId=s2)), ([Open post](/social?projectId=p1&postId=s3)).",
             "Created task [Launch](/tasks/t1) → Elena.",
             "Uploaded file [hero.png](/drive/files/f1).",
             "Die Grafik: [Fee Clarity](https://sokosumi.com/drive/files/f2).",
@@ -1003,6 +984,7 @@ describe("renderInline", () => {
       [
         "<p>Started image.",
         "Updated social post.",
+        "Updated social post (3×).",
         "Created task Launch → Elena.",
         "Uploaded file hero.png.",
         "Die Grafik: Fee Clarity.",

@@ -8,7 +8,9 @@ import {
   type SokoBotPacketAudience,
   type SokoBotTurnReader,
 } from "@/helpers/task-visibility";
+import type { NetworkScope } from "@/lib/db/network-scope";
 import prisma from "@/lib/db/prisma";
+import type { DetachedTurnProvenance } from "@/lib/soko-bot/detached-network";
 import * as ads from "./soko-bot-runtime/ads";
 import * as authorization from "./soko-bot-runtime/authorization";
 import * as chatOpen from "./soko-bot-runtime/chat-open";
@@ -92,6 +94,8 @@ export interface RuntimeAuthorizationInput {
 }
 
 export interface SokoBotActionContext {
+  scope: NetworkScope;
+  provenance: DetachedTurnProvenance;
   confirmationTurnId?: string;
   turn: {
     id: string;
@@ -172,6 +176,12 @@ export interface ExecuteSokoBotToolInput extends RuntimeAuthorizationInput {
   capability: SokoBotCapability;
   toolCallId: string;
   input: unknown;
+  /** Core-internal only (cmo-strategy-step / cmo-month-writer): pin a patch or piece write to a specific approved base version. */
+  cmoBaseVersionId?: string;
+  /** Core-internal only (cmo-strategy-step): repair round target candidate created in the same step. */
+  cmoCandidateId?: string;
+  /** Core-internal only (cmo-month-writer): expected post revisions captured when production read the month. */
+  cmoExpectedPostRevisions?: Readonly<Record<string, number>>;
 }
 
 export class SokoBotRuntimeAuthorizationError extends Error {}

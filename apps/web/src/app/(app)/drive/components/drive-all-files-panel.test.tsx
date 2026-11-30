@@ -17,7 +17,7 @@ import {
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ReactNode } from "react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { FileSearchPage, FileStore } from "@/lib/utils/file-search.client";
 
 const api = vi.hoisted(() => ({
@@ -30,6 +30,7 @@ const api = vi.hoisted(() => ({
   deleteFileCollection: vi.fn(),
   deleteDriveUploads: vi.fn(),
   decideSuggestion: vi.fn(),
+  fetchFolderFile: vi.fn(),
 }));
 
 const listDriveItemsMock = vi.hoisted(() => vi.fn());
@@ -83,7 +84,8 @@ vi.mock("next-intl", () => ({
 }));
 
 vi.mock("@/app/drive/components/drive-file-viewer", () => ({
-  DriveFileViewer: () => null,
+  DriveFileViewer: ({ file }: { file: { displayName: string } | null }) =>
+    file ? <div data-testid="viewer">{file.displayName}</div> : null,
 }));
 
 vi.mock("@/components/ui/dropdown-menu", () => ({
@@ -247,6 +249,20 @@ describe("DriveAllFilesPanel on the Drive cache", () => {
       items: [],
       search: makeMeta(),
     } satisfies FileSearchPage);
+    api.fetchFolderFile.mockResolvedValue(null);
+  });
+
+  it("offers the page's create actions in an empty catalog, not in an empty search", async () => {
+    const user = userEvent.setup();
+    renderPanel({ emptyActions: <button type="button">emptyUpload</button> });
+
+    expect(await screen.findByText("emptyTitle")).toBeVisible();
+    expect(screen.getByRole("button", { name: "emptyUpload" })).toBeVisible();
+
+    await user.type(screen.getByLabelText("searchLabel"), "nothing{Enter}");
+
+    expect(await screen.findByText("noMatchesTitle")).toBeVisible();
+    expect(screen.queryByRole("button", { name: "emptyUpload" })).toBeNull();
   });
 
   it("removes deleted files from catalog and mounted DriveFilePicker on mixed-success bulk delete while GETs are held", async () => {
@@ -427,6 +443,65 @@ describe("DriveAllFilesPanel on the Drive cache", () => {
       });
       await refetchDeferred.promise;
     });
+  });
+
+  it("offers Combine PDFs only when every selected file is an uploaded PDF", async () => {
+    const user = userEvent.setup();
+    api.fetchFileSearchPage.mockResolvedValueOnce({
+      items: [
+        makeFile("res_a", "a.pdf"),
+        makeFile("res_b", "b.pdf"),
+        makeFile("res_c", "c.png", { mimeType: "image/png" }),
+      ],
+      search: makeMeta({ windowCount: 3 }),
+    });
+
+    renderPanel();
+
+    for (const name of ["a.pdf", "b.pdf"])
+      await user.click(
+        await screen.findByRole("checkbox", {
+          name: `selectFile:{"name":"${name}"}`,
+        }),
+      );
+    expect(
+      screen.getByRole("button", { name: "bulkCombinePdf" }),
+    ).toBeVisible();
+
+    await user.click(
+      screen.getByRole("checkbox", { name: 'selectFile:{"name":"c.png"}' }),
+    );
+    expect(
+      screen.queryByRole("button", { name: "bulkCombinePdf" }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("offers Transcribe for one selected recording and opens it in the viewer", async () => {
+    const user = userEvent.setup();
+    api.fetchFileSearchPage.mockResolvedValueOnce({
+      items: [
+        makeFile("res_a", "call.m4a", { mimeType: "audio/x-m4a" }),
+        makeFile("res_b", "b.pdf"),
+      ],
+      search: makeMeta({ windowCount: 2 }),
+    });
+
+    renderPanel();
+
+    await user.click(
+      await screen.findByRole("checkbox", {
+        name: 'selectFile:{"name":"call.m4a"}',
+      }),
+    );
+    await user.click(screen.getByRole("button", { name: "bulkTranscribe" }));
+    expect(screen.getByTestId("viewer")).toHaveTextContent("call.m4a");
+
+    await user.click(
+      screen.getByRole("checkbox", { name: 'selectFile:{"name":"b.pdf"}' }),
+    );
+    expect(
+      screen.queryByRole("button", { name: "bulkTranscribe" }),
+    ).not.toBeInTheDocument();
   });
 
   it("disables Load more while page one refreshes and does not cancel an in-flight refresh on an interleaved click", async () => {
@@ -829,5 +904,72 @@ describe("DriveAllFilesPanel on the Drive cache", () => {
     expect(client.getQueryData(driveQueryKeys.folders(orgB))).toEqual([
       "OrgBFolder",
     ]);
+  });
+});
+
+describe("DriveAllFilesPanel folder README", () => {
+  const readme = makeFile("res_readme", "README.md", {
+    mimeType: "text/markdown",
+  });
+
+  beforeEach(() => {
+    for (const fn of Object.values(api)) {
+      fn.mockReset();
+    }
+    useSessionMock.mockReturnValue({
+      data: {
+        user: { id: "user_1" },
+        session: { activeOrganizationId: "org_a" },
+      },
+    });
+    api.fetchWorkspaceFolders.mockResolvedValue([]);
+    api.fetchWorkspaceLabels.mockResolvedValue([] as WorkspaceLabel[]);
+    api.fetchFileCollections.mockResolvedValue([] as FileCollection[]);
+    // Page one of a long folder, sorted by name: README.md is not on it.
+    api.fetchFileSearchPage.mockResolvedValue({
+      items: [
+        makeFile("res_a", "a-brief.pdf"),
+        makeFile("res_b", "b-brief.pdf"),
+      ],
+      search: makeMeta({ hasMore: true, nextCursor: "page-2" }),
+    } satisfies FileSearchPage);
+    api.fetchFolderFile.mockResolvedValue(readme);
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => new Response("Signed contracts go in /signed.")),
+    );
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("shows the folder's README even when it is not on the first page of files", async () => {
+    renderPanel({ initialFolder: "Client work" });
+
+    expect(
+      await screen.findByRole("region", { name: "readmeLabel" }),
+    ).toHaveTextContent("Signed contracts go in /signed.");
+    expect(api.fetchFolderFile).toHaveBeenCalledWith(
+      expect.objectContaining({ store: orgA, folder: "Client work" }),
+    );
+    expect(fetch).toHaveBeenCalledWith(
+      "/api/drive/files/res_readme/content?scope=org&organizationId=org_a",
+      expect.anything(),
+    );
+    // Only page one is loaded: the card does not depend on the list.
+    expect(screen.queryByRole("link", { name: "README.md" })).toBeNull();
+  });
+
+  it("hides the README while searching the whole workspace", async () => {
+    const user = userEvent.setup();
+    renderPanel();
+    await screen.findByRole("region", { name: "readmeLabel" });
+
+    await user.type(screen.getByRole("searchbox"), "plan");
+
+    await waitFor(() =>
+      expect(screen.queryByRole("region", { name: "readmeLabel" })).toBeNull(),
+    );
   });
 });

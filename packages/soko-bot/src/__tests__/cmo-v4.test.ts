@@ -106,6 +106,16 @@ describe("cmo-v4", () => {
     // No route into Sokosumi, and no tool he no longer has.
     expect(read.match(/\]\(\//g)).toBeNull();
     for (const capability of REMOVED) expect(read).not.toContain(capability);
+    for (const unoffered of [
+      "search_inbox",
+      "read_email",
+      "edit_ad_campaign",
+      "find_ad_targeting",
+      "create_ad_campaign",
+      "find_integrations",
+      "preview card",
+    ])
+      expect(read).not.toContain(unoffered);
   });
 
   it("tells Cuso to show what he made, never to link it", () => {
@@ -141,6 +151,22 @@ describe("cmo-v4", () => {
         general.some((text) => new RegExp(pattern.source).test(text)),
         String(pattern),
       ).toBe(true);
+  });
+
+  it("keeps create_social_post aligned with Core picker registration for personal bots and Cuso's preview handler", () => {
+    const personal = SOKO_BOT_TOOL_DESCRIPTIONS.create_social_post;
+    expect(personal).toContain(
+      "call create_social_post without socialConnectionId so Core registers the account question",
+    );
+    expect(personal).not.toContain(
+      "ask the owner which account to use before calling create_social_post",
+    );
+
+    const cuso = sokoBotToolDescription("create_social_post", v4);
+    expect(cuso).not.toContain("accountQuestionId");
+    expect(cuso).not.toContain("Project Social");
+    expect(cuso).toContain("X preview draft");
+    expect(cuso).toContain("Channels page");
   });
 
   it("leaves every other bot's words alone", () => {

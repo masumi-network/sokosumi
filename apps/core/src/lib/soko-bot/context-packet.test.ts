@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { createNetworkScope } from "@/lib/db/network-scope";
 
 const {
   agentCountMock,
@@ -11,12 +12,14 @@ const {
   jobCountMock,
   jobFindManyMock,
   memoryFindFirstMock,
+  networkQueryRawMock,
   pendingDecisionCountMock,
   pendingDecisionFindManyMock,
   projectCountMock,
   projectFindManyMock,
   recentTurnCountMock,
   recentTurnFindManyMock,
+  sharedLayout,
   sokoBotFindUniqueMock,
   taskCountMock,
   taskFindManyMock,
@@ -36,12 +39,14 @@ const {
   jobCountMock: vi.fn(),
   jobFindManyMock: vi.fn(),
   memoryFindFirstMock: vi.fn(),
+  networkQueryRawMock: vi.fn(),
   pendingDecisionCountMock: vi.fn(),
   pendingDecisionFindManyMock: vi.fn(),
   projectCountMock: vi.fn(),
   projectFindManyMock: vi.fn(),
   recentTurnCountMock: vi.fn(),
   recentTurnFindManyMock: vi.fn(),
+  sharedLayout: { value: true },
   taskCountMock: vi.fn(),
   taskFindManyMock: vi.fn(),
   transactionMock: vi.fn(),
@@ -50,19 +55,34 @@ const {
   workspaceFindFirstMock: vi.fn(),
 }));
 
-vi.mock("@/helpers/subscription", () => ({
+vi.mock("@/lib/db/network-scope", async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import("@/lib/db/network-scope")>();
+  return {
+    ...actual,
+    networkUsesSharedSchema: () => sharedLayout.value,
+  };
+});
+vi.mock("@/lib/credits/funding", () => ({
   buildCreditsPayload: billingMock,
 }));
 vi.mock("@/lib/db/prisma", () => ({
-  default: {
+  networkPrisma: () => ({
     $transaction: transactionMock,
-    sokoBot: { findUnique: sokoBotFindUniqueMock },
-    sokoBotNudge: { findMany: vi.fn().mockResolvedValue([]) },
+    $queryRaw: networkQueryRawMock,
     agent: { count: agentCountMock, findMany: agentFindManyMock },
-    brandBrain: { findUnique: brandBrainFindUniqueMock },
-    coworker: { count: coworkerCountMock, findMany: coworkerFindManyMock },
     creditCost: { findMany: creditCostFindManyMock },
     job: { count: jobCountMock, findMany: jobFindManyMock },
+  }),
+  default: {
+    sokoBot: { findUnique: sokoBotFindUniqueMock },
+    sokoBotNudge: { findMany: vi.fn().mockResolvedValue([]) },
+    sokoBotIntegration: {
+      findMany: vi.fn().mockResolvedValue([{ provider: "gmail" }]),
+    },
+    sokoBotSchedule: { findUnique: vi.fn().mockResolvedValue(null) },
+    brandBrain: { findUnique: brandBrainFindUniqueMock },
+    coworker: { count: coworkerCountMock, findMany: coworkerFindManyMock },
     project: { count: projectCountMock, findMany: projectFindManyMock },
     sokoBotTurn: {
       count: recentTurnCountMock,
@@ -82,9 +102,19 @@ vi.mock("@/lib/db/prisma", () => ({
   },
 }));
 
+vi.mock("@/services/soko-bot-integrations.service", () => ({
+  resolveProvider: (id: string) => ({
+    id,
+    kinds: id === "gmail" ? ["email"] : [],
+  }),
+}));
+
 import {
   ContextPacketBuilder,
+  SCHEDULED_RUN_OWNER_REPORT_HINT,
   SOKO_BOT_CONTEXT_PACKET_MAX_BYTES,
+  scheduledRunOwnerReportHint,
+  scheduledRunTaskCapabilityHint,
   triggerHints,
 } from "./context-packet";
 
@@ -124,6 +154,7 @@ function billingSummary() {
 
 function buildInput() {
   return {
+    networkScope: createNetworkScope("mainnet"),
     userId: "user-1",
     sokoBotId: "01960001-0001-7001-8001-000000000001",
     workspaceId: "01960001-0001-7001-8001-000000000002",
@@ -199,7 +230,23 @@ function job(id: string, inputSchema = null as string | null) {
     projectId: "project-new",
     updatedAt: NOW,
     transaction: { amount: -30_000_000_000n },
-    events: [{ status: "AWAITING_INPUT", inputSchema, createdAt: EARLIER }],
+    refundedTransactionId: null as string | null,
+    createdAt: EARLIER,
+    payByTime: null,
+    submitResultTime: null,
+    externalDisputeUnlockTime: null,
+    purchase: { onChainStatus: "FUNDS_LOCKED", nextAction: "NONE" } as {
+      onChainStatus: string | null;
+      nextAction: string;
+    } | null,
+    events: [
+      {
+        status: "AWAITING_INPUT",
+        input: null,
+        inputSchema,
+        createdAt: EARLIER,
+      },
+    ],
   };
 }
 
@@ -232,6 +279,8 @@ function recentTurn(
 
 beforeEach(() => {
   vi.clearAllMocks();
+  sharedLayout.value = true;
+  networkQueryRawMock.mockResolvedValue([]);
   vi.useFakeTimers();
   vi.setSystemTime(NOW);
 
@@ -288,6 +337,22 @@ afterEach(() => {
 });
 
 describe("ContextPacketBuilder", () => {
+  it("keeps Job reads on Prisma on today's layout", async () => {
+    const input = buildInput();
+    const networkTable = vi
+      .spyOn(input.networkScope, "networkTable")
+      .mockImplementation(() => {
+        throw new Error("Split packet SQL called on today's layout");
+      });
+
+    await new ContextPacketBuilder().build(input);
+
+    // Legacy (non-onDemand) packets run a single Prisma Job read.
+    expect(jobFindManyMock).toHaveBeenCalledOnce();
+    expect(jobCountMock).toHaveBeenCalledOnce();
+    expect(networkTable).not.toHaveBeenCalled();
+  });
+
   it("prioritizes exact referents while retaining recent related tasks within the cap", async () => {
     taskFindManyMock
       .mockResolvedValueOnce([task("referenced")])
@@ -613,6 +678,74 @@ describe("ContextPacketBuilder", () => {
         },
       }),
     );
+  });
+
+  it("keeps an older Job that waits on the owner ahead of newer lapsed payments on v38/v39", async () => {
+    const lapsed = Array.from({ length: 6 }, (_, index) => ({
+      ...job(`job-lapsed-${index}`),
+      purchase: null,
+      payByTime: new Date(Date.now() - 86_400_000),
+    }));
+    const waiting = job("job-waiting");
+    jobFindManyMock.mockImplementation(
+      async (args: { where?: { id?: { notIn?: string[] } }; take: number }) =>
+        args.where?.id?.notIn
+          ? lapsed.filter((row) => !args.where?.id?.notIn?.includes(row.id))
+          : [...lapsed, waiting].slice(0, args.take),
+    );
+    const result = await new ContextPacketBuilder().build({
+      ...buildInput(),
+      onDemand: true,
+    });
+    const openWhere = jobFindManyMock.mock.calls[0]?.[0].where;
+    expect(openWhere.events).toEqual({
+      none: { status: { in: ["COMPLETED", "FAILED"] } },
+    });
+    expect(openWhere.refundedTransactionId).toBeNull();
+    expect(openWhere.NOT.purchase.is.onChainStatus.in).toEqual(
+      expect.arrayContaining(["REFUND_WITHDRAWN", "DISPUTED_WITHDRAWN"]),
+    );
+    const jobs = result.packet.jobs as { id: string; status: string }[];
+    expect(jobs[0]).toMatchObject({
+      id: "job-waiting",
+      status: "input_required",
+    });
+    expect(
+      jobs.slice(1).every((shown) => shown.status === "payment_failed"),
+    ).toBe(true);
+  });
+
+  it("shows a refunded Job as refunded, never as waiting for input on v38/v39", async () => {
+    // Not open, so only the fill-up read returns them.
+    jobFindManyMock.mockImplementation(
+      async (args: { where?: { id?: { notIn?: string[] } } }) =>
+        args.where?.id?.notIn
+          ? [
+              { ...job("job-refunded"), refundedTransactionId: "tx-refund" },
+              {
+                ...job("job-withdrawn"),
+                purchase: {
+                  onChainStatus: "REFUND_WITHDRAWN",
+                  nextAction: "NONE",
+                },
+              },
+            ]
+          : [],
+    );
+    const result = await new ContextPacketBuilder().build({
+      ...buildInput(),
+      onDemand: true,
+    });
+    const jobs = result.packet.jobs as {
+      status: string;
+      pendingInput: unknown;
+    }[];
+    expect(
+      jobs.map((shown) => [shown.status, shown.pendingInput ?? null]),
+    ).toEqual([
+      ["refund_resolved", null],
+      ["refund_resolved", null],
+    ]);
   });
 
   it("reads the workspace membership without a user filter for a self-started turn", async () => {
@@ -1163,11 +1296,7 @@ describe("ContextPacketBuilder", () => {
 describe("triggerHints", () => {
   const typed = (classification: object, extra: object = {}) =>
     triggerHints({
-      userId: "user-1",
-      sokoBotId: "bot-1",
-      workspaceId: "ws-1",
-      sharedScope: null,
-      source: "CHAT",
+      ...buildInput(),
       classification: { ...CLASSIFICATION, ...classification },
       personAsked: true,
       ...extra,
@@ -1213,5 +1342,320 @@ describe("triggerHints", () => {
         { personAsked: false },
       ),
     ).toEqual([]);
+  });
+
+  it("adds the owner-report hint on personal non-meeting-prep SCHEDULE turns only, skipping shared bots and Cuso CMO", () => {
+    expect(scheduledRunOwnerReportHint("SCHEDULE")).toBe(
+      SCHEDULED_RUN_OWNER_REPORT_HINT,
+    );
+    expect(
+      scheduledRunOwnerReportHint("SCHEDULE", { meetingPrep: true }),
+    ).toBeNull();
+    expect(
+      scheduledRunOwnerReportHint("SCHEDULE", { shared: true }),
+    ).toBeNull();
+    expect(scheduledRunOwnerReportHint("SCHEDULE", { cmo: true })).toBeNull();
+    expect(scheduledRunOwnerReportHint("CHAT")).toBeNull();
+    expect(scheduledRunOwnerReportHint("EVENT")).toBeNull();
+
+    expect(
+      triggerHints({
+        ...buildInput(),
+        source: "SCHEDULE",
+        personAsked: false,
+      }),
+    ).toEqual([SCHEDULED_RUN_OWNER_REPORT_HINT]);
+
+    // Shared workspace/project bots and Cuso CMO have no single owner direct chat.
+    expect(
+      triggerHints({
+        ...buildInput(),
+        source: "SCHEDULE",
+        personAsked: false,
+        sharedScope: {
+          sokoBotId: "bot-1",
+          workspaceId: "ws-1",
+          projectId: null,
+        },
+      }),
+    ).toEqual([]);
+    expect(
+      triggerHints({
+        ...buildInput(),
+        source: "SCHEDULE",
+        personAsked: false,
+        userId: null,
+      }),
+    ).toEqual([]);
+    expect(
+      triggerHints({
+        ...buildInput(),
+        source: "SCHEDULE",
+        personAsked: false,
+        cmo: true,
+      }),
+    ).toEqual([]);
+  });
+
+  it("clarifies scheduled background-run execution on SCHEDULE turns without start_background_run, adding Task tools only when create_task is granted", () => {
+    const withTasks = triggerHints({
+      ...buildInput(),
+      source: "SCHEDULE",
+      classification: { ...CLASSIFICATION, route: "DELEGATE_TASK" },
+      personAsked: false,
+      grantedCapabilities: [
+        "find_coworkers",
+        "create_task",
+        "assign_task",
+        "list_tasks",
+        "get_task_status",
+      ],
+    });
+    expect(withTasks).toHaveLength(2);
+    expect(withTasks[0]).toContain(
+      "This turn is already a scheduled background run:",
+    );
+    expect(withTasks[0]).toContain(
+      "This scheduled run can create and manage Tasks directly",
+    );
+    expect(withTasks[0]).toContain("create_task");
+    expect(withTasks[0]).toContain("find_coworkers");
+    expect(withTasks[0]).toContain("start_background_run");
+    expect(withTasks[1]).toBe(SCHEDULED_RUN_OWNER_REPORT_HINT);
+
+    // Non-Task schedules without start_background_run (e.g. integration + chat digests)
+    // still receive the scheduled background-run hint without claiming Task creation.
+    const withoutCreateTask = triggerHints({
+      ...buildInput(),
+      source: "SCHEDULE",
+      classification: { ...CLASSIFICATION, route: "MANAGE_WORK" },
+      personAsked: false,
+      grantedCapabilities: ["read_integration_tool", "post_chat"],
+    });
+    expect(withoutCreateTask).toHaveLength(2);
+    expect(withoutCreateTask[0]).toContain(
+      "This turn is already a scheduled background run:",
+    );
+    expect(withoutCreateTask[0]).toContain(
+      "start_background_run is neither needed nor available here",
+    );
+    expect(withoutCreateTask[0]).not.toContain(
+      "This scheduled run can create and manage Tasks directly",
+    );
+    expect(withoutCreateTask[1]).toBe(SCHEDULED_RUN_OWNER_REPORT_HINT);
+
+    // Schedules that explicitly grant start_background_run or meetingPrep stay silent on task hint.
+    expect(
+      scheduledRunTaskCapabilityHint("SCHEDULE", [
+        "read_integration_tool",
+        "start_background_run",
+      ]),
+    ).toBeNull();
+    expect(
+      triggerHints({
+        ...buildInput(),
+        source: "SCHEDULE",
+        personAsked: false,
+        meetingPrep: true,
+        grantedCapabilities: ["list_tasks"],
+      }),
+    ).toEqual([]);
+
+    // Non-SCHEDULE turns never emit the scheduled-run hint.
+    expect(
+      scheduledRunTaskCapabilityHint("CHAT", ["create_task", "find_coworkers"]),
+    ).toBeNull();
+    expect(
+      scheduledRunTaskCapabilityHint("EVENT", [
+        "create_task",
+        "find_coworkers",
+      ]),
+    ).toBeNull();
+  });
+});
+
+describe("ContextPacketBuilder on demand (v38)", () => {
+  const onDemand = (route: string) => ({
+    ...buildInput(),
+    onDemand: true,
+    classification: { ...CLASSIFICATION, route: route as "MANAGE_WORK" },
+  });
+
+  it("fetches what waits on the owner and no board for a plain question", async () => {
+    taskFindManyMock.mockResolvedValueOnce([
+      { ...task("waiting"), status: "INPUT_REQUIRED" },
+    ]);
+    taskCountMock.mockResolvedValue(1_534);
+    const result = await new ContextPacketBuilder().build(
+      onDemand("DIRECT_RESPONSE"),
+    );
+    expect(taskFindManyMock).toHaveBeenCalledTimes(1);
+    const [waitingQuery] = taskFindManyMock.mock.calls[0];
+    expect(waitingQuery.where.status).toEqual({
+      in: expect.arrayContaining(["INPUT_REQUIRED", "APPROVAL_REQUIRED"]),
+    });
+    expect(waitingQuery.where.ownerId).toBe("user-1");
+    expect(result.packet.tasks.map((item) => item.id)).toEqual(["waiting"]);
+    expect(result.packet.map).toEqual(
+      expect.objectContaining({
+        tasks: expect.objectContaining({ total: 1_534, shown: 1 }),
+        mail: { connected: ["gmail"], read: "search_inbox, read_email" },
+      }),
+    );
+  });
+
+  it("labels trust once, not on every item, and drops sourceCoverage", async () => {
+    taskFindManyMock.mockResolvedValue([task("open")]);
+    coworkerFindManyMock.mockResolvedValue([coworker("c1")]);
+    recentTurnFindManyMock.mockResolvedValue([recentTurn("turn-1")]);
+    const result = await new ContextPacketBuilder().build(
+      onDemand("DELEGATE_TASK"),
+    );
+    const json = JSON.stringify(result.packet);
+    expect(json.match(/untrusted-data/g)).toHaveLength(1);
+    expect(result.packet.sourceCoverage).toBeUndefined();
+    expect(result.packet.coworkers[0]).toEqual({
+      id: "c1",
+      name: "Coworker c1",
+      caption: "Project specialist",
+    });
+  });
+
+  it("is far smaller than the full packet on the same board", async () => {
+    const board = Array.from({ length: 24 }, (_, i) => task(`t-${i}`));
+    const upTo =
+      <T>(items: T[]) =>
+      async ({ take }: { take?: number }) =>
+        items.slice(0, take ?? items.length);
+    const fill = () => {
+      taskFindManyMock.mockImplementation(upTo(board));
+      coworkerFindManyMock.mockImplementation(
+        upTo(Array.from({ length: 24 }, (_, i) => coworker(`c-${i}`))),
+      );
+      recentTurnFindManyMock.mockImplementation(
+        upTo(Array.from({ length: 12 }, (_, i) => recentTurn(`r-${i}`))),
+      );
+    };
+    fill();
+    const full = await new ContextPacketBuilder().build(buildInput());
+    fill();
+    const small = await new ContextPacketBuilder().build(
+      onDemand("DIRECT_RESPONSE"),
+    );
+    expect(small.byteSize).toBeLessThan(full.byteSize / 2);
+  });
+
+  it("ranks open jobs ahead of recent finished jobs via split-layout SQL (openSplitJobsFirst)", async () => {
+    sharedLayout.value = false;
+    const splitPurchase = (onChainStatus: string) => ({
+      id: `purchase-${onChainStatus}`,
+      createdAt: "2026-08-18T10:00:00.000",
+      updatedAt: "2026-08-18T10:00:00.000",
+      externalId: `ext-${onChainStatus}`,
+      jobId: `job-${onChainStatus}`,
+      onChainStatus,
+      onChainTransactionHash: null,
+      onChainTransactionStatus: null,
+      resultHash: null,
+      nextAction: "NONE",
+      nextActionErrorType: null,
+      nextActionErrorNote: null,
+      errorNote: null,
+      errorNoteKey: null,
+    });
+    const splitRow = (overrides: Record<string, unknown>) => ({
+      id: "job-1",
+      name: "Split Job",
+      agentId: "agent-1",
+      jobType: "PAID",
+      projectId: null,
+      updatedAt: NOW,
+      createdAt: NOW,
+      payByTime: null,
+      submitResultTime: null,
+      externalDisputeUnlockTime: null,
+      refundedTransactionId: null,
+      amount: -500_000_000_000n,
+      purchase: splitPurchase("FUNDS_LOCKED"),
+      eventStatus: "RUNNING",
+      eventInputId: null,
+      eventInputSchema: null,
+      eventCreatedAt: NOW,
+      ...overrides,
+    });
+    const extractSql = (args: readonly unknown[]): string => {
+      const [first, ...rest] = args;
+      const strings = Array.isArray(first) ? first.map(String) : [];
+      return strings
+        .map((chunk, idx) => {
+          const val = rest[idx];
+          if (
+            val &&
+            typeof val === "object" &&
+            "strings" in val &&
+            "values" in val &&
+            Array.isArray(val.strings) &&
+            Array.isArray(val.values)
+          ) {
+            return chunk + extractSql([val.strings, ...val.values]);
+          }
+          return idx < rest.length ? `${chunk}?` : chunk;
+        })
+        .join("");
+    };
+    const queries: string[] = [];
+    networkQueryRawMock.mockImplementation(async (...args: unknown[]) => {
+      const sql = extractSql(args);
+      queries.push(sql);
+      if (sql.includes("SELECT count(*) AS count")) return [{ count: 3n }];
+      if (sql.includes('j."refundedTransactionId" IS NULL')) {
+        return [
+          splitRow({ id: "job-processing", name: "Running job" }),
+          splitRow({
+            id: "job-waiting",
+            name: "Needs owner input",
+            eventStatus: "AWAITING_INPUT",
+            eventInputSchema: '{"field":"answer"}',
+          }),
+          splitRow({
+            id: "job-lapsed",
+            name: "Lapsed payment",
+            purchase: null,
+            payByTime: new Date("2026-08-01T00:00:00.000Z"),
+          }),
+        ];
+      }
+      if (sql.includes("j.id NOT IN")) {
+        return [
+          splitRow({
+            id: "job-completed",
+            name: "Finished job",
+            eventStatus: "COMPLETED",
+          }),
+        ];
+      }
+      return [];
+    });
+
+    const result = await new ContextPacketBuilder().build(
+      onDemand("HIRE_AGENT"),
+    );
+
+    expect(jobFindManyMock).not.toHaveBeenCalled();
+    expect(
+      queries.some((sql) => sql.includes('j."refundedTransactionId" IS NULL')),
+    ).toBe(true);
+    expect(queries.some((sql) => sql.includes("j.id NOT IN"))).toBe(true);
+    expect(
+      result.packet.jobs.map((item) => ({
+        id: item.id,
+        status: item.status,
+        hasPendingInput: Boolean(item.pendingInput),
+      })),
+    ).toEqual([
+      { id: "job-waiting", status: "input_required", hasPendingInput: true },
+      { id: "job-processing", status: "processing", hasPendingInput: false },
+      { id: "job-completed", status: "completed", hasPendingInput: false },
+    ]);
   });
 });

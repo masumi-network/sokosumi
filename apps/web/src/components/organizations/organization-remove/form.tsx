@@ -28,6 +28,8 @@ import {
   LAST_WORKSPACE_ERROR_CODE,
   ORGANIZATION_HAS_ADDITIONAL_MEMBERS_ERROR_CODE,
   RUNNING_SUBSCRIPTION_ERROR_CODE,
+  TASK_PAYMENT_CLAIM_PENDING_ERROR_CODE,
+  TASK_PAYMENT_CLAIM_REVIEW_REQUIRED_ERROR_CODE,
   UNSETTLED_ON_CHAIN_JOB_ERROR_CODE,
 } from "@/lib/actions/errors/better-auth";
 import { authClient } from "@/lib/auth/auth.client";
@@ -51,6 +53,9 @@ const DELETION_ERROR_KEYS: Record<string, string> = {
   [ENTERPRISE_CONTRACT_ACTIVE_ERROR_CODE]: "Errors.enterpriseContractActive",
   [IN_FLIGHT_JOB_ERROR_CODE]: "Errors.inFlightJob",
   [UNSETTLED_ON_CHAIN_JOB_ERROR_CODE]: "Errors.unsettledOnChainJob",
+  [TASK_PAYMENT_CLAIM_PENDING_ERROR_CODE]: "Blocked.taskPaymentClaimPending",
+  [TASK_PAYMENT_CLAIM_REVIEW_REQUIRED_ERROR_CODE]:
+    "Blocked.taskPaymentClaimReviewRequired",
   [IN_FLIGHT_TASK_ERROR_CODE]: "Errors.inFlightTask",
 };
 

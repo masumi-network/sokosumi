@@ -1,8 +1,25 @@
 import { CreditBucketReferenceType, type Prisma } from "@sokosumi/database";
+import { PrismaRaw } from "@sokosumi/database/client";
+import { netTable, netType, sharedTable } from "@sokosumi/database/sql-tables";
 import { cmoMayExecute, getSokoBotVersion } from "@sokosumi/soko-bot";
 import { type CmoVolumeLevel, cmoVolumeLevelForTier } from "@sokosumi/utils";
 import { getEnv } from "@/config/env";
 import { isOnEmailAllowlist } from "@/helpers/email-allowlist";
+import {
+  findTesterGrant,
+  testerCreditsWhere,
+  testerFunding,
+  testerFundingQuery,
+} from "@/lib/credits/commercial-funding";
+import { requireChargingNetwork } from "@/lib/credits/policy";
+import {
+  createNetworkScope,
+  type MainnetScope,
+  type NetworkScope,
+  networkUsesSharedSchema,
+  type SharedDb,
+  sharedTxAsNetworkDb,
+} from "@/lib/db/network-scope";
 import prisma from "@/lib/db/prisma";
 import { serializableTransaction } from "@/lib/db/transaction";
 import { isEvalCusoProject } from "@/lib/evals/eval-guard";
@@ -23,18 +40,6 @@ import {
 import { approvedMarketingStrategy } from "@/services/marketing-strategy.service";
 
 /**
- * Tester credits (all Projects, or one): what a Cuso works on without a CMO
- * subscription, found by their type. The gate, free hiring, the unpaid-Cuso
- * rule and the hiring steps all read them through this.
- */
-function testerCreditsWhere(projectId?: string): Prisma.CreditBucketWhereInput {
-  return {
-    referenceType: CreditBucketReferenceType.CMO_TESTER_CREDITS,
-    ...(projectId && { projectId }),
-  };
-}
-
-/**
  * A Cuso's Project that never had a CMO subscription (any status, ended or
  * not) and never got Tester credits: nobody paid for him yet.
  */
@@ -49,20 +54,52 @@ const UNPAID_CUSO_PROJECT_WHERE = {
  */
 export async function isCmoProjectUnpaid(
   projectId: string,
-  db: Pick<Prisma.TransactionClient, "project"> = prisma,
+  db: Pick<Prisma.TransactionClient, "project" | "$queryRaw"> = prisma,
 ): Promise<boolean> {
-  const project = await db.project.findFirst({
-    where: { id: projectId, ...UNPAID_CUSO_PROJECT_WHERE },
-    select: { id: true },
-  });
-  return project !== null;
+  if (networkUsesSharedSchema()) {
+    const project = await db.project.findFirst({
+      where: { id: projectId, ...UNPAID_CUSO_PROJECT_WHERE },
+      select: { id: true },
+    });
+    return project !== null;
+  }
+  const rows = await db.$queryRaw<Array<{ id: string }>>`
+    SELECT p."id"
+    FROM ${sharedTable("project")} AS p
+    WHERE p."id" = ${projectId}::uuid
+      AND NOT EXISTS (
+        SELECT 1
+        FROM ${sharedTable("polar_subscription")} AS ps
+        WHERE ps."projectId" = p."id"
+      )
+      AND NOT EXISTS (
+        SELECT 1
+        FROM ${netTable("mainnet", "credit_bucket")} AS cb
+        WHERE cb."referenceType" = CAST(${CreditBucketReferenceType.CMO_TESTER_CREDITS}::text AS ${netType("mainnet", "CreditBucketReferenceType")})
+          AND cb."projectId" = p."id"
+      )
+    LIMIT 1
+  `;
+  return rows.length > 0;
 }
 
 /** An unpaid Cuso's Project whose strategy is not approved yet (Launch). */
-const FREE_HIRING_PROJECT_WHERE = {
-  ...UNPAID_CUSO_PROJECT_WHERE,
-  marketingStrategies: { none: { approvedAt: { not: null } } },
-} satisfies Prisma.ProjectWhereInput;
+// Keep the public-layout query and its binds identical to the original relation filter.
+function freeHiringProject(
+  scope: MainnetScope,
+  project: PrismaRaw.Sql,
+  aliases: readonly [PrismaRaw.Sql, PrismaRaw.Sql, PrismaRaw.Sql],
+) {
+  const [subscription, bucket, strategy] = aliases;
+  return PrismaRaw.join(
+    [
+      PrismaRaw.sql`NOT EXISTS(SELECT ${subscription}."projectId" FROM ${sharedTable("polar_subscription")} AS ${subscription} WHERE (1=1 AND (${project}."id") = (${subscription}."projectId") AND ${subscription}."projectId" IS NOT NULL))`,
+      PrismaRaw.sql`NOT EXISTS(SELECT ${bucket}."projectId" FROM ${scope.networkTable("credit_bucket")} AS ${bucket} WHERE (${bucket}."referenceType" = CAST(${CreditBucketReferenceType.CMO_TESTER_CREDITS}::text AS ${netType(scope.network, "CreditBucketReferenceType")}) AND (${project}."id") = (${bucket}."projectId") AND ${bucket}."projectId" IS NOT NULL))`,
+      PrismaRaw.sql`NOT EXISTS(SELECT ${strategy}."projectId" FROM ${sharedTable("marketing_strategy")} AS ${strategy} WHERE (${strategy}."approvedAt" IS NOT NULL AND (${project}."id") = (${strategy}."projectId") AND ${strategy}."projectId" IS NOT NULL))`,
+    ],
+    " AND ",
+  );
+}
 
 /**
  * Free hiring (ADR 0068): an unpaid live Cuso whose strategy is not approved
@@ -70,18 +107,21 @@ const FREE_HIRING_PROJECT_WHERE = {
  * approval (Launch) he is paused until a plan is paid.
  */
 export async function isCusoInFreeHiring(
+  scope: MainnetScope,
   sokoBotId: string,
-  db: Pick<Prisma.TransactionClient, "sokoBot"> = prisma,
+  db: Pick<Prisma.TransactionClient, "$queryRaw">,
 ): Promise<boolean> {
-  const bot = await db.sokoBot.findFirst({
-    where: {
-      id: sokoBotId,
-      ...LIVE_CUSO_WHERE,
-      project: FREE_HIRING_PROJECT_WHERE,
-    },
-    select: { id: true },
-  });
-  return bot !== null;
+  const bot = sharedTable("soko_bot");
+  const project = PrismaRaw.raw('"j0"');
+  const unpaid = freeHiringProject(scope, project, [
+    PrismaRaw.raw('"t1"'),
+    PrismaRaw.raw('"t2"'),
+    PrismaRaw.raw('"t3"'),
+  ]);
+  const rows = await db.$queryRaw<
+    { id: string }[]
+  >`SELECT ${bot}."id" FROM ${bot} LEFT JOIN ${sharedTable("project")} AS ${project} ON (${project}."id") = (${bot}."projectId") WHERE (${bot}."id" = ${sokoBotId} AND ${bot}."versionId" IN (${PrismaRaw.join(LIVE_CUSO_WHERE.versionId.in)}) AND ${bot}."userId" IS NULL AND ${bot}."projectId" IS NOT NULL AND ${bot}."deletedAt" IS NULL AND ${bot}."archivedAt" IS NULL AND (${unpaid} AND (${project}."id" IS NOT NULL))) LIMIT ${1n} OFFSET ${0n}`;
+  return rows.length > 0;
 }
 
 /**
@@ -95,21 +135,35 @@ export async function isCusoInFreeHiring(
 export async function isCmoSubscribed(
   cuso: Pick<Cuso, "projectId">,
   now: Date = new Date(),
-  db: Pick<
-    Prisma.TransactionClient,
-    "polarSubscription" | "project" | "creditBucket"
-  > = prisma,
 ): Promise<boolean> {
-  const { projectId } = cuso;
+  return cmoSubscriptionAllowsWork(
+    createNetworkScope("mainnet"),
+    cuso.projectId,
+    now,
+  );
+}
+
+export async function cmoSubscriptionAllowsWork(
+  scope: MainnetScope,
+  projectId: string,
+  now: Date,
+): Promise<boolean> {
   if (await isEvalCusoProject(projectId)) return true;
-  const [paid, freeHiring] = await Promise.all([
-    cmoPaidFor(projectId, now, db),
-    db.project.findFirst({
-      where: { id: projectId, ...FREE_HIRING_PROJECT_WHERE },
-      select: { id: true },
-    }),
+  const project = sharedTable("project");
+  const unpaid = freeHiringProject(scope, project, [
+    PrismaRaw.raw('"t0"'),
+    PrismaRaw.raw('"t1"'),
+    PrismaRaw.raw('"t2"'),
   ]);
-  return paid.subscribed || paid.testerCreditsLeft || freeHiring !== null;
+  const [paid, freeHiring] = await Promise.all([
+    cmoPaidFor(projectId, now, scope),
+    scope.sharedDb.$queryRaw<
+      { id: string }[]
+    >`SELECT ${project}."id" FROM ${project} WHERE (${project}."id" = ${projectId} AND ${unpaid}) LIMIT ${1n} OFFSET ${0n}`.then(
+      (rows) => rows.length > 0,
+    ),
+  ]);
+  return paid.subscribed || paid.testerCreditsLeft || freeHiring;
 }
 
 /**
@@ -120,14 +174,72 @@ export async function isCmoSubscribed(
 export async function cmoPaidFor(
   projectId: string,
   now: Date,
-  db: Pick<Prisma.TransactionClient, "polarSubscription" | "creditBucket">,
+  scope: NetworkScope,
+  tx?: SharedDb,
 ): Promise<{
   subscribed: boolean;
   tier: string | null;
   testerCreditsLeft: boolean;
 }> {
+  requireChargingNetwork(scope.network, "CMO billing");
+  if (tx) {
+    const txNetworkDb = sharedTxAsNetworkDb(scope, tx);
+    if (txNetworkDb) {
+      const [subscription, testerBuckets] = await Promise.all([
+        tx.polarSubscription.findFirst({
+          where: {
+            projectId,
+            endedAt: null,
+            status: "active",
+            OR: [
+              { cancelAtPeriodEnd: false },
+              { currentPeriodEnd: { gt: now } },
+            ],
+          },
+          select: { tier: true },
+        }),
+        // The grant and month reservation keep their funding guard in their open transaction.
+        txNetworkDb.creditBucket.findMany(testerFundingQuery(projectId, now)),
+      ]);
+      return {
+        subscribed: subscription !== null,
+        tier: subscription?.tier ?? null,
+        testerCreditsLeft: testerBuckets.some(
+          (bucket) =>
+            bucket.consumptions.reduce((spent, c) => spent + c.amount, 0n) <
+            bucket.amount,
+        ),
+      };
+    }
+    // The grant and month reservation keep their funding guard in their open transaction.
+    const subscription = await tx.polarSubscription.findFirst({
+      where: {
+        projectId,
+        endedAt: null,
+        status: "active",
+        OR: [{ cancelAtPeriodEnd: false }, { currentPeriodEnd: { gt: now } }],
+      },
+      select: { tier: true },
+    });
+    const remaining = await tx.$queryRaw<Array<{ id: string }>>`
+      SELECT cb."id"
+      FROM ${netTable("mainnet", "credit_bucket")} AS cb
+      LEFT JOIN ${netTable("mainnet", "credit_consumption")} AS cc ON cc."bucketId" = cb."id"
+      WHERE cb."referenceType" = CAST(${CreditBucketReferenceType.CMO_TESTER_CREDITS}::text AS ${netType("mainnet", "CreditBucketReferenceType")})
+        AND cb."projectId" = ${projectId}::uuid
+        AND (cb."expiresAt" IS NULL OR cb."expiresAt" > ${now})
+      GROUP BY cb."id", cb."amount"
+      HAVING cb."amount" > COALESCE(SUM(cc."amount"), 0)
+      LIMIT 1
+    `;
+    return {
+      subscribed: subscription !== null,
+      tier: subscription?.tier ?? null,
+      testerCreditsLeft: remaining.length > 0,
+    };
+  }
   const [subscription, testerBuckets] = await Promise.all([
-    db.polarSubscription.findFirst({
+    scope.sharedDb.polarSubscription.findFirst({
       where: {
         projectId,
         endedAt: null,
@@ -136,15 +248,7 @@ export async function cmoPaidFor(
       },
       select: { tier: true },
     }),
-    db.creditBucket.findMany({
-      where: {
-        AND: [
-          testerCreditsWhere(projectId),
-          { OR: [{ expiresAt: null }, { expiresAt: { gt: now } }] },
-        ],
-      },
-      select: { amount: true, consumptions: { select: { amount: true } } },
-    }),
+    testerFunding(scope, projectId, now),
   ]);
   return {
     subscribed: subscription !== null,
@@ -166,7 +270,7 @@ export async function cmoPlanLevel(
   projectId: string,
   now: Date,
 ): Promise<CmoVolumeLevel> {
-  const paid = await cmoPaidFor(projectId, now, prisma);
+  const paid = await cmoPaidFor(projectId, now, createNetworkScope("mainnet"));
   return cmoVolumeLevelForTier(paid.testerCreditsLeft ? null : paid.tier);
 }
 
@@ -193,7 +297,7 @@ export async function maySkipCmoSubscription(
   ) {
     return false;
   }
-  const paid = await cmoPaidFor(projectId, now, prisma);
+  const paid = await cmoPaidFor(projectId, now, createNetworkScope("mainnet"));
   return !paid.subscribed && !paid.testerCreditsLeft;
 }
 
@@ -255,7 +359,12 @@ export async function grantCmoTesterCredits(input: {
       data: { updatedAt: new Date() },
     });
     if (count === 0) return "not_live";
-    const paid = await cmoPaidFor(input.projectId, new Date(), tx);
+    const paid = await cmoPaidFor(
+      input.projectId,
+      new Date(),
+      createNetworkScope("mainnet"),
+      tx,
+    );
     if (paid.subscribed || paid.testerCreditsLeft) return "paid";
     await freeCreditAdminService.grantFreeCredits({
       target: { targetType: "organization", targetId: input.organizationId },
@@ -276,21 +385,56 @@ export async function grantCmoTesterCredits(input: {
  */
 export async function findUnpaidCusoHiredBy(
   userId: string,
-  db: Pick<Prisma.TransactionClient, "sokoBot"> = prisma,
+  db: Pick<Prisma.TransactionClient, "sokoBot" | "$queryRaw"> = prisma,
 ): Promise<{ projectId: string; businessName: string } | null> {
-  const bot = await db.sokoBot.findFirst({
-    where: {
-      ...LIVE_CUSO_WHERE,
-      createdByUserId: userId,
-      project: UNPAID_CUSO_PROJECT_WHERE,
-    },
-    select: { project: { select: { id: true, websiteUrl: true } } },
-    orderBy: { createdAt: "desc" },
-  });
-  if (!bot?.project) return null;
+  if (networkUsesSharedSchema()) {
+    const bot = await db.sokoBot.findFirst({
+      where: {
+        ...LIVE_CUSO_WHERE,
+        createdByUserId: userId,
+        project: UNPAID_CUSO_PROJECT_WHERE,
+      },
+      select: { project: { select: { id: true, websiteUrl: true } } },
+      orderBy: { createdAt: "desc" },
+    });
+    if (!bot?.project) return null;
+    return {
+      projectId: bot.project.id,
+      businessName: cmoBusinessNameFromUrl(bot.project.websiteUrl ?? ""),
+    };
+  }
+  const versionIds = [...LIVE_CUSO_WHERE.versionId.in];
+  const rows = await db.$queryRaw<
+    Array<{ id: string; websiteUrl: string | null }>
+  >`
+    SELECT p."id", p."websiteUrl"
+    FROM ${sharedTable("soko_bot")} AS sb
+    INNER JOIN ${sharedTable("project")} AS p ON p."id" = sb."projectId"
+    WHERE sb."versionId" = ANY(${versionIds}::text[])
+      AND sb."userId" IS NULL
+      AND sb."projectId" IS NOT NULL
+      AND sb."deletedAt" IS NULL
+      AND sb."archivedAt" IS NULL
+      AND sb."createdByUserId" = ${userId}
+      AND NOT EXISTS (
+        SELECT 1
+        FROM ${sharedTable("polar_subscription")} AS ps
+        WHERE ps."projectId" = p."id"
+      )
+      AND NOT EXISTS (
+        SELECT 1
+        FROM ${netTable("mainnet", "credit_bucket")} AS cb
+        WHERE cb."referenceType" = CAST(${CreditBucketReferenceType.CMO_TESTER_CREDITS}::text AS ${netType("mainnet", "CreditBucketReferenceType")})
+          AND cb."projectId" = p."id"
+      )
+    ORDER BY sb."createdAt" DESC
+    LIMIT 1
+  `;
+  const project = rows[0];
+  if (!project) return null;
   return {
-    projectId: bot.project.id,
-    businessName: cmoBusinessNameFromUrl(bot.project.websiteUrl ?? ""),
+    projectId: project.id,
+    businessName: cmoBusinessNameFromUrl(project.websiteUrl ?? ""),
   };
 }
 
@@ -345,10 +489,7 @@ export async function readCmoBilling(projectId: string): Promise<CmoBilling> {
         pendingPolarProductId: true,
       },
     }),
-    prisma.creditBucket.findFirst({
-      where: testerCreditsWhere(projectId),
-      select: { id: true },
-    }),
+    findTesterGrant(createNetworkScope("mainnet"), projectId),
   ]);
   return {
     tier: subscription?.tier ?? null,

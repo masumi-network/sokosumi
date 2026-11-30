@@ -1,4 +1,5 @@
 import { type MarketingStrategy, Prisma } from "@sokosumi/database";
+import { sharedTable } from "@sokosumi/database/sql-tables";
 import {
   type BrandBrain,
   CMO_PRODUCTION_TURN_PREFIX,
@@ -41,6 +42,10 @@ import {
 } from "@/services/brand-brain.service";
 import { isCmoProjectUnpaid } from "@/services/cmo-billing.service";
 import {
+  cmoApplyLogOf,
+  hasOpenCmoApply,
+} from "@/services/cmo-change-apply.service";
+import {
   CmoConflictError,
   CmoNotFoundError,
   type Cuso,
@@ -77,6 +82,10 @@ import {
   cmoWithOwnerPace,
   type PlanReviewOptions,
 } from "@/services/cmo-plan-review.service";
+import {
+  cmoSiteFacts,
+  readCmoSitePages,
+} from "@/services/cmo-site-pages.service";
 import {
   approvedMarketingStrategy,
   CMO_STRATEGY_BRIEF_MARK,
@@ -128,6 +137,24 @@ export function cmoTurnExecutesPlan(turn: {
 }
 
 /**
+ * Extracts the approval timestamp (ms) embedded in a CMO production turn's
+ * `clientTurnId` (`cmo:production:<sokoBotId>:<approvedAtMs>:...`), or
+ * `undefined` if not a version-stamped production turn.
+ */
+export function parseCmoProductionTurnApprovedAtMs(
+  clientTurnId: string | null | undefined,
+  sokoBotId: string,
+): number | undefined {
+  if (!clientTurnId) return undefined;
+  const prefix = `${CMO_PRODUCTION_TURN_PREFIX}${sokoBotId}:`;
+  if (!clientTurnId.startsWith(prefix)) return undefined;
+  const raw = clientTurnId.slice(prefix.length).split(":")[0];
+  if (!raw || !/^\d{10,}$/.test(raw)) return undefined;
+  const ms = Number(raw);
+  return Number.isSafeInteger(ms) ? ms : undefined;
+}
+
+/**
  * The version a turn reads and builds on: while it executes, the approved
  * one (executing rhythms and production never run without one, so only the
  * approval reminder falls back to the waiting draft); otherwise the newest.
@@ -141,6 +168,17 @@ export async function cmoWorkingStrategy(
     (executing ? await approvedMarketingStrategy(projectId, db) : null) ??
     (await newestMarketingStrategy(projectId, db))
   );
+}
+
+/** Resolves a specific strategy version strictly within the authorized Project. */
+export async function cmoStrategyVersionForProject(
+  projectId: string,
+  versionId: string,
+  db: Prisma.TransactionClient = prisma,
+): Promise<MarketingStrategy | null> {
+  return db.marketingStrategy.findFirst({
+    where: { id: versionId, projectId },
+  });
 }
 
 const DAY_MS = 86_400_000;
@@ -227,6 +265,7 @@ export async function setCmoAdBudget(
           // This version is the budget's patch: nothing struck through yet.
           changes: [],
           patched: [],
+          applyLog: undefined,
           ads: {
             expect: "Cuso is updating what this brings.",
             without: "The strategy runs on posts, search and email alone.",
@@ -296,11 +335,66 @@ async function asksBeforeAds(
  * ad piece, nothing about ads in the funnel. An amount Cuso set himself
  * becomes his suggestion. The review asks Cuso for this, but a long month
  * once ended with ads planned after its review rounds ran out.
+ *
+ * When patching an already-approved strategy that already carried paid ads,
+ * unrelated edits without a fresh owner Yes keep only the approved ad
+ * destinations and never raise the approved budget or change its currency.
  */
-export function withoutUnaskedAds<T extends MarketingStrategyPlan>(plan: T): T {
+export function withoutUnaskedAds<T extends MarketingStrategyPlan>(
+  plan: T,
+  options: {
+    approvedBase?: MarketingStrategyPlan | null;
+    freshlyAuthorized?: boolean;
+  } = {},
+): T {
   const ads = plan.ads;
-  if (ads?.setByOwner && ads.monthly > 0) return plan;
+  const authorized = options.freshlyAuthorized ?? Boolean(ads?.setByOwner);
+  if (authorized && ads && ads.monthly > 0) return plan;
   const isAd = (channel: string) => AD_CHANNELS.has(channel.toLowerCase());
+  const approvedBase = options.approvedBase;
+  if (
+    approvedBase?.ads &&
+    approvedBase.ads.monthly > 0 &&
+    ads &&
+    ads.monthly > 0
+  ) {
+    const approvedAdChannels = new Set(
+      approvedBase.channels
+        .map((channel) => channel.channel.toLowerCase())
+        .filter((channel) => isAd(channel)),
+    );
+    const isUnapprovedAd = (channel: string) =>
+      isAd(channel) && !approvedAdChannels.has(channel.toLowerCase());
+    const channels = plan.channels.filter(
+      (channel) => !isUnapprovedAd(channel.channel),
+    );
+    const keepsApprovedAds =
+      approvedAdChannels.size === 0 ||
+      channels.some((channel) => isAd(channel.channel));
+    if (keepsApprovedAds) {
+      return {
+        ...plan,
+        ads: {
+          ...ads,
+          monthly: Math.min(ads.monthly, approvedBase.ads.monthly),
+          currency: approvedBase.ads.currency,
+        },
+        channels,
+        calendar: plan.calendar.map((entry) =>
+          isUnapprovedAd(entry.channel) && entry.status !== "skipped"
+            ? { ...entry, status: "skipped" as const }
+            : entry,
+        ),
+        funnel: plan.funnel.map((stage) => ({
+          ...stage,
+          channels: stage.channels.filter(
+            (channel) => !isUnapprovedAd(channel),
+          ),
+          plays: stage.plays.filter((play) => !isUnapprovedAd(play.channel)),
+        })),
+      };
+    }
+  }
   const firstAd = plan.channels.find((channel) => isAd(channel.channel));
   const suggest =
     ads?.suggest ??
@@ -570,20 +664,110 @@ async function withMonthShape(
 }
 
 /**
+ * Scoped post-apply production target recorded by a settled chat turn's
+ * `write_strategy` (`cmo.strategy_step.ended` with `apply.applied === true`).
+ * Returns `"none"` when no apply ran or all applied patches introduced zero
+ * production entries; `"scoped"` with the union of affected entry IDs when
+ * present; or `"unscoped"` for legacy events without `productionEntryIds`.
+ */
+async function cmoTurnAppliedProductionScope(
+  turnId: string,
+): Promise<
+  | { kind: "none" }
+  | { kind: "unscoped" }
+  | { kind: "scoped"; entryIds: string[] }
+> {
+  const events = await prisma.sokoBotRuntimeEvent.findMany({
+    where: { turnId, type: "cmo.strategy_step.ended" },
+    select: { data: true },
+  });
+  let sawApplied = false;
+  let sawUnscoped = false;
+  const entryIds = new Set<string>();
+  for (const event of events) {
+    const data = event.data;
+    if (!data || typeof data !== "object" || Array.isArray(data)) continue;
+    if (!("state" in data) || data.state !== "saved") continue;
+    if (!("apply" in data)) continue;
+    const apply = data.apply;
+    if (!apply || typeof apply !== "object" || Array.isArray(apply)) continue;
+    if (!("applied" in apply) || apply.applied !== true) continue;
+    sawApplied = true;
+    if (
+      "productionEntryIds" in apply &&
+      Array.isArray(apply.productionEntryIds)
+    ) {
+      for (const id of apply.productionEntryIds) {
+        if (typeof id === "string" && id.trim().length > 0) {
+          entryIds.add(id);
+        }
+      }
+    } else {
+      sawUnscoped = true;
+    }
+  }
+  if (!sawApplied) return { kind: "none" };
+  if (sawUnscoped) return { kind: "unscoped" };
+  if (entryIds.size === 0) return { kind: "none" };
+  return { kind: "scoped", entryIds: [...entryIds] };
+}
+
+/**
+ * Loads the entry-ID scope recorded on a finished `cmo:production:` turn's
+ * `cmo.production.snapshot` event, or `undefined` for unscoped month runs.
+ */
+async function turnProductionScopeEntryIds(
+  turnId: string,
+): Promise<string[] | undefined> {
+  const rows = await prisma.sokoBotRuntimeEvent.findMany({
+    where: { turnId, type: "cmo.production.snapshot" },
+    orderBy: [{ startIndex: "asc" }],
+    select: { data: true },
+  });
+  for (const row of rows) {
+    const data = row.data;
+    if (!data || typeof data !== "object" || Array.isArray(data)) continue;
+    if ("delta" in data && data.delta === true) continue;
+    if ("entryIds" in data && Array.isArray(data.entryIds)) {
+      return data.entryIds.filter(
+        (id): id is string => typeof id === "string" && id.trim().length > 0,
+      );
+    }
+    return undefined;
+  }
+  return undefined;
+}
+
+/**
  * After any foreground turn of Cuso ends: the first plan when the research
  * (or a brand fix that ran before it) is in, otherwise the next brand fix
- * the owner asked for meanwhile. An everyday chat turn costs one read. After
- * a production run, the month's next step.
+ * the owner asked for meanwhile. After a chat turn that auto-applied a
+ * strategy edit, starts production only for entries the patch itself left
+ * unmaterialized. After a production run, the month's next step (keeping any
+ * entry-ID scope from that run).
  */
 export async function afterCmoTurn(input: {
   sokoBotId: string;
   userId: string | null;
   clientTurnId: string | null;
+  turnId?: string;
 }): Promise<{ turnId: string } | null> {
   // A production run that ended moves the month on now, not at the next
   // ten-minute sync: NMKR's second run waited eight minutes for it.
   if (input.clientTurnId?.startsWith(CMO_PRODUCTION_TURN_PREFIX)) {
-    await startCmoProduction(input.sokoBotId);
+    const scopedEntryIds = input.turnId
+      ? await turnProductionScopeEntryIds(input.turnId)
+      : undefined;
+    if (scopedEntryIds !== undefined) {
+      if (scopedEntryIds.length > 0) {
+        await startCmoProduction(input.sokoBotId, {
+          onlyIfPending: true,
+          onlyForEntryIds: scopedEntryIds,
+        });
+      }
+    } else {
+      await startCmoProduction(input.sokoBotId);
+    }
     return null;
   }
   const cuso = await findCusoForBot(input.sokoBotId);
@@ -598,6 +782,25 @@ export async function afterCmoTurn(input: {
     (await startQueuedAdBudget(cuso));
   if (!next && input.clientTurnId?.startsWith(STRATEGY_TURN_PREFIX))
     await announceCmoStrategyReady(cuso);
+  if (
+    !next &&
+    input.turnId &&
+    !input.clientTurnId?.startsWith(ONBOARDING_TURN_PREFIX) &&
+    !input.clientTurnId?.startsWith(STRATEGY_TURN_PREFIX)
+  ) {
+    // Deferred from withOwnerApply so production never races the active CHAT
+    // turn and skips spawning any EVENT turn when the patch left zero newly
+    // unmaterialized pieces (leaving untouched pre-existing entries alone).
+    const productionScope = await cmoTurnAppliedProductionScope(input.turnId);
+    if (productionScope.kind === "scoped") {
+      await startCmoProduction(cuso.sokoBotId, {
+        onlyIfPending: true,
+        onlyForEntryIds: productionScope.entryIds,
+      });
+    } else if (productionScope.kind === "unscoped") {
+      await startCmoProduction(cuso.sokoBotId, { onlyIfPending: true });
+    }
+  }
   return next;
 }
 
@@ -700,8 +903,11 @@ async function cmoThinPillars(
   round: number,
   rules: PlanReviewOptions,
 ): Promise<string[]> {
+  const brain = parseBrandBrain(cuso.brandBrain);
   const topics = rules.industryTopics
-    ? await cmoIndustryPillarProblems(cuso.projectId, plan).catch(() => null)
+    ? await cmoIndustryPillarProblems(cuso.projectId, plan, brain).catch(
+        () => null,
+      )
     : null;
   if (topics) {
     await recordSokoBotCheckUsage({
@@ -711,9 +917,14 @@ async function cmoThinPillars(
     });
     return topics.problems;
   }
-  const brain = parseBrandBrain(cuso.brandBrain);
   if (!brain) return [];
-  const counted = await cmoPillarFacts(plan, brain).catch(() => null);
+  const sitePages = await readCmoSitePages(cuso.projectId).catch(() => null);
+  const counted = await cmoPillarFacts(
+    plan,
+    brain,
+    undefined,
+    cmoSiteFacts(sitePages?.pages ?? []),
+  ).catch(() => null);
   if (!counted) return [];
   await recordSokoBotCheckUsage({
     sokoBotId: cuso.sokoBotId,
@@ -966,7 +1177,7 @@ async function clearDraftCalendar(cuso: Cuso): Promise<void> {
     data: {
       projectId: cuso.projectId,
       authorSokoBotId: cuso.sokoBotId,
-      plan: jsonInput({ ...plan, calendar: [] }),
+      plan: jsonInput({ ...plan, calendar: [], applyLog: undefined }),
     },
   });
 }
@@ -1625,6 +1836,26 @@ export async function saveCmoStrategy(
     part?: CmoStrategySavePart;
     /** A rhythm or production turn: it builds on the approved version. */
     executing?: boolean;
+    /** Core-internal (cmoApplyChanges): build a fresh candidate strictly on this pinned version, never an unrelated pending draft. */
+    baseVersionId?: string;
+    /** Core-internal (cmoApplyChanges): update this specific unapproved candidate on repair rounds of the same step. */
+    candidateId?: string;
+    /** Core-internal (cmo-month-writer / production): expected approvedAt (ms) of the strategy version. */
+    expectedApprovedAtMs?: number;
+    /** Core-internal (cmo-month-writer / production): expected revisions of touched posts captured at read time. */
+    expectedPostRevisions?: Readonly<Record<string, number>>;
+    /** Core-internal (production): reject any existing post absent from `expectedPostRevisions` when a full start snapshot was taken. */
+    forbidUnexpectedExistingPosts?: boolean;
+    /** Core-internal (direct production): fallback updatedAt ceiling for untouched posts without a full snapshot. */
+    expectedPostUnchangedSince?: {
+      defaultAt: Date;
+      byPostId?: ReadonlyMap<string, Date>;
+    };
+    /** Core-internal (direct production): callback reporting ONLY revisions written/canceled/created by this save. */
+    onWrittenPostRevisions?: (written: {
+      revisions: Record<string, number>;
+      writtenAt: Date;
+    }) => void;
     /** Lists Cuso empties because the owner asked; sent empty, they clear. */
     clear?: readonly string[];
     /** Cuso's own save: one that breaks a hard rule saves nothing. */
@@ -1667,58 +1898,120 @@ export async function saveCmoStrategy(
     .find((problem) => problem !== null);
   if (alsoOn && options.turnId) throw unprocessableEntity(alsoOn);
   if (options.part === "pieces") {
-    // Pieces write the approved version's Social posts and never a plan.
-    const approved = await approvedMarketingStrategy(cuso.projectId, db);
-    if (!approved) {
-      throw new CmoConflictError(
-        "Pieces fill in the approved strategy; no version is approved yet; until the owner approves, change entries with part patch (only those entries, by id) or the whole month with part calendar",
-      );
-    }
-    if (options.turnId && referenceLibraryAvailable()) {
-      const problem = await pictureStyleProblem(
-        db,
+    const runPieces = async (tx: Prisma.TransactionClient) => {
+      // Serialize against approveMarketingStrategy (which locks the Project
+      // row) so a pieces batch never straddles an approval replacement.
+      if (
+        typeof (tx as Partial<Pick<Prisma.TransactionClient, "$executeRaw">>)
+          .$executeRaw === "function"
+      ) {
+        await tx.$executeRaw`SELECT 1 FROM ${sharedTable("project")} WHERE id = ${cuso.projectId}::uuid FOR UPDATE`;
+      }
+      // Pieces write the approved version's Social posts and never a plan.
+      const approved = await approvedMarketingStrategy(cuso.projectId, tx);
+      if (!approved) {
+        throw new CmoConflictError(
+          "Pieces fill in the approved strategy; no version is approved yet; until the owner approves, change entries with part patch (only those entries, by id) or the whole month with part calendar",
+        );
+      }
+      if (options.baseVersionId && approved.id !== options.baseVersionId) {
+        throw new CmoConflictError(
+          "The approved strategy changed while pieces were being written; reread the latest month before saving pieces",
+        );
+      }
+      if (
+        options.expectedApprovedAtMs !== undefined &&
+        approved.approvedAt?.getTime() !== options.expectedApprovedAtMs
+      ) {
+        throw new CmoConflictError(
+          "The approved strategy changed while pieces were being written; reread the latest month before saving pieces",
+        );
+      }
+      if (await hasOpenCmoApply(tx, cuso.projectId)) {
+        throw new CmoConflictError(
+          "A strategy change is currently being applied to this project; wait for it to finish before writing pieces",
+        );
+      }
+      if (options.turnId && referenceLibraryAvailable()) {
+        const problem = await pictureStyleProblem(
+          tx,
+          approved,
+          (strategy.calendar ?? []) as CmoCalendarEntry[],
+          options.pictureKinds ?? false,
+        );
+        if (problem) throw unprocessableEntity(problem);
+        const scene = options.sceneVisuals
+          ? cmoSceneVisualProblem(
+              ((strategy.calendar ?? []) as CmoCalendarEntry[]).filter(
+                (entry) => entry.status !== "skipped",
+              ),
+            )
+          : null;
+        if (scene) throw unprocessableEntity(scene);
+      }
+      await planMarketingStrategyPosts(tx, {
+        version: approved,
+        workspaceId: cuso.workspaceId,
+        entries: (strategy.calendar ?? []) as CmoCalendarEntry[],
+        creator:
+          "sokoBotId" in where
+            ? { sokoBotId: cuso.sokoBotId }
+            : { userId: where.userId },
+        ...(options.expectedPostRevisions
+          ? { expectedPostRevisions: options.expectedPostRevisions }
+          : {}),
+        ...(options.forbidUnexpectedExistingPosts
+          ? { forbidUnexpectedExistingPosts: true }
+          : {}),
+        ...(options.expectedPostUnchangedSince
+          ? { expectedPostUnchangedSince: options.expectedPostUnchangedSince }
+          : {}),
+        ...(options.onWrittenPostRevisions
+          ? { onWrittenPostRevisions: options.onWrittenPostRevisions }
+          : {}),
+      });
+      return keepFilePieces(
+        tx,
         approved,
         (strategy.calendar ?? []) as CmoCalendarEntry[],
-        options.pictureKinds ?? false,
       );
-      if (problem) throw unprocessableEntity(problem);
-      const scene = options.sceneVisuals
-        ? cmoSceneVisualProblem(
-            ((strategy.calendar ?? []) as CmoCalendarEntry[]).filter(
-              (entry) => entry.status !== "skipped",
-            ),
-          )
-        : null;
-      if (scene) throw unprocessableEntity(scene);
-    }
-    await planMarketingStrategyPosts(db, {
-      version: approved,
-      workspaceId: cuso.workspaceId,
-      entries: (strategy.calendar ?? []) as CmoCalendarEntry[],
-      creator:
-        "sokoBotId" in where
-          ? { sokoBotId: cuso.sokoBotId }
-          : { userId: where.userId },
-    });
-    return keepFilePieces(
-      db,
-      approved,
-      (strategy.calendar ?? []) as CmoCalendarEntry[],
-    );
+    };
+    return db === prisma ? prisma.$transaction(runPieces) : runPieces(db);
   }
-  const own = options.turnId
-    ? await db.marketingStrategy.findFirst({
-        where: {
-          projectId: cuso.projectId,
-          authorTurnId: options.turnId,
-          approvedAt: null,
-        },
-        orderBy: { createdAt: "desc" },
-      })
-    : null;
+  const own = options.baseVersionId
+    ? options.candidateId
+      ? await db.marketingStrategy.findFirst({
+          where: {
+            id: options.candidateId,
+            projectId: cuso.projectId,
+            approvedAt: null,
+          },
+        })
+      : null
+    : options.turnId
+      ? await db.marketingStrategy.findFirst({
+          where: {
+            projectId: cuso.projectId,
+            authorTurnId: options.turnId,
+            approvedAt: null,
+          },
+          orderBy: { createdAt: "desc" },
+        })
+      : null;
   const base =
     own ??
-    (await cmoWorkingStrategy(cuso.projectId, options.executing ?? false, db));
+    (options.baseVersionId
+      ? await db.marketingStrategy.findFirst({
+          where: {
+            id: options.baseVersionId,
+            projectId: cuso.projectId,
+          },
+        })
+      : await cmoWorkingStrategy(
+          cuso.projectId,
+          options.executing ?? false,
+          db,
+        ));
   // What a save leaves out stays as stored; the merged plan must be whole.
   // A tool call has to fill every field, so Cuso sends an empty list or text
   // for what it is not changing: that keeps the stored value too. Changing
@@ -1754,6 +2047,7 @@ export async function saveCmoStrategy(
     stored = keepOwnerAds({
       ...patchPlan(before, withLineBreaks(sent), own ? before.patched : []),
       fitted: undefined,
+      applyLog: undefined,
     });
   } else {
     const left = (value: unknown, key?: string) =>
@@ -1782,6 +2076,7 @@ export async function saveCmoStrategy(
           : (before?.calendar ?? []),
       patched: [],
       fitted: undefined,
+      applyLog: undefined,
     });
     // A channel the plan now runs is no longer a proposal.
     const running = new Set(whole.channels.map((channel) => channel.channel));
@@ -1860,6 +2155,27 @@ export async function saveCmoStrategy(
     throw unprocessableEntity(
       `The talking video ${unscripted.id} has no script. Give it script (the spoken words: a hook first, one point, one next step, 150 to 400 characters, never as a customer), presenter and voice, then save again.`,
     );
+  const preTurnBase =
+    own && options.turnId && (options.rules || options.part === "patch")
+      ? await db.marketingStrategy.findFirst({
+          where: options.baseVersionId
+            ? {
+                id: options.baseVersionId,
+                projectId: cuso.projectId,
+              }
+            : {
+                projectId: cuso.projectId,
+                OR: [
+                  { authorTurnId: null },
+                  { authorTurnId: { not: options.turnId } },
+                ],
+              },
+          orderBy: { createdAt: "desc" },
+          select: { approvedAt: true, plan: true },
+        })
+      : base;
+  const preTurnPlan =
+    own && options.turnId ? parseMarketingPlan(preTurnBase?.plan) : before;
   if (options.rules) {
     // A plan part saved before its calendar is checked with the calendar.
     const sendsCalendar =
@@ -1867,24 +2183,7 @@ export async function saveCmoStrategy(
     // A change is refused only for a rule it breaks anew, measured against
     // the plan as it was before this turn, never a part this turn saved
     // unchecked.
-    const earlier =
-      own && options.turnId
-        ? parseMarketingPlan(
-            (
-              await db.marketingStrategy.findFirst({
-                where: {
-                  projectId: cuso.projectId,
-                  OR: [
-                    { authorTurnId: null },
-                    { authorTurnId: { not: options.turnId } },
-                  ],
-                },
-                orderBy: { createdAt: "desc" },
-                select: { plan: true },
-              })
-            )?.plan,
-          )
-        : before;
+    const earlier = preTurnPlan;
     // A cadence the owner lowered cuts the calendar in Core: shares that cut
     // moves were never Cuso's to keep, so the plan before is cut the same way.
     const baseline = earlier
@@ -1908,25 +2207,69 @@ export async function saveCmoStrategy(
   }
   stored = withoutUnpaidAds(stored);
   // On cmo-v5 ads wait for the owner's Yes, whatever Cuso saved.
-  if (await asksBeforeAds(cuso.sokoBotId, db))
-    stored = withoutUnaskedAds(stored);
-  const planJson = jsonInput(stored);
-  if (own) {
-    return db.marketingStrategy.update({
-      where: { id: own.id },
-      data: { plan: planJson },
-    });
+  // A patch to an already-approved strategy preserves only the already-approved
+  // ad budget, currency, and ad destinations unless this patch itself carries a
+  // fresh owner Yes (strategy.ads.setByOwner === true).
+  const patchingApprovedStrategy =
+    options.part === "patch" && Boolean(preTurnBase?.approvedAt);
+  if (await asksBeforeAds(cuso.sokoBotId, db)) {
+    stored = withoutUnaskedAds(
+      stored,
+      patchingApprovedStrategy
+        ? {
+            approvedBase: preTurnPlan,
+            freshlyAuthorized: strategy.ads?.setByOwner === true,
+          }
+        : undefined,
+    );
   }
-  return db.marketingStrategy.create({
-    data: {
-      projectId: cuso.projectId,
-      plan: planJson,
-      authorTurnId: options.turnId ?? null,
-      ...("sokoBotId" in where
-        ? { authorSokoBotId: cuso.sokoBotId }
-        : { authorUserId: where.userId }),
-    },
-  });
+  const planJson = jsonInput(stored);
+  const createData = {
+    projectId: cuso.projectId,
+    plan: planJson,
+    authorTurnId: options.turnId ?? null,
+    ...("sokoBotId" in where
+      ? { authorSokoBotId: cuso.sokoBotId }
+      : { authorUserId: where.userId }),
+  };
+  if (own) {
+    const updateCandidate = async (
+      tx: Prisma.TransactionClient,
+    ): Promise<MarketingStrategy> => {
+      if (typeof tx.$executeRaw === "function") {
+        await tx.$executeRaw`SELECT 1 FROM ${sharedTable("marketing_strategy")} WHERE id = ${own.id}::uuid FOR UPDATE`;
+      }
+      const fresh =
+        typeof tx.marketingStrategy.findUnique === "function"
+          ? await tx.marketingStrategy.findUnique({
+              where: { id: own.id },
+              select: { approvedAt: true, plan: true },
+            })
+          : { approvedAt: own.approvedAt, plan: own.plan };
+      const liveLog = cmoApplyLogOf(fresh?.plan);
+      if (
+        liveLog &&
+        (liveLog.state === "applying" || liveLog.state === "undoing")
+      ) {
+        throw new CmoConflictError(
+          "Cannot overwrite this strategy version while its changes are being applied or undone",
+        );
+      }
+      // Never overwrite a row that was approved or already ran an apply log in place.
+      if (!fresh || fresh.approvedAt || liveLog) {
+        return tx.marketingStrategy.create({ data: createData });
+      }
+      return tx.marketingStrategy.update({
+        where: { id: own.id },
+        data: { plan: planJson },
+      });
+    };
+    if (db === prisma && typeof prisma.$transaction === "function") {
+      return prisma.$transaction((tx) => updateCandidate(tx));
+    }
+    return updateCandidate(db);
+  }
+  return db.marketingStrategy.create({ data: createData });
 }
 
 /**
@@ -1992,6 +2335,7 @@ export function patchPlan(
     calendar,
     changes: changes ?? [],
     patched: [...patched.values()],
+    applyLog: undefined,
   });
 }
 
@@ -2093,6 +2437,33 @@ export function cmoStrategyShortfall(
   const rules = cmoStrategyRules(getSokoBotVersion(versionId).skills);
   const parsed = rules.weekly ? parseMarketingPlan(plan) : null;
   return parsed ? cmoMonthShortfall(parsed, rules) : null;
+}
+
+/**
+ * Whether an unapproved strategy draft still has remaining calendar writing
+ * work: missing weeks, pace/cadence shortfalls, top-volume gaps, funnel-promised
+ * videos (e.g. a weekly finish turn still adding a video), or fewer than the
+ * minimum example posts on example-only versions.
+ */
+export function cmoStrategyCalendarIncomplete(
+  versionId: string | null,
+  plan: unknown,
+): boolean {
+  if (!versionId) return false;
+  const parsed = parseMarketingPlan(plan);
+  if (!parsed) return true;
+  const rules = cmoStrategyRules(getSokoBotVersion(versionId).skills);
+  const pieces = parsed.calendar.filter((entry) => entry.status !== "skipped");
+  if (rules.examplesOnly || cmoShowsExamples(parsed)) {
+    return pieces.length < CMO_STRATEGY_EXAMPLES.min;
+  }
+  if (pieces.length === 0) return true;
+  if (rules.weekly) {
+    return (
+      cmoCalendarWeeks(pieces) < 4 || cmoPromiseGaps(parsed, rules).length > 0
+    );
+  }
+  return cmoCalendarWeeks(pieces) < 4;
 }
 
 /**

@@ -1,4 +1,4 @@
-// Needs Chrome. Run: node --test .agents/skills/create-new-in-sokosumi/render.test.mjs
+// Needs Chrome. Run: pnpm exec vitest run .agents/skills/create-new-in-sokosumi/render.test.mjs
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import {
@@ -10,11 +10,11 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { after, describe, it } from "node:test";
+import { afterAll, describe, it } from "vitest";
 
 const render = join(import.meta.dirname, "render.mjs");
 const work = mkdtempSync(join(tmpdir(), "new-in-sokosumi-test-"));
-after(() => rmSync(work, { recursive: true, force: true }));
+afterAll(() => rmSync(work, { recursive: true, force: true }));
 
 const pitch = (headline) => `<section class="pitch">
   <h1>${headline}</h1>

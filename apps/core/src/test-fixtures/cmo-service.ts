@@ -37,6 +37,7 @@ export const workspaceFindUnique = vi.fn();
 /** Other Projects of the organization (another Cuso for the same site). */
 export const projectFindMany = vi.fn(async (): Promise<unknown[]> => []);
 export const postFindFirst = vi.fn();
+export const postFindUnique = vi.fn();
 export const postFindMany = vi.fn();
 /** Reference library rows a save's style ids are looked up in. */
 export const referenceFindMany = vi.fn();
@@ -45,6 +46,7 @@ export const postCreateMany = vi.fn();
 export const postUpdateMany = vi.fn();
 export const cancelSocialPost = vi.fn();
 export const eventFindFirst = vi.fn();
+export const eventFindMany = vi.fn();
 export const expireTurn = vi.fn();
 export const startTurn = vi.fn();
 export const archiveBot = vi.fn();
@@ -218,6 +220,10 @@ const client = {
   // Runs the callback against this same mock, as one transaction would.
   $transaction: (callback: (tx: unknown) => unknown) => callback(client),
   $executeRaw: vi.fn(async () => 1),
+  $queryRaw: async (...args: unknown[]) => {
+    const project = await projectFindFirst(...args);
+    return project ? [project] : [];
+  },
   brandBrain: {
     findUnique: brainFindUnique,
     upsert: brainUpsert,
@@ -285,6 +291,7 @@ const client = {
   projectSocialConnection: { findMany: connectionFindMany },
   socialPost: {
     findFirst: postFindFirst,
+    findUnique: postFindUnique,
     findMany: postFindMany,
     update: postUpdate,
     createMany: postCreateMany,
@@ -300,7 +307,7 @@ const client = {
     findFirst: async () => null,
     findMany: async () => [],
   },
-  sokoBotRuntimeEvent: { findFirst: eventFindFirst },
+  sokoBotRuntimeEvent: { findFirst: eventFindFirst, findMany: eventFindMany },
   sokoBotIntegration: { findMany: integrationFindMany },
 };
 
@@ -321,7 +328,7 @@ export const funding = {
 
 /** The module mocks, keyed by what they stand for. */
 export const cmoServiceMocks = {
-  prisma: { default: client },
+  prisma: { default: client, networkPrisma: () => client },
   env: (actual: typeof import("@/config/env")) => ({
     ...actual,
     getEnv: () => ({ ...actual.getEnv(), ...envOverrides }),
@@ -409,6 +416,7 @@ export function resetCmoServiceMocks(): void {
   projectFindFirst.mockResolvedValue(null);
   toolCallFindMany.mockResolvedValue([]);
   toolCallFindFirst.mockResolvedValue(null);
+  eventFindMany.mockResolvedValue([]);
   // A report message comes back as it was written.
   messageUpsert.mockImplementation(async (args) => ({
     id: args.create.id,
@@ -436,6 +444,7 @@ export function resetCmoServiceMocks(): void {
   fileLinkFindMany.mockResolvedValue([]);
   // No Social posts or connections unless a test seeds them.
   postFindMany.mockResolvedValue([]);
+  postUpdateMany.mockResolvedValue({ count: 1 });
   referenceFindMany.mockResolvedValue([]);
   connectionFindMany.mockResolvedValue([]);
   // The Cuso a member works with is the one `cusoFind` stands for here, in

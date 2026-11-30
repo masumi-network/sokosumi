@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { NetworkDb } from "@/lib/db/network-scope";
 
 import type { TaskFileClient } from "./source-import.service";
 import { sourceImportService } from "./source-import.service";
@@ -41,6 +42,7 @@ vi.mock("@/lib/db/prisma", () => ({
 }));
 
 describe("sourceImportService.enqueueFromMarkdown", () => {
+  const networkDb = {} as NetworkDb;
   beforeEach(() => {
     vi.clearAllMocks();
   });
@@ -60,6 +62,7 @@ describe("sourceImportService.enqueueFromMarkdown", () => {
         // between them is load-bearing.
         "[schemeless](https:example.com/nope)",
       ].join("\n"),
+      networkDb,
     );
 
     expect(createOutputBlobsMock).toHaveBeenCalledTimes(1);
@@ -94,6 +97,7 @@ describe("sourceImportService.enqueueFromMarkdown", () => {
     await sourceImportService.enqueueFromMarkdown(
       "event_1",
       `[deliverables](${directory}) [file](${file})`,
+      networkDb,
     );
 
     expect(createOutputBlobsMock.mock.calls).toStrictEqual([
@@ -119,6 +123,7 @@ describe("sourceImportService.enqueueFromMarkdown", () => {
         "[file](https://example.com/result.pdf)",
         "[link](https://example.com/page)",
       ].join("\n"),
+      networkDb,
     );
 
     expect(createOutputBlobsMock).toHaveBeenCalledTimes(1);
@@ -151,6 +156,7 @@ describe("sourceImportService.enqueueFromMarkdown", () => {
         `[at the limit](${atTheLimit})`,
         "[link](https://example.com/page)",
       ].join("\n"),
+      networkDb,
     );
 
     // An oversized row would abort its whole statement, taking the good rows
@@ -181,7 +187,11 @@ describe("sourceImportService.enqueueFromMarkdown", () => {
   });
 
   it("writes nothing when markdown contains no importable links", async () => {
-    await sourceImportService.enqueueFromMarkdown("event_1", "No links here");
+    await sourceImportService.enqueueFromMarkdown(
+      "event_1",
+      "No links here",
+      networkDb,
+    );
 
     expect(createOutputBlobsMock).not.toHaveBeenCalled();
     expect(createLinksMock).not.toHaveBeenCalled();

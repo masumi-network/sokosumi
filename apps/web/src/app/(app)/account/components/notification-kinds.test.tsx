@@ -790,7 +790,10 @@ describe("NotificationKinds", () => {
       "false",
     );
     // The cell that lost its channel is outlined rather than filled.
-    expect(cellFor("kindSystem", "channelInApp")).not.toHaveClass("bg-primary");
+    expect(cellFor("kindSystem", "channelInApp")).not.toHaveClass(
+      "bg-foreground",
+    );
+    expect(emailCell("kindSystem")).toHaveClass("bg-foreground");
   });
 
   /**
