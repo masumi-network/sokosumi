@@ -5,6 +5,7 @@ const getMyCreditsMock = vi.fn();
 const listRoomsMock = vi.fn();
 const listArchivedRoomsMock = vi.fn();
 const getMyMembersMock = vi.fn();
+const listElsewhereRoomsMock = vi.fn();
 
 vi.mock("next/cache", () => ({
   updateTag: (...args: unknown[]) => updateTagMock(...args),
@@ -16,6 +17,7 @@ vi.mock("@/lib/services/chat-room.service", () => ({
   chatRoomService: {
     listRooms: () => listRoomsMock(),
     listArchivedRooms: () => listArchivedRoomsMock(),
+    listElsewhereRooms: () => listElsewhereRoomsMock(),
   },
 }));
 
@@ -36,6 +38,8 @@ describe("private-sidebar-cache", () => {
     listRoomsMock.mockReset();
     listArchivedRoomsMock.mockReset();
     getMyMembersMock.mockReset();
+    listElsewhereRoomsMock.mockReset();
+    listElsewhereRoomsMock.mockResolvedValue([]);
   });
 
   it("builds stable user and org tags", async () => {
@@ -90,6 +94,23 @@ describe("private-sidebar-cache", () => {
     const args = { userId: "user-1", activeOrganizationId: "org-1" };
     const room = { id: "room-1" };
     const archived = { id: "room-archived" };
+
+    it("brings only the pinned rooms of other workspaces, and none when that read fails", async () => {
+      listRoomsMock.mockResolvedValue({ rooms: [room], nextCursor: null });
+      listArchivedRoomsMock.mockResolvedValue({ rooms: [], nextCursor: null });
+      getMyMembersMock.mockResolvedValue([]);
+      const pin = { id: "pinned", starredAt: new Date() };
+      listElsewhereRoomsMock.mockResolvedValue([
+        pin,
+        { id: "unread", starredAt: null },
+      ]);
+      const { loadSidebarChatList } = await import("./private-sidebar-cache");
+
+      expect((await loadSidebarChatList(args)).elsewherePins).toEqual([pin]);
+
+      listElsewhereRoomsMock.mockRejectedValue(new Error("down"));
+      expect((await loadSidebarChatList(args)).elsewherePins).toEqual([]);
+    });
 
     it("returns the rooms while archived rooms and members are still being read", async () => {
       let finishRooms: (page: unknown) => void = () => undefined;
