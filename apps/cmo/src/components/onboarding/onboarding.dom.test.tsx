@@ -1847,3 +1847,184 @@ it("tells the owner what Core cut when Cuso could not fill the month", async () 
   expect(text()).toContain("Less than Cuso planned");
   expect(text()).toContain("YouTube: 1 a day instead of 7 Shorts a day.");
 });
+
+it("keeps a pending correction visible on Your look and Profiles across close and reopen when Marketing today is absent", async () => {
+  const withoutMarketingToday = {
+    ...brain,
+    marketingToday: undefined,
+    channels: [{ name: "LinkedIn", url: "https://linkedin.com/company/acme" }],
+    profile: {
+      offer: { answer: "Rockets for founders", findings: [] },
+    },
+  };
+  let currentOverview = draft({
+    brandBrainConfirmedAt: null,
+    strategy: null,
+    brandBrain: withoutMarketingToday,
+    brandVisual: {
+      logoUrl: null,
+      colors: ["#112233", "#ff51ff"],
+      fonts: ["PP Mori"],
+      siteName: "Acme",
+      designMdUrl: null,
+      images: [],
+    },
+  });
+  const onFix = vi.fn(async (section: string, note: string) => {
+    currentOverview = {
+      ...currentOverview,
+      brandBrain: {
+        ...withoutMarketingToday,
+        profile: {
+          ...withoutMarketingToday.profile,
+          [section]: {
+            answer: "Existing marketing",
+            findings: [],
+            fix: { note, at: "2026-11-30T00:00:00Z", fixed: false },
+          },
+        },
+      },
+    };
+    return null;
+  });
+  const renderBrand = async () => {
+    await act(async () =>
+      root.render(
+        <BrandStep
+          overview={currentOverview}
+          messages={[]}
+          onCorrect={noop}
+          onFix={onFix}
+          onSave={noop}
+          onAnswer={noop}
+          onApprove={async () => null}
+        />,
+      ),
+    );
+  };
+  const tileNamed = (label: string) =>
+    [...container.querySelectorAll<HTMLButtonElement>("button.ob-tile")].find(
+      (candidate) => candidate.textContent?.startsWith(label),
+    );
+
+  await renderBrand();
+  expect(tileNamed("Marketing today")).toBeUndefined();
+
+  // Fix on "Your look" (no dedicated BrandSectionKey).
+  await act(async () => tileNamed("Your look")?.click());
+  typeInto(
+    container.querySelector<HTMLInputElement>("#ob-tell"),
+    "Use navy blue instead of pink",
+  );
+  await act(async () =>
+    [...container.querySelectorAll<HTMLButtonElement>("aside button")]
+      .find((candidate) => candidate.textContent === "Send")
+      ?.click(),
+  );
+  await renderBrand();
+  expect(onFix).toHaveBeenCalledWith(
+    "marketing",
+    "Use navy blue instead of pink",
+  );
+  expect(
+    tileNamed("Your look")?.querySelector(".ob-tile-pending")?.textContent,
+  ).toBe("Your fix is waiting for Cuso");
+  expect(container.querySelector("aside")?.textContent).toContain(
+    "Cuso will fix this and update your strategy.",
+  );
+
+  // Close and reopen "Your look": both the collapsed tile badge and drawer note remain.
+  await act(async () =>
+    container
+      .querySelector<HTMLButtonElement>('aside button[aria-label="Close"]')
+      ?.click(),
+  );
+  expect(container.querySelector("aside")).toBeNull();
+  expect(
+    tileNamed("Your look")?.querySelector(".ob-tile-pending")?.textContent,
+  ).toBe("Your fix is waiting for Cuso");
+
+  await act(async () => tileNamed("Your look")?.click());
+  expect(container.querySelector("aside")?.textContent).toContain(
+    "Cuso will fix this and update your strategy.",
+  );
+
+  // Same for "Profiles" when closed and reopened.
+  await act(async () => tileNamed("Profiles")?.click());
+  typeInto(
+    container.querySelector<HTMLInputElement>("#ob-tell"),
+    "Add our YouTube channel too",
+  );
+  await act(async () =>
+    [...container.querySelectorAll<HTMLButtonElement>("aside button")]
+      .find((candidate) => candidate.textContent === "Send")
+      ?.click(),
+  );
+  await renderBrand();
+  await act(async () =>
+    container
+      .querySelector<HTMLButtonElement>('aside button[aria-label="Close"]')
+      ?.click(),
+  );
+  expect(
+    tileNamed("Profiles")?.querySelector(".ob-tile-pending")?.textContent,
+  ).toBe("Your fix is waiting for Cuso");
+  await act(async () => tileNamed("Profiles")?.click());
+  expect(container.querySelector("aside")?.textContent).toContain(
+    "Cuso will fix this and update your strategy.",
+  );
+});
+
+it("shows both desktop and mobile homepage captures in Brand gallery while site index is pending", async () => {
+  const overviewWithHomepageOnly = draft({
+    brandBrainConfirmedAt: null,
+    strategy: null,
+    brandMedia: {
+      capturedAt: "2026-10-05T09:02:00Z",
+      pages: [
+        {
+          url: "/home-desktop.jpg",
+          fileId: null,
+          pageUrl: "https://acme.io",
+          label: "Home",
+          device: "desktop",
+          fullUrl: null,
+        },
+        {
+          url: "/home-mobile.jpg",
+          fileId: null,
+          pageUrl: "https://acme.io",
+          label: "Home",
+          device: "mobile",
+          fullUrl: null,
+        },
+      ],
+      sections: [],
+      competitors: [],
+      pictures: [],
+      logos: { logo: null, dark: null, mark: null },
+    },
+  });
+  await act(async () =>
+    root.render(
+      <BrandStep
+        overview={overviewWithHomepageOnly}
+        messages={[]}
+        onCorrect={noop}
+        onSave={noop}
+        onAnswer={noop}
+        onApprove={async () => null}
+      />,
+    ),
+  );
+  const gallery = container.querySelector(".ob-found");
+  expect(gallery).not.toBeNull();
+  expect(
+    gallery?.querySelector('img[src="/home-desktop.jpg"][alt="Home page"]'),
+  ).not.toBeNull();
+  expect(
+    gallery?.querySelector(
+      'img[src="/home-mobile.jpg"][alt="Home page on a phone"]',
+    ),
+  ).not.toBeNull();
+});

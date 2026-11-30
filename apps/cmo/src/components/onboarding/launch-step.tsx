@@ -368,8 +368,9 @@ export function LaunchStep({
     : null;
 
   async function openToday() {
-    if (openingToday) return;
+    if (openingToday || pending !== null) return;
     setOpeningToday(true);
+    setError(null);
     setOpenTodayError(null);
     try {
       await onGoToday();
@@ -381,8 +382,10 @@ export function LaunchStep({
   }
 
   function connect(key: string) {
+    if (openingToday || pending !== null) return;
     setPending(key);
     setError(null);
+    setOpenTodayError(null);
     startTransition(async () => {
       try {
         const source = sources.find((item) => item.provider === key);
@@ -577,7 +580,7 @@ export function LaunchStep({
                       <button
                         type="button"
                         className="button button-secondary"
-                        disabled={pending !== null}
+                        disabled={pending !== null || openingToday}
                         onClick={() => connect(key)}
                       >
                         {pending === key ? (
@@ -638,7 +641,7 @@ export function LaunchStep({
                   key={key}
                   type="button"
                   className="button button-secondary button-small"
-                  disabled={pending !== null}
+                  disabled={pending !== null || openingToday}
                   onClick={() => connect(key)}
                 >
                   {channelLabel(key)}
@@ -651,7 +654,7 @@ export function LaunchStep({
                 key={source.provider}
                 type="button"
                 className="button button-secondary button-small"
-                disabled={pending !== null}
+                disabled={pending !== null || openingToday}
                 onClick={() => connect(source.provider)}
               >
                 {source.name}
@@ -684,7 +687,7 @@ export function LaunchStep({
         <button
           type="button"
           className="button button-ghost button-small"
-          disabled={openingToday}
+          disabled={openingToday || pending !== null}
           onClick={() => void openToday()}
         >
           {openingToday

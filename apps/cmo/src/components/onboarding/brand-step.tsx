@@ -51,8 +51,6 @@ import { type Answer, QuestionCard, useAnswers } from "./questions";
 import { Refusal } from "./refusal";
 import { SidePanel, Tile } from "./tiles";
 
-/** Brand colours the site card shows, at most. */
-
 /** Insights "What I noticed" lists, at most. */
 const MAX_INSIGHTS = 3;
 
@@ -113,8 +111,12 @@ function correctedSection(
  */
 export function brandTiles(
   brain: BrandBrain,
-  /** Saves an edit, with the section it corrects. */
-  onSave: (brain: BrandBrain, section: BrandSectionKey) => Promise<void>,
+  /** Saves an edit, with the section it corrects and optional originating tile id. */
+  onSave: (
+    brain: BrandBrain,
+    section: BrandSectionKey,
+    tileId?: string,
+  ) => Promise<void>,
   media: CmoBrandMedia | null = null,
   visual: BrandVisual | null = null,
   /** The accounts the owner connected for posting: profiles too. */
@@ -302,7 +304,7 @@ export function brandTiles(
           )}
           <Accounts
             brain={brain}
-            onSave={(next) => onSave(next, "marketing")}
+            onSave={(next) => onSave(next, "marketing", "profiles")}
           />
         </>
       ),
@@ -362,6 +364,11 @@ export function BrandStep({
   const profile = brandProfile(brain);
   const site = hostOf(overview.websiteUrl);
   const [open, setOpen] = useState<string | null>(null);
+  // Tiles without a dedicated BrandSectionKey (Your look, Profiles) queue fixes
+  // under "marketing"; keep ownership on the originating tile across drawer toggles.
+  const [pendingTiles, setPendingTiles] = useState<
+    Record<string, { section: BrandSectionKey; priorAt: string | null }>
+  >({});
   const [sent, setSent] = useState<{
     text: string;
     /** Cuso's last message when it was sent; a new one is his answer. */
@@ -398,23 +405,51 @@ export function BrandStep({
     overview.botStatus === "RUNNING" &&
     overview.work?.kind !== "strategy";
 
+  function recordPendingTile(tileId: string, targetSection: BrandSectionKey) {
+    const existing = profile[targetSection]?.fix;
+    setPendingTiles((current) => ({
+      ...current,
+      [tileId]: {
+        section: targetSection,
+        priorAt: existing?.fixed ? existing.at : null,
+      },
+    }));
+  }
+
+  function hasPendingTileFix(tileId: string): boolean {
+    const entry = pendingTiles[tileId];
+    if (!entry) return false;
+    const fix = profile[entry.section]?.fix;
+    return !(fix && fix.fixed && fix.at !== entry.priorAt);
+  }
+
   /** A correction in the founder's words, about one section when it has one. */
-  async function correct(section: BrandSectionKey | undefined, text: string) {
-    // Profiles have no section of their own: they are where marketing runs.
-    if (onFix) setRefusal(await onFix(section ?? "marketing", text));
-    else await ask(text);
+  async function correct(tile: TileData, text: string) {
+    // Tiles without a dedicated section (Your look, Profiles) queue under marketing.
+    const targetSection: BrandSectionKey = tile.section ?? "marketing";
+    if (onFix) {
+      const refused = await onFix(targetSection, text);
+      setRefusal(refused);
+      if (!refused) recordPendingTile(tile.id, targetSection);
+    } else {
+      await ask(text);
+    }
   }
 
   /** An edit is saved at once; Cuso brings the summary and the plan in line. */
-  async function edit(next: BrandBrain, section: BrandSectionKey) {
+  async function edit(
+    next: BrandBrain,
+    section: BrandSectionKey,
+    tileId?: string,
+  ) {
     await onSave(next);
     if (onFix) {
-      setRefusal(
-        await onFix(
-          section,
-          `I edited the ${BRAND_SECTIONS[section].title} section myself. Keep my words, and bring the summary and the strategy in line with it.`,
-        ),
+      const refused = await onFix(
+        section,
+        `I edited the ${BRAND_SECTIONS[section].title} section myself. Keep my words, and bring the summary and the strategy in line with it.`,
       );
+      setRefusal(refused);
+      if (!refused && tileId) recordPendingTile(tileId, section);
     }
   }
 
@@ -435,9 +470,35 @@ export function BrandStep({
     overview.brandVisual,
     overview.channels,
   );
+  const claimedFallbackSections = new Set<BrandSectionKey>(
+    tiles
+      .filter((tile) => !tile.section && hasPendingTileFix(tile.id))
+      .flatMap((tile) => {
+        const entry = pendingTiles[tile.id];
+        return entry ? [entry.section] : [];
+      }),
+  );
+  const orphanMarketingFix =
+    fixPending(profile.marketing) &&
+    !tiles.some((tile) => tile.section === "marketing") &&
+    !claimedFallbackSections.has("marketing");
+  const orphanMarketingOwner =
+    tiles.find((tile) => tile.id === "profiles")?.id ??
+    tiles.find((tile) => tile.id === "look")?.id ??
+    null;
+  const tilePending = (tile: TileData): boolean => {
+    if (hasPendingTileFix(tile.id)) return true;
+    if (!tile.section) {
+      return orphanMarketingFix && tile.id === orphanMarketingOwner;
+    }
+    return (
+      fixPending(profile[tile.section]) &&
+      !claimedFallbackSections.has(tile.section)
+    );
+  };
   const shown = tiles.find((tile) => tile.id === open);
   const section = shown?.section ? profile[shown.section] : undefined;
-  const waiting = onFix && fixPending(section);
+  const waiting = Boolean(onFix && shown && tilePending(shown));
 
   const [shownQuestions, answer] = useAnswers(
     brain.questions ?? [],
@@ -516,9 +577,7 @@ export function BrandStep({
 
           <div className="ob-tiles">
             {tiles.map((tile) => {
-              const pending = Boolean(
-                tile.section && fixPending(profile[tile.section]),
-              );
+              const pending = tilePending(tile);
               return (
                 <Tile
                   key={tile.id}
@@ -612,7 +671,7 @@ export function BrandStep({
                     ? "Sent."
                     : undefined
                 }
-                onAsk={(text) => correct(shown.section, text)}
+                onAsk={(text) => correct(shown, text)}
               />
             </div>
             {waiting ? (

@@ -207,9 +207,9 @@ interface CheckoutStepProps {
 
 /**
  * Hiring's step after the approved plan (ADR 0068): the month's networks,
- * the CMO plans with the smallest one that makes all of it picked, then
- * Polar's hosted checkout. Back from Polar it waits for the payment's
- * confirmation; the accounts and Launch come next.
+ * the CMO plans opening on Monthly + Growth, then Polar's hosted checkout.
+ * Back from Polar it waits for the payment's confirmation; the accounts and
+ * Launch come next.
  */
 export function CheckoutStep({
   plans,
@@ -261,7 +261,7 @@ export function CheckoutStep({
   );
   const most = Math.max(0, ...makes.values());
   // The smallest plan that makes the whole strategy. A cmo-v22 strategy has
-  // no whole month yet, only floors: the top one is picked, never named so.
+  // no whole month yet, only floors, so the "Makes all of it" mark stays hidden.
   const floors = Boolean(planned?.monthWriter);
   const whole = planned
     ? offered.find((plan) => makes.get(plan.tier) === most)?.tier

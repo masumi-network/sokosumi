@@ -190,9 +190,17 @@ function screenKinds(screen: Screen): string[] {
  */
 export function proposalScreens(
   strategy: Strategy,
-  planned: Screen[] = [],
+  planned: Screen[] = feedScreens(strategy.calendar),
 ): Screen[] {
-  const seen = new Set(planned.flatMap((screen) => [screen.key, screen.icon]));
+  const seen = new Set(
+    planned.flatMap((screen) => [
+      screen.key,
+      screen.icon,
+      ...screen.entries.map(
+        (entry) => channelKey(entry.channel) ?? entry.channel,
+      ),
+    ]),
+  );
   return (strategy.proposals ?? []).flatMap((proposal) => {
     // A copy-only format (a video in another shape) is no piece of its own.
     const key = channelKey(proposal.channel);

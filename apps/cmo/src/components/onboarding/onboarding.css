@@ -2370,10 +2370,6 @@ body:has(.cookie-panel) .ob-hire .ob-stage {
     gap: 6px;
     padding-top: 12px;
   }
-
-  .ob-checkout .ob-plan-extra {
-    padding-top: 6px;
-  }
 }
 
 /* Under the plan's name: outlined, ink on the top plan; the room is kept on
@@ -2399,20 +2395,6 @@ body:has(.cookie-panel) .ob-hire .ob-stage {
   border-color: var(--strip);
   background: var(--strip);
   color: var(--strip-foreground);
-}
-
-/* What only the top plan adds, under a hairline, with a check. */
-.ob-plan-extra {
-  display: flex;
-  gap: 6px;
-  align-items: flex-start;
-  padding-top: 8px;
-  border-top: 1px solid currentColor;
-}
-
-.ob-plan-extra svg {
-  flex: none;
-  margin-top: 1px;
 }
 
 .ob-plan-option .ob-value {

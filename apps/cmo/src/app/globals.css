@@ -3164,85 +3164,6 @@ video.draft-media {
   color: var(--muted);
 }
 
-.bm-show {
-  position: relative;
-  padding: 0 36px 28px 0;
-}
-
-.bm-browser {
-  margin: 0;
-  overflow: hidden;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-card);
-  background: var(--background);
-}
-
-.bm-bar {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  height: 32px;
-  padding: 0 12px;
-  border-bottom: 1px solid var(--border);
-  background: var(--surface);
-}
-
-.bm-dots {
-  display: flex;
-  gap: 6px;
-}
-
-.bm-dots i {
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  background: var(--line);
-}
-
-.bm-address {
-  flex: 1;
-  margin-right: 38px;
-  color: var(--muted);
-  font-size: 0.75rem;
-  text-align: center;
-}
-
-.bm-browser img,
-.bm-shot-empty {
-  display: block;
-  width: 100%;
-  aspect-ratio: 1440 / 900;
-  object-fit: cover;
-  object-position: top;
-}
-
-.bm-shot-empty {
-  display: grid;
-  place-items: center;
-  color: var(--muted);
-  font-size: 0.875rem;
-  animation: button-loading-pulse 1.6s ease-in-out infinite;
-}
-
-.bm-phone {
-  position: absolute;
-  right: 0;
-  bottom: 0;
-  width: 25%;
-  overflow: hidden;
-  border: var(--line-width) solid var(--line);
-  border-radius: var(--radius-card);
-  background: var(--background);
-}
-
-.bm-phone img {
-  display: block;
-  width: 100%;
-  aspect-ratio: 390 / 844;
-  object-fit: cover;
-  object-position: top;
-}
-
 /* What research found on the site: key pages, then its pictures */
 .bm-gallery {
   display: grid;
@@ -3263,6 +3184,16 @@ video.draft-media {
 .bm-pages {
   grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
   gap: 16px;
+}
+
+.bm-page-pair {
+  display: grid;
+  gap: 10px;
+  align-content: start;
+}
+
+.bm-pages .bm-site-phone img {
+  aspect-ratio: 390 / 844;
 }
 
 .bm-pages a,
@@ -5729,7 +5660,7 @@ button.week-more {
 
 /* Analytics consent: slim bottom bar that reserves space instead of covering CTAs. */
 body:has(.cookie-panel) {
-  --cookie-bar-h: 59px;
+  --cookie-bar-h: calc(59px + env(safe-area-inset-bottom));
 }
 
 /* Inside the app shell, give the cookie bar its own bottom row so .composer and .tabbar stay clear. */
@@ -5816,7 +5747,7 @@ body:has(.app) > .cookie-panel {
 
 @media (max-width: 768px) {
   body:has(.cookie-panel) {
-    --cookie-bar-h: 145px;
+    --cookie-bar-h: calc(145px + env(safe-area-inset-bottom));
   }
 
   .cookie-panel {
@@ -6022,12 +5953,22 @@ body:has(.app) > .cookie-panel {
 }
 
 @media (max-width: 860px) {
+  /* Sit in flex flow directly under .phonebar so the pill never intercepts BrandMenu. */
   .live-gen-wrap {
-    top: 12px;
-    right: 12px;
+    position: relative;
+    top: auto;
+    right: auto;
+    flex: none;
+    display: flex;
+    justify-content: flex-end;
+    max-width: none;
+    padding: 8px var(--page-x);
+    border-bottom: 1px solid var(--border);
+    background: var(--background);
   }
 
   .live-gen {
-    width: min(320px, calc(100vw - 24px));
+    width: 100%;
+    max-width: 360px;
   }
 }

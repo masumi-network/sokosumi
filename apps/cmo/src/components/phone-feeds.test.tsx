@@ -2,7 +2,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { expect, it } from "vitest";
 
 import { cmoOverview } from "../test-fixtures/cmo";
-import { feedScreens, PhoneFeeds } from "./phone-feeds";
+import { feedScreens, PhoneFeeds, proposalScreens } from "./phone-feeds";
 
 const piece = (id: string, patch: object = {}) => ({
   id,
@@ -175,5 +175,49 @@ it("never renders a duplicate phone when a proposal repeats a planned channel", 
   expect(html.match(/<b>Instagram<\/b>/g)).toHaveLength(1);
   expect(html.match(/<b>Google Ads<\/b>/g)).toHaveLength(1);
   expect(html.match(/<b>Meta ads<\/b>/g)).toHaveLength(1);
+  expect(html.match(/<b>TikTok<\/b>/g)).toHaveLength(1);
+});
+
+it("never re-offers meta_ads when both google_ads and meta_ads are already in the calendar", () => {
+  const overview = cmoOverview();
+  const strategy = overview.strategy;
+  if (!strategy) throw new Error("The fixture has a strategy");
+  const dualAdStrategy = {
+    ...strategy,
+    calendar: [
+      piece("gads-1", { channel: "google_ads", format: "search_ad" }),
+      piece("mads-1", { channel: "meta_ads", format: "feed_ad" }),
+    ],
+    proposals: [
+      {
+        channel: "google_ads",
+        what: "Search ads",
+        perMonth: 4,
+        why: "Already in calendar",
+      },
+      {
+        channel: "meta_ads",
+        what: "Feed ads",
+        perMonth: 4,
+        why: "Secondary ad platform already in calendar",
+      },
+      {
+        channel: "tiktok",
+        what: "Short videos",
+        perMonth: 6,
+        why: "Genuinely new platform",
+      },
+    ],
+  };
+
+  expect(proposalScreens(dualAdStrategy).map((screen) => screen.key)).toEqual([
+    "optional-tiktok",
+  ]);
+
+  const html = renderToStaticMarkup(
+    <PhoneFeeds overview={overview} strategy={dualAdStrategy} />,
+  );
+  expect(html).not.toContain("if you add Meta ads");
+  expect(html).not.toContain("if you add Google Ads");
   expect(html.match(/<b>TikTok<\/b>/g)).toHaveLength(1);
 });

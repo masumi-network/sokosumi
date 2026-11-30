@@ -286,8 +286,13 @@
   font-size: 1rem;
 }
 
+/* The wrapper draws the focus ring; forced-colors mode still shows this one. */
+.sc-budget-input input:focus-visible {
+  outline: 2px solid transparent;
+}
+
 .sc-budget-input:focus-within {
-  outline: 2px solid var(--line);
+  outline: 2px solid var(--foreground);
   outline-offset: 2px;
 }
 
