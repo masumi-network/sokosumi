@@ -8,16 +8,14 @@ import { jsonInput } from "@/helpers/prisma-json";
 import { calendarMailboxReferences } from "@/lib/soko-bot/calendar-contact-links";
 import { urlsIn } from "@/lib/soko-bot/citations";
 
-const issuedCalendarCursor = Symbol("issued calendar cursor");
+const issuedCalendarCursors = new WeakMap<object, string>();
 
-/** Mark the issued cursor in memory. Caller-supplied JSON cannot carry this symbol. */
+/** Remember the cursor issued for this page. A JSON copy has a different object identity. */
 export function markCalendarCursor<T extends { nextCursor?: string }>(
   page: T,
 ): T {
   if (page.nextCursor !== undefined) {
-    Object.defineProperty(page, issuedCalendarCursor, {
-      value: page.nextCursor,
-    });
+    issuedCalendarCursors.set(page, page.nextCursor);
   }
   return page;
 }
@@ -77,8 +75,7 @@ export function sanitizePersistedValue(
     if (
       key === "nextCursor" &&
       typeof entry === "string" &&
-      issuedCalendarCursor in value &&
-      value[issuedCalendarCursor] === entry
+      issuedCalendarCursors.get(value) === entry
     ) {
       result[key] = storableText(entry);
       continue;
