@@ -77,7 +77,7 @@ vi.mock("@/helpers/coworker-user-context-binding", () => ({
   listAuthorizedUserWorkspaces: listAuthorizedUserWorkspacesMock,
 }));
 
-vi.mock("@/helpers/subscription", () => ({
+vi.mock("@/lib/credits/funding", () => ({
   buildCreditsPayload: buildCreditsPayloadMock,
 }));
 
@@ -339,6 +339,7 @@ describe("coworker user route allowlist", () => {
           logo: null,
           websiteUrl: null,
           preferred: false,
+          canUsePreprod: false,
         },
       ],
       pendingInvitationCount: 0,
@@ -370,6 +371,7 @@ describe("coworker user route allowlist", () => {
           logo: null,
           websiteUrl: null,
           preferred: true,
+          canUsePreprod: false,
         },
       ],
       pendingInvitationCount: 0,

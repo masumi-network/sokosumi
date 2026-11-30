@@ -521,12 +521,14 @@ describe("organizeCmoContext with tool highlights (cmo-v24)", () => {
   it("names only tools Cuso has", () => {
     for (const tools of Object.values(CMO_KIND_TOOLS))
       for (const name of tools) expect(isSokoBotCapability(name)).toBe(true);
+    expect(CMO_KIND_TOOLS.chat).toContain("list_social_posts");
   });
 
-  it("names the kind's tools in the core", async () => {
+  it("names the kind's tools in the core, including post-level statistics on chat turns", async () => {
+    expect(CMO_KIND_TOOLS.chat).toContain("list_social_post_statistics");
     const context = await organizeCmoContext({
       sources: sources(),
-      turn: chat("What goes out on Friday?"),
+      turn: chat("How did last week go, and what would you change?"),
       now: NOW,
       picker: answering(0.1),
       highlights: true,
@@ -534,6 +536,9 @@ describe("organizeCmoContext with tool highlights (cmo-v24)", () => {
     expect(
       (context.core as { toolsForThisTurn?: string }).toolsForThisTurn,
     ).toBe(CMO_KIND_TOOLS.chat.join(", "));
+    expect(
+      (context.core as { toolsForThisTurn?: string }).toolsForThisTurn,
+    ).toContain("list_social_post_statistics");
   });
 
   it("names write_strategy first when Core writes the strategy (cmo-v26)", async () => {
@@ -585,6 +590,182 @@ describe("organizeCmoContext with tool highlights (cmo-v24)", () => {
     for (const kind of ["production", "strategy", "daily", "weekly", "brand"])
       expect(cmoShortFormsFor({ kind, change: false })).toBe(false);
     expect(cmoShortFormsFor(null)).toBe(false);
+  });
+
+  it("keeps a compact brand:essentials fallback instead of dropping it on a tight chat turn", async () => {
+    const baseBrain = sources().brandBrain!;
+    const heavyBrain: BrandBrain = {
+      ...baseBrain,
+      summary: `${"NMKR gives teams a clean minting API and hosted Studio checkout. ".repeat(12)}`,
+      voice: {
+        tone: "Direct, technical, plain-spoken",
+        do: Array.from(
+          { length: 10 },
+          (_, index) =>
+            `Use concrete launch numbers #${index} in plain English`,
+        ),
+        dont: Array.from(
+          { length: 10 },
+          (_, index) => `Avoid vague Web3 hype phrase #${index}`,
+        ),
+        examples: Array.from(
+          { length: 8 },
+          (_, index) =>
+            `Approved voice example ${index}: `.repeat(8) +
+            "Mint in 3 minutes.",
+        ),
+      },
+      audience: Array.from(
+        { length: 12 },
+        (_, index) => `Founder segment ${index} shipping digital assets`,
+      ),
+      products: Array.from(
+        { length: 12 },
+        (_, index) => `NMKR product module ${index} for API minting`,
+      ),
+      offers: Array.from({ length: 10 }, (_, index) => ({
+        name: `Offer ${index}`,
+        what: `Turnkey minting package ${index} with hosted payment checkout.`,
+        price: `$${(index + 1) * 99}/mo`,
+        cta: "Open a free Studio account",
+        url: `https://nmkr.io/offer-${index}`,
+      })),
+      competitors: Array.from({ length: 10 }, (_, index) => ({
+        name: `Rival ${index}`,
+        note: "Long competitive differentiation note. ".repeat(6),
+      })),
+      voiceOfCustomer: Array.from({ length: 16 }, (_, index) => ({
+        quote: `Customer quote ${index} about onboarding speed. `.repeat(5),
+        kind: "outcome" as const,
+        source: "G2",
+      })),
+    };
+    const picker: CmoContextPicker = async ({ topics }) =>
+      new Map(
+        Object.entries(topics).map(([key, title]) => [
+          key,
+          title.startsWith("calendar week 1")
+            ? 0.95
+            : title.startsWith("the Brand Brain's essentials")
+              ? 0.85
+              : 0.05,
+        ]),
+      );
+    const context = await organizeCmoContext({
+      sources: sources({
+        brandBrain: heavyBrain,
+      }),
+      turn: chat(
+        "Rewrite week 1 in our brand voice and mention our main offer.",
+      ),
+      now: NOW,
+      picker,
+    });
+    const log = logOf(context);
+    expect(log.dropped).not.toContain("brand:essentials");
+    expect(log.pickedBytes).toBeLessThanOrEqual(12 * 1_024);
+    const pickedBrand = log.picked.find(
+      (pick) => pick.id === "brand:essentials",
+    );
+    expect(pickedBrand).toMatchObject({ id: "brand:essentials", cut: true });
+    const entry = (
+      context.picked as { id: string; content: Record<string, unknown> }[]
+    ).find((item) => item.id === "brand:essentials");
+    expect(entry?.content).toMatchObject({
+      summary: expect.stringContaining("NMKR gives teams"),
+      voice: expect.objectContaining({
+        tone: "Direct, technical, plain-spoken",
+      }),
+    });
+    expect(Array.isArray(entry?.content.offers)).toBe(true);
+    expect((entry?.content.offers as unknown[]).length).toBeGreaterThan(0);
+  });
+
+  it("reserves room for compact brand:essentials alongside an overflowing named calendar week", async () => {
+    const plan = bigPlan(180);
+    for (const entry of plan.calendar) {
+      entry.date = "2026-12-02";
+      entry.title =
+        "Detailed installation and delivery notes for the copper collection ".repeat(
+          2,
+        );
+    }
+    const data = sources({ strategy: plan });
+    const brain: BrandBrain = {
+      ...data.brandBrain!,
+      summary: "Clay studio ".repeat(30),
+      products: ["Copper"],
+      voice: { tone: "Warm and direct", do: [], dont: [], examples: [] },
+      offers: [{ name: "Copper mug", what: "Glazed mug", price: "$29" }],
+    };
+    const result = await organizeCmoContext({
+      sources: { ...data, brandBrain: brain },
+      turn: chat(
+        "Rewrite the week of December 2 in our voice with our product and offer.",
+      ),
+      now: NOW,
+      picker: async ({ topics }) =>
+        new Map(
+          Object.entries(topics).map(([key, title]) => [
+            key,
+            title.includes("Brand Brain's essentials") ? 1 : 0,
+          ]),
+        ),
+    });
+    const log = logOf(result);
+    expect(log.pickedBytes).toBeLessThanOrEqual(12 * 1_024);
+    expect(log.picked.some((pick) => pick.id.startsWith("calendar:"))).toBe(
+      true,
+    );
+    expect(
+      (
+        result.picked as { id: string; content: Record<string, unknown> }[]
+      ).find((item) => item.id === "brand:essentials")?.content,
+    ).toMatchObject({
+      summary: expect.any(String),
+      voice: { tone: "Warm and direct" },
+      products: ["Copper"],
+      offers: [{ name: "Copper mug" }],
+    });
+  });
+
+  it("never overshoots brandReserve across varying line lengths on a 180-entry named week", async () => {
+    for (let titleLen = 40; titleLen <= 160; titleLen += 2) {
+      const plan = bigPlan(180);
+      const title = "A".repeat(titleLen);
+      for (const entry of plan.calendar) {
+        entry.date = "2026-12-02";
+        entry.title = title;
+      }
+      const data = sources({ strategy: plan });
+      const brain: BrandBrain = {
+        ...data.brandBrain!,
+        summary: "Clay studio ".repeat(30),
+        products: ["Copper"],
+        voice: { tone: "Warm and direct", do: [], dont: [], examples: [] },
+        offers: [{ name: "Copper mug", what: "Glazed mug", price: "$29" }],
+      };
+      const result = await organizeCmoContext({
+        sources: { ...data, brandBrain: brain },
+        turn: chat("Rewrite the week of December 2 in our voice."),
+        now: NOW,
+        picker: async ({ topics }) =>
+          new Map(
+            Object.entries(topics).map(([key, label]) => [
+              key,
+              label.includes("Brand Brain's essentials") ? 1 : 0,
+            ]),
+          ),
+      });
+      const log = logOf(result);
+      expect(log.pickedBytes, `titleLen=${titleLen}`).toBeLessThanOrEqual(
+        12 * 1_024,
+      );
+      expect(
+        log.picked.some((pick) => pick.id === "brand:essentials"),
+        `titleLen=${titleLen} dropped brand:essentials`,
+      ).toBe(true);
+    }
   });
 
   it("asks Jev nothing new and names no tools without highlights", async () => {

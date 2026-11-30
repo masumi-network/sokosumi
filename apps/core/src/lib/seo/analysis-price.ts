@@ -1,5 +1,4 @@
 import type { Prisma, Task } from "@sokosumi/database";
-import { creditBucketRepository } from "@sokosumi/database/repositories";
 import { canonicalJsonKey } from "@sokosumi/masumi/schemas";
 import {
   CORE_API_ERROR_KINDS,
@@ -8,17 +7,25 @@ import {
   SEO_DEFAULT_FULL_AUDIT_USD,
   SEO_FULL_AUDIT_CREDITS,
   SEO_FULL_AUDIT_MARKUP_PERCENT,
+  SEO_LIGHT_AUDIT_MIN_CREDITS,
   SEO_PAGE_CEILING_CENTS,
+  type SeoTaskMarker,
   seoCreditsForCents,
   seoMaxCredits,
   seoTaskRequestPacket,
 } from "@sokosumi/utils";
 import { z } from "zod";
-
 import { conflict, unprocessableEntity } from "@/helpers/error";
+import { getBalance } from "@/lib/credits/balance";
+import { createNetworkScope } from "@/lib/db/network-scope";
 import type { RequestSeoAnalysis } from "@/schemas/project-seo.schema";
-import { storedSeoFullAuditPriceSchema } from "@/schemas/seo-audit-price.schema";
+import {
+  seoCrawlNextPriceSchema,
+  seoLightAuditPriceSchema,
+  storedSeoFullAuditPriceSchema,
+} from "@/schemas/seo-audit-price.schema";
 import { getSeoAnalysisExecution } from "./analysis-executor-config";
+import { requireFullAuditBillingContext } from "./audit-settlement";
 import { originalSeoAuditPacket } from "./related-page-selection";
 
 /** Balance required before dispatch. Uncapped full audits check only their minimum here. */
@@ -26,6 +33,7 @@ export function seoAnalysisAdmissionCredits(
   input: RequestSeoAnalysis,
   pageCount: number,
 ): number {
+  if (input.lightAudit) return SEO_LIGHT_AUDIT_MIN_CREDITS;
   return input.kind === "audit_full"
     ? (input.fullAuditPrice?.maxCredits ??
         input.fullAuditPrice?.minimumCredits ??
@@ -98,7 +106,8 @@ export async function requireSeoAnalysisBalance(
   maxCredits: number,
 ): Promise<void> {
   if (maxCredits <= 0) return;
-  const balance = await creditBucketRepository.getBalance(
+  const balance = await getBalance(
+    createNetworkScope("mainnet"),
     payer.userId,
     payer.organizationId,
     tx,
@@ -121,6 +130,18 @@ const storedSeoPriceSchema = z.object({
     .optional(),
   limits: z.object({ usd: z.number().nonnegative() }).optional(),
 });
+/** A crawl continuation reads no page list: its ceiling is its minimum, as for an uncapped full audit. */
+const storedCrawlNextPriceSchema = z.object({ price: seoCrawlNextPriceSchema });
+
+/** The request line each analysis kind writes into its Task. */
+const SEO_TASK_MARKER = {
+  audit_full: "seo_audit",
+  crawl_next: "seo_crawl_next",
+} as const satisfies Record<string, SeoTaskMarker>;
+const taskMarker = (kind: string): SeoTaskMarker =>
+  kind in SEO_TASK_MARKER
+    ? SEO_TASK_MARKER[kind as keyof typeof SEO_TASK_MARKER]
+    : "seo_job";
 
 export function readSeoTaskStartAnalysis(
   tx: Prisma.TransactionClient,
@@ -184,7 +205,7 @@ export async function requireSeoTaskStartBalance(
   try {
     currentPacket = seoTaskRequestPacket(
       task.description ?? "",
-      analysis.kind === "audit_full" ? "seo_audit" : "seo_job",
+      taskMarker(analysis.kind),
     );
   } catch {
     throw unprocessableEntity(
@@ -198,6 +219,54 @@ export async function requireSeoTaskStartBalance(
     throw unprocessableEntity(
       "The SEO Task request changed. Start a new check from the audit",
     );
+  if (analysis.kind === "crawl_next") {
+    const terms = storedCrawlNextPriceSchema.safeParse(analysis.request);
+    if (!terms.success || !task.ownerId)
+      throw unprocessableEntity(
+        "The SEO check has no approved scope, price or billing owner",
+      );
+    return requireSeoAnalysisBalance(
+      tx,
+      {
+        userId: task.ownerId,
+        organizationId: task.organizationId,
+        projectId: task.projectId,
+      },
+      terms.data.price.minimumCredits,
+    );
+  }
+  if (
+    currentPacket &&
+    typeof currentPacket === "object" &&
+    "lightAudit" in currentPacket
+  ) {
+    const terms = z
+      .object({
+        lightAudit: z.literal(true),
+        price: seoLightAuditPriceSchema,
+      })
+      .safeParse(currentPacket);
+    if (analysis.kind !== "audit_lite" || !terms.success || !task.ownerId)
+      throw unprocessableEntity(
+        "The Light audit has no approved price or billing owner",
+      );
+    if (
+      analysis.request &&
+      typeof analysis.request === "object" &&
+      "fullAuditCost" in analysis.request
+    )
+      throw conflict("This Light audit has already been charged");
+    requireFullAuditBillingContext(task, analysis.request);
+    return requireSeoAnalysisBalance(
+      tx,
+      {
+        userId: task.ownerId,
+        organizationId: task.organizationId,
+        projectId: task.projectId,
+      },
+      terms.data.price.minimumCredits,
+    );
+  }
   const parsed = storedSeoPriceSchema.safeParse(analysis.request);
   if (
     !parsed.success ||

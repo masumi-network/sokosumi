@@ -29,6 +29,8 @@ import { updateSeoSuggestion } from "./seo-impact-record";
 
 /** Google's last crawl per page URL, or an Error for a refused inspection. */
 const lastCrawl = new Map<string, string | Error>();
+/** Google's canonical per page URL, which the site also declares. */
+const canonicals = new Map<string, string>();
 /** The Search Console properties Cuso's account can read. */
 const properties: string[] = [];
 /** Runs before each URL Inspection answers, with the inspected page. */
@@ -57,6 +59,14 @@ vi.mock("@/services/project-seo-statistics.service", async (original) => ({
             indexStatusResult: {
               verdict: "PASS",
               ...(crawl ? { lastCrawlTime: crawl } : {}),
+              ...(canonicals.has(String(args.inspection_url))
+                ? {
+                    googleCanonical: canonicals.get(
+                      String(args.inspection_url),
+                    ),
+                    userCanonical: canonicals.get(String(args.inspection_url)),
+                  }
+                : {}),
             },
           },
         },
@@ -248,22 +258,24 @@ describe.skipIf(!enabled)("SEO impact tracking against PostgreSQL", () => {
   beforeEach(async () => {
     env.SEO_IMPACT_TRACKING_ENABLED = true;
     lastCrawl.clear();
+    canonicals.clear();
     properties.splice(0, Infinity, "sc-domain:battery-sensei.app");
     beforeAnswer.mockReset();
     vi.mocked(propertyChoices).mockClear();
-    await prisma.projectSeoSuggestion.deleteMany({
-      where: {
-        projectId: {
-          in: [
-            projectId,
-            copyProjectId,
-            evalProjectId,
-            evalCusoProjectId,
-            failingProjectId,
-          ],
-        },
+    const where = {
+      projectId: {
+        in: [
+          projectId,
+          copyProjectId,
+          evalProjectId,
+          evalCusoProjectId,
+          failingProjectId,
+        ],
       },
-    });
+    };
+    await prisma.projectSeoSuggestion.deleteMany({ where });
+    // An audit recheck has no suggestion to take it along.
+    await prisma.projectSeoImpactVerdict.deleteMany({ where });
   });
 
   afterAll(async () => {
@@ -767,8 +779,26 @@ describe.skipIf(!enabled)("SEO impact tracking against PostgreSQL", () => {
         reason: null,
         property: "sc-domain:battery-sensei.app",
         crawledAt: new Date("2026-11-22T08:00:00Z"),
+        measuredUrl: pageUrl,
         windowStart: new Date("2026-11-27T00:00:00Z"),
         windowEnd: new Date("2026-12-24T00:00:00Z"),
+      },
+    ]);
+  });
+
+  it("measures the page under the www alias Google confirms at the crawl", async () => {
+    const pageUrl = "https://battery-sensei.app/pricing";
+    const { id } = await doneChange(pageUrl);
+    lastCrawl.set(pageUrl, "2026-11-22T08:00:00Z");
+    canonicals.set(pageUrl, "https://www.battery-sensei.app/pricing");
+
+    await syncSeoImpact();
+
+    expect(await rowsOf(id)).toMatchObject([
+      {
+        state: "waiting_window",
+        pageUrl,
+        measuredUrl: "https://www.battery-sensei.app/pricing",
       },
     ]);
   });
@@ -814,22 +844,31 @@ describe.skipIf(!enabled)("SEO impact tracking against PostgreSQL", () => {
     expect(propertyChoices).toHaveBeenCalledOnce();
   });
 
-  it("leaves audit recheck rows to their own rule", async () => {
-    const { id } = await doneChange("https://battery-sensei.app/pricing", {
-      status: "open",
-    });
-    await prisma.projectSeoImpactVerdict.create({
+  it("reads an audit recheck only by a crawl after its latest bound", async () => {
+    const pageUrl = "https://battery-sensei.app/pricing";
+    const { id } = await prisma.projectSeoImpactVerdict.create({
       data: {
         projectId,
         changeSource: "audit_recheck",
-        suggestionId: id,
         changedAt: CHANGED_AT,
-        pageUrl: "https://battery-sensei.app/pricing",
+        changeEarliest: CHANGED_AT,
+        changeLatest: new Date("2026-11-23T00:00:00Z"),
+        pageUrl,
       },
     });
+    const row = () =>
+      prisma.projectSeoImpactVerdict.findUniqueOrThrow({ where: { id } });
+    // After the earliest bound, before the latest: the change may not have been live yet.
+    lastCrawl.set(pageUrl, "2026-11-22T08:00:00Z");
+    expect(await syncSeoImpact()).toMatchObject({ inspected: 1, crawled: 0 });
+    expect(await row()).toMatchObject({ state: "waiting_crawl" });
 
-    expect(await syncSeoImpact()).toMatchObject({ inspected: 0 });
-    expect(await rowsOf(id)).toMatchObject([{ lastInspectedAt: null }]);
+    lastCrawl.set(pageUrl, "2026-11-24T08:00:00Z");
+    await syncSeoImpact(undefined, new Date(Date.now() + DAY_MS));
+    expect(await row()).toMatchObject({
+      state: "waiting_window",
+      crawledAt: new Date("2026-11-24T08:00:00Z"),
+    });
   });
 
   it("reads only changes it has not recorded yet", async () => {

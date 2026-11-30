@@ -1,6 +1,8 @@
 import { createHash } from "node:crypto";
-import type { Prisma } from "@sokosumi/database";
+import type { AgentJobStatus, Job, Prisma } from "@sokosumi/database";
+import { PrismaRaw } from "@sokosumi/database/client";
 import type {
+  SokoBotCapability,
   SokoBotContextPacket,
   TurnClassification,
 } from "@sokosumi/soko-bot";
@@ -11,20 +13,28 @@ import {
 import { convertCentsToCredits, hideSeoAuditRequest } from "@sokosumi/utils";
 import { DAY_MS } from "@/config/constants";
 import { taskOwnerLabel } from "@/helpers/soko-bot-owner";
-import { buildCreditsPayload } from "@/helpers/subscription";
 import { SETTLED_TASK_STATUSES } from "@/helpers/task-settled-statuses";
+import { sokoBotTurnReader } from "@/helpers/task-visibility";
+import { searchForBot } from "@/lib/agent-catalog/bot";
+import { buildCreditsPayload } from "@/lib/credits/funding";
+import {
+  createNetworkScope,
+  type NetworkScope,
+  networkUsesSharedSchema,
+} from "@/lib/db/network-scope";
 import prisma from "@/lib/db/prisma";
 import { globalCoworkersFor } from "@/lib/evals/eval-guard";
+import { buildSokoBotReaderJobVisibilitySql } from "@/lib/soko-bot/job-visibility";
 import {
   compactBrandBrain,
   getBrandBrain,
   parseBrandBrain,
 } from "@/services/brand-brain.service";
-import { listHireableAgents } from "./agent-search";
 import {
   type ContextPacketReaderInput,
   contextPacketScope,
 } from "./context-packet-scope";
+import { turnHistoryNetworkWhere } from "./detached-network";
 import { buildSourceCoverage } from "./source-coverage";
 
 const LIMITS = {
@@ -107,6 +117,7 @@ interface ProjectStatusJob {
 }
 
 export interface BuildContextPacketInput extends ContextPacketReaderInput {
+  networkScope: NetworkScope;
   source: "CHAT" | "SCHEDULE" | "ADMIN_RETRY" | "EVENT" | "INGEST";
   /** Tells a CMO rhythm or production run (approved strategy) from other turns. */
   clientTurnId?: string;
@@ -114,6 +125,14 @@ export interface BuildContextPacketInput extends ContextPacketReaderInput {
   referencedTaskIds?: readonly string[];
   /** A person typed this turn: it holds every tool, and the route is a guess. */
   personAsked?: boolean;
+  /** Capabilities granted on this turn, used to clarify scheduled-run tools. */
+  grantedCapabilities?: readonly SokoBotCapability[];
+  /** Meeting-prep scheduled turns keep their compact prompt without scheduled-run hints. */
+  meetingPrep?: boolean;
+  /** True when the bot runs on Cuso's CMO profile (no single owner direct chat). */
+  cmo?: boolean;
+  /** State Core holds for this turn, such as an open account question. */
+  extraHints?: readonly string[];
   /** The lasting preference saved from this message before the turn. */
   capturedPreference?: string | null;
   /** The message as the classifier read it: Cuso's organizer picks from it. */
@@ -129,12 +148,95 @@ const UNLIKELY_SIGNAL = 0.2;
 /** Tasks a typed turn carries when it is not about the board. */
 const OFF_TOPIC_TASKS = 8;
 
+export const SCHEDULED_RUN_OWNER_REPORT_HINT =
+  "To report to your owner on a scheduled run, write the report directly in your final reply — it is delivered to your owner's chat automatically. Do not call send_message with your owner's name.";
+
+/**
+ * Clarifies owner reporting on personal non-meeting-prep SCHEDULE turns so the
+ * run delivers its report in the final reply instead of calling `send_message`
+ * addressed to the owner's own name. Shared team bots and Cuso CMO have no
+ * single owner direct chat and skip this hint.
+ */
+export function scheduledRunOwnerReportHint(
+  source: string | null | undefined,
+  options?: { meetingPrep?: boolean; shared?: boolean; cmo?: boolean },
+): string | null {
+  if (
+    source !== "SCHEDULE" ||
+    options?.meetingPrep ||
+    options?.shared ||
+    options?.cmo
+  ) {
+    return null;
+  }
+  return SCHEDULED_RUN_OWNER_REPORT_HINT;
+}
+
+const SCHEDULED_TASK_CAPABILITIES = [
+  "create_task",
+  "assign_task",
+  "update_task",
+  "reply_to_task",
+  "find_coworkers",
+  "list_tasks",
+  "get_task_status",
+  "link_tasks",
+] as const satisfies readonly SokoBotCapability[];
+
+export const SCHEDULED_RUN_BACKGROUND_HINT =
+  "This turn is already a scheduled background run: start_background_run is neither needed nor available here, so never refuse or give up because you cannot start a background run. Carry out the scheduled work directly in this turn using your available tools.";
+
+/**
+ * Clarifies scheduled-run execution on non-meeting-prep SCHEDULE turns where
+ * `start_background_run` is not granted (whether or not `create_task` is
+ * granted), so the run carries out work directly instead of refusing over
+ * unavailable interactive background runs, and names direct Task tools when
+ * `create_task` is granted.
+ */
+export function scheduledRunTaskCapabilityHint(
+  source: string | null | undefined,
+  grantedCapabilities: readonly string[] | undefined,
+  options?: { meetingPrep?: boolean },
+): string | null {
+  if (
+    source !== "SCHEDULE" ||
+    options?.meetingPrep ||
+    !grantedCapabilities?.length ||
+    grantedCapabilities.includes("start_background_run")
+  ) {
+    return null;
+  }
+  const grantedSet = new Set(grantedCapabilities);
+  if (!grantedSet.has("create_task")) {
+    return SCHEDULED_RUN_BACKGROUND_HINT;
+  }
+  const available = SCHEDULED_TASK_CAPABILITIES.filter((capability) =>
+    grantedSet.has(capability),
+  );
+  return `${SCHEDULED_RUN_BACKGROUND_HINT} This scheduled run can create and manage Tasks directly (${available.join(", ")}): create and assign Coworker Tasks directly with create_task (passing followUp for steps that run once the Task finishes) rather than declining for lack of Task or background-run capability.`;
+}
+
 /**
  * What Core noticed about a typed message, in plain words. Each hint adds
  * context; none narrows the turn, which holds every tool whatever Jev said.
  */
 export function triggerHints(input: BuildContextPacketInput): string[] {
-  if (!input.personAsked) return [];
+  if (!input.personAsked) {
+    const scheduleTaskHint = scheduledRunTaskCapabilityHint(
+      input.source,
+      input.grantedCapabilities,
+      { meetingPrep: input.meetingPrep },
+    );
+    const reportHint = scheduledRunOwnerReportHint(input.source, {
+      meetingPrep: input.meetingPrep,
+      shared: Boolean(input.sharedScope) || input.userId === null,
+      cmo: input.cmo === true,
+    });
+    return [
+      ...(scheduleTaskHint ? [scheduleTaskHint] : []),
+      ...(reportHint ? [reportHint] : []),
+    ];
+  }
   const { signals } = input.classification;
   return [
     ...((signals?.refersToEarlier ?? 0) >= LIKELY_SIGNAL
@@ -589,14 +691,47 @@ export class ContextPacketBuilder {
       referenceId,
       // The bot's Project (Cuso's): its Project credits count (ADR 0067).
       projectId: input.sharedScope?.projectId,
-      tx: prisma,
+      scope: createNetworkScope("mainnet"),
     });
     // Only routes that can hire carry the marketplace; the count still goes in.
     const hiring = MARKETPLACE_ROUTES.has(input.classification.route);
-    const agentsPromise = listHireableAgents(hiring ? LIMITS.agents : 0);
+    const agentsPromise = searchForBot(
+      input.networkScope,
+      hiring ? LIMITS.agents : 0,
+    );
 
     const scope = contextPacketScope(input);
     const { askedByKind } = scope;
+    const { networkScope, workspaceId } = input;
+    // A turn reads its own Network's decisions and recent turns.
+    const historyWhere = turnHistoryNetworkWhere(networkScope.network);
+    const pendingDecisionWhere = historyWhere
+      ? { AND: [scope.pendingDecisionWhere(), { turn: historyWhere }] }
+      : scope.pendingDecisionWhere();
+    const recentTurnWhere = historyWhere
+      ? { AND: [scope.recentTurnWhere, historyWhere] }
+      : scope.recentTurnWhere;
+    const sharedLayout = networkUsesSharedSchema();
+    const splitJobs = sharedLayout
+      ? null
+      : {
+          table: networkScope.networkTable("Job"),
+          visibility: buildSokoBotReaderJobVisibilitySql(
+            sokoBotTurnReader(
+              input.userId,
+              input.audience === "TEAMMATE" ? "TEAMMATE" : "OWNER",
+              input.sharedScope,
+            ),
+            networkScope.network,
+          ),
+        };
+    const matchingJobs =
+      splitJobs &&
+      PrismaRaw.sql`
+      FROM ${splitJobs.table} j
+      WHERE j."workspaceId" = ${workspaceId}::uuid
+      ${splitJobs.visibility}
+    `;
     // The bot can list Tasks itself; a message about something else leaves
     // their room to the conversation.
     const taskLimit =
@@ -643,7 +778,7 @@ export class ContextPacketBuilder {
           _count: {
             select: {
               tasks: { where: { archivedAt: null, ...scope.taskWhere } },
-              jobs: { where: scope.jobWhere },
+              ...(sharedLayout ? { jobs: { where: scope.jobWhere } } : {}),
             },
           },
         },
@@ -783,27 +918,61 @@ export class ContextPacketBuilder {
         },
       }),
       agentsPromise,
-      prisma.job.findMany({
-        where: { ...scope.jobWhere, workspaceId: input.workspaceId },
-        orderBy: [{ updatedAt: "desc" }, { id: "desc" }],
-        take: LIMITS.jobs,
-        select: {
-          id: true,
-          name: true,
-          agentId: true,
-          jobType: true,
-          projectId: true,
-          updatedAt: true,
-          transaction: { select: { amount: true } },
-          events: {
-            orderBy: [{ createdAt: "desc" }, { id: "desc" }],
-            take: 1,
-            select: { status: true, inputSchema: true, createdAt: true },
-          },
-        },
-      }),
+      matchingJobs
+        ? networkScope.networkDb.$queryRaw<
+            (Pick<
+              Job,
+              "id" | "name" | "agentId" | "jobType" | "projectId" | "updatedAt"
+            > & {
+              amount: bigint | null;
+              status: AgentJobStatus | null;
+              inputSchema: string | null;
+            })[]
+          >`
+            SELECT matched.*, tx.amount, event.status, event."inputSchema"
+            FROM (
+              SELECT j.id, j.name, j."agentId", j."jobType", j."projectId", j."updatedAt", j."transactionId"
+              ${matchingJobs}
+              ORDER BY j."updatedAt" DESC, j.id DESC
+              LIMIT ${LIMITS.jobs}
+            ) matched
+            LEFT JOIN ${networkScope.networkTable("Transaction")} tx ON tx.id = matched."transactionId"
+            LEFT JOIN LATERAL (
+              SELECT e.status, e."inputSchema"
+              FROM ${networkScope.networkTable("jobEvent")} e
+              WHERE e."jobId" = matched.id
+              ORDER BY e."createdAt" DESC, e.id DESC
+              LIMIT 1
+            ) event ON true
+            ORDER BY matched."updatedAt" DESC, matched.id DESC
+          `.then((rows) =>
+            rows.map(({ amount, status, inputSchema, ...job }) => ({
+              ...job,
+              transaction: amount === null ? null : { amount },
+              events: status === null ? [] : [{ status, inputSchema }],
+            })),
+          )
+        : networkScope.networkDb.job.findMany({
+            where: { ...scope.jobWhere, workspaceId: input.workspaceId },
+            orderBy: [{ updatedAt: "desc" }, { id: "desc" }],
+            take: LIMITS.jobs,
+            select: {
+              id: true,
+              name: true,
+              agentId: true,
+              jobType: true,
+              projectId: true,
+              updatedAt: true,
+              transaction: { select: { amount: true } },
+              events: {
+                orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+                take: 1,
+                select: { status: true, inputSchema: true, createdAt: true },
+              },
+            },
+          }),
       prisma.sokoBotPendingDecision.findMany({
-        where: scope.pendingDecisionWhere(),
+        where: pendingDecisionWhere,
         orderBy: [{ createdAt: "desc" }, { id: "desc" }],
         take: LIMITS.pendingDecisions,
         select: {
@@ -815,7 +984,7 @@ export class ContextPacketBuilder {
         },
       }),
       prisma.sokoBotTurn.findMany({
-        where: scope.recentTurnWhere,
+        where: recentTurnWhere,
         orderBy: [{ createdAt: "desc" }, { id: "desc" }],
         take: LIMITS.recentTurns,
         select: {
@@ -857,13 +1026,17 @@ export class ContextPacketBuilder {
           ],
         },
       }),
-      prisma.job.count({
-        where: { ...scope.jobWhere, workspaceId: input.workspaceId },
-      }),
+      matchingJobs
+        ? networkScope.networkDb.$queryRaw<{ count: bigint }[]>`
+            SELECT count(*) AS count ${matchingJobs}
+          `.then(([row]) => Number(row?.count))
+        : networkScope.networkDb.job.count({
+            where: { ...scope.jobWhere, workspaceId: input.workspaceId },
+          }),
       prisma.sokoBotPendingDecision.count({
-        where: scope.pendingDecisionWhere(),
+        where: pendingDecisionWhere,
       }),
-      prisma.sokoBotTurn.count({ where: scope.recentTurnWhere }),
+      prisma.sokoBotTurn.count({ where: recentTurnWhere }),
       scope.askerUserId
         ? prisma.user.findUnique({
             where: { id: scope.askerUserId },
@@ -876,6 +1049,22 @@ export class ContextPacketBuilder {
       }),
     ]);
 
+    const projectJobCounts =
+      splitJobs && projects.length
+        ? new Map(
+            (
+              await networkScope.networkDb.$queryRaw<
+                { projectId: string; count: bigint }[]
+              >`
+                SELECT j."projectId", count(*) AS count
+                FROM ${splitJobs.table} j
+                WHERE j."projectId" IN (${PrismaRaw.join(projects.map(({ id }) => PrismaRaw.sql`${id}::uuid`))})
+                ${splitJobs.visibility}
+                GROUP BY j."projectId"
+              `
+            ).map(({ projectId, count }) => [projectId, Number(count)]),
+          )
+        : null;
     const namedOnly =
       projectCount > projects.length
         ? await prisma.project.findMany({
@@ -927,7 +1116,10 @@ export class ContextPacketBuilder {
       storedMemory,
       TEXT_LIMITS.memoryBytes,
     );
-    const hints = triggerHints(input);
+    const hints = [
+      ...triggerHints(marketing ? { ...input, cmo: true } : input),
+      ...(input.extraHints ?? []),
+    ];
     const packetWithoutHash: ContextPacketWithoutHash = {
       schemaVersion: 1,
       generatedAt,
@@ -1018,7 +1210,7 @@ export class ContextPacketBuilder {
           status: projectStatus(
             project.id,
             project._count.tasks,
-            project._count.jobs,
+            projectJobCounts?.get(project.id) ?? project._count.jobs ?? 0,
             tasks,
             jobs,
           ),

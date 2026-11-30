@@ -8,6 +8,7 @@ import {
   DEFAULT_SOKO_BOT_VERSION_ID,
   getSokoBotSkill,
   getSokoBotVersion,
+  SOKO_BOT_PRODUCT_VERSIONS,
   SOKO_BOT_VERSIONS,
   versionShowsResultCards,
 } from "../versions/index.js";
@@ -411,5 +412,13 @@ describe("versions", () => {
         "read_memory",
       ]),
     ).toEqual(["create_task"]);
+  });
+
+  it("keeps cmoRouting opt-in and off on every registered live version", () => {
+    expect(
+      [...SOKO_BOT_VERSIONS, ...SOKO_BOT_PRODUCT_VERSIONS].filter(
+        (version) => version.cmoRouting === true,
+      ),
+    ).toEqual([]);
   });
 });

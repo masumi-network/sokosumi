@@ -358,7 +358,6 @@ function ImageViewerChrome({
             src={src}
           />
         ) : (
-          // eslint-disable-next-line @next/next/no-img-element
           <img
             src={src}
             alt={alt}
@@ -515,7 +514,6 @@ export function ImageViewer({
         {[previousImage, nextImage].map((image) =>
           image && !image.isVideo ? (
             // A hidden img still fetches, so stepping shows a cached image.
-            // eslint-disable-next-line @next/next/no-img-element
             <img
               key={image.src}
               src={image.src}

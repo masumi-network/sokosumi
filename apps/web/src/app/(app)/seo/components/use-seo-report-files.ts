@@ -237,7 +237,8 @@ export function useSeoReportFiles(
     const checkType = report.has(`analysis.${kind}`)
       ? report(`analysis.${kind}`)
       : report("timeline.checkRun");
-    const date = format.dateTime(at, "dateTimeWithYear", {
+    // A refetch of the workspace brings the check's time as text; the label needs a Date.
+    const date = format.dateTime(new Date(at), "dateTimeWithYear", {
       timeZone: "UTC",
       timeZoneName: "short",
     });

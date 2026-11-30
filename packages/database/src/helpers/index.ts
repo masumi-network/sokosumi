@@ -10,6 +10,10 @@ export {
   hasAssignedOrganizationSeat,
 } from "./credit-bucket-scope.js";
 export {
+  findCreditBucketByReference,
+  insertCreditGrant,
+} from "./credit-grant-sql.js";
+export {
   deriveEnterpriseContractEndDate,
   MIN_ENTERPRISE_CREDITS_PER_MONTH,
   MIN_ENTERPRISE_PERIOD_COUNT,
@@ -23,6 +27,14 @@ export {
   EnterpriseContractNotFoundError,
 } from "./enterprise-contract-errors.js";
 export type { PaidSubscriptionBlocker } from "./enterprise-contract-exclusivity.js";
+export {
+  createEnterprisePeriodCreditBucket,
+  createEnterpriseTopUpCreditBucket,
+  type EnterpriseCredits,
+  type ExpireEnterpriseCredits,
+  expireCreditBucketsNow,
+  type GrantEnterpriseCredits,
+} from "./enterprise-contract-grants.js";
 export {
   activateEnterpriseContract,
   cancelEnterpriseContract,
@@ -79,7 +91,10 @@ export {
   ensureNextLocalFreeSubscriptionPeriod,
   FREE_SUBSCRIPTION_PLAN,
   FREE_SUBSCRIPTION_PRECREATE_LOOKAHEAD_MS,
+  type GrantLocalFreePeriodCredits,
   getNextMonthlyPeriodEnd,
+  grantLocalFreePeriodCredits,
   isActiveSubscriptionStatus,
+  type LocalFreePeriodCredits,
   transitionToNextLocalFreeSubscriptionPeriod,
 } from "./subscription.js";

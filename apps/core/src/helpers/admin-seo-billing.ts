@@ -1,10 +1,8 @@
 import { PrismaRaw } from "@sokosumi/database/client";
 import { netTable, sharedTable } from "@sokosumi/database/sql-tables";
-import {
-  convertCreditsToCents,
-  SEO_FULL_AUDIT_CREDITS,
-  SEO_FULL_AUDIT_MARKUP_PERCENT,
-} from "@sokosumi/utils";
+import { convertCreditsToCents } from "@sokosumi/utils";
+import { taskEventCountsOnSql } from "@/lib/credits/policy";
+import type { Network } from "@/lib/network";
 
 export const SEO_PRICE_PENDING_COMMENT =
   "The audit finished. Its final price is pending while we verify the cost receipts. No credits have been charged.";
@@ -12,28 +10,37 @@ export const SEO_PRICE_PENDING_COMMENT =
 const CREDITS_PER_USD = 100;
 const MICRO_USD_PER_USD = 1_000_000;
 const CREDIT_UNITS = convertCreditsToCents(1);
+const BILLING_NETWORK: Network = "mainnet";
 
-/** Compute payment status once so pagination, counts, alerts and the billing breakdown agree. */
+/**
+ * Compute payment status once so pagination, counts, alerts and the billing breakdown agree.
+ * Each run settles on the terms stored in its request, which `metered` has already matched
+ * against an approved price: a Light audit's minimum is not a full audit's.
+ */
 export function seoBillingCtes() {
+  // The SQL form of `taskEventCountsOn`: a Preprod receipt of an equal transaction id never counts as Mainnet debit evidence or attempted credits.
+  const eventCountsOnNetwork = taskEventCountsOnSql("e", BILLING_NETWORK);
   return PrismaRaw.sql`
   billing_evidence AS (
     SELECT r.run, r.task_status, r.needs_credits, r.retrying, r.price_pending,
       r.request #> '{price,maxCredits}' AS cap, paid.debit, paid.charges, paid.matched,
       attempt.cents AS attempted, r.request ? 'fullAuditCost' AS settled_receipt,
       coalesce(r.request -> 'fullAuditCost', r.request -> 'pendingFullAuditCost') AS receipt,
+      (r.request #>> '{price,minimumCredits}')::numeric AS minimum_units,
+      (r.request #>> '{price,markupPercent}')::numeric AS markup_percent,
       CASE WHEN jsonb_typeof(r.request #> '{limits,usd}')='number'
         THEN (r.request #>> '{limits,usd}')::numeric END AS data_budget
     FROM progress r
     LEFT JOIN LATERAL (
       SELECT sum(-d.amount::numeric) AS debit, count(*) AS charges,
         bool_and(EXISTS (SELECT 1 FROM ${sharedTable("taskEvent")} e WHERE e."taskId"=r."taskId"
-          AND e."transactionId"=d.id AND e.cents=-d.amount::numeric AND e.status='COMPLETED'
+          AND e."transactionId"=d.id AND ${eventCountsOnNetwork} AND e.cents=-d.amount::numeric AND e.status='COMPLETED'
           AND e."coworkerId"=r.approved_worker AND e."userId" IS NULL AND e."sokoBotId" IS NULL)) AS matched
       FROM ${netTable("mainnet", "Transaction")} d WHERE d.amount < 0 AND EXISTS (
-        SELECT 1 FROM ${sharedTable("taskEvent")} e WHERE e."taskId"=r."taskId" AND e."transactionId"=d.id)
+        SELECT 1 FROM ${sharedTable("taskEvent")} e WHERE e."taskId"=r."taskId" AND e."transactionId"=d.id AND ${eventCountsOnNetwork})
     ) paid ON true
     LEFT JOIN LATERAL (
-      SELECT e.cents FROM ${sharedTable("taskEvent")} e WHERE e."taskId"=r."taskId" AND e."coworkerId"=r.approved_worker
+      SELECT e.cents FROM ${sharedTable("taskEvent")} e WHERE e."taskId"=r."taskId" AND ${eventCountsOnNetwork} AND e."coworkerId"=r.approved_worker
         AND e."userId" IS NULL AND e."sokoBotId" IS NULL AND e.cents > 0
         AND e.status IN ('COMPLETED','OUT_OF_CREDITS')
       ORDER BY e."createdAt" DESC, e.id DESC LIMIT 1
@@ -44,8 +51,9 @@ export function seoBillingCtes() {
       AND jsonb_typeof(receipt)='object'
       AND (CASE WHEN jsonb_typeof(receipt)='object' THEN receipt - ARRAY['version','gatewayMicroUsd','directModelMicroUsd','dataForSeoMicroUsd','otherApiMicroUsd'] END) = '{}'::jsonb
       AND parts.n=4 AND parts.total <= ${Number.MAX_SAFE_INTEGER}::numeric
-      THEN least((cap #>> '{}')::numeric, greatest(${SEO_FULL_AUDIT_CREDITS}::numeric,
-        ceil(parts.total * ${CREDITS_PER_USD * (1 + SEO_FULL_AUDIT_MARKUP_PERCENT / 100)}::numeric / ${MICRO_USD_PER_USD}::numeric))) * ${CREDIT_UNITS}::numeric
+      -- PostgreSQL's least ignores NULL: an uncapped price has no ceiling.
+      THEN least((cap #>> '{}')::numeric, greatest(minimum_units,
+        ceil(parts.total * ${CREDITS_PER_USD}::numeric * (1 + markup_percent / 100) / ${MICRO_USD_PER_USD}::numeric))) * ${CREDIT_UNITS}::numeric
       END AS receipt_units, parts.data_cost
     FROM billing_evidence b LEFT JOIN LATERAL (
       SELECT count(n) FILTER (WHERE n>=0 AND n=trunc(n)) AS n, sum(n) AS total,

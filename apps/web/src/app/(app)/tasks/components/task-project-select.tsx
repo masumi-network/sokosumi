@@ -171,8 +171,13 @@ export function TaskProjectSelect({
           "p-0",
           variant === "field" ? "w-(--radix-popover-trigger-width)" : "w-72",
         )}
+        aria-label={projectLabel}
       >
-        <Command className="**:data-[slot=command-list]:max-h-72" shouldFilter>
+        <Command
+          className="**:data-[slot=command-list]:max-h-72"
+          shouldFilter
+          label={searchPlaceholder}
+        >
           <CommandInput
             autoFocus
             placeholder={searchPlaceholder}

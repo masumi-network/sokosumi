@@ -1,13 +1,16 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const { generateTextMock } = vi.hoisted(() => ({ generateTextMock: vi.fn() }));
+const { generateTextMock, loadStudioBrandMock } = vi.hoisted(() => ({
+  generateTextMock: vi.fn(),
+  loadStudioBrandMock: vi.fn(),
+}));
 
 vi.mock("ai", async () => ({
   ...(await vi.importActual<typeof import("ai")>("ai")),
   generateText: generateTextMock,
 }));
 vi.mock("@/lib/image-studio/studio-brand", () => ({
-  loadStudioBrand: vi.fn().mockResolvedValue({}),
+  loadStudioBrand: loadStudioBrandMock,
   studioBrandPromptBlock: () => "Brand Brain:\nWe roast coffee in Zurich.",
 }));
 vi.mock("@/lib/soko-bot/model-policy", () => ({
@@ -24,6 +27,7 @@ const GOOD = {
 
 beforeEach(() => {
   generateTextMock.mockReset();
+  loadStudioBrandMock.mockReset().mockResolvedValue({});
 });
 
 describe("writeTalkingVideoScripts", () => {
@@ -37,6 +41,9 @@ describe("writeTalkingVideoScripts", () => {
     });
 
     expect(scripts).toEqual([GOOD]);
+    expect(loadStudioBrandMock).toHaveBeenCalledExactlyOnceWith("project-1", {
+      includeWebsiteLook: false,
+    });
     expect(JSON.parse(generateTextMock.mock.calls[0]![0].prompt)).toEqual({
       language: "de",
       topic: "the new espresso roast",

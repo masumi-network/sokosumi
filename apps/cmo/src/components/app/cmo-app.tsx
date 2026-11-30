@@ -18,6 +18,7 @@ import type { CusoMessage } from "../../lib/chat-messages";
 import type { ChatTable, ChatWork } from "../../lib/chat-work";
 import { pageLead } from "../../lib/page-lead";
 import {
+  liveMonthGeneration,
   productionShare,
   productionSteps,
   stoppedNote,
@@ -31,6 +32,7 @@ import { type AdActions, SearchAdControl } from "../ads";
 import { CusoFace } from "../cuso";
 import { HowIGotHere, Working } from "../cuso-trace";
 import { LocalStamp } from "../local-day";
+import { MonthProgressWidget } from "../month-progress-status";
 import { StatusText } from "../status";
 import { type StartTopUp, skipOffer, TopUpButton, topUpOffer } from "../top-up";
 import { BrandMenu } from "./brand-menu";
@@ -54,6 +56,7 @@ import {
   BrandBrainPage,
   ChannelsPage,
   type ConnectChannel,
+  type DisconnectChannel,
   ResultsLead,
   ResultsPage,
   SettingsPage,
@@ -121,6 +124,8 @@ export interface CmoAppActions
   connectChannel: ConnectChannel;
   /** Signs in again to put another account in a connection's place. */
   changeChannel?: (socialConnectionId: string) => ReturnType<ConnectChannel>;
+  /** Disconnects a connected social account from this Cuso's Project. */
+  disconnectChannel?: DisconnectChannel;
   addMailingList: AddMailingList;
   connectMeasurement: (
     provider: CmoOverview["measurement"][number]["provider"],
@@ -447,6 +452,7 @@ export function CmoApp({
   const outOfCredits =
     strategyApproved(overview) && overview.billing.availableCredits <= 0;
   const pause = strategyApproved(overview) ? cmoPause(overview) : null;
+  const liveProgress = liveMonthGeneration(overview);
 
   return (
     <div className="app">
@@ -466,6 +472,13 @@ export function CmoApp({
         <header className="phonebar">
           <BrandMenu overview={overview} view={view} onSelect={go} />
         </header>
+        {liveProgress ? (
+          <MonthProgressWidget
+            progress={liveProgress}
+            view={view}
+            onOpen={go}
+          />
+        ) : null}
         {pause ? (
           <PausedBanner
             pause={pause}
@@ -689,6 +702,7 @@ export function CmoApp({
                   connectError={nav.connectError}
                   adsError={nav.adsError}
                   change={actions.changeChannel}
+                  disconnect={actions.disconnectChannel}
                   openSeo={() => go("seo")}
                   connectMeasurement={(provider) =>
                     actions.connectMeasurement(provider, "channels")

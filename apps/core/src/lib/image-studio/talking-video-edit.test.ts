@@ -5,6 +5,7 @@ import {
   planTalkingVideoEdit,
   readingTimings,
   TIKTOK_SAFE_AREA,
+  talkingVideoCaptionAccent,
   talkingVideoEditArgs,
   talkingVideoSubtitles,
 } from "./talking-video-edit";
@@ -192,6 +193,27 @@ describe("talkingVideoSubtitles", () => {
     const text = talkingVideoSubtitles(plan, "{\\an5}Fresh\nweek");
 
     expect(text).toContain(",Hook,,0,0,0,,an5Fresh week");
+  });
+
+  it("uses a brand-derived caption accent colour when given, and falls back to yellow", () => {
+    const accent = talkingVideoCaptionAccent(["#ffffff", "#123456", "#11f250"]);
+    expect(accent).toBe("&H0050F211");
+    expect(talkingVideoCaptionAccent(["#ff6a00"])).toBe("&H00006AFF");
+    expect(talkingVideoCaptionAccent(["#ffffff", "#000000", "#123456"])).toBe(
+      null,
+    );
+
+    const branded = talkingVideoSubtitles(
+      plan,
+      null,
+      null,
+      VIDEO_LAYOUTS["9:16"],
+      accent,
+    );
+    expect(branded).toContain("{\\c&H0050F211&}We{\\c&H00FFFFFF&} roast");
+    expect(branded).toContain("Style: Number,");
+    expect(branded).toContain(",&H0050F211,&H0050F211,&H00101010,");
+    expect(branded).not.toContain("&H0000E6FF");
   });
 });
 

@@ -1,12 +1,16 @@
 import { isSokoBotSeoCapability } from "@sokosumi/soko-bot";
+import prisma from "@/lib/db/prisma";
 import {
   evalCoworkerRefusal,
-  isEvalWorkspace,
+  evalPaidMediaRefusal,
+  isEvalWorkspaceNow,
   simulatedEvalTool,
 } from "@/lib/evals/eval-guard";
+import { runInEvalWorld } from "@/lib/evals/eval-world-context";
 import { withModelCallTurn } from "@/lib/soko-bot/model-calls";
 import {
   type ExecuteSokoBotToolInput,
+  SokoBotRefusedUnsentError,
   SokoBotRuntimeValidationError,
 } from "../soko-bot-runtime.service";
 import { executeCmoRead } from "./cmo-reads";
@@ -48,16 +52,30 @@ async function executeTool(
     input: await runtime.resolveTaskIds(authorized, raw.input),
   };
 
-  if (await isEvalWorkspace(authorized.turn.workspaceId)) {
+  if (await isEvalWorkspaceNow(prisma, authorized.turn.workspaceId)) {
     const refusal = await evalCoworkerRefusal(
       authorized.turn.workspaceId,
       input.input,
     );
     if (refusal) throw new SokoBotRuntimeValidationError(refusal);
+    const unstubbed = evalPaidMediaRefusal(input.capability);
+    if (unstubbed) throw new SokoBotRefusedUnsentError(unstubbed);
     const simulated = simulatedEvalTool(input.capability, input.input);
     if (simulated) return simulated;
+    // What the tool reaches underneath (Exa, Composio) answers from the
+    // eval world too.
+    return runInEvalWorld(authorized.turn.workspaceId, () =>
+      runTool(runtime, input, authorized),
+    );
   }
+  return runTool(runtime, input, authorized);
+}
 
+async function runTool(
+  runtime: RuntimeOperations,
+  input: ExecuteSokoBotToolInput,
+  authorized: Awaited<ReturnType<RuntimeOperations["authorize"]>>,
+): Promise<unknown> {
   if (isSokoBotSeoCapability(input.capability))
     return runtime.executeSeoTool(input, authorized);
   switch (input.capability) {

@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, expectTypeOf, it, vi } from "vitest";
 
 const { findManyMock } = vi.hoisted(() => ({ findManyMock: vi.fn() }));
 
@@ -21,6 +21,9 @@ describe("taskCreditsCharged", () => {
     expect(charged.get("a")).toBe(150);
     expect(charged.get("b")).toBe(2);
     expect(charged.has("c")).toBe(false);
+    expectTypeOf(taskCreditsCharged).parameters.toEqualTypeOf<
+      [readonly string[]]
+    >();
     expect(findManyMock).toHaveBeenCalledWith(
       expect.objectContaining({
         where: {
@@ -38,5 +41,7 @@ describe("taskCreditsCharged", () => {
 
   it("rounds to cents a person reads", () => {
     expect(roundCredits(421.30999999)).toBe(421.31);
+    expect(roundCredits(1.125)).toBe(1.13);
+    expect(roundCredits(-1.125)).toBe(-1.12);
   });
 });

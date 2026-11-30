@@ -1,0 +1,58 @@
+/* Native form controls and Markdown tasks use the same dimensions as the Radix checkbox.
+ * Two strokes draw the check in the theme’s foreground color. In forced colors the OS draws it. */
+@layer base {
+  input[type="checkbox"] {
+    @apply size-4.5 shrink-0 rounded-[calc(var(--radius)-6px)] border border-input bg-background transition-[background-color] duration-150 ease-out outline-none dark:bg-quinary focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50 checked:border-transparent checked:bg-primary indeterminate:border-transparent indeterminate:bg-primary dark:checked:bg-primary dark:indeterminate:bg-primary;
+
+    vertical-align: middle;
+
+    @media (forced-colors: active) {
+      appearance: auto;
+      background-image: none;
+      &:focus-visible {
+        outline: 2px solid Highlight;
+        outline-offset: 2px;
+      }
+    }
+
+    @media (forced-colors: none) {
+      appearance: none;
+
+      &:checked {
+        --stroke-half-width: 0.0375rem;
+        background-image:
+          linear-gradient(
+            45deg,
+            transparent calc(50% - var(--stroke-half-width)),
+            var(--primary-foreground) calc(50% - var(--stroke-half-width)),
+            var(--primary-foreground) calc(50% + var(--stroke-half-width)),
+            transparent calc(50% + var(--stroke-half-width))
+          ),
+          linear-gradient(
+            135deg,
+            transparent calc(50% - var(--stroke-half-width)),
+            var(--primary-foreground) calc(50% - var(--stroke-half-width)),
+            var(--primary-foreground) calc(50% + var(--stroke-half-width)),
+            transparent calc(50% + var(--stroke-half-width))
+          );
+        background-position:
+          0.1875rem 0.5rem,
+          0.375rem 0.25rem;
+        background-size:
+          0.25rem 0.25rem,
+          0.4375rem 0.4375rem;
+        background-repeat: no-repeat;
+      }
+
+      &:indeterminate {
+        background-image: linear-gradient(
+          var(--primary-foreground),
+          var(--primary-foreground)
+        );
+        background-position: center;
+        background-size: 0.5625rem 0.075rem;
+        background-repeat: no-repeat;
+      }
+    }
+  }
+}

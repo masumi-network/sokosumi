@@ -144,26 +144,29 @@ describe("Soko Bot EU model policy", () => {
     await call("eu");
     expect(execute).toHaveBeenCalledOnce();
   });
-  it.each(["agent", "judge"] as const)(
-    "pins %s requests with no SDK retries",
-    (role) => {
-      expect(
-        sokoBotModelRequest({ role, model: "google/gemini-3.6-flash" }),
-      ).toEqual({
-        model: expect.objectContaining({
-          modelId: "google/gemini-3.6-flash",
-          specificationVersion: "v4",
-        }),
-        maxRetries: 0,
-        providerOptions: {
-          gateway: {
-            inferenceRegion: { scope: "zone", geoRegion: "eu" },
-            only: ["vertex"],
-          },
-        },
-      });
+  it.each([
+    { role: "agent", model: "google/gemini-3.6-flash", only: ["vertex"] },
+    { role: "judge", model: "google/gemini-3.6-flash", only: ["vertex"] },
+    {
+      role: "judge",
+      model: "anthropic/claude-haiku-4.5",
+      only: ["vertex", "bedrock"],
     },
-  );
+  ] as const)("pins $role requests for $model with no SDK retries", (row) => {
+    expect(sokoBotModelRequest({ role: row.role, model: row.model })).toEqual({
+      model: expect.objectContaining({
+        modelId: row.model,
+        specificationVersion: "v4",
+      }),
+      maxRetries: 0,
+      providerOptions: {
+        gateway: {
+          inferenceRegion: { scope: "zone", geoRegion: "eu" },
+          only: row.only,
+        },
+      },
+    });
+  });
   it.each([
     "typesafe-ai/jev",
     "mistral/mistral-small",
@@ -171,6 +174,9 @@ describe("Soko Bot EU model policy", () => {
     "toString",
   ])("rejects unsupported model %s", (model) => {
     expect(() => sokoBotModelRequest({ role: "agent", model })).toThrow(
+      "not approved",
+    );
+    expect(() => sokoBotModelRequest({ role: "judge", model })).toThrow(
       "not approved",
     );
   });

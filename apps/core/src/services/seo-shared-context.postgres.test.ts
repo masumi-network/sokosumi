@@ -17,7 +17,10 @@ import { createSeoWorkspaceRouter } from "@/routes/v1/projects/[id]/seo";
 import type { SeoActor } from "@/schemas/project-seo.schema";
 import type { NativeSeoMetrics } from "@/schemas/project-seo-native-metrics.schema";
 import { legacyReport, siteStrategyReport } from "@/test-fixtures/project-seo";
-import { createTaskScheduleTestApp } from "@/test-fixtures/task-schedule-app";
+import {
+  createTaskScheduleTestApp,
+  jsonRequest,
+} from "@/test-fixtures/task-schedule-app";
 import {
   addProjectSeoPage,
   getProjectSeoWorkspace,
@@ -400,6 +403,92 @@ describe.skipIf(!enabled)(
       await expect(setSeoAuditArchived(actor, id, true)).rejects.toMatchObject({
         status: 404,
       });
+    });
+
+    it("shares a dismissed action across members, restores it on retry, and rejects foreign or private sources", async () => {
+      const { actor, other, workspace } = await audit(
+        "Shared action dismissal",
+      );
+      const page = workspace.pages[0]!;
+      const raw = legacyReport();
+      const payload = parsePublicSeoArtifact({
+        ...raw,
+        request: { url: page.url },
+      });
+      const observation = await prisma.projectSeoObservation.create({
+        data: {
+          auditId: actor.owner.id,
+          source: "seo_coworker",
+          sourceKey: randomUUID(),
+          kind: "audit_full",
+          pageIds: [page.id],
+          artifactHash: "dismissal-fixture",
+          observedAt: new Date(payload.observedAt),
+          payload,
+        },
+      });
+      const [action] = (await getProjectSeoWorkspace(actor)).actions;
+      expect(action?.observationId).toBe(observation.id);
+      const input = {
+        observationId: observation.id,
+        actionId: action!.id,
+        dismissed: true,
+      };
+      async function set(
+        viewer: typeof firstMember | typeof outsider,
+        body = input,
+        auditId = actor.owner.id,
+      ) {
+        const app = createTaskScheduleTestApp(
+          (root) =>
+            root.route("/audits/:id", createSeoWorkspaceRouter("audit")),
+          {
+            actor: "user",
+            userId: viewer.userId,
+            role: "user",
+            organizationId: viewer.organizationId,
+          },
+          viewer,
+        );
+        const response = await app.request(
+          `http://localhost/audits/${auditId}/actions/dismissal`,
+          jsonRequest("PUT", body),
+        );
+        return response.status;
+      }
+      expect(await Promise.all([set(firstMember), set(secondMember)])).toEqual([
+        204, 204,
+      ]);
+      const dismissed = await getProjectSeoWorkspace(other);
+      expect(dismissed.actions).toEqual([{ ...action, dismissed: true }]);
+      expect(dismissed.observations).toHaveLength(1);
+      expect(
+        await prisma.projectSeoObservation.count({
+          where: { auditId: actor.owner.id, kind: "action_dismissal" },
+        }),
+      ).toBe(1);
+      expect(await set(outsider)).toBe(404);
+      const separate = await audit("Separate action dismissal");
+      expect(await set(firstMember, input, separate.actor.owner.id)).toBe(404);
+      expect(await set(firstMember, { ...input, actionId: "missing" })).toBe(
+        404,
+      );
+      const privateSource = await legacyPrivateRows(actor, [page.id]);
+      expect(
+        await set(secondMember, {
+          ...input,
+          observationId: privateSource.observation.id,
+        }),
+      ).toBe(404);
+      expect(
+        await Promise.all([
+          set(secondMember, { ...input, dismissed: false }),
+          set(firstMember, { ...input, dismissed: false }),
+        ]),
+      ).toEqual([204, 204]);
+      expect((await getProjectSeoWorkspace(actor)).actions).toEqual([action]);
+      await setSeoAuditArchived(firstMember, actor.owner.id, true);
+      expect(await set(firstMember)).toBe(404);
     });
 
     it("returns the viewer's own Search Console selection when a colleague synced the same pages", async () => {

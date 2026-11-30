@@ -1489,3 +1489,22 @@ describe("getConnectedSocialIdentity", () => {
     expect(fetchMock.mock.calls[2][1].method).toBe("DELETE");
   });
 });
+
+describe("getComposio", () => {
+  it("never asks npm for the SDK's latest version", async () => {
+    vi.resetModules();
+    getEnvMock.mockReturnValue({ COMPOSIO_API_KEY: "test-composio-key" });
+    const fetchSpy = vi.fn(async (_input: unknown) =>
+      Response.json({ version: "0.0.1" }),
+    );
+    vi.stubGlobal("fetch", fetchSpy);
+    try {
+      const { getComposio } = await import("@/clients/composio.client");
+      expect(getComposio()).not.toBeNull();
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      expect(fetchSpy).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+});

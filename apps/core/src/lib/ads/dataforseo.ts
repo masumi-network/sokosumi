@@ -14,6 +14,7 @@ import {
   parseToolRows,
   requireToolRows,
 } from "@/lib/ads/composio-tools";
+import { evalWorldWorkspace } from "@/lib/evals/eval-world-context";
 import { tryUseLogger } from "@/lib/evlog";
 
 import {
@@ -220,7 +221,9 @@ async function callDataForSeo(
   },
 ): Promise<Record<string, unknown>> {
   const connectedAccountId = getEnv().COMPOSIO_DATAFORSEO_CONNECTED_ACCOUNT_ID;
-  if (!connectedAccountId) {
+  // An eval lane's turn gets the same answer as an environment without the
+  // connection: its keyword tools use their seeded research, never the API.
+  if (!connectedAccountId || evalWorldWorkspace()) {
     throw new ComposioConfigError(
       "COMPOSIO_DATAFORSEO_CONNECTED_ACCOUNT_ID is not configured for Ads market lookups",
     );

@@ -1,5 +1,16 @@
 import { randomUUID } from "node:crypto";
-import { jobInclude, type Prisma } from "@sokosumi/database";
+import {
+  type Job,
+  type Blob as JobBlob,
+  type JobEvent,
+  type JobInput,
+  type JobPurchase,
+  jobInclude,
+  type Link,
+  type Prisma,
+  type Transaction,
+} from "@sokosumi/database";
+import { PrismaRaw } from "@sokosumi/database/client";
 import { mapJobWithStatus } from "@sokosumi/database/helpers";
 import { type ChatResultReference } from "@sokosumi/soko-bot";
 import {
@@ -24,7 +35,14 @@ import { digestJob, plainExcerpt } from "@/helpers/job-digest";
 import { parseSocialPostMedia } from "@/helpers/social-post-media";
 import { sokoBotWorkspaceAccessWhere } from "@/helpers/soko-bot-workspace-access";
 import { mapTaskTags } from "@/helpers/task-tags";
+import { buildHumanParentTaskVisibilityWhere } from "@/helpers/task-visibility";
 import { sokoBotFace } from "@/lib/cuso-face";
+import {
+  createNetworkScope,
+  type NetworkDb,
+  type NetworkScope,
+  networkUsesSharedSchema,
+} from "@/lib/db/network-scope";
 import prisma from "@/lib/db/prisma";
 import type { FileActor } from "@/lib/files/actor";
 import { requireProjectAccess } from "@/lib/image-studio/access";
@@ -204,10 +222,17 @@ export interface ChatResultHydrationScope {
   workspaces: Map<string, ResolvedWorkspace>;
   social: Map<string, SocialHydration>;
   studio: Map<string, StudioHydration>;
+  /** The saved Preprod Job cards' parent Tasks the viewer may see now. */
+  savedParents: Set<string>;
 }
 
 function emptyHydrationScope(): ChatResultHydrationScope {
-  return { workspaces: new Map(), social: new Map(), studio: new Map() };
+  return {
+    workspaces: new Map(),
+    social: new Map(),
+    studio: new Map(),
+    savedParents: new Set(),
+  };
 }
 
 /** Org membership is already proven by the workspace query's `members.some`. */
@@ -220,11 +245,17 @@ function canReadProject(workspace: ResolvedWorkspace, viewerUserId: string) {
  * One read per resource kind for a whole result page.
  *
  * An empty id list is not a query: Prisma renders it as `AND 1=0`.
+ *
+ * `liveScope` is the scope the page's Preprod Job cards read live on (the
+ * request's own Preprod scope, or a turn's): without one they show saved, so
+ * the parent Tasks they recorded are read (shared rows only), once for the
+ * page.
  */
 export async function preloadChatResultHydration(
   snapshots: ChatResultSnapshot[],
   viewerUserId: string,
   client: Prisma.TransactionClient = prisma,
+  liveScope?: NetworkScope,
 ): Promise<ChatResultHydrationScope> {
   if (snapshots.length === 0) return emptyHydrationScope();
 
@@ -489,7 +520,50 @@ export async function preloadChatResultHydration(
     }
   }
 
-  return { workspaces, social, studio };
+  const savedParentIds = liveScope
+    ? []
+    : [
+        ...new Set(
+          snapshots.flatMap((snapshot) =>
+            snapshot.network === "preprod" &&
+            typeof snapshot.parentTaskId === "string" &&
+            workspaces.has(snapshot.workspaceId)
+              ? [snapshot.parentTaskId]
+              : [],
+          ),
+        ),
+      ];
+  return {
+    workspaces,
+    social,
+    studio,
+    savedParents:
+      savedParentIds.length > 0
+        ? new Set(
+            (
+              await client.task.findMany({
+                // Visible to the viewer now, in a Workspace the viewer
+                // can read now (where the Task is, not where it was).
+                where: {
+                  id: { in: savedParentIds },
+                  ...buildHumanParentTaskVisibilityWhere(viewerUserId),
+                  workspace: {
+                    OR: [
+                      { userId: viewerUserId },
+                      {
+                        organization: {
+                          members: { some: { userId: viewerUserId } },
+                        },
+                      },
+                    ],
+                  },
+                },
+                select: { id: true },
+              })
+            ).map((task) => task.id),
+          )
+        : new Set(),
+  };
 }
 
 /** Membership is checked afresh; a stored workspace id is never an access grant. */
@@ -509,8 +583,100 @@ async function readWorkspace(
   };
 }
 
+type JobJsonRow<T> = Omit<T, "createdAt" | "updatedAt"> & {
+  createdAt: string;
+  updatedAt: string;
+};
+
+type JobJsonEvent = JobJsonRow<JobEvent> & {
+  input: JobJsonRow<JobInput> | null;
+  blobs: JobJsonRow<Omit<JobBlob, "size"> & { size: string | null }>[];
+  links: JobJsonRow<Link>[];
+};
+
+type SplitBotJobRow = Job & {
+  agentName: string;
+  agentIcon: string | null;
+  events: JobJsonEvent[];
+  purchase: JobJsonRow<JobPurchase> | null;
+  charge: JobJsonRow<Omit<Transaction, "amount"> & { amount: string }> | null;
+};
+
+/** PostgreSQL embeds Prisma's timestamp-without-time-zone fields as UTC text. */
+function jobJsonDates<T extends { createdAt: string; updatedAt: string }>(
+  row: T,
+) {
+  const { createdAt, updatedAt, ...fields } = row;
+  return {
+    ...fields,
+    createdAt: new Date(`${createdAt}Z`),
+    updatedAt: new Date(`${updatedAt}Z`),
+  };
+}
+
+/** Split detail reads only the relations used by the Job card and status tool. */
+export async function readSplitBotJob(
+  scope: NetworkScope,
+  db: NetworkDb | Prisma.TransactionClient,
+  jobId: string,
+  workspaceId: string,
+  visibility: PrismaRaw.Sql = PrismaRaw.empty,
+) {
+  const [row] = await db.$queryRaw<SplitBotJobRow[]>`
+    SELECT j.*, a.name AS "agentName", a.icon AS "agentIcon", to_jsonb(p) AS purchase,
+           CASE WHEN tx.id IS NOT NULL
+                THEN to_jsonb(tx) || jsonb_build_object('amount', tx.amount::text)
+           END AS charge,
+           COALESCE((
+             SELECT jsonb_agg(
+               to_jsonb(e) || jsonb_build_object(
+                 'input', to_jsonb(i),
+                 'blobs', ARRAY(
+                   SELECT to_jsonb(b) || jsonb_build_object('size', b.size::text)
+                   FROM ${scope.networkTable("blob")} b WHERE b."eventId" = e.id
+                 ),
+                 'links', ARRAY(
+                   SELECT to_jsonb(l)
+                   FROM ${scope.networkTable("link")} l WHERE l."eventId" = e.id
+                 )
+               ) ORDER BY e."createdAt" DESC
+             )
+             FROM ${scope.networkTable("jobEvent")} e
+             LEFT JOIN ${scope.networkTable("jobInput")} i ON i."eventId" = e.id
+             WHERE e."jobId" = j.id
+           ), '[]'::jsonb) AS events
+    FROM ${scope.networkTable("Job")} j
+    JOIN ${scope.networkTable("Agent")} a ON a.id = j."agentId"
+    LEFT JOIN ${scope.networkTable("jobPurchase")} p ON p."jobId" = j.id
+    LEFT JOIN ${scope.networkTable("Transaction")} tx ON tx.id = j."transactionId"
+    WHERE j.id = ${jobId} AND j."workspaceId" = ${workspaceId}::uuid
+    ${visibility}
+  `;
+  if (!row) return null;
+  const { agentName, agentIcon, purchase, charge, events, ...job } = row;
+  return {
+    ...job,
+    agent: { name: agentName, icon: agentIcon },
+    purchase: purchase && jobJsonDates(purchase),
+    transaction: charge && {
+      ...jobJsonDates(charge),
+      amount: BigInt(charge.amount),
+    },
+    events: events.map(({ input, blobs, links, ...event }) => ({
+      ...jobJsonDates(event),
+      input: input && jobJsonDates(input),
+      blobs: blobs.map((blob) => ({
+        ...jobJsonDates(blob),
+        size: blob.size === null ? null : BigInt(blob.size),
+      })),
+      links: links.map(jobJsonDates),
+    })),
+  };
+}
+
 export async function resolveChatResultReference(
   input: {
+    networkScope: NetworkScope;
     reference: ChatResultReference;
     actor: ChatResultActor;
     previewId?: string;
@@ -548,6 +714,8 @@ export async function resolveChatResultReference(
     return driveFileOutputs(organizationId, resources, media);
   }
   let data: ChatResultAvailable;
+  /** A Job card's parent Task when captured, for its saved snapshot. */
+  let jobParentTaskId: string | null = null;
   switch (ref.kind) {
     case "cmo_report": {
       // Any member of the Workspace reads Cuso's shared room.
@@ -573,12 +741,23 @@ export async function resolveChatResultReference(
       break;
     }
     case "project_selection": {
-      const projects = await client.project.findMany({
-        where: { workspaceId: actor.workspaceId, id: { in: ref.projectIds } },
-        select: { id: true, name: true, identifier: true, logo: true },
-        orderBy: { name: "asc" },
-        take: 12,
-      });
+      const validProjectIds = ref.projectIds.filter((projectId) =>
+        /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
+          projectId,
+        ),
+      );
+      const projects =
+        validProjectIds.length === 0
+          ? []
+          : await client.project.findMany({
+              where: {
+                workspaceId: actor.workspaceId,
+                id: { in: validProjectIds },
+              },
+              select: { id: true, name: true, identifier: true, logo: true },
+              orderBy: { name: "asc" },
+              take: 12,
+            });
       data = chatResultAvailableSchema.parse({
         ...base,
         title: "Choose a project",
@@ -908,12 +1087,24 @@ export async function resolveChatResultReference(
       break;
     }
     case "job": {
-      await requireJobRead(workspace, ref.id, client, actor.userId);
-      const row = await client.job.findFirst({
-        where: { id: ref.id, workspaceId: actor.workspaceId },
-        include: jobInclude,
-      });
+      const { networkScope } = input;
+      const legacyTx = client === prisma ? undefined : client;
+      await requireJobRead(
+        workspace,
+        ref.id,
+        networkScope,
+        actor.userId,
+        legacyTx,
+      );
+      const db = legacyTx ?? networkScope.networkDb;
+      const row = networkUsesSharedSchema()
+        ? await db.job.findFirst({
+            where: { id: ref.id, workspaceId: actor.workspaceId },
+            include: jobInclude,
+          })
+        : await readSplitBotJob(networkScope, db, ref.id, actor.workspaceId);
       if (!row) throw notFound("Result unavailable");
+      jobParentTaskId = row.taskId ?? null;
       const job = mapJobWithStatus(row);
       const digest = digestJob(job);
       const href = `/agents/${encodeURIComponent(job.agentId)}/jobs/${encodeURIComponent(job.id)}`;
@@ -981,7 +1172,16 @@ export async function resolveChatResultReference(
       break;
     }
   }
-  const snapshot = { workspaceId: actor.workspaceId, reference: ref, data };
+  const snapshot = {
+    workspaceId: actor.workspaceId,
+    // Only a Job card lives on a Network; every other kind is a shared row.
+    // Its parent Task decides who may see it saved later.
+    ...(ref.kind === "job" && input.networkScope.network === "preprod"
+      ? { network: "preprod" as const, parentTaskId: jobParentTaskId }
+      : {}),
+    reference: ref,
+    data,
+  };
   // The existing tool ledger stores at most 16 KB. Keep the card intact rather
   // than letting its JSON become the generic truncated-text result wrapper.
   for (const field of ["summary", "question"] as const) {
@@ -1006,18 +1206,55 @@ export async function resolveChatResultReference(
   return snapshot;
 }
 
+/**
+ * A snapshot reads only the Network that recorded it; untagged is Mainnet.
+ * `turnScope` reads every card of a turn on that turn's Network. Otherwise a
+ * Preprod Job card reads live only on `preprodScope`, the request's own
+ * Preprod scope (`requestPreprodScope`). Any other request reads no Preprod
+ * table for a card (owner, 2026-11-29: "only the saved snapshot"): it gets the
+ * saved snapshot, for a member of the card's Workspace (checked afresh) while
+ * the parent Task the card recorded exists and the viewer may see it (no
+ * parent at capture passes). A Job moved to another Workspace after capture
+ * keeps showing saved to that Workspace's members.
+ */
 export async function hydrateChatResultSnapshots(
   snapshots: ChatResultSnapshot[],
   viewerUserId: string,
   scope?: ChatResultHydrationScope,
+  turnScope?: NetworkScope,
+  preprodScope?: NetworkScope,
 ): Promise<ChatResultPreview[]> {
+  // Built when a card needs it: a page of Preprod cards needs none.
+  let mainnet: NetworkScope | undefined;
+  const mainnetScope = () => (mainnet ??= createNetworkScope("mainnet"));
   const resolved =
-    scope ?? (await preloadChatResultHydration(snapshots, viewerUserId));
+    scope ??
+    (await preloadChatResultHydration(
+      snapshots,
+      viewerUserId,
+      prisma,
+      turnScope ?? preprodScope,
+    ));
   return Promise.all(
     snapshots.map(async (snapshot): Promise<ChatResultPreview> => {
+      if (!turnScope && snapshot.network === "preprod" && !preprodScope)
+        // The documented card: a removed record is `ChatResultUnavailable`.
+        return snapshot.data.state === "available" &&
+          resolved.workspaces.has(snapshot.workspaceId) &&
+          (snapshot.parentTaskId === null ||
+            (snapshot.parentTaskId !== undefined &&
+              resolved.savedParents.has(snapshot.parentTaskId)))
+          ? snapshot.data
+          : { id: snapshot.data.id, state: "unavailable" };
+      const cardScope =
+        turnScope ??
+        (snapshot.network === "preprod" && preprodScope
+          ? preprodScope
+          : mainnetScope());
       if (snapshot.data.state === "unavailable") {
         try {
           const current = await resolveChatResultReference({
+            networkScope: cardScope,
             reference: snapshot.reference,
             actor: { userId: viewerUserId, workspaceId: snapshot.workspaceId },
             previewId: snapshot.data.id,
@@ -1035,6 +1272,7 @@ export async function hydrateChatResultSnapshots(
       }
       try {
         const current = await resolveChatResultReference({
+          networkScope: cardScope,
           reference: snapshot.reference,
           actor: { userId: viewerUserId, workspaceId: snapshot.workspaceId },
           previewId: snapshot.data.id,

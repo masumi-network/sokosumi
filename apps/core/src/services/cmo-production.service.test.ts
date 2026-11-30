@@ -143,6 +143,9 @@ vi.mock("@/services/cmo-strategy.service", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/services/cmo-strategy.service")>()),
   resumeCmoMonthFinishes: vi.fn(async () => undefined),
 }));
+vi.mock("@/services/cmo-apply-changes.service", () => ({
+  recoverStaleCmoApplies: vi.fn(async () => 0),
+}));
 vi.mock("@/services/cmo-brand-media.service", async (importOriginal) => ({
   ...(await importOriginal<
     typeof import("@/services/cmo-brand-media.service")
@@ -165,10 +168,13 @@ import {
   type CmoPiece,
   cmoHiredAt,
   cmoMixLedger,
+  cmoPieceLine,
   cmoPieceReady,
   cmoPraiseOnly,
   cmoProductionMessage,
+  cmoProductionPieces,
   cmoProductionSteps,
+  cmoProofPoints,
   cmoReadyPieceIds,
   cmoSyncOrder,
   kickCmoProduction,
@@ -748,6 +754,43 @@ describe("advanceCmoProduction", () => {
     turnCount.mockResolvedValue(0);
   });
 
+  it("does not promote a customer complaint in the production brief after a negative cmoPraiseOnly verdict", async () => {
+    const point = "The handoff was delayed by three full weeks.";
+    const verdict = await cmoPraiseOnly(
+      [point],
+      async () =>
+        ({
+          answers: new Map([["p0", { type: "boolean", probability: 0 }]]),
+          costUsd: 0,
+        }) as never,
+    );
+    expect(verdict.points).toEqual([]);
+    const setup = cuso([post({ id: "post-a" })]);
+    botFindUnique.mockResolvedValue({ versionId: "cmo-v23" });
+    getBrandBrain.mockResolvedValueOnce({
+      body: {
+        summary: "Independent studio",
+        voice: { tone: "Plain", do: [], dont: [], examples: [] },
+        audience: [],
+        products: [],
+        competitors: [],
+        channels: [],
+        questions: [],
+        profile: {
+          customers: {
+            answer: "Delivery history",
+            findings: [{ point, evidence: "fact", confidence: "high" }],
+            openQuestions: [],
+          },
+        },
+      },
+    });
+    await advanceCmoProduction(setup, NOW);
+    const message = startTurn.mock.calls[0]?.[0].message;
+    expect(message).toBeTypeOf("string");
+    expect(message).not.toContain(point);
+  });
+
   it("waits until the plan is approved and paid for", async () => {
     isCmoSubscribed.mockResolvedValue(false);
     const result = await advanceCmoProduction(cuso([post({})]), NOW);
@@ -779,6 +822,63 @@ describe("advanceCmoProduction", () => {
       background: { parentTurnId: "turn-0", destinationRoomId: "room-1" },
       presetRoute: { sandbox: false },
     });
+  });
+
+  it("passes the initial cmo.production.snapshot event into startTurn before runtime dispatch and propagates snapshot persistence failure", async () => {
+    startTurn.mockResolvedValueOnce({
+      turnId: "run-snap",
+      sessionId: "sess-snap",
+      status: "QUEUED",
+    });
+    const pA = { ...post({ id: "post-a" }), entryId: "entry-a", revision: 2 };
+    const pB = { ...post({ id: "post-b" }), entryId: "entry-b", revision: 5 };
+    await advanceCmoProduction(cuso([pA, pB]), NOW);
+    expect(startTurn).toHaveBeenCalledWith(
+      expect.objectContaining({
+        initialRuntimeEvents: [
+          {
+            type: "cmo.production.snapshot",
+            data: {
+              versionId: "strategy-1",
+              approvedAtMs: APPROVED,
+              postRevisions: {
+                "post-a": 2,
+                "entry-a": 2,
+                "post-b": 5,
+                "entry-b": 5,
+              },
+            },
+          },
+        ],
+      }),
+    );
+
+    // If startTurn fails (e.g. DB error persisting initialRuntimeEvents),
+    // advanceCmoProduction MUST reject instead of returning "running".
+    startTurn.mockRejectedValueOnce(
+      new Error("simulated runtime event persistence failure"),
+    );
+    await expect(advanceCmoProduction(cuso([pA]), NOW)).rejects.toThrow(
+      /simulated runtime event persistence failure/,
+    );
+  });
+
+  it("evaluates production eligibility against the project's local day instead of UTC", () => {
+    // 2026-11-30T02:00:00Z is 18:00 on 2026-11-29 in America/Los_Angeles,
+    // while UTC is already 2026-11-30. A 20:00 local draft on 2026-11-29 must
+    // stay eligible in America/Los_Angeles.
+    const laEvening = new Date("2026-11-30T02:00:00Z");
+    const eveningPost = post({
+      id: "la-evening",
+      date: "2026-11-29",
+      time: "20:00",
+    });
+    expect(cmoProductionPieces([eveningPost], laEvening, [], "UTC")).toEqual(
+      [],
+    );
+    expect(
+      cmoProductionPieces([eveningPost], laEvening, [], "America/Los_Angeles"),
+    ).toHaveLength(1);
   });
 
   it("is not finished while an article has no file, and is once it has one", async () => {
@@ -905,6 +1005,7 @@ describe("advanceCmoProduction", () => {
     );
     const [input] = advanceCmoMonthReview.mock.calls[0] ?? [];
     expect(input).toMatchObject({
+      projectId: "project-1",
       version: { id: "strategy-1" },
       voice: null,
       runIdPrefix: `${RUN}:`,
@@ -949,6 +1050,72 @@ describe("advanceCmoProduction", () => {
       rewriting: true,
     });
     expect(advanceCmoMonthReview).not.toHaveBeenCalled();
+  });
+
+  it("parses chunked review readyAtStart before chunk suffix and gates queued rewriting on an existing rewrite run", async () => {
+    pgClock.now = NOW;
+    const owner = cuso(
+      [
+        post({ id: "e1", draft: "Done." }),
+        post({ id: "e2", draft: "Also done." }),
+        post({ id: "e3" }),
+      ],
+      [
+        {
+          clientTurnId: `${RUN}:review:2:1`,
+          status: "COMPLETED",
+          createdAt: hoursAgo(1),
+          completedAt: hoursAgo(0.5),
+        },
+      ],
+    );
+    approvedStrategy.mockResolvedValue({
+      ...(await approvedStrategy()),
+      monthReview: {
+        round: 1,
+        checkedAt: hoursAgo(2).toISOString(),
+        pieces: { e1: "Recipes", e2: "Recipes" },
+        rewriteRunId: `${RUN}:review:2:1`,
+        rewriteQueue: [["e3"]],
+      },
+    });
+    // ready === 2 <= readyAtStart(:review:2:1 -> 2, NOT chunk index 1), so stall detection sees no progress and waits.
+    const stalledRead = await readCmoProduction(owner, {
+      connected: new Set(),
+      subscribed: true,
+      now: NOW,
+    });
+    expect(stalledRead.status.ready).toBe(2);
+    expect(stalledRead.status.state).toBe("stuck");
+    expect(stalledRead.status.retryAt).not.toBeNull();
+    expect(stalledRead.status.pillars?.rewriting).toBe(true);
+
+    // Conversely, :review:1:5 has readyAtStart === 1 (NOT chunk index 5), so ready === 2 > 1 counts as progress.
+    turnFindMany.mockResolvedValue([
+      {
+        clientTurnId: `${RUN}:review:1:5`,
+        status: "COMPLETED",
+        createdAt: hoursAgo(0.4),
+        completedAt: hoursAgo(0.2),
+      },
+    ]);
+    const progressedRead = await readCmoProduction(owner, {
+      connected: new Set(),
+      subscribed: true,
+      now: NOW,
+    });
+    expect(progressedRead.status.ready).toBe(2);
+    expect(progressedRead.status.state).toBe("starting");
+    expect(progressedRead.status.retryAt).toBeNull();
+
+    // If rewriteRunId points to a turn that was never created, rewriting does not stay stuck true.
+    turnFindMany.mockResolvedValue([]);
+    const orphaned = await readCmoProduction(owner, {
+      connected: new Set(),
+      subscribed: true,
+      now: NOW,
+    });
+    expect(orphaned.status.pillars?.rewriting).toBe(false);
   });
 
   it("makes what the daily watch adds after the month is made", async () => {
@@ -1495,17 +1662,162 @@ describe("cmoPraiseOnly", () => {
     expect(evaluate).toHaveBeenCalledTimes(1);
   });
 
-  it("leaves out an unread review when Jev does not answer", async () => {
-    const evaluate = vi.fn(async () => {
+  it("fails closed when Jev throws or omits a verdict, and retries once Jev answers", async () => {
+    const fact = "Acme Studio lists an independent mint audit at 150 ADA.";
+    const germanComplaint =
+      "Ein Nutzer klagt auf Trustpilot über 2 Sterne und langsamen Support.";
+    const failing = vi.fn(async () => {
       throw new Error("timeout");
     });
-    const other = "A G2 reviewer gave NMKR Studio 3 stars for support.";
-    const kept = await cmoPraiseOnly(
-      ["NMKR Studio lists a project audit at 150 ADA.", other],
-      evaluate as never,
+    expect(
+      (await cmoPraiseOnly([fact, germanComplaint], failing as never)).points,
+    ).toEqual([]);
+
+    const omitted = vi.fn(async () => ({
+      answers: new Map(),
+      costUsd: 0.000_1,
+    }));
+    expect(
+      (await cmoPraiseOnly([fact, germanComplaint], omitted as never)).points,
+    ).toEqual([]);
+
+    // Neither failed nor omitted calls are cached: a healthy Jev call answers next.
+    const healthy = vi.fn(
+      async ({ state }: { state: { points: { point: string }[] } }) => ({
+        answers: new Map(
+          state.points.map(({ point }, index) => [
+            `p${index}`,
+            { type: "boolean", probability: point === fact ? 0.92 : 0.08 },
+          ]),
+        ),
+        costUsd: 0.000_1,
+      }),
     );
-    expect(kept.points).toEqual([
-      "NMKR Studio lists a project audit at 150 ADA.",
+    expect(
+      (await cmoPraiseOnly([fact, germanComplaint], healthy as never)).points,
+    ).toEqual([fact]);
+  });
+});
+
+describe("cmoPieceLine", () => {
+  it("passes stage and why to the writer alongside title and claim", () => {
+    const line = cmoPieceLine(
+      piece({
+        id: "x-stage-1",
+        channel: "linkedin",
+        format: "text",
+        title: "Fee comparison",
+        stage: "desire",
+        why: "Buyers compare per-mint fees before committing to a launch tool.",
+        claim: "Studio charges 3% per mint with no monthly subscription.",
+      }),
+      false,
+    );
+    expect(line).toContain("stage: desire");
+    expect(line).toContain(
+      "why: Buyers compare per-mint fees before committing to a launch tool.",
+    );
+    expect(line).toContain(
+      "claim: Studio charges 3% per mint with no monthly subscription.",
+    );
+  });
+
+  it("shows hydrated parent script and visual on a short-video videoOf child", () => {
+    const line = cmoPieceLine(
+      piece({
+        id: "s1@tiktok",
+        channel: "tiktok",
+        format: "video",
+        title: "Walkthrough",
+        videoOf: "s1",
+        script: "Three screens from upload to minted token.",
+        visual: "Phone screen recording of Studio upload flow.",
+      }),
+      false,
+    );
+    expect(line).toContain(
+      'about what the video says: "Three screens from upload to minted token."; shows: Phone screen recording of Studio upload flow.; its visual stays on s1)',
+    );
+  });
+});
+
+describe("cmoProofPoints", () => {
+  it("keeps proof and customer facts while quarantining reputation and pain/objection quotes", () => {
+    const points = cmoProofPoints({
+      profile: {
+        proof: {
+          answer: "Customer milestones.",
+          findings: [
+            {
+              point: "Book.io sold over 130,000 NFT books with NMKR.",
+              evidence: "fact",
+              confidence: "high",
+            },
+            {
+              point:
+                "Buyers worry the 3% mint fee adds up on high-volume drops.",
+              evidence: "claim",
+              confidence: "high",
+            },
+            {
+              point: "Probably converts 20% of visitors.",
+              evidence: "inference",
+              confidence: "low",
+            },
+          ],
+          openQuestions: [],
+        },
+        customers: {
+          answer: "Who uses it.",
+          findings: [
+            {
+              point: "TURF saved weeks of custom minting code using the API.",
+              evidence: "claim",
+              confidence: "high",
+            },
+            {
+              point: "Setup docs felt confusing on first launch.",
+              evidence: "claim",
+              confidence: "high",
+            },
+          ],
+          openQuestions: [],
+        },
+        reputation: {
+          answer: "Third-party reviews.",
+          findings: [
+            {
+              point:
+                "A Trustpilot review gave 1 star and called support unresponsive.",
+              evidence: "claim",
+              confidence: "high",
+            },
+          ],
+          openQuestions: [],
+        },
+      },
+      voiceOfCustomer: [
+        {
+          quote: "Buyers worry the 3% mint fee adds up on high-volume drops.",
+          kind: "objection",
+          source: "G2",
+        },
+        {
+          quote: "Setup docs felt confusing on first launch.",
+          kind: "pain",
+          source: "Reddit",
+        },
+        {
+          quote: "TURF saved weeks of custom minting code using the API.",
+          kind: "outcome",
+          source: "Case study",
+        },
+      ],
+    } as never);
+
+    expect(points).toEqual([
+      "Book.io sold over 130,000 NFT books with NMKR.",
+      "TURF saved weeks of custom minting code using the API.",
     ]);
   });
 });

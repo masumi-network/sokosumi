@@ -21,6 +21,7 @@ import {
 } from "@sokosumi/utils";
 import { waitUntil } from "@vercel/functions";
 import { jsonInput } from "@/helpers/prisma-json";
+import { toLocalDateKey } from "@/helpers/task-schedule";
 import { databaseNow } from "@/lib/db/database-now";
 import prisma from "@/lib/db/prisma";
 import {
@@ -30,7 +31,6 @@ import {
   runAsBackgroundWork,
 } from "@/lib/evlog";
 import { failOpen } from "@/lib/fail-open";
-import { DETACHED_SOKO_BOT_NETWORK } from "@/lib/network";
 import { messageSafeErrorFields } from "@/lib/safe-error-fields";
 import { getSeoAnalysisExecution } from "@/lib/seo/analysis-executor-config";
 import { evaluateWithJev } from "@/lib/soko-bot/jev";
@@ -74,6 +74,7 @@ import {
   cmoPillarShares,
   parseCmoMonthReview,
 } from "@/services/cmo-month-review.service";
+import { cmoQuietDayShortfall } from "@/services/cmo-month-slots";
 import { cmoMonthByCore } from "@/services/cmo-plan-review.service";
 import { scheduleCmoSitePages } from "@/services/cmo-site-pages.service";
 import {
@@ -84,10 +85,13 @@ import {
   listMarketingStrategyPosts,
   type MarketingStrategyPost,
   parseMarketingPlan,
+  planTimeZone,
+  UNPUBLISHED_POST_STATUSES,
   withMarketingFiles,
   withSocialPostCalendar,
 } from "@/services/marketing-strategy.service";
 import { referenceLibraryAvailable } from "@/services/reference-library.service";
+import { recordSokoBotCheckUsage } from "@/services/soko-bot-billing.service";
 
 /**
  * After the owner approves the strategy and pays, Cuso makes the whole month
@@ -234,8 +238,9 @@ export function cmoProductionPieces(
   posts: MarketingStrategyPost[],
   now: Date,
   calendar: CmoCalendarEntry[] = [],
+  timeZone = "UTC",
 ): CmoPiece[] {
-  const today = now.toISOString().slice(0, 10);
+  const today = toLocalDateKey(now, timeZone);
   const filePieces = calendar.filter(isMarketingFilePiece).map((entry) => ({
     ...entry,
     media: entryMedia(entry),
@@ -335,6 +340,18 @@ export function cmoMixLedger(
     .join(", ");
 }
 
+function videoOfNote(piece: CmoPiece): string {
+  const talking = cmoPieceIsTalking(piece);
+  const about = talking
+    ? `says: "${piece.script ?? piece.title}"`
+    : piece.script && piece.visual
+      ? `says: "${piece.script}"; shows: ${piece.visual}`
+      : piece.script
+        ? `says: "${piece.script}"`
+        : `shows: ${piece.visual ?? piece.title}`;
+  return `(the ${talking ? "talking video" : "short video"} of ${piece.videoOf} on ${piece.channel}: the same file, so write only this post's own caption, in ${piece.channel}'s own format, about what the video ${about}; ${talking ? "its script" : "its visual"} stays on ${piece.videoOf})`;
+}
+
 /** One piece as a production brief lists it: what to make and what is missing. */
 export function cmoPieceLine(piece: CmoPiece, failed: boolean): string {
   const slides = cmoPieceSlides(piece);
@@ -343,6 +360,7 @@ export function cmoPieceLine(piece: CmoPiece, failed: boolean): string {
     `${piece.date}${piece.time ? ` ${piece.time}` : ""}`,
     `${piece.channel}/${piece.format}`,
     piece.approach ?? "no approach",
+    piece.stage ? `stage: ${piece.stage}` : "",
     piece.pillar ?? "",
     piece.campaignId ? `campaign ${piece.campaignId}` : "",
     `"${piece.title}"`,
@@ -350,13 +368,14 @@ export function cmoPieceLine(piece: CmoPiece, failed: boolean): string {
     piece.brief
       ? `brief: ${piece.brief}`
       : "(no brief: write it from its title, approach and pillar)",
+    piece.why ? `why: ${piece.why}` : "",
     piece.story ? `story: ${piece.story}` : "",
     piece.claim ? `claim: ${piece.claim}` : "",
     slides > 0
       ? `carousel of ${slides} slides: one visual and a line per slide in slides, Core makes each slide`
       : "",
     piece.videoOf
-      ? `(the ${cmoPieceIsTalking(piece) ? "talking video" : "short video"} of ${piece.videoOf} on ${piece.channel}: the same file, so write only this post's own caption, in ${piece.channel}'s own format, about what the video ${cmoPieceIsTalking(piece) ? `says: "${piece.script ?? piece.title}"` : `shows: ${piece.visual ?? piece.title}`}; ${cmoPieceIsTalking(piece) ? "its script" : "its visual"} stays on ${piece.videoOf})`
+      ? videoOfNote(piece)
       : cmoPieceIsTalking(piece)
         ? piece.script
           ? failed
@@ -397,20 +416,46 @@ export function cmoWriterPieces(pending: readonly CmoPiece[]): CmoPiece[] {
 
 /** Proof points a brief may hold: enough for a month, short enough for a brief. */
 const MAX_PROOF_POINTS = 12;
-/** Brand Brain sections whose findings name customers, results and reviews. */
-const PROOF_SECTIONS = ["proof", "customers", "reputation"] as const;
+/**
+ * Brand Brain sections whose findings name customers and results.
+ * `reputation` is intentionally excluded: it holds negative reviews and
+ * complaints for Cuso's understanding, never for promotional proof.
+ */
+const PROOF_SECTIONS = ["proof", "customers"] as const;
+
+function normalizeProofText(value: string): string {
+  return value.toLowerCase().replace(/\s+/g, " ").trim();
+}
 
 /**
- * The Brand Brain's named customers, results and reviews, word for word.
- * Cuso's context keeps each section's summary only, so a month planned 11
- * customer-proof pieces and named no customer.
+ * The Brand Brain's named customers and results, word for word.
+ * Quarantines `profile.reputation.findings` and pain/objection VOC quotes so
+ * complaints and objections never leak into promotional proof.
  */
 export function cmoProofPoints(brain: BrandBrain | null): string[] {
+  const negativeVoc = (brain?.voiceOfCustomer ?? [])
+    .filter((item) => item.kind === "pain" || item.kind === "objection")
+    .map((item) => normalizeProofText(item.quote))
+    .filter(Boolean);
+  const matchesNegativeVoc = (point: string): boolean => {
+    if (negativeVoc.length === 0) return false;
+    const normalized = normalizeProofText(point);
+    return negativeVoc.some(
+      (quote) =>
+        normalized === quote ||
+        (quote.length >= 12 && normalized.includes(quote)) ||
+        (normalized.length >= 12 && quote.includes(normalized)),
+    );
+  };
   const points = PROOF_SECTIONS.flatMap(
     (key) =>
       brain?.profile?.[key]?.findings
         .filter((finding) => finding.evidence !== "inference")
-        .map((finding) => finding.point) ?? [],
+        .map((finding) => finding.point?.trim())
+        .filter(
+          (point): point is string =>
+            Boolean(point) && !matchesNegativeVoc(point),
+        ) ?? [],
   );
   return [...new Set(points)].slice(0, MAX_PROOF_POINTS);
 }
@@ -422,11 +467,8 @@ const PRAISE_PASS = 0.5;
 
 /**
  * The proof points a cmo-v8 piece may stand on: clearly positive praise and
- * plain facts. NMKR's month opened two posts on "One G2 review, rated
- * 4.0/5" whose reviewer found the fees "somewhat high": the reputation
- * section holds complaints for Cuso's understanding, never a post's angle.
- * When Jev does not answer, a point that names a review or rating is left
- * out and the rest kept.
+ * plain facts. Fails closed when Jev does not answer or omits a verdict so
+ * unverified complaints (in any language) never leak into promotional copy.
  */
 export async function cmoPraiseOnly(
   points: readonly string[],
@@ -456,15 +498,11 @@ export async function cmoPraiseOnly(
           praiseVerdicts.set(point, read.probability >= PRAISE_PASS);
       });
     } catch {
-      // Unread points stay out only when they name a review or rating.
+      // Fail closed: leave unread points out until sentiment can be confirmed.
     }
   }
   return {
-    points: points.filter(
-      (point) =>
-        praiseVerdicts.get(point) ??
-        !/\b(review|reviewer|rating|rated|stars?)\b/i.test(point),
-    ),
+    points: points.filter((point) => praiseVerdicts.get(point) === true),
     costUsd,
   };
 }
@@ -635,11 +673,21 @@ export async function cmoHiredAt(
   return times.length > 0 ? new Date(Math.min(...times)) : null;
 }
 
+/** Runtime event kind capturing the approved strategy and post revisions a production turn started from. */
+export const CMO_PRODUCTION_SNAPSHOT_EVENT = "cmo.production.snapshot";
+
+export type CmoProductionTurnSnapshot = {
+  versionId: string;
+  approvedAtMs: number;
+  postRevisions: Record<string, number>;
+};
+
 async function startProductionRun(
   cuso: Cuso,
   message: string,
   clientTurnId: string,
   title = `Make ${cuso.businessName}'s month`,
+  snapshot?: CmoProductionTurnSnapshot,
 ): Promise<string> {
   const bot = await prisma.sokoBot.findUniqueOrThrow({
     where: { id: cuso.sokoBotId },
@@ -656,7 +704,7 @@ async function startProductionRun(
     "@/services/soko-bot-control-plane.service"
   );
   const started = await sokoBotControlPlane.startTurn({
-    network: DETACHED_SOKO_BOT_NETWORK,
+    network: "mainnet",
     userId: runnerId,
     workspaceId: cuso.workspaceId,
     sokoBotId: cuso.sokoBotId,
@@ -676,6 +724,13 @@ async function startProductionRun(
       title,
       destinationRoomId: bot.sharedRoomId,
     },
+    ...(snapshot
+      ? {
+          initialRuntimeEvents: [
+            { type: CMO_PRODUCTION_SNAPSHOT_EVENT, data: snapshot },
+          ],
+        }
+      : {}),
   });
   const { reconciliationLeaseToken } = started;
   if (
@@ -768,8 +823,13 @@ function productionRuns(
   });
 }
 
-/** Pieces ready when a run started: its run id's last part. */
+/** Pieces ready when a run started: the ready count before any chunk suffix. */
 function readyAtStart(run: ProductionRun): number | null {
+  const reviewMatch = /:review:(\d+)(?::\d+)?$/.exec(run.clientTurnId);
+  if (reviewMatch) {
+    const ready = Number(reviewMatch[1]);
+    return Number.isInteger(ready) ? ready : null;
+  }
   const ready = Number(run.clientTurnId.split(":").at(-1));
   return Number.isInteger(ready) ? ready : null;
 }
@@ -791,6 +851,10 @@ interface ProductionRead {
   pieces: CmoPiece[];
   /** What a run still has to do: pieces missing words or a usable visual. */
   pending: CmoPiece[];
+  /** Post revisions captured from the exact Social rows used to build this read. */
+  postRevisions: ReadonlyMap<string, number>;
+  /** Unpublished (`DRAFT` / `NEEDS_APPROVAL` / `SCHEDULED`) video copy IDs keyed by parent post ID. */
+  unpublishedCopyIdsByParent: ReadonlyMap<string, readonly string[]>;
   /** Pieces whose picture failed twice for their visual. */
   failedMedia: Set<string>;
   /** This approval's runs, newest first. */
@@ -834,15 +898,41 @@ export async function readCmoProduction(
       approvedAt,
       pieces: [],
       pending: [],
+      postRevisions: new Map(),
+      unpublishedCopyIdsByParent: new Map(),
       failedMedia: new Set(),
       runs: [],
       working: false,
       restart: false,
     };
-  const [posts, files] = await Promise.all([
+  const [posts, files, timeZone] = await Promise.all([
     listMarketingStrategyPosts(approved),
     listMarketingStrategyFiles(approved),
+    typeof prisma.sokoBotSchedule?.findMany === "function"
+      ? planTimeZone(cuso.projectId)
+      : Promise.resolve("UTC"),
   ]);
+  const postRevisions = new Map<string, number>();
+  const unpublishedCopyIdsByParent = new Map<string, string[]>();
+  for (const post of posts) {
+    postRevisions.set(post.entry.id, post.revision);
+    if (
+      post.entryId &&
+      !post.entry.videoOf &&
+      (!postRevisions.has(post.entryId) || post.entry.status !== "skipped")
+    ) {
+      postRevisions.set(post.entryId, post.revision);
+    }
+    if (
+      post.entry.videoOf &&
+      post.status &&
+      (UNPUBLISHED_POST_STATUSES as readonly string[]).includes(post.status)
+    ) {
+      const existing = unpublishedCopyIdsByParent.get(post.entry.videoOf);
+      if (existing) existing.push(post.entry.id);
+      else unpublishedCopyIdsByParent.set(post.entry.videoOf, [post.entry.id]);
+    }
+  }
   const strategy = withMarketingFiles(
     withSocialPostCalendar(plan, posts),
     files,
@@ -865,9 +955,12 @@ export async function readCmoProduction(
         entry.status !== "published",
     )
     .map((entry) => entry.id);
-  const pieces = cmoProductionPieces(posts, now, strategy.calendar).filter(
-    (piece) => inPlan.made.has(piece.id),
-  );
+  const pieces = cmoProductionPieces(
+    posts,
+    now,
+    strategy.calendar,
+    timeZone,
+  ).filter((piece) => inPlan.made.has(piece.id));
   const ready = cmoReadyPieceIds(pieces, connected);
   const unready = pieces.filter((piece) => !ready.has(piece.id));
   const jobs: CmoMediaJob[] = await listCmoMediaJobs(
@@ -907,11 +1000,13 @@ export async function readCmoProduction(
           shares: cmoPillarShares(strategy.pillars, check),
           rewriting:
             check.round === 1 &&
-            runs.some(
+            (runs.some(
               (run) =>
                 run.clientTurnId === check.rewriteRunId &&
                 RUN_ACTIVE.has(run.status),
-            ),
+            ) ||
+              ((check.rewriteQueue?.length ?? 0) > 0 &&
+                runs.some((run) => run.clientTurnId === check.rewriteRunId))),
         }
       : null;
   const isPost = (channel: string) =>
@@ -919,7 +1014,13 @@ export async function readCmoProduction(
       ?.owner === "connect";
   const floor = byCore
     ? {
-        promised: cmoMonthFloor(plan.channels, level).total,
+        promised: Math.max(
+          0,
+          cmoMonthFloor(plan.channels, level).total -
+            (plan.monthWriter?.start
+              ? cmoQuietDayShortfall(plan, level, plan.monthWriter.start)
+              : 0),
+        ),
         // A post the owner paused counts as theirs to hold back.
         made: strategy.calendar.filter(
           (entry) =>
@@ -965,6 +1066,8 @@ export async function readCmoProduction(
     approvedAt,
     pieces,
     pending,
+    postRevisions,
+    unpublishedCopyIdsByParent,
     failedMedia,
     runs,
     working,
@@ -1057,6 +1160,7 @@ export async function advanceCmoProduction(
     approvedAt,
     pieces,
     pending,
+    postRevisions,
     failedMedia,
     runs,
     working,
@@ -1099,6 +1203,14 @@ export async function advanceCmoProduction(
       );
     });
   if (!strategy || !approvedAt || working) return current;
+  const turnSnapshot: CmoProductionTurnSnapshot | undefined =
+    version && approvedAt
+      ? {
+          versionId: version.id,
+          approvedAtMs: approvedAt.getTime(),
+          postRevisions: Object.fromEntries(postRevisions),
+        }
+      : undefined;
   // A made month is reviewed for its pillars, skills and voice, and the
   // pieces that miss are rewritten once.
   if (current.state === "ready" && version) {
@@ -1106,6 +1218,7 @@ export async function advanceCmoProduction(
     const brain = parseBrandBrain((await getBrandBrain(cuso.projectId))?.body);
     await advanceCmoMonthReview({
       sokoBotId: cuso.sokoBotId,
+      projectId: cuso.projectId,
       businessName: cuso.businessName,
       version,
       strategy,
@@ -1121,6 +1234,7 @@ export async function advanceCmoProduction(
           message,
           clientTurnId,
           `Rewrite pieces that miss the strategy for ${cuso.businessName}`,
+          turnSnapshot,
         ),
     });
     return current;
@@ -1131,6 +1245,14 @@ export async function advanceCmoProduction(
   const runId = `${approvalRunPrefix(cuso.sokoBotId, approvedAt)}${attempt}:`;
   // A run's end and the sync both move production on. NMKR's test copy,
   // 2026-11-21: both read "starting" and each started attempt 3.
+  const brain = parseBrandBrain((await getBrandBrain(cuso.projectId))?.body);
+  const praise = await cmoPraiseOnly(cmoProofPoints(brain));
+  if (praise.costUsd > 0)
+    await recordSokoBotCheckUsage({
+      sokoBotId: cuso.sokoBotId,
+      key: `cmo-production-proof:${runId}`,
+      costUsd: praise.costUsd,
+    }).catch(() => undefined);
   const message = cmoProductionMessage({
     businessName: cuso.businessName,
     strategy,
@@ -1138,16 +1260,20 @@ export async function advanceCmoProduction(
     connected,
     attempt,
     topUp: runs.some((run) => run.status === "COMPLETED"),
-    proof: cmoProofPoints(
-      parseBrandBrain((await getBrandBrain(cuso.projectId))?.body),
-    ),
+    proof: praise.points,
     failedMedia,
     styles: referenceLibraryAvailable(),
     coreWrites: await cmoCoreWritesMonth(cuso.sokoBotId),
     skillsById: await cmoBriefNamesSkills(cuso.sokoBotId),
   });
   const started = await onlyOnce(cuso.sokoBotId, runId, () =>
-    startProductionRun(cuso, message, `${runId}${current.ready}`),
+    startProductionRun(
+      cuso,
+      message,
+      `${runId}${current.ready}`,
+      undefined,
+      turnSnapshot,
+    ),
   );
   if (started && restart)
     recordCoreError(
@@ -1388,6 +1514,10 @@ export async function syncCmoProduction(
   await import("@/services/cmo-strategy.service")
     .then(({ resumeCmoMonthFinishes }) => resumeCmoMonthFinishes(now))
     .catch(syncStepFailed(undefined, "resume_month_finishes"));
+  // An owner's change that crashed mid-apply is undone, so the next applies.
+  await import("@/services/cmo-apply-changes.service")
+    .then(({ recoverStaleCmoApplies }) => recoverStaleCmoApplies(now))
+    .catch(syncStepFailed(undefined, "stale_applies"));
   const hires = cmoSyncOrder(await listCusosWithApprovedStrategy(), now);
   // In the background from the start, so it has the whole run; one browser
   // a sync, so the site's pages wait for a sync without a brand capture.

@@ -87,4 +87,13 @@ describe("ArchivedTasksPage result count", () => {
       "240",
     );
   });
+
+  it("focuses the Archived heading so screen readers hear where they are", async () => {
+    await renderPage();
+
+    const heading = screen.getByRole("heading", { level: 1, name: "title" });
+    expect(heading).toHaveFocus();
+    // Its focus ring hugs the words, so the heading never reads as a field.
+    expect(heading).toHaveClass("w-fit");
+  });
 });

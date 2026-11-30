@@ -2,9 +2,10 @@ export {
   CALENDAR_ACCESS_REVOKED_EVENT_NAME,
   CALENDAR_INVALIDATED_EVENT_NAME,
   makeAgentJobsCapabilityResourceName,
-  makeAgentJobsChannelName,
   makeChatRoomChannelName,
   makeChatTypingChannelName,
+  makeJobStatusChannelName,
+  makeMainnetJobsCapabilityResourceName,
   makeOrgPresenceChannelName,
   makeUserCalendarControlChannelName,
   makeUserChatControlChannelName,
@@ -17,7 +18,6 @@ export {
 } from "./ably-channel.js";
 export {
   AD_CAMPAIGN_SETTABLE_STATUSES,
-  type AdCampaignSettableStatus,
   GOOGLE_DISPLAY_IMAGE_ROLES,
   GOOGLE_KEYWORD_MATCH_TYPES,
   type GoogleDisplayImageRole,
@@ -59,7 +59,6 @@ export {
   brandColors,
   brandFonts,
   type DesignMdBrandLook,
-  type DesignMdLogo,
   designMdBrandLook,
   designMdLogo,
   designMdPalette,
@@ -167,7 +166,6 @@ export {
   CMO_SHORT_VIDEO_FORMATS,
   CMO_VIDEO_SHAPES_SKILL,
   type CmoChannelKey,
-  type CmoShapedVideoTarget,
   cmoOfferedFormats,
   cmoShapedVideoTarget,
   cmoShortVideoFormat,
@@ -189,8 +187,6 @@ export {
 export { withoutSokosumiLinks } from "./cmo-links.js";
 export {
   CMO_PIECE_CREDITS,
-  CMO_PLAN_CREDITS,
-  CMO_PLAN_CREDITS_KEPT,
   cmoMonthPieceBudget,
   cmoPieceCredits,
 } from "./cmo-month-credits.js";
@@ -203,14 +199,9 @@ export {
   CMO_NETWORK_VOLUME,
   CMO_SHORT_VIDEOS_PER_WEEK,
   CMO_VOLUME_LEVELS,
-  type CmoMonthTargets,
-  type CmoMonthVolume,
   type CmoNetworkRate,
-  type CmoNetworkTarget,
-  type CmoTargetChannel,
   type CmoVolumeLevel,
   type CmoVolumeNetwork,
-  cmoCadencePerWeek,
   cmoMonthAtLevel,
   cmoMonthFloor,
   cmoMonthTargets,
@@ -407,6 +398,7 @@ export {
   type MetadataRecord,
   serializeMetadataRecord,
 } from "./metadata-record.js";
+export { NETWORK_QUERY_PARAM, withNetworkQuery } from "./network-link.js";
 export {
   NEWSLETTER_SOCIAL_NETWORKS,
   type NewsletterBlock,
@@ -421,8 +413,6 @@ export {
 } from "./newsletter.js";
 export {
   buildNoticeTemplate,
-  type NoticeTemplateHeader,
-  type ParsedNoticeTemplate,
   parseNoticeTemplate,
 } from "./notice-template.js";
 export {
@@ -532,6 +522,8 @@ export {
 } from "./social-account-avatar.js";
 export { SOCIAL_BETA_ORGANIZATION_SLUG } from "./social-beta.js";
 export {
+  clipSocialPostText,
+  isSocialPostWritten,
   isSocialProviderEnabled,
   isXLongPostSubscription,
   SOCIAL_POST_FIRST_COMMENT_MAX,
@@ -547,24 +539,27 @@ export {
   type SocialPostMediaKind,
   type SocialPostMediaRef,
   type SocialPostMediaValidationReason,
+  type SocialPostPlanningTextMeta,
   type SocialPostProvider,
   type SocialProviderWorkspace,
+  socialPostAcceptedFormats,
   socialPostFirstCommentLimit,
   socialPostMaxBytesForKind,
   socialPostMediaKindForMime,
   socialPostMediaRequirementMessage,
   socialPostMeetsMediaRequirement,
   socialPostMimeForFileName,
+  socialPostPlaceholderText,
   socialPostProviderLabel,
   socialPostSupportsFirstComment,
   socialPostTextLength,
   socialPostTextLimit,
+  socialPostVideoOnlyProviders,
   socialProvidersForWorkspace,
   socialProviderUnavailableMessage,
   splitYouTubePostText,
   validateSocialPostMedia,
   X_PREMIUM_TEXT_LIMIT,
-  type XLongPostSubscriptionType,
 } from "./social-post.js";
 export {
   isStaleSokoBotReply,
@@ -623,8 +618,6 @@ export {
   formatTaskAttachmentMarkdown,
 } from "./task-attachments.js";
 export {
-  type TaskChatMessageTask,
-  type TaskChatRoomAudience,
   type TaskChatRoomRefusal,
   taskChatMessage,
   taskChatRoomRefusal,
@@ -693,25 +686,23 @@ export {
   buildVendorLogoPathname,
   isOwnedVendorLogoUrl,
 } from "./vendor-logo-path.js";
-export {
-  creditsPerVideoCents,
-  type VideoLength,
-  type VideoPriceFigures,
-} from "./video-credits.js";
+export { creditsPerVideoCents } from "./video-credits.js";
 export {
   DEFAULT_VIDEO_SHAPE,
-  VIDEO_KINDS,
   VIDEO_RECIPES,
   VIDEO_SHAPE_FRAMES,
-  VIDEO_SHAPE_LABELS,
   VIDEO_SHAPES,
   type VideoKind,
-  type VideoRecipe,
-  type VideoRecipeNeeds,
   type VideoShape,
   videoRecipeFor,
   videoShapesFor,
 } from "./video-recipes.js";
+export {
+  isTranscribableRecording,
+  TRANSCRIBABLE_RECORDING_CONTENT_TYPES,
+  transcriptName,
+  VOICE_TRANSCRIPTION_MAX_BYTES,
+} from "./voice-transcription.js";
 export {
   isEmptyOrValidWebsiteUrl,
   isValidHttpUrl,

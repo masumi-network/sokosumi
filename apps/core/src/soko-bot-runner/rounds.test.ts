@@ -59,5 +59,34 @@ describe("background run rounds", () => {
     expect(isIdleRound([bash("sleep 60 && curl https://x.dev")])).toBe(false);
     expect(isIdleRound([bash("python3 build.py")])).toBe(false);
     expect(isIdleRound(calls("upload_file", "list_files"))).toBe(false);
+    expect(
+      isIdleRound([
+        { toolName: "find_tool", input: { query: "job" } },
+        {
+          toolName: "call_tool",
+          input: { name: "get_job_status", input: { jobId: "j1" } },
+        },
+        {
+          toolName: "call_tool",
+          input: { name: "bash", input: { command: "sleep 60" } },
+        },
+      ]),
+    ).toBe(true);
+    expect(
+      isIdleRound([
+        {
+          toolName: "call_tool",
+          input: { name: "create_newsletter_issue", input: {} },
+        },
+      ]),
+    ).toBe(false);
+    expect(
+      isIdleRound([
+        {
+          toolName: "call_tool",
+          input: { name: "bash", input: { command: "python3 build.py" } },
+        },
+      ]),
+    ).toBe(false);
   });
 });

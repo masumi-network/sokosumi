@@ -523,6 +523,8 @@ describe("vendor-grants helpers", () => {
           permission: VendorPermission.workspace,
           status: VendorGrantStatus.GRANTED,
         }),
+        // A person granting it again replaces Sokosumi's automatic grant.
+        update: expect.objectContaining({ grantedOnWorkspaceCreate: false }),
       }),
     );
     expect(taskUpdateMany).toHaveBeenCalled();
@@ -645,6 +647,61 @@ describe("vendor-grants helpers", () => {
     expect(deletePendingVendorGrantNotificationsMock).toHaveBeenCalledWith(
       "g1",
       tx,
+    );
+  });
+
+  it("clears automatic provenance when a person approves a revoked grant", async () => {
+    const existing = {
+      id: "g1",
+      vendorId: "v1",
+      workspaceId: "w1",
+      permission: VendorPermission.workspace,
+      status: VendorGrantStatus.REVOKED,
+      requestedByUserId: null,
+      resolvedAt: new Date(),
+      resolvedById: "u0",
+      grantedOnWorkspaceCreate: true,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+      vendor: { name: "V", slug: "v" },
+    };
+    vendorGrantFindFirst.mockResolvedValue(existing);
+    vendorGrantUpdate.mockResolvedValue({
+      ...existing,
+      status: VendorGrantStatus.GRANTED,
+      resolvedById: "u1",
+      grantedOnWorkspaceCreate: false,
+    });
+    taskFindMany.mockResolvedValue([]);
+    taskUpdateMany.mockResolvedValue({ count: 0 });
+
+    const tx = {
+      $queryRaw: queryRawMock,
+      vendorGrant: {
+        findFirst: vendorGrantFindFirst,
+        update: vendorGrantUpdate,
+      },
+      task: {
+        findMany: taskFindMany,
+        updateMany: taskUpdateMany,
+      },
+      taskEvent: { create: taskEventCreate },
+    };
+
+    await approveVendorGrantInWorkspace(
+      { grantId: "g1", workspaceId: "w1", resolvedById: "u1" },
+      tx as never,
+    );
+
+    expect(vendorGrantUpdate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { id: "g1" },
+        data: expect.objectContaining({
+          status: VendorGrantStatus.GRANTED,
+          resolvedById: "u1",
+          grantedOnWorkspaceCreate: false,
+        }),
+      }),
     );
   });
 

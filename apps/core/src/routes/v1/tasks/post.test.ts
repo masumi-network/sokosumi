@@ -13,7 +13,7 @@ import { errorHandler } from "@/helpers/error-handler";
 import { requireAssignedOrganizationSeat } from "@/helpers/organization-assigned-seat";
 import { TASK_TAG_IDS, TASK_TAG_VOCABULARY_VERSION } from "@/helpers/task-tags";
 import { OpenAPIHonoWithAuth } from "@/lib/hono";
-import { issueTaskTagReceipt } from "@/services/task-tag-suggestions.service";
+import { issueEvaluationReceipt } from "@/services/task-tag-suggestions.service";
 import { expectCoreLogWhys } from "@/test/core-log";
 import mountPostTask, { createTaskRequestSchema } from "./post";
 
@@ -622,13 +622,14 @@ describe("POST /tasks", () => {
         description:
           "Research competitors and prepare a detailed market analysis report",
       };
-      const receipt = issueTaskTagReceipt(
+      const receipt = issueEvaluationReceipt(
         {
           userId: "user_123",
           workspaceId: "11111111-1111-7111-8111-111111111111",
         },
         body,
-        [...tags],
+        { tags: [...tags], workspaceSuggestions: [] },
+        [],
       );
       const response = await createApp().request("http://localhost/", {
         method: "POST",
@@ -1799,13 +1800,14 @@ describe("POST /tasks delegated coworker create grant", () => {
       name: "Parked Task",
       description: "Research competitors and produce a report",
     };
-    const receipt = issueTaskTagReceipt(
+    const receipt = issueEvaluationReceipt(
       {
         userId: "user_123",
         workspaceId: "11111111-1111-7111-8111-111111111111",
       },
       body,
-      ["research"],
+      { tags: ["research"], workspaceSuggestions: [] },
+      [],
     );
     const response = await createDelegatedCoworkerApp().request(
       "http://localhost/",
@@ -2528,13 +2530,14 @@ describe("POST /tasks inline tag classification failure modes", () => {
   it("prefers a verified composer receipt over an inline call", async () => {
     const fetchMock = vi.fn(async () => Response.json(jevAnswers(0.97)));
     vi.stubGlobal("fetch", fetchMock);
-    const receipt = issueTaskTagReceipt(
+    const receipt = issueEvaluationReceipt(
       {
         userId: "user_123",
         workspaceId: "11111111-1111-7111-8111-111111111111",
       },
       body,
-      ["strategy"],
+      { tags: ["strategy"], workspaceSuggestions: [] },
+      [],
     );
     const response = await createAppForMethod("session").request(
       "http://localhost/",

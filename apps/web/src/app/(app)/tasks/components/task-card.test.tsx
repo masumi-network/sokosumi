@@ -578,3 +578,17 @@ describe("TaskCard search", () => {
     expect(screen.queryByText("inResult")).not.toBeInTheDocument();
   });
 });
+
+describe("TaskCard heading level", () => {
+  it("names the Task in an h3 by default and an h2 when asked", () => {
+    const task = buildTask(TaskVisibility.PUBLIC);
+    const { rerender } = render(<TaskCard task={task} />);
+    expect(
+      screen.getByRole("heading", { level: 3, name: "Ship filter" }),
+    ).toBeTruthy();
+    rerender(<TaskCard task={task} headingLevel={2} />);
+    expect(
+      screen.getByRole("heading", { level: 2, name: "Ship filter" }),
+    ).toBeTruthy();
+  });
+});

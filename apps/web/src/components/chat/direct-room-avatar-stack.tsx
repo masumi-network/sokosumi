@@ -6,9 +6,7 @@ import {
   LiveMemberPresenceText,
 } from "@/components/chat/live-member-presence-dot";
 import { useLiveSokoBotStatus } from "@/components/chat/personal-assistant-chrome-store";
-import { SOKO_BOT_STATUS_TONE } from "@/components/soko-bot/soko-bot-badges";
-import { SokoBotStatusLine } from "@/components/soko-bot/soko-bot-status-line";
-import { STATUS_TONE_DOT_CLASS } from "@/components/soko-bot/status-badge";
+import { SOKO_BOT_DOT_CLASS } from "@/components/soko-bot/soko-bot-status";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { cn } from "@/lib/utils";
 import { getInitials } from "@/lib/utils/text";
@@ -53,7 +51,8 @@ interface DirectRoomAvatarStackProps {
  * that can: `shouldShowRoomRosterControl` gives a two-person direct no roster
  * panel, so nothing else in the product would announce it. One participant
  * means one state, and the row label is that person's name, so the text needs
- * no name of its own.
+ * no name of its own. Your own Soko Bot is the exception: its row shows and
+ * says the bot's status after its name, so here it is only the dot.
  *
  * A group row states nothing. Its label already lists these same people in this
  * same order, so a state per face would have to repeat the name to attach to
@@ -118,22 +117,17 @@ export function DirectRoomAvatarStack({
               </AvatarFallback>
             </Avatar>
             {showsPresence && ownBot ? (
-              <>
-                {/* No title: the badge's one word ("Idle") would contradict
-                    the row's own ("Active 2h ago"), which the row already
-                    shows and the text below announces. */}
-                <span
-                  aria-hidden
-                  data-testid="dm-sidebar-bot-status"
-                  className={cn(
-                    "border-sidebar absolute -right-0.5 -bottom-0.5 size-2 rounded-full border",
-                    STATUS_TONE_DOT_CLASS[SOKO_BOT_STATUS_TONE[ownBot.status]],
-                  )}
-                />
-                {participants.length === 1 ? (
-                  <SokoBotStatusLine bot={ownBot} className="sr-only" />
-                ) : null}
-              </>
+              // No title and no words: the badge's one word ("Idle") would
+              // contradict the row's own ("Active 2h ago"), and the row says
+              // its words after the bot's name, where they are seen.
+              <span
+                aria-hidden
+                data-testid="dm-sidebar-bot-status"
+                className={cn(
+                  "border-sidebar absolute -right-0.5 -bottom-0.5 size-2 rounded-full border",
+                  SOKO_BOT_DOT_CLASS[ownBot.status],
+                )}
+              />
             ) : showsPresence ? (
               <LiveMemberPresenceDot
                 className="-right-0.5 -bottom-0.5 absolute size-2 border"

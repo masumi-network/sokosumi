@@ -13,7 +13,6 @@ import { conflict } from "@/helpers/error";
 import { postsAsPerson } from "@/helpers/linkedin-person";
 import prisma from "@/lib/db/prisma";
 import { requireProjectAccessForUser } from "@/lib/image-studio/access";
-import { DETACHED_SOKO_BOT_NETWORK } from "@/lib/network";
 import { type PresetRoute } from "@/lib/soko-bot/classifier";
 import type { SettledTurnStatus } from "@/services/soko-bot-turn-progress.service";
 
@@ -83,6 +82,7 @@ export const CUSO_BOT_WHERE = {
 } satisfies Prisma.SokoBotWhereInput;
 
 /** A Cuso nobody deleted or archived: the one people work with. */
+// isCusoInFreeHiring in cmo-billing.service.ts mirrors this filter in raw SQL.
 export const LIVE_CUSO_WHERE = {
   ...CUSO_BOT_WHERE,
   deletedAt: null,
@@ -471,7 +471,7 @@ export async function startCmoTurn(
     "@/services/soko-bot-control-plane.service"
   );
   const started = await sokoBotControlPlane.startTurn({
-    network: DETACHED_SOKO_BOT_NETWORK,
+    network: "mainnet",
     userId,
     workspaceId: cuso.workspaceId,
     // Cuso, never the member's personal assistant in the same workspace.

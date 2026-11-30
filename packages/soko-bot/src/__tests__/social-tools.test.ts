@@ -528,6 +528,54 @@ describe("Social capability ceilings", () => {
     }
   });
 
+  it("accepts scheduledAt and timezone on update_social_post and update_social_posts for draft time moves", () => {
+    expect(
+      schemas.update_social_post.parse({
+        projectId,
+        postId,
+        revision: 0,
+        scheduledAt,
+        timezone: "Europe/Berlin",
+      }),
+    ).toEqual({
+      projectId,
+      postId,
+      revision: 0,
+      scheduledAt,
+      timezone: "Europe/Berlin",
+    });
+    expect(
+      schemas.update_social_posts.parse({
+        projectId,
+        posts: [{ postId, revision: 1, scheduledAt, timezone: "UTC" }],
+      }),
+    ).toEqual({
+      projectId,
+      posts: [{ postId, revision: 1, scheduledAt, timezone: "UTC" }],
+    });
+    for (const invalid of [
+      { scheduledAt: "2026-10-01T12:00:00" },
+      { scheduledAt: "not-a-date" },
+      { scheduledAt: null },
+      { timezone: "Mars/Olympus" },
+    ]) {
+      expect(
+        schemas.update_social_post.safeParse({
+          projectId,
+          postId,
+          revision: 0,
+          ...invalid,
+        }).success,
+      ).toBe(false);
+    }
+    expect(SOKO_BOT_TOOL_DESCRIPTIONS.update_social_post).toContain(
+      "DRAFT or NEEDS_APPROVAL",
+    );
+    expect(SOKO_BOT_TOOL_DESCRIPTIONS.update_social_post).toContain(
+      "schedule_social_post",
+    );
+  });
+
   it("exposes social tools through the current version without widening ceilings", () => {
     const version = getSokoBotVersion(DEFAULT_SOKO_BOT_VERSION_ID);
     const social = capabilitiesForClassification(classification("SOCIAL"));

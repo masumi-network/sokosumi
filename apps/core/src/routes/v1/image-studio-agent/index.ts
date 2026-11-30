@@ -1,6 +1,7 @@
 import { OpenAPIHono } from "@hono/zod-openapi";
 
 import { defaultValidationHook } from "@/lib/hono";
+import { requireMainnetOnlyFeature } from "@/middleware/mainnet-only-feature";
 import {
   type AgentGrantContext,
   requireAgentGrant,
@@ -8,6 +9,7 @@ import {
 
 import mountAssetHeadline from "./asset-headline.js";
 import mountBrandContext from "./brand-context-get.js";
+import mountDrawSvg from "./draw-svg.js";
 import mountProducts from "./products-get.js";
 import mountRecordInitialTurn from "./sessions-initial-turn-post.js";
 import mountRegisterSession from "./sessions-post.js";
@@ -36,12 +38,14 @@ const app = new OpenAPIHono<{
 
 app.use("*", async (c, next) => {
   c.set("agentGrant", await requireAgentGrant(c.req.raw));
+  requireMainnetOnlyFeature(c);
   await next();
 });
 
 mountRegisterSession(app);
 mountRecordInitialTurn(app);
 mountProducts(app);
+mountDrawSvg(app);
 mountBrandContext(app);
 mountAssetHeadline(app);
 

@@ -187,6 +187,225 @@ describe("SEO action worklist", () => {
   });
 });
 
+describe("SEO action dismissal", () => {
+  const fold = () => screen.getByText("Dismissed (1)").closest("summary");
+  // The open dialog hides the page from assistive technology: the rows behind it read with hidden elements.
+  const rowsBehindDialog = () =>
+    within(screen.getByRole("list", { name: "Actions", hidden: true }))
+      .getAllByRole("button", { hidden: true })
+      .map((row) => row.getAttribute("aria-labelledby"))
+      .map((id) => document.getElementById(id ?? "")?.textContent);
+  function withDismissed(
+    actions: ProjectSeoAction[],
+    dismissed: ProjectSeoAction[],
+    currentModel: Partial<SeoWorkspaceModel> = {},
+  ) {
+    return (
+      <NextIntlClientProvider locale="en" messages={messages} timeZone="UTC">
+        <SeoActionWorklist
+          actions={actions}
+          dismissed={dismissed}
+          severity={severity}
+          model={{ ...model, ...currentModel } as unknown as SeoWorkspaceModel}
+        />
+      </NextIntlClientProvider>
+    );
+  }
+
+  it("counts the active rows only and keeps the dismissed ones in a fold that opens on request", async () => {
+    const user = userEvent.setup();
+    const { rerender } = render(
+      withDismissed([high], [{ ...low, dismissed: true }]),
+    );
+    expect(titles()).toEqual(["Fix the price"]);
+    // The fold is the only copy: its rows stay hidden until it opens.
+    expect(fold()!.closest("details")).not.toHaveAttribute("open");
+    await user.click(fold()!);
+    const row = screen.getByRole("button", { name: /Fix the redirect/ });
+    expect(row).toBeVisible();
+    // Dismissed leads the row, apart from the state a check confirms; its Restore sits beside it.
+    expect(within(row).getByText("Dismissed")).toBeVisible();
+    expect(within(row).queryByText("Recommended")).toBeNull();
+    expect(
+      within(row.parentElement!).getByRole("button", { name: "Restore" }),
+    ).toBeVisible();
+    // The fold stays away when nothing is dismissed.
+    rerender(withDismissed([high], []));
+    expect(screen.queryByText(/^Dismissed \(/)).toBeNull();
+  });
+
+  it("dismisses from the dialog with the edit right, keeps one copy in the fold, and opens the fold on close", async () => {
+    const user = userEvent.setup();
+    const setActionDismissed = vi.fn().mockResolvedValue(true);
+    const { rerender } = render(
+      withDismissed([high, low], [], { setActionDismissed }),
+    );
+    await user.click(screen.getByRole("button", { name: "Fix the redirect" }));
+    const dialogBefore = within(screen.getByRole("dialog"));
+    // A quiet word under the facts, not a button in the bar at the foot.
+    const bar = dialogBefore
+      .getByRole("button", { name: "Copy agent instructions" })
+      .closest("div");
+    expect(within(bar!).queryByRole("button", { name: "Dismiss" })).toBeNull();
+    await user.click(dialogBefore.getByRole("button", { name: "Dismiss" }));
+    expect(setActionDismissed).toHaveBeenCalledWith(low, true);
+    // Core confirms: the row moves into the fold, and the dialog shows the new state with its Restore.
+    rerender(
+      withDismissed([high], [{ ...low, dismissed: true }], {
+        setActionDismissed,
+      }),
+    );
+    const dialog = within(screen.getByRole("dialog"));
+    expect(dialog.getByText("Dismissed")).toBeVisible();
+    expect(
+      dialog.getByText(messages.App.Seo.actions.dismissed.note),
+    ).toBeVisible();
+    expect(dialog.getByRole("button", { name: "Restore" })).toBeVisible();
+    expect(dialog.queryByRole("button", { name: "Dismiss" })).toBeNull();
+    expect(rowsBehindDialog()).toEqual(["Fix the price"]);
+    expect(fold()!.closest("details")).not.toHaveAttribute("open");
+    // Closing the dialog opens the fold and gives the focus to its title: the row has one copy.
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(fold()).toHaveFocus());
+    expect(fold()!.closest("details")).toHaveAttribute("open");
+    expect(
+      screen.getAllByRole("button", { name: /Fix the redirect/ }),
+    ).toHaveLength(1);
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("restores from the dialog, and gives the focus to the row back in the list", async () => {
+    const user = userEvent.setup();
+    const setActionDismissed = vi.fn().mockResolvedValue(true);
+    const { rerender } = render(
+      withDismissed([high], [{ ...low, dismissed: true }], {
+        setActionDismissed,
+      }),
+    );
+    await user.click(fold()!);
+    await user.click(screen.getByRole("button", { name: /Fix the redirect/ }));
+    const dialog = within(screen.getByRole("dialog"));
+    expect(dialog.queryByRole("button", { name: "Dismiss" })).toBeNull();
+    await user.click(dialog.getByRole("button", { name: "Restore" }));
+    expect(setActionDismissed).toHaveBeenCalledWith(
+      { ...low, dismissed: true },
+      false,
+    );
+    rerender(withDismissed([high, low], [], { setActionDismissed }));
+    expect(screen.queryByText(/^Dismissed \(/)).toBeNull();
+    expect(dialog.getByRole("button", { name: "Dismiss" })).toBeVisible();
+    expect(
+      dialog.queryByText(messages.App.Seo.actions.dismissed.note),
+    ).toBeNull();
+    await user.keyboard("{Escape}");
+    await waitFor(() =>
+      expect(
+        screen.getByRole("button", { name: "Fix the redirect" }),
+      ).toHaveFocus(),
+    );
+  });
+
+  it("restores from the fold without a dialog, and the focus follows the row back into the list", async () => {
+    const user = userEvent.setup();
+    const setActionDismissed = vi.fn().mockResolvedValue(true);
+    const { rerender } = render(
+      withDismissed([high], [{ ...low, dismissed: true }], {
+        setActionDismissed,
+      }),
+    );
+    await user.click(fold()!);
+    await user.click(screen.getByRole("button", { name: "Restore" }));
+    expect(setActionDismissed).toHaveBeenCalledWith(
+      { ...low, dismissed: true },
+      false,
+    );
+    expect(screen.queryByRole("dialog")).toBeNull();
+    rerender(withDismissed([high, low], [], { setActionDismissed }));
+    expect(screen.queryByText(/^Dismissed \(/)).toBeNull();
+    expect(
+      screen.getAllByRole("button", { name: /Fix the redirect/ }),
+    ).toHaveLength(1);
+    await waitFor(() =>
+      expect(
+        screen.getByRole("button", { name: "Fix the redirect" }),
+      ).toHaveFocus(),
+    );
+  });
+
+  it("keeps the row, its Restore and the focus on it when Core refuses a restore", async () => {
+    const user = userEvent.setup();
+    const setActionDismissed = vi.fn().mockResolvedValue(false);
+    render(
+      withDismissed([high], [{ ...low, dismissed: true }], {
+        setActionDismissed,
+      }),
+    );
+    await user.click(fold()!);
+    const restore = screen.getByRole("button", { name: "Restore" });
+    await user.click(restore);
+    expect(setActionDismissed).toHaveBeenCalledWith(
+      { ...low, dismissed: true },
+      false,
+    );
+    expect(fold()!.closest("details")).toHaveAttribute("open");
+    expect(restore).toHaveFocus();
+  });
+
+  it("keeps the row and its dialog as they are when Core refuses the dismissal", async () => {
+    const user = userEvent.setup();
+    const setActionDismissed = vi.fn().mockResolvedValue(false);
+    render(withDismissed([high, low], [], { setActionDismissed }));
+    await user.click(screen.getByRole("button", { name: "Fix the redirect" }));
+    await user.click(
+      within(screen.getByRole("dialog")).getByRole("button", {
+        name: "Dismiss",
+      }),
+    );
+    expect(setActionDismissed).toHaveBeenCalledWith(low, true);
+    // Nothing moved: the dialog still offers Dismiss, the list keeps its row, and no fold shows.
+    expect(
+      within(screen.getByRole("dialog")).getByRole("button", {
+        name: "Dismiss",
+      }),
+    ).toBeVisible();
+    expect(rowsBehindDialog()).toEqual(["Fix the price", "Fix the redirect"]);
+    expect(screen.queryByText(/^Dismissed \(/)).toBeNull();
+  });
+
+  it("offers no Dismiss without the edit right, nor for a verified action", async () => {
+    const user = userEvent.setup();
+    const verified = { ...low, status: "verified" as const };
+    const { rerender } = render(
+      withDismissed([high, verified], [], {
+        data: {
+          ...model.data,
+          availableActions: { ...model.data.availableActions, canEdit: false },
+        },
+      }),
+    );
+    await user.click(screen.getByRole("button", { name: "Fix the price" }));
+    expect(
+      within(screen.getByRole("dialog")).queryByRole("button", {
+        name: "Dismiss",
+      }),
+    ).toBeNull();
+    await user.keyboard("{Escape}");
+    rerender(withDismissed([high, verified], []));
+    await user.click(screen.getByRole("button", { name: "Fix the redirect" }));
+    expect(
+      within(screen.getByRole("dialog")).queryByRole("button", {
+        name: "Dismiss",
+      }),
+    ).toBeNull();
+  });
+
+  it("shows the fold under an empty list, so a dismissed action is never lost", () => {
+    render(withDismissed([], [{ ...low, dismissed: true }]));
+    expect(screen.queryByRole("list", { name: "Actions" })).toBeNull();
+    expect(fold()).toBeVisible();
+  });
+});
+
 it("puts an idea with evidence after the major fix and before the minor cleanup", () => {
   const idea = {
     ...action("idea", "Test a cost section"),

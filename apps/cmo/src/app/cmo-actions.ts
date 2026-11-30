@@ -28,6 +28,7 @@ import {
   connectCmoAdsForProject,
   connectCmoMeasurementForProject,
   declineCmoDraftForProject,
+  disconnectCmoSocialConnectionForProject,
   editCmoDraftForProject,
   finalizeCmoAdsForProject,
   finalizeCmoMeasurementForProject,
@@ -912,6 +913,43 @@ export async function changeChannel(
   socialConnectionId: string,
 ): Promise<{ url: string | null; error: string | null }> {
   return startChannel(projectId, { socialConnectionId }, "app");
+}
+
+/**
+ * Disconnects a social account from this Cuso's Project so scheduled posts
+ * stop publishing there until the owner connects an account again.
+ */
+export async function disconnectChannel(
+  projectId: string,
+  socialConnectionId: string,
+): Promise<{ overview: CmoOverview | null; error: string | null }> {
+  const core = await requireCore();
+  const { data, error } = await disconnectCmoSocialConnectionForProject({
+    ...core,
+    path: { projectId, connectionId: socialConnectionId },
+  });
+  if (!data) {
+    return {
+      overview: null,
+      error: errorText(error, "Could not disconnect the account"),
+    };
+  }
+  revalidatePath("/");
+  try {
+    const overview = await overviewOf(core, projectId);
+    if (!overview) {
+      return {
+        overview: null,
+        error: "Could not refresh your accounts. Reload to check the status.",
+      };
+    }
+    return { overview, error: null };
+  } catch {
+    return {
+      overview: null,
+      error: "Could not refresh your accounts. Reload to check the status.",
+    };
+  }
 }
 
 async function startChannel(

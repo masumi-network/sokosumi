@@ -33,6 +33,7 @@ import mountSuggestProjectCompetitors from "./[id]/competitors/suggestions/post.
 import mountGetProjectContextMd from "./[id]/context-md/get.js";
 import mountDeleteProject from "./[id]/delete.js";
 import mountDeleteProjectDesignMd from "./[id]/design-md/delete.js";
+import mountPostProjectDesignMdFromOrganization from "./[id]/design-md/from-organization/post.js";
 import mountPutProjectDesignMd from "./[id]/design-md/put.js";
 import mountGetProject from "./[id]/get.js";
 import mountDeleteProjectHide from "./[id]/hide/delete.js";
@@ -104,6 +105,7 @@ import mountAddNewsletterSubscriber from "./[id]/newsletter/subscribers/post.js"
 import mountPatchProject from "./[id]/patch.js";
 import mountGetProjectPostingInstructions from "./[id]/posting-instructions/get.js";
 import seo from "./[id]/seo/index.js";
+import mountProjectShareRoutes from "./[id]/share/routes.js";
 import mountRecycleSocialAccountPost from "./[id]/social-account-posts/[accountPostId]/recycle/post.js";
 import mountDeleteProjectSocialConnection from "./[id]/social-connections/[connectionId]/delete.js";
 import mountRefreshSocialAccountStatistics from "./[id]/social-connections/[connectionId]/statistics/refresh/post.js";
@@ -145,6 +147,14 @@ import mountGetProjectStats from "./stats/get.js";
 const app = new OpenAPIHonoWithAuth({
   includeWorkspaceContext: true,
   requireOrganizationProductSeat: true,
+  mainnetOnly: [
+    "/:id/seo",
+    "/:id/seo/*",
+    "/:id/image-studio",
+    "/:id/image-studio/*",
+    "/:id/competitors",
+    "/:id/competitors/*",
+  ],
 });
 
 app.use("*", cmoProjectLock);
@@ -178,9 +188,11 @@ mountGetProjectMarketingStrategy(app);
 mountApproveProjectMarketingStrategy(app);
 mountAnswerProjectMarketingStrategyQuestion(app);
 mountPutProjectDesignMd(app);
+mountPostProjectDesignMdFromOrganization(app);
 mountDeleteProjectDesignMd(app);
 mountGetProjectCalendar(app);
 mountProjectCloseRoutes(app);
+mountProjectShareRoutes(app);
 mountGetProjectNeedsAttention(app);
 mountGetProjectNewsletter(app);
 mountGetNewsletterAnalytics(app);

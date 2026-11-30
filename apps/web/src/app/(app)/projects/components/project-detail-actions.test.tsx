@@ -12,7 +12,13 @@ const {
   hideProjectActionMock,
   showProjectActionMock,
   pinProjectActionMock,
+  getProjectShareActionMock,
+  shareProjectActionMock,
+  stopProjectShareActionMock,
 } = vi.hoisted(() => ({
+  getProjectShareActionMock: vi.fn(),
+  shareProjectActionMock: vi.fn(),
+  stopProjectShareActionMock: vi.fn(),
   closeProjectMock: vi.fn(),
   refreshMock: vi.fn(),
   toastErrorMock: vi.fn(),
@@ -20,6 +26,10 @@ const {
   hideProjectActionMock: vi.fn(),
   showProjectActionMock: vi.fn(),
   pinProjectActionMock: vi.fn(),
+}));
+
+vi.mock("next-intl", () => ({
+  useTranslations: () => (key: string) => key,
 }));
 
 vi.mock("next/navigation", () => ({
@@ -44,6 +54,9 @@ vi.mock("@/app/projects/actions", () => ({
   hideProjectAction: hideProjectActionMock,
   showProjectAction: showProjectActionMock,
   pinProjectAction: pinProjectActionMock,
+  getProjectShareAction: getProjectShareActionMock,
+  shareProjectAction: shareProjectActionMock,
+  stopProjectShareAction: stopProjectShareActionMock,
 }));
 
 const LABELS = {
@@ -503,5 +516,116 @@ describe("ProjectDetailActions", () => {
     expect(
       screen.getByText("Scheduled work will be resolved before closing."),
     ).toBeInTheDocument();
+  });
+
+  describe("Share with client", () => {
+    const SHARE_LABELS = {
+      ...LABELS,
+      share: { label: "Share with client", readError: "Could not open" },
+    };
+    const SHARE = {
+      id: "share-1",
+      token: "token-1",
+      allowSearchIndexing: false,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+      projectId: "project-1",
+    };
+
+    async function openShare() {
+      const user = userEvent.setup();
+      render(
+        <ProjectDetailActions projectId="project-1" labels={SHARE_LABELS} />,
+      );
+      await user.click(screen.getByRole("button", { name: "More actions" }));
+      await user.click(
+        screen.getByRole("menuitem", { name: "Share with client" }),
+      );
+      return user;
+    }
+
+    beforeEach(() => {
+      getProjectShareActionMock.mockReset();
+      shareProjectActionMock.mockReset();
+      stopProjectShareActionMock.mockReset();
+    });
+
+    it("says what the client sees before the link exists, then creates it", async () => {
+      getProjectShareActionMock.mockResolvedValue(null);
+      shareProjectActionMock.mockResolvedValue(SHARE);
+      const user = await openShare();
+
+      expect(screen.getByText("sees")).toBeInTheDocument();
+      expect(screen.getByText("neverSees")).toBeInTheDocument();
+      expect(screen.queryByLabelText("linkLabel")).not.toBeInTheDocument();
+      await user.click(await screen.findByRole("button", { name: "create" }));
+
+      expect(shareProjectActionMock).toHaveBeenCalledWith({
+        projectId: "project-1",
+      });
+      expect(await screen.findByLabelText("linkLabel")).toHaveValue(
+        `${window.location.origin}/share/token-1`,
+      );
+      // Copy is the next step and takes focus, never Stop sharing.
+      await waitFor(() =>
+        expect(screen.getByRole("button", { name: "copy" })).toHaveFocus(),
+      );
+    });
+
+    it("stops a link the project already has", async () => {
+      getProjectShareActionMock.mockResolvedValue(SHARE);
+      stopProjectShareActionMock.mockResolvedValue(undefined);
+      const user = await openShare();
+
+      await user.click(await screen.findByRole("button", { name: "stop" }));
+
+      expect(stopProjectShareActionMock).toHaveBeenCalledWith({
+        projectId: "project-1",
+      });
+      await waitFor(() =>
+        expect(screen.queryByLabelText("linkLabel")).not.toBeInTheDocument(),
+      );
+      expect(
+        screen.getByRole("button", { name: "create" }),
+      ).toBeInTheDocument();
+    });
+
+    it("still stops a link after the project closes", async () => {
+      getProjectShareActionMock.mockResolvedValue(SHARE);
+      stopProjectShareActionMock.mockResolvedValue(undefined);
+      const user = userEvent.setup();
+      render(
+        <ProjectDetailActions
+          projectId="project-1"
+          labels={SHARE_LABELS}
+          isClosingOrClosed
+        />,
+      );
+      await user.click(screen.getByRole("button", { name: "More actions" }));
+      await user.click(
+        screen.getByRole("menuitem", { name: "Share with client" }),
+      );
+      await user.click(await screen.findByRole("button", { name: "stop" }));
+
+      expect(stopProjectShareActionMock).toHaveBeenCalledWith({
+        projectId: "project-1",
+      });
+    });
+
+    it("is not offered on a CMO project", async () => {
+      const user = userEvent.setup();
+      render(
+        <ProjectDetailActions
+          projectId="project-1"
+          labels={SHARE_LABELS}
+          readOnly
+        />,
+      );
+      await user.click(screen.getByRole("button", { name: "More actions" }));
+
+      expect(
+        screen.queryByRole("menuitem", { name: "Share with client" }),
+      ).not.toBeInTheDocument();
+    });
   });
 });

@@ -7,15 +7,20 @@ import {
   type SearchConsoleWarning,
   seoSearchConsoleWarning,
 } from "@/lib/seo/search-console-warning";
+import { TaskScheduleEndsMode } from "@/lib/types/task-schedule";
 import { briefForReview, selectedBriefPages } from "./seo-brief-model";
 import {
-  allowedSeoAnalysisKinds,
+  allowedSeoChecks,
   analysisSeoBody,
   formLines,
   SEO_ANALYSIS_MODULES,
   SEO_DEVICES,
+  SEO_LIGHT_AUDIT_KIND,
+  SEO_LIGHT_AUDIT_MODULES,
+  type SeoCheckKind,
   type SeoDevice,
   seoAnalysisRequirements,
+  seoPrimaryCheck,
   seoProviderCallsNeeded,
 } from "./seo-form-model";
 import {
@@ -23,7 +28,7 @@ import {
   seoMonitorTooOften,
   seoMonitorWhen,
 } from "./seo-monitor-model";
-import { seoCheckBlocking, seoRunAction } from "./seo-setup-model";
+import { seoCheckBlocking } from "./seo-setup-model";
 import type { SeoWorkspaceModel } from "./use-seo-workspace";
 
 export function useSeoAnalysisForm(model: SeoWorkspaceModel, monitor = false) {
@@ -32,8 +37,26 @@ export function useSeoAnalysisForm(model: SeoWorkspaceModel, monitor = false) {
   const [chosenModules, setModules] = useState<string[]>(["page.inspect"]);
   const canUsePaidSearchData =
     model.data.availableActions.canUsePaidSearchData === true;
-  const kinds = allowedSeoAnalysisKinds(canUsePaidSearchData);
-  const modules = canUsePaidSearchData ? chosenModules : ["page.inspect"];
+  const checks = allowedSeoChecks(canUsePaidSearchData, workspace);
+  const [chosenKind, setChosenKind] = useState<SeoCheckKind | null>(
+    model.analysisKind,
+  );
+  // A schedule opens on the Light audit where paid search data allows it; the full audit stays the default of a one-off run.
+  const kind: SeoCheckKind =
+    chosenKind ??
+    (monitor
+      ? checks.includes(SEO_LIGHT_AUDIT_KIND)
+        ? SEO_LIGHT_AUDIT_KIND
+        : "page_check"
+      : seoPrimaryCheck(checks));
+  const light = kind === SEO_LIGHT_AUDIT_KIND;
+  // An opener names its check and the form keeps it: a check these pages or this service cannot run is refused.
+  const refused = chosenKind !== null && !checks.includes(chosenKind);
+  const modules = light
+    ? [...SEO_LIGHT_AUDIT_MODULES]
+    : canUsePaidSearchData
+      ? chosenModules
+      : ["page.inspect"];
   const [competitorUrls, setCompetitorUrls] = useState(() =>
     workspace.competitors
       .filter((row) => row.confirmed)
@@ -54,12 +77,8 @@ export function useSeoAnalysisForm(model: SeoWorkspaceModel, monitor = false) {
         : previous.filter((value) => value !== module),
     );
   }
-  // Every opener gets the widest check these pages allow, unless it names one.
-  const [chosenKind, setKind] = useState<string>(
-    () => model.analysisKind ?? seoRunAction(model.data)?.kind ?? "page_check",
-  );
-  // The check and the schedule start on their defaults: the fields show when the reader asks, or when a value is
-  // refused. A schedule decides only when it runs.
+  // The full audit and the focused checks start on their defaults: the fields show when the reader asks, or when a
+  // value is refused. A schedule decides only when it runs.
   const [optionsOpen, setOptionsOpen] = useState(false);
   const [devices, setDevices] = useState<readonly SeoDevice[]>(SEO_DEVICES);
   function toggleDevice(device: SeoDevice, checked: boolean) {
@@ -69,7 +88,6 @@ export function useSeoAnalysisForm(model: SeoWorkspaceModel, monitor = false) {
       ),
     );
   }
-  const kind = kinds.find((value) => value === chosenKind) ?? "page_check";
   const choice =
     !monitor && (kind === "audit_full" || kind === "page_check")
       ? model.reviewGoal
@@ -116,6 +134,7 @@ export function useSeoAnalysisForm(model: SeoWorkspaceModel, monitor = false) {
           : undefined;
       const request = {
         ...body,
+        ...(light && { lightAudit: true as const }),
         ...(reviewGoal?.changed && {
           setupGoal: {
             pageId: reviewGoal.pageId,
@@ -125,20 +144,22 @@ export function useSeoAnalysisForm(model: SeoWorkspaceModel, monitor = false) {
         }),
         ...(sharedBrief && { sharedBrief }),
       };
-      const includeSitemaps =
-        kind === "audit_full" && form.get("includeSitemaps") === "on";
-      const includePropertyTotals =
-        kind === "audit_full" && form.get("includePropertyTotals") === "on";
+      // One choice covers the Google data a full audit adds to its report; a limited audit adds none.
+      const includeGoogle =
+        kind === "audit_full" && form.get("includeGoogleData") === "on";
       const scope = model.setupScopeKey;
       const analysisKey = model.operationKey(
         JSON.stringify([
           monitor ? "monitor-analysis" : "analysis",
           scope,
           request,
-          ...(includePropertyTotals
-            ? ["includePropertyTotals", "includePageDiscovery"]
+          ...(includeGoogle
+            ? [
+                "includePropertyTotals",
+                "includePageDiscovery",
+                "includeSitemaps",
+              ]
             : []),
-          ...(includeSitemaps ? ["includeSitemaps"] : []),
         ]),
       );
       const operationId = monitor
@@ -155,12 +176,11 @@ export function useSeoAnalysisForm(model: SeoWorkspaceModel, monitor = false) {
         ...request,
         idempotencyKey: analysisKey,
         ...(!allowLimited &&
-          includePropertyTotals && {
+          includeGoogle && {
             includePropertyTotals: true as const,
             includePageDiscovery: true as const,
+            includeSitemaps: true as const,
           }),
-        ...(!allowLimited &&
-          includeSitemaps && { includeSitemaps: true as const }),
         ...(kind === "audit_full" &&
           property && { searchConsolePropertyId: property }),
         ...(kind === "audit_full" &&
@@ -201,18 +221,30 @@ export function useSeoAnalysisForm(model: SeoWorkspaceModel, monitor = false) {
       );
     }
   }
-  const requirements = seoAnalysisRequirements(kind, modules);
+  // The Light audit is Core's audit_lite with its fixed modules, so it reads its requirements the same way.
+  const requirements = seoAnalysisRequirements(
+    light ? "audit_lite" : kind,
+    modules,
+  );
   return {
     kind,
+    setKind: setChosenKind,
+    scheduleChecks: checks.filter(
+      (check) =>
+        check === kind ||
+        check === "audit_full" ||
+        check === SEO_LIGHT_AUDIT_KIND ||
+        check === "audit_lite",
+    ),
+    light,
+    refused,
     reviewBrief,
     reviewGoal,
     staleGoal,
     warning: warning?.reason,
-    kinds,
     serviceAvailable,
     selectingProperty,
     canUsePaidSearchData,
-    setKind,
     submit,
     workspace,
     modules,
@@ -228,14 +260,21 @@ export function useSeoAnalysisForm(model: SeoWorkspaceModel, monitor = false) {
     setOptionsOpen,
     devices,
     toggleDevice,
-    /** The data requests of one run of these keywords: a monitor that runs until stopped has no total. */
+    /** The data requests of one run of these keywords: a monitor that runs until stopped has no total. The Light audit reads the selected pages alone. */
     providerCallsFor: (keywords: string) =>
-      seoProviderCallsNeeded(
-        requirements,
-        formLines(keywords).length,
-        devices.length,
-        workspace.scope.pageIds.length,
-        formLines(competitorUrls).length,
-      ),
+      light
+        ? workspace.scope.pageIds.length
+        : seoProviderCallsNeeded(
+            requirements,
+            formLines(keywords).length,
+            devices.length,
+            workspace.scope.pageIds.length,
+            formLines(competitorUrls).length,
+          ),
+    /** The runs a new schedule plans, or null while it runs until someone stops it. */
+    runsPlanned:
+      when.endsMode === TaskScheduleEndsMode.AFTER
+        ? when.endAfterOccurrences
+        : null,
   };
 }

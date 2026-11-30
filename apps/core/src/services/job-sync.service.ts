@@ -8,20 +8,22 @@ import {
   mapJobWithStatus,
 } from "@sokosumi/database/helpers";
 import { jobPurchaseRepository } from "@sokosumi/database/repositories";
-import {
-  type JobWithSokosumiStatus,
-  jobInclude,
-} from "@sokosumi/database/types/job";
+import type { JobWithSokosumiStatus } from "@sokosumi/database/types/job";
 import { createAgentClient } from "@sokosumi/masumi";
 import pLimit from "p-limit";
 import { type SendEmailInput, sendEmails } from "@/clients/email.client";
-import { paymentClient } from "@/clients/masumi-payment.client";
+import { masumiClients } from "@/clients/masumi";
 import { toMasumiAgentForJob } from "@/helpers/agent";
+import { isPrismaTransactionConflict } from "@/helpers/prisma";
 import {
   doesPurchaseMatchJobTerms,
   transformPurchaseToJobUpdate,
 } from "@/helpers/purchase";
-import prisma from "@/lib/db/prisma";
+import { chargesCredits } from "@/lib/credits/policy";
+import {
+  type NetworkScope,
+  networkUsesSharedSchema,
+} from "@/lib/db/network-scope";
 import { createCoreLogger, emitCoreError } from "@/lib/evlog";
 import { captureExternalServiceError } from "@/lib/external-service-errors";
 import { messageSafeErrorFields } from "@/lib/safe-error-fields";
@@ -32,6 +34,7 @@ import {
   applyPurchaseState,
   finalizeJobSyncResult,
   JOB_SYNC_TRANSACTION_OPTIONS,
+  jobSyncInclude,
 } from "@/services/job-sync-state.service";
 
 const JOB_SYNC_CONCURRENCY = 5;
@@ -61,6 +64,7 @@ function emptyPhase(): JobSyncPhaseResult {
 }
 
 export interface JobSyncExecutionOptions {
+  scope: NetworkScope;
   abortSignal: AbortSignal;
   deadlineMs: number;
   /** Replays the whole purchase diff feed instead of resuming at the cursor. */
@@ -226,13 +230,11 @@ async function backfillJobPurchase(
       return false;
     }
 
-    const purchaseResult =
-      await paymentClient().getPurchaseByBlockchainIdentifier(
-        job.blockchainIdentifier,
-        {
-          signal: backfillSignal,
-        },
-      );
+    const purchaseResult = await masumiClients(
+      options.scope.network,
+    ).payment.getPurchaseByBlockchainIdentifier(job.blockchainIdentifier, {
+      signal: backfillSignal,
+    });
     if (
       backfillSignal.aborted ||
       shouldStopSync(
@@ -264,7 +266,7 @@ async function backfillJobPurchase(
             jobId: job.id,
             ...purchaseData,
           },
-          prisma,
+          options.scope.networkDb,
         );
       } catch (error) {
         const code =
@@ -290,9 +292,9 @@ async function backfillJobPurchase(
       }
     }
 
-    const refreshedJobRow = await prisma.job.findUnique({
+    const refreshedJobRow = await options.scope.networkDb.job.findUnique({
       where: { id: job.id },
-      include: jobInclude,
+      include: jobSyncInclude(),
     });
     if (!refreshedJobRow) {
       throw new Error("Job not found");
@@ -301,6 +303,7 @@ async function backfillJobPurchase(
   }
 
   await finalizeJobSyncResult(
+    options.scope,
     oldJobStatus,
     {
       job,
@@ -327,11 +330,11 @@ async function syncPurchaseTransaction(
     return false;
   }
 
-  const purchaseResult =
-    await paymentClient().getPurchaseByBlockchainIdentifier(
-      job.blockchainIdentifier,
-      { signal: pollingSignal },
-    );
+  const purchaseResult = await masumiClients(
+    options.scope.network,
+  ).payment.getPurchaseByBlockchainIdentifier(job.blockchainIdentifier, {
+    signal: pollingSignal,
+  });
   if (
     pollingSignal.aborted ||
     shouldStopSync(
@@ -363,7 +366,7 @@ async function syncPurchaseTransaction(
     return false;
   }
 
-  await applyPurchaseState(job, purchase, options.enqueueEmail);
+  await applyPurchaseState(options.scope, job, purchase, options.enqueueEmail);
   return true;
 }
 
@@ -417,6 +420,7 @@ async function syncAgentStatus(
   }
 
   await applyAgentState(
+    options.scope,
     initialJob,
     agentJobStatusResult.value,
     options.enqueueEmail,
@@ -437,8 +441,8 @@ async function syncRefundReconciliationJob(
     return false;
   }
 
-  await prisma.$transaction(async (tx) => {
-    await refundJob(job.id, tx);
+  await options.scope.netTransactionOnce(async (tx) => {
+    await refundJob(options.scope, job.id, tx);
   }, JOB_SYNC_TRANSACTION_OPTIONS);
 
   return true;
@@ -464,9 +468,9 @@ async function runSyncPhase(
   // phase is gated on ONLINE plus bounded snapshot-backed jobs — and the
   // per-run deadline bounds the work actually performed.
   const jobs = (
-    await prisma.job.findMany({
+    await options.scope.networkDb.job.findMany({
       where,
-      include: jobInclude,
+      include: jobSyncInclude(),
     })
   ).map(mapJobWithStatus);
 
@@ -500,12 +504,22 @@ async function runSyncPhase(
           // and a write error can quote it. Sentry keeps the full error.
           { failure: messageSafeErrorFields(error) },
         );
-        captureExternalServiceError(error, {
-          label: `[sync/jobs/${kind}]`,
-          extra: {
-            jobId: job.id,
-          },
-        });
+        // Split Project refunds can report a raw SQLSTATE 40P01. Like the
+        // equivalent Prisma conflict, it will be retried on the next tick.
+        if (
+          !(
+            kind === "refund" &&
+            !networkUsesSharedSchema() &&
+            isPrismaTransactionConflict(error)
+          )
+        ) {
+          captureExternalServiceError(error, {
+            label: `[sync/jobs/${kind}]`,
+            extra: {
+              jobId: job.id,
+            },
+          });
+        }
       }
 
       return false;
@@ -577,9 +591,15 @@ export const jobSyncService = {
       // cursor, say) must not skip the agent and refund phases below.
       try {
         const purchaseDiff = await syncPurchasesFromDiff({
+          scope: options.scope,
           abortSignal: options.abortSignal,
           applyPurchase: (job, purchase) =>
-            applyPurchaseState(job, purchase, runOptions.enqueueEmail),
+            applyPurchaseState(
+              options.scope,
+              job,
+              purchase,
+              runOptions.enqueueEmail,
+            ),
           deadlineMs: networkPhaseOptions.deadlineMs,
           shouldContinue: options.shouldContinue,
           ...(options.resetPurchaseCursor ? { resetCursor: true } : {}),
@@ -620,13 +640,15 @@ export const jobSyncService = {
         seenJobIds,
         syncAgentStatus,
       );
-      refundPhase = await runSyncPhase(
-        "refund",
-        buildJobsPendingLocalRefundWhere(),
-        runOptions,
-        seenJobIds,
-        syncRefundReconciliationJob,
-      );
+      if (chargesCredits(options.scope.network)) {
+        refundPhase = await runSyncPhase(
+          "refund",
+          buildJobsPendingLocalRefundWhere(),
+          runOptions,
+          seenJobIds,
+          syncRefundReconciliationJob,
+        );
+      }
     } finally {
       // Flush even if a later phase throws so already-queued emails are not dropped.
       if (pendingEmails.length > 0) {

@@ -29,7 +29,10 @@ export function SeoStrategicPlanning({ model }: { model: SeoWorkspaceModel }) {
   const rationale = strategy?.why.slice(lead?.length ?? 0).trim();
   if (!strategy && !priorities.length) return null;
   return (
-    <SeoSection title={t("planning.title")}>
+    <SeoSection
+      title={t(strategy ? "planning.title" : "brief.priority")}
+      description={strategy ? t("planning.help") : undefined}
+    >
       <div className={cn(HOLDER_ITEM_CLASS, "space-y-5 p-4 sm:p-6")}>
         {strategy && (
           <div className="max-w-prose space-y-2" lang="en">
@@ -56,17 +59,16 @@ export function SeoStrategicPlanning({ model }: { model: SeoWorkspaceModel }) {
         )}
         {priorities.length > 0 ? (
           <section aria-label={t("brief.priority")}>
-            <h3 className="text-sm font-semibold">{t("brief.priority")}</h3>
-            <ol className="mt-3 divide-y">
+            {strategy ? (
+              <h3 className="text-sm font-semibold">{t("brief.priority")}</h3>
+            ) : null}
+            <ol className={cn("divide-y", strategy && "mt-3")}>
               {priorities.map((p) => {
                 const page = model.data.pages.find(
                   (item) => item.id === p.pageId,
                 );
                 return (
                   <li key={p.pageId} className="space-y-2 py-3 first:pt-0">
-                    <h4 className="text-xs font-medium text-muted-foreground">
-                      {t("brief.nextStep")}
-                    </h4>
                     <p lang="en" className="text-sm font-medium">
                       {p.nextStep}
                     </p>
