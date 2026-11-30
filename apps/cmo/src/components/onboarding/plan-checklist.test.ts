@@ -4,6 +4,7 @@ import { strategy } from "../../test-fixtures/onboarding";
 import { planningChecklist, planningRows } from "./plan-step";
 
 type Step = Parameters<typeof planningChecklist>[0][number];
+type Strategy = NonNullable<Parameters<typeof planningChecklist>[1]>;
 
 const step = (
   kind: Step["kind"],
@@ -13,13 +14,35 @@ const step = (
 
 const states = (items: { state: string }[]) => items.map((item) => item.state);
 
-it("starts on reviewing channels before Core reports a step", () => {
-  expect(states(planningChecklist([], null, true))).toEqual([
-    "working",
-    "next",
-    "next",
-    "next",
-  ]);
+/** A full four-week calendar (Oct 6 -> Oct 28 = 22 days = 4 weeks). */
+const fourWeekStrategy: Strategy = {
+  ...strategy,
+  calendar: [
+    ...strategy.calendar,
+    {
+      id: "d",
+      date: "2026-10-28",
+      time: "09:00",
+      channel: "linkedin",
+      title: "Month wrap-up",
+      format: "post",
+      status: "idea",
+    },
+  ],
+};
+
+/** A weekly-writer strategy after only week 1 has landed. */
+const weekOneOnly: Strategy = {
+  ...strategy,
+  calendar: strategy.calendar.slice(0, 1),
+};
+
+it("starts on reviewing channels with neutral post wording before the first save lands", () => {
+  const initial = planningChecklist([], null, true);
+  expect(states(initial)).toEqual(["working", "next", "next", "next"]);
+  expect(initial[2]?.label).toBe("Writing your posts");
+  expect(initial[2]?.label).not.toContain("four weeks");
+
   expect(states(planningChecklist([], null, false))).toEqual([
     "next",
     "next",
@@ -37,7 +60,7 @@ it("advances to positioning and topics once channels finish or strategy saving s
   ).toEqual(["done", "working", "next", "next"]);
 });
 
-it("advances to posts once the core strategy lands, then final checks once posts land", () => {
+it("keeps full-month writing active through partial weeks and strategy shortfalls until all four weeks land", () => {
   const coreOnly = { ...strategy, calendar: [] };
   expect(states(planningChecklist([], coreOnly, true))).toEqual([
     "done",
@@ -45,12 +68,58 @@ it("advances to posts once the core strategy lands, then final checks once posts
     "working",
     "next",
   ]);
+
+  // Week 1 only (single entry or week-1 entries): never checks off all four weeks.
+  expect(states(planningChecklist([], weekOneOnly, true))).toEqual([
+    "done",
+    "done",
+    "working",
+    "next",
+  ]);
+  expect(planningRows([], weekOneOnly, true)[0]?.label).toBe(
+    "Writing four weeks, day by day",
+  );
+  // Stopping after week 1 keeps phase 3 unticked and stops the spinner.
+  expect(states(planningChecklist([], weekOneOnly, false))).toEqual([
+    "done",
+    "done",
+    "next",
+    "next",
+  ]);
+
+  // Weeks 1..3 (15-day span = 3 weeks) still stay in the writing phase.
   expect(states(planningChecklist([], strategy, true))).toEqual([
+    "done",
+    "done",
+    "working",
+    "next",
+  ]);
+
+  // All 4 weeks spanned, but Core still reports a cadence shortfall -> still writing.
+  expect(
+    states(
+      planningChecklist([], fourWeekStrategy, true, {
+        planned: 24,
+        promised: 48,
+      }),
+    ),
+  ).toEqual(["done", "done", "working", "next"]);
+  expect(
+    planningRows([], fourWeekStrategy, true, { planned: 24, promised: 48 })[0]
+      ?.label,
+  ).toBe("Writing four weeks, day by day");
+
+  // All 4 weeks spanned and no shortfall -> ticks phase 3 done and moves to final checks.
+  expect(states(planningChecklist([], fourWeekStrategy, true))).toEqual([
     "done",
     "done",
     "done",
     "working",
   ]);
+  expect(planningRows([], fourWeekStrategy, true)[0]?.label).toBe(
+    "Checking the strategy against your brand",
+  );
+
   // When the turn stops/fails mid-way, completed phases stay ticked and the active spinner stops.
   expect(states(planningChecklist([], coreOnly, false))).toEqual([
     "done",
@@ -58,7 +127,7 @@ it("advances to posts once the core strategy lands, then final checks once posts
     "next",
     "next",
   ]);
-  expect(states(planningChecklist([], strategy, false))).toEqual([
+  expect(states(planningChecklist([], fourWeekStrategy, false))).toEqual([
     "done",
     "done",
     "done",
@@ -87,15 +156,19 @@ it("stays strictly forward-only even when later tool calls repeat an earlier kin
       ),
     ),
   ).toEqual(["done", "done", "working", "next"]);
-  // A repair save_strategy after posts landed never steps back from final checks to posts.
+  // A repair save_strategy after four weeks landed never steps back from final checks to posts.
   expect(
     states(
-      planningChecklist([step("strategy", "running", "s3")], strategy, true),
+      planningChecklist(
+        [step("strategy", "running", "s3")],
+        fourWeekStrategy,
+        true,
+      ),
     ),
   ).toEqual(["done", "done", "done", "working"]);
 });
 
-it("names example posts for cmo-v22 and four weeks for a full month", () => {
+it("names example posts for cmo-v22 and waits for the minimum example count before final checks", () => {
   const examplesCore = {
     ...strategy,
     calendar: [],
@@ -112,10 +185,33 @@ it("names example posts for cmo-v22 and four weeks for a full month", () => {
   expect(planningRows([], examplesCore, true)[0]?.label).toBe(
     "Writing example posts",
   );
-  expect(
-    planningRows([], { ...examplesCore, calendar: strategy.calendar }, true)[0]
-      ?.label,
-  ).toBe("Checking the strategy against your brand");
+
+  // Fewer than 3 saved example posts stays in "Writing example posts".
+  const partialExamples = {
+    ...examplesCore,
+    calendar: strategy.calendar.slice(0, 1),
+  };
+  expect(states(planningChecklist([], partialExamples, true))).toEqual([
+    "done",
+    "done",
+    "working",
+    "next",
+  ]);
+  expect(planningRows([], partialExamples, true)[0]?.label).toBe(
+    "Writing example posts",
+  );
+
+  // 3+ example posts advances to final checks.
+  const completeExamples = { ...examplesCore, calendar: strategy.calendar };
+  expect(states(planningChecklist([], completeExamples, true))).toEqual([
+    "done",
+    "done",
+    "done",
+    "working",
+  ]);
+  expect(planningRows([], completeExamples, true)[0]?.label).toBe(
+    "Checking the strategy against your brand",
+  );
 
   const fullMonthItems = planningChecklist(
     [],

@@ -609,7 +609,8 @@ describe("Plan", () => {
     expect(html).toContain(" so far");
     expect(html).toContain("Reviewing your channels");
     expect(html).toContain("Mapping your positioning and topics");
-    expect(html).toContain("Planning four weeks, day by day");
+    expect(html).toContain("Writing your posts");
+    expect(html).not.toContain("Planning four weeks, day by day");
     expect(html).toContain("Checking the strategy against your brand");
     expect(html).toContain("Choosing your idea, channels and pillars");
     expect(html).not.toContain("Approve strategy");

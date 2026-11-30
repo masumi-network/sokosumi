@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   EXAMPLE_PLANNING_PHASES,
   elapsedLabel,
+  INITIAL_PLANNING_PHASES,
   PLANNING_PHASES,
   workChecklist,
 } from "./checklist";
@@ -40,7 +41,13 @@ describe("workChecklist", () => {
     ]);
   });
 
-  it("defines four clear phases for both full-month and example-only strategy waits", () => {
+  it("defines four clear phases for initial, full-month, and example-only strategy waits", () => {
+    expect(INITIAL_PLANNING_PHASES.map((phase) => phase.label)).toEqual([
+      "Reviewing your channels",
+      "Mapping your positioning and topics",
+      "Writing your posts",
+      "Checking the strategy against your brand",
+    ]);
     expect(PLANNING_PHASES.map((phase) => phase.label)).toEqual([
       "Reviewing your channels",
       "Mapping your positioning and topics",

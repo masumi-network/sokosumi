@@ -1041,7 +1041,7 @@ it("moves between plan tabs with the arrow keys", async () => {
   expect(text()).not.toContain("Connect your numbers");
 });
 
-it("omits Your month for example-only strategies and falls back to Your funnel if month was selected", async () => {
+it("omits Your month for example-only strategies, preserves fallback selection and focus, and keeps Your funnel if month returns", async () => {
   const renderWithStrategy = (
     nextStrategy: NonNullable<CmoOverview["strategy"]>,
   ) =>
@@ -1066,49 +1066,110 @@ it("omits Your month for example-only strategies and falls back to Your funnel i
       (element) => element.textContent,
     );
   const selected = () =>
-    container.querySelector('[role="tab"][aria-selected="true"]');
+    container.querySelector<HTMLButtonElement>(
+      '[role="tab"][aria-selected="true"]',
+    );
+  const expandStrategy = async () => {
+    const toggle = container.querySelector<HTMLButtonElement>(
+      ".ob-fullplan-head button",
+    );
+    if (toggle?.getAttribute("aria-expanded") !== "true") {
+      await act(async () => toggle?.click());
+    }
+  };
+  const exampleOnlyStrategy = {
+    ...strategy,
+    monthWriter: { state: "examples" as const, attempts: 0 },
+  };
 
-  // Start with a full-month strategy and select "Your month".
+  // Start with a full-month strategy, expand "The full strategy", and focus "Your month".
+  await act(async () => renderWithStrategy(strategy));
+  await expandStrategy();
+  expect(tabLabels()).toEqual([
+    "Your funnel",
+    "Your month",
+    "How we know it works",
+  ]);
+  const funnelTab = container.querySelector<HTMLButtonElement>("#ob-tab-plan");
+  await act(async () => {
+    funnelTab?.focus();
+    document.activeElement?.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }),
+    );
+  });
+  expect(selected()?.textContent).toBe("Your month");
+  expect(document.activeElement?.id).toBe("ob-tab-month");
+  expect(text()).toContain("Up first");
+
+  // Re-render as example-only: "Your month" disappears, selection and focus move to "Your funnel".
+  await act(async () => renderWithStrategy(exampleOnlyStrategy));
+  expect(tabLabels()).toEqual(["Your funnel", "How we know it works"]);
+  expect(text()).not.toContain("Your month");
+  expect(text()).not.toContain("Up first");
+  expect(selected()?.textContent).toBe("Your funnel");
+  expect(document.activeElement?.id).toBe("ob-tab-plan");
+  expect(container.querySelector("#ob-tabpanel-plan")).not.toBeNull();
+
+  // Keyboard navigation sent to the focused element wraps across the two remaining tabs.
+  await act(async () => {
+    document.activeElement?.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }),
+    );
+  });
+  expect(selected()?.textContent).toBe("How we know it works");
+  expect(document.activeElement?.id).toBe("ob-tab-results");
+  await act(async () => {
+    document.activeElement?.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }),
+    );
+  });
+  expect(selected()?.textContent).toBe("Your funnel");
+  expect(document.activeElement?.id).toBe("ob-tab-plan");
+
+  // Restoring the full calendar keeps "Your funnel" selected (never re-selects "Your month").
   await act(async () => renderWithStrategy(strategy));
   expect(tabLabels()).toEqual([
     "Your funnel",
     "Your month",
     "How we know it works",
   ]);
-  await act(async () =>
-    [...container.querySelectorAll<HTMLElement>('[role="tab"]')]
-      .find((tab) => tab.textContent === "Your month")
-      ?.click(),
-  );
-  expect(selected()?.textContent).toBe("Your month");
-  expect(text()).toContain("Up first");
-
-  // Re-render as example-only: "Your month" disappears and selection falls back to "Your funnel".
-  await act(async () =>
-    renderWithStrategy({
-      ...strategy,
-      monthWriter: { state: "examples", attempts: 0 },
-    }),
-  );
-  expect(tabLabels()).toEqual(["Your funnel", "How we know it works"]);
-  expect(text()).not.toContain("Your month");
-  expect(text()).not.toContain("Up first");
   expect(selected()?.textContent).toBe("Your funnel");
   expect(container.querySelector("#ob-tabpanel-plan")).not.toBeNull();
 
-  // Keyboard navigation wraps cleanly between the two remaining tabs.
+  // Focus inside the "Your month" panel also moves cleanly to "Your funnel" when Month disappears.
   await act(async () => {
-    selected()?.dispatchEvent(
+    document.activeElement?.dispatchEvent(
       new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }),
     );
   });
-  expect(selected()?.textContent).toBe("How we know it works");
-  await act(async () => {
-    selected()?.dispatchEvent(
-      new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }),
-    );
-  });
+  expect(selected()?.textContent).toBe("Your month");
+  const monthEntry = container.querySelector<HTMLButtonElement>(
+    "#ob-tabpanel-month button.ob-entry",
+  );
+  expect(monthEntry).not.toBeNull();
+  await act(async () => monthEntry?.focus());
+  expect(document.activeElement).toBe(monthEntry);
+
+  await act(async () => renderWithStrategy(exampleOnlyStrategy));
   expect(selected()?.textContent).toBe("Your funnel");
+  expect(document.activeElement?.id).toBe("ob-tab-plan");
+
+  // Focus on an outside control ("Approve strategy") is never stolen when Month disappears.
+  await act(async () => renderWithStrategy(strategy));
+  await act(async () =>
+    container.querySelector<HTMLButtonElement>("#ob-tab-month")?.click(),
+  );
+  expect(selected()?.textContent).toBe("Your month");
+  const approveButton = [
+    ...container.querySelectorAll<HTMLButtonElement>("button"),
+  ].find((button) => button.textContent?.includes("Approve strategy"));
+  expect(approveButton).toBeDefined();
+  await act(async () => approveButton?.focus());
+  expect(document.activeElement).toBe(approveButton);
+
+  await act(async () => renderWithStrategy(exampleOnlyStrategy));
+  expect(selected()?.textContent).toBe("Your funnel");
+  expect(document.activeElement).toBe(approveButton);
 });
 
 // Asking for the plan: no second offer while the request is in flight.

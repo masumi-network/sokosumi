@@ -70,6 +70,14 @@ export const RESEARCH_PHASES = [
   { kinds: ["brain"], label: "Writing your Brand Brain" },
 ] as const;
 
+/** Before the first save lands, the writer mode (examples vs four weeks) is not yet known. */
+export const INITIAL_PLANNING_PHASES = [
+  { kinds: ["other"], label: "Reviewing your channels" },
+  { kinds: ["strategy"], label: "Mapping your positioning and topics" },
+  { kinds: [], label: "Writing your posts" },
+  { kinds: [], label: "Checking the strategy against your brand" },
+] as const;
+
 export const PLANNING_PHASES = [
   { kinds: ["other"], label: "Reviewing your channels" },
   { kinds: ["strategy"], label: "Mapping your positioning and topics" },
