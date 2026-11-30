@@ -116,19 +116,24 @@ describe("commands", () => {
   });
 
   it("keeps the sandbox's CA trust, so scripts can reach Core", async () => {
-    vi.stubEnv("NODE_EXTRA_CA_CERTS", "/etc/sandbox-ca.pem");
+    const command = { command: 'echo "$NODE_EXTRA_CA_CERTS"' };
+    // A login profile can supply a CA even when the test runner has none.
+    const caPath =
+      (await runCommand(command)).stdout.trim() || "/etc/sandbox-ca.pem";
+    vi.stubEnv("NODE_EXTRA_CA_CERTS", caPath);
     onTestFinished(() => {
       vi.unstubAllEnvs();
     });
 
-    // A host shell profile can replace the CA path after the process starts.
-    await runCommand({ command: "true" });
+    const result = await runCommand(command);
+    expect(result.stdout.trim()).toBe(caPath);
+    // A host profile can set the same CA, so also verify the runner passed it.
     expect(spawn).toHaveBeenLastCalledWith(
       "bash",
       expect.any(Array),
       expect.objectContaining({
         env: expect.objectContaining({
-          NODE_EXTRA_CA_CERTS: "/etc/sandbox-ca.pem",
+          NODE_EXTRA_CA_CERTS: caPath,
         }),
       }),
     );
