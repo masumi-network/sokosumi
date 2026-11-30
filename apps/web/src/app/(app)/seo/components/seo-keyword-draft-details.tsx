@@ -8,6 +8,7 @@ import {
   useSeoResultTranslations,
 } from "@/i18n/use-seo-result-translations";
 import { seoClickGain, seoKeywordBriefSite } from "./seo-keyword-map-model";
+import { SeoKeywordRecommendationHelp } from "./seo-keyword-recommendation-help";
 import {
   SEO_IDEA_SOURCES,
   type SeoKeywordGroup,
@@ -83,9 +84,16 @@ export function SeoKeywordDraftDetails({
       )}
       {assessment && (
         <div lang="en" className="space-y-1">
+          <p className="text-muted-foreground text-xs">
+            {result(
+              assessment.reason === "priority"
+                ? "keywords.shortlist.why.recommended"
+                : "keywords.shortlist.why.notRecommended",
+            )}
+          </p>
           <p className="font-medium">
             {result(`keywords.shortlist.${assessment.reason}`, {
-              median: assessment.medianExtra,
+              count: assessment.extra ?? 0,
             })}
           </p>
           {assessment.lift !== null &&
@@ -100,6 +108,8 @@ export function SeoKeywordDraftDetails({
                 })}
               </p>
             )}
+          {/* The criteria stand next to the verdict: a reason alone did not say what the bar is. */}
+          <SeoKeywordRecommendationHelp />
         </div>
       )}
       {gain && (
@@ -132,6 +142,9 @@ export function SeoKeywordDraftDetails({
                 </span>
               );
             })}
+          </span>
+          <span className="text-muted-foreground basis-full text-xs">
+            {result("keywords.shortlist.gainCondition")}
           </span>
         </div>
       )}

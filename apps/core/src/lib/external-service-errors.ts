@@ -1,5 +1,7 @@
 import * as Sentry from "@sentry/node";
 
+import { networkUsesSharedSchema } from "@/lib/network";
+
 import { recordCoreError, recordCoreWarning } from "./evlog.js";
 import { messageSafeErrorFields } from "./safe-error-fields.js";
 import { getEnvSecrets, redactDeep } from "./secret-redaction.js";
@@ -46,6 +48,18 @@ function getPrismaErrorCode(error: unknown): string | null {
 
   const code = (error as { code: unknown }).code;
   return typeof code === "string" ? code : null;
+}
+
+/** The driver's own SQLSTATE of a failed statement, from the adapter error. */
+function getDriverSqlState(error: unknown): string | null {
+  if (error === null || typeof error !== "object") {
+    return null;
+  }
+  const { meta } = error as {
+    meta?: { driverAdapterError?: { cause?: { originalCode?: unknown } } };
+  };
+  const originalCode = meta?.driverAdapterError?.cause?.originalCode;
+  return typeof originalCode === "string" ? originalCode : null;
 }
 
 /**
@@ -107,6 +121,16 @@ export function isTransientPrismaError(error: unknown): boolean {
   const code = getPrismaErrorCode(error);
   if (code === "P2034" || code === "P2028" || code === "P1017") {
     return true;
+  }
+  // The split layout runs raw SQL: a statement that loses a deadlock or a
+  // serialization race surfaces as P2010 with the driver's SQLSTATE (40P01,
+  // 40001) instead of the P2034 a model call answers. Only that structured
+  // code counts: the message quotes data and identifiers of the statement.
+  if (code === "P2010" && !networkUsesSharedSchema()) {
+    const sqlState = getDriverSqlState(error);
+    if (sqlState === "40P01" || sqlState === "40001") {
+      return true;
+    }
   }
 
   const message = getErrorMessage(error);

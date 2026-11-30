@@ -11,6 +11,8 @@ import type {
   SaveProjectSeoBrandTermsRequest,
   SaveProjectSeoCompetitorRequest,
   SaveProjectSeoKeywordRequest,
+  SetProjectSeoActionDismissedRequest,
+  SetProjectSeoReviewDismissedRequest,
   SyncProjectSeoStatisticsRequest,
   TaskScheduleRuleReplacement,
   UpdateProjectSeoScopeRequest,
@@ -45,21 +47,31 @@ export type SeoCommand =
       rule: TaskScheduleRuleReplacement;
     }
   | { kind: "request_analysis"; body: RequestProjectSeoAnalysisRequest }
+  /** The price terms never pass through the browser: the action approves them. */
+  | { kind: "continue_crawl"; continues: string; idempotencyKey: string }
   | { kind: "save_keyword"; body: SaveProjectSeoKeywordRequest }
   | { kind: "save_competitor"; body: SaveProjectSeoCompetitorRequest }
   | { kind: "acknowledge_review"; body: AcknowledgeProjectSeoReviewRequest }
+  | ({ kind: "set_action_dismissed" } & SetProjectSeoActionDismissedRequest)
+  | { kind: "set_review_dismissed"; body: SetProjectSeoReviewDismissedRequest }
   | { kind: "create_action_task"; body: CreateProjectSeoActionTaskRequest }
   | { kind: "sync_statistics"; body: SyncProjectSeoStatisticsRequest };
 
 /** A Google or goal decision belongs to the session that reviewed it. Older shared brief reviews identify the viewer. */
 export function seoReviewIdentity(command: SeoCommand) {
-  if (command.kind === "monitor_run_now") return "session";
+  if (command.kind === "monitor_run_now" || command.kind === "continue_crawl")
+    return "session";
   const analysis =
     command.kind === "request_analysis"
       ? command.body
       : command.kind === "create_monitor"
         ? command.body?.analysis
         : undefined;
-  if (analysis?.kind === "audit_full" || analysis?.setupGoal) return "session";
+  if (
+    analysis?.kind === "audit_full" ||
+    analysis?.lightAudit ||
+    analysis?.setupGoal
+  )
+    return "session";
   return analysis?.sharedBrief ? "viewer" : null;
 }

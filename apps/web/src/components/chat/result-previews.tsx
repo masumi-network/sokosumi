@@ -311,9 +311,11 @@ export function ResultPreviewCard({
             statusLabels={buildTaskStatusLabels((key) => tTaskStatus(key))}
           />
         ) : (
-          <h3 className="text-foreground text-sm font-medium wrap-break-word">
+          // Not a heading: as with a message's own headings, the room's name
+          // stays the page's heading and the outline holds no message content.
+          <p className="text-foreground text-sm font-medium wrap-break-word">
             {result.title}
-          </h3>
+          </p>
         )}
         {jobHint ? (
           <p className="text-muted-foreground text-sm">{jobHint}</p>

@@ -38,8 +38,15 @@ vi.mock("@/app/chat/signal-actions", async (importOriginal) => ({
 }));
 
 vi.mock("@/app/chat/components/room-search-panel", () => ({
-  RoomSearchPanel: () => (
-    <button type="button" data-testid="room-search-trigger" />
+  RoomSearchPanel: ({
+    mobileTrigger,
+  }: Parameters<
+    typeof import("@/app/chat/components/room-search-panel").RoomSearchPanel
+  >[0]) => (
+    <>
+      <button type="button" data-testid="room-search-trigger" />
+      <div className="md:hidden">{mobileTrigger?.(() => undefined, null)}</div>
+    </>
   ),
 }));
 
@@ -711,13 +718,21 @@ describe("RoomsClient room header chrome", () => {
     expect(screen.getByTestId("room-open-title").tagName).not.toBe("BUTTON");
   });
 
-  it("shows a 1:1 Direct's face beside its name on a phone, not in the heading's name", () => {
+  it("shows a 1:1 Direct's face beside its name at every width, not in the heading's name", () => {
     renderRoom(humanDirectRoom());
 
     const heading = screen.getByRole("heading", { level: 1 });
     const face = screen.getByTestId("room-title-face");
     expect(heading).toContainElement(face);
-    expect(face).toHaveClass("md:hidden");
+    // Tablet hides the sidebar, so the header is the room's identity there
+    // too: no width swaps the face for the generic Direct icon.
+    expect(face.className).not.toMatch(/(^|\s)\w+:hidden/);
+    expect(heading.querySelector("svg")).toBeNull();
+    // The face fills its mark box: 24 px on a phone, the 20 px box from md.
+    expect(face.querySelector("[data-slot=avatar]")).toHaveClass(
+      "size-6",
+      "md:size-5",
+    );
     expect(face).toHaveAttribute("aria-hidden", "true");
     expect(heading).toHaveAccessibleName("Bob");
     // Only the face: presence or a bot's status hidden here would be seen
@@ -843,7 +858,7 @@ describe("RoomsClient room header chrome", () => {
     });
   });
 
-  it("gathers pinned, decisions, threads and members into one mobile menu", async () => {
+  it("gathers search, pinned, decisions, threads and members into one mobile menu", async () => {
     const user = userEvent.setup();
     renderRoom(channelRoom());
 
@@ -859,6 +874,7 @@ describe("RoomsClient room header chrome", () => {
     expect(
       screen.getAllByRole("menuitem").map((item) => item.textContent),
     ).toEqual([
+      "RoomSearch.open",
       "PinnedMessages.open",
       "Signals.Decisions.open",
       "UnreadThreads.open",
@@ -916,14 +932,14 @@ describe("RoomsClient room header chrome", () => {
     expect(within(panel).queryByText(/Decisions\.note$/)).toBeNull();
   });
 
-  it("offers only threads in a 1:1 Direct's mobile menu", async () => {
+  it("offers search and threads in a 1:1 Direct's mobile menu", async () => {
     const user = userEvent.setup();
     renderRoom(humanDirectRoom());
 
     await user.click(screen.getByTestId("room-header-menu-trigger"));
     expect(
       screen.getAllByRole("menuitem").map((item) => item.textContent),
-    ).toEqual(["UnreadThreads.open"]);
+    ).toEqual(["RoomSearch.open", "UnreadThreads.open"]);
   });
 
   it("shows the roster control on group directs without channel settings", async () => {

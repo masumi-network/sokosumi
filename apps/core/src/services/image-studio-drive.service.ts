@@ -9,6 +9,7 @@ import prisma from "@/lib/db/prisma";
 import { drivePut } from "@/lib/drive-blob";
 import { recordCoreWarning } from "@/lib/evlog";
 import { nudgeFileIndexing } from "@/lib/files/in-process-indexer";
+import { downloadableAssetWhere } from "@/lib/image-studio/list-query";
 import { messageSafeErrorFields } from "@/lib/safe-error-fields";
 import {
   activateDriveUploadResource,
@@ -111,6 +112,8 @@ export async function writeOwnerDriveFile(input: {
   name: string;
   bytes: Uint8Array;
   contentType: string;
+  /** False: the caller indexes this file itself (a benchmark fixture). */
+  nudgeIndexing?: false;
 }): Promise<(StudioAssetDriveFile & { url: string }) | null> {
   const { pathname, name, bytes, contentType } = input;
   const key = {
@@ -136,7 +139,7 @@ export async function writeOwnerDriveFile(input: {
     mimeType: contentType,
   });
   if (!activated) return null;
-  nudgeFileIndexing();
+  if (input.nudgeIndexing !== false) nudgeFileIndexing();
   return {
     id: activated.resourceId,
     name,
@@ -163,8 +166,13 @@ export async function ensureStudioAssetDriveFile(input: {
   jobId?: string;
 }): Promise<StudioAssetDriveFile | null> {
   const asset = await prisma.projectImageAsset.findFirst({
-    where: { id: input.assetId, projectId: input.projectId },
+    where: {
+      id: input.assetId,
+      projectId: input.projectId,
+      ...downloadableAssetWhere,
+    },
     select: {
+      bytes: true,
       blobPathname: true,
       contentType: true,
       prompt: true,
@@ -213,7 +221,7 @@ export async function ensureStudioAssetDriveFile(input: {
   return writeStudioDriveFile({
     ...input,
     name,
-    bytes: await readAssetBytes(asset.blobPathname),
+    bytes: await readAssetBytes(asset.blobPathname, asset.bytes),
     contentType: asset.contentType,
   });
 }

@@ -8,6 +8,8 @@ export function useSeoWorklistFocus(
   list: RefObject<HTMLUListElement | null>,
   focusStrategy: boolean,
   onFocusHandled: () => void,
+  /** A row that comes back to the list, by its action key; the list gives it the focus once it shows. */
+  returned?: { key: string | null; handled: () => void },
 ) {
   // Read in each render, before its commit: a new check can take away the filter, the row or the whole filter
   // line that has the focus.
@@ -22,6 +24,16 @@ export function useSeoWorklistFocus(
       target?.scrollIntoView?.({ block: "nearest" });
       target?.focus({ preventScroll: true });
       onFocusHandled();
+      return;
+    }
+    if (returned?.key) {
+      const row = list.current?.querySelector<HTMLElement>(
+        `[data-action-key="${returned.key}"]`,
+      );
+      if (row) {
+        row.focus({ preventScroll: true });
+        returned.handled();
+      }
       return;
     }
     if (!hadFocus.current || document.activeElement !== document.body) return;

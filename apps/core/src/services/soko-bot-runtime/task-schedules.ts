@@ -158,7 +158,7 @@ async function refusingHttp<T>(work: () => Promise<T>): Promise<T> {
 }
 
 export async function saveTaskSchedule(
-  runtime: RuntimeOperations,
+  runtime: Pick<RuntimeOperations, "commitReceipt">,
   input: ExecuteSokoBotToolInput,
   authorized: AuthorizedSokoBotRuntime,
 ): Promise<unknown> {
@@ -281,7 +281,7 @@ export async function saveTaskSchedule(
 }
 
 export async function removeTaskSchedule(
-  runtime: RuntimeOperations,
+  runtime: Pick<RuntimeOperations, "commitReceipt">,
   input: ExecuteSokoBotToolInput,
   authorized: AuthorizedSokoBotRuntime,
 ): Promise<unknown> {

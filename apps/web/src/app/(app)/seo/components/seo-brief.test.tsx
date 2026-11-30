@@ -175,7 +175,7 @@ it("sends only the selected goal reference when the reader starts a full audit",
     screen.queryByText("Purchases and signups from organic search"),
   ).toBeNull();
   await user.click(screen.getByRole("checkbox", { name: /Guide · Read/ }));
-  await user.click(screen.getByRole("button", { name: "Start check" }));
+  await user.click(screen.getByRole("button", { name: "Start full audit" }));
   expect(execute).toHaveBeenCalledOnce();
   const command = execute.mock.calls[0][0];
   expect(command.kind).toBe("request_analysis");
@@ -197,12 +197,12 @@ it("sends only the selected goal reference when the reader starts a full audit",
   }
 });
 
-it("explains why a rankings check cannot save a draft, then keeps the draft private when returning to a full audit", async () => {
+it("explains why a rankings check cannot save a draft, and sends the goal alone when the reader keeps the full audit private", async () => {
   const user = userEvent.setup();
   const execute = vi.fn().mockResolvedValue(true);
-  const review = {
+  const review = (analysisKind: "audit_full" | "rankings") => ({
     ...model(fixture),
-    analysisKind: "audit_full" as const,
+    analysisKind,
     reviewGoal: {
       scopeKey: "audit-scope",
       pageId: page.id,
@@ -213,27 +213,22 @@ it("explains why a rankings check cannot save a draft, then keeps the draft priv
     },
     execute,
     operationKey: () => "7aef7be8-3fcb-488f-84d8-35283331c737",
-  };
-  render(<SeoAnalysisDialog model={review} />, { wrapper });
-  const checkbox = screen.getByRole("checkbox", { name: /Guide · Buy/ });
-  expect(checkbox).toBeChecked();
-  await user.click(checkbox);
-  await user.click(screen.getByRole("button", { name: "Change options" }));
-  const kind = screen.getByRole("combobox", { name: "Check type" });
-  await user.click(kind);
-  await user.click(
-    await screen.findByRole("option", { name: "Keyword positions" }),
-  );
+  });
+  const rankings = render(<SeoAnalysisDialog model={review("rankings")} />, {
+    wrapper,
+  });
   const hint = messages.App.Seo.setup.goal.unsupportedCheck;
   expect(screen.getByText(hint)).toBeVisible();
   expect(screen.queryByRole("checkbox", { name: /Guide · Buy/ })).toBeNull();
-  await user.click(kind);
-  await user.click(await screen.findByRole("option", { name: "Full audit" }));
+  rankings.unmount();
+  render(<SeoAnalysisDialog model={review("audit_full")} />, { wrapper });
   expect(screen.queryByText(hint)).toBeNull();
-  expect(
-    screen.getByRole("checkbox", { name: /Guide · Buy/ }),
-  ).not.toBeChecked();
-  await user.click(screen.getByRole("button", { name: "Start check" }));
+  // The review of the full audit shares the goal only while the reader leaves its box ticked.
+  const checkbox = screen.getByRole("checkbox", { name: /Guide · Buy/ });
+  expect(checkbox).toBeChecked();
+  await user.click(checkbox);
+  expect(checkbox).not.toBeChecked();
+  await user.click(screen.getByRole("button", { name: "Start full audit" }));
   expect(execute).toHaveBeenCalledOnce();
   const body = execute.mock.calls[0][0].body;
   expect(body.setupGoal).toEqual({
@@ -306,7 +301,7 @@ it("shows the ranked sales or support page on Actions and its advice in the matc
     };
   }
   const { rerender } = render(
-    <SeoActions model={withGoal("sales", [sales, help])} />,
+    <SeoActions model={withGoal("sales", [sales, help])} openPage={vi.fn()} />,
     { wrapper },
   );
   const recommendation = () =>
@@ -315,7 +310,12 @@ it("shows the ranked sales or support page on Actions and its advice in the matc
     recommendation().getByRole("link", { name: "Pricing" }),
   ).toHaveAttribute("href", price.url);
   expect(recommendation().getByText(sales.nextStep)).toBeVisible();
-  rerender(<SeoActions model={withGoal("support", [help, sales])} />);
+  rerender(
+    <SeoActions
+      model={withGoal("support", [help, sales])}
+      openPage={vi.fn()}
+    />,
+  );
   expect(recommendation().getByRole("link", { name: "Help" })).toHaveAttribute(
     "href",
     support.url,
@@ -408,4 +408,74 @@ it("shows the reported GA4 event, private periods and counts, without treating a
   ).toHaveTextContent("1 event");
   expect(outcomes.getByText(/comparable periods/)).toBeVisible();
   expect(outcomes.queryByText("Before the change")).toBeNull();
+});
+
+type BriefRead = { data?: SeoAuditBrief; error?: boolean; retrying?: boolean };
+const showBriefLine = (brief: BriefRead) => {
+  const reload = vi.fn();
+  const edit = vi.fn();
+  const component = (read: BriefRead) => (
+    <SeoBriefSummary
+      model={
+        { data, brief: { ...read, reload } } as unknown as SeoWorkspaceModel
+      }
+      edit={edit}
+    />
+  );
+  const { rerender } = render(component(brief), { wrapper });
+  return {
+    reload,
+    edit,
+    update: (read: BriefRead) => rerender(component(read)),
+  };
+};
+
+it("names the running brief read and offers no button until it ends", () => {
+  const { edit } = showBriefLine({ data: undefined, error: false });
+  expect(screen.getByRole("status")).toHaveTextContent(
+    messages.App.Seo.brief.loading,
+  );
+  expect(screen.queryByText(messages.App.Seo.loading)).toBeNull();
+  expect(screen.queryByRole("button", { name: /brief/i })).toBeNull();
+  expect(edit).not.toHaveBeenCalled();
+});
+
+it("retries a failed brief read in place of Add brief", async () => {
+  const { reload, update } = showBriefLine({ data: undefined, error: true });
+  expect(screen.getByRole("alert")).toHaveTextContent(
+    messages.App.Seo.brief.readFailed,
+  );
+  expect(screen.queryByRole("button", { name: /brief/i })).toBeNull();
+  await userEvent.click(
+    screen.getByRole("button", { name: messages.App.Seo.brief.retry }),
+  );
+  expect(reload).toHaveBeenCalledTimes(1);
+  update({ retrying: true });
+  const retry = screen.getByRole("button", {
+    name: messages.App.Seo.brief.retry,
+  });
+  expect(retry).toHaveFocus();
+  expect(retry).toHaveAttribute("aria-busy", "true");
+});
+
+it("offers Add brief only once a read says there is none", async () => {
+  const { edit } = showBriefLine({
+    data: {
+      ...fixture,
+      revision: 0,
+      updatedAt: null,
+      objective: null,
+      outcome: null,
+      audience: null,
+      constraints: null,
+      pages: [],
+    },
+    error: false,
+  });
+  expect(screen.getByText(messages.App.Seo.brief.empty)).toBeVisible();
+  expect(screen.queryByRole("status")).toBeNull();
+  await userEvent.click(
+    screen.getByRole("button", { name: messages.App.Seo.brief.add }),
+  );
+  expect(edit).toHaveBeenCalledTimes(1);
 });

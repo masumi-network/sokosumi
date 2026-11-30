@@ -260,7 +260,11 @@
     "POST /chats/rooms/{id}/files": {
       "cli": "chats upload-file",
       "mcp": false,
-      "reason": "Mints a signed Blob upload URL; the file bytes then go to Blob storage, which an MCP tool cannot send."
+      "reason": "Mints a reusable Blob upload grant for Web and CLI; MCP uses chats_upload_url, a one-use link."
+    },
+    "POST /chats/rooms/{id}/files/upload-url": {
+      "cli": "chats upload-url",
+      "mcp": "chats_upload_url"
     },
     "GET /chats/saved-messages": {
       "cli": "chats saved",

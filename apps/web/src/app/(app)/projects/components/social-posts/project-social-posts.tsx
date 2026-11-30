@@ -1284,6 +1284,16 @@ export function ProjectSocialPosts({
         <SocialPostPreview
           account={previewAccountFor(post, connections)}
           compact
+          edit={
+            !readOnly && post.canEdit
+              ? {
+                  label: t("editNamed", {
+                    handle: actionSubject(post, t("thisDraft")),
+                  }),
+                  onSelect: () => setComposer({ kind: "edit", post }),
+                }
+              : undefined
+          }
           media={post.media}
           quotedPost={post.quotedPost}
           onSeeMore={openPreview}
@@ -1322,7 +1332,7 @@ export function ProjectSocialPosts({
                     count: approvablePosts.length,
                   })}
                   checked={selectedApprovals.has(post.id)}
-                  className="size-6 lg:size-4"
+                  className="max-lg:size-6"
                   data-testid={`social-post-select-${post.id}`}
                   onCheckedChange={(value) =>
                     toggleApproveSelection(post, value === true)

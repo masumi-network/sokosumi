@@ -5,6 +5,7 @@ export const PAID_DATA_MARKUP_PERCENT = 150;
 /** Minimum charge for a completed full audit and the price of older fixed approvals. */
 export const SEO_FULL_AUDIT_CREDITS = 750;
 export const SEO_FULL_AUDIT_MARKUP_PERCENT = 50;
+export const SEO_LIGHT_AUDIT_MIN_CREDITS = 150;
 
 export function seoFullAuditPrice(maxCredits?: typeof SEO_FULL_AUDIT_CREDITS) {
   return {
@@ -13,6 +14,20 @@ export function seoFullAuditPrice(maxCredits?: typeof SEO_FULL_AUDIT_CREDITS) {
     minimumCredits: SEO_FULL_AUDIT_CREDITS,
     markupPercent: SEO_FULL_AUDIT_MARKUP_PERCENT,
     ...(maxCredits === undefined ? {} : { maxCredits }),
+  } as const;
+}
+/**
+ * Minimum charge of a crawl continuation (owner decision 2026-11-26): the next 500 pages of a crawl, with up to 15
+ * page audits, at all costs plus the full audit's markup and no upper limit.
+ */
+export const SEO_CRAWL_NEXT_MIN_CREDITS = 100;
+
+export function seoCrawlNextPrice() {
+  return {
+    kind: "cost_plus" as const,
+    version: 1 as const,
+    minimumCredits: SEO_CRAWL_NEXT_MIN_CREDITS,
+    markupPercent: SEO_FULL_AUDIT_MARKUP_PERCENT,
   } as const;
 }
 /** Provider spending bound for a newly priced full audit. */

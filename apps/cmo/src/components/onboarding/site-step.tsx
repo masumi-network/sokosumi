@@ -142,18 +142,30 @@ export function SiteStep({
       : null;
   const rivals =
     (brain?.competitors.length ?? 0) + (brain?.alternatives?.length ?? 0);
+  // Once any Brand Brain section is saved, writing has definitely started
+  // (even if more than 60 tool calls ran or a retry resumed saved sections).
+  const brainStarted = Boolean(found && found.saved > 0);
   const checklist = workChecklist(
     work?.steps ?? [],
     RESEARCH_PHASES,
     running,
-  ).map((item, at) => ({
+  ).map((item, at, items) => ({
     ...item,
     // The count, once the data gives one.
     label:
       at === 1 && rivals > 0
         ? `Comparing ${rivals} ${rivals === 1 ? "competitor" : "competitors"}`
         : item.label,
-    state: brain && !running ? ("done" as const) : item.state,
+    state:
+      brain && !running
+        ? ("done" as const)
+        : brainStarted
+          ? at === items.length - 1
+            ? running
+              ? ("working" as const)
+              : ("next" as const)
+            : ("done" as const)
+          : item.state,
   }));
   const elapsed = useElapsed(work?.startedAt, running);
 

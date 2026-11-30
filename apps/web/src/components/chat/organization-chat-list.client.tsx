@@ -3,10 +3,11 @@
 import {
   type ChatRoom,
   type ChatRoomInvitation,
-  SokoBotStatus,
   type StarredChatRoomOrder,
 } from "@sokosumi/core-client";
+import { Users } from "lucide-react";
 import { MotionConfig, useReducedMotion } from "motion/react";
+import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { useMemo, useRef, useState } from "react";
@@ -20,8 +21,10 @@ import {
   useRoomWorkspaceName,
 } from "@/app/chat/components/use-room-display-name";
 import { canManageChannelSettings } from "@/app/chat/utils/channel-member-permissions";
+import { AGENTS_ROUTE } from "@/app/components/sidebar/components/sidebar-sections";
 import { SokoBotStatusLine } from "@/components/soko-bot/soko-bot-status-line";
 import { Collapsible } from "@/components/ui/collapsible";
+import { SheetClose } from "@/components/ui/sheet";
 import {
   SidebarGroup,
   SidebarGroupContent,
@@ -33,6 +36,7 @@ import { SidebarSectionContent } from "@/components/ui/sidebar-section";
 import { useChatUnreadsFilter } from "@/hooks/effects/use-chat-unreads-filter";
 import { useRememberPinnedRooms } from "@/hooks/effects/use-remember-pinned-rooms";
 import { cn } from "@/lib/utils";
+import { isPathActive } from "@/lib/utils/is-path-active";
 import { moveIdToSlot } from "@/lib/utils/move-id";
 import {
   getActiveRoomIdFromPathname,
@@ -67,7 +71,10 @@ import {
   ChatUnreadsFilterChip,
 } from "./chat-unread-nav-rows";
 import { DirectRoomAvatarStack } from "./direct-room-avatar-stack";
-import { isDirectWithSokoBot } from "./direct-room-participants";
+import {
+  isDirectWithSokoBot,
+  ownSokoBotIdOfDirect,
+} from "./direct-room-participants";
 import {
   limitSidebarChannels,
   limitSidebarSectionRooms,
@@ -77,7 +84,11 @@ import {
   reorderPinnedOrganizationChatRoomsAction,
 } from "./organization-chat-list.actions";
 import { partitionRoomsForSidebar } from "./partition-rooms-for-sidebar";
-import { useLiveSokoBotStatus } from "./personal-assistant-chrome-store";
+import {
+  SokoBotDirectRowContext,
+  SokoBotRowRoleContext,
+  useLiveSokoBotStatus,
+} from "./personal-assistant-chrome-store";
 import {
   resolveChatsAttention,
   resolveSectionAttention,
@@ -123,8 +134,15 @@ interface OrganizationChatListProps {
    * chip instead.
    */
   withChatsHeading?: boolean;
+  /**
+   * Your bot's row under Direct messages. Rendered twice: once in the
+   * section to be seen (`view`), once above the list as its one poll
+   * (`publish`, see `SokoBotRowRoleContext`).
+   */
   directFooter?: React.ReactNode;
   afterCatchUp?: React.ReactNode;
+  /** Pinned rooms of other workspaces the server read, for the first paint. */
+  elsewherePins?: ChatRoom[];
 }
 
 export function OrganizationChatList({
@@ -139,11 +157,13 @@ export function OrganizationChatList({
   withChatsHeading = false,
   directFooter,
   afterCatchUp,
+  elsewherePins,
 }: OrganizationChatListProps) {
   const t = useTranslations("App.Channels");
   const roomDisplayName = useRoomDisplayName();
   const tExternal = useTranslations("App.Channels.External");
   const tActions = useTranslations("App.Channels.Actions");
+  const tSokoBot = useTranslations("App.Sidebar.Content.SokoBot");
   const liveSokoBot = useLiveSokoBotStatus();
   const roomWorkspaceName = useRoomWorkspaceName();
   const pathname = usePathname();
@@ -215,6 +235,7 @@ export function OrganizationChatList({
     organizationId,
     activeRoomId,
     enabled: !paintOnly,
+    initialPins: elsewherePins,
   });
   const elsewhereRooms = paintOnly ? [] : otherWorkspaceRooms;
   // Core's two answers share no room. The active list can still be the old
@@ -418,12 +439,11 @@ export function OrganizationChatList({
               organization: room.organizationName,
             })
           : undefined,
-      // An idle bot's "Active 24m ago" is noise in the Direct list; only
-      // working, paused or failed show.
+      // Every status, idle too: the face's dot is aria-hidden, so on a
+      // pinned or unread Direct this line is the only status said.
       status:
         isDirect &&
         liveSokoBot &&
-        liveSokoBot.status !== SokoBotStatus.IDLE &&
         isDirectWithSokoBot(room, currentUserId, liveSokoBot.id) ? (
           <SokoBotStatusLine bot={liveSokoBot} />
         ) : undefined,
@@ -442,6 +462,59 @@ export function OrganizationChatList({
         !isOtherWorkspacePin &&
         canManageChannelSettings(room, isOrgOwnerOrAdmin),
       workspaceName: isOtherWorkspacePin ? roomWorkspaceName(room) : undefined,
+    };
+  }
+
+  // With the sidebar's bot row below it, a listed Direct with your own bot
+  // becomes that bot's one row, and the bot row stands down. Found from the
+  // rooms, not the poll, so the server's HTML lists the bot once too.
+  let directBot: ChatRoom | null = null;
+  let directBotId: string | null = null;
+  for (const room of directFooter ? directRows.visible : []) {
+    directBotId = ownSokoBotIdOfDirect(room, currentUserId);
+    if (directBotId) {
+      directBot = room;
+      break;
+    }
+  }
+  const isTeamActive = isPathActive(pathname, AGENTS_ROUTE);
+  const teamLink = (
+    <Link
+      href={AGENTS_ROUTE}
+      title={tSokoBot("team")}
+      aria-current={isTeamActive ? "page" : undefined}
+      // Its own 40px box (32px from `md`), clear of the room menu's: the
+      // gap is that menu's hit area reaching left (DESIGN.md, Touch targets).
+      className="text-muted-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground mr-1.5 flex size-10 shrink-0 items-center justify-center rounded-md transition-colors md:mr-0.5 md:size-8"
+    >
+      <Users className="size-4 md:size-3.5" aria-hidden />
+      <span className="sr-only">{tSokoBot("team")}</span>
+    </Link>
+  );
+
+  function directRowProps(room: ChatRoom): ChatRoomSidebarRowProps {
+    const props = roomRowProps(room);
+    if (room !== directBot) return props;
+    return {
+      ...props,
+      // Under the name, as the bot row had it, and said after the name.
+      // Until the bot row's first status (the server has none) the line holds
+      // its height, so the words arrive without moving the rows.
+      status: undefined,
+      subtitle:
+        liveSokoBot && liveSokoBot.id === directBotId ? (
+          <>
+            <span className="sr-only">, </span>
+            <SokoBotStatusLine bot={liveSokoBot} />
+          </>
+        ) : (
+          <span aria-hidden>{"\u00a0"}</span>
+        ),
+      trailingLink: dismissSheetOnNavigate ? (
+        <SheetClose asChild>{teamLink}</SheetClose>
+      ) : (
+        teamLink
+      ),
     };
   }
 
@@ -627,7 +700,7 @@ export function OrganizationChatList({
             <SidebarSectionContent>
               <SidebarMenu className="gap-0">
                 {directRows.visible.map((room) => (
-                  <ChatRoomSidebarRow key={room.id} {...roomRowProps(room)} />
+                  <ChatRoomSidebarRow key={room.id} {...directRowProps(room)} />
                 ))}
                 {directRows.hiddenCount > 0 ? (
                   <SidebarSectionShowMoreRow
@@ -659,7 +732,11 @@ export function OrganizationChatList({
                   </SidebarMenuItem>
                 ) : null}
               </SidebarMenu>
-              {directFooter}
+              <SokoBotDirectRowContext value={directBotId}>
+                <SokoBotRowRoleContext value="view">
+                  {directFooter}
+                </SokoBotRowRoleContext>
+              </SokoBotDirectRowContext>
             </SidebarSectionContent>
           </Collapsible>
         ) : null}
@@ -710,6 +787,12 @@ export function OrganizationChatList({
           chatArea
         )}
       </MotionConfig>
+      {/* Your bot's one poll, above everything that remounts or folds (the
+          All unreads filter's keyed list, Direct messages, the Chats
+          heading): the bot rows drawn in there only show its status. */}
+      <SokoBotRowRoleContext value="publish">
+        {directFooter}
+      </SokoBotRowRoleContext>
     </SidebarGroup>
   );
 }

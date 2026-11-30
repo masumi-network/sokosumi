@@ -2,6 +2,11 @@ import {
   CreditBucketReferenceType,
   type Prisma,
 } from "../generated/prisma/client.js";
+import { netTable, netType } from "../sql-tables.js";
+import {
+  findCreditBucketByReference,
+  insertCreditGrant,
+} from "./credit-grant-sql.js";
 
 function buildEnterprisePeriodCreditReferenceId(periodId: string): string {
   return periodId;
@@ -11,12 +16,51 @@ function buildEnterpriseTopUpCreditReferenceId(contractId: string): string {
   return contractId;
 }
 
+/**
+ * An enterprise contract's credits for a period or its top-up: once per
+ * period or contract id. A period always expires; a top-up may not.
+ */
+export type EnterpriseCredits = {
+  organizationId: string;
+  cents: bigint;
+  activatesAt: Date;
+} & (
+  | { kind: "enterprise_period"; periodId: string; expiresAt: Date }
+  | {
+      kind: "enterprise_top_up";
+      contractId: string;
+      /** Null never expires. */
+      expiresAt: Date | null;
+    }
+);
+
+/**
+ * Gives a contract's credits on the caller's transaction: Core's credits
+ * module (`grant`), which writes them with the bucket writers below.
+ */
+export type GrantEnterpriseCredits = (
+  credits: EnterpriseCredits,
+) => Promise<{ outcome: "granted" | "already_granted"; bucketId: string }>;
+
+/**
+ * Expires a contract's credits now, on the caller's transaction: Core's
+ * credits module (`expireEnterpriseGrants`), which writes it with
+ * `expireCreditBucketsNow`. Answers how many buckets it expired.
+ */
+export type ExpireEnterpriseCredits = (contract: {
+  periodIds: string[];
+  /** The contract's id when it has a top-up, else null. */
+  topUpContractId: string | null;
+  now: Date;
+}) => Promise<number>;
+
 interface CreateEnterprisePeriodCreditBucketParams {
   activatesAt: Date;
   amount: bigint;
   expiresAt: Date;
   organizationId: string;
   periodId: string;
+  splitSql?: boolean;
 }
 
 interface CreateEnterprisePeriodCreditBucketResult {
@@ -28,19 +72,45 @@ export async function createEnterprisePeriodCreditBucket(
   params: CreateEnterprisePeriodCreditBucketParams,
   tx: Prisma.TransactionClient,
 ): Promise<CreateEnterprisePeriodCreditBucketResult> {
+  const splitSql = params.splitSql === true;
   const referenceId = buildEnterprisePeriodCreditReferenceId(params.periodId);
-  const existingBucket = await tx.creditBucket.findUnique({
-    where: {
-      referenceId_referenceType: {
-        referenceId,
-        referenceType: CreditBucketReferenceType.ENTERPRISE_PERIOD,
-      },
-    },
-    select: { id: true },
-  });
+  const existingBucket = splitSql
+    ? await findCreditBucketByReference(
+        {
+          referenceId,
+          referenceType: CreditBucketReferenceType.ENTERPRISE_PERIOD,
+        },
+        tx,
+      )
+    : await tx.creditBucket.findUnique({
+        where: {
+          referenceId_referenceType: {
+            referenceId,
+            referenceType: CreditBucketReferenceType.ENTERPRISE_PERIOD,
+          },
+        },
+        select: { id: true },
+      });
 
   if (existingBucket) {
     return { bucketId: existingBucket.id, created: false };
+  }
+
+  if (splitSql) {
+    const { bucketId } = await insertCreditGrant(
+      {
+        activatesAt: params.activatesAt,
+        amount: params.amount,
+        expiresAt: params.expiresAt,
+        organizationId: params.organizationId,
+        referenceId,
+        referenceType: CreditBucketReferenceType.ENTERPRISE_PERIOD,
+        userId: null,
+      },
+      tx,
+    );
+
+    return { bucketId, created: true };
   }
 
   const transaction = await tx.transaction.create({
@@ -81,6 +151,7 @@ interface CreateEnterpriseTopUpCreditBucketParams {
   contractId: string;
   expiresAt: Date | null;
   organizationId: string;
+  splitSql?: boolean;
 }
 
 interface CreateEnterpriseTopUpCreditBucketResult {
@@ -92,19 +163,45 @@ export async function createEnterpriseTopUpCreditBucket(
   params: CreateEnterpriseTopUpCreditBucketParams,
   tx: Prisma.TransactionClient,
 ): Promise<CreateEnterpriseTopUpCreditBucketResult> {
+  const splitSql = params.splitSql === true;
   const referenceId = buildEnterpriseTopUpCreditReferenceId(params.contractId);
-  const existingBucket = await tx.creditBucket.findUnique({
-    where: {
-      referenceId_referenceType: {
-        referenceId,
-        referenceType: CreditBucketReferenceType.ENTERPRISE_TOP_UP,
-      },
-    },
-    select: { id: true },
-  });
+  const existingBucket = splitSql
+    ? await findCreditBucketByReference(
+        {
+          referenceId,
+          referenceType: CreditBucketReferenceType.ENTERPRISE_TOP_UP,
+        },
+        tx,
+      )
+    : await tx.creditBucket.findUnique({
+        where: {
+          referenceId_referenceType: {
+            referenceId,
+            referenceType: CreditBucketReferenceType.ENTERPRISE_TOP_UP,
+          },
+        },
+        select: { id: true },
+      });
 
   if (existingBucket) {
     return { bucketId: existingBucket.id, created: false };
+  }
+
+  if (splitSql) {
+    const { bucketId } = await insertCreditGrant(
+      {
+        activatesAt: params.activatesAt,
+        amount: params.amount,
+        expiresAt: params.expiresAt,
+        organizationId: params.organizationId,
+        referenceId,
+        referenceType: CreditBucketReferenceType.ENTERPRISE_TOP_UP,
+        userId: null,
+      },
+      tx,
+    );
+
+    return { bucketId, created: true };
   }
 
   const transaction = await tx.transaction.create({
@@ -144,6 +241,7 @@ export async function expireCreditBucketsNow(
     now?: Date;
     referenceIds: string[];
     referenceTypes: CreditBucketReferenceType[];
+    splitSql?: boolean;
   },
   tx: Prisma.TransactionClient,
 ): Promise<number> {
@@ -152,6 +250,17 @@ export async function expireCreditBucketsNow(
   }
 
   const now = params.now ?? new Date();
+  if (params.splitSql) {
+    const updatedAt = new Date();
+    return await tx.$executeRaw`
+      UPDATE ${netTable("mainnet", "credit_bucket")}
+      SET "expiresAt" = ${now}, "updatedAt" = ${updatedAt}
+      WHERE "referenceId" = ANY(${params.referenceIds}::text[])
+        AND "referenceType" = ANY(CAST(${params.referenceTypes}::text[] AS ${netType("mainnet", "CreditBucketReferenceType")}[]))
+        AND ("expiresAt" IS NULL OR "expiresAt" > ${now})
+    `;
+  }
+
   const result = await tx.creditBucket.updateMany({
     where: {
       referenceId: {
@@ -173,11 +282,22 @@ export async function expireCreditBucketsNow(
 export async function findEnterprisePeriodCreditBucket(
   periodId: string,
   tx: Prisma.TransactionClient,
+  options?: { splitSql?: boolean },
 ): Promise<{
   activatesAt: Date | null;
   expiresAt: Date | null;
   id: string;
 } | null> {
+  if (options?.splitSql) {
+    return await findCreditBucketByReference(
+      {
+        referenceId: buildEnterprisePeriodCreditReferenceId(periodId),
+        referenceType: CreditBucketReferenceType.ENTERPRISE_PERIOD,
+      },
+      tx,
+    );
+  }
+
   return await tx.creditBucket.findUnique({
     where: {
       referenceId_referenceType: {

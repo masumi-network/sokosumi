@@ -1,5 +1,5 @@
 import { TaskStatus } from "@sokosumi/core-client";
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { Activity, StrictMode, useState } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -24,6 +24,7 @@ vi.mock("./task-form", () => ({
     const [name, setName] = useState(initialValues.name);
     return (
       <input
+        id="task-name"
         aria-label="Task name"
         value={name}
         onChange={(event) => setName(event.target.value)}
@@ -83,6 +84,22 @@ describe("TaskEditModal", () => {
     expect(screen.getByLabelText("Task name")).toBe(field);
     expect(field).toHaveValue("Saved name 2");
     expect(field).toHaveFocus();
+  });
+
+  it("opens with focus in the title, not on Cancel, each time", async () => {
+    const { rerender } = render(<EditRoute savedName="Saved name" />);
+    await waitFor(() =>
+      expect(screen.getByLabelText("Task name")).toHaveFocus(),
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    rerender(<EditRoute savedName="Saved name" />);
+    reopenEdit("open-2");
+    rerender(<EditRoute savedName="Saved name" />);
+
+    await waitFor(() =>
+      expect(screen.getByLabelText("Task name")).toHaveFocus(),
+    );
   });
 
   it("opens from the saved task after Cancel, not from the cancelled edit", () => {

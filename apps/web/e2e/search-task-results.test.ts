@@ -1,8 +1,7 @@
 import assert from "node:assert/strict";
 import { mkdirSync } from "node:fs";
-import { after, before, describe, test } from "node:test";
-
 import { type Browser, chromium, type Locator, type Page } from "playwright";
+import { afterAll, beforeAll, describe, test } from "vitest";
 
 import { resolveBaseUrl, resolvePreviewCoreUrl } from "./base-url.ts";
 import { createMailbox } from "./mailbox.ts";
@@ -21,6 +20,7 @@ const CORE = (() => {
     return { url: "", skip: (error as Error).message };
   }
 })();
+if (CORE.skip) process.stderr.write(`${CORE.skip}\n`);
 const RESULTS_DIR = new URL("./results/", import.meta.url).pathname;
 // Words in the result only: the brief and the name Sokosumi gives never say them.
 const NEEDLE = "annual discount";
@@ -121,15 +121,15 @@ async function createApiKey(page: Page) {
 }
 
 let browser: Browser;
-before(async () => {
+beforeAll(async () => {
   mkdirSync(RESULTS_DIR, { recursive: true });
   console.log(`E2E_BASE_URL=${BASE_URL}`);
   browser = await chromium.launch();
 });
-after(() => browser.close());
+afterAll(() => browser.close());
 
 for (const { name: size, isMobile, ...viewport } of PROJECTS) {
-  describe(size, { skip: CORE.skip }, () => {
+  describe(size, { skip: Boolean(CORE.skip) }, () => {
     test("finds a Task by words only in its result", async () => {
       const context = await browser.newContext({
         viewport,

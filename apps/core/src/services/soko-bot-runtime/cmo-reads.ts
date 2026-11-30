@@ -1,7 +1,6 @@
 import {
   cmoReadsOnDemand,
   getSokoBotVersion,
-  type MarketingStrategyPlan,
   SOKO_BOT_TOOL_INPUT_SCHEMAS,
 } from "@sokosumi/soko-bot";
 import prisma from "@/lib/db/prisma";
@@ -9,6 +8,7 @@ import { parseBrandBrain } from "@/services/brand-brain.service";
 import { findCusoForBot } from "@/services/cmo-cuso.service";
 import { listCmoReports } from "@/services/cmo-reports.service";
 import {
+  cmoStrategyVersionForProject,
   cmoTurnExecutesPlan,
   cmoWorkingStrategy,
 } from "@/services/cmo-strategy.service";
@@ -21,16 +21,10 @@ import {
   SokoBotRuntimeValidationError,
 } from "../soko-bot-runtime.service";
 
-/** What one read hands back at most; the rest is counted, never cut silently. */
-export const CMO_READ_CAP_BYTES = 24 * 1_024;
-/** Days a calendar read may span. */
-const MAX_CALENDAR_DAYS = 31;
-const DAY_MS = 86_400_000;
-const REPORTS_LISTED = 30;
+import { bytes, CMO_READ_CAP_BYTES } from "./cmo-calendar-pagination";
+import { type CmoReadPlan, readCmoCalendar } from "./cmo-read-calendar";
 
-function bytes(value: unknown): number {
-  return Buffer.byteLength(JSON.stringify(value) ?? "");
-}
+const REPORTS_LISTED = 30;
 
 /** Items while they fit the cap, with how many more matched. */
 export function capped<T>(
@@ -99,14 +93,26 @@ async function turnSeesThePlan(turnId: string): Promise<boolean> {
   return packet?.workspace?.marketing != null;
 }
 
-/** The strategy version this turn works on: the approved one while it executes. */
+/** The strategy version this turn works on: explicit project-scoped versionId, or approved while executing. */
 async function workingPlan(
   authorized: AuthorizedSokoBotRuntime,
   projectId: string,
-): Promise<{
-  plan: MarketingStrategyPlan | null;
-  approved: boolean;
-}> {
+  versionId?: string,
+): Promise<CmoReadPlan> {
+  if (versionId) {
+    const version = await cmoStrategyVersionForProject(projectId, versionId);
+    if (!version) {
+      throw new SokoBotRuntimeValidationError(
+        "No strategy version with this id exists for this project.",
+      );
+    }
+    return {
+      versionId: version.id,
+      plan: await readMarketingPlan(version),
+      approved: version.approvedAt != null,
+      approvedAtMs: version.approvedAt ? version.approvedAt.getTime() : null,
+    };
+  }
   const turn = await prisma.sokoBotTurn.findUnique({
     where: { id: authorized.turn.id },
     select: { source: true, clientTurnId: true },
@@ -116,21 +122,11 @@ async function workingPlan(
     turn ? cmoTurnExecutesPlan(turn) : false,
   );
   return {
+    versionId: version?.id ?? null,
     plan: await readMarketingPlan(version),
     approved: version?.approvedAt != null,
+    approvedAtMs: version?.approvedAt ? version.approvedAt.getTime() : null,
   };
-}
-
-function isoDay(value: Date): string {
-  return value.toISOString().slice(0, 10);
-}
-
-function daysBetween(from: string, to: string): number {
-  return Math.round((Date.parse(to) - Date.parse(from)) / DAY_MS);
-}
-
-function same(left: string | undefined, right: string): boolean {
-  return (left ?? "").trim().toLowerCase() === right.trim().toLowerCase();
 }
 
 export async function executeCmoRead(
@@ -140,49 +136,10 @@ export async function executeCmoRead(
 ): Promise<unknown> {
   const cuso = await cusoForRead(authorized);
   switch (input.capability) {
-    case "read_calendar": {
-      const query = SOKO_BOT_TOOL_INPUT_SCHEMAS.read_calendar.parse(
-        input.input,
+    case "read_calendar":
+      return readCmoCalendar(input.input, now, (versionId) =>
+        workingPlan(authorized, cuso.projectId, versionId),
       );
-      const from = query.from ?? isoDay(now);
-      const to = query.to ?? isoDay(new Date(Date.parse(from) + 6 * DAY_MS));
-      if (
-        !query.ids &&
-        (to < from || daysBetween(from, to) > MAX_CALENDAR_DAYS)
-      )
-        throw new SokoBotRuntimeValidationError(
-          `Read at most ${MAX_CALENDAR_DAYS} days at once, with to on or after from.`,
-        );
-      const { plan, approved } = await workingPlan(authorized, cuso.projectId);
-      if (!plan) return { pieces: [], note: "There is no strategy yet." };
-      const ids = query.ids ? new Set(query.ids) : null;
-      const matching = plan.calendar.filter(
-        (entry) =>
-          (ids
-            ? ids.has(entry.id) ||
-              (entry.socialPostId !== undefined && ids.has(entry.socialPostId))
-            : entry.date >= from && entry.date <= to) &&
-          (!query.network || same(entry.channel, query.network)) &&
-          (!query.pillar || same(entry.pillar, query.pillar)) &&
-          (!query.status || same(entry.status, query.status)),
-      );
-      const { items, more } = capped(matching);
-      return {
-        strategy: { month: plan.month, approved },
-        ...(ids ? { ids: [...ids] } : { from, to }),
-        pieces: items,
-        matched: matching.length,
-        ...(more > 0
-          ? {
-              more,
-              note: `${more} more pieces match: read a narrower range, or narrow by network, pillar or status.`,
-            }
-          : {}),
-        ...(matching.length === 0
-          ? { note: "No piece matches: say so rather than guess." }
-          : {}),
-      };
-    }
     case "read_strategy": {
       const { part } = SOKO_BOT_TOOL_INPUT_SCHEMAS.read_strategy.parse(
         input.input,

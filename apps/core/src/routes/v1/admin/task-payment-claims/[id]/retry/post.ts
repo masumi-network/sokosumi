@@ -1,8 +1,12 @@
 import { createRoute } from "@hono/zod-openapi";
-
 import { conflict } from "@/helpers/error";
+import { requireMainnetMasumiPayment } from "@/helpers/mainnet-masumi-payment";
 import { jsonErrorResponse, jsonSuccessResponse } from "@/helpers/openapi";
 import { ok } from "@/helpers/response";
+import {
+  createNetworkScope,
+  networkUsesSharedSchema,
+} from "@/lib/db/network-scope";
 import type { OpenAPIHonoWithAuth } from "@/lib/hono";
 import { requireAdminAuthContext } from "@/middleware/auth";
 import {
@@ -50,12 +54,22 @@ export default function mount(app: OpenAPIHonoWithAuth) {
     const { id } = c.req.valid("param");
     const { reason } = c.req.valid("json");
     const operator = requireAdminAuthContext(c.var.authContext);
+    requireMainnetMasumiPayment(c.var.networkScope);
+    // Today's deployment also handles a Preprod header while the switch is
+    // off. Only the split layout passes the request's scope to the service.
+    const scope = networkUsesSharedSchema()
+      ? createNetworkScope("mainnet")
+      : c.var.networkScope;
     if (
-      !(await retryReviewedTaskPaymentClaim({
-        claimId: id,
-        operatorId: operator.userId,
-        reason,
-      }))
+      !(await retryReviewedTaskPaymentClaim(
+        // The guard above keeps Preprod recovery closed until claims have their generation fence.
+        scope,
+        {
+          claimId: id,
+          operatorId: operator.userId,
+          reason,
+        },
+      ))
     ) {
       throw conflict("Task payment claim is not available for review");
     }

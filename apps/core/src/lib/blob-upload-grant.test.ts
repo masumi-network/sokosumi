@@ -79,6 +79,36 @@ describe("createBlobUploadGrant", () => {
     expect(expiresAtMs).toBeLessThanOrEqual(after + 10 * 60 * 1000 + 50);
   });
 
+  it("passes allowOverwrite through to presignUrl", async () => {
+    issueSignedTokenMock.mockResolvedValue({
+      delegationToken: "delegation",
+      clientSigningToken: "signing",
+      validUntil: Date.now() + 60_000,
+    });
+    presignUrlMock.mockResolvedValue({
+      presignedUrl: "https://blob.example/upload?sig=1",
+    });
+
+    await createBlobUploadGrant({
+      pathname: "users/u/chats/r/a-1.png",
+      contentType: "image/png",
+      maximumSizeInBytes: 10,
+      maxSizeBytes: 10,
+      access: "public",
+      addRandomSuffix: false,
+      allowOverwrite: false,
+      token: "rw-token",
+    });
+
+    expect(presignUrlMock).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({
+        addRandomSuffix: false,
+        allowOverwrite: false,
+      }),
+    );
+  });
+
   it("passes onUploadCompleted through to presignUrl", async () => {
     issueSignedTokenMock.mockResolvedValue({
       delegationToken: "delegation",

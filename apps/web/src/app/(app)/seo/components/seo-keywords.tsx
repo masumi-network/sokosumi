@@ -557,12 +557,7 @@ export function SeoKeywords({
                           {shown.volume ? (
                             <TableCell
                               className="text-right tabular-nums"
-                              // No number, no unit: the label names the empty value.
-                              data-label={
-                                volume === null
-                                  ? t("keywords.volume")
-                                  : undefined
-                              }
+                              data-label={t("keywords.volume")}
                             >
                               {volume === null ? (
                                 <span
@@ -575,9 +570,6 @@ export function SeoKeywords({
                                 <SeoBarNumber
                                   value={volume}
                                   max={mostSearched}
-                                  unit={result("keywords.volumeUnit", {
-                                    count: volume,
-                                  })}
                                 />
                               )}
                             </TableCell>

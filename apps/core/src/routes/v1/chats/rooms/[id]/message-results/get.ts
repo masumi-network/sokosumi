@@ -11,6 +11,7 @@ import {
 } from "@/lib/hono";
 import { messageSafeErrorFields } from "@/lib/safe-error-fields";
 import { requireUserAuthContext } from "@/middleware/auth";
+import { requestPreprodScope } from "@/middleware/network-scope";
 import { chatResultPreviewSchema } from "@/schemas/chat-result-preview.schema";
 import {
   hydrateChatResultSnapshots,
@@ -66,6 +67,8 @@ export default function mount(app: OpenAPIHonoWithAuth) {
   app.openapi(route, async (c) => {
     c.header("Cache-Control", "private, no-store");
     const auth = requireUserAuthContext(c.var.authContext);
+    // A refused Network scope answers its refusal here, before any card is read.
+    void c.var.networkScope.network;
     const { id } = c.req.valid("param");
     const { messageIds } = c.req.valid("query");
     await requireChatRoomUserMembership(id, auth.userId, prisma);
@@ -78,9 +81,13 @@ export default function mount(app: OpenAPIHonoWithAuth) {
       messageId: message.id,
       snapshots: readMessageResultSnapshots(message.metadata),
     }));
+    // A Preprod Job card reads live only on a Preprod request's own scope.
+    const preprodScope = requestPreprodScope(c);
     const scope = await preloadChatResultHydration(
       prepared.flatMap((message) => message.snapshots),
       auth.userId,
+      prisma,
+      preprodScope,
     );
     // One message failing to hydrate is omitted, so only its card errors.
     const settled = await Promise.allSettled(
@@ -90,6 +97,8 @@ export default function mount(app: OpenAPIHonoWithAuth) {
           message.snapshots,
           auth.userId,
           scope,
+          undefined,
+          preprodScope,
         ),
       })),
     );

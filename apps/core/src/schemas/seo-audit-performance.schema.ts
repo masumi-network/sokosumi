@@ -4,7 +4,7 @@ import {
   seoPositionedSearchBreakdownSchema,
   seoSearchQueryRowSchema,
 } from "./project-seo-traffic.schema";
-import { SEO_MAX_PAGES, seoUrlSchema } from "./seo-page.schema";
+import { SEO_MAX_PAGES, seoIdSchema, seoUrlSchema } from "./seo-page.schema";
 import { seoPageDiscoverySchema } from "./seo-page-discovery.schema";
 
 import {
@@ -67,6 +67,7 @@ export const auditClickHistorySchema = z.object({
 export type AuditClickHistory = z.infer<typeof auditClickHistorySchema>;
 export const seoAuditPerformanceSchema = periodTotals.extend({
   taskId: z.string(),
+  observationId: seoIdSchema.optional(),
   propertyId: z.string(),
   pageUrls: z.array(seoUrlSchema).max(SEO_MAX_PAGES),
   measuredPages: z.array(auditMeasuredPageSchema).max(SEO_MAX_PAGES),

@@ -1,8 +1,7 @@
 import assert from "node:assert/strict";
 import { mkdirSync } from "node:fs";
-import { after, before, describe, test } from "node:test";
-
 import { type Browser, chromium } from "playwright";
+import { afterAll, beforeAll, describe, test } from "vitest";
 
 import { resolveBaseUrl } from "./base-url.ts";
 import { signUpWithOrganization } from "./sign-up.ts";
@@ -25,11 +24,11 @@ const PROJECTS = [
 for (const { name, isMobile, ...viewport } of PROJECTS) {
   describe(name, () => {
     let browser: Browser;
-    before(async () => {
+    beforeAll(async () => {
       mkdirSync(RESULTS_DIR, { recursive: true });
       browser = await chromium.launch();
     });
-    after(() => browser.close());
+    afterAll(() => browser.close());
 
     test("new user starts an External channel from Catch up and posts in it", async () => {
       const context = await browser.newContext({
@@ -62,10 +61,10 @@ for (const { name, isMobile, ...viewport } of PROJECTS) {
         .getByRole("button", { name: "Message a teammate" })
         .count();
       await page.getByRole("button", { name: "Create a channel" }).click();
-      // Typed, not filled: the handle drives the name and an availability check.
+      // Typed, not filled: the name drives the link and an availability check.
       await page
-        .getByRole("textbox", { name: "Handle" })
-        .pressSequentially("launch-plans", { delay: 30 });
+        .getByRole("textbox", { name: "Name" })
+        .pressSequentially("Launch Plans", { delay: 30 });
       await page.getByRole("radio", { name: "External" }).click();
       await page.getByRole("button", { name: "Next" }).click();
       await page.getByRole("button", { name: "Create" }).click();

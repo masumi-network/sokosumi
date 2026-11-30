@@ -80,7 +80,14 @@ describe("room result hydration", () => {
       where: { id: messageId, roomId, deletedAt: null },
       select: { metadata: true },
     });
-    expect(mocks.hydrate).toHaveBeenCalledWith([], "reader");
+    // No Preprod scope: a Mainnet request reads its Preprod cards saved.
+    expect(mocks.hydrate).toHaveBeenCalledWith(
+      [],
+      "reader",
+      undefined,
+      undefined,
+      undefined,
+    );
   });
   it("returns 404 for a missing or deleted message", async () => {
     mocks.message.mockResolvedValue(null);

@@ -10,6 +10,8 @@ import {
   SOKO_BOT_ROUTE_CAPABILITIES,
   SOKO_BOT_ROUTES,
   SOKO_BOT_TAINTED_OWN_POST_CAPABILITIES,
+  SOKO_BOT_TAINTED_OWNER_SCHEDULE_ARTIFACT_CAPABILITIES,
+  SOKO_BOT_TAINTED_OWNER_UNSENT_POST_CAPABILITIES,
   SOKO_BOT_WEB_TAINTED_BLOCKED_CAPABILITIES,
   SOKO_BOT_WEB_TAINTED_OUTWARD_CAPABILITIES,
 } from "../policy.js";
@@ -17,6 +19,8 @@ import {
   applyVersionCapabilities,
   DEFAULT_SOKO_BOT_VERSION_ID,
   getSokoBotVersion,
+  SOKO_BOT_VERSIONS,
+  sokoBotAllowsTaintedOwnerPostOps,
 } from "../versions/index.js";
 
 const ADS_WRITES = [
@@ -312,6 +316,70 @@ describe("Soko Bot route capability ceilings", () => {
       expect(
         SOKO_BOT_TAINTED_OWN_POST_CAPABILITIES as readonly string[],
       ).not.toContain(outwardWrite);
+    }
+  });
+
+  it("keeps R11-B taintedOwnerPostOps off on every registered version and excludes publish, ads, and outward sends", () => {
+    for (const version of SOKO_BOT_VERSIONS) {
+      expect(sokoBotAllowsTaintedOwnerPostOps(version), version.id).toBe(false);
+    }
+    expect(
+      sokoBotAllowsTaintedOwnerPostOps({ taintedOwnerPostOps: true }),
+    ).toBe(true);
+    expect([...SOKO_BOT_TAINTED_OWNER_UNSENT_POST_CAPABILITIES]).toEqual([
+      "create_social_post",
+      "update_social_post",
+      "update_social_posts",
+      "schedule_social_post",
+      "cancel_social_post",
+    ]);
+    expect([...SOKO_BOT_TAINTED_OWNER_SCHEDULE_ARTIFACT_CAPABILITIES]).toEqual([
+      "upload_file",
+      "generate_image",
+    ]);
+    for (const artifact of SOKO_BOT_TAINTED_OWNER_SCHEDULE_ARTIFACT_CAPABILITIES) {
+      expect(SOKO_BOT_WEB_TAINTED_BLOCKED_CAPABILITIES).toContain(artifact);
+      expect(
+        SOKO_BOT_WEB_TAINTED_OUTWARD_CAPABILITIES as readonly string[],
+      ).not.toContain(artifact);
+    }
+    // Schedule creation/editing stays in OUTWARD so web-tainted chat or watch
+    // turns cannot plant or edit a future owner-authorized schedule prompt.
+    for (const scheduleMutation of [
+      "create_schedule",
+      "update_schedule",
+    ] as const) {
+      expect(SOKO_BOT_WEB_TAINTED_BLOCKED_CAPABILITIES).toContain(
+        scheduleMutation,
+      );
+      expect(SOKO_BOT_WEB_TAINTED_OUTWARD_CAPABILITIES).toContain(
+        scheduleMutation,
+      );
+    }
+    for (const blocked of [
+      "publish_social_post",
+      ...ADS_WRITES,
+      "post_chat",
+      "open_direct_chat",
+      "send_email_draft",
+      "run_integration_tool",
+      "add_newsletter_subscriber",
+      "publish_announcement",
+    ] as const) {
+      expect(
+        SOKO_BOT_TAINTED_OWNER_UNSENT_POST_CAPABILITIES as readonly string[],
+      ).not.toContain(blocked);
+    }
+    // Existing-post writes stay in OUTWARD so delegated follow-ups never inherit them.
+    for (const existingPostWrite of [
+      "update_social_post",
+      "update_social_posts",
+      "schedule_social_post",
+      "cancel_social_post",
+    ] as const) {
+      expect(SOKO_BOT_WEB_TAINTED_OUTWARD_CAPABILITIES).toContain(
+        existingPostWrite,
+      );
     }
   });
 

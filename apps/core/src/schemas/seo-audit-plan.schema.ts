@@ -33,10 +33,19 @@ export const seoAuditPlanKinds = [
 /** A target month, as YYYY-MM. */
 export const seoAuditPlanMonth = z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/);
 
+export const seoAuditPlanPriority = z.enum([
+  "high",
+  "medium",
+  "low",
+  "uncertain",
+]);
+
 export const seoAuditPlanStepSchema = z.object({
   /** Absent for a step that is not about one audited page. */
   pageUrl: seoUrlSchema.optional(),
   kind: z.enum(seoAuditPlanKinds).optional(),
+  /** Estimated priority in this audit. Older plans and rule-based fallbacks can omit it. */
+  priority: seoAuditPlanPriority.optional(),
   action: words(limits.action),
   why: words(limits.why),
   nextCheck: words(limits.nextCheck),

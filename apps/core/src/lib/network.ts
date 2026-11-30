@@ -1,4 +1,5 @@
 import type { TableNetwork } from "@sokosumi/database/sql-tables";
+import { hasAdminRole } from "@sokosumi/utils";
 import { createError } from "evlog";
 
 import { getEnv } from "@/config/env";
@@ -11,9 +12,6 @@ import { getEnv } from "@/config/env";
  */
 export type Network = TableNetwork;
 
-// Detached Soko Bot work runs on Mainnet until tickets 24 and 30 carry provenance.
-export const DETACHED_SOKO_BOT_NETWORK = "mainnet" satisfies Network;
-
 export const NETWORKS = [
   "mainnet",
   "preprod",
@@ -25,6 +23,12 @@ const _everyNetworkListed: Exclude<
 > extends never
   ? true
   : never = true;
+
+/** The Network a payload names in the spelling of the deployment's `NETWORK` (`PaymentSource.network`). */
+export const NETWORK_BY_NAME = {
+  Mainnet: "mainnet",
+  Preprod: "preprod",
+} as const satisfies Record<string, Network>;
 
 /**
  * Returns `value` as a Network, or throws. A missing or unknown Network is an
@@ -43,6 +47,12 @@ export function requireNetwork(value: unknown): Network {
   return network;
 }
 
+/** Whether Prisma can read both sides of a relation in today's public schema. */
+export function networkUsesSharedSchema(): boolean {
+  const { DATABASE_SCHEMA_SHARED, DATABASE_SCHEMA_MAINNET } = getEnv();
+  return DATABASE_SCHEMA_SHARED === DATABASE_SCHEMA_MAINNET;
+}
+
 /**
  * Whether Preprod, the Network in this database, is on:
  * `NETWORK_PREPROD_ENABLED`, which Core's startup check allows only while the
@@ -53,6 +63,45 @@ export function requireNetwork(value: unknown): Network {
  */
 export function isPreprodOn(): boolean {
   return getEnv().NETWORK_PREPROD_ENABLED;
+}
+
+/**
+ * Whether a user may use Preprod in one Workspace: the one copy of the rule.
+ * Never while Preprod is off. A platform admin always; otherwise the user's
+ * flag decides in their personal Workspace and the Organization's flag in an
+ * Organization Workspace. Reads nothing: the caller brings the flags it
+ * loaded, and has established that the Workspace is the user's own or that
+ * they are a member of its Organization.
+ */
+export function canUsePreprodInWorkspace(
+  user: { preprodEnabled?: boolean },
+  role: string | null | undefined,
+  /** `organization` is null for the personal Workspace. */
+  workspace: { organization: { preprodEnabled?: boolean } | null },
+): boolean {
+  if (!isPreprodOn()) return false;
+  if (hasAdminRole(role)) return true;
+  return (workspace.organization ?? user).preprodEnabled === true;
+}
+
+/** Keep interpreting scoped keys and headers while a configuration failure keeps Preprod offline. */
+export function isNetworkRoutingEnabled(): boolean {
+  const env = getEnv();
+  return (
+    env.NETWORK_PREPROD_ENABLED ||
+    env.missingPreprodMasumiVariables !== undefined
+  );
+}
+
+/** The Network that is not `network`: where a key used on one is looked up on the other. */
+export function otherNetwork(network: Network): Network {
+  const other = NETWORKS.find((candidate) => candidate !== network);
+  if (!other) throw new Error(`No Network besides ${network}`);
+  return other;
+}
+
+export function networksThatAreOn(): readonly Network[] {
+  return isPreprodOn() ? NETWORKS : ["mainnet"];
 }
 
 /**

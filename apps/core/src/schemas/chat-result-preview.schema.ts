@@ -159,8 +159,7 @@ const chatResultRemovedRecordSchema = z.object({
   kind: chatResultAvailableSchema.shape.kind,
 });
 
-/** Private persisted JSON. Only the protected result endpoints expose its data. */
-export const chatResultSnapshotSchema = z.object({
+const chatResultSnapshotFields = z.object({
   workspaceId: z.string(),
   reference: chatResultReferenceSchema,
   data: z.discriminatedUnion("state", [
@@ -169,6 +168,41 @@ export const chatResultSnapshotSchema = z.object({
   ]),
 });
 
-export type ChatResultSnapshot = z.infer<typeof chatResultSnapshotSchema>;
+/** Private persisted JSON. Only the protected result endpoints expose its data. */
+export type ChatResultSnapshot = z.infer<typeof chatResultSnapshotFields> & {
+  /** Set by a Preprod turn only; a snapshot without it is Mainnet's. */
+  network?: "preprod";
+  /**
+   * A Preprod Job card's parent Task when it was captured, null for none:
+   * shown saved only while that Task exists and is visible to the viewer.
+   */
+  parentTaskId?: string | null;
+};
+
+/**
+ * Only the exact Preprod marker on a Job card is kept, with the Job's parent
+ * Task at capture: a Job is the one card kind whose row lives on a Network,
+ * every other kind is a shared row read as on Mainnet. Any other `network`
+ * value is dropped, as before the tag existed, so a snapshot that read before
+ * still reads.
+ */
+export const chatResultSnapshotSchema = chatResultSnapshotFields
+  .extend({
+    network: z.unknown().optional(),
+    parentTaskId: z.unknown().optional(),
+  })
+  .transform(
+    ({ network, parentTaskId, ...snapshot }): ChatResultSnapshot =>
+      network === "preprod" && snapshot.reference.kind === "job"
+        ? {
+            ...snapshot,
+            network,
+            ...(typeof parentTaskId === "string" || parentTaskId === null
+              ? { parentTaskId }
+              : {}),
+          }
+        : snapshot,
+  );
+
 export type ChatResultAvailable = z.infer<typeof chatResultAvailableSchema>;
 export type ChatResultPreview = z.infer<typeof chatResultPreviewSchema>;

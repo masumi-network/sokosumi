@@ -30,6 +30,7 @@ const forProject = Object.fromEntries(
     "confirmCmoBrandBrainForProject",
     "connectCmoAdsForProject",
     "connectCmoMeasurementForProject",
+    "disconnectCmoSocialConnectionForProject",
     "finalizeCmoAdsForProject",
     "finalizeCmoMeasurementForProject",
     "finalizeCmoSocialConnectionForProject",
@@ -122,6 +123,7 @@ const {
   setAdCampaignStatus,
   connectChannel,
   connectSetupChannel,
+  disconnectChannel,
   finalizeChannel,
   finishAccounts,
   fixBrandSection,
@@ -347,6 +349,81 @@ describe("social accounts", () => {
         }),
       }),
     );
+  });
+
+  it("disconnects a social account on Cuso's Project and refreshes the overview", async () => {
+    const refreshed = cmoOverview({
+      projectId: "project-1",
+      channels: [
+        {
+          id: "conn-1",
+          provider: "x",
+          handle: "@acme",
+          displayName: null,
+          status: "DISCONNECTED",
+          personalProfile: false,
+        },
+      ],
+    });
+    forProject.disconnectCmoSocialConnectionForProject.mockResolvedValue({
+      data: {
+        data: {
+          id: "conn-1",
+          provider: "X",
+          status: "DISCONNECTED",
+        },
+      },
+    });
+    getCmoOverviewForProject.mockResolvedValue({
+      data: { data: refreshed },
+      response: { status: 200 },
+    });
+
+    const result = await disconnectChannel("project-1", "conn-1");
+    expect(
+      forProject.disconnectCmoSocialConnectionForProject,
+    ).toHaveBeenCalledWith(
+      expect.objectContaining({
+        path: { projectId: "project-1", connectionId: "conn-1" },
+      }),
+    );
+    expect(revalidatePath).toHaveBeenCalledWith("/");
+    expect(result).toEqual({ overview: refreshed, error: null });
+  });
+
+  it("returns Core's refusal when disconnecting a social account fails", async () => {
+    forProject.disconnectCmoSocialConnectionForProject.mockResolvedValue({
+      data: undefined,
+      error: { message: "Social connection not found" },
+    });
+
+    expect(await disconnectChannel("project-1", "conn-missing")).toEqual({
+      overview: null,
+      error: "Social connection not found",
+    });
+    expect(revalidatePath).not.toHaveBeenCalled();
+  });
+
+  it("surfaces a clear error when the post-disconnect overview refresh fails", async () => {
+    forProject.disconnectCmoSocialConnectionForProject.mockResolvedValue({
+      data: {
+        data: {
+          id: "conn-1",
+          provider: "X",
+          status: "DISCONNECTED",
+        },
+      },
+    });
+    getCmoOverviewForProject.mockResolvedValue({
+      data: undefined,
+      response: { status: 500 },
+    });
+
+    expect(await disconnectChannel("project-1", "conn-1")).toEqual({
+      overview: null,
+      error: "Could not refresh your accounts. Reload to check the status.",
+    });
+    expect(revalidatePath).toHaveBeenCalledWith("/");
   });
 
   it("finishes the connection on Cuso's Project", async () => {

@@ -251,6 +251,32 @@ it("opens a daily chart when the newest provider only has totals", () => {
   expect(screen.getByText("Sessions per day")).toBeVisible();
 });
 
+it("keeps the setup prompt out of view while the first Search Console report loads", async () => {
+  const report = Promise.withResolvers<void>();
+  beforeTraffic = () => report.promise;
+  const status = Promise.withResolvers<Response>();
+  renderTraffic(seoTestWorkspace(), "", true, status.promise);
+  expect(screen.queryByText("See how these pages perform")).toBeNull();
+  status.resolve(
+    Response.json({
+      provider: "search_console",
+      status: "connected",
+      source: "native",
+      name: "Google",
+    }),
+  );
+  await screen.findByRole("combobox", { name: "Traffic filter" });
+
+  await screen.findByText("Loading Search Console traffic.");
+  expect(screen.queryByText("See how these pages perform")).toBeNull();
+
+  report.resolve();
+  expect(
+    await screen.findByRole("heading", { name: "Daily search traffic" }),
+  ).toBeVisible();
+  expect(screen.queryByText("Loading Search Console traffic.")).toBeNull();
+});
+
 it("loads the whole website when the workspace also tracks a different domain and more than ten pages", async () => {
   const workspace = seoTestWorkspace();
   const home = workspace.pages[0];
@@ -402,15 +428,65 @@ describe("SEO Traffic search type", () => {
       await screen.findByText("Could not read traffic for this selection."),
     ).toBeVisible();
     await userEvent.click(screen.getByText("Saved reports for tracked pages"));
-    const failed = await screen.findByText(
-      "Could not check this connection. Try again.",
-    );
+    const failed = await screen.findByText("Could not check this connection.");
     expect(failed).toBeVisible();
-    expect(
-      within(failed.closest("section")!).getByRole("button", {
-        name: "Try again",
+    // One owner for the one failed read: the Traffic report's button, not a second one here.
+    expect(within(failed.closest("section")!).queryByRole("button")).toBeNull();
+    const connectionReads = () =>
+      vi
+        .mocked(fetch)
+        .mock.calls.filter(([url]) =>
+          String(url).endsWith("/connections/search_console"),
+        ).length;
+    const before = connectionReads();
+    const report = screen
+      .getByText("Could not read traffic for this selection.")
+      .closest<HTMLElement>("[role='status']");
+    if (!report) throw new Error("Missing failed traffic report");
+    await userEvent.click(
+      within(report).getByRole("button", { name: "Try again" }),
+    );
+    await waitFor(() => expect(connectionReads()).toBe(before + 1));
+  });
+
+  it("shows the queries as loading, not as a setup prompt, while the connection is read", async () => {
+    const response = Promise.withResolvers<Response>();
+    const workspace = seoTestWorkspace();
+    workspace.metrics = [
+      {
+        ...seoTestMetric(),
+        source: "ga4",
+        key: "sessions",
+        propertyId: "properties/1",
+      },
+    ];
+    renderTraffic(workspace, "", false, response.promise);
+    const section = screen
+      .getByRole("heading", { name: "Search Console queries" })
+      .closest("section");
+    if (!section) throw new Error("Missing search queries section");
+    const queries = within(section);
+    const loading = queries.getByRole("status");
+    expect(loading).not.toHaveAttribute("aria-busy", "true");
+    expect(loading).toHaveTextContent("Loading Search Console queries.");
+    expect(loading.querySelector('[data-slot="skeleton"]')).not.toBeNull();
+    // No cause is named and no connection is offered: the connection is not read yet.
+    expect(queries.queryByRole("button")).toBeNull();
+    expect(queries.queryByText("Search Console", { exact: true })).toBeNull();
+    response.resolve(
+      Response.json({
+        provider: "search_console",
+        name: "Search Console",
+        status: "not_connected",
+        source: "none",
+        canResume: false,
+        pendingConnectionId: null,
       }),
+    );
+    expect(
+      await queries.findByText("Search Console is not connected"),
     ).toBeVisible();
+    expect(queries.queryByRole("status")).toBeNull();
   });
 
   it("shows a scoped Search Console investigation only for complete matched weeks from the personal workspace", async () => {

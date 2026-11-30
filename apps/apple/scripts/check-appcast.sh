@@ -11,7 +11,7 @@
 #     <appcast.xml> <Sokosumi.dmg> <Sokosumi.app> <CHANGELOG.md>
 #
 # `Publish macOS DMG` runs it on the appcast generate_appcast wrote, with the
-# repository variable SPARKLE_ED_PUBLIC_KEY. test-check-appcast.sh covers it.
+# repository variable SPARKLE_ED_PUBLIC_KEY. __tests__/appcast.test.ts covers it.
 
 set -euo pipefail
 

@@ -1,9 +1,9 @@
 /**
  * Exa Agent runs: a question with a JSON schema, answered by Exa's agent from
- * pages it read, with a cost per run. Fixed efforts are a flat price; an
- * `email` field in the schema adds $0.02 per address found.
+ * pages it read, with a cost per run. Fixed efforts are a flat price.
  */
 import { getEnv } from "@/config/env";
+import { evalWorldWorkspace } from "@/lib/evals/eval-world-context";
 import { ExaUnavailableError } from "@/lib/soko-bot/exa";
 
 const EXA_AGENT_RUNS_URL = "https://api.exa.ai/agent/runs";
@@ -20,8 +20,6 @@ export const EXA_AGENT_EFFORT_USD: Record<ExaAgentEffort, number> = {
   medium: 0.1,
   high: 0.5,
 };
-/** Per address found, on top of the run. */
-export const EXA_AGENT_EMAIL_USD = 0.02;
 
 export interface ExaAgentRunInput {
   query: string;
@@ -116,7 +114,10 @@ export async function runExaAgent(
   } = {},
 ): Promise<ExaAgentRunResult> {
   const key = getEnv().EXA_API_KEY;
-  if (!key) throw new ExaUnavailableError("Exa is not configured");
+  // An eval lane's turn has no paid research run: the same answer as an
+  // environment without Exa, which its callers already report plainly.
+  if (!key || evalWorldWorkspace())
+    throw new ExaUnavailableError("Exa is not configured");
   const fetchImpl = options.fetchImpl ?? fetch;
   const headers = { "x-api-key": key, "content-type": "application/json" };
   const started = await fetchImpl(EXA_AGENT_RUNS_URL, {

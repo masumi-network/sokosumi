@@ -6,7 +6,11 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
-import { cmoOverview, cmoStrategyVersion } from "../../test-fixtures/cmo";
+import {
+  cmoBilling,
+  cmoOverview,
+  cmoStrategyVersion,
+} from "../../test-fixtures/cmo";
 import {
   asking,
   brain,
@@ -30,6 +34,7 @@ let root: Root;
 
 beforeEach(() => {
   window.scrollTo = vi.fn();
+  window.sessionStorage.clear();
   container = document.createElement("div");
   document.body.append(container);
   root = createRoot(container);
@@ -1041,6 +1046,137 @@ it("moves between plan tabs with the arrow keys", async () => {
   expect(text()).not.toContain("Connect your numbers");
 });
 
+it("omits Your month for example-only strategies, preserves fallback selection and focus, and keeps Your funnel if month returns", async () => {
+  const renderWithStrategy = (
+    nextStrategy: NonNullable<CmoOverview["strategy"]>,
+  ) =>
+    root.render(
+      <PlanStep
+        overview={cmoOverview({
+          onboardingStep: "strategy",
+          viewerCanApprove: true,
+          strategy: nextStrategy,
+        })}
+        phase="review"
+        onRequest={async () => null}
+        onSetAds={async () => null}
+        onAnswer={noop}
+        onUpdate={async () => null}
+        onApprove={noop}
+      />,
+    );
+
+  const tabLabels = () =>
+    [...container.querySelectorAll('[role="tab"]')].map(
+      (element) => element.textContent,
+    );
+  const selected = () =>
+    container.querySelector<HTMLButtonElement>(
+      '[role="tab"][aria-selected="true"]',
+    );
+  const expandStrategy = async () => {
+    const toggle = container.querySelector<HTMLButtonElement>(
+      ".ob-fullplan-head button",
+    );
+    if (toggle?.getAttribute("aria-expanded") !== "true") {
+      await act(async () => toggle?.click());
+    }
+  };
+  const exampleOnlyStrategy = {
+    ...strategy,
+    monthWriter: { state: "examples" as const, attempts: 0 },
+  };
+
+  // Start with a full-month strategy, expand "The full strategy", and focus "Your month".
+  await act(async () => renderWithStrategy(strategy));
+  await expandStrategy();
+  expect(tabLabels()).toEqual([
+    "Your funnel",
+    "Your month",
+    "How we know it works",
+  ]);
+  const funnelTab = container.querySelector<HTMLButtonElement>("#ob-tab-plan");
+  await act(async () => {
+    funnelTab?.focus();
+    document.activeElement?.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }),
+    );
+  });
+  expect(selected()?.textContent).toBe("Your month");
+  expect(document.activeElement?.id).toBe("ob-tab-month");
+  expect(text()).toContain("Up first");
+
+  // Re-render as example-only: "Your month" disappears, selection and focus move to "Your funnel".
+  await act(async () => renderWithStrategy(exampleOnlyStrategy));
+  expect(tabLabels()).toEqual(["Your funnel", "How we know it works"]);
+  expect(text()).not.toContain("Your month");
+  expect(text()).not.toContain("Up first");
+  expect(selected()?.textContent).toBe("Your funnel");
+  expect(document.activeElement?.id).toBe("ob-tab-plan");
+  expect(container.querySelector("#ob-tabpanel-plan")).not.toBeNull();
+
+  // Keyboard navigation sent to the focused element wraps across the two remaining tabs.
+  await act(async () => {
+    document.activeElement?.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }),
+    );
+  });
+  expect(selected()?.textContent).toBe("How we know it works");
+  expect(document.activeElement?.id).toBe("ob-tab-results");
+  await act(async () => {
+    document.activeElement?.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }),
+    );
+  });
+  expect(selected()?.textContent).toBe("Your funnel");
+  expect(document.activeElement?.id).toBe("ob-tab-plan");
+
+  // Restoring the full calendar keeps "Your funnel" selected (never re-selects "Your month").
+  await act(async () => renderWithStrategy(strategy));
+  expect(tabLabels()).toEqual([
+    "Your funnel",
+    "Your month",
+    "How we know it works",
+  ]);
+  expect(selected()?.textContent).toBe("Your funnel");
+  expect(container.querySelector("#ob-tabpanel-plan")).not.toBeNull();
+
+  // Focus inside the "Your month" panel also moves cleanly to "Your funnel" when Month disappears.
+  await act(async () => {
+    document.activeElement?.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }),
+    );
+  });
+  expect(selected()?.textContent).toBe("Your month");
+  const monthEntry = container.querySelector<HTMLButtonElement>(
+    "#ob-tabpanel-month button.ob-entry",
+  );
+  expect(monthEntry).not.toBeNull();
+  await act(async () => monthEntry?.focus());
+  expect(document.activeElement).toBe(monthEntry);
+
+  await act(async () => renderWithStrategy(exampleOnlyStrategy));
+  expect(selected()?.textContent).toBe("Your funnel");
+  expect(document.activeElement?.id).toBe("ob-tab-plan");
+
+  // Focus on an outside control ("Approve strategy") is never stolen when Month disappears.
+  await act(async () => renderWithStrategy(strategy));
+  await act(async () =>
+    container.querySelector<HTMLButtonElement>("#ob-tab-month")?.click(),
+  );
+  expect(selected()?.textContent).toBe("Your month");
+  const approveButton = [
+    ...container.querySelectorAll<HTMLButtonElement>("button"),
+  ].find((button) => button.textContent?.includes("Approve strategy"));
+  expect(approveButton).toBeDefined();
+  await act(async () => approveButton?.focus());
+  expect(document.activeElement).toBe(approveButton);
+
+  await act(async () => renderWithStrategy(exampleOnlyStrategy));
+  expect(selected()?.textContent).toBe("Your funnel");
+  expect(document.activeElement).toBe(approveButton);
+});
+
 // Asking for the plan: no second offer while the request is in flight.
 
 it("holds Plan as writing once the plan is requested, until Core reports it", async () => {
@@ -1420,6 +1556,254 @@ it("celebrates on Launch without a failure in between, then opens the app on Go 
   expect(goToday).toHaveBeenCalledTimes(1);
 });
 
+it("shows the real plan floor and live status box on Launch success while planning, and instant loading on Go to Today", async () => {
+  let rejectGoToday!: (error: Error) => void;
+  const goToday = vi.fn(
+    () =>
+      new Promise<void>((_, reject) => {
+        rejectGoToday = reject;
+      }),
+  );
+  const exampleOverview = draft({
+    ...cmoStrategyVersion(new Date()),
+    channels: [active],
+    strategy: {
+      ...strategy,
+      channels: [
+        { channel: "x", cadence: "6 a day" },
+        { channel: "linkedin", cadence: "1 a day" },
+      ],
+      monthWriter: { state: "examples", attempts: 0 },
+    },
+    production: {
+      state: "planning",
+      ready: 0,
+      total: 6,
+      written: 0,
+      pictured: 0,
+      needPictures: 0,
+      finishedAt: null,
+      pillars: null,
+      level: "all_in",
+      beyondPlan: [],
+      withoutPicture: [],
+      retryAt: null,
+      writerFailed: false,
+      floor: null,
+    },
+  });
+  await act(async () =>
+    root.render(
+      <LaunchStep
+        overview={exampleOverview}
+        onConnect={async () => ({ url: null, error: null })}
+        onConnectAds={async () => ({ url: null, error: null })}
+        onSetPresenter={async () => ({ error: null })}
+        onClearPresenter={async () => ({ error: null })}
+        onGoToday={goToday}
+      />,
+    ),
+  );
+  await press("Launch Cuso");
+  expect(text()).toContain("Cuso is on it.");
+  expect(text()).not.toContain("6 posts and ads");
+  expect(text()).toMatch(/At least \d+ posts \(planning now\)/);
+  expect(text()).toContain("Planning your month, topic by topic");
+  expect(container.querySelector('[role="progressbar"]')).not.toBeNull();
+
+  // Clicking Go to Today immediately disables the button with loading text.
+  const goButton = [...container.querySelectorAll("button")].find((b) =>
+    b.textContent?.includes("Go to Today"),
+  );
+  expect(goButton).toBeDefined();
+  await act(async () => goButton?.click());
+  expect(goToday).toHaveBeenCalledTimes(1);
+  expect(goButton?.disabled).toBe(true);
+  expect(goButton?.textContent).toContain("Opening Today…");
+
+  // If finishAccounts rejects with a real error, button resets and shows alert.
+  await act(async () => rejectGoToday(new Error("Network offline")));
+  expect(goButton?.disabled).toBe(false);
+  expect(goButton?.textContent).toContain("Go to Today");
+  expect(container.querySelector('[role="alert"]')?.textContent).toContain(
+    "Could not open Today",
+  );
+});
+
+it("shows stopped status instead of planning now on Launch when Core's writer stopped", async () => {
+  const stoppedOverview = draft({
+    ...cmoStrategyVersion(new Date()),
+    channels: [active],
+    strategy: {
+      ...strategy,
+      channels: [
+        { channel: "x", cadence: "6 a day" },
+        { channel: "linkedin", cadence: "1 a day" },
+      ],
+      monthWriter: { state: "examples", attempts: 3 },
+    },
+    production: {
+      state: "stuck",
+      ready: 0,
+      total: 6,
+      written: 0,
+      pictured: 0,
+      needPictures: 0,
+      finishedAt: null,
+      pillars: null,
+      level: "all_in",
+      beyondPlan: [],
+      withoutPicture: [],
+      retryAt: null,
+      writerFailed: true,
+      floor: { promised: 196, made: 0 },
+    },
+  });
+  await act(async () =>
+    root.render(
+      <LaunchStep
+        overview={stoppedOverview}
+        onConnect={async () => ({ url: null, error: null })}
+        onConnectAds={async () => ({ url: null, error: null })}
+        onSetPresenter={async () => ({ error: null })}
+        onClearPresenter={async () => ({ error: null })}
+        onGoToday={() => {}}
+      />,
+    ),
+  );
+  await press("Launch Cuso");
+  expect(text()).toContain("Month planning stopped.");
+  expect(text()).not.toContain("Cuso is on it.");
+  expect(text()).not.toContain("makes your month now");
+  expect(text()).toContain("couldn't finish planning your month yet");
+  expect(text()).toContain("At least 196 posts (stopped)");
+  expect(text()).not.toContain("(planning now)");
+  expect(text()).toContain("Month planning stopped");
+  expect(text()).toContain("Our team has been told");
+});
+
+it("shows paused Launch heading, intro, status box, and summary when billing is past due or out of credits", async () => {
+  const pastDueOverview = draft({
+    ...cmoStrategyVersion(new Date()),
+    subscriptionActive: false,
+    billing: cmoBilling({ status: "past_due" }),
+    channels: [active],
+    strategy: {
+      ...strategy,
+      channels: [
+        { channel: "x", cadence: "6 a day" },
+        { channel: "linkedin", cadence: "1 a day" },
+      ],
+      monthWriter: { state: "examples", attempts: 0 },
+    },
+    production: {
+      state: "waiting",
+      ready: 0,
+      total: 6,
+      written: 0,
+      pictured: 0,
+      needPictures: 0,
+      finishedAt: null,
+      pillars: null,
+      level: "all_in",
+      beyondPlan: [],
+      withoutPicture: [],
+      retryAt: null,
+      writerFailed: false,
+      floor: { promised: 196, made: 0 },
+    },
+  });
+  await act(async () =>
+    root.render(
+      <LaunchStep
+        overview={pastDueOverview}
+        onConnect={async () => ({ url: null, error: null })}
+        onConnectAds={async () => ({ url: null, error: null })}
+        onSetPresenter={async () => ({ error: null })}
+        onClearPresenter={async () => ({ error: null })}
+        onGoToday={() => {}}
+      />,
+    ),
+  );
+  await press("Launch Cuso");
+  expect(text()).toContain("Cuso is paused.");
+  expect(text()).toContain("last payment failed");
+  expect(text()).toContain("Payment failed");
+  expect(text()).toContain("At least 196 posts (paused)");
+  expect(text()).not.toContain("Cuso is on it.");
+  expect(text()).not.toContain("makes your month now");
+  expect(text()).not.toContain("(planning now)");
+
+  // Out-of-credits with active subscription pauses new generation while noting scheduled posts can still go out.
+  const noCreditsOverview = draft({
+    ...pastDueOverview,
+    subscriptionActive: true,
+    billing: cmoBilling({ status: "active", availableCredits: 0 }),
+  });
+  await act(async () =>
+    root.render(
+      <LaunchStep
+        overview={noCreditsOverview}
+        onConnect={async () => ({ url: null, error: null })}
+        onConnectAds={async () => ({ url: null, error: null })}
+        onSetPresenter={async () => ({ error: null })}
+        onClearPresenter={async () => ({ error: null })}
+        onGoToday={() => {}}
+      />,
+    ),
+  );
+  expect(text()).toContain("Cuso is paused.");
+  expect(text()).toContain("Out of credits");
+  expect(text()).toContain("new planning and post generation wait");
+  expect(text()).toContain("Already-scheduled posts can still go out.");
+  expect(text()).not.toContain("planning and posting are paused");
+  expect(text()).toContain("At least 196 posts (paused)");
+  expect(text()).not.toContain("makes your month now");
+  expect(text()).not.toContain("(planning now)");
+});
+
+it("shows waiting for strategy on Launch when a non-example strategy snapshot is unapproved and waiting", async () => {
+  const unapprovedOverview = draft({
+    ...cmoStrategyVersion(null),
+    approvedStrategy: null,
+    channels: [active],
+    production: {
+      state: "waiting",
+      ready: 0,
+      total: 10,
+      written: 0,
+      pictured: 0,
+      needPictures: 0,
+      finishedAt: null,
+      pillars: null,
+      level: "all_in",
+      beyondPlan: [],
+      withoutPicture: [],
+      retryAt: null,
+      writerFailed: false,
+      floor: null,
+    },
+  });
+  await act(async () =>
+    root.render(
+      <LaunchStep
+        overview={unapprovedOverview}
+        onConnect={async () => ({ url: null, error: null })}
+        onConnectAds={async () => ({ url: null, error: null })}
+        onSetPresenter={async () => ({ error: null })}
+        onClearPresenter={async () => ({ error: null })}
+        onGoToday={() => {}}
+      />,
+    ),
+  );
+  await press("Launch Cuso");
+  expect(text()).toContain("Cuso is waiting for your strategy.");
+  expect(text()).toContain("Waiting for approval");
+  expect(text()).toContain("10 posts and ads (waiting for approval)");
+  expect(text()).not.toContain("Cuso is on it.");
+  expect(text()).not.toContain("makes your month now");
+});
+
 it("shows a connected handle that already starts with @ once", async () => {
   await act(async () =>
     root.render(
@@ -1463,4 +1847,415 @@ it("tells the owner what Core cut when Cuso could not fill the month", async () 
   );
   expect(text()).toContain("Less than Cuso planned");
   expect(text()).toContain("YouTube: 1 a day instead of 7 Shorts a day.");
+});
+
+it("keeps a pending correction visible on Your look and Profiles across close and reopen when Marketing today is absent", async () => {
+  const withoutMarketingToday = {
+    ...brain,
+    marketingToday: undefined,
+    channels: [{ name: "LinkedIn", url: "https://linkedin.com/company/acme" }],
+    profile: {
+      offer: { answer: "Rockets for founders", findings: [] },
+    },
+  };
+  let currentOverview = draft({
+    brandBrainConfirmedAt: null,
+    strategy: null,
+    brandBrain: withoutMarketingToday,
+    brandVisual: {
+      logoUrl: null,
+      colors: ["#112233", "#ff51ff"],
+      fonts: ["PP Mori"],
+      siteName: "Acme",
+      designMdUrl: null,
+      images: [],
+    },
+  });
+  const onFix = vi.fn(async (section: string, note: string) => {
+    currentOverview = {
+      ...currentOverview,
+      brandBrain: {
+        ...withoutMarketingToday,
+        profile: {
+          ...withoutMarketingToday.profile,
+          [section]: {
+            answer: "Existing marketing",
+            findings: [],
+            fix: { note, at: "2026-11-30T00:00:00Z", fixed: false },
+          },
+        },
+      },
+    };
+    return null;
+  });
+  const renderBrand = async () => {
+    await act(async () =>
+      root.render(
+        <BrandStep
+          overview={currentOverview}
+          messages={[]}
+          onCorrect={noop}
+          onFix={onFix}
+          onSave={noop}
+          onAnswer={noop}
+          onApprove={async () => null}
+        />,
+      ),
+    );
+  };
+  const tileNamed = (label: string) =>
+    [...container.querySelectorAll<HTMLButtonElement>("button.ob-tile")].find(
+      (candidate) => candidate.textContent?.startsWith(label),
+    );
+
+  await renderBrand();
+  expect(tileNamed("Marketing today")).toBeUndefined();
+
+  // Fix on "Your look" (no dedicated BrandSectionKey).
+  await act(async () => tileNamed("Your look")?.click());
+  typeInto(
+    container.querySelector<HTMLInputElement>("#ob-tell"),
+    "Use navy blue instead of pink",
+  );
+  await act(async () =>
+    [...container.querySelectorAll<HTMLButtonElement>("aside button")]
+      .find((candidate) => candidate.textContent === "Send")
+      ?.click(),
+  );
+  await renderBrand();
+  expect(onFix).toHaveBeenCalledWith(
+    "marketing",
+    "Use navy blue instead of pink",
+  );
+  expect(
+    tileNamed("Your look")?.querySelector(".ob-tile-pending")?.textContent,
+  ).toBe("Your fix is waiting for Cuso");
+  expect(container.querySelector("aside")?.textContent).toContain(
+    "Cuso will fix this and update your strategy.",
+  );
+
+  // Close and reopen "Your look": both the collapsed tile badge and drawer note remain.
+  await act(async () =>
+    container
+      .querySelector<HTMLButtonElement>('aside button[aria-label="Close"]')
+      ?.click(),
+  );
+  expect(container.querySelector("aside")).toBeNull();
+  expect(
+    tileNamed("Your look")?.querySelector(".ob-tile-pending")?.textContent,
+  ).toBe("Your fix is waiting for Cuso");
+
+  await act(async () => tileNamed("Your look")?.click());
+  expect(container.querySelector("aside")?.textContent).toContain(
+    "Cuso will fix this and update your strategy.",
+  );
+
+  // Same for "Profiles" when closed and reopened.
+  await act(async () => tileNamed("Profiles")?.click());
+  typeInto(
+    container.querySelector<HTMLInputElement>("#ob-tell"),
+    "Add our YouTube channel too",
+  );
+  await act(async () =>
+    [...container.querySelectorAll<HTMLButtonElement>("aside button")]
+      .find((candidate) => candidate.textContent === "Send")
+      ?.click(),
+  );
+  await renderBrand();
+  await act(async () =>
+    container
+      .querySelector<HTMLButtonElement>('aside button[aria-label="Close"]')
+      ?.click(),
+  );
+  expect(
+    tileNamed("Profiles")?.querySelector(".ob-tile-pending")?.textContent,
+  ).toBe("Your fix is waiting for Cuso");
+  await act(async () => tileNamed("Profiles")?.click());
+  expect(container.querySelector("aside")?.textContent).toContain(
+    "Cuso will fix this and update your strategy.",
+  );
+});
+
+it("keeps a refused Brand correction editable with an alert instead of showing Sent", async () => {
+  const overview = draft({
+    brandBrainConfirmedAt: null,
+    strategy: null,
+    brandBrain: {
+      ...brain,
+      marketingToday: undefined,
+      profile: { offer: { answer: "Rockets for founders", findings: [] } },
+    },
+    brandVisual: {
+      logoUrl: null,
+      colors: ["#112233"],
+      fonts: ["PP Mori"],
+      siteName: "Acme",
+      designMdUrl: null,
+      images: [],
+    },
+  });
+  const onFix = vi.fn(async () => "Could not save that fix right now.");
+  await act(async () =>
+    root.render(
+      <BrandStep
+        overview={overview}
+        messages={[]}
+        onCorrect={noop}
+        onFix={onFix}
+        onSave={noop}
+        onAnswer={noop}
+        onApprove={async () => null}
+      />,
+    ),
+  );
+  const lookTile = [
+    ...container.querySelectorAll<HTMLButtonElement>("button.ob-tile"),
+  ].find((candidate) => candidate.textContent?.startsWith("Your look"));
+  await act(async () => lookTile?.click());
+  typeInto(
+    container.querySelector<HTMLInputElement>("#ob-tell"),
+    "Use navy instead of purple",
+  );
+  await act(async () =>
+    [...container.querySelectorAll<HTMLButtonElement>("aside button")]
+      .find((candidate) => candidate.textContent === "Send")
+      ?.click(),
+  );
+
+  expect(onFix).toHaveBeenCalledWith("marketing", "Use navy instead of purple");
+  const input = container.querySelector<HTMLInputElement>("#ob-tell");
+  expect(input).not.toBeNull();
+  expect(input?.value).toBe("Use navy instead of purple");
+  expect(container.querySelector("aside .bp-sent")).toBeNull();
+  expect(container.querySelector('aside [role="alert"]')?.textContent).toBe(
+    "Could not save that fix right now.",
+  );
+  expect(lookTile?.querySelector(".ob-tile-pending")).toBeNull();
+});
+
+it("keeps a completed Your look fix cleared during a later Profiles fix and preserves tile ownership across refresh", async () => {
+  let fix: { at: string; fixed: boolean; note: string } | undefined;
+  const overviewFor = () =>
+    draft({
+      brandBrainConfirmedAt: null,
+      strategy: null,
+      brandBrain: {
+        ...brain,
+        channels: [{ name: "LinkedIn", url: "https://example.test/brand" }],
+        profile: {
+          offer: { answer: "Rockets", findings: [] },
+          marketing: { answer: "Social", findings: [], fix },
+        },
+      },
+      brandVisual: {
+        logoUrl: null,
+        colors: ["#112233"],
+        fonts: ["PP Mori"],
+        siteName: "Acme",
+        designMdUrl: null,
+        images: [],
+      },
+    });
+  const renderBrand = async () => {
+    await act(async () =>
+      root.render(
+        <BrandStep
+          overview={overviewFor()}
+          messages={[]}
+          onCorrect={noop}
+          onFix={async () => null}
+          onSave={noop}
+          onAnswer={noop}
+          onApprove={async () => null}
+        />,
+      ),
+    );
+  };
+  const tile = (name: string) =>
+    [...container.querySelectorAll<HTMLButtonElement>("button.ob-tile")].find(
+      (candidate) => candidate.textContent?.startsWith(name),
+    );
+  const ask = async (name: string, note: string) => {
+    await act(async () => tile(name)?.click());
+    typeInto(container.querySelector<HTMLInputElement>("#ob-tell"), note);
+    await act(async () =>
+      [...container.querySelectorAll<HTMLButtonElement>("aside button")]
+        .find((candidate) => candidate.textContent === "Send")
+        ?.click(),
+    );
+    await act(async () =>
+      container
+        .querySelector<HTMLButtonElement>('aside button[aria-label="Close"]')
+        ?.click(),
+    );
+  };
+
+  await renderBrand();
+  await ask("Your look", "Use navy");
+  fix = { at: "2026-11-30T01:00:00Z", fixed: false, note: "Use navy" };
+  await renderBrand();
+  expect(tile("Your look")?.querySelector(".ob-tile-pending")).toBeTruthy();
+  expect(tile("Profiles")?.querySelector(".ob-tile-pending")).toBeNull();
+
+  // Simulating a browser refresh keeps the open badge on Your look, not Profiles.
+  await act(async () => root.unmount());
+  root = createRoot(container);
+  await renderBrand();
+  expect(tile("Your look")?.querySelector(".ob-tile-pending")).toBeTruthy();
+  expect(tile("Profiles")?.querySelector(".ob-tile-pending")).toBeNull();
+
+  // Completing the Your look fix retires its association.
+  fix = { at: "2026-11-30T01:00:00Z", fixed: true, note: "Use navy" };
+  await renderBrand();
+  expect(tile("Your look")?.querySelector(".ob-tile-pending")).toBeNull();
+
+  // A later Profiles correction must not resurrect Your look's cleared badge.
+  await ask("Profiles", "Use our new handle");
+  fix = {
+    at: "2026-11-30T02:00:00Z",
+    fixed: false,
+    note: "Use our new handle",
+  };
+  await renderBrand();
+  expect(tile("Profiles")?.querySelector(".ob-tile-pending")).toBeTruthy();
+  expect(tile("Your look")?.querySelector(".ob-tile-pending")).toBeNull();
+});
+
+it("persists retirement and binds fix.at so a completed Your look fix cannot reclaim a later Profiles fix with overlapping text after refresh", async () => {
+  let fix: { at: string; fixed: boolean; note: string } | undefined;
+  const overviewFor = () =>
+    draft({
+      brandBrainConfirmedAt: null,
+      strategy: null,
+      brandBrain: {
+        ...brain,
+        channels: [{ name: "LinkedIn", url: "https://example.test/brand" }],
+        profile: {
+          offer: { answer: "Rockets", findings: [] },
+          marketing: { answer: "Social", findings: [], fix },
+        },
+      },
+      brandVisual: {
+        logoUrl: null,
+        colors: ["#112233"],
+        fonts: ["PP Mori"],
+        siteName: "Acme",
+        designMdUrl: null,
+        images: [],
+      },
+    });
+  const renderBrand = async () => {
+    await act(async () =>
+      root.render(
+        <BrandStep
+          overview={overviewFor()}
+          messages={[]}
+          onCorrect={noop}
+          onFix={async () => null}
+          onSave={noop}
+          onAnswer={noop}
+          onApprove={async () => null}
+        />,
+      ),
+    );
+  };
+  const tile = (name: string) =>
+    [...container.querySelectorAll<HTMLButtonElement>("button.ob-tile")].find(
+      (candidate) => candidate.textContent?.startsWith(name),
+    );
+
+  await renderBrand();
+  await act(async () => tile("Your look")?.click());
+  typeInto(container.querySelector<HTMLInputElement>("#ob-tell"), "Use navy");
+  await act(async () =>
+    [...container.querySelectorAll<HTMLButtonElement>("aside button")]
+      .find((candidate) => candidate.textContent === "Send")
+      ?.click(),
+  );
+  await act(async () =>
+    container
+      .querySelector<HTMLButtonElement>('aside button[aria-label="Close"]')
+      ?.click(),
+  );
+
+  fix = { at: "2026-11-30T01:00:00Z", fixed: false, note: "Use navy" };
+  await renderBrand();
+  expect(tile("Your look")?.querySelector(".ob-tile-pending")).toBeTruthy();
+
+  // Completing the fix clears the badge and retires the sessionStorage entry.
+  fix = { ...fix, fixed: true };
+  await renderBrand();
+  expect(tile("Your look")?.querySelector(".ob-tile-pending")).toBeNull();
+  expect(
+    window.sessionStorage.getItem(
+      `cmo:brand-pending-fixes:${overviewFor().projectId}`,
+    ),
+  ).toBeNull();
+
+  // Another session submits an open Profiles fix whose text contains "Use navy".
+  fix = {
+    at: "2026-11-30T02:00:00Z",
+    fixed: false,
+    note: "Use navy in the LinkedIn profile banner",
+  };
+  await act(async () => root.unmount());
+  root = createRoot(container);
+  await renderBrand();
+
+  expect(tile("Your look")?.querySelector(".ob-tile-pending")).toBeNull();
+  expect(tile("Profiles")?.querySelector(".ob-tile-pending")).toBeTruthy();
+});
+
+it("shows both desktop and mobile homepage captures in Brand gallery while site index is pending", async () => {
+  const overviewWithHomepageOnly = draft({
+    brandBrainConfirmedAt: null,
+    strategy: null,
+    brandMedia: {
+      capturedAt: "2026-10-05T09:02:00Z",
+      pages: [
+        {
+          url: "/home-desktop.jpg",
+          fileId: null,
+          pageUrl: "https://acme.io",
+          label: "Home",
+          device: "desktop",
+          fullUrl: null,
+        },
+        {
+          url: "/home-mobile.jpg",
+          fileId: null,
+          pageUrl: "https://acme.io",
+          label: "Home",
+          device: "mobile",
+          fullUrl: null,
+        },
+      ],
+      sections: [],
+      competitors: [],
+      pictures: [],
+      logos: { logo: null, dark: null, mark: null },
+    },
+  });
+  await act(async () =>
+    root.render(
+      <BrandStep
+        overview={overviewWithHomepageOnly}
+        messages={[]}
+        onCorrect={noop}
+        onSave={noop}
+        onAnswer={noop}
+        onApprove={async () => null}
+      />,
+    ),
+  );
+  const gallery = container.querySelector(".ob-found");
+  expect(gallery).not.toBeNull();
+  expect(
+    gallery?.querySelector('img[src="/home-desktop.jpg"][alt="Home page"]'),
+  ).not.toBeNull();
+  expect(
+    gallery?.querySelector(
+      'img[src="/home-mobile.jpg"][alt="Home page on a phone"]',
+    ),
+  ).not.toBeNull();
 });

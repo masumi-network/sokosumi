@@ -219,7 +219,14 @@ function SeoChatSheet({ model }: { model: SeoWorkspaceModel }) {
     );
   }
   return (
-    <Sheet open={model.chatOpen} onOpenChange={model.setChatOpen}>
+    <Sheet
+      open={model.chatOpen}
+      onOpenChange={(open) => {
+        if (!open && !chat.question.trim() && !sending)
+          model.setChatDraft(null);
+        model.setChatOpen(open);
+      }}
+    >
       <SheetContent
         // The sheet leaves the workspace, so it repeats its 40px phone buttons.
         className="w-full gap-0 sm:max-w-xl max-sm:[&_[data-slot=button]]:min-h-10 max-sm:[&_[data-slot=dropdown-menu-trigger]]:min-h-10"

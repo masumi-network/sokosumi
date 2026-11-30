@@ -33,11 +33,8 @@ export function useSeoActionFinding(
   if (action.decision) return action.why;
   return problem
     ? t("actions.problem", {
-        check: t.markup("overview.failedCheck", {
-          name: problem.check,
-          // Plain words in a running line: the tag is for the title of an issue row.
-          prefix: (chunks) => chunks,
-        }),
+        // Plain words in a running line: the tag is for the title of an issue row.
+        check: problem.check,
         found: problem.found,
       })
     : action.expectedEffect;

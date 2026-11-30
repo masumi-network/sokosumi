@@ -826,7 +826,12 @@ export function ImageStudio({
       ...(source.lettering ? { lettering: source.lettering } : {}),
       ...(exportHeadline ? { exportHeadline } : {}),
       ...(!reroll && !inheritsCutout && job?.referenceFileIds?.length
-        ? { referenceFileIds: job.referenceFileIds }
+        ? {
+            referenceFileIds: job.referenceFileIds,
+            ...(job.brandReferenceCount
+              ? { brandReferenceCount: job.brandReferenceCount }
+              : {}),
+          }
         : {}),
       ...(!reroll && !inheritsCutout && job?.useProductCutout
         ? { useProductCutout: true }
@@ -1802,6 +1807,7 @@ export function ImageStudio({
           </div>
           <StudioChat
             assets={state.assets}
+            jobs={state.jobs}
             key={activeProjectId}
             labels={labels}
             onActivity={(updates) => {

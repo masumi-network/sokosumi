@@ -280,6 +280,7 @@ describe("durable delivery", () => {
 
   it("enqueues in the caller's transaction with an immutable destination", async () => {
     await enqueueSokoBotDelivery(prisma, "turn");
+    expect(mocks.bot).not.toHaveBeenCalled();
     expect(mocks.upsertDelivery).toHaveBeenCalledWith(
       expect.objectContaining({
         where: {
@@ -413,6 +414,28 @@ describe("durable delivery", () => {
     );
   });
 
+  it("suppresses a silent completed background EVENT turn so Nothing to add never posts to chat", async () => {
+    mocks.turn.mockResolvedValue(
+      turn({
+        source: "EVENT",
+        status: "COMPLETED",
+        finalAnswer: "Nothing to add.",
+        parentTurnId: "parent-chat-1",
+        backgroundTitle: "Background follow-up",
+        clientTurnId: "watch:turn-1",
+      }),
+    );
+    await enqueueSokoBotDelivery(prisma, "turn");
+    expect(mocks.upsertDelivery).toHaveBeenCalledWith(
+      expect.objectContaining({
+        create: expect.objectContaining({
+          status: "SUPPRESSED",
+          reason: "SILENT",
+        }),
+      }),
+    );
+  });
+
   it("keeps every round of a Cuso's strategy out of the chat: Core says once when it is ready", async () => {
     for (const clientTurnId of [
       "cmo:strategy:bot:1795249520088",
@@ -434,6 +457,122 @@ describe("durable delivery", () => {
           create: expect.objectContaining({
             status: "SUPPRESSED",
             reason: "CMO_STRATEGY",
+          }),
+        }),
+      );
+    }
+  });
+
+  it("suppresses a Cuso's onboarding research turn once the Brand Brain is saved, and always in the background", async () => {
+    const completeBrandBrain = {
+      summary: "Acme sells rockets.",
+      voice: { tone: "Direct.", do: [], dont: [], examples: [] },
+      audience: ["Founders"],
+      products: ["Rockets"],
+      competitors: [],
+      channels: [],
+    };
+    mocks.bot.mockResolvedValue(
+      botRow({ project: { brandBrain: { body: completeBrandBrain } } }),
+    );
+    for (const overrides of [
+      { clientTurnId: "cmo:onboarding:bot" },
+      { clientTurnId: "cmo:onboarding:bot:1795249520088" },
+      {
+        clientTurnId: "cmo:onboarding:bot:1795249520088",
+        parentTurnId: "parent",
+      },
+    ]) {
+      mocks.upsertDelivery.mockClear();
+      mocks.turn.mockResolvedValue(
+        turn({
+          source: "EVENT",
+          finalAnswer:
+            "NFT minting tools and launch support for creators, developers, and companies.",
+          ...overrides,
+        }),
+      );
+      await enqueueSokoBotDelivery(prisma, "turn");
+      expect(mocks.upsertDelivery).toHaveBeenCalledWith(
+        expect.objectContaining({
+          create: expect.objectContaining({
+            status: "SUPPRESSED",
+            reason: "CMO_ONBOARDING",
+          }),
+        }),
+      );
+    }
+
+    // Background onboarding turns stay suppressed without querying Brand Brain.
+    mocks.bot.mockClear();
+    mocks.upsertDelivery.mockClear();
+    mocks.bot.mockResolvedValue(botRow({ project: { brandBrain: null } }));
+    mocks.turn.mockResolvedValue(
+      turn({
+        source: "EVENT",
+        clientTurnId: "cmo:onboarding:bot:bg",
+        parentTurnId: "parent",
+      }),
+    );
+    await enqueueSokoBotDelivery(prisma, "turn");
+    expect(mocks.bot).not.toHaveBeenCalled();
+    expect(mocks.upsertDelivery).toHaveBeenCalledWith(
+      expect.objectContaining({
+        create: expect.objectContaining({
+          status: "SUPPRESSED",
+          reason: "CMO_ONBOARDING",
+        }),
+      }),
+    );
+  });
+
+  it("delivers a foreground onboarding turn that stopped without a Brand Brain to ask a clarifying question", async () => {
+    for (const brandBrain of [
+      null,
+      { body: { profile: { company: { answer: "Partial section only." } } } },
+    ]) {
+      mocks.upsertDelivery.mockClear();
+      mocks.bot.mockResolvedValue(botRow({ project: { brandBrain } }));
+      mocks.turn.mockResolvedValue(
+        turn({
+          source: "EVENT",
+          status: "COMPLETED",
+          clientTurnId: "cmo:onboarding:bot:1795249520088",
+          finalAnswer:
+            "Your site needs a login. What does your product do and who buys it?",
+        }),
+      );
+      await enqueueSokoBotDelivery(prisma, "turn");
+      expect(mocks.upsertDelivery).toHaveBeenCalledWith(
+        expect.objectContaining({
+          create: expect.objectContaining({
+            status: "PENDING",
+            reason: null,
+          }),
+        }),
+      );
+    }
+
+    // Failed or silent foreground onboarding turns without a Brand Brain still stay suppressed.
+    for (const [overrides, expectedReason] of [
+      [{ status: "FAILED", finalAnswer: null }, "FAILED"],
+      [{ status: "COMPLETED", finalAnswer: "" }, "SILENT"],
+    ] as const) {
+      mocks.upsertDelivery.mockClear();
+      mocks.bot.mockResolvedValue(botRow({ project: { brandBrain: null } }));
+      mocks.turn.mockResolvedValue(
+        turn({
+          source: "EVENT",
+          clientTurnId: "cmo:onboarding:bot:1795249520088",
+          ...overrides,
+        }),
+      );
+      await enqueueSokoBotDelivery(prisma, "turn");
+      expect(mocks.upsertDelivery).toHaveBeenCalledWith(
+        expect.objectContaining({
+          create: expect.objectContaining({
+            status: "SUPPRESSED",
+            reason: expectedReason,
           }),
         }),
       );

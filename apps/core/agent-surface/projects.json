@@ -179,6 +179,10 @@
       "cli": "projects image-studio-website-research",
       "mcp": "projects_image_studio_website_research"
     },
+    "PATCH /projects/{id}/image-studio/brand-kit/assets": {
+      "cli": "projects image-studio-brand-assets-update",
+      "mcp": "projects_image_studio_brand_assets_update"
+    },
     "PUT /projects/{id}/image-studio/brand-kit/look": {
       "cli": "projects image-studio-brand-look-update",
       "mcp": "projects_image_studio_brand_look_update"
@@ -426,6 +430,10 @@
       "cli": "projects set-design",
       "mcp": "projects_set_design"
     },
+    "POST /projects/{id}/design-md/from-organization": {
+      "cli": "projects copy-organization-design",
+      "mcp": "projects_copy_organization_design"
+    },
     "DELETE /projects/{id}/design-md": {
       "cli": "projects clear-design",
       "mcp": "projects_clear_design"
@@ -665,6 +673,14 @@
       "cli": "seo project-create-monitor",
       "mcp": "seo_project_create_monitor"
     },
+    "PUT /projects/{id}/seo/actions/dismissal": {
+      "cli": "seo project-set-action-dismissed",
+      "mcp": "seo_project_set_action_dismissed"
+    },
+    "PUT /projects/{id}/seo/review-dismissals": {
+      "cli": "seo project-set-review-dismissed",
+      "mcp": "seo_project_set_review_dismissed"
+    },
     "POST /projects/{id}/seo/actions/reviews": {
       "cli": "seo project-review-action",
       "mcp": "seo_project_review_action"
@@ -690,6 +706,10 @@
       "cli": "seo project-set-brand-terms",
       "mcp": "seo_project_set_brand_terms"
     },
+    "POST /projects/{id}/seo/crawl-continuations": {
+      "cli": "seo project-continue-crawl",
+      "mcp": "seo_project_continue_crawl"
+    },
     "GET /projects/{id}/seo/brief": {
       "cli": "seo project-brief",
       "mcp": "seo_project_brief"
@@ -709,6 +729,21 @@
     "POST /projects/{id}/seo/console-exports/{taskId}": {
       "cli": "seo project-import-console-export",
       "mcp": "seo_project_import_console_export"
+    },
+    "GET /projects/{id}/share": {
+      "cli": false,
+      "mcp": false,
+      "reason": "Public share link: a person shares a Project in the app."
+    },
+    "PUT /projects/{id}/share": {
+      "cli": false,
+      "mcp": false,
+      "reason": "Public share link: a person shares a Project in the app."
+    },
+    "DELETE /projects/{id}/share": {
+      "cli": false,
+      "mcp": false,
+      "reason": "Public share link: a person shares a Project in the app."
     }
   }
 }

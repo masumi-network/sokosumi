@@ -21,6 +21,10 @@ import { GET, POST } from "./route";
 const AUDIT = "39d1c2a6-aade-4322-aed5-3f139a34b127";
 const question = {
   question: "What should I improve?",
+  plan: {
+    observationId: "58c232ad-aa04-4904-9f60-b1fd8b458288",
+    audience: "public",
+  },
   idempotencyKey: "8dbec725-fda1-49bc-aee8-a3b853ca0a0c",
 };
 

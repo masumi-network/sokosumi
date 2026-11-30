@@ -10,7 +10,9 @@ import {
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { describe, it } from "node:test";
+import { fileURLToPath } from "node:url";
+import { stripVTControlCharacters } from "node:util";
+import { describe, it } from "vitest";
 
 import { fixtureGitEnv } from "./fixture-git-env.mjs";
 
@@ -23,6 +25,10 @@ const HASHED_ENV = [
   "DATABASE_URL",
   "CORE_APP_BASE_URL",
   "MASUMI_DESIGN_MD_API_URL",
+  "MAINNET_PAYMENT_API_URL",
+  "MAINNET_REGISTRY_API_URL",
+  "PREPROD_PAYMENT_API_URL",
+  "PREPROD_REGISTRY_API_URL",
   "VERCEL_ENV",
   "VERCEL_URL",
   "VERCEL_GIT_COMMIT_REF",
@@ -36,8 +42,10 @@ const PASSTHROUGH_ENV = [
   "APP_SIGNING_SECRET",
   "RESEND_API_KEY",
   "RESEND_FROM_EMAIL",
-  "PAYMENT_API_KEY",
-  "REGISTRY_API_KEY",
+  "MAINNET_PAYMENT_API_KEY",
+  "PREPROD_PAYMENT_API_KEY",
+  "MAINNET_REGISTRY_API_KEY",
+  "PREPROD_REGISTRY_API_KEY",
   "STRIPE_SECRET_KEY",
   "STRIPE_WEBHOOK_SECRET",
   "SIGNUP_BONUS_CREDITS",
@@ -126,7 +134,7 @@ describe("GitHub OIDC remote cache wiring", () => {
     const test = await readRepoFile(".github", "workflows", "ci.yml");
     assert.match(
       jobBlock(test, "web"),
-      /turbo run test:ci --filter=web --filter=cmo --filter=@sokosumi\/mcp-ui\n/,
+      /turbo run test:ci --filter=web --filter=cmo --filter=@sokosumi\/mcp-ui --filter=cmo-website\n/,
     );
     assert.match(
       jobBlock(test, "core"),
@@ -545,7 +553,7 @@ describe("Vercel web turbo build command", () => {
 
   it("builds every app for root install configuration changes", async (t) => {
     const fixture = await mkdtemp(path.join(tmpdir(), "vercel-ignore-"));
-    t.after(() => rm(fixture, { recursive: true, force: true }));
+    t.onTestFinished(() => rm(fixture, { recursive: true, force: true }));
     const rootPackage = {
       name: "fixture",
       private: true,
@@ -626,7 +634,7 @@ describe("Vercel web turbo build command", () => {
 
   it("isolates fixture git and turbo from an inherited GIT_DIR", async (t) => {
     const canary = await mkdtemp(path.join(tmpdir(), "vercel-ignore-canary-"));
-    t.after(() => rm(canary, { recursive: true, force: true }));
+    t.onTestFinished(() => rm(canary, { recursive: true, force: true }));
     const cleanEnv = fixtureGitEnv();
     const git = (...args) =>
       execFileSync("git", args, {
@@ -642,16 +650,18 @@ describe("Vercel web turbo build command", () => {
     const beforeCount = git("rev-list", "--all", "--count");
 
     const childEnv = { ...cleanEnv, GIT_DIR: path.join(canary, ".git") };
-    // Clear Node's test-runner child marker so the nested `node --test` runs
-    // as a standalone runner and reports its own pass count.
-    delete childEnv.NODE_TEST_CONTEXT;
+    // Run the nested Vitest as a standalone runner and check its pass count.
+    const vitest = new URL(
+      "vitest.mjs",
+      import.meta.resolve("vitest/package.json"),
+    );
 
     const result = spawnSync(
       process.execPath,
       [
-        "--test",
-        "--test-reporter=spec",
-        "--test-name-pattern=^builds every app for root install configuration changes$",
+        fileURLToPath(vitest),
+        "run",
+        "--testNamePattern=builds every app for root install configuration changes$",
         import.meta.filename,
       ],
       {
@@ -662,7 +672,7 @@ describe("Vercel web turbo build command", () => {
     );
 
     assert.equal(result.status, 0, `${result.stdout}\n${result.stderr}`);
-    assert.match(result.stdout, /pass 1/);
+    assert.match(stripVTControlCharacters(result.stdout), /Tests\s+1 passed/);
     assert.equal(git("rev-parse", "HEAD"), beforeHead);
     assert.equal(git("rev-list", "--all", "--count"), beforeCount);
     assert.equal(git("status", "--porcelain"), "");
@@ -688,6 +698,52 @@ describe("Vercel web turbo build command", () => {
       ignoreBase({ ...production, VERCEL_GIT_COMMIT_SHA: "aaa" }),
       null,
     );
+  });
+
+  it("skips every build of the frozen old Preprod projects", async () => {
+    const { isFrozenProject } = await import("../vercel-ignore.mjs");
+
+    for (const VERCEL_PROJECT_ID of [
+      "prj_CSgdc8zCRyR5ZT1LH8VkDJBJTtff",
+      "prj_DsK6SqWjSU47g7O3unja5h4jtxMk",
+    ]) {
+      assert.equal(isFrozenProject({ VERCEL_PROJECT_ID }), true);
+    }
+    assert.equal(isFrozenProject({ NETWORK: "Preprod" }), true);
+    assert.equal(isFrozenProject({ NETWORK: "preprod" }), true);
+    // Mainnet web and core, and a project with neither variable, build.
+    assert.equal(
+      isFrozenProject({
+        VERCEL_PROJECT_ID: "prj_GrqmJbIxWe0I6aYiZHZC2hiJYLiH",
+        NETWORK: "Mainnet",
+      }),
+      false,
+    );
+    assert.equal(isFrozenProject({}), false);
+
+    // The script itself exits 0 (skip) before it asks turbo, also for a
+    // redeploy and a preview, which `ignoreBase` would always build.
+    for (const env of [
+      { VERCEL_PROJECT_ID: "prj_DsK6SqWjSU47g7O3unja5h4jtxMk" },
+      { NETWORK: "Preprod", VERCEL_ENV: "preview" },
+    ]) {
+      const result = spawnSync(
+        process.execPath,
+        [path.join(repoRoot, "scripts/ci/vercel-ignore.mjs"), "@sokosumi/core"],
+        { env: { PATH: process.env.PATH, ...env }, encoding: "utf8" },
+      );
+      assert.equal(result.status, 0, result.stderr);
+    }
+    // Mainnet with no previous SHA still builds (exit 1), as before.
+    const mainnet = spawnSync(
+      process.execPath,
+      [path.join(repoRoot, "scripts/ci/vercel-ignore.mjs"), "@sokosumi/core"],
+      {
+        env: { PATH: process.env.PATH, NETWORK: "Mainnet" },
+        encoding: "utf8",
+      },
+    );
+    assert.equal(mainnet.status, 1);
   });
 
   it("runs turbo --filter=web and forces production only", async () => {

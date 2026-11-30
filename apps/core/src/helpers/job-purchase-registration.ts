@@ -5,8 +5,12 @@ import type {
   InputSchemaType,
   StartPaidJobResponseSchemaType,
 } from "@sokosumi/masumi/schemas";
-import { paymentClient } from "@/clients/masumi-payment.client";
+import { masumiClients } from "@/clients/masumi";
 import { transformPurchaseToJobUpdate } from "@/helpers/purchase";
+import {
+  type NetworkScope,
+  networkUsesSharedSchema,
+} from "@/lib/db/network-scope";
 import prisma from "@/lib/db/prisma";
 import { recordCoreWarning } from "@/lib/evlog";
 
@@ -67,9 +71,13 @@ export interface RegisterJobPurchaseOptions {
  *
  * The job survives a failure here. It carries no purchase, so it follows the
  * payment-failed credit-refund path.
+ *
+ * `scope` is the Job's Network: its payment node takes the purchase, and its
+ * tables keep the answer.
  */
 export async function registerJobPurchase(
   params: RegisterJobPurchaseParams,
+  scope: NetworkScope,
   options: RegisterJobPurchaseOptions = {},
 ): Promise<void> {
   const sleep = options.sleep ?? sleepMs;
@@ -83,7 +91,7 @@ export async function registerJobPurchase(
     attempt += 1
   ) {
     attemptsMade = attempt;
-    const result = await paymentClient().createPurchase(
+    const result = await masumiClients(scope.network).payment.createPurchase(
       params.agentBlockchainIdentifier,
       params.startJobResponse,
       params.inputData,
@@ -94,7 +102,11 @@ export async function registerJobPurchase(
     if (result.isOk()) {
       const purchaseData = transformPurchaseToJobUpdate(result.value);
       await jobPurchaseRepository
-        .createJobPurchase({ jobId: params.jobId, ...purchaseData }, prisma)
+        .createJobPurchase(
+          { jobId: params.jobId, ...purchaseData },
+          // Today's layout keeps origin/main's client.
+          networkUsesSharedSchema() ? prisma : scope.networkDb,
+        )
         .catch((error) => {
           Sentry.captureException(error);
         });
@@ -138,7 +150,7 @@ export async function registerJobPurchase(
   // `failure.message` is built with `extractNodeErrorMessage`, which dumps
   // whatever the far side sent: a gateway answering for the payment node can
   // echo the request, whose metadata holds the job's input and whose headers
-  // carry PAYMENT_API_KEY. The log keeps the failure's kind and status only.
+  // carry MAINNET_PAYMENT_API_KEY. The log keeps the failure's kind and status only.
   recordCoreWarning(
     {
       operation: "job_purchase_registration",

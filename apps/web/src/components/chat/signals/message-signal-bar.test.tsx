@@ -293,3 +293,120 @@ describe("MessageSignalBar on a touch screen", () => {
     expect(sheet.querySelector(".rounded-full")).toBeNull();
   });
 });
+
+describe("MessageSignalBar tag editor", () => {
+  it("lists the message's tags first with a word, and the rest under More tags without numbers", async () => {
+    const user = userEvent.setup();
+    const message = tagged(["decisionMade", "announcement", "bug"]);
+    if (!message.signal) throw new Error("tagged message has a signal");
+    message.signal.probabilities = {
+      decisionMade: 0.97,
+      announcement: 0.7,
+      question: 0.02,
+    };
+    render(bar(message));
+
+    await user.click(screen.getByRole("button", { name: "Edit tags" }));
+    const [applied, more] = await screen.findAllByRole("list");
+
+    expect(applied).toHaveAccessibleName("Tags for this message");
+    expect(applied).toHaveTextContent(
+      "Decision madeVery likelyAnnouncementLikelyReports a bug",
+    );
+    expect(more).toHaveAccessibleName("More tags");
+    expect(more).not.toHaveTextContent(/%|\d/);
+    expect(more).toHaveTextContent("Asks someone a question");
+    expect(screen.queryByText(/%/)).toBeNull();
+  });
+
+  it("keeps a ticked tag in place while the editor is open", async () => {
+    const user = userEvent.setup();
+    correctMock.mockResolvedValue({
+      ok: true,
+      value: {
+        signal: {
+          tags: ["decisionMade", "question"],
+          probabilities: {},
+          addressedUserIds: [],
+          commitmentDueAt: null,
+          loopClosedAt: null,
+          loopTaskId: null,
+          correctedTags: ["question"],
+        },
+      },
+    });
+    render(bar(tagged(["decisionMade"])));
+
+    await user.click(screen.getByRole("button", { name: "Edit tags" }));
+    await user.click(
+      screen.getByRole("checkbox", { name: "Asks someone a question" }),
+    );
+
+    await waitFor(() => expect(correctMock).toHaveBeenCalled());
+    const more = screen.getByRole("list", { name: "More tags" });
+    await waitFor(() =>
+      expect(
+        screen.getByRole("checkbox", { name: "Asks someone a question" }),
+      ).toBeChecked(),
+    );
+    expect(more).toContainElement(
+      screen.getByRole("checkbox", { name: "Asks someone a question" }),
+    );
+  });
+});
+
+describe("on the name line", () => {
+  function nameLineBar(message: ChatRoomMessage) {
+    return (
+      <NextIntlClientProvider locale="en" messages={messages}>
+        <MessageSignalBar
+          message={message}
+          currentUserId="user-1"
+          placement="nameLine"
+        />
+      </NextIntlClientProvider>
+    );
+  }
+
+  beforeEach(() => {
+    touch.current = false;
+  });
+
+  it("offers the tags it folds, shows them all on a tap, and focuses the first one shown", async () => {
+    render(nameLineBar(tagged(["decisionMade", "announcement", "review"])));
+
+    const more = screen.getByRole("button", { name: "+2 Show all" });
+    expect(screen.getByTestId("message-signal-bar")).not.toHaveAttribute(
+      "data-expanded",
+    );
+
+    await userEvent.click(more);
+
+    expect(screen.getByTestId("message-signal-bar")).toHaveAttribute(
+      "data-expanded",
+    );
+    expect(screen.queryByRole("button", { name: /Show all/ })).toBeNull();
+    expect(document.activeElement).toBe(
+      screen.getByRole("button", { name: "Remove tag: Announcement" }),
+    );
+  });
+
+  it("shows a narrow line's first tag as its icon, named in full, until expanded", async () => {
+    touch.current = true;
+    render(nameLineBar(tagged(["decisionMade", "announcement"])));
+
+    const first = screen.getByRole("button", { name: "Decision" });
+    expect(first).toHaveAttribute("title", "Decision");
+    expect(first.querySelector("span")).toHaveClass("@max-3xl:sr-only");
+
+    await userEvent.click(screen.getByRole("button", { name: /Show all/ }));
+
+    expect(first.querySelector("span")).not.toHaveClass("@max-3xl:sr-only");
+  });
+
+  it("folds nothing when there is one tag", () => {
+    render(nameLineBar(tagged(["decisionMade"])));
+
+    expect(screen.queryByRole("button", { name: /Show all/ })).toBeNull();
+  });
+});

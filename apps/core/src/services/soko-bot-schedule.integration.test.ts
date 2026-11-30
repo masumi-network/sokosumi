@@ -1,5 +1,4 @@
 import { randomUUID } from "node:crypto";
-
 import type { createPrismaClient } from "@sokosumi/database/client";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
@@ -46,6 +45,9 @@ describe.skipIf(!databaseUrl)(
     let turnId: string;
 
     beforeAll(async () => {
+      const { testNetworkScope } = await import(
+        "@/test-fixtures/network-scope"
+      );
       db = (await import("@/lib/db/prisma")).default;
       service = new (
         await import("./soko-bot-runtime.service")
@@ -65,6 +67,8 @@ describe.skipIf(!databaseUrl)(
         data: { id: botId, userId, workspaceId, status: "RUNNING" },
       });
       vi.spyOn(service, "authorize").mockImplementation(async () => ({
+        provenance: { network: "mainnet" },
+        scope: testNetworkScope(),
         toolCallLimit: 64,
         turn: {
           id: turnId,

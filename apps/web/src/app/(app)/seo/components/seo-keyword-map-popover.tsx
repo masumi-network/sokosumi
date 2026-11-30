@@ -9,6 +9,7 @@ import { useIsMobileMedia } from "@/hooks/effects/use-mobile";
 import { useSeoResultTranslations } from "@/i18n/use-seo-result-translations";
 import { SeoKeywordDraftDetails } from "./seo-keyword-draft-details";
 import type { SeoKeywordPoint } from "./seo-keyword-map-model";
+import { SeoRecommendedBadge } from "./seo-keyword-recommendation-help";
 import { seoDifficultyBand } from "./seo-keyword-rows-model";
 import type { IdeaAssessment } from "./seo-keyword-shortlist";
 import type { SeoWorkspaceModel } from "./use-seo-workspace";
@@ -63,7 +64,7 @@ export function SeoKeywordMapPopover({
         const box = content.current;
         if (event.key !== "Tab" || !box) return;
         const items = box.querySelectorAll<HTMLElement>(
-          "button:not(:disabled), a[href]",
+          "button:not(:disabled), a[href], summary",
         );
         const edge = event.shiftKey
           ? [box, items[0]]
@@ -79,9 +80,13 @@ export function SeoKeywordMapPopover({
         <h4 id={titleId} className="min-w-0 flex-1 font-semibold break-words">
           <bdi lang={lead.languageCode ?? ""}>{lead.keyword}</bdi>
         </h4>
-        <span className="bg-muted text-muted-foreground shrink-0 rounded-full px-2 py-0.5 text-xs">
-          {point.checked ? result("map.yours") : result("map.idea")}
-        </span>
+        {assessment?.reason === "priority" ? (
+          <SeoRecommendedBadge />
+        ) : (
+          <span className="bg-muted text-muted-foreground shrink-0 rounded-full px-2 py-0.5 text-xs">
+            {point.checked ? result("map.yours") : result("map.idea")}
+          </span>
+        )}
       </div>
       <p lang="en" className="text-muted-foreground text-xs tabular-nums">
         {result("map.preview", {

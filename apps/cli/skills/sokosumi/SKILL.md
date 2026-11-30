@@ -39,6 +39,12 @@ Use headless commands with `--json` for automation. Do not open the Ink TUI duri
 
 [VERIFIED: `apps/cli/src/cli/commands/runtime.ts`] For execution of an already assigned Task, use the runtime section directly. Account discovery is the human setup path. Never substitute human OAuth or a user API key for runtime authentication.
 
+## Keep the CLI current
+
+[VERIFIED: `apps/cli/src/cli/commands/update.ts`] Run `sokosumi version --json` (or read `auth whoami --json`). When it has `cliUpdate: { current, latest, command }`, a newer release is out. Tell the person and offer to run `sokosumi update`; it installs with the package manager that installed the CLI, never sudo, and refreshes these Skills, including copies from `npx skills add`. It lists each Skill it updated, with its path. Reload them after it runs.
+`sokosumi update --check --json` only reports. `--version X` pins a release. A new major release can change commands: ask before installing one.
+The CLI checks npm at most once a day and never writes the notice to stdout. `sokosumi config set auto-update on` (or `SOKOSUMI_AUTO_UPDATE=1`) installs minor and patch releases in the background; a major release still asks. No check runs with `CI=1` or `SOKOSUMI_NO_UPDATE_CHECK=1`.
+
 ## Confirm the account and target
 
 [VERIFIED: `apps/cli/src/cli/index.ts`, `apps/cli/src/cli/auth-whoami.ts`, `apps/cli/src/cli/auth-status.ts`] Human setup uses OAuth or a user API key. Run `auth whoami --json` to verify the account and platform role with Core. `auth status` reports authentication state. Neither output proves permission for every action.
@@ -448,7 +454,7 @@ sokosumi seo audit-ask AUDIT_ID --input-json '{"question":"What should I fix fir
 sokosumi seo project-get PROJECT_ID
 ```
 
-Every `seo audit-VERB` has a `seo project-VERB` twin: `get`, `add-page`, `create-scope`, `update-scope`, `import-report`, `analyze`, `save-keyword`, `save-competitor`, `create-task`, `create-monitor`, `review-action`, `properties`, `sync-statistics`, `record-change`, `set-brand-terms`, `brief`, `save-brief`, `suggest-brief`, `console-exports` and `import-console-export`. Audits also have `audit-workspace`, `audit-archive`, `audit-chat` and `audit-ask`. `analyze`, `create-monitor` and `audit-ask` spend workspace credits: confirm the analysis and its price with the person first. Writes that create something (`analyze`, `audit-ask`, `create-task`, `record-change`) take an `idempotencyKey` you choose, so a retry does not repeat them. Connecting Search Console and reading its site traffic stay in the web app.
+Every `seo audit-VERB` has a `seo project-VERB` twin: `get`, `add-page`, `create-scope`, `update-scope`, `import-report`, `analyze`, `save-keyword`, `save-competitor`, `create-task`, `create-monitor`, `review-action`, `set-action-dismissed`, `set-review-dismissed`, `properties`, `sync-statistics`, `record-change`, `set-brand-terms`, `brief`, `save-brief`, `suggest-brief`, `console-exports` and `import-console-export`. Audits also have `audit-workspace`, `audit-archive`, `audit-chat` and `audit-ask`. `analyze`, `create-monitor` and `audit-ask` spend workspace credits: confirm the analysis and its price with the person first. Writes that create something (`analyze`, `audit-ask`, `create-task`, `record-change`) take an `idempotencyKey` you choose, so a retry does not repeat them. Connecting Search Console and reading its site traffic stay in the web app.
 
 ## Drive
 
