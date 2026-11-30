@@ -322,6 +322,17 @@ describe("sidebar project scope chip", () => {
     );
   });
 
+  it("shows only the mark on phones in the workspace view", () => {
+    renderHarness();
+    expect(chip().querySelector(".truncate")).toHaveClass("max-sm:hidden");
+  });
+
+  it("keeps the name on a project's own page", () => {
+    mocks.pathname = "/projects/p-1";
+    renderHarness();
+    expect(chip().querySelector(".truncate")).not.toHaveClass("max-sm:hidden");
+  });
+
   // The visible name is part of the accessible name (WCAG 2.5.3).
   it("names the chip by its text, not an aria-label", async () => {
     mocks.search = "projectId=p-1";
