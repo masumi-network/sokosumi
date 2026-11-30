@@ -17,10 +17,14 @@
  *    and its worker as that cron calls it: both leave it as it is; the new
  *    worker, with its fence, then buys it once.
  *
+ * Cases 2 to 4 each pass their answer to the other process through the
+ * gate, and both assert the pair: the two status codes, the node calls of
+ * both, the rows and their state.
+ *
  * Opt-in: only with RELEASE_OVERLAP_ROLE (`holder` or `other`), the same
  * RELEASE_OVERLAP_RUN in both processes, and RELEASE_OVERLAP_OUT for each
  * process's answers. Split layout only, the database itself, no per-worker
- * copy.
+ * copy. The holder alone creates the gate table; the other waits for it.
  */
 // First: schemas built before this module loads have no `.openapi`, and the
 // `/v1` router needs it on the ones `@sokosumi/utils` exports.
@@ -206,6 +210,12 @@ async function stepped(name: string, timeoutMs = 60_000) {
   }
   throw new Error(`Gate step ${name} never came`);
 }
+/** This process's answer of a case to the other one, and both, in role order. */
+async function exchange<T>(name: string, mine: T): Promise<[T, T]> {
+  await step(`${name}-${ROLE}`, JSON.stringify(mine));
+  const theirs = JSON.parse(await stepped(`${name}-${OTHER}`)) as T;
+  return ROLE === "holder" ? [mine, theirs] : [theirs, mine];
+}
 async function anyWaiter() {
   for (let tries = 0; tries < 80; tries += 1) {
     const rows = await prisma.$queryRawUnsafe<{ n: number }[]>(
@@ -333,10 +343,29 @@ describe.runIf(enabled)(
     beforeAll(async () => {
       claims = await import("@/services/task-payment-claim.service");
       release = "preprodClaimFence" in claims ? "new" : "old";
-      await prisma.$executeRawUnsafe(
-        `CREATE TABLE IF NOT EXISTS release_overlap_gate (run text, step text, value text, PRIMARY KEY (run, step))`,
-      );
+      // One CREATE, by the holder: two at once can collide on the type name.
+      if (ROLE === "holder")
+        await prisma.$executeRawUnsafe(
+          `CREATE TABLE IF NOT EXISTS release_overlap_gate (run text, step text, value text, PRIMARY KEY (run, step))`,
+        );
+      else
+        for (let tries = 0; ; tries += 1) {
+          const [gate] = await prisma.$queryRawUnsafe<
+            { name: string | null }[]
+          >(`SELECT to_regclass('release_overlap_gate')::text AS name`);
+          if (gate?.name) break;
+          if (tries > 3_000) throw new Error("The gate table never came");
+          await new Promise((resolve) => setTimeout(resolve, 20));
+        }
       if (ROLE === "holder") {
+        // The cron's lock row exists before the two crons meet: its first
+        // creation under a race is a known 500 of origin/main
+        // (sync-lock.service.ts), not this proof.
+        await prisma.lock.upsert({
+          where: { key: "task-payment-claims-sync" },
+          create: { key: "task-payment-claims-sync" },
+          update: {},
+        });
         const key = await createCoworkerKey();
         const row = await prisma.coworker.findFirstOrThrow({
           where: { vendorId: key.vendorId },
@@ -504,9 +533,30 @@ describe.runIf(enabled)(
             node: [...outside.node],
           };
         }
-        answers.referenceClaims = await net("mainnet").taskPaymentClaim.count({
+        const rows = await net("mainnet").taskPaymentClaim.findMany({
           where: { blockchainIdentifier: reference },
+          select: { status: true },
         });
+        answers.referenceClaims = rows.length;
+        const pair = await exchange(
+          "2-answer",
+          answers.reference as {
+            status: number;
+            message: string | null;
+            node: string[];
+          },
+        );
+        expect(pair.map((answer) => answer.status).sort()).toEqual([201, 409]);
+        expect(pair.find((answer) => answer.status === 409)?.message).toBe(
+          "A task payment with this blockchainIdentifier already exists",
+        );
+        expect(pair.flatMap((answer) => answer.node)).toEqual([
+          "mainnet create",
+        ]);
+        expect(rows).toEqual([{ status: "PURCHASED" }]);
+        expect((answers.reference as { waited?: boolean }).waited ?? true).toBe(
+          true,
+        );
         takeCoreLogFailures();
       },
       CASE_TIMEOUT,
@@ -548,6 +598,21 @@ describe.runIf(enabled)(
             where: { blockchainIdentifier: `${RUN}-cron` },
             select: { status: true, attemptCount: true },
           })) ?? null;
+        const pair = await exchange(
+          "3-answer",
+          answers.cron as {
+            status: number;
+            node: string[];
+          },
+        );
+        expect(pair.map((answer) => answer.status).sort()).toEqual([200, 409]);
+        expect(pair.flatMap((answer) => answer.node)).toEqual([
+          "mainnet create",
+        ]);
+        expect(answers.cronClaim).toEqual({
+          status: "PURCHASED",
+          attemptCount: 1,
+        });
         takeCoreLogFailures();
       },
       CASE_TIMEOUT,
@@ -584,12 +649,28 @@ describe.runIf(enabled)(
         await step(`4-done-${ROLE}`);
         await stepped("4-done-holder");
         await stepped("4-done-other");
-        answers.workerClaim = (
-          await net("mainnet").taskPaymentClaim.findUniqueOrThrow({
-            where: { id: claimId },
-            select: { status: true, attemptCount: true },
-          })
-        ).status;
+        const workerClaim = await net(
+          "mainnet",
+        ).taskPaymentClaim.findUniqueOrThrow({
+          where: { id: claimId },
+          select: { status: true, attemptCount: true },
+        });
+        answers.workerClaim = workerClaim.status;
+        const pair = await exchange(
+          "4-answer",
+          answers.worker as {
+            result: string;
+            node: string[];
+          },
+        );
+        expect(pair.map((answer) => answer.result).sort()).toEqual([
+          "purchased",
+          "skipped",
+        ]);
+        expect(pair.flatMap((answer) => answer.node)).toEqual([
+          "mainnet create",
+        ]);
+        expect(workerClaim).toEqual({ status: "PURCHASED", attemptCount: 1 });
         takeCoreLogFailures();
       },
       CASE_TIMEOUT,
