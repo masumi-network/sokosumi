@@ -214,12 +214,21 @@ describe.runIf(enabled)(
       task = (await makeTask("Paid")).id;
       unrelated = (await makeTask("Unrelated")).id;
       empty = (await makeTask("Empty")).id;
-      await seed("", task, 1);
-      await seed("a", task, 2);
-      await seed("b", task, 3);
+      // Insert the review-date tie in reverse ID order.
       await seed("c", null, 6);
+      await seed("b", task, 3);
+      await seed("a", task, 2);
+      await seed("", task, 1);
+      await writer.query(
+        `UPDATE ${n}."Transaction" SET "userId"=$1 WHERE id='debit-b'`,
+        [other],
+      );
       await seed("d", task, 4, false);
       await seed("e", unrelated, 7, true, "PURCHASED");
+      await seed("other-network", task, 8);
+      await writer.query(
+        `UPDATE ${n}.task_payment_claim SET network='Preprod' WHERE id='other-network'`,
+      );
     }, 60_000);
     afterAll(async () => {
       state.beforeStatement = undefined;
@@ -228,6 +237,34 @@ describe.runIf(enabled)(
       vi.unstubAllEnvs();
       await copy?.drop();
     }, 60_000);
+
+    it("lists every reviewed Mainnet claim in ID order within a tie with its own debit payer", async () => {
+      const response = await request(list + "?limit=10");
+      expect(response.status).toBe(200);
+      const page = await response.json();
+      const firstPayer = {
+        id: payer,
+        name: "Payer",
+        email: payer + "@example.test",
+      };
+      const secondPayer = {
+        id: other,
+        name: "Other",
+        email: other + "@example.test",
+      };
+      expect(page.data).toMatchObject([
+        { id: "", user: firstPayer },
+        { id: "a", user: firstPayer },
+        { id: "b", user: secondPayer },
+        { id: "c", user: firstPayer },
+      ]);
+      expect(page.meta.pagination).toEqual({
+        limit: 10,
+        total: 4,
+        cursor: null,
+        nextCursor: null,
+      });
+    });
 
     it("pages across a tie using the debit's user, retaining empty, missing and ineligible cursor behavior", async () => {
       for (const network of [undefined, "mainnet"]) {
@@ -291,7 +328,7 @@ describe.runIf(enabled)(
       }
     });
 
-    it("selects only the newest linked claim and returns only a seller settlement hash", async () => {
+    it("selects the newest linked Mainnet claim and resolves its stored terms for the seller receipt", async () => {
       const path = "/v1/tasks/" + task + "/receipt";
       for (const [onChainState, withdrawals, hash, settled] of [
         ["FundsLocked", [], "lock", false],
@@ -421,13 +458,6 @@ describe.runIf(enabled)(
         );
         const row = await reviewState(id);
         if (action === "retry") expect(row.reviewRequiredAt).toBe(null);
-        if (action === "refund") {
-          const credits = await writer.query(
-            `SELECT amount,"userId" FROM ${n}."Transaction" WHERE id=$1`,
-            [row.refundTransactionId],
-          );
-          expect(credits.rows).toEqual([{ amount: "12", userId: payer }]);
-        }
         if (onSplitLayout) {
           expect(await actions(twin, id)).toEqual([]);
           const twins = await writer.query(
@@ -444,6 +474,132 @@ describe.runIf(enabled)(
         }
       },
     );
+
+    it.each(["personal", "Organization"] as const)(
+      "refunds the %s debit exactly once to its wallet",
+      async (kind) => {
+        const { createNetworkScope } = await import("@/lib/db/network-scope");
+        const { getBalance } = await import("@/lib/credits/balance");
+        const scope = createNetworkScope("mainnet");
+        const id = "wallet-" + kind;
+        await seed(id, null, 1);
+        const organizationId = kind === "Organization" ? "refund-org" : null;
+        if (organizationId) {
+          await scope.sharedDb.organization.create({
+            data: {
+              id: organizationId,
+              name: "Refund org",
+              slug: organizationId,
+            },
+          });
+          await scope.networkDb.transaction.update({
+            where: { id: "debit-" + id },
+            data: { organizationId },
+          });
+        }
+        const owner = { organizationId, userId: organizationId ? null : payer };
+        const where = organizationId ? { organizationId } : owner;
+        const wallet = async () => ({
+          balance: await getBalance(
+            scope,
+            owner.userId,
+            organizationId,
+            scope.sharedDb,
+          ),
+          transactions: await scope.networkDb.transaction.findMany({
+            where,
+            orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+            select: {
+              id: true,
+              amount: true,
+              userId: true,
+              organizationId: true,
+            },
+          }),
+          buckets: await scope.networkDb.creditBucket.findMany({
+            where,
+            orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+            select: {
+              id: true,
+              amount: true,
+              userId: true,
+              organizationId: true,
+              sourceTransactionId: true,
+              referenceId: true,
+              referenceType: true,
+            },
+          }),
+        });
+        const refund = () =>
+          request(list + "/" + id + "/refund", { method: "POST" });
+        const before = await wallet();
+        expect((await refund()).status).toBe(200);
+        const claim = await reviewState(id);
+        expect(claim).toMatchObject({
+          status: "REFUNDED",
+          refundTransactionId: expect.any(String),
+        });
+        const after = await wallet();
+        expect(after).toEqual({
+          balance: before.balance + 12n,
+          transactions: [
+            ...before.transactions,
+            { ...owner, id: claim.refundTransactionId, amount: 12n },
+          ],
+          buckets: [
+            ...before.buckets,
+            {
+              ...owner,
+              id: expect.any(String),
+              amount: 12n,
+              sourceTransactionId: claim.refundTransactionId,
+              referenceId: "task-payment:" + id,
+              referenceType: "REFUND",
+            },
+          ],
+        });
+        expect((await refund()).status).toBe(409);
+        expect(await wallet()).toEqual(after);
+        expect(await reviewState(id)).toEqual(claim);
+      },
+    );
+
+    it("preserves the replacement lease when an earlier operator lookup returns a purchase", async () => {
+      const id = "replaced-lease";
+      await seed(id, null, 1);
+      const replacementStart = new Date();
+      state.lookup.mockReset().mockImplementation(async () => {
+        const replaced = await writer.query(
+          `UPDATE ${n}.task_payment_claim SET "processingToken"='replacement-owner', "processingStartedAt"=$2
+           WHERE id=$1 AND "processingToken" IS NOT NULL`,
+          [id, replacementStart],
+        );
+        expect(replaced.rowCount).toBe(1);
+        return ok({ id: "earlier-purchase" });
+      });
+      const res = await request(list + "/" + id + "/resolve", {
+        method: "POST",
+      });
+      const durable = await writer.query(
+        `SELECT status, "processingToken", "processingStartedAt", "externalPurchaseId", "refundTransactionId"
+         FROM ${n}.task_payment_claim WHERE id=$1`,
+        [id],
+      );
+      expect(durable.rows).toEqual([
+        {
+          status: "PENDING",
+          processingToken: "replacement-owner",
+          processingStartedAt: replacementStart,
+          externalPurchaseId: null,
+          refundTransactionId: null,
+        },
+      ]);
+      expect(res.status).toBe(500);
+      expect(state.lookup).toHaveBeenCalledOnce();
+      expect(await actions(n, id)).toEqual([
+        { action: "resolve", operatorId: operator, reason: "verify seller" },
+      ]);
+    });
 
     it.each(["ambiguous", "not_found", "mismatch"])(
       "keeps the node's %s resolution outcome",
