@@ -13504,13 +13504,28 @@
           "matches_intent": "Der Indexstatus bei Google entspricht deiner Einstellung."
         },
         "goalControl": {
-          "handoff": "Mehr organische Sitzungen erreichten diese Seite. Die Zahl der Abschlüsse blieb gleich oder sank. Prüfe, wo Besucher vor dem Abschluss aussteigen.",
           "title": "Sitzungen mit {event}",
           "afterTask": "Aufgabe am {date} abgeschlossen",
-          "rates": "Organische Suche: {organic} von {organicSessions, number} Sitzungen. Direkt: {direct} von {directSessions, number} Sitzungen.",
-          "both_declined": "Die Zielrate sank in beiden Kanälen. Prüfe den Abschluss und vergleiche die Messung mit bestätigten Vorgängen, bevor du Suchinhalte änderst.",
-          "organic_declined": "Die organische Zielrate sank. Die direkte Rate blieb stabil, stieg oder sank um weniger als 20 %. Prüfe Geräte und Suchanfragen vor einem Texttest.",
-          "goal_held": "Die organische Zielrate blieb stabil, stieg oder sank um weniger als 20 %. Prüfe, welche anderen Schlüsselereignisse sich geändert haben.",
+          "verdict": {
+            "both_declined": "Die organische und die direkte Zielrate sanken beide um 20 % oder mehr.",
+            "organic_declined": "Nur die organische Zielrate sank um 20 % oder mehr.",
+            "handoff": "Organische Sitzungen stiegen. Die Abschlüsse stiegen nicht.",
+            "goal_held": "Die organische Zielrate blieb gleich, stieg oder sank um weniger als 20 %."
+          },
+          "recommendations": {
+            "both_declined": "Prüfe den Abschluss. Vergleiche die Messung mit bestätigten Vorgängen, bevor du Suchinhalte änderst.",
+            "organic_declined": "Prüfe Geräte und Suchanfragen vor einem Texttest.",
+            "handoff": "Prüfe, wo Besucher vor dem Abschluss aussteigen.",
+            "goal_held": "Prüfe, welche anderen Schlüsselereignisse sich geändert haben."
+          },
+          "recommendation": "Empfohlene Prüfung:",
+          "period": "Zeitraum",
+          "organic": "Organische Suche",
+          "direct": "Direkt",
+          "earlier": "Früherer Zeitraum",
+          "selected": "Gewählter Zeitraum",
+          "ofSessions": "von {count, plural, one {# Sitzung} other {# Sitzungen}}",
+          "basis": "Jede Rate ist der Anteil der Sitzungen, die auf dieser Seite begannen und {event} erfassten. Der frühere Zeitraum ist gleich lang und endet am Tag vor dem gewählten.",
           "events": "{event} wurde in organischen Einstiegssitzungen {count, number} Mal erfasst.",
           "attribution": "Weitere Änderungen können diese Zahl beeinflussen. Vergleiche dieselbe Seite und dasselbe Ziel in vergleichbaren Zeiträumen.",
           "weekdayMix": "Einige Wochentage kommen in diesen Zeiträumen unterschiedlich oft vor. Prüfe das Muster nach Wochentag, bevor du etwas änderst."

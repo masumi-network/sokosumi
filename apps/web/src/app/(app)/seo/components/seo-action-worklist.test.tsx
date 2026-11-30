@@ -501,7 +501,8 @@ it("shows the alternative, evidence and next check for a strategy action", async
   expect(records).toHaveAttribute("open");
   expect(detail.getByText(/9 occurrences of sign_up/)).toBeVisible();
   expect(detail.getByText(/different numbers of some weekdays/)).toBeVisible();
-  expect(detail.getByText(/Both channels had a lower goal rate/)).toBeVisible();
+  expect(detail.getByText(/both fell by 20% or more/)).toBeVisible();
+  expect(detail.getByText(/Compare tracking with confirmed/)).toBeVisible();
   expect(detail.getByRole("link", { name: "Open task" })).toHaveAttribute(
     "href",
     "/tasks/accepted-task",

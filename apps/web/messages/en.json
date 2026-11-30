@@ -13504,13 +13504,28 @@
           "matches_intent": "Google’s index status matches your visibility setting."
         },
         "goalControl": {
-          "handoff": "More organic sessions reached this page, while the number completing the selected event stayed flat or fell. Follow the path to completion and check where visitors leave.",
           "title": "Sessions with {event}",
           "afterTask": "Task completed on {date}",
-          "rates": "Organic search {organic} of {organicSessions, number} sessions. Direct {direct} of {directSessions, number} sessions.",
-          "both_declined": "Both channels had a lower goal rate. Check the completion step and compare tracking with confirmed submissions before changing search content.",
-          "organic_declined": "The organic goal rate fell by at least 20%. The direct rate rose, stayed level or fell by less than 20%. Check device and query mix before testing page copy.",
-          "goal_held": "The organic goal rate rose, stayed level or fell by less than 20%. Check which other key events changed.",
+          "verdict": {
+            "both_declined": "Organic and direct goal rates both fell by 20% or more.",
+            "organic_declined": "Only the organic goal rate fell by 20% or more.",
+            "handoff": "Organic sessions rose. Completions did not rise.",
+            "goal_held": "The organic goal rate stayed level, rose, or fell by less than 20%."
+          },
+          "recommendations": {
+            "both_declined": "Check the completion step. Compare tracking with confirmed submissions before changing search content.",
+            "organic_declined": "Check device and query mix before testing page copy.",
+            "handoff": "Follow the path to completion and check where visitors leave.",
+            "goal_held": "Check which other key events changed."
+          },
+          "recommendation": "Recommended check:",
+          "period": "Period",
+          "organic": "Organic search",
+          "direct": "Direct",
+          "earlier": "Earlier period",
+          "selected": "Selected period",
+          "ofSessions": "of {count, plural, one {# session} other {# sessions}}",
+          "basis": "Each rate is the share of sessions that started on this page and recorded {event}. The earlier period has the same length and ends the day before the selected one.",
           "events": "{count, number} occurrences of {event} in organic landing sessions.",
           "attribution": "Other changes can affect this count. Compare the same page and goal across comparable periods.",
           "weekdayMix": "These periods include different numbers of some weekdays. Check the pattern by weekday before acting."
