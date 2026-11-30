@@ -2,15 +2,16 @@ import { randomUUID } from "node:crypto";
 import { FileSourceKind, FileSourceScope } from "@sokosumi/database";
 import { CMO_SOKO_BOT_VERSION_ID } from "@sokosumi/soko-bot";
 import { z } from "zod";
+import { LINKEDIN_ORGANIZATION_URN_PREFIX } from "@/helpers/linkedin-person";
 import { jsonInput } from "@/helpers/prisma-json";
-import { getCredits } from "@/helpers/user";
+import { getCredits } from "@/lib/credits/balance";
+import { createNetworkScope } from "@/lib/db/network-scope";
 import prisma from "@/lib/db/prisma";
 import { driveDel } from "@/lib/drive-blob";
-import {
-  EVAL_CONNECTED_ACCOUNT_PREFIX,
-  forgetEvalWorkspaces,
-} from "@/lib/evals/eval-guard";
+import { forgetEvalWorkspaces } from "@/lib/evals/eval-guard";
 import { seedEvalMcpServer } from "@/lib/evals/eval-mcp-server";
+import { EVAL_CONNECTED_ACCOUNT_PREFIX } from "@/lib/evals/eval-social-account";
+import { EVAL_STUB_REQUEST_PREFIX } from "@/lib/evals/media-stub";
 import { tombstoneDriveUploadResources } from "@/services/file-catalog.service";
 import { freeCreditAdminService } from "@/services/free-credit-admin.service";
 import { sokoBotControlPlane } from "@/services/soko-bot-control-plane.service";
@@ -102,6 +103,40 @@ const SEED_MESSAGES = [
   },
 ] as const;
 
+/**
+ * External account id for a lane's seeded social connection. The seeded
+ * outreach LinkedIn account represents a company Page, so it carries the
+ * organization URN prefix (`isLinkedInPage` / `!postsAsPerson`).
+ */
+export function evalLaneExternalAccountId(
+  lane: number,
+  provider: "x" | "linkedin",
+): string {
+  const key = `eval-${lane}-${provider}`;
+  return provider === "linkedin"
+    ? `${LINKEDIN_ORGANIZATION_URN_PREFIX}${key}`
+    : key;
+}
+
+/**
+ * Upgrades pre-seeded eval lane LinkedIn Page rows that were created with a
+ * bare `eval-<lane>-linkedin` id before organization URNs were used.
+ */
+export async function syncEvalLaneLinkedInPage(
+  lane: Pick<EvalLaneRecord, "lane" | "world">,
+): Promise<void> {
+  const legacyId = `eval-${lane.lane}-linkedin`;
+  const pageId = evalLaneExternalAccountId(lane.lane, "linkedin");
+  await prisma.projectSocialConnection.updateMany({
+    where: {
+      projectId: lane.world.outreachProjectId,
+      provider: "linkedin",
+      externalAccountId: legacyId,
+    },
+    data: { externalAccountId: pageId },
+  });
+}
+
 async function createWorld(input: {
   lane: number;
   ownerId: string;
@@ -121,23 +156,28 @@ async function createWorld(input: {
   );
   const now = new Date();
   await prisma.projectSocialConnection.createMany({
-    data: [
-      {
-        projectId: marketing.id,
-        provider: "x",
-        handle: "sokosumi",
-        name: "Sokosumi",
-      },
-      {
-        projectId: outreach.id,
-        provider: "linkedin",
-        handle: "utxo-ag",
-        name: "utxo AG",
-      },
-    ].map((account) => ({
+    data: (
+      [
+        {
+          projectId: marketing.id,
+          provider: "x",
+          handle: "sokosumi",
+          name: "Sokosumi",
+        },
+        {
+          projectId: outreach.id,
+          provider: "linkedin",
+          handle: "utxo-ag",
+          name: "utxo AG",
+        },
+      ] as const
+    ).map((account) => ({
       projectId: account.projectId,
       provider: account.provider,
-      externalAccountId: `eval-${input.lane}-${account.provider}`,
+      externalAccountId: evalLaneExternalAccountId(
+        input.lane,
+        account.provider,
+      ),
       externalHandle: account.handle,
       displayName: account.name,
       composioConnectedAccountId: `${EVAL_CONNECTED_ACCOUNT_PREFIX}${input.lane}:${account.provider}`,
@@ -343,9 +383,13 @@ export async function ensureEvalLanes(
           select: { id: true },
         })
       : null;
-    lanes.push(
-      row && bot && row.cusoBotId ? toRecord(row) : await createLane(lane),
-    );
+    if (row && bot && row.cusoBotId) {
+      const record = toRecord(row);
+      await syncEvalLaneLinkedInPage(record);
+      lanes.push(record);
+    } else {
+      lanes.push(await createLane(lane));
+    }
   }
   return lanes;
 }
@@ -388,7 +432,11 @@ export async function prepareEvalLane(
       completedAt: new Date(),
     },
   });
-  const balance = await getCredits(null, lane.organizationId);
+  const balance = await getCredits(
+    createNetworkScope("mainnet"),
+    null,
+    lane.organizationId,
+  );
   if (balance < LANE_CREDITS / 2) {
     await freeCreditAdminService.grantFreeCredits({
       target: { targetType: "organization", targetId: lane.organizationId },
@@ -477,6 +525,51 @@ export async function seedEvalXDms(
   });
 }
 
+/** Image job states that still count toward a project's concurrent-job limit. */
+const UNFINISHED_IMAGE_JOBS = [
+  "PENDING",
+  "SUBMITTING",
+  "QUEUED",
+  "RUNNING",
+  "SUBMISSION_UNCERTAIN",
+] as const;
+
+/**
+ * Ends the lane's unfinished image jobs that never reached a provider: a
+ * media-stub job, or one never sent. An earlier case's job nobody collected
+ * counts toward a project's limit of concurrent jobs, so the next case's
+ * generate_image is refused before it starts. A job a provider may be
+ * working on (or billing) is left for reconciliation and returned in
+ * `unresolved`: until it settles, the lane is not clean.
+ */
+export async function closeLaneImageJobs(
+  workspaceId: string,
+): Promise<{ closed: number; unresolved: string[] }> {
+  const { count } = await prisma.projectImageJob.updateMany({
+    where: {
+      workspaceId,
+      status: { in: [...UNFINISHED_IMAGE_JOBS] },
+      OR: [
+        { falRequestId: { startsWith: EVAL_STUB_REQUEST_PREFIX } },
+        {
+          falRequestId: null,
+          status: { in: ["PENDING", "QUEUED", "RUNNING"] },
+        },
+      ],
+    },
+    data: { status: "CANCELED" },
+  });
+  const unresolved = await prisma.projectImageJob.findMany({
+    where: { workspaceId, status: { in: [...UNFINISHED_IMAGE_JOBS] } },
+    select: { id: true },
+  });
+  return { closed: count, unresolved: unresolved.map((job) => job.id) };
+}
+
+function botMadeInWorkspace(workspaceId: string) {
+  return { workspaceId, creatorSokoBotId: { not: null } };
+}
+
 /**
  * What earlier benchmark cases made in the lane, known by who made it, not
  * by its title: Tasks and Task Schedules (with their Runs) a bot created, the
@@ -490,10 +583,7 @@ export async function clearEarlierCaseArtifacts(
   lane: Pick<EvalLaneRecord, "workspaceId" | "cusoProjectId">,
   deleteBlobs?: DeleteBlobs,
 ): Promise<{ blobsPending: string[] }> {
-  const botMade = {
-    workspaceId: lane.workspaceId,
-    creatorSokoBotId: { not: null },
-  };
+  const botMade = botMadeInWorkspace(lane.workspaceId);
   await prisma.task.updateMany({
     where: {
       archivedAt: null,
@@ -598,6 +688,10 @@ export async function resetEvalLaneForSokoBot(
   lane: EvalLaneRecord,
 ): Promise<{ blobsPending: string[] }> {
   const { workspaceId, sokoBotId } = lane;
+  // A release that commits before deletion must still go through the archive.
+  await prisma.taskSchedule.deleteMany({
+    where: botMadeInWorkspace(workspaceId),
+  });
   await prisma.task.updateMany({
     where: { workspaceId, archivedAt: null },
     data: { archivedAt: new Date() },
@@ -615,8 +709,18 @@ export async function resetEvalLaneForSokoBot(
   });
   const uploads = await removeLaneUploads(lane);
   await prisma.socialPost.deleteMany({ where: { workspaceId } });
+  // A Cuso case's stand-in accounts sit on the lane's Cuso Project in the
+  // same workspace; left there, Core offers them in a Soko Bot case's account
+  // question. Cuso cases connect them again when they need them.
+  await prisma.projectSocialConnection.deleteMany({
+    where: { projectId: lane.cusoProjectId },
+  });
+  await syncEvalLaneLinkedInPage(lane);
   await prisma.newsletterIssue.deleteMany({ where: { workspaceId } });
   await prisma.contact.deleteMany({ where: { workspaceId } });
+  // An earlier case's table (and its retry keys, which cascade) would refuse
+  // a later case's create_table that reuses the same natural key.
+  await prisma.dataTable.deleteMany({ where: { workspaceId } });
   await prisma.sokoBotIntegration.deleteMany({
     where: { sokoBotId, composioAccountId: evalXAccountId(sokoBotId) },
   });

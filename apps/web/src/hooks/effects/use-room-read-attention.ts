@@ -18,6 +18,12 @@ import {
   beginRoomAttentionChange,
   settleRoomAttentionChange,
 } from "@/components/chat/room-read-overlay";
+import { useLatestRef } from "@/hooks/effects/use-latest-ref";
+import {
+  CHAT_ACTIVITY_EVENTS,
+  hasRecentChatActivity,
+  isChatForeground,
+} from "@/lib/chat/reader-activity";
 
 interface RoomReadAttentionOptions {
   room: ChatRoom | null;
@@ -53,22 +59,26 @@ function dispatchRoomRead(roomId: string, room: ChatRoom): void {
 
 /** Owns automatic Room last-read and Thread Look writes for the visible room. */
 export function useRoomReadAttention(options: RoomReadAttentionOptions) {
-  const snapshotRef = useRef(options);
-  snapshotRef.current = options;
+  const snapshotRef = useLatestRef(options);
   const mountedRef = useRef(true);
   const readMarkerRef = useRef<RoomReadAttentionSnapshot | null>(null);
+  const lastActivityAt = useRef(0);
 
-  const canReadRoom = useCallback((roomId: string) => {
-    const current = snapshotRef.current;
-    return (
-      mountedRef.current &&
-      document.visibilityState === "visible" &&
-      current.committedRoomId === roomId &&
-      current.room?.id === roomId &&
-      !current.messagesPending &&
-      !current.messageLoadFailed
-    );
-  }, []);
+  const canReadRoom = useCallback(
+    (roomId: string) => {
+      const current = snapshotRef.current;
+      return (
+        mountedRef.current &&
+        isChatForeground() &&
+        hasRecentChatActivity(lastActivityAt.current) &&
+        current.committedRoomId === roomId &&
+        current.room?.id === roomId &&
+        !current.messagesPending &&
+        !current.messageLoadFailed
+      );
+    },
+    [snapshotRef],
+  );
 
   const readRoom = useCallback(
     async (roomId: string, optimistic: boolean): Promise<boolean> => {
@@ -110,7 +120,7 @@ export function useRoomReadAttention(options: RoomReadAttentionOptions) {
         return false;
       }
     },
-    [canReadRoom],
+    [canReadRoom, snapshotRef],
   );
 
   const lookThread = useCallback(
@@ -135,7 +145,7 @@ export function useRoomReadAttention(options: RoomReadAttentionOptions) {
         return false;
       }
     },
-    [canReadRoom],
+    [canReadRoom, snapshotRef],
   );
 
   const markThreadRead = useCallback(
@@ -154,7 +164,7 @@ export function useRoomReadAttention(options: RoomReadAttentionOptions) {
       }
       return looked;
     },
-    [canReadRoom, lookThread, readRoom],
+    [canReadRoom, lookThread, readRoom, snapshotRef],
   );
 
   const syncRoomAttentionAfterThreadLook = useCallback(
@@ -167,7 +177,7 @@ export function useRoomReadAttention(options: RoomReadAttentionOptions) {
         readMarkerRef.current = null;
       }
     },
-    [readRoom],
+    [readRoom, snapshotRef],
   );
 
   const readCurrentRoom = useCallback(async () => {
@@ -200,17 +210,36 @@ export function useRoomReadAttention(options: RoomReadAttentionOptions) {
     if ((!read || !looked) && readMarkerRef.current === marker) {
       readMarkerRef.current = null;
     }
-  }, [canReadRoom, lookThread, readRoom]);
+  }, [canReadRoom, lookThread, readRoom, snapshotRef]);
 
   useEffect(() => {
     mountedRef.current = true;
+    lastActivityAt.current = Date.now();
+    const handleActivity = () => {
+      if (!isChatForeground()) return;
+      const now = Date.now();
+      const wasIdle = !hasRecentChatActivity(lastActivityAt.current, now);
+      lastActivityAt.current = now;
+      if (wasIdle) void readCurrentRoom();
+    };
     const handleVisible = () => {
+      if (!isChatForeground()) return;
+      lastActivityAt.current = Date.now();
       void readCurrentRoom();
     };
+    for (const event of CHAT_ACTIVITY_EVENTS) {
+      window.addEventListener(event, handleActivity, {
+        capture: true,
+        passive: true,
+      });
+    }
     window.addEventListener("focus", handleVisible);
     document.addEventListener("visibilitychange", handleVisible);
     return () => {
       mountedRef.current = false;
+      for (const event of CHAT_ACTIVITY_EVENTS) {
+        window.removeEventListener(event, handleActivity, true);
+      }
       window.removeEventListener("focus", handleVisible);
       document.removeEventListener("visibilitychange", handleVisible);
     };

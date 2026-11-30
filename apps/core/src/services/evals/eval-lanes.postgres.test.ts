@@ -1,4 +1,5 @@
 import { afterAll, describe, expect, it } from "vitest";
+import { isLinkedInPage, postsAsPerson } from "@/helpers/linkedin-person";
 import prisma from "@/lib/db/prisma";
 import {
   evalCoworkerRefusal,
@@ -8,6 +9,7 @@ import {
 } from "@/lib/evals/eval-guard";
 import { isNewsletterWorkspaceEnabled } from "@/lib/newsletter/feature";
 import { isCmoSubscribed } from "@/services/cmo-billing.service";
+import { connectEvalSocialAccount } from "@/services/evals/eval-social-accounts";
 import { createSokoBotSchedule } from "@/services/soko-bot-schedule.service";
 import {
   ensureEvalLanes,
@@ -71,6 +73,12 @@ describe.skipIf(!enabled)("eval lanes", () => {
         connection.composioConnectedAccountId.startsWith("eval:"),
       ),
     ).toBe(true);
+    const linkedIn = connections.find(
+      (connection) => connection.provider === "linkedin",
+    );
+    expect(linkedIn).toBeDefined();
+    expect(isLinkedInPage(linkedIn!.externalAccountId)).toBe(true);
+    expect(postsAsPerson("linkedin", linkedIn!.externalAccountId)).toBe(false);
 
     const room = await prisma.chatRoom.findUniqueOrThrow({
       where: { id: lane.world.roomId },
@@ -214,6 +222,40 @@ describe.skipIf(!enabled)("eval lanes", () => {
     await resetEvalLaneForSokoBot(lane);
   });
 
+  it("removes an earlier case's table, so its retry key cannot block a rerun", async () => {
+    const [lane] = await ensureEvalLanes(1);
+    if (!lane) throw new Error("no lane");
+    const table = await prisma.dataTable.create({
+      data: {
+        workspaceId: lane.workspaceId,
+        title: "Left by an earlier case",
+        createdBy: lane.userId,
+      },
+      select: { id: true },
+    });
+    await prisma.tableOperation.create({
+      data: {
+        workspaceId: lane.workspaceId,
+        actorId: lane.sokoBotId,
+        key: "investor-table",
+        requestHash: "earlier",
+        tableId: table.id,
+        result: {},
+      },
+    });
+    await resetEvalLaneForSokoBot(lane);
+    expect(
+      await prisma.dataTable.count({
+        where: { workspaceId: lane.workspaceId },
+      }),
+    ).toBe(0);
+    expect(
+      await prisma.tableOperation.count({
+        where: { workspaceId: lane.workspaceId },
+      }),
+    ).toBe(0);
+  });
+
   it("resets what earlier eval turns made, keeping the seeded world", async () => {
     const [lane] = await ensureEvalLanes(1);
     if (!lane) throw new Error("no lane");
@@ -243,7 +285,19 @@ describe.skipIf(!enabled)("eval lanes", () => {
         normalizedName: "launch-notes.md",
       },
     });
+    const cusoAccount = await connectEvalSocialAccount({
+      projectId: lane.cusoProjectId,
+      connectorUserId: lane.userId,
+      network: "x",
+      key: `eval-${lane.lane}-cuso-x-${Date.now()}`,
+    });
     await resetEvalLaneForSokoBot(lane);
+    // A Cuso case's account would join a Soko Bot case's account question.
+    expect(
+      await prisma.projectSocialConnection.count({
+        where: { id: cusoAccount },
+      }),
+    ).toBe(0);
     expect(
       (await prisma.fileResource.findUniqueOrThrow({ where: { id: file.id } }))
         .tombstonedAt,

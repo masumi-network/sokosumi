@@ -17,6 +17,7 @@ import type {
   SaveProjectSeoKeywordRequest,
   SeoConsoleExportInput,
   SeoSiteTrafficInput,
+  SetProjectSeoActionDismissedRequest,
   SyncProjectSeoStatisticsData,
   UpdateProjectSeoScopeRequest,
 } from "@sokosumi/core-client";
@@ -44,18 +45,23 @@ import {
   listProjectSeoStatisticsProperties,
   listSeoAuditStatisticsProperties,
   listSeoAudits,
+  type RequestSeoCrawlNext,
   readAuditSiteTraffic,
   readProjectSiteTraffic,
   recordProjectSeoPageChange,
   recordSeoAuditPageChange,
   requestProjectSeoAnalysis,
+  requestProjectSeoCrawlContinuation,
   requestSeoAuditAnalysis,
+  requestSeoAuditCrawlContinuation,
   saveProjectSeoBrandTerms,
   saveProjectSeoCompetitor,
   saveProjectSeoKeyword,
   saveSeoAuditBrandTerms,
   saveSeoAuditCompetitor,
   saveSeoAuditKeyword,
+  setProjectSeoActionDismissed,
+  setSeoAuditActionDismissed,
   setSeoAuditArchived,
   syncProjectSeoStatistics,
   syncSeoAuditStatistics,
@@ -234,6 +240,21 @@ export const seoServiceNoRedirect = {
     );
     return response.data;
   },
+  async continueCrawl(owner: SeoOwner, body: RequestSeoCrawlNext) {
+    const response = await executeCoreOperation(
+      createCoreGeneratedClient,
+      (client) =>
+        (owner.kind === "audit"
+          ? requestSeoAuditCrawlContinuation
+          : requestProjectSeoCrawlContinuation)({
+          client,
+          path: { id: owner.id },
+          body,
+        }),
+      "Failed to request the next site crawl",
+    );
+    return response.data;
+  },
   async saveKeyword(owner: SeoOwner, body: SaveProjectSeoKeywordRequest) {
     const response = await executeCoreOperation(
       createCoreGeneratedClient,
@@ -273,6 +294,23 @@ export const seoServiceNoRedirect = {
           body,
         }),
       "Failed to mark the SEO recommendation as reviewed",
+    );
+  },
+  async setActionDismissed(
+    owner: SeoOwner,
+    body: SetProjectSeoActionDismissedRequest,
+  ) {
+    return executeCoreOperation(
+      createCoreGeneratedClient,
+      (client) =>
+        (owner.kind === "audit"
+          ? setSeoAuditActionDismissed
+          : setProjectSeoActionDismissed)({
+          client,
+          path: { id: owner.id },
+          body,
+        }),
+      "Failed to update the SEO action dismissal",
     );
   },
   async createActionTask(

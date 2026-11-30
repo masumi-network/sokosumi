@@ -70,7 +70,7 @@ export function TaskDetailHeader({
           />
         ) : null}
         <TaskTitleHeading
-          taskId={taskId}
+          focusKey={taskId}
           title={stripInlineMarkdown(taskName)}
         />
       </div>

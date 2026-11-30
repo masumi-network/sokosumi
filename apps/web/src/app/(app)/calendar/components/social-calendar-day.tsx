@@ -388,11 +388,11 @@ export function SocialMobileCalendar({
                 onClick={() => setSelected(dayKey)}
                 type="button"
               >
-                {/* Today is a filled circle, as on the desktop grid. */}
+                {/* Today is a filled ink circle, as on the desktop grid. */}
                 <span
                   className={cn(
                     "flex size-6 items-center justify-center rounded-full",
-                    isToday && "bg-primary text-primary-foreground",
+                    isToday && "bg-foreground text-background",
                     (isToday || isSelected) && "font-semibold",
                   )}
                 >

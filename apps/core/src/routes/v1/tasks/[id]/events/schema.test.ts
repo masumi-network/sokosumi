@@ -129,6 +129,21 @@ describe("createTaskEventRequestSchema", () => {
     expect(result.success).toBe(true);
   });
 
+  it.each([
+    ["the 19 digits the node allows", "9".repeat(19), true],
+    ["20 digits, which the node rejects", "1".repeat(20), false],
+  ])("handles an amount of %s before charging", (_name, amount, success) => {
+    const result = createTaskEventRequestSchema().safeParse({
+      status: TaskStatus.COMPLETED,
+      masumiPayment: {
+        ...validMasumiPayment,
+        Amounts: [{ amount, unit: "" }],
+      },
+    });
+
+    expect(result.success).toBe(success);
+  });
+
   it("rejects a malformed identifier under the V2 registry policy", () => {
     const schema = createTaskEventRequestSchema({ serverNetwork: "Preprod" });
     const result = schema.safeParse({
@@ -680,5 +695,53 @@ describe("createTaskEventRequestSchema", () => {
     });
 
     expect(result.success).toBe(false);
+  });
+
+  describe("while Preprod is on, where PaymentSource.network names the payment's Network", () => {
+    const v2Payment = (network: "Mainnet" | "Preprod", address: string) => ({
+      status: TaskStatus.COMPLETED,
+      masumiPayment: {
+        ...validMasumiPayment,
+        agentIdentifier: `${V2_POLICY_ID}${"ab".repeat(29)}000002`,
+        PaymentSource: {
+          network,
+          smartContractAddress: address,
+          policyId: V2_POLICY_ID,
+        },
+      },
+    });
+
+    it.each([
+      ["Mainnet", "Preprod", "addr_test1_contract"],
+      ["Preprod", "Mainnet", "addr1_contract"],
+    ] as const)(
+      "accepts on NETWORK=%s a payment that names %s",
+      (serverNetwork, named, address) => {
+        const schema = createTaskEventRequestSchema({
+          serverNetwork,
+          payloadNamesNetwork: true,
+        });
+
+        expect(schema.safeParse(v2Payment(named, address)).success).toBe(true);
+        // The same payload while Preprod is off: today's check.
+        expect(
+          createTaskEventRequestSchema({ serverNetwork }).safeParse(
+            v2Payment(named, address),
+          ).success,
+        ).toBe(false);
+      },
+    );
+
+    it("checks the contract address against the Network the payload names", () => {
+      const schema = createTaskEventRequestSchema({
+        serverNetwork: "Mainnet",
+        payloadNamesNetwork: true,
+      });
+      const result = schema.safeParse(v2Payment("Preprod", "addr1_contract"));
+
+      expect(result.error?.issues.map((issue) => issue.message)).toEqual([
+        "PaymentSource.smartContractAddress must be a Preprod bech32 address",
+      ]);
+    });
   });
 });

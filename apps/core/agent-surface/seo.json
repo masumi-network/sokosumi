@@ -64,6 +64,10 @@
       "cli": "seo audit-create-monitor",
       "mcp": "seo_audit_create_monitor"
     },
+    "PUT /seo/audits/{id}/actions/dismissal": {
+      "cli": "seo audit-set-action-dismissed",
+      "mcp": "seo_audit_set_action_dismissed"
+    },
     "POST /seo/audits/{id}/actions/reviews": {
       "cli": "seo audit-review-action",
       "mcp": "seo_audit_review_action"
@@ -88,6 +92,10 @@
     "PUT /seo/audits/{id}/brand-terms": {
       "cli": "seo audit-set-brand-terms",
       "mcp": "seo_audit_set_brand_terms"
+    },
+    "POST /seo/audits/{id}/crawl-continuations": {
+      "cli": "seo audit-continue-crawl",
+      "mcp": "seo_audit_continue_crawl"
     },
     "GET /seo/audits/{id}/brief": {
       "cli": "seo audit-brief",

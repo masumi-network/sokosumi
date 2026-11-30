@@ -1,4 +1,8 @@
-export { ACTION_LABELS, withoutActionReceipts } from "./action-labels.js";
+export {
+  ACTION_LABELS,
+  replyBesideCards,
+  withoutActionReceipts,
+} from "./action-labels.js";
 export * from "./avatar/index.js";
 export {
   CMO_BRAND_SECTIONS,
@@ -23,12 +27,51 @@ export {
   parseCmoStrategySave,
   SOKO_BOT_CMO_RHYTHMS,
 } from "./cmo.js";
+export { CMO_CHAT_GUIDANCE } from "./cmo-texts.js";
 export {
   type CompetitorFeedItem,
   cmoCompetitorWatchBrief,
   competitorFeedItemSchema,
   type SaveCompetitorFeedInput,
 } from "./competitors.js";
+export {
+  CURRENT_REPLAY_SCENARIO_EXPORT_VERSION,
+  compareReplayRuns,
+  DECISION_FALLBACK_REASONS,
+  DECISION_KINDS,
+  DECISION_OUTCOME_EVENT,
+  DECISION_RECEIPT_EVENT,
+  DECISION_VALIDATION_STATUSES,
+  type DecisionCandidate,
+  type DecisionFallback,
+  type DecisionFallbackReason,
+  type DecisionInputSnapshot,
+  type DecisionKind,
+  type DecisionOutcome,
+  type DecisionPendingIntentSnapshot,
+  type DecisionReceipt,
+  type DecisionValidation,
+  type DecisionValidationStatus,
+  decisionCandidateSchema,
+  decisionFallbackSchema,
+  decisionInputSnapshotSchema,
+  decisionOutcomeSchema,
+  decisionPendingIntentSnapshotSchema,
+  decisionReceiptSchema,
+  decisionValidationSchema,
+  type ReplayCaseScore,
+  type ReplayComparison,
+  type ReplayFlip,
+  type ReplayScenario,
+  type ReplayScenarioExpect,
+  type ReplaySummary,
+  type ResolveSelectorDecisionInput,
+  replayScenarioExpectSchema,
+  replayScenarioSchema,
+  resolveSelectorDecision,
+  scoreReplayCase,
+  summarizeReplayRun,
+} from "./decision-receipts.js";
 export {
   getSokoBotIntegrationProvider,
   isSokoBotEmailProvider,
@@ -48,6 +91,7 @@ export {
   sokoBotJudgeVerdictSchema,
 } from "./judge.js";
 export {
+  containsSokoBotCredentialMaterial,
   containsSokoBotSensitiveMaterial,
   createEmptySokoBotMemory,
   parseSokoBotMemory,
@@ -105,6 +149,7 @@ export {
   isSokoBotCapability,
   isSokoBotCompetitorCapability,
   isSokoBotNewsletterCapability,
+  isSokoBotPreprodCapability,
   isSokoBotSandboxCapability,
   limitSokoBotWrites,
   SOKO_BOT_ANNOUNCEMENT_CAPABILITIES,
@@ -115,10 +160,13 @@ export {
   SOKO_BOT_DIRECT_READ_CAPABILITIES,
   SOKO_BOT_MEMORY_LIMITS,
   SOKO_BOT_NEWSLETTER_CAPABILITIES,
+  SOKO_BOT_PREPROD_CAPABILITIES,
   SOKO_BOT_ROUTE_CAPABILITIES,
   SOKO_BOT_ROUTES,
   SOKO_BOT_SANDBOX_CAPABILITIES,
   SOKO_BOT_TAINTED_OWN_POST_CAPABILITIES,
+  SOKO_BOT_TAINTED_OWNER_SCHEDULE_ARTIFACT_CAPABILITIES,
+  SOKO_BOT_TAINTED_OWNER_UNSENT_POST_CAPABILITIES,
   SOKO_BOT_TURN_COMPLEXITIES,
   SOKO_BOT_WEB_TAINTED_BLOCKED_CAPABILITIES,
   SOKO_BOT_WEB_TAINTED_OUTWARD_CAPABILITIES,
@@ -144,6 +192,9 @@ export {
   type BrandBrain,
   brandBrainSchema,
   CMO_AIDA_STAGES,
+  CMO_APPLY_MAX_COPIES,
+  CMO_APPLY_MAX_OPS,
+  CMO_APPLY_MAX_QUOTES,
   CMO_APPLY_STATES,
   CMO_BRAND_ANSWERS,
   CMO_BRAND_SECTION_KEYS,
@@ -180,8 +231,12 @@ export {
   storedBrandBrainSchema,
 } from "./project-marketing.js";
 export {
+  ACTION_RESULT_CARD_KINDS,
+  ACTION_RESULT_REMOVAL_KINDS,
   CHAT_RESULT_PREVIEW_LIMIT,
+  CHAT_RESULT_REFERENCE_KINDS,
   type ChatResultReference,
+  type ChatResultReferenceKind,
   chatResultReferenceSchema,
   sokoBotPreviewResultInputSchema,
 } from "./result-previews.js";
@@ -307,11 +362,16 @@ export {
   sokoBotUploadFileInputSchema,
 } from "./tool-contracts.js";
 export {
+  CMO_APPLY_CHANGES_SKILL,
+  cmoAppliesChanges,
+} from "./versions/cmo-apply-changes-skill.js";
+export {
   CMO_PLAYBOOKS_SKILL,
   cmoReadsPlaybooks,
   cmoWritingSkills,
 } from "./versions/cmo-playbooks-skill.js";
 export {
+  CMO_BRAND_BRAIN_GROUPS_V2_SKILL,
   CMO_PICKED_PIECE_WRITING_GUIDE,
   CMO_PIECE_WRITING_GUIDE,
   CMO_SCENE_PIECE_WRITING_GUIDE,
@@ -336,10 +396,14 @@ export {
   CMO_SHORTS_WRITING_GUIDE,
   CMO_SITE_PAGES_SKILL,
   CMO_V20_STRATEGY_SKILL,
+  CMO_V23_LINKEDIN_SKILL,
+  CMO_V23_SHORTS_WRITING_GUIDE,
   cmoMarksPoints,
   cmoRevisedWritingSkills,
+  cmoShortsWritingGuide,
 } from "./versions/cmo-v20-skills.js";
 export {
+  CMO_ARCHETYPE_STRATEGY_SKILL,
   CMO_V21_STRATEGY_SKILL,
   cmoReadsIndustry,
 } from "./versions/cmo-v21-skills.js";
@@ -377,19 +441,39 @@ export {
   readsContextOnDemand,
 } from "./versions/context-on-demand-skills.js";
 export {
+  CALL_TOOL_DESCRIPTION,
+  CALL_TOOL_NAME,
+  CMO_CORE_CAPABILITIES,
+  coreCapabilitiesForVersion,
+  deferredToolOneLiner,
+  deferredToolsPromptSection,
+  FIND_TOOL_DESCRIPTION,
+  FIND_TOOL_MAX_MATCHES,
+  FIND_TOOL_NAME,
+  SOKO_BOT_CORE_CAPABILITIES,
+  sokoBotCallToolInputSchema,
+  sokoBotFindToolInputSchema,
+  splitDeferredCapabilities,
+} from "./versions/deferred-tools.js";
+export {
+  applyAutoResultCardsSkill,
   applyVersionCapabilities,
   CMO_SOKO_BOT_VERSION_ID,
   CMO_SOKO_BOT_VERSION_IDS,
+  cmoSelfContainedChatReply,
   cmoWhatsNew,
   composeSystemPrompt,
   composeTurnPreamble,
   DEFAULT_SOKO_BOT_VERSION_ID,
+  getSokoBotSkillForVersion,
   getSokoBotVersion,
+  PARALLEL_READS_GUIDANCE,
   SOKO_BOT_PRODUCT_VERSIONS,
   SOKO_BOT_SKILLS,
   SOKO_BOT_VERSIONS,
   type SokoBotPromptTurn,
   type SokoBotVersion,
+  sokoBotAllowsTaintedOwnerPostOps,
   sokoBotIdentity,
   sokoBotToolDescription,
   versionShowsResultCards,

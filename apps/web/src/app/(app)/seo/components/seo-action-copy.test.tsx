@@ -4,9 +4,16 @@ import { NextIntlClientProvider } from "next-intl";
 import type { ReactNode } from "react";
 import { expect, it } from "vitest";
 import messages from "../../../../../messages/en.json";
-import { useSeoActionInstructions } from "./seo-action-copy";
+import {
+  useSeoActionInstructions,
+  useSeoPlanStepInstructions,
+} from "./seo-action-copy";
 
-function instructions(before: string | null, target = "title") {
+function instructions(
+  before: string | null,
+  target = "title",
+  extra: Partial<ProjectSeoAction> = {},
+) {
   const action: ProjectSeoAction = {
     id: "action-row",
     observationId: "b5efedab-c394-4ce9-a089-0979e8a18fdb",
@@ -21,6 +28,7 @@ function instructions(before: string | null, target = "title") {
     status: "recommended",
     kind: "fix",
     evidence: [],
+    ...extra,
   };
   return renderHook(() => useSeoActionInstructions(action, action.why), {
     wrapper: ({ children }: { children: ReactNode }) => (
@@ -40,5 +48,64 @@ it("copies the recorded value as it is, before the suggested change", () => {
 it("leaves out a blank target", () => {
   expect(instructions("<title>Old</title>", " ")).not.toContain(
     "What to change",
+  );
+});
+
+it("copies a checked opening text draft with its note, and nothing for a held-back one", () => {
+  const devices = ["mobile" as const];
+  expect(
+    instructions("<title>Old</title>", "title", {
+      bodyDraft: {
+        target: "opening",
+        devices,
+        before: "Widgets for every room.",
+        after: "Example Corp makes widgets for every room.",
+      },
+    }),
+  ).toContain(
+    "This draft is only for the mobile page.\n\nCurrent opening:\nWidgets for every room.\n\nSuggested opening:\nExample Corp makes widgets for every room.\n\nThe SEO bot compared",
+  );
+  expect(
+    instructions("<title>Old</title>", "title", {
+      bodyDraft: { target: "opening", devices, heldBack: "Names Acme." },
+    }),
+  ).not.toMatch(/opening|Names Acme/);
+});
+
+it("writes a step the plan names no action for from its own text alone, with its page and its check", () => {
+  const step = {
+    action: "Read the next audit",
+    pageUrl: "https://example.com/guides/cycle-count",
+    why: "It shows whether the price is right.",
+    order: "It comes after the change.",
+    window: "2027-01",
+    queries: ["battery cycle count"],
+    ideas: ["macbook cycle count by age"],
+    wording: "How many cycles should a MacBook Pro battery have?",
+    nextCheck: "No price finding.",
+  };
+  const text = renderHook(() => useSeoPlanStepInstructions(step), {
+    wrapper: ({ children }: { children: ReactNode }) => (
+      <NextIntlClientProvider locale="en" timeZone="UTC" messages={messages}>
+        {children}
+      </NextIntlClientProvider>
+    ),
+  }).result.current;
+  expect(text).toContain(
+    [
+      "Read the next audit",
+      "Page: https://example.com/guides/cycle-count",
+      "It shows whether the price is right.",
+      "Why at this position: It comes after the change.",
+      "Target month: January 2027",
+      "Searches to cover: battery cycle count.",
+      "Ideas to try:\nmacbook cycle count by age",
+      "Suggested wording: How many cycles should a MacBook Pro battery have?",
+      "How you will know it worked: No price finding.",
+    ].join("\n\n"),
+  );
+  // Nothing the step does not say: no action, no alternative, no invention.
+  expect(text).not.toMatch(
+    /Expected effect|Alternative|Evidence|What to change/,
   );
 });

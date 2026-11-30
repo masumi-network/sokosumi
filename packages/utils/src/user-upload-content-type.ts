@@ -72,13 +72,23 @@ const EXTENSION_TO_CONTENT_TYPE: Record<string, string> = {
   zip: "application/zip",
 };
 
+/** Non-standard names browsers report for allowed types (Chrome on macOS: `.m4a` is `audio/x-m4a`). */
+const CONTENT_TYPE_ALIASES: Record<string, string> = {
+  "image/jpg": "image/jpeg",
+  "audio/x-m4a": "audio/m4a",
+  "audio/x-wav": "audio/wav",
+  "audio/wave": "audio/wav",
+  "audio/mp3": "audio/mpeg",
+};
+
 /**
- * Lowercases, strips parameters, and maps legacy `image/jpg` to `image/jpeg`
- * so checks align with {@link USER_UPLOAD_ALLOWED_CONTENT_TYPES}.
+ * Lowercases, strips parameters, and maps legacy or vendor names (`image/jpg`,
+ * `audio/x-m4a`) to their allowed form so checks align with
+ * {@link USER_UPLOAD_ALLOWED_CONTENT_TYPES}.
  */
 export function normalizeUserUploadContentType(contentType: string): string {
   const base = contentType.trim().split(";")[0]!.trim().toLowerCase();
-  return base === "image/jpg" ? "image/jpeg" : base;
+  return CONTENT_TYPE_ALIASES[base] ?? base;
 }
 
 function inferContentTypeFromFilename(filename: string): string | undefined {

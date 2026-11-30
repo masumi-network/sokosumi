@@ -11,6 +11,7 @@ import {
 } from "@/helpers/pagination";
 import { ok } from "@/helpers/response";
 import { mapTaskEvent } from "@/helpers/task";
+import { taskEventReadInclude } from "@/helpers/task-event-transactions";
 import { buildSokoBotScopeTaskWhere } from "@/helpers/task-visibility";
 import prisma from "@/lib/db/prisma";
 import type { OpenAPIHonoWithAuth } from "@/lib/hono";
@@ -63,7 +64,7 @@ export function mountSokoBotEventRoutes(app: OpenAPIHonoWithAuth): void {
         take: takePlusOne,
         ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
         orderBy: [{ createdAt: "asc" }, { id: "asc" }],
-        include: taskEventApiInclude,
+        include: taskEventReadInclude(taskEventApiInclude),
       }),
       prisma.taskEvent.count({ where }),
     ]);

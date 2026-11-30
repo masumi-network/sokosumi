@@ -125,8 +125,6 @@ export function seoSummary(workspace: ProjectSeoWorkspace) {
   };
 }
 
-export type SeoSummary = ReturnType<typeof seoSummary>;
-
 /**
  * The checked keywords with the most monthly searches, largest first, for the Agent tab's picture.
  * One keyword read for two pages is one row with its best position. A keyword without a known

@@ -1,15 +1,27 @@
-import type { Prisma } from "@sokosumi/database";
+import type {
+  AgentJobStatus,
+  Job,
+  JobPurchase,
+  Prisma,
+} from "@sokosumi/database";
+import { PrismaRaw } from "@sokosumi/database/client";
 import {
   redactSokoBotSensitiveText,
   sokoBotReadContextInputSchema,
 } from "@sokosumi/soko-bot";
 import { SETTLED_TASK_STATUSES } from "@/helpers/task-settled-statuses";
+import {
+  type NetworkScope,
+  networkUsesSharedSchema,
+} from "@/lib/db/network-scope";
 import prisma from "@/lib/db/prisma";
 import { contextPacketScope } from "@/lib/soko-bot/context-packet-scope";
+import { turnHistoryNetworkWhere } from "@/lib/soko-bot/detached-network";
 import {
   SOKO_BOT_JOB_STATUS_SELECT,
   sokoBotJobStatus,
 } from "@/lib/soko-bot/job-status";
+import { buildSokoBotReaderJobVisibilitySql } from "@/lib/soko-bot/job-visibility";
 import {
   type AuthorizedSokoBotRuntime,
   SokoBotRuntimeValidationError,
@@ -171,10 +183,14 @@ export async function readContext(
   const scope = await turnScope(authorized);
 
   if (input.section === "conversation") {
+    const historyWhere = authorized.scope
+      ? turnHistoryNetworkWhere(authorized.scope.network)
+      : null;
     const rows = await prisma.sokoBotTurn.findMany({
       where: {
         AND: [
           scope.recentTurnWhere,
+          ...(historyWhere ? [historyWhere] : []),
           { id: { not: authorized.turn.id } },
           after("createdAt", cursor),
           ...wordsIn<Prisma.SokoBotTurnWhereInput>(words, (word) => [
@@ -259,23 +275,35 @@ export async function readContext(
     return { projects: items, ...(next ? { next } : {}) };
   }
 
-  const rows = await prisma.job.findMany({
-    where: {
-      AND: [
-        { ...scope.jobWhere, workspaceId: authorized.turn.workspaceId },
-        after("updatedAt", cursor),
-        ...wordsIn<Prisma.JobWhereInput>(words, (word) => [{ name: word }]),
-      ],
-    },
-    orderBy: [{ updatedAt: "desc" }, { id: "desc" }],
-    take: limit + 1,
-    select: {
-      ...SOKO_BOT_JOB_STATUS_SELECT,
-      id: true,
-      name: true,
-      updatedAt: true,
-    },
-  });
+  const rows =
+    !networkUsesSharedSchema() && authorized.scope
+      ? await readSplitContextJobs(
+          authorized.scope,
+          authorized.reader,
+          authorized.turn.workspaceId,
+          cursor,
+          words,
+          limit + 1,
+        )
+      : await (authorized.scope?.networkDb ?? prisma).job.findMany({
+          where: {
+            AND: [
+              { ...scope.jobWhere, workspaceId: authorized.turn.workspaceId },
+              after("updatedAt", cursor),
+              ...wordsIn<Prisma.JobWhereInput>(words, (word) => [
+                { name: word },
+              ]),
+            ],
+          },
+          orderBy: [{ updatedAt: "desc" }, { id: "desc" }],
+          take: limit + 1,
+          select: {
+            ...SOKO_BOT_JOB_STATUS_SELECT,
+            id: true,
+            name: true,
+            updatedAt: true,
+          },
+        });
   const { items, next } = page(
     rows,
     limit,
@@ -290,4 +318,122 @@ export async function readContext(
     (job) => ({ at: job.updatedAt, id: job.id }),
   );
   return { jobs: items, ...(next ? { next } : {}) };
+}
+
+type SplitContextJobPurchase = Omit<JobPurchase, "createdAt" | "updatedAt"> & {
+  createdAt: string;
+  updatedAt: string;
+};
+
+type SplitContextJobRow = Pick<
+  Job,
+  | "id"
+  | "name"
+  | "jobType"
+  | "projectId"
+  | "updatedAt"
+  | "createdAt"
+  | "payByTime"
+  | "submitResultTime"
+  | "externalDisputeUnlockTime"
+  | "refundedTransactionId"
+> & {
+  purchase: SplitContextJobPurchase | null;
+  eventStatus: AgentJobStatus | null;
+  eventInputId: string | null;
+  eventInputSchema: string | null;
+  eventCreatedAt: Date | null;
+};
+
+function escapeLikePattern(value: string): string {
+  return value.replaceAll(/[\\%_]/g, "\\$&");
+}
+
+async function readSplitContextJobs(
+  networkScope: NetworkScope,
+  reader: AuthorizedSokoBotRuntime["reader"],
+  workspaceId: string,
+  cursor: Cursor | null,
+  words: readonly string[],
+  take: number,
+) {
+  const visibility = buildSokoBotReaderJobVisibilitySql(
+    reader,
+    networkScope.network,
+  );
+  const cursorSql = cursor
+    ? PrismaRaw.sql`AND (j."updatedAt" < ${cursor.at} OR (j."updatedAt" = ${cursor.at} AND j.id < ${cursor.id}))`
+    : PrismaRaw.empty;
+  const wordSql = words.length
+    ? PrismaRaw.join(
+        words.map(
+          (word) =>
+            PrismaRaw.sql`AND j.name ILIKE ${`%${escapeLikePattern(word)}%`} ESCAPE '\\'`,
+        ),
+        " ",
+      )
+    : PrismaRaw.empty;
+  const rows = await networkScope.networkDb.$queryRaw<SplitContextJobRow[]>`
+    SELECT matched.id, matched.name, matched."jobType", matched."projectId",
+           matched."updatedAt", matched."createdAt", matched."payByTime",
+           matched."submitResultTime", matched."externalDisputeUnlockTime",
+           matched."refundedTransactionId",
+           to_jsonb(p) AS purchase,
+           event.status AS "eventStatus",
+           event."inputId" AS "eventInputId",
+           event."inputSchema" AS "eventInputSchema",
+           event."createdAt" AS "eventCreatedAt"
+    FROM (
+      SELECT j.id, j.name, j."jobType", j."projectId", j."updatedAt",
+             j."createdAt", j."payByTime", j."submitResultTime",
+             j."externalDisputeUnlockTime", j."refundedTransactionId"
+      FROM ${networkScope.networkTable("Job")} j
+      WHERE j."workspaceId" = ${workspaceId}::uuid
+      ${visibility}
+      ${cursorSql}
+      ${wordSql}
+      ORDER BY j."updatedAt" DESC, j.id DESC
+      LIMIT ${take}
+    ) matched
+    LEFT JOIN ${networkScope.networkTable("jobPurchase")} p ON p."jobId" = matched.id
+    LEFT JOIN LATERAL (
+      SELECT e.status, e."inputSchema", e."createdAt", i.id AS "inputId"
+      FROM ${networkScope.networkTable("jobEvent")} e
+      LEFT JOIN ${networkScope.networkTable("jobInput")} i ON i."eventId" = e.id
+      WHERE e."jobId" = matched.id
+      ORDER BY e."createdAt" DESC, e.id DESC
+      LIMIT 1
+    ) event ON true
+    ORDER BY matched."updatedAt" DESC, matched.id DESC
+  `;
+  return rows.map(
+    ({
+      purchase,
+      eventStatus,
+      eventInputId,
+      eventInputSchema,
+      eventCreatedAt,
+      ...job
+    }) => ({
+      ...job,
+      purchase: purchase
+        ? {
+            ...purchase,
+            createdAt: new Date(`${purchase.createdAt}Z`),
+            updatedAt: new Date(`${purchase.updatedAt}Z`),
+          }
+        : null,
+      events:
+        eventStatus === null || eventCreatedAt === null
+          ? []
+          : [
+              {
+                status: eventStatus,
+                input: eventInputId === null ? null : { id: eventInputId },
+                inputSchema: eventInputSchema,
+                createdAt: eventCreatedAt,
+              },
+            ],
+    }),
+  );
 }

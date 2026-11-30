@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { withoutActionReceipts } from "../action-labels.js";
+import { replyBesideCards, withoutActionReceipts } from "../action-labels.js";
 
 describe("withoutActionReceipts", () => {
   it("drops Core's receipt paragraph above the bot's words", () => {
@@ -114,5 +114,34 @@ describe("withoutActionReceipts", () => {
         ].join("\n"),
       ),
     ).toBe("Done.");
+  });
+});
+
+describe("replyBesideCards", () => {
+  const reply = "Sent email.\nConfigured schedule.\n\nDone.";
+
+  it("drops only the receipts a card shows", () => {
+    expect(replyBesideCards(reply, 1)).toBe("Sent email.\n\nDone.");
+    expect(
+      replyBesideCards("Configured schedule.\n\nDone — every Monday.", 1),
+    ).toBe("Done — every Monday.");
+  });
+
+  it("keeps the reply whole without cards", () => {
+    expect(replyBesideCards(reply, 0)).toBe(reply);
+  });
+
+  it("keeps receipts with no card, refusals and earlier turns' receipts", () => {
+    const kept =
+      "Sent a message.\nPreviously verified: Configured schedule.\n\nDone.";
+    expect(replyBesideCards(kept, 1)).toBe(kept);
+    const refusal = "Not confirmed: archived task.\n\nI could not archive it.";
+    expect(replyBesideCards(refusal, 1)).toBe(refusal);
+  });
+
+  it("keeps a reply that is only receipts", () => {
+    expect(replyBesideCards("Configured schedule.", 1)).toBe(
+      "Configured schedule.",
+    );
   });
 });

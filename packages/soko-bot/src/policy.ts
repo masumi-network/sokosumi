@@ -1,3 +1,4 @@
+import type { DecisionReceipt } from "./decision-receipts.js";
 import {
   SOKO_BOT_SEO_CAPABILITIES,
   SOKO_BOT_SEO_READ_CAPABILITIES,
@@ -573,6 +574,38 @@ export const SOKO_BOT_BOT_TO_BOT_CAPABILITIES = [
 ] as const satisfies readonly SokoBotCapability[];
 
 /**
+ * Everything a Preprod turn may use (owner decision of 2026-11-28): talk,
+ * reads that change nothing, and hiring an Agent with its status and input.
+ * Every other tool writes something shared or Mainnet-only that a rebuild of
+ * Preprod could not remove.
+ */
+export const SOKO_BOT_PREPROD_CAPABILITIES = [
+  "refresh_context",
+  "get_task_status",
+  "list_tasks",
+  "list_followed_tasks",
+  "preview_result",
+  "read_memory",
+  "list_schedules",
+  "list_chats",
+  "read_chat",
+  "list_files",
+  "read_file",
+  "list_tables",
+  "read_table",
+  "list_skills",
+  "find_agents",
+  "get_agent_input_schema",
+  "hire_agent",
+  "get_job_status",
+  "provide_job_input",
+] as const satisfies readonly SokoBotCapability[];
+
+export function isSokoBotPreprodCapability(value: string): boolean {
+  return (SOKO_BOT_PREPROD_CAPABILITIES as readonly string[]).includes(value);
+}
+
+/**
  * Whether a hire exceeds what a turn nobody asked for may commit.
  *
  * A turn with no owner message is composed from untrusted material — mail
@@ -779,6 +812,8 @@ export interface TurnClassification {
   signals?: SokoBotTurnSignals;
   /** How much work Jev reads in a typed message; picks the turn's model. */
   complexity?: SokoBotTurnComplexity;
+  /** Route decision receipt persisted when `version.decisionReceipts` is on. */
+  decisionReceipt?: DecisionReceipt;
 }
 
 export const SOKO_BOT_TURN_COMPLEXITIES = [

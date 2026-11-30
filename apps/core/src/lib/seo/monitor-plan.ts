@@ -12,6 +12,10 @@ import {
   type SeoMonitorRule,
   seoMonitorRuleSchema,
 } from "@/schemas/project-seo-monitor.schema";
+import {
+  type SeoLightAuditPrice,
+  seoLightAuditPriceSchema,
+} from "@/schemas/seo-audit-price.schema";
 import type { UpdateTaskScheduleRequest } from "@/schemas/task-schedule.schema";
 import { requireSeoFullAuditPriceApproval } from "./analysis-price";
 import { seoMonitorRepeat } from "./monitor-cron";
@@ -26,6 +30,7 @@ const planFields = {
   requiresApprovalRecord: z.literal(true).optional(),
   scopeVersion: z.number().int().nonnegative(),
   analysis: requestSeoAnalysisSchema,
+  lightAuditPrice: seoLightAuditPriceSchema.optional(),
 };
 const legacyRuleFields = {
   cadence: z.enum(["daily", "weekly"]),
@@ -43,7 +48,11 @@ function ownerVersions<T extends z.ZodRawShape>(fields: T) {
 }
 const seoMonitorPacketSchema = z.union([
   ownerVersions({ ...planFields, rule: seoMonitorRuleSchema }),
-  ownerVersions({ ...planFields, ...legacyRuleFields }),
+  ownerVersions({
+    ...planFields,
+    lightAuditPrice: z.never().optional(),
+    ...legacyRuleFields,
+  }),
 ]);
 
 export type SeoMonitorPlan = (
@@ -54,6 +63,7 @@ export type SeoMonitorPlan = (
   rule: SeoMonitorRule;
   scopeVersion: number;
   analysis: z.infer<typeof requestSeoAnalysisSchema>;
+  lightAuditPrice?: SeoLightAuditPrice;
 };
 
 /** The approved plan, with the rule of an older packet read as it ran. */
@@ -70,6 +80,8 @@ export function parseSeoMonitorPlan(
   const parsed = seoMonitorPacketSchema.safeParse(raw);
   if (
     !parsed.success ||
+    Boolean(parsed.data.analysis.lightAudit) !==
+      Boolean(parsed.data.lightAuditPrice) ||
     parsed.data.analysis.scopeId ||
     parsed.data.analysis.setupGoal ||
     parsed.data.analysis.sharedBrief ||
@@ -106,6 +118,7 @@ export function parseSeoMonitorPlan(
     rule,
     scopeVersion: data.scopeVersion,
     analysis: data.analysis,
+    ...(data.lightAuditPrice && { lightAuditPrice: data.lightAuditPrice }),
   };
 }
 
@@ -124,11 +137,11 @@ export function seoMonitorDescription(plan: SeoMonitorPlan): string {
   return `${SEO_MONITOR_MARKER}${JSON.stringify(seoMonitorPacketSchema.parse(plan))}`;
 }
 
-/** A saved card's summary: its 4,000-character cut can end inside a full audit's request line. */
+/** A saved card's summary: its 4,000-character cut can end inside a request line that holds price terms. */
 export function savedScheduleSummaryForUser(
   summary: string | null,
 ): string | null {
-  const at = summary?.search(/^seo_audit:/m) ?? -1;
+  const at = summary?.search(/^seo_(?:audit|crawl_next):/m) ?? -1;
   return seoMonitorDescriptionForUser(
     summary && at >= 0 ? summary.slice(0, at).trimEnd() || null : summary,
   );
@@ -250,13 +263,16 @@ export function seoMonitorDescriptionForUser(
         ? `${repeat[0]!.toUpperCase()}${repeat.slice(1)}`
         : "Scheduled";
     const count = plan.analysis.pageIds?.length ?? 0;
+    const check = plan.analysis.lightAudit
+      ? "Light audits"
+      : checks[plan.analysis.kind];
     const ends =
       plan.rule.targetRunCount !== null
         ? `Ends after ${plan.rule.targetRunCount} scheduled runs.`
         : plan.rule.endsOn
           ? `Ends on ${toLocalDateKey(new Date(plan.rule.endsOn), plan.rule.timezone)}.`
           : "Runs until someone stops it.";
-    return `${cadence} ${checks[plan.analysis.kind]} for ${count} saved ${count === 1 ? "page" : "pages"}. ${ends} Time zone: ${plan.rule.timezone}.`;
+    return `${cadence} ${check} for ${count} saved ${count === 1 ? "page" : "pages"}. ${ends} Time zone: ${plan.rule.timezone}.`;
   } catch {
     return "SEO monitor. Review its saved plan before the next scheduled run.";
   }
@@ -283,6 +299,10 @@ export function requireSeoMonitorApprovalForWrite(
     requireSeoFullAuditPriceApproval(
       plan.analysis,
       approvedMonitor === "cmo-subscription",
+    );
+  if (plan?.analysis.lightAudit && approvedMonitor !== "interactive")
+    throw conflict(
+      "Start the recurring Light audit from SEO to approve its price.",
     );
   if (plan?.analysis.kind === "audit_full" && !approvedMonitor)
     throw conflict(

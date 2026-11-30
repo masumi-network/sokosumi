@@ -7,7 +7,6 @@ import type { ReactNode } from "react";
 import { ShareButton } from "@/components/share-button";
 import { Button } from "@/components/ui/button";
 import { useSidebar } from "@/components/ui/sidebar";
-import { Skeleton } from "@/components/ui/skeleton";
 import useIsClient from "@/hooks/use-is-client";
 import type { CoreAgentDto } from "@/lib/types/core-dto";
 import { cn } from "@/lib/utils";
@@ -98,16 +97,4 @@ function AgentActionButtons({
   );
 }
 
-function AgentActionButtonsSkeleton() {
-  return (
-    <div className="flex w-full items-center justify-between">
-      <Skeleton className="size-8" />
-      <div className="flex items-center gap-2">
-        <Skeleton className="size-8" />
-        <Skeleton className="size-8" />
-      </div>
-    </div>
-  );
-}
-
-export { AgentActionButtons, AgentActionButtonsSkeleton };
+export { AgentActionButtons };

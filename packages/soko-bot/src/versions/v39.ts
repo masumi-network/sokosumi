@@ -30,7 +30,7 @@ export const v39: SokoBotVersion = {
     ...v37.skills.map((skill) =>
       skill === "social-posting-instructions"
         ? SOCIAL_POSTING_ACCOUNT_SKILL
-        : skill === "result-cards"
+        : skill === "result-cards" || skill === "result-cards-messaging"
           ? RESULT_CARDS_SEND_MESSAGE_SKILL
           : skill,
     ),

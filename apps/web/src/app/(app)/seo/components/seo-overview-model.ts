@@ -119,11 +119,16 @@ export function seoOverviewModel(workspace: ProjectSeoWorkspace) {
     if (action.kind === "fix") return 4;
     return 5;
   };
-  const actions = workspace.actions.toSorted(
+  const sortedActions = workspace.actions.toSorted(
     (left, right) =>
       priority(left) - priority(right) ||
       Number(hasMeasuredGoal(right)) - Number(hasMeasuredGoal(left)),
   );
+  // A dismissed action leaves the worklists and the counts; its issue, evidence and verifications stay.
+  const dismissedActions = sortedActions.filter(
+    (action) => action.dismissed === true,
+  );
+  const actions = sortedActions.filter((action) => action.dismissed !== true);
   // The worst issue an action fixes; an action from search data alone has none.
   const actionSeverity = (action: Action) =>
     SEO_ISSUE_SEVERITY_NAMES[actionRank(action)] ?? null;
@@ -157,10 +162,11 @@ export function seoOverviewModel(workspace: ProjectSeoWorkspace) {
       footnote: line.slice(cut + 1) || null,
     };
   };
-  // An issue with an action has its card on the Actions tab; the list under the cards keeps the rest.
+  // An issue with an action has its card on the Actions tab; the list under the cards keeps the rest. A dismissed
+  // action still stands for its issue: the issue does not come back as one without an action.
   const unplanned = issues.filter(
     (issue) =>
-      !actions.some((action) =>
+      !sortedActions.some((action) =>
         action.findingIds.some((id) => issue.findingIds.includes(id)),
       ),
   );
@@ -189,6 +195,7 @@ export function seoOverviewModel(workspace: ProjectSeoWorkspace) {
     issues,
     diagnostics,
     actions,
+    dismissedActions,
     actionSeverity,
     hasMeasuredGoal,
     isExperiment,

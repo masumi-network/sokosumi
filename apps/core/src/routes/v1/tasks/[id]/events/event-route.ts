@@ -2,6 +2,8 @@ import { createRoute, z } from "@hono/zod-openapi";
 import { getEnv } from "@/config/env";
 import { errorResponseWithExtensionsSchema } from "@/helpers/error";
 import { jsonErrorResponse, jsonSuccessResponse } from "@/helpers/openapi";
+import { networkUsesSharedSchema } from "@/lib/db/network-scope";
+import { isPreprodOn } from "@/lib/network";
 import { taskStatusSchema } from "@/schemas/domain-enums.schema";
 import { taskEventSchema } from "@/schemas/task.schema";
 import { taskWorkerContextSchema } from "@/schemas/task-worker-context.schema";
@@ -21,7 +23,11 @@ export type TaskEventRouteMode =
 
 export function createTaskEventRoute(mode: TaskEventRouteMode) {
   const baseSchema = createTaskEventRequestSchema({
-    serverNetwork: getEnv().NETWORK,
+    // Split layout: while Preprod is off every payment's scope is Mainnet's
+    // (`paymentScope`), and while it is on the payload names its own Network;
+    // the deployment's `NETWORK` says nothing about either.
+    serverNetwork: networkUsesSharedSchema() ? getEnv().NETWORK : "Mainnet",
+    payloadNamesNetwork: isPreprodOn(),
   });
   const endpoint = {
     standard: {
@@ -40,7 +46,7 @@ export function createTaskEventRoute(mode: TaskEventRouteMode) {
     "seo-settlement": {
       path: "/{id}/events/seo-settlement-v1",
       description:
-        "Settle a completed full audit once, using its approved price and verified API receipts.",
+        "Settle a completed metered SEO Task once, using its approved price and verified API receipts.",
       schema: baseSchema.and(seoSettlementFields),
     },
     "start-admission": {

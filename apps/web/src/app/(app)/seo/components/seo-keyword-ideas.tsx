@@ -261,17 +261,12 @@ function SeoIdeaRow({
         {shown.volume ? (
           <TableCell
             className="text-right tabular-nums"
-            // No number, no unit: the label names the empty value.
-            data-label={volume === null ? t("keywords.volume") : undefined}
+            data-label={t("keywords.volume")}
           >
             {volume === null ? (
               <span className="text-muted-foreground">{result("none")}</span>
             ) : (
-              <SeoBarNumber
-                value={volume}
-                max={mostSearched}
-                unit={result("keywords.volumeUnit", { count: volume })}
-              />
+              <SeoBarNumber value={volume} max={mostSearched} />
             )}
           </TableCell>
         ) : null}

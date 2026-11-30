@@ -294,12 +294,14 @@ function SourceRow({
       >
         {connected ? <Check className="size-3" strokeWidth={3} /> : null}
       </span>
-      <div className="min-w-0 flex-1">
+      {/* A basis keeps room for the description, so the button wraps under it on a phone
+          instead of squeezing the line into an ellipsis. */}
+      <div className="min-w-0 flex-1 basis-40">
         <p className="text-sm">
           {name}
           {state ? <span className="sr-only">: {t(state)}</span> : null}
         </p>
-        <p className="text-muted-foreground truncate text-xs">
+        <p className="text-muted-foreground break-words text-xs">
           {own ?? t(`statistics.measures.${provider}`)}
         </p>
       </div>

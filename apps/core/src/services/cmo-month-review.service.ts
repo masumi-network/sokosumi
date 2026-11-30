@@ -1,26 +1,41 @@
 import { Prisma } from "@sokosumi/database";
 import {
   type BrandBrain,
+  CMO_SOKO_BOT_VERSION_ID,
   type CmoCalendarEntry,
   type CmoPillar,
+  cmoRevisedWritingSkills,
+  getSokoBotVersion,
   judgedWritingRules,
   type MarketingStrategyPlan,
+  WRITING_SKILLS,
   writingSkillsBrief,
 } from "@sokosumi/soko-bot";
 import { z } from "zod";
-
 import { notifyCusoLowCreditsAfterCharge } from "@/helpers/cuso-low-credit-notification";
+import { createNetworkScope } from "@/lib/db/network-scope";
 import prisma from "@/lib/db/prisma";
 import { createCoreLogger } from "@/lib/evlog";
+import {
+  bannedCopyProblems,
+  isYoutubeShortFormat,
+  youtubeTitleProblem,
+} from "@/lib/social-post-writing";
 import {
   evaluateWithJev,
   type JevAnswer,
   type JevQuestion,
 } from "@/lib/soko-bot/jev";
 import {
+  type CmoIndustryResearch,
+  readCmoIndustry,
+} from "@/services/cmo-industry.service";
+import {
   CMO_SHARE_TOLERANCE,
   samePillar,
 } from "@/services/cmo-plan-review.service";
+import type { CmoSitePage } from "@/services/cmo-site-index";
+import { readCmoSitePages } from "@/services/cmo-site-pages.service";
 import { isMarketingFilePiece } from "@/services/marketing-strategy.service";
 import { readMarketingPieceText } from "@/services/marketing-strategy-files.service";
 import { otherClaimArgued } from "@/services/social-posts.service";
@@ -59,8 +74,14 @@ export const cmoMonthReviewSchema = z.object({
       }),
     )
     .default({}),
-  /** The rewrite run this review started, by its client turn id. */
+  /** The active (or latest) rewrite run this review started, by its client turn id. */
   rewriteRunId: z.string().optional(),
+  /** All chunked rewrite run ids started for round 1 (in dispatch order). */
+  rewriteRunIds: z.array(z.string()).optional(),
+  /** Remaining rewrite piece-id chunks waiting to run sequentially (1 chunk per turn). */
+  rewriteQueue: z.array(z.array(z.string())).optional(),
+  /** Entry ids whose Jev verdict was missing/failed and must resume before closing this round. */
+  incomplete: z.array(z.string()).optional(),
   /** How many of the month's styled pictures took each kind of print. */
   pictureKinds: z.record(z.string(), z.number()).optional(),
 });
@@ -159,8 +180,43 @@ export function cmoPiecesToRewrite(
 const READ_CHARS = 1_500;
 /** A piece asks one question per rule, so a batch holds only a few pieces. */
 const PIECES_PER_CHECK = 3;
-/** Below this Jev is fairly sure a rule is missed; a coin flip is not worth a rewrite. */
-const PASS_PROBABILITY = 0.35;
+/** Below this Jev is not confident a piece holds the bar; raised from 0.35 so mediocre slop gets rewritten. */
+export const CMO_MONTH_REVIEW_PASS_PROBABILITY = 0.55;
+/** Bound concurrent Jev batches so big months never burst 100+ calls at once. */
+export const CMO_MONTH_REVIEW_MAX_CONCURRENCY = 12;
+const JEV_BATCH_TRIES = 2;
+const JEV_RETRY_DELAY_MS = 50;
+
+/** Crisp human-and-non-slop gate asked on every piece. */
+export const CMO_HUMAN_NON_SLOP_RULE =
+  "It reads like a real founder or marketer of this business wrote it without wincing: natural first-person voice, no generic textbook advice, no third-person self-citation ('Brand's page states...'), no leaked prompt labels ('Hook:', 'Slide 1:') and no unprompted compliance disclaimers.";
+
+/** Revised writing skills Jev and rewrite runs hold pieces to (includes CMO's specific LinkedIn skill). */
+const CMO_REVIEW_WRITING_SKILLS = cmoRevisedWritingSkills(
+  getSokoBotVersion(CMO_SOKO_BOT_VERSION_ID).skills,
+  WRITING_SKILLS,
+);
+
+function rulesForPiece(
+  piece: Pick<CmoMadePiece, "channel" | "format">,
+): string[] {
+  return [
+    ...judgedWritingRules(
+      piece.channel,
+      piece.format,
+      CMO_REVIEW_WRITING_SKILLS,
+    ),
+    CMO_HUMAN_NON_SLOP_RULE,
+  ];
+}
+
+export type CmoMadeSlide = {
+  slide: number;
+  /** Visible printed copy rendered onto the slide. */
+  headline?: string;
+  /** Private artist visual/composition direction (never public copy). */
+  visualDirection?: string;
+};
 
 export interface CmoMadePiece {
   id: string;
@@ -169,6 +225,18 @@ export interface CmoMadePiece {
   title: string;
   /** Its opening, for Jev. */
   text: string;
+  /** Spoken/on-screen video script when the entry is a video. */
+  script?: string;
+  /** On-screen opening hook line for short videos. */
+  hookLine?: string;
+  /** Visible printed words on carousel slides (graded as public copy). */
+  slideHeadlines?: string[];
+  /** Paired carousel slide headlines and visual directions for context. */
+  slides?: CmoMadeSlide[];
+  /** First comment attached to the Social post, when present. */
+  firstComment?: string;
+  /** Cross-posted videoOf copy: graded for skill/voice/counted rules, skipped from pillar shares. */
+  skipPillar?: boolean;
   /** What Core's count found wrong in the whole text. */
   problems: string[];
 }
@@ -291,11 +359,37 @@ export function cmoCountedProblems(
                   ),
                   field(text, "Preview") ? null : "it has no Preview line",
                 ]
-              : [];
+              : channel === "youtube" && isYoutubeShortFormat(format, text)
+                ? [youtubeTitleProblem(text)]
+                : [];
   return problems.filter((problem) => problem !== null);
 }
 
-/** The month's made pieces and their words: a post's text or a file's. */
+const UUID_ID_SCHEMA = z.string().uuid();
+
+function extraCopyProblems(parts: {
+  script?: string;
+  hookLine?: string;
+  slideHeadlines?: string[];
+  firstComment?: string;
+}): string[] {
+  const problems: string[] = [];
+  const check = (label: string, value: string | undefined) => {
+    if (!value) return;
+    for (const problem of bannedCopyProblems(value)) {
+      problems.push(`${label} ${problem}`);
+    }
+  };
+  check("its script", parts.script);
+  check("its hookLine", parts.hookLine);
+  check("its firstComment", parts.firstComment);
+  for (const [index, headline] of (parts.slideHeadlines ?? []).entries()) {
+    check(`slide ${index + 1} headline`, headline);
+  }
+  return [...new Set(problems)];
+}
+
+/** The month's made pieces and their words: a post's text (including videoOf captions, scripts, visible slide headlines, firstComment) or a file's. */
 async function madePieces(
   version: { id: string },
   calendar: readonly CmoCalendarEntry[],
@@ -303,28 +397,92 @@ async function madePieces(
   const made = calendar.filter(
     (entry) =>
       entry.status !== "skipped" &&
-      // A talking video is read once, on its own entry: its posts on other
-      // networks would count its pillar again.
-      !entry.videoOf &&
       (isMarketingFilePiece(entry)
         ? Boolean(entry.fileId)
         : Boolean(entry.draft)),
   );
+  // Only query materialized SocialPost UUIDs belonging to this approved strategy;
+  // unmaterialized planning slugs would reject PostgreSQL's @db.Uuid filter.
+  const socialPostIds = made.flatMap((entry) => {
+    if (isMarketingFilePiece(entry)) return [];
+    const candidate = entry.socialPostId ?? entry.id;
+    return UUID_ID_SCHEMA.safeParse(candidate).success ? [candidate] : [];
+  });
+  const firstCommentById = new Map<string, string>();
+  if (socialPostIds.length > 0 && prisma.socialPost?.findMany) {
+    try {
+      const rows = await prisma.socialPost.findMany({
+        where: {
+          marketingStrategyId: version.id,
+          id: { in: [...new Set(socialPostIds)] },
+        },
+        select: { id: true, firstComment: true },
+      });
+      for (const row of rows ?? []) {
+        const comment = row.firstComment?.trim();
+        if (comment) firstCommentById.set(row.id, comment);
+      }
+    } catch (error) {
+      createCoreLogger({
+        operation: "cmo_month_review_first_comments",
+        marketingStrategy: { id: version.id },
+        error: error instanceof Error ? error.message : String(error),
+      }).emit();
+    }
+  }
   const pieces = await Promise.all(
-    made.map(async (entry) => {
+    made.map(async (entry): Promise<CmoMadePiece | null> => {
       const text = isMarketingFilePiece(entry)
         ? await readMarketingPieceText(version, entry.id).catch(() => null)
         : (entry.draft ?? null);
-      return text?.trim()
-        ? {
-            id: entry.id,
-            channel: entry.channel,
-            format: entry.format,
-            title: entry.title,
-            text: text.slice(0, READ_CHARS),
-            problems: cmoCountedProblems(entry.channel, entry.format, text),
-          }
-        : null;
+      if (!text?.trim()) return null;
+      const script = entry.script?.trim() || undefined;
+      const hookLine = entry.hookLine?.trim() || undefined;
+      const slideHeadlines = entry.slideHeadlines
+        ?.map((line) => line.trim())
+        .filter((line) => line.length > 0);
+      const slideCount = Math.max(
+        entry.slides?.length ?? 0,
+        entry.slideHeadlines?.length ?? 0,
+      );
+      const slides: CmoMadeSlide[] | undefined =
+        slideCount > 0
+          ? Array.from({ length: slideCount }, (_, idx) => {
+              const headline = entry.slideHeadlines?.[idx]?.trim();
+              const visualDirection = entry.slides?.[idx]?.trim();
+              return {
+                slide: idx + 1,
+                ...(headline ? { headline } : {}),
+                ...(visualDirection ? { visualDirection } : {}),
+              };
+            }).filter((item) => item.headline || item.visualDirection)
+          : undefined;
+      const postKey = entry.socialPostId ?? entry.id;
+      const firstComment = !isMarketingFilePiece(entry)
+        ? firstCommentById.get(postKey)
+        : undefined;
+      return {
+        id: entry.id,
+        channel: entry.channel,
+        format: entry.format,
+        title: entry.title,
+        text: text.slice(0, READ_CHARS),
+        ...(script ? { script: script.slice(0, READ_CHARS) } : {}),
+        ...(hookLine ? { hookLine } : {}),
+        ...(slideHeadlines?.length ? { slideHeadlines } : {}),
+        ...(slides?.length ? { slides } : {}),
+        ...(firstComment ? { firstComment: firstComment.slice(0, 500) } : {}),
+        ...(entry.videoOf ? { skipPillar: true } : {}),
+        problems: [
+          ...cmoCountedProblems(entry.channel, entry.format, text),
+          ...extraCopyProblems({
+            script,
+            hookLine,
+            slideHeadlines,
+            firstComment,
+          }),
+        ],
+      };
     }),
   );
   return pieces.filter((piece) => piece !== null);
@@ -341,13 +499,15 @@ async function claimProblems(
 ): Promise<{ flagged: number; costUsd: number }> {
   const claimOf = new Map(
     calendar.flatMap((entry) =>
-      entry.claim?.trim() && entry.status !== "skipped"
+      entry.claim?.trim() && entry.status !== "skipped" && !entry.videoOf
         ? [[entry.id, entry.claim.trim()] as const]
         : [],
     ),
   );
   const claims = [...claimOf.values()];
-  const claimed = made.filter((piece) => claimOf.has(piece.id));
+  const claimed = made.filter(
+    (piece) => !piece.skipPillar && claimOf.has(piece.id),
+  );
   let flagged = 0;
   let costUsd = 0;
   // A few at a time: a month of 171 pieces would otherwise wait on each.
@@ -403,7 +563,7 @@ function passes(
 ): boolean | null {
   const answer = answers.get(key);
   return answer?.type === "boolean"
-    ? answer.probability >= PASS_PROBABILITY
+    ? answer.probability >= CMO_MONTH_REVIEW_PASS_PROBABILITY
     : null;
 }
 
@@ -419,9 +579,134 @@ function namesLinkingPages(text: string): boolean {
   return /[\p{L}\p{N}/]/u.test(`${label[1]}\n${block}`);
 }
 
+const MAX_PROFILE_FACTS_PER_SECTION = 6;
+const MAX_SITE_FACT_PAGES = 30;
+const MAX_SITE_FACTS_PER_PAGE = 4;
+const MAX_INDUSTRY_FACT_ITEMS = 30;
+const TOP_LEVEL_PROFILE_KEYS = new Set([
+  "proof",
+  "pricing",
+  "customers",
+  "reputation",
+]);
+const REVIEW_DIRECTORY_HOSTS = new Set([
+  "g2.com",
+  "capterra.com",
+  "trustpilot.com",
+  "trustradius.com",
+  "glassdoor.com",
+  "reddit.com",
+  "producthunt.com",
+  "yelp.com",
+  "tripadvisor.com",
+  "thefork.com",
+  "amazon.com",
+]);
+const SHARED_PLATFORM_HOSTS = new Set([
+  ...REVIEW_DIRECTORY_HOSTS,
+  "x.com",
+  "twitter.com",
+  "linkedin.com",
+  "instagram.com",
+  "facebook.com",
+  "fb.com",
+  "youtube.com",
+  "youtu.be",
+  "tiktok.com",
+  "threads.net",
+  "pinterest.com",
+  "google.com",
+  "quora.com",
+  "medium.com",
+  "substack.com",
+  "github.com",
+  "apple.com",
+]);
+
+function matchesHostSet(host: string, hosts: ReadonlySet<string>): boolean {
+  for (const candidate of hosts) {
+    if (host === candidate || host.endsWith(`.${candidate}`)) return true;
+  }
+  return false;
+}
+
+function escapeRegex(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+function matchesPathToken(pathname: string, token: string): boolean {
+  return (
+    token.length >= 3 &&
+    new RegExp(`(?:^|[^a-z0-9])${escapeRegex(token)}(?:$|[^a-z0-9])`).test(
+      pathname,
+    )
+  );
+}
+
+function extractHostname(url: string | undefined): string | null {
+  if (!url) return null;
+  try {
+    return new URL(url).hostname.toLowerCase().replace(/^www\./, "");
+  } catch {
+    return null;
+  }
+}
+
+function extractPathname(url: string | undefined): string {
+  if (!url) return "";
+  try {
+    return new URL(url).pathname.toLowerCase();
+  } catch {
+    return "";
+  }
+}
+
+function slugifyToken(value: string): string {
+  return value
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "");
+}
+
+function isCompetitorQuote(
+  quote: { quote: string; sourceUrl?: string },
+  competitorHosts: ReadonlySet<string>,
+  competitorSlugs: readonly string[],
+  ownHosts: ReadonlySet<string>,
+): boolean {
+  if (
+    /^\s*(?:\[|\()?competitor(?:\s+review|\s+buyer)?[:)\]]/i.test(quote.quote)
+  ) {
+    return true;
+  }
+  const host = extractHostname(quote.sourceUrl);
+  if (!host) return false;
+  if (
+    matchesHostSet(host, competitorHosts) &&
+    !matchesHostSet(host, ownHosts)
+  ) {
+    return true;
+  }
+  if (quote.sourceUrl && matchesHostSet(host, REVIEW_DIRECTORY_HOSTS)) {
+    const pathname = extractPathname(quote.sourceUrl);
+    const ownMatched = [...ownHosts].some((own) => {
+      const root = own.split(".")[0] ?? "";
+      return matchesPathToken(pathname, root);
+    });
+    if (
+      !ownMatched &&
+      competitorSlugs.some((slug) => matchesPathToken(pathname, slug))
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
 /**
- * What the pieces' facts are checked against: what the business sells, charges
- * and has proven, and the approved plan's offer, which its pieces state.
+ * What the pieces' facts are checked against: what the business sells, charges,
+ * has proven, pending owner corrections, populated Brand Brain profile facts,
+ * documented site pages, sourced industry research, and the approved plan's offer.
  */
 export type CmoBrandFacts = Pick<
   BrandBrain,
@@ -432,38 +717,221 @@ export type CmoBrandFacts = Pick<
     "proof" | "pricing" | "customers" | "reputation"
   > & {
     customerQuotes: string[];
+    competitorBuyerQuotes?: string[];
+    pendingCorrections?: {
+      section: string;
+      note: string;
+      overrides?: string;
+    }[];
+    profileFacts?: Record<
+      string,
+      { answer: string; facts: string[]; ownerCorrection?: string }
+    >;
+    sitePages?: { url: string; title: string; facts: string[] }[];
+    industryResearch?: { id: string; point: string; sourceTitle: string }[];
     planOffer: MarketingStrategyPlan["offer"];
   };
+
+function formatSitePagesForFacts(
+  pages:
+    | readonly Pick<CmoSitePage, "url" | "title" | "facts">[]
+    | null
+    | undefined,
+): NonNullable<CmoBrandFacts["sitePages"]> | undefined {
+  if (!pages?.length) return undefined;
+  const items = pages
+    .slice(0, MAX_SITE_FACT_PAGES)
+    .map((page) => ({
+      url: page.url,
+      title: page.title,
+      facts: page.facts.slice(0, MAX_SITE_FACTS_PER_PAGE),
+    }))
+    .filter((page) => page.title || page.facts.length > 0);
+  return items.length > 0 ? items : undefined;
+}
+
+function formatIndustryForFacts(
+  items:
+    | readonly Pick<
+        CmoIndustryResearch["items"][number],
+        "id" | "point" | "sourceTitle"
+      >[]
+    | null
+    | undefined,
+): NonNullable<CmoBrandFacts["industryResearch"]> | undefined {
+  if (!items?.length) return undefined;
+  return items.slice(0, MAX_INDUSTRY_FACT_ITEMS).map((item) => ({
+    id: item.id,
+    point: item.point,
+    sourceTitle: item.sourceTitle,
+  }));
+}
 
 export function cmoBrandFacts(
   brain: BrandBrain,
   planOffer: MarketingStrategyPlan["offer"],
+  extra?: {
+    sitePages?: readonly Pick<CmoSitePage, "url" | "title" | "facts">[] | null;
+    industry?:
+      | readonly Pick<
+          CmoIndustryResearch["items"][number],
+          "id" | "point" | "sourceTitle"
+        >[]
+      | null;
+  },
 ): CmoBrandFacts {
+  const profileFacts: Record<
+    string,
+    { answer: string; facts: string[]; ownerCorrection?: string }
+  > = {};
+  const pendingCorrections: {
+    section: string;
+    note: string;
+    overrides?: string;
+  }[] = [];
+  for (const [key, section] of Object.entries(brain.profile ?? {})) {
+    if (!section) continue;
+    const ownerCorrection =
+      section.fix && !section.fix.fixed ? section.fix.note.trim() : "";
+    if (ownerCorrection) {
+      pendingCorrections.push({ section: key, note: ownerCorrection });
+    }
+    if (TOP_LEVEL_PROFILE_KEYS.has(key)) continue;
+    const answer = section.answer?.trim() ?? "";
+    const facts = (section.findings ?? [])
+      .filter((finding) => finding.evidence !== "inference")
+      .map((finding) => finding.point?.trim())
+      .filter((point): point is string => Boolean(point))
+      .slice(0, MAX_PROFILE_FACTS_PER_SECTION);
+    if (answer || facts.length > 0 || ownerCorrection) {
+      profileFacts[key] = {
+        answer,
+        facts,
+        ...(ownerCorrection ? { ownerCorrection } : {}),
+      };
+    }
+  }
+  for (const question of brain.questions ?? []) {
+    if (question.answer === "no" && question.corrected !== true) {
+      const note =
+        question.note?.trim() ||
+        (question.statement?.trim()
+          ? `Owner rejected: ${question.statement.trim()}`
+          : "");
+      if (note) {
+        pendingCorrections.push({
+          section: question.section ?? "general",
+          note,
+          ...(question.statement ? { overrides: question.statement } : {}),
+        });
+      }
+    }
+  }
+  const ownHosts = new Set(
+    [
+      ...(brain.channels ?? []).map((channel) => channel.url),
+      ...(brain.offers ?? []).map((offer) => offer.url),
+      ...(extra?.sitePages ?? []).map((page) => page.url),
+    ]
+      .map((url) => extractHostname(url))
+      .filter(
+        (host): host is string =>
+          host !== null && !matchesHostSet(host, SHARED_PLATFORM_HOSTS),
+      ),
+  );
+  const rivals = [...(brain.competitors ?? []), ...(brain.alternatives ?? [])];
+  const competitorHosts = new Set(
+    rivals
+      .map((rival) => extractHostname(rival.url))
+      .filter(
+        (host): host is string =>
+          host !== null && !matchesHostSet(host, SHARED_PLATFORM_HOSTS),
+      ),
+  );
+  const competitorSlugs = [
+    ...new Set([
+      ...rivals
+        .map((rival) => slugifyToken(rival.name))
+        .filter((slug) => slug.length >= 3),
+      ...[...competitorHosts]
+        .map((host) => slugifyToken(host.split(".")[0] ?? ""))
+        .filter((slug) => slug.length >= 3),
+    ]),
+  ];
+  const customerQuotes: string[] = [];
+  const competitorBuyerQuotes: string[] = [];
+  for (const quote of brain.voiceOfCustomer ?? []) {
+    if (isCompetitorQuote(quote, competitorHosts, competitorSlugs, ownHosts)) {
+      competitorBuyerQuotes.push(quote.quote);
+    } else {
+      customerQuotes.push(quote.quote);
+    }
+  }
+  const sitePages = formatSitePagesForFacts(extra?.sitePages);
+  const industryResearch = formatIndustryForFacts(extra?.industry);
   return {
     summary: brain.summary,
     products: brain.products,
     offers: brain.offers,
-    customerQuotes: (brain.voiceOfCustomer ?? []).map((quote) => quote.quote),
+    customerQuotes,
+    ...(competitorBuyerQuotes.length > 0 ? { competitorBuyerQuotes } : {}),
+    ...(pendingCorrections.length > 0 ? { pendingCorrections } : {}),
     proof: brain.profile?.proof,
     pricing: brain.profile?.pricing,
     customers: brain.profile?.customers,
     reputation: brain.profile?.reputation,
+    ...(Object.keys(profileFacts).length > 0 ? { profileFacts } : {}),
+    ...(sitePages ? { sitePages } : {}),
+    ...(industryResearch ? { industryResearch } : {}),
     planOffer,
   };
 }
 
+/** Runs `tasks` with at most `limit` in flight at once. */
+async function runBounded<T>(
+  tasks: readonly (() => Promise<T>)[],
+  limit: number,
+): Promise<T[]> {
+  const results: T[] = new Array(tasks.length);
+  let next = 0;
+  const worker = async () => {
+    while (next < tasks.length) {
+      const index = next++;
+      results[index] = await tasks[index]!();
+    }
+  };
+  await Promise.all(
+    Array.from({ length: Math.min(limit, tasks.length) }, worker),
+  );
+  return results;
+}
+
 /**
- * Jev's reading of each piece, a few pieces per question set: its pillar, and
- * whether it follows its skill and the brand voice. A batch Jev fails leaves
- * its pieces out, never in a wrong pillar or marked for a rewrite.
+ * Jev's reading of each piece, a few pieces per question set, bounded to at
+ * most 12 batches in flight with one retry on failure: its pillar (skipped on
+ * videoOf copies so shares stay accurate), whether it follows its skill and
+ * human-non-slop bar, and whether it sounds like the brand.
  */
 export async function readCmoMonth(input: {
   pillars: readonly CmoPillar[];
   voice: BrandBrain["voice"] | null;
   facts?: CmoBrandFacts | null;
   pieces: readonly CmoMadePiece[];
-}): Promise<Pick<CmoMonthReview, "pieces" | "writing"> & { costUsd: number }> {
+  maxConcurrency?: number;
+  retryDelayMs?: number;
+}): Promise<
+  Pick<CmoMonthReview, "pieces" | "writing"> & {
+    costUsd: number;
+    failedBatches?: number;
+    incomplete?: string[];
+  }
+> {
   const { pillars, voice, facts } = input;
+  const concurrency = Math.max(
+    1,
+    input.maxConcurrency ?? CMO_MONTH_REVIEW_MAX_CONCURRENCY,
+  );
+  const retryDelayMs = input.retryDelayMs ?? JEV_RETRY_DELAY_MS;
   const criteria = Object.fromEntries([
     ...pillars.map((pillar, index) => [
       `p${index}`,
@@ -474,11 +942,23 @@ export async function readCmoMonth(input: {
   const batches: CmoMadePiece[][] = [];
   for (let index = 0; index < input.pieces.length; index += PIECES_PER_CHECK)
     batches.push(input.pieces.slice(index, index + PIECES_PER_CHECK));
-  const results = await Promise.all(
-    batches.map(async (batch) => {
-      const questions = Object.fromEntries(
-        batch.flatMap((_, index): [string, JevQuestion][] => [
-          ...(pillars.length > 0
+
+  const runBatch = async (batch: CmoMadePiece[]) => {
+    const pieceRules = batch.map((piece) => rulesForPiece(piece));
+    const hasExtras = (piece: CmoMadePiece) =>
+      Boolean(
+        piece.script ||
+          piece.hookLine ||
+          piece.slideHeadlines?.length ||
+          piece.firstComment,
+      );
+    const questions = Object.fromEntries(
+      batch.flatMap((piece, index): [string, JevQuestion][] => {
+        const subject = hasExtras(piece)
+          ? `piece ${index} (its visible public copy: text plus any script, hookLine, slideHeadlines and firstComment; ignore artist visualDirection notes)`
+          : `the text of piece ${index}`;
+        return [
+          ...(pillars.length > 0 && !piece.skipPillar
             ? [
                 [
                   `pillar${index}`,
@@ -491,105 +971,214 @@ export async function readCmoMonth(input: {
               ]
             : []),
           // One question per rule: asked all at once, Jev's doubts add up and good pieces fail.
-          ...judgedWritingRules(
-            batch[index]!.channel,
-            batch[index]!.format,
-          ).map((rule, ruleIndex): [string, JevQuestion] => [
-            `rule${index}_${ruleIndex}`,
-            {
-              type: "boolean",
-              instructions: `Does the text of piece ${index} follow this rule? ${rule}`,
-            },
-          ]),
+          ...pieceRules[index]!.map(
+            (rule, ruleIndex): [string, JevQuestion] => [
+              `rule${index}_${ruleIndex}`,
+              {
+                type: "boolean",
+                instructions: `Does ${subject} follow this rule? ${rule}`,
+              },
+            ],
+          ),
           ...(voice
             ? [
                 [
                   `voice${index}`,
                   {
                     type: "boolean",
-                    instructions: `Does the text of piece ${index} sound like the brand voice (its tone, its do rules and its examples) and break none of its don't rules?`,
+                    instructions: `Does ${subject} sound like the brand voice (its tone, its do rules and its examples) and break none of its don't rules?`,
                   },
                 ] satisfies [string, JevQuestion],
               ]
             : []),
-        ]),
+        ];
+      }),
+    );
+    const state = {
+      pillars: pillars.map((pillar) => pillar.name),
+      ...(voice ? { brandVoice: voice } : {}),
+      ...(facts ? { brandFacts: facts } : {}),
+      pieces: batch.map((piece, index) => ({
+        piece: index,
+        network: piece.channel,
+        format: piece.format,
+        title: piece.title,
+        text: piece.text,
+        ...(piece.script ? { script: piece.script } : {}),
+        ...(piece.hookLine ? { hookLine: piece.hookLine } : {}),
+        ...(piece.slideHeadlines?.length
+          ? { slideHeadlines: piece.slideHeadlines }
+          : {}),
+        ...(piece.slides?.length ? { slides: piece.slides } : {}),
+        ...(piece.firstComment ? { firstComment: piece.firstComment } : {}),
+      })),
+    };
+    const collected = new Map<string, JevAnswer>();
+    let batchCost = 0;
+    const allQuestionKeys = Object.keys(questions);
+    for (let attempt = 1; attempt <= JEV_BATCH_TRIES; attempt++) {
+      const pendingEntries = Object.entries(questions).filter(
+        ([key]) => !collected.has(key),
       );
+      if (pendingEntries.length === 0) break;
       try {
         const { answers, costUsd } = await evaluateWithJev({
-          state: {
-            pillars: pillars.map((pillar) => pillar.name),
-            ...(voice ? { brandVoice: voice } : {}),
-            ...(facts ? { brandFacts: facts } : {}),
-            pieces: batch.map((piece, index) => ({
-              piece: index,
-              network: piece.channel,
-              format: piece.format,
-              title: piece.title,
-              text: piece.text,
-            })),
-          },
-          questions,
+          state,
+          questions: Object.fromEntries(pendingEntries),
           timeoutMs: 30_000,
         });
-        const read = batch.flatMap(
-          (piece, index): [string, string | null][] => {
-            const answer = answers.get(`pillar${index}`);
-            if (answer?.type !== "choice") return [];
-            const pillar = pillars[Number(answer.choice.slice(1))];
-            return [
-              [
-                piece.id,
-                answer.choice === "none" ? null : (pillar?.name ?? null),
-              ],
-            ];
-          },
-        );
-        const writing = batch.flatMap(
-          (piece, index): [string, CmoMonthReview["writing"][string]][] => {
-            const verdicts = judgedWritingRules(
-              piece.channel,
-              piece.format,
-            ).map((rule, ruleIndex) => ({
-              rule,
-              pass: passes(answers, `rule${index}_${ruleIndex}`),
-            }));
-            if (verdicts.every((verdict) => verdict.pass === null)) return [];
-            const missed = verdicts
-              .filter((verdict) => verdict.pass === false)
-              .map((verdict) => verdict.rule);
-            return [
-              [
-                piece.id,
-                {
-                  followsSkill: missed.length === 0,
-                  missed,
-                  soundsLikeBrand: voice
-                    ? (passes(answers, `voice${index}`) ?? true)
-                    : true,
-                  problems: piece.problems,
-                },
-              ],
-            ];
-          },
-        );
-        return { read, writing, costUsd };
+        batchCost += costUsd;
+        for (const [key, answer] of answers) {
+          const valid = key.startsWith("pillar")
+            ? answer.type === "choice"
+            : answer.type === "boolean";
+          if (valid) collected.set(key, answer);
+        }
+        if (allQuestionKeys.every((key) => collected.has(key))) break;
       } catch {
-        return { read: [], writing: [], costUsd: 0 };
+        // Retry below on transient Jev errors or missing answers.
       }
-    }),
+      if (attempt < JEV_BATCH_TRIES && retryDelayMs > 0) {
+        await new Promise((resolve) => setTimeout(resolve, retryDelayMs));
+      }
+    }
+
+    const read: [string, string | null][] = [];
+    const writing: [string, CmoMonthReview["writing"][string]][] = [];
+    const incomplete: string[] = [];
+    batch.forEach((piece, index) => {
+      const needsPillar = pillars.length > 0 && !piece.skipPillar;
+      const pillarAnswer = collected.get(`pillar${index}`);
+      const hasPillar = !needsPillar || pillarAnswer?.type === "choice";
+      if (needsPillar && pillarAnswer?.type === "choice") {
+        const pillar = pillars[Number(pillarAnswer.choice.slice(1))];
+        read.push([
+          piece.id,
+          pillarAnswer.choice === "none" ? null : (pillar?.name ?? null),
+        ]);
+      }
+      const verdicts = pieceRules[index]!.map((rule, ruleIndex) => ({
+        rule,
+        pass: passes(collected, `rule${index}_${ruleIndex}`),
+      }));
+      const hasAllRules = verdicts.every((verdict) => verdict.pass !== null);
+      const voicePass = voice ? passes(collected, `voice${index}`) : true;
+      const hasVoice = !voice || voicePass !== null;
+      const complete = hasPillar && hasAllRules && hasVoice;
+      const missed = verdicts
+        .filter((verdict) => verdict.pass === false)
+        .map((verdict) => verdict.rule);
+      if (complete) {
+        writing.push([
+          piece.id,
+          {
+            followsSkill: missed.length === 0,
+            missed,
+            soundsLikeBrand: voicePass ?? true,
+            problems: piece.problems,
+          },
+        ]);
+      } else {
+        incomplete.push(piece.id);
+        // Never award a pass when any required Jev verdict is missing; keep
+        // observed failures and deterministic problems so nothing is lost.
+        if (
+          missed.length > 0 ||
+          voicePass === false ||
+          piece.problems.length > 0
+        ) {
+          writing.push([
+            piece.id,
+            {
+              followsSkill: false,
+              missed,
+              soundsLikeBrand: voicePass === false ? false : true,
+              problems: piece.problems,
+            },
+          ]);
+        }
+      }
+    });
+    return {
+      read,
+      writing,
+      incomplete,
+      costUsd: batchCost,
+      failed: incomplete.length > 0,
+    };
+  };
+
+  const results = await runBounded(
+    batches.map((batch) => () => runBatch(batch)),
+    concurrency,
   );
+  const failedBatches = results.filter((result) => result.failed).length;
+  const incomplete = results.flatMap((result) => result.incomplete);
   return {
     pieces: Object.fromEntries(results.flatMap((result) => result.read)),
     writing: Object.fromEntries(results.flatMap((result) => result.writing)),
     costUsd: results.reduce((sum, result) => sum + result.costUsd, 0),
+    ...(failedBatches > 0 ? { failedBatches } : {}),
+    ...(incomplete.length > 0 ? { incomplete } : {}),
   };
 }
+
+/** Maximum flagged pieces handled by one rewrite turn to prevent single-shot timeouts. */
+export const CMO_REWRITE_CHUNK_SIZE = 12;
+
+/**
+ * Splits flagged pieces into bounded rewrite batches (grouped by channel in
+ * date order so each batch shares network writing skills and stays well inside
+ * a turn's step and time budget).
+ */
+export function cmoRewriteChunks(
+  pieces: readonly CmoPieceToRewrite[],
+  chunkSize = CMO_REWRITE_CHUNK_SIZE,
+): CmoPieceToRewrite[][] {
+  if (pieces.length === 0) return [];
+  const limit = Math.max(1, chunkSize);
+  const byChannel = new Map<string, CmoPieceToRewrite[]>();
+  const ordered = [...pieces].sort(
+    (a, b) =>
+      a.channel.localeCompare(b.channel) ||
+      `${a.date}${a.time ?? ""}${a.id}`.localeCompare(
+        `${b.date}${b.time ?? ""}${b.id}`,
+      ),
+  );
+  for (const piece of ordered) {
+    byChannel.set(piece.channel, [
+      ...(byChannel.get(piece.channel) ?? []),
+      piece,
+    ]);
+  }
+  const chunks: CmoPieceToRewrite[][] = [];
+  let tail: CmoPieceToRewrite[] = [];
+  for (const group of byChannel.values()) {
+    for (let index = 0; index < group.length; index += limit) {
+      const slice = group.slice(index, index + limit);
+      if (slice.length === limit) {
+        chunks.push(slice);
+      } else if (tail.length + slice.length <= limit) {
+        tail.push(...slice);
+      } else {
+        if (tail.length > 0) chunks.push(tail);
+        tail = [...slice];
+      }
+    }
+  }
+  if (tail.length > 0) chunks.push(tail);
+  return chunks;
+}
+
+const MEDIA_PLANNING_REASON_RE =
+  /\b(?:its script|its hookLine|slide \d+ headline)\b/i;
 
 /** The rewrite run's brief: each piece with what to fix, and the skills to fix it by. */
 export function cmoRewriteMessage(input: {
   businessName: string;
   shares: readonly CmoPillarShare[];
   pieces: readonly CmoPieceToRewrite[];
+  chunk?: { index: number; total: number };
 }): string {
   // The shares only matter to Cuso when a piece here is off its pillar.
   const off = input.pieces.some((piece) => piece.offPillar)
@@ -597,8 +1186,15 @@ export function cmoRewriteMessage(input: {
         (share) => Math.abs(share.made - share.planned) > CMO_SHARE_TOLERANCE,
       )
     : [];
+  const batchSuffix =
+    input.chunk && input.chunk.total > 1
+      ? ` (batch ${input.chunk.index} of ${input.chunk.total})`
+      : "";
+  const hasMediaPlanningFixes = input.pieces.some((piece) =>
+    piece.reasons.some((reason) => MEDIA_PLANNING_REASON_RE.test(reason)),
+  );
   return [
-    `Background run: rewrite pieces in ${input.businessName}'s month`,
+    `Background run: rewrite pieces in ${input.businessName}'s month${batchSuffix}`,
     "An evaluator read every piece you made. The pieces below miss their pillar, their network's writing skill or the brand's voice. Rewrite each one's words to fix what its line says, following your production skill and the writing skills below. Change only what a piece's line names: keep its other sentences, its facts from the Brand Brain and the strategy's offer, and its labelled lines as they are.",
     ...(off.length > 0
       ? [
@@ -613,27 +1209,73 @@ export function cmoRewriteMessage(input: {
       : []),
     "",
     "Keep each piece's id, date, time, approach and campaign; keep its picture unless it shows something the new words no longer say, and keep a scheduled post scheduled.",
-    "A Social post (by its id): get_social_post for its revision, then update_social_posts with every post to fix in one call. Any other piece: save_strategy part pieces with that entry's id and its new draft.",
+    `A Social post's caption or firstComment (by its id): get_social_post for its revision, then update_social_posts with every post to fix in one call.${hasMediaPlanningFixes ? " A video script, hookLine or carousel slideHeadlines cannot be edited with update_social_posts: save_strategy part pieces with that entry's id and the fixed script, hookLine or slideHeadlines so Core regenerates its media." : ""} Any other piece: save_strategy part pieces with that entry's id and its new draft.`,
     "",
     `Pieces (${input.pieces.length}):`,
-    ...input.pieces.map(
-      (piece) =>
-        `- ${piece.id} · ${piece.channel}/${piece.format} · "${piece.title}" · ${piece.reasons.join("; ")}`,
-    ),
+    ...input.pieces.map((piece) => {
+      const mediaNote = piece.reasons.some((reason) =>
+        MEDIA_PLANNING_REASON_RE.test(reason),
+      )
+        ? " [update script/hookLine/slideHeadlines via save_strategy part pieces]"
+        : "";
+      return `- ${piece.id} · ${piece.channel}/${piece.format} · "${piece.title}" · ${piece.reasons.join("; ")}${mediaNote}`;
+    }),
     "",
-    writingSkillsBrief(input.pieces.map((piece) => piece.channel)),
+    writingSkillsBrief(
+      input.pieces.map((piece) => piece.channel),
+      CMO_REVIEW_WRITING_SKILLS,
+    ),
     "",
     "Then end with DONE: and one sentence for the owner. A reply without DONE: is treated as a progress note and you will be asked to continue.",
   ].join("\n");
 }
 
+async function enrichFactsForVersion(
+  versionId: string,
+  facts: CmoBrandFacts | null | undefined,
+  projectId?: string,
+): Promise<CmoBrandFacts | null | undefined> {
+  if (!facts || (facts.sitePages && facts.industryResearch)) return facts;
+  const resolvedProjectId =
+    projectId ??
+    (await Promise.resolve()
+      .then(() =>
+        prisma.marketingStrategy?.findUnique?.({
+          where: { id: versionId },
+          select: { projectId: true },
+        }),
+      )
+      .then((row) => row?.projectId)
+      .catch(() => undefined));
+  if (!resolvedProjectId) return facts;
+  const [site, industry] = await Promise.all([
+    facts.sitePages
+      ? Promise.resolve(null)
+      : readCmoSitePages(resolvedProjectId).catch(() => null),
+    facts.industryResearch
+      ? Promise.resolve(null)
+      : readCmoIndustry(resolvedProjectId).catch(() => null),
+  ]);
+  const sitePages = facts.sitePages ?? formatSitePagesForFacts(site?.pages);
+  const industryResearch =
+    facts.industryResearch ?? formatIndustryForFacts(industry?.items);
+  return {
+    ...facts,
+    ...(sitePages ? { sitePages } : {}),
+    ...(industryResearch ? { industryResearch } : {}),
+  };
+}
+
 /**
- * Reviews a made month once, and once more after its rewrite run.
- * `startRewrite` starts the run under the given id. Safe to call from any
- * sync: a review another caller already stored is left alone.
+ * Reviews a made month once, and once more after its rewrite run(s).
+ * `startRewrite` starts each rewrite chunk under its own id (bounded by
+ * `rewriteChunkSize`, defaulting to `CMO_REWRITE_CHUNK_SIZE`) sequentially so
+ * large months never time out in a single 50-post rewrite turn. Safe to call
+ * from any sync: a review another caller already stored is left alone.
  */
 export async function advanceCmoMonthReview(input: {
   sokoBotId: string;
+  projectId?: string;
   businessName: string;
   version: { id: string; monthReview: unknown };
   strategy: Pick<MarketingStrategyPlan, "pillars" | "calendar">;
@@ -643,12 +1285,15 @@ export async function advanceCmoMonthReview(input: {
   runIdPrefix: string;
   ready: number;
   now: Date;
+  rewriteChunkSize?: number;
   startRewrite: (message: string, clientTurnId: string) => Promise<unknown>;
 }): Promise<void> {
   const { version, strategy, now } = input;
   const before = parseCmoMonthReview(version.monthReview);
-  if (before && (before.round === 2 || !before.rewriteRunId)) return;
-  if (before) {
+  const resuming = Boolean(before?.incomplete?.length);
+  if (before && !resuming && (before.round === 2 || !before.rewriteRunId))
+    return;
+  if (before && !resuming) {
     const run = input.runs.find(
       (candidate) => candidate.clientTurnId === before.rewriteRunId,
     );
@@ -657,18 +1302,136 @@ export async function advanceCmoMonthReview(input: {
       ["STARTING", "RUNNING", "CANCEL_REQUESTED"].includes(run.status)
     )
       return;
+    // Dispatch the next queued rewrite chunk (without re-running Jev) before Round 2.
+    if (before.rewriteQueue && before.rewriteQueue.length > 0) {
+      const pendingById = new Map(
+        cmoPiecesToRewrite(strategy, before, now).map((piece) => [
+          piece.id,
+          piece,
+        ]),
+      );
+      let queueIndex = 0;
+      let nextPieces: CmoPieceToRewrite[] = [];
+      while (queueIndex < before.rewriteQueue.length) {
+        const ids = before.rewriteQueue[queueIndex] ?? [];
+        queueIndex += 1;
+        nextPieces = ids.flatMap((id) => {
+          const piece = pendingById.get(id);
+          return piece ? [piece] : [];
+        });
+        if (nextPieces.length > 0) break;
+      }
+      if (nextPieces.length > 0) {
+        const startedIds = before.rewriteRunIds ?? [before.rewriteRunId!];
+        const nextIndex = startedIds.length + 1;
+        const remainingQueue = before.rewriteQueue.slice(queueIndex);
+        const totalChunks = startedIds.length + 1 + remainingQueue.length;
+        const nextRunId = `${input.runIdPrefix}review:${input.ready}:${nextIndex}`;
+        const nextReview: CmoMonthReview = {
+          ...before,
+          rewriteRunId: nextRunId,
+          rewriteRunIds: [...startedIds, nextRunId],
+          ...(remainingQueue.length > 0
+            ? { rewriteQueue: remainingQueue }
+            : { rewriteQueue: undefined }),
+        };
+        const { rewriteQueue, ...withoutEmptyQueue } = nextReview;
+        const persisted = rewriteQueue
+          ? nextReview
+          : (withoutEmptyQueue as CmoMonthReview);
+        const updated = await prisma.marketingStrategy.updateMany({
+          where: {
+            id: version.id,
+            monthReview: {
+              equals: version.monthReview as Prisma.InputJsonValue,
+            },
+          },
+          data: {
+            monthReview: persisted,
+          },
+        });
+        if (updated.count === 0) return;
+        try {
+          await input.startRewrite(
+            cmoRewriteMessage({
+              businessName: input.businessName,
+              shares: cmoPillarShares(strategy.pillars, before),
+              pieces: nextPieces,
+              chunk: { index: nextIndex, total: totalChunks },
+            }),
+            nextRunId,
+          );
+        } catch (error) {
+          // Roll back the CAS advance if starting the turn threw before creating
+          // the SokoBotTurn row so the next sync retries cleanly instead of wedging.
+          await prisma.marketingStrategy
+            .updateMany({
+              where: {
+                id: version.id,
+                monthReview: { equals: persisted as Prisma.InputJsonValue },
+              },
+              data: {
+                monthReview: version.monthReview as Prisma.InputJsonValue,
+              },
+            })
+            .catch(() => undefined);
+          throw error;
+        }
+        return;
+      }
+    }
   }
-  const round = before ? 2 : 1;
+  const clearDrainedQueue = async () => {
+    if (!before?.rewriteQueue || before.rewriteQueue.length === 0) return;
+    const { rewriteQueue: _drained, ...withoutQueue } = before;
+    await prisma.marketingStrategy
+      .updateMany({
+        where: {
+          id: version.id,
+          monthReview: {
+            equals: version.monthReview as Prisma.InputJsonValue,
+          },
+        },
+        data: { monthReview: withoutQueue as Prisma.InputJsonValue },
+      })
+      .catch(() => undefined);
+  };
+  const round = before ? (resuming ? before.round : 2) : 1;
   const made = await madePieces(version, strategy.calendar);
-  if (made.length === 0) return;
-  const argued = await claimProblems(made, strategy.calendar);
+  if (made.length === 0) {
+    await clearDrainedQueue();
+    return;
+  }
+  const pendingIds = resuming ? new Set(before!.incomplete) : null;
+  const toCheck = pendingIds
+    ? made.filter((piece) => pendingIds.has(piece.id))
+    : made;
+  const argued =
+    toCheck.length > 0
+      ? await claimProblems(toCheck, strategy.calendar)
+      : { flagged: 0, costUsd: 0 };
   const pictureKinds = await cmoPictureKindMix(strategy.calendar);
-  const read = await readCmoMonth({
-    pillars: strategy.pillars,
-    voice: input.voice,
-    facts: input.facts,
-    pieces: made,
-  });
+  const facts = await enrichFactsForVersion(
+    version.id,
+    input.facts,
+    input.projectId,
+  );
+  const read =
+    toCheck.length > 0
+      ? await readCmoMonth({
+          pillars: strategy.pillars,
+          voice: input.voice,
+          facts,
+          pieces: toCheck,
+        })
+      : { pieces: {}, writing: {}, costUsd: 0 };
+  const mergedPieces = resuming
+    ? { ...before!.pieces, ...read.pieces }
+    : read.pieces;
+  const mergedWriting = resuming
+    ? { ...before!.writing, ...read.writing }
+    : read.writing;
+  const remainingIncomplete = read.incomplete ?? [];
   // Production runs in the cron or after a response, so its own event.
   createCoreLogger({
     operation: "cmo_month_review",
@@ -676,42 +1439,82 @@ export async function advanceCmoMonthReview(input: {
     cmoMonthReview: {
       round,
       made: made.length,
-      read: Object.keys(read.writing).length,
-      offSkill: Object.values(read.writing).filter(
+      read: Object.keys(mergedWriting).length,
+      offSkill: Object.values(mergedWriting).filter(
         (w) => !w.followsSkill || w.problems.length > 0,
       ).length,
-      offVoice: Object.values(read.writing).filter((w) => !w.soundsLikeBrand)
+      offVoice: Object.values(mergedWriting).filter((w) => !w.soundsLikeBrand)
         .length,
       arguesAnotherClaim: argued.flagged,
+      ...(read.failedBatches ? { failedBatches: read.failedBatches } : {}),
+      ...(remainingIncomplete.length > 0
+        ? { incomplete: remainingIncomplete.length }
+        : {}),
       pictureKinds,
       costUsd: read.costUsd + argued.costUsd,
     },
   }).emit();
   const charge = await recordSokoBotCheckUsage({
     sokoBotId: input.sokoBotId,
-    key: `cmo-review:${version.id}:${round}`,
+    key: resuming
+      ? `cmo-review:${version.id}:${round}:resume:${now.toISOString()}`
+      : `cmo-review:${version.id}:${round}`,
     costUsd: read.costUsd + argued.costUsd,
   });
   // After the charge committed, like a turn's (SOKD-246).
   if (charge.chargedCents > 0n && charge.cusoProjectId) {
-    await notifyCusoLowCreditsAfterCharge(charge.cusoProjectId);
+    await notifyCusoLowCreditsAfterCharge(
+      charge.cusoProjectId,
+      createNetworkScope("mainnet"),
+    );
   }
   if (
-    Object.keys(read.pieces).length === 0 &&
-    Object.keys(read.writing).length === 0
-  )
+    !resuming &&
+    Object.keys(mergedPieces).length === 0 &&
+    Object.keys(mergedWriting).length === 0
+  ) {
+    await clearDrainedQueue();
     return;
+  }
   const review: CmoMonthReview = {
     round,
     checkedAt: now.toISOString(),
-    pieces: read.pieces,
-    writing: read.writing,
+    pieces: mergedPieces,
+    writing: mergedWriting,
     ...(before?.rewriteRunId ? { rewriteRunId: before.rewriteRunId } : {}),
+    ...(before?.rewriteRunIds ? { rewriteRunIds: before.rewriteRunIds } : {}),
+    ...(remainingIncomplete.length > 0
+      ? { incomplete: remainingIncomplete }
+      : {}),
     pictureKinds,
   };
-  const rewrite = before ? [] : cmoPiecesToRewrite(strategy, review, now);
+  // Never close the round or launch the rewrite run(s) while pieces still
+  // await Jev grading; resume missing answers on the next sync first.
+  const rewrite =
+    remainingIncomplete.length > 0 || round === 2
+      ? []
+      : cmoPiecesToRewrite(strategy, review, now);
+  const chunks = cmoRewriteChunks(
+    rewrite,
+    input.rewriteChunkSize ?? CMO_REWRITE_CHUNK_SIZE,
+  );
+  const firstChunk = chunks[0] ?? [];
+  const multiChunk = chunks.length > 1;
   const runId =
-    rewrite.length > 0 ? `${input.runIdPrefix}review:${input.ready}` : null;
+    firstChunk.length > 0
+      ? multiChunk
+        ? `${input.runIdPrefix}review:${input.ready}:1`
+        : `${input.runIdPrefix}review:${input.ready}`
+      : null;
+  const remainingQueue = multiChunk
+    ? chunks.slice(1).map((chunk) => chunk.map((piece) => piece.id))
+    : null;
+  const persistedReview: CmoMonthReview = {
+    ...review,
+    ...(runId ? { rewriteRunId: runId } : {}),
+    ...(multiChunk && runId ? { rewriteRunIds: [runId] } : {}),
+    ...(remainingQueue ? { rewriteQueue: remainingQueue } : {}),
+  };
   const stored = await prisma.marketingStrategy.updateMany({
     where: {
       id: version.id,
@@ -720,16 +1523,34 @@ export async function advanceCmoMonthReview(input: {
         : { equals: Prisma.DbNull },
     },
     data: {
-      monthReview: { ...review, ...(runId ? { rewriteRunId: runId } : {}) },
+      monthReview: persistedReview,
     },
   });
   if (stored.count === 0 || !runId) return;
-  await input.startRewrite(
-    cmoRewriteMessage({
-      businessName: input.businessName,
-      shares: cmoPillarShares(strategy.pillars, review),
-      pieces: rewrite,
-    }),
-    runId,
-  );
+  try {
+    await input.startRewrite(
+      cmoRewriteMessage({
+        businessName: input.businessName,
+        shares: cmoPillarShares(strategy.pillars, review),
+        pieces: firstChunk,
+        ...(multiChunk ? { chunk: { index: 1, total: chunks.length } } : {}),
+      }),
+      runId,
+    );
+  } catch (error) {
+    await prisma.marketingStrategy
+      .updateMany({
+        where: {
+          id: version.id,
+          monthReview: { equals: persistedReview as Prisma.InputJsonValue },
+        },
+        data: {
+          monthReview: before
+            ? (version.monthReview as Prisma.InputJsonValue)
+            : Prisma.DbNull,
+        },
+      })
+      .catch(() => undefined);
+    throw error;
+  }
 }

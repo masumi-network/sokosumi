@@ -119,6 +119,10 @@ vi.mock("@/components/markdown", () => ({
   },
 }));
 
+vi.mock("@/components/chat/result-previews", () => ({
+  ResultPreviews: () => null,
+}));
+
 vi.mock("@/components/ui/file-chip-mini-preview", () => ({
   FileChipMiniPreviewFrame: ({
     fileName,
@@ -253,6 +257,7 @@ function renderRow({
   onRemoveOutbound,
   onJumpToQuotedMessage,
   onSendToSelf,
+  onReplyPrivately,
   isSelfDirect,
   showOutboundSentTick = false,
   isEditing = false,
@@ -284,6 +289,7 @@ function renderRow({
   onRemoveOutbound?: (message: ChatRoomMessage) => void;
   onJumpToQuotedMessage?: (messageId: string) => void;
   onSendToSelf?: (message: ChatRoomMessage) => void;
+  onReplyPrivately?: (message: ChatRoomMessage) => void;
   isSelfDirect?: boolean;
   showOutboundSentTick?: boolean;
   isEditing?: boolean;
@@ -315,6 +321,7 @@ function renderRow({
       onRemoveOutbound={onRemoveOutbound}
       onJumpToQuotedMessage={onJumpToQuotedMessage}
       onSendToSelf={onSendToSelf}
+      onReplyPrivately={onReplyPrivately}
       isSelfDirect={isSelfDirect}
       showOutboundSentTick={showOutboundSentTick}
       isEditing={isEditing}
@@ -397,6 +404,41 @@ describe("ChatMessageRow", () => {
     expect(
       screen.queryByTestId("coworker-avatar-badge"),
     ).not.toBeInTheDocument();
+  });
+
+  it("drops Core's receipt above a Soko Bot reply its result card shows", () => {
+    const card = {
+      id: "550e8400-e29b-41d4-a716-446655440010",
+      capturedAt: new Date("2026-11-29T09:00:00.000Z"),
+    };
+    const content =
+      "Configured schedule.\n\nDone — I'll remind you every Monday at 9:00.";
+    renderRow({
+      message: sokoBotMessage({ content, resultPreviews: [card] }),
+    });
+    expect(screen.queryByText(/Configured schedule\./)).toBeNull();
+    expect(screen.getByText(/Done — I'll remind you/)).toBeInTheDocument();
+    cleanup();
+
+    renderRow({ message: sokoBotMessage({ content }) });
+    expect(screen.getByText(/Configured schedule\./)).toBeInTheDocument();
+  });
+
+  it("keeps a receipt no card shows, beside one a card shows", () => {
+    renderRow({
+      message: sokoBotMessage({
+        content: "Sent email.\nConfigured schedule.\n\nDone.",
+        resultPreviews: [
+          {
+            id: "550e8400-e29b-41d4-a716-446655440010",
+            capturedAt: new Date("2026-11-29T09:00:00.000Z"),
+          },
+        ],
+      }),
+    });
+    expect(screen.getByText(/Sent email\./)).toBeInTheDocument();
+    expect(screen.queryByText(/Configured schedule\./)).toBeNull();
+    expect(screen.getByText(/Done\./)).toBeInTheDocument();
   });
 
   it("draws a Soko Bot's live avatar without a ring", () => {
@@ -841,6 +883,62 @@ describe("ChatMessageRow", () => {
     });
     expect(toastMock.success).not.toHaveBeenCalled();
   });
+
+  it("replies privately to another member's message from the hover overflow", async () => {
+    const user = userEvent.setup();
+    const onReplyPrivately = vi.fn();
+    const message = userMessage({ content: "Can we talk?" });
+    renderRow({ message, currentUserId: "user-2", onReplyPrivately });
+    await user.hover(screen.getByRole("article"));
+
+    await user.click(
+      within(hoverPill() as HTMLElement).getByRole("button", {
+        name: "Actions.overflow",
+      }),
+    );
+    await user.click(
+      await screen.findByRole("menuitem", { name: "ReplyPrivately.action" }),
+    );
+
+    expect(onReplyPrivately).toHaveBeenCalledExactlyOnceWith(message);
+  });
+
+  it("replies privately from the sheet", async () => {
+    const user = userEvent.setup();
+    const onReplyPrivately = vi.fn();
+    const message = userMessage({ content: "Can we talk?" });
+    renderRow({ message, currentUserId: "user-2", onReplyPrivately });
+
+    await user.click(screen.getByRole("button", { name: "Actions.more" }));
+    await user.click(
+      within(screen.getByRole("dialog")).getByRole("button", {
+        name: "ReplyPrivately.action",
+      }),
+    );
+
+    expect(onReplyPrivately).toHaveBeenCalledExactlyOnceWith(message);
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ["your own message", userMessage(), "user-1"],
+    ["a Coworker's message", coworkerMessage(), "user-2"],
+    ["a Soko Bot's message", sokoBotMessage(), "user-2"],
+  ])(
+    "offers no private reply to %s",
+    async (_label, message, currentUserId) => {
+      const user = userEvent.setup();
+      renderRow({ message, currentUserId, onReplyPrivately: vi.fn() });
+
+      await user.click(screen.getByRole("button", { name: "Actions.more" }));
+
+      expect(
+        within(screen.getByRole("dialog")).queryByRole("button", {
+          name: "ReplyPrivately.action",
+        }),
+      ).not.toBeInTheDocument();
+    },
+  );
 
   it("sends a message to yourself from the hover overflow", async () => {
     const user = userEvent.setup();
