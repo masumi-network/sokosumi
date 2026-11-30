@@ -202,6 +202,7 @@ describe("FeedItemRow context", () => {
   const before = (content: string) =>
     ({
       id: "m0",
+      roomId: "room-1",
       content,
       sender: {
         type: "user",
@@ -253,6 +254,17 @@ describe("FeedItemRow context", () => {
 
     expect(screen.getByTestId("feed-before-line")).toHaveTextContent(
       "Thread start:Ada LovelaceThe pricing draft",
+    );
+  });
+
+  // The line is the reader's way to the full context. A link to the Feed
+  // message itself, or to the room alone, drops them past what came before.
+  it("opens the before message in its room", () => {
+    render(row(contextItem({ before: before("The pricing draft") }, "m0")));
+
+    expect(screen.getByTestId("feed-before-line")).toHaveAttribute(
+      "href",
+      "/chat/rooms/room-1?message=m0",
     );
   });
 

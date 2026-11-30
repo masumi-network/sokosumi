@@ -4,7 +4,14 @@ import type {
   ChatFeedItem,
   ChatRoomCoworkerParticipant,
 } from "@sokosumi/core-client";
-import { Check } from "lucide-react";
+import {
+  AtSign,
+  Bot,
+  Check,
+  CircleHelp,
+  type LucideIcon,
+  UserRound,
+} from "lucide-react";
 import Link from "next/link";
 import { useTranslations } from "next-intl";
 import { useRef, useState } from "react";
@@ -23,6 +30,14 @@ import { canMarkFeedMessageDone } from "./use-feed-item-actions";
 
 /** The Feed reads no room roster; mentions of coworkers show as written. */
 const NO_COWORKERS = new Map<string, ChatRoomCoworkerParticipant>();
+
+/** One icon per reason, so a phone can show the reason without its words. */
+const REASON_ICONS: Record<ChatFeedItem["reason"], LucideIcon> = {
+  mention: AtSign,
+  asked: CircleHelp,
+  answer: Bot,
+  direct: UserRound,
+};
 
 /**
  * Lines the row's actions up with the message text: the avatar rail (w-8)
@@ -65,6 +80,7 @@ export function FeedItemRow({
   // A Done pressed here is said out loud; the signal bar shows it on screen.
   const [doneHere, setDoneHere] = useState(false);
   const message = item.message;
+  const ReasonIcon = item.reason ? REASON_ICONS[item.reason] : null;
 
   return (
     <li
@@ -78,13 +94,18 @@ export function FeedItemRow({
       <div className="border-border flex items-center gap-2 border-b px-3 py-2">
         <FeedSourceLine item={item} currentUserId={currentUserId} />
         {/* A Core older than this Web sends no reason while a deploy rolls. */}
-        {item.reason ? (
+        {ReasonIcon ? (
           <Badge
             variant="outline"
             className="text-muted-foreground ml-auto"
             data-testid="feed-reason"
           >
-            {t(`Feed.Reason.${item.reason}`)}
+            <ReasonIcon aria-hidden />
+            {/* A phone shows the icon only, so the room name keeps its room;
+                screen readers always read the words. */}
+            <span className="sr-only sm:not-sr-only">
+              {t(`Feed.Reason.${item.reason}`)}
+            </span>
           </Badge>
         ) : null}
       </div>
