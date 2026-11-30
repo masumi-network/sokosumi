@@ -23,13 +23,16 @@ import {
   requestSeoAnalysisSchema,
   type SeoActor,
 } from "@/schemas/project-seo.schema";
+import { SEO_LIGHT_AUDIT_PRICE } from "@/schemas/seo-audit-price.schema";
 import type { CreateTaskScheduleRunRequest } from "@/schemas/task-schedule.schema";
+import {
+  seoTaskPacket,
+  validateSeoAnalysis,
+} from "./project-seo-analysis-request";
 import { readSeoMonitorRuns } from "./project-seo-monitor-runs";
 import {
   auditPageSelection,
   requestProjectSeoAnalysisInTransaction,
-  seoTaskPacket,
-  validateSeoAnalysis,
 } from "./project-seo-operations.service";
 import { requireSeoOwner, resolveSeoScope } from "./project-seo-store";
 import { checkAuditSearchConsole } from "./seo-audit-search-console";
@@ -146,6 +149,9 @@ export async function createProjectSeoMonitor(
     rule: input.rule,
     scopeVersion: scope.version,
     analysis,
+    ...(analysis.lightAudit && {
+      lightAuditPrice: SEO_LIGHT_AUDIT_PRICE,
+    }),
   });
   return createTaskSchedule(
     vars,
@@ -342,6 +348,7 @@ export async function releaseSeoMonitorRun(
     {
       frozenScopeVersion: packet.scopeVersion,
       requireScheduledExecutor: true,
+      lightAuditPrice: packet.lightAuditPrice,
       plannedMonitorRun: manual
         ? undefined
         : { scheduleId: schedule.id, runId },

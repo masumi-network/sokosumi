@@ -30,7 +30,7 @@ import {
 } from "@/lib/seo/owner";
 import { seoSearchConsoleWarning } from "@/lib/seo/search-console-warning";
 import { canSetBriefPage, type SeoSetupGoalChoice } from "./seo-brief-model";
-import { type SeoAnalysisKind, seoKeywordTargetPageId } from "./seo-form-model";
+import { type SeoCheckKind, seoKeywordTargetPageId } from "./seo-form-model";
 import { seoCheckBlocking, seoSetup } from "./seo-setup-model";
 import { type SeoStatisticsProvider } from "./seo-statistics-model";
 import { seoSameSelection } from "./seo-workspace-selection";
@@ -209,9 +209,7 @@ export function useSeoWorkspace(initialData: ProjectSeoWorkspace) {
     keyword: string;
     pageId: string | null;
   } | null>(null);
-  const [analysisKind, setAnalysisKind] = useState<SeoAnalysisKind | null>(
-    null,
-  );
+  const [analysisKind, setAnalysisKind] = useState<SeoCheckKind | null>(null);
   const setupScopeKey = JSON.stringify([
     setupIdentity,
     session?.session.id,
@@ -245,12 +243,12 @@ export function useSeoWorkspace(initialData: ProjectSeoWorkspace) {
     setReviewGoal(null);
     setDialogState(value);
   }
-  /** Opens the schedule form on the run button's check: the full audit where these pages allow one. */
+  /** Opens the schedule form on the schedule's default check: the Light audit where paid search data allows it. */
   function openMonitor() {
     setDialog("monitor");
   }
-  /** Opens the check form on one check type; the form falls back to a page check where that type cannot run. */
-  function openAnalysis(kind: SeoAnalysisKind, choice?: SeoSetupGoalChoice) {
+  /** Opens the check form on one check; the form keeps it and refuses it where it cannot run. */
+  function openAnalysis(kind: SeoCheckKind, choice?: SeoSetupGoalChoice) {
     if (requireGoogleSetup() || checkInFlight()) return;
     setReviewGoal(choice ? { ...choice, scopeKey: setupScopeKey } : null);
     setAnalysisKind(kind);
@@ -537,6 +535,23 @@ export function useSeoWorkspace(initialData: ProjectSeoWorkspace) {
       },
     });
   }
+  /** Dismissed hides an action from the worklists; its findings, evidence and verifications stay. */
+  function setActionDismissed(
+    action: Pick<ProjectSeoAction, "observationId" | "id">,
+    dismissed: boolean,
+  ) {
+    return execute(
+      {
+        kind: "set_action_dismissed",
+        observationId: action.observationId,
+        actionId: action.id,
+        dismissed,
+      },
+      dismissed
+        ? t("actions.dismissed.saved")
+        : t("actions.dismissed.restored"),
+    );
+  }
   function createActionTask(action: ProjectSeoAction) {
     return execute({
       kind: "create_action_task",
@@ -649,6 +664,7 @@ export function useSeoWorkspace(initialData: ProjectSeoWorkspace) {
     toggleCompetitor,
     createActionTask,
     acknowledgeReview,
+    setActionDismissed,
     loadingScope: !result.data && !waitingForSession,
     /** The page shows the read of other dates while the read of the picked ones loads. */
     updating: result.isPlaceholderData,

@@ -1,4 +1,5 @@
 import type { Prisma, Task } from "@sokosumi/database";
+import { seoTaskRequestPacket } from "@sokosumi/utils";
 import { conflict } from "@/helpers/error";
 import { isPrismaTransactionConflict } from "@/helpers/prisma";
 import {
@@ -23,6 +24,21 @@ function reviewAudit() {
   return conflict("Review the audit in the SEO workspace before it starts.");
 }
 
+function hasPaidLightAuditPacket(description: string | null): boolean {
+  if (!description) return false;
+  try {
+    const packet = seoTaskRequestPacket(description, "seo_job");
+    return Boolean(
+      packet &&
+        typeof packet === "object" &&
+        "lightAudit" in packet &&
+        packet.lightAudit === true,
+    );
+  } catch {
+    return false;
+  }
+}
+
 interface SeoAuditStartCheck {
   actor: SeoActor;
   pages: { id: string; url: string }[];
@@ -38,6 +54,8 @@ export async function requiredSeoAuditStartCheck(
   verified?: string,
 ): Promise<SeoAuditStartCheck | null> {
   const analysis = await readSeoTaskStartAnalysis(tx, task.id);
+  if (!analysis && hasPaidLightAuditPacket(task.description))
+    throw reviewAudit();
   const stored =
     analysis?.kind === "audit_full"
       ? storedSeoAuditSearchConsoleSchema.safeParse(analysis.request)
@@ -59,7 +77,12 @@ export async function requiredSeoAuditStartCheck(
       throw reviewAudit();
   }
   // Workers always need the approved price. A manual RUNNING transition also checks a verified audit.
-  if (isAgentAuthContext(auth) || access !== undefined)
+  const paidLightAudit =
+    analysis?.request &&
+    typeof analysis.request === "object" &&
+    "lightAudit" in analysis.request &&
+    analysis.request.lightAudit === true;
+  if (isAgentAuthContext(auth) || access !== undefined || paidLightAudit)
     await requireSeoTaskStartBalance(tx, task, analysis);
   if (!analysis || !access) {
     if (verified) throw reviewAudit();

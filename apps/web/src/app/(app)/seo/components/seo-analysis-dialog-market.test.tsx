@@ -19,6 +19,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createFormats } from "@/i18n/time-format";
 import messages from "../../../../../messages/en.json";
 import { SeoAnalysisDialog } from "./seo-analysis-dialog";
+import type { SeoCheckKind } from "./seo-form-model";
 import { openCheckOptions, seoTestWorkspace } from "./seo-test-fixture";
 import { useSeoWorkspace } from "./use-seo-workspace";
 
@@ -84,15 +85,26 @@ function workspace() {
 function DialogHarness({
   workspace,
   monitor,
+  kind,
 }: {
   workspace: ProjectSeoWorkspace;
   monitor?: boolean;
+  /** The check an opener named: the form opens on it and does not change it. */
+  kind?: SeoCheckKind;
 }) {
+  const model = useSeoWorkspace(workspace);
   return (
-    <SeoAnalysisDialog model={useSeoWorkspace(workspace)} monitor={monitor} />
+    <SeoAnalysisDialog
+      model={kind ? { ...model, analysisKind: kind } : model}
+      monitor={monitor}
+    />
   );
 }
-function showDialog(data: ProjectSeoWorkspace, monitor = false) {
+function showDialog(
+  data: ProjectSeoWorkspace,
+  monitor = false,
+  kind?: SeoCheckKind,
+) {
   const client = new QueryClient({
     defaultOptions: {
       queries: { retry: false, gcTime: Number.POSITIVE_INFINITY },
@@ -113,12 +125,15 @@ function showDialog(data: ProjectSeoWorkspace, monitor = false) {
         messages={messages}
       >
         <NuqsTestingAdapter hasMemory>
-          <DialogHarness workspace={data} monitor={monitor} />
+          <DialogHarness workspace={data} monitor={monitor} kind={kind} />
         </NuqsTestingAdapter>
       </NextIntlClientProvider>
     </QueryClientProvider>,
   );
   return screen.getByRole("dialog");
+}
+function optionsOf(dialog: HTMLElement) {
+  return within(dialog).getByRole("button", { name: "Change options" });
 }
 async function selectCountry(
   user: ReturnType<typeof userEvent.setup>,
@@ -137,45 +152,65 @@ afterEach(() => {
 });
 
 describe("SEO check defaults", () => {
-  it("opens on a summary of its defaults and starts the full audit with the fields closed", async () => {
+  it("reviews a full audit on its pages and its price, keeps the Google data in by default, and starts it with nothing else to set", async () => {
+    const data = workspace();
+    data.pages.push({
+      ...data.pages[0],
+      id: "outside-scope",
+      url: "https://other.example/",
+    });
     const user = userEvent.setup(),
-      dialog = showDialog(workspace());
+      dialog = showDialog(data);
     const summary = within(dialog).getByTestId("seo-analysis-summary");
-    expect(within(summary).getByText("Full audit")).toBeVisible();
+    expect(
+      within(dialog).getByRole("heading", { name: "Full audit" }),
+    ).toBeVisible();
     expect(
       within(dialog).getByText(
         messages.App.Seo.analysis.publicLinkScope.replaceAll("{limit}", "10"),
       ),
     ).toBeVisible();
-    // One audience notice for both inclusions; the labels say it no more.
+    expect(within(dialog).getByText("Approximately 750 credits")).toBeVisible();
+    // The line says the pages: no device and no typed keyword are defaults, and the market sits under the fold.
+    expect(summary).toHaveTextContent(/^All pages/);
+    expect(summary).not.toHaveTextContent("Mobile");
+    // No Google account is connected here, so no line says who sees its data.
     expect(
-      within(dialog).getAllByText(messages.App.Seo.analysis.includeShared),
-    ).toHaveLength(1);
-    for (const key of ["includePropertyTotals", "includeSitemaps"] as const)
-      expect(
-        within(dialog).getByLabelText(messages.App.Seo.analysis[key]),
-      ).toHaveAccessibleDescription(messages.App.Seo.analysis.includeShared);
-    // One line: the market of the saved keyword, by name, and the one keyword a full audit takes. Both
-    // devices are the default and go unsaid.
-    expect(summary).toHaveTextContent(
-      "Full audit · All pages · Germany · German · Akku Zustand",
-    );
-    // No field asks for a choice until the reader wants one.
+      within(dialog).queryByText(messages.App.Seo.analysis.googleShared),
+    ).toBeNull();
+    // Under the fold: the sitemap, the market, and one choice for the Google data. No check type, device or keyword.
+    const options = within(dialog).getByRole("button", {
+      name: "Change options",
+    });
+    expect(options).toHaveAttribute("aria-expanded", "false");
+    await user.click(options);
     expect(
-      within(dialog).getByRole("button", { name: "Change options" }),
-    ).toHaveAttribute("aria-expanded", "false");
+      within(dialog).getByLabelText("Public sitemap URL (optional)"),
+    ).toBeVisible();
     expect(
       within(dialog).queryByRole("combobox", { name: "Check type" }),
     ).toBeNull();
+    expect(within(dialog).getByLabelText("Search country")).toBeVisible();
+    expect(within(dialog).getByLabelText("Search language")).toHaveValue("de");
+    expect(within(dialog).queryByRole("group", { name: "Devices" })).toBeNull();
+    expect(
+      within(dialog).queryByLabelText("Keywords, one per line"),
+    ).toBeNull();
+    expect(
+      within(dialog).getByRole("checkbox", {
+        name: messages.App.Seo.analysis.includeGoogle,
+      }),
+    ).toBeChecked();
     await user.click(
-      within(dialog).getByRole("button", { name: "Start check" }),
+      within(dialog).getByRole("button", { name: "Start full audit" }),
     );
     await waitFor(() => expect(mutate).toHaveBeenCalled());
+    // Core still requires a market and both devices: the form sends the defaults, and no keyword.
     expect(mutate.mock.calls[0][0].command.body).toMatchObject({
       kind: "audit_full",
       countryCode: "DE",
       languageCode: "de",
-      keywords: ["Akku Zustand"],
+      keywords: [],
       devices: ["mobile", "desktop"],
     });
   });
@@ -202,7 +237,7 @@ describe("SEO check defaults", () => {
     );
     expect(await dialog.findByText(base + "guide")).toBeVisible();
     expect(dialog.queryByText(base + "profile/person")).toBeNull();
-    await user.click(dialog.getByRole("button", { name: "Start check" }));
+    await user.click(dialog.getByRole("button", { name: "Start full audit" }));
     await waitFor(() => expect(mutate).toHaveBeenCalled());
     expect(mutate.mock.calls[0][0].command.body).toMatchObject({
       kind: "audit_full",
@@ -211,39 +246,36 @@ describe("SEO check defaults", () => {
     });
   });
 
-  it("keeps the summary true to a changed field, and shows the fields when a value is refused", async () => {
+  it("keeps the summary true to a changed field of a focused check, and sends nothing while a keyword is missing", async () => {
     const data = workspace();
     data.keywords = [];
     const user = userEvent.setup(),
-      dialog = showDialog(data);
+      dialog = showDialog(data, false, "rankings");
     const summary = within(dialog).getByTestId("seo-analysis-summary");
     // No saved keyword and a .com page: the market falls back to US English.
     expect(summary).toHaveTextContent("United States · English");
+    // Both devices are the default and go unsaid.
     expect(summary).not.toHaveTextContent("Mobile");
-    const options = within(dialog).getByRole("button", {
-      name: "Change options",
-    });
-    await user.click(options);
-    await user.click(within(dialog).getByLabelText("Mobile"));
     await user.click(
-      within(dialog).getByRole("combobox", { name: "Check type" }),
+      within(dialog).getByRole("button", { name: "Change options" }),
     );
-    await user.click(screen.getByRole("option", { name: "Keyword positions" }));
-    await user.click(options);
-    expect(options).toHaveAttribute("aria-expanded", "false");
-    expect(within(summary).getByText("Keyword positions")).toBeVisible();
+    await user.click(within(dialog).getByLabelText("Mobile"));
+    expect(optionsOf(dialog)).toHaveAttribute("aria-expanded", "true");
+    expect(
+      within(dialog).getByRole("heading", { name: "Keyword positions" }),
+    ).toBeVisible();
     // One device is a choice, so the line says it.
     expect(summary).toHaveTextContent("United States · English · Desktop");
-    // No limit shows, and no keyword means no paid request yet, so no price in credits.
-    expect(within(dialog).queryByText(/data requests/)).toBeNull();
+    // No keyword means no paid request yet, so no price in credits.
     expect(within(dialog).queryByText(/credits/)).toBeNull();
-    // Keyword positions need a keyword: the request is not sent, and the fields open on the message.
+    // Keyword positions need a keyword: the request is not sent.
     await user.click(
-      within(dialog).getByRole("button", { name: "Start check" }),
+      within(dialog).getByRole("button", {
+        name: "Start keyword positions check",
+      }),
     );
-    await waitFor(() =>
-      expect(options).toHaveAttribute("aria-expanded", "true"),
-    );
+    await waitFor(() => expect(toastError).toHaveBeenCalled());
+    expect(toastError).toHaveBeenCalledWith(messages.App.Seo.analysis.invalid);
     expect(mutate).not.toHaveBeenCalled();
   });
 });
@@ -261,12 +293,17 @@ describe("Search Console audit launch", () => {
         },
       });
       const user = userEvent.setup();
-      const dialog = showDialog(workspace(), monitor);
+      // A schedule opens on the Light audit: the full audit is the reader's choice here.
+      const dialog = showDialog(
+        workspace(),
+        monitor,
+        monitor ? "audit_full" : undefined,
+      );
       await user.click(
         within(dialog).getByRole("button", {
           name: monitor
-            ? messages.App.Seo.monitor.create
-            : messages.App.Seo.analysis.submit,
+            ? messages.App.Seo.monitor.schedule.audit_full
+            : messages.App.Seo.analysis.start.audit_full,
         }),
       );
       expect(await screen.findByRole("alert")).toHaveTextContent(
@@ -322,11 +359,17 @@ describe("uncertain audit launches", () => {
     });
     const user = userEvent.setup();
     const dialog = showDialog(workspace());
-    const start = within(dialog).getByRole("button", { name: "Start check" });
+    const start = within(dialog).getByRole("button", {
+      name: "Start full audit",
+    });
     await user.click(start);
     await act(async () => finish());
     await openCheckOptions(user);
-    await selectCountry(user, "US");
+    const sitemap = "https://example.com/edited-map.xml";
+    await user.type(
+      within(dialog).getByLabelText("Public sitemap URL (optional)"),
+      sitemap,
+    );
     await user.click(start);
     expect(mutate).toHaveBeenCalledTimes(1);
     const retry = toastError.mock.lastCall?.[1]?.action;
@@ -343,30 +386,30 @@ describe("uncertain audit launches", () => {
     await act(async () => retry.onClick());
     expect(mutate).toHaveBeenCalledTimes(2);
     await user.click(start);
-    expect(mutate.mock.calls[2][0].command.body.countryCode).toBe("US");
+    expect(mutate.mock.calls[2][0].command.body.publicSitemapUrl).toBe(sitemap);
     expect(
       mutate.mock.calls[2][0].command.body.allowLimitedAudit,
     ).toBeUndefined();
   });
 
-  it.each([
-    [false, "includeSitemaps"],
-    [true, "includeSitemaps"],
-    [false, "includePropertyTotals"],
-    [true, "includePropertyTotals"],
-  ] as const)(
-    "keeps a changed private data choice separate from an uncertain request (monitor %s, %s)",
-    async (monitor, field) => {
+  it.each([false, true])(
+    "keeps a changed Google data choice separate from an uncertain request (monitor %s)",
+    async (monitor) => {
       mutate.mockRejectedValueOnce(new Error("Response lost after commit"));
       const user = userEvent.setup();
-      const dialog = showDialog(workspace(), monitor);
+      const dialog = showDialog(
+        workspace(),
+        monitor,
+        monitor ? "audit_full" : undefined,
+      );
+      await openCheckOptions(user);
       const choice = within(dialog).getByRole("checkbox", {
-        name: messages.App.Seo.analysis[field],
+        name: messages.App.Seo.analysis.includeGoogle,
       });
       const start = within(dialog).getByRole("button", {
         name: monitor
-          ? messages.App.Seo.monitor.create
-          : messages.App.Seo.analysis.submit,
+          ? messages.App.Seo.monitor.schedule.audit_full
+          : messages.App.Seo.analysis.start.audit_full,
       });
       expect(choice).toBeChecked();
       await user.click(start);
@@ -387,11 +430,17 @@ describe("uncertain audit launches", () => {
       expect((monitor ? first.analysis : first).includePageDiscovery).toBe(
         true,
       );
-      expect((monitor ? changed.analysis : changed).includePageDiscovery).toBe(
-        field === "includePropertyTotals" ? undefined : true,
-      );
-      expect((monitor ? first.analysis : first)[field]).toBe(true);
-      expect((monitor ? changed.analysis : changed)[field]).toBeUndefined();
+      // One choice covers all three flags: the changed request carries none of them.
+      expect(
+        (monitor ? changed.analysis : changed).includePageDiscovery,
+      ).toBeUndefined();
+      for (const flag of [
+        "includePropertyTotals",
+        "includeSitemaps",
+      ] as const) {
+        expect((monitor ? first.analysis : first)[flag]).toBe(true);
+        expect((monitor ? changed.analysis : changed)[flag]).toBeUndefined();
+      }
       expect((monitor ? changed.analysis : changed).idempotencyKey).not.toBe(
         (monitor ? first.analysis : first).idempotencyKey,
       );
@@ -417,11 +466,15 @@ describe("uncertain audit launches", () => {
         };
       });
       const user = userEvent.setup();
-      const dialog = showDialog(workspace(), monitor);
+      const dialog = showDialog(
+        workspace(),
+        monitor,
+        monitor ? "audit_full" : undefined,
+      );
       const start = within(dialog).getByRole("button", {
         name: monitor
-          ? messages.App.Seo.monitor.create
-          : messages.App.Seo.analysis.submit,
+          ? messages.App.Seo.monitor.schedule.audit_full
+          : messages.App.Seo.analysis.start.audit_full,
       });
       await user.click(start);
       await user.click(
@@ -451,7 +504,7 @@ describe("SEO check credits", () => {
     const user = userEvent.setup(),
       dialog = showDialog(workspace());
     await user.click(
-      within(dialog).getByRole("button", { name: "Start check" }),
+      within(dialog).getByRole("button", { name: "Start full audit" }),
     );
     await waitFor(() =>
       expect(toastError).toHaveBeenCalledWith(
@@ -476,7 +529,7 @@ describe("full-audit price terms", () => {
       within(dialog).queryByRole("checkbox", { name: /price|credits/i }),
     ).toBeNull();
     await user.click(
-      within(dialog).getByRole("button", { name: "Start check" }),
+      within(dialog).getByRole("button", { name: "Start full audit" }),
     );
     await waitFor(() => expect(mutate).toHaveBeenCalled());
     const body = mutate.mock.calls[0][0].command.body;
@@ -484,20 +537,23 @@ describe("full-audit price terms", () => {
     expect(body).not.toHaveProperty("fullAuditCredits");
   });
 
-  it("shows only the per-run estimate for a schedule of full audits", async () => {
+  it("shows only the per-run estimate for a schedule of full audits, with its runs", async () => {
     const user = userEvent.setup(),
-      dialog = showDialog(workspace(), true);
-    // The estimate by the button is the one price line.
+      dialog = showDialog(workspace(), true, "audit_full");
+    // The runs and the estimate of one run are the one line; the footer adds no price.
     expect(
-      within(dialog).getByText("Approximately 750 credits per run"),
-    ).toBeVisible();
+      within(dialog).getByTestId("seo-schedule-commitment"),
+    ).toHaveTextContent("4 scheduled runs · Approximately 750 credits per run");
+    expect(
+      within(dialog).getAllByText(/Approximately 750 credits/),
+    ).toHaveLength(1);
     expect(dialog).not.toHaveTextContent(
       /api costs|50 ?%|there is no maximum|for example, usd|AI Gateway/i,
     );
     expect(within(dialog).queryByText(/Up to/)).toBeNull();
     await user.click(
       within(dialog).getByRole("button", {
-        name: messages.App.Seo.monitor.create,
+        name: messages.App.Seo.monitor.schedule.audit_full,
       }),
     );
     await waitFor(() => expect(mutate).toHaveBeenCalled());
@@ -505,27 +561,57 @@ describe("full-audit price terms", () => {
     expect(body.analysis).not.toHaveProperty("fullAuditPrice");
     expect(body.analysis).not.toHaveProperty("fullAuditCredits");
   });
+
+  it("schedules the full audit with its timing once the reader chooses it", async () => {
+    const user = userEvent.setup(),
+      dialog = showDialog(workspace(), true, "audit_full");
+    expect(
+      within(dialog).getByRole("heading", { name: "Schedule full audit" }),
+    ).toBeVisible();
+    expect(
+      within(dialog).getByTestId("seo-analysis-summary"),
+    ).toHaveTextContent(/^All pages/);
+    expect(within(dialog).getByRole("radio", { name: "Weekly" })).toBeChecked();
+    // The check is the reader's choice, and the end of the schedule sits under "Change options".
+    expect(
+      within(dialog).queryByRole("combobox", {
+        name: messages.App.Seo.monitor.check,
+      }),
+    ).toBeNull();
+    expect(
+      within(dialog).queryByRole("combobox", { name: "Check type" }),
+    ).toBeNull();
+    await user.click(
+      within(dialog).getByRole("button", {
+        name: messages.App.Seo.monitor.schedule.audit_full,
+      }),
+    );
+    await waitFor(() => expect(mutate).toHaveBeenCalled());
+    expect(mutate.mock.calls[0][0].command.body.analysis).toMatchObject({
+      kind: "audit_full",
+      keywords: [],
+      devices: ["mobile", "desktop"],
+    });
+  });
 });
 
 describe("SEO monitor credits", () => {
   it("says the ceiling is per run, and prices only the requests one run makes", async () => {
-    const user = userEvent.setup(),
-      dialog = showDialog(workspace(), true);
-    // A schedule repeats the full audit unless the reader picks another check.
+    const dialog = showDialog(workspace(), true, "rankings");
     expect(
-      within(within(dialog).getByTestId("seo-analysis-summary")).getByText(
-        "Full audit",
-      ),
+      within(dialog).getByRole("heading", {
+        name: "Schedule keyword positions check",
+      }),
     ).toBeVisible();
-    await user.click(
-      within(dialog).getByRole("button", { name: "Change options" }),
-    );
-    await user.click(
-      within(dialog).getByRole("combobox", { name: "Check type" }),
-    );
-    await user.click(screen.getByRole("option", { name: "Keyword positions" }));
-    // The price once, per run, by the button: no label and no fine print.
-    expect(within(dialog).getByText("Up to 15 credits per run")).toBeVisible();
+    expect(
+      within(dialog).getByRole("button", {
+        name: "Schedule keyword positions check",
+      }),
+    ).toBeEnabled();
+    // The runs and the price of one, once: no label and no fine print.
+    expect(
+      within(dialog).getByTestId("seo-schedule-commitment"),
+    ).toHaveTextContent("4 scheduled runs · Up to 15 credits per run");
     expect(within(dialog).queryByText(/costs nothing/)).toBeNull();
     // A focused check keeps its own ceiling and shows no full-audit terms.
     expect(within(dialog).queryByText(/Vercel AI Gateway/)).toBeNull();
@@ -535,30 +621,35 @@ describe("SEO monitor credits", () => {
 describe("SEO check closed fields", () => {
   it("shows the fields when the browser refuses a value in a closed field", () => {
     const dialog = showDialog(workspace());
-    const options = within(dialog).getByRole("button", {
-      name: "Change options",
-    });
+    const options = optionsOf(dialog);
     expect(options).toHaveAttribute("aria-expanded", "false");
     // A closed field cannot take focus, so the browser could not show its message.
-    fireEvent.invalid(within(dialog).getByLabelText("Search language"));
+    fireEvent.invalid(
+      within(dialog).getByLabelText("Public sitemap URL (optional)"),
+    );
     expect(options).toHaveAttribute("aria-expanded", "true");
   });
 
-  it("says why the check cannot start with more than ten pages, with the fields closed", () => {
+  it("says why the check cannot start with more than ten pages, and offers no sitemap there", async () => {
     const data = workspace();
-    data.scope = {
-      ...data.scope,
-      pageIds: Array.from({ length: 11 }, (_, index) => `page-${index}`),
-    };
-    const dialog = showDialog(data);
+    data.pages = Array.from({ length: 11 }, (_, index) => ({
+      ...data.pages[0],
+      id: `page-${index}`,
+      url: `https://example.com/page-${index}`,
+    }));
+    data.scope = { ...data.scope, pageIds: data.pages.map((page) => page.id) };
+    const user = userEvent.setup(),
+      dialog = showDialog(data);
+    // The audit adds no page from a sitemap once the selection fills the limit.
+    await openCheckOptions(user);
     expect(
-      within(dialog).getByRole("button", { name: "Change options" }),
-    ).toHaveAttribute("aria-expanded", "false");
+      within(dialog).queryByLabelText("Public sitemap URL (optional)"),
+    ).toBeNull();
     expect(within(dialog).getByRole("alert")).toHaveTextContent(
       "Choose a single page or a group with up to 10 pages for this check.",
     );
     expect(
-      within(dialog).getByRole("button", { name: "Start check" }),
+      within(dialog).getByRole("button", { name: "Start full audit" }),
     ).toBeDisabled();
   });
 });
@@ -566,21 +657,20 @@ describe("SEO check closed fields", () => {
 describe("SEO check market selection", () => {
   it("submits only saved keywords for the selected market instead of mixing DE/de with US/en", async () => {
     const user = userEvent.setup(),
-      dialog = showDialog(workspace());
+      dialog = showDialog(workspace(), false, "rankings");
     await openCheckOptions(user);
-    await user.click(
-      within(dialog).getByRole("combobox", { name: "Check type" }),
-    );
-    await user.click(screen.getByRole("option", { name: "Keyword positions" }));
     expect(within(dialog).getByLabelText("Search language")).toHaveValue("de");
     expect(within(dialog).getByLabelText("Keywords, one per line")).toHaveValue(
       "Akku Zustand",
     );
     await user.click(
-      within(dialog).getByRole("button", { name: "Start check" }),
+      within(dialog).getByRole("button", {
+        name: "Start keyword positions check",
+      }),
     );
     await waitFor(() => expect(mutate).toHaveBeenCalled());
     expect(mutate.mock.calls[0][0].command.body).toMatchObject({
+      kind: "rankings",
       countryCode: "DE",
       languageCode: "de",
       keywords: ["Akku Zustand"],
@@ -589,12 +679,8 @@ describe("SEO check market selection", () => {
 
   it("restores edited and empty keyword drafts for each country and language", async () => {
     const user = userEvent.setup(),
-      dialog = showDialog(workspace());
+      dialog = showDialog(workspace(), false, "rankings");
     await openCheckOptions(user);
-    await user.click(
-      within(dialog).getByRole("combobox", { name: "Check type" }),
-    );
-    await user.click(screen.getByRole("option", { name: "Keyword positions" }));
     const keywords = within(dialog).getByLabelText("Keywords, one per line");
     await user.clear(keywords);
     await user.type(keywords, "Mein Entwurf");
@@ -623,25 +709,337 @@ describe("SEO check market selection", () => {
     expect(keywords).toHaveValue("");
   });
 
-  it("keeps HTML-only checks independent of keyword drafts and paid calls", async () => {
+  it("opens on the Light audit where the pages use different hosts, and says why no full audit runs", () => {
     const data = workspace();
-    data.availableActions.canUsePaidSearchData = false;
+    const otherPage = {
+      ...data.pages[0],
+      id: "other-host-page",
+      url: "https://blog.example.com/",
+    };
+    data.pages.push(otherPage);
+    data.scope.pageIds.push(otherPage.id);
+    const dialog = within(showDialog(data));
+    expect(dialog.getByRole("heading", { name: "Light audit" })).toBeVisible();
+    expect(
+      dialog.getByText(messages.App.Seo.analysis.fullNeedsOneHost),
+    ).toBeVisible();
+    // The Light audit has no field: one line says what it reads, and the reader starts it.
+    expect(dialog.getByText(messages.App.Seo.analysis.lightOnly)).toBeVisible();
+    expect(dialog.queryByRole("button", { name: "Change options" })).toBeNull();
+    expect(dialog.getByText("From 150 credits")).toBeVisible();
+  });
+
+  it.each([false, true])(
+    "starts the page check with the market and devices Core requires and the reader never sets (monitor %s)",
+    async (monitor) => {
+      const user = userEvent.setup();
+      const dialog = within(showDialog(workspace(), monitor, "page_check"));
+      expect(
+        dialog.getByRole("heading", {
+          name: monitor ? "Schedule page check" : "Page check",
+        }),
+      ).toBeVisible();
+      // A one-off page check has no field; a schedule keeps the end of its runs under the fold.
+      expect(
+        Boolean(dialog.queryByRole("button", { name: "Change options" })),
+      ).toBe(monitor);
+      expect(dialog.queryByLabelText("Search country")).toBeNull();
+      expect(dialog.queryByLabelText("Search language")).toBeNull();
+      expect(dialog.queryByRole("group", { name: "Devices" })).toBeNull();
+      expect(
+        dialog.getByText(
+          monitor
+            ? "4 scheduled runs · Free, 0 credits per run"
+            : "Free, 0 credits",
+        ),
+      ).toBeVisible();
+      await user.click(
+        dialog.getByRole("button", {
+          name: monitor ? "Schedule page check" : "Start page check",
+        }),
+      );
+      await waitFor(() => expect(mutate).toHaveBeenCalledOnce());
+      const body = mutate.mock.calls[0][0].command.body;
+      expect(monitor ? body.analysis : body).toMatchObject({
+        kind: "page_check",
+        devices: ["mobile", "desktop"],
+        languageCode: expect.stringMatching(/^[a-z]{2}$/),
+        maxProviderCalls: 0,
+      });
+    },
+  );
+
+  it.each([false, true])(
+    "keeps HTML-only checks independent of keyword drafts and paid calls (monitor %s)",
+    async (monitor) => {
+      const data = workspace();
+      data.availableActions.canUsePaidSearchData = false;
+      const user = userEvent.setup(),
+        dialog = showDialog(data, monitor);
+      expect(
+        within(dialog).getByRole("heading", {
+          name: monitor ? "Schedule page check" : "Page check",
+        }),
+      ).toBeVisible();
+      expect(
+        within(dialog).getByTestId("seo-analysis-summary"),
+      ).toHaveTextContent(/^All pages/);
+      expect(
+        within(dialog).getByText(
+          monitor
+            ? "4 scheduled runs · Free, 0 credits per run"
+            : "Free, 0 credits",
+        ),
+      ).toBeVisible();
+      expect(
+        within(dialog).getByText(messages.App.Seo.analysis.htmlOnly),
+      ).toBeVisible();
+      expect(
+        Boolean(
+          within(dialog).queryByRole("button", { name: "Change options" }),
+        ),
+      ).toBe(monitor);
+      expect(within(dialog).queryByLabelText("Search country")).toBeNull();
+      expect(within(dialog).queryByLabelText("Search language")).toBeNull();
+      expect(
+        within(dialog).queryByRole("group", { name: "Devices" }),
+      ).toBeNull();
+      expect(
+        within(dialog).queryByLabelText("Keywords, one per line"),
+      ).toBeNull();
+      await user.click(
+        within(dialog).getByRole("button", {
+          name: monitor ? "Schedule page check" : "Start page check",
+        }),
+      );
+      await waitFor(() => expect(mutate).toHaveBeenCalledOnce());
+      const body = mutate.mock.calls[0][0].command.body;
+      expect(monitor ? body.analysis : body).toMatchObject({
+        kind: "page_check",
+        keywords: [],
+        countryCode: "DE",
+        languageCode: "de",
+        maxProviderCalls: 0,
+      });
+    },
+  );
+});
+
+describe("SEO custom check", () => {
+  const moduleBox = (dialog: HTMLElement, name: string) =>
+    within(dialog).getByRole("checkbox", { name });
+
+  it("opens on the page inspection alone, free, with its choice in the open and no market or device to set", async () => {
     const user = userEvent.setup(),
-      dialog = showDialog(data);
+      dialog = showDialog(workspace(), false, "audit_lite");
+    expect(
+      within(dialog).getByRole("heading", { name: "Custom check" }),
+    ).toBeVisible();
+    // The checks are the custom check: they show outright, not under a fold.
+    expect(
+      within(dialog).queryByRole("button", { name: "Change options" }),
+    ).toBeNull();
+    expect(moduleBox(dialog, "Page inspection")).toBeChecked();
+    expect(moduleBox(dialog, "Keyword positions")).not.toBeChecked();
+    expect(moduleBox(dialog, "Backlink overview")).not.toBeChecked();
     expect(
       within(dialog).queryByLabelText("Keywords, one per line"),
     ).toBeNull();
-    expect(within(dialog).queryByLabelText("Maximum data requests")).toBeNull();
+    expect(
+      within(dialog).queryByLabelText("Competitor URLs, one per line"),
+    ).toBeNull();
+    expect(within(dialog).queryByLabelText("Search country")).toBeNull();
+    expect(within(dialog).queryByLabelText("Search language")).toBeNull();
+    expect(within(dialog).queryByRole("group", { name: "Devices" })).toBeNull();
+    expect(within(dialog).getByText("Free, 0 credits")).toBeVisible();
     await user.click(
-      within(dialog).getByRole("button", { name: "Start check" }),
+      within(dialog).getByRole("button", { name: "Start custom check" }),
     );
-    await waitFor(() => expect(mutate).toHaveBeenCalled());
+    await waitFor(() => expect(mutate).toHaveBeenCalledOnce());
     expect(mutate.mock.calls[0][0].command.body).toMatchObject({
-      kind: "page_check",
+      kind: "audit_lite",
+      analyses: ["page.inspect"],
       keywords: [],
+      competitorUrls: [],
       countryCode: "DE",
       languageCode: "de",
+      devices: ["mobile", "desktop"],
       maxProviderCalls: 0,
     });
+  });
+
+  it("reads the saved keywords and the confirmed competitors of the checks the reader adds, and prices their requests", async () => {
+    const data = workspace();
+    data.competitors.push({
+      id: "competitor-1",
+      url: "https://rival.example/",
+      confirmed: true,
+      version: 1,
+    } as (typeof data.competitors)[number]);
+    const user = userEvent.setup(),
+      dialog = showDialog(data, false, "audit_lite");
+    await user.click(moduleBox(dialog, "Keyword positions"));
+    expect(within(dialog).getByLabelText("Keywords, one per line")).toHaveValue(
+      "Akku Zustand",
+    );
+    // One keyword on two devices: two requests.
+    expect(within(dialog).getByText("Up to 15 credits")).toBeVisible();
+    await user.click(moduleBox(dialog, "Backlink overview"));
+    expect(
+      within(dialog).getByLabelText("Competitor URLs, one per line"),
+    ).toHaveValue("https://rival.example/");
+    // Two keyword requests, one for the page and one for the competitor.
+    expect(within(dialog).getByText("Up to 30 credits")).toBeVisible();
+    await user.click(
+      within(dialog).getByRole("button", { name: "Start custom check" }),
+    );
+    await waitFor(() => expect(mutate).toHaveBeenCalledOnce());
+    expect(mutate.mock.calls[0][0].command.body).toMatchObject({
+      kind: "audit_lite",
+      analyses: ["page.inspect", "keyword.refresh", "links.refresh"],
+      keywords: ["Akku Zustand"],
+      competitorUrls: ["https://rival.example/"],
+      maxProviderCalls: 4,
+    });
+  });
+
+  it("sends nothing while a chosen keyword check has no keyword, and says what to check", async () => {
+    const data = workspace();
+    data.keywords = [];
+    const user = userEvent.setup(),
+      dialog = showDialog(data, false, "audit_lite");
+    await user.click(moduleBox(dialog, "Keyword positions"));
+    await user.click(
+      within(dialog).getByRole("button", { name: "Start custom check" }),
+    );
+    await waitFor(() => expect(toastError).toHaveBeenCalled());
+    expect(toastError).toHaveBeenCalledWith(messages.App.Seo.analysis.invalid);
+    expect(mutate).not.toHaveBeenCalled();
+  });
+});
+
+describe("SEO Light audit", () => {
+  const lightBody = {
+    kind: "audit_lite",
+    analyses: ["page.inspect", "links.refresh"],
+    keywords: [],
+    competitorUrls: [],
+    lightAudit: true,
+  };
+
+  it("is the run on paid pages of several hosts: page inspection and backlinks of the selected pages, at its floor price", async () => {
+    const data = workspace();
+    const otherPage = {
+      ...data.pages[0],
+      id: "other-host-page",
+      url: "https://blog.example.com/",
+    };
+    data.pages.push(otherPage);
+    data.scope.pageIds.push(otherPage.id);
+    // A confirmed competitor is not a page of the Light audit.
+    data.competitors.push({
+      id: "competitor-1",
+      url: "https://rival.example/",
+      confirmed: true,
+      version: 1,
+    } as (typeof data.competitors)[number]);
+    const user = userEvent.setup();
+    const dialog = within(showDialog(data));
+    expect(dialog.getByRole("heading", { name: "Light audit" })).toBeVisible();
+    expect(dialog.getByText(messages.App.Seo.analysis.lightOnly)).toBeVisible();
+    expect(dialog.getByText("From 150 credits")).toBeVisible();
+    expect(dialog.queryByText(/Free/)).toBeNull();
+    expect(dialog.queryByRole("button", { name: "Change options" })).toBeNull();
+    expect(dialog.queryByLabelText("Competitor URLs, one per line")).toBeNull();
+    await user.click(dialog.getByRole("button", { name: "Start light audit" }));
+    await waitFor(() => expect(mutate).toHaveBeenCalledOnce());
+    expect(mutate.mock.calls[0][0].command.body).toMatchObject({
+      ...lightBody,
+      maxProviderCalls: 2,
+    });
+  });
+
+  it("is the schedule's default, and says its runs and its price per run once", async () => {
+    const user = userEvent.setup();
+    const dialog = within(showDialog(workspace(), true));
+    expect(
+      dialog.getByRole("heading", { name: "Schedule light audit" }),
+    ).toBeVisible();
+    expect(dialog.getByTestId("seo-schedule-commitment")).toHaveTextContent(
+      "4 scheduled runs · From 150 credits per run",
+    );
+    expect(dialog.getAllByText(/From 150 credits/)).toHaveLength(1);
+    await user.click(
+      dialog.getByRole("button", { name: "Schedule light audit" }),
+    );
+    await waitFor(() => expect(mutate).toHaveBeenCalledOnce());
+    expect(mutate.mock.calls[0][0].command.body.analysis).toMatchObject(
+      lightBody,
+    );
+  });
+
+  it("gives way to the full audit as an explicit schedule choice with its price", async () => {
+    const user = userEvent.setup();
+    const dialog = within(showDialog(workspace(), true));
+    await openCheckOptions(user);
+    await user.click(
+      dialog.getByRole("combobox", { name: messages.App.Seo.monitor.check }),
+    );
+    expect(
+      screen.getAllByRole("option").map((option) => option.textContent),
+    ).toEqual(
+      expect.arrayContaining(["Full audit", "Light audit", "Custom check"]),
+    );
+    expect(screen.getAllByRole("option")).toHaveLength(3);
+    await user.click(screen.getByRole("option", { name: "Full audit" }));
+    expect(
+      dialog.getByRole("heading", { name: "Schedule full audit" }),
+    ).toBeVisible();
+    expect(dialog.getByTestId("seo-schedule-commitment")).toHaveTextContent(
+      "4 scheduled runs · Approximately 750 credits per run",
+    );
+    await user.click(
+      dialog.getByRole("button", { name: "Schedule full audit" }),
+    );
+    await waitFor(() => expect(mutate).toHaveBeenCalledOnce());
+    const body = mutate.mock.calls[0][0].command.body.analysis;
+    expect(body.kind).toBe("audit_full");
+    expect(body).not.toHaveProperty("lightAudit");
+  });
+
+  it("is refused, never swapped for the free page check, when paid search data is gone", () => {
+    const data = workspace();
+    data.availableActions.canUsePaidSearchData = false;
+    const dialog = within(showDialog(data, false, "audit_light"));
+    expect(dialog.getByRole("heading", { name: "Light audit" })).toBeVisible();
+    expect(dialog.getByRole("alert")).toHaveTextContent(
+      messages.App.Seo.analysis.paidUnavailable,
+    );
+    expect(
+      dialog.getByRole("button", { name: "Start light audit" }),
+    ).toBeDisabled();
+    expect(dialog.queryByText("Free, 0 credits")).toBeNull();
+    expect(dialog.queryByText(messages.App.Seo.analysis.htmlOnly)).toBeNull();
+    expect(mutate).not.toHaveBeenCalled();
+  });
+
+  it("leaves the custom check a custom check when the reader picks the same checks", async () => {
+    const user = userEvent.setup();
+    const dialog = showDialog(workspace(), false, "audit_lite");
+    await user.click(
+      within(dialog).getByRole("checkbox", { name: "Backlink overview" }),
+    );
+    expect(within(dialog).queryByText(/From 150 credits/)).toBeNull();
+    await user.click(
+      within(dialog).getByRole("button", { name: "Start custom check" }),
+    );
+    await waitFor(() => expect(mutate).toHaveBeenCalledOnce());
+    expect(mutate.mock.calls[0][0].command.body).toMatchObject({
+      kind: "audit_lite",
+      analyses: ["page.inspect", "links.refresh"],
+    });
+    expect(mutate.mock.calls[0][0].command.body).not.toHaveProperty(
+      "lightAudit",
+    );
   });
 });

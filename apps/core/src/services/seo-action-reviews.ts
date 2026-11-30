@@ -1,19 +1,27 @@
+import type { z } from "zod";
 import { conflict, forbidden } from "@/helpers/error";
 import {
   isPrivateReview,
   recommendationEpisodeKey,
 } from "@/helpers/seo-review-episode";
 import { serializableTransaction } from "@/lib/db/transaction";
-import type { SeoActor } from "@/schemas/project-seo.schema";
+import type {
+  SeoActor,
+  setSeoActionDismissedSchema,
+} from "@/schemas/project-seo.schema";
 import { acknowledgeSeoReviewSchema } from "@/schemas/seo-review-request.schema";
 import { getProjectSeoWorkspace } from "./project-seo.service";
+import { resolveSeoActionSource } from "./project-seo-operations.service";
 import {
   requireLockedSeoOwner,
   requireSeoPages,
   seoOwnerData,
   seoOwnerUnique,
+  seoOwnerWhere,
 } from "./project-seo-store";
 import {
+  dismissalKey,
+  dismissalKind,
   pageSource,
   reviewKind,
   reviewSourceKey,
@@ -67,4 +75,39 @@ export async function acknowledgeSeoReview(actor: SeoActor, raw: unknown) {
       },
     });
   }, "The recommendation review changed. Please retry.");
+}
+
+export async function setSeoActionDismissed(
+  actor: SeoActor,
+  input: z.infer<typeof setSeoActionDismissedSchema>,
+) {
+  return serializableTransaction(async (tx) => {
+    await requireLockedSeoOwner(tx, actor);
+    const { observation } = await resolveSeoActionSource(tx, actor, input);
+    const sourceKey = dismissalKey(observation.id, input.actionId);
+    const ownerId =
+      observation.visibility === "PRIVATE" ? observation.ownerId : null;
+    const where = {
+      ...seoOwnerWhere(actor),
+      kind: dismissalKind,
+      ownerId,
+      sourceKey,
+    };
+    if (!input.dismissed) {
+      await tx.projectSeoObservation.deleteMany({ where });
+      return;
+    }
+    await tx.projectSeoObservation.createMany({
+      skipDuplicates: true,
+      data: {
+        ...where,
+        source: dismissalKind,
+        visibility: ownerId ? "PRIVATE" : "SHARED",
+        pageIds: [],
+        artifactHash: sourceKey,
+        payload: {},
+        observedAt: new Date(),
+      },
+    });
+  }, "The SEO action changed. Please retry.");
 }

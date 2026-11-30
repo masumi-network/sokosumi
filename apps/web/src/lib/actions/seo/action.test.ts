@@ -17,6 +17,7 @@ const setArchivedMock = vi.hoisted(() => vi.fn());
 const createAuditMock = vi.hoisted(() => vi.fn());
 const createMonitorMock = vi.hoisted(() => vi.fn());
 const continueCrawlMock = vi.hoisted(() => vi.fn());
+const setActionDismissedMock = vi.hoisted(() => vi.fn());
 const authenticatedSessionId = vi.hoisted(() =>
   vi.fn<() => string | undefined>(),
 );
@@ -52,6 +53,7 @@ vi.mock("@/lib/services/seo.service", () => ({
     requestAnalysis: requestAnalysisMock,
     createMonitor: createMonitorMock,
     continueCrawl: continueCrawlMock,
+    setActionDismissed: setActionDismissedMock,
     setAuditArchived: setArchivedMock,
     createAudit: createAuditMock,
   },
@@ -74,6 +76,44 @@ const CURRENT_SESSION_ID = "current-session";
 beforeEach(() => {
   vi.clearAllMocks();
   authenticatedSessionId.mockReturnValue(CURRENT_SESSION_ID);
+});
+
+it("sends a dismissal and a restore for one action of one check to Core, with its refusal status", async () => {
+  const observationId = "01960001-0001-7001-8001-000000000003";
+  setActionDismissedMock.mockResolvedValueOnce(undefined);
+  const dismissed = await mutate({
+    kind: "set_action_dismissed",
+    observationId,
+    actionId: "action-1",
+    dismissed: true,
+  });
+  expect(dismissed).toEqual({ ok: true, value: null });
+  expect(setActionDismissedMock).toHaveBeenLastCalledWith(OWNER, {
+    observationId,
+    actionId: "action-1",
+    dismissed: true,
+  });
+  await mutate({
+    kind: "set_action_dismissed",
+    observationId,
+    actionId: "action-1",
+    dismissed: false,
+  });
+  expect(setActionDismissedMock).toHaveBeenLastCalledWith(OWNER, {
+    observationId,
+    actionId: "action-1",
+    dismissed: false,
+  });
+  setActionDismissedMock.mockRejectedValueOnce(
+    new CoreApiRequestError("The action is gone", { status: 409 }),
+  );
+  const refused = await mutate({
+    kind: "set_action_dismissed",
+    observationId,
+    actionId: "action-1",
+    dismissed: true,
+  });
+  expect(refused).toMatchObject({ ok: false, error: { status: 409 } });
 });
 
 it("preserves the Core refusal so the confirmation can explain how to resolve it", async () => {

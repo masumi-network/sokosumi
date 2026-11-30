@@ -41,6 +41,10 @@ const PARITY_CASES: Record<string, string> = {
   jsonNull: "Audit\nseo_audit: null",
   jsonString: 'Audit\nseo_audit: "markupPercent"',
   focusedLine: seoTaskDescription("Check of page", "seo_job", PACKET),
+  lightLine: seoTaskDescription("Light audit of page", "seo_job", {
+    ...PACKET,
+    lightAudit: true,
+  }),
   onlyTheLine: 'seo_audit: {"a":1}',
   twoLines: 'A\nseo_audit: {"a":1}\nB\nseo_audit: [1]\nC',
   markerMidLine: 'see seo_audit: {"a":1}',
@@ -122,6 +126,13 @@ describe.skipIf(!enabled)("Task and history description search", () => {
       arrayLine: [workspaceId, 'Audit\n\nseo_audit: [{"markupPercent":1}]'],
       // A focused check's `seo_job` line is shown to people, so it stays searchable.
       focused: [workspaceId, seoTaskDescription("Check", "seo_job", PACKET)],
+      light: [
+        workspaceId,
+        seoTaskDescription("Light audit", "seo_job", {
+          ...PACKET,
+          lightAudit: true,
+        }),
+      ],
       // Prose that only starts like the marker, with no JSON: visible text.
       prose: [workspaceId, "seo_audit: {fix markupPercent labels}"],
       // Another workspace's visible hit is out of the reader's scope.

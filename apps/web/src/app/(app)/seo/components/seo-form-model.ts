@@ -56,6 +56,14 @@ export const SEO_ANALYSIS_KINDS = [
   "audit_full",
 ] as const satisfies RequestProjectSeoAnalysisRequest["kind"][];
 export type SeoAnalysisKind = (typeof SEO_ANALYSIS_KINDS)[number];
+/** The Light audit: Core's audit_lite with the page inspection and the backlinks of the selected pages, and no keyword. */
+export const SEO_LIGHT_AUDIT_KIND = "audit_light";
+export const SEO_LIGHT_AUDIT_MODULES = [
+  "page.inspect",
+  "links.refresh",
+] as const;
+/** The checks a reader can start. The Light audit is the paid preset of the custom check (audit_lite). */
+export type SeoCheckKind = SeoAnalysisKind | typeof SEO_LIGHT_AUDIT_KIND;
 /** Core accepts one optional target keyword for a full audit. */
 export const SEO_FULL_AUDIT_KEYWORDS = 1;
 export const SEO_ANALYSIS_MODULES = [
@@ -63,10 +71,43 @@ export const SEO_ANALYSIS_MODULES = [
   "keyword.refresh",
   "links.refresh",
 ] as const;
-export function allowedSeoAnalysisKinds(paidSearchData: boolean) {
-  return SEO_ANALYSIS_KINDS.filter(
-    (kind) => paidSearchData || kind === "page_check" || kind === "audit_lite",
+export function allowedSeoAnalysisKinds(
+  paidSearchData: boolean,
+  workspace: Pick<ProjectSeoWorkspace, "pages" | "scope">,
+) {
+  const pageIds = new Set(workspace.scope.pageIds);
+  const hosts = new Set(
+    workspace.pages
+      .filter((page) => pageIds.has(page.id))
+      .map((page) => new URL(page.url).host),
   );
+  return SEO_ANALYSIS_KINDS.filter((kind) =>
+    kind === "audit_full"
+      ? paidSearchData && hosts.size === 1
+      : paidSearchData || kind === "page_check" || kind === "audit_lite",
+  );
+}
+/** The checks these pages allow: with paid search data the Light audit and the custom check both run. */
+export function allowedSeoChecks(
+  paidSearchData: boolean,
+  workspace: Pick<ProjectSeoWorkspace, "pages" | "scope">,
+): SeoCheckKind[] {
+  return allowedSeoAnalysisKinds(paidSearchData, workspace).flatMap(
+    // Without paid search data the custom check has no keyword or backlink to choose: it would be the page check
+    // under another name, so neither it nor the Light audit is offered.
+    (kind): SeoCheckKind[] =>
+      kind === "audit_lite"
+        ? paidSearchData
+          ? [SEO_LIGHT_AUDIT_KIND, "audit_lite"]
+          : []
+        : [kind],
+  );
+}
+/** The check a run starts on its own: the full audit where these pages allow one, else the Light audit, else the free page check. */
+export function seoPrimaryCheck(checks: readonly SeoCheckKind[]): SeoCheckKind {
+  if (checks.includes("audit_full")) return "audit_full";
+  if (checks.includes(SEO_LIGHT_AUDIT_KIND)) return SEO_LIGHT_AUDIT_KIND;
+  return "page_check";
 }
 export const SEO_MAX_MONITOR_RUNS = 31;
 export const SEO_DEFAULT_MONITOR_RUNS = 4;
@@ -264,21 +305,25 @@ export function analysisSeoBody(
   workspace: ProjectSeoWorkspace,
 ): Omit<RequestProjectSeoAnalysisRequest, "idempotencyKey"> {
   const kindText = formText(form, "kind");
+  const light = kindText === SEO_LIGHT_AUDIT_KIND;
   const paidSearchData =
     workspace.availableActions.canUsePaidSearchData === true;
-  const kind = allowedSeoAnalysisKinds(paidSearchData).find(
-    (item) => item === kindText,
+  // A named check that these pages or this service cannot run is refused, never swapped for another.
+  const kind = allowedSeoAnalysisKinds(paidSearchData, workspace).find(
+    (item) => item === (light ? "audit_lite" : kindText),
   );
   const countryCode = SEO_COUNTRIES.find(
     (item) => item === formText(form, "countryCode"),
   );
-  const analyses = form
-    .getAll("analyses")
-    .filter((value): value is (typeof SEO_ANALYSIS_MODULES)[number] =>
-      SEO_ANALYSIS_MODULES.some((module) => module === value),
-    );
+  const analyses = light
+    ? [...SEO_LIGHT_AUDIT_MODULES]
+    : form
+        .getAll("analyses")
+        .filter((value): value is (typeof SEO_ANALYSIS_MODULES)[number] =>
+          SEO_ANALYSIS_MODULES.some((module) => module === value),
+        );
   const { wantsKeywords, wantsCompetitors, usesPaidData } =
-    seoAnalysisRequirements(kindText, analyses);
+    seoAnalysisRequirements(light ? "audit_lite" : kindText, analyses);
   const keywords = wantsKeywords ? formLines(formText(form, "keywords")) : [];
   const devices = form
     .getAll("devices")
@@ -302,9 +347,11 @@ export function analysisSeoBody(
       (keywords.length > SEO_FULL_AUDIT_KEYWORDS || devices.length !== 2))
   )
     throw new Error("Invalid SEO analysis selection");
-  const competitorUrls = wantsCompetitors
-    ? formLines(formText(form, "competitorUrls"))
-    : [];
+  // The Light audit reads the selected pages alone: no competitor page.
+  const competitorUrls =
+    wantsCompetitors && !light
+      ? formLines(formText(form, "competitorUrls"))
+      : [];
   // The reader sets no request limit: a focused check asks for exactly the requests it makes.
   const maxProviderCalls = seoProviderCallsNeeded(
     { wantsKeywords, wantsCompetitors },
