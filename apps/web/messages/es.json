@@ -24,6 +24,7 @@
     "EmailCodeForm": {
       "sent": "Enviamos un código de 6 dígitos a {email}.",
       "sentNoAddress": "Te enviamos un código de 6 dígitos por correo.",
+      "sentToThisAddress": "Enviamos un código de 6 dígitos a esta dirección.",
       "codeLabel": "Código del correo",
       "incomplete": "Introduce el código de 6 dígitos del correo.",
       "invalid": "Ese código no es correcto. Revisa el correo e inténtalo de nuevo.",
@@ -14993,7 +14994,7 @@
         "statisticsMissing": "Las estadísticas no están configuradas",
         "analyticsNotice": {
           "title": "Google Analytics no está conectado",
-          "impact": "Analytics te muestra cuántas visitas reciben las páginas de esta auditoría."
+          "impact": "Prioriza los hallazgos de la auditoría completa según las visitas y las conversiones."
         },
         "demand": {
           "title": "Palabras clave comprobadas con más búsquedas",

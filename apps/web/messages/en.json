@@ -24,6 +24,7 @@
     "EmailCodeForm": {
       "sent": "We sent a 6-digit code to {email}.",
       "sentNoAddress": "We emailed you a 6-digit code.",
+      "sentToThisAddress": "We sent a 6-digit code to this address.",
       "codeLabel": "Code from the email",
       "incomplete": "Enter the 6-digit code from the email.",
       "invalid": "That code is not right. Check the email and try again.",
@@ -14993,7 +14994,7 @@
         "statisticsMissing": "Statistics are not set up",
         "analyticsNotice": {
           "title": "Google Analytics is not connected",
-          "impact": "Analytics shows how many visits the pages in this audit receive."
+          "impact": "Prioritize full audit findings with traffic and conversion data."
         },
         "demand": {
           "title": "Checked keywords with the most searches",

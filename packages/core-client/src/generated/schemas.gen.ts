@@ -24741,6 +24741,57 @@ export const StudioProductIdentitySchema = {
     ]
 } as const;
 
+export const DrawStudioAgentSvgRequestSchema = {
+    type: 'object',
+    properties: {
+        prompt: {
+            type: 'string',
+            minLength: 1,
+            maxLength: 4000
+        },
+        idempotencyKey: {
+            type: 'string',
+            minLength: 8,
+            maxLength: 200
+        },
+        svg: {
+            type: 'string',
+            maxLength: 131072
+        },
+        aspectRatio: {
+            type: 'string',
+            enum: [
+                '1:1',
+                '4:3',
+                '3:4',
+                '16:9',
+                '9:16',
+                '3:2',
+                '2:3',
+                '4:5',
+                '5:4'
+            ],
+            default: '1:1'
+        },
+        placementId: {
+            type: [
+                'string',
+                'null'
+            ],
+            minLength: 1,
+            maxLength: 100
+        },
+        experimentArm: {
+            $ref: '#/components/schemas/StudioRouterArm'
+        }
+    },
+    required: [
+        'prompt',
+        'idempotencyKey',
+        'svg'
+    ]
+} as const;
+
 export const StudioAgentBrandContextSchema = {
     type: 'object',
     properties: {
@@ -24841,9 +24892,9 @@ export const StudioAgentBrandContextSchema = {
             type: 'array',
             items: {
                 type: 'string',
-                maxLength: 180
+                pattern: '^#(?:[0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})$'
             },
-            maxItems: 3
+            maxItems: 8
         },
         fonts: {
             type: 'array',
@@ -31810,6 +31861,15 @@ export const BrandBrainSchema = {
                         },
                         promiseByOwner: {
                             type: 'boolean'
+                        },
+                        supersededQuestionIds: {
+                            type: 'array',
+                            items: {
+                                type: 'string',
+                                minLength: 1,
+                                maxLength: 40
+                            },
+                            maxItems: 12
                         }
                     },
                     required: [
@@ -34101,6 +34161,15 @@ export const BrandBrainRequestSchema = {
                 },
                 promiseByOwner: {
                     type: 'boolean'
+                },
+                supersededQuestionIds: {
+                    type: 'array',
+                    items: {
+                        type: 'string',
+                        minLength: 1,
+                        maxLength: 40
+                    },
+                    maxItems: 12
                 }
             },
             required: [
@@ -48356,7 +48425,7 @@ export const StudioBrandLookSchema = {
             type: 'array',
             items: {
                 type: 'string',
-                pattern: '^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/i'
+                pattern: '^#(?:[0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})$'
             },
             maxItems: 8
         },
@@ -65572,6 +65641,15 @@ export const CmoOverviewSchema = {
                         },
                         promiseByOwner: {
                             type: 'boolean'
+                        },
+                        supersededQuestionIds: {
+                            type: 'array',
+                            items: {
+                                type: 'string',
+                                minLength: 1,
+                                maxLength: 40
+                            },
+                            maxItems: 12
                         }
                     },
                     required: [
@@ -77882,7 +77960,7 @@ export const MasumiPaymentSchema = {
                     amount: {
                         type: 'string',
                         minLength: 1,
-                        maxLength: 25,
+                        maxLength: 19,
                         pattern: '^\\d+$',
                         example: '470000000000'
                     },

@@ -165,6 +165,7 @@ export {
   SOKO_BOT_ROUTES,
   SOKO_BOT_SANDBOX_CAPABILITIES,
   SOKO_BOT_TAINTED_OWN_POST_CAPABILITIES,
+  SOKO_BOT_TAINTED_OWNER_SCHEDULE_ARTIFACT_CAPABILITIES,
   SOKO_BOT_TAINTED_OWNER_UNSENT_POST_CAPABILITIES,
   SOKO_BOT_TURN_COMPLEXITIES,
   SOKO_BOT_WEB_TAINTED_BLOCKED_CAPABILITIES,
@@ -368,6 +369,7 @@ export {
   cmoWritingSkills,
 } from "./versions/cmo-playbooks-skill.js";
 export {
+  CMO_BRAND_BRAIN_GROUPS_V2_SKILL,
   CMO_PICKED_PIECE_WRITING_GUIDE,
   CMO_PIECE_WRITING_GUIDE,
   CMO_SCENE_PIECE_WRITING_GUIDE,
@@ -392,10 +394,14 @@ export {
   CMO_SHORTS_WRITING_GUIDE,
   CMO_SITE_PAGES_SKILL,
   CMO_V20_STRATEGY_SKILL,
+  CMO_V23_LINKEDIN_SKILL,
+  CMO_V23_SHORTS_WRITING_GUIDE,
   cmoMarksPoints,
   cmoRevisedWritingSkills,
+  cmoShortsWritingGuide,
 } from "./versions/cmo-v20-skills.js";
 export {
+  CMO_ARCHETYPE_STRATEGY_SKILL,
   CMO_V21_STRATEGY_SKILL,
   cmoReadsIndustry,
 } from "./versions/cmo-v21-skills.js";
@@ -448,6 +454,7 @@ export {
   applyVersionCapabilities,
   CMO_SOKO_BOT_VERSION_ID,
   CMO_SOKO_BOT_VERSION_IDS,
+  cmoSelfContainedChatReply,
   cmoWhatsNew,
   composeSystemPrompt,
   composeTurnPreamble,

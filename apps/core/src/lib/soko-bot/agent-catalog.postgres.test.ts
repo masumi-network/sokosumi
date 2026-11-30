@@ -24,7 +24,7 @@ import {
 import { dispatchTasksTools } from "@/services/soko-bot-runtime/dispatch-tasks";
 import type { RuntimeOperations } from "@/services/soko-bot-runtime/operations";
 import type { AuthorizedSokoBotRuntime } from "@/services/soko-bot-runtime.service";
-import { observing, statements } from "@/test/spend-comparison";
+import { observing, type Statement, statements } from "@/test/spend-comparison";
 import { onSplitLayout } from "@/test/split-layout";
 import { loadClassificationContext } from "./classification-context";
 import { describeDecision } from "./decision-proposal";
@@ -105,6 +105,28 @@ afterAll(async () => {
 const enabled = process.env.RUN_DATABASE_INTEGRATION_TESTS === "true";
 const recording = process.env.RECORD_SOKO_BOT_CATALOG_BASE === "true";
 const baseFile = new URL("./agent-catalog.base.json", import.meta.url);
+
+// Prisma consumes unordered pricing rows to bind these IN lists. Their
+// multiplicities still matter; the OFFSET and all other binds stay positional.
+const UNORDERED_PRICING_READS = new Set([
+  'SELECT "public"."AgentFixedPricing"."id" FROM "public"."AgentFixedPricing" WHERE "public"."AgentFixedPricing"."id" IN ($1,$2,$3,$4) OFFSET $5',
+  'SELECT "public"."UnitValue"."id", "public"."UnitValue"."amount", "public"."UnitValue"."unit", "public"."UnitValue"."agentFixedPricingId" FROM "public"."UnitValue" WHERE "public"."UnitValue"."agentFixedPricingId" IN ($1,$2) OFFSET $3',
+]);
+
+function catalogComparison(json: string) {
+  const observations: Record<string, { transactions: Statement[][] }> =
+    JSON.parse(json);
+  for (const observation of Object.values(observations)) {
+    for (const statement of observation.transactions.flat()) {
+      if (UNORDERED_PRICING_READS.has(statement.sql)) {
+        const inValues = statement.values.slice(0, -1).sort();
+        statement.values = [...inValues, statement.values.at(-1)];
+      }
+    }
+  }
+  return observations;
+}
+
 const reader = sokoBotTurnReader(
   "01960001-0001-7001-8001-000000000001",
   "OWNER",
@@ -375,8 +397,8 @@ it
         if (recording && rail === "Mainnet" && !header && !onSplitLayout) {
           writeFileSync(baseFile, `${json}\n`);
         } else if (header !== "preprod") {
-          expect(JSON.parse(json)).toEqual(
-            JSON.parse(readFileSync(baseFile, "utf8")),
+          expect(catalogComparison(json)).toEqual(
+            catalogComparison(readFileSync(baseFile, "utf8")),
           );
         }
       } finally {

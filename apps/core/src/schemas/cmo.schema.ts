@@ -257,6 +257,16 @@ export const cmoProjectParamsSchema = z.object({
     }),
 });
 
+export const cmoSocialConnectionParamsSchema = cmoProjectParamsSchema.extend({
+  connectionId: z
+    .string()
+    .uuid()
+    .openapi({
+      param: { name: "connectionId", in: "path" },
+      example: "bbbbbbbb-bbbb-4bbb-bbbb-bbbbbbbbbbbb",
+    }),
+});
+
 export const cmoBrandFixRequestSchema = z
   .object({
     section: z.enum(CMO_BRAND_SECTION_KEYS),

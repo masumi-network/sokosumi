@@ -1,0 +1,205 @@
+#!/usr/bin/env bash
+# local-stack — self-contained local Sokosumi for verification: no Docker, no sudo,
+# no Neon key, no secrets. Throwaway Postgres (PGlite + pgvector/pg_trgm/unaccent),
+# migrations, auth fixtures (alice@sokosumi.test), Core and Web on plain localhost ports.
+#
+#   .cursor/skills/verify-sokosumi/bin/local-stack up       # start, wait until sign-in works
+#   .cursor/skills/verify-sokosumi/bin/local-stack doctor   # read-only health
+#   .cursor/skills/verify-sokosumi/bin/local-stack down     # stop only what `up` started, drop the DB
+#
+# Ports: VERIFY_LOCAL_WEB_PORT (3100), VERIFY_LOCAL_CORE_PORT (8788), VERIFY_LOCAL_PG_PORT (55439).
+# Generating images/video needs real provider keys and is out of scope here.
+set -euo pipefail
+
+REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../../.." && pwd)"
+cd "$REPO_ROOT"
+WEB_PORT="${VERIFY_LOCAL_WEB_PORT:-3100}"
+CORE_PORT="${VERIFY_LOCAL_CORE_PORT:-8788}"
+PG_PORT="${VERIFY_LOCAL_PG_PORT:-55439}"
+for port in "$WEB_PORT" "$CORE_PORT" "$PG_PORT"; do
+  if ! [[ "$port" =~ ^[1-9][0-9]{0,4}$ ]] || ((port > 65535)); then
+    echo "Local stack ports must be integers between 1 and 65535" >&2
+    exit 2
+  fi
+done
+STATE="$REPO_ROOT/.cursor/verify-sokosumi-artifacts/state/local"
+PGLITE_HOME="${XDG_CACHE_HOME:-$HOME/.cache}/verify-sokosumi/pglite"
+DB_URL="postgresql://postgres:postgres@127.0.0.1:${PG_PORT}/postgres?schema=public&sslmode=disable"
+WEB_URL="http://localhost:${WEB_PORT}"
+CORE_URL="http://localhost:${CORE_PORT}"
+
+listening() { lsof -nP -iTCP:"$1" -sTCP:LISTEN >/dev/null 2>&1; }
+code() { curl -s -o /dev/null -w '%{http_code}' --max-time "${2:-10}" "$1" || true; }
+
+wait_for() { # name, seconds, command and arguments
+  local name="$1" seconds="$2" i
+  shift 2
+  for ((i = 0; i < seconds; i += 2)); do
+    if "$@"; then echo "ready $name"; return 0; fi
+    sleep 2
+  done
+  echo "timeout waiting for $name (logs: $STATE/*.log)" >&2
+  return 1
+}
+
+http_ready() { [[ "$(code "$@")" == 200 ]]; }
+
+start() { # name, command...  (own process group so `down` stops the whole tree)
+  local name="$1"; shift
+  ( set -m; nohup "$@" >"$STATE/$name.log" 2>&1 &
+    local pid=$!
+    ps -o lstart= -p "$pid" >"$STATE/$name.started"
+    echo "$pid" >"$STATE/$name.pid" )
+}
+
+owned_pid() {
+  local pid saved current
+  pid="$(cat "$STATE/$1.pid" 2>/dev/null)" && [[ "$pid" =~ ^[1-9][0-9]*$ ]] || return 1
+  saved="$(cat "$STATE/$1.started" 2>/dev/null)" && [[ -n "$saved" ]] || return 1
+  current="$(ps -o lstart= -p "$pid")" && [[ "$saved" == "$current" ]] || return 1
+  echo "$pid"
+}
+
+ensure_pglite() {
+  [[ -f "$PGLITE_HOME/pg-single-connection.cjs" ]] && return 0
+  mkdir -p "$PGLITE_HOME"
+  ( cd "$PGLITE_HOME" && [[ -f package.json ]] || npm init -y >/dev/null )
+  ( cd "$PGLITE_HOME" && npm i --silent @electric-sql/pglite@0.5.16 @electric-sql/pglite-socket@0.2.19 @electric-sql/pglite-pgvector@0.0.17 >/dev/null )
+  cat >"$PGLITE_HOME/server.mjs" <<'JS'
+import { PGlite } from "@electric-sql/pglite";
+import { PGLiteSocketServer } from "@electric-sql/pglite-socket";
+import { vector } from "@electric-sql/pglite-pgvector";
+import { pg_trgm } from "@electric-sql/pglite/contrib/pg_trgm";
+import { unaccent } from "@electric-sql/pglite/contrib/unaccent";
+const db = await PGlite.create({ dataDir: process.env.PGLITE_DATA, extensions: { vector, pg_trgm, unaccent } });
+const server = new PGLiteSocketServer({ db, port: Number(process.env.PGPORT), host: "127.0.0.1", maxConnections: 50 });
+await server.start();
+console.log(`pglite ready on 127.0.0.1:${process.env.PGPORT}`);
+const stop = async () => { await server.stop(); await db.close(); process.exit(0); };
+process.on("SIGINT", stop);
+process.on("SIGTERM", stop);
+JS
+  # PGlite serves one session; its multiplexer interleaves prepared statements from
+  # parallel connections ("bind message supplies 1 parameters..."). Pin Core's pg Pool to one.
+  cat >"$PGLITE_HOME/pg-single-connection.cjs" <<'JS'
+const { createRequire } = require("node:module");
+const pg = createRequire(`${process.env.VERIFY_PG_FROM}/package.json`)("pg");
+const Base = pg.Pool;
+pg.Pool = class SingleConnectionPool extends Base {
+  constructor(options = {}) { super({ ...options, max: 1 }); }
+};
+JS
+}
+
+up() {
+  mkdir -p "$STATE"
+  for name in pglite core web; do
+    if [[ -f "$STATE/$name.pid" ]]; then
+      echo "Local stack state exists. Run local-stack down before starting again." >&2
+      return 1
+    fi
+  done
+  for p in "$PG_PORT" "$CORE_PORT" "$WEB_PORT"; do
+    if listening "$p"; then
+      echo "port $p is already in use. Run 'local-stack doctor', or 'local-stack down' if it is ours; never drive someone else's instance." >&2
+      exit 1
+    fi
+  done
+  [[ -f apps/core/.env && -f apps/web/.env ]] || pnpm env:bootstrap >/dev/null
+  [[ -d node_modules ]] || pnpm install --frozen-lockfile >/dev/null
+  ensure_pglite
+  echo "$WEB_PORT $CORE_PORT" >"$STATE/ports"
+  rm -rf "$STATE/pglite-data"
+  start pglite env PGLITE_DATA="$STATE/pglite-data" PGPORT="$PG_PORT" node "$PGLITE_HOME/server.mjs"
+  wait_for pglite 60 grep -q 'pglite ready' "$STATE/pglite.log"
+  export DATABASE_URL="$DB_URL"
+  export DATABASE_URL_UNPOOLED="$DB_URL"
+  pnpm prisma:generate >"$STATE/prisma-generate.log" 2>&1
+  # Pin both DATABASE_URL and DATABASE_URL_UNPOOLED (prisma.config.ts and
+  # seed-auth-fixtures.mjs prefer DATABASE_URL_UNPOOLED) so migrate and seed
+  # only ever target the local PGlite endpoint.
+  env DATABASE_URL="$DB_URL" DATABASE_URL_UNPOOLED="$DB_URL" \
+    DATABASE_SCHEMA_SHARED= DATABASE_SCHEMA_MAINNET= DATABASE_SCHEMA_PREPROD= NETWORK_PREPROD_ENABLED= \
+    VERCEL= VERCEL_ENV= \
+    pnpm prisma:migrate:deploy >"$STATE/migrate.log" 2>&1 || { tail -20 "$STATE/migrate.log" >&2; exit 1; }
+  env DATABASE_URL="$DB_URL" DATABASE_URL_UNPOOLED="$DB_URL" \
+    DATABASE_SCHEMA_SHARED= DATABASE_SCHEMA_MAINNET= DATABASE_SCHEMA_PREPROD= NETWORK_PREPROD_ENABLED= \
+    CLOUD_AGENT_DB_FORCE=1 CLOUD_AGENT_DB_SKIP_FIXTURES=0 \
+    pnpm agent-db:seed-auth --local-only >"$STATE/seed.log" 2>&1 || { tail -20 "$STATE/seed.log" >&2; exit 1; }
+  echo "seeded auth fixtures (alice/bob/admin/zero @sokosumi.test)"
+  # Process env wins over .env, so the checked-in-shaped .env files stay untouched.
+  start core env NODE_OPTIONS="--require $PGLITE_HOME/pg-single-connection.cjs" VERIFY_PG_FROM="$REPO_ROOT/apps/core" \
+    DATABASE_URL="$DB_URL" DATABASE_URL_UNPOOLED="$DB_URL" \
+    DATABASE_SCHEMA_SHARED= DATABASE_SCHEMA_MAINNET= DATABASE_SCHEMA_PREPROD= NETWORK_PREPROD_ENABLED= \
+    PORT="$CORE_PORT" WEB_APP_BASE_URL="$WEB_URL" \
+    BETTER_AUTH_URL="$CORE_URL" BETTER_AUTH_COOKIE_DOMAIN= pnpm --filter @sokosumi/core dev
+  wait_for core 180 http_ready "$CORE_URL/v1/openapi.json"
+  start web env CORE_APP_BASE_URL="$CORE_URL" PORT="$WEB_PORT" pnpm --filter web exec next dev -p "$WEB_PORT"
+  wait_for web 300 http_ready "$WEB_URL/signin" 120
+  echo "web_url=$WEB_URL"
+  echo "core_url=$CORE_URL"
+  echo "next: VERIFY_SOKOSUMI_WEB_URL=$WEB_URL node .cursor/skills/verify-sokosumi/bin/drive.mjs studio-composer"
+}
+
+doctor() {
+  local ok=1 name pid core_status web_status
+  for name in pglite core web; do
+    if pid="$(owned_pid "$name")"; then echo "$name pid=$pid running"; else echo "$name not running (ours)"; ok=0; fi
+  done
+  [[ "$ok" == 1 ]] || { echo "doctor fail"; return 1; }
+  core_status="$(code "$CORE_URL/v1/openapi.json")"
+  web_status="$(code "$WEB_URL/signin" 60)"
+  echo "core_openapi=$core_status"
+  echo "web_signin=$web_status"
+  local auth
+  auth="$(curl -s --max-time 10 -o /dev/null -w '%{http_code}' -X POST "$CORE_URL/auth/sign-in/email" \
+    -H 'content-type: application/json' -H "origin: $WEB_URL" -H 'x-captcha-response: XXXX.DUMMY.TOKEN.XXXX' \
+    -d '{"email":"alice@sokosumi.test","password":"Password123!"}' || true)"
+  echo "fixture_auth=$([[ "$auth" == 200 ]] && echo ok || echo "fail($auth)")"
+  [[ "$core_status" == 200 && "$web_status" == 200 && "$auth" == 200 ]] && echo "doctor ok" || { echo "doctor fail"; return 1; }
+}
+
+kill_tree() { # pid: stop the process group `start` created, then any stragglers
+  local pid="$1"
+  kill -TERM -- "-$pid" 2>/dev/null || true
+  local child
+  for child in $(pgrep -P "$pid" 2>/dev/null); do kill_tree "$child"; done
+  kill -TERM "$pid" 2>/dev/null || true
+}
+
+down() {
+  local name pid
+  for name in web core pglite; do
+    if [[ -f "$STATE/$name.pid" && ! -f "$STATE/$name.started" ]]; then
+      pid="$(cat "$STATE/$name.pid")"
+      if [[ "$pid" =~ ^[1-9][0-9]*$ ]] && kill -0 "$pid" 2>/dev/null; then
+        echo "Cannot verify ownership of $name PID $pid; inspect it before cleanup." >&2
+        return 1
+      fi
+    fi
+  done
+  for name in web core pglite; do
+    if pid="$(owned_pid "$name")"; then kill_tree "$pid"; fi
+    rm -f "$STATE/$name.pid" "$STATE/$name.started"
+  done
+  sleep 2
+  rm -rf "$STATE/pglite-data"
+  local auth_origin
+  auth_origin="$(node -p 'encodeURIComponent(new URL(process.argv[1]).origin)' "$WEB_URL")"
+  rm -f "$STATE"/../auth-"$auth_origin"-*.json "$STATE/ports" # sessions die with the DB
+  echo "stopped local stack; evidence under .cursor/verify-sokosumi-artifacts/ kept"
+}
+
+if [[ "${1:-}" != up && -f "$STATE/ports" ]]; then
+  read -r used_web used_core <"$STATE/ports"
+  [[ "$used_web" =~ ^[0-9]+$ && "$used_core" =~ ^[0-9]+$ ]] || exit 1
+  WEB_URL="http://localhost:$used_web"
+  CORE_URL="http://localhost:$used_core"
+fi
+
+case "${1:-}" in
+  up) up ;;
+  doctor) doctor ;;
+  down) down ;;
+  *) sed -n '2,13p' "$0"; exit 2 ;;
+esac

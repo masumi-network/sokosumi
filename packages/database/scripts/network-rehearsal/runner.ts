@@ -23,6 +23,8 @@ import {
 import {
   applicationRoles,
   type Check,
+  chargeNetworkCheck,
+  chargeNetworkCheckGate,
   historyJobTagsGate,
   layouts,
   ledger,
@@ -53,7 +55,11 @@ type CatalogEntry = ReturnType<typeof publicCatalog>[number];
 type Metrics = Awaited<ReturnType<typeof metrics>>;
 export type HistoryGate = (db: Client) => Promise<Check[]>;
 export type Move = typeof move;
-type CrossingKey = readonly [child: string, column: string, parent: string];
+type CrossingKey = readonly [
+  child: string,
+  columns: readonly string[],
+  parent: string,
+];
 
 function safeError(error: unknown): string {
   if (error instanceof RehearsalError) return error.message;
@@ -198,6 +204,14 @@ function compareInventory(
           ? [schema, "preprod"]
           : [schema];
     for (const target of targetSchemas) {
+      // Preprod's task_event_charge CHECK names Preprod: the one clone
+      // definition that differs from Mainnet's.
+      const ownLiteral =
+        !reverse &&
+        target === "preprod" &&
+        row.kind === "constraint" &&
+        row.table === "task_event_charge" &&
+        row.name === "task_event_charge_network_check";
       const ref = row.details.reference;
       const owner = row.details.ownedBy;
       const parentSchema = (name: string, original: string) =>
@@ -228,6 +242,8 @@ function compareInventory(
       const key = objectKey(expected);
       const actual = found.get(key);
       found.delete(key);
+      if (ownLiteral)
+        expected.definitionChecksum = digest(chargeNetworkCheck("preprod"));
       if (!equivalent(expected, actual)) {
         const difference = actual
           ? Object.keys(expected)
@@ -595,14 +611,13 @@ function crossingInventory(
   before: CatalogObject[],
   expected: readonly CrossingKey[],
 ): Check {
-  const live = crossingKeys(before).flatMap(({ table, details }) => {
-    const ref = details.reference;
-    return (
-      ref?.sourceColumns.map((column) =>
-        JSON.stringify([table, column, ref.table]),
-      ) ?? []
-    );
-  });
+  const live = crossingKeys(before).map(({ table, details }) =>
+    JSON.stringify([
+      table,
+      details.reference?.sourceColumns,
+      details.reference?.table,
+    ]),
+  );
   const reviewed = expected.map((key) => JSON.stringify(key));
   return {
     name: "Crossing keys match the reviewed Core inventory",
@@ -839,6 +854,7 @@ export async function rehearse(
           );
           gates.push(
             await nonemptyPreprodGate(db, preprod),
+            await chargeNetworkCheckGate(db),
             await validatedKeysGate(db),
             await orphanGate(
               db,

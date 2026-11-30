@@ -37,6 +37,7 @@ import {
   sokoBotInferenceEvidence,
   sokoBotModelRequest,
 } from "@/lib/soko-bot/model-policy";
+import { storedTurnBudgetClass } from "@/lib/soko-bot/owner-schedule-taint";
 import {
   persistedToolResult,
   sanitizePersistedValue,
@@ -60,6 +61,7 @@ import {
   closeTurn,
   failTurn,
   finishTurn,
+  isOwnerScheduleTurnBudget,
   isTaintBlocked,
   offeredCapabilities,
   type PreparedTurn,
@@ -254,6 +256,7 @@ export async function startSandboxTurn(
       sokoBotId: true,
       source: true,
       versionId: true,
+      classification: true,
     },
   });
   await announceTurn(logFor(claims), stored.userMessage);
@@ -275,6 +278,8 @@ export async function startSandboxTurn(
     stored.userMessage,
     replyLanguage,
   );
+  const durationMs = stored.deadlineAt.getTime() - stored.createdAt.getTime();
+  const budgetClass = storedTurnBudgetClass(stored.classification);
   return {
     ...turn,
     message: shellNote ? `${message}\n\n${shellNote}` : message,
@@ -288,13 +293,17 @@ export async function startSandboxTurn(
       30_000,
       stored.deadlineAt.getTime() - (await databaseNow()).getTime() - 20_000,
     ),
-    maxSteps: sokoBotMaxSteps(
-      stored.deadlineAt.getTime() - stored.createdAt.getTime(),
-    ),
+    maxSteps: sokoBotMaxSteps(durationMs, budgetClass),
     inputTokenBudget: sokoBotInputTokenBudget({
       source: stored.source,
       cmo: getSokoBotVersion(stored.versionId).profile === "cmo",
       background: Boolean(stored.parentTurnId),
+      budgetClass,
+      ownerSchedule: isOwnerScheduleTurnBudget(
+        stored.source,
+        durationMs,
+        budgetClass,
+      ),
     }),
     background: Boolean(stored.parentTurnId),
   };
@@ -699,6 +708,7 @@ export async function proxySandboxModelCall(
     version,
     model,
     complexity: authorized.complexity,
+    clientTurnId: authorized.turn.clientTurnId,
   });
   const openaiOptions = {
     ...summary.openai,

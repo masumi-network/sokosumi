@@ -1638,6 +1638,7 @@ model Transaction {
   job                      Job?              @relation("TransactionJob")
   refundedJob              Job?              @relation("RefundedTransactionJob")
   taskEvents               TaskEvent[]       @relation("TransactionTaskEvent")
+  taskEventCharges         TaskEventCharge[]
   taskPaymentClaim         TaskPaymentClaim? @relation("TransactionTaskPaymentClaim")
   refundedTaskPaymentClaim TaskPaymentClaim? @relation("RefundedTransactionTaskPaymentClaim")
   taskX402Payment          TaskX402Payment?  @relation("TransactionTaskX402Payment")
@@ -4168,12 +4169,38 @@ model TaskEvent {
   paymentClaim TaskPaymentClaim?
   x402Payment  TaskX402Payment?
   mentions     TaskEventMention[]
+  charge       TaskEventCharge?
 
+  /// The target of `TaskEventCharge`'s key to the event and its tag.
+  @@unique([id, network], map: "taskEvent_id_network_key")
   @@index([transactionId])
   @@index([sokoBotId])
   @@index([taskId, createdAt])
   @@index([createdAt])
   @@map("taskEvent")
+}
+
+/// A charged Task event's debit, in the Network that holds the debit (ticket
+/// 54). The key to the event takes the event's `network` tag as its second
+/// column, so a link sits only in the Network its event's tag names, and an
+/// untagged event cannot be linked. The CHECK `task_event_charge_network_check`
+/// fixes `network` to the physical table's Network as a literal ('mainnet', and
+/// 'preprod' in Preprod's table); it lives in SQL only, because Prisma cannot
+/// express CHECKs. No default on `network`: a writer names its Network.
+model TaskEventCharge {
+  taskEventId String
+  network     String
+  taskEvent   TaskEvent @relation(fields: [taskEventId, network], references: [id, network], onDelete: Cascade, onUpdate: NoAction)
+
+  transactionId String
+  transaction   Transaction @relation(fields: [transactionId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+
+  /// The pair is the key the relation needs to be one-to-one. It is still one
+  /// row per event: each table's CHECK fixes `network`, and the key to the
+  /// event admits only the event's own tag.
+  @@id([taskEventId, network])
+  @@index([transactionId])
+  @@map("task_event_charge")
 }
 
 model TaskPaymentClaim {
@@ -5628,7 +5655,7 @@ model ProjectImageJob {
 
   /// Exact-font overlay by default; ideogram paints approved copy into the image.
   lettering String @default("overlay")
-  /// Frozen quote for the automatic Ideogram edit, until the backdrop delivers.
+  /// Frozen quote for the automatic Ideogram lettering or Gemini make-realistic edit, until the first image delivers.
   letteringQuoteCents BigInt?
 
   /// Generate a backdrop, then composite the original transparent product photo.

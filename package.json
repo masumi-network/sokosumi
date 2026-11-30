@@ -36,6 +36,7 @@
     "evals:local": "pnpm --filter @sokosumi/core evals:local",
     "bench:coworker-chat": "tsx --env-file=apps/core/.env apps/core/scripts/bench-coworker-chat.mts",
     "test": "turbo run test",
+    "test:quick": "turbo run test:quick",
     "web:test": "pnpm --filter web test",
     "core:test": "pnpm --filter core test",
     "masumi:test": "pnpm --filter @sokosumi/masumi test",

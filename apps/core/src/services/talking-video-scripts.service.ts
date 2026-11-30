@@ -81,7 +81,7 @@ export async function writeTalkingVideoScripts(options: {
   format?: ShortVideoFormat;
 }): Promise<TalkingVideoScript[]> {
   const brand = studioBrandPromptBlock(
-    await loadStudioBrand(options.projectId),
+    await loadStudioBrand(options.projectId, { includeWebsiteLook: false }),
   );
   const { output } = await generateText({
     telemetry: { functionId: "talking-video-script" },

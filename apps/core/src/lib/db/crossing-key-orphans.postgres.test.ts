@@ -66,6 +66,15 @@ async function plantNetworkOrphans(
        "agentId", "transactionId", "taskEventId")
     VALUES (gen_random_uuid(), now(), gen_random_uuid(), 'test', 'test', '1', 'test', ${missing},
        ${missing}, ${transaction}, ${missing})`;
+  // The event exists, untagged: only a check on both of the key's columns
+  // finds that no event (id, network) matches this link.
+  const untagged = randomUUID();
+  await tx.$executeRaw`
+    INSERT INTO ${sharedTable("taskEvent")} (id, "updatedAt", "taskId")
+    VALUES (${untagged}, now(), gen_random_uuid())`;
+  await tx.$executeRaw`
+    INSERT INTO ${netTable(network, "task_event_charge")} ("taskEventId", network, "transactionId")
+    VALUES (${untagged}, ${network}, ${transaction})`;
 }
 
 async function plantTaggedSharedOrphans(
@@ -133,7 +142,7 @@ describe.runIf(ON_POSTGRES)("crossing key orphan check", () => {
       await tx.$executeRaw`SET TRANSACTION READ ONLY`;
       return countOrphans(tx);
     });
-    expect(counts).toHaveLength(onSplitLayout ? 62 : 31);
+    expect(counts).toHaveLength(onSplitLayout ? 64 : 32);
     for (const row of counts) {
       expect(row.count, `${row.network} ${row.key}`).toBe(0n);
     }
@@ -207,14 +216,14 @@ describe.runIf(ON_POSTGRES)("crossing key orphan check", () => {
 
         const counts = await countOrphans(tx);
         const networkKeys = NETWORK_TO_SHARED_KEYS.map(
-          ([child, column]) => `${child}.${column}`,
+          ([child, [column]]) => `${child}.${column}`,
         );
         const sharedKeys = SHARED_TO_NETWORK_KEYS.map(
-          ([child, column]) => `${child}.${column}`,
+          ([child, [column]]) => `${child}.${column}`,
         );
         const taggedKeys = SHARED_TO_NETWORK_KEYS.filter(
           (key) => key[7] === "tagged",
-        ).map(([child, column]) => `${child}.${column}`);
+        ).map(([child, [column]]) => `${child}.${column}`);
         expect(
           Object.fromEntries(
             counts.map(({ network, key, count }) => [
