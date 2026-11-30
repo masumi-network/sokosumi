@@ -51,7 +51,7 @@ export function SeoAnalysisSummary({
       ? t("allPagesCount", { count: pages })
       : [t("pages.count", { count: pages }), scopeName]
           .filter(Boolean)
-          .join(" · "),
+          .join("\u00a0·\u00a0"),
     seoMarketName(locale, countryCode, languageCode),
     devices.length === 1 ? t(`analysis.${devices[0]}`) : null,
     words.length > SHOWN_KEYWORDS
@@ -63,7 +63,10 @@ export function SeoAnalysisSummary({
       {parts.map((part, index) => (
         // Static per render; two parts can share a text ("Desktop" as a keyword and a device).
         <span key={index}>
-          {index ? <span className="text-muted-foreground"> · </span> : null}
+          {/* Glued to both sides: a line never ends or starts on the dot. */}
+          {index ? (
+            <span className="text-muted-foreground">{"\u00a0·\u00a0"}</span>
+          ) : null}
           <span>{part}</span>
         </span>
       ))}

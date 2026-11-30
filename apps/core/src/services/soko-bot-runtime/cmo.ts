@@ -704,6 +704,12 @@ export async function saveCmoRecord(
               turnId: authorized.turn.id,
               part,
               executing,
+              ...(input.cmoBaseVersionId
+                ? { baseVersionId: input.cmoBaseVersionId }
+                : {}),
+              ...(input.cmoCandidateId
+                ? { candidateId: input.cmoCandidateId }
+                : {}),
               clear: cmoStrategySaveClears(input.input),
               pictureKinds: cmoMakesVariedMonth(authorized.turn.versionId),
               sceneVisuals: cmoWritesSceneVisuals(authorized.turn.versionId),
@@ -861,7 +867,7 @@ export async function saveCmoRecord(
       toolCallId: input.toolCallId,
       actorBotId: authorized.turn.sokoBotId,
       targetId,
-      result: persistedToolResult(result),
+      result: persistedToolResult(result, input.capability),
     });
   }, "CMO record changed concurrently");
   return result;

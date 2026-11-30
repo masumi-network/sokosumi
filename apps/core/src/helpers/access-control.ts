@@ -1145,10 +1145,12 @@ export async function requireJobRead(
   legacyTx?: Prisma.TransactionClient,
 ): Promise<Job> {
   const { workspaceId } = workspaceContext;
-  // The chat preview's legacy transaction must keep its Mainnet snapshot.
-  if (legacyTx) assertMainnetScope(scope);
-  const networkDb = scope.networkDb;
   const sharedLayout = networkUsesSharedSchema();
+  // The chat preview's legacy transaction must keep its Mainnet snapshot.
+  // On the split layout it reads the scope's own table, so a Preprod turn's
+  // settlement authorizes its Job inside that same transaction.
+  if (legacyTx && sharedLayout) assertMainnetScope(scope);
+  const networkDb = scope.networkDb;
   const jobDb = sharedLayout && legacyTx ? legacyTx : networkDb;
 
   const job =

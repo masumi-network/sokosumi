@@ -1,4 +1,8 @@
-export { ACTION_LABELS, withoutActionReceipts } from "./action-labels.js";
+export {
+  ACTION_LABELS,
+  replyBesideCards,
+  withoutActionReceipts,
+} from "./action-labels.js";
 export * from "./avatar/index.js";
 export {
   CMO_BRAND_SECTIONS,
@@ -30,6 +34,44 @@ export {
   competitorFeedItemSchema,
   type SaveCompetitorFeedInput,
 } from "./competitors.js";
+export {
+  CURRENT_REPLAY_SCENARIO_EXPORT_VERSION,
+  compareReplayRuns,
+  DECISION_FALLBACK_REASONS,
+  DECISION_KINDS,
+  DECISION_OUTCOME_EVENT,
+  DECISION_RECEIPT_EVENT,
+  DECISION_VALIDATION_STATUSES,
+  type DecisionCandidate,
+  type DecisionFallback,
+  type DecisionFallbackReason,
+  type DecisionInputSnapshot,
+  type DecisionKind,
+  type DecisionOutcome,
+  type DecisionPendingIntentSnapshot,
+  type DecisionReceipt,
+  type DecisionValidation,
+  type DecisionValidationStatus,
+  decisionCandidateSchema,
+  decisionFallbackSchema,
+  decisionInputSnapshotSchema,
+  decisionOutcomeSchema,
+  decisionPendingIntentSnapshotSchema,
+  decisionReceiptSchema,
+  decisionValidationSchema,
+  type ReplayCaseScore,
+  type ReplayComparison,
+  type ReplayFlip,
+  type ReplayScenario,
+  type ReplayScenarioExpect,
+  type ReplaySummary,
+  type ResolveSelectorDecisionInput,
+  replayScenarioExpectSchema,
+  replayScenarioSchema,
+  resolveSelectorDecision,
+  scoreReplayCase,
+  summarizeReplayRun,
+} from "./decision-receipts.js";
 export {
   getSokoBotIntegrationProvider,
   isSokoBotEmailProvider,
@@ -121,6 +163,7 @@ export {
   SOKO_BOT_ROUTES,
   SOKO_BOT_SANDBOX_CAPABILITIES,
   SOKO_BOT_TAINTED_OWN_POST_CAPABILITIES,
+  SOKO_BOT_TAINTED_OWNER_UNSENT_POST_CAPABILITIES,
   SOKO_BOT_TURN_COMPLEXITIES,
   SOKO_BOT_WEB_TAINTED_BLOCKED_CAPABILITIES,
   SOKO_BOT_WEB_TAINTED_OUTWARD_CAPABILITIES,
@@ -146,6 +189,9 @@ export {
   type BrandBrain,
   brandBrainSchema,
   CMO_AIDA_STAGES,
+  CMO_APPLY_MAX_COPIES,
+  CMO_APPLY_MAX_OPS,
+  CMO_APPLY_MAX_QUOTES,
   CMO_APPLY_STATES,
   CMO_BRAND_ANSWERS,
   CMO_BRAND_SECTION_KEYS,
@@ -311,6 +357,10 @@ export {
   sokoBotUploadFileInputSchema,
 } from "./tool-contracts.js";
 export {
+  CMO_APPLY_CHANGES_SKILL,
+  cmoAppliesChanges,
+} from "./versions/cmo-apply-changes-skill.js";
+export {
   CMO_PLAYBOOKS_SKILL,
   cmoReadsPlaybooks,
   cmoWritingSkills,
@@ -408,6 +458,7 @@ export {
   SOKO_BOT_VERSIONS,
   type SokoBotPromptTurn,
   type SokoBotVersion,
+  sokoBotAllowsTaintedOwnerPostOps,
   sokoBotIdentity,
   sokoBotToolDescription,
   versionShowsResultCards,

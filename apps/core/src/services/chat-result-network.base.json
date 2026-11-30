@@ -1,0 +1,1644 @@
+{
+  "today": {
+    "settlement": {
+      "outcome": [
+        {
+          "toolCallId": "preview",
+          "result": {
+            "data": {
+              "id": "01960001-0001-7001-8001-000000030313",
+              "kind": "job",
+              "task": null,
+              "actor": null,
+              "agent": {
+                "icon": null,
+                "name": "Mainnet Agent"
+              },
+              "state": "available",
+              "title": "Mainnet elsewhere",
+              "social": null,
+              "status": "completed",
+              "details": [],
+              "outputs": [],
+              "project": null,
+              "summary": "Mainnet elsewhere",
+              "assignee": "Mainnet Agent",
+              "decision": null,
+              "question": null,
+              "timezone": null,
+              "capturedAt": "2026-11-29T12:00:00.000Z",
+              "recurrence": null,
+              "sourceHref": "/agents/fixture-result-agent-mainnet/jobs/fixture-result-job-elsewhere",
+              "destination": null,
+              "projectInfo": null,
+              "scheduledAt": null,
+              "projectOptions": []
+            },
+            "reference": {
+              "id": "fixture-result-job-elsewhere",
+              "kind": "job"
+            },
+            "workspaceId": "01960001-0001-7001-8001-000000030002"
+          }
+        }
+      ],
+      "statements": [
+        {
+          "text": "BEGIN",
+          "binds": []
+        },
+        {
+          "text": "SELECT \"public\".\"soko_bot_tool_call\".\"id\", \"public\".\"soko_bot_tool_call\".\"replayedReceiptId\", \"public\".\"soko_bot_tool_call\".\"createdAt\", \"public\".\"soko_bot_tool_call\".\"updatedAt\", \"public\".\"soko_bot_tool_call\".\"turnId\", \"public\".\"soko_bot_tool_call\".\"toolCallId\", \"public\".\"soko_bot_tool_call\".\"capability\", \"public\".\"soko_bot_tool_call\".\"inputHash\", \"public\".\"soko_bot_tool_call\".\"input\", \"public\".\"soko_bot_tool_call\".\"status\"::text, \"public\".\"soko_bot_tool_call\".\"result\", \"public\".\"soko_bot_tool_call\".\"errorKind\", \"public\".\"soko_bot_tool_call\".\"errorDetail\", \"public\".\"soko_bot_tool_call\".\"operationKey\", \"public\".\"soko_bot_tool_call\".\"actorBotId\", \"public\".\"soko_bot_tool_call\".\"targetId\", \"public\".\"soko_bot_tool_call\".\"disposition\"::text, \"public\".\"soko_bot_tool_call\".\"effectEventId\", \"public\".\"soko_bot_tool_call\".\"observedVersion\", \"public\".\"soko_bot_tool_call\".\"committedAt\", \"public\".\"soko_bot_tool_call\".\"verification\"::text FROM \"public\".\"soko_bot_tool_call\" WHERE (\"public\".\"soko_bot_tool_call\".\"turnId\" = $1 AND \"public\".\"soko_bot_tool_call\".\"status\" = CAST($2::text AS \"public\".\"SokoBotToolCallStatus\")) ORDER BY \"public\".\"soko_bot_tool_call\".\"createdAt\" ASC, \"public\".\"soko_bot_tool_call\".\"id\" ASC OFFSET $3",
+          "binds": ["01960001-0001-7001-8001-000000030131", "COMPLETED", "0"]
+        },
+        {
+          "text": "SELECT \"public\".\"workspace\".\"id\", \"public\".\"workspace\".\"userId\", \"public\".\"workspace\".\"organizationId\" FROM \"public\".\"workspace\" LEFT JOIN \"public\".\"organization\" AS \"j0\" ON (\"j0\".\"id\") = (\"public\".\"workspace\".\"organizationId\") WHERE (\"public\".\"workspace\".\"id\" = $1 AND (\"public\".\"workspace\".\"userId\" = $2 OR (EXISTS(SELECT \"t1\".\"organizationId\" FROM \"public\".\"member\" AS \"t1\" WHERE (\"t1\".\"userId\" = $3 AND (\"j0\".\"id\") = (\"t1\".\"organizationId\") AND \"t1\".\"organizationId\" IS NOT NULL)) AND (\"j0\".\"id\" IS NOT NULL)))) LIMIT $4 OFFSET $5",
+          "binds": [
+            "01960001-0001-7001-8001-000000030002",
+            "fixture:result-network:owner",
+            "fixture:result-network:owner",
+            "1",
+            "0"
+          ]
+        },
+        {
+          "text": "SELECT \"public\".\"Job\".\"id\", \"public\".\"Job\".\"createdAt\", \"public\".\"Job\".\"updatedAt\", \"public\".\"Job\".\"ownerId\", \"public\".\"Job\".\"creatorUserId\", \"public\".\"Job\".\"creatorCoworkerId\", \"public\".\"Job\".\"creatorSokoBotId\", \"public\".\"Job\".\"organizationId\", \"public\".\"Job\".\"agentId\", \"public\".\"Job\".\"agentJobId\", \"public\".\"Job\".\"jobType\"::text, \"public\".\"Job\".\"blockchainIdentifier\", \"public\".\"Job\".\"agentBlockchainIdentifier\", \"public\".\"Job\".\"agentApiBaseUrl\", \"public\".\"Job\".\"paymentSourceType\", \"public\".\"Job\".\"supportedPaymentSourceIndex\", \"public\".\"Job\".\"purchaseAmounts\", \"public\".\"Job\".\"purchaseAmountMatchRequired\", \"public\".\"Job\".\"identifierFromPurchaser\", \"public\".\"Job\".\"payByTime\", \"public\".\"Job\".\"submitResultTime\", \"public\".\"Job\".\"unlockTime\", \"public\".\"Job\".\"externalDisputeUnlockTime\", \"public\".\"Job\".\"sellerVkey\", \"public\".\"Job\".\"transactionId\", \"public\".\"Job\".\"refundedTransactionId\", \"public\".\"Job\".\"name\", \"public\".\"Job\".\"workspaceId\", \"public\".\"Job\".\"taskId\", \"public\".\"Job\".\"projectId\" FROM \"public\".\"Job\" LEFT JOIN \"public\".\"task\" AS \"j0\" ON (\"j0\".\"id\") = (\"public\".\"Job\".\"taskId\") WHERE (\"public\".\"Job\".\"id\" = $1 AND \"public\".\"Job\".\"workspaceId\" = $2 AND (\"public\".\"Job\".\"taskId\" IS NULL OR ((\"j0\".\"visibility\" = CAST($3::text AS \"public\".\"TaskVisibility\") OR (\"j0\".\"visibility\" = CAST($4::text AS \"public\".\"TaskVisibility\") AND \"j0\".\"ownerId\" = $5)) AND (\"j0\".\"id\" IS NOT NULL)))) LIMIT $6 OFFSET $7",
+          "binds": [
+            "fixture-result-job-elsewhere",
+            "01960001-0001-7001-8001-000000030002",
+            "PUBLIC",
+            "PRIVATE",
+            "fixture:result-network:owner",
+            "1",
+            "0"
+          ]
+        },
+        {
+          "text": "SELECT \"public\".\"Job\".\"id\", \"public\".\"Job\".\"createdAt\", \"public\".\"Job\".\"updatedAt\", \"public\".\"Job\".\"ownerId\", \"public\".\"Job\".\"creatorUserId\", \"public\".\"Job\".\"creatorCoworkerId\", \"public\".\"Job\".\"creatorSokoBotId\", \"public\".\"Job\".\"organizationId\", \"public\".\"Job\".\"agentId\", \"public\".\"Job\".\"agentJobId\", \"public\".\"Job\".\"jobType\"::text, \"public\".\"Job\".\"blockchainIdentifier\", \"public\".\"Job\".\"agentBlockchainIdentifier\", \"public\".\"Job\".\"agentApiBaseUrl\", \"public\".\"Job\".\"paymentSourceType\", \"public\".\"Job\".\"supportedPaymentSourceIndex\", \"public\".\"Job\".\"purchaseAmounts\", \"public\".\"Job\".\"purchaseAmountMatchRequired\", \"public\".\"Job\".\"identifierFromPurchaser\", \"public\".\"Job\".\"payByTime\", \"public\".\"Job\".\"submitResultTime\", \"public\".\"Job\".\"unlockTime\", \"public\".\"Job\".\"externalDisputeUnlockTime\", \"public\".\"Job\".\"sellerVkey\", \"public\".\"Job\".\"transactionId\", \"public\".\"Job\".\"refundedTransactionId\", \"public\".\"Job\".\"name\", \"public\".\"Job\".\"workspaceId\", \"public\".\"Job\".\"taskId\", \"public\".\"Job\".\"projectId\" FROM \"public\".\"Job\" WHERE (\"public\".\"Job\".\"id\" = $1 AND \"public\".\"Job\".\"workspaceId\" = $2) LIMIT $3 OFFSET $4",
+          "binds": [
+            "fixture-result-job-elsewhere",
+            "01960001-0001-7001-8001-000000030002",
+            "1",
+            "0"
+          ]
+        },
+        {
+          "text": "SELECT \"public\".\"workspace\".\"id\", \"public\".\"workspace\".\"createdAt\", \"public\".\"workspace\".\"updatedAt\", \"public\".\"workspace\".\"calendarRevision\", \"public\".\"workspace\".\"userId\", \"public\".\"workspace\".\"organizationId\" FROM \"public\".\"workspace\" WHERE \"public\".\"workspace\".\"id\" IN ($1) OFFSET $2",
+          "binds": ["01960001-0001-7001-8001-000000030002", "0"]
+        },
+        {
+          "text": "SELECT \"public\".\"jobEvent\".\"id\", \"public\".\"jobEvent\".\"createdAt\", \"public\".\"jobEvent\".\"updatedAt\", \"public\".\"jobEvent\".\"jobId\", \"public\".\"jobEvent\".\"statusHash\", \"public\".\"jobEvent\".\"status\"::text, \"public\".\"jobEvent\".\"inputSchema\", \"public\".\"jobEvent\".\"result\" FROM \"public\".\"jobEvent\" WHERE \"public\".\"jobEvent\".\"jobId\" IN ($1) ORDER BY \"public\".\"jobEvent\".\"createdAt\" DESC OFFSET $2",
+          "binds": ["fixture-result-job-elsewhere", "0"]
+        },
+        {
+          "text": "SELECT \"public\".\"Transaction\".\"id\", \"public\".\"Transaction\".\"createdAt\", \"public\".\"Transaction\".\"updatedAt\", \"public\".\"Transaction\".\"amount\", \"public\".\"Transaction\".\"userId\", \"public\".\"Transaction\".\"organizationId\" FROM \"public\".\"Transaction\" WHERE \"public\".\"Transaction\".\"id\" IN ($1) OFFSET $2",
+          "binds": [null, "0"]
+        },
+        {
+          "text": "SELECT \"public\".\"jobPurchase\".\"id\", \"public\".\"jobPurchase\".\"createdAt\", \"public\".\"jobPurchase\".\"updatedAt\", \"public\".\"jobPurchase\".\"externalId\", \"public\".\"jobPurchase\".\"jobId\", \"public\".\"jobPurchase\".\"onChainStatus\"::text, \"public\".\"jobPurchase\".\"onChainTransactionHash\", \"public\".\"jobPurchase\".\"onChainTransactionStatus\"::text, \"public\".\"jobPurchase\".\"resultHash\", \"public\".\"jobPurchase\".\"nextAction\"::text, \"public\".\"jobPurchase\".\"nextActionErrorType\"::text, \"public\".\"jobPurchase\".\"nextActionErrorNote\", \"public\".\"jobPurchase\".\"errorNote\", \"public\".\"jobPurchase\".\"errorNoteKey\" FROM \"public\".\"jobPurchase\" WHERE \"public\".\"jobPurchase\".\"jobId\" IN ($1) OFFSET $2",
+          "binds": ["fixture-result-job-elsewhere", "0"]
+        },
+        {
+          "text": "SELECT \"public\".\"user\".\"id\", \"public\".\"user\".\"name\", \"public\".\"user\".\"firstName\", \"public\".\"user\".\"lastName\", \"public\".\"user\".\"email\", \"public\".\"user\".\"emailVerified\", \"public\".\"user\".\"image\", \"public\".\"user\".\"logo\", \"public\".\"user\".\"metadata\", \"public\".\"user\".\"role\", \"public\".\"user\".\"banned\", \"public\".\"user\".\"banReason\", \"public\".\"user\".\"banExpires\", \"public\".\"user\".\"createdAt\", \"public\".\"user\".\"updatedAt\", \"public\".\"user\".\"stripeCustomerId\", \"public\".\"user\".\"preferredOrganizationId\", \"public\".\"user\".\"marketingOptIn\", \"public\".\"user\".\"termsAccepted\", \"public\".\"user\".\"preprodEnabled\", \"public\".\"user\".\"notificationsOptIn\", \"public\".\"user\".\"pushOptIn\", \"public\".\"user\".\"hideRoomUnreadCount\", \"public\".\"user\".\"tagDirectMessages\", \"public\".\"user\".\"hideWeekFromStandup\" FROM \"public\".\"user\" WHERE \"public\".\"user\".\"id\" IN ($1) OFFSET $2",
+          "binds": ["fixture:result-network:owner", "0"]
+        },
+        {
+          "text": "SELECT \"public\".\"organization\".\"id\", \"public\".\"organization\".\"name\", \"public\".\"organization\".\"slug\", \"public\".\"organization\".\"logo\", \"public\".\"organization\".\"metadata\", \"public\".\"organization\".\"createdAt\", \"public\".\"organization\".\"stripeCustomerId\", \"public\".\"organization\".\"preprodEnabled\" FROM \"public\".\"organization\" WHERE \"public\".\"organization\".\"id\" IN ($1) OFFSET $2",
+          "binds": ["fixture:result-network", "0"]
+        },
+        {
+          "text": "SELECT \"public\".\"user\".\"id\", \"public\".\"user\".\"name\", \"public\".\"user\".\"image\" FROM \"public\".\"user\" WHERE \"public\".\"user\".\"id\" IN ($1) OFFSET $2",
+          "binds": [null, "0"]
+        },
+        {
+          "text": "SELECT \"public\".\"coworker\".\"id\", \"public\".\"coworker\".\"name\", \"public\".\"coworker\".\"image\", \"public\".\"coworker\".\"slug\", \"public\".\"coworker\".\"vendorId\" FROM \"public\".\"coworker\" WHERE \"public\".\"coworker\".\"id\" IN ($1) OFFSET $2",
+          "binds": [null, "0"]
+        },
+        {
+          "text": "SELECT \"public\".\"soko_bot\".\"id\", \"public\".\"soko_bot\".\"name\", \"public\".\"soko_bot\".\"avatarSeed\", \"public\".\"soko_bot\".\"avatarImageUrl\", \"public\".\"soko_bot\".\"versionId\", \"public\".\"soko_bot\".\"userId\" FROM \"public\".\"soko_bot\" WHERE \"public\".\"soko_bot\".\"id\" IN ($1) OFFSET $2",
+          "binds": [null, "0"]
+        },
+        {
+          "text": "SELECT \"public\".\"Agent\".\"id\", \"public\".\"Agent\".\"createdAt\", \"public\".\"Agent\".\"updatedAt\", \"public\".\"Agent\".\"blockchainIdentifier\", \"public\".\"Agent\".\"registryIdentity\", \"public\".\"Agent\".\"registryVersion\", \"public\".\"Agent\".\"name\", \"public\".\"Agent\".\"description\", \"public\".\"Agent\".\"apiBaseUrl\", \"public\".\"Agent\".\"type\"::text, \"public\".\"Agent\".\"openApiSpecUrl\", \"public\".\"Agent\".\"x402ResourcesUrl\", \"public\".\"Agent\".\"supersededByAgentIdentifier\", \"public\".\"Agent\".\"capabilityName\", \"public\".\"Agent\".\"capabilityVersion\", \"public\".\"Agent\".\"authorName\", \"public\".\"Agent\".\"authorImage\", \"public\".\"Agent\".\"authorContactEmail\", \"public\".\"Agent\".\"authorContactOther\", \"public\".\"Agent\".\"authorOrganization\", \"public\".\"Agent\".\"legalPrivacyPolicy\", \"public\".\"Agent\".\"legalDpa\", \"public\".\"Agent\".\"legalTerms\", \"public\".\"Agent\".\"legalOther\", \"public\".\"Agent\".\"lastUptimeCheck\", \"public\".\"Agent\".\"uptimeCount\", \"public\".\"Agent\".\"uptimeCheckCount\", \"public\".\"Agent\".\"image\", \"public\".\"Agent\".\"icon\", \"public\".\"Agent\".\"metadataVersion\", \"public\".\"Agent\".\"paymentType\"::text, \"public\".\"Agent\".\"pricingId\", \"public\".\"Agent\".\"status\"::text, \"public\".\"Agent\".\"isShown\", \"public\".\"Agent\".\"riskClassification\"::text, \"public\".\"Agent\".\"summary\", \"public\".\"Agent\".\"summaryDeclinedAt\", \"public\".\"Agent\".\"jobCount\" FROM \"public\".\"Agent\" WHERE \"public\".\"Agent\".\"id\" IN ($1) OFFSET $2",
+          "binds": ["fixture-result-agent-mainnet", "0"]
+        },
+        {
+          "text": "SELECT \"public\".\"Transaction\".\"id\", \"public\".\"Transaction\".\"createdAt\", \"public\".\"Transaction\".\"updatedAt\", \"public\".\"Transaction\".\"amount\", \"public\".\"Transaction\".\"userId\", \"public\".\"Transaction\".\"organizationId\" FROM \"public\".\"Transaction\" WHERE \"public\".\"Transaction\".\"id\" IN ($1) OFFSET $2",
+          "binds": [null, "0"]
+        },
+        {
+          "text": "SELECT \"public\".\"jobShare\".\"id\", \"public\".\"jobShare\".\"createdAt\", \"public\".\"jobShare\".\"updatedAt\", \"public\".\"jobShare\".\"jobId\", \"public\".\"jobShare\".\"taskId\", \"public\".\"jobShare\".\"token\", \"public\".\"jobShare\".\"allowSearchIndexing\" FROM \"public\".\"jobShare\" WHERE \"public\".\"jobShare\".\"jobId\" IN ($1) OFFSET $2",
+          "binds": ["fixture-result-job-elsewhere", "0"]
+        },
+        {
+          "text": "SELECT \"public\".\"organization\".\"id\", \"public\".\"organization\".\"name\", \"public\".\"organization\".\"slug\" FROM \"public\".\"organization\" WHERE \"public\".\"organization\".\"id\" IN ($1) OFFSET $2",
+          "binds": ["fixture:result-network", "0"]
+        },
+        {
+          "text": "SELECT \"public\".\"blob\".\"id\", \"public\".\"blob\".\"createdAt\", \"public\".\"blob\".\"updatedAt\", \"public\".\"blob\".\"fileUrl\", \"public\".\"blob\".\"name\", \"public\".\"blob\".\"mimeType\", \"public\".\"blob\".\"size\", \"public\".\"blob\".\"sourceUrl\", \"public\".\"blob\".\"status\"::text, \"public\".\"blob\".\"eventId\" FROM \"public\".\"blob\" WHERE \"public\".\"blob\".\"eventId\" IN ($1) OFFSET $2",
+          "binds": ["fixture-result-job-elsewhere-done", "0"]
+        },
+        {
+          "text": "SELECT \"public\".\"jobInput\".\"id\", \"public\".\"jobInput\".\"createdAt\", \"public\".\"jobInput\".\"updatedAt\", \"public\".\"jobInput\".\"eventId\", \"public\".\"jobInput\".\"input\", \"public\".\"jobInput\".\"inputHash\", \"public\".\"jobInput\".\"signature\" FROM \"public\".\"jobInput\" WHERE \"public\".\"jobInput\".\"eventId\" IN ($1) OFFSET $2",
+          "binds": ["fixture-result-job-elsewhere-done", "0"]
+        },
+        {
+          "text": "SELECT \"public\".\"link\".\"id\", \"public\".\"link\".\"createdAt\", \"public\".\"link\".\"updatedAt\", \"public\".\"link\".\"url\", \"public\".\"link\".\"title\", \"public\".\"link\".\"eventId\" FROM \"public\".\"link\" WHERE \"public\".\"link\".\"eventId\" IN ($1) OFFSET $2",
+          "binds": ["fixture-result-job-elsewhere-done", "0"]
+        },
+        {
+          "text": "SELECT \"public\".\"user\".\"id\", \"public\".\"user\".\"name\", \"public\".\"user\".\"image\" FROM \"public\".\"user\" WHERE \"public\".\"user\".\"id\" IN (NULL) OFFSET $1",
+          "binds": ["0"]
+        },
+        {
+          "text": "SELECT \"public\".\"AgentMetadataOverride\".\"id\", \"public\".\"AgentMetadataOverride\".\"createdAt\", \"public\".\"AgentMetadataOverride\".\"updatedAt\", \"public\".\"AgentMetadataOverride\".\"agentId\", \"public\".\"AgentMetadataOverride\".\"name\", \"public\".\"AgentMetadataOverride\".\"description\", \"public\".\"AgentMetadataOverride\".\"apiBaseUrl\", \"public\".\"AgentMetadataOverride\".\"capabilityName\", \"public\".\"AgentMetadataOverride\".\"capabilityVersion\", \"public\".\"AgentMetadataOverride\".\"authorName\", \"public\".\"AgentMetadataOverride\".\"authorImage\", \"public\".\"AgentMetadataOverride\".\"authorContactEmail\", \"public\".\"AgentMetadataOverride\".\"authorContactOther\", \"public\".\"AgentMetadataOverride\".\"authorOrganization\", \"public\".\"AgentMetadataOverride\".\"legalPrivacyPolicy\", \"public\".\"AgentMetadataOverride\".\"legalDpa\", \"public\".\"AgentMetadataOverride\".\"legalTerms\", \"public\".\"AgentMetadataOverride\".\"legalOther\", \"public\".\"AgentMetadataOverride\".\"image\" FROM \"public\".\"AgentMetadataOverride\" WHERE \"public\".\"AgentMetadataOverride\".\"agentId\" IN ($1) OFFSET $2",
+          "binds": ["fixture-result-agent-mainnet", "0"]
+        },
+        {
+          "text": "INSERT INTO \"public\".\"soko_bot_tool_call\" (\"id\",\"createdAt\",\"updatedAt\",\"turnId\",\"toolCallId\",\"capability\",\"inputHash\",\"input\",\"status\",\"result\",\"verification\") VALUES ($1,$2,$3,$4,$5,$6,$7,$8,CAST($9::text AS \"public\".\"SokoBotToolCallStatus\"),$10,CAST($11::text AS \"public\".\"SokoBotActionVerification\")) ON CONFLICT (\"turnId\",\"toolCallId\") DO UPDATE SET \"result\" = $12, \"updatedAt\" = $13 WHERE ((\"public\".\"soko_bot_tool_call\".\"turnId\" = $14 AND \"public\".\"soko_bot_tool_call\".\"toolCallId\" = $15) AND 1=1) RETURNING \"public\".\"soko_bot_tool_call\".\"id\", \"public\".\"soko_bot_tool_call\".\"replayedReceiptId\", \"public\".\"soko_bot_tool_call\".\"createdAt\", \"public\".\"soko_bot_tool_call\".\"updatedAt\", \"public\".\"soko_bot_tool_call\".\"turnId\", \"public\".\"soko_bot_tool_call\".\"toolCallId\", \"public\".\"soko_bot_tool_call\".\"capability\", \"public\".\"soko_bot_tool_call\".\"inputHash\", \"public\".\"soko_bot_tool_call\".\"input\", \"public\".\"soko_bot_tool_call\".\"status\"::text, \"public\".\"soko_bot_tool_call\".\"result\", \"public\".\"soko_bot_tool_call\".\"errorKind\", \"public\".\"soko_bot_tool_call\".\"errorDetail\", \"public\".\"soko_bot_tool_call\".\"operationKey\", \"public\".\"soko_bot_tool_call\".\"actorBotId\", \"public\".\"soko_bot_tool_call\".\"targetId\", \"public\".\"soko_bot_tool_call\".\"disposition\"::text, \"public\".\"soko_bot_tool_call\".\"effectEventId\", \"public\".\"soko_bot_tool_call\".\"observedVersion\", \"public\".\"soko_bot_tool_call\".\"committedAt\", \"public\".\"soko_bot_tool_call\".\"verification\"::text",
+          "binds": [
+            "<id 1>",
+            "2026-11-29 12:00:00",
+            "2026-11-29 12:00:00",
+            "01960001-0001-7001-8001-000000030131",
+            "preview",
+            "preview_result",
+            "3b2a300265fc09c00f9df67ad4938ff10f9e610d3cdcd00829fcf59538e17879",
+            "{\"reference\":{\"kind\":\"job\",\"id\":\"fixture-result-job-elsewhere\"}}",
+            "COMPLETED",
+            "{\"workspaceId\":\"01960001-0001-7001-8001-000000030002\",\"reference\":{\"kind\":\"job\",\"id\":\"fixture-result-job-elsewhere\"},\"data\":{\"id\":\"01960001-0001-7001-8001-000000030313\",\"state\":\"available\",\"capturedAt\":\"2026-11-29T12:00:00.000Z\",\"kind\":\"job\",\"title\":\"Mainnet elsewhere\",\"status\":\"completed\",\"summary\":\"Mainnet elsewhere\",\"sourceHref\":\"/agents/fixture-result-agent-mainnet/jobs/fixture-result-job-elsewhere\",\"assignee\":\"Mainnet Agent\",\"project\":null,\"destination\":null,\"scheduledAt\":null,\"timezone\":null,\"recurrence\":null,\"question\":null,\"details\":[],\"outputs\":[],\"task\":null,\"social\":null,\"actor\":null,\"agent\":{\"name\":\"Mainnet Agent\",\"icon\":null},\"projectOptions\":[],\"projectInfo\":null,\"decision\":null}}",
+            "NONE",
+            "{\"workspaceId\":\"01960001-0001-7001-8001-000000030002\",\"reference\":{\"kind\":\"job\",\"id\":\"fixture-result-job-elsewhere\"},\"data\":{\"id\":\"01960001-0001-7001-8001-000000030313\",\"state\":\"available\",\"capturedAt\":\"2026-11-29T12:00:00.000Z\",\"kind\":\"job\",\"title\":\"Mainnet elsewhere\",\"status\":\"completed\",\"summary\":\"Mainnet elsewhere\",\"sourceHref\":\"/agents/fixture-result-agent-mainnet/jobs/fixture-result-job-elsewhere\",\"assignee\":\"Mainnet Agent\",\"project\":null,\"destination\":null,\"scheduledAt\":null,\"timezone\":null,\"recurrence\":null,\"question\":null,\"details\":[],\"outputs\":[],\"task\":null,\"social\":null,\"actor\":null,\"agent\":{\"name\":\"Mainnet Agent\",\"icon\":null},\"projectOptions\":[],\"projectInfo\":null,\"decision\":null}}",
+            "2026-11-29 12:00:00",
+            "01960001-0001-7001-8001-000000030131",
+            "preview"
+          ]
+        },
+        {
+          "text": "SELECT \"public\".\"soko_bot_tool_call\".\"id\", \"public\".\"soko_bot_tool_call\".\"toolCallId\", \"public\".\"soko_bot_tool_call\".\"result\" FROM \"public\".\"soko_bot_tool_call\" WHERE (\"public\".\"soko_bot_tool_call\".\"turnId\" = $1 AND \"public\".\"soko_bot_tool_call\".\"capability\" = $2) OFFSET $3",
+          "binds": [
+            "01960001-0001-7001-8001-000000030131",
+            "preview_result",
+            "0"
+          ]
+        },
+        {
+          "text": "COMMIT",
+          "binds": []
+        }
+      ],
+      "digest": "780961b8a41de2e12f3093ad5250324951ecc7da3af4d7ced73c322b8e3fc4fc"
+    },
+    "batch": {
+      "outcome": {
+        "status": 200,
+        "body": "{\"data\":[{\"messageId\":\"01960001-0001-7001-8001-000000030211\",\"results\":[{\"id\":\"01960001-0001-7001-8001-000000030311\",\"state\":\"available\",\"capturedAt\":\"2026-11-29T12:00:00.000Z\",\"kind\":\"job\",\"title\":\"Recorded title\",\"status\":\"completed\",\"summary\":\"Updated fixture-result-job-on-both\",\"sourceHref\":\"/agents/a/jobs/fixture-result-job-on-both\",\"assignee\":null,\"project\":null,\"destination\":null,\"scheduledAt\":null,\"timezone\":null,\"recurrence\":null,\"question\":null,\"details\":[],\"outputs\":[],\"task\":null,\"social\":null,\"actor\":null,\"agent\":null,\"projectOptions\":[],\"projectInfo\":null,\"decision\":null}]},{\"messageId\":\"01960001-0001-7001-8001-000000030212\",\"results\":[{\"id\":\"01960001-0001-7001-8001-000000030312\",\"state\":\"available\",\"capturedAt\":\"2026-11-29T12:00:00.000Z\",\"kind\":\"job\",\"title\":\"Recorded title\",\"status\":\"completed\",\"summary\":\"Updated fixture-result-job-elsewhere\",\"sourceHref\":\"/agents/a/jobs/fixture-result-job-elsewhere\",\"assignee\":null,\"project\":null,\"destination\":null,\"scheduledAt\":null,\"timezone\":null,\"recurrence\":null,\"question\":null,\"details\":[],\"outputs\":[],\"task\":null,\"social\":null,\"actor\":null,\"agent\":null,\"projectOptions\":[],\"projectInfo\":null,\"decision\":null}]}],\"meta\":{\"timestamp\":\"2026-11-29T12:00:00.000Z\"}}"
+      },
+      "statements": [
+        {
+          "text": "INSERT INTO \"public\".\"vendor_grant\" (\"id\",\"createdAt\",\"updatedAt\",\"vendorId\",\"workspaceId\",\"permission\",\"status\",\"resolvedAt\",\"resolvedById\",\"grantedOnWorkspaceCreate\") VALUES ($1,$2,$3,$4,$5,CAST($6::text AS \"public\".\"VendorPermission\"),CAST($7::text AS \"public\".\"VendorGrantStatus\"),$8,$9,$10) RETURNING \"public\".\"vendor_grant\".\"id\", \"public\".\"vendor_grant\".\"createdAt\", \"public\".\"vendor_grant\".\"updatedAt\", \"public\".\"vendor_grant\".\"vendorId\", \"public\".\"vendor_grant\".\"workspaceId\", \"public\".\"vendor_grant\".\"permission\"::text, \"public\".\"vendor_grant\".\"status\"::text, \"public\".\"vendor_grant\".\"resolvedAt\", \"public\".\"vendor_grant\".\"resolvedById\", \"public\".\"vendor_grant\".\"requestedByUserId\", \"public\".\"vendor_grant\".\"grantedOnWorkspaceCreate\"",
+          "binds": [
+            "<id 2>",
+            "2026-11-29 12:00:00",
+            "2026-11-29 12:00:00",
+            "<id 3>",
+            "01960001-0001-7001-8001-000000030002",
+            "workspace",
+            "GRANTED",
+            "2026-11-29 12:00:00",
+            null,
+            true
+          ]
+        },
+        {
+          "text": "SELECT \"public\".\"AgentMetadataOverride\".\"id\", \"public\".\"AgentMetadataOverride\".\"createdAt\", \"public\".\"AgentMetadataOverride\".\"updatedAt\", \"public\".\"AgentMetadataOverride\".\"agentId\", \"public\".\"AgentMetadataOverride\".\"name\", \"public\".\"AgentMetadataOverride\".\"description\", \"public\".\"AgentMetadataOverride\".\"apiBaseUrl\", \"public\".\"AgentMetadataOverride\".\"capabilityName\", \"public\".\"AgentMetadataOverride\".\"capabilityVersion\", \"public\".\"AgentMetadataOverride\".\"authorName\", \"public\".\"AgentMetadataOverride\".\"authorImage\", \"public\".\"AgentMetadataOverride\".\"authorContactEmail\", \"public\".\"AgentMetadataOverride\".\"authorContactOther\", \"public\".\"AgentMetadataOverride\".\"authorOrganization\", \"public\".\"AgentMetadataOverride\".\"legalPrivacyPolicy\", \"public\".\"AgentMetadataOverride\".\"legalDpa\", \"public\".\"AgentMetadataOverride\".\"legalTerms\", \"public\".\"AgentMetadataOverride\".\"legalOther\", \"public\".\"AgentMetadataOverride\".\"image\" FROM \"public\".\"AgentMetadataOverride\" WHERE \"public\".\"AgentMetadataOverride\".\"agentId\" IN ($1) OFFSET $2",
+          "binds": ["fixture-result-agent-mainnet", "0"]
+        },
+        {
+          "text": "SELECT \"public\".\"AgentMetadataOverride\".\"id\", \"public\".\"AgentMetadataOverride\".\"createdAt\", \"public\".\"AgentMetadataOverride\".\"updatedAt\", \"public\".\"AgentMetadataOverride\".\"agentId\", \"public\".\"AgentMetadataOverride\".\"name\", \"public\".\"AgentMetadataOverride\".\"description\", \"public\".\"AgentMetadataOverride\".\"apiBaseUrl\", \"public\".\"AgentMetadataOverride\".\"capabilityName\", \"public\".\"AgentMetadataOverride\".\"capabilityVersion\", \"public\".\"AgentMetadataOverride\".\"authorName\", \"public\".\"AgentMetadataOverride\".\"authorImage\", \"public\".\"AgentMetadataOverride\".\"authorContactEmail\", \"public\".\"AgentMetadataOverride\".\"authorContactOther\", \"public\".\"AgentMetadataOverride\".\"authorOrganization\", \"public\".\"AgentMetadataOverride\".\"legalPrivacyPolicy\", \"public\".\"AgentMetadataOverride\".\"legalDpa\", \"public\".\"AgentMetadataOverride\".\"legalTerms\", \"public\".\"AgentMetadataOverride\".\"legalOther\", \"public\".\"AgentMetadataOverride\".\"image\" FROM \"public\".\"AgentMetadataOverride\" WHERE \"public\".\"AgentMetadataOverride\".\"agentId\" IN ($1) OFFSET $2",
+          "binds": ["fixture-result-agent-mainnet", "0"]
+        },
+        {
+          "text": "SELECT \"public\".\"Agent\".\"id\", \"public\".\"Agent\".\"createdAt\", \"public\".\"Agent\".\"updatedAt\", \"public\".\"Agent\".\"blockchainIdentifier\", \"public\".\"Agent\".\"registryIdentity\", \"public\".\"Agent\".\"registryVersion\", \"public\".\"Agent\".\"name\", \"public\".\"Agent\".\"description\", \"public\".\"Agent\".\"apiBaseUrl\", \"public\".\"Agent\".\"type\"::text, \"public\".\"Agent\".\"openApiSpecUrl\", \"public\".\"Agent\".\"x402ResourcesUrl\", \"public\".\"Agent\".\"supersededByAgentIdentifier\", \"public\".\"Agent\".\"capabilityName\", \"public\".\"Agent\".\"capabilityVersion\", \"public\".\"Agent\".\"authorName\", \"public\".\"Agent\".\"authorImage\", \"public\".\"Agent\".\"authorContactEmail\", \"public\".\"Agent\".\"authorContactOther\", \"public\".\"Agent\".\"authorOrganization\", \"public\".\"Agent\".\"legalPrivacyPolicy\", \"public\".\"Agent\".\"legalDpa\", \"public\".\"Agent\".\"legalTerms\", \"public\".\"Agent\".\"legalOther\", \"public\".\"Agent\".\"lastUptimeCheck\", \"public\".\"Agent\".\"uptimeCount\", \"public\".\"Agent\".\"uptimeCheckCount\", \"public\".\"Agent\".\"image\", \"public\".\"Agent\".\"icon\", \"public\".\"Agent\".\"metadataVersion\", \"public\".\"Agent\".\"paymentType\"::text, \"public\".\"Agent\".\"pricingId\", \"public\".\"Agent\".\"status\"::text, \"public\".\"Agent\".\"isShown\", \"public\".\"Agent\".\"riskClassification\"::text, \"public\".\"Agent\".\"summary\", \"public\".\"Agent\".\"summaryDeclinedAt\", \"public\".\"Agent\".\"jobCount\" FROM \"public\".\"Agent\" WHERE \"public\".\"Agent\".\"id\" IN ($1) OFFSET $2",
+          "binds": ["fixture-result-agent-mainnet", "0"]
+        },
+        {
+          "text": "SELECT \"public\".\"Agent\".\"id\", \"public\".\"Agent\".\"createdAt\", \"public\".\"Agent\".\"updatedAt\", \"public\".\"Agent\".\"blockchainIdentifier\", \"public\".\"Agent\".\"registryIdentity\", \"public\".\"Agent\".\"registryVersion\", \"public\".\"Agent\".\"name\", \"public\".\"Agent\".\"description\", \"public\".\"Agent\".\"apiBaseUrl\", \"public\".\"Agent\".\"type\"::text, \"public\".\"Agent\".\"openApiSpecUrl\", \"public\".\"Agent\".\"x402ResourcesUrl\", \"public\".\"Agent\".\"supersededByAgentIdentifier\", \"public\".\"Agent\".\"capabilityName\", \"public\".\"Agent\".\"capabilityVersion\", \"public\".\"Agent\".\"authorName\", \"public\".\"Agent\".\"authorImage\", \"public\".\"Agent\".\"authorContactEmail\", \"public\".\"Agent\".\"authorContactOther\", \"public\".\"Agent\".\"authorOrganization\", \"public\".\"Agent\".\"legalPrivacyPolicy\", \"public\".\"Agent\".\"legalDpa\", \"public\".\"Agent\".\"legalTerms\", \"public\".\"Agent\".\"legalOther\", \"public\".\"Agent\".\"lastUptimeCheck\", \"public\".\"Agent\".\"uptimeCount\", \"public\".\"Agent\".\"uptimeCheckCount\", \"public\".\"Agent\".\"image\", \"public\".\"Agent\".\"icon\", \"public\".\"Agent\".\"metadataVersion\", \"public\".\"Agent\".\"paymentType\"::text, \"public\".\"Agent\".\"pricingId\", \"public\".\"Agent\".\"status\"::text, \"public\".\"Agent\".\"isShown\", \"public\".\"Agent\".\"riskClassification\"::text, \"public\".\"Agent\".\"summary\", \"public\".\"Agent\".\"summaryDeclinedAt\", \"public\".\"Agent\".\"jobCount\" FROM \"public\".\"Agent\" WHERE \"public\".\"Agent\".\"id\" IN ($1) OFFSET $2",
+          "binds": ["fixture-result-agent-mainnet", "0"]
+        },
+        {
+          "text": "SELECT \"public\".\"Job\".\"id\", \"public\".\"Job\".\"createdAt\", \"public\".\"Job\".\"updatedAt\", \"public\".\"Job\".\"ownerId\", \"public\".\"Job\".\"creatorUserId\", \"public\".\"Job\".\"creatorCoworkerId\", \"public\".\"Job\".\"creatorSokoBotId\", \"public\".\"Job\".\"organizationId\", \"public\".\"Job\".\"agentId\", \"public\".\"Job\".\"agentJobId\", \"public\".\"Job\".\"jobType\"::text, \"public\".\"Job\".\"blockchainIdentifier\", \"public\".\"Job\".\"agentBlockchainIdentifier\", \"public\".\"Job\".\"agentApiBaseUrl\", \"public\".\"Job\".\"paymentSourceType\", \"public\".\"Job\".\"supportedPaymentSourceIndex\", \"public\".\"Job\".\"purchaseAmounts\", \"public\".\"Job\".\"purchaseAmountMatchRequired\", \"public\".\"Job\".\"identifierFromPurchaser\", \"public\".\"Job\".\"payByTime\", \"public\".\"Job\".\"submitResultTime\", \"public\".\"Job\".\"unlockTime\", \"public\".\"Job\".\"externalDisputeUnlockTime\", \"public\".\"Job\".\"sellerVkey\", \"public\".\"Job\".\"transactionId\", \"public\".\"Job\".\"refundedTransactionId\", \"public\".\"Job\".\"name\", \"public\".\"Job\".\"workspaceId\", \"public\".\"Job\".\"taskId\", \"public\".\"Job\".\"projectId\" FROM \"public\".\"Job\" LEFT JOIN \"public\".\"task\" AS \"j0\" ON (\"j0\".\"id\") = (\"public\".\"Job\".\"taskId\") WHERE (\"public\".\"Job\".\"id\" = $1 AND \"public\".\"Job\".\"workspaceId\" = $2 AND (\"public\".\"Job\".\"taskId\" IS NULL OR ((\"j0\".\"visibility\" = CAST($3::text AS \"public\".\"TaskVisibility\") OR (\"j0\".\"visibility\" = CAST($4::text AS \"public\".\"TaskVisibility\") AND \"j0\".\"ownerId\" = $5)) AND (\"j0\".\"id\" IS NOT NULL)))) LIMIT $6 OFFSET $7",
+          "binds": [
+            "fixture-result-job-elsewhere",
+            "01960001-0001-7001-8001-000000030002",
+            "PUBLIC",
+            "PRIVATE",
+            "fixture:result-network:owner",
+            "1",
+            "0"
+          ]
+        },
+        {
+          "text": "SELECT \"public\".\"Job\".\"id\", \"public\".\"Job\".\"createdAt\", \"public\".\"Job\".\"updatedAt\", \"public\".\"Job\".\"ownerId\", \"public\".\"Job\".\"creatorUserId\", \"public\".\"Job\".\"creatorCoworkerId\", \"public\".\"Job\".\"creatorSokoBotId\", \"public\".\"Job\".\"organizationId\", \"public\".\"Job\".\"agentId\", \"public\".\"Job\".\"agentJobId\", \"public\".\"Job\".\"jobType\"::text, \"public\".\"Job\".\"blockchainIdentifier\", \"public\".\"Job\".\"agentBlockchainIdentifier\", \"public\".\"Job\".\"agentApiBaseUrl\", \"public\".\"Job\".\"paymentSourceType\", \"public\".\"Job\".\"supportedPaymentSourceIndex\", \"public\".\"Job\".\"purchaseAmounts\", \"public\".\"Job\".\"purchaseAmountMatchRequired\", \"public\".\"Job\".\"identifierFromPurchaser\", \"public\".\"Job\".\"payByTime\", \"public\".\"Job\".\"submitResultTime\", \"public\".\"Job\".\"unlockTime\", \"public\".\"Job\".\"externalDisputeUnlockTime\", \"public\".\"Job\".\"sellerVkey\", \"public\".\"Job\".\"transactionId\", \"public\".\"Job\".\"refundedTransactionId\", \"public\".\"Job\".\"name\", \"public\".\"Job\".\"workspaceId\", \"public\".\"Job\".\"taskId\", \"public\".\"Job\".\"projectId\" FROM \"public\".\"Job\" LEFT JOIN \"public\".\"task\" AS \"j0\" ON (\"j0\".\"id\") = (\"public\".\"Job\".\"taskId\") WHERE (\"public\".\"Job\".\"id\" = $1 AND \"public\".\"Job\".\"workspaceId\" = $2 AND (\"public\".\"Job\".\"taskId\" IS NULL OR ((\"j0\".\"visibility\" = CAST($3::text AS \"public\".\"TaskVisibility\") OR (\"j0\".\"visibility\" = CAST($4::text AS \"public\".\"TaskVisibility\") AND \"j0\".\"ownerId\" = $5)) AND (\"j0\".\"id\" IS NOT NULL)))) LIMIT $6 OFFSET $7",
+          "binds": [
+            "fixture-result-job-on-both",
+            "01960001-0001-7001-8001-000000030002",
+            "PUBLIC",
+            "PRIVATE",
+            "fixture:result-network:owner",
+            "1",
+            "0"
+          ]
+        },
+        {
+          "text": "SELECT \"public\".\"Job\".\"id\", \"public\".\"Job\".\"createdAt\", \"public\".\"Job\".\"updatedAt\", \"public\".\"Job\".\"ownerId\", \"public\".\"Job\".\"creatorUserId\", \"public\".\"Job\".\"creatorCoworkerId\", \"public\".\"Job\".\"creatorSokoBotId\", \"public\".\"Job\".\"organizationId\", \"public\".\"Job\".\"agentId\", \"public\".\"Job\".\"agentJobId\", \"public\".\"Job\".\"jobType\"::text, \"public\".\"Job\".\"blockchainIdentifier\", \"public\".\"Job\".\"agentBlockchainIdentifier\", \"public\".\"Job\".\"agentApiBaseUrl\", \"public\".\"Job\".\"paymentSourceType\", \"public\".\"Job\".\"supportedPaymentSourceIndex\", \"public\".\"Job\".\"purchaseAmounts\", \"public\".\"Job\".\"purchaseAmountMatchRequired\", \"public\".\"Job\".\"identifierFromPurchaser\", \"public\".\"Job\".\"payByTime\", \"public\".\"Job\".\"submitResultTime\", \"public\".\"Job\".\"unlockTime\", \"public\".\"Job\".\"externalDisputeUnlockTime\", \"public\".\"Job\".\"sellerVkey\", \"public\".\"Job\".\"transactionId\", \"public\".\"Job\".\"refundedTransactionId\", \"public\".\"Job\".\"name\", \"public\".\"Job\".\"workspaceId\", \"public\".\"Job\".\"taskId\", \"public\".\"Job\".\"projectId\" FROM \"public\".\"Job\" WHERE (\"public\".\"Job\".\"id\" = $1 AND \"public\".\"Job\".\"workspaceId\" = $2) LIMIT $3 OFFSET $4",
+          "binds": [
+            "fixture-result-job-elsewhere",
+            "01960001-0001-7001-8001-000000030002",
+            "1",
+            "0"
+          ]
+        },
+        {
+          "text": "SELECT \"public\".\"Job\".\"id\", \"public\".\"Job\".\"createdAt\", \"public\".\"Job\".\"updatedAt\", \"public\".\"Job\".\"ownerId\", \"public\".\"Job\".\"creatorUserId\", \"public\".\"Job\".\"creatorCoworkerId\", \"public\".\"Job\".\"creatorSokoBotId\", \"public\".\"Job\".\"organizationId\", \"public\".\"Job\".\"agentId\", \"public\".\"Job\".\"agentJobId\", \"public\".\"Job\".\"jobType\"::text, \"public\".\"Job\".\"blockchainIdentifier\", \"public\".\"Job\".\"agentBlockchainIdentifier\", \"public\".\"Job\".\"agentApiBaseUrl\", \"public\".\"Job\".\"paymentSourceType\", \"public\".\"Job\".\"supportedPaymentSourceIndex\", \"public\".\"Job\".\"purchaseAmounts\", \"public\".\"Job\".\"purchaseAmountMatchRequired\", \"public\".\"Job\".\"identifierFromPurchaser\", \"public\".\"Job\".\"payByTime\", \"public\".\"Job\".\"submitResultTime\", \"public\".\"Job\".\"unlockTime\", \"public\".\"Job\".\"externalDisputeUnlockTime\", \"public\".\"Job\".\"sellerVkey\", \"public\".\"Job\".\"transactionId\", \"public\".\"Job\".\"refundedTransactionId\", \"public\".\"Job\".\"name\", \"public\".\"Job\".\"workspaceId\", \"public\".\"Job\".\"taskId\", \"public\".\"Job\".\"projectId\" FROM \"public\".\"Job\" WHERE (\"public\".\"Job\".\"id\" = $1 AND \"public\".\"Job\".\"workspaceId\" = $2) LIMIT $3 OFFSET $4",
+          "binds": [
+            "fixture-result-job-on-both",
+            "01960001-0001-7001-8001-000000030002",
+            "1",
+            "0"
+          ]
+        },
+        {
+          "text": "SELECT \"public\".\"Transaction\".\"id\", \"public\".\"Transaction\".\"createdAt\", \"public\".\"Transaction\".\"updatedAt\", \"public\".\"Transaction\".\"amount\", \"public\".\"Transaction\".\"userId\", \"public\".\"Transaction\".\"organizationId\" FROM \"public\".\"Transaction\" WHERE \"public\".\"Transaction\".\"id\" IN ($1) OFFSET $2",
+          "binds": [null, "0"]
+        },
+        {
+          "text": "SELECT \"public\".\"Transaction\".\"id\", \"public\".\"Transaction\".\"createdAt\", \"public\".\"Transaction\".\"updatedAt\", \"public\".\"Transaction\".\"amount\", \"public\".\"Transaction\".\"userId\", \"public\".\"Transaction\".\"organizationId\" FROM \"public\".\"Transaction\" WHERE \"public\".\"Transaction\".\"id\" IN ($1) OFFSET $2",
+          "binds": [null, "0"]
+        },
+        {
+          "text": "SELECT \"public\".\"Transaction\".\"id\", \"public\".\"Transaction\".\"createdAt\", \"public\".\"Transaction\".\"updatedAt\", \"public\".\"Transaction\".\"amount\", \"public\".\"Transaction\".\"userId\", \"public\".\"Transaction\".\"organizationId\" FROM \"public\".\"Transaction\" WHERE \"public\".\"Transaction\".\"id\" IN ($1) OFFSET $2",
+          "binds": [null, "0"]
+        },
+        {
+          "text": "SELECT \"public\".\"Transaction\".\"id\", \"public\".\"Transaction\".\"createdAt\", \"public\".\"Transaction\".\"updatedAt\", \"public\".\"Transaction\".\"amount\", \"public\".\"Transaction\".\"userId\", \"public\".\"Transaction\".\"organizationId\" FROM \"public\".\"Transaction\" WHERE \"public\".\"Transaction\".\"id\" IN ($1) OFFSET $2",
+          "binds": [null, "0"]
+        },
+        {
+          "text": "SELECT \"public\".\"blob\".\"id\", \"public\".\"blob\".\"createdAt\", \"public\".\"blob\".\"updatedAt\", \"public\".\"blob\".\"fileUrl\", \"public\".\"blob\".\"name\", \"public\".\"blob\".\"mimeType\", \"public\".\"blob\".\"size\", \"public\".\"blob\".\"sourceUrl\", \"public\".\"blob\".\"status\"::text, \"public\".\"blob\".\"eventId\" FROM \"public\".\"blob\" WHERE \"public\".\"blob\".\"eventId\" IN ($1) OFFSET $2",
+          "binds": ["fixture-result-job-elsewhere-done", "0"]
+        },
+        {
+          "text": "SELECT \"public\".\"blob\".\"id\", \"public\".\"blob\".\"createdAt\", \"public\".\"blob\".\"updatedAt\", \"public\".\"blob\".\"fileUrl\", \"public\".\"blob\".\"name\", \"public\".\"blob\".\"mimeType\", \"public\".\"blob\".\"size\", \"public\".\"blob\".\"sourceUrl\", \"public\".\"blob\".\"status\"::text, \"public\".\"blob\".\"eventId\" FROM \"public\".\"blob\" WHERE \"public\".\"blob\".\"eventId\" IN ($1) OFFSET $2",
+          "binds": ["fixture-result-job-on-both-done", "0"]
+        },
+        {
+          "text": "SELECT \"public\".\"chat_room\".\"id\", \"public\".\"chat_room\".\"organizationId\", \"public\".\"chat_room\".\"kind\", \"public\".\"chat_room\".\"discoverability\" FROM \"public\".\"chat_room\" WHERE (\"public\".\"chat_room\".\"id\" = $1 AND \"public\".\"chat_room\".\"archivedAt\" IS NULL AND EXISTS(SELECT \"t0\".\"roomId\" FROM \"public\".\"chat_room_user_member\" AS \"t0\" WHERE (\"t0\".\"userId\" = $2 AND (\"public\".\"chat_room\".\"id\") = (\"t0\".\"roomId\") AND \"t0\".\"roomId\" IS NOT NULL))) LIMIT $3 OFFSET $4",
+          "binds": [
+            "01960001-0001-7001-8001-000000030041",
+            "fixture:result-network:owner",
+            "1",
+            "0"
+          ]
+        },
+        {
+          "text": "SELECT \"public\".\"chat_room_message\".\"id\", \"public\".\"chat_room_message\".\"metadata\" FROM \"public\".\"chat_room_message\" WHERE (\"public\".\"chat_room_message\".\"id\" IN ($1,$2) AND \"public\".\"chat_room_message\".\"roomId\" = $3 AND \"public\".\"chat_room_message\".\"deletedAt\" IS NULL) OFFSET $4",
+          "binds": [
+            "01960001-0001-7001-8001-000000030211",
+            "01960001-0001-7001-8001-000000030212",
+            "01960001-0001-7001-8001-000000030041",
+            "0"
+          ]
+        },
+        {
+          "text": "SELECT \"public\".\"chat_room_user_member\".\"id\", \"public\".\"chat_room_user_member\".\"access\", \"public\".\"chat_room_user_member\".\"roomId\" FROM \"public\".\"chat_room_user_member\" WHERE (\"public\".\"chat_room_user_member\".\"userId\" = $1 AND \"public\".\"chat_room_user_member\".\"roomId\" IN ($2)) ORDER BY \"public\".\"chat_room_user_member\".\"id\" ASC OFFSET $3",
+          "binds": [
+            "fixture:result-network:owner",
+            "01960001-0001-7001-8001-000000030041",
+            "0"
+          ]
+        },
+        {
+          "text": "SELECT \"public\".\"coworker\".\"id\", \"public\".\"coworker\".\"name\", \"public\".\"coworker\".\"image\", \"public\".\"coworker\".\"slug\", \"public\".\"coworker\".\"vendorId\" FROM \"public\".\"coworker\" WHERE \"public\".\"coworker\".\"id\" IN ($1) OFFSET $2",
+          "binds": [null, "0"]
+        },
+        {
+          "text": "SELECT \"public\".\"coworker\".\"id\", \"public\".\"coworker\".\"name\", \"public\".\"coworker\".\"image\", \"public\".\"coworker\".\"slug\", \"public\".\"coworker\".\"vendorId\" FROM \"public\".\"coworker\" WHERE \"public\".\"coworker\".\"id\" IN ($1) OFFSET $2",
+          "binds": [null, "0"]
+        },
+        {
+          "text": "SELECT \"public\".\"jobEvent\".\"id\", \"public\".\"jobEvent\".\"createdAt\", \"public\".\"jobEvent\".\"updatedAt\", \"public\".\"jobEvent\".\"jobId\", \"public\".\"jobEvent\".\"statusHash\", \"public\".\"jobEvent\".\"status\"::text, \"public\".\"jobEvent\".\"inputSchema\", \"public\".\"jobEvent\".\"result\" FROM \"public\".\"jobEvent\" WHERE \"public\".\"jobEvent\".\"jobId\" IN ($1) ORDER BY \"public\".\"jobEvent\".\"createdAt\" DESC OFFSET $2",
+          "binds": ["fixture-result-job-elsewhere", "0"]
+        },
+        {
+          "text": "SELECT \"public\".\"jobEvent\".\"id\", \"public\".\"jobEvent\".\"createdAt\", \"public\".\"jobEvent\".\"updatedAt\", \"public\".\"jobEvent\".\"jobId\", \"public\".\"jobEvent\".\"statusHash\", \"public\".\"jobEvent\".\"status\"::text, \"public\".\"jobEvent\".\"inputSchema\", \"public\".\"jobEvent\".\"result\" FROM \"public\".\"jobEvent\" WHERE \"public\".\"jobEvent\".\"jobId\" IN ($1) ORDER BY \"public\".\"jobEvent\".\"createdAt\" DESC OFFSET $2",
+          "binds": ["fixture-result-job-on-both", "0"]
+        },
+        {
+          "text": "SELECT \"public\".\"jobInput\".\"id\", \"public\".\"jobInput\".\"createdAt\", \"public\".\"jobInput\".\"updatedAt\", \"public\".\"jobInput\".\"eventId\", \"public\".\"jobInput\".\"input\", \"public\".\"jobInput\".\"inputHash\", \"public\".\"jobInput\".\"signature\" FROM \"public\".\"jobInput\" WHERE \"public\".\"jobInput\".\"eventId\" IN ($1) OFFSET $2",
+          "binds": ["fixture-result-job-elsewhere-done", "0"]
+        },
+        {
+          "text": "SELECT \"public\".\"jobInput\".\"id\", \"public\".\"jobInput\".\"createdAt\", \"public\".\"jobInput\".\"updatedAt\", \"public\".\"jobInput\".\"eventId\", \"public\".\"jobInput\".\"input\", \"public\".\"jobInput\".\"inputHash\", \"public\".\"jobInput\".\"signature\" FROM \"public\".\"jobInput\" WHERE \"public\".\"jobInput\".\"eventId\" IN ($1) OFFSET $2",
+          "binds": ["fixture-result-job-on-both-done", "0"]
+        },
+        {
+          "text": "SELECT \"public\".\"jobPurchase\".\"id\", \"public\".\"jobPurchase\".\"createdAt\", \"public\".\"jobPurchase\".\"updatedAt\", \"public\".\"jobPurchase\".\"externalId\", \"public\".\"jobPurchase\".\"jobId\", \"public\".\"jobPurchase\".\"onChainStatus\"::text, \"public\".\"jobPurchase\".\"onChainTransactionHash\", \"public\".\"jobPurchase\".\"onChainTransactionStatus\"::text, \"public\".\"jobPurchase\".\"resultHash\", \"public\".\"jobPurchase\".\"nextAction\"::text, \"public\".\"jobPurchase\".\"nextActionErrorType\"::text, \"public\".\"jobPurchase\".\"nextActionErrorNote\", \"public\".\"jobPurchase\".\"errorNote\", \"public\".\"jobPurchase\".\"errorNoteKey\" FROM \"public\".\"jobPurchase\" WHERE \"public\".\"jobPurchase\".\"jobId\" IN ($1) OFFSET $2",
+          "binds": ["fixture-result-job-elsewhere", "0"]
+        },
+        {
+          "text": "SELECT \"public\".\"jobPurchase\".\"id\", \"public\".\"jobPurchase\".\"createdAt\", \"public\".\"jobPurchase\".\"updatedAt\", \"public\".\"jobPurchase\".\"externalId\", \"public\".\"jobPurchase\".\"jobId\", \"public\".\"jobPurchase\".\"onChainStatus\"::text, \"public\".\"jobPurchase\".\"onChainTransactionHash\", \"public\".\"jobPurchase\".\"onChainTransactionStatus\"::text, \"public\".\"jobPurchase\".\"resultHash\", \"public\".\"jobPurchase\".\"nextAction\"::text, \"public\".\"jobPurchase\".\"nextActionErrorType\"::text, \"public\".\"jobPurchase\".\"nextActionErrorNote\", \"public\".\"jobPurchase\".\"errorNote\", \"public\".\"jobPurchase\".\"errorNoteKey\" FROM \"public\".\"jobPurchase\" WHERE \"public\".\"jobPurchase\".\"jobId\" IN ($1) OFFSET $2",
+          "binds": ["fixture-result-job-on-both", "0"]
+        },
+        {
+          "text": "SELECT \"public\".\"jobShare\".\"id\", \"public\".\"jobShare\".\"createdAt\", \"public\".\"jobShare\".\"updatedAt\", \"public\".\"jobShare\".\"jobId\", \"public\".\"jobShare\".\"taskId\", \"public\".\"jobShare\".\"token\", \"public\".\"jobShare\".\"allowSearchIndexing\" FROM \"public\".\"jobShare\" WHERE \"public\".\"jobShare\".\"jobId\" IN ($1) OFFSET $2",
+          "binds": ["fixture-result-job-elsewhere", "0"]
+        },
+        {
+          "text": "SELECT \"public\".\"jobShare\".\"id\", \"public\".\"jobShare\".\"createdAt\", \"public\".\"jobShare\".\"updatedAt\", \"public\".\"jobShare\".\"jobId\", \"public\".\"jobShare\".\"taskId\", \"public\".\"jobShare\".\"token\", \"public\".\"jobShare\".\"allowSearchIndexing\" FROM \"public\".\"jobShare\" WHERE \"public\".\"jobShare\".\"jobId\" IN ($1) OFFSET $2",
+          "binds": ["fixture-result-job-on-both", "0"]
+        },
+        {
+          "text": "SELECT \"public\".\"link\".\"id\", \"public\".\"link\".\"createdAt\", \"public\".\"link\".\"updatedAt\", \"public\".\"link\".\"url\", \"public\".\"link\".\"title\", \"public\".\"link\".\"eventId\" FROM \"public\".\"link\" WHERE \"public\".\"link\".\"eventId\" IN ($1) OFFSET $2",
+          "binds": ["fixture-result-job-elsewhere-done", "0"]
+        },
+        {
+          "text": "SELECT \"public\".\"link\".\"id\", \"public\".\"link\".\"createdAt\", \"public\".\"link\".\"updatedAt\", \"public\".\"link\".\"url\", \"public\".\"link\".\"title\", \"public\".\"link\".\"eventId\" FROM \"public\".\"link\" WHERE \"public\".\"link\".\"eventId\" IN ($1) OFFSET $2",
+          "binds": ["fixture-result-job-on-both-done", "0"]
+        },
+        {
+          "text": "SELECT \"public\".\"member\".\"id\" FROM \"public\".\"member\" WHERE ((\"public\".\"member\".\"userId\" = $1 AND \"public\".\"member\".\"organizationId\" = $2) AND 1=1) LIMIT $3 OFFSET $4",
+          "binds": [
+            "fixture:result-network:owner",
+            "fixture:result-network",
+            "1",
+            "0"
+          ]
+        },
+        {
+          "text": "SELECT \"public\".\"member\".\"id\", \"public\".\"member\".\"userId\", \"public\".\"member\".\"organizationId\", \"public\".\"member\".\"role\", \"public\".\"member\".\"seatAssignedAt\", \"public\".\"member\".\"createdAt\" FROM \"public\".\"member\" WHERE ((\"public\".\"member\".\"userId\" = $1 AND \"public\".\"member\".\"organizationId\" = $2) AND 1=1) LIMIT $3 OFFSET $4",
+          "binds": [
+            "fixture:result-network:owner",
+            "fixture:result-network",
+            "1",
+            "0"
+          ]
+        },
+        {
+          "text": "SELECT \"public\".\"organization\".\"id\", \"public\".\"organization\".\"name\", \"public\".\"organization\".\"slug\" FROM \"public\".\"organization\" WHERE \"public\".\"organization\".\"id\" IN ($1) OFFSET $2",
+          "binds": ["fixture:result-network", "0"]
+        },
+        {
+          "text": "SELECT \"public\".\"organization\".\"id\", \"public\".\"organization\".\"name\", \"public\".\"organization\".\"slug\" FROM \"public\".\"organization\" WHERE \"public\".\"organization\".\"id\" IN ($1) OFFSET $2",
+          "binds": ["fixture:result-network", "0"]
+        },
+        {
+          "text": "SELECT \"public\".\"organization\".\"id\", \"public\".\"organization\".\"name\", \"public\".\"organization\".\"slug\", \"public\".\"organization\".\"logo\", \"public\".\"organization\".\"metadata\", \"public\".\"organization\".\"createdAt\", \"public\".\"organization\".\"stripeCustomerId\", \"public\".\"organization\".\"preprodEnabled\" FROM \"public\".\"organization\" WHERE (\"public\".\"organization\".\"id\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
+          "binds": ["fixture:result-network", "1", "0"]
+        },
+        {
+          "text": "SELECT \"public\".\"organization\".\"id\", \"public\".\"organization\".\"name\", \"public\".\"organization\".\"slug\", \"public\".\"organization\".\"logo\", \"public\".\"organization\".\"metadata\", \"public\".\"organization\".\"createdAt\", \"public\".\"organization\".\"stripeCustomerId\", \"public\".\"organization\".\"preprodEnabled\" FROM \"public\".\"organization\" WHERE \"public\".\"organization\".\"id\" IN ($1) OFFSET $2",
+          "binds": ["fixture:result-network", "0"]
+        },
+        {
+          "text": "SELECT \"public\".\"organization\".\"id\", \"public\".\"organization\".\"name\", \"public\".\"organization\".\"slug\", \"public\".\"organization\".\"logo\", \"public\".\"organization\".\"metadata\", \"public\".\"organization\".\"createdAt\", \"public\".\"organization\".\"stripeCustomerId\", \"public\".\"organization\".\"preprodEnabled\" FROM \"public\".\"organization\" WHERE \"public\".\"organization\".\"id\" IN ($1) OFFSET $2",
+          "binds": ["fixture:result-network", "0"]
+        },
+        {
+          "text": "SELECT \"public\".\"soko_bot\".\"id\", \"public\".\"soko_bot\".\"name\", \"public\".\"soko_bot\".\"avatarSeed\", \"public\".\"soko_bot\".\"avatarImageUrl\", \"public\".\"soko_bot\".\"versionId\", \"public\".\"soko_bot\".\"userId\" FROM \"public\".\"soko_bot\" WHERE \"public\".\"soko_bot\".\"id\" IN ($1) OFFSET $2",
+          "binds": [null, "0"]
+        },
+        {
+          "text": "SELECT \"public\".\"soko_bot\".\"id\", \"public\".\"soko_bot\".\"name\", \"public\".\"soko_bot\".\"avatarSeed\", \"public\".\"soko_bot\".\"avatarImageUrl\", \"public\".\"soko_bot\".\"versionId\", \"public\".\"soko_bot\".\"userId\" FROM \"public\".\"soko_bot\" WHERE \"public\".\"soko_bot\".\"id\" IN ($1) OFFSET $2",
+          "binds": [null, "0"]
+        },
+        {
+          "text": "SELECT \"public\".\"user\".\"id\", \"public\".\"user\".\"name\", \"public\".\"user\".\"firstName\", \"public\".\"user\".\"lastName\", \"public\".\"user\".\"email\", \"public\".\"user\".\"emailVerified\", \"public\".\"user\".\"image\", \"public\".\"user\".\"logo\", \"public\".\"user\".\"metadata\", \"public\".\"user\".\"role\", \"public\".\"user\".\"banned\", \"public\".\"user\".\"banReason\", \"public\".\"user\".\"banExpires\", \"public\".\"user\".\"createdAt\", \"public\".\"user\".\"updatedAt\", \"public\".\"user\".\"stripeCustomerId\", \"public\".\"user\".\"preferredOrganizationId\", \"public\".\"user\".\"marketingOptIn\", \"public\".\"user\".\"termsAccepted\", \"public\".\"user\".\"preprodEnabled\", \"public\".\"user\".\"notificationsOptIn\", \"public\".\"user\".\"pushOptIn\", \"public\".\"user\".\"hideRoomUnreadCount\", \"public\".\"user\".\"tagDirectMessages\", \"public\".\"user\".\"hideWeekFromStandup\" FROM \"public\".\"user\" WHERE \"public\".\"user\".\"id\" IN ($1) OFFSET $2",
+          "binds": ["fixture:result-network:owner", "0"]
+        },
+        {
+          "text": "SELECT \"public\".\"user\".\"id\", \"public\".\"user\".\"name\", \"public\".\"user\".\"firstName\", \"public\".\"user\".\"lastName\", \"public\".\"user\".\"email\", \"public\".\"user\".\"emailVerified\", \"public\".\"user\".\"image\", \"public\".\"user\".\"logo\", \"public\".\"user\".\"metadata\", \"public\".\"user\".\"role\", \"public\".\"user\".\"banned\", \"public\".\"user\".\"banReason\", \"public\".\"user\".\"banExpires\", \"public\".\"user\".\"createdAt\", \"public\".\"user\".\"updatedAt\", \"public\".\"user\".\"stripeCustomerId\", \"public\".\"user\".\"preferredOrganizationId\", \"public\".\"user\".\"marketingOptIn\", \"public\".\"user\".\"termsAccepted\", \"public\".\"user\".\"preprodEnabled\", \"public\".\"user\".\"notificationsOptIn\", \"public\".\"user\".\"pushOptIn\", \"public\".\"user\".\"hideRoomUnreadCount\", \"public\".\"user\".\"tagDirectMessages\", \"public\".\"user\".\"hideWeekFromStandup\" FROM \"public\".\"user\" WHERE \"public\".\"user\".\"id\" IN ($1) OFFSET $2",
+          "binds": ["fixture:result-network:owner", "0"]
+        },
+        {
+          "text": "SELECT \"public\".\"user\".\"id\", \"public\".\"user\".\"name\", \"public\".\"user\".\"image\" FROM \"public\".\"user\" WHERE \"public\".\"user\".\"id\" IN ($1) OFFSET $2",
+          "binds": [null, "0"]
+        },
+        {
+          "text": "SELECT \"public\".\"user\".\"id\", \"public\".\"user\".\"name\", \"public\".\"user\".\"image\" FROM \"public\".\"user\" WHERE \"public\".\"user\".\"id\" IN ($1) OFFSET $2",
+          "binds": [null, "0"]
+        },
+        {
+          "text": "SELECT \"public\".\"user\".\"id\", \"public\".\"user\".\"name\", \"public\".\"user\".\"image\" FROM \"public\".\"user\" WHERE \"public\".\"user\".\"id\" IN (NULL) OFFSET $1",
+          "binds": ["0"]
+        },
+        {
+          "text": "SELECT \"public\".\"user\".\"id\", \"public\".\"user\".\"name\", \"public\".\"user\".\"image\" FROM \"public\".\"user\" WHERE \"public\".\"user\".\"id\" IN (NULL) OFFSET $1",
+          "binds": ["0"]
+        },
+        {
+          "text": "SELECT \"public\".\"vendor\".\"id\" FROM \"public\".\"vendor\" WHERE (\"public\".\"vendor\".\"id\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
+          "binds": ["<id 3>", "1", "0"]
+        },
+        {
+          "text": "SELECT \"public\".\"vendor_grant\".\"id\" FROM \"public\".\"vendor_grant\" WHERE ((\"public\".\"vendor_grant\".\"vendorId\" = $1 AND \"public\".\"vendor_grant\".\"workspaceId\" = $2) AND 1=1) LIMIT $3 OFFSET $4",
+          "binds": ["<id 3>", "01960001-0001-7001-8001-000000030002", "1", "0"]
+        },
+        {
+          "text": "SELECT \"public\".\"workspace\".\"id\", \"public\".\"workspace\".\"createdAt\", \"public\".\"workspace\".\"updatedAt\", \"public\".\"workspace\".\"calendarRevision\", \"public\".\"workspace\".\"userId\", \"public\".\"workspace\".\"organizationId\" FROM \"public\".\"workspace\" WHERE (\"public\".\"workspace\".\"organizationId\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
+          "binds": ["fixture:result-network", "1", "0"]
+        },
+        {
+          "text": "SELECT \"public\".\"workspace\".\"id\", \"public\".\"workspace\".\"createdAt\", \"public\".\"workspace\".\"updatedAt\", \"public\".\"workspace\".\"calendarRevision\", \"public\".\"workspace\".\"userId\", \"public\".\"workspace\".\"organizationId\" FROM \"public\".\"workspace\" WHERE \"public\".\"workspace\".\"id\" IN ($1) OFFSET $2",
+          "binds": ["01960001-0001-7001-8001-000000030002", "0"]
+        },
+        {
+          "text": "SELECT \"public\".\"workspace\".\"id\", \"public\".\"workspace\".\"createdAt\", \"public\".\"workspace\".\"updatedAt\", \"public\".\"workspace\".\"calendarRevision\", \"public\".\"workspace\".\"userId\", \"public\".\"workspace\".\"organizationId\" FROM \"public\".\"workspace\" WHERE \"public\".\"workspace\".\"id\" IN ($1) OFFSET $2",
+          "binds": ["01960001-0001-7001-8001-000000030002", "0"]
+        },
+        {
+          "text": "SELECT \"public\".\"workspace\".\"id\", \"public\".\"workspace\".\"userId\", \"public\".\"workspace\".\"organizationId\" FROM \"public\".\"workspace\" LEFT JOIN \"public\".\"organization\" AS \"j0\" ON (\"j0\".\"id\") = (\"public\".\"workspace\".\"organizationId\") WHERE (\"public\".\"workspace\".\"id\" IN ($1) AND (\"public\".\"workspace\".\"userId\" = $2 OR (EXISTS(SELECT \"t1\".\"organizationId\" FROM \"public\".\"member\" AS \"t1\" WHERE (\"t1\".\"userId\" = $3 AND (\"j0\".\"id\") = (\"t1\".\"organizationId\") AND \"t1\".\"organizationId\" IS NOT NULL)) AND (\"j0\".\"id\" IS NOT NULL)))) OFFSET $4",
+          "binds": [
+            "01960001-0001-7001-8001-000000030002",
+            "fixture:result-network:owner",
+            "fixture:result-network:owner",
+            "0"
+          ]
+        }
+      ],
+      "digest": "7088869de58555f266a101d30a1404ac7e0ce0dfecfb8fa26863195b86c04ad4"
+    },
+    "message": {
+      "outcome": {
+        "status": 200,
+        "body": "{\"data\":[{\"id\":\"01960001-0001-7001-8001-000000030311\",\"state\":\"available\",\"capturedAt\":\"2026-11-29T12:00:00.000Z\",\"kind\":\"job\",\"title\":\"Recorded title\",\"status\":\"completed\",\"summary\":\"Updated fixture-result-job-on-both\",\"sourceHref\":\"/agents/a/jobs/fixture-result-job-on-both\",\"assignee\":null,\"project\":null,\"destination\":null,\"scheduledAt\":null,\"timezone\":null,\"recurrence\":null,\"question\":null,\"details\":[],\"outputs\":[],\"task\":null,\"social\":null,\"actor\":null,\"agent\":null,\"projectOptions\":[],\"projectInfo\":null,\"decision\":null}],\"meta\":{\"timestamp\":\"2026-11-29T12:00:00.000Z\"}}"
+      },
+      "statements": [
+        {
+          "text": "SELECT \"public\".\"AgentMetadataOverride\".\"id\", \"public\".\"AgentMetadataOverride\".\"createdAt\", \"public\".\"AgentMetadataOverride\".\"updatedAt\", \"public\".\"AgentMetadataOverride\".\"agentId\", \"public\".\"AgentMetadataOverride\".\"name\", \"public\".\"AgentMetadataOverride\".\"description\", \"public\".\"AgentMetadataOverride\".\"apiBaseUrl\", \"public\".\"AgentMetadataOverride\".\"capabilityName\", \"public\".\"AgentMetadataOverride\".\"capabilityVersion\", \"public\".\"AgentMetadataOverride\".\"authorName\", \"public\".\"AgentMetadataOverride\".\"authorImage\", \"public\".\"AgentMetadataOverride\".\"authorContactEmail\", \"public\".\"AgentMetadataOverride\".\"authorContactOther\", \"public\".\"AgentMetadataOverride\".\"authorOrganization\", \"public\".\"AgentMetadataOverride\".\"legalPrivacyPolicy\", \"public\".\"AgentMetadataOverride\".\"legalDpa\", \"public\".\"AgentMetadataOverride\".\"legalTerms\", \"public\".\"AgentMetadataOverride\".\"legalOther\", \"public\".\"AgentMetadataOverride\".\"image\" FROM \"public\".\"AgentMetadataOverride\" WHERE \"public\".\"AgentMetadataOverride\".\"agentId\" IN ($1) OFFSET $2",
+          "binds": ["fixture-result-agent-mainnet", "0"]
+        },
+        {
+          "text": "SELECT \"public\".\"Agent\".\"id\", \"public\".\"Agent\".\"createdAt\", \"public\".\"Agent\".\"updatedAt\", \"public\".\"Agent\".\"blockchainIdentifier\", \"public\".\"Agent\".\"registryIdentity\", \"public\".\"Agent\".\"registryVersion\", \"public\".\"Agent\".\"name\", \"public\".\"Agent\".\"description\", \"public\".\"Agent\".\"apiBaseUrl\", \"public\".\"Agent\".\"type\"::text, \"public\".\"Agent\".\"openApiSpecUrl\", \"public\".\"Agent\".\"x402ResourcesUrl\", \"public\".\"Agent\".\"supersededByAgentIdentifier\", \"public\".\"Agent\".\"capabilityName\", \"public\".\"Agent\".\"capabilityVersion\", \"public\".\"Agent\".\"authorName\", \"public\".\"Agent\".\"authorImage\", \"public\".\"Agent\".\"authorContactEmail\", \"public\".\"Agent\".\"authorContactOther\", \"public\".\"Agent\".\"authorOrganization\", \"public\".\"Agent\".\"legalPrivacyPolicy\", \"public\".\"Agent\".\"legalDpa\", \"public\".\"Agent\".\"legalTerms\", \"public\".\"Agent\".\"legalOther\", \"public\".\"Agent\".\"lastUptimeCheck\", \"public\".\"Agent\".\"uptimeCount\", \"public\".\"Agent\".\"uptimeCheckCount\", \"public\".\"Agent\".\"image\", \"public\".\"Agent\".\"icon\", \"public\".\"Agent\".\"metadataVersion\", \"public\".\"Agent\".\"paymentType\"::text, \"public\".\"Agent\".\"pricingId\", \"public\".\"Agent\".\"status\"::text, \"public\".\"Agent\".\"isShown\", \"public\".\"Agent\".\"riskClassification\"::text, \"public\".\"Agent\".\"summary\", \"public\".\"Agent\".\"summaryDeclinedAt\", \"public\".\"Agent\".\"jobCount\" FROM \"public\".\"Agent\" WHERE \"public\".\"Agent\".\"id\" IN ($1) OFFSET $2",
+          "binds": ["fixture-result-agent-mainnet", "0"]
+        },
+        {
+          "text": "SELECT \"public\".\"Job\".\"id\", \"public\".\"Job\".\"createdAt\", \"public\".\"Job\".\"updatedAt\", \"public\".\"Job\".\"ownerId\", \"public\".\"Job\".\"creatorUserId\", \"public\".\"Job\".\"creatorCoworkerId\", \"public\".\"Job\".\"creatorSokoBotId\", \"public\".\"Job\".\"organizationId\", \"public\".\"Job\".\"agentId\", \"public\".\"Job\".\"agentJobId\", \"public\".\"Job\".\"jobType\"::text, \"public\".\"Job\".\"blockchainIdentifier\", \"public\".\"Job\".\"agentBlockchainIdentifier\", \"public\".\"Job\".\"agentApiBaseUrl\", \"public\".\"Job\".\"paymentSourceType\", \"public\".\"Job\".\"supportedPaymentSourceIndex\", \"public\".\"Job\".\"purchaseAmounts\", \"public\".\"Job\".\"purchaseAmountMatchRequired\", \"public\".\"Job\".\"identifierFromPurchaser\", \"public\".\"Job\".\"payByTime\", \"public\".\"Job\".\"submitResultTime\", \"public\".\"Job\".\"unlockTime\", \"public\".\"Job\".\"externalDisputeUnlockTime\", \"public\".\"Job\".\"sellerVkey\", \"public\".\"Job\".\"transactionId\", \"public\".\"Job\".\"refundedTransactionId\", \"public\".\"Job\".\"name\", \"public\".\"Job\".\"workspaceId\", \"public\".\"Job\".\"taskId\", \"public\".\"Job\".\"projectId\" FROM \"public\".\"Job\" LEFT JOIN \"public\".\"task\" AS \"j0\" ON (\"j0\".\"id\") = (\"public\".\"Job\".\"taskId\") WHERE (\"public\".\"Job\".\"id\" = $1 AND \"public\".\"Job\".\"workspaceId\" = $2 AND (\"public\".\"Job\".\"taskId\" IS NULL OR ((\"j0\".\"visibility\" = CAST($3::text AS \"public\".\"TaskVisibility\") OR (\"j0\".\"visibility\" = CAST($4::text AS \"public\".\"TaskVisibility\") AND \"j0\".\"ownerId\" = $5)) AND (\"j0\".\"id\" IS NOT NULL)))) LIMIT $6 OFFSET $7",
+          "binds": [
+            "fixture-result-job-on-both",
+            "01960001-0001-7001-8001-000000030002",
+            "PUBLIC",
+            "PRIVATE",
+            "fixture:result-network:owner",
+            "1",
+            "0"
+          ]
+        },
+        {
+          "text": "SELECT \"public\".\"Job\".\"id\", \"public\".\"Job\".\"createdAt\", \"public\".\"Job\".\"updatedAt\", \"public\".\"Job\".\"ownerId\", \"public\".\"Job\".\"creatorUserId\", \"public\".\"Job\".\"creatorCoworkerId\", \"public\".\"Job\".\"creatorSokoBotId\", \"public\".\"Job\".\"organizationId\", \"public\".\"Job\".\"agentId\", \"public\".\"Job\".\"agentJobId\", \"public\".\"Job\".\"jobType\"::text, \"public\".\"Job\".\"blockchainIdentifier\", \"public\".\"Job\".\"agentBlockchainIdentifier\", \"public\".\"Job\".\"agentApiBaseUrl\", \"public\".\"Job\".\"paymentSourceType\", \"public\".\"Job\".\"supportedPaymentSourceIndex\", \"public\".\"Job\".\"purchaseAmounts\", \"public\".\"Job\".\"purchaseAmountMatchRequired\", \"public\".\"Job\".\"identifierFromPurchaser\", \"public\".\"Job\".\"payByTime\", \"public\".\"Job\".\"submitResultTime\", \"public\".\"Job\".\"unlockTime\", \"public\".\"Job\".\"externalDisputeUnlockTime\", \"public\".\"Job\".\"sellerVkey\", \"public\".\"Job\".\"transactionId\", \"public\".\"Job\".\"refundedTransactionId\", \"public\".\"Job\".\"name\", \"public\".\"Job\".\"workspaceId\", \"public\".\"Job\".\"taskId\", \"public\".\"Job\".\"projectId\" FROM \"public\".\"Job\" WHERE (\"public\".\"Job\".\"id\" = $1 AND \"public\".\"Job\".\"workspaceId\" = $2) LIMIT $3 OFFSET $4",
+          "binds": [
+            "fixture-result-job-on-both",
+            "01960001-0001-7001-8001-000000030002",
+            "1",
+            "0"
+          ]
+        },
+        {
+          "text": "SELECT \"public\".\"Transaction\".\"id\", \"public\".\"Transaction\".\"createdAt\", \"public\".\"Transaction\".\"updatedAt\", \"public\".\"Transaction\".\"amount\", \"public\".\"Transaction\".\"userId\", \"public\".\"Transaction\".\"organizationId\" FROM \"public\".\"Transaction\" WHERE \"public\".\"Transaction\".\"id\" IN ($1) OFFSET $2",
+          "binds": [null, "0"]
+        },
+        {
+          "text": "SELECT \"public\".\"Transaction\".\"id\", \"public\".\"Transaction\".\"createdAt\", \"public\".\"Transaction\".\"updatedAt\", \"public\".\"Transaction\".\"amount\", \"public\".\"Transaction\".\"userId\", \"public\".\"Transaction\".\"organizationId\" FROM \"public\".\"Transaction\" WHERE \"public\".\"Transaction\".\"id\" IN ($1) OFFSET $2",
+          "binds": [null, "0"]
+        },
+        {
+          "text": "SELECT \"public\".\"blob\".\"id\", \"public\".\"blob\".\"createdAt\", \"public\".\"blob\".\"updatedAt\", \"public\".\"blob\".\"fileUrl\", \"public\".\"blob\".\"name\", \"public\".\"blob\".\"mimeType\", \"public\".\"blob\".\"size\", \"public\".\"blob\".\"sourceUrl\", \"public\".\"blob\".\"status\"::text, \"public\".\"blob\".\"eventId\" FROM \"public\".\"blob\" WHERE \"public\".\"blob\".\"eventId\" IN ($1) OFFSET $2",
+          "binds": ["fixture-result-job-on-both-done", "0"]
+        },
+        {
+          "text": "SELECT \"public\".\"chat_room\".\"id\", \"public\".\"chat_room\".\"organizationId\", \"public\".\"chat_room\".\"kind\", \"public\".\"chat_room\".\"discoverability\" FROM \"public\".\"chat_room\" WHERE (\"public\".\"chat_room\".\"id\" = $1 AND \"public\".\"chat_room\".\"archivedAt\" IS NULL AND EXISTS(SELECT \"t0\".\"roomId\" FROM \"public\".\"chat_room_user_member\" AS \"t0\" WHERE (\"t0\".\"userId\" = $2 AND (\"public\".\"chat_room\".\"id\") = (\"t0\".\"roomId\") AND \"t0\".\"roomId\" IS NOT NULL))) LIMIT $3 OFFSET $4",
+          "binds": [
+            "01960001-0001-7001-8001-000000030041",
+            "fixture:result-network:owner",
+            "1",
+            "0"
+          ]
+        },
+        {
+          "text": "SELECT \"public\".\"chat_room_message\".\"id\", \"public\".\"chat_room_message\".\"metadata\" FROM \"public\".\"chat_room_message\" WHERE (\"public\".\"chat_room_message\".\"id\" = $1 AND \"public\".\"chat_room_message\".\"roomId\" = $2 AND \"public\".\"chat_room_message\".\"deletedAt\" IS NULL) LIMIT $3 OFFSET $4",
+          "binds": [
+            "01960001-0001-7001-8001-000000030211",
+            "01960001-0001-7001-8001-000000030041",
+            "1",
+            "0"
+          ]
+        },
+        {
+          "text": "SELECT \"public\".\"chat_room_user_member\".\"id\", \"public\".\"chat_room_user_member\".\"access\", \"public\".\"chat_room_user_member\".\"roomId\" FROM \"public\".\"chat_room_user_member\" WHERE (\"public\".\"chat_room_user_member\".\"userId\" = $1 AND \"public\".\"chat_room_user_member\".\"roomId\" IN ($2)) ORDER BY \"public\".\"chat_room_user_member\".\"id\" ASC OFFSET $3",
+          "binds": [
+            "fixture:result-network:owner",
+            "01960001-0001-7001-8001-000000030041",
+            "0"
+          ]
+        },
+        {
+          "text": "SELECT \"public\".\"coworker\".\"id\", \"public\".\"coworker\".\"name\", \"public\".\"coworker\".\"image\", \"public\".\"coworker\".\"slug\", \"public\".\"coworker\".\"vendorId\" FROM \"public\".\"coworker\" WHERE \"public\".\"coworker\".\"id\" IN ($1) OFFSET $2",
+          "binds": [null, "0"]
+        },
+        {
+          "text": "SELECT \"public\".\"jobEvent\".\"id\", \"public\".\"jobEvent\".\"createdAt\", \"public\".\"jobEvent\".\"updatedAt\", \"public\".\"jobEvent\".\"jobId\", \"public\".\"jobEvent\".\"statusHash\", \"public\".\"jobEvent\".\"status\"::text, \"public\".\"jobEvent\".\"inputSchema\", \"public\".\"jobEvent\".\"result\" FROM \"public\".\"jobEvent\" WHERE \"public\".\"jobEvent\".\"jobId\" IN ($1) ORDER BY \"public\".\"jobEvent\".\"createdAt\" DESC OFFSET $2",
+          "binds": ["fixture-result-job-on-both", "0"]
+        },
+        {
+          "text": "SELECT \"public\".\"jobInput\".\"id\", \"public\".\"jobInput\".\"createdAt\", \"public\".\"jobInput\".\"updatedAt\", \"public\".\"jobInput\".\"eventId\", \"public\".\"jobInput\".\"input\", \"public\".\"jobInput\".\"inputHash\", \"public\".\"jobInput\".\"signature\" FROM \"public\".\"jobInput\" WHERE \"public\".\"jobInput\".\"eventId\" IN ($1) OFFSET $2",
+          "binds": ["fixture-result-job-on-both-done", "0"]
+        },
+        {
+          "text": "SELECT \"public\".\"jobPurchase\".\"id\", \"public\".\"jobPurchase\".\"createdAt\", \"public\".\"jobPurchase\".\"updatedAt\", \"public\".\"jobPurchase\".\"externalId\", \"public\".\"jobPurchase\".\"jobId\", \"public\".\"jobPurchase\".\"onChainStatus\"::text, \"public\".\"jobPurchase\".\"onChainTransactionHash\", \"public\".\"jobPurchase\".\"onChainTransactionStatus\"::text, \"public\".\"jobPurchase\".\"resultHash\", \"public\".\"jobPurchase\".\"nextAction\"::text, \"public\".\"jobPurchase\".\"nextActionErrorType\"::text, \"public\".\"jobPurchase\".\"nextActionErrorNote\", \"public\".\"jobPurchase\".\"errorNote\", \"public\".\"jobPurchase\".\"errorNoteKey\" FROM \"public\".\"jobPurchase\" WHERE \"public\".\"jobPurchase\".\"jobId\" IN ($1) OFFSET $2",
+          "binds": ["fixture-result-job-on-both", "0"]
+        },
+        {
+          "text": "SELECT \"public\".\"jobShare\".\"id\", \"public\".\"jobShare\".\"createdAt\", \"public\".\"jobShare\".\"updatedAt\", \"public\".\"jobShare\".\"jobId\", \"public\".\"jobShare\".\"taskId\", \"public\".\"jobShare\".\"token\", \"public\".\"jobShare\".\"allowSearchIndexing\" FROM \"public\".\"jobShare\" WHERE \"public\".\"jobShare\".\"jobId\" IN ($1) OFFSET $2",
+          "binds": ["fixture-result-job-on-both", "0"]
+        },
+        {
+          "text": "SELECT \"public\".\"link\".\"id\", \"public\".\"link\".\"createdAt\", \"public\".\"link\".\"updatedAt\", \"public\".\"link\".\"url\", \"public\".\"link\".\"title\", \"public\".\"link\".\"eventId\" FROM \"public\".\"link\" WHERE \"public\".\"link\".\"eventId\" IN ($1) OFFSET $2",
+          "binds": ["fixture-result-job-on-both-done", "0"]
+        },
+        {
+          "text": "SELECT \"public\".\"member\".\"id\" FROM \"public\".\"member\" WHERE ((\"public\".\"member\".\"userId\" = $1 AND \"public\".\"member\".\"organizationId\" = $2) AND 1=1) LIMIT $3 OFFSET $4",
+          "binds": [
+            "fixture:result-network:owner",
+            "fixture:result-network",
+            "1",
+            "0"
+          ]
+        },
+        {
+          "text": "SELECT \"public\".\"member\".\"id\", \"public\".\"member\".\"userId\", \"public\".\"member\".\"organizationId\", \"public\".\"member\".\"role\", \"public\".\"member\".\"seatAssignedAt\", \"public\".\"member\".\"createdAt\" FROM \"public\".\"member\" WHERE ((\"public\".\"member\".\"userId\" = $1 AND \"public\".\"member\".\"organizationId\" = $2) AND 1=1) LIMIT $3 OFFSET $4",
+          "binds": [
+            "fixture:result-network:owner",
+            "fixture:result-network",
+            "1",
+            "0"
+          ]
+        },
+        {
+          "text": "SELECT \"public\".\"organization\".\"id\", \"public\".\"organization\".\"name\", \"public\".\"organization\".\"slug\" FROM \"public\".\"organization\" WHERE \"public\".\"organization\".\"id\" IN ($1) OFFSET $2",
+          "binds": ["fixture:result-network", "0"]
+        },
+        {
+          "text": "SELECT \"public\".\"organization\".\"id\", \"public\".\"organization\".\"name\", \"public\".\"organization\".\"slug\", \"public\".\"organization\".\"logo\", \"public\".\"organization\".\"metadata\", \"public\".\"organization\".\"createdAt\", \"public\".\"organization\".\"stripeCustomerId\", \"public\".\"organization\".\"preprodEnabled\" FROM \"public\".\"organization\" WHERE (\"public\".\"organization\".\"id\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
+          "binds": ["fixture:result-network", "1", "0"]
+        },
+        {
+          "text": "SELECT \"public\".\"organization\".\"id\", \"public\".\"organization\".\"name\", \"public\".\"organization\".\"slug\", \"public\".\"organization\".\"logo\", \"public\".\"organization\".\"metadata\", \"public\".\"organization\".\"createdAt\", \"public\".\"organization\".\"stripeCustomerId\", \"public\".\"organization\".\"preprodEnabled\" FROM \"public\".\"organization\" WHERE \"public\".\"organization\".\"id\" IN ($1) OFFSET $2",
+          "binds": ["fixture:result-network", "0"]
+        },
+        {
+          "text": "SELECT \"public\".\"soko_bot\".\"id\", \"public\".\"soko_bot\".\"name\", \"public\".\"soko_bot\".\"avatarSeed\", \"public\".\"soko_bot\".\"avatarImageUrl\", \"public\".\"soko_bot\".\"versionId\", \"public\".\"soko_bot\".\"userId\" FROM \"public\".\"soko_bot\" WHERE \"public\".\"soko_bot\".\"id\" IN ($1) OFFSET $2",
+          "binds": [null, "0"]
+        },
+        {
+          "text": "SELECT \"public\".\"user\".\"id\", \"public\".\"user\".\"name\", \"public\".\"user\".\"firstName\", \"public\".\"user\".\"lastName\", \"public\".\"user\".\"email\", \"public\".\"user\".\"emailVerified\", \"public\".\"user\".\"image\", \"public\".\"user\".\"logo\", \"public\".\"user\".\"metadata\", \"public\".\"user\".\"role\", \"public\".\"user\".\"banned\", \"public\".\"user\".\"banReason\", \"public\".\"user\".\"banExpires\", \"public\".\"user\".\"createdAt\", \"public\".\"user\".\"updatedAt\", \"public\".\"user\".\"stripeCustomerId\", \"public\".\"user\".\"preferredOrganizationId\", \"public\".\"user\".\"marketingOptIn\", \"public\".\"user\".\"termsAccepted\", \"public\".\"user\".\"preprodEnabled\", \"public\".\"user\".\"notificationsOptIn\", \"public\".\"user\".\"pushOptIn\", \"public\".\"user\".\"hideRoomUnreadCount\", \"public\".\"user\".\"tagDirectMessages\", \"public\".\"user\".\"hideWeekFromStandup\" FROM \"public\".\"user\" WHERE \"public\".\"user\".\"id\" IN ($1) OFFSET $2",
+          "binds": ["fixture:result-network:owner", "0"]
+        },
+        {
+          "text": "SELECT \"public\".\"user\".\"id\", \"public\".\"user\".\"name\", \"public\".\"user\".\"image\" FROM \"public\".\"user\" WHERE \"public\".\"user\".\"id\" IN ($1) OFFSET $2",
+          "binds": [null, "0"]
+        },
+        {
+          "text": "SELECT \"public\".\"user\".\"id\", \"public\".\"user\".\"name\", \"public\".\"user\".\"image\" FROM \"public\".\"user\" WHERE \"public\".\"user\".\"id\" IN (NULL) OFFSET $1",
+          "binds": ["0"]
+        },
+        {
+          "text": "SELECT \"public\".\"vendor_grant\".\"id\" FROM \"public\".\"vendor_grant\" WHERE ((\"public\".\"vendor_grant\".\"vendorId\" = $1 AND \"public\".\"vendor_grant\".\"workspaceId\" = $2) AND 1=1) LIMIT $3 OFFSET $4",
+          "binds": ["<id 3>", "01960001-0001-7001-8001-000000030002", "1", "0"]
+        },
+        {
+          "text": "SELECT \"public\".\"workspace\".\"id\", \"public\".\"workspace\".\"createdAt\", \"public\".\"workspace\".\"updatedAt\", \"public\".\"workspace\".\"calendarRevision\", \"public\".\"workspace\".\"userId\", \"public\".\"workspace\".\"organizationId\" FROM \"public\".\"workspace\" WHERE (\"public\".\"workspace\".\"organizationId\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
+          "binds": ["fixture:result-network", "1", "0"]
+        },
+        {
+          "text": "SELECT \"public\".\"workspace\".\"id\", \"public\".\"workspace\".\"createdAt\", \"public\".\"workspace\".\"updatedAt\", \"public\".\"workspace\".\"calendarRevision\", \"public\".\"workspace\".\"userId\", \"public\".\"workspace\".\"organizationId\" FROM \"public\".\"workspace\" WHERE \"public\".\"workspace\".\"id\" IN ($1) OFFSET $2",
+          "binds": ["01960001-0001-7001-8001-000000030002", "0"]
+        },
+        {
+          "text": "SELECT \"public\".\"workspace\".\"id\", \"public\".\"workspace\".\"userId\", \"public\".\"workspace\".\"organizationId\" FROM \"public\".\"workspace\" LEFT JOIN \"public\".\"organization\" AS \"j0\" ON (\"j0\".\"id\") = (\"public\".\"workspace\".\"organizationId\") WHERE (\"public\".\"workspace\".\"id\" IN ($1) AND (\"public\".\"workspace\".\"userId\" = $2 OR (EXISTS(SELECT \"t1\".\"organizationId\" FROM \"public\".\"member\" AS \"t1\" WHERE (\"t1\".\"userId\" = $3 AND (\"j0\".\"id\") = (\"t1\".\"organizationId\") AND \"t1\".\"organizationId\" IS NOT NULL)) AND (\"j0\".\"id\" IS NOT NULL)))) OFFSET $4",
+          "binds": [
+            "01960001-0001-7001-8001-000000030002",
+            "fixture:result-network:owner",
+            "fixture:result-network:owner",
+            "0"
+          ]
+        }
+      ],
+      "digest": "0c51c90abf0033d67aaa961ac6c438824f538118d20c0b31b607df8df7a6bae1"
+    },
+    "turn-results": {
+      "outcome": {
+        "status": 200,
+        "body": "{\"data\":[{\"id\":\"01960001-0001-7001-8001-000000030313\",\"state\":\"available\",\"capturedAt\":\"2026-11-29T12:00:00.000Z\",\"kind\":\"job\",\"title\":\"Mainnet elsewhere\",\"status\":\"completed\",\"summary\":\"Updated fixture-result-job-elsewhere\",\"sourceHref\":\"/agents/fixture-result-agent-mainnet/jobs/fixture-result-job-elsewhere\",\"assignee\":\"Mainnet Agent\",\"project\":null,\"destination\":null,\"scheduledAt\":null,\"timezone\":null,\"recurrence\":null,\"question\":null,\"details\":[],\"outputs\":[],\"task\":null,\"social\":null,\"actor\":null,\"agent\":{\"name\":\"Mainnet Agent\",\"icon\":null},\"projectOptions\":[],\"projectInfo\":null,\"decision\":null}],\"meta\":{\"timestamp\":\"2026-11-29T12:00:00.000Z\"}}"
+      },
+      "statements": [
+        {
+          "text": "SELECT \"public\".\"AgentMetadataOverride\".\"id\", \"public\".\"AgentMetadataOverride\".\"createdAt\", \"public\".\"AgentMetadataOverride\".\"updatedAt\", \"public\".\"AgentMetadataOverride\".\"agentId\", \"public\".\"AgentMetadataOverride\".\"name\", \"public\".\"AgentMetadataOverride\".\"description\", \"public\".\"AgentMetadataOverride\".\"apiBaseUrl\", \"public\".\"AgentMetadataOverride\".\"capabilityName\", \"public\".\"AgentMetadataOverride\".\"capabilityVersion\", \"public\".\"AgentMetadataOverride\".\"authorName\", \"public\".\"AgentMetadataOverride\".\"authorImage\", \"public\".\"AgentMetadataOverride\".\"authorContactEmail\", \"public\".\"AgentMetadataOverride\".\"authorContactOther\", \"public\".\"AgentMetadataOverride\".\"authorOrganization\", \"public\".\"AgentMetadataOverride\".\"legalPrivacyPolicy\", \"public\".\"AgentMetadataOverride\".\"legalDpa\", \"public\".\"AgentMetadataOverride\".\"legalTerms\", \"public\".\"AgentMetadataOverride\".\"legalOther\", \"public\".\"AgentMetadataOverride\".\"image\" FROM \"public\".\"AgentMetadataOverride\" WHERE \"public\".\"AgentMetadataOverride\".\"agentId\" IN ($1) OFFSET $2",
+          "binds": ["fixture-result-agent-mainnet", "0"]
+        },
+        {
+          "text": "SELECT \"public\".\"Agent\".\"id\", \"public\".\"Agent\".\"createdAt\", \"public\".\"Agent\".\"updatedAt\", \"public\".\"Agent\".\"blockchainIdentifier\", \"public\".\"Agent\".\"registryIdentity\", \"public\".\"Agent\".\"registryVersion\", \"public\".\"Agent\".\"name\", \"public\".\"Agent\".\"description\", \"public\".\"Agent\".\"apiBaseUrl\", \"public\".\"Agent\".\"type\"::text, \"public\".\"Agent\".\"openApiSpecUrl\", \"public\".\"Agent\".\"x402ResourcesUrl\", \"public\".\"Agent\".\"supersededByAgentIdentifier\", \"public\".\"Agent\".\"capabilityName\", \"public\".\"Agent\".\"capabilityVersion\", \"public\".\"Agent\".\"authorName\", \"public\".\"Agent\".\"authorImage\", \"public\".\"Agent\".\"authorContactEmail\", \"public\".\"Agent\".\"authorContactOther\", \"public\".\"Agent\".\"authorOrganization\", \"public\".\"Agent\".\"legalPrivacyPolicy\", \"public\".\"Agent\".\"legalDpa\", \"public\".\"Agent\".\"legalTerms\", \"public\".\"Agent\".\"legalOther\", \"public\".\"Agent\".\"lastUptimeCheck\", \"public\".\"Agent\".\"uptimeCount\", \"public\".\"Agent\".\"uptimeCheckCount\", \"public\".\"Agent\".\"image\", \"public\".\"Agent\".\"icon\", \"public\".\"Agent\".\"metadataVersion\", \"public\".\"Agent\".\"paymentType\"::text, \"public\".\"Agent\".\"pricingId\", \"public\".\"Agent\".\"status\"::text, \"public\".\"Agent\".\"isShown\", \"public\".\"Agent\".\"riskClassification\"::text, \"public\".\"Agent\".\"summary\", \"public\".\"Agent\".\"summaryDeclinedAt\", \"public\".\"Agent\".\"jobCount\" FROM \"public\".\"Agent\" WHERE \"public\".\"Agent\".\"id\" IN ($1) OFFSET $2",
+          "binds": ["fixture-result-agent-mainnet", "0"]
+        },
+        {
+          "text": "SELECT \"public\".\"Job\".\"id\", \"public\".\"Job\".\"createdAt\", \"public\".\"Job\".\"updatedAt\", \"public\".\"Job\".\"ownerId\", \"public\".\"Job\".\"creatorUserId\", \"public\".\"Job\".\"creatorCoworkerId\", \"public\".\"Job\".\"creatorSokoBotId\", \"public\".\"Job\".\"organizationId\", \"public\".\"Job\".\"agentId\", \"public\".\"Job\".\"agentJobId\", \"public\".\"Job\".\"jobType\"::text, \"public\".\"Job\".\"blockchainIdentifier\", \"public\".\"Job\".\"agentBlockchainIdentifier\", \"public\".\"Job\".\"agentApiBaseUrl\", \"public\".\"Job\".\"paymentSourceType\", \"public\".\"Job\".\"supportedPaymentSourceIndex\", \"public\".\"Job\".\"purchaseAmounts\", \"public\".\"Job\".\"purchaseAmountMatchRequired\", \"public\".\"Job\".\"identifierFromPurchaser\", \"public\".\"Job\".\"payByTime\", \"public\".\"Job\".\"submitResultTime\", \"public\".\"Job\".\"unlockTime\", \"public\".\"Job\".\"externalDisputeUnlockTime\", \"public\".\"Job\".\"sellerVkey\", \"public\".\"Job\".\"transactionId\", \"public\".\"Job\".\"refundedTransactionId\", \"public\".\"Job\".\"name\", \"public\".\"Job\".\"workspaceId\", \"public\".\"Job\".\"taskId\", \"public\".\"Job\".\"projectId\" FROM \"public\".\"Job\" LEFT JOIN \"public\".\"task\" AS \"j0\" ON (\"j0\".\"id\") = (\"public\".\"Job\".\"taskId\") WHERE (\"public\".\"Job\".\"id\" = $1 AND \"public\".\"Job\".\"workspaceId\" = $2 AND (\"public\".\"Job\".\"taskId\" IS NULL OR ((\"j0\".\"visibility\" = CAST($3::text AS \"public\".\"TaskVisibility\") OR (\"j0\".\"visibility\" = CAST($4::text AS \"public\".\"TaskVisibility\") AND \"j0\".\"ownerId\" = $5)) AND (\"j0\".\"id\" IS NOT NULL)))) LIMIT $6 OFFSET $7",
+          "binds": [
+            "fixture-result-job-elsewhere",
+            "01960001-0001-7001-8001-000000030002",
+            "PUBLIC",
+            "PRIVATE",
+            "fixture:result-network:owner",
+            "1",
+            "0"
+          ]
+        },
+        {
+          "text": "SELECT \"public\".\"Job\".\"id\", \"public\".\"Job\".\"createdAt\", \"public\".\"Job\".\"updatedAt\", \"public\".\"Job\".\"ownerId\", \"public\".\"Job\".\"creatorUserId\", \"public\".\"Job\".\"creatorCoworkerId\", \"public\".\"Job\".\"creatorSokoBotId\", \"public\".\"Job\".\"organizationId\", \"public\".\"Job\".\"agentId\", \"public\".\"Job\".\"agentJobId\", \"public\".\"Job\".\"jobType\"::text, \"public\".\"Job\".\"blockchainIdentifier\", \"public\".\"Job\".\"agentBlockchainIdentifier\", \"public\".\"Job\".\"agentApiBaseUrl\", \"public\".\"Job\".\"paymentSourceType\", \"public\".\"Job\".\"supportedPaymentSourceIndex\", \"public\".\"Job\".\"purchaseAmounts\", \"public\".\"Job\".\"purchaseAmountMatchRequired\", \"public\".\"Job\".\"identifierFromPurchaser\", \"public\".\"Job\".\"payByTime\", \"public\".\"Job\".\"submitResultTime\", \"public\".\"Job\".\"unlockTime\", \"public\".\"Job\".\"externalDisputeUnlockTime\", \"public\".\"Job\".\"sellerVkey\", \"public\".\"Job\".\"transactionId\", \"public\".\"Job\".\"refundedTransactionId\", \"public\".\"Job\".\"name\", \"public\".\"Job\".\"workspaceId\", \"public\".\"Job\".\"taskId\", \"public\".\"Job\".\"projectId\" FROM \"public\".\"Job\" WHERE (\"public\".\"Job\".\"id\" = $1 AND \"public\".\"Job\".\"workspaceId\" = $2) LIMIT $3 OFFSET $4",
+          "binds": [
+            "fixture-result-job-elsewhere",
+            "01960001-0001-7001-8001-000000030002",
+            "1",
+            "0"
+          ]
+        },
+        {
+          "text": "SELECT \"public\".\"Transaction\".\"id\", \"public\".\"Transaction\".\"createdAt\", \"public\".\"Transaction\".\"updatedAt\", \"public\".\"Transaction\".\"amount\", \"public\".\"Transaction\".\"userId\", \"public\".\"Transaction\".\"organizationId\" FROM \"public\".\"Transaction\" WHERE \"public\".\"Transaction\".\"id\" IN ($1) OFFSET $2",
+          "binds": [null, "0"]
+        },
+        {
+          "text": "SELECT \"public\".\"Transaction\".\"id\", \"public\".\"Transaction\".\"createdAt\", \"public\".\"Transaction\".\"updatedAt\", \"public\".\"Transaction\".\"amount\", \"public\".\"Transaction\".\"userId\", \"public\".\"Transaction\".\"organizationId\" FROM \"public\".\"Transaction\" WHERE \"public\".\"Transaction\".\"id\" IN ($1) OFFSET $2",
+          "binds": [null, "0"]
+        },
+        {
+          "text": "SELECT \"public\".\"blob\".\"id\", \"public\".\"blob\".\"createdAt\", \"public\".\"blob\".\"updatedAt\", \"public\".\"blob\".\"fileUrl\", \"public\".\"blob\".\"name\", \"public\".\"blob\".\"mimeType\", \"public\".\"blob\".\"size\", \"public\".\"blob\".\"sourceUrl\", \"public\".\"blob\".\"status\"::text, \"public\".\"blob\".\"eventId\" FROM \"public\".\"blob\" WHERE \"public\".\"blob\".\"eventId\" IN ($1) OFFSET $2",
+          "binds": ["fixture-result-job-elsewhere-done", "0"]
+        },
+        {
+          "text": "SELECT \"public\".\"coworker\".\"id\", \"public\".\"coworker\".\"name\", \"public\".\"coworker\".\"image\", \"public\".\"coworker\".\"slug\", \"public\".\"coworker\".\"vendorId\" FROM \"public\".\"coworker\" WHERE \"public\".\"coworker\".\"id\" IN ($1) OFFSET $2",
+          "binds": [null, "0"]
+        },
+        {
+          "text": "SELECT \"public\".\"jobEvent\".\"id\", \"public\".\"jobEvent\".\"createdAt\", \"public\".\"jobEvent\".\"updatedAt\", \"public\".\"jobEvent\".\"jobId\", \"public\".\"jobEvent\".\"statusHash\", \"public\".\"jobEvent\".\"status\"::text, \"public\".\"jobEvent\".\"inputSchema\", \"public\".\"jobEvent\".\"result\" FROM \"public\".\"jobEvent\" WHERE \"public\".\"jobEvent\".\"jobId\" IN ($1) ORDER BY \"public\".\"jobEvent\".\"createdAt\" DESC OFFSET $2",
+          "binds": ["fixture-result-job-elsewhere", "0"]
+        },
+        {
+          "text": "SELECT \"public\".\"jobInput\".\"id\", \"public\".\"jobInput\".\"createdAt\", \"public\".\"jobInput\".\"updatedAt\", \"public\".\"jobInput\".\"eventId\", \"public\".\"jobInput\".\"input\", \"public\".\"jobInput\".\"inputHash\", \"public\".\"jobInput\".\"signature\" FROM \"public\".\"jobInput\" WHERE \"public\".\"jobInput\".\"eventId\" IN ($1) OFFSET $2",
+          "binds": ["fixture-result-job-elsewhere-done", "0"]
+        },
+        {
+          "text": "SELECT \"public\".\"jobPurchase\".\"id\", \"public\".\"jobPurchase\".\"createdAt\", \"public\".\"jobPurchase\".\"updatedAt\", \"public\".\"jobPurchase\".\"externalId\", \"public\".\"jobPurchase\".\"jobId\", \"public\".\"jobPurchase\".\"onChainStatus\"::text, \"public\".\"jobPurchase\".\"onChainTransactionHash\", \"public\".\"jobPurchase\".\"onChainTransactionStatus\"::text, \"public\".\"jobPurchase\".\"resultHash\", \"public\".\"jobPurchase\".\"nextAction\"::text, \"public\".\"jobPurchase\".\"nextActionErrorType\"::text, \"public\".\"jobPurchase\".\"nextActionErrorNote\", \"public\".\"jobPurchase\".\"errorNote\", \"public\".\"jobPurchase\".\"errorNoteKey\" FROM \"public\".\"jobPurchase\" WHERE \"public\".\"jobPurchase\".\"jobId\" IN ($1) OFFSET $2",
+          "binds": ["fixture-result-job-elsewhere", "0"]
+        },
+        {
+          "text": "SELECT \"public\".\"jobShare\".\"id\", \"public\".\"jobShare\".\"createdAt\", \"public\".\"jobShare\".\"updatedAt\", \"public\".\"jobShare\".\"jobId\", \"public\".\"jobShare\".\"taskId\", \"public\".\"jobShare\".\"token\", \"public\".\"jobShare\".\"allowSearchIndexing\" FROM \"public\".\"jobShare\" WHERE \"public\".\"jobShare\".\"jobId\" IN ($1) OFFSET $2",
+          "binds": ["fixture-result-job-elsewhere", "0"]
+        },
+        {
+          "text": "SELECT \"public\".\"link\".\"id\", \"public\".\"link\".\"createdAt\", \"public\".\"link\".\"updatedAt\", \"public\".\"link\".\"url\", \"public\".\"link\".\"title\", \"public\".\"link\".\"eventId\" FROM \"public\".\"link\" WHERE \"public\".\"link\".\"eventId\" IN ($1) OFFSET $2",
+          "binds": ["fixture-result-job-elsewhere-done", "0"]
+        },
+        {
+          "text": "SELECT \"public\".\"member\".\"id\" FROM \"public\".\"member\" WHERE ((\"public\".\"member\".\"userId\" = $1 AND \"public\".\"member\".\"organizationId\" = $2) AND 1=1) LIMIT $3 OFFSET $4",
+          "binds": [
+            "fixture:result-network:owner",
+            "fixture:result-network",
+            "1",
+            "0"
+          ]
+        },
+        {
+          "text": "SELECT \"public\".\"organization\".\"id\", \"public\".\"organization\".\"name\", \"public\".\"organization\".\"slug\" FROM \"public\".\"organization\" WHERE \"public\".\"organization\".\"id\" IN ($1) OFFSET $2",
+          "binds": ["fixture:result-network", "0"]
+        },
+        {
+          "text": "SELECT \"public\".\"organization\".\"id\", \"public\".\"organization\".\"name\", \"public\".\"organization\".\"slug\", \"public\".\"organization\".\"logo\", \"public\".\"organization\".\"metadata\", \"public\".\"organization\".\"createdAt\", \"public\".\"organization\".\"stripeCustomerId\", \"public\".\"organization\".\"preprodEnabled\" FROM \"public\".\"organization\" WHERE \"public\".\"organization\".\"id\" IN ($1) OFFSET $2",
+          "binds": ["fixture:result-network", "0"]
+        },
+        {
+          "text": "SELECT \"public\".\"soko_bot\".\"id\", \"public\".\"soko_bot\".\"name\", \"public\".\"soko_bot\".\"avatarSeed\", \"public\".\"soko_bot\".\"avatarImageUrl\", \"public\".\"soko_bot\".\"versionId\", \"public\".\"soko_bot\".\"userId\" FROM \"public\".\"soko_bot\" WHERE \"public\".\"soko_bot\".\"id\" IN ($1) OFFSET $2",
+          "binds": [null, "0"]
+        },
+        {
+          "text": "SELECT \"public\".\"soko_bot_tool_call\".\"id\", \"public\".\"soko_bot_tool_call\".\"result\" FROM \"public\".\"soko_bot_tool_call\" WHERE (\"public\".\"soko_bot_tool_call\".\"turnId\" = $1 AND \"public\".\"soko_bot_tool_call\".\"capability\" = $2 AND \"public\".\"soko_bot_tool_call\".\"status\" = CAST($3::text AS \"public\".\"SokoBotToolCallStatus\")) ORDER BY \"public\".\"soko_bot_tool_call\".\"createdAt\" ASC LIMIT $4 OFFSET $5",
+          "binds": [
+            "01960001-0001-7001-8001-000000030131",
+            "preview_result",
+            "COMPLETED",
+            "24",
+            "0"
+          ]
+        },
+        {
+          "text": "SELECT \"public\".\"soko_bot_turn\".\"id\" FROM \"public\".\"soko_bot_turn\" LEFT JOIN \"public\".\"soko_bot\" AS \"j0\" ON (\"j0\".\"id\") = (\"public\".\"soko_bot_turn\".\"sokoBotId\") WHERE (\"public\".\"soko_bot_turn\".\"id\" = $1 AND \"public\".\"soko_bot_turn\".\"requestedByUserId\" = $2 AND (\"j0\".\"userId\" = $3 AND (\"j0\".\"id\" IS NOT NULL)) AND \"public\".\"soko_bot_turn\".\"status\" = CAST($4::text AS \"public\".\"SokoBotTurnStatus\")) LIMIT $5 OFFSET $6",
+          "binds": [
+            "01960001-0001-7001-8001-000000030131",
+            "fixture:result-network:owner",
+            "fixture:result-network:owner",
+            "COMPLETED",
+            "1",
+            "0"
+          ]
+        },
+        {
+          "text": "SELECT \"public\".\"user\".\"id\", \"public\".\"user\".\"name\", \"public\".\"user\".\"firstName\", \"public\".\"user\".\"lastName\", \"public\".\"user\".\"email\", \"public\".\"user\".\"emailVerified\", \"public\".\"user\".\"image\", \"public\".\"user\".\"logo\", \"public\".\"user\".\"metadata\", \"public\".\"user\".\"role\", \"public\".\"user\".\"banned\", \"public\".\"user\".\"banReason\", \"public\".\"user\".\"banExpires\", \"public\".\"user\".\"createdAt\", \"public\".\"user\".\"updatedAt\", \"public\".\"user\".\"stripeCustomerId\", \"public\".\"user\".\"preferredOrganizationId\", \"public\".\"user\".\"marketingOptIn\", \"public\".\"user\".\"termsAccepted\", \"public\".\"user\".\"preprodEnabled\", \"public\".\"user\".\"notificationsOptIn\", \"public\".\"user\".\"pushOptIn\", \"public\".\"user\".\"hideRoomUnreadCount\", \"public\".\"user\".\"tagDirectMessages\", \"public\".\"user\".\"hideWeekFromStandup\" FROM \"public\".\"user\" WHERE \"public\".\"user\".\"id\" IN ($1) OFFSET $2",
+          "binds": ["fixture:result-network:owner", "0"]
+        },
+        {
+          "text": "SELECT \"public\".\"user\".\"id\", \"public\".\"user\".\"name\", \"public\".\"user\".\"image\" FROM \"public\".\"user\" WHERE \"public\".\"user\".\"id\" IN ($1) OFFSET $2",
+          "binds": [null, "0"]
+        },
+        {
+          "text": "SELECT \"public\".\"user\".\"id\", \"public\".\"user\".\"name\", \"public\".\"user\".\"image\" FROM \"public\".\"user\" WHERE \"public\".\"user\".\"id\" IN (NULL) OFFSET $1",
+          "binds": ["0"]
+        },
+        {
+          "text": "SELECT \"public\".\"workspace\".\"id\", \"public\".\"workspace\".\"createdAt\", \"public\".\"workspace\".\"updatedAt\", \"public\".\"workspace\".\"calendarRevision\", \"public\".\"workspace\".\"userId\", \"public\".\"workspace\".\"organizationId\" FROM \"public\".\"workspace\" WHERE (\"public\".\"workspace\".\"organizationId\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
+          "binds": ["fixture:result-network", "1", "0"]
+        },
+        {
+          "text": "SELECT \"public\".\"workspace\".\"id\", \"public\".\"workspace\".\"createdAt\", \"public\".\"workspace\".\"updatedAt\", \"public\".\"workspace\".\"calendarRevision\", \"public\".\"workspace\".\"userId\", \"public\".\"workspace\".\"organizationId\" FROM \"public\".\"workspace\" WHERE \"public\".\"workspace\".\"id\" IN ($1) OFFSET $2",
+          "binds": ["01960001-0001-7001-8001-000000030002", "0"]
+        },
+        {
+          "text": "SELECT \"public\".\"workspace\".\"id\", \"public\".\"workspace\".\"userId\", \"public\".\"workspace\".\"organizationId\" FROM \"public\".\"workspace\" LEFT JOIN \"public\".\"organization\" AS \"j0\" ON (\"j0\".\"id\") = (\"public\".\"workspace\".\"organizationId\") WHERE (\"public\".\"workspace\".\"id\" IN ($1) AND (\"public\".\"workspace\".\"userId\" = $2 OR (EXISTS(SELECT \"t1\".\"organizationId\" FROM \"public\".\"member\" AS \"t1\" WHERE (\"t1\".\"userId\" = $3 AND (\"j0\".\"id\") = (\"t1\".\"organizationId\") AND \"t1\".\"organizationId\" IS NOT NULL)) AND (\"j0\".\"id\" IS NOT NULL)))) OFFSET $4",
+          "binds": [
+            "01960001-0001-7001-8001-000000030002",
+            "fixture:result-network:owner",
+            "fixture:result-network:owner",
+            "0"
+          ]
+        }
+      ],
+      "digest": "d2f1ae42b83a06a6cd8ae30c2b6d1b209ff4c34cde73d1989305d01a94e31ddd"
+    },
+    "turn-results-by-id": {
+      "outcome": {
+        "status": 200,
+        "body": "{\"data\":[{\"id\":\"01960001-0001-7001-8001-000000030313\",\"state\":\"available\",\"capturedAt\":\"2026-11-29T12:00:00.000Z\",\"kind\":\"job\",\"title\":\"Mainnet elsewhere\",\"status\":\"completed\",\"summary\":\"Updated fixture-result-job-elsewhere\",\"sourceHref\":\"/agents/fixture-result-agent-mainnet/jobs/fixture-result-job-elsewhere\",\"assignee\":\"Mainnet Agent\",\"project\":null,\"destination\":null,\"scheduledAt\":null,\"timezone\":null,\"recurrence\":null,\"question\":null,\"details\":[],\"outputs\":[],\"task\":null,\"social\":null,\"actor\":null,\"agent\":{\"name\":\"Mainnet Agent\",\"icon\":null},\"projectOptions\":[],\"projectInfo\":null,\"decision\":null}],\"meta\":{\"timestamp\":\"2026-11-29T12:00:00.000Z\"}}"
+      },
+      "statements": [
+        {
+          "text": "SELECT \"public\".\"AgentMetadataOverride\".\"id\", \"public\".\"AgentMetadataOverride\".\"createdAt\", \"public\".\"AgentMetadataOverride\".\"updatedAt\", \"public\".\"AgentMetadataOverride\".\"agentId\", \"public\".\"AgentMetadataOverride\".\"name\", \"public\".\"AgentMetadataOverride\".\"description\", \"public\".\"AgentMetadataOverride\".\"apiBaseUrl\", \"public\".\"AgentMetadataOverride\".\"capabilityName\", \"public\".\"AgentMetadataOverride\".\"capabilityVersion\", \"public\".\"AgentMetadataOverride\".\"authorName\", \"public\".\"AgentMetadataOverride\".\"authorImage\", \"public\".\"AgentMetadataOverride\".\"authorContactEmail\", \"public\".\"AgentMetadataOverride\".\"authorContactOther\", \"public\".\"AgentMetadataOverride\".\"authorOrganization\", \"public\".\"AgentMetadataOverride\".\"legalPrivacyPolicy\", \"public\".\"AgentMetadataOverride\".\"legalDpa\", \"public\".\"AgentMetadataOverride\".\"legalTerms\", \"public\".\"AgentMetadataOverride\".\"legalOther\", \"public\".\"AgentMetadataOverride\".\"image\" FROM \"public\".\"AgentMetadataOverride\" WHERE \"public\".\"AgentMetadataOverride\".\"agentId\" IN ($1) OFFSET $2",
+          "binds": ["fixture-result-agent-mainnet", "0"]
+        },
+        {
+          "text": "SELECT \"public\".\"Agent\".\"id\", \"public\".\"Agent\".\"createdAt\", \"public\".\"Agent\".\"updatedAt\", \"public\".\"Agent\".\"blockchainIdentifier\", \"public\".\"Agent\".\"registryIdentity\", \"public\".\"Agent\".\"registryVersion\", \"public\".\"Agent\".\"name\", \"public\".\"Agent\".\"description\", \"public\".\"Agent\".\"apiBaseUrl\", \"public\".\"Agent\".\"type\"::text, \"public\".\"Agent\".\"openApiSpecUrl\", \"public\".\"Agent\".\"x402ResourcesUrl\", \"public\".\"Agent\".\"supersededByAgentIdentifier\", \"public\".\"Agent\".\"capabilityName\", \"public\".\"Agent\".\"capabilityVersion\", \"public\".\"Agent\".\"authorName\", \"public\".\"Agent\".\"authorImage\", \"public\".\"Agent\".\"authorContactEmail\", \"public\".\"Agent\".\"authorContactOther\", \"public\".\"Agent\".\"authorOrganization\", \"public\".\"Agent\".\"legalPrivacyPolicy\", \"public\".\"Agent\".\"legalDpa\", \"public\".\"Agent\".\"legalTerms\", \"public\".\"Agent\".\"legalOther\", \"public\".\"Agent\".\"lastUptimeCheck\", \"public\".\"Agent\".\"uptimeCount\", \"public\".\"Agent\".\"uptimeCheckCount\", \"public\".\"Agent\".\"image\", \"public\".\"Agent\".\"icon\", \"public\".\"Agent\".\"metadataVersion\", \"public\".\"Agent\".\"paymentType\"::text, \"public\".\"Agent\".\"pricingId\", \"public\".\"Agent\".\"status\"::text, \"public\".\"Agent\".\"isShown\", \"public\".\"Agent\".\"riskClassification\"::text, \"public\".\"Agent\".\"summary\", \"public\".\"Agent\".\"summaryDeclinedAt\", \"public\".\"Agent\".\"jobCount\" FROM \"public\".\"Agent\" WHERE \"public\".\"Agent\".\"id\" IN ($1) OFFSET $2",
+          "binds": ["fixture-result-agent-mainnet", "0"]
+        },
+        {
+          "text": "SELECT \"public\".\"Job\".\"id\", \"public\".\"Job\".\"createdAt\", \"public\".\"Job\".\"updatedAt\", \"public\".\"Job\".\"ownerId\", \"public\".\"Job\".\"creatorUserId\", \"public\".\"Job\".\"creatorCoworkerId\", \"public\".\"Job\".\"creatorSokoBotId\", \"public\".\"Job\".\"organizationId\", \"public\".\"Job\".\"agentId\", \"public\".\"Job\".\"agentJobId\", \"public\".\"Job\".\"jobType\"::text, \"public\".\"Job\".\"blockchainIdentifier\", \"public\".\"Job\".\"agentBlockchainIdentifier\", \"public\".\"Job\".\"agentApiBaseUrl\", \"public\".\"Job\".\"paymentSourceType\", \"public\".\"Job\".\"supportedPaymentSourceIndex\", \"public\".\"Job\".\"purchaseAmounts\", \"public\".\"Job\".\"purchaseAmountMatchRequired\", \"public\".\"Job\".\"identifierFromPurchaser\", \"public\".\"Job\".\"payByTime\", \"public\".\"Job\".\"submitResultTime\", \"public\".\"Job\".\"unlockTime\", \"public\".\"Job\".\"externalDisputeUnlockTime\", \"public\".\"Job\".\"sellerVkey\", \"public\".\"Job\".\"transactionId\", \"public\".\"Job\".\"refundedTransactionId\", \"public\".\"Job\".\"name\", \"public\".\"Job\".\"workspaceId\", \"public\".\"Job\".\"taskId\", \"public\".\"Job\".\"projectId\" FROM \"public\".\"Job\" LEFT JOIN \"public\".\"task\" AS \"j0\" ON (\"j0\".\"id\") = (\"public\".\"Job\".\"taskId\") WHERE (\"public\".\"Job\".\"id\" = $1 AND \"public\".\"Job\".\"workspaceId\" = $2 AND (\"public\".\"Job\".\"taskId\" IS NULL OR ((\"j0\".\"visibility\" = CAST($3::text AS \"public\".\"TaskVisibility\") OR (\"j0\".\"visibility\" = CAST($4::text AS \"public\".\"TaskVisibility\") AND \"j0\".\"ownerId\" = $5)) AND (\"j0\".\"id\" IS NOT NULL)))) LIMIT $6 OFFSET $7",
+          "binds": [
+            "fixture-result-job-elsewhere",
+            "01960001-0001-7001-8001-000000030002",
+            "PUBLIC",
+            "PRIVATE",
+            "fixture:result-network:owner",
+            "1",
+            "0"
+          ]
+        },
+        {
+          "text": "SELECT \"public\".\"Job\".\"id\", \"public\".\"Job\".\"createdAt\", \"public\".\"Job\".\"updatedAt\", \"public\".\"Job\".\"ownerId\", \"public\".\"Job\".\"creatorUserId\", \"public\".\"Job\".\"creatorCoworkerId\", \"public\".\"Job\".\"creatorSokoBotId\", \"public\".\"Job\".\"organizationId\", \"public\".\"Job\".\"agentId\", \"public\".\"Job\".\"agentJobId\", \"public\".\"Job\".\"jobType\"::text, \"public\".\"Job\".\"blockchainIdentifier\", \"public\".\"Job\".\"agentBlockchainIdentifier\", \"public\".\"Job\".\"agentApiBaseUrl\", \"public\".\"Job\".\"paymentSourceType\", \"public\".\"Job\".\"supportedPaymentSourceIndex\", \"public\".\"Job\".\"purchaseAmounts\", \"public\".\"Job\".\"purchaseAmountMatchRequired\", \"public\".\"Job\".\"identifierFromPurchaser\", \"public\".\"Job\".\"payByTime\", \"public\".\"Job\".\"submitResultTime\", \"public\".\"Job\".\"unlockTime\", \"public\".\"Job\".\"externalDisputeUnlockTime\", \"public\".\"Job\".\"sellerVkey\", \"public\".\"Job\".\"transactionId\", \"public\".\"Job\".\"refundedTransactionId\", \"public\".\"Job\".\"name\", \"public\".\"Job\".\"workspaceId\", \"public\".\"Job\".\"taskId\", \"public\".\"Job\".\"projectId\" FROM \"public\".\"Job\" WHERE (\"public\".\"Job\".\"id\" = $1 AND \"public\".\"Job\".\"workspaceId\" = $2) LIMIT $3 OFFSET $4",
+          "binds": [
+            "fixture-result-job-elsewhere",
+            "01960001-0001-7001-8001-000000030002",
+            "1",
+            "0"
+          ]
+        },
+        {
+          "text": "SELECT \"public\".\"Transaction\".\"id\", \"public\".\"Transaction\".\"createdAt\", \"public\".\"Transaction\".\"updatedAt\", \"public\".\"Transaction\".\"amount\", \"public\".\"Transaction\".\"userId\", \"public\".\"Transaction\".\"organizationId\" FROM \"public\".\"Transaction\" WHERE \"public\".\"Transaction\".\"id\" IN ($1) OFFSET $2",
+          "binds": [null, "0"]
+        },
+        {
+          "text": "SELECT \"public\".\"Transaction\".\"id\", \"public\".\"Transaction\".\"createdAt\", \"public\".\"Transaction\".\"updatedAt\", \"public\".\"Transaction\".\"amount\", \"public\".\"Transaction\".\"userId\", \"public\".\"Transaction\".\"organizationId\" FROM \"public\".\"Transaction\" WHERE \"public\".\"Transaction\".\"id\" IN ($1) OFFSET $2",
+          "binds": [null, "0"]
+        },
+        {
+          "text": "SELECT \"public\".\"blob\".\"id\", \"public\".\"blob\".\"createdAt\", \"public\".\"blob\".\"updatedAt\", \"public\".\"blob\".\"fileUrl\", \"public\".\"blob\".\"name\", \"public\".\"blob\".\"mimeType\", \"public\".\"blob\".\"size\", \"public\".\"blob\".\"sourceUrl\", \"public\".\"blob\".\"status\"::text, \"public\".\"blob\".\"eventId\" FROM \"public\".\"blob\" WHERE \"public\".\"blob\".\"eventId\" IN ($1) OFFSET $2",
+          "binds": ["fixture-result-job-elsewhere-done", "0"]
+        },
+        {
+          "text": "SELECT \"public\".\"coworker\".\"id\", \"public\".\"coworker\".\"name\", \"public\".\"coworker\".\"image\", \"public\".\"coworker\".\"slug\", \"public\".\"coworker\".\"vendorId\" FROM \"public\".\"coworker\" WHERE \"public\".\"coworker\".\"id\" IN ($1) OFFSET $2",
+          "binds": [null, "0"]
+        },
+        {
+          "text": "SELECT \"public\".\"jobEvent\".\"id\", \"public\".\"jobEvent\".\"createdAt\", \"public\".\"jobEvent\".\"updatedAt\", \"public\".\"jobEvent\".\"jobId\", \"public\".\"jobEvent\".\"statusHash\", \"public\".\"jobEvent\".\"status\"::text, \"public\".\"jobEvent\".\"inputSchema\", \"public\".\"jobEvent\".\"result\" FROM \"public\".\"jobEvent\" WHERE \"public\".\"jobEvent\".\"jobId\" IN ($1) ORDER BY \"public\".\"jobEvent\".\"createdAt\" DESC OFFSET $2",
+          "binds": ["fixture-result-job-elsewhere", "0"]
+        },
+        {
+          "text": "SELECT \"public\".\"jobInput\".\"id\", \"public\".\"jobInput\".\"createdAt\", \"public\".\"jobInput\".\"updatedAt\", \"public\".\"jobInput\".\"eventId\", \"public\".\"jobInput\".\"input\", \"public\".\"jobInput\".\"inputHash\", \"public\".\"jobInput\".\"signature\" FROM \"public\".\"jobInput\" WHERE \"public\".\"jobInput\".\"eventId\" IN ($1) OFFSET $2",
+          "binds": ["fixture-result-job-elsewhere-done", "0"]
+        },
+        {
+          "text": "SELECT \"public\".\"jobPurchase\".\"id\", \"public\".\"jobPurchase\".\"createdAt\", \"public\".\"jobPurchase\".\"updatedAt\", \"public\".\"jobPurchase\".\"externalId\", \"public\".\"jobPurchase\".\"jobId\", \"public\".\"jobPurchase\".\"onChainStatus\"::text, \"public\".\"jobPurchase\".\"onChainTransactionHash\", \"public\".\"jobPurchase\".\"onChainTransactionStatus\"::text, \"public\".\"jobPurchase\".\"resultHash\", \"public\".\"jobPurchase\".\"nextAction\"::text, \"public\".\"jobPurchase\".\"nextActionErrorType\"::text, \"public\".\"jobPurchase\".\"nextActionErrorNote\", \"public\".\"jobPurchase\".\"errorNote\", \"public\".\"jobPurchase\".\"errorNoteKey\" FROM \"public\".\"jobPurchase\" WHERE \"public\".\"jobPurchase\".\"jobId\" IN ($1) OFFSET $2",
+          "binds": ["fixture-result-job-elsewhere", "0"]
+        },
+        {
+          "text": "SELECT \"public\".\"jobShare\".\"id\", \"public\".\"jobShare\".\"createdAt\", \"public\".\"jobShare\".\"updatedAt\", \"public\".\"jobShare\".\"jobId\", \"public\".\"jobShare\".\"taskId\", \"public\".\"jobShare\".\"token\", \"public\".\"jobShare\".\"allowSearchIndexing\" FROM \"public\".\"jobShare\" WHERE \"public\".\"jobShare\".\"jobId\" IN ($1) OFFSET $2",
+          "binds": ["fixture-result-job-elsewhere", "0"]
+        },
+        {
+          "text": "SELECT \"public\".\"link\".\"id\", \"public\".\"link\".\"createdAt\", \"public\".\"link\".\"updatedAt\", \"public\".\"link\".\"url\", \"public\".\"link\".\"title\", \"public\".\"link\".\"eventId\" FROM \"public\".\"link\" WHERE \"public\".\"link\".\"eventId\" IN ($1) OFFSET $2",
+          "binds": ["fixture-result-job-elsewhere-done", "0"]
+        },
+        {
+          "text": "SELECT \"public\".\"member\".\"id\" FROM \"public\".\"member\" WHERE ((\"public\".\"member\".\"userId\" = $1 AND \"public\".\"member\".\"organizationId\" = $2) AND 1=1) LIMIT $3 OFFSET $4",
+          "binds": [
+            "fixture:result-network:owner",
+            "fixture:result-network",
+            "1",
+            "0"
+          ]
+        },
+        {
+          "text": "SELECT \"public\".\"organization\".\"id\", \"public\".\"organization\".\"name\", \"public\".\"organization\".\"slug\" FROM \"public\".\"organization\" WHERE \"public\".\"organization\".\"id\" IN ($1) OFFSET $2",
+          "binds": ["fixture:result-network", "0"]
+        },
+        {
+          "text": "SELECT \"public\".\"organization\".\"id\", \"public\".\"organization\".\"name\", \"public\".\"organization\".\"slug\", \"public\".\"organization\".\"logo\", \"public\".\"organization\".\"metadata\", \"public\".\"organization\".\"createdAt\", \"public\".\"organization\".\"stripeCustomerId\", \"public\".\"organization\".\"preprodEnabled\" FROM \"public\".\"organization\" WHERE \"public\".\"organization\".\"id\" IN ($1) OFFSET $2",
+          "binds": ["fixture:result-network", "0"]
+        },
+        {
+          "text": "SELECT \"public\".\"soko_bot\".\"id\", \"public\".\"soko_bot\".\"createdAt\", \"public\".\"soko_bot\".\"updatedAt\", \"public\".\"soko_bot\".\"archivedAt\", \"public\".\"soko_bot\".\"deletedAt\", \"public\".\"soko_bot\".\"userId\", \"public\".\"soko_bot\".\"projectId\", \"public\".\"soko_bot\".\"createdByUserId\", \"public\".\"soko_bot\".\"sharedRoomId\", \"public\".\"soko_bot\".\"workspaceId\", \"public\".\"soko_bot\".\"ingestTimezone\", \"public\".\"soko_bot\".\"sandboxSetupCommands\", \"public\".\"soko_bot\".\"followWholeBoard\", \"public\".\"soko_bot\".\"joinsTeamStandup\", \"public\".\"soko_bot\".\"leftTeamStandupAt\", \"public\".\"soko_bot\".\"proactivePaused\", \"public\".\"soko_bot\".\"proactiveDailyLimit\", \"public\".\"soko_bot\".\"mailAutoRead\", \"public\".\"soko_bot\".\"lastBriefingAt\", \"public\".\"soko_bot\".\"avatarImageUrl\", \"public\".\"soko_bot\".\"avatarCode\", \"public\".\"soko_bot\".\"name\", \"public\".\"soko_bot\".\"avatarSeed\", \"public\".\"soko_bot\".\"versionId\", \"public\".\"soko_bot\".\"personalityTone\", \"public\".\"soko_bot\".\"personalityDetail\", \"public\".\"soko_bot\".\"personalityStyle\", \"public\".\"soko_bot\".\"status\"::text, \"public\".\"soko_bot\".\"adminPausedAt\", \"public\".\"soko_bot\".\"eveSessionId\", \"public\".\"soko_bot\".\"runtimeVersion\", \"public\".\"soko_bot\".\"runtimeDeployment\", \"public\".\"soko_bot\".\"lastSandboxId\", \"public\".\"soko_bot\".\"lastSandboxStatus\", \"public\".\"soko_bot\".\"memoryVersion\", \"public\".\"soko_bot\".\"memoryHash\", \"public\".\"soko_bot\".\"lastActivityAt\", \"public\".\"soko_bot\".\"lastTurnAt\", \"public\".\"soko_bot\".\"lastSucceededAt\", \"public\".\"soko_bot\".\"lastFailedAt\", \"public\".\"soko_bot\".\"consecutiveTurnFailures\", \"public\".\"soko_bot\".\"lastPolledAt\", \"public\".\"soko_bot\".\"lastInboxMessageAt\", \"public\".\"soko_bot\".\"lastSeenInboxAt\", \"public\".\"soko_bot\".\"consecutivePollErrors\" FROM \"public\".\"soko_bot\" LEFT JOIN \"public\".\"workspace\" AS \"j0\" ON (\"j0\".\"id\") = (\"public\".\"soko_bot\".\"workspaceId\") LEFT JOIN \"public\".\"organization\" AS \"j1\" ON (\"j1\".\"id\") = (\"j0\".\"organizationId\") WHERE (\"public\".\"soko_bot\".\"id\" = $1 AND \"public\".\"soko_bot\".\"workspaceId\" = $2 AND \"public\".\"soko_bot\".\"deletedAt\" IS NULL AND (\"j0\".\"id\" = $3 AND (\"j0\".\"userId\" = $4 OR (EXISTS(SELECT \"t2\".\"organizationId\" FROM \"public\".\"member\" AS \"t2\" WHERE (\"t2\".\"userId\" = $5 AND (\"j1\".\"id\") = (\"t2\".\"organizationId\") AND \"t2\".\"organizationId\" IS NOT NULL)) AND (\"j1\".\"id\" IS NOT NULL))) AND (\"j0\".\"id\" IS NOT NULL))) LIMIT $6 OFFSET $7",
+          "binds": [
+            "01960001-0001-7001-8001-000000030011",
+            "01960001-0001-7001-8001-000000030002",
+            "01960001-0001-7001-8001-000000030002",
+            "fixture:result-network:owner",
+            "fixture:result-network:owner",
+            "1",
+            "0"
+          ]
+        },
+        {
+          "text": "SELECT \"public\".\"soko_bot\".\"id\", \"public\".\"soko_bot\".\"name\", \"public\".\"soko_bot\".\"avatarSeed\", \"public\".\"soko_bot\".\"avatarImageUrl\", \"public\".\"soko_bot\".\"versionId\", \"public\".\"soko_bot\".\"userId\" FROM \"public\".\"soko_bot\" WHERE \"public\".\"soko_bot\".\"id\" IN ($1) OFFSET $2",
+          "binds": [null, "0"]
+        },
+        {
+          "text": "SELECT \"public\".\"soko_bot_tool_call\".\"id\", \"public\".\"soko_bot_tool_call\".\"result\" FROM \"public\".\"soko_bot_tool_call\" WHERE (\"public\".\"soko_bot_tool_call\".\"turnId\" = $1 AND \"public\".\"soko_bot_tool_call\".\"capability\" = $2 AND \"public\".\"soko_bot_tool_call\".\"status\" = CAST($3::text AS \"public\".\"SokoBotToolCallStatus\")) ORDER BY \"public\".\"soko_bot_tool_call\".\"createdAt\" ASC LIMIT $4 OFFSET $5",
+          "binds": [
+            "01960001-0001-7001-8001-000000030131",
+            "preview_result",
+            "COMPLETED",
+            "24",
+            "0"
+          ]
+        },
+        {
+          "text": "SELECT \"public\".\"soko_bot_turn\".\"id\" FROM \"public\".\"soko_bot_turn\" WHERE (\"public\".\"soko_bot_turn\".\"id\" = $1 AND \"public\".\"soko_bot_turn\".\"sokoBotId\" = $2 AND \"public\".\"soko_bot_turn\".\"status\" = CAST($3::text AS \"public\".\"SokoBotTurnStatus\")) LIMIT $4 OFFSET $5",
+          "binds": [
+            "01960001-0001-7001-8001-000000030131",
+            "01960001-0001-7001-8001-000000030011",
+            "COMPLETED",
+            "1",
+            "0"
+          ]
+        },
+        {
+          "text": "SELECT \"public\".\"user\".\"id\", \"public\".\"user\".\"name\", \"public\".\"user\".\"firstName\", \"public\".\"user\".\"lastName\", \"public\".\"user\".\"email\", \"public\".\"user\".\"emailVerified\", \"public\".\"user\".\"image\", \"public\".\"user\".\"logo\", \"public\".\"user\".\"metadata\", \"public\".\"user\".\"role\", \"public\".\"user\".\"banned\", \"public\".\"user\".\"banReason\", \"public\".\"user\".\"banExpires\", \"public\".\"user\".\"createdAt\", \"public\".\"user\".\"updatedAt\", \"public\".\"user\".\"stripeCustomerId\", \"public\".\"user\".\"preferredOrganizationId\", \"public\".\"user\".\"marketingOptIn\", \"public\".\"user\".\"termsAccepted\", \"public\".\"user\".\"preprodEnabled\", \"public\".\"user\".\"notificationsOptIn\", \"public\".\"user\".\"pushOptIn\", \"public\".\"user\".\"hideRoomUnreadCount\", \"public\".\"user\".\"tagDirectMessages\", \"public\".\"user\".\"hideWeekFromStandup\" FROM \"public\".\"user\" WHERE \"public\".\"user\".\"id\" IN ($1) OFFSET $2",
+          "binds": ["fixture:result-network:owner", "0"]
+        },
+        {
+          "text": "SELECT \"public\".\"user\".\"id\", \"public\".\"user\".\"name\", \"public\".\"user\".\"image\" FROM \"public\".\"user\" WHERE \"public\".\"user\".\"id\" IN ($1) OFFSET $2",
+          "binds": [null, "0"]
+        },
+        {
+          "text": "SELECT \"public\".\"user\".\"id\", \"public\".\"user\".\"name\", \"public\".\"user\".\"image\" FROM \"public\".\"user\" WHERE \"public\".\"user\".\"id\" IN (NULL) OFFSET $1",
+          "binds": ["0"]
+        },
+        {
+          "text": "SELECT \"public\".\"workspace\".\"id\", \"public\".\"workspace\".\"createdAt\", \"public\".\"workspace\".\"updatedAt\", \"public\".\"workspace\".\"calendarRevision\", \"public\".\"workspace\".\"userId\", \"public\".\"workspace\".\"organizationId\" FROM \"public\".\"workspace\" WHERE (\"public\".\"workspace\".\"organizationId\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
+          "binds": ["fixture:result-network", "1", "0"]
+        },
+        {
+          "text": "SELECT \"public\".\"workspace\".\"id\", \"public\".\"workspace\".\"createdAt\", \"public\".\"workspace\".\"updatedAt\", \"public\".\"workspace\".\"calendarRevision\", \"public\".\"workspace\".\"userId\", \"public\".\"workspace\".\"organizationId\" FROM \"public\".\"workspace\" WHERE \"public\".\"workspace\".\"id\" IN ($1) OFFSET $2",
+          "binds": ["01960001-0001-7001-8001-000000030002", "0"]
+        },
+        {
+          "text": "SELECT \"public\".\"workspace\".\"id\", \"public\".\"workspace\".\"organizationId\" FROM \"public\".\"workspace\" WHERE \"public\".\"workspace\".\"id\" IN ($1) OFFSET $2",
+          "binds": ["01960001-0001-7001-8001-000000030002", "0"]
+        },
+        {
+          "text": "SELECT \"public\".\"workspace\".\"id\", \"public\".\"workspace\".\"userId\", \"public\".\"workspace\".\"organizationId\" FROM \"public\".\"workspace\" LEFT JOIN \"public\".\"organization\" AS \"j0\" ON (\"j0\".\"id\") = (\"public\".\"workspace\".\"organizationId\") WHERE (\"public\".\"workspace\".\"id\" IN ($1) AND (\"public\".\"workspace\".\"userId\" = $2 OR (EXISTS(SELECT \"t1\".\"organizationId\" FROM \"public\".\"member\" AS \"t1\" WHERE (\"t1\".\"userId\" = $3 AND (\"j0\".\"id\") = (\"t1\".\"organizationId\") AND \"t1\".\"organizationId\" IS NOT NULL)) AND (\"j0\".\"id\" IS NOT NULL)))) OFFSET $4",
+          "binds": [
+            "01960001-0001-7001-8001-000000030002",
+            "fixture:result-network:owner",
+            "fixture:result-network:owner",
+            "0"
+          ]
+        }
+      ],
+      "digest": "0099345773858338c7eee532899c26e992d070eedcdcd2389b41aaecfb516af4"
+    },
+    "turn-results-mainnet": {
+      "outcome": {
+        "status": 200,
+        "body": "{\"data\":[{\"id\":\"01960001-0001-7001-8001-000000030313\",\"state\":\"available\",\"capturedAt\":\"2026-11-29T12:00:00.000Z\",\"kind\":\"job\",\"title\":\"Mainnet elsewhere\",\"status\":\"completed\",\"summary\":\"Updated fixture-result-job-elsewhere\",\"sourceHref\":\"/agents/fixture-result-agent-mainnet/jobs/fixture-result-job-elsewhere\",\"assignee\":\"Mainnet Agent\",\"project\":null,\"destination\":null,\"scheduledAt\":null,\"timezone\":null,\"recurrence\":null,\"question\":null,\"details\":[],\"outputs\":[],\"task\":null,\"social\":null,\"actor\":null,\"agent\":{\"name\":\"Mainnet Agent\",\"icon\":null},\"projectOptions\":[],\"projectInfo\":null,\"decision\":null}],\"meta\":{\"timestamp\":\"2026-11-29T12:00:00.000Z\"}}"
+      },
+      "statements": [
+        {
+          "text": "SELECT \"public\".\"AgentMetadataOverride\".\"id\", \"public\".\"AgentMetadataOverride\".\"createdAt\", \"public\".\"AgentMetadataOverride\".\"updatedAt\", \"public\".\"AgentMetadataOverride\".\"agentId\", \"public\".\"AgentMetadataOverride\".\"name\", \"public\".\"AgentMetadataOverride\".\"description\", \"public\".\"AgentMetadataOverride\".\"apiBaseUrl\", \"public\".\"AgentMetadataOverride\".\"capabilityName\", \"public\".\"AgentMetadataOverride\".\"capabilityVersion\", \"public\".\"AgentMetadataOverride\".\"authorName\", \"public\".\"AgentMetadataOverride\".\"authorImage\", \"public\".\"AgentMetadataOverride\".\"authorContactEmail\", \"public\".\"AgentMetadataOverride\".\"authorContactOther\", \"public\".\"AgentMetadataOverride\".\"authorOrganization\", \"public\".\"AgentMetadataOverride\".\"legalPrivacyPolicy\", \"public\".\"AgentMetadataOverride\".\"legalDpa\", \"public\".\"AgentMetadataOverride\".\"legalTerms\", \"public\".\"AgentMetadataOverride\".\"legalOther\", \"public\".\"AgentMetadataOverride\".\"image\" FROM \"public\".\"AgentMetadataOverride\" WHERE \"public\".\"AgentMetadataOverride\".\"agentId\" IN ($1) OFFSET $2",
+          "binds": ["fixture-result-agent-mainnet", "0"]
+        },
+        {
+          "text": "SELECT \"public\".\"Agent\".\"id\", \"public\".\"Agent\".\"createdAt\", \"public\".\"Agent\".\"updatedAt\", \"public\".\"Agent\".\"blockchainIdentifier\", \"public\".\"Agent\".\"registryIdentity\", \"public\".\"Agent\".\"registryVersion\", \"public\".\"Agent\".\"name\", \"public\".\"Agent\".\"description\", \"public\".\"Agent\".\"apiBaseUrl\", \"public\".\"Agent\".\"type\"::text, \"public\".\"Agent\".\"openApiSpecUrl\", \"public\".\"Agent\".\"x402ResourcesUrl\", \"public\".\"Agent\".\"supersededByAgentIdentifier\", \"public\".\"Agent\".\"capabilityName\", \"public\".\"Agent\".\"capabilityVersion\", \"public\".\"Agent\".\"authorName\", \"public\".\"Agent\".\"authorImage\", \"public\".\"Agent\".\"authorContactEmail\", \"public\".\"Agent\".\"authorContactOther\", \"public\".\"Agent\".\"authorOrganization\", \"public\".\"Agent\".\"legalPrivacyPolicy\", \"public\".\"Agent\".\"legalDpa\", \"public\".\"Agent\".\"legalTerms\", \"public\".\"Agent\".\"legalOther\", \"public\".\"Agent\".\"lastUptimeCheck\", \"public\".\"Agent\".\"uptimeCount\", \"public\".\"Agent\".\"uptimeCheckCount\", \"public\".\"Agent\".\"image\", \"public\".\"Agent\".\"icon\", \"public\".\"Agent\".\"metadataVersion\", \"public\".\"Agent\".\"paymentType\"::text, \"public\".\"Agent\".\"pricingId\", \"public\".\"Agent\".\"status\"::text, \"public\".\"Agent\".\"isShown\", \"public\".\"Agent\".\"riskClassification\"::text, \"public\".\"Agent\".\"summary\", \"public\".\"Agent\".\"summaryDeclinedAt\", \"public\".\"Agent\".\"jobCount\" FROM \"public\".\"Agent\" WHERE \"public\".\"Agent\".\"id\" IN ($1) OFFSET $2",
+          "binds": ["fixture-result-agent-mainnet", "0"]
+        },
+        {
+          "text": "SELECT \"public\".\"Job\".\"id\", \"public\".\"Job\".\"createdAt\", \"public\".\"Job\".\"updatedAt\", \"public\".\"Job\".\"ownerId\", \"public\".\"Job\".\"creatorUserId\", \"public\".\"Job\".\"creatorCoworkerId\", \"public\".\"Job\".\"creatorSokoBotId\", \"public\".\"Job\".\"organizationId\", \"public\".\"Job\".\"agentId\", \"public\".\"Job\".\"agentJobId\", \"public\".\"Job\".\"jobType\"::text, \"public\".\"Job\".\"blockchainIdentifier\", \"public\".\"Job\".\"agentBlockchainIdentifier\", \"public\".\"Job\".\"agentApiBaseUrl\", \"public\".\"Job\".\"paymentSourceType\", \"public\".\"Job\".\"supportedPaymentSourceIndex\", \"public\".\"Job\".\"purchaseAmounts\", \"public\".\"Job\".\"purchaseAmountMatchRequired\", \"public\".\"Job\".\"identifierFromPurchaser\", \"public\".\"Job\".\"payByTime\", \"public\".\"Job\".\"submitResultTime\", \"public\".\"Job\".\"unlockTime\", \"public\".\"Job\".\"externalDisputeUnlockTime\", \"public\".\"Job\".\"sellerVkey\", \"public\".\"Job\".\"transactionId\", \"public\".\"Job\".\"refundedTransactionId\", \"public\".\"Job\".\"name\", \"public\".\"Job\".\"workspaceId\", \"public\".\"Job\".\"taskId\", \"public\".\"Job\".\"projectId\" FROM \"public\".\"Job\" LEFT JOIN \"public\".\"task\" AS \"j0\" ON (\"j0\".\"id\") = (\"public\".\"Job\".\"taskId\") WHERE (\"public\".\"Job\".\"id\" = $1 AND \"public\".\"Job\".\"workspaceId\" = $2 AND (\"public\".\"Job\".\"taskId\" IS NULL OR ((\"j0\".\"visibility\" = CAST($3::text AS \"public\".\"TaskVisibility\") OR (\"j0\".\"visibility\" = CAST($4::text AS \"public\".\"TaskVisibility\") AND \"j0\".\"ownerId\" = $5)) AND (\"j0\".\"id\" IS NOT NULL)))) LIMIT $6 OFFSET $7",
+          "binds": [
+            "fixture-result-job-elsewhere",
+            "01960001-0001-7001-8001-000000030002",
+            "PUBLIC",
+            "PRIVATE",
+            "fixture:result-network:owner",
+            "1",
+            "0"
+          ]
+        },
+        {
+          "text": "SELECT \"public\".\"Job\".\"id\", \"public\".\"Job\".\"createdAt\", \"public\".\"Job\".\"updatedAt\", \"public\".\"Job\".\"ownerId\", \"public\".\"Job\".\"creatorUserId\", \"public\".\"Job\".\"creatorCoworkerId\", \"public\".\"Job\".\"creatorSokoBotId\", \"public\".\"Job\".\"organizationId\", \"public\".\"Job\".\"agentId\", \"public\".\"Job\".\"agentJobId\", \"public\".\"Job\".\"jobType\"::text, \"public\".\"Job\".\"blockchainIdentifier\", \"public\".\"Job\".\"agentBlockchainIdentifier\", \"public\".\"Job\".\"agentApiBaseUrl\", \"public\".\"Job\".\"paymentSourceType\", \"public\".\"Job\".\"supportedPaymentSourceIndex\", \"public\".\"Job\".\"purchaseAmounts\", \"public\".\"Job\".\"purchaseAmountMatchRequired\", \"public\".\"Job\".\"identifierFromPurchaser\", \"public\".\"Job\".\"payByTime\", \"public\".\"Job\".\"submitResultTime\", \"public\".\"Job\".\"unlockTime\", \"public\".\"Job\".\"externalDisputeUnlockTime\", \"public\".\"Job\".\"sellerVkey\", \"public\".\"Job\".\"transactionId\", \"public\".\"Job\".\"refundedTransactionId\", \"public\".\"Job\".\"name\", \"public\".\"Job\".\"workspaceId\", \"public\".\"Job\".\"taskId\", \"public\".\"Job\".\"projectId\" FROM \"public\".\"Job\" WHERE (\"public\".\"Job\".\"id\" = $1 AND \"public\".\"Job\".\"workspaceId\" = $2) LIMIT $3 OFFSET $4",
+          "binds": [
+            "fixture-result-job-elsewhere",
+            "01960001-0001-7001-8001-000000030002",
+            "1",
+            "0"
+          ]
+        },
+        {
+          "text": "SELECT \"public\".\"Transaction\".\"id\", \"public\".\"Transaction\".\"createdAt\", \"public\".\"Transaction\".\"updatedAt\", \"public\".\"Transaction\".\"amount\", \"public\".\"Transaction\".\"userId\", \"public\".\"Transaction\".\"organizationId\" FROM \"public\".\"Transaction\" WHERE \"public\".\"Transaction\".\"id\" IN ($1) OFFSET $2",
+          "binds": [null, "0"]
+        },
+        {
+          "text": "SELECT \"public\".\"Transaction\".\"id\", \"public\".\"Transaction\".\"createdAt\", \"public\".\"Transaction\".\"updatedAt\", \"public\".\"Transaction\".\"amount\", \"public\".\"Transaction\".\"userId\", \"public\".\"Transaction\".\"organizationId\" FROM \"public\".\"Transaction\" WHERE \"public\".\"Transaction\".\"id\" IN ($1) OFFSET $2",
+          "binds": [null, "0"]
+        },
+        {
+          "text": "SELECT \"public\".\"blob\".\"id\", \"public\".\"blob\".\"createdAt\", \"public\".\"blob\".\"updatedAt\", \"public\".\"blob\".\"fileUrl\", \"public\".\"blob\".\"name\", \"public\".\"blob\".\"mimeType\", \"public\".\"blob\".\"size\", \"public\".\"blob\".\"sourceUrl\", \"public\".\"blob\".\"status\"::text, \"public\".\"blob\".\"eventId\" FROM \"public\".\"blob\" WHERE \"public\".\"blob\".\"eventId\" IN ($1) OFFSET $2",
+          "binds": ["fixture-result-job-elsewhere-done", "0"]
+        },
+        {
+          "text": "SELECT \"public\".\"coworker\".\"id\", \"public\".\"coworker\".\"name\", \"public\".\"coworker\".\"image\", \"public\".\"coworker\".\"slug\", \"public\".\"coworker\".\"vendorId\" FROM \"public\".\"coworker\" WHERE \"public\".\"coworker\".\"id\" IN ($1) OFFSET $2",
+          "binds": [null, "0"]
+        },
+        {
+          "text": "SELECT \"public\".\"jobEvent\".\"id\", \"public\".\"jobEvent\".\"createdAt\", \"public\".\"jobEvent\".\"updatedAt\", \"public\".\"jobEvent\".\"jobId\", \"public\".\"jobEvent\".\"statusHash\", \"public\".\"jobEvent\".\"status\"::text, \"public\".\"jobEvent\".\"inputSchema\", \"public\".\"jobEvent\".\"result\" FROM \"public\".\"jobEvent\" WHERE \"public\".\"jobEvent\".\"jobId\" IN ($1) ORDER BY \"public\".\"jobEvent\".\"createdAt\" DESC OFFSET $2",
+          "binds": ["fixture-result-job-elsewhere", "0"]
+        },
+        {
+          "text": "SELECT \"public\".\"jobInput\".\"id\", \"public\".\"jobInput\".\"createdAt\", \"public\".\"jobInput\".\"updatedAt\", \"public\".\"jobInput\".\"eventId\", \"public\".\"jobInput\".\"input\", \"public\".\"jobInput\".\"inputHash\", \"public\".\"jobInput\".\"signature\" FROM \"public\".\"jobInput\" WHERE \"public\".\"jobInput\".\"eventId\" IN ($1) OFFSET $2",
+          "binds": ["fixture-result-job-elsewhere-done", "0"]
+        },
+        {
+          "text": "SELECT \"public\".\"jobPurchase\".\"id\", \"public\".\"jobPurchase\".\"createdAt\", \"public\".\"jobPurchase\".\"updatedAt\", \"public\".\"jobPurchase\".\"externalId\", \"public\".\"jobPurchase\".\"jobId\", \"public\".\"jobPurchase\".\"onChainStatus\"::text, \"public\".\"jobPurchase\".\"onChainTransactionHash\", \"public\".\"jobPurchase\".\"onChainTransactionStatus\"::text, \"public\".\"jobPurchase\".\"resultHash\", \"public\".\"jobPurchase\".\"nextAction\"::text, \"public\".\"jobPurchase\".\"nextActionErrorType\"::text, \"public\".\"jobPurchase\".\"nextActionErrorNote\", \"public\".\"jobPurchase\".\"errorNote\", \"public\".\"jobPurchase\".\"errorNoteKey\" FROM \"public\".\"jobPurchase\" WHERE \"public\".\"jobPurchase\".\"jobId\" IN ($1) OFFSET $2",
+          "binds": ["fixture-result-job-elsewhere", "0"]
+        },
+        {
+          "text": "SELECT \"public\".\"jobShare\".\"id\", \"public\".\"jobShare\".\"createdAt\", \"public\".\"jobShare\".\"updatedAt\", \"public\".\"jobShare\".\"jobId\", \"public\".\"jobShare\".\"taskId\", \"public\".\"jobShare\".\"token\", \"public\".\"jobShare\".\"allowSearchIndexing\" FROM \"public\".\"jobShare\" WHERE \"public\".\"jobShare\".\"jobId\" IN ($1) OFFSET $2",
+          "binds": ["fixture-result-job-elsewhere", "0"]
+        },
+        {
+          "text": "SELECT \"public\".\"link\".\"id\", \"public\".\"link\".\"createdAt\", \"public\".\"link\".\"updatedAt\", \"public\".\"link\".\"url\", \"public\".\"link\".\"title\", \"public\".\"link\".\"eventId\" FROM \"public\".\"link\" WHERE \"public\".\"link\".\"eventId\" IN ($1) OFFSET $2",
+          "binds": ["fixture-result-job-elsewhere-done", "0"]
+        },
+        {
+          "text": "SELECT \"public\".\"member\".\"id\" FROM \"public\".\"member\" WHERE ((\"public\".\"member\".\"userId\" = $1 AND \"public\".\"member\".\"organizationId\" = $2) AND 1=1) LIMIT $3 OFFSET $4",
+          "binds": [
+            "fixture:result-network:owner",
+            "fixture:result-network",
+            "1",
+            "0"
+          ]
+        },
+        {
+          "text": "SELECT \"public\".\"organization\".\"id\", \"public\".\"organization\".\"name\", \"public\".\"organization\".\"slug\" FROM \"public\".\"organization\" WHERE \"public\".\"organization\".\"id\" IN ($1) OFFSET $2",
+          "binds": ["fixture:result-network", "0"]
+        },
+        {
+          "text": "SELECT \"public\".\"organization\".\"id\", \"public\".\"organization\".\"name\", \"public\".\"organization\".\"slug\", \"public\".\"organization\".\"logo\", \"public\".\"organization\".\"metadata\", \"public\".\"organization\".\"createdAt\", \"public\".\"organization\".\"stripeCustomerId\", \"public\".\"organization\".\"preprodEnabled\" FROM \"public\".\"organization\" WHERE \"public\".\"organization\".\"id\" IN ($1) OFFSET $2",
+          "binds": ["fixture:result-network", "0"]
+        },
+        {
+          "text": "SELECT \"public\".\"soko_bot\".\"id\", \"public\".\"soko_bot\".\"name\", \"public\".\"soko_bot\".\"avatarSeed\", \"public\".\"soko_bot\".\"avatarImageUrl\", \"public\".\"soko_bot\".\"versionId\", \"public\".\"soko_bot\".\"userId\" FROM \"public\".\"soko_bot\" WHERE \"public\".\"soko_bot\".\"id\" IN ($1) OFFSET $2",
+          "binds": [null, "0"]
+        },
+        {
+          "text": "SELECT \"public\".\"soko_bot_tool_call\".\"id\", \"public\".\"soko_bot_tool_call\".\"result\" FROM \"public\".\"soko_bot_tool_call\" WHERE (\"public\".\"soko_bot_tool_call\".\"turnId\" = $1 AND \"public\".\"soko_bot_tool_call\".\"capability\" = $2 AND \"public\".\"soko_bot_tool_call\".\"status\" = CAST($3::text AS \"public\".\"SokoBotToolCallStatus\")) ORDER BY \"public\".\"soko_bot_tool_call\".\"createdAt\" ASC LIMIT $4 OFFSET $5",
+          "binds": [
+            "01960001-0001-7001-8001-000000030131",
+            "preview_result",
+            "COMPLETED",
+            "24",
+            "0"
+          ]
+        },
+        {
+          "text": "SELECT \"public\".\"soko_bot_turn\".\"id\" FROM \"public\".\"soko_bot_turn\" LEFT JOIN \"public\".\"soko_bot\" AS \"j0\" ON (\"j0\".\"id\") = (\"public\".\"soko_bot_turn\".\"sokoBotId\") WHERE (\"public\".\"soko_bot_turn\".\"id\" = $1 AND \"public\".\"soko_bot_turn\".\"requestedByUserId\" = $2 AND (\"j0\".\"userId\" = $3 AND (\"j0\".\"id\" IS NOT NULL)) AND \"public\".\"soko_bot_turn\".\"status\" = CAST($4::text AS \"public\".\"SokoBotTurnStatus\")) LIMIT $5 OFFSET $6",
+          "binds": [
+            "01960001-0001-7001-8001-000000030131",
+            "fixture:result-network:owner",
+            "fixture:result-network:owner",
+            "COMPLETED",
+            "1",
+            "0"
+          ]
+        },
+        {
+          "text": "SELECT \"public\".\"user\".\"id\", \"public\".\"user\".\"name\", \"public\".\"user\".\"firstName\", \"public\".\"user\".\"lastName\", \"public\".\"user\".\"email\", \"public\".\"user\".\"emailVerified\", \"public\".\"user\".\"image\", \"public\".\"user\".\"logo\", \"public\".\"user\".\"metadata\", \"public\".\"user\".\"role\", \"public\".\"user\".\"banned\", \"public\".\"user\".\"banReason\", \"public\".\"user\".\"banExpires\", \"public\".\"user\".\"createdAt\", \"public\".\"user\".\"updatedAt\", \"public\".\"user\".\"stripeCustomerId\", \"public\".\"user\".\"preferredOrganizationId\", \"public\".\"user\".\"marketingOptIn\", \"public\".\"user\".\"termsAccepted\", \"public\".\"user\".\"preprodEnabled\", \"public\".\"user\".\"notificationsOptIn\", \"public\".\"user\".\"pushOptIn\", \"public\".\"user\".\"hideRoomUnreadCount\", \"public\".\"user\".\"tagDirectMessages\", \"public\".\"user\".\"hideWeekFromStandup\" FROM \"public\".\"user\" WHERE \"public\".\"user\".\"id\" IN ($1) OFFSET $2",
+          "binds": ["fixture:result-network:owner", "0"]
+        },
+        {
+          "text": "SELECT \"public\".\"user\".\"id\", \"public\".\"user\".\"name\", \"public\".\"user\".\"image\" FROM \"public\".\"user\" WHERE \"public\".\"user\".\"id\" IN ($1) OFFSET $2",
+          "binds": [null, "0"]
+        },
+        {
+          "text": "SELECT \"public\".\"user\".\"id\", \"public\".\"user\".\"name\", \"public\".\"user\".\"image\" FROM \"public\".\"user\" WHERE \"public\".\"user\".\"id\" IN (NULL) OFFSET $1",
+          "binds": ["0"]
+        },
+        {
+          "text": "SELECT \"public\".\"workspace\".\"id\", \"public\".\"workspace\".\"createdAt\", \"public\".\"workspace\".\"updatedAt\", \"public\".\"workspace\".\"calendarRevision\", \"public\".\"workspace\".\"userId\", \"public\".\"workspace\".\"organizationId\" FROM \"public\".\"workspace\" WHERE (\"public\".\"workspace\".\"organizationId\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
+          "binds": ["fixture:result-network", "1", "0"]
+        },
+        {
+          "text": "SELECT \"public\".\"workspace\".\"id\", \"public\".\"workspace\".\"createdAt\", \"public\".\"workspace\".\"updatedAt\", \"public\".\"workspace\".\"calendarRevision\", \"public\".\"workspace\".\"userId\", \"public\".\"workspace\".\"organizationId\" FROM \"public\".\"workspace\" WHERE \"public\".\"workspace\".\"id\" IN ($1) OFFSET $2",
+          "binds": ["01960001-0001-7001-8001-000000030002", "0"]
+        },
+        {
+          "text": "SELECT \"public\".\"workspace\".\"id\", \"public\".\"workspace\".\"userId\", \"public\".\"workspace\".\"organizationId\" FROM \"public\".\"workspace\" LEFT JOIN \"public\".\"organization\" AS \"j0\" ON (\"j0\".\"id\") = (\"public\".\"workspace\".\"organizationId\") WHERE (\"public\".\"workspace\".\"id\" IN ($1) AND (\"public\".\"workspace\".\"userId\" = $2 OR (EXISTS(SELECT \"t1\".\"organizationId\" FROM \"public\".\"member\" AS \"t1\" WHERE (\"t1\".\"userId\" = $3 AND (\"j0\".\"id\") = (\"t1\".\"organizationId\") AND \"t1\".\"organizationId\" IS NOT NULL)) AND (\"j0\".\"id\" IS NOT NULL)))) OFFSET $4",
+          "binds": [
+            "01960001-0001-7001-8001-000000030002",
+            "fixture:result-network:owner",
+            "fixture:result-network:owner",
+            "0"
+          ]
+        }
+      ],
+      "digest": "d2f1ae42b83a06a6cd8ae30c2b6d1b209ff4c34cde73d1989305d01a94e31ddd"
+    }
+  },
+  "split": {
+    "settlement": {
+      "outcome": [
+        {
+          "toolCallId": "preview",
+          "result": {
+            "data": {
+              "id": "01960001-0001-7001-8001-000000030313",
+              "kind": "job",
+              "task": null,
+              "actor": null,
+              "agent": {
+                "icon": null,
+                "name": "Mainnet Agent"
+              },
+              "state": "available",
+              "title": "Mainnet elsewhere",
+              "social": null,
+              "status": "completed",
+              "details": [],
+              "outputs": [],
+              "project": null,
+              "summary": "Mainnet elsewhere",
+              "assignee": "Mainnet Agent",
+              "decision": null,
+              "question": null,
+              "timezone": null,
+              "capturedAt": "2026-11-29T12:00:00.000Z",
+              "recurrence": null,
+              "sourceHref": "/agents/fixture-result-agent-mainnet/jobs/fixture-result-job-elsewhere",
+              "destination": null,
+              "projectInfo": null,
+              "scheduledAt": null,
+              "projectOptions": []
+            },
+            "reference": {
+              "id": "fixture-result-job-elsewhere",
+              "kind": "job"
+            },
+            "workspaceId": "01960001-0001-7001-8001-000000030002"
+          }
+        }
+      ],
+      "statements": [
+        {
+          "text": "BEGIN",
+          "binds": []
+        },
+        {
+          "text": "SELECT \"shared\".\"soko_bot_tool_call\".\"id\", \"shared\".\"soko_bot_tool_call\".\"replayedReceiptId\", \"shared\".\"soko_bot_tool_call\".\"createdAt\", \"shared\".\"soko_bot_tool_call\".\"updatedAt\", \"shared\".\"soko_bot_tool_call\".\"turnId\", \"shared\".\"soko_bot_tool_call\".\"toolCallId\", \"shared\".\"soko_bot_tool_call\".\"capability\", \"shared\".\"soko_bot_tool_call\".\"inputHash\", \"shared\".\"soko_bot_tool_call\".\"input\", \"shared\".\"soko_bot_tool_call\".\"status\"::text, \"shared\".\"soko_bot_tool_call\".\"result\", \"shared\".\"soko_bot_tool_call\".\"errorKind\", \"shared\".\"soko_bot_tool_call\".\"errorDetail\", \"shared\".\"soko_bot_tool_call\".\"operationKey\", \"shared\".\"soko_bot_tool_call\".\"actorBotId\", \"shared\".\"soko_bot_tool_call\".\"targetId\", \"shared\".\"soko_bot_tool_call\".\"disposition\"::text, \"shared\".\"soko_bot_tool_call\".\"effectEventId\", \"shared\".\"soko_bot_tool_call\".\"observedVersion\", \"shared\".\"soko_bot_tool_call\".\"committedAt\", \"shared\".\"soko_bot_tool_call\".\"verification\"::text FROM \"shared\".\"soko_bot_tool_call\" WHERE (\"shared\".\"soko_bot_tool_call\".\"turnId\" = $1 AND \"shared\".\"soko_bot_tool_call\".\"status\" = CAST($2::text AS \"shared\".\"SokoBotToolCallStatus\")) ORDER BY \"shared\".\"soko_bot_tool_call\".\"createdAt\" ASC, \"shared\".\"soko_bot_tool_call\".\"id\" ASC OFFSET $3",
+          "binds": ["01960001-0001-7001-8001-000000030131", "COMPLETED", "0"]
+        },
+        {
+          "text": "SELECT \"shared\".\"workspace\".\"id\", \"shared\".\"workspace\".\"userId\", \"shared\".\"workspace\".\"organizationId\" FROM \"shared\".\"workspace\" LEFT JOIN \"shared\".\"organization\" AS \"j0\" ON (\"j0\".\"id\") = (\"shared\".\"workspace\".\"organizationId\") WHERE (\"shared\".\"workspace\".\"id\" = $1 AND (\"shared\".\"workspace\".\"userId\" = $2 OR (EXISTS(SELECT \"t1\".\"organizationId\" FROM \"shared\".\"member\" AS \"t1\" WHERE (\"t1\".\"userId\" = $3 AND (\"j0\".\"id\") = (\"t1\".\"organizationId\") AND \"t1\".\"organizationId\" IS NOT NULL)) AND (\"j0\".\"id\" IS NOT NULL)))) LIMIT $4 OFFSET $5",
+          "binds": [
+            "01960001-0001-7001-8001-000000030002",
+            "fixture:result-network:owner",
+            "fixture:result-network:owner",
+            "1",
+            "0"
+          ]
+        },
+        {
+          "text": "\n            SELECT j.*\n            FROM \"mainnet\".\"Job\" j\n            LEFT JOIN \"shared\".\"task\" t ON t.id = j.\"taskId\"\n            WHERE j.id = $1 AND j.\"workspaceId\" = $2::uuid\n            \n    AND (\n      j.\"taskId\" IS NULL\n      OR (t.id IS NOT NULL \n    AND (\n      t.visibility = $3::\"shared\".\"TaskVisibility\"\n      OR (\n        t.visibility = $4::\"shared\".\"TaskVisibility\"\n        AND t.\"ownerId\" = $5\n      )\n    )\n  )\n    )\n  \n          ",
+          "binds": [
+            "fixture-result-job-elsewhere",
+            "01960001-0001-7001-8001-000000030002",
+            "PUBLIC",
+            "PRIVATE",
+            "fixture:result-network:owner"
+          ]
+        },
+        {
+          "text": "\n    SELECT j.*, a.name AS \"agentName\", a.icon AS \"agentIcon\", to_jsonb(p) AS purchase,\n           CASE WHEN tx.id IS NOT NULL\n                THEN to_jsonb(tx) || jsonb_build_object('amount', tx.amount::text)\n           END AS charge,\n           COALESCE((\n             SELECT jsonb_agg(\n               to_jsonb(e) || jsonb_build_object(\n                 'input', to_jsonb(i),\n                 'blobs', ARRAY(\n                   SELECT to_jsonb(b) || jsonb_build_object('size', b.size::text)\n                   FROM \"mainnet\".\"blob\" b WHERE b.\"eventId\" = e.id\n                 ),\n                 'links', ARRAY(\n                   SELECT to_jsonb(l)\n                   FROM \"mainnet\".\"link\" l WHERE l.\"eventId\" = e.id\n                 )\n               ) ORDER BY e.\"createdAt\" DESC\n             )\n             FROM \"mainnet\".\"jobEvent\" e\n             LEFT JOIN \"mainnet\".\"jobInput\" i ON i.\"eventId\" = e.id\n             WHERE e.\"jobId\" = j.id\n           ), '[]'::jsonb) AS events\n    FROM \"mainnet\".\"Job\" j\n    JOIN \"mainnet\".\"Agent\" a ON a.id = j.\"agentId\"\n    LEFT JOIN \"mainnet\".\"jobPurchase\" p ON p.\"jobId\" = j.id\n    LEFT JOIN \"mainnet\".\"Transaction\" tx ON tx.id = j.\"transactionId\"\n    WHERE j.id = $1 AND j.\"workspaceId\" = $2::uuid\n    \n  ",
+          "binds": [
+            "fixture-result-job-elsewhere",
+            "01960001-0001-7001-8001-000000030002"
+          ]
+        },
+        {
+          "text": "INSERT INTO \"shared\".\"soko_bot_tool_call\" (\"id\",\"createdAt\",\"updatedAt\",\"turnId\",\"toolCallId\",\"capability\",\"inputHash\",\"input\",\"status\",\"result\",\"verification\") VALUES ($1,$2,$3,$4,$5,$6,$7,$8,CAST($9::text AS \"shared\".\"SokoBotToolCallStatus\"),$10,CAST($11::text AS \"shared\".\"SokoBotActionVerification\")) ON CONFLICT (\"turnId\",\"toolCallId\") DO UPDATE SET \"result\" = $12, \"updatedAt\" = $13 WHERE ((\"shared\".\"soko_bot_tool_call\".\"turnId\" = $14 AND \"shared\".\"soko_bot_tool_call\".\"toolCallId\" = $15) AND 1=1) RETURNING \"shared\".\"soko_bot_tool_call\".\"id\", \"shared\".\"soko_bot_tool_call\".\"replayedReceiptId\", \"shared\".\"soko_bot_tool_call\".\"createdAt\", \"shared\".\"soko_bot_tool_call\".\"updatedAt\", \"shared\".\"soko_bot_tool_call\".\"turnId\", \"shared\".\"soko_bot_tool_call\".\"toolCallId\", \"shared\".\"soko_bot_tool_call\".\"capability\", \"shared\".\"soko_bot_tool_call\".\"inputHash\", \"shared\".\"soko_bot_tool_call\".\"input\", \"shared\".\"soko_bot_tool_call\".\"status\"::text, \"shared\".\"soko_bot_tool_call\".\"result\", \"shared\".\"soko_bot_tool_call\".\"errorKind\", \"shared\".\"soko_bot_tool_call\".\"errorDetail\", \"shared\".\"soko_bot_tool_call\".\"operationKey\", \"shared\".\"soko_bot_tool_call\".\"actorBotId\", \"shared\".\"soko_bot_tool_call\".\"targetId\", \"shared\".\"soko_bot_tool_call\".\"disposition\"::text, \"shared\".\"soko_bot_tool_call\".\"effectEventId\", \"shared\".\"soko_bot_tool_call\".\"observedVersion\", \"shared\".\"soko_bot_tool_call\".\"committedAt\", \"shared\".\"soko_bot_tool_call\".\"verification\"::text",
+          "binds": [
+            "<id 1>",
+            "2026-11-29 12:00:00",
+            "2026-11-29 12:00:00",
+            "01960001-0001-7001-8001-000000030131",
+            "preview",
+            "preview_result",
+            "3b2a300265fc09c00f9df67ad4938ff10f9e610d3cdcd00829fcf59538e17879",
+            "{\"reference\":{\"kind\":\"job\",\"id\":\"fixture-result-job-elsewhere\"}}",
+            "COMPLETED",
+            "{\"workspaceId\":\"01960001-0001-7001-8001-000000030002\",\"reference\":{\"kind\":\"job\",\"id\":\"fixture-result-job-elsewhere\"},\"data\":{\"id\":\"01960001-0001-7001-8001-000000030313\",\"state\":\"available\",\"capturedAt\":\"2026-11-29T12:00:00.000Z\",\"kind\":\"job\",\"title\":\"Mainnet elsewhere\",\"status\":\"completed\",\"summary\":\"Mainnet elsewhere\",\"sourceHref\":\"/agents/fixture-result-agent-mainnet/jobs/fixture-result-job-elsewhere\",\"assignee\":\"Mainnet Agent\",\"project\":null,\"destination\":null,\"scheduledAt\":null,\"timezone\":null,\"recurrence\":null,\"question\":null,\"details\":[],\"outputs\":[],\"task\":null,\"social\":null,\"actor\":null,\"agent\":{\"name\":\"Mainnet Agent\",\"icon\":null},\"projectOptions\":[],\"projectInfo\":null,\"decision\":null}}",
+            "NONE",
+            "{\"workspaceId\":\"01960001-0001-7001-8001-000000030002\",\"reference\":{\"kind\":\"job\",\"id\":\"fixture-result-job-elsewhere\"},\"data\":{\"id\":\"01960001-0001-7001-8001-000000030313\",\"state\":\"available\",\"capturedAt\":\"2026-11-29T12:00:00.000Z\",\"kind\":\"job\",\"title\":\"Mainnet elsewhere\",\"status\":\"completed\",\"summary\":\"Mainnet elsewhere\",\"sourceHref\":\"/agents/fixture-result-agent-mainnet/jobs/fixture-result-job-elsewhere\",\"assignee\":\"Mainnet Agent\",\"project\":null,\"destination\":null,\"scheduledAt\":null,\"timezone\":null,\"recurrence\":null,\"question\":null,\"details\":[],\"outputs\":[],\"task\":null,\"social\":null,\"actor\":null,\"agent\":{\"name\":\"Mainnet Agent\",\"icon\":null},\"projectOptions\":[],\"projectInfo\":null,\"decision\":null}}",
+            "2026-11-29 12:00:00",
+            "01960001-0001-7001-8001-000000030131",
+            "preview"
+          ]
+        },
+        {
+          "text": "SELECT \"shared\".\"soko_bot_tool_call\".\"id\", \"shared\".\"soko_bot_tool_call\".\"toolCallId\", \"shared\".\"soko_bot_tool_call\".\"result\" FROM \"shared\".\"soko_bot_tool_call\" WHERE (\"shared\".\"soko_bot_tool_call\".\"turnId\" = $1 AND \"shared\".\"soko_bot_tool_call\".\"capability\" = $2) OFFSET $3",
+          "binds": [
+            "01960001-0001-7001-8001-000000030131",
+            "preview_result",
+            "0"
+          ]
+        },
+        {
+          "text": "COMMIT",
+          "binds": []
+        }
+      ],
+      "digest": "60216af35d833a565c3e0e22c316b0c56303dd8cc7df06f09bb304bf61a25f82"
+    },
+    "batch": {
+      "outcome": {
+        "status": 200,
+        "body": "{\"data\":[{\"messageId\":\"01960001-0001-7001-8001-000000030211\",\"results\":[{\"id\":\"01960001-0001-7001-8001-000000030311\",\"state\":\"available\",\"capturedAt\":\"2026-11-29T12:00:00.000Z\",\"kind\":\"job\",\"title\":\"Recorded title\",\"status\":\"completed\",\"summary\":\"Updated fixture-result-job-on-both\",\"sourceHref\":\"/agents/a/jobs/fixture-result-job-on-both\",\"assignee\":null,\"project\":null,\"destination\":null,\"scheduledAt\":null,\"timezone\":null,\"recurrence\":null,\"question\":null,\"details\":[],\"outputs\":[],\"task\":null,\"social\":null,\"actor\":null,\"agent\":null,\"projectOptions\":[],\"projectInfo\":null,\"decision\":null}]},{\"messageId\":\"01960001-0001-7001-8001-000000030212\",\"results\":[{\"id\":\"01960001-0001-7001-8001-000000030312\",\"state\":\"available\",\"capturedAt\":\"2026-11-29T12:00:00.000Z\",\"kind\":\"job\",\"title\":\"Recorded title\",\"status\":\"completed\",\"summary\":\"Updated fixture-result-job-elsewhere\",\"sourceHref\":\"/agents/a/jobs/fixture-result-job-elsewhere\",\"assignee\":null,\"project\":null,\"destination\":null,\"scheduledAt\":null,\"timezone\":null,\"recurrence\":null,\"question\":null,\"details\":[],\"outputs\":[],\"task\":null,\"social\":null,\"actor\":null,\"agent\":null,\"projectOptions\":[],\"projectInfo\":null,\"decision\":null}]}],\"meta\":{\"timestamp\":\"2026-11-29T12:00:00.000Z\"}}"
+      },
+      "statements": [
+        {
+          "text": "INSERT INTO \"shared\".\"vendor_grant\" (\"id\",\"createdAt\",\"updatedAt\",\"vendorId\",\"workspaceId\",\"permission\",\"status\",\"resolvedAt\",\"resolvedById\",\"grantedOnWorkspaceCreate\") VALUES ($1,$2,$3,$4,$5,CAST($6::text AS \"shared\".\"VendorPermission\"),CAST($7::text AS \"shared\".\"VendorGrantStatus\"),$8,$9,$10) RETURNING \"shared\".\"vendor_grant\".\"id\", \"shared\".\"vendor_grant\".\"createdAt\", \"shared\".\"vendor_grant\".\"updatedAt\", \"shared\".\"vendor_grant\".\"vendorId\", \"shared\".\"vendor_grant\".\"workspaceId\", \"shared\".\"vendor_grant\".\"permission\"::text, \"shared\".\"vendor_grant\".\"status\"::text, \"shared\".\"vendor_grant\".\"resolvedAt\", \"shared\".\"vendor_grant\".\"resolvedById\", \"shared\".\"vendor_grant\".\"requestedByUserId\", \"shared\".\"vendor_grant\".\"grantedOnWorkspaceCreate\"",
+          "binds": [
+            "<id 2>",
+            "2026-11-29 12:00:00",
+            "2026-11-29 12:00:00",
+            "<id 3>",
+            "01960001-0001-7001-8001-000000030002",
+            "workspace",
+            "GRANTED",
+            "2026-11-29 12:00:00",
+            null,
+            true
+          ]
+        },
+        {
+          "text": "SELECT \"shared\".\"chat_room\".\"id\", \"shared\".\"chat_room\".\"organizationId\", \"shared\".\"chat_room\".\"kind\", \"shared\".\"chat_room\".\"discoverability\" FROM \"shared\".\"chat_room\" WHERE (\"shared\".\"chat_room\".\"id\" = $1 AND \"shared\".\"chat_room\".\"archivedAt\" IS NULL AND EXISTS(SELECT \"t0\".\"roomId\" FROM \"shared\".\"chat_room_user_member\" AS \"t0\" WHERE (\"t0\".\"userId\" = $2 AND (\"shared\".\"chat_room\".\"id\") = (\"t0\".\"roomId\") AND \"t0\".\"roomId\" IS NOT NULL))) LIMIT $3 OFFSET $4",
+          "binds": [
+            "01960001-0001-7001-8001-000000030041",
+            "fixture:result-network:owner",
+            "1",
+            "0"
+          ]
+        },
+        {
+          "text": "SELECT \"shared\".\"chat_room_message\".\"id\", \"shared\".\"chat_room_message\".\"metadata\" FROM \"shared\".\"chat_room_message\" WHERE (\"shared\".\"chat_room_message\".\"id\" IN ($1,$2) AND \"shared\".\"chat_room_message\".\"roomId\" = $3 AND \"shared\".\"chat_room_message\".\"deletedAt\" IS NULL) OFFSET $4",
+          "binds": [
+            "01960001-0001-7001-8001-000000030211",
+            "01960001-0001-7001-8001-000000030212",
+            "01960001-0001-7001-8001-000000030041",
+            "0"
+          ]
+        },
+        {
+          "text": "SELECT \"shared\".\"chat_room_user_member\".\"id\", \"shared\".\"chat_room_user_member\".\"access\", \"shared\".\"chat_room_user_member\".\"roomId\" FROM \"shared\".\"chat_room_user_member\" WHERE (\"shared\".\"chat_room_user_member\".\"userId\" = $1 AND \"shared\".\"chat_room_user_member\".\"roomId\" IN ($2)) ORDER BY \"shared\".\"chat_room_user_member\".\"id\" ASC OFFSET $3",
+          "binds": [
+            "fixture:result-network:owner",
+            "01960001-0001-7001-8001-000000030041",
+            "0"
+          ]
+        },
+        {
+          "text": "SELECT \"shared\".\"member\".\"id\" FROM \"shared\".\"member\" WHERE ((\"shared\".\"member\".\"userId\" = $1 AND \"shared\".\"member\".\"organizationId\" = $2) AND 1=1) LIMIT $3 OFFSET $4",
+          "binds": [
+            "fixture:result-network:owner",
+            "fixture:result-network",
+            "1",
+            "0"
+          ]
+        },
+        {
+          "text": "SELECT \"shared\".\"member\".\"id\", \"shared\".\"member\".\"userId\", \"shared\".\"member\".\"organizationId\", \"shared\".\"member\".\"role\", \"shared\".\"member\".\"seatAssignedAt\", \"shared\".\"member\".\"createdAt\" FROM \"shared\".\"member\" WHERE ((\"shared\".\"member\".\"userId\" = $1 AND \"shared\".\"member\".\"organizationId\" = $2) AND 1=1) LIMIT $3 OFFSET $4",
+          "binds": [
+            "fixture:result-network:owner",
+            "fixture:result-network",
+            "1",
+            "0"
+          ]
+        },
+        {
+          "text": "SELECT \"shared\".\"organization\".\"id\", \"shared\".\"organization\".\"name\", \"shared\".\"organization\".\"slug\", \"shared\".\"organization\".\"logo\", \"shared\".\"organization\".\"metadata\", \"shared\".\"organization\".\"createdAt\", \"shared\".\"organization\".\"stripeCustomerId\", \"shared\".\"organization\".\"preprodEnabled\" FROM \"shared\".\"organization\" WHERE (\"shared\".\"organization\".\"id\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
+          "binds": ["fixture:result-network", "1", "0"]
+        },
+        {
+          "text": "SELECT \"shared\".\"vendor\".\"id\" FROM \"shared\".\"vendor\" WHERE (\"shared\".\"vendor\".\"id\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
+          "binds": ["<id 3>", "1", "0"]
+        },
+        {
+          "text": "SELECT \"shared\".\"vendor_grant\".\"id\" FROM \"shared\".\"vendor_grant\" WHERE ((\"shared\".\"vendor_grant\".\"vendorId\" = $1 AND \"shared\".\"vendor_grant\".\"workspaceId\" = $2) AND 1=1) LIMIT $3 OFFSET $4",
+          "binds": ["<id 3>", "01960001-0001-7001-8001-000000030002", "1", "0"]
+        },
+        {
+          "text": "SELECT \"shared\".\"workspace\".\"id\", \"shared\".\"workspace\".\"createdAt\", \"shared\".\"workspace\".\"updatedAt\", \"shared\".\"workspace\".\"calendarRevision\", \"shared\".\"workspace\".\"userId\", \"shared\".\"workspace\".\"organizationId\" FROM \"shared\".\"workspace\" WHERE (\"shared\".\"workspace\".\"organizationId\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
+          "binds": ["fixture:result-network", "1", "0"]
+        },
+        {
+          "text": "SELECT \"shared\".\"workspace\".\"id\", \"shared\".\"workspace\".\"userId\", \"shared\".\"workspace\".\"organizationId\" FROM \"shared\".\"workspace\" LEFT JOIN \"shared\".\"organization\" AS \"j0\" ON (\"j0\".\"id\") = (\"shared\".\"workspace\".\"organizationId\") WHERE (\"shared\".\"workspace\".\"id\" IN ($1) AND (\"shared\".\"workspace\".\"userId\" = $2 OR (EXISTS(SELECT \"t1\".\"organizationId\" FROM \"shared\".\"member\" AS \"t1\" WHERE (\"t1\".\"userId\" = $3 AND (\"j0\".\"id\") = (\"t1\".\"organizationId\") AND \"t1\".\"organizationId\" IS NOT NULL)) AND (\"j0\".\"id\" IS NOT NULL)))) OFFSET $4",
+          "binds": [
+            "01960001-0001-7001-8001-000000030002",
+            "fixture:result-network:owner",
+            "fixture:result-network:owner",
+            "0"
+          ]
+        },
+        {
+          "text": "\n            SELECT j.*\n            FROM \"mainnet\".\"Job\" j\n            LEFT JOIN \"shared\".\"task\" t ON t.id = j.\"taskId\"\n            WHERE j.id = $1 AND j.\"workspaceId\" = $2::uuid\n            \n    AND (\n      j.\"taskId\" IS NULL\n      OR (t.id IS NOT NULL \n    AND (\n      t.visibility = $3::\"shared\".\"TaskVisibility\"\n      OR (\n        t.visibility = $4::\"shared\".\"TaskVisibility\"\n        AND t.\"ownerId\" = $5\n      )\n    )\n  )\n    )\n  \n          ",
+          "binds": [
+            "fixture-result-job-elsewhere",
+            "01960001-0001-7001-8001-000000030002",
+            "PUBLIC",
+            "PRIVATE",
+            "fixture:result-network:owner"
+          ]
+        },
+        {
+          "text": "\n            SELECT j.*\n            FROM \"mainnet\".\"Job\" j\n            LEFT JOIN \"shared\".\"task\" t ON t.id = j.\"taskId\"\n            WHERE j.id = $1 AND j.\"workspaceId\" = $2::uuid\n            \n    AND (\n      j.\"taskId\" IS NULL\n      OR (t.id IS NOT NULL \n    AND (\n      t.visibility = $3::\"shared\".\"TaskVisibility\"\n      OR (\n        t.visibility = $4::\"shared\".\"TaskVisibility\"\n        AND t.\"ownerId\" = $5\n      )\n    )\n  )\n    )\n  \n          ",
+          "binds": [
+            "fixture-result-job-on-both",
+            "01960001-0001-7001-8001-000000030002",
+            "PUBLIC",
+            "PRIVATE",
+            "fixture:result-network:owner"
+          ]
+        },
+        {
+          "text": "\n    SELECT j.*, a.name AS \"agentName\", a.icon AS \"agentIcon\", to_jsonb(p) AS purchase,\n           CASE WHEN tx.id IS NOT NULL\n                THEN to_jsonb(tx) || jsonb_build_object('amount', tx.amount::text)\n           END AS charge,\n           COALESCE((\n             SELECT jsonb_agg(\n               to_jsonb(e) || jsonb_build_object(\n                 'input', to_jsonb(i),\n                 'blobs', ARRAY(\n                   SELECT to_jsonb(b) || jsonb_build_object('size', b.size::text)\n                   FROM \"mainnet\".\"blob\" b WHERE b.\"eventId\" = e.id\n                 ),\n                 'links', ARRAY(\n                   SELECT to_jsonb(l)\n                   FROM \"mainnet\".\"link\" l WHERE l.\"eventId\" = e.id\n                 )\n               ) ORDER BY e.\"createdAt\" DESC\n             )\n             FROM \"mainnet\".\"jobEvent\" e\n             LEFT JOIN \"mainnet\".\"jobInput\" i ON i.\"eventId\" = e.id\n             WHERE e.\"jobId\" = j.id\n           ), '[]'::jsonb) AS events\n    FROM \"mainnet\".\"Job\" j\n    JOIN \"mainnet\".\"Agent\" a ON a.id = j.\"agentId\"\n    LEFT JOIN \"mainnet\".\"jobPurchase\" p ON p.\"jobId\" = j.id\n    LEFT JOIN \"mainnet\".\"Transaction\" tx ON tx.id = j.\"transactionId\"\n    WHERE j.id = $1 AND j.\"workspaceId\" = $2::uuid\n    \n  ",
+          "binds": [
+            "fixture-result-job-elsewhere",
+            "01960001-0001-7001-8001-000000030002"
+          ]
+        },
+        {
+          "text": "\n    SELECT j.*, a.name AS \"agentName\", a.icon AS \"agentIcon\", to_jsonb(p) AS purchase,\n           CASE WHEN tx.id IS NOT NULL\n                THEN to_jsonb(tx) || jsonb_build_object('amount', tx.amount::text)\n           END AS charge,\n           COALESCE((\n             SELECT jsonb_agg(\n               to_jsonb(e) || jsonb_build_object(\n                 'input', to_jsonb(i),\n                 'blobs', ARRAY(\n                   SELECT to_jsonb(b) || jsonb_build_object('size', b.size::text)\n                   FROM \"mainnet\".\"blob\" b WHERE b.\"eventId\" = e.id\n                 ),\n                 'links', ARRAY(\n                   SELECT to_jsonb(l)\n                   FROM \"mainnet\".\"link\" l WHERE l.\"eventId\" = e.id\n                 )\n               ) ORDER BY e.\"createdAt\" DESC\n             )\n             FROM \"mainnet\".\"jobEvent\" e\n             LEFT JOIN \"mainnet\".\"jobInput\" i ON i.\"eventId\" = e.id\n             WHERE e.\"jobId\" = j.id\n           ), '[]'::jsonb) AS events\n    FROM \"mainnet\".\"Job\" j\n    JOIN \"mainnet\".\"Agent\" a ON a.id = j.\"agentId\"\n    LEFT JOIN \"mainnet\".\"jobPurchase\" p ON p.\"jobId\" = j.id\n    LEFT JOIN \"mainnet\".\"Transaction\" tx ON tx.id = j.\"transactionId\"\n    WHERE j.id = $1 AND j.\"workspaceId\" = $2::uuid\n    \n  ",
+          "binds": [
+            "fixture-result-job-on-both",
+            "01960001-0001-7001-8001-000000030002"
+          ]
+        }
+      ],
+      "digest": "0cb4733b754e634a16fa1f7b8eb4c597d42588afaab1299a7e4d2707fd108291"
+    },
+    "message": {
+      "outcome": {
+        "status": 200,
+        "body": "{\"data\":[{\"id\":\"01960001-0001-7001-8001-000000030311\",\"state\":\"available\",\"capturedAt\":\"2026-11-29T12:00:00.000Z\",\"kind\":\"job\",\"title\":\"Recorded title\",\"status\":\"completed\",\"summary\":\"Updated fixture-result-job-on-both\",\"sourceHref\":\"/agents/a/jobs/fixture-result-job-on-both\",\"assignee\":null,\"project\":null,\"destination\":null,\"scheduledAt\":null,\"timezone\":null,\"recurrence\":null,\"question\":null,\"details\":[],\"outputs\":[],\"task\":null,\"social\":null,\"actor\":null,\"agent\":null,\"projectOptions\":[],\"projectInfo\":null,\"decision\":null}],\"meta\":{\"timestamp\":\"2026-11-29T12:00:00.000Z\"}}"
+      },
+      "statements": [
+        {
+          "text": "SELECT \"shared\".\"chat_room\".\"id\", \"shared\".\"chat_room\".\"organizationId\", \"shared\".\"chat_room\".\"kind\", \"shared\".\"chat_room\".\"discoverability\" FROM \"shared\".\"chat_room\" WHERE (\"shared\".\"chat_room\".\"id\" = $1 AND \"shared\".\"chat_room\".\"archivedAt\" IS NULL AND EXISTS(SELECT \"t0\".\"roomId\" FROM \"shared\".\"chat_room_user_member\" AS \"t0\" WHERE (\"t0\".\"userId\" = $2 AND (\"shared\".\"chat_room\".\"id\") = (\"t0\".\"roomId\") AND \"t0\".\"roomId\" IS NOT NULL))) LIMIT $3 OFFSET $4",
+          "binds": [
+            "01960001-0001-7001-8001-000000030041",
+            "fixture:result-network:owner",
+            "1",
+            "0"
+          ]
+        },
+        {
+          "text": "SELECT \"shared\".\"chat_room_message\".\"id\", \"shared\".\"chat_room_message\".\"metadata\" FROM \"shared\".\"chat_room_message\" WHERE (\"shared\".\"chat_room_message\".\"id\" = $1 AND \"shared\".\"chat_room_message\".\"roomId\" = $2 AND \"shared\".\"chat_room_message\".\"deletedAt\" IS NULL) LIMIT $3 OFFSET $4",
+          "binds": [
+            "01960001-0001-7001-8001-000000030211",
+            "01960001-0001-7001-8001-000000030041",
+            "1",
+            "0"
+          ]
+        },
+        {
+          "text": "SELECT \"shared\".\"chat_room_user_member\".\"id\", \"shared\".\"chat_room_user_member\".\"access\", \"shared\".\"chat_room_user_member\".\"roomId\" FROM \"shared\".\"chat_room_user_member\" WHERE (\"shared\".\"chat_room_user_member\".\"userId\" = $1 AND \"shared\".\"chat_room_user_member\".\"roomId\" IN ($2)) ORDER BY \"shared\".\"chat_room_user_member\".\"id\" ASC OFFSET $3",
+          "binds": [
+            "fixture:result-network:owner",
+            "01960001-0001-7001-8001-000000030041",
+            "0"
+          ]
+        },
+        {
+          "text": "SELECT \"shared\".\"member\".\"id\" FROM \"shared\".\"member\" WHERE ((\"shared\".\"member\".\"userId\" = $1 AND \"shared\".\"member\".\"organizationId\" = $2) AND 1=1) LIMIT $3 OFFSET $4",
+          "binds": [
+            "fixture:result-network:owner",
+            "fixture:result-network",
+            "1",
+            "0"
+          ]
+        },
+        {
+          "text": "SELECT \"shared\".\"member\".\"id\", \"shared\".\"member\".\"userId\", \"shared\".\"member\".\"organizationId\", \"shared\".\"member\".\"role\", \"shared\".\"member\".\"seatAssignedAt\", \"shared\".\"member\".\"createdAt\" FROM \"shared\".\"member\" WHERE ((\"shared\".\"member\".\"userId\" = $1 AND \"shared\".\"member\".\"organizationId\" = $2) AND 1=1) LIMIT $3 OFFSET $4",
+          "binds": [
+            "fixture:result-network:owner",
+            "fixture:result-network",
+            "1",
+            "0"
+          ]
+        },
+        {
+          "text": "SELECT \"shared\".\"organization\".\"id\", \"shared\".\"organization\".\"name\", \"shared\".\"organization\".\"slug\", \"shared\".\"organization\".\"logo\", \"shared\".\"organization\".\"metadata\", \"shared\".\"organization\".\"createdAt\", \"shared\".\"organization\".\"stripeCustomerId\", \"shared\".\"organization\".\"preprodEnabled\" FROM \"shared\".\"organization\" WHERE (\"shared\".\"organization\".\"id\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
+          "binds": ["fixture:result-network", "1", "0"]
+        },
+        {
+          "text": "SELECT \"shared\".\"vendor_grant\".\"id\" FROM \"shared\".\"vendor_grant\" WHERE ((\"shared\".\"vendor_grant\".\"vendorId\" = $1 AND \"shared\".\"vendor_grant\".\"workspaceId\" = $2) AND 1=1) LIMIT $3 OFFSET $4",
+          "binds": ["<id 3>", "01960001-0001-7001-8001-000000030002", "1", "0"]
+        },
+        {
+          "text": "SELECT \"shared\".\"workspace\".\"id\", \"shared\".\"workspace\".\"createdAt\", \"shared\".\"workspace\".\"updatedAt\", \"shared\".\"workspace\".\"calendarRevision\", \"shared\".\"workspace\".\"userId\", \"shared\".\"workspace\".\"organizationId\" FROM \"shared\".\"workspace\" WHERE (\"shared\".\"workspace\".\"organizationId\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
+          "binds": ["fixture:result-network", "1", "0"]
+        },
+        {
+          "text": "SELECT \"shared\".\"workspace\".\"id\", \"shared\".\"workspace\".\"userId\", \"shared\".\"workspace\".\"organizationId\" FROM \"shared\".\"workspace\" LEFT JOIN \"shared\".\"organization\" AS \"j0\" ON (\"j0\".\"id\") = (\"shared\".\"workspace\".\"organizationId\") WHERE (\"shared\".\"workspace\".\"id\" IN ($1) AND (\"shared\".\"workspace\".\"userId\" = $2 OR (EXISTS(SELECT \"t1\".\"organizationId\" FROM \"shared\".\"member\" AS \"t1\" WHERE (\"t1\".\"userId\" = $3 AND (\"j0\".\"id\") = (\"t1\".\"organizationId\") AND \"t1\".\"organizationId\" IS NOT NULL)) AND (\"j0\".\"id\" IS NOT NULL)))) OFFSET $4",
+          "binds": [
+            "01960001-0001-7001-8001-000000030002",
+            "fixture:result-network:owner",
+            "fixture:result-network:owner",
+            "0"
+          ]
+        },
+        {
+          "text": "\n            SELECT j.*\n            FROM \"mainnet\".\"Job\" j\n            LEFT JOIN \"shared\".\"task\" t ON t.id = j.\"taskId\"\n            WHERE j.id = $1 AND j.\"workspaceId\" = $2::uuid\n            \n    AND (\n      j.\"taskId\" IS NULL\n      OR (t.id IS NOT NULL \n    AND (\n      t.visibility = $3::\"shared\".\"TaskVisibility\"\n      OR (\n        t.visibility = $4::\"shared\".\"TaskVisibility\"\n        AND t.\"ownerId\" = $5\n      )\n    )\n  )\n    )\n  \n          ",
+          "binds": [
+            "fixture-result-job-on-both",
+            "01960001-0001-7001-8001-000000030002",
+            "PUBLIC",
+            "PRIVATE",
+            "fixture:result-network:owner"
+          ]
+        },
+        {
+          "text": "\n    SELECT j.*, a.name AS \"agentName\", a.icon AS \"agentIcon\", to_jsonb(p) AS purchase,\n           CASE WHEN tx.id IS NOT NULL\n                THEN to_jsonb(tx) || jsonb_build_object('amount', tx.amount::text)\n           END AS charge,\n           COALESCE((\n             SELECT jsonb_agg(\n               to_jsonb(e) || jsonb_build_object(\n                 'input', to_jsonb(i),\n                 'blobs', ARRAY(\n                   SELECT to_jsonb(b) || jsonb_build_object('size', b.size::text)\n                   FROM \"mainnet\".\"blob\" b WHERE b.\"eventId\" = e.id\n                 ),\n                 'links', ARRAY(\n                   SELECT to_jsonb(l)\n                   FROM \"mainnet\".\"link\" l WHERE l.\"eventId\" = e.id\n                 )\n               ) ORDER BY e.\"createdAt\" DESC\n             )\n             FROM \"mainnet\".\"jobEvent\" e\n             LEFT JOIN \"mainnet\".\"jobInput\" i ON i.\"eventId\" = e.id\n             WHERE e.\"jobId\" = j.id\n           ), '[]'::jsonb) AS events\n    FROM \"mainnet\".\"Job\" j\n    JOIN \"mainnet\".\"Agent\" a ON a.id = j.\"agentId\"\n    LEFT JOIN \"mainnet\".\"jobPurchase\" p ON p.\"jobId\" = j.id\n    LEFT JOIN \"mainnet\".\"Transaction\" tx ON tx.id = j.\"transactionId\"\n    WHERE j.id = $1 AND j.\"workspaceId\" = $2::uuid\n    \n  ",
+          "binds": [
+            "fixture-result-job-on-both",
+            "01960001-0001-7001-8001-000000030002"
+          ]
+        }
+      ],
+      "digest": "dcfafa72a7921e5caa7449b0a1c5976354ab18544b24a069a409df225a05611a"
+    },
+    "turn-results": {
+      "outcome": {
+        "status": 200,
+        "body": "{\"data\":[{\"id\":\"01960001-0001-7001-8001-000000030313\",\"state\":\"available\",\"capturedAt\":\"2026-11-29T12:00:00.000Z\",\"kind\":\"job\",\"title\":\"Mainnet elsewhere\",\"status\":\"completed\",\"summary\":\"Updated fixture-result-job-elsewhere\",\"sourceHref\":\"/agents/fixture-result-agent-mainnet/jobs/fixture-result-job-elsewhere\",\"assignee\":\"Mainnet Agent\",\"project\":null,\"destination\":null,\"scheduledAt\":null,\"timezone\":null,\"recurrence\":null,\"question\":null,\"details\":[],\"outputs\":[],\"task\":null,\"social\":null,\"actor\":null,\"agent\":{\"name\":\"Mainnet Agent\",\"icon\":null},\"projectOptions\":[],\"projectInfo\":null,\"decision\":null}],\"meta\":{\"timestamp\":\"2026-11-29T12:00:00.000Z\"}}"
+      },
+      "statements": [
+        {
+          "text": "SELECT \"shared\".\"member\".\"id\" FROM \"shared\".\"member\" WHERE ((\"shared\".\"member\".\"userId\" = $1 AND \"shared\".\"member\".\"organizationId\" = $2) AND 1=1) LIMIT $3 OFFSET $4",
+          "binds": [
+            "fixture:result-network:owner",
+            "fixture:result-network",
+            "1",
+            "0"
+          ]
+        },
+        {
+          "text": "SELECT \"shared\".\"soko_bot_tool_call\".\"id\", \"shared\".\"soko_bot_tool_call\".\"result\" FROM \"shared\".\"soko_bot_tool_call\" WHERE (\"shared\".\"soko_bot_tool_call\".\"turnId\" = $1 AND \"shared\".\"soko_bot_tool_call\".\"capability\" = $2 AND \"shared\".\"soko_bot_tool_call\".\"status\" = CAST($3::text AS \"shared\".\"SokoBotToolCallStatus\")) ORDER BY \"shared\".\"soko_bot_tool_call\".\"createdAt\" ASC LIMIT $4 OFFSET $5",
+          "binds": [
+            "01960001-0001-7001-8001-000000030131",
+            "preview_result",
+            "COMPLETED",
+            "24",
+            "0"
+          ]
+        },
+        {
+          "text": "SELECT \"shared\".\"soko_bot_turn\".\"id\" FROM \"shared\".\"soko_bot_turn\" LEFT JOIN \"shared\".\"soko_bot\" AS \"j0\" ON (\"j0\".\"id\") = (\"shared\".\"soko_bot_turn\".\"sokoBotId\") WHERE (\"shared\".\"soko_bot_turn\".\"id\" = $1 AND \"shared\".\"soko_bot_turn\".\"requestedByUserId\" = $2 AND (\"j0\".\"userId\" = $3 AND (\"j0\".\"id\" IS NOT NULL)) AND \"shared\".\"soko_bot_turn\".\"status\" = CAST($4::text AS \"shared\".\"SokoBotTurnStatus\")) LIMIT $5 OFFSET $6",
+          "binds": [
+            "01960001-0001-7001-8001-000000030131",
+            "fixture:result-network:owner",
+            "fixture:result-network:owner",
+            "COMPLETED",
+            "1",
+            "0"
+          ]
+        },
+        {
+          "text": "SELECT \"shared\".\"workspace\".\"id\", \"shared\".\"workspace\".\"createdAt\", \"shared\".\"workspace\".\"updatedAt\", \"shared\".\"workspace\".\"calendarRevision\", \"shared\".\"workspace\".\"userId\", \"shared\".\"workspace\".\"organizationId\" FROM \"shared\".\"workspace\" WHERE (\"shared\".\"workspace\".\"organizationId\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
+          "binds": ["fixture:result-network", "1", "0"]
+        },
+        {
+          "text": "SELECT \"shared\".\"workspace\".\"id\", \"shared\".\"workspace\".\"userId\", \"shared\".\"workspace\".\"organizationId\" FROM \"shared\".\"workspace\" LEFT JOIN \"shared\".\"organization\" AS \"j0\" ON (\"j0\".\"id\") = (\"shared\".\"workspace\".\"organizationId\") WHERE (\"shared\".\"workspace\".\"id\" IN ($1) AND (\"shared\".\"workspace\".\"userId\" = $2 OR (EXISTS(SELECT \"t1\".\"organizationId\" FROM \"shared\".\"member\" AS \"t1\" WHERE (\"t1\".\"userId\" = $3 AND (\"j0\".\"id\") = (\"t1\".\"organizationId\") AND \"t1\".\"organizationId\" IS NOT NULL)) AND (\"j0\".\"id\" IS NOT NULL)))) OFFSET $4",
+          "binds": [
+            "01960001-0001-7001-8001-000000030002",
+            "fixture:result-network:owner",
+            "fixture:result-network:owner",
+            "0"
+          ]
+        },
+        {
+          "text": "\n            SELECT j.*\n            FROM \"mainnet\".\"Job\" j\n            LEFT JOIN \"shared\".\"task\" t ON t.id = j.\"taskId\"\n            WHERE j.id = $1 AND j.\"workspaceId\" = $2::uuid\n            \n    AND (\n      j.\"taskId\" IS NULL\n      OR (t.id IS NOT NULL \n    AND (\n      t.visibility = $3::\"shared\".\"TaskVisibility\"\n      OR (\n        t.visibility = $4::\"shared\".\"TaskVisibility\"\n        AND t.\"ownerId\" = $5\n      )\n    )\n  )\n    )\n  \n          ",
+          "binds": [
+            "fixture-result-job-elsewhere",
+            "01960001-0001-7001-8001-000000030002",
+            "PUBLIC",
+            "PRIVATE",
+            "fixture:result-network:owner"
+          ]
+        },
+        {
+          "text": "\n    SELECT j.*, a.name AS \"agentName\", a.icon AS \"agentIcon\", to_jsonb(p) AS purchase,\n           CASE WHEN tx.id IS NOT NULL\n                THEN to_jsonb(tx) || jsonb_build_object('amount', tx.amount::text)\n           END AS charge,\n           COALESCE((\n             SELECT jsonb_agg(\n               to_jsonb(e) || jsonb_build_object(\n                 'input', to_jsonb(i),\n                 'blobs', ARRAY(\n                   SELECT to_jsonb(b) || jsonb_build_object('size', b.size::text)\n                   FROM \"mainnet\".\"blob\" b WHERE b.\"eventId\" = e.id\n                 ),\n                 'links', ARRAY(\n                   SELECT to_jsonb(l)\n                   FROM \"mainnet\".\"link\" l WHERE l.\"eventId\" = e.id\n                 )\n               ) ORDER BY e.\"createdAt\" DESC\n             )\n             FROM \"mainnet\".\"jobEvent\" e\n             LEFT JOIN \"mainnet\".\"jobInput\" i ON i.\"eventId\" = e.id\n             WHERE e.\"jobId\" = j.id\n           ), '[]'::jsonb) AS events\n    FROM \"mainnet\".\"Job\" j\n    JOIN \"mainnet\".\"Agent\" a ON a.id = j.\"agentId\"\n    LEFT JOIN \"mainnet\".\"jobPurchase\" p ON p.\"jobId\" = j.id\n    LEFT JOIN \"mainnet\".\"Transaction\" tx ON tx.id = j.\"transactionId\"\n    WHERE j.id = $1 AND j.\"workspaceId\" = $2::uuid\n    \n  ",
+          "binds": [
+            "fixture-result-job-elsewhere",
+            "01960001-0001-7001-8001-000000030002"
+          ]
+        }
+      ],
+      "digest": "185e5110f3be0bf40a74111af5e93cfd44eb6d063c24112013083ceda8731c64"
+    },
+    "turn-results-by-id": {
+      "outcome": {
+        "status": 200,
+        "body": "{\"data\":[{\"id\":\"01960001-0001-7001-8001-000000030313\",\"state\":\"available\",\"capturedAt\":\"2026-11-29T12:00:00.000Z\",\"kind\":\"job\",\"title\":\"Mainnet elsewhere\",\"status\":\"completed\",\"summary\":\"Updated fixture-result-job-elsewhere\",\"sourceHref\":\"/agents/fixture-result-agent-mainnet/jobs/fixture-result-job-elsewhere\",\"assignee\":\"Mainnet Agent\",\"project\":null,\"destination\":null,\"scheduledAt\":null,\"timezone\":null,\"recurrence\":null,\"question\":null,\"details\":[],\"outputs\":[],\"task\":null,\"social\":null,\"actor\":null,\"agent\":{\"name\":\"Mainnet Agent\",\"icon\":null},\"projectOptions\":[],\"projectInfo\":null,\"decision\":null}],\"meta\":{\"timestamp\":\"2026-11-29T12:00:00.000Z\"}}"
+      },
+      "statements": [
+        {
+          "text": "SELECT \"shared\".\"member\".\"id\" FROM \"shared\".\"member\" WHERE ((\"shared\".\"member\".\"userId\" = $1 AND \"shared\".\"member\".\"organizationId\" = $2) AND 1=1) LIMIT $3 OFFSET $4",
+          "binds": [
+            "fixture:result-network:owner",
+            "fixture:result-network",
+            "1",
+            "0"
+          ]
+        },
+        {
+          "text": "SELECT \"shared\".\"soko_bot\".\"id\", \"shared\".\"soko_bot\".\"createdAt\", \"shared\".\"soko_bot\".\"updatedAt\", \"shared\".\"soko_bot\".\"archivedAt\", \"shared\".\"soko_bot\".\"deletedAt\", \"shared\".\"soko_bot\".\"userId\", \"shared\".\"soko_bot\".\"projectId\", \"shared\".\"soko_bot\".\"createdByUserId\", \"shared\".\"soko_bot\".\"sharedRoomId\", \"shared\".\"soko_bot\".\"workspaceId\", \"shared\".\"soko_bot\".\"ingestTimezone\", \"shared\".\"soko_bot\".\"sandboxSetupCommands\", \"shared\".\"soko_bot\".\"followWholeBoard\", \"shared\".\"soko_bot\".\"joinsTeamStandup\", \"shared\".\"soko_bot\".\"leftTeamStandupAt\", \"shared\".\"soko_bot\".\"proactivePaused\", \"shared\".\"soko_bot\".\"proactiveDailyLimit\", \"shared\".\"soko_bot\".\"mailAutoRead\", \"shared\".\"soko_bot\".\"lastBriefingAt\", \"shared\".\"soko_bot\".\"avatarImageUrl\", \"shared\".\"soko_bot\".\"avatarCode\", \"shared\".\"soko_bot\".\"name\", \"shared\".\"soko_bot\".\"avatarSeed\", \"shared\".\"soko_bot\".\"versionId\", \"shared\".\"soko_bot\".\"personalityTone\", \"shared\".\"soko_bot\".\"personalityDetail\", \"shared\".\"soko_bot\".\"personalityStyle\", \"shared\".\"soko_bot\".\"status\"::text, \"shared\".\"soko_bot\".\"adminPausedAt\", \"shared\".\"soko_bot\".\"eveSessionId\", \"shared\".\"soko_bot\".\"runtimeVersion\", \"shared\".\"soko_bot\".\"runtimeDeployment\", \"shared\".\"soko_bot\".\"lastSandboxId\", \"shared\".\"soko_bot\".\"lastSandboxStatus\", \"shared\".\"soko_bot\".\"memoryVersion\", \"shared\".\"soko_bot\".\"memoryHash\", \"shared\".\"soko_bot\".\"lastActivityAt\", \"shared\".\"soko_bot\".\"lastTurnAt\", \"shared\".\"soko_bot\".\"lastSucceededAt\", \"shared\".\"soko_bot\".\"lastFailedAt\", \"shared\".\"soko_bot\".\"consecutiveTurnFailures\", \"shared\".\"soko_bot\".\"lastPolledAt\", \"shared\".\"soko_bot\".\"lastInboxMessageAt\", \"shared\".\"soko_bot\".\"lastSeenInboxAt\", \"shared\".\"soko_bot\".\"consecutivePollErrors\" FROM \"shared\".\"soko_bot\" LEFT JOIN \"shared\".\"workspace\" AS \"j0\" ON (\"j0\".\"id\") = (\"shared\".\"soko_bot\".\"workspaceId\") LEFT JOIN \"shared\".\"organization\" AS \"j1\" ON (\"j1\".\"id\") = (\"j0\".\"organizationId\") WHERE (\"shared\".\"soko_bot\".\"id\" = $1 AND \"shared\".\"soko_bot\".\"workspaceId\" = $2 AND \"shared\".\"soko_bot\".\"deletedAt\" IS NULL AND (\"j0\".\"id\" = $3 AND (\"j0\".\"userId\" = $4 OR (EXISTS(SELECT \"t2\".\"organizationId\" FROM \"shared\".\"member\" AS \"t2\" WHERE (\"t2\".\"userId\" = $5 AND (\"j1\".\"id\") = (\"t2\".\"organizationId\") AND \"t2\".\"organizationId\" IS NOT NULL)) AND (\"j1\".\"id\" IS NOT NULL))) AND (\"j0\".\"id\" IS NOT NULL))) LIMIT $6 OFFSET $7",
+          "binds": [
+            "01960001-0001-7001-8001-000000030011",
+            "01960001-0001-7001-8001-000000030002",
+            "01960001-0001-7001-8001-000000030002",
+            "fixture:result-network:owner",
+            "fixture:result-network:owner",
+            "1",
+            "0"
+          ]
+        },
+        {
+          "text": "SELECT \"shared\".\"soko_bot_tool_call\".\"id\", \"shared\".\"soko_bot_tool_call\".\"result\" FROM \"shared\".\"soko_bot_tool_call\" WHERE (\"shared\".\"soko_bot_tool_call\".\"turnId\" = $1 AND \"shared\".\"soko_bot_tool_call\".\"capability\" = $2 AND \"shared\".\"soko_bot_tool_call\".\"status\" = CAST($3::text AS \"shared\".\"SokoBotToolCallStatus\")) ORDER BY \"shared\".\"soko_bot_tool_call\".\"createdAt\" ASC LIMIT $4 OFFSET $5",
+          "binds": [
+            "01960001-0001-7001-8001-000000030131",
+            "preview_result",
+            "COMPLETED",
+            "24",
+            "0"
+          ]
+        },
+        {
+          "text": "SELECT \"shared\".\"soko_bot_turn\".\"id\" FROM \"shared\".\"soko_bot_turn\" WHERE (\"shared\".\"soko_bot_turn\".\"id\" = $1 AND \"shared\".\"soko_bot_turn\".\"sokoBotId\" = $2 AND \"shared\".\"soko_bot_turn\".\"status\" = CAST($3::text AS \"shared\".\"SokoBotTurnStatus\")) LIMIT $4 OFFSET $5",
+          "binds": [
+            "01960001-0001-7001-8001-000000030131",
+            "01960001-0001-7001-8001-000000030011",
+            "COMPLETED",
+            "1",
+            "0"
+          ]
+        },
+        {
+          "text": "SELECT \"shared\".\"workspace\".\"id\", \"shared\".\"workspace\".\"createdAt\", \"shared\".\"workspace\".\"updatedAt\", \"shared\".\"workspace\".\"calendarRevision\", \"shared\".\"workspace\".\"userId\", \"shared\".\"workspace\".\"organizationId\" FROM \"shared\".\"workspace\" WHERE (\"shared\".\"workspace\".\"organizationId\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
+          "binds": ["fixture:result-network", "1", "0"]
+        },
+        {
+          "text": "SELECT \"shared\".\"workspace\".\"id\", \"shared\".\"workspace\".\"organizationId\" FROM \"shared\".\"workspace\" WHERE \"shared\".\"workspace\".\"id\" IN ($1) OFFSET $2",
+          "binds": ["01960001-0001-7001-8001-000000030002", "0"]
+        },
+        {
+          "text": "SELECT \"shared\".\"workspace\".\"id\", \"shared\".\"workspace\".\"userId\", \"shared\".\"workspace\".\"organizationId\" FROM \"shared\".\"workspace\" LEFT JOIN \"shared\".\"organization\" AS \"j0\" ON (\"j0\".\"id\") = (\"shared\".\"workspace\".\"organizationId\") WHERE (\"shared\".\"workspace\".\"id\" IN ($1) AND (\"shared\".\"workspace\".\"userId\" = $2 OR (EXISTS(SELECT \"t1\".\"organizationId\" FROM \"shared\".\"member\" AS \"t1\" WHERE (\"t1\".\"userId\" = $3 AND (\"j0\".\"id\") = (\"t1\".\"organizationId\") AND \"t1\".\"organizationId\" IS NOT NULL)) AND (\"j0\".\"id\" IS NOT NULL)))) OFFSET $4",
+          "binds": [
+            "01960001-0001-7001-8001-000000030002",
+            "fixture:result-network:owner",
+            "fixture:result-network:owner",
+            "0"
+          ]
+        },
+        {
+          "text": "\n            SELECT j.*\n            FROM \"mainnet\".\"Job\" j\n            LEFT JOIN \"shared\".\"task\" t ON t.id = j.\"taskId\"\n            WHERE j.id = $1 AND j.\"workspaceId\" = $2::uuid\n            \n    AND (\n      j.\"taskId\" IS NULL\n      OR (t.id IS NOT NULL \n    AND (\n      t.visibility = $3::\"shared\".\"TaskVisibility\"\n      OR (\n        t.visibility = $4::\"shared\".\"TaskVisibility\"\n        AND t.\"ownerId\" = $5\n      )\n    )\n  )\n    )\n  \n          ",
+          "binds": [
+            "fixture-result-job-elsewhere",
+            "01960001-0001-7001-8001-000000030002",
+            "PUBLIC",
+            "PRIVATE",
+            "fixture:result-network:owner"
+          ]
+        },
+        {
+          "text": "\n    SELECT j.*, a.name AS \"agentName\", a.icon AS \"agentIcon\", to_jsonb(p) AS purchase,\n           CASE WHEN tx.id IS NOT NULL\n                THEN to_jsonb(tx) || jsonb_build_object('amount', tx.amount::text)\n           END AS charge,\n           COALESCE((\n             SELECT jsonb_agg(\n               to_jsonb(e) || jsonb_build_object(\n                 'input', to_jsonb(i),\n                 'blobs', ARRAY(\n                   SELECT to_jsonb(b) || jsonb_build_object('size', b.size::text)\n                   FROM \"mainnet\".\"blob\" b WHERE b.\"eventId\" = e.id\n                 ),\n                 'links', ARRAY(\n                   SELECT to_jsonb(l)\n                   FROM \"mainnet\".\"link\" l WHERE l.\"eventId\" = e.id\n                 )\n               ) ORDER BY e.\"createdAt\" DESC\n             )\n             FROM \"mainnet\".\"jobEvent\" e\n             LEFT JOIN \"mainnet\".\"jobInput\" i ON i.\"eventId\" = e.id\n             WHERE e.\"jobId\" = j.id\n           ), '[]'::jsonb) AS events\n    FROM \"mainnet\".\"Job\" j\n    JOIN \"mainnet\".\"Agent\" a ON a.id = j.\"agentId\"\n    LEFT JOIN \"mainnet\".\"jobPurchase\" p ON p.\"jobId\" = j.id\n    LEFT JOIN \"mainnet\".\"Transaction\" tx ON tx.id = j.\"transactionId\"\n    WHERE j.id = $1 AND j.\"workspaceId\" = $2::uuid\n    \n  ",
+          "binds": [
+            "fixture-result-job-elsewhere",
+            "01960001-0001-7001-8001-000000030002"
+          ]
+        }
+      ],
+      "digest": "aa573a867ba99dfbebc254e1848cc0137fa80c27ce200c3f0af3055ab9926c27"
+    },
+    "turn-results-mainnet": {
+      "outcome": {
+        "status": 200,
+        "body": "{\"data\":[{\"id\":\"01960001-0001-7001-8001-000000030313\",\"state\":\"available\",\"capturedAt\":\"2026-11-29T12:00:00.000Z\",\"kind\":\"job\",\"title\":\"Mainnet elsewhere\",\"status\":\"completed\",\"summary\":\"Updated fixture-result-job-elsewhere\",\"sourceHref\":\"/agents/fixture-result-agent-mainnet/jobs/fixture-result-job-elsewhere\",\"assignee\":\"Mainnet Agent\",\"project\":null,\"destination\":null,\"scheduledAt\":null,\"timezone\":null,\"recurrence\":null,\"question\":null,\"details\":[],\"outputs\":[],\"task\":null,\"social\":null,\"actor\":null,\"agent\":{\"name\":\"Mainnet Agent\",\"icon\":null},\"projectOptions\":[],\"projectInfo\":null,\"decision\":null}],\"meta\":{\"timestamp\":\"2026-11-29T12:00:00.000Z\"}}"
+      },
+      "statements": [
+        {
+          "text": "SELECT \"shared\".\"member\".\"id\" FROM \"shared\".\"member\" WHERE ((\"shared\".\"member\".\"userId\" = $1 AND \"shared\".\"member\".\"organizationId\" = $2) AND 1=1) LIMIT $3 OFFSET $4",
+          "binds": [
+            "fixture:result-network:owner",
+            "fixture:result-network",
+            "1",
+            "0"
+          ]
+        },
+        {
+          "text": "SELECT \"shared\".\"soko_bot_tool_call\".\"id\", \"shared\".\"soko_bot_tool_call\".\"result\" FROM \"shared\".\"soko_bot_tool_call\" WHERE (\"shared\".\"soko_bot_tool_call\".\"turnId\" = $1 AND \"shared\".\"soko_bot_tool_call\".\"capability\" = $2 AND \"shared\".\"soko_bot_tool_call\".\"status\" = CAST($3::text AS \"shared\".\"SokoBotToolCallStatus\")) ORDER BY \"shared\".\"soko_bot_tool_call\".\"createdAt\" ASC LIMIT $4 OFFSET $5",
+          "binds": [
+            "01960001-0001-7001-8001-000000030131",
+            "preview_result",
+            "COMPLETED",
+            "24",
+            "0"
+          ]
+        },
+        {
+          "text": "SELECT \"shared\".\"soko_bot_turn\".\"id\" FROM \"shared\".\"soko_bot_turn\" LEFT JOIN \"shared\".\"soko_bot\" AS \"j0\" ON (\"j0\".\"id\") = (\"shared\".\"soko_bot_turn\".\"sokoBotId\") WHERE (\"shared\".\"soko_bot_turn\".\"id\" = $1 AND \"shared\".\"soko_bot_turn\".\"requestedByUserId\" = $2 AND (\"j0\".\"userId\" = $3 AND (\"j0\".\"id\" IS NOT NULL)) AND \"shared\".\"soko_bot_turn\".\"status\" = CAST($4::text AS \"shared\".\"SokoBotTurnStatus\")) LIMIT $5 OFFSET $6",
+          "binds": [
+            "01960001-0001-7001-8001-000000030131",
+            "fixture:result-network:owner",
+            "fixture:result-network:owner",
+            "COMPLETED",
+            "1",
+            "0"
+          ]
+        },
+        {
+          "text": "SELECT \"shared\".\"workspace\".\"id\", \"shared\".\"workspace\".\"createdAt\", \"shared\".\"workspace\".\"updatedAt\", \"shared\".\"workspace\".\"calendarRevision\", \"shared\".\"workspace\".\"userId\", \"shared\".\"workspace\".\"organizationId\" FROM \"shared\".\"workspace\" WHERE (\"shared\".\"workspace\".\"organizationId\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
+          "binds": ["fixture:result-network", "1", "0"]
+        },
+        {
+          "text": "SELECT \"shared\".\"workspace\".\"id\", \"shared\".\"workspace\".\"userId\", \"shared\".\"workspace\".\"organizationId\" FROM \"shared\".\"workspace\" LEFT JOIN \"shared\".\"organization\" AS \"j0\" ON (\"j0\".\"id\") = (\"shared\".\"workspace\".\"organizationId\") WHERE (\"shared\".\"workspace\".\"id\" IN ($1) AND (\"shared\".\"workspace\".\"userId\" = $2 OR (EXISTS(SELECT \"t1\".\"organizationId\" FROM \"shared\".\"member\" AS \"t1\" WHERE (\"t1\".\"userId\" = $3 AND (\"j0\".\"id\") = (\"t1\".\"organizationId\") AND \"t1\".\"organizationId\" IS NOT NULL)) AND (\"j0\".\"id\" IS NOT NULL)))) OFFSET $4",
+          "binds": [
+            "01960001-0001-7001-8001-000000030002",
+            "fixture:result-network:owner",
+            "fixture:result-network:owner",
+            "0"
+          ]
+        },
+        {
+          "text": "\n            SELECT j.*\n            FROM \"mainnet\".\"Job\" j\n            LEFT JOIN \"shared\".\"task\" t ON t.id = j.\"taskId\"\n            WHERE j.id = $1 AND j.\"workspaceId\" = $2::uuid\n            \n    AND (\n      j.\"taskId\" IS NULL\n      OR (t.id IS NOT NULL \n    AND (\n      t.visibility = $3::\"shared\".\"TaskVisibility\"\n      OR (\n        t.visibility = $4::\"shared\".\"TaskVisibility\"\n        AND t.\"ownerId\" = $5\n      )\n    )\n  )\n    )\n  \n          ",
+          "binds": [
+            "fixture-result-job-elsewhere",
+            "01960001-0001-7001-8001-000000030002",
+            "PUBLIC",
+            "PRIVATE",
+            "fixture:result-network:owner"
+          ]
+        },
+        {
+          "text": "\n    SELECT j.*, a.name AS \"agentName\", a.icon AS \"agentIcon\", to_jsonb(p) AS purchase,\n           CASE WHEN tx.id IS NOT NULL\n                THEN to_jsonb(tx) || jsonb_build_object('amount', tx.amount::text)\n           END AS charge,\n           COALESCE((\n             SELECT jsonb_agg(\n               to_jsonb(e) || jsonb_build_object(\n                 'input', to_jsonb(i),\n                 'blobs', ARRAY(\n                   SELECT to_jsonb(b) || jsonb_build_object('size', b.size::text)\n                   FROM \"mainnet\".\"blob\" b WHERE b.\"eventId\" = e.id\n                 ),\n                 'links', ARRAY(\n                   SELECT to_jsonb(l)\n                   FROM \"mainnet\".\"link\" l WHERE l.\"eventId\" = e.id\n                 )\n               ) ORDER BY e.\"createdAt\" DESC\n             )\n             FROM \"mainnet\".\"jobEvent\" e\n             LEFT JOIN \"mainnet\".\"jobInput\" i ON i.\"eventId\" = e.id\n             WHERE e.\"jobId\" = j.id\n           ), '[]'::jsonb) AS events\n    FROM \"mainnet\".\"Job\" j\n    JOIN \"mainnet\".\"Agent\" a ON a.id = j.\"agentId\"\n    LEFT JOIN \"mainnet\".\"jobPurchase\" p ON p.\"jobId\" = j.id\n    LEFT JOIN \"mainnet\".\"Transaction\" tx ON tx.id = j.\"transactionId\"\n    WHERE j.id = $1 AND j.\"workspaceId\" = $2::uuid\n    \n  ",
+          "binds": [
+            "fixture-result-job-elsewhere",
+            "01960001-0001-7001-8001-000000030002"
+          ]
+        }
+      ],
+      "digest": "185e5110f3be0bf40a74111af5e93cfd44eb6d063c24112013083ceda8731c64"
+    }
+  }
+}

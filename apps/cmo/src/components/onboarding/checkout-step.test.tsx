@@ -271,9 +271,12 @@ describe("CheckoutStep", () => {
   it("fills the same lines on both intervals, so switching never moves the cards", async () => {
     await render();
     const lines = () =>
-      [...container.querySelectorAll(".ob-plan-option")].map(
-        (card) => card.children.length,
-      );
+      [...container.querySelectorAll(".ob-plan-option")].map((card) => ({
+        groups: card.children.length,
+        priceLines: card.querySelector(".ob-plan-price")?.children.length ?? 0,
+        billingLines:
+          card.querySelector(".ob-plan-billing")?.children.length ?? 0,
+      }));
     const yearly = lines();
     await press("Monthly");
     expect(lines()).toEqual(yearly);
@@ -400,9 +403,48 @@ describe("CheckoutStep", () => {
     expect(text()).not.toContain("Start ");
   });
 
+  it("leads with a compact Cuso avatar, groups price and deliverables inside cards, and places the Start CTA ahead of the quote and credits note", async () => {
+    await render();
+    // Compact 72px avatar in choosing phase (no tall Iris portrait scene competing with picked card).
+    const avatar = container.querySelector<HTMLElement>(
+      ".ob-lead .cuso-avatar",
+    );
+    expect(avatar).toBeTruthy();
+    expect(avatar?.style.width).toBe("72px");
+    expect(avatar?.style.height).toBe("72px");
+    expect(container.querySelector(".ob-lead .ob-scene")).toBeNull();
+
+    // Each card groups billing and dollar saving in the price block, separate from deliverables.
+    const first = container.querySelector(".ob-plan-option");
+    const priceBlock =
+      first?.querySelector(".ob-plan-price")?.textContent ?? "";
+    const includesBlock =
+      first?.querySelector(".ob-plan-includes")?.textContent ?? "";
+    expect(priceBlock).toContain("$2,000 billed yearly");
+    expect(priceBlock).toContain("You save $400 a year");
+    expect(priceBlock).not.toContain("AI credits");
+    expect(includesBlock).toContain("10,000 AI credits a month");
+    expect(includesBlock).not.toContain("You save");
+
+    // Vertical order: plan cards -> Start CTA -> guarantee & legal -> quote -> credits footnote.
+    const plansEl = container.querySelector(".ob-plan-options");
+    const startEl = container.querySelector(".ob-start");
+    const assureEl = container.querySelector(".ob-assure");
+    const legalEl = container.querySelector(".legal-notice");
+    const quoteEl = container.querySelector(".ob-quote");
+    const creditsEl = container.querySelector(".ob-credits-buy");
+    const ordered = [plansEl, startEl, assureEl, legalEl, quoteEl, creditsEl];
+    expect(ordered.every(Boolean)).toBe(true);
+    for (let i = 0; i < ordered.length - 1; i += 1) {
+      const relation = ordered[i]!.compareDocumentPosition(ordered[i + 1]!);
+      expect(relation & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    }
+  });
+
   it("shows that the payment is being confirmed, with a way back to the plans", async () => {
     const onShowPlans = vi.fn();
     await render({ phase: "confirming", onShowPlans });
+    expect(container.querySelector(".ob-lead .ob-scene")).toBeTruthy();
     expect(container.querySelector('[role="status"]')?.textContent).toContain(
       "Confirming your payment",
     );

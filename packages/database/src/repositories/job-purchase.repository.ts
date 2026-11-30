@@ -81,7 +81,8 @@ function definedPurchaseFields(
 export const jobPurchaseRepository = {
   async createJobPurchase(
     data: CreateJobPurchaseData,
-    tx: Prisma.TransactionClient,
+    // Any client of the Job's Network: today's default one, or a scope's.
+    tx: Pick<Prisma.TransactionClient, "jobPurchase">,
   ): Promise<JobPurchase> {
     return await tx.jobPurchase.create({
       data: {
@@ -96,7 +97,7 @@ export const jobPurchaseRepository = {
   async updateJobPurchaseByJobId(
     jobId: string,
     data: UpdateJobPurchaseData,
-    tx: Prisma.TransactionClient,
+    tx: Pick<Prisma.TransactionClient, "jobPurchase">,
   ): Promise<JobPurchase> {
     return await tx.jobPurchase.update({
       where: { jobId },
@@ -107,7 +108,7 @@ export const jobPurchaseRepository = {
   async updateJobPurchaseByExternalId(
     externalId: string,
     data: UpdateJobPurchaseData,
-    tx: Prisma.TransactionClient,
+    tx: Pick<Prisma.TransactionClient, "jobPurchase">,
   ): Promise<JobPurchase> {
     return await tx.jobPurchase.update({
       where: { externalId },

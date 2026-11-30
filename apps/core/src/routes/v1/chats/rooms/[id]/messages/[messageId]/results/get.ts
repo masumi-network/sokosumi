@@ -10,6 +10,7 @@ import {
   withOrganizationSlugHeaderParameter,
 } from "@/lib/hono";
 import { requireUserAuthContext } from "@/middleware/auth";
+import { requestPreprodScope } from "@/middleware/network-scope";
 import { chatResultPreviewSchema } from "@/schemas/chat-result-preview.schema";
 import { hydrateChatResultSnapshots } from "@/services/chat-result-preview.service";
 import { requireChatRoomUserMembership } from "../../../../helpers";
@@ -39,6 +40,8 @@ export default function mount(app: OpenAPIHonoWithAuth) {
   app.openapi(route, async (c) => {
     c.header("Cache-Control", "private, no-store");
     const auth = requireUserAuthContext(c.var.authContext);
+    // A refused Network scope answers its refusal here, before any card is read.
+    void c.var.networkScope.network;
     const { id, messageId } = c.req.valid("param");
     await requireChatRoomUserMembership(id, auth.userId, prisma);
     await assertChatMessageReadBudget(auth.userId);
@@ -52,6 +55,10 @@ export default function mount(app: OpenAPIHonoWithAuth) {
       await hydrateChatResultSnapshots(
         readMessageResultSnapshots(message.metadata),
         auth.userId,
+        undefined,
+        undefined,
+        // A Preprod Job card reads live only on a Preprod request's own scope.
+        requestPreprodScope(c),
       ),
     );
   });

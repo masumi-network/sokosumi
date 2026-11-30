@@ -4168,6 +4168,64 @@ describe("social posts service", () => {
     expect(post).toMatchObject({ text: "Edited", revision: 1 });
   });
 
+  it("keeps provider linkedin and avoids 409 when updating an already-accountless LinkedIn draft with socialConnectionId: null and media: []", async () => {
+    const han141 = `${"汉".repeat(140)}尾`;
+    const accountlessLinkedInDraft = {
+      ...draftPost,
+      provider: "linkedin",
+      socialConnectionId: null,
+      socialConnection: null,
+      text: han141,
+      planning: {
+        id: "li-unassigned",
+        title: "Unassigned LinkedIn",
+        format: "post",
+        brief: han141,
+      },
+    };
+    socialPostFindUniqueMock.mockResolvedValueOnce({
+      id: POST_ID,
+      provider: "linkedin",
+      media: [],
+      socialConnectionId: null,
+    });
+    socialPostFindFirstMock
+      .mockResolvedValueOnce(accountlessLinkedInDraft)
+      .mockResolvedValueOnce(accountlessLinkedInDraft)
+      .mockResolvedValueOnce({ ...accountlessLinkedInDraft, revision: 1 });
+    const { updateSocialPost } = await loadService();
+
+    const post = await updateSocialPost({
+      projectId: PROJECT_ID,
+      workspaceId: WORKSPACE_ID,
+      userId: USER_ID,
+      organizationId: null,
+      postId: POST_ID,
+      socialConnectionId: null,
+      media: [],
+      revision: 0,
+    });
+
+    expect(post).toMatchObject({
+      provider: "linkedin",
+      text: han141,
+      revision: 1,
+    });
+    expect(socialPostUpdateManyMock).toHaveBeenCalledWith({
+      where: { id: POST_ID, revision: 0 },
+      data: expect.objectContaining({
+        socialConnectionId: null,
+        text: han141,
+        media: [],
+        revision: { increment: 1 },
+      }),
+    });
+    expect(socialPostUpdateManyMock).toHaveBeenCalledWith({
+      where: { id: POST_ID, revision: 0 },
+      data: expect.not.objectContaining({ provider: "x" }),
+    });
+  });
+
   it("refuses a Soko Bot's edit that adds Markdown", async () => {
     socialPostFindFirstMock.mockResolvedValueOnce(draftPost);
     const { updateSocialPost } = await loadService();
@@ -5320,6 +5378,99 @@ describe("social posts service", () => {
           scheduledAt: NOW,
         }),
       }),
+    );
+  });
+
+  it("refuses to reset an overdue scheduled slot or move quotes when forbidOverdueScheduledReset is set and the clock crosses the deadline under lock", async () => {
+    const slot = new Date(NOW.getTime() + 1_000);
+    const quoteSlot = new Date(NOW.getTime() + 2_000);
+    const afterDeadline = new Date(NOW.getTime() + 10_000);
+    const quoteId = "55555555-5555-4555-8555-555555555555";
+    const duePost = {
+      ...scheduledPost,
+      scheduledAt: slot,
+      nextAttemptAt: null,
+    };
+    socialPostFindFirstMock.mockResolvedValue(duePost);
+    socialPostFindManyMock.mockImplementation(async ({ where }) =>
+      where.quotedPostId === POST_ID
+        ? [{ id: quoteId, scheduledAt: quoteSlot }]
+        : [],
+    );
+
+    const { OverdueScheduledPostResetError, updateSocialPost } =
+      await loadService();
+
+    // Advance the clock across the deadline while acquiring the Project lock.
+    queryRawMock.mockImplementationOnce(async () => {
+      vi.setSystemTime(afterDeadline);
+      return [{ id: PROJECT_ID }];
+    });
+
+    await expect(
+      updateSocialPost({
+        projectId: PROJECT_ID,
+        workspaceId: WORKSPACE_ID,
+        organizationId: null,
+        userId: USER_ID,
+        postId: POST_ID,
+        revision: scheduledPost.revision,
+        text: "Updated copy after web read",
+        forbidOverdueScheduledReset: true,
+      }),
+    ).rejects.toThrow(OverdueScheduledPostResetError);
+
+    // Neither the post nor its dependent quote may be updated or moved.
+    expect(socialPostUpdateManyMock).not.toHaveBeenCalled();
+
+    // Control: without forbidOverdueScheduledReset, the same clock crossing
+    // resets the post's scheduledAt to now and moves the dependent quote.
+    vi.setSystemTime(NOW);
+    queryRawMock.mockImplementationOnce(async () => {
+      vi.setSystemTime(afterDeadline);
+      return [{ id: PROJECT_ID }];
+    });
+    await updateSocialPost({
+      projectId: PROJECT_ID,
+      workspaceId: WORKSPACE_ID,
+      organizationId: null,
+      userId: USER_ID,
+      postId: POST_ID,
+      revision: scheduledPost.revision,
+      text: "Human edit past deadline",
+    });
+    expect(socialPostUpdateManyMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { id: quoteId },
+        data: expect.objectContaining({
+          scheduledAt: new Date(afterDeadline.getTime() + 1_000),
+        }),
+      }),
+    );
+    expect(socialPostUpdateManyMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          scheduledAt: afterDeadline,
+        }),
+      }),
+    );
+
+    // Still-future slot with forbidOverdueScheduledReset succeeds without resetting scheduledAt or moving quotes.
+    socialPostUpdateManyMock.mockClear();
+    vi.setSystemTime(NOW);
+    await updateSocialPost({
+      projectId: PROJECT_ID,
+      workspaceId: WORKSPACE_ID,
+      organizationId: null,
+      userId: USER_ID,
+      postId: POST_ID,
+      revision: scheduledPost.revision,
+      text: "Updated copy well before deadline",
+      forbidOverdueScheduledReset: true,
+    });
+    expect(socialPostUpdateManyMock).toHaveBeenCalledTimes(1);
+    expect(socialPostUpdateManyMock.mock.calls[0]?.[0].data).not.toHaveProperty(
+      "scheduledAt",
     );
   });
 

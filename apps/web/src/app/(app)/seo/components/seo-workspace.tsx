@@ -68,6 +68,7 @@ import {
 import { seoCheckRunning, seoRunAction } from "./seo-setup-model";
 import { SeoEmpty, SeoPageLink } from "./seo-shared";
 import { SeoStatisticsDialog } from "./seo-statistics-dialog";
+import { savedSeoStatistics } from "./seo-statistics-model";
 import { SeoTraffic } from "./seo-traffic";
 import { seoChannelLabel } from "./seo-traffic-model";
 import { SeoWorkspaceMenu } from "./seo-workspace-menu";
@@ -344,7 +345,10 @@ export function SeoWorkspace({
         {model.filters.tab !== "agent" &&
         model.statisticsSync.state === "loading" ? (
           <p role="status" className="text-muted-foreground text-sm">
-            {t("agent.refreshing")}
+            {/* With saved figures in view a read brings new ones: it refreshes, and the saved figures stay. */}
+            {savedSeoStatistics(model.data.metrics)
+              ? t("agent.refreshingAgain")
+              : t("agent.refreshing")}
           </p>
         ) : model.filters.tab !== "agent" &&
           model.statisticsSync.state === "failed" ? (

@@ -37,6 +37,13 @@ export function stubMasumiSyncHttp(beforeRegistryReply?: () => Promise<void>) {
       | ((path: string) => Promise<void>)
       | undefined,
     x402Reply: undefined as unknown,
+    /**
+     * The id the node gives a purchase, from the posted body: a retry posts
+     * the same body and gets the same id. One id for every purchase unless
+     * a test sets it.
+     */
+    purchaseId: (_input: { identifierFromPurchaser?: string }) =>
+      "fixture-purchase",
     registryEntries: [] as RegistryEntry[],
     registryRequests: [] as { cursorId?: string; statusUpdatedAfter: string }[],
   };
@@ -67,7 +74,7 @@ export function stubMasumiSyncHttp(beforeRegistryReply?: () => Promise<void>) {
         ) {
           const input = await request.json();
           return success({
-            id: "fixture-purchase",
+            id: state.purchaseId(input),
             blockchainIdentifier: input.blockchainIdentifier,
             onChainState: null,
             NextAction: {

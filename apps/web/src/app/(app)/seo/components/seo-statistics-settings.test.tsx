@@ -109,7 +109,10 @@ it("keeps property settings available without requiring a manual Sync step", asy
     ),
   );
   expect(document.activeElement?.tagName).not.toBe("BUTTON");
-  expect(dialog.getAllByRole("button", { name: "Close" })[0]).toBeVisible();
+  // One close control: the header's X. A footer Close said it twice.
+  const closes = dialog.getAllByRole("button", { name: "Close" });
+  expect(closes).toHaveLength(1);
+  expect(closes[0]).toBeVisible();
   expect(dialog.queryByRole("button", { name: /sync/i })).toBeNull();
   expect(
     screen.getByRole("dialog").querySelector('[type="submit"]'),

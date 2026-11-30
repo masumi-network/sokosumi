@@ -36,6 +36,7 @@ const PROPER_PHRASES = [
   "Meta Ads",
   // The Files area, named as a destination ("Copy to Files").
   "to Files",
+  "in Files",
   "from Files",
   "From Files",
   // The You tab, named as a destination ("Back to You").
@@ -93,7 +94,6 @@ const PROPER_WORDS = new Set([
   "LinkedIn",
   "Claude",
   "Eve",
-  "Jev",
   "YouTube",
   "TikTok",
   // Networks named in the Files crop shapes.

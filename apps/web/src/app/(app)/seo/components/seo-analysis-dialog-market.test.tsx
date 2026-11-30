@@ -147,6 +147,14 @@ describe("SEO check defaults", () => {
         messages.App.Seo.analysis.publicLinkScope.replaceAll("{limit}", "10"),
       ),
     ).toBeVisible();
+    // One audience notice for both inclusions; the labels say it no more.
+    expect(
+      within(dialog).getAllByText(messages.App.Seo.analysis.includeShared),
+    ).toHaveLength(1);
+    for (const key of ["includePropertyTotals", "includeSitemaps"] as const)
+      expect(
+        within(dialog).getByLabelText(messages.App.Seo.analysis[key]),
+      ).toHaveAccessibleDescription(messages.App.Seo.analysis.includeShared);
     // One line: the market of the saved keyword, by name, and the one keyword a full audit takes. Both
     // devices are the default and go unsaid.
     expect(summary).toHaveTextContent(

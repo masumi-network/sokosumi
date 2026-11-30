@@ -12,9 +12,13 @@
 import "@hono/zod-openapi";
 
 import { randomUUID } from "node:crypto";
+import type { Pool } from "pg";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
+import { copyPostgresTestDatabase } from "@/test/postgres-database-copy";
 import { onSplitLayout } from "@/test/split-layout";
+
+const pools = vi.hoisted(() => [] as Pool[]);
 
 // Before any import reads the environment: Preprod is on on the split layout.
 await vi.hoisted(async () => {
@@ -23,6 +27,16 @@ await vi.hoisted(async () => {
     "NETWORK_PREPROD_ENABLED",
     isSplitLayout(process.env) ? "true" : "false",
   );
+});
+vi.mock("@vercel/functions", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@vercel/functions")>();
+  return {
+    ...actual,
+    attachDatabasePool(pool: Pool) {
+      pools.push(pool);
+      actual.attachDatabasePool(pool);
+    },
+  };
 });
 vi.mock("@/helpers/background-email", () => ({
   sendEmailInBackground: vi.fn(),
@@ -80,13 +94,22 @@ describe.runIf(onPostgres)("Mainnet's Task event pick (PostgreSQL)", () => {
   let app: ReturnType<
     typeof import("@/test-fixtures/core-session").createCoreApp
   >;
-  const userIds: string[] = [];
-  const taskIds: string[] = [];
-  const projectIds: string[] = [];
+  let database: Awaited<ReturnType<typeof copyPostgresTestDatabase>>;
 
   beforeAll(async () => {
+    const source =
+      process.env.POSTGRES_TEST_TEMPLATE_URL ?? process.env.DATABASE_URL;
+    if (!source) throw new Error("The Task event pick needs PostgreSQL");
+    // Prior files can leave ledger statistics and dead rows that make
+    // PostgreSQL JIT-compile ledger reads even for this small fixture.
+    database = await copyPostgresTestDatabase(source, "task_event_pick_test");
+    vi.stubEnv("DATABASE_URL", database.url);
+    vi.stubEnv("DATABASE_URL_UNPOOLED", database.url);
     network = await import("@/lib/db/network-scope");
     ({ default: prisma } = await import("@/lib/db/prisma"));
+    expect(await prisma.$queryRaw`SELECT current_database() AS name`).toEqual([
+      { name: database.name },
+    ]);
     fixture = await import("@/test-fixtures/core-session");
     ({ createPersonalWorkspace } = await import(
       "@/helpers/personal-workspace"
@@ -95,26 +118,17 @@ describe.runIf(onPostgres)("Mainnet's Task event pick (PostgreSQL)", () => {
   }, SETUP_TIMEOUT);
 
   afterAll(async () => {
-    await prisma.taskEvent.deleteMany({ where: { taskId: { in: taskIds } } });
-    await prisma.publicShare.deleteMany({ where: { taskId: { in: taskIds } } });
-    await prisma.task.deleteMany({ where: { id: { in: taskIds } } });
-    await prisma.project.deleteMany({ where: { id: { in: projectIds } } });
-    for (const name of onSplitLayout
-      ? (["mainnet", "preprod"] as const)
-      : (["mainnet"] as const)) {
-      await network.createNetworkScope(name).networkDb.transaction.deleteMany({
-        where: { userId: { in: userIds } },
-      });
+    try {
+      await Promise.all(pools.map((pool) => pool.end()));
+    } finally {
+      vi.unstubAllEnvs();
+      await database?.drop();
     }
-    await prisma.workspace.deleteMany({ where: { userId: { in: userIds } } });
-    await prisma.user.deleteMany({ where: { id: { in: userIds } } });
-    vi.unstubAllEnvs();
   }, SETUP_TIMEOUT);
 
   /** A signed-in owner with a personal workspace, a Project and a Task in it per name. */
   async function owner(names: string[]) {
     const user = await fixture.createPasswordUser("Task event pick", "admin");
-    userIds.push(user.id);
     const workspace = await createPersonalWorkspace(user.id);
     const cookie = await fixture.signIn(app, user.email);
     const tasks: Record<string, { taskId: string; projectId: string }> = {};
@@ -123,7 +137,6 @@ describe.runIf(onPostgres)("Mainnet's Task event pick (PostgreSQL)", () => {
         data: { name: `Project ${name}`, workspaceId: workspace.id },
         select: { id: true },
       });
-      projectIds.push(projectId);
       const { id: taskId } = await prisma.task.create({
         data: {
           ownerId: user.id,
@@ -135,7 +148,6 @@ describe.runIf(onPostgres)("Mainnet's Task event pick (PostgreSQL)", () => {
         },
         select: { id: true },
       });
-      taskIds.push(taskId);
       tasks[name] = { taskId, projectId };
     }
     return { userId: user.id, cookie, tasks };

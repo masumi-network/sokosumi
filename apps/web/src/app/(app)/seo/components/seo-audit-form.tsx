@@ -58,6 +58,8 @@ export function SeoAuditForm({
           {form.error}
         </p>
       ) : null}
+      {/* The one line of cost and consent, right above the button that creates the audit. */}
+      <p className="text-muted-foreground text-sm">{t("audits.disclosure")}</p>
       {/* Outside a dialog the button sits on the edge the fields start on. */}
       <DialogFooter className={showCancel ? undefined : "sm:justify-start"}>
         {showCancel ? (
@@ -78,7 +80,7 @@ export function SeoAuditForm({
         >
           {/* Plus reads as add: the dialog adds an audit, onboarding moves on. */}
           {showCancel ? <Plus /> : null}
-          {t(showCancel ? "audits.create" : "audits.continue")}
+          {t("audits.create")}
         </Button>
       </DialogFooter>
     </form>

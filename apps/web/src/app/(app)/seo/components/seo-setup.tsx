@@ -19,11 +19,6 @@ import {
 } from "@/components/ui/collapsible";
 import { HOLDER_ITEM_CLASS } from "@/components/ui/holder-surface";
 import { Progress } from "@/components/ui/progress";
-import {
-  Tooltip,
-  TooltipContent,
-  TooltipTrigger,
-} from "@/components/ui/tooltip";
 import { getEnvPublicConfig } from "@/config/env.public";
 import { cn } from "@/lib/utils";
 import { SeoGoogleConnection } from "./seo-google-connection";
@@ -187,9 +182,11 @@ export function SeoSetupCard({
             )
           }
         >
+          {/* The page is a means to the first check, which holds the card's one Iris fill: a bordered button is the
+              guide's secondary. */}
           <Button
             size="sm"
-            variant={setup.page === "done" ? "ghost" : "primary"}
+            variant={setup.page === "done" ? "ghost" : "default"}
             className={setup.page === "done" ? SEO_GHOST_EDGE_CLASS : undefined}
             onClick={() => model.setDialog("page")}
           >
@@ -206,7 +203,7 @@ export function SeoSetupCard({
             title={t(
               setup.connection === "done"
                 ? "statistics.title"
-                : "audits.onboarding.connectTitle",
+                : "setup.googleTitle",
             )}
             body={
               setup.connection === "next" ? t("setup.googleBody") : undefined
@@ -214,14 +211,17 @@ export function SeoSetupCard({
           >
             {setup.connection === "waiting" ? null : (
               <div className="space-y-2">
+                {/* Google is optional, so its button is outlined: the first check keeps the one Iris fill. */}
                 <SeoGoogleConnection
-                  variant={setup.connection === "next" ? "primary" : "outline"}
                   onSettings={() => model.openStatistics("search_console")}
                 />
                 {setup.connection === "next" ? (
+                  // The way past this step is a quiet action, and a link says it is one; a ghost button of the
+                  // same weight as the outlined one read as a second choice of equal weight.
                   <Button
                     size="sm"
-                    variant="ghost"
+                    variant="link"
+                    className="-ml-3"
                     onClick={model.skipGoogleSetup}
                   >
                     {t("setup.skipGoogle")}
@@ -240,11 +240,7 @@ export function SeoSetupCard({
             mark={run?.queued ? "todo" : MARK[setup.check]}
             title={t(full ? "setup.audit" : "setup.check")}
             body={
-              pausedReason ? (
-                <span id={PAUSED_REASON_ID} role="status">
-                  {pausedReason}
-                </span>
-              ) : setup.failed ? (
+              setup.failed ? (
                 // The failure sits on the step whose button runs the check again.
                 <span className="text-destructive flex items-start gap-1.5">
                   <CircleAlert className="mt-0.5 size-4 shrink-0" />
@@ -309,24 +305,27 @@ export function SeoSetupCard({
               </div>
             )}
             {pausedReason ? (
-              <Tooltip>
-                <TooltipTrigger asChild>
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="outline"
-                    aria-disabled="true"
-                    aria-describedby={PAUSED_REASON_ID}
-                    className="bg-muted text-muted-foreground hover:bg-muted hover:text-muted-foreground mt-2 cursor-not-allowed"
-                  >
-                    <Play />
-                    {t("setup.pausedStart")}
-                  </Button>
-                </TooltipTrigger>
-                <TooltipContent className="max-w-xs">
+              // The reason sits right above the button it blocks; its description is the same text.
+              <div className="space-y-2">
+                <p
+                  id={PAUSED_REASON_ID}
+                  role="status"
+                  className="text-muted-foreground max-w-prose text-sm"
+                >
                   {pausedReason}
-                </TooltipContent>
-              </Tooltip>
+                </p>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  aria-disabled="true"
+                  aria-describedby={PAUSED_REASON_ID}
+                  className="bg-muted text-muted-foreground hover:bg-muted hover:text-muted-foreground cursor-not-allowed"
+                >
+                  <Play />
+                  {t("setup.pausedStart")}
+                </Button>
+              </div>
             ) : null}
           </SeoStep>
         ) : null}

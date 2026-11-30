@@ -51,6 +51,7 @@ import {
 } from "@/helpers/task-create-context";
 import { recordTaskDueDateMovedLater } from "@/helpers/task-due-date-change";
 import { resolveTaskEventActorFields } from "@/helpers/task-event-actor";
+import { taskEventReadInclude } from "@/helpers/task-event-transactions";
 import {
   taskJobProjectionInclude,
   withTaskResponseJobs,
@@ -563,12 +564,18 @@ export default function mount(app: OpenAPIHonoWithAuth) {
                 }
               : resolveTaskEventActorFields(authContext)),
           },
-          include: taskEventApiInclude,
+          include: taskEventReadInclude(taskEventApiInclude),
         });
         if (parksForInstructions) parkedEventId = statusEvent.id;
         updatedTask = {
           ...updatedTask,
-          events: [...updatedTask.events, statusEvent],
+          events: [
+            ...updatedTask.events,
+            {
+              transaction: null,
+              ...statusEvent,
+            },
+          ],
         };
       }
       return {

@@ -5695,6 +5695,20 @@ export type MoveDriveItemRequest = {
     organizationId?: string;
 };
 
+export type DriveFileExistingTranscript = {
+    id: string;
+    name: string;
+    pathname: string;
+    sizeBytes: number | null;
+    contentRevision: number;
+};
+
+export type DriveFileTranscript = {
+    id: string;
+    name: string;
+    pathname: string;
+};
+
 export type RenameDriveFileRequest = {
     /**
      * Current blob pathname
@@ -9875,6 +9889,8 @@ export type MarketingStrategy = MarketingStrategyVersion & {
         applyLog?: {
             baseVersionId: string;
             baseUpdatedAt: string;
+            candidateDigest?: string;
+            actorUserId?: string;
             state: 'applying' | 'applied' | 'undoing' | 'undone' | 'left';
             startedAt: string;
             updatedAt: string;
@@ -9887,16 +9903,101 @@ export type MarketingStrategy = MarketingStrategyVersion & {
                 prior: {
                     status: string;
                     scheduledAt: string | null;
+                    timezone?: string | null;
                     text: string;
+                    media?: string;
                     planning: string | null;
                     socialConnectionId: string | null;
+                    scheduledByUserId?: string | null;
+                    scheduledByCoworkerId?: string | null;
+                    nextAttemptAt?: string | null;
                     revision: number;
                 } | null;
+                targetScheduledAt?: string | null;
+                copyPriors?: Array<{
+                    postId: string;
+                    status: string;
+                    media: string;
+                    planning: string | null;
+                    scheduledByUserId: string | null;
+                    scheduledByCoworkerId: string | null;
+                    nextAttemptAt: string | null;
+                    lastError?: string | null;
+                    needsAttentionReason?: string | null;
+                    revision: number;
+                }>;
+                quotePriors?: Array<{
+                    postId: string;
+                    scheduledAt: string | null;
+                    targetScheduledAt: string;
+                    nextAttemptAt: string | null;
+                    revision: number;
+                }>;
+                flaggedQuotePriors?: Array<{
+                    postId: string;
+                    status: string;
+                    nextAttemptAt: string | null;
+                    lastError: string | null;
+                    needsAttentionReason: string | null;
+                    revision: number;
+                }>;
                 state: 'intent' | 'done' | 'refused';
                 reason?: string;
                 after?: {
                     revision: number | null;
                     postId: string | null;
+                    createdRevision?: number | null;
+                    copies?: Array<{
+                        postId: string;
+                        prior: {
+                            status: string;
+                            media: string;
+                            planning: string | null;
+                            scheduledByUserId: string | null;
+                            scheduledByCoworkerId: string | null;
+                            nextAttemptAt: string | null;
+                            lastError?: string | null;
+                            needsAttentionReason?: string | null;
+                            revision: number;
+                        };
+                        revision: number;
+                    }>;
+                    quotes?: Array<{
+                        postId: string;
+                        prior: {
+                            scheduledAt: string | null;
+                            targetScheduledAt: string;
+                            nextAttemptAt: string | null;
+                            revision: number;
+                        };
+                        revision: number;
+                    }>;
+                    flaggedQuotes?: Array<{
+                        postId: string;
+                        prior: {
+                            status: string;
+                            nextAttemptAt: string | null;
+                            lastError: string | null;
+                            needsAttentionReason: string | null;
+                            revision: number;
+                        };
+                        revision: number;
+                    }>;
+                };
+                undone?: {
+                    revision: number | null;
+                    copies?: Array<{
+                        postId: string;
+                        revision: number;
+                    }>;
+                    quotes?: Array<{
+                        postId: string;
+                        revision: number;
+                    }>;
+                    flaggedQuotes?: Array<{
+                        postId: string;
+                        revision: number;
+                    }>;
                 };
             }>;
         };
@@ -10255,6 +10356,8 @@ export type MarketingStrategyRequest = {
         applyLog?: {
             baseVersionId: string;
             baseUpdatedAt: string;
+            candidateDigest?: string;
+            actorUserId?: string;
             state: 'applying' | 'applied' | 'undoing' | 'undone' | 'left';
             startedAt: string;
             updatedAt: string;
@@ -10267,16 +10370,101 @@ export type MarketingStrategyRequest = {
                 prior: {
                     status: string;
                     scheduledAt: string | null;
+                    timezone?: string | null;
                     text: string;
+                    media?: string;
                     planning: string | null;
                     socialConnectionId: string | null;
+                    scheduledByUserId?: string | null;
+                    scheduledByCoworkerId?: string | null;
+                    nextAttemptAt?: string | null;
                     revision: number;
                 } | null;
+                targetScheduledAt?: string | null;
+                copyPriors?: Array<{
+                    postId: string;
+                    status: string;
+                    media: string;
+                    planning: string | null;
+                    scheduledByUserId: string | null;
+                    scheduledByCoworkerId: string | null;
+                    nextAttemptAt: string | null;
+                    lastError?: string | null;
+                    needsAttentionReason?: string | null;
+                    revision: number;
+                }>;
+                quotePriors?: Array<{
+                    postId: string;
+                    scheduledAt: string | null;
+                    targetScheduledAt: string;
+                    nextAttemptAt: string | null;
+                    revision: number;
+                }>;
+                flaggedQuotePriors?: Array<{
+                    postId: string;
+                    status: string;
+                    nextAttemptAt: string | null;
+                    lastError: string | null;
+                    needsAttentionReason: string | null;
+                    revision: number;
+                }>;
                 state: 'intent' | 'done' | 'refused';
                 reason?: string;
                 after?: {
                     revision: number | null;
                     postId: string | null;
+                    createdRevision?: number | null;
+                    copies?: Array<{
+                        postId: string;
+                        prior: {
+                            status: string;
+                            media: string;
+                            planning: string | null;
+                            scheduledByUserId: string | null;
+                            scheduledByCoworkerId: string | null;
+                            nextAttemptAt: string | null;
+                            lastError?: string | null;
+                            needsAttentionReason?: string | null;
+                            revision: number;
+                        };
+                        revision: number;
+                    }>;
+                    quotes?: Array<{
+                        postId: string;
+                        prior: {
+                            scheduledAt: string | null;
+                            targetScheduledAt: string;
+                            nextAttemptAt: string | null;
+                            revision: number;
+                        };
+                        revision: number;
+                    }>;
+                    flaggedQuotes?: Array<{
+                        postId: string;
+                        prior: {
+                            status: string;
+                            nextAttemptAt: string | null;
+                            lastError: string | null;
+                            needsAttentionReason: string | null;
+                            revision: number;
+                        };
+                        revision: number;
+                    }>;
+                };
+                undone?: {
+                    revision: number | null;
+                    copies?: Array<{
+                        postId: string;
+                        revision: number;
+                    }>;
+                    quotes?: Array<{
+                        postId: string;
+                        revision: number;
+                    }>;
+                    flaggedQuotes?: Array<{
+                        postId: string;
+                        revision: number;
+                    }>;
                 };
             }>;
         };
@@ -12057,6 +12245,7 @@ export type SocialPost = {
         claim?: string;
         applyOpId?: string;
         applyCreateOpId?: string;
+        textAuthored?: boolean;
     } | null;
     createdAt: Date;
     updatedAt: Date;
@@ -16265,6 +16454,8 @@ export type CmoPlan = {
     applyLog?: {
         baseVersionId: string;
         baseUpdatedAt: string;
+        candidateDigest?: string;
+        actorUserId?: string;
         state: 'applying' | 'applied' | 'undoing' | 'undone' | 'left';
         startedAt: string;
         updatedAt: string;
@@ -16277,16 +16468,101 @@ export type CmoPlan = {
             prior: {
                 status: string;
                 scheduledAt: string | null;
+                timezone?: string | null;
                 text: string;
+                media?: string;
                 planning: string | null;
                 socialConnectionId: string | null;
+                scheduledByUserId?: string | null;
+                scheduledByCoworkerId?: string | null;
+                nextAttemptAt?: string | null;
                 revision: number;
             } | null;
+            targetScheduledAt?: string | null;
+            copyPriors?: Array<{
+                postId: string;
+                status: string;
+                media: string;
+                planning: string | null;
+                scheduledByUserId: string | null;
+                scheduledByCoworkerId: string | null;
+                nextAttemptAt: string | null;
+                lastError?: string | null;
+                needsAttentionReason?: string | null;
+                revision: number;
+            }>;
+            quotePriors?: Array<{
+                postId: string;
+                scheduledAt: string | null;
+                targetScheduledAt: string;
+                nextAttemptAt: string | null;
+                revision: number;
+            }>;
+            flaggedQuotePriors?: Array<{
+                postId: string;
+                status: string;
+                nextAttemptAt: string | null;
+                lastError: string | null;
+                needsAttentionReason: string | null;
+                revision: number;
+            }>;
             state: 'intent' | 'done' | 'refused';
             reason?: string;
             after?: {
                 revision: number | null;
                 postId: string | null;
+                createdRevision?: number | null;
+                copies?: Array<{
+                    postId: string;
+                    prior: {
+                        status: string;
+                        media: string;
+                        planning: string | null;
+                        scheduledByUserId: string | null;
+                        scheduledByCoworkerId: string | null;
+                        nextAttemptAt: string | null;
+                        lastError?: string | null;
+                        needsAttentionReason?: string | null;
+                        revision: number;
+                    };
+                    revision: number;
+                }>;
+                quotes?: Array<{
+                    postId: string;
+                    prior: {
+                        scheduledAt: string | null;
+                        targetScheduledAt: string;
+                        nextAttemptAt: string | null;
+                        revision: number;
+                    };
+                    revision: number;
+                }>;
+                flaggedQuotes?: Array<{
+                    postId: string;
+                    prior: {
+                        status: string;
+                        nextAttemptAt: string | null;
+                        lastError: string | null;
+                        needsAttentionReason: string | null;
+                        revision: number;
+                    };
+                    revision: number;
+                }>;
+            };
+            undone?: {
+                revision: number | null;
+                copies?: Array<{
+                    postId: string;
+                    revision: number;
+                }>;
+                quotes?: Array<{
+                    postId: string;
+                    revision: number;
+                }>;
+                flaggedQuotes?: Array<{
+                    postId: string;
+                    revision: number;
+                }>;
             };
         }>;
     };
@@ -29983,6 +30259,21 @@ export type PostAgentsByIdJobsErrors = {
      * Internal Server Error
      */
     500: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Service Unavailable - Preprod is paused or its state could not be read
+     */
+    503: {
         error: string;
         message: string;
         kind?: string;
@@ -48346,6 +48637,276 @@ export type PostDriveFilesCombinePdfResponses = {
 };
 
 export type PostDriveFilesCombinePdfResponse = PostDriveFilesCombinePdfResponses[keyof PostDriveFilesCombinePdfResponses];
+
+export type GetDriveFilesTranscriptData = {
+    body?: never;
+    headers?: {
+        /**
+         * Optional organization slug to set the organization context.
+         */
+        'X-Organization-Slug'?: string;
+        /**
+         * Optional workspace user id when authenticating as a coworker. Selects which user workspace the request runs in for user-scoped operations. Must be set if X-Context-Organization-Id is present. Only documented on operations that accept coworker context auth.
+         */
+        'X-Context-User-Id'?: string;
+        /**
+         * Optional workspace organization id when authenticating as a coworker. Requires X-Context-User-Id; the user must be a member of this organization. Only documented on operations that accept coworker context auth.
+         */
+        'X-Context-Organization-Id'?: string;
+    };
+    path?: never;
+    query: {
+        pathname: string;
+    };
+    url: '/drive/files/transcript';
+};
+
+export type GetDriveFilesTranscriptErrors = {
+    /**
+     * Bad Request
+     */
+    400: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Forbidden
+     */
+    403: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Not Found - no transcript beside it
+     */
+    404: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Unprocessable Entity - invalid pathname
+     */
+    422: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type GetDriveFilesTranscriptError = GetDriveFilesTranscriptErrors[keyof GetDriveFilesTranscriptErrors];
+
+export type GetDriveFilesTranscriptResponses = {
+    /**
+     * The saved transcript
+     */
+    200: {
+        data: DriveFileExistingTranscript;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            pagination?: PaginationMetadata;
+        };
+    };
+};
+
+export type GetDriveFilesTranscriptResponse = GetDriveFilesTranscriptResponses[keyof GetDriveFilesTranscriptResponses];
+
+export type PostDriveFilesTranscriptData = {
+    body: {
+        pathname: string;
+    };
+    headers?: {
+        /**
+         * Optional organization slug to set the organization context.
+         */
+        'X-Organization-Slug'?: string;
+        /**
+         * Optional workspace user id when authenticating as a coworker. Selects which user workspace the request runs in for user-scoped operations. Must be set if X-Context-Organization-Id is present. Only documented on operations that accept coworker context auth.
+         */
+        'X-Context-User-Id'?: string;
+        /**
+         * Optional workspace organization id when authenticating as a coworker. Requires X-Context-User-Id; the user must be a member of this organization. Only documented on operations that accept coworker context auth.
+         */
+        'X-Context-Organization-Id'?: string;
+    };
+    path?: never;
+    query?: never;
+    url: '/drive/files/transcript';
+};
+
+export type PostDriveFilesTranscriptErrors = {
+    /**
+     * Bad Request
+     */
+    400: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Forbidden
+     */
+    403: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Not Found - the recording is gone
+     */
+    404: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Conflict - the transcript already exists (`id`, `name`)
+     */
+    409: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        id?: string;
+        name?: string;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Payload Too Large - the recording is too long
+     */
+    413: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Unprocessable Entity - not a recording (`not_recording`) or nothing was said (`no_speech`)
+     */
+    422: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type PostDriveFilesTranscriptError = PostDriveFilesTranscriptErrors[keyof PostDriveFilesTranscriptErrors];
+
+export type PostDriveFilesTranscriptResponses = {
+    /**
+     * The saved transcript
+     */
+    201: {
+        data: DriveFileTranscript;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            pagination?: PaginationMetadata;
+        };
+    };
+};
+
+export type PostDriveFilesTranscriptResponse = PostDriveFilesTranscriptResponses[keyof PostDriveFilesTranscriptResponses];
 
 export type PatchDriveFilesRenameData = {
     body: RenameDriveFileRequest;
@@ -116077,6 +116638,21 @@ export type PostTasksByIdJobsErrors = {
      * Internal Server Error
      */
     500: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Service Unavailable - Preprod is paused or its state could not be read
+     */
+    503: {
         error: string;
         message: string;
         kind?: string;

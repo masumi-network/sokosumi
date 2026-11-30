@@ -2171,6 +2171,18 @@ export const MCP_TOOLS: readonly McpTool[] = [
       "Delete a Drive folder and every file in it. This cannot be undone.",
   },
   {
+    name: "drive_transcript",
+    operation: "GET /drive/files/transcript",
+    description:
+      "Get the transcript saved beside a Drive recording (`pathname` from drive_files): its id, name and pathname. 404 when it has none; read the text with drive_get.",
+  },
+  {
+    name: "drive_transcribe",
+    operation: "POST /drive/files/transcript",
+    description:
+      "Transcribe an audio or video recording in Drive (`body.pathname` from drive_files, up to 10 MB) and save the text as `<recording> transcript.md` in the same folder. Returns the new file.",
+  },
+  {
     name: "drive_move",
     operation: "PATCH /drive/files/move",
     description:

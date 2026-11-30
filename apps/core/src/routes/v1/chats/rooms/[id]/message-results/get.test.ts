@@ -87,7 +87,14 @@ describe("batched room result hydration", () => {
       select: { id: true, metadata: true },
     });
     expect(mocks.hydrate).toHaveBeenCalledTimes(2);
-    expect(mocks.hydrate).toHaveBeenCalledWith([], "reader", undefined);
+    // No Preprod scope: a Mainnet request reads its Preprod cards saved.
+    expect(mocks.hydrate).toHaveBeenCalledWith(
+      [],
+      "reader",
+      undefined,
+      undefined,
+      undefined,
+    );
     expect((await response.json()).data).toEqual([
       { messageId: first, results: [] },
       { messageId: second, results: [] },
