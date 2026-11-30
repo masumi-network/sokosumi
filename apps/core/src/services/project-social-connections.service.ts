@@ -170,7 +170,6 @@ function activeExternalAccountKeys(
   );
 }
 
-/** LinkedIn rows saved before the bare id hold the full person URN. */
 /** Every stored form of one account's id: LinkedIn rows may hold the URN. */
 function externalAccountIdVariants(
   provider: string,

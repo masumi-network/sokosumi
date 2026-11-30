@@ -17,10 +17,9 @@ import { fileURLToPath } from "node:url";
 import { config as loadEnv } from "dotenv";
 
 import { createPrismaClient } from "../src/client.js";
-import { Prisma } from "../src/generated/prisma/client.js";
+import { repointReconnectedSocialPosts } from "../src/helpers/repoint-reconnected-social-posts.js";
 import {
   configureSqlTables,
-  sharedTable,
   sqlTableLayoutFromEnv,
 } from "../src/sql-tables.js";
 
@@ -29,37 +28,6 @@ loadEnv({
 });
 // Raw SQL names the schemas the environment names, as Core does.
 configureSqlTables(sqlTableLayoutFromEnv(process.env));
-
-// LinkedIn rows may hold the person URN instead of the bare id. The revision
-// bump makes a publisher that read the retired connection lose its claim.
-// A row a pending replace retired keeps its posts for that replace.
-function stuckPostTables() {
-  return Prisma.sql`${sharedTable("project_social_connection")} AS retired,
-     ${sharedTable("project_social_connection")} AS active`;
-}
-function stuckPost() {
-  return Prisma.sql`post."socialConnectionId" = retired."id"
-  AND post."status" IN ('DRAFT', 'NEEDS_APPROVAL', 'SCHEDULED', 'FAILED', 'MISSED')
-  AND retired."status" = 'disconnected'
-  AND NOT EXISTS (
-    SELECT 1 FROM ${sharedTable("project_social_connection_intent")} AS intent
-    WHERE intent."socialConnectionId" = retired."id"
-      AND intent."action" = 'replace'
-      AND intent."authConfigId" <> 'expired'
-      AND intent."expiresAt" > NOW()
-  )
-  AND active."projectId" = post."projectId"
-  AND active."status" = 'active'
-  AND active."provider" = retired."provider"
-  AND (
-    active."externalAccountId" = retired."externalAccountId"
-    OR (
-      retired."provider" = 'linkedin'
-      AND regexp_replace(active."externalAccountId", '^urn:li:person:', '')
-        = regexp_replace(retired."externalAccountId", '^urn:li:person:', '')
-    )
-  )`;
-}
 
 async function main(): Promise<void> {
   const databaseUrl =
@@ -74,24 +42,11 @@ async function main(): Promise<void> {
   const dryRun = process.argv.slice(2).includes("--dry-run");
   const prisma = createPrismaClient(databaseUrl);
   try {
-    if (dryRun) {
-      const [row] = await prisma.$queryRaw<
-        { count: bigint }[]
-      >`SELECT COUNT(*) AS count
-FROM ${sharedTable("social_post")} AS post, ${stuckPostTables()}
-WHERE ${stuckPost()}`;
-      console.log(`Dry run: ${row?.count ?? 0} stuck social post(s) to move.`);
-      return;
-    }
-    const moved =
-      await prisma.$executeRaw`UPDATE ${sharedTable("social_post")} AS post
-SET "socialConnectionId" = active."id",
-    "revision" = post."revision" + 1,
-    "updatedAt" = NOW()
-FROM ${stuckPostTables()}
-WHERE ${stuckPost()}`;
+    const count = await repointReconnectedSocialPosts(prisma, dryRun);
     console.log(
-      `Moved ${moved} stuck social post(s) to the active connection.`,
+      dryRun
+        ? `Dry run: ${count} stuck social post(s) to move.`
+        : `Moved ${count} stuck social post(s) to the active connection.`,
     );
   } finally {
     await prisma.$disconnect();
