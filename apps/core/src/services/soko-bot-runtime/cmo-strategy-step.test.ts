@@ -827,6 +827,7 @@ describe("owner apply gate (G1/G2) and pinned-base saves (O2)", () => {
       {
         applyChange,
         loadSourceExcerpts,
+        syncChildSaveStrategyCalls: vi.fn().mockResolvedValue(0),
         loadVersion: vi.fn(async () => ({
           projectId: "proj-1",
           approvedAt: ownerMessageAt,
@@ -1285,6 +1286,10 @@ describe("owner apply gate (G1/G2) and pinned-base saves (O2)", () => {
       gate: { apply: true, costUsd: 0 },
     };
 
+    const syncChildSaveStrategyCalls = vi.fn().mockResolvedValue(0);
+    const listOutsidePlanPosts = vi.fn(async () => {
+      throw new Error("connection reset");
+    });
     const endOnReadError = await withOwnerApply(baseEnd, commonInput, {
       applyChange: vi.fn(async () => ({
         applied: true as const,
@@ -1295,23 +1300,25 @@ describe("owner apply gate (G1/G2) and pinned-base saves (O2)", () => {
         excerpts: [],
         truncated: false,
       })),
+      syncChildSaveStrategyCalls,
       loadVersion: vi.fn(async () => ({
         projectId: "proj-1",
-        plan: {
-          version: 1,
+        approvedAt: new Date("2026-11-28T00:00:00.000Z"),
+        plan: marketingStrategyPlanSchema.parse({
+          month: "2026-12",
           summary: "Plan",
           goals: ["Grow"],
-          audiences: ["Teams"],
-          channels: [{ channel: "x", role: "Reach", cadence: "weekly" }],
-          pillars: ["Product"],
+          channels: [{ channel: "x", cadence: "weekly" }],
+          pillars: [{ name: "Product", share: 100, why: "Show the product" }],
+          mix: [{ approach: "educational", share: 100, why: "Teach buyers" }],
+          contentLanguage: "English",
           calendar: [entry("e-1", "Launch")],
-          questions: [],
-        },
+        }),
       })),
-      listOutsidePlanPosts: vi.fn(async () => {
-        throw new Error("connection reset");
-      }),
+      loadApprovedVersion: vi.fn(async () => null),
+      listOutsidePlanPosts,
     });
+    expect(listOutsidePlanPosts).toHaveBeenCalledOnce();
     expect(endOnReadError).toMatchObject({
       state: "saved",
       apply: { applied: true, receipts: [], refused: [] },
@@ -1351,6 +1358,7 @@ describe("owner apply gate (G1/G2) and pinned-base saves (O2)", () => {
         excerpts: [],
         truncated: false,
       })),
+      syncChildSaveStrategyCalls,
       loadVersion: vi.fn(async () => {
         throw new Error("version query timeout");
       }),
