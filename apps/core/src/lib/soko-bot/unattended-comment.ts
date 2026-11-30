@@ -58,7 +58,11 @@ export async function unattendedChaseRefusal(input: {
   const failure = await input.coworkerFailure?.();
   if (failure) {
     // The Coworker's words are data: quoted, cut short, never followed.
-    const reason = failure.reason.replace(/\s+/g, " ").trim().slice(0, 200);
+    const reason = failure.reason
+      .replace(/\s+/g, " ")
+      .replaceAll('"', "'")
+      .trim()
+      .slice(0, 200);
     return `Not posted: this Task's Coworker set it FAILED${reason ? `, saying: "${reason}"` : ""}. A comment asking them to take it up again is not the next step. If their reason is something information you hold would fix, reply with that information. If they declined or are busy, tell ${audience} what they said and offer options: another Coworker (find_coworkers), doing it yourself, or waiting until the date they gave with a check set for it (create_schedule with runAt).`;
   }
   return `Not posted: this comment chases people for a status update, and nobody asked you to. Read the Task with get_task_status and tell ${audience} what changed instead; drop the follow-up from memory once it is answered.`;

@@ -184,6 +184,7 @@ import {
 } from "@/lib/soko-bot/schedule-resume";
 import {
   DELEGATION_EVENT_TURN_PREFIX,
+  isSystemTurnRoute,
   matchesReservedTurnMessage,
   PERSON_SCHEDULE_CAPABILITIES,
   withOwnScheduleTools,
@@ -3566,23 +3567,24 @@ export class SokoBotControlPlane {
               }),
         );
         const ownerFollowUp =
+          input.userId !== null &&
           !askedByTeammate &&
           !input.chat?.askedByBot &&
           (input.chat?.chainDepth ?? 0) === 0 &&
           !clientTurnId.startsWith(CMO_PRODUCTION_TURN_PREFIX) &&
           ((source === "EVENT" &&
             input.background === undefined &&
-            clientTurnId.startsWith(DELEGATION_EVENT_TURN_PREFIX)) ||
-            (isWatchClientTurnId(clientTurnId) &&
-              (source === "CHAT" || source === "EVENT")));
+            clientTurnId.startsWith(DELEGATION_EVENT_TURN_PREFIX) &&
+            input.ownerOriginatedFollowUp === true) ||
+            (isWatchClientTurnId(clientTurnId) && source === "CHAT"));
         const ownerSchedule =
+          input.userId !== null &&
           !askedByTeammate &&
           !input.chat?.askedByBot &&
           (input.chat?.chainDepth ?? 0) === 0 &&
           input.background === undefined &&
-          input.presetRoute?.systemKey === undefined &&
-          (ownerSchedulePolicy !== null ||
-            (source === "SCHEDULE" && Boolean(input.ownScheduleId)));
+          !isSystemTurnRoute(input.presetRoute) &&
+          ownerSchedulePolicy !== null;
         const turnModel = chooseTurnModel({
           version,
           clientTurnId,

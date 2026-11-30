@@ -87,6 +87,23 @@ describe("unattendedChaseRefusal", () => {
     expect(refusal).not.toMatch(/turned down|declined it/);
   });
 
+  it("replaces embedded double quotes and caps long Coworker failure reasons at 200 chars", async () => {
+    askJevMock.mockResolvedValue(new Map([["chases", 0.9]]));
+    const refusal = await unattendedChaseRefusal({
+      turn: event,
+      comment: "Please resume.",
+      shared: false,
+      coworkerFailure: async () => ({
+        reason: `Need "clean" input.\n${"x".repeat(250)}`,
+      }),
+    });
+    const match = refusal?.match(/saying: "([^"]*)"/);
+    expect(match?.[1]).toBeDefined();
+    expect(match?.[1]).toContain("Need 'clean' input.");
+    expect(match?.[1]).not.toContain('"');
+    expect(match?.[1].length).toBe(200);
+  });
+
   it("keeps the chase refusal when no Coworker set the Task FAILED", async () => {
     askJevMock.mockResolvedValue(new Map([["chases", 0.9]]));
     await expect(

@@ -1721,24 +1721,26 @@ describe("SokoBotControlPlane lifecycle", () => {
       },
     };
 
-    // Flag ON: owner EVENT wake -> strongModel (owner_followup).
+    // Flag ON: owner-originated EVENT wake -> strongModel (owner_followup).
     expect(
       await startWith(flaggedSoko, {
         source: "EVENT",
         clientTurnId: "event:coworker-wake-1",
         presetRoute: SYSTEM_TURN_ROUTES.events,
+        ownerOriginatedFollowUp: true,
       }),
     ).toMatchObject({
       modelId: "openai/gpt-6.2-sol",
       modelReason: "owner_followup",
     });
 
-    // Flag OFF: owner EVENT wake stays on default model.
+    // Flag OFF: owner-originated EVENT wake stays on default model.
     expect(
       await startWith(baseSoko, {
         source: "EVENT",
         clientTurnId: "event:coworker-wake-1",
         presetRoute: SYSTEM_TURN_ROUTES.events,
+        ownerOriginatedFollowUp: true,
       }),
     ).toMatchObject({
       modelId: baseSoko.model,
@@ -1779,13 +1781,21 @@ describe("SokoBotControlPlane lifecycle", () => {
     });
 
     // Flag ON: built-in system schedules (dreaming, stand-up, briefing, meeting-prep),
-    // mail syncs, taskboard polls, CMO production runs, and non-CHAT watches STAY default.
-    for (const [label, version, overrides] of [
+    // mail syncs, taskboard polls, CMO production runs, non-CHAT/teammate/assistant
+    // watches, non-owner/unowned event wakes, and revoked/shared schedules STAY default.
+    const defaultCases: Array<
+      [
+        string,
+        typeof baseSoko,
+        Partial<Parameters<SokoBotControlPlane["startTurn"]>[0]>,
+        Record<string, unknown>?,
+      ]
+    > = [
       [
         "dreaming system schedule",
         flaggedSoko,
         {
-          source: "SCHEDULE" as const,
+          source: "SCHEDULE",
           clientTurnId: "schedule:dreaming:2026-11-30",
           presetRoute: SYSTEM_TURN_ROUTES.dreaming,
         },
@@ -1794,7 +1804,7 @@ describe("SokoBotControlPlane lifecycle", () => {
         "stand-up system schedule",
         flaggedSoko,
         {
-          source: "SCHEDULE" as const,
+          source: "SCHEDULE",
           clientTurnId: "schedule:standup:2026-11-30",
           presetRoute: SYSTEM_TURN_ROUTES.standup,
         },
@@ -1803,7 +1813,7 @@ describe("SokoBotControlPlane lifecycle", () => {
         "morning briefing system schedule",
         flaggedSoko,
         {
-          source: "SCHEDULE" as const,
+          source: "SCHEDULE",
           clientTurnId: "schedule:briefing:2026-11-30",
           presetRoute: SYSTEM_TURN_ROUTES["ingest:briefing"],
         },
@@ -1812,7 +1822,7 @@ describe("SokoBotControlPlane lifecycle", () => {
         "mail sync ingest",
         flaggedSoko,
         {
-          source: "INGEST" as const,
+          source: "INGEST",
           clientTurnId: "ingest:delta:bot:2026-11-30T10",
           presetRoute: SYSTEM_TURN_ROUTES["ingest:delta"],
         },
@@ -1821,7 +1831,7 @@ describe("SokoBotControlPlane lifecycle", () => {
         "taskboard background poll",
         flaggedSoko,
         {
-          source: "EVENT" as const,
+          source: "EVENT",
           clientTurnId: "taskboard:abc123",
           presetRoute: SYSTEM_TURN_ROUTES.taskboard,
         },
@@ -1830,7 +1840,7 @@ describe("SokoBotControlPlane lifecycle", () => {
         "CMO daily system schedule",
         flaggedCmo,
         {
-          source: "SCHEDULE" as const,
+          source: "SCHEDULE",
           clientTurnId: "schedule:cmo-daily:2026-11-30",
           presetRoute: SYSTEM_TURN_ROUTES["cmo-daily-run"],
         },
@@ -1839,10 +1849,10 @@ describe("SokoBotControlPlane lifecycle", () => {
         "CMO production run",
         flaggedCmo,
         {
-          source: "EVENT" as const,
+          source: "EVENT",
           clientTurnId: `${CMO_PRODUCTION_TURN_PREFIX}${BOT_ID}:1700000000:1:0`,
           presetRoute: {
-            route: "MANAGE_WORK" as const,
+            route: "MANAGE_WORK",
             reason: "CMO month production",
           },
           background: {
@@ -1868,9 +1878,167 @@ describe("SokoBotControlPlane lifecycle", () => {
             destinationRoomId: "room-owner",
           },
         },
+        {},
       ],
-    ] as const) {
-      expect(await startWith(version, overrides), label).toMatchObject({
+      [
+        "non-CHAT watch wake (source: EVENT)",
+        flaggedSoko,
+        {
+          source: "EVENT" as const,
+          clientTurnId: "watch:event-watch-1",
+          presetRoute: {
+            route: "DELEGATE_TASK" as const,
+            reason: "Follow-up: event watch",
+          },
+          background: {
+            parentTurnId: "turn_event",
+            title: "Follow-up",
+            destinationRoomId: "room-owner",
+          },
+        },
+        {},
+      ],
+      [
+        "teammate CHAT watch wake (askedByUserId !== userId)",
+        flaggedSoko,
+        {
+          source: "CHAT" as const,
+          clientTurnId: "watch:teammate-watch-1",
+          chat: { askedByUserId: "teammate_2" },
+          presetRoute: {
+            route: "DELEGATE_TASK" as const,
+            reason: "Follow-up: teammate request",
+          },
+          background: {
+            parentTurnId: "turn_teammate_chat",
+            title: "Follow-up",
+            destinationRoomId: "room-shared",
+          },
+        },
+        {},
+      ],
+      [
+        "assistant-hop CHAT watch wake (askedByBot: true, chainDepth: 1)",
+        flaggedSoko,
+        {
+          source: "CHAT" as const,
+          clientTurnId: "watch:bot-watch-1",
+          chat: { askedByBot: true, chainDepth: 1 },
+          presetRoute: {
+            route: "DELEGATE_TASK" as const,
+            reason: "Follow-up: assistant hop",
+          },
+          background: {
+            parentTurnId: "turn_bot_chat",
+            title: "Follow-up",
+            destinationRoomId: "room-shared",
+          },
+        },
+        {},
+      ],
+      [
+        "non-owner-originated event wake (ownerOriginatedFollowUp: false)",
+        flaggedSoko,
+        {
+          source: "EVENT" as const,
+          clientTurnId: "event:standup-delegation-1",
+          presetRoute: SYSTEM_TURN_ROUTES.events,
+          ownerOriginatedFollowUp: false,
+        },
+        {},
+      ],
+      [
+        "event wake without provenance flag",
+        flaggedSoko,
+        {
+          source: "EVENT" as const,
+          clientTurnId: "event:untagged-wake-1",
+          presetRoute: SYSTEM_TURN_ROUTES.events,
+        },
+        {},
+      ],
+      [
+        "unowned shared-bot event wake (userId: null)",
+        flaggedSoko,
+        {
+          userId: null,
+          sokoBotId: BOT_ID,
+          source: "EVENT" as const,
+          clientTurnId: "event:shared-unprompted-1",
+          presetRoute: SYSTEM_TURN_ROUTES.events,
+          ownerOriginatedFollowUp: true,
+        },
+        {
+          userId: null,
+          sharedRoomId: "room-shared",
+          projectId: "project_1",
+          workspace: { organizationId: "org_1" },
+        },
+      ],
+      [
+        "unowned shared-bot custom schedule (userId: null, ownScheduleId set)",
+        flaggedSoko,
+        {
+          userId: null,
+          sokoBotId: BOT_ID,
+          source: "SCHEDULE" as const,
+          clientTurnId: `schedule:${scheduleId}:2026-11-30T11:00:00.000Z`,
+          ownScheduleId: scheduleId,
+          presetRoute: {
+            route: "MANAGE_WORK" as const,
+            reason: "Shared custom schedule",
+            capabilities: ["list_tasks"],
+          },
+          scheduleReservation: {
+            runId: "run_shared_1",
+            attempt: 1,
+            leaseToken: "lease_shared_1",
+          },
+        },
+        {
+          userId: null,
+          sharedRoomId: "room-shared",
+          projectId: "project_1",
+          workspace: { organizationId: "org_1" },
+        },
+      ],
+      [
+        "revoked/unverified personal custom schedule (ownScheduleId without ownerSchedule)",
+        flaggedSoko,
+        {
+          source: "SCHEDULE" as const,
+          clientTurnId: `schedule:${scheduleId}:2026-11-30T12:00:00.000Z`,
+          ownScheduleId: scheduleId,
+          presetRoute: {
+            route: "DELEGATE_TASK" as const,
+            reason:
+              "Schedule run restricted by persisted owner authority (revoked).",
+            capabilities: ["list_tasks"],
+          },
+          scheduleReservation: {
+            runId: "run_revoked_1",
+            attempt: 1,
+            leaseToken: "lease_revoked_1",
+          },
+        },
+        {},
+      ],
+      [
+        "system preset route defense-in-depth even if ownerSchedule were passed",
+        flaggedSoko,
+        {
+          ...ownerScheduleOverrides,
+          clientTurnId: "schedule:dreaming-guarded:2026-11-30",
+          presetRoute: { ...SYSTEM_TURN_ROUTES.dreaming },
+        },
+        {},
+      ],
+    ];
+    for (const [label, version, overrides, botOverrides] of defaultCases) {
+      expect(
+        await startWith(version, overrides, botOverrides),
+        label,
+      ).toMatchObject({
         modelId: version.model,
         modelReason: "default",
       });
