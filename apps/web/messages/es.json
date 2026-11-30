@@ -12469,7 +12469,25 @@
       },
       "rowCount": "{count, plural, one {# fila} other {# filas}}",
       "columns": "Columnas",
-      "examples": "Ejemplos"
+      "examples": "Ejemplos",
+      "merge": {
+        "title": "Crear documentos",
+        "description": "{count, plural, =0 {Esta vista no tiene filas para crear documentos.} one {Escribe una plantilla. Sokosumi la rellena para la # fila y guarda el documento en una carpeta nueva de Archivos.} other {Escribe una plantilla. Sokosumi la rellena para cada una de las # filas y guarda un documento por fila en una carpeta nueva de Archivos.}}",
+        "tooMany": "Se pueden crear documentos para {limit} filas como máximo a la vez. Selecciona las filas que necesitas o filtra la Tabla y vuelve a intentarlo.",
+        "template": "Plantilla",
+        "hint": "Escribe el texto una vez. Cada {token} se convierte en el valor de esa fila. Admite Markdown: # para un título, **negrita**.",
+        "insert": "Insertar una columna",
+        "unknown": "Ninguna columna se llama {names}. Corrige el nombre o elige una columna debajo de la plantilla.",
+        "nameFrom": "Nombrar cada documento según",
+        "preview": "Vista previa de la primera fila",
+        "progress": "Guardando {done} de {total}…",
+        "make": "{count, plural, one {Crear # documento} other {Crear # documentos}}",
+        "done": "{count, plural, one {# documento guardado.} other {# documentos guardados.}} Abre uno en Archivos para descargarlo como PDF o Word.",
+        "failed": "No se pudieron guardar: {names}",
+        "openFolder": "Abrir carpeta",
+        "folder": "documentos",
+        "fallbackName": "Documento"
+      }
     },
     "ProjectScope": {
       "clearSearch": "Borrar búsqueda",

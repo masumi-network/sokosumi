@@ -108,6 +108,7 @@ import { TableColumnDialog } from "./table-column-dialog";
 import { tableRows } from "./table-csv";
 import { TableFindReplace } from "./table-find-replace";
 import { cellWrap, columnWidth } from "./table-layout";
+import { TableMergeDialog } from "./table-merge-dialog";
 import { createTableMutations, isTableRejection } from "./table-mutations";
 import { archivePatch, hideRows, saveArchive } from "./table-row-archive";
 import {
@@ -374,6 +375,7 @@ function TableWorkspace({
   const [column, setColumn] = useState<TableColumn | "new" | null>(null);
   const [findReplace, setFindReplace] = useState(false);
   const [appendCsv, setAppendCsv] = useState(false);
+  const [merge, setMerge] = useState(false);
   const tableMenu = useRef<HTMLButtonElement>(null);
   // The notice's Restore table, which opened the dialog without a Radix
   // trigger. Focus returns to it, or to Table options once the restore
@@ -461,6 +463,7 @@ function TableWorkspace({
     refetchInterval: () => (moveInFlight.current ? false : 3000),
   });
   const displayedRows = [...(rows.data?.rows ?? [])];
+  const selectedIds = new Set(selected);
   for (const { row } of Object.values(editingRows))
     if (!displayedRows.some((item) => item.id === row.id))
       displayedRows.push(row);
@@ -865,6 +868,9 @@ function TableWorkspace({
                   {t("appendCsv.title")}
                 </DropdownMenuItem>
               )}
+              <DropdownMenuItem onClick={() => setMerge(true)}>
+                {t("merge.title")}
+              </DropdownMenuItem>
               <DropdownMenuItem
                 onClick={() => void run(() => handleExport("csv"))}
               >
@@ -1583,6 +1589,21 @@ function TableWorkspace({
           onChanged={() => void refresh()}
           onClose={() => setAppendCsv(false)}
           onDone={(count) => toast.success(t("appendCsv.done", { count }))}
+        />
+      )}
+      {merge && (
+        <TableMergeDialog
+          table={table}
+          rows={
+            selected.length
+              ? displayedRows.filter((row) => selectedIds.has(row.id))
+              : // The first page holds every row only when there is no next one.
+                !cursor && rows.data && !rows.data.nextCursor
+                ? rows.data.rows
+                : null
+          }
+          returnFocus={tableMenu}
+          onClose={() => setMerge(false)}
         />
       )}
       {findReplace && (
