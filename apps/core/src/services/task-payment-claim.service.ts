@@ -99,9 +99,10 @@ function claimNetwork(
 /**
  * What a Preprod claim's writes take first: the Preprod generation the
  * claim's payment was admitted at, and the stamp that checks it inside a
- * write's own transaction. The stamp throws a refusal `isNetworkSyncRefusal`
- * knows (paused, unreadable, another generation; for a cron also a lost
- * lease), and the write is not made. The request hands in
+ * write's own transaction. Admitted once, the claim runs to the end: a pause
+ * stops new charges only. The stamp throws a refusal `isNetworkSyncRefusal`
+ * knows (switched off, unreadable, another generation; for a cron also a
+ * lost lease), and the write is not made. The request hands in
  * `preprodClaimFence`; a cron can hand in its `context.lease.stamp`.
  */
 export interface PreprodClaimFence {
@@ -109,13 +110,20 @@ export interface PreprodClaimFence {
   stamp: (tx: NetworkDb) => Promise<unknown>;
 }
 
-/** The fence of a claim admitted at a Preprod generation: `networkStamp` with it. */
+/**
+ * The fence of a claim admitted at a Preprod generation: `networkStamp` with
+ * it, as an admitted claim's write, so a pause passes.
+ */
 export function preprodClaimFence(generation: number): PreprodClaimFence {
   return {
     generation,
     stamp: (tx) =>
       networkStamp(
-        { network: "preprod", expectedPreprodGeneration: generation },
+        {
+          network: "preprod",
+          expectedPreprodGeneration: generation,
+          admittedClaim: true,
+        },
         tx,
       ),
   };
@@ -176,9 +184,9 @@ async function fenced<T>(
 
 /**
  * The record of a Preprod claim write its fence refused. The claim keeps its
- * stored payload, PENDING, and its lease runs out by itself: once Preprod is
- * open again at that generation, recovery looks the purchase up before it
- * buys. After a raised generation the wipe has removed the claim, and this
+ * stored payload, PENDING, and its lease runs out by itself: once Preprod's
+ * state reads again at that generation, recovery looks the purchase up before
+ * it buys. After a raised generation the wipe has removed the claim, and this
  * event is the record.
  */
 function recordFenceRefusal(
@@ -198,8 +206,8 @@ function recordFenceRefusal(
     { operation: "task_payment_claim_fence", claimId },
     {
       message: "Left a Preprod Task payment claim unchanged",
-      why: "Preprod was paused, unreadable or at another generation when the claim was to be written",
-      fix: "Nothing to do while Preprod is paused: the claim stays pending and is looked up again once Preprod is open at the same generation. After a raised generation, a purchase in details.purchaseId has no claim left.",
+      why: "Preprod was switched off, unreadable or at another generation when the claim was to be written",
+      fix: "Nothing to do while Preprod's state cannot be read: the claim stays pending and is looked up again once it reads at the same generation. After a raised generation, a purchase in details.purchaseId has no claim left.",
       details: {
         blockchainIdentifier: reference,
         purchaseId: refusal.purchaseId,

@@ -10,12 +10,14 @@
  *   nothing, once.
  * - The fence: the claim's writes take Preprod's pause row FOR SHARE with the
  *   generation the payment was admitted at, in the write's own transaction.
- *   A reply that comes back after a pause, a raise or a wipe writes nothing:
- *   the claim stays PENDING as it was, one log event records the purchase,
- *   and once Preprod is open again at that generation recovery looks the
- *   purchase up instead of buying again. Against the operator's real pause
- *   and real raise, gated, in both orders, at admission and at the write
- *   after the node's reply. Ticket 41's contract: what recovery does to a
+ *   Admitted once, a claim runs to the end: a pause at its generation stops
+ *   new charges only. A reply that comes back after a raise or a wipe, or
+ *   while the control cannot be read, writes nothing: the claim stays
+ *   PENDING as it was, one log event records the purchase, and once the
+ *   control reads again at that generation recovery looks the purchase up
+ *   instead of buying again. Against the operator's real pause and real
+ *   raise, gated, in both orders, at admission and at the write after the
+ *   node's reply. Ticket 41's contract: what recovery does to a
  *   claim of an old generation left in place when Preprod reopens.
  * - Opt-in (`RUN_HIRE_LOCK_HOLD=true`): the write after the reply behind the
  *   pause row held 6.25 s meets Prisma's 5 s transaction limit, writes
@@ -537,8 +539,9 @@ describe.runIf(enabled)("A Cardano Task payment on Preprod", () => {
     ["paused at the same generation", "pause"],
     ["paused and raised", "raise"],
     ["raised and wiped", "wipe"],
+    ["while Preprod's state cannot be read", "unreadable"],
   ] as const)(
-    "writes nothing for a purchase whose reply comes back %s, refuses new payments while paused, and reconciles by lookup",
+    "a purchase whose reply comes back %s: recorded only at its own readable generation; new payments refused meanwhile",
     async (label, change) => {
       const scope = createNetworkScope("preprod");
       const payer = await owner(record);
@@ -562,22 +565,35 @@ describe.runIf(enabled)("A Cardano Task payment on Preprod", () => {
       const twin = await mainnetTwin(leased.id, leased.transactionId);
       const mainnetBefore = await rows("mainnet", payer.id);
 
-      await setPreprodPaused({
-        paused: true,
-        operatorId: "fixture-operator",
-        reason: "fixture pause",
-      });
-      if (change !== "pause") expect(await raisePreprodGeneration()).toBe(11);
+      if (change === "unreadable") {
+        await setControl("open", "x");
+        // The reply's write and the second submission each read it once.
+        expectCoreLog(
+          "error",
+          "Could not read the Preprod pause and generation",
+          2,
+        );
+      } else
+        await setPreprodPaused({
+          paused: true,
+          operatorId: "fixture-operator",
+          reason: "fixture pause",
+        });
+      if (change === "raise" || change === "wipe")
+        expect(await raisePreprodGeneration()).toBe(11);
       if (change === "wipe")
         await networkDb("preprod").taskPaymentClaim.deleteMany({});
 
-      expectCoreLog("warn", REFUSAL_LOG, 1);
+      // Admitted once, it runs to the end: a pause alone stops new charges
+      // only. Another generation or an unreadable control writes nothing.
+      const written = change === "pause";
+      if (!written) expectCoreLog("warn", REFUSAL_LOG, 1);
       reply.open();
       await settleBackground();
       const left = (await rows("preprod", payer.id)).claims;
       const nodeAfterReply = [...outside.node];
 
-      // A second submission while paused: the retryable 503, nothing written.
+      // A second submission meanwhile: the retryable 503, nothing written.
       const second = await task(record, payer, coworker.id);
       const otherReference = randomBytes(20).toString("hex");
       const beforeSecond = await world(payer.id, second);
@@ -592,24 +608,47 @@ describe.runIf(enabled)("A Cardano Task payment on Preprod", () => {
         node: [...outside.node],
       };
 
-      expect(left).toEqual(change === "wipe" ? [] : [leased]);
+      expect(left).toEqual(
+        written
+          ? [
+              {
+                ...leased,
+                status: "PURCHASED",
+                externalPurchaseId: "purchase-preprod",
+                processingToken: null,
+                processingStartedAt: null,
+                failureReason: null,
+                updatedAt: left[0]?.updatedAt,
+              },
+            ]
+          : change === "wipe"
+            ? []
+            : [leased],
+      );
       expect(nodeAfterReply).toEqual([{ network: "preprod", call: "create" }]);
       const fenceEvents = coreLogEvents().filter(
         (event) => event.operation === "task_payment_claim_fence",
       ) as { claimId?: string; warnings?: { details?: unknown }[] }[];
-      expect(fenceEvents).toHaveLength(1);
-      expect(fenceEvents[0]?.claimId).toBe(leased.id);
-      expect(fenceEvents[0]?.warnings?.[0]?.details).toEqual({
-        blockchainIdentifier: reference,
-        purchaseId: "purchase-preprod",
-        preprodGeneration: 10,
-        reason:
-          change === "pause" ? "preprod_paused" : "soko_bot_network_stale",
-      });
+      if (written) expect(fenceEvents).toEqual([]);
+      else {
+        expect(fenceEvents).toHaveLength(1);
+        expect(fenceEvents[0]?.claimId).toBe(leased.id);
+        expect(fenceEvents[0]?.warnings?.[0]?.details).toEqual({
+          blockchainIdentifier: reference,
+          purchaseId: "purchase-preprod",
+          preprodGeneration: 10,
+          reason:
+            change === "unreadable"
+              ? "preprod_control_unavailable"
+              : "soko_bot_network_stale",
+        });
+      }
 
       expect([refused.status, refused.body.kind]).toEqual([
         503,
-        "preprod_paused",
+        change === "unreadable"
+          ? "preprod_control_unavailable"
+          : "preprod_paused",
       ]);
       expect(await world(payer.id, second)).toEqual(beforeSecond);
       expect(await claimsOf(otherReference)).toEqual({
@@ -618,13 +657,9 @@ describe.runIf(enabled)("A Cardano Task payment on Preprod", () => {
       });
       expect(outside.node).toHaveLength(1);
 
-      if (change === "pause") {
-        // Open again at the same generation; the first lease ran out.
-        await setPreprodPaused({
-          paused: false,
-          operatorId: "fixture-operator",
-          reason: "fixture open",
-        });
+      if (change === "unreadable") {
+        // Readable again at the same generation; the first lease ran out.
+        await setControl("open", "10");
         vi.useFakeTimers({ toFake: ["Date"], now: Date.now() + LEASE_MS + 1 });
         outside.resolve.kind = "ok";
         await expect(
@@ -765,7 +800,7 @@ describe.runIf(enabled)("A Cardano Task payment on Preprod", () => {
   );
 
   it(
-    "takes nothing and calls no node for a claim admitted at an older generation or while paused",
+    "takes nothing and calls no node for a claim admitted at an older generation; paused at its own, it runs to the end",
     async () => {
       const scope = createNetworkScope("preprod");
       const payer = await owner(record);
@@ -787,20 +822,45 @@ describe.runIf(enabled)("A Cardano Task payment on Preprod", () => {
           fence: claims.preprodClaimFence(9),
         }),
       ).resolves.toEqual({ status: "skipped" });
-      await setControl("paused", "10");
+      // No pause row to lock: unreadable, not paused, for an admitted claim.
+      expectCoreLog("error", "Could not read the Preprod pause and generation");
+      await setControl(null, "10");
       await expect(
         claims.processTaskPaymentClaim(scope, claim.id, {
           fence: claims.preprodClaimFence(10),
         }),
       ).resolves.toEqual({ status: "skipped" });
+      expect(
+        coreLogEvents()
+          .filter((event) => event.operation === "task_payment_claim_fence")
+          .map(
+            (event) =>
+              (event as { warnings?: { details?: { reason?: string } }[] })
+                .warnings?.[0]?.details?.reason,
+          ),
+      ).toEqual(["soko_bot_network_stale", "preprod_control_unavailable"]);
       expect((await rows("preprod", payer.id)).claims).toEqual(before);
       expect(outside.node).toEqual([]);
       // Without a fence a Preprod claim is not taken at all.
-      await setControl("open", "10");
       await expect(
         claims.processTaskPaymentClaim(scope, claim.id),
       ).rejects.toThrow("Expected the Mainnet scope, got preprod's");
       expect((await rows("preprod", payer.id)).claims).toEqual(before);
+      // Paused at its own generation: taken, looked up and recorded.
+      await setControl("paused", "10");
+      outside.resolve.kind = "ok";
+      await expect(
+        claims.processTaskPaymentClaim(scope, claim.id, {
+          fence: claims.preprodClaimFence(10),
+        }),
+      ).resolves.toEqual({
+        status: "purchased",
+        purchaseId: "purchase-preprod",
+      });
+      expect((await rows("preprod", payer.id)).claims).toMatchObject([
+        { status: "PURCHASED", attemptCount: 2, processingToken: null },
+      ]);
+      expect(outside.node).toEqual([{ network: "preprod", call: "resolve" }]);
     },
     CASE_TIMEOUT,
   );
@@ -842,7 +902,7 @@ describe.runIf(enabled)("A Cardano Task payment on Preprod", () => {
   );
 
   it(
-    "leaves a reply unwritten when the operator's pause holds the row first and commits",
+    "records a reply whose write waits on the operator's pause, holding the row first: admitted, it runs to the end",
     async () => {
       const payer = await owner(record);
       const taskId = await task(record, payer, coworker.id);
@@ -859,7 +919,6 @@ describe.runIf(enabled)("A Cardano Task payment on Preprod", () => {
         });
         expect(answer.status).toBe(201);
         await atNode.passed;
-        const [leased] = (await rows("preprod", payer.id)).claims;
         const at = gate<number | undefined>();
         const commit = gate();
         outside.operatorHeld = { reached: at.open, release: commit.passed };
@@ -870,14 +929,19 @@ describe.runIf(enabled)("A Cardano Task payment on Preprod", () => {
         });
         const holder = await at.passed;
         if (holder === undefined) throw new Error("no backend");
-        expectCoreLog("warn", REFUSAL_LOG, 1);
         reply.open();
         // The reply's write waits on the operator's update.
         await waiterOn(watch, holder);
         commit.open();
         expect((await pausing).paused).toBe(true);
         await settleBackground();
-        expect((await rows("preprod", payer.id)).claims).toEqual([leased]);
+        expect((await rows("preprod", payer.id)).claims).toMatchObject([
+          {
+            status: "PURCHASED",
+            externalPurchaseId: "purchase-preprod",
+            processingToken: null,
+          },
+        ]);
         expect(outside.node).toEqual([{ network: "preprod", call: "create" }]);
       } finally {
         await watch.end();

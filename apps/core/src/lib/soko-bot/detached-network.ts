@@ -33,6 +33,11 @@ export interface DetachedTurnProvenance {
   expectedPreprodGeneration?: number | null;
   /** An admitted turn's own write: `networkStamp` checks it is one. */
   admittedTurnId?: string;
+  /**
+   * A write of a Task payment claim its admission wrote at
+   * `expectedPreprodGeneration`: a pause passes, as for an admitted turn.
+   */
+  admittedClaim?: true;
 }
 
 export function turnProvenance(row: {
