@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import test from "node:test";
+import { test } from "vitest";
 import { parseAgent } from "../../src/api/models/agent.js";
 import { parseAgentJob } from "../../src/api/models/agent-job.js";
 import { parseApiResponse } from "../../src/api/models/api-response.js";
