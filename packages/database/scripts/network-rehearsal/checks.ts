@@ -305,34 +305,174 @@ export async function applicationRoles(db: Client, names: string[]) {
   return rows as ApplicationRole[];
 }
 
+const writeOperations = ["INSERT", "UPDATE", "DELETE"] as const;
+type WriteOperation = (typeof writeOperations)[number];
+// PostgreSQL tgtype bits for a row trigger and the supported write operations.
+const triggerEvent = { INSERT: 4, UPDATE: 16, DELETE: 8 };
+const rowTrigger = 1;
+
+interface WriteProbe {
+  table: string;
+  id: string;
+  insert: string;
+  parentId?: string;
+  updateColumn?: string;
+  historyTrigger: string;
+  placementTrigger?: string;
+}
+
+function writeBatches() {
+  const transaction: WriteProbe = {
+    table: "Transaction",
+    id: randomUUID(),
+    insert: '(id, amount, "updatedAt") VALUES ($1, 1, now())',
+    historyTrigger: "history_transaction_sync",
+  };
+  const jobId = randomUUID();
+  const eventId = randomUUID();
+  const job: WriteProbe[] = [
+    {
+      table: "Job",
+      id: jobId,
+      insert: `(id, "agentId", "agentJobId", "jobType", "workspaceId", "projectId", "updatedAt")
+        SELECT $1, a.id, $1, 'FREE', p."workspaceId", p.id, now()
+        FROM (SELECT id FROM mainnet."Agent" ORDER BY id LIMIT 1) a
+        CROSS JOIN (SELECT id, "workspaceId" FROM shared.project ORDER BY id LIMIT 1) p`,
+      updateColumn: "projectId",
+      historyTrigger: "history_job_sync",
+      placementTrigger: "job_project_workspace_placement",
+    },
+    {
+      table: "jobEvent",
+      id: eventId,
+      insert: '(id, "jobId", "updatedAt") VALUES ($1, $2, now())',
+      parentId: jobId,
+      historyTrigger: "history_job_event_sync",
+    },
+    {
+      table: "jobInput",
+      id: randomUUID(),
+      insert: `(id, "eventId", input, "updatedAt") VALUES ($1, $2, '{}', now())`,
+      parentId: eventId,
+      historyTrigger: "history_job_input_sync",
+    },
+    {
+      table: "jobPurchase",
+      id: randomUUID(),
+      insert:
+        '(id, "jobId", "externalId", "updatedAt") VALUES ($1, $2, $1, now())',
+      parentId: jobId,
+      historyTrigger: "history_job_purchase_sync",
+    },
+  ];
+  return [
+    {
+      schema: "shared",
+      probes: [
+        {
+          table: "taskEvent",
+          id: randomUUID(),
+          insert: `(id, "taskId", "updatedAt")
+            SELECT $1, id, now() FROM shared.task ORDER BY id LIMIT 1`,
+          historyTrigger: "history_task_event_sync",
+        },
+      ],
+    },
+    { schema: "mainnet", probes: [transaction] },
+    { schema: "preprod", probes: [transaction] },
+    { schema: "mainnet", probes: job },
+  ] satisfies { schema: string; probes: WriteProbe[] }[];
+}
+
+export interface TriggerProbeEvidence {
+  completed: number;
+  expected: number;
+}
+
+export function triggerProbeKey(
+  schema: string,
+  table: string,
+  trigger: string,
+) {
+  return qualified(schema, table) + "." + quote(trigger);
+}
+
 export async function writeSmoke(db: Client, roles: ApplicationRole[]) {
   const checks: Check[] = [];
-  for (const [index, role] of roles.entries()) {
-    for (const schema of ["shared", "mainnet", "preprod"]) {
-      const shared = schema === "shared";
-      const tableName = shared ? "taskEvent" : "Transaction";
-      const table = qualified(schema, tableName);
-      const id = randomUUID();
-      const writes = [
-        [
-          "INSERT",
-          shared
-            ? `INSERT INTO ${table} (id, "taskId", "updatedAt")
-             SELECT $1, id, now() FROM shared.task ORDER BY id LIMIT 1`
-            : `INSERT INTO ${table} (id, amount, "updatedAt") VALUES ($1, 1, now())`,
-        ],
-        [
-          "UPDATE",
-          `UPDATE ${table} SET "updatedAt" = clock_timestamp() WHERE id = $1`,
-        ],
-        ["DELETE", `DELETE FROM ${table} WHERE id = $1`],
-      ] as const;
+  const evidence = new Map<string, TriggerProbeEvidence>();
+  for (const { schema, probes } of writeBatches()) {
+    const tables = probes.map((probe: WriteProbe) => {
+      const table = qualified(schema, probe.table);
+      const updateColumn = probe.updateColumn ?? "updatedAt";
+      const expected: {
+        name: string;
+        events: readonly WriteOperation[];
+      }[] = [
+        { name: probe.historyTrigger, events: writeOperations },
+        ...(probe.placementTrigger
+          ? [
+              {
+                name: probe.placementTrigger,
+                events: ["INSERT", "UPDATE"] as const,
+              },
+            ]
+          : []),
+      ];
+      const triggers = expected.map((trigger) => {
+        const count = {
+          completed: 0,
+          expected: trigger.events.length * roles.length * 2,
+        };
+        evidence.set(triggerProbeKey(schema, probe.table, trigger.name), count);
+        const mask = trigger.events.reduce(
+          (bits, operation) => bits | triggerEvent[operation],
+          rowTrigger,
+        );
+        return { ...trigger, count, mask };
+      });
+      const { id } = probe;
+      const update = quote(updateColumn);
+      return {
+        table,
+        updateColumn,
+        triggers,
+        writes: {
+          INSERT: {
+            sql: `INSERT INTO ${table} ${probe.insert}`,
+            values: probe.parentId ? [id, probe.parentId] : [id],
+          },
+          UPDATE: {
+            sql: `UPDATE ${table} SET ${update} = ${probe.updateColumn ? update : "clock_timestamp()"} WHERE id = $1`,
+            values: [id],
+          },
+          DELETE: {
+            sql: `DELETE FROM ${table} WHERE id = $1`,
+            values: [id],
+          },
+        },
+      };
+    });
+    // Keep parent rows visible to the child triggers, then delete children first.
+    const writes = [
+      ...tables.flatMap((table) => [
+        { ...table, operation: "INSERT" as const },
+        { ...table, operation: "UPDATE" as const },
+      ]),
+      ...tables
+        .toReversed()
+        .map((table) => ({ ...table, operation: "DELETE" as const })),
+    ];
+    const primary = probes[0].table;
+    for (const [index, role] of roles.entries()) {
       for (const [pathName, path] of [
         ["login", role.searchPath],
         ["schema", quote(schema)],
       ]) {
-        const name = `Trigger write smoke, role ${index + 1}, ${pathName} path, ${schema}.${tableName}`;
+        const name = `Trigger write smoke, role ${index + 1}, ${pathName} path, ${schema}.${primary}`;
         let step = "Set application role and search path";
+        let remaining = writes.map(({ operation, table }) =>
+          tables.length === 1 ? operation : `${operation} ${table}`,
+        );
         await db.query("BEGIN");
         try {
           await db.query(`SET LOCAL ROLE ${quote(role.name)}`);
@@ -342,66 +482,64 @@ export async function writeSmoke(db: Client, roles: ApplicationRole[]) {
           );
           await db.query("SET LOCAL row_security = on");
           step = "Verify enabled row trigger";
-          const {
-            rows: [trigger],
-          } = await db.query<{ enabled: boolean }>(
-            `SELECT EXISTS (
-               SELECT FROM pg_catalog.pg_trigger
-               WHERE tgrelid = pg_catalog.to_regclass($1) AND tgname = $2
-                 AND (tgtype & 29) = 29 AND tgenabled IN ('O', 'A')
-             ) AND current_setting('session_replication_role') IN ('origin', 'local') AS enabled`,
-            [
-              table,
-              shared ? "history_task_event_sync" : "history_transaction_sync",
-            ],
-          );
-          if (!trigger.enabled) {
-            checks.push({
-              name,
-              pass: false,
-              detail:
-                "NOT CHECKED: The expected INSERT, UPDATE and DELETE trigger is absent or disabled.",
-            });
-            continue;
-          }
-          let remaining = writes.map(([operation]) => operation);
-          try {
-            for (const [operation, sql] of writes) {
-              step = operation;
-              remaining = remaining.slice(1);
-              if ((await db.query(sql, [id])).rowCount !== 1) {
+          for (const { table, triggers, updateColumn } of tables) {
+            for (const trigger of triggers) {
+              const {
+                rows: [row],
+              } = await db.query<{ enabled: boolean }>(
+                `SELECT EXISTS (
+                   SELECT FROM pg_catalog.pg_trigger t
+                   WHERE t.tgrelid = pg_catalog.to_regclass($1) AND t.tgname = $2
+                     AND NOT t.tgisinternal AND NOT t.tgdeferrable AND t.tgqual IS NULL
+                     AND (t.tgtype & 61) = $3 AND t.tgenabled IN ('O', 'A')
+                     AND (t.tgattr = '' OR EXISTS (
+                       SELECT FROM pg_catalog.pg_attribute a WHERE a.attrelid = t.tgrelid
+                         AND a.attname = $4 AND a.attnum = ANY(t.tgattr)
+                     ))
+                 ) AND current_setting('session_replication_role') IN ('origin', 'local') AS enabled`,
+                [table, trigger.name, trigger.mask, updateColumn],
+              );
+              if (!row.enabled) {
                 throw new RehearsalError(
-                  `NOT CHECKED: ${operation} affected no probe row; shared probes require a visible Task.`,
+                  `NOT CHECKED: ${table}.${quote(trigger.name)} is absent, disabled or does not fire on the probe writes.`,
                 );
               }
             }
-            checks.push({
-              name,
-              pass: true,
-              detail:
-                "INSERT, UPDATE and DELETE succeeded and were rolled back.",
-            });
-          } catch (error) {
-            const reason =
-              error instanceof RehearsalError
-                ? error.message
-                : `${step}: ${sqlState(error)}.`;
-            const skipped = remaining.length
-              ? ` NOT CHECKED: ${remaining.join(", ")} need the preceding write to succeed.`
-              : "";
-            checks.push({ name, pass: false, detail: reason + skipped });
           }
-        } catch (error) {
+          for (const { operation, writes: queries, triggers } of writes) {
+            step = remaining[0];
+            remaining = remaining.slice(1);
+            const { sql, values } = queries[operation];
+            if ((await db.query(sql, values)).rowCount !== 1) {
+              throw new RehearsalError(
+                `NOT CHECKED: ${step} affected no probe row. Probes need a visible Task or a visible Mainnet Agent and shared Project.`,
+              );
+            }
+            for (const trigger of triggers) {
+              if (trigger.events.includes(operation)) {
+                trigger.count.completed++;
+              }
+            }
+          }
           checks.push({
             name,
-            pass: false,
-            detail: `NOT CHECKED: ${step} ${sqlState(error)}.`,
+            pass: true,
+            detail: "INSERT, UPDATE and DELETE succeeded and were rolled back.",
           });
+        } catch (error) {
+          const reason =
+            error instanceof RehearsalError
+              ? error.message
+              : `${step}: ${sqlState(error)}.`;
+          const skipped = remaining.length
+            ? ` NOT CHECKED: ${remaining.join(", ")} need the preceding step to succeed.`
+            : "";
+          checks.push({ name, pass: false, detail: reason + skipped });
         } finally {
           await db.query("ROLLBACK");
         }
       }
     }
   }
-  return checks;
+  return { checks, evidence };
 }

@@ -1,24 +1,27 @@
-// Run via the database workspace's tsx. Uses the same SELECT as Core's list.
-import { LIMITS } from "../apps/core/src/config/constants.js";
-import {
-  type BuildTransactionHistoryParams,
-  findTransactionHistoryPage,
-  type TransactionHistoryPrismaClient,
-} from "../apps/core/src/lib/credits/history.js";
-import {
-  NETWORK_TO_SHARED_KEYS,
-  SHARED_TO_NETWORK_KEYS,
-} from "../apps/core/src/lib/db/crossing-keys.js";
+// Run from the repository root with NETWORK_REHEARSAL_URL set to the isolated database:
+// pnpm --dir apps/core exec tsx scripts/network-rehearsal.mts run --allow-host HOST --output-dir PATH
+// Uses the same SELECT as Core's list.
+import process from "node:process";
+import { PrismaRaw } from "@sokosumi/database/client";
 import {
   type HistoryGate,
   rehearse,
   reportError,
-} from "../packages/database/scripts/network-rehearsal/runner.js";
-import { PrismaRaw } from "../packages/database/src/client.js";
+} from "@sokosumi/database/network-rehearsal";
 import {
   configureSqlTables,
   createSqlTables,
-} from "../packages/database/src/sql-tables.js";
+} from "@sokosumi/database/sql-tables";
+import { LIMITS } from "../src/config/constants.js";
+import {
+  type BuildTransactionHistoryParams,
+  findTransactionHistoryPage,
+  type TransactionHistoryPrismaClient,
+} from "../src/lib/credits/history.js";
+import {
+  NETWORK_TO_SHARED_KEYS,
+  SHARED_TO_NETWORK_KEYS,
+} from "../src/lib/db/crossing-keys.js";
 
 const expectedCrossingKeys = [
   ...NETWORK_TO_SHARED_KEYS,

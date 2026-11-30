@@ -32,8 +32,10 @@ import {
   sokoBotCatchUpGate,
   statusCounts,
   summarizeTable,
+  type TriggerProbeEvidence,
   taskEventTagsGate,
   taskPaymentClaimsGate,
+  triggerProbeKey,
   validatedKeysGate,
   writeSmoke,
 } from "./checks.js";
@@ -438,13 +440,50 @@ function checkTable(checks: Check[]) {
   );
 }
 
+function triggerCoverage(
+  catalog: CatalogObject[],
+  evidence: Map<string, TriggerProbeEvidence> | undefined,
+) {
+  const triggers = catalog.filter(({ kind }) => kind === "trigger");
+  const rows = triggers.map(({ schema, table, name }) => {
+    const key = triggerProbeKey(schema, table, name);
+    return { schema, key, count: evidence?.get(key) };
+  });
+  const original = rows.filter(({ schema }) => schema !== "preprod");
+  const fired = original.filter(({ count }) => count && count.completed > 0);
+  return [
+    "\n## Trigger write smoke coverage\n",
+    ...(triggers.length
+      ? [
+          `Confirmed a successful probe firing for ${fired.length} of ${original.length} original user triggers. The table also lists ${rows.length - original.length} Preprod copies.\n`,
+          table(
+            ["User trigger", "Evidence"],
+            rows.map(({ schema, key, count }) => [
+              key,
+              count && count.completed === count.expected
+                ? `Covered: ${count.completed}/${count.expected} planned firings completed.`
+                : !evidence
+                  ? "NOT CHECKED: Forward move and comparison must succeed before probes can run."
+                  : count
+                    ? `NOT CHECKED: ${count.completed}/${count.expected} planned firings completed. See the failed write probes above.`
+                    : schema === "preprod"
+                      ? "NOT CHECKED: This Preprod trigger has no probe on the empty cutover schema."
+                      : "NOT CHECKED: No write probe targets this trigger.",
+            ]),
+          ),
+        ]
+      : ["NOT CHECKED: No user-trigger inventory was captured."]),
+  ];
+}
+
 function renderReport(
   timings: Timing[],
   locks: LockObservation[],
   foreignKeys: Check[],
   comparisons: Check[],
   gates: Check[],
-  smokeRan: boolean,
+  triggerCatalog: CatalogObject[],
+  smokeEvidence: Map<string, TriggerProbeEvidence> | undefined,
   historyRan: boolean,
 ) {
   const pass = [...foreignKeys, ...comparisons, ...gates].every(
@@ -478,12 +517,14 @@ function renderReport(
     checkTable(comparisons),
     "\n## Cutover gates\n",
     checkTable(gates),
+    ...triggerCoverage(triggerCatalog, smokeEvidence),
     "\n## Coverage limits\n",
-    "- NOT CHECKED: Trigger and application behavior beyond the two probe tables and the selected login roles. Ticket 19 owns the replacement bodies.",
+    "- NOT CHECKED: Trigger semantics beyond the probe writes and application behavior beyond the selected login roles. Ticket 19 owns the replacement bodies.",
     "- NOT CHECKED: Ticket 54's crossing-key design and delete paths. The move retains native constraints.",
     "- NOT CHECKED: Ticket 33 share cutover, cursor and lock key changes, and ticket 18 fresh baselines and Prisma drift.",
     "- NOT CHECKED: Ticket 45 restore and populated two-Network behavior, including Preprod reopening, money writes and integration flows.",
-    "- NOT CHECKED: Extension-member ACLs, role membership changes, other database-wide objects, and production-sized lock contention.",
+    "- NOT CHECKED: Role membership changes, including a successful GRANT of one role to another. The harness compares object ACLs and configured search paths. Memberships are cluster-wide and outside the database catalog comparison.",
+    "- NOT CHECKED: Extension-member ACLs, other database-wide objects, and production-sized lock contention.",
     ...(!foreignKeys.length
       ? [
           "- NOT CHECKED: Catalog comparison requires both baseline and resulting catalog captures.",
@@ -496,11 +537,6 @@ function renderReport(
       : []),
     ...(!locks.length
       ? ["- NOT CHECKED: Lock sampling captured no observations."]
-      : []),
-    ...(!smokeRan
-      ? [
-          "- NOT CHECKED: Trigger write probes require a completed forward move with matching catalog and data.",
-        ]
       : []),
     ...(!historyRan
       ? [
@@ -616,7 +652,8 @@ export async function rehearse(
   const catalogChecks: Check[] = [];
   const comparisons: Check[] = [];
   const gates: Check[] = [];
-  let smokeRan = false;
+  let triggerCatalog: CatalogObject[] = [];
+  let smokeEvidence: Map<string, TriggerProbeEvidence> | undefined;
   let historyRan = false;
   const time = recordTiming(timings);
   if (mode === "dry-run") {
@@ -694,6 +731,7 @@ export async function rehearse(
       await readOnly(db, async () => {
         stage = "Capture catalog before";
         before = await time(stage, () => catalog(db, "before"));
+        triggerCatalog = before;
         beforeCatalog = publicCatalog(before);
         await writeJson(join(directory, "catalog.before.json"), beforeCatalog);
         stage = "Capture counts and balances before";
@@ -745,6 +783,16 @@ export async function rehearse(
     await readOnly(db, async () => {
       stage = `Capture catalog ${phase}`;
       const after = await time(stage, () => catalog(db, phase));
+      triggerCatalog = reverse
+        ? after
+        : [
+            ...before
+              .filter(({ kind }) => kind === "trigger")
+              .map((row) => ({ ...row, schema: destination(row) })),
+            ...after.filter(
+              ({ kind, schema }) => kind === "trigger" && schema === "preprod",
+            ),
+          ];
       await writeJson(
         join(directory, `catalog.${phase}.json`),
         publicCatalog(after),
@@ -809,8 +857,11 @@ export async function rehearse(
       [...catalogChecks, ...comparisons, ...gates].every(({ pass }) => pass)
     ) {
       stage = "Exercise trigger writes under application search paths";
-      gates.push(...(await time(stage, () => writeSmoke(db, appRoles))));
-      smokeRan = true;
+      const { checks, evidence } = await time(stage, () =>
+        writeSmoke(db, appRoles),
+      );
+      gates.push(...checks);
+      smokeEvidence = evidence;
       stage = "Analyze relocated tables";
       await time(stage, async () => {
         const { rows } = await db.query<{ tables: string }>(`
@@ -837,7 +888,8 @@ export async function rehearse(
     catalogChecks,
     comparisons,
     gates,
-    smokeRan,
+    triggerCatalog,
+    smokeEvidence,
     historyRan,
   );
   await writeFile(filename, report, { mode: 0o600 });

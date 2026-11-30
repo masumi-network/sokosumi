@@ -81,8 +81,16 @@ describe.skipIf(!databaseUrl)(
           VALUES ('fixture-user', 'Fixture', 'fixture@example.invalid', false, now(), now());
         INSERT INTO workspace(id, "updatedAt", "userId")
           VALUES ('00000000-0000-4000-8000-000000000040', now(), 'fixture-user');
+        INSERT INTO project(id, "updatedAt", "workspaceId", name)
+          VALUES ('00000000-0000-4000-8000-000000000041', now(),
+            '00000000-0000-4000-8000-000000000040', 'Fixture');
         INSERT INTO task(id, "updatedAt", name, "workspaceId")
           VALUES ('fixture-task', now(), 'Fixture', '00000000-0000-4000-8000-000000000040');
+        INSERT INTO "AgentPricing"(id, "updatedAt", "pricingType")
+          VALUES ('fixture-pricing', now(), 'FREE');
+        INSERT INTO "Agent"(id, "updatedAt", "blockchainIdentifier", name, "lastUptimeCheck",
+          "uptimeCount", "uptimeCheckCount", "pricingId", "isShown")
+          VALUES ('fixture-agent', now(), 'fixture-agent', 'Fixture', now(), 1, 1, 'fixture-pricing', true);
         INSERT INTO "Transaction"(id, amount, "userId", "updatedAt")
           VALUES ('fixture-transaction', 17, 'fixture-user', now());
       `);
@@ -131,12 +139,24 @@ describe.skipIf(!databaseUrl)(
     async function prepareSmokeFixture(database: string) {
       await withDatabase(database, (db) =>
         db.query(`
-      -- The production skeleton intentionally keeps the legacy bodies. These two
-      -- fixture bodies let the positive control reach all three writes.
+      -- The production skeleton intentionally keeps the legacy bodies.
+      -- These qualified fixture bodies let the positive control reach all writes.
       CREATE OR REPLACE FUNCTION public.sync_history_from_task_event() RETURNS trigger
         LANGUAGE plpgsql AS $$ BEGIN PERFORM 1 FROM shared.task; RETURN NULL; END $$;
       CREATE OR REPLACE FUNCTION public.sync_history_from_transaction() RETURNS trigger
         LANGUAGE plpgsql AS $$ BEGIN PERFORM 1 FROM shared."user"; RETURN NULL; END $$;
+      CREATE OR REPLACE FUNCTION public.sync_history_from_job() RETURNS trigger
+        LANGUAGE plpgsql AS $$ BEGIN PERFORM 1 FROM shared.project; RETURN NULL; END $$;
+      CREATE OR REPLACE FUNCTION public.sync_history_from_job_event() RETURNS trigger
+        LANGUAGE plpgsql AS $$ BEGIN PERFORM 1 FROM mainnet."Job"; RETURN NULL; END $$;
+      CREATE OR REPLACE FUNCTION public.sync_history_from_job_input() RETURNS trigger
+        LANGUAGE plpgsql AS $$ BEGIN PERFORM 1 FROM mainnet."jobEvent"; RETURN NULL; END $$;
+      CREATE OR REPLACE FUNCTION public.sync_history_from_job_purchase() RETURNS trigger
+        LANGUAGE plpgsql AS $$ BEGIN PERFORM 1 FROM mainnet."Job"; RETURN NULL; END $$;
+      DO $$ BEGIN
+        EXECUTE replace(pg_get_functiondef('public.enforce_job_project_workspace_placement()'::regprocedure),
+          'FROM "project"', 'FROM shared."project"');
+      END $$;
     `),
       );
     }
@@ -151,7 +171,19 @@ describe.skipIf(!databaseUrl)(
         report.match(
           /INSERT, UPDATE and DELETE succeeded and were rolled back/g,
         ),
-      ).toHaveLength(6);
+      ).toHaveLength(8);
+      expect(report).toMatch(
+        /successful probe firing for 7 of \d+ original user triggers/,
+      );
+      expect(report).toContain(
+        '"mainnet"."Job"."job_project_workspace_placement" | Covered: 4/4',
+      );
+      expect(report).toContain(
+        '"mainnet"."jobInput"."history_job_input_sync" | Covered: 6/6',
+      );
+      expect(report).toContain(
+        '"preprod"."jobInput"."history_job_input_sync" | NOT CHECKED:',
+      );
       expect(await execute("rollback", database, directory)).toBe(0);
       expect(
         await readFile(join(directory, "catalog.rollback.json"), "utf8"),
@@ -178,6 +210,11 @@ describe.skipIf(!databaseUrl)(
         "ACL",
         'GRANT SELECT ON shared."user" TO PUBLIC',
         /table shared.user \| FAIL/,
+      ],
+      [
+        "procedure",
+        "CREATE PROCEDURE shared.fixture_procedure() LANGUAGE SQL AS 'SELECT 1'",
+        /unsupported procedure shared\.fixture_procedure\(\) \| FAIL/,
       ],
     ])(
       "detects a %s fault injected just before commit",
@@ -221,6 +258,26 @@ describe.skipIf(!databaseUrl)(
       expect(await execute("run", database, directory)).toBe(1);
       expect(await readFile(join(directory, "report.md"), "utf8")).toMatch(
         /Trigger write smoke[^\n]*\| FAIL \| INSERT: operation failed \[\w+\]\. NOT CHECKED: UPDATE, DELETE/,
+      );
+    }, 15_000);
+
+    it("fails when the Job input trigger cannot resolve the Job on the login path", async () => {
+      const database = await copy(`${prefix}_job_input`);
+      await prepareSmokeFixture(database);
+      await withDatabase(database, (db) =>
+        db.query(`
+        CREATE OR REPLACE FUNCTION public.sync_history_from_job_input() RETURNS trigger
+          LANGUAGE plpgsql AS $$ BEGIN PERFORM 1 FROM "Job"; RETURN NULL; END $$;
+      `),
+      );
+      const directory = join(output, "job-input");
+      expect(await execute("run", database, directory)).toBe(1);
+      const report = await readFile(join(directory, "report.md"), "utf8");
+      expect(report).toContain(
+        'login path, mainnet.Job | FAIL | INSERT "mainnet"."jobInput": operation failed [42P01]',
+      );
+      expect(report).toContain(
+        '"mainnet"."jobInput"."history_job_input_sync" | NOT CHECKED: 3/6',
       );
     }, 15_000);
 
