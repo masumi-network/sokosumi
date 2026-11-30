@@ -210,7 +210,7 @@ function bucketNetwork(entry: Pick<CmoCalendarEntry, "channel" | "format">) {
 type Position = Omit<CmoMonthSlot, "id" | "pillar" | "approach" | "stage">;
 
 const QUIET_DAY_RE =
-  /\b(stay quiet|(?:keep|leave)\b[^.!?\n;]{0,40}\bquiet|no posts?|do not post|don't post|post nothing|pause posting|quiet day)\b/i;
+  /\b(stay quiet|(?:keep|leave)\b[^!?\n;]{0,40}\bquiet|no posts?|do not post|don't post|post nothing|pause posting|quiet day)\b/i;
 
 const MONTH_NUMBERS: Readonly<Record<string, number>> = {
   jan: 1,
@@ -372,6 +372,50 @@ function datesInClause(clause: string, start: string, end: string): string[] {
   return [...found];
 }
 
+const ACTION_OR_DEADLINE_CLAUSE_RE =
+  /\b(?:prep(?:are|aring|ped)?|launch(?:ing|ed)?|publish(?:ing|ed)?|ship(?:ping|ped)?|deliver(?:y|ing|ed)?|draft(?:ing|ed)?|write|writing|send(?:ing)?|schedule|review|finalize|submit|start(?:ing)?|begin(?:ning)?|go\s+live|due|deadline|by)\b/i;
+
+const STARTS_WITH_DATE_RE = new RegExp(
+  `^(?:\\d{4}-\\d{2}-\\d{2}|(?:${MONTH_NAMES_PATTERN})\\.?\\s+\\d{1,2}(?:st|nd|rd|th)?|\\d{1,2}(?:\\.|st|nd|rd|th)?\\s+(?:${MONTH_NAMES_PATTERN}))\\b`,
+  "i",
+);
+
+const RECURRING_SCHEDULE_RE =
+  /\b(?:weekends?|weekdays?|mondays?|tuesdays?|wednesdays?|thursdays?|fridays?|saturdays?|sundays?|every\s+\w+|weekly|daily)\b/i;
+
+const ANAPHORIC_QUIET_REF_RE =
+  /\b(?:the\s+day|that\s+day|this\s+day|those\s+days|both\s+days|the\s+date|that\s+date|the\s+holiday|that\s+holiday|leave\s+it|keep\s+it|on\s+it)\b/i;
+
+const BARE_QUIET_CLAUSE_RE =
+  /^(?:please\s+)?(?:stay\s+quiet|keep\s+quiet|leave\s+quiet|go\s+quiet|no\s+posts?(?:\s+at\s+all)?|no\s+posting|do\s+not\s+post|don't\s+post|pause\s+posting|hold\s+posts?)[.!]?$/i;
+
+/**
+ * Only carry a previous clause's date into a following dateless quiet clause
+ * when the previous clause is a date-labeled header/holiday note (e.g.
+ * "Nov 26: U.S. Thanksgiving.") rather than a prep/launch/deadline action.
+ */
+function isCarryableDateHeader(clause: string): boolean {
+  if (ACTION_OR_DEADLINE_CLAUSE_RE.test(clause)) return false;
+  return (
+    STARTS_WITH_DATE_RE.test(clause) ||
+    /[:—–-]|\b(?:is|falls\s+on)\b/i.test(clause)
+  );
+}
+
+/**
+ * Only inherit `prevDates` when the dateless quiet clause refers back to the
+ * previously named day ("Leave the day quiet.", "Keep it quiet.", "Stay quiet.")
+ * rather than naming a separate schedule ("No posts on weekends.") or holiday
+ * ("Keep U.S. Thanksgiving quiet.").
+ */
+function isAnaphoricQuietClause(clause: string): boolean {
+  if (RECURRING_SCHEDULE_RE.test(clause)) return false;
+  return (
+    ANAPHORIC_QUIET_REF_RE.test(clause) ||
+    BARE_QUIET_CLAUSE_RE.test(clause.trim())
+  );
+}
+
 /**
  * Quiet holiday dates inside the 28-day month window, read from `plan.start`
  * notes ("Dec 8: Immaculate Conception, stay quiet", "Nov 26: U.S.
@@ -390,10 +434,16 @@ export function cmoQuietDates(
     for (const clause of splitClauses(point.text)) {
       const found = datesInClause(clause, start, end);
       if (QUIET_DAY_RE.test(clause)) {
-        const targets = found.length > 0 ? found : prevDates;
+        const targets =
+          found.length > 0
+            ? found
+            : isAnaphoricQuietClause(clause)
+              ? prevDates
+              : [];
         for (const date of targets) quiet.add(date);
       }
-      prevDates = found;
+      prevDates =
+        found.length > 0 && isCarryableDateHeader(clause) ? found : [];
     }
   }
   for (const week of plan.weeks ?? []) {
@@ -405,17 +455,23 @@ export function cmoQuietDates(
       for (const clause of splitClauses(task.task)) {
         const found = datesInClause(clause, start, end);
         if (QUIET_DAY_RE.test(clause)) {
-          const targets = found.length > 0 ? found : prevDates;
+          const targets =
+            found.length > 0
+              ? found
+              : isAnaphoricQuietClause(clause)
+                ? prevDates
+                : [];
           if (targets.length > 0) {
             explicitQuietFound = true;
             for (const date of targets) quiet.add(date);
-          } else {
+          } else if (!RECURRING_SCHEDULE_RE.test(clause)) {
             hasUnresolvedQuiet = true;
           }
         } else {
           for (const date of found) nonQuietDates.add(date);
         }
-        prevDates = found;
+        prevDates =
+          found.length > 0 && isCarryableDateHeader(clause) ? found : [];
       }
       if (
         hasUnresolvedQuiet &&

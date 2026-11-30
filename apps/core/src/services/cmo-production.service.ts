@@ -1086,6 +1086,7 @@ export async function advanceCmoProduction(
     const brain = parseBrandBrain((await getBrandBrain(cuso.projectId))?.body);
     await advanceCmoMonthReview({
       sokoBotId: cuso.sokoBotId,
+      projectId: cuso.projectId,
       businessName: cuso.businessName,
       version,
       strategy,

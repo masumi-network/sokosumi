@@ -806,6 +806,87 @@ describe("cmoBrandFacts", () => {
       "Their subscription portal kept double-billing.",
     ]);
   });
+
+  it("does not let shared review-directory hosts in brain.channels reclassify competitor quotes as own-brand quotes, and filters pending no-answers cleanly", () => {
+    const brain: BrandBrain = {
+      summary: "Specialty coffee subscription in Dublin.",
+      voice: { tone: "Warm", do: [], dont: [], examples: [] },
+      audience: ["Home brewers"],
+      competitors: [
+        { name: "RivalBean", url: "https://rivalbean.example" },
+        {
+          name: "BigRoast",
+          url: "https://www.trustpilot.com/review/bigroast.com",
+        },
+      ],
+      alternatives: [],
+      channels: [
+        {
+          name: "Trustpilot",
+          url: "https://trustpilot.com/review/dublinroast.com",
+        },
+        { name: "Reddit", url: "https://www.reddit.com/r/dublinroast" },
+      ],
+      questions: [
+        {
+          id: "q-noteless",
+          question: "Do you sell decaf pods?",
+          statement: "Sells compostable decaf pods",
+          section: "offer",
+          answer: "no",
+        },
+        {
+          id: "q-corrected",
+          question: "Do you offer 24/7 phone support?",
+          statement: "24/7 phone support",
+          section: "sales",
+          answer: "no",
+          note: "Email only.",
+          corrected: true,
+        },
+      ],
+      products: [],
+      offers: [
+        {
+          name: "Roaster Box",
+          what: "Fresh beans weekly",
+          price: "€18",
+          url: "https://dublinroast.com/box",
+        },
+      ],
+      voiceOfCustomer: [
+        {
+          kind: "outcome",
+          quote: "Best espresso crema in Dublin.",
+          sourceUrl: "https://www.trustpilot.com/review/dublinroast.com",
+        },
+        {
+          kind: "pain",
+          quote: "RivalBean bags arrived two weeks stale.",
+          sourceUrl: "https://www.trustpilot.com/review/rivalbean.com",
+        },
+        {
+          kind: "pain",
+          quote: "BigRoast support never answered our ticket.",
+          sourceUrl: "https://www.reddit.com/r/coffee/comments/1/bigroast_help",
+        },
+      ],
+      profile: {},
+    };
+    const facts = cmoBrandFacts(brain, undefined);
+    expect(facts.customerQuotes).toEqual(["Best espresso crema in Dublin."]);
+    expect(facts.competitorBuyerQuotes).toEqual([
+      "RivalBean bags arrived two weeks stale.",
+      "BigRoast support never answered our ticket.",
+    ]);
+    expect(facts.pendingCorrections).toEqual([
+      {
+        section: "offer",
+        note: "Owner rejected: Sells compostable decaf pods",
+        overrides: "Sells compostable decaf pods",
+      },
+    ]);
+  });
 });
 
 describe("cmoRewriteMessage", () => {

@@ -1,3 +1,4 @@
+import { getSokoBotVersion } from "@sokosumi/soko-bot";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import { type CmoPiece } from "@/services/cmo-production.service";
@@ -909,6 +910,25 @@ describe("a cmo-v20 short video", () => {
       "Leave shortFormat and hookLine null.",
     );
     expect(cmoWriterSystem(base)).not.toContain("## Short videos");
+
+    const v20Prompt = cmoWriterSystem({
+      ...base,
+      shorts: { website: true },
+      versionSkills: getSokoBotVersion("cmo-v20").skills,
+    });
+    expect(v20Prompt).toContain("and every kind is used");
+    expect(v20Prompt).not.toContain("searchable 40 to 70 character title");
+
+    const v23Prompt = cmoWriterSystem({
+      ...base,
+      shorts: { website: true },
+      versionSkills: getSokoBotVersion("cmo-v23").skills,
+    });
+    expect(v23Prompt).toContain("searchable 40 to 70 character title");
+    expect(v23Prompt).toContain(
+      "never force website tours onto restaurants, venues or physical shops",
+    );
+    expect(v23Prompt).not.toContain("and every kind is used");
   });
 });
 

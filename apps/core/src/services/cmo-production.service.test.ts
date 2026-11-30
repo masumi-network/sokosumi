@@ -889,6 +889,7 @@ describe("advanceCmoProduction", () => {
     );
     const [input] = advanceCmoMonthReview.mock.calls[0] ?? [];
     expect(input).toMatchObject({
+      projectId: "project-1",
       version: { id: "strategy-1" },
       voice: null,
       runIdPrefix: `${RUN}:`,

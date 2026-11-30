@@ -767,6 +767,46 @@ describe("quiet holidays, campaigns and newsletter slots", () => {
       "2026-12-01",
     );
     expect([...prepDeadline]).toEqual(["2026-12-25"]);
+
+    const unrelatedLaunchAndPrep = cmoQuietDates(
+      {
+        start: {
+          working: [
+            {
+              basis: "fact",
+              text: "Launch winter menu Dec 1. No posts on weekends.",
+            },
+            {
+              basis: "fact",
+              text: "Prep holiday promo by Nov 24. Keep U.S. Thanksgiving quiet.",
+            },
+          ],
+          gaps: [],
+          resources: [],
+        },
+        weeks: [
+          {
+            focus: "Holiday",
+            tasks: [
+              {
+                task: "Launch winter menu Dec 1. No posts on weekends.",
+                due: "2026-12-02",
+                owner: "cuso",
+                approval: false,
+              },
+              {
+                task: "Prep holiday assets by Nov 24. Keep U.S. Thanksgiving quiet.",
+                due: "2026-11-26",
+                owner: "cuso",
+                approval: false,
+              },
+            ],
+          },
+        ],
+      },
+      "2026-11-20",
+    );
+    expect([...unrelatedLaunchAndPrep]).toEqual(["2026-11-26"]);
   });
 
   it("keeps an owner's weekly X quota within daily production caps and computes quiet-day floor shortfall", () => {

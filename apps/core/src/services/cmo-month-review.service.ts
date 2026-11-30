@@ -589,6 +589,8 @@ const REVIEW_DIRECTORY_HOSTS = new Set([
   "g2.com",
   "capterra.com",
   "trustpilot.com",
+  "trustradius.com",
+  "glassdoor.com",
   "reddit.com",
   "producthunt.com",
   "yelp.com",
@@ -596,6 +598,46 @@ const REVIEW_DIRECTORY_HOSTS = new Set([
   "thefork.com",
   "amazon.com",
 ]);
+const SHARED_PLATFORM_HOSTS = new Set([
+  ...REVIEW_DIRECTORY_HOSTS,
+  "x.com",
+  "twitter.com",
+  "linkedin.com",
+  "instagram.com",
+  "facebook.com",
+  "fb.com",
+  "youtube.com",
+  "youtu.be",
+  "tiktok.com",
+  "threads.net",
+  "pinterest.com",
+  "google.com",
+  "quora.com",
+  "medium.com",
+  "substack.com",
+  "github.com",
+  "apple.com",
+]);
+
+function matchesHostSet(host: string, hosts: ReadonlySet<string>): boolean {
+  for (const candidate of hosts) {
+    if (host === candidate || host.endsWith(`.${candidate}`)) return true;
+  }
+  return false;
+}
+
+function escapeRegex(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+function matchesPathToken(pathname: string, token: string): boolean {
+  return (
+    token.length >= 3 &&
+    new RegExp(`(?:^|[^a-z0-9])${escapeRegex(token)}(?:$|[^a-z0-9])`).test(
+      pathname,
+    )
+  );
+}
 
 function extractHostname(url: string | undefined): string | null {
   if (!url) return null;
@@ -603,6 +645,15 @@ function extractHostname(url: string | undefined): string | null {
     return new URL(url).hostname.toLowerCase().replace(/^www\./, "");
   } catch {
     return null;
+  }
+}
+
+function extractPathname(url: string | undefined): string {
+  if (!url) return "";
+  try {
+    return new URL(url).pathname.toLowerCase();
+  } catch {
+    return "";
   }
 }
 
@@ -627,31 +678,20 @@ function isCompetitorQuote(
   const host = extractHostname(quote.sourceUrl);
   if (!host) return false;
   if (
-    [...competitorHosts].some(
-      (rival) => host === rival || host.endsWith(`.${rival}`),
-    ) &&
-    !ownHosts.has(host)
+    matchesHostSet(host, competitorHosts) &&
+    !matchesHostSet(host, ownHosts)
   ) {
     return true;
   }
-  if (
-    quote.sourceUrl &&
-    [...REVIEW_DIRECTORY_HOSTS].some(
-      (dir) => host === dir || host.endsWith(`.${dir}`),
-    )
-  ) {
-    const path = quote.sourceUrl.toLowerCase();
+  if (quote.sourceUrl && matchesHostSet(host, REVIEW_DIRECTORY_HOSTS)) {
+    const pathname = extractPathname(quote.sourceUrl);
     const ownMatched = [...ownHosts].some((own) => {
       const root = own.split(".")[0] ?? "";
-      return root.length >= 3 && path.includes(root);
+      return matchesPathToken(pathname, root);
     });
     if (
       !ownMatched &&
-      competitorSlugs.some(
-        (slug) =>
-          slug.length >= 3 &&
-          new RegExp(`(?:^|[^a-z0-9])${slug}(?:$|[^a-z0-9])`).test(path),
-      )
+      competitorSlugs.some((slug) => matchesPathToken(pathname, slug))
     ) {
       return true;
     }
@@ -768,28 +808,52 @@ export function cmoBrandFacts(
     }
   }
   for (const question of brain.questions ?? []) {
-    if (question.answer === "no" && question.note?.trim()) {
-      pendingCorrections.push({
-        section: question.section ?? "general",
-        note: question.note.trim(),
-        ...(question.statement ? { overrides: question.statement } : {}),
-      });
+    if (question.answer === "no" && question.corrected !== true) {
+      const note =
+        question.note?.trim() ||
+        (question.statement?.trim()
+          ? `Owner rejected: ${question.statement.trim()}`
+          : "");
+      if (note) {
+        pendingCorrections.push({
+          section: question.section ?? "general",
+          note,
+          ...(question.statement ? { overrides: question.statement } : {}),
+        });
+      }
     }
   }
   const ownHosts = new Set(
-    (brain.channels ?? [])
-      .map((channel) => extractHostname(channel.url))
-      .filter((host): host is string => Boolean(host)),
+    [
+      ...(brain.channels ?? []).map((channel) => channel.url),
+      ...(brain.offers ?? []).map((offer) => offer.url),
+      ...(extra?.sitePages ?? []).map((page) => page.url),
+    ]
+      .map((url) => extractHostname(url))
+      .filter(
+        (host): host is string =>
+          host !== null && !matchesHostSet(host, SHARED_PLATFORM_HOSTS),
+      ),
   );
   const rivals = [...(brain.competitors ?? []), ...(brain.alternatives ?? [])];
   const competitorHosts = new Set(
     rivals
       .map((rival) => extractHostname(rival.url))
-      .filter((host): host is string => Boolean(host)),
+      .filter(
+        (host): host is string =>
+          host !== null && !matchesHostSet(host, SHARED_PLATFORM_HOSTS),
+      ),
   );
-  const competitorSlugs = rivals
-    .map((rival) => slugifyToken(rival.name))
-    .filter((slug) => slug.length >= 3);
+  const competitorSlugs = [
+    ...new Set([
+      ...rivals
+        .map((rival) => slugifyToken(rival.name))
+        .filter((slug) => slug.length >= 3),
+      ...[...competitorHosts]
+        .map((host) => slugifyToken(host.split(".")[0] ?? ""))
+        .filter((slug) => slug.length >= 3),
+    ]),
+  ];
   const customerQuotes: string[] = [];
   const competitorBuyerQuotes: string[] = [];
   for (const quote of brain.voiceOfCustomer ?? []) {
