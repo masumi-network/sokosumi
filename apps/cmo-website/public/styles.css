@@ -281,6 +281,13 @@ h3 { font-size: var(--text-h3); }
 
 .hero__art { position: relative; justify-self: center; width: 100%; max-width: min(480px, 54vh); padding: var(--s-4) 0; }
 /* Cuso walks in from behind the copy (script.js). Under reduced motion, or before his poses load, the still shows. */
+/* His wall: a flat drawing behind him, same box as the still. Lines are --edge, fills follow the theme. */
+.wall { position: absolute; inset: var(--s-4) 0; width: 100%; height: calc(100% - 2 * var(--s-4)); pointer-events: none; }
+.wall :is(path, rect, circle) { fill: none; stroke: var(--edge); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.wall circle { fill: var(--edge); }
+.wall .wall__bg { fill: var(--fill-soft); stroke: none; }
+.wall .wall__paper { fill: var(--paper); }
+.wall .wall__iris { fill: var(--iris); }
 .cuso {
   position: relative;
   display: block;
