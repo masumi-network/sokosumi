@@ -13892,6 +13892,7 @@
           "filter": {
             "label": "Filtrar ideas de palabras clave",
             "all": "Todas",
+            "recommended": "Recomendadas",
             "needsAssessment": "Falta evaluar",
             "hint": "Ninguna comprobación ha estimado aún la probabilidad de conversión de estas ideas. Valora cada una tú mismo: ¿quieren tu producto quienes la buscan?"
           }
