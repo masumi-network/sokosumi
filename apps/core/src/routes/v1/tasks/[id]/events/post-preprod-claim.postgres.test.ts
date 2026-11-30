@@ -536,13 +536,29 @@ describe.runIf(enabled)("A Cardano Task payment on Preprod", () => {
       if (change === "wipe")
         await networkDb("preprod").taskPaymentClaim.deleteMany({});
 
-      const logged = expectCoreLog("warn", REFUSAL_LOG, 1);
+      expectCoreLog("warn", REFUSAL_LOG, 1);
       reply.open();
       await settleBackground();
       const left = (await rows("preprod", payer.id)).claims;
+      const nodeAfterReply = [...outside.node];
+
+      // A second submission while paused: the retryable 503, nothing written.
+      const second = await task(record, payer, coworker.id);
+      const otherReference = randomBytes(20).toString("hex");
+      const beforeSecond = await world(payer.id, second);
+      const refused = await post(second, {
+        masumiPayment: payment(unit, "Preprod", otherReference),
+      });
+      observed[label] = {
+        leased,
+        released: left,
+        second: refused,
+        secondRows: await claimsOf(otherReference),
+        node: [...outside.node],
+      };
+
       expect(left).toEqual(change === "wipe" ? [] : [leased]);
-      expect(outside.node).toEqual([{ network: "preprod", call: "create" }]);
-      void logged;
+      expect(nodeAfterReply).toEqual([{ network: "preprod", call: "create" }]);
       const fenceEvents = coreLogEvents().filter(
         (event) => event.operation === "task_payment_claim_fence",
       ) as { claimId?: string; warnings?: { details?: unknown }[] }[];
@@ -556,18 +572,6 @@ describe.runIf(enabled)("A Cardano Task payment on Preprod", () => {
           change === "pause" ? "preprod_paused" : "soko_bot_network_stale",
       });
 
-      // A second submission while paused: the retryable 503, nothing written.
-      const second = await task(record, payer, coworker.id);
-      const otherReference = randomBytes(20).toString("hex");
-      const beforeSecond = await world(payer.id, second);
-      const refused = await post(second, {
-        masumiPayment: payment(unit, "Preprod", otherReference),
-      });
-      observed[label] = {
-        released: left,
-        second: refused,
-        node: [...outside.node],
-      };
       expect([refused.status, refused.body.kind]).toEqual([
         503,
         "preprod_paused",
@@ -611,6 +615,41 @@ describe.runIf(enabled)("A Cardano Task payment on Preprod", () => {
       }
       expect(await twinOf(leased.id)).toEqual(twin);
       expect(await rows("mainnet", payer.id)).toEqual(mainnetBefore);
+    },
+    CASE_TIMEOUT,
+  );
+
+  it(
+    "writes nothing for a reply admitted at an older generation while Preprod stays open at a raised one",
+    async () => {
+      const payer = await owner(record);
+      const taskId = await task(record, payer, coworker.id);
+      const atNode = gate();
+      const reply = gate();
+      outside.createHeld = {
+        reached: () => atNode.open(),
+        release: reply.passed,
+      };
+      const answer = await send(app, coworker.token, taskId, {
+        masumiPayment: payment(unit, "Preprod"),
+      });
+      expect(answer.status).toBe(201);
+      await atNode.passed;
+      const [leased] = (await rows("preprod", payer.id)).claims;
+      // Raised without a pause: open at 11, the claim was admitted at 10.
+      expect(await raisePreprodGeneration()).toBe(11);
+      expectCoreLog("warn", REFUSAL_LOG, 1);
+      reply.open();
+      await settleBackground();
+      expect((await rows("preprod", payer.id)).claims).toEqual([leased]);
+      // A new payment is admitted at 11 and bought.
+      const next = await task(record, payer, coworker.id);
+      expect(
+        (await post(next, { masumiPayment: payment(unit, "Preprod") })).status,
+      ).toBe(201);
+      expect(
+        (await rows("preprod", payer.id)).claims.map((claim) => claim.status),
+      ).toEqual(["PENDING", "PURCHASED"]);
     },
     CASE_TIMEOUT,
   );
