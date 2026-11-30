@@ -2708,6 +2708,12 @@ export const MCP_TOOLS: readonly McpTool[] = [
     destructive: false,
   },
   {
+    name: "chats_feed",
+    operation: "GET /chats/feed",
+    description:
+      "List the messages that need you across your rooms, newest first.",
+  },
+  {
     name: "chats_decisions",
     operation: "GET /chats/signals/decisions",
     description: "List the decisions made across your rooms, newest first.",
