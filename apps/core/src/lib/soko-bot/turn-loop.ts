@@ -1214,6 +1214,14 @@ export function changeTools(): Set<string> {
   return new Set([...ACTION_CAPABILITIES, ...Object.keys(RECORDED_SAVES)]);
 }
 
+const DIRECT_UPCOMING_SOCIAL_POST_CHANGE_CAPABILITIES = new Set([
+  "create_social_post",
+  "update_social_post",
+  "update_social_posts",
+  "schedule_social_post",
+  "cancel_social_post",
+]);
+
 async function confirmedChanges(turnId: string): Promise<string[]> {
   const calls = await prisma.sokoBotToolCall.findMany({
     where: {
@@ -1237,6 +1245,17 @@ async function confirmedChanges(turnId: string): Promise<string[]> {
   )
     ? await loadWriteStrategyEventReceipts(turnId)
     : new Map<string, string[]>();
+  const hasUpcomingPostChanges =
+    [...fullWriteReceipts.values()].some((lines) => lines.length > 0) ||
+    calls.some(
+      (call) =>
+        DIRECT_UPCOMING_SOCIAL_POST_CHANGE_CAPABILITIES.has(call.capability) ||
+        (call.capability === "write_strategy" &&
+          postsChanged(call.result).length > 0),
+    );
+  const pendingStrategyLabel = hasUpcomingPostChanges
+    ? PENDING_STRATEGY_WITH_POST_CHANGES_LABEL
+    : PENDING_STRATEGY_LABEL;
   return [
     ...new Set(
       calls.flatMap((call) => {
@@ -1251,7 +1270,7 @@ async function confirmedChanges(turnId: string): Promise<string[]> {
               ? (fullWriteReceipts.get(versionId) ?? [])
               : postsChanged(call.result);
           return [
-            pending.has(versionId ?? "") ? PENDING_STRATEGY_LABEL : save.label,
+            pending.has(versionId ?? "") ? pendingStrategyLabel : save.label,
             ...changed,
           ];
         }
@@ -1495,6 +1514,14 @@ export function scheduleConfirmedLabel(
  */
 export const PENDING_STRATEGY_LABEL =
   "Saved a new strategy version that waits for the owner's approval; no upcoming post changed";
+
+/**
+ * Used in place of `PENDING_STRATEGY_LABEL` when the same turn ALSO committed
+ * direct upcoming social post changes (e.g. `update_social_post`), so
+ * `confirmedChanges` never contradicts itself by saying no upcoming post changed.
+ */
+export const PENDING_STRATEGY_WITH_POST_CHANGES_LABEL =
+  "Saved a new strategy version that waits for the owner's approval";
 
 function savedVersionId(result: unknown): string | undefined {
   const id = (result as { versionId?: unknown } | null)?.versionId;

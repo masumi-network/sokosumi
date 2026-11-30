@@ -1335,6 +1335,40 @@ describe("authoritative action responses", () => {
     expect(cuso.answerText).toContain(REPLY_CHECK_NOTES.cut);
   });
 
+  it("formats multiple CMO social post receipts cleanly as 'Updated social post (3×).' without orphan commas", async () => {
+    const projectId = "01a0f400-0000-7000-8000-000000000001";
+    const updates = ["post-1", "post-2", "post-3"].map((postId, index) =>
+      receipt({
+        id: `receipt-${index + 1}`,
+        toolCallId: `call-${index + 1}`,
+        capability: "update_social_post",
+        targetId: postId,
+        result: { projectId, id: postId },
+      }),
+    );
+    db.sokoBotTurn.findUnique.mockResolvedValue({
+      source: "CHAT",
+      versionId: "cmo-v28-apply",
+    });
+    db.sokoBotToolCall.count.mockResolvedValue(0);
+    db.sokoBotToolCall.findMany
+      .mockResolvedValueOnce(updates)
+      .mockResolvedValueOnce([]);
+
+    const cuso = await buildActionResponse(prisma, "turn-current", "", true, {
+      kind: "REPORT",
+      message: "Updated the three posts.",
+      question: null,
+      observationToolCallIds: [],
+      replyCheck: "cut",
+    });
+
+    expect(cuso.answerText).toContain("Updated social post (3×).");
+    expect(cuso.answerText).not.toContain(",,");
+    expect(cuso.answerText).not.toContain(":.");
+    expect(cuso.answerText).not.toContain("/social?");
+  });
+
   it("keeps Cuso's answer after he saved the Brand Brain", async () => {
     db.sokoBotToolCall.findMany.mockResolvedValueOnce([]);
     db.sokoBotTurn.findUnique.mockResolvedValue({
@@ -2492,5 +2526,82 @@ describe("authoritative action responses", () => {
       observationToolCallIds: [],
     });
     expect(legacy.answerText).toBe("Nothing to add.");
+  });
+
+  it("omits 'no upcoming post changed' from pending write_strategy receipts when direct social post edits also ran in the same turn", async () => {
+    const pendingStrategy = {
+      id: "call-strategy-pending",
+      turnId: "turn-current",
+      capability: "write_strategy",
+      status: "COMPLETED",
+      disposition: null,
+      verification: "NONE",
+      committedAt: null,
+      targetId: null,
+      replayedReceiptId: null,
+      inputHash: "h-strat-pending",
+      input: { change: "Update pricing across plan" },
+      result: {
+        written: true,
+        versionId: "ver-pending",
+        approved: false,
+        upcomingPosts: "No planned post changed yet.",
+      },
+      createdAt: new Date("2026-12-01T10:00:00Z"),
+    };
+    const standaloneEdit = receipt({
+      id: "call-standalone-price",
+      capability: "update_social_post",
+      targetId: "post-standalone-price",
+    });
+
+    db.sokoBotTurn.findUnique.mockResolvedValue({
+      source: "CHAT",
+      versionId: "cmo-v28-apply",
+      parentTurnId: null,
+    });
+    db.sokoBotToolCall.count.mockResolvedValue(1);
+
+    // With a direct update_social_post in the same turn, omit the contradictory suffix.
+    db.sokoBotToolCall.findMany
+      .mockResolvedValueOnce([standaloneEdit])
+      .mockResolvedValueOnce([pendingStrategy]);
+    const withPostEdit = await buildActionResponse(
+      prisma,
+      "turn-current",
+      "",
+      true,
+      {
+        kind: "REPORT",
+        message: null,
+        question: null,
+        observationToolCallIds: [],
+      },
+    );
+    expect(withPostEdit.answerText).toContain(
+      "Saved a new strategy version waiting for your approval.",
+    );
+    expect(withPostEdit.answerText).not.toContain("no upcoming post changed");
+    expect(withPostEdit.answerText).toContain("Updated social post.");
+
+    // Without any upcoming post changes in the same turn, keep the suffix intact.
+    db.sokoBotToolCall.findMany
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([pendingStrategy]);
+    const pendingOnly = await buildActionResponse(
+      prisma,
+      "turn-current",
+      "",
+      true,
+      {
+        kind: "REPORT",
+        message: null,
+        question: null,
+        observationToolCallIds: [],
+      },
+    );
+    expect(pendingOnly.answerText).toBe(
+      "Saved a new strategy version waiting for your approval; no upcoming post changed.",
+    );
   });
 });
