@@ -305,5 +305,3 @@ export function seoTrendModel(
     outsideFrom: scale < 1 ? scale * 100 : null,
   };
 }
-
-export type SeoTrendModel = ReturnType<typeof seoTrendModel>;

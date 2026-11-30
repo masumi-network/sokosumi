@@ -80,7 +80,6 @@ function AuroraOrbStatic({
 
   return (
     // Data-URL PNG (already DPR-scaled + cached) — next/image adds no value here.
-    // eslint-disable-next-line @next/next/no-img-element
     <img
       // Empty when the browser gives no 2D canvas; no src, not "", so the
       // browser does not fetch the page again.
