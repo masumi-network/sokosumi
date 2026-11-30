@@ -15902,6 +15902,63 @@ export const CreateChatRoomFileUploadSessionRequestSchema = {
     ]
 } as const;
 
+export const ChatRoomFileUploadUrlSchema = {
+    type: 'object',
+    properties: {
+        uploadUrl: {
+            type: 'string',
+            format: 'uri',
+            description: 'PUT the file\'s bytes here, with `headers`. Takes one upload, then answers 400.'
+        },
+        method: {
+            type: 'string',
+            enum: [
+                'PUT'
+            ]
+        },
+        headers: {
+            type: 'object',
+            properties: {
+                'x-content-type': {
+                    type: 'string'
+                }
+            },
+            required: [
+                'x-content-type'
+            ]
+        },
+        pageUrl: {
+            type: 'string',
+            format: 'uri',
+            description: 'A page where a person drops the file in their browser, for hosts that can\'t send bytes.'
+        },
+        url: {
+            type: 'string',
+            format: 'uri',
+            example: 'https://store.public.blob.vercel-storage.com/users/user_123/chats/550e8400-e29b-41d4-a716-446655440000/launch-3f2a.png',
+            description: 'Where the file is served once uploaded. Put it in the message Markdown: `![alt](url)`.'
+        },
+        expiresAt: {
+            type: 'string',
+            format: 'date-time',
+            example: '2021-01-01T00:00:00.000Z'
+        },
+        maxSizeBytes: {
+            type: 'integer',
+            exclusiveMinimum: 0
+        }
+    },
+    required: [
+        'uploadUrl',
+        'method',
+        'headers',
+        'pageUrl',
+        'url',
+        'expiresAt',
+        'maxSizeBytes'
+    ]
+} as const;
+
 export const ChatSavedMessageListItemSchema = {
     type: 'object',
     properties: {
