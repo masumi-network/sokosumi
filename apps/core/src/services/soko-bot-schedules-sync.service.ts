@@ -8,6 +8,7 @@ import { CORE_API_ERROR_KINDS } from "@sokosumi/utils";
 import { HTTPException } from "hono/http-exception";
 import { getEnv } from "@/config/env";
 import { computeNextRunWithMinimumInterval } from "@/helpers/cron";
+import { createNetworkScope } from "@/lib/db/network-scope";
 import prisma from "@/lib/db/prisma";
 import { CONCURRENCY_CONFLICT_KIND } from "@/lib/db/transaction";
 import { createCoreLogger, emitCoreError, logCoreWarning } from "@/lib/evlog";
@@ -454,7 +455,12 @@ export class SokoBotSchedulesSyncService {
     if (
       dueAuthority?.stopRule.mode === "ends_after_runs" &&
       due.completedRuns >= dueAuthority.stopRule.maxRuns &&
-      (await disableScheduleIfCountLimitMet(due.id, new Date()))
+      (await disableScheduleIfCountLimitMet(
+        // shortcut: Mainnet's scope, 54-15c passes the cron's
+        createNetworkScope("mainnet"),
+        due.id,
+        new Date(),
+      ))
     ) {
       return null;
     }
@@ -604,7 +610,12 @@ export class SokoBotSchedulesSyncService {
       return null;
     }
     if (stopRuleScheduleId) {
-      await disableScheduleIfCountLimitMet(stopRuleScheduleId, new Date());
+      await disableScheduleIfCountLimitMet(
+        // shortcut: Mainnet's scope, 54-15c passes the cron's
+        createNetworkScope("mainnet"),
+        stopRuleScheduleId,
+        new Date(),
+      );
       return null;
     }
     if (!claimed) return null;
@@ -689,7 +700,13 @@ export class SokoBotSchedulesSyncService {
       });
       if (settled.count === 0) return false;
       if (completed) {
-        await recordCompletedScheduleRun(tx, claimed.schedule.id, new Date());
+        await recordCompletedScheduleRun(
+          // shortcut: Mainnet's scope, 54-15c passes the cron's
+          createNetworkScope("mainnet"),
+          tx,
+          claimed.schedule.id,
+          new Date(),
+        );
       } else if (counts) {
         await tx.sokoBotSchedule.update({
           where: { id: claimed.schedule.id },

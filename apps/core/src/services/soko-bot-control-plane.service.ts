@@ -2430,7 +2430,12 @@ export class SokoBotControlPlane {
         // A turn the platform failed says nothing about its schedule.
         if (scheduleRunUpdate.count === 1) {
           if (completed) {
-            await recordCompletedScheduleRun(tx, scheduleRun.scheduleId, now);
+            await recordCompletedScheduleRun(
+              billingScope,
+              tx,
+              scheduleRun.scheduleId,
+              now,
+            );
           } else if (
             !staleNetwork &&
             !isPlatformTurnFailure(errorKind ?? null)

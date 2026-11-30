@@ -641,7 +641,11 @@ describe.skipIf(!enabled)(
 
       // Run 3 increments completedRuns to 3 and keeps schedule enabled.
       const run3 = await prisma.$transaction((tx) =>
-        recordCompletedScheduleRun(tx, schedule.id),
+        recordCompletedScheduleRun(
+          createNetworkScope("mainnet"),
+          tx,
+          schedule.id,
+        ),
       );
       expect(run3.stopped).toBe(false);
       const afterRun3 = await prisma.sokoBotSchedule.findUniqueOrThrow({
@@ -653,7 +657,11 @@ describe.skipIf(!enabled)(
 
       // Run 4 hits maxRuns: 4 and disables the schedule even while downgraded.
       const run4 = await prisma.$transaction((tx) =>
-        recordCompletedScheduleRun(tx, schedule.id),
+        recordCompletedScheduleRun(
+          createNetworkScope("mainnet"),
+          tx,
+          schedule.id,
+        ),
       );
       expect(run4.stopped).toBe(true);
       const afterRun4 = await prisma.sokoBotSchedule.findUniqueOrThrow({

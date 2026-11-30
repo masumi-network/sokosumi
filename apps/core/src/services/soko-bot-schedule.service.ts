@@ -20,6 +20,7 @@ import { ME_SOKO_BOT, memberSokoBot } from "@/helpers/soko-bot-resolver";
 import { sokoBotForTurnMember } from "@/helpers/soko-bot-turn-authority";
 import { sokoBotWorkspaceAccessWhere } from "@/helpers/soko-bot-workspace-access";
 import { AI_BUDGET_EXCEEDED } from "@/lib/ai-gateway-budget";
+import type { NetworkScope } from "@/lib/db/network-scope";
 import prisma from "@/lib/db/prisma";
 import { serializableTransaction } from "@/lib/db/transaction";
 import type { Network } from "@/lib/network";
@@ -1349,6 +1350,7 @@ async function disableScheduleIfStopRuleMetTx(
  * occurrence can start.
  */
 export async function disableScheduleIfCountLimitMet(
+  scope: NetworkScope,
   scheduleId: string,
   now: Date = new Date(),
   options?: {
@@ -1402,6 +1404,7 @@ export async function disableScheduleIfCountLimitMet(
  * occurrences atomically.
  */
 export async function recordCompletedScheduleRun(
+  scope: NetworkScope,
   tx: Prisma.TransactionClient,
   scheduleId: string,
   now: Date = new Date(),

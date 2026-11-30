@@ -196,7 +196,11 @@ describe.skipIf(!enabled)("Soko Bot schedule raw statements", () => {
     // No stop rule: it locks, reads, and leaves the schedule on.
     expect(
       await recorded("s1-stop-rule", () =>
-        disableScheduleIfCountLimitMet(scheduleId, NOW),
+        disableScheduleIfCountLimitMet(
+          createNetworkScope("mainnet"),
+          scheduleId,
+          NOW,
+        ),
       ),
     ).toBe(false);
   });

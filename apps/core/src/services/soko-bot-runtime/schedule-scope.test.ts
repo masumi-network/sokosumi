@@ -35,6 +35,7 @@ const OWNER_ID = "user_owner_1";
 const TEAMMATE_ID = "user_teammate_2";
 const ROOT_TURN_ID = "01960001-0001-7001-8001-0000000000t0";
 const LATER_TURN_ID = "01960001-0001-7001-8001-0000000000t1";
+const MAINNET = { network: "mainnet" } as NetworkScope;
 
 function tx(prompt: string | null) {
   return {
@@ -824,9 +825,15 @@ describe("requireScheduledRunMayEnd", () => {
         grantorWorkspace: null,
       });
       expect(
-        await recordCompletedScheduleRun(departed.settlementTx, OWN, now, {
-          checkOrganizationSeat: vi.fn().mockResolvedValue(true),
-        }),
+        await recordCompletedScheduleRun(
+          MAINNET,
+          departed.settlementTx,
+          OWN,
+          now,
+          {
+            checkOrganizationSeat: vi.fn().mockResolvedValue(true),
+          },
+        ),
       ).toEqual({ stopped: false });
       expect(departed.state).toEqual({
         enabled: true,
@@ -841,9 +848,15 @@ describe("requireScheduledRunMayEnd", () => {
         grantorWorkspace: { id: WORKSPACE_ID, organizationId: "org-1" },
       });
       expect(
-        await recordCompletedScheduleRun(unseated.settlementTx, OWN, now, {
-          checkOrganizationSeat: vi.fn().mockResolvedValue(false),
-        }),
+        await recordCompletedScheduleRun(
+          MAINNET,
+          unseated.settlementTx,
+          OWN,
+          now,
+          {
+            checkOrganizationSeat: vi.fn().mockResolvedValue(false),
+          },
+        ),
       ).toEqual({ stopped: false });
       expect(unseated.state).toEqual({
         enabled: true,
@@ -1015,6 +1028,7 @@ describe("requireScheduledRunMayEnd", () => {
       const checkSeat = vi.fn().mockResolvedValue(true);
       expect(
         await recordCompletedScheduleRun(
+          MAINNET,
           activeReplacement.settlementTx,
           OWN,
           now,
