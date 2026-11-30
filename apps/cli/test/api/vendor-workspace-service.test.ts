@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import test from "node:test";
+import { test, vi } from "vitest";
 
 import type { CoreHttpClient } from "../../src/api/http-client.js";
 import {
@@ -176,18 +176,16 @@ test("Seat checks stop before Core when already canceled", async () => {
   assert.deepEqual(paths, []);
 });
 
-test("Seat checks bound the request and combine timeout with caller cancellation", async (t) => {
+test("Seat checks bound the request and combine timeout with caller cancellation", async () => {
   for (const cancelSource of ["timeout", "caller"] as const) {
     const caller = new AbortController();
     const timeout = new AbortController();
-    const timeoutMock = t.mock.method(
-      AbortSignal,
-      "timeout",
-      (duration: number) => {
+    const timeoutMock = vi
+      .spyOn(AbortSignal, "timeout")
+      .mockImplementation((duration: number) => {
         assert.equal(duration, 15_000);
         return timeout.signal;
-      },
-    );
+      });
     let reads = 0;
     const api = client([], {});
     api.get = async <T>(_path: string, signal?: AbortSignal) => {
@@ -206,6 +204,6 @@ test("Seat checks bound the request and combine timeout with caller cancellation
       },
     );
     assert.equal(reads, 1);
-    timeoutMock.mock.restore();
+    timeoutMock.mockRestore();
   }
 });

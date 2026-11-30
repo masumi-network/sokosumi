@@ -11,8 +11,8 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, relative, sep } from "node:path";
-import { before, describe, test } from "node:test";
 import { fileURLToPath } from "node:url";
+import { beforeAll, describe, test } from "vitest";
 
 import { fixtureGitEnv } from "./fixture-git-env.mjs";
 
@@ -1282,7 +1282,7 @@ describe("effect baseline invariants", () => {
 describe("live repo effect baseline", () => {
   let liveScan;
 
-  before(() => {
+  beforeAll(() => {
     liveScan = scanAppsWithPlugins(APPS);
   });
 

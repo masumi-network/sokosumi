@@ -179,7 +179,9 @@ describe("console panels act on the shared bot in context", () => {
     await waitFor(() =>
       expect(actions.updateSokoBotScheduleAction).toHaveBeenCalledWith(withBot),
     );
-    fireEvent.click(screen.getByRole("button", { name: "deleteNamed" }));
+    const deleteButton = screen.getByRole("button", { name: "deleteNamed" });
+    await waitFor(() => expect(deleteButton).toBeEnabled());
+    fireEvent.click(deleteButton);
     fireEvent.click(
       await screen.findByRole("button", { name: "deleteConfirm" }),
     );

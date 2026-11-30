@@ -25,7 +25,7 @@
     "core:start": "pnpm --filter core start",
     "web:start": "pnpm --filter web start",
     "precommit": "pnpm check && pnpm effects:check && pnpm typecheck",
-    "effects:check": "node --test --test-name-pattern='^live repo effect baseline$' scripts/ci/__tests__/no-direct-effects.test.mjs",
+    "effects:check": "vitest run scripts/ci/__tests__/no-direct-effects.test.mjs --testNamePattern='^live repo effect baseline '",
     "lint": "biome lint .",
     "lint:write": "biome lint --write .",
     "check": "biome check .",
@@ -35,12 +35,14 @@
     "chatgpt-plan:logout": "pnpm --filter @sokosumi/core chatgpt-plan logout",
     "evals:local": "pnpm --filter @sokosumi/core evals:local",
     "bench:coworker-chat": "tsx --env-file=apps/core/.env apps/core/scripts/bench-coworker-chat.mts",
-    "test": "turbo run test",
-    "test:quick": "turbo run test:quick",
+    "test": "turbo run test test:scripts",
+    "test:quick": "turbo run test:quick test:scripts:quick",
     "web:test": "pnpm --filter web test",
     "core:test": "pnpm --filter core test",
     "masumi:test": "pnpm --filter @sokosumi/masumi test",
     "test:ci": "turbo run test:ci",
+    "test:scripts": "vitest run scripts/",
+    "test:scripts:quick": "vitest run scripts/ --since-last-run",
     "masumi:test:ci": "pnpm --filter @sokosumi/masumi test:ci",
     "format": "biome format --write .",
     "format:check": "biome format .",
@@ -56,10 +58,10 @@
     "agent-db:provision": "node scripts/agent-db/provision.mjs",
     "agent-db:teardown": "node scripts/agent-db/teardown.mjs",
     "agent-db:seed-auth": "node scripts/agent-db/seed-auth-fixtures.mjs",
-    "agent-db:test": "node --test scripts/agent-db/__tests__/agent-db.test.mjs scripts/agent-db/session.test.mjs scripts/agent-db/db.test.mjs",
-    "local-env:test": "node --test scripts/local-env/bootstrap.test.mjs scripts/local-env/portless-dev.test.mjs",
+    "agent-db:test": "vitest run scripts/agent-db/",
+    "local-env:test": "vitest run scripts/local-env/",
     "ci:timing": "node scripts/ci/ci-timing-report.ts",
-    "ci:test": "node --test scripts/ci/ci-timing.test.ts scripts/ci/__tests__/apple-parity.test.mjs scripts/ci/__tests__/apple-version.test.mjs scripts/ci/__tests__/turbo-remote-cache.test.mjs scripts/ci/__tests__/js-caches.test.mjs scripts/ci/__tests__/doc-script-references.test.mjs scripts/ci/__tests__/migration-order-step.test.mjs scripts/ci/__tests__/no-sparkles.test.mjs scripts/ci/__tests__/no-direct-effects.test.mjs scripts/ci/vercel-deploy.test.mjs scripts/ci/preview-db-reset.test.mjs scripts/ci/daily-review-db.test.mjs scripts/ci/preview-resources.test.ts",
+    "ci:test": "vitest run scripts/ci/",
     "prepare": "husky"
   },
   "devDependencies": {
@@ -67,6 +69,7 @@
     "husky": "9.1.7",
     "portless": "0.18.1",
     "tsx": "4.23.15",
-    "turbo": "2.11.13"
+    "turbo": "2.11.13",
+    "vitest": "5.1.2"
   }
 }

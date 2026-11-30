@@ -22,6 +22,7 @@ import {
   connectionFindMany,
   cusoFind,
   eventFindFirst,
+  eventFindMany,
   expireTurn,
   postCreateMany,
   postFindFirst,
@@ -530,6 +531,66 @@ describe("the plan starts when the research ends", () => {
     expect(turnFindFirst).not.toHaveBeenCalled();
     expect(isEvalCusoProject).not.toHaveBeenCalled();
     expect(startTurn).not.toHaveBeenCalled();
+    expect(kickCmoProduction).not.toHaveBeenCalled();
+  });
+
+  it("defers post-apply production with onlyIfPending until after the foreground CHAT turn settles", async () => {
+    eventFindMany.mockResolvedValueOnce([
+      {
+        data: {
+          state: "saved",
+          versionId: "ver-2",
+          apply: {
+            applied: true,
+            receipts: ["Created draft for Dec 12"],
+            refused: [],
+          },
+        },
+      },
+    ]);
+    await expect(
+      afterCmoTurn({
+        sokoBotId: "bot-1",
+        userId: "user-1",
+        clientTurnId: "chat:1",
+        turnId: "turn-chat-1",
+      }),
+    ).resolves.toBeNull();
+    expect(eventFindMany).toHaveBeenCalledWith({
+      where: { turnId: "turn-chat-1", type: "cmo.strategy_step.ended" },
+      select: { data: true },
+    });
+    expect(kickCmoProduction).toHaveBeenCalledWith("bot-1", {
+      onlyIfPending: true,
+    });
+  });
+
+  it("does not trigger post-apply production when a settled chat turn declined apply or ran no strategy step", async () => {
+    eventFindMany.mockResolvedValueOnce([
+      {
+        data: {
+          state: "saved",
+          versionId: "ver-2",
+          apply: { applied: false, reason: "waits for owner approval" },
+        },
+      },
+    ]);
+    await afterCmoTurn({
+      sokoBotId: "bot-1",
+      userId: "user-1",
+      clientTurnId: "chat:2",
+      turnId: "turn-chat-2",
+    });
+    expect(kickCmoProduction).not.toHaveBeenCalled();
+
+    eventFindMany.mockResolvedValueOnce([]);
+    await afterCmoTurn({
+      sokoBotId: "bot-1",
+      userId: "user-1",
+      clientTurnId: "chat:3",
+      turnId: "turn-chat-3",
+    });
+    expect(kickCmoProduction).not.toHaveBeenCalled();
   });
 
   it("plans an ad budget the owner set while Cuso was busy, once his turn ends", async () => {

@@ -46,6 +46,7 @@ export const postCreateMany = vi.fn();
 export const postUpdateMany = vi.fn();
 export const cancelSocialPost = vi.fn();
 export const eventFindFirst = vi.fn();
+export const eventFindMany = vi.fn();
 export const expireTurn = vi.fn();
 export const startTurn = vi.fn();
 export const archiveBot = vi.fn();
@@ -306,7 +307,7 @@ const client = {
     findFirst: async () => null,
     findMany: async () => [],
   },
-  sokoBotRuntimeEvent: { findFirst: eventFindFirst },
+  sokoBotRuntimeEvent: { findFirst: eventFindFirst, findMany: eventFindMany },
   sokoBotIntegration: { findMany: integrationFindMany },
 };
 
@@ -415,6 +416,7 @@ export function resetCmoServiceMocks(): void {
   projectFindFirst.mockResolvedValue(null);
   toolCallFindMany.mockResolvedValue([]);
   toolCallFindFirst.mockResolvedValue(null);
+  eventFindMany.mockResolvedValue([]);
   // A report message comes back as it was written.
   messageUpsert.mockImplementation(async (args) => ({
     id: args.create.id,

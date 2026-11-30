@@ -5,6 +5,7 @@ import {
   marketingStrategyPlanSchema,
 } from "@sokosumi/soko-bot";
 import { describe, expect, it, vi } from "vitest";
+import prisma from "@/lib/db/prisma";
 import { chooseTurnModel } from "@/lib/soko-bot/turn-model";
 import { toolEndedTurn } from "@/lib/soko-bot/turn-parts";
 import {
@@ -34,6 +35,8 @@ import {
   resolveOwnerApplyGate,
   type SaveOutcome,
   type StrategyAnswer,
+  syncChildSaveStrategyToolCalls,
+  synchronizedSaveStrategyResult,
   withOwnerApply,
   withStrategyFix,
 } from "./cmo-strategy-step";
@@ -2324,5 +2327,257 @@ describe("owner apply gate (G1/G2) and pinned-base saves (O2)", () => {
       'read_calendar({ versionId: "live", from: "2027-12-31", to: "2027-12-31" })',
     );
     expect(String(multiWindowAnswer.next)).toContain("nextCursor");
+  });
+
+  it("defers production until CHAT settles and synchronizes child save_strategy tool receipts on apply", async () => {
+    const syncChildSaveStrategyCalls = vi.fn().mockResolvedValue(1);
+    const botFindFirstSpy = vi
+      .spyOn(prisma.sokoBot, "findFirst")
+      .mockResolvedValue(null);
+    try {
+      const commonInput = {
+        authorized: {
+          turn: {
+            id: "turn-chat-apply",
+            sokoBotId: "bot-1",
+            versionId: "cmo-v25",
+            actingUserId: "owner-1",
+            requestedByUserId: "owner-1",
+            eveSessionId: "sess-1",
+            chainDepth: 0,
+            workspaceId: "ws-1",
+            source: "CHAT" as const,
+            parentTurnId: null,
+          },
+        },
+        toolInput: {
+          turnId: "turn-chat-apply",
+          sessionId: "sess-1",
+          toolCallId: "call-write-1",
+          capability: "write_strategy" as const,
+          input: { change: "Move Friday's post to Tuesday" },
+        },
+        strategyTurn: false,
+        ownerMessage: "Move Friday's post to Tuesday.",
+        gate: { apply: true, costUsd: 0 },
+      };
+      const baseEnd = {
+        state: "saved" as const,
+        versionId: "ver-approved",
+        toOwner: "Moved Friday's post to Tuesday.",
+        fixed: 0,
+        left: [],
+        base: {
+          versionId: "ver-base",
+          updatedAt: "2027-11-23T00:00:00.000Z",
+        },
+      };
+
+      // 1. Applied change: syncs child save_strategy rows and NEVER kicks
+      //    inline production (no sokoBot lookup for startCmoProductionForProject).
+      const applied = await withOwnerApply(baseEnd, commonInput, {
+        loadSourceExcerpts: async () => ({ excerpts: [], truncated: false }),
+        applyChange: async () => ({
+          applied: true,
+          receipts: ["Rescheduled linkedin post to 2027-11-30"],
+          refused: [],
+        }),
+        loadVersion: async () => ({
+          projectId: "proj-1",
+          plan: {
+            summary: "s",
+            goals: [],
+            pillars: [],
+            calendar: [],
+          },
+          approvedAt: new Date("2027-11-24T00:00:00.000Z"),
+        }),
+        listOutsidePlanPosts: async () => ({
+          items: [],
+          more: 0,
+        }),
+        syncChildSaveStrategyCalls,
+      });
+      expect(applied.state).toBe("saved");
+      if (applied.state === "saved") {
+        expect(applied.apply).toEqual({
+          applied: true,
+          receipts: ["Rescheduled linkedin post to 2027-11-30"],
+          refused: [],
+        });
+      }
+      expect(syncChildSaveStrategyCalls).toHaveBeenCalledWith({
+        turnId: "turn-chat-apply",
+        parentToolCallId: "call-write-1",
+        versionId: "ver-approved",
+        receipts: ["Rescheduled linkedin post to 2027-11-30"],
+        refused: [],
+      });
+      expect(botFindFirstSpy).not.toHaveBeenCalled();
+
+      // 2. Declined apply (apply.applied === false): leaves child save_strategy
+      //    rows untouched (still approved: false).
+      syncChildSaveStrategyCalls.mockClear();
+      await withOwnerApply(baseEnd, commonInput, {
+        loadSourceExcerpts: async () => ({ excerpts: [], truncated: false }),
+        applyChange: async () => ({
+          applied: false,
+          reason: "wider than requested",
+        }),
+        loadVersion: async () => ({
+          projectId: "proj-1",
+          plan: { summary: "s", goals: [], pillars: [], calendar: [] },
+          approvedAt: new Date("2027-11-24T00:00:00.000Z"),
+        }),
+        listOutsidePlanPosts: async () => ({
+          items: [],
+          more: 0,
+        }),
+        syncChildSaveStrategyCalls,
+      });
+      expect(syncChildSaveStrategyCalls).not.toHaveBeenCalled();
+
+      // 3. Gate declined (apply: false): leaves child save_strategy rows untouched.
+      await withOwnerApply(
+        baseEnd,
+        {
+          ...commonInput,
+          gate: {
+            apply: false,
+            declinedReason: "owner asked for options only",
+            costUsd: 0,
+          },
+        },
+        { syncChildSaveStrategyCalls },
+      );
+      expect(syncChildSaveStrategyCalls).not.toHaveBeenCalled();
+    } finally {
+      botFindFirstSpy.mockRestore();
+    }
+  });
+
+  it("syncChildSaveStrategyToolCalls updates matching child rows and strips stale truncated previews", async () => {
+    const findMany = vi.fn().mockResolvedValue([
+      {
+        id: "tc-save-0",
+        targetId: "ver-approved",
+        result: {
+          saved: "strategy",
+          versionId: "ver-approved",
+          approved: false,
+          upcomingPosts:
+            "unchanged: they follow this version once the owner approves it",
+          entries: 8,
+          drafted: 8,
+          undrafted: 0,
+        },
+      },
+      {
+        id: "tc-save-other",
+        targetId: "ver-abandoned",
+        result: {
+          saved: "strategy",
+          versionId: "ver-abandoned",
+          approved: false,
+          upcomingPosts:
+            "unchanged: they follow this version once the owner approves it",
+        },
+      },
+      {
+        id: "tc-save-truncated",
+        targetId: null,
+        result: {
+          truncated: true,
+          versionId: "ver-approved",
+          approved: false,
+          preview:
+            '{"approved":false,"upcomingPosts":"unchanged: they follow this version once the owner approves it"}',
+        },
+      },
+    ]);
+    const update = vi.fn().mockResolvedValue(undefined);
+    const updated = await syncChildSaveStrategyToolCalls(
+      {
+        turnId: "turn-1",
+        parentToolCallId: "call-write-1",
+        versionId: "ver-approved",
+        receipts: ["Rescheduled linkedin post to 2027-11-30"],
+        refused: [],
+      },
+      { findMany, update },
+    );
+    expect(updated).toBe(2);
+    expect(findMany).toHaveBeenCalledWith({
+      where: {
+        turnId: "turn-1",
+        capability: "save_strategy",
+        status: "COMPLETED",
+        toolCallId: { startsWith: "call-write-1:save:" },
+      },
+      select: { id: true, targetId: true, result: true },
+    });
+    expect(update).toHaveBeenCalledTimes(2);
+    expect(update).toHaveBeenNthCalledWith(1, {
+      where: { id: "tc-save-0" },
+      data: {
+        result: expect.objectContaining({
+          saved: "strategy",
+          versionId: "ver-approved",
+          approved: true,
+          upcomingPosts:
+            "applied: upcoming posts updated to match this approved version",
+          postsChanged: ["Rescheduled linkedin post to 2027-11-30"],
+          entries: 8,
+        }),
+      },
+    });
+    const truncatedWrite = update.mock.calls[1]?.[0]?.data?.result;
+    expect(JSON.stringify(truncatedWrite)).not.toContain('"approved":false');
+    expect(JSON.stringify(truncatedWrite)).not.toContain(
+      "once the owner approves it",
+    );
+    expect(truncatedWrite).toMatchObject({
+      versionId: "ver-approved",
+      approved: true,
+      postsChanged: ["Rescheduled linkedin post to 2027-11-30"],
+    });
+
+    // Pure helper covers no-change and refused-only cases accurately.
+    expect(
+      synchronizedSaveStrategyResult(
+        {
+          saved: "strategy",
+          versionId: "ver-2",
+          approved: false,
+          upcomingPosts:
+            "unchanged: they follow this version once the owner approves it",
+        },
+        { versionId: "ver-2", receipts: [], refused: [] },
+      ),
+    ).toMatchObject({
+      approved: true,
+      upcomingPosts: "checked: no upcoming plan post needed changes",
+    });
+    expect(
+      synchronizedSaveStrategyResult(
+        {
+          saved: "strategy",
+          versionId: "ver-3",
+          approved: false,
+          upcomingPosts:
+            "unchanged: they follow this version once the owner approves it",
+        },
+        {
+          versionId: "ver-3",
+          receipts: [],
+          refused: ["Post already published"],
+        },
+      ),
+    ).toMatchObject({
+      approved: true,
+      upcomingPosts:
+        "applied: strategy approved, but planned post edits were refused (see postsNotChanged)",
+      postsNotChanged: ["Post already published"],
+    });
   });
 });
