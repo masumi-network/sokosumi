@@ -6,9 +6,18 @@ import { LONG_FORM_WRITING_SKILLS } from "./long-form.js";
 import { OUTREACH_WRITING_SKILLS } from "./outreach.js";
 import { PAGE_WRITING_SKILLS } from "./pages.js";
 import { SOCIAL_WRITING_SKILLS } from "./social.js";
-import type { WritingSkill, WritingSkillGroup } from "./types.js";
+import type {
+  WritingSkill,
+  WritingSkillGroup,
+  WritingSkillOptInFlag,
+  WritingSkillOptInOptions,
+} from "./types.js";
 
-export { GTM_CHANNEL_FIT_WRITING_SKILL };
+export {
+  GTM_CHANNEL_FIT_WRITING_SKILL,
+  type WritingSkillOptInFlag,
+  type WritingSkillOptInOptions,
+};
 
 export const WRITING_SKILL_GROUPS: readonly {
   key: WritingSkillGroup;
@@ -32,6 +41,36 @@ export const WRITING_SKILLS: readonly WritingSkill[] = [
   ...GROWTH_WRITING_SKILLS,
   GTM_CHANNEL_FIT_WRITING_SKILL,
 ];
+
+/** Whether a writing skill is available under the given version opt-in flags. */
+export function isWritingSkillEnabled(
+  skill: Pick<WritingSkill, "optInFlag">,
+  options: WritingSkillOptInOptions = {},
+): boolean {
+  return !skill.optInFlag || options[skill.optInFlag] === true;
+}
+
+/** Writing skills available to a version with the given opt-in flags. */
+export function availableWritingSkills(
+  options: WritingSkillOptInOptions = {},
+): WritingSkill[] {
+  return WRITING_SKILLS.filter((skill) =>
+    isWritingSkillEnabled(skill, options),
+  );
+}
+
+/** Non-empty tuple of writing skill IDs available under the given opt-in flags. */
+export function availableWritingSkillIds(
+  options: WritingSkillOptInOptions = {},
+): [string, ...string[]] {
+  const [first, ...rest] = availableWritingSkills(options).map(
+    (skill) => skill.id,
+  );
+  if (!first) {
+    throw new Error("WRITING_SKILLS must contain at least one default skill");
+  }
+  return [first, ...rest];
+}
 
 /** Every skill a set of channels needs: the foundations they use, then each channel's own. */
 export function writingSkillsForChannels(

@@ -1,4 +1,7 @@
-import { SOKO_BOT_TOOL_INPUT_SCHEMAS } from "@sokosumi/soko-bot";
+import {
+  cmoUsesGtmChannelWeighting,
+  SOKO_BOT_TOOL_INPUT_SCHEMAS,
+} from "@sokosumi/soko-bot";
 import { readSocialProfile } from "@/lib/social-profile";
 import {
   RuntimeEventLog,
@@ -22,7 +25,7 @@ import {
 } from "../soko-bot-runtime.service";
 import { readMemory } from "./memory";
 import { type RuntimeOperations } from "./operations";
-import { readWritingSkill } from "./read-skill";
+import { parseReadWritingSkillInput, readWritingSkill } from "./read-skill";
 
 export async function dispatchSocialTools(
   runtime: RuntimeOperations,
@@ -96,16 +99,15 @@ export async function dispatchSocialTools(
       return runtime.handleCmoComment(authorized, input);
 
     case "read_writing_skill": {
-      const { skill: id } =
-        SOKO_BOT_TOOL_INPUT_SCHEMAS.read_writing_skill.parse(input.input);
       const version = await resolveSokoBotVersion(authorized.turn.versionId);
+      const gtmChannelWeighting = cmoUsesGtmChannelWeighting(version);
+      const { skill: id } = parseReadWritingSkillInput(input.input, {
+        gtmChannelWeighting,
+      });
       const skill = readWritingSkill(
         id,
         version.profile === "cmo" ? version.skills : undefined,
-        {
-          gtmChannelWeighting:
-            version.profile === "cmo" && version.gtmChannelWeighting === true,
-        },
+        { gtmChannelWeighting },
       );
       if (!skill)
         throw new SokoBotRuntimeValidationError("No such writing skill.");

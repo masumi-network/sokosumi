@@ -41,10 +41,13 @@ export {
   type CmoPriceTier,
   type CmoSalesMotion,
   cmoGtmChannelTierFor,
+  cmoGtmChannelTierGuidance,
   cmoGtmChannelTiers,
   cmoGtmStrategyGuidance,
   cmoGtmWriterGuidance,
+  cmoUsesGtmChannelWeighting,
   isCmoChannelTier,
+  normalizeCmoChannelKey,
   resolveCmoChannelTier,
 } from "./cmo-gtm.js";
 export { CMO_CHAT_GUIDANCE } from "./cmo-texts.js";
@@ -332,6 +335,7 @@ export {
   type SokoBotDecisionTarget,
   type SokoBotPlanLoopUpdatePlanInput,
   type SokoBotPlanStepStatus,
+  type SokoBotToolSchemaOptions,
   sokoBotAgentIdInputSchema,
   sokoBotAskCoworkerInputSchema,
   sokoBotCreateScheduleInputSchema,
@@ -524,12 +528,17 @@ export {
 export { sokoBotReadsXDms, X_DMS_SKILL_ID } from "./versions/x-dms-skills.js";
 export { sokoBotContextPacketSchema } from "./wire-contracts.js";
 export {
+  availableWritingSkillIds,
+  availableWritingSkills,
   GTM_CHANNEL_FIT_WRITING_SKILL,
+  isWritingSkillEnabled,
   judgedWritingRules,
   networkAudiences,
   renderWritingSkill,
   WRITING_SKILL_GROUPS,
   WRITING_SKILLS,
+  type WritingSkillOptInFlag,
+  type WritingSkillOptInOptions,
   writingSkillsBrief,
   writingSkillsForChannels,
 } from "./writing-skills/index.js";

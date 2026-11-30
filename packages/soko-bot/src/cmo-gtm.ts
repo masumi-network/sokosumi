@@ -129,9 +129,18 @@ const TIER_GUIDANCE: Readonly<Record<CmoChannelTier, string>> = {
     "Syndicated channel: keep copy crisp and platform-native when repurposing core stories or cross-posted videos, without inventing disconnected side campaigns.",
 };
 
-function normalizeChannelKey(channel: string): string {
+/** Canonical lowercase channel key, normalizing legacy `twitter` to `x`. */
+export function normalizeCmoChannelKey(channel: string): string {
   const key = channel.trim().toLowerCase();
   return key === "twitter" ? "x" : key;
+}
+
+/** Whether a version enables opt-in GTM-model channel weighting (CMO only). */
+export function cmoUsesGtmChannelWeighting(version: {
+  profile?: string;
+  gtmChannelWeighting?: true;
+}): boolean {
+  return version.profile === "cmo" && version.gtmChannelWeighting === true;
 }
 
 export function isCmoChannelTier(value: unknown): value is CmoChannelTier {
@@ -151,7 +160,7 @@ export function cmoGtmChannelTierFor(
   model: CmoGtmModel,
   channel: string,
 ): CmoChannelTier | null {
-  const key = normalizeChannelKey(channel);
+  const key = normalizeCmoChannelKey(channel);
   const map = CMO_GTM_CHANNEL_TIERS[model];
   if (map.primary.some((item) => item === key)) return "primary";
   if (map.supporting.some((item) => item === key)) return "supporting";
@@ -231,7 +240,7 @@ export function cmoGtmStrategyGuidance(input: {
     );
     if (input.connectedChannels !== undefined) {
       const connected = new Set(
-        input.connectedChannels.map(normalizeChannelKey),
+        input.connectedChannels.map(normalizeCmoChannelKey),
       );
       const unconnectedSyndicated = map.syndicated.filter(
         (channel) =>
@@ -257,16 +266,30 @@ export function cmoGtmStrategyGuidance(input: {
 }
 
 /**
+ * Concise single-line channel-tier directive for per-chunk copywriting prompts
+ * (used when the cached system prompt already carries the business-model rule).
+ */
+export function cmoGtmChannelTierGuidance(input: {
+  gtmModel?: CmoGtmModel | null;
+  channel: string;
+  role?: string | null;
+}): string {
+  const tier = resolveCmoChannelTier(input);
+  if (!tier) return "";
+  return `Channel ${normalizeCmoChannelKey(input.channel)} (${tier}): ${TIER_GUIDANCE[tier]}`;
+}
+
+/**
  * Builds deterministic GTM buyer-fit and channel-tier guidance for month
- * copywriting chunks (gated on `version.gtmChannelWeighting`).
+ * copywriting (gated on `version.gtmChannelWeighting`).
  */
 export function cmoGtmWriterGuidance(input: {
   gtmModel?: CmoGtmModel | null;
   channel: string;
   role?: string | null;
 }): string {
-  const tier = resolveCmoChannelTier(input);
-  if (!input.gtmModel && !tier) return "";
+  const tierLine = cmoGtmChannelTierGuidance(input);
+  if (!input.gtmModel && !tierLine) return "";
   const lines: string[] = [];
   if (input.gtmModel) {
     const map = CMO_GTM_CHANNEL_TIERS[input.gtmModel];
@@ -274,8 +297,8 @@ export function cmoGtmWriterGuidance(input: {
       `Business model (${input.gtmModel}, ${map.label}): ${map.writerGuidance}`,
     );
   }
-  if (tier) {
-    lines.push(`Channel ${input.channel} (${tier}): ${TIER_GUIDANCE[tier]}`);
+  if (tierLine) {
+    lines.push(tierLine);
   }
   return lines.join("\n");
 }

@@ -1,8 +1,15 @@
-import { CMO_GTM_CHANNEL_WEIGHTING_GUIDANCE } from "../cmo-gtm.js";
+import {
+  CMO_GTM_CHANNEL_WEIGHTING_GUIDANCE,
+  cmoUsesGtmChannelWeighting,
+} from "../cmo-gtm.js";
 import { CMO_CHAT_GUIDANCE } from "../cmo-texts.js";
 import { SOKO_BOT_CAPABILITIES, type SokoBotCapability } from "../policy.js";
-import { WRITING_SKILLS } from "../writing-skills/index.js";
+import {
+  availableWritingSkills,
+  WRITING_SKILLS,
+} from "../writing-skills/index.js";
 import { applyAutoResultCardsSkill } from "./auto-result-cards.js";
+import { cmoReadsPlaybooks } from "./cmo-playbooks-skill.js";
 import {
   CMO_PRODUCTION_TOOLS,
   cmoCompactProduction,
@@ -86,13 +93,9 @@ function skillContentForVersion(id: string, version: SokoBotVersion): string {
 
 /** Skills the version's own texts name that read_skill would refuse. */
 function unreadableSkillNames(version: SokoBotVersion): string[] {
-  const readableWritingSkills = WRITING_SKILLS.filter(
-    (skill) =>
-      !skill.optInFlag ||
-      (skill.optInFlag === "gtmChannelWeighting" &&
-        version.profile === "cmo" &&
-        version.gtmChannelWeighting === true),
-  );
+  const readableWritingSkills = availableWritingSkills({
+    gtmChannelWeighting: cmoUsesGtmChannelWeighting(version),
+  });
   const readable = new Set([
     ...version.skills,
     ...(version.profile === "cmo"
@@ -215,6 +218,9 @@ export function versionIntegrityProblems(
   if (version.gtmChannelWeighting) {
     if (version.profile !== "cmo") {
       problems.push('gtmChannelWeighting requires profile: "cmo"');
+    }
+    if (!cmoReadsPlaybooks(version.skills)) {
+      problems.push('gtmChannelWeighting requires "cmo-playbooks" skill');
     }
     for (const tool of namedTools(CMO_GTM_CHANNEL_WEIGHTING_GUIDANCE)) {
       if (!everyTurnSet.has(tool)) {

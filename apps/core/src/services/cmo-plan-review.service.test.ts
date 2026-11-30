@@ -1,4 +1,8 @@
-import type { BrandBrain, MarketingStrategyPlan } from "@sokosumi/soko-bot";
+import {
+  type BrandBrain,
+  brandBrainSchema,
+  type MarketingStrategyPlan,
+} from "@sokosumi/soko-bot";
 import { describe, expect, it, vi } from "vitest";
 
 // A plain function, not a spy: a spy reports the rejection the code handles.
@@ -3962,7 +3966,84 @@ describe("cmo-v22's example posts", () => {
         weekly: true,
       }).filter((problem) => problem.includes("at the top volume")),
     ).toEqual([
-      'tiktok has the cadence "2 a week"; at the top volume a main tiktok takes 7 TikToks a day. Set it and plan its pieces, unless the owner asked for less.',
+      'tiktok has the cadence "2 a week"; at the top volume a syndicated tiktok takes 7 TikToks a day. Set it and plan its pieces, unless the owner asked for less.',
     ]);
+
+    const missingRoleProblems = cmoPlanProblems(
+      plan({
+        ...fullVolumeTiered,
+        channels: fullVolumeTiered.channels.map((channel) =>
+          channel.channel === "linkedin"
+            ? { channel: channel.channel, cadence: channel.cadence }
+            : channel,
+        ),
+      }),
+      { everyNetwork: true, channelFit: true, weekly: true },
+    );
+    expect(missingRoleProblems.join("\n")).toContain(
+      "primary, supporting, or syndicated",
+    );
+  });
+
+  it("exempts unconnected syndicated channels from cmoNewNetworkProblems only when gtmChannelWeighting is enabled", () => {
+    const bareBrain = brandBrainSchema.parse({
+      summary: "Developer API for real-time webhooks.",
+      voice: { tone: "Technical", do: [], dont: [], examples: [] },
+      audience: ["Backend engineers"],
+      products: ["HookStream"],
+      competitors: [],
+      channels: [],
+    });
+    const strategy = plan({
+      channels: [
+        {
+          channel: "x",
+          cadence: "6 a day",
+          role: "primary",
+          why: "Engineers follow product changelogs on X.",
+        },
+        {
+          channel: "linkedin",
+          cadence: "1 a day",
+          role: "supporting",
+          why: "Engineering leaders review architecture stories.",
+        },
+        {
+          channel: "tiktok",
+          cadence: "7 TikToks a day",
+          role: "syndicated",
+          why: "Repurpose short product clips automatically.",
+        },
+      ],
+    });
+
+    // 1. gtmChannelWeighting: true + unconnected syndicated channel without "New:" -> 0 problems.
+    expect(
+      cmoNewNetworkProblems(strategy, bareBrain, ["x", "linkedin"], null, {
+        gtmChannelWeighting: true,
+      }),
+    ).toEqual([]);
+
+    // 2. gtmChannelWeighting: true + unconnected primary/supporting without "New:" -> still flagged.
+    const primarySupportingProblems = cmoNewNetworkProblems(
+      strategy,
+      bareBrain,
+      [],
+      null,
+      { gtmChannelWeighting: true },
+    );
+    expect(primarySupportingProblems).toHaveLength(1);
+    expect(primarySupportingProblems[0]).toContain("x, linkedin");
+    expect(primarySupportingProblems[0]).not.toContain("tiktok");
+
+    // 3. gtmChannelWeighting omitted or false -> unconnected syndicated still flagged (zero drift).
+    expect(
+      cmoNewNetworkProblems(strategy, bareBrain, ["x", "linkedin"], null),
+    ).toHaveLength(1);
+    expect(
+      cmoNewNetworkProblems(strategy, bareBrain, ["x", "linkedin"], null, {
+        gtmChannelWeighting: false,
+      })[0],
+    ).toContain("tiktok");
   });
 });

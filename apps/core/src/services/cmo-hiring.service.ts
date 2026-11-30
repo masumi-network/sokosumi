@@ -4,6 +4,7 @@ import {
   CMO_GTM_BRAND_BRAIN_GUIDANCE,
   CMO_RESEARCH_GROUPS,
   CMO_SOKO_BOT_VERSION_ID,
+  cmoUsesGtmChannelWeighting,
   getSokoBotVersion,
 } from "@sokosumi/soko-bot";
 import {
@@ -158,7 +159,7 @@ export function cmoBrandBrainTurnMessage(input: {
   const gtmChannelWeighting =
     input.gtmChannelWeighting ??
     (input.versionId !== null &&
-      getSokoBotVersion(input.versionId).gtmChannelWeighting === true);
+      cmoUsesGtmChannelWeighting(getSokoBotVersion(input.versionId)));
   if (input.resuming) {
     return finishBrandBrainMessage(input, inParts, gtmChannelWeighting);
   }

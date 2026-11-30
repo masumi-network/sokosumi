@@ -19,6 +19,12 @@ export interface WritingRule {
   voice?: boolean;
 }
 
+export type WritingSkillOptInFlag = "gtmChannelWeighting";
+
+export type WritingSkillOptInOptions = Partial<
+  Record<WritingSkillOptInFlag, boolean>
+>;
+
 /**
  * How to write for one network or kind of piece. Cuso reads a skill before he
  * writes that kind of piece; each made piece is checked against its
@@ -40,10 +46,11 @@ export interface WritingSkill {
   channels: readonly CmoChannelKey[];
   /**
    * Optional version flag required before this writing skill appears in
-   * default playbook listings (`cmoWritingSkills`, `SOKO_BOT_PLAYBOOKS`).
-   * Omitted: shown on every version that carries playbooks.
+   * default playbook listings (`cmoWritingSkills`, `SOKO_BOT_PLAYBOOKS`) and
+   * `read_writing_skill` tool schemas. Omitted: shown on every version that
+   * carries playbooks.
    */
-  optInFlag?: "gtmChannelWeighting";
+  optInFlag?: WritingSkillOptInFlag;
   /** The skill in Markdown: what works, the shape of each format, examples. */
   content: string;
   /** Rules a reader can check on the finished text alone. */

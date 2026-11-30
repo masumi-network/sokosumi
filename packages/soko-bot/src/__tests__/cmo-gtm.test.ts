@@ -2,28 +2,36 @@ import { CMO_CHANNELS, cmoJargonIn } from "@sokosumi/utils";
 import { describe, expect, it } from "vitest";
 import {
   applyVersionCapabilities,
+  availableWritingSkillIds,
+  availableWritingSkills,
   brandBrainSchema,
   CMO_CHANNEL_TIERS,
   CMO_GTM_BRAND_BRAIN_GUIDANCE,
   CMO_GTM_CHANNEL_TIERS,
   CMO_GTM_CHANNEL_WEIGHTING_GUIDANCE,
   CMO_GTM_MODELS,
+  CMO_PLAYBOOKS_SKILL,
   cmoGtmChannelTierFor,
+  cmoGtmChannelTierGuidance,
   cmoGtmChannelTiers,
   cmoGtmStrategyGuidance,
   cmoGtmWriterGuidance,
+  cmoUsesGtmChannelWeighting,
   cmoWritingSkills,
   composeSystemPrompt,
   GTM_CHANNEL_FIT_WRITING_SKILL,
   getSokoBotVersion,
   marketingStrategyPlanSchema,
+  normalizeCmoChannelKey,
   renderWritingSkill,
   resolveCmoChannelTier,
   SKILL_INDEX,
   SOKO_BOT_CAPABILITIES,
   SOKO_BOT_PRODUCT_VERSIONS,
+  SOKO_BOT_TOOL_INPUT_SCHEMAS,
   SOKO_BOT_VERSIONS,
   type SokoBotVersion,
+  sokoBotToolInputSchema,
   versionIntegrityProblems,
   WRITING_SKILLS,
 } from "../index.js";
@@ -286,5 +294,81 @@ describe("GTM-model channel weighting (opt-in)", () => {
     expect(CMO_GTM_CHANNEL_TIERS.local_service.writerGuidance).toContain(
       "booking",
     );
+
+    const chunkLine = cmoGtmChannelTierGuidance({
+      gtmModel: "devtool",
+      channel: "twitter",
+      role: "primary",
+    });
+    expect(chunkLine).toContain("Channel x (primary): Primary channel:");
+    expect(chunkLine).not.toContain("Business model");
+    expect(normalizeCmoChannelKey(" Twitter ")).toBe("x");
+  });
+
+  it("excludes opt-in gtm-channel-fit from default read_writing_skill schema and frozen versions, and enforces cmo-playbooks", () => {
+    expect(
+      SOKO_BOT_TOOL_INPUT_SCHEMAS.read_writing_skill.safeParse({
+        skill: "gtm-channel-fit",
+      }).success,
+    ).toBe(false);
+    expect(
+      sokoBotToolInputSchema("read_writing_skill").safeParse({
+        skill: "gtm-channel-fit",
+      }).success,
+    ).toBe(false);
+    expect(
+      sokoBotToolInputSchema("read_writing_skill", {
+        gtmChannelWeighting: true,
+      }).safeParse({ skill: "gtm-channel-fit" }).success,
+    ).toBe(true);
+    expect(
+      sokoBotToolInputSchema("read_writing_skill", {
+        gtmChannelWeighting: true,
+      }).safeParse({ skill: "linkedin" }).success,
+    ).toBe(true);
+
+    for (const id of ["cmo-v26", "cmo-v29"] as const) {
+      const version = getSokoBotVersion(id);
+      expect(cmoUsesGtmChannelWeighting(version)).toBe(false);
+      expect(
+        availableWritingSkills({
+          gtmChannelWeighting: cmoUsesGtmChannelWeighting(version),
+        }).map((skill) => skill.id),
+      ).not.toContain("gtm-channel-fit");
+      expect(
+        availableWritingSkillIds({
+          gtmChannelWeighting: cmoUsesGtmChannelWeighting(version),
+        }),
+      ).not.toContain("gtm-channel-fit");
+      expect(
+        sokoBotToolInputSchema("read_writing_skill", {
+          gtmChannelWeighting: cmoUsesGtmChannelWeighting(version),
+        }).safeParse({ skill: "gtm-channel-fit" }).success,
+      ).toBe(false);
+    }
+
+    const v40 = getSokoBotVersion("v40");
+    expect(cmoUsesGtmChannelWeighting(v40)).toBe(false);
+    expect(
+      cmoUsesGtmChannelWeighting({ ...v40, gtmChannelWeighting: true }),
+    ).toBe(false);
+
+    const cmoV29 = getSokoBotVersion("cmo-v29");
+    expect(
+      cmoUsesGtmChannelWeighting({ ...cmoV29, gtmChannelWeighting: true }),
+    ).toBe(true);
+
+    // CMO version without cmo-playbooks cannot enable gtmChannelWeighting.
+    const withoutPlaybooks: SokoBotVersion = {
+      ...cmoV29,
+      skills: cmoV29.skills.filter((id) => id !== CMO_PLAYBOOKS_SKILL),
+      gtmChannelWeighting: true,
+    };
+    expect(
+      versionIntegrityProblems(
+        withoutPlaybooks,
+        applyVersionCapabilities(withoutPlaybooks, SOKO_BOT_CAPABILITIES),
+      ),
+    ).toContain('gtmChannelWeighting requires "cmo-playbooks" skill');
   });
 });

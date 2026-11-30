@@ -5,6 +5,7 @@ import {
   cmoHighlightsTools,
   cmoReadsOnDemand,
   cmoRoutineSkipReason,
+  cmoUsesGtmChannelWeighting,
   cmoWritesStrategyStep,
   cmoWritingSkills,
   getSokoBotVersion,
@@ -233,7 +234,7 @@ export function fullCmoMarketingContext(
     writingSkills: (() => {
       const version = getSokoBotVersion(sources.versionId);
       return cmoWritingSkills(version.skills, {
-        gtmChannelWeighting: version.gtmChannelWeighting === true,
+        gtmChannelWeighting: cmoUsesGtmChannelWeighting(version),
       }).map((skill) => ({
         id: skill.id,
         name: skill.name,

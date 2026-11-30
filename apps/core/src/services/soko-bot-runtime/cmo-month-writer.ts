@@ -8,12 +8,14 @@ import {
   CMO_SHORTS_WRITING_GUIDE,
   CMO_VARIED_PIECE_WRITING_GUIDE,
   type CmoCalendarEntry,
+  cmoGtmChannelTierGuidance,
   cmoGtmChannelTiers,
-  cmoGtmWriterGuidance,
   cmoRevisedWritingSkills,
   cmoShortsWritingGuide,
+  cmoUsesGtmChannelWeighting,
   getSokoBotVersion,
   type MarketingStrategyPlan,
+  normalizeCmoChannelKey,
   PICTURE_KINDS,
   type PictureKind,
   REFERENCE_PURPOSES,
@@ -930,10 +932,10 @@ export async function writeCmoMonthPieces(
     : null;
   const botVersion = getSokoBotVersion(authorized.turn.versionId);
   const versionSkills = botVersion.skills;
-  const gtmChannelWeighting = botVersion.gtmChannelWeighting === true;
+  const gtmChannelWeighting = cmoUsesGtmChannelWeighting(botVersion);
   const channelRoleOf = new Map(
     (strategy.channels ?? []).map((channel) => [
-      channel.channel.toLowerCase(),
+      normalizeCmoChannelKey(channel.channel),
       channel.role,
     ]),
   );
@@ -973,10 +975,10 @@ export async function writeCmoMonthPieces(
       : undefined;
   const gtmGuidanceOf = (channel: string) =>
     gtmChannelWeighting
-      ? cmoGtmWriterGuidance({
+      ? cmoGtmChannelTierGuidance({
           gtmModel: brain?.gtmModel ?? null,
           channel,
-          role: channelRoleOf.get(channel.toLowerCase()),
+          role: channelRoleOf.get(normalizeCmoChannelKey(channel)),
         }) || undefined
       : undefined;
   const byId = new Map(batch.map((piece) => [piece.id, piece]));

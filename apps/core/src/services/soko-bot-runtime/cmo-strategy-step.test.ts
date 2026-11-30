@@ -2946,6 +2946,47 @@ describe("owner apply gate (G1/G2) and pinned-base saves (O2)", () => {
     );
     expect(optedInPrompt).toContain("never nag");
 
+    // Missing status fails closed (not treated as active); null/malformed fields parse independently.
+    const omittedStatusPrompt = cmoStrategyStepPrompt(
+      "Write the strategy.",
+      {
+        brandBrain: {
+          summary: "Developer API.",
+          gtmModel: "devtool",
+          salesMotion: null,
+          priceTier: "unknown_tier",
+        },
+        connectedChannels: [
+          { provider: "x", status: "ACTIVE" },
+          { provider: "tiktok" },
+        ],
+      },
+      { gtmChannelWeighting: true },
+    );
+    expect(omittedStatusPrompt).toContain("model=devtool");
+    expect(omittedStatusPrompt).toContain(
+      "Unconnected syndicated channels (instagram, facebook, tiktok)",
+    );
+
+    const nullConnectionsPrompt = cmoStrategyStepPrompt(
+      "Write the strategy.",
+      {
+        brandBrain: {
+          summary: "Developer API.",
+          gtmModel: "devtool",
+          salesMotion: "self_serve",
+        },
+        connectedChannels: null,
+      },
+      { gtmChannelWeighting: true },
+    );
+    expect(nullConnectionsPrompt).toContain(
+      "model=devtool (Developer tool), salesMotion=self_serve",
+    );
+    expect(nullConnectionsPrompt).not.toContain(
+      "Brand Brain has no gtmModel yet",
+    );
+
     const defaultChange = buildCmoStrategyChangeBrief(
       "HookStream",
       "Add launch announcement",

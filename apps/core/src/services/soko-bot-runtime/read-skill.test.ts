@@ -193,7 +193,7 @@ describe("read_skill", () => {
       readSkillAgain(authorized("cmo-v29"), "read_writing_skill", {
         skill: "gtm-channel-fit",
       }),
-    ).rejects.toThrow(/No such writing skill/);
+    ).rejects.toThrow(/Invalid option/);
 
     const v40 = getSokoBotVersion("v40");
     resolveSokoBotVersion.mockResolvedValue(v40);

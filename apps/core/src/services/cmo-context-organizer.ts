@@ -2,6 +2,7 @@ import {
   CMO_PRODUCTION_TURN_PREFIX,
   CMO_RESEARCH_GROUPS,
   type CmoBrandSectionKey,
+  cmoUsesGtmChannelWeighting,
   cmoWritingSkills,
   getSokoBotVersion,
   type MarketingStrategyPlan,
@@ -456,10 +457,23 @@ function compactBrandEssentials(
           .slice(0, max)
       : undefined;
 
+  const gtmFields = {
+    ...(typeof essentials.gtmModel === "string" && essentials.gtmModel
+      ? { gtmModel: essentials.gtmModel }
+      : {}),
+    ...(typeof essentials.salesMotion === "string" && essentials.salesMotion
+      ? { salesMotion: essentials.salesMotion }
+      : {}),
+    ...(typeof essentials.priceTier === "string" && essentials.priceTier
+      ? { priceTier: essentials.priceTier }
+      : {}),
+  };
+
   const medium = {
     ...(clipText(essentials.summary, 400)
       ? { summary: clipText(essentials.summary, 400) }
       : {}),
+    ...gtmFields,
     ...(compactVoice(essentials.voice, 4, 2)
       ? { voice: compactVoice(essentials.voice, 4, 2) }
       : {}),
@@ -480,6 +494,7 @@ function compactBrandEssentials(
     ...(clipText(essentials.summary, 200)
       ? { summary: clipText(essentials.summary, 200) }
       : {}),
+    ...gtmFields,
     ...(compactVoice(essentials.voice, 3, 0)
       ? { voice: compactVoice(essentials.voice, 3, 0) }
       : {}),
@@ -497,6 +512,7 @@ function compactBrandEssentials(
     ...(clipText(essentials.summary, 120)
       ? { summary: clipText(essentials.summary, 120) }
       : {}),
+    ...gtmFields,
     ...(compactVoice(essentials.voice, 0, 0)
       ? { voice: compactVoice(essentials.voice, 0, 0) }
       : {}),
@@ -708,7 +724,7 @@ export function cmoContextCore(input: {
   const strategy = sources.strategy;
   const version = getSokoBotVersion(sources.versionId);
   const writingSkills = cmoWritingSkills(version.skills, {
-    gtmChannelWeighting: version.gtmChannelWeighting === true,
+    gtmChannelWeighting: cmoUsesGtmChannelWeighting(version),
   });
   const calendar = strategy?.calendar ?? [];
   return {

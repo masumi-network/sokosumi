@@ -1,7 +1,8 @@
 import {
-  cmoGtmWriterGuidance,
+  cmoGtmChannelTierGuidance,
   getSokoBotVersion,
   marketingStrategyPlanSchema,
+  normalizeCmoChannelKey,
 } from "@sokosumi/soko-bot";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
@@ -2770,37 +2771,57 @@ describe("GTM channel-weighting injection in cmoWriterSystem and cmoChunkPrompt"
 
     const chunk = [piece("p1", { channel: "x" })];
     const offChunk = cmoChunkPrompt(chunk, new Set(), new Map(), [], []);
-    expect(offChunk).not.toContain("Business model (devtool");
+    expect(offChunk).not.toContain("Channel x (primary):");
 
+    const channelRoleOf = new Map(
+      gtmStrategy.channels.map((channel) => [
+        normalizeCmoChannelKey(channel.channel),
+        channel.role,
+      ]),
+    );
     const onChunk = cmoChunkPrompt(chunk, new Set(), new Map(), [], [], {
-      gtmGuidance: cmoGtmWriterGuidance({
+      gtmGuidance: cmoGtmChannelTierGuidance({
         gtmModel: "devtool",
         channel: "x",
-        role: "primary",
+        role: channelRoleOf.get(normalizeCmoChannelKey("x")),
       }),
     });
-    expect(onChunk).toContain("Business model (devtool, Developer tool):");
-    expect(onChunk).toContain("technical proof");
     expect(onChunk).toContain("Channel x (primary): Primary channel:");
+    expect(onChunk).not.toContain("Business model");
 
-    const localChunk = cmoChunkPrompt(
-      [piece("p2", { channel: "instagram" })],
+    // Legacy "twitter" normalizes to "x" and picks up the planned x role without repeating business-model text.
+    const twitterChunk = cmoChunkPrompt(
+      [piece("p2", { channel: "twitter" })],
       new Set(),
       new Map(),
       [],
       [],
       {
-        gtmGuidance: cmoGtmWriterGuidance({
+        gtmGuidance: cmoGtmChannelTierGuidance({
+          gtmModel: "devtool",
+          channel: "twitter",
+          role: channelRoleOf.get(normalizeCmoChannelKey("twitter")),
+        }),
+      },
+    );
+    expect(twitterChunk).toContain("Channel x (primary): Primary channel:");
+    expect(twitterChunk).not.toContain("Business model");
+
+    const localChunk = cmoChunkPrompt(
+      [piece("p3", { channel: "instagram" })],
+      new Set(),
+      new Map(),
+      [],
+      [],
+      {
+        gtmGuidance: cmoGtmChannelTierGuidance({
           gtmModel: "local_service",
           channel: "instagram",
           role: "main",
         }),
       },
     );
-    expect(localChunk).toContain(
-      "Business model (local_service, Local service):",
-    );
-    expect(localChunk).toContain("booking");
     expect(localChunk).toContain("Channel instagram (primary):");
+    expect(localChunk).not.toContain("Business model");
   });
 });

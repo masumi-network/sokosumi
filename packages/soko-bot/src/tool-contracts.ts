@@ -78,7 +78,10 @@ import {
   sokoBotUpdateAssignedTaskInputSchema,
   sokoBotUpdateTaskInputSchema,
 } from "./task-tool-contracts.js";
-import { WRITING_SKILLS } from "./writing-skills/index.js";
+import {
+  availableWritingSkillIds,
+  type WritingSkillOptInOptions,
+} from "./writing-skills/index.js";
 
 const emptyInputSchema = z.object({}).strict();
 const scalarInputValueSchema = z.union([
@@ -1543,14 +1546,34 @@ export type SokoBotPlanLoopUpdatePlanInput = z.infer<
 export const SOKO_BOT_PLAN_LOOP_UPDATE_PLAN_DESCRIPTION =
   "Write down or update your step-by-step plan for the owner's request, for work with several steps. The plan is kept for the whole request: background runs and follow-ups you get later on it start with it. Send the whole plan each time, with the revision of the plan you start from (from the last plan you were shown or the last update_plan result); omit it only for the first plan. If the plan has changed since, the update is refused with the newest plan: start again from that. Your first plan is what you agreed to do: later updates may change a step's status, reword it (keep its id), or add steps, but not drop one. A step that cannot be done now is blocked, with blockedOn (owner, coworker, agent or external) and a reason; a step no longer needed is skipped, with a reason. Keep exactly one step in_progress, and mark a step done only once a tool result shows it worked.";
 
+export interface SokoBotToolSchemaOptions extends WritingSkillOptInOptions {
+  planLoop?: boolean;
+}
+
+const defaultReadWritingSkillInputSchema = z.object({
+  skill: z.enum(availableWritingSkillIds()),
+});
+
+function readWritingSkillInputSchema(
+  options: WritingSkillOptInOptions = {},
+): z.ZodType {
+  return options.gtmChannelWeighting === true
+    ? z.object({ skill: z.enum(availableWritingSkillIds(options)) })
+    : defaultReadWritingSkillInputSchema;
+}
+
 /** A tool's input schema as the turn's version offers it. */
 export function sokoBotToolInputSchema(
   capability: SokoBotCapability,
-  options: { planLoop?: boolean },
+  options: SokoBotToolSchemaOptions = {},
 ): z.ZodType {
-  return capability === "update_plan" && options.planLoop
-    ? sokoBotPlanLoopUpdatePlanInputSchema
-    : SOKO_BOT_TOOL_INPUT_SCHEMAS[capability];
+  if (capability === "update_plan" && options.planLoop) {
+    return sokoBotPlanLoopUpdatePlanInputSchema;
+  }
+  if (capability === "read_writing_skill") {
+    return readWritingSkillInputSchema(options);
+  }
+  return SOKO_BOT_TOOL_INPUT_SCHEMAS[capability];
 }
 
 const sokoBotRunSubagentInputSchema = z
@@ -1827,11 +1850,7 @@ export const SOKO_BOT_TOOL_INPUT_SCHEMAS = {
   save_brand_brain: cmoSaveBrandBrainInputSchema,
   search_exa: sokoBotSearchExaInputSchema,
   read_social_profile: z.object({ url: z.string().url().max(500) }),
-  read_writing_skill: z.object({
-    skill: z.enum(
-      WRITING_SKILLS.map((skill) => skill.id) as [string, ...string[]],
-    ),
-  }),
+  read_writing_skill: defaultReadWritingSkillInputSchema,
   read_skill: z.object({
     skill: z.string().trim().min(1).max(80),
   }),
