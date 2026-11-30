@@ -487,15 +487,22 @@ describe("native SEO connection consent", () => {
       () => new Promise((resolve) => (end = resolve)),
     );
     show();
-    await userEvent.click(
-      await screen.findByRole("button", { name: "Search Console connected" }),
-    );
+    const chip = await screen.findByRole("button", {
+      name: "Search Console connected",
+    });
+    // The note region exists before the switch, so its first note is a change.
+    const region = screen.getByRole("status");
+    expect(region).toBeEmptyDOMElement();
+    await userEvent.click(chip);
     await userEvent.click(
       await screen.findByRole("menuitem", { name: "Switch account" }),
     );
     const restart = await screen.findByRole("button", {
       name: "Start a new Search Console connection",
     });
+    await waitFor(() =>
+      expect(region).toHaveTextContent(/If you closed that window/),
+    );
     // Focus left with the chip: it lands on the restart, not on the page.
     await waitFor(() => expect(restart).toHaveFocus());
     expect(restart).not.toHaveAttribute("aria-disabled");

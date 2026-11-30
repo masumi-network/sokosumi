@@ -157,6 +157,13 @@ function SeoConnectionControl({
     return (
       <div className={STACK_CLASS}>
         <SeoConnectedAccount name={name} model={model} />
+        {/* The note region of the restart, empty here: a switch fills it, and a screen
+            reader announces a change, not a region that appears. */}
+        <p
+          key="note"
+          role="status"
+          className="text-muted-foreground text-sm empty:sr-only"
+        />
         {ownError ? (
           <p role="alert" className="text-destructive text-sm">
             {ownError}
@@ -222,7 +229,11 @@ function SeoConnectionControl({
             : (connectLabel ?? t("connections.connect", { provider: name }))}
       </Button>
       {/* Mounted while empty: a screen reader announces a change, not a region that appears. */}
-      <p role="status" className="text-muted-foreground text-sm empty:sr-only">
+      <p
+        key="note"
+        role="status"
+        className="text-muted-foreground text-sm empty:sr-only"
+      >
         {note ? t(note, { provider: name }) : null}
       </p>
       {ownError ? (
