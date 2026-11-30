@@ -17,9 +17,6 @@ export { noHttpErrorCodes } from "@antithesishq/bombadil/browser/defaults/proper
 // They are not bugs a user meets.
 const DEV_NOISE = [
   "Cannot render a sync or defer <script> outside the main document",
-  "In HTML, %s cannot be a child of <%s>",
-  "<%s> cannot contain a nested %s",
-  "A tree hydrated but some attributes of the server rendered HTML didn't match",
   "Lazily compiled dynamic import of",
   "Ably auth request failed",
 ];

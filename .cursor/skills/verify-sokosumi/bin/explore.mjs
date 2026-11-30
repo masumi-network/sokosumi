@@ -12,6 +12,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { authStatePath, journeyUrl } from "./auth-state.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const REPO = path.resolve(HERE, "../../../..");
@@ -46,11 +47,7 @@ const signIn = spawnSync(
   { stdio: "inherit" },
 );
 if (signIn.status !== 0) process.exit(signIn.status ?? 1);
-const AUTH_STATE = path.join(
-  ARTIFACTS,
-  "state",
-  `auth-${new URL(WEB).port || "443"}-${EMAIL.replace(/[^a-z0-9]/gi, "_")}.json`,
-);
+const AUTH_STATE = authStatePath(ARTIFACTS, WEB, EMAIL);
 if (!existsSync(AUTH_STATE)) {
   console.error(`no saved session at ${AUTH_STATE}`);
   process.exit(1);
@@ -63,7 +60,7 @@ mkdirSync(OUT, { recursive: true });
 const bombadilArgs = [
   "browser",
   "test",
-  `${WEB}${START}`,
+  journeyUrl(WEB, START),
   path.join(HERE, "../bombadil/sokosumi.spec.ts"),
   "--width",
   "1440",

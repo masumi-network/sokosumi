@@ -21,6 +21,7 @@ import {
 import { createRequire } from "node:module";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { authStatePath, journeyUrl } from "./auth-state.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const REPO = path.resolve(HERE, "../../../..");
@@ -46,7 +47,7 @@ const STAMP = new Date().toISOString().replace(/[:.]/g, "-");
 async function open(page, route) {
   for (let attempt = 0; ; attempt++) {
     try {
-      return await page.goto(`${WEB}${route}`, {
+      return await page.goto(journeyUrl(WEB, route), {
         waitUntil: "domcontentloaded",
         timeout: 120_000,
       });
@@ -90,7 +91,10 @@ const JOURNEYS = {
       await options.click();
       const automatic = page.getByRole("button", { name: /^Automatic$/ });
       await automatic.waitFor({ timeout: 10_000 });
-      note(`Automatic pressed=${await automatic.getAttribute("aria-pressed")}`);
+      const pressed = await automatic.getAttribute("aria-pressed");
+      note(`Automatic pressed=${pressed}`);
+      if (pressed !== "true")
+        throw new Error("Expected Automatic to be selected");
       await page.waitForTimeout(600); // let the popover finish fading in
       await shot("composer-options-open");
       await page.keyboard.press("Escape");
@@ -201,15 +205,18 @@ const browser = await chromium.launch({
 });
 const [vw, vh] = (flag("--viewport") || "1440x900").split("x").map(Number);
 // Reuse the last session (gitignored state dir) so repeated runs do not trip the sign-in rate limit.
-const AUTH_STATE = path.join(
-  REPO,
-  ".cursor/verify-sokosumi-artifacts/state",
-  `auth-${new URL(WEB).port || "443"}-${EMAIL.replace(/[^a-z0-9]/gi, "_")}.json`,
+const AUTH_STATE = authStatePath(
+  path.join(REPO, ".cursor/verify-sokosumi-artifacts"),
+  WEB,
+  EMAIL,
 );
 const context = await browser.newContext({
   viewport: { width: vw, height: vh },
   recordVideo: { dir: VIDEO_TMP, size: { width: vw, height: vh } },
-  storageState: existsSync(AUTH_STATE) ? AUTH_STATE : undefined,
+  storageState:
+    !args.includes("--no-sign-in") && existsSync(AUTH_STATE)
+      ? AUTH_STATE
+      : undefined,
 });
 const page = await context.newPage();
 page.on(
@@ -285,7 +292,7 @@ async function signIn() {
       .get(`${WEB}/api/auth/get-session?disableCookieCache=true`)
       .catch(() => null);
     const session = res?.ok() ? await res.json().catch(() => null) : null;
-    if (session?.user) {
+    if (session?.user?.email?.toLowerCase() === EMAIL.toLowerCase()) {
       await open(page, `/agents`);
       if (!new URL(page.url()).pathname.startsWith("/signin"))
         return note("reused saved session");
@@ -314,7 +321,12 @@ async function signIn() {
   await open(page, `/agents`);
   if (new URL(page.url()).pathname.startsWith("/signin"))
     throw new Error("session did not persist (bounced to /signin)");
-  await context.storageState({ path: AUTH_STATE });
+  mkdirSync(path.dirname(AUTH_STATE), { recursive: true, mode: 0o700 });
+  const pendingState = `${AUTH_STATE}.${process.pid}.tmp`;
+  writeFileSync(pendingState, JSON.stringify(await context.storageState()), {
+    mode: 0o600,
+  });
+  renameSync(pendingState, AUTH_STATE);
   note(`signed in (fixture=${!process.env.VERIFY_SOKOSUMI_EMAIL})`);
 }
 
