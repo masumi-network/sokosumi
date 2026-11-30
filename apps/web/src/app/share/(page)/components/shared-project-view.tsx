@@ -1,10 +1,12 @@
 import type { PublicSharedProject } from "@sokosumi/core-client";
 import { getFormatter, getTranslations } from "next-intl/server";
 
+import { APP_MAIN_MOBILE_PT_CLASS } from "@/app/components/app-shell-safe-area";
 import { TaskStatusBadge } from "@/app/tasks/components/task-status-badge";
 import { DUE_DAY_FORMAT, dueDayDate } from "@/app/tasks/utils/task-due";
 import { buildTaskStatusLabels } from "@/app/tasks/utils/task-status-labels";
 import { HOLDER_CLASS } from "@/components/ui/holder-surface";
+import { cn } from "@/lib/utils";
 
 /**
  * A client's read-only view of a Project: its name and, per public Task, the
@@ -24,7 +26,7 @@ export async function SharedProjectView({
   const statusLabels = buildTaskStatusLabels((key) => tStatus(key));
 
   return (
-    <div className="w-full space-y-4 md:pt-4">
+    <div className={cn("w-full space-y-4 md:pt-4", APP_MAIN_MOBILE_PT_CLASS)}>
       <div className="space-y-1">
         <p className="text-muted-foreground text-xs font-medium">
           {t("eyebrow")}
