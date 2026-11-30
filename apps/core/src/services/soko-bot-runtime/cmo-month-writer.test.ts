@@ -1,4 +1,8 @@
-import { getSokoBotVersion } from "@sokosumi/soko-bot";
+import {
+  cmoGtmWriterGuidance,
+  getSokoBotVersion,
+  marketingStrategyPlanSchema,
+} from "@sokosumi/soko-bot";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import { type CmoPiece } from "@/services/cmo-production.service";
@@ -101,6 +105,7 @@ vi.mock("@/services/social-posts.service", () => ({
 }));
 
 import {
+  cmoChunkPrompt,
   cmoChunkProof,
   cmoHandedBackIds,
   cmoMonthWriterBudgetMs,
@@ -2698,5 +2703,104 @@ describe("cmoWrittenChunkSchema", () => {
     expect([...(piece.required ?? [])].sort()).toEqual(
       Object.keys(piece.properties).sort(),
     );
+  });
+});
+
+describe("GTM channel-weighting injection in cmoWriterSystem and cmoChunkPrompt", () => {
+  it("keeps prompts byte-identical when gtmChannelWeighting is off and injects archetype + channel role when on", () => {
+    const gtmStrategy = marketingStrategyPlanSchema.parse({
+      month: "2026-12",
+      summary: "Developer webhook API growth plan",
+      goals: ["More API sign-ups"],
+      contentLanguage: "English",
+      pillars: [{ name: "Launch", share: 100 }],
+      mix: [
+        {
+          approach: "educational",
+          share: 100,
+          why: "Show engineers real webhook architecture patterns",
+        },
+      ],
+      channels: [
+        { channel: "x", cadence: "6 a day", role: "primary" },
+        { channel: "linkedin", cadence: "1 a day", role: "supporting" },
+        { channel: "tiktok", cadence: "3 a day", role: "syndicated" },
+      ],
+      calendar: [],
+    });
+    const devtoolBrain = {
+      summary: "Webhook infrastructure API for engineering teams.",
+      voice: { tone: "Technical and direct", do: [], dont: [], examples: [] },
+      audience: ["Backend engineers"],
+      products: ["HookStream"],
+      offers: [],
+      competitors: [],
+      alternatives: [],
+      channels: [],
+      profile: {},
+      questions: [],
+      gtmModel: "devtool" as const,
+    };
+
+    const offSystem = cmoWriterSystem({
+      businessName: "HookStream",
+      strategy: gtmStrategy,
+      brain: devtoolBrain,
+      proof: [],
+      brandPictures: [],
+      styles: false,
+    });
+    expect(offSystem).not.toContain("Channel weighting and buyer focus:");
+
+    const onSystem = cmoWriterSystem({
+      businessName: "HookStream",
+      strategy: gtmStrategy,
+      brain: devtoolBrain,
+      proof: [],
+      brandPictures: [],
+      styles: false,
+      gtmChannelWeighting: true,
+    });
+    expect(onSystem).toContain("Channel weighting and buyer focus:");
+    expect(onSystem).toContain("Business model: devtool (Developer tool).");
+    expect(onSystem).toContain("technical proof");
+    expect(onSystem).toContain(
+      "Channel tiers: x: primary; linkedin: supporting; tiktok: syndicated.",
+    );
+
+    const chunk = [piece("p1", { channel: "x" })];
+    const offChunk = cmoChunkPrompt(chunk, new Set(), new Map(), [], []);
+    expect(offChunk).not.toContain("Business model (devtool");
+
+    const onChunk = cmoChunkPrompt(chunk, new Set(), new Map(), [], [], {
+      gtmGuidance: cmoGtmWriterGuidance({
+        gtmModel: "devtool",
+        channel: "x",
+        role: "primary",
+      }),
+    });
+    expect(onChunk).toContain("Business model (devtool, Developer tool):");
+    expect(onChunk).toContain("technical proof");
+    expect(onChunk).toContain("Channel x (primary): Primary channel:");
+
+    const localChunk = cmoChunkPrompt(
+      [piece("p2", { channel: "instagram" })],
+      new Set(),
+      new Map(),
+      [],
+      [],
+      {
+        gtmGuidance: cmoGtmWriterGuidance({
+          gtmModel: "local_service",
+          channel: "instagram",
+          role: "main",
+        }),
+      },
+    );
+    expect(localChunk).toContain(
+      "Business model (local_service, Local service):",
+    );
+    expect(localChunk).toContain("booking");
+    expect(localChunk).toContain("Channel instagram (primary):");
   });
 });

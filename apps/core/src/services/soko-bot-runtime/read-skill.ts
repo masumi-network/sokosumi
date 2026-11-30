@@ -17,6 +17,7 @@ import {
 export function readWritingSkill(
   id: string,
   versionSkills?: readonly string[],
+  options: { gtmChannelWeighting?: boolean } = {},
 ) {
   const revised = versionSkills
     ? cmoRevisedWritingSkills(versionSkills, WRITING_SKILLS)
@@ -25,6 +26,12 @@ export function readWritingSkill(
     revised.find((candidate) => candidate.id === id) ??
     WRITING_SKILLS.find((candidate) => candidate.id === id);
   if (!skill) return null;
+  if (
+    skill.optInFlag === "gtmChannelWeighting" &&
+    options.gtmChannelWeighting !== true
+  ) {
+    return null;
+  }
   return {
     skill: skill.id,
     name: skill.name,
@@ -55,6 +62,10 @@ export async function readSkillAgain(
   const skill = readWritingSkill(
     id,
     version.profile === "cmo" ? version.skills : undefined,
+    {
+      gtmChannelWeighting:
+        version.profile === "cmo" && version.gtmChannelWeighting === true,
+    },
   );
   if (!skill) throw new SokoBotRuntimeValidationError("No such writing skill.");
   return skill;
@@ -83,11 +94,18 @@ export async function readSkill(
   }
   // Cuso reads every writing skill (with its version's revisions); a Soko Bot
   // with the playbooks (v39) reads only those, never the per-network post skills.
+  const gtmOptIn =
+    version.profile === "cmo" && version.gtmChannelWeighting === true;
+  const visibleWritingSkills = WRITING_SKILLS.filter(
+    (skill) =>
+      !skill.optInFlag ||
+      (skill.optInFlag === "gtmChannelWeighting" && gtmOptIn),
+  );
   const writing =
     version.profile === "cmo"
-      ? readWritingSkill(id, version.skills)
+      ? readWritingSkill(id, version.skills, { gtmChannelWeighting: gtmOptIn })
       : sokoBotReadsPlaybooks(version.skills) &&
-          WRITING_SKILLS.some(
+          visibleWritingSkills.some(
             (skill) => skill.id === id && skill.group === "playbooks",
           )
         ? readWritingSkill(id)
@@ -95,11 +113,11 @@ export async function readSkill(
   if (writing) return writing;
   const writingIds =
     version.profile === "cmo"
-      ? WRITING_SKILLS.map((skill) => skill.id)
+      ? visibleWritingSkills.map((skill) => skill.id)
       : sokoBotReadsPlaybooks(version.skills)
-        ? WRITING_SKILLS.filter((skill) => skill.group === "playbooks").map(
-            (skill) => skill.id,
-          )
+        ? visibleWritingSkills
+            .filter((skill) => skill.group === "playbooks")
+            .map((skill) => skill.id)
         : [];
   const closest = closestSkillIds(id, [...version.skills, ...writingIds]);
   throw new SokoBotRuntimeValidationError(

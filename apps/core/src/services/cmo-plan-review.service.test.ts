@@ -3907,4 +3907,62 @@ describe("cmo-v22's example posts", () => {
     expect(cmoPromiseGaps(old, rules).length).toBeGreaterThan(0);
     expect(cmoPlanRuleProblems(old)[0]).toContain('Rule "16 pieces"');
   });
+
+  it("accepts primary/supporting/syndicated channel roles without side-buyer errors while enforcing full monthly volumes", () => {
+    const fullVolumeTiered = plan({
+      pace: { level: "all_in", why: "Full monthly volume", perWeek: 130 },
+      channels: [
+        { channel: "x", cadence: "6 a day", role: "primary" },
+        { channel: "linkedin", cadence: "1 a day", role: "supporting" },
+        {
+          channel: "instagram",
+          cadence: "2 picture posts or carousels and 7 Reels a day",
+          role: "syndicated",
+        },
+        {
+          channel: "facebook",
+          cadence: "2 picture posts or carousels and 2 Reels a day",
+          role: "syndicated",
+        },
+        {
+          channel: "youtube",
+          cadence: "7 YouTube Shorts a day",
+          role: "primary",
+        },
+        { channel: "tiktok", cadence: "7 TikToks a day", role: "syndicated" },
+      ],
+      leftOut: [],
+      calendar: good,
+    });
+
+    const problems = cmoPlanProblems(fullVolumeTiered, {
+      everyNetwork: true,
+      channelFit: true,
+      weekly: true,
+    });
+    expect(
+      problems.filter((problem) =>
+        /side channel|has no role|at the top volume|pace is /.test(problem),
+      ),
+    ).toEqual([]);
+
+    // Dropping a syndicated channel below full monthly volume still flags.
+    const loweredSyndicated = plan({
+      ...fullVolumeTiered,
+      channels: fullVolumeTiered.channels.map((channel) =>
+        channel.channel === "tiktok"
+          ? { ...channel, cadence: "2 a week" }
+          : channel,
+      ),
+    });
+    expect(
+      cmoPlanProblems(loweredSyndicated, {
+        everyNetwork: true,
+        channelFit: true,
+        weekly: true,
+      }).filter((problem) => problem.includes("at the top volume")),
+    ).toEqual([
+      'tiktok has the cadence "2 a week"; at the top volume a main tiktok takes 7 TikToks a day. Set it and plan its pieces, unless the owner asked for less.',
+    ]);
+  });
 });

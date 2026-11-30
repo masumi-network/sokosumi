@@ -1,11 +1,14 @@
 import { AD_WRITING_SKILLS } from "./ads.js";
 import { FOUNDATION_WRITING_SKILLS } from "./foundations.js";
 import { GROWTH_WRITING_SKILLS } from "./growth.js";
+import { GTM_CHANNEL_FIT_WRITING_SKILL } from "./gtm-channel-fit.js";
 import { LONG_FORM_WRITING_SKILLS } from "./long-form.js";
 import { OUTREACH_WRITING_SKILLS } from "./outreach.js";
 import { PAGE_WRITING_SKILLS } from "./pages.js";
 import { SOCIAL_WRITING_SKILLS } from "./social.js";
 import type { WritingSkill, WritingSkillGroup } from "./types.js";
+
+export { GTM_CHANNEL_FIT_WRITING_SKILL };
 
 export const WRITING_SKILL_GROUPS: readonly {
   key: WritingSkillGroup;
@@ -27,6 +30,7 @@ export const WRITING_SKILLS: readonly WritingSkill[] = [
   ...PAGE_WRITING_SKILLS,
   ...OUTREACH_WRITING_SKILLS,
   ...GROWTH_WRITING_SKILLS,
+  GTM_CHANNEL_FIT_WRITING_SKILL,
 ];
 
 /** Every skill a set of channels needs: the foundations they use, then each channel's own. */

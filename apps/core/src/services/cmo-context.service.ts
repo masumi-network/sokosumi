@@ -230,13 +230,16 @@ export function fullCmoMarketingContext(
       ? { ownerPresenter: true }
       : {}),
     /** How to write each kind of piece: read one in full with read_writing_skill. */
-    writingSkills: cmoWritingSkills(
-      getSokoBotVersion(sources.versionId).skills,
-    ).map((skill) => ({
-      id: skill.id,
-      name: skill.name,
-      use: skill.description,
-    })),
+    writingSkills: (() => {
+      const version = getSokoBotVersion(sources.versionId);
+      return cmoWritingSkills(version.skills, {
+        gtmChannelWeighting: version.gtmChannelWeighting === true,
+      }).map((skill) => ({
+        id: skill.id,
+        name: skill.name,
+        use: skill.description,
+      }));
+    })(),
     strategy: strategy
       ? {
           ...strategy,

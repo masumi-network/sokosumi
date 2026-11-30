@@ -706,9 +706,10 @@ export function cmoContextCore(input: {
 }): Record<string, unknown> {
   const { sources, kind, items, now } = input;
   const strategy = sources.strategy;
-  const writingSkills = cmoWritingSkills(
-    getSokoBotVersion(sources.versionId).skills,
-  );
+  const version = getSokoBotVersion(sources.versionId);
+  const writingSkills = cmoWritingSkills(version.skills, {
+    gtmChannelWeighting: version.gtmChannelWeighting === true,
+  });
   const calendar = strategy?.calendar ?? [];
   return {
     business: {

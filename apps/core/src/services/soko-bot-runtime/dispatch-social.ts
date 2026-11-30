@@ -102,6 +102,10 @@ export async function dispatchSocialTools(
       const skill = readWritingSkill(
         id,
         version.profile === "cmo" ? version.skills : undefined,
+        {
+          gtmChannelWeighting:
+            version.profile === "cmo" && version.gtmChannelWeighting === true,
+        },
       );
       if (!skill)
         throw new SokoBotRuntimeValidationError("No such writing skill.");

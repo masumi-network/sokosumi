@@ -159,6 +159,15 @@ export async function saveBrandBrain(
     const merged = base
       ? {
           ...base,
+          ...(base.gtmModel === undefined && before?.gtmModel
+            ? { gtmModel: before.gtmModel }
+            : {}),
+          ...(base.salesMotion === undefined && before?.salesMotion
+            ? { salesMotion: before.salesMotion }
+            : {}),
+          ...(base.priceTier === undefined && before?.priceTier
+            ? { priceTier: before.priceTier }
+            : {}),
           ...(reveal ? { reveal } : {}),
           ...(marketingToday ? { marketingToday } : {}),
           questions,

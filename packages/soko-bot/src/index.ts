@@ -27,6 +27,26 @@ export {
   parseCmoStrategySave,
   SOKO_BOT_CMO_RHYTHMS,
 } from "./cmo.js";
+export {
+  CMO_CHANNEL_TIERS,
+  CMO_GTM_BRAND_BRAIN_GUIDANCE,
+  CMO_GTM_CHANNEL_TIERS,
+  CMO_GTM_CHANNEL_WEIGHTING_GUIDANCE,
+  CMO_GTM_MODELS,
+  CMO_PRICE_TIERS,
+  CMO_SALES_MOTIONS,
+  type CmoChannelTier,
+  type CmoGtmChannelTierMap,
+  type CmoGtmModel,
+  type CmoPriceTier,
+  type CmoSalesMotion,
+  cmoGtmChannelTierFor,
+  cmoGtmChannelTiers,
+  cmoGtmStrategyGuidance,
+  cmoGtmWriterGuidance,
+  isCmoChannelTier,
+  resolveCmoChannelTier,
+} from "./cmo-gtm.js";
 export { CMO_CHAT_GUIDANCE } from "./cmo-texts.js";
 export {
   type CompetitorFeedItem,
@@ -504,6 +524,7 @@ export {
 export { sokoBotReadsXDms, X_DMS_SKILL_ID } from "./versions/x-dms-skills.js";
 export { sokoBotContextPacketSchema } from "./wire-contracts.js";
 export {
+  GTM_CHANNEL_FIT_WRITING_SKILL,
   judgedWritingRules,
   networkAudiences,
   renderWritingSkill,

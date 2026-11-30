@@ -38,6 +38,12 @@ export interface WritingSkill {
   audience?: string;
   /** The channels it covers; a foundation covers every piece, a playbook none. */
   channels: readonly CmoChannelKey[];
+  /**
+   * Optional version flag required before this writing skill appears in
+   * default playbook listings (`cmoWritingSkills`, `SOKO_BOT_PLAYBOOKS`).
+   * Omitted: shown on every version that carries playbooks.
+   */
+  optInFlag?: "gtmChannelWeighting";
   /** The skill in Markdown: what works, the shape of each format, examples. */
   content: string;
   /** Rules a reader can check on the finished text alone. */

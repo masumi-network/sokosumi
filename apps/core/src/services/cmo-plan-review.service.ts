@@ -1880,7 +1880,7 @@ function roleProblems(
       return [
         `${channel.channel} has no role; set role main (where the main buyer and most of the audience are) or side (another buyer), from who is on each network.`,
       ];
-    if (channel.role === "main") return [];
+    if (channel.role !== "side") return [];
     const problems: string[] = [];
     if (!channel.buyer?.trim())
       problems.push(

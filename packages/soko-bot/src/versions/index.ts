@@ -1,3 +1,4 @@
+import { CMO_GTM_CHANNEL_WEIGHTING_GUIDANCE } from "../cmo-gtm.js";
 import {
   CMO_CHAT_GUIDANCE,
   CUSO_IDENTITY,
@@ -433,6 +434,9 @@ export function composeSystemPrompt(
     ...(version.parallelReads ? [PARALLEL_READS_GUIDANCE] : []),
     ...(version.profile === "cmo" && version.cmoChatGuidance
       ? [CMO_CHAT_GUIDANCE]
+      : []),
+    ...(version.profile === "cmo" && version.gtmChannelWeighting
+      ? [CMO_GTM_CHANNEL_WEIGHTING_GUIDANCE]
       : []),
     ...(version.declineOptions ? [DECLINE_OPTIONS_RULE] : []),
     ...(version.buildOnResult ? [BUILD_ON_RESULT_RULE] : []),

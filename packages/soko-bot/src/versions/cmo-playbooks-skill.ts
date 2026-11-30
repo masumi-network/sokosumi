@@ -18,10 +18,17 @@ export function cmoReadsPlaybooks(skills: readonly string[]): boolean {
 /** The writing skills a Cuso version's index shows. */
 export function cmoWritingSkills(
   skills: readonly string[],
+  options: { gtmChannelWeighting?: boolean } = {},
 ): readonly WritingSkill[] {
+  const visible = WRITING_SKILLS.filter(
+    (skill) =>
+      !skill.optInFlag ||
+      (skill.optInFlag === "gtmChannelWeighting" &&
+        options.gtmChannelWeighting === true),
+  );
   return cmoReadsPlaybooks(skills)
-    ? WRITING_SKILLS
-    : WRITING_SKILLS.filter((skill) => skill.group !== "playbooks");
+    ? visible
+    : visible.filter((skill) => skill.group !== "playbooks");
 }
 
 export const CMO_PLAYBOOKS: SokoBotSkill = {

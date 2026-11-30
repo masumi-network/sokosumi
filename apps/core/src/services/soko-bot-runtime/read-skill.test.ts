@@ -177,6 +177,48 @@ describe("read_skill", () => {
       'then call `preview_result` with `{kind:"social_post",id,projectId}`',
     );
   });
+
+  it("gates gtm-channel-fit strictly behind profile=cmo and gtmChannelWeighting=true", async () => {
+    const cmoV29 = getSokoBotVersion("cmo-v29");
+    resolveSokoBotVersion.mockResolvedValue(cmoV29);
+    await expect(
+      readSkill(authorized("cmo-v29"), { skill: "gtm-channel-fit" }),
+    ).rejects.toThrow(/No skill "gtm-channel-fit"/);
+    await expect(
+      readSkill(authorized("cmo-v29"), { skill: "gtm-channel-fit" }),
+    ).rejects.not.toThrow(
+      /Writing skills, read the same way:.*gtm-channel-fit/,
+    );
+    await expect(
+      readSkillAgain(authorized("cmo-v29"), "read_writing_skill", {
+        skill: "gtm-channel-fit",
+      }),
+    ).rejects.toThrow(/No such writing skill/);
+
+    const v40 = getSokoBotVersion("v40");
+    resolveSokoBotVersion.mockResolvedValue(v40);
+    await expect(
+      readSkill(authorized("v40"), { skill: "gtm-channel-fit" }),
+    ).rejects.toThrow(/No skill "gtm-channel-fit"/);
+
+    resolveSokoBotVersion.mockResolvedValue({
+      ...cmoV29,
+      gtmChannelWeighting: true,
+    });
+    const read = await readSkill(authorized("cmo-v29"), {
+      skill: "gtm-channel-fit",
+    });
+    expect(read.skill).toBe("gtm-channel-fit");
+    expect(read.content).toContain("full monthly volume");
+
+    const replayed = await readSkillAgain(
+      authorized("cmo-v29"),
+      "read_writing_skill",
+      { skill: "gtm-channel-fit" },
+    );
+    expect(replayed.skill).toBe("gtm-channel-fit");
+    expect(replayed.content).toBe(read.content);
+  });
 });
 
 describe("skillOccasions", () => {
