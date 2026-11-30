@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import test from "node:test";
+import { test, vi } from "vitest";
 import { AuthManager } from "../../src/auth/auth-manager.js";
 import { type CliDependencies, runCli } from "../../src/cli/index.js";
 
@@ -17,12 +17,10 @@ function fixture() {
 }
 
 // Core organization middleware authorizes X-Organization-Slug for user credentials.
-test("Task creation and detail reads carry the selected organization on Preprod", async (t) => {
+test("Task creation and detail reads carry the selected organization on Preprod", async () => {
   const f = fixture();
   const calls: { path: string; method: string; slug: string | null }[] = [];
-  t.mock.method(
-    globalThis,
-    "fetch",
+  vi.spyOn(globalThis, "fetch").mockImplementation(
     async (input: string | URL | Request, init?: RequestInit) => {
       const url = new URL(String(input));
       assert.equal(url.origin, "https://api.preprod.sokosumi.com");
@@ -67,12 +65,10 @@ test("Task creation and detail reads carry the selected organization on Preprod"
   assert.equal(JSON.parse(f.output[0]!).task.organizationId, "org-1");
 });
 
-test("Task Workspace selection preserves the selected target and applies to every Task command", async (t) => {
+test("Task Workspace selection preserves the selected target and applies to every Task command", async () => {
   const f = fixture();
   const calls: string[] = [];
-  t.mock.method(
-    globalThis,
-    "fetch",
+  vi.spyOn(globalThis, "fetch").mockImplementation(
     async (input: string | URL | Request, init?: RequestInit) => {
       const url = new URL(String(input));
       assert.equal(url.origin, "https://fixture.invalid");
@@ -139,12 +135,10 @@ test("Task Workspace selection preserves the selected target and applies to ever
   assert.ok(calls.includes("/v1/tasks/task-1/jobs"));
 });
 
-test("Task commands without a Workspace flag keep the credential context", async (t) => {
+test("Task commands without a Workspace flag keep the credential context", async () => {
   const f = fixture();
   let requests = 0;
-  t.mock.method(
-    globalThis,
-    "fetch",
+  vi.spyOn(globalThis, "fetch").mockImplementation(
     async (_input: unknown, init?: RequestInit) => {
       requests++;
       assert.equal(new Headers(init?.headers).get("X-Organization-Slug"), null);
@@ -155,9 +149,9 @@ test("Task commands without a Workspace flag keep the credential context", async
   assert.equal(requests, 1);
 });
 
-test("invalid Workspace slugs and non-Task use fail before authentication", async (t) => {
+test("invalid Workspace slugs and non-Task use fail before authentication", async () => {
   let reads = 0;
-  t.mock.method(globalThis, "fetch", async () => {
+  vi.spyOn(globalThis, "fetch").mockImplementation(async () => {
     throw new Error("Unexpected fetch");
   });
   for (const args of [
@@ -204,9 +198,9 @@ test("invalid Workspace slugs and non-Task use fail before authentication", asyn
 });
 
 // SPEC V67, V42: a selected Workspace must not silently become personal context.
-test("Task commands reject ID selectors before auth or HTTP, including mixed selectors", async (t) => {
+test("Task commands reject ID selectors before auth or HTTP, including mixed selectors", async () => {
   let requests = 0;
-  t.mock.method(globalThis, "fetch", async () => {
+  vi.spyOn(globalThis, "fetch").mockImplementation(async () => {
     requests++;
     throw new Error("Unexpected fetch");
   });
@@ -288,12 +282,10 @@ test("Task commands reject ID selectors before auth or HTTP, including mixed sel
   }
 });
 
-test("Core Workspace denial is returned once without falling back to personal context", async (t) => {
+test("Core Workspace denial is returned once without falling back to personal context", async () => {
   const f = fixture();
   let requests = 0;
-  t.mock.method(
-    globalThis,
-    "fetch",
+  vi.spyOn(globalThis, "fetch").mockImplementation(
     async (_input: unknown, init?: RequestInit) => {
       requests++;
       assert.equal(

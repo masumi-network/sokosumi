@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import test, { type TestContext } from "node:test";
+import { test, vi } from "vitest";
 import { AuthManager } from "../../src/auth/auth-manager.js";
 import { type CliDependencies, runCli } from "../../src/cli/index.js";
 
@@ -25,7 +25,7 @@ async function textFile(): Promise<string> {
   return path;
 }
 
-function fixture(t: TestContext, blobStatus = 200) {
+function fixture(blobStatus = 200) {
   const output: string[] = [];
   const calls: Call[] = [];
   const deps: CliDependencies = {
@@ -36,9 +36,7 @@ function fixture(t: TestContext, blobStatus = 200) {
     }),
     stdout: { write: (value) => output.push(value) },
   };
-  t.mock.method(
-    globalThis,
-    "fetch",
+  vi.spyOn(globalThis, "fetch").mockImplementation(
     async (input: string | URL | Request, init?: RequestInit) => {
       const headers = new Headers(init?.headers);
       const url = String(input);
@@ -80,9 +78,9 @@ function fixture(t: TestContext, blobStatus = 200) {
   return { deps, output, calls };
 }
 
-test("users file-upload --file asks Core for the upload, then PUTs the bytes to Blob (SOKD-470)", async (t) => {
+test("users file-upload --file asks Core for the upload, then PUTs the bytes to Blob (SOKD-470)", async () => {
   const path = await textFile();
-  const f = fixture(t);
+  const f = fixture();
   await runCli(
     [...API, "users", "file-upload", "me", "--file", path, "--json"],
     f.deps,
@@ -118,8 +116,8 @@ test("users file-upload --file asks Core for the upload, then PUTs the bytes to 
   });
 });
 
-test("users file-upload needs --file and refuses --input-json", async (t) => {
-  const f = fixture(t);
+test("users file-upload needs --file and refuses --input-json", async () => {
+  const f = fixture();
   await assert.rejects(
     runCli([...API, "users", "file-upload", "me"], f.deps),
     /--file PATH is required/,
@@ -134,8 +132,8 @@ test("users file-upload needs --file and refuses --input-json", async (t) => {
   assert.deepEqual(f.calls, []);
 });
 
-test("users file-upload refuses a directory before asking Core", async (t) => {
-  const f = fixture(t);
+test("users file-upload refuses a directory before asking Core", async () => {
+  const f = fixture();
   await assert.rejects(
     runCli([...API, "users", "file-upload", "me", "--file", tmpdir()], f.deps),
     /--file must be a file/,
@@ -143,9 +141,9 @@ test("users file-upload refuses a directory before asking Core", async (t) => {
   assert.deepEqual(f.calls, []);
 });
 
-test("users file-upload reports a failed Blob PUT", async (t) => {
+test("users file-upload reports a failed Blob PUT", async () => {
   const path = await textFile();
-  const f = fixture(t, 403);
+  const f = fixture(403);
   await assert.rejects(
     runCli([...API, "users", "file-upload", "me", "--file", path], f.deps),
     /Blob upload failed with status 403/,
