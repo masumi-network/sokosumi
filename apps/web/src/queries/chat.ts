@@ -72,6 +72,9 @@ export const chatQueryKeys = {
   feedPages: (scope: ChatQueryScopeInput) => chatKey(scope, "feed", "pages"),
   /** The Feed's unread count, read with one item for the sidebar row. */
   feedUnread: (scope: ChatQueryScopeInput) => chatKey(scope, "feed", "unread"),
+  /** One room a Feed reply goes to: its members, for mentions and the gate. */
+  feedRoom: (scope: ChatQueryScopeInput, roomId: string) =>
+    chatKey(scope, "feed", "room", roomId),
   stickers: (userId: string) => chatKey({ userId }, "stickers"),
   skills: (query: string) => chatKey({}, "skills", query),
   results: (

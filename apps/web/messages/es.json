@@ -10849,7 +10849,10 @@
         "emptyDescription": "Los mensajes que te mencionan, te preguntan algo o te responden aparecen aquí.",
         "loadMore": "Mostrar más",
         "loadError": "No se pudo cargar el Feed.",
-        "retry": "Reintentar"
+        "retry": "Reintentar",
+        "replyLoading": "Cargando el chat…",
+        "replyUnavailable": "No puedes responder en este chat.",
+        "replyInChat": "Responder en el chat"
       }
     },
     "Drive": {
