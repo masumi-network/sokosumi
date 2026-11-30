@@ -301,6 +301,35 @@ describe("FeedItemRow context", () => {
     );
   });
 
+  // A quote of a file-only message has no snippet; the line names the file.
+  it("names the quoted file of a before message that quotes only a file", () => {
+    render(
+      row(
+        contextItem({
+          before: {
+            ...before(""),
+            quote: {
+              messageId: "m-1",
+              authorName: "Grace Hopper",
+              snippet: "",
+              attachments: [
+                {
+                  fileName: "budget.xlsx",
+                  url: "https://files.example.com/budget.xlsx",
+                  mediaKind: "file",
+                },
+              ],
+            },
+          },
+        }),
+      ),
+    );
+
+    expect(screen.getByTestId("feed-before-line")).toHaveTextContent(
+      "Before:Ada Lovelacebudget.xlsx",
+    );
+  });
+
   it("shows no before line when there is no message before", () => {
     render(row(contextItem({ before: null })));
 

@@ -72,6 +72,8 @@ describe("FeedSourceLine", () => {
 
     // The "#" is for screen readers: the visible Hash icon is hidden from them.
     expect(line).toHaveTextContent(/^#launch-plans$/);
+    // The "#" must stay in the link's name, not only in its text.
+    expect(screen.getByRole("link")).toHaveAccessibleName(/^#\s*launch-plans$/);
     expect(line).toHaveAttribute("href", "/chat/rooms/room-1?message=m1");
   });
 

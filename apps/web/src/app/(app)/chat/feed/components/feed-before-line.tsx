@@ -35,7 +35,10 @@ export function FeedBeforeLine({
         {authorName}
       </span>
       <span className="truncate">
-        {snippet || attachments[0]?.fileName || before.quote?.snippet}
+        {snippet ||
+          attachments[0]?.fileName ||
+          before.quote?.snippet ||
+          before.quote?.attachments?.[0]?.fileName}
       </span>
     </p>
   );
