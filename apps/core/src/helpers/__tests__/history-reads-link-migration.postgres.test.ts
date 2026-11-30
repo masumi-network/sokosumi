@@ -28,6 +28,7 @@
  * RUN_DATABASE_INTEGRATION_TESTS=true DATABASE_URL=… pnpm --filter core test src/helpers/__tests__/history-reads-link-migration.postgres.test.ts
  */
 import { readdirSync, readFileSync } from "node:fs";
+import { isDeepStrictEqual } from "node:util";
 import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
@@ -664,7 +665,7 @@ describe.runIf(enabled && !onSplitLayout)(
         ]);
         const applied = ended.migration === null;
         expect({
-          main: JSON.stringify(await bodies()) === JSON.stringify(MAIN_BODIES),
+          main: isDeepStrictEqual(await bodies(), MAIN_BODIES),
           added: await added(),
         }).toEqual({
           main: !applied,
