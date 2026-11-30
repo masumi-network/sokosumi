@@ -1,12 +1,5 @@
-// Each pattern can only fail at the next bracket, so a run of brackets or
-// spaces is read once, not once per character (CodeQL: polynomial regex).
-
-/**
- * `[label](url)`, and the brackets Core's receipts wrap an "Open …" link in.
- * Cuso sometimes writes spaces around the address: `[label]( /drive/… )`.
- */
-const MARKDOWN_LINK =
-  /(\()?\[((?:[^[\]\\\n]|\\.)+)\]\([ \t]*([^()[\]\s]+)[ \t]*\)(\))?/g;
+// Markdown links are scanned in a single O(n) pass so no input (including
+// repeated escaped brackets like `\[Z`) can trigger polynomial backtracking.
 
 /** An address written out in the text, without the punctuation after it. */
 const BARE_ADDRESS = /(?<![(\[])https?:\/\/[^\s)\]]*[^\s)\].,;:!?]/g;
@@ -14,6 +7,143 @@ const BARE_ADDRESS = /(?<![(\[])https?:\/\/[^\s)\]]*[^\s)\].,;:!?]/g;
 /** Web's sections, by the first part of their path. */
 const SOKOSUMI_ROUTE =
   /^\/(?:account|ads|agents|billing|calendar|chat|connections|contacts|drive|history|newsletter|notifications|projects|schedules|seo|social|studio|tasks)(?:[/?#]|$)/;
+
+interface MarkdownLinkMatch {
+  index: number;
+  whole: string;
+  open: string | undefined;
+  label: string;
+  url: string;
+  close: string | undefined;
+}
+
+function isLineTerminator(code: number): boolean {
+  return code === 0x0a || code === 0x0d || code === 0x2028 || code === 0x2029;
+}
+
+function isUrlDelimiter(ch: string): boolean {
+  return (
+    ch === "(" ||
+    ch === ")" ||
+    ch === "[" ||
+    ch === "]" ||
+    ch === " " ||
+    ch === "\t" ||
+    ch === "\n" ||
+    ch === "\r" ||
+    /\s/.test(ch)
+  );
+}
+
+/**
+ * Finds `[label](url)`, and the brackets Core's receipts wrap an "Open …"
+ * link in, in strictly O(n) time without regex backtracking. Cuso sometimes
+ * writes spaces around the address: `[label]( /drive/… )`.
+ */
+function* scanMarkdownLinks(text: string): Generator<MarkdownLinkMatch> {
+  const n = text.length;
+  let cursor = 0;
+  let minOpenIndex = 0;
+
+  while (cursor < n) {
+    const bracketIdx = text.indexOf("[", cursor);
+    if (bracketIdx === -1) return;
+
+    // Scan label: (?:[^[\]\\\n]|\\.)+
+    let p = bracketIdx + 1;
+    let failedAt = -1;
+    while (p < n) {
+      const code = text.charCodeAt(p);
+      if (code === 0x5d /* ] */) {
+        break;
+      }
+      if (code === 0x5b /* [ */) {
+        failedAt = p;
+        break;
+      }
+      if (code === 0x0a /* \n */) {
+        failedAt = p + 1;
+        break;
+      }
+      if (code === 0x5c /* \ */) {
+        if (p + 1 < n && !isLineTerminator(text.charCodeAt(p + 1))) {
+          p += 2;
+          continue;
+        }
+        failedAt = p + 1;
+        break;
+      }
+      p += 1;
+    }
+
+    if (failedAt !== -1) {
+      cursor = failedAt;
+      continue;
+    }
+    if (p >= n) {
+      return;
+    }
+    if (p === bracketIdx + 1) {
+      cursor = p + 1;
+      continue;
+    }
+
+    const closeBracket = p;
+    if (
+      closeBracket + 1 >= n ||
+      text.charCodeAt(closeBracket + 1) !== 0x28 /* ( */
+    ) {
+      cursor = closeBracket + 1;
+      continue;
+    }
+
+    // Scan `([ \t]*([^()[\]\s]+)[ \t]*)`
+    let u = closeBracket + 2;
+    while (
+      u < n &&
+      (text.charCodeAt(u) === 0x20 || text.charCodeAt(u) === 0x09)
+    ) {
+      u += 1;
+    }
+    const urlStart = u;
+    while (u < n && !isUrlDelimiter(text[u] ?? "")) {
+      u += 1;
+    }
+    const urlEnd = u;
+    if (urlEnd === urlStart) {
+      cursor = u;
+      continue;
+    }
+    while (
+      u < n &&
+      (text.charCodeAt(u) === 0x20 || text.charCodeAt(u) === 0x09)
+    ) {
+      u += 1;
+    }
+    if (u >= n || text.charCodeAt(u) !== 0x29 /* ) */) {
+      cursor = u;
+      continue;
+    }
+
+    const hasOpenParen =
+      bracketIdx > minOpenIndex && text.charCodeAt(bracketIdx - 1) === 0x28;
+    const hasCloseParen = u + 1 < n && text.charCodeAt(u + 1) === 0x29;
+    const matchStart = hasOpenParen ? bracketIdx - 1 : bracketIdx;
+    const matchEnd = hasCloseParen ? u + 2 : u + 1;
+
+    yield {
+      index: matchStart,
+      whole: text.slice(matchStart, matchEnd),
+      open: hasOpenParen ? "(" : undefined,
+      label: text.slice(bracketIdx + 1, closeBracket),
+      url: text.slice(urlStart, urlEnd),
+      close: hasCloseParen ? ")" : undefined,
+    };
+
+    cursor = matchEnd;
+    minOpenIndex = matchEnd;
+  }
+}
 
 function opensSokosumi(url: string, origin: string): boolean {
   try {
@@ -56,10 +186,10 @@ function rewriteMarkdownLinks(text: string, origin: string): string {
   let last = 0;
   let droppedPrev = false;
   let droppedAfterColon = false;
-  for (const match of text.matchAll(MARKDOWN_LINK)) {
+  for (const match of scanMarkdownLinks(text)) {
     const before = text.slice(last, match.index);
-    const [whole, open, label, url, close] = match;
-    const isSokosumi = opensSokosumi(url ?? "", origin);
+    const { whole, open, label, url, close } = match;
+    const isSokosumi = opensSokosumi(url, origin);
     const drop = isSokosumi && Boolean(open && close);
     if (drop) {
       if (droppedPrev && /^[ \t]*,[ \t]*$/.test(before)) {

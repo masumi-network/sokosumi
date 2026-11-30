@@ -142,6 +142,35 @@ describe("withoutSokosumiLinks", () => {
     expect(withoutSokosumiLinks(text, web)).toBe(text);
   });
 
+  it("handles escaped brackets and nested bracket/paren edge cases identically", () => {
+    expect(
+      withoutSokosumiLinks(
+        "See [Q4 \\[draft\\] plan](/tasks/t1) and ([Open \\[v2\\]](/social?projectId=p1)).",
+        web,
+      ),
+    ).toBe("See Q4 \\[draft\\] plan and.");
+    expect(
+      withoutSokosumiLinks("Nested [outer]([Open post](/social?p=1)).", web),
+    ).toBe("Nested [outer].");
+    expect(
+      withoutSokosumiLinks(
+        "Unclosed [lead \\[inner](/tasks/t1) keeps label.",
+        web,
+      ),
+    ).toBe("Unclosed lead \\[inner keeps label.");
+    expect(
+      withoutSokosumiLinks("Escaped \\] stays [a\\](/tasks/t1).", web),
+    ).toBe("Escaped \\] stays [a\\](/tasks/t1).");
+  });
+
+  it("reads repeated escaped brackets in linear time (< 50ms)", () => {
+    const input = `[${"\\[Z".repeat(5_000)}`;
+    const started = performance.now();
+    const result = withoutSokosumiLinks(input, web);
+    expect(performance.now() - started).toBeLessThan(50);
+    expect(result).toBe(input);
+  });
+
   it.each([
     ["spaces", `${"\t".repeat(50_000)}x`],
     ["open brackets", `[${"[[".repeat(25_000)}`],
