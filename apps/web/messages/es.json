@@ -11286,7 +11286,10 @@
           "moveDown": "Bajar {name}",
           "save": "Guardar orden",
           "saved": "Orden guardado",
-          "saveFailed": "No se pudo guardar el orden"
+          "saveFailed": "No se pudo guardar el orden",
+          "upload": "Subir archivos",
+          "uploaded": "{count, plural, one {# archivo subido} other {# archivos subidos}}",
+          "uploadFailed": "{count, plural, one {# archivo no se pudo subir} other {# archivos no se pudieron subir}}"
         },
         "Company": {
           "intro": "Los datos legales de la empresa, en la página Empresa de la sala. Los visitantes pueden leerlos, pero no cambiarlos. Deja vacía la razón social para ocultar la página.",
@@ -13507,7 +13510,11 @@
         "reportsTo": "reporta a {name}",
         "noDetailsYet": "Todavía sin puesto ni ubicación",
         "since": "Desde {date}",
-        "daysLeftShort": "{count, plural, one {# día} other {# días}} restantes"
+        "daysLeftShort": "{count, plural, one {# día} other {# días}} restantes",
+        "you": "Tú",
+        "memberHint": "Al elegir un miembro, la fila queda vinculada a su cuenta: la persona ve y mantiene sus propios datos.",
+        "ownRowHint": "Esta es tu fila. Tu nombre y tu foto vienen de tu cuenta.",
+        "accountSettings": "Ajustes de la cuenta"
       },
       "holidays": {
         "emptyTitle": "Todavía no hay ausencias",
@@ -13544,7 +13551,8 @@
           "description": "Primer y último día, inclusive. Los fines de semana no cuentan."
         },
         "intro": "Vacaciones, bajas y otras ausencias. Cada una aparece en el Calendario. Los fines de semana no cuentan.",
-        "days": "{count, plural, one {# día} other {# días}}"
+        "days": "{count, plural, one {# día} other {# días}}",
+        "calendarTitle": "En el calendario"
       },
       "fundraising": {
         "roundsTitle": "Rondas",
@@ -13650,7 +13658,31 @@
         "noProfile": "Sin configurar",
         "completeness": "{filled} de {total} datos rellenados",
         "draftFromRoom": "Tomado de tu sala de datos, aún sin guardar",
-        "openProfile": "Abrir perfil"
+        "openProfile": "Abrir perfil",
+        "firstSteps": "Todavía no hay nada. Cuatro pasos ponen en marcha la empresa.",
+        "steps": {
+          "profile": {
+            "title": "Rellenar el perfil",
+            "body": "Nombre legal, registro y direcciones. Cada sala de datos los muestra."
+          },
+          "people": {
+            "title": "Añadir el equipo",
+            "body": "Una fila por persona, vinculada a su cuenta de Sokosumi."
+          },
+          "room": {
+            "title": "Crear una sala de datos",
+            "body": "Una carpeta de Archivos que solo abren las personas que dejas entrar."
+          },
+          "round": {
+            "title": "Añadir la ronda",
+            "body": "Objetivo, pre-money, instrumento y fecha de cierre."
+          }
+        },
+        "lastVisit": "última visita {when}",
+        "noVisit": "sin visitas aún",
+        "views7d": "{count, plural, one {# vista} other {# vistas}} esta semana",
+        "openQuestions": "{count, plural, one {# pregunta abierta} other {# preguntas abiertas}}",
+        "missing": "Falta: {facts}"
       },
       "dataRooms": {
         "title": "Salas de datos",
@@ -13662,7 +13694,11 @@
         "private": "Privada",
         "folder": "Carpeta",
         "pickFolder": "Elige una carpeta",
-        "folderHint": "La carpeta y todo lo que contiene pasan a ser la sala. Crea primero la carpeta en Archivos."
+        "folderHint": "La carpeta y todo lo que contiene pasan a ser la sala. Crea primero la carpeta en Archivos.",
+        "newFolder": "Nueva carpeta en Archivos",
+        "existingFolder": "Una carpeta que ya existe",
+        "name": "Nombre de la sala",
+        "newFolderHint": "Crea la carpeta «{folder}/<nombre>» en Archivos y la convierte en la sala."
       }
     },
     "Seo": {

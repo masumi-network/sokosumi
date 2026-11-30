@@ -1,5 +1,6 @@
 "use client";
 import type { DataRoom } from "@sokosumi/core-client";
+import { postDriveFolders } from "@sokosumi/core-client";
 import { useQueryClient } from "@tanstack/react-query";
 import {
   ArrowUpRight,
@@ -28,7 +29,9 @@ import {
   HOLDER_ITEM_CLASS,
   HOLDER_ITEM_HOVER_CLASS,
 } from "@/components/ui/holder-surface";
+import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import {
   Select,
   SelectContent,
@@ -37,6 +40,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
+import { getBrowserCoreClient } from "@/lib/clients/core.browser.client";
 import { cn } from "@/lib/utils";
 import {
   createDataRoom,
@@ -167,8 +171,14 @@ export function DataRoomsList({ organizationId }: { organizationId: string }) {
 }
 
 const NO_FOLDER = "";
+/** Where rooms made here get their folder in Files. */
+const ROOMS_FOLDER = "Data rooms";
 
-/** Turns one of the workspace's folders into a room, then opens it to invite. */
+/**
+ * Makes a room from a new folder in Files (`Data rooms/<name>`), or from a
+ * folder that is already there, then opens it to invite. Files stays the
+ * source of truth: the room is that folder.
+ */
 function MakeRoomDialog({
   store,
   onClose,
@@ -181,6 +191,8 @@ function MakeRoomDialog({
   const tRoom = useTranslations("App.Drive.DataRoom");
   const router = useRouter();
   const queryClient = useQueryClient();
+  const [mode, setMode] = useState<"new" | "existing">("new");
+  const [name, setName] = useState("");
   const [folder, setFolder] = useState(NO_FOLDER);
   const [busy, setBusy] = useState(false);
   const folders = useScopedQuery({
@@ -190,10 +202,23 @@ function MakeRoomDialog({
 
   async function handleSubmit(event: FormEvent) {
     event.preventDefault();
-    if (!folder) return;
+    const folderPath =
+      mode === "new" ? `${ROOMS_FOLDER}/${name.trim()}` : folder;
+    if (mode === "new" ? !name.trim() : !folder) return;
     setBusy(true);
     try {
-      const made = await createDataRoom({ store, folderPath: folder });
+      if (mode === "new") {
+        await postDriveFolders({
+          client: getBrowserCoreClient(),
+          body: {
+            folderPath,
+            scope: "org",
+            organizationId: store.organizationId ?? "",
+          },
+          throwOnError: true,
+        });
+      }
+      const made = await createDataRoom({ store, folderPath });
       void invalidateDrive(queryClient, store);
       toast.success(tRoom("made"));
       router.push(`/company/data-rooms/${made.id}?invite=1`);
@@ -211,27 +236,62 @@ function MakeRoomDialog({
             <DialogTitle>{t("make")}</DialogTitle>
             <DialogDescription>{tRoom("makeDescriptionOrg")}</DialogDescription>
           </DialogHeader>
-          <div className="grid gap-1.5">
-            <Label>{t("folder")}</Label>
-            <Select value={folder} onValueChange={setFolder}>
-              <SelectTrigger>
-                <SelectValue placeholder={t("pickFolder")} />
-              </SelectTrigger>
-              <SelectContent>
-                {(folders.data ?? []).map((path) => (
-                  <SelectItem key={path} value={path}>
-                    {path}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-            <p className="text-muted-foreground text-xs">{t("folderHint")}</p>
-          </div>
+          <RadioGroup
+            value={mode}
+            onValueChange={(value) =>
+              setMode(value === "existing" ? "existing" : "new")
+            }
+            className="grid gap-2"
+          >
+            <label className="flex items-center gap-2 text-sm">
+              <RadioGroupItem value="new" />
+              {t("newFolder")}
+            </label>
+            <label className="flex items-center gap-2 text-sm">
+              <RadioGroupItem value="existing" />
+              {t("existingFolder")}
+            </label>
+          </RadioGroup>
+          {mode === "new" ? (
+            <div className="grid gap-1.5">
+              <Label htmlFor="company-room-name">{t("name")}</Label>
+              <Input
+                id="company-room-name"
+                value={name}
+                onChange={(event) => setName(event.target.value)}
+                required
+              />
+              <p className="text-muted-foreground text-xs">
+                {t("newFolderHint", { folder: ROOMS_FOLDER })}
+              </p>
+            </div>
+          ) : (
+            <div className="grid gap-1.5">
+              <Label>{t("folder")}</Label>
+              <Select value={folder} onValueChange={setFolder}>
+                <SelectTrigger>
+                  <SelectValue placeholder={t("pickFolder")} />
+                </SelectTrigger>
+                <SelectContent>
+                  {(folders.data ?? []).map((path) => (
+                    <SelectItem key={path} value={path}>
+                      {path}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              <p className="text-muted-foreground text-xs">{t("folderHint")}</p>
+            </div>
+          )}
           <DialogFooter>
             <Button type="button" variant="outline" onClick={onClose}>
               {tc("cancel")}
             </Button>
-            <Button type="submit" loading={busy} disabled={!folder}>
+            <Button
+              type="submit"
+              loading={busy}
+              disabled={mode === "new" ? !name.trim() : !folder}
+            >
               <LockKeyhole aria-hidden className="size-4" />
               {tRoom("make")}
             </Button>

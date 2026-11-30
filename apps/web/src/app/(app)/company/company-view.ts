@@ -38,33 +38,39 @@ export function upcomingLeave(
     .sort((a, b) => a.from.localeCompare(b.from));
 }
 
-const PROFILE_FIELDS = [
+/** The facts a data room's Company page is read for, in the order the form asks. */
+export const PROFILE_FACTS = [
   "legalName",
   "legalForm",
   "jurisdiction",
   "registrationNumber",
   "incorporated",
   "registeredOffice",
-  "businessAddress",
   "contactEmail",
   "vatId",
 ] as const;
+export type ProfileFact = (typeof PROFILE_FACTS)[number];
 
-/** How many of the facts a room needs are filled in, out of all of them. */
+/** Which of the facts a room needs are filled in, and which are not. */
 export function profileCompleteness(profile: CompanyProfile | null): {
   filled: number;
   total: number;
+  missing: ProfileFact[];
 } {
-  const total = PROFILE_FIELDS.length + 2;
-  if (!profile) return { filled: 0, total };
-  const legal = PROFILE_FIELDS.filter((field) =>
-    Boolean(profile.legal[field]?.trim()),
-  ).length;
+  const missing = PROFILE_FACTS.filter((fact) => !profile?.legal[fact]?.trim());
   return {
-    filled:
-      legal +
-      (profile.tradingName ? 1 : 0) +
-      (profile.headcount !== null ? 1 : 0),
-    total,
+    filled: PROFILE_FACTS.length - missing.length,
+    total: PROFILE_FACTS.length,
+    missing,
   };
+}
+
+/** Nothing recorded yet: the overview shows the first steps instead of empty cards. */
+export function isFreshCompany(company: Company): boolean {
+  return (
+    company.profile.source !== "profile" &&
+    company.people.length === 0 &&
+    company.rooms.length === 0 &&
+    company.rounds.length === 0
+  );
 }

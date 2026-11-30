@@ -7,7 +7,7 @@ import type {
   UpdateCompanyPersonRequest,
 } from "@sokosumi/core-client";
 import { useQueryClient } from "@tanstack/react-query";
-import { FileText, Plus, Trash2, Upload } from "lucide-react";
+import { ArrowUpRight, FileText, Plus, Trash2, Upload } from "lucide-react";
 import Link from "next/link";
 import { useFormatter, useTranslations } from "next-intl";
 import { useRef, useState } from "react";
@@ -58,11 +58,13 @@ function Row({
 export function PersonSheet({
   person,
   company,
+  viewerUserId,
   onClose,
   onCloseAutoFocus,
 }: {
   person: CompanyPerson | null;
   company: Company;
+  viewerUserId: string;
   onClose: () => void;
   onCloseAutoFocus: () => void;
 }) {
@@ -118,6 +120,18 @@ export function PersonSheet({
               </SheetDescription>
             </SheetHeader>
             <div className="grid gap-6 p-4">
+              {person.userId === viewerUserId ? (
+                <p className="text-muted-foreground flex flex-wrap items-center gap-x-2 text-xs">
+                  {t("ownRowHint")}
+                  <Link
+                    href="/account"
+                    className="text-foreground inline-flex items-center gap-1 underline-offset-4 hover:underline"
+                  >
+                    {t("accountSettings")}
+                    <ArrowUpRight aria-hidden className="size-3" />
+                  </Link>
+                </p>
+              ) : null}
               <section className="grid gap-3">
                 <h3 className="text-sm font-semibold">{t("sections.work")}</h3>
                 {manage ? (

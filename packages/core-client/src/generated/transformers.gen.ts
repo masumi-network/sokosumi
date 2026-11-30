@@ -2617,6 +2617,12 @@ export const acquireExportLeaseResponseTransformer = async (data: any): Promise<
 };
 
 const companySchemaResponseTransformer = (data: any) => {
+    data.rooms = data.rooms.map((item: any) => {
+        if (item.lastVisitAt) {
+            item.lastVisitAt = new Date(item.lastVisitAt);
+        }
+        return item;
+    });
     data.generatedAt = new Date(data.generatedAt);
     return data;
 };

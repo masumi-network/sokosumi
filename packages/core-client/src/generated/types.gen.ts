@@ -6601,6 +6601,10 @@ export type Company = {
     rooms: Array<{
         id: string;
         title: string;
+        folderPath: string;
+        lastVisitAt: Date | null;
+        viewsLast7Days: number;
+        openQuestions: number;
     }>;
     generatedAt: Date;
 };
@@ -6714,6 +6718,7 @@ export type CreateCompanyPersonRequest = {
     managerId?: string | null;
     notes?: string | null;
     allowanceDays?: number | null;
+    email?: string | null;
 };
 
 export type CompanyPersonDetail = {

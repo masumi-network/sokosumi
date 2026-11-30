@@ -11286,7 +11286,10 @@
           "moveDown": "Move {name} down",
           "save": "Save order",
           "saved": "Order saved",
-          "saveFailed": "Could not save the order"
+          "saveFailed": "Could not save the order",
+          "upload": "Upload files",
+          "uploaded": "{count, plural, one {# file uploaded} other {# files uploaded}}",
+          "uploadFailed": "{count, plural, one {# file could not be uploaded} other {# files could not be uploaded}}"
         },
         "Company": {
           "intro": "The company's legal details, on the room's Company page. Viewers can read them but not change them. Leave the legal name empty to hide the page.",
@@ -13507,7 +13510,11 @@
         "reportsTo": "reports to {name}",
         "noDetailsYet": "No role or location yet",
         "since": "Since {date}",
-        "daysLeftShort": "{count, plural, one {# day} other {# days}} left"
+        "daysLeftShort": "{count, plural, one {# day} other {# days}} left",
+        "you": "You",
+        "memberHint": "Picking a member links the row to their account: they see and keep their own details.",
+        "ownRowHint": "This is your row. Your name and photo come from your account.",
+        "accountSettings": "Account settings"
       },
       "holidays": {
         "emptyTitle": "No days away yet",
@@ -13544,7 +13551,8 @@
           "description": "First and last day, inclusive. Weekends do not count."
         },
         "intro": "Holidays, sick days and other time away. Each shows in the Calendar. Weekends do not count.",
-        "days": "{count, plural, one {# day} other {# days}}"
+        "days": "{count, plural, one {# day} other {# days}}",
+        "calendarTitle": "On the calendar"
       },
       "fundraising": {
         "roundsTitle": "Rounds",
@@ -13650,7 +13658,31 @@
         "noProfile": "Not set up yet",
         "completeness": "{filled} of {total} facts filled in",
         "draftFromRoom": "Drafted from your data room, not saved yet",
-        "openProfile": "Open profile"
+        "openProfile": "Open profile",
+        "firstSteps": "Nothing here yet. Four steps set the company up.",
+        "steps": {
+          "profile": {
+            "title": "Fill in the profile",
+            "body": "Legal name, registration and addresses. Every data room shows them."
+          },
+          "people": {
+            "title": "Add the team",
+            "body": "One row per person, linked to their Sokosumi account."
+          },
+          "room": {
+            "title": "Make a data room",
+            "body": "A folder in Files that only the people you let in can open."
+          },
+          "round": {
+            "title": "Add the round",
+            "body": "Target, pre-money, instrument and close date."
+          }
+        },
+        "lastVisit": "last visit {when}",
+        "noVisit": "no visit yet",
+        "views7d": "{count, plural, one {# view} other {# views}} this week",
+        "openQuestions": "{count, plural, one {# open question} other {# open questions}}",
+        "missing": "Missing: {facts}"
       },
       "dataRooms": {
         "title": "Data rooms",
@@ -13662,7 +13694,11 @@
         "private": "Private",
         "folder": "Folder",
         "pickFolder": "Pick a folder",
-        "folderHint": "The folder and everything in it become the room. Make the folder in Files first."
+        "folderHint": "The folder and everything in it become the room. Make the folder in Files first.",
+        "newFolder": "New folder in Files",
+        "existingFolder": "A folder that is already there",
+        "name": "Room name",
+        "newFolderHint": "Makes the folder “{folder}/<name>” in Files and turns it into the room."
       }
     },
     "Seo": {

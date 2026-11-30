@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   awayOn,
+  isFreshCompany,
   parseWholeNumber,
   personNameOf,
   profileCompleteness,
@@ -55,15 +56,43 @@ describe("upcomingLeave", () => {
 });
 
 describe("profileCompleteness", () => {
-  it("counts the facts a room needs", () => {
-    expect(profileCompleteness(null)).toEqual({ filled: 0, total: 11 });
-    expect(
-      profileCompleteness({
-        legal: { legalName: "utxo AG", vatId: " " },
-        tradingName: "utxo",
-        headcount: null,
-        description: null,
-      }),
-    ).toEqual({ filled: 2, total: 11 });
+  it("names the facts a room still needs", () => {
+    expect(profileCompleteness(null).filled).toBe(0);
+    const result = profileCompleteness({
+      legal: { legalName: "utxo AG", vatId: " ", contactEmail: "l@x.io" },
+      tradingName: "utxo",
+      headcount: null,
+      description: null,
+    });
+    expect(result).toEqual({
+      filled: 2,
+      total: 8,
+      missing: [
+        "legalForm",
+        "jurisdiction",
+        "registrationNumber",
+        "incorporated",
+        "registeredOffice",
+        "vatId",
+      ],
+    });
+  });
+});
+
+describe("isFreshCompany", () => {
+  it("is fresh until something is recorded or the profile is saved", () => {
+    const fresh = (overrides: Record<string, unknown>) =>
+      isFreshCompany({
+        profile: { profile: null, source: "room" },
+        people: [],
+        rooms: [],
+        rounds: [],
+        ...overrides,
+      } as never);
+    expect(fresh({})).toBe(true);
+    expect(fresh({ profile: { profile: null, source: "profile" } })).toBe(
+      false,
+    );
+    expect(fresh({ people: [{}] })).toBe(false);
   });
 });

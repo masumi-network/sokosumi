@@ -60,6 +60,8 @@ interface NavDestination extends MenuItemConfig {
   /** Left off the phone sheet, which reaches the page another way. */
   desktopOnly?: true;
   requiresNewsletter?: true;
+  /** For the organization's owner and admins; a member has no business there. */
+  requiresCompanyManage?: true;
 }
 
 export const AGENTS_ROUTE = "/agents";
@@ -218,6 +220,7 @@ export const NAV_DESTINATIONS = [
     labelKey: "companyFundraising",
     Icon: Landmark,
     group: "company",
+    requiresCompanyManage: true,
   },
   {
     key: "company-profile",
@@ -225,6 +228,7 @@ export const NAV_DESTINATIONS = [
     labelKey: "companyProfile",
     Icon: ScrollText,
     group: "company",
+    requiresCompanyManage: true,
   },
 ] as const satisfies readonly NavDestination[];
 

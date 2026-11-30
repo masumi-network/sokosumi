@@ -12,6 +12,7 @@ import {
   type CompanyPerson,
   type CompanyProfile,
   type CompanyRound,
+  DataRoomEventKind,
   FileSourceScope,
   FundraisingStage,
   MemberRole,
@@ -449,7 +450,23 @@ export async function readCompany(actor: CompanyActor): Promise<CompanyDto> {
       actor.manage
         ? prisma.dataRoom.findMany({
             where: { workspaceId: actor.workspaceId },
-            select: { id: true, title: true, folderPath: true },
+            select: {
+              id: true,
+              title: true,
+              folderPath: true,
+              members: { select: { lastVisitAt: true } },
+              _count: {
+                select: {
+                  events: {
+                    where: {
+                      kind: DataRoomEventKind.VIEW,
+                      createdAt: { gte: new Date(Date.now() - 7 * DAY_MS) },
+                    },
+                  },
+                  questions: { where: { answer: null } },
+                },
+              },
+            },
             orderBy: { folderPath: "asc" },
           })
         : [],
@@ -485,7 +502,19 @@ export async function readCompany(actor: CompanyActor): Promise<CompanyDto> {
     documents: documents.map((document) => documentDto(document, fileNames)),
     committedUsd: committed ? sumCommitted(committed) : null,
     fundraisingEnabled: fundraisingEnabled(actor.organizationId),
-    rooms: rooms.map((room) => ({ id: room.id, title: dataRoomName(room) })),
+    rooms: rooms.map((room) => ({
+      id: room.id,
+      title: dataRoomName(room),
+      folderPath: room.folderPath,
+      lastVisitAt:
+        room.members
+          .map((member) => member.lastVisitAt)
+          .filter((at): at is Date => at !== null)
+          .sort((a, b) => b.getTime() - a.getTime())[0]
+          ?.toISOString() ?? null,
+      viewsLast7Days: room._count.events,
+      openQuestions: room._count.questions,
+    })),
     generatedAt: new Date().toISOString(),
   };
 }
@@ -604,6 +633,7 @@ export async function createCompanyPerson(
       managerId: input.managerId ?? null,
       notes: input.notes ?? null,
       allowanceDays: input.allowanceDays ?? null,
+      email: input.email ?? null,
     },
   });
   return personDto(person, []);

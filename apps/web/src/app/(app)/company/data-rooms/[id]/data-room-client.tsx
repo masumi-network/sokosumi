@@ -221,7 +221,12 @@ export function DataRoomClient({ roomId }: { roomId: string }) {
             />
           </TabsContent>
           <TabsContent value="contents">
-            <DataRoomContents store={store} roomId={room.id} rows={rows} />
+            <DataRoomContents
+              store={store}
+              roomId={room.id}
+              folderPath={room.folderPath}
+              rows={rows}
+            />
           </TabsContent>
           <TabsContent value="company">
             <DataRoomCompanyPanel store={store} room={room} rows={rows} />

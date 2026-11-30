@@ -23,6 +23,7 @@ import { HOLDER_CLASS } from "@/components/ui/holder-surface";
 import { cn } from "@/lib/utils";
 import {
   awayOn,
+  isFreshCompany,
   personNameOf,
   profileCompleteness,
   upcomingLeave,
@@ -77,8 +78,10 @@ export function OverviewCards({
   viewerUserId: string;
 }) {
   const t = useTranslations("App.Company.overview");
+  const tProfile = useTranslations("App.Company.profile.fields");
   const format = useFormatter();
-  const today = new Date().toISOString().slice(0, 10);
+  const now = new Date();
+  const today = now.toISOString().slice(0, 10);
   const away = awayOn(company, today);
   const next = upcomingLeave(company.leave, today).slice(0, 3);
   const me = company.people.find((person) => person.userId === viewerUserId);
@@ -99,6 +102,48 @@ export function OverviewCards({
       dateStyle: "medium",
       timeZone: "UTC",
     });
+
+  if (company.access.manage && isFreshCompany(company)) {
+    const steps: { key: string; href: string; done: boolean }[] = [
+      { key: "profile", href: "/company/profile", done: false },
+      { key: "people", href: "/company/team", done: false },
+      { key: "room", href: "/company/data-rooms", done: false },
+      { key: "round", href: "/company/fundraising", done: false },
+    ];
+    return (
+      <div className={cn(HOLDER_CLASS, "flex flex-col gap-2")}>
+        <p className="text-muted-foreground px-1 pt-1 text-sm">
+          {t("firstSteps")}
+        </p>
+        <ol className="flex flex-col gap-2">
+          {steps.map((step, index) => (
+            <li key={step.key}>
+              <Link
+                href={step.href}
+                className="bg-background border-border hover:bg-accent focus-visible:ring-ring flex min-h-14 items-center gap-3 rounded-lg border px-3 py-2 outline-none transition-colors focus-visible:ring-2"
+              >
+                <span className="bg-quinary text-muted-foreground flex size-8 shrink-0 items-center justify-center rounded-full text-xs font-medium tabular-nums">
+                  {index + 1}
+                </span>
+                <span className="flex min-w-0 flex-1 flex-col">
+                  <span className="text-sm font-medium">
+                    {t(`steps.${step.key}.title`)}
+                  </span>
+                  <span className="text-muted-foreground text-xs">
+                    {t(`steps.${step.key}.body`)}
+                  </span>
+                </span>
+                <ArrowUpRight
+                  aria-hidden
+                  className="text-muted-foreground size-4 shrink-0"
+                />
+              </Link>
+            </li>
+          ))}
+        </ol>
+      </div>
+    );
+  }
 
   return (
     <div
@@ -177,13 +222,32 @@ export function OverviewCards({
             linkLabel={t("openDataRooms")}
           >
             {company.rooms.slice(0, 3).map((room) => (
-              <Link
-                key={room.id}
-                href={`/company/data-rooms/${encodeURIComponent(room.id)}`}
-                className="truncate underline-offset-4 hover:underline"
-              >
-                {room.title}
-              </Link>
+              <span key={room.id} className="flex min-w-0 flex-col">
+                <Link
+                  href={`/company/data-rooms/${encodeURIComponent(room.id)}`}
+                  className="text-foreground truncate underline-offset-4 hover:underline"
+                >
+                  {room.title}
+                </Link>
+                <span className="truncate text-xs">
+                  {[
+                    room.lastVisitAt
+                      ? t("lastVisit", {
+                          when: format.relativeTime(
+                            new Date(room.lastVisitAt),
+                            now,
+                          ),
+                        })
+                      : t("noVisit"),
+                    t("views7d", { count: room.viewsLast7Days }),
+                    room.openQuestions > 0
+                      ? t("openQuestions", { count: room.openQuestions })
+                      : null,
+                  ]
+                    .filter(Boolean)
+                    .join(" · ")}
+                </span>
+              </span>
             ))}
             {company.rooms.length === 0 ? <span>{t("noRooms")}</span> : null}
           </OverviewCard>
@@ -201,6 +265,16 @@ export function OverviewCards({
                 total: completeness.total,
               })}
             </span>
+            {completeness.missing.length > 0 ? (
+              <span className="truncate">
+                {t("missing", {
+                  facts: completeness.missing
+                    .slice(0, 3)
+                    .map((fact) => tProfile(fact))
+                    .join(", "),
+                })}
+              </span>
+            ) : null}
             {company.profile.source === "room" ? (
               <span>{t("draftFromRoom")}</span>
             ) : null}

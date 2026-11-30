@@ -12,10 +12,10 @@ export async function generateMetadata(): Promise<Metadata> {
 }
 
 export default async function CompanyTeamPage() {
-  const [{ company }, t] = await Promise.all([
+  const [{ session, company }, t] = await Promise.all([
     loadCompanyPage(),
     getTranslations("App.Company"),
   ]);
   if (!company) return <PersonalWorkspaceNotice title={t("tabs.team")} />;
-  return <TeamPanel company={company} />;
+  return <TeamPanel company={company} viewerUserId={session.user.id} />;
 }

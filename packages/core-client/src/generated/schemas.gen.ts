@@ -23437,11 +23437,36 @@ export const CompanySchema = {
                     },
                     title: {
                         type: 'string'
+                    },
+                    folderPath: {
+                        type: 'string'
+                    },
+                    lastVisitAt: {
+                        anyOf: [
+                            {
+                                type: 'string',
+                                format: 'date-time',
+                                example: '2021-01-01T00:00:00.000Z'
+                            },
+                            {
+                                type: 'null'
+                            }
+                        ]
+                    },
+                    viewsLast7Days: {
+                        type: 'integer'
+                    },
+                    openQuestions: {
+                        type: 'integer'
                     }
                 },
                 required: [
                     'id',
-                    'title'
+                    'title',
+                    'folderPath',
+                    'lastVisitAt',
+                    'viewsLast7Days',
+                    'openQuestions'
                 ]
             }
         },
@@ -24058,6 +24083,17 @@ export const CreateCompanyPersonRequestSchema = {
                 {
                     type: 'integer',
                     minimum: 0
+                },
+                {
+                    type: 'null'
+                }
+            ]
+        },
+        email: {
+            anyOf: [
+                {
+                    type: 'string',
+                    maxLength: 320
                 },
                 {
                     type: 'null'

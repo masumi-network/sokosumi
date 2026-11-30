@@ -92,12 +92,16 @@ function renderMenu(
   hasAssignedSeat = true,
   isMobile = true,
   newsletterEnabled = false,
+  companyManage = false,
 ) {
   sidebarIsMobile = isMobile;
   return render(
     <TestQueryProvider>
       <OrganizationSeatContext value={hasAssignedSeat}>
-        <MenuItems newsletterEnabled={newsletterEnabled} />
+        <MenuItems
+          newsletterEnabled={newsletterEnabled}
+          companyManage={companyManage}
+        />
       </OrganizationSeatContext>
     </TestQueryProvider>,
   );
@@ -281,7 +285,7 @@ describe("MenuItems groups", () => {
     expect(destinationsUnder("groups.records")).toEqual(["contacts", "drive"]);
     records.unmount();
     pathnameRef.current = "/company/team";
-    const company = renderMenu(true, false);
+    const company = renderMenu(true, false, false, true);
     expect(destinationsUnder("groups.company")).toEqual([
       "companyOverview",
       "companyDataRooms",
@@ -291,6 +295,15 @@ describe("MenuItems groups", () => {
       "companyProfile",
     ]);
     company.unmount();
+    // A member keeps the rows that are theirs; Fundraising and Profile are the owner's.
+    const member = renderMenu(true, false);
+    expect(destinationsUnder("groups.company")).toEqual([
+      "companyOverview",
+      "companyDataRooms",
+      "companyTeam",
+      "companyHolidays",
+    ]);
+    member.unmount();
     pathnameRef.current = "/seo/audit";
     renderMenu(true, false);
     expect(destinationsUnder("groups.marketing")).toEqual([

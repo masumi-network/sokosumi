@@ -133,7 +133,7 @@ export const companyPersonDetailSchema = companyPersonSchema
   .openapi("CompanyPersonDetail");
 
 export const createCompanyPersonRequestSchema = z
-  .object(personFields)
+  .object({ ...personFields, email: personalFields.email })
   .openapi("CreateCompanyPersonRequest");
 
 export const updateCompanyPersonRequestSchema = z
@@ -254,8 +254,18 @@ export const companySchema = z
     /** Sum of what investors committed on the Fundraising board; null when the organization has no Fundraising. */
     committedUsd: z.union([z.int(), z.null()]),
     fundraisingEnabled: z.boolean(),
-    /** The workspace's data rooms, to share documents to. */
-    rooms: z.array(z.object({ id: uuid, title: z.string() })),
+    /** The workspace's data rooms, to share documents to, with what happened in them lately. */
+    rooms: z.array(
+      z.object({
+        id: uuid,
+        title: z.string(),
+        folderPath: z.string(),
+        lastVisitAt: z.union([dateTimeSchema, z.null()]),
+        viewsLast7Days: z.int(),
+        /** Questions from viewers without an answer yet. */
+        openQuestions: z.int(),
+      }),
+    ),
     generatedAt: dateTimeSchema,
   })
   .openapi("Company");

@@ -3,7 +3,7 @@ import type { Company, CompanyLeaveKind } from "@sokosumi/core-client";
 import { ArrowUpRight, CalendarOff, Download, Plus, X } from "lucide-react";
 import Link from "next/link";
 import { useFormatter, useTranslations } from "next-intl";
-import { type FormEvent, useState } from "react";
+import { type FormEvent, type ReactNode, useState } from "react";
 import { EmptyState } from "@/components/common/empty-state";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -36,8 +36,15 @@ import { Field } from "./field";
 
 const KINDS: CompanyLeaveKind[] = ["HOLIDAY", "SICK", "OTHER"];
 
-/** Days away per person, with the year's allowance; each shows in the Calendar. */
-export function HolidaysPanel({ company }: { company: Company }) {
+/** Days away per person, with the year's allowance, and the Calendar filtered to them. */
+export function HolidaysPanel({
+  company,
+  calendar,
+}: {
+  company: Company;
+  /** The workspace Calendar, filtered to leave, rendered by the page. */
+  calendar?: ReactNode;
+}) {
   const t = useTranslations("App.Company.holidays");
   const tc = useTranslations("App.Company");
   const format = useFormatter();
@@ -176,6 +183,15 @@ export function HolidaysPanel({ company }: { company: Company }) {
           </ul>
         )}
       </div>
+
+      {calendar ? (
+        <div className={cn(HOLDER_CLASS, "p-2")}>
+          <h3 className="px-1 pt-1 pb-2 text-sm font-semibold">
+            {t("calendarTitle")}
+          </h3>
+          {calendar}
+        </div>
+      ) : null}
 
       {adding ? (
         <AddLeaveDialog company={company} onClose={() => setAdding(false)} />

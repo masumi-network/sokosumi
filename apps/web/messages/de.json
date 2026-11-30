@@ -11286,7 +11286,10 @@
           "moveDown": "{name} nach unten",
           "save": "Reihenfolge speichern",
           "saved": "Reihenfolge gespeichert",
-          "saveFailed": "Reihenfolge konnte nicht gespeichert werden"
+          "saveFailed": "Reihenfolge konnte nicht gespeichert werden",
+          "upload": "Dateien hochladen",
+          "uploaded": "{count, plural, one {# Datei hochgeladen} other {# Dateien hochgeladen}}",
+          "uploadFailed": "{count, plural, one {# Datei konnte nicht hochgeladen werden} other {# Dateien konnten nicht hochgeladen werden}}"
         },
         "Company": {
           "intro": "Die rechtlichen Angaben des Unternehmens auf der Unternehmensseite des Raums. Besucher können sie lesen, aber nicht ändern. Lass den Firmennamen leer, um die Seite auszublenden.",
@@ -13507,7 +13510,11 @@
         "reportsTo": "berichtet an {name}",
         "noDetailsYet": "Noch keine Rolle oder kein Ort",
         "since": "Seit {date}",
-        "daysLeftShort": "{count, plural, one {# Tag} other {# Tage}} übrig"
+        "daysLeftShort": "{count, plural, one {# Tag} other {# Tage}} übrig",
+        "you": "Du",
+        "memberHint": "Mit einem Mitglied wird die Zeile mit dessen Konto verknüpft: die Person sieht und pflegt ihre eigenen Angaben.",
+        "ownRowHint": "Das ist deine Zeile. Name und Foto kommen aus deinem Konto.",
+        "accountSettings": "Kontoeinstellungen"
       },
       "holidays": {
         "emptyTitle": "Noch keine Abwesenheiten",
@@ -13544,7 +13551,8 @@
           "description": "Erster und letzter Tag, einschließlich. Wochenenden zählen nicht."
         },
         "intro": "Urlaub, Krankheitstage und andere Abwesenheiten. Jede erscheint im Kalender. Wochenenden zählen nicht.",
-        "days": "{count, plural, one {# Tag} other {# Tage}}"
+        "days": "{count, plural, one {# Tag} other {# Tage}}",
+        "calendarTitle": "Im Kalender"
       },
       "fundraising": {
         "roundsTitle": "Runden",
@@ -13650,7 +13658,31 @@
         "noProfile": "Noch nicht eingerichtet",
         "completeness": "{filled} von {total} Angaben ausgefüllt",
         "draftFromRoom": "Aus deinem Datenraum übernommen, noch nicht gespeichert",
-        "openProfile": "Profil öffnen"
+        "openProfile": "Profil öffnen",
+        "firstSteps": "Noch nichts hier. Vier Schritte richten das Unternehmen ein.",
+        "steps": {
+          "profile": {
+            "title": "Profil ausfüllen",
+            "body": "Rechtlicher Name, Register und Adressen. Jeder Datenraum zeigt sie."
+          },
+          "people": {
+            "title": "Team hinzufügen",
+            "body": "Eine Zeile pro Person, verknüpft mit dem Sokosumi-Konto."
+          },
+          "room": {
+            "title": "Datenraum anlegen",
+            "body": "Ein Ordner in Dateien, den nur eingelassene Personen öffnen können."
+          },
+          "round": {
+            "title": "Runde hinzufügen",
+            "body": "Ziel, Pre-Money, Instrument und Abschlussdatum."
+          }
+        },
+        "lastVisit": "letzter Besuch {when}",
+        "noVisit": "noch kein Besuch",
+        "views7d": "{count, plural, one {# Aufruf} other {# Aufrufe}} diese Woche",
+        "openQuestions": "{count, plural, one {# offene Frage} other {# offene Fragen}}",
+        "missing": "Fehlt: {facts}"
       },
       "dataRooms": {
         "title": "Datenräume",
@@ -13662,7 +13694,11 @@
         "private": "Privat",
         "folder": "Ordner",
         "pickFolder": "Ordner wählen",
-        "folderHint": "Der Ordner und alles darin werden zum Raum. Lege den Ordner zuerst in Dateien an."
+        "folderHint": "Der Ordner und alles darin werden zum Raum. Lege den Ordner zuerst in Dateien an.",
+        "newFolder": "Neuer Ordner in Dateien",
+        "existingFolder": "Ein vorhandener Ordner",
+        "name": "Name des Raums",
+        "newFolderHint": "Legt den Ordner „{folder}/<Name>“ in Dateien an und macht ihn zum Raum."
       }
     },
     "Seo": {

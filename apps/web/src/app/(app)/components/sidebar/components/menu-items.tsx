@@ -44,12 +44,18 @@ import { NAV_DESTINATIONS, type SidebarDestination } from "./sidebar-sections";
  */
 export default function MenuItems({
   newsletterEnabled = false,
+  companyManage = false,
 }: {
   newsletterEnabled?: boolean;
+  /** The reader owns or administers the organization: the Company rows that are theirs show. */
+  companyManage?: boolean;
 } = {}) {
   return (
     <Suspense fallback={null}>
-      <ScopedMenuItems newsletterEnabled={newsletterEnabled} />
+      <ScopedMenuItems
+        newsletterEnabled={newsletterEnabled}
+        companyManage={companyManage}
+      />
     </Suspense>
   );
 }
@@ -58,8 +64,10 @@ const destinations: readonly SidebarDestination[] = NAV_DESTINATIONS;
 
 function ScopedMenuItems({
   newsletterEnabled,
+  companyManage,
 }: {
   newsletterEnabled: boolean;
+  companyManage: boolean;
 }) {
   const { hrefFor } = useProjectScope();
   const t = useTranslations("App.Sidebar.Content.MenuItems");
@@ -140,7 +148,8 @@ function ScopedMenuItems({
                 (destination) =>
                   destination.group === group &&
                   !(isMobile && destination.desktopOnly) &&
-                  (newsletterEnabled || !destination.requiresNewsletter),
+                  (newsletterEnabled || !destination.requiresNewsletter) &&
+                  (companyManage || !destination.requiresCompanyManage),
               )
               .map(renderItem)}
           </MenuGroup>
