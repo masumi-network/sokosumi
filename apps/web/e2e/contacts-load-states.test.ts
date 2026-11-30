@@ -77,7 +77,7 @@ for (const { name: size, isMobile, ...viewport } of PROJECTS) {
       // Map, filtered to the one relationship this person has.
       await page.getByRole("radio", { name: "Map" }).click();
       await page
-        .getByText("The 1 contact here has no location yet", { exact: false })
+        .getByText("1 person here has no location yet", { exact: false })
         .waitFor();
       await page.getByRole("button", { name: "Filter" }).click();
       await page.getByRole("menuitem", { name: "Relationship" }).click();
@@ -85,7 +85,7 @@ for (const { name: size, isMobile, ...viewport } of PROJECTS) {
       await page.keyboard.press("Escape");
       await page.keyboard.press("Escape");
       await page
-        .getByText("The 1 contact here has no location yet", { exact: false })
+        .getByText("1 person here has no location yet", { exact: false })
         .waitFor();
       assert.equal(
         await page.getByText("No contacts match these filters.").count(),
