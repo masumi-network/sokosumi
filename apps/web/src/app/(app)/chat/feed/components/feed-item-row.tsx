@@ -122,10 +122,13 @@ export function FeedItemRow({
             {t("Signals.done")}
           </Button>
         ) : null}
+        {/* Apart from the reply's confirmation: a status region is read whole. */}
+        <span role="status" className="sr-only">
+          {doneHere && message.signal?.loopClosedAt != null
+            ? t("Signals.loopClosed")
+            : null}
+        </span>
         <span role="status" className="text-muted-foreground px-2 text-sm">
-          {doneHere && message.signal?.loopClosedAt != null ? (
-            <span className="sr-only">{t("Signals.loopClosed")}</span>
-          ) : null}
           {sentReplyId ? (
             <>
               {t("Feed.replySent")}{" "}

@@ -81,6 +81,14 @@ function row(item = feedItem()) {
   );
 }
 
+/** What the row's live regions say, all together. */
+function statusText() {
+  return screen
+    .getAllByRole("status")
+    .map((region) => region.textContent)
+    .join(" ");
+}
+
 function renderRow() {
   return render(row());
 }
@@ -124,10 +132,10 @@ describe("FeedItemRow", () => {
 
     expect(reply).toHaveAttribute("aria-expanded", "false");
     expect(reply).toHaveFocus();
-    expect(screen.getByRole("status")).toHaveTextContent("Reply sent.");
+    expect(statusText()).toContain("Reply sent.");
 
     await user.click(reply);
-    expect(screen.getByRole("status")).not.toHaveTextContent("Reply sent.");
+    expect(statusText()).not.toContain("Reply sent.");
   });
 
   // A slow save that lands after the reader closed and reopened Reply must
@@ -144,7 +152,7 @@ describe("FeedItemRow", () => {
     await user.click(screen.getByRole("button", { name: "finish send" }));
 
     expect(reply).toHaveAttribute("aria-expanded", "true");
-    expect(screen.getByRole("status")).toHaveTextContent("Reply sent.");
+    expect(statusText()).toContain("Reply sent.");
   });
 
   // The signal bar already shows Done on screen; the live region speaks only
@@ -152,14 +160,22 @@ describe("FeedItemRow", () => {
   it("announces Done only for a Done pressed in this row", async () => {
     const user = userEvent.setup();
     const closed = render(row(feedItem(question(new Date()))));
-    expect(screen.getByRole("status")).not.toHaveTextContent("Done");
+    expect(statusText()).not.toContain("Done");
     closed.unmount();
 
     const open = render(row(feedItem(question(null))));
     await user.click(screen.getByRole("button", { name: "Done" }));
     open.rerender(row(feedItem(question(new Date()))));
+    expect(statusText()).toContain("Done");
 
-    expect(screen.getByRole("status")).toHaveTextContent("Done");
+    // A reply sent next is read on its own, without Done again.
+    await user.click(screen.getByRole("button", { name: "Reply" }));
+    await user.click(screen.getByRole("button", { name: "send" }));
+    for (const region of screen.getAllByRole("status")) {
+      expect(region.textContent).not.toMatch(
+        /Done.*Reply sent|Reply sent.*Done/,
+      );
+    }
   });
 
   it("gives up focus for the composer once the reader leaves the row", async () => {
