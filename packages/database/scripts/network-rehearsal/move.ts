@@ -1,0 +1,433 @@
+import { performance } from "node:perf_hooks";
+import type { Client } from "pg";
+import {
+  type CatalogObject,
+  destination,
+  networkEnums,
+  networkFunctions,
+  networkTables,
+  objectKey,
+  objectName,
+  qualified,
+  quote,
+  RehearsalError,
+  readCatalog,
+  sharedObjects,
+  sqlState,
+  userSchemas,
+} from "./catalog.js";
+
+export type Timing = { name: string; milliseconds: number };
+export type Time = <T>(name: string, run: () => Promise<T>) => Promise<T>;
+
+export function recordTiming(timings: Timing[]): Time {
+  return async (name, run) => {
+    const start = performance.now();
+    try {
+      return await run();
+    } finally {
+      timings.push({ name, milliseconds: performance.now() - start });
+    }
+  };
+}
+
+const ddlKinds = new Map([
+  ["table", "TABLE"],
+  ["enum", "TYPE"],
+  ["function", "FUNCTION"],
+  ["view", "VIEW"],
+  ["materialized view", "MATERIALIZED VIEW"],
+  ["sequence", "SEQUENCE"],
+]);
+
+function objectIdentifier(row: CatalogObject) {
+  return row.kind === "function"
+    ? `${quote(row.schema)}.${row.details.declaration}${row.name.slice(row.name.indexOf("("))}`
+    : qualified(row.schema, row.name);
+}
+
+function setSchema(row: CatalogObject, schema: string) {
+  return `ALTER ${ddlKinds.get(row.kind)} ${objectIdentifier(row)} SET SCHEMA ${quote(schema)}`;
+}
+
+function moveObjects(catalog: CatalogObject[]) {
+  return catalog.filter(
+    (row) =>
+      ddlKinds.has(row.kind) &&
+      !row.details.ownedBy &&
+      destination(row) !== "public",
+  );
+}
+
+function verifyInventory(catalog: CatalogObject[], reverse = false) {
+  const relations = catalog.filter(
+    (row) =>
+      !row.table &&
+      (!row.details.ownedBy || sharedObjects.has(row.name)) &&
+      !row.details.extension &&
+      !["enum", "function", "extension"].includes(row.kind) &&
+      !(
+        row.kind === "table" &&
+        row.name === "_prisma_migrations" &&
+        row.schema === "public"
+      ),
+  );
+  const expected = new Map([
+    ...Array.from(networkTables, (name) => [name, "mainnet"] as const),
+    ...Array.from(sharedObjects, (name) => [name, "shared"] as const),
+  ]);
+  for (const row of relations) {
+    const schema = expected.get(row.name);
+    if (
+      !schema ||
+      !ddlKinds.has(row.kind) ||
+      (schema === "mainnet" && row.kind !== "table") ||
+      (reverse && row.schema !== schema)
+    ) {
+      throw new RehearsalError(
+        `Unexpected object ${objectName(row)} (${row.kind}).`,
+      );
+    }
+    expected.delete(row.name);
+  }
+  if (expected.size) {
+    throw new RehearsalError(
+      `Missing placement objects: ${[...expected.keys()].sort().join(", ")}.`,
+    );
+  }
+  for (const [kind, names] of [
+    ["enum", networkEnums],
+    ["function", networkFunctions],
+  ] as const) {
+    const actual = new Set(
+      catalog
+        .filter(
+          (row) => row.kind === kind && (!reverse || row.schema === "mainnet"),
+        )
+        .map((row) => row.name),
+    );
+    for (const name of names) {
+      if (!actual.has(name))
+        throw new RehearsalError(`Missing Network ${kind} ${name}.`);
+    }
+  }
+}
+
+const clauseForTriggerState = new Map([
+  ["D", "DISABLE TRIGGER"],
+  ["R", "ENABLE REPLICA TRIGGER"],
+  ["A", "ENABLE ALWAYS TRIGGER"],
+]);
+
+function cloneDefinitions(
+  catalog: CatalogObject[],
+  keyOrder: Map<string, number>,
+) {
+  const network = catalog.filter((row) => destination(row) === "mainnet");
+  const tables = network.filter((row) => row.kind === "table");
+  const statements: string[] = [];
+  for (const row of network.filter(({ kind }) => kind === "enum")) {
+    const labels = row.details.labels?.map(
+      (label) => "'" + label.replaceAll("'", "''") + "'",
+    );
+    statements.push(
+      `CREATE TYPE ${quote(row.name)} AS ENUM (${labels?.join(", ")})`,
+    );
+  }
+  for (const row of network.filter(({ kind }) => kind === "function")) {
+    if (row.definition) statements.push(row.definition);
+  }
+  for (const table of tables) {
+    if (
+      table.details.persistence !== "p" ||
+      table.details.accessMethod !== "heap" ||
+      table.details.options?.length
+    ) {
+      throw new RehearsalError(
+        `Review table storage before cloning ${table.name}.`,
+      );
+    }
+    const columns = network
+      .filter((row) => row.kind === "column" && row.table === table.name)
+      .sort(
+        (a, b) => Number(a.details.attribute) - Number(b.details.attribute),
+      );
+    const namedNotNulls = new Map(
+      network
+        .filter(
+          (row) =>
+            row.table === table.name && row.details.constraintKind === "n",
+        )
+        .map((row) => [row.details.constraintColumn, row.name]),
+    );
+    const definitions = columns.map((column) => {
+      const { columnType, collation, notNull, identity, generated } =
+        column.details;
+      if (identity || generated) {
+        throw new RehearsalError(
+          `Review generated or identity column ${objectName(column)} before cloning.`,
+        );
+      }
+      const notNullName = namedNotNulls.get(column.name);
+      return [
+        quote(column.name),
+        columnType,
+        collation ? `COLLATE ${collation}` : null,
+        column.definition ? `DEFAULT ${column.definition}` : null,
+        notNullName ? `CONSTRAINT ${quote(notNullName)}` : null,
+        notNull ? "NOT NULL" : null,
+      ]
+        .filter(Boolean)
+        .join(" ");
+    });
+    statements.push(
+      `CREATE TABLE ${quote(table.name)} (${definitions.join(", ")})`,
+    );
+  }
+  for (const row of network.filter(({ kind }) => kind === "sequence")) {
+    throw new RehearsalError(
+      `Review Network sequence ${objectName(row)} before cloning.`,
+    );
+  }
+  const addConstraint = (row: CatalogObject) =>
+    `ALTER TABLE ${quote(row.table)} ADD CONSTRAINT ${quote(row.name)} ${row.definition}`;
+  for (const row of network.filter(
+    ({ kind, details }) =>
+      kind === "constraint" && details.constraintKind !== "n",
+  )) {
+    statements.push(addConstraint(row));
+  }
+  for (const row of network.filter(
+    ({ kind, details }) => kind === "index" && !details.backedByConstraint,
+  )) {
+    if (row.definition) statements.push(row.definition);
+  }
+  // Keep the relative creation order of native keys on the same parent.
+  const keys = network
+    .filter(({ kind }) => kind === "foreign key")
+    .sort(
+      (a, b) =>
+        Number(keyOrder.get(objectKey(a))) - Number(keyOrder.get(objectKey(b))),
+    );
+  statements.push(...keys.map(addConstraint));
+  for (const row of network.filter(({ kind }) => kind === "trigger")) {
+    if (row.definition) statements.push(row.definition);
+    const clause = clauseForTriggerState.get(row.details.enabled ?? "");
+    if (clause)
+      statements.push(
+        `ALTER TABLE ${quote(row.table)} ${clause} ${quote(row.name)}`,
+      );
+  }
+  return statements;
+}
+
+async function nativeKeyOrder(db: Client) {
+  const { rows } = await db.query<{ key: string[]; ordinal: number }>(`
+    SELECT ARRAY['foreign key', ns.nspname, c.relname, co.conname] AS key,
+      row_number() OVER (ORDER BY co.oid)::int AS ordinal
+    FROM pg_catalog.pg_constraint co
+    JOIN pg_catalog.pg_class c ON c.oid = co.conrelid
+    JOIN pg_catalog.pg_namespace ns ON ns.oid = c.relnamespace
+    WHERE co.contype = 'f' AND ns.nspname = 'public'
+  `);
+  return new Map(
+    rows.map(({ key, ordinal }) => [JSON.stringify(key), ordinal]),
+  );
+}
+
+export const crossingKeys = (catalog: CatalogObject[]) =>
+  catalog.filter(
+    (row) =>
+      row.details.reference?.schema === "public" &&
+      destination(row) !==
+        (networkTables.has(row.details.reference.table) ? "mainnet" : "shared"),
+  );
+
+// Ticket 54 will fill these steps after the owner has decided the policy.
+async function applyCrossingKeyDecision(): Promise<void> {}
+async function reverseCrossingKeyDecision(): Promise<void> {}
+
+async function transaction(
+  db: Client,
+  readOnly: boolean,
+  run: () => Promise<void>,
+) {
+  await db.query(readOnly ? "BEGIN READ ONLY" : "BEGIN");
+  try {
+    await db.query("SET LOCAL lock_timeout = '5s'");
+    await db.query("SET LOCAL statement_timeout = '5min'");
+    await db.query("SET LOCAL standard_conforming_strings = on");
+    await run();
+    await db.query(readOnly ? "ROLLBACK" : "COMMIT");
+  } catch (error) {
+    await db.query("ROLLBACK");
+    throw error;
+  }
+}
+
+export async function move(
+  db: Client,
+  time: Time,
+  mode: "move" | "dry-run" | "rollback",
+  log: (message: string) => void,
+) {
+  await transaction(db, mode === "dry-run", async () => {
+    if (mode !== "dry-run") {
+      await db.query("SELECT pg_catalog.pg_advisory_xact_lock(40, 45)");
+    }
+    const schemas = await userSchemas(db);
+    const expected =
+      mode === "rollback"
+        ? ["mainnet", "preprod", "public", "shared"]
+        : ["public"];
+    if (JSON.stringify(schemas) !== JSON.stringify(expected)) {
+      throw new RehearsalError(
+        `Expected schemas ${expected.join(", ")}. Found ${schemas.join(", ")}.`,
+      );
+    }
+
+    if (mode === "rollback") {
+      const originals = await readCatalog(db, ["mainnet", "shared", "public"]);
+      verifyInventory(originals, true);
+      await time("Ticket 54 reversal (pending)", reverseCrossingKeyDecision);
+      await time("Remove empty Preprod", async () => {
+        const preprod = await readCatalog(
+          db,
+          ["preprod"],
+          ["preprod", "shared", "public"],
+        );
+        const tables = preprod.filter(({ kind }) => kind === "table");
+        const names = tables.map((row) => qualified(row.schema, row.name));
+        if (names.length) {
+          await db.query(
+            `LOCK TABLE ${names.join(", ")} IN ACCESS EXCLUSIVE MODE`,
+          );
+          for (const name of names) {
+            const {
+              rows: [row],
+            } = await db.query<{ occupied: boolean }>(
+              `SELECT EXISTS (SELECT FROM ${name}) AS occupied`,
+            );
+            if (row.occupied)
+              throw new RehearsalError(`Rollback requires empty ${name}.`);
+          }
+          await db.query(`DROP TABLE ${names.join(", ")} RESTRICT`);
+        }
+        for (const kind of ["function", "enum"]) {
+          const objects = preprod.filter((row) => row.kind === kind);
+          if (objects.length) {
+            await db.query(
+              `DROP ${ddlKinds.get(kind)} ${objects.map(objectIdentifier).join(", ")} RESTRICT`,
+            );
+          }
+        }
+        await db.query("DROP SCHEMA preprod RESTRICT");
+      });
+      await time("Restore public objects", async () => {
+        for (const row of originals.filter(
+          (row) =>
+            row.schema !== "public" &&
+            ddlKinds.has(row.kind) &&
+            !row.details.ownedBy,
+        )) {
+          await db.query(setSchema(row, "public"));
+        }
+        await db.query("DROP SCHEMA mainnet, shared RESTRICT");
+      });
+      return;
+    }
+
+    const catalog = await time(
+      "Validate source and resolve placement",
+      async () => {
+        const rows = await readCatalog(db, schemas);
+        verifyInventory(rows);
+        return rows;
+      },
+    );
+    const objects = moveObjects(catalog);
+    const clone = cloneDefinitions(catalog, await nativeKeyOrder(db));
+    if (mode === "dry-run") {
+      for (const row of objects) {
+        log(
+          `${objectName(row)} → ${destination(row)} (${row.kind === "table" ? "ACCESS EXCLUSIVE on relation and dependent indexes" : "DDL object locks"})`,
+        );
+      }
+      for (const name of [...networkTables].sort()) {
+        log(
+          `Clone mainnet.${name} → preprod.${name} (locks on the new table and its indexes).`,
+        );
+      }
+      log(
+        `Preprod: ${clone.length} DDL statements. Native key creation also locks referenced shared tables (SHARE ROW EXCLUSIVE).`,
+      );
+    } else {
+      await time("Create schemas", async () => {
+        await db.query(
+          "CREATE SCHEMA shared; CREATE SCHEMA mainnet; CREATE SCHEMA preprod",
+        );
+      });
+      await time("Relocate objects in place", async () => {
+        for (const row of objects) {
+          try {
+            await db.query(setSchema(row, destination(row)));
+          } catch (error) {
+            throw new RehearsalError(
+              `Move ${row.kind} ${objectName(row)}: ${sqlState(error)}.`,
+            );
+          }
+        }
+      });
+      await time("Create empty Preprod definitions", async () => {
+        await db.query("SET LOCAL search_path = preprod, shared, public");
+        // Legacy function bodies are preserved in this skeleton. Ticket 19 supplies
+        // the qualified bodies for the release after placement and before reopening.
+        await db.query("SET LOCAL check_function_bodies = off");
+        for (const [index, sql] of clone.entries()) {
+          try {
+            await db.query(sql);
+          } catch (error) {
+            throw new RehearsalError(
+              `Preprod definition ${index + 1} of ${clone.length}: ${sqlState(error)}.`,
+            );
+          }
+        }
+      });
+    }
+
+    for (const row of crossingKeys(catalog)) {
+      const ref = row.details.reference;
+      log(
+        `${destination(row)}.${row.table}.${row.name} → ${ref && (networkTables.has(ref.table) ? "mainnet" : "shared")}.${ref?.table} (undecided, native in rehearsal, DELETE ${ref?.onDelete}, UPDATE ${ref?.onUpdate})`,
+      );
+    }
+    await time(
+      "Ticket 54 crossing-key decision (pending)",
+      applyCrossingKeyDecision,
+    );
+    if (mode === "move") {
+      await time("Assert placement before commit", async () => {
+        verifyInventory(
+          await readCatalog(db, ["mainnet", "shared", "public"]),
+          true,
+        );
+        const clones = await readCatalog(
+          db,
+          ["preprod"],
+          ["preprod", "shared", "public"],
+        );
+        const cloned = clones
+          .filter(({ kind }) => kind === "table")
+          .map(({ name }) => name);
+        if (
+          cloned.length !== networkTables.size ||
+          cloned.some((name) => !networkTables.has(name))
+        ) {
+          throw new RehearsalError(
+            "Preprod table placement differs from network-tables.json.",
+          );
+        }
+      });
+    }
+  });
+}
