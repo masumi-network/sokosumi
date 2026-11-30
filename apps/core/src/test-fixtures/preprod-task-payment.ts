@@ -187,17 +187,21 @@ export async function send(
   taskId: string,
   body: unknown,
   network?: Network,
+  mode = "",
 ): Promise<Answer> {
-  const response = await app.request(`${ORIGIN}/v1/tasks/${taskId}/events`, {
-    method: "POST",
-    headers: {
-      origin: ORIGIN,
-      "content-type": "application/json",
-      authorization: `Bearer ${token}`,
-      ...(network && { [NETWORK_HEADER]: network }),
+  const response = await app.request(
+    `${ORIGIN}/v1/tasks/${taskId}/events${mode}`,
+    {
+      method: "POST",
+      headers: {
+        origin: ORIGIN,
+        "content-type": "application/json",
+        authorization: `Bearer ${token}`,
+        ...(network && { [NETWORK_HEADER]: network }),
+      },
+      body: JSON.stringify(body),
     },
-    body: JSON.stringify(body),
-  });
+  );
   return { status: response.status, body: await response.json() };
 }
 

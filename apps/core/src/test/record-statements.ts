@@ -1,10 +1,11 @@
 import { Client, Pool } from "pg";
 import { vi } from "vitest";
 
-/** Every statement the pool's connections send, with its bound values. */
+/** Every statement the pool's connections send, with its bound values and its connection. */
 export function recordStatements() {
   const statements: unknown[][] = [];
   const texts: string[] = [];
+  const clients: Client[] = [];
   const checkouts: unknown[] = [];
   const emit = Pool.prototype.emit;
   const acquireSpy = vi
@@ -19,6 +20,7 @@ export function recordStatements() {
     ...args: unknown[]
   ) {
     const [first, second] = args as [unknown, unknown];
+    clients.push(this);
     texts.push(
       typeof first === "string"
         ? first
@@ -34,6 +36,7 @@ export function recordStatements() {
   return {
     statements,
     texts,
+    clients,
     checkouts,
     restore: () => {
       spy.mockRestore();
