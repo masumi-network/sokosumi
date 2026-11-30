@@ -127,8 +127,10 @@ export interface BuildContextPacketInput extends ContextPacketReaderInput {
   personAsked?: boolean;
   /** Capabilities granted on this turn, used to clarify scheduled-run tools. */
   grantedCapabilities?: readonly SokoBotCapability[];
-  /** Meeting-prep scheduled turns keep their compact prompt without scheduled-run tool hints. */
+  /** Meeting-prep scheduled turns keep their compact prompt without scheduled-run hints. */
   meetingPrep?: boolean;
+  /** True when the bot runs on Cuso's CMO profile (no single owner direct chat). */
+  cmo?: boolean;
   /** State Core holds for this turn, such as an open account question. */
   extraHints?: readonly string[];
   /** The lasting preference saved from this message before the turn. */
@@ -145,6 +147,30 @@ const LIKELY_SIGNAL = 0.6;
 const UNLIKELY_SIGNAL = 0.2;
 /** Tasks a typed turn carries when it is not about the board. */
 const OFF_TOPIC_TASKS = 8;
+
+export const SCHEDULED_RUN_OWNER_REPORT_HINT =
+  "To report to your owner on a scheduled run, write the report directly in your final reply — it is delivered to your owner's chat automatically. Do not call send_message with your owner's name.";
+
+/**
+ * Clarifies owner reporting on personal non-meeting-prep SCHEDULE turns so the
+ * run delivers its report in the final reply instead of calling `send_message`
+ * addressed to the owner's own name. Shared team bots and Cuso CMO have no
+ * single owner direct chat and skip this hint.
+ */
+export function scheduledRunOwnerReportHint(
+  source: string | null | undefined,
+  options?: { meetingPrep?: boolean; shared?: boolean; cmo?: boolean },
+): string | null {
+  if (
+    source !== "SCHEDULE" ||
+    options?.meetingPrep ||
+    options?.shared ||
+    options?.cmo
+  ) {
+    return null;
+  }
+  return SCHEDULED_RUN_OWNER_REPORT_HINT;
+}
 
 const SCHEDULED_TASK_CAPABILITIES = [
   "create_task",
@@ -201,7 +227,15 @@ export function triggerHints(input: BuildContextPacketInput): string[] {
       input.grantedCapabilities,
       { meetingPrep: input.meetingPrep },
     );
-    return scheduleTaskHint ? [scheduleTaskHint] : [];
+    const reportHint = scheduledRunOwnerReportHint(input.source, {
+      meetingPrep: input.meetingPrep,
+      shared: Boolean(input.sharedScope) || input.userId === null,
+      cmo: input.cmo === true,
+    });
+    return [
+      ...(scheduleTaskHint ? [scheduleTaskHint] : []),
+      ...(reportHint ? [reportHint] : []),
+    ];
   }
   const { signals } = input.classification;
   return [
@@ -1082,7 +1116,10 @@ export class ContextPacketBuilder {
       storedMemory,
       TEXT_LIMITS.memoryBytes,
     );
-    const hints = [...triggerHints(input), ...(input.extraHints ?? [])];
+    const hints = [
+      ...triggerHints(marketing ? { ...input, cmo: true } : input),
+      ...(input.extraHints ?? []),
+    ];
     const packetWithoutHash: ContextPacketWithoutHash = {
       schemaVersion: 1,
       generatedAt,

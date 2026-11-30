@@ -280,10 +280,16 @@ const SEND_MESSAGE_DESCRIPTION_REWRITES: Readonly<
   ],
 };
 
+const CMO_CONCISE_WRITE_STRATEGY_CHANGE_REWRITE: readonly [string, string] = [
+  "with change (the owner's request in their own words, plus what the chat says it needs)",
+  "with change (keep it concise: 2 to 4 plain sentences in the owner's words stating what the owner asked to change and the key verified facts or dates, not a long essay)",
+];
+
 /** A tool's description as this version's bot reads it. */
 export function sokoBotToolDescription(
   capability: SokoBotCapability,
-  version: Pick<SokoBotVersion, "texts" | "autoResultCards" | "messaging">,
+  version: Pick<SokoBotVersion, "texts" | "autoResultCards" | "messaging"> &
+    Partial<Pick<SokoBotVersion, "skills" | "cmoChatGuidance">>,
 ): string {
   const base =
     version.texts === "cmo"
@@ -293,7 +299,7 @@ export function sokoBotToolDescription(
     version.messaging === "send_message"
       ? SEND_MESSAGE_DESCRIPTION_REWRITES[capability]
       : undefined;
-  const rewritten = swaps
+  let rewritten = swaps
     ? swaps.reduce((text, [from, to]) => {
         if (!text.includes(from))
           throw new Error(
@@ -302,6 +308,20 @@ export function sokoBotToolDescription(
         return text.replaceAll(from, to);
       }, base)
     : base;
+  if (
+    capability === "write_strategy" &&
+    version.texts === "cmo" &&
+    (version.cmoChatGuidance === true ||
+      (version.skills !== undefined && cmoAppliesChanges(version.skills)))
+  ) {
+    const [from, to] = CMO_CONCISE_WRITE_STRATEGY_CHANGE_REWRITE;
+    if (!rewritten.includes(from)) {
+      throw new Error(
+        `cmo concise write_strategy description rewrite no longer finds: ${from}`,
+      );
+    }
+    rewritten = rewritten.replaceAll(from, to);
+  }
   return applyAutoResultCardsToolDescription(capability, rewritten, version);
 }
 

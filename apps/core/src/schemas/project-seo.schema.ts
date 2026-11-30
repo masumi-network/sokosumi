@@ -55,6 +55,7 @@ import {
   seoSerpSeriesSchema,
   seoShareOfVoiceSchema,
 } from "./project-seo-rankings.schema";
+import { seoReviewTargetSchema } from "./project-seo-review-dismissal.schema";
 import { seoWorkspaceSeasonalIdeaSchema } from "./project-seo-seasonal.schema";
 import { seoStrategySchema } from "./project-seo-strategy.schema";
 import {
@@ -667,6 +668,7 @@ export const projectSeoWorkspaceSchema = z
     competitors: z.array(seoCompetitorSchema),
     findings: z.array(seoFindingSchema),
     actions: z.array(seoActionSchema),
+    reviewDismissals: z.array(seoReviewTargetSchema).optional(),
     metricsStatus: z.enum([
       "not_connected",
       "available",

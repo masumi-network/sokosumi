@@ -10,7 +10,11 @@ import {
   type ShortVideoFormat,
   type VideoShape,
 } from "@sokosumi/utils";
-import { internalServerError, notFound } from "@/helpers/error";
+import {
+  internalServerError,
+  notFound,
+  unprocessableEntity,
+} from "@/helpers/error";
 import prisma from "@/lib/db/prisma";
 import {
   requireProjectAccess,
@@ -26,6 +30,7 @@ import {
 } from "@/lib/image-studio/failure-reason";
 import {
   assetSelect,
+  downloadableAssetWhere,
   jobSelect,
   olderStudioRows,
   type StudioPageCursor,
@@ -337,6 +342,7 @@ export async function listRecentStudioProjects(options: {
   const where = {
     workspaceId: options.workspaceId,
     mediaType: ProjectImageMediaType.IMAGE,
+    hiddenAt: null,
     project: {
       closedAt: null,
       hides: { none: { userId: options.userId } },
@@ -445,7 +451,11 @@ export async function getAsset(options: {
 }): Promise<AssetView> {
   await requireProjectAccess(options);
   const asset = await prisma.projectImageAsset.findFirst({
-    where: { id: options.assetId, projectId: options.projectId },
+    where: {
+      id: options.assetId,
+      projectId: options.projectId,
+      ...downloadableAssetWhere,
+    },
     select: assetSelect,
   });
   if (!asset) throw notFound("Image not found");
@@ -479,7 +489,11 @@ export async function openAssetStream(options: {
 }> {
   await requireProjectAccess(options);
   const asset = await prisma.projectImageAsset.findFirst({
-    where: { id: options.assetId, projectId: options.projectId },
+    where: {
+      id: options.assetId,
+      projectId: options.projectId,
+      ...downloadableAssetWhere,
+    },
     select: {
       blobPathname: true,
       contentType: true,
@@ -522,6 +536,7 @@ export async function openAssetStream(options: {
 /** Server-internal read used when building a provider reference. */
 export async function readAssetBytes(
   blobPathname: string,
+  maxBytes = Number.POSITIVE_INFINITY,
 ): Promise<Uint8Array> {
   const result = await studioGet(blobPathname, {
     access: "private",
@@ -536,8 +551,12 @@ export async function readAssetBytes(
   for (;;) {
     const { done, value } = await reader.read();
     if (done) break;
-    chunks.push(value);
     total += value.byteLength;
+    if (total > maxBytes) {
+      await reader.cancel();
+      throw unprocessableEntity("The studio asset exceeds the allowed size.");
+    }
+    chunks.push(value);
   }
   const bytes = new Uint8Array(total);
   let offset = 0;

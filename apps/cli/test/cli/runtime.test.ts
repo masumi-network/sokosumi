@@ -3,7 +3,7 @@ import { spawn } from "node:child_process";
 import { chmodSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import test from "node:test";
+import { test } from "vitest";
 import { PREPROD_API_URL } from "../../src/auth/config.js";
 import type { CredentialStore } from "../../src/auth/secure-store.js";
 import { type CliDependencies, runCli } from "../../src/cli/index.js";
@@ -88,7 +88,7 @@ for (const mode of [
     });
     child.stdin.on("error", () => {});
     const timeout = setTimeout(() => child.kill("SIGKILL"), 5_000);
-    t.after(() => {
+    t.onTestFinished(() => {
       clearTimeout(firstWrite);
       clearTimeout(lastWrite);
       clearTimeout(timeout);

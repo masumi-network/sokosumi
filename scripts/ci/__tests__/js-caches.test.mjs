@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readdir, readFile } from "node:fs/promises";
 import path from "node:path";
-import { describe, it } from "node:test";
+import { describe, it } from "vitest";
 
 const repoRoot = path.resolve(import.meta.dirname, "../../..");
 const workflowsDir = path.join(repoRoot, ".github", "workflows");
@@ -92,7 +92,7 @@ describe("Apple CI triggers", () => {
     );
     assert.match(
       lint,
-      /if: \(github\.event_name == 'pull_request' \|\| github\.event_name == 'merge_group'\) && needs\.changes\.outputs\.apple == 'true'/,
+      /if: \(github\.event_name == 'pull_request' \|\| github\.event_name == 'merge_group'\) && needs\.changes\.outputs\.lint == 'true'/,
     );
     assert.doesNotMatch(test, /github\.event_name == 'push'/);
     assert.doesNotMatch(lint, /github\.event_name == 'push'/);

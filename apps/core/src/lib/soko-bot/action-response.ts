@@ -469,9 +469,18 @@ async function cmoSavedRecord(
   return saves > 0;
 }
 
+const DIRECT_UPCOMING_SOCIAL_POST_CHANGE_CAPABILITIES = new Set([
+  "create_social_post",
+  "update_social_post",
+  "update_social_posts",
+  "schedule_social_post",
+  "cancel_social_post",
+]);
+
 async function cmoWriteStrategyReceiptLines(
   tx: Prisma.TransactionClient,
   turnId: string,
+  hasDirectSocialPostChanges: boolean,
 ): Promise<string[]> {
   const calls = await tx.sokoBotToolCall.findMany({
     where: {
@@ -524,8 +533,7 @@ async function cmoWriteStrategyReceiptLines(
       }
     }
   }
-  const lines: string[] = [];
-  for (const call of written) {
+  const resolved = written.map((call) => {
     const record = call.result as Record<string, unknown>;
     const versionId =
       typeof record.versionId === "string" ? record.versionId : null;
@@ -539,13 +547,22 @@ async function cmoWriteStrategyReceiptLines(
       versionId && recoveredByVersion.has(versionId)
         ? (recoveredByVersion.get(versionId) ?? [])
         : rawChanged;
+    return { record, changed };
+  });
+  const hasUpcomingPostChanges =
+    hasDirectSocialPostChanges ||
+    resolved.some(({ changed }) => changed.length > 0);
+  const lines: string[] = [];
+  for (const { record, changed } of resolved) {
     if (changed.length > 0) {
       lines.push(...changed);
     } else if (record.approved === true) {
       lines.push("Updated marketing strategy.");
     } else if (typeof record.upcomingPosts === "string") {
       lines.push(
-        "Saved a new strategy version waiting for your approval; no upcoming post changed.",
+        hasUpcomingPostChanges
+          ? "Saved a new strategy version waiting for your approval."
+          : "Saved a new strategy version waiting for your approval; no upcoming post changed.",
       );
     } else {
       lines.push("Saved marketing strategy.");
@@ -559,6 +576,27 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
 }
 
 /** Model text cannot confer evidence. Replays reference original committed proof. */
+function isRedirectedOwnerSelfMessage(call: {
+  capability: string;
+  status: string;
+  result: unknown;
+}): boolean {
+  if (call.capability !== "send_message" || call.status !== "COMPLETED") {
+    return false;
+  }
+  if (
+    !call.result ||
+    typeof call.result !== "object" ||
+    Array.isArray(call.result)
+  ) {
+    return false;
+  }
+  return (
+    "deliveredInFinalReply" in call.result &&
+    call.result.deliveredInFinalReply === true
+  );
+}
+
 export async function buildActionResponse(
   scope: NetworkScope,
   tx: Prisma.TransactionClient,
@@ -581,8 +619,10 @@ export async function buildActionResponse(
   });
   const calls = turnCalls.filter(
     (call) =>
-      ACTION_CAPABILITIES.has(call.capability) ||
-      (call.capability === "investor_warm_paths" && call.disposition !== null),
+      !isRedirectedOwnerSelfMessage(call) &&
+      (ACTION_CAPABILITIES.has(call.capability) ||
+        (call.capability === "investor_warm_paths" &&
+          call.disposition !== null)),
   );
   const replayIds = calls.flatMap((call) =>
     call.replayedReceiptId ? [call.replayedReceiptId] : [],
@@ -717,21 +757,6 @@ export async function buildActionResponse(
       .filter((call) => call.capability === "assign_task")
       .map((call) => call.targetId),
   );
-  // One line per kind of effect: a hire recorded twice, or one Task reached
-  // two ways, is still one thing done, and thirteen archives are one line.
-  const receiptLines = collapseActionLines(
-    unique.map((call) => ({
-      head: `${call.turnId !== turnId ? "Previously verified: " : ""}${
-        call.disposition === "ALREADY_SATISFIED"
-          ? "Already satisfied"
-          : actionLabel(call)
-      }`,
-      target: actionTarget(call, tasks, jobAgents, assignedTaskIds, seoTasks),
-    })),
-  );
-  // Cuso reports through a card in the founder's chat. Once he filed one this
-  // turn, the receipts repeat the card; only refusals and unknowns, which the
-  // card does not carry, still follow as lines.
   // One read of the turn serves every question about it below.
   let turnRow:
     | Promise<{
@@ -747,10 +772,40 @@ export async function buildActionResponse(
     });
     return turnRow;
   };
-  const turnVersion = async () =>
-    getSokoBotVersion((await turnInfo())?.versionId);
-  const isCmo = async () => (await turnVersion()).profile === "cmo";
-  const reportedByCard = await cmoReportedByCard(tx, turnId, await isCmo());
+  const version = getSokoBotVersion((await turnInfo())?.versionId);
+  const cmo = version.profile === "cmo";
+  const webOrigin = cmo ? getWebAppBaseUrl() : null;
+  // One line per kind of effect: a hire recorded twice, or one Task reached
+  // two ways, is still one thing done, and thirteen archives are one line.
+  // For CMO turns, strip Sokosumi link targets before joining while keeping
+  // each distinct raw target as the dedup key so repeated post edits format
+  // cleanly as "Updated social post (3×)." instead of orphan commas.
+  const receiptLines = collapseActionLines(
+    unique.map((call) => {
+      const rawTarget = actionTarget(
+        call,
+        tasks,
+        jobAgents,
+        assignedTaskIds,
+        seoTasks,
+      );
+      return {
+        head: `${call.turnId !== turnId ? "Previously verified: " : ""}${
+          call.disposition === "ALREADY_SATISFIED"
+            ? "Already satisfied"
+            : actionLabel(call)
+        }`,
+        target: webOrigin
+          ? withoutSokosumiLinks(rawTarget, webOrigin).trim()
+          : rawTarget,
+        key: rawTarget,
+      };
+    }),
+  );
+  // Cuso reports through a card in the founder's chat. Once he filed one this
+  // turn, the receipts repeat the card; only refusals and unknowns, which the
+  // card does not carry, still follow as lines.
+  const reportedByCard = await cmoReportedByCard(tx, turnId, cmo);
   // A refused attempt matters to an owner who asked for it. On a turn the bot
   // started itself nobody did, and "Not confirmed: …" read as a failure notice
   // at the top of a morning update. An unknown outcome is always said.
@@ -766,9 +821,12 @@ export async function buildActionResponse(
   // direct action receipts (e.g., standalone post edits) even after
   // report_update so empty or cut replies still render every confirmed change.
   const selfContainedCmo =
-    cmoSelfContainedChatReply(await turnVersion()) && (await isOwnerStarted());
+    cmoSelfContainedChatReply(version) && (await isOwnerStarted());
+  const hasDirectSocialPostChanges = unique.some((call) =>
+    DIRECT_UPCOMING_SOCIAL_POST_CHANGE_CAPABILITIES.has(call.capability),
+  );
   const strategyReceiptLines = selfContainedCmo
-    ? await cmoWriteStrategyReceiptLines(tx, turnId)
+    ? await cmoWriteStrategyReceiptLines(tx, turnId, hasDirectSocialPostChanges)
     : [];
   const confirmedReceiptLines = [...strategyReceiptLines, ...receiptLines];
   const actionText: string[] =
@@ -874,7 +932,7 @@ export async function buildActionResponse(
       : narrative?.message || null;
   let savedCmoRecord: boolean | undefined;
   const hasCmoSavedRecord = async () => {
-    savedCmoRecord ??= await cmoSavedRecord(tx, turnId, await isCmo());
+    savedCmoRecord ??= await cmoSavedRecord(tx, turnId, cmo);
     return savedCmoRecord;
   };
   const workCompletedCleanly =
@@ -900,8 +958,7 @@ export async function buildActionResponse(
   // the same in plain words, so they are shown only when it wrote none. A
   // CMO bot (Cuso) never shows them: its reports are cards in the founder's
   // chat, and raw ids and statuses there read as a leak.
-  const showObservations =
-    !message && observations.length > 0 && !(await isCmo());
+  const showObservations = !message && observations.length > 0 && !cmo;
   const narrativeText = message
     ? [message]
     : actionText.length
@@ -924,6 +981,7 @@ export async function buildActionResponse(
     !(await isOwnerStarted());
   const silent =
     (!calls.length &&
+      !strategyReceiptLines.length &&
       (narrative?.kind === "SILENT" ||
         isSokoBotSilentAnswer(answerText) ||
         (actionRequested && nothingToSay && !(await isOwnerStarted())))) ||
@@ -945,7 +1003,7 @@ export async function buildActionResponse(
   // (28×)." beside them is bookkeeping. Refusals and unknowns still show.
   // When Core cut his words, the receipts are what says what he did.
   const receiptsShown =
-    message && !narrative?.replyCheck && (await isCmo())
+    message && !narrative?.replyCheck && cmo
       ? actionText.filter((line) => !confirmedReceiptLines.includes(line))
       : actionText;
   const text =
@@ -964,7 +1022,7 @@ export async function buildActionResponse(
             // it, or call a delivered video "nothing changed".
             "Nothing to add."
           : actionRequested && !(await hasCmoSavedRecord())
-            ? (await isCmo()) && Boolean((await turnInfo())?.parentTurnId)
+            ? cmo && Boolean((await turnInfo())?.parentTurnId)
               ? // A follow-up of Cuso's that changed nothing (it fetched a
                 // finished picture) has nothing to tell: CMO's chat already
                 // shows what was made, where he started it.
@@ -1010,8 +1068,8 @@ export async function buildActionResponse(
     observations,
     unfulfilledActions,
     // Cuso's owner reads this in CMO.xyz, where nothing opens Sokosumi.
-    answerText: (await isCmo())
-      ? withoutSokosumiLinks(checked, getWebAppBaseUrl())
+    answerText: webOrigin
+      ? withoutSokosumiLinks(checked, webOrigin)
       : linkCalendarContacts(checked, turnCalls),
   };
 }

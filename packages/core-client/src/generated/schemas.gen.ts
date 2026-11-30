@@ -24741,6 +24741,57 @@ export const StudioProductIdentitySchema = {
     ]
 } as const;
 
+export const DrawStudioAgentSvgRequestSchema = {
+    type: 'object',
+    properties: {
+        prompt: {
+            type: 'string',
+            minLength: 1,
+            maxLength: 4000
+        },
+        idempotencyKey: {
+            type: 'string',
+            minLength: 8,
+            maxLength: 200
+        },
+        svg: {
+            type: 'string',
+            maxLength: 131072
+        },
+        aspectRatio: {
+            type: 'string',
+            enum: [
+                '1:1',
+                '4:3',
+                '3:4',
+                '16:9',
+                '9:16',
+                '3:2',
+                '2:3',
+                '4:5',
+                '5:4'
+            ],
+            default: '1:1'
+        },
+        placementId: {
+            type: [
+                'string',
+                'null'
+            ],
+            minLength: 1,
+            maxLength: 100
+        },
+        experimentArm: {
+            $ref: '#/components/schemas/StudioRouterArm'
+        }
+    },
+    required: [
+        'prompt',
+        'idempotencyKey',
+        'svg'
+    ]
+} as const;
+
 export const StudioAgentBrandContextSchema = {
     type: 'object',
     properties: {
@@ -24841,9 +24892,9 @@ export const StudioAgentBrandContextSchema = {
             type: 'array',
             items: {
                 type: 'string',
-                maxLength: 180
+                pattern: '^#(?:[0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})$'
             },
-            maxItems: 3
+            maxItems: 8
         },
         fonts: {
             type: 'array',
@@ -48374,7 +48425,7 @@ export const StudioBrandLookSchema = {
             type: 'array',
             items: {
                 type: 'string',
-                pattern: '^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/i'
+                pattern: '^#(?:[0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})$'
             },
             maxItems: 8
         },
@@ -49664,6 +49715,12 @@ export const ProjectSeoWorkspaceSchema = {
                 $ref: '#/components/schemas/ProjectSeoAction'
             }
         },
+        reviewDismissals: {
+            type: 'array',
+            items: {
+                $ref: '#/components/schemas/ProjectSeoReviewTarget'
+            }
+        },
         metricsStatus: {
             type: 'string',
             enum: [
@@ -50613,6 +50670,10 @@ export const ProjectSeoWorkspaceSchema = {
                     },
                     taskId: {
                         type: 'string'
+                    },
+                    observationId: {
+                        type: 'string',
+                        format: 'uuid'
                     },
                     propertyId: {
                         type: 'string'
@@ -52620,6 +52681,15 @@ export const SeoAuditPlanSchema = {
                             'measure'
                         ]
                     },
+                    priority: {
+                        type: 'string',
+                        enum: [
+                            'high',
+                            'medium',
+                            'low',
+                            'uncertain'
+                        ]
+                    },
                     action: {
                         type: 'string',
                         minLength: 1,
@@ -54366,6 +54436,39 @@ export const ProjectSeoBodyDraftSchema = {
     ]
 } as const;
 
+export const ProjectSeoReviewTargetSchema = {
+    type: 'object',
+    properties: {
+        kind: {
+            type: 'string',
+            enum: [
+                'finding',
+                'plan_step',
+                'page_speed',
+                'discovery_action',
+                'property_suggestion',
+                'site_target',
+                'strategy_action'
+            ]
+        },
+        observationId: {
+            type: 'string',
+            format: 'uuid'
+        },
+        targetId: {
+            type: 'string',
+            minLength: 1,
+            maxLength: 12000
+        }
+    },
+    required: [
+        'kind',
+        'observationId',
+        'targetId'
+    ],
+    additionalProperties: false
+} as const;
+
 export const ProjectSeoMetricSchema = {
     type: 'object',
     properties: {
@@ -55154,6 +55257,10 @@ export const ProjectSeoSiteEvidenceSchema = {
     properties: {
         taskId: {
             type: 'string'
+        },
+        observationId: {
+            type: 'string',
+            format: 'uuid'
         },
         auditPageUrl: {
             type: 'string',
@@ -58615,6 +58722,103 @@ export const SetProjectSeoActionDismissedRequestSchema = {
     required: [
         'observationId',
         'actionId',
+        'dismissed'
+    ],
+    additionalProperties: false
+} as const;
+
+export const SetProjectSeoReviewDismissedRequestSchema = {
+    type: 'object',
+    properties: {
+        kind: {
+            type: 'string',
+            enum: [
+                'finding',
+                'plan_step',
+                'page_speed',
+                'discovery_action',
+                'property_suggestion',
+                'site_target',
+                'strategy_action'
+            ]
+        },
+        observationId: {
+            type: 'string',
+            format: 'uuid'
+        },
+        targetId: {
+            type: 'string',
+            minLength: 1,
+            maxLength: 12000
+        },
+        additionalFindingIds: {
+            type: 'array',
+            items: {
+                type: 'string',
+                minLength: 1,
+                maxLength: 12000
+            },
+            minItems: 1,
+            maxItems: 100,
+            description: 'Other findings in the same displayed issue. All device findings are updated together.'
+        },
+        dismissed: {
+            type: 'boolean'
+        },
+        view: {
+            type: 'object',
+            properties: {
+                scopeId: {
+                    type: 'string',
+                    format: 'uuid'
+                },
+                pageId: {
+                    type: 'string',
+                    format: 'uuid'
+                },
+                pageIds: {
+                    type: 'array',
+                    items: {
+                        type: 'string',
+                        format: 'uuid'
+                    },
+                    minItems: 1,
+                    maxItems: 10
+                },
+                from: {
+                    type: 'string',
+                    pattern: '^\\d{4}-\\d{2}-\\d{2}$'
+                },
+                to: {
+                    type: 'string',
+                    pattern: '^\\d{4}-\\d{2}-\\d{2}$'
+                },
+                channel: {
+                    type: 'string',
+                    enum: [
+                        'all',
+                        'organic',
+                        'ai_assistant'
+                    ]
+                },
+                searchType: {
+                    type: 'string',
+                    enum: [
+                        'web',
+                        'image',
+                        'video',
+                        'news',
+                        'discover',
+                        'googleNews'
+                    ]
+                }
+            }
+        }
+    },
+    required: [
+        'kind',
+        'observationId',
+        'targetId',
         'dismissed'
     ],
     additionalProperties: false
@@ -77909,7 +78113,7 @@ export const MasumiPaymentSchema = {
                     amount: {
                         type: 'string',
                         minLength: 1,
-                        maxLength: 25,
+                        maxLength: 19,
                         pattern: '^\\d+$',
                         example: '470000000000'
                     },

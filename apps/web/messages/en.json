@@ -2663,17 +2663,20 @@
           "runSkipped": "Skipped",
           "taskRunNow": "Run now",
           "runMoved": "Moved",
+          "dueNow": "Due now",
+          "dueNowHint": "Its task is on the way",
           "createdTasks": "Tasks created",
           "noCreatedTasks": "No tasks created yet.",
           "properties": "Properties",
           "state": "State",
           "rule": "Repeats",
           "nextRun": "Next run",
+          "thenRun": "Then",
           "ends": "Ends",
           "assignee": "Assignee",
           "project": "Project",
           "noProject": "No project",
-          "released": "Runs so far",
+          "released": "Scheduled runs so far",
           "endsOn": "On {date}",
           "endsAfter": "After {count, plural, one {# run} other {# runs}}",
           "endsNever": "Never"
@@ -3063,6 +3066,7 @@
         "title": "Social posts",
         "newPost": "New post",
         "moreActionsNamed": "Post actions for {handle}",
+        "editNamed": "Edit {handle}",
         "thisDraft": "this draft",
         "noAccount": "No account",
         "outcomes": {
@@ -10702,6 +10706,7 @@
         "noCoworkerFits": "No Coworker fits this yet.",
         "createTask": "Create a task",
         "editTags": "Edit tags",
+        "showAllTags": "Show all",
         "editTagsTitle": "Tags for this message",
         "editTagsNote": "Everyone in this chat sees your change.",
         "moreTags": "More tags",
@@ -14079,7 +14084,9 @@
           "restore": "Restore",
           "saved": "Action dismissed",
           "restored": "Action restored",
-          "note": "Dismissed only hides the action from the lists. It is not verified: the checks keep what they found, and a later check can propose it again."
+          "note": "Dismissed only hides the action from the lists. It is not verified: the checks keep what they found, and a later check can propose it again.",
+          "reviewSaved": "Dismissed. It stays under Dismissed, and the checks keep what they found.",
+          "reviewRestored": "Restored"
         },
         "topicPhrase": "The public headlines contain the same phrase.",
         "topicSection": "The publisher assigned these articles to the same section.",
@@ -14838,7 +14845,6 @@
         "wording": "Suggested wording",
         "check": "How you will know it worked",
         "window": "Target month: {month}",
-        "rest": "{count, plural, one {# more action} other {# more actions}}",
         "more": "More detail",
         "kinds": {
           "access": "Access",
@@ -14848,13 +14854,23 @@
           "offsite": "Off-site",
           "measure": "Measurement"
         },
-        "ask": {
-          "title": "Ask about this plan",
-          "how": "How do I start?",
-          "why": "Why this order?",
-          "howQuestion": "How do I do the first step of my plan, “{step}”?",
-          "whyQuestion": "Why is “{step}” the first step of my plan, before the other steps?"
-        }
+        "moreSteps": "{count, plural, one {# more step} other {# more steps}}",
+        "moreStepsLabel": "More steps of the plan",
+        "priority": {
+          "high": "High priority",
+          "medium": "Medium priority",
+          "low": "Low priority",
+          "uncertain": "Priority uncertain"
+        },
+        "priorityHint": {
+          "high": "Do this before the other steps.",
+          "medium": "Do this after the high-priority steps.",
+          "low": "Do this once the higher steps are done.",
+          "uncertain": "The evidence did not settle where this step ranks."
+        },
+        "remaining": "{count, plural, one {# more recommendation from this check} other {# more recommendations from this check}}",
+        "discuss": "Discuss this plan",
+        "discussDraft": "Let’s discuss the plan that starts with “{step}”."
       },
       "reportPlan": {
         "changedShort": "Since the previous report, the first step has changed.",
@@ -14993,7 +15009,7 @@
         "statisticsMissing": "Statistics are not set up",
         "analyticsNotice": {
           "title": "Google Analytics is not connected",
-          "impact": "Analytics shows how many visits the pages in this audit receive."
+          "impact": "Prioritize full audit findings with traffic and conversion data."
         },
         "demand": {
           "title": "Checked keywords with the most searches",

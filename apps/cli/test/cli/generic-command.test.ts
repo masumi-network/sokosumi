@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import test, { type TestContext } from "node:test";
+import { test, vi } from "vitest";
 import type { CoreHttpClient } from "../../src/api/http-client.js";
 import { AuthManager } from "../../src/auth/auth-manager.js";
 import { runGenericCommand } from "../../src/cli/commands/generic.js";
@@ -15,7 +15,7 @@ interface Call {
   body: unknown;
 }
 
-function fixture(t: TestContext, response: unknown = { data: [] }) {
+function fixture(response: unknown = { data: [] }) {
   const output: string[] = [];
   const calls: Call[] = [];
   const deps: CliDependencies = {
@@ -26,9 +26,7 @@ function fixture(t: TestContext, response: unknown = { data: [] }) {
     }),
     stdout: { write: (value) => output.push(value) },
   };
-  t.mock.method(
-    globalThis,
-    "fetch",
+  vi.spyOn(globalThis, "fetch").mockImplementation(
     async (input: string | URL | Request, init?: RequestInit) => {
       const headers = new Headers(init?.headers);
       assert.equal(headers.get("Authorization"), "Bearer fixture-token");
@@ -47,9 +45,9 @@ function fixture(t: TestContext, response: unknown = { data: [] }) {
 
 const API = ["--api-url", "https://fixture.invalid"];
 
-test("agents input-schema reads the form and never starts a Job (SOKD-466)", async (t) => {
+test("agents input-schema reads the form and never starts a Job (SOKD-466)", async () => {
   const body = { data: { input_data: [{ id: "file", type: "file" }] } };
-  const f = fixture(t, body);
+  const f = fixture(body);
   await runCli([...API, "agents", "input-schema", "agent-1"], f.deps);
   assert.deepEqual(
     f.calls.map((call) => `${call.method} ${new URL(call.url).pathname}`),
@@ -63,9 +61,9 @@ for (const [command, resource] of [
   ["files", "files"],
   ["links", "links"],
 ] as const) {
-  test(`jobs ${command} prints Core's JSON for GET /jobs/{id}/${resource}`, async (t) => {
+  test(`jobs ${command} prints Core's JSON for GET /jobs/{id}/${resource}`, async () => {
     const body = { data: [{ id: `${resource}-1` }] };
-    const f = fixture(t, body);
+    const f = fixture(body);
     await runCli([...API, "jobs", command, "job 1"], f.deps);
     assert.deepEqual(f.calls, [
       {
@@ -79,8 +77,8 @@ for (const [command, resource] of [
   });
 }
 
-test("a generic command sends --query pairs and the selected Workspace", async (t) => {
-  const f = fixture(t);
+test("a generic command sends --query pairs and the selected Workspace", async () => {
+  const f = fixture();
   await runCli(
     [
       ...API,
@@ -178,9 +176,9 @@ test("a generic DELETE sends a body only when its row takes one", async () => {
   ]);
 });
 
-test("a generic Task command resolves a short identifier to the Task id", async (t) => {
+test("a generic Task command resolves a short identifier to the Task id", async () => {
   const id = "01a20919-70ff-7529-9bd5-78b72b6a3ea2";
-  const f = fixture(t, { data: { id, identifier: "SOK-12" } });
+  const f = fixture({ data: { id, identifier: "SOK-12" } });
   await runCli([...API, "tasks", "files", "SOK-12"], f.deps);
   await runCli([...API, "tasks", "files", id], f.deps);
   assert.deepEqual(
@@ -222,8 +220,8 @@ test("a generic write whose row has noBody sends no body and refuses one", async
   assert.deepEqual(calls, [{ path: "/v1/things/x-1/pause", body: undefined }]);
 });
 
-test("a write whose operation takes no body sends none and needs no input", async (t) => {
-  const f = fixture(t, { data: { id: "n-1", isRead: true } });
+test("a write whose operation takes no body sends none and needs no input", async () => {
+  const f = fixture({ data: { id: "n-1", isRead: true } });
   await runCli([...API, "notifications", "read", "n-1", "--json"], f.deps);
   await runCli([...API, "notifications", "read-all", "--json"], f.deps);
   assert.deepEqual(f.calls, [
@@ -299,16 +297,16 @@ for (const [name, argv, message] of [
     /`jobs events` takes no --input-json or --input-file/,
   ],
 ] as const) {
-  test(`a generic command rejects ${name} before calling Core`, async (t) => {
-    const f = fixture(t);
+  test(`a generic command rejects ${name} before calling Core`, async () => {
+    const f = fixture();
     await assert.rejects(runCli([...API, ...argv, "--json"], f.deps), message);
     assert.equal(f.calls.length, 0);
     assert.match(JSON.parse(f.output.join("")).error, message);
   });
 }
 
-test("a generic command encodes a path value so it stays one segment", async (t) => {
-  const f = fixture(t);
+test("a generic command encodes a path value so it stays one segment", async () => {
+  const f = fixture();
   await runCli([...API, "jobs", "events", "a/b?x#y"], f.deps);
   assert.equal(
     f.calls[0]?.url,
@@ -316,8 +314,8 @@ test("a generic command encodes a path value so it stays one segment", async (t)
   );
 });
 
-test("jobs commands send the selected Workspace", async (t) => {
-  const f = fixture(t, { data: { id: "job-1", status: "COMPLETED" } });
+test("jobs commands send the selected Workspace", async () => {
+  const f = fixture({ data: { id: "job-1", status: "COMPLETED" } });
   await runCli(
     [...API, "jobs", "get", "job-1", "--organization-slug", "utxo", "--json"],
     f.deps,
@@ -346,23 +344,25 @@ for (const [argv, message] of [
     /--organization-slug is only supported by tasks and jobs commands/,
   ],
 ] as const) {
-  test(`${argv.slice(0, 2).join(" ")} rejects ${argv.at(-2)} before calling Core`, async (t) => {
-    const f = fixture(t);
+  test(`${argv.slice(0, 2).join(" ")} rejects ${argv.at(-2)} before calling Core`, async () => {
+    const f = fixture();
     await assert.rejects(runCli([...API, ...argv], f.deps), message);
     assert.equal(f.calls.length, 0);
   });
 }
 
-test("contacts export prints Core's CSV as is", async (t) => {
+test("contacts export prints Core's CSV as is", async () => {
   const csv = 'name,email\n"Keller, Nina",nina@example.com\n';
   const output: string[] = [];
   const urls: string[] = [];
-  t.mock.method(globalThis, "fetch", async (input: string | URL | Request) => {
-    urls.push(String(input));
-    return new Response(csv, {
-      headers: { "content-type": "Text/CSV; charset=utf-8" },
-    });
-  });
+  vi.spyOn(globalThis, "fetch").mockImplementation(
+    async (input: string | URL | Request) => {
+      urls.push(String(input));
+      return new Response(csv, {
+        headers: { "content-type": "Text/CSV; charset=utf-8" },
+      });
+    },
+  );
   await runCli([...API, "contacts", "export", "--query", "stage=PROSPECT"], {
     env: { SOKOSUMI_AUTH_TOKEN: "fixture-token" },
     authManager: new AuthManager({
@@ -377,10 +377,8 @@ test("contacts export prints Core's CSV as is", async (t) => {
   assert.equal(output.join(""), csv);
 });
 
-test("a JSON command still refuses a non-JSON body", async (t) => {
-  t.mock.method(
-    globalThis,
-    "fetch",
+test("a JSON command still refuses a non-JSON body", async () => {
+  vi.spyOn(globalThis, "fetch").mockImplementation(
     async () =>
       new Response("<html>proxy</html>", {
         headers: { "content-type": "text/html" },
@@ -399,9 +397,9 @@ test("a JSON command still refuses a non-JSON body", async (t) => {
   );
 });
 
-test("tasks receipt reads a Task's receipt as a person, in the selected Workspace (SOKD-467)", async (t) => {
+test("tasks receipt reads a Task's receipt as a person, in the selected Workspace (SOKD-467)", async () => {
   const body = { data: { settled: false, txHash: null } };
-  const f = fixture(t, body);
+  const f = fixture(body);
   const id = "0199a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b";
   await runCli(
     [...API, "tasks", "receipt", id, "--organization-slug", "utxo", "--json"],
@@ -418,9 +416,9 @@ test("tasks receipt reads a Task's receipt as a person, in the selected Workspac
   assert.deepEqual(JSON.parse(f.output.join("")), body);
 });
 
-test("coworkers get reads one Coworker on any target (SOKD-479)", async (t) => {
+test("coworkers get reads one Coworker on any target (SOKD-479)", async () => {
   const body = { data: { id: "cw-1", name: "Private Coworker" } };
-  const f = fixture(t, body);
+  const f = fixture(body);
   await runCli([...API, "coworkers", "get", "cw-1", "--json"], f.deps);
   assert.deepEqual(
     f.calls.map((call) => `${call.method} ${new URL(call.url).pathname}`),
@@ -429,8 +427,8 @@ test("coworkers get reads one Coworker on any target (SOKD-479)", async (t) => {
   assert.deepEqual(JSON.parse(f.output.join("")), body);
 });
 
-test("coworkers api-key refuses --name, which would leave the key unnamed (SOKD-479)", async (t) => {
-  const f = fixture(t);
+test("coworkers api-key refuses --name, which would leave the key unnamed (SOKD-479)", async () => {
+  const f = fixture();
   await assert.rejects(
     runCli(
       [...API, "--preprod", "coworkers", "api-key", "cw-1", "--name", "x"],
