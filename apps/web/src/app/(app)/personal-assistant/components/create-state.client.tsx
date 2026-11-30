@@ -5,6 +5,7 @@ import { ArrowLeft } from "lucide-react";
 import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
+import { parseAsString, parseAsStringLiteral, useQueryStates } from "nuqs";
 import {
   type ComponentProps,
   type ReactNode,
@@ -63,6 +64,16 @@ const AvatarStudio = dynamic(
 );
 
 /**
+ * The step, name and look live in the URL, so a reload or the phone's back
+ * gesture on the picture step lands on a step with the name still in it.
+ */
+const SETUP_PARAMS = {
+  step: parseAsStringLiteral(["picture"]),
+  name: parseAsString,
+  look: parseAsString,
+};
+
+/**
  * First visit, in steps: a name, a picture, then (on the setup page) mail and
  * calendar. Core upserts on the user, so this also reactivates an archived bot.
  */
@@ -84,11 +95,12 @@ export function CreateState({
   const tChat = useTranslations("App.SokoBot.Chat");
   const router = useRouter();
   const nameId = useId();
-  const [name, setName] = useState("");
+  const [params, setParams] = useQueryStates(SETUP_PARAMS);
+  const [name, setName] = useState(params.name ?? "");
   // Spaces pass the native `required` check, so say what is missing here.
   const [blank, setBlank] = useState(false);
   // Generated on the client when entering the picture step so SSR stays deterministic.
-  const [avatarCode, setAvatarCode] = useState<string | null>(null);
+  const [avatarCode, setAvatarCode] = useState<string | null>(params.look);
   // True once the lazy-loaded AvatarStudio chunk has mounted its preview.
   const [studioReady, setStudioReady] = useState(false);
   // More details scrolls the big preview away, so the pinned bar shows a small one.
@@ -103,7 +115,8 @@ export function CreateState({
     imageUrl: string | null;
     orbSeed: string;
   } | null>(null);
-  const [step, setStep] = useState<"name" | "picture">("name");
+  const step =
+    params.step === "picture" && name.trim() && avatarCode ? "picture" : "name";
   const nameInputRef = useRef<HTMLInputElement>(null);
   const pictureHeadingRef = useRef<HTMLHeadingElement>(null);
 
@@ -116,11 +129,16 @@ export function CreateState({
   function goToStep(next: "name" | "picture") {
     flushSync(() => {
       if (next === "picture") {
-        setAvatarCode(
-          (current) => current ?? formatAvatarCode(randomAvatarLook()),
+        const look = avatarCode ?? formatAvatarCode(randomAvatarLook());
+        setAvatarCode(look);
+        // A history entry, so the back gesture returns to the name step.
+        void setParams(
+          { step: "picture", name: name.trim(), look },
+          { history: "push" },
         );
+      } else {
+        void setParams({ step: null });
       }
-      setStep(next);
     });
     (next === "name" ? nameInputRef : pictureHeadingRef).current?.focus();
   }
@@ -274,7 +292,10 @@ export function CreateState({
             <AvatarStudio
               compact
               code={avatarCode}
-              onChange={setAvatarCode}
+              onChange={(look) => {
+                setAvatarCode(look);
+                void setParams({ look });
+              }}
               onMoreDetailsChange={setDetailsOpen}
               studioRef={handleStudioRef}
             />

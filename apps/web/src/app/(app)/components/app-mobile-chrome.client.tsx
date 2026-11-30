@@ -55,10 +55,16 @@ function AppMobileBottomChrome(): React.ReactElement | null {
   const t = useTranslations("App");
   // Streamed route metadata can temporarily expose the app's default title.
   // Chat has one section title, so keep it through room-to-room navigation.
-  const chatTitle =
-    pathname === "/chat" || pathname.startsWith("/chat/")
-      ? t("Metadata.Title.template").replace("%s", t("Channels.Metadata.title"))
-      : undefined;
+  // `/chat` itself is Home, so it keeps Home's title.
+  const sectionTitle =
+    pathname === "/chat"
+      ? t("Metadata.home")
+      : pathname.startsWith("/chat/")
+        ? t("Channels.Metadata.title")
+        : undefined;
+  const chatTitle = sectionTitle
+    ? t("Metadata.Title.template").replace("%s", sectionTitle)
+    : undefined;
   useChatUnreadDocumentTitle(unreadRoomCount, chatTitle);
 
   return (

@@ -1,6 +1,10 @@
 import { act, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { NextIntlClientProvider } from "next-intl";
+import {
+  type OnUrlUpdateFunction,
+  withNuqsTestingAdapter,
+} from "nuqs/adapters/testing";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import en from "@/messages/en.json";
 
@@ -62,11 +66,18 @@ vi.mock("./open-new-soko-bot-room", () => ({
   openNewSokoBotRoom: vi.fn(async () => "room-1"),
 }));
 
-function renderCreate() {
+function renderCreate(searchParams = "", onUrlUpdate?: OnUrlUpdateFunction) {
   return render(
     <NextIntlClientProvider locale="en" messages={en}>
       <CreateState paidByOrganization={false} />
     </NextIntlClientProvider>,
+    {
+      wrapper: withNuqsTestingAdapter({
+        searchParams,
+        onUrlUpdate,
+        hasMemory: true,
+      }),
+    },
   );
 }
 
@@ -112,6 +123,43 @@ describe("CreateState", () => {
 
     await user.click(screen.getByRole("button", { name: "Back" }));
     expect(screen.getByLabelText("Name")).toHaveValue("Atlas");
+  });
+
+  it("pushes the picture step into the URL with the name and look", async () => {
+    const user = userEvent.setup();
+    const onUrlUpdate = vi.fn<OnUrlUpdateFunction>();
+    renderCreate("?from=home", onUrlUpdate);
+
+    await user.type(screen.getByLabelText("Name"), " Atlas {Enter}");
+
+    const update = onUrlUpdate.mock.calls.at(-1)?.[0];
+    // A history entry: the back gesture returns to the name step.
+    expect(update?.options.history).toBe("push");
+    expect(update?.searchParams.get("step")).toBe("picture");
+    expect(update?.searchParams.get("name")).toBe("Atlas");
+    expect(update?.searchParams.get("look")).toBeTruthy();
+    expect(update?.searchParams.get("from")).toBe("home");
+  });
+
+  it("reopens the picture step from the URL after a reload", async () => {
+    renderCreate("?step=picture&name=Atlas&look=v1-owl");
+
+    expect(
+      screen.getByRole("heading", { name: "Choose a look for Atlas" }),
+    ).toBeTruthy();
+    expect(await screen.findByTestId("avatar-studio")).toHaveAttribute(
+      "data-code",
+      "v1-owl",
+    );
+  });
+
+  it("shows the name step when the URL drops the picture step", () => {
+    renderCreate("?name=Atlas&look=v1-owl");
+
+    expect(screen.getByLabelText("Name")).toHaveValue("Atlas");
+    expect(
+      screen.queryByRole("heading", { name: "Choose a look for Atlas" }),
+    ).toBeNull();
   });
 
   it("says on the picture step that the bot, not the picture, spends credits", async () => {
@@ -387,6 +435,7 @@ describe("CreateState", () => {
       <NextIntlClientProvider locale="en" messages={en}>
         <DeferredCreateState paidByOrganization={false} />
       </NextIntlClientProvider>,
+      { wrapper: withNuqsTestingAdapter({ hasMemory: true }) },
     );
 
     await user.type(screen.getByLabelText("Name"), "Atlas{Enter}");
