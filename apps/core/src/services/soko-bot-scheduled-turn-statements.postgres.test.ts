@@ -39,6 +39,28 @@ import {
 import { recordStatements } from "@/test/record-statements";
 import { onSplitLayout } from "@/test/split-layout";
 
+/**
+ * Every table a scope names for raw SQL. The split layout's statements name
+ * the schedule tables through the scope; today's layout sends Prisma's and
+ * names none.
+ */
+const named = vi.hoisted(() => [] as string[]);
+vi.mock("@/lib/db/network-scope", async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import("@/lib/db/network-scope")>();
+  return {
+    ...actual,
+    createNetworkScope: (network: "mainnet") => {
+      const scope = actual.createNetworkScope(network);
+      return Object.assign(Object.create(scope), {
+        networkTable: (table: Parameters<typeof scope.networkTable>[0]) => {
+          named.push(table);
+          return scope.networkTable(table);
+        },
+      });
+    },
+  };
+});
 vi.mock("@/lib/ably/client", async () =>
   (await import("@/test/ably-client")).fakeAblyClientModule(),
 );
@@ -145,12 +167,17 @@ function canonical(recorder: ReturnType<typeof recordStatements>) {
 /** Runs `run`, writing every statement it sent to OUT; returns its result. */
 async function recorded<T>(name: string, run: () => Promise<T>): Promise<T> {
   const recorder = recordStatements();
+  named.length = 0;
   let result: T;
   try {
     result = await run();
   } finally {
     recorder.restore();
   }
+  // No statement of the split layout runs here.
+  expect(
+    named.filter((table) => table.startsWith("soko_bot_schedule")),
+  ).toEqual([]);
   if (OUT) {
     mkdirSync(OUT, { recursive: true });
     writeFileSync(join(OUT, `${name}.json`), `${canonical(recorder)}\n`);
