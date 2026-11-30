@@ -9,6 +9,10 @@ import {
   type SokoBotSelector,
 } from "@/helpers/soko-bot-resolver";
 import { databaseNow } from "@/lib/db/database-now";
+import {
+  createNetworkScope,
+  sharedTxAsNetworkDb,
+} from "@/lib/db/network-scope";
 import prisma from "@/lib/db/prisma";
 import { proactiveGate } from "@/services/soko-bot-proactive.service";
 
@@ -148,8 +152,12 @@ export async function sokoBotAutomationChecks(
   sokoBotId: string,
 ): Promise<SokoBotDailyStats["checks"]> {
   const now = (await databaseNow()).getTime();
+  // shortcut: every schedule run is Mainnet's until 30-5 runs Preprod's schedules
+  const scope = createNetworkScope("mainnet");
   const [schedules, integrations, lastSelfStarted] = await Promise.all([
-    prisma.sokoBotSchedule.findMany({
+    (
+      sharedTxAsNetworkDb(scope, scope.sharedDb) ?? scope.networkDb
+    ).sokoBotSchedule.findMany({
       where: { sokoBotId, enabled: true },
       orderBy: { nextRunAt: "asc" },
       select: {

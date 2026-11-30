@@ -22,6 +22,11 @@ import {
 import { sokoBotForTurnMember } from "@/helpers/soko-bot-turn-authority";
 import { buildHumanTaskVisibilityWhere } from "@/helpers/task-visibility";
 import { AI_BUDGET_EXCEEDED } from "@/lib/ai-gateway-budget";
+import {
+  createNetworkScope,
+  type NetworkScope,
+  sharedTxAsNetworkDb,
+} from "@/lib/db/network-scope";
 import prisma from "@/lib/db/prisma";
 import { serializableTransaction } from "@/lib/db/transaction";
 import { sokoBotActingUserId } from "@/lib/soko-bot/acting-user";
@@ -346,6 +351,33 @@ async function withFollowerSeoResult(
     : `${content}\n\n[Open SEO results](${href})`;
 }
 
+/**
+ * The delivery with its turn, on the split layout: the turn's schedule name
+ * and key by one raw read on the delivery's transaction.
+ */
+async function readDeliveryOnSplitTx(
+  scope: NetworkScope,
+  tx: Prisma.TransactionClient,
+  id: string,
+) {
+  const delivery = await tx.sokoBotDelivery.findUniqueOrThrow({
+    where: { id },
+    include: { turn: { include: { sokoBot: { select: { userId: true } } } } },
+  });
+  const [schedule] = await tx.$queryRaw<
+    { name: string; systemKey: string | null }[]
+  >`
+    SELECT s."name", s."systemKey"
+    FROM ${scope.networkTable("soko_bot_schedule_run")} r
+    JOIN ${scope.networkTable("soko_bot_schedule")} s ON s."id" = r."scheduleId"
+    WHERE r."turnId" = ${delivery.turn.id}::uuid
+  `;
+  return {
+    ...delivery,
+    turn: { ...delivery.turn, scheduleRun: schedule ? { schedule } : null },
+  };
+}
+
 /** Retries only persistence/transport. Never invokes inference or capabilities. */
 export async function deliverSokoBotDelivery(id: string): Promise<boolean> {
   const now = new Date();
@@ -380,21 +412,25 @@ export async function deliverSokoBotDelivery(id: string): Promise<boolean> {
         data: { leaseUntil: new Date(Date.now() + LEASE_MS) },
       });
       if (owned.count !== 1) return null;
-      const delivery = await tx.sokoBotDelivery.findUniqueOrThrow({
-        where: { id },
-        include: {
-          turn: {
+      // shortcut: every schedule run is Mainnet's until 30-5 runs Preprod's schedules
+      const scheduleScope = createNetworkScope("mainnet");
+      const delivery = !sharedTxAsNetworkDb(scheduleScope, tx)
+        ? await readDeliveryOnSplitTx(scheduleScope, tx, id)
+        : await tx.sokoBotDelivery.findUniqueOrThrow({
+            where: { id },
             include: {
-              sokoBot: { select: { userId: true } },
-              scheduleRun: {
-                select: {
-                  schedule: { select: { name: true, systemKey: true } },
+              turn: {
+                include: {
+                  sokoBot: { select: { userId: true } },
+                  scheduleRun: {
+                    select: {
+                      schedule: { select: { name: true, systemKey: true } },
+                    },
+                  },
                 },
               },
             },
-          },
-        },
-      });
+          });
       const turn = delivery.turn;
       const destination = delivery.roomId
         ? await destinationStillAuthorized(tx, turn, delivery.roomId)

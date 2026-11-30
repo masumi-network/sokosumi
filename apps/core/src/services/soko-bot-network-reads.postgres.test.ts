@@ -1135,7 +1135,7 @@ describe.runIf(Boolean(privateDatabase))(
           botVersionId: "v36",
           sharedBot: false,
         });
-        await prisma.sokoBotSchedule.create({
+        await mainnet.networkDb.sokoBotSchedule.create({
           data: {
             id: scheduleId,
             sokoBotId: id(11),

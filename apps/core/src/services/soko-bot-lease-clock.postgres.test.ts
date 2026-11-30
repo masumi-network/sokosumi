@@ -1557,7 +1557,7 @@ describe.skipIf(!enabled)("turn ownership under application clock skew", () => {
 
   it("does not mark an upcoming automation late when the reader is an hour ahead", async () => {
     const now = await databaseNow();
-    await prisma.sokoBotSchedule.create({
+    await createNetworkScope("mainnet").networkDb.sokoBotSchedule.create({
       data: {
         sokoBotId: botId,
         workspaceId,

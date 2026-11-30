@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { Prisma } from "@sokosumi/database";
 import { hasAssignedOrganizationSeat } from "@sokosumi/database/helpers";
-import { netTable, sharedTable } from "@sokosumi/database/sql-tables";
+import { netTable, netType, sharedTable } from "@sokosumi/database/sql-tables";
 import {
   evaluateScheduleStopRule,
   getSokoBotVersion,
@@ -20,7 +20,7 @@ import { ME_SOKO_BOT, memberSokoBot } from "@/helpers/soko-bot-resolver";
 import { sokoBotForTurnMember } from "@/helpers/soko-bot-turn-authority";
 import { sokoBotWorkspaceAccessWhere } from "@/helpers/soko-bot-workspace-access";
 import { AI_BUDGET_EXCEEDED } from "@/lib/ai-gateway-budget";
-import type { NetworkScope } from "@/lib/db/network-scope";
+import { type NetworkScope, sharedTxAsNetworkDb } from "@/lib/db/network-scope";
 import prisma from "@/lib/db/prisma";
 import { serializableTransaction } from "@/lib/db/transaction";
 import type { Network } from "@/lib/network";
@@ -1242,6 +1242,28 @@ async function fenceUnstartedScheduleRuns(
   });
 }
 
+/** The fence above on the split layout: the same rows, on the same `tx`. */
+async function fenceUnstartedScheduleRunsOnSplitTx(
+  scope: NetworkScope,
+  tx: Prisma.TransactionClient,
+  scheduleId: string,
+  now: Date,
+): Promise<void> {
+  const runStatus = netType(scope.network, "SokoBotScheduleRunStatus");
+  await tx.$executeRaw`
+    UPDATE ${scope.networkTable("soko_bot_schedule_run")}
+    SET "status" = 'DEAD_LETTER'::${runStatus},
+      "completedAt" = ${now},
+      "leaseToken" = NULL,
+      "leaseExpiresAt" = NULL,
+      "errorKind" = 'schedule_stop_rule_met',
+      "updatedAt" = ${new Date()}
+    WHERE "scheduleId" = ${scheduleId}::uuid
+      AND "status" IN ('PENDING'::${runStatus}, 'CLAIMED'::${runStatus})
+      AND "turnId" IS NULL
+  `;
+}
+
 const SCHEDULE_STOP_AUTHORITY_BOT_SELECT = {
   userId: true,
   archivedAt: true,
@@ -1303,6 +1325,7 @@ async function isCountStopRuleAuthorizedAndMet(
 }
 
 async function disableScheduleIfStopRuleMetTx(
+  scope: NetworkScope,
   tx: Prisma.TransactionClient,
   schedule: {
     id: string;
@@ -1335,11 +1358,21 @@ async function disableScheduleIfStopRuleMetTx(
   if (!(await isCountStopRuleAuthorizedAndMet(tx, schedule, now, options))) {
     return { stopped: false };
   }
-  await tx.sokoBotSchedule.update({
-    where: { id: schedule.id },
-    data: { enabled: false },
-  });
-  await fenceUnstartedScheduleRuns(tx, schedule.id, now);
+  const net = sharedTxAsNetworkDb(scope, tx);
+  if (net) {
+    await net.sokoBotSchedule.update({
+      where: { id: schedule.id },
+      data: { enabled: false },
+    });
+    await fenceUnstartedScheduleRuns(tx, schedule.id, now);
+  } else {
+    await tx.$executeRaw`
+      UPDATE ${scope.networkTable("soko_bot_schedule")}
+      SET "enabled" = false, "updatedAt" = ${new Date()}
+      WHERE "id" = ${schedule.id}::uuid
+    `;
+    await fenceUnstartedScheduleRunsOnSplitTx(scope, tx, schedule.id, now);
+  }
   return { stopped: true };
 }
 
@@ -1362,13 +1395,22 @@ export async function disableScheduleIfCountLimitMet(
   },
 ): Promise<boolean> {
   const result = await serializableTransaction(async (tx) => {
-    // shortcut: Mainnet's table, 54-15 passes the scope
     await tx.$queryRaw`
-      SELECT "id" FROM ${netTable("mainnet", "soko_bot_schedule")}
+      SELECT "id" FROM ${scope.networkTable("soko_bot_schedule")}
       WHERE "id" = ${scheduleId}::uuid
       FOR UPDATE
     `;
-    const schedule = await tx.sokoBotSchedule.findUnique({
+    const net = sharedTxAsNetworkDb(scope, tx);
+    if (!net) {
+      const schedule = await readStopRuleScheduleOnSplitTx(
+        scope,
+        tx,
+        scheduleId,
+      );
+      if (!schedule) return { stopped: false };
+      return disableScheduleIfStopRuleMetTx(scope, tx, schedule, now, options);
+    }
+    const schedule = await net.sokoBotSchedule.findUnique({
       where: { id: scheduleId },
       select: {
         id: true,
@@ -1390,9 +1432,44 @@ export async function disableScheduleIfCountLimitMet(
       },
     });
     if (!schedule) return { stopped: false };
-    return disableScheduleIfStopRuleMetTx(tx, schedule, now, options);
+    return disableScheduleIfStopRuleMetTx(scope, tx, schedule, now, options);
   }, "Soko Bot schedule count-limit check collided with another request");
   return result.stopped;
+}
+
+/** The schedule the stop rule reads, on the split layout: its row by raw SQL on `tx`, its bot from the shared side. */
+async function readStopRuleScheduleOnSplitTx(
+  scope: NetworkScope,
+  tx: Prisma.TransactionClient,
+  scheduleId: string,
+) {
+  const [schedule] = await tx.$queryRaw<
+    {
+      id: string;
+      sokoBotId: string;
+      workspaceId: string;
+      enabled: boolean;
+      completedRuns: number;
+      authority: Prisma.JsonValue;
+    }[]
+  >`
+    SELECT "id", "sokoBotId", "workspaceId", "enabled", "completedRuns", "authority"
+    FROM ${scope.networkTable("soko_bot_schedule")}
+    WHERE "id" = ${scheduleId}::uuid
+  `;
+  if (!schedule) return null;
+  return withStopAuthorityBot(tx, schedule);
+}
+
+async function withStopAuthorityBot<T extends { sokoBotId: string }>(
+  tx: Prisma.TransactionClient,
+  schedule: T,
+) {
+  const sokoBot = await tx.sokoBot.findUnique({
+    where: { id: schedule.sokoBotId },
+    select: SCHEDULE_STOP_AUTHORITY_BOT_SELECT,
+  });
+  return { ...schedule, sokoBot };
 }
 
 /**
@@ -1416,7 +1493,16 @@ export async function recordCompletedScheduleRun(
     ) => Promise<boolean>;
   },
 ): Promise<{ stopped: boolean }> {
-  const updated = await tx.sokoBotSchedule.update({
+  const net = sharedTxAsNetworkDb(scope, tx);
+  if (!net) {
+    const updated = await recordCompletedScheduleRunOnSplitTx(
+      scope,
+      tx,
+      scheduleId,
+    );
+    return disableScheduleIfStopRuleMetTx(scope, tx, updated, now, options);
+  }
+  const updated = await net.sokoBotSchedule.update({
     where: { id: scheduleId },
     data: {
       consecutiveFailures: 0,
@@ -1441,7 +1527,35 @@ export async function recordCompletedScheduleRun(
       },
     },
   });
-  return disableScheduleIfStopRuleMetTx(tx, updated, now, options);
+  return disableScheduleIfStopRuleMetTx(scope, tx, updated, now, options);
+}
+
+/** The count above on the split layout: one raw update on `tx`, the bot from the shared side. */
+async function recordCompletedScheduleRunOnSplitTx(
+  scope: NetworkScope,
+  tx: Prisma.TransactionClient,
+  scheduleId: string,
+) {
+  const [updated] = await tx.$queryRaw<
+    {
+      id: string;
+      sokoBotId: string;
+      workspaceId: string;
+      enabled: boolean;
+      completedRuns: number;
+      authority: Prisma.JsonValue;
+    }[]
+  >`
+    UPDATE ${scope.networkTable("soko_bot_schedule")}
+    SET "consecutiveFailures" = 0,
+      "completedRuns" = "completedRuns" + 1,
+      "updatedAt" = ${new Date()}
+    WHERE "id" = ${scheduleId}::uuid
+    RETURNING "id", "sokoBotId", "workspaceId", "enabled", "completedRuns", "authority"
+  `;
+  // Prisma's update throws here as well: the settled run's schedule is gone.
+  if (!updated) throw new SokoBotScheduleNotFoundError("Schedule not found");
+  return withStopAuthorityBot(tx, updated);
 }
 
 /** How long a disabled schedule and a settled run stay visible. */
