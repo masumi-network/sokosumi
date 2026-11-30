@@ -9980,13 +9980,7 @@ it("dismisses a finding from its row, names each of its devices to Core, and kee
       kind: "finding",
       observationId: audit.id,
       targetId: "mobile",
-      dismissed: true,
-      view: { scopeId: workspace.scope.id },
-    },
-    {
-      kind: "finding",
-      observationId: audit.id,
-      targetId: "desktop",
+      additionalFindingIds: ["desktop"],
       dismissed: true,
       view: { scopeId: workspace.scope.id },
     },
@@ -10003,7 +9997,8 @@ it("dismisses a finding from its row, names each of its devices to Core, and kee
   await user.click(within(fold).getByText("Dismissed (1)"));
   await user.click(within(fold).getByRole("button", { name: "Restore" }));
   expect(dismiss.mock.lastCall?.[0].command.body).toMatchObject({
-    targetId: "desktop",
+    targetId: "mobile",
+    additionalFindingIds: ["desktop"],
     dismissed: false,
   });
   await waitFor(() =>

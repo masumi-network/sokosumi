@@ -5,6 +5,7 @@ import type {
   ProjectSeoCompetitor,
   ProjectSeoKeyword,
   ProjectSeoWorkspace,
+  SetProjectSeoReviewDismissedRequest,
 } from "@sokosumi/core-client";
 import { CORE_API_ERROR_KINDS } from "@sokosumi/utils";
 import { useQuery } from "@tanstack/react-query";
@@ -562,7 +563,8 @@ export function useSeoWorkspace(initialData: ProjectSeoWorkspace) {
    * current view to find the item, as the lists did that show it.
    */
   function setReviewDismissed(
-    target: SeoReviewTarget,
+    target: SeoReviewTarget &
+      Pick<SetProjectSeoReviewDismissedRequest, "additionalFindingIds">,
     dismissed: boolean,
     success = dismissed
       ? t("actions.dismissed.reviewSaved")

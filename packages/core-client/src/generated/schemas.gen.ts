@@ -58751,6 +58751,17 @@ export const SetProjectSeoReviewDismissedRequestSchema = {
             minLength: 1,
             maxLength: 12000
         },
+        additionalFindingIds: {
+            type: 'array',
+            items: {
+                type: 'string',
+                minLength: 1,
+                maxLength: 12000
+            },
+            minItems: 1,
+            maxItems: 100,
+            description: 'Other findings in the same displayed issue. All device findings are updated together.'
+        },
         dismissed: {
             type: 'boolean'
         },

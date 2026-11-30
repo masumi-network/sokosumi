@@ -393,6 +393,15 @@ describe.skipIf(!enabled)(
         relationship: "primary",
       });
       const raw = { ...legacyReport(), request: { url } };
+      const titleFinding = raw.findings[0]!;
+      titleFinding.devices.push("mobile");
+      raw.findings.push({
+        ...titleFinding,
+        id: "description",
+        row: "description",
+        name: "Missing description",
+        devices: ["mobile"],
+      });
       const source = parsePublicSeoArtifact(raw);
       const firstAction = source.actions[0]!;
       const secondAction = {
@@ -462,7 +471,9 @@ describe.skipIf(!enabled)(
       const before = await read();
       expect(before.reviewDismissals).toBeUndefined();
       const finding = before.findings.find(
-        (row) => row.observationId === observation.id,
+        (row) =>
+          row.observationId === observation.id &&
+          row.rowId === titleFinding.row,
       );
       expect(finding).toBeDefined();
       expect(before.actions.map((action) => action.id)).toEqual([
@@ -474,6 +485,16 @@ describe.skipIf(!enabled)(
         kind: "finding",
         observationId: observation.id,
         targetId: finding!.id,
+      };
+      const otherDevice = before.findings.find(
+        (row) =>
+          row.observationId === observation.id &&
+          row.rowId === titleFinding.row &&
+          row.id !== finding!.id,
+      )!;
+      const bothDevices = {
+        ...findingTarget,
+        additionalFindingIds: [otherDevice.id],
       };
       const stepTarget = {
         kind: "plan_step",
@@ -504,6 +525,43 @@ describe.skipIf(!enabled)(
           )
         ).status,
       ).toBe(404);
+      expect(
+        (
+          await dismiss({
+            ...bothDevices,
+            additionalFindingIds: [otherDevice.id, "missing-device"],
+            dismissed: true,
+            view,
+          })
+        ).status,
+      ).toBe(404);
+      const differentIssue = before.findings.find(
+        (row) => row.rowId === "description",
+      )!;
+      expect(
+        (
+          await dismiss({
+            ...bothDevices,
+            additionalFindingIds: [differentIssue.id],
+            dismissed: true,
+            view,
+          })
+        ).status,
+      ).toBe(404);
+      expect((await read()).reviewDismissals).toBeUndefined();
+      expect(
+        (await dismiss({ ...bothDevices, dismissed: true, view })).status,
+      ).toBe(204);
+      expect((await read()).reviewDismissals).toEqual(
+        expect.arrayContaining([
+          findingTarget,
+          { ...findingTarget, targetId: otherDevice.id },
+        ]),
+      );
+      expect(
+        (await dismiss({ ...bothDevices, dismissed: false, view })).status,
+      ).toBe(204);
+      expect((await read()).reviewDismissals).toBeUndefined();
       expect(
         (await dismiss({ ...findingTarget, dismissed: true, view })).status,
       ).toBe(204);

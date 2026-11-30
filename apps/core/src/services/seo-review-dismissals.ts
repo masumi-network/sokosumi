@@ -1,4 +1,5 @@
 import type { Prisma } from "@sokosumi/database";
+import { seoIssueKey } from "@sokosumi/utils";
 import type { z } from "zod";
 import { notFound } from "@/helpers/error";
 import prisma from "@/lib/db/prisma";
@@ -191,42 +192,59 @@ async function requireReviewSource(
 
 export async function setSeoReviewDismissed(
   actor: SeoActor,
-  { view, dismissed, ...target }: z.infer<typeof setSeoReviewDismissedSchema>,
+  {
+    view,
+    dismissed,
+    additionalFindingIds,
+    ...target
+  }: z.infer<typeof setSeoReviewDismissedSchema>,
 ) {
   const workspace = await getProjectSeoWorkspace(actor, view, {
+    includePrivateReviews: target.kind === "plan_step",
     includeAuditPerformance:
       target.kind === "discovery_action" ||
       target.kind === "property_suggestion",
   });
-  const key = targetKey(target);
-  const candidate = seoReviewTargets(workspace).find(
-    (item) => targetKey(item.target) === key,
+  const ids = new Set([target.targetId, ...(additionalFindingIds ?? [])]);
+  const candidates = seoReviewTargets(workspace).filter(
+    ({ target: row }) =>
+      row.kind === target.kind &&
+      row.observationId === target.observationId &&
+      ids.has(row.targetId),
   );
-  if (!candidate) throw notFound("SEO review evidence not found");
-
+  if (candidates.length !== ids.size)
+    throw notFound("SEO review evidence not found");
+  if (additionalFindingIds) {
+    const findings = workspace.findings.filter(
+      (row) => row.observationId === target.observationId && ids.has(row.id),
+    );
+    if (new Set(findings.map(seoIssueKey)).size !== 1)
+      throw notFound("SEO review evidence not found");
+  }
   await serializableTransaction(async (tx) => {
     await requireLockedSeoOwner(tx, actor);
-    await requireReviewSource(tx, actor, candidate);
-
-    const where = {
-      ...seoOwnerWhere(actor),
-      ...receiptScope(actor, candidate),
-      kind: REVIEW_DISMISSAL_KIND,
-    };
-    if (!dismissed) {
-      await tx.projectSeoObservation.deleteMany({ where });
-      return;
+    for (const candidate of candidates) {
+      await requireReviewSource(tx, actor, candidate);
+      const where = {
+        ...seoOwnerWhere(actor),
+        ...receiptScope(actor, candidate),
+        kind: REVIEW_DISMISSAL_KIND,
+      };
+      if (!dismissed) {
+        await tx.projectSeoObservation.deleteMany({ where });
+      } else {
+        await tx.projectSeoObservation.createMany({
+          skipDuplicates: true,
+          data: {
+            ...where,
+            source: receiptSource(target.observationId),
+            pageIds: [],
+            artifactHash: where.sourceKey,
+            payload: candidate.target,
+            observedAt: new Date(),
+          },
+        });
+      }
     }
-    await tx.projectSeoObservation.createMany({
-      skipDuplicates: true,
-      data: {
-        ...where,
-        source: receiptSource(target.observationId),
-        pageIds: [],
-        artifactHash: where.sourceKey,
-        payload: target,
-        observedAt: new Date(),
-      },
-    });
   }, "The SEO evidence changed. Please retry.");
 }

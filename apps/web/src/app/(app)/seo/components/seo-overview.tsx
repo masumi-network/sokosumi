@@ -71,10 +71,11 @@ export function SeoFindingList({
         targetId: id,
       }),
     );
-  async function dismiss(finding: SeoFinding) {
-    const restore = gone(finding);
-    for (const target of findingReviewTargets(finding))
-      if (!(await model.setReviewDismissed(target, !restore))) return;
+  function dismiss(finding: SeoFinding) {
+    return model.setReviewDismissed(
+      findingReviewTargets(finding),
+      !gone(finding),
+    );
   }
   return (
     <ul
@@ -208,11 +209,15 @@ export function SeoFindingList({
 
 /** The findings behind one issue row, as the dismissals that hide them name each. */
 function findingReviewTargets(finding: SeoFinding) {
-  return finding.findingIds.map((id) => ({
+  const additionalFindingIds = finding.findingIds.filter(
+    (id) => id !== finding.id,
+  );
+  return {
     kind: "finding" as const,
     observationId: finding.observationId,
-    targetId: seoReviewTargetId.finding({ id }),
-  }));
+    targetId: seoReviewTargetId.finding(finding),
+    ...(additionalFindingIds.length > 0 && { additionalFindingIds }),
+  };
 }
 
 type SeoFinding = ReturnType<typeof seoOverviewModel>["issues"][number];
@@ -242,9 +247,8 @@ export function SeoHealth({ model }: { model: SeoWorkspaceModel }) {
   const earlierShown = earlier.filter((finding) => !dismissed(finding));
   // Only an issue the lists showed stands in the fold: one an action fixes is the action's to dismiss.
   const dismissedRows = [...unplannedAll, ...earlier].filter(dismissed);
-  async function restore(finding: SeoFinding) {
-    for (const target of findingReviewTargets(finding))
-      if (!(await model.setReviewDismissed(target, false))) return;
+  function restore(finding: SeoFinding) {
+    return model.setReviewDismissed(findingReviewTargets(finding), false);
   }
   return (
     <div className="space-y-5">

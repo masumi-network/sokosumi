@@ -14504,6 +14504,10 @@ export type SetProjectSeoReviewDismissedRequest = {
     kind: 'finding' | 'plan_step' | 'page_speed' | 'discovery_action' | 'property_suggestion' | 'site_target' | 'strategy_action';
     observationId: string;
     targetId: string;
+    /**
+     * Other findings in the same displayed issue. All device findings are updated together.
+     */
+    additionalFindingIds?: Array<string>;
     dismissed: boolean;
     view?: {
         scopeId?: string;
