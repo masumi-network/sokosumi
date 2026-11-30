@@ -410,3 +410,47 @@ describe("on the name line", () => {
     expect(screen.queryByRole("button", { name: /Show all/ })).toBeNull();
   });
 });
+
+describe("MessageSignalBar after a correction", () => {
+  // The Feed's Done closes the loop on the message it passes in; a tag
+  // correction made before must not keep the bar on the open loop.
+  it("shows a loop closed on the message after a tag correction", async () => {
+    const user = userEvent.setup();
+    const open = tagged(["question", "urgent"]);
+    const message: ChatRoomMessage = {
+      ...open,
+      signal: open.signal && { ...open.signal, addressedUserIds: ["user-1"] },
+    };
+    correctMock.mockResolvedValue({
+      ok: true,
+      value: {
+        ...message,
+        signal: message.signal && { ...message.signal, tags: ["question"] },
+      },
+    });
+    const { rerender } = render(bar(message));
+
+    await user.click(
+      screen.getByRole("button", { name: "Remove tag: Urgent" }),
+    );
+    await waitFor(() => {
+      expect(
+        screen.queryByRole("button", { name: "Urgent" }),
+      ).not.toBeInTheDocument();
+    });
+    expect(screen.getByText("Needs you")).toBeInTheDocument();
+
+    rerender(
+      bar({
+        ...message,
+        signal: message.signal && {
+          ...message.signal,
+          loopClosedAt: new Date("2026-11-09T09:00:00.000Z"),
+        },
+      }),
+    );
+
+    expect(screen.queryByText("Needs you")).toBeNull();
+    expect(screen.getByText("Done")).toBeInTheDocument();
+  });
+});

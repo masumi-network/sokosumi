@@ -169,7 +169,17 @@ export function MessageSignalBar({
   // Where focus goes after a removal: a row control that outlives the bar,
   // which goes with its last chip.
   const restoreRef = useRef<HTMLElement | null>(null);
-  const signal = override ?? message.signal ?? null;
+  const base = message.signal ?? null;
+  // A correction answers for the tags only: a loop closed on the message
+  // since (the Feed's Done) still shows as closed.
+  const signal =
+    override && base?.loopClosedAt && !override.loopClosedAt
+      ? {
+          ...override,
+          loopClosedAt: base.loopClosedAt,
+          loopTaskId: base.loopTaskId,
+        }
+      : (override ?? base);
   if (!signal) return null;
   const chips = signalChips(signal, currentUserId);
   const loopClosed = signal.loopClosedAt != null;
