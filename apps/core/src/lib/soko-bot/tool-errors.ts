@@ -376,6 +376,19 @@ export class CoreRejected extends Error {
   }
 }
 
+function localErrorStatus(error: unknown): number | undefined {
+  if (!(error instanceof Error)) return undefined;
+  const code =
+    "code" in error && typeof error.code === "string" ? error.code : undefined;
+  if (code === "ENOENT") return 404;
+  if (code === "EACCES" || code === "EPERM") return 403;
+  if (code === "EISDIR" || code === "ENOTDIR" || code === "ERR_INVALID_URL")
+    return 400;
+  if (error.message === "Path is outside the workspace") return 403;
+  if (error.message === "Only http and https URLs can be fetched") return 400;
+  return undefined;
+}
+
 /**
  * Converts a sandbox runner tool failure into a `TypedToolError` without
  * dropping `CoreRejected.status`, `CoreRejected.kind`, or Core's classified payload.
@@ -402,8 +415,9 @@ export function classifyRunnerToolError(
   }
   const message = error instanceof Error ? error.message : "Tool failed";
   const errorName = error instanceof Error ? error.name : undefined;
+  const status = localErrorStatus(error);
   return new TypedToolError(
-    classifyCoreToolError({ message, errorName, mutating }),
+    classifyCoreToolError({ message, errorName, status, mutating }),
     { cause: error },
   );
 }

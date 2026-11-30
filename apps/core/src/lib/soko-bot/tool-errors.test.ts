@@ -316,4 +316,80 @@ describe("classifyRunnerToolError & CoreRejected preservation", () => {
     expect(note).toContain('"retryable":true');
     expect(note).toContain(JSON.stringify(payload.hint));
   });
+
+  it("classifies local sandbox tool failures accurately without downgrading mutating unknowns", () => {
+    const enoent = Object.assign(new Error("ENOENT: no such file"), {
+      code: "ENOENT",
+    });
+    const missing = classifyRunnerToolError(enoent, "workspace_read", {
+      path: "missing.txt",
+    });
+    expect(missing.payload.kind).toBe("not_found");
+    expect(missing.payload.retryable).toBe(true);
+
+    const outside = classifyRunnerToolError(
+      new Error("Path is outside the workspace"),
+      "workspace_read",
+      { path: "../secret" },
+    );
+    expect(outside.payload.kind).toBe("forbidden");
+    expect(outside.payload.retryable).toBe(false);
+
+    const eacces = Object.assign(new Error("EACCES: permission denied"), {
+      code: "EACCES",
+    });
+    expect(
+      classifyRunnerToolError(eacces, "workspace_write", {
+        path: "locked.txt",
+      }).payload.kind,
+    ).toBe("forbidden");
+
+    const eisdir = Object.assign(new Error("EISDIR: illegal operation"), {
+      code: "EISDIR",
+    });
+    expect(
+      classifyRunnerToolError(eisdir, "workspace_read", { path: "dir" }).payload
+        .kind,
+    ).toBe("invalid_input");
+
+    const badProtocol = classifyRunnerToolError(
+      new Error("Only http and https URLs can be fetched"),
+      "web_fetch",
+      { url: "file:///etc/passwd" },
+    );
+    expect(badProtocol.payload.kind).toBe("invalid_input");
+    expect(badProtocol.payload.retryable).toBe(true);
+
+    const badUrl = Object.assign(new TypeError("Invalid URL"), {
+      code: "ERR_INVALID_URL",
+    });
+    expect(
+      classifyRunnerToolError(badUrl, "web_fetch", { url: "not-a-url" }).payload
+        .kind,
+    ).toBe("invalid_input");
+
+    const fetchTimeout = new Error("The operation was aborted due to timeout");
+    fetchTimeout.name = "TimeoutError";
+    const transientFetch = classifyRunnerToolError(fetchTimeout, "web_fetch", {
+      url: "https://example.com",
+    });
+    expect(transientFetch.payload.kind).toBe("transient");
+    expect(transientFetch.payload.retryable).toBe(true);
+
+    const writeCrash = classifyRunnerToolError(
+      new Error("Disk I/O interrupted"),
+      "workspace_write",
+      { path: "out.txt" },
+    );
+    expect(writeCrash.payload.kind).toBe("uncertain");
+    expect(writeCrash.payload.retryable).toBe(false);
+
+    const bashCrash = classifyRunnerToolError(
+      new Error("Unexpected spawn error"),
+      "bash",
+      { command: "echo hi" },
+    );
+    expect(bashCrash.payload.kind).toBe("uncertain");
+    expect(bashCrash.payload.retryable).toBe(false);
+  });
 });

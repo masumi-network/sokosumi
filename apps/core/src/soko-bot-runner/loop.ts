@@ -5,7 +5,10 @@ import {
   stepCountIs,
   type ToolSet,
 } from "ai";
-import { invokedToolName } from "../lib/soko-bot/deferred-tools";
+import {
+  invokedToolName,
+  unwrapDeferredToolCall,
+} from "../lib/soko-bot/deferred-tools";
 import {
   endedByShortForm,
   fullToolRoundAllowed,
@@ -167,17 +170,43 @@ function modelIdOf(model: TurnLoopInput["model"]): string {
 
 function recoveryNoteForLastStep(
   steps: readonly {
-    content: readonly { type: string; toolName?: string; error?: unknown }[];
+    content: readonly {
+      type: string;
+      toolCallId?: string;
+      toolName?: string;
+      input?: unknown;
+      error?: unknown;
+    }[];
   }[],
 ): string | null {
   const last = steps.at(-1);
   if (!last) return null;
+  const callInputs = new Map<string, unknown>();
+  for (const part of last.content) {
+    if (
+      part.type === "tool-call" &&
+      typeof part.toolCallId === "string" &&
+      part.input !== undefined
+    ) {
+      callInputs.set(part.toolCallId, part.input);
+    }
+  }
   const entries: ToolErrorRecoveryEntry[] = [];
   for (const part of last.content) {
     if (part.type !== "tool-error" || typeof part.toolName !== "string")
       continue;
+    const rawInput =
+      part.input !== undefined
+        ? part.input
+        : typeof part.toolCallId === "string"
+          ? callInputs.get(part.toolCallId)
+          : undefined;
+    const toolName = unwrapDeferredToolCall({
+      toolName: part.toolName,
+      input: rawInput,
+    }).toolName;
     if (part.error instanceof TypedToolError) {
-      entries.push({ toolName: part.toolName, payload: part.error.payload });
+      entries.push({ toolName, payload: part.error.payload });
       continue;
     }
     if (
@@ -187,7 +216,7 @@ function recoveryNoteForLastStep(
         part.error.name === "ZodError")
     ) {
       entries.push({
-        toolName: part.toolName,
+        toolName,
         payload: classifyCoreToolError({
           errorName: part.error.name,
           message: part.error.message,

@@ -190,6 +190,7 @@ async function runTurn(
       deferredTools: evaluationBinding() ? null : turn.deferredTools,
       descriptions: turn.toolDescriptions,
       planLoop: turn.planLoop,
+      typedToolErrors: turn.typedToolErrors,
       executeCapability: async (capability, toolInput, options) => {
         // The turn's deadline reaches the tool, not only the model.
         if (abortSignal.aborted || options.abortSignal?.aborted) {

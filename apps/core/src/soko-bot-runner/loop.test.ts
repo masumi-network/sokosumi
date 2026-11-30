@@ -2,6 +2,7 @@ import { simulateReadableStream, tool } from "ai";
 import { MockLanguageModelV3 } from "ai/test";
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
+import { buildTurnToolSet } from "../lib/soko-bot/deferred-tools";
 import {
   classifyCoreToolError,
   TypedToolError,
@@ -1537,5 +1538,117 @@ describe("runTurnLoop typedToolErrors fresh recovery note", () => {
       "assistant",
       "tool",
     ]);
+  });
+
+  it("unwraps deferred call_tool capability names in recovery notes for schema, forbidden, and inner errors", async () => {
+    let step = 0;
+    const model = new MockLanguageModelV3({
+      doStream: async () => {
+        step += 1;
+        if (step === 1) {
+          return streamOf({
+            content: [
+              {
+                type: "tool-call",
+                toolCallId: "deferred_schema",
+                toolName: "call_tool",
+                input: JSON.stringify({
+                  name: "create_newsletter_issue",
+                  input: { badField: 1 },
+                }),
+              },
+              {
+                type: "tool-call",
+                toolCallId: "deferred_forbidden",
+                toolName: "call_tool",
+                input: JSON.stringify({
+                  name: "send_email_draft",
+                  input: { draftId: "d1" },
+                }),
+              },
+              {
+                type: "tool-call",
+                toolCallId: "deferred_conflict",
+                toolName: "call_tool",
+                input: JSON.stringify({
+                  name: "list_tables",
+                  input: {},
+                }),
+              },
+            ],
+            finishReason: { unified: "tool-calls", raw: "tool_calls" },
+            warnings: [],
+            usage,
+          });
+        }
+        return streamOf({
+          content: [{ type: "text", text: "Handled deferred errors." }],
+          finishReason: { unified: "stop", raw: "stop" },
+          warnings: [],
+          usage,
+        });
+      },
+    });
+
+    const { tools: deferredTools } = buildTurnToolSet({
+      capabilities: [
+        "list_tasks",
+        "list_tables",
+        "send_email_draft",
+        "create_newsletter_issue",
+      ],
+      deferredTools: {
+        core: ["list_tasks"],
+        deferred: [
+          "list_tables",
+          "send_email_draft",
+          "create_newsletter_issue",
+        ],
+        granted: ["list_tasks", "list_tables", "create_newsletter_issue"],
+      },
+      typedToolErrors: true,
+      executeCapability: async () => {
+        throw new TypedToolError(
+          classifyCoreToolError({
+            status: 409,
+            message: "Table state changed",
+          }),
+        );
+      },
+    });
+
+    const result = await runTurnLoop({
+      model,
+      system: "You are a bot.",
+      message: "Run deferred tools.",
+      tools: deferredTools,
+      maxSteps: 10,
+      background: false,
+      typedToolErrors: true,
+      deadline: 60 * MINUTE,
+      stopped: new AbortController().signal,
+      now: () => 0,
+    });
+
+    expect(result.text).toBe("Handled deferred errors.");
+    const step2Prompt = model.doStreamCalls[1]?.prompt ?? [];
+    const recoveryMsg = step2Prompt.at(-1);
+    const recoveryText =
+      recoveryMsg && Array.isArray(recoveryMsg.content)
+        ? recoveryMsg.content.map((p) => ("text" in p ? p.text : "")).join("")
+        : "";
+    expect(recoveryText).toContain(
+      "Tool error recovery note (from Core, not the owner):",
+    );
+    expect(recoveryText).toContain(
+      '- create_newsletter_issue: {"kind":"invalid_input","retryable":true,',
+    );
+    expect(recoveryText).toContain(
+      '- send_email_draft: {"kind":"forbidden","retryable":false,',
+    );
+    expect(recoveryText).toContain(
+      '- list_tables: {"kind":"conflict","retryable":true,',
+    );
+    expect(recoveryText).not.toContain("- call_tool:");
   });
 });

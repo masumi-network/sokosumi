@@ -388,6 +388,7 @@ function buildTools(
     deferredTools: options.forSubagent ? null : (options.deferredTools ?? null),
     descriptions: options.descriptions,
     planLoop: options.planLoop,
+    typedToolErrors: options.typedToolErrors,
     executeCapability: async (capability, input, callOptions) => {
       const runLocal =
         capability === "update_plan" && options.planLoop
@@ -395,13 +396,22 @@ function buildTools(
           : local[capability];
       // What the sandbox returns reaches the model here, not through
       // Core's runTurnTool, so it is fitted here too.
-      if (runLocal)
-        return fitToolResult(
-          capability,
-          await sandboxTool(capability, callOptions.toolCallId, input, () =>
-            runLocal(input as never),
-          ),
-        );
+      if (runLocal) {
+        try {
+          return fitToolResult(
+            capability,
+            await sandboxTool(capability, callOptions.toolCallId, input, () =>
+              runLocal(input as never),
+            ),
+          );
+        } catch (error) {
+          if (isInactive(error)) throw error;
+          if (options.typedToolErrors) {
+            throw classifyRunnerToolError(error, capability, input);
+          }
+          throw error;
+        }
+      }
       try {
         const { result } = await callCore<{ result: unknown }>(
           `/tools/${capability}`,
