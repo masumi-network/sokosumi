@@ -482,6 +482,38 @@ describe.runIf(enabled && !onSplitLayout)(
       CASE_TIMEOUT,
     );
 
+    // State row 11. A release older than #8763 writes the event with its
+    // column and its tag, and no link.
+    it(
+      "the rollback rule: a charge without a link is missing from its Task's amount until the catch-up links it",
+      async () => {
+        await db.query(READS_LINK);
+        const remove = await hostile({ tag: "mainnet", column: -11 });
+        try {
+          const amounts = () =>
+            one(
+              `SELECT a.by_column::int, a.by_link::int, a.stored::int
+               FROM task t, h54_amounts(t.id) a WHERE t.name = 'Hostile'`,
+            );
+          expect(await amounts()).toEqual({
+            by_column: 11,
+            by_link: 0,
+            stored: 0,
+          });
+          // The link's insert is the refresh.
+          expect(await refusalOf(CATCH_UP)).toBeNull();
+          expect(await amounts()).toEqual({
+            by_column: 11,
+            by_link: 11,
+            stored: 11,
+          });
+        } finally {
+          await remove();
+        }
+      },
+      CASE_TIMEOUT,
+    );
+
     it(
       "is right after each of its statements: the amounts agree at every step while the file runs",
       async () => {
