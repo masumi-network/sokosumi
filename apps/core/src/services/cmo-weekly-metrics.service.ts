@@ -22,6 +22,16 @@ export const MIN_CHANNEL_WEEKLY_IMPRESSIONS = 500;
 export const MIN_SEGMENT_POSTS = 3;
 export const MIN_ZERO_CLICK_POSTS = 3;
 
+export const MAX_SEGMENT_KEY_CHARS = 80;
+export const MAX_SIGNALS = 16;
+export const MAX_WEEKLY_PACKET_CHARS = 6_000;
+export const MAX_MONTHLY_LEDGER_CHARS = 3_000;
+
+const WEEK_PUBLISHED_TAKE = 500;
+const WEEK_FAILURES_TAKE = 200;
+const BASELINE_PUBLISHED_TAKE = 1_500;
+const PACKET_TRUNCATION_NOTE = "- (truncated to fit turn packet budget)";
+
 const HIGH_REACH_RATIO = 1.3;
 const LOW_ER_RATIO = 0.5;
 const LOW_REACH_RATIO = 0.7;
@@ -83,6 +93,7 @@ export interface WeeklyExperimentLedgerEntry {
 export interface WeeklySegmentRollup {
   key: string;
   postCount: number;
+  measuredPostCount: number;
   weekPostCount: number;
   medianImpressions: number | null;
   medianEngagementRate: number | null;
@@ -173,6 +184,7 @@ interface MeasuredPost {
   reach: number | null;
   engagements: number | null;
   engagementRate: number | null;
+  clicks: number | null;
   missingStats: boolean;
 }
 
@@ -315,18 +327,39 @@ function parsePostMetrics(raw: unknown): {
   };
 }
 
+function sanitizeMetric(value: number | null): number | null {
+  return value !== null && Number.isFinite(value) && value >= 0 ? value : null;
+}
+
+function clipSegmentKey(value: string): string {
+  const normalized = value.replace(/\s+/g, " ").trim();
+  if (normalized.length <= MAX_SEGMENT_KEY_CHARS) return normalized;
+  return `${normalized.slice(0, MAX_SEGMENT_KEY_CHARS - 3).trimEnd()}...`;
+}
+
 function measurePost(
   post: WeeklyMetricPostInput,
   inWeek: boolean,
 ): MeasuredPost {
-  const reach = post.impressions ?? post.views;
-  const engagementParts = [post.likes, post.comments, post.shares, post.saves];
+  const impressions = sanitizeMetric(post.impressions);
+  const views = sanitizeMetric(post.views);
+  const likes = sanitizeMetric(post.likes);
+  const comments = sanitizeMetric(post.comments);
+  const shares = sanitizeMetric(post.shares);
+  const saves = sanitizeMetric(post.saves);
+  const clicks = sanitizeMetric(post.clicks);
+  // Video platforms often record impressions: 0 alongside positive views; treat
+  // positive views as reach whenever impressions is null or 0.
+  const reach =
+    impressions !== null && impressions > 0
+      ? impressions
+      : views !== null && views > 0
+        ? views
+        : (impressions ?? views);
+  const engagementParts = [likes, comments, shares, saves];
   const hasAnyEngagement = engagementParts.some((part) => part !== null);
   const engagements = hasAnyEngagement
-    ? (post.likes ?? 0) +
-      (post.comments ?? 0) +
-      (post.shares ?? 0) +
-      (post.saves ?? 0)
+    ? (likes ?? 0) + (comments ?? 0) + (shares ?? 0) + (saves ?? 0)
     : null;
   const engagementRate =
     reach !== null && reach > 0 && engagements !== null
@@ -342,6 +375,7 @@ function measurePost(
     reach,
     engagements,
     engagementRate,
+    clicks,
     missingStats,
   };
 }
@@ -361,13 +395,15 @@ function buildSegmentRollups(
 ): WeeklySegmentRollup[] {
   const grouped = new Map<string, MeasuredPost[]>();
   for (const item of posts) {
-    const rawKey = keyOf(item.post)?.trim();
+    const rawKey = keyOf(item.post);
     if (!rawKey) continue;
-    const bucket = grouped.get(rawKey);
+    const key = clipSegmentKey(rawKey);
+    if (!key) continue;
+    const bucket = grouped.get(key);
     if (bucket) {
       bucket.push(item);
     } else {
-      grouped.set(rawKey, [item]);
+      grouped.set(key, [item]);
     }
   }
   const rollups: WeeklySegmentRollup[] = [];
@@ -387,6 +423,7 @@ function buildSegmentRollups(
     rollups.push({
       key,
       postCount: items.length,
+      measuredPostCount: measuredErs.length,
       weekPostCount: items.filter((item) => item.inWeek).length,
       medianImpressions,
       medianEngagementRate,
@@ -398,7 +435,7 @@ function buildSegmentRollups(
     const erDiff =
       (b.medianEngagementRate ?? -1) - (a.medianEngagementRate ?? -1);
     if (erDiff !== 0) return erDiff;
-    const countDiff = b.postCount - a.postCount;
+    const countDiff = b.measuredPostCount - a.measuredPostCount;
     if (countDiff !== 0) return countDiff;
     return a.key.localeCompare(b.key);
   });
@@ -412,7 +449,7 @@ function toHighlight(item: MeasuredPost): WeeklyPostHighlight {
     impressions: item.reach ?? 0,
     engagements: item.engagements,
     engagementRate: item.engagementRate,
-    clicks: item.post.clicks,
+    clicks: item.clicks,
     format: item.post.format,
     pillar: item.post.pillar,
     stage: item.post.stage,
@@ -522,18 +559,20 @@ export function computeWeeklyPerformanceRollup(
       combinedPublished.map((item) => item.engagementRate),
     );
 
-    const baselineMedianImpressions =
-      baselineReaches.length > 0
-        ? median(baselineReaches)
-        : median(combinedReaches);
-    const baselineMedianEngagementRate =
-      baselineErs.length > 0 ? median(baselineErs) : median(combinedErs);
-    const baselineSource: WeeklyBaselineSource =
-      baselineReaches.length > 0 && baselineErs.length > 0
-        ? "prior_28d"
-        : combinedReaches.length > 0 || combinedErs.length > 0
-          ? "combined_window"
-          : "none";
+    const usePriorBaseline =
+      baselineReaches.length >= MIN_SEGMENT_POSTS &&
+      baselineErs.length >= MIN_SEGMENT_POSTS;
+    const baselineMedianImpressions = usePriorBaseline
+      ? median(baselineReaches)
+      : median(combinedReaches);
+    const baselineMedianEngagementRate = usePriorBaseline
+      ? median(baselineErs)
+      : median(combinedErs);
+    const baselineSource: WeeklyBaselineSource = usePriorBaseline
+      ? "prior_28d"
+      : combinedReaches.length > 0 || combinedErs.length > 0
+        ? "combined_window"
+        : "none";
 
     const weekMedianImpressions = median(weekReaches);
     const weekMedianEngagementRate = median(weekErs);
@@ -709,7 +748,8 @@ export function computeWeeklyPerformanceRollup(
       for (const [dimension, segments] of segmentDimensions) {
         for (const segment of segments) {
           if (
-            segment.postCount < MIN_SEGMENT_POSTS ||
+            segment.weekPostCount === 0 ||
+            segment.measuredPostCount < MIN_SEGMENT_POSTS ||
             segment.medianEngagementRate === null
           ) {
             continue;
@@ -725,6 +765,7 @@ export function computeWeeklyPerformanceRollup(
               postIds: segment.postIds,
               metrics: {
                 postCount: segment.postCount,
+                measuredPostCount: segment.measuredPostCount,
                 segmentMedianEngagementRate: roundTo(
                   segment.medianEngagementRate,
                   6,
@@ -746,6 +787,7 @@ export function computeWeeklyPerformanceRollup(
               postIds: segment.postIds,
               metrics: {
                 postCount: segment.postCount,
+                measuredPostCount: segment.measuredPostCount,
                 segmentMedianEngagementRate: roundTo(
                   segment.medianEngagementRate,
                   6,
@@ -763,14 +805,17 @@ export function computeWeeklyPerformanceRollup(
       }
 
       const clickTracked = combinedPublished.filter(
-        (item) => item.post.clicks !== null && item.engagementRate !== null,
+        (item) => item.clicks !== null && item.engagementRate !== null,
       );
       const highErZeroClicks = clickTracked.filter(
         (item) =>
           (item.engagementRate ?? 0) >= baselineMedianEngagementRate &&
-          item.post.clicks === 0,
+          item.clicks === 0,
       );
-      if (highErZeroClicks.length >= MIN_ZERO_CLICK_POSTS) {
+      if (
+        highErZeroClicks.length >= MIN_ZERO_CLICK_POSTS &&
+        highErZeroClicks.some((item) => item.inWeek)
+      ) {
         const matchingMedianEr =
           median(
             nonNullNumbers(highErZeroClicks.map((item) => item.engagementRate)),
@@ -808,15 +853,17 @@ export function computeWeeklyPerformanceRollup(
     .slice(0, 3)
     .map(toHighlight);
 
+  const cappedSignals = prioritizeAndCapSignals(signals, channels);
+
   const overallSampleStatus: WeeklySampleStatus = channels.some(
     (channel) => channel.sampleStatus === "sufficient",
   )
     ? "sufficient"
     : "insufficient_sample";
-  const hasPublishingIssues = signals.some(
+  const hasPublishingIssues = cappedSignals.some(
     (signal) => signal.code === "publishing_failures",
   );
-  const hasPerformanceSignals = signals.some(
+  const hasPerformanceSignals = cappedSignals.some(
     (signal) => signal.code !== "publishing_failures",
   );
 
@@ -845,19 +892,86 @@ export function computeWeeklyPerformanceRollup(
       0,
     ),
     channels,
-    signals,
+    signals: cappedSignals,
     topWinners,
     bottomUnderperformers,
     priorExperiment: input.priorExperiment ?? null,
   };
 }
 
-/** Extracts the most recent prior weekly experiment from Cuso report cards. */
+function ratioDeviationFromOne(ratio: number | undefined): number {
+  if (ratio === undefined || !Number.isFinite(ratio) || ratio <= 0) return 0;
+  return Math.max(ratio, 1 / ratio) - 1;
+}
+
+function signalDeviationScore(signal: WeeklyDiagnosticSignal): number {
+  const erDeviation = ratioDeviationFromOne(signal.metrics.erRatio);
+  const reachDeviation = ratioDeviationFromOne(signal.metrics.reachRatio);
+  if (erDeviation > 0 || reachDeviation > 0) {
+    return Math.max(erDeviation, reachDeviation);
+  }
+  const channelEr = signal.metrics.channelMedianEngagementRate;
+  const matchingEr = signal.metrics.matchingMedianEngagementRate;
+  if (
+    channelEr !== undefined &&
+    channelEr > 0 &&
+    matchingEr !== undefined &&
+    matchingEr > 0
+  ) {
+    return ratioDeviationFromOne(matchingEr / channelEr);
+  }
+  return 0;
+}
+
+function prioritizeAndCapSignals(
+  signals: readonly WeeklyDiagnosticSignal[],
+  channels: readonly WeeklyChannelRollup[],
+): WeeklyDiagnosticSignal[] {
+  const channelSampleStatus = new Map(
+    channels.map((channel) => [channel.provider, channel.sampleStatus]),
+  );
+  const priorityOf = (signal: WeeklyDiagnosticSignal): number => {
+    if (signal.code === "publishing_failures") return 0;
+    if (channelSampleStatus.get(signal.channel) === "insufficient_sample") {
+      return 1;
+    }
+    return 2;
+  };
+  return [...signals]
+    .sort((a, b) => {
+      const priorityDiff = priorityOf(a) - priorityOf(b);
+      if (priorityDiff !== 0) return priorityDiff;
+      const devDiff = signalDeviationScore(b) - signalDeviationScore(a);
+      if (devDiff !== 0) return devDiff;
+      const channelDiff = a.channel.localeCompare(b.channel);
+      if (channelDiff !== 0) return channelDiff;
+      const codeDiff = a.code.localeCompare(b.code);
+      if (codeDiff !== 0) return codeDiff;
+      return (a.segment ?? "").localeCompare(b.segment ?? "");
+    })
+    .slice(0, MAX_SIGNALS);
+}
+
+function enforceCharCeiling(text: string, maxChars: number): string {
+  if (text.length <= maxChars) return text;
+  const suffix = `\n${PACKET_TRUNCATION_NOTE}`;
+  const budget = Math.max(0, maxChars - suffix.length);
+  const sliced = text.slice(0, budget);
+  const lastNewline = sliced.lastIndexOf("\n");
+  const trimmed = (
+    lastNewline > 0 ? sliced.slice(0, lastNewline) : sliced
+  ).trimEnd();
+  return `${trimmed}${suffix}`;
+}
+
+/** Extracts the most recent non-reverted prior weekly experiment from Cuso report cards. */
 export function extractPriorWeeklyExperiment(
   reports: readonly CmoUpdateRecord[],
 ): PriorWeeklyExperiment | null {
   for (const report of reports) {
-    if (report.kind !== "weekly" || !report.experiment) continue;
+    if (report.kind !== "weekly" || !report.experiment || report.revertedAt) {
+      continue;
+    }
     return {
       reportId: report.id,
       date: report.at.slice(0, 10),
@@ -868,14 +982,16 @@ export function extractPriorWeeklyExperiment(
   return null;
 }
 
-/** Extracts recent weekly experiment records newest-first for monthly strategy runs. */
+/** Extracts recent non-reverted weekly experiment records newest-first for monthly strategy runs. */
 export function extractWeeklyExperimentLedger(
   reports: readonly CmoUpdateRecord[],
   limit = DEFAULT_LEDGER_LIMIT,
 ): WeeklyExperimentLedgerEntry[] {
   const entries: WeeklyExperimentLedgerEntry[] = [];
   for (const report of reports) {
-    if (report.kind !== "weekly" || !report.experiment) continue;
+    if (report.kind !== "weekly" || !report.experiment || report.revertedAt) {
+      continue;
+    }
     entries.push({
       reportId: report.id,
       date: report.at.slice(0, 10),
@@ -892,6 +1008,10 @@ export function extractWeeklyExperimentLedger(
 export function formatWeeklyPerformancePacket(
   rollup: WeeklyPerformanceRollup,
 ): string {
+  const renderedSignals =
+    rollup.signals.length > MAX_SIGNALS
+      ? prioritizeAndCapSignals(rollup.signals, rollup.channels)
+      : rollup.signals;
   const lines: string[] = [
     `## Weekly performance rollup (${rollup.weekFrom} to ${rollup.weekTo}, baseline ${rollup.baselineFrom} to ${rollup.weekFrom})`,
     `- sampleStatus: ${rollup.sampleStatus}`,
@@ -902,7 +1022,7 @@ export function formatWeeklyPerformancePacket(
           `- sampleGuard: HOLD strategy (fewer than ${MIN_CHANNEL_SAMPLE_POSTS} published posts in the 35-day window or fewer than ${MIN_CHANNEL_WEEKLY_IMPRESSIONS} weekly views on every channel). Do not pivot pillars, formats, or schedule on noise; only fix publishing or tracking bugs.`,
         ]
       : [
-          "- adaptationGuardrails: Follow the weekly-adaptation playbook (read_skill weekly-adaptation). Change at most 2 variables this week and record experiment in report_update.",
+          "- adaptationGuardrails: Read the weekly-adaptation playbook before deciding changes. Change at most 2 variables this week and record experiment in report_update.",
         ]),
     "",
     "### Prior weekly experiment to grade first",
@@ -942,7 +1062,7 @@ export function formatWeeklyPerformancePacket(
                 .slice(0, 6)
                 .map(
                   (seg) =>
-                    `${seg.key} (n=${seg.postCount}, medER=${formatPercent(seg.medianEngagementRate)}, ${formatRatio(seg.erRatioToChannelMedian)})`,
+                    `${clipSegmentKey(seg.key)} (n=${seg.measuredPostCount}/${seg.postCount}, medER=${formatPercent(seg.medianEngagementRate)}, ${formatRatio(seg.erRatioToChannelMedian)})`,
                 )
                 .join("; ")}`,
             );
@@ -953,7 +1073,7 @@ export function formatWeeklyPerformancePacket(
                 .slice(0, 6)
                 .map(
                   (seg) =>
-                    `${seg.key} (n=${seg.postCount}, medER=${formatPercent(seg.medianEngagementRate)}, ${formatRatio(seg.erRatioToChannelMedian)})`,
+                    `${clipSegmentKey(seg.key)} (n=${seg.measuredPostCount}/${seg.postCount}, medER=${formatPercent(seg.medianEngagementRate)}, ${formatRatio(seg.erRatioToChannelMedian)})`,
                 )
                 .join("; ")}`,
             );
@@ -964,7 +1084,7 @@ export function formatWeeklyPerformancePacket(
                 .slice(0, 4)
                 .map(
                   (seg) =>
-                    `${seg.key} (n=${seg.postCount}, medER=${formatPercent(seg.medianEngagementRate)}, ${formatRatio(seg.erRatioToChannelMedian)})`,
+                    `${clipSegmentKey(seg.key)} (n=${seg.measuredPostCount}/${seg.postCount}, medER=${formatPercent(seg.medianEngagementRate)}, ${formatRatio(seg.erRatioToChannelMedian)})`,
                 )
                 .join("; ")}`,
             );
@@ -974,10 +1094,10 @@ export function formatWeeklyPerformancePacket(
       : ["- none"]),
     "",
     "### Deterministic diagnostic signals",
-    ...(rollup.signals.length > 0
-      ? rollup.signals.map((signal) => {
+    ...(renderedSignals.length > 0
+      ? renderedSignals.map((signal) => {
           const target = signal.segment
-            ? ` [${signal.dimension}:${signal.segment}]`
+            ? ` [${signal.dimension}:${clipSegmentKey(signal.segment)}]`
             : "";
           const metricPairs = Object.entries(signal.metrics)
             .map(([key, value]) => `${key}=${value}`)
@@ -1000,12 +1120,13 @@ export function formatWeeklyPerformancePacket(
       ? rollup.bottomUnderperformers.map(formatHighlightLine)
       : ["- none"]),
   ];
-  return lines.join("\n");
+  return enforceCharCeiling(lines.join("\n"), MAX_WEEKLY_PACKET_CHARS);
 }
 
 function formatHighlightLine(item: WeeklyPostHighlight): string {
   const tags = [item.format, item.pillar, item.stage]
     .filter((tag): tag is string => Boolean(tag))
+    .map(clipSegmentKey)
     .join("/");
   const clicksPart = item.clicks !== null ? `, clicks=${item.clicks}` : "";
   const tagPart = tags ? ` [${tags}]` : "";
@@ -1030,7 +1151,7 @@ export function formatMonthlyExperimentLedger(
           "- none recorded yet; start tracking structured weekly experiments in report_update.",
         ]),
   ];
-  return lines.join("\n");
+  return enforceCharCeiling(lines.join("\n"), MAX_MONTHLY_LEDGER_CHARS);
 }
 
 export interface BuildWeeklyPerformancePacketInput {
@@ -1046,10 +1167,23 @@ export interface BuildWeeklyPerformancePacketInput {
   reports?: readonly CmoUpdateRecord[];
 }
 
+const WEEKLY_METRIC_POST_SELECT = {
+  id: true,
+  provider: true,
+  status: true,
+  publishedAt: true,
+  scheduledAt: true,
+  text: true,
+  statistics: true,
+  planning: true,
+} as const;
+
 /**
- * Loads the last 35 days of project SocialPosts (7d review + 28d baseline),
- * joins strategy calendar metadata, extracts the latest prior weekly
- * experiment, and returns the deterministic rollup + formatted packet block.
+ * Loads the last 35 days of project SocialPosts across three bounded queries
+ * (review-week published, review-week failures, and prior 28-day baseline
+ * published) so full-volume accounts never truncate the 7-day review window,
+ * joins strategy calendar metadata, extracts the latest non-reverted prior
+ * weekly experiment, and returns the deterministic rollup + formatted packet.
  */
 export async function buildWeeklyPerformancePacket(
   input: BuildWeeklyPerformancePacketInput,
@@ -1057,46 +1191,88 @@ export async function buildWeeklyPerformancePacket(
 ): Promise<WeeklyPerformancePacket> {
   const win = reviewWindow(input.now);
   const baselineStart = new Date(win.baselineStartMs);
+  const weekStart = new Date(win.weekStartMs);
   const weekEnd = new Date(win.weekEndMs);
 
-  const [rawPosts, reports] = await Promise.all([
-    db.socialPost.findMany({
-      where: {
-        projectId: input.projectId,
-        status: { in: ["PUBLISHED", "FAILED", "MISSED"] },
-        OR: [
-          {
-            publishedAt: {
-              gte: baselineStart,
-              lt: weekEnd,
+  const [weekPublishedRows, weekFailureRows, baselinePublishedRows, reports] =
+    await Promise.all([
+      db.socialPost.findMany({
+        where: {
+          projectId: input.projectId,
+          status: "PUBLISHED",
+          OR: [
+            {
+              publishedAt: {
+                gte: weekStart,
+                lt: weekEnd,
+              },
             },
-          },
-          {
-            publishedAt: null,
-            scheduledAt: {
-              gte: baselineStart,
-              lt: weekEnd,
+            {
+              publishedAt: null,
+              scheduledAt: {
+                gte: weekStart,
+                lt: weekEnd,
+              },
             },
+          ],
+        },
+        orderBy: [{ publishedAt: "desc" }, { scheduledAt: "desc" }],
+        take: WEEK_PUBLISHED_TAKE,
+        select: WEEKLY_METRIC_POST_SELECT,
+      }),
+      db.socialPost.findMany({
+        where: {
+          projectId: input.projectId,
+          status: { in: ["FAILED", "MISSED"] },
+          scheduledAt: {
+            gte: weekStart,
+            lt: weekEnd,
           },
-        ],
-      },
-      orderBy: [{ publishedAt: "asc" }, { scheduledAt: "asc" }],
-      take: 500,
-      select: {
-        id: true,
-        provider: true,
-        status: true,
-        publishedAt: true,
-        scheduledAt: true,
-        text: true,
-        statistics: true,
-        planning: true,
-      },
-    }),
-    input.reports
-      ? Promise.resolve(input.reports)
-      : listCmoReports(input.sokoBotId, REPORT_FETCH_LIMIT, db),
-  ]);
+        },
+        orderBy: [{ scheduledAt: "desc" }],
+        take: WEEK_FAILURES_TAKE,
+        select: WEEKLY_METRIC_POST_SELECT,
+      }),
+      db.socialPost.findMany({
+        where: {
+          projectId: input.projectId,
+          status: "PUBLISHED",
+          OR: [
+            {
+              publishedAt: {
+                gte: baselineStart,
+                lt: weekStart,
+              },
+            },
+            {
+              publishedAt: null,
+              scheduledAt: {
+                gte: baselineStart,
+                lt: weekStart,
+              },
+            },
+          ],
+        },
+        orderBy: [{ publishedAt: "desc" }, { scheduledAt: "desc" }],
+        take: BASELINE_PUBLISHED_TAKE,
+        select: WEEKLY_METRIC_POST_SELECT,
+      }),
+      input.reports
+        ? Promise.resolve(input.reports)
+        : listCmoReports(input.sokoBotId, REPORT_FETCH_LIMIT, db),
+    ]);
+
+  const dedupedPosts = new Map<string, (typeof weekPublishedRows)[number]>();
+  for (const row of [
+    ...weekPublishedRows,
+    ...weekFailureRows,
+    ...baselinePublishedRows,
+  ]) {
+    if (!dedupedPosts.has(row.id)) {
+      dedupedPosts.set(row.id, row);
+    }
+  }
+  const rawPosts = [...dedupedPosts.values()];
 
   type CalendarLookupEntry = Pick<
     MarketingStrategyPlan["calendar"][number],

@@ -5,6 +5,7 @@ import {
   cmoHighlightsTools,
   cmoReadsOnDemand,
   cmoRoutineSkipReason,
+  cmoUsesWeeklyMetricsAdaptation,
   cmoWritesStrategyStep,
   cmoWritingSkills,
   getSokoBotVersion,
@@ -237,7 +238,7 @@ export function fullCmoMarketingContext(
     writingSkills: (() => {
       const version = getSokoBotVersion(sources.versionId);
       return cmoWritingSkills(version.skills, {
-        weeklyMetricsAdaptation: version.weeklyMetricsAdaptation === true,
+        weeklyMetricsAdaptation: cmoUsesWeeklyMetricsAdaptation(version),
       }).map((skill) => ({
         id: skill.id,
         name: skill.name,
@@ -685,7 +686,7 @@ export async function buildCmoBeatPacket(
       })
     : [];
   const adaptationSections: string[] = [];
-  if (version.weeklyMetricsAdaptation === true) {
+  if (cmoUsesWeeklyMetricsAdaptation(version)) {
     if (key === "cmo-weekly-review") {
       const performance = await buildWeeklyPerformancePacket({
         sokoBotId,

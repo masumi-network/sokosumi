@@ -304,6 +304,7 @@ export {
 } from "./task-tool-contracts.js";
 export {
   isSokoBotDecisionTarget,
+  readWritingSkillInputSchema,
   SOCIAL_POSTS_PER_BATCH,
   SOKO_BOT_CONTEXT_SECTIONS,
   SOKO_BOT_NEWSLETTER_SUBSCRIBER_BATCH_MAX,
@@ -374,6 +375,7 @@ export {
 export {
   CMO_PLAYBOOKS_SKILL,
   cmoReadsPlaybooks,
+  cmoUsesWeeklyMetricsAdaptation,
   cmoWritingSkills,
 } from "./versions/cmo-playbooks-skill.js";
 export {

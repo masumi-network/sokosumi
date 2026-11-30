@@ -5,6 +5,7 @@ import {
   WRITING_SKILLS,
 } from "../writing-skills/index.js";
 import { applyAutoResultCardsSkill } from "./auto-result-cards.js";
+import { cmoUsesWeeklyMetricsAdaptation } from "./cmo-playbooks-skill.js";
 import {
   CMO_PRODUCTION_TOOLS,
   cmoCompactProduction,
@@ -94,7 +95,7 @@ function unreadableSkillNames(version: SokoBotVersion): string[] {
     ...(version.profile === "cmo"
       ? [
           ...WRITING_SKILLS.map((skill) => skill.id),
-          ...(version.weeklyMetricsAdaptation === true
+          ...(cmoUsesWeeklyMetricsAdaptation(version)
             ? [WEEKLY_ADAPTATION_SKILL_ID]
             : []),
         ]

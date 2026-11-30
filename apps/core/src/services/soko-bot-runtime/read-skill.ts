@@ -1,6 +1,8 @@
 import {
   applyAutoResultCardsSkill,
   cmoRevisedWritingSkills,
+  cmoUsesWeeklyMetricsAdaptation,
+  readWritingSkillInputSchema,
   renderWritingSkill,
   SOKO_BOT_SKILLS,
   SOKO_BOT_TOOL_INPUT_SCHEMAS,
@@ -65,16 +67,15 @@ export async function readSkillAgain(
   input: unknown,
 ) {
   if (capability === "read_skill") return readSkill(authorized, input);
-  const { skill: id } =
-    SOKO_BOT_TOOL_INPUT_SCHEMAS.read_writing_skill.parse(input);
   const version = await resolveSokoBotVersion(authorized.turn.versionId);
+  const weeklyMetricsAdaptation = cmoUsesWeeklyMetricsAdaptation(version);
+  const { skill: id } = readWritingSkillInputSchema({
+    weeklyMetricsAdaptation,
+  }).parse(input);
   const skill = readWritingSkill(
     id,
     version.profile === "cmo" ? version.skills : undefined,
-    {
-      weeklyMetricsAdaptation:
-        version.profile === "cmo" && version.weeklyMetricsAdaptation === true,
-    },
+    { weeklyMetricsAdaptation },
   );
   if (!skill) throw new SokoBotRuntimeValidationError("No such writing skill.");
   return skill;
@@ -100,8 +101,7 @@ export async function readSkill(authorized: SkillReadContext, input: unknown) {
   }
   // Cuso reads every writing skill (with its version's revisions); a Soko Bot
   // with the playbooks (v39) reads only those, never the per-network post skills.
-  const weeklyAdaptation =
-    version.profile === "cmo" && version.weeklyMetricsAdaptation === true;
+  const weeklyAdaptation = cmoUsesWeeklyMetricsAdaptation(version);
   const writing =
     version.profile === "cmo"
       ? readWritingSkill(id, version.skills, {

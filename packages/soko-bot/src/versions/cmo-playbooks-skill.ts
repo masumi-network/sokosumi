@@ -4,6 +4,7 @@ import {
 } from "../writing-skills/index.js";
 import type { WritingSkill } from "../writing-skills/types.js";
 import type { SokoBotSkill } from "./skills.js";
+import type { SokoBotVersion } from "./types.js";
 
 /**
  * Pages, outreach and growth playbooks (landing and pricing pages, email
@@ -12,6 +13,13 @@ import type { SokoBotSkill } from "./skills.js";
  * them, so merging the playbooks changes no live Cuso.
  */
 export const CMO_PLAYBOOKS_SKILL = "cmo-playbooks";
+
+/** Whether a Cuso version opts into the weekly metrics adaptation engine and playbook. */
+export function cmoUsesWeeklyMetricsAdaptation(
+  version: Pick<SokoBotVersion, "profile" | "weeklyMetricsAdaptation">,
+): boolean {
+  return version.profile === "cmo" && version.weeklyMetricsAdaptation === true;
+}
 
 /** Whether a Cuso version lists the playbooks among its writing skills. */
 export function cmoReadsPlaybooks(skills: readonly string[]): boolean {

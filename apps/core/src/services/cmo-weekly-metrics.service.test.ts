@@ -103,12 +103,18 @@ import {
   buildWeeklyPerformancePacket,
   computeWeeklyPerformanceRollup,
   extractPriorWeeklyExperiment,
+  extractWeeklyExperimentLedger,
   formatMonthlyExperimentLedger,
   formatWeeklyPerformancePacket,
+  MAX_MONTHLY_LEDGER_CHARS,
+  MAX_SEGMENT_KEY_CHARS,
+  MAX_SIGNALS,
+  MAX_WEEKLY_PACKET_CHARS,
   median,
   type WeeklyMetricPostInput,
 } from "./cmo-weekly-metrics.service";
-import { readSkill } from "./soko-bot-runtime/read-skill";
+import { dispatchReadWritingSkill } from "./soko-bot-runtime/dispatch-social";
+import { readSkill, readSkillAgain } from "./soko-bot-runtime/read-skill";
 
 const NOW = new Date("2026-11-23T08:00:00Z");
 
@@ -790,7 +796,7 @@ describe("cmo-weekly-metrics.service", () => {
     );
     expect(onWeekly.packet).toContain("## Weekly performance rollup");
     expect(onWeekly.packet).toContain("Carousels beat single images.");
-    expect(postFindMany).toHaveBeenCalledTimes(offWeeklyPostCalls + 1);
+    expect(postFindMany).toHaveBeenCalledTimes(offWeeklyPostCalls + 3);
 
     postFindMany.mockClear();
     const onMonthly = await buildCmoBeatPacket(
@@ -810,5 +816,505 @@ describe("cmo-weekly-metrics.service", () => {
     );
     expect(skillResult.skill).toBe("weekly-adaptation");
     expect(skillResult.content).toContain("# Weekly adaptation");
+  });
+
+  it("P1 #1: runs 3 bounded parallel project-scoped queries newest-first with 7d-only failures and deduplicates rows", async () => {
+    const sharedPost = {
+      id: "post-week-1",
+      provider: "linkedin",
+      status: "PUBLISHED",
+      publishedAt: new Date("2026-11-18T10:00:00Z"),
+      scheduledAt: new Date("2026-11-18T10:00:00Z"),
+      text: "Review-week published post",
+      statistics: {
+        metrics: {
+          views: null,
+          impressions: 600,
+          likes: 24,
+          comments: 0,
+          shares: 0,
+          saves: 0,
+        },
+        fetchedAt: "2026-11-22T00:00:00Z",
+        refreshAttemptedAt: "2026-11-22T00:00:00Z",
+        error: null,
+      },
+      planning: null,
+    };
+    const failedPost = {
+      id: "post-fail-1",
+      provider: "linkedin",
+      status: "FAILED",
+      publishedAt: null,
+      scheduledAt: new Date("2026-11-19T12:00:00Z"),
+      text: "Failed post in review week",
+      statistics: null,
+      planning: null,
+    };
+
+    postFindMany
+      .mockResolvedValueOnce([sharedPost])
+      .mockResolvedValueOnce([failedPost])
+      .mockResolvedValueOnce([sharedPost]);
+
+    const result = await buildWeeklyPerformancePacket({
+      sokoBotId: "bot-1",
+      projectId: "project-scoped",
+      now: NOW,
+      strategy: null,
+      reports: [],
+    });
+
+    expect(postFindMany).toHaveBeenCalledTimes(3);
+    const [weekPublishedArgs, weekFailuresArgs, baselineArgs] =
+      postFindMany.mock.calls.map(([arg]) => arg);
+
+    expect(weekPublishedArgs).toMatchObject({
+      where: {
+        projectId: "project-scoped",
+        status: "PUBLISHED",
+        OR: [
+          {
+            publishedAt: {
+              gte: new Date("2026-11-16T00:00:00Z"),
+              lt: new Date("2026-11-23T00:00:00Z"),
+            },
+          },
+          {
+            publishedAt: null,
+            scheduledAt: {
+              gte: new Date("2026-11-16T00:00:00Z"),
+              lt: new Date("2026-11-23T00:00:00Z"),
+            },
+          },
+        ],
+      },
+      orderBy: [{ publishedAt: "desc" }, { scheduledAt: "desc" }],
+      take: 500,
+    });
+    expect(weekFailuresArgs).toMatchObject({
+      where: {
+        projectId: "project-scoped",
+        status: { in: ["FAILED", "MISSED"] },
+        scheduledAt: {
+          gte: new Date("2026-11-16T00:00:00Z"),
+          lt: new Date("2026-11-23T00:00:00Z"),
+        },
+      },
+      orderBy: [{ scheduledAt: "desc" }],
+      take: 200,
+    });
+    expect(baselineArgs).toMatchObject({
+      where: {
+        projectId: "project-scoped",
+        status: "PUBLISHED",
+        OR: [
+          {
+            publishedAt: {
+              gte: new Date("2026-10-19T00:00:00Z"),
+              lt: new Date("2026-11-16T00:00:00Z"),
+            },
+          },
+          {
+            publishedAt: null,
+            scheduledAt: {
+              gte: new Date("2026-10-19T00:00:00Z"),
+              lt: new Date("2026-11-16T00:00:00Z"),
+            },
+          },
+        ],
+      },
+      orderBy: [{ publishedAt: "desc" }, { scheduledAt: "desc" }],
+      take: 1_500,
+    });
+    // Deduplication prevents double-counting sharedPost.
+    expect(result.rollup.totalPublishedWeekPosts).toBe(1);
+    expect(result.rollup.signals.map((signal) => signal.code)).toEqual([
+      "publishing_failures",
+    ]);
+  });
+
+  it("P1 #2: gates winning_segment and underperforming_segment on measuredPostCount instead of total postCount", () => {
+    const baseline = makeBaselinePosts(9, {
+      impressions: 200,
+      likes: 4, // 2% ER
+      pillar: "Baseline",
+      format: "post",
+    });
+    const weekly = [
+      // 1 high-ER post + 2 unmeasured/zero-reach posts in "SparseWinner" (postCount=3, measuredPostCount=1)
+      makePost({
+        id: "w-sparse-1",
+        impressions: 300,
+        likes: 30, // 10% ER (5x median)
+        pillar: "SparseWinner",
+        format: "post",
+      }),
+      makePost({
+        id: "w-sparse-2",
+        impressions: null,
+        likes: null,
+        hasStats: false,
+        pillar: "SparseWinner",
+        format: "post",
+      }),
+      makePost({
+        id: "w-sparse-3",
+        impressions: 0,
+        likes: 0,
+        hasStats: true,
+        pillar: "SparseWinner",
+        format: "post",
+      }),
+      // Neutral weekly post to keep total weekly impressions >= 500
+      makePost({
+        id: "w-neutral",
+        impressions: 300,
+        likes: 6,
+        pillar: "Baseline",
+        format: "post",
+      }),
+    ];
+
+    const rollup = computeWeeklyPerformanceRollup({
+      now: NOW,
+      posts: [...baseline, ...weekly],
+    });
+    const sparsePillar = rollup.channels[0]?.byPillar.find(
+      (seg) => seg.key === "SparseWinner",
+    );
+    expect(sparsePillar?.postCount).toBe(3);
+    expect(sparsePillar?.measuredPostCount).toBe(1);
+    expect(
+      rollup.signals.some(
+        (signal) =>
+          (signal.code === "winning_segment" ||
+            signal.code === "underperforming_segment") &&
+          signal.segment === "SparseWinner",
+      ),
+    ).toBe(false);
+  });
+
+  it("P1 #3: clips segment keys, caps signals at 16 with publishing_failures first, enforces char caps, and uses tool-neutral playbook hint", () => {
+    const channels = ["linkedin", "x", "instagram", "facebook"] as const;
+    const posts: WeeklyMetricPostInput[] = [];
+    for (const provider of channels) {
+      posts.push(
+        ...makeBaselinePosts(6, {
+          provider,
+          impressions: 200,
+          likes: 4, // 2% ER
+          pillar: "Neutral",
+          format: "post",
+        }),
+      );
+      // 6 distinct winning pillars per channel (24 segment signals across 4 channels)
+      for (let p = 0; p < 6; p += 1) {
+        const longPillar = `Pillar-${provider}-${p}-${"detail-".repeat(20)}`;
+        for (let i = 0; i < 3; i += 1) {
+          posts.push(
+            makePost({
+              id: `${provider}-p${p}-w${i}`,
+              provider,
+              impressions: 200,
+              likes: 10 + p * 2, // 5%+ ER >= 1.8x * 2%
+              pillar: longPillar,
+              format: "post",
+            }),
+          );
+        }
+      }
+      // Add one failed post per channel so publishing_failures must rank first.
+      posts.push(
+        makePost({
+          id: `${provider}-failed`,
+          provider,
+          status: "FAILED",
+          publishedAt: null,
+          scheduledAt: new Date("2026-11-19T12:00:00Z"),
+          impressions: null,
+          likes: null,
+          hasStats: false,
+        }),
+      );
+    }
+
+    const rollup = computeWeeklyPerformanceRollup({ now: NOW, posts });
+
+    expect(rollup.signals.length).toBeLessThanOrEqual(MAX_SIGNALS);
+    expect(rollup.signals.length).toBe(MAX_SIGNALS);
+    // All 4 publishing_failures signals are prioritized ahead of segment signals.
+    expect(rollup.signals.slice(0, 4).map((signal) => signal.code)).toEqual([
+      "publishing_failures",
+      "publishing_failures",
+      "publishing_failures",
+      "publishing_failures",
+    ]);
+    // Every segment key is clipped to <= 80 chars.
+    for (const channel of rollup.channels) {
+      for (const seg of channel.byPillar) {
+        expect(seg.key.length).toBeLessThanOrEqual(MAX_SEGMENT_KEY_CHARS);
+      }
+    }
+
+    const weeklyMarkdown = formatWeeklyPerformancePacket(rollup);
+    expect(weeklyMarkdown.length).toBeLessThanOrEqual(MAX_WEEKLY_PACKET_CHARS);
+    expect(weeklyMarkdown).toContain(
+      "Read the weekly-adaptation playbook before deciding changes.",
+    );
+    expect(weeklyMarkdown).not.toContain("read_skill weekly-adaptation");
+
+    const hugeLedgerEntries = Array.from({ length: 12 }, (_, index) => ({
+      reportId: `rep-${index}`,
+      date: `2026-11-${String(index + 1).padStart(2, "0")}`,
+      verdict: "test" as const,
+      experiment: {
+        priorOutcome: "won" as const,
+        hypothesis: `Hypothesis ${index}: ${"h".repeat(200)}`,
+        change: `Change ${index}: ${"c".repeat(200)}`,
+        successMetric: `Metric ${index}: ${"m".repeat(200)}`,
+      },
+      learnings: [`Learning ${index}: ${"l".repeat(200)}`],
+    }));
+    const ledgerMarkdown = formatMonthlyExperimentLedger(hugeLedgerEntries);
+    expect(ledgerMarkdown.length).toBeLessThanOrEqual(MAX_MONTHLY_LEDGER_CHARS);
+    expect(ledgerMarkdown).toContain("truncated to fit turn packet budget");
+  });
+
+  it("P1 #4: dispatch-social read_writing_skill and readSkillAgain allow weekly-adaptation only when opted in on CMO", async () => {
+    const cmoOff = getSokoBotVersion("cmo-v23");
+    const cmoOn = { ...cmoOff, weeklyMetricsAdaptation: true as const };
+    const nonCmoOn = {
+      ...getSokoBotVersion("v40"),
+      weeklyMetricsAdaptation: true as const,
+    };
+
+    // Flag omitted on CMO -> rejected by schema validation.
+    resolveSokoBotVersionMock.mockResolvedValue(cmoOff);
+    await expect(
+      dispatchReadWritingSkill(
+        { turn: { versionId: "cmo-v23" } },
+        { skill: "weekly-adaptation" },
+      ),
+    ).rejects.toThrow();
+    await expect(
+      readSkillAgain({ turn: { versionId: "cmo-v23" } }, "read_writing_skill", {
+        skill: "weekly-adaptation",
+      }),
+    ).rejects.toThrow();
+
+    // Non-CMO even with flag -> rejected fail-closed.
+    resolveSokoBotVersionMock.mockResolvedValue(nonCmoOn);
+    await expect(
+      dispatchReadWritingSkill(
+        { turn: { versionId: "v40" } },
+        { skill: "weekly-adaptation" },
+      ),
+    ).rejects.toThrow();
+
+    // Opted-in CMO -> succeeds through both dispatch-social and readSkillAgain.
+    resolveSokoBotVersionMock.mockResolvedValue(cmoOn);
+    const dispatched = await dispatchReadWritingSkill(
+      { turn: { versionId: "cmo-v23" } },
+      { skill: "weekly-adaptation" },
+    );
+    expect(dispatched.skill).toBe("weekly-adaptation");
+    expect(dispatched.content).toContain("# Weekly adaptation");
+
+    const replayed = await readSkillAgain(
+      { turn: { versionId: "cmo-v23" } },
+      "read_writing_skill",
+      { skill: "weekly-adaptation" },
+    );
+    expect(replayed.skill).toBe("weekly-adaptation");
+    expect(replayed.content).toContain("# Weekly adaptation");
+  });
+
+  it("P2 #1: requires >= 3 measured prior-28d posts for prior_28d baseline and never mixes windows", () => {
+    // 1 viral prior-28d post (< 3) + 9 normal weekly posts -> combined_window baseline.
+    const singleViralPrior = computeWeeklyPerformanceRollup({
+      now: NOW,
+      posts: [
+        makePost({
+          id: "prior-viral",
+          publishedAt: new Date("2026-11-10T10:00:00Z"),
+          scheduledAt: new Date("2026-11-10T10:00:00Z"),
+          impressions: 50_000,
+          likes: 10_000,
+        }),
+        ...Array.from({ length: 9 }, (_, i) =>
+          makePost({
+            id: `w-${i + 1}`,
+            impressions: 200,
+            likes: 4, // 2% ER
+          }),
+        ),
+      ],
+    });
+    expect(singleViralPrior.channels[0]?.baselineSource).toBe(
+      "combined_window",
+    );
+    expect(singleViralPrior.channels[0]?.baselineMedianImpressions).toBe(200);
+    expect(
+      singleViralPrior.channels[0]?.baselineMedianEngagementRate,
+    ).toBeCloseTo(0.02, 6);
+
+    // 4 prior-28d posts with zero reach (0 ER entries) + 6 measured weekly posts ->
+    // falls back both reach and ER together to combined_window.
+    const zeroReachPrior = computeWeeklyPerformanceRollup({
+      now: NOW,
+      posts: [
+        ...makeBaselinePosts(4, { impressions: 0, likes: 0 }),
+        ...Array.from({ length: 6 }, (_, i) =>
+          makePost({
+            id: `w-measured-${i + 1}`,
+            impressions: 200,
+            likes: 4,
+          }),
+        ),
+      ],
+    });
+    expect(zeroReachPrior.channels[0]?.baselineSource).toBe("combined_window");
+    expect(zeroReachPrior.channels[0]?.baselineMedianImpressions).toBe(200);
+    expect(
+      zeroReachPrior.channels[0]?.baselineMedianEngagementRate,
+    ).toBeCloseTo(0.02, 6);
+  });
+
+  it("P2 #2: sanitizes NaN/Infinity inputs and uses positive views when impressions is 0", () => {
+    const poisoned = computeWeeklyPerformanceRollup({
+      now: NOW,
+      posts: Array.from({ length: 12 }, (_, i) =>
+        makePost({
+          id: `poison-${i + 1}`,
+          impressions: i % 2 === 0 ? Number.NaN : Number.POSITIVE_INFINITY,
+          views: Number.NEGATIVE_INFINITY,
+          likes: Number.NaN,
+          clicks: Number.POSITIVE_INFINITY,
+        }),
+      ),
+    });
+    expect(poisoned.sampleStatus).toBe("insufficient_sample");
+    expect(poisoned.totalWeekImpressions).toBe(0);
+    expect(poisoned.recommendedVerdict).toBe("hold");
+
+    const videoRollup = computeWeeklyPerformanceRollup({
+      now: NOW,
+      posts: [
+        ...makeBaselinePosts(9, {
+          provider: "youtube",
+          impressions: 0,
+          views: 1_000,
+          likes: 20, // 2% ER
+        }),
+        makePost({
+          id: "yt-week-1",
+          provider: "youtube",
+          impressions: 0,
+          views: 1_200,
+          likes: 60, // 5% ER
+        }),
+      ],
+    });
+    expect(videoRollup.sampleStatus).toBe("sufficient");
+    expect(videoRollup.totalWeekImpressions).toBe(1_200);
+    expect(videoRollup.topWinners[0]).toMatchObject({
+      postId: "yt-week-1",
+      impressions: 1_200,
+      engagements: 60,
+    });
+    expect(videoRollup.topWinners[0]?.engagementRate).toBeCloseTo(0.05, 6);
+  });
+
+  it("P2 #3: requires >= 1 current-week post for segment and high_er_zero_clicks signals", () => {
+    const baseline: WeeklyMetricPostInput[] = [
+      ...makeBaselinePosts(6, {
+        impressions: 200,
+        likes: 4, // 2% ER
+        pillar: "Active",
+        format: "post",
+      }),
+      // Retired pillar with 5 high-ER zero-click posts strictly in prior 28d, 0 in review week.
+      ...Array.from({ length: 5 }, (_, i) =>
+        makePost({
+          id: `retired-${i + 1}`,
+          publishedAt: new Date(
+            new Date("2026-11-01T10:00:00Z").getTime() + i * 86_400_000,
+          ),
+          scheduledAt: new Date(
+            new Date("2026-11-01T10:00:00Z").getTime() + i * 86_400_000,
+          ),
+          impressions: 200,
+          likes: 16, // 8% ER (4x median)
+          clicks: 0,
+          pillar: "RetiredPillar",
+          format: "retired_format",
+        }),
+      ),
+    ];
+    const weekly = [
+      makePost({
+        id: "active-w1",
+        impressions: 300,
+        likes: 6,
+        pillar: "Active",
+        format: "post",
+      }),
+      makePost({
+        id: "active-w2",
+        impressions: 300,
+        likes: 6,
+        pillar: "Active",
+        format: "post",
+      }),
+    ];
+
+    const rollup = computeWeeklyPerformanceRollup({
+      now: NOW,
+      posts: [...baseline, ...weekly],
+    });
+    expect(rollup.sampleStatus).toBe("sufficient");
+    expect(
+      rollup.signals.some(
+        (signal) =>
+          signal.segment === "RetiredPillar" ||
+          signal.segment === "retired_format" ||
+          signal.code === "high_er_zero_clicks",
+      ),
+    ).toBe(false);
+  });
+
+  it("P2 #4: skips owner-reverted weekly reports in prior experiment grading and monthly ledger", () => {
+    const reports: CmoUpdateRecord[] = [
+      makeWeeklyReport({
+        id: "weekly-reverted",
+        at: "2026-11-20T09:00:00Z",
+        verdict: "test",
+        revertedAt: "2026-11-20T12:00:00Z",
+        experiment: {
+          priorOutcome: "none",
+          hypothesis: "Reverted hypothesis that should be skipped.",
+          change: "Reverted change.",
+          successMetric: "Reverted metric.",
+        },
+      }),
+      makeWeeklyReport({
+        id: "weekly-active",
+        at: "2026-11-13T09:00:00Z",
+        verdict: "test",
+        experiment: {
+          priorOutcome: "won",
+          hypothesis: "Active kept hypothesis.",
+          change: "Active kept change.",
+          successMetric: "Active metric.",
+        },
+      }),
+    ];
+
+    const prior = extractPriorWeeklyExperiment(reports);
+    expect(prior?.reportId).toBe("weekly-active");
+
+    const ledger = extractWeeklyExperimentLedger(reports);
+    expect(ledger.map((entry) => entry.reportId)).toEqual(["weekly-active"]);
   });
 });

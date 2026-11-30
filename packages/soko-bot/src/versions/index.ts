@@ -25,6 +25,7 @@ import {
 } from "./auto-result-cards.js";
 import { cmoAppliesChanges } from "./cmo-apply-changes-skill.js";
 import { CMO_MODEL_TRIALS } from "./cmo-model-trials.js";
+import { cmoUsesWeeklyMetricsAdaptation } from "./cmo-playbooks-skill.js";
 import { cmoWritesMonthAtOnce } from "./cmo-skills.js";
 import { cmoV1 } from "./cmo-v1.js";
 import { cmoV2 } from "./cmo-v2.js";
@@ -475,11 +476,7 @@ export function composeTurnPreamble(
   const turnSkills: SokoBotSkill[] = forTurn.map((id) =>
     getSokoBotSkillForVersion(id, version),
   );
-  if (
-    version.profile === "cmo" &&
-    version.weeklyMetricsAdaptation === true &&
-    occasions.includes("weekly")
-  ) {
+  if (cmoUsesWeeklyMetricsAdaptation(version) && occasions.includes("weekly")) {
     turnSkills.push({
       id: WEEKLY_ADAPTATION_WRITING_SKILL.id,
       name: WEEKLY_ADAPTATION_WRITING_SKILL.name,

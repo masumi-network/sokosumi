@@ -4,14 +4,18 @@ import {
   applyVersionCapabilities,
   CMO_EXPERIMENT_OUTCOMES,
   cmoReportUpdateInputSchema,
+  cmoUsesWeeklyMetricsAdaptation,
   cmoWritingSkills,
   composeSystemPrompt,
   composeTurnPreamble,
   getSokoBotVersion,
+  readWritingSkillInputSchema,
   renderWritingSkill,
   SOKO_BOT_CAPABILITIES,
   SOKO_BOT_PRODUCT_VERSIONS,
+  SOKO_BOT_TOOL_INPUT_SCHEMAS,
   SOKO_BOT_VERSIONS,
+  sokoBotToolInputSchema,
   versionIntegrityProblems,
   WEEKLY_ADAPTATION_SKILL_ID,
   WEEKLY_ADAPTATION_WRITING_SKILL,
@@ -124,6 +128,47 @@ describe("weeklyMetricsAdaptation opt-in flag and playbook", () => {
     }
     expect(rendered).toContain("at most 2 variables");
     expect(rendered).toContain("priorOutcome");
+  });
+
+  it("gates cmoUsesWeeklyMetricsAdaptation and read_writing_skill input schema strictly on opt-in", () => {
+    const cmoV29 = getSokoBotVersion("cmo-v29");
+    const v40 = getSokoBotVersion("v40");
+
+    expect(cmoUsesWeeklyMetricsAdaptation(cmoV29)).toBe(false);
+    expect(cmoUsesWeeklyMetricsAdaptation(v40)).toBe(false);
+    expect(
+      cmoUsesWeeklyMetricsAdaptation({ ...v40, weeklyMetricsAdaptation: true }),
+    ).toBe(false);
+    expect(
+      cmoUsesWeeklyMetricsAdaptation({
+        ...cmoV29,
+        weeklyMetricsAdaptation: true,
+      }),
+    ).toBe(true);
+
+    // Base schema and flag-off sokoBotToolInputSchema never advertise weekly-adaptation.
+    expect(
+      SOKO_BOT_TOOL_INPUT_SCHEMAS.read_writing_skill.safeParse({
+        skill: WEEKLY_ADAPTATION_SKILL_ID,
+      }).success,
+    ).toBe(false);
+    expect(
+      sokoBotToolInputSchema("read_writing_skill", {}).safeParse({
+        skill: WEEKLY_ADAPTATION_SKILL_ID,
+      }).success,
+    ).toBe(false);
+
+    // Flag-on schema accepts both weekly-adaptation and existing writing skills.
+    expect(
+      sokoBotToolInputSchema("read_writing_skill", {
+        weeklyMetricsAdaptation: true,
+      }).safeParse({ skill: WEEKLY_ADAPTATION_SKILL_ID }).success,
+    ).toBe(true);
+    expect(
+      readWritingSkillInputSchema({ weeklyMetricsAdaptation: true }).safeParse({
+        skill: "linkedin",
+      }).success,
+    ).toBe(true);
   });
 
   it("keeps report_update experiment optional and validates all four prior outcomes", () => {
