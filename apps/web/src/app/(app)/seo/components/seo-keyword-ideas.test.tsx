@@ -97,15 +97,13 @@ function sortButton(table: HTMLElement, name: RegExp) {
 }
 
 describe("SEO keyword idea sorting", () => {
-  it("explains the audit order when every click estimate is missing", () => {
+  it("says when every click estimate is missing", () => {
     const table = renderIdeas(keywordGroups([idea(APP), idea(CYCLES)]).ideas);
     expect(
       within(table).queryByRole("columnheader", { name: GAIN }),
     ).toBeNull();
     expect(
-      screen.getByText(
-        "These ideas have no click estimates. The default order follows the audit.",
-      ),
+      screen.getByText("These ideas have no click estimates."),
     ).toBeVisible();
   });
 
@@ -249,7 +247,7 @@ it.each(["filter", "track"])(
           .map((idea) => ({ ...idea, clicks: null })),
       ),
     );
-    expect(sort).toBeInTheDocument();
+    expect(sort).toHaveTextContent("Est. gain at #10, highest first");
     await user.click(sort);
     await user.click(screen.getByRole("option", { name: "Recommended order" }));
     expect(screen.getByRole("combobox", { name: "Sort by" })).toBe(sort);

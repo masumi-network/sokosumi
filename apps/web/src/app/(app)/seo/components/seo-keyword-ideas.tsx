@@ -119,7 +119,7 @@ export function SeoKeywordIdeas({
   const manyPages = model.data.scope.pageIds.length > 1;
   const pageNamed =
     manyPages &&
-    ideas.some(
+    comparisonIdeas.some(
       ({ lead }) => lead.pageUrl && !seoIsOnlyPrimary(model.data, lead.pageUrl),
     );
   // The bars set each idea against the most searched row in view: the list leads with the best ideas, not the

@@ -13997,7 +13997,7 @@
           "chartKey": "Empfohlen · geschätzte zusätzliche Klicks auf Platz 10",
           "summary": "{count, plural, one {# empfohlene Idee steht} other {# empfohlene Ideen stehen}} standardmäßig zuerst. Innerhalb jeder Gruppe stehen Ideen mit mehr geschätzten zusätzlichen Klicks auf Platz 10 zuerst.",
           "none": "Diese Ideen sind standardmäßig nach den geschätzten zusätzlichen Klicks auf Platz 10 sortiert.",
-          "noEstimates": "Für diese Ideen gibt es keine Klickschätzungen. Standardmäßig gilt die Reihenfolge des Audits.",
+          "noEstimates": "Für diese Ideen gibt es keine Klickschätzungen.",
           "gain": "Geschätztes Plus auf Platz 10",
           "clicks": "{count, plural, =0 {0 Klicks/Monat} one {+# Klick/Monat} other {+# Klicks/Monat}}",
           "lift": "{percent} mehr monatliche Klicks als aktuell geschätzt.",

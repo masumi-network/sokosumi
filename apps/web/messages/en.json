@@ -13997,7 +13997,7 @@
           "chartKey": "Recommended · estimated extra clicks at position 10",
           "summary": "{count, plural, one {# idea is recommended} other {# ideas are recommended}}. Recommended ideas appear first by default. Within each group, ideas with more estimated extra clicks at #10 come first.",
           "none": "These ideas are ordered by estimated extra clicks at #10 by default.",
-          "noEstimates": "These ideas have no click estimates. The default order follows the audit.",
+          "noEstimates": "These ideas have no click estimates.",
           "gain": "Est. gain at #10",
           "clicks": "{count, plural, =0 {0 clicks/mo} one {+# click/mo} other {+# clicks/mo}}",
           "lift": "{percent} more monthly clicks than the current estimate.",

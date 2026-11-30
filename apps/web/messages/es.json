@@ -13997,7 +13997,7 @@
           "chartKey": "Recomendada · clics adicionales estimados en la posición 10",
           "summary": "Por defecto, {count, plural, one {la idea recomendada aparece primero} other {las # ideas recomendadas aparecen primero}}. Dentro de cada grupo, tienen prioridad las ideas con más clics adicionales estimados en el puesto 10.",
           "none": "Por defecto, estas ideas se ordenan por los clics adicionales estimados en el puesto 10.",
-          "noEstimates": "Estas ideas no tienen estimaciones de clics. El orden predeterminado sigue el de la auditoría.",
+          "noEstimates": "Estas ideas no tienen estimaciones de clics.",
           "gain": "Aumento estimado en puesto 10",
           "clicks": "{count, plural, =0 {0 clics/mes} one {+# clic/mes} other {+# clics/mes}}",
           "lift": "Un {percent} más de clics al mes que la estimación actual.",
