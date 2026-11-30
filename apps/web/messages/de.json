@@ -701,6 +701,8 @@
           "inFlightTask": "Warte, bis laufende Tasks in dieser Organisation abgeschlossen sind, bevor du sie löschst."
         },
         "Blocked": {
+          "taskPaymentClaimPending": "Warte, bis ausstehende Task-Zahlungen abgeschlossen sind, bevor du diese Organisation löschst.",
+          "taskPaymentClaimReviewRequired": "Eine Task-Zahlung muss von einem Administrator geprüft werden, bevor du diese Organisation löschen kannst. Bitte kontaktiere den Support.",
           "title": "{organization} kann noch nicht gelöscht werden",
           "description": "Kläre zuerst diese Punkte. Danach kannst du sie hier löschen.",
           "close": "Schließen",

@@ -23,7 +23,7 @@ import {
 } from "@/helpers/user-deletion-network";
 import { isLastWorkspace } from "@/helpers/workspace-access";
 import { createNetworkScope, type NetworkScope } from "@/lib/db/network-scope";
-import { networksThatAreOn } from "@/lib/network";
+import { type Network, networksThatAreOn } from "@/lib/network";
 
 export const USER_DELETION_BLOCKER_CODES = [
   "RUNNING_SUBSCRIPTION",
@@ -50,6 +50,8 @@ export const ORGANIZATION_DELETION_BLOCKER_CODES = [
   "IN_FLIGHT_JOB",
   "UNSETTLED_ON_CHAIN_JOB",
   "IN_FLIGHT_TASK",
+  "TASK_PAYMENT_CLAIM_REVIEW_REQUIRED",
+  "TASK_PAYMENT_CLAIM_PENDING",
 ] as const;
 
 export type OrganizationDeletionBlocker =
@@ -116,6 +118,10 @@ const ORGANIZATION_DELETION_MESSAGES: Record<
     "Wait for on-chain job purchases on this organization to settle before deleting it.",
   IN_FLIGHT_TASK:
     "Wait for in-flight tasks on this organization to finish before deleting it.",
+  TASK_PAYMENT_CLAIM_REVIEW_REQUIRED:
+    "A task payment needs administrator review before this organization can be deleted. Please contact support.",
+  TASK_PAYMENT_CLAIM_PENDING:
+    "Wait for pending task payments to settle before deleting this organization.",
 };
 
 const IN_FLIGHT_TASK_STATUSES_EXCLUDED: TaskStatus[] = [
@@ -375,11 +381,17 @@ export function evaluateOrganizationDeletion(
   prisma: Prisma.TransactionClient,
   scopes: readonly NetworkScope[] = networksThatAreOn().map(createNetworkScope),
 ): Promise<OrganizationDeletionEvaluation> {
-  return evaluateOrganizationDeletionWithJobs(
+  return evaluateOrganizationDeletionWithNetworkReads(
     organizationId,
     actorUserId,
     prisma,
     {
+      claimReviewStates: () =>
+        Promise.all(
+          scopes.map(({ networkDb, network }) =>
+            organizationClaimReviewStates(networkDb, network, organizationId),
+          ),
+        ),
       inFlight: () =>
         onAnyNetwork(scopes, ({ networkDb }) =>
           networkDb.job.findFirst({
@@ -405,10 +417,20 @@ export function evaluateLockedOrganizationDeletion(
   tx: Prisma.TransactionClient,
 ): Promise<OrganizationDeletionEvaluation> {
   const networks = networksThatAreOn();
-  return evaluateOrganizationDeletionWithJobs(organizationId, actorUserId, tx, {
-    inFlight: () =>
-      onAnyNetwork(networks, async (network) => {
-        const [job] = await tx.$queryRaw<{ id: string }[]>`
+  return evaluateOrganizationDeletionWithNetworkReads(
+    organizationId,
+    actorUserId,
+    tx,
+    {
+      claimReviewStates: () =>
+        Promise.all(
+          networks.map((network) =>
+            organizationClaimReviewStates(tx, network, organizationId),
+          ),
+        ),
+      inFlight: () =>
+        onAnyNetwork(networks, async (network) => {
+          const [job] = await tx.$queryRaw<{ id: string }[]>`
       SELECT job."id" FROM ${netTable(network, "Job")} AS job
       WHERE job."organizationId" = ${organizationId}
         AND NOT EXISTS (
@@ -418,11 +440,11 @@ export function evaluateLockedOrganizationDeletion(
         )
       LIMIT 1
     `;
-        return job;
-      }),
-    unsettled: () =>
-      onAnyNetwork(networks, async (network) => {
-        const [job] = await tx.$queryRaw<{ id: string }[]>`
+          return job;
+        }),
+      unsettled: () =>
+        onAnyNetwork(networks, async (network) => {
+          const [job] = await tx.$queryRaw<{ id: string }[]>`
       SELECT job."id" FROM ${netTable(network, "Job")} AS job
       JOIN ${netTable(network, "jobPurchase")} AS purchase ON purchase."jobId" = job."id"
       WHERE job."organizationId" = ${organizationId}
@@ -432,21 +454,37 @@ export function evaluateLockedOrganizationDeletion(
         )
       LIMIT 1
     `;
-        return job;
-      }),
-  });
+          return job;
+        }),
+    },
+  );
 }
 
-interface OrganizationJobReads {
+function organizationClaimReviewStates(
+  db: Pick<Prisma.TransactionClient, "$queryRaw">,
+  network: Network,
+  organizationId: string,
+) {
+  return db.$queryRaw<{ review: boolean }[]>`
+    SELECT DISTINCT claim."reviewRequiredAt" IS NOT NULL AS review
+    FROM ${netTable(network, "task_payment_claim")} AS claim
+    JOIN ${netTable(network, "Transaction")} AS charge ON charge.id = claim."transactionId"
+    WHERE charge."organizationId" = ${organizationId}
+      AND claim.status = ${TaskPaymentClaimStatus.PENDING}::${netType(network, "TaskPaymentClaimStatus")}
+  `;
+}
+
+interface OrganizationNetworkReads {
+  claimReviewStates(): Promise<{ review: boolean }[][]>;
   inFlight(): Promise<{ id: string } | null>;
   unsettled(): Promise<{ id: string } | null>;
 }
 
-async function evaluateOrganizationDeletionWithJobs(
+async function evaluateOrganizationDeletionWithNetworkReads(
   organizationId: string,
   actorUserId: string,
   prisma: Prisma.TransactionClient,
-  jobs: OrganizationJobReads,
+  reads: OrganizationNetworkReads,
 ): Promise<OrganizationDeletionEvaluation> {
   const blockers: OrganizationDeletionBlocker[] = [];
   const idSelect = { id: true } as const;
@@ -471,8 +509,8 @@ async function evaluateOrganizationDeletionWithJobs(
     { type: "organization", organizationId },
     prisma,
   );
-  const inFlightJob = await jobs.inFlight();
-  const unsettledOnChainJob = await jobs.unsettled();
+  const inFlightJob = await reads.inFlight();
+  const unsettledOnChainJob = await reads.unsettled();
   const inFlightTask = await prisma.task.findFirst({
     where: inFlightTaskWhere({ organizationId }),
     select: idSelect,
@@ -498,6 +536,14 @@ async function evaluateOrganizationDeletionWithJobs(
   }
   if (inFlightTask) {
     blockers.push("IN_FLIGHT_TASK");
+  }
+
+  const claims = (await reads.claimReviewStates()).flat();
+  if (claims.some(({ review }) => review)) {
+    blockers.push("TASK_PAYMENT_CLAIM_REVIEW_REQUIRED");
+  }
+  if (claims.some(({ review }) => !review)) {
+    blockers.push("TASK_PAYMENT_CLAIM_PENDING");
   }
 
   return { blockers };
