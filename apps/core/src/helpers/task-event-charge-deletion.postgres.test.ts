@@ -176,6 +176,7 @@ import prisma from "@/lib/db/prisma";
 import { deleteSokoBot } from "@/services/soko-bot-deletion.service";
 import {
   chargeLinkGate,
+  chargeLinkGateSql,
   chargeLinksOf,
   EVERY_CHARGE_LINKED,
   LINK_NETWORKS,
@@ -500,6 +501,17 @@ describe.runIf(enabled)("Core's deletions on charges with a link", () => {
             personal.transactionId,
             pooled.transactionId,
           ]),
+          gate: await Promise.all(
+            LINK_NETWORKS.map(
+              async (on) =>
+                (
+                  await tx.$queryRawUnsafe<Record<string, number>[]>(
+                    chargeLinkGateSql(on),
+                    started,
+                  )
+                )[0],
+            ),
+          ),
           user: await tx.user.count({ where: { id: payer.id } }),
         }),
       );
@@ -526,6 +538,12 @@ describe.runIf(enabled)("Core's deletions on charges with a link", () => {
         ].sort((a, b) => (a.id < b.id ? -1 : 1)),
         links: { ...NO_LINKS, ...twinKept(twin) },
         debits: [],
+        gate: LINK_NETWORKS.map((on) => ({
+          charged_without_link: 0,
+          link_differs_from_column: 0,
+          link_differs_from_tag: 0,
+          column_names_missing_debit: onSplitLayout && on === "mainnet" ? 1 : 0,
+        })),
         user: 0,
       });
     },
