@@ -13240,7 +13240,7 @@ export const ChatFeedItemSchema = {
                     type: 'null'
                 }
             ],
-            description: 'The message to read before this one: a Thread reply\'s Thread start, otherwise the room\'s last earlier message outside a Thread, skipping join, leave and rename notes. Null when there is none, or it was deleted or is in another room.'
+            description: 'The message to read before this one: a Thread reply\'s Thread start, otherwise the room\'s last earlier message outside a Thread, skipping deleted messages and join, leave and rename notes. Null when there is none, or when the Thread start was deleted or is in another room.'
         }
     },
     required: [
