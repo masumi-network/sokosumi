@@ -46,10 +46,11 @@ describe("TeamStandupForm", () => {
     saveTeamStandup.mockResolvedValue({ ok: true, value: initial });
     // The runtime lists about 420 zones, and finding one option by role walks all of them.
     // `getTimezoneOptions` still adds UTC and the saved zone to this short list.
-    vi.spyOn(Intl, "supportedValuesOf").mockReturnValue([
-      "America/New_York",
-      "Europe/Berlin",
-    ]);
+    // Other keys keep the native answer, so a wrong key cannot pass as time zones.
+    const native = Intl.supportedValuesOf.bind(Intl);
+    vi.spyOn(Intl, "supportedValuesOf").mockImplementation((key) =>
+      key === "timeZone" ? ["America/New_York", "Europe/Berlin"] : native(key),
+    );
   });
 
   afterEach(() => {
@@ -106,6 +107,9 @@ describe("TeamStandupForm", () => {
     fireEvent.click(
       await screen.findByRole("option", { name: "Europe/Berlin" }),
     );
+    expect(
+      screen.getByRole("combobox", { name: "timezoneLabel" }),
+    ).toHaveTextContent("Europe/Berlin");
     fireEvent.click(screen.getByRole("combobox", { name: "timezoneLabel" }));
 
     expect(
