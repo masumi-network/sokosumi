@@ -976,4 +976,49 @@ describe("ad campaign management contracts", () => {
       );
     });
   });
+
+  describe("mechanical trap guardrails in tool contracts", () => {
+    it("steers visual requests to generate_image raster output and documents model credit tiers", () => {
+      const imageDesc = SOKO_BOT_TOOL_DESCRIPTIONS.generate_image;
+      expect(imageDesc).toMatch(/raster image \(JPEG\/PNG\)/i);
+      expect(imageDesc).toMatch(/never hand-author \.svg files/i);
+      expect(imageDesc).toContain("image/svg+xml");
+      expect(imageDesc).toContain("muse-image, ~1 credit");
+      expect(imageDesc).toContain("ideogram-v3 (~3 credits)");
+      expect(imageDesc).toContain("gemini-pro (~15 credits)");
+
+      const uploadDesc = SOKO_BOT_TOOL_DESCRIPTIONS.upload_file;
+      expect(uploadDesc).toContain("generate_image");
+      expect(uploadDesc).toMatch(/never hand-author \.svg files/i);
+      expect(uploadDesc).not.toContain("write it as SVG markup");
+      expect(uploadDesc).toContain("create_table");
+      expect(uploadDesc).toContain("write_table_rows");
+
+      const scheduleDesc = SOKO_BOT_TOOL_DESCRIPTIONS.create_schedule;
+      expect(scheduleDesc).toContain("generate_image");
+      expect(scheduleDesc).not.toContain("make any graphic as SVG");
+
+      const schemaJson = JSON.stringify(
+        z.toJSONSchema(SOKO_BOT_TOOL_INPUT_SCHEMAS.generate_image, {
+          unrepresentable: "any",
+        }),
+      );
+      expect(schemaJson).toContain("muse-image");
+      expect(schemaJson).toContain("~1 credit");
+      expect(schemaJson).toContain("ideogram-v3");
+      expect(schemaJson).toContain("gemini-pro");
+    });
+
+    it("steers tables to create_table/write_table_rows and keeps send_message off the owner", () => {
+      expect(SOKO_BOT_TOOL_DESCRIPTIONS.create_table).toMatch(
+        /never paste a raw markdown table in chat/i,
+      );
+      expect(SOKO_BOT_TOOL_DESCRIPTIONS.create_table).toContain(
+        "write_table_rows",
+      );
+      expect(SOKO_BOT_TOOL_DESCRIPTIONS.send_message).toMatch(
+        /never for your owner/i,
+      );
+    });
+  });
 });

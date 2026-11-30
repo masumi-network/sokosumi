@@ -523,7 +523,7 @@ const ZERO_TOOL_DENIAL_REASONS: ReadonlySet<OwnerAuthorityDenialReason> =
     "target_scope_mismatch",
   ]);
 
-function isReadOnlyCapability(capability: SokoBotCapability): boolean {
+export function isReadOnlyCapability(capability: SokoBotCapability): boolean {
   return readOnlyCapabilities().has(capability);
 }
 

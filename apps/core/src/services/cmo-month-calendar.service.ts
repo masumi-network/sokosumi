@@ -39,18 +39,25 @@ import { cmoPaidFor } from "@/services/cmo-billing.service";
 import type { Cuso } from "@/services/cmo-cuso.service";
 import {
   type CmoIndustryResearch,
+  cmoIndustryBalancedSlice,
   cmoIndustryLine,
   readCmoIndustry,
 } from "@/services/cmo-industry.service";
 import {
+  CMO_INDUSTRY_APPROACHES,
   CMO_MONTH_DAYS,
+  type CmoIndustryAngleSeed,
   type CmoMonthSlot,
   cmoMonthChunks,
   cmoPlanMonthSlots,
   cmoQuietDayShortfall,
+  cmoSeedItemId,
   cmoSlotNetworks,
+  createCmoIndustrySeedDistributor,
 } from "@/services/cmo-month-slots";
 import {
+  cmoPointFacts,
+  cmoSpreadPoints,
   mixProblems,
   pillarProblems,
 } from "@/services/cmo-plan-review.service";
@@ -159,6 +166,200 @@ export function cmoPillarSeeds(
     if (lines.length > 0) seeds.set(pillar.name, lines);
   }
   return seeds;
+}
+
+const PILLAR_MATCH_STOP_WORDS = new Set([
+  "with",
+  "from",
+  "that",
+  "this",
+  "your",
+  "their",
+  "they",
+  "have",
+  "were",
+  "will",
+  "about",
+  "into",
+  "over",
+  "more",
+  "most",
+  "than",
+  "what",
+  "when",
+  "where",
+  "which",
+  "while",
+  "also",
+  "only",
+  "just",
+  "some",
+  "each",
+  "every",
+  "very",
+  "much",
+  "many",
+  "such",
+  "been",
+  "being",
+  "does",
+  "done",
+  "help",
+  "helps",
+  "buyer",
+  "buyers",
+  "customer",
+  "customers",
+  "teach",
+  "teaches",
+  "show",
+  "shows",
+  "make",
+  "makes",
+  "build",
+  "builds",
+  "work",
+  "works",
+  "post",
+  "posts",
+  "content",
+  "real",
+  "good",
+  "best",
+  "better",
+  "right",
+  "eine",
+  "einer",
+  "einem",
+  "einen",
+  "nicht",
+  "sind",
+  "wird",
+  "werden",
+  "oder",
+  "auch",
+  "durch",
+  "uber",
+  "unter",
+  "nach",
+  "beim",
+  "ihre",
+  "ihren",
+  "unsere",
+  "unserer",
+  "kunden",
+  "pour",
+  "dans",
+  "avec",
+  "nous",
+  "vous",
+  "notre",
+  "sont",
+  "cette",
+  "aussi",
+  "sans",
+  "para",
+  "desde",
+  "sobre",
+  "entre",
+  "nuestros",
+  "clientes",
+  "della",
+  "delle",
+  "degli",
+  "dalla",
+  "nella",
+  "anche",
+  "sono",
+  "questa",
+  "questo",
+  "nostri",
+  "clienti",
+  "voor",
+  "onze",
+  "klanten",
+  "worden",
+  "naar",
+]);
+
+function normalizedContentTokens(text: string): Set<string> {
+  return new Set(
+    [
+      ...text
+        .toLowerCase()
+        .normalize("NFKD")
+        .replace(/\p{Diacritic}/gu, "")
+        .matchAll(/[\p{L}\p{N}]+/gu),
+    ]
+      .map((match) => match[0])
+      .filter(
+        (token) =>
+          token.length >= 4 &&
+          !/^i\d+$/.test(token) &&
+          !PILLAR_MATCH_STOP_WORDS.has(token),
+      ),
+  );
+}
+
+/**
+ * Full month-wide industry seed pool: every distinct item from the deep
+ * research pool (interleaved across all four angle buckets), tagged with its
+ * matching pillars via `pillar.why` item IDs, matching research topics, and
+ * normalized keyword overlap so no post recycles a 3-item subset modulo-style.
+ */
+export function cmoIndustrySeedPool(
+  plan: Pick<MarketingStrategyPlan, "pillars">,
+  research: Pick<CmoIndustryResearch, "items" | "topics"> | null,
+): CmoIndustryAngleSeed[] {
+  if (!research || research.items.length === 0) return [];
+  const pillarsByItemId = new Map<string, Set<string>>();
+  const addPillar = (itemId: string, pillarName: string) => {
+    const set = pillarsByItemId.get(itemId) ?? new Set<string>();
+    set.add(pillarName);
+    pillarsByItemId.set(itemId, set);
+  };
+  const pillarTokens = plan.pillars.map((pillar) => ({
+    name: pillar.name,
+    tokens: normalizedContentTokens(`${pillar.name} ${pillar.why ?? ""}`),
+  }));
+
+  for (const pillar of plan.pillars) {
+    for (const match of (pillar.why ?? "").matchAll(/\bi\d+\b/g)) {
+      addPillar(match[0], pillar.name);
+    }
+    const topic = research.topics.find(
+      (item) =>
+        item.name.trim().toLowerCase() === pillar.name.trim().toLowerCase(),
+    );
+    for (const id of topic?.itemIds ?? []) {
+      addPillar(id, pillar.name);
+    }
+  }
+
+  const ordered = cmoIndustryBalancedSlice(
+    research.items,
+    research.items.length,
+  );
+  return ordered.map((item) => {
+    const matched = new Set(pillarsByItemId.get(item.id) ?? []);
+    if (matched.size === 0) {
+      const pointTokens = normalizedContentTokens(item.point);
+      for (const pillar of pillarTokens) {
+        for (const token of pillar.tokens) {
+          if (pointTokens.has(token)) {
+            matched.add(pillar.name);
+            break;
+          }
+        }
+      }
+    }
+    return {
+      id: item.id,
+      seed: `${item.id}: ${item.point}`,
+      ...(item.bucket ? { bucket: item.bucket } : {}),
+      ...(matched.size > 0 ? { pillars: [...matched] } : {}),
+    };
+  });
 }
 
 /** The brief every call of one month shares word for word, so it is cached. */
@@ -420,6 +621,8 @@ interface WriteContext {
   level: CmoVolumeLevel;
   start: string;
   key: string;
+  /** Optional seam for offline unit tests to verify cmoSpreadPoints wiring. */
+  spreadPoints?: typeof cmoSpreadPoints;
 }
 
 /** Writes slots in chunks at once; returns the entries written and the cost. */
@@ -526,11 +729,13 @@ export async function writeCmoMonthCalendar(context: WriteContext): Promise<{
   const praise = await production.cmoPraiseOnly(
     production.cmoProofPoints(brain),
   );
+  const industryPool = cmoIndustrySeedPool(plan, industry);
   const slots = cmoPlanMonthSlots({
     plan,
     level: context.level,
     start: context.start,
     seeds: cmoPillarSeeds(plan, industry),
+    ...(industryPool.length > 0 ? { industryPool } : {}),
     proof: praise.points,
   });
   if (slots.length === 0)
@@ -559,15 +764,42 @@ export async function writeCmoMonthCalendar(context: WriteContext): Promise<{
         a.date.localeCompare(b.date) ||
         (a.time ?? "").localeCompare(b.time ?? ""),
     );
+  const spentSeedIdsBySlot = new Map<string, Set<string>>();
+  for (const slot of slots) {
+    const id = cmoSeedItemId(slot.seed);
+    if (id) spentSeedIdsBySlot.set(slot.id, new Set([id]));
+  }
   let repeats = 0;
+  let claimRepeats = false;
   for (let round = 1; round <= REPAIR_ROUNDS; round++) {
     const month = [...examples, ...order(written.values())];
     const found = await cmoMonthRepeats(month);
     costUsd += found.costUsd;
-    const again = slots.filter((slot) => found.ids.has(slot.id));
-    repeats = again.length;
-    if (again.length === 0) break;
+    const rawAgain = slots.filter((slot) => found.ids.has(slot.id));
+    repeats = rawAgain.length;
+    claimRepeats = rawAgain.length > 0 && found.spent.length > 0;
+    if (rawAgain.length === 0) break;
     const kept = month.filter((entry) => !found.ids.has(entry.id));
+    const repairDistributor =
+      industryPool.length > 0
+        ? createCmoIndustrySeedDistributor(industryPool, context.start, kept)
+        : null;
+    const again = rawAgain.map((slot) => {
+      if (!repairDistributor || !CMO_INDUSTRY_APPROACHES.has(slot.approach)) {
+        return slot;
+      }
+      const tried = spentSeedIdsBySlot.get(slot.id) ?? new Set<string>();
+      const fresh = repairDistributor.pick({
+        channel: slot.channel,
+        date: slot.date,
+        pillar: slot.pillar,
+        excludeIds: tried,
+      });
+      if (!fresh) return slot;
+      tried.add(fresh.id);
+      spentSeedIdsBySlot.set(slot.id, tried);
+      return { ...slot, seed: fresh.seed };
+    });
     const rewrite = await writeSlots(
       context,
       system,
@@ -586,6 +818,38 @@ export async function writeCmoMonthCalendar(context: WriteContext): Promise<{
     ).catch(() => ({ entries: [], costUsd: 0 }));
     costUsd += rewrite.costUsd;
     for (const entry of rewrite.entries) written.set(entry.id, entry);
+  }
+  if (repeats > 0 && claimRepeats) {
+    const month = [...examples, ...order(written.values())];
+    const spreadFacts = [
+      ...cmoPointFacts(brain, praise.points),
+      ...(industry?.items.map(cmoIndustryLine) ?? []),
+    ];
+    if (spreadFacts.length > 0) {
+      const spreadFn = context.spreadPoints ?? cmoSpreadPoints;
+      const spread = await spreadFn(month, spreadFacts).catch(() => ({
+        pieces: new Map(),
+        costUsd: 0,
+      }));
+      costUsd += spread.costUsd;
+      if (spread.costUsd > 0) {
+        await recordSokoBotCheckUsage({
+          sokoBotId: context.cuso.sokoBotId,
+          key: `${context.key}:spread`,
+          costUsd: spread.costUsd,
+        }).catch(() => undefined);
+      }
+      for (const [id, moved] of spread.pieces) {
+        const current = written.get(id);
+        if (!current) continue;
+        written.set(id, {
+          ...current,
+          title: moved.title,
+          brief: moved.brief,
+          claim: moved.claim,
+        });
+      }
+    }
   }
   return {
     entries: order(written.values()),

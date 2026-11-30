@@ -239,8 +239,25 @@ export async function resolveRecipient(
   authorized: AuthorizedSokoBotRuntime,
   to: string,
 ): Promise<SokoBotRecipient> {
+  const matches = await matchDirectoryRecipients(runtime, authorized, to);
+  return unwrapMatchedRecipient(runtime, authorized, to, matches);
+}
+
+async function matchDirectoryRecipients(
+  runtime: RuntimeOperations,
+  authorized: AuthorizedSokoBotRuntime,
+  to: string,
+): Promise<SokoBotRecipient[]> {
   const found = await directory(runtime, authorized, searchWords(to));
-  const matches = matching(found, to);
+  return matching(found, to);
+}
+
+async function unwrapMatchedRecipient(
+  runtime: RuntimeOperations,
+  authorized: AuthorizedSokoBotRuntime,
+  to: string,
+  matches: SokoBotRecipient[],
+): Promise<SokoBotRecipient> {
   if (matches.length === 1) return matches[0]!;
   if (matches.length > 1)
     throw new SokoBotRuntimeValidationError(
@@ -252,6 +269,62 @@ export async function resolveRecipient(
       everyone.slice(0, 30).map(describe).join("; ") || "nobody yet"
     }.`,
   );
+}
+
+/**
+ * When `send_message` finds no directory match on a personal bot's scheduled
+ * run or owner direct chat, checks whether `to` names the acting owner so
+ * Core can steer the reply back into the turn's final answer without a tool
+ * error or duplicate post.
+ */
+async function matchActingOwnerForDirectReply(
+  runtime: RuntimeOperations,
+  authorized: AuthorizedSokoBotRuntime,
+  to: string,
+): Promise<{ userId: string; name: string; email: string } | null> {
+  const { actingUserId, source, workspaceId, id: turnId } = authorized.turn;
+  if (!actingUserId || authorized.reader.sharedScope) return null;
+  if (source !== "SCHEDULE" && source !== "CHAT") return null;
+  if (source === "CHAT" && authorized.askedByKind !== "OWNER") return null;
+  const candidates = await runtime.findTeammates(workspaceId, searchWords(to));
+  const owner = candidates.find((person) => person.userId === actingUserId);
+  if (!owner) return null;
+  const ownerRecipient: SokoBotRecipient = {
+    kind: "person",
+    userId: owner.userId,
+    name: owner.name ?? owner.email,
+    email: owner.email,
+  };
+  if (matching([ownerRecipient], to).length !== 1) return null;
+  if (source === "CHAT") {
+    const origin = await prisma.sokoBotTurn.findUnique({
+      where: { id: turnId },
+      select: {
+        destinationRoomId: true,
+        chatMention: {
+          select: { message: { select: { room: { select: { kind: true } } } } },
+        },
+      },
+    });
+    let roomKind = origin?.chatMention?.message?.room?.kind ?? null;
+    if (
+      roomKind === null &&
+      origin?.destinationRoomId &&
+      typeof prisma.chatRoom?.findUnique === "function"
+    ) {
+      const destinationRoom = await prisma.chatRoom.findUnique({
+        where: { id: origin.destinationRoomId },
+        select: { kind: true },
+      });
+      roomKind = destinationRoom?.kind ?? null;
+    }
+    if (roomKind !== "direct") return null;
+  }
+  return {
+    userId: owner.userId,
+    name: owner.name ?? owner.email,
+    email: owner.email,
+  };
 }
 
 /**
@@ -395,6 +468,16 @@ async function conversationTurnIds(turnId: string): Promise<string[]> {
   return [origin, ...children.map((child) => child.id)];
 }
 
+function isRedirectedOwnerSelfMessageResult(result: unknown): boolean {
+  return (
+    result !== null &&
+    typeof result === "object" &&
+    !Array.isArray(result) &&
+    "deliveredInFinalReply" in result &&
+    result.deliveredInFinalReply === true
+  );
+}
+
 /** What the bot already sent in this conversation: in all, and to `recipient`. */
 async function messagesSent(
   runtime: RuntimeOperations,
@@ -402,14 +485,17 @@ async function messagesSent(
   turnIds: string[],
   recipient: SokoBotRecipient,
 ) {
-  const calls = await prisma.sokoBotToolCall.findMany({
+  const rows = await prisma.sokoBotToolCall.findMany({
     where: {
       turnId: { in: turnIds },
       capability: "send_message",
       status: "COMPLETED",
     },
-    select: { input: true },
+    select: { input: true, result: true },
   });
+  const calls = rows.filter(
+    (call) => !isRedirectedOwnerSelfMessageResult(call.result),
+  );
   const key = recipientKey(recipient);
   const earlier = [
     ...new Set(
@@ -568,19 +654,35 @@ async function recordReply(
   toolCallId: string,
   extra: Record<string, unknown>,
 ) {
+  if (typeof prisma.sokoBotToolCall?.update !== "function") return;
   const where = { turnId_toolCallId: { turnId, toolCallId } };
-  const row = await prisma.sokoBotToolCall.findUnique({
-    where,
-    select: { result: true },
-  });
+  const row =
+    typeof prisma.sokoBotToolCall.findUnique === "function"
+      ? await prisma.sokoBotToolCall.findUnique({
+          where,
+          select: { result: true },
+        })
+      : null;
   const base =
     row?.result && typeof row.result === "object" && !Array.isArray(row.result)
       ? row.result
       : {};
-  await prisma.sokoBotToolCall.update({
-    where,
-    data: { result: persistedToolResult({ ...base, ...extra }) },
-  });
+  try {
+    await prisma.sokoBotToolCall.update({
+      where,
+      data: { result: persistedToolResult({ ...base, ...extra }) },
+    });
+  } catch (error) {
+    if (
+      error &&
+      typeof error === "object" &&
+      "code" in error &&
+      error.code === "P2025"
+    ) {
+      return;
+    }
+    throw error;
+  }
 }
 
 export async function sendMessage(
@@ -615,13 +717,65 @@ export async function sendMessage(
     throw new SokoBotRuntimeAuthorizationError(
       "Messaging others is for the requests of the person you work for. Say who you would ask and what.",
     );
-  const recipient = await resolveRecipient(runtime, authorized, input.to);
-  if (recipient.kind === "person" || recipient.kind === "room") {
-    const { isTaintBlocked } = await import("@/lib/soko-bot/turn-loop");
-    if (await isTaintBlocked(authorized.turn.id, "post_chat"))
-      throw new SokoBotRuntimeAuthorizationError(
-        "This turn read the web or ran a command, so it cannot write to people or rooms. Show the owner the message and ask; their reply starts a turn that can send it. Coworkers and assistants you may still ask.",
+  const matches = await matchDirectoryRecipients(runtime, authorized, input.to);
+  if (matches.length === 0) {
+    const owner = await matchActingOwnerForDirectReply(
+      runtime,
+      authorized,
+      input.to,
+    );
+    if (owner) {
+      return {
+        deliveredInFinalReply: true,
+        to: `${owner.name} (owner)`,
+        waiting: false,
+        note: "Your final reply on this turn is already delivered to your owner's chat automatically. Do not call send_message to your owner — include the full report directly in your final reply.",
+      };
+    }
+  }
+  const recipient = await unwrapMatchedRecipient(
+    runtime,
+    authorized,
+    input.to,
+    matches,
+  );
+  const { isTaintBlocked, SokoBotTaintedActionError } = await import(
+    "@/lib/soko-bot/turn-loop"
+  );
+  const hasWatchThen =
+    typeof input.then === "string" && input.then.trim().length > 0;
+  if (hasWatchThen && (await isTaintBlocked(authorized.turn.id, "wait_for"))) {
+    throw new SokoBotTaintedActionError(
+      "send_message",
+      "This turn read the web or ran a command, so send_message cannot register a reply watch (`then`). Post the update without `then` instead.",
+    );
+  }
+  if (recipient.kind === "room") {
+    if (
+      await isTaintBlocked(authorized.turn.id, "post_chat", {
+        roomId: recipient.roomId,
+      })
+    ) {
+      throw new SokoBotTaintedActionError(
+        "send_message",
+        "This turn read the web or ran a command, so it cannot write to that room. On an owner-authored custom schedule, only internal workspace rooms explicitly named as delivery destinations in this occurrence's prompt may be posted to; otherwise show the owner the message and ask.",
       );
+    }
+  } else if (recipient.kind === "person") {
+    if (await isTaintBlocked(authorized.turn.id, "open_direct_chat")) {
+      throw new SokoBotTaintedActionError(
+        "send_message",
+        "This turn read the web or ran a command, so it cannot write to people. Show the owner the message and ask; their reply starts a turn that can send it. Coworkers and assistants you may still ask.",
+      );
+    }
+  } else if (
+    authorized.turn.source !== "CHAT" &&
+    (await isTaintBlocked(authorized.turn.id, "ask_coworker"))
+  ) {
+    throw new SokoBotTaintedActionError(
+      "send_message",
+      "This turn read the web or ran a command, so it cannot message Coworkers or other assistants on an unattended run. Show the owner what you would ask.",
+    );
   }
   const conversation = await conversationTurnIds(authorized.turn.id);
   const sent = await messagesSent(runtime, authorized, conversation, recipient);
@@ -687,22 +841,63 @@ export async function sendMessage(
     }
     await new Promise((resolve) => setTimeout(resolve, POLL_MS));
   }
-  if (!input.then)
-    return {
+  if (!input.then?.trim()) {
+    const outcome = {
       ...result,
       waiting: false,
       note: agent
         ? "No answer yet, and you gave no `then`, so nothing will wake you. Tell the person you work for that you asked and that the answer will be in that room."
         : "Sent. A person answers later: give `then` next time so Core wakes you with their answer.",
     };
-  const waiting = await registerWatch(authorized, {
-    kind: "chat_reply",
-    id: posted.roomId,
-    then: input.then,
-  });
-  return {
+    await recordReply(authorized.turn.id, input.toolCallId, outcome);
+    return outcome;
+  }
+  const sendWatchTaintNote =
+    "Sent, but this turn read the web or ran a command before a reply watch could be registered, so no background watch (`then`) was created. Do not resend this message.";
+  if (await isTaintBlocked(authorized.turn.id, "wait_for")) {
+    const outcome = {
+      ...result,
+      waiting: false,
+      note: sendWatchTaintNote,
+    };
+    await recordReply(authorized.turn.id, input.toolCallId, outcome);
+    return outcome;
+  }
+  let waiting: Awaited<ReturnType<typeof registerWatch>>;
+  try {
+    waiting = await registerWatch(authorized, {
+      kind: "chat_reply",
+      id: posted.roomId,
+      then: input.then,
+    });
+  } catch (error) {
+    if (error instanceof SokoBotTaintedActionError) {
+      const outcome = {
+        ...result,
+        waiting: false,
+        note: sendWatchTaintNote,
+      };
+      await recordReply(authorized.turn.id, input.toolCallId, outcome);
+      return outcome;
+    }
+    if (error instanceof SokoBotRuntimeValidationError) {
+      // The message is already committed and delivered: report the definitive
+      // watch refusal on the receipt without throwing or suggesting another send.
+      const outcome = {
+        ...result,
+        waiting: false,
+        note: `Sent, but no reply watch (\`then\`) could be created: ${error.message} Do not resend this message.`,
+      };
+      await recordReply(authorized.turn.id, input.toolCallId, outcome);
+      return outcome;
+    }
+    throw error;
+  }
+  const outcome = {
     ...result,
     ...waiting,
     note: "No answer yet. Core wakes you with everything they said once they have finished. Finish any independent steps the owner asked for first; once nothing else can proceed, end your turn and say in one sentence who you asked.",
   };
+  await recordReply(authorized.turn.id, input.toolCallId, outcome);
+  return outcome;
 }

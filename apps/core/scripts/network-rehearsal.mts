@@ -26,7 +26,7 @@ import {
 const expectedCrossingKeys = [
   ...NETWORK_TO_SHARED_KEYS,
   ...SHARED_TO_NETWORK_KEYS,
-].map(([child, column, parent]) => [child, column, parent] as const);
+].map(([child, columns, parent]) => [child, columns, parent] as const);
 
 const historyGate: HistoryGate = async (db) => {
   const { rows: accounts } = await db.query<{

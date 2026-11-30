@@ -797,8 +797,13 @@ function productionRuns(
   });
 }
 
-/** Pieces ready when a run started: its run id's last part. */
+/** Pieces ready when a run started: the ready count before any chunk suffix. */
 function readyAtStart(run: ProductionRun): number | null {
+  const reviewMatch = /:review:(\d+)(?::\d+)?$/.exec(run.clientTurnId);
+  if (reviewMatch) {
+    const ready = Number(reviewMatch[1]);
+    return Number.isInteger(ready) ? ready : null;
+  }
   const ready = Number(run.clientTurnId.split(":").at(-1));
   return Number.isInteger(ready) ? ready : null;
 }
@@ -969,11 +974,13 @@ export async function readCmoProduction(
           shares: cmoPillarShares(strategy.pillars, check),
           rewriting:
             check.round === 1 &&
-            runs.some(
+            (runs.some(
               (run) =>
                 run.clientTurnId === check.rewriteRunId &&
                 RUN_ACTIVE.has(run.status),
-            ),
+            ) ||
+              ((check.rewriteQueue?.length ?? 0) > 0 &&
+                runs.some((run) => run.clientTurnId === check.rewriteRunId))),
         }
       : null;
   const isPost = (channel: string) =>
