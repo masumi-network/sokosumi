@@ -3,7 +3,15 @@ import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Client } from "pg";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 import { quote, readCatalog, userSchemas } from "./catalog.js";
 import { crossingKeys, move } from "./move.js";
 import { guardedUrl, type Move, rehearse } from "./runner.js";
@@ -109,10 +117,22 @@ describe.skipIf(!databaseUrl)(
       });
     });
 
+    async function dropDatabases(names: Iterable<string>) {
+      for (const database of names) {
+        await admin.query(`DROP DATABASE IF EXISTS ${quote(database)}`);
+        databases.delete(database);
+      }
+    }
+
+    // Only the seeded template is shared. Release each case's clones while
+    // its cleanup hook owns them, including when an assertion fails.
+    afterEach(() =>
+      dropDatabases([...databases].filter((db) => db !== template)),
+    );
+
     afterAll(async () => {
       try {
-        for (const database of databases)
-          await admin.query(`DROP DATABASE IF EXISTS ${quote(database)}`);
+        await dropDatabases(databases);
       } finally {
         await admin?.end();
         if (output) await rm(output, { force: true, recursive: true });
