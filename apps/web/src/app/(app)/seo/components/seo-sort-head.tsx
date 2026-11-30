@@ -31,7 +31,10 @@ export function SeoSortHead({
         onClick={onSort}
       >
         {label}
-        {active ? <Arrow className="size-3" aria-hidden /> : null}
+        {/* The slot stays when no arrow shows, so a sort click does not widen the heading. */}
+        <span aria-hidden className="size-3 shrink-0">
+          {active ? <Arrow className="size-3" /> : null}
+        </span>
       </button>
     </TableHead>
   );

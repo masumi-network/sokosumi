@@ -15,6 +15,7 @@ import {
 } from "@/components/ui/table";
 import { SEO_RESULT_LOCALE } from "@/i18n/seo-result-messages";
 import { useSeoResultTranslations } from "@/i18n/use-seo-result-translations";
+import { cn } from "@/lib/utils";
 import { SeoContentPlanning } from "./seo-content-planning";
 import { SeoExportMenu } from "./seo-export-menu";
 import { seoKeywordIdeasExport } from "./seo-export-model";
@@ -51,6 +52,12 @@ import {
 import { SeoSortHead } from "./seo-sort-head";
 import type { SeoWorkspaceModel } from "./use-seo-workspace";
 
+// A table of fixed columns keeps every width while rows swap on a sort. The keyword column takes the rest.
+const SEO_IDEA_TABLE_CLASS = "sm:table-fixed sm:min-w-[36rem]";
+const SEO_IDEA_NUMBER_CLASS = "text-right sm:w-36";
+const SEO_IDEA_DIFFICULTY_CLASS = cn(SEO_DIFFICULTY_COLUMN_CLASS, "sm:w-44");
+const SEO_IDEA_ACTIONS_CLASS = "sm:w-28";
+
 /**
  * Keywords a check found but read no position for: one row each, recommended ideas first, then the most extra
  * clicks at position 10. A column header sorts the whole matching list; the fold applies after the sort.
@@ -79,10 +86,8 @@ export function SeoKeywordIdeas({
   const priorityCount = ordered.filter(
     (group) => assess(group).reason === "priority",
   ).length;
-  // A column sort puts rows of any kind first, so the fold is never shorter than one page.
-  const visible = sort
-    ? Math.max(priorityCount, SEO_LIST_PAGE_SIZE)
-    : priorityCount || SEO_LIST_PAGE_SIZE;
+  // The fold counts rows, not which rows: a sort or a reset swaps the rows and keeps how many show.
+  const visible = priorityCount || SEO_LIST_PAGE_SIZE;
   const rows =
     expanded || model.keywordSearch ? ordered : ordered.slice(0, visible);
   const hasClickEstimates = ideas.some((group) => group.clicks != null);
@@ -98,12 +103,12 @@ export function SeoKeywordIdeas({
     gain: sort?.key === "gain" || hasClickEstimates,
     // One reason on every row in view tells no idea from another: "Related search" stood on ten of ten rows.
   };
-  // A row names its page only when it is not the primary page: the header says "and its page" only when a row in
-  // view names one.
+  // A row names its page only when it is not the primary page: the header says "and its page" only when a row
+  // names one. It reads every idea, so a sort does not rename the heading.
   const manyPages = model.data.scope.pageIds.length > 1;
   const pageNamed =
     manyPages &&
-    rows.some(
+    ideas.some(
       ({ lead }) => lead.pageUrl && !seoIsOnlyPrimary(model.data, lead.pageUrl),
     );
   // The bars set each idea against the most searched row in view: the list leads with the best ideas, not the
@@ -172,20 +177,22 @@ export function SeoKeywordIdeas({
       <SeoContentPlanning groups={ideas} model={model} />
       <div className="flex items-start justify-between gap-2 px-2">
         <SeoKeywordRecommendationHelp />
-        {sort ? (
-          <Button
-            variant="ghost"
-            size="sm"
-            className="hidden shrink-0 sm:inline-flex"
-            onClick={() => {
-              keywordHeader.current?.focus();
-              setSort(null);
-            }}
-          >
-            <RotateCcw />
-            {t("keywords.sort.reset")}
-          </Button>
-        ) : null}
+        {/* Always in the layout, so the toolbar keeps its height; hidden and out of the tab order without a sort. */}
+        <Button
+          variant="ghost"
+          size="sm"
+          className={cn("hidden shrink-0 sm:inline-flex", !sort && "invisible")}
+          disabled={!sort}
+          aria-hidden={!sort || undefined}
+          tabIndex={sort ? undefined : -1}
+          onClick={() => {
+            keywordHeader.current?.focus();
+            setSort(null);
+          }}
+        >
+          <RotateCcw />
+          {t("keywords.sort.reset")}
+        </Button>
       </div>
       {/* Stacked rows hide the sortable header on a phone; sort from here instead. */}
       <div className="px-2 sm:hidden">
@@ -208,7 +215,7 @@ export function SeoKeywordIdeas({
         </SeoField>
       </div>
       <div className={HOLDER_ITEM_CLASS}>
-        <Table className={SEO_COMPACT_ROWS_CLASS}>
+        <Table className={cn(SEO_COMPACT_ROWS_CLASS, SEO_IDEA_TABLE_CLASS)}>
           <TableHeader>
             <TableRow>
               <SeoSortHead
@@ -220,26 +227,26 @@ export function SeoKeywordIdeas({
               />
               {shown.volume ? (
                 <SeoSortHead
-                  className="text-right"
+                  className={SEO_IDEA_NUMBER_CLASS}
                   label={t("keywords.volume")}
                   {...headSort("volume")}
                 />
               ) : null}
               {shown.difficulty ? (
                 <SeoSortHead
-                  className={SEO_DIFFICULTY_COLUMN_CLASS}
+                  className={SEO_IDEA_DIFFICULTY_CLASS}
                   label={t("keywords.difficulty.title")}
                   {...headSort("difficulty")}
                 />
               ) : null}
               {shown.gain ? (
                 <SeoSortHead
-                  className="text-right"
+                  className={SEO_IDEA_NUMBER_CLASS}
                   label={t("keywords.shortlist.gain")}
                   {...headSort("gain")}
                 />
               ) : null}
-              <TableHead>
+              <TableHead className={SEO_IDEA_ACTIONS_CLASS}>
                 <span className="sr-only">{t("queries.rowActions")}</span>
               </TableHead>
             </TableRow>
@@ -321,7 +328,7 @@ function SeoIdeaRow({
           setOpen((value) => !value);
         }}
       >
-        <TableCell className="min-w-48 whitespace-normal">
+        <TableCell className="min-w-48 whitespace-normal break-words">
           <button
             ref={toggle}
             type="button"

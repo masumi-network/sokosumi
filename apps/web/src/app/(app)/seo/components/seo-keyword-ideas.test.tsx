@@ -137,6 +137,11 @@ describe("SEO keyword idea sorting", () => {
 
       await user.click(sortButton(table, header));
       expect(column(table, header)).toHaveAttribute("aria-sort", direction);
+      // A sort swaps the rows in view and keeps how many show.
+      expect(order(table)).toEqual([first[0]]);
+      await user.click(
+        screen.getByRole("button", { name: "Show 4 more ideas" }),
+      );
       expect(order(table)).toEqual(first);
       expect(
         within(table).getByText("Recommended").closest("tr"),
@@ -148,6 +153,8 @@ describe("SEO keyword idea sorting", () => {
         direction === "ascending" ? "descending" : "ascending",
       );
       expect(order(table)).toEqual(reverse);
+      await user.click(screen.getByRole("button", { name: "Show less" }));
+      expect(order(table)).toEqual([reverse[0]]);
       await user.click(screen.getByRole("button", { name: RESTORE }));
       expect(order(table)).toEqual([APP]);
       expect(sortButton(table, /Keyword/)).toHaveFocus();
