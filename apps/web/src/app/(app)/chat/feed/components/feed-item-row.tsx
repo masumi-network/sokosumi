@@ -9,11 +9,14 @@ import Link from "next/link";
 import { useTranslations } from "next-intl";
 import { useRef, useState } from "react";
 import { ChatMessageRow } from "@/app/chat/components/room-message-row";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { HOLDER_ITEM_CLASS } from "@/components/ui/holder-surface";
 import { cn } from "@/lib/utils";
 import { chatRoomMessageHref } from "@/lib/utils/notification-href";
 import type { ChatQueryScopeInput } from "@/queries/chat";
 
+import { FeedBeforeLine } from "./feed-before-line";
 import { FeedReplyComposer } from "./feed-reply-composer";
 import { FeedSourceLine } from "./feed-source-line";
 import { canMarkFeedMessageDone } from "./use-feed-item-actions";
@@ -28,7 +31,8 @@ const NO_COWORKERS = new Map<string, ChatRoomCoworkerParticipant>();
 const MESSAGE_TEXT_INSET_CLASS = "pl-11.5";
 
 /**
- * One Feed message: where it was said, the message as its room draws it,
+ * One Feed message as a card: where it was said and why it needs the
+ * reader, the message to read before it, the message as its room draws it,
  * and what the reader can do about it here: reply in its Thread, or mark it
  * done.
  */
@@ -64,113 +68,133 @@ export function FeedItemRow({
 
   return (
     <li
-      className="flex flex-col gap-1"
+      className={cn(HOLDER_ITEM_CLASS, "flex flex-col")}
       onBlur={(event) => {
         if (!event.currentTarget.contains(event.relatedTarget)) {
           setFocusAsked(false);
         }
       }}
     >
-      <FeedSourceLine item={item} currentUserId={currentUserId} />
-      <ChatMessageRow
-        message={message}
-        coworkersById={NO_COWORKERS}
-        coworkersBySlug={NO_COWORKERS}
-        currentUserId={currentUserId}
-        showThreadButton={false}
-        showQuoteButton={false}
-      />
-      <div
-        className={cn(
-          "flex flex-wrap items-center gap-1",
-          MESSAGE_TEXT_INSET_CLASS,
-        )}
-      >
-        <Button
-          ref={replyButton}
-          type="button"
-          size="sm"
-          variant="ghost"
-          aria-expanded={replying}
-          onClick={() => {
-            // Safari does not focus a clicked button; closing would drop
-            // focus from the hidden editor to the page.
-            replyButton.current?.focus();
-            closeOnSent.current = false;
-            // A new reply starts without the last one's confirmation.
-            if (!replying) setSentReplyId(null);
-            setComposerOpened(true);
-            setFocusAsked(true);
-            setReplying(!replying);
-          }}
+      <div className="border-border flex items-center gap-2 border-b px-3 py-2">
+        <FeedSourceLine item={item} currentUserId={currentUserId} />
+        <Badge
+          variant="outline"
+          className="text-muted-foreground ml-auto"
+          data-testid="feed-reason"
         >
-          {t("Signals.Briefing.reply")}
-        </Button>
-        {canMarkFeedMessageDone(message, currentUserId) ? (
+          {t(`Feed.Reason.${item.reason}`)}
+        </Badge>
+      </div>
+      <div className="flex flex-col gap-1 p-2">
+        {item.before ? (
+          // Like the composer: on a phone the line takes the avatar rail too.
+          <div className="md:pl-11.5">
+            <FeedBeforeLine
+              before={item.before}
+              inThread={item.message.parentMessageId != null}
+            />
+          </div>
+        ) : null}
+        <ChatMessageRow
+          message={message}
+          coworkersById={NO_COWORKERS}
+          coworkersBySlug={NO_COWORKERS}
+          currentUserId={currentUserId}
+          showThreadButton={false}
+          showQuoteButton={false}
+        />
+        <div
+          className={cn(
+            "flex flex-wrap items-center gap-1",
+            MESSAGE_TEXT_INSET_CLASS,
+          )}
+        >
           <Button
+            ref={replyButton}
             type="button"
             size="sm"
             variant="ghost"
+            aria-expanded={replying}
             onClick={() => {
-              // Done goes away once pressed; the reader stays on this row.
+              // Safari does not focus a clicked button; closing would drop
+              // focus from the hidden editor to the page.
               replyButton.current?.focus();
-              setDoneHere(true);
-              onDone(message);
+              closeOnSent.current = false;
+              // A new reply starts without the last one's confirmation.
+              if (!replying) setSentReplyId(null);
+              setComposerOpened(true);
+              setFocusAsked(true);
+              setReplying(!replying);
             }}
           >
-            <Check aria-hidden />
-            {t("Signals.done")}
+            {t("Signals.Briefing.reply")}
           </Button>
-        ) : null}
-        {/* Apart from the reply's confirmation: a status region is read whole. */}
-        <span role="status" className="sr-only">
-          {doneHere && message.signal?.loopClosedAt != null
-            ? t("Signals.loopClosed")
-            : null}
-        </span>
-        <span role="status" className="text-muted-foreground px-2 text-sm">
-          {sentReplyId ? (
-            <>
-              {t("Feed.replySent")}{" "}
-              <Link
-                href={chatRoomMessageHref(item.room.id, sentReplyId)}
-                className="text-foreground underline underline-offset-2"
-              >
-                {t("Thread.open")}
-              </Link>
-            </>
-          ) : null}
-        </span>
-      </div>
-      {composerOpened ? (
-        <div
-          ref={composerBox}
-          hidden={!replying}
-          // A phone row is too narrow to give up the avatar rail to the editor.
-          className="md:pl-11.5"
-        >
-          <FeedReplyComposer
-            item={item}
-            scope={scope}
-            currentUserId={currentUserId}
-            focusOnMount={replying && focusAsked}
-            onSendStart={() => {
-              closeOnSent.current = true;
-            }}
-            onSent={(reply) => {
-              setSentReplyId(reply.id);
-              if (!closeOnSent.current) return;
-              closeOnSent.current = false;
-              // The sent reply closes the composer; focus leaves the hidden
-              // editor for Reply, unless the reader already moved on.
-              if (composerBox.current?.contains(document.activeElement)) {
+          {canMarkFeedMessageDone(message, currentUserId) ? (
+            <Button
+              type="button"
+              size="sm"
+              variant="ghost"
+              onClick={() => {
+                // Done goes away once pressed; the reader stays on this row.
                 replyButton.current?.focus();
-              }
-              setReplying(false);
-            }}
-          />
+                setDoneHere(true);
+                onDone(message);
+              }}
+            >
+              <Check aria-hidden />
+              {t("Signals.done")}
+            </Button>
+          ) : null}
+          {/* Apart from the reply's confirmation: a status region is read whole. */}
+          <span role="status" className="sr-only">
+            {doneHere && message.signal?.loopClosedAt != null
+              ? t("Signals.loopClosed")
+              : null}
+          </span>
+          <span role="status" className="text-muted-foreground px-2 text-sm">
+            {sentReplyId ? (
+              <>
+                {t("Feed.replySent")}{" "}
+                <Link
+                  href={chatRoomMessageHref(item.room.id, sentReplyId)}
+                  className="text-foreground underline underline-offset-2"
+                >
+                  {t("Thread.open")}
+                </Link>
+              </>
+            ) : null}
+          </span>
         </div>
-      ) : null}
+        {composerOpened ? (
+          <div
+            ref={composerBox}
+            hidden={!replying}
+            // A phone row is too narrow to give up the avatar rail to the editor.
+            className="md:pl-11.5"
+          >
+            <FeedReplyComposer
+              item={item}
+              scope={scope}
+              currentUserId={currentUserId}
+              focusOnMount={replying && focusAsked}
+              onSendStart={() => {
+                closeOnSent.current = true;
+              }}
+              onSent={(reply) => {
+                setSentReplyId(reply.id);
+                if (!closeOnSent.current) return;
+                closeOnSent.current = false;
+                // The sent reply closes the composer; focus leaves the hidden
+                // editor for Reply, unless the reader already moved on.
+                if (composerBox.current?.contains(document.activeElement)) {
+                  replyButton.current?.focus();
+                }
+                setReplying(false);
+              }}
+            />
+          </div>
+        ) : null}
+      </div>
     </li>
   );
 }

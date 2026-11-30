@@ -197,3 +197,80 @@ describe("FeedItemRow", () => {
     );
   });
 });
+
+describe("FeedItemRow context", () => {
+  const before = (content: string) =>
+    ({
+      id: "m0",
+      content,
+      sender: {
+        type: "user",
+        user: { id: "user-2", name: "Ada Lovelace", email: "ada@example.com" },
+      },
+    }) as unknown as ChatRoomMessage;
+
+  function contextItem(
+    overrides: Partial<ChatFeedItem>,
+    parentMessageId: string | null = null,
+  ): ChatFeedItem {
+    const item = feedItem();
+    return {
+      ...item,
+      ...overrides,
+      message: { ...item.message, parentMessageId },
+    };
+  }
+
+  // Each reason Core sends needs its own words. A missing key shows the
+  // reader a raw message path instead of why the message is here.
+  it.each([
+    ["mention", "Mentioned you"],
+    ["asked", "Asked you"],
+    ["answer", "Answered you"],
+    ["direct", "Direct message"],
+  ] as const)("says why a %s item needs the reader", (reason, label) => {
+    render(row(contextItem({ reason })));
+
+    expect(screen.getByTestId("feed-reason")).toHaveTextContent(label);
+  });
+
+  // A Thread reply's before message is its Thread start; calling it the
+  // message before it would misread the Thread as the room.
+  it("names a Thread reply's before message the Thread start", () => {
+    render(row(contextItem({ before: before("The pricing draft") }, "m0")));
+
+    expect(screen.getByTestId("feed-before-line")).toHaveTextContent(
+      "Thread start:Ada LovelaceThe pricing draft",
+    );
+  });
+
+  it("shows the room's message before a room message", () => {
+    render(row(contextItem({ before: before("Launch copy v3") })));
+
+    expect(screen.getByTestId("feed-before-line")).toHaveTextContent(
+      "Before:Ada LovelaceLaunch copy v3",
+    );
+  });
+
+  // A message with only a file has no text to show; the line must not be
+  // left with a name and nothing said.
+  it("names the file of a before message that holds only a file", () => {
+    render(
+      row(
+        contextItem({
+          before: before("[plan.pdf](https://files.example.com/plan.pdf)"),
+        }),
+      ),
+    );
+
+    expect(screen.getByTestId("feed-before-line")).toHaveTextContent(
+      "plan.pdf",
+    );
+  });
+
+  it("shows no before line when there is no message before", () => {
+    render(row(contextItem({ before: null })));
+
+    expect(screen.queryByTestId("feed-before-line")).toBeNull();
+  });
+});

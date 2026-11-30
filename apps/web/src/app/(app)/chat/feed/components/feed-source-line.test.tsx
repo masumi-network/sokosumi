@@ -70,7 +70,7 @@ describe("FeedSourceLine", () => {
       feedItem({ id: "room-1", name: "launch-plans", kind: "channel" }),
     );
 
-    expect(line).toHaveTextContent(/^#launch-plans$/);
+    expect(line).toHaveTextContent(/^launch-plans$/);
     expect(line).toHaveAttribute("href", "/chat/rooms/room-1?message=m1");
   });
 
@@ -80,7 +80,7 @@ describe("FeedSourceLine", () => {
       feedItem({ id: "room-1", name: "launch-plans", kind: "channel" }, "m0"),
     );
 
-    expect(line).toHaveTextContent("#launch-plans · In a thread");
+    expect(line).toHaveTextContent("launch-plans · In a thread");
   });
 
   // A Direct's stored name is not one a person reads. The line must never

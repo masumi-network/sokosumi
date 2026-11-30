@@ -1,0 +1,35 @@
+"use client";
+
+import type { ChatRoomMessage } from "@sokosumi/core-client";
+import { useTranslations } from "next-intl";
+import { pendingQuoteFromMessage } from "@/app/chat/components/room-helpers";
+
+/**
+ * One dimmed line with the message to read before a Feed message: its
+ * Thread start for a Thread reply, else the room's message before it.
+ * A message with only files names its first file.
+ */
+export function FeedBeforeLine({
+  before,
+  inThread,
+}: {
+  before: ChatRoomMessage;
+  inThread: boolean;
+}) {
+  const t = useTranslations("App.Channels.Feed");
+  const { authorName, snippet, attachments } = pendingQuoteFromMessage(before);
+
+  return (
+    <p
+      className="text-muted-foreground bg-card-background flex min-w-0 items-baseline gap-1.5 rounded-md px-2 py-1 text-sm"
+      data-testid="feed-before-line"
+    >
+      <span className="shrink-0">
+        {inThread ? t("threadStart") : t("before")}
+        <span className="sr-only">:</span>
+      </span>
+      <span className="text-foreground shrink-0 font-medium">{authorName}</span>
+      <span className="truncate">{snippet || attachments[0]?.fileName}</span>
+    </p>
+  );
+}
