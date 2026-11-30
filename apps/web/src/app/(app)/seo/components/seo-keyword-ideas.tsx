@@ -1,6 +1,6 @@
 "use client";
 
-import { ChevronDown } from "lucide-react";
+import { ChevronDown, RotateCcw } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { useId, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
@@ -18,16 +18,25 @@ import { useSeoResultTranslations } from "@/i18n/use-seo-result-translations";
 import { SeoContentPlanning } from "./seo-content-planning";
 import { SeoExportMenu } from "./seo-export-menu";
 import { seoKeywordIdeasExport } from "./seo-export-model";
+import { SeoField, SeoSelect } from "./seo-form-fields";
 import {
   SEO_DIFFICULTY_COLUMN_CLASS,
   SeoDifficultyCell,
 } from "./seo-keyword-difficulty";
 import { SeoKeywordDraftDetails } from "./seo-keyword-draft-details";
+import {
+  nextIdeaSort,
+  orderKeywordIdeas,
+  SEO_IDEA_RECOMMENDED_VALUE,
+  SEO_IDEA_SORT_OPTIONS,
+  type SeoIdeaSort,
+  type SeoIdeaSortKey,
+} from "./seo-keyword-idea-sort";
+import { SeoKeywordRecommendationHelp } from "./seo-keyword-recommendation-help";
 import { type SeoKeywordGroup } from "./seo-keyword-rows-model";
 import {
   assessKeywordIdeas,
   type IdeaAssessment,
-  priorityFirst,
 } from "./seo-keyword-shortlist";
 import { SEO_LIST_PAGE_SIZE } from "./seo-list-model";
 import {
@@ -39,9 +48,13 @@ import {
   seoIsOnlyPrimary,
   seoMarketName,
 } from "./seo-shared";
+import { SeoSortHead } from "./seo-sort-head";
 import type { SeoWorkspaceModel } from "./use-seo-workspace";
 
-/** Keywords a check found but read no position for: one row each, a high or medium conversion estimate first, then the most searched. */
+/**
+ * Keywords a check found but read no position for: one row each, recommended ideas first, then the most extra
+ * clicks at position 10. A column header sorts the whole matching list; the fold applies after the sort.
+ */
 export function SeoKeywordIdeas({
   model,
   ideas,
@@ -54,23 +67,35 @@ export function SeoKeywordIdeas({
   const t = useTranslations("App.Seo");
   const result = useSeoResultTranslations("App.Seo");
   const [expanded, setExpanded] = useState(false);
+  // `null` is the recommended order; a search keeps the sort, and the sort keeps the search.
+  const [sort, setSort] = useState<SeoIdeaSort | null>(null);
+  const sortId = useId();
+  const keywordHeader = useRef<HTMLButtonElement>(null);
   if (!ideas.length) return null;
   // A search already narrows the list; it shows every match.
   const assessments = assessKeywordIdeas(ideas, comparisonIdeas);
   const assess = (group: SeoKeywordGroup) => assessments.get(group.lead.id)!;
-  const ordered = ideas.toSorted((a, b) => priorityFirst(assess(a), assess(b)));
+  const ordered = orderKeywordIdeas(ideas, assessments, sort);
   const priorityCount = ordered.filter(
     (group) => assess(group).reason === "priority",
   ).length;
-  const visible = priorityCount || SEO_LIST_PAGE_SIZE;
+  // A column sort puts rows of any kind first, so the fold is never shorter than one page.
+  const visible = sort
+    ? Math.max(priorityCount, SEO_LIST_PAGE_SIZE)
+    : priorityCount || SEO_LIST_PAGE_SIZE;
   const rows =
     expanded || model.keywordSearch ? ordered : ordered.slice(0, visible);
+  const hasClickEstimates = ideas.some((group) => group.clicks != null);
+  // Keep an active column available when a search leaves only rows with missing values.
   const shown = {
-    volume: ideas.some((group) => group.volume !== null),
+    volume:
+      sort?.key === "volume" || ideas.some((group) => group.volume !== null),
     // Only a check that reads keyword difficulty fills the column.
-    difficulty: ideas.some((group) => group.difficulty !== null),
+    difficulty:
+      sort?.key === "difficulty" ||
+      ideas.some((group) => group.difficulty !== null),
     // Only a check that estimates conversion fills the column.
-    gain: ideas.some((group) => group.clicks != null),
+    gain: sort?.key === "gain" || hasClickEstimates,
     // One reason on every row in view tells no idea from another: "Related search" stood on ten of ten rows.
   };
   // A row names its page only when it is not the primary page: the header says "and its page" only when a row in
@@ -84,6 +109,34 @@ export function SeoKeywordIdeas({
   // The bars set each idea against the most searched row in view: the list leads with the best ideas, not the
   // most searched, so a scale from beyond the fold left the bars in view near empty.
   const mostSearched = Math.max(0, ...rows.map((group) => group.volume ?? 0));
+  const headSort = (key: SeoIdeaSortKey) => ({
+    active: sort?.key === key,
+    ascending: sort?.ascending ?? false,
+    onSort: () => setSort(nextIdeaSort(sort, key)),
+  });
+  const sortColumns: Record<SeoIdeaSortKey, string | null> = {
+    keyword: t("keywords.keyword"),
+    volume: shown.volume ? t("keywords.volume") : null,
+    difficulty: shown.difficulty ? t("keywords.difficulty.title") : null,
+    gain: shown.gain ? t("keywords.shortlist.gain") : null,
+  };
+  const sortOptions = [
+    {
+      value: SEO_IDEA_RECOMMENDED_VALUE,
+      label: t("keywords.sort.recommended"),
+    },
+    ...SEO_IDEA_SORT_OPTIONS.flatMap(({ value, sort: option, order }) => {
+      const column = sortColumns[option.key];
+      if (column === null) return [];
+      const key =
+        order === "highest"
+          ? "queries.sortHighest"
+          : order === "lowest"
+            ? "queries.sortLowest"
+            : (`keywords.sort.${order}` as const);
+      return [{ value, label: t(key, { column }) }];
+    }),
+  ];
   // "Track" saves the row's market: with several, each row names its own.
   const manyMarkets =
     new Set(ideas.map(({ lead }) => `${lead.countryCode}:${lead.languageCode}`))
@@ -109,31 +162,82 @@ export function SeoKeywordIdeas({
       description={
         priorityCount
           ? result("keywords.shortlist.summary", { count: priorityCount })
-          : result("keywords.shortlist.none")
+          : result(
+              hasClickEstimates
+                ? "keywords.shortlist.none"
+                : "keywords.shortlist.noEstimates",
+            )
       }
     >
       <SeoContentPlanning groups={ideas} model={model} />
+      <div className="flex items-start justify-between gap-2 px-2">
+        <SeoKeywordRecommendationHelp />
+        {sort ? (
+          <Button
+            variant="ghost"
+            size="sm"
+            className="hidden shrink-0 sm:inline-flex"
+            onClick={() => {
+              keywordHeader.current?.focus();
+              setSort(null);
+            }}
+          >
+            <RotateCcw />
+            {t("keywords.sort.reset")}
+          </Button>
+        ) : null}
+      </div>
+      {/* Stacked rows hide the sortable header on a phone; sort from here instead. */}
+      <div className="px-2 sm:hidden">
+        <SeoField id={sortId} label={t("queries.sortBy")}>
+          <SeoSelect
+            id={sortId}
+            value={
+              sort
+                ? `${sort.key}:${sort.ascending ? "asc" : "desc"}`
+                : SEO_IDEA_RECOMMENDED_VALUE
+            }
+            onValueChange={(value) =>
+              setSort(
+                SEO_IDEA_SORT_OPTIONS.find((option) => option.value === value)
+                  ?.sort ?? null,
+              )
+            }
+            options={sortOptions}
+          />
+        </SeoField>
+      </div>
       <div className={HOLDER_ITEM_CLASS}>
         <Table className={SEO_COMPACT_ROWS_CLASS}>
           <TableHeader>
             <TableRow>
-              <TableHead>
-                {t(pageNamed ? "keywords.keywordAndPage" : "keywords.keyword")}
-              </TableHead>
+              <SeoSortHead
+                label={t(
+                  pageNamed ? "keywords.keywordAndPage" : "keywords.keyword",
+                )}
+                ref={keywordHeader}
+                {...headSort("keyword")}
+              />
               {shown.volume ? (
-                <TableHead className="text-right">
-                  {t("keywords.volume")}
-                </TableHead>
+                <SeoSortHead
+                  className="text-right"
+                  label={t("keywords.volume")}
+                  {...headSort("volume")}
+                />
               ) : null}
               {shown.difficulty ? (
-                <TableHead className={SEO_DIFFICULTY_COLUMN_CLASS}>
-                  {t("keywords.difficulty.title")}
-                </TableHead>
+                <SeoSortHead
+                  className={SEO_DIFFICULTY_COLUMN_CLASS}
+                  label={t("keywords.difficulty.title")}
+                  {...headSort("difficulty")}
+                />
               ) : null}
               {shown.gain ? (
-                <TableHead className="text-right">
-                  {t("keywords.shortlist.gain")}
-                </TableHead>
+                <SeoSortHead
+                  className="text-right"
+                  label={t("keywords.shortlist.gain")}
+                  {...headSort("gain")}
+                />
               ) : null}
               <TableHead>
                 <span className="sr-only">{t("queries.rowActions")}</span>

@@ -85,7 +85,7 @@ export function SeoKeywordDraftDetails({
         <div lang="en" className="space-y-1">
           <p className="font-medium">
             {result(`keywords.shortlist.${assessment.reason}`, {
-              median: assessment.medianExtra,
+              count: assessment.extra ?? 0,
             })}
           </p>
           {assessment.lift !== null &&
@@ -132,6 +132,9 @@ export function SeoKeywordDraftDetails({
                 </span>
               );
             })}
+          </span>
+          <span className="text-muted-foreground basis-full text-xs">
+            {result("keywords.shortlist.gainCondition")}
           </span>
         </div>
       )}
