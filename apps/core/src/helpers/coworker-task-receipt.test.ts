@@ -99,6 +99,17 @@ describe("resolveTaskSellerReceipt", () => {
     expect(receipt.onChainState).toBe("FundsLocked");
   });
 
+  it("keeps a confirmed withdrawal settled when the node has no transaction hash", async () => {
+    resolveMasumiTaskPaymentPurchase.mockResolvedValue(
+      ok({ onChainState: "Withdrawn" }),
+    );
+    const receipt = await resolveTaskSellerReceipt(
+      "tsk_1",
+      dbWith(claim("PURCHASED")),
+    );
+    expect(receipt).toMatchObject({ settled: true, txHash: null });
+  });
+
   it("treats DisputedWithdrawn with a seller payout as settled", async () => {
     resolveMasumiTaskPaymentPurchase.mockResolvedValue(
       ok({
