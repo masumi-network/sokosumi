@@ -374,7 +374,9 @@ function seoRunDiffOf(
   const earlier = sources
     .filter(
       (source) =>
-        source.kind === run.kind && source.observedAt < run.observedAt,
+        source.kind === run.kind &&
+        source.payload.lightAudit === run.payload.lightAudit &&
+        source.observedAt < run.observedAt,
     )
     .sort((a, b) => b.observedAt.getTime() - a.observedAt.getTime());
   if (!earlier.length) return null;
@@ -406,6 +408,53 @@ function seoRunDiffOf(
   return { previous, diff: compareSeoRuns(previous, run, selected) };
 }
 
+/** Compare distinct backlink reads for the same URL. Duplicate source rows have no unique measurement. */
+function pageLinkChanges(
+  before: PublicSeoPayload,
+  after: PublicSeoPayload,
+  selected: Selected,
+) {
+  type Read = PublicSeoPayload["competitors"][number];
+  function ownReads(report: PublicSeoPayload) {
+    const reads = new Map<string, Read | null>();
+    for (const row of report.competitors) {
+      if (row.role !== "page" || !selected(row.pageUrl)) continue;
+      const url = normalizeSeoUrl(row.pageUrl);
+      reads.set(url, reads.has(url) ? null : row);
+    }
+    return reads;
+  }
+  function counts(from: number | null, to: number | null) {
+    return from !== null &&
+      to !== null &&
+      Number.isSafeInteger(from) &&
+      from >= 0 &&
+      Number.isSafeInteger(to) &&
+      to >= 0
+      ? { from, to }
+      : null;
+  }
+  const previous = ownReads(before);
+  const changes: NonNullable<SeoRunDiff["numbers"]["pageLinks"]> = [];
+  for (const [pageUrl, latest] of ownReads(after)) {
+    const earlier = previous.get(pageUrl);
+    if (
+      !earlier ||
+      !latest ||
+      Date.parse(latest.observedAt) <= Date.parse(earlier.observedAt)
+    )
+      continue;
+    const backlinks = counts(earlier.backlinks, latest.backlinks);
+    const referringDomains = counts(
+      earlier.referringDomains,
+      latest.referringDomains,
+    );
+    if (backlinks || referringDomains)
+      changes.push({ pageUrl, backlinks, referringDomains });
+  }
+  return changes;
+}
+
 /** Each check with what it changed against the earlier comparable check. The first check of a kind has none. */
 export function withSeoRunDiffs<T extends { observationId: string }>(
   runs: T[],
@@ -435,7 +484,12 @@ export function withSeoRunDiffs<T extends { observationId: string }>(
   return runs.map((run) => {
     const source = sources.find((item) => item.id === run.observationId);
     const pair = source && seoRunDiffOf(source, sources, readsAll, selected);
-    if (!pair) return run;
+    if (!source || !pair) return run;
+    const links =
+      pair.diff.comparable &&
+      (source.kind === "audit_lite" || source.kind === "links")
+        ? pageLinkChanges(pair.previous.payload, source.payload, selected)
+        : [];
     const { moves, issues, ...lists } = pair.diff;
     return {
       ...run,
@@ -445,6 +499,7 @@ export function withSeoRunDiffs<T extends { observationId: string }>(
           issues,
           moves: moves.slice(0, SEO_RUN_DIFF_ITEMS),
           moveCount: moves.length,
+          ...(links.length ? { pageLinks: links } : {}),
         },
       },
     };

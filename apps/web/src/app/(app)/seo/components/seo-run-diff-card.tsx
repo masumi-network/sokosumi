@@ -1,41 +1,47 @@
 "use client";
 
 import type { ProjectSeoRunDiff } from "@sokosumi/core-client";
-import { useId } from "react";
 import { useSeoResultTranslations } from "@/i18n/use-seo-result-translations";
 import { cn } from "@/lib/utils";
 import {
   SeoRunDiff,
   SeoRunDiffIssue,
+  SeoRunDiffLabelledList,
+  SeoRunLinkRows,
   useSeoRunDiffTitle,
 } from "./seo-run-diff";
-import { SEO_RUN_DIFF_CARD_ISSUES, seoRunDiffView } from "./seo-run-diff-model";
+import {
+  type SeoPageLinkCount,
+  seoRunDiffPriority,
+  seoRunDiffView,
+} from "./seo-run-diff-model";
 import { SeoFoldSummary } from "./seo-shared";
 
 /**
  * What the newest check changed, open on the Agent tab: how many failed tests are new, fixed and still failing, the
- * first new failed tests, and every change in a fold. A comparison with no issue counts stays in its fold.
+ * backlink and linking-site counts of the selected pages as both checks read them, the failed test to fix first,
+ * and every change in a fold. A comparison with no issue counts stays in its fold.
  */
 export function SeoRunDiffCard({ diff }: { diff: ProjectSeoRunDiff }) {
   const t = useSeoResultTranslations("App.Seo");
   // Test results, not the actions of the headline: the headline counts the list under the card.
   const title = useSeoRunDiffTitle(diff, "runDiff.cardTitle");
   const view = seoRunDiffView(diff);
-  const listId = useId();
-  const fold = (label: string) => (
+  const fold = (label: string, pageLinks: boolean) => (
     <details data-testid="seo-agent-run-diff">
       <SeoFoldSummary className="text-muted-foreground text-sm">
         <span lang="en">{label}</span>
       </SeoFoldSummary>
       <div className="pt-2">
-        <SeoRunDiff diff={diff} />
+        {/* The open card shows the link counts itself: its fold leaves them out. */}
+        <SeoRunDiff diff={diff} pageLinks={pageLinks} />
       </div>
     </details>
   );
   // Not comparable, or a check with no issue total, such as a ranking check: three counts would claim a scope it lacks.
   if (view.kind === "notComparable" || !view.issues)
-    return fold(t("runDiff.open"));
-  const added = view.lists.find((list) => list.id === "new");
+    return fold(t("runDiff.open"), true);
+  const priority = seoRunDiffPriority(diff);
   return (
     // No region of its own: the full comparison in its fold already is one, under the same name.
     <div
@@ -96,23 +102,40 @@ export function SeoRunDiffCard({ diff }: { diff: ProjectSeoRunDiff }) {
           ) : null}
         </div>
       ) : null}
-      {added?.items.length ? (
+      {priority ? (
         <div className="space-y-1">
-          <p id={listId} className="text-muted-foreground text-xs font-medium">
-            {t("runDiff.firstNew")}
+          <SeoRunDiffLabelledList label={t("runDiff.priority.label")}>
+            <SeoRunDiffIssue issue={priority.issue} />
+          </SeoRunDiffLabelledList>
+          {/* Why this one leads: it is new, or it was failing before the check too. */}
+          <p className="text-muted-foreground">
+            {t(`runDiff.priority.${priority.reason}`)}
           </p>
-          {/* Safari drops the list role of a list without markers. */}
-          <ul role="list" aria-labelledby={listId} className="space-y-1">
-            {added.items.slice(0, SEO_RUN_DIFF_CARD_ISSUES).map((item) => (
-              <SeoRunDiffIssue
-                key={JSON.stringify([item.pageUrl, item.rowId])}
-                issue={item}
-              />
-            ))}
-          </ul>
         </div>
       ) : null}
-      {fold(t("runDiff.all"))}
+      {view.pageLinks.length ? (
+        <SeoRunDiffLabelledList label={t("runDiff.pageLinks.title")}>
+          <SeoRunLinkRows links={view.pageLinks} />
+        </SeoRunDiffLabelledList>
+      ) : null}
+      {fold(t("runDiff.all"), false)}
+    </div>
+  );
+}
+
+/** The link counts of a first read of the selected own pages: the baseline the next comparable check changes. */
+export function SeoRunDiffBaseline({ links }: { links: SeoPageLinkCount[] }) {
+  const t = useSeoResultTranslations("App.Seo");
+  return (
+    <div
+      lang="en"
+      className="border-border mt-1 space-y-2 border-t pt-3 text-sm"
+      data-testid="seo-agent-link-baseline"
+    >
+      <SeoRunDiffLabelledList label={t("runDiff.pageLinks.title")}>
+        <SeoRunLinkRows links={links} />
+      </SeoRunDiffLabelledList>
+      <p className="text-muted-foreground">{t("runDiff.baseline")}</p>
     </div>
   );
 }

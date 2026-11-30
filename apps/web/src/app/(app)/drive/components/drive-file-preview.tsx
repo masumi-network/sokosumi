@@ -224,7 +224,6 @@ export function DriveFilePreview({
       ) : rendersAsImage(type) ? (
         // Not `next/image`: the bytes come from an authorized route with a
         // per-request check, not from an optimizable public asset.
-        // eslint-disable-next-line @next/next/no-img-element
         <img
           src={source}
           alt={displayName}

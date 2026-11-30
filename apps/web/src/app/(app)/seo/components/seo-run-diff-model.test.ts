@@ -1,7 +1,9 @@
 import type { ProjectSeoRunDiff } from "@sokosumi/core-client";
 import { describe, expect, it } from "vitest";
 import {
+  seoLinkBaseline,
   seoRunDiffOf,
+  seoRunDiffPriority,
   seoRunDiffView,
   seoStopCheckId,
 } from "./seo-run-diff-model";
@@ -138,6 +140,119 @@ describe("seoRunDiffOf", () => {
     expect(seoRunDiffOf(workspace, "check-1")).toBeNull();
     expect(seoRunDiffOf(workspace, undefined)).toBeNull();
     expect(seoRunDiffOf({}, "check-2")).toBeNull();
+  });
+});
+
+describe("page link changes of a comparison", () => {
+  const link = {
+    pageUrl: "https://example.com/pricing",
+    backlinks: { from: 120, to: 135 },
+    referringDomains: null,
+  };
+  it("keeps the counts of the selected pages Core compared, and none where the earlier check read none", () => {
+    const view = seoRunDiffView(
+      diff({
+        numbers: {
+          issues: { from: null, to: null },
+          moves: [],
+          moveCount: 0,
+          pageLinks: [link],
+        },
+      }),
+    );
+    if (view.kind !== "compared") throw new Error("expected a compared view");
+    expect(view.pageLinks).toEqual([link]);
+    expect(seoRunDiffView(diff())).toMatchObject({ pageLinks: [] });
+    expect(seoRunDiffView(diff({ comparable: false }))).not.toHaveProperty(
+      "pageLinks",
+    );
+  });
+});
+
+describe("seoRunDiffPriority", () => {
+  const critical = { ...issue("A"), severity: "critical" as const };
+  it("leads with the worst failed test, a new one before one that stays, and names why", () => {
+    expect(
+      seoRunDiffPriority(
+        diff({ new: [issue("B"), issue("C")], stillOpen: [critical] }),
+      ),
+    ).toEqual({ issue: critical, reason: "stillOpen" });
+    expect(seoRunDiffPriority(diff({ new: [issue("B"), issue("C")] }))).toEqual(
+      { issue: issue("B"), reason: "new" },
+    );
+    expect(
+      seoRunDiffPriority(
+        diff({
+          new: [critical, issue("B")],
+          stillOpen: [{ ...issue("D"), severity: "critical" as const }],
+        }),
+      ),
+    ).toEqual({ issue: critical, reason: "new" });
+    expect(seoRunDiffPriority(diff({ fixed: [issue("A")] }))).toBeNull();
+  });
+});
+
+describe("seoLinkBaseline", () => {
+  const row = (
+    url: string,
+    observationId: string | null,
+    backlinks: number | null,
+    referringDomains: number | null,
+    role: "page" | "competitor" = "page",
+  ) => ({
+    id: url,
+    url,
+    role,
+    confirmed: false,
+    source: "links",
+    rank: null,
+    backlinks,
+    referringDomains,
+    observedAt: null,
+    observationId,
+    version: 0,
+    canConfirm: false,
+    exclusionReason: null,
+  });
+  const workspace = {
+    competitors: [
+      row("https://example.com/pricing", "check-1", 135, 14),
+      row("https://example.com/about", "check-1", 40, null),
+      // A competitor is not the reader's page; a newer read replaced the row of the older check.
+      row("https://rival.test/", "check-1", 900, 300, "competitor"),
+      row("https://example.com/gone", "check-2", 3, 1),
+    ],
+  };
+  it("lists the own pages the check read, with a missing count kept as none", () => {
+    expect(seoLinkBaseline(workspace, "check-1")).toEqual([
+      {
+        pageUrl: "https://example.com/pricing",
+        backlinks: 135,
+        referringDomains: 14,
+      },
+      {
+        pageUrl: "https://example.com/about",
+        backlinks: 40,
+        referringDomains: null,
+      },
+    ]);
+  });
+  it("has no baseline for a check that read no link count, or for no check", () => {
+    expect(seoLinkBaseline(workspace, "check-2")).toEqual([
+      {
+        pageUrl: "https://example.com/gone",
+        backlinks: 3,
+        referringDomains: 1,
+      },
+    ]);
+    expect(seoLinkBaseline({ competitors: [] }, "check-1")).toBeNull();
+    expect(seoLinkBaseline(workspace, undefined)).toBeNull();
+    expect(
+      seoLinkBaseline(
+        { competitors: [row("https://example.com/", "check-1", null, null)] },
+        "check-1",
+      ),
+    ).toBeNull();
   });
 });
 

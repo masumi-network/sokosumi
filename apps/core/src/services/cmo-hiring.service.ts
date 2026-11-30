@@ -361,7 +361,16 @@ export function describeCmoStep(
       url: null,
     };
   }
-  if (capability === "save_strategy" || capability === "write_strategy") {
+  if (capability === "save_strategy") {
+    const label =
+      fields.part === "calendar"
+        ? "Writing your posts"
+        : fields.part === "patch"
+          ? "Refining your strategy"
+          : "Writing your strategy";
+    return { kind: "strategy", label, url: null };
+  }
+  if (capability === "write_strategy") {
     return { kind: "strategy", label: "Writing your strategy", url: null };
   }
   if (capability === "list_project_social_accounts") {

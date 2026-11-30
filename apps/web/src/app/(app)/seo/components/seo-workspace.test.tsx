@@ -3967,6 +3967,11 @@ describe("SEO workspace integration", () => {
   });
 
   it("names why the Google statistics line has no Analytics data, with the fix where one exists", async () => {
+    // A missing connection is a notice before the gray holder: a heading, the cost of the missing data, and the
+    // cause by the connection's own state. Its text is said once, and it still comes before the verdict.
+    const NOTICE_TITLE = "Google Analytics is not connected";
+    const NOTICE_IMPACT = messages.App.Seo.agent.analyticsNotice.impact;
+
     const workspace = seoTestCheckedAudit();
     workspace.metrics = [seoTestMetric()];
     // Nothing else to propose: no competitor step, fresh search data. The tab must not be blank.
@@ -3995,23 +4000,13 @@ describe("SEO workspace integration", () => {
     // site, one for the site whose sync runs or found nothing, a single other one that is read all the same, a
     // list that could not be read, or a connection that could not be read.
     for (const [status, properties, text, button] of [
-      [
-        "not_connected",
-        unrelated,
-        "Google statistics: Analytics not connected",
-        /connect/i,
-      ],
-      [
-        "needs_reconnect",
-        unrelated,
-        "Google statistics: Analytics not connected",
-        /connect/i,
-      ],
+      ["not_connected", unrelated, NOTICE_IMPACT, /connect/i],
+      ["needs_reconnect", unrelated, NOTICE_IMPACT, /connect/i],
       // A connection whose approval did not finish keeps its button to start again.
       [
         "pending",
         unrelated,
-        "Google statistics: Analytics not connected",
+        NOTICE_IMPACT,
         "Start a new Google Analytics connection",
       ],
       // A connection that could not be read is a failed read: the upkeep line says it, with its Try again.
@@ -4099,13 +4094,28 @@ describe("SEO workspace integration", () => {
         continue;
       }
       await waitFor(() => expect(line()).toHaveTextContent(text));
-      if (status === "not_connected") {
+      const missing = text === NOTICE_IMPACT;
+      // The warning stands on its own before the holder, not as the first row inside it. Every other cause
+      // keeps the slim line, with no heading of a notice.
+      expect(
+        screen.getByRole("region", { name: "SEO agent" }).contains(line()),
+      ).toBe(false);
+      if (missing) {
         expect(
-          line().compareDocumentPosition(
-            screen.getByTestId("seo-agent-verdict"),
-          ) & Node.DOCUMENT_POSITION_FOLLOWING,
-        ).toBeTruthy();
+          within(line()).getByRole("heading", { level: 2, name: NOTICE_TITLE }),
+        ).toBeVisible();
+        expect(line()).toHaveTextContent(NOTICE_IMPACT);
+        // Said once: the heading says it, and no second text repeats it.
+        expect(screen.getAllByText(/not connected/i)).toHaveLength(1);
+      } else {
+        expect(within(line()).queryByRole("heading")).toBeNull();
+        expect(line()).not.toHaveTextContent(NOTICE_IMPACT);
       }
+      expect(
+        line().compareDocumentPosition(
+          screen.getByTestId("seo-agent-verdict"),
+        ) & Node.DOCUMENT_POSITION_FOLLOWING,
+      ).toBeTruthy();
       if (button)
         expect(
           await within(line()).findByRole("button", { name: button }),
@@ -5152,11 +5162,13 @@ describe("SEO workspace integration", () => {
 
     await user.click(setup.getByRole("button", { name: "Run full audit" }));
     const review = within(await screen.findByRole("dialog"));
-    expect(review.getByRole("button", { name: "Start check" })).toBeEnabled();
+    expect(
+      review.getByRole("button", { name: "Start full audit" }),
+    ).toBeEnabled();
     expect(saveGoal).not.toHaveBeenCalled();
     expect(mutate).not.toHaveBeenCalled();
 
-    await user.click(review.getByRole("button", { name: "Start check" }));
+    await user.click(review.getByRole("button", { name: "Start full audit" }));
     await waitFor(() => expect(mutate).toHaveBeenCalledTimes(1));
     expect(mutate.mock.calls[0][0].command.body).not.toHaveProperty(
       "sharedBrief",
@@ -5210,7 +5222,7 @@ describe("SEO workspace integration", () => {
     expect(
       await review.findByRole("checkbox", { name: /Subscribe/ }),
     ).not.toBeChecked();
-    await user.click(review.getByRole("button", { name: "Start check" }));
+    await user.click(review.getByRole("button", { name: "Start full audit" }));
     expect(mutate).not.toHaveBeenCalled();
     await user.keyboard("{Escape}");
     await user.click(setup.getByRole("button", { name: "Run full audit" }));
@@ -5298,7 +5310,9 @@ describe("SEO workspace integration", () => {
       );
       const review = within(await screen.findByRole("dialog"));
       expect(review.queryByRole("checkbox", { name: /Buy/ })).toBeNull();
-      await user.click(review.getByRole("button", { name: "Start check" }));
+      await user.click(
+        review.getByRole("button", { name: "Start full audit" }),
+      );
       await waitFor(() => expect(mutate).toHaveBeenCalledOnce());
       const body = mutate.mock.calls[0][0].command.body;
       expect(body).not.toHaveProperty("setupGoal");
@@ -5372,7 +5386,7 @@ describe("SEO workspace integration", () => {
     await user.click(run);
     const confirm = within(await screen.findByRole("dialog")).getByRole(
       "button",
-      { name: "Start check" },
+      { name: "Start full audit" },
     );
     await user.click(confirm);
     await waitFor(() => expect(mutate).toHaveBeenCalledTimes(1));
@@ -5431,7 +5445,7 @@ describe("SEO workspace integration", () => {
     expect(saveGoal).not.toHaveBeenCalled();
     expect(mutate).not.toHaveBeenCalled();
     mutate.mockResolvedValue({ ok: true, value: null });
-    await user.click(review.getByRole("button", { name: "Start check" }));
+    await user.click(review.getByRole("button", { name: "Start full audit" }));
     await waitFor(() => expect(mutate).toHaveBeenCalledTimes(1));
     const body = mutate.mock.calls[0][0].command.body;
     expect(body.setupGoal).toEqual({
@@ -5492,7 +5506,9 @@ describe("SEO workspace integration", () => {
       await user.click(proposed);
       if (shareOtherPage)
         await user.click(dialog.getByRole("checkbox", { name: /Read/ }));
-      await user.click(dialog.getByRole("button", { name: "Start check" }));
+      await user.click(
+        dialog.getByRole("button", { name: "Start full audit" }),
+      );
       await waitFor(() => expect(mutate).toHaveBeenCalledTimes(1));
       const body = mutate.mock.calls[0][0].command.body;
       if (shareOtherPage) {
@@ -5622,7 +5638,7 @@ describe("SEO workspace integration", () => {
     expect(
       dialog.queryByText("Share page goals in this public task"),
     ).toBeNull();
-    await user.click(dialog.getByRole("button", { name: "Start check" }));
+    await user.click(dialog.getByRole("button", { name: "Start page check" }));
     await waitFor(() => expect(mutate).toHaveBeenCalledTimes(1));
     expect(mutate.mock.calls[0][0].command.body.kind).toBe("page_check");
     expect(mutate.mock.calls[0][0].command.body.setupGoal).toEqual({
@@ -5638,33 +5654,35 @@ describe("SEO workspace integration", () => {
   it("starts a native HTML check without a prior import or caller-selected executor", async () => {
     const user = userEvent.setup();
     const workspace = seoTestWorkspace();
+    workspace.availableActions.canUsePaidSearchData = false;
     vi.stubGlobal(
       "fetch",
       vi.fn(async (url: string) => connectedSeoResponse(workspace, url)),
     );
     mutate.mockResolvedValue({ ok: true, value: null });
-    renderWorkspace(workspace);
+    renderWorkspace(workspace, "?tab=traffic");
     await readConnectedGoogle();
-    await user.click(screen.getByRole("button", { name: "Run full audit" }));
-    const dialog = screen.getByRole("dialog");
-    await openCheckOptions(user);
-    // The dialog opens on the full audit; the page check is one choice away.
-    await user.click(
-      within(dialog).getByRole("combobox", { name: "Check type" }),
-    );
-    await user.click(screen.getByRole("option", { name: "Page check" }));
+    // The free workspace can still open its page check and review its cost before submission.
+    await user.click(screen.getByRole("button", { name: "Run page check" }));
+    const dialog = screen.getByRole("dialog", { name: "Page check" });
+    expect(mutate).not.toHaveBeenCalled();
+    expect(within(dialog).getByText("Free, 0 credits")).toBeVisible();
+    expect(
+      within(dialog).getByText(messages.App.Seo.analysis.htmlOnly),
+    ).toBeVisible();
+    // The page check is the whole check: no field, no executor, no paid request.
+    expect(
+      within(dialog).queryByRole("button", { name: "Change options" }),
+    ).toBeNull();
     expect(within(dialog).queryByLabelText("Maximum data requests")).toBeNull();
     expect(
       within(dialog).queryByRole("combobox", { name: /coworker/i }),
     ).toBeNull();
+    expect(within(dialog).queryByLabelText("Search country")).toBeNull();
+    expect(within(dialog).queryByLabelText("Search language")).toBeNull();
+    expect(within(dialog).queryByRole("group", { name: "Devices" })).toBeNull();
     await user.click(
-      within(dialog).getByRole("combobox", { name: "Search country" }),
-    );
-    await user.click(screen.getByRole("option", { name: "DE" }));
-    await user.clear(within(dialog).getByLabelText("Search language"));
-    await user.type(within(dialog).getByLabelText("Search language"), "de");
-    await user.click(
-      within(dialog).getByRole("button", { name: "Start check" }),
+      within(dialog).getByRole("button", { name: "Start page check" }),
     );
     await waitFor(() => expect(mutate).toHaveBeenCalled());
     expect(mutate.mock.calls[0][0].command).toMatchObject({
@@ -5672,6 +5690,9 @@ describe("SEO workspace integration", () => {
       body: {
         kind: "page_check",
         maxProviderCalls: 0,
+        countryCode: "US",
+        languageCode: "en",
+        devices: ["mobile", "desktop"],
         scopeId: workspace.scope.id,
         expectedScopeVersion: 2,
       },
@@ -5682,7 +5703,7 @@ describe("SEO workspace integration", () => {
   });
 
   it.each([false, undefined])(
-    "keeps unapproved paid operations out of native checks (%s)",
+    "hides the page check and the custom check beside a run that is already the page check (%s)",
     async (permission) => {
       const user = userEvent.setup();
       const workspace = seoTestWorkspace();
@@ -5692,39 +5713,31 @@ describe("SEO workspace integration", () => {
         vi.fn(async (url: string) => connectedSeoResponse(workspace, url)),
       );
       mutate.mockResolvedValue({ ok: true, value: null });
-      renderWorkspace(workspace);
+      renderWorkspace(workspace, "?tab=traffic");
       await readConnectedGoogle();
+      // The run is the page check, and without paid search data a custom check has no keyword or backlink
+      // to choose: the menu holds the schedule alone.
+      await user.click(
+        screen.getByRole("button", { name: messages.App.Seo.monitor.create }),
+      );
+      expect(screen.getAllByRole("menuitem")).toHaveLength(1);
+      expect(screen.queryByRole("separator")).toBeNull();
+      await user.keyboard("{Escape}");
       await user.click(screen.getByRole("button", { name: "Run page check" }));
-      const dialog = screen.getByRole("dialog");
-      await openCheckOptions(user);
-      await user.click(
-        within(dialog).getByRole("combobox", { name: "Check type" }),
-      );
+      const dialog = screen.getByRole("dialog", { name: "Page check" });
+      // No paid operation reaches the form: no field at all, and no price in credits.
       expect(
-        screen.queryByRole("option", { name: "Keyword positions" }),
+        within(dialog).queryByRole("button", { name: "Change options" }),
       ).toBeNull();
-      expect(
-        screen.queryByRole("option", { name: "Backlink overview" }),
-      ).toBeNull();
-      expect(screen.queryByRole("option", { name: "Full audit" })).toBeNull();
-      await user.click(screen.getByRole("option", { name: "Custom check" }));
       expect(within(dialog).queryByLabelText("Keyword positions")).toBeNull();
-      expect(
-        within(dialog).queryByLabelText("Maximum data requests"),
-      ).toBeNull();
+      expect(within(dialog).queryByLabelText("Search country")).toBeNull();
+      expect(within(dialog).getByText("Free, 0 credits")).toBeVisible();
       await user.click(
-        within(dialog).getByRole("combobox", { name: "Search country" }),
-      );
-      await user.click(screen.getByRole("option", { name: "DE" }));
-      await user.clear(within(dialog).getByLabelText("Search language"));
-      await user.type(within(dialog).getByLabelText("Search language"), "de");
-      await user.click(
-        within(dialog).getByRole("button", { name: "Start check" }),
+        within(dialog).getByRole("button", { name: "Start page check" }),
       );
       await waitFor(() => expect(mutate).toHaveBeenCalled());
       expect(mutate.mock.calls[0][0].command.body).toMatchObject({
-        kind: "audit_lite",
-        analyses: ["page.inspect"],
+        kind: "page_check",
         maxProviderCalls: 0,
       });
       expect(mutate.mock.calls[0][0].command.body).not.toHaveProperty(
@@ -5732,7 +5745,6 @@ describe("SEO workspace integration", () => {
       );
     },
   );
-
   it("shows a price in credits only when a custom check includes provider-backed checks", async () => {
     const user = userEvent.setup();
     const workspace = seoTestWorkspace();
@@ -5740,16 +5752,15 @@ describe("SEO workspace integration", () => {
       "fetch",
       vi.fn(async (url: string) => connectedSeoResponse(workspace, url)),
     );
-    renderWorkspace(workspace);
+    renderWorkspace(workspace, "?tab=traffic");
     await readConnectedGoogle();
-    await user.click(screen.getByRole("button", { name: "Run full audit" }));
-    const dialog = screen.getByRole("dialog");
-    await openCheckOptions(user);
     await user.click(
-      within(dialog).getByRole("combobox", { name: "Check type" }),
+      screen.getByRole("button", { name: messages.App.Seo.runMenu.label }),
     );
-    await user.click(screen.getByRole("option", { name: "Custom check" }));
+    await user.click(screen.getByRole("menuitem", { name: /^Custom check/ }));
+    const dialog = screen.getByRole("dialog", { name: "Custom check" });
     const price = /^Up to \d+ credits?$/;
+    expect(within(dialog).getByText("Free, 0 credits")).toBeVisible();
     expect(within(dialog).queryByText(price)).toBeNull();
     await user.click(within(dialog).getByLabelText("Backlink overview"));
     expect(within(dialog).getByText(price)).toBeVisible();
@@ -5899,10 +5910,10 @@ describe("SEO workspace integration", () => {
     await user.keyboard("{Enter}");
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(mutate).not.toHaveBeenCalled();
-    // "All audits" goes back to the Audit's Project scope.
+    // The audit opened from All projects.
     expect(screen.getByRole("link", { name: "All audits" })).toHaveAttribute(
       "href",
-      `/seo?projectId=${SEO_TEST_PROJECT}`,
+      "/seo",
     );
     expect(
       screen.queryByRole("link", { name: /bot|coworker|assistant/i }),
@@ -5954,11 +5965,7 @@ describe("SEO workspace integration", () => {
       within(steps[2]).getByRole("button", { name: "Run full audit" }),
     );
     // The step's button opens the dialog on the check it names.
-    expect(
-      within(screen.getByTestId("seo-analysis-summary")).getByText(
-        "Full audit",
-      ),
-    ).toBeVisible();
+    expect(screen.getByRole("dialog", { name: "Full audit" })).toBeVisible();
     cleanup();
     workspace.analyses = [
       {
@@ -5994,7 +6001,7 @@ describe("SEO workspace integration", () => {
     expect(screen.queryByRole("dialog")).toBeNull();
   });
 
-  it("schedules finite native monitoring with its market and per-run budget", async () => {
+  it("schedules the full audit from its own confirmation, with its timing and its price per run", async () => {
     const user = userEvent.setup();
     const workspace = seoTestWorkspace();
     vi.stubGlobal(
@@ -6005,16 +6012,38 @@ describe("SEO workspace integration", () => {
     // The Agent tab leads with its setup card before the first check; the other tabs hold the run.
     renderWorkspace(workspace, "?tab=traffic");
     await readConnectedGoogle();
-    // The arrow of the run schedules the follow-up, also before the first check.
+    // Under the divider, the menu opens the schedule form; it opens on the Light audit.
     await user.click(
-      screen.getByRole("button", { name: messages.App.Seo.monitor.create }),
+      screen.getByRole("button", { name: messages.App.Seo.runMenu.label }),
+    );
+    expect(screen.getByRole("separator")).toBeVisible();
+    await user.click(
+      screen.getByRole("menuitem", { name: messages.App.Seo.monitor.create }),
     );
     const dialog = screen.getByRole("dialog");
-    // The schedule repeats the full audit, the check of the run button.
     const summary = within(within(dialog).getByTestId("seo-analysis-summary"));
-    expect(summary.getByText("Full audit")).toBeVisible();
-    // No page picked reads as the words of the page picker, not "1 page · Pages".
+    expect(
+      within(dialog).getByRole("heading", { name: "Schedule light audit" }),
+    ).toBeVisible();
+    // The full audit is the reader's explicit choice, with the price of one of its runs.
+    await openCheckOptions(user);
+    await user.click(
+      within(dialog).getByRole("combobox", {
+        name: messages.App.Seo.monitor.check,
+      }),
+    );
+    await user.click(await screen.findByRole("option", { name: "Full audit" }));
+    expect(
+      within(dialog).getByRole("heading", { name: "Schedule full audit" }),
+    ).toBeVisible();
+    // The confirmation repeats the run: no market or device to set.
+    expect(
+      within(dialog).queryByRole("combobox", { name: "Check type" }),
+    ).toBeNull();
     expect(summary.getByText("All pages")).toBeVisible();
+    expect(
+      within(dialog).getByTestId("seo-schedule-commitment"),
+    ).toHaveTextContent("4 scheduled runs · Approximately 750 credits per run");
     // The schedule opens weekly on Mondays at 09:00.
     expect(within(dialog).getByRole("radio", { name: "Weekly" })).toBeChecked();
     // Weekly or monthly is the whole choice: no daily, weekday, day-count or cron repeat (owner, after pass 59).
@@ -6023,25 +6052,6 @@ describe("SEO workspace integration", () => {
     expect(
       within(dialog).getByRole("radio", { name: "Monthly" }),
     ).not.toBeChecked();
-    await user.click(
-      within(dialog).getByRole("button", { name: "Change options" }),
-    );
-    await user.click(
-      within(dialog).getByRole("combobox", { name: "Check type" }),
-    );
-    // A schedule can repeat the full audit too.
-    expect(screen.getByRole("option", { name: "Full audit" })).toBeVisible();
-    await user.click(screen.getByRole("option", { name: "Keyword positions" }));
-    await user.click(
-      within(dialog).getByRole("combobox", { name: "Search country" }),
-    );
-    await user.click(screen.getByRole("option", { name: "DE" }));
-    await user.clear(within(dialog).getByLabelText("Search language"));
-    await user.type(within(dialog).getByLabelText("Search language"), "de");
-    await user.type(
-      within(dialog).getByLabelText("Keywords, one per line"),
-      "stablecoins",
-    );
     // No weekday is no rule: the form refuses to save.
     await user.click(within(dialog).getByRole("button", { name: "Monday" }));
     const monitorForm = dialog.querySelector("form");
@@ -6049,16 +6059,26 @@ describe("SEO workspace integration", () => {
     fireEvent.submit(monitorForm);
     expect(mutate).not.toHaveBeenCalled();
     await user.click(within(dialog).getByRole("button", { name: "Monday" }));
+    // The end of the schedule is a choice under "Change options", which the refused submit opened.
+    expect(
+      within(dialog).getByRole("button", { name: "Change options" }),
+    ).toHaveAttribute("aria-expanded", "true");
     fireEvent.change(
       within(dialog).getByLabelText("Ends", { selector: "input" }),
       { target: { value: "2" } },
     );
     await user.click(
-      within(dialog).getByRole("button", { name: "Schedule checks" }),
+      within(dialog).getByRole("button", { name: "Schedule full audit" }),
     );
     await waitFor(() => expect(mutate).toHaveBeenCalled());
+    // A full audit can share a brief, so its launch names the viewer who reviews it.
     expect(mutate).toHaveBeenCalledWith({
       owner: { kind: "project", id: workspace.projectId },
+      briefViewer: {
+        userId: "owner",
+        sessionId: "first-session",
+        organizationId: "org",
+      },
       command: {
         kind: "create_monitor",
         body: {
@@ -6073,13 +6093,13 @@ describe("SEO workspace integration", () => {
             targetRunCount: 2,
           },
           analysis: expect.objectContaining({
-            kind: "rankings",
+            kind: "audit_full",
             scopeId: workspace.scope.id,
             expectedScopeVersion: 2,
-            countryCode: "DE",
-            languageCode: "de",
-            keywords: ["stablecoins"],
-            maxProviderCalls: 2,
+            countryCode: "US",
+            languageCode: "en",
+            keywords: [],
+            devices: ["mobile", "desktop"],
           }),
         },
       },
@@ -6098,7 +6118,7 @@ describe("SEO workspace integration", () => {
     renderWorkspace(workspace, "?tab=traffic&from=2026-02-01&to=2026-01-01");
     await readConnectedGoogle();
     expect(
-      screen.getByRole("button", { name: messages.App.Seo.monitor.create }),
+      screen.getByRole("button", { name: messages.App.Seo.runMenu.label }),
     ).toBeDisabled();
   });
 
@@ -6112,7 +6132,7 @@ describe("SEO workspace integration", () => {
         "fetch",
         vi.fn(async (url: string) => connectedSeoResponse(workspace, url)),
       );
-      const view = renderWorkspace(workspace);
+      const view = renderWorkspace(workspace, "?tab=traffic");
       await readConnectedGoogle();
       expect(
         screen.getByRole("button", { name: "Run full audit" }),
@@ -6121,7 +6141,15 @@ describe("SEO workspace integration", () => {
         screen.queryByRole("button", { name: "Schedule checks" }),
       ).toBeNull();
       expect(screen.queryByText("Monitoring")).toBeNull();
-      await user.click(screen.getByRole("button", { name: "Manage SEO" }));
+      await user.click(screen.getByRole("button", { name: "More checks" }));
+      // The two one-off checks, and no divider with a schedule under it.
+      expect(
+        screen.getByRole("menuitem", { name: /^Light audit/ }),
+      ).not.toHaveAttribute("aria-disabled", "true");
+      expect(
+        screen.getByRole("menuitem", { name: /^Custom check/ }),
+      ).not.toHaveAttribute("aria-disabled", "true");
+      expect(screen.queryByRole("separator")).toBeNull();
       expect(
         screen.queryByRole("menuitem", { name: "Schedule checks" }),
       ).toBeNull();
@@ -6146,23 +6174,29 @@ describe("SEO workspace integration", () => {
     await user.click(
       screen.getByRole("button", { name: messages.App.Seo.monitor.create }),
     );
-    const dialog = screen.getByRole("dialog");
-    // Without paid search data the schedule form opens with a page check. Its fields are folded.
+    expect(screen.getAllByRole("menuitem")).toHaveLength(1);
     await user.click(
-      within(dialog).getByRole("button", { name: "Change options" }),
+      screen.getByRole("menuitem", { name: messages.App.Seo.monitor.create }),
     );
+    const dialog = screen.getByRole("dialog");
+    // Without paid search data the schedule form opens with a page check: one check, so no choice to offer.
     expect(
-      within(dialog).getByRole("combobox", { name: "Check type" }),
-    ).toHaveTextContent(messages.App.Seo.analysis.page_check);
+      within(dialog).getByRole("heading", {
+        name: messages.App.Seo.monitor.schedule.page_check,
+      }),
+    ).toBeVisible();
+    expect(
+      within(dialog).queryByRole("combobox", {
+        name: messages.App.Seo.monitor.check,
+      }),
+    ).toBeNull();
     expect(
       within(dialog).getByText(messages.App.Seo.analysis.htmlService),
     ).toBeVisible();
-    await user.click(
-      within(dialog).getByRole("combobox", { name: "Search country" }),
-    );
-    await user.click(screen.getByRole("option", { name: "DE" }));
-    await user.clear(within(dialog).getByLabelText("Search language"));
-    await user.type(within(dialog).getByLabelText("Search language"), "de");
+    expect(within(dialog).queryByLabelText("Search country")).toBeNull();
+    expect(
+      within(dialog).getByTestId("seo-schedule-commitment"),
+    ).toHaveTextContent("4 scheduled runs · Free, 0 credits per run");
     await act(async () => {
       view.client.setQueryData(
         ["seo-workspace", "org", "owner", "project", workspace.projectId, ""],
@@ -6178,7 +6212,7 @@ describe("SEO workspace integration", () => {
     });
     await waitFor(() =>
       expect(
-        within(dialog).getByRole("button", { name: "Schedule checks" }),
+        within(dialog).getByRole("button", { name: "Schedule page check" }),
       ).toBeDisabled(),
     );
     expect(
@@ -6712,10 +6746,6 @@ describe("SEO workspace integration", () => {
           : connectedSeoResponse(workspace, url),
       ),
     );
-    const checkType = () =>
-      within(screen.getByRole("dialog")).getByRole("combobox", {
-        name: "Check type",
-      });
     // The setup card is on the Agent tab only: there its check step leads, on the other tabs the header does.
     renderWorkspace(workspace);
     await readConnectedGoogle();
@@ -6779,28 +6809,25 @@ describe("SEO workspace integration", () => {
     await user.click(
       await screen.findByRole("button", { name: "Run full audit" }),
     );
-    await openCheckOptions(user);
-    expect(checkType()).toHaveTextContent("Full audit");
+    const dialog = screen.getByRole("dialog");
     expect(
       screen.getByText(
         "The audit covers the pages you selected and can add up to 4 more pages of this site that fit your goal. It also checks indexing for other relevant pages, up to 10 pages total.",
       ),
     ).toBeVisible();
-    // A full audit takes one keyword, so the form does not open on a list it would refuse.
-    const keywords = () => screen.getByLabelText("Keywords, one per line");
-    expect(keywords()).toHaveValue("stablecoins");
-    // Another check type takes the whole saved list again.
-    await user.click(checkType());
-    await user.click(screen.getByRole("option", { name: "Keyword positions" }));
+    // The full audit reviews its pages and its price: it asks for no check type or keyword, its market sits
+    // under "Change options", and saved keywords do not reach its line.
     expect(
-      screen.queryByText(
-        "The audit covers the pages you selected and can add up to 4 more pages of this site that fit your goal. It also checks indexing for other relevant pages, up to 10 pages total.",
-      ),
+      within(dialog).queryByRole("combobox", { name: "Check type" }),
     ).toBeNull();
-    expect(keywords()).toHaveValue("stablecoins\nstablecoin wallet");
-    await user.click(checkType());
-    await user.click(screen.getByRole("option", { name: "Full audit" }));
-    expect(keywords()).toHaveValue("stablecoins");
+    expect(
+      within(dialog).queryByLabelText("Keywords, one per line"),
+    ).toBeNull();
+    expect(
+      within(dialog).getByTestId("seo-analysis-summary"),
+    ).toHaveTextContent(/^All pages/);
+    await openCheckOptions(user);
+    expect(within(dialog).getByLabelText("Search country")).toBeVisible();
     await user.keyboard("{Escape}");
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     cleanup();
@@ -6811,8 +6838,7 @@ describe("SEO workspace integration", () => {
     await user.click(
       await screen.findByRole("button", { name: "Run page check" }),
     );
-    await openCheckOptions(user);
-    expect(checkType()).toHaveTextContent("Page check");
+    expect(screen.getByRole("dialog", { name: "Page check" })).toBeVisible();
     cleanup();
     // While a check runs the button says so, keeps its place and opens nothing.
     workspace.analyses = [

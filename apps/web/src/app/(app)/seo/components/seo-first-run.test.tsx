@@ -213,7 +213,9 @@ describe("SEO audit first run", () => {
     await user.click(
       await screen.findByRole("button", { name: "Run full audit" }),
     );
-    const start = await screen.findByRole("button", { name: "Start check" });
+    const start = await screen.findByRole("button", {
+      name: "Start full audit",
+    });
     expect(start).toHaveAttribute("aria-busy", "true");
     await user.click(start);
     expect(action).not.toHaveBeenCalled();
@@ -251,7 +253,7 @@ describe("SEO audit first run", () => {
         await screen.findByRole("button", { name: "Run full audit" }),
       );
       await user.click(
-        await screen.findByRole("button", { name: "Start check" }),
+        await screen.findByRole("button", { name: "Start full audit" }),
       );
       return screen.findByRole("dialog", { name: "Search Console coverage" });
     }
@@ -672,8 +674,22 @@ describe("SEO audit first run", () => {
       await user.keyboard("{Enter}");
     }
     expect(screen.queryByRole("dialog")).toBeNull();
-    await user.click(screen.getByRole("button", { name: copy.monitor.create }));
-    expect(await screen.findByRole("dialog")).toBeVisible();
+    await user.click(screen.getByRole("button", { name: copy.runMenu.label }));
+    expect(
+      screen.getByRole("menuitem", { name: /^Light audit/ }),
+    ).toHaveAttribute("aria-disabled", "true");
+    expect(
+      screen.getByRole("menuitem", { name: /^Custom check/ }),
+    ).toHaveAttribute("aria-disabled", "true");
+    await user.click(
+      screen.getByRole("menuitem", { name: copy.monitor.create }),
+    );
+    // A schedule opens on the Light audit: the full audit stays the default of a one-off run.
+    expect(
+      await screen.findByRole("dialog", {
+        name: copy.monitor.schedule.audit_light,
+      }),
+    ).toBeVisible();
     await user.keyboard("{Escape}");
   });
 
@@ -815,7 +831,7 @@ describe("SEO audit first run", () => {
     // stays in the secondary look. Its arrow, which schedules the follow-up, is part of the same control.
     expect(setUp[0]).toHaveClass("bg-quinary");
     expect(
-      screen.queryByRole("button", { name: copy.monitor.create }),
+      screen.queryByRole("button", { name: copy.runMenu.label }),
     ).toBeNull();
     expect(document.querySelectorAll("button.bg-primary")).toHaveLength(0);
     expect(
@@ -823,7 +839,8 @@ describe("SEO audit first run", () => {
     ).toBeNull();
   });
 
-  it("puts a failed check on its own step, with the button that runs it again", async () => {
+  it("offers the full audit and a free retry after the first page check fails", async () => {
+    const user = userEvent.setup();
     const workspace = seoTestWorkspace();
     workspace.analyses = [
       {
@@ -842,7 +859,19 @@ describe("SEO audit first run", () => {
     const steps = within(setup).getAllByRole("listitem");
     expect(within(steps[2]).getByText(copy.setup.checkFailed)).toBeVisible();
     // A failed free first check offers the free check again, also for a paid workspace.
-    expect(primaryButtons(setup)).toEqual(["Run page check"]);
+    expect(primaryButtons(setup)).toEqual(["Run full audit"]);
+    await user.click(
+      within(steps[2]).getByRole("button", { name: copy.retryPageCheck }),
+    );
+    const dialog = await screen.findByRole("dialog", {
+      name: copy.analysis.page_check,
+    });
+    expect(
+      within(dialog).getByRole("button", {
+        name: copy.analysis.start.page_check,
+      }),
+    ).toBeEnabled();
+    expect(mutateSeo).not.toHaveBeenCalled();
     expect(steps[2]).toHaveAttribute("aria-current", "step");
   });
 
@@ -969,8 +998,15 @@ describe("SEO audit first run", () => {
       await screen.findByRole("button", { name: copy.runFullAudit }),
     ).toBeVisible();
     expect(screen.queryByTestId("seo-setup")).toBeNull();
-    await user.click(screen.getByRole("button", { name: copy.monitor.create }));
-    expect(await screen.findByRole("dialog")).toBeVisible();
+    await user.click(screen.getByRole("button", { name: copy.runMenu.label }));
+    await user.click(
+      screen.getByRole("menuitem", { name: copy.monitor.create }),
+    );
+    expect(
+      await screen.findByRole("dialog", {
+        name: copy.monitor.schedule.audit_light,
+      }),
+    ).toBeVisible();
     await user.keyboard("{Escape}");
     view.unmount();
     workspace.runs.push(run("2026-11-10T09:00:00Z", 6));
@@ -1174,7 +1210,7 @@ describe("SEO audit first run", () => {
     await user.click(screen.getByRole("button", { name: copy.runFullAudit }));
     const submit = within(await screen.findByRole("dialog")).getByRole(
       "button",
-      { name: copy.analysis.submit },
+      { name: copy.analysis.start.audit_full },
     );
     await user.click(submit);
     expect(vi.mocked(mutateSeo).mock.calls[0][0]).toMatchObject({
