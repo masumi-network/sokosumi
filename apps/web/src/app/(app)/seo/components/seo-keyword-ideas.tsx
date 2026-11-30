@@ -594,9 +594,9 @@ function SeoIdeaRow({
               <Button
                 variant="ghost"
                 size="sm"
-                // "Nicht mehr verfolgen" is wider than the fixed column: it wraps instead of spilling over. A row
+                // "Nicht mehr verfolgen" is wider than the fixed column: capped at the cell, it wraps instead of spilling over. A row
                 // action on every row: muted until the pointer or focus reaches it, so the keywords lead.
-                className="text-muted-foreground hover:text-foreground focus-visible:text-foreground h-auto min-h-8 text-right whitespace-normal"
+                className="text-muted-foreground hover:text-foreground focus-visible:text-foreground h-auto min-h-8 max-w-full text-right whitespace-normal"
                 disabled={model.pending}
                 onClick={() => {
                   void model.toggleKeyword(lead);

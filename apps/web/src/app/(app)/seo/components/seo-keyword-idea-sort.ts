@@ -23,24 +23,30 @@ export function nextIdeaSort(
 }
 
 /**
- * Keywords sort by the rules of their language when every idea shares one ("ñ" follows "n" in Spanish). Mixed
- * languages, or a code the runtime does not know, sort by one fixed language, so the order stays consistent.
+ * Keywords sort by the rules of their language when every idea shares one ("ñ" follows "n" in Spanish); regions do
+ * not split it ("es-ES" and "es-MX" sort as Spanish). Mixed languages, or a code the runtime does not know, sort by
+ * one fixed language, so the order stays consistent.
  */
 function keywordCollator(ideas: SeoKeywordGroup[]) {
-  const languages = new Set(ideas.map(({ lead }) => lead.languageCode));
+  const languages = new Set(
+    ideas.map(({ lead }) => baseLanguage(lead.languageCode)),
+  );
   const [only] = languages;
   return new Intl.Collator(
-    languages.size === 1 && only && supported(only) ? only : SEO_RESULT_LOCALE,
+    languages.size === 1 && only ? only : SEO_RESULT_LOCALE,
     { numeric: true, sensitivity: "base" },
   );
 }
 
-/** A malformed tag throws a RangeError; it is not a language to sort by. */
-function supported(language: string) {
+/** A malformed tag throws a RangeError; it, like a language the runtime cannot sort by, has no base language. */
+function baseLanguage(code: string | null) {
   try {
-    return Intl.Collator.supportedLocalesOf(language).length > 0;
+    const { language } = new Intl.Locale(code ?? "");
+    return Intl.Collator.supportedLocalesOf(language).length > 0
+      ? language
+      : null;
   } catch {
-    return false;
+    return null;
   }
 }
 

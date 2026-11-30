@@ -22,6 +22,11 @@ describe("keyword sort language", () => {
       "nz",
       "ñu",
     ]);
+    // Regions of one language still sort by that language.
+    expect(byKeyword([idea("ñu", "es-ES"), idea("nz", "es-MX")])).toEqual([
+      "nz",
+      "ñu",
+    ]);
   });
 
   it("sorts mixed or malformed languages by one fixed language", () => {
