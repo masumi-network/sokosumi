@@ -139,6 +139,22 @@ describe("SEO agent brief", () => {
     expect(brief).toMatchObject({ fixes: 1, opportunities: 3 });
   });
 
+  it("recommends no dismissed action", () => {
+    const workspace = connected();
+    workspace.actions = [
+      opportunity("o1"),
+      { ...opportunity("f1"), kind: "fix", evidence: [] },
+      { ...opportunity("o2"), dismissed: true },
+    ];
+    const brief = seoAgentBrief(workspace, synced);
+    expect(
+      brief.steps.flatMap((step) =>
+        step.kind === "action" ? [step.action.id] : [],
+      ),
+    ).toEqual(["f1", "o1"]);
+    expect(brief).toMatchObject({ fixes: 1, opportunities: 1 });
+  });
+
   it("offers connection and research steps instead of empty numbers", () => {
     const workspace = seoTestWorkspace();
     workspace.availableActions.canSyncMetrics = true;

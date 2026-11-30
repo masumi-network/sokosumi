@@ -81,6 +81,7 @@ import { readableStoredSiteSpeed, readSiteSpeed } from "./seo-site-speed";
 const publicSeoPayload = z.object({
   version: z.literal(1),
   kind: z.string().max(100),
+  lightAudit: z.literal(true).optional(),
   requestId: z.string().uuid().nullable(),
   pageUrls: z.array(seoUrlSchema).min(1).max(10),
   observedAt,
@@ -134,6 +135,7 @@ export const publicSeoPayloadSchema = publicSeoPayload.transform(
 export type PublicSeoPayload = z.infer<typeof publicSeoPayloadSchema>;
 
 const frozenRequest = z.object({
+  lightAudit: z.literal(true).optional(),
   pageUrls: z.array(seoUrlSchema).min(1),
   autoPages: z.number().int().min(1).optional(),
   countryCode: text,
@@ -161,6 +163,7 @@ export function assertSeoArtifactMatchesRequest(
   const request = parsed.data;
   if (
     payload.kind !== expected.kind ||
+    payload.lightAudit !== request.lightAudit ||
     payload.countryCode !== request.countryCode ||
     payload.languageCode !== request.languageCode
   )
@@ -238,6 +241,7 @@ const partial = z
     schema: z.literal("sokosumi.seo-result/1"),
     requestId: z.string().uuid(),
     kind: z.enum(["page_check", "rankings", "links", "audit_lite"]),
+    lightAudit: z.literal(true).optional(),
     scope: z.object({
       pageUrls: z.array(seoUrlSchema).min(1).max(10),
       keywords: z.array(text).max(50),
@@ -428,6 +432,7 @@ export function parsePublicSeoArtifact(raw: unknown): PublicSeoPayload {
     return publicSeoPayloadSchema.parse({
       version: 1,
       kind: result.kind,
+      lightAudit: result.lightAudit,
       requestId: result.requestId,
       pageUrls: result.scope.pageUrls,
       observedAt: result.observedAt,

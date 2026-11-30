@@ -668,7 +668,11 @@ describe("Plan", () => {
     expect(html).toContain("Writing your strategy");
     expect(html).toContain("This takes a few minutes.");
     expect(html).toContain(" so far");
-    expect(html).toContain("Your channels");
+    expect(html).toContain("Reviewing your channels");
+    expect(html).toContain("Mapping your positioning and topics");
+    expect(html).toContain("Writing your posts");
+    expect(html).not.toContain("Planning four weeks, day by day");
+    expect(html).toContain("Checking the strategy against your brand");
     expect(html).toContain("Choosing your idea, channels and pillars");
     expect(html).not.toContain("Approve strategy");
   });
@@ -685,7 +689,7 @@ describe("Plan", () => {
       }),
       "planning",
     );
-    expect(html).toContain("Your channels");
+    expect(html).toContain("Reviewing your channels");
     expect(html).not.toContain("save_strategy");
     expect(html).not.toContain("working-why");
   });
@@ -848,6 +852,34 @@ describe("Plan", () => {
       expect(html).toContain(tab);
     }
     expect(html).toContain('role="tablist"');
+  });
+
+  it("hides the Your month tab completely when the strategy holds only example posts", () => {
+    const examples = plan(
+      draft({
+        strategy: {
+          ...strategy,
+          monthWriter: { state: "examples", attempts: 0 },
+        },
+      }),
+    );
+    expect(examples).toContain("Your funnel");
+    expect(examples).toContain("How we know it works");
+    expect(examples).not.toContain("Your month");
+    expect(examples).not.toContain("ob-tab-month");
+    expect(examples).toContain("Where it shows up");
+
+    // Once Core has written the full month, Your month returns.
+    const written = plan(
+      draft({
+        strategy: {
+          ...strategy,
+          monthWriter: { state: "written", attempts: 1 },
+        },
+      }),
+    );
+    expect(written).toContain("Your month");
+    expect(written).toContain("ob-tab-month");
   });
 
   it("tells a viewer who cannot approve who does, and hides Approve", () => {
@@ -1158,6 +1190,14 @@ describe("plan tab keyboard", () => {
     expect(planTabAfterKey({ key: "Home" }, 2)).toBe(0);
     expect(planTabAfterKey({ key: "End" }, 0)).toBe(2);
     expect(planTabAfterKey({ key: "Enter" }, 0)).toBeNull();
+  });
+
+  it("wraps cleanly across two tabs when Your month is hidden", () => {
+    expect(planTabAfterKey({ key: "ArrowRight" }, 0, 2)).toBe(1);
+    expect(planTabAfterKey({ key: "ArrowRight" }, 1, 2)).toBe(0);
+    expect(planTabAfterKey({ key: "ArrowLeft" }, 0, 2)).toBe(1);
+    expect(planTabAfterKey({ key: "Home" }, 1, 2)).toBe(0);
+    expect(planTabAfterKey({ key: "End" }, 0, 2)).toBe(1);
   });
 });
 

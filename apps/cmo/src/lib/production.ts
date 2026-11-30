@@ -1,4 +1,6 @@
 import type { CmoOverview } from "@sokosumi/core-client";
+import { cmoMonthFloor } from "@sokosumi/utils";
+import { calendarIsExamples, strategyApproved } from "./strategy";
 
 type Production = CmoOverview["production"];
 
@@ -97,4 +99,139 @@ export function planningLine(production: Production): string | null {
   return production.floor
     ? `At least ${production.floor.promised.toLocaleString("en-US")} posts are being planned.`
     : "Your month is being planned.";
+}
+
+export type LiveMonthStage = "planning" | "writing" | "media" | "scheduling";
+
+export interface LiveMonthGeneration {
+  stage: LiveMonthStage;
+  title: string;
+  pill: string;
+  detail: string;
+  /** Determinate percent (0..100), or null while planning (indeterminate bar). */
+  percent: number | null;
+  countLabel: string | null;
+  /** Whether the month includes visual/video work (controls the Visuals stage indicator). */
+  hasVisuals: boolean;
+}
+
+/**
+ * Live ongoing month-generation status shared by the Launch success page and
+ * the in-app progress widget. Null once the month is ready, paused, or stopped.
+ * Uses the active approved strategy even when a newer unapproved draft exists,
+ * and derives counts from Core's active production cohort so unscheduled drafts
+ * on connected accounts never read as ready.
+ */
+export function liveMonthGeneration(
+  overview: CmoOverview,
+): LiveMonthGeneration | null {
+  const hasApproved =
+    Boolean(overview.approvedStrategy) || strategyApproved(overview);
+  if (!hasApproved || !overview.subscriptionActive) return null;
+  if (overview.billing.availableCredits <= 0) return null;
+
+  const { production } = overview;
+  if (
+    production.state === "ready" ||
+    production.state === "stuck" ||
+    production.state === "blocked"
+  ) {
+    return null;
+  }
+
+  const plan = overview.approvedStrategy ?? overview.strategy;
+  const planning =
+    production.state === "planning" ||
+    Boolean(plan && calendarIsExamples(plan));
+  if (planning) {
+    const floorTotal =
+      (plan ? cmoMonthFloor(plan.channels, production.level).total : 0) ||
+      production.floor?.promised ||
+      0;
+    return {
+      stage: "planning",
+      title: "Planning your month, topic by topic",
+      pill: "Planning your month",
+      detail:
+        floorTotal > 0
+          ? `Mapping out at least ${floorTotal.toLocaleString("en-US")} posts for your calendar. Posts appear automatically as they are ready.`
+          : "Mapping out your month for your calendar. Posts appear automatically as they are ready.",
+      percent: null,
+      countLabel:
+        floorTotal > 0
+          ? `At least ${floorTotal.toLocaleString("en-US")} posts`
+          : null,
+      hasVisuals: true,
+    };
+  }
+
+  if (production.state !== "running" && production.state !== "starting") {
+    return null;
+  }
+
+  const total = production.total;
+  if (total === 0) return null;
+  const share = productionShare(production);
+  const readyCount = Math.min(total, production.ready);
+  const writtenCount = Math.min(total, production.written);
+  const countLabel = `${readyCount} of ${total} ready`;
+  // Terminal withoutPicture pieces gave up on media: keep them out of readyCount
+  // and out of remaining visual work so pill, stages, and detail always agree.
+  const abandonedPictures = production.withoutPicture.length;
+  const activePictures = Math.max(
+    0,
+    production.needPictures - abandonedPictures,
+  );
+  const pictureTotal = Math.max(production.pictured, activePictures);
+  const remainingPictures = Math.max(0, activePictures - production.pictured);
+  const hasVisuals = pictureTotal > 0;
+  const abandonedNote =
+    abandonedPictures === 1
+      ? " · 1 without picture"
+      : abandonedPictures > 1
+        ? ` · ${abandonedPictures} without pictures`
+        : "";
+  const liveSteps =
+    pictureTotal > 0
+      ? `Words ${writtenCount} of ${total} · Pictures ${production.pictured} of ${pictureTotal}${abandonedNote}`
+      : `Words ${writtenCount} of ${total}${abandonedNote}`;
+
+  if (production.written < total) {
+    return {
+      stage: "writing",
+      title: "Writing your posts",
+      pill: `Writing posts (${writtenCount} of ${total})`,
+      detail:
+        production.state === "starting" && production.written === 0
+          ? hasVisuals
+            ? "Starting now: writing every post first, then making visuals and scheduling. Posts appear on Calendar as they are ready."
+            : "Starting now: writing every post first, then scheduling them. Posts appear on Calendar as they are ready."
+          : `${liveSteps}. Posts appear on Calendar as they are ready.`,
+      percent: share,
+      countLabel,
+      hasVisuals,
+    };
+  }
+
+  if (remainingPictures > 0) {
+    return {
+      stage: "media",
+      title: "Making visuals and videos",
+      pill: `Making visuals (${production.pictured} of ${pictureTotal})`,
+      detail: `${liveSteps}. Posts appear on Calendar as each visual finishes.`,
+      percent: share,
+      countLabel,
+      hasVisuals: true,
+    };
+  }
+
+  return {
+    stage: "scheduling",
+    title: "Scheduling your posts",
+    pill: `Scheduling posts (${readyCount} of ${total})`,
+    detail: `${readyCount} of ${total} ready${abandonedNote}. Posts are being scheduled on your connected accounts.`,
+    percent: share,
+    countLabel,
+    hasVisuals,
+  };
 }

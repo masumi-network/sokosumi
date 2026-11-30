@@ -392,7 +392,7 @@ function OfferThumb({
   return (
     <div className="bg-card-background relative aspect-[16/10] overflow-hidden">
       {mock === "image" && primary.url ? (
-        // eslint-disable-next-line @next/next/no-img-element -- arbitrary remote example host
+        // arbitrary remote example host
         <img
           src={primary.url}
           alt={offer.title}
@@ -497,7 +497,7 @@ function OfferEmbed({
   const { type, url, text } = output;
   if (url && type === "image") {
     return (
-      // eslint-disable-next-line @next/next/no-img-element -- arbitrary remote example host
+      // arbitrary remote example host
       <img
         src={url}
         alt={title}

@@ -1,26 +1,37 @@
 "use client";
 
 import type { ProjectSeoRunDiff } from "@sokosumi/core-client";
-import type { ReactNode } from "react";
+import { type ReactNode, useId } from "react";
 import {
   useSeoResultFormatter,
   useSeoResultTranslations,
 } from "@/i18n/use-seo-result-translations";
 import { cn } from "@/lib/utils";
 import { pathOf } from "./seo-monitor-change";
-import { seoRunDiffView } from "./seo-run-diff-model";
+import { pageDetailLinkName } from "./seo-overview-model";
+import {
+  type SeoPageLinkChange,
+  type SeoPageLinkCount,
+  seoRunDiffView,
+} from "./seo-run-diff-model";
 import { SeoEmpty, SeoSeverity } from "./seo-shared";
 
+type LinkReading = SeoPageLinkChange | SeoPageLinkCount;
+
 /**
- * What a check changed against the earlier comparable check: the issues that are new, fixed and still open.
- * The lists use fourth-level headings. `titled` adds the third-level heading where no caller names the section.
+ * What a check changed against the earlier comparable check: the issues that are new, fixed and still open, and
+ * the backlink and linking-site counts of the selected own pages. The lists use fourth-level headings. `titled`
+ * adds the third-level heading where no caller names the section. `pageLinks` off leaves the link counts to the
+ * card around it, which shows them open.
  */
 export function SeoRunDiff({
   diff,
   titled,
+  pageLinks = true,
 }: {
   diff: ProjectSeoRunDiff;
   titled?: boolean;
+  pageLinks?: boolean;
 }) {
   const t = useSeoResultTranslations("App.Seo");
   const view = seoRunDiffView(diff);
@@ -82,8 +93,13 @@ export function SeoRunDiff({
               {t("runDiff.notCheckedBefore", { count: view.notCheckedBefore })}
             </p>
           ) : null}
-          {!view.lists.length && !view.moveCount ? (
+          {!view.lists.length && !view.moveCount && !view.pageLinks.length ? (
             <p className="text-muted-foreground">{t("runDiff.noMoves")}</p>
+          ) : null}
+          {pageLinks && view.pageLinks.length ? (
+            <DiffList title={t("runDiff.pageLinks.title")} more={0}>
+              <SeoRunLinkRows links={view.pageLinks} />
+            </DiffList>
           ) : null}
           {view.moveCount ? (
             <DiffList
@@ -158,6 +174,64 @@ export function SeoRunDiffIssue({
       <SeoSeverity severity={issue.severity} />
     </li>
   );
+}
+
+/** A list under its small label, as the card names its lists: the label is the list's accessible name. */
+export function SeoRunDiffLabelledList({
+  label,
+  children,
+}: {
+  label: string;
+  children: ReactNode;
+}) {
+  const id = useId();
+  return (
+    <div className="space-y-1">
+      <p id={id} className="text-muted-foreground text-xs font-medium">
+        {label}
+      </p>
+      {/* Safari drops the list role of a list without markers. */}
+      <ul role="list" aria-labelledby={id} className="space-y-1">
+        {children}
+      </ul>
+    </div>
+  );
+}
+
+/** One page with its link counts: the page's path, then each count in the words of the competitor rows. */
+export function SeoRunLinkRows({ links }: { links: LinkReading[] }) {
+  const t = useSeoResultTranslations("App.Seo");
+  const hosts = new Set(
+    links.map(({ pageUrl }) =>
+      URL.canParse(pageUrl) ? new URL(pageUrl).host : null,
+    ),
+  );
+  const commonSite = hosts.size === 1 ? (links[0]?.pageUrl ?? "") : "";
+  function fact(metric: string, reading: LinkReading["backlinks"]) {
+    if (reading === null) return t("runDiff.pageLinks.unmeasured", { metric });
+    /** The backlinks and the linking sites of one page, as the one read that stored them measured them. */
+    if (typeof reading === "number")
+      return t("runDiff.pageLinks.count", { metric, count: reading });
+    /** The backlinks and the linking sites of one page, as two reads measured them. A count one read lacks says so: it is no zero. */
+    return t("runDiff.pageLinks.change", {
+      metric,
+      from: reading.from,
+      to: reading.to,
+    });
+  }
+  return links.map((link) => (
+    <li key={link.pageUrl} className="flex flex-wrap items-baseline gap-x-2">
+      <span className="text-muted-foreground min-w-0 break-all">
+        {pageDetailLinkName(link.pageUrl, commonSite)}
+      </span>
+      <span className="tabular-nums">
+        {fact(t("competitors.backlinks"), link.backlinks)}
+      </span>
+      <span className="tabular-nums">
+        {fact(t("competitors.domainsShort"), link.referringDomains)}
+      </span>
+    </li>
+  ));
 }
 
 function DiffList({

@@ -93,6 +93,18 @@ it("gives a step the actions of its own report only, and keeps a step whose acti
   expect(message?.steps[1]).toMatchObject({ action: "Gone", actions: [] });
 });
 
+it("keeps a dismissed action out of its step and out of the count of the rest", () => {
+  const gone = { ...action("1"), dismissed: true };
+  const rest = { ...action("2"), dismissed: true };
+  const message = seoPlanMessage(
+    { actions: [gone, rest, action("3")] },
+    report({ steps: [step({ actionIds: ["1"] })] }),
+    none,
+  );
+  expect(message?.steps[0]).toMatchObject({ actions: [] });
+  expect(message?.rest).toBe(1);
+});
+
 it("rates a step by the worst issue its actions fix", () => {
   const actions = [action("1"), action("2"), action("3")];
   const message = seoPlanMessage(

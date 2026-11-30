@@ -95,25 +95,29 @@ describe("SEO audit list", () => {
     ).toBeVisible();
   });
 
-  it("links to each report without offering a row menu", () => {
-    const shared = {
-      ...AUDIT,
-      id: "shared",
-      name: "Shared audit",
-      projectId: "project-id",
-    };
-    show([AUDIT, shared], false);
-    const rows = within(screen.getByRole("list"));
-    expect(rows.getByRole("link", { name: /Battery audit/ })).toHaveAttribute(
-      "href",
-      `/seo?auditId=${AUDIT.id}`,
-    );
-    expect(rows.getByRole("link", { name: /Shared audit/ })).toHaveAttribute(
-      "href",
-      "/seo?projectId=project-id&auditId=shared",
-    );
-    expect(rows.queryByRole("button")).toBeNull();
-  });
+  it.each([undefined, "chosen-project"])(
+    "opens each report within the list scope %s",
+    (projectId) => {
+      const shared = {
+        ...AUDIT,
+        id: "shared",
+        name: "Shared audit",
+        projectId: "project-id",
+      };
+      show([AUDIT, shared], false, { projectId });
+      const prefix = projectId ? `/seo?projectId=${projectId}&` : "/seo?";
+      const rows = within(screen.getByRole("list"));
+      expect(rows.getByRole("link", { name: /Battery audit/ })).toHaveAttribute(
+        "href",
+        `${prefix}auditId=${AUDIT.id}`,
+      );
+      expect(rows.getByRole("link", { name: /Shared audit/ })).toHaveAttribute(
+        "href",
+        `${prefix}auditId=shared`,
+      );
+      expect(rows.queryByRole("button")).toBeNull();
+    },
+  );
 
   it("says in each row whether the audit's newest check runs, failed or when it finished", () => {
     const at = new Date();
@@ -433,7 +437,7 @@ describe("SEO audit list", () => {
     await user.dblClick(restore);
     expect(setSeoAuditArchivedAction).toHaveBeenCalledExactlyOnceWith({
       auditId: AUDIT.id,
-      projectId: scoped.projectId,
+      projectId: null,
       archived: false,
     });
     expect(

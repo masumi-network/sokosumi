@@ -7,7 +7,7 @@ import { SeoResultMessagesProvider } from "@/i18n/use-seo-result-translations";
 import german from "../../../../../messages/de.json";
 import english from "../../../../../messages/en.json";
 import { SeoRunDiff } from "./seo-run-diff";
-import { SeoRunDiffCard } from "./seo-run-diff-card";
+import { SeoRunDiffBaseline, SeoRunDiffCard } from "./seo-run-diff-card";
 
 const issue = (rowId: string, device: "mobile" | null = null) => ({
   rowId,
@@ -166,11 +166,15 @@ it("shows the counts and the first new issues open on the Agent tab, and says wh
   expect(
     within(card).getAllByText("Failed page tests: 2 before, 5 now"),
   ).toHaveLength(2);
+  // One failed test to fix first, with why it leads: the worst new one.
   expect(
-    within(within(card).getByRole("list", { name: "First new failed tests" }))
+    within(within(card).getByRole("list", { name: "Fix first" }))
       .getAllByRole("listitem")
       .map((item) => item.firstChild?.textContent),
-  ).toEqual(["Title of A", "Title of B", "Title of C"]);
+  ).toEqual(["Title of A"]);
+  expect(
+    within(card).getByText("The previous check found no issue with this rule."),
+  ).toBeInTheDocument();
   // Beside the counts, and again in the full comparison in the fold.
   expect(
     within(card).getAllByText(
@@ -210,4 +214,134 @@ it.each([
   expect(
     screen.getByText("What changed since the check before"),
   ).toBeInTheDocument();
+});
+
+it("shows the link counts of the selected pages as both checks read them, once, and the worst still-open test to fix first", () => {
+  const value = diff({
+    new: [issue("C")],
+    newCount: 1,
+    stillOpen: [{ ...issue("A"), severity: "critical" }],
+    stillOpenCount: 1,
+    numbers: {
+      issues: { from: 2, to: 3 },
+      moves: [],
+      moveCount: 0,
+      pageLinks: [
+        {
+          pageUrl: "https://example.com/pricing",
+          backlinks: { from: 120, to: 135 },
+          referringDomains: { from: 12, to: 14 },
+        },
+        {
+          pageUrl: "https://example.com/about",
+          backlinks: { from: 40, to: 40 },
+          referringDomains: null,
+        },
+      ],
+    },
+  });
+  show(value, <SeoRunDiffCard diff={value} />);
+  const card = screen.getByTestId("seo-agent-run-diff-card");
+  const links = within(card).getAllByRole("list", {
+    name: "Backlinks and linking sites",
+  });
+  // The open card shows them: its fold leaves them out.
+  expect(links).toHaveLength(1);
+  expect(
+    within(links[0]!)
+      .getAllByRole("listitem")
+      .map((node) => node.textContent),
+  ).toEqual([
+    "/pricingBacklinks: 120 → 135Linking sites: 12 → 14",
+    // A count one read lacks is no zero.
+    "/aboutBacklinks: 40 → 40Linking sites: not available",
+  ]);
+  // Severity leads over being new: a critical still failing comes before a new major one.
+  expect(
+    within(within(card).getByRole("list", { name: "Fix first" })).getByText(
+      "Title of A",
+    ),
+  ).toBeInTheDocument();
+  expect(
+    within(card).getByText("This test failed in both checks."),
+  ).toBeInTheDocument();
+});
+
+it("keeps a comparison of link counts without issue totals in its fold, and says no ranking moves only where nothing changed", () => {
+  const value = diff({
+    numbers: {
+      issues: { from: null, to: null },
+      moves: [],
+      moveCount: 0,
+      pageLinks: [
+        {
+          pageUrl: "https://example.com/pricing",
+          backlinks: null,
+          referringDomains: { from: 3, to: 5 },
+        },
+      ],
+    },
+  });
+  show(value, <SeoRunDiffCard diff={value} />);
+  expect(screen.queryByTestId("seo-agent-run-diff-card")).toBeNull();
+  expect(screen.getByText("Backlinks: not available")).toBeInTheDocument();
+  expect(screen.getByText("Linking sites: 3 → 5")).toBeInTheDocument();
+  expect(screen.queryByText("No ranking moves to show.")).toBeNull();
+});
+
+it("shows the link counts of a first read as the baseline, a missing count saying so", () => {
+  show(
+    diff({}),
+    <SeoRunDiffBaseline
+      links={[
+        {
+          pageUrl: "https://example.com/pricing",
+          backlinks: 135,
+          referringDomains: 14,
+        },
+        {
+          pageUrl: "https://example.com/about",
+          backlinks: null,
+          referringDomains: null,
+        },
+      ]}
+    />,
+  );
+  const block = screen.getByTestId("seo-agent-link-baseline");
+  expect(
+    within(block)
+      .getAllByRole("listitem")
+      .map((node) => node.textContent),
+  ).toEqual([
+    "/pricingBacklinks: 135Linking sites: 14",
+    "/aboutBacklinks: not availableLinking sites: not available",
+  ]);
+  expect(
+    within(block).getByText(
+      "These counts are the baseline for the next comparison.",
+    ),
+  ).toBeInTheDocument();
+});
+
+it("identifies pages on different hosts when both have the same path", () => {
+  const value = diff({});
+  show(
+    value,
+    <SeoRunDiffBaseline
+      links={[
+        {
+          pageUrl: "https://shop.example.com/pricing",
+          backlinks: 12,
+          referringDomains: 3,
+        },
+        {
+          pageUrl: "https://docs.example.com/pricing",
+          backlinks: 4,
+          referringDomains: 1,
+        },
+      ]}
+    />,
+  );
+  expect(screen.getByText("shop.example.com/pricing")).toBeInTheDocument();
+  expect(screen.getByText("docs.example.com/pricing")).toBeInTheDocument();
 });

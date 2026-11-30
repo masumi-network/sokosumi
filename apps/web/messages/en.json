@@ -13398,6 +13398,15 @@
       "runAnalysis": "Run a check",
       "runFullAudit": "Run full audit",
       "runPageCheck": "Run page check",
+      "retryPageCheck": "Retry page check (free)",
+      "runMenu": {
+        "label": "More checks and schedule",
+        "runOnce": "Run once",
+        "moreChecks": "More checks",
+        "lightAudit": "Light audit",
+        "lightAuditHint": "Page inspection and backlinks of the selected pages",
+        "customCheckHint": "Your choice of keyword positions and backlinks"
+      },
       "brief": {
         "completionEvent": "Google Analytics event when a visitor completes the goal (optional)",
         "title": "Audit brief",
@@ -14062,6 +14071,15 @@
         "needs_review": "Review again",
         "laterMeasurement": "Later audit",
         "markReviewed": "Mark reviewed",
+        "dismiss": "Dismiss",
+        "dismissed": {
+          "title": "Dismissed ({count})",
+          "chip": "Dismissed",
+          "restore": "Restore",
+          "saved": "Action dismissed",
+          "restored": "Action restored",
+          "note": "Dismissed only hides the action from the lists. It is not verified: the checks keep what they found, and a later check can propose it again."
+        },
         "topicPhrase": "The public headlines contain the same phrase.",
         "topicSection": "The publisher assigned these articles to the same section.",
         "topicQuery": "Your private Search Console data recorded “{query}” for {count, number} of these pages from {from} to {to}.",
@@ -14400,19 +14418,25 @@
           "limited": "Start limited audit",
           "limitedMonitor": "Schedule limited audits"
         },
-        "title": "Run a check",
         "description": "The agent starts with these settings. Existing results remain available while it runs.",
         "options": "Change options",
         "summary": {
           "keywordCount": "{count} keywords"
         },
-        "kind": "Check type",
         "page_check": "Page check",
         "rankings": "Keyword positions",
         "links": "Backlink overview",
         "audit_lite": "Custom check",
         "audit_full": "Full audit",
         "crawl_next": "Next 500 pages",
+        "start": {
+          "page_check": "Start page check",
+          "audit_light": "Start light audit",
+          "rankings": "Start keyword positions check",
+          "links": "Start backlink check",
+          "audit_lite": "Start custom check",
+          "audit_full": "Start full audit"
+        },
         "keywords": "Keywords, one per line",
         "competitors": "Competitor URLs, one per line",
         "country": "Search country",
@@ -14420,13 +14444,15 @@
         "devices": "Devices",
         "mobile": "Mobile",
         "desktop": "Desktop",
-        "htmlOnly": "Reads the selected pages’ HTML. This check uses no paid search data or model calls.",
+        "htmlOnly": "Checks the HTML of each selected page for issues such as a missing title. Uses no paid search data or AI models.",
+        "freePrice": "Free, 0 credits",
+        "freePricePerRun": "Free, 0 credits per run",
+        "fullNeedsOneHost": "To run a full audit, select pages from the same host.",
         "maxCredits": "Up to {credits, plural, =1 {# credit} other {# credits}}",
         "maxCreditsPerRun": "Up to {credits, plural, =1 {# credit} other {# credits}} per run",
         "fullAuditCredits": "Approximately {credits, plural, =1 {# credit} other {# credits}}",
         "fullAuditCreditsPerRun": "Approximately {credits, plural, =1 {# credit} other {# credits}} per run",
         "htmlService": "This check service supports HTML page checks. Search data and full audits are unavailable here.",
-        "submit": "Start check",
         "queued": "Check requested",
         "publicLinkScope": "The audit automatically follows internal links on the approved public site and samples up to {limit} target URLs. No upload is needed. With Search Console connected, Google inspections cover only the approved property.",
         "customSitemap": "Public sitemap URL (optional)",
@@ -14435,18 +14461,15 @@
         "importSitemapHelp": "Review the first {count} eligible page URLs below. Starting the audit shares those URLs. The XML file stays on your device.",
         "sitemapReading": "Reading sitemap…",
         "sitemapInvalid": "Choose a sitemap URL set under 512 KiB with public pages from this site.",
-        "includePropertyTotals": "Include property-wide web search totals, pages, and search queries in the report.",
-        "includeSitemaps": "Include Google’s submitted sitemap status for this property in the report.",
         "alreadyRunning": "A check is running. Wait for its result before you start the next one.",
         "noPermission": "A check cannot be requested for these pages.",
         "running": "Checks in progress",
         "requested": "Requested",
         "completed": "Completed",
         "failed": "Failed",
-        "invalid": "Check the page selection, keywords, market and devices. Full audits accept one keyword and both devices.",
+        "invalid": "Check the page selection, keywords, market and devices.",
         "keywordsHelp": "Enter up to 20 keywords, each with up to 80 characters.",
         "relatedPages": "{added, plural, =0 {The audit covers the pages you selected.} one {The audit covers the pages you selected and can add # more page of this site that fits your goal.} other {The audit covers the pages you selected and can add up to # more pages of this site that fit your goal.}} It also checks indexing for other relevant pages, up to {count} pages total.",
-        "fullHelp": "Full audits accept one keyword and both devices. Each selected page keeps the same market.",
         "serviceUnavailable": "Checks are unavailable in this workspace. Return to the audit.",
         "returnToAudit": "Return to audit",
         "modules": "Checks to include",
@@ -14457,7 +14480,13 @@
         },
         "budgetTooLow": "Select fewer keywords and competitor pages.",
         "scopeTooLarge": "Choose a single page or a group with up to {count} pages for this check.",
-        "includeShared": "Anyone who can view this audit can see the Google data you include."
+        "audit_light": "Light audit",
+        "lightOnly": "Checks page health and measures backlinks.",
+        "lightCredits": "From {credits, plural, =1 {# credit} other {# credits}}",
+        "lightCreditsPerRun": "From {credits, plural, =1 {# credit} other {# credits}} per run",
+        "includeGoogle": "Include Google search data",
+        "googleShared": "Report viewers can see included Search Console data.",
+        "paidUnavailable": "This check needs paid search data, which this workspace's check service does not provide. Nothing was sent."
       },
       "statistics": {
         "title": "Google connections",
@@ -14529,6 +14558,14 @@
         "unavailable": "Scheduled checks are unavailable here. Return to the audit.",
         "title": "Scheduled checks",
         "create": "Schedule checks",
+        "schedule": {
+          "page_check": "Schedule page check",
+          "audit_light": "Schedule light audit",
+          "rankings": "Schedule keyword positions check",
+          "links": "Schedule backlink check",
+          "audit_lite": "Schedule custom check",
+          "audit_full": "Schedule full audit"
+        },
         "description": "The agent repeats this check on a schedule. You can pause or end it at any time.",
         "created": "SEO monitoring scheduled",
         "next": "Next run",
@@ -14603,7 +14640,9 @@
           "interval": "every {days} days at {time}",
           "endsOn": "Ends on {date}."
         },
-        "onceADay": "A page check runs at most once a day, at one time."
+        "onceADay": "A page check runs at most once a day, at one time.",
+        "check": "Check to schedule",
+        "runsPlanned": "{count, plural, one {# scheduled run} other {# scheduled runs}}"
       },
       "pageChange": {
         "title": "Record a change",
@@ -14951,6 +14990,10 @@
         "reviewEvidence": "Review {count, plural, one {# audit action} other {# audit actions}}",
         "connectedSearch": "Search Console is connected",
         "statisticsMissing": "Statistics are not set up",
+        "analyticsNotice": {
+          "title": "Google Analytics is not connected",
+          "impact": "Analytics shows how many visits the pages in this audit receive."
+        },
         "demand": {
           "title": "Checked keywords with the most searches",
           "unit": "Searches a month",
@@ -15023,7 +15066,18 @@
           "stillOpen": "Still failing"
         },
         "rulebookChange": "The tests changed between the two checks. {compared, plural, one {# test both checks ran is} other {# tests both checks ran are}} compared, {other, number} left out.",
-        "firstNew": "First new failed tests"
+        "pageLinks": {
+          "title": "Backlinks and linking sites",
+          "change": "{metric}: {from, number} → {to, number}",
+          "count": "{metric}: {count, number}",
+          "unmeasured": "{metric}: not available"
+        },
+        "priority": {
+          "label": "Fix first",
+          "new": "The previous check found no issue with this rule.",
+          "stillOpen": "This test failed in both checks."
+        },
+        "baseline": "These counts are the baseline for the next comparison."
       },
       "filterDates": "Filter by date",
       "syncNow": "Sync now",
@@ -15890,6 +15944,18 @@
           "other": "The speed test did not finish."
         }
       },
+      "fixCheck": {
+        "action": "Check fix",
+        "checking": "Checking this page",
+        "running": "A check is running",
+        "queued": "Free page recheck requested.",
+        "help": "Rechecks this page’s HTML for the reported issue. Costs 0 credits.",
+        "fixed": "Fixed in the check on {day}",
+        "failing": "Still failing in the check on {day}",
+        "completed": "Page recheck completed.",
+        "confirmed": "Fixed: “{title}”.",
+        "stillFailing": "Still failing: “{title}”."
+      },
       "siteCrawl": {
         "title": "Site crawl",
         "read": "Pages read: {count}",
@@ -15987,7 +16053,8 @@
           "moreFindings": "{count, plural, one {# more issue} other {# more issues}}",
           "skipped": "Picked but not audited"
         }
-      }
+      },
+      "runLightAudit": "Run light audit"
     },
     "AdDataConsent": {
       "title": "Ad data",

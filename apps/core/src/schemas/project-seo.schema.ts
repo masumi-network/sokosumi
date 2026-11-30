@@ -2,6 +2,7 @@ import { z } from "@hono/zod-openapi";
 import {
   SEO_FULL_AUDIT_CREDITS,
   SEO_FULL_AUDIT_MARKUP_PERCENT,
+  SEO_LIGHT_AUDIT_MIN_CREDITS,
 } from "@sokosumi/utils";
 import { dateTimeSchema } from "@/helpers/datetime";
 import {
@@ -164,6 +165,27 @@ export const importSeoAuditSchema = z
     "Choose one report section to recover",
   )
   .openapi("ImportProjectSeoAuditRequest");
+export const SEO_LIGHT_AUDIT_SCOPE_MESSAGE =
+  "Light audits check owned pages and backlinks, with no keywords or competitors";
+
+export function hasValidSeoLightAuditScope(input: {
+  kind: string;
+  lightAudit?: true;
+  analyses?: string[];
+  keywords: string[];
+  competitorUrls: string[];
+}): boolean {
+  return (
+    !input.lightAudit ||
+    (input.kind === "audit_lite" &&
+      input.analyses?.length === 2 &&
+      input.analyses.includes("page.inspect") &&
+      input.analyses.includes("links.refresh") &&
+      input.keywords.length === 0 &&
+      input.competitorUrls.length === 0)
+  );
+}
+
 export const requestSeoAnalysisSchema = z
   .object({
     kind: seoAnalysisKindSchema,
@@ -208,6 +230,12 @@ export const requestSeoAnalysisSchema = z
       .default(["mobile", "desktop"]),
     competitorUrls: z.array(seoUrlSchema).max(SEO_MAX_COMPETITORS).default([]),
     analyses: z.array(seoAnalysisModuleSchema).min(1).max(3).optional(),
+    lightAudit: z
+      .literal(true)
+      .optional()
+      .openapi({
+        description: `Approve a Light audit from ${SEO_LIGHT_AUDIT_MIN_CREDITS} credits per run. Use audit_lite with page.inspect and links.refresh on owned pages, with no keywords or competitors.`,
+      }),
     maxProviderCalls: z
       .number()
       .int()
@@ -238,6 +266,7 @@ export const requestSeoAnalysisSchema = z
     coworkerId: z.string().min(1).max(128).optional(),
   })
   .strict()
+  .refine(hasValidSeoLightAuditScope, SEO_LIGHT_AUDIT_SCOPE_MESSAGE)
   .refine(
     (input) =>
       !input.fullAuditPrice ||
@@ -301,6 +330,11 @@ export const createSeoActionTaskSchema = z
   })
   .strict()
   .openapi("CreateProjectSeoActionTaskRequest");
+
+export const setSeoActionDismissedSchema = createSeoActionTaskSchema
+  .omit({ idempotencyKey: true })
+  .extend({ dismissed: z.boolean() })
+  .openapi("SetProjectSeoActionDismissedRequest");
 
 export const createSeoMonitorSchema = z
   .object({

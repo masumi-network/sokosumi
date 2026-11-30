@@ -559,6 +559,33 @@ describe("research feed", () => {
         site,
       )?.label,
     ).toBe("Reading g2.com, reddit.com");
+    expect(describeCmoStep("save_strategy", {}, site)).toEqual({
+      kind: "strategy",
+      label: "Writing your strategy",
+      url: null,
+    });
+    expect(describeCmoStep("save_strategy", { part: "plan" }, site)).toEqual({
+      kind: "strategy",
+      label: "Writing your strategy",
+      url: null,
+    });
+    expect(
+      describeCmoStep("save_strategy", { part: "calendar" }, site),
+    ).toEqual({
+      kind: "strategy",
+      label: "Writing your posts",
+      url: null,
+    });
+    expect(describeCmoStep("save_strategy", { part: "patch" }, site)).toEqual({
+      kind: "strategy",
+      label: "Refining your strategy",
+      url: null,
+    });
+    expect(describeCmoStep("write_strategy", {}, site)).toEqual({
+      kind: "strategy",
+      label: "Writing your strategy",
+      url: null,
+    });
     expect(describeCmoStep("read_memory", {}, site)).toBeNull();
   });
 });

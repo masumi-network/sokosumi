@@ -74,7 +74,7 @@ function signature(payload: string) {
     .update(DOMAIN + payload)
     .digest();
 }
-function issueEvaluationReceipt(
+export function issueEvaluationReceipt(
   scope: SuggestionScope,
   input: SuggestionInput,
   evaluation: TaskTagEvaluation,
@@ -138,29 +138,6 @@ export function verifyTaskTagEvaluationReceipt(
   } catch {
     return null;
   }
-}
-
-export function issueTaskTagReceipt(
-  scope: SuggestionScope,
-  input: SuggestionInput,
-  tags: TaskTagEvaluation["tags"],
-) {
-  return issueEvaluationReceipt(
-    scope,
-    input,
-    { tags, workspaceSuggestions: [] },
-    [],
-  );
-}
-
-export function verifyTaskTagReceipt(
-  receipt: string | undefined,
-  scope: SuggestionScope,
-  input: SuggestionInput,
-) {
-  return (
-    verifyTaskTagEvaluationReceipt(receipt, scope, input, [])?.tags ?? null
-  );
 }
 
 // One atomic admission: content lease, user cooldown, and rolling user/workspace
@@ -246,13 +223,6 @@ export async function readCachedTaskTagEvaluation(
   } catch {
     return null;
   }
-}
-
-export async function readCachedTaskTagSuggestions(
-  scope: SuggestionScope,
-  input: SuggestionInput,
-) {
-  return (await readCachedTaskTagEvaluation(scope, input, []))?.tags ?? null;
 }
 
 function draftResponse(evaluation: TaskTagEvaluation, receipt: string) {

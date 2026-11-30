@@ -6,7 +6,6 @@ import {
   getAdminEvalRun as coreGetAdminEvalRun,
   listAdminEvalCases as coreListAdminEvalCases,
   listAdminEvalRuns as coreListAdminEvalRuns,
-  tickAdminEvalRuns as coreTickAdminEvalRuns,
 } from "@sokosumi/core-client";
 import { executeCoreOperation, type GetCoreClient } from "./core.request";
 
@@ -59,13 +58,6 @@ export function createEvalsAdminClient(getClient: GetCoreClient) {
         getClient,
         (client) => coreCancelAdminEvalRun({ client, path: { id } }),
         "Failed to cancel eval run",
-      );
-    },
-    tickAdminEvalRuns() {
-      return executeCoreOperation(
-        getClient,
-        (client) => coreTickAdminEvalRuns({ client }),
-        "Failed to advance eval run",
       );
     },
   };

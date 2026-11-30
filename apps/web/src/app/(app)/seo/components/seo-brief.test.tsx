@@ -175,7 +175,7 @@ it("sends only the selected goal reference when the reader starts a full audit",
     screen.queryByText("Purchases and signups from organic search"),
   ).toBeNull();
   await user.click(screen.getByRole("checkbox", { name: /Guide · Read/ }));
-  await user.click(screen.getByRole("button", { name: "Start check" }));
+  await user.click(screen.getByRole("button", { name: "Start full audit" }));
   expect(execute).toHaveBeenCalledOnce();
   const command = execute.mock.calls[0][0];
   expect(command.kind).toBe("request_analysis");
@@ -197,12 +197,12 @@ it("sends only the selected goal reference when the reader starts a full audit",
   }
 });
 
-it("explains why a rankings check cannot save a draft, then keeps the draft private when returning to a full audit", async () => {
+it("explains why a rankings check cannot save a draft, and sends the goal alone when the reader keeps the full audit private", async () => {
   const user = userEvent.setup();
   const execute = vi.fn().mockResolvedValue(true);
-  const review = {
+  const review = (analysisKind: "audit_full" | "rankings") => ({
     ...model(fixture),
-    analysisKind: "audit_full" as const,
+    analysisKind,
     reviewGoal: {
       scopeKey: "audit-scope",
       pageId: page.id,
@@ -213,27 +213,22 @@ it("explains why a rankings check cannot save a draft, then keeps the draft priv
     },
     execute,
     operationKey: () => "7aef7be8-3fcb-488f-84d8-35283331c737",
-  };
-  render(<SeoAnalysisDialog model={review} />, { wrapper });
-  const checkbox = screen.getByRole("checkbox", { name: /Guide · Buy/ });
-  expect(checkbox).toBeChecked();
-  await user.click(checkbox);
-  await user.click(screen.getByRole("button", { name: "Change options" }));
-  const kind = screen.getByRole("combobox", { name: "Check type" });
-  await user.click(kind);
-  await user.click(
-    await screen.findByRole("option", { name: "Keyword positions" }),
-  );
+  });
+  const rankings = render(<SeoAnalysisDialog model={review("rankings")} />, {
+    wrapper,
+  });
   const hint = messages.App.Seo.setup.goal.unsupportedCheck;
   expect(screen.getByText(hint)).toBeVisible();
   expect(screen.queryByRole("checkbox", { name: /Guide · Buy/ })).toBeNull();
-  await user.click(kind);
-  await user.click(await screen.findByRole("option", { name: "Full audit" }));
+  rankings.unmount();
+  render(<SeoAnalysisDialog model={review("audit_full")} />, { wrapper });
   expect(screen.queryByText(hint)).toBeNull();
-  expect(
-    screen.getByRole("checkbox", { name: /Guide · Buy/ }),
-  ).not.toBeChecked();
-  await user.click(screen.getByRole("button", { name: "Start check" }));
+  // The review of the full audit shares the goal only while the reader leaves its box ticked.
+  const checkbox = screen.getByRole("checkbox", { name: /Guide · Buy/ });
+  expect(checkbox).toBeChecked();
+  await user.click(checkbox);
+  expect(checkbox).not.toBeChecked();
+  await user.click(screen.getByRole("button", { name: "Start full audit" }));
   expect(execute).toHaveBeenCalledOnce();
   const body = execute.mock.calls[0][0].body;
   expect(body.setupGoal).toEqual({

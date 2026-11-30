@@ -54191,6 +54191,9 @@ export const ProjectSeoActionSchema = {
                 }
             ]
         },
+        dismissed: {
+            type: 'boolean'
+        },
         taskId: {
             type: [
                 'string',
@@ -57342,6 +57345,64 @@ export const ProjectSeoRunDiffSchema = {
                 moveCount: {
                     type: 'integer',
                     minimum: 0
+                },
+                pageLinks: {
+                    type: 'array',
+                    items: {
+                        type: 'object',
+                        properties: {
+                            pageUrl: {
+                                type: 'string',
+                                format: 'uri'
+                            },
+                            backlinks: {
+                                type: [
+                                    'object',
+                                    'null'
+                                ],
+                                properties: {
+                                    from: {
+                                        type: 'integer',
+                                        minimum: 0
+                                    },
+                                    to: {
+                                        type: 'integer',
+                                        minimum: 0
+                                    }
+                                },
+                                required: [
+                                    'from',
+                                    'to'
+                                ]
+                            },
+                            referringDomains: {
+                                type: [
+                                    'object',
+                                    'null'
+                                ],
+                                properties: {
+                                    from: {
+                                        type: 'integer',
+                                        minimum: 0
+                                    },
+                                    to: {
+                                        type: 'integer',
+                                        minimum: 0
+                                    }
+                                },
+                                required: [
+                                    'from',
+                                    'to'
+                                ]
+                            }
+                        },
+                        required: [
+                            'pageUrl',
+                            'backlinks',
+                            'referringDomains'
+                        ]
+                    },
+                    maxItems: 10
                 }
             },
             required: [
@@ -58096,6 +58157,13 @@ export const RequestProjectSeoAnalysisRequestSchema = {
             minItems: 1,
             maxItems: 3
         },
+        lightAudit: {
+            type: 'boolean',
+            enum: [
+                true
+            ],
+            description: 'Approve a Light audit from 150 credits per run. Use audit_lite with page.inspect and links.refresh on owned pages, with no keywords or competitors.'
+        },
         maxProviderCalls: {
             type: 'integer',
             minimum: 0,
@@ -58506,6 +58574,30 @@ export const AcknowledgeProjectSeoReviewRequestSchema = {
         'kind',
         'baselineObservationId',
         'observationId'
+    ],
+    additionalProperties: false
+} as const;
+
+export const SetProjectSeoActionDismissedRequestSchema = {
+    type: 'object',
+    properties: {
+        observationId: {
+            type: 'string',
+            format: 'uuid'
+        },
+        actionId: {
+            type: 'string',
+            minLength: 1,
+            maxLength: 200
+        },
+        dismissed: {
+            type: 'boolean'
+        }
+    },
+    required: [
+        'observationId',
+        'actionId',
+        'dismissed'
     ],
     additionalProperties: false
 } as const;
@@ -65564,6 +65656,10 @@ export const CmoOverviewSchema = {
                 }
             ],
             description: 'Set while the newest draft does not hold what it promises: fewer pieces than its own pace and cadences, or no video where its funnel or a video network promises one (after Cuso\'s finish turns). Approving it is refused (409); the owner asks for a new strategy instead. `promised` equals `planned` when only a video is missing.'
+        },
+        strategyCalendarIncomplete: {
+            type: 'boolean',
+            description: 'True while the newest unapproved draft still has remaining calendar writing work (missing weeks, shortfalls, funnel-promised videos, or fewer than the minimum example posts).'
         },
         approvedStrategy: {
             anyOf: [

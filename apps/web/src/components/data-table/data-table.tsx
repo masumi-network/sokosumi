@@ -99,7 +99,6 @@ export default function DataTable<TData extends RowData>({
 
   // TanStack Table's useAppTable returns functions that can't be memoized.
   // The "use no memo" directive above tells React Compiler to skip this component.
-  // eslint-disable-next-line react-hooks/incompatible-library
   const table = useAppTable({
     data,
     columns,

@@ -1,5 +1,7 @@
 import type { SeoOwner } from "@/lib/seo/owner";
 
+import { seoAuditHref, seoProjectHref } from "./seo-href";
+
 const CONTEXT_UNAVAILABLE_STATUSES = new Set([401, 403, 404, 409]);
 // 404: the active workspace does not hold the Audit. 403: the reader has no
 // seat in the active workspace, which says nothing about where the Audit is.
@@ -59,6 +61,7 @@ export class SeoWorkspaceLoadError extends Error {
 }
 
 interface SeoLoadRecoveryInput {
+  listProjectId?: string | null;
   status?: number;
   invalidFilters?: boolean;
   owner?: SeoOwner;
@@ -66,6 +69,7 @@ interface SeoLoadRecoveryInput {
 }
 
 export function seoLoadRecovery({
+  listProjectId = null,
   status,
   invalidFilters = false,
   owner,
@@ -74,13 +78,12 @@ export function seoLoadRecovery({
   const contextual =
     status !== undefined && CONTEXT_UNAVAILABLE_STATUSES.has(status);
   // A Project owner is the Project's own SEO workspace: without `view` the page lists its Audits.
-  const params = owner
-    ? new URLSearchParams(
-        owner.kind === "audit"
-          ? { auditId: owner.id }
-          : { projectId: owner.id, view: "project" },
-      )
-    : null;
+  const allPagesHref =
+    !hasSelection || !owner
+      ? null
+      : owner.kind === "audit"
+        ? seoAuditHref(owner.id, listProjectId)
+        : seoProjectHref(owner.id);
   const named = hasSelection ? undefined : owner;
   return {
     contextual,
@@ -101,7 +104,7 @@ export function seoLoadRecovery({
         : named
           ? ("notHereBody" as const)
           : ("unavailableBody" as const),
-    allPagesHref: hasSelection && params ? `/seo?${params}` : null,
+    allPagesHref,
   };
 }
 

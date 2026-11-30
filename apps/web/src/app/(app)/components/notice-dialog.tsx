@@ -232,7 +232,6 @@ export function NoticeCover({
           className="aspect-video w-full object-cover"
         />
       ) : (
-        // eslint-disable-next-line @next/next/no-img-element
         <img src={url} alt={alt} className="aspect-video w-full object-cover" />
       )}
     </div>
