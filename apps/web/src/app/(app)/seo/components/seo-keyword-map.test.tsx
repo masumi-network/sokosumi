@@ -846,6 +846,13 @@ it("filters the ideas that need an assessment, folded at ten, and shows all agai
   expect(screen.getAllByRole("button", { name: /^open idea / })).toHaveLength(
     11,
   );
+  // A click on the chosen part keeps the list open.
+  await user.click(
+    within(filter).getByRole("button", { name: "Needs assessment 11" }),
+  );
+  expect(screen.getAllByRole("button", { name: /^open idea / })).toHaveLength(
+    11,
+  );
   // Back to every idea: the list folds again.
   await user.click(all);
   expect(screen.getByRole("button", { name: "assessed a" })).toBeVisible();

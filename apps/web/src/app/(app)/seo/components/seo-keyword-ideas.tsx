@@ -86,7 +86,10 @@ export function SeoKeywordIdeas({
   const filterable =
     counts.needsAssessment > 0 && counts.needsAssessment < counts.all;
   // A list without the control shows every idea, and a later mixed list starts from all of them again.
-  if (!filterable && filter !== "all") setFilter("all");
+  if (!filterable && filter !== "all") {
+    setFilter("all");
+    setExpanded(false);
+  }
   const listed =
     filterable && filter === "needsAssessment"
       ? ordered.filter((group) => assess(group).reason === "needsAssessment")
