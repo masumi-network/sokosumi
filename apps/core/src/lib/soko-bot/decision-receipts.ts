@@ -424,20 +424,6 @@ function toRuntimeJsonRecord(value: unknown): Record<string, RuntimeJsonValue> {
   return cloned as Record<string, RuntimeJsonValue>;
 }
 
-/**
- * Persists a validated decision receipt (`route`, `focus`, or `completion`) to
- * `SokoBotRuntimeEvent`. Shared recording seam for E1, E2, E3, and E4.
- */
-export async function recordDecisionReceipt(
-  log: RuntimeEventLog,
-  receipt: DecisionReceipt,
-): Promise<void> {
-  const validated = decisionReceiptSchema.parse(wellFormed(receipt));
-  await log.append(
-    runtimeEvent(DECISION_RECEIPT_EVENT, toRuntimeJsonRecord(validated)),
-  );
-}
-
 /** Records a decision receipt once per `receiptId` so retries never duplicate it. */
 export async function recordDecisionReceiptOnce(
   log: RuntimeEventLog,
