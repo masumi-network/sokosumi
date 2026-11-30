@@ -20,7 +20,7 @@ const CORE = (() => {
     return { url: "", skip: (error as Error).message };
   }
 })();
-if (CORE.skip) console.info(CORE.skip);
+if (CORE.skip) process.stderr.write(`${CORE.skip}\n`);
 const RESULTS_DIR = new URL("./results/", import.meta.url).pathname;
 // Words in the result only: the brief and the name Sokosumi gives never say them.
 const NEEDLE = "annual discount";

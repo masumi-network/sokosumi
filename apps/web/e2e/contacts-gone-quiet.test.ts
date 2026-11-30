@@ -22,7 +22,7 @@ const CORE = (() => {
     return { url: "", skip: (error as Error).message };
   }
 })();
-if (CORE.skip) console.info(CORE.skip);
+if (CORE.skip) process.stderr.write(`${CORE.skip}\n`);
 const RESULTS_DIR = new URL("./results/", import.meta.url).pathname;
 const QUIET = "Mira Quietperson";
 const RECENT = "Lena Recentperson";

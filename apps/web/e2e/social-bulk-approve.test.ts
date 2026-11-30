@@ -26,7 +26,7 @@ const SKIP =
   STORAGE_STATE && PROJECT
     ? false
     : "needs E2E_SOCIAL_APPROVAL_STORAGE_STATE and E2E_SOCIAL_APPROVAL_PROJECT";
-if (SKIP) console.info(SKIP);
+if (SKIP) process.stderr.write(`${SKIP}\n`);
 const RESULTS_DIR = new URL("./results/", import.meta.url).pathname;
 
 const PROJECTS = [
