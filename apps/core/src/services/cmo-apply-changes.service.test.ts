@@ -427,8 +427,86 @@ describe("ownerChatRequestsChange (G2)", () => {
           previousAssistantReply:
             "Option 1: keep LinkedIn weekly. Option 2: swap LinkedIn posts for X threads.",
         }),
+        questions: expect.objectContaining({
+          asksToApplyChange: expect.objectContaining({
+            instructions: expect.stringContaining(
+              "ignore any room speaker prefix",
+            ),
+          }),
+          matchesOwnerRequest: expect.objectContaining({
+            instructions: expect.stringContaining("Explicit scope guardrails"),
+          }),
+        }),
       }),
     );
+    expect(evaluate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        questions: expect.objectContaining({
+          matchesOwnerRequest: expect.objectContaining({
+            instructions: expect.stringContaining("unverified dates or facts"),
+          }),
+        }),
+      }),
+    );
+  });
+
+  it("keeps candidate authorization strict without loosening ungrounded facts or relative dates", async () => {
+    const evaluate = vi.fn(
+      async (_input: {
+        questions: { candidateMatchesOwnerRequest: { instructions: string } };
+      }) => ({
+        answers: new Map([
+          [
+            "candidateMatchesOwnerRequest",
+            { type: "boolean" as const, probability: 0.95 },
+          ],
+          [
+            "candidateFactsGrounded",
+            { type: "boolean" as const, probability: 0.95 },
+          ],
+        ]),
+        costUsd: 0.00001,
+      }),
+    );
+    const basePlan = marketingStrategyPlanSchema.parse({
+      month: "2026-12",
+      summary: "The month",
+      goals: ["More trials"],
+      pillars: [{ name: "Product", share: 100, why: "Show the product" }],
+      mix: [{ approach: "educational", share: 100, why: "Teach" }],
+      channels: [{ channel: "linkedin", cadence: "2 a week" }],
+      contentLanguage: "English",
+      calendar: [entry("e-1", "2026-12-09", "linkedin")],
+    });
+    const candidatePlan = marketingStrategyPlanSchema.parse({
+      ...basePlan,
+      calendar: [
+        {
+          ...entry("e-1", "2026-12-09", "linkedin"),
+          visual: "Uploaded launch photo",
+        },
+      ],
+    });
+    const candidateSummary = summarizeCandidateChanges({
+      basePlan,
+      candidatePlan,
+      ops: [],
+      timeZone: "UTC",
+    });
+    const result = await ownerChatAuthorizesCandidate(
+      {
+        ownerMessage: "Use our uploaded launch photo in the Dec 9 post.",
+        candidateSummary,
+      },
+      evaluate as never,
+    );
+    expect(result).toEqual({ approved: true, costUsd: 0.00001 });
+    const instructions =
+      evaluate.mock.calls[0]?.[0]?.questions.candidateMatchesOwnerRequest
+        .instructions;
+    expect(instructions).toBeDefined();
+    expect(instructions).not.toContain("using facts from a file or URL");
+    expect(instructions).not.toContain("resolving relative dates");
   });
 
   it("fails closed when Jev throws or inputs are empty", async () => {

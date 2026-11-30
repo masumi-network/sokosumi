@@ -2,6 +2,7 @@ import type { Prisma } from "@sokosumi/database";
 import { PrismaRaw } from "@sokosumi/database/client";
 import {
   ACTION_LABELS,
+  cmoSelfContainedChatReply,
   getSokoBotVersion,
   isSokoBotSilentAnswer,
 } from "@sokosumi/soko-bot";
@@ -468,6 +469,108 @@ async function cmoSavedRecord(
   return saves > 0;
 }
 
+const DIRECT_UPCOMING_SOCIAL_POST_CHANGE_CAPABILITIES = new Set([
+  "create_social_post",
+  "update_social_post",
+  "update_social_posts",
+  "schedule_social_post",
+  "cancel_social_post",
+]);
+
+async function cmoWriteStrategyReceiptLines(
+  tx: Prisma.TransactionClient,
+  turnId: string,
+  hasDirectSocialPostChanges: boolean,
+): Promise<string[]> {
+  const calls = await tx.sokoBotToolCall.findMany({
+    where: {
+      turnId,
+      capability: "write_strategy",
+      status: "COMPLETED",
+    },
+    orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+    select: { result: true },
+  });
+  const written = calls.filter(
+    (call) => isPlainObject(call.result) && call.result.written === true,
+  );
+  if (written.length === 0) return [];
+  const hasTruncated = written.some((call) => {
+    const record = call.result as Record<string, unknown>;
+    return (
+      record.truncated === true ||
+      (typeof record.postsChangedMore === "number" &&
+        record.postsChangedMore > 0)
+    );
+  });
+  const recoveredByVersion = new Map<string, string[]>();
+  if (hasTruncated && typeof tx.sokoBotRuntimeEvent?.findMany === "function") {
+    const events = await tx.sokoBotRuntimeEvent.findMany({
+      where: { turnId, type: "cmo.strategy_step.ended" },
+      orderBy: { startIndex: "desc" },
+      select: { data: true },
+    });
+    for (const event of events) {
+      const data = event.data as {
+        state?: unknown;
+        versionId?: unknown;
+        apply?: { applied?: unknown; receipts?: unknown };
+      } | null;
+      if (
+        data?.state === "saved" &&
+        typeof data.versionId === "string" &&
+        !recoveredByVersion.has(data.versionId) &&
+        data.apply?.applied === true &&
+        Array.isArray(data.apply.receipts)
+      ) {
+        recoveredByVersion.set(
+          data.versionId,
+          data.apply.receipts.filter(
+            (line): line is string =>
+              typeof line === "string" && line.trim().length > 0,
+          ),
+        );
+      }
+    }
+  }
+  const resolved = written.map((call) => {
+    const record = call.result as Record<string, unknown>;
+    const versionId =
+      typeof record.versionId === "string" ? record.versionId : null;
+    const rawChanged = Array.isArray(record.postsChanged)
+      ? record.postsChanged.filter(
+          (line): line is string =>
+            typeof line === "string" && line.trim().length > 0,
+        )
+      : [];
+    const changed =
+      versionId && recoveredByVersion.has(versionId)
+        ? (recoveredByVersion.get(versionId) ?? [])
+        : rawChanged;
+    return { record, changed };
+  });
+  const hasUpcomingPostChanges =
+    hasDirectSocialPostChanges ||
+    resolved.some(({ changed }) => changed.length > 0);
+  const lines: string[] = [];
+  for (const { record, changed } of resolved) {
+    if (changed.length > 0) {
+      lines.push(...changed);
+    } else if (record.approved === true) {
+      lines.push("Updated marketing strategy.");
+    } else if (typeof record.upcomingPosts === "string") {
+      lines.push(
+        hasUpcomingPostChanges
+          ? "Saved a new strategy version waiting for your approval."
+          : "Saved a new strategy version waiting for your approval; no upcoming post changed.",
+      );
+    } else {
+      lines.push("Saved marketing strategy.");
+    }
+  }
+  return [...new Set(lines)];
+}
+
 function isPlainObject(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
@@ -646,8 +749,8 @@ export async function buildActionResponse(
     });
     return turnRow;
   };
-  const cmo =
-    getSokoBotVersion((await turnInfo())?.versionId).profile === "cmo";
+  const version = getSokoBotVersion((await turnInfo())?.versionId);
+  const cmo = version.profile === "cmo";
   const webOrigin = cmo ? getWebAppBaseUrl() : null;
   // One line per kind of effect: a hire recorded twice, or one Task reached
   // two ways, is still one thing done, and thirteen archives are one line.
@@ -680,7 +783,31 @@ export async function buildActionResponse(
   // turn, the receipts repeat the card; only refusals and unknowns, which the
   // card does not carry, still follow as lines.
   const reportedByCard = await cmoReportedByCard(tx, turnId, cmo);
-  const actionText: string[] = reportedByCard ? [] : receiptLines;
+  // A refused attempt matters to an owner who asked for it. On a turn the bot
+  // started itself nobody did, and "Not confirmed: …" read as a failure notice
+  // at the top of a morning update. An unknown outcome is always said.
+  let ownerStarted: boolean | undefined;
+  const isOwnerStarted = async () => {
+    ownerStarted ??= await turnInfo().then(
+      (row) => !row?.source || OWNER_STARTED_SOURCES.has(row.source),
+    );
+    return ownerStarted;
+  };
+  // Opted-in CMO chat paths give a self-contained chat reply instead of
+  // hiding behind the report card: keep both write_strategy plan receipts and
+  // direct action receipts (e.g., standalone post edits) even after
+  // report_update so empty or cut replies still render every confirmed change.
+  const selfContainedCmo =
+    cmoSelfContainedChatReply(version) && (await isOwnerStarted());
+  const hasDirectSocialPostChanges = unique.some((call) =>
+    DIRECT_UPCOMING_SOCIAL_POST_CHANGE_CAPABILITIES.has(call.capability),
+  );
+  const strategyReceiptLines = selfContainedCmo
+    ? await cmoWriteStrategyReceiptLines(tx, turnId, hasDirectSocialPostChanges)
+    : [];
+  const confirmedReceiptLines = [...strategyReceiptLines, ...receiptLines];
+  const actionText: string[] =
+    reportedByCard && !selfContainedCmo ? [] : [...confirmedReceiptLines];
   // A file link on its own line renders as the file's card in chat.
   const attachments = [
     ...new Set(
@@ -696,16 +823,6 @@ export async function buildActionResponse(
       }),
     ),
   ];
-  // A refused attempt matters to an owner who asked for it. On a turn the bot
-  // started itself nobody did, and "Not confirmed: …" read as a failure notice
-  // at the top of a morning update. An unknown outcome is always said.
-  let ownerStarted: boolean | undefined;
-  const isOwnerStarted = async () => {
-    ownerStarted ??= await turnInfo().then(
-      (row) => !row?.source || OWNER_STARTED_SOURCES.has(row.source),
-    );
-    return ownerStarted;
-  };
   const ownerAsked = unfulfilledActions.some(
     (action) => action.reason !== "UNKNOWN",
   )
@@ -841,6 +958,7 @@ export async function buildActionResponse(
     !(await isOwnerStarted());
   const silent =
     (!calls.length &&
+      !strategyReceiptLines.length &&
       (narrative?.kind === "SILENT" ||
         isSokoBotSilentAnswer(answerText) ||
         (actionRequested && nothingToSay && !(await isOwnerStarted())))) ||
@@ -863,12 +981,12 @@ export async function buildActionResponse(
   // When Core cut his words, the receipts are what says what he did.
   const receiptsShown =
     message && !narrative?.replyCheck && cmo
-      ? actionText.filter((line) => !receiptLines.includes(line))
+      ? actionText.filter((line) => !confirmedReceiptLines.includes(line))
       : actionText;
   const text =
     silent || cardSaysIt
       ? "Nothing to add."
-      : calls.length || narrativeText.length
+      : calls.length || receiptsShown.length || narrativeText.length
         ? [
             receiptsShown.join("\n"),
             reportedByCard ? "" : attachments.join("\n"),

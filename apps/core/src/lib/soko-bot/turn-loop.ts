@@ -8,6 +8,7 @@ import {
   CMO_SHORT_FORM_TOOLS,
   type CmoShortFormTool,
   cmoHighlightsTools,
+  cmoSelfContainedChatReply,
   cmoShortFormAnswer,
   deferredToolsPromptSection,
   FIND_TOOL_NAME,
@@ -445,6 +446,18 @@ export function webTaintGuidance(
 const ACTION_PROOF_INSTRUCTION =
   'Final response MUST be one JSON object: {"kind":"REPORT"|"CLARIFY"|"SILENT","message":string|null,"question":"TARGET"|"SCOPE"|"TIME"|"APPROVAL"|"DETAILS"|null,"observationToolCallIds":[]}. "message" is what you say to the owner in your own words: what you found, a draft, what happens next, or the one question you need answered. Never state in "message" that you created, assigned, sent, scheduled, hired, posted or changed anything, or name ids: Core lists every verified action from its receipts above your message, and a claim it cannot verify misleads the owner. To explain task/job status or project social accounts/posts, copy the evidenceToolCallId from successful get_task_status, get_job_status, list_project_social_accounts, list_social_posts, or get_social_post read results into observationToolCallIds. Use CLARIFY when required information is missing and ask in "message". Use SILENT when there is nothing new worth flagging.';
 
+const CMO_SELF_CONTAINED_ACTION_PROOF_INSTRUCTION =
+  'Final response MUST be one JSON object: {"kind":"REPORT"|"CLARIFY"|"SILENT","message":string|null,"question":"TARGET"|"SCOPE"|"TIME"|"APPROVAL"|"DETAILS"|null,"observationToolCallIds":[]}. "message" is your self-contained reply to the owner in plain words: state concisely only the changes confirmed by completed tool results in this turn (write_strategy postsChanged and direct social post or schedule tools), what changed versus stayed untouched, and what still needs the owner\'s action or approval. Never claim a change that is not confirmed by a completed tool result in this turn, and never expose raw internal ids. To explain project social accounts or posts, copy the evidenceToolCallId from successful list_project_social_accounts, list_social_posts, or get_social_post read results into observationToolCallIds. Use CLARIFY when required information is missing and ask in "message". Use SILENT when there is nothing new worth flagging.';
+
+/** Action-proof wrapper for a version; legacy versions keep ACTION_PROOF_INSTRUCTION byte-for-byte. */
+export function actionProofInstruction(
+  version: Pick<SokoBotVersion, "profile" | "cmoChatGuidance" | "skills">,
+): string {
+  return cmoSelfContainedChatReply(version)
+    ? CMO_SELF_CONTAINED_ACTION_PROOF_INSTRUCTION
+    : ACTION_PROOF_INSTRUCTION;
+}
+
 export interface PreparedTurn {
   scope: NetworkScope;
   turnId: string;
@@ -810,7 +823,7 @@ export async function prepareTurn(
       : []),
     ...(!stable && ownerScheduleTaintNote ? ["", ownerScheduleTaintNote] : []),
     ...(stable ? [] : mcpServers),
-    ...(requiresActionProof ? [ACTION_PROOF_INSTRUCTION] : []),
+    ...(requiresActionProof ? [actionProofInstruction(version)] : []),
   ];
   const partSystem = [...systemHead, ...contextParts.fixed].join("\n");
   const system = deferredSection
@@ -1264,6 +1277,9 @@ async function confirmedChanges(turnId: string): Promise<string[]> {
         if (call.capability === "create_social_post") {
           return [socialPostConfirmedLabel(call.result)];
         }
+        if (SCHEDULE_CAPABILITIES.has(call.capability)) {
+          return [scheduleConfirmedLabel(call.capability, call.result)];
+        }
         return [ACTION_LABELS[call.capability] ?? call.capability];
       }),
     ),
@@ -1344,6 +1360,151 @@ function socialPostConfirmedLabel(result: unknown): string {
       : `${base} (draft awaiting approval; not scheduled)`;
   }
   return base;
+}
+
+const SCHEDULE_CAPABILITIES = new Set([
+  "create_schedule",
+  "update_schedule",
+  "delete_schedule",
+  "save_task_schedule",
+  "delete_task_schedule",
+]);
+
+const CRON_WEEKDAYS = [
+  "Sundays",
+  "Mondays",
+  "Tuesdays",
+  "Wednesdays",
+  "Thursdays",
+  "Fridays",
+  "Saturdays",
+] as const;
+
+const MAX_CONFIRMED_SCHEDULE_PROMPT_CHARS = 600;
+
+const timestampFieldSchema = z
+  .union([z.string(), z.date()])
+  .nullable()
+  .optional();
+
+const scheduleReceiptFieldsSchema = z.object({
+  name: z.string().optional(),
+  cronExpression: z.string().nullable().optional(),
+  cron: z.string().nullable().optional(),
+  runOnce: z.boolean().optional(),
+  runAt: timestampFieldSchema,
+  nextRunAt: timestampFieldSchema,
+  timezone: z.string().nullable().optional(),
+  enabled: z.boolean().optional(),
+  state: z.string().optional(),
+  prompt: z.string().optional(),
+  taskSchedule: z
+    .object({
+      name: z.string().optional(),
+      cron: z.string().nullable().optional(),
+      nextRunAt: timestampFieldSchema,
+      timezone: z.string().nullable().optional(),
+      state: z.string().optional(),
+    })
+    .optional(),
+});
+
+function formatScheduleTimestamp(
+  value: string | Date | null | undefined,
+): string | null {
+  if (value instanceof Date) {
+    return Number.isNaN(value.getTime()) ? null : value.toISOString();
+  }
+  return value?.trim() || null;
+}
+
+function describeSimpleCron(expr: string): string | null {
+  const parts = expr.trim().split(/\s+/);
+  if (parts.length !== 5) return null;
+  const [minuteRaw, hourRaw, dayOfMonth, month, dayOfWeek] = parts;
+  if (!/^\d{1,2}$/.test(minuteRaw) || !/^\d{1,2}$/.test(hourRaw)) return null;
+  const minute = Number(minuteRaw);
+  const hour = Number(hourRaw);
+  if (minute < 0 || minute > 59 || hour < 0 || hour > 23) return null;
+  const time = `${String(hour).padStart(2, "0")}:${String(minute).padStart(2, "0")}`;
+  if (dayOfMonth !== "*" || month !== "*") return `at ${time}`;
+  if (dayOfWeek === "*") return `daily at ${time}`;
+  if (dayOfWeek === "1-5") return `weekdays at ${time}`;
+  if (/^[0-7](,[0-7])*$/.test(dayOfWeek)) {
+    const dayNumbers = [
+      ...new Set(dayOfWeek.split(",").map((d) => Number(d) % 7)),
+    ];
+    if (
+      dayNumbers.length === 2 &&
+      dayNumbers.includes(0) &&
+      dayNumbers.includes(6)
+    ) {
+      return `weekends at ${time}`;
+    }
+    const days = dayNumbers.map((d) => CRON_WEEKDAYS[d]);
+    return `${days.join(", ")} at ${time}`;
+  }
+  return `at ${time}`;
+}
+
+/**
+ * Enriches schedule receipts with the committed schedule's name, timing,
+ * timezone, status, and prompt so the claim check can verify details the bot
+ * reports about the schedule it just created, updated, or deleted.
+ */
+export function scheduleConfirmedLabel(
+  capability: string,
+  result: unknown,
+): string {
+  const base = ACTION_LABELS[capability] ?? capability;
+  const parsed = scheduleReceiptFieldsSchema.safeParse(result);
+  if (!parsed.success) return base;
+  const data = parsed.data;
+  const taskSchedule = data.taskSchedule;
+  const name = (taskSchedule?.name ?? data.name)?.trim() || null;
+  const cron =
+    (taskSchedule?.cron ?? data.cronExpression ?? data.cron)?.trim() || null;
+  const runOnce = data.runOnce === true;
+  const runAt = formatScheduleTimestamp(data.runAt);
+  const nextRunAt = formatScheduleTimestamp(
+    taskSchedule?.nextRunAt ?? data.nextRunAt,
+  );
+  const timezone = (taskSchedule?.timezone ?? data.timezone)?.trim() || null;
+  const state = (taskSchedule?.state ?? data.state)?.trim() || null;
+  const status =
+    typeof data.enabled === "boolean"
+      ? data.enabled
+        ? "enabled"
+        : "paused"
+      : state
+        ? `state: ${state}`
+        : null;
+  const rawPrompt = data.prompt?.replace(/\s+/g, " ").trim() || null;
+  const prompt =
+    rawPrompt && rawPrompt.length > MAX_CONFIRMED_SCHEDULE_PROMPT_CHARS
+      ? `${rawPrompt.slice(0, MAX_CONFIRMED_SCHEDULE_PROMPT_CHARS - 3)}...`
+      : rawPrompt;
+
+  const details: string[] = [];
+  if (runOnce) {
+    details.push("one-time");
+    const scheduledAt = runAt ?? nextRunAt;
+    if (scheduledAt) details.push(`runAt: ${scheduledAt}`);
+  } else {
+    if (cron) {
+      const human = describeSimpleCron(cron);
+      details.push(human ? `cron: ${cron} (${human})` : `cron: ${cron}`);
+    }
+    if (runAt) details.push(`runAt: ${runAt}`);
+    if (nextRunAt && nextRunAt !== runAt)
+      details.push(`nextRunAt: ${nextRunAt}`);
+  }
+  if (timezone) details.push(`timezone: ${timezone}`);
+  if (status) details.push(status);
+  if (prompt) details.push(`prompt: ${prompt}`);
+
+  const head = name ? `${base} "${name}"` : base;
+  return details.length > 0 ? `${head} (${details.join("; ")})` : head;
 }
 
 /**

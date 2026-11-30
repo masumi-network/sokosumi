@@ -589,6 +589,8 @@ export function cmoPlanProblemsSince(
   options: PlanReviewOptions & {
     /** A new month, not a change: the last month's low volume excuses nothing. */
     fresh?: boolean;
+    /** The owner explicitly asked to skip/pause a week or period. */
+    ownerRequestedSkip?: boolean;
   } = {},
 ): string[] {
   if (!before || before.calendar.length === 0) {
@@ -604,6 +606,8 @@ export function cmoPlanProblemsSince(
   // count: adding one piece must not demand the other twelve. The same holds
   // for pre-existing week-count, pace, cadence, picture-share, and example
   // coverage shortfalls on a mid-month patch.
+  const isWeekCoverageLoss = (problem: string) =>
+    /^calendar covers \d+ of four weeks;/.test(problem);
   const rule = (problem: string) => {
     if (
       /^calendar (has \d+ pieces; plan at least|uses \d+ formats;) /.test(
@@ -613,8 +617,7 @@ export function cmoPlanProblemsSince(
       return problem.replace(/\d+/g, "#");
     }
     if (
-      /^calendar covers \d+ of four weeks;/.test(problem) ||
-      /^calendar has about \d+ pieces a week;/.test(problem) ||
+      isWeekCoverageLoss(problem) ||
       /^(?:x|linkedin|facebook|instagram) has \d+ of \d+ posts (?:with a picture|without a picture or video);/.test(
         problem,
       ) ||
@@ -623,6 +626,12 @@ export function cmoPlanProblemsSince(
       /^the examples go out on \d+ networks?;/.test(problem)
     ) {
       return problem.replace(/\d+/g, "#");
+    }
+    if (/^calendar has about \d+ pieces a week;/.test(problem)) {
+      return problem.replace(
+        /^calendar has about \d+ pieces a week;/,
+        "calendar has about # pieces a week;",
+      );
     }
     if (
       /^[a-z0-9_-]+ has \d+ calendar pieces, but its cadence "/i.test(problem)
@@ -638,6 +647,8 @@ export function cmoPlanProblemsSince(
   // The pieces a change skips ask nothing of the pieces left: a problem only
   // the skips brought (a format gone with them, a week now thinner) is the
   // owner's choice, not one to clear by rewriting pieces nobody named.
+  // Skipping the last active entries of a week on an otherwise full four-week
+  // calendar still reports coverage loss unless the owner asked to skip a week.
   const withoutSkips = new Set(
     cmoPlanProblemsInternal(
       withSkipsUndone(strategy, before),
@@ -647,12 +658,14 @@ export function cmoPlanProblemsSince(
   );
   // A fresh month (or finish turn) asks for missing weeks via `fresh`; a
   // mid-month patch inherits its existing span and only fails on newly
-  // introduced regressions.
+  // introduced regressions (or unrequested week coverage loss on a full calendar).
   return problems.filter(
     (problem) =>
       fresh.has(problem) ||
       (options.fresh === true && problem.startsWith("calendar covers ")) ||
-      (!had.has(rule(problem)) && withoutSkips.has(counted(problem))),
+      (!had.has(rule(problem)) &&
+        (withoutSkips.has(counted(problem)) ||
+          (isWeekCoverageLoss(problem) && !options.ownerRequestedSkip))),
   );
 }
 
@@ -1921,9 +1934,23 @@ export async function cmoCalendarLanguage(
   earlier: MarketingStrategyPlan | null,
 ): Promise<{ problems: string[]; costUsd: number }> {
   const language = strategy.contentLanguage?.trim();
-  const known = new Set(earlier?.calendar.map((entry) => entry.id));
+  const earlierLanguage = earlier?.contentLanguage?.trim();
+  const languageChanged = Boolean(
+    language &&
+      earlierLanguage &&
+      earlierLanguage.toLowerCase() !== language.toLowerCase(),
+  );
+  const earlierTitles = new Map(
+    (earlier?.calendar ?? [])
+      .filter((entry) => entry.status !== "skipped")
+      .map((entry) => [entry.id, entry.title.trim()]),
+  );
   const titles = strategy.calendar
-    .filter((entry) => entry.status !== "skipped" && !known.has(entry.id))
+    .filter(
+      (entry) =>
+        entry.status !== "skipped" &&
+        (languageChanged || earlierTitles.get(entry.id) !== entry.title.trim()),
+    )
     .slice(0, LANGUAGE_TITLES_READ)
     .map((entry) => entry.title);
   if (!language || titles.length === 0) return { problems: [], costUsd: 0 };
@@ -2827,6 +2854,132 @@ const rejectedByTurn = new Map<
 >();
 const MAX_REMEMBERED_TURNS = 200;
 
+const REBALANCE_STOP_WORDS = new Set([
+  "the",
+  "and",
+  "for",
+  "with",
+  "into",
+  "from",
+  "that",
+  "this",
+  "these",
+  "those",
+  "our",
+  "your",
+  "their",
+  "more",
+  "less",
+  "fewer",
+  "much",
+  "many",
+  "some",
+  "most",
+  "only",
+  "now",
+  "here",
+  "there",
+  "than",
+  "over",
+  "instead",
+  "rather",
+  "about",
+  "post",
+  "posts",
+  "posting",
+  "update",
+  "updates",
+  "content",
+  "channel",
+  "channels",
+  "effort",
+  "focus",
+  "budget",
+  "spend",
+  "time",
+  "work",
+  "marketing",
+  "strategy",
+  "plan",
+  "month",
+  "week",
+  "weekly",
+  "daily",
+]);
+
+const REQUEST_CLAUSE_SPLIT =
+  /[.!?\n;]+|,?\s+(?=\bwithout\b)|,\s+(?=(?:just|instead|not|never|no|don't|do not|stop|drop|remove|put|shift|move|focus|lean|push|prioritiz|prioritis|favor|favour|do\s+(?:less|fewer|more)|post\s+(?:less|fewer|more)|dial|scale|cut|reduce|trim|ease|tone|pull)\b)|,?\s+\b(?:and|but)\b\s+(?=(?:from\b|no\b|not\b|never\b|don't\b|do not\b|stop\b|drop\b|remove\b|put\b|shift\b|move\b|focus\b|lean\b|push\b|prioritiz|prioritis|favor|favour|do\s+(?:less|fewer|more)\b|post\s+(?:less|fewer|more)\b|dial\b|scale\b|cut\b|reduce\b|trim\b|ease\b|tone\b|pull\b|we\b|our\b|please\b|also\b))/i;
+
+const EXPLICIT_REJECTION_CUE =
+  /\b(?:don't|do not|doesn't|does not|didn't|did not|never|no longer|anymore|not true|false|wrong|incorrect|stop(?:ped|ping)?|drop(?:ped|ping)?|remove(?:d|ing)?|eliminat\w+|ban(?:ned|ning)?|quit|closed?|shut down|discontinu\w+|aren't|are not|isn't|is not|won't|will not|not a|not an|not for|not targeting|not selling|without|zero)\b|(?:^|,\s*)\b(?:no|not(?!\s+only\b))\s+/i;
+
+const REBALANCE_TARGET_PATTERNS = [
+  /\b(?:more|heavier|extra|bigger|higher|greater|prioritiz\w*|prioritis\w*|favor\w*|favour\w*)\b[^.!?;]{0,80}\b(?:instead of|rather than|over|than)\s+([^,.!?;]+)/gi,
+  /\b(?:put|shift|move|lean|focus|invest|push|spend|allocate|weight)\b[^.!?;]{0,60}\b(?:instead of|rather than|over)\s+([^,.!?;]+)/gi,
+  /\b(?:shift|move|rebalance|redirect|reallocate|rotate|tilt)\b[^.!?;]{0,40}\bfrom\s+([^,.!?;]{1,60}?)\s+(?:to|into|toward|towards)\b/gi,
+  /\b(?:less|fewer|lighter|reduce|dial back|scale back|cut back|pull back|ease off|tone down|trim|deprioritiz\w*|deprioritis\w*)\b(?:\s+(?:on|of|in|into|for|about|effort on|focus on|time on|posting on|posts on|content on|budget on|spend on))?\s+([^,.!?;]+?)(?=\s+\b(?:and|but|while)\s+(?:more|heavier|extra|focus|put|shift|move|push|lean|do more|post more)\b|[,.!?;]|$)/gi,
+];
+
+function rejectionSubjectTokens(text: string): string[] {
+  return [...text.toLowerCase().matchAll(/[\p{L}\p{N}]+/gu)]
+    .map((match) => match[0])
+    .filter((token) => token.length >= 3 && !REBALANCE_STOP_WORDS.has(token))
+    .flatMap((token) => {
+      const singular =
+        token.length > 4 && token.endsWith("es")
+          ? token.slice(0, -2)
+          : token.length > 3 && token.endsWith("s")
+            ? token.slice(0, -1)
+            : token;
+      return singular !== token ? [token, singular] : [token];
+    });
+}
+
+/**
+ * Drops extracted terms that only appeared on the deprioritized side of
+ * relative rebalancing/shift phrasing ("put more into A instead of B",
+ * "shift effort from B to A", "do less on B") unless another clause in the
+ * request explicitly rejects or falsifies that subject.
+ */
+export function filterRebalancedRejectedTerms(
+  request: string,
+  terms: readonly string[],
+): string[] {
+  if (terms.length === 0) return [];
+  const normalized = request.replace(/[\u2018\u2019\u02BC]/g, "'");
+  const clauses = normalized
+    .split(REQUEST_CLAUSE_SPLIT)
+    .map((clause) => clause.trim())
+    .filter(Boolean);
+  const rebalanced = new Set<string>();
+  const explicitlyRejected = new Set<string>();
+  for (const clause of clauses) {
+    if (EXPLICIT_REJECTION_CUE.test(clause)) {
+      for (const token of rejectionSubjectTokens(clause)) {
+        explicitlyRejected.add(token);
+      }
+      continue;
+    }
+    for (const pattern of REBALANCE_TARGET_PATTERNS) {
+      pattern.lastIndex = 0;
+      for (const match of clause.matchAll(pattern)) {
+        const target = match[1];
+        if (!target) continue;
+        for (const token of rejectionSubjectTokens(target)) {
+          rebalanced.add(token);
+        }
+      }
+    }
+  }
+  if (rebalanced.size === 0) return [...terms];
+  return terms.filter((term) => {
+    const tokens = rejectionSubjectTokens(term);
+    if (tokens.length === 0) return true;
+    if (tokens.some((token) => explicitlyRejected.has(token))) return true;
+    return !tokens.some((token) => rebalanced.has(token));
+  });
+}
+
 /**
  * The words naming what the owner's correction in a turn's request rejects
  * ("ballcaps" in "No, we don't sell ballcaps anymore, push the jackets"),
@@ -2847,7 +3000,7 @@ export function cmoRejectedTerms(
   const asked = ask({
     label: "cmo-rejected-terms",
     system:
-      "You read a business owner's request to their marketing lead and list what the owner says is not true or no longer wanted, as the words a marketing plan would use for it.",
+      "You read a business owner's request to their marketing lead and list only what the owner says is factually untrue, discontinued, or must be completely banned everywhere in the plan, as the words a marketing plan would use for it. Relative rebalancing or shifting weight between channels or topics is not a factual rejection.",
     prompt: [
       "Request:",
       request.slice(0, 6_000),
@@ -2855,18 +3008,21 @@ export function cmoRejectedTerms(
         ? ["", "The strategy before the request:", planWords(before)]
         : []),
       "",
-      'List the words or short phrases (one to three words each, in the language the plan is written in) that name only what the owner rejected: a product, audience, market, place or claim that must no longer appear anywhere in the marketing strategy. Give the forms a plan would use ("ballcap", "ballcaps", "baseball caps"), and every phrase the strategy above uses for the same thing (it may say "revenue teams" where the owner said "revenue operations leaders"). Never a word the corrected truth also uses, never the business\'s own name, never a common word ("team", "teams", "price", "customers"). An empty list when the owner rejects nothing (a change of pace, a new idea, a budget, a request to add something).',
+      'List the words or short phrases (one to three words each, in the language the plan is written in) that name only what the owner factually negated or completely banned: a product, audience, market, place or claim that is untrue or discontinued and must no longer appear anywhere in the marketing strategy. Give the forms a plan would use ("ballcap", "ballcaps", "baseball caps"), and every phrase the strategy above uses for the same thing (it may say "revenue teams" where the owner said "revenue operations leaders"). Never include channels, formats, or topics that the owner is only rebalancing, deprioritizing, or shifting weight away from ("put more into channel A instead of channel B", "focus more on A than B", "do less B and more A", "shift effort from B to A"). Never a word the corrected truth also uses, never the business\'s own name, never a common word ("team", "teams", "price", "customers"). An empty list when the owner rejects nothing (rebalancing channels or focus, day-of-week scheduling rules, a change of pace, a new idea, a budget, a request to add something).',
     ].join("\n"),
     schema: rejectedSchema,
   })
     .then(({ output, costUsd }) => ({
-      terms: [
-        ...new Set(
-          output.rejected
-            .map((term) => term.trim().toLowerCase())
-            .filter((term) => term.length >= 3),
-        ),
-      ].slice(0, 8),
+      terms: filterRebalancedRejectedTerms(
+        request,
+        [
+          ...new Set(
+            output.rejected
+              .map((term) => term.trim().toLowerCase())
+              .filter((term) => term.length >= 3),
+          ),
+        ].slice(0, 8),
+      ),
       costUsd,
     }))
     .catch(() => {

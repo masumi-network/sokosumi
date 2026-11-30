@@ -1351,7 +1351,9 @@ describe("authoritative action responses", () => {
       versionId: "cmo-v28-apply",
     });
     db.sokoBotToolCall.count.mockResolvedValue(0);
-    db.sokoBotToolCall.findMany.mockResolvedValueOnce(updates);
+    db.sokoBotToolCall.findMany
+      .mockResolvedValueOnce(updates)
+      .mockResolvedValueOnce([]);
 
     const cuso = await buildActionResponse(prisma, "turn-current", "", true, {
       kind: "REPORT",
@@ -2410,5 +2412,196 @@ describe("authoritative action responses", () => {
       },
     );
     expect(result.answerText).toBe("Nothing to add.");
+  });
+
+  it("renders confirmed plan and standalone post receipts after report_update on self-contained CMO chat turns when message is empty or cut", async () => {
+    const planEdit = {
+      id: "call-strategy",
+      turnId: "turn-current",
+      capability: "write_strategy",
+      status: "COMPLETED",
+      disposition: null,
+      verification: "NONE",
+      committedAt: null,
+      targetId: null,
+      replayedReceiptId: null,
+      inputHash: "h-strat",
+      input: { change: "Move LinkedIn post to Dec 10" },
+      result: {
+        written: true,
+        versionId: "ver-2",
+        approved: true,
+        postsChanged: ["Moved the LinkedIn post to 2026-12-10."],
+      },
+      createdAt: new Date("2026-12-01T10:00:00Z"),
+    };
+    const standaloneEdit = receipt({
+      id: "call-standalone",
+      capability: "update_social_post",
+      targetId: "post-standalone-1",
+    });
+
+    // Empty message after plan edit + standalone edit + report_update renders both receipts.
+    db.sokoBotTurn.findUnique.mockResolvedValue({
+      source: "CHAT",
+      versionId: "cmo-v28-apply",
+      parentTurnId: null,
+    });
+    db.sokoBotToolCall.count.mockResolvedValue(1);
+    db.sokoBotToolCall.findMany
+      .mockResolvedValueOnce([standaloneEdit])
+      .mockResolvedValueOnce([planEdit]);
+    const emptyReply = await buildActionResponse(
+      prisma,
+      "turn-current",
+      "",
+      true,
+      {
+        kind: "REPORT",
+        message: null,
+        question: null,
+        observationToolCallIds: [],
+      },
+    );
+    expect(emptyReply.answerText).toContain(
+      "Moved the LinkedIn post to 2026-12-10.",
+    );
+    expect(emptyReply.answerText).toContain("Updated social post");
+
+    // Cut message after plan edit + standalone edit + report_update renders both receipts and cut note.
+    db.sokoBotToolCall.findMany
+      .mockResolvedValueOnce([standaloneEdit])
+      .mockResolvedValueOnce([planEdit]);
+    const cutReply = await buildActionResponse(
+      prisma,
+      "turn-current",
+      "I also emailed everyone.",
+      true,
+      {
+        kind: "REPORT",
+        message: null,
+        question: null,
+        observationToolCallIds: [],
+        replyCheck: "cut",
+      },
+    );
+    expect(cutReply.answerText).toContain(
+      "Moved the LinkedIn post to 2026-12-10.",
+    );
+    expect(cutReply.answerText).toContain("Updated social post");
+    expect(cutReply.answerText).toContain(REPLY_CHECK_NOTES.cut);
+
+    // Clean self-contained prose reply stays concise without duplicating raw receipts.
+    db.sokoBotToolCall.findMany
+      .mockResolvedValueOnce([standaloneEdit])
+      .mockResolvedValueOnce([planEdit]);
+    const proseReply = await buildActionResponse(
+      prisma,
+      "turn-current",
+      "",
+      true,
+      {
+        kind: "REPORT",
+        message:
+          "Moved your LinkedIn plan post to Dec 10 and updated your standalone X draft.",
+        question: null,
+        observationToolCallIds: [],
+      },
+    );
+    expect(proseReply.answerText).toBe(
+      "Moved your LinkedIn plan post to Dec 10 and updated your standalone X draft.",
+    );
+
+    // Legacy CMO versions still suppress receipts behind report_update.
+    db.sokoBotTurn.findUnique.mockResolvedValue({
+      source: "CHAT",
+      versionId: "cmo-v25",
+      parentTurnId: null,
+    });
+    db.sokoBotToolCall.findMany.mockResolvedValueOnce([standaloneEdit]);
+    const legacy = await buildActionResponse(prisma, "turn-current", "", true, {
+      kind: "REPORT",
+      message: null,
+      question: null,
+      observationToolCallIds: [],
+    });
+    expect(legacy.answerText).toBe("Nothing to add.");
+  });
+
+  it("omits 'no upcoming post changed' from pending write_strategy receipts when direct social post edits also ran in the same turn", async () => {
+    const pendingStrategy = {
+      id: "call-strategy-pending",
+      turnId: "turn-current",
+      capability: "write_strategy",
+      status: "COMPLETED",
+      disposition: null,
+      verification: "NONE",
+      committedAt: null,
+      targetId: null,
+      replayedReceiptId: null,
+      inputHash: "h-strat-pending",
+      input: { change: "Update pricing across plan" },
+      result: {
+        written: true,
+        versionId: "ver-pending",
+        approved: false,
+        upcomingPosts: "No planned post changed yet.",
+      },
+      createdAt: new Date("2026-12-01T10:00:00Z"),
+    };
+    const standaloneEdit = receipt({
+      id: "call-standalone-price",
+      capability: "update_social_post",
+      targetId: "post-standalone-price",
+    });
+
+    db.sokoBotTurn.findUnique.mockResolvedValue({
+      source: "CHAT",
+      versionId: "cmo-v28-apply",
+      parentTurnId: null,
+    });
+    db.sokoBotToolCall.count.mockResolvedValue(1);
+
+    // With a direct update_social_post in the same turn, omit the contradictory suffix.
+    db.sokoBotToolCall.findMany
+      .mockResolvedValueOnce([standaloneEdit])
+      .mockResolvedValueOnce([pendingStrategy]);
+    const withPostEdit = await buildActionResponse(
+      prisma,
+      "turn-current",
+      "",
+      true,
+      {
+        kind: "REPORT",
+        message: null,
+        question: null,
+        observationToolCallIds: [],
+      },
+    );
+    expect(withPostEdit.answerText).toContain(
+      "Saved a new strategy version waiting for your approval.",
+    );
+    expect(withPostEdit.answerText).not.toContain("no upcoming post changed");
+    expect(withPostEdit.answerText).toContain("Updated social post.");
+
+    // Without any upcoming post changes in the same turn, keep the suffix intact.
+    db.sokoBotToolCall.findMany
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([pendingStrategy]);
+    const pendingOnly = await buildActionResponse(
+      prisma,
+      "turn-current",
+      "",
+      true,
+      {
+        kind: "REPORT",
+        message: null,
+        question: null,
+        observationToolCallIds: [],
+      },
+    );
+    expect(pendingOnly.answerText).toBe(
+      "Saved a new strategy version waiting for your approval; no upcoming post changed.",
+    );
   });
 });
