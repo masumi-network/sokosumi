@@ -87,7 +87,7 @@ export function useFeedDone() {
 }
 
 /** The Thread a reply to this message goes in: Core files a reply to a reply under its root. */
-export function feedThreadRootId(message: ChatRoomMessage): string {
+function feedThreadRootId(message: ChatRoomMessage): string {
   return message.parentMessageId ?? message.id;
 }
 

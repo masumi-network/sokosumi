@@ -18,7 +18,7 @@ import { Button } from "@/components/ui/button";
 import { chatRoomMessageHref } from "@/lib/utils/notification-href";
 import { type ChatQueryScopeInput, chatQueryKeys } from "@/queries/chat";
 
-import { feedThreadRootId, useFeedReply } from "./use-feed-item-actions";
+import { useFeedReply } from "./use-feed-item-actions";
 
 /** A room's members change rarely; one read serves the replies of a visit. */
 const FEED_ROOM_STALE_MS = 60_000;
@@ -105,7 +105,7 @@ export function FeedReplyComposer({
   return (
     <RoomSessionComposer
       roomId={roomId}
-      draftKey={composeDraftKey.thread(roomId, feedThreadRootId(item.message))}
+      draftKey={composeDraftKey.thread(roomId, item.message.id)}
       mentions={mentionIndex.mentionRecords}
       usersById={mentionIndex.usersById}
       usersBySlug={mentionIndex.usersBySlug}
@@ -123,6 +123,7 @@ export function FeedReplyComposer({
       onSend={(request) => reply.send(request, mentionIndex)}
       currentUserId={currentUserId}
       focusOnMount={focusOnMount}
+      anchorsToasts={false}
     />
   );
 }

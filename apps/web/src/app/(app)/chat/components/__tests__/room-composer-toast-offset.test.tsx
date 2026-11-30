@@ -253,4 +253,41 @@ describe("RoomComposer --toast-bottom-offset lifecycle", () => {
       document.documentElement.style.getPropertyValue("--toast-bottom-offset"),
     ).toBe("");
   });
+
+  // A composer inside page content (a Feed row) must not move the app's
+  // toasts: hidden, its zero top would put them above the window.
+  it("leaves the offset alone for a composer that does not anchor toasts", () => {
+    // jsdom measures every element at top 0, like a hidden form.
+    vi.stubGlobal("innerHeight", 900);
+    document.documentElement.style.setProperty(
+      "--toast-bottom-offset",
+      "120px",
+    );
+
+    const { unmount } = render(
+      <RoomComposer
+        value=""
+        onValueChange={vi.fn()}
+        mentions={{}}
+        placeholder="Message"
+        attachments={[]}
+        onAttachmentsChange={vi.fn()}
+        onSubmit={vi.fn()}
+        isSending={false}
+        sendDisabled={false}
+        anchorsToasts={false}
+      />,
+    );
+    act(() => {
+      window.dispatchEvent(new Event("resize"));
+    });
+    expect(
+      document.documentElement.style.getPropertyValue("--toast-bottom-offset"),
+    ).toBe("120px");
+
+    unmount();
+    expect(
+      document.documentElement.style.getPropertyValue("--toast-bottom-offset"),
+    ).toBe("120px");
+  });
 });

@@ -131,6 +131,8 @@ interface RoomSessionComposerProps {
    * pending so Instant→shell does not open the OSK / jump selection early.
    */
   focusOnMount?: boolean;
+  /** Keeps toasts above this composer; false where it sits inside page content. */
+  anchorsToasts?: boolean;
   ref?: Ref<RoomSessionComposerHandle>;
   /** Claim in-flight lock with clientMessageId; return false to abort clear. */
   onBeforeSend?: (clientMessageId: string) => boolean;
@@ -166,6 +168,7 @@ export function RoomSessionComposer({
   allowAttachments,
   allowSkills = true,
   focusOnMount = true,
+  anchorsToasts,
   ref,
   onBeforeSend,
   onSend,
@@ -445,6 +448,7 @@ export function RoomSessionComposer({
           onClearPendingQuote ? handleClearPendingQuote : undefined
         }
         focusOnMount={focusOnMount}
+        anchorsToasts={anchorsToasts}
         currentUserId={currentUserId}
         canOpenHumanDirect={canOpenHumanDirect}
         onOpenDirectMessage={onOpenDirectMessage}
