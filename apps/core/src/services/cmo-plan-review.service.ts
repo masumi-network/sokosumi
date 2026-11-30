@@ -168,6 +168,8 @@ interface PatchBaseline {
   singleStageNetworks: ReadonlySet<string>;
   unpillaredExamplePillars: ReadonlyMap<string, string | undefined>;
   thinExampleMissingFields: ReadonlyMap<string, ReadonlySet<string>>;
+  missingNetworks: ReadonlySet<string>;
+  baseBelowTopVolume: boolean;
 }
 
 function sameJsonValue(a: unknown, b: unknown): boolean {
@@ -292,6 +294,22 @@ function buildPatchBaseline(
   const thinExampleMissingFields = new Map(
     pieces.map((entry) => [entry.id, missingExampleFields(entry, options)]),
   );
+  const beforePlanned = new Set(
+    before.channels.map((channel) => channel.channel.toLowerCase()),
+  );
+  const beforeLeftOut = new Set(
+    (before.leftOut ?? []).map((item) => item.channel.toLowerCase()),
+  );
+  const missingNetworks = new Set(
+    CMO_LIVE_NETWORKS.filter(
+      (network) => !beforePlanned.has(network) && !beforeLeftOut.has(network),
+    ),
+  );
+  const channelFit = options.channelFit === true;
+  const baseBelowTopVolume = Boolean(
+    (before.pace && before.pace.level !== "all_in") ||
+      before.channels.some((channel) => belowTopVolume(channel, channelFit)),
+  );
   return {
     touchedIds,
     missingClaimIds,
@@ -302,6 +320,8 @@ function buildPatchBaseline(
     singleStageNetworks,
     unpillaredExamplePillars,
     thinExampleMissingFields,
+    missingNetworks,
+    baseBelowTopVolume,
   };
 }
 
@@ -464,9 +484,11 @@ function cmoPlanProblemsInternal(
   problems.push(...funnelProblems(strategy.funnel, options));
   if (options.everyNetwork)
     problems.push(
-      ...networkProblems(strategy),
+      ...networkProblems(strategy, baseline),
       ...cmoLeftOutProblems(strategy, options),
-      ...cmoTopVolumeProblems(strategy, options),
+      ...(baseline?.baseBelowTopVolume
+        ? []
+        : cmoTopVolumeProblems(strategy, options)),
       ...cmoFunnelPlanProblems(strategy, options),
       ...unaskedAdProblems(strategy),
       ...askedForNothingProblems(strategy),
@@ -878,7 +900,10 @@ export function cmoNewNetworkProblems(
  * proposals: a month once held only LinkedIn, X and Google Ads, because a
  * network without an account was a proposal the owner never saw as posts.
  */
-function networkProblems(strategy: MarketingStrategyPlan): string[] {
+function networkProblems(
+  strategy: MarketingStrategyPlan,
+  baseline?: PatchBaseline,
+): string[] {
   const planned = new Set(
     strategy.channels.map((channel) => channel.channel.toLowerCase()),
   );
@@ -887,7 +912,10 @@ function networkProblems(strategy: MarketingStrategyPlan): string[] {
   );
   const problems: string[] = [];
   const missing = CMO_LIVE_NETWORKS.filter(
-    (network) => !planned.has(network) && !leftOut.has(network),
+    (network) =>
+      !planned.has(network) &&
+      !leftOut.has(network) &&
+      !baseline?.missingNetworks.has(network),
   );
   if (missing.length > 0)
     problems.push(

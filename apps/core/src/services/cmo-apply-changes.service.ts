@@ -3520,7 +3520,7 @@ const OWNER_CHANGE_QUESTIONS = {
   asksToApplyChange: {
     type: "boolean" as const,
     instructions:
-      "Read ownerMessage (ignore any room speaker prefix such as '<Name> (a member of the team) asked:') and previousAssistantReply if present. Answer yes if ownerMessage directs, asks, or confirms the assistant to apply a change now to the marketing strategy, calendar, schedule, or upcoming posts (including terse imperatives like moving a launch, shifting channels, highlighting a file/story/link, or answering a clarifying follow-up question so the assistant can proceed). Answer no if ownerMessage only asks for ideas, options, advice, feedback, a status check, a report, or a draft/proposal to review before anything changes.",
+      "Read ownerMessage (ignore any room speaker prefix such as '<Name> (a member of the team) asked:') and previousAssistantReply if present. Answer yes if ownerMessage directs, asks, or confirms the assistant to apply a change now to the marketing strategy, calendar, schedule, or upcoming posts — including terse imperatives that move a launch, shift channels, attach or link new material with a direct command (such as 'use it', 'use this', 'put this in', or 'update with this'), highlight a file/story/link, or answer a clarifying follow-up question so the assistant can proceed. Answer no if ownerMessage is exploratory or asks for discussion before acting (such as 'any ideas?', 'what do you think?', 'should we...?'), or only asks for ideas, options, advice, feedback, a status check, a report, or a draft/proposal to review before anything changes.",
   },
   matchesOwnerRequest: {
     type: "boolean" as const,

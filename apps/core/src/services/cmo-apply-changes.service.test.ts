@@ -856,6 +856,58 @@ describe("ownerChatRequestsChange (G2)", () => {
       reason: expect.stringContaining("did not ask to apply"),
     });
   });
+
+  it("clarifies imperative material-attach commands as apply asks while keeping exploratory questions rejected", async () => {
+    let asksInstructions = "";
+    const evalImperative = vi.fn<typeof evaluateWithJev>(async (input) => {
+      asksInstructions = input.questions.asksToApplyChange?.instructions ?? "";
+      return {
+        answers: new Map([
+          ["asksToApplyChange", { type: "boolean", probability: 0.88 }],
+          ["matchesOwnerRequest", { type: "boolean", probability: 0.9 }],
+        ]),
+        costUsd: 0.00001,
+      };
+    });
+
+    const imperativeResult = await ownerChatRequestsChange(
+      {
+        ownerMessage:
+          "I recorded a product walkthrough video, use it: https://example.com/walkthrough",
+        proposedChange:
+          "Attach the product walkthrough video link to this week's announcement post.",
+      },
+      evalImperative,
+    );
+    expect(imperativeResult).toEqual({ approved: true, costUsd: 0.00001 });
+    expect(asksInstructions).toContain("use it");
+    expect(asksInstructions).toContain("use this");
+    expect(asksInstructions).toContain("put this in");
+    expect(asksInstructions).toContain("update with this");
+    expect(asksInstructions).toContain("any ideas?");
+    expect(asksInstructions).toContain("what do you think?");
+    expect(asksInstructions).toContain("should we...?");
+
+    const exploratoryAttach = await ownerChatRequestsChange(
+      {
+        ownerMessage:
+          "I recorded a product walkthrough video — any ideas how we could use it?",
+        proposedChange:
+          "Attach the product walkthrough video link to this week's announcement post.",
+      },
+      vi.fn<typeof evaluateWithJev>(async () => ({
+        answers: new Map([
+          ["asksToApplyChange", { type: "boolean", probability: 0.14 }],
+          ["matchesOwnerRequest", { type: "boolean", probability: 0.85 }],
+        ]),
+        costUsd: 0.00001,
+      })),
+    );
+    expect(exploratoryAttach).toMatchObject({
+      approved: false,
+      reason: expect.stringContaining("did not ask to apply"),
+    });
+  });
 });
 
 describe("summarizeCandidateChanges & ownerChatAuthorizesCandidate (F4)", () => {

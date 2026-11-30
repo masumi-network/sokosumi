@@ -12,7 +12,12 @@ import {
   socialPostPlanningSchema,
 } from "@sokosumi/soko-bot";
 import { waitUntil } from "@vercel/functions";
-import { generateText, type ModelMessage, tool } from "ai";
+import {
+  generateText,
+  type ModelMessage,
+  ToolChoiceViolationError,
+  tool,
+} from "ai";
 import { z } from "zod";
 import { rethrowAiGatewayFailure } from "@/lib/ai-gateway-budget";
 import prisma from "@/lib/db/prisma";
@@ -339,6 +344,7 @@ export function buildCmoStrategyChangeBrief(
     `Change ${businessName}'s marketing strategy. The owner asked: ${change}`,
     "Change only the strategy fields and calendar entries this touches, and nothing else: answer with each field you change, whole, and each calendar entry you change or add under its id (status skipped drops one). Leave out every field and entry you keep; they stay exactly as they are. List each difference in changes, in plain words.",
     "When the request corrects a fact, change every field and entry that rests on it (only the strategy fields and upcoming entries whose content actually states or relies on that outdated fact; leave unrelated briefs and entries untouched), and never name what it corrected.",
+    "When updating pricing or offer facts on an existing strategy, audit offer.what, offer.action, and every item in offer.proof and remove or update any stale sibling claims (such as unconfirmed trial terms or legacy discounts) that the new source does not confirm.",
     "Only when the owner asks to plan or build a launch or campaign around a milestone date (for example, 'plan a December 15 launch'), treat that date as the campaign milestone—not a restriction limiting publication to that single day—and plan a full arc (a teaser before the milestone, a launch-day announcement on it, and a follow-up after it) across the active connected social channels (still respecting any explicit channel or date boundaries the owner sets). Otherwise, when the owner asks to edit, move, or add specific posts, channels, or publication dates (not a campaign arc), keep the change strictly to those named posts, channels, and dates.",
     "Include key owner-supplied facts, figures, and proof points in each added or rewritten entry's brief so newly created drafts carry them immediately.",
     "Do not write a new strategy or touch the Brand Brain.",
@@ -523,13 +529,15 @@ export function cmoStrategyRepairPrompt(
 /**
  * A try with its repair: each field the fix sends replaces the try's, each
  * entry replaces its own by id or is added. An entry the fix skips leaves a
- * new strategy's calendar; a patch keeps it skipped, which is how a patch
- * drops a saved entry.
+ * new strategy's calendar; a patch keeps it skipped for entries that already
+ * existed in the base strategy (which is how a patch drops a saved entry),
+ * while deleting newly added same-turn entries that a repair drops.
  */
 export function withStrategyFix(
   candidate: StrategyAnswer,
   fix: StrategyAnswer,
   keepSkipped = false,
+  baseEntryIds?: ReadonlySet<string>,
 ): StrategyAnswer {
   const { calendar, ...fields } = fix;
   const sent = Object.fromEntries(
@@ -544,10 +552,31 @@ export function withStrategyFix(
     (candidate.calendar ?? []).map((entry) => [entry.id, entry]),
   );
   for (const entry of calendar ?? []) {
-    if (entry.status === "skipped" && !keepSkipped) entries.delete(entry.id);
-    else entries.set(entry.id, { ...entries.get(entry.id), ...entry });
+    if (
+      entry.status === "skipped" &&
+      (!keepSkipped ||
+        (baseEntryIds !== undefined && !baseEntryIds.has(entry.id)))
+    ) {
+      entries.delete(entry.id);
+    } else {
+      entries.set(entry.id, { ...entries.get(entry.id), ...entry });
+    }
   }
   return { ...candidate, ...sent, calendar: [...entries.values()] };
+}
+
+const ANSWER_TOOL_RETRY_MIN_MS = 10_000;
+
+function isMissingAnswerToolError(error: unknown): boolean {
+  if (ToolChoiceViolationError.isInstance(error)) return true;
+  if (!(error instanceof Error)) return false;
+  return (
+    error.name === "AI_ToolChoiceViolationError" ||
+    error.name === "NoToolCallError" ||
+    error.name === "AI_NoToolCallError" ||
+    /did not contain a call to the required tool/i.test(error.message) ||
+    error.message === "The strategy call answered without a strategy"
+  );
 }
 
 export interface StepContext {
@@ -562,11 +591,23 @@ export interface StepContext {
   pinnedBaseVersionId?: string | null;
 }
 
+type StrategyGenerateResult = {
+  toolCalls: ReadonlyArray<{ toolName: string; input?: unknown }>;
+  response: { messages: ModelMessage[] };
+  usage?: { inputTokens?: unknown; outputTokens?: unknown };
+  providerMetadata?: unknown;
+};
+
 /** One answer of the strong model, charged to the turn like its steps. */
-async function answer(
-  context: StepContext,
+export async function answer(
+  context: Pick<StepContext, "startedAt"> & {
+    input: Pick<ExecuteSokoBotToolInput, "turnId" | "sessionId">;
+  },
   system: string,
   messages: ModelMessage[],
+  runGenerate: (
+    options: Parameters<typeof generateText>[0],
+  ) => Promise<StrategyGenerateResult> = generateText,
 ): Promise<{
   strategy: StrategyAnswer;
   toOwner: string;
@@ -579,44 +620,65 @@ async function answer(
     model: CMO_STRATEGY_STEP_MODEL,
     purpose: "cmo",
   });
-  const left = STEP_BUDGET_MS - (Date.now() - context.startedAt);
-  const result = await generateText({
-    ...request,
-    providerOptions: {
-      ...request.providerOptions,
-      openai: { reasoningEffort: "low" },
-    },
-    system,
-    messages,
-    tools: {
-      [ANSWER_TOOL]: tool({
-        description:
-          "The strategy, or for a repair or change only what changes, and the sentence for the owner.",
-        inputSchema: answerSchema,
-      }),
-    },
-    toolChoice: { type: "tool", toolName: ANSWER_TOOL },
-    maxOutputTokens: 32_000,
-    abortSignal: AbortSignal.timeout(Math.max(left, 5_000)),
-    telemetry: modelCallTelemetryFor("cmo-strategy-step"),
-  }).catch(rethrowAiGatewayFailure);
-  await new RuntimeEventLog(context.input.turnId, context.input.sessionId)
-    .append(
-      runtimeEvent("step.completed", {
-        modelId: CMO_STRATEGY_STEP_MODEL,
-        usage: gatewayCallUsage(result),
-      }),
-    )
-    .catch(() => undefined);
-  const call = result.toolCalls.find((item) => item.toolName === ANSWER_TOOL);
-  if (!call) throw new Error("The strategy call answered without a strategy");
-  const raw = (call.input ?? {}) as { strategy?: unknown; toOwner?: unknown };
-  const fitted = cmoFitStrategy(raw.strategy ?? {});
-  return {
-    ...fitted,
-    toOwner: typeof raw.toOwner === "string" ? raw.toOwner.trim() : "",
-    message: result.response.messages,
+  const callOnce = async (attemptMessages: ModelMessage[]) => {
+    const left = STEP_BUDGET_MS - (Date.now() - context.startedAt);
+    const result = await runGenerate({
+      ...request,
+      providerOptions: {
+        ...request.providerOptions,
+        openai: { reasoningEffort: "low" },
+      },
+      system,
+      messages: attemptMessages,
+      tools: {
+        [ANSWER_TOOL]: tool({
+          description:
+            "The strategy, or for a repair or change only what changes, and the sentence for the owner.",
+          inputSchema: answerSchema,
+        }),
+      },
+      toolChoice: { type: "tool", toolName: ANSWER_TOOL },
+      maxOutputTokens: 32_000,
+      abortSignal: AbortSignal.timeout(Math.max(left, 5_000)),
+      telemetry: modelCallTelemetryFor("cmo-strategy-step"),
+    }).catch(rethrowAiGatewayFailure);
+    await new RuntimeEventLog(context.input.turnId, context.input.sessionId)
+      .append(
+        runtimeEvent("step.completed", {
+          modelId: CMO_STRATEGY_STEP_MODEL,
+          usage: gatewayCallUsage(result),
+        }),
+      )
+      .catch(() => undefined);
+    const call = result.toolCalls.find((item) => item.toolName === ANSWER_TOOL);
+    if (!call) throw new Error("The strategy call answered without a strategy");
+    const raw = (call.input ?? {}) as { strategy?: unknown; toOwner?: unknown };
+    const fitted = cmoFitStrategy(raw.strategy ?? {});
+    return {
+      ...fitted,
+      toOwner: typeof raw.toOwner === "string" ? raw.toOwner.trim() : "",
+      message: result.response.messages,
+    };
   };
+  try {
+    return await callOnce(messages);
+  } catch (error) {
+    const remaining = STEP_BUDGET_MS - (Date.now() - context.startedAt);
+    if (
+      !isMissingAnswerToolError(error) ||
+      remaining < ANSWER_TOOL_RETRY_MIN_MS
+    ) {
+      throw error;
+    }
+    const retryMessages: ModelMessage[] = [
+      ...messages,
+      {
+        role: "user",
+        content: `Your previous response omitted the required ${ANSWER_TOOL} tool call. Respond now with a single ${ANSWER_TOOL} tool call containing both strategy and toOwner.`,
+      },
+    ];
+    return await callOnce(retryMessages);
+  }
 }
 
 const STRATEGY_SCHEMA =
@@ -930,6 +992,9 @@ async function runStep(context: StepContext): Promise<StepEnd> {
   let last = first.message;
   const result = await cmoRepairLoop({
     part: change ? "patch" : "all",
+    ...(change && plan
+      ? { baseEntryIds: new Set(plan.calendar.map((entry) => entry.id)) }
+      : {}),
     first,
     save: (round, strategy, issues, candidateId) =>
       cmoSaveAnswer(
@@ -1021,6 +1086,8 @@ export interface CmoStepAnswer {
  */
 export async function cmoRepairLoop(input: {
   part: "all" | "patch";
+  /** Entry IDs present in the base strategy before this turn; repair skips delete newly added IDs outside this set. */
+  baseEntryIds?: ReadonlySet<string>;
   first: CmoStepAnswer;
   /** Saves one try; its problems are the saved version's, checked whole, or why nothing was saved. */
   save: (
@@ -1035,7 +1102,7 @@ export async function cmoRepairLoop(input: {
   ) => Promise<CmoStepAnswer>;
   mayRepair: () => boolean;
 }): Promise<StepEnd> {
-  const { part, first } = input;
+  const { part, baseEntryIds, first } = input;
   // A new strategy's try is always whole. A change's try is the patch not
   // saved yet: a refused patch's corrections stay in it for the next try.
   let attempt = first.strategy;
@@ -1057,7 +1124,12 @@ export async function cmoRepairLoop(input: {
   ) {
     const fix = await input.repair(round, outcome.problems);
     const fitted = cmoFitStrategy(
-      withStrategyFix(attempt, fix.strategy, part === "patch"),
+      withStrategyFix(
+        attempt,
+        fix.strategy,
+        part === "patch",
+        saved ? undefined : baseEntryIds,
+      ),
     );
     attempt = fitted.strategy;
     outcome = await input.save(

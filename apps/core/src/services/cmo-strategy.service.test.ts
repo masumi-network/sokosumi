@@ -133,6 +133,7 @@ import {
   cmoStrategyShortfall,
   fixCmoBrandSection,
   keepCalendarWork,
+  patchPlan,
   pauseCmoCalendarEntry,
   requestCmoStrategy,
   requireCmoStrategyFitted,
@@ -3753,5 +3754,127 @@ describe("cmoStrategyCalendarIncomplete", () => {
         calendar: strategy.calendar,
       }),
     ).toBe(false);
+  });
+});
+
+describe("mid-month patch UUID canonicalization and same-turn repair skips", () => {
+  it("resolves a materialized SocialPost.id UUID in saveCmoStrategy(part: patch) back to its canonical calendar entry id without duplicating", async () => {
+    cusoFind.mockResolvedValue(HIRE);
+    seedStrategy(strategy);
+    const targetEntry = strategy.calendar[0]!;
+    const postUuid = "019a1111-2222-7333-8444-555566667777";
+    postFindMany.mockResolvedValue([
+      {
+        id: postUuid,
+        planning: {
+          ...targetEntry,
+          id: targetEntry.id,
+        },
+      },
+    ]);
+
+    await saveCmoStrategy(
+      { sokoBotId: "bot-1" },
+      {
+        calendar: [
+          {
+            ...targetEntry,
+            id: postUuid,
+            title: "Updated through post UUID",
+          },
+        ],
+      },
+      { turnId: "turn-uuid-patch", part: "patch" },
+    );
+
+    const saved = plan(strategyRows.at(-1)!);
+    expect(saved.calendar).toHaveLength(strategy.calendar.length);
+    expect(saved.calendar.some((item) => item.id === postUuid)).toBe(false);
+    expect(
+      saved.calendar.find((item) => item.id === targetEntry.id)?.title,
+    ).toBe("Updated through post UUID");
+    expect(postFindMany).toHaveBeenCalledWith({
+      where: { projectId: HIRE.projectId, id: { in: [postUuid] } },
+      select: { id: true, planning: true },
+    });
+
+    // When a patch explicitly sends both the canonical entry and a skipped UUID
+    // alias for the same post, the explicit canonical entry is kept intact.
+    postFindMany.mockClear();
+    await saveCmoStrategy(
+      { sokoBotId: "bot-1" },
+      {
+        calendar: [
+          { ...targetEntry, title: "Canonical update" },
+          { ...targetEntry, id: postUuid, status: "skipped" },
+        ],
+      },
+      { turnId: "turn-uuid-both", part: "patch" },
+    );
+    const savedBoth = plan(strategyRows.at(-1)!);
+    expect(
+      savedBoth.calendar.find((item) => item.id === targetEntry.id),
+    ).toMatchObject({
+      title: "Canonical update",
+      status: targetEntry.status,
+    });
+
+    // Normal non-UUID slug IDs skip querying socialPost entirely.
+    postFindMany.mockClear();
+    await saveCmoStrategy(
+      { sokoBotId: "bot-1" },
+      {
+        calendar: [
+          { ...targetEntry, id: "cal-brand-new-slug", title: "Brand new post" },
+        ],
+      },
+      { turnId: "turn-slug-only", part: "patch" },
+    );
+    expect(postFindMany).not.toHaveBeenCalled();
+  });
+
+  it("deletes a same-turn newly-added entry skipped during repair while keeping pre-existing base skips", () => {
+    const base = marketingStrategyPlanSchema.parse(strategy);
+    const existing = base.calendar[0]!;
+    const added = {
+      ...existing,
+      id: "cal-same-turn-dup",
+      title: "Accidental duplicate",
+    };
+
+    // Round 1 adds cal-same-turn-dup (recorded in patched as { was: null }).
+    const round1 = patchPlan(base, { calendar: [added] }, []);
+    expect(round1.calendar.some((item) => item.id === added.id)).toBe(true);
+    expect(round1.patched).toContainEqual({ id: added.id, was: null });
+
+    // Round 2 repair marks BOTH the same-turn duplicate and a pre-existing base
+    // entry as skipped, plus sends a brand-new skipped entry.
+    const round2 = patchPlan(
+      round1,
+      {
+        calendar: [
+          { ...added, status: "skipped" },
+          { ...existing, status: "skipped" },
+          { ...existing, id: "cal-never-added", status: "skipped" },
+        ],
+      },
+      round1.patched,
+    );
+
+    // Same-turn duplicate and never-added skipped entries are gone completely.
+    expect(round2.calendar.some((item) => item.id === added.id)).toBe(false);
+    expect(round2.patched.some((item) => item.id === added.id)).toBe(false);
+    expect(round2.calendar.some((item) => item.id === "cal-never-added")).toBe(
+      false,
+    );
+
+    // Pre-existing base entry stays status: "skipped" so apply cancels its post.
+    expect(
+      round2.calendar.find((item) => item.id === existing.id)?.status,
+    ).toBe("skipped");
+    expect(round2.patched).toContainEqual({
+      id: existing.id,
+      was: existing,
+    });
   });
 });

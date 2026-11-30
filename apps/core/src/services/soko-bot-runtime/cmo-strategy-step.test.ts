@@ -6,8 +6,10 @@ import {
   marketingStrategyPlanSchema,
   SOKO_BOT_SKILLS,
 } from "@sokosumi/soko-bot";
+import { type ModelMessage, ToolChoiceViolationError } from "ai";
 import { describe, expect, it, vi } from "vitest";
 import prisma from "@/lib/db/prisma";
+import { RuntimeEventLog } from "@/lib/soko-bot/turn-loop";
 import { chooseTurnModel } from "@/lib/soko-bot/turn-model";
 import { toolEndedTurn } from "@/lib/soko-bot/turn-parts";
 import {
@@ -21,6 +23,7 @@ import {
 import {
   buildCmoStrategyChangeBrief,
   type CmoStepAnswer,
+  answer as callStrategyAnswer,
   cmoCalendarLine,
   cmoChangeCalendar,
   cmoFitStrategy,
@@ -91,6 +94,228 @@ describe("Core's strategy step", () => {
       true,
     );
     expect(merged.calendar?.map((item) => item.status)).toEqual(["skipped"]);
+  });
+
+  it("removes newly added same-turn entries skipped during repair while keeping pre-existing base skips", () => {
+    const baseEntryIds = new Set(["base-1"]);
+    const merged = withStrategyFix(
+      {
+        calendar: [entry("new-dup", "Duplicate"), entry("base-1", "Existing")],
+      },
+      {
+        calendar: [
+          { ...entry("new-dup", "Duplicate"), status: "skipped" },
+          { ...entry("base-1", "Existing"), status: "skipped" },
+        ],
+      },
+      true,
+      baseEntryIds,
+    );
+    expect(merged.calendar?.map((item) => [item.id, item.status])).toEqual([
+      ["base-1", "skipped"],
+    ]);
+  });
+
+  it("drops unsaved same-turn duplicates on refused round-1 saves, yet forwards skips once a draft was saved", async () => {
+    // Round 1 refused: unsaved "new-dup" is dropped in-memory before round 2 save.
+    const refusedPayloads: StrategyAnswer[] = [];
+    const refusedEnd = await cmoRepairLoop({
+      part: "patch",
+      baseEntryIds: new Set(["base-1"]),
+      first: {
+        strategy: { calendar: [entry("new-dup", "Duplicate")] },
+        toOwner: "Added post.",
+        issues: [],
+      },
+      save: async (round, strategy) => {
+        refusedPayloads.push(strategy);
+        return round === 1
+          ? { versionId: null, problems: ["Duplicate entry new-dup"] }
+          : { versionId: "v2", problems: [] };
+      },
+      repair: async () => ({
+        strategy: {
+          calendar: [
+            { ...entry("new-dup", "Duplicate"), status: "skipped" },
+            entry("base-1", "Updated base"),
+          ],
+        },
+        toOwner: "Updated base post.",
+        issues: [],
+      }),
+      mayRepair: () => true,
+    });
+    expect(refusedEnd.state).toBe("saved");
+    expect(refusedPayloads[1]?.calendar?.map((item) => item.id)).toEqual([
+      "base-1",
+    ]);
+
+    // Round 1 saved a draft: skip for "new-dup" must still be forwarded to
+    // round 2 save so patchPlan can delete it from the persisted draft.
+    const persistedPayloads: StrategyAnswer[] = [];
+    const persistedEnd = await cmoRepairLoop({
+      part: "patch",
+      baseEntryIds: new Set(["base-1"]),
+      first: {
+        strategy: { calendar: [entry("new-dup", "Duplicate")] },
+        toOwner: "Added post.",
+        issues: [],
+      },
+      save: async (round, strategy) => {
+        persistedPayloads.push(strategy);
+        return round === 1
+          ? { versionId: "v2", problems: ["Duplicate entry new-dup"] }
+          : { versionId: "v2", problems: [] };
+      },
+      repair: async () => ({
+        strategy: {
+          calendar: [{ ...entry("new-dup", "Duplicate"), status: "skipped" }],
+        },
+        toOwner: "Removed duplicate.",
+        issues: [],
+      }),
+      mayRepair: () => true,
+    });
+    expect(persistedEnd.state).toBe("saved");
+    expect(
+      persistedPayloads[1]?.calendar?.map((item) => [item.id, item.status]),
+    ).toEqual([["new-dup", "skipped"]]);
+  });
+
+  it("retries answer() once when the model omits answer_strategy, and caps retries cleanly", async () => {
+    const appendSpy = vi
+      .spyOn(RuntimeEventLog.prototype, "append")
+      .mockResolvedValue(undefined);
+    try {
+      const ctx = {
+        startedAt: Date.now(),
+        input: { turnId: "turn-retry-1", sessionId: "session-retry-1" },
+      };
+      const baseMessages: ModelMessage[] = [
+        { role: "user", content: "Patch the calendar." },
+      ];
+      const violation = new ToolChoiceViolationError({
+        toolChoice: { type: "tool", toolName: "answer_strategy" },
+        finishReason: "stop",
+        provider: "openai",
+        modelId: "openai/gpt-5.4",
+        content: [],
+      });
+
+      // 1) Recovers on attempt 2 after ToolChoiceViolationError without mutating caller messages.
+      let calls = 0;
+      let secondAttemptMessages: ModelMessage[] | undefined;
+      const recovered = await callStrategyAnswer(
+        ctx,
+        "System prompt",
+        baseMessages,
+        async (options) => {
+          calls += 1;
+          if (calls === 1) throw violation;
+          secondAttemptMessages = options.messages as ModelMessage[];
+          return {
+            toolCalls: [
+              {
+                toolName: "answer_strategy",
+                input: {
+                  strategy: { summary: "Updated summary" },
+                  toOwner: "Updated the plan.",
+                },
+              },
+            ],
+            response: { messages: [] },
+          };
+        },
+      );
+      expect(calls).toBe(2);
+      expect(recovered.strategy.summary).toBe("Updated summary");
+      expect(recovered.toOwner).toBe("Updated the plan.");
+      expect(baseMessages).toHaveLength(1);
+      expect(secondAttemptMessages).toHaveLength(2);
+      expect(String(secondAttemptMessages?.[1]?.content)).toContain(
+        "answer_strategy",
+      );
+
+      // 2) Recovers on attempt 2 when attempt 1 returns empty toolCalls.
+      let emptyCalls = 0;
+      const recoveredEmpty = await callStrategyAnswer(
+        ctx,
+        "System prompt",
+        baseMessages,
+        async () => {
+          emptyCalls += 1;
+          if (emptyCalls === 1) {
+            return { toolCalls: [], response: { messages: [] } };
+          }
+          return {
+            toolCalls: [
+              {
+                toolName: "answer_strategy",
+                input: {
+                  strategy: { summary: "Second try worked" },
+                  toOwner: "Done.",
+                },
+              },
+            ],
+            response: { messages: [] },
+          };
+        },
+      );
+      expect(emptyCalls).toBe(2);
+      expect(recoveredEmpty.strategy.summary).toBe("Second try worked");
+
+      // 3) Stops after max 1 retry (2 total calls) if both attempts fail.
+      let failingCalls = 0;
+      await expect(
+        callStrategyAnswer(ctx, "System prompt", baseMessages, async () => {
+          failingCalls += 1;
+          throw violation;
+        }),
+      ).rejects.toThrow(ToolChoiceViolationError);
+      expect(failingCalls).toBe(2);
+
+      // 4) Does NOT retry unrelated errors.
+      let unrelatedCalls = 0;
+      await expect(
+        callStrategyAnswer(ctx, "System prompt", baseMessages, async () => {
+          unrelatedCalls += 1;
+          throw new Error("Upstream connection reset");
+        }),
+      ).rejects.toThrow("Upstream connection reset");
+      expect(unrelatedCalls).toBe(1);
+
+      // 5) Does NOT retry when remaining step budget is below 10s.
+      let lowBudgetCalls = 0;
+      await expect(
+        callStrategyAnswer(
+          {
+            startedAt: Date.now() - 245_000,
+            input: { turnId: "turn-retry-low", sessionId: "session-retry-low" },
+          },
+          "System prompt",
+          baseMessages,
+          async () => {
+            lowBudgetCalls += 1;
+            throw violation;
+          },
+        ),
+      ).rejects.toThrow(ToolChoiceViolationError);
+      expect(lowBudgetCalls).toBe(1);
+    } finally {
+      appendSpy.mockRestore();
+    }
+  });
+
+  it("instructs strategy patches updating pricing or offer facts to audit sibling offer fields", () => {
+    const built = buildCmoStrategyChangeBrief(
+      "Acme",
+      "Starter plan is now $25/mo",
+      [],
+    );
+    expect(built.brief).toContain("offer.what");
+    expect(built.brief).toContain("offer.action");
+    expect(built.brief).toContain("offer.proof");
+    expect(built.brief).toContain("stale sibling claims");
   });
 
   it("tells a second repair what is left or came with the fix", () => {

@@ -595,6 +595,140 @@ describe("cmoPlanProblemsSince", () => {
     ]);
   });
 
+  it("diffs missing networks per individual network on mid-month patches without false positives when adding a network", () => {
+    const before = plan({
+      channels: [{ channel: "x", cadence: "6 a day", role: "main" }],
+      leftOut: [],
+      calendar: [
+        {
+          ...entry("x1", "x", "post"),
+          date: "2026-12-02",
+          stage: "awareness",
+        },
+      ],
+    });
+    const opts = { everyNetwork: true, channelFit: true };
+
+    // Adding LinkedIn shrinks the missing-network list from 5 to 4 — must NOT
+    // fire a false "facebook, instagram, youtube, tiktok are in neither..." error.
+    const addedLinkedin = plan({
+      ...before,
+      channels: [
+        ...before.channels,
+        { channel: "linkedin", cadence: "1 a day", role: "main" },
+      ],
+    });
+    expect(
+      cmoPlanProblemsSince(addedLinkedin, before, opts).filter((problem) =>
+        problem.includes("in neither channels nor leftOut"),
+      ),
+    ).toEqual([]);
+
+    // Dropping a network that WAS planned in before without naming it in leftOut
+    // flags ONLY that newly dropped network.
+    const droppedX = plan({
+      ...before,
+      channels: [{ channel: "linkedin", cadence: "1 a day", role: "main" }],
+      leftOut: [],
+    });
+    expect(
+      cmoPlanProblemsSince(droppedX, before, opts).filter((problem) =>
+        problem.includes("in neither channels nor leftOut"),
+      ),
+    ).toEqual([
+      'x is in neither channels nor leftOut; plan every live network (one the business has no account on as a side channel whose why starts with "New:"), or name it in leftOut with why it does not fit this buyer.',
+    ]);
+
+    // A fresh month still flags every unaddressed network.
+    expect(
+      cmoPlanProblemsSince(addedLinkedin, before, {
+        ...opts,
+        fresh: true,
+      }).filter((problem) =>
+        problem.includes("in neither channels nor leftOut"),
+      ),
+    ).toEqual([
+      'facebook, instagram, youtube, tiktok are in neither channels nor leftOut; plan every live network (one the business has no account on as a side channel whose why starts with "New:"), or name it in leftOut with why it does not fit this buyer.',
+    ]);
+  });
+
+  it("suppresses greenfield top-volume cadence minimums on mid-month patches when the base strategy already ran below top volume", () => {
+    const opts = { everyNetwork: true, channelFit: true, weekly: true };
+    const subTopBase = plan({
+      pace: { level: "steady", why: "Steady publishing rhythm", perWeek: 6 },
+      channels: [
+        { channel: "x", cadence: "3 a week", role: "main" },
+        { channel: "linkedin", cadence: "2 a week", role: "main" },
+      ],
+      leftOut: [
+        { channel: "facebook", why: "Owner: skip for now" },
+        { channel: "instagram", why: "Owner: skip for now" },
+        { channel: "youtube", why: "Owner: skip for now" },
+        { channel: "tiktok", why: "Owner: skip for now" },
+      ],
+      calendar: [
+        { ...entry("x1", "x", "post"), date: "2026-12-02" },
+        { ...entry("li1", "linkedin", "post"), date: "2026-12-04" },
+      ],
+    });
+    const patchedSubTop = plan({
+      ...subTopBase,
+      channels: [
+        { channel: "x", cadence: "2 a week", role: "main" },
+        { channel: "linkedin", cadence: "3 a week", role: "main" },
+        { channel: "instagram", cadence: "2 a week", role: "side" },
+      ],
+      leftOut: [
+        { channel: "facebook", why: "Owner: skip for now" },
+        { channel: "youtube", why: "Owner: skip for now" },
+        { channel: "tiktok", why: "Owner: skip for now" },
+      ],
+    });
+
+    // Mid-month patch on a sub-top-volume base never demands greenfield top volume.
+    expect(
+      cmoPlanProblemsSince(patchedSubTop, subTopBase, opts).filter((problem) =>
+        /at the top volume|pace is /.test(problem),
+      ),
+    ).toEqual([]);
+
+    // Fresh months still enforce top volume.
+    expect(
+      cmoPlanProblemsSince(patchedSubTop, subTopBase, {
+        ...opts,
+        fresh: true,
+      }).filter((problem) => /at the top volume|pace is /.test(problem)),
+    ).toContain(
+      'x has the cadence "2 a week"; at the top volume a main x takes 6 a day. Set it and plan its pieces, unless the owner asked for less.',
+    );
+
+    // Contrast: a base strategy already running at full top volume still flags
+    // an unrequested drop below top volume on a mid-month patch.
+    const topBase = plan({
+      pace: { level: "all_in", why: "Top volume", perWeek: 49 },
+      channels: [
+        { channel: "x", cadence: "6 a day", role: "main" },
+        { channel: "linkedin", cadence: "1 a day", role: "main" },
+      ],
+      leftOut: subTopBase.leftOut,
+      calendar: subTopBase.calendar,
+    });
+    const droppedFromTop = plan({
+      ...topBase,
+      channels: [
+        { channel: "x", cadence: "2 a week", role: "main" },
+        { channel: "linkedin", cadence: "1 a day", role: "main" },
+      ],
+    });
+    expect(
+      cmoPlanProblemsSince(droppedFromTop, topBase, opts).filter((problem) =>
+        problem.includes("at the top volume"),
+      ),
+    ).toEqual([
+      'x has the cadence "2 a week"; at the top volume a main x takes 6 a day. Set it and plan its pieces, unless the owner asked for less.',
+    ]);
+  });
+
   it("scopes cmoNewNetworkProblems and cmoSideChannelFit to changes when earlier is given", async () => {
     const brain: BrandBrain = {
       summary: "Ops platform",
