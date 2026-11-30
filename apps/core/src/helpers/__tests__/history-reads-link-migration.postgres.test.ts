@@ -15,7 +15,7 @@
  *   applied.
  * - The second file waits for every open writer of a Task event or a link
  *   before its guard reads, so a charge without a link that commits beside it
- *   is refused too; after 5 s of waiting it gives up and leaves nothing.
+ *   is refused too; after 1 s of waiting it gives up and leaves nothing.
  * - On agreeing rows both files apply, no History row changes, and a second
  *   run changes nothing.
  * - The second file is right after each of its statements, and so is its
@@ -428,7 +428,16 @@ describe.runIf(enabled && !onSplitLayout)(
              FROM h54_steps('${WORKSPACE}') WITH ORDINALITY AS s;
            END LOOP;
          END
-         $prefix$;`,
+         $prefix$;
+
+         -- For the case that holds the second folder between its guard and its
+         -- bodies: an advisory lock, waited for without the file's lock timeout.
+         CREATE FUNCTION h54_hold() RETURNS event_trigger LANGUAGE plpgsql
+         SET lock_timeout = 0 AS $hold$
+         BEGIN
+           PERFORM pg_advisory_xact_lock(54);
+         END
+         $hold$;`,
       );
     }, SETUP_TIMEOUT);
 
@@ -612,31 +621,59 @@ describe.runIf(enabled && !onSplitLayout)(
       CASE_TIMEOUT,
     );
 
+    // While the migration waits, PostgreSQL queues every later writer of a
+    // Task event behind its request. The later writer's Task is another one
+    // than the open writer's, so it waits for no History row, only for the
+    // table. Its wait is the server's own: from the statement's arrival to
+    // the insert.
     it(
-      "gives up with 55P03 after 5 s beside a writer of a Task event that stays open, leaves nothing, and applies when run again",
+      "gives up with 55P03 after 1 s beside a writer of a Task event that stays open: a writer that came while it waited is through in under 2 s, nothing is left, and it applies when run again",
       async () => {
+        const LATER = "h54-later";
         await toMain();
-        await withSessions(1, async ([open]) => {
-          await open.query("BEGIN");
-          await open.query(
-            `INSERT INTO "taskEvent" (id, "updatedAt", "taskId", comment)
-             VALUES ('h54-stays-open', now(), 'h54-many', 'no charge')`,
-          );
-          expect(await refusalOf(READS_LINK)).toMatchObject({ code: "55P03" });
-          expect(await bodies()).toEqual(MAIN_BODIES);
-          expect(await added()).toEqual({ triggers: [], functions: 0 });
-          expect(await one("SHOW lock_timeout")).toEqual({ lock_timeout: "0" });
-        });
-        expect(await refusalOf(READS_LINK)).toBeNull();
-        expect(await storedAgainstFunction()).toEqual({ tasks: 1, differ: 0 });
+        try {
+          await tasks(LATER);
+          const self = await pidOf(db);
+          await withSessions(3, async ([open, later, watch]) => {
+            await open.query("BEGIN");
+            await open.query(
+              `INSERT INTO "taskEvent" (id, "updatedAt", "taskId", comment)
+               VALUES ('h54-stays-open', now(), 'h54-many', 'no charge')`,
+            );
+            const applying = refusalOf(READS_LINK);
+            await blockersOf(watch, self);
+            const { rows: written } = await later.query<{ waited: number }>(
+              `INSERT INTO "taskEvent" (id, "updatedAt", "taskId", comment)
+               VALUES ('${LATER}-comment', now(), '${LATER}', 'sent while the migration waits')
+               RETURNING (1000 * extract(epoch FROM clock_timestamp() - statement_timestamp()))::int AS waited`,
+            );
+            expect(await applying).toMatchObject({ code: "55P03" });
+            expect(written[0].waited).toBeLessThan(2_000);
+            expect(await bodies()).toEqual(MAIN_BODIES);
+            expect(await added()).toEqual({ triggers: [], functions: 0 });
+            expect(await one("SHOW lock_timeout")).toEqual({
+              lock_timeout: "0",
+            });
+          });
+          expect(await refusalOf(READS_LINK)).toBeNull();
+          expect(await storedAgainstFunction()).toEqual({
+            tasks: 2,
+            differ: 0,
+          });
+        } finally {
+          await removeTasks(LATER);
+        }
       },
       CASE_TIMEOUT,
     );
 
     // A debit's delete whose key to the link fires before its key to the
     // event takes the two tables in the other order than the migration.
+    // PostgreSQL looks for the deadlock after `deadlock_timeout`, by default
+    // the 1 s of the file's lock timeout: the migration can end with either
+    // code. Which side ends is not held here.
     it(
-      "ends one side with 40P01 beside a transaction that holds the link table and then writes a Task event, and whichever side it ends, nothing is half applied",
+      "ends one side, with 40P01 or the migration's lock timeout, beside a transaction that holds the link table and then writes a Task event, and whichever side it ends, nothing is half applied",
       async () => {
         await toMain();
         const self = await pidOf(db);
@@ -660,9 +697,9 @@ describe.runIf(enabled && !onSplitLayout)(
             writer: await writing,
           };
         });
-        expect([ended.migration, ended.writer].filter(Boolean)).toEqual([
-          "40P01",
-        ]);
+        expect([ended.migration, ended.writer].filter(Boolean)).not.toEqual([]);
+        expect(["40P01", "55P03", null]).toContain(ended.migration);
+        expect(["40P01", null]).toContain(ended.writer);
         const applied = ended.migration === null;
         expect({
           main: isDeepStrictEqual(await bodies(), MAIN_BODIES),
@@ -694,21 +731,24 @@ describe.runIf(enabled && !onSplitLayout)(
           await charge(db, TASK, `${TASK}-11`, 11);
           await charge(db, TASK, `${TASK}-7`, 7);
           const self = await pidOf(db);
+          // The migration's LOCK TABLE and its guard pass; after its CREATE
+          // TRIGGER it waits for the holder's advisory lock, as long as the
+          // case needs: a table lock would be given up after the file's 1 s.
+          await db.query(
+            `CREATE EVENT TRIGGER h54_hold ON ddl_command_end
+             WHEN TAG IN ('CREATE TRIGGER') EXECUTE FUNCTION h54_hold()`,
+          );
           const seen = await withSessions(
             3,
             async ([holder, writer, watch]) => {
-              // SHARE beside the migration's own SHARE: its LOCK TABLE and its
-              // guard pass, and CREATE TRIGGER waits for this session.
-              await holder.query(
-                "BEGIN; LOCK TABLE task_event_charge IN SHARE MODE",
-              );
+              await holder.query("SELECT pg_advisory_lock(54)");
               applying = refusalOf(READS_LINK);
               await blockersOf(watch, self);
               await writer.query(
                 `UPDATE "Transaction" SET amount = 13 WHERE id = '${TASK}-11'`,
               );
               const beforeItApplied = await amountsOf(watch, TASK);
-              await holder.query("COMMIT");
+              await holder.query("SELECT pg_advisory_unlock(54)");
               return {
                 beforeItApplied,
                 refusal: await applying,
@@ -729,6 +769,7 @@ describe.runIf(enabled && !onSplitLayout)(
           });
         } finally {
           await applying;
+          await db.query("DROP EVENT TRIGGER IF EXISTS h54_hold");
           await removeTasks(TASK);
         }
       },
