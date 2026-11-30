@@ -255,7 +255,8 @@ async function readCachedWebsiteLook(
   projectId: string,
   websiteUrl: string,
 ): Promise<StudioPromptLook | null> {
-  const cached = websiteLookCache.get(websiteUrl);
+  const cacheKey = JSON.stringify([projectId, websiteUrl]);
+  const cached = websiteLookCache.get(cacheKey);
   if (cached && Date.now() - cached.at < WEBSITE_LOOK_CACHE_TTL_MS) {
     return cached.look
       ? { colors: [...cached.look.colors], fonts: [...cached.look.fonts] }
@@ -277,7 +278,7 @@ async function readCachedWebsiteLook(
       const oldest = websiteLookCache.keys().next().value;
       if (oldest !== undefined) websiteLookCache.delete(oldest);
     }
-    websiteLookCache.set(websiteUrl, { at: Date.now(), look: resolved });
+    websiteLookCache.set(cacheKey, { at: Date.now(), look: resolved });
     if (!resolved) {
       recordCoreWarning(
         { operation: "image_studio_brand", project: { id: projectId } },

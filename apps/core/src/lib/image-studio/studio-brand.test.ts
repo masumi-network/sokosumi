@@ -700,6 +700,19 @@ describe("loadStudioBrand", () => {
     expect(readBrandVisualMock).toHaveBeenCalledTimes(2);
   });
 
+  it("isolates projects that point at the same website", async () => {
+    projectFindUniqueMock.mockResolvedValue({ websiteUrl });
+    readBrandVisualMock
+      .mockResolvedValueOnce({ colors: [], fonts: ["Inter"] })
+      .mockResolvedValueOnce({ colors: ["#abcdef"], fonts: [] });
+
+    expect((await loadStudioBrand("project-1")).look?.fonts).toEqual(["Inter"]);
+    expect((await loadStudioBrand("project-2")).look?.colors).toEqual([
+      "#abcdef",
+    ]);
+    expect(readBrandVisualMock).toHaveBeenCalledTimes(2);
+  });
+
   it("caps the website look and filters long font names before taking four", async () => {
     projectFindUniqueMock.mockResolvedValueOnce({
       designMdUrl: null,
