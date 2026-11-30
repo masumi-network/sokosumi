@@ -67,8 +67,8 @@ import type {
 import {
   CMO_CALENDAR_RESPONSE_CAP_BYTES,
   CMO_READ_CAP_BYTES,
-  executeCmoRead,
-} from "./cmo-reads";
+} from "./cmo-calendar-pagination";
+import { executeCmoRead } from "./cmo-reads";
 
 const NOW = new Date("2026-12-01T08:00:00Z");
 
@@ -2222,8 +2222,10 @@ describe("executeCmoRead", () => {
       { length: 33 },
       (_, i) => `01960001-0001-7001-8001-${String(i + 1).padStart(12, "0")}`,
     );
+    // This ID makes the compressed page cursor contain a payment identifier lookalike.
+    const coverId = "000-cover-3341";
     const interleavedCalendar: Record<string, unknown>[] = [
-      bigCarousel("000-cover", "Interleaved Cover"),
+      bigCarousel(coverId, "Interleaved Cover"),
     ];
     const expectedTitlesByKey = new Map<string, string[]>();
     for (const uuid of uuids33) expectedTitlesByKey.set(uuid, []);
@@ -2259,16 +2261,15 @@ describe("executeCmoRead", () => {
     });
 
     const bigRangeChunk1 = (await executeCmoRead(
-      call("read_calendar", { versionId, ids: ["000-cover", ...uuids33] }),
+      call("read_calendar", { versionId, ids: [coverId, ...uuids33] }),
       authorized(),
       NOW,
     )) as Page;
     expect(
       Buffer.byteLength(JSON.stringify(bigRangeChunk1), "utf8"),
     ).toBeLessThanOrEqual(CMO_CALENDAR_RESPONSE_CAP_BYTES);
-    expect(persistedToolResult(bigRangeChunk1, "read_calendar")).toEqual(
-      bigRangeChunk1,
-    );
+    const replay = persistedToolResult(bigRangeChunk1, "read_calendar") as Page;
+    expect(replay).toEqual(bigRangeChunk1);
     expect(bigRangeChunk1.matched).toBe(131);
     expect(bigRangeChunk1.more).toBe(130);
     expect(bigRangeChunk1.pieces[0]?.nextCursor).toMatch(
@@ -2277,8 +2278,8 @@ describe("executeCmoRead", () => {
     expect(bigRangeChunk1.nextCursor).toMatch(/^v2\.[A-Za-z0-9_-]+$/);
 
     const coverParts = [bigRangeChunk1.pieces[0]!.chunk!];
-    let chunkCursor = bigRangeChunk1.pieces[0]!.nextCursor;
-    let pageCursor = bigRangeChunk1.nextCursor;
+    let chunkCursor = replay.pieces[0]!.nextCursor;
+    let pageCursor = replay.nextCursor;
     let chunkSteps = 1;
     while (chunkCursor && chunkSteps < 20) {
       chunkSteps += 1;
@@ -2320,6 +2321,30 @@ describe("executeCmoRead", () => {
     }
     expect(pageCursor).toBeUndefined();
     expect(walkedTitles).toEqual(expectedWalkTitles);
+
+    // Fit the cover on one page, keeping the same IDs and continuation boundary.
+    const shortCover = { ...piece(1, 8), id: coverId };
+    mocks.readPlan.mockResolvedValueOnce({
+      month: "2026-12",
+      calendar: [
+        shortCover,
+        {
+          ...interleavedCalendar[1],
+          draft: "x".repeat(CMO_CALENDAR_RESPONSE_CAP_BYTES),
+        },
+        ...interleavedCalendar.slice(2),
+      ],
+    });
+    const structured = (await executeCmoRead(
+      call("read_calendar", { versionId, ids: [coverId, ...uuids33] }),
+      authorized(),
+      NOW,
+    )) as Page;
+    expect(structured.pieces).toEqual([shortCover]);
+    expect(structured.nextCursor).toBe(bigRangeChunk1.nextCursor);
+    expect(persistedToolResult(structured, "read_calendar")).toEqual(
+      structured,
+    );
 
     // (d) v2. zip-bomb and corrupted deflate payloads fail closed.
     const zipBombCursor = `v2.${deflateRawSync(Buffer.alloc(100_000, 0x20)).toString("base64url")}`;

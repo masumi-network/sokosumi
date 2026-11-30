@@ -9,6 +9,7 @@ import prisma from "@/lib/db/prisma";
 import { drivePut } from "@/lib/drive-blob";
 import { recordCoreWarning } from "@/lib/evlog";
 import { nudgeFileIndexing } from "@/lib/files/in-process-indexer";
+import { downloadableAssetWhere } from "@/lib/image-studio/list-query";
 import { messageSafeErrorFields } from "@/lib/safe-error-fields";
 import {
   activateDriveUploadResource,
@@ -165,8 +166,13 @@ export async function ensureStudioAssetDriveFile(input: {
   jobId?: string;
 }): Promise<StudioAssetDriveFile | null> {
   const asset = await prisma.projectImageAsset.findFirst({
-    where: { id: input.assetId, projectId: input.projectId },
+    where: {
+      id: input.assetId,
+      projectId: input.projectId,
+      ...downloadableAssetWhere,
+    },
     select: {
+      bytes: true,
       blobPathname: true,
       contentType: true,
       prompt: true,
@@ -215,7 +221,7 @@ export async function ensureStudioAssetDriveFile(input: {
   return writeStudioDriveFile({
     ...input,
     name,
-    bytes: await readAssetBytes(asset.blobPathname),
+    bytes: await readAssetBytes(asset.blobPathname, asset.bytes),
     contentType: asset.contentType,
   });
 }

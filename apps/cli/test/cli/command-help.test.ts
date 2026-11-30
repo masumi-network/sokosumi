@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import test, { type TestContext } from "node:test";
+import { test, vi } from "vitest";
 import { AuthManager } from "../../src/auth/auth-manager.js";
 import { type CliDependencies, runCli } from "../../src/cli/index.js";
 
@@ -110,7 +110,7 @@ const OPENAPI = {
   },
 };
 
-function fixture(t: TestContext, respond: () => Response) {
+function fixture(respond: () => Response) {
   const output: string[] = [];
   const urls: string[] = [];
   const deps: CliDependencies = {
@@ -121,15 +121,17 @@ function fixture(t: TestContext, respond: () => Response) {
     }),
     stdout: { write: (value) => output.push(value) },
   };
-  t.mock.method(globalThis, "fetch", async (input: string | URL | Request) => {
-    urls.push(String(input));
-    return respond();
-  });
+  vi.spyOn(globalThis, "fetch").mockImplementation(
+    async (input: string | URL | Request) => {
+      urls.push(String(input));
+      return respond();
+    },
+  );
   return { deps, output, urls };
 }
 
-test("<command> --help prints the body fields from Core's OpenAPI document (SOKD-474)", async (t) => {
-  const f = fixture(t, () => Response.json(OPENAPI));
+test("<command> --help prints the body fields from Core's OpenAPI document (SOKD-474)", async () => {
+  const f = fixture(() => Response.json(OPENAPI));
   await runCli([...API, "organizations", "set-standup", "--help"], f.deps);
   assert.deepEqual(f.urls, ["https://fixture.invalid/v1/openapi.json"]);
   assert.equal(
@@ -148,8 +150,8 @@ Body (--input-json or --input-file):
   );
 });
 
-test("<command> --help lists query parameters and says when there is no body", async (t) => {
-  const f = fixture(t, () => Response.json(OPENAPI));
+test("<command> --help lists query parameters and says when there is no body", async () => {
+  const f = fixture(() => Response.json(OPENAPI));
   await runCli([...API, "agents", "reviews", "--help"], f.deps);
   assert.match(
     f.output.join(""),
@@ -158,8 +160,8 @@ test("<command> --help lists query parameters and says when there is no body", a
   assert.match(f.output.join(""), /No body\./);
 });
 
-test("<command> --help still prints usage when Core can't be read", async (t) => {
-  const f = fixture(t, () => new Response("down", { status: 503 }));
+test("<command> --help still prints usage when Core can't be read", async () => {
+  const f = fixture(() => new Response("down", { status: 503 }));
   await runCli([...API, "organizations", "set-standup", "--help"], f.deps);
   assert.match(
     f.output.join(""),
@@ -167,8 +169,8 @@ test("<command> --help still prints usage when Core can't be read", async (t) =>
   );
 });
 
-test("a bespoke command's --help prints its usage without calling Core", async (t) => {
-  const f = fixture(t, () => Response.json(OPENAPI));
+test("a bespoke command's --help prints its usage without calling Core", async () => {
+  const f = fixture(() => Response.json(OPENAPI));
   await runCli([...API, "tasks", "get", "--help"], f.deps);
   assert.deepEqual(f.urls, []);
   assert.equal(
@@ -177,8 +179,8 @@ test("a bespoke command's --help prints its usage without calling Core", async (
   );
 });
 
-test("an unknown subcommand says so and lists the group's commands (SOKD-474)", async (t) => {
-  const f = fixture(t, () => Response.json({}));
+test("an unknown subcommand says so and lists the group's commands (SOKD-474)", async () => {
+  const f = fixture(() => Response.json({}));
   await assert.rejects(
     runCli(
       ["organizations", "approve-coworker-access", "org-1", "id-1", "--json"],
@@ -196,8 +198,8 @@ test("an unknown subcommand says so and lists the group's commands (SOKD-474)", 
   assert.match(JSON.parse(f.output.join("")).error, /^Unknown command/);
 });
 
-test("<command> --help prints each shape of a body that takes one of several", async (t) => {
-  const f = fixture(t, () => Response.json(OPENAPI));
+test("<command> --help prints each shape of a body that takes one of several", async () => {
+  const f = fixture(() => Response.json(OPENAPI));
   await runCli([...API, "workspaces", "create", "--help"], f.deps);
   assert.match(
     f.output.join(""),
@@ -205,15 +207,15 @@ test("<command> --help prints each shape of a body that takes one of several", a
   );
 });
 
-test("an unknown subcommand wins over option errors such as --query", async (t) => {
-  const f = fixture(t, () => Response.json({}));
+test("an unknown subcommand wins over option errors such as --query", async () => {
+  const f = fixture(() => Response.json({}));
   await assert.rejects(
     runCli(["organizations", "bogus", "org-1", "--query", "x=1"], f.deps),
     /Unknown command: sokosumi organizations bogus\./,
   );
 });
 
-test("<command> --help stops on a union that refers back to itself", async (t) => {
+test("<command> --help stops on a union that refers back to itself", async () => {
   const loop = { $ref: "#/components/schemas/Loop" };
   const doc = {
     paths: {
@@ -235,7 +237,7 @@ test("<command> --help stops on a union that refers back to itself", async (t) =
       },
     },
   };
-  const f = fixture(t, () => Response.json(doc));
+  const f = fixture(() => Response.json(doc));
   await runCli([...API, "organizations", "set-standup", "--help"], f.deps);
   assert.match(f.output.join(""), /a {2}string/);
 });

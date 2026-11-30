@@ -28,20 +28,25 @@ interface Candidate {
   id: string;
   provider?: string;
   externalHandle: string | null;
+  displayName?: string | null;
   project: { id: string; name: string };
 }
 
-const handleOf = (candidate: Candidate) =>
-  candidate.externalHandle?.replace(/^@/, "") ?? null;
+const handleOf = (candidate: Candidate) => {
+  const raw = candidate.externalHandle?.trim().replace(/^@+/, "");
+  return raw && raw.length > 0 ? raw : null;
+};
 
 const escape = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 const ATTACHMENT_NOTE_MARKER =
   "\n\nAttached to this message (save one to Files with upload_file and its link as attachmentUrl):\n";
-const DIRECT_CONTEXT_PREFIX = /^CONTEXT \(last \d+ messages in this chat\):\n/;
-const ROOM_CONTEXT_PREFIX = /^CONTEXT \(last \d+ messages in #[^\n]+\):\n/;
+const DIRECT_CONTEXT_PREFIX = /^CONTEXT \(last \d+ messages? in this chat\):\n/;
+const ROOM_CONTEXT_PREFIX = /^CONTEXT \(last \d+ messages? in #[^\n]+\):\n/;
 const ROOM_MENTION_HEADER =
   /^[^\n]+? (?:mentioned you|wrote to you in a thread) in #[^\n]+:\n\n/;
+const ROOM_MENTION_BOUNDARY =
+  /\n\n(?=[^\n]+? (?:mentioned you|wrote to you in a thread) in #[^\n]+:\n\n)/;
 const TRANSCRIPT_HEADER =
   /^(?:Earlier|Previous|Prior)\s+messages:\s*\n|^Conversation\s+history:\s*\n/i;
 const SPEAKER_LINE =
@@ -68,8 +73,13 @@ export function currentOwnerInstruction(message: string): string {
     const at = text.indexOf(marker);
     text = at >= 0 ? text.slice(at + marker.length).trim() : "";
   } else if (ROOM_CONTEXT_PREFIX.test(text)) {
-    const end = text.indexOf("\n\n");
-    text = end >= 0 ? text.slice(end + 2).trim() : "";
+    const boundary = ROOM_MENTION_BOUNDARY.exec(text);
+    if (boundary) {
+      text = text.slice(boundary.index + 2).trim();
+    } else {
+      const end = text.indexOf("\n\n");
+      text = end >= 0 ? text.slice(end + 2).trim() : "";
+    }
   }
 
   text = text.replace(ROOM_MENTION_HEADER, "").trim();
@@ -155,27 +165,197 @@ export function ownerAskedForUnconnectedPreview(message: string): boolean {
   return false;
 }
 
+const NEGATED_SELECTION_PREFIX =
+  /\b(?:not|never|neither|don['’]?t|do\s+not|instead\s+of|rather\s+than|skip|avoid|without|except|other\s+than|excluding)(?:\s+(?:use|using|pick|picking|choose|choosing|select|selecting|post|posting|draft|drafting|publish|publishing|schedule|scheduling|put|putting|it|this|that|them|the|a|an|drafts|posts|on|for|from|to|via|under|x|twitter|linkedin|instagram|tiktok|youtube|threads|facebook|social|account|handle|profile|channel)){0,8}\s*$/i;
+
+const SELECTION_MODIFIER_WORDS = new Set([
+  "the",
+  "x",
+  "twitter",
+  "linkedin",
+  "instagram",
+  "tiktok",
+  "youtube",
+  "threads",
+  "facebook",
+  "social",
+  "account",
+  "handle",
+  "profile",
+  "channel",
+]);
+
+const LIST_SEPARATOR_SUFFIX = /,\s*(?:or|nor|and)$|,$|\b(?:or|nor|and)$/i;
+const MAX_STANDALONE_ACCOUNT_ANSWER_CHARS = 200;
+
+const PLATFORM_MODIFIER =
+  "(?:(?:x|twitter|linkedin|instagram|tiktok|youtube|threads|facebook|social)\\s+)?";
+const ACCOUNT_NOUN = "(?:account|handle|profile|channel)";
+const BARE_SELECTION_VERB =
+  "(?:use|using|pick|choose|select|switch\\s+to|go\\s+with|post(?:\\s+(?:it|this|that|them|the\\s+post|draft))?\\s+(?:on|to|from|via|under)|draft(?:\\s+(?:it|this|that|them|the\\s+post))?\\s+(?:on|for|to|from|via|under)|publish(?:\\s+(?:it|this|that|them|the\\s+post))?\\s+(?:on|to|from|via|under)|schedule(?:\\s+(?:it|this|that|them|the\\s+post))?\\s+(?:on|for|to|from|via|under)|put(?:\\s+(?:it|this|that|them))?\\s+on|account|handle|profile|channel)";
+
+function currentClauseTail(window: string): string {
+  for (let i = window.length - 1; i >= 0; i -= 1) {
+    const ch = window[i] ?? "";
+    if (ch === "\n" || ch === "!" || ch === "?" || ch === ";" || ch === ":") {
+      return window.slice(i + 1);
+    }
+    if (
+      ch === "." &&
+      (i === window.length - 1 || /\s/.test(window[i + 1] ?? ""))
+    ) {
+      return window.slice(i + 1);
+    }
+  }
+  return window;
+}
+
+function lastWhitespaceSpan(value: string): {
+  beforeEnd: number;
+  wordStart: number;
+} {
+  let i = value.length - 1;
+  while (i >= 0 && !/\s/.test(value[i] ?? "")) i -= 1;
+  const wordStart = i + 1;
+  while (i >= 0 && /\s/.test(value[i] ?? "")) i -= 1;
+  return { beforeEnd: i + 1, wordStart };
+}
+
+function stripTrailingModifiers(prefix: string): string {
+  let trimmed = prefix.trimEnd();
+  for (let step = 0; step < 3 && trimmed.length > 0; step += 1) {
+    const { beforeEnd, wordStart } = lastWhitespaceSpan(trimmed);
+    const word = trimmed.slice(wordStart);
+    if (!SELECTION_MODIFIER_WORDS.has(word.toLowerCase())) break;
+    trimmed = trimmed.slice(0, beforeEnd);
+  }
+  return trimmed;
+}
+
+function isNegatedSelection(window: string): boolean {
+  const clause = currentClauseTail(window);
+  if (NEGATED_SELECTION_PREFIX.test(clause)) return true;
+  let prefix = stripTrailingModifiers(clause);
+  for (let step = 0; step < 5; step += 1) {
+    const sep = LIST_SEPARATOR_SUFFIX.exec(prefix);
+    if (!sep) break;
+    const beforeSep = prefix.slice(0, sep.index).trimEnd();
+    if (!beforeSep) break;
+    let nextPrefix: string | null = null;
+    let remaining = beforeSep;
+    for (let words = 0; words < 3 && remaining.length > 0; words += 1) {
+      const { beforeEnd, wordStart } = lastWhitespaceSpan(remaining);
+      const itemWord = remaining.slice(wordStart);
+      if (!itemWord || /[,()]/.test(itemWord)) break;
+      const beforeItem = remaining.slice(0, beforeEnd);
+      if (NEGATED_SELECTION_PREFIX.test(`${beforeItem} `)) return true;
+      if (words === 0 || LIST_SEPARATOR_SUFFIX.test(beforeItem)) {
+        nextPrefix = beforeItem;
+      }
+      remaining = beforeItem;
+    }
+    if (!nextPrefix) break;
+    prefix = stripTrailingModifiers(nextPrefix);
+  }
+  return false;
+}
+
+function hasPositiveMatch(text: string, pattern: RegExp): boolean {
+  const global = new RegExp(
+    pattern.source,
+    `${pattern.flags.replace("g", "")}g`,
+  );
+  for (const match of text.matchAll(global)) {
+    const start = match.index ?? 0;
+    const window = text.slice(Math.max(0, start - 60), start);
+    if (!isNegatedSelection(window)) return true;
+  }
+  return false;
+}
+
 /** The exact name, never part of a longer one. */
 function contains(text: string, name: string): boolean {
-  return new RegExp(
-    `(^|[^\\p{L}\\p{N}_@])${escape(name)}(?![\\p{L}\\p{N}_])`,
-    "iu",
-  ).test(text);
+  return hasPositiveMatch(
+    text,
+    new RegExp(`(?<![\\p{L}\\p{N}_@])${escape(name)}(?![\\p{L}\\p{N}_])`, "iu"),
+  );
+}
+
+/** Exact @handle match that avoids email addresses and hyphen/dot extensions. */
+function containsHandle(text: string, handle: string): boolean {
+  return hasPositiveMatch(
+    text,
+    new RegExp(
+      `(?<![\\p{L}\\p{N}_@.-])@${escape(handle)}(?![\\p{L}\\p{N}_]|[.-][\\p{L}\\p{N}_])`,
+      "iu",
+    ),
+  );
 }
 
 /**
- * The accounts the request names exactly: an @handle or id, or a Project
- * name when that Project holds only one of the fitting accounts.
+ * Matches a bare handle or single-word display name only when the owner is
+ * explicitly naming a destination (a short standalone answer or explicit
+ * account-selection phrasing), never ordinary prose like "Write about pat."
+ */
+function namesBareAccountToken(text: string, token: string): boolean {
+  const escaped = escape(token);
+  const trimmed = text.trim();
+  if (trimmed.length <= MAX_STANDALONE_ACCOUNT_ANSWER_CHARS) {
+    const standalone = new RegExp(
+      `^(?:@[\\p{L}\\p{N}_.-]+[:,]?\\s+)?(?:(?:yes|yeah|yep|ok|okay|sure|please|go\\s+ahead(?:\\s+with)?|let['’]?s\\s+(?:use|go\\s+with)|use|pick|choose|select|the)(?:[,:]\\s*|\\s+))*${PLATFORM_MODIFIER}(?:${ACCOUNT_NOUN}\\s+)?${escaped}(?:\\s+${PLATFORM_MODIFIER}(?:${ACCOUNT_NOUN}|page|one|please|thanks))*\\s*[.!?]*$`,
+      "iu",
+    );
+    if (standalone.test(trimmed)) {
+      return true;
+    }
+  }
+  const tokenBoundary = `(?<![\\p{L}\\p{N}_@.-])${escaped}(?![\\p{L}\\p{N}_]|[.-][\\p{L}\\p{N}_]|['’]s\\b)`;
+  const prefixSelected = new RegExp(
+    `(?:\\b${BARE_SELECTION_VERB}|(?:^|[,;:.!?]\\s*|\\n)(?:please\\s+)?(?:on|from|via|under|for))\\s+(?:the\\s+)?${PLATFORM_MODIFIER}(?:${ACCOUNT_NOUN}\\s+)?(?:[\\p{L}\\p{N}_@.-]+\\s+(?:and|or)\\s+)?${tokenBoundary}`,
+    "iu",
+  );
+  if (hasPositiveMatch(text, prefixSelected)) return true;
+  const suffixSelected = new RegExp(
+    `${tokenBoundary}\\s+${PLATFORM_MODIFIER}${ACCOUNT_NOUN}\\b`,
+    "iu",
+  );
+  return hasPositiveMatch(text, suffixSelected);
+}
+
+/**
+ * The accounts the request names explicitly: an @handle, a bare handle in
+ * account-selection phrasing, an id, a unique display name, or a Project name
+ * when that Project holds only one of the fitting accounts.
  */
 function namedIn(
   message: string,
   candidates: readonly Candidate[],
 ): Candidate[] {
-  const text = withoutQuotedCopy(currentOwnerInstruction(message));
+  // Unescape markdown-escaped handle characters (e.g. @acme\_hq) outside quotes.
+  const text = withoutQuotedCopy(currentOwnerInstruction(message)).replace(
+    /\\([_.@-])/g,
+    "$1",
+  );
   return candidates.filter((candidate) => {
     const handle = handleOf(candidate);
-    if (handle && contains(text, `@${handle}`)) return true;
+    if (handle && containsHandle(text, handle)) return true;
+    if (handle && namesBareAccountToken(text, handle)) return true;
     if (text.includes(candidate.id)) return true;
+    const displayName = candidate.displayName?.trim() ?? "";
+    if (displayName.length > 0) {
+      const sameDisplayName = candidates.filter(
+        (other) =>
+          (other.displayName?.trim().toLowerCase() ?? "") ===
+          displayName.toLowerCase(),
+      );
+      if (sameDisplayName.length === 1) {
+        if (/\s/.test(displayName)) {
+          if (contains(text, displayName)) return true;
+        } else if (namesBareAccountToken(text, displayName)) {
+          return true;
+        }
+      }
+    }
     const sameProject = candidates.filter(
       (other) => other.project.id === candidate.project.id,
     );
@@ -448,6 +628,7 @@ export async function requireChosenSocialDestination(
       select: {
         id: true,
         externalHandle: true,
+        displayName: true,
         project: { select: { id: true, name: true } },
       },
     },
@@ -464,12 +645,21 @@ export async function requireChosenSocialDestination(
     }
     await refuseAccountlessDraft(authorized, params.projectId, candidates);
   }
-  const named = request ? namedIn(request.userMessage, candidates) : [];
-  if (named.length > 0) {
-    if (named.some((candidate) => candidate.id === params.socialConnectionId))
-      return {};
+  if (params.socialConnectionId && !picked) {
     throw new SokoBotRefusedUnsentError(
-      `The owner named ${labels(named)}. Create the post there, with that socialConnectionId and projectId.`,
+      "That social account was not found on this Project in this workspace, so no draft was saved. Check list_project_social_accounts and pass the matching projectId and active socialConnectionId.",
+    );
+  }
+  const named = request ? namedIn(request.userMessage, candidates) : [];
+  if (named.length === 1 && named[0]) {
+    if (
+      named[0].id === params.socialConnectionId &&
+      named[0].project.id === params.projectId
+    ) {
+      return {};
+    }
+    throw new SokoBotRefusedUnsentError(
+      `The owner named ${label(named[0])}. Create the post there, with that socialConnectionId and projectId.`,
     );
   }
   // When the owner explicitly named a Project that has zero active accounts for

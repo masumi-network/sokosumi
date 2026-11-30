@@ -6977,6 +6977,15 @@ export type StudioProductIdentity = {
     name: string;
 };
 
+export type DrawStudioAgentSvgRequest = {
+    prompt: string;
+    idempotencyKey: string;
+    svg: string;
+    aspectRatio?: '1:1' | '4:3' | '3:4' | '16:9' | '9:16' | '3:2' | '2:3' | '4:5' | '5:4';
+    placementId?: string | null;
+    experimentArm?: StudioRouterArm;
+};
+
 export type StudioAgentBrandContext = {
     brand?: {
         positioning: string;
@@ -12911,6 +12920,7 @@ export type ProjectSeoWorkspace = {
     competitors: Array<ProjectSeoCompetitor>;
     findings: Array<ProjectSeoFinding>;
     actions: Array<ProjectSeoAction>;
+    reviewDismissals?: Array<ProjectSeoReviewTarget>;
     metricsStatus: 'not_connected' | 'available' | 'partial' | 'unavailable';
     metrics: Array<ProjectSeoMetric>;
     searchQueries: ProjectSeoSearchQueries | null;
@@ -13080,6 +13090,7 @@ export type ProjectSeoWorkspace = {
         from: Date;
         to: Date;
         taskId: string;
+        observationId?: string;
         propertyId: string;
         pageUrls: Array<string>;
         measuredPages: Array<{
@@ -13424,6 +13435,7 @@ export type SeoAuditPlan = {
     steps: Array<{
         pageUrl?: string;
         kind?: 'access' | 'fix' | 'content' | 'links' | 'offsite' | 'measure';
+        priority?: 'high' | 'medium' | 'low' | 'uncertain';
         action: string;
         why: string;
         nextCheck: string;
@@ -13712,6 +13724,12 @@ export type ProjectSeoBodyDraft = {
     after: string;
 };
 
+export type ProjectSeoReviewTarget = {
+    kind: 'finding' | 'plan_step' | 'page_speed' | 'discovery_action' | 'property_suggestion' | 'site_target' | 'strategy_action';
+    observationId: string;
+    targetId: string;
+};
+
 export type ProjectSeoMetric = {
     id: string;
     key: string;
@@ -13865,6 +13883,7 @@ export type ProjectSeoIndexAssessedPage = {
 
 export type ProjectSeoSiteEvidence = {
     taskId: string;
+    observationId?: string;
     auditPageUrl: string;
     observedAt: Date;
     sampledPages: Array<string>;
@@ -14479,6 +14498,26 @@ export type SetProjectSeoActionDismissedRequest = {
     observationId: string;
     actionId: string;
     dismissed: boolean;
+};
+
+export type SetProjectSeoReviewDismissedRequest = {
+    kind: 'finding' | 'plan_step' | 'page_speed' | 'discovery_action' | 'property_suggestion' | 'site_target' | 'strategy_action';
+    observationId: string;
+    targetId: string;
+    /**
+     * Other findings in the same displayed issue. All device findings are updated together.
+     */
+    additionalFindingIds?: Array<string>;
+    dismissed: boolean;
+    view?: {
+        scopeId?: string;
+        pageId?: string;
+        pageIds?: Array<string>;
+        from?: string;
+        to?: string;
+        channel?: 'all' | 'organic' | 'ai_assistant';
+        searchType?: 'web' | 'image' | 'video' | 'news' | 'discover' | 'googleNews';
+    };
 };
 
 export type ProjectSeoStatisticsProperties = {
@@ -56265,6 +56304,144 @@ export type ListStudioAgentProductsResponses = {
 
 export type ListStudioAgentProductsResponse = ListStudioAgentProductsResponses[keyof ListStudioAgentProductsResponses];
 
+export type DrawStudioAgentSvgData = {
+    body: DrawStudioAgentSvgRequest;
+    path?: never;
+    query?: never;
+    url: '/image-studio-agent/draw-svg';
+};
+
+export type DrawStudioAgentSvgErrors = {
+    /**
+     * Invalid SVG or request
+     */
+    400: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Project not found
+     */
+    404: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Project is read only or busy
+     */
+    409: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Invalid request or insufficient balance
+     */
+    422: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Studio limit reached
+     */
+    429: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Service unavailable
+     */
+    503: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type DrawStudioAgentSvgError = DrawStudioAgentSvgErrors[keyof DrawStudioAgentSvgErrors];
+
+export type DrawStudioAgentSvgResponses = {
+    /**
+     * Drawing job
+     */
+    200: {
+        data: {
+            id: string;
+            status: 'PENDING' | 'SUBMITTING' | 'QUEUED' | 'RUNNING' | 'SUCCEEDED' | 'FAILED' | 'CANCELED' | 'SUBMISSION_UNCERTAIN' | 'ORPHANED';
+            model: string;
+            settings?: unknown;
+        };
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            pagination?: PaginationMetadata;
+        };
+    };
+};
+
+export type DrawStudioAgentSvgResponse = DrawStudioAgentSvgResponses[keyof DrawStudioAgentSvgResponses];
+
 export type ReadStudioAgentBrandContextData = {
     body?: never;
     path?: never;
@@ -86360,6 +86537,110 @@ export type SetProjectSeoActionDismissedResponses = {
 
 export type SetProjectSeoActionDismissedResponse = SetProjectSeoActionDismissedResponses[keyof SetProjectSeoActionDismissedResponses];
 
+export type SetProjectSeoReviewDismissedData = {
+    body: SetProjectSeoReviewDismissedRequest;
+    headers?: {
+        /**
+         * Optional organization slug to set the organization context.
+         */
+        'X-Organization-Slug'?: string;
+    };
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/projects/{id}/seo/review-dismissals';
+};
+
+export type SetProjectSeoReviewDismissedErrors = {
+    /**
+     * Invalid SEO request
+     */
+    400: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Forbidden
+     */
+    403: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Not found
+     */
+    404: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Concurrent edit or conflicting request
+     */
+    409: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type SetProjectSeoReviewDismissedError = SetProjectSeoReviewDismissedErrors[keyof SetProjectSeoReviewDismissedErrors];
+
+export type SetProjectSeoReviewDismissedResponses = {
+    /**
+     * Review dismissal updated
+     */
+    204: void;
+};
+
+export type SetProjectSeoReviewDismissedResponse = SetProjectSeoReviewDismissedResponses[keyof SetProjectSeoReviewDismissedResponses];
+
 export type ListProjectSeoStatisticsPropertiesData = {
     body?: never;
     headers?: {
@@ -89805,6 +90086,110 @@ export type SetSeoAuditActionDismissedResponses = {
 };
 
 export type SetSeoAuditActionDismissedResponse = SetSeoAuditActionDismissedResponses[keyof SetSeoAuditActionDismissedResponses];
+
+export type SetSeoAuditReviewDismissedData = {
+    body: SetProjectSeoReviewDismissedRequest;
+    headers?: {
+        /**
+         * Optional organization slug to set the organization context.
+         */
+        'X-Organization-Slug'?: string;
+    };
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/seo/audits/{id}/review-dismissals';
+};
+
+export type SetSeoAuditReviewDismissedErrors = {
+    /**
+     * Invalid SEO request
+     */
+    400: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Forbidden
+     */
+    403: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Not found
+     */
+    404: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Concurrent edit or conflicting request
+     */
+    409: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type SetSeoAuditReviewDismissedError = SetSeoAuditReviewDismissedErrors[keyof SetSeoAuditReviewDismissedErrors];
+
+export type SetSeoAuditReviewDismissedResponses = {
+    /**
+     * Review dismissal updated
+     */
+    204: void;
+};
+
+export type SetSeoAuditReviewDismissedResponse = SetSeoAuditReviewDismissedResponses[keyof SetSeoAuditReviewDismissedResponses];
 
 export type ListSeoAuditStatisticsPropertiesData = {
     body?: never;
@@ -102586,6 +102971,21 @@ export type GetMySokoBotTurnResultsErrors = {
         };
     };
     /**
+     * Forbidden
+     */
+    403: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
      * Not Found
      */
     404: {
@@ -106300,6 +106700,21 @@ export type GetSokoBotTurnResultsErrors = {
      * Unauthorized
      */
     401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Forbidden
+     */
+    403: {
         error: string;
         message: string;
         kind?: string;

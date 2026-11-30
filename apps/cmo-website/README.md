@@ -78,7 +78,7 @@ Terms for customer-directed processing. The site remains static.
 ```bash
 python3 scripts/render-legal.py
 python3 scripts/render-legal.py --check
-node --test scripts/test-cookie-consent.mjs
+pnpm --filter cmo-website test
 ```
 
 The EU representative is listed by name and email. VAT information is

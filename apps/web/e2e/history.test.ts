@@ -1,8 +1,7 @@
 import assert from "node:assert/strict";
 import { mkdirSync } from "node:fs";
-import { after, before, describe, test } from "node:test";
-
 import { type Browser, chromium } from "playwright";
+import { afterAll, beforeAll, describe, test } from "vitest";
 
 import { resolveBaseUrl } from "./base-url.ts";
 
@@ -23,12 +22,12 @@ const PROJECTS = [
 ];
 
 let browser: Browser;
-before(async () => {
+beforeAll(async () => {
   if (!STORAGE_STATE) return;
   mkdirSync(RESULTS_DIR, { recursive: true });
   browser = await chromium.launch();
 });
-after(() => browser?.close());
+afterAll(() => browser?.close());
 
 for (const { name, ...viewport } of PROJECTS) {
   describe(`history ${name}`, { skip: !STORAGE_STATE }, () => {

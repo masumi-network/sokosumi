@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import test from "node:test";
+import { test } from "vitest";
 import { createCoreHttpClient } from "../../src/api/http-client.js";
 import { AuthManager } from "../../src/auth/auth-manager.js";
 import { runCoworkersCommand } from "../../src/cli/commands/coworkers.js";

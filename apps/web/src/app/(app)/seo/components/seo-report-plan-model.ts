@@ -4,6 +4,7 @@ import {
   seoCompletionEvent,
   seoSeasonalTiming,
 } from "@sokosumi/utils";
+import type { SeoPlanPriority } from "./seo-plan-message-model";
 import { earlierPlanReports, reportHypotheses } from "./seo-report-history";
 
 type Workspace = ProjectSeoWorkspace;
@@ -92,6 +93,29 @@ export function seoPlanReports(data: Workspace) {
 export const defaultPlanReport = (reports: Report[]) =>
   reports.find((r) => r.planCandidates?.length || r.kind === "audit_full") ??
   reports[0];
+
+/**
+ * The worker's rating of the plan step an action belongs to: the step of the action's own check that names it,
+ * on the step's own page where it names one. Null where the plan rated none: an unrated action shows no rating.
+ */
+export function seoActionPlanPriority(
+  data: Workspace,
+  action: Pick<
+    ProjectSeoWorkspace["actions"][number],
+    "id" | "observationId" | "pageUrl"
+  >,
+): SeoPlanPriority | null {
+  const plan = data.observations.find(
+    (row) => row.id === action.observationId,
+  )?.auditPlan;
+  const step = plan?.steps.find(
+    (step) =>
+      step.priority &&
+      step.actionIds.includes(action.id) &&
+      (!step.pageUrl || step.pageUrl === action.pageUrl),
+  );
+  return step?.priority ?? null;
+}
 
 export function seoReportPlan(
   data: Workspace,

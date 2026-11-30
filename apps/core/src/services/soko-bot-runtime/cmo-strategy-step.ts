@@ -1,4 +1,5 @@
 import { setTimeout as sleep } from "node:timers/promises";
+import type { Prisma } from "@sokosumi/database";
 import {
   type CmoCalendarEntry,
   cmoAppliesChanges,
@@ -25,6 +26,7 @@ import { gatewayCallUsage } from "@/lib/soko-bot/gateway-cost";
 import { SOKO_BOT_JEV_MODEL } from "@/lib/soko-bot/jev";
 import { modelCallTelemetryFor } from "@/lib/soko-bot/model-call-roles";
 import { sokoBotModelRequest } from "@/lib/soko-bot/model-policy";
+import { persistedToolResult } from "@/lib/soko-bot/persisted-value";
 import {
   RuntimeEventLog,
   runtimeEvent,
@@ -34,6 +36,7 @@ import {
   applyCmoChange,
   type CmoApplyOutcome,
   type CmoTurnSourceExcerpts,
+  formatProjectLocalDate,
   loadPreviousAssistantReply,
   loadTurnSourceExcerpts,
   ownerChatApproves,
@@ -41,10 +44,7 @@ import {
 } from "@/services/cmo-apply-changes.service";
 import { cmoApplyLogOf } from "@/services/cmo-change-apply.service";
 import { loadCmoMarketingContext } from "@/services/cmo-context.service";
-import {
-  findCusoForBot,
-  startCmoProductionForProject,
-} from "@/services/cmo-cuso.service";
+import { findCusoForBot } from "@/services/cmo-cuso.service";
 import { CMO_MONTH_CALENDAR_MODEL } from "@/services/cmo-month-calendar.service";
 import {
   cmoCalendarLanguage,
@@ -60,6 +60,7 @@ import {
   listMarketingStrategyPosts,
   type MarketingStrategyPost,
   parseMarketingPlan,
+  planTimeZone,
   UNPUBLISHED_POST_STATUSES,
   withMarketingFiles,
 } from "@/services/marketing-strategy.service";
@@ -1532,7 +1533,7 @@ export function cmoStrategyStepAnswer(
       ...(surfaceOutside ? outsideFields : {}),
       next: surfaceOutside
         ? `The change is saved as a new strategy version that waits for the owner's approval; no planned post has changed yet. Do the rest of what the owner asked in this turn, then tell them what the change does (toOwner says it), that it takes effect once they approve it, and what else you did.${outsideNote}${clippedNote}${incompleteNote}`
-        : "The change is saved as a new strategy version that waits for the owner's approval; no upcoming post has changed yet. Do the rest of what the owner asked in this turn, then tell them what the change does (toOwner says it), that it takes effect once they approve it, and what else you did.",
+        : "The change is saved as a new strategy version that waits for the owner's approval; this strategy version has not changed any planned posts yet. Do the rest of what the owner asked in this turn, then tell them what the change does (toOwner says it), that the strategy change takes effect once they approve it, and what else you did.",
     };
   }
   return {
@@ -1552,6 +1553,11 @@ export interface OwnerApplyGateResult {
   costUsd: number;
 }
 
+async function resolveCusoTimeZone(sokoBotId: string): Promise<string> {
+  const cuso = await findCusoForBot(sokoBotId);
+  return cuso ? planTimeZone(cuso.projectId) : "UTC";
+}
+
 /**
  * Decides before generation whether this chat change carries the owner's
  * direct approval (G1: top-level direct human owner/admin chat, never a
@@ -1565,14 +1571,19 @@ export async function resolveOwnerApplyGate(
       id: string;
       versionId: string | null;
       actingUserId: string | null;
+      sokoBotId?: string;
     };
     strategyTurn: boolean;
     change: string | null;
     ownerMessage: string;
+    /** Originating owner turn timestamp for resolving relative dates in intent check. */
+    ownerMessageAt?: Date;
   },
   deps: {
     approves?: typeof ownerChatApproves;
     previousReply?: typeof loadPreviousAssistantReply;
+    loadSourceExcerpts?: typeof loadTurnSourceExcerpts;
+    loadTimeZone?: (sokoBotId: string) => Promise<string>;
     requestsChange?: typeof ownerChatRequestsChange;
   } = {},
 ): Promise<OwnerApplyGateResult> {
@@ -1588,13 +1599,30 @@ export async function resolveOwnerApplyGate(
   if (!(await approves(input.turn))) {
     return { apply: false, costUsd: 0 };
   }
-  const previousAssistantReply = await (
-    deps.previousReply ?? loadPreviousAssistantReply
-  )(input.turn.id);
+  const loadSources = deps.loadSourceExcerpts ?? loadTurnSourceExcerpts;
+  const loadTimeZone = deps.loadTimeZone ?? resolveCusoTimeZone;
+  const [previousAssistantReply, sourceReads, timeZone] = await Promise.all([
+    (deps.previousReply ?? loadPreviousAssistantReply)(input.turn.id),
+    loadSources(input.turn.id).catch(
+      (): CmoTurnSourceExcerpts | undefined => undefined,
+    ),
+    input.ownerMessageAt
+      ? input.turn.sokoBotId
+        ? loadTimeZone(input.turn.sokoBotId).catch(() => "UTC")
+        : Promise.resolve("UTC")
+      : Promise.resolve(undefined),
+  ]);
+  const currentDate =
+    input.ownerMessageAt && timeZone
+      ? formatProjectLocalDate(input.ownerMessageAt, timeZone)
+      : undefined;
   const intent = await (deps.requestsChange ?? ownerChatRequestsChange)({
     ownerMessage: input.ownerMessage,
     proposedChange: input.change,
     previousAssistantReply,
+    ...(sourceReads ? { sourceExcerpts: sourceReads.excerpts } : {}),
+    ...(currentDate ? { currentDate } : {}),
+    ...(timeZone ? { timeZone } : {}),
   });
   if (!intent.approved) {
     return {
@@ -1608,6 +1636,105 @@ export async function resolveOwnerApplyGate(
     ...(previousAssistantReply ? { previousAssistantReply } : {}),
     costUsd: intent.costUsd,
   };
+}
+
+export interface SyncChildSaveStrategyInput {
+  turnId: string;
+  parentToolCallId: string;
+  versionId: string;
+  receipts: string[];
+  refused: string[];
+}
+
+function isPlainRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+/**
+ * Updates a child `save_strategy` tool-call result after `withOwnerApply`
+ * approves the same version, so the chronological tool-call log never keeps a
+ * stale `approved: false` / `"unchanged: ..."` receipt for an approved version.
+ */
+export function synchronizedSaveStrategyResult(
+  stored: unknown,
+  input: Pick<SyncChildSaveStrategyInput, "versionId" | "receipts" | "refused">,
+): Record<string, unknown> {
+  const base: Record<string, unknown> = isPlainRecord(stored)
+    ? { ...stored }
+    : {};
+  if (base.truncated === true) {
+    // Drop stale truncated preview text that may still quote approved:false or
+    // "unchanged: they follow this version once the owner approves it".
+    delete base.preview;
+  }
+  const upcomingPosts =
+    input.receipts.length > 0
+      ? "applied: upcoming posts updated to match this approved version"
+      : input.refused.length > 0
+        ? "applied: strategy approved, but planned post edits were refused (see postsNotChanged)"
+        : "checked: no upcoming plan post needed changes";
+  return {
+    ...base,
+    saved: typeof base.saved === "string" ? base.saved : "strategy",
+    versionId: input.versionId,
+    approved: true,
+    upcomingPosts,
+    ...(input.receipts.length > 0 ? { postsChanged: input.receipts } : {}),
+    ...(input.refused.length > 0 ? { postsNotChanged: input.refused } : {}),
+  };
+}
+
+interface ChildSaveStrategyStore {
+  findMany: (args: {
+    where: {
+      turnId: string;
+      capability: "save_strategy";
+      status: "COMPLETED";
+      toolCallId: { startsWith: string };
+    };
+    select: { id: true; targetId: true; result: true };
+  }) => Promise<
+    Array<{ id: string; targetId: string | null; result: unknown }>
+  >;
+  update: (args: {
+    where: { id: string };
+    data: { result: Prisma.InputJsonValue };
+  }) => Promise<unknown>;
+}
+
+/**
+ * Synchronizes completed child `save_strategy` rows recorded under this
+ * `write_strategy` call once `withOwnerApply` promotes `versionId` to approved.
+ */
+export async function syncChildSaveStrategyToolCalls(
+  input: SyncChildSaveStrategyInput,
+  store: ChildSaveStrategyStore = prisma.sokoBotToolCall,
+): Promise<number> {
+  const rows = await store.findMany({
+    where: {
+      turnId: input.turnId,
+      capability: "save_strategy",
+      status: "COMPLETED",
+      toolCallId: { startsWith: `${input.parentToolCallId}:save:` },
+    },
+    select: { id: true, targetId: true, result: true },
+  });
+  let updated = 0;
+  for (const row of rows) {
+    const matchesVersion =
+      row.targetId === input.versionId ||
+      (isPlainRecord(row.result) && row.result.versionId === input.versionId);
+    if (!matchesVersion) continue;
+    const nextResult = synchronizedSaveStrategyResult(row.result, input);
+    await store.update({
+      where: { id: row.id },
+      data: {
+        result: persistedToolResult(nextResult, "save_strategy"),
+      },
+    });
+    updated += 1;
+  }
+  return updated;
 }
 
 /**
@@ -1643,7 +1770,7 @@ export async function withOwnerApply(
       approvedAt?: Date | null;
     } | null>;
     loadSourceExcerpts?: typeof loadTurnSourceExcerpts;
-    startProduction?: typeof startCmoProductionForProject;
+    syncChildSaveStrategyCalls?: typeof syncChildSaveStrategyToolCalls;
     listOutsidePlanPosts?: typeof listOutsidePlanUpcomingPosts;
   } = {},
 ): Promise<StepEnd> {
@@ -1920,17 +2047,25 @@ export async function withOwnerApply(
     | null
     | undefined;
   if (apply.applied) {
+    // Synchronize nested save_strategy tool-call rows recorded during this step
+    // so the turn log never retains a later approved:false receipt for the
+    // version that withOwnerApply just promoted to approved:true.
+    await (deps.syncChildSaveStrategyCalls ?? syncChildSaveStrategyToolCalls)({
+      turnId: turn.id,
+      parentToolCallId: input.toolInput.toolCallId,
+      versionId: end.versionId,
+      receipts: apply.receipts,
+      refused: apply.refused,
+    }).catch(() => undefined);
     try {
       knownVersion = await loadVersion(end.versionId);
     } catch {
       knownVersion = null;
     }
-    if (knownVersion && apply.receipts.length > 0) {
-      // New and rewritten drafts get their words and pictures from production.
-      await (deps.startProduction ?? startCmoProductionForProject)(
-        knownVersion.projectId,
-      ).catch(() => {});
-    }
+    // Production is deferred until after this foreground CHAT turn settles
+    // (afterCmoTurn -> startCmoProduction(..., { onlyIfPending: true })) so no
+    // concurrent EVENT run races CHAT's update_social_post/report_update calls
+    // or spawns when zero undrafted pieces remain.
   }
   const outside = apply.applied
     ? await loadOutside(end.versionId, knownVersion, {
@@ -2055,6 +2190,7 @@ export async function writeCmoStrategy(
           strategyTurn,
           change,
           ownerMessage: turn.userMessage,
+          ownerMessageAt: turn.createdAt,
         }).catch(
           (): OwnerApplyGateResult => ({
             apply: false,

@@ -1,6 +1,8 @@
 import { sharedTable } from "@sokosumi/database/sql-tables";
 import {
   A2A_SCENARIOS,
+  CMO_PRODUCTION_TURN_PREFIX,
+  isSokoBotSilentAnswer,
   type ScenarioCheck,
   type SokoBotScenario,
 } from "@sokosumi/soko-bot";
@@ -598,13 +600,30 @@ export async function pollA2aChain(input: {
   return { kind: "done", turnIds, timedOut: false };
 }
 
-/** The chain as one turn: the owner's route, every call, the last answer. */
+/** The chain as one turn: the owner's route, every call, the last owner-facing answer. */
 export async function loadA2aChain(turnIds: string[]) {
   const turns = await Promise.all(turnIds.map((id) => loadLabScenarioTurn(id)));
   const first = turns[0]!;
   const last = turns.at(-1)!;
+  const hasSpokenAnswer = (turn: (typeof turns)[number]) =>
+    typeof turn.finalAnswer === "string" &&
+    turn.finalAnswer.trim().length > 0 &&
+    !isSokoBotSilentAnswer(turn.finalAnswer);
+  // A background CMO production run or silent turn ("Nothing to add.") must not
+  // overwrite the owner's actual chat reply as the chain's finalAnswer.
+  const answerTurn =
+    [...turns]
+      .reverse()
+      .find(
+        (turn) =>
+          !turn.clientTurnId?.startsWith(CMO_PRODUCTION_TURN_PREFIX) &&
+          hasSpokenAnswer(turn),
+      ) ??
+    [...turns].reverse().find(hasSpokenAnswer) ??
+    last;
   const merged = {
     ...last,
+    finalAnswer: answerTurn.finalAnswer,
     userMessage: turns.map((turn) => turn.userMessage).join("\n\n"),
     contextPacket: turns.map((turn) => turn.contextPacket),
     status:

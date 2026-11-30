@@ -1,8 +1,11 @@
 "use client";
 
+import { seoIssueKey } from "@sokosumi/utils";
+
 import { ChevronDown } from "lucide-react";
 import { useTranslations } from "next-intl";
 import type { ReactNode } from "react";
+import { Button } from "@/components/ui/button";
 import { HOLDER_ITEM_CLASS } from "@/components/ui/holder-surface";
 import { useSeoResultTranslations } from "@/i18n/use-seo-result-translations";
 import { cn } from "@/lib/utils";
@@ -13,7 +16,12 @@ import {
 } from "./seo-overview-model";
 import { SeoPages } from "./seo-pages";
 import {
+  seoReviewDismissals,
+  seoReviewTargetId,
+} from "./seo-review-dismissals";
+import {
   SeoDate,
+  SeoFoldSummary,
   SeoPageLink,
   SeoSection,
   SeoSeverity,
@@ -32,18 +40,43 @@ const quietPrefix = (chunks: ReactNode) => (
   <span className="text-muted-foreground font-normal">{chunks}</span>
 );
 
-function SeoFindingList({
-  data,
+/**
+ * One row per issue, each opening its evidence: on the Overview tab, and in an action's dialog for the issues
+ * the action fixes. A row dismisses its own findings only: the action that fixes them stays.
+ */
+export function SeoFindingList({
+  model,
   findings,
+  showPage = true,
 }: {
-  data: SeoWorkspaceModel["data"];
+  model: SeoWorkspaceModel;
   findings: ReturnType<typeof seoOverviewModel>["issues"];
+  /** False where the surface around the list already names the page, as an action's dialog does. */
+  showPage?: boolean;
 }) {
   const result = useSeoResultTranslations("App.Seo");
+  const { data } = model;
+  const reviewDismissals = seoReviewDismissals(data);
   const sameDayAsTile = useSeoTileDay(data);
+  const { canEdit } = data.availableActions;
   // The check's own time; its rows may carry later times per device.
   const checkedAt = (finding: Parameters<typeof seoCheckedAt>[1]) =>
     seoCheckedAt(data, finding);
+  // Every device of the row dismissed: the row says so, and offers its Restore.
+  const gone = (finding: SeoFinding) =>
+    finding.findingIds.every((id) =>
+      reviewDismissals.has({
+        kind: "finding",
+        observationId: finding.observationId,
+        targetId: id,
+      }),
+    );
+  function dismiss(finding: SeoFinding) {
+    return model.setReviewDismissed(
+      findingReviewTargets(finding),
+      !gone(finding),
+    );
+  }
   return (
     <ul
       className={cn(
@@ -55,7 +88,7 @@ function SeoFindingList({
         const affectedUrl = finding.relatedPageUrl ?? finding.pageUrl;
         // A test name alone reads like a pass, so the row says it is an issue.
         return (
-          <li key={finding.id}>
+          <li key={seoIssueKey(finding)}>
             <details className="group text-sm">
               <summary className="focus-visible:ring-ring grid cursor-pointer list-none grid-cols-[minmax(0,1fr)_auto] items-start sm:grid-cols-[minmax(0,1fr)_auto_auto] gap-x-3 gap-y-0.5 rounded-sm px-4 py-2.5 group-open:pb-1 focus-visible:ring-2 focus-visible:outline-none [&::-webkit-details-marker]:hidden">
                 {/* Plain wrap, as an action title: balanced lines ended the first line at half the row. */}
@@ -96,12 +129,14 @@ function SeoFindingList({
               <div className="text-muted-foreground space-y-3 px-4 pb-3">
                 {/* The page keeps its place under the title, as in an open action card: there it is the link. */}
                 <div className="flex flex-col items-start gap-0.5">
-                  <SeoPageLink
-                    url={finding.pageUrl}
-                    site={seoSiteUrl(data)}
-                    label={seoPageLabel(data, finding.pageUrl)}
-                    quiet
-                  />
+                  {showPage ? (
+                    <SeoPageLink
+                      url={finding.pageUrl}
+                      site={seoSiteUrl(data)}
+                      label={seoPageLabel(data, finding.pageUrl)}
+                      quiet
+                    />
+                  ) : null}
                   <span className="flex sm:hidden">
                     <SeoSeverity severity={finding.severity} />
                   </span>
@@ -146,6 +181,23 @@ function SeoFindingList({
                     </SeoSource>
                   </p>
                 )}
+                {gone(finding) ? (
+                  <p className="text-xs">{result("actions.dismissed.chip")}</p>
+                ) : null}
+                {canEdit ? (
+                  // A quiet word under the evidence: the open row's own content is what the check found.
+                  <Button
+                    size="sm"
+                    variant="link"
+                    className="text-muted-foreground px-0"
+                    loading={model.pending}
+                    onClick={() => void dismiss(finding)}
+                  >
+                    {gone(finding)
+                      ? result("actions.dismissed.restore")
+                      : result("actions.dismiss")}
+                  </Button>
+                ) : null}
               </div>
             </details>
           </li>
@@ -155,32 +207,103 @@ function SeoFindingList({
   );
 }
 
+/** The findings behind one issue row, as the dismissals that hide them name each. */
+function findingReviewTargets(finding: SeoFinding) {
+  const additionalFindingIds = finding.findingIds.filter(
+    (id) => id !== finding.id,
+  );
+  return {
+    kind: "finding" as const,
+    observationId: finding.observationId,
+    targetId: seoReviewTargetId.finding(finding),
+    ...(additionalFindingIds.length > 0 && { additionalFindingIds }),
+  };
+}
+
+type SeoFinding = ReturnType<typeof seoOverviewModel>["issues"][number];
+
 /** Site health: what the checks found, page by page and over time. */
 export function SeoHealth({ model }: { model: SeoWorkspaceModel }) {
   const t = useTranslations("App.Seo");
   const result = useSeoResultTranslations("App.Seo");
   const { data } = model;
+  const reviewDismissals = seoReviewDismissals(data);
   const overview = seoOverviewModel(data);
   const { current, earlier } = seoIssueScope(data, overview.issues);
-  const currentIds = new Set(current.map((finding) => finding.id));
-  const unplanned = overview.unplanned.filter((finding) =>
-    currentIds.has(finding.id),
+  const currentIds = new Set(current.map(seoIssueKey));
+  // A dismissed issue left the lists; one of its devices dismissed alone keeps the row, for the others.
+  const dismissed = (finding: SeoFinding) =>
+    finding.findingIds.every((id) =>
+      reviewDismissals.has({
+        kind: "finding",
+        observationId: finding.observationId,
+        targetId: id,
+      }),
+    );
+  const unplannedAll = overview.unplanned.filter((finding) =>
+    currentIds.has(seoIssueKey(finding)),
   );
+  const unplanned = unplannedAll.filter((finding) => !dismissed(finding));
+  const earlierShown = earlier.filter((finding) => !dismissed(finding));
+  // Only an issue the lists showed stands in the fold: one an action fixes is the action's to dismiss.
+  const dismissedRows = [...unplannedAll, ...earlier].filter(dismissed);
+  function restore(finding: SeoFinding) {
+    return model.setReviewDismissed(findingReviewTargets(finding), false);
+  }
   return (
     <div className="space-y-5">
       {unplanned.length ? (
         <SeoSection title={t("overview.findings")}>
           {/* One list, one row per issue that no action fixes: the row opens its evidence. */}
-          <SeoFindingList data={data} findings={unplanned} />
+          <SeoFindingList model={model} findings={unplanned} />
         </SeoSection>
       ) : null}
-      {earlier.length ? (
+      {earlierShown.length ? (
         <SeoSection
           lang="en"
-          title={result("overview.earlierFindings", { count: earlier.length })}
+          title={result("overview.earlierFindings", {
+            count: earlierShown.length,
+          })}
         >
-          <SeoFindingList data={data} findings={earlier} />
+          <SeoFindingList model={model} findings={earlierShown} />
         </SeoSection>
+      ) : null}
+      {dismissedRows.length > 0 && data.availableActions.canEdit ? (
+        // The issues the reader dismissed stay here for their Restore, apart from the ones the checks still list.
+        <details
+          className={HOLDER_ITEM_CLASS}
+          data-testid="seo-dismissed-findings"
+        >
+          <SeoFoldSummary className="min-h-11 justify-between px-4 py-2 text-sm font-medium">
+            {t("actions.dismissed.title", { count: dismissedRows.length })}
+          </SeoFoldSummary>
+          <ul
+            className="border-t"
+            aria-label={t("actions.dismissed.title", {
+              count: dismissedRows.length,
+            })}
+          >
+            {dismissedRows.map((finding) => (
+              <li
+                key={seoIssueKey(finding)}
+                className="flex items-start gap-3 px-4 py-2.5"
+              >
+                <span lang="en" className="min-w-0 flex-1 text-sm break-words">
+                  {checkName(finding.title)}
+                </span>
+                <Button
+                  size="sm"
+                  variant="link"
+                  className="text-muted-foreground shrink-0"
+                  loading={model.pending}
+                  onClick={() => void restore(finding)}
+                >
+                  {t("actions.dismissed.restore")}
+                </Button>
+              </li>
+            ))}
+          </ul>
+        </details>
       ) : null}
       {/* The empty Actions list above says it already: only there, with no action and no strategy step. */}
       {overview.hasFailedChecks &&

@@ -1367,12 +1367,19 @@ function MessageActionControls({
 // and covers the tail of the line above instead — one you have finished
 // reading, rather than the first line of the message you are pointing at. The
 // quarter left behind is what keeps it attached to its own row.
+//
+// A header carrying Jev's tags has no empty lane either. It lifts all the
+// way, its bottom on the row's top edge: three quarters would still cover
+// the top of the tags and their actions.
 const MESSAGE_ACTIONS_PILL_CLASS =
   "border-border bg-background absolute top-0 right-2 items-center gap-0.5 rounded-full border p-0.5 shadow-sm";
 
 /** Where the pill rides, by what the row leads with. See the class above. */
-function messageActionsPillLiftClass(isContinuation: boolean): string {
-  return isContinuation ? "-translate-y-3/4" : "-translate-y-1/4";
+function messageActionsPillLiftClass(
+  lead: "header" | "continuation" | "tags",
+): string {
+  if (lead === "tags") return "-translate-y-full";
+  return lead === "continuation" ? "-translate-y-3/4" : "-translate-y-1/4";
 }
 
 // Debounce the reveal: scrolling drags a stationary pointer across row after
@@ -1405,7 +1412,7 @@ function MessageActions({
   showCopyLinkButton,
   showEditButton,
   showDeleteButton,
-  isContinuation,
+  lead,
 }: {
   message: ChatRoomMessage;
   onToggleReaction?: (message: ChatRoomMessage, emoji: string) => void;
@@ -1430,8 +1437,12 @@ function MessageActions({
   showCopyLinkButton: boolean;
   showEditButton: boolean;
   showDeleteButton: boolean;
-  /** No header on the row, so the pill has no empty lane to park in. */
-  isContinuation: boolean;
+  /**
+   * What the row's first line holds, which sets how far the pill lifts.
+   * "continuation": no header on the row, so the pill has no empty lane to
+   * park in.
+   */
+  lead: "header" | "continuation" | "tags";
 }) {
   const [moreOpen, setMoreOpen] = useState(false);
   const frequentlyUsedEmojis = useFrequentlyUsedEmojis();
@@ -1454,9 +1465,12 @@ function MessageActions({
       data-message-actions="hover"
       className={cn(
         MESSAGE_ACTIONS_PILL_CLASS,
-        messageActionsPillLiftClass(isContinuation),
+        messageActionsPillLiftClass(lead),
         "hidden transition-[opacity,pointer-events] transition-discrete focus-within:opacity-100 [@media(hover:hover)]:pointer-events-none [@media(hover:hover)]:flex [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover:opacity-100",
         MESSAGE_ACTIONS_PILL_REVEAL_DELAY_CLASS,
+        // One floating layer at a time: the tag editor's popover opens
+        // beside the pill, so the pill steps away while it is open.
+        "group-has-[[data-testid=message-signal-edit][data-state=open]]:invisible",
         // The upper half covers the row above, and an opacity-0 pill still
         // takes clicks, so it takes the pointer only on row hover or focus.
         // Not while More is open: Radix makes the page inert, and an explicit
@@ -2681,12 +2695,15 @@ export const ChatMessageRow = memo(function ChatMessageRow({
       (message.resultPreviews ?? []).length > 0);
   const hasSokoBotFooter =
     !isDeleted && hasSokoBotMessageFooter(message.metadata);
-  // Jev's chips draw a row of their own under the text when there is one.
-  const hasSignalRow =
+  // Jev's chips land seconds after the message. They sit on the name line,
+  // so the message keeps its height; a continuation has no name line and
+  // draws them as a row of their own under the text.
+  const hasSignals =
     !isDeleted &&
     message.signal != null &&
     (signalChips(message.signal, currentUserId).length > 0 ||
       message.signal.loopClosedAt != null);
+  const hasSignalRow = hasSignals && isContinuation;
   const contentEndsTheRow =
     !isEditing &&
     !hasReactionRow &&
@@ -2917,7 +2934,8 @@ export const ChatMessageRow = memo(function ChatMessageRow({
       )}
       <div
         className={cn(
-          "min-w-0 max-w-full flex-1 overflow-x-clip",
+          // A container, so the name line folds Jev's tags by its own width.
+          "@container min-w-0 max-w-full flex-1 overflow-x-clip",
           isContinuation ? "space-y-1" : "space-y-1.5",
           // No reserve here: padding on the column shortens every line to
           // protect the one that can collide. The reserve is inline, on the
@@ -2930,7 +2948,17 @@ export const ChatMessageRow = memo(function ChatMessageRow({
             <MessagePinnedLabel className="block" />
           ) : null
         ) : (
-          <div className="flex min-w-0 flex-wrap items-baseline gap-x-2.5 gap-y-1">
+          <div
+            className={cn(
+              // One line, with or without tags: the name truncates instead
+              // of the line wrapping, so the message keeps its height when
+              // Jev's tags land. A floor keeps some of the name beside a long
+              // first tag. The name gives way first (shrink 1000), so a short
+              // tag is never cut while the name has room to give; expanded
+              // tags may wrap.
+              "flex min-w-0 flex-nowrap items-baseline gap-x-2.5 gap-y-1 has-[[data-expanded]]:flex-wrap [&>:first-child]:min-w-16 [&>:first-child]:shrink-[1000]",
+            )}
+          >
             <ChatMessageSenderName
               sender={sender}
               currentUserId={currentUserId}
@@ -2947,12 +2975,20 @@ export const ChatMessageRow = memo(function ChatMessageRow({
               reserveHeaderWidth
               outboundErrorMessage={readOutboundErrorMessage(message)}
               outboundContentLength={message.content.length}
-              className="text-muted-foreground text-xs leading-none"
+              className="text-muted-foreground shrink-0 text-xs leading-none whitespace-nowrap"
             />
             {showEdited && editedAt != null ? (
               <MessageEditedLabel editedAt={editedAt} />
             ) : null}
             {showPinned ? <MessagePinnedLabel /> : null}
+            {hasSignals ? (
+              <MessageSignalBar
+                message={message}
+                currentUserId={currentUserId}
+                usersById={usersById}
+                placement="nameLine"
+              />
+            ) : null}
           </div>
         )}
         <div
@@ -3271,7 +3307,9 @@ export const ChatMessageRow = memo(function ChatMessageRow({
               showCopyLinkButton={canCopyLink}
               showEditButton={canEdit}
               showDeleteButton={canDelete}
-              isContinuation={isContinuation}
+              lead={
+                isContinuation ? "continuation" : hasSignals ? "tags" : "header"
+              }
             />
           ) : null}
           {sheetMounted ? (
