@@ -8,6 +8,20 @@ import { jsonInput } from "@/helpers/prisma-json";
 import { calendarMailboxReferences } from "@/lib/soko-bot/calendar-contact-links";
 import { urlsIn } from "@/lib/soko-bot/citations";
 
+const issuedCalendarCursor = Symbol("issued calendar cursor");
+
+/** Mark the issued cursor in memory. Caller-supplied JSON cannot carry this symbol. */
+export function markCalendarCursor<T extends { nextCursor?: string }>(
+  page: T,
+): T {
+  if (page.nextCursor !== undefined) {
+    Object.defineProperty(page, issuedCalendarCursor, {
+      value: page.nextCursor,
+    });
+  }
+  return page;
+}
+
 const PERSISTED_VALUE_MAX_DEPTH = 8;
 /** What a tool call row keeps whole; past it only a preview. */
 export const TOOL_RESULT_MAX_BYTES = 16_384;
@@ -60,6 +74,15 @@ export function sanitizePersistedValue(
     PERSISTED_COLLECTION_MAX_ITEMS,
   );
   for (const [key, entry] of entries) {
+    if (
+      key === "nextCursor" &&
+      typeof entry === "string" &&
+      issuedCalendarCursor in value &&
+      value[issuedCalendarCursor] === entry
+    ) {
+      result[key] = entry;
+      continue;
+    }
     const safeKey = redactSokoBotSensitiveText(key);
     result[safeKey] = containsSokoBotSensitiveMaterial(`${key}: value`)
       ? redactSokoBotSensitiveText(`${key}: value`)
