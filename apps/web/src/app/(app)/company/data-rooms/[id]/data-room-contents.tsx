@@ -92,10 +92,11 @@ export function DataRoomContents({
   const changed = order.some((row, index) => row.path !== rows[index]?.path);
 
   // The room is its folder in Files: an upload here is an upload there.
-  async function upload(files: FileList) {
+  // A FileList is live: the input's reset below empties it, so copy it first.
+  async function upload(files: File[]) {
     setUploading(true);
     let failed = 0;
-    for (const file of Array.from(files)) {
+    for (const file of files) {
       try {
         await uploadDriveFile(file, {
           ...(store.scope === "org"
@@ -122,7 +123,8 @@ export function DataRoomContents({
         className="sr-only"
         aria-label={t("upload")}
         onChange={(event) => {
-          if (event.target.files?.length) void upload(event.target.files);
+          if (event.target.files?.length)
+            void upload(Array.from(event.target.files));
           event.target.value = "";
         }}
       />

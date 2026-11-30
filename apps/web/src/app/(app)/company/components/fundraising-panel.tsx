@@ -279,11 +279,12 @@ function RoomDocuments({ room }: { room: Company["rooms"][number] }) {
   const fileInput = useRef<HTMLInputElement>(null);
   const [uploading, setUploading] = useState(false);
 
-  async function upload(files: FileList) {
+  // A FileList is live: the input's reset below empties it, so copy it first.
+  async function upload(files: File[]) {
     if (!organizationId) return;
     setUploading(true);
     let failed = 0;
-    for (const file of Array.from(files)) {
+    for (const file of files) {
       try {
         await uploadDriveFile(file, {
           scope: "org",
@@ -326,7 +327,8 @@ function RoomDocuments({ room }: { room: Company["rooms"][number] }) {
           className="sr-only"
           aria-label={t("uploadToRoom")}
           onChange={(event) => {
-            if (event.target.files?.length) void upload(event.target.files);
+            if (event.target.files?.length)
+              void upload(Array.from(event.target.files));
             event.target.value = "";
           }}
         />
