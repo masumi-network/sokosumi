@@ -77,7 +77,12 @@ export async function requireUnattendedPostIsAllowed(
 
 /** Post into a room the bot belongs to, as the bot's Soko Bot identity. */
 export async function postChat(
-  runtime: RuntimeOperations,
+  runtime: Pick<
+    RuntimeOperations,
+    | "requireMutationAuthority"
+    | "requireChatMembership"
+    | "requireUnattendedPostIsAllowed"
+  >,
   authorized: AuthorizedSokoBotRuntime,
   input: {
     roomId: string;
@@ -114,6 +119,17 @@ export async function postChat(
     );
   }
   const persist = async (tx: Prisma.TransactionClient) => {
+    // Take the turn's runtime-event advisory lock BEFORE requireMutationAuthority
+    // (which locks soko_bot_turn FOR UPDATE) so chat writes and RuntimeEventLog
+    // taint appends always acquire locks in the exact same order (advisory ->
+    // soko_bot_turn -> soko_bot) and can never deadlock.
+    let webTaintedUnattended = false;
+    if (authorized.turn.source !== "CHAT") {
+      const { lockTurnRuntimeEvents } = await import(
+        "@/lib/soko-bot/turn-loop"
+      );
+      await lockTurnRuntimeEvents(tx, authorized.turn.id);
+    }
     await runtime.requireMutationAuthority(
       tx,
       authorized,
@@ -149,11 +165,36 @@ export async function postChat(
     // Who this post summons. A bot may address another bot, but every hop is
     // counted: past the ceiling the message still posts and simply stops being
     // a summons, so an unattended exchange cannot run for ever.
+    // On a web-tainted unattended turn (SCHEDULE / schedule ADMIN_RETRY),
+    // recheck the pinned schedule grant, live revocation, and internal-channel
+    // membership inside this write transaction, and never summon Coworkers or
+    // other Soko Bots from fetched/untrusted text.
     const chainDepth = nextChatChainDepth(authorized.turn.chainDepth);
+    if (authorized.turn.source !== "CHAT") {
+      const { isTainted, SokoBotTaintedActionError } = await import(
+        "@/lib/soko-bot/turn-loop"
+      );
+      webTaintedUnattended = await isTainted(authorized.turn.id, tx);
+      if (webTaintedUnattended) {
+        const { requireTaintedSchedulePostAllowed } = await import(
+          "@/lib/soko-bot/owner-schedule-taint"
+        );
+        const check = await requireTaintedSchedulePostAllowed(
+          tx,
+          authorized.turn.id,
+          room.id,
+        );
+        if (!check.allowed) {
+          throw new SokoBotTaintedActionError("post_chat", check.detail);
+        }
+      }
+    }
+    const mayWakeMentions =
+      chatChainMayWake(chainDepth) && !webTaintedUnattended;
     // Backstop the hop counter cannot provide: it reasons pairwise, so three
     // bots in a triangle could defeat it. This does not care who produced the
     // traffic, only how much of it a room has taken lately.
-    const roomCoworkers = chatChainMayWake(chainDepth)
+    const roomCoworkers = mayWakeMentions
       ? await tx.chatRoomCoworkerMember.findMany({
           where: { roomId: room.id },
           select: {
@@ -161,7 +202,7 @@ export async function postChat(
           },
         })
       : [];
-    const roomSokoBots = chatChainMayWake(chainDepth)
+    const roomSokoBots = mayWakeMentions
       ? await tx.chatRoomSokoBotMember.findMany({
           where: {
             roomId: room.id,

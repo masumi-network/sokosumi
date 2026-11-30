@@ -64,7 +64,7 @@ async function referencedParents(
 ): Promise<ReferencedParents[]> {
   const keys = networks.flatMap((network) => [
     ...NETWORK_TO_SHARED_KEYS.map(
-      ([child, column, parent, onDelete, , , owners]) => ({
+      ([child, [column], parent, onDelete, , , owners]) => ({
         key: `${network} ${child}.${column}`,
         childTable: netTable(network, child),
         column,
@@ -74,7 +74,7 @@ async function referencedParents(
       }),
     ),
     ...SHARED_TO_NETWORK_KEYS.map(
-      ([child, column, parent, , , , owners, routing]) => ({
+      ([child, [column], parent, , , , owners, routing]) => ({
         key: `${network} ${child}.${column}`,
         childTable: sharedTable(child),
         column,
@@ -185,7 +185,7 @@ async function dropCrossingKeys(tx: Tx): Promise<number> {
     JOIN pg_attribute att ON att.attrelid = con.conrelid AND att.attnum = con.conkey[1]
     JOIN unnest(
       ${keys.map(([child]) => child)}::text[],
-      ${keys.map(([, column]) => column)}::text[],
+      ${keys.map(([, [column]]) => column)}::text[],
       ${keys.map(([, , parent]) => parent)}::text[]
     ) AS key(child, child_column, parent)
       ON key.child = child.relname AND key.child_column = att.attname AND key.parent = parent.relname
@@ -373,8 +373,8 @@ describe.runIf(ON_POSTGRES)(
           orphansByCoreAlone = await countOrphans(tx);
         }, preprod);
 
-        // 23 keys from each Network into shared, 8 from shared into Mainnet.
-        expect(droppedKeys).toBe(23 * networks.length + 8);
+        // 24 keys from each Network into shared, 8 from shared into Mainnet.
+        expect(droppedKeys).toBe(24 * networks.length + 8);
         expect(byTheKeys).not.toEqual(seeded);
         expect(byCoreBesideTheKeys).toEqual(byTheKeys);
         expect(byCoreAlone).toEqual(byTheKeys);
@@ -439,7 +439,7 @@ describe.runIf(ON_POSTGRES)(
           ([, , , onDelete, , , owners]) =>
             onDelete === "Restrict" && ownedByUser(owners),
         )
-          .map(([child, column]) => `${child}.${column}`)
+          .map(([child, [column]]) => `${child}.${column}`)
           .sort(),
       );
     });

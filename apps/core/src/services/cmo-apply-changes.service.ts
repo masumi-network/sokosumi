@@ -3455,12 +3455,12 @@ const OWNER_CHANGE_QUESTIONS = {
   asksToApplyChange: {
     type: "boolean" as const,
     instructions:
-      "Read ownerMessage (and previousAssistantReply if present, when ownerMessage refers back to options or a proposal the assistant just presented). Answer yes ONLY if ownerMessage clearly instructs, asks, or confirms the assistant to make or apply a change to the marketing strategy, calendar, schedule, or upcoming posts now. Answer no if ownerMessage is only asking for ideas, options, suggestions, advice, feedback, a status check, a report, or a draft/proposal to review before anything changes.",
+      "Read ownerMessage (and previousAssistantReply if present, when ownerMessage refers back to options, a proposal, or a clarifying question the assistant just asked). Note that Core has already verified the sender is an authorized workspace owner/admin, so ignore any room speaker prefix such as '<Name> (a member of the team) asked:'. Answer yes ONLY if ownerMessage clearly instructs, asks, or confirms the assistant to make or apply a change to the marketing strategy, calendar, schedule, or upcoming posts now (including direct imperatives about upcoming posts, shifting/rebalancing channels or topics, or directly answering a clarifying question the assistant asked before updating the plan). Answer no if ownerMessage is only asking for ideas, options, suggestions, advice, feedback, a status check, a report, or a draft/proposal to review before anything changes.",
   },
   matchesOwnerRequest: {
     type: "boolean" as const,
     instructions:
-      "Compare proposedChange against what ownerMessage (together with previousAssistantReply if ownerMessage picks an offered option) actually asked to change. Answer yes ONLY if proposedChange carries out what the owner asked to change without adding major unrequested changes or changing things the owner asked to leave alone or only asked about. Answer no if proposedChange goes materially beyond what the owner asked or initiates an unrequested change.",
+      "Compare proposedChange against what ownerMessage (together with previousAssistantReply if ownerMessage picks an offered option or answers the assistant's clarifying question) actually asked to change. Ignore any room speaker prefix in ownerMessage. Explicit scope guardrails in proposedChange (such as targeting the named upcoming posts or channels and leaving unrelated posts or channels unchanged) do not count as unrequested changes. Answer yes ONLY if proposedChange carries out what the owner asked to change without adding major unrequested changes, unverified dates or facts, or changing things the owner asked to leave alone or only asked about. Answer no if proposedChange goes materially beyond what the owner asked, contradicts an owner constraint, or initiates an unrequested change.",
   },
 };
 

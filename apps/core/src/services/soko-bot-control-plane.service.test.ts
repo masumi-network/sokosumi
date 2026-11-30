@@ -106,6 +106,8 @@ const {
   turnUpdateMock,
   runtimeEventCreateMock,
   workspaceFindFirstMock,
+  workspaceFindUniqueMock,
+  chatRoomFindManyMock,
   availabilityMock,
 } = vi.hoisted(() => ({
   adminActionCreateMock: vi.fn(),
@@ -174,6 +176,10 @@ const {
   turnUpdateMock: vi.fn().mockResolvedValue({}),
   runtimeEventCreateMock: vi.fn().mockResolvedValue({}),
   workspaceFindFirstMock: vi.fn(),
+  workspaceFindUniqueMock: vi
+    .fn()
+    .mockResolvedValue({ organizationId: "org_1" }),
+  chatRoomFindManyMock: vi.fn().mockResolvedValue([]),
   availabilityMock: vi.fn(),
 }));
 
@@ -278,6 +284,7 @@ vi.mock("@/lib/db/prisma", () => ({
     },
     chatRoom: {
       findFirst: chatRoomFindFirstMock,
+      findMany: chatRoomFindManyMock,
       findUnique: vi.fn().mockResolvedValue({
         userMembers: [],
         coworkerMembers: [],
@@ -347,7 +354,10 @@ vi.mock("@/lib/db/prisma", () => ({
     },
     task: { findMany: taskFindManyMock },
     member: { findFirst: memberFindFirstMock, findMany: memberFindManyMock },
-    workspace: { findFirst: workspaceFindFirstMock },
+    workspace: {
+      findFirst: workspaceFindFirstMock,
+      findUnique: workspaceFindUniqueMock,
+    },
   },
 }));
 vi.mock("@/lib/soko-bot/factory", () => ({
@@ -476,9 +486,18 @@ function transactionClient() {
     },
     sokoBotSchedule: {
       count: scheduleCountMock,
+      findFirst: scheduleFindFirstMock,
+      findMany: vi.fn().mockResolvedValue([]),
+      findUniqueOrThrow: scheduleFindFirstMock,
       update: scheduleUpdateMock,
       // A built-in rhythm insert runs in its own retried transaction.
       create: vi.fn().mockResolvedValue({}),
+    },
+    sokoBotScheduleRunChange: {
+      findMany: vi.fn().mockResolvedValue([]),
+    },
+    workspace: {
+      findFirst: workspaceFindFirstMock,
     },
     sokoBotScheduleRun: {
       findUnique: scheduleRunFindUniqueMock,
@@ -1569,6 +1588,47 @@ describe("SokoBotControlPlane lifecycle", () => {
       }),
     ).toMatchObject({
       modelId: flaggedCmo.model,
+      modelReason: "default",
+    });
+
+    // Flagged Soko Bot direct owner CHAT -> promoted to strongModel too, while
+    // unflagged v37, teammate asks on a personal bot, assistant hops, and schedules stay default.
+    const baseSoko = getSokoBotVersion("v37");
+    const flaggedSoko = {
+      ...baseSoko,
+      strongModel: "openai/gpt-6.2-sol",
+      strongOwnerChat: true as const,
+    };
+    expect(await startWith(flaggedSoko)).toMatchObject({
+      modelId: "openai/gpt-6.2-sol",
+      modelReason: "owner_chat",
+    });
+    expect(await startWith(baseSoko)).toMatchObject({
+      modelId: baseSoko.model,
+      modelReason: "default",
+    });
+    expect(
+      await startWith(flaggedSoko, {
+        chat: { askedByUserId: "teammate_2" },
+      }),
+    ).toMatchObject({
+      modelId: flaggedSoko.model,
+      modelReason: "default",
+    });
+    expect(
+      await startWith(flaggedSoko, {
+        chat: { askedByBot: true, chainDepth: 1 },
+      }),
+    ).toMatchObject({
+      modelId: flaggedSoko.model,
+      modelReason: "default",
+    });
+    expect(
+      await startWith(flaggedSoko, {
+        source: "SCHEDULE",
+      }),
+    ).toMatchObject({
+      modelId: flaggedSoko.model,
       modelReason: "default",
     });
   });
@@ -3203,6 +3263,448 @@ describe("SokoBotControlPlane lifecycle", () => {
     );
   });
 
+  it("gives owner-authored custom SCHEDULE and ADMIN_RETRY turns a 30-minute deadline anchored to createdAt with persisted budgetClass and pinned ownerSchedule, while ignoring ownerSchedule on EVENT", async () => {
+    const scheduleId = "01960000-0000-7000-8000-000000000777";
+    const everyoneRoomId = "01960000-0000-7000-8000-000000000778";
+    botFindFirstMock.mockResolvedValue(adminBot());
+    botFindUniqueMock.mockResolvedValue(adminBot());
+    turnFindUniqueMock.mockResolvedValue(null);
+    turnFindFirstMock.mockResolvedValue(null);
+    turnCreateMock.mockResolvedValue({
+      id: "owner-sched-turn",
+      leaseToken: "l",
+    });
+    const runtime = runtimeWithReset(vi.fn());
+    runtime.createSession = vi.fn().mockResolvedValue({
+      sessionId: "owner-sched-session",
+      runtimeVersion: "test",
+      acceptedAt: new Date().toISOString(),
+    });
+    const builder = {
+      build: vi.fn().mockResolvedValue(builtContext()),
+    } as ContextPacketBuilder;
+    const plane = new SokoBotControlPlane(
+      runtime,
+      builder,
+      new JevTurnClassifier(),
+    );
+
+    const ownerSchedule = {
+      scheduleId,
+      allowedRoomIds: [everyoneRoomId],
+    };
+    await plane.startTurn({
+      network: "mainnet",
+      userId: "user_1",
+      workspaceId: "workspace_1",
+      clientTurnId: "schedule:owner-custom:1",
+      message: "Fetch merged PRs, create SVG, and post to #Everyone.",
+      source: "SCHEDULE",
+      ownerSchedule,
+      presetRoute: {
+        route: "DELEGATE_TASK",
+        reason: "Owner custom schedule",
+        capabilities: ["web_fetch", "upload_file", "post_chat"],
+      },
+    });
+    const schedData = turnCreateMock.mock.calls[0]?.[0]?.data;
+    expect(schedData.deadlineAt.getTime() - schedData.createdAt.getTime()).toBe(
+      30 * 60 * 1_000,
+    );
+    expect(schedData.classification).toMatchObject({
+      budgetClass: "owner_schedule",
+      ownerSchedule,
+    });
+
+    turnCreateMock.mockClear();
+    await plane.startTurn({
+      network: "mainnet",
+      userId: "user_1",
+      workspaceId: "workspace_1",
+      clientTurnId: "admin-retry:01960000-0000-7000-8000-000000000779:op-1",
+      message: "Fetch merged PRs, create SVG, and post to #Everyone.",
+      source: "ADMIN_RETRY",
+      ownerSchedule,
+      presetRoute: {
+        route: "DELEGATE_TASK",
+        reason: "Retry owner custom schedule",
+        capabilities: ["web_fetch", "upload_file", "post_chat"],
+      },
+    });
+    const retryData = turnCreateMock.mock.calls[0]?.[0]?.data;
+    expect(retryData.deadlineAt.getTime() - retryData.createdAt.getTime()).toBe(
+      30 * 60 * 1_000,
+    );
+    expect(retryData.classification).toMatchObject({
+      budgetClass: "owner_schedule",
+      ownerSchedule,
+    });
+
+    turnCreateMock.mockClear();
+    await plane.startTurn({
+      network: "mainnet",
+      userId: "user_1",
+      workspaceId: "workspace_1",
+      clientTurnId: "event:ignores-owner-schedule-flag",
+      message: "Background event.",
+      source: "EVENT",
+      ownerSchedule,
+      presetRoute: {
+        route: "DIRECT_RESPONSE",
+        reason: "Event",
+      },
+    });
+    const eventData = turnCreateMock.mock.calls[0]?.[0]?.data;
+    expect(eventData.deadlineAt.getTime() - eventData.createdAt.getTime()).toBe(
+      15 * 60 * 1_000,
+    );
+    expect(eventData.classification).toMatchObject({ budgetClass: "default" });
+    expect(eventData.classification).not.toHaveProperty("ownerSchedule");
+  });
+
+  it("aligns scheduleRetryInput (RETRY_SCHEDULE_RUN) and failedRetryInput (RETRY_LAST_FAILED) on verified ownerSchedule policy and live revocation", async () => {
+    const { failedRetryInput, scheduleRetryInput } = await import(
+      "./soko-bot-admin-retry.service"
+    );
+    const scheduleId = "01960000-0000-7000-8000-000000000881";
+    const roomId = "01960000-0000-7000-8000-000000000882";
+    const failedTurnId = "01960000-0000-7000-8000-000000000883";
+    const bot = adminBot();
+    const authority = {
+      version: 1,
+      grantId: "grant-retry-1",
+      origin: "owner_ui",
+      sokoBotId: bot.id,
+      workspaceId: "workspace_1",
+      ownerUserId: "user_1",
+      rootTurnId: null,
+      scheduleId,
+      targetScope: { kind: "workspace" },
+      scope: "owner_writes",
+      socialMode: "draft_only",
+      stopRule: { mode: "never" },
+    };
+    const schedule = {
+      id: scheduleId,
+      sokoBotId: bot.id,
+      workspaceId: "workspace_1",
+      name: "Evening roundup",
+      prompt: "Post the PR roundup to #Everyone.",
+      systemKey: null,
+      requestedByUserId: "user_1",
+      enabled: true,
+      runOnce: false,
+      lastRunAt: null,
+      capabilityNames: ["web_fetch", "upload_file", "post_chat"],
+      authority,
+      sokoBot: { userId: "user_1" },
+    };
+    const pinnedPolicy = { scheduleId, allowedRoomIds: [roomId] };
+    const failedTurn = {
+      id: failedTurnId,
+      network: "mainnet",
+      preprodGeneration: null,
+      sokoBotId: bot.id,
+      workspaceId: "workspace_1",
+      requestedByUserId: "user_1",
+      askedByUserId: null,
+      source: "SCHEDULE",
+      route: "DELEGATE_TASK",
+      clientTurnId: `schedule:${scheduleId}:2026-11-29T18:00:00.000Z`,
+      userMessage: "Post the PR roundup to #Everyone.",
+      capabilityNames: ["web_fetch", "upload_file", "post_chat"],
+      chainDepth: 0,
+      parentTurnId: null,
+      chatMentionId: null,
+      chatResponseMessageId: null,
+      classifierVersion: "preset",
+      classification: {
+        budgetClass: "owner_schedule",
+        ownerSchedule: pinnedPolicy,
+      },
+    };
+
+    // 1. Both RETRY_SCHEDULE_RUN and RETRY_LAST_FAILED carry the exact pinned ownerSchedule policy.
+    turnFindUniqueMock.mockResolvedValue(null);
+    scheduleRunFindFirstMock.mockResolvedValue({
+      id: "run_1",
+      scheduledFor: new Date("2026-11-29T18:00:00.000Z"),
+      prompt: failedTurn.userMessage,
+      schedule,
+      turn: failedTurn,
+    });
+    scheduleFindFirstMock.mockResolvedValue(schedule);
+
+    const byRun = await scheduleRetryInput(
+      bot as never,
+      {
+        id: "run_1",
+        scheduledFor: new Date("2026-11-29T18:00:00.000Z"),
+        prompt: failedTurn.userMessage,
+        schedule,
+        turn: failedTurn,
+      } as never,
+      null,
+    );
+    const byFailed = await failedRetryInput(
+      bot as never,
+      failedTurn as never,
+      `admin-retry:${failedTurnId}:op-1`,
+    );
+    expect(byRun).toMatchObject({ ownerSchedule: pinnedPolicy });
+    expect(byFailed.ownerSchedule).toEqual(pinnedPolicy);
+
+    // 2. Live-disabled schedule drops ownerSchedule on BOTH retry paths.
+    const disabledSchedule = { ...schedule, enabled: false, runOnce: false };
+    scheduleRunFindFirstMock.mockResolvedValue({
+      id: "run_1",
+      scheduledFor: new Date("2026-11-29T18:00:00.000Z"),
+      prompt: failedTurn.userMessage,
+      schedule: disabledSchedule,
+      turn: failedTurn,
+    });
+    scheduleFindFirstMock.mockResolvedValue(disabledSchedule);
+
+    const byRunRevoked = await scheduleRetryInput(
+      bot as never,
+      {
+        id: "run_1",
+        scheduledFor: new Date("2026-11-29T18:00:00.000Z"),
+        prompt: failedTurn.userMessage,
+        schedule: disabledSchedule,
+        turn: failedTurn,
+      } as never,
+      null,
+    );
+    const byFailedRevoked = await failedRetryInput(
+      bot as never,
+      failedTurn as never,
+      `admin-retry:${failedTurnId}:op-2`,
+    );
+    expect(byRunRevoked).not.toHaveProperty("ownerSchedule");
+    expect(byFailedRevoked).not.toHaveProperty("ownerSchedule");
+
+    // 3. Historical run with missing `run.prompt` and no turn must NOT inherit
+    //    rooms from a later live edit to `schedule.prompt`, whereas a saved
+    //    `run.turn.userMessage` recovers the original room instead of the edit.
+    const financeRoomId = "01960000-0000-7000-8000-000000000033";
+    workspaceFindUniqueMock.mockResolvedValue({ organizationId: "org_1" });
+    chatRoomFindManyMock.mockResolvedValue([
+      {
+        id: roomId,
+        name: "Everyone",
+        slug: "everyone",
+        kind: "channel",
+        discoverability: "public",
+        sokoBotMembers: [{ sokoBotId: bot.id }],
+      },
+      {
+        id: financeRoomId,
+        name: "Finance",
+        slug: "finance",
+        kind: "channel",
+        discoverability: "private",
+        sokoBotMembers: [{ sokoBotId: bot.id }],
+      },
+    ]);
+    try {
+      const editedLaterSchedule = {
+        ...schedule,
+        prompt: "Later owner edit: post roundup to #Finance.",
+      };
+      const historicalNoPrompt = await scheduleRetryInput(
+        bot as never,
+        {
+          id: "run_hist_1",
+          scheduledFor: new Date("2026-11-28T18:00:00.000Z"),
+          prompt: null,
+          schedule: editedLaterSchedule,
+          turn: null,
+        } as never,
+        null,
+      );
+      expect(historicalNoPrompt).toMatchObject({
+        ownerSchedule: {
+          scheduleId: scheduleId,
+          allowedRoomIds: [],
+        },
+      });
+      const historicalWithTurnMessage = await scheduleRetryInput(
+        bot as never,
+        {
+          id: "run_hist_2",
+          scheduledFor: new Date("2026-11-28T18:00:00.000Z"),
+          prompt: null,
+          schedule: editedLaterSchedule,
+          turn: {
+            ...failedTurn,
+            classification: {},
+            userMessage: "Post today's roundup to #Everyone.",
+          },
+        } as never,
+        null,
+      );
+      expect(historicalWithTurnMessage).toMatchObject({
+        message: "Post today's roundup to #Everyone.",
+        ownerSchedule: {
+          scheduleId: scheduleId,
+          allowedRoomIds: [roomId],
+        },
+      });
+
+      // 4. Recorded negative decision (`budgetClass: "default"` without
+      //    `ownerSchedule`) on a failed turn MUST NOT be promoted after a later
+      //    owner edit (Codex #5).
+      const negativeFailedTurn = {
+        ...failedTurn,
+        classification: { budgetClass: "default" },
+      };
+      scheduleRunFindFirstMock.mockResolvedValue({
+        id: "run_neg_1",
+        scheduledFor: new Date("2026-11-29T18:00:00.000Z"),
+        createdAt: new Date("2026-11-29T18:00:00.000Z"),
+        prompt: negativeFailedTurn.userMessage,
+        schedule,
+        turn: negativeFailedTurn,
+      });
+      scheduleFindFirstMock.mockResolvedValue(schedule);
+      const negByRun = await scheduleRetryInput(
+        bot as never,
+        {
+          id: "run_neg_1",
+          scheduledFor: new Date("2026-11-29T18:00:00.000Z"),
+          createdAt: new Date("2026-11-29T18:00:00.000Z"),
+          prompt: negativeFailedTurn.userMessage,
+          schedule,
+          turn: negativeFailedTurn,
+        } as never,
+        null,
+      );
+      const negByFailed = await failedRetryInput(
+        bot as never,
+        negativeFailedTurn as never,
+        `admin-retry:${failedTurnId}:op-neg`,
+      );
+      expect(negByRun).not.toHaveProperty("ownerSchedule");
+      expect(negByFailed).not.toHaveProperty("ownerSchedule");
+
+      // 5. Unstarted historical run (`turn: null`) created BEFORE the live
+      //    schedule's `authority.issuedAt` stays non-owner (Codex #5).
+      const restoredLaterSchedule = {
+        ...schedule,
+        authority: {
+          ...authority,
+          issuedAt: "2026-11-29T12:00:00.000Z",
+        },
+      };
+      const olderUnstarted = await scheduleRetryInput(
+        bot as never,
+        {
+          id: "run_old_unstarted",
+          scheduledFor: new Date("2026-11-28T18:00:00.000Z"),
+          createdAt: new Date("2026-11-28T18:00:00.000Z"),
+          prompt: "Post today's roundup to #Everyone.",
+          schedule: restoredLaterSchedule,
+          turn: null,
+        } as never,
+        null,
+      );
+      expect(olderUnstarted).not.toHaveProperty("ownerSchedule");
+
+      // 6. RETRY_SCHEDULE_RUN intersects the original turn's capabilities with
+      //    the current schedule & grant so a formerly read-only turn never gains
+      //    write tools after an owner edit, and falls back strictly to read-only
+      //    when the original turn's capability list is unavailable (turn: null).
+      const widenedSchedule = {
+        ...schedule,
+        capabilityNames: [
+          "list_social_posts",
+          "read_table",
+          "write_table_rows",
+          "post_chat",
+          "create_social_post",
+        ],
+      };
+      const readOnlyRetry = await scheduleRetryInput(
+        bot as never,
+        {
+          id: "run_readonly_orig",
+          scheduledFor: new Date("2026-11-29T18:00:00.000Z"),
+          createdAt: new Date("2026-11-29T18:00:00.000Z"),
+          prompt: "Read table and summarize.",
+          schedule: widenedSchedule,
+          turn: {
+            id: "turn_readonly_orig",
+            source: "SCHEDULE",
+            clientTurnId: `schedule:${scheduleId}:2026-11-29T18:00:00.000Z`,
+            route: "DELEGATE_TASK",
+            capabilityNames: ["read_table", "list_social_posts"],
+            classification: { budgetClass: "default" },
+            classifierVersion: "jev-v1",
+            userMessage: "Read table and summarize.",
+            status: "FAILED",
+            network: "mainnet",
+            preprodGeneration: null,
+          },
+        } as never,
+        null,
+      );
+      expect(readOnlyRetry.presetRoute?.capabilities).toEqual([
+        "read_table",
+        "list_social_posts",
+      ]);
+      expect(readOnlyRetry.presetRoute).toMatchObject({ sandbox: false });
+
+      const missingTurnRetry = await scheduleRetryInput(
+        bot as never,
+        {
+          id: "run_no_turn",
+          scheduledFor: new Date("2026-11-29T18:00:00.000Z"),
+          createdAt: new Date("2026-11-29T18:00:00.000Z"),
+          prompt: "Post today's roundup to #Everyone.",
+          schedule: widenedSchedule,
+          turn: null,
+        } as never,
+        null,
+      );
+      expect(missingTurnRetry.presetRoute?.capabilities).toEqual([
+        "list_social_posts",
+        "read_table",
+      ]);
+      expect(missingTurnRetry.presetRoute).toMatchObject({ sandbox: false });
+
+      const emptyTurnCapsRetry = await scheduleRetryInput(
+        bot as never,
+        {
+          id: "run_empty_caps",
+          scheduledFor: new Date("2026-11-29T18:00:00.000Z"),
+          createdAt: new Date("2026-11-29T18:00:00.000Z"),
+          prompt: "Plain summary.",
+          schedule: widenedSchedule,
+          turn: {
+            id: "turn_empty_caps",
+            source: "SCHEDULE",
+            clientTurnId: `schedule:${scheduleId}:2026-11-29T18:00:00.000Z`,
+            route: "DELEGATE_TASK",
+            capabilityNames: [],
+            classification: { budgetClass: "default" },
+            classifierVersion: "jev-v1",
+            userMessage: "Plain summary.",
+            status: "FAILED",
+            network: "mainnet",
+            preprodGeneration: null,
+          },
+        } as never,
+        null,
+      );
+      expect(emptyTurnCapsRetry.presetRoute?.capabilities).toEqual([]);
+      expect(emptyTurnCapsRetry.presetRoute).toMatchObject({ sandbox: false });
+    } finally {
+      chatRoomFindManyMock.mockResolvedValue([]);
+      workspaceFindUniqueMock.mockResolvedValue({ organizationId: "org_1" });
+    }
+  });
+
   it("gives a step a person pressed a button for the hour a person gets", async () => {
     botFindFirstMock.mockResolvedValue(adminBot());
     botFindUniqueMock.mockResolvedValue(adminBot());
@@ -3748,6 +4250,58 @@ describe("SokoBotControlPlane lifecycle", () => {
     });
     expect(scheduleRunUpdateManyMock.mock.invocationCallOrder[0]).toBeLessThan(
       createSession.mock.invocationCallOrder[0] ?? 0,
+    );
+  });
+
+  it("matches prompt: null when scheduleReservation carries expectedPrompt: null for a legacy pending run", async () => {
+    botFindFirstMock.mockResolvedValue(adminBot());
+    botFindUniqueMock.mockResolvedValue(adminBot());
+    turnFindUniqueMock.mockResolvedValue(null);
+    turnFindFirstMock.mockResolvedValue(null);
+    turnCreateMock.mockResolvedValue({
+      id: "turn_legacy_null_prompt",
+      leaseToken: "turn_lease_legacy",
+    });
+    const createSession = vi
+      .fn<SokoBotRuntime["createSession"]>()
+      .mockResolvedValue({
+        sessionId: "session_legacy",
+        runtimeVersion: "eve-test",
+        acceptedAt: "2026-08-18T12:00:00.000Z",
+      });
+    const runtime = runtimeWithReset(vi.fn());
+    runtime.createSession = createSession;
+    const contextBuilder = {
+      build: vi.fn().mockResolvedValue(builtContext()),
+    } as ContextPacketBuilder;
+
+    await new SokoBotControlPlane(
+      runtime,
+      contextBuilder,
+      new JevTurnClassifier(),
+    ).startTurn({
+      network: "mainnet",
+      userId: "user_1",
+      workspaceId: "workspace_1",
+      clientTurnId: "schedule:schedule_1:2026-08-18T12:00:00.000Z",
+      message: "Live schedule prompt used for execution",
+      source: "SCHEDULE",
+      scheduleReservation: {
+        runId: "run_legacy_null",
+        attempt: 2,
+        leaseToken: "run_lease_legacy",
+        expectedPrompt: null,
+      },
+    });
+
+    expect(scheduleRunUpdateManyMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          id: "run_legacy_null",
+          prompt: null,
+        }),
+        data: { turnId: "turn_legacy_null_prompt" },
+      }),
     );
   });
 
@@ -5053,6 +5607,7 @@ describe("SokoBotControlPlane lifecycle", () => {
     scheduleFindFirstMock.mockResolvedValue({
       id: "schedule_1",
       sokoBotId: BOT_ID,
+      workspaceId: "workspace_1",
       requestedByUserId: "user_1",
       enabled: true,
       consecutiveFailures: 0,
@@ -5866,6 +6421,8 @@ describe("SokoBotControlPlane lifecycle", () => {
           source: "SCHEDULE",
           clientTurnId: `schedule:${scheduleId}:2026-11-26T12:00:00.000Z`,
           status: "FAILED",
+          route: "DELEGATE_TASK",
+          capabilityNames: storedCaps,
         },
       });
       await controlPlane.performAdminAction({

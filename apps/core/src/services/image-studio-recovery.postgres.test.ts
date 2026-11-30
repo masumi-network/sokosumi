@@ -1,7 +1,8 @@
 import { randomUUID } from "node:crypto";
-
 import { OpenAPIHono } from "@hono/zod-openapi";
+import { convertCreditsToCents } from "@sokosumi/utils";
 import type { Pool } from "pg";
+import sharp from "sharp";
 import {
   afterAll,
   beforeAll,
@@ -25,6 +26,8 @@ const {
   downloadMediaMock,
   putMock,
   accessMock,
+  publishStudioAssetToFilesMock,
+  ensureStudioAssetDriveFileMock,
   pools,
 } = vi.hoisted(() => ({
   fetchQueueStatusMock: vi.fn(),
@@ -32,6 +35,8 @@ const {
   downloadMediaMock: vi.fn(),
   putMock: vi.fn(),
   accessMock: vi.fn(),
+  publishStudioAssetToFilesMock: vi.fn(),
+  ensureStudioAssetDriveFileMock: vi.fn(),
   pools: [] as Pool[],
 }));
 
@@ -59,7 +64,8 @@ vi.mock("@/config/env", async (importOriginal) => {
   };
 });
 vi.mock("@/services/image-studio-drive.service", () => ({
-  publishStudioAssetToFiles: vi.fn(),
+  publishStudioAssetToFiles: publishStudioAssetToFilesMock,
+  ensureStudioAssetDriveFile: ensureStudioAssetDriveFileMock,
 }));
 vi.mock("@vercel/blob", () => ({ put: putMock }));
 vi.mock("@vercel/functions", async (importOriginal) => ({
@@ -89,19 +95,24 @@ vi.mock("@/services/image-studio-assets.service", async (importOriginal) => ({
 
 import type { MainnetScope } from "@/lib/db/network-scope";
 import type { EnvVariables } from "@/lib/hono";
+import { RECRAFT_VECTOR_ENDPOINT } from "@/lib/image-studio/catalog-overrides";
 import { pngBytes } from "@/test/image-bytes";
 import { copyPostgresTestDatabase } from "@/test/postgres-database-copy";
 
 type Recovery = typeof import("@/services/image-studio-jobs.service");
+type Assets = typeof import("@/services/image-studio-assets.service");
 
 let database: Awaited<ReturnType<typeof copyPostgresTestDatabase>> | undefined;
 let prisma: typeof import("@/lib/db/prisma").default;
 /** The charge's Network, created by name as the entry points do. */
 let scope: MainnetScope;
+let failImageJob: Recovery["failImageJob"];
 let reconcileJob: Recovery["reconcileJob"];
 let reconcileProjectJobs: Recovery["reconcileProjectJobs"];
 let reconcileStaleJobs: Recovery["reconcileStaleJobs"];
 let settleWithMedia: Recovery["settleWithMedia"];
+let getAsset: Assets["getAsset"];
+let openAssetStream: Assets["openAssetStream"];
 let userId: string;
 let workspaceId: string;
 let projectId: string;
@@ -113,8 +124,16 @@ beforeAll(async () => {
   ({ default: prisma } = await import("@/lib/db/prisma"));
   const { createNetworkScope } = await import("@/lib/db/network-scope");
   scope = createNetworkScope("mainnet");
-  ({ reconcileJob, reconcileProjectJobs, reconcileStaleJobs, settleWithMedia } =
-    await import("@/services/image-studio-jobs.service"));
+  ({
+    failImageJob,
+    reconcileJob,
+    reconcileProjectJobs,
+    reconcileStaleJobs,
+    settleWithMedia,
+  } = await import("@/services/image-studio-jobs.service"));
+  ({ getAsset, openAssetStream } = await import(
+    "@/services/image-studio-assets.service"
+  ));
   const [connection] = await prisma.$queryRaw<{ name: string }[]>`
     SELECT current_database() AS name
   `;
@@ -171,6 +190,7 @@ async function makeJob(overrides: Record<string, unknown> = {}) {
 beforeEach(() => {
   vi.clearAllMocks();
   accessMock.mockResolvedValue({ projectId, workspaceId, userId });
+  ensureStudioAssetDriveFileMock.mockResolvedValue({ id: "restored" });
   downloadMediaMock.mockResolvedValue({
     bytes: pngBytes(1024, 1024),
     contentType: "image/png",
@@ -181,6 +201,130 @@ beforeEach(() => {
     media: [{ url: "https://v3b.fal.media/files/a.png" }],
   });
 });
+
+describe.skipIf(!enabled)(
+  "make_realistic settlement racing a failure callback",
+  () => {
+    it.each(["failure", "delivery"] as const)(
+      "keeps only the %s when it finishes first",
+      async (winner) => {
+        const cents = convertCreditsToCents(15);
+        const grant = await scope.networkDb.transaction.create({
+          data: { userId, amount: cents },
+        });
+        await scope.networkDb.creditBucket.create({
+          data: { userId, amount: cents, sourceTransactionId: grant.id },
+        });
+        const first = await makeJob({
+          status: "SUCCEEDED",
+          model: RECRAFT_VECTOR_ENDPOINT,
+          letteringQuoteCents: cents,
+        });
+        const layout = await prisma.projectImageAsset.create({
+          data: {
+            projectId,
+            workspaceId,
+            jobId: first.id,
+            rootId: randomUUID(),
+            version: 1,
+            model: first.model,
+            prompt: first.prompt,
+            settings: {},
+            hiddenAt: new Date(),
+            blobPathname: `projects/${projectId}/${first.id}.png`,
+            contentType: "image/png",
+            width: 32,
+            height: 32,
+            bytes: 42,
+            checksum: first.id,
+          },
+        });
+        const assetScope = {
+          assetId: layout.id,
+          projectId,
+          workspaceId,
+          userId,
+        };
+        await expect(getAsset(assetScope)).rejects.toMatchObject({
+          status: 404,
+        });
+        await expect(openAssetStream(assetScope)).rejects.toMatchObject({
+          status: 404,
+        });
+        const render = await makeJob({
+          kind: "EDIT",
+          parentAssetId: layout.id,
+          chargedCents: cents,
+          settings: { route: "make_realistic" },
+          idempotencyKey: `studio-realistic:${first.id}`,
+        });
+        const bytes = await sharp({
+          create: { width: 32, height: 32, channels: 3, background: "red" },
+        })
+          .png()
+          .toBuffer();
+        downloadMediaMock.mockResolvedValue({
+          bytes,
+          contentType: "image/png",
+        });
+        const barrier = Promise.withResolvers<void>();
+        const reached = Promise.withResolvers<void>();
+        if (winner === "failure") {
+          putMock.mockImplementationOnce(async () => {
+            reached.resolve();
+            await barrier.promise;
+            return { pathname: `projects/${projectId}/${render.id}.png` };
+          });
+        } else {
+          publishStudioAssetToFilesMock.mockImplementationOnce(async () => {
+            reached.resolve();
+            await barrier.promise;
+          });
+        }
+        const settling = settleWithMedia(
+          scope,
+          render.id,
+          "https://v3b.fal.media/render.png",
+        );
+        try {
+          await Promise.race([reached.promise, settling]);
+          await failImageJob(scope, render.id, "provider_error");
+        } finally {
+          barrier.resolve();
+          await settling;
+        }
+        const row = await prisma.projectImageJob.findUniqueOrThrow({
+          where: { id: render.id },
+          include: { asset: true },
+        });
+        const parent = await prisma.projectImageAsset.findUniqueOrThrow({
+          where: { id: layout.id },
+        });
+        if (winner === "failure") {
+          expect(row).toMatchObject({
+            status: "FAILED",
+            asset: null,
+            transactionId: null,
+          });
+          expect(parent.hiddenAt).toBeNull();
+          expect(ensureStudioAssetDriveFileMock).toHaveBeenCalledOnce();
+        } else {
+          expect(row).toMatchObject({
+            status: "SUCCEEDED",
+            asset: { parentId: layout.id },
+            transactionId: expect.any(String),
+          });
+          const debit = await scope.networkDb.transaction.findUniqueOrThrow({
+            where: { id: row.transactionId! },
+          });
+          expect(debit.amount).toBe(-cents);
+          expect(parent.hiddenAt).not.toBeNull();
+          expect(ensureStudioAssetDriveFileMock).not.toHaveBeenCalled();
+        }
+      },
+    );
+  },
+);
 
 describe.skipIf(!enabled)("Talking video history", () => {
   it("reads older project videos across a timestamp tie without repeating a page", async () => {

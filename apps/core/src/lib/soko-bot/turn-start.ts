@@ -1,6 +1,7 @@
 import type { SokoBotCapability } from "@sokosumi/soko-bot";
 import type { Network } from "@/lib/network";
 import type { PresetRoute } from "@/lib/soko-bot/classifier";
+import type { OwnerSchedulePolicy } from "@/lib/soko-bot/owner-schedule-taint";
 
 export interface StartSokoBotTurnInput {
   network: Network;
@@ -50,6 +51,13 @@ export interface StartSokoBotTurnInput {
    * time a person's request gets, though no chat message carries it.
    */
   personStarted?: boolean;
+  /**
+   * Verified personal owner-authored custom schedule policy pinned from the
+   * occurrence's frozen prompt. Grants `OWNER_SCHEDULE_DEADLINE_MS` (30 min /
+   * 80 steps / 3M input tokens) and pins the concrete destination channel IDs
+   * allowed after web/shell taint.
+   */
+  ownerSchedule?: OwnerSchedulePolicy;
   /**
    * A background run another turn started: it runs beside the bot's chat on
    * its own computer, with the tools in `presetRoute.capabilities`, and its
@@ -108,6 +116,12 @@ export interface StartSokoBotTurnInput {
     runId: string;
     attempt: number;
     leaseToken: string;
+    /**
+     * Exact stored `SokoBotScheduleRun.prompt` expected at reservation time.
+     * Omitted means `message`; explicit `null` matches a legacy pre-snapshot
+     * row whose stored prompt remained null during pending-run recovery.
+     */
+    expectedPrompt?: string | null;
   };
   adminScheduleReservation?:
     | {

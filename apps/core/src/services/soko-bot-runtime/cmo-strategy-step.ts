@@ -3,6 +3,7 @@ import {
   type CmoCalendarEntry,
   cmoAppliesChanges,
   getSokoBotVersion,
+  type MarketingStrategyPlan,
   SOKO_BOT_SKILLS,
   SOKO_BOT_TOOL_INPUT_SCHEMAS,
   type SokoBotVersion,
@@ -330,7 +331,7 @@ export function buildCmoStrategyChangeBrief(
   const brief = [
     `Change ${businessName}'s marketing strategy. The owner asked: ${change}`,
     "Change only the strategy fields and calendar entries this touches, and nothing else: answer with each field you change, whole, and each calendar entry you change or add under its id (status skipped drops one). Leave out every field and entry you keep; they stay exactly as they are. List each difference in changes, in plain words.",
-    "When the request corrects a fact, change every field and entry that rests on it, and never name what it corrected.",
+    "When the request corrects a fact, change every field and entry that rests on it (only the strategy fields and upcoming entries whose content actually states or relies on that outdated fact; leave unrelated briefs and entries untouched), and never name what it corrected.",
     "Only when the owner asks to plan or build a launch or campaign around a milestone date (for example, 'plan a December 15 launch'), treat that date as the campaign milestone—not a restriction limiting publication to that single day—and plan a full arc (a teaser before the milestone, a launch-day announcement on it, and a follow-up after it) across the active connected social channels (still respecting any explicit channel or date boundaries the owner sets). Otherwise, when the owner asks to edit, move, or add specific posts, channels, or publication dates (not a campaign arc), keep the change strictly to those named posts, channels, and dates.",
     "Include key owner-supplied facts, figures, and proof points in each added or rewritten entry's brief so newly created drafts carry them immediately.",
     "Do not write a new strategy or touch the Brand Brain.",
@@ -750,6 +751,7 @@ export async function cmoSaveAnswer(
 async function calendarChecks(
   context: StepContext,
   versionId: string,
+  earlier: MarketingStrategyPlan | null = null,
 ): Promise<string[]> {
   const version = await prisma.marketingStrategy.findUnique({
     where: { id: versionId },
@@ -761,9 +763,9 @@ async function calendarChecks(
     getSokoBotVersion(context.authorized.turn.versionId).skills,
   );
   const [language, fit] = await Promise.all([
-    cmoCalendarLanguage(strategy, null),
+    cmoCalendarLanguage(strategy, earlier),
     rules.weekly
-      ? cmoSideChannelFit(strategy)
+      ? cmoSideChannelFit(strategy, earlier)
       : Promise.resolve({ problems: [], costUsd: 0 }),
   ]);
   await chargeCheck(
@@ -929,7 +931,7 @@ async function runStep(context: StepContext): Promise<StepEnd> {
         change ? "patch" : "all",
         strategy,
         issues,
-        undefined,
+        (versionId) => calendarChecks(context, versionId, change ? plan : null),
         candidateId,
       ),
     mayRepair: () =>
@@ -1492,16 +1494,18 @@ export function cmoStrategyStepAnswer(
     const refusedNote = hasRefused
       ? " Some planned post edits could not be applied (see postsNotChanged); tell the owner each refused edit and why."
       : "";
+    const chatSummaryNote =
+      " In your final chat message itself (not only in a report card), state concisely the exact changes applied (including old vs new values, dates, or channels), which posts or drafts changed versus remained untouched, and anything still in draft, unlaunched, or waiting for the owner's action.";
     const next = hasReceipts
-      ? `The owner's message approved the change, and Core applied it to the month's upcoming posts as postsChanged lists. Nothing was published.${refusedNote} Do the rest of what the owner asked in this turn, then tell them what the change does (toOwner says it) and which posts changed: only what postsChanged says.${outsideNote}${clippedNote}${incompleteNote}`
+      ? `The owner's message approved the change, and Core applied it to the month's upcoming posts as postsChanged lists. Nothing was published.${refusedNote} Do the rest of what the owner asked in this turn, then tell them what the change does (toOwner says it) and which posts changed: only what postsChanged says (plus any standalone post edits confirmed by direct social post tools).${chatSummaryNote}${outsideNote}${clippedNote}${incompleteNote}`
       : hasRefused
-        ? `The owner's message approved the change, but Core could not apply the planned post edits — see postsNotChanged for each refused edit and why. Do not tell the owner no post needed to change; report every failed edit and its reason from postsNotChanged, and do the rest of what the owner asked.${outsideNote}${clippedNote}${incompleteNote}`
+        ? `The owner's message approved the change, but Core could not apply the planned post edits, see postsNotChanged for each refused edit and why. Do not tell the owner no post needed to change; report every failed edit and its reason from postsNotChanged, and do the rest of what the owner asked.${chatSummaryNote}${outsideNote}${clippedNote}${incompleteNote}`
         : outsideIncomplete ||
             detailsTruncated ||
             outsidePosts.length > 0 ||
             moreCount > 0
-          ? `The owner's message approved the change, and no planned calendar body rewrite was needed.${outsideNote}${clippedNote}${incompleteNote} Do the rest of what the owner asked, then tell them what the change does (toOwner says it).`
-          : "The owner's message approved the change. No upcoming post needed to change. Do the rest of what the owner asked, then tell them what the change does (toOwner says it) and that no planned post had to change.";
+          ? `The owner's message approved the change, and no planned calendar body rewrite was needed.${outsideNote}${clippedNote}${incompleteNote} Do the rest of what the owner asked, then tell them what the change does (toOwner says it).${chatSummaryNote}`
+          : `The owner's message approved the change. No upcoming post needed to change. Do the rest of what the owner asked, then tell them what the change does (toOwner says it) and that no planned post had to change.${chatSummaryNote}`;
     return {
       ...saved,
       toOwner: end.toOwner,

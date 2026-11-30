@@ -135,8 +135,11 @@ function essentialsFromPartsMessage(input: {
   ].join("\n");
 }
 
-/** The Brand Brain skill that reads in parts (SOKD-167). */
-const PARTS_SKILL = "cmo-brand-brain-groups";
+/** The Brand Brain skills that read in parts (SOKD-167 and v2). */
+const PARTS_SKILLS: ReadonlySet<string> = new Set([
+  "cmo-brand-brain-groups",
+  "cmo-brand-brain-groups-v2",
+]);
 
 /** A research part reads the web and saves its sections; nothing else. */
 const RESEARCH_PART_TOOLS = [
@@ -151,7 +154,7 @@ const RESEARCH_PART_TOOLS = [
 function readsInParts(versionId: string | null): boolean {
   return (
     versionId !== null &&
-    getSokoBotVersion(versionId).skills.includes(PARTS_SKILL)
+    getSokoBotVersion(versionId).skills.some((skill) => PARTS_SKILLS.has(skill))
   );
 }
 

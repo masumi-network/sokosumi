@@ -1210,6 +1210,85 @@ describe("asking for another shape of a delivered video", () => {
     productName: null,
   });
 
+  it("does not reserve a widescreen cut without its site on transient capture failure, and retries cleanly", async () => {
+    projectFindUniqueMock.mockResolvedValue({
+      websiteUrl: "https://roastery.example",
+    });
+    captureSitePageMock
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce(new Uint8Array([1, 2]));
+    putMock.mockImplementation(async (pathname: string) => ({ pathname }));
+    jobFindUniqueMock.mockResolvedValue(
+      delivered({
+        shape: "9:16",
+        siteShots: true,
+        sitePagePathname: "mobile.jpg",
+      }),
+    );
+
+    await expect(requestVideoShape("job-1", "16:9")).resolves.toBe(true);
+    const rows = jobCreateManyMock.mock.calls.flatMap(([args]) => args.data);
+    expect(
+      rows.filter(
+        (row) =>
+          row.status === "RUNNING" &&
+          row.settings.siteShots &&
+          !row.settings.siteDesktopPagePathname,
+      ),
+    ).toHaveLength(0);
+
+    await expect(requestVideoShape("job-1", "16:9")).resolves.toBe(true);
+    expect(
+      jobCreateManyMock.mock.calls.at(-1)?.[0].data[0].settings
+        .siteDesktopPagePathname,
+    ).toBeTruthy();
+  });
+
+  it("skips Playwright capture when the requested video shape job already exists", async () => {
+    const prisma = (await import("@/lib/db/prisma")).default;
+    vi.mocked(prisma.projectImageJob.count).mockResolvedValueOnce(1);
+    jobFindUniqueMock.mockResolvedValue(
+      delivered({
+        shape: "9:16",
+        siteShots: true,
+        sitePagePathname: "mobile.jpg",
+      }),
+    );
+
+    await expect(requestVideoShape("job-1", "16:9")).resolves.toBe(true);
+    expect(captureSitePageMock).not.toHaveBeenCalled();
+    expect(jobCreateManyMock).not.toHaveBeenCalled();
+  });
+
+  it("bounds repeated unavailable desktop captures and falls back once attempts are exhausted", async () => {
+    projectFindUniqueMock.mockResolvedValue({
+      websiteUrl: "https://closed-shop.example",
+    });
+    captureSitePageMock.mockResolvedValue(null);
+    let current = delivered({
+      shape: "9:16",
+      siteShots: true,
+      sitePagePathname: "mobile.jpg",
+    });
+    jobFindUniqueMock.mockImplementation(async () => current);
+    jobUpdateMock.mockImplementation(
+      async ({ data }: { data: { settings: typeof current.settings } }) => {
+        current = { ...current, settings: data.settings };
+        return { id: current.id };
+      },
+    );
+
+    const outcomes: boolean[] = [];
+    for (let i = 0; i < 5; i += 1) {
+      outcomes.push(await requestVideoShape("job-1", "16:9"));
+    }
+
+    expect(outcomes).toEqual([true, true, false, false, false]);
+    expect(captureSitePageMock).toHaveBeenCalledTimes(3);
+    expect(jobUpdateMock).toHaveBeenCalledTimes(3);
+    expect(jobCreateManyMock).not.toHaveBeenCalled();
+  });
+
   it("starts one free cut, keeping the video's session", async () => {
     jobFindUniqueMock.mockResolvedValue(delivered({ shape: "9:16" }));
 
@@ -1233,5 +1312,318 @@ describe("asking for another shape of a delivered video", () => {
     await expect(requestVideoShape("job-1", "4:5")).resolves.toBe(false);
 
     expect(jobCreateManyMock).not.toHaveBeenCalled();
+  });
+
+  it("captures and stores the desktop screenshot when a 9:16 video with siteShots is recut to 16:9", async () => {
+    projectFindUniqueMock.mockResolvedValue({
+      websiteUrl: "https://roastery.example",
+    });
+    captureSitePageMock.mockResolvedValue(new Uint8Array([9, 8]));
+    putMock.mockImplementation(async (pathname: string) => ({ pathname }));
+    jobFindUniqueMock.mockResolvedValue(
+      delivered({
+        shape: "9:16",
+        siteShots: true,
+        sitePagePathname: "projects/project-1/image-studio/job-1-site.jpg",
+        siteDesktopPagePathname: null,
+      }),
+    );
+
+    await expect(requestVideoShape("job-1", "16:9")).resolves.toBe(true);
+
+    expect(captureSitePageMock).toHaveBeenCalledWith(
+      "https://roastery.example",
+      "desktop",
+    );
+    const desktopPath =
+      "projects/project-1/image-studio/job-1-site-desktop.jpg";
+    expect(jobUpdateMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { id: "job-1" },
+        data: {
+          settings: expect.objectContaining({
+            siteDesktopPagePathname: desktopPath,
+          }),
+        },
+      }),
+    );
+    expect(jobCreateManyMock).toHaveBeenCalledWith({
+      data: [
+        expect.objectContaining({
+          idempotencyKey: "video-shape:job-1:16:9",
+          settings: expect.objectContaining({
+            shape: "16:9",
+            siteShots: true,
+            siteDesktopPagePathname: desktopPath,
+          }),
+        }),
+      ],
+      skipDuplicates: true,
+    });
+  });
+
+  it("pairs a male stock presenter with a matching male voice instead of Sarah", async () => {
+    await createTalkingVideoJob({
+      ...BASE_INPUT,
+      presenter: { kind: "stock", id: "jonas" },
+      voice: "Sarah",
+    });
+
+    expect(jobCreateMock).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        settings: expect.objectContaining({
+          presenterId: "jonas",
+          voice: "Chris",
+        }),
+      }),
+    });
+  });
+
+  it("honors a bright DESIGN.md accent with a neutral primary when settling a talking video", async () => {
+    const design = await import("@/lib/design-md-blob");
+    const read = vi
+      .spyOn(design, "readDesignMdContent")
+      .mockResolvedValue(
+        "---\ncolors:\n  primary: '#ffffff'\n  background: '#111111'\n  accent: '#11f250'\n---",
+      );
+    projectFindUniqueMock.mockResolvedValue({
+      id: "project-1",
+      name: "Roastery",
+      logo: null,
+      websiteUrl: null,
+      designMdUrl: "local-design",
+      studioBrandLook: null,
+      contextMd: null,
+      brandBrain: null,
+    });
+    jobFindUniqueMock.mockResolvedValue({
+      id: "job-1",
+      kind: "TALKING_VIDEO",
+      status: "RUNNING",
+      model: "heygen/avatar-6/turbo/image-to-video",
+      projectId: "project-1",
+      workspaceId: "workspace-1",
+      requestedByUserId: "user-1",
+      falRequestId: "fal-1",
+      idempotencyKey: "key-abcdefgh",
+      prompt: SCRIPT,
+      chargedCents: convertCreditsToCents(52),
+      pendingMediaUrl: null,
+      voiceBlobPathname: null,
+      presenterConsentAt: null,
+      sessionId: null,
+      productId: null,
+      productName: null,
+      settings: {
+        aspectRatio: "9:16",
+        durationSeconds: 9,
+        resolution: "1080p",
+        voice: "Sarah",
+        presenterId: PRESENTER.id,
+        languageCode: "en",
+        words: WORDS,
+        hookLine: "Stop the scroll",
+        siteShots: false,
+        sitePagePathname: null,
+        broll: false,
+        brollRequestId: null,
+        music: false,
+        musicRequestId: null,
+        format: null,
+        picturePathnames: [],
+        shape: "9:16",
+        shapes: [],
+        sourceJobId: null,
+        siteDesktopPagePathname: null,
+      },
+      asset: null,
+    });
+    downloadMediaMock.mockResolvedValue({
+      bytes: new Uint8Array([9]),
+      contentType: "video/mp4",
+    });
+    editTalkingVideoMock.mockResolvedValue({
+      bytes: new Uint8Array([7]),
+      durationSeconds: 7.2,
+    });
+
+    await settleWithMedia(
+      scope,
+      "job-1",
+      "https://v3b.fal.media/files/avatar.mp4",
+      undefined,
+      "fal-1",
+    );
+
+    read.mockRestore();
+    expect(editTalkingVideoMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        accentColour: "&H0050F211",
+      }),
+    );
+  });
+
+  it("passes the brand's high-contrast caption accent into editTalkingVideo", async () => {
+    projectFindUniqueMock.mockResolvedValue({
+      id: "project-1",
+      name: "Roastery",
+      logo: null,
+      websiteUrl: null,
+      designMdUrl: null,
+      studioBrandLook: { colors: ["#11f250", "#09090b"], fonts: ["Inter"] },
+      contextMd: null,
+      brandBrain: null,
+    });
+    jobFindUniqueMock.mockResolvedValue({
+      id: "job-1",
+      kind: "TALKING_VIDEO",
+      status: "RUNNING",
+      model: "heygen/avatar-6/turbo/image-to-video",
+      projectId: "project-1",
+      workspaceId: "workspace-1",
+      requestedByUserId: "user-1",
+      falRequestId: "fal-1",
+      idempotencyKey: "key-abcdefgh",
+      prompt: SCRIPT,
+      chargedCents: convertCreditsToCents(52),
+      pendingMediaUrl: null,
+      voiceBlobPathname: null,
+      presenterConsentAt: null,
+      sessionId: null,
+      productId: null,
+      productName: null,
+      settings: {
+        aspectRatio: "9:16",
+        durationSeconds: 9,
+        resolution: "1080p",
+        voice: "Sarah",
+        presenterId: PRESENTER.id,
+        languageCode: "en",
+        words: WORDS,
+        hookLine: "Stop the scroll",
+        siteShots: false,
+        sitePagePathname: null,
+        broll: false,
+        brollRequestId: null,
+        music: false,
+        musicRequestId: null,
+        format: null,
+        picturePathnames: [],
+        shape: "9:16",
+        shapes: [],
+        sourceJobId: null,
+        siteDesktopPagePathname: null,
+      },
+      asset: null,
+    });
+    downloadMediaMock.mockResolvedValue({
+      bytes: new Uint8Array([9]),
+      contentType: "video/mp4",
+    });
+    editTalkingVideoMock.mockResolvedValue({
+      bytes: new Uint8Array([7]),
+      durationSeconds: 7.2,
+    });
+
+    await settleWithMedia(
+      scope,
+      "job-1",
+      "https://v3b.fal.media/files/avatar.mp4",
+      undefined,
+      "fal-1",
+    );
+
+    expect(editTalkingVideoMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        accentColour: "&H0050F211",
+      }),
+    );
+  });
+
+  it("falls back to DESIGN.md accent when Studio Brand Look saves fonts with empty colors", async () => {
+    const design = await import("@/lib/design-md-blob");
+    const read = vi
+      .spyOn(design, "readDesignMdContent")
+      .mockResolvedValue(
+        "---\ncolors:\n  primary: '#ffffff'\n  background: '#111111'\n  accent: '#11f250'\n---",
+      );
+    projectFindUniqueMock.mockResolvedValue({
+      id: "project-1",
+      name: "Roastery",
+      logo: null,
+      websiteUrl: null,
+      designMdUrl: "local-design",
+      studioBrandLook: { colors: [], fonts: ["Inter"] },
+      contextMd: null,
+      brandBrain: null,
+    });
+    jobFindUniqueMock.mockResolvedValue({
+      id: "job-1",
+      kind: "TALKING_VIDEO",
+      status: "RUNNING",
+      model: "heygen/avatar-6/turbo/image-to-video",
+      projectId: "project-1",
+      workspaceId: "workspace-1",
+      requestedByUserId: "user-1",
+      falRequestId: "fal-1",
+      idempotencyKey: "key-abcdefgh",
+      prompt: SCRIPT,
+      chargedCents: convertCreditsToCents(52),
+      pendingMediaUrl: null,
+      voiceBlobPathname: null,
+      presenterConsentAt: null,
+      sessionId: null,
+      productId: null,
+      productName: null,
+      settings: {
+        aspectRatio: "9:16",
+        durationSeconds: 9,
+        resolution: "1080p",
+        voice: "Sarah",
+        presenterId: PRESENTER.id,
+        languageCode: "en",
+        words: WORDS,
+        hookLine: "Stop the scroll",
+        siteShots: false,
+        sitePagePathname: null,
+        broll: false,
+        brollRequestId: null,
+        music: false,
+        musicRequestId: null,
+        format: null,
+        picturePathnames: [],
+        shape: "9:16",
+        shapes: [],
+        sourceJobId: null,
+        siteDesktopPagePathname: null,
+      },
+      asset: null,
+    });
+    downloadMediaMock.mockResolvedValue({
+      bytes: new Uint8Array([9]),
+      contentType: "video/mp4",
+    });
+    editTalkingVideoMock.mockResolvedValue({
+      bytes: new Uint8Array([7]),
+      durationSeconds: 7.2,
+    });
+
+    try {
+      await settleWithMedia(
+        scope,
+        "job-1",
+        "https://v3b.fal.media/files/avatar.mp4",
+        undefined,
+        "fal-1",
+      );
+    } finally {
+      read.mockRestore();
+    }
+
+    expect(editTalkingVideoMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        accentColour: "&H0050F211",
+      }),
+    );
   });
 });

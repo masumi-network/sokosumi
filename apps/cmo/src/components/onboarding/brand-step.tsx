@@ -4,6 +4,7 @@ import "./onboarding.css";
 import type { CmoBrandMedia, CmoOverview } from "@sokosumi/core-client";
 import { ArrowRight, Loader2 } from "lucide-react";
 import { type ReactNode, useState, useTransition } from "react";
+import { useBrandPendingTiles } from "../../hooks/effects/use-brand-pending-tiles";
 import { useTimeout } from "../../hooks/effects/use-timeout";
 import { AGENT_NAME } from "../../lib/agent";
 import {
@@ -20,12 +21,7 @@ import { channelLabel, isSocialProvider } from "../../lib/calendar";
 import { channelKey } from "../../lib/channels";
 import type { CusoMessage } from "../../lib/chat-messages";
 import { joinNames } from "../../lib/names";
-import {
-  CompetitorCards,
-  SiteGallery,
-  SiteShowcase,
-  siteFinds,
-} from "../brand-media";
+import { CompetitorCards, SiteGallery, siteFinds } from "../brand-media";
 import {
   Accounts,
   AskForm,
@@ -55,8 +51,6 @@ import { MarketMap } from "./market-map";
 import { type Answer, QuestionCard, useAnswers } from "./questions";
 import { Refusal } from "./refusal";
 import { SidePanel, Tile } from "./tiles";
-
-/** Brand colours the site card shows, at most. */
 
 /** Insights "What I noticed" lists, at most. */
 const MAX_INSIGHTS = 3;
@@ -118,8 +112,12 @@ function correctedSection(
  */
 export function brandTiles(
   brain: BrandBrain,
-  /** Saves an edit, with the section it corrects. */
-  onSave: (brain: BrandBrain, section: BrandSectionKey) => Promise<void>,
+  /** Saves an edit, with the section it corrects and optional originating tile id. */
+  onSave: (
+    brain: BrandBrain,
+    section: BrandSectionKey,
+    tileId?: string,
+  ) => Promise<void>,
   media: CmoBrandMedia | null = null,
   visual: BrandVisual | null = null,
   /** The accounts the owner connected for posting: profiles too. */
@@ -307,7 +305,7 @@ export function brandTiles(
           )}
           <Accounts
             brain={brain}
-            onSave={(next) => onSave(next, "marketing")}
+            onSave={(next) => onSave(next, "marketing", "profiles")}
           />
         </>
       ),
@@ -367,6 +365,14 @@ export function BrandStep({
   const profile = brandProfile(brain);
   const site = hostOf(overview.websiteUrl);
   const [open, setOpen] = useState<string | null>(null);
+  // Tiles without a dedicated BrandSectionKey (Your look, Profiles) queue fixes
+  // under "marketing"; associate each note with its originating tile across
+  // drawer toggles and page refreshes, bind it to Core's fix.at once observed,
+  // and persist retirement as soon as it resolves.
+  const { activePendingTiles, recordPendingTile } = useBrandPendingTiles(
+    overview.projectId,
+    profile,
+  );
   const [sent, setSent] = useState<{
     text: string;
     /** Cuso's last message when it was sent; a new one is his answer. */
@@ -403,23 +409,36 @@ export function BrandStep({
     overview.botStatus === "RUNNING" &&
     overview.work?.kind !== "strategy";
 
+  function hasPendingTileFix(tileId: string): boolean {
+    return Boolean(activePendingTiles[tileId]);
+  }
+
   /** A correction in the founder's words, about one section when it has one. */
-  async function correct(section: BrandSectionKey | undefined, text: string) {
-    // Profiles have no section of their own: they are where marketing runs.
-    if (onFix) setRefusal(await onFix(section ?? "marketing", text));
-    else await ask(text);
+  async function correct(tile: TileData, text: string): Promise<string | null> {
+    // Tiles without a dedicated section (Your look, Profiles) queue under marketing.
+    const targetSection: BrandSectionKey = tile.section ?? "marketing";
+    if (onFix) {
+      const refused = await onFix(targetSection, text);
+      setRefusal(refused);
+      if (!refused) recordPendingTile(tile.id, targetSection, text);
+      return refused;
+    }
+    await ask(text);
+    return null;
   }
 
   /** An edit is saved at once; Cuso brings the summary and the plan in line. */
-  async function edit(next: BrandBrain, section: BrandSectionKey) {
+  async function edit(
+    next: BrandBrain,
+    section: BrandSectionKey,
+    tileId?: string,
+  ) {
     await onSave(next);
     if (onFix) {
-      setRefusal(
-        await onFix(
-          section,
-          `I edited the ${BRAND_SECTIONS[section].title} section myself. Keep my words, and bring the summary and the strategy in line with it.`,
-        ),
-      );
+      const note = `I edited the ${BRAND_SECTIONS[section].title} section myself. Keep my words, and bring the summary and the strategy in line with it.`;
+      const refused = await onFix(section, note);
+      setRefusal(refused);
+      if (!refused && tileId) recordPendingTile(tileId, section, note);
     }
   }
 
@@ -440,9 +459,35 @@ export function BrandStep({
     overview.brandVisual,
     overview.channels,
   );
+  const claimedFallbackSections = new Set<BrandSectionKey>(
+    tiles
+      .filter((tile) => !tile.section && hasPendingTileFix(tile.id))
+      .flatMap((tile) => {
+        const entry = activePendingTiles[tile.id];
+        return entry ? [entry.section] : [];
+      }),
+  );
+  const orphanMarketingFix =
+    fixPending(profile.marketing) &&
+    !tiles.some((tile) => tile.section === "marketing") &&
+    !claimedFallbackSections.has("marketing");
+  const orphanMarketingOwner =
+    tiles.find((tile) => tile.id === "profiles")?.id ??
+    tiles.find((tile) => tile.id === "look")?.id ??
+    null;
+  const tilePending = (tile: TileData): boolean => {
+    if (hasPendingTileFix(tile.id)) return true;
+    if (!tile.section) {
+      return orphanMarketingFix && tile.id === orphanMarketingOwner;
+    }
+    return (
+      fixPending(profile[tile.section]) &&
+      !claimedFallbackSections.has(tile.section)
+    );
+  };
   const shown = tiles.find((tile) => tile.id === open);
   const section = shown?.section ? profile[shown.section] : undefined;
-  const waiting = onFix && fixPending(section);
+  const waiting = Boolean(onFix && shown && tilePending(shown));
 
   const [shownQuestions, answer] = useAnswers(
     brain.questions ?? [],
@@ -458,9 +503,6 @@ export function BrandStep({
     (question) => question.answer === "no" && question.corrected === false,
   ).length;
   const lead = corrections > 0 ? undefined : ahead;
-  const hasShot = overview.brandMedia?.pages.some(
-    (page) => page.device === "desktop" && page.label === "Home",
-  );
   const insights = brain.reveal?.insights ?? [];
   const busy = approving || fixing || finishing;
 
@@ -487,14 +529,13 @@ export function BrandStep({
 
       <div className="ob-brand-panel">
         <div className="ob-brand-main">
-          <div className={hasShot ? "ob-hero-row has-site" : "ob-hero-row"}>
+          <div className="ob-hero-row">
             <PromiseCard
               overview={overview}
               brain={brain}
               site={site}
               onSave={(next) => edit(next, "positioning")}
             />
-            {hasShot ? <SiteCard overview={overview} host={site} /> : null}
           </div>
 
           {left.length > 0 ? (
@@ -524,21 +565,25 @@ export function BrandStep({
           ) : null}
 
           <div className="ob-tiles">
-            {tiles.map((tile) => (
-              <Tile
-                key={tile.id}
-                label={tile.label}
-                value={tile.value}
-                detail={tile.detail}
-                source={
-                  tile.section && fixPending(profile[tile.section])
-                    ? `Your fix is waiting for ${AGENT_NAME}`
-                    : `Source: ${sourceHost(tileSource(tile, profile, overview.websiteUrl))}`
-                }
-                open={open === tile.id}
-                onToggle={() => setOpen(open === tile.id ? null : tile.id)}
-              />
-            ))}
+            {tiles.map((tile) => {
+              const pending = tilePending(tile);
+              return (
+                <Tile
+                  key={tile.id}
+                  label={tile.label}
+                  value={tile.value}
+                  detail={tile.detail}
+                  pending={pending}
+                  source={
+                    pending
+                      ? `Your fix is waiting for ${AGENT_NAME}`
+                      : `Source: ${sourceHost(tileSource(tile, profile, overview.websiteUrl))}`
+                  }
+                  open={open === tile.id}
+                  onToggle={() => setOpen(open === tile.id ? null : tile.id)}
+                />
+              );
+            })}
           </div>
 
           {insights.length > 0 ? (
@@ -615,7 +660,7 @@ export function BrandStep({
                     ? "Sent."
                     : undefined
                 }
-                onAsk={(text) => correct(shown.section, text)}
+                onAsk={(text) => correct(shown, text)}
               />
             </div>
             {waiting ? (
@@ -748,21 +793,6 @@ function TileDetail({ section, body, onSave }: TileDetailProps) {
         </button>
       ) : null}
     </>
-  );
-}
-
-interface SiteCardProps {
-  overview: CmoOverview;
-  host: string;
-}
-
-/** The homepage as visitors see it; its colours are in "Your look". */
-function SiteCard({ overview, host }: SiteCardProps) {
-  return (
-    <div className="card ob-sitecard">
-      <h2>Your site</h2>
-      <SiteShowcase media={overview.brandMedia} host={host} />
-    </div>
   );
 }
 

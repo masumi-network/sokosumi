@@ -20,6 +20,7 @@ import {
   userSchemas,
 } from "./catalog.js";
 import {
+  chargeNetworkCheckGate,
   historyJobTagsGate,
   layouts,
   nonemptyPreprodGate,
@@ -491,6 +492,22 @@ export async function move(
           );
         }
       }
+      // The one clone definition that differs: task_event_charge's CHECK is
+      // its physical table's Network as a literal, so Preprod's copy gets
+      // 'preprod', under the same name, while it is empty (as in
+      // split-network-layout.sh).
+      const {
+        rows: [charges],
+      } = await db.query<{ occupied: boolean }>(
+        "SELECT EXISTS (SELECT FROM preprod.task_event_charge) AS occupied",
+      );
+      if (charges.occupied)
+        throw new RehearsalError(
+          "Preprod's task_event_charge is not empty: its CHECK literal is set only on the empty copy.",
+        );
+      await db.query(`ALTER TABLE preprod.task_event_charge
+        DROP CONSTRAINT task_event_charge_network_check,
+        ADD CONSTRAINT task_event_charge_network_check CHECK (network = 'preprod')`);
     });
 
     for (const row of crossingKeys(catalog)) {
@@ -549,6 +566,7 @@ export async function move(
         await sokoBotCatchUpGate(db, layouts.split),
         await validatedKeysGate(db),
         await nonemptyPreprodGate(db, clones),
+        await chargeNetworkCheckGate(db),
         await orphanGate(
           db,
           split.filter(

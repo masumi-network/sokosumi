@@ -31810,6 +31810,15 @@ export const BrandBrainSchema = {
                         },
                         promiseByOwner: {
                             type: 'boolean'
+                        },
+                        supersededQuestionIds: {
+                            type: 'array',
+                            items: {
+                                type: 'string',
+                                minLength: 1,
+                                maxLength: 40
+                            },
+                            maxItems: 12
                         }
                     },
                     required: [
@@ -34101,6 +34110,15 @@ export const BrandBrainRequestSchema = {
                 },
                 promiseByOwner: {
                     type: 'boolean'
+                },
+                supersededQuestionIds: {
+                    type: 'array',
+                    items: {
+                        type: 'string',
+                        minLength: 1,
+                        maxLength: 40
+                    },
+                    maxItems: 12
                 }
             },
             required: [
@@ -65572,6 +65590,15 @@ export const CmoOverviewSchema = {
                         },
                         promiseByOwner: {
                             type: 'boolean'
+                        },
+                        supersededQuestionIds: {
+                            type: 'array',
+                            items: {
+                                type: 'string',
+                                minLength: 1,
+                                maxLength: 40
+                            },
+                            maxItems: 12
                         }
                     },
                     required: [
@@ -77882,7 +77909,7 @@ export const MasumiPaymentSchema = {
                     amount: {
                         type: 'string',
                         minLength: 1,
-                        maxLength: 25,
+                        maxLength: 19,
                         pattern: '^\\d+$',
                         example: '470000000000'
                     },

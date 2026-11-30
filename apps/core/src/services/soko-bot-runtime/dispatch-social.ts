@@ -14,6 +14,7 @@ import {
   referenceLibraryAvailable,
 } from "@/services/reference-library.service";
 import { collectNewSocialComments } from "@/services/social-comments.service";
+import { resolveSokoBotVersion } from "@/services/soko-bot-version.service";
 import {
   type AuthorizedSokoBotRuntime,
   type ExecuteSokoBotToolInput,
@@ -97,7 +98,11 @@ export async function dispatchSocialTools(
     case "read_writing_skill": {
       const { skill: id } =
         SOKO_BOT_TOOL_INPUT_SCHEMAS.read_writing_skill.parse(input.input);
-      const skill = readWritingSkill(id);
+      const version = await resolveSokoBotVersion(authorized.turn.versionId);
+      const skill = readWritingSkill(
+        id,
+        version.profile === "cmo" ? version.skills : undefined,
+      );
       if (!skill)
         throw new SokoBotRuntimeValidationError("No such writing skill.");
       return skill;

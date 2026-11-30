@@ -24,6 +24,7 @@
     "EmailCodeForm": {
       "sent": "Wir haben einen 6-stelligen Code an {email} gesendet.",
       "sentNoAddress": "Wir haben dir einen 6-stelligen Code geschickt.",
+      "sentToThisAddress": "Wir haben einen 6-stelligen Code an diese Adresse gesendet.",
       "codeLabel": "Code aus der E-Mail",
       "incomplete": "Gib den 6-stelligen Code aus der E-Mail ein.",
       "invalid": "Dieser Code stimmt nicht. Prüfe die E-Mail und versuche es erneut.",

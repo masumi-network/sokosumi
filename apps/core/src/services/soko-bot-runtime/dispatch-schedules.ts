@@ -10,6 +10,7 @@ import {
 } from "@sokosumi/soko-bot";
 import { serializableTransaction } from "@/lib/db/transaction";
 import { commitActionReceipt } from "@/lib/soko-bot/action-receipts";
+import { resolveSocialWriteOriginSource } from "@/lib/soko-bot/owner-authority";
 import { persistedToolResult } from "@/lib/soko-bot/persisted-value";
 import { manageSokoBotReminder } from "@/services/soko-bot-proactive.service";
 import {
@@ -27,12 +28,16 @@ import { listSchedules } from "./schedule-reads";
 import {
   requireOwnScheduleScope,
   requireScheduledRunMayEnd,
+  requireScheduledRunNoPromptMutation,
   resolveBotScheduleAuthority,
   resolveRequestedScheduleCapabilities,
   runScheduleTool,
 } from "./schedule-scope";
 export async function dispatchSchedulesTools(
-  runtime: RuntimeOperations,
+  runtime: Pick<
+    RuntimeOperations,
+    "requireMutationAuthority" | "commitReceipt"
+  >,
   input: ExecuteSokoBotToolInput,
   authorized: AuthorizedSokoBotRuntime,
 ): Promise<unknown> {
@@ -112,12 +117,43 @@ export async function dispatchSchedulesTools(
     case "delete_schedule":
       return runScheduleTool(() =>
         serializableTransaction(async (tx) => {
+          // Take the turn's runtime-event advisory lock BEFORE
+          // requireMutationAuthority (which locks soko_bot_turn FOR UPDATE) so
+          // schedule writes and RuntimeEventLog taint appends always acquire
+          // locks in the exact same order (advisory -> soko_bot_turn -> soko_bot).
+          const checksTaint =
+            input.capability === "create_schedule" ||
+            input.capability === "update_schedule";
+          if (checksTaint) {
+            const { lockTurnRuntimeEvents } = await import(
+              "@/lib/soko-bot/turn-loop"
+            );
+            await lockTurnRuntimeEvents(tx, authorized.turn.id);
+          }
           await runtime.requireMutationAuthority(
             tx,
             authorized,
             false,
             input.capability,
           );
+          const isScheduledRun =
+            authorized.turn.source === "SCHEDULE" ||
+            (authorized.turn.source === "ADMIN_RETRY" &&
+              (await resolveSocialWriteOriginSource(authorized.turn, tx)) ===
+                "SCHEDULE");
+          if (isScheduledRun) {
+            requireScheduledRunNoPromptMutation(input.capability, input.input);
+          }
+          let turnTainted = false;
+          if (checksTaint) {
+            const { isTainted, SokoBotTaintedActionError } = await import(
+              "@/lib/soko-bot/turn-loop"
+            );
+            turnTainted = await isTainted(authorized.turn.id, tx);
+            if (turnTainted) {
+              throw new SokoBotTaintedActionError(input.capability);
+            }
+          }
           if (authorized.turn.source === "SCHEDULE") {
             await requireScheduledRunMayEnd(
               tx,
@@ -166,8 +202,9 @@ export async function dispatchSchedulesTools(
                     stopRule,
                     allowScheduledPosts,
                     capabilities: capabilityNames,
+                    editsPrompt: true,
                   },
-                  { isUpdate: false },
+                  { isUpdate: false, tainted: turnTainted },
                 ),
               },
               tx,
@@ -212,8 +249,10 @@ export async function dispatchSchedulesTools(
                     stopRule,
                     allowScheduledPosts,
                     capabilities: capabilityNames,
+                    editsPrompt: scheduleInput.prompt !== undefined,
+                    editsName: scheduleInput.name !== undefined,
                   },
-                  { isUpdate: true },
+                  { isUpdate: true, tainted: turnTainted },
                 ),
               },
               tx,

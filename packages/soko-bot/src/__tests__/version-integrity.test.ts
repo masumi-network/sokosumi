@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { CMO_CHAT_GUIDANCE } from "../cmo-texts.js";
 import { SOKO_BOT_CAPABILITIES } from "../policy.js";
+import { CMO_APPLY_CHANGES } from "../versions/cmo-apply-changes-skill.js";
 import {
   applyVersionCapabilities,
   composeSystemPrompt,
@@ -119,10 +120,18 @@ describe("version integrity", () => {
     },
   );
 
-  it("keeps strongOwnerChat off on every registered version and enforces CMO + strongModel when opted in", () => {
+  it("keeps strongOwnerChat off on every registered version and enforces strongModel on both Soko Bot and CMO when opted in", () => {
     expect(
       VERSIONS.filter((version) => version.strongOwnerChat === true),
     ).toEqual([]);
+
+    const v33 = getSokoBotVersion("v33");
+    expect(
+      versionIntegrityProblems(
+        { ...v33, strongOwnerChat: true },
+        everyTurn(v33),
+      ),
+    ).toContain("strongOwnerChat requires strongModel");
 
     const v36 = getSokoBotVersion("v36");
     expect(
@@ -130,7 +139,7 @@ describe("version integrity", () => {
         { ...v36, strongOwnerChat: true },
         everyTurn(v36),
       ),
-    ).toContain("strongOwnerChat is only supported on CMO versions");
+    ).toEqual([]);
 
     const cmoV9 = getSokoBotVersion("cmo-v9");
     expect(
@@ -144,6 +153,36 @@ describe("version integrity", () => {
     expect(
       versionIntegrityProblems(
         { ...cmoV25, strongOwnerChat: true },
+        everyTurn(cmoV25),
+      ),
+    ).toEqual([]);
+  });
+
+  it("keeps strongPostWriter off on every frozen registered version and enforces CMO + strongModel when opted in", () => {
+    expect(
+      VERSIONS.filter((version) => version.strongPostWriter === true),
+    ).toEqual([]);
+
+    const v36 = getSokoBotVersion("v36");
+    expect(
+      versionIntegrityProblems(
+        { ...v36, strongPostWriter: true },
+        everyTurn(v36),
+      ),
+    ).toContain("strongPostWriter is only supported on CMO versions");
+
+    const cmoV9 = getSokoBotVersion("cmo-v9");
+    expect(
+      versionIntegrityProblems(
+        { ...cmoV9, strongPostWriter: true },
+        everyTurn(cmoV9),
+      ),
+    ).toContain("strongPostWriter requires strongModel");
+
+    const cmoV25 = getSokoBotVersion("cmo-v25");
+    expect(
+      versionIntegrityProblems(
+        { ...cmoV25, strongPostWriter: true },
         everyTurn(cmoV25),
       ),
     ).toEqual([]);
@@ -214,13 +253,71 @@ describe("version integrity", () => {
         /\bwithout editing the strategy until they answer\b/i,
       );
 
+      // Connected-channel fallback: never offer focusing on connected channels
+      // unconditionally when no channel is connected.
+      expect(CMO_CHAT_GUIDANCE).toContain(
+        "only offer focusing on connected channels instead when at least one channel is actually connected",
+      );
+      expect(CMO_CHAT_GUIDANCE).toContain(
+        "never suggest focusing on connected channels when none are connected",
+      );
+      expect(CMO_CHAT_GUIDANCE).not.toContain(
+        "or focus on connected channels instead",
+      );
+
+      // Final chat reply completeness & standalone post discovery:
+      // override bare card-pointer replies and require list_social_posts
+      // alongside read_calendar when rescheduling, updating, or removing posts.
+      expect(CMO_CHAT_GUIDANCE).toContain(
+        'never send a bare pointer reply such as "Done, it is in the card below."',
+      );
+      expect(CMO_CHAT_GUIDANCE).toContain(
+        "(a) the exact changes applied (including old vs new values, dates, times, or channels)",
+      );
+      expect(CMO_CHAT_GUIDANCE).toContain(
+        "(b) which posts or drafts changed versus remained untouched",
+      );
+      expect(CMO_CHAT_GUIDANCE).toContain(
+        "(c) anything still in draft, unlaunched, or waiting for the owner's action",
+      );
+      expect(CMO_CHAT_GUIDANCE).toContain(
+        "check list_social_posts in addition to read_calendar",
+      );
+      expect(CMO_CHAT_GUIDANCE).toContain("standalone or outside-plan drafts");
+
+      // cmo-apply-changes skill carries the same reply-summary and
+      // standalone-post discovery rules on apply-enabled versions, and
+      // composed prompts replace cmo-v7's card-only rule so there is one rule.
+      const applyPrompt = composeSystemPrompt(
+        getSokoBotVersion("cmo-v28-apply"),
+      );
+      expect(applyPrompt).toContain(
+        'never send a bare pointer reply such as "Done, it is in the card below."',
+      );
+      expect(applyPrompt).toContain(
+        "check list_social_posts in addition to read_calendar",
+      );
+      expect(applyPrompt).toContain(
+        "direct social post tools (create_social_post, update_social_post, update_social_posts, cancel_social_post)",
+      );
+      expect(applyPrompt).not.toContain("your answer never says what changed");
+      expect(applyPrompt).not.toContain(
+        "Never say a post changed if it is not in postsChanged.",
+      );
+
       // Mixed-intent & explicit preview requests remain actionable alongside
-      // cmo-v1's same-turn owner rule on opted-in CMO versions.
+      // cmo-v1's same-turn owner rule on opted-in CMO versions, and the
+      // card-only rule is replaced without mutating frozen base versions.
       for (const id of ["cmo-v24", "cmo-v25"] as const) {
+        const base = getSokoBotVersion(id);
+        expect(composeSystemPrompt(base)).toContain(
+          "your answer never says what changed",
+        );
         const prompt = composeSystemPrompt({
-          ...getSokoBotVersion(id),
+          ...base,
           cmoChatGuidance: true as const,
         });
+        expect(prompt).not.toContain("your answer never says what changed");
         expect(prompt).toContain("The owner's words win.");
         expect(prompt).toContain(
           "Still carry out any explicit change the owner already asked for in the same message under your usual authority rules.",
@@ -230,10 +327,34 @@ describe("version integrity", () => {
         );
       }
 
-      // Cuso wording hygiene: no Sokosumi places or em-dashes in guidance text.
-      expect(CMO_CHAT_GUIDANCE).not.toMatch(
-        /Sokosumi|Soko Bot|Project Social|Newsletter UI|Ads page|Content Studio|\bDrive\b|preview_result|—/,
-      );
+      // Concrete plan-shift on channels with existing drafts, narrow fact fixes,
+      // and stopping immediately after report_update appear only on opt-in
+      // guidance (CMO_CHAT_GUIDANCE / CMO_APPLY_CHANGES), never on frozen versions.
+      for (const text of [CMO_CHAT_GUIDANCE, CMO_APPLY_CHANGES.content]) {
+        expect(text).toContain(
+          "already has drafts in the calendar or plan (even if that channel is not connected yet)",
+        );
+        expect(text).toContain(
+          "remind the owner to connect that channel before publishing",
+        );
+        expect(text).toContain("leave unrelated briefs and entries untouched");
+        expect(text).toContain("report_update");
+        expect(text).toMatch(
+          /stop .*after report_update|after report_update.*stop/i,
+        );
+        expect(text).not.toMatch(
+          /Sokosumi|Soko Bot|Project Social|Newsletter UI|Ads page|Content Studio|\bDrive\b|preview_result|—/,
+        );
+      }
+
+      // Every frozen shipped CMO version (cmo-v1..cmo-v25) remains untouched.
+      for (const version of SOKO_BOT_PRODUCT_VERSIONS) {
+        if (version.id === "cmo-v28-apply") continue;
+        expect(version.skills, version.id).not.toContain(CMO_APPLY_CHANGES.id);
+        expect(composeSystemPrompt(version), version.id).not.toContain(
+          CMO_CHAT_GUIDANCE,
+        );
+      }
     });
 
     it("rejects cmoChatGuidance on non-CMO versions and when required tools are missing", () => {
@@ -260,6 +381,27 @@ describe("version integrity", () => {
       );
       expect(versionIntegrityProblems(cmo, missingAccounts)).toContain(
         "every turn: cmoChatGuidance names list_project_social_accounts, not offered",
+      );
+
+      const missingPosts = everyTurn(cmo).filter(
+        (tool) => tool !== "list_social_posts",
+      );
+      expect(versionIntegrityProblems(cmo, missingPosts)).toContain(
+        "every turn: cmoChatGuidance names list_social_posts, not offered",
+      );
+
+      const missingCalendar = everyTurn(cmo).filter(
+        (tool) => tool !== "read_calendar",
+      );
+      expect(versionIntegrityProblems(cmo, missingCalendar)).toContain(
+        "every turn: cmoChatGuidance names read_calendar, not offered",
+      );
+
+      const missingReport = everyTurn(cmo).filter(
+        (tool) => tool !== "report_update",
+      );
+      expect(versionIntegrityProblems(cmo, missingReport)).toContain(
+        "every turn: cmoChatGuidance names report_update, not offered",
       );
     });
   });

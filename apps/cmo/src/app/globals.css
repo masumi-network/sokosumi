@@ -1968,6 +1968,35 @@ video.draft-media {
   border-top: 0;
 }
 
+.crow > .grow {
+  flex: 1 1 130px;
+}
+
+.crow-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+}
+
+.crow-confirm {
+  flex: 1 0 100%;
+  display: grid;
+  gap: 10px;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-control);
+  background: var(--surface);
+}
+
+.crow-confirm-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
 .acts {
   display: flex;
   gap: 2px;
@@ -3164,85 +3193,6 @@ video.draft-media {
   color: var(--muted);
 }
 
-.bm-show {
-  position: relative;
-  padding: 0 36px 28px 0;
-}
-
-.bm-browser {
-  margin: 0;
-  overflow: hidden;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-card);
-  background: var(--background);
-}
-
-.bm-bar {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  height: 32px;
-  padding: 0 12px;
-  border-bottom: 1px solid var(--border);
-  background: var(--surface);
-}
-
-.bm-dots {
-  display: flex;
-  gap: 6px;
-}
-
-.bm-dots i {
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  background: var(--line);
-}
-
-.bm-address {
-  flex: 1;
-  margin-right: 38px;
-  color: var(--muted);
-  font-size: 0.75rem;
-  text-align: center;
-}
-
-.bm-browser img,
-.bm-shot-empty {
-  display: block;
-  width: 100%;
-  aspect-ratio: 1440 / 900;
-  object-fit: cover;
-  object-position: top;
-}
-
-.bm-shot-empty {
-  display: grid;
-  place-items: center;
-  color: var(--muted);
-  font-size: 0.875rem;
-  animation: button-loading-pulse 1.6s ease-in-out infinite;
-}
-
-.bm-phone {
-  position: absolute;
-  right: 0;
-  bottom: 0;
-  width: 25%;
-  overflow: hidden;
-  border: var(--line-width) solid var(--line);
-  border-radius: var(--radius-card);
-  background: var(--background);
-}
-
-.bm-phone img {
-  display: block;
-  width: 100%;
-  aspect-ratio: 390 / 844;
-  object-fit: cover;
-  object-position: top;
-}
-
 /* What research found on the site: key pages, then its pictures */
 .bm-gallery {
   display: grid;
@@ -3263,6 +3213,16 @@ video.draft-media {
 .bm-pages {
   grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
   gap: 16px;
+}
+
+.bm-page-pair {
+  display: grid;
+  gap: 10px;
+  align-content: start;
+}
+
+.bm-pages .bm-site-phone img {
+  aspect-ratio: 390 / 844;
 }
 
 .bm-pages a,
@@ -5727,58 +5687,119 @@ button.week-more {
   padding-left: 1.1em;
 }
 
-/* Analytics consent, the same choice and words as www.cmo.xyz's banner. */
+/* Analytics consent: slim bottom bar that reserves space instead of covering CTAs. */
+body:has(.cookie-panel) {
+  --cookie-bar-h: calc(59px + env(safe-area-inset-bottom));
+}
+
+/* Inside the app shell, give the cookie bar its own bottom row so .composer and .tabbar stay clear. */
+body:has(.app):has(.cookie-panel) {
+  height: 100dvh;
+  overflow: hidden;
+}
+
+body:has(.cookie-panel) > :has(.app) {
+  flex: 1 1 0;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+body:has(.cookie-panel) > :has(.ob) {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+}
+
+body:has(.cookie-panel) .app {
+  flex: 1 1 0;
+  height: auto;
+  min-height: 0;
+}
+
 .cookie-panel {
-  position: fixed;
-  z-index: 1000;
-  right: 16px;
-  bottom: 16px;
-  left: 16px;
-  max-width: 400px;
-  padding: 16px 20px 20px;
+  position: sticky;
+  bottom: 0;
+  z-index: 25;
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px 24px;
+  width: 100%;
+  padding: 12px 24px calc(12px + env(safe-area-inset-bottom));
   background: var(--card);
   color: var(--foreground);
-  border: var(--line-width) solid var(--line);
-  border-radius: var(--radius-card);
+  border-top: var(--line-width) solid var(--line);
+}
+
+body:has(.app) > .cookie-panel {
+  position: relative;
+  bottom: auto;
+}
+
+.cookie-copy {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 10px;
+  min-width: 0;
 }
 
 .cookie-panel h2 {
-  margin: 0 0 8px;
-  font-size: 1rem;
+  margin: 0;
+  font-size: 0.875rem;
+  line-height: 1.25rem;
+  white-space: nowrap;
 }
 
 .cookie-panel p {
   margin: 0;
-  font-size: 0.875rem;
-  line-height: 1.5;
+  color: var(--muted);
+  font-size: 0.75rem;
+  line-height: 1.25rem;
 }
 
 .cookie-panel a {
-  color: inherit;
+  color: var(--foreground);
   text-decoration: underline;
   text-underline-offset: 3px;
+  white-space: nowrap;
 }
 
 .cookie-actions {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 12px;
-  margin-top: 16px;
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+}
+
+@media (max-width: 768px) {
+  body:has(.cookie-panel) {
+    --cookie-bar-h: calc(145px + env(safe-area-inset-bottom));
+  }
+
+  .cookie-panel {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 8px;
+    padding: 10px 16px calc(10px + env(safe-area-inset-bottom));
+  }
+
+  .cookie-actions {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+  }
 }
 
 /* ── Live ongoing month-generation status (Launch success page + app widget) ── */
+/* Docked top-right so the pill and expanded card never cover bottom CTAs, the composer, or the tab bar. */
 .live-gen-wrap {
   position: fixed;
+  top: 24px;
   right: 24px;
-  bottom: 24px;
   z-index: 5;
   max-width: calc(100vw - 32px);
-}
-
-/* On Chat, dock top-right so the panel never covers the composer Send button. */
-.live-gen-wrap[data-view="chat"] {
-  top: 24px;
-  bottom: auto;
 }
 
 /* Step back while a modal sheet, dialog, or brand menu is open. */
@@ -5961,17 +5982,22 @@ button.week-more {
 }
 
 @media (max-width: 860px) {
+  /* Sit in flex flow directly under .phonebar so the pill never intercepts BrandMenu. */
   .live-gen-wrap {
-    right: 12px;
-    bottom: calc(76px + env(safe-area-inset-bottom));
-  }
-
-  .live-gen-wrap[data-view="chat"] {
-    top: 68px;
-    bottom: auto;
+    position: relative;
+    top: auto;
+    right: auto;
+    flex: none;
+    display: flex;
+    justify-content: flex-end;
+    max-width: none;
+    padding: 8px var(--page-x);
+    border-bottom: 1px solid var(--border);
+    background: var(--background);
   }
 
   .live-gen {
-    width: min(320px, calc(100vw - 24px));
+    width: 100%;
+    max-width: 360px;
   }
 }

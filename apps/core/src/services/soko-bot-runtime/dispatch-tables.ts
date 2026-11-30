@@ -64,6 +64,17 @@ export async function dispatchTablesTools(
             .parse(input.input),
         );
       const complete: TableOperationCompletion = async (tx, operation) => {
+        // Keep the global lock order (advisory -> soko_bot_turn) when a table
+        // creation on an unattended turn may publish a chat link via postChat.
+        if (
+          input.capability === "create_table" &&
+          authorized.turn.source !== "CHAT"
+        ) {
+          const { lockTurnRuntimeEvents } = await import(
+            "@/lib/soko-bot/turn-loop"
+          );
+          await lockTurnRuntimeEvents(tx, authorized.turn.id);
+        }
         await runtime.requireMutationAuthority(
           tx,
           authorized,

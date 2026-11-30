@@ -17,6 +17,7 @@ import { readReferenceImage } from "@/services/reference-library.service";
 export async function cmoPictureStyle(
   projectId: string,
   colours: readonly string[],
+  darkSurface = false,
 ): Promise<{ text: string; costUsd: number }> {
   const project = await prisma.project.findUnique({
     where: { id: projectId },
@@ -30,7 +31,8 @@ export async function cmoPictureStyle(
   if (project?.cmoPictureStyle && project.cmoPictureStyleSource === source)
     return { text: project.cmoPictureStyle, costUsd: 0 };
   const designMd = await readDesignMdContent(source);
-  if (!designMd) return { text: fallbackPictureStyle(colours), costUsd: 0 };
+  if (!designMd)
+    return { text: fallbackPictureStyle(colours, { darkSurface }), costUsd: 0 };
   try {
     const { text, costUsd } = await describeBrandPictureStyle(designMd);
     await prisma.project.update({
@@ -49,7 +51,7 @@ export async function cmoPictureStyle(
       },
       { project: { id: projectId }, failure: messageSafeErrorFields(error) },
     );
-    return { text: fallbackPictureStyle(colours), costUsd: 0 };
+    return { text: fallbackPictureStyle(colours, { darkSurface }), costUsd: 0 };
   }
 }
 

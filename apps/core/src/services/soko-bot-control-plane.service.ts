@@ -107,6 +107,7 @@ import { isPreprodOn, requireNetwork } from "@/lib/network";
 import { messageSafeErrorFields } from "@/lib/safe-error-fields";
 import {
   accountQuestionHint,
+  deduplicateAccountQuestionInAnswer,
   openAccountQuestion,
 } from "@/lib/soko-bot/account-question";
 import {
@@ -156,6 +157,7 @@ import { reserveEventOccurrence } from "@/lib/soko-bot/event-inbox";
 import { safeEventText, safeReasoningSummary } from "@/lib/soko-bot/event-text";
 import { getSokoBotRuntime } from "@/lib/soko-bot/factory";
 import { recordModelCall, withModelCallTurn } from "@/lib/soko-bot/model-calls";
+import type { SokoBotTurnBudgetClass } from "@/lib/soko-bot/owner-schedule-taint";
 import {
   capturePreference,
   MIN_PREFERENCE_CONFIDENCE,
@@ -242,6 +244,13 @@ const TURN_LOG = { operation: "soko_bot_turn" };
 const NO_TURN_YET = "00000000-0000-0000-0000-000000000000";
 
 const TURN_DEADLINE_MS = 15 * 60 * 1_000;
+/**
+ * Owner-authored custom schedules (`systemKey === null`, owner-originated) often
+ * combine multi-step research, file/graphic creation, and a roundup post; double
+ * the built-in rhythm budget (30 min -> 80 steps) while built-in system rhythms
+ * stay at 15 min / 40 steps.
+ */
+export const OWNER_SCHEDULE_DEADLINE_MS = 30 * 60 * 1_000;
 /**
  * A person can ask for work that takes a while — three years of mail into a
  * CRM table. The turn still ends the moment the bot answers.
@@ -751,12 +760,15 @@ function requireDuplicateProvenance(
 function turnDeadlineMs(
   input: Pick<StartSokoBotTurnInput, "background" | "personStarted">,
   personAsked: boolean,
+  ownerSchedule = false,
 ): number {
   return input.background
     ? BACKGROUND_RUN_DEADLINE_MS
     : personAsked || input.personStarted
       ? PERSON_TURN_DEADLINE_MS
-      : TURN_DEADLINE_MS;
+      : ownerSchedule
+        ? OWNER_SCHEDULE_DEADLINE_MS
+        : TURN_DEADLINE_MS;
 }
 
 /**
@@ -1219,13 +1231,15 @@ export class SokoBotControlPlane {
   ): Promise<void> {
     const reservation = input.scheduleReservation;
     if (!reservation) return;
+    const expectedPrompt =
+      "expectedPrompt" in reservation ? reservation.expectedPrompt : message;
     const bound = await tx.sokoBotScheduleRun.updateMany({
       where: {
         id: reservation.runId,
         status: "CLAIMED",
         attempt: reservation.attempt,
         leaseToken: reservation.leaseToken,
-        prompt: message,
+        prompt: expectedPrompt,
         schedule: {
           sokoBotId,
           ...sokoBotScheduleActingUserWhere(input.userId),
@@ -2270,6 +2284,13 @@ export class SokoBotControlPlane {
               : undefined,
           )
         : null;
+      if (responseContract) {
+        responseContract.answerText = await deduplicateAccountQuestionInAnswer(
+          tx,
+          input.turnId,
+          responseContract.answerText,
+        );
+      }
       const now = await databaseNow(tx);
       const settled = await tx.sokoBotTurn.updateMany({
         where: {
@@ -3054,6 +3075,22 @@ export class SokoBotControlPlane {
       !input.presetRoute &&
       !input.chat?.askedByBot &&
       (input.chat?.chainDepth ?? 0) === 0;
+    const ownerSchedulePolicy =
+      input.ownerSchedule && (source === "SCHEDULE" || source === "ADMIN_RETRY")
+        ? input.ownerSchedule
+        : null;
+    const budgetClass: SokoBotTurnBudgetClass = input.background
+      ? "background"
+      : personAsked || input.personStarted
+        ? "person"
+        : ownerSchedulePolicy
+          ? "owner_schedule"
+          : "default";
+    const budgetDurationMs = turnDeadlineMs(
+      input,
+      personAsked,
+      budgetClass === "owner_schedule",
+    );
     // A Preprod turn is saved with its Network and generation before the
     // classifier's first paid call; a failed start releases it again.
     if (input.network === "preprod" && !reserved)
@@ -3066,7 +3103,7 @@ export class SokoBotControlPlane {
         versionId: version.id,
         destinationRoomId: destinationRoom?.id ?? null,
         askedByUserId,
-        deadlineMs: turnDeadlineMs(input, personAsked),
+        deadlineMs: budgetDurationMs,
         workspaceId: workspace.id,
       });
     if (reserved && !admission.reserved)
@@ -3300,8 +3337,6 @@ export class SokoBotControlPlane {
         }),
       };
     }
-    const startNow = (await databaseNow()).getTime();
-    const deadlineAt = new Date(startNow + turnDeadlineMs(input, personAsked));
     const leaseToken = reserved?.leaseToken ?? randomUUID();
     // Eve only offers create-operation idempotency. A fresh session per Core
     // turn makes ambiguous retries exactly-once; Context carries bounded prior
@@ -3360,6 +3395,10 @@ export class SokoBotControlPlane {
       clientTurnId,
       classification: classification.classification,
       personAsked,
+      grantedCapabilities: capabilities,
+      ...(input.presetRoute?.systemKey === "meeting-prep"
+        ? { meetingPrep: true }
+        : {}),
       extraHints: accountQuestion ? [accountQuestionHint(accountQuestion)] : [],
       capturedPreference,
       turnMessage: input.chat?.said ?? input.chat?.classifyMessage ?? message,
@@ -3567,7 +3606,13 @@ export class SokoBotControlPlane {
           chainDepth: input.chat?.chainDepth ?? 0,
           parentTurnId: input.background?.parentTurnId ?? null,
           backgroundTitle: input.background?.title ?? null,
-          classification: jsonInput(classification.classification),
+          classification: jsonInput({
+            ...classification.classification,
+            budgetClass,
+            ...(ownerSchedulePolicy
+              ? { ownerSchedule: ownerSchedulePolicy }
+              : {}),
+          }),
           classifierModel: classification.model,
           classifierVersion: classification.version,
           classifierLatencyMs: classification.latencyMs,
@@ -3594,7 +3639,7 @@ export class SokoBotControlPlane {
           capabilityNames: [...capabilities],
           eveSessionId: sessionIdForTurn,
           eveStreamIndex: -1,
-          deadlineAt,
+          deadlineAt: new Date(reservedAt.getTime() + budgetDurationMs),
           leaseToken,
           leaseExpiresAt: new Date(reservedAt.getTime() + TURN_LEASE_MS),
           reconcilerHeartbeatAt: reservedAt,
@@ -4983,7 +5028,10 @@ export class SokoBotControlPlane {
         resolveAuthority:
           rest.resolveAuthority ??
           (rest.userId !== null
-            ? resolveUiScheduleAuthority(rest.userId, stopRule)
+            ? resolveUiScheduleAuthority(rest.userId, stopRule, {
+                isUpdate: false,
+                editsPrompt: true,
+              })
             : undefined),
       }),
     );
@@ -4997,8 +5045,12 @@ export class SokoBotControlPlane {
     const { stopRule, ...rest } = input;
     const resolveAuthority =
       rest.resolveAuthority ??
-      (rest.userId !== null && stopRule !== undefined
-        ? resolveUiScheduleAuthority(rest.userId, stopRule)
+      (rest.userId !== null &&
+      (stopRule !== undefined || rest.prompt !== undefined)
+        ? resolveUiScheduleAuthority(rest.userId, stopRule, {
+            isUpdate: true,
+            editsPrompt: rest.prompt !== undefined,
+          })
         : undefined);
     return translateScheduleErrors(() =>
       updateSokoBotSchedule({
