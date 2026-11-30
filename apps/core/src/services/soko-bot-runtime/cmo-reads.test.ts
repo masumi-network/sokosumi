@@ -2322,6 +2322,30 @@ describe("executeCmoRead", () => {
     expect(pageCursor).toBeUndefined();
     expect(walkedTitles).toEqual(expectedWalkTitles);
 
+    // Fit the cover on one page, keeping the same IDs and continuation boundary.
+    const shortCover = { ...piece(1, 8), id: coverId };
+    mocks.readPlan.mockResolvedValueOnce({
+      month: "2026-12",
+      calendar: [
+        shortCover,
+        {
+          ...interleavedCalendar[1],
+          draft: "x".repeat(CMO_CALENDAR_RESPONSE_CAP_BYTES),
+        },
+        ...interleavedCalendar.slice(2),
+      ],
+    });
+    const structured = (await executeCmoRead(
+      call("read_calendar", { versionId, ids: [coverId, ...uuids33] }),
+      authorized(),
+      NOW,
+    )) as Page;
+    expect(structured.pieces).toEqual([shortCover]);
+    expect(structured.nextCursor).toBe(bigRangeChunk1.nextCursor);
+    expect(persistedToolResult(structured, "read_calendar")).toEqual(
+      structured,
+    );
+
     // (d) v2. zip-bomb and corrupted deflate payloads fail closed.
     const zipBombCursor = `v2.${deflateRawSync(Buffer.alloc(100_000, 0x20)).toString("base64url")}`;
     await expect(

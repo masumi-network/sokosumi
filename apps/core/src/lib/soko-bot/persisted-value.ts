@@ -80,7 +80,7 @@ export function sanitizePersistedValue(
       issuedCalendarCursor in value &&
       value[issuedCalendarCursor] === entry
     ) {
-      result[key] = entry;
+      result[key] = storableText(entry);
       continue;
     }
     const safeKey = redactSokoBotSensitiveText(key);
