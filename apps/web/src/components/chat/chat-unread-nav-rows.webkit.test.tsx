@@ -158,6 +158,8 @@ describe("Catch up row", () => {
       expect(row.labelRight).toBeLessThanOrEqual(row.controlsLeft);
       expect(row.controlsRight).toBeLessThanOrEqual(row.rowRight);
       expect(row.tapOnLabelEndOpensRow).toBe(true);
+      // The count shows only with the filter off and something unread.
+      expect(row.countRight !== null).toBe(!state.unreadOnly && state.unread);
       if (row.countRight !== null) {
         expect(row.countRight).toBeLessThanOrEqual(row.controlsLeft);
       }
