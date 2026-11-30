@@ -8,6 +8,7 @@ import {
   type JobPurchase,
   type Link,
   type Organization,
+  type Prisma,
   type PublicShare,
   type SharedDb,
   type Transaction,
@@ -264,23 +265,15 @@ interface RenamedJobRelations {
   workspace: unknown;
   organization: unknown;
   owner: unknown;
-  creatorUser: { id: string; name: string; image: string | null } | null;
-  creatorCoworker: {
-    id: string;
-    name: string;
-    image: string | null;
-    slug: string;
-    vendorId: string;
-  } | null;
-  creatorSokoBot: {
-    id: string;
-    name: string | null;
-    avatarSeed: string | null;
-    avatarImageUrl: string | null;
-    versionId: string;
-    userId: string | null;
-    user: { id: string; name: string; image: string | null } | null;
-  } | null;
+  creatorUser: Prisma.UserGetPayload<
+    typeof workCreatorInclude.creatorUser
+  > | null;
+  creatorCoworker: Prisma.CoworkerGetPayload<
+    typeof workCreatorInclude.creatorCoworker
+  > | null;
+  creatorSokoBot: Prisma.SokoBotGetPayload<
+    typeof workCreatorInclude.creatorSokoBot
+  > | null;
   share: unknown;
 }
 
