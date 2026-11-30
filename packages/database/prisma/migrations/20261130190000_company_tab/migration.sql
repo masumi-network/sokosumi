@@ -1,6 +1,6 @@
--- Company tab: profile, team, holidays, round and documents on a workspace
+-- Company tab: profile, team, holidays and round on a workspace
 -- (docs/adr/0088-company-tab.md). Additive: new enums and empty tables only.
--- The foreign keys lock the referenced tables (workspace, user, data_room)
+-- The foreign keys lock the referenced tables (workspace, user)
 -- while they are added, so the timeout covers the whole file.
 SET lock_timeout = '5s';
 
@@ -9,9 +9,6 @@ CREATE TYPE "CompanyLeaveKind" AS ENUM ('HOLIDAY', 'SICK', 'OTHER');
 
 -- CreateEnum
 CREATE TYPE "CompanyRoundStatus" AS ENUM ('PLANNED', 'OPEN', 'CLOSED');
-
--- CreateEnum
-CREATE TYPE "CompanyDocumentKind" AS ENUM ('DECK', 'DATA_ROOM_LINK', 'TEMPLATE', 'OTHER');
 
 -- CreateTable
 CREATE TABLE "company_profile" (
@@ -95,22 +92,6 @@ CREATE TABLE "company_round" (
     CONSTRAINT "company_round_pkey" PRIMARY KEY ("id")
 );
 
--- CreateTable
-CREATE TABLE "company_document" (
-    "id" UUID NOT NULL,
-    "workspaceId" UUID NOT NULL,
-    "title" TEXT NOT NULL,
-    "kind" "CompanyDocumentKind" NOT NULL DEFAULT 'OTHER',
-    "fileId" UUID,
-    "url" TEXT,
-    "dataRoomId" UUID,
-    "sharedPath" TEXT,
-    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    "updatedAt" TIMESTAMP(3) NOT NULL,
-
-    CONSTRAINT "company_document_pkey" PRIMARY KEY ("id")
-);
-
 -- CreateIndex
 CREATE UNIQUE INDEX "company_profile_workspaceId_key" ON "company_profile"("workspaceId");
 
@@ -128,9 +109,6 @@ CREATE INDEX "company_leave_personId_idx" ON "company_leave"("personId");
 
 -- CreateIndex
 CREATE INDEX "company_round_workspaceId_idx" ON "company_round"("workspaceId");
-
--- CreateIndex
-CREATE INDEX "company_document_workspaceId_idx" ON "company_document"("workspaceId");
 
 -- AddForeignKey
 ALTER TABLE "company_profile" ADD CONSTRAINT "company_profile_workspaceId_fkey" FOREIGN KEY ("workspaceId") REFERENCES "workspace"("id") ON DELETE CASCADE ON UPDATE CASCADE;
@@ -156,11 +134,7 @@ ALTER TABLE "company_leave" ADD CONSTRAINT "company_leave_personId_fkey" FOREIGN
 -- AddForeignKey
 ALTER TABLE "company_round" ADD CONSTRAINT "company_round_workspaceId_fkey" FOREIGN KEY ("workspaceId") REFERENCES "workspace"("id") ON DELETE CASCADE ON UPDATE CASCADE;
 
--- AddForeignKey
-ALTER TABLE "company_document" ADD CONSTRAINT "company_document_workspaceId_fkey" FOREIGN KEY ("workspaceId") REFERENCES "workspace"("id") ON DELETE CASCADE ON UPDATE CASCADE;
 
--- AddForeignKey
-ALTER TABLE "company_document" ADD CONSTRAINT "company_document_dataRoomId_fkey" FOREIGN KEY ("dataRoomId") REFERENCES "data_room"("id") ON DELETE SET NULL ON UPDATE CASCADE;
 
 
 RESET lock_timeout;

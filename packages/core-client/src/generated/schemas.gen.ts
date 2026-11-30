@@ -23407,12 +23407,6 @@ export const CompanySchema = {
                 $ref: '#/components/schemas/CompanyRound'
             }
         },
-        documents: {
-            type: 'array',
-            items: {
-                $ref: '#/components/schemas/CompanyDocument'
-            }
-        },
         committedUsd: {
             anyOf: [
                 {
@@ -23458,6 +23452,59 @@ export const CompanySchema = {
                     },
                     openQuestions: {
                         type: 'integer'
+                    },
+                    documents: {
+                        type: 'array',
+                        items: {
+                            type: 'object',
+                            properties: {
+                                resourceId: {
+                                    anyOf: [
+                                        {
+                                            type: 'string'
+                                        },
+                                        {
+                                            type: 'null'
+                                        }
+                                    ]
+                                },
+                                name: {
+                                    type: 'string'
+                                },
+                                path: {
+                                    type: 'string'
+                                },
+                                sizeBytes: {
+                                    anyOf: [
+                                        {
+                                            type: 'integer'
+                                        },
+                                        {
+                                            type: 'null'
+                                        }
+                                    ]
+                                },
+                                updatedAt: {
+                                    anyOf: [
+                                        {
+                                            type: 'string',
+                                            format: 'date-time',
+                                            example: '2021-01-01T00:00:00.000Z'
+                                        },
+                                        {
+                                            type: 'null'
+                                        }
+                                    ]
+                                }
+                            },
+                            required: [
+                                'resourceId',
+                                'name',
+                                'path',
+                                'sizeBytes',
+                                'updatedAt'
+                            ]
+                        }
                     }
                 },
                 required: [
@@ -23466,7 +23513,8 @@ export const CompanySchema = {
                     'folderPath',
                     'lastVisitAt',
                     'viewsLast7Days',
-                    'openQuestions'
+                    'openQuestions',
+                    'documents'
                 ]
             }
         },
@@ -23482,7 +23530,6 @@ export const CompanySchema = {
         'people',
         'leave',
         'rounds',
-        'documents',
         'committedUsd',
         'fundraisingEnabled',
         'rooms',
@@ -23856,94 +23903,6 @@ export const CompanyRoundStatusSchema = {
         'PLANNED',
         'OPEN',
         'CLOSED'
-    ]
-} as const;
-
-export const CompanyDocumentSchema = {
-    type: 'object',
-    properties: {
-        id: {
-            type: 'string',
-            format: 'uuid'
-        },
-        title: {
-            type: 'string'
-        },
-        kind: {
-            $ref: '#/components/schemas/CompanyDocumentKind'
-        },
-        fileId: {
-            anyOf: [
-                {
-                    type: 'string',
-                    format: 'uuid'
-                },
-                {
-                    type: 'null'
-                }
-            ]
-        },
-        fileName: {
-            anyOf: [
-                {
-                    type: 'string'
-                },
-                {
-                    type: 'null'
-                }
-            ]
-        },
-        url: {
-            anyOf: [
-                {
-                    type: 'string'
-                },
-                {
-                    type: 'null'
-                }
-            ]
-        },
-        dataRoomId: {
-            anyOf: [
-                {
-                    type: 'string',
-                    format: 'uuid'
-                },
-                {
-                    type: 'null'
-                }
-            ]
-        },
-        sharedPath: {
-            anyOf: [
-                {
-                    type: 'string'
-                },
-                {
-                    type: 'null'
-                }
-            ]
-        }
-    },
-    required: [
-        'id',
-        'title',
-        'kind',
-        'fileId',
-        'fileName',
-        'url',
-        'dataRoomId',
-        'sharedPath'
-    ]
-} as const;
-
-export const CompanyDocumentKindSchema = {
-    type: 'string',
-    enum: [
-        'DECK',
-        'DATA_ROOM_LINK',
-        'TEMPLATE',
-        'OTHER'
     ]
 } as const;
 
@@ -24824,105 +24783,6 @@ export const UpdateCompanyRoundRequestSchema = {
                     type: 'string',
                     pattern: '^\\d{4}-\\d{2}-\\d{2}$',
                     example: '2026-01-31'
-                },
-                {
-                    type: 'null'
-                }
-            ]
-        }
-    }
-} as const;
-
-export const CreateCompanyDocumentRequestSchema = {
-    type: 'object',
-    properties: {
-        title: {
-            type: 'string',
-            minLength: 1,
-            maxLength: 200
-        },
-        kind: {
-            $ref: '#/components/schemas/CompanyDocumentKind'
-        },
-        fileId: {
-            anyOf: [
-                {
-                    type: 'string',
-                    format: 'uuid'
-                },
-                {
-                    type: 'null'
-                }
-            ]
-        },
-        url: {
-            anyOf: [
-                {
-                    type: 'string',
-                    maxLength: 2000,
-                    format: 'uri'
-                },
-                {
-                    type: 'null'
-                }
-            ]
-        },
-        dataRoomId: {
-            anyOf: [
-                {
-                    type: 'string',
-                    format: 'uuid'
-                },
-                {
-                    type: 'null'
-                }
-            ]
-        }
-    },
-    required: [
-        'title'
-    ]
-} as const;
-
-export const UpdateCompanyDocumentRequestSchema = {
-    type: 'object',
-    properties: {
-        title: {
-            type: 'string',
-            minLength: 1,
-            maxLength: 200
-        },
-        kind: {
-            $ref: '#/components/schemas/CompanyDocumentKind'
-        },
-        fileId: {
-            anyOf: [
-                {
-                    type: 'string',
-                    format: 'uuid'
-                },
-                {
-                    type: 'null'
-                }
-            ]
-        },
-        url: {
-            anyOf: [
-                {
-                    type: 'string',
-                    maxLength: 2000,
-                    format: 'uri'
-                },
-                {
-                    type: 'null'
-                }
-            ]
-        },
-        dataRoomId: {
-            anyOf: [
-                {
-                    type: 'string',
-                    format: 'uuid'
                 },
                 {
                     type: 'null'

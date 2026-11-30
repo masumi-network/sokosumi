@@ -1,7 +1,4 @@
 import { OpenAPIHonoWithAuth } from "@/lib/hono";
-import mountDocumentDelete from "./documents/[id]/delete.js";
-import mountDocumentPatch from "./documents/[id]/patch.js";
-import mountDocumentsPost from "./documents/post.js";
 import mountGet from "./get.js";
 import mountLeaveDelete from "./leave/[id]/delete.js";
 import mountLeaveExport from "./leave/export.js";
@@ -32,8 +29,5 @@ mountLeaveDelete(app);
 mountRoundsPost(app);
 mountRoundPatch(app);
 mountRoundDelete(app);
-mountDocumentsPost(app);
-mountDocumentPatch(app);
-mountDocumentDelete(app);
 
 export default app;

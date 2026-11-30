@@ -3596,31 +3596,4 @@ export const CLI_SURFACE_FIXTURES: Record<string, CliSurfaceFixture> = {
       "01a20919-0000-7000-8000-000000000011",
     ],
   },
-  "POST /company/documents": {
-    argv: [
-      ...API,
-      "company",
-      "add-document",
-      "--input-json",
-      '{"title":"Deck","kind":"DECK","url":"https://example.com/deck"}',
-    ],
-  },
-  "PATCH /company/documents/{id}": {
-    argv: [
-      ...API,
-      "company",
-      "update-document",
-      "01a20919-0000-7000-8000-000000000011",
-      "--input-json",
-      '{"dataRoomId":null}',
-    ],
-  },
-  "DELETE /company/documents/{id}": {
-    argv: [
-      ...API,
-      "company",
-      "remove-document",
-      "01a20919-0000-7000-8000-000000000011",
-    ],
-  },
 };

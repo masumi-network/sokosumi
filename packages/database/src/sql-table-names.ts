@@ -33,7 +33,6 @@ export type SharedTableName =
   | "cmo_picture_pick"
   | "cmo_upgrade_seen"
   | "company_compensation"
-  | "company_document"
   | "company_leave"
   | "company_people"
   | "company_profile"

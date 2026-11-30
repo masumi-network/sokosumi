@@ -13596,36 +13596,6 @@
           "OPEN": "Offen",
           "CLOSED": "Abgeschlossen"
         },
-        "documentsTitle": "Dokumente",
-        "emptyDocumentsTitle": "Noch keine Dokumente",
-        "emptyDocuments": "Füge Deck, Vorlagen und Links hinzu, nach denen Investoren fragen. Teile eine Datei in einen Datenraum, und sie landet im Ordner Documents dieses Raums.",
-        "addDocument": "Dokument hinzufügen",
-        "documentColumns": {
-          "title": "Titel",
-          "kind": "Art",
-          "file": "Datei oder Link",
-          "room": "Geteilt in"
-        },
-        "documentFields": {
-          "title": "Titel",
-          "kind": "Art",
-          "file": "Datei",
-          "url": "Link",
-          "dataRoomId": "In Datenraum teilen"
-        },
-        "kinds": {
-          "DECK": "Deck",
-          "DATA_ROOM_LINK": "Datenraum-Link",
-          "TEMPLATE": "Vorlage",
-          "OTHER": "Anderes"
-        },
-        "notShared": "Nicht geteilt",
-        "noRooms": "Noch kein Datenraum",
-        "fileOrLink": "Füge eine Datei oder einen Link hinzu.",
-        "uploading": "Wird hochgeladen",
-        "uploadFailed": "Datei konnte nicht hochgeladen werden",
-        "removeDocumentTitle": "{title} entfernen?",
-        "removeDocumentBody": "Eine in einen Datenraum geteilte Kopie wird ebenfalls entfernt.",
         "removeRoundTitle": "Die Runde {name} entfernen?",
         "removeRoundBody": "Die Investoren auf dem Fundraising-Board bleiben.",
         "intro": "Die Runde, die du aufnimmst, und die Dokumente, nach denen Investoren fragen.",
@@ -13633,7 +13603,20 @@
         "closes": "Abschluss {date}",
         "targetLine": "Ziel {amount}",
         "preMoneyLine": "Pre-Money {amount}",
-        "documentsHint": "Teile eine Datei in einen Datenraum, und eine Kopie landet im Ordner Documents dieses Raums."
+        "rooms": {
+          "roomsTitle": "Datenräume",
+          "roomsHint": "Was der Ordner Documents jedes Raums enthält. Hochgeladenes landet in diesem Ordner in Dateien.",
+          "noRoomsTitle": "Noch kein Datenraum",
+          "noRooms": "Mache einen Ordner in Dateien zum Raum; sein Ordner Documents erscheint hier.",
+          "makeRoom": "Datenräume öffnen",
+          "openRoom": "Raum öffnen",
+          "openFolder": "Ordner in Dateien öffnen",
+          "noFiles": "Noch keine Dateien in Documents.",
+          "files": "{count, plural, one {# Datei} other {# Dateien}}",
+          "uploadToRoom": "In Documents hochladen",
+          "uploaded": "{count, plural, one {# Datei hochgeladen} other {# Dateien hochgeladen}}",
+          "uploadFailed": "{count, plural, one {# Datei konnte nicht hochgeladen werden} other {# Dateien konnten nicht hochgeladen werden}}"
+        }
       },
       "ownerOnlyTitle": "Für Inhaber und Admins",
       "ownerOnly": "Diese Seite führen Inhaber und Admins deiner Organisation. Deine eigene Zeile und Abwesenheiten findest du unter Team und Abwesenheiten.",
@@ -13659,7 +13642,6 @@
         "target": "Ziel {amount}",
         "committed": "{amount} auf dem Board zugesagt",
         "committedNotTracked": "Zugesagter Betrag wird hier nicht erfasst",
-        "documents": "{count, plural, one {# Dokument} other {# Dokumente}}",
         "openFundraising": "Fundraising öffnen",
         "dataRooms": "Datenräume",
         "rooms": "{count, plural, one {# Raum} other {# Räume}}",

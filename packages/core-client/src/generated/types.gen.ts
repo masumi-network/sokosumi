@@ -6595,7 +6595,6 @@ export type Company = {
     people: Array<CompanyPerson>;
     leave: Array<CompanyLeave>;
     rounds: Array<CompanyRound>;
-    documents: Array<CompanyDocument>;
     committedUsd: number | null;
     fundraisingEnabled: boolean;
     rooms: Array<{
@@ -6605,6 +6604,13 @@ export type Company = {
         lastVisitAt: Date | null;
         viewsLast7Days: number;
         openQuestions: number;
+        documents: Array<{
+            resourceId: string | null;
+            name: string;
+            path: string;
+            sizeBytes: number | null;
+            updatedAt: Date | null;
+        }>;
     }>;
     generatedAt: Date;
 };
@@ -6680,26 +6686,6 @@ export const CompanyRoundStatus = {
 } as const;
 
 export type CompanyRoundStatus = typeof CompanyRoundStatus[keyof typeof CompanyRoundStatus];
-
-export type CompanyDocument = {
-    id: string;
-    title: string;
-    kind: CompanyDocumentKind;
-    fileId: string | null;
-    fileName: string | null;
-    url: string | null;
-    dataRoomId: string | null;
-    sharedPath: string | null;
-};
-
-export const CompanyDocumentKind = {
-    DECK: 'DECK',
-    DATA_ROOM_LINK: 'DATA_ROOM_LINK',
-    TEMPLATE: 'TEMPLATE',
-    OTHER: 'OTHER'
-} as const;
-
-export type CompanyDocumentKind = typeof CompanyDocumentKind[keyof typeof CompanyDocumentKind];
 
 export type PutCompanyProfileRequest = {
     legal: DataRoomCompany;
@@ -6809,22 +6795,6 @@ export type UpdateCompanyRoundRequest = {
     instrument?: string | null;
     status?: CompanyRoundStatus;
     closeDate?: string | null;
-};
-
-export type CreateCompanyDocumentRequest = {
-    title: string;
-    kind?: CompanyDocumentKind;
-    fileId?: string | null;
-    url?: string | null;
-    dataRoomId?: string | null;
-};
-
-export type UpdateCompanyDocumentRequest = {
-    title?: string;
-    kind?: CompanyDocumentKind;
-    fileId?: string | null;
-    url?: string | null;
-    dataRoomId?: string | null;
 };
 
 export type FundraisingAccess = {
@@ -55817,282 +55787,6 @@ export type PatchCompanyRoundsByIdResponses = {
 };
 
 export type PatchCompanyRoundsByIdResponse = PatchCompanyRoundsByIdResponses[keyof PatchCompanyRoundsByIdResponses];
-
-export type PostCompanyDocumentsData = {
-    body: CreateCompanyDocumentRequest;
-    path?: never;
-    query?: never;
-    url: '/company/documents';
-};
-
-export type PostCompanyDocumentsErrors = {
-    /**
-     * Bad Request
-     */
-    400: {
-        error: string;
-        message: string;
-        kind?: string;
-        retryAfterSeconds?: number;
-        meta: {
-            timestamp: Date;
-            requestId: string;
-            path: string;
-            method: string;
-        };
-    };
-    /**
-     * Unauthorized
-     */
-    401: {
-        error: string;
-        message: string;
-        kind?: string;
-        retryAfterSeconds?: number;
-        meta: {
-            timestamp: Date;
-            requestId: string;
-            path: string;
-            method: string;
-        };
-    };
-    /**
-     * Forbidden
-     */
-    403: {
-        error: string;
-        message: string;
-        kind?: string;
-        retryAfterSeconds?: number;
-        meta: {
-            timestamp: Date;
-            requestId: string;
-            path: string;
-            method: string;
-        };
-    };
-    /**
-     * Not Found
-     */
-    404: {
-        error: string;
-        message: string;
-        kind?: string;
-        retryAfterSeconds?: number;
-        meta: {
-            timestamp: Date;
-            requestId: string;
-            path: string;
-            method: string;
-        };
-    };
-    /**
-     * Unprocessable Entity
-     */
-    422: {
-        error: string;
-        message: string;
-        kind?: string;
-        retryAfterSeconds?: number;
-        meta: {
-            timestamp: Date;
-            requestId: string;
-            path: string;
-            method: string;
-        };
-    };
-};
-
-export type PostCompanyDocumentsError = PostCompanyDocumentsErrors[keyof PostCompanyDocumentsErrors];
-
-export type PostCompanyDocumentsResponses = {
-    /**
-     * Document
-     */
-    201: {
-        data: CompanyDocument;
-        meta: {
-            timestamp: Date;
-            requestId: string;
-            pagination?: PaginationMetadata;
-        };
-    };
-};
-
-export type PostCompanyDocumentsResponse = PostCompanyDocumentsResponses[keyof PostCompanyDocumentsResponses];
-
-export type DeleteCompanyDocumentsByIdData = {
-    body?: never;
-    path: {
-        id: string;
-    };
-    query?: never;
-    url: '/company/documents/{id}';
-};
-
-export type DeleteCompanyDocumentsByIdErrors = {
-    /**
-     * Unauthorized
-     */
-    401: {
-        error: string;
-        message: string;
-        kind?: string;
-        retryAfterSeconds?: number;
-        meta: {
-            timestamp: Date;
-            requestId: string;
-            path: string;
-            method: string;
-        };
-    };
-    /**
-     * Forbidden
-     */
-    403: {
-        error: string;
-        message: string;
-        kind?: string;
-        retryAfterSeconds?: number;
-        meta: {
-            timestamp: Date;
-            requestId: string;
-            path: string;
-            method: string;
-        };
-    };
-    /**
-     * Not Found
-     */
-    404: {
-        error: string;
-        message: string;
-        kind?: string;
-        retryAfterSeconds?: number;
-        meta: {
-            timestamp: Date;
-            requestId: string;
-            path: string;
-            method: string;
-        };
-    };
-};
-
-export type DeleteCompanyDocumentsByIdError = DeleteCompanyDocumentsByIdErrors[keyof DeleteCompanyDocumentsByIdErrors];
-
-export type DeleteCompanyDocumentsByIdResponses = {
-    /**
-     * Removed
-     */
-    204: void;
-};
-
-export type DeleteCompanyDocumentsByIdResponse = DeleteCompanyDocumentsByIdResponses[keyof DeleteCompanyDocumentsByIdResponses];
-
-export type PatchCompanyDocumentsByIdData = {
-    body: UpdateCompanyDocumentRequest;
-    path: {
-        id: string;
-    };
-    query?: never;
-    url: '/company/documents/{id}';
-};
-
-export type PatchCompanyDocumentsByIdErrors = {
-    /**
-     * Bad Request
-     */
-    400: {
-        error: string;
-        message: string;
-        kind?: string;
-        retryAfterSeconds?: number;
-        meta: {
-            timestamp: Date;
-            requestId: string;
-            path: string;
-            method: string;
-        };
-    };
-    /**
-     * Unauthorized
-     */
-    401: {
-        error: string;
-        message: string;
-        kind?: string;
-        retryAfterSeconds?: number;
-        meta: {
-            timestamp: Date;
-            requestId: string;
-            path: string;
-            method: string;
-        };
-    };
-    /**
-     * Forbidden
-     */
-    403: {
-        error: string;
-        message: string;
-        kind?: string;
-        retryAfterSeconds?: number;
-        meta: {
-            timestamp: Date;
-            requestId: string;
-            path: string;
-            method: string;
-        };
-    };
-    /**
-     * Not Found
-     */
-    404: {
-        error: string;
-        message: string;
-        kind?: string;
-        retryAfterSeconds?: number;
-        meta: {
-            timestamp: Date;
-            requestId: string;
-            path: string;
-            method: string;
-        };
-    };
-    /**
-     * Unprocessable Entity
-     */
-    422: {
-        error: string;
-        message: string;
-        kind?: string;
-        retryAfterSeconds?: number;
-        meta: {
-            timestamp: Date;
-            requestId: string;
-            path: string;
-            method: string;
-        };
-    };
-};
-
-export type PatchCompanyDocumentsByIdError = PatchCompanyDocumentsByIdErrors[keyof PatchCompanyDocumentsByIdErrors];
-
-export type PatchCompanyDocumentsByIdResponses = {
-    /**
-     * Document
-     */
-    200: {
-        data: CompanyDocument;
-        meta: {
-            timestamp: Date;
-            requestId: string;
-            pagination?: PaginationMetadata;
-        };
-    };
-};
-
-export type PatchCompanyDocumentsByIdResponse = PatchCompanyDocumentsByIdResponses[keyof PatchCompanyDocumentsByIdResponses];
 
 export type GetFundraisingAccessData = {
     body?: never;

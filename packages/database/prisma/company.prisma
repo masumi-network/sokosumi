@@ -1,6 +1,6 @@
 // ---------------------------------------------------------------------------
 // Company: an organization's own records on its workspace: profile, team,
-// holidays, the round and its documents (docs/adr/0088-company-tab.md). Who
+// holidays and the round (docs/adr/0088-company-tab.md). Who
 // sees what is decided once, in Core's company.service.ts: owner and admin see
 // everything but compensation, which is the owner's alone; a member sees their
 // own row and holidays.
@@ -18,12 +18,6 @@ enum CompanyRoundStatus {
   CLOSED
 }
 
-enum CompanyDocumentKind {
-  DECK
-  DATA_ROOM_LINK
-  TEMPLATE
-  OTHER
-}
 
 /// The company behind the workspace, once per workspace. Every data room of
 /// the workspace shows it on its Company page instead of its own `company`.
@@ -148,26 +142,3 @@ model CompanyRound {
   @@map("company_round")
 }
 
-/// A document of the raise: a file in Files, or a link. Sharing copies the
-/// file into the chosen room's Documents folder; `sharedPath` is that copy,
-/// relative to the room.
-model CompanyDocument {
-  id          String    @id @default(uuid(7)) @db.Uuid
-  workspaceId String    @db.Uuid
-  workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
-
-  title      String
-  kind       CompanyDocumentKind @default(OTHER)
-  /// A FileResource id in the workspace's Files.
-  fileId     String?             @db.Uuid
-  url        String?
-  dataRoomId String?             @db.Uuid
-  dataRoom   DataRoom?           @relation(fields: [dataRoomId], references: [id], onDelete: SetNull)
-  sharedPath String?
-
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
-
-  @@index([workspaceId])
-  @@map("company_document")
-}

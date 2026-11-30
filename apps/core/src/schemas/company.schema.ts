@@ -200,48 +200,6 @@ export const updateCompanyRoundRequestSchema = z
   .object({ ...roundFields, name: roundFields.name.optional() })
   .openapi("UpdateCompanyRoundRequest");
 
-export const COMPANY_DOCUMENT_KINDS = [
-  "DECK",
-  "DATA_ROOM_LINK",
-  "TEMPLATE",
-  "OTHER",
-] as const;
-export const companyDocumentKindSchema = z
-  .enum(COMPANY_DOCUMENT_KINDS)
-  .openapi("CompanyDocumentKind");
-
-const documentFields = {
-  title: text(200).min(1),
-  kind: companyDocumentKindSchema.optional(),
-  /** A file in the workspace's Files. */
-  fileId: z.union([uuid, z.null()]).optional(),
-  url: z.union([z.url().max(2_000), z.null()]).optional(),
-  /** The data room the file is shared to: a copy goes into its Documents folder. Null takes the copy out again. */
-  dataRoomId: z.union([uuid, z.null()]).optional(),
-};
-
-export const companyDocumentSchema = z
-  .object({
-    id: uuid,
-    title: z.string(),
-    kind: companyDocumentKindSchema,
-    fileId: z.union([uuid, z.null()]),
-    fileName: z.union([z.string(), z.null()]),
-    url: z.union([z.string(), z.null()]),
-    dataRoomId: z.union([uuid, z.null()]),
-    /** Where the copy sits in the room. */
-    sharedPath: z.union([z.string(), z.null()]),
-  })
-  .openapi("CompanyDocument");
-export type CompanyDocumentDto = z.infer<typeof companyDocumentSchema>;
-
-export const createCompanyDocumentRequestSchema = z
-  .object(documentFields)
-  .openapi("CreateCompanyDocumentRequest");
-export const updateCompanyDocumentRequestSchema = z
-  .object({ ...documentFields, title: documentFields.title.optional() })
-  .openapi("UpdateCompanyDocumentRequest");
-
 /** The Company tab in one read, cut to what the caller may see. */
 export const companySchema = z
   .object({
@@ -250,11 +208,10 @@ export const companySchema = z
     people: z.array(companyPersonSchema),
     leave: z.array(companyLeaveSchema),
     rounds: z.array(companyRoundSchema),
-    documents: z.array(companyDocumentSchema),
     /** Sum of what investors committed on the Fundraising board; null when the organization has no Fundraising. */
     committedUsd: z.union([z.int(), z.null()]),
     fundraisingEnabled: z.boolean(),
-    /** The workspace's data rooms, to share documents to, with what happened in them lately. */
+    /** The workspace's data rooms, with what happened in them lately and what their Documents folder holds. */
     rooms: z.array(
       z.object({
         id: uuid,
@@ -264,6 +221,16 @@ export const companySchema = z
         viewsLast7Days: z.int(),
         /** Questions from viewers without an answer yet. */
         openQuestions: z.int(),
+        /** The files in the room's Documents folder, as the room numbers them. */
+        documents: z.array(
+          z.object({
+            resourceId: z.union([z.string(), z.null()]),
+            name: z.string(),
+            path: z.string(),
+            sizeBytes: z.union([z.int(), z.null()]),
+            updatedAt: z.union([dateTimeSchema, z.null()]),
+          }),
+        ),
       }),
     ),
     generatedAt: dateTimeSchema,

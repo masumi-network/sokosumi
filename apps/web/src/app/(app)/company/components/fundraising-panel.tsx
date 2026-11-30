@@ -1,26 +1,25 @@
 "use client";
 import type {
   Company,
-  CompanyDocument,
-  CompanyDocumentKind,
   CompanyRound,
   CompanyRoundStatus,
 } from "@sokosumi/core-client";
 import {
   ArrowUpRight,
-  FileText,
+  File,
+  FolderOpen,
   Landmark,
-  Link2,
+  LockKeyhole,
   Pencil,
   Plus,
   Trash2,
+  Upload,
 } from "lucide-react";
 import Link from "next/link";
 import { useFormatter, useTranslations } from "next-intl";
 import { type FormEvent, useRef, useState } from "react";
 import { toast } from "sonner";
 import { EmptyState } from "@/components/common/empty-state";
-import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -34,7 +33,6 @@ import {
   HOLDER_CLASS,
   HOLDER_ITEM_CLASS,
 } from "@/components/ui/holder-surface";
-import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
   Select,
@@ -46,6 +44,7 @@ import {
 import { companyService } from "@/lib/services/company.client";
 import { cn } from "@/lib/utils";
 import { uploadDriveFile } from "@/lib/utils/drive-file-upload.client";
+import { formatBytes } from "@/lib/utils/format-bytes";
 import { parseWholeNumber } from "../company-view";
 import {
   useCompany,
@@ -57,14 +56,9 @@ import { ConfirmRemove } from "./confirm-remove";
 import { Field } from "./field";
 
 const STATUSES: CompanyRoundStatus[] = ["PLANNED", "OPEN", "CLOSED"];
-const KINDS: CompanyDocumentKind[] = [
-  "DECK",
-  "DATA_ROOM_LINK",
-  "TEMPLATE",
-  "OTHER",
-];
-const NO_ROOM = "none";
 const ROW = "flex min-h-14 items-center gap-3 px-3 py-2";
+/** The room folder the Fundraising page shows and uploads into. */
+const ROOM_DOCUMENTS_FOLDER = "Documents";
 
 function usd(format: ReturnType<typeof useFormatter>, value: number | null) {
   return value === null
@@ -83,7 +77,7 @@ function PanelHeading({
 }: {
   title: string;
   detail?: string;
-  action: React.ReactNode;
+  action?: React.ReactNode;
 }) {
   return (
     <div className="flex flex-wrap items-center gap-2 px-1 pt-1">
@@ -98,7 +92,7 @@ function PanelHeading({
   );
 }
 
-/** The round and its documents. The pipeline itself is the Fundraising board. */
+/** The round, and each data room's Documents folder. The pipeline itself is the Fundraising board. */
 export function FundraisingPanel({
   company: initialData,
 }: {
@@ -113,10 +107,6 @@ export function FundraisingPanel({
     { kind: "add" } | { kind: "edit"; round: CompanyRound } | null
   >(null);
   const [removeRound, setRemoveRound] = useState<CompanyRound | null>(null);
-  const [addingDocument, setAddingDocument] = useState(false);
-  const [removeDocument, setRemoveDocument] = useState<CompanyDocument | null>(
-    null,
-  );
   const date = (value: string | null) =>
     value
       ? format.dateTime(new Date(`${value}T00:00:00Z`), {
@@ -124,8 +114,6 @@ export function FundraisingPanel({
           timeZone: "UTC",
         })
       : null;
-  const roomTitle = (id: string | null) =>
-    company.rooms.find((room) => room.id === id)?.title ?? null;
   const committed =
     company.committedUsd === null
       ? undefined
@@ -230,106 +218,28 @@ export function FundraisingPanel({
 
       <div className={cn(HOLDER_CLASS, "flex flex-col gap-2")}>
         <PanelHeading
-          title={t("documentsTitle")}
-          detail={t("documentsHint")}
+          title={t("rooms.roomsTitle")}
+          detail={t("rooms.roomsHint")}
           action={
-            <Button
-              size="sm"
-              variant="outline"
-              onClick={() => setAddingDocument(true)}
-            >
-              <Plus aria-hidden className="size-4" />
-              {t("addDocument")}
+            <Button asChild size="sm" variant="outline">
+              <Link href="/company/data-rooms">
+                {t("rooms.makeRoom")}
+                <ArrowUpRight aria-hidden className="size-4" />
+              </Link>
             </Button>
           }
         />
-        {company.documents.length === 0 ? (
+        {company.rooms.length === 0 ? (
           <EmptyState
-            icon={FileText}
-            title={t("emptyDocumentsTitle")}
-            description={t("emptyDocuments")}
+            icon={LockKeyhole}
+            title={t("rooms.noRoomsTitle")}
+            description={t("rooms.noRooms")}
             className="py-8"
           />
         ) : (
           <ul className="flex flex-col gap-2">
-            {company.documents.map((document) => (
-              <li key={document.id} className={cn(HOLDER_ITEM_CLASS, ROW)}>
-                <span className="bg-quinary text-muted-foreground flex size-9 shrink-0 items-center justify-center rounded-md">
-                  {document.fileId ? (
-                    <FileText aria-hidden className="size-4" />
-                  ) : (
-                    <Link2 aria-hidden className="size-4" />
-                  )}
-                </span>
-                <span className="flex min-w-0 flex-1 flex-col">
-                  <span className="truncate text-sm font-medium">
-                    {document.title}
-                  </span>
-                  <span className="text-muted-foreground truncate text-xs">
-                    {t(`kinds.${document.kind}`)} ·{" "}
-                    {document.fileId ? (
-                      <Link
-                        href={`/drive/files/${encodeURIComponent(document.fileId)}`}
-                        className="underline-offset-4 hover:underline"
-                      >
-                        {document.fileName ?? document.fileId}
-                      </Link>
-                    ) : document.url ? (
-                      <a
-                        href={document.url}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="underline-offset-4 hover:underline"
-                      >
-                        {document.url}
-                      </a>
-                    ) : null}
-                  </span>
-                </span>
-                {document.fileId ? (
-                  <Select
-                    value={document.dataRoomId ?? NO_ROOM}
-                    disabled={busy}
-                    onValueChange={(value) =>
-                      void run(() =>
-                        companyService.updateDocument(document.id, {
-                          dataRoomId: value === NO_ROOM ? null : value,
-                        }),
-                      )
-                    }
-                  >
-                    <SelectTrigger
-                      aria-label={t("documentFields.dataRoomId")}
-                      size="sm"
-                      className="w-44 max-w-full"
-                    >
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value={NO_ROOM}>{t("notShared")}</SelectItem>
-                      {company.rooms.map((room) => (
-                        <SelectItem key={room.id} value={room.id}>
-                          {room.title}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                ) : (
-                  <span className="text-muted-foreground hidden text-xs sm:inline">
-                    {roomTitle(document.dataRoomId) ?? t("notShared")}
-                  </span>
-                )}
-                <Button
-                  size="icon"
-                  variant="ghost"
-                  aria-label={t("removeDocumentTitle", {
-                    title: document.title,
-                  })}
-                  onClick={() => setRemoveDocument(document)}
-                >
-                  <Trash2 aria-hidden className="size-4" />
-                </Button>
-              </li>
+            {company.rooms.map((room) => (
+              <RoomDocuments key={room.id} room={room} />
             ))}
           </ul>
         )}
@@ -339,12 +249,6 @@ export function FundraisingPanel({
         <RoundDialog
           round={roundDialog.kind === "edit" ? roundDialog.round : null}
           onClose={() => setRoundDialog(null)}
-        />
-      ) : null}
-      {addingDocument ? (
-        <AddDocumentDialog
-          rooms={company.rooms}
-          onClose={() => setAddingDocument(false)}
         />
       ) : null}
       <ConfirmRemove
@@ -359,19 +263,135 @@ export function FundraisingPanel({
           setRemoveRound(null);
         }}
       />
-      <ConfirmRemove
-        open={removeDocument !== null}
-        title={t("removeDocumentTitle", { title: removeDocument?.title ?? "" })}
-        body={t("removeDocumentBody")}
-        busy={busy}
-        onCancel={() => setRemoveDocument(null)}
-        onConfirm={async () => {
-          if (!removeDocument) return;
-          await run(() => companyService.removeDocument(removeDocument.id));
-          setRemoveDocument(null);
-        }}
-      />
     </CompanyPage>
+  );
+}
+
+/**
+ * One room's Documents folder, read from Files. An upload here lands in that
+ * folder, so Files stays the one place the room's files live.
+ */
+function RoomDocuments({ room }: { room: Company["rooms"][number] }) {
+  const t = useTranslations("App.Company.fundraising.rooms");
+  const format = useFormatter();
+  const organizationId = useCompanyOrganization();
+  const { run } = useCompanyWrite();
+  const fileInput = useRef<HTMLInputElement>(null);
+  const [uploading, setUploading] = useState(false);
+
+  async function upload(files: FileList) {
+    if (!organizationId) return;
+    setUploading(true);
+    let failed = 0;
+    for (const file of Array.from(files)) {
+      try {
+        await uploadDriveFile(file, {
+          scope: "org",
+          organizationId,
+          folder: `${room.folderPath}/${ROOM_DOCUMENTS_FOLDER}`,
+        });
+      } catch {
+        failed += 1;
+      }
+    }
+    setUploading(false);
+    if (failed > 0) toast.error(t("uploadFailed", { count: failed }));
+    else toast.success(t("uploaded", { count: files.length }));
+    // Nothing to write on Core: the read picks the new files up.
+    await run(async () => undefined);
+  }
+
+  return (
+    <li className={cn(HOLDER_ITEM_CLASS, "flex flex-col gap-2 p-3")}>
+      <div className="flex flex-wrap items-center gap-2">
+        <span className="bg-quinary text-muted-foreground flex size-9 shrink-0 items-center justify-center rounded-md">
+          <LockKeyhole aria-hidden className="size-4" />
+        </span>
+        <span className="flex min-w-0 flex-1 flex-col">
+          <Link
+            href={`/company/data-rooms/${encodeURIComponent(room.id)}`}
+            className="truncate text-sm font-medium underline-offset-4 hover:underline"
+          >
+            {room.title}
+          </Link>
+          <span className="text-muted-foreground truncate text-xs">
+            {room.folderPath}/{ROOM_DOCUMENTS_FOLDER} ·{" "}
+            {t("files", { count: room.documents.length })}
+          </span>
+        </span>
+        <input
+          ref={fileInput}
+          type="file"
+          multiple
+          className="sr-only"
+          aria-label={t("uploadToRoom")}
+          onChange={(event) => {
+            if (event.target.files?.length) void upload(event.target.files);
+            event.target.value = "";
+          }}
+        />
+        <Button
+          size="sm"
+          variant="outline"
+          loading={uploading}
+          onClick={() => fileInput.current?.click()}
+        >
+          <Upload aria-hidden className="size-4" />
+          {t("uploadToRoom")}
+        </Button>
+        <Button
+          asChild
+          size="icon"
+          variant="ghost"
+          aria-label={t("openFolder")}
+        >
+          <Link
+            href={`/drive?view=workspace&folder=${encodeURIComponent(`${room.folderPath}/${ROOM_DOCUMENTS_FOLDER}`)}`}
+          >
+            <FolderOpen aria-hidden className="size-4" />
+          </Link>
+        </Button>
+      </div>
+      {room.documents.length === 0 ? (
+        <p className="text-muted-foreground px-1 text-xs">{t("noFiles")}</p>
+      ) : (
+        <ul className="divide-border divide-y text-sm">
+          {room.documents.map((file) => (
+            <li
+              key={file.path}
+              className="flex min-w-0 items-center gap-2 py-1.5"
+            >
+              <File
+                aria-hidden
+                className="text-muted-foreground size-4 shrink-0"
+              />
+              {file.resourceId ? (
+                <Link
+                  href={`/drive/files/${encodeURIComponent(file.resourceId)}`}
+                  className="min-w-0 flex-1 truncate underline-offset-4 hover:underline"
+                >
+                  {file.name}
+                </Link>
+              ) : (
+                <span className="min-w-0 flex-1 truncate">{file.name}</span>
+              )}
+              <span className="text-muted-foreground shrink-0 text-xs tabular-nums">
+                {[
+                  file.sizeBytes !== null ? formatBytes(file.sizeBytes) : null,
+                  file.updatedAt
+                    ? format.dateTime(new Date(file.updatedAt), {
+                        dateStyle: "medium",
+                      })
+                    : null,
+                ]
+                  .filter(Boolean)
+                  .join(" · ")}
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </li>
   );
 }
 
@@ -488,147 +508,6 @@ function RoundDialog({
             </Button>
             <Button type="submit" loading={busy} disabled={!name.trim()}>
               {tc("save")}
-            </Button>
-          </DialogFooter>
-        </form>
-      </DialogContent>
-    </Dialog>
-  );
-}
-
-function AddDocumentDialog({
-  rooms,
-  onClose,
-}: {
-  rooms: Company["rooms"];
-  onClose: () => void;
-}) {
-  const t = useTranslations("App.Company.fundraising");
-  const tc = useTranslations("App.Company");
-  const organizationId = useCompanyOrganization();
-  const { run, busy } = useCompanyWrite();
-  const fileInput = useRef<HTMLInputElement>(null);
-  const [title, setTitle] = useState("");
-  const [kind, setKind] = useState<CompanyDocumentKind>("DECK");
-  const [url, setUrl] = useState("");
-  const [roomId, setRoomId] = useState(NO_ROOM);
-  const [uploading, setUploading] = useState(false);
-  const [error, setError] = useState("");
-
-  async function handleSubmit(event: FormEvent) {
-    event.preventDefault();
-    const file = fileInput.current?.files?.[0];
-    if (!file && !url.trim()) {
-      setError(t("fileOrLink"));
-      return;
-    }
-    setError("");
-    let fileId: string | null = null;
-    if (file && organizationId) {
-      setUploading(true);
-      try {
-        const uploaded = await uploadDriveFile(file, {
-          scope: "org",
-          organizationId,
-          folder: "Company",
-        });
-        if (!uploaded.resourceId) throw new Error("no catalog id");
-        fileId = uploaded.resourceId;
-      } catch {
-        toast.error(t("uploadFailed"));
-        return;
-      } finally {
-        setUploading(false);
-      }
-    }
-    const added = await run(() =>
-      companyService.addDocument({
-        title: title.trim() || file?.name || url.trim(),
-        kind,
-        fileId,
-        url: url.trim() || null,
-        dataRoomId: roomId === NO_ROOM || !fileId ? null : roomId,
-      }),
-    );
-    if (added) onClose();
-  }
-
-  return (
-    <Dialog open onOpenChange={(open) => !open && onClose()}>
-      <DialogContent>
-        <form onSubmit={handleSubmit} className="grid gap-4">
-          <DialogHeader>
-            <DialogTitle>{t("addDocument")}</DialogTitle>
-            <DialogDescription>{t("emptyDocuments")}</DialogDescription>
-          </DialogHeader>
-          {error ? (
-            <Alert variant="destructive">
-              <AlertDescription>{error}</AlertDescription>
-            </Alert>
-          ) : null}
-          <Field
-            label={t("documentFields.title")}
-            value={title}
-            onChange={setTitle}
-          />
-          <div className="grid gap-1.5">
-            <Label>{t("documentFields.kind")}</Label>
-            <Select
-              value={kind}
-              onValueChange={(value) => {
-                const next = KINDS.find((candidate) => candidate === value);
-                if (next) setKind(next);
-              }}
-            >
-              <SelectTrigger>
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {KINDS.map((candidate) => (
-                  <SelectItem key={candidate} value={candidate}>
-                    {t(`kinds.${candidate}`)}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
-          <div className="grid gap-1.5">
-            <Label htmlFor="company-document-file">
-              {t("documentFields.file")}
-            </Label>
-            <Input id="company-document-file" ref={fileInput} type="file" />
-          </div>
-          <Field
-            label={t("documentFields.url")}
-            type="url"
-            value={url}
-            onChange={setUrl}
-          />
-          <div className="grid gap-1.5">
-            <Label>{t("documentFields.dataRoomId")}</Label>
-            <Select value={roomId} onValueChange={setRoomId}>
-              <SelectTrigger>
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value={NO_ROOM}>{t("notShared")}</SelectItem>
-                {rooms.map((room) => (
-                  <SelectItem key={room.id} value={room.id}>
-                    {room.title}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-            {rooms.length === 0 ? (
-              <p className="text-muted-foreground text-xs">{t("noRooms")}</p>
-            ) : null}
-          </div>
-          <DialogFooter>
-            <Button type="button" variant="outline" onClick={onClose}>
-              {tc("cancel")}
-            </Button>
-            <Button type="submit" loading={busy || uploading}>
-              {uploading ? t("uploading") : tc("add")}
             </Button>
           </DialogFooter>
         </form>

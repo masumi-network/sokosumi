@@ -13596,36 +13596,6 @@
           "OPEN": "Abierta",
           "CLOSED": "Cerrada"
         },
-        "documentsTitle": "Documentos",
-        "emptyDocumentsTitle": "Todavía no hay documentos",
-        "emptyDocuments": "Añade el deck, las plantillas y los enlaces que piden los inversores. Comparte un archivo con una sala de datos y aparecerá en la carpeta Documents de esa sala.",
-        "addDocument": "Añadir documento",
-        "documentColumns": {
-          "title": "Título",
-          "kind": "Tipo",
-          "file": "Archivo o enlace",
-          "room": "Compartido con"
-        },
-        "documentFields": {
-          "title": "Título",
-          "kind": "Tipo",
-          "file": "Archivo",
-          "url": "Enlace",
-          "dataRoomId": "Compartir con sala de datos"
-        },
-        "kinds": {
-          "DECK": "Deck",
-          "DATA_ROOM_LINK": "Enlace a sala de datos",
-          "TEMPLATE": "Plantilla",
-          "OTHER": "Otro"
-        },
-        "notShared": "Sin compartir",
-        "noRooms": "Todavía no hay sala de datos",
-        "fileOrLink": "Añade un archivo o un enlace.",
-        "uploading": "Subiendo",
-        "uploadFailed": "No se pudo subir el archivo",
-        "removeDocumentTitle": "¿Quitar {title}?",
-        "removeDocumentBody": "Una copia compartida con una sala de datos se quita también.",
         "removeRoundTitle": "¿Quitar la ronda {name}?",
         "removeRoundBody": "Los inversores del tablero de Fundraising se quedan.",
         "intro": "La ronda que estás levantando y los documentos que piden los inversores.",
@@ -13633,7 +13603,20 @@
         "closes": "cierra {date}",
         "targetLine": "Objetivo {amount}",
         "preMoneyLine": "Pre-money {amount}",
-        "documentsHint": "Comparte un archivo con una sala de datos y una copia aparecerá en la carpeta Documents de esa sala."
+        "rooms": {
+          "roomsTitle": "Salas de datos",
+          "roomsHint": "Lo que contiene la carpeta Documents de cada sala. Lo que subas aparece en esa carpeta en Archivos.",
+          "noRoomsTitle": "Todavía no hay sala de datos",
+          "noRooms": "Convierte una carpeta de Archivos en sala; su carpeta Documents aparecerá aquí.",
+          "makeRoom": "Abrir salas de datos",
+          "openRoom": "Abrir sala",
+          "openFolder": "Abrir carpeta en Archivos",
+          "noFiles": "Todavía no hay archivos en Documents.",
+          "files": "{count, plural, one {# archivo} other {# archivos}}",
+          "uploadToRoom": "Subir a Documents",
+          "uploaded": "{count, plural, one {# archivo subido} other {# archivos subidos}}",
+          "uploadFailed": "{count, plural, one {# archivo no se pudo subir} other {# archivos no se pudieron subir}}"
+        }
       },
       "ownerOnlyTitle": "Para el propietario y los administradores",
       "ownerOnly": "Esta página la llevan el propietario y los administradores de tu organización. Tu fila y tus ausencias están en Equipo y Ausencias.",
@@ -13659,7 +13642,6 @@
         "target": "objetivo {amount}",
         "committed": "{amount} comprometidos en el tablero",
         "committedNotTracked": "El importe comprometido no se registra aquí",
-        "documents": "{count, plural, one {# documento} other {# documentos}}",
         "openFundraising": "Abrir fundraising",
         "dataRooms": "Salas de datos",
         "rooms": "{count, plural, one {# sala} other {# salas}}",

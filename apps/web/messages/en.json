@@ -13596,36 +13596,6 @@
           "OPEN": "Open",
           "CLOSED": "Closed"
         },
-        "documentsTitle": "Documents",
-        "emptyDocumentsTitle": "No documents yet",
-        "emptyDocuments": "Add the deck, templates and links investors ask for. Share a file to a data room and it lands in that room's Documents folder.",
-        "addDocument": "Add document",
-        "documentColumns": {
-          "title": "Title",
-          "kind": "Kind",
-          "file": "File or link",
-          "room": "Shared to"
-        },
-        "documentFields": {
-          "title": "Title",
-          "kind": "Kind",
-          "file": "File",
-          "url": "Link",
-          "dataRoomId": "Share to data room"
-        },
-        "kinds": {
-          "DECK": "Deck",
-          "DATA_ROOM_LINK": "Data room link",
-          "TEMPLATE": "Template",
-          "OTHER": "Other"
-        },
-        "notShared": "Not shared",
-        "noRooms": "No data room yet",
-        "fileOrLink": "Add a file or a link.",
-        "uploading": "Uploading",
-        "uploadFailed": "Could not upload the file",
-        "removeDocumentTitle": "Remove {title}?",
-        "removeDocumentBody": "A copy shared to a data room is taken out too.",
         "removeRoundTitle": "Remove the round {name}?",
         "removeRoundBody": "The investors on the Fundraising board stay.",
         "intro": "The round you are raising and the documents investors ask for.",
@@ -13633,7 +13603,20 @@
         "closes": "closes {date}",
         "targetLine": "Target {amount}",
         "preMoneyLine": "Pre-money {amount}",
-        "documentsHint": "Share a file to a data room and a copy lands in that room's Documents folder."
+        "rooms": {
+          "roomsTitle": "Data rooms",
+          "roomsHint": "What each room's Documents folder holds. Upload lands in that folder in Files.",
+          "noRoomsTitle": "No data room yet",
+          "noRooms": "Make a room from a folder in Files; its Documents folder shows here.",
+          "makeRoom": "Open data rooms",
+          "openRoom": "Open room",
+          "openFolder": "Open folder in Files",
+          "noFiles": "No files in Documents yet.",
+          "files": "{count, plural, one {# file} other {# files}}",
+          "uploadToRoom": "Upload to Documents",
+          "uploaded": "{count, plural, one {# file uploaded} other {# files uploaded}}",
+          "uploadFailed": "{count, plural, one {# file could not be uploaded} other {# files could not be uploaded}}"
+        }
       },
       "ownerOnlyTitle": "For the owner and admins",
       "ownerOnly": "Your organization's owner and admins keep this page. Your own row and holidays are under Team and Holidays.",
@@ -13659,7 +13642,6 @@
         "target": "target {amount}",
         "committed": "{amount} committed on the board",
         "committedNotTracked": "Committed amount not tracked here",
-        "documents": "{count, plural, one {# document} other {# documents}}",
         "openFundraising": "Open fundraising",
         "dataRooms": "Data rooms",
         "rooms": "{count, plural, one {# room} other {# rooms}}",

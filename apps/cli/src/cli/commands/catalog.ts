@@ -2704,21 +2704,6 @@ export const CLI_COMMAND_CATALOG = [
     usage: "ROUND_ID",
     operation: "DELETE /company/rounds/{id}",
   },
-  {
-    command: "company add-document",
-    usage: "--input-json JSON",
-    operation: "POST /company/documents",
-  },
-  {
-    command: "company update-document",
-    usage: "DOCUMENT_ID --input-json JSON",
-    operation: "PATCH /company/documents/{id}",
-  },
-  {
-    command: "company remove-document",
-    usage: "DOCUMENT_ID",
-    operation: "DELETE /company/documents/{id}",
-  },
 ] as const satisfies readonly CliCommandCatalogEntry[];
 
 type CliCommand = (typeof CLI_COMMAND_CATALOG)[number]["command"];

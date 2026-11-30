@@ -1,9 +1,7 @@
 import {
-  type CreateCompanyDocumentRequest,
   type CreateCompanyLeaveRequest,
   type CreateCompanyPersonRequest,
   type CreateCompanyRoundRequest,
-  deleteCompanyDocumentsById,
   deleteCompanyLeaveById,
   deleteCompanyPeopleById,
   deleteCompanyRoundsById,
@@ -11,15 +9,12 @@ import {
   getCompanyLeaveExportCsv,
   getCompanyPeopleById,
   type PutCompanyProfileRequest,
-  patchCompanyDocumentsById,
   patchCompanyPeopleById,
   patchCompanyRoundsById,
-  postCompanyDocuments,
   postCompanyLeave,
   postCompanyPeople,
   postCompanyRounds,
   putCompanyProfile,
-  type UpdateCompanyDocumentRequest,
   type UpdateCompanyPersonRequest,
   type UpdateCompanyRoundRequest,
 } from "@sokosumi/core-client";
@@ -70,16 +65,5 @@ export const companyService = {
   },
   async removeRound(id: string) {
     await deleteCompanyRoundsById({ ...options(), path: { id } });
-  },
-  async addDocument(body: CreateCompanyDocumentRequest) {
-    return (await postCompanyDocuments({ ...options(), body })).data.data;
-  },
-  async updateDocument(id: string, body: UpdateCompanyDocumentRequest) {
-    return (
-      await patchCompanyDocumentsById({ ...options(), path: { id }, body })
-    ).data.data;
-  },
-  async removeDocument(id: string) {
-    await deleteCompanyDocumentsById({ ...options(), path: { id } });
   },
 };

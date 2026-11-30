@@ -1,6 +1,9 @@
 {
   "operations": {
-    "GET /company": { "cli": "company get", "mcp": "company_get" },
+    "GET /company": {
+      "cli": "company get",
+      "mcp": "company_get"
+    },
     "PUT /company/profile": {
       "cli": "company set-profile",
       "mcp": "company_set_profile"
@@ -47,18 +50,6 @@
     "DELETE /company/rounds/{id}": {
       "cli": "company remove-round",
       "mcp": "company_remove_round"
-    },
-    "POST /company/documents": {
-      "cli": "company add-document",
-      "mcp": "company_add_document"
-    },
-    "PATCH /company/documents/{id}": {
-      "cli": "company update-document",
-      "mcp": "company_update_document"
-    },
-    "DELETE /company/documents/{id}": {
-      "cli": "company remove-document",
-      "mcp": "company_remove_document"
     }
   }
 }

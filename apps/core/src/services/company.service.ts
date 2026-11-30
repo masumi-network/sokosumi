@@ -1,5 +1,5 @@
 /**
- * The Company tab: a workspace's profile, team, holidays, round and documents
+ * The Company tab: a workspace's profile, team, holidays and round
  * (docs/adr/0088-company-tab.md). Who sees what is decided here and nowhere
  * else: the owner sees everything, admins everything but compensation, a
  * member their own row and holidays.
@@ -7,13 +7,11 @@
 import type { z } from "@hono/zod-openapi";
 import {
   type CompanyCompensation,
-  type CompanyDocument,
   type CompanyLeave,
   type CompanyPerson,
   type CompanyProfile,
   type CompanyRound,
   DataRoomEventKind,
-  FileSourceScope,
   FundraisingStage,
   MemberRole,
   type Prisma,
@@ -21,7 +19,6 @@ import {
 import { badRequest, forbidden, notFound } from "@/helpers/error";
 import { jsonInput } from "@/helpers/prisma-json";
 import prisma from "@/lib/db/prisma";
-import { driveDel, drivePut, driveRead } from "@/lib/drive-blob";
 import {
   type AuthenticationContext,
   requireOwnerUserContext,
@@ -29,7 +26,6 @@ import {
 import type { WorkspaceContext } from "@/middleware/workspace";
 import type {
   CompanyCompensationDto,
-  CompanyDocumentDto,
   CompanyDto,
   CompanyLeaveDto,
   CompanyPersonDto,
@@ -39,12 +35,10 @@ import type {
   companyCompensationHistoryEntrySchema,
   companyPersonDetailSchema,
   companyProfileReadSchema,
-  createCompanyDocumentRequestSchema,
   createCompanyLeaveRequestSchema,
   createCompanyPersonRequestSchema,
   createCompanyRoundRequestSchema,
   putCompanyProfileRequestSchema,
-  updateCompanyDocumentRequestSchema,
   updateCompanyPersonRequestSchema,
   updateCompanyRoundRequestSchema,
 } from "@/schemas/company.schema";
@@ -54,14 +48,10 @@ import {
   readDataRoomCompany,
 } from "@/schemas/data-room-company.schema";
 import { dataRoomName } from "@/services/data-room-email.service";
-import { dataRoomPrefix } from "@/services/data-room-files.service";
-import {
-  adoptDriveUploadResource,
-  tombstoneDriveUploadResource,
-} from "@/services/file-catalog.service";
+import { listDataRoomFiles } from "@/services/data-room-files.service";
 import { fundraisingEnabled } from "@/services/fundraising.service";
 
-/** The folder in a data room that shared documents are copied to. */
+/** The folder of a data room the Fundraising page shows and uploads into. */
 export const ROOM_DOCUMENTS_FOLDER = "Documents";
 
 // ---------------------------------------------------------------------------
@@ -332,22 +322,6 @@ function roundDto(row: CompanyRound): CompanyRoundDto {
   };
 }
 
-function documentDto(
-  row: CompanyDocument,
-  fileNames: ReadonlyMap<string, string>,
-): CompanyDocumentDto {
-  return {
-    id: row.id,
-    title: row.title,
-    kind: row.kind,
-    fileId: row.fileId,
-    fileName: row.fileId ? (fileNames.get(row.fileId) ?? null) : null,
-    url: row.url,
-    dataRoomId: row.dataRoomId,
-    sharedPath: row.sharedPath,
-  };
-}
-
 type HistoryEntry = z.infer<typeof companyCompensationHistoryEntrySchema>;
 
 function readHistory(stored: unknown): HistoryEntry[] {
@@ -372,20 +346,6 @@ async function compensationDto(
     contractFileId: row.contractFileId,
     contractFileName: contract?.displayName ?? null,
   };
-}
-
-/** The display names of the workspace's files among `fileIds`. */
-async function fileNamesOf(
-  workspaceId: string,
-  fileIds: readonly (string | null)[],
-): Promise<Map<string, string>> {
-  const ids = fileIds.filter((id): id is string => id !== null);
-  if (ids.length === 0) return new Map();
-  const files = await prisma.fileResource.findMany({
-    where: { id: { in: ids }, workspaceId },
-    select: { id: true, displayName: true },
-  });
-  return new Map(files.map((file) => [file.id, file.displayName]));
 }
 
 // ---------------------------------------------------------------------------
@@ -424,65 +384,61 @@ export async function readCompanyProfile(
 
 export async function readCompany(actor: CompanyActor): Promise<CompanyDto> {
   const peopleWhere = visiblePeopleWhere(actor);
-  const [profile, people, leave, rounds, documents, rooms, committed] =
-    await Promise.all([
-      readCompanyProfile(actor),
-      prisma.companyPerson.findMany({
-        where: peopleWhere,
-        orderBy: [{ name: "asc" }, { id: "asc" }],
-      }),
-      prisma.companyLeave.findMany({
-        where: { person: peopleWhere },
-        orderBy: [{ startsOn: "desc" }, { id: "asc" }],
-      }),
-      actor.manage
-        ? prisma.companyRound.findMany({
-            where: { workspaceId: actor.workspaceId },
-            orderBy: [{ createdAt: "asc" }, { id: "asc" }],
-          })
-        : [],
-      actor.manage
-        ? prisma.companyDocument.findMany({
-            where: { workspaceId: actor.workspaceId },
-            orderBy: [{ createdAt: "asc" }, { id: "asc" }],
-          })
-        : [],
-      actor.manage
-        ? prisma.dataRoom.findMany({
-            where: { workspaceId: actor.workspaceId },
-            select: {
-              id: true,
-              title: true,
-              folderPath: true,
-              members: { select: { lastVisitAt: true } },
-              _count: {
-                select: {
-                  events: {
-                    where: {
-                      kind: DataRoomEventKind.VIEW,
-                      createdAt: { gte: new Date(Date.now() - 7 * DAY_MS) },
-                    },
+  const [profile, people, leave, rounds, rooms, committed] = await Promise.all([
+    readCompanyProfile(actor),
+    prisma.companyPerson.findMany({
+      where: peopleWhere,
+      orderBy: [{ name: "asc" }, { id: "asc" }],
+    }),
+    prisma.companyLeave.findMany({
+      where: { person: peopleWhere },
+      orderBy: [{ startsOn: "desc" }, { id: "asc" }],
+    }),
+    actor.manage
+      ? prisma.companyRound.findMany({
+          where: { workspaceId: actor.workspaceId },
+          orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+        })
+      : [],
+    actor.manage
+      ? prisma.dataRoom.findMany({
+          where: { workspaceId: actor.workspaceId },
+          select: {
+            id: true,
+            title: true,
+            folderPath: true,
+            workspaceId: true,
+            sourceScope: true,
+            ownerId: true,
+            members: { select: { lastVisitAt: true } },
+            _count: {
+              select: {
+                events: {
+                  where: {
+                    kind: DataRoomEventKind.VIEW,
+                    createdAt: { gte: new Date(Date.now() - 7 * DAY_MS) },
                   },
-                  questions: { where: { answer: null } },
                 },
+                questions: { where: { answer: null } },
               },
             },
-            orderBy: { folderPath: "asc" },
-          })
-        : [],
-      actor.manage && fundraisingEnabled(actor.organizationId)
-        ? prisma.fundraisingProspect.findMany({
-            where: {
-              workspaceId: actor.workspaceId,
-              stage: FundraisingStage.COMMITTED,
-            },
-            select: { committedUsd: true },
-          })
-        : null,
-    ]);
-  const fileNames = await fileNamesOf(
-    actor.workspaceId,
-    documents.map((document) => document.fileId),
+          },
+          orderBy: { folderPath: "asc" },
+        })
+      : [],
+    actor.manage && fundraisingEnabled(actor.organizationId)
+      ? prisma.fundraisingProspect.findMany({
+          where: {
+            workspaceId: actor.workspaceId,
+            stage: FundraisingStage.COMMITTED,
+          },
+          select: { committedUsd: true },
+        })
+      : null,
+  ]);
+  // The room's Documents folder, as the Fundraising page shows it.
+  const roomFiles = await Promise.all(
+    rooms.map((room) => listDataRoomFiles(room)),
   );
   return {
     access: {
@@ -499,13 +455,22 @@ export async function readCompany(actor: CompanyActor): Promise<CompanyDto> {
     ),
     leave: leave.map(leaveDto),
     rounds: rounds.map(roundDto),
-    documents: documents.map((document) => documentDto(document, fileNames)),
     committedUsd: committed ? sumCommitted(committed) : null,
     fundraisingEnabled: fundraisingEnabled(actor.organizationId),
-    rooms: rooms.map((room) => ({
+    rooms: rooms.map((room, index) => ({
       id: room.id,
       title: dataRoomName(room),
       folderPath: room.folderPath,
+      documents: (roomFiles[index] ?? [])
+        .filter((file) => file.path.startsWith(`${ROOM_DOCUMENTS_FOLDER}/`))
+        .sort((a, b) => a.path.localeCompare(b.path))
+        .map((file) => ({
+          resourceId: file.resourceId,
+          name: file.name,
+          path: file.path,
+          sizeBytes: file.sizeBytes,
+          updatedAt: file.updatedAt?.toISOString() ?? null,
+        })),
       lastVisitAt:
         room.members
           .map((member) => member.lastVisitAt)
@@ -877,179 +842,4 @@ export async function deleteCompanyRound(
     where: { id: roundId, workspaceId: actor.workspaceId },
   });
   if (count === 0) throw notFound("Round not found");
-}
-
-async function requireWorkspaceFile(workspaceId: string, fileId: string) {
-  const file = await prisma.fileResource.findFirst({
-    where: { id: fileId, workspaceId },
-    select: { id: true, sourceId: true, displayName: true, mimeType: true },
-  });
-  if (!file) throw badRequest("The file must be in this workspace's Files");
-  return file;
-}
-
-async function requireWorkspaceRoom(workspaceId: string, roomId: string) {
-  const room = await prisma.dataRoom.findFirst({
-    where: { id: roomId, workspaceId },
-  });
-  if (!room) throw badRequest("The data room is not in this workspace");
-  return room;
-}
-
-/**
- * Copies the document's file into the room's Documents folder, so viewers
- * see it with the room's other files. The copy is a Drive file of the room's
- * store, with its own catalog entry; the original stays where it was.
- */
-async function copyFileIntoRoom(
-  workspaceId: string,
-  fileId: string,
-  roomId: string,
-): Promise<string> {
-  const [file, room] = await Promise.all([
-    requireWorkspaceFile(workspaceId, fileId),
-    requireWorkspaceRoom(workspaceId, roomId),
-  ]);
-  const source = await driveRead(file.sourceId);
-  if (!source) throw notFound("The file's bytes are gone from Files");
-  const relativePath = `${ROOM_DOCUMENTS_FOLDER}/${file.displayName}`;
-  const pathname = `${dataRoomPrefix(room)}${relativePath}`;
-  const put = await drivePut(pathname, source.stream, {
-    addRandomSuffix: false,
-    allowOverwrite: true,
-    contentType: source.contentType,
-  });
-  await adoptDriveUploadResource({
-    key: {
-      workspaceId,
-      scope:
-        room.sourceScope === FileSourceScope.USER ? "user" : "organization",
-      ownerId: room.ownerId,
-      pathname: put.pathname,
-    },
-    displayName: file.displayName,
-    mimeType: file.mimeType,
-    sizeBytes: source.size,
-    uploadedAt: new Date(),
-  });
-  return relativePath;
-}
-
-/** Takes a shared copy out of its room again. */
-async function removeFileFromRoom(
-  workspaceId: string,
-  roomId: string,
-  sharedPath: string,
-): Promise<void> {
-  const room = await prisma.dataRoom.findFirst({ where: { id: roomId } });
-  if (!room) return;
-  const pathname = `${dataRoomPrefix(room)}${sharedPath}`;
-  await driveDel([pathname]);
-  await tombstoneDriveUploadResource({
-    workspaceId,
-    scope: room.sourceScope === FileSourceScope.USER ? "user" : "organization",
-    pathname,
-  });
-}
-
-export async function createCompanyDocument(
-  actor: CompanyActor,
-  input: z.infer<typeof createCompanyDocumentRequestSchema>,
-): Promise<CompanyDocumentDto> {
-  requireManage(actor);
-  if (!input.fileId && !input.url)
-    throw badRequest("A document is a file or a link");
-  if (input.fileId) await requireWorkspaceFile(actor.workspaceId, input.fileId);
-  const sharedPath =
-    input.dataRoomId && input.fileId
-      ? await copyFileIntoRoom(
-          actor.workspaceId,
-          input.fileId,
-          input.dataRoomId,
-        )
-      : null;
-  if (input.dataRoomId && !input.fileId)
-    await requireWorkspaceRoom(actor.workspaceId, input.dataRoomId);
-  const row = await prisma.companyDocument.create({
-    data: {
-      workspaceId: actor.workspaceId,
-      title: input.title,
-      kind: input.kind ?? "OTHER",
-      fileId: input.fileId ?? null,
-      url: input.url ?? null,
-      dataRoomId: input.dataRoomId ?? null,
-      sharedPath,
-    },
-  });
-  return documentDto(row, await fileNamesOf(actor.workspaceId, [row.fileId]));
-}
-
-export async function updateCompanyDocument(
-  actor: CompanyActor,
-  documentId: string,
-  input: z.infer<typeof updateCompanyDocumentRequestSchema>,
-): Promise<CompanyDocumentDto> {
-  requireManage(actor);
-  const current = await prisma.companyDocument.findFirst({
-    where: { id: documentId, workspaceId: actor.workspaceId },
-  });
-  if (!current) throw notFound("Document not found");
-  const fileId = input.fileId === undefined ? current.fileId : input.fileId;
-  const roomId =
-    input.dataRoomId === undefined ? current.dataRoomId : input.dataRoomId;
-  if (input.fileId) await requireWorkspaceFile(actor.workspaceId, input.fileId);
-
-  // The copy in the room follows the file and the room: a change to either
-  // takes the old copy out and puts a new one in.
-  const roomChanged = roomId !== current.dataRoomId;
-  const fileChanged = fileId !== current.fileId;
-  let sharedPath = current.sharedPath;
-  if (
-    (roomChanged || fileChanged) &&
-    current.dataRoomId &&
-    current.sharedPath
-  ) {
-    await removeFileFromRoom(
-      actor.workspaceId,
-      current.dataRoomId,
-      current.sharedPath,
-    );
-    sharedPath = null;
-  }
-  if ((roomChanged || fileChanged) && roomId && fileId) {
-    sharedPath = await copyFileIntoRoom(actor.workspaceId, fileId, roomId);
-  } else if (roomChanged && roomId) {
-    await requireWorkspaceRoom(actor.workspaceId, roomId);
-  }
-
-  const row = await prisma.companyDocument.update({
-    where: { id: current.id },
-    data: {
-      ...(input.title !== undefined ? { title: input.title } : {}),
-      ...(input.kind !== undefined ? { kind: input.kind } : {}),
-      ...(input.url !== undefined ? { url: input.url } : {}),
-      fileId,
-      dataRoomId: roomId,
-      sharedPath,
-    },
-  });
-  return documentDto(row, await fileNamesOf(actor.workspaceId, [row.fileId]));
-}
-
-export async function deleteCompanyDocument(
-  actor: CompanyActor,
-  documentId: string,
-): Promise<void> {
-  requireManage(actor);
-  const current = await prisma.companyDocument.findFirst({
-    where: { id: documentId, workspaceId: actor.workspaceId },
-  });
-  if (!current) throw notFound("Document not found");
-  if (current.dataRoomId && current.sharedPath)
-    await removeFileFromRoom(
-      actor.workspaceId,
-      current.dataRoomId,
-      current.sharedPath,
-    );
-  await prisma.companyDocument.delete({ where: { id: current.id } });
 }

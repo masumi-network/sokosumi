@@ -3167,24 +3167,6 @@ export const MCP_TOOLS: readonly McpTool[] = [
     operation: "DELETE /company/rounds/{id}",
     description: "Remove a round. Owner and admins.",
   },
-  {
-    name: "company_add_document",
-    operation: "POST /company/documents",
-    description:
-      "Add a raise document: `body.title`, `body.kind` DECK, DATA_ROOM_LINK, TEMPLATE or OTHER, and `body.fileId` (a Files id) or `body.url`. `body.dataRoomId` copies the file into that room's Documents folder. Owner and admins.",
-  },
-  {
-    name: "company_update_document",
-    operation: "PATCH /company/documents/{id}",
-    description:
-      "Change a document. `body.dataRoomId` shares the file to that room; null takes the copy out. Owner and admins.",
-  },
-  {
-    name: "company_remove_document",
-    operation: "DELETE /company/documents/{id}",
-    description:
-      "Remove a document and any copy shared to a data room. Owner and admins.",
-  },
 ];
 
 /** Route groups with a hyphen, which their tool names spell with `_`. */

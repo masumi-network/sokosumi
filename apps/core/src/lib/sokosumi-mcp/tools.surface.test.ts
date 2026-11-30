@@ -1298,16 +1298,6 @@ const FIXTURES: Record<string, Record<string, unknown>> = {
     body: { status: "CLOSED" },
   },
   company_remove_round: { id: PERSON, workspace: "acme" },
-  company_add_document: {
-    workspace: "acme",
-    body: { title: "Deck", kind: "DECK", url: "https://example.com/deck" },
-  },
-  company_update_document: {
-    id: PERSON,
-    workspace: "acme",
-    body: { dataRoomId: null },
-  },
-  company_remove_document: { id: PERSON, workspace: "acme" },
 };
 
 const CORE = "https://core.example.test";

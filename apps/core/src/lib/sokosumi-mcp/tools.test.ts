@@ -250,7 +250,6 @@ const DESTRUCTIVE_TOOLS = [
   "chats_remove_member",
   "chats_remove_soko_bot",
   "chats_revoke_invitation",
-  "company_remove_document",
   "company_remove_leave",
   "company_remove_person",
   "company_remove_round",

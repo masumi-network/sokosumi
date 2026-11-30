@@ -211,7 +211,6 @@ export function OverviewCards({
                 ? t("committedNotTracked")
                 : t("committed", { amount: usd(company.committedUsd) })}
             </span>
-            <span>{t("documents", { count: company.documents.length })}</span>
           </OverviewCard>
 
           <OverviewCard

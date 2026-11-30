@@ -170,7 +170,6 @@ model Workspace {
   companyPeople        CompanyPerson[]
   companyLeave         CompanyLeave[]
   companyRounds        CompanyRound[]
-  companyDocuments     CompanyDocument[]
 
   seoAudits            SeoAudit[]
   seoConnections       SeoConnection[]
