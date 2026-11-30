@@ -1537,6 +1537,7 @@ describe("image studio job submission", () => {
       "https://abc123.public.blob.vercel-storage.com/design-md/styled-brand.md";
     projectFindUniqueMock.mockResolvedValue({
       designMdUrl,
+      websiteUrl: "https://styled.example",
       contextMd: "We never use serif.",
     });
     ssrfSafeFetchMock.mockResolvedValue(
@@ -1565,6 +1566,10 @@ describe("image studio job submission", () => {
     });
     expect(submitToQueueMock.mock.calls[0]![0].input.prompt).toBe(
       "Image 1 is a 1930s poster.",
+    );
+    expect(ssrfSafeFetchMock).toHaveBeenCalledExactlyOnceWith(
+      designMdUrl,
+      expect.any(Object),
     );
   });
 
@@ -1783,6 +1788,11 @@ describe("image studio job submission", () => {
   });
 
   it("still sends the brief when Design cannot be read", async () => {
+    expectCoreLogWhys(
+      "warn",
+      "Could not read project DESIGN.md for image studio",
+      ["The stored DESIGN.md blob could not be fetched"],
+    );
     projectFindUniqueMock.mockResolvedValue({
       // A file no earlier test read: read files are cached by URL.
       designMdUrl:

@@ -970,6 +970,7 @@ describe("renderInline", () => {
           [
             "Started image ([Open in Content Studio](/studio?projectId=p1)).",
             "Updated social post ([Open post](/social?projectId=p1&postId=s1)).",
+            "Updated social post (3×): ([Open post](/social?projectId=p1&postId=s1)), ([Open post](/social?projectId=p1&postId=s2)), ([Open post](/social?projectId=p1&postId=s3)).",
             "Created task [Launch](/tasks/t1) → Elena.",
             "Uploaded file [hero.png](/drive/files/f1).",
             "Die Grafik: [Fee Clarity](https://sokosumi.com/drive/files/f2).",
@@ -983,6 +984,7 @@ describe("renderInline", () => {
       [
         "<p>Started image.",
         "Updated social post.",
+        "Updated social post (3×).",
         "Created task Launch → Elena.",
         "Uploaded file hero.png.",
         "Die Grafik: Fee Clarity.",

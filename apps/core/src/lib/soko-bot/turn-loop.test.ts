@@ -85,6 +85,7 @@ import {
   OWNER_SCHEDULE_WEB_TAINT_NOTE,
   offeredCapabilities,
   PENDING_STRATEGY_LABEL,
+  PENDING_STRATEGY_WITH_POST_CHANGES_LABEL,
   prepareDeferredTools,
   promptCacheKey,
   RuntimeEventLog,
@@ -1314,6 +1315,68 @@ describe("finishTurn", () => {
     expect(claimsActionMock).toHaveBeenCalledWith(
       "Done, the update is in the card below.",
       [PENDING_STRATEGY_LABEL, "Saved marketing strategy"],
+    );
+  });
+
+  it("omits 'no upcoming post changed' from the pending strategy label when the same turn directly updated social posts", async () => {
+    const v2 = "0196a000-0000-7000-8000-0000000000b2";
+    toolCallFind.mockResolvedValue([
+      {
+        capability: "write_strategy",
+        result: { written: true, versionId: v2 },
+      },
+      {
+        capability: "update_social_post",
+        result: { id: "post-1", projectId: "proj-1" },
+      },
+    ]);
+    strategyFind.mockResolvedValue([{ id: v2 }]);
+    await finish(
+      "I updated the post and saved the strategy version for your approval.",
+      true,
+    );
+    expect(claimsActionMock).toHaveBeenCalledWith(
+      "I updated the post and saved the strategy version for your approval.",
+      [PENDING_STRATEGY_WITH_POST_CHANGES_LABEL, "Updated social post"],
+    );
+    expect(PENDING_STRATEGY_WITH_POST_CHANGES_LABEL).not.toContain(
+      "no upcoming post changed",
+    );
+  });
+
+  it("keeps PENDING_STRATEGY_LABEL when a truncated write_strategy event has empty apply.receipts", async () => {
+    const vAppliedEmpty = "0196a000-0000-7000-8000-0000000000b3";
+    const vPending = "0196a000-0000-7000-8000-0000000000b4";
+    toolCallFind.mockResolvedValue([
+      {
+        capability: "write_strategy",
+        result: {
+          truncated: true,
+          written: true,
+          versionId: vAppliedEmpty,
+          approved: true,
+          postsChanged: [],
+        },
+      },
+      {
+        capability: "save_strategy",
+        result: { saved: "strategy", versionId: vPending, approved: false },
+      },
+    ]);
+    strategyFind.mockResolvedValue([{ id: vPending }]);
+    runtimeEventFindMany.mockResolvedValueOnce([
+      {
+        data: {
+          state: "saved",
+          versionId: vAppliedEmpty,
+          apply: { applied: true, receipts: [], refused: [] },
+        },
+      },
+    ]);
+    await finish("Saved the strategy version for your approval.", true);
+    expect(claimsActionMock).toHaveBeenCalledWith(
+      "Saved the strategy version for your approval.",
+      ["Saved marketing strategy", PENDING_STRATEGY_LABEL],
     );
   });
 
