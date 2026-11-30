@@ -4,7 +4,7 @@ const { db, watches, taint, deliver } = vi.hoisted(() => ({
   db: {
     workspace: { findUnique: vi.fn() },
     sokoBot: { findMany: vi.fn() },
-    chatRoom: { findMany: vi.fn(), findFirst: vi.fn() },
+    chatRoom: { findMany: vi.fn(), findFirst: vi.fn(), findUnique: vi.fn() },
     sokoBotTurn: { findMany: vi.fn(), findUnique: vi.fn() },
     sokoBotToolCall: {
       findMany: vi.fn(),
@@ -419,6 +419,111 @@ describe("sendMessage", () => {
     expect(runtime.openDirectChat).not.toHaveBeenCalled();
     await send();
     expect(runtime.askCoworker).toHaveBeenCalled();
+  });
+
+  it("redirects self-targeted owner reports on scheduled runs into the final reply without a tool error", async () => {
+    const result = await send(
+      { to: "Robin Keller", message: "Weekly report: all clear." },
+      authorized({ source: "SCHEDULE" }),
+    );
+    expect(result).toMatchObject({
+      deliveredInFinalReply: true,
+      to: "Robin Keller (owner)",
+      waiting: false,
+      note: expect.stringMatching(/final reply/i),
+    });
+    expect(runtime.openDirectChat).not.toHaveBeenCalled();
+    expect(runtime.postChat).not.toHaveBeenCalled();
+    expect(runtime.askCoworker).not.toHaveBeenCalled();
+
+    const byEmail = await send(
+      { to: "robin@x.test", message: "Weekly report." },
+      authorized({ source: "SCHEDULE" }),
+    );
+    expect(byEmail).toMatchObject({ deliveredInFinalReply: true });
+  });
+
+  it("redirects owner self-target in direct owner chat, but not in group channels, shared bots, or non-person queries", async () => {
+    db.sokoBotTurn.findUnique.mockResolvedValueOnce({
+      chatMention: { message: { room: { kind: "direct" } } },
+    });
+    const directResult = await send(
+      { to: "Robin", message: "Here is your summary." },
+      authorized({ source: "CHAT" }),
+    );
+    expect(directResult).toMatchObject({
+      deliveredInFinalReply: true,
+      waiting: false,
+    });
+
+    db.sokoBotTurn.findUnique.mockResolvedValueOnce({
+      chatMention: { message: { room: { kind: "channel" } } },
+    });
+    await expect(
+      send({ to: "Robin Keller" }, authorized({ source: "CHAT" })),
+    ).rejects.toThrow(/Nobody here is called "Robin Keller"/);
+
+    await expect(
+      send(
+        { to: "Robin Keller" },
+        authorized(
+          { source: "SCHEDULE" },
+          { reader: { sharedScope: { kind: "workspace" } } },
+        ),
+      ),
+    ).rejects.toThrow(/Nobody here is called "Robin Keller"/);
+
+    await expect(
+      send({ to: "#Robin" }, authorized({ source: "SCHEDULE" })),
+    ).rejects.toThrow(/Nobody here is called "#Robin"/);
+
+    await expect(
+      send({ to: "Robin's assistant" }, authorized({ source: "SCHEDULE" })),
+    ).rejects.toThrow(/Nobody here is called "Robin's assistant"/);
+  });
+
+  it("fails closed on CHAT self-target when chatMention is null unless destinationRoomId resolves to a direct room", async () => {
+    db.sokoBotTurn.findUnique.mockResolvedValueOnce({
+      destinationRoomId: null,
+      chatMention: null,
+    });
+    await expect(
+      send({ to: "Robin Keller" }, authorized({ source: "CHAT" })),
+    ).rejects.toThrow(/Nobody here is called "Robin Keller"/);
+
+    db.sokoBotTurn.findUnique.mockResolvedValueOnce({
+      destinationRoomId: "room-group",
+      chatMention: null,
+    });
+    db.chatRoom.findUnique.mockResolvedValueOnce({ kind: "channel" });
+    await expect(
+      send({ to: "Robin Keller" }, authorized({ source: "CHAT" })),
+    ).rejects.toThrow(/Nobody here is called "Robin Keller"/);
+
+    db.sokoBotTurn.findUnique.mockResolvedValueOnce({
+      destinationRoomId: "room-direct",
+      chatMention: null,
+    });
+    db.chatRoom.findUnique.mockResolvedValueOnce({ kind: "direct" });
+    const directViaDestination = await send(
+      { to: "Robin Keller", message: "Summary for you." },
+      authorized({ source: "CHAT" }),
+    );
+    expect(directViaDestination).toMatchObject({
+      deliveredInFinalReply: true,
+      waiting: false,
+    });
+  });
+
+  it("does not count redirected self-DM send_message calls against the conversation message limit", async () => {
+    db.sokoBotToolCall.findMany.mockResolvedValue(
+      Array.from({ length: 8 }, () => ({
+        input: { to: "Robin Keller" },
+        result: { deliveredInFinalReply: true },
+      })),
+    );
+    await send({ to: "Mira", message: "Can you check this?" });
+    expect(runtime.askCoworker).toHaveBeenCalledTimes(1);
   });
 
   it("allows owner-named workspace room posts on tainted SCHEDULE turns while refusing unnamed rooms, people, Coworkers, and assistants", async () => {

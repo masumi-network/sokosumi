@@ -576,6 +576,27 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
 }
 
 /** Model text cannot confer evidence. Replays reference original committed proof. */
+function isRedirectedOwnerSelfMessage(call: {
+  capability: string;
+  status: string;
+  result: unknown;
+}): boolean {
+  if (call.capability !== "send_message" || call.status !== "COMPLETED") {
+    return false;
+  }
+  if (
+    !call.result ||
+    typeof call.result !== "object" ||
+    Array.isArray(call.result)
+  ) {
+    return false;
+  }
+  return (
+    "deliveredInFinalReply" in call.result &&
+    call.result.deliveredInFinalReply === true
+  );
+}
+
 export async function buildActionResponse(
   scope: NetworkScope,
   tx: Prisma.TransactionClient,
@@ -598,8 +619,10 @@ export async function buildActionResponse(
   });
   const calls = turnCalls.filter(
     (call) =>
-      ACTION_CAPABILITIES.has(call.capability) ||
-      (call.capability === "investor_warm_paths" && call.disposition !== null),
+      !isRedirectedOwnerSelfMessage(call) &&
+      (ACTION_CAPABILITIES.has(call.capability) ||
+        (call.capability === "investor_warm_paths" &&
+          call.disposition !== null)),
   );
   const replayIds = calls.flatMap((call) =>
     call.replayedReceiptId ? [call.replayedReceiptId] : [],
