@@ -13758,6 +13758,14 @@
         "keyword": "Palabra clave",
         "market": "Mercado",
         "volume": "Búsquedas al mes",
+        "sort": {
+          "reset": "Restaurar el orden recomendado",
+          "recommended": "Orden recomendado",
+          "az": "{column}, de A a Z",
+          "za": "{column}, de Z a A",
+          "easiest": "{column}, más fáciles primero",
+          "hardest": "{column}, más difíciles primero"
+        },
         "volumeUnit": "{count, plural, one {búsqueda al mes} other {búsquedas al mes}}",
         "position": "Posición",
         "priority": "Prioridad",
@@ -13987,21 +13995,37 @@
         "shortlist": {
           "label": "Recomendada",
           "chartKey": "Recomendada · clics adicionales estimados en la posición 10",
-          "summary": "{count, plural, one {# idea recomendada} other {# ideas recomendadas}} por su alta probabilidad de conversión, baja competencia y posibles clics adicionales.",
-          "none": "Ninguna idea cumple los tres criterios: alta probabilidad de conversión, baja competencia y posibles clics adicionales.",
+          "summary": "Por defecto, {count, plural, one {la idea recomendada aparece primero} other {las # ideas recomendadas aparecen primero}}. Dentro de cada grupo, tienen prioridad las ideas con más clics adicionales estimados en el puesto 10.",
+          "none": "Por defecto, estas ideas se ordenan por los clics adicionales estimados en el puesto 10.",
+          "noEstimates": "Estas ideas no tienen estimaciones de clics.",
           "gain": "Aumento estimado en puesto 10",
           "clicks": "{count, plural, =0 {0 clics/mes} one {+# clic/mes} other {+# clics/mes}}",
           "lift": "Un {percent} más de clics al mes que la estimación actual.",
-          "priority": "Alta probabilidad de conversión y baja dificultad. La mediana de las ideas de este mercado es de {median, number} clics adicionales al mes.",
-          "fitUnknown": "Falta valorar la probabilidad de conversión.",
+          "priority": "Alta probabilidad de conversión y poca dificultad. Alcanzar el puesto 10 podría aportar {count, plural, one {# clic adicional} other {# clics adicionales}} al mes.",
+          "fitUnknown": "Falta evaluar el encaje con el producto. La auditoría aún no ha comprobado si quien busca esto realizaría la acción prevista en esta página.",
           "medium": "La probabilidad de conversión es media.",
           "low": "La probabilidad de conversión es baja.",
           "difficultyUnknown": "Falta medir la dificultad.",
           "competition": "La competencia es demasiado alta para recomendar esta idea.",
           "gainUnknown": "No hay una estimación de clics para el puesto 10.",
           "noGain": "Llegar al puesto 10 no aportaría más clics según la estimación.",
-          "smallerGain": "El aumento queda por debajo de la mediana de {median, number} clics adicionales al mes en este mercado.",
-          "smallerLift": "El aumento porcentual queda por debajo de la mediana de las ideas con clics iniciales en este mercado."
+          "smallerGain": "Llegar al puesto 10 aportaría menos clics de lo habitual en este mercado.",
+          "smallerLift": "El aumento en el puesto 10 es una parte menor de los clics actuales de lo habitual en este mercado.",
+          "gainCondition": "La estimación supone que la página alcanza la posición indicada.",
+          "help": {
+            "title": "Cómo funcionan las recomendaciones",
+            "criteria": "La auditoría recomienda una idea cuando cumple estas condiciones.",
+            "fit": "La auditoría considera probable que quien busca esto realice la acción que propone la página.",
+            "difficulty": "La dificultad medida es inferior a {limit} sobre 100.",
+            "gain": "Los clics adicionales estimados al mes en el puesto 10 superan 0 y alcanzan al menos la mediana del mercado.",
+            "lift": "Si la estimación actual supera los cero clics, el aumento porcentual también debe alcanzar la mediana del mercado.",
+            "medians": "La mediana es la estimación central entre las ideas con datos del mismo país e idioma. Filtrar la lista conserva esa referencia.",
+            "order": "En caso de empate dentro de un grupo, se usa el mayor aumento porcentual y después el orden original de la auditoría. Selecciona un encabezado de columna o usa el selector de orden en el móvil."
+          },
+          "why": {
+            "recommended": "Por qué se recomienda esta idea",
+            "notRecommended": "Por qué no se recomienda esta idea"
+          }
         }
       },
       "competitors": {
@@ -14137,6 +14161,8 @@
         "filter": {
           "label": "Filtrar acciones",
           "all": "Todas",
+          "high": "Problemas graves",
+          "low": "Otras correcciones",
           "suggestions": "Sugerencias"
         },
         "alternative": "Alternativa",
@@ -14569,9 +14595,15 @@
         "minor": "Impacto bajo"
       },
       "severityHint": {
-        "critical": "La página no puede aparecer en los resultados de búsqueda.",
-        "major": "No se cumple una regla de posicionamiento de Google, o la página pierde una función de búsqueda.",
-        "minor": "No se cumple una regla sobre el aspecto del resultado de búsqueda o sobre la experiencia de uso."
+        "critical": "La valoración más alta de la comprobación para una regla que la página no cumple. Su efecto en la búsqueda no está medido.",
+        "major": "La valoración media de la comprobación para una regla que la página no cumple. Su efecto en la búsqueda no está medido.",
+        "minor": "La valoración más baja de la comprobación para una regla que la página no cumple. Su efecto en la búsqueda no está medido."
+      },
+      "issueSeverity": {
+        "label": "Gravedad del problema",
+        "critical": "Crítica",
+        "major": "Alta",
+        "minor": "Baja"
       },
       "priority": {
         "low": "Baja",
@@ -14864,6 +14896,9 @@
         "pdfMissing": "Esta comprobación no tiene PDF",
         "reasoning": "Razonamiento",
         "direction": "Dirección:",
+        "alternative": "Alternativa considerada:",
+        "whyNot": "Por qué no:",
+        "revisit": "Volver a revisar:",
         "steps": "Pasos del plan",
         "order": "Por qué en esta posición:",
         "ideas": "Ideas para probar",
@@ -14881,11 +14916,12 @@
         },
         "moreSteps": "{count, plural, one {# paso más} other {# pasos más}}",
         "moreStepsLabel": "Más pasos del plan",
+        "priorityName": "Prioridad del plan",
         "priority": {
-          "high": "Prioridad alta",
-          "medium": "Prioridad media",
-          "low": "Prioridad baja",
-          "uncertain": "Prioridad incierta"
+          "high": "Alta",
+          "medium": "Media",
+          "low": "Baja",
+          "uncertain": "Incierta"
         },
         "priorityHint": {
           "high": "Haz esto antes que los demás pasos.",

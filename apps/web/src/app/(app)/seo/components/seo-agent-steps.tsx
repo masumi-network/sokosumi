@@ -283,10 +283,9 @@ export function SeoActionStepRow({
               strong={lead}
             />
             <span className="flex flex-wrap gap-x-2.5 max-sm:mt-1">
-              {priority ? <SeoPriority priority={priority} /> : null}
-              {!priority && severity ? (
-                <SeoSeverity severity={severity} />
-              ) : null}
+              {/* The severity of the issue and the plan's rating of its step are two things, named apart. */}
+              {severity ? <SeoSeverity severity={severity} labelled /> : null}
+              {priority ? <SeoPriority priority={priority} labelled /> : null}
             </span>
           </span>
           {/* A fix from an earlier check says where it stands now, as the test results of the last check count it. */}

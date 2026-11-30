@@ -687,7 +687,24 @@ describe.skipIf(!enabled)(
         raw.request = { url };
         raw.header.capturedAt = capturedAt;
         if (evidence) raw.findings[0]!.evidence = evidence;
-        return publicSeoPayloadSchema.parse(parsePublicSeoArtifact(raw));
+        const source = parsePublicSeoArtifact(raw);
+        // The writer read no owner corrections: its plan names the fix of the dismissed finding.
+        return publicSeoPayloadSchema.parse({
+          ...source,
+          plan: {
+            summary: "Fix the title.",
+            steps: [
+              {
+                pageUrl: url,
+                kind: "fix",
+                action: "Add a title",
+                why: "The current title is empty.",
+                nextCheck: "Read the page title after the edit.",
+                actionIds: [source.actions[0]!.id],
+              },
+            ],
+          },
+        });
       };
       const app = createTaskScheduleTestApp(
         (route) => route.route("/projects/:id/seo", seo),
@@ -770,6 +787,26 @@ describe.skipIf(!enabled)(
           reason: "Known and accepted.",
         },
       ]);
+      // The plan stays as written. Each finding of its fix carries the dismissal on the same check, so the
+      // workspace plan (Web seoPlanMessage) leaves the fix out without the owner's reason.
+      const view = await read();
+      const plan = view.observations.find(
+        (row) => row.id === same.id,
+      )?.auditPlan;
+      const fix = view.actions.find((row) => row.observationId === same.id)!;
+      expect(plan?.steps[0]?.actionIds).toEqual([fix.id]);
+      expect(fix.findingIds).toContain(carried.id);
+      expect(
+        fix.findingIds.every((id) =>
+          view.reviewDismissals?.some(
+            (row) =>
+              row.kind === "finding" &&
+              row.observationId === fix.observationId &&
+              row.targetId === id,
+          ),
+        ),
+      ).toBe(true);
+      expect(JSON.stringify(plan)).not.toContain("Known and accepted.");
 
       const changed = await storeResult(
         page.id,
@@ -4257,12 +4294,36 @@ describe.skipIf(!enabled)(
           { fetchImpl: async () => new Response(planFile) },
         );
         expect(JSON.stringify(imported.payload)).not.toContain(step.why);
-        const taskPlan = async (viewer: SeoActor, includeTaskPlans = true) =>
+        const reportFor = async (
+          viewer: SeoActor,
+          includeTaskPlans: boolean | "shared_chat" = true,
+        ) =>
           (
             await getProjectSeoWorkspace(viewer, {}, { includeTaskPlans })
-          ).observations.find((r) => r.id === imported.id)?.auditPlan;
+          ).observations.find((r) => r.id === imported.id);
+        const taskPlan = async (...args: Parameters<typeof reportFor>) =>
+          (await reportFor(...args))?.auditPlan;
+        expect((await reportFor(colleague))?.auditPlanChatAvailable).toBe(true);
         expect(await taskPlan(colleague)).toMatchObject({ summary: step.why });
         expect(await taskPlan(requester)).toMatchObject({ summary: step.why });
+        expect(await taskPlan(requester, "shared_chat")).toMatchObject({
+          summary: step.why,
+        });
+        await prisma.task.update({
+          where: { id: task.id },
+          data: { visibility: "PRIVATE" },
+        });
+        expect((await reportFor(requester))?.auditPlanChatAvailable).toBe(
+          false,
+        );
+        expect(await taskPlan(requester)).toMatchObject({ summary: step.why });
+        expect(await taskPlan(requester, "shared_chat")).toMatchObject({
+          summary: publicMove.summary,
+        });
+        await prisma.task.update({
+          where: { id: task.id },
+          data: { visibility: "PUBLIC" },
+        });
         expect(await taskPlan(requester, false)).toMatchObject({
           summary: publicMove.summary,
         });

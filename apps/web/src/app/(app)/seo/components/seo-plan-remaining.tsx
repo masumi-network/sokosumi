@@ -2,9 +2,13 @@
 
 import { ChevronRight } from "lucide-react";
 import { useTranslations } from "next-intl";
-import { Fragment } from "react";
 import { useSeoResultTranslations } from "@/i18n/use-seo-result-translations";
 import { cn } from "@/lib/utils";
+import {
+  SEO_LABEL_ITEM_CLASS,
+  SEO_LABEL_LINE_CLASS,
+  SeoLabelDot,
+} from "./seo-label-line";
 import type { SeoPlanMessageModel } from "./seo-plan-message-model";
 import {
   SEO_ROW_ARROW_CLASS,
@@ -55,10 +59,12 @@ export function SeoPlanRemaining({
         )}
       >
         {remaining.map(({ action, severity }) => {
-          // The impact, or the kind of a suggestion, and the effort describe the title in one quiet line.
+          // The severity of the issue, or the kind of a suggestion, and the effort describe the title in one
+          // quiet line. No step of the plan names these, so the plan rated none of them: the line says that
+          // the level is the issue's severity.
           const labels = [
             severity ? (
-              <SeoSeverity severity={severity} />
+              <SeoSeverity severity={severity} labelled />
             ) : (
               <span>{result(`actions.kind.${action.kind}`)}</span>
             ),
@@ -82,13 +88,16 @@ export function SeoPlanRemaining({
                   />
                   <span
                     lang="en"
-                    className="text-muted-foreground flex flex-wrap items-center gap-x-2 gap-y-1 text-xs max-sm:mt-1"
+                    className={cn(
+                      SEO_LABEL_LINE_CLASS,
+                      "text-muted-foreground gap-y-1 text-xs max-sm:mt-1",
+                    )}
                   >
                     {labels.map((label, at) => (
-                      <Fragment key={at}>
-                        {at > 0 && <span aria-hidden>·</span>}
+                      <span key={at} className={SEO_LABEL_ITEM_CLASS}>
+                        {at > 0 ? <SeoLabelDot /> : null}
                         {label}
-                      </Fragment>
+                      </span>
                     ))}
                   </span>
                 </span>

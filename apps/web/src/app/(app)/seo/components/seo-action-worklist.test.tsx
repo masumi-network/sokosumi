@@ -69,7 +69,7 @@ describe("SEO action worklist", () => {
   it("goes back to all rows when a filter's rows leave, and stays there when they come back", async () => {
     const user = userEvent.setup();
     const { rerender } = render(view([high, low]));
-    await user.click(screen.getByRole("button", { name: "Low impact 1" }));
+    await user.click(screen.getByRole("button", { name: "Other fixes 1" }));
     expect(titles()).toEqual(["Fix the redirect"]);
     // A new check: the low row is gone, then a later check has it again.
     rerender(view([high]));
@@ -88,7 +88,7 @@ describe("SEO action worklist", () => {
       kind: "opportunity",
     } as const;
     const { rerender } = render(view([high, low, idea]));
-    await user.click(screen.getByRole("button", { name: "Low impact 1" }));
+    await user.click(screen.getByRole("button", { name: "Other fixes 1" }));
     rerender(view([high, idea]));
     expect(screen.getByRole("button", { name: "All 2" })).toHaveFocus();
   });
@@ -96,7 +96,7 @@ describe("SEO action worklist", () => {
   it("gives the focus to the first row when the whole filter line leaves", async () => {
     const user = userEvent.setup();
     const { rerender } = render(view([high, low]));
-    await user.click(screen.getByRole("button", { name: "Low impact 1" }));
+    await user.click(screen.getByRole("button", { name: "Other fixes 1" }));
     rerender(view([high]));
     expect(screen.queryByRole("group", { name: "Filter actions" })).toBeNull();
     expect(screen.getByRole("button", { name: "Fix the price" })).toHaveFocus();
@@ -105,7 +105,7 @@ describe("SEO action worklist", () => {
   it("keeps the focused row in place when a new check takes the pressed filter away", async () => {
     const user = userEvent.setup();
     const { rerender } = render(view([high, low]));
-    await user.click(screen.getByRole("button", { name: "High impact 1" }));
+    await user.click(screen.getByRole("button", { name: "Serious issues 1" }));
     const row = screen.getByRole("button", { name: "Fix the price" });
     row.focus();
     // Only high actions are left: the filter line goes, the row stays the same element with the focus.
@@ -119,7 +119,7 @@ describe("SEO action worklist", () => {
     // The reader is elsewhere on the page: a new check moves no focus.
     rerender(view([low, high]));
     expect(document.body).toHaveFocus();
-    await user.click(screen.getByRole("button", { name: "Low impact 1" }));
+    await user.click(screen.getByRole("button", { name: "Other fixes 1" }));
     await user.click(screen.getByRole("button", { name: "All 2" }));
     rerender(view([high]));
     expect(screen.getByRole("button", { name: "Fix the price" })).toHaveFocus();
@@ -686,7 +686,7 @@ it("dismisses a recommendation from its row, keeps one copy in the fold, and res
   // Dismissed leads the row's labels, apart from its group.
   const labels = row.closest("li")!;
   expect(within(labels).getByText("Dismissed")).toBeVisible();
-  expect(within(labels).getByText("High impact")).toBeVisible();
+  expect(within(labels).getByText("Serious issues")).toBeVisible();
   await user.click(screen.getByRole("button", { name: "Restore" }));
   expect(setReviewDismissed).toHaveBeenCalledWith(speedRow.review, false);
   // Without the edit right nothing offers a change.
@@ -736,7 +736,8 @@ it("shows a dismissal reason in the fold and saves a later one with a repeat dis
   );
 });
 
-it("shows the plan's own rating of an action's step, and none where the plan rated none", () => {
+it("names the issue's severity and the plan's own rating of its step apart, and shows a rating only where the plan gave one", async () => {
+  const user = userEvent.setup();
   // The plan of the check the action belongs to rates the step that names it.
   const report = { ...seoTestObservation(model.data), id: high.observationId };
   const rated = {
@@ -766,14 +767,64 @@ it("shows the plan's own rating of an action's step, and none where the plan rat
       data: rated,
     } as unknown as SeoWorkspaceModel),
   );
-  expect(screen.getByText("High priority")).toBeVisible();
-  expect(screen.queryByText("Low priority")).toBeNull();
-  // An unrated action shows no rating at all: it never reads as low.
+  const ratedRow = screen.getByRole("button", { name: /Fix the price/ });
+  // The rating is the plan's, by its name; the issue keeps the severity the check found, by its own name.
+  expect(within(ratedRow).getByText("Plan priority: High")).toBeVisible();
+  expect(within(ratedRow).getByText("Issue severity: High")).toBeVisible();
+  // An action of an unrated step shows its severity alone and no rating at all: it never reads as low.
+  const unrated = screen.getByRole("button", { name: /Fix the redirect/ });
+  expect(within(unrated).getByText("Issue severity: Low")).toBeVisible();
+  expect(within(unrated).queryByText(/priority/)).toBeNull();
+  // The dialog says what each level means in words: a touch and a keyboard cannot hover a caption.
+  await user.click(ratedRow);
+  const dialog = within(screen.getByRole("dialog"));
+  expect(dialog.getByText("Issue severity: High")).toBeVisible();
+  expect(dialog.getByText("Plan priority: High")).toBeVisible();
+  expect(dialog.getByText(messages.App.Seo.severityHint.major)).toBeVisible();
   expect(
-    within(
-      screen.getByRole("button", { name: /Fix the redirect/ }),
-    ).queryByText(/priority/),
-  ).toBeNull();
+    dialog.getByText(messages.App.Seo.planMessage.priorityHint.high),
+  ).toBeVisible();
+  await user.keyboard("{Escape}");
+  // Without a plan no row names one.
   rerender(view([high, low]));
   expect(screen.queryByText(/priority/)).toBeNull();
+  expect(screen.getByText("Issue severity: High")).toBeVisible();
+});
+
+it("names the fix groups by what they hold, so a fix without a rated issue is no low issue, and claims no outcome in search", async () => {
+  const user = userEvent.setup();
+  // A fix whose issue the view holds no severity for: it is a confirmed issue, rated by nobody.
+  const unrated = action("unrated", "Fix the unreadable title");
+  render(
+    <NextIntlClientProvider locale="en" messages={messages} timeZone="UTC">
+      <SeoActionWorklist
+        actions={[high, unrated]}
+        severity={(item) => (item.id === "high" ? "critical" : null)}
+        model={model}
+      />
+    </NextIntlClientProvider>,
+  );
+  // The two fix groups name what they hold; neither says impact or severity, and the counts stay the rows.
+  expect(
+    screen.getByRole("button", { name: "Serious issues 1" }),
+  ).toBeVisible();
+  expect(screen.getByRole("button", { name: "Other fixes 1" })).toBeVisible();
+  expect(screen.queryByRole("button", { name: /impact|severity/ })).toBeNull();
+  const row = screen.getByRole("button", { name: /Fix the unreadable title/ });
+  expect(within(row).getByText("Confirmed issue")).toBeVisible();
+  expect(within(row).queryByText(/severity|impact/)).toBeNull();
+  // A dot between two labels sits inside the label after it, so a wrapped line never ends on one.
+  const dots = within(
+    screen.getByRole("button", { name: /Fix the price/ }),
+  ).getAllByText("·");
+  for (const dot of dots) expect(dot.parentElement).toHaveTextContent(/^·\S/);
+  // The dialog says what the level is, the check's rating of a failed rule, and no outcome in search.
+  await user.click(screen.getByRole("button", { name: /Fix the price/ }));
+  const dialog = within(screen.getByRole("dialog"));
+  expect(dialog.getByText("Issue severity: Critical")).toBeVisible();
+  expect(
+    dialog.getByText(messages.App.Seo.severityHint.critical),
+  ).toBeVisible();
+  expect(dialog.queryByText(/cannot appear in search results/)).toBeNull();
+  expect(dialog.getByText(/not measured/)).toBeVisible();
 });

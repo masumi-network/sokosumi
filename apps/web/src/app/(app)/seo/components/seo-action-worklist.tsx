@@ -3,7 +3,7 @@
 import type { ProjectSeoAction } from "@sokosumi/core-client";
 import { ChevronRight } from "lucide-react";
 import { useTranslations } from "next-intl";
-import { Fragment, type ReactNode, useId, useRef, useState } from "react";
+import { type ReactNode, useId, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { HOLDER_ITEM_CLASS } from "@/components/ui/holder-surface";
 import {
@@ -15,6 +15,11 @@ import { useSeoResultTranslations } from "@/i18n/use-seo-result-translations";
 import { cn } from "@/lib/utils";
 import { SeoActionDialog } from "./seo-agent-steps";
 import { SeoDismissalReason } from "./seo-dismissal-reason";
+import {
+  SEO_LABEL_ITEM_CLASS,
+  SEO_LABEL_LINE_CLASS,
+  SeoLabelDot,
+} from "./seo-label-line";
 import {
   SEO_ACTION_FILTER_LABEL,
   type SeoActionBucket,
@@ -34,6 +39,7 @@ import {
   SEO_SEVERITY_MARK_CLASS,
   SeoFoldSummary,
   SeoPageLink,
+  SeoPriority,
   SeoSeverity,
   SeoShowMore,
   seoPageLabel,
@@ -49,7 +55,7 @@ const VISIBLE_ACTIONS = 6;
 const ORDER = { high: 0, low: 2, suggestions: 3 };
 const TEST_IDEA_ORDER = 1;
 
-/** The rail of a row has the color of the impact mark; a suggestion has the grey of a quiet line. */
+/** The rail of a row has the color of the severity mark; a suggestion has the grey of a quiet line. */
 const RAIL: Record<SeoActionBucket, string> = {
   high: SEO_SEVERITY_MARK_CLASS.major,
   low: SEO_SEVERITY_MARK_CLASS.minor,
@@ -432,11 +438,15 @@ function SeoWorklistRow({
               </span>
             ) : null}
           </span>
-          {/* The impact, the state and the effort describe the title in one quiet line: the title and its page lead. */}
+          {/* The severity, the plan's rating, the state and the effort describe the title in one quiet line: the
+              title and its page lead. A dot between two labels never ends or starts a line. */}
           <span
             id={labelsId}
             lang="en"
-            className="text-muted-foreground flex flex-wrap items-center gap-x-2 gap-y-1 text-xs max-sm:mt-1"
+            className={cn(
+              SEO_LABEL_LINE_CLASS,
+              "text-muted-foreground gap-y-1 text-xs max-sm:mt-1",
+            )}
           >
             {[
               // Dismissed is not verified: the words stand apart from the state a check confirms.
@@ -449,13 +459,15 @@ function SeoWorklistRow({
               action.status !== "needs_review"
                 ? t("actions.reviewAgain")
                 : null,
-              !priority && severity ? (
-                <SeoSeverity severity={severity} />
+              // The severity of the issue the check found stays on the row where the plan rated its step: the two
+              // are named apart, so neither reads as the other.
+              severity ? (
+                <SeoSeverity severity={severity} labelled />
               ) : (
                 t(`actions.kind.${action.kind}`)
               ),
               // The plan's own rating of the step this action belongs to, where it gave one.
-              priority ? t(`planMessage.priority.${priority}`) : null,
+              priority ? <SeoPriority priority={priority} labelled /> : null,
               // Once a Task exists its state counts more than the effort.
               !dismissed &&
                 (action.status === "recommended" && action.effort !== "unknown"
@@ -464,10 +476,10 @@ function SeoWorklistRow({
             ]
               .filter(Boolean)
               .map((label, at) => (
-                <Fragment key={at}>
-                  {at > 0 && <span aria-hidden>·</span>}
-                  <span>{label}</span>
-                </Fragment>
+                <span key={at} className={SEO_LABEL_ITEM_CLASS}>
+                  {at > 0 ? <SeoLabelDot /> : null}
+                  {label}
+                </span>
               ))}
           </span>
         </span>
@@ -597,16 +609,19 @@ function DismissedEvidenceRow({
         </span>
         <span
           lang="en"
-          className="text-muted-foreground flex flex-wrap items-center gap-x-2 gap-y-1 text-xs max-sm:mt-1"
+          className={cn(
+            SEO_LABEL_LINE_CLASS,
+            "text-muted-foreground gap-y-1 text-xs max-sm:mt-1",
+          )}
         >
           {[
             t("actions.dismissed.chip"),
             t(SEO_ACTION_FILTER_LABEL[action.bucket]),
           ].map((label, at) => (
-            <Fragment key={at}>
-              {at > 0 && <span aria-hidden>·</span>}
-              <span>{label}</span>
-            </Fragment>
+            <span key={at} className={SEO_LABEL_ITEM_CLASS}>
+              {at > 0 ? <SeoLabelDot /> : null}
+              {label}
+            </span>
           ))}
         </span>
       </span>

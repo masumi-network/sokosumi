@@ -13,6 +13,9 @@ import { cn } from "@/lib/utils";
 import { seoFollowUpText } from "./seo-followup-review";
 import { SeoField, SeoSelect } from "./seo-form-fields";
 import { SeoGoalInvestigation } from "./seo-goal-investigation";
+import { SeoPlanDiscussButton } from "./seo-plan-discuss-button";
+import { seoPlanReasoning } from "./seo-plan-message-model";
+import { SeoPlanReasoning } from "./seo-plan-reasoning";
 import { seoPlanChange } from "./seo-report-plan-model";
 import { SeoFoldSummary, SeoPageText } from "./seo-shared";
 import type { useSelectedSeoPlan } from "./use-selected-seo-plan";
@@ -62,6 +65,30 @@ export function SeoReportPlan({
     : details.length
       ? sentences[0]
       : reason;
+  // A plan the worker wrote keeps its reasoning in the fold, and the reader can take it to the agent.
+  const written = report.auditPlan;
+  const direction = written?.strategy?.trim();
+  const reasoning = seoPlanReasoning(written ?? {});
+  const writtenFirst = written?.summary && written.steps?.[0]?.action;
+  const writtenReasoning = (
+    <>
+      {direction && direction !== summaryText ? (
+        <p lang="en">
+          <span className="font-medium">{ui("planMessage.direction")}</span>{" "}
+          {direction}
+        </p>
+      ) : null}
+      <SeoPlanReasoning {...reasoning} />
+    </>
+  );
+  const discuss =
+    historical && model.data.auditId && writtenFirst ? (
+      <SeoPlanDiscussButton
+        model={model}
+        report={report}
+        firstStep={writtenFirst}
+      />
+    ) : null;
   const change = seoPlanChange(model.data, report, model.brief?.data, plan);
   const evidenceList = (lines: string[]) =>
     lines.length > 0 && (
@@ -297,6 +324,7 @@ export function SeoReportPlan({
                     })}
                   </p>
                 )}
+                {writtenReasoning}
                 {plan.compareOrder && <p>{t("reportPlan.orderReason")}</p>}
                 {!plan.reconsider &&
                   reasonDetails.map((line, i) => <p key={i}>{line}</p>)}
@@ -310,14 +338,16 @@ export function SeoReportPlan({
                   <SeoGoalInvestigation control={plan.control} />
                 )}
                 {plan.review && <p>{seoFollowUpText(plan.review, t)}</p>}
-                {plan.lead.alternative && (
-                  <div className="space-y-1">
-                    <h5 className="font-medium">
-                      {ui("reportPlan.alternative")}
-                    </h5>
-                    <p>{plan.lead.alternative}</p>
-                  </div>
-                )}
+                {plan.lead.alternative &&
+                  plan.lead.alternative.trim() !==
+                    reasoning.alternative?.option && (
+                    <div className="space-y-1">
+                      <h5 className="font-medium">
+                        {ui("reportPlan.alternative")}
+                      </h5>
+                      <p>{plan.lead.alternative}</p>
+                    </div>
+                  )}
                 <div className="space-y-1">
                   <h5 className="font-medium">{ui("reportPlan.verify")}</h5>
                   <p>
@@ -352,6 +382,27 @@ export function SeoReportPlan({
               );
             })}
           </div>
+          {discuss}
+        </div>
+      ) : summaryText ? (
+        // No supported action is left, but the worker's own plan still reads and can be discussed.
+        <div
+          key={report.id}
+          lang="en"
+          className="min-w-0 space-y-4 break-words text-sm leading-relaxed"
+        >
+          <p className="max-w-prose break-words">{summaryText}</p>
+          {(direction && direction !== summaryText) ||
+          reasoning.alternative ||
+          reasoning.revisit ? (
+            <details key={report.id}>
+              <SeoFoldSummary className={cn(FOLD_ROW_CLASS, "font-medium")}>
+                {ui("reportPlan.why")}
+              </SeoFoldSummary>
+              <div className={FOLD_BODY_CLASS}>{writtenReasoning}</div>
+            </details>
+          ) : null}
+          {discuss}
         </div>
       ) : (
         <p lang="en" className="text-muted-foreground text-sm">
