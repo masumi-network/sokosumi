@@ -1,6 +1,7 @@
 import type { ChatFeedItem, ChatRoomMessage } from "@sokosumi/core-client";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen } from "@testing-library/react";
+import { render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { NextIntlClientProvider } from "next-intl";
 import { describe, expect, it, vi } from "vitest";
 import { composeDraftKey } from "@/app/chat/utils/compose-draft-storage";
@@ -73,6 +74,31 @@ describe("FeedReplyComposer", () => {
     renderComposer(client);
 
     expect(await screen.findByLabelText("reply")).toBeInTheDocument();
+  });
+
+  // Swapping the focused Retry for a loader would drop keyboard focus to the
+  // page, and a second failure would leave it there.
+  it("keeps focus on Try again through a failed retry", async () => {
+    const user = userEvent.setup();
+    let failRetry: () => void = () => undefined;
+    fetchSidebarRoom
+      .mockResolvedValueOnce(null as never)
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            failRetry = () => resolve(null as never);
+          }),
+      );
+    renderComposer(new QueryClient());
+
+    const retry = await screen.findByRole("button", { name: "Try again" });
+    await user.click(retry);
+
+    expect(retry).toHaveAttribute("aria-busy", "true");
+    expect(retry).toHaveFocus();
+    failRetry();
+    await waitFor(() => expect(retry).not.toHaveAttribute("aria-busy"));
+    expect(retry).toHaveFocus();
   });
 
   // The Thread panel of the same root clears its draft on send; sharing it

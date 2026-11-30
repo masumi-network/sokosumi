@@ -5,7 +5,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Loader2 } from "lucide-react";
 import Link from "next/link";
 import { useTranslations } from "next-intl";
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import {
   shouldShowRoomMentionShortcut,
   shouldUseCoworkerRoomStream,
@@ -60,6 +60,9 @@ export function FeedReplyComposer({
     refetchOnWindowFocus: false,
   });
   const room = roomQuery.data;
+  // A retry keeps the focused Retry button in place: the read goes back to
+  // pending, and swapping the button for the loader would drop focus.
+  const [retrying, setRetrying] = useState(false);
   const mentionIndex = useMemo(
     () =>
       buildRoomMentionIndex(
@@ -72,34 +75,41 @@ export function FeedReplyComposer({
   const reply = useFeedReply({ item, currentUserId, onSent });
   const senderName = chatMessageSenderName(item.message);
 
-  const status = roomQuery.isPending ? (
-    <Loader2
-      className="text-muted-foreground size-4 animate-spin motion-reduce:animate-none"
-      aria-label={t("Feed.replyLoading")}
-    />
-  ) : room == null ? (
-    <div className="flex items-center gap-2 text-sm">
-      <span className="text-muted-foreground">{t("Feed.replyLoadError")}</span>
-      <Button
-        type="button"
-        size="sm"
-        variant="outline"
-        onClick={() => void roomQuery.refetch()}
-      >
-        {t("Feed.retry")}
+  const status =
+    roomQuery.isPending && !retrying ? (
+      <Loader2
+        className="text-muted-foreground size-4 animate-spin motion-reduce:animate-none"
+        aria-label={t("Feed.replyLoading")}
+      />
+    ) : room == null ? (
+      <div className="flex items-center gap-2 text-sm">
+        <span className="text-muted-foreground">
+          {t("Feed.replyLoadError")}
+        </span>
+        <Button
+          type="button"
+          size="sm"
+          variant="outline"
+          loading={retrying}
+          onClick={() => {
+            setRetrying(true);
+            void roomQuery.refetch().finally(() => setRetrying(false));
+          }}
+        >
+          {t("Feed.retry")}
+        </Button>
+      </div>
+    ) : room === "gone" || room.isReadOnly ? (
+      <p className="text-muted-foreground text-sm">
+        {t("Feed.replyUnavailable")}
+      </p>
+    ) : shouldUseCoworkerRoomStream(room) ? (
+      <Button asChild size="sm" variant="outline" className="self-start">
+        <Link href={chatRoomMessageHref(roomId, item.message.id)}>
+          {t("Feed.replyInChat")}
+        </Link>
       </Button>
-    </div>
-  ) : room === "gone" || room.isReadOnly ? (
-    <p className="text-muted-foreground text-sm">
-      {t("Feed.replyUnavailable")}
-    </p>
-  ) : shouldUseCoworkerRoomStream(room) ? (
-    <Button asChild size="sm" variant="outline" className="self-start">
-      <Link href={chatRoomMessageHref(roomId, item.message.id)}>
-        {t("Feed.replyInChat")}
-      </Link>
-    </Button>
-  ) : null;
+    ) : null;
   // One live region for every state before the composer, so a screen reader
   // hears the room read finish.
   if (status || !room || room === "gone") {
