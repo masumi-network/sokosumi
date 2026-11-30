@@ -32,6 +32,9 @@ vi.mock("@/app/drive/components/crop-for-social", () => ({
   ),
 }));
 
+vi.mock("@/app/drive/components/read-image-text", () => ({
+  ReadImageText: () => null,
+}));
 vi.mock("@/app/drive/components/drive-make-transcript", () => ({
   DriveMakeTranscript: ({ pathname }: { pathname: string }) => (
     <button type="button">{`transcribe:${pathname}`}</button>

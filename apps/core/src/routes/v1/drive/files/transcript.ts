@@ -5,7 +5,10 @@ import {
   FileSourceScope,
 } from "@sokosumi/database";
 import {
+  isReadableImage,
   isTranscribableRecording,
+  READABLE_IMAGE_CONTENT_TYPES,
+  resolveUserUploadContentType,
   TRANSCRIBABLE_RECORDING_CONTENT_TYPES,
   transcriptName,
   VOICE_TRANSCRIPTION_MAX_BYTES,
@@ -39,6 +42,7 @@ import {
   type OpenAPIHonoWithAuth,
   withCoworkerContextHeaderParameters,
 } from "@/lib/hono";
+import { readImageText } from "@/lib/image-text";
 import { transcribeVoice } from "@/lib/voice-transcription";
 import {
   activateDriveUploadResource,
@@ -69,7 +73,7 @@ const readRoute = withCoworkerContextHeaderParameters(
     method: "get",
     path: "/transcript",
     description:
-      "The transcript saved beside an audio or video recording in Drive (`<recording> transcript.md`), found by its exact path. 404 when it has none. Access is reading the recording and the transcript.",
+      "The transcript saved beside an audio or video recording in Drive (`<recording> transcript.md`), or the text saved beside an image (`<image> text.md`), found by its exact path. 404 when it has none. Access is reading the recording and the transcript.",
     tags: ["Drive"],
     request: { query: bodySchema },
     responses: {
@@ -93,9 +97,9 @@ const route = withCoworkerContextHeaderParameters(
     method: "post",
     path: "/transcript",
     description: [
-      "Transcribe an audio or video recording in Drive and save what was said as a Markdown file beside it, named `<recording> transcript.md`.",
-      `Recordings: ${TRANSCRIBABLE_RECORDING_CONTENT_TYPES.join(", ")}, up to ${VOICE_TRANSCRIPTION_MAX_BYTES} bytes. The recording is not changed.`,
-      "Access is reading the recording and writing the transcript into its folder. Never replaces a file: 409 when the transcript already exists, with its `id` and `name`; 422 `no_speech` when nothing was said.",
+      "Transcribe an audio or video recording in Drive and save what was said as a Markdown file beside it, named `<recording> transcript.md`. For an image (photo, screenshot, scan), save the text in it instead, named `<image> text.md`.",
+      `Recordings: ${TRANSCRIBABLE_RECORDING_CONTENT_TYPES.join(", ")}. Images: ${READABLE_IMAGE_CONTENT_TYPES.join(", ")}. Up to ${VOICE_TRANSCRIPTION_MAX_BYTES} bytes. The source file is not changed.`,
+      "Access is reading the source file and writing the transcript into its folder. Never replaces a file: 409 when the transcript already exists, with its `id` and `name`; 422 `no_speech` when nothing was said or the image has no readable text.",
     ].join("\n"),
     tags: ["Drive"],
     request: {
@@ -109,14 +113,14 @@ const route = withCoworkerContextHeaderParameters(
       400: jsonErrorResponse("Bad Request"),
       401: jsonErrorResponse("Unauthorized"),
       403: jsonErrorResponse("Forbidden"),
-      404: jsonErrorResponse("Not Found - the recording is gone"),
+      404: jsonErrorResponse("Not Found - the source file is gone"),
       409: {
         description: "Conflict - the transcript already exists (`id`, `name`)",
         content: { "application/json": { schema: existsErrorSchema } },
       },
       413: jsonErrorResponse("Payload Too Large - the recording is too long"),
       422: jsonErrorResponse(
-        "Unprocessable Entity - not a recording (`not_recording`) or nothing was said (`no_speech`)",
+        "Unprocessable Entity - not a recording or image (`not_recording`), or no speech or text in it (`no_speech`)",
       ),
     },
   }),
@@ -166,13 +170,20 @@ async function requireNameFree(target: string, key: DriveResourceKey) {
     });
 }
 
-/** The recording's transcript path: `Calls/a.m4a` → `Calls/a transcript.md`. */
+/**
+ * The transcript path: `Calls/a.m4a` → `Calls/a transcript.md`, and for an
+ * image `Scans/b.jpg` → `Scans/b text.md`. The kind comes from the stored
+ * name so access is checked before the blob is read.
+ */
 function transcriptPathOf(pathname: string) {
   const slash = pathname.lastIndexOf("/");
   const folder = pathname.slice(0, slash);
+  const fileName = pathname.slice(slash + 1);
+  const image = isReadableImage(null, fileName);
   return {
     folder,
-    target: `${folder}/${transcriptName(pathname.slice(slash + 1))}`,
+    image,
+    target: `${folder}/${transcriptName(fileName, image)}`,
   };
 }
 
@@ -219,7 +230,7 @@ export default function mount(app: OpenAPIHonoWithAuth) {
       pathname,
       userContext.userId,
     );
-    const { folder, target } = transcriptPathOf(pathname);
+    const { folder, image, target } = transcriptPathOf(pathname);
     await requireDriveFileAccess(authContext, scope, ownerId, {
       changes: [drivePathOf(pathname)],
       into: [drivePathOf(folder), drivePathOf(target)],
@@ -241,8 +252,17 @@ export default function mount(app: OpenAPIHonoWithAuth) {
     const recording = await catalogFile(key(pathname));
     const recordingName =
       recording?.displayName ?? pathname.slice(folder.length + 1);
-    if (!isTranscribableRecording(head.contentType, recordingName))
-      throw unprocessableEntity("Only audio and video recordings", {
+    const mediaType = resolveUserUploadContentType(
+      recordingName,
+      head.contentType ?? "",
+    );
+    if (
+      !mediaType ||
+      !(image
+        ? isReadableImage(mediaType, recordingName)
+        : isTranscribableRecording(mediaType, recordingName))
+    )
+      throw unprocessableEntity("Only audio and video recordings, or images", {
         kind: "not_recording",
       });
     if (head.size > VOICE_TRANSCRIPTION_MAX_BYTES)
@@ -251,14 +271,21 @@ export default function mount(app: OpenAPIHonoWithAuth) {
 
     const read = await driveRead(pathname);
     if (!read) throw notFound("The recording was not found");
-    const audio = new Uint8Array(await new Response(read.stream).arrayBuffer());
-    if (audio.byteLength > VOICE_TRANSCRIPTION_MAX_BYTES)
+    const bytesIn = new Uint8Array(
+      await new Response(read.stream).arrayBuffer(),
+    );
+    if (bytesIn.byteLength > VOICE_TRANSCRIPTION_MAX_BYTES)
       throw payloadTooLarge(`Recordings up to ${MAX_MB} MB`);
-    const text = await transcribeVoice(audio);
+    const text = image
+      ? await readImageText(bytesIn, mediaType)
+      : await transcribeVoice(bytesIn);
     if (!text)
-      throw unprocessableEntity("Nothing was said in this recording", {
-        kind: "no_speech",
-      });
+      throw unprocessableEntity(
+        image
+          ? "This image has no readable text"
+          : "Nothing was said in this recording",
+        { kind: "no_speech" },
+      );
 
     // Create-only: a file that took this name while the model ran is kept,
     // and its catalog row is untouched because the blob write comes first.
@@ -277,7 +304,7 @@ export default function mount(app: OpenAPIHonoWithAuth) {
       await driveDel([target]);
       await requireNameFree(target, key(target));
     }
-    const name = transcriptName(recordingName);
+    const name = transcriptName(recordingName, image);
     let resourceId: string;
     try {
       await reserveDriveUploadResource({

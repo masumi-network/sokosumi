@@ -2630,7 +2630,7 @@ export const postDriveFilesCombinePdf = <ThrowOnError extends boolean = false>(o
 });
 
 /**
- * The transcript saved beside an audio or video recording in Drive (`<recording> transcript.md`), found by its exact path. 404 when it has none. Access is reading the recording and the transcript.
+ * The transcript saved beside an audio or video recording in Drive (`<recording> transcript.md`), or the text saved beside an image (`<image> text.md`), found by its exact path. 404 when it has none. Access is reading the recording and the transcript.
  */
 export const getDriveFilesTranscript = <ThrowOnError extends boolean = false>(options: Options<GetDriveFilesTranscriptData, ThrowOnError>): RequestResult<GetDriveFilesTranscriptResponses, GetDriveFilesTranscriptErrors, ThrowOnError> => (options.client ?? client).get<GetDriveFilesTranscriptResponses, GetDriveFilesTranscriptErrors, ThrowOnError>({
     responseTransformer: getDriveFilesTranscriptResponseTransformer,
@@ -2639,9 +2639,9 @@ export const getDriveFilesTranscript = <ThrowOnError extends boolean = false>(op
 });
 
 /**
- * Transcribe an audio or video recording in Drive and save what was said as a Markdown file beside it, named `<recording> transcript.md`.
- * Recordings: audio/m4a, audio/mp4, audio/mpeg, audio/wav, audio/webm, video/mp4, video/webm, up to 10485760 bytes. The recording is not changed.
- * Access is reading the recording and writing the transcript into its folder. Never replaces a file: 409 when the transcript already exists, with its `id` and `name`; 422 `no_speech` when nothing was said.
+ * Transcribe an audio or video recording in Drive and save what was said as a Markdown file beside it, named `<recording> transcript.md`. For an image (photo, screenshot, scan), save the text in it instead, named `<image> text.md`.
+ * Recordings: audio/m4a, audio/mp4, audio/mpeg, audio/wav, audio/webm, video/mp4, video/webm. Images: image/jpeg, image/png, image/webp. Up to 10485760 bytes. The source file is not changed.
+ * Access is reading the source file and writing the transcript into its folder. Never replaces a file: 409 when the transcript already exists, with its `id` and `name`; 422 `no_speech` when nothing was said or the image has no readable text.
  */
 export const postDriveFilesTranscript = <ThrowOnError extends boolean = false>(options: Options<PostDriveFilesTranscriptData, ThrowOnError>): RequestResult<PostDriveFilesTranscriptResponses, PostDriveFilesTranscriptErrors, ThrowOnError> => (options.client ?? client).post<PostDriveFilesTranscriptResponses, PostDriveFilesTranscriptErrors, ThrowOnError>({
     responseTransformer: postDriveFilesTranscriptResponseTransformer,

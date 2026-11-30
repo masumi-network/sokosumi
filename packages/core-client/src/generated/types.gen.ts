@@ -48891,7 +48891,7 @@ export type PostDriveFilesTranscriptErrors = {
         };
     };
     /**
-     * Not Found - the recording is gone
+     * Not Found - the source file is gone
      */
     404: {
         error: string;
@@ -48938,7 +48938,7 @@ export type PostDriveFilesTranscriptErrors = {
         };
     };
     /**
-     * Unprocessable Entity - not a recording (`not_recording`) or nothing was said (`no_speech`)
+     * Unprocessable Entity - not a recording or image (`not_recording`), or no speech or text in it (`no_speech`)
      */
     422: {
         error: string;

@@ -45,7 +45,10 @@ const spies = vi.hoisted(() => ({
     }),
   ),
   nudge: vi.fn(),
+  readImage: vi.fn(async () => "# Receipt\n\nTotal 12.50"),
 }));
+
+vi.mock("@/lib/image-text", () => ({ readImageText: spies.readImage }));
 
 vi.mock("@/lib/voice-transcription", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/voice-transcription")>()),
@@ -187,6 +190,41 @@ describe("POST /drive/files/transcript", () => {
       expect.objectContaining({ displayName: "Kickoff call transcript.md" }),
     );
     expect(spies.nudge).toHaveBeenCalled();
+  });
+
+  it("saves the text in an image as `<image> text.md`", async () => {
+    const photo = `${DRIVE}/Scans/Receipt.jpg`;
+    addFile(photo, "image/jpg");
+    const response = await transcribe(photo);
+    expect(response.status).toBe(201);
+    expect((await response.json()).data).toMatchObject({
+      name: "Receipt text.md",
+      pathname: `${DRIVE}/Scans/Receipt text.md`,
+    });
+    expect(spies.readImage).toHaveBeenCalledWith(
+      expect.any(Uint8Array),
+      "image/jpeg",
+    );
+    expect(spies.transcribe).not.toHaveBeenCalled();
+    const [, body] = spies.put.mock.calls[0];
+    expect(new TextDecoder().decode(body)).toBe("# Receipt\n\nTotal 12.50\n");
+  });
+
+  it("refuses an image with no readable text", async () => {
+    addFile(`${DRIVE}/sky.png`, "image/png");
+    spies.readImage.mockResolvedValueOnce("");
+    const response = await transcribe(`${DRIVE}/sky.png`);
+    expect(response.status).toBe(422);
+    expect(await response.json()).toMatchObject({ kind: "no_speech" });
+    expect(spies.put).not.toHaveBeenCalled();
+  });
+
+  it("refuses a file named like an image that is not one", async () => {
+    addFile(`${DRIVE}/fake.jpg`, "audio/m4a");
+    const response = await transcribe(`${DRIVE}/fake.jpg`);
+    expect(response.status).toBe(422);
+    expect(await response.json()).toMatchObject({ kind: "not_recording" });
+    expect(spies.readImage).not.toHaveBeenCalled();
   });
 
   it("reads a recording stored with a generic type by its name", async () => {
@@ -362,6 +400,18 @@ describe("GET /drive/files/transcript", () => {
       contentRevision: 2,
     });
     expect(spies.transcribe).not.toHaveBeenCalled();
+  });
+
+  it("finds an image's text file beside it", async () => {
+    addFile(`${DRIVE}/Scans/Receipt.jpg`, "image/jpeg");
+    state.names.set(`${DRIVE}/Scans/Receipt text.md`, {
+      id: "t_2",
+      displayName: "Receipt text.md",
+      lifecycle: "ACTIVE",
+    });
+    const response = await readTranscript(`${DRIVE}/Scans/Receipt.jpg`);
+    expect(response.status).toBe(200);
+    expect((await response.json()).data).toMatchObject({ id: "t_2" });
   });
 
   it("answers 404 when there is no transcript, or only one still being saved", async () => {

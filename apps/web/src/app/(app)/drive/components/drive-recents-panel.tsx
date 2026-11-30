@@ -40,6 +40,7 @@ import {
   driveItemsPanelClass,
   driveRecentsDayItemsClass,
 } from "@/app/drive/components/drive-view-layout";
+import { ReadImageText } from "@/app/drive/components/read-image-text";
 import { PROJECTS_LIST_CARD_MIN_H_CLASS } from "@/app/projects/constants";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -388,13 +389,22 @@ export function DriveRecentsPanel({
                             : null
                         }
                         imageActions={
-                          <CropForSocial
-                            pathname={item.pathname}
-                            name={item.name}
-                            mimeType={null}
-                            sizeBytes={item.size}
-                            store={driveStore}
-                          />
+                          <>
+                            <ReadImageText
+                              pathname={item.pathname}
+                              name={item.name}
+                              mimeType={null}
+                              sizeBytes={item.size}
+                              store={driveStore}
+                            />
+                            <CropForSocial
+                              pathname={item.pathname}
+                              name={item.name}
+                              mimeType={null}
+                              sizeBytes={item.size}
+                              store={driveStore}
+                            />
+                          </>
                         }
                         mediaFooter={
                           <DriveMakeTranscript

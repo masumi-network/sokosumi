@@ -698,7 +698,9 @@ export {
   videoShapesFor,
 } from "./video-recipes.js";
 export {
+  isReadableImage,
   isTranscribableRecording,
+  READABLE_IMAGE_CONTENT_TYPES,
   TRANSCRIBABLE_RECORDING_CONTENT_TYPES,
   transcriptName,
   VOICE_TRANSCRIPTION_MAX_BYTES,
