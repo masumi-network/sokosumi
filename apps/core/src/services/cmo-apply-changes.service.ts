@@ -1987,6 +1987,12 @@ function extractOwnerTransformSpec(input: {
  * operands in the scoped trusted evidence and replaced base values, and
  * matching the exact requested rounding unit (`cent` vs `whole`).
  */
+const VERBATIM_QUOTE_CUE_RE =
+  /\b(?:say(?:s|ing)?\s+exactly|exact\s+(?:text|copy|words|wording|caption|line)|verbatim|word\s+for\s+word)\b/i;
+
+const EXPLICIT_PRICE_CALC_REQUEST_RE =
+  /(?:\bapply\s+(?:a\s+|an\s+|the\s+)?(?:\d[\d,]*(?:\.\d+)?\s*(?:%|percent\b)|[$€£¥]\s*\d[\d,]*(?:\.\d+)?|\d[\d,]*(?:\.\d+)?\s*(?:usd|eur|gbp|chf|cad|aud|jpy|dollars?|euros?|pounds?|cents?))\s*(?:discount|markdown|reduction|markup|surcharge|increase|off)\b|\b(?:discount|reduce|cut|lower|drop|deduct|subtract|mark\s+down|increase|raise|mark\s+up|hike|bump\s+up)\s+(?:the\s+|our\s+|its\s+|their\s+|all\s+)?(?:[\w$-]+\s+){0,4}(?:price|pricing|rate|fee|cost|tier|plan|wholesale|retail|amount)\b|\b(?:discount(?:ed)?|reduce(?:d)?|cut|lower(?:ed)?|drop(?:ped)?|mark(?:ed)?\s+(?:down|up)|increase(?:d)?|raise(?:d)?|hike(?:d)?|bump(?:ed)?\s+up)\b[^.!?\n]*\bby\s+(?:\d[\d,]*(?:\.\d+)?\s*(?:%|percent\b)|[$€£¥]\s*\d|\d[\d,]*(?:\.\d+)?\s*(?:usd|eur|gbp|dollars?|euros?|pounds?|cents?))|\b(?:set|update|change|calculate|compute)\s+(?:the\s+|our\s+)?(?:[\w-]+\s+){0,3}(?:price|pricing|rate|fee|cost|wholesale|retail)\s+to\s+(?:\d[\d,]*(?:\.\d+)?\s*(?:%|percent\b)\s+off|[$€£¥]\s*\d[\d,]*(?:\.\d+)?\s+off|half|double|triple)\b|\btake\s+(?:\d[\d,]*(?:\.\d+)?\s*(?:%|percent\b)|[$€£¥]\s*\d[\d,]*(?:\.\d+)?)\s+off\s+(?:the\s+|our\s+)?(?:[\w$-]+\s+){0,3}(?:price|pricing|rate|fee|cost|wholesale|retail)\b|\b(?:double|halve|triple)\s+(?:the\s+|our\s+|its\s+)?(?:[\w$-]+\s+){0,3}(?:price|pricing|rate|fee|cost|tier|plan|wholesale|retail|amount)\b)/i;
+
 function isDerivedCurrencyFigure(input: {
   token: string;
   ownerMessage: string;
@@ -2409,6 +2415,20 @@ function revisionMapsEqual(
   return true;
 }
 
+function videoCopyStrategyIds(
+  baseVersionId: string,
+  postStrategyId: string | null | undefined,
+  priorIds: ReadonlySet<string>,
+): string[] {
+  return [
+    ...new Set([
+      baseVersionId,
+      ...(postStrategyId ? [postStrategyId] : []),
+      ...priorIds,
+    ]),
+  ];
+}
+
 async function loadEditableVideoCopies(input: {
   baseVersionId: string;
   strategyIds: readonly string[];
@@ -2727,10 +2747,11 @@ export async function applyCmoChange(input: {
       if (previewOp.kind === "update") {
         const copies = await loadEditableVideoCopies({
           baseVersionId: base.id,
-          strategyIds: [
-            previewOp.post.marketingStrategyId ?? base.id,
-            ...previewPriorIds,
-          ],
+          strategyIds: videoCopyStrategyIds(
+            base.id,
+            previewOp.post.marketingStrategyId,
+            previewPriorIds,
+          ),
           entryId: previewOp.entryId,
           baseEntry: baseEntryById.get(previewOp.entryId),
         });
@@ -2911,10 +2932,11 @@ export async function applyCmoChange(input: {
       if (planned.kind === "update") {
         const copies = await loadEditableVideoCopies({
           baseVersionId: base.id,
-          strategyIds: [
-            planned.post.marketingStrategyId ?? base.id,
-            ...actionablePriorIds,
-          ],
+          strategyIds: videoCopyStrategyIds(
+            base.id,
+            planned.post.marketingStrategyId,
+            actionablePriorIds,
+          ),
           entryId: planned.entryId,
           baseEntry: baseEntryById.get(planned.entryId),
         });
@@ -3050,10 +3072,11 @@ export async function applyCmoChange(input: {
           ? (
               await loadEditableVideoCopies({
                 baseVersionId: base.id,
-                strategyIds: [
-                  op.post.marketingStrategyId ?? base.id,
-                  ...actionablePriorIds,
-                ],
+                strategyIds: videoCopyStrategyIds(
+                  base.id,
+                  op.post.marketingStrategyId,
+                  actionablePriorIds,
+                ),
                 entryId: op.entryId,
                 baseEntry: baseEntryById.get(op.entryId),
               })
@@ -3210,11 +3233,11 @@ export async function applyCmoChange(input: {
           expectedQuoteRevisions,
           expectedFlaggedQuoteRevisions,
           op.kind === "update"
-            ? [
+            ? videoCopyStrategyIds(
                 base.id,
-                op.post.marketingStrategyId ?? base.id,
-                ...actionablePriorIds,
-              ]
+                op.post.marketingStrategyId,
+                actionablePriorIds,
+              )
             : undefined,
           op.kind === "update"
             ? (baseEntryById.get(op.entryId)?.alsoOn ?? [])
@@ -3667,15 +3690,16 @@ function normalizeSourceUrl(raw: string): NormalizedSourceUrl | null {
   if (!/^https?:\/\//i.test(trimmed)) return null;
   try {
     const url = new URL(trimmed);
+    // Lowercase ONLY scheme + host per RFC 3986; preserve exact case for
+    // pathname and query keys/values so `?sku=AbC123` never matches `?sku=abc123`.
     const origin = url.origin.toLowerCase();
     const hostname = url.hostname.toLowerCase();
     const rawPath = url.pathname.replace(/\/+$/, "");
-    const pathname = rawPath ? rawPath.toLowerCase() : "/";
-    const sortedParams = [...url.searchParams.entries()]
-      .map(([k, v]) => [k.toLowerCase(), v.toLowerCase()] as const)
-      .sort(([ka, va], [kb, vb]) =>
-        ka === kb ? va.localeCompare(vb) : ka.localeCompare(kb),
-      );
+    const pathname = rawPath || "/";
+    const sortedParams = [...url.searchParams.entries()].sort(
+      ([ka, va], [kb, vb]) =>
+        ka === kb ? (va < vb ? -1 : va > vb ? 1 : 0) : ka < kb ? -1 : 1,
+    );
     const search =
       sortedParams.length > 0
         ? `?${sortedParams.map(([k, v]) => `${encodeURIComponent(k)}=${encodeURIComponent(v)}`).join("&")}`
@@ -3814,7 +3838,7 @@ function ownerMatchesSource(
         if (
           parsedUrl.lastSegment &&
           parsedUrl.lastSegment.length >= 4 &&
-          !GENERIC_SOURCE_STEMS.has(parsedUrl.lastSegment) &&
+          !GENERIC_SOURCE_STEMS.has(parsedUrl.lastSegment.toLowerCase()) &&
           hasWordBoundedToken(lowerWithoutUrls, parsedUrl.lastSegment)
         ) {
           return true;
@@ -3916,6 +3940,8 @@ function unwrapSourceText(content: string): string {
   return content;
 }
 
+const COMPATIBLE_NOUN_SUFFIX_QUALIFIERS = new Set(["fee", "fees"]);
+
 function extractMatchingQualifierSpans(
   clause: string,
   requestedQualifiers: ReadonlySet<string>,
@@ -3965,13 +3991,22 @@ function extractMatchingQualifierSpans(
     const group = groups[i]!;
     const nextStart = groups[i + 1]?.start ?? clause.length;
     const span = clause.slice(group.start, nextStart);
-    const hasRequested = group.qualifiers.some((q) =>
+    const firstRequestedIndex = group.qualifiers.findIndex((q) =>
       requestedQualifiers.has(q),
     );
+    if (firstRequestedIndex < 0) continue;
+    // Allow generic trailing noun suffixes (e.g. "shipping fee" when "shipping"
+    // was requested) while still rejecting any conflicting domain qualifier
+    // (e.g. "wholesale shipping fee" when only "wholesale" was requested).
     const hasConflicting = group.qualifiers.some(
-      (q) => !requestedQualifiers.has(q),
+      (q, index) =>
+        !requestedQualifiers.has(q) &&
+        !(
+          COMPATIBLE_NOUN_SUFFIX_QUALIFIERS.has(q) &&
+          index > firstRequestedIndex
+        ),
     );
-    if (!hasRequested || hasConflicting) continue;
+    if (hasConflicting) continue;
     if (PENDING_VALUE_RE.test(span)) {
       sawPendingRequested = true;
       continue;
@@ -4305,7 +4340,15 @@ export async function ownerChatAuthorizesCandidate(
   const trustedFigures = extractTypedFactualFigures(
     [ownerMessage, previousAssistantReply ?? "", scopedSourceText].join("\n"),
   );
+  const ownerReferencedExternal =
+    ownerNamedAnySource || ownerReferencesExternalSource(ownerMessage);
   const baseFigures = extractBaseFiguresFromSummary(input.candidateSummary);
+  // When the owner explicitly selects an external source (e.g. "Apply a 10%
+  // discount to the wholesale price in tiers.pdf"), bind arithmetic base
+  // operands strictly to that source rather than pooling stale caption prices.
+  const arithmeticBaseFigures = ownerReferencedExternal
+    ? new Set<string>()
+    : baseFigures;
   const allNewFiguresDirectlyStated =
     newFigures.length > 0 &&
     newFigures.every(
@@ -4317,7 +4360,7 @@ export async function ownerChatAuthorizesCandidate(
           previousAssistantReply,
           trustedFigures: directOwnerFigures,
           directOwnerFigures,
-          baseFigures,
+          baseFigures: arithmeticBaseFigures,
         }),
     );
   const hasMathCue =
@@ -4330,8 +4373,7 @@ export async function ownerChatAuthorizesCandidate(
   const requiresDeterministicFigureCheck =
     incompleteSources.length > 0 ||
     completeSources.length > 0 ||
-    ownerNamedAnySource ||
-    ownerReferencesExternalSource(ownerMessage) ||
+    ownerReferencedExternal ||
     hasMathCue;
   if (requiresDeterministicFigureCheck && newFigures.length > 0) {
     const hasUngroundedFigure = newFigures.some(
@@ -4343,7 +4385,7 @@ export async function ownerChatAuthorizesCandidate(
           previousAssistantReply,
           trustedFigures,
           directOwnerFigures,
-          baseFigures,
+          baseFigures: arithmeticBaseFigures,
         }),
     );
     if (hasUngroundedFigure) {
@@ -4354,10 +4396,10 @@ export async function ownerChatAuthorizesCandidate(
           "could not verify that the candidate's facts or prices match the owner's request or a complete referenced source; it waits for their approval",
       };
     }
-    // When the owner explicitly requested a rate/delta/multiplier price
-    // transform (e.g. "Apply a 10% discount to the wholesale price") and a
-    // concrete base price exists, reject candidates that only copy the
-    // untransformed base figure (e.g. $100 instead of $90).
+    // When the owner explicitly asks to calculate/replace a price (e.g. "Apply
+    // a 10% discount to the wholesale price") rather than quoting verbatim
+    // promotional copy whose figures are directly stated, reject candidates
+    // that only copy the untransformed base figure (e.g. $100 instead of $90).
     const newCurrencyFigures = newFigures.filter(
       (fig) => parseCurrencyToken(fig) !== null,
     );
@@ -4371,7 +4413,15 @@ export async function ownerChatAuthorizesCandidate(
       const nonDeltaNewCurrency = newCurrencyFigures.filter(
         (fig) => !transformSpec.deltaTokens.has(fig),
       );
-      if (nonDeltaNewCurrency.length > 0) {
+      const isVerbatimQuoteRequest =
+        VERBATIM_QUOTE_CUE_RE.test(ownerMessage) &&
+        newFigures.every((fig) => directOwnerFigures.has(fig));
+      const requiresComputedDerivedPrice =
+        !isVerbatimQuoteRequest &&
+        (EXPLICIT_PRICE_CALC_REQUEST_RE.test(ownerMessage) ||
+          (ownerReferencedExternal &&
+            nonDeltaNewCurrency.some((fig) => !directOwnerFigures.has(fig))));
+      if (requiresComputedDerivedPrice && nonDeltaNewCurrency.length > 0) {
         const newCurrencyCodes = new Set(
           nonDeltaNewCurrency
             .map((fig) => parseCurrencyToken(fig)?.code)
@@ -4384,7 +4434,7 @@ export async function ownerChatAuthorizesCandidate(
             previousAssistantReply,
             trustedFigures,
             directOwnerFigures,
-            baseFigures,
+            baseFigures: arithmeticBaseFigures,
           }) &&
           !nonDeltaNewCurrency.some((fig) =>
             isDerivedCurrencyFigure({
@@ -4393,7 +4443,7 @@ export async function ownerChatAuthorizesCandidate(
               previousAssistantReply,
               trustedFigures,
               directOwnerFigures,
-              baseFigures,
+              baseFigures: arithmeticBaseFigures,
             }),
           )
         ) {

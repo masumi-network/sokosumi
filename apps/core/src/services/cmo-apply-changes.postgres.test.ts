@@ -13421,4 +13421,345 @@ describe.runIf(enabled)("an owner's chat change on the running month", () => {
       expect(rolloverCollected.has(item.id)).toBe(true);
     }
   });
+
+  it("revises recovered primary on A with copy on B and enforces named-source base, verbatim promo copy, shipping fee labels, and case-sensitive URLs on PG17", async () => {
+    const positiveStub = async () => ({
+      answers: new Map([
+        [
+          "candidateMatchesOwnerRequest",
+          { type: "boolean" as const, probability: 0.99 },
+        ],
+        [
+          "candidateFactsGrounded",
+          { type: "boolean" as const, probability: 0.99 },
+        ],
+      ]),
+      costUsd: 0.00001,
+    });
+
+    // 1. Primary video PUBLISHING on A while linked TikTok copy moves to B; after
+    //    primary returns to SCHEDULED on A, revising its script on C (including
+    //    ownerAuthorization preview + revision capture + write) updates BOTH rows cleanly.
+    const wRev = await seed();
+    const mkConn = (provider: string) => {
+      const suffix = randomUUID().slice(0, 8);
+      return prisma.projectSocialConnection.create({
+        data: {
+          projectId: wRev.projectId,
+          provider,
+          externalAccountId: `${provider}-${suffix}`,
+          externalHandle: `acme_${provider}_${suffix}`,
+          composioConnectedAccountId: `ca-${provider}-${suffix}`,
+          status: "active",
+          activeExternalAccountKey: `${provider}:${provider}-${suffix}`,
+          connectorUserId: `sokosumi:user:${wRev.ownerId}`,
+          connectedAt: new Date(),
+        },
+        select: { id: true },
+      });
+    };
+    const [igConn, ttConn] = await Promise.all([
+      mkConn("instagram"),
+      mkConn("tiktok"),
+    ]);
+    const dispatchVideo = {
+      ...entry("dispatch", 2, "instagram", "Warehouse walkthrough"),
+      format: "video" as const,
+      script: "Original warehouse dispatch script.",
+      alsoOn: ["tiktok"],
+    };
+    const aCalendar = [...BASE, dispatchVideo];
+    const aRow = await prisma.marketingStrategy.update({
+      where: { id: wRev.baseId },
+      data: { plan: jsonInput(plan(aCalendar)) },
+    });
+    const videoMedia = [
+      {
+        pathname: "drive/users/review/clip.mp4",
+        fileUrl: "https://example.test/clip.mp4",
+        name: "clip.mp4",
+        size: 2048,
+        mimeType: "video/mp4",
+        kind: "video",
+      },
+    ];
+    const mainPost = await prisma.socialPost.create({
+      data: {
+        projectId: wRev.projectId,
+        workspaceId: wRev.workspaceId,
+        creatorUserId: wRev.ownerId,
+        marketingStrategyId: aRow.id,
+        socialConnectionId: igConn.id,
+        provider: "instagram",
+        status: "PUBLISHING",
+        leaseToken: `lease-ig-${randomUUID()}`,
+        leaseExpiresAt: new Date(Date.now() + 60_000),
+        scheduledAt: new Date(`${dispatchVideo.date}T09:00:00Z`),
+        timezone: "UTC",
+        text: dispatchVideo.script,
+        media: jsonInput(videoMedia),
+        planning: jsonInput({ ...dispatchVideo }),
+      },
+      select: { id: true },
+    });
+    const copyPost = await prisma.socialPost.create({
+      data: {
+        projectId: wRev.projectId,
+        workspaceId: wRev.workspaceId,
+        creatorUserId: wRev.ownerId,
+        marketingStrategyId: aRow.id,
+        socialConnectionId: ttConn.id,
+        provider: "tiktok",
+        status: "DRAFT",
+        scheduledAt: new Date(`${dispatchVideo.date}T09:00:00Z`),
+        timezone: "UTC",
+        text: dispatchVideo.script,
+        media: jsonInput(videoMedia),
+        planning: jsonInput({
+          ...dispatchVideo,
+          id: "dispatch-copy",
+          videoOf: dispatchVideo.id,
+        }),
+      },
+      select: { id: true },
+    });
+    const bCalendar = aCalendar.map((item) =>
+      item.id === "drop" ? { ...item, brief: "Unrelated change." } : item,
+    );
+    const bRow = await prisma.marketingStrategy.create({
+      data: { projectId: wRev.projectId, plan: jsonInput(plan(bCalendar)) },
+      select: { id: true },
+    });
+    expect(
+      (
+        await applyCmoChange({
+          candidateId: bRow.id,
+          userId: wRev.ownerId,
+          expectedBase: {
+            versionId: aRow.id,
+            updatedAt: aRow.updatedAt.toISOString(),
+          },
+        })
+      ).applied,
+    ).toBe(true);
+    expect((await read(copyPost.id)).marketingStrategyId).toBe(bRow.id);
+    expect((await read(mainPost.id)).marketingStrategyId).toBe(aRow.id);
+    await prisma.socialPost.update({
+      where: { id: mainPost.id },
+      data: {
+        status: "SCHEDULED",
+        leaseToken: null,
+        leaseExpiresAt: null,
+        nextAttemptAt: new Date(`${dispatchVideo.date}T09:10:00Z`),
+        lastError: "Provider retry",
+      },
+    });
+    const updatedScript = "The new dispatch script.";
+    const bFresh = await prisma.marketingStrategy.findUniqueOrThrow({
+      where: { id: bRow.id },
+      select: { updatedAt: true },
+    });
+    const cRow = await prisma.marketingStrategy.create({
+      data: {
+        projectId: wRev.projectId,
+        plan: jsonInput(
+          plan(
+            bCalendar.map((item) =>
+              item.id === dispatchVideo.id
+                ? { ...item, script: updatedScript }
+                : item,
+            ),
+          ),
+        ),
+      },
+      select: { id: true },
+    });
+    const revOut = await applyCmoChange({
+      candidateId: cRow.id,
+      userId: wRev.ownerId,
+      expectedBase: {
+        versionId: bRow.id,
+        updatedAt: bFresh.updatedAt.toISOString(),
+      },
+      ownerAuthorization: {
+        ownerMessage: "Update the warehouse dispatch script.",
+        verify: (v) => ownerChatAuthorizesCandidate(v, positiveStub as never),
+      },
+    });
+    expect(revOut.applied).toBe(true);
+    if (revOut.applied) expect(revOut.refused).toEqual([]);
+    const mainAfter = await read(mainPost.id);
+    const copyAfter = await read(copyPost.id);
+    expect(mainAfter.status).toBe("DRAFT");
+    expect(mainAfter.marketingStrategyId).toBe(cRow.id);
+    expect((mainAfter.planning as { script?: string } | null)?.script).toBe(
+      updatedScript,
+    );
+    expect(copyAfter.marketingStrategyId).toBe(cRow.id);
+    expect((copyAfter.planning as { script?: string } | null)?.script).toBe(
+      updatedScript,
+    );
+
+    // 2-5. Named-source arithmetic base (rejects $26.10 from stale $29 caption),
+    //      verbatim promo copy ($100 + 10% discount at checkout), compatible
+    //      "Shipping fee: $5." label, and case-sensitive URL matching + dedupe.
+    const runCase = async (
+      ownerMessage: string,
+      brief: string,
+      receipts: Array<{
+        web?: boolean;
+        target: string;
+        text: string;
+        clipped?: boolean;
+      }>,
+    ): Promise<boolean> => {
+      const wCase = await seed();
+      const bot = await prisma.sokoBot.create({
+        data: {
+          workspaceId: wCase.workspaceId,
+          projectId: wCase.projectId,
+          versionId: "cmo-v28-apply",
+          name: "Cuso",
+        },
+        select: { id: true },
+      });
+      const turn = await prisma.sokoBotTurn.create({
+        data: {
+          workspaceId: wCase.workspaceId,
+          sokoBotId: bot.id,
+          clientTurnId: `chat:case:${randomUUID()}`,
+          source: "CHAT",
+          status: "RUNNING",
+          versionId: "cmo-v28-apply",
+          userMessage: ownerMessage,
+          capabilityNames: [],
+          deadlineAt: new Date(Date.now() + 60_000),
+        },
+        select: { id: true },
+      });
+      for (const rec of receipts) {
+        const id = randomUUID();
+        await prisma.sokoBotToolCall.create({
+          data: {
+            turnId: turn.id,
+            toolCallId: id,
+            capability: rec.web ? "web_fetch" : "read_file",
+            inputHash: id,
+            status: "COMPLETED",
+            input: jsonInput(rec.web ? { url: rec.target } : { fileId: id }),
+            result: jsonInput(
+              rec.web
+                ? {
+                    url: rec.target,
+                    output: rec.text,
+                    truncated: !!rec.clipped,
+                  }
+                : {
+                    id,
+                    name: rec.target,
+                    text: rec.text,
+                    truncated: !!rec.clipped,
+                  },
+            ),
+          },
+        });
+      }
+      const excerpts = await loadTurnSourceExcerpts(turn.id);
+      const nextCand = await prisma.marketingStrategy.create({
+        data: {
+          projectId: wCase.projectId,
+          plan: jsonInput(
+            plan(
+              BASE.map((item) =>
+                item.id === "price" ? { ...item, brief } : item,
+              ),
+            ),
+          ),
+        },
+        select: { id: true },
+      });
+      const res = await applyCmoChange({
+        candidateId: nextCand.id,
+        userId: wCase.ownerId,
+        expectedBase: {
+          versionId: wCase.baseId,
+          updatedAt: wCase.baseUpdatedAt,
+        },
+        ownerAuthorization: {
+          ownerMessage,
+          sourceExcerpts: excerpts.excerpts,
+          verify: (v) => ownerChatAuthorizesCandidate(v, positiveStub as never),
+        },
+      });
+      return res.applied;
+    };
+
+    expect(
+      await runCase(
+        "Apply a 10% discount to the wholesale price in tiers.pdf.",
+        "Wholesale price: $26.10.",
+        [{ target: "tiers.pdf", text: "Wholesale price: $100." }],
+      ),
+    ).toBe(false);
+    expect(
+      await runCase(
+        "Change the price post to say exactly: Regular price $100, 10% discount at checkout.",
+        "Regular price $100, 10% discount at checkout.",
+        [],
+      ),
+    ).toBe(true);
+    expect(
+      await runCase(
+        "Update shipping to the amount in rates.pdf.",
+        "Shipping is $5.",
+        [{ target: "rates.pdf", text: "Shipping fee: $5." }],
+      ),
+    ).toBe(true);
+    expect(
+      await runCase(
+        "Use the wholesale price from https://catalog.example/prices?sku=AbC123.",
+        "Wholesale price: $71.",
+        [
+          {
+            web: true,
+            target: "https://catalog.example/prices?sku=abc123",
+            text: "Wholesale price: $71.",
+          },
+        ],
+      ),
+    ).toBe(false);
+    expect(
+      await runCase(
+        "Use the wholesale price from https://catalog.example/prices?sku=AbC123.",
+        "Wholesale price: $71.",
+        [
+          {
+            web: true,
+            target: "https://catalog.example/prices?sku=AbC123",
+            text: "Wholesale price: $71.",
+            clipped: true,
+          },
+          {
+            web: true,
+            target: "https://catalog.example/prices?sku=abc123",
+            text: "Wholesale price: $71.",
+            clipped: false,
+          },
+        ],
+      ),
+    ).toBe(false);
+    expect(
+      await runCase(
+        "Use the wholesale price from https://catalog.example/prices?sku=AbC123.",
+        "Wholesale price: $71.",
+        [
+          {
+            web: true,
+            target: "https://catalog.example/prices?sku=AbC123",
+            text: "Wholesale price: $71.",
+          },
+        ],
+      ),
+    ).toBe(true);
+  });
 });
