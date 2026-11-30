@@ -374,6 +374,8 @@ interface Case {
   marked?: true;
   /** The Task's id afterwards, when the write changes it. */
   task?: (world: World) => string;
+  /** A second Task the write moves an amount to. */
+  other?: { task: (world: World) => string; amount: number };
 }
 
 const remove = (side: Side, table: string, id: keyof World) => ({
@@ -455,13 +457,36 @@ function cases(): Record<string, Case> {
       amount: 12,
     },
     [`${LINK("mainnet")} UPDATE history_task_event_charge_sync`]: {
-      run: (db, world) =>
-        db.query(
-          `UPDATE ${sql("mainnet", "task_event_charge")} SET "transactionId" = "transactionId"
-           WHERE "taskEventId" = $1`,
+      // The first charge moves to an event of another Task, columns and link.
+      prepare: async (db, world) => {
+        await db.query(
+          `INSERT INTO ${sql("shared", "task")} (id, "updatedAt", name, "workspaceId")
+           VALUES ($1, now(), 'Receives a charge', $2)`,
+          [`${world.task}-other`, world.workspace],
+        );
+        await db.query(
+          `INSERT INTO ${sql("shared", "taskEvent")} (id, "updatedAt", "taskId", network)
+           VALUES ($1, now(), $2, 'mainnet')`,
+          [`${world.first}-moved`, `${world.task}-other`],
+        );
+      },
+      run: async (db, world) => {
+        await db.query(
+          `UPDATE ${sql("shared", "taskEvent")} SET "transactionId" = NULL WHERE id = $1`,
           [world.first],
-        ),
-      amount: 7,
+        );
+        await db.query(
+          `UPDATE ${sql("shared", "taskEvent")} SET "transactionId" = $2 WHERE id = $1`,
+          [`${world.first}-moved`, world.first],
+        );
+        await db.query(
+          `UPDATE ${sql("mainnet", "task_event_charge")} SET "taskEventId" = $2
+           WHERE "taskEventId" = $1`,
+          [world.first, `${world.first}-moved`],
+        );
+      },
+      amount: 4,
+      other: { task: (world) => `${world.task}-other`, amount: 3 },
     },
     [`${LINK("mainnet")} DELETE history_task_event_charge_sync`]: {
       // With its event's column, as nothing removes a link alone.
@@ -576,6 +601,7 @@ function cases(): Record<string, Case> {
       ...quiet,
     },
     [`${LINK("preprod")} UPDATE history_task_event_charge_sync`]: {
+      // Onto itself: the old row's lookup and the new row's are both the marked Task's.
       run: (db, world) =>
         db.query(
           `UPDATE ${sql("preprod", "task_event_charge")} SET "transactionId" = "transactionId"
@@ -738,7 +764,14 @@ describe.runIf(enabled)("a Task's History amount through the link", () => {
   it.each(Object.keys(cases()))(
     "stores the amount of Mainnet's links after: %s",
     async (name) => {
-      const { prepare, run, amount, marked, task: renamed } = cases()[name];
+      const {
+        prepare,
+        run,
+        amount,
+        marked,
+        task: renamed,
+        other,
+      } = cases()[name];
       const found = await rolledBack(async (db) => {
         const world = await build(db);
         const before = await amounts(db, world.task);
@@ -754,6 +787,7 @@ describe.runIf(enabled)("a Task's History amount through the link", () => {
         return {
           before,
           after: await amounts(db, renamed ? renamed(world) : world.task),
+          other: other && (await amounts(db, other.task(world))),
         };
       });
 
@@ -763,6 +797,7 @@ describe.runIf(enabled)("a Task's History amount through the link", () => {
           ? { column: "0", link: "0", stored: null }
           : { ...every(amount), stored: String(marked ? MARKED : amount) },
       );
+      expect(found.other).toEqual(other && every(other.amount));
     },
     CASE_TIMEOUT,
   );
