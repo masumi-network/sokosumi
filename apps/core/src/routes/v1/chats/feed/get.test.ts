@@ -102,7 +102,9 @@ describe("GET /v1/chats/feed", () => {
         {
           lane: "feed",
           room: { id: ROOM_ID, name: "launch", kind: "channel" },
+          reason: "mention",
           message: { id: MESSAGE_ID, createdAt: CREATED_AT },
+          before: null,
         },
       ],
       hasMore: true,

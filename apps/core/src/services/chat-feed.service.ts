@@ -32,16 +32,33 @@ function sqlFeedCandidate(userSql: string): string {
       SELECT 1 FROM ${sharedTable("chat_room_user_member").sql} viewer
       WHERE viewer."roomId" = m."roomId" AND viewer."userId" = ${userSql}
         AND viewer."mutedAt" IS NULL)
-    AND (
-      (r.kind = 'direct' AND m."senderUserId" IS NOT NULL)
-      OR EXISTS (
+    AND (${feedReasons(userSql)
+      .map(([, sql]) => sql)
+      .join("\n      OR ")})`;
+}
+
+/** Why a message is in the Feed, the first that holds when several do. */
+export type ChatFeedReason = "mention" | "asked" | "answer" | "direct";
+
+/** Each Feed reason and its SQL test of message `m` in room `r`. */
+function feedReasons(userSql: string): Array<[ChatFeedReason, string]> {
+  return [
+    [
+      "mention",
+      `EXISTS (
         SELECT 1 FROM ${sharedTable("chat_room_user_mention").sql} mention
-        WHERE mention."messageId" = m.id AND mention."userId" = ${userSql})
-      OR EXISTS (
+        WHERE mention."messageId" = m.id AND mention."userId" = ${userSql})`,
+    ],
+    [
+      "asked",
+      `EXISTS (
         SELECT 1 FROM ${sharedTable("chat_message_signal").sql} s
         WHERE s."messageId" = m.id AND s.state = 'tagged'
-          AND ${sqlNeedsViewer(userSql)})
-      OR (EXISTS (
+          AND ${sqlNeedsViewer(userSql)})`,
+    ],
+    [
+      "answer",
+      `(EXISTS (
           SELECT 1 FROM ${sharedTable("chat_room_mention").sql} asked
           INNER JOIN ${sharedTable("chat_room_message").sql} source ON source.id = asked."messageId"
           WHERE asked."responseMessageId" = m.id
@@ -52,9 +69,30 @@ function sqlFeedCandidate(userSql: string): string {
                 WHERE source_mention."messageId" = source.id
                   AND source_mention."userId" = ${userSql})))
         AND (SELECT COUNT(*) FROM ${sharedTable("chat_room_user_member").sql} member
-          WHERE member."roomId" = m."roomId") > 1)
-    )`;
+          WHERE member."roomId" = m."roomId") > 1)`,
+    ],
+    ["direct", `(r.kind = 'direct' AND m."senderUserId" IS NOT NULL)`],
+  ];
 }
+
+/** SQL: the first reason that holds for `m`. */
+function sqlFeedReason(userSql: string): string {
+  return `CASE ${feedReasons(userSql)
+    .map(([reason, sql]) => `WHEN ${sql} THEN '${reason}'`)
+    .join(" ")} END`;
+}
+
+/**
+ * SQL: the message a reader needs before `m` to follow it. A Thread reply's
+ * Thread start; otherwise the room's live top-level message just before it.
+ */
+const sqlBeforeId = `COALESCE(m."parentMessageId", (
+  SELECT p.id FROM ${sharedTable("chat_room_message").sql} p
+  WHERE p."roomId" = m."roomId" AND p."parentMessageId" IS NULL
+    AND p."deletedAt" IS NULL
+    AND (p."createdAt", p.id) < (m."createdAt", m.id)
+  ORDER BY p."createdAt" DESC, p.id DESC
+  LIMIT 1))`;
 
 /**
  * The viewer's Feed: the chat messages that need them, across the rooms
@@ -73,8 +111,10 @@ export async function listChatFeed(
   const user = `$${n + 1}`;
   const roomIds = rooms.map((room) => room.id);
   const [rows, unread] = await Promise.all([
-    prisma.$queryRawUnsafe<Array<{ id: string }>>(
-      `SELECT m.id
+    prisma.$queryRawUnsafe<
+      Array<{ id: string; reason: ChatFeedReason; beforeId: string | null }>
+    >(
+      `SELECT m.id, ${sqlFeedReason(user)} AS reason, ${sqlBeforeId} AS "beforeId"
       FROM ${sharedTable("chat_room_message").sql} m
       INNER JOIN ${sharedTable("chat_room").sql} r ON r.id = m."roomId"
       WHERE m."roomId" IN (${placeholders(n)})
@@ -102,13 +142,18 @@ export async function listChatFeed(
       userId,
     ),
   ]);
-  const ids = rows.slice(0, page.take).map((row) => row.id);
+  const listed = rows.slice(0, page.take);
+  const ids = listed.map((row) => row.id);
+  const beforeIds = listed.flatMap((row) => row.beforeId ?? []);
   const messages = new Map(
-    (await loadListedMessages(ids)).map((message) => [message.id, message]),
+    (await loadListedMessages([...new Set([...ids, ...beforeIds])])).map(
+      (message) => [message.id, message],
+    ),
   );
   const roomById = new Map(rooms.map((room) => [room.id, room]));
-  const items = ids.flatMap((id) => {
+  const items = listed.flatMap(({ id, reason, beforeId }) => {
     const message = messages.get(id);
+    const before = beforeId ? messages.get(beforeId) : undefined;
     const room = message && roomById.get(message.roomId);
     if (!message || !room) return [];
     return [
@@ -119,7 +164,9 @@ export async function listChatFeed(
           name: room.groupName ?? room.name,
           kind: room.kind,
         },
+        reason,
         message,
+        before: before && !before.deletedAt ? before : null,
       },
     ];
   });
