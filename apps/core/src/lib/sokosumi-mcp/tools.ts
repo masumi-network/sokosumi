@@ -1875,13 +1875,13 @@ export const MCP_TOOLS: readonly McpTool[] = [
     name: "drive_transcript",
     operation: "GET /drive/files/transcript",
     description:
-      "Get the transcript saved beside a Drive recording (`pathname` from drive_files): its id, name and pathname. 404 when it has none; read the text with drive_get.",
+      "Get the transcript saved beside a Drive recording (`<recording> transcript.md`), or the text saved beside an image (`<image> text.md`), by the source file's `pathname` from drive_files: its id, name and pathname. 404 when it has none; read the text with drive_get.",
   },
   {
     name: "drive_transcribe",
     operation: "POST /drive/files/transcript",
     description:
-      "Transcribe an audio or video recording in Drive (`body.pathname` from drive_files, up to 10 MB) and save the text as `<recording> transcript.md` in the same folder. Returns the new file.",
+      "Transcribe an audio or video recording in Drive and save the text as `<recording> transcript.md`, or read the text in an image (jpeg, png, webp) and save it as `<image> text.md`, in the same folder (`body.pathname` from drive_files, up to 10 MB). Returns the new file.",
   },
   {
     name: "drive_move",

@@ -118,7 +118,9 @@ const route = withCoworkerContextHeaderParameters(
         description: "Conflict - the transcript already exists (`id`, `name`)",
         content: { "application/json": { schema: existsErrorSchema } },
       },
-      413: jsonErrorResponse("Payload Too Large - the recording is too long"),
+      413: jsonErrorResponse(
+        "Payload Too Large - the file is over the size limit",
+      ),
       422: jsonErrorResponse(
         "Unprocessable Entity - not a recording or image (`not_recording`), or no speech or text in it (`no_speech`)",
       ),
@@ -248,7 +250,7 @@ export default function mount(app: OpenAPIHonoWithAuth) {
     });
 
     const head = await driveHead(pathname);
-    if (!head) throw notFound("The recording was not found");
+    if (!head) throw notFound("The file was not found");
     const recording = await catalogFile(key(pathname));
     const recordingName =
       recording?.displayName ?? pathname.slice(folder.length + 1);
@@ -266,16 +268,16 @@ export default function mount(app: OpenAPIHonoWithAuth) {
         kind: "not_recording",
       });
     if (head.size > VOICE_TRANSCRIPTION_MAX_BYTES)
-      throw payloadTooLarge(`Recordings up to ${MAX_MB} MB`);
+      throw payloadTooLarge(`Files up to ${MAX_MB} MB`);
     await requireNameFree(target, key(target));
 
     const read = await driveRead(pathname);
-    if (!read) throw notFound("The recording was not found");
+    if (!read) throw notFound("The file was not found");
     const bytesIn = new Uint8Array(
       await new Response(read.stream).arrayBuffer(),
     );
     if (bytesIn.byteLength > VOICE_TRANSCRIPTION_MAX_BYTES)
-      throw payloadTooLarge(`Recordings up to ${MAX_MB} MB`);
+      throw payloadTooLarge(`Files up to ${MAX_MB} MB`);
     const text = image
       ? await readImageText(bytesIn, mediaType)
       : await transcribeVoice(bytesIn);

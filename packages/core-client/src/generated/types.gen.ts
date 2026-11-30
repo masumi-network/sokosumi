@@ -48923,7 +48923,7 @@ export type PostDriveFilesTranscriptErrors = {
         };
     };
     /**
-     * Payload Too Large - the recording is too long
+     * Payload Too Large - the file is over the size limit
      */
     413: {
         error: string;
