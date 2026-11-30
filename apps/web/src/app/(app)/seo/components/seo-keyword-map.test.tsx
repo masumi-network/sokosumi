@@ -812,7 +812,7 @@ it("folds exactly ten of eleven keyword ideas and expands the remaining idea", a
   expect(screen.getByRole("button", { name: "reader idea 11" })).toBeVisible();
 });
 
-it("labels an empty shortlist and filters the ideas that need an assessment, folded at ten", async () => {
+it("filters the ideas that need an assessment, folded at ten, and shows all again for a list without the filter", async () => {
   const user = userEvent.setup();
   const ideas = keywordGroups([
     row({ keyword: "assessed a", source: "opportunity", conversion: "low" }),
@@ -821,15 +821,14 @@ it("labels an empty shortlist and filters the ideas that need an assessment, fol
       row({ keyword: "open idea " + (i + 1), source: "opportunity" }),
     ),
   ]).ideas;
-  render(
+  const view = (list: typeof ideas) => (
     <NextIntlClientProvider locale="en" messages={messages} timeZone="UTC">
-      <SeoKeywordIdeas ideas={ideas} model={model} />
-    </NextIntlClientProvider>,
+      <SeoKeywordIdeas ideas={list} model={model} />
+    </NextIntlClientProvider>
   );
-  // The badge carries the label; the sentence starts with the reason.
-  expect(
-    screen.getByText("Needs assessment", { selector: "[data-slot=badge]" }),
-  ).toBeVisible();
+  const { rerender } = render(view(ideas));
+  // Ideas without an estimate are no difficult topic: the sentence says why, the filter lists them.
+  expect(document.querySelector("[data-slot=badge]")).toBeNull();
   expect(
     screen.getByText(/^No idea is recommended, because most/),
   ).toBeVisible();
@@ -853,6 +852,37 @@ it("labels an empty shortlist and filters the ideas that need an assessment, fol
   expect(
     screen.getByRole("button", { name: "Show 3 more ideas" }),
   ).toBeVisible();
+  // A list where every idea waits hides the filter; the next mixed list starts from every idea, not the old choice.
+  await user.click(screen.getByRole("button", { name: "Needs assessment 11" }));
+  rerender(view(ideas.slice(2)));
+  expect(
+    screen.queryByRole("group", { name: "Filter keyword ideas" }),
+  ).toBeNull();
+  rerender(view(ideas));
+  expect(screen.getByRole("button", { name: "All 13" })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  expect(screen.getByRole("button", { name: "assessed a" })).toBeVisible();
+});
+
+it("labels a difficult topic, and an idea that passes needs no label", () => {
+  const assessed = keywordGroups([
+    row({ keyword: "battery a", source: "opportunity", conversion: "low" }),
+    row({ keyword: "battery b", source: "opportunity", conversion: "medium" }),
+  ]).ideas;
+  render(
+    <NextIntlClientProvider locale="en" messages={messages} timeZone="UTC">
+      <SeoKeywordIdeas ideas={assessed} model={model} />
+    </NextIntlClientProvider>,
+  );
+  const badge = screen.getByText("Difficult topic", {
+    selector: "[data-slot=badge]",
+  });
+  // The badge and the reason read as two words apart, not one run of text.
+  expect(badge.parentElement).toHaveTextContent(
+    /^Difficult topic No assessed idea has a high chance to convert\./,
+  );
 });
 
 it("marks the recommended keyword itself and keeps group counts out of table rows", () => {
@@ -876,5 +906,6 @@ it("marks the recommended keyword itself and keeps group counts out of table row
     .getByRole("button", { name: "long battery life" })
     .closest("tr")!;
   expect(within(keyword).getByText("Recommended")).toBeVisible();
+  expect(document.querySelector("[data-slot=badge]")).toBeNull();
   expect(screen.getAllByRole("row")).toHaveLength(2);
 });

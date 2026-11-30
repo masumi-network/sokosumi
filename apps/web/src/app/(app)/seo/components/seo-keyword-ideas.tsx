@@ -69,7 +69,7 @@ export function SeoKeywordIdeas({
   const [expanded, setExpanded] = useState(false);
   const [filter, setFilter] = useState<IdeaFilter>("all");
   if (!ideas.length) return null;
-  // A search already narrows the list; it shows every match.
+  // A search already narrows the list; it shows every match of the chosen filter.
   const assessments = assessKeywordIdeas(ideas);
   const assess = (group: SeoKeywordGroup) => assessments.get(group.lead.id)!;
   const ordered = ideas.toSorted((a, b) => priorityFirst(assess(a), assess(b)));
@@ -85,6 +85,8 @@ export function SeoKeywordIdeas({
   // The filter splits the list only when some ideas, not all, wait for an estimate.
   const filterable =
     counts.needsAssessment > 0 && counts.needsAssessment < counts.all;
+  // A list without the control shows every idea, and a later mixed list starts from all of them again.
+  if (!filterable && filter !== "all") setFilter("all");
   const listed =
     filterable && filter === "needsAssessment"
       ? ordered.filter((group) => assess(group).reason === "needsAssessment")
@@ -93,7 +95,8 @@ export function SeoKeywordIdeas({
   const visible = (listed === ordered && priorityCount) || SEO_LIST_PAGE_SIZE;
   const rows =
     expanded || model.keywordSearch ? listed : listed.slice(0, visible);
-  // A filter can hide the recommended ideas: the cause comes from the whole list.
+  // A filter can hide the recommended ideas: the cause comes from the whole list. Most ideas without an estimate is no
+  // difficult topic: the sentence says so, and the filter lists them.
   const cause = priorityCount
     ? null
     : shortlistCause(assessKeywordIdeas(comparisonIdeas));
@@ -126,14 +129,12 @@ export function SeoKeywordIdeas({
       // The three lists of the switch start with a title of one size.
       strong
       actions={
-        // Every idea the search matches, not only the rows in view, with the difficulty of each.
+        // Every idea the search and the filter match, not only the rows in view, with the difficulty of each.
         <SeoExportMenu
           name="keyword-ideas"
           titleKey="keywords.ideas.name"
           workspace={model.data}
-          table={(report) =>
-            seoKeywordIdeasExport(ordered, assessments, report)
-          }
+          table={(report) => seoKeywordIdeasExport(listed, assessments, report)}
         />
       }
       // The one Track sentence: it names the next position check, so it has no place where none can run.
@@ -141,10 +142,12 @@ export function SeoKeywordIdeas({
       description={
         <>
           {/* The label of an empty shortlist, so it reads at a glance; the sentence gives the reason. */}
-          {cause ? (
-            <Badge variant="outline" className="me-1.5 align-text-bottom">
-              {result("keywords.shortlist.badge", { cause })}
-            </Badge>
+          {cause && cause !== "needsAssessment" ? (
+            <>
+              <Badge variant="outline" className="align-text-bottom">
+                {result("keywords.shortlist.badge")}
+              </Badge>{" "}
+            </>
           ) : null}
           {seoShortlistSentence(result, priorityCount, cause)}
         </>
@@ -174,6 +177,7 @@ export function SeoKeywordIdeas({
                   "flex-none max-sm:h-10",
                 )}
                 onClick={() => {
+                  if (key === filter) return;
                   setFilter(key);
                   setExpanded(false);
                 }}
