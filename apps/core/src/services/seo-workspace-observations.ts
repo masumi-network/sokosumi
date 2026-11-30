@@ -25,7 +25,7 @@ export async function loadSeoWorkspaceObservations(
   pageIds: string[],
   privateMetricsAllowed: boolean,
   includePrivateIndexing: boolean,
-  includeTaskPlans: boolean,
+  includeTaskPlans: boolean | "shared_chat",
 ) {
   // Settings rows cover no page, so the page filter keeps them out.
   const where = { ...seoOwnerWhere(actor), pageIds: { hasSome: pageIds } };
@@ -84,6 +84,8 @@ export async function loadSeoWorkspaceObservations(
           actor,
           [...evidence, ...diffBaselines],
           pageIds,
+          prisma,
+          includeTaskPlans !== "shared_chat",
         )
       : new Map<string, SeoAuditPlan>();
   return {

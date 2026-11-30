@@ -14137,6 +14137,8 @@
         "filter": {
           "label": "Filtrar acciones",
           "all": "Todas",
+          "high": "Problemas graves",
+          "low": "Otras correcciones",
           "suggestions": "Sugerencias"
         },
         "alternative": "Alternativa",
@@ -14569,9 +14571,15 @@
         "minor": "Impacto bajo"
       },
       "severityHint": {
-        "critical": "La página no puede aparecer en los resultados de búsqueda.",
-        "major": "No se cumple una regla de posicionamiento de Google, o la página pierde una función de búsqueda.",
-        "minor": "No se cumple una regla sobre el aspecto del resultado de búsqueda o sobre la experiencia de uso."
+        "critical": "La valoración más alta de la comprobación para una regla que la página no cumple. Su efecto en la búsqueda no está medido.",
+        "major": "La valoración media de la comprobación para una regla que la página no cumple. Su efecto en la búsqueda no está medido.",
+        "minor": "La valoración más baja de la comprobación para una regla que la página no cumple. Su efecto en la búsqueda no está medido."
+      },
+      "issueSeverity": {
+        "label": "Gravedad del problema",
+        "critical": "Crítica",
+        "major": "Alta",
+        "minor": "Baja"
       },
       "priority": {
         "low": "Baja",
@@ -14864,6 +14872,9 @@
         "pdfMissing": "Esta comprobación no tiene PDF",
         "reasoning": "Razonamiento",
         "direction": "Dirección:",
+        "alternative": "Alternativa considerada:",
+        "whyNot": "Por qué no:",
+        "revisit": "Volver a revisar:",
         "steps": "Pasos del plan",
         "order": "Por qué en esta posición:",
         "ideas": "Ideas para probar",
@@ -14881,11 +14892,12 @@
         },
         "moreSteps": "{count, plural, one {# paso más} other {# pasos más}}",
         "moreStepsLabel": "Más pasos del plan",
+        "priorityName": "Prioridad del plan",
         "priority": {
-          "high": "Prioridad alta",
-          "medium": "Prioridad media",
-          "low": "Prioridad baja",
-          "uncertain": "Prioridad incierta"
+          "high": "Alta",
+          "medium": "Media",
+          "low": "Baja",
+          "uncertain": "Incierta"
         },
         "priorityHint": {
           "high": "Haz esto antes que los demás pasos.",

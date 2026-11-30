@@ -5,6 +5,7 @@ import type { ProjectSeoWorkspace } from "@/schemas/project-seo.schema";
 import {
   parseSeoChatReply,
   SEO_CHAT_SYSTEM,
+  selectedSeoChatPlan,
   seoChatContext,
   seoChatTaskActions,
 } from "./chat-context";
@@ -448,6 +449,59 @@ describe("native audit chat inference boundary", () => {
     expect(JSON.parse(seoChatContext(workspace)).searchQueries).toMatchObject({
       searchType: "web",
     });
+  });
+
+  it("selects the requested report and refuses a different audience or unavailable report", () => {
+    const workspace = workspaceFixture();
+    for (const title of ["New priority", "Previous priority"]) {
+      workspace.observations.push({
+        id: randomUUID(),
+        kind: "audit_full",
+        source: "seo_coworker",
+        observedAt: new Date().toISOString(),
+        pageIds: workspace.scope.pageIds,
+        scopeVersion: 0,
+        sourceTaskId: null,
+        countryCode: "US",
+        languageCode: "en",
+        devices: ["desktop"],
+        rulebookVersion: "test",
+        artifactHash: "hash",
+        issues: 0,
+        coverage: { checked: 1, skipped: 0, failed: 0 },
+        auditPlan: {
+          strategy: title,
+          steps: [
+            {
+              action: title,
+              why: "Check the original offer.",
+              nextCheck: "Read the published page.",
+              actionIds: [],
+            },
+          ],
+        },
+      });
+    }
+    const reference = {
+      observationId: workspace.observations[1].id,
+      audience: "public" as const,
+    };
+    expect(selectedSeoChatPlan(workspace, reference)).toMatchObject({
+      strategy: "Previous priority",
+      steps: [{ why: "Check the original offer." }],
+    });
+    expect(
+      selectedSeoChatPlan(workspace, {
+        ...reference,
+        audience: "task",
+      }),
+    ).toBeUndefined();
+    expect(
+      selectedSeoChatPlan(workspace, {
+        ...reference,
+        observationId: randomUUID(),
+      }),
+    ).toBeUndefined();
   });
 
   it("separates rule checks from unrequested analysis modules in chat evidence", () => {

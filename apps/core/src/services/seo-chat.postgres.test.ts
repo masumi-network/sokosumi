@@ -3,8 +3,10 @@ import { convertCreditsToCents } from "@sokosumi/utils";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { getEnv } from "@/config/env";
+import { parsePublicSeoArtifact } from "@/helpers/project-seo-report";
 import prisma from "@/lib/db/prisma";
 import type { SeoActor } from "@/schemas/project-seo.schema";
+import { legacyReport } from "@/test-fixtures/project-seo";
 import { recordNativeSeoMetrics } from "./project-seo.service";
 import { createSeoAudit } from "./seo-audit.service";
 import { listSeoChat, sendSeoChat } from "./seo-chat.service";
@@ -98,6 +100,98 @@ describe.skipIf(!enabled)(
         where: { id: { in: [firstUserId, secondUserId, outsideUserId] } },
       });
       await prisma.$disconnect();
+    });
+
+    it("answers an edited question from the selected report including its original evidence", async () => {
+      const { actor, workspace } = await createConversation("Selected report");
+      const page = workspace.pages[0];
+      const ids: string[] = [];
+      for (const [index, strategy] of [
+        "Earlier approach",
+        "Recent approach",
+      ].entries()) {
+        const raw = legacyReport();
+        const payload = parsePublicSeoArtifact({
+          ...raw,
+          request: { url: page.url },
+          findings: raw.findings.map((row) => ({
+            ...row,
+            evidence: [strategy],
+          })),
+        });
+        const row = await prisma.projectSeoObservation.create({
+          data: {
+            auditId: actor.owner.id,
+            kind: "audit_full",
+            source: "seo_coworker",
+            sourceKey: randomUUID(),
+            pageIds: [page.id],
+            artifactHash: randomUUID(),
+            observedAt: new Date(Date.UTC(2026, 0, index + 1)),
+            payload: {
+              ...payload,
+              plan: {
+                strategy,
+                summary: strategy,
+                steps: [
+                  {
+                    pageUrl: page.url,
+                    action: "Review the heading",
+                    why: "The title is empty",
+                    nextCheck: "Read the title",
+                    actionIds: ["1"],
+                  },
+                ],
+              },
+            },
+          },
+        });
+        ids.push(row.id);
+      }
+      const generate = vi.fn(async (_system: string, prompt: string) => {
+        const selected = JSON.parse(prompt).selectedPlan;
+        expect(selected).toMatchObject({
+          observationId: ids[0],
+          strategy: "Earlier approach",
+          findings: [
+            expect.objectContaining({ evidence: ["Earlier approach"] }),
+          ],
+          steps: [{ why: "The title is empty" }],
+        });
+        expect(JSON.stringify(selected)).not.toContain("Recent approach");
+        return modelReply;
+      });
+      const turn = await sendSeoChat(
+        actor,
+        {
+          ...request("Which page should I edit?"),
+          plan: { observationId: ids[0]!, audience: "public" },
+        },
+        { generate },
+      );
+      expect(turn.status).toBe("completed");
+      expect(generate).toHaveBeenCalledTimes(1);
+    });
+
+    it("rejects an unavailable plan before sending or billing a chat turn", async () => {
+      const { actor } = await createConversation("Missing report");
+      const generate = vi.fn(async () => modelReply);
+      await expect(
+        sendSeoChat(
+          actor,
+          {
+            ...request(),
+            plan: { observationId: randomUUID(), audience: "task" },
+          },
+          { generate },
+        ),
+      ).rejects.toMatchObject({ status: 409 });
+      expect(generate).not.toHaveBeenCalled();
+      expect(
+        await prisma.seoAuditChatTurn.count({
+          where: { auditId: actor.owner.id },
+        }),
+      ).toBe(0);
     });
 
     it("replays the same completed message once and rejects key reuse for another question or scope", async () => {

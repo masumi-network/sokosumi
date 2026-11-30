@@ -14137,6 +14137,8 @@
         "filter": {
           "label": "Aktionen filtern",
           "all": "Alle",
+          "high": "Ernste Probleme",
+          "low": "Weitere Korrekturen",
           "suggestions": "Vorschläge"
         },
         "alternative": "Alternative",
@@ -14569,9 +14571,15 @@
         "minor": "Geringe Auswirkung"
       },
       "severityHint": {
-        "critical": "Die Seite kann nicht in den Suchergebnissen erscheinen.",
-        "major": "Eine Ranking-Regel von Google ist nicht erfüllt, oder die Seite verliert eine Suchfunktion.",
-        "minor": "Eine Regel für die Darstellung des Suchergebnisses oder für die Nutzererfahrung ist nicht erfüllt."
+        "critical": "Die höchste Einstufung der Prüfung für eine Regel, die die Seite nicht erfüllt. Ihre Wirkung auf die Suche ist nicht gemessen.",
+        "major": "Die mittlere Einstufung der Prüfung für eine Regel, die die Seite nicht erfüllt. Ihre Wirkung auf die Suche ist nicht gemessen.",
+        "minor": "Die niedrigste Einstufung der Prüfung für eine Regel, die die Seite nicht erfüllt. Ihre Wirkung auf die Suche ist nicht gemessen."
+      },
+      "issueSeverity": {
+        "label": "Schwere des Problems",
+        "critical": "Kritisch",
+        "major": "Hoch",
+        "minor": "Gering"
       },
       "priority": {
         "low": "Niedrig",
@@ -14864,6 +14872,9 @@
         "pdfMissing": "Keine PDF für diese Prüfung",
         "reasoning": "Begründung",
         "direction": "Richtung:",
+        "alternative": "Erwogene Alternative:",
+        "whyNot": "Warum nicht:",
+        "revisit": "Später prüfen:",
         "steps": "Schritte des Plans",
         "order": "Warum an dieser Stelle:",
         "ideas": "Ideen zum Ausprobieren",
@@ -14881,11 +14892,12 @@
         },
         "moreSteps": "{count, plural, one {# weiterer Schritt} other {# weitere Schritte}}",
         "moreStepsLabel": "Weitere Schritte des Plans",
+        "priorityName": "Priorität im Plan",
         "priority": {
-          "high": "Hohe Priorität",
-          "medium": "Mittlere Priorität",
-          "low": "Niedrige Priorität",
-          "uncertain": "Priorität ungewiss"
+          "high": "Hoch",
+          "medium": "Mittel",
+          "low": "Niedrig",
+          "uncertain": "Ungewiss"
         },
         "priorityHint": {
           "high": "Erledige dies vor den anderen Schritten.",

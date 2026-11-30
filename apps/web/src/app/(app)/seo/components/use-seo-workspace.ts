@@ -5,6 +5,7 @@ import type {
   ProjectSeoCompetitor,
   ProjectSeoKeyword,
   ProjectSeoWorkspace,
+  SendSeoAuditChatRequest,
   SetProjectSeoReviewDismissedRequest,
 } from "@sokosumi/core-client";
 import { CORE_API_ERROR_KINDS } from "@sokosumi/utils";
@@ -74,6 +75,7 @@ export function useSeoWorkspace(initialData: ProjectSeoWorkspace) {
   const [chatDraft, setChatDraft] = useState<{
     id: number;
     text: string;
+    plan?: SendSeoAuditChatRequest["plan"];
     identity: string;
   } | null>(null);
   const nextChatDraftId = useRef(0);
@@ -464,12 +466,13 @@ export function useSeoWorkspace(initialData: ProjectSeoWorkspace) {
   if (chatDraft && chatDraft.identity !== chatIdentity) {
     setChatDraft(null);
   }
-  function openChat(draft?: string) {
+  function openChat(draft?: string, plan?: SendSeoAuditChatRequest["plan"]) {
     if (draft) {
       nextChatDraftId.current += 1;
       setChatDraft({
         id: nextChatDraftId.current,
         text: draft,
+        plan,
         identity: chatIdentity,
       });
     }

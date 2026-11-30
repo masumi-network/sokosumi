@@ -28,9 +28,9 @@ import {
 
 import { loadTaskSearchPlans } from "./seo-task-search-plan";
 
-const REVIEW_DISMISSAL_KIND = "review_dismissal";
+export const REVIEW_DISMISSAL_KIND = "review_dismissal";
 /** The stored receipt also carries a fingerprint that is not part of the response. */
-const storedDismissalSchema = seoReviewDismissalSchema.extend({
+export const storedDismissalSchema = seoReviewDismissalSchema.extend({
   fingerprint: z.string().optional(),
   sourceObservedAt: z.iso.datetime().optional(),
 });

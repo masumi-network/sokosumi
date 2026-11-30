@@ -424,7 +424,7 @@ export async function getProjectSeoWorkspace(
   options: {
     includePrivateIndexing?: boolean;
     includePrivateReviews?: boolean;
-    includeTaskPlans?: boolean;
+    includeTaskPlans?: boolean | "shared_chat";
     includeAuditPerformance?: boolean;
     /** The caller's window length. The audit performance read brings the default one. */
     actionImpact?: { days?: number; ownerId?: string };
@@ -465,7 +465,7 @@ export async function getProjectSeoWorkspace(
       scope.pageIds,
       privateMetricsAllowed,
       options.includePrivateIndexing !== false,
-      options.includeTaskPlans === true,
+      options.includeTaskPlans ?? false,
     ),
     prisma.projectSeoKeyword.findMany({
       where: seoOwnerWhere(actor),

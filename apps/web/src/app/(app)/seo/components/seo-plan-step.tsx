@@ -90,13 +90,16 @@ export function SeoPlanStep({
               {step.action}
             </h4>
             <span className="text-muted-foreground flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs empty:hidden">
-              {/* The rating is the worker's own, where it gave one: an unrated step shows none. */}
-              {step.priority ? <SeoPriority priority={step.priority} /> : null}
+              {/* The rating is the worker's own, where it gave one: an unrated step shows none. The severity of the
+                  worst issue the step fixes is the check's own, and shows beside the rating, named apart. */}
+              {step.priority ? (
+                <SeoPriority priority={step.priority} labelled />
+              ) : null}
               {step.kind ? (
                 <span>{ui(`planMessage.kinds.${step.kind}`)}</span>
               ) : null}
-              {!step.priority && step.severity ? (
-                <SeoSeverity severity={step.severity} />
+              {step.severity ? (
+                <SeoSeverity severity={step.severity} labelled />
               ) : null}
               {step.dismissed ? (
                 <span>{ui("actions.dismissed.chip")}</span>

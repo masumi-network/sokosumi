@@ -96,6 +96,7 @@ export async function loadTaskSearchPlans(
     Prisma.TransactionClient,
     "taskFile" | "projectSeoObservation"
   > = prisma,
+  allowPrivateTasks = true,
 ) {
   const plans = new Map<string, SeoAuditPlan>();
   const full = reports.filter(
@@ -131,7 +132,7 @@ export async function loadTaskSearchPlans(
       id: { in: saved.flatMap((row) => row.sourceFileId ?? []) },
       status: "READY",
       task: {
-        ...seoLinkedTaskWhere(actor, true),
+        ...seoLinkedTaskWhere(actor, allowPrivateTasks),
         archivedAt: null,
       },
     },

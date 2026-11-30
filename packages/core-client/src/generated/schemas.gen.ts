@@ -60620,6 +60620,27 @@ export const SendSeoAuditChatRequestSchema = {
             minLength: 8,
             maxLength: 128
         },
+        plan: {
+            type: 'object',
+            properties: {
+                observationId: {
+                    type: 'string',
+                    format: 'uuid'
+                },
+                audience: {
+                    type: 'string',
+                    enum: [
+                        'public',
+                        'task'
+                    ]
+                }
+            },
+            required: [
+                'observationId',
+                'audience'
+            ],
+            additionalProperties: false
+        },
         scope: {
             type: 'object',
             properties: {
@@ -77195,6 +77216,164 @@ export const TaskSellerReceiptSchema = {
     ]
 } as const;
 
+export const SeoTaskCorrectionsSchema = {
+    type: 'object',
+    properties: {
+        version: {
+            type: 'number',
+            enum: [
+                1
+            ]
+        },
+        taskId: {
+            type: 'string'
+        },
+        corrections: {
+            type: 'array',
+            items: {
+                $ref: '#/components/schemas/SeoTaskCorrection'
+            },
+            maxItems: 20
+        }
+    },
+    required: [
+        'version',
+        'taskId',
+        'corrections'
+    ],
+    additionalProperties: false
+} as const;
+
+export const SeoTaskCorrectionSchema = {
+    type: 'object',
+    properties: {
+        rowId: {
+            type: 'string',
+            minLength: 1,
+            maxLength: 200
+        },
+        pageUrl: {
+            type: 'string',
+            maxLength: 4096,
+            format: 'uri'
+        },
+        device: {
+            anyOf: [
+                {
+                    type: 'string',
+                    enum: [
+                        'mobile',
+                        'desktop'
+                    ]
+                },
+                {
+                    type: 'null'
+                }
+            ]
+        },
+        title: {
+            type: 'string',
+            minLength: 1,
+            maxLength: 500
+        },
+        severity: {
+            type: 'string',
+            enum: [
+                'critical',
+                'major',
+                'minor',
+                'note',
+                'test',
+                'measure'
+            ]
+        },
+        evidence: {
+            type: 'array',
+            items: {
+                type: 'string',
+                maxLength: 1000
+            },
+            minItems: 1,
+            maxItems: 20
+        },
+        countryCode: {
+            type: 'string',
+            minLength: 1,
+            maxLength: 8
+        },
+        languageCode: {
+            type: 'string',
+            minLength: 1,
+            maxLength: 16
+        },
+        rulebookVersion: {
+            type: 'string',
+            minLength: 1,
+            maxLength: 100
+        },
+        reason: {
+            type: 'string',
+            minLength: 1,
+            maxLength: 280,
+            description: 'Optional short note on why the owner dismissed this. Authorized viewers of the same audit see it when the dismissal is shared.'
+        }
+    },
+    required: [
+        'rowId',
+        'pageUrl',
+        'device',
+        'title',
+        'severity',
+        'evidence',
+        'countryCode',
+        'languageCode',
+        'rulebookVersion'
+    ],
+    additionalProperties: false
+} as const;
+
+export const SeoTaskCorrectionsRequestSchema = {
+    type: 'object',
+    properties: {
+        expectedContext: {
+            $ref: '#/components/schemas/TaskWorkerContext'
+        }
+    },
+    required: [
+        'expectedContext'
+    ],
+    additionalProperties: false
+} as const;
+
+export const TaskWorkerContextSchema = {
+    type: 'object',
+    properties: {
+        ownerId: {
+            type: 'string',
+            minLength: 1,
+            maxLength: 128
+        },
+        organizationId: {
+            type: [
+                'string',
+                'null'
+            ],
+            minLength: 1,
+            maxLength: 128
+        },
+        workspaceId: {
+            type: 'string',
+            format: 'uuid'
+        }
+    },
+    required: [
+        'ownerId',
+        'organizationId',
+        'workspaceId'
+    ],
+    additionalProperties: false
+} as const;
+
 export const SeoTaskIndexingReceiptSchema = {
     type: 'object',
     properties: {
@@ -77354,35 +77533,6 @@ export const SeoTaskIndexingRequestSchema = {
     },
     required: [
         'expectedContext'
-    ],
-    additionalProperties: false
-} as const;
-
-export const TaskWorkerContextSchema = {
-    type: 'object',
-    properties: {
-        ownerId: {
-            type: 'string',
-            minLength: 1,
-            maxLength: 128
-        },
-        organizationId: {
-            type: [
-                'string',
-                'null'
-            ],
-            minLength: 1,
-            maxLength: 128
-        },
-        workspaceId: {
-            type: 'string',
-            format: 'uuid'
-        }
-    },
-    required: [
-        'ownerId',
-        'organizationId',
-        'workspaceId'
     ],
     additionalProperties: false
 } as const;
