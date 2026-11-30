@@ -520,6 +520,57 @@ describe("cmoPillarSeeds", () => {
       "Launch planning",
     );
   });
+
+  it("filters stop words and uses whole-token matching in cmoIndustrySeedPool keyword fallback", () => {
+    const pool = cmoIndustrySeedPool(
+      plan({
+        pillars: [
+          {
+            name: "Espresso Roasting",
+            share: 50,
+            why: "Help buyers with dark roasts from small farms",
+          },
+          {
+            name: "Machine Care",
+            share: 50,
+            why: "Teach buyers how to descale that boiler with care",
+          },
+        ],
+      }),
+      {
+        items: [
+          {
+            id: "i1",
+            kind: "trend",
+            bucket: "news_shifts",
+            point:
+              "Cold brew concentrates are growing fast with younger shoppers from urban cafes.",
+            date: null,
+            sourceTitle: "Src",
+            sourceUrl: "https://example.test/1",
+          },
+          {
+            id: "i2",
+            kind: "problem",
+            bucket: "practical_craft",
+            point:
+              "How to descale an espresso boiler every quarter to prevent scale buildup.",
+            date: null,
+            sourceTitle: "Src",
+            sourceUrl: "https://example.test/2",
+          },
+        ],
+        topics: [],
+      },
+    );
+    // Stop words ("with", "from") must not match unrelated cold brew to either pillar.
+    expect(pool.find((item) => item.id === "i1")?.pillars).toBeUndefined();
+    // Whole domain tokens ("espresso", "descale", "boiler") match cleanly.
+    expect(pool.find((item) => item.id === "i2")?.pillars).toEqual([
+      "Espresso Roasting",
+      "Machine Care",
+    ]);
+  });
 });
 
 describe("cmoSpreadPoints wiring on persistent calendar repeats", () => {

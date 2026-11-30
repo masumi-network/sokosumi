@@ -37,6 +37,7 @@ vi.mock("@/lib/files/in-process-indexer", () => ({
   nudgeFileIndexing: vi.fn(),
 }));
 
+import { AiGatewayBudgetError } from "@/lib/ai-gateway-budget";
 import {
   CMO_INDUSTRY_BUCKETS,
   CMO_INDUSTRY_COVERAGE_SYSTEM,
@@ -398,7 +399,7 @@ describe("localized deep multi-angle industry pool", () => {
     ]);
   });
 
-  it("balances compact context slices evenly across all four buckets", () => {
+  it("balances compact context slices and full-length pools evenly across all four buckets", () => {
     const items: CmoIndustryItem[] = CMO_INDUSTRY_BUCKETS.flatMap((bucket) =>
       Array.from({ length: 25 }, (_, index) => ({
         id: `${bucket}-${index + 1}`,
@@ -415,6 +416,226 @@ describe("localized deep multi-angle industry pool", () => {
     for (const bucket of CMO_INDUSTRY_BUCKETS) {
       expect(slice.filter((item) => item.bucket === bucket)).toHaveLength(6);
     }
+
+    // Even when limit >= items.length (e.g. maxItems = 120 or full pool), items interleave across buckets.
+    const fullInterleaved = cmoIndustryBalancedSlice(items, 120);
+    expect(fullInterleaved).toHaveLength(100);
+    for (const bucket of CMO_INDUSTRY_BUCKETS) {
+      expect(
+        fullInterleaved.slice(0, 60).filter((item) => item.bucket === bucket),
+      ).toHaveLength(15);
+    }
+
+    // cmoIndustryContext scopes topic itemIds to those present in the 24-item slice.
+    const ctx = cmoIndustryContext({
+      version: CMO_INDUSTRY_RESEARCH_VERSION,
+      researchedAt: "2026-11-28T10:00:00Z",
+      industry: "Coffee",
+      buyer: "Home baristas",
+      items: fullInterleaved.map((item, idx) => ({
+        ...item,
+        id: `i${idx + 1}`,
+      })),
+      topics: [
+        {
+          name: "Visible topic",
+          why: "Has sliced items",
+          itemIds: ["i1", "i99"],
+        },
+        {
+          name: "Hidden topic",
+          why: "Only past 24",
+          itemIds: ["i80", "i81"],
+        },
+      ],
+    });
+    expect(ctx.items).toHaveLength(24);
+    expect(ctx.topics).toEqual(["Visible topic: Has sliced items (i1)"]);
+  });
+
+  it("avoids false non-English locale detection on English brands, supports English on local ccTLDs, Unicode markers, and BCP-47 paths", () => {
+    expect(
+      resolveIndustryLocale({
+        brain: {
+          summary:
+            "Cloud billing at $29 per seat per month, up to 1000 events per second.",
+          audience: ["Engineering leaders"],
+          profile: {},
+        },
+        websiteUrl: "https://acme.com",
+        contentLanguage: null,
+      }),
+    ).toEqual({ language: "English", geography: null });
+
+    expect(
+      resolveIndustryLocale({
+        brain: {
+          summary:
+            "Founded by MIT alumni; MIT licensed SDK built for MIT researchers.",
+          audience: ["Developers and clients"],
+          profile: {},
+        },
+        websiteUrl: "https://devtools.io",
+        contentLanguage: null,
+      }),
+    ).toEqual({ language: "English", geography: null });
+
+    // Clearly English Brand Brain on .ch stays English while keeping Switzerland geography.
+    expect(
+      resolveIndustryLocale({
+        brain: {
+          summary:
+            "We build cloud developer tooling for engineering teams across Europe and North America.",
+          audience: ["Software engineers and CTOs"],
+          profile: {},
+        },
+        websiteUrl: "https://acme.ch",
+        contentLanguage: null,
+      }),
+    ).toEqual({ language: "English", geography: "Switzerland" });
+
+    // Non-ASCII Unicode word boundaries match Austrian/French/Italian markers cleanly.
+    expect(
+      resolveIndustryLocale({
+        brain: {
+          summary: "Höchste Qualität in Österreich und Deutschland.",
+          audience: [],
+          profile: {},
+        },
+        websiteUrl: "https://example.com",
+        contentLanguage: null,
+      }).language,
+    ).toBe("German");
+
+    // BCP-47 locale path prefixes resolve their language subtag.
+    expect(
+      resolveIndustryLocale({
+        brain: { summary: "Craft coffee", audience: [], profile: {} },
+        websiteUrl: "https://roastery.com/de-ch/shop",
+        contentLanguage: null,
+      }),
+    ).toEqual({ language: "German", geography: null });
+  });
+
+  it("throws instead of overwriting Drive with empty items when all bucket syntheses fail or budget is exhausted", async () => {
+    mocks.marketingStrategyFindFirst.mockResolvedValue(null);
+    mocks.searchExa.mockResolvedValue({
+      results: [
+        {
+          title: "Article",
+          url: "https://example.com/1",
+          publishedDate: "2026-11-20",
+          passages: ["Real passage"],
+        },
+      ],
+      costUsd: 0.005,
+    });
+    const brain = {
+      summary: "We build cloud developer tooling for engineering teams.",
+      voice: { tone: "Clear", do: [], dont: [], examples: [] },
+      audience: ["Engineers"],
+      products: ["CLI"],
+      offers: [],
+      competitors: [],
+      alternatives: [],
+      channels: [],
+      profile: {},
+      questions: [],
+    };
+    const planOutput = {
+      output: {
+        job: {
+          goal: "Ship faster",
+          success: "Reliable deploys",
+          struggles: "Flaky CI",
+          ecosystem: "DevOps",
+        },
+        industry: "DevOps",
+        buyer: "Platform engineers",
+        language: "English",
+        geography: null,
+        archetype: "dev_tools",
+        searches: CMO_INDUSTRY_BUCKETS.map((bucket) => ({
+          part: "new",
+          bucket,
+          query: `devops ${bucket}`,
+          recent: false,
+        })),
+      },
+      usage: { inputTokens: 100, outputTokens: 100 },
+      providerMetadata: {},
+    };
+
+    // Total round-1 synthesis failure throws instead of writing empty items:[] to Drive.
+    let call = 0;
+    mocks.generateText.mockImplementation(async () => {
+      call += 1;
+      if (call === 1) return planOutput;
+      throw new Error("transient 503");
+    });
+    await expect(
+      researchCmoIndustry(
+        {
+          sokoBotId: "bot-err",
+          projectId: "proj-err",
+          workspaceId: "ws-err",
+          businessName: "DevCo",
+          websiteUrl: "https://devco.ch",
+          brandBrain: brain,
+        } as never,
+        new Date("2026-11-28T10:00:00Z"),
+      ),
+    ).rejects.toThrow("transient 503");
+    expect(mocks.saveCmoResearchFile).not.toHaveBeenCalled();
+
+    // Planner received contentLanguage: null + languageHint: "English" when no strategy set it.
+    const planPrompt = JSON.parse(
+      mocks.generateText.mock.calls[0]![0].prompt as string,
+    ) as {
+      contentLanguage: string | null;
+      languageHint: string;
+      geographyHint: string | null;
+    };
+    expect(planPrompt.contentLanguage).toBeNull();
+    expect(planPrompt.languageHint).toBe("English");
+    expect(planPrompt.geographyHint).toBe("Switzerland");
+
+    // Fatal AiGatewayBudgetError propagates immediately even on partial failure.
+    let call2 = 0;
+    mocks.generateText.mockImplementation(async () => {
+      call2 += 1;
+      if (call2 === 1) return planOutput;
+      if (call2 === 2) throw new AiGatewayBudgetError();
+      return {
+        output: {
+          items: [
+            {
+              kind: "trend",
+              point:
+                "Teams adopt ephemeral environments to cut CI flake by 40%.",
+              source: "r1",
+            },
+          ],
+          topics: [{ name: "CI reliability", why: "Cuts flake", items: [1] }],
+        },
+        usage: { inputTokens: 100, outputTokens: 100 },
+        providerMetadata: {},
+      };
+    });
+    await expect(
+      researchCmoIndustry(
+        {
+          sokoBotId: "bot-budget",
+          projectId: "proj-budget",
+          workspaceId: "ws-budget",
+          businessName: "DevCo",
+          websiteUrl: "https://devco.com",
+          brandBrain: brain,
+        } as never,
+        new Date("2026-11-28T10:00:00Z"),
+      ),
+    ).rejects.toBeInstanceOf(AiGatewayBudgetError);
+    expect(mocks.saveCmoResearchFile).not.toHaveBeenCalled();
   });
 
   it("runs localized 4-bucket synthesis to build a 100-item pool for a non-English local SMB", async () => {
@@ -626,11 +847,16 @@ describe("localized deep multi-angle industry pool", () => {
         research?.items.filter((item) => item.bucket === bucket).length,
       ).toBeGreaterThanOrEqual(20);
     }
-    // Planner received German contentLanguage & Switzerland geography hint.
+    // Planner received explicit strategy contentLanguage, languageHint & Switzerland geography hint.
     const planPrompt = JSON.parse(
       mocks.generateText.mock.calls[0]![0].prompt as string,
-    ) as { contentLanguage: string; geographyHint: string };
+    ) as {
+      contentLanguage: string | null;
+      languageHint: string;
+      geographyHint: string;
+    };
     expect(planPrompt.contentLanguage).toBe("German");
+    expect(planPrompt.languageHint).toBe("German");
     expect(planPrompt.geographyHint).toBe("Switzerland");
     // Compact context caps at 24 balanced items while full research holds 100+.
     expect(cmoIndustryContext(research!).items).toHaveLength(24);

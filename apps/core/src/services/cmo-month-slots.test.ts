@@ -25,6 +25,7 @@ import {
   cmoSlotNetworks,
   cmoSpread,
   cmoTalkingVideoCount,
+  createCmoIndustrySeedDistributor,
 } from "./cmo-month-slots";
 import { mixProblems, pillarProblems } from "./cmo-plan-review.service";
 
@@ -553,6 +554,41 @@ describe("cmoPlanMonthSlots", () => {
     expect(Math.max(...counts.values())).toBeLessThanOrEqual(
       Math.ceil(scaleIndustry.length / pool.length) + 1,
     );
+  });
+
+  it("rotates evenly across all four buckets even when pool items arrive grouped by bucket", () => {
+    const buckets = [
+      "news_shifts",
+      "buyer_debates",
+      "practical_craft",
+      "stats_benchmarks",
+    ] as const;
+    let index = 0;
+    const groupedPool = buckets.flatMap((bucket) =>
+      Array.from({ length: 25 }, () => {
+        index += 1;
+        return {
+          id: `i${index}`,
+          seed: `i${index}: unique${index} topic${index} angle${index}`,
+          bucket,
+          pillars: ["Growth"],
+        };
+      }),
+    );
+    const dist = createCmoIndustrySeedDistributor(groupedPool, START, []);
+    const bucketCounts: Record<string, number> = {};
+    for (let i = 0; i < 48; i++) {
+      const date = `2026-11-${String((i % 28) + 1).padStart(2, "0")}`;
+      const picked = dist.pick({ channel: "x", date, pillar: "Growth" });
+      const b = picked?.bucket ?? "none";
+      bucketCounts[b] = (bucketCounts[b] ?? 0) + 1;
+    }
+    expect(bucketCounts).toEqual({
+      news_shifts: 12,
+      buyer_debates: 12,
+      practical_craft: 12,
+      stats_benchmarks: 12,
+    });
   });
 });
 

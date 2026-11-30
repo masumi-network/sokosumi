@@ -765,22 +765,57 @@ export async function advanceCmoMonthReview(input: {
           },
         });
         if (updated.count === 0) return;
-        await input.startRewrite(
-          cmoRewriteMessage({
-            businessName: input.businessName,
-            shares: cmoPillarShares(strategy.pillars, before),
-            pieces: nextPieces,
-            chunk: { index: nextIndex, total: totalChunks },
-          }),
-          nextRunId,
-        );
+        try {
+          await input.startRewrite(
+            cmoRewriteMessage({
+              businessName: input.businessName,
+              shares: cmoPillarShares(strategy.pillars, before),
+              pieces: nextPieces,
+              chunk: { index: nextIndex, total: totalChunks },
+            }),
+            nextRunId,
+          );
+        } catch (error) {
+          // Roll back the CAS advance if starting the turn threw before creating
+          // the SokoBotTurn row so the next sync retries cleanly instead of wedging.
+          await prisma.marketingStrategy
+            .updateMany({
+              where: {
+                id: version.id,
+                monthReview: { equals: persisted as Prisma.InputJsonValue },
+              },
+              data: {
+                monthReview: version.monthReview as Prisma.InputJsonValue,
+              },
+            })
+            .catch(() => undefined);
+          throw error;
+        }
         return;
       }
     }
   }
+  const clearDrainedQueue = async () => {
+    if (!before?.rewriteQueue || before.rewriteQueue.length === 0) return;
+    const { rewriteQueue: _drained, ...withoutQueue } = before;
+    await prisma.marketingStrategy
+      .updateMany({
+        where: {
+          id: version.id,
+          monthReview: {
+            equals: version.monthReview as Prisma.InputJsonValue,
+          },
+        },
+        data: { monthReview: withoutQueue as Prisma.InputJsonValue },
+      })
+      .catch(() => undefined);
+  };
   const round = before ? 2 : 1;
   const made = await madePieces(version, strategy.calendar);
-  if (made.length === 0) return;
+  if (made.length === 0) {
+    await clearDrainedQueue();
+    return;
+  }
   const argued = await claimProblems(made, strategy.calendar);
   const pictureKinds = await cmoPictureKindMix(strategy.calendar);
   const read = await readCmoMonth({
@@ -822,8 +857,10 @@ export async function advanceCmoMonthReview(input: {
   if (
     Object.keys(read.pieces).length === 0 &&
     Object.keys(read.writing).length === 0
-  )
+  ) {
+    await clearDrainedQueue();
     return;
+  }
   const review: CmoMonthReview = {
     round,
     checkedAt: now.toISOString(),
@@ -849,6 +886,12 @@ export async function advanceCmoMonthReview(input: {
   const remainingQueue = multiChunk
     ? chunks.slice(1).map((chunk) => chunk.map((piece) => piece.id))
     : null;
+  const persistedReview: CmoMonthReview = {
+    ...review,
+    ...(runId ? { rewriteRunId: runId } : {}),
+    ...(multiChunk && runId ? { rewriteRunIds: [runId] } : {}),
+    ...(remainingQueue ? { rewriteQueue: remainingQueue } : {}),
+  };
   const stored = await prisma.marketingStrategy.updateMany({
     where: {
       id: version.id,
@@ -857,22 +900,34 @@ export async function advanceCmoMonthReview(input: {
         : { equals: Prisma.DbNull },
     },
     data: {
-      monthReview: {
-        ...review,
-        ...(runId ? { rewriteRunId: runId } : {}),
-        ...(multiChunk && runId ? { rewriteRunIds: [runId] } : {}),
-        ...(remainingQueue ? { rewriteQueue: remainingQueue } : {}),
-      },
+      monthReview: persistedReview,
     },
   });
   if (stored.count === 0 || !runId) return;
-  await input.startRewrite(
-    cmoRewriteMessage({
-      businessName: input.businessName,
-      shares: cmoPillarShares(strategy.pillars, review),
-      pieces: firstChunk,
-      ...(multiChunk ? { chunk: { index: 1, total: chunks.length } } : {}),
-    }),
-    runId,
-  );
+  try {
+    await input.startRewrite(
+      cmoRewriteMessage({
+        businessName: input.businessName,
+        shares: cmoPillarShares(strategy.pillars, review),
+        pieces: firstChunk,
+        ...(multiChunk ? { chunk: { index: 1, total: chunks.length } } : {}),
+      }),
+      runId,
+    );
+  } catch (error) {
+    await prisma.marketingStrategy
+      .updateMany({
+        where: {
+          id: version.id,
+          monthReview: { equals: persistedReview as Prisma.InputJsonValue },
+        },
+        data: {
+          monthReview: before
+            ? (version.monthReview as Prisma.InputJsonValue)
+            : Prisma.DbNull,
+        },
+      })
+      .catch(() => undefined);
+    throw error;
+  }
 }

@@ -129,8 +129,12 @@ import { type RuntimeOperations } from "./operations";
 const PIECES_PER_CALL = 30;
 const PIECES_PER_CHUNK = 3;
 const MODEL_TIMEOUT_MS = 75_000;
-/** Opt-in strongPostWriter (`openai/gpt-6.2-sol` at `medium`) chunk ceiling. */
-const STRONG_MODEL_TIMEOUT_MS = 120_000;
+/**
+ * Opt-in strongPostWriter (`openai/gpt-6.2-sol` at `medium`) chunk ceiling.
+ * Matches the maximum reachable model window inside `write_month_pieces`'s
+ * 115 s tool timeout (`cmoMonthWriterBudgetMs() - SAVE_RESERVE_MS = 85_000`).
+ */
+const STRONG_MODEL_TIMEOUT_MS = 85_000;
 /** A chunk that failed fast is retried once after this pause... */
 const RETRY_BACKOFF_MS = 2_000;
 /** ...when the deadline still leaves its model call this long. */

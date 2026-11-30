@@ -25,7 +25,7 @@ export type TurnModelReason =
 
 /**
  * Whether `clientTurnId` is a CMO month-review rewrite run (single or chunked:
- * `cmo-production:<botId>:<approvedAtMs>:review:<ready>` or `…:<chunk>`).
+ * `cmo:production:<botId>:<approvedAtMs>:review:<ready>` or `…:<chunk>`).
  */
 export function isCmoMonthReviewRewriteTurn(clientTurnId: string): boolean {
   return (

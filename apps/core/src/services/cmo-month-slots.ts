@@ -86,7 +86,7 @@ const SEED_STOP_WORDS = new Set([
   "die",
   "das",
   "mit",
-  "für",
+  "fur",
   "von",
   "auf",
 ]);
@@ -152,6 +152,7 @@ export function createCmoIndustrySeedDistributor(
   const channelCount = new Map<string, Map<string, number>>();
   const channelWeekUsed = new Map<string, Set<string>>();
   const channelLastBucket = new Map<string, string>();
+  const channelBucketCount = new Map<string, Map<string, number>>();
   const channelRecentTokens = new Map<string, ReadonlySet<string>[]>();
 
   const record = (
@@ -171,7 +172,12 @@ export function createCmoIndustrySeedDistributor(
     const inWeek = channelWeekUsed.get(weekKey) ?? new Set<string>();
     inWeek.add(itemId);
     channelWeekUsed.set(weekKey, inWeek);
-    if (bucket) channelLastBucket.set(net, bucket);
+    if (bucket) {
+      channelLastBucket.set(net, bucket);
+      const buckets = channelBucketCount.get(net) ?? new Map<string, number>();
+      buckets.set(bucket, (buckets.get(bucket) ?? 0) + 1);
+      channelBucketCount.set(net, buckets);
+    }
     if (tokens) {
       const recent = channelRecentTokens.get(net) ?? [];
       recent.push(tokens);
@@ -202,6 +208,7 @@ export function createCmoIndustrySeedDistributor(
       const inWeek = channelWeekUsed.get(`${net}:${week}`);
       const perChannel = channelCount.get(net);
       const lastBucket = channelLastBucket.get(net);
+      const perChannelBuckets = channelBucketCount.get(net);
       const recentTokens = channelRecentTokens.get(net) ?? [];
 
       const candidates =
@@ -222,6 +229,9 @@ export function createCmoIndustrySeedDistributor(
         const pillarMiss = candidate.pillarSet.has(pillarKey) ? 0 : 1;
         const sameBucket =
           lastBucket && candidate.item.bucket === lastBucket ? 1 : 0;
+        const bucketUsesOnChannel = candidate.item.bucket
+          ? (perChannelBuckets?.get(candidate.item.bucket) ?? 0)
+          : 0;
         const semanticClash = recentTokens.some(
           (prev) => seedTokenSimilarity(prev, candidate.tokens) >= 0.45,
         )
@@ -249,6 +259,7 @@ export function createCmoIndustrySeedDistributor(
           usedChannel,
           semanticClash,
           sameBucket,
+          bucketUsesOnChannel,
           pillarMiss,
           candidate.order,
         ];

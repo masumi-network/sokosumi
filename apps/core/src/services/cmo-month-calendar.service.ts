@@ -167,6 +167,139 @@ export function cmoPillarSeeds(
   return seeds;
 }
 
+const PILLAR_MATCH_STOP_WORDS = new Set([
+  "with",
+  "from",
+  "that",
+  "this",
+  "your",
+  "their",
+  "they",
+  "have",
+  "were",
+  "will",
+  "about",
+  "into",
+  "over",
+  "more",
+  "most",
+  "than",
+  "what",
+  "when",
+  "where",
+  "which",
+  "while",
+  "also",
+  "only",
+  "just",
+  "some",
+  "each",
+  "every",
+  "very",
+  "much",
+  "many",
+  "such",
+  "been",
+  "being",
+  "does",
+  "done",
+  "help",
+  "helps",
+  "buyer",
+  "buyers",
+  "customer",
+  "customers",
+  "teach",
+  "teaches",
+  "show",
+  "shows",
+  "make",
+  "makes",
+  "build",
+  "builds",
+  "work",
+  "works",
+  "post",
+  "posts",
+  "content",
+  "real",
+  "good",
+  "best",
+  "better",
+  "right",
+  "eine",
+  "einer",
+  "einem",
+  "einen",
+  "nicht",
+  "sind",
+  "wird",
+  "werden",
+  "oder",
+  "auch",
+  "durch",
+  "uber",
+  "unter",
+  "nach",
+  "beim",
+  "ihre",
+  "ihren",
+  "unsere",
+  "unserer",
+  "kunden",
+  "pour",
+  "dans",
+  "avec",
+  "nous",
+  "vous",
+  "notre",
+  "sont",
+  "cette",
+  "aussi",
+  "sans",
+  "para",
+  "desde",
+  "sobre",
+  "entre",
+  "nuestros",
+  "clientes",
+  "della",
+  "delle",
+  "degli",
+  "dalla",
+  "nella",
+  "anche",
+  "sono",
+  "questa",
+  "questo",
+  "nostri",
+  "clienti",
+  "voor",
+  "onze",
+  "klanten",
+  "worden",
+  "naar",
+]);
+
+function normalizedContentTokens(text: string): Set<string> {
+  return new Set(
+    [
+      ...text
+        .toLowerCase()
+        .normalize("NFKD")
+        .replace(/\p{Diacritic}/gu, "")
+        .matchAll(/[\p{L}\p{N}]+/gu),
+    ]
+      .map((match) => match[0])
+      .filter(
+        (token) =>
+          token.length >= 4 &&
+          !/^i\d+$/.test(token) &&
+          !PILLAR_MATCH_STOP_WORDS.has(token),
+      ),
+  );
+}
+
 /**
  * Full month-wide industry seed pool: every distinct item from the deep
  * research pool (interleaved across all four angle buckets), tagged with its
@@ -184,20 +317,10 @@ export function cmoIndustrySeedPool(
     set.add(pillarName);
     pillarsByItemId.set(itemId, set);
   };
-  const pillarTokens = plan.pillars.map((pillar) => {
-    const tokens = new Set(
-      [
-        ...`${pillar.name} ${pillar.why ?? ""}`
-          .toLowerCase()
-          .normalize("NFKD")
-          .replace(/\p{Diacritic}/gu, "")
-          .matchAll(/[\p{L}\p{N}]+/gu),
-      ]
-        .map((match) => match[0])
-        .filter((token) => token.length >= 4 && !/^i\d+$/.test(token)),
-    );
-    return { name: pillar.name, tokens };
-  });
+  const pillarTokens = plan.pillars.map((pillar) => ({
+    name: pillar.name,
+    tokens: normalizedContentTokens(`${pillar.name} ${pillar.why ?? ""}`),
+  }));
 
   for (const pillar of plan.pillars) {
     for (const match of (pillar.why ?? "").matchAll(/\bi\d+\b/g)) {
@@ -219,13 +342,10 @@ export function cmoIndustrySeedPool(
   return ordered.map((item) => {
     const matched = new Set(pillarsByItemId.get(item.id) ?? []);
     if (matched.size === 0) {
-      const pointLower = item.point
-        .toLowerCase()
-        .normalize("NFKD")
-        .replace(/\p{Diacritic}/gu, "");
+      const pointTokens = normalizedContentTokens(item.point);
       for (const pillar of pillarTokens) {
         for (const token of pillar.tokens) {
-          if (pointLower.includes(token)) {
+          if (pointTokens.has(token)) {
             matched.add(pillar.name);
             break;
           }

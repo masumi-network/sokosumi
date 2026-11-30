@@ -993,4 +993,138 @@ describe("advanceCmoMonthReview", () => {
     expect(reviewState.current?.round).toBe(2);
     expect(evaluateWithJev.mock.calls.length).toBeGreaterThan(round1JevCalls);
   });
+
+  it("rolls back monthReview CAS state if startRewrite fails so the next sync retries cleanly", async () => {
+    const pieces = ["p1", "p2", "p3"].map((id, index) =>
+      entry(id, {
+        channel: "x",
+        date: `2026-12-1${index}`,
+      }),
+    );
+    const initial: CmoMonthReview = {
+      round: 1,
+      checkedAt: "2026-12-01T00:00:00.000Z",
+      pieces: {},
+      writing: {
+        p1: {
+          followsSkill: false,
+          soundsLikeBrand: true,
+          missed: [],
+          problems: ["fix 1"],
+        },
+        p2: {
+          followsSkill: false,
+          soundsLikeBrand: true,
+          missed: [],
+          problems: ["fix 2"],
+        },
+        p3: {
+          followsSkill: false,
+          soundsLikeBrand: true,
+          missed: [],
+          problems: ["fix 3"],
+        },
+      },
+      rewriteRunId: "cmo-production:bot-1:1:review:3:1",
+      rewriteRunIds: ["cmo-production:bot-1:1:review:3:1"],
+      rewriteQueue: [["p2"], ["p3"]],
+    };
+    let stored: CmoMonthReview | null = initial;
+    updateMany.mockImplementation(async ({ data }) => {
+      stored = data.monthReview === null ? null : data.monthReview;
+      return { count: 1 };
+    });
+
+    // Chunk 2 launch throws transiently -> monthReview rolls back to initial state.
+    await expect(
+      advanceCmoMonthReview({
+        ...base,
+        strategy: { pillars: PILLARS, calendar: pieces },
+        version: { id: "v-rollback", monthReview: stored },
+        runs: [
+          {
+            clientTurnId: "cmo-production:bot-1:1:review:3:1",
+            status: "COMPLETED",
+          },
+        ],
+        ready: 3,
+        startRewrite: async () => {
+          throw new Error("transient launch failure");
+        },
+      }),
+    ).rejects.toThrow("transient launch failure");
+
+    expect(stored).toEqual(initial);
+
+    // Next sync cleanly dispatches chunk 2 and advances rewriteQueue.
+    const retried: string[] = [];
+    await advanceCmoMonthReview({
+      ...base,
+      strategy: { pillars: PILLARS, calendar: pieces },
+      version: { id: "v-rollback", monthReview: stored },
+      runs: [
+        {
+          clientTurnId: "cmo-production:bot-1:1:review:3:1",
+          status: "COMPLETED",
+        },
+      ],
+      ready: 3,
+      startRewrite: async (_message, runId) => {
+        retried.push(runId);
+      },
+    });
+    expect(retried).toEqual(["cmo-production:bot-1:1:review:3:2"]);
+    expect(stored?.rewriteRunId).toBe("cmo-production:bot-1:1:review:3:2");
+    expect(stored?.rewriteQueue).toEqual([["p3"]]);
+
+    // Round-1 startRewrite failure rolls back monthReview to Prisma.DbNull so the next sync retries cleanly.
+    let round1Stored: unknown = null;
+    updateMany.mockImplementation(async ({ data }) => {
+      round1Stored = data.monthReview;
+      return { count: 1 };
+    });
+    jevReads({ pillar: "p0", skill: 0.1 }, { pillar: "p1" });
+    await expect(
+      advanceCmoMonthReview({
+        ...base,
+        strategy: { pillars: PILLARS, calendar: pieces.slice(0, 2) },
+        version: { id: "v-r1-rollback", monthReview: null },
+        runs: [],
+        ready: 2,
+        startRewrite: async () => {
+          throw new Error("round-1 launch failure");
+        },
+      }),
+    ).rejects.toThrow("round-1 launch failure");
+    expect(round1Stored).toEqual(expect.anything());
+    expect(
+      updateMany.mock.calls.at(-1)?.[0]?.data?.monthReview,
+    ).not.toMatchObject({ round: 1 });
+
+    // Drained rewriteQueue with zero remaining made pieces clears stale rewriteQueue on early return.
+    let drainedStored: CmoMonthReview | null = {
+      ...initial,
+      rewriteQueue: [["p2"]],
+    };
+    updateMany.mockImplementation(async ({ data }) => {
+      drainedStored = data.monthReview;
+      return { count: 1 };
+    });
+    await advanceCmoMonthReview({
+      ...base,
+      strategy: {
+        pillars: PILLARS,
+        calendar: [entry("p2", { status: "skipped" })],
+      },
+      version: { id: "v-drained", monthReview: drainedStored },
+      runs: [
+        {
+          clientTurnId: "cmo-production:bot-1:1:review:3:1",
+          status: "COMPLETED",
+        },
+      ],
+      ready: 1,
+    });
+    expect(drainedStored?.rewriteQueue).toBeUndefined();
+  });
 });

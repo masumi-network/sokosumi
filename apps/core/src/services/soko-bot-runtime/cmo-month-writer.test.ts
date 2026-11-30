@@ -1169,8 +1169,15 @@ describe("cmoWriterModelConfig (opt-in strongPostWriter)", () => {
     expect(optedIn).toEqual({
       modelId: "openai/gpt-6.2-sol",
       reasoningEffort: "medium",
-      chunkTimeoutMs: 120_000,
+      chunkTimeoutMs: 85_000,
     });
+    expect(
+      cmoWriterModelTimeoutMs(
+        cmoMonthWriterBudgetMs(),
+        0,
+        optedIn.chunkTimeoutMs,
+      ),
+    ).toBe(85_000);
 
     // Non-CMO or missing strongModel never upgrades.
     expect(

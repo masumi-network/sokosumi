@@ -993,6 +993,72 @@ describe("advanceCmoProduction", () => {
     expect(advanceCmoMonthReview).not.toHaveBeenCalled();
   });
 
+  it("parses chunked review readyAtStart before chunk suffix and gates queued rewriting on an existing rewrite run", async () => {
+    pgClock.now = NOW;
+    const owner = cuso(
+      [
+        post({ id: "e1", draft: "Done." }),
+        post({ id: "e2", draft: "Also done." }),
+        post({ id: "e3" }),
+      ],
+      [
+        {
+          clientTurnId: `${RUN}:review:2:1`,
+          status: "COMPLETED",
+          createdAt: hoursAgo(1),
+          completedAt: hoursAgo(0.5),
+        },
+      ],
+    );
+    approvedStrategy.mockResolvedValue({
+      ...(await approvedStrategy()),
+      monthReview: {
+        round: 1,
+        checkedAt: hoursAgo(2).toISOString(),
+        pieces: { e1: "Recipes", e2: "Recipes" },
+        rewriteRunId: `${RUN}:review:2:1`,
+        rewriteQueue: [["e3"]],
+      },
+    });
+    // ready === 2 <= readyAtStart(:review:2:1 -> 2, NOT chunk index 1), so stall detection sees no progress and waits.
+    const stalledRead = await readCmoProduction(owner, {
+      connected: new Set(),
+      subscribed: true,
+      now: NOW,
+    });
+    expect(stalledRead.status.ready).toBe(2);
+    expect(stalledRead.status.state).toBe("stuck");
+    expect(stalledRead.status.retryAt).not.toBeNull();
+    expect(stalledRead.status.pillars?.rewriting).toBe(true);
+
+    // Conversely, :review:1:5 has readyAtStart === 1 (NOT chunk index 5), so ready === 2 > 1 counts as progress.
+    turnFindMany.mockResolvedValue([
+      {
+        clientTurnId: `${RUN}:review:1:5`,
+        status: "COMPLETED",
+        createdAt: hoursAgo(0.4),
+        completedAt: hoursAgo(0.2),
+      },
+    ]);
+    const progressedRead = await readCmoProduction(owner, {
+      connected: new Set(),
+      subscribed: true,
+      now: NOW,
+    });
+    expect(progressedRead.status.ready).toBe(2);
+    expect(progressedRead.status.state).toBe("starting");
+    expect(progressedRead.status.retryAt).toBeNull();
+
+    // If rewriteRunId points to a turn that was never created, rewriting does not stay stuck true.
+    turnFindMany.mockResolvedValue([]);
+    const orphaned = await readCmoProduction(owner, {
+      connected: new Set(),
+      subscribed: true,
+      now: NOW,
+    });
+    expect(orphaned.status.pillars?.rewriting).toBe(false);
+  });
+
   it("makes what the daily watch adds after the month is made", async () => {
     await advanceCmoProduction(
       cuso(

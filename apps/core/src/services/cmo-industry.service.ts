@@ -8,7 +8,10 @@ import { waitUntil } from "@vercel/functions";
 import { generateText, Output } from "ai";
 import { z } from "zod";
 
-import { rethrowAiGatewayFailure } from "@/lib/ai-gateway-budget";
+import {
+  AiGatewayBudgetError,
+  rethrowAiGatewayFailure,
+} from "@/lib/ai-gateway-budget";
 import prisma from "@/lib/db/prisma";
 import { emitCoreWarning, runAsBackgroundWork } from "@/lib/evlog";
 import { nudgeFileIndexing } from "@/lib/files/in-process-indexer";
@@ -27,7 +30,6 @@ import {
   cmoTopicPillarFacts,
 } from "@/services/cmo-plan-review.service";
 import { cusoDrive } from "@/services/cuso-project-files.service";
-import { parseMarketingPlan } from "@/services/marketing-strategy.service";
 import { recordSokoBotCheckUsage } from "@/services/soko-bot-billing.service";
 
 /**
@@ -222,13 +224,15 @@ export function cmoIndustryLine(item: CmoIndustryItem): string {
 
 /**
  * Picks up to `limit` items interleaved across all four angle buckets so
- * compact contexts (such as Cuso's chat packet) never collapse to one bucket.
+ * compact contexts (such as Cuso's chat packet) and full pools never stay
+ * clustered in one bucket.
  */
 export function cmoIndustryBalancedSlice(
   items: readonly CmoIndustryItem[],
   limit: number,
 ): CmoIndustryItem[] {
-  if (items.length <= limit) return [...items];
+  if (limit <= 0 || items.length === 0) return [];
+  const cap = Math.min(limit, items.length);
   const groups = new Map<string, CmoIndustryItem[]>();
   for (const bucket of CMO_INDUSTRY_BUCKETS) groups.set(bucket, []);
   const unbucketed: CmoIndustryItem[] = [];
@@ -243,15 +247,16 @@ export function cmoIndustryBalancedSlice(
     ...[...groups.values()].filter((group) => group.length > 0),
     ...(unbucketed.length > 0 ? [unbucketed] : []),
   ];
+  if (queues.length <= 1) return items.slice(0, cap);
   const picked: CmoIndustryItem[] = [];
-  for (let round = 0; picked.length < limit; round++) {
+  for (let round = 0; picked.length < cap; round++) {
     let added = false;
     for (const queue of queues) {
       const next = queue[round];
       if (!next) continue;
       picked.push(next);
       added = true;
-      if (picked.length >= limit) break;
+      if (picked.length >= cap) break;
     }
     if (!added) break;
   }
@@ -268,18 +273,32 @@ export function cmoIndustryContext(research: CmoIndustryResearch): {
   items: string[];
   topics: string[];
 } {
+  const sliced = cmoIndustryBalancedSlice(research.items, CONTEXT_ITEMS);
+  const slicedIds = new Set(sliced.map((item) => item.id));
+  const scopedTopics =
+    research.items.length > CONTEXT_ITEMS
+      ? research.topics.flatMap((topic) => {
+          const visible = topic.itemIds.filter((id) => slicedIds.has(id));
+          return visible.length > 0
+            ? [`${topic.name}: ${topic.why} (${visible.join(", ")})`]
+            : [];
+        })
+      : [];
+  const topics =
+    scopedTopics.length > 0
+      ? scopedTopics
+      : research.topics.map(
+          (topic) =>
+            `${topic.name}: ${topic.why} (${topic.itemIds.join(", ")})`,
+        );
   return {
     researchedAt: research.researchedAt.slice(0, 10),
     industry: research.industry,
     buyer: research.buyer,
     ...(research.language ? { language: research.language } : {}),
     ...(research.geography ? { geography: research.geography } : {}),
-    items: cmoIndustryBalancedSlice(research.items, CONTEXT_ITEMS).map(
-      cmoIndustryLine,
-    ),
-    topics: research.topics.map(
-      (topic) => `${topic.name}: ${topic.why} (${topic.itemIds.join(", ")})`,
-    ),
+    items: sliced.map(cmoIndustryLine),
+    topics,
   };
 }
 
@@ -394,34 +413,42 @@ const LANGUAGE_STOP_MARKERS: readonly {
   pattern: RegExp;
 }[] = [
   {
+    language: "English",
+    pattern:
+      /(?<![\p{L}\p{N}])(?:the|and|for|with|that|from|your|our|their|teams|customers|business|product|service|help|build|without|through|across)(?![\p{L}\p{N}])/giu,
+  },
+  {
     language: "German",
     pattern:
-      /\b(?:und|für|mit|nicht|sind|wird|unsere|kunden|schweiz|zürich|deutschland|österreich|speisekarte|qualität)\b/gi,
+      /(?<![\p{L}\p{N}])(?:und|für|nicht|sind|wird|werden|unsere|unserer|kunden|schweiz|zürich|deutschland|österreich|speisekarte|qualität|oder|auch|durch|ihre|ihren|frischen|zutaten)(?![\p{L}\p{N}])/giu,
   },
   {
     language: "French",
     pattern:
-      /\b(?:avec|pour|notre|clients|chez|nous|vous|qualité|france|suisse)\b/gi,
+      /(?<![\p{L}\p{N}])(?:avec|pour|notre|nos|votre|chez|nous|vous|qualité|france|suisse|dans|sont|cette|aussi|entreprises)(?![\p{L}\p{N}])/giu,
   },
   {
     language: "Spanish",
     pattern:
-      /\b(?:para|nuestros|clientes|con|desde|calidad|españa|méxico|equipo)\b/gi,
+      /(?<![\p{L}\p{N}])(?:para|nuestros|nuestras|clientes|desde|calidad|españa|méxico|equipo|también|sobre|entre|hacia|empresas|servicios)(?![\p{L}\p{N}])/giu,
   },
   {
     language: "Italian",
-    pattern: /\b(?:per|nostri|clienti|con|qualità|italia|milano|roma)\b/gi,
+    pattern:
+      /(?<![\p{L}\p{N}])(?:nostri|nostra|clienti|della|delle|degli|dalla|nella|anche|sono|questa|questo|qualità|italia|milano|roma|servizi|azienda|senza)(?![\p{L}\p{N}])/giu,
   },
   {
     language: "Dutch",
-    pattern: /\b(?:voor|onze|klanten|met|nederland|kwaliteit|amsterdam)\b/gi,
+    pattern:
+      /(?<![\p{L}\p{N}])(?:voor|onze|klanten|nederland|kwaliteit|amsterdam|zijn|worden|ook|naar|bedrijven|deze)(?![\p{L}\p{N}])/giu,
   },
 ];
 
 /**
  * Infers the research language and geography from an explicit strategy
  * `contentLanguage`, the website URL (ccTLD / locale path), and Brand Brain
- * copy so non-English and local businesses never default to English B2B queries.
+ * copy so non-English and local businesses never default to English B2B queries
+ * while clearly English brands on local ccTLDs stay in English.
  */
 export function resolveIndustryLocale(input: {
   brain: Pick<BrandBrain, "summary" | "audience" | "profile">;
@@ -444,8 +471,11 @@ export function resolveIndustryLocale(input: {
         .toLowerCase()
         .split("/")
         .filter(Boolean)[0];
-      if (firstSegment && firstSegment in PATH_LANGUAGE_HINTS) {
-        pathLanguage = PATH_LANGUAGE_HINTS[firstSegment];
+      if (firstSegment && /^[a-z]{2}(?:[-_][a-z]{2,4})?$/.test(firstSegment)) {
+        const langCode = firstSegment.split(/[-_]/)[0];
+        if (langCode && langCode in PATH_LANGUAGE_HINTS) {
+          pathLanguage = PATH_LANGUAGE_HINTS[langCode];
+        }
       }
     } catch {
       // Ignore malformed website URLs.
@@ -680,7 +710,7 @@ const DEDUPE_STOP_WORDS = new Set([
   "eine",
   "einer",
   "mit",
-  "für",
+  "fur",
   "von",
   "auf",
   "aus",
@@ -688,7 +718,6 @@ const DEDUPE_STOP_WORDS = new Set([
   "als",
   "oder",
   "les",
-  "des",
   "pour",
   "dans",
   "avec",
@@ -911,6 +940,10 @@ function daysAgo(now: Date, days: number): string {
   return new Date(now.getTime() - days * 86_400_000).toISOString().slice(0, 10);
 }
 
+const strategyLanguagePlanSchema = z.object({
+  contentLanguage: z.string().optional(),
+});
+
 async function latestStrategyLanguage(
   projectId: string,
 ): Promise<string | null> {
@@ -922,7 +955,8 @@ async function latestStrategyLanguage(
       select: { plan: true },
     })
     .catch(() => null);
-  return parseMarketingPlan(latest?.plan)?.contentLanguage?.trim() || null;
+  const parsed = strategyLanguagePlanSchema.safeParse(latest?.plan);
+  return parsed.success ? parsed.data.contentLanguage?.trim() || null : null;
 }
 
 /**
@@ -1032,7 +1066,8 @@ export async function researchCmoIndustry(
     prompt: {
       business: cuso.businessName,
       website: cuso.websiteUrl,
-      contentLanguage: strategyLanguage ?? localeHint.language,
+      contentLanguage: strategyLanguage ?? null,
+      languageHint: localeHint.language,
       geographyHint: localeHint.geography,
       brand: brandForResearch(brain),
     },
@@ -1122,14 +1157,28 @@ export async function researchCmoIndustry(
     CmoIndustryBucket,
     Pick<CmoIndustryResearch, "items" | "topics">
   >();
+  const synthesisErrors: unknown[] = [];
+  let attemptedBuckets = 0;
   await Promise.all(
     CMO_INDUSTRY_BUCKETS.map(async (bucket) => {
-      const output = await synthesiseBucket(
-        `synthesis:${bucket}`,
-        bucket,
-        resultsForBucket(bucket),
-      ).catch(() => ({ items: [], topics: [] }));
-      bucketOutputs.set(bucket, output);
+      const bucketResults = resultsForBucket(bucket);
+      if (bucketResults.length === 0) {
+        bucketOutputs.set(bucket, { items: [], topics: [] });
+        return;
+      }
+      attemptedBuckets += 1;
+      try {
+        const output = await synthesiseBucket(
+          `synthesis:${bucket}`,
+          bucket,
+          bucketResults,
+        );
+        bucketOutputs.set(bucket, output);
+      } catch (error) {
+        if (error instanceof AiGatewayBudgetError) throw error;
+        synthesisErrors.push(error);
+        bucketOutputs.set(bucket, { items: [], topics: [] });
+      }
     }),
   );
 
@@ -1155,6 +1204,13 @@ export async function researchCmoIndustry(
   };
 
   let found = mergeAllBuckets();
+  if (
+    attemptedBuckets > 0 &&
+    found.items.length === 0 &&
+    synthesisErrors.length > 0
+  ) {
+    throw synthesisErrors[0];
+  }
   const bucketCounts = Object.fromEntries(
     CMO_INDUSTRY_BUCKETS.map((bucket) => [
       bucket,
@@ -1182,7 +1238,10 @@ export async function researchCmoIndustry(
     schema: coverageSchema,
     effort: "low",
     timeoutMs: 60_000,
-  }).catch(() => null);
+  }).catch((error: unknown) => {
+    if (error instanceof AiGatewayBudgetError) throw error;
+    return null;
+  });
 
   const gaps = (coverage?.gaps ?? []).slice(0, GAP_SEARCHES);
   if (gaps.length > 0) {
@@ -1197,6 +1256,7 @@ export async function researchCmoIndustry(
           const freshForBucket = allResults.filter(
             (result) => directIds.has(result.id) && !beforeIds.has(result.id),
           );
+          if (freshForBucket.length === 0 && prev.items.length > 0) return;
           const gapInput =
             freshForBucket.length > 0
               ? freshForBucket
@@ -1205,7 +1265,10 @@ export async function researchCmoIndustry(
             `gap-synthesis:${bucket}`,
             bucket,
             gapInput,
-          ).catch(() => null);
+          ).catch((error: unknown) => {
+            if (error instanceof AiGatewayBudgetError) throw error;
+            return null;
+          });
           if (refreshed && refreshed.items.length > 0) {
             const gapPrefix = "g";
             bucketOutputs.set(bucket, {
