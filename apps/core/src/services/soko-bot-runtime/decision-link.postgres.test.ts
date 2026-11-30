@@ -1,0 +1,712 @@
+import { ssrfSafeFetch } from "@sokosumi/net";
+import { Client } from "pg";
+import {
+  afterAll,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  onTestFinished,
+  vi,
+} from "vitest";
+import {
+  PREPROD_GENERATION_KEY,
+  PREPROD_PAUSE_KEY,
+} from "@/helpers/preprod-control";
+import { delegationJobLink } from "@/helpers/soko-bot-delegation-job";
+import { createNetworkScope } from "@/lib/db/network-scope";
+import prisma from "@/lib/db/prisma";
+import { expectCoreLog } from "@/test/core-log";
+import { recordStatements } from "@/test/record-statements";
+import { onSplitLayout } from "@/test/split-layout";
+import {
+  decisionSellerResponse,
+  seedDecisionJob,
+} from "@/test-fixtures/decision-job";
+import {
+  checkDelegationJobGate,
+  delegation,
+  link,
+} from "@/test-fixtures/delegation-job";
+
+vi.hoisted(() => {
+  if (process.env.DATABASE_SCHEMA_PREPROD === "preprod")
+    vi.stubEnv("NETWORK_PREPROD_ENABLED", "true");
+});
+
+vi.mock("@sokosumi/net", async (original) => ({
+  ...(await original<typeof import("@sokosumi/net")>()),
+  ssrfSafeFetch: vi.fn(),
+}));
+vi.mock("@/helpers/job-purchase-registration", () => ({
+  registerJobPurchase: async () => {},
+}));
+vi.mock("@/helpers/billing-notifications", async (original) => ({
+  ...(await original<typeof import("@/helpers/billing-notifications")>()),
+  notifyLowBalanceAfterCharge: async () => {},
+}));
+
+describe.runIf(process.env.RUN_DATABASE_INTEGRATION_TESTS === "true")(
+  "decision Job links",
+  () => {
+    let db: Client;
+    let world: Awaited<ReturnType<typeof seedDecisionJob>>;
+    beforeAll(async () => {
+      db = new Client({ connectionString: process.env.DATABASE_URL });
+      await db.connect();
+    });
+    afterAll(async () => {
+      vi.unstubAllEnvs();
+      await db?.end();
+      await prisma.$disconnect();
+    });
+    let expectedMissing = 0;
+    beforeEach(async () => {
+      expectedMissing = 0;
+      // Includes tagged and untagged old-shape hires, a sibling tool call and equal split Job IDs.
+      world = await seedDecisionJob(db);
+      vi.mocked(ssrfSafeFetch)
+        .mockReset()
+        .mockImplementation(async (url, init) =>
+          decisionSellerResponse(world.ids.agent, url, init.body),
+        );
+      return async () => {
+        try {
+          await checkDelegationJobGate(
+            db,
+            world.ids.turn,
+            "decision-link",
+            expectedMissing,
+          );
+        } finally {
+          await world.cleanup();
+        }
+      };
+    }, 60000);
+    it("adds the paid hire's Job to only its own reservation, after the seller replies", async () => {
+      const hire = await world.decision("hire_agent");
+      const trace = recordStatements();
+      onTestFinished(trace.restore);
+      const statement = delegationJobLink({
+        scope: world.scope,
+        ...hire.key,
+        jobId: "unused",
+        existing: "refuse",
+      }).text;
+      vi.mocked(ssrfSafeFetch).mockImplementationOnce(async (url, init) => {
+        expect(trace.texts).not.toContain(statement);
+        expect(await hire.reservation()).toMatchObject({
+          outcome: "processing",
+          jobId: null,
+        });
+        expect(await hire.links()).toEqual([]);
+        return decisionSellerResponse(world.ids.agent, url, init.body);
+      });
+      const result = await hire.resolve();
+      const reservation = await hire.reservation();
+      expect(reservation).toMatchObject({
+        jobId: result.resultingEntityId,
+        network: "mainnet",
+      });
+      expect(await hire.links()).toEqual([
+        {
+          delegationId: reservation?.id,
+          network: "mainnet",
+          jobId: result.resultingEntityId,
+        },
+      ]);
+      expect(
+        (
+          await db.query(
+            `SELECT count(*)::int AS n FROM ${link("mainnet")} WHERE "delegationId"=ANY($1::uuid[])`,
+            [[world.ids.mainnet, world.ids.untagged, world.ids.preprod]],
+          )
+        ).rows[0].n,
+      ).toBe(0);
+    });
+    function useSplitInputDelegates() {
+      if (!onSplitLayout) return;
+      const mainnet = world.scope.networkDb;
+      const reads = [
+        vi
+          .spyOn(prisma.jobInput, "findUnique")
+          .mockImplementation((args) => mainnet.jobInput.findUnique(args)),
+        vi
+          .spyOn(prisma.jobEvent, "findFirst")
+          .mockImplementation((args) => mainnet.jobEvent.findFirst(args)),
+        vi
+          .spyOn(prisma.jobInput, "create")
+          .mockImplementation((args) => mainnet.jobInput.create(args)),
+      ];
+      onTestFinished(() => {
+        for (const spy of reads) spy.mockRestore();
+      });
+    }
+
+    async function selectPreprodTurn() {
+      const keys = [PREPROD_PAUSE_KEY, PREPROD_GENERATION_KEY];
+      const saved = await prisma.syncMetadata.findMany({
+        where: { key: { in: keys } },
+      });
+      onTestFinished(async () => {
+        await prisma.syncMetadata.deleteMany({
+          where: { key: { in: keys } },
+        });
+        await prisma.syncMetadata.createMany({ data: saved });
+      });
+      for (const [key, cursorId] of [
+        [PREPROD_PAUSE_KEY, "open"],
+        [PREPROD_GENERATION_KEY, "3"],
+      ]) {
+        await prisma.syncMetadata.upsert({
+          where: { key },
+          create: { key, cursorId, lastSyncedAt: new Date() },
+          update: { cursorId },
+        });
+      }
+      await prisma.sokoBotTurn.update({
+        where: { id: world.ids.turn },
+        data: { network: "preprod", preprodGeneration: 3 },
+      });
+    }
+    it.runIf(onSplitLayout)(
+      "recovers a Preprod hire without issuing a link statement",
+      async () => {
+        await selectPreprodTurn();
+        const scope = createNetworkScope("preprod");
+        await scope.networkDb.job.update({
+          where: { id: world.ids.job },
+          data: { ownerId: world.ids.user },
+        });
+        const hire = await world.decision("hire_agent", "PROCESSING");
+        const row = await prisma.sokoBotDelegation.create({
+          data: {
+            ...hire.key,
+            kind: "JOB",
+            action: "hire_agent",
+            outcome: "processing",
+            network: "preprod",
+            preprodGeneration: 3,
+            jobId: world.ids.job,
+          },
+        });
+        await db.query(
+          `INSERT INTO ${link("preprod")} ("delegationId",network,"jobId") VALUES ($1,'preprod',$2)`,
+          [row.id, world.ids.job],
+        );
+        const trace = recordStatements();
+        try {
+          await expect(hire.resolve()).resolves.toMatchObject({
+            status: "ACCEPTED",
+            resultingEntityId: world.ids.job,
+          });
+          for (const target of [world.scope, scope])
+            for (const existing of ["refuse", "keep"] as const) {
+              const stmt = delegationJobLink({
+                scope: target,
+                ...hire.key,
+                existing,
+                jobId: world.ids.job,
+              });
+              expect(trace.texts).not.toContain(stmt.text);
+            }
+        } finally {
+          trace.restore();
+        }
+        expect(ssrfSafeFetch).not.toHaveBeenCalled();
+      },
+    );
+    it.runIf(onSplitLayout)(
+      "preserves the base failure before W2 while its input reader still uses the shared client",
+      async () => {
+        const input = await world.decision("provide_job_input");
+        await expect(input.resolve()).rejects.toMatchObject({ code: "P2021" });
+        expect(await input.reservation()).toBeNull();
+        expect(await input.links()).toEqual([]);
+        expect(ssrfSafeFetch).not.toHaveBeenCalled();
+      },
+    );
+
+    it.runIf(onSplitLayout)(
+      "keeps a PENDING Preprod hire with a Mainnet reservation at the existing 503",
+      async () => {
+        const hire = await world.decision("hire_agent");
+        await selectPreprodTurn();
+        const row = await prisma.sokoBotDelegation.create({
+          data: {
+            ...hire.key,
+            kind: "JOB",
+            action: "hire_agent",
+            outcome: "failed",
+            network: "mainnet",
+          },
+        });
+        const before = await hire.read();
+        await expect(hire.resolve()).rejects.toMatchObject({ status: 503 });
+        expect(await hire.read()).toEqual(before);
+        expect(await hire.reservation()).toEqual(row);
+        expect(await hire.links()).toEqual([]);
+        expect(ssrfSafeFetch).not.toHaveBeenCalled();
+      },
+    );
+
+    it("commits an input reservation and its link before contacting the seller", async () => {
+      useSplitInputDelegates();
+      const input = await world.decision("provide_job_input");
+      vi.mocked(ssrfSafeFetch).mockImplementationOnce(async (url, init) => {
+        const row = await input.reservation();
+        expect(await input.links()).toEqual([
+          { delegationId: row?.id, network: "mainnet", jobId: world.ids.job },
+        ]);
+        return decisionSellerResponse(world.ids.agent, url, init.body);
+      });
+      await expect(input.resolve()).resolves.toMatchObject({
+        status: "ACCEPTED",
+      });
+      expect(ssrfSafeFetch).toHaveBeenCalledOnce();
+    });
+    it.each([false, true])(
+      "retries an old input reservation with link present %s without writing a link",
+      async (present) => {
+        useSplitInputDelegates();
+        expectedMissing = present ? 0 : 1;
+        const input = await world.decision("provide_job_input");
+        const row = await prisma.sokoBotDelegation.create({
+          data: {
+            ...input.key,
+            kind: "JOB",
+            action: "provide_job_input",
+            network: "mainnet",
+            jobId: world.ids.job,
+            outcome: "failed",
+            updatedAt: new Date("2000-01-01"),
+          },
+        });
+        if (present)
+          await db.query(
+            `INSERT INTO ${link("mainnet")} ("delegationId",network,"jobId") VALUES ($1,'mainnet',$2)`,
+            [row.id, world.ids.job],
+          );
+        const links = await input.links();
+        const before = await input.reservation();
+        const promotion = new Date();
+        await expect(input.resolve()).resolves.toMatchObject({
+          status: "ACCEPTED",
+        });
+        expect(await input.links()).toEqual(links);
+        expect(ssrfSafeFetch).toHaveBeenCalledOnce();
+        const after = await input.reservation();
+        expect(after?.jobId).toBe(before?.jobId);
+        expect(after?.updatedAt.valueOf()).toBeGreaterThanOrEqual(
+          promotion.valueOf(),
+        );
+        const gate = (
+          await db.query(
+            `SELECT count(*) FILTER(WHERE d."jobId" IS NOT NULL AND l."delegationId" IS NULL AND d."updatedAt">=$2)::int AS job_without_link,
+        count(*) FILTER(WHERE l."delegationId" IS NOT NULL AND d."jobId" IS DISTINCT FROM l."jobId")::int AS link_differs_from_column,
+        count(*) FILTER(WHERE l."delegationId" IS NOT NULL AND d.network IS DISTINCT FROM l.network)::int AS link_differs_from_tag
+        FROM ${delegation} d LEFT JOIN ${link("mainnet")} l ON l."delegationId"=d.id WHERE d.id=$1`,
+            [row.id, promotion],
+          )
+        ).rows[0];
+        if (process.env.DECISION_GATE_OUT) {
+          const { appendFileSync } = await import("node:fs");
+          appendFileSync(
+            process.env.DECISION_GATE_OUT,
+            JSON.stringify({
+              network: "mainnet",
+              after: "old W2 retry",
+              present,
+              gate,
+            }) + "\n",
+          );
+        }
+        // Outcome-only retries refresh updatedAt even when the previous release wrote the Job.
+        expect(gate).toEqual({
+          job_without_link: present ? 0 : 1,
+          link_differs_from_column: 0,
+          link_differs_from_tag: 0,
+        });
+      },
+    );
+    it("refuses a failed reservation retagged before the seller claim commits", async () => {
+      const hire = await world.decision("hire_agent");
+      const row = await prisma.sokoBotDelegation.create({
+        data: {
+          ...hire.key,
+          kind: "JOB",
+          action: "hire_agent",
+          outcome: "failed",
+          network: "mainnet",
+        },
+      });
+      const rival = new Client({ connectionString: process.env.DATABASE_URL });
+      await rival.connect();
+      let running: Promise<unknown> | undefined;
+      try {
+        await rival.query("BEGIN");
+        const pid = (await rival.query("SELECT pg_backend_pid() AS pid"))
+          .rows[0].pid;
+        await rival.query(
+          `UPDATE ${delegation} SET network='preprod' WHERE id=$1`,
+          [row.id],
+        );
+        running = hire.resolve().catch((error) => error);
+        let waiting = false;
+        for (let i = 0; i < 300 && !waiting; i++) {
+          waiting = (
+            await db.query(
+              "SELECT EXISTS(SELECT FROM pg_stat_activity WHERE $1=ANY(pg_blocking_pids(pid))) AS waiting",
+              [pid],
+            )
+          ).rows[0].waiting;
+          if (!waiting) await new Promise((resolve) => setTimeout(resolve, 10));
+        }
+        expect(waiting).toBe(true);
+        await rival.query("COMMIT");
+        const answer = await running;
+        expect(ssrfSafeFetch).not.toHaveBeenCalled();
+        expect(answer).toMatchObject({
+          status: 409,
+          kind: "soko_bot_network_stale",
+        });
+      } finally {
+        await rival.query("ROLLBACK");
+        await rival.end();
+        await running;
+      }
+    }, 15000);
+    it("records a retag after the paid claim commits and before the seller replies", async () => {
+      const hire = await world.decision("hire_agent");
+      const row = await prisma.sokoBotDelegation.create({
+        data: {
+          ...hire.key,
+          kind: "JOB",
+          action: "hire_agent",
+          outcome: "failed",
+          network: "mainnet",
+        },
+      });
+      vi.mocked(ssrfSafeFetch).mockImplementationOnce(async (url, init) => {
+        expect(await hire.reservation()).toMatchObject({
+          outcome: "processing",
+          network: "mainnet",
+          jobId: null,
+        });
+        const retag = await db.query(
+          `UPDATE ${delegation} SET network='preprod' WHERE id=$1 RETURNING network`,
+          [row.id],
+        );
+        expect(retag.rows).toEqual([{ network: "preprod" }]);
+        return decisionSellerResponse(world.ids.agent, url, init.body);
+      });
+      await expect(hire.resolve()).rejects.toMatchObject({ code: "P2010" });
+      expect(await hire.reservation()).toMatchObject({
+        network: "preprod",
+        outcome: "ambiguous",
+        jobId: null,
+      });
+      expect(await hire.read()).toMatchObject({ status: "PROCESSING" });
+      expect(await hire.links()).toEqual([]);
+      // Without a durable Job id the existing recovery cannot redispatch the seller.
+      await expect(hire.resolve()).rejects.toThrow(
+        "Pending decision processing outcome is ambiguous",
+      );
+      expect(ssrfSafeFetch).toHaveBeenCalledOnce();
+    });
+    it.each(["W1", "W2", "W3"] as const)(
+      "rolls back after every statement of %s",
+      async (writer) => {
+        if (writer === "W2") useSplitInputDelegates();
+        const net = world.scope.networkDb;
+        const decision = async () =>
+          world.decision(
+            writer === "W2" ? "provide_job_input" : "hire_agent",
+            writer === "W3" ? "PROCESSING" : "PENDING",
+          );
+        // Advance the fault one statement on each call; the first unbroken commit is the control.
+        for (let fault = 1; fault <= 100; fault++) {
+          const call = await decision();
+          if (writer === "W3")
+            await db.query(
+              `UPDATE ${delegation} SET "toolCallId"=$1,outcome='processing' WHERE id=$2`,
+              [call.key.toolCallId, world.ids.mainnet],
+            );
+          const before = await call.reservation();
+          vi.mocked(ssrfSafeFetch).mockClear();
+          const original = Client.prototype.query;
+          let target: Client | undefined,
+            seen = 0,
+            fired = false,
+            atFailure: unknown;
+          const spy = vi
+            .spyOn(Client.prototype, "query")
+            .mockImplementation(function (this: Client, ...args: unknown[]) {
+              const execute = original as (
+                ...args: unknown[]
+              ) => Promise<unknown>;
+              const sql =
+                typeof args[0] === "string"
+                  ? args[0]
+                  : (args[0] as { text: string }).text;
+              if (this === db) return execute.apply(this, args);
+              if (
+                sql === "BEGIN" &&
+                (writer !== "W1" ||
+                  vi.mocked(ssrfSafeFetch).mock.calls.length > 0)
+              )
+                target = this;
+              const result = execute.apply(this, args);
+              if (this !== target || sql === "BEGIN") return result;
+              if (sql === "ROLLBACK" || sql === "COMMIT") {
+                target = undefined;
+                return result;
+              }
+              if (++seen === fault) {
+                fired = true;
+                return result
+                  .then(() => execute.call(this, "SELECT 1 / 0"))
+                  .catch(async (error: unknown) => {
+                    atFailure = (
+                      await db.query(
+                        `SELECT outcome,"jobId" FROM ${delegation} WHERE "turnId"=$1 AND "toolCallId"=$2`,
+                        [call.key.turnId, call.key.toolCallId],
+                      )
+                    ).rows[0];
+                    throw error;
+                  });
+              }
+              return result;
+            } as never);
+          let committed = false;
+          try {
+            const answer = await call.resolve();
+            expect(answer.status).toBe("ACCEPTED");
+            committed = true;
+          } catch (error) {
+            if (!fired) throw error;
+          } finally {
+            spy.mockRestore();
+          }
+          if (!fired) {
+            expect(committed).toBe(true);
+            expect(await call.links()).toHaveLength(1);
+            expect(seen).toBeGreaterThan(1);
+            return;
+          }
+          expect(committed).toBe(false);
+          expect(await call.links()).toEqual([]);
+          if (writer === "W1") {
+            expect(atFailure).toEqual({ outcome: "processing", jobId: null });
+            expect(await call.reservation()).toMatchObject({
+              outcome: "ambiguous",
+              jobId: null,
+            });
+            expect(await call.read()).toMatchObject({ status: "PROCESSING" });
+            expect(
+              await net.job.count({
+                where: { creatorSokoBotId: world.ids.bot },
+              }),
+            ).toBe(0);
+            expect(
+              await net.transaction.count({
+                where: { userId: world.ids.user, amount: { lt: 0n } },
+              }),
+            ).toBe(0);
+            expect(
+              await net.creditConsumption.count({
+                where: { bucket: { userId: world.ids.user } },
+              }),
+            ).toBe(0);
+            expect(ssrfSafeFetch).toHaveBeenCalledOnce();
+          } else if (writer === "W2") {
+            expect(await call.reservation()).toBeNull();
+            expect(ssrfSafeFetch).not.toHaveBeenCalled();
+          } else {
+            expect(await call.reservation()).toEqual(before);
+            expect(await call.read()).toMatchObject({ status: "PROCESSING" });
+          }
+        }
+        throw new Error("Writer transaction did not reach its control commit");
+      },
+      60000,
+    );
+    it.each(["40001", "40P01"] as const)(
+      "retries a link conflict %s only in the existing Serializable writers",
+      async (sqlstate) => {
+        for (const [writer, tool] of [
+          ["W1", "hire_agent"],
+          ["W2", "provide_job_input"],
+          ["W3", "hire_agent"],
+        ] as const) {
+          if (writer === "W2") useSplitInputDelegates();
+          for (const count of writer === "W3" ? [2] : [8, 2]) {
+            const decision = await world.decision(
+              tool,
+              writer === "W3" ? "PROCESSING" : "PENDING",
+            );
+            if (writer === "W3")
+              await db.query(
+                `UPDATE ${delegation} SET "toolCallId"=$1,outcome='processing' WHERE id=$2`,
+                [decision.key.toolCallId, world.ids.mainnet],
+              );
+            const before = await decision.reservation();
+            const seq = "public.decision_link_attempts";
+            const fn = "public.refuse_decision_link";
+            const table = link("mainnet");
+            try {
+              await db.query(`CREATE SEQUENCE ${seq}`);
+              await db.query(`CREATE FUNCTION ${fn}() RETURNS trigger LANGUAGE plpgsql AS $$
+              BEGIN
+                IF EXISTS(SELECT FROM ${delegation} WHERE id=NEW."delegationId" AND "toolCallId"=TG_ARGV[2])
+                    AND nextval('public.decision_link_attempts')<=TG_ARGV[0]::int THEN
+                  RAISE EXCEPTION 'fixture link conflict' USING ERRCODE=TG_ARGV[1];
+                END IF;
+                RETURN NEW;
+              END $$`);
+              await db.query(
+                `CREATE TRIGGER refuse_decision_link BEFORE INSERT ON ${table} FOR EACH ROW EXECUTE FUNCTION ${fn}('${count}','${sqlstate}','${decision.key.toolCallId}')`,
+              );
+              if (writer === "W3") {
+                await expect(decision.resolve()).rejects.toMatchObject({
+                  code: "P2010",
+                });
+                expect(await decision.read()).toMatchObject({
+                  status: "PROCESSING",
+                });
+                expect(await decision.reservation()).toEqual(before);
+                expect(await decision.links()).toEqual([]);
+              } else if (count === 8) {
+                await expect(decision.resolve()).rejects.toMatchObject({
+                  status: 409,
+                  cause: { kind: "concurrency_conflict" },
+                });
+                expect(await decision.links()).toEqual([]);
+                if (writer === "W1")
+                  expect(await decision.reservation()).toMatchObject({
+                    jobId: null,
+                    outcome: "ambiguous",
+                  });
+                else expect(await decision.reservation()).toBeNull();
+              } else {
+                await expect(decision.resolve()).resolves.toMatchObject({
+                  status: "ACCEPTED",
+                });
+                expect(await decision.links()).toHaveLength(1);
+              }
+              const { rows } = await db.query(
+                `SELECT last_value::int AS attempts FROM ${seq}`,
+              );
+              expect(rows[0].attempts).toBe(
+                writer === "W3" ? 1 : count === 8 ? 8 : 3,
+              );
+            } finally {
+              await db.query(
+                `DROP TRIGGER IF EXISTS refuse_decision_link ON ${table}`,
+              );
+              await db.query(`DROP FUNCTION IF EXISTS ${fn}()`);
+              await db.query(`DROP SEQUENCE IF EXISTS ${seq}`);
+            }
+          }
+        }
+      },
+      60000,
+    );
+    it.each(["skip", "duplicate"] as const)(
+      "rolls back a paid hire when its first link is %s",
+      async (mode) => {
+        const hire = await world.decision("hire_agent");
+        const table = mode === "skip" ? link("mainnet") : delegation;
+        const body =
+          mode === "skip"
+            ? `IF EXISTS (SELECT FROM ${delegation} WHERE id=NEW."delegationId" AND "toolCallId"=TG_ARGV[0]) THEN RETURN NULL; END IF;`
+            : `IF NEW."toolCallId"=TG_ARGV[0] AND NEW."jobId" IS DISTINCT FROM OLD."jobId" THEN
+             INSERT INTO ${link("mainnet")} ("delegationId",network,"jobId") VALUES(NEW.id,NEW.network,NEW."jobId");
+           END IF;`;
+        try {
+          await db.query(
+            `CREATE FUNCTION public.test_first_decision_link() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN ${body} RETURN NEW; END $$`,
+          );
+          await db.query(
+            `CREATE TRIGGER test_first_decision_link ${mode === "skip" ? "BEFORE INSERT" : "AFTER UPDATE"} ON ${table} FOR EACH ROW EXECUTE FUNCTION public.test_first_decision_link('${hire.key.toolCallId}')`,
+          );
+          if (mode === "skip")
+            await expect(hire.resolve()).rejects.toThrow(
+              "Agent hire reservation changed before local commit",
+            );
+          else
+            await expect(hire.resolve()).rejects.toMatchObject({
+              code: "P2010",
+            });
+          expect(ssrfSafeFetch).toHaveBeenCalledOnce();
+          expect(await hire.reservation()).toMatchObject({
+            jobId: null,
+            outcome: "ambiguous",
+          });
+          expect(await hire.links()).toEqual([]);
+        } finally {
+          await db.query(
+            `DROP TRIGGER IF EXISTS test_first_decision_link ON ${table}`,
+          );
+          await db.query(
+            "DROP FUNCTION IF EXISTS public.test_first_decision_link()",
+          );
+        }
+      },
+    );
+    it("leaves a refused seller hire unlinked", async () => {
+      const hire = await world.decision("hire_agent");
+      expectCoreLog("warn", "A seller's start_job call failed", 1);
+      vi.mocked(ssrfSafeFetch).mockResolvedValueOnce(
+        new Response(null, { status: 422 }),
+      );
+      await expect(hire.resolve()).rejects.toThrow();
+      expect(await hire.reservation()).toMatchObject({
+        jobId: null,
+        outcome: "failed",
+      });
+      expect(await hire.links()).toEqual([]);
+    });
+    it.each([false, true])(
+      "recovers a processing hire with existing link %s",
+      async (present) => {
+        const hire = await world.decision("hire_agent", "PROCESSING");
+        await db.query(
+          `UPDATE ${delegation} SET "toolCallId"=$1,outcome='processing' WHERE id=$2`,
+          [hire.key.toolCallId, world.ids.mainnet],
+        );
+        if (present)
+          await db.query(
+            `INSERT INTO ${link("mainnet")} ("delegationId",network,"jobId") VALUES ($1,'mainnet',$2)`,
+            [world.ids.mainnet, world.ids.job],
+          );
+        const trace = recordStatements();
+        try {
+          await expect(hire.resolve()).resolves.toMatchObject({
+            status: "ACCEPTED",
+            resultingEntityId: world.ids.job,
+          });
+        } finally {
+          trace.restore();
+        }
+        expect(await hire.links()).toEqual([
+          {
+            delegationId: world.ids.mainnet,
+            network: "mainnet",
+            jobId: world.ids.job,
+          },
+        ]);
+        const start = trace.texts.indexOf("BEGIN");
+        const end = trace.texts.indexOf("COMMIT", start);
+        expect(
+          trace.clients
+            .slice(start, end + 1)
+            .every((client) => client === trace.clients[start]),
+        ).toBe(true);
+        expect(trace.texts.slice(start, end + 1)).toHaveLength(6);
+        expect(ssrfSafeFetch).not.toHaveBeenCalled();
+      },
+    );
+  },
+);

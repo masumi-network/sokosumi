@@ -1,5 +1,7 @@
+import { appendFileSync } from "node:fs";
 import type { Client } from "pg";
 import { v7 as uuidv7 } from "uuid";
+import { expect } from "vitest";
 
 import { onSplitLayout, testSchemaNames } from "@/test/split-layout";
 
@@ -71,4 +73,43 @@ export async function seed(db: Client) {
     [ids.mainnet, ids.preprod, ids.untagged, ids.turn, ids.job],
   );
   return ids;
+}
+
+// These writers are checked against historical rows with an updatedAt before fixture promotion.
+export async function markHistoricalDelegations(db: Client, turnId: string) {
+  await db.query(
+    `UPDATE ${delegation} SET "updatedAt"=TIMESTAMP '2000-01-01' WHERE "turnId"=$1`,
+    [turnId],
+  );
+}
+
+export async function checkDelegationJobGate(
+  db: Client,
+  turnId: string,
+  fixture: string,
+  missing = 0,
+) {
+  for (const network of networks) {
+    const {
+      rows: [counts],
+    } = await db.query(
+      `SELECT
+      count(*) FILTER(WHERE d."jobId" IS NOT NULL AND l."delegationId" IS NULL AND d."updatedAt">=$2)::int AS job_without_link,
+      count(*) FILTER(WHERE l."delegationId" IS NOT NULL AND d."jobId" IS DISTINCT FROM l."jobId")::int AS link_differs_from_column,
+      count(*) FILTER(WHERE l."delegationId" IS NOT NULL AND d.network IS DISTINCT FROM l.network)::int AS link_differs_from_tag
+      FROM ${delegation} d LEFT JOIN ${link(network)} l ON l."delegationId"=d.id
+      WHERE d."turnId"=$1 AND (${onSplitLayout ? `COALESCE(d.network,'mainnet')='${network}' OR l."delegationId" IS NOT NULL` : "true"})`,
+      [turnId, new Date("2001-01-01")],
+    );
+    if (process.env.DECISION_GATE_OUT)
+      appendFileSync(
+        process.env.DECISION_GATE_OUT,
+        JSON.stringify({ fixture, network, counts }) + "\n",
+      );
+    expect(counts).toEqual({
+      job_without_link: network === "mainnet" ? missing : 0,
+      link_differs_from_column: 0,
+      link_differs_from_tag: 0,
+    });
+  }
 }
