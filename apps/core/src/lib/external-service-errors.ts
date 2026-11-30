@@ -1,5 +1,8 @@
 import * as Sentry from "@sentry/node";
 
+import { isPrismaTransactionConflict } from "@/helpers/prisma";
+import { networkUsesSharedSchema } from "@/lib/network";
+
 import { recordCoreError, recordCoreWarning } from "./evlog.js";
 import { messageSafeErrorFields } from "./safe-error-fields.js";
 import { getEnvSecrets, redactDeep } from "./secret-redaction.js";
@@ -106,6 +109,16 @@ export function isTransientUpstreamHttpError(error: unknown): boolean {
 export function isTransientPrismaError(error: unknown): boolean {
   const code = getPrismaErrorCode(error);
   if (code === "P2034" || code === "P2028" || code === "P1017") {
+    return true;
+  }
+  // The split layout runs raw SQL: a statement that loses a deadlock or a
+  // serialization race surfaces as P2010 with the driver's SQLSTATE
+  // (40P01, 40001) instead of the P2034 a model call answers. Callers retry it.
+  if (
+    code === "P2010" &&
+    !networkUsesSharedSchema() &&
+    isPrismaTransactionConflict(error)
+  ) {
     return true;
   }
 

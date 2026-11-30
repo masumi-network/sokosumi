@@ -175,6 +175,9 @@ async function load(env: Record<string, string>) {
   const { networkUsesSharedSchema } = await import("@/lib/db/network-scope");
   const { serializableTransaction } = await import("@/lib/db/transaction");
   const { isPrismaTransactionConflict } = await import("@/helpers/prisma");
+  const { isTransientPrismaError } = await import(
+    "@/lib/external-service-errors"
+  );
   const { sokoBotControlPlane } = await import(
     "@/services/soko-bot-control-plane.service"
   );
@@ -213,6 +216,7 @@ async function load(env: Record<string, string>) {
     payerTransaction,
     serializableTransaction,
     isPrismaTransactionConflict,
+    isTransientPrismaError,
     writeOffUnlessLiveCuso: cusoCredits.writeOffUnlessLiveCuso,
     createCompensatingRefund,
     cusoVersionId: CMO_SOKO_BOT_VERSION_IDS[0],
@@ -1825,6 +1829,9 @@ describe.runIf(enabled)(
               : { code: "P2034" },
           );
           expect(loaded.isPrismaTransactionConflict(stale)).toBe(true);
+          // Transient for Sentry on both layouts: P2034 always, and the split
+          // layout's raw P2010 with SQLSTATE 40001 since it names the SQLSTATE.
+          expect(loaded.isTransientPrismaError(stale)).toBe(true);
           // The retry saw the Cuso live: the Project keeps its credit.
           expect(projectCentsLeft(await world.rows(), payer.projectId)).toBe(
             CREDIT,
