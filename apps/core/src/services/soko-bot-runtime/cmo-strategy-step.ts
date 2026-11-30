@@ -34,6 +34,7 @@ import {
   applyCmoChange,
   type CmoApplyOutcome,
   type CmoTurnSourceExcerpts,
+  formatProjectLocalDate,
   loadPreviousAssistantReply,
   loadTurnSourceExcerpts,
   ownerChatApproves,
@@ -60,6 +61,7 @@ import {
   listMarketingStrategyPosts,
   type MarketingStrategyPost,
   parseMarketingPlan,
+  planTimeZone,
   UNPUBLISHED_POST_STATUSES,
   withMarketingFiles,
 } from "@/services/marketing-strategy.service";
@@ -1494,16 +1496,18 @@ export function cmoStrategyStepAnswer(
     const refusedNote = hasRefused
       ? " Some planned post edits could not be applied (see postsNotChanged); tell the owner each refused edit and why."
       : "";
+    const chatSummaryNote =
+      " In your final chat message itself (not only in a report card), state concisely the exact changes applied (including old vs new values, dates, or channels), which posts or drafts changed versus remained untouched, and anything still in draft, unlaunched, or waiting for the owner's action.";
     const next = hasReceipts
-      ? `The owner's message approved the change, and Core applied it to the month's upcoming posts as postsChanged lists. Nothing was published.${refusedNote} Do the rest of what the owner asked in this turn, then tell them what the change does (toOwner says it) and which posts changed: only what postsChanged says.${outsideNote}${clippedNote}${incompleteNote}`
+      ? `The owner's message approved the change, and Core applied it to the month's upcoming posts as postsChanged lists. Nothing was published.${refusedNote} Do the rest of what the owner asked in this turn, then tell them what the change does (toOwner says it) and which posts changed: only what postsChanged says (plus any standalone post edits confirmed by direct social post tools).${chatSummaryNote}${outsideNote}${clippedNote}${incompleteNote}`
       : hasRefused
-        ? `The owner's message approved the change, but Core could not apply the planned post edits — see postsNotChanged for each refused edit and why. Do not tell the owner no post needed to change; report every failed edit and its reason from postsNotChanged, and do the rest of what the owner asked.${outsideNote}${clippedNote}${incompleteNote}`
+        ? `The owner's message approved the change, but Core could not apply the planned post edits, see postsNotChanged for each refused edit and why. Do not tell the owner no post needed to change; report every failed edit and its reason from postsNotChanged, and do the rest of what the owner asked.${chatSummaryNote}${outsideNote}${clippedNote}${incompleteNote}`
         : outsideIncomplete ||
             detailsTruncated ||
             outsidePosts.length > 0 ||
             moreCount > 0
-          ? `The owner's message approved the change, and no planned calendar body rewrite was needed.${outsideNote}${clippedNote}${incompleteNote} Do the rest of what the owner asked, then tell them what the change does (toOwner says it).`
-          : "The owner's message approved the change. No upcoming post needed to change. Do the rest of what the owner asked, then tell them what the change does (toOwner says it) and that no planned post had to change.";
+          ? `The owner's message approved the change, and no planned calendar body rewrite was needed.${outsideNote}${clippedNote}${incompleteNote} Do the rest of what the owner asked, then tell them what the change does (toOwner says it).${chatSummaryNote}`
+          : `The owner's message approved the change. No upcoming post needed to change. Do the rest of what the owner asked, then tell them what the change does (toOwner says it) and that no planned post had to change.${chatSummaryNote}`;
     return {
       ...saved,
       toOwner: end.toOwner,
@@ -1530,7 +1534,7 @@ export function cmoStrategyStepAnswer(
       ...(surfaceOutside ? outsideFields : {}),
       next: surfaceOutside
         ? `The change is saved as a new strategy version that waits for the owner's approval; no planned post has changed yet. Do the rest of what the owner asked in this turn, then tell them what the change does (toOwner says it), that it takes effect once they approve it, and what else you did.${outsideNote}${clippedNote}${incompleteNote}`
-        : "The change is saved as a new strategy version that waits for the owner's approval; no upcoming post has changed yet. Do the rest of what the owner asked in this turn, then tell them what the change does (toOwner says it), that it takes effect once they approve it, and what else you did.",
+        : "The change is saved as a new strategy version that waits for the owner's approval; this strategy version has not changed any planned posts yet. Do the rest of what the owner asked in this turn, then tell them what the change does (toOwner says it), that the strategy change takes effect once they approve it, and what else you did.",
     };
   }
   return {
@@ -1550,6 +1554,11 @@ export interface OwnerApplyGateResult {
   costUsd: number;
 }
 
+async function resolveCusoTimeZone(sokoBotId: string): Promise<string> {
+  const cuso = await findCusoForBot(sokoBotId);
+  return cuso ? planTimeZone(cuso.projectId) : "UTC";
+}
+
 /**
  * Decides before generation whether this chat change carries the owner's
  * direct approval (G1: top-level direct human owner/admin chat, never a
@@ -1563,14 +1572,19 @@ export async function resolveOwnerApplyGate(
       id: string;
       versionId: string | null;
       actingUserId: string | null;
+      sokoBotId?: string;
     };
     strategyTurn: boolean;
     change: string | null;
     ownerMessage: string;
+    /** Originating owner turn timestamp for resolving relative dates in intent check. */
+    ownerMessageAt?: Date;
   },
   deps: {
     approves?: typeof ownerChatApproves;
     previousReply?: typeof loadPreviousAssistantReply;
+    loadSourceExcerpts?: typeof loadTurnSourceExcerpts;
+    loadTimeZone?: (sokoBotId: string) => Promise<string>;
     requestsChange?: typeof ownerChatRequestsChange;
   } = {},
 ): Promise<OwnerApplyGateResult> {
@@ -1586,13 +1600,30 @@ export async function resolveOwnerApplyGate(
   if (!(await approves(input.turn))) {
     return { apply: false, costUsd: 0 };
   }
-  const previousAssistantReply = await (
-    deps.previousReply ?? loadPreviousAssistantReply
-  )(input.turn.id);
+  const loadSources = deps.loadSourceExcerpts ?? loadTurnSourceExcerpts;
+  const loadTimeZone = deps.loadTimeZone ?? resolveCusoTimeZone;
+  const [previousAssistantReply, sourceReads, timeZone] = await Promise.all([
+    (deps.previousReply ?? loadPreviousAssistantReply)(input.turn.id),
+    loadSources(input.turn.id).catch(
+      (): CmoTurnSourceExcerpts | undefined => undefined,
+    ),
+    input.ownerMessageAt
+      ? input.turn.sokoBotId
+        ? loadTimeZone(input.turn.sokoBotId).catch(() => "UTC")
+        : Promise.resolve("UTC")
+      : Promise.resolve(undefined),
+  ]);
+  const currentDate =
+    input.ownerMessageAt && timeZone
+      ? formatProjectLocalDate(input.ownerMessageAt, timeZone)
+      : undefined;
   const intent = await (deps.requestsChange ?? ownerChatRequestsChange)({
     ownerMessage: input.ownerMessage,
     proposedChange: input.change,
     previousAssistantReply,
+    ...(sourceReads ? { sourceExcerpts: sourceReads.excerpts } : {}),
+    ...(currentDate ? { currentDate } : {}),
+    ...(timeZone ? { timeZone } : {}),
   });
   if (!intent.approved) {
     return {
@@ -2053,6 +2084,7 @@ export async function writeCmoStrategy(
           strategyTurn,
           change,
           ownerMessage: turn.userMessage,
+          ownerMessageAt: turn.createdAt,
         }).catch(
           (): OwnerApplyGateResult => ({
             apply: false,

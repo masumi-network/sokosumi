@@ -14995,7 +14995,7 @@
         "statisticsMissing": "Statistics are not set up",
         "analyticsNotice": {
           "title": "Google Analytics is not connected",
-          "impact": "Analytics shows how many visits the pages in this audit receive."
+          "impact": "Prioritize full audit findings with traffic and conversion data."
         },
         "demand": {
           "title": "Checked keywords with the most searches",

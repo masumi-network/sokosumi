@@ -19,6 +19,7 @@ import {
   applyAutoResultCardsSkill,
   applyAutoResultCardsToolDescription,
 } from "./auto-result-cards.js";
+import { cmoAppliesChanges } from "./cmo-apply-changes-skill.js";
 import { CMO_MODEL_TRIALS } from "./cmo-model-trials.js";
 import { cmoWritesMonthAtOnce } from "./cmo-skills.js";
 import { cmoV1 } from "./cmo-v1.js";
@@ -27,7 +28,12 @@ import { cmoV3 } from "./cmo-v3.js";
 import { cmoV4 } from "./cmo-v4.js";
 import { cmoV5 } from "./cmo-v5.js";
 import { cmoV6 } from "./cmo-v6.js";
-import { cmoV7 } from "./cmo-v7.js";
+import {
+  CARD_THEN_ANSWER,
+  CARD_THEN_SELF_CONTAINED_ANSWER_RULE,
+  CARD_THEN_SHORT_ANSWER_RULE,
+  cmoV7,
+} from "./cmo-v7.js";
 import { cmoV8 } from "./cmo-v8.js";
 import { cmoV9 } from "./cmo-v9.js";
 import { cmoV10 } from "./cmo-v10.js";
@@ -274,10 +280,16 @@ const SEND_MESSAGE_DESCRIPTION_REWRITES: Readonly<
   ],
 };
 
+const CMO_CONCISE_WRITE_STRATEGY_CHANGE_REWRITE: readonly [string, string] = [
+  "with change (the owner's request in their own words, plus what the chat says it needs)",
+  "with change (keep it concise: 2 to 4 plain sentences in the owner's words stating what the owner asked to change and the key verified facts or dates, not a long essay)",
+];
+
 /** A tool's description as this version's bot reads it. */
 export function sokoBotToolDescription(
   capability: SokoBotCapability,
-  version: Pick<SokoBotVersion, "texts" | "autoResultCards" | "messaging">,
+  version: Pick<SokoBotVersion, "texts" | "autoResultCards" | "messaging"> &
+    Partial<Pick<SokoBotVersion, "skills" | "cmoChatGuidance">>,
 ): string {
   const base =
     version.texts === "cmo"
@@ -287,7 +299,7 @@ export function sokoBotToolDescription(
     version.messaging === "send_message"
       ? SEND_MESSAGE_DESCRIPTION_REWRITES[capability]
       : undefined;
-  const rewritten = swaps
+  let rewritten = swaps
     ? swaps.reduce((text, [from, to]) => {
         if (!text.includes(from))
           throw new Error(
@@ -296,6 +308,20 @@ export function sokoBotToolDescription(
         return text.replaceAll(from, to);
       }, base)
     : base;
+  if (
+    capability === "write_strategy" &&
+    version.texts === "cmo" &&
+    (version.cmoChatGuidance === true ||
+      (version.skills !== undefined && cmoAppliesChanges(version.skills)))
+  ) {
+    const [from, to] = CMO_CONCISE_WRITE_STRATEGY_CHANGE_REWRITE;
+    if (!rewritten.includes(from)) {
+      throw new Error(
+        `cmo concise write_strategy description rewrite no longer finds: ${from}`,
+      );
+    }
+    rewritten = rewritten.replaceAll(from, to);
+  }
   return applyAutoResultCardsToolDescription(capability, rewritten, version);
 }
 
@@ -352,6 +378,19 @@ export interface SokoBotPromptTurn {
 }
 
 /**
+ * Whether a CMO version opts into self-contained chat replies (summarizing
+ * confirmed changes directly in chat instead of pointing only to the card).
+ */
+export function cmoSelfContainedChatReply(
+  version: Pick<SokoBotVersion, "profile" | "cmoChatGuidance" | "skills">,
+): boolean {
+  return (
+    version.profile === "cmo" &&
+    (version.cmoChatGuidance === true || cmoAppliesChanges(version.skills))
+  );
+}
+
+/**
  * Base prompt followed by the turn's skills: every skill in full, or for a
  * version that loads skills on demand, the ones the turn always needs and
  * an index of the rest.
@@ -362,9 +401,21 @@ export function composeSystemPrompt(
   turn?: SokoBotPromptTurn,
 ): string {
   const perBot = version.skillsOnDemand ? [] : personaPrompt(version, persona);
+  const rawPrompt = version.systemPrompt.trim();
+  const basePrompt = cmoSelfContainedChatReply(version)
+    ? rawPrompt.includes(CARD_THEN_SHORT_ANSWER_RULE)
+      ? rawPrompt.replace(
+          CARD_THEN_SHORT_ANSWER_RULE,
+          CARD_THEN_SELF_CONTAINED_ANSWER_RULE,
+        )
+      : rawPrompt.replace(
+          CARD_THEN_ANSWER,
+          CARD_THEN_SELF_CONTAINED_ANSWER_RULE,
+        )
+    : rawPrompt;
   return [
     ...perBot.slice(0, 1),
-    version.systemPrompt.trim(),
+    basePrompt,
     ...(version.parallelReads ? [PARALLEL_READS_GUIDANCE] : []),
     ...(version.profile === "cmo" && version.cmoChatGuidance
       ? [CMO_CHAT_GUIDANCE]

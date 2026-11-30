@@ -60,6 +60,7 @@
     "format": "biome format --write .",
     "format:check": "biome format .",
     "test": "vitest run",
+    "test:quick": "vitest run --since-last-run",
     "test:specs": "node --test scripts/fetch-specs.test.mjs",
     "test:ci": "vitest run && pnpm run test:specs",
     "test:watch": "vitest",

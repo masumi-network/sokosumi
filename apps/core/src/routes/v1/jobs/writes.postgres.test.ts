@@ -193,6 +193,23 @@ const basePath = new URL("./writes.base.json", import.meta.url);
 const CLOCK = new Date("2026-11-28T10:00:00.000Z");
 const WRITE_CLOCK = new Date("2026-11-28T10:05:00.000Z");
 
+// The payment node's POST /purchase/request-refund reply. NextAction is
+// required by the spec, and the generated response transformer reads it, so a
+// reply without it throws inside the client and the route answers 422.
+function refundNodeReply(): Response {
+  return Response.json({
+    data: {
+      createdAt: CLOCK,
+      updatedAt: CLOCK,
+      NextAction: {
+        requestedAction: "SetRefundRequestedRequested",
+        errorType: null,
+        errorNote: null,
+      },
+    },
+  });
+}
+
 const OWNER_ID = "jw-owner";
 const ADMIN_ID = "jw-admin";
 const MEMBER_ID = "jw-member";
@@ -1085,9 +1102,7 @@ async function expectPreprodWriteRefusals(
   await client.connect();
   const payment = vi
     .spyOn(globalThis, "fetch")
-    .mockResolvedValue(
-      Response.json({ data: { createdAt: CLOCK, updatedAt: CLOCK } }),
-    );
+    .mockResolvedValue(refundNodeReply());
   try {
     for (const [method, path, body] of writes) {
       const answer = await runCase(
@@ -1702,9 +1717,7 @@ describe.runIf(enabled && !onSplitLayout)(
           WHERE datname = current_database() AND state = 'idle in transaction'
         `;
           expect(open).toEqual([{ count: 0 }]);
-          return Response.json({
-            data: { createdAt: CLOCK, updatedAt: CLOCK },
-          });
+          return refundNodeReply();
         });
       try {
         const id = "jw-refund-public";
@@ -1762,9 +1775,7 @@ describe.runIf(enabled && !onSplitLayout)(
       const world = await buildWorld({ preprodOn: false });
       const node = vi
         .spyOn(globalThis, "fetch")
-        .mockResolvedValue(
-          Response.json({ data: { createdAt: CLOCK, updatedAt: CLOCK } }),
-        );
+        .mockResolvedValue(refundNodeReply());
       try {
         const id = "jw-refund-preprod-off";
         const db = world.createNetworkScope("mainnet").networkDb;
@@ -3297,9 +3308,7 @@ describe.runIf(enabled && onSplitLayout)(
           WHERE datname = current_database() AND state = 'idle in transaction'
         `;
           expect(open).toEqual([{ count: 0 }]);
-          return Response.json({
-            data: { createdAt: CLOCK, updatedAt: CLOCK },
-          });
+          return refundNodeReply();
         });
       onTestFinished(() => {
         node.mockRestore();
@@ -3398,7 +3407,7 @@ describe.runIf(enabled && onSplitLayout)(
       await preprod.jobPurchase.update({ where: { id }, data: { externalId } });
       node.mockImplementationOnce(async () => {
         await preprod.jobPurchase.delete({ where: { id } });
-        return Response.json({ data: { createdAt: CLOCK, updatedAt: CLOCK } });
+        return refundNodeReply();
       });
       const vanished = await runCase(
         world,
@@ -3440,9 +3449,7 @@ describe.runIf(enabled && onSplitLayout)(
         );
         const node = vi
           .spyOn(globalThis, "fetch")
-          .mockResolvedValue(
-            Response.json({ data: { createdAt: CLOCK, updatedAt: CLOCK } }),
-          );
+          .mockResolvedValue(refundNodeReply());
         onTestFinished(() => {
           node.mockRestore();
         });

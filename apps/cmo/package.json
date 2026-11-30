@@ -15,6 +15,7 @@
     "check": "biome check .",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
+    "test:quick": "vitest run --since-last-run",
     "test:ci": "vitest run"
   },
   "dependencies": {

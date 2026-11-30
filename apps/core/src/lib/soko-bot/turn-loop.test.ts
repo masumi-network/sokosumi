@@ -76,6 +76,7 @@ import {
 import { expectCoreLogWhys } from "@/test/core-log";
 import { withPromptCache } from "./stream-model-call";
 import {
+  actionProofInstruction,
   finishTurn,
   isOwnerDirected,
   isOwnerScheduleTurnBudget,
@@ -83,6 +84,7 @@ import {
   OWNER_SCHEDULE_WEB_TAINT_NOTE,
   offeredCapabilities,
   PENDING_STRATEGY_LABEL,
+  PENDING_STRATEGY_WITH_POST_CHANGES_LABEL,
   prepareDeferredTools,
   promptCacheKey,
   RuntimeEventLog,
@@ -91,6 +93,7 @@ import {
   SANDBOX_GUIDANCE,
   SOKO_BOT_INPUT_TOKEN_BUDGETS,
   SokoBotTaintedActionError,
+  scheduleConfirmedLabel,
   sokoBotInputTokenBudget,
   sokoBotMaxSteps,
   sokoBotToolCallTimeoutMs,
@@ -749,6 +752,155 @@ describe("finishTurn", () => {
     );
   });
 
+  it("includes committed schedule name, timing, timezone, status, and prompt in confirmedChanges", async () => {
+    toolCallFind.mockResolvedValue([
+      {
+        capability: "update_schedule",
+        result: {
+          id: "sched-1",
+          name: "Monday standup report",
+          cronExpression: "30 7 * * 1",
+          timezone: "Europe/Berlin",
+          enabled: true,
+          prompt:
+            "Post the weekly status update covering completed tasks and upcoming priorities.",
+        },
+      },
+    ]);
+    claimsActionMock.mockResolvedValueOnce(false);
+
+    await finish(
+      "Moved the Monday standup report to Mondays at 07:30 Europe/Berlin and dropped the stuck-work section.",
+      true,
+    );
+
+    expect(claimsActionMock).toHaveBeenCalledWith(
+      "Moved the Monday standup report to Mondays at 07:30 Europe/Berlin and dropped the stuck-work section.",
+      [
+        'Updated schedule "Monday standup report" (cron: 30 7 * * 1 (Mondays at 07:30); timezone: Europe/Berlin; enabled; prompt: Post the weekly status update covering completed tasks and upcoming priorities.)',
+      ],
+    );
+    expect(buildActionResponseMock.mock.calls[0]?.[5]).toEqual({
+      kind: "REPORT",
+      message:
+        "Moved the Monday standup report to Mondays at 07:30 Europe/Berlin and dropped the stuck-work section.",
+      question: null,
+      observationToolCallIds: [],
+    });
+  });
+
+  it("distinguishes one-time schedules from recurring crons and formats duplicate Sunday and weekend crons accurately", async () => {
+    const { resolveScheduleTiming } = await import(
+      "@/services/soko-bot-schedule.service"
+    );
+    const now = new Date("2026-12-01T00:00:00Z");
+    const once = resolveScheduleTiming(
+      { runAt: "2027-01-09T09:00:00.000Z", timezone: "UTC" },
+      now,
+    );
+    const yearly = resolveScheduleTiming(
+      { cronExpression: once.cronExpression, timezone: "UTC" },
+      now,
+    );
+    const onceLabel = scheduleConfirmedLabel("create_schedule", {
+      ...once,
+      timezone: "UTC",
+    });
+    const yearlyLabel = scheduleConfirmedLabel("create_schedule", {
+      ...yearly,
+      timezone: "UTC",
+    });
+    expect(onceLabel).not.toEqual(yearlyLabel);
+    expect(onceLabel).toContain("one-time");
+    expect(onceLabel).toContain("runAt: 2027-01-09T09:00:00.000Z");
+    expect(onceLabel).not.toContain("cron:");
+    expect(yearlyLabel).toContain("cron: 0 9 9 1 *");
+    expect(yearlyLabel).toContain("nextRunAt: 2027-01-09T09:00:00.000Z");
+
+    expect(
+      scheduleConfirmedLabel("update_schedule", {
+        cronExpression: "0 9 * * 0,7",
+        timezone: "UTC",
+      }),
+    ).toBe(
+      "Updated schedule (cron: 0 9 * * 0,7 (Sundays at 09:00); timezone: UTC)",
+    );
+    expect(
+      scheduleConfirmedLabel("update_schedule", {
+        cronExpression: "0 9 * * 6,7",
+        timezone: "UTC",
+      }),
+    ).toBe(
+      "Updated schedule (cron: 0 9 * * 6,7 (weekends at 09:00); timezone: UTC)",
+    );
+    expect(
+      scheduleConfirmedLabel("save_task_schedule", {
+        taskSchedule: {
+          name: "Check-in",
+          cron: "0 9 * * 1",
+          nextRunAt: "2026-12-07T09:00:00.000Z",
+          timezone: "UTC",
+          state: "ACTIVE",
+        },
+      }),
+    ).toContain("nextRunAt: 2026-12-07T09:00:00.000Z");
+  });
+
+  it("uses self-contained action-proof instructions only for opted-in CMO versions", () => {
+    const legacyCmo = actionProofInstruction(getSokoBotVersion("cmo-v25"));
+    expect(legacyCmo).toContain('Never state in "message" that you created');
+    expect(actionProofInstruction(getSokoBotVersion("v36"))).toBe(legacyCmo);
+
+    for (const version of [
+      getSokoBotVersion("cmo-v28-apply"),
+      { ...getSokoBotVersion("cmo-v25"), cmoChatGuidance: true as const },
+    ]) {
+      const instruction = actionProofInstruction(version);
+      expect(instruction).not.toContain(
+        'Never state in "message" that you created',
+      );
+      expect(instruction).toContain("self-contained reply");
+      expect(instruction).toContain("write_strategy postsChanged");
+    }
+  });
+
+  it("formats scheduleConfirmedLabel for bot schedules, task schedules, deletions, and empty results", () => {
+    expect(
+      scheduleConfirmedLabel("create_schedule", {
+        name: "Weekday digest",
+        cronExpression: "0 8 * * 1-5",
+        timezone: "UTC",
+        enabled: false,
+      }),
+    ).toBe(
+      'Configured schedule "Weekday digest" (cron: 0 8 * * 1-5 (weekdays at 08:00); timezone: UTC; paused)',
+    );
+    expect(
+      scheduleConfirmedLabel("save_task_schedule", {
+        taskSchedule: {
+          id: "ts-1",
+          name: "Weekly review",
+          cron: "0 9 * * 5",
+          timezone: "Europe/Berlin",
+          state: "ACTIVE",
+        },
+        created: true,
+      }),
+    ).toBe(
+      'Saved Task Schedule "Weekly review" (cron: 0 9 * * 5 (Fridays at 09:00); timezone: Europe/Berlin; state: ACTIVE)',
+    );
+    expect(
+      scheduleConfirmedLabel("delete_schedule", {
+        id: "sched-2",
+        name: "Old reminder",
+        deleted: true,
+      }),
+    ).toBe('Deleted schedule "Old reminder"');
+    expect(scheduleConfirmedLabel("update_schedule", null)).toBe(
+      "Updated schedule",
+    );
+  });
+
   it("lets the message report the changes its receipts confirm", async () => {
     toolCallFind.mockResolvedValue([
       { capability: "update_memory" },
@@ -849,6 +1001,68 @@ describe("finishTurn", () => {
     expect(claimsActionMock).toHaveBeenCalledWith(
       "Done, the update is in the card below.",
       [PENDING_STRATEGY_LABEL, "Saved marketing strategy"],
+    );
+  });
+
+  it("omits 'no upcoming post changed' from the pending strategy label when the same turn directly updated social posts", async () => {
+    const v2 = "0196a000-0000-7000-8000-0000000000b2";
+    toolCallFind.mockResolvedValue([
+      {
+        capability: "write_strategy",
+        result: { written: true, versionId: v2 },
+      },
+      {
+        capability: "update_social_post",
+        result: { id: "post-1", projectId: "proj-1" },
+      },
+    ]);
+    strategyFind.mockResolvedValue([{ id: v2 }]);
+    await finish(
+      "I updated the post and saved the strategy version for your approval.",
+      true,
+    );
+    expect(claimsActionMock).toHaveBeenCalledWith(
+      "I updated the post and saved the strategy version for your approval.",
+      [PENDING_STRATEGY_WITH_POST_CHANGES_LABEL, "Updated social post"],
+    );
+    expect(PENDING_STRATEGY_WITH_POST_CHANGES_LABEL).not.toContain(
+      "no upcoming post changed",
+    );
+  });
+
+  it("keeps PENDING_STRATEGY_LABEL when a truncated write_strategy event has empty apply.receipts", async () => {
+    const vAppliedEmpty = "0196a000-0000-7000-8000-0000000000b3";
+    const vPending = "0196a000-0000-7000-8000-0000000000b4";
+    toolCallFind.mockResolvedValue([
+      {
+        capability: "write_strategy",
+        result: {
+          truncated: true,
+          written: true,
+          versionId: vAppliedEmpty,
+          approved: true,
+          postsChanged: [],
+        },
+      },
+      {
+        capability: "save_strategy",
+        result: { saved: "strategy", versionId: vPending, approved: false },
+      },
+    ]);
+    strategyFind.mockResolvedValue([{ id: vPending }]);
+    runtimeEventFindMany.mockResolvedValueOnce([
+      {
+        data: {
+          state: "saved",
+          versionId: vAppliedEmpty,
+          apply: { applied: true, receipts: [], refused: [] },
+        },
+      },
+    ]);
+    await finish("Saved the strategy version for your approval.", true);
+    expect(claimsActionMock).toHaveBeenCalledWith(
+      "Saved the strategy version for your approval.",
+      ["Saved marketing strategy", PENDING_STRATEGY_LABEL],
     );
   });
 
