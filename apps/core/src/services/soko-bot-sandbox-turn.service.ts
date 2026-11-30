@@ -183,6 +183,21 @@ async function authorizeTurn(claims: TurnTokenClaims) {
   }
 }
 
+/**
+ * A Preprod turn's grant holds no sandbox tool, so its file reads and
+ * uploads are refused before anything is written. Mainnet keeps its checks.
+ */
+function requirePreprodSandboxTool(
+  authorized: Awaited<ReturnType<typeof authorizeTurn>>,
+  capability: string,
+) {
+  if (
+    authorized.scope.network === "preprod" &&
+    !(authorized.grant.capabilities as readonly string[]).includes(capability)
+  )
+    throw forbidden("Tool is not granted");
+}
+
 export interface SandboxTurnStart
   extends Omit<
     PreparedTurn,
@@ -351,6 +366,7 @@ export async function sandboxFileSource(
   fileId: string,
 ) {
   const authorized = await authorizeTurn(claims);
+  requirePreprodSandboxTool(authorized, "workspace_import_file");
   const { sokoBotRuntimeService } = await import(
     "@/services/soko-bot-runtime.service"
   );
@@ -377,6 +393,7 @@ export async function grantSandboxUpload(
   },
 ) {
   const authorized = await authorizeTurn(claims);
+  requirePreprodSandboxTool(authorized, "upload_file");
   const { sokoBotRuntimeService, WORKSPACE_UPLOAD_GRANTED_EVENT } =
     await import("@/services/soko-bot-runtime.service");
   // The same gates upload_file has: refused after taint where it would be,
@@ -510,12 +527,20 @@ export async function recordSandboxActionResult(
     status?: "completed" | "failed";
     output?: string;
     sources?: string[];
+    truncated?: boolean;
   },
 ): Promise<void> {
   await authorizeTurn(claims);
   if (!isSokoBotSandboxCapability(input.name))
     throw forbidden("Not a sandbox tool");
   const failed = input.status === "failed";
+  const clippedOutput =
+    input.output === undefined
+      ? null
+      : truncateUtf8(input.output, SANDBOX_OUTPUT_MAX_BYTES);
+  const outputTruncated =
+    input.truncated === true ||
+    (input.output !== undefined && clippedOutput !== input.output);
   await prisma.sokoBotToolCall.updateMany({
     where: {
       turnId: claims.turnId,
@@ -531,11 +556,9 @@ export async function recordSandboxActionResult(
       // out the sources the answer's citations are checked against.
       result: jsonInput(
         sanitizePersistedValue({
-          output:
-            input.output === undefined
-              ? null
-              : truncateUtf8(input.output, SANDBOX_OUTPUT_MAX_BYTES),
+          output: clippedOutput,
           sources: input.sources ?? [],
+          ...(outputTruncated ? { truncated: true } : {}),
         }),
       ),
       // Redacted as Core's own tool errors are: a failed fetch can echo a URL
