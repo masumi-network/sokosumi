@@ -43,6 +43,10 @@ const outside = vi.hoisted(() => ({
   payments: new Map<string, Gate>(),
   /** The next claim refund waits here, after its writes, before its commit. */
   refund: null as Gate | null,
+  /** The claim worker's purchase waits here, the claim acquired and PENDING. */
+  purchase: null as Promise<void> | null,
+  /** The deletion's claim checks wait here, inside its transaction. */
+  claimCheck: null as Promise<void> | null,
 }));
 vi.mock("@vercel/functions", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@vercel/functions")>()),
@@ -56,6 +60,7 @@ vi.mock("@/clients/masumi", async (importOriginal) => ({
     payment: {
       createPurchaseFromMasumiTaskPayment: async () => {
         outside.node.push(`${network} create`);
+        await outside.purchase;
         return outside.create === "ok"
           ? ok({ id: `purchase-${randomUUID()}` })
           : err({ kind: "ambiguous", message: "the node says ambiguous" });
@@ -123,6 +128,24 @@ vi.mock("@/lib/credits/refund", async (importOriginal) => {
     }) as typeof actual.refund,
   };
 });
+// The deletion's first claim read, after it holds the payer's locks.
+vi.mock("@/helpers/user-deletion-network", async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import("@/helpers/user-deletion-network")>();
+  return {
+    ...actual,
+    findReviewRequiredClaim: (async (...args) => {
+      await outside.claimCheck;
+      return actual.findReviewRequiredClaim(...args);
+    }) satisfies typeof actual.findReviewRequiredClaim,
+  };
+});
+// A background write on the payer's row, which a held deletion locks; it
+// touches no claim, charge or Task.
+vi.mock("@/helpers/billing-notifications", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/helpers/billing-notifications")>()),
+  notifyLowBalanceAfterCharge: vi.fn(async () => undefined),
+}));
 vi.mock("@/helpers/billing-notification-email", () => ({
   sendBillingNotificationEmail: vi.fn(async () => undefined),
 }));
@@ -442,17 +465,32 @@ describe.skipIf(!enabled)("Task payment races", () => {
     await prisma.vendor.deleteMany({ where: { id: { in: made.vendorIds } } });
   }, SETUP_TIMEOUT);
 
-  it.each(["payment", "deletion"] as const)(
-    "orders a payment and the payer's deletion when the %s goes first",
-    async (first) => {
+  // After the payment commits, its route's claim worker purchases the claim
+  // in the background while the deletion, released from the payer's lock,
+  // goes on to its claim checks. Neither waits on the other, so each order
+  // of the purchase and the checks is held here by a gate.
+  it.each([
+    "the deletion first",
+    "the payment first, its claim purchased before the deletion's claim checks",
+    "the payment first, the deletion's claim checks before the purchase",
+  ] as const)(
+    "orders a payment and the payer's deletion: %s",
+    async (order) => {
       outside.create = "ok";
+      const first = order === "the deletion first" ? "deletion" : "payment";
       const { userId, taskIds } = await payer(1);
       const [taskId] = taskIds;
       if (!taskId) throw new Error("task missing");
       const held = gate();
+      const purchase = gate();
+      const checks = gate();
       const payment = () => observe(pay(taskId));
       const deleting = (hold?: Gate) => observe(deletion(userId, hold));
-      if (first === "payment") outside.payments.set(taskId, held.entry);
+      if (first === "payment") {
+        outside.payments.set(taskId, held.entry);
+        outside.purchase = purchase.entry.release;
+        outside.claimCheck = checks.entry.release;
+      }
       const owner = first === "payment" ? payment() : deleting(held.entry);
       const holder = await Promise.race([held.atGate, owner.then(() => null)]);
       const reached = holder !== null;
@@ -466,7 +504,18 @@ describe.skipIf(!enabled)("Task payment races", () => {
         holder !== null ? await someoneWaits(holder, () => finished) : false;
       held.release();
       const a = await owner;
+      if (order.includes("purchased before")) {
+        purchase.release();
+        await settle();
+        checks.release();
+      } else if (first === "payment") {
+        checks.release();
+        await second;
+        purchase.release();
+      }
       const b = await second;
+      outside.purchase = null;
+      outside.claimCheck = null;
       await settle();
       const observed = {
         reached,
@@ -475,10 +524,10 @@ describe.skipIf(!enabled)("Task payment races", () => {
         second: b,
         rows: await rows(userId, taskIds),
       };
-      outcomes[`payment and deletion, ${first} first`] = observed;
-      // Either way the second waits on the first's transaction, and the
-      // deletion leaves nothing: no paid Task behind a live claim, no payment
-      // committed for a deleted payer.
+      outcomes[`payment and deletion, ${order}`] = observed;
+      // Either way the second waits on the first's transaction. A deletion
+      // that reads the claim PURCHASED leaves nothing; one that reads it
+      // PENDING refuses, and the purchase then lands on the kept payer.
       const paid = { ok: true, result: { status: 201, kind: null } };
       const gone = { ok: true, result: { status: 404, kind: null } };
       const deleted = { ok: true, result: undefined };
@@ -486,8 +535,26 @@ describe.skipIf(!enabled)("Task payment races", () => {
         reached: true,
         waited: true,
         first: first === "payment" ? paid : deleted,
-        second: first === "payment" ? deleted : gone,
-        rows: EMPTY,
+        second:
+          first === "deletion"
+            ? gone
+            : order.includes("purchased before")
+              ? deleted
+              : {
+                  ok: false,
+                  code: "TASK_PAYMENT_CLAIM_PENDING",
+                  message:
+                    "Wait for pending task payments to settle before deleting your account.",
+                },
+        rows: order.includes("checks before")
+          ? {
+              user: 1,
+              tasks: 1,
+              events: [{ status: null, cents: String(CREDIT) }],
+              transactions: [CREDIT, -CREDIT].map(String),
+              claims: ["PURCHASED"],
+            }
+          : EMPTY,
       });
       takeCoreLogFailures();
     },
