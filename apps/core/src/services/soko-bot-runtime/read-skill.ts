@@ -4,6 +4,7 @@ import {
   renderWritingSkill,
   SOKO_BOT_SKILLS,
   SOKO_BOT_TOOL_INPUT_SCHEMAS,
+  sokoBotReadsPlaybooks,
   WRITING_SKILLS,
 } from "@sokosumi/soko-bot";
 import { resolveSokoBotVersion } from "@/services/soko-bot-version.service";
@@ -80,11 +81,26 @@ export async function readSkill(
       };
     }
   }
+  // Cuso reads every writing skill (with its version's revisions); a Soko Bot
+  // with the playbooks (v39) reads only those, never the per-network post skills.
   const writing =
-    version.profile === "cmo" ? readWritingSkill(id, version.skills) : null;
+    version.profile === "cmo"
+      ? readWritingSkill(id, version.skills)
+      : sokoBotReadsPlaybooks(version.skills) &&
+          WRITING_SKILLS.some(
+            (skill) => skill.id === id && skill.group === "playbooks",
+          )
+        ? readWritingSkill(id)
+        : null;
   if (writing) return writing;
   const writingIds =
-    version.profile === "cmo" ? WRITING_SKILLS.map((skill) => skill.id) : [];
+    version.profile === "cmo"
+      ? WRITING_SKILLS.map((skill) => skill.id)
+      : sokoBotReadsPlaybooks(version.skills)
+        ? WRITING_SKILLS.filter((skill) => skill.group === "playbooks").map(
+            (skill) => skill.id,
+          )
+        : [];
   const closest = closestSkillIds(id, [...version.skills, ...writingIds]);
   throw new SokoBotRuntimeValidationError(
     `No skill "${id}". ${closest.length ? `Closest: ${closest.join(", ")}. ` : ""}Your skills: ${version.skills.join(", ")}.${writingIds.length ? ` Writing skills, read the same way: ${writingIds.join(", ")}.` : ""}`,

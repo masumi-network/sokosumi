@@ -300,6 +300,7 @@ export {
 export {
   isSokoBotDecisionTarget,
   SOCIAL_POSTS_PER_BATCH,
+  SOKO_BOT_CONTEXT_SECTIONS,
   SOKO_BOT_NEWSLETTER_SUBSCRIBER_BATCH_MAX,
   SOKO_BOT_PLAN_LOOP_UPDATE_PLAN_DESCRIPTION,
   SOKO_BOT_PLAN_STEP_STATUSES,
@@ -341,6 +342,7 @@ export {
   sokoBotPostChatInputSchema,
   sokoBotProvideJobInputSchema,
   sokoBotReadChatInputSchema,
+  sokoBotReadContextInputSchema,
   sokoBotReadEmailInputSchema,
   sokoBotReadFileInputSchema,
   sokoBotRemoveSkillInputSchema,
@@ -441,6 +443,10 @@ export {
   cmoPostsVideoShapes,
 } from "./versions/cmo-video-shapes-skill.js";
 export {
+  CONTEXT_ON_DEMAND_SKILL,
+  readsContextOnDemand,
+} from "./versions/context-on-demand-skills.js";
+export {
   CALL_TOOL_DESCRIPTION,
   CALL_TOOL_NAME,
   CMO_CORE_CAPABILITIES,
@@ -488,6 +494,11 @@ export {
   type SkillOccasion,
   splitSkillsForTurn,
 } from "./versions/skill-index.js";
+export {
+  SOCIAL_POSTING_ACCOUNT_SKILL,
+  SOKO_BOT_PLAYBOOKS_SKILL,
+  sokoBotReadsPlaybooks,
+} from "./versions/v39-skills.js";
 export { sokoBotReadsXDms, X_DMS_SKILL_ID } from "./versions/x-dms-skills.js";
 export { sokoBotContextPacketSchema } from "./wire-contracts.js";
 export {

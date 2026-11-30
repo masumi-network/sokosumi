@@ -47,6 +47,12 @@ export function requireNetwork(value: unknown): Network {
   return network;
 }
 
+/** Whether Prisma can read both sides of a relation in today's public schema. */
+export function networkUsesSharedSchema(): boolean {
+  const { DATABASE_SCHEMA_SHARED, DATABASE_SCHEMA_MAINNET } = getEnv();
+  return DATABASE_SCHEMA_SHARED === DATABASE_SCHEMA_MAINNET;
+}
+
 /**
  * Whether Preprod, the Network in this database, is on:
  * `NETWORK_PREPROD_ENABLED`, which Core's startup check allows only while the

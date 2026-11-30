@@ -717,6 +717,8 @@
           "inFlightTask": "Wait for in-flight tasks on this organization to finish before deleting it."
         },
         "Blocked": {
+          "taskPaymentClaimPending": "Wait for pending task payments to settle before deleting this organization.",
+          "taskPaymentClaimReviewRequired": "A task payment needs administrator review before this organization can be deleted. Please contact support.",
           "title": "{organization} can't be deleted yet",
           "description": "Sort these out first. Then you can delete it here.",
           "close": "Close",
@@ -10706,6 +10708,7 @@
         "noCoworkerFits": "No Coworker fits this yet.",
         "createTask": "Create a task",
         "editTags": "Edit tags",
+        "showAllTags": "Show all",
         "editTagsTitle": "Tags for this message",
         "editTagsNote": "Everyone in this chat sees your change.",
         "moreTags": "More tags",

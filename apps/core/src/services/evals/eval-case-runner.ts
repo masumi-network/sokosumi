@@ -6,8 +6,10 @@ import {
   getSokoBotVersion,
   isSokoBotSandboxCapability,
   type ScenarioCheck,
+  SOKO_BOT_PLAYBOOKS_SKILL,
   type SokoBotJudgeVerdict,
   type SokoBotScenario,
+  sokoBotReadsPlaybooks,
   WRITING_SKILLS,
 } from "@sokosumi/soko-bot";
 import { databaseNow } from "@/lib/db/database-now";
@@ -94,6 +96,10 @@ import {
   CMO_WEEKLY_REVIEW_CASE_ID,
   weeklyReviewChecks,
 } from "./eval-cmo-weekly-review";
+import {
+  isContextOnDemandCase,
+  prepareContextOnDemandCase,
+} from "./eval-context-on-demand";
 import {
   type EvalInfrastructureFailure,
   infrastructureCaseOutcome,
@@ -247,7 +253,8 @@ async function lacksPlaybooks(
     where: { id: sokoBotId },
     select: { versionId: true },
   });
-  return !cmoReadsPlaybooks(getSokoBotVersion(bot.versionId).skills);
+  const { skills } = getSokoBotVersion(bot.versionId);
+  return !cmoReadsPlaybooks(skills) && !sokoBotReadsPlaybooks(skills);
 }
 
 async function startScenario(
@@ -283,11 +290,13 @@ async function startScenario(
     }
   }
   if (await botIsBusy(sokoBotId)) return { kind: "busy" };
-  if (bot === "cuso" && (await lacksPlaybooks(scenario, sokoBotId)))
+  if (await lacksPlaybooks(scenario, sokoBotId))
     return {
       kind: "done",
       outcome: skipped(
-        `Needs a Cuso version with the playbooks (${CMO_PLAYBOOKS_SKILL})`,
+        bot === "cuso"
+          ? `Needs a Cuso version with the playbooks (${CMO_PLAYBOOKS_SKILL})`
+          : `Needs a Soko Bot version with the playbooks (${SOKO_BOT_PLAYBOOKS_SKILL})`,
       ),
     };
   let state: Record<string, unknown> = prepare
@@ -309,6 +318,8 @@ async function startScenario(
     await prepareSokoBotCompetitorCase(lane);
   if (bot === "soko-bot" && isSchedulesCase(scenario.id))
     await prepareSchedulesCase(lane, scenario.id);
+  if (bot === "soko-bot" && isContextOnDemandCase(scenario.id))
+    await prepareContextOnDemandCase(lane, scenario.id);
   if (bot === "soko-bot" && isA2aScenario(scenario))
     state = { ...state, ...(await prepareA2aCase(lane, scenario)) };
   if (seoCase) {

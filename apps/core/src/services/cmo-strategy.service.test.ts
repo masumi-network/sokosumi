@@ -534,12 +534,81 @@ describe("the plan starts when the research ends", () => {
     expect(kickCmoProduction).not.toHaveBeenCalled();
   });
 
-  it("defers post-apply production with onlyIfPending until after the foreground CHAT turn settles", async () => {
+  it("defers post-apply production scoped to the patch's entries and skips production when zero entries need it", async () => {
+    // 1. Mid-month patch left zero newly unmaterialized entries (e.g. moves/cancels
+    //    only, despite any untouched pre-existing calendar entries): never kicks production.
     eventFindMany.mockResolvedValueOnce([
       {
         data: {
           state: "saved",
           versionId: "ver-2",
+          apply: {
+            applied: true,
+            receipts: ["Moved LinkedIn post to Dec 12"],
+            refused: [],
+            productionEntryIds: [],
+          },
+        },
+      },
+    ]);
+    await expect(
+      afterCmoTurn({
+        sokoBotId: "bot-1",
+        userId: "user-1",
+        clientTurnId: "chat:zero-pending",
+        turnId: "turn-chat-zero",
+      }),
+    ).resolves.toBeNull();
+    expect(kickCmoProduction).not.toHaveBeenCalled();
+
+    // 2. Mid-month patch added/modified specific entries across steps: scopes deferred
+    //    production strictly to the union of those entry IDs.
+    eventFindMany.mockResolvedValueOnce([
+      {
+        data: {
+          state: "saved",
+          versionId: "ver-3",
+          apply: {
+            applied: true,
+            receipts: ["Moved LinkedIn post to Dec 12"],
+            refused: [],
+            productionEntryIds: [],
+          },
+        },
+      },
+      {
+        data: {
+          state: "saved",
+          versionId: "ver-4",
+          apply: {
+            applied: true,
+            receipts: ["Added draft for Dec 14"],
+            refused: [],
+            productionEntryIds: ["entry-new-1", "entry-new-2"],
+          },
+        },
+      },
+    ]);
+    await expect(
+      afterCmoTurn({
+        sokoBotId: "bot-1",
+        userId: "user-1",
+        clientTurnId: "chat:scoped",
+        turnId: "turn-chat-scoped",
+      }),
+    ).resolves.toBeNull();
+    expect(kickCmoProduction).toHaveBeenCalledWith("bot-1", {
+      onlyIfPending: true,
+      onlyForEntryIds: ["entry-new-1", "entry-new-2"],
+    });
+
+    // 3. Legacy event without productionEntryIds falls back cleanly to onlyIfPending.
+    kickCmoProduction.mockClear();
+    eventFindMany.mockResolvedValueOnce([
+      {
+        data: {
+          state: "saved",
+          versionId: "ver-legacy",
           apply: {
             applied: true,
             receipts: ["Created draft for Dec 12"],
@@ -563,6 +632,52 @@ describe("the plan starts when the research ends", () => {
     expect(kickCmoProduction).toHaveBeenCalledWith("bot-1", {
       onlyIfPending: true,
     });
+  });
+
+  it("keeps entry-ID scope when a scoped post-apply production run finishes, while keeping unscoped runs unscoped", async () => {
+    eventFindMany.mockResolvedValueOnce([
+      {
+        data: {
+          versionId: "ver-4",
+          approvedAtMs: 1795131677092,
+          postRevisions: {},
+          entryIds: ["entry-new-1"],
+        },
+      },
+    ]);
+    await expect(
+      afterCmoTurn({
+        sokoBotId: "bot-1",
+        userId: "user-1",
+        clientTurnId: "cmo:production:bot-1:1795131677092:1:0",
+        turnId: "turn-prod-scoped",
+      }),
+    ).resolves.toBeNull();
+    expect(kickCmoProduction).toHaveBeenCalledWith("bot-1", {
+      onlyIfPending: true,
+      onlyForEntryIds: ["entry-new-1"],
+    });
+
+    // Unscoped initial-approval production run (no entryIds on snapshot) continues unscoped.
+    kickCmoProduction.mockClear();
+    eventFindMany.mockResolvedValueOnce([
+      {
+        data: {
+          versionId: "ver-1",
+          approvedAtMs: 1795131677092,
+          postRevisions: {},
+        },
+      },
+    ]);
+    await expect(
+      afterCmoTurn({
+        sokoBotId: "bot-1",
+        userId: "user-1",
+        clientTurnId: "cmo:production:bot-1:1795131677092:1:2",
+        turnId: "turn-prod-full",
+      }),
+    ).resolves.toBeNull();
+    expect(kickCmoProduction).toHaveBeenCalledWith("bot-1");
   });
 
   it("does not trigger post-apply production when a settled chat turn declined apply or ran no strategy step", async () => {

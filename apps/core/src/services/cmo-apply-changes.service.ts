@@ -40,6 +40,7 @@ import {
 } from "@/services/cmo-change-apply.service";
 import {
   cmoStrategyStepTurn,
+  isMarketingFilePiece,
   mayApproveMarketingStrategy,
   parseMarketingPlan,
   planEntryFormat,
@@ -575,8 +576,51 @@ export function cmoApplyReceipt(
   }
 }
 
+/**
+ * Calendar entry IDs that this mid-month apply created, rewrote, swapped, or
+ * newly introduced/materially modified as upcoming non-social file pieces
+ * (e.g. search ads, articles, newsletter issues). Untouched pre-existing
+ * calendar entries are excluded so deferred production never wakes for them.
+ */
+export function cmoPatchProductionEntryIds(input: {
+  base: readonly CmoCalendarEntry[];
+  candidate: readonly CmoCalendarEntry[];
+  appliedOps: ReadonlyArray<Pick<CmoPlannedOp, "kind" | "entryId">>;
+  sameMonth: boolean;
+  timeZone: string;
+  now: Date;
+}): string[] {
+  const ids = new Set<string>();
+  for (const op of input.appliedOps) {
+    if (op.kind === "create" || op.kind === "update" || op.kind === "swap") {
+      ids.add(op.entryId);
+    }
+  }
+  const today = toLocalDateKey(input.now, input.timeZone);
+  const before = new Map(input.base.map((entry) => [entry.id, entry]));
+  for (const entry of input.candidate) {
+    if (!isMarketingFilePiece(entry) || !upcoming(entry, today)) continue;
+    const old = before.get(entry.id);
+    if (
+      !input.sameMonth ||
+      !old ||
+      !upcoming(old, today) ||
+      materiallyChanged(old, entry)
+    ) {
+      ids.add(entry.id);
+    }
+  }
+  return [...ids];
+}
+
 export type CmoApplyOutcome =
-  | { applied: true; receipts: string[]; refused: string[]; costUsd?: number }
+  | {
+      applied: true;
+      receipts: string[];
+      refused: string[];
+      productionEntryIds?: string[];
+      costUsd?: number;
+    }
   | { applied: false; reason: string; costUsd?: number };
 
 interface ApplyScope {
@@ -2907,6 +2951,7 @@ export async function applyCmoChange(input: {
   });
   const receipts: string[] = [];
   const refused: string[] = [];
+  const appliedOps: CmoPlannedOp[] = [];
   try {
     if (ops.length > CMO_APPLY_MAX_OPS) {
       throw new Error(
@@ -3279,6 +3324,7 @@ export async function applyCmoChange(input: {
           state: "done",
           after,
         });
+        appliedOps.push(op);
         receipts.push(cmoApplyReceipt(op, timeZone, after?.postId));
       } catch (error) {
         if (!isRefusal(error)) throw error;
@@ -3307,10 +3353,19 @@ export async function applyCmoChange(input: {
       ...(authorizationCostUsd > 0 ? { costUsd: authorizationCostUsd } : {}),
     };
   }
+  const productionEntryIds = cmoPatchProductionEntryIds({
+    base: basePlan.calendar,
+    candidate: nextPlan.calendar,
+    appliedOps,
+    sameMonth,
+    timeZone,
+    now,
+  });
   return {
     applied: true,
     receipts,
     refused,
+    productionEntryIds,
     ...(authorizationCostUsd > 0 ? { costUsd: authorizationCostUsd } : {}),
   };
 }

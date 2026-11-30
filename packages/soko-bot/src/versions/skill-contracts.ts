@@ -851,7 +851,13 @@ export function checkUniversalRuleContracts(
     const noCardBoundaryPattern =
       /(?:only (?:the )?(?:listed|these|supported)|items? (?:outside|without)|other (?:items?|writes?)|newsletter|tables?)[\s\S]{0,160}(?:have no (?:result )?card|has no (?:result )?card|do not call `?preview_result`?|never call `?preview_result`?)/i;
     for (const skillId of liveSkillIds) {
-      if (!["result-cards", "result-cards-messaging"].includes(skillId))
+      if (
+        ![
+          "result-cards",
+          "result-cards-messaging",
+          "result-cards-send-message",
+        ].includes(skillId)
+      )
         continue;
       const content = skillById.get(skillId) ?? "";
       if (!noCardBoundaryPattern.test(content)) {

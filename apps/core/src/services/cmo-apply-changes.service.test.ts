@@ -22,6 +22,7 @@ vi.mock("@/lib/db/prisma", () => ({ default: prismaMock }));
 const {
   cmoApplyReceipt,
   cmoChangeOps,
+  cmoPatchProductionEntryIds,
   hasSourceResultTruncation,
   loadTurnSourceExcerpts,
   ownerChatAuthorizesCandidate,
@@ -3153,5 +3154,90 @@ describe("summarizeCandidateChanges & ownerChatAuthorizesCandidate (F4)", () => 
     );
     expect(allowedInternalMath.approved).toBe(true);
     expect(positiveStub).toHaveBeenCalledTimes(3);
+  });
+});
+
+describe("cmoPatchProductionEntryIds", () => {
+  const untouchedAd = entry("ad-untouched", "2026-12-10", "google_ads", {
+    format: "search_ad",
+    title: "Pre-existing search ad",
+  });
+  const socialEntry = entry("li-1", "2026-12-08", "linkedin", {
+    format: "post",
+    title: "Existing LinkedIn post",
+  });
+
+  it("returns empty when a mid-month patch only moves or cancels posts alongside untouched pre-existing unmaterialized file pieces", () => {
+    expect(
+      cmoPatchProductionEntryIds({
+        base: [socialEntry, untouchedAd],
+        candidate: [{ ...socialEntry, date: "2026-12-09" }, untouchedAd],
+        appliedOps: [
+          { kind: "move", entryId: "li-1" },
+          { kind: "cancel", entryId: "li-removed" },
+        ],
+        sameMonth: true,
+        timeZone: "UTC",
+        now: NOW,
+      }),
+    ).toEqual([]);
+  });
+
+  it("includes only created, updated, or swapped social entries and newly added or modified upcoming file pieces", () => {
+    const skippedAd = entry("ad-unskipped", "2026-12-12", "google_ads", {
+      format: "search_ad",
+      status: "skipped",
+      title: "Paused search ad",
+    });
+    const editedNewsletter = entry("nl-edited", "2026-12-14", "newsletter", {
+      format: "issue",
+      title: "December roundup",
+    });
+    const newAd = entry("ad-new", "2026-12-16", "google_ads", {
+      format: "search_ad",
+      title: "New launch search ad",
+    });
+
+    expect(
+      cmoPatchProductionEntryIds({
+        base: [socialEntry, untouchedAd, skippedAd, editedNewsletter],
+        candidate: [
+          socialEntry,
+          untouchedAd,
+          { ...skippedAd, status: "idea" },
+          { ...editedNewsletter, title: "Updated December launch issue" },
+          newAd,
+        ],
+        appliedOps: [
+          { kind: "move", entryId: "li-moved" },
+          { kind: "create", entryId: "li-created" },
+          { kind: "update", entryId: "li-updated" },
+          { kind: "swap", entryId: "li-swapped" },
+        ],
+        sameMonth: true,
+        timeZone: "UTC",
+        now: NOW,
+      }),
+    ).toEqual([
+      "li-created",
+      "li-updated",
+      "li-swapped",
+      "ad-unskipped",
+      "nl-edited",
+      "ad-new",
+    ]);
+  });
+
+  it("includes all upcoming file pieces when applying across a new month", () => {
+    expect(
+      cmoPatchProductionEntryIds({
+        base: [untouchedAd],
+        candidate: [untouchedAd],
+        appliedOps: [],
+        sameMonth: false,
+        timeZone: "UTC",
+        now: NOW,
+      }),
+    ).toEqual(["ad-untouched"]);
   });
 });
