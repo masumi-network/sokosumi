@@ -13,9 +13,11 @@
  * - The guard refuses with 55000 for each kind of row that would change an
  *   amount, and for a linked debit that is no spend, and then nothing is
  *   applied.
- * - The second file waits for every open writer of a Task event or a link
- *   before its guard reads, so a charge without a link that commits beside it
- *   is refused too; after 1 s of waiting it gives up and leaves nothing.
+ * - The second file takes no table lock: it applies beside open writers of
+ *   Task events, and waits only at its CREATE TRIGGER, for a transaction that
+ *   holds the link table. So its guard cannot see a charge without a link that
+ *   commits later: the file's precondition excludes that charge, and the first
+ *   file's statement, run again, puts its amount back.
  * - On agreeing rows both files apply, no History row changes, and a second
  *   run changes nothing.
  * - The second file is right after each of its statements, and so is its
@@ -28,10 +30,10 @@
  * RUN_DATABASE_INTEGRATION_TESTS=true DATABASE_URL=… pnpm --filter core test src/helpers/__tests__/history-reads-link-migration.postgres.test.ts
  */
 import { readdirSync, readFileSync } from "node:fs";
-import { isDeepStrictEqual } from "node:util";
 import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
+import { chargeLinkGateSql } from "@/test/charge-link";
 import { copyPostgresTestDatabase } from "@/test/postgres-database-copy";
 import { onSplitLayout } from "@/test/split-layout";
 import {
@@ -147,20 +149,25 @@ async function blockersOf(watch: Client, waiter: number) {
   throw new Error(`Backend ${waiter} did not wait`);
 }
 
-/** A charge of a Task: the debit, its tagged event and, unless `link` is false, the link. */
-function charge(
-  on: Client,
-  task: string,
-  id: string,
-  cents: number,
-  link = true,
-) {
+function debit(on: Client, id: string, cents: number) {
   return on.query(
-    `INSERT INTO "Transaction" (id, "updatedAt", amount) VALUES ('${id}', now(), ${-cents});
-     INSERT INTO "taskEvent" (id, "updatedAt", "taskId", "transactionId", network)
+    `INSERT INTO "Transaction" (id, "updatedAt", amount) VALUES ('${id}', now(), ${-cents})`,
+  );
+}
+
+/** The tagged event of a debit and, unless `link` is false, the link. */
+function eventOf(on: Client, task: string, id: string, link = true) {
+  return on.query(
+    `INSERT INTO "taskEvent" (id, "updatedAt", "taskId", "transactionId", network)
        VALUES ('${id}', now(), '${task}', '${id}', 'mainnet');
      ${link ? `INSERT INTO task_event_charge VALUES ('${id}', 'mainnet', '${id}');` : ""}`,
   );
+}
+
+/** A charge of a Task: the debit, then its event and link. */
+async function charge(on: Client, task: string, id: string, cents: number) {
+  await debit(on, id, cents);
+  await eventOf(on, task, id);
 }
 
 /** Tasks of the copy's workspace, named by their ids. */
@@ -548,167 +555,135 @@ describe.runIf(enabled && !onSplitLayout)(
       CASE_TIMEOUT,
     );
 
-    // The writers are Read Committed: the table lock holds at every isolation
-    // level, and no serialization failure, which depends on the plan, decides
-    // the case.
+    // The reviewer's schedule of round 2. A request of a release older than
+    // #8763 holds its debit before either file runs and writes its event, with
+    // no link, after both: no guard can see it. The file's precondition (no
+    // such release has served for ten minutes) is what excludes it. `by_column`
+    // is the amount origin/main's body gives.
     it(
-      "waits for every open writer of a Task event, and refuses when one of them committed a charge without a link",
+      "needs its precondition: a request of a release before the link that is open across both files leaves its Task at 13 where origin/main has 20, and the catch-up's statement, run again, stores 20 and changes nothing else",
       async () => {
         const [OLD, LINKED] = ["h54-two-old", "h54-two-linked"];
         await toMain();
-        expect(await refusalOf(CATCH_UP)).toBeNull();
-        let applying: ReturnType<typeof refusalOf> | undefined;
         try {
           await tasks(OLD, LINKED);
           await charge(db, OLD, `${OLD}-13`, 13);
-          const self = await pidOf(db);
-          const seen = await withSessions(3, async ([old, linked, watch]) => {
-            // A release before the link: the debit and its event, no link.
+          await withSessions(2, async ([old, linked]) => {
             await old.query("BEGIN");
-            await charge(old, OLD, `${OLD}-7`, 7, false);
+            await debit(old, `${OLD}-7`, 7);
             await linked.query("BEGIN");
             await charge(linked, LINKED, `${LINKED}-5`, 5);
-            applying = refusalOf(READS_LINK);
-            const waitedFor = await blockersOf(watch, self);
-            const writers = [await pidOf(old), await pidOf(linked)];
-            await old.query("COMMIT");
+            expect(await refusalOf(CATCH_UP)).toBeNull();
             await linked.query("COMMIT");
-            return {
-              waitedForBothWriters: writers.every((pid) =>
-                waitedFor.includes(pid),
-              ),
-              refusal: await applying,
-            };
+            expect(await refusalOf(READS_LINK)).toBeNull();
+            await eventOf(old, OLD, `${OLD}-7`, false);
+            await old.query("COMMIT");
           });
-          // An event without a charge refreshes the Task under the bodies that are live.
+          const detected = () =>
+            one(chargeLinkGateSql("mainnet"), ["-infinity"]);
+          const missing = { by_column: 20, by_link: 13, stored: 13 };
+          expect(await amountsOf(db, OLD)).toEqual(missing);
+          expect(await detected()).toMatchObject({ charged_without_link: 1 });
           await db.query(
             `INSERT INTO "taskEvent" (id, "updatedAt", "taskId", comment)
              VALUES ('${OLD}-comment', now(), '${OLD}', 'no charge')`,
           );
-
-          expect({
-            ...seen,
-            bodies: await bodies(),
-            added: await added(),
-            old: await amountsOf(db, OLD),
-            linked: await amountsOf(db, LINKED),
-          }).toEqual({
-            waitedForBothWriters: true,
-            refusal: {
-              code: "55000",
-              message:
-                "History cannot read task_event_charge yet: 1 charged Task events without an equal link, 0 links whose event has no charge column, 0 links whose debit is not a spend",
-            },
-            bodies: MAIN_BODIES,
-            added: { triggers: [], functions: 0 },
-            old: { by_column: 20, by_link: 13, stored: 20 },
-            linked: { by_column: 5, by_link: 5, stored: 5 },
+          expect(await amountsOf(db, OLD)).toEqual(missing);
+          expect(await amountsOf(db, LINKED)).toEqual({
+            by_column: 5,
+            by_link: 5,
+            stored: 5,
           });
 
-          // The cure: the catch-up links the charge, and the amount stays.
+          // Everything but the one link and the amount of the one History row.
+          const others = async () => ({
+            catalog: await catalog(),
+            ...(await one<Record<string, string>>(
+              `SELECT
+                 (SELECT md5(string_agg(e::text, E'\\n' ORDER BY e.id)) FROM "taskEvent" e) AS events,
+                 (SELECT md5(string_agg(t::text, E'\\n' ORDER BY t.id)) FROM "Transaction" t) AS debits,
+                 (SELECT md5(string_agg(c::text, E'\\n' ORDER BY c."taskEventId")) FROM task_event_charge c
+                   WHERE c."taskEventId" <> $2) AS links,
+                 (SELECT md5(string_agg((to_jsonb(h) - CASE WHEN h."entityId" = $1 THEN 'amount' ELSE '' END)::text,
+                     E'\\n' ORDER BY h.id)) FROM history h) AS history`,
+              [OLD, `${OLD}-7`],
+            )),
+          });
+          const before = await others();
           expect(await refusalOf(CATCH_UP)).toBeNull();
-          expect(await refusalOf(READS_LINK)).toBeNull();
           expect(await amountsOf(db, OLD)).toEqual({
             by_column: 20,
             by_link: 20,
             stored: 20,
           });
+          expect(
+            await one(
+              `SELECT network, "transactionId" FROM task_event_charge WHERE "taskEventId" = $1`,
+              [`${OLD}-7`],
+            ),
+          ).toEqual({ network: "mainnet", transactionId: `${OLD}-7` });
+          expect(await others()).toEqual(before);
+          expect(await detected()).toMatchObject({ charged_without_link: 0 });
         } finally {
-          await applying;
           await removeTasks(OLD, LINKED);
         }
       },
       CASE_TIMEOUT,
     );
 
-    // While the migration waits, PostgreSQL queues every later writer of a
-    // Task event behind its request. The later writer's Task is another one
-    // than the open writer's, so it waits for no History row, only for the
-    // table. Its wait is the server's own: from the statement's arrival to
-    // the insert.
+    // No statement of the file locks the event table, and a charge takes the
+    // link table only with its link.
     it(
-      "gives up with 55P03 after 1 s beside a writer of a Task event that stays open: a writer that came while it waited is through in under 2 s, nothing is left, and it applies when run again",
+      "waits for no writer of a Task event: it applies beside an open comment and beside a charge that holds its debit, and that charge's amount is stored",
       async () => {
-        const LATER = "h54-later";
+        const TASK = "h54-beside";
         await toMain();
         try {
-          await tasks(LATER);
-          const self = await pidOf(db);
-          await withSessions(3, async ([open, later, watch]) => {
-            await open.query("BEGIN");
-            await open.query(
+          await tasks(TASK);
+          await withSessions(2, async ([commenting, charging]) => {
+            await commenting.query("BEGIN");
+            await commenting.query(
               `INSERT INTO "taskEvent" (id, "updatedAt", "taskId", comment)
-               VALUES ('h54-stays-open', now(), 'h54-many', 'no charge')`,
+               VALUES ('${TASK}-comment', now(), 'h54-many', 'open')`,
             );
-            const applying = refusalOf(READS_LINK);
-            await blockersOf(watch, self);
-            const { rows: written } = await later.query<{ waited: number }>(
-              `INSERT INTO "taskEvent" (id, "updatedAt", "taskId", comment)
-               VALUES ('${LATER}-comment', now(), '${LATER}', 'sent while the migration waits')
-               RETURNING (1000 * extract(epoch FROM clock_timestamp() - statement_timestamp()))::int AS waited`,
-            );
-            expect(await applying).toMatchObject({ code: "55P03" });
-            expect(written[0].waited).toBeLessThan(2_000);
-            expect(await bodies()).toEqual(MAIN_BODIES);
-            expect(await added()).toEqual({ triggers: [], functions: 0 });
-            expect(await one("SHOW lock_timeout")).toEqual({
-              lock_timeout: "0",
+            await charging.query("BEGIN");
+            await debit(charging, `${TASK}-9`, 9);
+            expect(await refusalOf(READS_LINK)).toBeNull();
+            expect(await added()).toEqual({
+              triggers: ["history_task_event_charge_sync"],
+              functions: 1,
             });
+            await eventOf(charging, TASK, `${TASK}-9`);
+            await charging.query("COMMIT");
           });
-          expect(await refusalOf(READS_LINK)).toBeNull();
-          expect(await storedAgainstFunction()).toEqual({
-            tasks: 2,
-            differ: 0,
+          expect(await amountsOf(db, TASK)).toEqual({
+            by_column: 9,
+            by_link: 9,
+            stored: 9,
           });
         } finally {
-          await removeTasks(LATER);
+          await removeTasks(TASK);
         }
       },
       CASE_TIMEOUT,
     );
 
-    // A debit's delete whose key to the link fires before its key to the
-    // event takes the two tables in the other order than the migration.
-    // PostgreSQL looks for the deadlock after `deadlock_timeout`, by default
-    // the 1 s of the file's lock timeout: the migration can end with either
-    // code. Which side ends is not held here.
+    // CREATE TRIGGER is the file's one wait: for a transaction that holds the
+    // link table, as a charge does from its link and a debit's delete from its
+    // key action. The CREATE FUNCTION before it is undone with the rest.
     it(
-      "ends one side, with 40P01 or the migration's lock timeout, beside a transaction that holds the link table and then writes a Task event, and whichever side it ends, nothing is half applied",
+      "gives up with 55P03 beside a transaction that holds the link table, leaves nothing, and applies when run again",
       async () => {
         await toMain();
-        const self = await pidOf(db);
-        const ended = await withSessions(2, async ([writer, watch]) => {
-          await writer.query(
+        const before = await one("SHOW lock_timeout");
+        await withSessions(1, async ([holder]) => {
+          await holder.query(
             "BEGIN; LOCK TABLE task_event_charge IN ROW EXCLUSIVE MODE",
           );
-          const applying = refusalOf(READS_LINK);
-          await blockersOf(watch, self);
-          const writing = writer
-            .query(
-              `INSERT INTO "taskEvent" (id, "updatedAt", "taskId", comment)
-               VALUES ('h54-other-order', now(), 'h54-many', 'no charge')`,
-            )
-            .then(
-              () => null,
-              (error: { code?: string }) => error.code,
-            );
-          return {
-            migration: (await applying)?.code ?? null,
-            writer: await writing,
-          };
-        });
-        expect([ended.migration, ended.writer].filter(Boolean)).not.toEqual([]);
-        expect(["40P01", "55P03", null]).toContain(ended.migration);
-        expect(["40P01", null]).toContain(ended.writer);
-        const applied = ended.migration === null;
-        expect({
-          main: isDeepStrictEqual(await bodies(), MAIN_BODIES),
-          added: await added(),
-        }).toEqual({
-          main: !applied,
-          added: applied
-            ? { triggers: ["history_task_event_charge_sync"], functions: 1 }
-            : { triggers: [], functions: 0 },
+          expect(await refusalOf(READS_LINK)).toMatchObject({ code: "55P03" });
+          expect(await bodies()).toEqual(MAIN_BODIES);
+          expect(await added()).toEqual({ triggers: [], functions: 0 });
+          expect(await one("SHOW lock_timeout")).toEqual(before);
         });
         expect(await refusalOf(READS_LINK)).toBeNull();
         expect(await storedAgainstFunction()).toEqual({ tasks: 1, differ: 0 });
@@ -716,10 +691,10 @@ describe.runIf(enabled && !onSplitLayout)(
       CASE_TIMEOUT,
     );
 
-    // The lock covers events and links, not debits: with every event's column
-    // and link on one debit, both bodies read the same debit rows, whatever
-    // their amounts. So the rule on spends holds for what the guard read, as
-    // it does for a debit that changes a moment after the migration.
+    // With every event's column and link on one debit, both bodies read the
+    // same debit rows, whatever their amounts. So the rule on spends holds for
+    // what the guard read, as it does for a debit that changes a moment after
+    // the migration.
     it(
       "takes no lock on the debits: one that stops being a spend after the guard read it leaves the amounts equal, and the next run refuses it",
       async () => {
@@ -731,9 +706,9 @@ describe.runIf(enabled && !onSplitLayout)(
           await charge(db, TASK, `${TASK}-11`, 11);
           await charge(db, TASK, `${TASK}-7`, 7);
           const self = await pidOf(db);
-          // The migration's LOCK TABLE and its guard pass; after its CREATE
-          // TRIGGER it waits for the holder's advisory lock, as long as the
-          // case needs: a table lock would be given up after the file's 1 s.
+          // The migration's guard passes; after its CREATE TRIGGER it waits
+          // for the holder's advisory lock, as long as the case needs: a
+          // table lock would be given up after the file's lock timeout.
           await db.query(
             `CREATE EVENT TRIGGER h54_hold ON ddl_command_end
              WHEN TAG IN ('CREATE TRIGGER') EXECUTE FUNCTION h54_hold()`,

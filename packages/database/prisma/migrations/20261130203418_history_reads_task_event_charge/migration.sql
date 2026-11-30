@@ -7,39 +7,55 @@
 -- the same amount.
 --
 -- One transaction: Prisma sends a file that holds a DO block beside other
--- statements as one query, so all of it applies or none. LOCK TABLE needs
--- that: sent alone it fails with 25P01 and nothing is applied. Every
--- statement is safe to run again. The order: the table locks, the guard, the
--- new function, its trigger (beside the old bodies it refreshes a Task to the
--- same amount), then the two bodies that read the link.
+-- statements as one query, so all of it applies or none. Every statement is
+-- safe to run again. The order would also be right statement by statement:
+-- the guard, the new function, its trigger (beside the old bodies it
+-- refreshes a Task to the same amount), then the two bodies that read the
+-- link.
 --
--- The table locks make the guard hold until the new bodies are live. SHARE on
--- "taskEvent" and `task_event_charge` first waits for every open transaction
--- that wrote a Task event or a link, so the guard reads what they committed,
--- and from then to the end of this file no event and no link is written:
--- writers of Task events wait once, readers do not. Without the locks a
--- charge of a release before #8763 (an event with its column, no link) could
--- commit after the guard had read and before the bodies changed, and its
--- amount would leave the Task at the next refresh.
+-- Precondition, checked before this migration is deployed: no Core release
+-- older than #8763 has served a request for at least ten minutes (a request
+-- ends within 300 s). Only such a release writes a charge without a link.
+-- The guard refuses a database that already holds one, and it cannot see one
+-- that commits later: a request of such a release that is still open when
+-- this file runs leaves its charge out of the Task's History amount. No lock
+-- closes that: the request can hold its debit before the deploy and write
+-- its event after it.
+-- - The detector, after the deploy and daily until the column is no longer
+--   written: the guard's first count, restricted to events whose debit
+--   exists. It is `charged_without_link` of the charge link's gate.
+-- - The remedy: run the statement of the folder before this one again. It
+--   writes the missing link, the link's trigger refreshes the Task's History
+--   row, and the stored amount is the column's again.
 --
--- The lock timeout is 1 s for the whole file, not the 5 s of other
--- migrations. While LOCK TABLE waits for an open transaction, every new
--- writer of a Task event queues behind it, so the timeout is how long a
--- writer can wait for a deploy that then gives up: at most 1 s for each of
--- the two tables. No later statement needs more. Under the locks the guard
--- and the SQL body can wait only for ACCESS EXCLUSIVE on "Transaction", and
--- CREATE TRIGGER only for another session's SHARE lock on
--- `task_event_charge`: locks the application never takes, and such a wait
--- would hold every writer of a Task event as well.
+-- This file takes no table lock and writes no row. Readers never wait, and
+-- neither does a writer of a Task event that is no charge. CREATE TRIGGER
+-- takes SHARE ROW EXCLUSIVE on `task_event_charge` until the file ends, under
+-- a millisecond: a charge at its link insert, and a delete of a debit, an
+-- event or a Task at its key action, wait that long. CREATE OR REPLACE
+-- FUNCTION locks no table.
 --
--- The locks do not cover "Transaction". With every event's column and link on
--- the same debit, both bodies read the same debit rows, whatever their
--- amounts, so a debit that changes beside this file changes no Task's amount
--- differently under the old bodies and the new. The guard's rule that a
--- linked debit is a spend therefore holds for the rows the guard read, not
--- for a debit that changes after. That is enough, because no statement of
--- the application changes a debit's amount: Core inserts and deletes
--- "Transaction" rows, and its only UPDATE of them clears "organizationId".
+-- The lock timeout is 50 ms, not the 5 s of other migrations. CREATE TRIGGER
+-- waits for a transaction that already holds the link table, and while it
+-- waits every charge and every debit's delete queues behind it. A charge
+-- that has used most of its 5 s would fail. So this file gives up instead:
+-- - What a refusal looks like: P3018 with 55P03 after about 50 ms. Nothing of
+--   this file is applied, the timeout setting included, and the work of the
+--   folder before this one stays.
+-- - The recovery: `pnpm exec prisma migrate resolve --rolled-back
+--   20261130203418_history_reads_task_event_charge` on the direct URL
+--   (DATABASE_URL_UNPOOLED), then deploy again.
+-- - The likely cause is a VACUUM or ANALYZE of the link table that was
+--   running, or a charge between its link insert and its commit: the deploy
+--   is simply repeated.
+--
+-- The guard's rule that a linked debit is a spend holds for the rows the
+-- guard read, not for a debit that changes after. With every event's column
+-- and link on the same debit, both bodies read the same debit rows, whatever
+-- their amounts, so such a change gives no Task another amount under the new
+-- bodies than under the old. And no statement of the application changes a
+-- debit's amount: Core inserts and deletes "Transaction" rows, and its only
+-- UPDATE of them clears "organizationId".
 --
 -- If the deploy fails here with P3018:
 -- - 55000 ("History cannot read task_event_charge yet"): the guard found a
@@ -51,29 +67,16 @@
 --   has evidence for, and explain each row that is still counted (an event
 --   tagged `preprod`, a debit that is not a spend, a claim or an x402 payment
 --   that names another debit or chain) before anything else is changed.
--- - 55P03 (lock timeout): a transaction that wrote a Task event or a link
---   stayed open for more than 1 s, or a VACUUM or ANALYZE held one of the two
---   tables that long. Nothing was applied, the timeout setting included. If
---   it times out again, find the open transaction in `pg_stat_activity`
---   before the next try.
--- - 40P01 (deadlock): a transaction that had reached the link table first and
---   then wrote a Task event (a debit's delete, where its key to the link
---   fires before its key to the event) met the table locks, and PostgreSQL
---   ended this side. Nothing was applied. PostgreSQL looks for a deadlock
---   only after `deadlock_timeout`, 1 s by default, so the lock timeout can
---   end this file first, with 55P03.
--- Each time: `pnpm exec prisma migrate resolve --rolled-back
--- 20261130203418_history_reads_task_event_charge` on the direct URL
--- (DATABASE_URL_UNPOOLED), then deploy again.
+-- - 55P03 (lock timeout): the refusal described above. Repeat the deploy.
+-- Each time: the `prisma migrate resolve --rolled-back` line above, then
+-- deploy again.
 --
 -- From this migration on, no Core release older than #8763 may serve on this
 -- database: its charges write no link, so their amounts would be missing from
 -- the Task's History row. Before such a rollback, put the two old bodies back
 -- and drop the trigger and its function (the reverse SQL of this slice's pull
 -- request).
-SET lock_timeout = '1s';
-
-LOCK TABLE "taskEvent", "task_event_charge" IN SHARE MODE;
+SET lock_timeout = '50ms';
 
 DO $guard$
 DECLARE
