@@ -3,7 +3,7 @@ import type { ChatRoomMessage } from "@sokosumi/core-client";
 import { CHAT_PRESENCE_ONLINE_WINDOW_MS } from "@sokosumi/utils";
 import { act, screen, waitFor } from "@testing-library/react";
 import { type ReactNode, type Ref, useImperativeHandle } from "react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { RoomComposerHandle } from "@/app/chat/components/room-composer";
 import { getRoomMessageAction } from "@/app/chat/message-actions";
 import { clearRoomReadOverlays } from "@/components/chat/room-read-overlay";
@@ -121,6 +121,10 @@ describe("RoomsClient reads a room only at the end of its transcript", () => {
         value: { ...channelRoom(), id: roomId },
       }),
     );
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
   });
 
   it("reads a room whose transcript opens at its end", async () => {

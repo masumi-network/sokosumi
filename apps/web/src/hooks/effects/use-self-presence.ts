@@ -1,9 +1,11 @@
 "use client";
 
 import type { ChatRoomPresence } from "@sokosumi/core-client";
-import { CHAT_PRESENCE_ONLINE_WINDOW_MS } from "@sokosumi/utils";
 import { useEffect, useState } from "react";
-import { CHAT_ACTIVITY_EVENTS } from "@/lib/chat/reader-activity";
+import {
+  CHAT_ACTIVITY_EVENTS,
+  hasRecentChatActivity,
+} from "@/lib/chat/reader-activity";
 
 /**
  * Local self-approx for account chrome (navigator.onLine / document.hidden /
@@ -26,9 +28,7 @@ export function useSelfPresence(): ChatRoomPresence {
         return "afk";
       }
 
-      return Date.now() - lastActivityAt <= CHAT_PRESENCE_ONLINE_WINDOW_MS
-        ? "online"
-        : "afk";
+      return hasRecentChatActivity(lastActivityAt) ? "online" : "afk";
     }
 
     function sync() {

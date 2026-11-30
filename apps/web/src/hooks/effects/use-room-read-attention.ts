@@ -1,7 +1,6 @@
 "use client";
 
 import type { ChatRoom } from "@sokosumi/core-client";
-import { CHAT_PRESENCE_ONLINE_WINDOW_MS } from "@sokosumi/utils";
 import { useCallback, useEffect, useRef } from "react";
 import { markThreadReadAction } from "@/app/chat/actions";
 import {
@@ -19,8 +18,10 @@ import {
   beginRoomAttentionChange,
   settleRoomAttentionChange,
 } from "@/components/chat/room-read-overlay";
+import { useLatestRef } from "@/hooks/effects/use-latest-ref";
 import {
   CHAT_ACTIVITY_EVENTS,
+  hasRecentChatActivity,
   isChatForeground,
 } from "@/lib/chat/reader-activity";
 
@@ -58,24 +59,26 @@ function dispatchRoomRead(roomId: string, room: ChatRoom): void {
 
 /** Owns automatic Room last-read and Thread Look writes for the visible room. */
 export function useRoomReadAttention(options: RoomReadAttentionOptions) {
-  const snapshotRef = useRef(options);
-  snapshotRef.current = options;
+  const snapshotRef = useLatestRef(options);
   const mountedRef = useRef(true);
   const readMarkerRef = useRef<RoomReadAttentionSnapshot | null>(null);
   const lastActivityAt = useRef(0);
 
-  const canReadRoom = useCallback((roomId: string) => {
-    const current = snapshotRef.current;
-    return (
-      mountedRef.current &&
-      isChatForeground() &&
-      Date.now() - lastActivityAt.current <= CHAT_PRESENCE_ONLINE_WINDOW_MS &&
-      current.committedRoomId === roomId &&
-      current.room?.id === roomId &&
-      !current.messagesPending &&
-      !current.messageLoadFailed
-    );
-  }, []);
+  const canReadRoom = useCallback(
+    (roomId: string) => {
+      const current = snapshotRef.current;
+      return (
+        mountedRef.current &&
+        isChatForeground() &&
+        hasRecentChatActivity(lastActivityAt.current) &&
+        current.committedRoomId === roomId &&
+        current.room?.id === roomId &&
+        !current.messagesPending &&
+        !current.messageLoadFailed
+      );
+    },
+    [snapshotRef],
+  );
 
   const readRoom = useCallback(
     async (roomId: string, optimistic: boolean): Promise<boolean> => {
@@ -117,7 +120,7 @@ export function useRoomReadAttention(options: RoomReadAttentionOptions) {
         return false;
       }
     },
-    [canReadRoom],
+    [canReadRoom, snapshotRef],
   );
 
   const lookThread = useCallback(
@@ -142,7 +145,7 @@ export function useRoomReadAttention(options: RoomReadAttentionOptions) {
         return false;
       }
     },
-    [canReadRoom],
+    [canReadRoom, snapshotRef],
   );
 
   const markThreadRead = useCallback(
@@ -161,7 +164,7 @@ export function useRoomReadAttention(options: RoomReadAttentionOptions) {
       }
       return looked;
     },
-    [canReadRoom, lookThread, readRoom],
+    [canReadRoom, lookThread, readRoom, snapshotRef],
   );
 
   const syncRoomAttentionAfterThreadLook = useCallback(
@@ -174,7 +177,7 @@ export function useRoomReadAttention(options: RoomReadAttentionOptions) {
         readMarkerRef.current = null;
       }
     },
-    [readRoom],
+    [readRoom, snapshotRef],
   );
 
   const readCurrentRoom = useCallback(async () => {
@@ -207,7 +210,7 @@ export function useRoomReadAttention(options: RoomReadAttentionOptions) {
     if ((!read || !looked) && readMarkerRef.current === marker) {
       readMarkerRef.current = null;
     }
-  }, [canReadRoom, lookThread, readRoom]);
+  }, [canReadRoom, lookThread, readRoom, snapshotRef]);
 
   useEffect(() => {
     mountedRef.current = true;
@@ -215,8 +218,7 @@ export function useRoomReadAttention(options: RoomReadAttentionOptions) {
     const handleActivity = () => {
       if (!isChatForeground()) return;
       const now = Date.now();
-      const wasIdle =
-        now - lastActivityAt.current > CHAT_PRESENCE_ONLINE_WINDOW_MS;
+      const wasIdle = !hasRecentChatActivity(lastActivityAt.current, now);
       lastActivityAt.current = now;
       if (wasIdle) void readCurrentRoom();
     };
