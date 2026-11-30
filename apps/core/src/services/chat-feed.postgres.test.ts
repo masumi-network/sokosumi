@@ -400,7 +400,24 @@ describe.runIf(enabled)("chat feed on PostgreSQL", () => {
     });
   });
 
-  it("gives a Thread reply its Thread start, and skips replies and deleted messages before a message", async () => {
+  // A message can need the viewer for two reasons; the card names the first.
+  it("names a mention in a Direct a mention, not a Direct message", async () => {
+    const both = await message({
+      roomId: bobDirectId,
+      minute: 40,
+      senderUserId: bob,
+      mentions: [alice],
+    });
+    try {
+      const page = await listChatFeed(alice, organizationId, { take: 50 });
+      const found = page.items.find((each) => each.message.id === both);
+      expect(found?.reason).toBe("mention");
+    } finally {
+      await prisma.chatRoomMessage.deleteMany({ where: { id: both } });
+    }
+  });
+
+  it("gives a Thread reply its Thread start in its own room, and skips replies, deleted messages and status notes before a message", async () => {
     const root = await message({
       roomId: channelId,
       minute: 30,
@@ -426,28 +443,54 @@ describe.runIf(enabled)("chat feed on PostgreSQL", () => {
       mentions: [alice],
       parentMessageId: deletedRoot,
     });
+    const { id: joined } = await prisma.chatRoomMessage.create({
+      data: {
+        roomId: channelId,
+        content: "Carla joined",
+        createdAt: at(33.5),
+        metadata: {
+          membership: {
+            action: "joined",
+            subject: { type: "user", id: carla, name: "Carla" },
+          },
+        },
+      },
+    });
     const after = await message({
       roomId: channelId,
       minute: 34,
       senderUserId: bob,
       mentions: [alice],
     });
+    const otherRoomRoot = await message({
+      roomId: mutedChannelId,
+      minute: 35,
+      senderUserId: bob,
+    });
+    const crossRoomReply = await message({
+      roomId: channelId,
+      minute: 36,
+      senderUserId: carla,
+      mentions: [alice],
+      parentMessageId: otherRoomRoot,
+    });
     try {
       const page = await listChatFeed(alice, organizationId, { take: 50 });
       const before = Object.fromEntries(
         page.items.map((each) => [each.message.id, each.before?.id ?? null]),
       );
-      expect([before[reply], before[replyToDeleted], before[after]]).toEqual([
-        root,
-        null,
-        root,
-      ]);
+      expect([
+        before[reply],
+        before[replyToDeleted],
+        before[after],
+        before[crossRoomReply],
+      ]).toEqual([root, null, root, null]);
     } finally {
       await prisma.chatRoomMessage.deleteMany({
-        where: { id: { in: [reply, replyToDeleted, after] } },
+        where: { id: { in: [reply, replyToDeleted, after, crossRoomReply] } },
       });
       await prisma.chatRoomMessage.deleteMany({
-        where: { id: { in: [root, deletedRoot] } },
+        where: { id: { in: [root, deletedRoot, joined, otherRoomRoot] } },
       });
     }
   });

@@ -133,6 +133,27 @@ describe("GET /v1/chats/feed", () => {
     });
   });
 
+  // An unmapped row fails the response schema and turns the page into a 500.
+  it("maps the message before an item like the item itself", async () => {
+    listChatFeedMock.mockResolvedValue({
+      items: [
+        {
+          lane: "feed",
+          room: { id: ROOM_ID, name: "launch", kind: "channel" },
+          reason: "mention",
+          message: { id: MESSAGE_ID, createdAt: CREATED_AT },
+          before: { id: "before-row", createdAt: CREATED_AT },
+        },
+      ],
+      hasMore: false,
+      unreadCount: 1,
+    });
+    const response = await createApp().request("/");
+    expect(response.status).toBe(200);
+    const { data } = await response.json();
+    expect(data.items[0].before).toMatchObject({ id: MESSAGE_ID });
+  });
+
   it("ends paging on the last page", async () => {
     listChatFeedMock.mockResolvedValue({
       items: [],

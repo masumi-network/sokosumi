@@ -85,11 +85,14 @@ function sqlFeedReason(userSql: string): string {
 /**
  * SQL: the message a reader needs before `m` to follow it. A Thread reply's
  * Thread start; otherwise the room's live top-level message just before it.
+ * A join, leave or rename note is not context, so it is skipped.
  */
 const sqlBeforeId = `COALESCE(m."parentMessageId", (
   SELECT p.id FROM ${sharedTable("chat_room_message").sql} p
   WHERE p."roomId" = m."roomId" AND p."parentMessageId" IS NULL
     AND p."deletedAt" IS NULL
+    AND p."metadata"->'membership' IS NULL
+    AND p."metadata"->'groupNameChange' IS NULL
     AND (p."createdAt", p.id) < (m."createdAt", m.id)
   ORDER BY p."createdAt" DESC, p.id DESC
   LIMIT 1))`;
@@ -114,14 +117,22 @@ export async function listChatFeed(
     prisma.$queryRawUnsafe<
       Array<{ id: string; reason: ChatFeedReason; beforeId: string | null }>
     >(
+      // Reason and before run on the page only: Postgres can project a
+      // subquery for every candidate row below the sort.
       `SELECT m.id, ${sqlFeedReason(user)} AS reason, ${sqlBeforeId} AS "beforeId"
-      FROM ${sharedTable("chat_room_message").sql} m
+      FROM (
+        SELECT m.id, m."roomId", m."createdAt", m."parentMessageId",
+          m."senderUserId"
+        FROM ${sharedTable("chat_room_message").sql} m
+        INNER JOIN ${sharedTable("chat_room").sql} r ON r.id = m."roomId"
+        WHERE m."roomId" IN (${placeholders(n)})
+          AND ${sqlFeedCandidate(user)}
+          ${page.after ? `AND (m."createdAt", m.id) < ($${n + 3}, $${n + 4}::uuid)` : ""}
+        ORDER BY m."createdAt" DESC, m.id DESC
+        LIMIT $${n + 2}
+      ) m
       INNER JOIN ${sharedTable("chat_room").sql} r ON r.id = m."roomId"
-      WHERE m."roomId" IN (${placeholders(n)})
-        AND ${sqlFeedCandidate(user)}
-        ${page.after ? `AND (m."createdAt", m.id) < ($${n + 3}, $${n + 4}::uuid)` : ""}
-      ORDER BY m."createdAt" DESC, m.id DESC
-      LIMIT $${n + 2}`,
+      ORDER BY m."createdAt" DESC, m.id DESC`,
       ...roomIds,
       userId,
       page.take + 1,
@@ -166,7 +177,12 @@ export async function listChatFeed(
         },
         reason,
         message,
-        before: before && !before.deletedAt ? before : null,
+        // The same room only: a row that names another room's message as
+        // its Thread start must not show that message here.
+        before:
+          before && !before.deletedAt && before.roomId === message.roomId
+            ? before
+            : null,
       },
     ];
   });
