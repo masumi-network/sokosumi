@@ -3116,7 +3116,13 @@ async function respeakCopies(
       }
       continue;
     }
-    const { id, revision, ...prior } = copy;
+    const {
+      id,
+      marketingStrategyId: _marketingStrategyId,
+      provider: _provider,
+      revision,
+      ...prior
+    } = copy;
     changed.push({
       postId: id,
       prior: { ...prior, revision },
