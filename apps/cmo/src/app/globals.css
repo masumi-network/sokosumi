@@ -1285,8 +1285,8 @@ a.cuso-says:focus-visible {
 }
 
 /*
- * Experiment (`?cuso-env=desk|wall|room|depth`): a flat set behind him, one
- * inline drawing in his figure's box, so it grows, fades and hides with him.
+ * His wall: a flat set behind him, one inline drawing in his figure's box,
+ * so it grows, fades and hides with him.
  * Fills are the light `--stage`, lines the constant ink: his black line keeps
  * a light ground in both themes. No line weight but 2, no blur, no gradient.
  */
@@ -1319,11 +1319,6 @@ a.cuso-says:focus-visible {
   opacity: 0.55;
 }
 
-.cuso-scenery .ce-light {
-  fill: var(--stage);
-  opacity: 0.4;
-}
-
 .cuso-scenery .ce-ok {
   fill: var(--ok);
 }
@@ -1334,19 +1329,6 @@ a.cuso-says:focus-visible {
 
 .cuso-scenery .ce-pin {
   fill: var(--primary-foreground);
-}
-
-/* Depth: each layer drifts a share of the page's scroll (set by the script; none with motion off). */
-.cuso-scenery .ce-far {
-  translate: calc(var(--cuso-scroll, 0) * -0.03px) 0;
-}
-
-.cuso-scenery .ce-mid {
-  translate: calc(var(--cuso-scroll, 0) * -0.08px) 0;
-}
-
-.cuso-scenery .ce-near {
-  translate: calc(var(--cuso-scroll, 0) * -0.16px) 0;
 }
 
 /* The pool: his black line needs a light ground in both themes. */

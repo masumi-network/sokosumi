@@ -2,7 +2,6 @@
 
 import type { CmoOverview } from "@sokosumi/core-client";
 import { useRef, useState } from "react";
-import { useCusoParallax } from "../../hooks/effects/use-cuso-parallax";
 import { useCusoRig } from "../../hooks/effects/use-cuso-rig";
 import { useMediaQuery } from "../../hooks/effects/use-media-query";
 import { useTimeout } from "../../hooks/effects/use-timeout";
@@ -13,7 +12,7 @@ import { type CusoPose, cusoPose, cusoStatus } from "../../lib/thread";
 import { monthMade, needsYou } from "../../lib/today";
 import type { View } from "../../lib/views";
 import { type CusoArt, cusoArt } from "../cuso";
-import { CusoScenery, useCusoEnv } from "./cuso-scenery";
+import { CusoWall } from "./cuso-scenery";
 import { ViewLink } from "./view-link";
 
 /** The drawing each state shows: he points at the owner when needed. */
@@ -186,9 +185,6 @@ export function CusoStatus({
   const { pose, line } = mood;
   const { art, moving } = useCusoMoment(mood.art, view, mood.busy);
   const host = useRef<HTMLSpanElement>(null);
-  const stage = useRef<HTMLDivElement>(null);
-  const env = useCusoEnv();
-  useCusoParallax(stage, env === "depth");
   const still = useMediaQuery("(prefers-reduced-motion: reduce)", true);
   // A phone hides the sidebar: no rig, no drawing to load.
   const wide = useMediaQuery("(min-width: 861px)", false);
@@ -205,12 +201,7 @@ export function CusoStatus({
   );
   return (
     // A pointer coming onto his stage makes him hop.
-    <div
-      className="cuso-status"
-      data-pose={pose}
-      ref={stage}
-      onPointerEnter={hop}
-    >
+    <div className="cuso-status" data-pose={pose} onPointerEnter={hop}>
       {view === "today" ? (
         <p className="cuso-says" role="status">
           <span className="sr-only">{AGENT_NAME}: </span>
@@ -232,7 +223,7 @@ export function CusoStatus({
         data-moving={moving ? "" : undefined}
         data-live={live ? "" : undefined}
       >
-        {env && <CusoScenery env={env} />}
+        <CusoWall />
         <span className="cuso-ground" />
         {/* The rig adds his animated drawing here; React keeps these two. */}
         <span className="cuso-poses" data-art={art} ref={host}>
