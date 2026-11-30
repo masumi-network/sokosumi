@@ -20,7 +20,11 @@ import { ME_SOKO_BOT, memberSokoBot } from "@/helpers/soko-bot-resolver";
 import { sokoBotForTurnMember } from "@/helpers/soko-bot-turn-authority";
 import { sokoBotWorkspaceAccessWhere } from "@/helpers/soko-bot-workspace-access";
 import { AI_BUDGET_EXCEEDED } from "@/lib/ai-gateway-budget";
-import { type NetworkScope, sharedTxAsNetworkDb } from "@/lib/db/network-scope";
+import {
+  createNetworkScope,
+  type NetworkScope,
+  sharedTxAsNetworkDb,
+} from "@/lib/db/network-scope";
 import prisma from "@/lib/db/prisma";
 import { serializableTransaction } from "@/lib/db/transaction";
 import type { Network } from "@/lib/network";
@@ -1224,31 +1228,42 @@ async function fenceUnstartedScheduleRuns(
   scheduleId: string,
   now: Date,
 ): Promise<void> {
-  // Fence any unstarted occurrence queued while the final run was active so
-  // recovery or concurrent binding cannot launch a run past maxRuns.
-  await tx.sokoBotScheduleRun.updateMany({
-    where: {
-      scheduleId,
-      status: { in: ["PENDING", "CLAIMED"] },
-      turnId: null,
-    },
-    data: {
-      status: "DEAD_LETTER",
-      completedAt: now,
-      leaseToken: null,
-      leaseExpiresAt: null,
-      errorKind: "schedule_stop_rule_met",
-    },
-  });
+  await fenceUnstartedScheduleRunsInScope(
+    // shortcut: Mainnet's scope, 54-15b passes the schedule's
+    createNetworkScope("mainnet"),
+    tx,
+    scheduleId,
+    now,
+  );
 }
 
-/** The fence above on the split layout: the same rows, on the same `tx`. */
-async function fenceUnstartedScheduleRunsOnSplitTx(
+/** The fence on the scope's table: Prisma's call on today's layout, the same rows by raw SQL on the same `tx` on the split layout. */
+async function fenceUnstartedScheduleRunsInScope(
   scope: NetworkScope,
   tx: Prisma.TransactionClient,
   scheduleId: string,
   now: Date,
 ): Promise<void> {
+  // Fence any unstarted occurrence queued while the final run was active so
+  // recovery or concurrent binding cannot launch a run past maxRuns.
+  const net = sharedTxAsNetworkDb(scope, tx);
+  if (net) {
+    await net.sokoBotScheduleRun.updateMany({
+      where: {
+        scheduleId,
+        status: { in: ["PENDING", "CLAIMED"] },
+        turnId: null,
+      },
+      data: {
+        status: "DEAD_LETTER",
+        completedAt: now,
+        leaseToken: null,
+        leaseExpiresAt: null,
+        errorKind: "schedule_stop_rule_met",
+      },
+    });
+    return;
+  }
   await tx.$executeRaw`
     UPDATE ${scope.networkTable("soko_bot_schedule_run")}
     SET "status" = 'DEAD_LETTER'::${netType(scope.network, "SokoBotScheduleRunStatus")},
@@ -1363,11 +1378,10 @@ async function disableScheduleIfStopRuleMetTx(
       where: { id: schedule.id },
       data: { enabled: false },
     });
-    await fenceUnstartedScheduleRuns(tx, schedule.id, now);
   } else {
     await disableScheduleOnSplitTx(scope, tx, schedule.id);
-    await fenceUnstartedScheduleRunsOnSplitTx(scope, tx, schedule.id, now);
   }
+  await fenceUnstartedScheduleRunsInScope(scope, tx, schedule.id, now);
   return { stopped: true };
 }
 
