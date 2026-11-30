@@ -289,10 +289,11 @@ function ImageViewerChrome({
         </div>
         <div className="flex shrink-0 items-center gap-1">
           {actions}
+          {/* Below md the toolbar is full: Print moves into More. */}
           <Button
             type="button"
             aria-label={t("print")}
-            className={toolbarButtonClassName}
+            className={cn(toolbarButtonClassName, "hidden md:inline-flex")}
             size="icon"
             variant="ghost"
             onClick={handlePrint}
@@ -324,6 +325,9 @@ function ImageViewerChrome({
             <DropdownMenuContent align="end">
               <DropdownMenuItem onSelect={handleOpenInNewTab}>
                 {t("openInNewTab")}
+              </DropdownMenuItem>
+              <DropdownMenuItem className="md:hidden" onSelect={handlePrint}>
+                {t("print")}
               </DropdownMenuItem>
               {isVideo ? null : (
                 <DropdownMenuItem onSelect={handleCopyImage}>

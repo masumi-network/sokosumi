@@ -12467,7 +12467,16 @@
       },
       "rowCount": "{count, plural, one {# row} other {# rows}}",
       "columns": "Columns",
-      "examples": "Examples"
+      "examples": "Examples",
+      "makeTable": "Make table from photo",
+      "readingImage": "Reading the table in the photo…",
+      "imageNoTable": "No table or list was found in this photo. Try a photo where the whole list is sharp and in view.",
+      "imageTooLarge": "Photos up to 10 MB can be read.",
+      "imageFailed": "The photo could not be read. Try again.",
+      "photoRows": "Rows from the photo",
+      "photoCheck": "Check every value before you create the table. Number columns drop trailing zeros (3.80 is saved as 3.8). You can edit cells afterwards.",
+      "imageNoTableTitle": "No table found",
+      "close": "Close"
     },
     "ProjectScope": {
       "clearSearch": "Clear search",

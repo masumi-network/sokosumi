@@ -1,7 +1,7 @@
 "use client";
 
 import type { DriveItem, DriveRecentsItem } from "@sokosumi/core-client";
-import { getExtensionFromUrl } from "@sokosumi/utils";
+import { getExtensionFromUrl, isTableImage } from "@sokosumi/utils";
 import {
   Copy,
   Download,
@@ -40,6 +40,7 @@ import {
   driveItemsPanelClass,
   driveRecentsDayItemsClass,
 } from "@/app/drive/components/drive-view-layout";
+import { TableCreateDialog } from "@/app/drive/tables/table-create-dialog";
 import { PROJECTS_LIST_CARD_MIN_H_CLASS } from "@/app/projects/constants";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -388,13 +389,30 @@ export function DriveRecentsPanel({
                             : null
                         }
                         imageActions={
-                          <CropForSocial
-                            pathname={item.pathname}
-                            name={item.name}
-                            mimeType={null}
-                            sizeBytes={item.size}
-                            store={driveStore}
-                          />
+                          <>
+                            {isTableImage(null, item.name) && (
+                              <TableCreateDialog
+                                workspaceId={
+                                  driveStore.scope === "org"
+                                    ? driveStore.organizationId
+                                    : null
+                                }
+                                sourceFile={{
+                                  url: driveFileUrl(item),
+                                  name: item.name,
+                                  kind: "image",
+                                  pathname: item.pathname,
+                                }}
+                              />
+                            )}
+                            <CropForSocial
+                              pathname={item.pathname}
+                              name={item.name}
+                              mimeType={null}
+                              sizeBytes={item.size}
+                              store={driveStore}
+                            />
+                          </>
                         }
                         mediaFooter={
                           <DriveMakeTranscript

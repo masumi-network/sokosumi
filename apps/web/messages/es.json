@@ -12467,7 +12467,16 @@
       },
       "rowCount": "{count, plural, one {# fila} other {# filas}}",
       "columns": "Columnas",
-      "examples": "Ejemplos"
+      "examples": "Ejemplos",
+      "makeTable": "Crear tabla desde la foto",
+      "readingImage": "Leyendo la tabla de la foto…",
+      "imageNoTable": "No se encontró ninguna tabla ni lista en esta foto. Prueba con una foto en la que toda la lista se vea nítida y completa.",
+      "imageTooLarge": "Se pueden leer fotos de hasta 10 MB.",
+      "imageFailed": "No se pudo leer la foto. Inténtalo de nuevo.",
+      "photoRows": "Filas de la foto",
+      "photoCheck": "Revisa cada valor antes de crear la tabla. Las columnas numéricas quitan los ceros finales (3.80 se guarda como 3.8). Después puedes editar las celdas.",
+      "imageNoTableTitle": "No se encontró ninguna tabla",
+      "close": "Cerrar"
     },
     "ProjectScope": {
       "clearSearch": "Borrar búsqueda",

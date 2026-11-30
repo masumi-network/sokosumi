@@ -7,6 +7,7 @@ import mountContent from "./content.js";
 import mountFinalize from "./finalize.js";
 import mountGet from "./get.js";
 import mountGoogleSheets from "./google-sheets.js";
+import mountImageTable from "./image-table.js";
 import mountMove from "./move.js";
 import mountPost from "./post.js";
 import mountTranscript from "./transcript.js";
@@ -21,6 +22,7 @@ mountContent(app);
 mountMove(app);
 mountCombinePdf(app);
 mountTranscript(app);
+mountImageTable(app);
 mountPatch(app);
 mountDelete(app);
 

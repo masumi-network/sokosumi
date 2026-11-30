@@ -8,12 +8,12 @@ import {
   validateTableValues,
 } from "@sokosumi/utils";
 import { useQuery } from "@tanstack/react-query";
-import { Plus, Table, Upload } from "lucide-react";
+import { ImageOff, Plus, Table, Upload } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { type ComponentProps, useRef, useState } from "react";
 import { DRIVE_HEADER_CONTROL_CLASS } from "@/app/drive/components/drive-view-layout";
-import { Alert, AlertDescription } from "@/components/ui/alert";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -24,6 +24,7 @@ import {
   DialogTitle,
   DialogTrigger,
 } from "@/components/ui/dialog";
+import { toolbarButtonClassName } from "@/components/ui/image-viewer";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
@@ -36,6 +37,7 @@ import {
 } from "@/lib/spreadsheet-file";
 import { cn } from "@/lib/utils";
 import { withEditableTextSize } from "@/lib/utils/editable-text-size";
+import { readDriveImageTable } from "@/lib/utils/file-search.client";
 import {
   isNumericCsvColumn,
   sheetTableRows,
@@ -117,8 +119,27 @@ interface CsvFileCopy {
 function OpenAsTableButton({
   label,
   attachment,
+  toolbar,
   ...props
-}: ComponentProps<typeof Button> & { label: string; attachment?: boolean }) {
+}: ComponentProps<typeof Button> & {
+  label: string;
+  attachment?: boolean;
+  /** In the image viewer's dark toolbar, beside its other icon buttons. */
+  toolbar?: boolean;
+}) {
+  if (toolbar)
+    return (
+      <Button
+        variant="ghost"
+        size="icon"
+        className={toolbarButtonClassName}
+        aria-label={label}
+        title={label}
+        {...props}
+      >
+        <Table className="size-4" aria-hidden />
+      </Button>
+    );
   if (attachment)
     return (
       <Button
@@ -162,15 +183,15 @@ function csvSamples(rows: string[][]) {
   return samples;
 }
 
-/** One cancellable read of a Files CSV; `read` answers null once cancelled. */
-function useCsvFileRead() {
+/** One cancellable read of a source file; `read` answers null once cancelled. */
+function useSourceFileRead() {
   const active = useAbortController();
   const [reading, setReading] = useState<AbortController | null>(null);
-  async function read(file: { url: string; name: string }, copy: CsvFileCopy) {
+  async function read<T>(load: (signal: AbortSignal) => Promise<T>) {
     const controller = active.start();
     setReading(controller);
     try {
-      return await fetchCsvFile(file, controller.signal, copy);
+      return await load(controller.signal);
     } catch (error) {
       if (controller.signal.aborted) return null;
       // The browser's own network wording is not ours and not translated.
@@ -194,9 +215,12 @@ export function TableCreateDialog({
   /**
    * A CSV or Excel workbook already in Files or chat: the trigger reads it
    * into the import, ready to map. `kind` comes from the file's type where the
-   * caller knows it: a workbook renamed without `.xlsx` is still Excel.
+   * caller knows it: a workbook renamed without `.xlsx` is still Excel. An
+   * `image` in Files is read by Core into rows, by its Drive `pathname`.
    */
-  sourceFile?: { url: string; name: string; kind?: "csv" | "xlsx" };
+  sourceFile?:
+    | { url: string; name: string; kind?: "csv" | "xlsx" }
+    | { url: string; name: string; kind: "image"; pathname: string };
   /** The trigger sits beside a chat attachment: quiet, and labelled on phones too. */
   attachment?: boolean;
 }) {
@@ -213,6 +237,8 @@ export function TableCreateDialog({
   const [projectId, setProjectId] = useState("");
   const [csv, setCsv] = useState<string[][]>([]);
   const [samples, setSamples] = useState<string[][]>([]);
+  /** Keys for the photo preview's rows, made with each read. */
+  const [rowIds, setRowIds] = useState<string[]>([]);
   const [csvName, setCsvName] = useState("");
   const sourceKind =
     sourceFile && (sourceFile.kind ?? spreadsheetKind("", sourceFile.name));
@@ -243,6 +269,7 @@ export function TableCreateDialog({
     if (!rows.length) throw new Error(t("sheetEmpty"));
     setCsv(rows);
     setSamples(csvSamples(rows));
+    setRowIds(rows.map(() => crypto.randomUUID()));
     const next = rows[0].map((name, i) => ({
       id: crypto.randomUUID(),
       name,
@@ -305,7 +332,12 @@ export function TableCreateDialog({
       setError(tableError(error, t));
     }
   }
-  const fileRead = useCsvFileRead();
+  const fileRead = useSourceFileRead();
+  const imagePath = sourceFile?.kind === "image" ? sourceFile.pathname : null;
+  const fromImage = imagePath !== null;
+  /** A photo that gave no rows: nothing to name or create, only the reason. */
+  const photoFailed = fromImage && !!error && !csv.length && !fileRead.loading;
+  const noTable = photoFailed && error === t("imageNoTable");
   /** The chosen sheet's data rows (its header aside) and columns, when it passes a limit. */
   const chosen = sheets[sheetIndex];
   const sheetCut = chosen?.truncated
@@ -319,15 +351,45 @@ export function TableCreateDialog({
     setError("");
     // Before the read, so a title typed while it loads is kept.
     setTitle(
-      (current) => current || sourceFile.name.replace(/\.(csv|xlsx)$/i, ""),
+      (current) =>
+        current ||
+        sourceFile.name.replace(fromImage ? /\.[^.]+$/ : /\.(csv|xlsx)$/i, ""),
     );
     // Names the file being read, and the one that failed, as a chosen CSV is named.
     setCsvName(sourceFile.name);
     try {
-      const file = await fileRead.read(sourceFile, {
-        tooLarge: t("csvLimit"),
-        missing: t("fileMissing"),
-      });
+      if (fromImage) {
+        const rows = await fileRead
+          .read((signal) => readDriveImageTable(imagePath, signal))
+          .catch((error: { status?: number; kind?: string | null }) => {
+            throw new Error(
+              error.kind === "no_table"
+                ? t("imageNoTable")
+                : error.status === 413
+                  ? t("imageTooLarge")
+                  : error.status === 404
+                    ? t("fileMissing")
+                    : t("imageFailed"),
+            );
+          });
+        if (rows)
+          mapRows(
+            rows.map((row, r) =>
+              row.map((cell, i) =>
+                r === 0 && !cell
+                  ? t("untitledColumn", { number: i + 1 })
+                  : cell,
+              ),
+            ),
+          );
+        return;
+      }
+      const file = await fileRead.read((signal) =>
+        fetchCsvFile(sourceFile, signal, {
+          tooLarge: t("csvLimit"),
+          missing: t("fileMissing"),
+        }),
+      );
       if (!file) return;
       await handleCsv(file);
     } catch (error) {
@@ -404,7 +466,11 @@ export function TableCreateDialog({
     <Dialog open={open} onOpenChange={(value) => void handleOpenChange(value)}>
       <DialogTrigger asChild>
         {sourceFile ? (
-          <OpenAsTableButton label={t("openAsTable")} attachment={attachment} />
+          <OpenAsTableButton
+            label={fromImage ? t("makeTable") : t("openAsTable")}
+            attachment={attachment}
+            toolbar={fromImage}
+          />
         ) : (
           /* The Files toolbar states the house rule for this row: 32px
         controls, and the view's own create action is the solid one. */
@@ -454,52 +520,57 @@ export function TableCreateDialog({
           // into view here rather than trusting the browser to.
           onFocus={(event) => event.target.scrollIntoView({ block: "nearest" })}
         >
-          <div className="grid gap-2">
-            <Label htmlFor="table-title">{t("title")}</Label>
-            <Input
-              id="table-title"
-              value={title}
-              onChange={(event) => {
-                setTitle(event.target.value);
-              }}
-              disabled={pending || !!attempt}
-              maxLength={160}
-            />
-          </div>
-          <div className="grid gap-2">
-            <Label htmlFor="table-project">{t("projectOptional")}</Label>
-            <select
-              id="table-project"
-              className={withEditableTextSize(
-                "bg-background h-10 rounded-md border px-3 py-2",
-              )}
-              value={projectId}
-              onChange={(event) => setProjectId(event.target.value)}
-              disabled={pending || !!attempt}
-            >
-              <option value="">{t("noProject")}</option>
-              {projects.data?.map((project) => (
-                <option value={project.id} key={project.id}>
-                  {project.name}
-                </option>
-              ))}
-            </select>
-          </div>
-          <div className="grid gap-2 sm:col-span-2">
-            <Label htmlFor="table-description">{t("description")}</Label>
-            <Textarea
-              id="table-description"
-              rows={2}
-              className="min-h-16"
-              value={description}
-              onChange={(event) => setDescription(event.target.value)}
-              disabled={pending || !!attempt}
-            />
-          </div>
+          {!photoFailed && (
+            <>
+              <div className="grid gap-2">
+                <Label htmlFor="table-title">{t("title")}</Label>
+                <Input
+                  id="table-title"
+                  value={title}
+                  onChange={(event) => {
+                    setTitle(event.target.value);
+                  }}
+                  disabled={pending || !!attempt}
+                  maxLength={160}
+                />
+              </div>
+              <div className="grid gap-2">
+                <Label htmlFor="table-project">{t("projectOptional")}</Label>
+                <select
+                  id="table-project"
+                  className={withEditableTextSize(
+                    "bg-background h-10 rounded-md border px-3 py-2",
+                  )}
+                  value={projectId}
+                  onChange={(event) => setProjectId(event.target.value)}
+                  disabled={pending || !!attempt}
+                >
+                  <option value="">{t("noProject")}</option>
+                  {projects.data?.map((project) => (
+                    <option value={project.id} key={project.id}>
+                      {project.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className="grid gap-2 sm:col-span-2">
+                <Label htmlFor="table-description">{t("description")}</Label>
+                <Textarea
+                  id="table-description"
+                  rows={2}
+                  className="min-h-16"
+                  value={description}
+                  onChange={(event) => setDescription(event.target.value)}
+                  disabled={pending || !!attempt}
+                />
+              </div>
+            </>
+          )}
           {/* A CSV opened from Files or chat is already chosen: the header
           names it, so the picker and its limits only show for a new table,
           or to choose another file when that one could not be read. */}
-          {(!sourceFile || (!!error && !csv.length && !fileRead.loading)) && (
+          {(!sourceFile ||
+            (!fromImage && !!error && !csv.length && !fileRead.loading)) && (
             <div className="grid gap-2 sm:col-span-2">
               <Label htmlFor="table-csv">
                 {sourceKind === "xlsx" ? t("importXlsx") : t("importCsv")}
@@ -711,12 +782,70 @@ export function TableCreateDialog({
               </ul>
             </section>
           )}
-          {error && (
-            <Alert variant="destructive" className="sm:col-span-2">
-              <AlertDescription>
-                <span className="min-w-0 break-words">{error}</span>
-              </AlertDescription>
+          {fromImage && csv.length > 1 && (
+            // Read by a model from a photo: every value shows before Create.
+            <section
+              aria-labelledby="table-photo-rows"
+              className="sm:col-span-2"
+            >
+              <h3 id="table-photo-rows" className="text-sm font-medium">
+                {t("photoRows")}
+              </h3>
+              <p className="text-muted-foreground text-sm">{t("photoCheck")}</p>
+              <div className="app-scrollbar mt-2 max-h-64 overflow-auto rounded-md border">
+                <table className="w-full text-left text-sm">
+                  <thead className="bg-muted sticky top-0">
+                    <tr>
+                      {columns.map((column) => (
+                        <th
+                          key={column.id}
+                          scope="col"
+                          className={cn(
+                            "px-2 py-1.5 font-medium whitespace-nowrap",
+                            column.type === "number" && "text-right",
+                          )}
+                        >
+                          {column.name}
+                        </th>
+                      ))}
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y">
+                    {csv.slice(1).map((row, r) => (
+                      <tr key={rowIds[r + 1]}>
+                        {columns.map((column, i) => (
+                          <td
+                            key={column.id}
+                            className={cn(
+                              "px-2 py-1.5 align-top",
+                              column.type === "number" &&
+                                "text-right tabular-nums",
+                            )}
+                          >
+                            {row[i]}
+                          </td>
+                        ))}
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </section>
+          )}
+          {noTable ? (
+            <Alert className="sm:col-span-2">
+              <ImageOff aria-hidden />
+              <AlertTitle>{t("imageNoTableTitle")}</AlertTitle>
+              <AlertDescription>{error}</AlertDescription>
             </Alert>
+          ) : (
+            error && (
+              <Alert variant="destructive" className="sm:col-span-2">
+                <AlertDescription>
+                  <span className="min-w-0 break-words">{error}</span>
+                </AlertDescription>
+              </Alert>
+            )
           )}
           <p
             role="status"
@@ -725,7 +854,9 @@ export function TableCreateDialog({
             {pending && csv.length
               ? t("importProgress", { count: progress })
               : fileRead.loading
-                ? t("loadingFile")
+                ? fromImage
+                  ? t("readingImage")
+                  : t("loadingFile")
                 : null}
           </p>
         </div>
@@ -740,15 +871,21 @@ export function TableCreateDialog({
               {t("openTable")}
             </Button>
           )}
-          <Button
-            variant="primary"
-            loading={pending}
-            // From Files the CSV is the point: no blank Table if it did not load.
-            disabled={fileRead.loading || (!!sourceFile && csv.length === 0)}
-            onClick={() => void handleCreate()}
-          >
-            {attempt?.tableId ? t("retry") : t("create")}
-          </Button>
+          {photoFailed ? (
+            <Button variant="outline" onClick={() => setOpen(false)}>
+              {t("close")}
+            </Button>
+          ) : (
+            <Button
+              variant="primary"
+              loading={pending}
+              // From Files the CSV is the point: no blank Table if it did not load.
+              disabled={fileRead.loading || (!!sourceFile && csv.length === 0)}
+              onClick={() => void handleCreate()}
+            >
+              {attempt?.tableId ? t("retry") : t("create")}
+            </Button>
+          )}
         </DialogFooter>
       </DialogContent>
     </Dialog>

@@ -24,6 +24,7 @@ import {
   patchDriveResourcesByIdMetadata,
   postDriveCollections,
   postDriveFilesCombinePdf,
+  postDriveFilesImageTable,
   postDriveFilesTranscript,
   postDriveLabels,
   postDriveResourcesByIdSuggestionsBySuggestionIdDecision,
@@ -590,6 +591,27 @@ export async function transcribeDriveRecording(
     fields.kind ?? null,
     fields.id && fields.name ? { id: fields.id, name: fields.name } : null,
   );
+}
+
+/**
+ * The table in a Drive image, column names first. Saves nothing. Throws an
+ * error carrying the response `status` and Core's `kind`.
+ */
+export async function readDriveImageTable(
+  pathname: string,
+  signal?: AbortSignal,
+): Promise<string[][]> {
+  const { data, error, response } = await postDriveFilesImageTable({
+    client: getBrowserCoreClient(),
+    body: { pathname },
+    signal,
+  });
+  if (data) return data.data.rows;
+  const fields: { kind?: string } = error ?? {};
+  throw Object.assign(new Error("Image table failed"), {
+    status: response?.status ?? 0,
+    kind: fields.kind ?? null,
+  });
 }
 
 /** The transcript saved beside a Drive recording, by its exact path, or null. */

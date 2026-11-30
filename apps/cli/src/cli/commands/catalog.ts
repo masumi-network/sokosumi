@@ -1493,6 +1493,11 @@ export const CLI_COMMAND_CATALOG = [
     operation: "GET /drive/files/transcript",
   },
   {
+    command: "drive image-table",
+    usage: "--input-json JSON",
+    operation: "POST /drive/files/image-table",
+  },
+  {
     command: "drive transcribe",
     usage: "--input-json JSON",
     operation: "POST /drive/files/transcript",

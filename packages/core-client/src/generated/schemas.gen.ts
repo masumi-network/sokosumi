@@ -20636,6 +20636,25 @@ export const DriveFileTranscriptSchema = {
     ]
 } as const;
 
+export const DriveImageTableSchema = {
+    type: 'object',
+    properties: {
+        rows: {
+            type: 'array',
+            items: {
+                type: 'array',
+                items: {
+                    type: 'string'
+                }
+            },
+            description: 'The table\'s rows, its column names first; every row as wide'
+        }
+    },
+    required: [
+        'rows'
+    ]
+} as const;
+
 export const RenameDriveFileRequestSchema = {
     type: 'object',
     properties: {

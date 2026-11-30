@@ -45,6 +45,10 @@
       "cli": "drive transcript",
       "mcp": "drive_transcript"
     },
+    "POST /drive/files/image-table": {
+      "cli": "drive image-table",
+      "mcp": "drive_image_table"
+    },
     "POST /drive/files/transcript": {
       "cli": "drive transcribe",
       "mcp": "drive_transcribe"
