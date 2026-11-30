@@ -267,7 +267,8 @@ export function MessageSignalBar({
           ? // Its 24px chips overhang the 20px name line instead of growing it.
             "animate-in fade-in -my-0.5 self-center duration-300 motion-reduce:animate-none"
           : "mt-1",
-        nameLine && !expanded ? "min-w-0" : "flex-wrap",
+        // Shrinks a quarter as fast as the name, so a long first tag stays readable.
+        nameLine && !expanded ? "min-w-0 shrink-[0.25]" : "flex-wrap",
       )}
     >
       {chips.map((chip, index) => (

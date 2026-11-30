@@ -2936,12 +2936,11 @@ export const ChatMessageRow = memo(function ChatMessageRow({
         ) : (
           <div
             className={cn(
-              "flex min-w-0 flex-wrap items-baseline gap-x-2.5 gap-y-1",
-              // While the tags are folded the name truncates instead of the
-              // line wrapping, so the message keeps its height when they land.
-              // A floor keeps some of the name beside a long first tag.
-              hasSignals &&
-                "@max-3xl:not-has-[[data-expanded]]:flex-nowrap [&>:first-child]:min-w-12",
+              // One line, with or without tags: the name truncates instead
+              // of the line wrapping, so the message keeps its height when
+              // Jev's tags land. A floor keeps some of the name beside a long
+              // first tag; expanded tags may wrap, as the reader asked.
+              "flex min-w-0 flex-nowrap items-baseline gap-x-2.5 gap-y-1 has-[[data-expanded]]:flex-wrap [&>:first-child]:min-w-16",
             )}
           >
             <ChatMessageSenderName
@@ -2960,7 +2959,7 @@ export const ChatMessageRow = memo(function ChatMessageRow({
               reserveHeaderWidth
               outboundErrorMessage={readOutboundErrorMessage(message)}
               outboundContentLength={message.content.length}
-              className="text-muted-foreground text-xs leading-none"
+              className="text-muted-foreground shrink-0 text-xs leading-none whitespace-nowrap"
             />
             {showEdited && editedAt != null ? (
               <MessageEditedLabel editedAt={editedAt} />
