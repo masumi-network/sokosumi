@@ -383,17 +383,47 @@ describe("the other rows of the decision table", () => {
     );
   });
 
-  test("an invalid value stops the help of a command", async () => {
-    const { requests, error } = await run(
+  test("the help of a command prints what origin/main prints, whatever SOKOSUMI_NETWORK holds", async () => {
+    for (const argv of [
+      ["--help"],
       ["agents", "input-schema", "--help"],
-      { env: { SOKOSUMI_NETWORK: "bogus" } },
-    );
-    assert.deepEqual(requests, []);
-    assert.equal(
-      error?.message,
-      "SOKOSUMI_NETWORK must be mainnet or preprod.",
-    );
-    assert.equal(classifyError(error).exitCode, 2);
+      ["agents", "input-schema", "--help", "--json"],
+    ]) {
+      const unset = await run(argv);
+      assert.equal(unset.error, undefined, argv.join(" "));
+      for (const value of ["bogus", "mainnet", "preprod"])
+        assert.deepEqual(
+          await run(argv, { env: { SOKOSUMI_NETWORK: value } }),
+          unset,
+          `${argv.join(" ")} with ${value}`,
+        );
+    }
+  });
+
+  test("the help of a command with a malformed config file writes nothing to stdout and fails as origin/main does", async () => {
+    const home = mkdtempSync(join(tmpdir(), "sokosumi-help-home-"));
+    mkdirSync(join(home, ".sokosumi"));
+    writeFileSync(join(home, ".sokosumi", "config.json"), "{not json");
+    vi.stubEnv("HOME", home);
+    vi.stubEnv("USERPROFILE", home);
+    vi.stubEnv("SOKOSUMI_NETWORK", undefined);
+    let stdout = "";
+    try {
+      await assert.rejects(
+        runCli(["agents", "input-schema", "--help", "--json"], {
+          stdout: {
+            write(chunk: string | Uint8Array) {
+              stdout += String(chunk);
+              return true;
+            },
+          },
+        }),
+        /Could not parse CLI config file/,
+      );
+      assert.equal(stdout, "");
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 
   test("an OAuth token refresh carries no Network header, the Core request after it does", async () => {
@@ -700,19 +730,6 @@ describe("the three findings that touch the one dispatch path", () => {
       assert.equal(classifyError(mainnet.error).exitCode, 2, apiUrl);
     }
   });
-
-  test("the help of a command writes an invalid Network through the JSON error writer", async () => {
-    const { requests, error, stdout } = await run(
-      ["agents", "input-schema", "--help", "--json"],
-      { env: { SOKOSUMI_NETWORK: "bogus" } },
-    );
-    assert.deepEqual(requests, []);
-    assert.equal(classifyError(error).exitCode, 2);
-    assert.deepEqual(JSON.parse(stdout.trim().split("\n").at(-1) ?? ""), {
-      error: "SOKOSUMI_NETWORK must be mainnet or preprod.",
-      code: "VALIDATION",
-    });
-  });
 });
 
 // Dump mode: `CLI_REQUEST_DUMP_DIR=<dir> vitest run test/cli/network-header.test.ts -t "request dump"`
@@ -777,4 +794,21 @@ test.skipIf(!DUMP_DIR)("request dump", async () => {
       error: error?.message ?? null,
     });
   }
+  // Help prints what origin/main prints, whatever the variable holds.
+  for (const network of [undefined, "bogus", "mainnet", "preprod"])
+    for (const argv of [
+      ["--help"],
+      ["agents", "input-schema", "--help"],
+      ["agents", "input-schema", "--help", "--json"],
+    ]) {
+      const { requests, error, stdout } = await run(argv, {
+        env: network === undefined ? {} : { SOKOSUMI_NETWORK: network },
+      });
+      write(`help-${network ?? "unset"}-${argv.join("-")}`, {
+        argv,
+        requests,
+        stdout,
+        error: error?.message ?? null,
+      });
+    }
 });

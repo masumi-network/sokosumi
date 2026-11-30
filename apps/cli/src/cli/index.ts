@@ -338,22 +338,18 @@ export async function runCli(
   const commandRow = COMMAND_ROWS.get(positionals.slice(0, 2).join(" "));
   if (options.help) {
     if (commandRow && positionals.length >= 2) {
-      let apiUrl = "";
-      try {
-        if (commandRow.operation)
-          apiUrl = bootstrapCliSession({
+      const apiUrl = commandRow.operation
+        ? bootstrapCliSession({
             environment: dependencies.env || process.env,
             loadFiles: dependencies.env === undefined,
             preprod: options.preprod,
             preprodDefault: coworkerRegistration || adminOnboarding,
             apiUrl: options["api-url"],
             authManager: dependencies.authManager,
-          }).config.apiUrl;
-      } catch (error) {
-        if (options.json)
-          writeJsonError(stdout, error, dependencies.env || process.env);
-        throw error;
-      }
+            // Help prints what main prints, whatever SOKOSUMI_NETWORK holds.
+            skipNetwork: true,
+          }).config.apiUrl
+        : "";
       await printCommandHelp({ row: commandRow, apiUrl, stdout });
     } else stdout.write(formatHelpText());
     return { help: true };
@@ -526,6 +522,8 @@ export async function runCli(
       authUrl: options["auth-url"],
       clientId: options["client-id"],
       authManager: dependencies.authManager,
+      // The status screen names no Network yet (a later slice of ticket 36).
+      skipNetwork: positionals.length === 0,
     });
   } catch (error) {
     if (options.json)

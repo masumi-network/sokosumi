@@ -29,9 +29,7 @@ import {
 import {
   assertApiKeyTarget,
   type CliTargetConfig,
-  type RequestNetwork,
   resolveCliConfig,
-  resolveRequestNetwork,
   sanitizeApiUrl,
   targetFromUserApiKey,
   USER_API_KEY_PREFIX_BY_TARGET,
@@ -326,17 +324,6 @@ function resourceReviewScreen({
   );
 }
 
-function statusNetwork(
-  value: string | undefined,
-  apiUrl: string,
-): { network?: RequestNetwork; refusal?: string } {
-  try {
-    return { network: resolveRequestNetwork(value, apiUrl) };
-  } catch (error) {
-    return { refusal: error instanceof Error ? error.message : String(error) };
-  }
-}
-
 function StatusApp({
   authManager,
   authManagerFactory,
@@ -392,20 +379,6 @@ function StatusApp({
           }),
     [authManager, authManagerFactory, config.apiUrl, env, selectedConfig],
   );
-  // The variable as the user set it, read against the host selected now.
-  const networkValue = env.SOKOSUMI_NETWORK;
-  const requestNetwork = useMemo(
-    () => statusNetwork(networkValue, selectedConfig.apiUrl),
-    [networkValue, selectedConfig.apiUrl],
-  );
-  const refuseNetwork = (apiUrl: string): boolean => {
-    const { refusal } = statusNetwork(networkValue, apiUrl);
-    if (refusal === undefined) return false;
-    setPhase("error");
-    setScreen("error");
-    setMessage(refusal);
-    return true;
-  };
   const coreClient = useMemo(
     () =>
       resolveStatusCoreClient({
@@ -420,7 +393,6 @@ function StatusApp({
             clientId: selectedConfig.clientId,
             authBaseUrl: selectedConfig.authBaseUrl,
             clientSecret: selectedConfig.clientSecret,
-            network: requestNetwork.network,
           }),
       }),
     // `env` deliberately omitted: callers pass a session-stable object
@@ -434,7 +406,6 @@ function StatusApp({
       selectedConfig.authBaseUrl,
       selectedConfig.clientId,
       selectedConfig.clientSecret,
-      requestNetwork.network,
     ],
   );
   const [vendors, setVendors] = useState<Vendor[]>([]);
@@ -495,11 +466,6 @@ function StatusApp({
     if (screen !== "vendors" && screen !== "workspaces") {
       return;
     }
-    if (requestNetwork.refusal !== undefined) {
-      setPhase("error");
-      setMessage(requestNetwork.refusal);
-      return;
-    }
     let cancelled = false;
     setResourceLoading(true);
     setPhase("idle");
@@ -528,7 +494,7 @@ function StatusApp({
       cancelled = true;
       setResourceLoading(false);
     };
-  }, [coreClient, requestNetwork.refusal, route, screen]);
+  }, [coreClient, route, screen]);
 
   const completeLogin = (nextState: InitialAuthState, nextMessage = "") => {
     setAuthState(nextState);
@@ -543,7 +509,6 @@ function StatusApp({
   };
 
   const startOAuthLogin = (loginConfig: CliTargetConfig) => {
-    if (refuseNetwork(loginConfig.apiUrl)) return;
     const manager = createSessionAuthManager({
       config: loginConfig,
       environment: env,
@@ -598,7 +563,6 @@ function StatusApp({
     loginConfig: CliTargetConfig,
     loginTargetExplicit: boolean,
   ) => {
-    if (refuseNetwork(loginConfig.apiUrl)) return;
     const manager = createSessionAuthManager({
       config: loginConfig,
       environment: env,

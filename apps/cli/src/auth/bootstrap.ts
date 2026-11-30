@@ -70,6 +70,7 @@ interface BootstrapCliSessionOptions {
   clientId?: string;
   authManager?: AuthManager;
   authManagerFactory?: AuthManagerFactory;
+  skipNetwork?: boolean;
 }
 
 export function selectBootRoute({
@@ -156,6 +157,7 @@ export function bootstrapCliSession({
   clientId,
   authManager,
   authManagerFactory,
+  skipNetwork = false,
 }: BootstrapCliSessionOptions = {}): CliSession {
   const env = applyGlobalEnv(loadCliEnvironment({ environment, loadFiles }), {
     preprod,
@@ -168,7 +170,9 @@ export function bootstrapCliSession({
     authUrl,
     clientId,
   });
-  const network = resolveRequestNetwork(env.SOKOSUMI_NETWORK, config.apiUrl);
+  const network = skipNetwork
+    ? undefined
+    : resolveRequestNetwork(env.SOKOSUMI_NETWORK, config.apiUrl);
   return {
     env,
     config,
