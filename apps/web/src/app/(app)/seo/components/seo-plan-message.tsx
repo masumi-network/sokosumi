@@ -1,16 +1,18 @@
 "use client";
 
-import { ArrowRight, Bot } from "lucide-react";
+import { ArrowRight } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { type ReactNode, type RefObject, useId } from "react";
 import { Button } from "@/components/ui/button";
 import { HOLDER_ITEM_CLASS } from "@/components/ui/holder-surface";
 import { cn } from "@/lib/utils";
 import { SeoField, SeoSelect } from "./seo-form-fields";
+import { SeoPlanDiscussButton } from "./seo-plan-discuss-button";
 import {
   type SeoPlanMessageModel,
   seoPlanLead,
 } from "./seo-plan-message-model";
+import { SeoPlanReasoning } from "./seo-plan-reasoning";
 import { SeoPlanRemaining } from "./seo-plan-remaining";
 import { SeoPlanStep } from "./seo-plan-step";
 import { SeoFoldSummary } from "./seo-shared";
@@ -51,7 +53,7 @@ export function SeoPlanMessage({
   const ui = useTranslations("App.Seo");
   const titleId = useId();
   const selector = useId();
-  const { options, setPicked } = selected;
+  const { options, report, setPicked } = selected;
   const reportLabel =
     options.find((o) => o.value === selected.report?.id)?.label ?? "";
   const first = message.steps[0];
@@ -62,7 +64,9 @@ export function SeoPlanMessage({
     directionRest,
   } = seoPlanLead(message.summary, message.strategy);
   const lead = planLead || first?.action;
-  const hasOverview = Boolean(summaryRest || directionRest);
+  const hasOverview = Boolean(
+    summaryRest || directionRest || message.alternative || message.revisit,
+  );
   // The first steps lead; the rest stay one fold away, in the plan's order.
   const shown = message.steps.slice(0, PLAN_LEAD_STEPS);
   const more = message.steps.slice(PLAN_LEAD_STEPS);
@@ -106,6 +110,10 @@ export function SeoPlanMessage({
                   <span lang="en">{directionRest}</span>
                 </p>
               ) : null}
+              <SeoPlanReasoning
+                alternative={message.alternative}
+                revisit={message.revisit}
+              />
             </div>
           </details>
         ) : null}
@@ -232,22 +240,13 @@ export function SeoPlanMessage({
         ) : null}
         <div className="space-y-4 pt-5">
           {/* Without an Audit there is no agent to write to. The question goes into the chat field: the reader sends it. */}
-          {model.data.auditId && first ? (
+          {model.data.auditId && report && first ? (
             // One way in: the draft names the plan by its first visible step, and the reader edits it before sending.
-            <Button
-              size="sm"
-              variant="secondary"
-              onClick={() =>
-                model.openChat(
-                  ui("planMessage.discussDraft", {
-                    step: first.action,
-                  }),
-                )
-              }
-            >
-              <Bot aria-hidden />
-              {ui("planMessage.discuss")}
-            </Button>
+            <SeoPlanDiscussButton
+              model={model}
+              report={report}
+              firstStep={first.action}
+            />
           ) : null}
           <nav
             aria-label={ui("planMessage.more")}

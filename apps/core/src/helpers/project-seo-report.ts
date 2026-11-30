@@ -87,6 +87,8 @@ const publicSeoPayload = z.object({
   observedAt,
   countryCode: z.string().max(10),
   languageCode: z.string().max(20),
+  /** Pages whose own report establishes the observation's market. Older site reports omit this. */
+  marketPageUrls: z.array(seoUrlSchema).max(10).optional(),
   rulebookVersion: text,
   researchCoverage: z.array(seoResearchCoverage).max(11).optional(),
   pageMarketEvidence: seoPageMarketEvidence.optional(),
@@ -352,6 +354,9 @@ export function parsePublicSeoArtifact(raw: unknown): PublicSeoPayload {
       ...first,
       kind: "audit_full",
       pageUrls,
+      marketPageUrls: pages
+        .filter(sameMarket)
+        .flatMap((page) => page.marketPageUrls ?? page.pageUrls.slice(0, 1)),
       pageSpeed,
       siteSpeed: readSiteSpeed(raw, pageUrls, pageSpeed),
       siteCrawl: readSiteCrawl(raw),
@@ -438,6 +443,7 @@ export function parsePublicSeoArtifact(raw: unknown): PublicSeoPayload {
       observedAt: result.observedAt,
       countryCode: result.scope.countryCode,
       languageCode: result.scope.languageCode,
+      marketPageUrls: result.scope.pageUrls,
       rulebookVersion: result.rulebookVersion,
       checks: result.checks,
       keywords: result.keywords,

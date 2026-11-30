@@ -424,7 +424,7 @@ export async function getProjectSeoWorkspace(
   options: {
     includePrivateIndexing?: boolean;
     includePrivateReviews?: boolean;
-    includeTaskPlans?: boolean;
+    includeTaskPlans?: boolean | "shared_chat";
     includeAuditPerformance?: boolean;
     /** The caller's window length. The audit performance read brings the default one. */
     actionImpact?: { days?: number; ownerId?: string };
@@ -437,13 +437,7 @@ export async function getProjectSeoWorkspace(
   const [
     pages,
     scopes,
-    {
-      observations,
-      historyLimited,
-      evidenceLimited,
-      diffBaselines,
-      taskPlanIds,
-    },
+    { observations, historyLimited, evidenceLimited, diffBaselines, taskPlans },
     keywords,
     competitors,
     analyses,
@@ -465,7 +459,7 @@ export async function getProjectSeoWorkspace(
       scope.pageIds,
       privateMetricsAllowed,
       options.includePrivateIndexing !== false,
-      options.includeTaskPlans === true,
+      options.includeTaskPlans ?? false,
     ),
     prisma.projectSeoKeyword.findMany({
       where: seoOwnerWhere(actor),
@@ -628,8 +622,12 @@ export async function getProjectSeoWorkspace(
   const monitored = {
     ...workspace,
     observations: workspace.observations.map((row) =>
-      row.auditPlan && taskPlanIds.has(row.id)
-        ? { ...row, auditPlanAudience: "task" as const }
+      row.auditPlan && taskPlans.has(row.id)
+        ? {
+            ...row,
+            auditPlanAudience: "task" as const,
+            auditPlanChatAvailable: taskPlans.get(row.id)?.chatAvailable,
+          }
         : row,
     ),
     ...(options.includeAuditPerformance &&

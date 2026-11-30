@@ -20,7 +20,12 @@ type FingerprintFinding = Pick<
  */
 export function seoFindingFingerprint(
   finding: FingerprintFinding,
-  report: ProjectSeoWorkspace["observations"][number] | undefined,
+  report:
+    | Pick<
+        ProjectSeoWorkspace["observations"][number],
+        "kind" | "source" | "countryCode" | "languageCode" | "rulebookVersion"
+      >
+    | undefined,
 ) {
   if (
     !report?.countryCode ||

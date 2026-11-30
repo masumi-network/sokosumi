@@ -906,7 +906,7 @@ describe("SEO workspace integration", () => {
     const row = screen.getByRole("button", {
       name: /^Make the markup price match the page/,
     });
-    expect(within(row).getByText("High impact")).toBeVisible();
+    expect(within(row).getByText("Issue severity: High")).toBeVisible();
     // The row names the page and what the check found in one line; the reasons wait in the dialog.
     expect(within(row).getByText("Home")).toBeVisible();
     expect(row).not.toHaveTextContent("The markup says 6.99");
@@ -1119,7 +1119,7 @@ describe("SEO workspace integration", () => {
       within(filters)
         .getAllByRole("button")
         .map((button) => button.textContent),
-    ).toEqual(["All4", "High impact2", "Low impact1", "Suggestions1"]);
+    ).toEqual(["All4", "Serious issues2", "Other fixes1", "Suggestions1"]);
     expect(
       within(filters).getByRole("button", { name: "All 4" }),
     ).toHaveAttribute("aria-pressed", "true");
@@ -1138,11 +1138,11 @@ describe("SEO workspace integration", () => {
     await user.keyboard("{Escape}");
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     await user.click(
-      within(filters).getByRole("button", { name: "High impact 2" }),
+      within(filters).getByRole("button", { name: "Serious issues 2" }),
     );
     expect(titles()).toEqual(["Fix one", "Fix two"]);
     await user.click(
-      within(filters).getByRole("button", { name: "Low impact 1" }),
+      within(filters).getByRole("button", { name: "Other fixes 1" }),
     );
     expect(titles()).toEqual(["Fix three"]);
     // Suggestions alone keep the line that says they are no errors.
@@ -9596,11 +9596,20 @@ it("shows the worker's written plan in place of the plan block and the verdict, 
   ];
   vi.stubGlobal(
     "fetch",
-    vi.fn(async (url: string) =>
-      url.endsWith("/chat")
-        ? Response.json({ sharing: "personal", turns: [] })
-        : connectedSeoResponse(workspace, url),
-    ),
+    vi.fn(async (url: string, init?: RequestInit) => {
+      if (!url.endsWith("/chat")) return connectedSeoResponse(workspace, url);
+      if (init?.method === "POST")
+        return Response.json({
+          id: "selected-plan-reply",
+          question: "Why start here?",
+          response: "Check the offer on the published page.",
+          status: "completed",
+          actions: [],
+          scope: workspace.scope,
+          createdAt: audit.observedAt,
+        });
+      return Response.json({ sharing: "personal", turns: [] });
+    }),
   );
   renderWorkspace(workspace);
   const card = within(
@@ -9667,9 +9676,13 @@ it("shows the worker's written plan in place of the plan block and the verdict, 
   expect(
     screen.getByRole("heading", { name: "The agent proposes" }),
   ).toBeVisible();
-  // Both texts are whole in the lead: nothing remains for a reasoning fold, and the revisit note is not shown.
-  expect(card.queryByText("Reasoning")).toBeNull();
-  expect(card.queryByText("A price that changes each week.")).toBeNull();
+  // Both texts are whole in the lead: the closed reasoning fold holds the revisit note alone.
+  const reasoningFold = card.getByText("Reasoning").closest("details")!;
+  expect(reasoningFold.open).toBe(false);
+  expect(reasoningFold).toHaveTextContent(
+    "Revisit: A price that changes each week.",
+  );
+  expect(card.getByText("A price that changes each week.")).not.toBeVisible();
   const steps = within(card.getByRole("list", { name: "Steps of the plan" }));
   expect(
     steps.getAllByRole("heading").map((heading) => heading.textContent),
@@ -9694,8 +9707,8 @@ it("shows the worker's written plan in place of the plan block and the verdict, 
   expect(
     within(firstFold).getByText("The next audit reads one price."),
   ).toBeVisible();
-  // The step takes the rating of the issue its action fixes.
-  expect(steps.getByText("High impact")).toBeVisible();
+  // The step takes the rating of the issue its action fixes, named as the issue's severity.
+  expect(steps.getByText("Issue severity: High")).toBeVisible();
   const writePlan = vi.spyOn(navigator.clipboard, "writeText");
   await user.click(
     within(firstFold).getByRole("button", {
@@ -9738,6 +9751,19 @@ it("shows the worker's written plan in place of the plan block and the verdict, 
           String(url).includes("/chat") && init?.method === "POST",
       ),
   ).toHaveLength(0);
+  const sheet = within(screen.getByRole("dialog"));
+  await user.clear(sheet.getByLabelText("Your question"));
+  await user.type(sheet.getByLabelText("Your question"), "Why start here?");
+  await user.click(sheet.getByRole("button", { name: "Send question" }));
+  const sent = vi
+    .mocked(fetch)
+    .mock.calls.find(
+      ([url, init]) => String(url).includes("/chat") && init?.method === "POST",
+    );
+  expect(JSON.parse(String(sent?.[1]?.body))).toMatchObject({
+    question: "Why start here?",
+    plan: { observationId: audit.id, audience: "public" },
+  });
   await user.keyboard("{Escape}");
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   // An earlier report shows in the plan block, with or without a written plan.
@@ -9748,6 +9774,24 @@ it("shows the worker's written plan in place of the plan block and the verdict, 
   expect(
     screen.queryByRole("region", { name: "Plan for this check" }),
   ).toBeNull();
+  // The earlier report's written plan has its reasoning in the fold and one way to discuss it, as an unsent draft.
+  await user.click(within(block).getByText("Why this plan?"));
+  expect(
+    within(block).getByText("A price that changes each week."),
+  ).toBeVisible();
+  expect(
+    within(block).getByText(
+      "Make the page say one thing before any new content.",
+    ),
+  ).toBeVisible();
+  await user.click(
+    within(block).getByRole("button", { name: "Discuss this plan" }),
+  );
+  expect(
+    within(await screen.findByRole("dialog")).getByLabelText("Your question"),
+  ).toHaveDisplayValue(/Give the page one price/);
+  await user.keyboard("{Escape}");
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   await user.click(within(block).getByRole("combobox"));
   await user.click(await screen.findByRole("option", { name: /2026/ }));
   // The action no step names is one press away, under the plan: its row opens the action on its tab.
@@ -9810,6 +9854,202 @@ it("shows the worker's written plan in place of the plan block and the verdict, 
   expect(screen.queryByText(messages.App.Seo.agent.nothingNext)).toBeNull();
 });
 
+it.each([true, false])(
+  "offers historical Task plan discussion only when its chat audience can read it (%s)",
+  async (chatAvailable) => {
+    const user = userEvent.setup(),
+      workspace = seoTestCheckedAudit();
+    const audit = workspace.observations[0]!;
+    audit.kind = "audit_full";
+    audit.planCandidates = [];
+    audit.auditPlan = {
+      summary: "The audit found two prices on the home page.",
+      steps: [
+        {
+          action: "Newest step",
+          why: "Why.",
+          nextCheck: "Check.",
+          actionIds: [],
+        },
+      ],
+    };
+    workspace.observations.push({
+      ...audit,
+      id: "f2222222-2222-4222-8222-222222222222",
+      artifactHash: "earlier-task-report",
+      observedAt: new Date("2025-12-03T12:00:00Z"),
+      auditPlanAudience: "task",
+      auditPlanChatAvailable: chatAvailable,
+      planCandidates: [
+        {
+          kind: "content" as const,
+          pageUrl: workspace.pages[0]!.url,
+          title: "Explain battery condition in Settings.",
+          reason: "The earlier report found setup questions.",
+          evidence: [],
+        },
+      ],
+      auditPlan: {
+        summary: "A private summary.",
+        alternative: {
+          option: "Rewrite the whole template",
+          whyNot: "It touches every page.",
+        },
+        steps: [
+          {
+            action: "Private customer step",
+            why: "Why.",
+            nextCheck: "Check.",
+            actionIds: [],
+          },
+        ],
+      },
+    });
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string) =>
+        url.endsWith("/chat")
+          ? Response.json({ sharing: "personal", turns: [] })
+          : connectedSeoResponse(workspace, url),
+      ),
+    );
+    renderWorkspace(workspace);
+    const card = within(
+      await screen.findByRole("region", { name: "Plan for this check" }),
+    );
+    await user.click(card.getByRole("combobox"));
+    await user.click(await screen.findByRole("option", { name: /2025/ }));
+    const block = within(
+      await screen.findByRole("region", { name: "Recommended plan" }),
+    );
+    await user.click(block.getByText("Why this plan?"));
+    expect(block.getByText("Rewrite the whole template")).toBeVisible();
+    expect(block.getByText("It touches every page.")).toBeVisible();
+    if (!chatAvailable) {
+      expect(
+        block.queryByRole("button", { name: "Discuss this plan" }),
+      ).toBeNull();
+      return;
+    }
+    await user.click(block.getByRole("button", { name: "Discuss this plan" }));
+    const question = within(await screen.findByRole("dialog")).getByLabelText(
+      "Your question",
+    );
+    expect(question).toHaveDisplayValue("Discuss this plan");
+    expect((question as HTMLTextAreaElement).value).not.toContain("Private");
+  },
+);
+
+describe("an earlier report whose written plan has no supported action left", () => {
+  const earlierId = "f3333333-3333-4333-8333-333333333333";
+  async function openEarlier(
+    mutate: (
+      earlier: ReturnType<typeof seoTestCheckedAudit>["observations"][number],
+      pageUrl: string,
+    ) => void,
+  ) {
+    const user = userEvent.setup(),
+      workspace = seoTestCheckedAudit();
+    const audit = workspace.observations[0]!;
+    audit.kind = "audit_full";
+    audit.planCandidates = [];
+    audit.auditPlan = {
+      summary: "The audit found two prices on the home page.",
+      steps: [
+        {
+          action: "Newest step",
+          why: "Why.",
+          nextCheck: "Check.",
+          actionIds: [],
+        },
+      ],
+    };
+    const earlier = {
+      ...audit,
+      id: earlierId,
+      artifactHash: "earlier-written-only",
+      observedAt: new Date("2025-12-03T12:00:00Z"),
+      planCandidates: [],
+      auditPlan: {
+        summary: "A private summary.",
+        alternative: {
+          option: "Rewrite the whole template",
+          whyNot: "It touches every page.",
+        },
+        steps: [
+          {
+            action: "Private customer step",
+            why: "Why.",
+            nextCheck: "Check.",
+            actionIds: [],
+          },
+        ],
+      },
+    };
+    mutate(earlier, workspace.pages[0]!.url);
+    workspace.observations.push(earlier);
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string) =>
+        url.endsWith("/chat")
+          ? Response.json({ sharing: "personal", turns: [] })
+          : connectedSeoResponse(workspace, url),
+      ),
+    );
+    renderWorkspace(workspace);
+    const card = within(
+      await screen.findByRole("region", { name: "Plan for this check" }),
+    );
+    await user.click(card.getByRole("combobox"));
+    await user.click(await screen.findByRole("option", { name: /2025/ }));
+    return {
+      user,
+      block: within(
+        await screen.findByRole("region", { name: "Recommended plan" }),
+      ),
+    };
+  }
+
+  it("keeps its summary, reasoning and generic Discuss draft instead of the empty message", async () => {
+    const { user, block } = await openEarlier((earlier) => {
+      earlier.auditPlanAudience = "task";
+    });
+    expect(block.getByText("A private summary.")).toBeVisible();
+    expect(block.queryByText(/no supported next action/)).toBeNull();
+    await user.click(block.getByText("Why this plan?"));
+    expect(block.getByText("Rewrite the whole template")).toBeVisible();
+    await user.click(block.getByRole("button", { name: "Discuss this plan" }));
+    const question = within(await screen.findByRole("dialog")).getByLabelText(
+      "Your question",
+    );
+    expect(question).toHaveDisplayValue("Discuss this plan");
+  });
+
+  it("shows a computed alternative that repeats the written one once", async () => {
+    const { user, block } = await openEarlier((earlier, pageUrl) => {
+      earlier.planCandidates = [
+        {
+          kind: "content" as const,
+          pageUrl,
+          title: "Explain battery condition in Settings.",
+          reason: "The earlier report found setup questions.",
+          evidence: [],
+          alternative: "Rewrite the whole template",
+        },
+      ];
+    });
+    await user.click(block.getByText("Why this plan?"));
+    expect(block.getAllByText("Rewrite the whole template")).toHaveLength(1);
+  });
+
+  it("keeps the empty message for a report with no written plan", async () => {
+    const { block } = await openEarlier((earlier) => {
+      earlier.auditPlan = undefined;
+    });
+    expect(block.getByText(/no supported next action/)).toBeVisible();
+  });
+});
+
 it("shows the first three steps and the rest on request, rates a step only where the worker did, and dismisses a step as a plan step", async () => {
   const user = userEvent.setup(),
     workspace = seoTestCheckedAudit();
@@ -9869,16 +10109,16 @@ it("shows the first three steps and the rest on request, rates a step only where
     "Read the next audit",
     "Write a guide",
   ]);
-  // The worker's rating shows where it gave one; an unrated step shows none, and never reads as low.
-  expect(steps.getByText("High priority")).toBeVisible();
-  expect(steps.getByText("Priority uncertain")).toBeVisible();
-  expect(steps.queryByText(/priority/)).toBeInTheDocument();
+  // The worker's rating shows where it gave one, named as the plan's; an unrated step shows none, and never reads as low.
+  expect(steps.getByText("Plan priority: High")).toBeVisible();
+  expect(steps.getByText("Plan priority: Uncertain")).toBeVisible();
+  expect(steps.getAllByText(/priority/)).toHaveLength(2);
   expect(
     within(
       steps.getByText("Read the next audit").closest("details")!,
     ).queryByText(/priority/),
   ).toBeNull();
-  expect(screen.queryByText(/Low priority/)).toBeNull();
+  expect(screen.queryByText(/Plan priority: Low/)).toBeNull();
   // The rest of the steps wait one fold away, in the plan's order and numbering.
   const more = card.getByText("2 more steps").closest("details")!;
   expect(more.open).toBe(false);
@@ -10606,11 +10846,12 @@ it("keeps an older plan's guide action out of the home step, in its text and in 
     expect(call[0]).not.toContain("load faster on phones");
   expect(card.queryByText("What would change this plan")).toBeNull();
   expect(card.queryByText("Revisit the plan")).toBeNull();
+  // The alternative waits in the closed Reasoning fold, out of the steps and out of sight.
   expect(
-    card.queryByText(
+    card.getByText(
       "Make the main content load faster on phones, on every page",
     ),
-  ).toBeNull();
+  ).not.toBeVisible();
 });
 
 describe("SEO site crawl page links", () => {

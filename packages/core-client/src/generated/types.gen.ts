@@ -13329,6 +13329,7 @@ export type ProjectSeoObservation = {
     }>;
     auditPlan?: SeoAuditPlan;
     auditPlanAudience?: 'task';
+    auditPlanChatAvailable?: boolean;
     checklistBreakdown?: {
         passed: number | null;
         flagged: number | null;
@@ -14872,6 +14873,10 @@ export type SeoAuditChatTurn = {
 export type SendSeoAuditChatRequest = {
     question: string;
     idempotencyKey: string;
+    plan?: {
+        observationId: string;
+        audience: 'public' | 'task';
+    };
     scope?: {
         scopeId?: string;
         pageId?: string;
@@ -18817,6 +18822,38 @@ export type TaskSellerReceipt = {
     }>;
 };
 
+export type SeoTaskCorrections = {
+    version: 1;
+    taskId: string;
+    corrections: Array<SeoTaskCorrection>;
+};
+
+export type SeoTaskCorrection = {
+    rowId: string;
+    pageUrl: string;
+    device: 'mobile' | 'desktop' | null;
+    title: string;
+    severity: 'critical' | 'major' | 'minor' | 'note' | 'test' | 'measure';
+    evidence: Array<string>;
+    countryCode: string;
+    languageCode: string;
+    rulebookVersion: string;
+    /**
+     * Optional short note on why the owner dismissed this. Authorized viewers of the same audit see it when the dismissal is shared.
+     */
+    reason?: string;
+};
+
+export type SeoTaskCorrectionsRequest = {
+    expectedContext: TaskWorkerContext;
+};
+
+export type TaskWorkerContext = {
+    ownerId: string;
+    organizationId: string | null;
+    workspaceId: string;
+};
+
 export type SeoTaskIndexingReceipt = {
     version: 1;
     taskId: string;
@@ -18843,12 +18880,6 @@ export type SeoTaskIndexedPage = {
 export type SeoTaskIndexingRequest = {
     expectedContext: TaskWorkerContext;
     auditPageUrl?: string;
-};
-
-export type TaskWorkerContext = {
-    ownerId: string;
-    organizationId: string | null;
-    workspaceId: string;
 };
 
 export type SeoTaskIndexingResultAcknowledgment = {
@@ -114138,6 +114169,111 @@ export type GetTasksByIdReceiptResponses = {
 };
 
 export type GetTasksByIdReceiptResponse = GetTasksByIdReceiptResponses[keyof GetTasksByIdReceiptResponses];
+
+export type PostTasksByIdSeoCorrectionsContextV1Data = {
+    body: SeoTaskCorrectionsRequest;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/tasks/{id}/seo-corrections/context-v1';
+};
+
+export type PostTasksByIdSeoCorrectionsContextV1Errors = {
+    /**
+     * Bad Request
+     */
+    400: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Forbidden
+     */
+    403: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Not Found
+     */
+    404: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Conflict
+     */
+    409: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type PostTasksByIdSeoCorrectionsContextV1Error = PostTasksByIdSeoCorrectionsContextV1Errors[keyof PostTasksByIdSeoCorrectionsContextV1Errors];
+
+export type PostTasksByIdSeoCorrectionsContextV1Responses = {
+    /**
+     * Owner corrections for the strategy plan
+     */
+    200: {
+        data: SeoTaskCorrections;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            pagination?: PaginationMetadata;
+        };
+    };
+};
+
+export type PostTasksByIdSeoCorrectionsContextV1Response = PostTasksByIdSeoCorrectionsContextV1Responses[keyof PostTasksByIdSeoCorrectionsContextV1Responses];
 
 export type PostTasksByIdSeoIndexingContextV1Data = {
     body: SeoTaskIndexingRequest;
