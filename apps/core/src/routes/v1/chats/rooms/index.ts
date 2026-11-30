@@ -4,6 +4,7 @@ import mountPostArchiveChatRoom from "./[id]/archive/post.js";
 import mountDeleteChatRoomCoworker from "./[id]/coworkers/[coworkerId]/delete.js";
 import mountDeleteChatRoom from "./[id]/delete.js";
 import mountPostChatRoomFile from "./[id]/files/post.js";
+import mountPostChatRoomFileUploadUrl from "./[id]/files/upload-url.js";
 import mountGetChatRoom from "./[id]/get.js";
 import mountDeleteChatRoomInvitation from "./[id]/invitations/[invitationId]/delete.js";
 import mountGetChatRoomInvitations from "./[id]/invitations/get.js";
@@ -118,5 +119,6 @@ mountSendChatRoomMessageToSelf(app);
 mountRemoveChatRoomMessageUnfurl(app);
 mountRetryChatRoomMention(app);
 mountPostChatRoomFile(app);
+mountPostChatRoomFileUploadUrl(app);
 
 export default app;
