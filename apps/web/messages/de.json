@@ -14021,6 +14021,10 @@
             "lift": "Liegen die derzeit geschätzten Klicks über null, muss auch der prozentuale Zuwachs mindestens den Median des Marktes erreichen.",
             "medians": "Der Median ist der mittlere Schätzwert der Ideen mit Daten für dasselbe Land und dieselbe Sprache. Filtern ändert diesen Vergleichswert nicht.",
             "order": "Bei gleichem Klickzuwachs zählt der höhere prozentuale Anstieg, dann die ursprüngliche Reihenfolge im Audit. Wähle eine Spaltenüberschrift oder nutze auf dem Smartphone die Sortierauswahl."
+          },
+          "why": {
+            "recommended": "Warum diese Idee empfohlen wird",
+            "notRecommended": "Warum diese Idee nicht empfohlen wird"
           }
         }
       },

@@ -14021,6 +14021,10 @@
             "lift": "If current estimated clicks are above zero, the percentage increase must also reach the market median.",
             "medians": "The median is the middle estimate among ideas with data for the same country and language. Filtering this list keeps that benchmark.",
             "order": "Within each group, ties on extra clicks go to the larger percentage increase, then to the original audit order. Select a column heading, or use Sort by on your phone."
+          },
+          "why": {
+            "recommended": "Why this idea is recommended",
+            "notRecommended": "Why this idea is not recommended"
           }
         }
       },

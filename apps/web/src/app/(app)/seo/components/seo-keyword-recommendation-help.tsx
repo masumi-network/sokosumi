@@ -1,3 +1,5 @@
+import { useTranslations } from "next-intl";
+import { Badge } from "@/components/ui/badge";
 import { useSeoResultTranslations } from "@/i18n/use-seo-result-translations";
 import { MEDIUM_DIFFICULTY_FROM } from "./seo-keyword-recommendations";
 import { SeoFoldSummary } from "./seo-shared";
@@ -30,4 +32,10 @@ export function SeoKeywordRecommendationHelp() {
       </div>
     </details>
   );
+}
+
+/** Marks a recommended idea where it stands: in the list and in the map. Grey text alone was missed. */
+export function SeoRecommendedBadge() {
+  const t = useTranslations("App.Seo.keywords.shortlist");
+  return <Badge variant="secondary">{t("label")}</Badge>;
 }

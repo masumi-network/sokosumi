@@ -33,7 +33,10 @@ import {
   type SeoIdeaSort,
   type SeoIdeaSortKey,
 } from "./seo-keyword-idea-sort";
-import { SeoKeywordRecommendationHelp } from "./seo-keyword-recommendation-help";
+import {
+  SeoKeywordRecommendationHelp,
+  SeoRecommendedBadge,
+} from "./seo-keyword-recommendation-help";
 import { type SeoKeywordGroup } from "./seo-keyword-rows-model";
 import {
   assessKeywordIdeas,
@@ -347,8 +350,8 @@ function SeoIdeaRow({
             <bdi lang={lead.languageCode ?? ""}>{lead.keyword}</bdi>
           </button>
           {assessment.reason === "priority" && (
-            <span className="ms-2 inline-block text-xs font-medium text-muted-foreground">
-              {t("keywords.shortlist.label")}
+            <span className="ms-2 inline-flex align-middle">
+              <SeoRecommendedBadge />
             </span>
           )}
           {manyMarkets ? (

@@ -14021,6 +14021,10 @@
             "lift": "Si la estimación actual supera los cero clics, el aumento porcentual también debe alcanzar la mediana del mercado.",
             "medians": "La mediana es la estimación central entre las ideas con datos del mismo país e idioma. Filtrar la lista conserva esa referencia.",
             "order": "En caso de empate dentro de un grupo, se usa el mayor aumento porcentual y después el orden original de la auditoría. Selecciona un encabezado de columna o usa el selector de orden en el móvil."
+          },
+          "why": {
+            "recommended": "Por qué se recomienda esta idea",
+            "notRecommended": "Por qué no se recomienda esta idea"
           }
         }
       },
