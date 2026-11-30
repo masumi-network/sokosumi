@@ -24,6 +24,19 @@ describe("signalChips", () => {
     ]);
   });
 
+  it("drops the needs-you chip once the loop is closed", () => {
+    expect(
+      signalChips(
+        {
+          tags: ["question", "needsDecision"],
+          addressedUserIds: ["alice"],
+          loopClosedAt: new Date("2026-11-30T12:00:00.000Z"),
+        },
+        "alice",
+      ),
+    ).toEqual([]);
+  });
+
   it("never draws a chip for FYI or small talk alone", () => {
     expect(
       signalChips({ tags: ["fyi", "chitChat"], addressedUserIds: [] }, "alice"),

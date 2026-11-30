@@ -97,12 +97,14 @@ export function signalNeedsReader(
 }
 
 export function signalChips(
-  signal: Pick<ChatMessageSignal, "tags" | "addressedUserIds">,
+  signal: Pick<ChatMessageSignal, "tags" | "addressedUserIds"> &
+    Partial<Pick<ChatMessageSignal, "loopClosedAt">>,
   readerId: string | undefined,
 ): ChatSignalChip[] {
   const needsReader = signalNeedsReader(signal, readerId);
   return CHIP_ORDER.filter((chip) => {
-    if (chip === "needsYou") return needsReader;
+    // A closed loop no longer needs the reader; it shows as done instead.
+    if (chip === "needsYou") return needsReader && signal.loopClosedAt == null;
     // Folded into the needs-you chip when it is the reader who is asked.
     if (chip === "needsDecision" && needsReader) return false;
     return signal.tags.includes(chip);
