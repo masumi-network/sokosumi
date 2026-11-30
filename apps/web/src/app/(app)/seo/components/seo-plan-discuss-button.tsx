@@ -15,10 +15,15 @@ export function SeoPlanDiscussButton({
   firstStep,
 }: {
   model: SeoWorkspaceModel;
-  report: { id: string; auditPlanAudience?: "public" | "task" };
+  report: {
+    id: string;
+    auditPlanAudience?: "public" | "task";
+    auditPlanChatAvailable?: boolean;
+  };
   firstStep: string;
 }) {
   const ui = useTranslations("App.Seo");
+  if (report.auditPlanChatAvailable === false) return null;
   return (
     <Button
       size="sm"

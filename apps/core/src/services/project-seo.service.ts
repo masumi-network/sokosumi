@@ -437,13 +437,7 @@ export async function getProjectSeoWorkspace(
   const [
     pages,
     scopes,
-    {
-      observations,
-      historyLimited,
-      evidenceLimited,
-      diffBaselines,
-      taskPlanIds,
-    },
+    { observations, historyLimited, evidenceLimited, diffBaselines, taskPlans },
     keywords,
     competitors,
     analyses,
@@ -628,8 +622,12 @@ export async function getProjectSeoWorkspace(
   const monitored = {
     ...workspace,
     observations: workspace.observations.map((row) =>
-      row.auditPlan && taskPlanIds.has(row.id)
-        ? { ...row, auditPlanAudience: "task" as const }
+      row.auditPlan && taskPlans.has(row.id)
+        ? {
+            ...row,
+            auditPlanAudience: "task" as const,
+            auditPlanChatAvailable: taskPlans.get(row.id)?.chatAvailable,
+          }
         : row,
     ),
     ...(options.includeAuditPerformance &&

@@ -51951,6 +51951,9 @@ export const ProjectSeoObservationSchema = {
                 'task'
             ]
         },
+        auditPlanChatAvailable: {
+            type: 'boolean'
+        },
         checklistBreakdown: {
             type: 'object',
             properties: {

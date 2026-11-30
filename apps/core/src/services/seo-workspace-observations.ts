@@ -2,7 +2,6 @@ import { reportObject } from "@/helpers/project-seo-public-report";
 import prisma from "@/lib/db/prisma";
 import { seoVisibilityFor } from "@/lib/seo/data-visibility";
 import type { SeoActor } from "@/schemas/project-seo.schema";
-import type { SeoAuditPlan } from "@/schemas/seo-audit-plan.schema";
 import { loadSeoRunDiffBaselines } from "./project-seo-run-diff-baselines";
 import {
   SEO_EVIDENCE_ORDER,
@@ -78,7 +77,7 @@ export async function loadSeoWorkspaceObservations(
           take: SEO_WORKSPACE_EVIDENCE_LIMIT * 3,
         })
       : [];
-  const plans =
+  const plans: Awaited<ReturnType<typeof loadTaskSearchPlans>> =
     includeTaskPlans && !actor.sokoBotId
       ? await loadTaskSearchPlans(
           actor,
@@ -87,12 +86,12 @@ export async function loadSeoWorkspaceObservations(
           prisma,
           includeTaskPlans !== "shared_chat",
         )
-      : new Map<string, SeoAuditPlan>();
+      : new Map();
   return {
-    taskPlanIds: new Set(plans.keys()),
+    taskPlans: plans,
     observations: [
       ...evidence.map((row) => {
-        const plan = plans.get(row.id);
+        const plan = plans.get(row.id)?.plan;
         return plan
           ? { ...row, payload: { ...reportObject(row.payload), plan } }
           : row;
@@ -105,7 +104,7 @@ export async function loadSeoWorkspaceObservations(
       metrics.length >= SEO_WORKSPACE_METRICS_LIMIT,
     evidenceLimited: evidence.length >= SEO_WORKSPACE_EVIDENCE_LIMIT,
     diffBaselines: diffBaselines.map((row) => {
-      const plan = plans.get(row.id);
+      const plan = plans.get(row.id)?.plan;
       return plan ? { ...row, payload: { ...row.payload, plan } } : row;
     }),
   };

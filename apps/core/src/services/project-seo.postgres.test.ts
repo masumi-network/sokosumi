@@ -4294,13 +4294,16 @@ describe.skipIf(!enabled)(
           { fetchImpl: async () => new Response(planFile) },
         );
         expect(JSON.stringify(imported.payload)).not.toContain(step.why);
-        const taskPlan = async (
+        const reportFor = async (
           viewer: SeoActor,
           includeTaskPlans: boolean | "shared_chat" = true,
         ) =>
           (
             await getProjectSeoWorkspace(viewer, {}, { includeTaskPlans })
-          ).observations.find((r) => r.id === imported.id)?.auditPlan;
+          ).observations.find((r) => r.id === imported.id);
+        const taskPlan = async (...args: Parameters<typeof reportFor>) =>
+          (await reportFor(...args))?.auditPlan;
+        expect((await reportFor(colleague))?.auditPlanChatAvailable).toBe(true);
         expect(await taskPlan(colleague)).toMatchObject({ summary: step.why });
         expect(await taskPlan(requester)).toMatchObject({ summary: step.why });
         expect(await taskPlan(requester, "shared_chat")).toMatchObject({
@@ -4310,6 +4313,9 @@ describe.skipIf(!enabled)(
           where: { id: task.id },
           data: { visibility: "PRIVATE" },
         });
+        expect((await reportFor(requester))?.auditPlanChatAvailable).toBe(
+          false,
+        );
         expect(await taskPlan(requester)).toMatchObject({ summary: step.why });
         expect(await taskPlan(requester, "shared_chat")).toMatchObject({
           summary: publicMove.summary,

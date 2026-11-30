@@ -98,7 +98,10 @@ export async function loadTaskSearchPlans(
   > = prisma,
   allowPrivateTasks = true,
 ) {
-  const plans = new Map<string, SeoAuditPlan>();
+  const plans = new Map<
+    string,
+    { plan: SeoAuditPlan; chatAvailable: boolean }
+  >();
   const full = reports.filter(
     (r) =>
       r.kind === "audit_full" &&
@@ -136,23 +139,30 @@ export async function loadTaskSearchPlans(
         archivedAt: null,
       },
     },
-    select: { id: true, taskId: true },
+    select: { id: true, taskId: true, task: { select: { visibility: true } } },
   });
-  const active = new Map(files.map((f) => [f.id, f.taskId]));
+  const active = new Map(files.map((f) => [f.id, f]));
   for (const row of saved) {
     const source = byKey.get(row.sourceKey);
+    const file = row.sourceFileId && active.get(row.sourceFileId);
     if (
       !source ||
+      !file ||
       !row.sourceFileId ||
       !row.sourceTaskId ||
-      active.get(row.sourceFileId) !== row.sourceTaskId ||
+      file.taskId !== row.sourceTaskId ||
       source.sourceFileId !== row.sourceFileId ||
       source.sourceTaskId !== row.sourceTaskId ||
       source.artifactHash !== row.artifactHash
     )
       continue;
     const plan = seoAuditPlanSchema.safeParse(row.payload);
-    if (plan.success) plans.set(source.id, plan.data);
+    if (plan.success)
+      plans.set(source.id, {
+        plan: plan.data,
+        chatAvailable:
+          actor.organizationId === null || file.task.visibility === "PUBLIC",
+      });
   }
   return plans;
 }

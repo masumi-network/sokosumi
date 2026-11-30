@@ -13329,6 +13329,7 @@ export type ProjectSeoObservation = {
     }>;
     auditPlan?: SeoAuditPlan;
     auditPlanAudience?: 'task';
+    auditPlanChatAvailable?: boolean;
     checklistBreakdown?: {
         passed: number | null;
         flagged: number | null;

@@ -9854,81 +9854,91 @@ it("shows the worker's written plan in place of the plan block and the verdict, 
   expect(screen.queryByText(messages.App.Seo.agent.nothingNext)).toBeNull();
 });
 
-it("gives an earlier task-audience plan a generic Discuss draft with no private step title", async () => {
-  const user = userEvent.setup(),
-    workspace = seoTestCheckedAudit();
-  const audit = workspace.observations[0]!;
-  audit.kind = "audit_full";
-  audit.planCandidates = [];
-  audit.auditPlan = {
-    summary: "The audit found two prices on the home page.",
-    steps: [
-      {
-        action: "Newest step",
-        why: "Why.",
-        nextCheck: "Check.",
-        actionIds: [],
-      },
-    ],
-  };
-  workspace.observations.push({
-    ...audit,
-    id: "f2222222-2222-4222-8222-222222222222",
-    artifactHash: "earlier-task-report",
-    observedAt: new Date("2025-12-03T12:00:00Z"),
-    auditPlanAudience: "task",
-    planCandidates: [
-      {
-        kind: "content" as const,
-        pageUrl: workspace.pages[0]!.url,
-        title: "Explain battery condition in Settings.",
-        reason: "The earlier report found setup questions.",
-        evidence: [],
-      },
-    ],
-    auditPlan: {
-      summary: "A private summary.",
-      alternative: {
-        option: "Rewrite the whole template",
-        whyNot: "It touches every page.",
-      },
+it.each([true, false])(
+  "offers historical Task plan discussion only when its chat audience can read it (%s)",
+  async (chatAvailable) => {
+    const user = userEvent.setup(),
+      workspace = seoTestCheckedAudit();
+    const audit = workspace.observations[0]!;
+    audit.kind = "audit_full";
+    audit.planCandidates = [];
+    audit.auditPlan = {
+      summary: "The audit found two prices on the home page.",
       steps: [
         {
-          action: "Private customer step",
+          action: "Newest step",
           why: "Why.",
           nextCheck: "Check.",
           actionIds: [],
         },
       ],
-    },
-  });
-  vi.stubGlobal(
-    "fetch",
-    vi.fn(async (url: string) =>
-      url.endsWith("/chat")
-        ? Response.json({ sharing: "personal", turns: [] })
-        : connectedSeoResponse(workspace, url),
-    ),
-  );
-  renderWorkspace(workspace);
-  const card = within(
-    await screen.findByRole("region", { name: "Plan for this check" }),
-  );
-  await user.click(card.getByRole("combobox"));
-  await user.click(await screen.findByRole("option", { name: /2025/ }));
-  const block = within(
-    await screen.findByRole("region", { name: "Recommended plan" }),
-  );
-  await user.click(block.getByText("Why this plan?"));
-  expect(block.getByText("Rewrite the whole template")).toBeVisible();
-  expect(block.getByText("It touches every page.")).toBeVisible();
-  await user.click(block.getByRole("button", { name: "Discuss this plan" }));
-  const question = within(await screen.findByRole("dialog")).getByLabelText(
-    "Your question",
-  );
-  expect(question).toHaveDisplayValue("Discuss this plan");
-  expect((question as HTMLTextAreaElement).value).not.toContain("Private");
-});
+    };
+    workspace.observations.push({
+      ...audit,
+      id: "f2222222-2222-4222-8222-222222222222",
+      artifactHash: "earlier-task-report",
+      observedAt: new Date("2025-12-03T12:00:00Z"),
+      auditPlanAudience: "task",
+      auditPlanChatAvailable: chatAvailable,
+      planCandidates: [
+        {
+          kind: "content" as const,
+          pageUrl: workspace.pages[0]!.url,
+          title: "Explain battery condition in Settings.",
+          reason: "The earlier report found setup questions.",
+          evidence: [],
+        },
+      ],
+      auditPlan: {
+        summary: "A private summary.",
+        alternative: {
+          option: "Rewrite the whole template",
+          whyNot: "It touches every page.",
+        },
+        steps: [
+          {
+            action: "Private customer step",
+            why: "Why.",
+            nextCheck: "Check.",
+            actionIds: [],
+          },
+        ],
+      },
+    });
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string) =>
+        url.endsWith("/chat")
+          ? Response.json({ sharing: "personal", turns: [] })
+          : connectedSeoResponse(workspace, url),
+      ),
+    );
+    renderWorkspace(workspace);
+    const card = within(
+      await screen.findByRole("region", { name: "Plan for this check" }),
+    );
+    await user.click(card.getByRole("combobox"));
+    await user.click(await screen.findByRole("option", { name: /2025/ }));
+    const block = within(
+      await screen.findByRole("region", { name: "Recommended plan" }),
+    );
+    await user.click(block.getByText("Why this plan?"));
+    expect(block.getByText("Rewrite the whole template")).toBeVisible();
+    expect(block.getByText("It touches every page.")).toBeVisible();
+    if (!chatAvailable) {
+      expect(
+        block.queryByRole("button", { name: "Discuss this plan" }),
+      ).toBeNull();
+      return;
+    }
+    await user.click(block.getByRole("button", { name: "Discuss this plan" }));
+    const question = within(await screen.findByRole("dialog")).getByLabelText(
+      "Your question",
+    );
+    expect(question).toHaveDisplayValue("Discuss this plan");
+    expect((question as HTMLTextAreaElement).value).not.toContain("Private");
+  },
+);
 
 describe("an earlier report whose written plan has no supported action left", () => {
   const earlierId = "f3333333-3333-4333-8333-333333333333";
