@@ -408,6 +408,8 @@ function SignalChip({
     "group/chip inline-flex h-6 min-w-0 items-center gap-1 rounded-md ps-1.5 text-xs font-medium",
     chipTone(chip),
     fold,
+    // Icon only, it keeps a full 24px target instead of shrinking a hair.
+    iconOnly && "@max-3xl:min-w-6",
   );
   const labelClass = cn("min-w-0 truncate", iconOnly && "@max-3xl:sr-only");
   if (touch) {
