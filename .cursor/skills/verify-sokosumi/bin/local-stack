@@ -86,13 +86,25 @@ up() {
   start pglite env PGLITE_DATA="$STATE/pglite-data" PGPORT="$PG_PORT" node "$PGLITE_HOME/server.mjs"
   wait_for pglite "grep -q 'pglite ready' '$STATE/pglite.log'" 60
   export DATABASE_URL="$DB_URL"
+  export DATABASE_URL_UNPOOLED="$DB_URL"
   pnpm prisma:generate >"$STATE/prisma-generate.log" 2>&1
-  pnpm prisma:migrate:deploy >"$STATE/migrate.log" 2>&1 || { tail -20 "$STATE/migrate.log" >&2; exit 1; }
-  CLOUD_AGENT_DB_FORCE=1 pnpm agent-db:seed-auth >"$STATE/seed.log" 2>&1 || { tail -20 "$STATE/seed.log" >&2; exit 1; }
+  # Pin both DATABASE_URL and DATABASE_URL_UNPOOLED (prisma.config.ts and
+  # seed-auth-fixtures.mjs prefer DATABASE_URL_UNPOOLED) so migrate and seed
+  # only ever target the local PGlite endpoint.
+  env DATABASE_URL="$DB_URL" DATABASE_URL_UNPOOLED="$DB_URL" \
+    DATABASE_SCHEMA_SHARED= DATABASE_SCHEMA_MAINNET= DATABASE_SCHEMA_PREPROD= NETWORK_PREPROD_ENABLED= \
+    VERCEL= VERCEL_ENV= \
+    pnpm prisma:migrate:deploy >"$STATE/migrate.log" 2>&1 || { tail -20 "$STATE/migrate.log" >&2; exit 1; }
+  env DATABASE_URL="$DB_URL" DATABASE_URL_UNPOOLED="$DB_URL" \
+    DATABASE_SCHEMA_SHARED= DATABASE_SCHEMA_MAINNET= DATABASE_SCHEMA_PREPROD= NETWORK_PREPROD_ENABLED= \
+    CLOUD_AGENT_DB_FORCE=1 \
+    pnpm agent-db:seed-auth >"$STATE/seed.log" 2>&1 || { tail -20 "$STATE/seed.log" >&2; exit 1; }
   echo "seeded auth fixtures (alice/bob/admin/zero @sokosumi.test)"
   # Process env wins over .env, so the checked-in-shaped .env files stay untouched.
   start core env NODE_OPTIONS="--require $PGLITE_HOME/pg-single-connection.cjs" VERIFY_PG_FROM="$REPO_ROOT/apps/core" \
-    DATABASE_URL="$DB_URL" PORT="$CORE_PORT" WEB_APP_BASE_URL="$WEB_URL" \
+    DATABASE_URL="$DB_URL" DATABASE_URL_UNPOOLED="$DB_URL" \
+    DATABASE_SCHEMA_SHARED= DATABASE_SCHEMA_MAINNET= DATABASE_SCHEMA_PREPROD= NETWORK_PREPROD_ENABLED= \
+    PORT="$CORE_PORT" WEB_APP_BASE_URL="$WEB_URL" \
     BETTER_AUTH_URL="$CORE_URL" BETTER_AUTH_COOKIE_DOMAIN= pnpm --filter @sokosumi/core dev
   wait_for core "[[ \$(code $CORE_URL/v1/openapi.json) == 200 ]]" 180
   start web env CORE_APP_BASE_URL="$CORE_URL" PORT="$WEB_PORT" pnpm --filter web exec next dev -p "$WEB_PORT"

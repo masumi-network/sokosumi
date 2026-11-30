@@ -4,8 +4,7 @@ Content Studio lets a signed-in user open `/studio` and generate images. With no
 
 ## Sub-features
 
-- `studio-advanced-picker`: **Advanced** popover in the composer. **Auto** (agent picks the model) is the default; picking a model there overrides it, **Auto** switches back.
-
+- `studio-composer-options`: **Options** popover in the composer (region **New images**). **Creative direction** defaults to **Automatic**; **Ad placements**, **Frame**, **Resolution**, **Format**, and **Copies** live inside it. Studio chooses the model automatically (there is no manual model picker).
 - `studio-open` loads `/studio` while authenticated.
 - `studio-workspace` shows the image studio with no `?projectId=` — heading **Create your first ad**, the floating ad preview canvas, the prompt composer with an **Ad templates** menu, **Choose what to make**, and a scope button (`data-testid="studio-no-project"`). That button is **Select project** when the workspace has projects, and **Start from a website** when it has none. When the catalog includes video models, the composer also shows **Image** / **Video**. Neither label is the headings **Pick a project** / **Choose a project**.
 - `studio-project-picker` is the same **Select project** control when `?projectId=` is present but Core returns 404 for that id (still `data-testid="studio-no-project"`). The `pickUnavailable` sentence is the selector's reason when **Select project** is used, not copy painted on the page. `ProjectScopeGuard` often then clears the unknown id and lands on `studio-workspace`. Invalid UUIDs error (422) rather than picker.
@@ -18,8 +17,8 @@ Content Studio lets a signed-in user open `/studio` and generate images. With no
 
 ## Driving it with drive.mjs (recorded)
 
-- `node .cursor/skills/verify-sokosumi/bin/drive.mjs studio-composer` signs in, opens `/studio`, types a brief into **Describe the ad you want to create…**, opens **Advanced** (region **New images**) and checks **Auto** is `aria-pressed=true` with the model list under it, then opens **Choose what to make** (dialog **What do you want to make first?**). It never presses **Generate**.
-- Proof: screenshots `03-advanced-model-picker-open.png` (Auto ticked, models listed) and `04-choose-what-to-make-open.png` (nine choices), plus `video.webm`.
+- `node .cursor/skills/verify-sokosumi/bin/drive.mjs studio-composer` signs in, opens `/studio`, types a brief into **Describe the ad you want to create…**, opens **Options** (region **New images**) and checks **Automatic** creative direction is `aria-pressed=true`, then opens **Choose what to make** (dialog **What do you want to make first?**). It never presses **Generate**.
+- Proof: screenshots `03-composer-options-open.png` (Automatic ticked, placements/frame/resolution/copies listed) and `04-choose-what-to-make-open.png` (nine choices), plus `video.webm`.
 
 ## Driving it with agent-browser
 

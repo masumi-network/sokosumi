@@ -67,7 +67,7 @@ async function dismissCookies(page) {
 const JOURNEYS = {
   "studio-composer": {
     about:
-      "Content Studio composer: land, write a brief, open the Advanced model picker (Auto default), open Choose what to make. Never generates.",
+      "Content Studio composer: land, write a brief, open the Options popover (Automatic creative direction default), open Choose what to make. Never generates.",
     async run({ page, shot, note }) {
       await open(page, `/studio`);
       const brief = page.getByRole("textbox", {
@@ -82,26 +82,26 @@ const JOURNEYS = {
         { delay: 15 },
       );
       await shot("brief-typed");
-      // Advanced model picker: Auto is the default; the full catalog sits behind it.
-      const advanced = page
+      // Options popover: Automatic creative direction is the default; placements, frame, resolution and copies sit behind it.
+      const options = page
         .getByRole("region", { name: "New images" })
-        .getByRole("button", { name: "Advanced" });
-      await advanced.waitFor({ timeout: 15_000 });
-      await advanced.click();
-      const auto = page.getByRole("button", { name: /^Auto$/ });
-      await auto.waitFor({ timeout: 10_000 });
-      note(`Auto pressed=${await auto.getAttribute("aria-pressed")}`);
+        .getByRole("button", { name: /^Options\b/i });
+      await options.waitFor({ timeout: 15_000 });
+      await options.click();
+      const automatic = page.getByRole("button", { name: /^Automatic$/ });
+      await automatic.waitFor({ timeout: 10_000 });
+      note(`Automatic pressed=${await automatic.getAttribute("aria-pressed")}`);
       await page.waitForTimeout(600); // let the popover finish fading in
-      await shot("advanced-model-picker-open");
+      await shot("composer-options-open");
       await page.keyboard.press("Escape");
       if (
-        !(await auto.waitFor({ state: "hidden", timeout: 2_000 }).then(
+        !(await automatic.waitFor({ state: "hidden", timeout: 2_000 }).then(
           () => true,
           () => false,
         ))
       ) {
-        await advanced.click(); // the search box can swallow Escape; the trigger toggles it closed
-        await auto.waitFor({ state: "hidden", timeout: 5_000 });
+        await options.click();
+        await automatic.waitFor({ state: "hidden", timeout: 5_000 });
       }
       const choose = page.getByRole("button", { name: /Choose what to make/i });
       await choose.click();
