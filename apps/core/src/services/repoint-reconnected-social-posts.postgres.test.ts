@@ -56,7 +56,7 @@ it.skipIf(!enabled)(
             void repair.catch(() => {});
             await vi.waitFor(
               async () => {
-                const [row] = await tx.$queryRaw<
+                const [row] = await prisma.$queryRaw<
                   { waiting: boolean }[]
                 >`SELECT EXISTS (
             SELECT 1 FROM pg_stat_activity WHERE ${holder.pid}::int = ANY(pg_blocking_pids(pid))
