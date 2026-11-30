@@ -13506,13 +13506,28 @@
           "matches_intent": "El estado de indexación en Google coincide con el ajuste de visibilidad."
         },
         "goalControl": {
-          "handoff": "Más sesiones orgánicas llegaron a esta página. Las sesiones con finalización no aumentaron. Revisa dónde abandonan los visitantes.",
           "title": "Sesiones con {event}",
           "afterTask": "Tarea completada el {date}",
-          "rates": "Búsqueda orgánica: {organic} de {organicSessions, number} sesiones. Directo: {direct} de {directSessions, number} sesiones.",
-          "both_declined": "La tasa del objetivo bajó en ambos canales. Revisa el paso final y compara los datos con los registros confirmados antes de cambiar el contenido.",
-          "organic_declined": "La tasa orgánica bajó. La directa se mantuvo, subió o cayó menos del 20 %. Revisa los dispositivos y las consultas antes de probar otro texto.",
-          "goal_held": "La tasa orgánica se mantuvo, subió o cayó menos del 20 %. Revisa qué otros eventos clave cambiaron.",
+          "verdict": {
+            "both_declined": "La auditoría marca ambas tasas con una bajada del 20 % o más.",
+            "organic_declined": "La auditoría marca solo la tasa orgánica con una bajada del 20 % o más.",
+            "handoff": "Subieron las sesiones orgánicas. Las sesiones con este evento no.",
+            "goal_held": "La auditoría no marca una bajada del 20 % o más en la tasa orgánica."
+          },
+          "recommendations": {
+            "both_declined": "Revisa el paso final. Compara los datos con los registros confirmados antes de cambiar el contenido.",
+            "organic_declined": "Revisa los dispositivos y las consultas antes de probar otro texto.",
+            "handoff": "Revisa dónde abandonan los visitantes antes de finalizar.",
+            "goal_held": "Revisa qué otros eventos clave cambiaron."
+          },
+          "recommendation": "Revisión recomendada:",
+          "period": "Periodo",
+          "organic": "Búsqueda orgánica",
+          "direct": "Directo",
+          "earlier": "Periodo anterior",
+          "selected": "Periodo seleccionado",
+          "ofSessions": "aprox. {events, number} de {count, plural, one {# sesión} other {# sesiones}}",
+          "basis": "Cada tasa es la proporción de sesiones que empezaron en esta página y registraron {event}. Los recuentos son la tasa por las sesiones, redondeada. El periodo anterior tiene la misma duración y termina el día antes del seleccionado.",
           "events": "{count, number} eventos de {event} en sesiones de entrada orgánica.",
           "attribution": "Otros cambios pueden influir en el recuento. Compara la misma página y el mismo objetivo en periodos comparables.",
           "weekdayMix": "Algunos días de la semana aparecen con distinta frecuencia en estos periodos. Revisa el patrón por día antes de actuar."
