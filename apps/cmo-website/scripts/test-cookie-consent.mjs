@@ -154,3 +154,59 @@ test('previews keep the consent cookie on their own host', async () => {
   b.choose('accepted');
   assert.ok(b.cookies.some((value) => value.startsWith('cmo_consent=granted;') && !value.includes('domain=')));
 });
+test('banner measures rendered height into --cookie-bar-h and clears it on choice', async () => {
+  const props = new Map();
+  let observedHeight = 148;
+  let notify;
+  let disconnected = false;
+  const nodes = [];
+  const element = () => {
+    const node = {
+      dataset: {}, children: [], handlers: {}, removed: false,
+      setAttribute() {}, focus() {}, remove() { this.removed = true; },
+      append(...children) { this.children.push(...children); },
+      addEventListener(name, handler) { this.handlers[name] = handler; },
+      querySelector() { return this.children[0]; },
+      getBoundingClientRect() { return { height: observedHeight }; },
+    };
+    nodes.push(node);
+    return node;
+  };
+  const document = {
+    currentScript: { dataset: { analytics: 'G-TEST' } },
+    documentElement: {
+      style: {
+        setProperty(name, value) { props.set(name, value); },
+        removeProperty(name) { props.delete(name); },
+      },
+    },
+    createElement: element,
+    querySelectorAll: () => [],
+    head: { append() {} },
+    body: { append() {} },
+    get cookie() { return ''; },
+    set cookie(_) {},
+  };
+  const window = { addEventListener() {}, removeEventListener() {} };
+  class ResizeObserver {
+    constructor(cb) { notify = cb; }
+    observe() {}
+    disconnect() { disconnected = true; }
+  }
+  vm.runInNewContext(source, {
+    window, document, ResizeObserver,
+    navigator: { globalPrivacyControl: false },
+    location: { hostname: 'www.cmo.xyz', reload() {} },
+    localStorage: { getItem() { return null; }, setItem() {} },
+    Date,
+    fetch: async () => ({ json: async () => ({ consentRequired: true }) }),
+  });
+  await settle();
+  assert.equal(props.get('--cookie-bar-h'), '148px');
+  observedHeight = 194.2;
+  notify();
+  assert.equal(props.get('--cookie-bar-h'), '195px');
+  nodes.findLast((node) => node.dataset.cookieChoice === 'rejected').handlers.click();
+  assert.equal(disconnected, true);
+  assert.equal(props.has('--cookie-bar-h'), false);
+});

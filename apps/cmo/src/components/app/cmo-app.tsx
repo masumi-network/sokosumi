@@ -469,6 +469,13 @@ export function CmoApp({
         <header className="phonebar">
           <BrandMenu overview={overview} view={view} onSelect={go} />
         </header>
+        {liveProgress ? (
+          <MonthProgressWidget
+            progress={liveProgress}
+            view={view}
+            onOpen={go}
+          />
+        ) : null}
         {pause ? (
           <PausedBanner
             pause={pause}
@@ -720,9 +727,6 @@ export function CmoApp({
           </div>
         )}
       </main>
-      {liveProgress ? (
-        <MonthProgressWidget progress={liveProgress} view={view} onOpen={go} />
-      ) : null}
       {upgrade ? (
         <UpgradeNotice
           upgrade={upgrade}

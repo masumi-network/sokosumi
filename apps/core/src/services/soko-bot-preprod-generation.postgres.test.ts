@@ -77,6 +77,11 @@ vi.mock("@/helpers/chat-human-mentions", async (importOriginal) => ({
   emitChatMessageNotifications: vi.fn(),
 }));
 // Turn reservation is the subject, not funding (the lease suites cover it).
+// A Preprod turn captures no preference: the capture's own model call is a spy.
+vi.mock("@/lib/soko-bot/preference-capture", async (original) => ({
+  ...(await original<typeof import("@/lib/soko-bot/preference-capture")>()),
+  capturePreference: vi.fn(async () => null),
+}));
 vi.mock("./soko-bot-billing.service", async (original) => ({
   ...(await original<typeof import("./soko-bot-billing.service")>()),
   requireSokoBotTurnFunding: vi.fn(),
@@ -268,9 +273,13 @@ describe.skipIf(!enabled)(
     function startTurn(
       { userId, workspaceId }: Fixture,
       network: "mainnet" | "preprod",
+      expectedPreprodGeneration?: number,
     ) {
       return controlPlane.startTurn({
         network,
+        ...(expectedPreprodGeneration === undefined
+          ? {}
+          : { expectedPreprodGeneration }),
         userId,
         workspaceId,
         clientTurnId: randomUUID(),
@@ -443,9 +452,11 @@ describe.skipIf(!enabled)(
           await import("@/lib/credits/funding"),
           "buildCreditsPayload",
         );
-        await expect(startTurn(fixture, "preprod")).rejects.toThrow(
-          "Preprod is off",
-        );
+        // The planned 403 refusal (30-3), not the scope's internal 500.
+        await expect(startTurn(fixture, "preprod")).rejects.toMatchObject({
+          status: 403,
+          message: "Preprod is switched off",
+        });
         expect(credits).not.toHaveBeenCalled();
         await expect(
           prisma.sokoBotTurn.count({ where: { sokoBotId: fixture.bot.id } }),
@@ -455,8 +466,12 @@ describe.skipIf(!enabled)(
 
     it
       .runIf(onSplitLayout)
-      .each(["off", "paused", "unavailable", "open"] as const)(
-      "refuses fresh Preprod work before funding with both wallet balances while %s",
+      .each(["off", "paused", "unavailable", "stale"] as const)(
+      // 30-3: off is refused at once; paused, unavailable and work saved at
+      // another generation at admission, in the reservation's transaction.
+      // The wallet is checked only once a reservation is held, so each of
+      // these comes before the wallet's refusal and calls no funding.
+      "refuses fresh Preprod work while %s, saving nothing and checking no wallet, with both wallet balances",
       async (state) => {
         const { createNetworkScope } = await import("@/lib/db/network-scope");
         const fixture = await seed();
@@ -479,19 +494,19 @@ describe.skipIf(!enabled)(
         funding.mockImplementation(realBilling.requireSokoBotTurnFunding);
         const refusal =
           state === "off"
-            ? {
-                status: 500,
-                message: expect.stringContaining("Preprod is off"),
-              }
-            : {
-                status: 503,
-                cause: {
-                  kind:
-                    state === "paused"
-                      ? "preprod_paused"
-                      : "preprod_control_unavailable",
-                },
-              };
+            ? // A planned refusal, never a 500 (30-3, Carbon 4).
+              { status: 403, cause: { kind: "preprod_off" } }
+            : state === "stale"
+              ? { status: 409, cause: { kind: "soko_bot_network_stale" } }
+              : {
+                  status: 503,
+                  cause: {
+                    kind:
+                      state === "paused"
+                        ? "preprod_paused"
+                        : "preprod_control_unavailable",
+                  },
+                };
         if (state === "unavailable")
           expectCoreLog(
             "error",
@@ -522,17 +537,19 @@ describe.skipIf(!enabled)(
                 where,
                 data: { amount: 0n },
               });
-            const recorded = recordStatements();
-            try {
-              await expect(startTurn(fixture, "preprod")).rejects.toMatchObject(
-                refusal,
-              );
-              expect(funding).not.toHaveBeenCalled();
-              // These are the original shared admission reads, plus a control read when on.
-              expect(recorded.texts).toHaveLength(state === "off" ? 4 : 5);
-            } finally {
-              recorded.restore();
-            }
+            funding.mockClear();
+            await expect(
+              startTurn(
+                fixture,
+                "preprod",
+                // Work saved at generation 2, while 3 is open.
+                state === "stale" ? 2 : undefined,
+              ),
+            ).rejects.toMatchObject(refusal);
+            expect(funding).not.toHaveBeenCalled();
+            // A request over HTTP is a direct start: it never carries a
+            // saved generation, so it is not stale.
+            if (state === "stale") continue;
             const response = await turns.request("/me/turns", {
               method: "POST",
               headers: {
@@ -544,10 +561,10 @@ describe.skipIf(!enabled)(
                 clientTurnId: randomUUID(),
               }),
             });
-            expect(response.status).toBe(state === "off" ? 403 : 503);
-            expect(await response.json()).toMatchObject({
-              kind: state === "off" ? "preprod_off" : refusal.cause?.kind,
+            await expect(response.json()).resolves.toMatchObject({
+              kind: refusal.cause.kind,
             });
+            expect(response.status).toBe(refusal.status);
             expect(funding).not.toHaveBeenCalled();
           }
         } finally {
@@ -560,6 +577,225 @@ describe.skipIf(!enabled)(
         await expect(
           wallet.sokoBotUsage.count({ where: { sokoBotId: fixture.bot.id } }),
         ).resolves.toBe(0);
+      },
+    );
+
+    // Slice 30-3: the end-to-end reservation stamp, with the paid classifier
+    // call observed from a connection of its own.
+    it.runIf(onSplitLayout)(
+      "stamps the current generation on a Preprod turn",
+      async () => {
+        const fixture = await seed();
+        await writeControl("open", "3");
+        const { createNetworkScope } = await import("@/lib/db/network-scope");
+        const wallet = createNetworkScope("mainnet").networkDb;
+        const billing = await import("./soko-bot-billing.service");
+        const realBilling = await vi.importActual<typeof billing>(
+          "./soko-bot-billing.service",
+        );
+        const funding = vi.mocked(billing.requireSokoBotTurnFunding);
+        funding.mockImplementation(realBilling.requireSokoBotTurnFunding);
+        onTestFinished(() => {
+          funding.mockReset();
+        });
+        const where = { userId: fixture.userId };
+        const grant = await wallet.transaction.create({
+          data: {
+            ...where,
+            amount: 1_000_000_000_000_000n,
+            sourceCreditBucket: {
+              create: { ...where, amount: 1_000_000_000_000_000n },
+            },
+          },
+        });
+        onTestFinished(async () => {
+          await wallet.creditBucket.deleteMany({ where });
+          await wallet.transaction.deleteMany({ where: { id: grant.id } });
+        });
+        const { Client } = await import("pg");
+        const observer = new Client({
+          connectionString: process.env.DATABASE_URL,
+        });
+        await observer.connect();
+        onTestFinished(() => observer.end());
+        const shared = testSchemaNames().DATABASE_SCHEMA_SHARED;
+        /** What another connection sees when the classifier is called. */
+        const seen: unknown[] = [];
+        let duringClassification: (() => Promise<unknown>) | undefined;
+        const { SokoBotControlPlane } = await import(
+          "./soko-bot-control-plane.service"
+        );
+        const { presetClassificationResult } = await import(
+          "@/lib/soko-bot/classifier"
+        );
+        const plane = new SokoBotControlPlane(
+          {
+            createSession: async () => ({
+              sessionId: randomUUID(),
+              runtimeVersion: "test",
+              acceptedAt: new Date().toISOString(),
+            }),
+            streamEvents: () => {
+              throw new Error("This fixture stops at admission");
+            },
+            cancelTurn: async () => undefined,
+            resetSession: async () => undefined,
+            inspectSession: async () => ({
+              healthy: true,
+              runtimeVersion: "test",
+              sessionStatus: "waiting",
+            }),
+          },
+          undefined,
+          {
+            classify: async (message) => {
+              const { rows } = await observer.query(
+                `SELECT network, "preprodGeneration", status::text AS status
+                 FROM "${shared}".soko_bot_turn WHERE "sokoBotId" = $1
+                 ORDER BY "createdAt", id`,
+                [fixture.bot.id],
+              );
+              seen.push(rows);
+              await duringClassification?.();
+              const result = presetClassificationResult(message, {
+                route: "DIRECT_RESPONSE",
+                reason: "Fixture without a model call",
+              });
+              // The owner states a standing preference: Mainnet would save it.
+              result.classification.signals = {
+                ...(result.classification.signals ?? {}),
+                statesPreference: 1,
+              } as typeof result.classification.signals;
+              return result;
+            },
+          },
+        );
+        const start = (
+          clientTurnId: string = randomUUID(),
+          network: "mainnet" | "preprod" = "preprod",
+        ) =>
+          plane.startTurn({
+            network,
+            userId: fixture.userId,
+            workspaceId: fixture.workspaceId,
+            clientTurnId,
+            message: "How is my board doing?",
+          });
+        const turns = () =>
+          prisma.sokoBotTurn.findMany({
+            where: { sokoBotId: fixture.bot.id },
+            select: {
+              network: true,
+              preprodGeneration: true,
+              status: true,
+              capabilityNames: true,
+            },
+          });
+
+        const { turnId } = await start();
+        // Durable, with its Network and generation, before the paid call.
+        expect(seen).toEqual([
+          [{ network: "preprod", preprodGeneration: 3, status: "QUEUED" }],
+        ]);
+        const [admitted] = await turns();
+        expect(admitted).toMatchObject({
+          network: "preprod",
+          preprodGeneration: 3,
+          status: "RUNNING",
+        });
+        const { SOKO_BOT_PREPROD_CAPABILITIES } = await import(
+          "@sokosumi/soko-bot"
+        );
+        expect(admitted?.capabilityNames.length).toBeGreaterThan(0);
+        for (const capability of admitted?.capabilityNames ?? [])
+          expect(SOKO_BOT_PREPROD_CAPABILITIES).toContain(capability);
+        const { capturePreference } = await import(
+          "@/lib/soko-bot/preference-capture"
+        );
+        expect(capturePreference).not.toHaveBeenCalled();
+        const { clientTurnId: preprodTurnId } =
+          await prisma.sokoBotTurn.findUniqueOrThrow({ where: { id: turnId } });
+        await prisma.sokoBotTurn.update({
+          where: { id: turnId },
+          data: { status: "COMPLETED" },
+        });
+
+        // A client turn id names one turn, never the other Network's.
+        const mainnetTurn = await prisma.sokoBotTurn.create({
+          data: {
+            network: "mainnet",
+            sokoBotId: fixture.bot.id,
+            requestedByUserId: fixture.userId,
+            workspaceId: fixture.workspaceId,
+            source: "CHAT",
+            status: "COMPLETED",
+            clientTurnId: randomUUID(),
+            userMessage: "How is my board doing?",
+            capabilityNames: [],
+            deadlineAt: new Date(),
+          },
+        });
+        for (const [clientTurnId, network] of [
+          [mainnetTurn.clientTurnId, "preprod"],
+          [preprodTurnId, "mainnet"],
+        ] as const)
+          await expect(start(clientTurnId, network)).rejects.toThrow(
+            "Client turn id was already used on the other Network",
+          );
+        await prisma.sokoBotTurn.delete({ where: { id: mainnetTurn.id } });
+
+        // A raise between the reservation and its second step rolls it back.
+        duringClassification = () => control.raisePreprodGeneration();
+        await expect(start()).rejects.toMatchObject({
+          status: 409,
+          cause: { kind: "soko_bot_network_stale" },
+        });
+        duringClassification = undefined;
+        await expect(turns()).resolves.toHaveLength(1);
+
+        // Paused or unreadable: refused before the wallet and the classifier.
+        seen.length = 0;
+        await writeControl("paused", "4");
+        await expect(start()).rejects.toMatchObject({
+          status: 503,
+          cause: { kind: "preprod_paused" },
+        });
+        await writeControl("open", "not a count");
+        expectCoreLog(
+          "error",
+          "Could not read the Preprod pause and generation",
+        );
+        await expect(start()).rejects.toMatchObject({
+          status: 503,
+          cause: { kind: "preprod_control_unavailable" },
+        });
+        expect(seen).toEqual([]);
+
+        // Access revoked: refused for good, before the wallet and classifier.
+        await writeControl("open", "4");
+        await prisma.user.update({
+          where: { id: fixture.userId },
+          data: { role: "user", preprodEnabled: false },
+        });
+        await expect(start()).rejects.toMatchObject({
+          status: 403,
+          cause: { kind: "preprod_access_required" },
+        });
+        expect(seen).toEqual([]);
+        await prisma.user.update({
+          where: { id: fixture.userId },
+          data: { preprodEnabled: true },
+        });
+
+        // Out of Mainnet credits: the refusal names the wallet that pays.
+        await wallet.creditBucket.updateMany({ where, data: { amount: 0n } });
+        await expect(start()).rejects.toMatchObject({
+          reason: "credits",
+          message:
+            "Insufficient personal credits to start a Soko Bot turn. Soko Bot turns cost Mainnet credits on either Network.",
+        });
+        expect(seen).toEqual([]);
+        await expect(turns()).resolves.toHaveLength(1);
       },
     );
 
@@ -833,7 +1069,69 @@ describe.skipIf(!enabled)(
     );
 
     describe.runIf(onSplitLayout)("Preprod on the split layout", () => {
-      it("stamps the current generation on a Preprod mention, schedule and delegation", async () => {
+      it("refuses a whole Preprod message that asks a bot without Preprod access, and posts a plain one", async () => {
+        const fixture = await seed();
+        await writeControl("open", "3");
+        // A member without Preprod access (no admin role, no flag).
+        caller.current = {
+          actor: "user",
+          authenticationMethod: "session",
+          role: "user",
+          userId: fixture.userId,
+          organizationId: null,
+        };
+        const messages = () =>
+          prisma.chatRoomMessage.count({ where: { roomId: fixture.roomId } });
+        const before = await messages();
+        const refused = await postMention(fixture, "preprod");
+        expect(refused.status).toBe(403);
+        expect(await refused.text()).toBe(
+          "You have no Preprod access in this workspace",
+        );
+        await expect(messages()).resolves.toBe(before);
+        await expect(mentionsOf(fixture)).resolves.toEqual([]);
+        // In a room without a bot, the same person's plain message posts.
+        const teammate = await prisma.user.create({
+          data: {
+            id: randomUUID(),
+            name: "Teammate",
+            email: `${randomUUID()}@example.test`,
+            emailVerified: true,
+            createdAt: new Date(),
+            updatedAt: new Date(),
+          },
+        });
+        const notes = await prisma.chatRoom.create({
+          data: {
+            name: "Notes",
+            kind: "direct",
+            directKey: `notes:${randomUUID()}`,
+            createdByUserId: fixture.userId,
+            userMembers: {
+              create: [{ userId: fixture.userId }, { userId: teammate.id }],
+            },
+          },
+        });
+        onTestFinished(async () => {
+          await prisma.chatRoom.delete({ where: { id: notes.id } });
+          await prisma.user.delete({ where: { id: teammate.id } });
+        });
+        const plain = await app.request(`/${notes.id}/messages`, {
+          method: "POST",
+          headers: {
+            "content-type": "application/json",
+            "X-Sokosumi-Network": "preprod",
+          },
+          body: JSON.stringify({ content: "Just a note" }),
+        });
+        expect(plain.status, await plain.clone().text()).toBe(201);
+        await expect(
+          prisma.chatRoomMessage.count({ where: { roomId: notes.id } }),
+        ).resolves.toBe(1);
+        await expect(mentionsOf(fixture)).resolves.toEqual([]);
+      });
+
+      it("stamps the current generation on a Preprod mention and schedule, and refuses a Preprod Task delegation", async () => {
         const fixture = await seed();
         await writeControl("open", "3");
 
@@ -845,12 +1143,12 @@ describe.skipIf(!enabled)(
           network: "preprod",
           preprodGeneration: 3,
         });
+        // A Preprod turn creates no shared Task, so writes no Task delegation.
         const delegation = await taskDelegation(fixture, "preprod", 3);
-        await delegation.result;
-        await expect(delegation.read()).resolves.toEqual({
-          network: "preprod",
-          preprodGeneration: 3,
-        });
+        await expect(delegation.result).rejects.toThrow(
+          "Capability is not available on Preprod",
+        );
+        await expect(delegation.read()).resolves.toBeNull();
       });
 
       async function seedApproval(fixture: Fixture, generation = 3) {
@@ -1136,7 +1434,7 @@ describe.skipIf(!enabled)(
         });
       });
 
-      it("stamps a mention posted by a Preprod runtime turn", async () => {
+      it("refuses a chat post, and so its mention, from a Preprod runtime turn", async () => {
         await writeControl("open", "3");
         const fixture = await seed();
         const peer = await prisma.sokoBot.create({
@@ -1155,6 +1453,7 @@ describe.skipIf(!enabled)(
           "preprod",
           3,
         );
+        // A Preprod turn talks in its own reply only (owner decision 5).
         await expect(
           runtime.executeTool({
             sessionId: `session-${turn.id}`,
@@ -1166,70 +1465,59 @@ describe.skipIf(!enabled)(
               content: "Hey @HelperBot please check this",
             },
           }),
-        ).resolves.toMatchObject({ queuedMentions: 1 });
-        await expect(mentionsOf(fixture)).resolves.toEqual([
-          { network: "preprod", preprodGeneration: 3 },
-        ]);
+        ).rejects.toThrow("Capability is not available on Preprod");
+        await expect(mentionsOf(fixture)).resolves.toEqual([]);
       });
 
-      it.each([
-        ["paused", "3", "preprod_paused", "PROCESSING"],
-        ["paused", "4", "soko_bot_network_stale", "EXPIRED"],
-      ] as const)(
-        "settles a resumed Task approval refused after admission at generation %s/%s",
-        async (pause, generation, kind, status) => {
-          const { prepareDecision } = await import(
-            "./soko-bot-runtime/decision-claim"
-          );
-          const { applyDecision } = await import(
-            "./soko-bot-runtime/decision-apply"
-          );
-          await writeControl("open", "3");
-          const fixture = await seed();
-          const { turn, decision } = await seedHireApproval(fixture);
-          await prisma.sokoBotTurn.update({
-            where: { id: turn.id },
-            data: { capabilityNames: ["create_task"] },
-          });
-          const taskName = "Task refused after admission";
-          await prisma.sokoBotPendingDecision.update({
+      // 30-3: Preprod's tool list holds at execution, also for an approved
+      // decision resumed in PROCESSING; the decision ends there.
+      it("refuses a resumed, approved Task decision of a Preprod turn and ends it", async () => {
+        const { prepareDecision } = await import(
+          "./soko-bot-runtime/decision-claim"
+        );
+        await writeControl("open", "3");
+        const fixture = await seed();
+        const { turn, decision } = await seedHireApproval(fixture);
+        await prisma.sokoBotTurn.update({
+          where: { id: turn.id },
+          data: { capabilityNames: ["create_task"] },
+        });
+        const taskName = "Task refused at execution";
+        await prisma.sokoBotPendingDecision.update({
+          where: { id: decision.id },
+          data: {
+            toolName: "create_task",
+            proposal: { name: taskName, status: "READY" },
+          },
+        });
+        await expect(
+          prisma.sokoBotPendingDecision.findUnique({
             where: { id: decision.id },
-            data: {
-              toolName: "create_task",
-              proposal: { name: taskName, status: "READY" },
-            },
-          });
-          const operations = runtime["operations"];
-          const prepared = await prepareDecision(
-            operations,
+          }),
+        ).resolves.toMatchObject({ status: "PROCESSING" });
+        await expect(
+          prepareDecision(
+            runtime["operations"],
             fixture.userId,
             decision.id,
             true,
             true,
-          );
-          if (prepared.done)
-            throw new Error("The approval should be ready to apply");
-          expect(prepared.resumeProcessing).toBe(true);
-
-          await writeControl(pause, generation);
-          await expect(
-            applyDecision(operations, prepared),
-          ).rejects.toMatchObject({ kind });
-          await expect(
-            prisma.sokoBotPendingDecision.findUnique({
-              where: { id: decision.id },
-            }),
-          ).resolves.toMatchObject({ status });
-          await expect(
-            prisma.task.count({
-              where: { workspaceId: fixture.workspaceId, name: taskName },
-            }),
-          ).resolves.toBe(0);
-          await expect(
-            prisma.sokoBotToolCall.count({ where: { turnId: turn.id } }),
-          ).resolves.toBe(0);
-        },
-      );
+          ),
+        ).rejects.toThrow("Capability is not available on Preprod");
+        await expect(
+          prisma.sokoBotPendingDecision.findUnique({
+            where: { id: decision.id },
+          }),
+        ).resolves.toMatchObject({ status: "EXPIRED" });
+        await expect(
+          prisma.task.count({
+            where: { workspaceId: fixture.workspaceId, name: taskName },
+          }),
+        ).resolves.toBe(0);
+        await expect(
+          prisma.sokoBotToolCall.count({ where: { turnId: turn.id } }),
+        ).resolves.toBe(0);
+      });
 
       it("keeps the admin failed-turn retry open while Preprod is paused", async () => {
         await writeControl("paused", "3");
@@ -1318,8 +1606,17 @@ describe.skipIf(!enabled)(
         await expect(approval.receipts()).resolves.toBe(0);
       });
 
+      // 30-3: an admitted turn's approval replays through a pause.
+      it("replays an admitted turn's approval while paused at its generation", async () => {
+        const approval = await seedApproval(await seed());
+        await writeControl("paused", "3");
+        await expect(approval.resolve()).resolves.toMatchObject({
+          status: "ACCEPTED",
+        });
+        await expect(approval.receipts()).resolves.toBe(1);
+      });
+
       it.each([
-        ["paused", "3", "preprod_paused", "PROCESSING"],
         ["paused", "4", "soko_bot_network_stale", "EXPIRED"],
         ["open", "invalid", "preprod_control_unavailable", "PROCESSING"],
       ] as const)(
@@ -1378,6 +1675,38 @@ describe.skipIf(!enabled)(
           status: "PENDING",
         });
         await expect(approval.receipts()).resolves.toBe(0);
+      });
+
+      // Carbon, #8659 (finding 6): a hire resolved inside its own turn has
+      // nobody to answer it later; refused by the seller guard, it ends.
+      it("ends a Preprod hire its own turn resolves while no scoped seller may take it", async () => {
+        const { prepareDecision } = await import(
+          "./soko-bot-runtime/decision-claim"
+        );
+        await writeControl("open", "3");
+        const fixture = await seed();
+        const { turn, decision } = await seedHireApproval(fixture);
+        await prisma.sokoBotPendingDecision.update({
+          where: { id: decision.id },
+          data: { status: "PENDING" },
+        });
+        await expect(
+          prepareDecision(
+            runtime["operations"],
+            fixture.userId,
+            decision.id,
+            true,
+            false,
+          ),
+        ).rejects.toMatchObject({ status: 503 });
+        await expect(
+          prisma.sokoBotPendingDecision.findUnique({
+            where: { id: decision.id },
+          }),
+        ).resolves.toMatchObject({ status: "EXPIRED" });
+        await expect(
+          prisma.sokoBotToolCall.count({ where: { turnId: turn.id } }),
+        ).resolves.toBe(0);
       });
 
       it.each([
@@ -1463,7 +1792,9 @@ describe.skipIf(!enabled)(
         };
       }
 
-      it.each(["pause", "raise"] as const)(
+      // 30-3: a pause no longer refuses an admitted turn's replay, so only a
+      // raise is ordered against it.
+      it.each(["raise"] as ("pause" | "raise")[])(
         "orders %s against replay at the existing stamp",
         async (operation) => {
           const fixture = await seed();

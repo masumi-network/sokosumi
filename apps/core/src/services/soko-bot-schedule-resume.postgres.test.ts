@@ -374,14 +374,14 @@ describe.skipIf(!enabled)("detached schedules on PostgreSQL", () => {
       const run = () => tick(fixture.schedule.id);
       const measured = network === "mainnet" ? await capture(run) : null;
       const result = measured?.result ?? (await run());
-      if (network === "preprod") {
-        expect(result.claimed).toBe(0);
-        expect(start).not.toHaveBeenCalled();
-        expect(await runsOf(fixture)).toEqual([]);
-        return;
-      }
       expect(result).toMatchObject({ claimed: 1, failed: 1, deferred: 0 });
-      expect(start).toHaveBeenCalledOnce();
+      expect(start).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining(
+          network === "preprod"
+            ? { network, expectedPreprodGeneration: 7 }
+            : { network },
+        ),
+      );
       expect(await scheduleOf(fixture)).toMatchObject({
         enabled: false,
         lastRunAt: fixture.schedule.nextRunAt,
@@ -551,7 +551,7 @@ describe.skipIf(!enabled)("detached schedules on PostgreSQL", () => {
   );
 
   it.skipIf(!onSplitLayout).each([false, true])(
-    "leaves open Preprod Job work untouched at pickup, including a pending run (%s)",
+    "starts open Preprod Job work once at pickup, including a pending run (%s)",
     async (recover) => {
       await setControl();
       const fixture = await seed({
@@ -559,20 +559,28 @@ describe.skipIf(!enabled)("detached schedules on PostgreSQL", () => {
         job: "both",
         ...(recover ? { run: "PENDING" as const } : {}),
       });
-      const before = await runsOf(fixture);
       const start = stubTurnStart();
-      await expect(tick(fixture.schedule.id)).resolves.toMatchObject({
-        claimed: 0,
-      });
-      expect(start).not.toHaveBeenCalled();
-      expect(await runsOf(fixture)).toEqual(before);
-      expect(await scheduleOf(fixture)).toEqual(fixture.schedule);
+      const perTick = [];
+      for (let index = 0; index < 4; index++)
+        perTick.push((await tick(fixture.schedule.id)).claimed);
+      expect(perTick).toEqual([1, 0, 0, 0]);
+      expect(start).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({
+          network: "preprod",
+          expectedPreprodGeneration: 7,
+          source: "SCHEDULE",
+        }),
+      );
+      // A recovering run was claimed once before: this is its second attempt.
+      expect(await runsOf(fixture)).toEqual([
+        expect.objectContaining({ status: "FAILED", attempt: recover ? 2 : 1 }),
+      ]);
       await expectNoCharges(fixture);
     },
   );
 
   it.skipIf(!onSplitLayout)(
-    "keeps an open Preprod Job occurrence pending without a turn or a charge until slice 30-3",
+    "admits an open Preprod Job occurrence once through the real start, with its generation",
     async () => {
       await setControl("open", "7");
       const fixture = await seed({
@@ -585,29 +593,40 @@ describe.skipIf(!enabled)("detached schedules on PostgreSQL", () => {
         data: { attempt: 0 },
       });
       await fund(fixture);
+      await prisma.user.update({
+        where: { id: fixture.userId },
+        data: { preprodEnabled: true },
+      });
+      const service = publicTurnStarter();
+      const start = vi
+        .spyOn(controlPlane, "startTurn")
+        .mockImplementation((input) => service.startTurn(input));
+      onTestFinished(() => start.mockRestore());
 
-      await tick(fixture.schedule.id);
-
+      const perTick = [];
+      for (let index = 0; index < 4; index++)
+        perTick.push((await tick(fixture.schedule.id)).claimed);
+      expect(perTick).toEqual([1, 0, 0, 0]);
+      const turns = await prisma.sokoBotTurn.findMany({
+        where: { sokoBotId: fixture.bot.id },
+      });
+      expect(turns).toEqual([
+        expect.objectContaining({
+          source: "SCHEDULE",
+          network: "preprod",
+          preprodGeneration: 7,
+          status: "RUNNING",
+        }),
+      ]);
       expect(await runsOf(fixture)).toEqual([
         expect.objectContaining({
           id: run.id,
-          status: "PENDING",
-          attempt: 0,
-          turnId: null,
-          leaseToken: null,
-          leaseExpiresAt: null,
+          status: "RUNNING",
+          attempt: 1,
+          turnId: turns[0]?.id,
         }),
       ]);
-      expect(
-        await prisma.sokoBotTurn.count({
-          where: { sokoBotId: fixture.bot.id },
-        }),
-      ).toBe(0);
-      expect(
-        await fixture.mainnet.sokoBotUsage.count({
-          where: { sokoBotId: fixture.bot.id },
-        }),
-      ).toBe(0);
+      // Billed at settlement, on Mainnet; nothing is charged at admission.
       await expectNoCharges(fixture);
     },
   );
@@ -762,17 +781,29 @@ describe.skipIf(!enabled)("detached schedules on PostgreSQL", () => {
     "passes a %s Preprod schedule and picks up the legacy Mainnet row",
     async (state) => {
       await setControl(state);
-      const paused = await seed({ network: "preprod", job: "both" });
+      const preprod = await seed({ network: "preprod", job: "both" });
       const legacy = await seed({ network: null });
       const start = stubTurnStart();
-      await expect(tick()).resolves.toMatchObject({ claimed: 1 });
-      expect(start).toHaveBeenCalledExactlyOnceWith(
+      await expect(tick()).resolves.toMatchObject({
+        claimed: state === "open" ? 2 : 1,
+      });
+      expect(start).toHaveBeenCalledWith(
         expect.objectContaining({
           sokoBotId: legacy.bot.id,
           network: "mainnet",
         }),
       );
-      expect(await scheduleOf(paused)).toEqual(paused.schedule);
+      if (state === "paused") {
+        expect(start).toHaveBeenCalledOnce();
+        expect(await scheduleOf(preprod)).toEqual(preprod.schedule);
+      } else
+        expect(start).toHaveBeenCalledWith(
+          expect.objectContaining({
+            sokoBotId: preprod.bot.id,
+            network: "preprod",
+            expectedPreprodGeneration: 7,
+          }),
+        );
     },
   );
 
@@ -1021,18 +1052,52 @@ describe.skipIf(!enabled)("detached schedules on PostgreSQL", () => {
         `UPDATE "${schema}".sync_metadata SET "cursorId" = CASE WHEN "key" = $1 THEN 'open' ELSE '7' END WHERE "key" IN ($1, $2)`,
         keys(),
       );
+      // The operator holds the pause row while the winner is picked up: the
+      // real start's stamp waits for it, then reads what it committed.
+      start.mockRestore();
+      await fund(winner);
+      await prisma.user.update({
+        where: { id: winner.userId },
+        data: { preprodEnabled: true },
+      });
+      const service = publicTurnStarter();
+      vi.spyOn(controlPlane, "startTurn").mockImplementation((input) =>
+        service.startTurn(input),
+      );
       await update();
+      let committed = false;
+      const pickup = tick(winner.schedule.id);
       try {
-        await expect(tick(winner.schedule.id)).resolves.toMatchObject({
-          claimed: 0,
-        });
-      } finally {
+        for (let waited = 0; waited < 200; waited++) {
+          const { rows } = await operator.query(
+            `SELECT count(*)::int AS waiting FROM pg_stat_activity
+             WHERE wait_event_type = 'Lock' AND datname = current_database()`,
+          );
+          if (rows[0].waiting > 0) break;
+          await new Promise((resolve) => setTimeout(resolve, 25));
+        }
         await operator.query("COMMIT");
+        committed = true;
+      } finally {
+        if (!committed) await operator.query("ROLLBACK");
       }
-      expect(start).not.toHaveBeenCalled();
-      expect(await runsOf(winner)).toEqual([]);
+      await expect(pickup).resolves.toMatchObject({ claimed: 1 });
+      expect(
+        await prisma.sokoBotTurn.count({ where: { sokoBotId: winner.bot.id } }),
+      ).toBe(0);
+      expect(await runsOf(winner)).toEqual(
+        operation === "pause"
+          ? [expect.objectContaining({ status: "PENDING", attempt: 0 })]
+          : [
+              expect.objectContaining({
+                status: "FAILED",
+                errorKind: staleKind,
+              }),
+            ],
+      );
       await expectNoCharges(loser);
       await expectNoCharges(winner);
     },
+    30_000,
   );
 });
