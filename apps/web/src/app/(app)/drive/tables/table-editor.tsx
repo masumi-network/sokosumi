@@ -108,6 +108,7 @@ import { TableColumnDialog } from "./table-column-dialog";
 import { tableRows } from "./table-csv";
 import { TableFindReplace } from "./table-find-replace";
 import { cellWrap, columnWidth } from "./table-layout";
+import { TABLE_PAGE_SIZE } from "./table-merge";
 import { TableMergeDialog } from "./table-merge-dialog";
 import { createTableMutations, isTableRejection } from "./table-mutations";
 import { archivePatch, hideRows, saveArchive } from "./table-row-archive";
@@ -456,7 +457,7 @@ function TableWorkspace({
       dataTableService.query(table.id, {
         ...definition,
         cursor: cursor ?? undefined,
-        limit: 50,
+        limit: TABLE_PAGE_SIZE,
         archived: archivedRows,
       }),
     // A poll during a move or archive would read the rows from before it.
@@ -1597,10 +1598,12 @@ function TableWorkspace({
           rows={
             selected.length
               ? displayedRows.filter((row) => selectedIds.has(row.id))
-              : // The first page holds every row only when there is no next one.
-                !cursor && rows.data && !rows.data.nextCursor
-                ? rows.data.rows
-                : null
+              : !rows.data
+                ? undefined
+                : // The first page holds every row only when there is no next one.
+                  !cursor && !rows.data.nextCursor
+                  ? rows.data.rows
+                  : null
           }
           returnFocus={tableMenu}
           onClose={() => setMerge(false)}

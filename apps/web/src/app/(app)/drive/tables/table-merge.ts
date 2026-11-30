@@ -1,11 +1,19 @@
 import type { TableColumn, TableRow } from "@sokosumi/core-client";
+import { sanitizeDriveFileName } from "@sokosumi/utils";
 import { tableValueText } from "./table-value";
+
+/** The Table editor's page, and so the most rows one Make documents run takes. */
+export const TABLE_PAGE_SIZE = 50;
 
 const PLACEHOLDER = /\{\{([^{}]+)\}\}/g;
 
 function columnNamed(columns: TableColumn[], name: string) {
-  const wanted = name.trim().toLowerCase();
-  return columns.find((column) => column.name.trim().toLowerCase() === wanted);
+  const exact = name.trim();
+  const wanted = exact.toLowerCase();
+  return (
+    columns.find((column) => column.name.trim() === exact) ??
+    columns.find((column) => column.name.trim().toLowerCase() === wanted)
+  );
 }
 
 /** The template with each `{{Column}}` replaced by that row's cell text. */
@@ -39,16 +47,27 @@ export function defaultTemplate(columns: TableColumn[]): string {
   ].join("\n");
 }
 
-/** One `.md` name per row: slashes made safe, empty cells numbered, repeats suffixed. */
+/**
+ * One `.md` name per row. Files stores a file under a sanitized path (ASCII
+ * letters, digits, `.`, `_`, `-`), so names are kept apart on that path, not
+ * on what people read: a name with no ASCII left gets its row number, and a
+ * clash gets ` (2)`, ` (3)`…
+ */
 export function documentNames(cells: string[], fallback: string): string[] {
-  const seen = new Map<string, number>();
+  const taken = new Set<string>();
+  const pathOf = (name: string) =>
+    sanitizeDriveFileName(`${name}.md`).toLowerCase();
   return cells.map((cell, index) => {
-    const base =
-      cell.replace(/[/\\]/g, "-").replace(/\s+/g, " ").trim().slice(0, 120) ||
-      `${fallback} ${index + 1}`;
-    const key = base.toLowerCase();
-    const count = (seen.get(key) ?? 0) + 1;
-    seen.set(key, count);
-    return count === 1 ? `${base}.md` : `${base} (${count}).md`;
+    const text = cell.replace(/[/\\]/g, "-").replace(/\s+/g, " ").trim();
+    const row = `${fallback} ${index + 1}`;
+    const base = !text
+      ? row
+      : /[A-Za-z0-9]/.test(text)
+        ? text.slice(0, 120)
+        : `${text.slice(0, 100)} (${row})`;
+    let name = base;
+    for (let n = 2; taken.has(pathOf(name)); n++) name = `${base} (${n})`;
+    taken.add(pathOf(name));
+    return `${name}.md`;
   });
 }

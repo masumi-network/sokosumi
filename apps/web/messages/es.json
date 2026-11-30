@@ -12486,7 +12486,9 @@
         "failed": "No se pudieron guardar: {names}",
         "openFolder": "Abrir carpeta",
         "folder": "documentos",
-        "fallbackName": "Documento"
+        "fallbackName": "Fila",
+        "loading": "Cargando las filas…",
+        "column": "Columna"
       }
     },
     "ProjectScope": {

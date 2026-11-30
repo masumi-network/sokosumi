@@ -35,6 +35,18 @@ describe("fillTemplate", () => {
   });
 });
 
+describe("columnNamed", () => {
+  it("prefers the column whose name matches exactly", () => {
+    const both = [
+      { id: "a", name: "Name", type: "text" },
+      { id: "b", name: "name", type: "text" },
+    ] as TableColumn[];
+    expect(fillTemplate("{{name}}", both, { a: "first", b: "second" })).toBe(
+      "second",
+    );
+  });
+});
+
 describe("unknownPlaceholders", () => {
   it("lists each placeholder that names no column, once", () => {
     expect(
@@ -56,5 +68,16 @@ describe("documentNames", () => {
     expect(documentNames(["Ada", "a/b", "", "ada", "Ada"], "Document")).toEqual(
       ["Ada.md", "a-b.md", "Document 3.md", "ada (2).md", "Ada (3).md"],
     );
+  });
+
+  it("keeps names apart that Files would store under one path", () => {
+    expect(documentNames(["张伟", "李娜"], "Row")).toEqual([
+      "张伟 (Row 1).md",
+      "李娜 (Row 2).md",
+    ]);
+    expect(documentNames(["Ada Lovelace", "Ada_Lovelace"], "Row")).toEqual([
+      "Ada Lovelace.md",
+      "Ada_Lovelace (2).md",
+    ]);
   });
 });

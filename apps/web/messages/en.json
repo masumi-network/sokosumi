@@ -12486,7 +12486,9 @@
         "failed": "These could not be saved: {names}",
         "openFolder": "Open folder",
         "folder": "documents",
-        "fallbackName": "Document"
+        "fallbackName": "Row",
+        "loading": "Loading the rows…",
+        "column": "Column"
       }
     },
     "ProjectScope": {

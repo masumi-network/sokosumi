@@ -25,14 +25,22 @@ import {
   defaultTemplate,
   documentNames,
   fillTemplate,
+  TABLE_PAGE_SIZE,
   unknownPlaceholders,
 } from "./table-merge";
 import { tableValueText } from "./table-value";
 
-/** One run makes at most one page of documents: the editor's page size. */
-export const MERGE_LIMIT = 50;
+/** Stable, so a re-render does not pull focus back once someone moved on. */
+function focusOnMount(element: HTMLElement | null) {
+  element?.focus();
+}
 
-type Run = { done: number; failed: string[]; folder?: string };
+interface Run {
+  done: number;
+  failed: string[];
+  /** Set once every row was tried. */
+  folder?: string;
+}
 
 /**
  * One Markdown document per row from a template with `{{Column}}`
@@ -46,8 +54,8 @@ export function TableMergeDialog({
   onClose,
 }: {
   table: DataTable;
-  /** The rows to merge, or null when more than {@link MERGE_LIMIT} would. */
-  rows: TableRow[] | null;
+  /** The rows to merge; null when more than one page would, undefined while loading. */
+  rows: TableRow[] | null | undefined;
   returnFocus?: RefObject<HTMLElement | null>;
   onClose: () => void;
 }) {
@@ -60,6 +68,14 @@ export function TableMergeDialog({
   const [run, setRun] = useState<Run>();
   const editor = useRef<HTMLTextAreaElement>(null);
   const pending = !!run && !run.folder;
+  const saved = run?.folder ? run.done - run.failed.length : 0;
+  const status = !run
+    ? ""
+    : pending
+      ? t("progress", { done: run.done, total: rows?.length ?? 0 })
+      : saved > 0
+        ? t("done", { count: saved })
+        : "";
   const unknown = unknownPlaceholders(template, columns);
 
   function insert(name: string) {
@@ -75,9 +91,10 @@ export function TableMergeDialog({
   }
 
   async function handleMake(list: TableRow[]) {
-    // sv-SE formats local time as YYYY-MM-DD HH:MM; colons are not for names.
-    const stamp = new Date().toLocaleString("sv-SE").slice(0, 16);
-    const folder = `${table.title.replace(/[/\\]/g, "-")} ${t("folder")} ${stamp.replace(":", ".")}`;
+    // sv-SE formats local time as YYYY-MM-DD HH:MM:SS; seconds keep a quick
+    // second run out of the first run's folder. Colons are not for names.
+    const stamp = new Date().toLocaleString("sv-SE").slice(0, 19);
+    const folder = `${table.title.replace(/[/\\]/g, "-")} ${t("folder")} ${stamp.replaceAll(":", ".")}`;
     const names = documentNames(
       list.map((row) => tableValueText(row.values[nameColumnId] ?? null)),
       t("fallbackName"),
@@ -86,8 +103,8 @@ export function TableMergeDialog({
       session?.session.activeOrganizationId ?? null,
     );
     const failed: string[] = [];
-    setRun({ done: 0, failed });
-    // ponytail: one upload at a time; 50 small files is seconds, parallel if limits grow.
+    setRun({ done: 0, failed: [] });
+    // One upload at a time: a page of small files takes seconds, and the count stays true.
     for (const [index, row] of list.entries()) {
       const text = fillTemplate(template, columns, row.values);
       const file = new File([text], names[index], { type: "text/markdown" });
@@ -96,10 +113,10 @@ export function TableMergeDialog({
       } catch {
         failed.push(names[index]);
       }
-      setRun({ done: index + 1, failed });
+      setRun({ done: index + 1, failed: [...failed] });
     }
     void invalidateDrive(queryClient, store);
-    setRun({ done: list.length, failed, folder });
+    setRun({ done: list.length, failed: [...failed], folder });
   }
 
   const first = rows?.[0];
@@ -121,12 +138,14 @@ export function TableMergeDialog({
         <DialogHeader>
           <DialogTitle>{t("title")}</DialogTitle>
           <DialogDescription>
-            {rows === null
-              ? t("tooMany", { limit: MERGE_LIMIT })
-              : t("description", { count: rows.length })}
+            {rows === undefined
+              ? t("loading")
+              : rows === null
+                ? t("tooMany", { limit: TABLE_PAGE_SIZE })
+                : t("description", { count: rows.length })}
           </DialogDescription>
         </DialogHeader>
-        {rows !== null && rows.length > 0 && !run?.folder && (
+        {rows && rows.length > 0 && !saved && (
           <form
             className="grid min-w-0 gap-4"
             onSubmit={(event) => {
@@ -150,7 +169,7 @@ export function TableMergeDialog({
                   id="merge-template-hint"
                   className="text-muted-foreground text-sm"
                 >
-                  {t("hint", { token: "{{Column}}" })}
+                  {t("hint", { token: `{{${t("column")}}}` })}
                 </p>
                 <div
                   role="group"
@@ -206,44 +225,38 @@ export function TableMergeDialog({
                 </div>
               </section>
             )}
-            <p
-              role="status"
-              aria-live="polite"
-              className="text-sm empty:hidden"
-            >
-              {run && t("progress", { done: run.done, total: rows.length })}
-            </p>
             <DialogFooter>
               <Button
                 type="submit"
                 loading={pending}
-                disabled={!template.trim() || unknown.length > 0}
+                disabled={!session || !template.trim() || unknown.length > 0}
               >
                 {t("make", { count: rows.length })}
               </Button>
             </DialogFooter>
           </form>
         )}
-        {run?.folder && (
-          <div className="grid gap-4">
-            <p role="status" className="text-sm">
-              {t("done", { count: run.done - run.failed.length })}
-            </p>
-            {run.failed.length > 0 && (
-              <p role="alert" className="text-destructive text-sm">
-                {t("failed", { names: run.failed.join(", ") })}
-              </p>
-            )}
-            <DialogFooter>
-              <Button asChild>
-                <Link
-                  href={`/drive?view=workspace&folder=${encodeURIComponent(run.folder)}`}
-                >
-                  {t("openFolder")}
-                </Link>
-              </Button>
-            </DialogFooter>
-          </div>
+        {/* Always mounted, so screen readers hear progress and the result. */}
+        <p role="status" aria-live="polite" className="text-sm empty:hidden">
+          {status}
+        </p>
+        {run?.folder && run.failed.length > 0 && (
+          <p role="alert" className="text-destructive text-sm">
+            {t("failed", { names: run.failed.join(", ") })}
+          </p>
+        )}
+        {run?.folder && saved > 0 && (
+          <DialogFooter>
+            <Button asChild>
+              {/* The form that held focus is gone; this is the next step. */}
+              <Link
+                ref={focusOnMount}
+                href={`/drive?view=workspace&folder=${encodeURIComponent(run.folder)}`}
+              >
+                {t("openFolder")}
+              </Link>
+            </Button>
+          </DialogFooter>
         )}
       </DialogContent>
     </Dialog>

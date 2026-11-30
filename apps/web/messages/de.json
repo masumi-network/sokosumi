@@ -12486,7 +12486,9 @@
         "failed": "Diese konnten nicht gespeichert werden: {names}",
         "openFolder": "Ordner öffnen",
         "folder": "Dokumente",
-        "fallbackName": "Dokument"
+        "fallbackName": "Zeile",
+        "loading": "Zeilen werden geladen…",
+        "column": "Spalte"
       }
     },
     "ProjectScope": {
