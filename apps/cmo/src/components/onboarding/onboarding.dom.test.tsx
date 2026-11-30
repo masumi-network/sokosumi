@@ -6,7 +6,11 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
-import { cmoOverview, cmoStrategyVersion } from "../../test-fixtures/cmo";
+import {
+  cmoBilling,
+  cmoOverview,
+  cmoStrategyVersion,
+} from "../../test-fixtures/cmo";
 import {
   asking,
   brain,
@@ -1536,10 +1540,91 @@ it("shows stopped status instead of planning now on Launch when Core's writer st
     ),
   );
   await press("Launch Cuso");
+  expect(text()).toContain("Month planning stopped.");
+  expect(text()).not.toContain("Cuso is on it.");
+  expect(text()).not.toContain("makes your month now");
+  expect(text()).toContain("couldn't finish planning your month yet");
   expect(text()).toContain("At least 196 posts (stopped)");
   expect(text()).not.toContain("(planning now)");
   expect(text()).toContain("Month planning stopped");
   expect(text()).toContain("Our team has been told");
+});
+
+it("shows paused Launch heading, intro, status box, and summary when billing is past due or out of credits", async () => {
+  const pastDueOverview = draft({
+    ...cmoStrategyVersion(new Date()),
+    subscriptionActive: false,
+    billing: cmoBilling({ status: "past_due" }),
+    channels: [active],
+    strategy: {
+      ...strategy,
+      channels: [
+        { channel: "x", cadence: "6 a day" },
+        { channel: "linkedin", cadence: "1 a day" },
+      ],
+      monthWriter: { state: "examples", attempts: 0 },
+    },
+    production: {
+      state: "waiting",
+      ready: 0,
+      total: 6,
+      written: 0,
+      pictured: 0,
+      needPictures: 0,
+      finishedAt: null,
+      pillars: null,
+      level: "all_in",
+      beyondPlan: [],
+      withoutPicture: [],
+      retryAt: null,
+      writerFailed: false,
+      floor: { promised: 196, made: 0 },
+    },
+  });
+  await act(async () =>
+    root.render(
+      <LaunchStep
+        overview={pastDueOverview}
+        onConnect={async () => ({ url: null, error: null })}
+        onConnectAds={async () => ({ url: null, error: null })}
+        onSetPresenter={async () => ({ error: null })}
+        onClearPresenter={async () => ({ error: null })}
+        onGoToday={() => {}}
+      />,
+    ),
+  );
+  await press("Launch Cuso");
+  expect(text()).toContain("Cuso is paused.");
+  expect(text()).toContain("last payment failed");
+  expect(text()).toContain("Payment failed");
+  expect(text()).toContain("At least 196 posts (paused)");
+  expect(text()).not.toContain("Cuso is on it.");
+  expect(text()).not.toContain("makes your month now");
+  expect(text()).not.toContain("(planning now)");
+
+  // Out-of-credits while celebrating also shows paused state without claiming active planning.
+  const noCreditsOverview = draft({
+    ...pastDueOverview,
+    subscriptionActive: true,
+    billing: cmoBilling({ status: "active", availableCredits: 0 }),
+  });
+  await act(async () =>
+    root.render(
+      <LaunchStep
+        overview={noCreditsOverview}
+        onConnect={async () => ({ url: null, error: null })}
+        onConnectAds={async () => ({ url: null, error: null })}
+        onSetPresenter={async () => ({ error: null })}
+        onClearPresenter={async () => ({ error: null })}
+        onGoToday={() => {}}
+      />,
+    ),
+  );
+  expect(text()).toContain("Cuso is paused.");
+  expect(text()).toContain("Out of credits");
+  expect(text()).toContain("At least 196 posts (paused)");
+  expect(text()).not.toContain("makes your month now");
+  expect(text()).not.toContain("(planning now)");
 });
 
 it("shows a connected handle that already starts with @ once", async () => {

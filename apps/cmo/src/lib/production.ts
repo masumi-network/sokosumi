@@ -175,7 +175,14 @@ export function liveMonthGeneration(
   const readyCount = Math.min(total, production.ready);
   const writtenCount = Math.min(total, production.written);
   const countLabel = `${readyCount} of ${total} ready`;
-  const hasVisuals = production.needPictures > 0;
+  // Terminal withoutPicture pieces gave up on media: keep them out of readyCount
+  // and out of remaining visual work so pending scheduling shows Scheduling.
+  const activePictures = Math.max(
+    0,
+    production.needPictures - production.withoutPicture.length,
+  );
+  const remainingPictures = Math.max(0, activePictures - production.pictured);
+  const hasVisuals = activePictures > 0;
 
   if (production.written < total) {
     return {
@@ -194,11 +201,12 @@ export function liveMonthGeneration(
     };
   }
 
-  if (production.pictured < production.needPictures) {
+  if (remainingPictures > 0) {
+    const pictureTotal = Math.max(production.pictured, activePictures);
     return {
       stage: "media",
       title: "Making visuals and videos",
-      pill: `Making visuals (${production.pictured} of ${production.needPictures})`,
+      pill: `Making visuals (${production.pictured} of ${pictureTotal})`,
       detail: `${productionSteps(production)}. Posts appear on Calendar as each visual finishes.`,
       percent: share,
       countLabel,

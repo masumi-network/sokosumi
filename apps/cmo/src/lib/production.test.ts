@@ -238,6 +238,52 @@ describe("liveMonthGeneration", () => {
       percent: 50,
       hasVisuals: false,
     });
+
+    // Mixed case: one X image post exhausted visual retries (withoutPicture) and one LinkedIn text
+    // post awaits scheduling -> excludes terminal withoutPicture from visual stage and readyCount.
+    const exhaustedImagePlusScheduling = cmoOverview({
+      ...approved,
+      production: {
+        ...production,
+        state: "running",
+        total: 2,
+        written: 2,
+        pictured: 0,
+        needPictures: 1,
+        withoutPicture: ["x-image-1"],
+        ready: 0,
+      },
+    });
+    expect(liveMonthGeneration(exhaustedImagePlusScheduling)).toMatchObject({
+      stage: "scheduling",
+      title: "Scheduling your posts",
+      pill: "Scheduling posts (0 of 2)",
+      countLabel: "0 of 2 ready",
+      percent: 40,
+      hasVisuals: false,
+    });
+
+    // One abandoned image plus one still-pending image stays in media stage out of active picture count.
+    const oneAbandonedOnePendingImage = cmoOverview({
+      ...approved,
+      production: {
+        ...production,
+        state: "running",
+        total: 3,
+        written: 3,
+        pictured: 0,
+        needPictures: 2,
+        withoutPicture: ["x-image-1"],
+        ready: 0,
+      },
+    });
+    expect(liveMonthGeneration(oneAbandonedOnePendingImage)).toMatchObject({
+      stage: "media",
+      title: "Making visuals and videos",
+      pill: "Making visuals (0 of 1)",
+      countLabel: "0 of 3 ready",
+      hasVisuals: true,
+    });
   });
 
   it("returns null when ready, stuck, blocked, unapproved, paused, or out of credits", () => {

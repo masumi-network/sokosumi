@@ -15,15 +15,17 @@ import {
 import { channelInfo, channelKey } from "../../lib/channels";
 import { joinNames } from "../../lib/names";
 import {
+  type LiveMonthGeneration,
   liveMonthGeneration,
   monthGivenUp,
   retryWhen,
   stoppedNote,
 } from "../../lib/production";
-import { calendarIsExamples } from "../../lib/strategy";
+import { calendarIsExamples, strategyApproved } from "../../lib/strategy";
 import type { AdActions } from "../ads";
+import { cmoPause } from "../app/paused";
 import { ChannelIcon } from "../channel-icon";
-import { cusoArt } from "../cuso";
+import { type CusoArt, cusoArt } from "../cuso";
 import { MonthProgressBox } from "../month-progress-status";
 import { StatusDisc } from "../status";
 import { money } from "../strategy-core";
@@ -142,6 +144,163 @@ function isNextRedirectError(error: unknown): boolean {
   );
 }
 
+interface LaunchCelebrationCopy {
+  art: CusoArt;
+  alt: string;
+  heading: string;
+  intro: string;
+  statusBox: { title: string; detail: string } | null;
+  thisMonthValue: string;
+}
+
+/**
+ * Unified copy and status for the post-Launch screen so the heading, intro,
+ * inline status box, and "This month" summary row never disagree when billing
+ * is paused or production stopped.
+ */
+function launchCelebrationCopy(
+  overview: CmoOverview,
+  planningMonth: boolean,
+  floorTotal: number,
+  liveProgress: LiveMonthGeneration | null,
+): LaunchCelebrationCopy {
+  const { production } = overview;
+  const beyondSuffix =
+    production.beyondPlan.length > 0
+      ? `, ${production.beyondPlan.length} more with a bigger plan`
+      : "";
+  const floorLabel =
+    floorTotal > 0
+      ? `At least ${floorTotal.toLocaleString("en-US")} posts`
+      : "";
+  const formatMonth = (suffix: string, fallback: string) =>
+    planningMonth
+      ? floorLabel
+        ? `${floorLabel} (${suffix})`
+        : fallback
+      : production.total > 0
+        ? `${production.total} posts and ads${beyondSuffix}${suffix ? ` (${suffix})` : ""}`
+        : "";
+
+  const pause = cmoPause(overview);
+  if (pause) {
+    const fixPayment = pause === "fixPayment";
+    return {
+      art: "pointing",
+      alt: `${AGENT_NAME} pointing`,
+      heading: `${AGENT_NAME} is paused.`,
+      intro: fixPayment
+        ? `Your last payment failed, so ${AGENT_NAME} cannot plan or post until it goes through.`
+        : `${AGENT_NAME} needs an active plan before he can plan or post your month.`,
+      statusBox: {
+        title: fixPayment ? "Payment failed" : "Plan paused",
+        detail: fixPayment
+          ? "Open Today or Settings to fix your payment. Work starts again once it goes through."
+          : "Open Today to pick a plan and start your month.",
+      },
+      thisMonthValue: formatMonth("paused", "Paused until billing is active"),
+    };
+  }
+
+  if (overview.billing.availableCredits <= 0) {
+    return {
+      art: "pointing",
+      alt: `${AGENT_NAME} pointing`,
+      heading: `${AGENT_NAME} is paused.`,
+      intro: `${AGENT_NAME} is out of credits, so planning and posting are paused.`,
+      statusBox: {
+        title: "Out of credits",
+        detail:
+          "Open Today or Settings to top up. Work resumes as soon as credits are added.",
+      },
+      thisMonthValue: formatMonth("paused", "Paused until you top up"),
+    };
+  }
+
+  if (production.state === "stuck") {
+    const givenUp = monthGivenUp(production);
+    const detail = givenUp
+      ? stoppedNote(production, production.total, overview.timeZone)
+      : planningMonth
+        ? `Planning stopped before your month was written. ${AGENT_NAME} tries again ${retryWhen(production.retryAt, overview.timeZone)}.`
+        : stoppedNote(production, production.total, overview.timeZone);
+    return {
+      art: "thinking",
+      alt: `${AGENT_NAME} thinking`,
+      heading: givenUp
+        ? "Month planning stopped."
+        : `${AGENT_NAME} paused for now.`,
+      intro: givenUp
+        ? `${AGENT_NAME} couldn't finish planning your month yet. Open Today to check status; our team has been told.`
+        : `${AGENT_NAME} hit a snag before finishing your month. Open Today to check status; he will try again automatically.`,
+      statusBox: {
+        title: givenUp ? "Month planning stopped" : "Month generation paused",
+        detail,
+      },
+      thisMonthValue: formatMonth(
+        "stopped",
+        "Stopped before planning finished",
+      ),
+    };
+  }
+
+  if (production.state === "blocked") {
+    return {
+      art: "thinking",
+      alt: `${AGENT_NAME} thinking`,
+      heading: "Waiting to start your month.",
+      intro: `${AGENT_NAME} could not start your month yet. Open Today to check status.`,
+      statusBox: {
+        title: "Waiting to start your month",
+        detail: `Could not start your month yet. ${AGENT_NAME} keeps trying every ten minutes.`,
+      },
+      thisMonthValue: formatMonth(
+        "waiting to start",
+        "Waiting to start planning",
+      ),
+    };
+  }
+
+  const hasApproved =
+    Boolean(overview.approvedStrategy) || strategyApproved(overview);
+  if (planningMonth && production.state === "waiting" && !hasApproved) {
+    const detail = `Approve your strategy so ${AGENT_NAME} can plan and schedule your month.`;
+    return {
+      art: "pointing",
+      alt: `${AGENT_NAME} pointing`,
+      heading: `${AGENT_NAME} is waiting for your strategy.`,
+      intro: detail,
+      statusBox: {
+        title: "Waiting for approval",
+        detail,
+      },
+      thisMonthValue: formatMonth(
+        "waiting for approval",
+        "Waiting for approval",
+      ),
+    };
+  }
+
+  return {
+    art: "correct",
+    alt: `${AGENT_NAME} holding up a check mark`,
+    heading: `${AGENT_NAME} is on it.`,
+    intro: `${AGENT_NAME} makes your month now and posts on your strategy's schedule. Pause or change any post from the calendar.`,
+    statusBox: null,
+    thisMonthValue: planningMonth
+      ? liveProgress || production.state === "planning"
+        ? floorLabel
+          ? `${floorLabel} (planning now)`
+          : "Planning your month now"
+        : floorLabel
+          ? `${floorLabel} (waiting to start)`
+          : "Waiting to start planning"
+      : production.total > 0
+        ? `${production.total} posts and ads${beyondSuffix}`
+        : "",
+  };
+}
+
 /**
  * Hiring's last step, once Cuso is paid for: where he posts, and the one
  * thing he needs to start, one of the plan's networks connected. Pressing
@@ -254,35 +413,16 @@ export function LaunchStep({
       Boolean(monthFloor) || production.state === "planning";
     const floorTotal = monthFloor?.total || production.floor?.promised || 0;
     const liveProgress = liveMonthGeneration(overview);
-    const stoppedDetail =
-      production.state === "stuck"
-        ? monthGivenUp(production)
-          ? stoppedNote(production, production.total, overview.timeZone)
-          : planningMonth
-            ? `Planning stopped before your month was written. ${AGENT_NAME} tries again ${retryWhen(production.retryAt, overview.timeZone)}.`
-            : stoppedNote(production, production.total, overview.timeZone)
-        : production.state === "blocked"
-          ? `Could not start your month yet. ${AGENT_NAME} keeps trying every ten minutes.`
-          : null;
-    const thisMonthValue = planningMonth
-      ? production.state === "stuck"
-        ? floorTotal > 0
-          ? `At least ${floorTotal.toLocaleString("en-US")} posts (stopped)`
-          : "Stopped before planning finished"
-        : production.state === "blocked"
-          ? floorTotal > 0
-            ? `At least ${floorTotal.toLocaleString("en-US")} posts (waiting to start)`
-            : "Waiting to start planning"
-          : floorTotal > 0
-            ? `At least ${floorTotal.toLocaleString("en-US")} posts (planning now)`
-            : "Planning your month now"
-      : production.total > 0
-        ? `${production.total} posts and ads${production.beyondPlan.length > 0 ? `, ${production.beyondPlan.length} more with a bigger plan` : ""}${production.state === "stuck" ? " (stopped)" : production.state === "blocked" ? " (waiting to start)" : ""}`
-        : "";
+    const celebration = launchCelebrationCopy(
+      overview,
+      planningMonth,
+      floorTotal,
+      liveProgress,
+    );
     const summary = [
       {
         term: "This month",
-        value: thisMonthValue,
+        value: celebration.thisMonthValue,
       },
       {
         term: "Ad budget",
@@ -304,35 +444,26 @@ export function LaunchStep({
         <div className="ob-celebration-panel">
           <div className="card ob-celebration">
             <img
-              src={cusoArt("correct")}
-              alt={`${AGENT_NAME} holding up a check mark`}
+              src={cusoArt(celebration.art)}
+              alt={celebration.alt}
               width={320}
               height={320}
             />
           </div>
         </div>
         <div className="ob-celebration-copy">
-          <h1 className="ob-h1">{AGENT_NAME} is on it.</h1>
-          <p className="muted">
-            {AGENT_NAME} makes your month now and posts on your strategy's
-            schedule. Pause or change any post from the calendar.
-          </p>
+          <h1 className="ob-h1">{celebration.heading}</h1>
+          <p className="muted">{celebration.intro}</p>
           {liveProgress ? (
             <MonthProgressBox progress={liveProgress} />
-          ) : stoppedDetail ? (
+          ) : celebration.statusBox ? (
             <div className="card live-gen-inline" role="status">
               <div className="live-gen-head">
                 <span className="live-gen-title">
-                  <b>
-                    {production.state === "blocked"
-                      ? "Waiting to start your month"
-                      : monthGivenUp(production)
-                        ? "Month planning stopped"
-                        : "Month generation paused"}
-                  </b>
+                  <b>{celebration.statusBox.title}</b>
                 </span>
               </div>
-              <p className="ob-small muted">{stoppedDetail}</p>
+              <p className="ob-small muted">{celebration.statusBox.detail}</p>
             </div>
           ) : null}
           {summary.length > 0 ? (

@@ -231,3 +231,32 @@ it("keeps the live progress widget visible while an approved strategy produces e
     "At least 196 posts",
   );
 });
+
+it("shows Scheduling instead of Making visuals when only an abandoned withoutPicture post needed media", () => {
+  const overview = cmoOverview({
+    ...approved,
+    channels: [connectedChannel],
+    botStatus: "RUNNING",
+    production: {
+      state: "running",
+      ready: 0,
+      total: 2,
+      written: 2,
+      pictured: 0,
+      needPictures: 1,
+      finishedAt: null,
+      pillars: null,
+      level: "all_in",
+      beyondPlan: [],
+      withoutPicture: ["x-image-1"],
+      retryAt: null,
+      writerFailed: false,
+      floor: null,
+    },
+  });
+  render(overview);
+  const panel = host.querySelector(".live-gen");
+  expect(panel?.textContent).toContain("Scheduling your posts");
+  expect(panel?.textContent).toContain("0 of 2 ready");
+  expect(panel?.textContent).not.toContain("Making visuals");
+});
