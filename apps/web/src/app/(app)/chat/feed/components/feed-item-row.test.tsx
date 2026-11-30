@@ -206,54 +206,56 @@ describe("FeedItemRow", () => {
   });
 });
 
-// A long answer must not be read again in full on each action.
-it("describes Reply with the start of a long message only", () => {
-  const item = feedItem();
-  const long = "a".repeat(CHAT_MESSAGE_PREVIEW_MAX_LENGTH + 10);
-  render(row({ ...item, message: { ...item.message, content: long } }));
+describe("FeedItemRow action description", () => {
+  // A long answer must not be read again in full on each action.
+  it("describes Reply with the start of a long message only", () => {
+    const item = feedItem();
+    const long = "a".repeat(CHAT_MESSAGE_PREVIEW_MAX_LENGTH + 10);
+    render(row({ ...item, message: { ...item.message, content: long } }));
 
-  expect(
-    screen.getByRole("button", { name: "Reply" }),
-  ).toHaveAccessibleDescription(
-    `Bob: ${"a".repeat(CHAT_MESSAGE_PREVIEW_MAX_LENGTH - 1)}\u2026`,
-  );
-});
+    expect(
+      screen.getByRole("button", { name: "Reply" }),
+    ).toHaveAccessibleDescription(
+      `Bob: ${"a".repeat(CHAT_MESSAGE_PREVIEW_MAX_LENGTH - 1)}\u2026`,
+    );
+  });
 
-// A quote-only reply of a long answer must not read the whole answer.
-it("describes Reply on a long quote with its start only", () => {
-  const item = feedItem();
-  const long = "a".repeat(CHAT_MESSAGE_PREVIEW_MAX_LENGTH + 10);
-  render(
-    row({
-      ...item,
-      message: { ...item.message, content: "", quote: { snippet: long } },
-    } as never),
-  );
+  // A quote-only reply of a long answer must not read the whole answer.
+  it("describes Reply on a long quote with its start only", () => {
+    const item = feedItem();
+    const long = "a".repeat(CHAT_MESSAGE_PREVIEW_MAX_LENGTH + 10);
+    render(
+      row({
+        ...item,
+        message: { ...item.message, content: "", quote: { snippet: long } },
+      } as never),
+    );
 
-  expect(
-    screen.getByRole("button", { name: "Reply" }),
-  ).toHaveAccessibleDescription(
-    `Bob: ${"a".repeat(CHAT_MESSAGE_PREVIEW_MAX_LENGTH - 1)}\u2026`,
-  );
-});
+    expect(
+      screen.getByRole("button", { name: "Reply" }),
+    ).toHaveAccessibleDescription(
+      `Bob: ${"a".repeat(CHAT_MESSAGE_PREVIEW_MAX_LENGTH - 1)}\u2026`,
+    );
+  });
 
-// Two quote-only replies in one card must still read apart.
-it("describes Reply on a quote-only message by its quote", () => {
-  const item = feedItem();
-  render(
-    row({
-      ...item,
-      message: {
-        ...item.message,
-        content: "",
-        quote: { snippet: "The pricing draft" },
-      } as never,
-    }),
-  );
+  // A quote-only reply must not be described by its sender alone.
+  it("describes Reply on a quote-only message by its quote", () => {
+    const item = feedItem();
+    render(
+      row({
+        ...item,
+        message: {
+          ...item.message,
+          content: "",
+          quote: { snippet: "The pricing draft" },
+        } as never,
+      }),
+    );
 
-  expect(
-    screen.getByRole("button", { name: "Reply" }),
-  ).toHaveAccessibleDescription("Bob: The pricing draft");
+    expect(
+      screen.getByRole("button", { name: "Reply" }),
+    ).toHaveAccessibleDescription("Bob: The pricing draft");
+  });
 });
 
 describe("FeedItemRow context", () => {
@@ -501,7 +503,11 @@ describe("FeedItemRow context", () => {
       </NextIntlClientProvider>,
     );
 
-    await user.click(screen.getByRole("button", { name: "Done" }));
+    const done = screen.getByRole("button", { name: "Done" });
+    expect(done).toHaveAccessibleDescription("Bob: Text of r1");
+    // The summary is only for the actions, not a second line under the reply.
+    expect(screen.getByText("Bob: Text of r1")).not.toBeVisible();
+    await user.click(done);
 
     expect(onDone).toHaveBeenCalledWith(expect.objectContaining({ id: "r1" }));
   });

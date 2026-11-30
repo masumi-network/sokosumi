@@ -81,8 +81,9 @@ export function FeedView({
           </div>
         ) : (
           <>
-            {/* Each item is its own card, so items read apart. Only one
-                Thread's replies on a page share a card. */}
+            {/* Each item is its own card, so items read apart. The replies
+                of one Thread on one page share a card; no card holds two
+                Threads' replies. */}
             <ul
               aria-label={t("listLabel")}
               className="flex flex-col gap-2"

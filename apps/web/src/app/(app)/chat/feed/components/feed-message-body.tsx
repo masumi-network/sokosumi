@@ -31,7 +31,8 @@ const MESSAGE_TEXT_INSET_CLASS = "pl-11.5";
 /**
  * The sender and the start of the text: what Reply and Done act on. The
  * shared preview cuts a long message and prints a mention by its slug; a
- * message with only a quote shows the start of the quote.
+ * message with only a quote shows the start of the quote, and a quote of
+ * only a file shows the file's name.
  */
 function actionSummary(message: ChatFeedItem["message"]): string {
   const sender = messageSender(message).name;
