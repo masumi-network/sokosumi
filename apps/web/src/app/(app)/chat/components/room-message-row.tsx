@@ -2939,8 +2939,9 @@ export const ChatMessageRow = memo(function ChatMessageRow({
               // One line, with or without tags: the name truncates instead
               // of the line wrapping, so the message keeps its height when
               // Jev's tags land. A floor keeps some of the name beside a long
-              // first tag; expanded tags may wrap, as the reader asked.
-              "flex min-w-0 flex-nowrap items-baseline gap-x-2.5 gap-y-1 has-[[data-expanded]]:flex-wrap [&>:first-child]:min-w-16",
+              // first tag, and the name gives way four times faster than the
+              // tag bar so the tag stays readable; expanded tags may wrap.
+              "flex min-w-0 flex-nowrap items-baseline gap-x-2.5 gap-y-1 has-[[data-expanded]]:flex-wrap [&>:first-child]:min-w-16 [&>:first-child]:shrink-[4]",
             )}
           >
             <ChatMessageSenderName
