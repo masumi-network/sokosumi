@@ -1208,7 +1208,11 @@ describe.runIf(enabled && onSplitLayout)("Preprod's tick at work", () => {
     await preprodClaim(1);
     const before = await claimOf("preprod", 1);
     const holder = new Client({ connectionString: database.url });
+    // Its own session, autocommit: a transaction's view of pg_stat_activity
+    // is fixed at its first read, so the holder could never see the waiter.
+    const observer = new Client({ connectionString: database.url });
     await holder.connect();
+    await observer.connect();
     let released: Promise<void> | undefined;
     hooks.beforeSync = async () => {
       // The lease has 1.5 s left; another session holds its row for longer.
@@ -1227,26 +1231,34 @@ describe.runIf(enabled && onSplitLayout)("Preprod's tick at work", () => {
         [PREPROD_LOCK_KEY],
       );
       released = (async () => {
-        await vi.waitFor(
-          async () => {
-            const { rows } = await holder.query(
-              "SELECT count(*)::int AS n FROM pg_stat_activity WHERE $1::int = ANY(pg_blocking_pids(pid))",
-              [self.pid],
-            );
-            expect(rows[0].n).toBe(1);
-          },
-          { timeout: 10_000, interval: 25 },
-        );
-        await new Promise((resolve) => setTimeout(resolve, 2_500));
-        await holder.query("ROLLBACK");
+        try {
+          await vi.waitFor(
+            async () => {
+              const { rows } = await observer.query(
+                "SELECT count(*)::int AS n FROM pg_stat_activity WHERE $1::int = ANY(pg_blocking_pids(pid))",
+                [self.pid],
+              );
+              expect(rows[0].n).toBe(1);
+            },
+            { timeout: 10_000, interval: 25 },
+          );
+          await new Promise((resolve) => setTimeout(resolve, 2_500));
+        } finally {
+          // Unconditional: the tick waits on this row until it is released.
+          await holder.query("ROLLBACK");
+        }
       })();
     };
     expectCoreLog("warn", REFUSAL_LOG);
     try {
       await tick("preprod");
     } finally {
-      await released;
-      await holder.end();
+      try {
+        await released;
+      } finally {
+        await holder.end();
+        await observer.end();
+      }
     }
     expect(await claimOf("preprod", 1)).toEqual(before);
     expect(node.calls).toEqual([]);
