@@ -132,7 +132,9 @@ export async function enqueueSokoBotDelivery(
           ? "CMO_PRODUCTION"
           : onboarding
             ? "CMO_ONBOARDING"
-            : null
+            : silent
+              ? "SILENT"
+              : null
     : turn.source === "CHAT" && !isChat
       ? "ASSISTANT_PAGE"
       : turn.clientTurnId?.startsWith(STRATEGY_TURN_PREFIX)
