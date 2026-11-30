@@ -424,6 +424,8 @@ export function cmoPlanProblemsSince(
   options: PlanReviewOptions & {
     /** A new month, not a change: the last month's low volume excuses nothing. */
     fresh?: boolean;
+    /** The owner explicitly asked to skip/pause a week or period. */
+    ownerRequestedSkip?: boolean;
   } = {},
 ): string[] {
   const problems = cmoPlanProblems(strategy, options);
@@ -433,6 +435,8 @@ export function cmoPlanProblemsSince(
   // A calendar already short of the month's totals stays short by any
   // count: adding one piece must not demand the other twelve. The same holds
   // for pre-existing week-count and pace shortfalls on a mid-month edit.
+  const isWeekCoverageLoss = (problem: string) =>
+    /^calendar covers \d+ of four weeks;/.test(problem);
   const rule = (problem: string) => {
     if (
       /^calendar (has \d+ pieces; plan at least|uses \d+ formats;) /.test(
@@ -440,7 +444,7 @@ export function cmoPlanProblemsSince(
       )
     )
       return problem.replace(/\d+/g, "#");
-    if (/^calendar covers \d+ of four weeks;/.test(problem))
+    if (isWeekCoverageLoss(problem))
       return problem.replace(
         /^calendar covers \d+ of four weeks;/,
         "calendar covers # of four weeks;",
@@ -456,6 +460,8 @@ export function cmoPlanProblemsSince(
   // The pieces a change skips ask nothing of the pieces left: a problem only
   // the skips brought (a format gone with them, a week now thinner) is the
   // owner's choice, not one to clear by rewriting pieces nobody named.
+  // Skipping the last active entries of a week on an otherwise full four-week
+  // calendar still reports coverage loss unless the owner asked to skip a week.
   const withoutSkips = new Set(
     cmoPlanProblems(withSkipsUndone(strategy, before), options).map(counted),
   );
@@ -464,7 +470,9 @@ export function cmoPlanProblemsSince(
   return problems.filter(
     (problem) =>
       fresh.has(problem) ||
-      (!had.has(rule(problem)) && withoutSkips.has(counted(problem))),
+      (!had.has(rule(problem)) &&
+        (withoutSkips.has(counted(problem)) ||
+          (isWeekCoverageLoss(problem) && !options.ownerRequestedSkip))),
   );
 }
 
@@ -1709,9 +1717,23 @@ export async function cmoCalendarLanguage(
   earlier: MarketingStrategyPlan | null,
 ): Promise<{ problems: string[]; costUsd: number }> {
   const language = strategy.contentLanguage?.trim();
-  const known = new Set(earlier?.calendar.map((entry) => entry.id));
+  const earlierLanguage = earlier?.contentLanguage?.trim();
+  const languageChanged = Boolean(
+    language &&
+      earlierLanguage &&
+      earlierLanguage.toLowerCase() !== language.toLowerCase(),
+  );
+  const earlierTitles = new Map(
+    (earlier?.calendar ?? [])
+      .filter((entry) => entry.status !== "skipped")
+      .map((entry) => [entry.id, entry.title.trim()]),
+  );
   const titles = strategy.calendar
-    .filter((entry) => entry.status !== "skipped" && !known.has(entry.id))
+    .filter(
+      (entry) =>
+        entry.status !== "skipped" &&
+        (languageChanged || earlierTitles.get(entry.id) !== entry.title.trim()),
+    )
     .slice(0, LANGUAGE_TITLES_READ)
     .map((entry) => entry.title);
   if (!language || titles.length === 0) return { problems: [], costUsd: 0 };
@@ -2565,10 +2587,10 @@ const REBALANCE_STOP_WORDS = new Set([
 ]);
 
 const REQUEST_CLAUSE_SPLIT =
-  /[.!?\n;]+|,\s+(?=(?:not|never|no|don't|do not|stop|drop|remove)\b)|,?\s+\b(?:and|but)\b\s+(?=(?:from\b|no\b|not\b|never\b|don't\b|do not\b|stop\b|drop\b|remove\b|put\b|shift\b|move\b|focus\b|lean\b|push\b|prioritiz|prioritis|favor|favour|do\s+(?:less|fewer|more)\b|post\s+(?:less|fewer|more)\b|dial\b|scale\b|cut\b|reduce\b|trim\b|ease\b|tone\b|pull\b|we\b|our\b|please\b|also\b))/i;
+  /[.!?\n;]+|,?\s+(?=\bwithout\b)|,\s+(?=(?:just|instead|not|never|no|don't|do not|stop|drop|remove|put|shift|move|focus|lean|push|prioritiz|prioritis|favor|favour|do\s+(?:less|fewer|more)|post\s+(?:less|fewer|more)|dial|scale|cut|reduce|trim|ease|tone|pull)\b)|,?\s+\b(?:and|but)\b\s+(?=(?:from\b|no\b|not\b|never\b|don't\b|do not\b|stop\b|drop\b|remove\b|put\b|shift\b|move\b|focus\b|lean\b|push\b|prioritiz|prioritis|favor|favour|do\s+(?:less|fewer|more)\b|post\s+(?:less|fewer|more)\b|dial\b|scale\b|cut\b|reduce\b|trim\b|ease\b|tone\b|pull\b|we\b|our\b|please\b|also\b))/i;
 
 const EXPLICIT_REJECTION_CUE =
-  /\b(?:don't|do not|doesn't|does not|didn't|did not|never|no longer|anymore|not true|false|wrong|incorrect|stop(?:ped|ping)?|drop(?:ped|ping)?|remove(?:d|ing)?|eliminat\w+|ban(?:ned|ning)?|quit|closed?|shut down|discontinu\w+|aren't|are not|isn't|is not|won't|will not|not a|not an|not for|not targeting|not selling|without|zero)\b|(?:^|,\s*)\bno\s+/i;
+  /\b(?:don't|do not|doesn't|does not|didn't|did not|never|no longer|anymore|not true|false|wrong|incorrect|stop(?:ped|ping)?|drop(?:ped|ping)?|remove(?:d|ing)?|eliminat\w+|ban(?:ned|ning)?|quit|closed?|shut down|discontinu\w+|aren't|are not|isn't|is not|won't|will not|not a|not an|not for|not targeting|not selling|without|zero)\b|(?:^|,\s*)\b(?:no|not(?!\s+only\b))\s+/i;
 
 const REBALANCE_TARGET_PATTERNS = [
   /\b(?:more|heavier|extra|bigger|higher|greater|prioritiz\w*|prioritis\w*|favor\w*|favour\w*)\b[^.!?;]{0,80}\b(?:instead of|rather than|over|than)\s+([^,.!?;]+)/gi,
@@ -2603,7 +2625,8 @@ export function filterRebalancedRejectedTerms(
   terms: readonly string[],
 ): string[] {
   if (terms.length === 0) return [];
-  const clauses = request
+  const normalized = request.replace(/[\u2018\u2019\u02BC]/g, "'");
+  const clauses = normalized
     .split(REQUEST_CLAUSE_SPLIT)
     .map((clause) => clause.trim())
     .filter(Boolean);
@@ -2631,10 +2654,8 @@ export function filterRebalancedRejectedTerms(
   return terms.filter((term) => {
     const tokens = rejectionSubjectTokens(term);
     if (tokens.length === 0) return true;
-    const onlyRebalanced = tokens.some(
-      (token) => rebalanced.has(token) && !explicitlyRejected.has(token),
-    );
-    return !onlyRebalanced;
+    if (tokens.some((token) => explicitlyRejected.has(token))) return true;
+    return !tokens.some((token) => rebalanced.has(token));
   });
 }
 

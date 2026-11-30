@@ -310,11 +310,66 @@ async function asksBeforeAds(
  * ad piece, nothing about ads in the funnel. An amount Cuso set himself
  * becomes his suggestion. The review asks Cuso for this, but a long month
  * once ended with ads planned after its review rounds ran out.
+ *
+ * When patching an already-approved strategy that already carried paid ads,
+ * unrelated edits without a fresh owner Yes keep only the approved ad
+ * destinations and never raise the approved budget or change its currency.
  */
-export function withoutUnaskedAds<T extends MarketingStrategyPlan>(plan: T): T {
+export function withoutUnaskedAds<T extends MarketingStrategyPlan>(
+  plan: T,
+  options: {
+    approvedBase?: MarketingStrategyPlan | null;
+    freshlyAuthorized?: boolean;
+  } = {},
+): T {
   const ads = plan.ads;
-  if (ads?.setByOwner && ads.monthly > 0) return plan;
+  const authorized = options.freshlyAuthorized ?? Boolean(ads?.setByOwner);
+  if (authorized && ads && ads.monthly > 0) return plan;
   const isAd = (channel: string) => AD_CHANNELS.has(channel.toLowerCase());
+  const approvedBase = options.approvedBase;
+  if (
+    approvedBase?.ads &&
+    approvedBase.ads.monthly > 0 &&
+    ads &&
+    ads.monthly > 0
+  ) {
+    const approvedAdChannels = new Set(
+      approvedBase.channels
+        .map((channel) => channel.channel.toLowerCase())
+        .filter((channel) => isAd(channel)),
+    );
+    const isUnapprovedAd = (channel: string) =>
+      isAd(channel) && !approvedAdChannels.has(channel.toLowerCase());
+    const channels = plan.channels.filter(
+      (channel) => !isUnapprovedAd(channel.channel),
+    );
+    const keepsApprovedAds =
+      approvedAdChannels.size === 0 ||
+      channels.some((channel) => isAd(channel.channel));
+    if (keepsApprovedAds) {
+      return {
+        ...plan,
+        ads: {
+          ...ads,
+          monthly: Math.min(ads.monthly, approvedBase.ads.monthly),
+          currency: approvedBase.ads.currency,
+        },
+        channels,
+        calendar: plan.calendar.map((entry) =>
+          isUnapprovedAd(entry.channel) && entry.status !== "skipped"
+            ? { ...entry, status: "skipped" as const }
+            : entry,
+        ),
+        funnel: plan.funnel.map((stage) => ({
+          ...stage,
+          channels: stage.channels.filter(
+            (channel) => !isUnapprovedAd(channel),
+          ),
+          plays: stage.plays.filter((play) => !isUnapprovedAd(play.channel)),
+        })),
+      };
+    }
+  }
   const firstAd = plan.channels.find((channel) => isAd(channel.channel));
   const suggest =
     ads?.suggest ??
@@ -1964,15 +2019,22 @@ export async function saveCmoStrategy(
   }
   stored = withoutUnpaidAds(stored);
   // On cmo-v5 ads wait for the owner's Yes, whatever Cuso saved.
-  // A patch to an already-approved strategy that already carries paid ads
-  // keeps those approved ads unless the patch itself turns ads off (monthly 0).
-  const approvedBaseHadAds =
-    options.part === "patch" &&
-    Boolean(preTurnBase?.approvedAt) &&
-    (preTurnPlan?.ads?.monthly ?? 0) > 0 &&
-    (stored.ads?.monthly ?? 0) > 0;
-  if (!approvedBaseHadAds && (await asksBeforeAds(cuso.sokoBotId, db)))
-    stored = withoutUnaskedAds(stored);
+  // A patch to an already-approved strategy preserves only the already-approved
+  // ad budget, currency, and ad destinations unless this patch itself carries a
+  // fresh owner Yes (strategy.ads.setByOwner === true).
+  const patchingApprovedStrategy =
+    options.part === "patch" && Boolean(preTurnBase?.approvedAt);
+  if (await asksBeforeAds(cuso.sokoBotId, db)) {
+    stored = withoutUnaskedAds(
+      stored,
+      patchingApprovedStrategy
+        ? {
+            approvedBase: preTurnPlan,
+            freshlyAuthorized: strategy.ads?.setByOwner === true,
+          }
+        : undefined,
+    );
+  }
   const planJson = jsonInput(stored);
   const createData = {
     projectId: cuso.projectId,

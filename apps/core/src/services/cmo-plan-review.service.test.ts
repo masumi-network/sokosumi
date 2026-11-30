@@ -764,6 +764,97 @@ describe("the funnel strategy", () => {
     expect(JSON.stringify(readInput()?.state)).toContain("New off-target dish");
   });
 
+  it("handles budget constraints, curly apostrophes, mixed phrases, and comma-split negations when filtering rebalanced terms", () => {
+    expect(
+      filterRebalancedRejectedTerms(
+        "Shift effort from Facebook to Instagram without increasing the budget.",
+        ["facebook"],
+      ),
+    ).toEqual([]);
+    expect(
+      filterRebalancedRejectedTerms(
+        "Shift from Facebook to Instagram. We don\u2019t use Facebook at all.",
+        ["facebook"],
+      ),
+    ).toEqual(["facebook"]);
+    expect(
+      filterRebalancedRejectedTerms(
+        "Don't change our budget, just put more into X instead of LinkedIn.",
+        ["LinkedIn"],
+      ),
+    ).toEqual([]);
+    expect(
+      filterRebalancedRejectedTerms(
+        "Put more effort into X instead of LinkedIn, and stop offering free audits.",
+        ["LinkedIn", "free linkedin audits"],
+      ),
+    ).toEqual(["free linkedin audits"]);
+  });
+
+  it("flags skipping the final week of a full four-week calendar unless the owner explicitly requested skipping a week", () => {
+    const before = plan({
+      pace: { level: "steady", why: "Steady", perWeek: 1 },
+      calendar: ["02", "09", "16", "23"].map((day) => ({
+        ...entry(`w${day}`, "x", "post"),
+        date: `2026-11-${day}`,
+      })),
+    });
+    const after = {
+      ...before,
+      calendar: before.calendar.map((post, index) =>
+        index === 3 ? { ...post, status: "skipped" as const } : post,
+      ),
+    };
+    expect(
+      cmoPlanProblemsSince(after, before, { weekly: true }).some((problem) =>
+        problem.startsWith("calendar covers "),
+      ),
+    ).toBe(true);
+    expect(
+      cmoPlanProblemsSince(after, before, {
+        weekly: true,
+        ownerRequestedSkip: true,
+      }).some((problem) => problem.startsWith("calendar covers ")),
+    ).toBe(false);
+  });
+
+  it("reviews edited existing-id titles and contentLanguage switches in cmoCalendarLanguage", async () => {
+    const before = plan({
+      contentLanguage: "English",
+      calendar: [
+        { ...entry("kept", "x", "post"), title: "Opening the studio" },
+      ],
+    });
+    const editedTitle = {
+      ...before,
+      calendar: before.calendar.map((post) => ({
+        ...post,
+        title: "Das Studio öffnet",
+      })),
+    };
+    const readInput = () => jev.input;
+    jev.input = undefined;
+    jev.answer = async () => ({
+      answers: new Map([
+        ["inContentLanguage", { type: "boolean", probability: 0.05 }],
+      ]),
+      costUsd: 0,
+    });
+    const titleChecked = await cmoCalendarLanguage(editedTitle, before);
+    expect(titleChecked.problems).toHaveLength(1);
+    expect(readInput()?.state).toMatchObject({ titles: ["Das Studio öffnet"] });
+
+    // Switching contentLanguage also reviews unchanged titles against the new language.
+    jev.input = undefined;
+    const languageSwitched = { ...before, contentLanguage: "German" };
+    const langChecked = await cmoCalendarLanguage(languageSwitched, before);
+    expect(langChecked.problems).toHaveLength(1);
+    expect(readInput()?.state).toMatchObject({
+      contentLanguage: "German",
+      titles: ["Opening the studio"],
+    });
+  });
+
   it("asks Jev whether new calendar titles are in the posts' language", async () => {
     jev.answer = async () => ({
       answers: new Map([

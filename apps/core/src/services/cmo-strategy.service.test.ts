@@ -3134,6 +3134,88 @@ describe("withoutUnaskedAds", () => {
     expect(withoutUnaskedAds(yes)).toBe(yes);
   });
 
+  it("clamps budget, currency, and ad destinations on approved-strategy patches without fresh owner authorization", async () => {
+    cusoFind.mockResolvedValue({
+      sokoBotId: "bot-1",
+      projectId: "project-1",
+      workspaceId: "workspace-1",
+    });
+    sokoBotFindUnique.mockResolvedValue({ versionId: "cmo-v5" });
+    const baseAds = {
+      monthly: 500,
+      currency: "USD",
+      expect: "Visits",
+      without: "Organic",
+      setByOwner: false,
+    };
+    const approved = marketingStrategyPlanSchema.parse({
+      ...strategy,
+      ads: baseAds,
+      channels: [{ channel: "google_ads", cadence: "weekly" }],
+    });
+    const row = seedStrategy(approved, {
+      approvedAt: new Date("2026-10-01T09:00:00Z"),
+    });
+
+    // Expanding budget, changing currency, and adding an unapproved ad network without setByOwner: true is blocked.
+    const saved = await saveCmoStrategy(
+      { sokoBotId: "bot-1" },
+      {
+        ads: { ...baseAds, monthly: 5000, currency: "GBP" },
+        channels: [
+          ...approved.channels,
+          { channel: "meta_ads", cadence: "weekly" },
+        ],
+      },
+      { turnId: "changed-budget", part: "patch", baseVersionId: row.id },
+    );
+    const result = saved.plan as MarketingStrategyPlan;
+    expect(result.ads?.monthly).toBe(500);
+    expect(result.ads?.currency).toBe("USD");
+    expect(result.channels.map((c) => c.channel)).toEqual(["google_ads"]);
+
+    // Even when the approved base had setByOwner: true, a patch omitting ads cannot sneak in a new ad destination.
+    const approvedWithYes = marketingStrategyPlanSchema.parse({
+      ...approved,
+      ads: { ...baseAds, setByOwner: true },
+    });
+    const yesRow = seedStrategy(approvedWithYes, {
+      approvedAt: new Date("2026-10-02T09:00:00Z"),
+    });
+    const snuck = await saveCmoStrategy(
+      { sokoBotId: "bot-1" },
+      {
+        channels: [
+          ...approvedWithYes.channels,
+          { channel: "meta_ads", cadence: "weekly" },
+        ],
+      },
+      { turnId: "snuck-destination", part: "patch", baseVersionId: yesRow.id },
+    );
+    const snuckPlan = snuck.plan as MarketingStrategyPlan;
+    expect(snuckPlan.ads?.monthly).toBe(500);
+    expect(snuckPlan.channels.map((c) => c.channel)).toEqual(["google_ads"]);
+
+    // A fresh owner authorization (setByOwner: true on this patch) allows expanding budget and destinations.
+    const authorized = await saveCmoStrategy(
+      { sokoBotId: "bot-1" },
+      {
+        ads: { ...baseAds, monthly: 2000, setByOwner: true },
+        channels: [
+          ...approved.channels,
+          { channel: "meta_ads", cadence: "weekly" },
+        ],
+      },
+      { turnId: "fresh-ad-yes", part: "patch", baseVersionId: row.id },
+    );
+    const authorizedPlan = authorized.plan as MarketingStrategyPlan;
+    expect(authorizedPlan.ads?.monthly).toBe(2000);
+    expect(authorizedPlan.channels.map((c) => c.channel)).toEqual([
+      "google_ads",
+      "meta_ads",
+    ]);
+  });
+
   it("preserves already-approved paid ads during mid-month patches while still blocking unasked ads on unapproved plans", async () => {
     cusoFind.mockResolvedValue({
       sokoBotId: "bot-1",

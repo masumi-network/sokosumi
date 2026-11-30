@@ -54,6 +54,7 @@ import {
 import { expectCoreLogWhys } from "@/test/core-log";
 import { withPromptCache } from "./stream-model-call";
 import {
+  actionProofInstruction,
   finishTurn,
   isOwnerDirected,
   isTaintBlocked,
@@ -739,6 +740,81 @@ describe("finishTurn", () => {
       question: null,
       observationToolCallIds: [],
     });
+  });
+
+  it("distinguishes one-time schedules from recurring crons and formats duplicate Sunday and weekend crons accurately", async () => {
+    const { resolveScheduleTiming } = await import(
+      "@/services/soko-bot-schedule.service"
+    );
+    const now = new Date("2026-12-01T00:00:00Z");
+    const once = resolveScheduleTiming(
+      { runAt: "2027-01-09T09:00:00.000Z", timezone: "UTC" },
+      now,
+    );
+    const yearly = resolveScheduleTiming(
+      { cronExpression: once.cronExpression, timezone: "UTC" },
+      now,
+    );
+    const onceLabel = scheduleConfirmedLabel("create_schedule", {
+      ...once,
+      timezone: "UTC",
+    });
+    const yearlyLabel = scheduleConfirmedLabel("create_schedule", {
+      ...yearly,
+      timezone: "UTC",
+    });
+    expect(onceLabel).not.toEqual(yearlyLabel);
+    expect(onceLabel).toContain("one-time");
+    expect(onceLabel).toContain("runAt: 2027-01-09T09:00:00.000Z");
+    expect(onceLabel).not.toContain("cron:");
+    expect(yearlyLabel).toContain("cron: 0 9 9 1 *");
+    expect(yearlyLabel).toContain("nextRunAt: 2027-01-09T09:00:00.000Z");
+
+    expect(
+      scheduleConfirmedLabel("update_schedule", {
+        cronExpression: "0 9 * * 0,7",
+        timezone: "UTC",
+      }),
+    ).toBe(
+      "Updated schedule (cron: 0 9 * * 0,7 (Sundays at 09:00); timezone: UTC)",
+    );
+    expect(
+      scheduleConfirmedLabel("update_schedule", {
+        cronExpression: "0 9 * * 6,7",
+        timezone: "UTC",
+      }),
+    ).toBe(
+      "Updated schedule (cron: 0 9 * * 6,7 (weekends at 09:00); timezone: UTC)",
+    );
+    expect(
+      scheduleConfirmedLabel("save_task_schedule", {
+        taskSchedule: {
+          name: "Check-in",
+          cron: "0 9 * * 1",
+          nextRunAt: "2026-12-07T09:00:00.000Z",
+          timezone: "UTC",
+          state: "ACTIVE",
+        },
+      }),
+    ).toContain("nextRunAt: 2026-12-07T09:00:00.000Z");
+  });
+
+  it("uses self-contained action-proof instructions only for opted-in CMO versions", () => {
+    const legacyCmo = actionProofInstruction(getSokoBotVersion("cmo-v25"));
+    expect(legacyCmo).toContain('Never state in "message" that you created');
+    expect(actionProofInstruction(getSokoBotVersion("v36"))).toBe(legacyCmo);
+
+    for (const version of [
+      getSokoBotVersion("cmo-v28-apply"),
+      { ...getSokoBotVersion("cmo-v25"), cmoChatGuidance: true as const },
+    ]) {
+      const instruction = actionProofInstruction(version);
+      expect(instruction).not.toContain(
+        'Never state in "message" that you created',
+      );
+      expect(instruction).toContain("self-contained reply");
+      expect(instruction).toContain("write_strategy postsChanged");
+    }
   });
 
   it("formats scheduleConfirmedLabel for bot schedules, task schedules, deletions, and empty results", () => {

@@ -247,7 +247,8 @@ describe("version integrity", () => {
       expect(CMO_CHAT_GUIDANCE).toContain("standalone or outside-plan drafts");
 
       // cmo-apply-changes skill carries the same reply-summary and
-      // standalone-post discovery rules on apply-enabled versions.
+      // standalone-post discovery rules on apply-enabled versions, and
+      // composed prompts replace cmo-v7's card-only rule so there is one rule.
       const applyPrompt = composeSystemPrompt(
         getSokoBotVersion("cmo-v28-apply"),
       );
@@ -257,14 +258,27 @@ describe("version integrity", () => {
       expect(applyPrompt).toContain(
         "check list_social_posts in addition to read_calendar",
       );
+      expect(applyPrompt).toContain(
+        "direct social post tools (create_social_post, update_social_post, update_social_posts, cancel_social_post)",
+      );
+      expect(applyPrompt).not.toContain("your answer never says what changed");
+      expect(applyPrompt).not.toContain(
+        "Never say a post changed if it is not in postsChanged.",
+      );
 
       // Mixed-intent & explicit preview requests remain actionable alongside
-      // cmo-v1's same-turn owner rule on opted-in CMO versions.
+      // cmo-v1's same-turn owner rule on opted-in CMO versions, and the
+      // card-only rule is replaced without mutating frozen base versions.
       for (const id of ["cmo-v24", "cmo-v25"] as const) {
+        const base = getSokoBotVersion(id);
+        expect(composeSystemPrompt(base)).toContain(
+          "your answer never says what changed",
+        );
         const prompt = composeSystemPrompt({
-          ...getSokoBotVersion(id),
+          ...base,
           cmoChatGuidance: true as const,
         });
+        expect(prompt).not.toContain("your answer never says what changed");
         expect(prompt).toContain("The owner's words win.");
         expect(prompt).toContain(
           "Still carry out any explicit change the owner already asked for in the same message under your usual authority rules.",

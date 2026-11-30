@@ -359,9 +359,16 @@ export async function reviewCmoPlan(
     ? await findCusoForBot(authorized.turn.sokoBotId)
     : null;
   const connectedNetworks = cuso ? await cmoSiteAccountNetworks(cuso) : [];
+  const ownerRequestedSkip = Boolean(
+    turn?.userMessage &&
+      /\b(?:skip|pause|cancel|clear|drop|hold|stop|no posts?|nothing)\b[^.!?\n]{0,40}\b(?:week\s*[1-4]|this week|next week|final week|last week|rest of the month|holiday|vacation|break)\b|\b(?:week\s*[1-4]|this week|next week|final week|last week|holiday|vacation|break)\b[^.!?\n]{0,40}\b(?:off|paused?|skipped?|cancel(?:led|ed)?|clear(?:ed)?|no posts?|nothing)\b/i.test(
+        turn.userMessage,
+      ),
+  );
   const problems = cmoPlanProblemsSince(strategy, earlier, {
     ...rules,
     fresh,
+    ownerRequestedSkip,
     connectedNetworks,
   });
   // cmo-v8: what the owner's correction rejected is gone from every field.

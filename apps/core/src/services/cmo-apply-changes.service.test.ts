@@ -329,25 +329,36 @@ describe("ownerChatRequestsChange (G2)", () => {
             ),
           }),
           matchesOwnerRequest: expect.objectContaining({
-            instructions: expect.stringContaining(
-              "Operationalizing the owner's request",
-            ),
+            instructions: expect.stringContaining("Explicit scope guardrails"),
+          }),
+        }),
+      }),
+    );
+    expect(evaluate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        questions: expect.objectContaining({
+          matchesOwnerRequest: expect.objectContaining({
+            instructions: expect.stringContaining("unverified dates or facts"),
           }),
         }),
       }),
     );
   });
 
-  it("instructs candidate verification to ignore room speaker prefixes and allow direct execution details", async () => {
-    const evaluate = vi.fn(async () => ({
-      answers: new Map([
-        [
-          "candidateMatchesOwnerRequest",
-          { type: "boolean" as const, probability: 0.95 },
-        ],
-      ]),
-      costUsd: 0.00001,
-    }));
+  it("keeps candidate authorization strict without loosening ungrounded facts or relative dates", async () => {
+    const evaluate = vi.fn(
+      async (_input: {
+        questions: { candidateMatchesOwnerRequest: { instructions: string } };
+      }) => ({
+        answers: new Map([
+          [
+            "candidateMatchesOwnerRequest",
+            { type: "boolean" as const, probability: 0.95 },
+          ],
+        ]),
+        costUsd: 0.00001,
+      }),
+    );
     const basePlan = marketingStrategyPlanSchema.parse({
       month: "2026-12",
       summary: "The month",
@@ -375,24 +386,18 @@ describe("ownerChatRequestsChange (G2)", () => {
     });
     const result = await ownerChatAuthorizesCandidate(
       {
-        ownerMessage:
-          "Robin Keller (a member of the team) asked: Use our uploaded launch photo in next Wednesday's post.",
+        ownerMessage: "Use our uploaded launch photo in the Dec 9 post.",
         candidateSummary,
       },
       evaluate as never,
     );
     expect(result).toEqual({ approved: true, costUsd: 0.00001 });
-    expect(evaluate).toHaveBeenCalledWith(
-      expect.objectContaining({
-        questions: expect.objectContaining({
-          candidateMatchesOwnerRequest: expect.objectContaining({
-            instructions: expect.stringContaining(
-              "Ignore any room speaker prefix",
-            ),
-          }),
-        }),
-      }),
-    );
+    const instructions =
+      evaluate.mock.calls[0]?.[0]?.questions.candidateMatchesOwnerRequest
+        .instructions;
+    expect(instructions).toBeDefined();
+    expect(instructions).not.toContain("using facts from a file or URL");
+    expect(instructions).not.toContain("resolving relative dates");
   });
 
   it("fails closed when Jev throws or inputs are empty", async () => {
