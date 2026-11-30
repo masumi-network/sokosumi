@@ -256,7 +256,7 @@ describe("RoomComposer --toast-bottom-offset lifecycle", () => {
 
   // A composer inside page content (a Feed row) must not move the app's
   // toasts: hidden, its zero top would put them above the window.
-  it("leaves the offset alone for a composer that does not anchor toasts", () => {
+  it("leaves the offset alone for an inline composer", () => {
     // jsdom measures every element at top 0, like a hidden form.
     vi.stubGlobal("innerHeight", 900);
     document.documentElement.style.setProperty(
@@ -275,7 +275,7 @@ describe("RoomComposer --toast-bottom-offset lifecycle", () => {
         onSubmit={vi.fn()}
         isSending={false}
         sendDisabled={false}
-        anchorsToasts={false}
+        inline
       />,
     );
     act(() => {

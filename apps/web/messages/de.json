@@ -10851,7 +10851,9 @@
         "loadError": "Der Feed konnte nicht geladen werden.",
         "retry": "Erneut versuchen",
         "replyLoading": "Chat wird geladen…",
+        "replyLoadError": "Dieser Chat konnte nicht geladen werden.",
         "replyUnavailable": "In diesem Chat kannst du nicht antworten.",
+        "replyPlaceholder": "{name} im Thread antworten",
         "replySent": "Antwort gesendet.",
         "doneError": "Das konnte nicht als erledigt markiert werden. Versuche es erneut.",
         "replyInChat": "Im Chat antworten"

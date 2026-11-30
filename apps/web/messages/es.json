@@ -10851,7 +10851,9 @@
         "loadError": "No se pudo cargar el Feed.",
         "retry": "Reintentar",
         "replyLoading": "Cargando el chat…",
+        "replyLoadError": "No se pudo cargar este chat.",
         "replyUnavailable": "No puedes responder en este chat.",
+        "replyPlaceholder": "Responder a {name} en el hilo",
         "replySent": "Respuesta enviada.",
         "doneError": "No se pudo marcar como hecho. Inténtalo de nuevo.",
         "replyInChat": "Responder en el chat"

@@ -10,6 +10,7 @@ import { useTranslations } from "next-intl";
 import { useRef, useState } from "react";
 import { ChatMessageRow } from "@/app/chat/components/room-message-row";
 import { Button } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
 import { chatRoomMessageHref } from "@/lib/utils/notification-href";
 import type { ChatQueryScopeInput } from "@/queries/chat";
 
@@ -19,6 +20,12 @@ import { canMarkFeedMessageDone } from "./use-feed-item-actions";
 
 /** The Feed reads no room roster; mentions of coworkers show as written. */
 const NO_COWORKERS = new Map<string, ChatRoomCoworkerParticipant>();
+
+/**
+ * Lines the row's actions up with the message text: the avatar rail (w-8)
+ * plus its gap-3.5. The reply composer takes the same inset from md up.
+ */
+const MESSAGE_TEXT_INSET_CLASS = "pl-11.5";
 
 /**
  * One Feed message: where it was said, the message as its room draws it,
@@ -38,6 +45,7 @@ export function FeedItemRow({
 }) {
   const t = useTranslations("App.Channels");
   const replyButton = useRef<HTMLButtonElement>(null);
+  const composerBox = useRef<HTMLDivElement>(null);
   const [replying, setReplying] = useState(false);
   // Once opened, the composer stays mounted while closed: a send still in
   // flight can then hand a failed draft back, and the next draft stays.
@@ -67,7 +75,12 @@ export function FeedItemRow({
         showThreadButton={false}
         showQuoteButton={false}
       />
-      <div className="flex flex-wrap items-center gap-1">
+      <div
+        className={cn(
+          "flex flex-wrap items-center gap-1",
+          MESSAGE_TEXT_INSET_CLASS,
+        )}
+      >
         <Button
           ref={replyButton}
           type="button"
@@ -78,9 +91,11 @@ export function FeedItemRow({
             // Safari does not focus a clicked button; closing would drop
             // focus from the hidden editor to the page.
             replyButton.current?.focus();
+            // A new reply starts without the last one's confirmation.
+            if (!replying) setSentReplyId(null);
             setComposerOpened(true);
             setFocusAsked(true);
-            setReplying((open) => !open);
+            setReplying(!replying);
           }}
         >
           {t("Signals.Briefing.reply")}
@@ -101,6 +116,9 @@ export function FeedItemRow({
           </Button>
         ) : null}
         <span role="status" className="text-muted-foreground px-2 text-sm">
+          {message.signal?.loopClosedAt != null ? (
+            <span className="sr-only">{t("Signals.loopClosed")}</span>
+          ) : null}
           {sentReplyId ? (
             <>
               {t("Feed.replySent")}{" "}
@@ -115,13 +133,26 @@ export function FeedItemRow({
         </span>
       </div>
       {composerOpened ? (
-        <div hidden={!replying}>
+        <div
+          ref={composerBox}
+          hidden={!replying}
+          // A phone row is too narrow to give up the avatar rail to the editor.
+          className="md:pl-11.5"
+        >
           <FeedReplyComposer
             item={item}
             scope={scope}
             currentUserId={currentUserId}
             focusOnMount={replying && focusAsked}
-            onSent={(reply) => setSentReplyId(reply.id)}
+            onSent={(reply) => {
+              setSentReplyId(reply.id);
+              // The sent reply closes the composer; focus leaves the hidden
+              // editor for Reply, unless the reader already moved on.
+              if (composerBox.current?.contains(document.activeElement)) {
+                replyButton.current?.focus();
+              }
+              setReplying(false);
+            }}
           />
         </div>
       ) : null}

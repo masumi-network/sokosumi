@@ -309,7 +309,7 @@ export function RoomComposer({
   pendingQuote = null,
   onClearPendingQuote,
   focusOnMount = false,
-  anchorsToasts = true,
+  inline = false,
   currentUserId,
   canOpenHumanDirect = false,
   onOpenDirectMessage,
@@ -361,8 +361,8 @@ export function RoomComposer({
   onClearPendingQuote?: () => void;
   /** Focus the editor after mount (room/thread open). */
   focusOnMount?: boolean;
-  /** Keeps toasts above this composer; false where it sits inside page content. */
-  anchorsToasts?: boolean;
+  /** Sits inside page content: no toast anchoring and no page-foot padding. */
+  inline?: boolean;
   currentUserId?: string;
   canOpenHumanDirect?: boolean;
   onOpenDirectMessage?: (profile: ChatParticipantHoverProfile) => void;
@@ -387,14 +387,14 @@ export function RoomComposer({
       return () => {
         formRef.current = null;
         setForm(null);
-        if (anchorsToasts) {
+        if (!inline) {
           document.documentElement.style.removeProperty(
             "--toast-bottom-offset",
           );
         }
       };
     },
-    [anchorsToasts],
+    [inline],
   );
   const editorRef = useRef<ComposerWysiwygEditorHandle | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -442,7 +442,7 @@ export function RoomComposer({
   );
 
   // Keep toasts just above the composer (incl. mobile keyboard).
-  useComposerToastOffset(anchorsToasts ? form : null, formRef);
+  useComposerToastOffset(inline ? null : form, formRef);
 
   // Re-run when focusOnMount flips true (e.g. progressive history ready).
   // At the end, so a restored draft is continued rather than typed before.
@@ -717,8 +717,8 @@ export function RoomComposer({
         formRef={attachForm}
         onSubmit={onSubmit}
         withOuterPadding={false}
-        withSafeAreaPadding
-        className={cn("px-3 md:px-5", className)}
+        withSafeAreaPadding={!inline}
+        className={cn(!inline && "px-3 md:px-5", className)}
         attachments={attachments}
         onRemoveAttachment={(attachment) =>
           removeAttachment({

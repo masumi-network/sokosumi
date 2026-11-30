@@ -10,8 +10,19 @@ import { FeedItemRow } from "./feed-item-row";
 // The composer stands in as a plain text box that keeps what was typed for as
 // long as it stays mounted, and shows whether it was asked to take focus.
 vi.mock("./feed-reply-composer", () => ({
-  FeedReplyComposer: ({ focusOnMount }: { focusOnMount: boolean }) => (
-    <textarea aria-label="reply" data-focus={String(focusOnMount)} />
+  FeedReplyComposer: ({
+    focusOnMount,
+    onSent,
+  }: {
+    focusOnMount: boolean;
+    onSent: (reply: { id: string }) => void;
+  }) => (
+    <>
+      <textarea aria-label="reply" data-focus={String(focusOnMount)} />
+      <button type="button" onClick={() => onSent({ id: "reply-1" })}>
+        send
+      </button>
+    </>
   ),
 }));
 vi.mock("./feed-source-line", () => ({ FeedSourceLine: () => null }));
@@ -74,6 +85,22 @@ describe("FeedItemRow", () => {
 
     expect(reply).toHaveAttribute("aria-expanded", "false");
     expect(reply).toHaveFocus();
+  });
+
+  it("closes the composer after a send and starts the next reply clean", async () => {
+    const user = userEvent.setup();
+    renderRow();
+    const reply = screen.getByRole("button", { name: "Reply" });
+    await user.click(reply);
+
+    await user.click(screen.getByRole("button", { name: "send" }));
+
+    expect(reply).toHaveAttribute("aria-expanded", "false");
+    expect(reply).toHaveFocus();
+    expect(screen.getByRole("status")).toHaveTextContent("Reply sent.");
+
+    await user.click(reply);
+    expect(screen.getByRole("status")).not.toHaveTextContent("Reply sent.");
   });
 
   it("gives up focus for the composer once the reader leaves the row", async () => {

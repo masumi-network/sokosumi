@@ -14,6 +14,7 @@ import { buildRoomMentionIndex } from "@/app/chat/components/room-mention-index"
 import { RoomSessionComposer } from "@/app/chat/components/room-session-composer";
 import { composeDraftKey } from "@/app/chat/utils/compose-draft-storage";
 import { fetchSidebarRoom } from "@/components/chat/fetch-sidebar-room-collection";
+import { chatMessageSenderName } from "@/components/chat/signals/signal-chips";
 import { Button } from "@/components/ui/button";
 import { chatRoomMessageHref } from "@/lib/utils/notification-href";
 import { type ChatQueryScopeInput, chatQueryKeys } from "@/queries/chat";
@@ -47,7 +48,13 @@ export function FeedReplyComposer({
   const roomId = item.room.id;
   const roomQuery = useQuery({
     queryKey: chatQueryKeys.feedRoom(scope, roomId),
-    queryFn: () => fetchSidebarRoom(roomId),
+    // A failed read throws, so Retry shows the loader and the next row reads
+    // again instead of reusing the failure.
+    queryFn: async () => {
+      const room = await fetchSidebarRoom(roomId);
+      if (room == null) throw new Error("Feed room read failed");
+      return room;
+    },
     staleTime: FEED_ROOM_STALE_MS,
     retry: false,
     refetchOnWindowFocus: false,
@@ -63,6 +70,7 @@ export function FeedReplyComposer({
     [currentUserId, room, t],
   );
   const reply = useFeedReply({ item, currentUserId, onSent });
+  const senderName = chatMessageSenderName(item.message);
 
   const status = roomQuery.isPending ? (
     <Loader2
@@ -71,7 +79,7 @@ export function FeedReplyComposer({
     />
   ) : room == null ? (
     <div className="flex items-center gap-2 text-sm">
-      <span className="text-muted-foreground">{t("Signals.error")}</span>
+      <span className="text-muted-foreground">{t("Feed.replyLoadError")}</span>
       <Button
         type="button"
         size="sm"
@@ -113,7 +121,11 @@ export function FeedReplyComposer({
       coworkersBySlug={mentionIndex.coworkersBySlug}
       sokoBotsById={mentionIndex.sokoBotsById}
       sokoBotsBySlug={mentionIndex.sokoBotsBySlug}
-      placeholder={t("Thread.replyPlaceholder")}
+      placeholder={
+        senderName
+          ? t("Feed.replyPlaceholder", { name: senderName })
+          : t("Thread.replyPlaceholder")
+      }
       pendingQuote={null}
       allowAttachments={false}
       allowSkills={false}
@@ -123,7 +135,7 @@ export function FeedReplyComposer({
       onSend={(request) => reply.send(request, mentionIndex)}
       currentUserId={currentUserId}
       focusOnMount={focusOnMount}
-      anchorsToasts={false}
+      inline
     />
   );
 }
