@@ -20,6 +20,7 @@ import {
   answerBrandBrainQuestion,
   brandBrainCorrections,
   compactBrandBrain,
+  parseBrandBrain,
   requestBrandBrainFix,
   saveBrandBrain,
   saveStudioBrandCopy,
@@ -137,6 +138,56 @@ describe("saveStudioBrandCopy", () => {
       saveStudioBrandCopy(PROJECT_ID, copy, null),
     ).rejects.toMatchObject({ status: 409 });
     expect(brainUpsert).not.toHaveBeenCalled();
+  });
+
+  it("preserves supersededQuestionIds and promiseByOwner so compactBrandBrain does not resurrect superseded answers", async () => {
+    const updatedAt = new Date("2026-11-10T10:00:00.000Z");
+    brainFindUnique.mockResolvedValueOnce({
+      updatedAt,
+      body: {
+        summary: "Old description",
+        voice: { tone: "Direct", do: [], dont: [], examples: [] },
+        audience: ["Founders"],
+        products: ["Rockets"],
+        offers: [],
+        competitors: [],
+        channels: [],
+        promiseByOwner: true,
+        supersededQuestionIds: ["q1"],
+        questions: [
+          {
+            id: "q1",
+            question: "Does Starter cost $29?",
+            section: "pricing",
+            statement: "Starter costs $29",
+            answer: "yes",
+          },
+        ],
+        profile: {
+          pricing: {
+            answer: "Starter costs $39",
+            findings: [
+              {
+                point: "Starter costs $39",
+                evidence: "fact",
+                confidence: "high",
+              },
+            ],
+            openQuestions: [],
+          },
+        },
+      },
+    });
+
+    await saveStudioBrandCopy(PROJECT_ID, copy, updatedAt.toISOString());
+
+    const saved = brainUpsert.mock.lastCall?.[0].update.body;
+    expect(saved.supersededQuestionIds).toEqual(["q1"]);
+    expect(saved.promiseByOwner).toBe(true);
+    const packet = compactBrandBrain(parseBrandBrain(saved));
+    expect(packet?.profile).toMatchObject({
+      pricing: { facts: ["Starter costs $39"] },
+    });
   });
 });
 
@@ -983,20 +1034,321 @@ describe("Brand Brain fixes", () => {
   });
 });
 
-it("keeps Core's mark on the promise out of Cuso's packet", () => {
-  const packet = compactBrandBrain({
+describe("compactBrandBrain", () => {
+  const baseBrain = {
     summary: "Acme sells rockets.",
     voice: { tone: "Direct", do: [], dont: [], examples: [] },
-    audience: [],
-    products: [],
+    audience: ["Founders"],
+    products: ["Rockets"],
     offers: [],
     competitors: [],
     alternatives: [],
     channels: [],
     profile: {},
     questions: [],
-    promiseByOwner: true,
-  } as Parameters<typeof compactBrandBrain>[0]);
-  expect(packet).not.toHaveProperty("promiseByOwner");
-  expect(packet).toHaveProperty("summary", "Acme sells rockets.");
+  };
+
+  it("keeps Core's mark on the promise out of Cuso's packet", () => {
+    const packet = compactBrandBrain({
+      ...baseBrain,
+      promiseByOwner: true,
+    } as Parameters<typeof compactBrandBrain>[0]);
+    expect(packet).not.toHaveProperty("promiseByOwner");
+    expect(packet).toHaveProperty("summary", "Acme sells rockets.");
+  });
+
+  it("preserves owner answers, UI-added confirmed facts without implication, and key profile findings", () => {
+    const packet = compactBrandBrain({
+      ...baseBrain,
+      profile: {
+        offer: {
+          answer: "Launch API and turnkey minting.",
+          findings: [
+            {
+              point: "Launch API handles 10,000 rockets per batch.",
+              evidence: "fact",
+              confidence: "high",
+              sourceUrl: "https://acme.io/api",
+            },
+            {
+              point: "Probably targets aerospace hobbyists.",
+              evidence: "inference",
+              confidence: "low",
+            },
+          ],
+          openQuestions: [],
+        },
+        pricing: {
+          answer: "Starts at $29/mo.",
+          findings: [
+            {
+              point: "Starter plan is $29/mo with no setup fee.",
+              evidence: "fact",
+              confidence: "high",
+              sourceUrl: "https://acme.io/pricing",
+            },
+            {
+              point: "Enterprise includes a dedicated launch engineer.",
+              evidence: "fact",
+              confidence: "high",
+            },
+            {
+              point: "Annual billing saves 20%.",
+              evidence: "fact",
+              confidence: "high",
+              sourceUrl: "https://acme.io/pricing",
+            },
+            {
+              point: "Free sandbox has 50 test launches.",
+              evidence: "fact",
+              confidence: "high",
+              sourceUrl: "https://acme.io/pricing",
+            },
+            {
+              point: "Usage overages are $0.02 per call.",
+              evidence: "fact",
+              confidence: "high",
+              sourceUrl: "https://acme.io/pricing",
+            },
+            {
+              point: "Fifth scraped fact should sit past the cap.",
+              evidence: "fact",
+              confidence: "high",
+              sourceUrl: "https://acme.io/pricing",
+            },
+          ],
+          openQuestions: ["Do agencies get volume pricing?"],
+        },
+        marketing: {
+          answer: "Posts weekly on LinkedIn.",
+          findings: [
+            {
+              point: "Scraped marketing observation without implication.",
+              evidence: "fact",
+              confidence: "high",
+              sourceUrl: "https://acme.io/blog",
+            },
+            {
+              point: "Owner-added UI fact without implication.",
+              evidence: "fact",
+              confidence: "high",
+            },
+            {
+              point: "Has a strategic implication.",
+              implication: "Lead with case studies on LinkedIn.",
+              evidence: "fact",
+              confidence: "high",
+              sourceUrl: "https://acme.io/blog",
+            },
+          ],
+          openQuestions: [],
+        },
+        reputation: {
+          answer: "Mixed third-party reviews.",
+          findings: [
+            {
+              point: "One Trustpilot user complained about support wait times.",
+              evidence: "claim",
+              confidence: "high",
+              sourceUrl: "https://trustpilot.com/acme",
+            },
+          ],
+          openQuestions: [],
+        },
+      },
+      questions: [
+        {
+          id: "q1",
+          section: "sales",
+          question: "Do enterprise buyers start with a pilot?",
+          statement: "Enterprise buyers start with a two-week paid pilot.",
+          answer: "yes",
+        },
+        {
+          id: "q2",
+          section: "company",
+          question: "Are you based in Zurich?",
+          statement: "Acme is based in Zurich.",
+          answer: "no",
+          note: "We moved HQ to Berlin in 2025.",
+        },
+        {
+          id: "q3",
+          section: "positioning",
+          question: "Is speed your top differentiator?",
+          statement: "Speed is the main differentiator.",
+          answer: "unsure",
+          note: "Reliability matters just as much.",
+        },
+      ],
+    } as Parameters<typeof compactBrandBrain>[0]) as {
+      profile: Record<
+        string,
+        {
+          answer: string;
+          facts?: string[];
+          soWhat?: string[];
+          openQuestions?: string[];
+          findingsStored: number;
+        }
+      >;
+    };
+
+    expect(packet.profile.offer?.facts).toEqual([
+      "Launch API handles 10,000 rockets per batch.",
+    ]);
+    expect(packet.profile.pricing?.facts).toEqual([
+      "Enterprise includes a dedicated launch engineer.",
+      "Starter plan is $29/mo with no setup fee.",
+      "Annual billing saves 20%.",
+      "Free sandbox has 50 test launches.",
+      "Usage overages are $0.02 per call.",
+    ]);
+    expect(packet.profile.pricing?.openQuestions).toEqual([
+      "Do agencies get volume pricing?",
+    ]);
+    expect(packet.profile.marketing?.facts).toEqual([
+      "Owner-added UI fact without implication.",
+    ]);
+    expect(packet.profile.marketing?.soWhat).toEqual([
+      "Lead with case studies on LinkedIn.",
+    ]);
+    // Non-key scraped findings stay out unless owner-confirmed.
+    expect(packet.profile.reputation?.facts).toBeUndefined();
+    // Answered onboarding questions survive even if not mirrored into findings.
+    expect(packet.profile.sales?.facts).toEqual([
+      "Enterprise buyers start with a two-week paid pilot.",
+    ]);
+    expect(packet.profile.company?.facts).toEqual([
+      "We moved HQ to Berlin in 2025.",
+    ]);
+    expect(packet.profile.positioning?.facts).toEqual([
+      "Reliability matters just as much.",
+    ]);
+  });
+
+  it("excludes unverified claims and low-confidence guesses from the four verified key-section slots", () => {
+    const packet = compactBrandBrain({
+      ...baseBrain,
+      profile: {
+        pricing: {
+          answer: "Pricing",
+          findings: [
+            {
+              point: "Company claims an 80% saving",
+              evidence: "claim",
+              confidence: "low",
+            },
+            {
+              point: "Company claims instant onboarding",
+              evidence: "claim",
+              confidence: "high",
+              sourceUrl: "https://example.org/pricing",
+            },
+            {
+              point: "Low-confidence pricing note",
+              evidence: "fact",
+              confidence: "low",
+              sourceUrl: "https://example.org/pricing",
+            },
+            {
+              point: "Verified 1",
+              evidence: "fact",
+              confidence: "high",
+              sourceUrl: "https://example.org/pricing",
+            },
+            {
+              point: "Verified 2",
+              evidence: "fact",
+              confidence: "medium",
+              sourceUrl: "https://example.org/pricing",
+            },
+            {
+              point: "Verified 3",
+              evidence: "fact",
+              confidence: "high",
+              sourceUrl: "https://example.org/pricing",
+            },
+            {
+              point: "Verified 4",
+              evidence: "fact",
+              confidence: "high",
+              sourceUrl: "https://example.org/pricing",
+            },
+          ],
+          openQuestions: [],
+        },
+      },
+    } as Parameters<typeof compactBrandBrain>[0]);
+    expect(packet?.profile).toMatchObject({
+      pricing: {
+        facts: ["Verified 1", "Verified 2", "Verified 3", "Verified 4"],
+      },
+    });
+  });
+
+  it("does not restore a superseded answered question after a later owner section edit", async () => {
+    const fact = (point: string) => ({
+      point,
+      evidence: "fact" as const,
+      confidence: "high" as const,
+    });
+    const pricing = {
+      answer: "Starter costs $29",
+      findings: [fact("Starter costs $29")],
+      openQuestions: [],
+    };
+    const stored = {
+      ...baseBrain,
+      questions: [
+        {
+          id: "q1",
+          question: "Does Starter cost $29?",
+          section: "pricing" as const,
+          statement: "Starter costs $29",
+          answer: "yes" as const,
+        },
+      ],
+      profile: { pricing },
+    };
+    brainFindUnique.mockResolvedValue({ body: stored, updatedAt: new Date() });
+
+    await saveBrandBrain(PROJECT_ID, {
+      sections: {
+        pricing: {
+          ...pricing,
+          answer: "Starter costs $39",
+          findings: [fact("Starter costs $39")],
+        },
+      },
+    });
+
+    const saved = brainUpsert.mock.lastCall?.[0].update.body;
+    expect(
+      saved.profile.pricing.findings.map((f: { point: string }) => f.point),
+    ).toEqual(["Starter costs $39"]);
+    const roundTripped = parseBrandBrain(saved);
+    const packet = compactBrandBrain(roundTripped);
+    expect(packet).not.toHaveProperty("supersededQuestionIds");
+    expect(packet?.profile).toMatchObject({
+      pricing: { facts: ["Starter costs $39"] },
+    });
+
+    // Re-answering the question clears the superseded mark so the fresh answer applies.
+    brainFindUnique.mockResolvedValue({ body: saved, updatedAt: new Date() });
+    await answerBrandBrainQuestion(PROJECT_ID, {
+      questionId: "q1",
+      answer: "no",
+      note: "Starter now costs $49",
+    });
+    const reAnswered = brainUpdate.mock.lastCall?.[0].data.body;
+    expect(reAnswered).not.toHaveProperty("supersededQuestionIds");
+    expect(
+      compactBrandBrain(parseBrandBrain(reAnswered))?.profile,
+    ).toMatchObject({
+      pricing: {
+        facts: ["Starter now costs $49", "Starter costs $39"],
+      },
+    });
+  });
 });

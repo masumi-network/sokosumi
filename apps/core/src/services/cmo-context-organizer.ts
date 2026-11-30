@@ -103,7 +103,7 @@ interface CmoContextItem {
   read: string;
   content: () => unknown;
   /** A shorter rendering when the whole does not fit. */
-  short?: () => unknown;
+  short?: (room: number) => unknown;
   /**
    * Content made of lines, cut to what fits with the rest counted. A
    * calendar week of a big month is 160 pieces.
@@ -376,6 +376,140 @@ const STRATEGY_TOPICS: readonly {
   },
 ];
 
+function clipText(value: unknown, max: number): string | undefined {
+  if (typeof value !== "string") return undefined;
+  const trimmed = value.trim();
+  if (!trimmed) return undefined;
+  return trimmed.length > max ? `${trimmed.slice(0, max - 1)}…` : trimmed;
+}
+
+function compactVoice(
+  value: unknown,
+  maxRules: number,
+  maxExamples: number,
+): Record<string, unknown> | undefined {
+  if (!value || typeof value !== "object") return undefined;
+  const voice = value as Record<string, unknown>;
+  const list = (raw: unknown, max: number, chars: number) =>
+    Array.isArray(raw)
+      ? raw
+          .map((item) => clipText(item, chars))
+          .filter((item): item is string => Boolean(item))
+          .slice(0, max)
+      : undefined;
+  const tone = clipText(voice.tone, 160);
+  const doRules = list(voice.do, maxRules, 120);
+  const dontRules = list(voice.dont, maxRules, 120);
+  const dosRules = !doRules ? list(voice.dos, maxRules, 120) : undefined;
+  const dontsRules = !dontRules ? list(voice.donts, maxRules, 120) : undefined;
+  const examples =
+    maxExamples > 0 ? list(voice.examples, maxExamples, 180) : undefined;
+  const result = {
+    ...(tone ? { tone } : {}),
+    ...(doRules && doRules.length > 0 ? { do: doRules } : {}),
+    ...(dontRules && dontRules.length > 0 ? { dont: dontRules } : {}),
+    ...(dosRules && dosRules.length > 0 ? { dos: dosRules } : {}),
+    ...(dontsRules && dontsRules.length > 0 ? { donts: dontsRules } : {}),
+    ...(examples && examples.length > 0 ? { examples } : {}),
+  };
+  return Object.keys(result).length > 0 ? result : undefined;
+}
+
+function compactOffers(
+  value: unknown,
+  max: number,
+  includeWhat: boolean,
+): Record<string, unknown>[] | undefined {
+  if (!Array.isArray(value) || value.length === 0) return undefined;
+  const kept = value.slice(0, max).flatMap((raw) => {
+    if (!raw || typeof raw !== "object") return [];
+    const offer = raw as Record<string, unknown>;
+    const name = clipText(offer.name, 80);
+    const what = includeWhat ? clipText(offer.what, 120) : undefined;
+    const price = clipText(offer.price, 60);
+    if (!name && !price) return [];
+    return [
+      {
+        ...(name ? { name } : {}),
+        ...(what ? { what } : {}),
+        ...(price ? { price } : {}),
+      },
+    ];
+  });
+  return kept.length > 0 ? kept : undefined;
+}
+
+/**
+ * Compact fallback for `brand:essentials` so tight turns (especially 12 KB
+ * chat turns after calendar picks) keep summary, voice, products and offers
+ * instead of cliff-dropping the brand entirely.
+ */
+function compactBrandEssentials(
+  essentials: Record<string, unknown>,
+  room: number,
+): Record<string, unknown> {
+  const stringList = (raw: unknown, max: number, chars: number) =>
+    Array.isArray(raw)
+      ? raw
+          .map((item) => clipText(item, chars))
+          .filter((item): item is string => Boolean(item))
+          .slice(0, max)
+      : undefined;
+
+  const medium = {
+    ...(clipText(essentials.summary, 400)
+      ? { summary: clipText(essentials.summary, 400) }
+      : {}),
+    ...(compactVoice(essentials.voice, 4, 2)
+      ? { voice: compactVoice(essentials.voice, 4, 2) }
+      : {}),
+    ...(stringList(essentials.audience, 4, 100)?.length
+      ? { audience: stringList(essentials.audience, 4, 100) }
+      : {}),
+    ...(stringList(essentials.products, 6, 100)?.length
+      ? { products: stringList(essentials.products, 6, 100) }
+      : {}),
+    ...(compactOffers(essentials.offers, 4, true)
+      ? { offers: compactOffers(essentials.offers, 4, true) }
+      : {}),
+    more: "read_brand_brain part summary, voice, products, offers, competitors",
+  };
+  if (bytes(medium) <= room) return medium;
+
+  const tight = {
+    ...(clipText(essentials.summary, 200)
+      ? { summary: clipText(essentials.summary, 200) }
+      : {}),
+    ...(compactVoice(essentials.voice, 3, 0)
+      ? { voice: compactVoice(essentials.voice, 3, 0) }
+      : {}),
+    ...(stringList(essentials.products, 4, 80)?.length
+      ? { products: stringList(essentials.products, 4, 80) }
+      : {}),
+    ...(compactOffers(essentials.offers, 3, false)
+      ? { offers: compactOffers(essentials.offers, 3, false) }
+      : {}),
+    more: "read_brand_brain",
+  };
+  if (bytes(tight) <= room) return tight;
+
+  return {
+    ...(clipText(essentials.summary, 120)
+      ? { summary: clipText(essentials.summary, 120) }
+      : {}),
+    ...(compactVoice(essentials.voice, 0, 0)
+      ? { voice: compactVoice(essentials.voice, 0, 0) }
+      : {}),
+    ...(stringList(essentials.products, 3, 60)?.length
+      ? { products: stringList(essentials.products, 3, 60) }
+      : {}),
+    ...(compactOffers(essentials.offers, 2, false)
+      ? { offers: compactOffers(essentials.offers, 2, false) }
+      : {}),
+    more: "read_brand_brain",
+  };
+}
+
 function present(value: unknown): boolean {
   if (value === undefined || value === null) return false;
   if (Array.isArray(value)) return value.length > 0;
@@ -411,6 +545,7 @@ export function cmoContextItems(
         "the Brand Brain's essentials: summary, voice, audience, products, offers, competitors, the customers' own words",
       read: "read_brand_brain part summary, voice, products, offers, …",
       content: () => voice,
+      short: (room) => compactBrandEssentials(voice, room),
     });
     for (const group of CMO_RESEARCH_GROUPS) {
       const sections = group.sections.filter(
@@ -847,7 +982,7 @@ function render(
   const whole = item.content();
   if (bytes(whole) <= room) return { content: whole, cut: false };
   if (item.short) {
-    const short = item.short();
+    const short = item.short(room);
     if (bytes(short) <= room) return { content: short, cut: true };
   }
   if (item.lines) {
@@ -855,15 +990,21 @@ function render(
     const kept: string[] = [];
     for (const line of lines) {
       const next = [...kept, line];
-      if (bytes({ lines: next, more: lines.length }) > room) break;
+      const remaining = lines.length - next.length;
+      const candidate =
+        remaining > 0
+          ? { lines: next, more: `${remaining} more: ${item.read}` }
+          : { lines: next };
+      if (bytes(candidate) > room) break;
       kept.push(line);
     }
     if (kept.length === 0) return null;
+    const remaining = lines.length - kept.length;
     return {
-      content: {
-        lines: kept,
-        more: `${lines.length - kept.length} more: ${item.read}`,
-      },
+      content:
+        remaining > 0
+          ? { lines: kept, more: `${remaining} more: ${item.read}` }
+          : { lines: kept },
       cut: true,
     };
   }
@@ -993,12 +1134,39 @@ export async function organizeCmoContext(input: {
     jev,
     ...(change !== undefined ? { change } : {}),
   };
-  for (const pick of wanted) {
+  const brandPickIndex = wanted.findIndex(
+    (pick) => pick.id === "brand:essentials",
+  );
+  // Reserve room for at least the minimal brand:essentials fallback when it
+  // sits behind a large line-based item (such as a named calendar week).
+  const brandReserve = (() => {
+    if (brandPickIndex === -1) return 0;
+    const brandPick = wanted[brandPickIndex];
+    const brandItem = items.find(
+      (candidate) => candidate.id === "brand:essentials",
+    );
+    if (!brandPick || !brandItem?.short) return 0;
+    const why =
+      brandPick.why === "rule" ? "this kind of turn needs it" : brandPick.why;
+    const fullContent = brandItem.content();
+    const minimalContent = brandItem.short(0);
+    const needed =
+      bytes(fullContent) <= bytes(minimalContent)
+        ? fullContent
+        : minimalContent;
+    return Math.min(budget, bytes({ id: brandItem.id, why, content: needed }));
+  })();
+  for (let index = 0; index < wanted.length; index += 1) {
+    const pick = wanted[index]!;
     const item = items.find((candidate) => candidate.id === pick.id);
     if (!item) continue;
     const why = pick.why === "rule" ? "this kind of turn needs it" : pick.why;
+    const reserved = brandPickIndex > index ? brandReserve : 0;
     const room =
-      budget - log.pickedBytes - bytes({ id: item.id, why, content: null });
+      budget -
+      log.pickedBytes -
+      reserved -
+      bytes({ id: item.id, why, content: null });
     const shown = room > 0 ? render(item, room) : null;
     if (!shown) {
       log.dropped.push(item.id);

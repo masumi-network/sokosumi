@@ -1059,6 +1059,70 @@ describe("cmoDraftProblems", () => {
       "d uses \"it's not X, it's Y\".",
     ]);
   });
+
+  it("scopes MAX_DRAFT_PROBLEMS to options.only while still checking against earlier batches", async () => {
+    const priorProblems = Array.from({ length: 7 }, (_, index) =>
+      piece(
+        `b1-${index}`,
+        `Prior draft ${index}: It's not a shoe, it's a lifestyle for daily studio travel.`,
+      ),
+    );
+    const { problems } = await cmoDraftProblems(
+      [
+        // Batch 2 piece placed earlier in calendar order than prior opening match.
+        piece("b2-open", "Before picking a boot, pack your rain jacket."),
+        ...priorProblems,
+        piece("b1-open", "Before picking a boot, inspect the stitched welt."),
+        piece("b1-topic", "The $110 Wool Mule keeps toes warm in winter."),
+        piece(
+          "b2-banned",
+          "Check the product page for our new launch materials.",
+        ),
+        piece(
+          "b2-phrase",
+          "Fresh drop: a lifestyle for daily studio travel starts at $98.",
+        ),
+        piece("b2-repeat", "Winter errands stay cozy in the $110 Wool Mule."),
+      ],
+      topicEmbed([/Wool Mule/i]),
+      { only: new Set(["b2-open", "b2-banned", "b2-phrase", "b2-repeat"]) },
+    );
+
+    expect(problems).toEqual([
+      'b2-open opens like b1-open ("before picking a boot…"); give it its own first line.',
+      "b2-banned tells people to check the details instead of giving one: name the product, its price or a real detail of the business.",
+      '"a lifestyle for daily studio" is in 8 drafts (b1-0, b1-1, b2-phrase); keep it in at most 2 and say something new in the rest.',
+      "b2-repeat says nearly what b1-topic says; give it its own message from its pillar.",
+    ]);
+  });
+
+  it("returns every affected entry id in problemById even when display problems are capped at 6", async () => {
+    const anchor = piece(
+      "older",
+      "Our studio prints on paper made from cotton. A visit to the kiln.",
+    );
+    const entries = [
+      anchor,
+      ...Array.from({ length: 5 }, (_, index) =>
+        piece(
+          `p${index + 1}`,
+          `Our studio prints on paper made from cotton in run p${index + 1}.`,
+        ),
+      ),
+      piece("p6", "Cotton paper comes from the mill and goes to the kiln."),
+    ];
+    const result = await cmoDraftProblems(entries, topicEmbed([/kiln/i]), {
+      only: new Set(["p1", "p2", "p3", "p4", "p5", "p6"]),
+    });
+
+    expect(result.problems).toHaveLength(6);
+    expect(result.problemById.get("p6")).toBe(
+      "p6 says nearly what older says; give it its own message from its pillar.",
+    );
+    for (const id of ["p1", "p2", "p3", "p4", "p5", "p6"]) {
+      expect(result.problemById.has(id)).toBe(true);
+    }
+  });
 });
 
 describe("repeated phrases in drafts", () => {
