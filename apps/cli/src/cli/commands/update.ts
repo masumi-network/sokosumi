@@ -109,10 +109,12 @@ export function defaultUpdateContext(
       const result = spawnSync(command, args, {
         encoding: "utf8",
         stdio: ["ignore", "pipe", "inherit"],
-        shell: process.platform === "win32",
+        // npm, pnpm and bun are .cmd shims on Windows; node itself needs no shell.
+        shell: process.platform === "win32" && command !== process.execPath,
       });
-      if (command !== process.execPath) process.stderr.write(result.stdout);
-      return { status: result.status, stdout: result.stdout ?? "" };
+      const stdout = result.stdout ?? "";
+      if (command !== process.execPath) process.stderr.write(stdout);
+      return { status: result.status, stdout };
     },
     spawnBackground: (autoInstall) => {
       const code = `import(${JSON.stringify(import.meta.url)}).then((m) => m.backgroundCheck(m.defaultUpdateContext(process.env, ${JSON.stringify(entry)}), ${autoInstall})).catch(() => {});`;
@@ -148,7 +150,7 @@ export function compareVersions(a: string, b: string): number {
   if (left[4] === right[4]) return 0;
   if (left[4] === undefined) return 1;
   if (right[4] === undefined) return -1;
-  return left[4] < right[4] ? -1 : 1;
+  return Math.sign(left[4].localeCompare(right[4], "en", { numeric: true }));
 }
 
 function major(version: string): number {
@@ -163,15 +165,17 @@ function checksDisabled(env: UpdateContext["env"]): boolean {
   return isOn(env.CI) || isOn(env.SOKOSUMI_NO_UPDATE_CHECK);
 }
 
-function readJson(path: string): Record<string, unknown> {
+/** Reads a JSON object; `strict` throws instead of returning {} on a bad file. */
+function readJson(path: string, strict = false): Record<string, unknown> {
   try {
     const value: unknown = JSON.parse(readFileSync(path, "utf8"));
-    return value && typeof value === "object" && !Array.isArray(value)
-      ? (value as Record<string, unknown>)
-      : {};
+    if (value && typeof value === "object" && !Array.isArray(value))
+      return value as Record<string, unknown>;
   } catch {
-    return {};
+    // Handled below.
   }
+  if (strict) throw new Error(`Could not parse CLI config file: ${path}`);
+  return {};
 }
 
 function writeJson(path: string, value: object): void {
@@ -197,11 +201,13 @@ function readState(ctx: UpdateContext): UpdateState {
   };
 }
 
-function writeState(ctx: UpdateContext, state: UpdateState): void {
+/** Returns false when the cache can't be written, e.g. a read-only home. */
+function writeState(ctx: UpdateContext, state: UpdateState): boolean {
   try {
     writeJson(statePath(ctx), state);
+    return true;
   } catch {
-    // A read-only home only means the next command checks again.
+    return false;
   }
 }
 
@@ -351,19 +357,26 @@ async function installRelease(ctx: UpdateContext, version: string) {
     );
   }
   const result = ctx.run(args[0], args.slice(1));
+  if (result.status === null) {
+    throw new Error(`${command} could not run. Is ${args[0]} on PATH?`);
+  }
   if (result.status !== 0) {
     throw new Error(
       `${command} failed (exit ${result.status}). Don't use sudo: if npm can't write its global folder, see https://docs.npmjs.com/resolving-eacces-permissions-errors-when-installing-packages-globally`,
     );
   }
+  return { method, command, skills: await refreshSkills(ctx) };
+}
+
+/** Lists the bundled Skills and replaces stale `npx skills add` copies. */
+async function refreshSkills(ctx: UpdateContext): Promise<UpdatedSkill[]> {
   const bundled = await bundledSkillsDir(ctx);
-  const skills = [
+  return [
     ...readdirSync(bundled, { withFileTypes: true })
       .filter((entry) => existsSync(join(bundled, entry.name, "SKILL.md")))
       .map((entry) => ({ name: entry.name, path: join(bundled, entry.name) })),
     ...(await refreshInstalledSkills(bundled, [ctx.homeDir, ctx.cwd])),
   ];
-  return { method, command, skills };
 }
 
 /** Runs in a detached process after a command: check npm, maybe auto-install. */
@@ -401,8 +414,10 @@ export async function afterCommand(
 ): Promise<void> {
   if (checksDisabled(ctx.env)) return;
   const state = readState(ctx);
-  if (!isFresh(ctx, state.checkedAt)) {
-    writeState(ctx, { ...state, checkedAt: ctx.now() });
+  if (
+    !isFresh(ctx, state.checkedAt) &&
+    writeState(ctx, { ...state, checkedAt: ctx.now() })
+  ) {
     ctx.spawnBackground(!io.json && !io.runtime);
   }
   const update = toUpdate(ctx, state.latest);
@@ -413,7 +428,15 @@ export async function afterCommand(
     const yes = await ctx.ask(
       `Sokosumi CLI ${update.latest} is a major release (you have ${ctx.current}); commands may change. Update now? [y/N] `,
     );
-    if (yes) await installRelease(ctx, update.latest);
+    if (!yes) return;
+    try {
+      const { command } = await installRelease(ctx, update.latest);
+      io.stderr.write(`Installed with: ${command}\n`);
+    } catch (error) {
+      io.stderr.write(
+        `${error instanceof Error ? error.message : String(error)}\n`,
+      );
+    }
     return;
   }
   io.stderr.write(
@@ -462,6 +485,26 @@ export async function runUpdateCommand(
         : report.updateAvailable
           ? `Sokosumi CLI ${target} is out (you have ${ctx.current}). Run: sokosumi update\n`
           : `Sokosumi CLI ${ctx.current} is the latest release.\n`,
+    );
+    return;
+  }
+
+  // Without --version, never move to an older release (a prerelease or a pack).
+  if (!options.version && compareVersions(target, ctx.current) <= 0) {
+    const skills = await refreshSkills(ctx);
+    if (json) {
+      stdout.write(
+        `${JSON.stringify({ previous: ctx.current, version: ctx.current, upToDate: true, skills })}\n`,
+      );
+      return;
+    }
+    stdout.write(
+      [
+        `Sokosumi CLI ${ctx.current} is up to date (npm latest is ${target}).`,
+        "Skills updated:",
+        ...skills.map((skill) => `  ${skill.name}  ${skill.path}`),
+        "",
+      ].join("\n"),
     );
     return;
   }
@@ -525,7 +568,9 @@ export async function runConfigCommand(
     throw new Error("Usage: sokosumi config set auto-update on|off");
   }
   const autoUpdate = value === "on";
-  writeJson(configPath(ctx), { ...readJson(configPath(ctx)), autoUpdate });
+  const path = configPath(ctx);
+  const config = existsSync(path) ? readJson(path, true) : {};
+  writeJson(path, { ...config, autoUpdate });
   stdout.write(
     json ? `${JSON.stringify({ autoUpdate })}\n` : `Auto-update is ${value}.\n`,
   );

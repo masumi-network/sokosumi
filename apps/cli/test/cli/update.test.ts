@@ -96,6 +96,7 @@ test("compares versions: newer, same, older and prereleases", () => {
   assert.equal(compareVersions("1.9.9", "2.0.0"), -1);
   assert.equal(compareVersions("2.0.10", "2.0.9"), 1);
   assert.equal(compareVersions("2.1.0-beta.1", "2.1.0"), -1);
+  assert.equal(compareVersions("2.1.0-beta.10", "2.1.0-beta.9"), 1);
   assert.equal(compareVersions("not-a-version", "2.0.0"), 0);
 });
 
@@ -573,4 +574,65 @@ test("auth whoami --json adds cliUpdate when a newer release is out", async () =
     latest: "2.1.0",
     command: "sokosumi update",
   });
+});
+
+test("update never downgrades: on the latest or a newer release it only refreshes Skills", async () => {
+  for (const latest of ["2.0.0", "1.9.0"]) {
+    const { ctx, runs } = harness({ latest });
+    const stdout = output();
+    await runUpdateCommand(ctx, { stdout, json: true });
+    const result = JSON.parse(stdout.lines.join(""));
+    assert.equal(result.upToDate, true);
+    assert.equal(result.version, "2.0.0");
+    assert.ok(result.skills.length > 0);
+    assert.ok(runs.every(([command]) => command === process.execPath));
+  }
+});
+
+test("a package manager missing from PATH says so", async () => {
+  const { ctx } = harness({ run: () => ({ status: null, stdout: "" }) });
+  await assert.rejects(
+    runUpdateCommand(ctx, { stdout: output(), json: false }),
+    /npm install -g @masumi_network\/sokosumi@2\.1\.0 could not run\. Is npm on PATH\?/,
+  );
+});
+
+test("a failed install after the major prompt is reported on stderr", async () => {
+  const { ctx } = harness({
+    env: { SOKOSUMI_AUTO_UPDATE: "1" },
+    ask: async () => true,
+    run: () => ({ status: 243, stdout: "" }),
+  });
+  writeCache(ctx, { checkedAt: ctx.now(), latest: "3.0.0" });
+  const stderr = output();
+  await afterCommand(ctx, { json: false, runtime: false, isTTY: true, stderr });
+  assert.match(stderr.lines.join(""), /failed \(exit 243\)/);
+});
+
+test("no background check is started when the cache can't be written", async () => {
+  const { ctx, spawned } = harness();
+  writeFileSync(join(ctx.homeDir, "file"), "");
+  await afterCommand(
+    { ...ctx, homeDir: join(ctx.homeDir, "file") },
+    { json: false, runtime: false, isTTY: true, stderr: output() },
+  );
+  assert.deepEqual(spawned, []);
+});
+
+test("config set refuses to overwrite a config file it can't parse", async () => {
+  const { ctx } = harness();
+  writeCache(ctx, {});
+  const configPath = join(ctx.homeDir, ".sokosumi", "config.json");
+  writeFileSync(configPath, '{"apiUrl": "https://example.com",}');
+  await assert.rejects(
+    runConfigCommand(ctx, {
+      args: ["set", "auto-update", "on"],
+      stdout: output(),
+    }),
+    /Could not parse CLI config file/,
+  );
+  assert.equal(
+    readFileSync(configPath, "utf8"),
+    '{"apiUrl": "https://example.com",}',
+  );
 });

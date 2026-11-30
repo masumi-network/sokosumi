@@ -709,7 +709,9 @@ export async function runCli(
         config,
         stdout,
         json: options.json,
-        cliUpdate: getCliUpdate(updateContext(dependencies)),
+        cliUpdate: options.json
+          ? getCliUpdate(updateContext(dependencies))
+          : undefined,
       });
     }
     if (
