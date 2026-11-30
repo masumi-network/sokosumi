@@ -319,6 +319,23 @@ describe("DriveRecentsPanel", () => {
     vi.unstubAllGlobals();
   });
 
+  it("offers Make table on a photo opened from Recents", async () => {
+    const user = userEvent.setup();
+    api.fetchDriveRecentsPage.mockResolvedValue({
+      items: [makeRecentsFile("img_1", "Price_list.jpg")],
+      nextCursor: null,
+    });
+    renderRecents();
+
+    await user.click(
+      await screen.findByRole("button", { name: "Price_list.jpg" }),
+    );
+
+    expect(
+      await screen.findByRole("button", { name: "makeTable" }),
+    ).toBeVisible();
+  });
+
   beforeEach(() => {
     for (const mock of Object.values(api)) {
       mock.mockReset();
