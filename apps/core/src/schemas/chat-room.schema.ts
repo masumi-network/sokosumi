@@ -216,8 +216,8 @@ export const chatRoomSchema = z
       example: "Launch crew",
     }),
     topic: z.string().nullable().openapi({ example: "Weekly launch planning" }),
-    // Inline nullable enum — do not use chatRoomDiscoverabilitySchema.nullable()
-    // or the shared ChatRoomDiscoverability component gains null.
+    // Inline nullable enum: direct rooms have no discoverability, so null is
+    // part of this field and not of a shared component.
     discoverability: z
       .enum(["public", "private", "external", "matched"])
       .nullable()
