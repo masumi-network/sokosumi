@@ -10,6 +10,7 @@ import { requestId } from "hono/request-id";
 import { getBetterAuthPublicBaseUrl, getEnv } from "@/config/env";
 import { notFound } from "@/helpers/error";
 import { errorHandler } from "@/helpers/error-handler";
+import { isCmoMcpHost, resolveCmoMcpHostHeader } from "@/lib/cmo-mcp/resource";
 import { bindCoreRequestContext, coreEvlogMiddleware } from "@/lib/evlog";
 import { betterAuthEvlogMiddleware } from "@/lib/evlog-better-auth";
 import { withPublicScheme } from "@/lib/request-scheme";
@@ -20,6 +21,7 @@ import { sentryMiddleware } from "@/middleware/sentry";
 import authRouter from "@/routes/auth/index";
 import healthRouter from "@/routes/health/index";
 import imageStudioAgentRouter from "@/routes/image-studio-agent/index";
+import cmoMcpRouter from "@/routes/mcp/cmo";
 import mcpRouter from "@/routes/mcp/index";
 import syncRouter from "@/routes/sync/index";
 import apiV1 from "@/routes/v1/index";
@@ -53,10 +55,30 @@ app.use("/v1/*", appleClientMinimumBuildMiddleware());
 
 app.onError(errorHandler);
 
+// Custom host routing for `https://mcp.cmo.xyz` (ADR 0088): serves the CMO.xyz
+// MCP server at `/` and zero-website callbacks at `/callbacks/*` while letting
+// `/.well-known/*` pass through to RFC 9728 / RFC 8414 metadata.
+app.use("*", async (c, next) => {
+  if (!isCmoMcpHost(resolveCmoMcpHostHeader(c.req.raw.headers))) {
+    return next();
+  }
+  const url = new URL(c.req.url);
+  if (url.pathname === "/" || url.pathname.startsWith("/callbacks/")) {
+    return cmoMcpRouter.fetch(c.req.raw, c.env);
+  }
+  if (url.pathname.startsWith("/.well-known/")) {
+    return next();
+  }
+  throw notFound("Not Found", { kind: "route_not_found" });
+});
+
 app.route("/", wellKnownRouter);
 app.route("/health", healthRouter);
 app.route("/auth", authRouter);
 app.route("/v1", apiV1);
+// Dedicated CMO.xyz (Cuso) MCP server (ADR 0088). Mounted before `/mcp` so
+// `/mcp/cmo` and `/mcp/cmo/callbacks/*` stay strictly isolated from `/mcp`.
+app.route("/mcp/cmo", cmoMcpRouter);
 // MCP server (ADR 0076). Verifies its own audience-bound tokens, then runs
 // each tool call through `/v1` in process.
 app.route("/mcp", mcpRouter);

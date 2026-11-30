@@ -5,6 +5,7 @@ import {
   type OAuthOptions,
 } from "@better-auth/oauth-provider";
 import {
+  OAUTH_SCOPE_CMO_MCP,
   OAUTH_SCOPE_MCP,
   OAUTH_SCOPE_OFFLINE_ACCESS,
   OAUTH_SCOPE_OPENID,
@@ -35,20 +36,30 @@ export const oauthRefreshTokenOptions = {
  * `sokosumi:api`. `applyOAuthClientPolicy` links it to the MCP resource and
  * keeps `sokosumi:mcp` off clients made any other way.
  */
-export function clientRegistrationOptions(mcpResourceIdentifier: string) {
+export function clientRegistrationOptions(
+  mcpResourceIdentifier: string,
+  extraMcpResources: readonly string[] = [],
+) {
   return {
     allowDynamicClientRegistration: true,
     allowUnauthenticatedClientRegistration: true,
     // Better Auth stores this whole list on every registered client and
     // refuses a registration that asks for any other scope.
-    clientRegistrationDefaultScopes: [
-      OAUTH_SCOPE_OPENID,
-      OAUTH_SCOPE_MCP,
-      OAUTH_SCOPE_OFFLINE_ACCESS,
-    ],
+    clientRegistrationDefaultScopes:
+      extraMcpResources.length > 0
+        ? [
+            OAUTH_SCOPE_OPENID,
+            OAUTH_SCOPE_MCP,
+            OAUTH_SCOPE_CMO_MCP,
+            OAUTH_SCOPE_OFFLINE_ACCESS,
+          ]
+        : [OAUTH_SCOPE_OPENID, OAUTH_SCOPE_MCP, OAUTH_SCOPE_OFFLINE_ACCESS],
     // Allowed, not default: a default resource would also link every client
     // Web creates. The policy hook asks for it on each registration.
-    clientRegistrationAllowedResources: [mcpResourceIdentifier],
+    clientRegistrationAllowedResources: [
+      mcpResourceIdentifier,
+      ...extraMcpResources,
+    ],
     // A loopback or custom-scheme redirect, as Claude Code sends without an
     // `application_type`, makes a native client instead of a refused web one.
     clientRegistrationDefaultApplicationType: "infer",
@@ -104,6 +115,7 @@ function invalidClientMetadata(description: string): APIError {
 export function applyOAuthClientPolicy(
   ctx: { path?: string; body?: unknown },
   mcpResourceIdentifier: string,
+  extraMcpResources: readonly string[] = [],
 ): { context: { body: Record<string, unknown> } } | undefined {
   const body = ctx.body;
   if (!isRecord(body)) return;
@@ -111,14 +123,17 @@ export function applyOAuthClientPolicy(
   if (ctx.path && MANAGED_CLIENT_PATHS.has(ctx.path)) {
     const metadata = ctx.path === "/oauth2/update-client" ? body.update : body;
     const scope = isRecord(metadata) ? metadata.scope : undefined;
-    if (
-      typeof scope === "string" &&
-      scope.split(" ").includes(OAUTH_SCOPE_MCP)
-    ) {
-      throw new APIError("BAD_REQUEST", {
-        error: "invalid_scope",
-        error_description: `${OAUTH_SCOPE_MCP} is only for self-registered clients`,
-      });
+    if (typeof scope === "string") {
+      const requested = scope.split(" ");
+      const selfRegisterOnly = [OAUTH_SCOPE_MCP, OAUTH_SCOPE_CMO_MCP].find(
+        (restricted) => requested.includes(restricted),
+      );
+      if (selfRegisterOnly) {
+        throw new APIError("BAD_REQUEST", {
+          error: "invalid_scope",
+          error_description: `${selfRegisterOnly} is only for self-registered clients`,
+        });
+      }
     }
     return;
   }
@@ -137,12 +152,24 @@ export function applyOAuthClientPolicy(
   );
   if (insecure) throw invalidClientMetadata(`${insecure} must be an https URL`);
 
+  const requestedScopes =
+    typeof body.scope === "string"
+      ? body.scope.split(/\s+/).filter(Boolean)
+      : [];
+  const wantsOnlyCmoMcp =
+    extraMcpResources.length > 0 &&
+    requestedScopes.includes(OAUTH_SCOPE_CMO_MCP) &&
+    !requestedScopes.includes(OAUTH_SCOPE_MCP);
+  const resources = wantsOnlyCmoMcp
+    ? [...extraMcpResources]
+    : [mcpResourceIdentifier, ...extraMcpResources];
+
   return {
     context: {
       body: {
         ...body,
         token_endpoint_auth_method: "none",
-        resources: [mcpResourceIdentifier],
+        resources,
       },
     },
   };
@@ -185,7 +212,8 @@ export async function markSelfRegisteredClient(
     });
     selfRegistered =
       (!client?.userId && !client?.referenceId) ||
-      Boolean(client?.scopes?.includes(OAUTH_SCOPE_MCP));
+      Boolean(client?.scopes?.includes(OAUTH_SCOPE_MCP)) ||
+      Boolean(client?.scopes?.includes(OAUTH_SCOPE_CMO_MCP));
   } catch (error) {
     ctx.context.logger.error("Could not read the OAuth client's owner", error);
   }

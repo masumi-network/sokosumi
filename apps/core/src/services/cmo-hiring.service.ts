@@ -46,7 +46,9 @@ import {
   type CusoTarget,
   cmoBusinessNameFromUrl,
   cmoRunIsSlow,
+  cmoRunnerUserId,
   findCusoForBot,
+  LIVE_CUSO_WHERE,
   ONBOARDING_TURN_PREFIX,
   requireCuso,
   startCmoTurn,
@@ -1001,4 +1003,147 @@ export async function startCmoOnboarding(input: {
   });
 
   return created;
+}
+
+/**
+ * Provisions a pending CMO.xyz workspace, Project, Cuso Soko Bot, and shared
+ * room for Polar-first agent registration (ADR 0088) WITHOUT starting Brand
+ * Brain research or burning any LLM tokens.
+ *
+ * The new Soko Bot is placed in `PAUSED` status immediately so no turn,
+ * mention, or schedule can run until Polar activates the subscription (or an
+ * allowlisted tester grants Tester credits), at which point
+ * {@link startDeferredCmoResearchForProject} unpauses it and kicks off research.
+ */
+export async function provisionPendingCmoProject(input: {
+  userId: string;
+  websiteUrl: string;
+  timeZone?: string | undefined;
+}): Promise<Cuso> {
+  const businessName = cmoBusinessNameFromUrl(input.websiteUrl)
+    .slice(0, 50)
+    .padEnd(2, ".");
+  const workspace = await newOrganizationWorkspace({
+    userId: input.userId,
+    websiteUrl: input.websiteUrl,
+    businessName,
+  });
+  if (!workspace.organizationId) {
+    throw new Error("Cuso's workspace has no organization");
+  }
+
+  const project = await prisma.project.create({
+    data: {
+      workspaceId: workspace.id,
+      name: cmoProjectName(businessName),
+      websiteUrl: input.websiteUrl,
+    },
+    select: { id: true },
+  });
+
+  let sharedRoomId: string | null = null;
+  try {
+    const { createSharedSokoBot } = await import(
+      "@/services/soko-bot-shared-create.service"
+    );
+    const bot = await createSharedSokoBot({
+      callerUserId: input.userId,
+      workspaceId: workspace.id,
+      projectId: project.id,
+      name: CUSO_NAME,
+      versionId: CMO_SOKO_BOT_VERSION_ID,
+      ...(input.timeZone ? { timezone: input.timeZone } : {}),
+    });
+    sharedRoomId = bot.sharedRoomId;
+    await prisma.sokoBot.update({
+      where: { id: bot.id },
+      data: { status: "PAUSED" },
+    });
+    const cuso = await findCusoForBot(bot.id);
+    if (!cuso) throw new Error("Cuso was not created");
+    return cuso;
+  } catch (error) {
+    if (sharedRoomId) {
+      await prisma.chatRoom
+        .delete({ where: { id: sharedRoomId } })
+        .catch(() => undefined);
+    }
+    await prisma.project
+      .delete({ where: { id: project.id } })
+      .catch(() => undefined);
+    throw error;
+  }
+}
+
+/**
+ * Automatically starts Brand Brain research when a Polar-first MCP-registered
+ * Cuso receives its first active subscription payment or tester credits
+ * (ADR 0088).
+ *
+ * Strictly scoped to a live `PAUSED` Cuso with no Brand Brain and no prior
+ * onboarding research turn, claimed atomically with `updateMany` so racing
+ * webhook deliveries never start duplicate research turns.
+ */
+export async function startDeferredCmoResearchForProject(
+  projectId: string,
+): Promise<{ started: boolean; turnId?: string }> {
+  const bot = await prisma.sokoBot.findFirst({
+    where: { ...LIVE_CUSO_WHERE, projectId, status: "PAUSED" },
+    select: { id: true },
+  });
+  if (!bot) return { started: false };
+
+  const cuso = await findCusoForBot(bot.id);
+  if (!cuso || parseBrandBrain(cuso.brandBrain)) {
+    return { started: false };
+  }
+
+  const priorTurn = await newestResearchTurn(cuso.sokoBotId);
+  if (priorTurn) {
+    return { started: false };
+  }
+
+  const runnerUserId = await cmoRunnerUserId(cuso);
+  if (!runnerUserId) {
+    return { started: false };
+  }
+
+  const claimed = await prisma.sokoBot.updateMany({
+    where: { id: cuso.sokoBotId, ...LIVE_CUSO_WHERE, status: "PAUSED" },
+    data: { status: "IDLE" },
+  });
+  if (claimed.count === 0) {
+    return { started: false };
+  }
+
+  waitUntil(
+    runAsBackgroundWork(() => learnCmoBrandVisual(cuso).catch(() => undefined)),
+  );
+  waitUntil(
+    runAsBackgroundWork(() =>
+      captureCmoHomepage(cuso)
+        .then(() => documentCmoSitePages(cuso.sokoBotId))
+        .catch(() => undefined),
+    ),
+  );
+
+  try {
+    const started = await startCmoResearch(
+      cuso,
+      runnerUserId,
+      `${ONBOARDING_TURN_PREFIX}${cuso.sokoBotId}`,
+    );
+    return { started: true, turnId: started.turnId };
+  } catch (error) {
+    recordCoreWarning(
+      { operation: "cmo_deferred_research", sokoBot: { id: cuso.sokoBotId } },
+      {
+        message: "Deferred CMO research turn did not start after subscription",
+        why: "Starting the research turn failed",
+        fix: "Retry onboarding research for this Cuso. Check warnings[].failure for the error.",
+      },
+      { failure: messageSafeErrorFields(error) },
+    );
+    return { started: false };
+  }
 }

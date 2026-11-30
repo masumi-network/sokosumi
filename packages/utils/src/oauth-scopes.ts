@@ -6,11 +6,14 @@
  * - `offline_access` — refresh tokens (new access tokens without re-consent)
  * - `sokosumi:mcp` — calling Core's MCP server at `{origin}/mcp` (ADR 0076).
  *   Never grants `/v1`.
+ * - `cmo:mcp` — calling CMO.xyz's dedicated MCP server at `/mcp/cmo` and
+ *   `https://mcp.cmo.xyz` (ADR 0088). Never grants `/v1` or `/mcp`.
  */
 export const OAUTH_SCOPE_OPENID = "openid";
 export const OAUTH_SCOPE_CORE_API = "sokosumi:api";
 export const OAUTH_SCOPE_OFFLINE_ACCESS = "offline_access";
 export const OAUTH_SCOPE_MCP = "sokosumi:mcp";
+export const OAUTH_SCOPE_CMO_MCP = "cmo:mcp";
 
 /**
  * Scopes the OAuth provider offers web clients. CMO requests exactly this list

@@ -7,6 +7,7 @@ import {
   hasOAuthScope,
   hasOfflineAccessOAuthScope,
   OAUTH_PROVIDER_SCOPES,
+  OAUTH_SCOPE_CMO_MCP,
   OAUTH_SCOPE_CORE_API,
   OAUTH_SCOPE_MCP,
   OAUTH_SCOPE_OFFLINE_ACCESS,
@@ -68,9 +69,11 @@ describe("oauth scopes", () => {
     expect(hasOfflineAccessOAuthScope(undefined)).toBe(false);
   });
 
-  it("keeps the MCP scope out of the scopes CMO requests", () => {
+  it("keeps the MCP scopes out of the scopes CMO web sign-in requests", () => {
     expect(OAUTH_SCOPE_MCP).toBe("sokosumi:mcp");
+    expect(OAUTH_SCOPE_CMO_MCP).toBe("cmo:mcp");
     expect(OAUTH_PROVIDER_SCOPES).not.toContain(OAUTH_SCOPE_MCP);
+    expect(OAUTH_PROVIDER_SCOPES).not.toContain(OAUTH_SCOPE_CMO_MCP);
   });
 
   it("detects any scope in a list or a space-separated string", () => {

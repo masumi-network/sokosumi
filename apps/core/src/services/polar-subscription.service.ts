@@ -7,6 +7,7 @@ import {
 import { getNextMonthlyPeriodEnd } from "@sokosumi/database/helpers";
 import { netTable, netType, sharedTable } from "@sokosumi/database/sql-tables";
 import { convertCreditsToCents } from "@sokosumi/utils";
+import { waitUntil } from "@vercel/functions";
 import { err, ok, type Result } from "neverthrow";
 import { z } from "zod";
 
@@ -23,6 +24,7 @@ import {
 } from "@/lib/db/network-scope";
 import prisma from "@/lib/db/prisma";
 import { serializableTransaction } from "@/lib/db/transaction";
+import { runAsBackgroundWork } from "@/lib/evlog";
 import { cmoProductMetadataSchema } from "@/services/cmo-catalog.service";
 import { LIVE_CUSO_WHERE } from "@/services/cmo-cuso.service";
 import { grantPolarCredits } from "@/services/polar-credit-grant.service";
@@ -462,6 +464,20 @@ export async function handlePolarOrderPaid(
     (tx) => recordLastPaidOrder(tx, null),
   );
   if (granted === "not_live") reportNotLive(event, extra);
+  if (granted === "granted") {
+    // Polar-first MCP registrations wait in PAUSED state until the first paid
+    // order lands (ADR 0088). Kick off deferred Brand Brain research now that
+    // both subscription and first-month credits are recorded.
+    waitUntil(
+      runAsBackgroundWork(() =>
+        import("@/services/cmo-hiring.service")
+          .then(({ startDeferredCmoResearchForProject }) =>
+            startDeferredCmoResearchForProject(row.projectId),
+          )
+          .catch(() => undefined),
+      ),
+    );
+  }
   if (granted === "refunded") {
     // Polar refunded it before its payment arrived: still the last paid
     // order, marked refunded, so a yearly plan grants no month of it.
