@@ -116,6 +116,7 @@ describe("SEO keyword reach sections", () => {
           suggestions: null,
         },
       ],
+      articleIdeasCause: "competition",
     });
     const reach = screen.getByTestId("seo-feature-reach");
     expect(reach.hasAttribute("open")).toBe(false);
@@ -143,6 +144,12 @@ describe("SEO keyword reach sections", () => {
     const ideas = screen.getByTestId("seo-article-ideas");
     expect(
       within(ideas).getByText("A forum in the results · position 12"),
+    ).toBeTruthy();
+    // The keyword verdict that started the search, in the fold.
+    expect(
+      within(ideas).getByText(
+        "The audit looked for these topics because no keyword with a high chance to convert has low competition.",
+      ),
     ).toBeTruthy();
   });
 

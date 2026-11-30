@@ -2,86 +2,77 @@ import { seoClickGain } from "./seo-keyword-map-model";
 import { MEDIUM_DIFFICULTY_FROM } from "./seo-keyword-recommendations";
 import type { SeoKeywordGroup } from "./seo-keyword-rows-model";
 
+/**
+ * Extra clicks a month at position 3 an idea must bring to be recommended. An absolute floor, the same for
+ * every audit: the market median it replaced was 0 on most audits (the AWR curve gives +0 at position 10
+ * below about 62 searches), so it let every idea through.
+ */
+export const MIN_GAIN_AT_3 = 5;
+
 type Reason =
   | "priority"
-  | "fitUnknown"
+  | "needsAssessment"
   | "medium"
   | "low"
   | "difficultyUnknown"
   | "competition"
   | "gainUnknown"
   | "noGain"
-  | "smallerGain"
-  | "smallerLift";
+  | "smallGain";
 export type IdeaAssessment = {
   reason: Reason;
+  /** Extra clicks a month at position 10, as the table shows them. */
   extra: number | null;
-  lift: number | null;
+  /** Extra clicks a month at position 3: the rule's measure. */
+  gain3: number | null;
   order: number;
 };
+/** Why no idea is recommended, from the most to the least telling cause. */
+export type ShortlistCause =
+  | "needsAssessment"
+  | "fit"
+  | "competition"
+  | "demand";
 
-function estimate(group: SeoKeywordGroup) {
-  const extra = seoClickGain(group.clicks)?.top10 ?? null;
-  const lift =
-    extra !== null && group.clicks && group.clicks.now > 0
-      ? extra / group.clicks.now
-      : null;
-  return { extra, lift };
-}
-
-function median(values: number[]) {
-  const sorted = values.toSorted((a, b) => a - b);
-  const mid = Math.floor(sorted.length / 2);
-  return sorted.length
-    ? (sorted[mid] + sorted[Math.floor((sorted.length - 1) / 2)]) / 2
-    : 0;
-}
-
-/** Compare against the whole market, so typing into the filter never improves an idea's standing. */
-export function assessKeywordIdeas(
-  ideas: SeoKeywordGroup[],
-  reference = ideas,
-) {
-  const market = ({ lead }: SeoKeywordGroup) =>
-    JSON.stringify([lead.countryCode, lead.languageCode]);
-  const thresholds = new Map(
-    [...Map.groupBy(reference, market)].map(([key, rows]) => {
-      const gains = rows.map(estimate);
-      return [
-        key,
-        {
-          extra: median(
-            gains.flatMap(({ extra }) => (extra !== null ? [extra] : [])),
-          ),
-          lift: median(
-            gains.flatMap(({ lift }) => (lift !== null ? [lift] : [])),
-          ),
-        },
-      ];
-    }),
-  );
+/** Recommended: a high chance to convert, low competition, and at least MIN_GAIN_AT_3 more clicks at #3. */
+export function assessKeywordIdeas(ideas: SeoKeywordGroup[]) {
   const assessments = new Map<string, IdeaAssessment>();
   for (const [order, idea] of ideas.entries()) {
-    const { extra, lift } = estimate(idea);
-    const threshold = thresholds.get(market(idea));
+    const gain = seoClickGain(idea.clicks);
+    const extra = gain?.top10 ?? null;
+    const gain3 = gain?.top3 ?? null;
     let reason: Reason = "priority";
-    if (!idea.conversion) reason = "fitUnknown";
+    if (!idea.conversion) reason = "needsAssessment";
     else if (idea.conversion !== "high") reason = idea.conversion;
     else if (idea.difficulty === null) reason = "difficultyUnknown";
     else if (idea.difficulty >= MEDIUM_DIFFICULTY_FROM) reason = "competition";
-    else if (extra === null) reason = "gainUnknown";
-    else if (extra === 0) reason = "noGain";
-    else if (threshold && extra < threshold.extra) reason = "smallerGain";
-    else if (threshold && lift !== null && lift < threshold.lift)
-      reason = "smallerLift";
-    assessments.set(idea.lead.id, {
-      reason,
-      extra,
-      lift,
-      order,
-    });
+    else if (gain3 === null) reason = "gainUnknown";
+    else if (gain3 === 0) reason = "noGain";
+    else if (gain3 < MIN_GAIN_AT_3) reason = "smallGain";
+    assessments.set(idea.lead.id, { reason, extra, gain3, order });
   }
   return assessments;
+}
+
+/**
+ * The cause when no idea is recommended; null when one is, or with no ideas. Most ideas unassessed comes
+ * first: the other causes would rest on a few labels. Then no high chance to convert, then competition on
+ * every high one, else too few clicks.
+ */
+export function shortlistCause(
+  assessments: ReadonlyMap<string, IdeaAssessment>,
+): ShortlistCause | null {
+  const reasons = [...assessments.values()].map(({ reason }) => reason);
+  if (!reasons.length || reasons.includes("priority")) return null;
+  const unassessed = reasons.filter((r) => r === "needsAssessment").length;
+  if (unassessed * 2 > reasons.length) return "needsAssessment";
+  const high = reasons.filter(
+    (r) => !["needsAssessment", "medium", "low"].includes(r),
+  );
+  if (!high.length) return "fit";
+  if (high.every((r) => r === "competition" || r === "difficultyUnknown"))
+    return "competition";
+  return "demand";
 }
 
 export function priorityFirst(a?: IdeaAssessment, b?: IdeaAssessment) {
@@ -89,8 +80,8 @@ export function priorityFirst(a?: IdeaAssessment, b?: IdeaAssessment) {
     Number(b?.reason === "priority") - Number(a?.reason === "priority");
   if (priority || !a || !b) return priority;
   return (
+    (b.gain3 ?? -1) - (a.gain3 ?? -1) ||
     (b.extra ?? -1) - (a.extra ?? -1) ||
-    (b.lift ?? 0) - (a.lift ?? 0) ||
     a.order - b.order
   );
 }
