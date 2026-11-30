@@ -13441,7 +13441,18 @@
         },
         "legalNameRequired": "Indica primero el nombre legal de la empresa.",
         "save": "Guardar perfil",
-        "saved": "Perfil guardado"
+        "saved": "Perfil guardado",
+        "summary": {
+          "legalName": "Nombre legal",
+          "noName": "Todavía sin nombre legal",
+          "tradingAs": "opera como {name}",
+          "headcount": "{count, plural, one {# persona} other {# personas}}",
+          "edit": "Editar",
+          "add": "Añadir",
+          "completeness": "{filled} de {total} datos que necesita una sala",
+          "missing": "Falta: {facts}",
+          "sectionEmpty": "Todavía no hay nada."
+        }
       },
       "team": {
         "emptyTitle": "Todavía no hay nadie en el equipo",
