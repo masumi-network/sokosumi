@@ -94,3 +94,149 @@ export function seoFixCheckTarget(
     languageCode: source.languageCode,
   };
 }
+
+type Observation = ProjectSeoWorkspace["observations"][number];
+type Analyses = ProjectSeoWorkspace["analyses"];
+
+function selectionKey(workspace: ProjectSeoWorkspace): string {
+  const { id, version, pageIds, from, to } = workspace.scope;
+  return JSON.stringify([
+    workspace.projectId,
+    workspace.auditId,
+    id,
+    version,
+    pageIds,
+    from,
+    to,
+  ]);
+}
+
+function readsPage(pageIds: string[], pageId: string): boolean {
+  return pageIds.length === 1 && pageIds[0] === pageId;
+}
+
+export interface SeoFixCheckReceipt {
+  action: Pick<ProjectSeoAction, "id" | "observationId" | "title">;
+  findings: Pick<
+    ProjectSeoWorkspace["findings"][number],
+    "pageUrl" | "rowId" | "device"
+  >[];
+  source: Observation;
+  selection: string;
+  pageId: string;
+  analysis: Analyses[number];
+}
+
+export function seoFixCheckReceipt(
+  action: ProjectSeoAction,
+  target: Extract<SeoFixCheck, { ok: true }>,
+  workspace: ProjectSeoWorkspace,
+  accepted: Analyses,
+): SeoFixCheckReceipt | null {
+  const source = workspace.observations.find(
+    ({ id }) => id === action.observationId,
+  );
+  if (!source) return null;
+  // The mutation returns a workspace. Track the check only if its new Task is unambiguous.
+  const previous = new Set(workspace.analyses.map(({ id }) => id));
+  const candidates = accepted.filter(
+    (analysis) =>
+      analysis.kind === "page_check" &&
+      readsPage(analysis.pageIds, target.page.id) &&
+      !previous.has(analysis.id),
+  );
+  const [analysis] = candidates;
+  if (candidates.length !== 1 || !analysis?.taskId) return null;
+  return {
+    action,
+    findings: workspace.findings.filter(
+      (finding) =>
+        finding.observationId === source.id &&
+        action.findingIds.includes(finding.id),
+    ),
+    source,
+    selection: selectionKey(workspace),
+    pageId: target.page.id,
+    analysis,
+  };
+}
+
+type SeoFixCheckOutcome =
+  | "waiting"
+  | "gone"
+  | "completed"
+  | "fixed"
+  | "failing";
+
+export function seoFixCheckOutcome(
+  receipt: SeoFixCheckReceipt,
+  workspace: ProjectSeoWorkspace,
+): SeoFixCheckOutcome {
+  if (selectionKey(workspace) !== receipt.selection) return "gone";
+  const { analysis, pageId, source } = receipt;
+  const sourceTime = +new Date(source.observedAt);
+  const acceptedTime = +new Date(analysis.createdAt);
+  if (
+    analysis.status === "failed" ||
+    workspace.analyses.some(
+      (item) => item.id === analysis.id && item.status === "failed",
+    )
+  )
+    return "gone";
+  const read = workspace.observations.find(
+    (row) =>
+      row.kind === "page_check" &&
+      row.sourceTaskId === analysis.taskId &&
+      readsPage(row.pageIds, pageId) &&
+      row.countryCode === source.countryCode &&
+      row.languageCode === source.languageCode &&
+      +new Date(row.observedAt) >= acceptedTime &&
+      +new Date(row.observedAt) > sourceTime,
+  );
+  if (!read) return "waiting";
+  const readTime = +new Date(read.observedAt);
+  const action = workspace.actions.find(
+    (item) => item.id === receipt.action.id && item.observationId === source.id,
+  );
+  if (
+    action?.lastCheckAt &&
+    +new Date(action.lastCheckAt) === readTime &&
+    action.lastCheckResult
+  )
+    return action.lastCheckResult;
+
+  const diff = workspace.runs?.find(
+    (run) => run.observationId === read.id,
+  )?.runDiff;
+  const uniqueOriginal = workspace.observations.filter(
+    (row) =>
+      row.kind === source.kind &&
+      +new Date(row.observedAt) === sourceTime &&
+      row.pageIds.includes(pageId) &&
+      row.countryCode === source.countryCode &&
+      row.languageCode === source.languageCode &&
+      row.rulebookVersion === source.rulebookVersion,
+  );
+  if (
+    diff?.comparable &&
+    !diff.rulebookChange &&
+    read.kind === source.kind &&
+    read.source === source.source &&
+    read.rulebookVersion === source.rulebookVersion &&
+    +new Date(diff.from) === sourceTime &&
+    +new Date(diff.to) === readTime &&
+    uniqueOriginal.length === 1 &&
+    uniqueOriginal[0].id === source.id &&
+    receipt.findings.length > 0 &&
+    receipt.findings.every((finding) =>
+      diff.fixed.some(
+        (issue) =>
+          issue.rowId === finding.rowId &&
+          issue.device === finding.device &&
+          seoPageKey(issue.pageUrl) === seoPageKey(finding.pageUrl),
+      ),
+    )
+  )
+    return "fixed";
+  return "completed";
+}

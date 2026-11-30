@@ -15930,10 +15930,13 @@
         "action": "Fix prüfen",
         "checking": "Diese Seite wird geprüft",
         "running": "Eine Prüfung läuft",
-        "queued": "Kostenlose Prüfung angefordert. Diese Aktion zeigt das Ergebnis, sobald die Seite gelesen ist.",
+        "queued": "Kostenlose erneute Seitenprüfung angefordert.",
         "help": "Prüft den HTML-Code dieser Seite erneut auf das gemeldete Problem. Kostet 0 Credits.",
         "fixed": "In der Prüfung am {day} behoben",
-        "failing": "Schlägt in der Prüfung am {day} weiterhin fehl"
+        "failing": "Schlägt in der Prüfung am {day} weiterhin fehl",
+        "completed": "Erneute Seitenprüfung abgeschlossen.",
+        "confirmed": "Behoben: „{title}“.",
+        "stillFailing": "Weiterhin fehlerhaft: „{title}“."
       },
       "siteCrawl": {
         "title": "Site crawl",

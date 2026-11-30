@@ -4,7 +4,10 @@ import type { ProjectSeoAction } from "@sokosumi/core-client";
 import { useTranslations } from "next-intl";
 import { useRef } from "react";
 import { toast } from "sonner";
-import { seoFixCheckTarget } from "./seo-action-check-model";
+import {
+  seoFixCheckReceipt,
+  seoFixCheckTarget,
+} from "./seo-action-check-model";
 import { seoPageFixCheckBody } from "./seo-first-check-model";
 import { seoRunningCheck } from "./seo-setup-model";
 import type { SeoWorkspaceModel } from "./use-seo-workspace";
@@ -62,6 +65,16 @@ export function useSeoActionCheck(
       await model.execute(
         { kind: "request_analysis", body },
         t("fixCheck.queued"),
+        undefined,
+        (analyses) => {
+          const receipt = seoFixCheckReceipt(
+            action,
+            target,
+            model.data,
+            analyses,
+          );
+          if (receipt) model.trackFixCheck(receipt);
+        },
       );
     } finally {
       pressing.current = false;

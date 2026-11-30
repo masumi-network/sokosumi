@@ -15930,10 +15930,13 @@
         "action": "Check fix",
         "checking": "Checking this page",
         "running": "A check is running",
-        "queued": "Free check requested. This action shows the result once the page is read.",
+        "queued": "Free page recheck requested.",
         "help": "Rechecks this page’s HTML for the reported issue. Costs 0 credits.",
         "fixed": "Fixed in the check on {day}",
-        "failing": "Still failing in the check on {day}"
+        "failing": "Still failing in the check on {day}",
+        "completed": "Page recheck completed.",
+        "confirmed": "Fixed: “{title}”.",
+        "stillFailing": "Still failing: “{title}”."
       },
       "siteCrawl": {
         "title": "Site crawl",

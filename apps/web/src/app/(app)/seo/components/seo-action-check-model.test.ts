@@ -1,9 +1,14 @@
 import type {
   ProjectSeoAction,
+  ProjectSeoRun,
   ProjectSeoWorkspace,
 } from "@sokosumi/core-client";
 import { describe, expect, it } from "vitest";
-import { seoFixCheckTarget } from "./seo-action-check-model";
+import {
+  seoFixCheckOutcome,
+  seoFixCheckReceipt,
+  seoFixCheckTarget,
+} from "./seo-action-check-model";
 import { seoTestObservation, seoTestWorkspace } from "./seo-test-fixture";
 
 const OBSERVATION = "5b0f4c1e-4a55-4a43-9a41-0f2f4f7f2b10";
@@ -190,5 +195,141 @@ describe("seoFixCheckTarget", () => {
           .ok,
         status,
       ).toBe(true);
+  });
+});
+
+describe("check fix receipt", () => {
+  function receiptFixture() {
+    const before = checked("O-02");
+    const action = fix();
+    const target = seoFixCheckTarget(action, before);
+    if (!target.ok) throw new Error("Expected a recheck target");
+    const taskId = "recheck-task";
+    const observation = {
+      ...before.observations[0],
+      id: "recheck-observation",
+      sourceTaskId: taskId,
+      observedAt: new Date("2026-01-04T12:00:00Z"),
+    };
+    const after: ProjectSeoWorkspace = {
+      ...before,
+      observations: [observation, ...before.observations],
+      analyses: [
+        {
+          id: "recheck-analysis",
+          kind: "page_check",
+          status: "completed",
+          taskId,
+          pageIds: [target.page.id],
+          scopeVersion: before.scope.version,
+          createdAt: new Date("2026-01-04T11:59:00Z"),
+        },
+      ],
+    };
+    const receipt = () =>
+      seoFixCheckReceipt(action, target, before, after.analyses);
+    return { action, after, before, observation, receipt };
+  }
+
+  it("reports a completed page check when the action disappears without an explicit result", () => {
+    const { after, receipt } = receiptFixture();
+    const json = JSON.parse(JSON.stringify(after));
+    expect(seoFixCheckOutcome(receipt()!, json)).toBe("completed");
+  });
+
+  it("does not pick a task when the mutation response contains two new page checks", () => {
+    const { action, after, before } = receiptFixture();
+    const target = seoFixCheckTarget(action, before);
+    if (!target.ok) throw new Error("Expected a recheck target");
+    expect(
+      seoFixCheckReceipt(action, target, before, [
+        ...after.analyses,
+        {
+          ...after.analyses[0],
+          id: "another-analysis",
+          taskId: "another-task",
+        },
+      ]),
+    ).toBeNull();
+  });
+
+  it("does not treat another Task's report or another selection as the recheck", () => {
+    const { after, observation, receipt } = receiptFixture();
+    const tracked = receipt()!;
+    expect(
+      seoFixCheckOutcome(tracked, {
+        ...after,
+        observations: [{ ...observation, sourceTaskId: "another-task" }],
+      }),
+    ).toBe("waiting");
+    expect(
+      seoFixCheckOutcome(tracked, {
+        ...after,
+        scope: { ...after.scope, version: after.scope.version + 1 },
+      }),
+    ).toBe("gone");
+  });
+
+  it("reports a fix only when Core identifies the exact issue and original run", () => {
+    const { after, before, observation, receipt } = receiptFixture();
+    const tracked = receipt()!;
+    const diff: NonNullable<ProjectSeoRun["runDiff"]> = {
+      from: before.observations[0].observedAt,
+      to: observation.observedAt,
+      comparable: true,
+      new: [],
+      newCount: 0,
+      fixed: [
+        {
+          rowId: "O-02",
+          title: "Missing title",
+          pageUrl: "https://example.com/",
+          device: null,
+          severity: "major",
+        },
+      ],
+      fixedCount: 1,
+      stillOpen: [],
+      stillOpenCount: 0,
+      notCheckedAgain: 0,
+      notCheckedBefore: 0,
+      numbers: {
+        issues: { from: 1, to: 0 },
+        moves: [],
+        moveCount: 0,
+        pageLinks: [],
+      },
+    };
+    after.runs = [
+      {
+        observationId: observation.id,
+        kind: observation.kind,
+        observedAt: observation.observedAt,
+        issues: 0,
+        seconds: 60,
+        runDiff: diff,
+      },
+    ];
+    expect(seoFixCheckOutcome(tracked, after)).toBe("fixed");
+    diff.fixed[0].device = "desktop";
+    expect(seoFixCheckOutcome(tracked, after)).toBe("completed");
+    diff.fixed[0].device = null;
+    diff.from = new Date("2026-01-02T12:00:00Z");
+    expect(seoFixCheckOutcome(tracked, after)).toBe("completed");
+  });
+
+  it("uses the action's explicit result only when the linked check decided it", () => {
+    const { action, after, before, observation, receipt } = receiptFixture();
+    after.actions = [
+      {
+        ...action,
+        lastCheckResult: "failing",
+        lastCheckAt: before.observations[0].observedAt,
+      },
+    ];
+    const tracked = receipt()!;
+    expect(seoFixCheckOutcome(tracked, after)).toBe("completed");
+    after.actions[0].lastCheckAt = observation.observedAt;
+    expect(seoFixCheckOutcome(tracked, after)).toBe("failing");
   });
 });

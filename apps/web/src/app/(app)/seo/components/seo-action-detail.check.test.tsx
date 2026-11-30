@@ -117,9 +117,7 @@ describe("SEO action detail check", () => {
         idempotencyKey: `key:${JSON.stringify(["fix-check", OBSERVATION, "a1", SEO_TEST_PAGE])}`,
       },
     });
-    expect(success).toBe(
-      "Free check requested. This action shows the result once the page is read.",
-    );
+    expect(success).toBe("Free page recheck requested.");
   });
 
   it("starts one check on a double press", async () => {

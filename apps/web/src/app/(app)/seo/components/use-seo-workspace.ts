@@ -18,6 +18,7 @@ import {
   shouldRetrySeoLoad,
 } from "@/app/seo/seo-load-error-model";
 import { useLatestRef } from "@/hooks/effects/use-latest-ref";
+import { useSeoFixCheckResults } from "@/hooks/effects/use-seo-fix-check-results";
 import { useSeoWorkspaceSessionGuard } from "@/hooks/effects/use-seo-workspace-session-guard";
 import { CommonErrorCode } from "@/lib/actions/errors/error-codes/common";
 import { mutateSeo } from "@/lib/actions/seo/action";
@@ -149,6 +150,11 @@ export function useSeoWorkspace(initialData: ProjectSeoWorkspace) {
   const data = result.data ?? initialData;
   const google = useSeoConnectionStatus("search_console").status;
   const setupIdentity = JSON.stringify([identity, owner.kind, owner.id]);
+  const sessionKey = JSON.stringify([setupIdentity, session?.session.id]);
+  const trackFixCheck = useSeoFixCheckResults(
+    result.isPlaceholderData ? undefined : result.data,
+    sessionKey,
+  );
   const [googleSkippedFor, setGoogleSkippedFor] = useState<string | null>(null);
   const accountChosen =
     google.data?.status === "connected" || googleSkippedFor === setupIdentity;
@@ -272,7 +278,6 @@ export function useSeoWorkspace(initialData: ProjectSeoWorkspace) {
     }
     return value;
   }
-  const sessionKey = JSON.stringify([setupIdentity, session?.session.id]);
   const activeSessionKey = useRef<string | null>(sessionKey);
   const unconfirmed = useRef<{
     toastId: string;
@@ -285,6 +290,7 @@ export function useSeoWorkspace(initialData: ProjectSeoWorkspace) {
     command: SeoCommand,
     success = t("saved"),
     handleRefusal?: (kind: string | undefined) => boolean,
+    onAnalysisAccepted?: (analyses: ProjectSeoWorkspace["analyses"]) => void,
   ) {
     if (pendingRef.current || activeSessionKey.current !== sessionKey)
       return false;
@@ -402,6 +408,7 @@ export function useSeoWorkspace(initialData: ProjectSeoWorkspace) {
       )
         await brief.invalidate();
       toast.success(success);
+      if (response.value) onAnalysisAccepted?.(response.value);
       setDialog(null);
       await refetchForViewer();
       return true;
@@ -650,6 +657,7 @@ export function useSeoWorkspace(initialData: ProjectSeoWorkspace) {
     openAnalysis,
     openMonitor,
     checkInFlight,
+    trackFixCheck,
     filteredCompetitors,
     toggleKeyword,
     openKeywordEdit,
