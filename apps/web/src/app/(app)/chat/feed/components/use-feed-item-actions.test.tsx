@@ -11,14 +11,17 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ROOM_MENTION_ALL_ID } from "@/app/chat/components/room-helpers";
 import { buildRoomMentionIndex } from "@/app/chat/components/room-mention-index";
 import messages from "@/messages/en.json";
+import { chatQueryKeys } from "@/queries/chat";
 
 import {
   canMarkFeedMessageDone,
   feedReplySend,
   useFeedDone,
+  useFeedReply,
 } from "./use-feed-item-actions";
 
-const { setLoopMock, toastErrorMock } = vi.hoisted(() => ({
+const { sendMock, setLoopMock, toastErrorMock } = vi.hoisted(() => ({
+  sendMock: vi.fn(),
   setLoopMock: vi.fn(),
   toastErrorMock: vi.fn(),
 }));
@@ -26,7 +29,7 @@ const { setLoopMock, toastErrorMock } = vi.hoisted(() => ({
 vi.mock("@/app/chat/signal-actions", () => ({
   setChatSignalLoopAction: setLoopMock,
 }));
-vi.mock("@/app/chat/actions", () => ({ sendRoomMessageAction: vi.fn() }));
+vi.mock("@/app/chat/actions", () => ({ sendRoomMessageAction: sendMock }));
 vi.mock("sonner", () => ({ toast: { error: toastErrorMock } }));
 
 const ME = "user-me";
@@ -50,6 +53,14 @@ function item(msg: ChatRoomMessage): ChatFeedItem {
     room: { id: "room-1", name: "launch", kind: "channel" },
     message: msg,
   };
+}
+
+function wrapperFor(client: QueryClient) {
+  return ({ children }: { children: ReactNode }) => (
+    <NextIntlClientProvider locale="en" messages={messages}>
+      <QueryClientProvider client={client}>{children}</QueryClientProvider>
+    </NextIntlClientProvider>
+  );
 }
 
 function deferred<T>() {
@@ -87,7 +98,8 @@ describe("useFeedDone", () => {
 
   // Two Done clicks in flight: the one that fails must come back open, and
   // its rollback must not reopen the other. A page read that started before
-  // the save hands back the message open; it must still show done.
+  // the save hands back the message open; it must still show done. Only a
+  // saved Done takes the message off catch-up.
   it("rolls back only the failed save and outlasts a stale page", async () => {
     const first = deferred<unknown>();
     const second = deferred<unknown>();
@@ -95,12 +107,11 @@ describe("useFeedDone", () => {
       .mockReturnValueOnce(first.promise)
       .mockReturnValueOnce(second.promise);
     const client = new QueryClient();
-    const wrapper = ({ children }: { children: ReactNode }) => (
-      <NextIntlClientProvider locale="en" messages={messages}>
-        <QueryClientProvider client={client}>{children}</QueryClientProvider>
-      </NextIntlClientProvider>
-    );
-    const { result } = renderHook(() => useFeedDone(), { wrapper });
+    const catchUp = chatQueryKeys.catchUpSummary();
+    client.setQueryData(catchUp, {});
+    const { result } = renderHook(() => useFeedDone(), {
+      wrapper: wrapperFor(client),
+    });
     // Each read hands the hook the message as an old page holds it: open.
     const closedAt = (id: string) =>
       result.current.withDone(message(id)).signal?.loopClosedAt ?? null;
@@ -120,6 +131,7 @@ describe("useFeedDone", () => {
     expect(toastErrorMock).toHaveBeenCalledWith(
       messages.App.Channels.Feed.doneError,
     );
+    expect(client.getQueryState(catchUp)?.isInvalidated).toBe(false);
 
     const saved = message("m2", {
       signal: {
@@ -135,6 +147,61 @@ describe("useFeedDone", () => {
       expect(closedAt("m2")).toEqual(new Date("2026-11-30T10:00:00Z")),
     );
     expect(closedAt("m1")).toBeNull();
+    expect(client.getQueryState(catchUp)?.isInvalidated).toBe(true);
+  });
+});
+
+describe("useFeedReply", () => {
+  beforeEach(() => {
+    sendMock.mockReset();
+    toastErrorMock.mockReset();
+  });
+
+  // A failed send must hand the draft back (ok: false) and free the composer
+  // for the next try; a second send while one is in flight is refused.
+  it("refuses a second send in flight and hands a failed draft back", async () => {
+    const pending = deferred<unknown>();
+    sendMock.mockReturnValueOnce(pending.promise);
+    const onSent = vi.fn();
+    const { result } = renderHook(
+      () =>
+        useFeedReply({
+          item: item(message("root")),
+          currentUserId: ME,
+          onSent,
+        }),
+      { wrapper: wrapperFor(new QueryClient()) },
+    );
+    const request = {
+      content: "on it",
+      mentionedIds: [],
+      clientMessageId: "client-1",
+    } as unknown as Parameters<typeof result.current.send>[0];
+    const index = buildRoomMentionIndex(null, ME, "Everyone");
+
+    let started!: boolean;
+    act(() => {
+      started = result.current.onBeforeSend();
+    });
+    expect(started).toBe(true);
+    const sending = result.current.send(request, index);
+    expect(result.current.onBeforeSend()).toBe(false);
+
+    let outcome: unknown;
+    await act(async () => {
+      pending.resolve({ ok: false, error: { message: null } });
+      outcome = await sending;
+    });
+    expect(outcome).toEqual({ ok: false });
+    expect(onSent).not.toHaveBeenCalled();
+    expect(toastErrorMock).toHaveBeenCalledWith(
+      messages.App.Channels.Signals.Briefing.replyError,
+    );
+    expect(result.current.isSending).toBe(false);
+    act(() => {
+      started = result.current.onBeforeSend();
+    });
+    expect(started).toBe(true);
   });
 });
 

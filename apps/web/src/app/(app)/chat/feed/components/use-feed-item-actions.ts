@@ -1,7 +1,7 @@
 "use client";
 
 import type { ChatFeedItem, ChatRoomMessage } from "@sokosumi/core-client";
-import { useMutation } from "@tanstack/react-query";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
 import { useRef, useState } from "react";
 import { toast } from "sonner";
@@ -16,6 +16,7 @@ import type {
 } from "@/app/chat/components/room-session-composer";
 import { setChatSignalLoopAction } from "@/app/chat/signal-actions";
 import { signalNeedsReader } from "@/components/chat/signals/signal-chips";
+import { chatQueryKeys } from "@/queries/chat";
 
 /** Done is offered where the message waits on this reader and is still open. */
 export function canMarkFeedMessageDone(
@@ -41,6 +42,7 @@ export function canMarkFeedMessageDone(
  */
 export function useFeedDone() {
   const t = useTranslations("App.Channels.Feed");
+  const queryClient = useQueryClient();
   const [closedAt, setClosedAt] = useState<ReadonlyMap<string, Date>>(
     () => new Map(),
   );
@@ -64,6 +66,10 @@ export function useFeedDone() {
       if (saved.signal?.loopClosedAt) {
         record(saved.id, saved.signal.loopClosedAt);
       }
+      // A closed message leaves catch-up too, which sits next to the Feed.
+      void queryClient.invalidateQueries({
+        queryKey: chatQueryKeys.catchUpSummary(),
+      });
     },
     onError: (_error, message) => {
       record(message.id, null);
@@ -78,6 +84,11 @@ export function useFeedDone() {
       : message;
   };
   return { markDone: mutate, withDone };
+}
+
+/** The Thread a reply to this message goes in: Core files a reply to a reply under its root. */
+export function feedThreadRootId(message: ChatRoomMessage): string {
+  return message.parentMessageId ?? message.id;
 }
 
 /** The send a Feed reply makes: into the message's Thread, with its mentions. */
@@ -100,8 +111,7 @@ export function feedReplySend(
     content: request.content,
     mentionedCoworkerIds,
     options: {
-      // Core also files a reply to a reply under its root.
-      parentMessageId: item.message.parentMessageId ?? item.message.id,
+      parentMessageId: feedThreadRootId(item.message),
       mentionedUserIds,
       mentionedSokoBotIds,
       clientMessageId: request.clientMessageId,
