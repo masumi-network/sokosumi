@@ -761,6 +761,250 @@ describe("finishTurn", () => {
     );
   });
 
+  it("upgrades image and video receipts to ready confirmedChanges when get_image or get_video confirms completion", async () => {
+    toolCallFind.mockResolvedValue([
+      {
+        capability: "generate_image",
+        result: {
+          jobId: "img-1",
+          status: "QUEUED",
+          studioUrl: "/studio?projectId=p1",
+        },
+      },
+      {
+        capability: "get_image",
+        result: {
+          jobId: "img-1",
+          status: "RUNNING",
+          failureReason: null,
+          studioUrl: "/studio?projectId=p1",
+        },
+      },
+      {
+        capability: "get_image",
+        result: {
+          jobId: "img-1",
+          status: "SUCCEEDED",
+          failureReason: null,
+          studioUrl: "/studio?projectId=p1&assetId=a1",
+          file: {
+            id: "file-1",
+            name: "hero.png",
+            link: "/drive/files/file-1",
+          },
+        },
+      },
+      {
+        capability: "generate_image",
+        result: { jobId: "img-2", status: "QUEUED" },
+      },
+      {
+        capability: "get_image",
+        result: {
+          jobId: "img-2",
+          status: "READY",
+          failureReason: null,
+          file: {
+            id: "file-2",
+            name: "variant.png",
+            link: "/drive/files/file-2",
+          },
+        },
+      },
+      {
+        capability: "generate_video",
+        result: { jobId: "vid-1", status: "QUEUED" },
+      },
+      {
+        capability: "get_video",
+        result: {
+          jobId: "vid-1",
+          status: "SUCCEEDED",
+          failureReason: null,
+          studioUrl: "/studio?projectId=p1&assetId=v1",
+          file: {
+            id: "file-3",
+            name: "clip.mp4",
+            link: "/drive/files/file-3",
+          },
+        },
+      },
+      {
+        capability: "generate_talking_video",
+        result: { jobId: "vid-2", status: "QUEUED" },
+      },
+      {
+        capability: "get_video",
+        result: {
+          jobId: "vid-2",
+          status: "COMPLETED",
+          failureReason: null,
+          studioUrl: "/studio?projectId=p1&assetId=v2",
+          file: null,
+        },
+      },
+    ]);
+    const reply =
+      "Both images and both videos are ready in Content Studio and saved to your Files.";
+    await finish(reply, true);
+
+    expect(toolCallFind).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          OR: expect.arrayContaining([
+            {
+              capability: {
+                in: expect.arrayContaining(["get_image", "get_video"]),
+              },
+            },
+          ]),
+        }),
+      }),
+    );
+    expect(claimsActionMock).toHaveBeenCalledWith(reply, [
+      "Generated image (ready in Content Studio; saved to Files)",
+      "Generated image (ready; saved to Files)",
+      "Generated video (ready in Content Studio; saved to Files)",
+      "Generated talking video (ready in Content Studio)",
+    ]);
+    expect(buildActionResponseMock.mock.calls[0][5]).toMatchObject({
+      message: reply,
+    });
+
+    // Polling a job started on an earlier turn still confirms the ready asset.
+    claimsActionMock.mockClear();
+    toolCallFind.mockResolvedValue([
+      {
+        capability: "get_image",
+        result: {
+          jobId: "img-earlier",
+          status: "SUCCEEDED",
+          failureReason: null,
+          studioUrl: "/studio?projectId=p1&assetId=a-old",
+          file: {
+            id: "file-old",
+            name: "earlier.png",
+            link: "/drive/files/file-old",
+          },
+        },
+      },
+    ]);
+    await finish("Your earlier image is now ready and saved to Files.", true);
+    expect(claimsActionMock).toHaveBeenCalledWith(
+      "Your earlier image is now ready and saved to Files.",
+      ["Generated image (ready in Content Studio; saved to Files)"],
+    );
+  });
+
+  it("keeps generate_image as Started image when get_image is absent, pending, failed, or lacks output", async () => {
+    for (const poll of [
+      null,
+      { jobId: "img-1", status: "PENDING", studioUrl: "/studio?projectId=p1" },
+      {
+        jobId: "img-1",
+        status: "SUBMITTING",
+        studioUrl: "/studio?projectId=p1",
+      },
+      { jobId: "img-1", status: "QUEUED", studioUrl: "/studio?projectId=p1" },
+      { jobId: "img-1", status: "RUNNING", studioUrl: "/studio?projectId=p1" },
+      {
+        jobId: "img-1",
+        status: "PROCESSING",
+        studioUrl: "/studio?projectId=p1",
+      },
+      {
+        jobId: "img-1",
+        status: "FAILED",
+        failureReason: "provider error",
+        studioUrl: "/studio?projectId=p1",
+      },
+      {
+        jobId: "img-1",
+        status: "SUCCEEDED",
+        failureReason: "blocked",
+        studioUrl: "/studio?projectId=p1&assetId=a1",
+      },
+      { jobId: "img-1", status: "SUCCEEDED", failureReason: null, file: null },
+    ]) {
+      claimsActionMock.mockClear();
+      toolCallFind.mockResolvedValue([
+        {
+          capability: "generate_image",
+          result: { jobId: "img-1", status: "QUEUED" },
+        },
+        ...(poll ? [{ capability: "get_image", result: poll }] : []),
+      ]);
+      await finish("I started your image.", true);
+      expect(claimsActionMock).toHaveBeenCalledWith("I started your image.", [
+        "Started image",
+      ]);
+    }
+
+    // Mixed turn: one finished job + one still running job preserves both facts accurately.
+    claimsActionMock.mockClear();
+    toolCallFind.mockResolvedValue([
+      {
+        capability: "generate_image",
+        result: { jobId: "img-ready", status: "QUEUED" },
+      },
+      {
+        capability: "generate_image",
+        result: { jobId: "img-pending", status: "QUEUED" },
+      },
+      {
+        capability: "get_image",
+        result: {
+          jobId: "img-ready",
+          status: "SUCCEEDED",
+          failureReason: null,
+          studioUrl: "/studio?projectId=p1&assetId=a1",
+          file: { id: "f1", name: "a.png", link: "/drive/files/f1" },
+        },
+      },
+      {
+        capability: "get_image",
+        result: {
+          jobId: "img-pending",
+          status: "RUNNING",
+          failureReason: null,
+          studioUrl: "/studio?projectId=p1",
+        },
+      },
+    ]);
+    await finish("Image 1 is ready; image 2 is still running.", true);
+    expect(claimsActionMock).toHaveBeenCalledWith(
+      "Image 1 is ready; image 2 is still running.",
+      [
+        "Generated image (ready in Content Studio; saved to Files)",
+        "Started image",
+      ],
+    );
+
+    // Unconfirmed ready claim on an unpolled image is still cut when Jev flags it.
+    expectCoreLogWhys(
+      "warn",
+      "Cut a Soko Bot reply's claim of an unconfirmed change",
+      ["The reply claims a change that no action receipt confirms"],
+    );
+    claimsActionMock.mockReset();
+    claimsActionMock.mockResolvedValue(true);
+    toolCallFind.mockResolvedValue([
+      {
+        capability: "generate_image",
+        result: { jobId: "img-only", status: "QUEUED" },
+      },
+    ]);
+    await finish("Your image is ready and saved to your Files.", true);
+    expect(claimsActionMock).toHaveBeenCalledWith(
+      "Your image is ready and saved to your Files.",
+      ["Started image"],
+    );
+    expect(buildActionResponseMock.mock.calls.at(-1)?.[5]).toMatchObject({
+      message: null,
+      replyCheck: "cut",
+    });
+  });
+
   it("includes completed CMO saves in confirmedChanges and ignores unwritten strategy/month results", async () => {
     toolCallFind.mockResolvedValue([
       { capability: "save_brand_brain", result: { saved: "brandBrain" } },

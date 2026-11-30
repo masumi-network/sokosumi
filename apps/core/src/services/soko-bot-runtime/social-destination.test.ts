@@ -199,6 +199,10 @@ describe("requireChosenSocialDestination", () => {
       "Draft an X post about our latest patch.",
       "Please hold off until we have all the dates",
       "Write about pat.",
+      "Draft a post for pat's birthday.",
+      "Email bob@pat.com with the launch notes.",
+      "Don't use @pat.",
+      "Do not use pat.",
       "Post this: 'Big thanks to @pat for the help!'",
       'Post this: "Big thanks to @pat for the help!"',
       "Post this:\n> Shipped with @pat today",
@@ -206,6 +210,72 @@ describe("requireChosenSocialDestination", () => {
       ownerSays(message);
       await expect(check(onPersonal)).rejects.toThrow(ASK_WHICH_ACCOUNT);
     }
+  });
+
+  it("accepts explicit handle, bare handle, display name, or markdown-escaped handle in follow-up owner chat without an accountQuestionId", async () => {
+    const withDisplayNames = [
+      { ...candidates[0], displayName: "Acme Official" },
+      { ...candidates[1], displayName: "Pat" },
+    ];
+    db.connectionFindMany.mockResolvedValue(withDisplayNames);
+
+    for (const message of [
+      "CONTEXT (last 2 messages in this chat):\n- Owner: Draft an X post about our release.\n- Assistant (personal assistant): Which X account should I use — @acme_hq or @pat?\n\nNew message:\nUse @acme_hq",
+      "CONTEXT (last 1 message in this chat):\n- Assistant (personal assistant): Which account: @acme_hq or @pat?\n\nNew message:\nUse acme_hq",
+      "CONTEXT (last 2 messages in #launch):\n- Owner: Draft an X post.\n- Assistant (personal assistant): Which account?\n\n1. @acme_hq\n2. @pat\n\nOwner mentioned you in #launch:\n\nUse @acme_hq",
+      "Use @acme\\_hq",
+      "acme_hq",
+      "Post it on acme_hq, please.",
+      "Use Acme Official.",
+      "Use @acme_hq, not @pat.",
+    ]) {
+      ownerSays(message, ROOM);
+      await expect(check(onCompany)).resolves.toEqual({});
+      await expect(check(onPersonal)).rejects.toThrow(/owner named @acme_hq /);
+    }
+    expect(db.questionCreate).not.toHaveBeenCalled();
+
+    // Exact hyphen/dot handle boundaries never let @acme match @acme-hq or @acme.dev.
+    const similarHandles = [
+      {
+        id: COMPANY,
+        externalHandle: "acme",
+        projectId: "p1",
+        project: { id: "p1", name: "Core" },
+      },
+      {
+        id: PERSONAL,
+        externalHandle: "acme-hq",
+        projectId: "p2",
+        project: { id: "p2", name: "HQ" },
+      },
+    ];
+    db.connectionFindMany.mockResolvedValue(similarHandles);
+    ownerSays("Use @acme-hq");
+    await expect(check(onPersonal)).resolves.toEqual({});
+    await expect(check(onCompany)).rejects.toThrow(/owner named @acme-hq /);
+  });
+
+  it("fails closed and opens an account question when the owner names two candidate accounts ambiguously", async () => {
+    for (const message of [
+      "Should we post on @acme_hq or @pat?",
+      "Compare @acme_hq and @pat before deciding.",
+      "Use acme_hq or pat.",
+      "Use @acme_hq or pat.",
+    ]) {
+      ownerSays(message, ROOM);
+      await expect(check(onCompany)).rejects.toThrow(ASK_WHICH_ACCOUNT);
+    }
+    expect(db.questionCreate).toHaveBeenCalled();
+  });
+
+  it("refuses a socialConnectionId that does not belong to the Project in this workspace", async () => {
+    ownerSays("Use @acme_hq");
+    db.connectionFindFirst.mockResolvedValueOnce(null);
+    await expect(check(onCompany)).rejects.toThrow(
+      /not found on this Project in this workspace, so no draft was saved/,
+    );
+    expect(db.questionCreate).not.toHaveBeenCalled();
   });
 
   it("still asks when the named Project holds two of the accounts", async () => {
