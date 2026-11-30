@@ -11196,6 +11196,8 @@
         "loadFailedDescription": "Puede que se haya cerrado o que pertenezca a otro espacio de trabajo.",
         "retry": "Reintentar",
         "backToFiles": "Volver a Archivos",
+        "backToRooms": "Volver a las salas de datos",
+        "openFolder": "Abrir carpeta en Archivos",
         "copyLink": "Copiar enlace",
         "linkCopied": "Enlace copiado",
         "linkCopyFailed": "No se pudo copiar el enlace",

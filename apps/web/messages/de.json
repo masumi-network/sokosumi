@@ -11196,6 +11196,8 @@
         "loadFailedDescription": "Er wurde vielleicht geschlossen oder gehört zu einem anderen Workspace.",
         "retry": "Erneut versuchen",
         "backToFiles": "Zurück zu Dateien",
+        "backToRooms": "Zurück zu den Datenräumen",
+        "openFolder": "Ordner in Dateien öffnen",
         "copyLink": "Link kopieren",
         "linkCopied": "Link kopiert",
         "linkCopyFailed": "Link konnte nicht kopiert werden",

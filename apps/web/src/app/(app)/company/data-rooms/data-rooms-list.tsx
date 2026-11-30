@@ -1,7 +1,13 @@
 "use client";
 import type { DataRoom } from "@sokosumi/core-client";
 import { useQueryClient } from "@tanstack/react-query";
-import { ArrowUpRight, ChevronRight, LockKeyhole, Plus } from "lucide-react";
+import {
+  ArrowUpRight,
+  ChevronRight,
+  FolderOpen,
+  LockKeyhole,
+  Plus,
+} from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useFormatter, useTranslations } from "next-intl";
@@ -100,14 +106,17 @@ export function DataRoomsList({ organizationId }: { organizationId: string }) {
         ) : (
           <ul className="flex flex-col gap-2">
             {list.map((room) => (
-              <li key={room.id}>
+              <li
+                key={room.id}
+                className={cn(
+                  HOLDER_ITEM_CLASS,
+                  HOLDER_ITEM_HOVER_CLASS,
+                  "flex min-h-14 items-center gap-2 pr-2",
+                )}
+              >
                 <Link
                   href={`/company/data-rooms/${encodeURIComponent(room.id)}`}
-                  className={cn(
-                    HOLDER_ITEM_CLASS,
-                    HOLDER_ITEM_HOVER_CLASS,
-                    "flex min-h-14 items-center gap-3 px-3 py-2",
-                  )}
+                  className="focus-visible:ring-ring flex min-w-0 flex-1 items-center gap-3 rounded-lg py-2 pl-3 outline-none focus-visible:ring-2"
                 >
                   <span className="bg-quinary text-muted-foreground flex size-9 shrink-0 items-center justify-center rounded-md">
                     <LockKeyhole aria-hidden className="size-4" />
@@ -133,6 +142,18 @@ export function DataRoomsList({ organizationId }: { organizationId: string }) {
                     className="text-muted-foreground size-4 shrink-0"
                   />
                 </Link>
+                <Button
+                  asChild
+                  variant="ghost"
+                  size="icon"
+                  aria-label={tRoom("openFolder")}
+                >
+                  <Link
+                    href={`/drive?view=workspace&folder=${encodeURIComponent(room.folderPath)}`}
+                  >
+                    <FolderOpen aria-hidden className="size-4" />
+                  </Link>
+                </Button>
               </li>
             ))}
           </ul>

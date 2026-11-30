@@ -172,8 +172,8 @@ describe("DataRoomClient load failure", () => {
 
     expect(await screen.findByText("loadFailed")).toBeTruthy();
     expect(screen.getByText("loadFailedDescription")).toBeTruthy();
-    const back = screen.getByRole("link", { name: "backToFiles" });
-    expect(back.getAttribute("href")).toBe("/drive?view=workspace");
+    const back = screen.getByRole("link", { name: "backToRooms" });
+    expect(back.getAttribute("href")).toBe("/company/data-rooms");
     // The live region carries the message only, not the controls.
     const alert = screen.getByRole("alert");
     expect(within(alert).getByText("loadFailed")).toBeTruthy();
