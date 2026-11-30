@@ -206,6 +206,7 @@ describe("sandbox turn service", () => {
     turnFindUniqueMock.mockResolvedValue(null);
     createEventMock.mockResolvedValue({});
     authorizeMock.mockResolvedValue({
+      scope: { network: "mainnet" },
       turn: { id: claims.turnId, versionId: "v16" },
       grant: {
         capabilities: [
@@ -252,6 +253,7 @@ describe("sandbox turn service", () => {
       deferredTools: true,
     });
     authorizeMock.mockResolvedValueOnce({
+      scope: { network: "mainnet" },
       turn: {
         id: claims.turnId,
         versionId: "cmo-v24",

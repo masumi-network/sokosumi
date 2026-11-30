@@ -1180,6 +1180,12 @@ describe("SokoBotControlPlane lifecycle", () => {
       verifierVersion: "test-verifier",
       assessedAt: new Date(),
     });
+    // The settlement's one read of the admitted Preprod turn's control: its
+    // generation current (a pause would pass).
+    transactionQueryRawMock.mockResolvedValueOnce([
+      { key: "network-pause:preprod", cursorId: "open", admitted: true },
+      { key: "network-generation:preprod", cursorId: "7", admitted: true },
+    ]);
     await new SokoBotControlPlane()["settleTurn"]({
       turnId: "turn_1",
       status: "COMPLETED",
@@ -3021,6 +3027,38 @@ describe("SokoBotControlPlane lifecycle", () => {
     expect(turnCreateMock).not.toHaveBeenCalled();
   });
 
+  // Astra, PR 2 round 3 (5): a Mainnet start is origin/main's body, with no
+  // wrapper's await, so its caller settles on the same microtask as there.
+  it("settles a Mainnet start's caller on origin/main's microtask", async () => {
+    let answer!: (availability: unknown) => void;
+    availabilityMock.mockReturnValueOnce(
+      new Promise((resolve) => {
+        answer = resolve;
+      }),
+    );
+    const trace: string[] = [];
+    const started = new SokoBotControlPlane()
+      .startTurn({
+        network: "mainnet",
+        userId: "user_1",
+        workspaceId: "workspace_1",
+        clientTurnId: "client-turn-ticks",
+        message: "Hello",
+      })
+      .catch(() => {
+        trace.push("caller settled");
+      });
+    answer({ disabled: true, disabledReason: "Fixture" });
+    const tick = (n: number) => {
+      trace.push(`tick ${n}`);
+      if (n < 3) queueMicrotask(() => tick(n + 1));
+    };
+    queueMicrotask(() => tick(1));
+    await started;
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(trace).toEqual(["tick 1", "caller settled", "tick 2", "tick 3"]);
+  });
+
   it("grants a teammate mention the route's tools, not a read-only ceiling", async () => {
     // The turn runs as the owner, on the owner's accounts and credits; the
     // packet still records who asked.
@@ -3363,6 +3401,65 @@ describe("SokoBotControlPlane lifecycle", () => {
       ).rejects.toThrow("Insufficient organization credits");
       expect(notifyOutOfCreditsMock).toHaveBeenCalledTimes(notices);
       expect(turnCreateMock).not.toHaveBeenCalled();
+    },
+  );
+
+  // Astra, PR 2 round 3 (3, 5): Mainnet's wallet check stays origin/main's,
+  // so its refusal reaches the caller on the same microtask as there.
+  it.each([
+    ["CHAT", 1],
+    ["SCHEDULE", 3],
+  ] as const)(
+    "settles a Mainnet %s start's credits refusal on origin/main's microtask",
+    async (source, ticksBefore) => {
+      botFindFirstMock.mockResolvedValue(adminBot());
+      botFindUniqueMock.mockResolvedValue(adminBot());
+      turnFindUniqueMock.mockResolvedValue(null);
+      const { SokoBotBillingAccessError } = await import(
+        "@/services/soko-bot-billing.service"
+      );
+      let refuse!: (error: unknown) => void;
+      let checking!: () => void;
+      const inFunding = new Promise<void>((resolve) => {
+        checking = resolve;
+      });
+      requireFundingMock.mockImplementationOnce(() => {
+        checking();
+        return new Promise((_, reject) => {
+          refuse = reject;
+        });
+      });
+      const trace: string[] = [];
+      const started = new SokoBotControlPlane(
+        runtimeWithReset(vi.fn()),
+        {
+          build: vi.fn().mockResolvedValue(builtContext()),
+        } as ContextPacketBuilder,
+        new JevTurnClassifier(),
+      )
+        .startTurn({
+          network: "mainnet",
+          userId: "user_1",
+          workspaceId: "workspace_1",
+          clientTurnId: `client-turn-credit-ticks-${source}`,
+          message: "Daily stand-up.",
+          source,
+        })
+        .catch(() => {
+          trace.push("caller settled");
+        });
+      await inFunding;
+      refuse(
+        new SokoBotBillingAccessError("Insufficient organization credits"),
+      );
+      const tick = (n: number) => {
+        trace.push(`tick ${n}`);
+        if (n < 5) queueMicrotask(() => tick(n + 1));
+      };
+      queueMicrotask(() => tick(1));
+      await started;
+      await new Promise((resolve) => setImmediate(resolve));
+      expect(trace.indexOf("caller settled")).toBe(ticksBefore);
     },
   );
 
