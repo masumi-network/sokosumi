@@ -219,6 +219,60 @@ it("celebrates on Launch once paid and connected, and stays there", async () => 
   expect(goButton?.textContent).toContain("Opening Today…");
 });
 
+it("disables Launch while an optional connection is opening so OAuth and Go to Today cannot race", async () => {
+  const overview = paid({ channels: [linkedin] });
+  let finishConnection = (_: {
+    url: string | null;
+    error: string | null;
+  }) => {};
+  const connectChannel = vi.fn(
+    () =>
+      new Promise<{ url: string | null; error: string | null }>((resolve) => {
+        finishConnection = resolve;
+      }),
+  );
+  const finishAccounts = vi.fn(() => new Promise<never>(() => {}));
+  await act(async () =>
+    root.render(
+      <OnboardingFlow
+        overview={overview}
+        messages={[]}
+        actions={actionsFor(overview, { connectChannel, finishAccounts })}
+      />,
+    ),
+  );
+  const launch = [...container.querySelectorAll("button")].find((button) =>
+    button.textContent?.includes("Launch Cuso"),
+  );
+  expect(launch?.disabled).toBe(false);
+
+  const optional = [
+    ...container.querySelectorAll<HTMLButtonElement>(".ob-later-chips button"),
+  ].find((button) => button.textContent?.includes("Instagram"));
+  await act(async () => optional?.click());
+  expect(connectChannel).toHaveBeenCalledTimes(1);
+  expect(launch?.disabled).toBe(true);
+
+  await act(async () => launch?.click());
+  expect(
+    [...container.querySelectorAll("button")].find((button) =>
+      button.textContent?.includes("Go to Today"),
+    ),
+  ).toBeUndefined();
+
+  await act(async () =>
+    finishConnection({ url: null, error: "OAuth connection failed." }),
+  );
+  expect(container.querySelector('[role="alert"]')?.textContent).toContain(
+    "OAuth connection failed.",
+  );
+  expect(launch?.disabled).toBe(false);
+
+  await press("Launch Cuso");
+  await press("Go to Today");
+  expect(finishAccounts).toHaveBeenCalledTimes(1);
+});
+
 it("skips Subscribe for a Cuso with Tester credits", async () => {
   const overview = unpaid({
     onboardingStep: "accounts",

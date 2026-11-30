@@ -34,6 +34,7 @@ let root: Root;
 
 beforeEach(() => {
   window.scrollTo = vi.fn();
+  window.sessionStorage.clear();
   container = document.createElement("div");
   document.body.append(container);
   root = createRoot(container);
@@ -1973,6 +1974,151 @@ it("keeps a pending correction visible on Your look and Profiles across close an
   expect(container.querySelector("aside")?.textContent).toContain(
     "Cuso will fix this and update your strategy.",
   );
+});
+
+it("keeps a refused Brand correction editable with an alert instead of showing Sent", async () => {
+  const overview = draft({
+    brandBrainConfirmedAt: null,
+    strategy: null,
+    brandBrain: {
+      ...brain,
+      marketingToday: undefined,
+      profile: { offer: { answer: "Rockets for founders", findings: [] } },
+    },
+    brandVisual: {
+      logoUrl: null,
+      colors: ["#112233"],
+      fonts: ["PP Mori"],
+      siteName: "Acme",
+      designMdUrl: null,
+      images: [],
+    },
+  });
+  const onFix = vi.fn(async () => "Could not save that fix right now.");
+  await act(async () =>
+    root.render(
+      <BrandStep
+        overview={overview}
+        messages={[]}
+        onCorrect={noop}
+        onFix={onFix}
+        onSave={noop}
+        onAnswer={noop}
+        onApprove={async () => null}
+      />,
+    ),
+  );
+  const lookTile = [
+    ...container.querySelectorAll<HTMLButtonElement>("button.ob-tile"),
+  ].find((candidate) => candidate.textContent?.startsWith("Your look"));
+  await act(async () => lookTile?.click());
+  typeInto(
+    container.querySelector<HTMLInputElement>("#ob-tell"),
+    "Use navy instead of purple",
+  );
+  await act(async () =>
+    [...container.querySelectorAll<HTMLButtonElement>("aside button")]
+      .find((candidate) => candidate.textContent === "Send")
+      ?.click(),
+  );
+
+  expect(onFix).toHaveBeenCalledWith("marketing", "Use navy instead of purple");
+  const input = container.querySelector<HTMLInputElement>("#ob-tell");
+  expect(input).not.toBeNull();
+  expect(input?.value).toBe("Use navy instead of purple");
+  expect(container.querySelector("aside .bp-sent")).toBeNull();
+  expect(container.querySelector('aside [role="alert"]')?.textContent).toBe(
+    "Could not save that fix right now.",
+  );
+  expect(lookTile?.querySelector(".ob-tile-pending")).toBeNull();
+});
+
+it("keeps a completed Your look fix cleared during a later Profiles fix and preserves tile ownership across refresh", async () => {
+  let fix: { at: string; fixed: boolean; note: string } | undefined;
+  const overviewFor = () =>
+    draft({
+      brandBrainConfirmedAt: null,
+      strategy: null,
+      brandBrain: {
+        ...brain,
+        channels: [{ name: "LinkedIn", url: "https://example.test/brand" }],
+        profile: {
+          offer: { answer: "Rockets", findings: [] },
+          marketing: { answer: "Social", findings: [], fix },
+        },
+      },
+      brandVisual: {
+        logoUrl: null,
+        colors: ["#112233"],
+        fonts: ["PP Mori"],
+        siteName: "Acme",
+        designMdUrl: null,
+        images: [],
+      },
+    });
+  const renderBrand = async () => {
+    await act(async () =>
+      root.render(
+        <BrandStep
+          overview={overviewFor()}
+          messages={[]}
+          onCorrect={noop}
+          onFix={async () => null}
+          onSave={noop}
+          onAnswer={noop}
+          onApprove={async () => null}
+        />,
+      ),
+    );
+  };
+  const tile = (name: string) =>
+    [...container.querySelectorAll<HTMLButtonElement>("button.ob-tile")].find(
+      (candidate) => candidate.textContent?.startsWith(name),
+    );
+  const ask = async (name: string, note: string) => {
+    await act(async () => tile(name)?.click());
+    typeInto(container.querySelector<HTMLInputElement>("#ob-tell"), note);
+    await act(async () =>
+      [...container.querySelectorAll<HTMLButtonElement>("aside button")]
+        .find((candidate) => candidate.textContent === "Send")
+        ?.click(),
+    );
+    await act(async () =>
+      container
+        .querySelector<HTMLButtonElement>('aside button[aria-label="Close"]')
+        ?.click(),
+    );
+  };
+
+  await renderBrand();
+  await ask("Your look", "Use navy");
+  fix = { at: "2026-11-30T01:00:00Z", fixed: false, note: "Use navy" };
+  await renderBrand();
+  expect(tile("Your look")?.querySelector(".ob-tile-pending")).toBeTruthy();
+  expect(tile("Profiles")?.querySelector(".ob-tile-pending")).toBeNull();
+
+  // Simulating a browser refresh keeps the open badge on Your look, not Profiles.
+  await act(async () => root.unmount());
+  root = createRoot(container);
+  await renderBrand();
+  expect(tile("Your look")?.querySelector(".ob-tile-pending")).toBeTruthy();
+  expect(tile("Profiles")?.querySelector(".ob-tile-pending")).toBeNull();
+
+  // Completing the Your look fix retires its association.
+  fix = { at: "2026-11-30T01:00:00Z", fixed: true, note: "Use navy" };
+  await renderBrand();
+  expect(tile("Your look")?.querySelector(".ob-tile-pending")).toBeNull();
+
+  // A later Profiles correction must not resurrect Your look's cleared badge.
+  await ask("Profiles", "Use our new handle");
+  fix = {
+    at: "2026-11-30T02:00:00Z",
+    fixed: false,
+    note: "Use our new handle",
+  };
+  await renderBrand();
+  expect(tile("Profiles")?.querySelector(".ob-tile-pending")).toBeTruthy();
+  expect(tile("Your look")?.querySelector(".ob-tile-pending")).toBeNull();
 });
 
 it("shows both desktop and mobile homepage captures in Brand gallery while site index is pending", async () => {

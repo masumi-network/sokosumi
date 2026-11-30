@@ -347,6 +347,7 @@ export function LaunchStep({
   const [openTodayError, setOpenTodayError] = useState<string | null>(null);
   const [, startTransition] = useTransition();
   const updateCelebrating = (next: boolean) => {
+    if (next && (pending !== null || openingToday)) return;
     setCelebrating(next);
     if (!next) setOpenTodayError(null);
     onCelebratingChange?.(next);
@@ -487,7 +488,7 @@ export function LaunchStep({
           <button
             type="button"
             className="button ob-wide"
-            disabled={openingToday}
+            disabled={openingToday || pending !== null}
             aria-busy={openingToday || undefined}
             onClick={() => void openToday()}
           >
@@ -677,7 +678,7 @@ export function LaunchStep({
       <button
         type="button"
         className="button ob-wide"
-        disabled={waiting}
+        disabled={waiting || pending !== null || openingToday}
         onClick={() => updateCelebrating(true)}
       >
         Launch {AGENT_NAME}
