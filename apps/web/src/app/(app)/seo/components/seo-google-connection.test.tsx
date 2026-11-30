@@ -202,7 +202,7 @@ describe("SEO Google connection", () => {
     expect(screen.getByTestId("seo-google-accounts")).toBe(card);
   });
 
-  it("keeps the card and its approval when a switch of the only connected account reads pending", async () => {
+  it("keeps the card when a switch of the only connected account reads pending, and its restart replaces the approval", async () => {
     const statuses: { search_console: Status; ga4: Status } = {
       search_console: "connected",
       ga4: "not_connected",

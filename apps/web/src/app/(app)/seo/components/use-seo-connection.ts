@@ -172,11 +172,9 @@ export function useSeoConnection(
         const key =
           outcome.kind === "popup_blocked"
             ? "popupBlocked"
-            : outcome.kind === "in_flight"
-              ? "inFlight"
-              : outcome.kind === "timeout"
-                ? "timeout"
-                : "connectFailed";
+            : outcome.kind === "timeout"
+              ? "timeout"
+              : "connectFailed";
         const detail =
           outcome.kind === "failed"
             ? seoConnectionErrorKey(outcome.error)
