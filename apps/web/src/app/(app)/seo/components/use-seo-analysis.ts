@@ -134,6 +134,7 @@ export function useSeoAnalysisForm(model: SeoWorkspaceModel, monitor = false) {
           : undefined;
       const request = {
         ...body,
+        ...(light && { lightAudit: true as const }),
         ...(reviewGoal?.changed && {
           setupGoal: {
             pageId: reviewGoal.pageId,
@@ -180,7 +181,6 @@ export function useSeoAnalysisForm(model: SeoWorkspaceModel, monitor = false) {
             includePageDiscovery: true as const,
             includeSitemaps: true as const,
           }),
-        ...(light && { lightAudit: true as const }),
         ...(kind === "audit_full" &&
           property && { searchConsolePropertyId: property }),
         ...(kind === "audit_full" &&

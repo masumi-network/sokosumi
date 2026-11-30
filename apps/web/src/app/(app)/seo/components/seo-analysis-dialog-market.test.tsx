@@ -927,6 +927,34 @@ describe("SEO Light audit", () => {
     lightAudit: true,
   };
 
+  it.each([false, true])(
+    "offers exact replay after losing the Light audit response (schedule %s)",
+    async (monitor) => {
+      mutate.mockRejectedValueOnce(new Error("Response lost after commit"));
+      const user = userEvent.setup();
+      const dialog = within(showDialog(workspace(), monitor, "audit_light"));
+      await user.click(
+        dialog.getByRole("button", {
+          name: monitor ? /schedule light audit/i : /start light audit/i,
+        }),
+      );
+      await waitFor(() =>
+        expect(toastError).toHaveBeenCalledWith(
+          messages.App.Seo.analysis.unconfirmed,
+          expect.objectContaining({ action: expect.any(Object) }),
+        ),
+      );
+      const retry = toastError.mock.calls.find(
+        ([message]) => message === messages.App.Seo.analysis.unconfirmed,
+      )![1].action;
+      await act(async () => {
+        retry.onClick();
+      });
+      await waitFor(() => expect(mutate).toHaveBeenCalledTimes(2));
+      expect(mutate.mock.calls[1][0]).toEqual(mutate.mock.calls[0][0]);
+    },
+  );
+
   it("is the run on paid pages of several hosts: page inspection and backlinks of the selected pages, at its floor price", async () => {
     const data = workspace();
     const otherPage = {

@@ -8,7 +8,6 @@ import {
   seasonalUpdateHasPassed,
   seoTaskDescription,
 } from "@sokosumi/utils";
-
 import { badRequest, conflict, notFound } from "@/helpers/error";
 import {
   publicDecisionAction,
@@ -29,7 +28,7 @@ import {
 import { fullAuditBillingContext } from "@/lib/seo/audit-settlement";
 import { seoVisibilityFor } from "@/lib/seo/data-visibility";
 import { searchOpportunities } from "@/lib/seo/search-opportunities";
-import { seoTaskSummary } from "@/lib/seo/seo-task-summary";
+import { seoTaskName, seoTaskSummary } from "@/lib/seo/seo-task-summary";
 import type {
   RequestSeoAnalysis,
   SeoActor,
@@ -321,7 +320,7 @@ export async function requestProjectSeoAnalysisInTransaction(
       organizationId: actor.organizationId,
       workspaceId: actor.workspaceId,
       projectId,
-      name: `SEO ${input.kind.replaceAll("_", " ")}`,
+      name: seoTaskName(input),
       description: seoTaskDescription(
         seoTaskSummary(
           input,

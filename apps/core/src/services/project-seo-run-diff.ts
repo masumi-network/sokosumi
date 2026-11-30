@@ -374,7 +374,9 @@ function seoRunDiffOf(
   const earlier = sources
     .filter(
       (source) =>
-        source.kind === run.kind && source.observedAt < run.observedAt,
+        source.kind === run.kind &&
+        source.payload.lightAudit === run.payload.lightAudit &&
+        source.observedAt < run.observedAt,
     )
     .sort((a, b) => b.observedAt.getTime() - a.observedAt.getTime());
   if (!earlier.length) return null;

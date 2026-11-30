@@ -316,9 +316,10 @@ export function useSeoWorkspace(initialData: ProjectSeoWorkspace) {
     const checkedLaunch =
       command.kind === "monitor_run_now" ||
       (command.kind === "request_analysis" &&
-        command.body.kind === "audit_full") ||
+        (command.body.kind === "audit_full" || command.body.lightAudit)) ||
       (command.kind === "create_monitor" &&
-        command.body.analysis.kind === "audit_full") ||
+        (command.body.analysis.kind === "audit_full" ||
+          command.body.analysis.lightAudit)) ||
       command.kind === "continue_crawl";
     function rememberLaunch() {
       if (!key || !checkedLaunch) return false;

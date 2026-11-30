@@ -967,6 +967,26 @@ describe("page backlink comparisons", () => {
       source(1, b, { kind: "audit_lite" }),
     ])?.numbers.pageLinks;
   }
+  it("compares a Light audit with the last Light audit across an intervening custom check", () => {
+    const diff = diffOf([
+      source(
+        8,
+        { ...read(later, 11, 3), lightAudit: true },
+        { kind: "audit_lite" },
+      ),
+      source(
+        4,
+        { ...read(earlier, 0, 0), competitors: [] },
+        { kind: "audit_lite" },
+      ),
+      source(
+        1,
+        { ...read(earlier, 7, 2), lightAudit: true },
+        { kind: "audit_lite" },
+      ),
+    ]);
+    expect(diff?.numbers.pageLinks?.[0].backlinks).toEqual({ from: 7, to: 11 });
+  });
   it("pairs only selected own pages and distinguishes measured zero from a missing count", () => {
     expect(compare(read(later, 0, 2), read(earlier, 7, null))).toEqual([
       { pageUrl: PAGE, backlinks: { from: 7, to: 0 }, referringDomains: null },

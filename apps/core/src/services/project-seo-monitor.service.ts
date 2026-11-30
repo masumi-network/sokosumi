@@ -17,6 +17,7 @@ import {
   SEO_MONITOR_MARKER,
   seoMonitorDescription,
 } from "@/lib/seo/monitor-plan";
+import { seoTaskName } from "@/lib/seo/seo-task-summary";
 import {
   createSeoMonitorSchema,
   type ProjectSeoWorkspace,
@@ -157,7 +158,7 @@ export async function createProjectSeoMonitor(
     vars,
     {
       operationId: input.operationId,
-      name: `SEO ${analysis.kind.replaceAll("_", " ")}`,
+      name: seoTaskName(analysis),
       description,
       projectId: owner.projectId,
       visibility: "PUBLIC",
