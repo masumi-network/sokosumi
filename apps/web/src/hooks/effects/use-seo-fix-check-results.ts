@@ -2,7 +2,7 @@
 
 import type { ProjectSeoWorkspace } from "@sokosumi/core-client";
 import { useTranslations } from "next-intl";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import {
   type SeoFixCheckReceipt,
@@ -18,6 +18,14 @@ export function useSeoFixCheckResults(
     receipt: SeoFixCheckReceipt;
     viewer: string;
   } | null>(null);
+  const delivered = useRef<string | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (delivered.current) toast.dismiss(delivered.current);
+      delivered.current = null;
+    };
+  }, [viewer]);
 
   useEffect(() => {
     if (!pending) return;
@@ -29,7 +37,14 @@ export function useSeoFixCheckResults(
     const { receipt } = pending;
     const outcome = seoFixCheckOutcome(receipt, data);
     if (outcome === "waiting") return;
+    if (outcome === "gone") {
+      setPending(null);
+      return;
+    }
     const id = receipt.analysis.id;
+    if (delivered.current && delivered.current !== id)
+      toast.dismiss(delivered.current);
+    delivered.current = id;
     if (outcome === "fixed")
       toast.success(t("fixCheck.confirmed", { title: receipt.action.title }), {
         id,

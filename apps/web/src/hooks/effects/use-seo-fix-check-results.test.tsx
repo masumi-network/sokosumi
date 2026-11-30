@@ -12,7 +12,9 @@ import {
 } from "../../app/(app)/seo/components/seo-test-fixture";
 import { useSeoFixCheckResults } from "./use-seo-fix-check-results";
 
-vi.mock("sonner", () => ({ toast: { info: vi.fn(), success: vi.fn() } }));
+vi.mock("sonner", () => ({
+  toast: { dismiss: vi.fn(), info: vi.fn(), success: vi.fn() },
+}));
 afterEach(() => {
   cleanup();
   vi.clearAllMocks();
@@ -97,3 +99,21 @@ it("does not show a previous viewer's result", () => {
   expect(toast.info).not.toHaveBeenCalled();
   expect(toast.success).not.toHaveBeenCalled();
 });
+
+it.each(["viewer change", "unmount"] as const)(
+  "dismisses a delivered toast on %s",
+  (event) => {
+    const { before, after, receipt } = fixture();
+    const { result, rerender, unmount } = renderHook(
+      ({ data, viewer }) => useSeoFixCheckResults(data, viewer),
+      { initialProps: { data: before, viewer: "viewer" }, wrapper },
+    );
+    act(() => result.current(receipt));
+    rerender({ data: after, viewer: "viewer" });
+    expect(toast.info).toHaveBeenCalledTimes(1);
+    expect(toast.dismiss).not.toHaveBeenCalled();
+    if (event === "unmount") unmount();
+    else rerender({ data: after, viewer: "other-viewer" });
+    expect(toast.dismiss).toHaveBeenCalledExactlyOnceWith(receipt.analysis.id);
+  },
+);

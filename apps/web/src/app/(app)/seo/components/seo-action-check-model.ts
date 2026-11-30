@@ -176,12 +176,14 @@ export function seoFixCheckOutcome(
   const { analysis, pageId, source } = receipt;
   const sourceTime = +new Date(source.observedAt);
   const acceptedTime = +new Date(analysis.createdAt);
-  if (
-    analysis.status === "failed" ||
-    workspace.analyses.some(
-      (item) => item.id === analysis.id && item.status === "failed",
-    )
-  )
+  const current = workspace.analyses.find(
+    (item) =>
+      item.id === analysis.id &&
+      item.taskId === analysis.taskId &&
+      item.kind === "page_check" &&
+      readsPage(item.pageIds, pageId),
+  );
+  if (analysis.status === "failed" || current?.status === "failed")
     return "gone";
   const read = workspace.observations.find(
     (row) =>
@@ -193,7 +195,9 @@ export function seoFixCheckOutcome(
       +new Date(row.observedAt) >= acceptedTime &&
       +new Date(row.observedAt) > sourceTime,
   );
-  if (!read) return "waiting";
+  // Core commits the report and completes the analysis together. A historical
+  // range or the history limit can hide that report from this view.
+  if (!read) return current?.status === "completed" ? "completed" : "waiting";
   const readTime = +new Date(read.observedAt);
   const action = workspace.actions.find(
     (item) => item.id === receipt.action.id && item.observationId === source.id,

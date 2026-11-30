@@ -237,6 +237,36 @@ describe("check fix receipt", () => {
     expect(seoFixCheckOutcome(receipt()!, json)).toBe("completed");
   });
 
+  it("reports the tracked completion when the historical range hides the report", () => {
+    const { after, before, receipt } = receiptFixture();
+    before.scope = { ...before.scope, to: "2026-01-03" };
+    const tracked = receipt()!;
+    const historical = {
+      ...after,
+      scope: before.scope,
+      observations: before.observations,
+    };
+    expect(seoFixCheckOutcome(tracked, historical)).toBe("completed");
+    expect(
+      seoFixCheckOutcome(tracked, {
+        ...historical,
+        analyses: [{ ...after.analyses[0], status: "running" }],
+      }),
+    ).toBe("waiting");
+    expect(
+      seoFixCheckOutcome(tracked, {
+        ...historical,
+        analyses: [{ ...after.analyses[0], status: "failed" }],
+      }),
+    ).toBe("gone");
+    expect(
+      seoFixCheckOutcome(tracked, {
+        ...historical,
+        analyses: [{ ...after.analyses[0], taskId: "another-task" }],
+      }),
+    ).toBe("waiting");
+  });
+
   it("does not pick a task when the mutation response contains two new page checks", () => {
     const { action, after, before } = receiptFixture();
     const target = seoFixCheckTarget(action, before);
@@ -256,10 +286,15 @@ describe("check fix receipt", () => {
   it("does not treat another Task's report or another selection as the recheck", () => {
     const { after, observation, receipt } = receiptFixture();
     const tracked = receipt()!;
+    const otherReport = [{ ...observation, sourceTaskId: "another-task" }];
+    expect(
+      seoFixCheckOutcome(tracked, { ...after, observations: otherReport }),
+    ).toBe("completed");
     expect(
       seoFixCheckOutcome(tracked, {
         ...after,
-        observations: [{ ...observation, sourceTaskId: "another-task" }],
+        observations: otherReport,
+        analyses: [{ ...after.analyses[0], status: "running" }],
       }),
     ).toBe("waiting");
     expect(
