@@ -908,7 +908,7 @@ export async function monthProductionTurns(botId: string, prefix: string) {
  * month, the homepage's screenshot sent with a style and every slide with
  * its own words. No check where the library is not set up.
  */
-async function monthPictureChecks(
+export async function monthPictureChecks(
   lane: EvalLaneRecord,
   strategyId: string,
   pictures: boolean,
@@ -956,16 +956,6 @@ async function monthPictureChecks(
     where: { marketingStrategyId: strategyId },
     select: { planning: true, media: true },
   });
-  // Core places the page itself on a styled picture; the model never gets it.
-  const showsPage = posts.filter((post) => {
-    const planning = parseSocialPostPlanning(post.planning);
-    return Boolean(
-      planning?.styleReferenceId && planning.visualFileIds?.length,
-    );
-  });
-  const placed = showsPage.filter(
-    (post) => Array.isArray(post.media) && post.media.length > 0,
-  );
   // Logos (light or dark) and real brand photos may go to the image model as
   // references; page and section screenshots must be placed by Core instead.
   const [{ fileId: logoFileId, darkFileId }, brandPictures] = await Promise.all(
@@ -973,6 +963,24 @@ async function monthPictureChecks(
       readCmoBrandLogo(lane.cusoProjectId),
       listCmoBrandPictures(lane.cusoProjectId),
     ],
+  );
+  const screenshotFileIds = new Set(
+    brandPictures
+      .filter((picture) => picture.kind !== "photo")
+      .map((picture) => picture.fileId),
+  );
+  // Core places the page itself on a styled picture; the model never gets it.
+  // Only posts referencing a planned page/section screenshot count here — a
+  // product photo sent as a model reference cannot prove screenshot placement.
+  const showsPage = posts.filter((post) => {
+    const planning = parseSocialPostPlanning(post.planning);
+    return Boolean(
+      planning?.styleReferenceId &&
+        planning.visualFileIds?.some((fileId) => screenshotFileIds.has(fileId)),
+    );
+  });
+  const placed = showsPage.filter(
+    (post) => Array.isArray(post.media) && post.media.length > 0,
   );
   const allowedRefs = new Set<string>([
     ...(logoFileId ? [logoFileId] : []),

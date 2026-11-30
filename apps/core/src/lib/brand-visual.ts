@@ -143,10 +143,34 @@ export function siteNameFrom(html: string, base: string): string | null {
 }
 
 function parseCssColorToken(raw: string): string | null {
-  const hex = /#(?:[0-9a-fA-F]{6}|[0-9a-fA-F]{3})\b/.exec(raw)?.[0];
-  if (hex) return normalizeHex(hex);
-  const rgb = /rgba?\(\s*(\d{1,3})[\s,]+(\d{1,3})[\s,]+(\d{1,3})\b/i.exec(raw);
+  const hex =
+    /#([0-9a-fA-F]{8}|[0-9a-fA-F]{6}|[0-9a-fA-F]{4}|[0-9a-fA-F]{3})\b/.exec(
+      raw,
+    )?.[1];
+  if (hex) {
+    if (hex.length === 8) {
+      const alpha = Number.parseInt(hex.slice(6, 8), 16) / 255;
+      if (alpha < 0.5) return null;
+      return normalizeHex(`#${hex.slice(0, 6)}`);
+    }
+    if (hex.length === 4) {
+      const alpha = Number.parseInt(`${hex[3]}${hex[3]}`, 16) / 255;
+      if (alpha < 0.5) return null;
+      return normalizeHex(`#${hex.slice(0, 3)}`);
+    }
+    return normalizeHex(`#${hex}`);
+  }
+  const rgb =
+    /rgba?\(\s*(\d{1,3})[\s,]+(\d{1,3})[\s,]+(\d{1,3})(?:\s*[,/]\s*([0-9.]+%?))?\s*\)/i.exec(
+      raw,
+    );
   if (rgb) {
+    if (rgb[4]) {
+      const alpha = rgb[4].endsWith("%")
+        ? Number.parseFloat(rgb[4]) / 100
+        : Number.parseFloat(rgb[4]);
+      if (!Number.isFinite(alpha) || alpha < 0.5) return null;
+    }
     const channel = (value: string) =>
       Math.max(0, Math.min(255, Number(value)))
         .toString(16)
@@ -158,38 +182,127 @@ function parseCssColorToken(raw: string): string | null {
   return null;
 }
 
-/** Remove `@media (... prefers-color-scheme: dark ...) { ... }` blocks so light sites stay light. */
-function stripDarkColorSchemeMedia(css: string): string {
-  const marker = /@media[^{]*prefers-color-scheme\s*:\s*dark[^{]*\{/gi;
-  let result = "";
-  let cursor = 0;
-  for (const match of css.matchAll(marker)) {
-    const start = match.index ?? 0;
-    if (start < cursor) continue;
-    result += css.slice(cursor, start);
-    let depth = 1;
-    let index = start + match[0].length;
-    while (index < css.length && depth > 0) {
-      if (css[index] === "{") depth += 1;
-      else if (css[index] === "}") depth -= 1;
+const DEFAULT_VAR_SELECTOR_RE = /^(?::root|:host|html|body)$/i;
+const DEFAULT_PAGE_SELECTOR_RE = /^(?:html|body)$/i;
+const ACTIVE_DARK_VAR_SELECTOR_RE =
+  /^(?:\.dark|\.theme-dark|html\.dark|html\.theme-dark|body\.dark|body\.theme-dark|:root\.dark|:root\[data-theme=["']?dark["']?\]|html\[data-theme=["']?dark["']?\]|\[data-theme=["']?dark["']?\])$/i;
+const ACTIVE_DARK_PAGE_SELECTOR_RE =
+  /^(?:\.dark\s+body|\.theme-dark\s+body|html\.dark\s+body|html\.theme-dark\s+body|html\[data-theme=["']?dark["']?\]\s+body|\[data-theme=["']?dark["']?\]\s+body|body\.dark|body\.theme-dark|body\[data-theme=["']?dark["']?\]|html\.dark|html\[data-theme=["']?dark["']?\])$/i;
+
+function rootHasDarkTheme(html: string): boolean {
+  for (const match of html.matchAll(/<(?:html|body)\b[^>]*>/gi)) {
+    const tag = match[0];
+    const classes = (attr(tag, "class") ?? "").trim().split(/\s+/);
+    if (classes.includes("dark") || classes.includes("theme-dark")) return true;
+    if (/^dark$/i.test((attr(tag, "data-theme") ?? "").trim())) return true;
+  }
+  return false;
+}
+
+/**
+ * Walks top-level CSS rules that apply to the default light/page view,
+ * unwrapping `@layer`, `@supports`, and non-dark `@media` blocks while
+ * ignoring `@media (... prefers-color-scheme: dark ...)` and inactive rules.
+ */
+function walkDefaultStyleRules(
+  css: string,
+  onRule: (selectors: string[], body: string) => void,
+): void {
+  const clean = css.replace(/\/\*[\s\S]*?\*\//g, "");
+  let index = 0;
+  while (index < clean.length) {
+    while (index < clean.length && /\s/.test(clean[index]!)) index += 1;
+    if (index >= clean.length) break;
+    const headerStart = index;
+    while (
+      index < clean.length &&
+      clean[index] !== "{" &&
+      clean[index] !== ";"
+    ) {
       index += 1;
     }
-    cursor = index;
+    if (index >= clean.length) break;
+    const delimiter = clean[index]!;
+    const header = clean.slice(headerStart, index).trim();
+    index += 1;
+    if (delimiter === ";") continue;
+    const bodyStart = index;
+    let depth = 1;
+    while (index < clean.length && depth > 0) {
+      if (clean[index] === "{") depth += 1;
+      else if (clean[index] === "}") depth -= 1;
+      index += 1;
+    }
+    const body = clean.slice(bodyStart, depth === 0 ? index - 1 : index);
+    if (!header) continue;
+    if (header.startsWith("@")) {
+      if (/^@media\b/i.test(header)) {
+        if (
+          /prefers-color-scheme\s*:\s*dark/i.test(header) ||
+          /\bprint\b/i.test(header)
+        ) {
+          continue;
+        }
+        walkDefaultStyleRules(body, onRule);
+      } else if (/^@(?:layer|supports)\b/i.test(header)) {
+        walkDefaultStyleRules(body, onRule);
+      }
+      continue;
+    }
+    const selectors = header
+      .split(",")
+      .map((part) => part.trim())
+      .filter(Boolean);
+    if (selectors.length > 0) onRule(selectors, body);
   }
-  return result + css.slice(cursor);
+}
+
+function defaultThemeColor(html: string): string | null {
+  for (const match of html.matchAll(/<meta\b[^>]*>/gi)) {
+    const tag = match[0];
+    const name = attr(tag, "property") ?? attr(tag, "name");
+    if (name?.toLowerCase() !== "theme-color") continue;
+    const media = attr(tag, "media") ?? "";
+    if (/prefers-color-scheme\s*:\s*dark/i.test(media)) continue;
+    const color = parseCssColorToken(attr(tag, "content") ?? "");
+    if (color) return color;
+  }
+  return null;
 }
 
 /** Observed page surface/background colour from default CSS rules or theme-color. */
 export function findBackgroundColor(html: string, css: string): string | null {
-  const defaultCss = stripDarkColorSchemeMedia(css);
+  const darkRoot = rootHasDarkTheme(html);
   const vars = new Map<string, string>();
-  for (const match of defaultCss.matchAll(
-    /(?<![\w-])(--[\w-]+)\s*:\s*([^;}{]+)/g,
-  )) {
-    const name = match[1]?.toLowerCase();
-    const color = parseCssColorToken(match[2] ?? "");
-    if (name && color && !vars.has(name)) vars.set(name, color);
-  }
+  const pageBackgroundValues: string[] = [];
+  walkDefaultStyleRules(css, (selectors, body) => {
+    const matchesVarScope = selectors.some(
+      (selector) =>
+        DEFAULT_VAR_SELECTOR_RE.test(selector) ||
+        (darkRoot && ACTIVE_DARK_VAR_SELECTOR_RE.test(selector)),
+    );
+    if (matchesVarScope) {
+      for (const match of body.matchAll(
+        /(?<![\w-])(--[\w-]+)\s*:\s*([^;}{]+)/g,
+      )) {
+        const name = match[1]?.toLowerCase();
+        const color = parseCssColorToken(match[2] ?? "");
+        if (name && color) vars.set(name, color);
+      }
+    }
+    const matchesPageScope = selectors.some(
+      (selector) =>
+        DEFAULT_PAGE_SELECTOR_RE.test(selector) ||
+        (darkRoot && ACTIVE_DARK_PAGE_SELECTOR_RE.test(selector)),
+    );
+    if (matchesPageScope) {
+      for (const match of body.matchAll(
+        /(?:^|;)\s*background(?:-color)?\s*:\s*([^;]+)/gi,
+      )) {
+        if (match[1]) pageBackgroundValues.push(match[1]);
+      }
+    }
+  });
   const resolveValue = (value: string): string | null => {
     const varMatch = /var\(\s*(--[\w-]+)(?:\s*,\s*([^)]+))?\s*\)/i.exec(value);
     if (varMatch) {
@@ -200,14 +313,8 @@ export function findBackgroundColor(html: string, css: string): string | null {
     }
     return parseCssColorToken(value);
   };
-  for (const match of defaultCss.matchAll(
-    /(?:^|[}\s,])(?:html|body)(?:\s*,\s*(?:html|body))*\s*\{([^}]*)\}/gi,
-  )) {
-    const decls = match[1] ?? "";
-    const bgProp =
-      /(?:^|;)\s*background-color\s*:\s*([^;]+)/i.exec(decls) ??
-      /(?:^|;)\s*background\s*:\s*([^;]+)/i.exec(decls);
-    const resolved = bgProp?.[1] ? resolveValue(bgProp[1]) : null;
+  for (let index = pageBackgroundValues.length - 1; index >= 0; index -= 1) {
+    const resolved = resolveValue(pageBackgroundValues[index]!);
     if (resolved) return resolved;
   }
   for (const key of [
@@ -222,7 +329,7 @@ export function findBackgroundColor(html: string, css: string): string | null {
     const value = vars.get(key);
     if (value) return value;
   }
-  return normalizeHex(metaContent(html, "theme-color") ?? "");
+  return defaultThemeColor(html);
 }
 
 async function fetchText(url: string, maxBytes: number): Promise<string> {

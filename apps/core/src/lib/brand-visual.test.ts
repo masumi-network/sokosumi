@@ -1,8 +1,56 @@
 import { describe, expect, it } from "vitest";
 
-import { findImages, findLogo, siteNameFrom } from "./brand-visual";
+import {
+  findBackgroundColor,
+  findImages,
+  findLogo,
+  siteNameFrom,
+} from "./brand-visual";
 
 describe("brand visual", () => {
+  it("extracts default page background while ignoring dormant dark themes and transparent rules", () => {
+    expect(
+      findBackgroundColor(
+        "<html><body></body></html>",
+        ".dark{--background:#111111}:root{--background:#ffffff}body{background:var(--background)}",
+      ),
+    ).toBe("#ffffff");
+
+    expect(
+      findBackgroundColor(
+        '<html class="dark"><body></body></html>',
+        ":root{--background:#ffffff}.dark{--background:#111111}body{background:var(--background)}",
+      ),
+    ).toBe("#111111");
+
+    expect(
+      findBackgroundColor(
+        "<html><body></body></html>",
+        '.dark body { background-color: #0a0a0a; } html[data-theme="dark"] body { background: #09090b; }',
+      ),
+    ).toBeNull();
+
+    expect(
+      findBackgroundColor(
+        "<html><body></body></html>",
+        "body { background-color: rgba(0, 0, 0, 0); } html { background: #00000000; }",
+      ),
+    ).toBeNull();
+
+    expect(
+      findBackgroundColor(
+        '<html><head><meta name="theme-color" media="(prefers-color-scheme: dark)" content="#0a0a0a"><meta name="theme-color" media="(prefers-color-scheme: light)" content="#ffffff"></head><body></body></html>',
+        "",
+      ),
+    ).toBe("#ffffff");
+
+    expect(
+      findBackgroundColor(
+        "<html><body></body></html>",
+        "@layer base { :root { --background: #111111; } body { background: var(--background); } }",
+      ),
+    ).toBe("#111111");
+  });
   it("finds the logo image, else the touch icon", () => {
     const base = "https://acme.io/";
     expect(

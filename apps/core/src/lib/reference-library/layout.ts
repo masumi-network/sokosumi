@@ -132,12 +132,16 @@ export async function describeBrandPictureStyle(
 /** Without a DESIGN.md: a plain modern look in the brand's colours. */
 export function fallbackPictureStyle(
   colours: readonly string[],
-  options: { darkSurface?: boolean } = {},
+  options: { darkSurface?: boolean; medium?: "photo" } = {},
 ): string {
   const space = options.darkSurface
     ? "a dark canvas and generous breathing room"
     : "generous whitespace";
-  return `Clean, modern flat illustration with crisp shapes and ${space}, flat depth, no gradients, no paper texture, no grain or ageing${colours.length > 0 ? `, in the brand's colours ${colours.join(", ")} with ${colours[0]} leading` : ""}. Letter the headline in a bold, tightly tracked modern sans-serif.`;
+  const rendering =
+    options.medium === "photo"
+      ? `Clean, modern photography with crisp framing and ${space}, no paper texture, no grain or ageing`
+      : `Clean, modern flat illustration with crisp shapes and ${space}, flat depth, no gradients, no paper texture, no grain or ageing`;
+  return `${rendering}${colours.length > 0 ? `, in the brand's colours ${colours.join(", ")} with ${colours[0]} leading` : ""}. Letter the headline in a bold, tightly tracked modern sans-serif.`;
 }
 
 const pickSchema = z.object({

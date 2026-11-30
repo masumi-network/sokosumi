@@ -386,6 +386,8 @@ export interface TalkingVideoSettings extends VideoSettings {
   sourceJobId: string | null;
   /** The site as a desktop shows it, for a widescreen shape. */
   siteDesktopPagePathname: string | null;
+  /** Consecutive failed site captures while preparing an extra video shape. */
+  siteCaptureAttempts?: number;
 }
 
 function readShape(value: unknown): VideoShape | null {
@@ -459,6 +461,11 @@ export function readTalkingVideoSettings(value: unknown): TalkingVideoSettings {
       typeof raw.siteDesktopPagePathname === "string"
         ? raw.siteDesktopPagePathname
         : null,
+    ...(typeof raw.siteCaptureAttempts === "number" &&
+    Number.isFinite(raw.siteCaptureAttempts) &&
+    raw.siteCaptureAttempts > 0
+      ? { siteCaptureAttempts: Math.floor(raw.siteCaptureAttempts) }
+      : {}),
   };
 }
 

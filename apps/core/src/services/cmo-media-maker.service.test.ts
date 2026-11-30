@@ -22,8 +22,10 @@ const {
   picks,
   pickBest,
   requestVideoShape,
+  readAssetBytesMock,
 } = vi.hoisted(() => ({
   requestVideoShape: vi.fn(async () => true),
+  readAssetBytesMock: vi.fn<(pathname: string) => Promise<Uint8Array>>(),
   jobFindMany: vi.fn(),
   jobCount: vi.fn(),
   postFindUnique: vi.fn(),
@@ -159,13 +161,16 @@ vi.mock("@/lib/reference-library/style-check", () => ({
   checkStyledPicture,
 }));
 vi.mock("@/services/image-studio-assets.service", () => ({
-  readAssetBytes: async () =>
-    (await import("sharp"))
+  readAssetBytes: async (pathname: string) => {
+    const custom = await readAssetBytesMock(pathname);
+    if (custom) return custom;
+    return (await import("sharp"))
       .default({
         create: { width: 100, height: 125, channels: 3, background: "#fff" },
       })
       .png()
-      .toBuffer(),
+      .toBuffer();
+  },
 }));
 vi.mock("@/services/soko-bot-billing.service", () => ({
   recordSokoBotCheckUsage: vi.fn(),
@@ -2282,6 +2287,94 @@ describe("a cmo-v11 picture", () => {
       const input = checkStyledPicture.mock.calls[0]?.[0];
       expect(input.brandPictures).toHaveLength(1);
       expect(input.logo).not.toEqual(replacement);
+    });
+
+    it("preserves internal quotation marks in a stored legacy second line during QA", async () => {
+      const title = 'Say "yes" to summer';
+      const made = styledPiece({ headline: "Summer opens", title });
+      const layoutPrompt = cmoLayoutPrompt({
+        piece: made,
+        slot: 0,
+        businessName: "Shop",
+        composition: null,
+        pictureStyle: "Studio",
+      }).replace(
+        "spelled exactly, and",
+        `spelled exactly, "${title}" in a smaller slot and`,
+      );
+      pendingPicture(made, layoutPrompt, [], null);
+      ensureDriveFile.mockResolvedValue(null);
+      await advanceCmoMedia(context, [made]);
+      expect(checkStyledPicture.mock.calls[0]?.[0].lines).toContain(title);
+
+      checkStyledPicture.mockClear();
+      const stylePrompt = cmoStylePrompt({
+        piece: made,
+        slot: 0,
+        businessName: "Shop",
+        colours: [],
+        darkSurface: false,
+        traits: {
+          kind: "poster",
+          technique: "screenprint",
+          lettering: "bold",
+          palette: [],
+          composition: "centered",
+        } as never,
+      });
+      pendingPicture(made, stylePrompt, [], null);
+      await advanceCmoMedia(context, [made]);
+      expect(checkStyledPicture.mock.calls[0]?.[0].lines).toContain(title);
+    });
+
+    it("grades against the pinned submission logo snapshot even if logo.png is overwritten under the same Drive ID", async () => {
+      const made = styledPiece({});
+      const png = async (background: string) =>
+        sharp({
+          create: { width: 4, height: 4, channels: 4, background },
+        })
+          .png()
+          .toBuffer();
+      const original = await png("#ff0000");
+      const replacement = await png("#0000ff");
+      const snapshotPath =
+        "projects/project-1/image-studio/legacy-job-logo.png";
+      brandLogo.mockResolvedValue({
+        logo: replacement,
+        dark: null,
+        fileId: "stable-logo",
+      });
+      readAssetBytesMock.mockImplementation(async (pathname: string) =>
+        pathname === snapshotPath ? original : (undefined as never),
+      );
+      try {
+        const prompt = cmoLayoutPrompt({
+          piece: made,
+          slot: 0,
+          businessName: "Store",
+          composition: null,
+          pictureStyle: "Studio",
+          logo: true,
+        });
+        pendingPicture(made, prompt, ["stable-logo"], null);
+        jobs.findUnique.mockResolvedValue({
+          error: null,
+          workspaceId: "ws-1",
+          requestedByUserId: "runner-1",
+          prompt,
+          settings: { submittedLogoPathname: snapshotPath },
+          referenceFileIds: ["stable-logo"],
+          brandReferenceCount: 1,
+          workspace: { organizationId: "org-1" },
+        });
+        ensureDriveFile.mockResolvedValue(null);
+        await advanceCmoMedia(context, [made]);
+        const input = checkStyledPicture.mock.calls[0]?.[0];
+        expect(input.logo).toEqual(original);
+        expect(input.brandPictures).toEqual([]);
+      } finally {
+        readAssetBytesMock.mockReset();
+      }
     });
 
     it("loads DESIGN.md only once in loadStyleBrand", async () => {

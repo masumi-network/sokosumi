@@ -267,6 +267,7 @@ async function styledChatPicture(
       referenceFileIds: true,
       brandReferenceCount: true,
       styleLayoutOnly: true,
+      settings: true,
       prompt: true,
       error: true,
     },
@@ -324,6 +325,64 @@ async function styledChatPicture(
       failureReason: null,
       note: `No model made a picture that passed the check (${problems}). Tell the owner, or start again with another reference from find_style_references or a shorter headline.`,
     };
+  const rowSettings =
+    row.settings &&
+    typeof row.settings === "object" &&
+    !Array.isArray(row.settings)
+      ? (row.settings as Record<string, unknown>)
+      : {};
+  const submittedLogoPathname =
+    typeof rowSettings.submittedLogoPathname === "string" &&
+    rowSettings.submittedLogoPathname.trim().length > 0
+      ? rowSettings.submittedLogoPathname
+      : undefined;
+  const rowPromptPending = rowSettings.promptPending === true;
+  const retryPreparePrompt =
+    rowPromptPending && row.styleLayoutOnly && asked.success
+      ? async () => {
+          const brand = await loadStyleBrand(cuso.projectId);
+          const [composition, pictureStyle] = await Promise.all([
+            referenceComposition(referenceId),
+            cmoPictureStyle(
+              cuso.projectId,
+              brand?.colours ?? [],
+              brand?.darkSurface === true,
+            ),
+          ]);
+          await Promise.all([
+            composition.costUsd > 0
+              ? recordSokoBotCheckUsage({
+                  sokoBotId: cuso.sokoBotId,
+                  key: `cmo-reference-composition:${referenceId}`,
+                  costUsd: composition.costUsd,
+                })
+              : Promise.resolve(),
+            pictureStyle.costUsd > 0
+              ? recordSokoBotCheckUsage({
+                  sokoBotId: cuso.sokoBotId,
+                  key: `cmo-picture-style:${cuso.projectId}`,
+                  costUsd: pictureStyle.costUsd,
+                })
+              : Promise.resolve(),
+          ]);
+          const logoCount = row.brandReferenceCount ?? 0;
+          return cmoLayoutPrompt({
+            piece: {
+              id: `${turnId}:${toolCallId}`,
+              visual: asked.data.prompt,
+              title: asked.data.prompt,
+              headline: asked.data.headline ?? undefined,
+            },
+            slot: 0,
+            businessName: cuso.businessName,
+            brandPictures: Math.max(0, row.referenceFileIds.length - logoCount),
+            logo: logoCount > 0,
+            allowDefaultKind: false,
+            composition: composition.text,
+            pictureStyle: pictureStyle.text,
+          });
+        }
+      : undefined;
   const next = await startStudioImage({
     projectId: row.projectId,
     workspaceId: authorized.turn.workspaceId,
@@ -333,6 +392,7 @@ async function styledChatPicture(
     prompt: qaProblems
       ? withStyleRetryFeedback(row.prompt, qaProblems)
       : row.prompt,
+    ...(retryPreparePrompt ? { preparePrompt: retryPreparePrompt } : {}),
     modelId: nextModel,
     settings: {
       ...DEFAULT_SETTINGS,
@@ -345,6 +405,7 @@ async function styledChatPicture(
     ...(row.brandReferenceCount
       ? { brandReferenceCount: row.brandReferenceCount }
       : {}),
+    ...(submittedLogoPathname ? { submittedLogoPathname } : {}),
     referenceFileIds: row.referenceFileIds,
     referenceLibraryIds: [referenceId],
     parentAssetId: null,

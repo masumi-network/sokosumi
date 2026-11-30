@@ -1320,6 +1320,47 @@ export function cmoPictureKind(
   return PICTURE_KINDS[sum % PICTURE_KINDS.length] ?? PICTURE_KINDS[0];
 }
 
+const EXPLICIT_PHOTO_BRIEF_RE =
+  /\b(?:photo(?:graph(?:y|ic|ed|ing)?)?|camera|portrait|headshot|still\s+life|product\s+shot|studio\s+shot|editorial\s+photo|35mm|dslr|candid\s+shot|real[- ]life\s+shot)\b/i;
+const EXPLICIT_ILLUSTRATION_BRIEF_RE =
+  /\b(?:illustrat(?:ion|ed|e)|vector|cartoon|comic|line\s+art|flat\s+art)\b/i;
+const EXPLICIT_NON_FLAT_MEDIUM_RE =
+  /\b(?:3d\s+render|watercolor|oil\s+painting|charcoal|pencil\s+sketch|claymation|pixel\s+art)\b/i;
+
+/**
+ * Aligns a brand's default picture style (for example the fallback
+ * "Clean, modern flat illustration" style when no DESIGN.md exists) with an
+ * explicit photographic or non-flat brief from Chat, preserving compatible
+ * palette, typography, whitespace, and surface polarity.
+ */
+export function adaptPictureStyleToBrief(
+  pictureStyle: string,
+  brief: string,
+): string {
+  const trimmed = pictureStyle.trim();
+  if (!trimmed) return "";
+  if (EXPLICIT_ILLUSTRATION_BRIEF_RE.test(brief)) return trimmed;
+  if (EXPLICIT_PHOTO_BRIEF_RE.test(brief)) {
+    return trimmed
+      .replace(
+        /\bClean,\s+modern\s+flat\s+illustration\b/gi,
+        "Clean, modern photography",
+      )
+      .replace(
+        /\b(?:(?:flat|vector|2d|editorial|digital|hand-drawn|minimalist|playful|cartoon)\s+)+illustration\b/gi,
+        "photography",
+      )
+      .replace(/\bflat\s+depth\b/gi, "natural depth");
+  }
+  if (EXPLICIT_NON_FLAT_MEDIUM_RE.test(brief)) {
+    return trimmed
+      .replace(/\bClean,\s+modern\s+flat\s+illustration\.?\s*/gi, "")
+      .replace(/\bflat\s+depth,\s*/gi, "")
+      .trim();
+  }
+  return trimmed;
+}
+
 /**
  * A cmo-v11 picture: the reference lends only its layout, sent as a block map
  * (image 1), and the picture is drawn in the brand's own look and the piece's
@@ -1365,10 +1406,14 @@ export function cmoLayoutPrompt(input: {
   const kind =
     piece.pictureKind ??
     (input.allowDefaultKind === false ? null : cmoPictureKind(piece));
-  const mediumLine = [
-    kind ? `Draw it as a ${kind}.` : "",
-    input.pictureStyle.trim(),
-  ]
+  const adaptedStyle =
+    input.allowDefaultKind === false
+      ? adaptPictureStyleToBrief(
+          input.pictureStyle,
+          piece.visual?.trim() ?? piece.title,
+        )
+      : input.pictureStyle.trim();
+  const mediumLine = [kind ? `Draw it as a ${kind}.` : "", adaptedStyle]
     .filter(Boolean)
     .join(" ");
   const besides = [
@@ -2509,8 +2554,8 @@ function jobStyleLines(
   const lines = [...baseLines];
   if (!prompt) return lines;
   const secondPatterns = [
-    /spelled exactly,\s+"([^"]+)"\s+in a smaller slot/i,
-    /spelled exactly,\s+the second line\s+"([^"]+)"\s+smaller/i,
+    /spelled exactly,\s+"(.+?)"\s+in a smaller slot\b/i,
+    /spelled exactly,\s+the second line\s+"(.+?)"\s+smaller(?:\s*,|\b)/i,
   ];
   for (const pattern of secondPatterns) {
     const second = pattern.exec(prompt)?.[1]?.trim();
@@ -2700,6 +2745,7 @@ async function jobSubmittedReferences(
       workspaceId: true,
       requestedByUserId: true,
       prompt: true,
+      settings: true,
       referenceFileIds: true,
       brandReferenceCount: true,
       workspace: { select: { organizationId: true } },
@@ -2725,6 +2771,17 @@ async function jobSubmittedReferences(
           : style.logoFileId && refs.includes(style.logoFileId)
             ? style.logoFileId
             : null;
+  const submittedLogoPathname =
+    row.settings &&
+    typeof row.settings === "object" &&
+    !Array.isArray(row.settings) &&
+    typeof (row.settings as Record<string, unknown>).submittedLogoPathname ===
+      "string"
+      ? (
+          (row.settings as Record<string, unknown>)
+            .submittedLogoPathname as string
+        ).trim() || null
+      : null;
   const download = (fileId: string) =>
     downloadStudioFileReference(row.workspaceId, fileId, {
       userId: row.requestedByUserId,
@@ -2733,8 +2790,12 @@ async function jobSubmittedReferences(
     })
       .then((file) => file.bytes)
       .catch(() => null);
-  let logoSent: Uint8Array | null = null;
-  if (submittedLogoFileId) {
+  // Prefer the immutable per-job logo snapshot captured at submission time so
+  // refreshing logo.png under the same Drive file ID never changes what QA grades.
+  let logoSent: Uint8Array | null = submittedLogoPathname
+    ? await readAssetBytes(submittedLogoPathname).catch(() => null)
+    : null;
+  if (!logoSent && submittedLogoFileId) {
     if (submittedLogoFileId === style.lightLogoFileId && style.logo) {
       logoSent = style.logo;
     } else if (submittedLogoFileId === style.darkLogoFileId && style.darkLogo) {

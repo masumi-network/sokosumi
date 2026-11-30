@@ -15928,6 +15928,81 @@ describe("Content Studio image tools", () => {
           prompt: withAttempt1Qa,
         }),
       );
+
+      // Forward pinned submittedLogoPathname from row.settings on retries.
+      images.create.mockClear();
+      images.getJob.mockResolvedValue({
+        id: "job-s3",
+        status: "FAILED",
+        assetId: null,
+      });
+      images.jobFindUnique.mockResolvedValue({
+        ...styledJob,
+        idempotencyKey: `${styledJob.idempotencyKey}:style:2`,
+        brandReferenceCount: 1,
+        referenceFileIds: ["logo-file-1"],
+        settings: {
+          submittedLogoPathname:
+            "projects/project-1/image-studio/job-s1-logo.png",
+        },
+      });
+      await service["getStudioJob"](cusoChat as never, {
+        projectId: "project-1",
+        jobId: "01960001-0001-7001-8001-00000000a0f3",
+      });
+      expect(images.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          brandReferenceCount: 1,
+          referenceFileIds: ["logo-file-1"],
+          submittedLogoPathname:
+            "projects/project-1/image-studio/job-s1-logo.png",
+        }),
+      );
+    });
+
+    it("applies explicit photographic medium in the prepared Chat prompt when no DESIGN.md exists", async () => {
+      const maker = await import("@/services/cmo-media-maker.service");
+      const realMaker = await vi.importActual<
+        typeof import("@/services/cmo-media-maker.service")
+      >("@/services/cmo-media-maker.service");
+      const style = await import("@/services/cmo-picture-style.service");
+      const layout = await vi.importActual<
+        typeof import("@/lib/reference-library/layout")
+      >("@/lib/reference-library/layout");
+      const promptSpy = vi
+        .spyOn(maker, "cmoLayoutPrompt")
+        .mockImplementation(realMaker.cmoLayoutPrompt);
+      const styleSpy = vi.spyOn(style, "cmoPictureStyle").mockResolvedValue({
+        text: layout.fallbackPictureStyle([]),
+        costUsd: 0,
+      });
+      const compositionSpy = vi
+        .spyOn(style, "referenceComposition")
+        .mockResolvedValue({ text: "Centered composition", costUsd: 0 });
+      try {
+        images.create.mockResolvedValue({ id: "photo", status: "QUEUED" });
+        await generate(
+          cusoChat,
+          {
+            ...request,
+            prompt: "Photograph the coffee bag in morning light.",
+            styleReferenceId: STYLE,
+          },
+          "photo-qa",
+        );
+        const prepared = await images.create.mock.calls
+          .at(-1)?.[0]
+          .preparePrompt();
+        expect(prepared).toContain("Photograph the coffee bag");
+        expect(prepared).toContain("bold, tightly tracked modern sans-serif");
+        expect(prepared).toContain("generous whitespace");
+        expect(prepared).not.toContain("flat illustration");
+        expect(prepared).not.toContain("flat depth");
+      } finally {
+        promptSpy.mockRestore();
+        styleSpy.mockRestore();
+        compositionSpy.mockRestore();
+      }
     });
 
     it("starts a styled picture on the first style model with the reference", async () => {

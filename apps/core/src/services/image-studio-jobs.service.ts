@@ -257,6 +257,12 @@ export interface CreateImageJobInput {
    * Persists the resolved prompt on the job row before sending to the provider.
    */
   preparePrompt?: () => Promise<string>;
+  /**
+   * Immutable Studio Blob pathname of the exact brand logo bytes pinned on the
+   * initial submission, forwarded on retries so Drive overwrites under the same
+   * file ID never change the logo sent to the provider or graded by QA.
+   */
+  submittedLogoPathname?: string;
   product?: StudioProductIdentity;
   batchId?: string;
   templateId?: string;
@@ -303,6 +309,37 @@ export interface CreateImageJobInput {
   /** The version being refined, when the user started from a selection. */
   parentAssetId: string | null;
   idempotencyKey: string;
+}
+
+function readSettingsRecord(value: Prisma.JsonValue): Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value)
+    ? { ...(value as Record<string, unknown>) }
+    : {};
+}
+
+function isPromptPending(value: Prisma.JsonValue): boolean {
+  return readSettingsRecord(value).promptPending === true;
+}
+
+function readSubmittedLogoPathname(value: Prisma.JsonValue): string | null {
+  const pathname = readSettingsRecord(value).submittedLogoPathname;
+  return typeof pathname === "string" && pathname.trim().length > 0
+    ? pathname
+    : null;
+}
+
+function isUnpreparedStyledChatPrompt(job: {
+  idempotencyKey: string;
+  styleLayoutOnly?: boolean | null;
+  referenceLibraryIds?: string[] | null;
+  prompt: string;
+}): boolean {
+  return Boolean(
+    job.styleLayoutOnly === true &&
+      (job.referenceLibraryIds?.length ?? 0) > 0 &&
+      job.idempotencyKey.startsWith("soko-bot:") &&
+      !job.prompt.includes("Image 1 is a block map of a layout:"),
+  );
 }
 
 function readSettings(value: Prisma.JsonValue): ImageJobSettings {
@@ -703,6 +740,10 @@ async function reserveJobTransaction(input: ReserveImageJobInput) {
           ...input.settings,
           ...(input.route && { route: input.route }),
           ...(input.experimentArm && { experimentArm: input.experimentArm }),
+          ...(input.preparePrompt ? { promptPending: true } : {}),
+          ...(input.submittedLogoPathname
+            ? { submittedLogoPathname: input.submittedLogoPathname }
+            : {}),
           ...(input.letteringSettings
             ? {
                 letteringSettings: { ...input.letteringSettings },
@@ -893,10 +934,13 @@ const SETTLE_LEASE_MS = 180_000;
  */
 async function buildReferenceUrls(
   job: {
+    id: string;
     projectId: string;
     workspaceId: string;
     requestedByUserId: string;
     idempotencyKey: string;
+    settings: Prisma.JsonValue;
+    brandReferenceCount?: number;
     referenceAssetIds: string[];
     referenceFileIds: string[];
     referenceLibraryIds?: string[];
@@ -988,16 +1032,82 @@ async function buildReferenceUrls(
       }),
     );
   }
-  for (const fileId of providerFileIds) {
+  const styledLogoIndex =
+    libraryIds.length > 0 &&
+    (job.brandReferenceCount ?? 0) > 0 &&
+    providerFileIds.length > 0
+      ? 0
+      : -1;
+  const existingLogoPathname = readSubmittedLogoPathname(job.settings);
+  for (let index = 0; index < providerFileIds.length; index += 1) {
+    const fileId = providerFileIds[index]!;
+    const actor: FileActor = {
+      userId: job.requestedByUserId,
+      organizationId,
+      kind: automatedRequestKind(job.idempotencyKey),
+    };
+    if (index === styledLogoIndex) {
+      let pinnedBytes: Uint8Array | null = existingLogoPathname
+        ? await readAssetBytes(existingLogoPathname).catch(() => null)
+        : null;
+      let mimeType =
+        existingLogoPathname?.endsWith(".jpg") ||
+        existingLogoPathname?.endsWith(".jpeg")
+          ? "image/jpeg"
+          : existingLogoPathname?.endsWith(".webp")
+            ? "image/webp"
+            : "image/png";
+      if (!pinnedBytes) {
+        const downloaded = await downloadStudioFileReference(
+          job.workspaceId,
+          fileId,
+          actor,
+        );
+        pinnedBytes = downloaded.bytes;
+        mimeType = downloaded.mimeType;
+        const ext = mimeType.split("/")[1] ?? "png";
+        let stored: { pathname?: string } | null = null;
+        try {
+          stored = await studioPut(
+            `projects/${job.projectId}/image-studio/${job.id}-logo.${ext}`,
+            Buffer.from(pinnedBytes),
+            {
+              access: "private",
+              token: requireStudioBlobToken(),
+              addRandomSuffix: false,
+              allowOverwrite: true,
+              contentType: mimeType,
+              abortSignal: AbortSignal.timeout(30_000),
+            },
+          );
+        } catch {
+          stored = null;
+        }
+        if (stored?.pathname) {
+          const nextSettings = {
+            ...readSettingsRecord(job.settings),
+            submittedLogoPathname: stored.pathname,
+          };
+          job.settings = nextSettings as Prisma.JsonValue;
+          await prisma.projectImageJob
+            .update({
+              where: { id: job.id },
+              data: { settings: jsonInput(nextSettings) },
+              select: { id: true },
+            })
+            .catch(() => null);
+        }
+      }
+      urls.push(
+        await uploadReferenceBytes(pinnedBytes, mimeType, fileId, true),
+      );
+      continue;
+    }
     urls.push(
       await uploadFileReference(
         job.workspaceId,
         fileId,
-        {
-          userId: job.requestedByUserId,
-          organizationId,
-          kind: automatedRequestKind(job.idempotencyKey),
-        },
+        actor,
         // A styled picture's logo is often a transparent PNG, which a model
         // can read as a black square.
         libraryIds.length > 0,
@@ -1005,6 +1115,27 @@ async function buildReferenceUrls(
     );
   }
   return urls;
+}
+
+async function uploadReferenceBytes(
+  bytes: Uint8Array,
+  mimeType: string,
+  fileId: string,
+  onPaper = false,
+): Promise<string> {
+  if (onPaper && mimeType === "image/png") {
+    const background = await flattenSurfaceColor(bytes);
+    return await uploadReference({
+      bytes: await sharp(bytes).flatten({ background }).png().toBuffer(),
+      contentType: "image/png",
+      fileName: `${fileId}.png`,
+    });
+  }
+  return await uploadReference({
+    bytes,
+    contentType: mimeType,
+    fileName: `${fileId}.${mimeType.split("/")[1] ?? "png"}`,
+  });
 }
 
 /** A workspace image File, sent to fal the way an asset reference is. */
@@ -1019,19 +1150,7 @@ async function uploadFileReference(
     fileId,
     actor,
   );
-  if (onPaper && mimeType === "image/png") {
-    const background = await flattenSurfaceColor(bytes);
-    return await uploadReference({
-      bytes: await sharp(bytes).flatten({ background }).png().toBuffer(),
-      contentType: "image/png",
-      fileName: `${fileId}.png`,
-    });
-  }
-  return await uploadReference({
-    bytes,
-    contentType: mimeType,
-    fileName: `${fileId}.${mimeType.split("/")[1] ?? "png"}`,
-  });
+  return await uploadReferenceBytes(bytes, mimeType, fileId, onPaper);
 }
 
 export async function downloadStudioFileReference(
@@ -2255,15 +2374,27 @@ async function sendClaimedJob(
     if (preparePrompt) {
       preflightReason = "request_not_supported";
       const prepared = await preparePrompt();
+      const { promptPending: _pending, ...cleanSettings } = readSettingsRecord(
+        job.settings,
+      );
       job.prompt = prepared;
+      job.settings = cleanSettings as Prisma.JsonValue;
       await prisma.projectImageJob.update({
         where: { id: job.id },
-        data: { prompt: prepared },
+        data: { prompt: prepared, settings: jsonInput(cleanSettings) },
         select: { id: true },
       });
       preflightReason = job.useProductCutout
         ? "product_cutout_unavailable"
         : "reference_not_sendable";
+    } else if (
+      isPromptPending(job.settings) ||
+      isUnpreparedStyledChatPrompt(job)
+    ) {
+      preflightReason = "request_not_supported";
+      throw unprocessableEntity(
+        "Styled image prompt preparation did not complete before submission.",
+      );
     }
     if (job.useProductCutout) {
       const { checksum } = await readProductCutout(job, organizationId);
@@ -3182,7 +3313,9 @@ async function makeShortVideo(
       .then((project) => (project ? loadTalkingVideoEndCard(project) : null)),
     loadStudioBrand(job.projectId),
   ]);
-  const colors = brand.look?.colors ?? brand.designColors ?? [];
+  const colors = brand.look?.colors.length
+    ? brand.look.colors
+    : (brand.designColors ?? []);
   const colour = colors.find((value) => /^#[0-9a-f]{6}$/i.test(value));
   const accentColour = talkingVideoCaptionAccent(colors);
   const edited = await editShortVideo({
@@ -3496,7 +3629,9 @@ async function storeMedia(
         loadStudioBrand(project.id),
       ]);
       const accentColour = talkingVideoCaptionAccent(
-        brand.look?.colors ?? brand.designColors ?? [],
+        brand.look?.colors.length
+          ? brand.look.colors
+          : (brand.designColors ?? []),
       );
       // A shape cut from another job's parts is never charged for them.
       if (
@@ -3947,6 +4082,9 @@ export async function requestVideoShape(
         ? ("phone" as const)
         : null;
   if (neededDevice) {
+    const MAX_SHAPE_SITE_CAPTURE_ATTEMPTS = 3;
+    const priorAttempts = talking.siteCaptureAttempts ?? 0;
+    if (priorAttempts >= MAX_SHAPE_SITE_CAPTURE_ATTEMPTS) return false;
     const project = await prisma.project.findUnique({
       where: { id: job.projectId },
       select: { websiteUrl: true },
@@ -3958,15 +4096,25 @@ export async function requestVideoShape(
         project.websiteUrl,
       );
       if (!captured) {
-        // Transient capture failure: do not reserve a RUNNING shape job that
-        // would permanently settle without its site shots; let the next tick
-        // retry before creating the shape child.
-        return true;
+        const attempts = priorAttempts + 1;
+        await prisma.projectImageJob.update({
+          where: { id: job.id },
+          data: {
+            settings: jsonInput({ ...talking, siteCaptureAttempts: attempts }),
+          },
+          select: { id: true },
+        });
+        // Retry transient capture failures up to MAX_SHAPE_SITE_CAPTURE_ATTEMPTS;
+        // once exhausted (e.g. a permanently unavailable site), return false so
+        // callers fall back to the already-delivered vertical video instead of
+        // stalling forever.
+        return attempts < MAX_SHAPE_SITE_CAPTURE_ATTEMPTS;
       }
+      const { siteCaptureAttempts: _cleared, ...cleanTalking } = talking;
       nextTalking =
         neededDevice === "desktop"
-          ? { ...talking, siteDesktopPagePathname: captured }
-          : { ...talking, sitePagePathname: captured };
+          ? { ...cleanTalking, siteDesktopPagePathname: captured }
+          : { ...cleanTalking, sitePagePathname: captured };
       await prisma.projectImageJob.update({
         where: { id: job.id },
         data: { settings: jsonInput(nextTalking) },
@@ -4686,8 +4834,8 @@ export async function recoverUnclaimedReservations(
 
     if (!(await claimForSubmission(job.id))) continue;
     try {
-      await sendClaimedJob(job.id, access.organizationId);
-      submitted += 1;
+      const recovered = await sendClaimedJob(job.id, access.organizationId);
+      if (recovered.status !== ProjectImageJobStatus.FAILED) submitted += 1;
     } catch (error) {
       // Sending builds the prompt, which its errors can quote.
       recordCoreWarning(
