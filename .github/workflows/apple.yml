@@ -55,6 +55,7 @@ jobs:
       pull-requests: read
     outputs:
       apple: ${{ steps.filter.outputs.apple }}
+      lint: ${{ steps.filter.outputs.lint }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
@@ -68,9 +69,16 @@ jobs:
           base: ${{ github.event.merge_group.base_sha }}
           ref: ${{ github.event.merge_group.head_sha }}
           filters: |
-            apple:
+            apple: &apple
               - "apps/apple/**"
               - ".github/workflows/apple.yml"
+            lint:
+              - *apple
+              - ".nvmrc"
+              - "package.json"
+              - "pnpm-lock.yaml"
+              - "pnpm-workspace.yaml"
+              - "patches/vitest@*.patch"
 
   # CI signing note: the project carries a developer team for local runs, but
   # CI holds no Apple certificates, so xcodebuild overrides it with ad-hoc
@@ -208,9 +216,9 @@ jobs:
   lint:
     name: Swift lint and format
     needs: changes
-    # Required check name: keep this `name:` stable. Same PR and merge-queue gate as
-    # `Xcode test`. Mint on main is saved by `Warm Apple caches`, not here.
-    if: (github.event_name == 'pull_request' || github.event_name == 'merge_group') && needs.changes.outputs.apple == 'true'
+    # Required check name: keep this `name:` stable. Runs for Apple and appcast
+    # test tooling changes on PRs and merge groups. Mint is saved by `Warm Apple caches`.
+    if: (github.event_name == 'pull_request' || github.event_name == 'merge_group') && needs.changes.outputs.lint == 'true'
     runs-on: xcode-27
     steps:
       - name: Checkout repository
@@ -231,8 +239,18 @@ jobs:
       - name: Test scrolling performance runner
         run: python3 apps/apple/scripts/test-scrolling-performance.py
 
+      - uses: pnpm/setup@v2
+        with:
+          install: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          package-manager-cache: false
+      - name: Install root test tools
+        run: pnpm install --filter sokosumi --frozen-lockfile
+
       - name: Test the appcast check
-        run: apps/apple/scripts/test-check-appcast.sh
+        run: pnpm exec vitest run --config apps/apple/scripts/vitest.appcast.config.mts
 
       - name: Cache Mint packages
         uses: actions/cache@v6
