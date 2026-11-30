@@ -68,6 +68,13 @@ export interface SokoBotVersion {
    */
   planLoop?: true;
   /**
+   * E8 deterministic stall detector inside the runner loop: flags repeated
+   * identical successful calls, alternating A-B loops, and no-progress status
+   * polling with one corrective note and ends cleanly on a second fire.
+   * Omitted on all live and control versions.
+   */
+  stallDetector?: true;
+  /**
    * Core classifies failed tool calls into a general failure class with one
    * safe recovery hint, delivered to the model as a fresh note after the tool
    * error (experiment E5). Omitted: plain error messages only, as before.
