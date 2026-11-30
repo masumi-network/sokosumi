@@ -176,23 +176,6 @@ for (const { name, ...viewport } of PROJECTS) {
       await page
         .getByRole("heading", { name: `Choose a look for ${BOT}` })
         .waitFor();
-      // The step is in the URL: the phone's back gesture returns to the name,
-      // still filled in. Forward shows what was pushed, not an edit made
-      // meanwhile, and a reload stays on the picture.
-      await page.waitForURL(/[?&]step=picture/);
-      await page.goBack();
-      const nameField = page.getByRole("textbox", { name: "Name" });
-      await nameField.waitFor();
-      assert.equal(await nameField.inputValue(), BOT);
-      await nameField.fill(`${BOT} Two`);
-      await page.goForward();
-      const pictureHeading = page.getByRole("heading", {
-        name: `Choose a look for ${BOT}`,
-        exact: true,
-      });
-      await pictureHeading.waitFor();
-      await page.reload();
-      await pictureHeading.waitFor();
       // The credits line names the bot, so it does not read as a price for the
       // picture.
       await page

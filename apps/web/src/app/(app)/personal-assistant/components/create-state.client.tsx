@@ -1,15 +1,10 @@
 "use client";
 
-import {
-  avatarCodeSchema,
-  formatAvatarCode,
-  randomAvatarLook,
-} from "@sokosumi/soko-bot";
+import { formatAvatarCode, randomAvatarLook } from "@sokosumi/soko-bot";
 import { ArrowLeft } from "lucide-react";
 import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
-import { parseAsString, parseAsStringLiteral, useQueryStates } from "nuqs";
 import {
   type ComponentProps,
   type ReactNode,
@@ -20,6 +15,7 @@ import {
   useState,
   useTransition,
 } from "react";
+import { flushSync } from "react-dom";
 import { toast } from "sonner";
 import { CHAT_MOBILE_COMPOSER_SAFE_AREA_PB } from "@/app/chat/components/chat-mobile-tab-registry";
 import { BotFace, botFaceSeed } from "@/components/soko-bot/bot-face";
@@ -37,7 +33,6 @@ import {
 } from "@/components/ui/holder-surface";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { useFocusWhen } from "@/hooks/effects/use-focus-when";
 import { useSokoBotCreatingBody } from "@/hooks/effects/use-soko-bot-creating-body";
 import { createSokoBotAction } from "@/lib/actions/soko-bot/action";
 import { getDefaultTimezone } from "@/lib/schedules/timezones";
@@ -68,30 +63,6 @@ const AvatarStudio = dynamic(
 );
 
 /**
- * The picture step's name and look live in the URL, so a reload or the
- * phone's back and forward gestures land on a step with the name still in it.
- */
-const SETUP_PARAMS = {
-  // "name" marks a name entry this flow's Back left in place of the picture.
-  step: parseAsStringLiteral(["picture", "name"]),
-  name: parseAsString,
-  look: parseAsString,
-};
-
-/** The create action's own name limit. */
-const NAME_MAX = 80;
-
-/** A URL value the create action would accept, else null. */
-function validName(value: string | null): string | null {
-  const trimmed = value?.trim() ?? "";
-  return trimmed && trimmed.length <= NAME_MAX ? trimmed : null;
-}
-
-function validLook(value: string | null): string | null {
-  return value && avatarCodeSchema.safeParse(value).success ? value : null;
-}
-
-/**
  * First visit, in steps: a name, a picture, then (on the setup page) mail and
  * calendar. Core upserts on the user, so this also reactivates an archived bot.
  */
@@ -113,18 +84,11 @@ export function CreateState({
   const tChat = useTranslations("App.SokoBot.Chat");
   const router = useRouter();
   const nameId = useId();
-  const [params, setParams] = useQueryStates(SETUP_PARAMS);
-  // On the picture step the URL is the record: Back, edit, Forward shows the
-  // name and look that were pushed, as a reload would.
-  const pictureName = validName(params.name);
-  const avatarCode = validLook(params.look);
-  // The editable draft on the name step.
-  const [name, setName] = useState(pictureName ?? "");
+  const [name, setName] = useState("");
   // Spaces pass the native `required` check, so say what is missing here.
   const [blank, setBlank] = useState(false);
-  // Generated on the client when entering the picture step so SSR stays
-  // deterministic; kept here so Back and Continue keep the look picked.
-  const lastLook = useRef(avatarCode);
+  // Generated on the client when entering the picture step so SSR stays deterministic.
+  const [avatarCode, setAvatarCode] = useState<string | null>(null);
   // True once the lazy-loaded AvatarStudio chunk has mounted its preview.
   const [studioReady, setStudioReady] = useState(false);
   // More details scrolls the big preview away, so the pinned bar shows a small one.
@@ -139,45 +103,31 @@ export function CreateState({
     imageUrl: string | null;
     orbSeed: string;
   } | null>(null);
-  const step =
-    params.step === "picture" && pictureName && avatarCode ? "picture" : "name";
+  const [step, setStep] = useState<"name" | "picture">("name");
   const nameInputRef = useRef<HTMLInputElement>(null);
   const pictureHeadingRef = useRef<HTMLHeadingElement>(null);
-  // Each step hides the form that held focus, so move it into the new step,
-  // also when the browser's history changes the step.
-  useFocusWhen(nameInputRef, step === "name");
-  useFocusWhen(pictureHeadingRef, step === "picture");
 
   // Hide the mobile tab bar for the whole flow, as the first-run setup does:
   // it covered Create, and a tap there left the flow. A body attribute, not
   // `:has`, so a hidden Activity segment cannot keep the bar hidden.
   useSokoBotCreatingBody();
 
-  function showPicture() {
-    const look = lastLook.current ?? formatAvatarCode(randomAvatarLook());
-    lastLook.current = look;
-    // A history entry, so the back gesture returns to the name step. A name
-    // entry left by this flow's Back was the picture's: take it back.
-    void setParams(
-      { step: "picture", name: name.trim(), look },
-      { history: params.step === "name" ? "replace" : "push" },
-    );
-  }
-
-  // Swaps the picture entry for a name one, so Back and Continue do not stack
-  // up. Never `history.back()`: it could leave setup while a push is pending.
-  function showName() {
-    void setParams({ step: "name" });
-  }
-
-  function pickLook(look: string) {
-    lastLook.current = look;
-    void setParams({ look });
+  // Each step hides the form that held focus, so move it into the new step.
+  function goToStep(next: "name" | "picture") {
+    flushSync(() => {
+      if (next === "picture") {
+        setAvatarCode(
+          (current) => current ?? formatAvatarCode(randomAvatarLook()),
+        );
+      }
+      setStep(next);
+    });
+    (next === "name" ? nameInputRef : pictureHeadingRef).current?.focus();
   }
 
   function handleContinue(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (name.trim()) showPicture();
+    if (name.trim()) goToStep("picture");
     else {
       setBlank(true);
       nameInputRef.current?.focus();
@@ -192,7 +142,7 @@ export function CreateState({
 
   /** Create the bot, then give it the look picked; Core draws it a random one meanwhile. */
   function create(code: string) {
-    const trimmed = pictureName;
+    const trimmed = name.trim();
     if (!trimmed) return;
     startTransition(async () => {
       const result = await createSokoBotAction({
@@ -276,7 +226,7 @@ export function CreateState({
               setName(event.target.value);
               setBlank(false);
             }}
-            maxLength={NAME_MAX}
+            maxLength={80}
             placeholder={t("namePlaceholder")}
             required
             autoComplete="off"
@@ -305,12 +255,12 @@ export function CreateState({
       >
         <SokoBotSetupHeader
           faceless
-          title={t("pictureTitle", { name: pictureName ?? "" })}
+          title={t("pictureTitle", { name: name.trim() })}
           hint={t(
             paidByOrganization
               ? "pictureSpendNoticeOrganization"
               : "pictureSpendNotice",
-            { name: pictureName ?? "" },
+            { name: name.trim() },
           )}
           headingRef={pictureHeadingRef}
         />
@@ -324,7 +274,7 @@ export function CreateState({
             <AvatarStudio
               compact
               code={avatarCode}
-              onChange={pickLook}
+              onChange={setAvatarCode}
               onMoreDetailsChange={setDetailsOpen}
               studioRef={handleStudioRef}
             />
@@ -355,7 +305,7 @@ export function CreateState({
             variant="ghost"
             size={detailsOpen ? "icon" : "default"}
             disabled={isPending}
-            onClick={showName}
+            onClick={() => goToStep("name")}
           >
             <ArrowLeft aria-hidden />
             <span className={cn(detailsOpen && "sr-only")}>{t("back")}</span>
@@ -370,7 +320,7 @@ export function CreateState({
           >
             {/* Buttons do not wrap: a long name would push the phone page sideways. */}
             <span className="truncate">
-              {t("submit", { name: pictureName ?? "" })}
+              {t("submit", { name: name.trim() })}
             </span>
           </Button>
         </div>
