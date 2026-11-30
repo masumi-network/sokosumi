@@ -77,7 +77,7 @@ describe("evalLaneExternalAccountId & syncEvalLaneLinkedInPage", () => {
     });
   });
 
-  it("upgrades existing lanes during ensureEvalLanes and prepareEvalLane", async () => {
+  it("upgrades existing lanes during ensureEvalLanes without adding extra queries to prepareEvalLane", async () => {
     const laneRow = {
       lane: 1,
       userId: "u-owner",
@@ -100,9 +100,6 @@ describe("evalLaneExternalAccountId & syncEvalLaneLinkedInPage", () => {
     const [lane] = await ensureEvalLanes(1);
     expect(lane?.world.outreachProjectId).toBe("p-outreach");
     expect(socialConnectionUpdateMany).toHaveBeenCalledTimes(1);
-
-    await prepareEvalLane(lane!, { sokoBot: "v39", cuso: "cmo-v26" });
-    expect(socialConnectionUpdateMany).toHaveBeenCalledTimes(2);
     expect(socialConnectionUpdateMany).toHaveBeenLastCalledWith({
       where: {
         projectId: "p-outreach",
@@ -111,5 +108,8 @@ describe("evalLaneExternalAccountId & syncEvalLaneLinkedInPage", () => {
       },
       data: { externalAccountId: "urn:li:organization:eval-1-linkedin" },
     });
+
+    await prepareEvalLane(lane!, { sokoBot: "v39", cuso: "cmo-v26" });
+    expect(socialConnectionUpdateMany).toHaveBeenCalledTimes(1);
   });
 });

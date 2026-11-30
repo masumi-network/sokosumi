@@ -406,7 +406,6 @@ export async function prepareEvalLane(
   lane: EvalLaneRecord,
   versions: { sokoBot: string; cuso: string },
 ): Promise<void> {
-  await syncEvalLaneLinkedInPage(lane);
   await prisma.sokoBot.update({
     where: { id: lane.sokoBotId },
     data: { versionId: versions.sokoBot, proactivePaused: true },
