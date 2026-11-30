@@ -51,14 +51,15 @@ export async function SharedProjectView({
                 key={task.id}
                 className="flex flex-wrap items-center gap-x-4 gap-y-1 p-3 sm:flex-nowrap"
               >
-                <span className="min-w-0 flex-1 text-sm break-words">
+                {/* Phones: the name takes its own line, status and due day sit under it. */}
+                <span className="min-w-0 basis-full text-sm break-words sm:basis-0 sm:flex-1">
                   {task.name}
                 </span>
                 <TaskStatusBadge
                   status={task.status}
                   label={statusLabels[task.status]}
                 />
-                <span className="text-muted-foreground w-28 shrink-0 text-xs tabular-nums sm:text-right">
+                <span className="text-muted-foreground shrink-0 text-xs tabular-nums sm:w-28 sm:text-right">
                   {task.dueOn ? (
                     <time dateTime={task.dueOn}>
                       {tDue("due", {
