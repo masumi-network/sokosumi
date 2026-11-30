@@ -92,7 +92,14 @@ describe("TableMergeDialog", () => {
     expect(document.activeElement).toBe(link);
     // The same live region that existed before the run now says the result.
     expect(screen.getByRole("status")).toBe(status);
-    expect(status.textContent).toContain('done {"count":2}');
+    expect(status.textContent).toContain('done {"count":2');
+    // The result replaces the setup text, and names the new folder.
+    const dialog = screen.getByRole("dialog");
+    expect(dialog.getAttribute("aria-describedby")).toBeTruthy();
+    const description = document.getElementById(
+      dialog.getAttribute("aria-describedby") ?? "",
+    );
+    expect(description?.textContent).toMatch(/^done .*"folder":"Course - 2026/);
     expect(f.upload).toHaveBeenCalledTimes(2);
     const [file, options] = f.upload.mock.calls[1];
     expect(file.name).toBe("Grace.md");
@@ -112,7 +119,13 @@ describe("TableMergeDialog", () => {
     fireEvent.change(screen.getByLabelText("template"), {
       target: { value: "Hi {{Nmae}}" },
     });
-    expect(screen.getByRole("alert").textContent).toContain("Nmae");
+    const alert = screen.getByRole("alert");
+    expect(alert.textContent).toContain("Nmae");
+    const field = screen.getByLabelText("template");
+    expect(field.getAttribute("aria-invalid")).toBe("true");
+    expect(field.getAttribute("aria-describedby")).toContain(alert.id);
+    // The error sits right under the field it is about.
+    expect(field.nextElementSibling).toBe(alert);
     expect(make().hasAttribute("disabled")).toBe(true);
   });
 

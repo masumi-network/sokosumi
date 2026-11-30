@@ -74,7 +74,7 @@ export function TableMergeDialog({
     : pending
       ? t("progress", { done: run.done, total: rows?.length ?? 0 })
       : saved > 0
-        ? t("done", { count: saved })
+        ? t("done", { count: saved, folder: run.folder ?? "" })
         : "";
   const unknown = unknownPlaceholders(template, columns);
 
@@ -128,7 +128,7 @@ export function TableMergeDialog({
       }}
     >
       <DialogContent
-        className="sm:max-w-2xl"
+        className="app-scrollbar max-h-[90dvh] overflow-y-auto sm:max-w-2xl"
         onCloseAutoFocus={(event) => {
           if (!returnFocus?.current) return;
           event.preventDefault();
@@ -138,11 +138,13 @@ export function TableMergeDialog({
         <DialogHeader>
           <DialogTitle>{t("title")}</DialogTitle>
           <DialogDescription>
-            {rows === undefined
-              ? t("loading")
-              : rows === null
-                ? t("tooMany", { limit: TABLE_PAGE_SIZE })
-                : t("description", { count: rows.length })}
+            {saved > 0
+              ? status
+              : rows === undefined
+                ? t("loading")
+                : rows === null
+                  ? t("tooMany", { limit: TABLE_PAGE_SIZE })
+                  : t("description", { count: rows.length })}
           </DialogDescription>
         </DialogHeader>
         {rows && rows.length > 0 && !saved && (
@@ -161,19 +163,39 @@ export function TableMergeDialog({
                   ref={editor}
                   rows={7}
                   value={template}
-                  aria-describedby="merge-template-hint"
-                  className="font-mono"
+                  aria-invalid={unknown.length > 0 || undefined}
+                  aria-describedby={
+                    unknown.length > 0
+                      ? "merge-template-error merge-template-hint"
+                      : "merge-template-hint"
+                  }
+                  className="max-h-48 font-mono md:max-h-none"
                   onChange={(event) => setTemplate(event.target.value)}
                 />
+                {unknown.length > 0 && (
+                  <p
+                    id="merge-template-error"
+                    role="alert"
+                    className="text-destructive text-sm"
+                  >
+                    {t("unknown", { names: unknown.join(", ") })}
+                  </p>
+                )}
                 <p
                   id="merge-template-hint"
                   className="text-muted-foreground text-sm"
                 >
                   {t("hint", { token: `{{${t("column")}}}` })}
                 </p>
+                <p
+                  id="merge-insert"
+                  className="text-muted-foreground text-xs font-medium"
+                >
+                  {t("insert")}
+                </p>
                 <div
                   role="group"
-                  aria-label={t("insert")}
+                  aria-labelledby="merge-insert"
                   className="flex flex-wrap gap-2"
                 >
                   {columns.map((column) => (
@@ -183,17 +205,15 @@ export function TableMergeDialog({
                       size="sm"
                       variant="outline"
                       className="min-h-10 md:min-h-8"
+                      aria-label={t("insertOne", {
+                        token: `{{${column.name}}}`,
+                      })}
                       onClick={() => insert(column.name)}
                     >
                       {`{{${column.name}}}`}
                     </Button>
                   ))}
                 </div>
-                {unknown.length > 0 && (
-                  <p role="alert" className="text-destructive text-sm">
-                    {t("unknown", { names: unknown.join(", ") })}
-                  </p>
-                )}
               </div>
               <div className="grid gap-2">
                 <Label htmlFor="merge-name">{t("nameFrom")}</Label>
@@ -228,6 +248,7 @@ export function TableMergeDialog({
             <DialogFooter>
               <Button
                 type="submit"
+                variant="primary"
                 loading={pending}
                 disabled={!session || !template.trim() || unknown.length > 0}
               >
@@ -237,7 +258,12 @@ export function TableMergeDialog({
           </form>
         )}
         {/* Always mounted, so screen readers hear progress and the result. */}
-        <p role="status" aria-live="polite" className="text-sm empty:hidden">
+        {/* After a save the description shows the result; this stays for screen readers. */}
+        <p
+          role="status"
+          aria-live="polite"
+          className={saved > 0 ? "sr-only" : "text-sm empty:hidden"}
+        >
           {status}
         </p>
         {run?.folder && run.failed.length > 0 && (

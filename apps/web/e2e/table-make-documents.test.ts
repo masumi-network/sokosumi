@@ -87,7 +87,7 @@ for (const { name: size, isMobile, ...viewport } of PROJECTS) {
 
       await template.fill("Dear {{Nmae}},");
       await dialog
-        .getByText("No column is called Nmae.", { exact: false })
+        .getByText("No column is called “Nmae”.", { exact: false })
         .waitFor();
       assert.equal(
         await dialog
@@ -104,7 +104,10 @@ for (const { name: size, isMobile, ...viewport } of PROJECTS) {
         .waitFor();
       await shot(page, size, "1-preview");
       await dialog.getByRole("button", { name: "Make 3 documents" }).click();
-      await dialog.getByText("Saved 3 documents.", { exact: false }).waitFor();
+      await dialog
+        .getByText("Saved 3 documents to", { exact: false })
+        .first()
+        .waitFor();
       await shot(page, size, "2-saved");
 
       await dialog.getByRole("link", { name: "Open folder" }).click();

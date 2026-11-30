@@ -12475,20 +12475,21 @@
         "description": "{count, plural, =0 {Esta vista no tiene filas para crear documentos.} one {Escribe una plantilla. Sokosumi la rellena para la # fila y guarda el documento en una carpeta nueva de Archivos.} other {Escribe una plantilla. Sokosumi la rellena para cada una de las # filas y guarda un documento por fila en una carpeta nueva de Archivos.}}",
         "tooMany": "Se pueden crear documentos para {limit} filas como máximo a la vez. Selecciona las filas que necesitas o filtra la Tabla y vuelve a intentarlo.",
         "template": "Plantilla",
-        "hint": "Escribe el texto una vez. Cada {token} se convierte en el valor de esa fila. Admite Markdown: # para un título, **negrita**.",
+        "hint": "Usa {token} para el valor de una fila. Admite Markdown: # título, **negrita**.",
         "insert": "Insertar una columna",
-        "unknown": "Ninguna columna se llama {names}. Corrige el nombre o elige una columna debajo de la plantilla.",
+        "unknown": "Ninguna columna se llama «{names}». Corrige la ortografía o inserta una columna con los botones de abajo.",
         "nameFrom": "Nombrar cada documento según",
         "preview": "Vista previa de la primera fila",
         "progress": "Guardando {done} de {total}…",
         "make": "{count, plural, one {Crear # documento} other {Crear # documentos}}",
-        "done": "{count, plural, one {# documento guardado.} other {# documentos guardados.}} Abre uno en Archivos para descargarlo como PDF o Word.",
+        "done": "{count, plural, one {# documento guardado en «{folder}».} other {# documentos guardados en «{folder}».}} Abre uno para descargarlo como PDF o Word.",
         "failed": "No se pudieron guardar: {names}",
         "openFolder": "Abrir carpeta",
         "folder": "documentos",
         "fallbackName": "Fila",
         "loading": "Cargando las filas…",
-        "column": "Columna"
+        "column": "Columna",
+        "insertOne": "Insertar {token}"
       }
     },
     "ProjectScope": {
