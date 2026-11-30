@@ -8,6 +8,7 @@ import { Check } from "lucide-react";
 import Link from "next/link";
 import { useTranslations } from "next-intl";
 import { useRef, useState } from "react";
+import { pendingQuoteFromMessage } from "@/app/chat/components/room-helpers";
 import { ChatMessageRow } from "@/app/chat/components/room-message-row";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
@@ -25,6 +26,19 @@ const NO_COWORKERS = new Map<string, ChatRoomCoworkerParticipant>();
  * plus its gap-3.5. The reply composer takes the same inset from md up.
  */
 const MESSAGE_TEXT_INSET_CLASS = "pl-11.5";
+
+/** Enough of a message to tell its actions from a sibling reply's. */
+const ACTION_SUMMARY_MAX_CHARS = 80;
+
+/** The sender and the start of the text: what Reply and Done act on. */
+function actionSummary(message: ChatFeedItem["message"]): string {
+  const { authorName, snippet, attachments } = pendingQuoteFromMessage(message);
+  const text = snippet || attachments[0]?.fileName || "";
+  if (!text) return authorName;
+  return text.length > ACTION_SUMMARY_MAX_CHARS
+    ? `${authorName}: ${text.slice(0, ACTION_SUMMARY_MAX_CHARS)}…`
+    : `${authorName}: ${text}`;
+}
 
 /**
  * One Feed message as its room draws it, and what the reader can do about it
@@ -59,6 +73,7 @@ export function FeedMessageBody({
   // A Done pressed here is said out loud; the signal bar shows it on screen.
   const [doneHere, setDoneHere] = useState(false);
   const message = item.message;
+  const summaryId = `feed-action-summary-${message.id}`;
 
   return (
     <div
@@ -89,8 +104,10 @@ export function FeedMessageBody({
           size="sm"
           variant="ghost"
           aria-expanded={replying}
-          // A card can hold several replies; each action names its message.
-          aria-describedby={`message-${message.id}`}
+          // A card can hold several replies; each action's description says
+          // which message it acts on. A short summary, not the whole message,
+          // so a long answer is not read again on each action.
+          aria-describedby={summaryId}
           onClick={() => {
             // Safari does not focus a clicked button; closing would drop
             // focus from the hidden editor to the page.
@@ -110,7 +127,7 @@ export function FeedMessageBody({
             type="button"
             size="sm"
             variant="ghost"
-            aria-describedby={`message-${message.id}`}
+            aria-describedby={summaryId}
             onClick={() => {
               // Done goes away once pressed; the reader stays on this row.
               replyButton.current?.focus();
@@ -122,6 +139,10 @@ export function FeedMessageBody({
             {t("Signals.done")}
           </Button>
         ) : null}
+        {/* Hidden, so it is read only as the actions' description. */}
+        <span id={summaryId} hidden>
+          {actionSummary(message)}
+        </span>
         {/* Apart from the reply's confirmation: a status region is read whole. */}
         <span role="status" className="sr-only">
           {doneHere && message.signal?.loopClosedAt != null

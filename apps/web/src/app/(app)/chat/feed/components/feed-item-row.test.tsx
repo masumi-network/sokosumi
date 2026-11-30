@@ -61,6 +61,8 @@ function feedItem(signal: object | null = null): ChatFeedItem {
       id: "m1",
       parentMessageId: null,
       signal,
+      content: "Ship it?",
+      sender: { type: "system", name: "Bob" },
     } as unknown as ChatRoomMessage,
   };
 }
@@ -201,6 +203,18 @@ describe("FeedItemRow", () => {
       "false",
     );
   });
+});
+
+// A long answer must not be read again in full on each action.
+it("describes Reply with the start of a long message only", () => {
+  const item = feedItem();
+  render(
+    row({ ...item, message: { ...item.message, content: "a".repeat(100) } }),
+  );
+
+  expect(
+    screen.getByRole("button", { name: "Reply" }),
+  ).toHaveAccessibleDescription(`Bob: ${"a".repeat(80)}…`);
 });
 
 describe("FeedItemRow context", () => {
@@ -352,7 +366,13 @@ describe("FeedItemRow context", () => {
   it("shows one Thread start and each reply's own actions", () => {
     const reply = (id: string) => ({
       ...contextItem({ before: before("The pricing draft") }, "m0"),
-      message: { id, parentMessageId: "m0", signal: null } as never,
+      message: {
+        id,
+        parentMessageId: "m0",
+        signal: null,
+        content: `Text of ${id}`,
+        sender: { type: "system", name: "Bob" },
+      } as never,
     });
     render(
       <NextIntlClientProvider locale="en" messages={messages}>
@@ -367,7 +387,11 @@ describe("FeedItemRow context", () => {
 
     expect(screen.getAllByTestId("feed-before-line")).toHaveLength(1);
     expect(screen.getAllByTestId("feed-reason")).toHaveLength(1);
-    expect(screen.getAllByRole("button", { name: "Reply" })).toHaveLength(2);
+    const replies = screen.getAllByRole("button", { name: "Reply" });
+    expect(replies).toHaveLength(2);
+    // Two Reply buttons in one card; each says which reply it answers.
+    expect(replies[0]).toHaveAccessibleDescription("Bob: Text of r1");
+    expect(replies[1]).toHaveAccessibleDescription("Bob: Text of r2");
     // The card sits where its newest reply sits; its header opens that reply.
     expect(screen.getByTestId("feed-source")).toHaveTextContent("r2");
   });
@@ -378,7 +402,13 @@ describe("FeedItemRow context", () => {
     const user = userEvent.setup();
     const reply = (id: string) => ({
       ...contextItem({ before: before("The pricing draft") }, "m0"),
-      message: { id, parentMessageId: "m0", signal: null } as never,
+      message: {
+        id,
+        parentMessageId: "m0",
+        signal: null,
+        content: `Text of ${id}`,
+        sender: { type: "system", name: "Bob" },
+      } as never,
     });
     const card = (items: ChatFeedItem[]) => (
       <NextIntlClientProvider locale="en" messages={messages}>
@@ -411,7 +441,13 @@ describe("FeedItemRow context", () => {
     const onDone = vi.fn();
     const reply = (id: string, signal: object | null) => ({
       ...contextItem({ before: before("The pricing draft") }, "m0"),
-      message: { id, parentMessageId: "m0", signal } as never,
+      message: {
+        id,
+        parentMessageId: "m0",
+        signal,
+        content: `Text of ${id}`,
+        sender: { type: "system", name: "Bob" },
+      } as never,
     });
     render(
       <NextIntlClientProvider locale="en" messages={messages}>
