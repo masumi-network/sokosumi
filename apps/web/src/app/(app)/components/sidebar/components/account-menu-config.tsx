@@ -4,6 +4,7 @@ import {
   Bell,
   BookOpen,
   Bot,
+  Building2,
   Cable,
   CircleHelp,
   Landmark,
@@ -116,9 +117,16 @@ export function getAccountNavItems({
     },
   ];
 
-  // No Organization entry: its members live on Company › Team and its name
-  // on Company › Profile. What is left of `/organization` is billing, which
-  // the Billing page links.
+  // The organization's billing, seats, spend and deletion. Its members live
+  // on Company › Team and its name on Company › Profile.
+  if (activeOrganizationMember) {
+    items.push({
+      key: "organization",
+      href: "/organization",
+      translationKey: "organization",
+      Icon: Building2,
+    });
+  }
 
   if (canViewBilling) {
     items.push({

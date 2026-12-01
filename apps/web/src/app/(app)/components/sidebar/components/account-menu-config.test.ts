@@ -49,16 +49,28 @@ describe("getAccountNavItems", () => {
     }
   });
 
-  it("has no Organization entry: members and the name live under Company", () => {
-    for (const activeOrganizationId of ["org_1", null]) {
-      const items = getAccountNavItems({
-        activeOrganizationId,
-        members: [member({ organizationId: "org_1", slug: "utxo" })],
-      });
+  it("links Organization to /organization when an org workspace is active", () => {
+    const items = getAccountNavItems({
+      activeOrganizationId: "org_1",
+      members: [member({ organizationId: "org_1", slug: "utxo" })],
+    });
 
-      expect(items.some((item) => item.href.startsWith("/organization"))).toBe(
-        false,
-      );
-    }
+    const organizationItem = items.find((item) => item.key === "organization");
+    expect(organizationItem).toMatchObject({
+      href: "/organization",
+      translationKey: "organization",
+    });
+    expect(items.some((item) => item.href.includes("/organizations/"))).toBe(
+      false,
+    );
+  });
+
+  it("omits Organization when no organization workspace is active", () => {
+    const items = getAccountNavItems({
+      activeOrganizationId: null,
+      members: [member({ organizationId: "org_1" })],
+    });
+
+    expect(items.find((item) => item.key === "organization")).toBeUndefined();
   });
 });
