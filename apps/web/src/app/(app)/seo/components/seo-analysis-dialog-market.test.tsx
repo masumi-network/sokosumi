@@ -898,7 +898,10 @@ describe("SEO check market selection", () => {
     data.scope.pageIds.push("page-de");
     const user = userEvent.setup();
     const dialog = within(showDialog(data));
-    await user.click(dialog.getByRole("button", { name: "Focus pages" }));
+    // The name holds the label and the visible text.
+    await user.click(
+      dialog.getByRole("button", { name: "Focus pages Choose focus pages" }),
+    );
     expect(
       await screen.findByRole("combobox", { name: "Search pages" }),
     ).toBeVisible();

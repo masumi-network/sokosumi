@@ -123,11 +123,14 @@ export function SeoFocusPages({
             ref={trigger}
             type="button"
             variant="outline"
-            aria-labelledby={`${pickerId}-label`}
+            // The name says the field and the visible text.
+            aria-labelledby={`${pickerId}-label ${pickerId}-choose`}
             aria-describedby={helpId}
             className="text-muted-foreground w-full min-w-0 justify-between gap-2 font-normal"
           >
-            <span className="truncate">{t("choose")}</span>
+            <span className="truncate" id={`${pickerId}-choose`}>
+              {t("choose")}
+            </span>
             <ChevronsUpDown
               aria-hidden
               className="size-4 shrink-0 opacity-50"
