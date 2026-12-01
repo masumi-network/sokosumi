@@ -18,7 +18,7 @@ describe("CMO Trend Radar curated niche seed catalog", () => {
       expect(seeds.length, model).toBeGreaterThanOrEqual(2);
       for (const seed of seeds) {
         expect(seed.gtmModel).toBe(model);
-        expect(seed.nicheKey).toMatch(/^[a-z0-9]+(?:-[a-z0-9]+)+$/);
+        expect(seed.nicheKey).toMatch(/^[a-z0-9]+(?:_[a-z0-9]+)+$/);
         expect(seed.label.length).toBeGreaterThan(5);
         expect(seed.nicheTags.length).toBeGreaterThanOrEqual(3);
         expect(seed.platforms.length).toBeGreaterThanOrEqual(2);

@@ -70,20 +70,20 @@ export const MAX_PROJECT_TREND_SOURCES = 15;
 /**
  * Structured, brand-agnostic pattern extracted from one breakout post or
  * long-running ad. Never copies source brand names, claims, or verbatim text.
+ * Aligns 1:1 with the Core `TrendPattern` model columns.
  */
 export const trendPatternExtractionSchema = z
   .object({
+    patternTitle: z.string().trim().min(1).max(160),
     hookType: trendHookTypeSchema,
-    hookTemplate: z.string().trim().min(1).max(300),
     formatArchetype: trendFormatArchetypeSchema,
-    structureBeats: z.array(z.string().trim().min(1).max(200)).min(1).max(8),
-    visualPattern: z.string().trim().min(1).max(300),
+    hookTemplate: z.string().trim().min(1).max(300),
+    structureSteps: z.array(z.string().trim().min(1).max(200)).min(1).max(8),
+    visualMechanics: z.string().trim().min(1).max(300),
+    ctaMechanism: z.string().trim().min(1).max(240),
     whyItWorked: z.string().trim().min(1).max(400),
-    adaptationPattern: z.string().trim().min(1).max(400),
-    topicAngle: z.string().trim().min(1).max(160),
-    tags: z.array(z.string().trim().min(1).max(48)).max(8),
+    nicheTags: z.array(z.string().trim().min(1).max(48)).max(8),
     isNonRepeatableNoise: z.boolean(),
-    noiseReason: z.string().trim().min(1).max(240).nullable(),
   })
   .strict();
 

@@ -63,25 +63,27 @@ describe("CMO Trend Radar contracts and opt-in flag", () => {
 
   it("validates trendPatternExtractionSchema strictly and rejects unknown keys", () => {
     const valid = trendPatternExtractionSchema.parse({
+      patternTitle: "Contrarian workflow myth correction carousel",
       hookType: "contrarian_claim",
-      hookTemplate: "Stop doing [common workflow] until you fix [bottleneck].",
       formatArchetype: "carousel_breakdown",
-      structureBeats: [
+      hookTemplate: "Stop doing [common workflow] until you fix [bottleneck].",
+      structureSteps: [
         "Open with a bold claim challenging standard industry advice",
         "Show a concrete 3-step alternative workflow",
         "Close with a practical takeaway readers can save",
       ],
-      visualPattern:
+      visualMechanics:
         "High-contrast title slide followed by 5 numbered single-point cards",
+      ctaMechanism:
+        "Prompt readers to save the checklist for their next review",
       whyItWorked:
         "Clear contrarian framing paired with scannable steps encouraged saves and shares.",
-      adaptationPattern:
-        "Challenge one widespread misconception in the brand's niche and replace it with a real workflow from the Brand Brain.",
-      topicAngle: "workflow myth correction",
-      tags: ["carousel", "contrarian", "how-to"],
+      nicheTags: ["carousel", "contrarian", "how-to"],
       isNonRepeatableNoise: false,
-      noiseReason: null,
     });
+    expect(valid.patternTitle).toBe(
+      "Contrarian workflow myth correction carousel",
+    );
     expect(valid.hookType).toBe("contrarian_claim");
     expect(valid.isNonRepeatableNoise).toBe(false);
 
@@ -95,7 +97,7 @@ describe("CMO Trend Radar contracts and opt-in flag", () => {
     expect(
       trendPatternExtractionSchema.safeParse({
         ...valid,
-        structureBeats: [],
+        structureSteps: [],
       }).success,
     ).toBe(false);
   });

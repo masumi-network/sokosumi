@@ -16,7 +16,7 @@ export const SETTLE_AGE_MS = 48 * 3_600_000;
 /** Trailing window used to build an account's median performance baseline. */
 export const BASELINE_WINDOW_DAYS = 90;
 
-/** Maximum most-recent settled posts sampled into one account's baseline. */
+/** Maximum most-recent settled posts sampled into one account's baseline (per metric mode). */
 export const MAX_BASELINE_POSTS = 30;
 
 /** Maximum post age eligible to be surfaced as a recent breakout. */
@@ -80,27 +80,38 @@ export const PLATFORM_ABSOLUTE_FLOOR: Readonly<Record<TrendPlatform, number>> =
     meta_ads: META_AD_HIGH_REACH_FLOOR,
   };
 
-/** Threshold overrides for Instagram carousels and single images scored on weighted engagement. */
+/** Threshold overrides for Instagram carousels, slideshows, and images scored on weighted engagement. */
 export const INSTAGRAM_ENGAGEMENT_MIN_MEDIAN = ENGAGEMENT_MIN_MEDIAN;
 export const INSTAGRAM_ENGAGEMENT_MIN_MULTIPLE = 2.5;
 export const INSTAGRAM_ENGAGEMENT_ABSOLUTE_FLOOR = 75;
 
+/** Canonical provider post formats aligned with Trend Radar ingestion. */
+export const TREND_POST_FORMATS = [
+  "short_video",
+  "long_video",
+  "slideshow",
+  "carousel",
+  "image",
+  "text",
+  "thread",
+  "ad",
+] as const;
+
 export type TrendMediaType =
+  | (typeof TREND_POST_FORMATS)[number]
   | "video"
   | "reel"
   | "short"
-  | "carousel"
-  | "image"
-  | "text"
-  | "thread"
-  | "article"
-  | "ad";
+  | "article";
 
 export type TrendMetricMode = "views" | "weighted_engagement" | "ad_longevity";
 
 export interface TrendPostInput {
   id?: string;
   platform: TrendPlatform;
+  /** Canonical format from Trend Radar providers (`short_video`, `carousel`, etc.). */
+  format?: TrendMediaType | null;
+  /** Legacy alias for `format`. */
   mediaType?: TrendMediaType | null;
   publishedAt?: Date | string | number | null;
   isPinned?: boolean | null;
@@ -117,6 +128,9 @@ export interface TrendPostInput {
   adLastSeenAt?: Date | string | number | null;
   adActiveDays?: number | null;
   adReach?: number | null;
+  /** Provider-normalized EU reach column on `TrendPost`. */
+  adEuReach?: number | null;
+  adIsActive?: boolean | null;
 }
 
 export interface TrendPostMetrics {
@@ -230,16 +244,21 @@ export function median(values: readonly number[]): number {
 }
 
 function isInstagramEngagementFormat(
-  post: Pick<TrendPostInput, "platform" | "mediaType">,
+  post: Pick<TrendPostInput, "platform" | "format" | "mediaType">,
   views: number,
   weightedEngagement: number,
 ): boolean {
   if (post.platform !== "instagram") return false;
-  if (post.mediaType === "carousel" || post.mediaType === "image") return true;
+  const kind = post.format ?? post.mediaType ?? null;
+  if (kind === "carousel" || kind === "slideshow" || kind === "image") {
+    return true;
+  }
   if (
-    post.mediaType === "reel" ||
-    post.mediaType === "video" ||
-    post.mediaType === "short"
+    kind === "short_video" ||
+    kind === "long_video" ||
+    kind === "reel" ||
+    kind === "video" ||
+    kind === "short"
   ) {
     return false;
   }
@@ -262,6 +281,25 @@ function resolveAdActiveDays(post: TrendPostInput, nowMs: number): number {
   return (endMs - startMs) / DAY_MS;
 }
 
+function resolveMetaAdLastSeenMs(
+  post: TrendPostInput,
+  activeDays: number,
+): number | null {
+  const explicitLastSeen = toTimestampMs(post.adLastSeenAt);
+  if (explicitLastSeen !== null) return explicitLastSeen;
+
+  const startMs =
+    toTimestampMs(post.adStartedAt) ?? toTimestampMs(post.publishedAt);
+  if (startMs !== null && activeDays > 0) {
+    return startMs + activeDays * DAY_MS;
+  }
+
+  if (post.adIsActive === false) {
+    return toTimestampMs(post.publishedAt);
+  }
+  return null;
+}
+
 /**
  * Computes sanitized primary and secondary metrics for one post across all
  * supported platforms (views-primary vs weighted-engagement vs Meta Ads).
@@ -282,7 +320,8 @@ export function computePostMetrics(
 
   if (post.platform === "meta_ads") {
     const activeDays = resolveAdActiveDays(post, now.getTime());
-    const reach = cleanCount(post.adReach) || views;
+    const reach =
+      cleanCount(post.adReach) || cleanCount(post.adEuReach) || views;
     return {
       metricMode: "ad_longevity",
       primary: round2(activeDays),
@@ -321,7 +360,9 @@ export function computePostMetrics(
 
 /**
  * Builds an account's host-median baseline from settled (>= 48h), non-pinned
- * posts published within the last 90 days (capped to the 30 most recent).
+ * posts published within the last 90 days. Groups posts by metric mode BEFORE
+ * applying the 30-post cap so Reel-heavy Instagram accounts do not starve
+ * Carousel baselines.
  */
 export function computeAccountBaseline(
   posts: readonly TrendPostInput[],
@@ -331,7 +372,7 @@ export function computeAccountBaseline(
   const nowMs = now.getTime();
   const maxAgeMs = BASELINE_WINDOW_DAYS * DAY_MS;
 
-  const eligible = posts
+  const allEligible = posts
     .filter((post) => post.platform === platform && !post.isPinned)
     .map((post) => ({
       post,
@@ -349,7 +390,6 @@ export function computeAccountBaseline(
       return ageMs >= SETTLE_AGE_MS && ageMs <= maxAgeMs;
     })
     .sort((a, b) => b.publishedMs - a.publishedMs)
-    .slice(0, MAX_BASELINE_POSTS)
     .map((entry) => computePostMetrics(entry.post, now));
 
   const byMetricMode: Partial<Record<TrendMetricMode, MetricModeBaseline>> = {};
@@ -358,7 +398,9 @@ export function computeAccountBaseline(
     "weighted_engagement",
     "ad_longevity",
   ] as const) {
-    const group = eligible.filter((item) => item.metricMode === mode);
+    const group = allEligible
+      .filter((item) => item.metricMode === mode)
+      .slice(0, MAX_BASELINE_POSTS);
     if (group.length > 0) {
       byMetricMode[mode] = {
         count: group.length,
@@ -368,14 +410,16 @@ export function computeAccountBaseline(
     }
   }
 
+  const topEligible = allEligible.slice(0, MAX_BASELINE_POSTS);
+  const anyModeReady = Object.values(byMetricMode).some(
+    (entry) => entry !== undefined && entry.count >= MIN_BASELINE_POSTS,
+  );
+
   return {
-    status:
-      platform === "meta_ads" || eligible.length >= MIN_BASELINE_POSTS
-        ? "ready"
-        : "insufficient",
-    baselinePostCount: eligible.length,
-    medianPrimary: round2(median(eligible.map((item) => item.primary))),
-    medianSecondary: round2(median(eligible.map((item) => item.secondary))),
+    status: platform === "meta_ads" || anyModeReady ? "ready" : "insufficient",
+    baselinePostCount: topEligible.length,
+    medianPrimary: round2(median(topEligible.map((item) => item.primary))),
+    medianSecondary: round2(median(topEligible.map((item) => item.secondary))),
     byMetricMode,
   };
 }
@@ -446,11 +490,7 @@ function resolveBaselineForMode(
   metricMode: TrendMetricMode,
 ): { ready: boolean; medianPrimary: number; medianSecondary: number } {
   if (baseline.status !== "ready") {
-    return {
-      ready: false,
-      medianPrimary: cleanCount(baseline.medianPrimary),
-      medianSecondary: cleanCount(baseline.medianSecondary),
-    };
+    return { ready: false, medianPrimary: 0, medianSecondary: 0 };
   }
   const byMode = baseline.byMetricMode;
   if (!byMode) {
@@ -460,26 +500,7 @@ function resolveBaselineForMode(
       medianSecondary: cleanCount(baseline.medianSecondary),
     };
   }
-  const activeModes = Object.values(byMode).filter(
-    (entry): entry is MetricModeBaseline =>
-      entry !== undefined && entry.count > 0,
-  );
-  if (activeModes.length <= 1) {
-    const modeEntry = byMode[metricMode];
-    if (modeEntry && modeEntry.count > 0) {
-      return {
-        ready: modeEntry.count >= MIN_BASELINE_POSTS,
-        medianPrimary: cleanCount(modeEntry.medianPrimary),
-        medianSecondary: cleanCount(modeEntry.medianSecondary),
-      };
-    }
-    return {
-      ready: activeModes.length === 0,
-      medianPrimary: cleanCount(baseline.medianPrimary),
-      medianSecondary: cleanCount(baseline.medianSecondary),
-    };
-  }
-  // Mixed account (e.g. Instagram Reels + Carousels): require sufficient posts of the same metric mode.
+  // Never fall back across metric modes (e.g. scoring a Carousel against a Reels views median).
   const modeEntry = byMode[metricMode];
   if (!modeEntry || modeEntry.count < MIN_BASELINE_POSTS) {
     return { ready: false, medianPrimary: 0, medianSecondary: 0 };
@@ -494,38 +515,34 @@ function resolveBaselineForMode(
 function scoreMetaAd(
   post: TrendPostInput,
   metrics: TrendPostMetrics,
+  now: Date,
 ): TrendPostScore {
   const activeDays = metrics.primary;
   const reach = metrics.secondary;
   const primaryMultiple = round2(activeDays / META_AD_MIN_ACTIVE_DAYS);
   const secondaryMultiple = round2(reach / META_AD_HIGH_REACH_FLOOR);
 
-  if (isLikelyEngagementBait(post.caption)) {
-    return {
-      platform: post.platform,
-      metricMode: metrics.metricMode,
-      primaryMetric: activeDays,
-      secondaryMetric: reach,
-      primaryMultiple,
-      secondaryMultiple,
-      breakoutScore: 0,
-      isBreakout: false,
-      disqualifyReason: "engagement_bait",
-    };
-  }
+  const reject = (disqualifyReason: TrendDisqualifyReason): TrendPostScore => ({
+    platform: post.platform,
+    metricMode: metrics.metricMode,
+    primaryMetric: activeDays,
+    secondaryMetric: reach,
+    primaryMultiple,
+    secondaryMultiple,
+    breakoutScore: 0,
+    isBreakout: false,
+    disqualifyReason,
+  });
 
-  if (activeDays <= 0) {
-    return {
-      platform: post.platform,
-      metricMode: metrics.metricMode,
-      primaryMetric: 0,
-      secondaryMetric: reach,
-      primaryMultiple: 0,
-      secondaryMultiple,
-      breakoutScore: 0,
-      isBreakout: false,
-      disqualifyReason: "missing_ad_duration",
-    };
+  if (isLikelyEngagementBait(post.caption)) return reject("engagement_bait");
+  if (activeDays <= 0) return reject("missing_ad_duration");
+
+  const lastSeenMs = resolveMetaAdLastSeenMs(post, activeDays);
+  if (
+    lastSeenMs !== null &&
+    now.getTime() - lastSeenMs > BREAKOUT_WINDOW_DAYS * DAY_MS
+  ) {
+    return reject("outside_breakout_window");
   }
 
   const isLongRunning = activeDays >= META_AD_MIN_ACTIVE_DAYS;
@@ -534,17 +551,7 @@ function scoreMetaAd(
     reach >= META_AD_HIGH_REACH_FLOOR;
 
   if (!isLongRunning && !isHighReachWinner) {
-    return {
-      platform: post.platform,
-      metricMode: metrics.metricMode,
-      primaryMetric: activeDays,
-      secondaryMetric: reach,
-      primaryMultiple,
-      secondaryMultiple,
-      breakoutScore: 0,
-      isBreakout: false,
-      disqualifyReason: "below_meta_ad_threshold",
-    };
+    return reject("below_meta_ad_threshold");
   }
 
   const longevityFactor = Math.max(activeDays / META_AD_MIN_ACTIVE_DAYS, 1);
@@ -565,7 +572,7 @@ function scoreMetaAd(
 
 /**
  * Scores one post against its account's host-median baseline (or Meta Ads
- * longevity rules when `platform === "meta_ads"`).
+ * longevity and recency rules when `platform === "meta_ads"`).
  */
 export function scoreTrendPost(
   post: TrendPostInput,
@@ -574,7 +581,7 @@ export function scoreTrendPost(
 ): TrendPostScore {
   const metrics = computePostMetrics(post, now);
   if (post.platform === "meta_ads") {
-    return scoreMetaAd(post, metrics);
+    return scoreMetaAd(post, metrics, now);
   }
 
   const thresholds = thresholdsFor(post.platform, metrics.metricMode);
@@ -644,7 +651,7 @@ const STATUS_RANK: Readonly<Record<TrendStatus, number>> = {
 };
 
 /**
- * Clusters non-noise breakout patterns by `(nicheKey, platform, formatArchetype, hookType)`
+ * Clusters non-noise breakout patterns by normalized `(nicheKey, platform, formatArchetype, hookType)`
  * over the trailing 14 days versus the prior 14 days to detect rising formats.
  */
 export function detectRisingFormats(
@@ -670,7 +677,7 @@ export function detectRisingFormats(
 
   for (const item of patterns) {
     if (item.isNonRepeatableNoise === true) continue;
-    const nicheKey = item.nicheKey.trim();
+    const nicheKey = item.nicheKey.trim().toLowerCase();
     const accountKey = item.accountKey.trim().toLowerCase();
     if (!nicheKey || !accountKey) continue;
 

@@ -16,6 +16,7 @@ import {
   PLATFORM_MIN_MULTIPLE,
   SETTLE_AGE_MS,
   scoreTrendPost,
+  TREND_POST_FORMATS,
   type TrendPostInput,
 } from "./scoring";
 
@@ -38,7 +39,7 @@ function makeTiktokBaseline(
   return viewsList.map((views, index) => ({
     id: `post-${index}`,
     platform: "tiktok" as const,
-    mediaType: "video" as const,
+    format: "short_video" as const,
     publishedAt: daysAgo(5 + index * 2),
     views,
     likes: Math.round(views * 0.04),
@@ -50,12 +51,22 @@ function makeTiktokBaseline(
 }
 
 describe("CMO Trend Radar deterministic breakout scoring engine", () => {
-  it("exports the exact calibrated threshold constants", () => {
+  it("exports the exact calibrated threshold constants and aligned post formats", () => {
     expect(MIN_BASELINE_POSTS).toBe(8);
     expect(SETTLE_AGE_MS).toBe(48 * HOUR_MS);
     expect(BASELINE_WINDOW_DAYS).toBe(90);
     expect(MAX_BASELINE_POSTS).toBe(30);
     expect(BREAKOUT_WINDOW_DAYS).toBe(30);
+    expect(TREND_POST_FORMATS).toEqual([
+      "short_video",
+      "long_video",
+      "slideshow",
+      "carousel",
+      "image",
+      "text",
+      "thread",
+      "ad",
+    ]);
     expect(PLATFORM_MIN_MULTIPLE).toMatchObject({
       tiktok: 3.0,
       instagram: 3.0,
@@ -92,7 +103,7 @@ describe("CMO Trend Radar deterministic breakout scoring engine", () => {
     const breakout = scoreTrendPost(
       {
         platform: "tiktok",
-        mediaType: "video",
+        format: "short_video",
         publishedAt: daysAgo(4),
         views: 20_500,
         likes: 900,
@@ -218,7 +229,7 @@ describe("CMO Trend Radar deterministic breakout scoring engine", () => {
     const scored = scoreTrendPost(
       {
         platform: "tiktok",
-        mediaType: "video",
+        format: "short_video",
         publishedAt: daysAgo(4),
         views: 200,
         likes: 10,
@@ -233,12 +244,12 @@ describe("CMO Trend Radar deterministic breakout scoring engine", () => {
     expect(scored.breakoutScore).toBe(0);
   });
 
-  it("scores LinkedIn/Facebook/IG Carousels on weighted engagement (2.5x, floor 75) and IG Reels on views (3.0x, floor 5000)", () => {
+  it("routes IG short_video to views mode, groups mixed IG modes before the 30-post cap, and forbids cross-mode fallback", () => {
     const linkedinPosts: TrendPostInput[] = Array.from(
       { length: 10 },
       (_, i) => ({
         platform: "linkedin",
-        mediaType: "text",
+        format: "text",
         publishedAt: daysAgo(4 + i * 2),
         likes: 20,
         comments: 4, // 12
@@ -252,7 +263,7 @@ describe("CMO Trend Radar deterministic breakout scoring engine", () => {
     const liWinner = scoreTrendPost(
       {
         platform: "linkedin",
-        mediaType: "text",
+        format: "text",
         publishedAt: daysAgo(3),
         likes: 50,
         comments: 15, // 45
@@ -265,32 +276,52 @@ describe("CMO Trend Radar deterministic breakout scoring engine", () => {
     expect(liWinner.isBreakout).toBe(true);
     expect(liWinner.primaryMultiple).toBe(3.21);
 
-    // Mixed Instagram account: 8 Reels + 8 Carousels stay separated by metric mode.
-    const mixedIgPosts: TrendPostInput[] = [
-      ...Array.from({ length: 8 }, (_, i) => ({
+    // IG short_video with views === 0 and likes > 0 MUST stay in views mode (never weighted_engagement).
+    const shortVideoMetrics = computePostMetrics(
+      {
+        platform: "instagram",
+        format: "short_video",
+        publishedAt: daysAgo(3),
+        views: 0,
+        likes: 250,
+      },
+      NOW,
+    );
+    expect(shortVideoMetrics.metricMode).toBe("views");
+
+    // Reel-heavy Instagram account: 30 recent short_video posts (days 3..32) + 8 earlier carousels (days 35..42).
+    // Grouping by mode BEFORE MAX_BASELINE_POSTS=30 prevents Reels from starving the Carousel baseline!
+    const reelHeavyIgPosts: TrendPostInput[] = [
+      ...Array.from({ length: 30 }, (_, i) => ({
         platform: "instagram" as const,
-        mediaType: "reel" as const,
-        publishedAt: daysAgo(4 + i * 2),
+        format: "short_video" as const,
+        publishedAt: daysAgo(3 + i),
         views: 3_000,
         likes: 100,
       })),
       ...Array.from({ length: 8 }, (_, i) => ({
         platform: "instagram" as const,
-        mediaType: "carousel" as const,
-        publishedAt: daysAgo(5 + i * 2),
+        format: "carousel" as const,
+        publishedAt: daysAgo(35 + i),
         views: 0,
         likes: 20,
         comments: 2,
         saves: 5, // 20 + 6 + 20 = 46
       })),
     ];
-    const igBaseline = computeAccountBaseline(mixedIgPosts, "instagram", NOW);
+    const igBaseline = computeAccountBaseline(
+      reelHeavyIgPosts,
+      "instagram",
+      NOW,
+    );
     expect(igBaseline.status).toBe("ready");
+    expect(igBaseline.byMetricMode?.views?.count).toBe(30);
+    expect(igBaseline.byMetricMode?.weighted_engagement?.count).toBe(8);
 
     const igCarouselWinner = scoreTrendPost(
       {
         platform: "instagram",
-        mediaType: "carousel",
+        format: "carousel",
         publishedAt: daysAgo(3),
         likes: 60,
         comments: 10, // 30
@@ -303,19 +334,41 @@ describe("CMO Trend Radar deterministic breakout scoring engine", () => {
     expect(igCarouselWinner.isBreakout).toBe(true);
     expect(igCarouselWinner.primaryMultiple).toBe(3.7);
 
-    const igReelTooSmall = scoreTrendPost(
+    const igShortVideoTooSmall = scoreTrendPost(
       {
         platform: "instagram",
-        mediaType: "reel",
+        format: "short_video",
         publishedAt: daysAgo(3),
         views: 8_000, // 8_000 / 3_000 = 2.67x < 3.0x
       },
       igBaseline,
       NOW,
     );
-    expect(igReelTooSmall.metricMode).toBe("views");
-    expect(igReelTooSmall.isBreakout).toBe(false);
-    expect(igReelTooSmall.disqualifyReason).toBe("below_multiple_threshold");
+    expect(igShortVideoTooSmall.metricMode).toBe("views");
+    expect(igShortVideoTooSmall.isBreakout).toBe(false);
+    expect(igShortVideoTooSmall.disqualifyReason).toBe(
+      "below_multiple_threshold",
+    );
+
+    // Reels-only account MUST reject a Carousel as insufficient_baseline rather than dividing by views median.
+    const reelsOnlyBaseline = computeAccountBaseline(
+      reelHeavyIgPosts.filter((p) => p.format === "short_video"),
+      "instagram",
+      NOW,
+    );
+    const crossModeCarousel = scoreTrendPost(
+      {
+        platform: "instagram",
+        format: "carousel",
+        publishedAt: daysAgo(3),
+        likes: 500,
+        saves: 100,
+      },
+      reelsOnlyBaseline,
+      NOW,
+    );
+    expect(crossModeCarousel.isBreakout).toBe(false);
+    expect(crossModeCarousel.disqualifyReason).toBe("insufficient_baseline");
   });
 
   it("flags giveaway and comment-bait spam in linear time without false positives", () => {
@@ -376,14 +429,15 @@ describe("CMO Trend Radar deterministic breakout scoring engine", () => {
     });
   });
 
-  it("scores Meta Ads by active longevity (>= 30d or >= 14d with >= 50k reach)", () => {
+  it("scores Meta Ads by active longevity (>= 30d or >= 14d with >= 50k reach) and rejects stale stopped ads (> 30d ago)", () => {
     const emptyBaseline = computeAccountBaseline([], "meta_ads", NOW);
     expect(emptyBaseline.status).toBe("ready");
 
-    // >= 30d longevity winner (even without reach reported).
+    // >= 30d active longevity winner.
     const longRunner = scoreTrendPost(
       {
         platform: "meta_ads",
+        format: "ad",
         adStartedAt: daysAgo(35),
         adLastSeenAt: NOW,
       },
@@ -395,18 +449,54 @@ describe("CMO Trend Radar deterministic breakout scoring engine", () => {
     expect(longRunner.disqualifyReason).toBeNull();
     expect(longRunner.primaryMetric).toBe(35);
 
-    // >= 14d + >= 50k reach winner.
+    // >= 14d + >= 50k EU reach winner (aligned with TrendPost.adEuReach).
     const highReach = scoreTrendPost(
       {
         platform: "meta_ads",
+        format: "ad",
+        publishedAt: daysAgo(14),
         adActiveDays: 14,
-        adReach: 65_000,
+        adEuReach: 65_000,
       },
       emptyBaseline,
       NOW,
     );
     expect(highReach.isBreakout).toBe(true);
     expect(highReach.disqualifyReason).toBeNull();
+
+    // Stopped Meta Ad that ended 45 days ago -> rejected as outside_breakout_window!
+    const staleStoppedExplicit = scoreTrendPost(
+      {
+        platform: "meta_ads",
+        format: "ad",
+        adStartedAt: daysAgo(90),
+        adLastSeenAt: daysAgo(45),
+        adReach: 120_000,
+      },
+      emptyBaseline,
+      NOW,
+    );
+    expect(staleStoppedExplicit.isBreakout).toBe(false);
+    expect(staleStoppedExplicit.disqualifyReason).toBe(
+      "outside_breakout_window",
+    );
+
+    // Stopped TrendPost row without adLastSeenAt: started 90d ago, ran 35d -> ended 55d ago -> outside_breakout_window!
+    const staleStoppedInferred = scoreTrendPost(
+      {
+        platform: "meta_ads",
+        format: "ad",
+        publishedAt: daysAgo(90),
+        adActiveDays: 35,
+        adEuReach: 80_000,
+      },
+      emptyBaseline,
+      NOW,
+    );
+    expect(staleStoppedInferred.isBreakout).toBe(false);
+    expect(staleStoppedInferred.disqualifyReason).toBe(
+      "outside_breakout_window",
+    );
 
     // 14d with < 50k reach fails threshold.
     const lowReachShort = scoreTrendPost(
@@ -474,12 +564,12 @@ describe("CMO Trend Radar deterministic breakout scoring engine", () => {
     expect(Number.isFinite(score.breakoutScore)).toBe(true);
   });
 
-  it("clusters rising formats across >= 3 unique accounts with velocity >= 1.5 and excludes noise", () => {
+  it("clusters rising formats across >= 3 unique accounts with velocity >= 1.5, lowercases nicheKey, and excludes noise", () => {
     const clusters = detectRisingFormats(
       [
-        // Rising cluster: 4 breakouts across 3 independent accounts in last 14d vs 2 in prior 14d (velocity = 2.0).
+        // Rising cluster with mixed-case nicheKeys that must collapse into one normalized bucket.
         {
-          nicheKey: "b2b-saas-founders",
+          nicheKey: "B2B_Saas_Founders",
           platform: "linkedin",
           formatArchetype: "carousel_breakdown",
           hookType: "contrarian_claim",
@@ -488,7 +578,7 @@ describe("CMO Trend Radar deterministic breakout scoring engine", () => {
           breakoutScore: 4.5,
         },
         {
-          nicheKey: "b2b-saas-founders",
+          nicheKey: "b2b_saas_founders",
           platform: "linkedin",
           formatArchetype: "carousel_breakdown",
           hookType: "contrarian_claim",
@@ -497,7 +587,7 @@ describe("CMO Trend Radar deterministic breakout scoring engine", () => {
           breakoutScore: 5.1,
         },
         {
-          nicheKey: "b2b-saas-founders",
+          nicheKey: "  B2B_SAAS_FOUNDERS ",
           platform: "linkedin",
           formatArchetype: "carousel_breakdown",
           hookType: "contrarian_claim",
@@ -506,7 +596,7 @@ describe("CMO Trend Radar deterministic breakout scoring engine", () => {
           breakoutScore: 3.9,
         },
         {
-          nicheKey: "b2b-saas-founders",
+          nicheKey: "b2b_saas_founders",
           platform: "linkedin",
           formatArchetype: "carousel_breakdown",
           hookType: "contrarian_claim",
@@ -515,7 +605,7 @@ describe("CMO Trend Radar deterministic breakout scoring engine", () => {
           breakoutScore: 4.1,
         },
         {
-          nicheKey: "b2b-saas-founders",
+          nicheKey: "b2b_saas_founders",
           platform: "linkedin",
           formatArchetype: "carousel_breakdown",
           hookType: "contrarian_claim",
@@ -524,7 +614,7 @@ describe("CMO Trend Radar deterministic breakout scoring engine", () => {
           breakoutScore: 3.5,
         },
         {
-          nicheKey: "b2b-saas-founders",
+          nicheKey: "B2B_Saas_Founders",
           platform: "linkedin",
           formatArchetype: "carousel_breakdown",
           hookType: "contrarian_claim",
@@ -534,7 +624,7 @@ describe("CMO Trend Radar deterministic breakout scoring engine", () => {
         },
         // Single account spamming 5 times in last 14d -> only 1 unique account -> emerging, NOT rising!
         ...Array.from({ length: 5 }, (_, i) => ({
-          nicheKey: "d2c-skincare",
+          nicheKey: "d2c_skincare",
           platform: "tiktok" as const,
           formatArchetype: "split_screen" as const,
           hookType: "before_after" as const,
@@ -544,7 +634,7 @@ describe("CMO Trend Radar deterministic breakout scoring engine", () => {
         })),
         // Steady cluster: 3 accounts last 14d vs 3 prior 14d (velocity = 1.0 < 1.5 -> steady).
         {
-          nicheKey: "devtool-cli",
+          nicheKey: "devtool_cli",
           platform: "x",
           formatArchetype: "screen_demo",
           hookType: "direct_demo",
@@ -553,7 +643,7 @@ describe("CMO Trend Radar deterministic breakout scoring engine", () => {
           breakoutScore: 4.0,
         },
         {
-          nicheKey: "devtool-cli",
+          nicheKey: "devtool_cli",
           platform: "x",
           formatArchetype: "screen_demo",
           hookType: "direct_demo",
@@ -562,7 +652,7 @@ describe("CMO Trend Radar deterministic breakout scoring engine", () => {
           breakoutScore: 4.2,
         },
         {
-          nicheKey: "devtool-cli",
+          nicheKey: "devtool_cli",
           platform: "x",
           formatArchetype: "screen_demo",
           hookType: "direct_demo",
@@ -571,7 +661,7 @@ describe("CMO Trend Radar deterministic breakout scoring engine", () => {
           breakoutScore: 4.4,
         },
         {
-          nicheKey: "devtool-cli",
+          nicheKey: "devtool_cli",
           platform: "x",
           formatArchetype: "screen_demo",
           hookType: "direct_demo",
@@ -580,7 +670,7 @@ describe("CMO Trend Radar deterministic breakout scoring engine", () => {
           breakoutScore: 3.9,
         },
         {
-          nicheKey: "devtool-cli",
+          nicheKey: "devtool_cli",
           platform: "x",
           formatArchetype: "screen_demo",
           hookType: "direct_demo",
@@ -589,7 +679,7 @@ describe("CMO Trend Radar deterministic breakout scoring engine", () => {
           breakoutScore: 4.1,
         },
         {
-          nicheKey: "devtool-cli",
+          nicheKey: "devtool_cli",
           platform: "x",
           formatArchetype: "screen_demo",
           hookType: "direct_demo",
@@ -599,7 +689,7 @@ describe("CMO Trend Radar deterministic breakout scoring engine", () => {
         },
         // Non-repeatable noise entries must be ignored completely.
         {
-          nicheKey: "noise-niche",
+          nicheKey: "noise_niche",
           platform: "instagram",
           formatArchetype: "single_image_statement",
           hookType: "other",
@@ -608,7 +698,7 @@ describe("CMO Trend Radar deterministic breakout scoring engine", () => {
           isNonRepeatableNoise: true,
         },
         {
-          nicheKey: "noise-niche",
+          nicheKey: "noise_niche",
           platform: "instagram",
           formatArchetype: "single_image_statement",
           hookType: "other",
@@ -617,7 +707,7 @@ describe("CMO Trend Radar deterministic breakout scoring engine", () => {
           isNonRepeatableNoise: true,
         },
         {
-          nicheKey: "noise-niche",
+          nicheKey: "noise_niche",
           platform: "instagram",
           formatArchetype: "single_image_statement",
           hookType: "other",
@@ -631,7 +721,7 @@ describe("CMO Trend Radar deterministic breakout scoring engine", () => {
 
     expect(clusters).toHaveLength(3);
     expect(clusters[0]).toMatchObject({
-      nicheKey: "b2b-saas-founders",
+      nicheKey: "b2b_saas_founders",
       platform: "linkedin",
       formatArchetype: "carousel_breakdown",
       hookType: "contrarian_claim",
@@ -642,13 +732,13 @@ describe("CMO Trend Radar deterministic breakout scoring engine", () => {
       trendStatus: "rising",
     });
     expect(clusters[1]).toMatchObject({
-      nicheKey: "devtool-cli",
+      nicheKey: "devtool_cli",
       uniqueAccounts: 3,
       velocity: 1,
       trendStatus: "steady",
     });
     expect(clusters[2]).toMatchObject({
-      nicheKey: "d2c-skincare",
+      nicheKey: "d2c_skincare",
       uniqueAccounts: 1,
       breakoutCountLast14d: 5,
       trendStatus: "emerging",

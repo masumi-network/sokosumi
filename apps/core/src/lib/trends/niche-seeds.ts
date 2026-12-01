@@ -10,7 +10,7 @@ import type {
  * Contains zero customer data and zero eval-fixture names.
  */
 export interface TrendNicheSeed {
-  /** Stable lowercase slug shared across breakout clustering and search. */
+  /** Stable lowercase snake_case slug matching `TrendAccountNiche.nicheKey`. */
   nicheKey: string;
   /** GTM archetype this niche maps to. */
   gtmModel: CmoGtmModel;
@@ -29,7 +29,7 @@ export interface TrendNicheSeed {
 /** Curated public niche seed catalog covering 100% of CMO_GTM_MODELS. */
 export const TREND_NICHE_SEED_CATALOG: readonly TrendNicheSeed[] = [
   {
-    nicheKey: "b2b-enterprise-sales",
+    nicheKey: "b2b_enterprise_sales",
     gtmModel: "b2b_sales",
     label: "B2B enterprise sales and deal execution",
     nicheTags: [
@@ -52,7 +52,7 @@ export const TREND_NICHE_SEED_CATALOG: readonly TrendNicheSeed[] = [
     ],
   },
   {
-    nicheKey: "b2b-revops-outbound",
+    nicheKey: "b2b_revops_outbound",
     gtmModel: "b2b_sales",
     label: "B2B operations, procurement, and outbound systems",
     nicheTags: [
@@ -75,7 +75,7 @@ export const TREND_NICHE_SEED_CATALOG: readonly TrendNicheSeed[] = [
     ],
   },
   {
-    nicheKey: "b2b-consulting-agencies",
+    nicheKey: "b2b_consulting_agencies",
     gtmModel: "b2b_sales",
     label: "B2B advisory, agencies, and professional services",
     nicheTags: [
@@ -98,7 +98,7 @@ export const TREND_NICHE_SEED_CATALOG: readonly TrendNicheSeed[] = [
     ],
   },
   {
-    nicheKey: "plg-workflow-saas",
+    nicheKey: "plg_workflow_saas",
     gtmModel: "plg_saas",
     label: "Self-serve workflow and productivity software",
     nicheTags: [
@@ -121,7 +121,7 @@ export const TREND_NICHE_SEED_CATALOG: readonly TrendNicheSeed[] = [
     ],
   },
   {
-    nicheKey: "plg-analytics-ops",
+    nicheKey: "plg_analytics_ops",
     gtmModel: "plg_saas",
     label: "Self-serve analytics, finance, and team operations tools",
     nicheTags: [
@@ -144,7 +144,7 @@ export const TREND_NICHE_SEED_CATALOG: readonly TrendNicheSeed[] = [
     ],
   },
   {
-    nicheKey: "devtool-cli-infra",
+    nicheKey: "devtool_cli_infra",
     gtmModel: "devtool",
     label: "Developer tools, CLIs, and cloud infrastructure",
     nicheTags: [
@@ -167,7 +167,7 @@ export const TREND_NICHE_SEED_CATALOG: readonly TrendNicheSeed[] = [
     ],
   },
   {
-    nicheKey: "devtool-apis-sdks",
+    nicheKey: "devtool_apis_sdks",
     gtmModel: "devtool",
     label: "APIs, SDKs, databases, and engineering platforms",
     nicheTags: [
@@ -190,7 +190,7 @@ export const TREND_NICHE_SEED_CATALOG: readonly TrendNicheSeed[] = [
     ],
   },
   {
-    nicheKey: "d2c-skincare-wellness",
+    nicheKey: "d2c_skincare_wellness",
     gtmModel: "d2c_ecom",
     label: "Direct-to-consumer personal care, beauty, and wellness",
     nicheTags: [
@@ -213,7 +213,7 @@ export const TREND_NICHE_SEED_CATALOG: readonly TrendNicheSeed[] = [
     ],
   },
   {
-    nicheKey: "d2c-apparel-lifestyle",
+    nicheKey: "d2c_apparel_lifestyle",
     gtmModel: "d2c_ecom",
     label: "Direct-to-consumer apparel, gear, and lifestyle goods",
     nicheTags: [
@@ -236,7 +236,7 @@ export const TREND_NICHE_SEED_CATALOG: readonly TrendNicheSeed[] = [
     ],
   },
   {
-    nicheKey: "d2c-home-hardware",
+    nicheKey: "d2c_home_hardware",
     gtmModel: "d2c_ecom",
     label: "Consumer hardware, kitchen, and home upgrades",
     nicheTags: [
@@ -259,7 +259,7 @@ export const TREND_NICHE_SEED_CATALOG: readonly TrendNicheSeed[] = [
     ],
   },
   {
-    nicheKey: "local-hospitality-food",
+    nicheKey: "local_hospitality_food",
     gtmModel: "local_service",
     label: "Local restaurants, cafes, bakeries, and hospitality",
     nicheTags: [
@@ -282,7 +282,7 @@ export const TREND_NICHE_SEED_CATALOG: readonly TrendNicheSeed[] = [
     ],
   },
   {
-    nicheKey: "local-clinics-wellness",
+    nicheKey: "local_clinics_wellness",
     gtmModel: "local_service",
     label: "Local clinics, dental, fitness studios, and personal care",
     nicheTags: [
@@ -305,7 +305,7 @@ export const TREND_NICHE_SEED_CATALOG: readonly TrendNicheSeed[] = [
     ],
   },
   {
-    nicheKey: "local-home-trades",
+    nicheKey: "local_home_trades",
     gtmModel: "local_service",
     label: "Local home services, renovation, and skilled trades",
     nicheTags: [
@@ -328,7 +328,7 @@ export const TREND_NICHE_SEED_CATALOG: readonly TrendNicheSeed[] = [
     ],
   },
   {
-    nicheKey: "creator-expert-newsletters",
+    nicheKey: "creator_expert_newsletters",
     gtmModel: "creator_media",
     label: "Independent writers, newsletters, and solo experts",
     nicheTags: [
@@ -351,7 +351,7 @@ export const TREND_NICHE_SEED_CATALOG: readonly TrendNicheSeed[] = [
     ],
   },
   {
-    nicheKey: "creator-courses-podcasts",
+    nicheKey: "creator_courses_podcasts",
     gtmModel: "creator_media",
     label: "Courses, podcasts, coaching, and paid communities",
     nicheTags: [
