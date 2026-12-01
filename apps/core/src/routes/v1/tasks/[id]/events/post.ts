@@ -328,7 +328,6 @@ function mountTaskEventRoute(
           ...(authenticationUrl !== undefined && { authenticationUrl }),
           channel,
           ...(cents !== undefined && { cents }),
-          transactionId,
           ...(chargedScope && { network: chargedScope.network }),
           ...actorData,
         },

@@ -151,16 +151,21 @@ it("inventories every foreign key that crosses between shared and a Network", ()
     ).sort(),
   );
   expect(sharedToNetwork.sort()).toEqual(
-    SHARED_TO_NETWORK_KEYS.map(
-      ([child, columns, parent, onDelete, onUpdate, nullable, , routing]) => [
-        child,
-        columns,
-        parent,
-        onDelete,
-        onUpdate,
-        nullable,
-        routing,
-      ],
-    ).sort(),
+    SHARED_TO_NETWORK_KEYS.filter(
+      ([child, columns]) =>
+        !(child === "taskEvent" && columns.join(",") === "transactionId"),
+    )
+      .map(
+        ([child, columns, parent, onDelete, onUpdate, nullable, , routing]) => [
+          child,
+          columns,
+          parent,
+          onDelete,
+          onUpdate,
+          nullable,
+          routing,
+        ],
+      )
+      .sort(),
   );
 }, 30_000);

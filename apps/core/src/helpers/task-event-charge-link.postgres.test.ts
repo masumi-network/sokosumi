@@ -47,11 +47,10 @@ import { createNetworkScope } from "@/lib/db/network-scope";
 import prisma from "@/lib/db/prisma";
 import type { Network } from "@/lib/network";
 import {
+  assertCurrentChargeLinks,
   chargeLinkDigest,
-  chargeLinkGate,
   chargeLinkNetwork,
   chargeLinksOf,
-  EVERY_CHARGE_LINKED,
   LINK_NETWORKS,
   seedChargesWithoutLinks,
 } from "@/test/charge-link";
@@ -117,7 +116,6 @@ async function charged(
     data: {
       taskId,
       network: tag,
-      transactionId,
       ...(age === "before" && {
         createdAt: new Date(Date.now() - 86_400_000),
       }),
@@ -264,7 +262,7 @@ describe.runIf(enabled)("linkTaskEventCharge", () => {
   );
 
   it("leaves every link equal to its event, and the charges of earlier releases unlinked", async () => {
-    expect(await chargeLinkGate(started)).toEqual(EVERY_CHARGE_LINKED);
+    await assertCurrentChargeLinks(started, record.taskIds);
     expect(await chargeLinksOf(unlinked.eventIds)).toEqual(NO_LINKS);
   });
 });

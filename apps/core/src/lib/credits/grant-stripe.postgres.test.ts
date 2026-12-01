@@ -4,6 +4,7 @@ import { fileURLToPath } from "node:url";
 import { Client, type Pool } from "pg";
 import type Stripe from "stripe";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { fixtureChargeIds } from "@/test/charge-link";
 
 import { copyPostgresTestDatabase } from "@/test/postgres-database-copy";
 import {
@@ -260,10 +261,12 @@ async function rows(f: Fixture) {
         where: { id: f.taskId },
         select: { id: true, status: true, updatedAt: true },
       }),
-      core.db.taskEvent.findMany({
-        where: { taskId: f.taskId },
-        orderBy: { id: "asc" },
-      }),
+      core.db.taskEvent
+        .findMany({
+          where: { taskId: f.taskId },
+          orderBy: { id: "asc" },
+        })
+        .then(fixtureChargeIds),
       core.db.notification.findFirstOrThrow({
         where: { referenceId: f.taskId },
         select: { isRead: true, readAt: true },

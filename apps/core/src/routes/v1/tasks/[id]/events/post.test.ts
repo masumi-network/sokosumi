@@ -263,7 +263,6 @@ interface TaskEventRecord {
   userId: string | null;
   coworkerId: string | null;
   sokoBotId: string | null;
-  transactionId: string | null;
   cents: bigint | null;
 }
 
@@ -354,7 +353,6 @@ function createTaskEvent(
     userId: null,
     coworkerId: COWORKER_ID,
     sokoBotId: null,
-    transactionId: null,
     cents: null,
     ...overrides,
   };
@@ -441,6 +439,9 @@ function mockTransaction(tx: TransactionMock) {
   tx.taskEvent.create = vi
     .fn()
     .mockImplementation(async (...args: unknown[]) => {
+      expect((args[0] as { data: object }).data).not.toHaveProperty(
+        "transactionId",
+      );
       const raw = await Promise.resolve(
         (innerCreate as (...a: unknown[]) => unknown)(...args),
       );
@@ -448,7 +449,15 @@ function mockTransaction(tx: TransactionMock) {
         return raw;
       }
       const created = raw as TaskEventRecord;
-      findUnique.mockResolvedValue(enrichTaskEventRowForResponse(created));
+      findUnique.mockImplementation(async () => {
+        const link = tx.$executeRaw?.mock.calls.find(
+          ([, eventId]) => eventId === created.id,
+        );
+        return {
+          ...enrichTaskEventRowForResponse(created),
+          charge: link ? { transactionId: link[3] } : null,
+        };
+      });
       return created;
     });
 
@@ -900,7 +909,6 @@ describe("POST /{id}/events", () => {
           status: TaskStatus.OUT_OF_CREDITS,
           comment: "Done but unpaid",
           cents: convertCreditsToCents(2),
-          transactionId: null,
           coworkerId: COWORKER_ID,
         }),
       }),
@@ -965,7 +973,6 @@ describe("POST /{id}/events", () => {
         data: expect.objectContaining({
           status: TaskStatus.OUT_OF_CREDITS,
           cents: convertCreditsToCents(2),
-          transactionId: null,
         }),
       }),
     );
@@ -1025,7 +1032,6 @@ describe("POST /{id}/events", () => {
         data: expect.objectContaining({
           status: TaskStatus.OUT_OF_CREDITS,
           cents: convertCreditsToCents(5),
-          transactionId: null,
         }),
       }),
     );
@@ -1083,7 +1089,6 @@ describe("POST /{id}/events", () => {
         data: expect.objectContaining({
           status: TaskStatus.OUT_OF_CREDITS,
           cents: convertCreditsToCents(5),
-          transactionId: null,
         }),
       }),
     );
@@ -1139,7 +1144,6 @@ describe("POST /{id}/events", () => {
           createTaskEvent({
             status: null,
             cents: convertCreditsToCents(2),
-            transactionId: "txn_first",
           }),
         ),
       },
@@ -1165,7 +1169,6 @@ describe("POST /{id}/events", () => {
     expect(tx.taskEvent.create).toHaveBeenCalledWith(
       expect.objectContaining({
         data: expect.objectContaining({
-          transactionId: "txn_first",
           network: "preprod",
         }),
       }),
@@ -1181,14 +1184,12 @@ describe("POST /{id}/events", () => {
             createTaskEvent({
               status: null,
               cents: convertCreditsToCents(2),
-              transactionId: "txn_first",
             }),
           )
           .mockResolvedValueOnce(
             createTaskEvent({
               status: null,
               cents: convertCreditsToCents(3),
-              transactionId: "txn_second",
             }),
           ),
       },
@@ -1290,7 +1291,6 @@ describe("POST /{id}/events", () => {
         data: expect.objectContaining({
           status: TaskStatus.OUT_OF_CREDITS,
           cents: convertCreditsToCents(4),
-          transactionId: null,
         }),
       }),
     );
@@ -1747,7 +1747,6 @@ describe("POST /{id}/events", () => {
           createTaskEvent({
             status: TaskStatus.RUNNING,
             cents: convertCreditsToCents(2),
-            transactionId: "txn_reopen",
           }),
         ),
       },
@@ -1796,7 +1795,6 @@ describe("POST /{id}/events", () => {
           createTaskEvent({
             status: TaskStatus.RUNNING,
             cents: convertCreditsToCents(2),
-            transactionId: "txn_midrun",
           }),
         ),
       },
@@ -1838,7 +1836,6 @@ describe("POST /{id}/events", () => {
           createTaskEvent({
             status: null,
             cents: convertCreditsToCents(4),
-            transactionId: "txn_credit_only",
           }),
         ),
       },
@@ -1898,7 +1895,6 @@ describe("POST /{id}/events", () => {
           createTaskEvent({
             status: null,
             cents: convertCreditsToCents(4),
-            transactionId: "txn_project",
           }),
         ),
       },
@@ -1935,7 +1931,6 @@ describe("POST /{id}/events", () => {
           createTaskEvent({
             status: null,
             cents: convertCreditsToCents(4),
-            transactionId: "txn_credit_only_canceled",
           }),
         ),
       },
@@ -2057,7 +2052,6 @@ describe("POST /{id}/events", () => {
           createTaskEvent({
             status: TaskStatus.COMPLETED,
             cents: null,
-            transactionId: null,
           }),
         ),
       },
@@ -2096,7 +2090,6 @@ describe("POST /{id}/events", () => {
           createTaskEvent({
             status: TaskStatus.COMPLETED,
             cents: null,
-            transactionId: null,
           }),
         ),
       },
@@ -2136,7 +2129,6 @@ describe("POST /{id}/events", () => {
           createTaskEvent({
             status: TaskStatus.RUNNING,
             cents: convertCreditsToCents(2),
-            transactionId: "txn_running",
           }),
         ),
       },
@@ -2221,7 +2213,6 @@ describe("POST /{id}/events", () => {
             id: "evt_running_masumi",
             status: null,
             cents: convertCreditsToCents(5),
-            transactionId: "txn_masumi_running",
           }),
         ),
       },
@@ -2293,7 +2284,6 @@ describe("POST /{id}/events", () => {
             id: "evt_running_masumi",
             status: null,
             cents: convertCreditsToCents(5),
-            transactionId: "txn_masumi_running",
           }),
         ),
       },
@@ -2347,7 +2337,6 @@ describe("POST /{id}/events", () => {
             id: "evt_charge_only_masumi",
             status: null,
             cents: convertCreditsToCents(5),
-            transactionId: "txn_charge_only",
           }),
         ),
       },
@@ -2391,14 +2380,12 @@ describe("POST /{id}/events", () => {
             createTaskEvent({
               status: null,
               cents: convertCreditsToCents(5),
-              transactionId: "txn_masumi_first",
             }),
           )
           .mockResolvedValueOnce(
             createTaskEvent({
               status: null,
               cents: convertCreditsToCents(5),
-              transactionId: "txn_masumi_second",
             }),
           ),
       },
@@ -2455,7 +2442,6 @@ describe("POST /{id}/events", () => {
           createTaskEvent({
             status: null,
             cents: convertCreditsToCents(5),
-            transactionId: "txn_masumi_concurrent",
           }),
         ),
       },
@@ -2583,7 +2569,6 @@ describe("POST /{id}/events", () => {
             id: "evt_123",
             status: TaskStatus.COMPLETED,
             cents: null,
-            transactionId: "txn_masumi",
           }),
         ),
       },
@@ -2707,7 +2692,6 @@ describe("POST /{id}/events", () => {
             id: "evt_v1_source",
             status: TaskStatus.COMPLETED,
             cents: null,
-            transactionId: "txn_masumi_v1",
           }),
         ),
       },
@@ -2848,7 +2832,6 @@ describe("POST /{id}/events", () => {
             id: "evt_masumi_notify_fail",
             status: TaskStatus.COMPLETED,
             cents: null,
-            transactionId: "txn_masumi",
           }),
         ),
       },
@@ -2894,7 +2877,6 @@ describe("POST /{id}/events", () => {
           createTaskEvent({
             id: "evt_retry",
             status: TaskStatus.COMPLETED,
-            transactionId: "txn_retry",
           }),
         ),
       },
@@ -2946,7 +2928,6 @@ describe("POST /{id}/events", () => {
             createTaskEvent({
               id: "evt_paid",
               status: TaskStatus.COMPLETED,
-              transactionId: "txn_paid",
             }),
           ),
         },
@@ -3045,7 +3026,6 @@ describe("POST /{id}/events", () => {
             createTaskEvent({
               status: TaskStatus.COMPLETED,
               cents: null,
-              transactionId: null,
             }),
           ),
         },
@@ -3098,7 +3078,6 @@ describe("POST /{id}/events", () => {
           createTaskEvent({
             id: "evt_masumi_fail",
             status: TaskStatus.COMPLETED,
-            transactionId: "txn_fail",
           }),
         ),
       },
@@ -4780,7 +4759,6 @@ describe("POST /{id}/events charges the Owner (ADR 0057)", () => {
           createTaskEvent({
             status: TaskStatus.RUNNING,
             cents: convertCreditsToCents(2),
-            transactionId: "txn_owner",
           }),
         ),
       },

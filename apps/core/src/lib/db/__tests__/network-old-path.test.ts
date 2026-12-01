@@ -1,9 +1,10 @@
 import { globSync, readFileSync } from "node:fs";
 import { dirname, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import type { Prisma } from "@sokosumi/database";
 import { createPrismaClient } from "@sokosumi/database/client";
 import ts from "@typescript/typescript6";
-import { beforeAll, expect, it } from "vitest";
+import { beforeAll, expect, expectTypeOf, it } from "vitest";
 
 // Each allowlist tracks files, so moving the last finding removes one line.
 //
@@ -514,6 +515,122 @@ function scanSources(sources: ReadonlyMap<string, string>) {
       walkRelations(value, relation.model, relation.context, report);
   }
 
+  const chargeWriters: string[] = [];
+  const eventAccesses = new Set<string>();
+  const hiddenFields: string[] = [];
+  const chargeMutations = new Set([
+    "create",
+    "createMany",
+    "createManyAndReturn",
+    "upsert",
+    "connect",
+    "connectOrCreate",
+    "set",
+    "update",
+    "updateMany",
+    "updateManyAndReturn",
+    "disconnect",
+    "delete",
+    "deleteMany",
+  ]);
+  function callsChargeWriter(expression: ts.Expression) {
+    const target = resolveLocal(expression);
+    const module = "helpers/task-event-charge";
+    if (importedName(target, module) === "linkTaskEventCharge") return true;
+    if (!isMemberAccess(target) || memberName(target) !== "linkTaskEventCharge")
+      return false;
+    const declaration = declarationOf(target.expression);
+    return (
+      !!declaration &&
+      ts.isNamespaceImport(declaration) &&
+      importsFrom(declaration.parent.parent, module)
+    );
+  }
+  const wrappers = new Set([
+    "data",
+    "select",
+    "include",
+    "where",
+    "orderBy",
+    "AND",
+    "OR",
+    "NOT",
+    "is",
+    "isNot",
+    "some",
+    "none",
+    "every",
+    "create",
+    "createMany",
+    "update",
+    "updateMany",
+    "set",
+    "upsert",
+    "connect",
+    "connectOrCreate",
+    "disconnect",
+    "delete",
+    "deleteMany",
+  ]);
+  function inspectEventInput(
+    expression: ts.Expression,
+    model: string,
+    location: string,
+  ) {
+    const value = resolveLocal(expression);
+    if (ts.isArrayLiteralExpression(value)) {
+      for (const element of value.elements)
+        inspectEventInput(element, model, location);
+    } else if (ts.isConditionalExpression(value)) {
+      inspectEventInput(value.whenTrue, model, location);
+      inspectEventInput(value.whenFalse, model, location);
+    } else if (
+      ts.isBinaryExpression(value) &&
+      value.operatorToken.kind === ts.SyntaxKind.AmpersandAmpersandToken
+    ) {
+      inspectEventInput(value.right, model, location);
+    } else if (ts.isObjectLiteralExpression(value)) {
+      for (const prop of value.properties) {
+        if (ts.isSpreadAssignment(prop)) {
+          inspectEventInput(prop.expression, model, location);
+          continue;
+        }
+        if (
+          !ts.isPropertyAssignment(prop) &&
+          !ts.isShorthandPropertyAssignment(prop)
+        )
+          continue;
+        const name = ts.isComputedPropertyName(prop.name)
+          ? stringValue(prop.name.expression)
+          : prop.name.text;
+        if (!name) continue;
+        const child = ts.isPropertyAssignment(prop)
+          ? prop.initializer
+          : prop.name;
+        if (
+          model === "TaskEvent" &&
+          (name === "transactionId" || name === "transaction")
+        )
+          hiddenFields.push(location + " TaskEvent." + name);
+        const relation = models[model]?.fields.find(
+          (field) => field.kind === "object" && field.name === name,
+        );
+        if (relation) {
+          if (
+            relation.type === "TaskEvent" ||
+            relation.type === "TaskEventCharge"
+          )
+            eventAccesses.add(location + " " + model + "." + name);
+          inspectEventInput(child, relation.type, location);
+        } else if (wrappers.has(name)) {
+          if (model === "TaskEventCharge" && chargeMutations.has(name))
+            chargeWriters.push(location);
+          inspectEventInput(child, model, location);
+        }
+      }
+    }
+  }
+
   const legacyCalls = new Map<string, string[]>();
   const relations = new Map<string, string[]>();
   const unbrandedTypes: string[] = [];
@@ -535,10 +652,19 @@ function scanSources(sources: ReadonlyMap<string, string>) {
     function visit(node: ts.Node): void {
       if (ts.isCallExpression(node)) {
         const operation = unwrap(node.expression);
+        if (callsChargeWriter(operation)) chargeWriters.push(file);
         const delegate =
-          isMemberAccess(operation) && unwrap(operation.expression);
+          isMemberAccess(operation) && resolveLocal(operation.expression);
         if (delegate && isMemberAccess(delegate)) {
           const model = modelsByDelegate.get(memberName(delegate) ?? "");
+          const method = memberName(operation as MemberAccess) ?? "";
+          if (model === "TaskEvent" || model === "TaskEventCharge") {
+            eventAccesses.add(file + " " + model + "." + method);
+            if (model === "TaskEventCharge" && chargeMutations.has(method))
+              chargeWriters.push(file);
+          }
+          if (model && node.arguments[0])
+            inspectEventInput(node.arguments[0], model, file);
           const client = model && clientKind(delegate.expression);
           if (model && client) {
             if (client === "legacy" && networkModels.has(model))
@@ -562,7 +688,14 @@ function scanSources(sources: ReadonlyMap<string, string>) {
     if (calls.length) legacyCalls.set(file, calls);
     if (crossings.size) relations.set(file, [...crossings]);
   }
-  return { legacyCalls, relations, unbrandedTypes };
+  return {
+    legacyCalls,
+    relations,
+    unbrandedTypes,
+    chargeWriters,
+    eventAccesses,
+    hiddenFields,
+  };
 }
 let findings: ReturnType<typeof scanSources>;
 beforeAll(() => {
@@ -610,6 +743,67 @@ it("keeps NetworkDb whole", () => {
     findings.unbrandedTypes,
     "Use NetworkDb whole so the type retains its brand.",
   ).toEqual([]);
+});
+
+it("covers every Task charge writer with a PostgreSQL recording", () => {
+  const cases = [
+    [
+      "routes/v1/tasks/[id]/events/post.ts",
+      "routes/v1/tasks/[id]/events/post-charge-link.postgres.test.ts",
+    ],
+    [
+      "services/task-x402-payment.service.ts",
+      "services/task-x402-payment-charge-link.postgres.test.ts",
+    ],
+  ];
+  expect(findings.chargeWriters.sort()).toEqual(
+    cases.map(([file]) => "apps/core/src/" + file),
+  );
+  for (const [file, suite] of cases) {
+    expect(findings.eventAccesses).toContain(
+      "apps/core/src/" + file + " TaskEvent.create",
+    );
+    expect(readFileSync(resolve(CORE_SRC, suite), "utf8")).toContain(
+      "withEventColumnPrivileges(",
+    );
+  }
+  expect(findings.hiddenFields).toEqual([]);
+  type Legacy = "transaction" | "transactionId";
+  expectTypeOf<
+    Extract<
+      Legacy,
+      | keyof Prisma.TaskEventInclude
+      | keyof Prisma.TaskEventCreateManyInput
+      | keyof Prisma.TaskEventWhereInput
+      | keyof Prisma.TaskEventSelect
+      | keyof Prisma.TaskEventCreateInput
+      | keyof Prisma.TaskEventUncheckedCreateInput
+      | keyof Prisma.TaskEventUpdateInput
+      | keyof Prisma.TaskEventUncheckedUpdateInput
+      | keyof Prisma.$TaskEventPayload["scalars"]
+    >
+  >().toBeNever();
+  expect(models.TaskEvent.fields.map((field) => field.name)).not.toContain(
+    "transactionId",
+  );
+  expect(models.Transaction.fields.map((field) => field.name)).not.toContain(
+    "taskEvents",
+  );
+});
+
+it("identifies another charge writer and a spread in a nested event", () => {
+  const path = resolve(CORE_SRC, "routes/probe.ts");
+  const source = `import {linkTaskEventCharge as link} from "@/helpers/task-event-charge";
+    const write = link; write(args);
+    import * as charge from "@/helpers/task-event-charge"; charge.linkTaskEventCharge(args);
+    const links = prisma.taskEventCharge; links.create({data:{}});
+    const old = { transactionId: null };
+    prisma.task.create({ data: { events: { create: { ...old } } } });`;
+  const found = scanSources(new Map([[path, source]]));
+  expect(found.chargeWriters).toEqual(Array(3).fill(relative(ROOT, path)));
+  expect(found.hiddenFields).toEqual([
+    relative(ROOT, path) + " TaskEvent.transactionId",
+  ]);
 });
 
 const defaultImport = 'import prisma from "@/lib/db/prisma";';

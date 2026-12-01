@@ -23,6 +23,7 @@ import { randomUUID } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { Client, type Pool } from "pg";
 import { afterAll, describe, expect, it, vi } from "vitest";
+import { fixtureChargeIds } from "@/test/charge-link";
 
 /** Work handed to `waitUntil`, awaited as part of the call observed. */
 const background = vi.hoisted(() => [] as Promise<unknown>[]);
@@ -357,10 +358,12 @@ async function rows(
       (task) => task.id,
     ),
     taskEvents: inTaskOrder(
-      await prisma.taskEvent.findMany({
-        where: { taskId: { in: [...taskIds] } },
-        orderBy: { createdAt: "asc" },
-      }),
+      await prisma.taskEvent
+        .findMany({
+          where: { taskId: { in: [...taskIds] } },
+          orderBy: { createdAt: "asc" },
+        })
+        .then(fixtureChargeIds),
       (event) => event.taskId,
     ),
     notifications: inTaskOrder(

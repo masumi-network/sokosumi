@@ -98,7 +98,9 @@ async function seed() {
   const bot = await prisma.sokoBot.findFirstOrThrow({
     where: { userId: owner.id },
   });
-  const { linkFixtureEvents } = await import("@/test/charge-link");
+  const { linkFixtureEvents, setHistoricalEventDebit } = await import(
+    "@/test/charge-link"
+  );
   const mainnet = createNetworkScope("mainnet").networkDb;
   const preprod = onSplitLayout
     ? createNetworkScope("preprod").networkDb
@@ -139,79 +141,83 @@ async function seed() {
     ],
   });
   for (const taskId of ["reader-task", "reader-bot-task"]) {
-    await prisma.taskEvent.createMany({
-      data: [
-        { status: "CREATED" as const, transactionId: "reader-created" },
-        {
-          comment: "mainnet",
-          network: "mainnet",
-          cents: cents(5),
-          transactionId: "reader-equal",
+    const seeds = [
+      { status: "CREATED" as const, transactionId: "reader-created" },
+      {
+        comment: "mainnet",
+        network: "mainnet",
+        cents: cents(5),
+        transactionId: "reader-equal",
+      },
+      ...(onSplitLayout
+        ? [
+            {
+              comment: "equal on Preprod",
+              network: "preprod",
+              cents: cents(7),
+              transactionId: "reader-equal",
+            },
+            {
+              comment: "Preprod only",
+              network: "preprod",
+              cents: cents(11),
+              transactionId: "reader-preprod",
+            },
+            {
+              comment: "equal without quote",
+              network: "preprod",
+              transactionId: "reader-equal",
+            },
+            {
+              comment: "missing Mainnet",
+              network: "mainnet",
+              transactionId: "reader-missing",
+            },
+            {
+              comment: "missing Preprod",
+              network: "preprod",
+              transactionId: "reader-missing",
+            },
+          ]
+        : []),
+      { comment: "legacy", transactionId: "reader-legacy" },
+      { comment: "quote", cents: cents(13), transactionId: null },
+      { comment: "plain" },
+      { comment: "empty ID", transactionId: "" },
+    ] as const;
+    for (const [i, seed] of seeds.entries()) {
+      const { transactionId, network, ...data } = {
+        transactionId: null,
+        network: null,
+        ...seed,
+      };
+      const tag = network === "preprod" ? "preprod" : "mainnet";
+      const linked =
+        transactionId !== null && transactionId !== "reader-missing";
+      const event = await prisma.taskEvent.create({
+        data: {
+          ...data,
+          taskId,
+          network: linked ? tag : network,
+          createdAt: new Date(Date.UTC(2026, 10, 29, 8, i)),
         },
-        ...(onSplitLayout
-          ? [
-              {
-                comment: "equal on Preprod",
-                network: "preprod",
-                cents: cents(7),
-                transactionId: "reader-equal",
-              },
-              {
-                comment: "Preprod only",
-                network: "preprod",
-                cents: cents(11),
-                transactionId: "reader-preprod",
-              },
-              {
-                comment: "equal without quote",
-                network: "preprod",
-                transactionId: "reader-equal",
-              },
-              {
-                comment: "missing Mainnet",
-                network: "mainnet",
-                transactionId: "reader-missing",
-              },
-              {
-                comment: "missing Preprod",
-                network: "preprod",
-                transactionId: "reader-missing",
-              },
-            ]
-          : []),
-        { comment: "legacy", transactionId: "reader-legacy" },
-        { comment: "quote", cents: cents(13), transactionId: null },
-        { comment: "plain" },
-        { comment: "empty ID", transactionId: "" },
-      ].map((event, i) => ({
-        ...event,
-        taskId,
-        createdAt: new Date(Date.UTC(2026, 10, 29, 8, i)),
-      })),
-    });
+      });
+      if (linked)
+        await linkFixtureEvents(prisma, [[event.id, transactionId]], tag);
+      else if (transactionId !== null)
+        await setHistoricalEventDebit(prisma, event.id, transactionId);
+    }
   }
-  await prisma.taskEvent.create({
-    data: { taskId: "reader-write", transactionId: "reader-write-debit" },
+  const written = await prisma.taskEvent.create({
+    data: { taskId: "reader-write", network: "mainnet" },
   });
+  await linkFixtureEvents(prisma, [[written.id, "reader-write-debit"]]);
   const fixtureEvents = await prisma.taskEvent.findMany({
     where: {
       taskId: { in: ["reader-task", "reader-bot-task", "reader-write"] },
     },
-    select: { id: true, taskId: true, network: true, transactionId: true },
-    orderBy: { createdAt: "asc" },
+    select: { id: true, taskId: true, network: true },
   });
-  for (const network of ["mainnet", "preprod"] as const) {
-    if (network === "preprod" && !preprod) continue;
-    const ids = fixtureEvents
-      .filter(
-        (e) =>
-          (e.network ?? "mainnet") === network &&
-          e.transactionId !== null &&
-          e.transactionId !== "reader-missing",
-      )
-      .map((e) => e.id);
-    await linkFixtureEvents(prisma, ids, network);
-  }
   for (const [db, id] of [
     [mainnet, "mainnet-job"],
     [preprod, "preprod-job"],

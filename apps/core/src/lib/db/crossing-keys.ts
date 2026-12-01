@@ -263,7 +263,7 @@ export const SHARED_TO_NETWORK_KEYS = [
     "SetNull",
     "Cascade",
     true,
-    ["user"],
+    [],
     "tagged",
   ],
   [

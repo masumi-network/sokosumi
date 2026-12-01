@@ -1,3 +1,4 @@
+import { setHistoricalEventDebit } from "@/test/charge-link";
 /**
  * Mainnet's ledger never picks up a Task event tagged Preprod (ticket 29,
  * slice 2): the lateral pick of a transaction's oldest Task event reads only
@@ -257,9 +258,10 @@ describe.runIf(onPostgres)("Mainnet's Task event pick (PostgreSQL)", () => {
         .networkDb.transaction.create({
           data: { userId, amount: -3n * CREDIT },
         });
-      await prisma.taskEvent.create({
-        data: { taskId, transactionId: debit.id, comment: "old charge" },
+      const old = await prisma.taskEvent.create({
+        data: { taskId, comment: "old charge" },
       });
+      await setHistoricalEventDebit(prisma, old.id, debit.id);
       expect(await data(cookie, "/tasks/" + taskId)).toMatchObject({
         credits: 0,
         events: [expect.objectContaining({ transactionId: null })],
@@ -391,14 +393,16 @@ describe.runIf(onPostgres)("Mainnet's Task event pick (PostgreSQL)", () => {
         for (const [eventTag, task, comment, offset] of events) {
           const event = {
             taskId: tasks[task]?.taskId ?? "",
-            transactionId: id,
             comment,
             createdAt: new Date(createdAt.getTime() + offset),
           };
-          if (eventTag === "preprod") preprodEvents.push(event);
+          if (eventTag === "preprod")
+            preprodEvents.push({ ...event, transactionId: id });
           const stored = await prisma.taskEvent.create({
             data: { ...event, network: eventTag ?? "mainnet" },
           });
+          if (eventTag === "preprod")
+            await setHistoricalEventDebit(prisma, stored.id, id);
           if (eventTag !== "preprod")
             await db.taskEventCharge.create({
               data: {
@@ -649,10 +653,11 @@ describe.runIf(onPostgres)("Mainnet's Task event pick (PostgreSQL)", () => {
         try {
           expect(await read()).toEqual(withPreprod);
         } finally {
-          for (const event of preprodEvents) {
-            await prisma.taskEvent.create({
+          for (const { transactionId, ...event } of preprodEvents) {
+            const stored = await prisma.taskEvent.create({
               data: { ...event, network: "preprod" },
             });
+            await setHistoricalEventDebit(prisma, stored.id, transactionId);
           }
         }
       },
@@ -685,13 +690,14 @@ describe.runIf(onPostgres)("Mainnet's Task event pick (PostgreSQL)", () => {
             const stored = await prisma.taskEvent.create({
               data: {
                 taskId,
-                transactionId: id,
                 network: eventTag ?? "mainnet",
                 comment,
                 status: "RUNNING",
                 createdAt: new Date(at + Number(credits) * 1000),
               },
             });
+            if (eventTag === "preprod")
+              await setHistoricalEventDebit(prisma, stored.id, id);
             if (eventTag !== "preprod")
               await db.taskEventCharge.create({
                 data: {
@@ -795,11 +801,11 @@ describe.runIf(onPostgres)("Mainnet's Task event pick (PostgreSQL)", () => {
           for (const [eventTag, comment, offset] of events) {
             const event = {
               taskId: shared.taskId,
-              transactionId: id,
               comment,
               createdAt: new Date(createdAt.getTime() + offset),
             };
-            if (eventTag === "preprod") preprodEvents.push(event);
+            if (eventTag === "preprod")
+              preprodEvents.push({ ...event, transactionId: id });
             const tag = eventTag ?? "mainnet";
             const stored = await prisma.taskEvent.create({
               data: { ...event, network: tag },
@@ -935,14 +941,14 @@ describe.runIf(onPostgres)("Mainnet's Task event pick (PostgreSQL)", () => {
             expect(await read()).toEqual(withPreprod);
           } finally {
             await preprodDb.transaction.createMany({ data: preprodRows });
-            for (const event of preprodEvents) {
+            for (const { transactionId, ...event } of preprodEvents) {
               const stored = await prisma.taskEvent.create({
                 data: { ...event, network: "preprod" },
               });
               await preprodDb.taskEventCharge.create({
                 data: {
                   taskEventId: stored.id,
-                  transactionId: event.transactionId,
+                  transactionId,
                   network: "preprod",
                 },
               });

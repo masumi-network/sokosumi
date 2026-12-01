@@ -2,7 +2,11 @@ import "@hono/zod-openapi";
 import type { Client, Pool } from "pg";
 import { v7 as uuidv7 } from "uuid";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import { backfillDatabase, readChargeBackfill } from "@/test/charge-link";
+import {
+  backfillDatabase,
+  readChargeBackfill,
+  setHistoricalEventDebit,
+} from "@/test/charge-link";
 import { onSplitLayout, testSchemaNames } from "@/test/split-layout";
 
 const { pools, publish, webhook } = vi.hoisted(() => ({
@@ -92,10 +96,10 @@ async function seedReaders(db: Client, tied: boolean) {
         comment: "Historical charge",
         status: "COMPLETED",
         coworkerId: worker.id,
-        transactionId: tx.id,
         cents,
       },
     });
+    await setHistoricalEventDebit(prisma, event.id, tx.id);
     if (!tasks.length) {
       // The public share and Task detail also expose milestones with equal timestamps.
       await prisma.taskEvent.create({

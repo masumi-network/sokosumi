@@ -24,7 +24,11 @@ import {
   sokoBotUsageCents,
 } from "@/services/soko-bot-billing.service";
 
-import { linkFixtureEvents } from "@/test/charge-link";
+import {
+  fixtureChargeIds,
+  linkFixtureEvents,
+  setHistoricalEventDebit,
+} from "@/test/charge-link";
 
 const enabled =
   process.env.RUN_DATABASE_INTEGRATION_TESTS === "true" &&
@@ -298,10 +302,13 @@ describe.skipIf(!enabled)(
               tx,
             });
             const event = await tx.taskEvent.create({
-              data: { taskId: task.id, transactionId },
+              data: { taskId: task.id, network: round > 0 ? "mainnet" : null },
               select: { id: true },
             });
-            if (round > 0) await linkFixtureEvents(tx, [event.id]);
+            if (!transactionId) throw new Error("Missing Task debit");
+            if (round > 0)
+              await linkFixtureEvents(tx, [[event.id, transactionId]]);
+            else await setHistoricalEventDebit(tx, event.id, transactionId);
           }, "Spend writer payers fixture conflict");
           // The first receipt is the column-only shape that predates the charge link.
           if (round === 0) {
@@ -311,10 +318,12 @@ describe.skipIf(!enabled)(
             });
           }
         }
-        const receipts = await prisma.taskEvent.findMany({
-          where: { taskId: task.id },
-          select: { transactionId: true, createdAt: true },
-        });
+        const receipts = await fixtureChargeIds(
+          await prisma.taskEvent.findMany({
+            where: { taskId: task.id },
+            select: { id: true, createdAt: true },
+          }),
+        );
 
         expect(await seen(payer, "task", receipts)).toMatchObject({
           projectHistory: { credits: 3 * ROUNDS, count: ROUNDS },

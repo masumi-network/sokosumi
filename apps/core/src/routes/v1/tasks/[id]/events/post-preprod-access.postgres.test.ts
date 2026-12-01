@@ -143,15 +143,14 @@ vi.mock(
         if (held) {
           outside.beforeCommit = null;
           const [tx, eventId] = args;
-          const event = await tx.taskEvent.findUniqueOrThrow({
-            where: { id: eventId },
-            select: { transactionId: true },
-          });
+          const [event] = await tx.$queryRaw<{ transactionId: string }[]>`
+            SELECT "transactionId" FROM ${createNetworkScope("preprod").networkTable("task_event_charge")}
+            WHERE "taskEventId" = ${eventId}`;
           const [claim] = await tx.$queryRaw<{ id: string }[]>`
             SELECT id FROM ${createNetworkScope("preprod").networkTable("task_payment_claim")}
             WHERE "taskEventId" = ${eventId}`;
           held.reached({
-            debitId: event.transactionId ?? "",
+            debitId: event?.transactionId ?? "",
             ...(claim && { claimId: claim.id }),
           });
           await held.release;

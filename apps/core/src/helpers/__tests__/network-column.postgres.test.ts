@@ -21,6 +21,7 @@ import {
   sqlTableLayoutFromEnv,
 } from "@sokosumi/database/sql-tables";
 import { describe, expect, it } from "vitest";
+import { setHistoricalEventDebit } from "@/test/charge-link";
 
 import { onSplitLayout, rolledBack } from "@/test/split-layout";
 
@@ -182,8 +183,9 @@ describe.skipIf(!enabled)("the network column", () => {
       }));
       await tx.notification.createMany({ data: notifications });
       const charged = await tx.taskEvent.create({
-        data: { taskId, cents: 500n, transactionId },
+        data: { taskId, cents: 500n },
       });
+      await setHistoricalEventDebit(tx, charged.id, transactionId);
       const uncharged = await tx.taskEvent.create({ data: { taskId } });
 
       // The Task's own History row comes from its triggers: it must stay too.
@@ -294,7 +296,6 @@ describe.skipIf(!enabled)("the network column", () => {
         data: {
           taskId: current.taskId,
           cents: 500n,
-          transactionId: currentCharge,
           network: "mainnet",
         },
       });
@@ -328,10 +329,9 @@ describe.skipIf(!enabled)("the network column", () => {
       await tx.$executeRaw`
         DELETE FROM ${netTable("mainnet", "Transaction")}
         WHERE "id" IN (${oldCharge}, ${currentCharge})`;
-      const events = await tx.taskEvent.findMany({
-        where: { id: { in: [oldEventId, currentEvent.id] } },
-        select: { id: true, transactionId: true, network: true },
-      });
+      const events =
+        await tx.$queryRaw`SELECT id, "transactionId", network FROM ${sharedTable("taskEvent")}
+        WHERE id IN (${oldEventId}, ${currentEvent.id})`;
       expect(events).toHaveLength(2);
       expect(events).toEqual(
         expect.arrayContaining([
@@ -342,7 +342,7 @@ describe.skipIf(!enabled)("the network column", () => {
           },
           {
             id: currentEvent.id,
-            transactionId: onSplitLayout ? currentCharge : null,
+            transactionId: null,
             network: "mainnet",
           },
         ]),
