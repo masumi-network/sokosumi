@@ -306,7 +306,7 @@ export function useSheet({
       );
     } else if (mod && k.toLowerCase() === "a") {
       handled();
-      select({ ...selectAll(size), focus: sel.focus });
+      setSel(selectAll(size));
     } else if (k === "Escape" && multi) {
       handled();
       select(cellSelection(sel.focus));
