@@ -1,4 +1,5 @@
 import type { ProjectSeoWorkspace } from "@sokosumi/core-client";
+import { seoPageHost } from "./seo-focus-pages-model";
 
 /** The checks that test the rules of a page: their issue count is the result of the run. */
 export function isSeoRuleCheck(kind: string) {
@@ -208,4 +209,120 @@ export function seoRunsNameSpan(
   )
     return 0;
   return inView.day === first.day ? 1 : 2;
+}
+
+type SeoAnalysis = ProjectSeoWorkspace["analyses"][number];
+
+/** One check of a batch: a full audit of one site, or the free page check of the other pages. */
+export interface SeoRunBatchCheck {
+  analysisId: string;
+  taskId: string | null;
+  status: SeoAnalysis["status"];
+  /** The site of a full audit: the host of its focus page. */
+  host: string | null;
+  pageUrls: string[];
+  /** Null until the check saved a result that tested page rules. */
+  issues: number | null;
+}
+
+/** Running while a check runs; partial when some checks failed and the others finished. */
+export type SeoRunBatchState = "running" | "completed" | "partial" | "failed";
+
+export interface SeoRunBatch {
+  id: string;
+  /** The UTC day of the newest result, else the day the batch started: the day the runs row shows it on. */
+  day: string;
+  audits: SeoRunBatchCheck[];
+  pageCheck: SeoRunBatchCheck | null;
+  state: SeoRunBatchState;
+}
+
+function batchState(statuses: SeoAnalysis["status"][]): SeoRunBatchState {
+  if (statuses.some((status) => status === "requested" || status === "running"))
+    return "running";
+  const failed = statuses.filter((status) => status === "failed").length;
+  if (failed === statuses.length) return "failed";
+  return failed ? "partial" : "completed";
+}
+
+/**
+ * The analyses that one request started together (one full audit per focus page and one page check), as one entry
+ * per batch, newest first. An analysis without a batch is not in the list.
+ */
+export function seoRunBatches(
+  workspace: Pick<ProjectSeoWorkspace, "analyses" | "observations" | "pages"> &
+    Partial<Pick<ProjectSeoWorkspace, "runs">>,
+): SeoRunBatch[] {
+  const groups = new Map<string, SeoAnalysis[]>();
+  for (const analysis of workspace.analyses)
+    if (analysis.batchId)
+      groups.set(analysis.batchId, [
+        ...(groups.get(analysis.batchId) ?? []),
+        analysis,
+      ]);
+  const urlOf = new Map(workspace.pages.map((page) => [page.id, page.url]));
+  return [...groups]
+    .map(([id, children]) => {
+      const results: Date[] = [];
+      const checkOf = (analysis: SeoAnalysis): SeoRunBatchCheck => {
+        const observation = analysis.taskId
+          ? workspace.observations.find(
+              (row) =>
+                row.sourceTaskId === analysis.taskId &&
+                isSeoRuleCheck(row.kind),
+            )
+          : undefined;
+        if (observation) results.push(new Date(observation.observedAt));
+        // The runs row counts the issues of a check: the summary gives the same number.
+        const run = observation
+          ? workspace.runs?.find((row) => row.observationId === observation.id)
+          : undefined;
+        const focusUrl = analysis.primaryPageId
+          ? urlOf.get(analysis.primaryPageId)
+          : undefined;
+        return {
+          analysisId: analysis.id,
+          taskId: analysis.taskId,
+          status: analysis.status,
+          host: focusUrl ? seoPageHost(focusUrl) : null,
+          pageUrls: analysis.pageIds.flatMap((pageId) => {
+            const url = urlOf.get(pageId);
+            return url ? [url] : [];
+          }),
+          issues: observation ? (run?.issues ?? observation.issues) : null,
+        };
+      };
+      const audits = children
+        .filter((analysis) => analysis.kind === "audit_full")
+        .map(checkOf)
+        .sort((a, b) => (a.host ?? "").localeCompare(b.host ?? ""));
+      const check = children.find((analysis) => analysis.kind === "page_check");
+      const pageCheck = check ? checkOf(check) : null;
+      const started = Math.min(
+        ...children.map((analysis) => new Date(analysis.createdAt).getTime()),
+      );
+      const newest = Math.max(started, ...results.map((at) => at.getTime()));
+      return {
+        id,
+        day: new Date(newest).toISOString().slice(0, 10),
+        audits,
+        pageCheck,
+        state: batchState(children.map((analysis) => analysis.status)),
+        started,
+      };
+    })
+    .sort((a, b) => b.started - a.started)
+    .map(({ started: _started, ...batch }) => batch);
+}
+
+/** The batch the runs card sums up: one still running, else the batch of the day in view. */
+export function seoRunBatchInView(
+  batches: readonly SeoRunBatch[],
+  day: string | undefined,
+) {
+  return (
+    batches.find((batch) => batch.state === "running") ??
+    batches.find((batch) => batch.day === day) ??
+    null
+  );
 }

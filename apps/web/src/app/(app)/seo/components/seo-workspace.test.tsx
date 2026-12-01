@@ -2166,6 +2166,96 @@ describe("SEO workspace integration", () => {
     expect(screen.getByRole("group", { name: "Quick periods" })).toBeVisible();
   });
 
+  it("sums up the full audits of focus pages as one entry, with a row per site and the free page check", async () => {
+    const workspace = seoTestWorkspace();
+    workspace.metrics = [seoTestMetric()];
+    const [home] = workspace.pages;
+    workspace.pages = [
+      { ...home, id: "a", url: "https://a.example.com/" },
+      { ...home, id: "b", url: "https://b.example.com/" },
+      { ...home, id: "c", url: "https://c.example.com/" },
+    ];
+    const analysis = (
+      id: string,
+      kind: "audit_full" | "page_check",
+      status: "completed" | "failed",
+      primaryPageId?: string,
+    ) => ({
+      id,
+      kind,
+      status,
+      taskId: `task-${id}`,
+      pageIds: [primaryPageId ?? "c"],
+      scopeVersion: 1,
+      createdAt: new Date("2026-11-12T09:00:00Z"),
+      batchId: "batch-1",
+      ...(primaryPageId && { primaryPageId }),
+    });
+    workspace.analyses = [
+      analysis("full-a", "audit_full", "completed", "a"),
+      analysis("full-b", "audit_full", "failed", "b"),
+      analysis("check", "page_check", "completed"),
+    ];
+    workspace.observations = [
+      {
+        ...seoTestObservation(workspace),
+        id: "observation-a",
+        kind: "audit_full",
+        sourceTaskId: "task-full-a",
+        issues: 4,
+        observedAt: new Date("2026-11-12T10:00:00Z"),
+      },
+    ];
+    workspace.runs = [
+      {
+        observationId: "observation-a",
+        kind: "audit_full",
+        observedAt: new Date("2026-11-12T10:00:00Z"),
+        issues: 4,
+        seconds: 600,
+      },
+    ];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => Response.json(workspace)),
+    );
+    renderWorkspace(workspace, "?tab=traffic");
+    // The day of the batch is one stop, marked where one of its checks failed.
+    expect(
+      within(screen.getByRole("group", { name: "Checks" })).getByRole(
+        "button",
+        { name: /^Nov 12/ },
+      ),
+    ).toHaveTextContent("Partly done");
+    const summary = screen.getByRole("region", {
+      name: "2 full audits · Partly done: a check failed",
+    });
+    const [audits, checks] = within(summary).getAllByRole("table");
+    expect(
+      within(audits)
+        .getAllByRole("row")
+        .slice(1)
+        .map((row) =>
+          within(row)
+            .getAllByRole("cell")
+            .slice(0, 3)
+            .map((cell) => cell.textContent),
+        ),
+    ).toEqual([
+      ["a.example.com", "Done", "4 issues"],
+      ["b.example.com", "Failed", "No result yet"],
+    ]);
+    expect(
+      within(audits).getByRole("button", {
+        name: "Open the report for a.example.com",
+      }),
+    ).toBeEnabled();
+    expect(checks).toHaveAccessibleName(
+      "Free page check · Done · No result yet",
+    );
+    expect(within(checks).getByText("https://c.example.com/")).toBeVisible();
+  });
+
   it("puts the runs on a timeline, newest on the right, with the date filter below the checks", async () => {
     const user = userEvent.setup();
     const workspace = seoTestWorkspace();

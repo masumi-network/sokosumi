@@ -15484,7 +15484,33 @@
         "shown": "Showing {range}.",
         "shownUntil": "Showing up to {day}.",
         "scheduled": "Scheduled",
-        "next": "Next check"
+        "next": "Next check",
+        "batch": {
+          "title": "{count, plural, one {# full audit} other {# full audits}}",
+          "state": {
+            "running": "Running",
+            "completed": "Done",
+            "partial": "Partly done: a check failed",
+            "failed": "Failed"
+          },
+          "checkStatus": {
+            "requested": "Waiting to start",
+            "running": "Running",
+            "completed": "Done",
+            "failed": "Failed"
+          },
+          "partial": "Partly done",
+          "site": "Site",
+          "status": "Status",
+          "issues": "Issues",
+          "report": "Report",
+          "issueCount": "{count, plural, one {# issue} other {# issues}}",
+          "noResult": "No result yet",
+          "pageCheck": "Free page check",
+          "page": "Page",
+          "openReport": "Open report",
+          "openReportFor": "Open the report for {site}"
+        }
       },
       "runDiff": {
         "title": "Since the check on {day}",

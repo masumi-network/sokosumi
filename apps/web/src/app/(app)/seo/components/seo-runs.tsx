@@ -12,11 +12,14 @@ import {
 } from "@/i18n/use-seo-result-translations";
 import { cn } from "@/lib/utils";
 import { SeoReportFiles } from "./seo-report-files";
+import { SeoRunBatchSummary } from "./seo-run-batch";
 import { SeoRunCalendar } from "./seo-run-calendar";
 import { SeoRunDayDialog, SeoRunDayHover } from "./seo-run-day";
 import { seoRunDiffOf, seoStopCheckId } from "./seo-run-diff-model";
 import {
   seoNextScheduledCheck,
+  seoRunBatches,
+  seoRunBatchInView,
   seoRunCountDays,
   seoRunDays,
   seoStopRuleCheck,
@@ -132,6 +135,14 @@ export function SeoRuns({
     // The day of the filter: a run late in the evening west of UTC is on the next day.
     formatter.dateTime(at, { month: "short", day: "numeric", timeZone: "UTC" });
   const inView = days.find((entry) => entry.selected);
+  const batches = seoRunBatches(model.data);
+  // A request of focus pages is one entry: its day says so where one of its checks failed.
+  const partialDays = new Set(
+    batches
+      .filter((batch) => batch.state === "partial")
+      .map((batch) => batch.day),
+  );
+  const batch = seoRunBatchInView(batches, inView?.day);
   const stops = days.toReversed();
   const countDays = seoRunCountDays(days);
   const { from, to } = model.filters;
@@ -324,6 +335,11 @@ export function SeoRuns({
                           {t("runs.scheduled")}
                         </span>
                       ) : null}
+                      {partialDays.has(entry.day) ? (
+                        <span className="text-muted-foreground text-xs font-normal">
+                          {t("runs.batch.partial")}
+                        </span>
+                      ) : null}
                     </button>
                   </SeoRunDayHover>
                 </li>
@@ -469,6 +485,15 @@ export function SeoRuns({
           </footer>
         ) : null}
       </div>
+      {/* The checks one request of focus pages started: outside the date controls, under them. */}
+      {shown && batch ? (
+        <SeoRunBatchSummary
+          key={model.viewerKey}
+          batch={batch}
+          model={model}
+          versions={versions}
+        />
+      ) : null}
       <SeoRunDayDialog
         workspace={model.data}
         open={detailsOpen}

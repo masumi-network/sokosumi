@@ -15484,7 +15484,33 @@
         "shown": "Mostrando {range}.",
         "shownUntil": "Mostrando hasta {day}.",
         "scheduled": "Programada",
-        "next": "Próxima comprobación"
+        "next": "Próxima comprobación",
+        "batch": {
+          "title": "{count, plural, one {# auditoría completa} other {# auditorías completas}}",
+          "state": {
+            "running": "En curso",
+            "completed": "Terminada",
+            "partial": "Terminada en parte: una comprobación falló",
+            "failed": "Falló"
+          },
+          "checkStatus": {
+            "requested": "Esperando para empezar",
+            "running": "En curso",
+            "completed": "Terminada",
+            "failed": "Falló"
+          },
+          "partial": "Terminada en parte",
+          "site": "Sitio",
+          "status": "Estado",
+          "issues": "Problemas",
+          "report": "Informe",
+          "issueCount": "{count, plural, one {# problema} other {# problemas}}",
+          "noResult": "Aún sin resultado",
+          "pageCheck": "Comprobación de página gratis",
+          "page": "Página",
+          "openReport": "Abrir informe",
+          "openReportFor": "Abrir el informe de {site}"
+        }
       },
       "runDiff": {
         "title": "Desde la comprobación del {day}",

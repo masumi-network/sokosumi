@@ -1,12 +1,15 @@
 import { describe, expect, it } from "vitest";
 import {
   seoNextScheduledCheck,
+  seoRunBatches,
+  seoRunBatchInView,
   seoRunCountDays,
   seoRunDays,
   seoRunsDateCheck,
   seoRunsNameSpan,
   seoStopRuleCheck,
 } from "./seo-runs-model";
+import { seoTestObservation, seoTestWorkspace } from "./seo-test-fixture";
 
 const run = (observedAt: string, issues: number, kind = "audit_full") => ({
   observationId: observedAt,
@@ -352,5 +355,135 @@ describe("seoRunCountDays", () => {
         day("2026-11-11", 2),
       ]),
     ]).toEqual(["2026-11-11", "2026-11-12", "2026-11-13"]);
+  });
+});
+
+describe("seoRunBatches", () => {
+  function batchWorkspace() {
+    const workspace = seoTestWorkspace();
+    const [home] = workspace.pages;
+    workspace.pages = [
+      { ...home, id: "a", url: "https://a.example.com/" },
+      { ...home, id: "a-pricing", url: "https://a.example.com/pricing" },
+      { ...home, id: "b", url: "https://b.example.com/" },
+      { ...home, id: "c", url: "https://c.example.com/" },
+    ];
+    const analysis = (
+      id: string,
+      kind: "audit_full" | "page_check",
+      pageIds: string[],
+      status: "requested" | "running" | "completed" | "failed",
+      primaryPageId?: string,
+    ) => ({
+      id,
+      kind,
+      status,
+      taskId: `task-${id}`,
+      pageIds,
+      scopeVersion: 1,
+      createdAt: new Date("2026-11-20T23:50:00Z"),
+      batchId: "batch-1",
+      ...(primaryPageId && { primaryPageId }),
+    });
+    workspace.analyses = [
+      analysis("full-b", "audit_full", ["b"], "completed", "b"),
+      analysis("full-a", "audit_full", ["a", "a-pricing"], "completed", "a"),
+      analysis("check", "page_check", ["c"], "completed"),
+      // A single analysis outside the batch stays out of the list.
+      {
+        ...analysis("single", "audit_full", ["a"], "completed"),
+        batchId: undefined,
+      },
+    ];
+    const observation = (taskId: string, issues: number, at: string) => ({
+      ...seoTestObservation(workspace),
+      id: `observation-${taskId}`,
+      kind: taskId === "task-check" ? "page_check" : "audit_full",
+      sourceTaskId: taskId,
+      issues,
+      observedAt: new Date(at),
+    });
+    workspace.observations = [
+      observation("task-full-a", 7, "2026-11-21T00:20:00Z"),
+      observation("task-full-b", 3, "2026-11-21T00:10:00Z"),
+      observation("task-check", 1, "2026-11-20T23:55:00Z"),
+    ];
+    // The runs row counts index issues too: the summary takes its count.
+    workspace.runs = [
+      {
+        observationId: "observation-task-full-a",
+        kind: "audit_full",
+        observedAt: new Date("2026-11-21T00:20:00Z"),
+        issues: 9,
+        seconds: null,
+      },
+    ];
+    return workspace;
+  }
+
+  it("groups the analyses of one request into one entry, with a row per site and the page check", () => {
+    const [batch, ...rest] = seoRunBatches(batchWorkspace());
+    expect(rest).toEqual([]);
+    expect(batch).toEqual({
+      id: "batch-1",
+      // The newest result is past midnight UTC: the runs row shows the batch on that day.
+      day: "2026-11-21",
+      state: "completed",
+      audits: [
+        {
+          analysisId: "full-a",
+          taskId: "task-full-a",
+          status: "completed",
+          host: "a.example.com",
+          pageUrls: ["https://a.example.com/", "https://a.example.com/pricing"],
+          issues: 9,
+        },
+        {
+          analysisId: "full-b",
+          taskId: "task-full-b",
+          status: "completed",
+          host: "b.example.com",
+          pageUrls: ["https://b.example.com/"],
+          issues: 3,
+        },
+      ],
+      pageCheck: {
+        analysisId: "check",
+        taskId: "task-check",
+        status: "completed",
+        host: null,
+        pageUrls: ["https://c.example.com/"],
+        issues: 1,
+      },
+    });
+  });
+
+  it("marks a batch partial when one check failed and the others finished, and running while one runs", () => {
+    const workspace = batchWorkspace();
+    const withStatus = (id: string, status: "running" | "failed") =>
+      workspace.analyses.map((analysis) =>
+        analysis.id === id ? { ...analysis, status } : analysis,
+      );
+    workspace.analyses = withStatus("full-b", "failed");
+    expect(seoRunBatches(workspace)[0]?.state).toBe("partial");
+    workspace.analyses = withStatus("check", "running");
+    expect(seoRunBatches(workspace)[0]?.state).toBe("running");
+    workspace.analyses = workspace.analyses.map((analysis) => ({
+      ...analysis,
+      status: "failed" as const,
+    }));
+    expect(seoRunBatches(workspace)[0]?.state).toBe("failed");
+  });
+
+  it("sums up a running batch first, else the batch of the day in view", () => {
+    const batches = seoRunBatches(batchWorkspace());
+    expect(seoRunBatchInView(batches, "2026-11-21")?.id).toBe("batch-1");
+    expect(seoRunBatchInView(batches, "2026-11-20")).toBeNull();
+    const running = [
+      { ...batches[0], id: "batch-2", state: "running" as const },
+    ];
+    expect(seoRunBatchInView([...batches, ...running], undefined)?.id).toBe(
+      "batch-2",
+    );
   });
 });

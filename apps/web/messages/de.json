@@ -15484,7 +15484,33 @@
         "shown": "Zeitraum {range}.",
         "shownUntil": "Zeitraum bis {day}.",
         "scheduled": "Geplant",
-        "next": "Nächste Prüfung"
+        "next": "Nächste Prüfung",
+        "batch": {
+          "title": "{count, plural, one {# vollständiges Audit} other {# vollständige Audits}}",
+          "state": {
+            "running": "Läuft",
+            "completed": "Fertig",
+            "partial": "Teilweise fertig: eine Prüfung ist fehlgeschlagen",
+            "failed": "Fehlgeschlagen"
+          },
+          "checkStatus": {
+            "requested": "Wartet auf Start",
+            "running": "Läuft",
+            "completed": "Fertig",
+            "failed": "Fehlgeschlagen"
+          },
+          "partial": "Teilweise fertig",
+          "site": "Website",
+          "status": "Status",
+          "issues": "Probleme",
+          "report": "Bericht",
+          "issueCount": "{count, plural, one {# Problem} other {# Probleme}}",
+          "noResult": "Noch kein Ergebnis",
+          "pageCheck": "Kostenlose Seitenprüfung",
+          "page": "Seite",
+          "openReport": "Bericht öffnen",
+          "openReportFor": "Bericht für {site} öffnen"
+        }
       },
       "runDiff": {
         "title": "Seit der Prüfung vom {day}",
