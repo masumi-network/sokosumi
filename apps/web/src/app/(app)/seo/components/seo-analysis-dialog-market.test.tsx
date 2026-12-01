@@ -772,14 +772,21 @@ describe("SEO check market selection", () => {
     const data = workspace();
     data.scope.pageIds = ["removed-page"];
     const user = userEvent.setup();
-    const dialog = within(showDialog(data));
+    const element = showDialog(data);
+    const dialog = within(element);
     expect(
       dialog.getByRole("heading", { name: "Run full audit" }),
     ).toBeVisible();
-    expect(dialog.queryByText(/^\d+ full audits?|\b0 credits/)).toBeNull();
+    // No price line: neither a count of audits nor the price of one.
+    expect(dialog.queryByText(/approximately/i)).toBeNull();
     const submit = dialog.getByRole("button", { name: "Run full audit" });
     expect(submit).toBeDisabled();
     await user.click(submit);
+    // Enter in a field submits the form past the disabled button.
+    const form = element.querySelector("form");
+    if (!form) throw new Error("No form");
+    fireEvent.submit(form);
+    await act(async () => {});
     expect(mutate).not.toHaveBeenCalled();
   });
 

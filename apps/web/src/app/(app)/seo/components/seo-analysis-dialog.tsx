@@ -122,11 +122,14 @@ export function SeoAnalysisDialog({
   // looks for one.
   // A one-off full audit runs one audit per focus page, each at least the full audit's price.
   const audits = form.focusPlan?.audits.length || 1;
-  const price = form.focusPlan?.audits.length
-    ? t("analysis.fullAuditsPrice", {
-        count: audits,
-        credits: form.focusPlan.credits,
-      })
+  // With no focus page left there is no audit to price.
+  const price = form.focusPlan
+    ? form.focusPlan.audits.length
+      ? t("analysis.fullAuditsPrice", {
+          count: audits,
+          credits: form.focusPlan.credits,
+        })
+      : null
     : full
       ? t("analysis.fullAuditCreditsPerRun", {
           credits: SEO_FULL_AUDIT_CREDITS,

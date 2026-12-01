@@ -148,6 +148,8 @@ export function useSeoAnalysisForm(model: SeoWorkspaceModel, monitor = false) {
     focus: readonly string[] = focusPageIds,
   ) {
     if (staleGoal || (selectingProperty && !allowLimited)) return;
+    // A full audit with no focus page left has nothing to audit.
+    if (focusPlan !== null && !focus.length) return;
     const sends = focusPlan !== null && seoSendsFocusPages(workspace, focus);
     if (!serviceAvailable) {
       toast.error(
