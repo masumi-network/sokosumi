@@ -302,17 +302,25 @@ export function CalendarWeek({
           const timed = (byDay.get(day) ?? []).filter(
             (entry) => !isAllDay(entry),
           );
-          // Runs share lanes with runs and plans with plans: a morning of
-          // loops must not squeeze the one meeting beside them.
-          const timedOf = (items: WorkspaceCalendarEntry[]) =>
+          // Plans lane among plans. A run is a thin row that lanes only
+          // with a run at the same minute: a chain of runs a quarter hour
+          // apart must not fan the column into slivers.
+          const timedOf = (items: WorkspaceCalendarEntry[], thin: boolean) =>
             items.map((entry) => ({
               entry,
               start: entry.scheduledAt.getTime(),
-              end: entryEnd(entry).getTime(),
+              end: thin
+                ? entry.scheduledAt.getTime() + 1
+                : entryEnd(entry).getTime(),
             }));
           const placed = [
-            ...lanes(timedOf(timed.filter((entry) => !isRun(entry)))),
-            ...lanes(timedOf(timed.filter(isRun))),
+            ...lanes(
+              timedOf(
+                timed.filter((entry) => !isRun(entry)),
+                false,
+              ),
+            ),
+            ...lanes(timedOf(timed.filter(isRun), true)),
           ];
           const ghost = drag?.day === day ? drag : null;
           return (
@@ -340,11 +348,14 @@ export function CalendarWeek({
                   style={{ top: hourOf(now, timeZone) * HOUR_PX }}
                 />
               ) : null}
-              {placed.map(({ entry, lane, lanes: count, start, end }) => {
+              {placed.map(({ entry, lane, lanes: count }) => {
                 const top = hourOf(entry.scheduledAt, timeZone) * HOUR_PX;
                 const height = Math.max(
                   18,
-                  ((end - start) / 3_600_000) * HOUR_PX - 2,
+                  ((entryEnd(entry).getTime() - entry.scheduledAt.getTime()) /
+                    3_600_000) *
+                    HOUR_PX -
+                    2,
                 );
                 return (
                   <EntryBlock

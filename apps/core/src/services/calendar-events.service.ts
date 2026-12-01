@@ -2,6 +2,7 @@ import type { z } from "@hono/zod-openapi";
 import { badRequest, forbidden } from "@/helpers/error";
 import { toLocalDateKey } from "@/helpers/task-schedule";
 import { field as pick, text as str } from "@/lib/contacts/capture-provider";
+import prisma from "@/lib/db/prisma";
 import { clearMeetingsCache } from "@/routes/v1/workspaces/calendar/read-meetings";
 import type {
   createCalendarEventRequestSchema,
@@ -47,6 +48,16 @@ function wallClock(at: Date, timeZone: string): string {
     parts.find((part) => part.type === type)?.value ?? "00";
   const hour = value("hour") === "24" ? "00" : value("hour");
   return `${toLocalDateKey(at, timeZone)}T${hour}:${value("minute")}:${value("second")}`;
+}
+
+/** Forget what this instance read, and bump the row so every other instance does too. */
+async function forget(row: CalendarConnectionForWrite) {
+  clearMeetingsCache(row.id);
+  await prisma.sokoBotIntegration.update({
+    where: { id: row.id },
+    data: { updatedAt: new Date() },
+    select: { id: true },
+  });
 }
 
 function requireTool(
@@ -154,7 +165,7 @@ export async function createCalendarEvent(
       };
   try {
     const data = await executeIntegrationTool(integration, slug, args);
-    clearMeetingsCache(row.id);
+    await forget(row);
     const result = resultOf(data);
     if (!result.eventId)
       throw badRequest("The calendar did not return the new event");
@@ -189,7 +200,7 @@ export async function updateCalendarEvent(
       };
   try {
     const data = await executeIntegrationTool(integration, slug, args);
-    clearMeetingsCache(row.id);
+    await forget(row);
     return resultOf(data, eventId);
   } catch (error) {
     rethrow(error);
@@ -208,7 +219,7 @@ export async function deleteCalendarEvent(
     : { event_id: eventId };
   try {
     await executeIntegrationTool(integration, slug, args);
-    clearMeetingsCache(row.id);
+    await forget(row);
   } catch (error) {
     rethrow(error);
   }

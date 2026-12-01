@@ -61,16 +61,18 @@ export function CalendarAgenda({
         !isMarker(entry) &&
         !isOutOfOffice(entry),
     )
+    .map((entry) => {
+      // An all-day event that began before today still runs today.
+      const day = dayKeyOf(entry.scheduledAt, timeZone);
+      return { entry, day: day < todayKey ? todayKey : day };
+    })
     .sort(
       (a, b) =>
-        Number(isAllDay(b)) - Number(isAllDay(a)) ||
-        a.scheduledAt.getTime() - b.scheduledAt.getTime(),
+        a.day.localeCompare(b.day) ||
+        Number(isAllDay(b.entry)) - Number(isAllDay(a.entry)) ||
+        a.entry.scheduledAt.getTime() - b.entry.scheduledAt.getTime(),
     );
-  // An all-day event that began before today still runs today.
-  const days = Map.groupBy(plans, (entry) => {
-    const day = dayKeyOf(entry.scheduledAt, timeZone);
-    return day < todayKey ? todayKey : day;
-  });
+  const days = Map.groupBy(plans, (item) => item.day);
   return (
     <div
       className="app-scrollbar flex-1 overflow-auto px-4 pt-2 pb-10"
@@ -103,7 +105,7 @@ export function CalendarAgenda({
                 </small>
               </h3>
               <ul className="flex min-w-0 flex-col gap-0.5">
-                {items.map((entry) => {
+                {items.map(({ entry }) => {
                   const person = entry.person;
                   const own = !person || person.id === viewerId;
                   const status = entryStatus(entry);

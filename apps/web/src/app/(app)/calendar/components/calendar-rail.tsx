@@ -127,7 +127,7 @@ export function CalendarRail({
   return (
     <aside
       aria-label={t("rail.label")}
-      className="bg-sidebar border-border flex w-60 shrink-0 flex-col gap-5 overflow-y-auto border-e px-2.5 pt-3 pb-5"
+      className="bg-sidebar border-border flex w-56 shrink-0 flex-col gap-5 overflow-y-auto border-e px-2.5 pt-3 pb-5"
       data-testid="calendar-rail"
     >
       <div>

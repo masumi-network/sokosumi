@@ -56,6 +56,8 @@ interface CalendarConnectionRow {
   composioAccountId: string;
   connectorUserId: string | null;
   cursor: ActiveIntegration["cursor"];
+  /** Bumped by every write to the connection; part of the cache key. */
+  updatedAt: Date;
   calendarVisibility: CalendarVisibility;
   hiddenCalendarEventIds: string[];
 }
@@ -66,7 +68,9 @@ function cachedEvents(
   from: Date,
   to: Date,
 ): Promise<SokoBotCalendarEvent[]> {
-  const key = `${row.id}:${from.toISOString()}:${to.toISOString()}`;
+  // The row's updatedAt is in the key: a write touches the row, so every
+  // Core instance reads fresh, not only the one whose cache was cleared.
+  const key = `${row.id}:${row.updatedAt.getTime()}:${from.toISOString()}:${to.toISOString()}`;
   const hit = eventCache.get(key);
   if (hit && Date.now() - hit.at < CACHE_TTL_MS) return hit.events;
   const integration: ActiveIntegration = {
@@ -182,6 +186,7 @@ export const readMeetings: CalendarReader = async (ctx) => {
       composioAccountId: true,
       connectorUserId: true,
       cursor: true,
+      updatedAt: true,
       calendarVisibility: true,
       hiddenCalendarEventIds: true,
       sokoBot: {

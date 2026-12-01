@@ -993,8 +993,8 @@ function WorkspaceCalendarView({
             <input
               aria-label={t("toolbar.search")}
               className={cn(
-                "text-foreground w-32 min-w-0 bg-transparent text-xs outline-none placeholder:text-muted-foreground",
-                panelOpen && "w-0 opacity-0 focus:w-32 focus:opacity-100",
+                "text-foreground w-24 min-w-0 bg-transparent text-xs outline-none placeholder:text-muted-foreground",
+                panelOpen && "w-0 opacity-0 focus:w-24 focus:opacity-100",
               )}
               onChange={(event) => setQuery(event.target.value)}
               placeholder={`${t("toolbar.search")}  /`}
@@ -1025,14 +1025,27 @@ function WorkspaceCalendarView({
           </ToggleGroup>
           {embed !== "social" ? (
             <Button
+              aria-label={t("toolbar.newEvent")}
               data-testid="calendar-new-event"
               onClick={() => openForm()}
               size="sm"
               variant="default"
             >
-              <Plus aria-hidden className="size-4 md:hidden" />
-              <span className="max-md:hidden">{t("toolbar.newEvent")}</span>
-              <Kbd className="text-background opacity-70 max-md:hidden">C</Kbd>
+              <Plus
+                aria-hidden
+                className={cn("size-4 md:hidden", panelOpen && "md:block")}
+              />
+              <span className={cn("max-md:hidden", panelOpen && "md:hidden")}>
+                {t("toolbar.newEvent")}
+              </span>
+              <Kbd
+                className={cn(
+                  "text-background opacity-70 max-xl:hidden",
+                  panelOpen && "xl:hidden",
+                )}
+              >
+                C
+              </Kbd>
             </Button>
           ) : null}
         </div>

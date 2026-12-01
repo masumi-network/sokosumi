@@ -57,6 +57,7 @@ function connection(
     provider: "googlecalendar",
     calendarVisibility,
     hiddenCalendarEventIds: hidden,
+    updatedAt: new Date(0),
   };
 }
 
@@ -226,6 +227,7 @@ describe("readMeetings", () => {
         composioAccountId: "acc",
         connectorUserId: null,
         cursor: null,
+        updatedAt: new Date(0),
         calendarVisibility: "BUSY",
         hiddenCalendarEventIds: [],
         sokoBot: { user: OWNER },
@@ -251,6 +253,7 @@ describe("readMeetings", () => {
         composioAccountId: "acc",
         connectorUserId: null,
         cursor: null,
+        updatedAt: new Date(0),
         calendarVisibility: "PRIVATE",
         hiddenCalendarEventIds: [],
         sokoBot: { user: OWNER },

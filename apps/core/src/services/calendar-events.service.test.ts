@@ -17,6 +17,9 @@ vi.mock("@/services/composio-integration-tools.service", async () => {
 vi.mock("@/routes/v1/workspaces/calendar/read-meetings", () => ({
   clearMeetingsCache,
 }));
+vi.mock("@/lib/db/prisma", () => ({
+  default: { sokoBotIntegration: { update: vi.fn().mockResolvedValue({}) } },
+}));
 
 import { SokoBotIntegrationError } from "@/services/composio-integration-tools.service";
 import {

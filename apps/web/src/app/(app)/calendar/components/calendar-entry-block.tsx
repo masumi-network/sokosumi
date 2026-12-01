@@ -270,8 +270,10 @@ export function EntryBlock({
         )}
       >
         <EntryMark entry={entry} />
-        <span className="min-w-0 truncate font-medium">{title}</span>
-        <span className="shrink-0 opacity-75">· {meta}</span>
+        <span className="min-w-0 truncate">
+          <span className="font-medium">{title}</span>
+          <span className="opacity-75"> · {meta}</span>
+        </span>
       </div>
     );
   }
