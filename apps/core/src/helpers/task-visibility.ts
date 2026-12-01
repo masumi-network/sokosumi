@@ -198,7 +198,9 @@ export function buildSokoBotScopeJobWhere(
     workspaceId: scope.workspaceId,
     OR: [
       {
-        sokoBotDelegations: { some: { turn: { sokoBotId: scope.sokoBotId } } },
+        delegationJobs: {
+          some: { delegation: { turn: { sokoBotId: scope.sokoBotId } } },
+        },
       },
       { task: { is: buildSokoBotScopeTaskWhere(scope) } },
     ],

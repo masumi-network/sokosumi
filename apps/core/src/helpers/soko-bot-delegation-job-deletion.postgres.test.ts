@@ -12,6 +12,7 @@ import {
   it,
   vi,
 } from "vitest";
+import { createNetworkScope } from "@/lib/db/network-scope";
 import prisma from "@/lib/db/prisma";
 import { deleteSokoBot } from "@/services/soko-bot-deletion.service";
 import { onSplitLayout } from "@/test/split-layout";
@@ -29,7 +30,13 @@ import {
   shared,
 } from "@/test-fixtures/delegation-job";
 import { deletePersonalWorkspace } from "./personal-workspace";
+import { readDelegationReservation } from "./soko-bot-delegation-job";
 import { prepareTasksForUserDeletion } from "./user-deletion-tasks";
+
+vi.hoisted(() => {
+  if (process.env.DATABASE_SCHEMA_PREPROD === "preprod")
+    vi.stubEnv("NETWORK_PREPROD_ENABLED", "true");
+});
 
 const state = vi.hoisted(() => ({
   tx: undefined as Prisma.TransactionClient | undefined,
@@ -245,6 +252,13 @@ describe.runIf(process.env.RUN_DATABASE_INTEGRATION_TESTS === "true")(
                   );
                   expect(peerState.linkJob).toBe(current.jobId);
                   if (path === "account") {
+                    expect(
+                      await readDelegationReservation(
+                        createNetworkScope("preprod"),
+                        { turnId: peer.turn, toolCallId: "peer" },
+                        "hireRecovery",
+                      ),
+                    ).toMatchObject({ jobId: current.jobId });
                     const counts = await tx.$queryRawUnsafe(
                       delegationJobGateSql("preprod", "id"),
                       "-infinity",

@@ -2062,11 +2062,13 @@ const SCHEDULE_ID_UUID = z.string().uuid();
  * them immediately.
  */
 async function schedulesWithOutstandingChildWork(
+  scope: NetworkScope,
   retentionCutoff: Date,
 ): Promise<string[]> {
   const rows = await prisma.$queryRaw<{ scheduleId: string }[]>`
     SELECT DISTINCT d."authority"->>'scheduleId' AS "scheduleId"
     FROM ${sharedTable("soko_bot_delegation")} d
+    LEFT JOIN ${scope.networkTable("soko_bot_delegation_job")} l ON l."delegationId" = d.id AND l.network = d.network
     LEFT JOIN ${sharedTable("task")} t ON t."id" = d."taskId"
     LEFT JOIN ${sharedTable("soko_bot_turn")} ft ON ft."id" = d."followUpTurnId"
     WHERE d."followUp" IS NOT NULL
@@ -2076,7 +2078,7 @@ async function schedulesWithOutstandingChildWork(
           d."followUpTurnId" IS NULL
           AND (
             (d."taskId" IS NOT NULL AND t."id" IS NOT NULL AND t."archivedAt" IS NULL)
-            OR d."jobId" IS NOT NULL
+            OR l."jobId" IS NOT NULL
           )
         )
         OR (
@@ -2089,7 +2091,7 @@ async function schedulesWithOutstandingChildWork(
                 SELECT 1
                 FROM ${sharedTable("soko_bot_event_inbox")} ei
                 WHERE ei."turnId" = ft."id"
-                  AND ei."entityId" = COALESCE(d."taskId", d."jobId")
+                  AND ei."entityId" = COALESCE(d."taskId", l."jobId")
                   AND ei."eventId" LIKE '%:follow-up-retry'
               )
               AND ft."updatedAt" >= ${retentionCutoff}
@@ -2150,6 +2152,7 @@ async function deleteSpentOneTimeSchedules(
       AND NOT EXISTS (
         SELECT 1
         FROM ${sharedTable("soko_bot_delegation")} d
+        LEFT JOIN ${scope.networkTable("soko_bot_delegation_job")} l ON l."delegationId" = d.id AND l.network = d.network
         LEFT JOIN ${sharedTable("task")} t ON t."id" = d."taskId"
         LEFT JOIN ${sharedTable("soko_bot_turn")} ft ON ft."id" = d."followUpTurnId"
         WHERE d."followUp" IS NOT NULL
@@ -2159,7 +2162,7 @@ async function deleteSpentOneTimeSchedules(
               d."followUpTurnId" IS NULL
               AND (
                 (d."taskId" IS NOT NULL AND t."id" IS NOT NULL AND t."archivedAt" IS NULL)
-                OR d."jobId" IS NOT NULL
+                OR l."jobId" IS NOT NULL
               )
             )
             OR (
@@ -2172,7 +2175,7 @@ async function deleteSpentOneTimeSchedules(
                     SELECT 1
                     FROM ${sharedTable("soko_bot_event_inbox")} ei
                     WHERE ei."turnId" = ft."id"
-                      AND ei."entityId" = COALESCE(d."taskId", d."jobId")
+                      AND ei."entityId" = COALESCE(d."taskId", l."jobId")
                       AND ei."eventId" LIKE '%:follow-up-retry'
                   )
                   AND ft."updatedAt" >= ${retentionCutoff}
@@ -2239,6 +2242,7 @@ async function deleteWatchedWorkSchedules(
       AND NOT EXISTS (
         SELECT 1
         FROM ${sharedTable("soko_bot_delegation")} d
+        LEFT JOIN ${scope.networkTable("soko_bot_delegation_job")} l ON l."delegationId" = d.id AND l.network = d.network
         LEFT JOIN ${sharedTable("task")} t ON t."id" = d."taskId"
         LEFT JOIN ${sharedTable("soko_bot_turn")} ft ON ft."id" = d."followUpTurnId"
         WHERE d."followUp" IS NOT NULL
@@ -2248,7 +2252,7 @@ async function deleteWatchedWorkSchedules(
               d."followUpTurnId" IS NULL
               AND (
                 (d."taskId" IS NOT NULL AND t."id" IS NOT NULL AND t."archivedAt" IS NULL)
-                OR d."jobId" IS NOT NULL
+                OR l."jobId" IS NOT NULL
               )
             )
             OR (
@@ -2261,7 +2265,7 @@ async function deleteWatchedWorkSchedules(
                     SELECT 1
                     FROM ${sharedTable("soko_bot_event_inbox")} ei
                     WHERE ei."turnId" = ft."id"
-                      AND ei."entityId" = COALESCE(d."taskId", d."jobId")
+                      AND ei."entityId" = COALESCE(d."taskId", l."jobId")
                       AND ei."eventId" LIKE '%:follow-up-retry'
                   )
                   AND ft."updatedAt" >= ${retentionCutoff}
@@ -2338,6 +2342,7 @@ async function retireWatchedWorkSchedules(
         EXISTS (
           SELECT 1
           FROM ${sharedTable("soko_bot_delegation")} d
+          LEFT JOIN ${scope.networkTable("soko_bot_delegation_job")} l ON l."delegationId" = d.id AND l.network = d.network
           LEFT JOIN ${sharedTable("task")} t ON t."id" = d."taskId"
           LEFT JOIN ${sharedTable("soko_bot_turn")} ft ON ft."id" = d."followUpTurnId"
           WHERE d."followUp" IS NOT NULL
@@ -2347,7 +2352,7 @@ async function retireWatchedWorkSchedules(
                 d."followUpTurnId" IS NULL
                 AND (
                   (d."taskId" IS NOT NULL AND t."id" IS NOT NULL AND t."archivedAt" IS NULL)
-                  OR d."jobId" IS NOT NULL
+                  OR l."jobId" IS NOT NULL
                 )
               )
               OR (
@@ -2360,7 +2365,7 @@ async function retireWatchedWorkSchedules(
                       SELECT 1
                       FROM ${sharedTable("soko_bot_event_inbox")} ei
                       WHERE ei."turnId" = ft."id"
-                        AND ei."entityId" = COALESCE(d."taskId", d."jobId")
+                        AND ei."entityId" = COALESCE(d."taskId", l."jobId")
                         AND ei."eventId" LIKE '%:follow-up-retry'
                     )
                     AND ft."updatedAt" >= ${retentionCutoff}
@@ -2397,8 +2402,10 @@ export async function purgeSokoBotSchedules(
   const retentionCutoff = new Date(
     now.getTime() - SOKO_BOT_SCHEDULE_RETENTION_MS,
   );
-  const protectedScheduleIds =
-    await schedulesWithOutstandingChildWork(retentionCutoff);
+  const protectedScheduleIds = await schedulesWithOutstandingChildWork(
+    scope,
+    retentionCutoff,
+  );
   const idle = {
     systemKey: null,
     runs: { none: { status: { in: [...ACTIVE_RUN_STATUSES] } } },

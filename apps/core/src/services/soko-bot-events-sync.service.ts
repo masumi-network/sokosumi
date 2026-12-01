@@ -742,20 +742,37 @@ export async function readSplitDelegationPage(
   const sokoBotId = input.sokoBotId || null;
   const turnIds = input.turnIds ? [...input.turnIds] : null;
   const network: Network = preprodGeneration === null ? "mainnet" : "preprod";
+  const link = netTable(network, "soko_bot_delegation_job");
+  const delegation = sharedTable("soko_bot_delegation");
+  const pageSource =
+    preprodGeneration === null
+      ? PrismaRaw.sql`${delegation} d LEFT JOIN ${link} l
+        ON l."delegationId" = d.id AND l.network = d.network`
+      : PrismaRaw.sql`${link} l JOIN LATERAL (
+        SELECT child.id, child."turnId", child.kind, child.network, child."taskId",
+          child."lastSeenStatus", child."lastSeenEventId", child."lastSeenEventAt",
+          child."followUp", child."followUpAllows", child.authority, child."followUpTurnId", child.action
+        FROM ${delegation} child
+        WHERE child.id = l."delegationId" AND child.network = l.network
+          AND child."taskId" IS NULL AND child."preprodGeneration" = ${preprodGeneration}::int
+        LIMIT 1
+      ) d ON TRUE`;
+  const pageKey =
+    preprodGeneration === null
+      ? PrismaRaw.sql`d.id`
+      : PrismaRaw.sql`l."delegationId"`;
   const pageRows =
     preprodGeneration === null
-      ? PrismaRaw.sql`(d."taskId" IS NOT NULL OR (d."jobId" IS NOT NULL
-          AND (d."network" = 'mainnet' OR d."network" IS NULL)))`
-      : PrismaRaw.sql`d."jobId" IS NOT NULL AND d."taskId" IS NULL
-          AND d."network" = 'preprod'
-          AND d."preprodGeneration" = ${preprodGeneration}::int`;
+      ? PrismaRaw.sql`(d."taskId" IS NOT NULL OR l."jobId" IS NOT NULL)`
+      : PrismaRaw.sql`TRUE`;
+  // Mainnet handles tagged Tasks independently. Preprod has no dual-Task writer, and switch-off wipes its links.
   // The page is chosen from the delegation and its required turn and bot
   // first; the optional relations join to those rows only. A missing Task,
   // Job or parent never drops a delegation from the page.
   const rows = await prisma.$queryRaw<SplitPageRow[]>`
     WITH page AS MATERIALIZED (
       SELECT
-        d."id", d."turnId", d."kind", d."network", d."taskId", d."jobId",
+        d."id", d."turnId", d."kind", d."network", d."taskId", l."jobId",
         d."lastSeenStatus", d."lastSeenEventId", d."lastSeenEventAt",
         d."followUp", d."followUpAllows", d."authority", d."followUpTurnId",
         t."sokoBotId" AS "turnSokoBotId",
@@ -767,10 +784,10 @@ export async function readSplitDelegationPage(
         t."chainDepth" AS "turnChainDepth",
         t."askedByUserId" AS "turnAskedByUserId",
         t."capabilityNames" AS "turnCapabilityNames"
-      FROM ${sharedTable("soko_bot_delegation")} d
+      FROM ${pageSource}
       JOIN ${sharedTable("soko_bot_turn")} t ON t."id" = d."turnId"
       JOIN ${sharedTable("soko_bot")} b ON b."id" = t."sokoBotId"
-      WHERE (${after}::uuid IS NULL OR d."id" > ${after}::uuid)
+      WHERE (${after}::uuid IS NULL OR ${pageKey} > ${after}::uuid)
         AND (${turnIds}::uuid[] IS NULL OR d."turnId" = ANY(${turnIds}::uuid[]))
         AND ${pageRows}
         AND d."action" <> ${INVOLVING_DELEGATION.action.not}
@@ -778,7 +795,7 @@ export async function readSplitDelegationPage(
         AND b."archivedAt" IS NULL
         AND b."adminPausedAt" IS NULL
         AND b."proactivePaused" = false
-      ORDER BY d."id" ASC
+      ORDER BY ${pageKey} ASC
       LIMIT ${BATCH_SIZE}
     )
     SELECT
@@ -971,111 +988,120 @@ export class SokoBotEventsSyncService {
       update: {},
     });
     const readSharedSchemaPage = (cursor?: string | null) =>
-      prisma.sokoBotDelegation.findMany({
-        where: {
-          ...(cursor ? { id: { gt: cursor } } : {}),
-          ...(input.turnIds ? { turnId: { in: [...input.turnIds] } } : {}),
-          // The Job relation still reads Mainnet. Slice 24-6 supplies Preprod Jobs.
-          OR: [
-            { taskId: { not: null } },
-            {
-              jobId: { not: null },
-              OR: [{ network: "mainnet" }, { network: null }],
-            },
-          ],
-          ...INVOLVING_DELEGATION,
-          // Unattended work the bot starts itself honours the owner's pause,
-          // not just the administrator's.
-          turn: {
-            ...(input.sokoBotId ? { sokoBotId: input.sokoBotId } : {}),
-            sokoBot: {
-              archivedAt: null,
-              adminPausedAt: null,
-              proactivePaused: false,
+      prisma.sokoBotDelegation
+        .findMany({
+          where: {
+            ...(cursor ? { id: { gt: cursor } } : {}),
+            ...(input.turnIds ? { turnId: { in: [...input.turnIds] } } : {}),
+            // The Job relation still reads Mainnet. Slice 24-6 supplies Preprod Jobs.
+            OR: [{ taskId: { not: null } }, { jobLink: { isNot: null } }],
+            ...INVOLVING_DELEGATION,
+            // Unattended work the bot starts itself honours the owner's pause,
+            // not just the administrator's.
+            turn: {
+              ...(input.sokoBotId ? { sokoBotId: input.sokoBotId } : {}),
+              sokoBot: {
+                archivedAt: null,
+                adminPausedAt: null,
+                proactivePaused: false,
+              },
             },
           },
-        },
-        // Stable keyset rotation visits old unresolved work without rescanning
-        // the whole table or starving it behind newer delegations.
-        orderBy: { id: "asc" },
-        take: BATCH_SIZE,
-        select: {
-          id: true,
-          turnId: true,
-          kind: true,
-          network: true,
-          lastSeenStatus: true,
-          lastSeenEventId: true,
-          lastSeenEventAt: true,
-          followUp: true,
-          followUpAllows: true,
-          authority: true,
-          followUpTurnId: true,
-          task: {
-            select: {
-              id: true,
-              name: true,
-              status: true,
-              visibility: true,
-              ownerId: true,
-              workspaceId: true,
-              projectId: true,
-              archivedAt: true,
-              assigneeSokoBotId: true,
-              events: {
-                orderBy: [{ createdAt: "desc" }, { id: "desc" }],
-                take: 1,
-                select: {
-                  id: true,
-                  comment: true,
-                  createdAt: true,
-                  sokoBotId: true,
+          // Stable keyset rotation visits old unresolved work without rescanning
+          // the whole table or starving it behind newer delegations.
+          orderBy: { id: "asc" },
+          take: BATCH_SIZE,
+          select: {
+            id: true,
+            turnId: true,
+            kind: true,
+            network: true,
+            lastSeenStatus: true,
+            lastSeenEventId: true,
+            lastSeenEventAt: true,
+            followUp: true,
+            followUpAllows: true,
+            authority: true,
+            followUpTurnId: true,
+            task: {
+              select: {
+                id: true,
+                name: true,
+                status: true,
+                visibility: true,
+                ownerId: true,
+                workspaceId: true,
+                projectId: true,
+                archivedAt: true,
+                assigneeSokoBotId: true,
+                events: {
+                  orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+                  take: 1,
+                  select: {
+                    id: true,
+                    comment: true,
+                    createdAt: true,
+                    sokoBotId: true,
+                  },
+                },
+              },
+            },
+            jobLink: {
+              select: {
+                job: {
+                  select: {
+                    id: true,
+                    name: true,
+                    ownerId: true,
+                    workspaceId: true,
+                    task: {
+                      select: {
+                        visibility: true,
+                        ownerId: true,
+                        projectId: true,
+                      },
+                    },
+                    events: {
+                      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+                      take: 1,
+                      select: { id: true, status: true, createdAt: true },
+                    },
+                  },
+                },
+              },
+            },
+            turn: {
+              select: {
+                id: true,
+                sokoBotId: true,
+                requestedByUserId: true,
+                sokoBot: { select: { userId: true, projectId: true } },
+                workspaceId: true,
+                versionId: true,
+                parentTurnId: true,
+                status: true,
+                source: true,
+                chainDepth: true,
+                askedByUserId: true,
+                capabilityNames: true,
+                parentTurn: {
+                  select: {
+                    source: true,
+                    chainDepth: true,
+                    askedByUserId: true,
+                    requestedByUserId: true,
+                  },
                 },
               },
             },
           },
-          job: {
-            select: {
-              id: true,
-              name: true,
-              ownerId: true,
-              workspaceId: true,
-              task: {
-                select: { visibility: true, ownerId: true, projectId: true },
-              },
-              events: {
-                orderBy: [{ createdAt: "desc" }, { id: "desc" }],
-                take: 1,
-                select: { id: true, status: true, createdAt: true },
-              },
-            },
-          },
-          turn: {
-            select: {
-              id: true,
-              sokoBotId: true,
-              requestedByUserId: true,
-              sokoBot: { select: { userId: true, projectId: true } },
-              workspaceId: true,
-              versionId: true,
-              parentTurnId: true,
-              status: true,
-              source: true,
-              chainDepth: true,
-              askedByUserId: true,
-              capabilityNames: true,
-              parentTurn: {
-                select: {
-                  source: true,
-                  chainDepth: true,
-                  askedByUserId: true,
-                  requestedByUserId: true,
-                },
-              },
-            },
-          },
-        },
-      });
+        })
+        .then((rows) =>
+          rows.map(({ jobLink, ...row }) => ({
+            ...row,
+            job: jobLink?.job ?? null,
+          })),
+        );
     // Today's layout keeps the relation loader above; the split layout reads
     // the same rows in one statement per page.
     const readPage: (

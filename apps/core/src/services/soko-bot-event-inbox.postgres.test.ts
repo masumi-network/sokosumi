@@ -14,6 +14,11 @@ import { sokoBotControlPlane } from "./soko-bot-control-plane.service";
 import { sokoBotEventsSyncService } from "./soko-bot-events-sync.service";
 import * as proactive from "./soko-bot-proactive.service";
 
+vi.hoisted(() => {
+  if (process.env.DATABASE_SCHEMA_PREPROD === "preprod")
+    vi.stubEnv("NETWORK_PREPROD_ENABLED", "true");
+});
+
 vi.mock("@/lib/ably/client", async () =>
   (await import("@/test/ably-client")).fakeAblyClientModule(),
 );
@@ -40,6 +45,11 @@ function turnData(clientTurnId: string, network: Network) {
 }
 
 beforeEach(async () => {
+  if (onSplitLayout)
+    vi.spyOn(env, "getEnv").mockReturnValue({
+      ...env.getEnv(),
+      NETWORK_PREPROD_ENABLED: false,
+    });
   cleanUpJobs = [];
   ownerId = randomUUID();
   workspaceId = randomUUID();
@@ -160,7 +170,10 @@ async function scan(rows: ScannedRow[]) {
     // Ticket 30-3 owns the Preprod Job event wake. Deliver observations at the
     // page-read boundary; grouping, consumed lookups, turns and inbox use PostgreSQL.
     vi.spyOn(prisma.sokoBotDelegation, "findMany").mockResolvedValueOnce(
-      rows as never,
+      rows.map(({ job, ...row }) => ({
+        ...row,
+        jobLink: job ? { job } : null,
+      })) as never,
     );
     return await sokoBotEventsSyncService.syncDelegatedWork({
       abortSignal: new AbortController().signal,
@@ -436,8 +449,14 @@ it("keeps the Mainnet-only scanner gated and consumes colliding physical Job eve
     where: { id: { in: [main.id, pre.id] } },
     data: { jobId },
   });
+  await createNetworkScope("mainnet").networkDb.sokoBotDelegationJob.create({
+    data: { delegationId: main.id, network: "mainnet", jobId },
+  });
   if (onSplitLayout) {
     const preJob = await persistedJob("preprod");
+    await createNetworkScope("preprod").networkDb.sokoBotDelegationJob.create({
+      data: { delegationId: pre.id, network: "preprod", jobId },
+    });
     const observations = [
       { ...main, job: mainJob },
       { ...pre, job: preJob },

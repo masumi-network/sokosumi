@@ -8152,7 +8152,7 @@ describe("SokoBotRuntimeService hire decisions", () => {
 
   it("recovers a processing decision from its exact Delegation Job link", async () => {
     decisionFindFirstMock.mockResolvedValue(hireDecision("PROCESSING"));
-    delegationFindUniqueMock.mockResolvedValue({ jobId: "job_1" });
+    delegationFindUniqueMock.mockResolvedValue({ jobLink: { jobId: "job_1" } });
 
     const resolved = await new SokoBotRuntimeService().resolveDecision(
       SCOPE.userId,
@@ -8176,7 +8176,10 @@ describe("SokoBotRuntimeService hire decisions", () => {
 
   it("keeps an unlinked ambiguous processing hire recoverable", async () => {
     decisionFindFirstMock.mockResolvedValue(hireDecision("PROCESSING"));
-    delegationFindUniqueMock.mockResolvedValue({ jobId: null });
+    delegationFindUniqueMock.mockResolvedValue({
+      jobId: "column-only",
+      jobLink: null,
+    });
 
     await expect(
       new SokoBotRuntimeService().resolveDecision(
@@ -8892,8 +8895,16 @@ describe("SokoBotRuntimeService hire decisions", () => {
 
     const FAILED_HIRE = { jobId: null, outcome: "failed", error: null };
     it.each([
-      ["a recovered job", { jobId: "job_1" }, { jobId: "job_1" }],
-      ["a job found on the second look", FAILED_HIRE, { jobId: "job_1" }],
+      [
+        "a recovered job",
+        { jobLink: { jobId: "job_1" } },
+        { jobLink: { jobId: "job_1" } },
+      ],
+      [
+        "a job found on the second look",
+        FAILED_HIRE,
+        { jobLink: { jobId: "job_1" } },
+      ],
       ["a retried hire", FAILED_HIRE, FAILED_HIRE],
     ])(
       "keeps the member who claimed a decision when an admin resumes it with %s",
