@@ -1009,6 +1009,23 @@ describe("SokoBotEventsSyncService", () => {
     expect(message).toContain("say plainly if it went over");
   });
 
+  it("tells the bot not to re-assign or re-create a Task when a Coworker declined or is at capacity", () => {
+    const message = buildEventMessage([
+      {
+        delegationId: "d",
+        kind: "TASK",
+        entityId: "t1",
+        name: "Daily summary",
+        from: "READY",
+        to: "FAILED",
+        note: "At capacity until next week.",
+      },
+    ]);
+    expect(message).toContain(
+      "If the Coworker declined or is at capacity, never re-assign or re-create the same Task for them; report plainly to the owner and offer options.",
+    );
+  });
+
   it("retains overflow beyond eight changes and queues only the selected occurrences", async () => {
     delegationFindManyMock.mockResolvedValue(
       Array.from({ length: 10 }, (_, i) =>
