@@ -24,7 +24,7 @@ import {
 import { cn } from "@/lib/utils";
 import {
   type seoFocusPlan,
-  seoPageHost,
+  seoFocusSite,
   seoPagesByHost,
 } from "./seo-focus-pages-model";
 
@@ -62,11 +62,16 @@ export function SeoFocusPages({
     const page = workspace.pages.find((item) => item.id === id);
     return page ? [page] : [];
   });
-  // Two focus pages with one name say which site each is on.
-  const chipName = (page: SeoFocusPage) =>
-    chosen.filter((item) => pageName(item) === pageName(page)).length > 1
-      ? `${pageName(page)} · ${seoPageHost(page.url)}`
+  // Two focus pages with one name say which site each is on, and their path where the site is the same.
+  const chipName = (page: SeoFocusPage) => {
+    const named = chosen.filter((item) => pageName(item) === pageName(page));
+    return named.length > 1
+      ? `${pageName(page)} · ${seoFocusSite(
+          page.url,
+          named.map((item) => item.url),
+        )}`
       : pageName(page);
+  };
   function remove(index: number) {
     const next = chosen[index + 1] ?? chosen[index - 1];
     flushSync(() => onToggle(chosen[index].id, false));
@@ -100,7 +105,9 @@ export function SeoFocusPages({
         ))}
       </ul>
       <span role="status" className="sr-only">
-        {t("status", { pages: format.list(chosen.map(chipName)) })}
+        {chosen.length
+          ? t("status", { pages: format.list(chosen.map(chipName)) })
+          : null}
       </span>
       <Popover
         open={open}
@@ -114,15 +121,17 @@ export function SeoFocusPages({
         <PopoverTrigger asChild>
           <Button
             ref={trigger}
-            id={pickerId}
             type="button"
             variant="outline"
-            aria-labelledby={`${pickerId}-label ${pickerId}`}
+            aria-labelledby={`${pickerId}-label`}
             aria-describedby={helpId}
             className="text-muted-foreground w-full min-w-0 justify-between gap-2 font-normal"
           >
             <span className="truncate">{t("choose")}</span>
-            <ChevronsUpDown className="size-4 shrink-0 opacity-50" />
+            <ChevronsUpDown
+              aria-hidden
+              className="size-4 shrink-0 opacity-50"
+            />
           </Button>
         </PopoverTrigger>
         <PopoverContent
@@ -130,7 +139,7 @@ export function SeoFocusPages({
           container={container}
           className="w-(--radix-popover-trigger-width) p-0"
         >
-          <Command>
+          <Command label={t("search")}>
             <CommandInput placeholder={t("search")} />
             <CommandList>
               <CommandEmpty>{t("empty")}</CommandEmpty>
@@ -150,6 +159,7 @@ export function SeoFocusPages({
                         onSelect={() => onToggle(page.id, !selected)}
                       >
                         <Check
+                          aria-hidden
                           className={cn("size-4", !selected && "opacity-0")}
                         />
                         <span className="truncate">{pageName(page)}</span>

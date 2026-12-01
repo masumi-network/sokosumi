@@ -777,6 +777,8 @@ describe("SEO check market selection", () => {
     ).toBeVisible();
     // No price line: neither a count of audits nor the price of one.
     expect(dialog.queryByText(/approximately/i)).toBeNull();
+    // No focus page to name.
+    expect(dialog.queryByText(/^Focus pages:/)).toBeNull();
     const submit = dialog.getByRole("button", { name: "Run full audit" });
     expect(submit).toBeDisabled();
     await user.click(submit);
@@ -883,6 +885,30 @@ describe("SEO check market selection", () => {
     // The last focus page cannot go: the menu keeps the place.
     expect(trigger).toHaveFocus();
     expect(status).toHaveTextContent("Focus pages: Shop");
+  });
+
+  it("names the focus list by its label, and two focus pages of one name and site by their path", async () => {
+    const data = workspace();
+    data.pages.push({
+      ...data.pages[0],
+      id: "page-de",
+      url: "https://example.com/de",
+      createdAt: new Date("2026-01-02T12:00:00Z"),
+    });
+    data.scope.pageIds.push("page-de");
+    const user = userEvent.setup();
+    const dialog = within(showDialog(data));
+    await user.click(dialog.getByRole("button", { name: "Focus pages" }));
+    expect(
+      await screen.findByRole("combobox", { name: "Search pages" }),
+    ).toBeVisible();
+    await user.click(
+      screen.getByRole("option", { name: /Home/, checked: false }),
+    );
+    await user.keyboard("{Escape}");
+    expect(dialog.getByText(/^Focus pages:/)).toHaveTextContent(
+      "Focus pages: Home · example.com/ and Home · example.com/de",
+    );
   });
 
   it("keeps a schedule of pages on different hosts off the full audit, and says why", () => {
