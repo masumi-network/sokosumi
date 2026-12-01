@@ -14630,6 +14630,7 @@ export type ProjectSeoRun = {
     seconds: number | null;
     monitorId?: string | null;
     runDiff?: ProjectSeoRunDiff;
+    batchPageCheck?: true;
 };
 
 export type ProjectSeoRunDiff = {

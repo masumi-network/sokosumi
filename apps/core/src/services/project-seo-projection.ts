@@ -14,7 +14,10 @@ import { scopedObservationChecks } from "@/helpers/seo-checklist-breakdown";
 import { observationPageSpeed } from "@/helpers/seo-page-speed";
 import { scopedReportEvidence } from "@/helpers/seo-report-plan";
 import { scopedSiteSpeed } from "@/helpers/seo-site-speed";
-import { seoAnalysisBatchFields } from "@/lib/seo/analysis-batch";
+import {
+  seoAnalysisBatchFields,
+  storedSeoAnalysisBatch,
+} from "@/lib/seo/analysis-batch";
 import {
   type ProjectSeoWorkspace,
   projectSeoWorkspaceSchema,
@@ -260,6 +263,8 @@ export function projectSeoProjection(
             ),
           )
         : null,
+      ...(request?.kind === "page_check" &&
+        storedSeoAnalysisBatch(request.request) && { batchPageCheck: true }),
     });
     timeline.push({
       id: `observation:${row.id}`,

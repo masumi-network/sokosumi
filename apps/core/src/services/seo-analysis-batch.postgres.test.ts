@@ -442,6 +442,39 @@ describe.skipIf(!enabled)("SEO focus-page full audits", () => {
     expect(await issuesOf(aAudit.id, [ids.cHome])).toBe(1);
   });
 
+  it("marks the run of a batch page check outside the period in view", async () => {
+    expect((await request(fullAudit())).status).toBe(200);
+    const rows = await analyses();
+    const aAudit = rows.find((row) => focusOf(row) === ids.aHome)!;
+    const check = rows.find((row) => row.kind === "page_check")!;
+    const audit = saved(
+      aAudit,
+      [pages.aHome, pages.aPricing],
+      [],
+      "2026-11-02T12:00:00.000Z",
+    );
+    const checked = saved(check, [pages.cHome], [], "2026-11-03T12:00:00.000Z");
+    await prisma.projectSeoObservation.createMany({ data: [audit, checked] });
+
+    const { runs } = await getProjectSeoWorkspace(actor, {
+      pageIds: [ids.aHome, ids.cHome],
+      to: "2026-11-02",
+    });
+    expect(
+      runs
+        ?.map(({ observationId, batchPageCheck }) => ({
+          observationId,
+          batchPageCheck,
+        }))
+        .sort((a, b) => a.observationId.localeCompare(b.observationId)),
+    ).toEqual(
+      [
+        { observationId: audit.id, batchPageCheck: undefined },
+        { observationId: checked.id, batchPageCheck: true },
+      ].sort((a, b) => a.observationId.localeCompare(b.observationId)),
+    );
+  });
+
   it("reads every check of a batch when the page filter shows only one of them", async () => {
     expect((await request(fullAudit())).status).toBe(200);
     const rows = await analyses();

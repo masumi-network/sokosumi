@@ -37,6 +37,8 @@ export const seoRunSchema = z
     monitorId: z.union([seoIdSchema, z.null()]).optional(),
     /** What this check changed against the earlier comparable check. Absent for the first check of its kind. */
     runDiff: seoRunDiffSchema.optional(),
+    /** The page check of a batch saved this run: it read only the pages no full audit of its batch read. */
+    batchPageCheck: z.literal(true).optional(),
   })
   .openapi("ProjectSeoRun");
 export const seoJobSchema = z

@@ -59742,6 +59742,12 @@ export const ProjectSeoRunSchema = {
         },
         runDiff: {
             $ref: '#/components/schemas/ProjectSeoRunDiff'
+        },
+        batchPageCheck: {
+            type: 'boolean',
+            enum: [
+                true
+            ]
         }
     },
     required: [
