@@ -67,13 +67,9 @@ export function seoAnalysisBatchChildren(
     throw badRequest("Set a goal for one of the audited pages");
   const plan = seoAuditPlan(scopePages, focus);
   // Each focus page starts its own paid audit, so the per-audit URL check cannot see two encodings of one page:
-  // a focus page in one audit and a secondary page in another one.
-  const auditKeys = [
-    ...new Set(plan.audits.flatMap((audit) => audit.pageIds)),
-  ].flatMap((id) => {
-    const page = scopePages.find((item) => item.id === id);
-    return page ? [seoPageComparisonKey(page.url)] : [];
-  });
+  // a focus page in one audit and a secondary page in another one. The free page check has no URL check of its own.
+  // The plan places every selected page in one child, so all of them are compared.
+  const auditKeys = scopePages.map((page) => seoPageComparisonKey(page.url));
   if (new Set(auditKeys).size !== auditKeys.length)
     throw badRequest(
       "Select each audit page once, including equivalent URL encodings",

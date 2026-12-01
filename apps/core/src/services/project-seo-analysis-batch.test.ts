@@ -111,4 +111,27 @@ describe("focus pages of one batch", () => {
       }),
     );
   });
+
+  it("refuses two encodings of one URL that the free page check would read twice", () => {
+    const about = randomUUID();
+    const encoded = randomUUID();
+    const scope = [
+      ...pages,
+      // No focus page on this host: both pages go to the page check, not to a full audit.
+      { id: about, url: "https://c.example.test/about" },
+      { id: encoded, url: "https://c.example.test/%61bout" },
+    ];
+    expect(() =>
+      seoAnalysisBatchChildren(
+        request({ pageIds: scope.map((page) => page.id) }),
+        scope,
+      ),
+    ).toThrow(
+      expect.objectContaining({
+        status: 400,
+        message:
+          "Select each audit page once, including equivalent URL encodings",
+      }),
+    );
+  });
 });
