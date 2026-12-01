@@ -20,6 +20,10 @@ export const CLI_COMMAND_CATALOG = [
   { command: "discover", usage: "" },
   { command: "skills", usage: "" },
   { command: "skills path", usage: "" },
+  {
+    command: "skills install",
+    usage: "[--agent NAME] [--skill NAME|all] [--global|--project] [--yes]",
+  },
   { command: "version", usage: "" },
   { command: "update", usage: "[--check] [--version X]" },
   { command: "config set", usage: "auto-update on|off" },
@@ -2751,15 +2755,3 @@ type CliCommand = (typeof CLI_COMMAND_CATALOG)[number]["command"];
 export const CLI_COMMANDS: readonly CliCommand[] = CLI_COMMAND_CATALOG.map(
   (entry) => entry.command,
 );
-
-export function formatCliCommandHelpLines(): string {
-  return CLI_COMMAND_CATALOG.map((entry) =>
-    entry.usage
-      ? `  sokosumi ${entry.command} ${entry.usage}`
-      : `  sokosumi ${entry.command}`,
-  ).join("\n");
-}
-
-export function formatUnknownCommandUsage(): string {
-  return `Usage: sokosumi ${CLI_COMMANDS.join(" | ")}`;
-}

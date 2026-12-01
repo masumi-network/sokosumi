@@ -295,6 +295,7 @@ test("signed-in home lists Vendors and Workspaces, not a fake Register flow", as
   const cliPromise = runCli([], {
     env: {},
     authManager: signedInAuthManager,
+    interactive: true,
     tuiFn: (options) =>
       renderStatusApp({
         ...options,
@@ -380,6 +381,7 @@ test("Ink solely owns API-key input and Esc/arrow navigation", async () => {
   const cliPromise = runCli([], {
     env: {},
     authManager: createTestAuthManager(),
+    interactive: true,
     tuiFn: (options) => renderStatusApp({ ...options, render }),
   });
   try {
@@ -453,6 +455,7 @@ test("OAuth Escape returns to confirm and allows retry", async () => {
       loginResolvers.push(deferred.resolve);
       return deferred.promise;
     },
+    interactive: true,
     tuiFn: (options) =>
       renderStatusApp({
         ...options,
@@ -594,6 +597,7 @@ test("explicit preprod target skips OAuth target picker", async () => {
     env: {},
     authManager: createTestAuthManager(),
     loginFn: async () => new Promise<never>(() => {}),
+    interactive: true,
     tuiFn: (options) => renderStatusApp({ ...options, render }),
   });
   try {
@@ -662,6 +666,7 @@ test("runCli TUI selection preserves explicit client ID", async () => {
           expiresAt: "2030-01-01T00:00:00.000Z",
         };
       },
+      interactive: true,
       tuiFn: (options) =>
         renderStatusApp({
           ...options,

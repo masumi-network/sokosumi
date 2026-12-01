@@ -1,13 +1,11 @@
 import { spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
-  cpSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
   readFileSync,
-  realpathSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
@@ -19,7 +17,11 @@ import { fileURLToPath } from "node:url";
 
 import { CLI_VERSION } from "../metadata.js";
 import type { CommandOutput } from "./command-helpers.js";
-import { resolveSkillsDir } from "./skills.js";
+import {
+  refreshInstalledSkills,
+  resolveSkillsDir,
+  type UpdatedSkill,
+} from "./skills.js";
 
 const PACKAGE = "@masumi_network/sokosumi";
 const REGISTRY_URL = `https://registry.npmjs.org/-/package/${PACKAGE}/dist-tags`;
@@ -33,14 +35,6 @@ const CHANNEL_FILE = ".install-channel";
 const HEADERS = { "user-agent": "sokosumi-cli", accept: "application/json" };
 const DAY_MS = 24 * 60 * 60 * 1000;
 const RELEASE = /^(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?$/;
-// Folders `npx skills add` installs into, globally (home) or per project (cwd).
-const SKILL_FOLDERS = [
-  ".agents/skills",
-  ".claude/skills",
-  ".codex/skills",
-  ".cursor/skills",
-];
-
 export type InstallMethod = "npm" | "pnpm" | "bun" | "volta";
 
 const INSTALL_ARGS: Record<InstallMethod, string[]> = {
@@ -365,59 +359,6 @@ function manualCommand(ctx: UpdateContext, version?: string): string {
   return installArgs(ctx, version ?? "latest").command;
 }
 
-function isSokosumiSkill(dir: string, name: string): boolean {
-  try {
-    const skill = readFileSync(join(dir, "SKILL.md"), "utf8");
-    const frontmatter = /^---\n([\s\S]*?)\n---/.exec(skill)?.[1] ?? "";
-    return (
-      new RegExp(`^name:\\s*${name}\\s*$`, "m").test(frontmatter) &&
-      /^description:.*Sokosumi/m.test(frontmatter)
-    );
-  } catch {
-    return false;
-  }
-}
-
-export interface UpdatedSkill {
-  name: string;
-  path: string;
-}
-
-/**
- * Replaces each copy of a bundled Skill that `npx skills add` installed under
- * `bases` with the bundled one. Symlinked copies are updated once, at their
- * target. A same-named Skill from elsewhere and a source checkout stay as is.
- */
-export async function refreshInstalledSkills(
-  bundledDir: string,
-  bases: string[],
-): Promise<UpdatedSkill[]> {
-  const names = readdirSync(bundledDir, { withFileTypes: true })
-    .filter((entry) => entry.isDirectory())
-    .map((entry) => entry.name)
-    .filter((name) => existsSync(join(bundledDir, name, "SKILL.md")));
-  const seen = new Set(
-    names.map((name) => realpathSync(join(bundledDir, name))),
-  );
-  const updated: UpdatedSkill[] = [];
-  for (const base of bases) {
-    for (const folder of SKILL_FOLDERS) {
-      for (const name of names) {
-        const candidate = join(base, folder, name);
-        if (!isSokosumiSkill(candidate, name)) continue;
-        const path = realpathSync(candidate);
-        if (seen.has(path)) continue;
-        seen.add(path);
-        if (path.replaceAll("\\", "/").includes("/apps/cli/skills/")) continue;
-        rmSync(path, { recursive: true, force: true });
-        cpSync(join(bundledDir, name), path, { recursive: true });
-        updated.push({ name, path });
-      }
-    }
-  }
-  return updated;
-}
-
 /** The new release's bundled Skills: ask it, since a pnpm install moves them. */
 async function bundledSkillsDir(ctx: UpdateContext): Promise<string> {
   const result = ctx.run(process.execPath, [
@@ -511,7 +452,7 @@ async function installRelease(ctx: UpdateContext, version: string) {
   return { method, command, skills: await refreshSkills(ctx) };
 }
 
-/** Lists the bundled Skills and replaces stale `npx skills add` copies. */
+/** Lists the bundled Skills and replaces stale installed copies. */
 async function refreshSkills(ctx: UpdateContext): Promise<UpdatedSkill[]> {
   const bundled = await bundledSkillsDir(ctx);
   return [

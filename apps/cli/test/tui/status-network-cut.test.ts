@@ -152,6 +152,7 @@ async function runScenario(
       logins.push(options);
       return new Promise<OAuthCredentials>(() => {});
     },
+    interactive: true,
     tuiFn: (options) =>
       renderStatusApp({
         ...options,

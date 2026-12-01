@@ -38,10 +38,10 @@ It requires Node.js 26 and includes `dist` and `skills` in the package.
 ```bash
 sokosumi skills --json
 sokosumi skills path
+sokosumi skills install --agent claude-code --skill sokosumi
 ```
 
-Load `sokosumi/SKILL.md` from the returned directory through the host's Skill loader. Keep `references` beside it.
-CLI installation does not configure that loader. A separate repository Skill install is optional when the host can load bundled files.
+`sokosumi skills install` copies Skills into `.claude/skills`, `.codex/skills`, `.cursor/skills` or the shared `.agents/skills`, under the home folder (`--global`, the default) or the current folder (`--project`). In a terminal it asks; otherwise `--agent`, `--skill` or `--yes` choose. Or load `sokosumi/SKILL.md` from the returned directory through the host's Skill loader, with `references` beside it. A separate repository Skill install is optional when the host can load bundled files.
 
 Focused skills are also under `apps/cli/skills`. Keep `SKILL.md` as each skill's source of truth. References are optional and additive. Do not add platform-specific metadata unless the installer requires it.
 

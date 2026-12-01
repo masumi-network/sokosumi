@@ -2,6 +2,7 @@
 name: tasks
 description: "Use when creating, updating, linking, archiving, inspecting, or commenting on Sokosumi Tasks through the headless CLI."
 metadata:
+  source: sokosumi-cli
   internal: false
 ---
 

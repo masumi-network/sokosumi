@@ -2,6 +2,7 @@
 name: coworker
 description: "Use when selecting, assigning work to, or following up with any Sokosumi coworker by name, ID, or capability."
 metadata:
+  source: sokosumi-cli
   internal: false
 ---
 

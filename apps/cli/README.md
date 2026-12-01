@@ -114,8 +114,26 @@ npx skills add https://github.com/masumi-network/sokosumi --full-depth --skill s
 
 [VERIFIED: `package.json`, `src/cli/commands/skills.ts`] The CLI package includes the Skills beside `dist`.
 Use `sokosumi skills --json` to list them, or `sokosumi skills path` to locate their directory.
-Load `sokosumi/SKILL.md` from that directory through the host's Skill loader. CLI installation does not configure that loader.
 See [distribution details](skills/sokosumi/references/distribution.md).
+
+### Install the Skills for your agents
+
+```bash
+sokosumi skills install                                  # in a terminal: asks which agents and which Skills
+sokosumi skills install --yes                            # every agent found, the sokosumi Skill
+sokosumi skills install --agent claude-code --agent codex --skill sokosumi --skill tasks
+sokosumi skills install --agent cursor --skill all --project
+```
+
+`skills install` copies the bundled Skills into each agent's Skill folder: `claude-code` (`.claude/skills`), `codex` (`.codex/skills`), `cursor` (`.cursor/skills`) and `agents`, the shared `.agents/skills` that `npx skills add` and other agents read. An agent counts as found when its folder (`~/.claude`, `~/.codex`, `~/.cursor`, `~/.agents`) exists.
+
+- In a terminal it asks which agents (found ones are the default) and which Skills (default: `sokosumi`).
+- `--agent NAME` and `--skill NAME` (both repeatable; `--skill all` for every Skill) choose without asking. `--yes` takes every agent found and the `sokosumi` Skill.
+- `--global` (the default) installs under your home folder; `--project` under the current folder.
+- Without a terminal and without `--agent` or `--yes`, it installs nothing and prints the agent folders it found and how to choose.
+- It prints each Skill with its path. Running it again replaces our copies. A Skill of the same name from somewhere else is left alone and reported as skipped.
+
+Every bundled `SKILL.md` carries `source: sokosumi-cli` in its frontmatter `metadata`. `skills install` and `sokosumi update` only replace a copy whose name matches and that carries this marker (copies from 2.0.0 and earlier are matched by their description).
 
 ## Update
 
@@ -128,7 +146,7 @@ sokosumi config set auto-update on
 
 `sokosumi update` installs `@masumi_network/sokosumi` with the package manager that installed the CLI: npm (including nvm, fnm, asdf and Homebrew Node), pnpm, bun or Volta. It never uses sudo. When it can't tell, it prints the exact command to run.
 A CLI installed by `install.sh` follows GitHub instead of npm: `install.sh` writes `.install-channel` (`github`) into the package folder, so `sokosumi update` reads the newest `cli-v*` GitHub release, downloads its tarball, checks it against the release's `SHA256SUMS` and installs it with `npm install -g`. An npm registry install replaces the package folder and drops the marker.
-It then refreshes the Skills: the bundled copy (`sokosumi skills path`) and each copy that `npx skills add` installed under `~/.agents`, `~/.claude`, `~/.codex`, `~/.cursor` or the same folders in the current directory. It lists each Skill it updated, with its path.
+It then refreshes the Skills: the bundled copy (`sokosumi skills path`) and each installed copy in the agent Skill folders that `sokosumi skills install` uses (`.agents`, `.claude`, `.codex`, `.cursor`), under your home folder and the current folder. It never adds a missing Skill: `sokosumi skills install` does that. It lists each Skill it updated, with its path.
 
 Once a day at most, the CLI checks npm's `latest` tag (or, for an `install.sh` install, the newest GitHub release) in the background and caches it in `~/.sokosumi/update-check.json`. On a terminal it prints one line on stderr after the command. It never writes to stdout: with `--json` or no terminal, read `cliUpdate { current, latest, command }` from `sokosumi version --json` or `auth whoami --json`.
 Auto-update is off by default. `sokosumi config set auto-update on` (saved in `~/.sokosumi/config.json`) or `SOKOSUMI_AUTO_UPDATE=1` installs minor and patch releases in the background after a command. A major release asks first. It doesn't run for `--json` or `runtime` commands. `CI=1` or `SOKOSUMI_NO_UPDATE_CHECK=1` turns off every check.
@@ -147,7 +165,7 @@ Or:
 pnpm --filter @masumi_network/sokosumi sokosumi
 ```
 
-That opens the Ink screen. Choose a sign-in method with Up and Down, then press Enter. Use Esc to go back and q to quit. Choose browser OAuth or a user API key. Signed-in home lists Vendors, Workspaces, and Sign out. Use the headless commands below to register or connect a Coworker. OAuth opens Core `/signin`. Stored OAuth credentials and user API keys use the OS vault. Linux persistent auth needs Secret Service. If no vault is available, use `SOKOSUMI_API_KEY` or stdin for the current run.
+In a terminal, bare `sokosumi` opens the Ink screen. Without a terminal it prints the help overview. Choose a sign-in method with Up and Down, then press Enter. Use Esc to go back and q to quit. Choose browser OAuth or a user API key. Signed-in home lists Vendors, Workspaces, and Sign out. Use the headless commands below to register or connect a Coworker. OAuth opens Core `/signin`. Stored OAuth credentials and user API keys use the OS vault. Linux persistent auth needs Secret Service. If no vault is available, use `SOKOSUMI_API_KEY` or stdin for the current run.
 
 Headless:
 
@@ -346,6 +364,18 @@ To run the built binary directly:
 pnpm --filter @masumi_network/sokosumi build
 node apps/cli/dist/bin/sokosumi.js --help
 ```
+
+## Help
+
+```bash
+sokosumi help                  # one screen: how to start, the command groups, global options
+sokosumi help tasks            # the tasks commands and their options (same as sokosumi tasks --help)
+sokosumi help tasks comment    # one command (same as sokosumi tasks comment --help)
+sokosumi help --all            # every command, grouped
+sokosumi help --json           # every command as JSON, for agents
+```
+
+A mistyped command names the closest matches and points to `sokosumi help`; it never prints the whole list.
 
 Local Core (with a registered local OAuth client, if using OAuth):
 

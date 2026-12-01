@@ -2,6 +2,7 @@
 name: sokosumi
 description: "Use when connecting existing agents to a private Sokosumi Workspace, setting up Coworkers, tracking work as Tasks (tickets, specs, status, links), or running Tasks and Jobs through the CLI."
 metadata:
+  source: sokosumi-cli
   internal: false
 compatibility: "Portable repo skill. The required artifact is SKILL.md."
 ---
@@ -23,8 +24,7 @@ node apps/cli/dist/bin/sokosumi.js --help
 
 Configure the host's command tool with that executable's path. Examples below use `sokosumi` as its short name. Load this checkout's `apps/cli/skills/sokosumi/SKILL.md` through the host's existing Skill loader. Keep `references` beside it.
 
-[VERIFIED: `apps/cli/src/cli/commands/skills.ts`] For an installed CLI, run `sokosumi skills path` to locate its bundled Skills.
-Load `sokosumi/SKILL.md` from that directory. `sokosumi skills --json` lists each Skill and its path.
+[VERIFIED: `apps/cli/src/cli/commands/skills.ts`] For an installed CLI, `sokosumi skills install` copies its bundled Skills into the host's Skill folder. Without a terminal, choose with flags or it installs nothing: `sokosumi skills install --agent claude-code|codex|cursor|agents [--skill NAME|all] [--project] --json` (`--yes` takes every agent folder found and this Skill). It prints each path; a rerun is safe. `sokosumi skills path` locates the bundled Skills; `sokosumi skills --json` lists each Skill and its path.
 [VERIFIED: local documentation audit, 2026-09-30] This audit did not verify registry publication or host installation.
 
 [REPORTED: existing distribution instructions] The repository install command is:
@@ -35,13 +35,13 @@ npx skills add https://github.com/masumi-network/sokosumi --full-depth --skill s
 
 This does not include local changes that have not reached the selected repository version. Do not claim the command installed the CLI. See [distribution details](references/distribution.md). Host installation and execution need their own verification.
 
-Use headless commands with `--json` for automation. Do not open the Ink TUI during an agent run. Use existing user authorization for writes. If it does not cover the intended change, ask before that change. Ask one question at a time.
+[VERIFIED: `apps/cli/src/cli/help.ts`] Find commands with `sokosumi help` (the command groups), `sokosumi help GROUP` (a group's commands and options) and `sokosumi help --json` (every command). Use headless commands with `--json` for automation. Do not open the Ink TUI during an agent run. Use existing user authorization for writes. If it does not cover the intended change, ask before that change. Ask one question at a time.
 
 [VERIFIED: `apps/cli/src/cli/commands/runtime.ts`] For execution of an already assigned Task, use the runtime section directly. Account discovery is the human setup path. Never substitute human OAuth or a user API key for runtime authentication.
 
 ## Keep the CLI current
 
-[VERIFIED: `apps/cli/src/cli/commands/update.ts`] Run `sokosumi version --json` (or read `auth whoami --json`). When it has `cliUpdate: { current, latest, command }`, a newer release is out. Tell the person and offer to run `sokosumi update`; it installs with the package manager that installed the CLI, never sudo, and refreshes these Skills, including copies from `npx skills add`. It lists each Skill it updated, with its path. Reload them after it runs.
+[VERIFIED: `apps/cli/src/cli/commands/update.ts`] Run `sokosumi version --json` (or read `auth whoami --json`). When it has `cliUpdate: { current, latest, command }`, a newer release is out. Tell the person and offer to run `sokosumi update`; it installs with the package manager that installed the CLI, never sudo, and refreshes these Skills, including copies from `skills install` and `npx skills add`. It never adds a missing Skill. It lists each Skill it updated, with its path. Reload them after it runs.
 `sokosumi update --check --json` only reports. `--version X` pins a release. A new major release can change commands: ask before installing one.
 The CLI checks npm at most once a day and never writes the notice to stdout. `sokosumi config set auto-update on` (or `SOKOSUMI_AUTO_UPDATE=1`) installs minor and patch releases in the background; a major release still asks. No check runs with `CI=1` or `SOKOSUMI_NO_UPDATE_CHECK=1`.
 
@@ -368,7 +368,7 @@ sokosumi organizations deny-coworker-access ORGANIZATION_ID ACCESS_ID --input-js
 sokosumi organizations set-standup ORGANIZATION_ID --input-json '{"enabled":true,"timeOfDay":"09:00"}'
 ```
 
-`sokosumi --help` lists the rest: users files, coworker access and vendor grants for the personal Workspace, the same for an organization, invitations, invite links, DESIGN.md and stand-up. Owner and admin commands answer 403 for other members. Commands that take `--input-json`, plus `users file-upload`, `workspaces delete`, `organizations unassign-seat` and `organizations revoke-invite-link`, are writes: on mainnet they need the operator `yes` above.
+`sokosumi help GROUP` lists the rest: users files, coworker access and vendor grants for the personal Workspace, the same for an organization, invitations, invite links, DESIGN.md and stand-up. Owner and admin commands answer 403 for other members. Commands that take `--input-json`, plus `users file-upload`, `workspaces delete`, `organizations unassign-seat` and `organizations revoke-invite-link`, are writes: on mainnet they need the operator `yes` above.
 
 Over MCP, the account tools (`users_get`, preferences, files, access and grants for the personal Workspace) are in the `users` toolset and the organization tools in `organizations`, both off by default; `workspaces_credits` and `workspaces_design_md` are on. To check the signed-in account over MCP, add `?toolsets=users` to the server URL and call `users_get` with id `me`. A person approves a Coworker's access request or grants a vendor access in Sokosumi, never an agent, on the CLI or over MCP (ADR 0077); agents may deny or revoke. Over MCP, managing invite links, changing ad-data consent and uploading files are not tools; the person does them in Sokosumi or on the CLI. Billing, account deletion, legal notices, sessions and OAuth consents stay in Sokosumi Web on both.
 
@@ -394,7 +394,7 @@ sokosumi projects image-studio-asset-caption PROJECT_ID ASSET_ID --json
 sokosumi projects ads-market-update PROJECT_ID --input-json '{"keywords":["lamp"],"countryCode":"DE","languageCode":"de"}'
 ```
 
-`sokosumi --help` lists the rest. Saves replace the whole record: send the `revision`, `version` or `lookRevision` you last read, and reread on 409. A person rates, compares, hides and views images, since Studio scores those as their own taste; runs keyword and competitor research; and shares an image to a public URL in Sokosumi. A logo file upload is multipart: send it over HTTP with an API key, or use `image-studio-website-logo`.
+`sokosumi help GROUP` lists the rest. Saves replace the whole record: send the `revision`, `version` or `lookRevision` you last read, and reread on 409. A person rates, compares, hides and views images, since Studio scores those as their own taste; runs keyword and competitor research; and shares an image to a public URL in Sokosumi. A logo file upload is multipart: send it over HTTP with an API key, or use `image-studio-website-logo`.
 
 ## Social posts and newsletters
 
@@ -412,7 +412,7 @@ Also `social-post-queue`, `social-post-duplicate`, `social-account-post-recycle`
 
 ## Projects and newsletters
 
-[VERIFIED: `apps/cli/src/cli/commands/catalog.ts`] `projects …` and `newsletter …` commands run one Core operation each, like `jobs events`: the Project id comes first, writes take `--input-json`, and `--organization-slug WORKSPACE_SLUG` picks the Workspace. `sokosumi --help` lists them all.
+[VERIFIED: `apps/cli/src/cli/commands/catalog.ts`] `projects …` and `newsletter …` commands run one Core operation each, like `jobs events`: the Project id comes first, writes take `--input-json`, and `--organization-slug WORKSPACE_SLUG` picks the Workspace. `sokosumi help projects` and `sokosumi help newsletter` list them all.
 
 ```bash
 sokosumi projects list --query state=open --organization-slug WORKSPACE_SLUG
@@ -472,7 +472,7 @@ sokosumi drive query-table TABLE_ID --input-json '{"limit":50}' --organization-s
 sokosumi drive data-rooms --query scope=org --query organizationId=ORG_ID
 ```
 
-`sokosumi --help` lists the rest: labels, collections, Task outputs, Google Sheet copies, table edits and data rooms. `drive delete`, `drive delete-folder` and `drive close-data-room` cannot be undone; confirm first. Metadata writes need the file's current `metadataRevision`; table writes take a retry `key`. Uploading or downloading file bytes, creating a public link, inviting people to a data room, changing its settings or a member's access, and answering a viewer's question stay in the app (ADR 0077). `drive remove-data-room-member` may take someone out.
+`sokosumi help GROUP` lists the rest: labels, collections, Task outputs, Google Sheet copies, table edits and data rooms. `drive delete`, `drive delete-folder` and `drive close-data-room` cannot be undone; confirm first. Metadata writes need the file's current `metadataRevision`; table writes take a retry `key`. Uploading or downloading file bytes, creating a public link, inviting people to a data room, changing its settings or a member's access, and answering a viewer's question stay in the app (ADR 0077). `drive remove-data-room-member` may take someone out.
 
 ## Contacts and contact lists
 
