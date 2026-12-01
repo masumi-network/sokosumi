@@ -292,7 +292,13 @@ describe.skipIf(!enabled)("SEO focus-page full audits", () => {
       dataForSeoMicroUsd: 0,
       otherApiMicroUsd: 0,
     };
-    for (const row of rows.filter((item) => item.kind === "audit_full"))
+    const debits = () =>
+      networkDatabase().transaction.findMany({
+        where: { userId, amount: { lt: 0 } },
+        select: { id: true, amount: true },
+      });
+    let previousDebits = await debits();
+    for (const row of rows.filter((item) => item.kind === "audit_full")) {
       expect(
         (
           await post(row.taskId!, "/seo-settlement-v1", {
@@ -302,17 +308,23 @@ describe.skipIf(!enabled)("SEO focus-page full audits", () => {
           })
         ).status,
       ).toBe(201);
-    const debits = () =>
-      networkDatabase().transaction.count({
-        where: { userId, amount: { lt: 0 } },
-      });
-    const debitsBeforeCheck = await debits();
+      const currentDebits = await debits();
+      const previousIds = new Set(previousDebits.map(({ id }) => id));
+      expect(
+        currentDebits
+          .filter(({ id }) => !previousIds.has(id))
+          .map(({ amount }) => amount),
+      ).toEqual([-750n * CREDIT]);
+      previousDebits = currentDebits;
+    }
     const check = rows.find((item) => item.kind === "page_check");
     expect(
       (await post(check!.taskId!, "/context-v1", { status: "COMPLETED" }))
         .status,
     ).toBe(201);
-    expect(await debits()).toBe(debitsBeforeCheck);
+    expect((await debits()).map(({ id }) => id).sort()).toEqual(
+      previousDebits.map(({ id }) => id).sort(),
+    );
     expect(
       (
         await prisma.task.findMany({
