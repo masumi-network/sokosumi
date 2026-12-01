@@ -353,6 +353,9 @@ describe.runIf(onPostgres)("GET /v1/history (PostgreSQL)", () => {
       expect(await listed("?status=READY,completed")).toEqual([
         `${JOB_ID} mainnet agent completed`,
       ]);
+      expect(await listed("?types=job&status=started,completed")).toEqual([
+        `${JOB_ID} mainnet agent completed`,
+      ]);
       expect(
         (
           await listed("?status=started", {
@@ -616,6 +619,11 @@ describe.runIf(onPostgres)("GET /v1/history (PostgreSQL)", () => {
             ),
           ).toEqual([`${JOB_ID} mainnet agent completed`]);
           expect(
+            await withNetworkHeld("preprod", () =>
+              listed("?types=job&status=started,completed"),
+            ),
+          ).toEqual([`${JOB_ID} mainnet agent completed`]);
+          expect(
             await withNetworkHeld("mainnet", () =>
               listed("?status=failed", { preprod: true }),
             ),
@@ -630,6 +638,11 @@ describe.runIf(onPostgres)("GET /v1/history (PostgreSQL)", () => {
               listed("?types=job&status=failed&projectId=null", {
                 preprod: true,
               }),
+            ),
+          ).toEqual([`${JOB_ID} preprod agent failed`]);
+          expect(
+            await withNetworkHeld("mainnet", () =>
+              listed("?types=job&status=started,failed", { preprod: true }),
             ),
           ).toEqual([`${JOB_ID} preprod agent failed`]);
           expect(

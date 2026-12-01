@@ -1104,6 +1104,12 @@ async function runState(
           "GET",
           "/v1/history?status=failed",
         );
+        await step(
+          credential,
+          "5 history status failed or completed",
+          "GET",
+          "/v1/history?status=failed,completed",
+        );
       }
       // 6. A new API key through /auth/api-key/create without `network`.
       const minted = await step(

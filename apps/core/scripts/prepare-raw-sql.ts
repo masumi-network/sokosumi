@@ -3,6 +3,7 @@
 import { createHash } from "node:crypto";
 import { globSync } from "node:fs";
 import { resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 
 import {
   createSqlTables,
@@ -11,6 +12,7 @@ import {
   type NetworkTableName,
   type SharedEnumName,
   type SharedTableName,
+  type SqlTables,
   sqlTableLayoutFromEnv,
 } from "@sokosumi/database/sql-tables";
 import ts from "@typescript/typescript6";
@@ -47,17 +49,26 @@ const EXCEPTIONS = new Map([
   ],
 ]);
 
-const TABLES = createSqlTables({
-  ...sqlTableLayoutFromEnv(process.env),
-  preprodOn: true,
-});
-
 function memberName(expression: ts.Expression): string {
   if (ts.isIdentifier(expression)) return expression.text;
   return ts.isPropertyAccessExpression(expression) ? expression.name.text : "";
 }
 
-function renderName(expression: ts.Expression, unsafe: boolean) {
+function callsNetFunction(node: ts.Node): boolean {
+  if (
+    ts.isCallExpression(node) &&
+    memberName(node.expression) === "netFunction"
+  ) {
+    return true;
+  }
+  return Boolean(ts.forEachChild(node, callsNetFunction));
+}
+
+function renderName(
+  expression: ts.Expression,
+  unsafe: boolean,
+  tables: SqlTables,
+) {
   if (unsafe) {
     if (
       !ts.isPropertyAccessExpression(expression) ||
@@ -78,17 +89,17 @@ function renderName(expression: ts.Expression, unsafe: boolean) {
   const tableNetwork = explicitNetwork && preprod ? "preprod" : "mainnet";
   switch (helper) {
     case "sharedTable":
-      return TABLES.sharedTable(literal.text as SharedTableName).sql;
+      return tables.sharedTable(literal.text as SharedTableName).sql;
     case "sharedType":
-      return TABLES.sharedType(literal.text as SharedEnumName).sql;
+      return tables.sharedType(literal.text as SharedEnumName).sql;
     case "netTable":
     case "networkTable":
-      return TABLES.netTable(tableNetwork, literal.text as NetworkTableName)
+      return tables.netTable(tableNetwork, literal.text as NetworkTableName)
         .sql;
     case "netType":
-      return TABLES.netType(tableNetwork, literal.text as NetworkEnumName).sql;
+      return tables.netType(tableNetwork, literal.text as NetworkEnumName).sql;
     case "netFunction":
-      return TABLES.netFunction(
+      return tables.netFunction(
         tableNetwork,
         literal.text as NetworkFunctionName,
       ).sql;
@@ -130,7 +141,7 @@ function isBoundValue(type: ts.Type, checker: ts.TypeChecker): boolean {
   );
 }
 
-interface Candidate {
+export interface Candidate {
   node: ts.Node;
   template?: ts.Expression;
   unsafe: boolean;
@@ -142,7 +153,7 @@ function unparenthesize(expression?: ts.Expression) {
   return expression;
 }
 
-function findStatements(source: ts.SourceFile, checker: ts.TypeChecker) {
+export function findStatements(source: ts.SourceFile, checker: ts.TypeChecker) {
   const statements: Candidate[] = [];
   const fragments = new Set<ts.TemplateLiteral>();
   const usedTemplates = new Set<ts.TemplateLiteral>();
@@ -205,15 +216,23 @@ function canPrepare(sql: string) {
   }
 }
 
-function render(
-  { template, unsafe }: Candidate,
+export function render(
+  { node, template, unsafe }: Candidate,
   checker: ts.TypeChecker,
+  tables: SqlTables,
 ): string[] | "assembled" | "command" {
+  const usesNetFunction = callsNetFunction(template ?? node);
   if (
     !template ||
     (!ts.isTemplateLiteral(template) && !ts.isStringLiteral(template))
-  )
+  ) {
+    if (usesNetFunction) {
+      throw new Error(
+        "Statement using netFunction could not be resolved for PREPARE",
+      );
+    }
     return "assembled";
+  }
   const head = ts.isTemplateExpression(template)
     ? template.head.text
     : template.text;
@@ -232,7 +251,7 @@ function render(
         `Unresolved SQL hole ${expression.getText()} ${verb} type any`,
       );
     }
-    const name = renderName(expression, unsafe);
+    const name = renderName(expression, unsafe, tables);
     if (name !== undefined || (!unsafe && isBoundValue(type, checker))) {
       const value = name ?? `$${++parameter}`;
       for (const variant of variants) variant.sql += value + literal.text;
@@ -258,7 +277,14 @@ function render(
       assembled = true;
     }
   }
-  if (assembled) return "assembled";
+  if (assembled) {
+    if (usesNetFunction) {
+      throw new Error(
+        "Statement using netFunction could not be resolved for PREPARE",
+      );
+    }
+    return "assembled";
+  }
   return variants.every(({ sql }) => canPrepare(sql))
     ? variants.map(({ sql }) => sql)
     : "command";
@@ -273,130 +299,143 @@ function reportFailure(location: string, key: string, error: unknown) {
   process.exitCode = 1;
 }
 
-const config = ts.readConfigFile(
-  resolve(ROOT, "apps/core/tsconfig.json"),
-  ts.sys.readFile,
-);
-if (config.error) throw new Error("Could not read apps/core/tsconfig.json");
-const { options, errors } = ts.parseJsonConfigFileContent(
-  config.config,
-  ts.sys,
-  resolve(ROOT, "apps/core"),
-);
-if (errors.length) throw new Error("Invalid Core TypeScript config");
-const groups = SOURCE_PATHS.map((path) => ({
-  path,
-  files: globSync(`${path}/**/*.{ts,tsx,mts,cts}`, {
-    cwd: ROOT,
-    exclude: [
-      "**/generated/**",
-      "**/__tests__/**",
-      "**/*.{test,spec,d}.{ts,tsx,mts,cts}",
-    ],
-  }).sort(),
-}));
-const roots = groups.flatMap(({ files }) =>
-  files.map((file) => resolve(ROOT, file)),
-);
-const program = ts.createProgram(roots, options);
-const checker = program.getTypeChecker();
+async function main() {
+  const tables = createSqlTables({
+    ...sqlTableLayoutFromEnv(process.env),
+    preprodOn: true,
+  });
+  const config = ts.readConfigFile(
+    resolve(ROOT, "apps/core/tsconfig.json"),
+    ts.sys.readFile,
+  );
+  if (config.error) throw new Error("Could not read apps/core/tsconfig.json");
+  const { options, errors } = ts.parseJsonConfigFileContent(
+    config.config,
+    ts.sys,
+    resolve(ROOT, "apps/core"),
+  );
+  if (errors.length) throw new Error("Invalid Core TypeScript config");
+  const groups = SOURCE_PATHS.map((path) => ({
+    path,
+    files: globSync(`${path}/**/*.{ts,tsx,mts,cts}`, {
+      cwd: ROOT,
+      exclude: [
+        "**/generated/**",
+        "**/__tests__/**",
+        "**/*.{test,spec,d}.{ts,tsx,mts,cts}",
+      ],
+    }).sort(),
+  }));
+  const roots = groups.flatMap(({ files }) =>
+    files.map((file) => resolve(ROOT, file)),
+  );
+  const program = ts.createProgram(roots, options);
+  const checker = program.getTypeChecker();
 
-const url = new URL(process.env.DATABASE_URL ?? "");
-if (
-  !["postgres:", "postgresql:"].includes(url.protocol) ||
-  !["127.0.0.1", "localhost"].includes(url.hostname) ||
-  url.search
-)
-  throw new Error("Expected a disposable local PostgreSQL DATABASE_URL");
-const client = new Client({
-  connectionString: url.href,
-  options: "-c search_path=public -c default_transaction_read_only=on",
-  connectionTimeoutMillis: 5000,
-  statement_timeout: 5000,
-});
-await client.connect();
-try {
-  let sequence = 0;
-  for (const { path, files } of groups) {
-    if (!files.length) throw new Error(`No production TypeScript in ${path}`);
-    const counts = {
-      prepared: 0,
-      excepted: 0,
-      command: 0,
-      assembled: 0,
-      failed: 0,
-    };
-    let fragmentCount = 0;
-    for (const file of files) {
-      const source = program.getSourceFile(resolve(ROOT, file));
-      if (!source) throw new Error(`Could not parse ${file}`);
-      const { statements, fragments } = findStatements(source, checker);
-      fragmentCount += fragments;
-      for (const candidate of statements) {
-        const { line } = source.getLineAndCharacterOfPosition(
-          candidate.node.getStart(source),
-        );
-        const location = `${file}:${line + 1}`;
-        const hash = createHash("sha256")
-          .update((candidate.template ?? candidate.node).getText())
-          .digest("hex");
-        const key = `${file}:${hash}`;
-        try {
-          const variants = render(candidate, checker);
-          if (typeof variants === "string") {
-            counts[variants]++;
-            console.log(`${location} not preparable (${variants})`);
-            continue;
-          }
-          const exception = EXCEPTIONS.get(key);
-          EXCEPTIONS.delete(key);
-          for (const sql of variants) {
-            // A named pg query uses the extended protocol, which rejects
-            // multiple commands. Both prepared statements expire at disconnect.
-            const error: unknown = await client
-              .query({
-                name: `check_${++sequence}`,
-                text: `PREPARE raw_sql_${sequence} AS ${sql}`,
-              })
-              .then(
-                () => undefined,
-                (error: unknown) => error,
-              );
-            if (
-              exception &&
-              error instanceof Error &&
-              "code" in error &&
-              error.code === exception.code &&
-              error.message === exception.message
-            )
+  const url = new URL(process.env.DATABASE_URL ?? "");
+  if (
+    !["postgres:", "postgresql:"].includes(url.protocol) ||
+    !["127.0.0.1", "localhost"].includes(url.hostname) ||
+    url.search
+  )
+    throw new Error("Expected a disposable local PostgreSQL DATABASE_URL");
+  const client = new Client({
+    connectionString: url.href,
+    options: "-c search_path=public -c default_transaction_read_only=on",
+    connectionTimeoutMillis: 5000,
+    statement_timeout: 5000,
+  });
+  await client.connect();
+  try {
+    let sequence = 0;
+    for (const { path, files } of groups) {
+      if (!files.length) throw new Error(`No production TypeScript in ${path}`);
+      const counts = {
+        prepared: 0,
+        excepted: 0,
+        command: 0,
+        assembled: 0,
+        failed: 0,
+      };
+      let fragmentCount = 0;
+      for (const file of files) {
+        const source = program.getSourceFile(resolve(ROOT, file));
+        if (!source) throw new Error(`Could not parse ${file}`);
+        const { statements, fragments } = findStatements(source, checker);
+        fragmentCount += fragments;
+        for (const candidate of statements) {
+          const { line } = source.getLineAndCharacterOfPosition(
+            candidate.node.getStart(source),
+          );
+          const location = `${file}:${line + 1}`;
+          const hash = createHash("sha256")
+            .update((candidate.template ?? candidate.node).getText())
+            .digest("hex");
+          const key = `${file}:${hash}`;
+          try {
+            const variants = render(candidate, checker, tables);
+            if (typeof variants === "string") {
+              counts[variants]++;
+              console.log(`${location} not preparable (${variants})`);
               continue;
-            if (error) throw error;
-            if (exception)
-              throw new Error("Stale exception. Remove this entry.");
+            }
+            const exception = EXCEPTIONS.get(key);
+            EXCEPTIONS.delete(key);
+            for (const sql of variants) {
+              // A named pg query uses the extended protocol, which rejects
+              // multiple commands. Both prepared statements expire at disconnect.
+              const error: unknown = await client
+                .query({
+                  name: `check_${++sequence}`,
+                  text: `PREPARE raw_sql_${sequence} AS ${sql}`,
+                })
+                .then(
+                  () => undefined,
+                  (error: unknown) => error,
+                );
+              if (
+                exception &&
+                error instanceof Error &&
+                "code" in error &&
+                error.code === exception.code &&
+                error.message === exception.message
+              )
+                continue;
+              if (error) throw error;
+              if (exception)
+                throw new Error("Stale exception. Remove this entry.");
+            }
+            if (exception) {
+              console.log(`${location} excepted: ${exception.reason}`);
+              counts.excepted++;
+            } else counts.prepared++;
+          } catch (error) {
+            counts.failed++;
+            reportFailure(location, key, error);
           }
-          if (exception) {
-            console.log(`${location} excepted: ${exception.reason}`);
-            counts.excepted++;
-          } else counts.prepared++;
-        } catch (error) {
-          counts.failed++;
-          reportFailure(location, key, error);
         }
       }
+      const { prepared, excepted, command, assembled, failed } = counts;
+      const statementCount = prepared + excepted + command + assembled + failed;
+      console.log(
+        `${path}: ${files.length} files, ${statementCount} statements (${prepared} prepared, ${excepted} excepted, ${command} commands, ${assembled} assembled, ${failed} failed), ${fragmentCount} fragments`,
+      );
     }
-    const { prepared, excepted, command, assembled, failed } = counts;
-    const statementCount = prepared + excepted + command + assembled + failed;
-    console.log(
-      `${path}: ${files.length} files, ${statementCount} statements (${prepared} prepared, ${excepted} excepted, ${command} commands, ${assembled} assembled, ${failed} failed), ${fragmentCount} fragments`,
-    );
+    for (const [key, { line, reason }] of EXCEPTIONS) {
+      reportFailure(
+        `${key.split(":")[0]}:${line}`,
+        key,
+        `Stale exception: no preparable statement matches (${reason}). Remove this entry.`,
+      );
+    }
+  } finally {
+    await client.end();
   }
-  for (const [key, { line, reason }] of EXCEPTIONS) {
-    reportFailure(
-      `${key.split(":")[0]}:${line}`,
-      key,
-      `Stale exception: no preparable statement matches (${reason}). Remove this entry.`,
-    );
-  }
-} finally {
-  await client.end();
+}
+
+const isMain =
+  process.argv[1] !== undefined &&
+  resolve(process.argv[1]) === fileURLToPath(import.meta.url);
+if (isMain) {
+  await main();
 }

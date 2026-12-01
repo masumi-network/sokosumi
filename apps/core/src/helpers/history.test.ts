@@ -395,7 +395,7 @@ describe("findJobHistoryEntityIdsMatchingStatuses", () => {
   const baseParams = {
     projectId: null,
     scope: "owned" as const,
-    statuses: [SokosumiJobStatus.PAYMENT_FAILED],
+    statuses: [SokosumiJobStatus.STARTED, SokosumiJobStatus.PAYMENT_FAILED],
     types: [HistoryKind.JOB],
     userContext: { source: "session" as const, ...orgAuthContext },
     workspaceContext: {
@@ -418,10 +418,14 @@ describe("findJobHistoryEntityIdsMatchingStatuses", () => {
 
     expect(entityIds).toEqual(["job_123"]);
     expect(queryRawMock).toHaveBeenCalledOnce();
-    const [strings] = queryRawMock.mock.calls[0] as [readonly string[]];
+    const [strings, ...values] = queryRawMock.mock.calls[0] as [
+      readonly string[],
+      ...unknown[],
+    ];
     const template = strings.join("?");
     expect(template).toContain('compute_history_job_status(h."entityId")');
     expect(template).not.toContain('h."network"');
+    expect(values).toContainEqual(baseParams.statuses);
   });
 
   for (const [network, includeUntagged] of [
@@ -465,6 +469,7 @@ describe("findJobHistoryEntityIdsMatchingStatuses", () => {
         }),
       );
       expect(values).toContain(network);
+      expect(values).toContainEqual(baseParams.statuses);
       // owned and hasProjectFilter are false, so the untagged flag is the only true boolean.
       expect(values.filter((v) => v === true)).toEqual(
         includeUntagged ? [true] : [],
