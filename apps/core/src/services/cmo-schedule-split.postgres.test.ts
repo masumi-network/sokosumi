@@ -18,6 +18,14 @@ await vi.hoisted(async () => {
   const { isSplitLayout } = await import("@/test/split-layout-pending");
   if (isSplitLayout(process.env)) vi.stubEnv("NETWORK_PREPROD_ENABLED", "true");
 });
+vi.mock("@vercel/blob", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@vercel/blob")>()),
+  del: vi.fn(async () => undefined),
+}));
+vi.mock("@/lib/drive-blob", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/drive-blob")>()),
+  driveDel: vi.fn(async () => undefined),
+}));
 vi.mock("@vercel/functions", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@vercel/functions")>()),
   waitUntil: vi.fn(),
@@ -52,6 +60,7 @@ import { changeRequestPlan } from "@/services/evals/eval-cmo-runner";
 import {
   type EvalLaneRecord,
   ensureEvalLanes,
+  resetEvalLaneForSokoBot,
 } from "@/services/evals/eval-lanes.service";
 import { dreaming } from "@/services/soko-bot-rhythms.service";
 import { expectCoreLog } from "@/test/core-log";
@@ -266,6 +275,39 @@ describe.runIf(enabled)("CMO and the rhythms read Mainnet's schedules", () => {
       expect((await dreaming(bot, NOW)).skip).toBe(false);
     } finally {
       await prisma.sokoBotTurn.delete({ where: { id: chat.id } });
+    }
+  });
+  it("row 7: the lane's reset deletes Mainnet's custom schedules, keeps its rhythms and leaves Preprod's", async () => {
+    const custom = (client: ReturnType<typeof mainnet>, network: string) =>
+      client.sokoBotSchedule.create({
+        data: {
+          network,
+          sokoBotId: lane.sokoBotId,
+          workspaceId: lane.workspaceId,
+          requestedByUserId: lane.userId,
+          name: "A custom schedule",
+          timezone: "UTC",
+          cronExpression: "0 9 * * 1",
+          prompt: "Check in.",
+          nextRunAt: new Date(NOW.getTime() + DAY),
+        },
+        select: { id: true },
+      });
+    const own = await custom(mainnet(), "mainnet");
+    const other = await custom(preprod(), "preprod");
+    try {
+      await resetEvalLaneForSokoBot(lane);
+      const left = async (client: ReturnType<typeof mainnet>, id: string) =>
+        client.sokoBotSchedule.count({ where: { id } });
+      expect(await left(mainnet(), own.id)).toBe(0);
+      expect(await left(preprod(), other.id)).toBe(1);
+      expect(
+        await mainnet().sokoBotSchedule.count({
+          where: { sokoBotId: lane.sokoBotId, systemKey: { not: null } },
+        }),
+      ).toBeGreaterThanOrEqual(8);
+    } finally {
+      await preprod().sokoBotSchedule.deleteMany({ where: { id: other.id } });
     }
   });
 });

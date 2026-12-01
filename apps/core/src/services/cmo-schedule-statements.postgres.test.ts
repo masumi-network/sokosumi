@@ -420,6 +420,11 @@ describe.skipIf(!enabled)("CMO's and the evals' schedule statements", () => {
         where: { sokoBotId: lane.sokoBotId, systemKey: null },
       }),
     ).toBe(0);
+    expect(
+      await prisma.sokoBotSchedule.count({
+        where: { sokoBotId: lane.sokoBotId, systemKey: { not: null } },
+      }),
+    ).toBeGreaterThanOrEqual(8);
     await prisma.sokoBotSchedule.create({
       data: {
         network: "mainnet",
