@@ -1,4 +1,5 @@
 import { createMcpHandler } from "@modelcontextprotocol/server";
+import { HTTPException } from "hono/http-exception";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import {
@@ -285,7 +286,7 @@ function makeCompetitorsData() {
     feed: {
       checkDay: "2026-11-29",
       savedAt: new Date("2026-11-29T08:00:00.000Z"),
-      openQuestions: [],
+      openQuestions: [] as string[],
       items: [
         {
           id: "move-1",
@@ -400,7 +401,11 @@ function makeSeoData() {
 async function rpcCall<T>(
   caller: CmoMcpCaller | null,
   body: Record<string, unknown>,
-  options: { hostHeader?: string; requestUrl?: string } = {},
+  options: {
+    hostHeader?: string;
+    requestUrl?: string;
+    signal?: AbortSignal;
+  } = {},
 ): Promise<{ status: number; raw: string; data: T }> {
   const catalog = await getCmoMcpSkillCatalog();
   const handler = createMcpHandler(() =>
@@ -423,15 +428,17 @@ async function rpcCall<T>(
         ...(options.hostHeader ? { Host: options.hostHeader } : {}),
       },
       body: JSON.stringify({ jsonrpc: "2.0", id: 1, ...body }),
+      ...(options.signal ? { signal: options.signal } : {}),
     }),
   );
   const raw = await res.text();
-  const dataLine = raw
+  const dataLines = raw
     .split(/\r?\n/)
-    .find((line) => line.startsWith("data:"))
-    ?.slice("data:".length)
-    .trim();
-  return { status: res.status, raw, data: JSON.parse(dataLine ?? raw) };
+    .filter((line) => line.startsWith("data:"))
+    .map((line) => line.slice("data:".length).trim())
+    .filter(Boolean);
+  const lastDataLine = dataLines.at(-1);
+  return { status: res.status, raw, data: JSON.parse(lastDataLine ?? raw) };
 }
 
 function parseToolPayload(rpcResult: {
@@ -537,21 +544,20 @@ describe("CMO MCP Phase 2: Trend Radar, Competitors, SEO, Billing Portal, Resour
     });
   });
 
-  it("supports cuso_trends_watchlist list, add (hardcoded addedBy='member'), 15-account cap, and remove", async () => {
+  it("supports cuso_trends_watchlist_list and cuso_trends_watchlist_manage (add with hardcoded addedBy='member', 15-account cap, and remove)", async () => {
     const listRes = await rpcCall<{
       result: { isError?: boolean; content: Array<{ text: string }> };
     }>(ACTIVE_OAUTH_CALLER, {
       method: "tools/call",
       params: {
-        name: "cuso_trends_watchlist",
-        arguments: { projectId: PROJECT_A, action: "list" },
+        name: "cuso_trends_watchlist_list",
+        arguments: { projectId: PROJECT_A },
       },
     });
     const listed = parseToolPayload(listRes.data);
     expect(listed.isError).toBe(false);
     expect(listed.payload).toMatchObject({
       projectId: PROJECT_A,
-      action: "list",
       limit: 15,
       count: 1,
       remainingSlots: 14,
@@ -562,7 +568,7 @@ describe("CMO MCP Phase 2: Trend Radar, Competitors, SEO, Billing Portal, Resour
     }>(ACTIVE_OAUTH_CALLER, {
       method: "tools/call",
       params: {
-        name: "cuso_trends_watchlist",
+        name: "cuso_trends_watchlist_manage",
         arguments: {
           projectId: PROJECT_A,
           action: "add",
@@ -591,7 +597,7 @@ describe("CMO MCP Phase 2: Trend Radar, Competitors, SEO, Billing Portal, Resour
     }>(ACTIVE_OAUTH_CALLER, {
       method: "tools/call",
       params: {
-        name: "cuso_trends_watchlist",
+        name: "cuso_trends_watchlist_manage",
         arguments: {
           projectId: PROJECT_A,
           action: "add",
@@ -612,7 +618,7 @@ describe("CMO MCP Phase 2: Trend Radar, Competitors, SEO, Billing Portal, Resour
     }>(ACTIVE_OAUTH_CALLER, {
       method: "tools/call",
       params: {
-        name: "cuso_trends_watchlist",
+        name: "cuso_trends_watchlist_manage",
         arguments: {
           projectId: PROJECT_A,
           action: "remove",
@@ -713,34 +719,138 @@ describe("CMO MCP Phase 2: Trend Radar, Competitors, SEO, Billing Portal, Resour
     });
   });
 
-  it("bounds cuso_trends_refresh to 5 extractions and a 45-second deadline after paid verification", async () => {
+  it("bounds cuso_trends_refresh to 5 extractions and <=24s deadline, honors abort signal, emits progress, and returns partial nextAction when accounts remain", async () => {
+    expect(CMO_MCP_TREND_REFRESH_BUDGET_MS).toBeLessThanOrEqual(25_000);
     vi.useFakeTimers();
     vi.setSystemTime(new Date("2026-11-29T10:00:00.000Z"));
+    h.listProjectTrendSources.mockResolvedValueOnce([
+      makeSource(SOURCE_ID),
+      makeSource("33333333-3333-4333-8333-333333333334"),
+      makeSource("33333333-3333-4333-8333-333333333335"),
+      makeSource("33333333-3333-4333-8333-333333333336"),
+      makeSource("33333333-3333-4333-8333-333333333337"),
+    ]);
+
+    const controller = new AbortController();
+    let deadlineChecks: {
+      beforeBudget: boolean;
+      atLastMs: boolean;
+      afterBudget: boolean;
+    } | null = null;
+    h.refreshProjectTrendAccounts.mockImplementationOnce(
+      async (
+        _projectId: string,
+        opts: {
+          maxExtractionsPerRun: number;
+          shouldContinue: () => boolean;
+        },
+      ) => {
+        expect(opts.maxExtractionsPerRun).toBe(
+          CMO_MCP_TREND_REFRESH_MAX_EXTRACTIONS,
+        );
+        const beforeBudget = opts.shouldContinue();
+        vi.advanceTimersByTime(CMO_MCP_TREND_REFRESH_BUDGET_MS - 1);
+        const atLastMs = opts.shouldContinue();
+        vi.advanceTimersByTime(1);
+        const afterBudget = opts.shouldContinue();
+        deadlineChecks = { beforeBudget, atLastMs, afterBudget };
+        return {
+          claimed: 2,
+          polled: 2,
+          postsUpserted: 12,
+          breakoutsDetected: 3,
+          transcriptsFetched: 1,
+          patternsExtracted: 2,
+          extractionErrors: 0,
+          skippedNotConfigured: 0,
+          skippedCircuitOpen: 0,
+          markedNotFound: 0,
+          markedPrivate: 0,
+          failed: 0,
+          paused: 0,
+          skippedCooldown: 1,
+          skippedLeased: 0,
+          skippedInactive: 0,
+        };
+      },
+    );
 
     const res = await rpcCall<{
       result: { isError?: boolean; content: Array<{ text: string }> };
-    }>(ACTIVE_OAUTH_CALLER, {
-      method: "tools/call",
-      params: {
-        name: "cuso_trends_refresh",
-        arguments: { projectId: PROJECT_A },
+    }>(
+      ACTIVE_OAUTH_CALLER,
+      {
+        method: "tools/call",
+        params: {
+          name: "cuso_trends_refresh",
+          arguments: { projectId: PROJECT_A },
+          _meta: { progressToken: "refresh-prog-1" },
+        },
       },
+      { signal: controller.signal },
+    );
+    const parsed = parseToolPayload(res.data);
+    expect(parsed.isError).toBe(false);
+    expect(res.raw).toContain("notifications/progress");
+    expect(res.raw).toContain("refresh-prog-1");
+    expect(parsed.payload).toMatchObject({
+      partial: true,
+      remainingAccounts: 2,
+      nextAction: expect.stringContaining("cuso_trends_refresh"),
     });
-    expect(parseToolPayload(res.data).isError).toBe(false);
     expect(h.cmoPaidFor).toHaveBeenCalledTimes(1);
     expect(h.refreshProjectTrendAccounts).toHaveBeenCalledTimes(1);
+    expect(h.refreshProjectTrendAccounts.mock.calls[0]?.[0]).toBe(PROJECT_A);
+    expect(deadlineChecks).toEqual({
+      beforeBudget: true,
+      atLastMs: true,
+      afterBudget: false,
+    });
 
-    const [calledProjectId, calledOptions] =
-      h.refreshProjectTrendAccounts.mock.calls[0] ?? [];
-    expect(calledProjectId).toBe(PROJECT_A);
-    expect(calledOptions.maxExtractionsPerRun).toBe(
-      CMO_MCP_TREND_REFRESH_MAX_EXTRACTIONS,
+    // Abort signal stops refresh immediately even before the 24s deadline.
+    vi.setSystemTime(new Date("2026-11-29T10:05:00.000Z"));
+    const abortController = new AbortController();
+    let abortObserved = { before: false, after: true };
+    h.refreshProjectTrendAccounts.mockImplementationOnce(
+      async (_projectId: string, opts: { shouldContinue: () => boolean }) => {
+        const before = opts.shouldContinue();
+        abortController.abort();
+        const after = opts.shouldContinue();
+        abortObserved = { before, after };
+        return {
+          claimed: 0,
+          polled: 0,
+          postsUpserted: 0,
+          breakoutsDetected: 0,
+          transcriptsFetched: 0,
+          patternsExtracted: 0,
+          extractionErrors: 0,
+          skippedNotConfigured: 0,
+          skippedCircuitOpen: 0,
+          markedNotFound: 0,
+          markedPrivate: 0,
+          failed: 0,
+          paused: 0,
+          skippedCooldown: 0,
+          skippedLeased: 0,
+          skippedInactive: 0,
+        };
+      },
     );
-    expect(calledOptions.shouldContinue()).toBe(true);
-    vi.advanceTimersByTime(CMO_MCP_TREND_REFRESH_BUDGET_MS - 1);
-    expect(calledOptions.shouldContinue()).toBe(true);
-    vi.advanceTimersByTime(1);
-    expect(calledOptions.shouldContinue()).toBe(false);
+    await rpcCall<{
+      result: { isError?: boolean; content: Array<{ text: string }> };
+    }>(
+      ACTIVE_OAUTH_CALLER,
+      {
+        method: "tools/call",
+        params: {
+          name: "cuso_trends_refresh",
+          arguments: { projectId: PROJECT_A },
+        },
+      },
+      { signal: abortController.signal },
+    ).catch(() => undefined);
+    expect(abortObserved).toEqual({ before: true, after: false });
 
     // Unpaid paused Cuso must be blocked from burning refresh credits.
     h.cmoPaidFor.mockResolvedValueOnce({
@@ -763,20 +873,20 @@ describe("CMO MCP Phase 2: Trend Radar, Competitors, SEO, Billing Portal, Resour
     });
   });
 
-  it("supports cuso_competitors list, moves (untrusted framing), add, and remove", async () => {
+  it("supports cuso_competitors_read (overview, moves with untrusted sanitization) and cuso_competitors_manage (add, remove)", async () => {
     const listRes = await rpcCall<{
       result: { isError?: boolean; content: Array<{ text: string }> };
     }>(ACTIVE_OAUTH_CALLER, {
       method: "tools/call",
       params: {
-        name: "cuso_competitors",
-        arguments: { projectId: PROJECT_A, action: "list" },
+        name: "cuso_competitors_read",
+        arguments: { projectId: PROJECT_A, view: "overview" },
       },
     });
     expect(parseToolPayload(listRes.data)).toMatchObject({
       isError: false,
       payload: {
-        action: "list",
+        view: "overview",
         projectId: PROJECT_A,
         limit: 5,
         count: 1,
@@ -784,30 +894,124 @@ describe("CMO MCP Phase 2: Trend Radar, Competitors, SEO, Billing Portal, Resour
       },
     });
 
+    // Sanitize NUL bytes, lone UTF-16 surrogates, and oversize text on signals & feed items
+    const dirtyData = makeCompetitorsData();
+    dirtyData.feed = {
+      ...dirtyData.feed,
+      openQuestions: [`Question\u0000\uD800 ${"q".repeat(700)}`],
+      items: [
+        {
+          ...dirtyData.feed.items[0],
+          facts: [
+            {
+              text: `Fact\u0000\uD800 ${"f".repeat(700)}`,
+              signalIds: ["sig-1"],
+              support: "strong" as const,
+            },
+          ],
+          meaning: `Meaning\u0000\uD800 ${"m".repeat(700)}`,
+          move: `Move\u0000\uD800 ${"v".repeat(700)}`,
+        },
+      ],
+    };
+    dirtyData.signals = [
+      {
+        ...dirtyData.signals[0],
+        summary: `Summary\u0000\uD800 ${"s".repeat(900)}`,
+        sourceTitle: `Title\u0000\uD800 ${"t".repeat(500)}`,
+        sourcePublisher: `Pub\u0000\uD800 ${"p".repeat(500)}`,
+        quote: `Quote\u0000\uD800 ${"x".repeat(1_500)}`,
+      },
+    ];
+    h.getCmoCompetitors.mockResolvedValueOnce(dirtyData);
+
     const movesRes = await rpcCall<{
       result: { isError?: boolean; content: Array<{ text: string }> };
     }>(ACTIVE_OAUTH_CALLER, {
       method: "tools/call",
       params: {
-        name: "cuso_competitors",
-        arguments: { projectId: PROJECT_A, action: "moves" },
+        name: "cuso_competitors_read",
+        arguments: { projectId: PROJECT_A, view: "moves" },
       },
     });
-    expect(parseToolPayload(movesRes.data)).toMatchObject({
+    const parsedMoves = parseToolPayload(movesRes.data);
+    expect(parsedMoves).toMatchObject({
       isError: false,
       payload: {
-        action: "moves",
+        view: "moves",
         untrustedExternalContent: true,
         safetyNotice: UNTRUSTED_COMPETITOR_SAFETY_NOTICE,
       },
     });
+    const movesShape = z
+      .object({
+        feed: z.object({
+          openQuestions: z.array(z.string()),
+          items: z.array(
+            z.object({
+              facts: z.array(z.object({ text: z.string() })),
+              meaning: z.string(),
+              move: z.string(),
+            }),
+          ),
+        }),
+        recentSignals: z.array(
+          z.object({
+            summary: z.string(),
+            sourceTitle: z.string().nullable(),
+            sourcePublisher: z.string().nullable(),
+            quote: z.string().nullable(),
+          }),
+        ),
+      })
+      .parse(parsedMoves.payload);
+
+    const sanitizedStrings = [
+      movesShape.feed.openQuestions[0] ?? "",
+      movesShape.feed.items[0]?.facts[0]?.text ?? "",
+      movesShape.feed.items[0]?.meaning ?? "",
+      movesShape.feed.items[0]?.move ?? "",
+      movesShape.recentSignals[0]?.summary ?? "",
+      movesShape.recentSignals[0]?.sourceTitle ?? "",
+      movesShape.recentSignals[0]?.sourcePublisher ?? "",
+      movesShape.recentSignals[0]?.quote ?? "",
+    ];
+    for (const value of sanitizedStrings) {
+      expect(value).not.toContain("\u0000");
+      expect(value.isWellFormed()).toBe(true);
+      expect(value.endsWith("...")).toBe(true);
+    }
+    expect(
+      (movesShape.recentSignals[0]?.quote ?? "").length,
+    ).toBeLessThanOrEqual(1_003);
+    expect(
+      (movesShape.recentSignals[0]?.summary ?? "").length,
+    ).toBeLessThanOrEqual(603);
+    expect(
+      (movesShape.recentSignals[0]?.sourceTitle ?? "").length,
+    ).toBeLessThanOrEqual(303);
+    expect(
+      (movesShape.recentSignals[0]?.sourcePublisher ?? "").length,
+    ).toBeLessThanOrEqual(303);
+    expect((movesShape.feed.openQuestions[0] ?? "").length).toBeLessThanOrEqual(
+      503,
+    );
+    expect(
+      (movesShape.feed.items[0]?.facts[0]?.text ?? "").length,
+    ).toBeLessThanOrEqual(503);
+    expect(
+      (movesShape.feed.items[0]?.meaning ?? "").length,
+    ).toBeLessThanOrEqual(503);
+    expect((movesShape.feed.items[0]?.move ?? "").length).toBeLessThanOrEqual(
+      503,
+    );
 
     const addRes = await rpcCall<{
       result: { isError?: boolean; content: Array<{ text: string }> };
     }>(ACTIVE_OAUTH_CALLER, {
       method: "tools/call",
       params: {
-        name: "cuso_competitors",
+        name: "cuso_competitors_manage",
         arguments: {
           projectId: PROJECT_A,
           action: "add",
@@ -827,7 +1031,7 @@ describe("CMO MCP Phase 2: Trend Radar, Competitors, SEO, Billing Portal, Resour
     }>(ACTIVE_OAUTH_CALLER, {
       method: "tools/call",
       params: {
-        name: "cuso_competitors",
+        name: "cuso_competitors_manage",
         arguments: {
           projectId: PROJECT_A,
           action: "remove",
@@ -842,21 +1046,21 @@ describe("CMO MCP Phase 2: Trend Radar, Competitors, SEO, Billing Portal, Resour
     );
   });
 
-  it("supports cuso_seo overview, articles, request_ideas, request_article, and search_keywords", async () => {
+  it("supports cuso_seo_read (overview, articles) and cuso_seo_work (request_ideas, request_article, search_keywords with 2-80 char topic)", async () => {
     const overviewRes = await rpcCall<{
       result: { isError?: boolean; content: Array<{ text: string }> };
     }>(ACTIVE_OAUTH_CALLER, {
       method: "tools/call",
       params: {
-        name: "cuso_seo",
-        arguments: { projectId: PROJECT_A, action: "overview" },
+        name: "cuso_seo_read",
+        arguments: { projectId: PROJECT_A, view: "overview" },
       },
     });
     expect(parseToolPayload(overviewRes.data)).toMatchObject({
       isError: false,
       payload: {
         projectId: PROJECT_A,
-        action: "overview",
+        view: "overview",
         counts: { articles: 1, pageChanges: 0, landingPages: 0 },
         keywordSearchesLeft: 5,
       },
@@ -867,12 +1071,12 @@ describe("CMO MCP Phase 2: Trend Radar, Competitors, SEO, Billing Portal, Resour
     }>(ACTIVE_OAUTH_CALLER, {
       method: "tools/call",
       params: {
-        name: "cuso_seo",
-        arguments: { projectId: PROJECT_A, action: "articles" },
+        name: "cuso_seo_read",
+        arguments: { projectId: PROJECT_A, view: "articles" },
       },
     });
     expect(parseToolPayload(articlesRes.data).payload).toMatchObject({
-      action: "articles",
+      view: "articles",
       articles: [expect.objectContaining({ id: SUGGESTION_ID })],
     });
 
@@ -881,7 +1085,7 @@ describe("CMO MCP Phase 2: Trend Radar, Competitors, SEO, Billing Portal, Resour
     }>(ACTIVE_OAUTH_CALLER, {
       method: "tools/call",
       params: {
-        name: "cuso_seo",
+        name: "cuso_seo_work",
         arguments: { projectId: PROJECT_A, action: "request_ideas" },
       },
     });
@@ -895,7 +1099,7 @@ describe("CMO MCP Phase 2: Trend Radar, Competitors, SEO, Billing Portal, Resour
     }>(ACTIVE_OAUTH_CALLER, {
       method: "tools/call",
       params: {
-        name: "cuso_seo",
+        name: "cuso_seo_work",
         arguments: {
           projectId: PROJECT_A,
           action: "request_article",
@@ -918,7 +1122,7 @@ describe("CMO MCP Phase 2: Trend Radar, Competitors, SEO, Billing Portal, Resour
     }>(ACTIVE_OAUTH_CALLER, {
       method: "tools/call",
       params: {
-        name: "cuso_seo",
+        name: "cuso_seo_work",
         arguments: {
           projectId: PROJECT_A,
           action: "search_keywords",
@@ -931,9 +1135,30 @@ describe("CMO MCP Phase 2: Trend Radar, Competitors, SEO, Billing Portal, Resour
       expect.objectContaining({ projectId: PROJECT_A }),
       "ai marketing",
     );
+
+    // Topic shorter than 2 chars or longer than 80 chars is rejected at schema validation
+    for (const badTopic of ["a", "x".repeat(81)]) {
+      const badRes = await rpcCall<{
+        error?: { code: number; message: string };
+        result?: { isError?: boolean };
+      }>(ACTIVE_OAUTH_CALLER, {
+        method: "tools/call",
+        params: {
+          name: "cuso_seo_work",
+          arguments: {
+            projectId: PROJECT_A,
+            action: "search_keywords",
+            topic: badTopic,
+          },
+        },
+      });
+      expect(
+        badRes.data.error !== undefined || badRes.data.result?.isError,
+      ).toBe(true);
+    }
   });
 
-  it("returns a Polar customer portal URL via cuso_billing_portal without mutating billing directly", async () => {
+  it("returns a Polar customer portal URL via cuso_billing_portal with HMAC-signed returnUrl without mutating billing directly", async () => {
     const res = await rpcCall<{
       result: { isError?: boolean; content: Array<{ text: string }> };
     }>(ACTIVE_OAUTH_CALLER, {
@@ -948,8 +1173,11 @@ describe("CMO MCP Phase 2: Trend Radar, Competitors, SEO, Billing Portal, Resour
     expect(parsed.payload).toMatchObject({
       projectId: PROJECT_A,
       portalUrl: "https://polar.sh/portal/session_123",
-      returnUrl: `https://mcp.cmo.xyz/callbacks/polar-done?projectId=${PROJECT_A}`,
+      returnUrl: expect.stringMatching(
+        /^https:\/\/mcp\.cmo\.xyz\/callbacks\/polar-done\?state=/,
+      ),
     });
+    expect(String(parsed.payload.returnUrl)).not.toContain("projectId=");
     expect(res.raw).not.toMatch(/sokosumi/i);
 
     h.openPolarCustomerPortal.mockRejectedValueOnce(
@@ -987,14 +1215,23 @@ describe("CMO MCP Phase 2: Trend Radar, Competitors, SEO, Billing Portal, Resour
     });
   });
 
-  it("blocks pending_payment tokens, boundProjectId mismatches, and cross-tenant projects across EVERY Phase 2 tool and resource", async () => {
+  it("blocks pending_payment tokens, boundProjectId mismatches, cross-tenant projects, and invalid UUID / 404 / Sokosumi error leaks across EVERY Phase 2 tool and resource", async () => {
     const toolCases: Array<{
       name: string;
       argsFor: (projectId: string) => Record<string, unknown>;
     }> = [
       {
-        name: "cuso_trends_watchlist",
-        argsFor: (projectId) => ({ projectId, action: "list" }),
+        name: "cuso_trends_watchlist_list",
+        argsFor: (projectId) => ({ projectId }),
+      },
+      {
+        name: "cuso_trends_watchlist_manage",
+        argsFor: (projectId) => ({
+          projectId,
+          action: "add",
+          platform: "x",
+          handleOrUrl: "@acme",
+        }),
       },
       {
         name: "cuso_trends_breakouts",
@@ -1009,12 +1246,20 @@ describe("CMO MCP Phase 2: Trend Radar, Competitors, SEO, Billing Portal, Resour
         argsFor: (projectId) => ({ projectId }),
       },
       {
-        name: "cuso_competitors",
-        argsFor: (projectId) => ({ projectId, action: "list" }),
+        name: "cuso_competitors_read",
+        argsFor: (projectId) => ({ projectId, view: "overview" }),
       },
       {
-        name: "cuso_seo",
-        argsFor: (projectId) => ({ projectId, action: "overview" }),
+        name: "cuso_competitors_manage",
+        argsFor: (projectId) => ({ projectId, action: "add", name: "Rival" }),
+      },
+      {
+        name: "cuso_seo_read",
+        argsFor: (projectId) => ({ projectId, view: "overview" }),
+      },
+      {
+        name: "cuso_seo_work",
+        argsFor: (projectId) => ({ projectId, action: "request_ideas" }),
       },
       {
         name: "cuso_billing_portal",
@@ -1067,7 +1312,17 @@ describe("CMO MCP Phase 2: Trend Radar, Competitors, SEO, Billing Portal, Resour
     ];
 
     for (const makeUri of resourceUris) {
-      // 1. pending_payment blocked
+      // 1. invalid UUID rejected as InvalidParams (-32602)
+      const invalidUuidRes = await rpcCall<{
+        error?: { code: number; message: string };
+      }>(ACTIVE_OAUTH_CALLER, {
+        method: "resources/read",
+        params: { uri: makeUri("not-a-uuid") },
+      });
+      expect(invalidUuidRes.data.error?.code).toBe(-32602);
+      expect(invalidUuidRes.data.error?.message).toContain("UUID");
+
+      // 2. pending_payment blocked
       const pendingRes = await rpcCall<{ error?: { message: string } }>(
         PENDING_AGENT_CALLER_A,
         {
@@ -1077,7 +1332,7 @@ describe("CMO MCP Phase 2: Trend Radar, Competitors, SEO, Billing Portal, Resour
       );
       expect(pendingRes.data.error).toBeDefined();
 
-      // 2. boundProjectId mismatch blocked
+      // 3. boundProjectId mismatch blocked
       const mismatchRes = await rpcCall<{ error?: { message: string } }>(
         ACTIVE_AGENT_CALLER_A,
         {
@@ -1087,7 +1342,7 @@ describe("CMO MCP Phase 2: Trend Radar, Competitors, SEO, Billing Portal, Resour
       );
       expect(mismatchRes.data.error).toBeDefined();
 
-      // 3. cross-tenant not found
+      // 4. cross-tenant not found
       const crossRes = await rpcCall<{
         error?: { code: number; message: string };
       }>(ACTIVE_OAUTH_CALLER, {
@@ -1095,6 +1350,82 @@ describe("CMO MCP Phase 2: Trend Radar, Competitors, SEO, Billing Portal, Resour
         params: { uri: makeUri(PROJECT_B) },
       });
       expect(crossRes.data.error).toBeDefined();
+    }
+
+    // 5. HTTPException(404) on a Phase 2 resource maps to ResourceNotFoundError with sanitized message
+    h.getCmoCompetitors.mockRejectedValueOnce(
+      new HTTPException(404, {
+        message: "Missing competitor on https://app.sokosumi.com/cmo",
+      }),
+    );
+    const http404Res = await rpcCall<{
+      error?: { code: number; message: string; data?: { uri?: string } };
+    }>(ACTIVE_OAUTH_CALLER, {
+      method: "resources/read",
+      params: { uri: `cuso://projects/${PROJECT_A}/competitors` },
+    });
+    expect(http404Res.data.error?.code).toBe(-32602);
+    expect(http404Res.data.error?.data).toEqual({
+      uri: `cuso://projects/${PROJECT_A}/competitors`,
+    });
+    expect(http404Res.raw).not.toMatch(/sokosumi/i);
+  });
+
+  it("enforces clean readOnlyHint and destructiveHint annotations across all 29 MCP tools", async () => {
+    const toolsRes = await rpcCall<{
+      result: {
+        tools: Array<{
+          name: string;
+          annotations?: {
+            readOnlyHint?: boolean;
+            destructiveHint?: boolean;
+          };
+        }>;
+      };
+    }>(ACTIVE_OAUTH_CALLER, {
+      method: "tools/list",
+      params: {},
+    });
+    const byName = new Map(
+      toolsRes.data.result.tools.map((tool) => [tool.name, tool.annotations]),
+    );
+    expect(byName.size).toBe(29);
+
+    const pureReadTools = [
+      "cuso_plans",
+      "cuso_skills_read",
+      "cuso_list",
+      "cuso_get_status",
+      "cuso_wait",
+      "cuso_chat_history",
+      "cuso_piece_text_read",
+      "cuso_tiktok_creator_read",
+      "cuso_agent_tokens_list",
+      "cuso_trends_watchlist_list",
+      "cuso_trends_breakouts",
+      "cuso_trends_post_detail",
+      "cuso_competitors_read",
+      "cuso_seo_read",
+    ];
+    for (const name of pureReadTools) {
+      expect(byName.get(name), `${name} must be readOnly`).toMatchObject({
+        readOnlyHint: true,
+        destructiveHint: false,
+      });
+    }
+
+    const destructiveTools = [
+      "cuso_connect_channel",
+      "cuso_draft_manage",
+      "cuso_agent_tokens_revoke",
+      "cuso_trends_watchlist_manage",
+      "cuso_competitors_manage",
+    ];
+    for (const name of destructiveTools) {
+      expect(byName.get(name), `${name} must be destructive`).toMatchObject({
+        readOnlyHint: false,
+        destructiveHint: true,
+      });
     }
   });
 
@@ -1168,9 +1499,10 @@ describe("CMO MCP Phase 2: Trend Radar, Competitors, SEO, Billing Portal, Resour
     });
     const reviewText =
       reviewPromptRes.data.result.messages[0]?.content.text ?? "";
-    expect(reviewText).toContain("cuso_competitors(action='moves')");
+    expect(reviewText).toContain("cuso_competitors_read(view='moves')");
     expect(reviewText).toContain("cuso_trends_breakouts");
-    expect(reviewText).toContain("cuso_seo(action='overview')");
+    expect(reviewText).toContain("cuso_seo_read(view='overview')");
+    expect(reviewText).toContain("section: 'reports'");
     expect(reviewText).not.toMatch(/sokosumi|\u2728|—|–/i);
   });
 });

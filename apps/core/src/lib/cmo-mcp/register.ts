@@ -11,7 +11,7 @@ import prisma from "@/lib/db/prisma";
 import { recordCoreWarning } from "@/lib/evlog";
 import { messageSafeErrorFields } from "@/lib/safe-error-fields";
 import { cmoPaidFor } from "@/services/cmo-billing.service";
-import { getCmoCatalog } from "@/services/cmo-catalog.service";
+import { type CmoCatalog, getCmoCatalog } from "@/services/cmo-catalog.service";
 import { startCmoPlanCheckout } from "@/services/cmo-checkout.service";
 import { provisionPendingCmoProject } from "@/services/cmo-hiring.service";
 
@@ -162,16 +162,70 @@ function isPrivateOrReservedIpv6(ip: string): boolean {
   return false;
 }
 
+export interface CmoMcpPlanSummary {
+  tier: string;
+  name: string;
+  interval: "month" | "year";
+  credits: number;
+  priceAmount: number;
+  currency: string;
+}
+
+export function formatCmoCatalogPlans(
+  catalog: CmoCatalog | null,
+  interval?: "month" | "year",
+): CmoMcpPlanSummary[] {
+  if (!catalog) return [];
+  return catalog.plans
+    .filter((plan) => (interval ? plan.interval === interval : true))
+    .map((plan) => ({
+      tier: plan.tier,
+      name: plan.name,
+      interval: plan.interval,
+      credits: plan.credits,
+      priceAmount: plan.priceAmount,
+      currency: plan.currency,
+    }));
+}
+
 export const cusoRegisterInputSchema = z.object({
-  ownerEmail: z.email("Provide a valid owner email address."),
+  ownerEmail: z
+    .email("Provide a valid owner email address.")
+    .describe(
+      "Business owner's email address for the new CMO.xyz account and Polar billing receipt.",
+    ),
   websiteUrl: z
     .string()
     .trim()
     .min(3, "Provide the business website URL.")
-    .max(2048),
-  planTier: z.string().trim().min(1).max(64).optional(),
-  billingInterval: z.enum(["month", "year"]).optional(),
-  timeZone: z.string().trim().min(1).max(100).optional(),
+    .max(2048)
+    .describe(
+      "Public http(s) URL of the business website Cuso will research (for example https://acme.io).",
+    ),
+  planTier: z
+    .string()
+    .trim()
+    .min(1)
+    .max(64)
+    .optional()
+    .describe(
+      "Optional CMO.xyz plan tier from cuso_plans (defaults to the starter tier for the chosen billingInterval).",
+    ),
+  billingInterval: z
+    .enum(["month", "year"])
+    .optional()
+    .describe(
+      "Polar subscription billing cadence: 'month' (default) or 'year'.",
+    ),
+  timeZone: z
+    .string()
+    .trim()
+    .min(1)
+    .max(100)
+    .optional()
+    .describe(
+      "Optional IANA time zone for Cuso's publishing calendar and routines (for example America/New_York or Europe/Berlin).",
+    ),
 });
 
 export type CusoRegisterInput = z.infer<typeof cusoRegisterInputSchema>;
@@ -186,6 +240,7 @@ export interface CusoRegisterResult {
   websiteUrl: string;
   planTier: string | null;
   billingInterval: "month" | "year";
+  availablePlans: CmoMcpPlanSummary[];
   checkoutUrl: string;
   status: "awaiting_subscription";
   instructions: string;
@@ -626,6 +681,7 @@ export async function registerCusoForAgent(input: {
       websiteUrl: cuso.websiteUrl,
       planTier: selectedTier ?? null,
       billingInterval,
+      availablePlans: formatCmoCatalogPlans(catalog, billingInterval),
       checkoutUrl: checkout.url,
       status: "awaiting_subscription",
       instructions: [
