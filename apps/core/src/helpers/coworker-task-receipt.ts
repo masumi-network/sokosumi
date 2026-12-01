@@ -1,10 +1,12 @@
 import type { TaskPaymentClaim } from "@sokosumi/database";
+import { PrismaRaw } from "@sokosumi/database/client";
 import { sharedTable } from "@sokosumi/database/sql-tables";
 import { masumiClients } from "@/clients/masumi";
 import { getEnv } from "@/config/env";
 import { badGateway, internalServerError } from "@/helpers/error";
 import type { NetworkScope } from "@/lib/db/network-scope";
 import prisma from "@/lib/db/prisma";
+import type { Network } from "@/lib/network";
 import { parsePurchasePayload } from "@/services/task-payment-claim.service";
 
 // Proves the intended seller receipt for a Coworker Task. Core tracks only the
@@ -35,7 +37,14 @@ const NO_CLAIM: TaskSellerReceipt = {
   withdrawnForSeller: [],
 };
 
-async function newestMainnetClaim(scope: NetworkScope, taskId: string) {
+/** The `network` a claim stores in a Network's table, as SQL text, never a bind. */
+const STORED_NETWORK = {
+  mainnet: PrismaRaw.raw("'Mainnet'"),
+  preprod: PrismaRaw.raw("'Preprod'"),
+} as const satisfies Record<Network, PrismaRaw.Sql>;
+
+async function newestNetworkClaim(scope: NetworkScope, taskId: string) {
+  const stored = STORED_NETWORK[scope.network];
   const [claim] = await scope.networkDb.$queryRaw<
     Pick<
       TaskPaymentClaim,
@@ -45,7 +54,7 @@ async function newestMainnetClaim(scope: NetworkScope, taskId: string) {
     SELECT c."blockchainIdentifier", c."purchasePayload", c.status::text
     FROM ${scope.networkTable("task_payment_claim")} c
     JOIN ${sharedTable("taskEvent")} e ON e.id = c."taskEventId"
-    WHERE c.network = 'Mainnet' AND e."taskId" = ${taskId}
+    WHERE c.network = ${stored} AND e."taskId" = ${taskId}
     ORDER BY c."createdAt" DESC LIMIT 1
   `;
   return claim;
@@ -54,7 +63,7 @@ async function newestMainnetClaim(scope: NetworkScope, taskId: string) {
 export async function resolveTaskSellerReceipt(
   taskId: string,
   db: Pick<typeof prisma, "taskPaymentClaim"> = prisma,
-  options: { signal?: AbortSignal; mainnetScope?: NetworkScope } = {},
+  options: { signal?: AbortSignal; scope?: NetworkScope } = {},
 ): Promise<TaskSellerReceipt> {
   // The pilot has one payment per task, so the newest claim is the one to
   // prove. Known limitation: if a task is later re-charged (a second claim),
@@ -62,9 +71,9 @@ export async function resolveTaskSellerReceipt(
   // would then read as settled:false. A claim whose TaskEvent was deleted
   // (taskEventId set null) is not found either. Revisit with a status-aware
   // selection if re-charging Coworker tasks becomes a real flow.
-  const scope = options.mainnetScope;
+  const { scope } = options;
   const claim = scope
-    ? await newestMainnetClaim(scope, taskId)
+    ? await newestNetworkClaim(scope, taskId)
     : await db.taskPaymentClaim.findFirst({
         // Same network scope as the claim sync: only this deployment's node can
         // resolve the claim.

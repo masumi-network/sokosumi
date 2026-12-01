@@ -1,13 +1,12 @@
 import { createRoute, z } from "@hono/zod-openapi";
 import { requireTaskReadForRouteVars } from "@/helpers/access-control";
 import { resolveTaskSellerReceipt } from "@/helpers/coworker-task-receipt";
-import { requireMainnetMasumiPayment } from "@/helpers/mainnet-masumi-payment";
 import { jsonErrorResponse, jsonSuccessResponse } from "@/helpers/openapi";
 import { ok } from "@/helpers/response";
 import { networkUsesSharedSchema } from "@/lib/db/network-scope";
 import prisma from "@/lib/db/prisma";
 import type { OpenAPIHonoWithAuth } from "@/lib/hono";
-import { resolveCallerNetwork } from "@/middleware/network-scope";
+import { paymentScope, requestNetwork } from "@/middleware/network-scope";
 
 const paramsSchema = z.object({
   id: z.string().openapi({
@@ -55,15 +54,26 @@ export default function mount(app: OpenAPIHonoWithAuth) {
   app.openapi(route, async (c) => {
     const { id } = c.req.valid("param");
 
-    await requireTaskReadForRouteVars(c.var, id, prisma);
+    const task = await requireTaskReadForRouteVars(c.var, id, prisma);
 
-    requireMainnetMasumiPayment(c.var.networkScope);
+    // Split: the request's own Network; a refused scope answers its 403. A
+    // Coworker that names Preprod reads it by the rule its payment was
+    // admitted by: the Task's billed party has Preprod.
+    const scope = networkUsesSharedSchema()
+      ? undefined
+      : c.var.authContext?.actor === "coworker" &&
+          requestNetwork(c) === "preprod"
+        ? await paymentScope(c, {
+            billed: {
+              userId: task.ownerId,
+              organizationId: task.organizationId,
+            },
+            db: prisma,
+          })
+        : c.var.networkScope;
     const receipt = await resolveTaskSellerReceipt(id, prisma, {
       signal: c.req.raw.signal,
-      ...(!networkUsesSharedSchema() &&
-      resolveCallerNetwork(c).network === "mainnet"
-        ? { mainnetScope: c.var.networkScope }
-        : {}),
+      ...(scope ? { scope } : {}),
     });
 
     return ok(c, taskSellerReceiptSchema.parse(receipt));

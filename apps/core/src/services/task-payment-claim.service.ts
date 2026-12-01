@@ -2,13 +2,15 @@ import { z } from "@hono/zod-openapi";
 import * as Sentry from "@sentry/node";
 import { type Prisma, TaskPaymentClaimStatus } from "@sokosumi/database";
 import type { MasumiTaskPurchaseInput } from "@sokosumi/masumi/clients";
+import { CORE_API_ERROR_KINDS } from "@sokosumi/utils";
 import { createError } from "evlog";
 import { v4 as uuidv4, v7 as uuidv7 } from "uuid";
 
 import { masumiClients } from "@/clients/masumi";
 import { getEnv } from "@/config/env";
 import { conflict } from "@/helpers/error";
-import { networkStamp } from "@/helpers/preprod-control";
+import { networkStamp, readPreprodControl } from "@/helpers/preprod-control";
+import { chargesCredits } from "@/lib/credits/policy";
 import {
   COMPENSATED_SPEND_CONSUMPTIONS_SELECT,
   refund,
@@ -180,6 +182,53 @@ async function fenced<T>(
       throw new ClaimFenceRefusal(error, purchaseId);
     throw error;
   }
+}
+
+/**
+ * The fence of an operator's action on a claim. Mainnet: none, and nothing is
+ * read. Preprod: the generation read once at the start of the request, as an
+ * admitted claim's, so a pause passes and a raise or an unreadable control
+ * refuses each write. Unreadable now is the retryable 503.
+ */
+async function operatorFence(
+  scope: NetworkScope,
+): Promise<PreprodClaimFence | undefined> {
+  // A refusing scope throws its own refusal on this read.
+  if (scope.network === "mainnet") return undefined;
+  const control = await readPreprodControl();
+  if (control.state === "unavailable") {
+    throw new DetachedNetworkRefusal(
+      CORE_API_ERROR_KINDS.PREPROD_CONTROL_UNAVAILABLE,
+    );
+  }
+  return preprodClaimFence(control.generation);
+}
+
+/**
+ * Runs an operator's action. A write its fence refused wrote nothing: the
+ * request answers with the fence's own refusal (409 for another generation,
+ * 503 while unreadable); a lease already taken runs out by itself.
+ */
+async function asOperator<T>(action: () => Promise<T>): Promise<T> {
+  try {
+    return await action();
+  } catch (error) {
+    if (error instanceof ClaimFenceRefusal) throw error.refusal;
+    throw error;
+  }
+}
+
+/**
+ * An operator's close says whether credits came back: a Preprod claim took
+ * none, so its close restores none (decision 3 of 2026-11-28).
+ */
+function operatorResult(
+  scope: NetworkScope,
+  result: TaskPaymentClaimProcessResult,
+): TaskPaymentClaimProcessResult {
+  return result.status === "refunded" && !chargesCredits(scope.network)
+    ? { ...result, compensated: false }
+    : result;
 }
 
 /**
@@ -488,14 +537,26 @@ export interface ReviewedTaskPaymentClaimActionInput {
  */
 async function recordTaskPaymentClaimAction(
   scope: NetworkScope,
-  entry: {
-    claimId: string;
-    action: "resolve" | "retry" | "refund";
-    operatorId: string;
-    reason: string;
-  },
+  fence: PreprodClaimFence | undefined,
+  entry: TaskPaymentClaimActionEntry,
 ): Promise<void> {
-  await claimDb(scope).taskPaymentClaimAction.create({
+  await claimWrite(scope, fence, (db) =>
+    insertTaskPaymentClaimAction(db, entry),
+  );
+}
+
+interface TaskPaymentClaimActionEntry {
+  claimId: string;
+  action: "resolve" | "retry" | "refund";
+  operatorId: string;
+  reason: string;
+}
+
+async function insertTaskPaymentClaimAction(
+  db: NetworkDb,
+  entry: TaskPaymentClaimActionEntry,
+): Promise<void> {
+  await db.taskPaymentClaimAction.create({
     data: {
       claimId: entry.claimId,
       action: entry.action,
@@ -707,6 +768,7 @@ export async function processTaskPaymentClaim(
       processingToken,
       error instanceof Error ? error.message : String(error),
       fence,
+      claim.purchasePayload,
     );
     throw error;
   }
@@ -840,40 +902,47 @@ export async function retryReviewedTaskPaymentClaim(
   input: ReviewedTaskPaymentClaimActionInput,
 ): Promise<boolean> {
   const { claimId, operatorId, reason } = input;
+  const fence = await operatorFence(scope);
   const leaseExpiredAt = new Date(Date.now() - PROCESSING_LEASE_MS);
-  const updated = await claimDb(scope).taskPaymentClaim.updateMany({
-    where: {
-      id: claimId,
-      network: claimNetwork(scope),
-      status: TaskPaymentClaimStatus.PENDING,
-      reviewRequiredAt: { not: null },
-      OR: [
-        { processingStartedAt: null },
-        { processingStartedAt: { lt: leaseExpiredAt } },
-      ],
-    },
-    data: {
-      // Acquisition increments this to 2, forcing resolve-first before POST.
-      attemptCount: 1,
-      failureReason: null,
-      nextAttemptAt: new Date(),
-      processingStartedAt: null,
-      processingToken: null,
-      reviewRequiredAt: null,
-    },
-  });
-  if (updated.count !== 1) {
-    return false;
-  }
-  // `failureReason` above is cleared by design, so the operator decision would
-  // otherwise leave no trace at all once the retry succeeds.
-  await recordTaskPaymentClaimAction(scope, {
-    claimId,
-    action: "retry",
-    operatorId,
-    reason,
-  });
-  return true;
+  // Mainnet: the reset, then its action row, statement by statement. Preprod:
+  // both in one transaction under the fence.
+  return await asOperator(() =>
+    claimWrite(scope, fence, async (db) => {
+      const updated = await db.taskPaymentClaim.updateMany({
+        where: {
+          id: claimId,
+          network: claimNetwork(scope),
+          status: TaskPaymentClaimStatus.PENDING,
+          reviewRequiredAt: { not: null },
+          OR: [
+            { processingStartedAt: null },
+            { processingStartedAt: { lt: leaseExpiredAt } },
+          ],
+        },
+        data: {
+          // Acquisition increments this to 2, forcing resolve-first before POST.
+          attemptCount: 1,
+          failureReason: null,
+          nextAttemptAt: new Date(),
+          processingStartedAt: null,
+          processingToken: null,
+          reviewRequiredAt: null,
+        },
+      });
+      if (updated.count !== 1) {
+        return false;
+      }
+      // `failureReason` above is cleared by design, so the operator decision would
+      // otherwise leave no trace at all once the retry succeeds.
+      await insertTaskPaymentClaimAction(db, {
+        claimId,
+        action: "retry",
+        operatorId,
+        reason,
+      });
+      return true;
+    }),
+  );
 }
 
 /**
@@ -885,31 +954,43 @@ export async function refundReviewedTaskPaymentClaim(
   scope: NetworkScope,
   input: ReviewedTaskPaymentClaimActionInput,
 ): Promise<TaskPaymentClaimProcessResult> {
-  const claim = await acquireTaskPaymentClaim(scope, input.claimId, {
-    ignoreSchedule: true,
-    requireReview: true,
-  });
-  if (!claim) {
-    return { status: "skipped" };
-  }
-  const processingToken = claim.processingToken;
-  if (!processingToken) {
-    throw new Error(`Task payment claim ${claim.id} has no processing token`);
-  }
+  const fence = await operatorFence(scope);
+  return await asOperator(async () => {
+    const claim = await acquireTaskPaymentClaim(
+      scope,
+      input.claimId,
+      {
+        ignoreSchedule: true,
+        requireReview: true,
+      },
+      fence,
+    );
+    if (!claim) {
+      return { status: "skipped" };
+    }
+    const processingToken = claim.processingToken;
+    if (!processingToken) {
+      throw new Error(`Task payment claim ${claim.id} has no processing token`);
+    }
 
-  await recordTaskPaymentClaimAction(scope, {
-    claimId: claim.id,
-    action: "refund",
-    operatorId: input.operatorId,
-    reason: input.reason,
-  });
+    await recordTaskPaymentClaimAction(scope, fence, {
+      claimId: claim.id,
+      action: "refund",
+      operatorId: input.operatorId,
+      reason: input.reason,
+    });
 
-  return await finalizePermanentFailure(
-    scope,
-    claim.id,
-    processingToken,
-    `Administrator ${input.operatorId} refunded claim: ${input.reason}`,
-  );
+    return operatorResult(
+      scope,
+      await finalizePermanentFailure(
+        scope,
+        claim.id,
+        processingToken,
+        `Administrator ${input.operatorId} refunded claim: ${input.reason}`,
+        fence,
+      ),
+    );
+  });
 }
 
 /**
@@ -921,11 +1002,27 @@ export async function resolveReviewedTaskPaymentClaim(
   scope: NetworkScope,
   input: ReviewedTaskPaymentClaimActionInput,
 ): Promise<TaskPaymentClaimProcessResult> {
+  const fence = await operatorFence(scope);
+  return await asOperator(async () =>
+    operatorResult(scope, await resolveUnderFence(scope, input, fence)),
+  );
+}
+
+async function resolveUnderFence(
+  scope: NetworkScope,
+  input: ReviewedTaskPaymentClaimActionInput,
+  fence: PreprodClaimFence | undefined,
+): Promise<TaskPaymentClaimProcessResult> {
   const { claimId, operatorId, reason } = input;
-  const claim = await acquireTaskPaymentClaim(scope, claimId, {
-    ignoreSchedule: true,
-    requireReview: true,
-  });
+  const claim = await acquireTaskPaymentClaim(
+    scope,
+    claimId,
+    {
+      ignoreSchedule: true,
+      requireReview: true,
+    },
+    fence,
+  );
   if (!claim) {
     return { status: "skipped" };
   }
@@ -939,7 +1036,7 @@ export async function resolveReviewedTaskPaymentClaim(
   // not exist or for a claim another worker holds. Writing only once the lease
   // is ours keeps the log to decisions that actually took effect. Still before
   // the remote call, so a crash mid-resolve leaves the intent recorded.
-  await recordTaskPaymentClaimAction(scope, {
+  await recordTaskPaymentClaimAction(scope, fence, {
     claimId: claim.id,
     action: "resolve",
     operatorId,
@@ -958,6 +1055,7 @@ export async function resolveReviewedTaskPaymentClaim(
       processingToken,
       parseFailureReason,
       true,
+      fence,
     );
   }
 
@@ -972,6 +1070,7 @@ export async function resolveReviewedTaskPaymentClaim(
       claim.id,
       resolved.value.id,
       processingToken,
+      fence,
     );
     return { status: "purchased", purchaseId: resolved.value.id };
   }
@@ -984,6 +1083,7 @@ export async function resolveReviewedTaskPaymentClaim(
       claim.id,
       processingToken,
       `Operator resolve confirmed ${resolved.error.kind}: ${resolved.error.message}`,
+      fence,
     );
   }
   return await finalizeAmbiguousFailure(
@@ -992,6 +1092,7 @@ export async function resolveReviewedTaskPaymentClaim(
     processingToken,
     resolved.error.message,
     true,
+    fence,
   );
 }
 
@@ -1022,6 +1123,7 @@ async function escalateUnprocessableTaskPaymentClaim(
   processingToken: string,
   reason: string,
   fence?: PreprodClaimFence,
+  purchasePayload?: Prisma.JsonValue,
 ): Promise<void> {
   try {
     const escalated = await claimWrite(scope, fence, (db) =>
@@ -1052,7 +1154,7 @@ async function escalateUnprocessableTaskPaymentClaim(
     }
   } catch (escalationError) {
     if (fence && escalationError instanceof ClaimFenceRefusal) {
-      recordFenceRefusal(fence, claimId, escalationError);
+      recordFenceRefusal(fence, claimId, escalationError, purchasePayload);
       return;
     }
     // Best-effort: escalation must not abort the remaining batch. It runs in
