@@ -32,7 +32,7 @@ const COMPUTED_SITES: Record<string, { digest: string; reason: string }> = {
     reason: "Documentation tool: browser Blob renderer",
   },
   "scripts/agent-db/seed-auth-fixtures.mjs": {
-    digest: "1adbf1474117fd61d07079c869c61f02387ab3ec6d466a1035544066057079ac",
+    digest: "f4f038f821840eb4007d576244d5247c4e09e808edcd5a7c5ff52f748915729f",
     reason: "Fixture tool: Core dependency resolution",
   },
 };
