@@ -24,7 +24,7 @@ import { resolveSkillsDir } from "./skills.js";
 const PACKAGE = "@masumi_network/sokosumi";
 const REGISTRY_URL = `https://registry.npmjs.org/-/package/${PACKAGE}/dist-tags`;
 const GITHUB_REPO = "masumi-network/sokosumi";
-const RELEASES_URL = `https://api.github.com/repos/${GITHUB_REPO}/releases?per_page=100`;
+const RELEASES_URL = `https://api.github.com/repos/${GITHUB_REPO}/releases?per_page=30`;
 const INSTALL_SH_URL = "https://www.sokosumi.com/cli/install.sh";
 // install.sh writes this into the package folder. An npm registry install
 // replaces the folder, so the marker can't outlive the channel that wrote it.
@@ -270,15 +270,23 @@ function fromGitHub(ctx: UpdateContext): boolean {
   }
 }
 
-/** The highest published `cli-v` release in a GitHub releases list. */
+/**
+ * The highest published `cli-v` release in a GitHub releases list that has
+ * its SHA256SUMS: CLI publish attaches it minutes after the release exists.
+ */
 function newestCliRelease(body: unknown): string | null {
   let newest: string | null = null;
   for (const release of Array.isArray(body) ? body : []) {
-    const { tag_name, draft, prerelease } = (release ?? {}) as Record<
+    const { tag_name, draft, prerelease, assets } = (release ?? {}) as Record<
       string,
       unknown
     >;
     if (draft || prerelease || typeof tag_name !== "string") continue;
+    if (
+      !Array.isArray(assets) ||
+      !assets.some((asset) => asset?.name === "SHA256SUMS")
+    )
+      continue;
     const version = tag_name.startsWith("cli-v") ? tag_name.slice(5) : "";
     if (
       RELEASE.test(version) &&

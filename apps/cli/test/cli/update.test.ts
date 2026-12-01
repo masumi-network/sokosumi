@@ -662,7 +662,8 @@ test("a runtime command never stops for the major-release prompt", async () => {
 
 // An install.sh install: npm's global folder with the channel marker in the package.
 const RELEASES =
-  "https://api.github.com/repos/masumi-network/sokosumi/releases?per_page=100";
+  "https://api.github.com/repos/masumi-network/sokosumi/releases?per_page=30";
+const SUMS = [{ name: "masumi_network-sokosumi.tgz" }, { name: "SHA256SUMS" }];
 const DOWNLOADS =
   "https://github.com/masumi-network/sokosumi/releases/download/cli-v2.2.0";
 const TGZ = "masumi_network-sokosumi-2.2.0.tgz";
@@ -690,11 +691,43 @@ function githubHarness(
       h.fetches.push(url);
       return (
         releases ?? [
-          { tag_name: "macos-v9.0.0", draft: false, prerelease: false },
-          { tag_name: "cli-v2.4.0", draft: true, prerelease: false },
-          { tag_name: "cli-v2.3.0-rc.1", draft: false, prerelease: true },
-          { tag_name: "cli-v2.1.0", draft: false, prerelease: false },
-          { tag_name: "cli-v2.2.0", draft: false, prerelease: false },
+          {
+            tag_name: "macos-v9.0.0",
+            draft: false,
+            prerelease: false,
+            assets: SUMS,
+          },
+          {
+            tag_name: "cli-v2.4.0",
+            draft: true,
+            prerelease: false,
+            assets: SUMS,
+          },
+          {
+            tag_name: "cli-v2.3.0-rc.1",
+            draft: false,
+            prerelease: true,
+            assets: SUMS,
+          },
+          // Released, but CLI publish hasn't attached its files yet.
+          {
+            tag_name: "cli-v2.2.1",
+            draft: false,
+            prerelease: false,
+            assets: [],
+          },
+          {
+            tag_name: "cli-v2.1.0",
+            draft: false,
+            prerelease: false,
+            assets: SUMS,
+          },
+          {
+            tag_name: "cli-v2.2.0",
+            draft: false,
+            prerelease: false,
+            assets: SUMS,
+          },
         ]
       );
     },
@@ -721,7 +754,7 @@ function githubHarness(
   return { ...h, pkg, downloads, installed };
 }
 
-test("an install.sh install checks GitHub's newest cli-v release, not npm", async () => {
+test("an install.sh install checks GitHub's newest cli-v release with SHA256SUMS, not npm", async () => {
   const { ctx, fetches } = githubHarness();
   assert.deepEqual(await getCliUpdate(ctx), {
     current: "2.0.0",
