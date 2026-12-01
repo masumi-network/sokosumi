@@ -1,0 +1,44 @@
+enum NetworkJobKind {
+  FREE
+  PAID
+}
+
+model Job {
+  id             String                 @id @default(uuid(7))
+  workspaceId    String                 @db.Uuid
+  kind           NetworkJobKind         @default(PAID)
+  transactionId  String?                @unique
+  transaction    Transaction?           @relation("TransactionJob", fields: [transactionId], references: [id], onDelete: SetNull)
+  delegationJobs SokoBotDelegationJob[]
+
+  @@map("Job")
+}
+
+model Transaction {
+  id               String            @id @default(uuid(7))
+  amountCents      BigInt
+  job              Job?              @relation("TransactionJob")
+  taskEventCharges TaskEventCharge[]
+
+  @@map("Transaction")
+}
+
+model TaskEventCharge {
+  taskEventId   String
+  network       String
+  transactionId String
+  transaction   Transaction @relation(fields: [transactionId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+
+  @@id([taskEventId, network])
+  @@map("task_event_charge")
+}
+
+model SokoBotDelegationJob {
+  delegationId String @db.Uuid
+  network      String
+  jobId        String
+  job          Job    @relation(fields: [jobId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+
+  @@id([delegationId, network])
+  @@map("soko_bot_delegation_job")
+}
