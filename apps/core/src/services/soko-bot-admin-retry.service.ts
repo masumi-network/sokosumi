@@ -536,13 +536,22 @@ export async function failedRetryInput(
         failed.parentTurnId === null &&
         !(failed.askedByUserId && failed.askedByUserId !== bot.userId)
       ) {
-        const scheduleRow = await scheduleDb().sokoBotSchedule.findFirst({
-          where: {
-            id: origin.scheduleAuthority.scheduleId,
-            sokoBotId: bot.id,
-          },
-          select: OWNER_SCHEDULE_TAINT_SELECT,
-        });
+        const scope = mainnetScope();
+        const net = sharedTxAsNetworkDb(scope, scope.sharedDb);
+        const where = {
+          id: origin.scheduleAuthority.scheduleId,
+          sokoBotId: bot.id,
+        };
+        // The bot's owner is replaced below; the split layout does not join it.
+        const scheduleRow = net
+          ? await net.sokoBotSchedule.findFirst({
+              where,
+              select: OWNER_SCHEDULE_TAINT_SELECT,
+            })
+          : await scope.networkDb.sokoBotSchedule.findFirst({
+              where,
+              select: { ...OWNER_SCHEDULE_TAINT_SELECT, sokoBot: false },
+            });
         if (scheduleRow) {
           ownerSchedule = await resolvePinnedOwnerSchedulePolicy({
             schedule: { ...scheduleRow, sokoBot: { userId: bot.userId } },
