@@ -42,7 +42,7 @@ export const MARKETING_COUNCIL_WRITING_SKILL: WritingSkill = {
   group: "playbooks",
   name: "Marketing Council",
   description:
-    "Use when the owner wants conflicting marketing advisor takes, a stress-test on a big marketing bet, or what a famous marketer would say.",
+    "Use when asked for a marketing council, advisor takes, or bet stress-test. Do NOT load for routine calendar edits, post rewrites, or channel swaps.",
   channels: [],
   optInFlag: "marketingCouncil",
   content: `# Marketing Council

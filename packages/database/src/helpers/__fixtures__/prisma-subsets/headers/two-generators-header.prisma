@@ -1,0 +1,15 @@
+generator sharedClient {
+  provider        = "prisma-client"
+  output          = "__SHARED_OUTPUT__"
+  previewFeatures = ["partialIndexes", "strictUndefinedChecks", "views"]
+}
+
+generator networkClient {
+  provider        = "prisma-client"
+  output          = "__NETWORK_OUTPUT__"
+  previewFeatures = ["partialIndexes", "strictUndefinedChecks", "views"]
+}
+
+datasource db {
+  provider = "postgresql"
+}

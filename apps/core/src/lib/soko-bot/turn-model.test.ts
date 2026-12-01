@@ -815,6 +815,81 @@ describe("selectiveOwnerWakes and wakeModel routing", () => {
       }),
     ).toEqual({});
   });
+
+  it("routes non-review CMO_PRODUCTION_TURN_PREFIX runs to wakeModel under selectiveOwnerWakes without altering review rewrites or frozen versions", () => {
+    const cmoSelective = {
+      ...selectiveWithTerra,
+      profile: "cmo" as const,
+      strongPostWriter: true as const,
+    };
+    const productionId = `${CMO_PRODUCTION_TURN_PREFIX}bot-1:1700000000:1:42`;
+    const rewriteId = `${CMO_PRODUCTION_TURN_PREFIX}bot-1:1700000000:review:42`;
+
+    expect(
+      chooseTurnModel(
+        input({
+          version: cmoSelective,
+          clientTurnId: productionId,
+          preset: true,
+          background: true,
+          classification: { route: "MANAGE_WORK" },
+        }),
+      ),
+    ).toEqual({ model: "openai/gpt-6.1-terra", reason: "cmo_production" });
+
+    expect(
+      chooseTurnModel(
+        input({
+          version: cmoSelective,
+          clientTurnId: rewriteId,
+          preset: true,
+          background: true,
+          classification: { route: "MANAGE_WORK" },
+        }),
+      ),
+    ).toEqual({ model: "openai/gpt-6.2-sol", reason: "post_rewrite" });
+
+    // Without wakeModel or without selectiveOwnerWakes (frozen CMO versions), non-review production stays on version.model.
+    const { wakeModel: _omittedWake, ...selectiveNoWake } = cmoSelective;
+    expect(
+      chooseTurnModel(
+        input({
+          version: selectiveNoWake,
+          clientTurnId: productionId,
+          preset: true,
+          background: true,
+          classification: { route: "MANAGE_WORK" },
+        }),
+      ),
+    ).toEqual({ model: "openai/gpt-6-luna", reason: "default" });
+
+    const { selectiveOwnerWakes: _omittedSelective, ...frozenCmo } =
+      cmoSelective;
+    expect(
+      chooseTurnModel(
+        input({
+          version: frozenCmo,
+          clientTurnId: productionId,
+          preset: true,
+          background: true,
+          classification: { route: "MANAGE_WORK" },
+        }),
+      ),
+    ).toEqual({ model: "openai/gpt-6-luna", reason: "default" });
+
+    // Non-CMO profile with CMO_PRODUCTION_TURN_PREFIX never uses the CMO production route.
+    expect(
+      chooseTurnModel(
+        input({
+          version: selectiveWithTerra,
+          clientTurnId: productionId,
+          preset: true,
+          background: true,
+          classification: { route: "MANAGE_WORK" },
+        }),
+      ),
+    ).toEqual({ model: "openai/gpt-6-luna", reason: "default" });
+  });
 });
 
 describe("strongPostWriter opt-in routing", () => {

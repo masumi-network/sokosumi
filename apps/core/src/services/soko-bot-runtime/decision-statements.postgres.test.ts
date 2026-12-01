@@ -172,6 +172,7 @@ describe.runIf(enabled)("Mainnet decision statements", () => {
       data: [null, "mainnet"].map((network) => ({
         turnId,
         toolCallId: `old-${network}`,
+        createdAt: new Date("2000-01-01"),
         updatedAt: new Date("2000-01-01"),
         kind: "JOB" as const,
         action: "hire_agent",
@@ -283,11 +284,14 @@ describe.runIf(enabled)("Mainnet decision statements", () => {
     }
     if (process.env.DECISION_GATE_OUT) {
       // The same recorder runs on the previous release, where the link is intentionally absent.
-      const [counts] = await prisma.$queryRaw<Record<string, number>[]>`SELECT
-          count(*) FILTER(WHERE d."jobId" IS NOT NULL AND l."delegationId" IS NULL AND d."updatedAt">=TIMESTAMP '2001-01-01')::int AS job_without_link,
-          count(*) FILTER(WHERE l."delegationId" IS NOT NULL AND d."jobId" IS DISTINCT FROM l."jobId")::int AS link_differs_from_column,
-          count(*) FILTER(WHERE l."delegationId" IS NOT NULL AND d.network IS DISTINCT FROM l.network)::int AS link_differs_from_tag
-          FROM public.soko_bot_delegation d LEFT JOIN public.soko_bot_delegation_job l ON l."delegationId"=d.id WHERE d."turnId"=${turnId}::uuid`;
+      const { delegationJobGateSql } = await import(
+        "@/test-fixtures/delegation-job"
+      );
+      const [counts] = await prisma.$queryRawUnsafe<Record<string, number>[]>(
+        delegationJobGateSql("mainnet", "turnId"),
+        "2001-01-01",
+        turnId,
+      );
       await appendFile(
         process.env.DECISION_GATE_OUT,
         JSON.stringify({
@@ -300,6 +304,7 @@ describe.runIf(enabled)("Mainnet decision statements", () => {
         job_without_link: 0,
         link_differs_from_column: 0,
         link_differs_from_tag: 0,
+        column_names_missing_job: 0,
       });
     }
   }, 60000);
