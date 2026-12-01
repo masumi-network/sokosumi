@@ -175,7 +175,7 @@ export function ContactsWorkspaceHeader({
           )}
           <Button
             size="sm"
-            variant="primary"
+            variant="ghost"
             className="h-10 md:h-8"
             onClick={() => onDialog("add")}
           >

@@ -1,4 +1,4 @@
-# Tables are a sheet: one focused grid, range selection, a session undo
+# Tables are a sheet, in a tab of their own; Contacts wear the same chrome
 
 - Status: Accepted
 - Date: 2026-12-01
@@ -16,6 +16,10 @@ Patrick asked for Tables to be at least as usable as Google Sheets, and more min
 - **Quiet per-table preferences stay in the browser.** Row height (compact 24, comfortable 32, tall 48) and the number of frozen columns are saved per table in `localStorage`. They are not part of a saved view; Core's view model has filters, a sort and hidden columns only.
 - **Filters gain operators in Core.** `tableFilterSchema` adds `not_equals`, `starts_with`, `gt` and `lt`. Numbers compare as numbers, dates (YYYY-MM-DD) as text; a greater-than and a less-than on one column make a range.
 - **A paste wider than the table adds columns.** Their ids are chosen on the page and their types are read from the pasted values (`sheet-columns.ts`); the column update goes first, then the values.
+
+- **Tables are a tab, not a Files view.** Records now reads Contacts, Tables, Files. `/tables` lists them (one toolbar, a quiet three-column list, New table, Paste from a spreadsheet) and `/tables/[id]` is the sheet. `/drive/tables/:id` and `/drive?view=tables` redirect (308) in `next.config.ts`; Core, Soko Bot and web links now write `/tables/...`. Files keeps "Open as table" on a file and no longer lists tables. The code stays under `app/(app)/drive/tables/` so the many `@/app/drive/tables/...` imports do not move.
+- **Contacts take the chrome, not a rewrite.** The Contacts page was already a grid with inline editing, and carries lists, companies, the map, Find people, imports, merge and a detail panel. It keeps all of that and takes the sheet's look: full-bleed under the app bar, 32 px rows and header, no hover tint, quiet ghost controls, the status line as the grid's footer. The feature inventory is `contacts-feature-inventory.md`. Group by, a column menu and fill on Contacts need the data model the Tables work did not touch and are not here.
+- **A paste can start a table.** `planPastedTable` reads TSV from the clipboard into typed columns (number, date, checkbox, link, email, a select when a few short labels repeat) and creates the table through the same batch path as an import. CSV import uses the same detection.
 
 ## Considered options
 

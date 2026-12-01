@@ -79,10 +79,14 @@ export function ContactsPresetTabs({
         // Clicking the selected preset again would clear it; keep it.
         if (value) onViewChange(value);
       }}
-      className="justify-start overflow-x-auto"
+      className="justify-start gap-0.5 overflow-x-auto bg-transparent p-0"
     >
       {CONTACT_PRESET_IDS.map((preset) => (
-        <ToggleGroupItem key={preset} value={preset} className="flex-none">
+        <ToggleGroupItem
+          key={preset}
+          value={preset}
+          className="text-muted-foreground data-[state=on]:bg-accent data-[state=on]:text-foreground h-8 flex-none rounded-md bg-transparent shadow-none"
+        >
           {t(`presets.${preset}`)}
         </ToggleGroupItem>
       ))}
@@ -152,7 +156,7 @@ export function ListsMenu<List extends MenuList>({
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
         <Button
-          variant={current ? "secondary" : "outline"}
+          variant={current ? "secondary" : "ghost"}
           size="sm"
           className={cn(TRIGGER, "max-w-64")}
         >
@@ -243,7 +247,7 @@ function CompaniesMenu({
       >
         <PopoverTrigger asChild>
           <Button
-            variant={organization ? "secondary" : "outline"}
+            variant={organization ? "secondary" : "ghost"}
             size="sm"
             className={cn(
               TRIGGER,

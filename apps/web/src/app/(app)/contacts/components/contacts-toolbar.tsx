@@ -180,7 +180,7 @@ export function ContactsFilterBar({
         <DropdownMenuTrigger asChild>
           <Button
             size="sm"
-            variant="outline"
+            variant="ghost"
             className={cn(CONTROL, "gap-1.5 font-normal")}
           >
             <ListFilter aria-hidden className="size-4" />
