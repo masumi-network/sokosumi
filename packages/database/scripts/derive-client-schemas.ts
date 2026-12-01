@@ -250,7 +250,7 @@ export function loadSchemaSources(directory: string): SchemaSource[] {
 
 /** Test-local and scratch configs have no URL or migration history. */
 export function renderGenerationConfig(schema: string): string {
-  return `const command = process.argv[2];\nif (command !== "generate" && command !== "validate") {\n  throw new Error("Client subsets allow only generate/validate");\n}\nexport default { schema: ${JSON.stringify(schema)} };\n`;
+  return `import { assertGenerationCommand } from ${JSON.stringify(path.join(PACKAGE_ROOT, "scripts/generation-only.ts"))};\nassertGenerationCommand();\nexport default { schema: ${JSON.stringify(schema)} };\n`;
 }
 
 // Official generator JSON-RPC, shared with the restricted-client proof.
@@ -534,7 +534,9 @@ export function deriveClientSchemas(
 export function checkClientSchemas(directory: string, expected: Subsets): void {
   exactNames(
     "derived files",
-    readdirSync(directory).sort(),
+    readdirSync(directory)
+      .filter((name) => name !== "README.md")
+      .sort(),
     SIDES.map((side) => `${side}.prisma`).sort(),
   );
   for (const side of SIDES) {

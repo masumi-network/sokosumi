@@ -1,5 +1,4 @@
-import { execFileSync, spawn } from "node:child_process";
-import { createHash } from "node:crypto";
+import { spawn } from "node:child_process";
 import {
   cpSync,
   existsSync,
@@ -23,6 +22,13 @@ import packageJson from "../../package.json" with { type: "json" };
 import networkTables from "../../prisma/network-tables.json" with {
   type: "json",
 };
+import {
+  diffFileMaps,
+  hashDirectory,
+  runBin,
+  runTscCheck,
+  type TscDiagnostic,
+} from "../../scripts/client-candidate-test-helpers.js";
 import { DMMF_GENERATOR_SCRIPT } from "../../scripts/derive-client-schemas.js";
 import expectedRealCrossingFks from "./__fixtures__/prisma-subsets/real-crossing-fks.json" with {
   type: "json",
@@ -34,7 +40,6 @@ const FIXTURES_ROOT = fileURLToPath(
   new URL("./__fixtures__/prisma-subsets", import.meta.url),
 );
 const PRISMA_BIN = path.join(PACKAGE_ROOT, "node_modules/.bin/prisma");
-const TSC_BIN = path.join(PACKAGE_ROOT, "node_modules/.bin/tsc");
 const ACTIVE_GENERATED_DIR = path.join(PACKAGE_ROOT, "src/generated/prisma");
 const REAL_PRISMA_DIR = path.join(PACKAGE_ROOT, "prisma");
 
@@ -117,86 +122,6 @@ interface CrossingForeignKeyEntry {
   onDelete: string;
   onUpdate: string;
   status: "kept" | "retires in 54-7" | "retires in 54-13";
-}
-
-interface CommandResult {
-  status: number | null;
-  signal: NodeJS.Signals | null;
-  stdout: string;
-  stderr: string;
-}
-
-function runBin(
-  bin: string,
-  args: string[],
-  cwd: string,
-  envOverrides?: Record<string, string | undefined>,
-): CommandResult {
-  try {
-    const stdout = execFileSync(bin, args, {
-      cwd,
-      encoding: "utf8",
-      env: { ...process.env, ...envOverrides },
-      stdio: ["pipe", "pipe", "pipe"],
-    });
-    return { status: 0, signal: null, stdout, stderr: "" };
-  } catch (error) {
-    const failed = error as {
-      status?: number | null;
-      signal?: NodeJS.Signals | null;
-      stdout?: string;
-      stderr?: string;
-    };
-    return {
-      status: failed.status ?? 1,
-      signal: failed.signal ?? null,
-      stdout: failed.stdout ?? "",
-      stderr: failed.stderr ?? "",
-    };
-  }
-}
-
-function hashDirectory(rootDir: string): {
-  files: Map<string, string>;
-  treeDigest: string;
-} {
-  const files = new Map<string, string>();
-  const walk = (dir: string) => {
-    const entries = readdirSync(dir, { withFileTypes: true }).sort((a, b) =>
-      a.name < b.name ? -1 : a.name > b.name ? 1 : 0,
-    );
-    for (const entry of entries) {
-      const fullPath = path.join(dir, entry.name);
-      if (entry.isDirectory()) {
-        walk(fullPath);
-      } else {
-        const rel = path.relative(rootDir, fullPath).split(path.sep).join("/");
-        const fileHash = createHash("sha256")
-          .update(readFileSync(fullPath))
-          .digest("hex");
-        files.set(rel, fileHash);
-      }
-    }
-  };
-  walk(rootDir);
-
-  const treeHash = createHash("sha256");
-  for (const [rel, fileHash] of [...files.entries()].sort(([a], [b]) =>
-    a < b ? -1 : a > b ? 1 : 0,
-  )) {
-    treeHash.update(`${rel}\0${fileHash}\n`);
-  }
-  return { files, treeDigest: treeHash.digest("hex") };
-}
-
-function diffFileMaps(
-  before: Map<string, string>,
-  after: Map<string, string>,
-): string[] {
-  const keys = new Set([...before.keys(), ...after.keys()]);
-  return [...keys]
-    .filter((key) => before.get(key) !== after.get(key))
-    .sort((a, b) => a.localeCompare(b));
 }
 
 function renderTemplate(
@@ -504,65 +429,6 @@ async function readGeneratedMetadata(clientDir: string): Promise<{
     ),
     enumExports: Object.keys(enumsMod).sort((a, b) => a.localeCompare(b)),
   };
-}
-
-interface TscDiagnostic {
-  file: string;
-  line: number;
-  code: string;
-  message: string;
-}
-
-function runTscCheck(
-  scratchRoot: string,
-  probeDir: string,
-  files: Record<string, string>,
-): { status: number | null; diagnostics: TscDiagnostic[]; raw: string } {
-  rmSync(probeDir, { recursive: true, force: true });
-  mkdirSync(probeDir, { recursive: true });
-  for (const [name, content] of Object.entries(files)) {
-    writeFileSync(path.join(probeDir, name), content);
-  }
-  writeFileSync(
-    path.join(probeDir, "tsconfig.json"),
-    JSON.stringify(
-      {
-        compilerOptions: {
-          target: "ES2023",
-          module: "NodeNext",
-          moduleResolution: "NodeNext",
-          strict: true,
-          strictNullChecks: true,
-          noEmit: true,
-          skipLibCheck: true,
-          noUnusedLocals: true,
-          allowImportingTsExtensions: true,
-          typeRoots: [path.join(scratchRoot, "node_modules/@types")],
-        },
-        include: ["./*.ts"],
-      },
-      null,
-      2,
-    ),
-  );
-  const res = runBin(
-    TSC_BIN,
-    ["--project", path.join(probeDir, "tsconfig.json"), "--pretty", "false"],
-    probeDir,
-  );
-  const raw = `${res.stdout}\n${res.stderr}`.trim();
-  const diagnostics: TscDiagnostic[] = [];
-  for (const line of raw.split("\n")) {
-    const match = /^(.+?)\((\d+),\d+\): error (TS\d+): (.+)$/.exec(line.trim());
-    if (!match) continue;
-    diagnostics.push({
-      file: path.basename(match[1]),
-      line: Number(match[2]),
-      code: match[3],
-      message: match[4],
-    });
-  }
-  return { status: res.status, diagnostics, raw };
 }
 
 interface PositiveCaseSpec {

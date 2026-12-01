@@ -47,7 +47,7 @@
     "prisma/network-tables.json"
   ],
   "scripts": {
-    "prisma:generate": "pnpm exec prisma generate --no-hints",
+    "prisma:generate": "pnpm exec prisma generate --no-hints && pnpm exec tsx scripts/generate-client-candidates.ts",
     "prisma:migrate:dev": "pnpm exec prisma migrate dev",
     "prisma:migrate:deploy": "tsx scripts/migrate-deploy.ts",
     "prisma:migrate:reset": "pnpm exec prisma migrate reset",
