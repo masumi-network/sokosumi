@@ -48,7 +48,7 @@
 --   timeout setting included, and the work of the folder before this one
 --   stays.
 -- - The recovery: `pnpm exec prisma migrate resolve --rolled-back
---   20261130203418_history_reads_task_event_charge` on the direct URL
+--   20261201071001_history_reads_task_event_charge` on the direct URL
 --   (DATABASE_URL_UNPOOLED), then deploy again.
 -- - The likely cause is a VACUUM or ANALYZE of the link table that was
 --   running, or a charge between its link insert and its commit: the deploy

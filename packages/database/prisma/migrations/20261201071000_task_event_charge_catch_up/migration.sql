@@ -13,7 +13,7 @@
 -- Safe to run twice. If the deploy fails here with P3018 (a batch was refused
 -- 40 times in a row with 55P03 or 40P01, or one of the two link keys kept
 -- refusing), the finished batches stay: run `pnpm exec prisma migrate resolve
--- --rolled-back 20261130203417_task_event_charge_catch_up` on the direct URL
+-- --rolled-back 20261201071000_task_event_charge_catch_up` on the direct URL
 -- (DATABASE_URL_UNPOOLED), then deploy again.
 DO $backfill$
 DECLARE
