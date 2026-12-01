@@ -519,7 +519,8 @@ function WorkspaceCalendarView({
         title: "",
         date: at?.day ?? (view === "agenda" ? nowDay : cursor),
         start: clock(start),
-        end: clock(Math.min(24, at?.end ?? start + 1)),
+        // The day ends at 23:59, so a late slot never ends before it starts.
+        end: clock(Math.min(23.99, at?.end ?? start + 1)),
         connectionId: ownCalendar?.id ?? null,
         guests: [],
         location: "",

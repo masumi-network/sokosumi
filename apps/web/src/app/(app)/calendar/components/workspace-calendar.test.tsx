@@ -575,6 +575,13 @@ describe("WorkspaceCalendar", () => {
     fireEvent.change(screen.getByTestId("calendar-event-title"), {
       target: { value: "Board prep" },
     });
+    // Whatever the hour the test runs at, the event spans a real hour.
+    fireEvent.change(screen.getByLabelText("form.start"), {
+      target: { value: "09:00" },
+    });
+    fireEvent.change(screen.getByLabelText("form.end"), {
+      target: { value: "10:00" },
+    });
     fireEvent.click(screen.getByRole("button", { name: "form.create" }));
     const alert = await screen.findByTestId("calendar-event-scope");
     expect(alert).toHaveTextContent('form.reconnect {"provider":"Google"}');
