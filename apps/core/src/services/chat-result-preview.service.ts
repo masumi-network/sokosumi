@@ -12,6 +12,7 @@ import {
 } from "@sokosumi/database";
 import { PrismaRaw } from "@sokosumi/database/client";
 import { mapJobWithStatus } from "@sokosumi/database/helpers";
+import { sharedTable } from "@sokosumi/database/sql-tables";
 import { type ChatResultReference } from "@sokosumi/soko-bot";
 import {
   formatTaskIdentifier,
@@ -674,6 +675,87 @@ export async function readSplitBotJob(
   };
 }
 
+/** What a schedule card shows: the schedule and its bot's face. */
+interface BotScheduleCard {
+  id: string;
+  name: string;
+  enabled: boolean;
+  prompt: string;
+  nextRunAt: Date;
+  timezone: string;
+  runOnce: boolean;
+  cronExpression: string;
+  sokoBot: {
+    id: string;
+    name: string | null;
+    avatarImageUrl: string | null;
+    avatarSeed: string | null;
+    versionId: string | null;
+  };
+}
+
+/**
+ * Split layout: the schedule from the scope's table joined to its bot on the
+ * shared side, on the caller's client (a shared transaction when it has one),
+ * with the visibility of the relation read today's layout sends.
+ */
+async function readBotScheduleOnSplit(
+  scope: NetworkScope,
+  client: Prisma.TransactionClient,
+  key: {
+    id: string;
+    workspaceId: string;
+    userId: string;
+    organizationId: string | null;
+  },
+): Promise<BotScheduleCard | null> {
+  const [row] = await client.$queryRaw<
+    (Omit<BotScheduleCard, "sokoBot"> & {
+      botId: string;
+      botName: string | null;
+      botAvatarImageUrl: string | null;
+      botAvatarSeed: string | null;
+      botVersionId: string | null;
+    })[]
+  >`
+    SELECT s."id", s."name", s."enabled", s."prompt", s."nextRunAt",
+           s."timezone", s."runOnce", s."cronExpression",
+           b."id" AS "botId", b."name" AS "botName",
+           b."avatarImageUrl" AS "botAvatarImageUrl",
+           b."avatarSeed" AS "botAvatarSeed", b."versionId" AS "botVersionId"
+    FROM ${scope.networkTable("soko_bot_schedule")} s
+    JOIN ${sharedTable("soko_bot")} b ON b."id" = s."sokoBotId"
+    WHERE s."id" = ${key.id}
+      AND s."workspaceId" = ${key.workspaceId}
+      AND (
+        s."requestedByUserId" = ${key.userId}
+        OR b."userId" = ${key.userId}
+        OR (${key.organizationId}::text IS NOT NULL
+          AND b."userId" IS NULL AND b."deletedAt" IS NULL)
+      )
+    LIMIT 1
+  `;
+  if (!row) return null;
+  const {
+    botId,
+    botName,
+    botAvatarImageUrl,
+    botAvatarSeed,
+    botVersionId,
+    ...schedule
+  } = row;
+  return {
+    ...schedule,
+    sokoBot: {
+      id: botId,
+      name: botName,
+      avatarImageUrl: botAvatarImageUrl,
+      avatarSeed: botAvatarSeed,
+      versionId: botVersionId,
+    },
+  };
+}
+
 export async function resolveChatResultReference(
   input: {
     networkScope: NetworkScope;
@@ -905,33 +987,40 @@ export async function resolveChatResultReference(
       break;
     }
     case "bot_schedule": {
-      const schedule = await client.sokoBotSchedule.findFirst({
-        where: {
-          id: ref.id,
-          workspaceId: actor.workspaceId,
-          // The schedule tools reach the member's personal bot and the
-          // Organization's shared bots whoever asked (`memberSokoBot`), so an
-          // update to such a schedule needs its card too.
-          OR: [
-            { requestedByUserId: actor.userId },
-            { sokoBot: { userId: actor.userId } },
-            ...(organizationId
-              ? [{ sokoBot: { userId: null, deletedAt: null } }]
-              : []),
-          ],
-        },
-        include: {
-          sokoBot: {
-            select: {
-              id: true,
-              name: true,
-              avatarImageUrl: true,
-              avatarSeed: true,
-              versionId: true,
+      const schedule: BotScheduleCard | null = !networkUsesSharedSchema()
+        ? await readBotScheduleOnSplit(input.networkScope, client, {
+            id: ref.id,
+            workspaceId: actor.workspaceId,
+            userId: actor.userId,
+            organizationId,
+          })
+        : await client.sokoBotSchedule.findFirst({
+            where: {
+              id: ref.id,
+              workspaceId: actor.workspaceId,
+              // The schedule tools reach the member's personal bot and the
+              // Organization's shared bots whoever asked (`memberSokoBot`), so an
+              // update to such a schedule needs its card too.
+              OR: [
+                { requestedByUserId: actor.userId },
+                { sokoBot: { userId: actor.userId } },
+                ...(organizationId
+                  ? [{ sokoBot: { userId: null, deletedAt: null } }]
+                  : []),
+              ],
             },
-          },
-        },
-      });
+            include: {
+              sokoBot: {
+                select: {
+                  id: true,
+                  name: true,
+                  avatarImageUrl: true,
+                  avatarSeed: true,
+                  versionId: true,
+                },
+              },
+            },
+          });
       if (!schedule) throw notFound("Result unavailable");
       data = chatResultAvailableSchema.parse({
         ...base,

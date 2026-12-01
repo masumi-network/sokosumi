@@ -5575,6 +5575,10 @@ export class SokoBotControlPlane {
           : {},
       ],
     };
+    const scheduleScope = this.adminScheduleScope();
+    // On the split layout the schedules are counted after the batch.
+    const countsSchedules =
+      sharedTxAsNetworkDb(scheduleScope, scheduleScope.sharedDb) !== null;
     const include = {
       user: { select: { id: true, name: true, email: true } },
       createdByUser: { select: { id: true, name: true, email: true } },
@@ -5584,7 +5588,7 @@ export class SokoBotControlPlane {
           turns: true,
           // Auto-accepted actions leave ACCEPTED rows; only PENDING waits.
           pendingDecisions: { where: { status: "PENDING" as const } },
-          schedules: true,
+          schedules: countsSchedules,
         },
       },
     } satisfies Prisma.SokoBotInclude;
@@ -5639,6 +5643,12 @@ export class SokoBotControlPlane {
     ]);
     const hasMore = items.length > take;
     const page = items.slice(0, take);
+    const scheduleCounts = countsSchedules
+      ? null
+      : await this.countSchedulesOnSplit(
+          scheduleScope,
+          [...page, ...attention].map((bot) => bot.id),
+        );
     const evalSet = new Set(evalWorkspaces);
     const outOfCredits = await sokoBotIdsOutOfCredits(
       [...page, ...attention].map((bot) => ({
@@ -5653,6 +5663,14 @@ export class SokoBotControlPlane {
       ...bot
     }: T) => ({
       ...bot,
+      ...(scheduleCounts
+        ? {
+            _count: {
+              ...bot._count,
+              schedules: scheduleCounts.get(bot.id) ?? 0,
+            },
+          }
+        : {}),
       kind: cmoVersionIds.includes(bot.versionId ?? "")
         ? ("cmo" as const)
         : ("assistant" as const),
@@ -5674,36 +5692,51 @@ export class SokoBotControlPlane {
   }
 
   async getForAdmin(sokoBotId: string) {
-    const bot = await prisma.sokoBot.findFirst({
-      where: { id: sokoBotId, deletedAt: null },
-      include: {
-        user: { select: { id: true, name: true, email: true } },
-        turns: {
-          orderBy: { createdAt: "desc" },
-          take: 50,
-          include: {
-            events: { orderBy: { sequence: "asc" } },
-            toolCalls: { orderBy: { createdAt: "asc" } },
-            modelCalls: {
-              orderBy: { createdAt: "asc" },
-              omit: { turnId: true, generationId: true },
-            },
-            delegations: true,
-            pendingDecisions: true,
-            // The packet is the whole model input, often hundreds of KB per
-            // turn; the panel shows only the snapshot's metadata.
-            contextSnapshot: { omit: { packet: true } },
+    // The bot detail's relations, its schedules apart.
+    const include = {
+      user: { select: { id: true, name: true, email: true } },
+      turns: {
+        orderBy: { createdAt: "desc" },
+        take: 50,
+        include: {
+          events: { orderBy: { sequence: "asc" } },
+          toolCalls: { orderBy: { createdAt: "asc" } },
+          modelCalls: {
+            orderBy: { createdAt: "asc" },
+            omit: { turnId: true, generationId: true },
           },
-        },
-        memoryRevisions: { orderBy: { version: "desc" }, take: 20 },
-        legacyMessages: { orderBy: { createdAt: "desc" }, take: 500 },
-        pendingDecisions: { orderBy: { createdAt: "desc" }, take: 50 },
-        schedules: {
-          orderBy: { createdAt: "desc" },
-          include: { runs: { orderBy: { scheduledFor: "desc" }, take: 20 } },
+          delegations: true,
+          pendingDecisions: true,
+          // The packet is the whole model input, often hundreds of KB per
+          // turn; the panel shows only the snapshot's metadata.
+          contextSnapshot: { omit: { packet: true } },
         },
       },
-    });
+      memoryRevisions: { orderBy: { version: "desc" }, take: 20 },
+      legacyMessages: { orderBy: { createdAt: "desc" }, take: 500 },
+      pendingDecisions: { orderBy: { createdAt: "desc" }, take: 50 },
+    } as const satisfies Prisma.SokoBotInclude;
+    const scheduleScope = this.adminScheduleScope();
+    const bot = sharedTxAsNetworkDb(scheduleScope, scheduleScope.sharedDb)
+      ? await prisma.sokoBot.findFirst({
+          where: { id: sokoBotId, deletedAt: null },
+          include: {
+            ...include,
+            schedules: {
+              orderBy: { createdAt: "desc" },
+              include: {
+                runs: { orderBy: { scheduledFor: "desc" }, take: 20 },
+              },
+            },
+          },
+        })
+      : await this.withSchedulesOnSplit(
+          scheduleScope,
+          await prisma.sokoBot.findFirst({
+            where: { id: sokoBotId, deletedAt: null },
+            include,
+          }),
+        );
     if (!bot) throw new SokoBotNotFoundError("Soko Bot not found");
     const adminActions = await prisma.sokoBotAdminAction.findMany({
       where: { sokoBotId },
@@ -5745,6 +5778,60 @@ export class SokoBotControlPlane {
       adminActions,
       runtimeHealth,
     });
+  }
+
+  // shortcut: the admin console and the Calendar read Mainnet's schedules until 30-5
+  private adminScheduleScope(): NetworkScope {
+    return createNetworkScope("mainnet");
+  }
+
+  /** Split layout: how many schedules each bot has in Mainnet's table. */
+  private async countSchedulesOnSplit(
+    scope: NetworkScope,
+    sokoBotIds: string[],
+  ): Promise<Map<string, number>> {
+    const counts = await scope.networkDb.sokoBotSchedule.groupBy({
+      by: ["sokoBotId"],
+      where: { sokoBotId: { in: [...new Set(sokoBotIds)] } },
+      _count: { _all: true },
+    });
+    return new Map(counts.map((row) => [row.sokoBotId, row._count._all]));
+  }
+
+  /**
+   * Split layout: the bot with Mainnet's schedules, newest first, each with
+   * its 20 newest runs: the object the relation read returns on today's
+   * layout.
+   */
+  private async withSchedulesOnSplit<T extends { id: string }>(
+    scope: NetworkScope,
+    bot: T | null,
+  ) {
+    if (!bot) return null;
+    const schedules = await scope.networkDb.sokoBotSchedule.findMany({
+      where: { sokoBotId: bot.id },
+      orderBy: { createdAt: "desc" },
+      include: { runs: { orderBy: { scheduledFor: "desc" }, take: 20 } },
+    });
+    return { ...bot, schedules };
+  }
+
+  /**
+   * Split layout: switches the schedule off on the admin action's shared
+   * transaction. False when the schedule went after it was read.
+   */
+  private async switchScheduleOffOnSplitTx(
+    scope: NetworkScope,
+    tx: Prisma.TransactionClient,
+    scheduleId: string,
+  ): Promise<boolean> {
+    const updated = await tx.$queryRaw<{ id: string }[]>`
+      UPDATE ${scope.networkTable("soko_bot_schedule")}
+      SET "enabled" = false, "updatedAt" = ${new Date()}
+      WHERE "id" = ${scheduleId}::uuid
+      RETURNING "id"
+    `;
+    return updated.length === 1;
   }
 
   /**
@@ -6352,7 +6439,11 @@ export class SokoBotControlPlane {
         if (!input.targetId) {
           throw new SokoBotValidationError("Schedule target is required");
         }
-        const schedule = await prisma.sokoBotSchedule.findFirst({
+        const scheduleScope = this.adminScheduleScope();
+        const schedule = await (
+          sharedTxAsNetworkDb(scheduleScope, scheduleScope.sharedDb) ??
+          scheduleScope.networkDb
+        ).sokoBotSchedule.findFirst({
           where: { id: input.targetId, sokoBotId: bot.id },
           select: { id: true, enabled: true },
         });
@@ -6360,10 +6451,21 @@ export class SokoBotControlPlane {
           throw new SokoBotNotFoundError("Soko Bot schedule not found");
         }
         await prisma.$transaction(async (tx) => {
-          await tx.sokoBotSchedule.update({
-            where: { id: schedule.id },
-            data: { enabled: false },
-          });
+          const net = sharedTxAsNetworkDb(scheduleScope, tx);
+          if (net) {
+            await net.sokoBotSchedule.update({
+              where: { id: schedule.id },
+              data: { enabled: false },
+            });
+          } else if (
+            !(await this.switchScheduleOffOnSplitTx(
+              scheduleScope,
+              tx,
+              schedule.id,
+            ))
+          ) {
+            throw new SokoBotNotFoundError("Soko Bot schedule not found");
+          }
           await tx.sokoBotAdminAction.create({
             data: {
               operationId,

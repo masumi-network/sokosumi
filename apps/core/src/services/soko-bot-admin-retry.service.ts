@@ -4,6 +4,11 @@ import {
   isSokoBotSandboxCapability,
   parseOwnerAuthority,
 } from "@sokosumi/soko-bot";
+import {
+  createNetworkScope,
+  type NetworkScope,
+  sharedTxAsNetworkDb,
+} from "@/lib/db/network-scope";
 import prisma from "@/lib/db/prisma";
 import {
   sokoBotActingUserId,
@@ -61,24 +66,62 @@ type DurableRetry = Pick<
   "source" | "classifierVersion" | "classification" | "userMessage"
 >;
 
-export function loadAdminScheduleRun(sokoBotId: string, runId: string) {
-  return prisma.sokoBotScheduleRun.findFirst({
+// shortcut: the admin console and the Calendar read Mainnet's schedules until 30-5
+function mainnetScope(): NetworkScope {
+  return createNetworkScope("mainnet");
+}
+
+/** The schedule's own client: Mainnet's, through the shared one on today's layout. */
+function scheduleDb() {
+  const scope = mainnetScope();
+  return sharedTxAsNetworkDb(scope, scope.sharedDb) ?? scope.networkDb;
+}
+
+const RUN_TURN = {
+  ...ORIGIN_TURN,
+  route: true,
+  capabilityNames: true,
+  userMessage: true,
+  status: true,
+  network: true,
+  preprodGeneration: true,
+} as const satisfies Prisma.SokoBotTurnSelect;
+
+export async function loadAdminScheduleRun(sokoBotId: string, runId: string) {
+  const scope = mainnetScope();
+  const net = sharedTxAsNetworkDb(scope, scope.sharedDb);
+  if (!net) return loadAdminScheduleRunOnSplit(scope, sokoBotId, runId);
+  return net.sokoBotScheduleRun.findFirst({
     where: { id: runId, schedule: { sokoBotId } },
     include: {
       schedule: true,
-      turn: {
-        select: {
-          ...ORIGIN_TURN,
-          route: true,
-          capabilityNames: true,
-          userMessage: true,
-          status: true,
-          network: true,
-          preprodGeneration: true,
-        },
-      },
+      turn: { select: RUN_TURN },
     },
   });
+}
+
+/**
+ * Split layout: the run with its schedule from Mainnet's tables, then its
+ * turn from the shared side by its key: the object the relation read returns
+ * on today's layout.
+ */
+async function loadAdminScheduleRunOnSplit(
+  scope: NetworkScope,
+  sokoBotId: string,
+  runId: string,
+) {
+  const run = await scope.networkDb.sokoBotScheduleRun.findFirst({
+    where: { id: runId, schedule: { sokoBotId } },
+    include: { schedule: true },
+  });
+  if (!run) return null;
+  const turn = run.turnId
+    ? await scope.sharedDb.sokoBotTurn.findUnique({
+        where: { id: run.turnId },
+        select: RUN_TURN,
+      })
+    : null;
+  return { ...run, turn };
 }
 
 async function meetingSlotForFailedTurn(
@@ -96,7 +139,7 @@ async function meetingSlotForFailedTurn(
     // and the text of any stored prompt have no authority over the retry.
     const [kind, target] = turn.clientTurnId.split(":");
     if (kind === "admin-schedule-retry" && target) {
-      const run = await prisma.sokoBotScheduleRun.findFirst({
+      const run = await scheduleDb().sokoBotScheduleRun.findFirst({
         where: { id: target, schedule: { sokoBotId } },
         select: {
           scheduledFor: true,
@@ -127,7 +170,7 @@ async function meetingSlotForFailedTurn(
     time.toISOString() === match[2]
       ? { scheduleId: match[1], scheduledFor: time }
       : null;
-  const run = await prisma.sokoBotScheduleRun.findFirst({
+  const run = await scheduleDb().sokoBotScheduleRun.findFirst({
     where: { ...(occurrence ?? { turnId: turn.id }), schedule: { sokoBotId } },
     select: { scheduledFor: true, schedule: { select: { systemKey: true } } },
   });
@@ -140,7 +183,7 @@ async function meetingSlotForFailedTurn(
   if (occurrence) {
     // Retention can prune an old run. The original schedule still identifies
     // its kind, even when an operator rebound the occurrence to a newer turn.
-    const schedule = await prisma.sokoBotSchedule.findFirst({
+    const schedule = await scheduleDb().sokoBotSchedule.findFirst({
       where: { id: occurrence.scheduleId, sokoBotId },
       select: { systemKey: true },
     });
@@ -493,7 +536,7 @@ export async function failedRetryInput(
         failed.parentTurnId === null &&
         !(failed.askedByUserId && failed.askedByUserId !== bot.userId)
       ) {
-        const scheduleRow = await prisma.sokoBotSchedule.findFirst({
+        const scheduleRow = await scheduleDb().sokoBotSchedule.findFirst({
           where: {
             id: origin.scheduleAuthority.scheduleId,
             sokoBotId: bot.id,
