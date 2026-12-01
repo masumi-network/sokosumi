@@ -972,4 +972,43 @@ describe("trend-ingestion.service", () => {
       }),
     );
   });
+
+  it("handles oversized pseudo-scheme provider error messages in linear time without leaking secrets", async () => {
+    const account = makeAccount({ consecutiveErrors: 0 });
+    trendAccountFindMany.mockResolvedValue([account]);
+    trendAccountUpdateMany.mockResolvedValue({ count: 1 });
+    projectTrendSourceCount.mockResolvedValue(1);
+
+    const longAdversarialMessage = `${"a".repeat(5_000)}://host/path?token=super-secret-value https://api.example.com/v1?key=abc`;
+    const registry = new TrendProviderRegistry({
+      providers: [
+        {
+          id: "scrapecreators",
+          platforms: ["tiktok"],
+          isConfigured: () => true,
+          fetchAccountPosts: vi.fn(async () => {
+            throw new TrendProviderError({
+              provider: "scrapecreators",
+              platform: "tiktok",
+              code: "upstream_error",
+              message: longAdversarialMessage,
+              retryable: true,
+            });
+          }),
+        },
+      ],
+    });
+
+    const startedMs = performance.now();
+    const summary = await pollDueTrendAccounts({ now: NOW, registry });
+    const elapsedMs = performance.now() - startedMs;
+
+    expect(summary.failed).toBe(1);
+    expect(elapsedMs).toBeLessThan(1_000);
+    const finalizeCall = trendAccountUpdateMany.mock.calls.at(-1)?.[0] as {
+      data?: { lastError?: string };
+    };
+    expect(finalizeCall?.data?.lastError?.length ?? 0).toBeLessThanOrEqual(240);
+    expect(finalizeCall?.data?.lastError).not.toContain("super-secret-value");
+  });
 });

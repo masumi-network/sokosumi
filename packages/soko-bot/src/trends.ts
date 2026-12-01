@@ -212,10 +212,26 @@ export const readTrendAccountInputSchema = z
 
 export type ReadTrendAccountInput = z.infer<typeof readTrendAccountInputSchema>;
 
+/** List structured breakout posts and rising format clusters for the current Project. */
+export const readTrendBreakoutsInputSchema = z
+  .object({
+    platform: trendPlatformSchema.optional(),
+    hookType: trendHookTypeSchema.optional(),
+    formatArchetype: trendFormatArchetypeSchema.optional(),
+    windowDays: z.number().int().min(1).max(90).default(14),
+    includeNichePeers: z.boolean().default(true),
+    limit: z.number().int().min(1).max(25).default(10),
+  })
+  .strict();
+
+export type ReadTrendBreakoutsInput = z.infer<
+  typeof readTrendBreakoutsInputSchema
+>;
+
 /** Read one recorded trend post with its metrics and extracted pattern. */
 export const readTrendPostInputSchema = z
   .object({
-    postId: z.string().trim().min(1).max(120),
+    postId: z.uuid(),
     includeTranscript: z.boolean().default(true),
   })
   .strict();

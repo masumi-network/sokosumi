@@ -1635,6 +1635,50 @@ export const MCP_TOOLS: readonly McpTool[] = [
       "Suggest competitors from the Project's website. Free; adds nothing. Add the ones the person picks with projects_add_competitor.",
   },
   {
+    name: "projects_trends_watchlist",
+    toolset: "trends",
+    operation: "GET /projects/{id}/trends/watchlist",
+    description:
+      "List the social accounts watched by this Project's Trend Radar, along with the per-project cap and remaining slots.",
+  },
+  {
+    name: "projects_trends_add_source",
+    toolset: "trends",
+    operation: "POST /projects/{id}/trends/watchlist",
+    description:
+      "Watch a public social account or advertiser in this Project's Trend Radar (`body.platform`, `body.handle`, optional `body.role`, `body.displayName`, `body.profileUrl`, `body.nicheKey`). Up to 15 sources per Project.",
+  },
+  {
+    name: "projects_trends_remove_source",
+    toolset: "trends",
+    operation: "DELETE /projects/{id}/trends/watchlist/{sourceId}",
+    description:
+      "Stop watching a trend source for this Project. Global cached account data is kept and you can re-add it any time.",
+    destructive: false,
+  },
+  {
+    name: "projects_trends_breakouts",
+    toolset: "trends",
+    operation: "GET /projects/{id}/trends/breakouts",
+    description:
+      "List structured breakout posts and cross-account rising format clusters visible to this Project's Trend Radar. Optional filters: `platform`, `hookType`, `formatArchetype`, `windowDays`, `limit`, `includeNichePeers`.",
+  },
+  {
+    name: "projects_trends_post",
+    toolset: "trends",
+    operation: "GET /projects/{id}/trends/posts/{postId}",
+    description:
+      "Get full detail for one Trend Radar breakout post visible to this Project, including its extracted pattern and transcript when available.",
+  },
+  {
+    name: "projects_trends_refresh",
+    toolset: "trends",
+    operation: "POST /projects/{id}/trends/refresh",
+    description:
+      "Run a bounded, cooldown-gated refresh across this Project's watched Trend Radar accounts to fetch recent posts, score breakouts, and extract patterns.",
+    openWorld: true,
+  },
+  {
     name: "projects_strategies",
     toolset: "project-brand",
     operation: "GET /projects/{id}/marketing-strategies",
