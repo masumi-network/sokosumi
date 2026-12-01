@@ -121,8 +121,8 @@ export function SeoAnalysisDialog({
   // its ceiling. The free HTML check says its price too: 0 credits, so the line never stays empty where a reader
   // looks for one.
   // A one-off full audit runs one audit per focus page, each at least the full audit's price.
-  const audits = form.focusPlan?.audits.length ?? 1;
-  const price = form.focusPlan
+  const audits = form.focusPlan?.audits.length || 1;
+  const price = form.focusPlan?.audits.length
     ? t("analysis.fullAuditsPrice", {
         count: audits,
         credits: form.focusPlan.credits,
@@ -588,6 +588,7 @@ export function SeoAnalysisDialog({
                 blocked ||
                 form.selectingProperty ||
                 form.staleGoal ||
+                form.focusPlan?.audits.length === 0 ||
                 model.pending ||
                 (monitor && !form.rule) ||
                 !form.workspace.scope.pageIds.length ||

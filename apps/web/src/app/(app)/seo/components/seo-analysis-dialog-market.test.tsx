@@ -756,6 +756,21 @@ describe("SEO check market selection", () => {
     });
   });
 
+  it("starts no full audit and names no count when no selected page is left to focus on", async () => {
+    const data = workspace();
+    data.scope.pageIds = ["removed-page"];
+    const user = userEvent.setup();
+    const dialog = within(showDialog(data));
+    expect(
+      dialog.getByRole("heading", { name: "Run full audit" }),
+    ).toBeVisible();
+    expect(dialog.queryByText(/^\d+ full audits?|\b0 credits/)).toBeNull();
+    const submit = dialog.getByRole("button", { name: "Run full audit" });
+    expect(submit).toBeDisabled();
+    await user.click(submit);
+    expect(mutate).not.toHaveBeenCalled();
+  });
+
   it("asks for the Search Console property of the focus page Core names, and retries the same request with it", async () => {
     const data = workspace();
     const otherPage = {

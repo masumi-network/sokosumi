@@ -14,6 +14,7 @@ import {
   seoDefaultFocusPageIds,
   seoFocusPlan,
   seoPageHost,
+  seoSelectedFocusPageIds,
   seoSendsFocusPages,
   seoToggleFocusPage,
 } from "./seo-focus-pages-model";
@@ -58,9 +59,10 @@ export function useSeoAnalysisForm(model: SeoWorkspaceModel, monitor = false) {
         : "page_check"
       : seoPrimaryCheck(checks));
   const light = kind === SEO_LIGHT_AUDIT_KIND;
-  const [focusPageIds, setFocusPageIds] = useState(() =>
+  const [chosenFocus, setFocusPageIds] = useState(() =>
     seoDefaultFocusPageIds(workspace),
   );
+  const focusPageIds = seoSelectedFocusPageIds(workspace, chosenFocus);
   // A one-off full audit runs one audit per focus page; a schedule repeats one audit of one host.
   const focusPlan =
     !monitor && kind === "audit_full"
@@ -286,7 +288,7 @@ export function useSeoAnalysisForm(model: SeoWorkspaceModel, monitor = false) {
     refused,
     focusPageIds,
     toggleFocusPage: (pageId: string, checked: boolean) =>
-      setFocusPageIds((focus) => seoToggleFocusPage(focus, pageId, checked)),
+      setFocusPageIds(() => seoToggleFocusPage(focusPageIds, pageId, checked)),
     focusPlan,
     sendsFocus,
     reviewBrief,

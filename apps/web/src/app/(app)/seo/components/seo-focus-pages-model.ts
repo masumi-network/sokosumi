@@ -32,6 +32,15 @@ export function seoDefaultFocusPageIds(workspace: SeoFocusWorkspace) {
   return page ? [page.id] : [];
 }
 
+/** The focus pages still selected: a page that left the selection is no focus page. */
+export function seoSelectedFocusPageIds(
+  workspace: SeoFocusWorkspace,
+  focus: readonly string[],
+) {
+  const ids = new Set(selectedPages(workspace).map((page) => page.id));
+  return focus.filter((id) => ids.has(id));
+}
+
 /** Adds or removes one focus page. A page past the cap is not added, and the last focus page stays. */
 export function seoToggleFocusPage(
   focus: readonly string[],

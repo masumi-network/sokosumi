@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   seoDefaultFocusPageIds,
   seoFocusPlan,
+  seoSelectedFocusPageIds,
   seoSendsFocusPages,
   seoToggleFocusPage,
 } from "./seo-focus-pages-model";
@@ -45,6 +46,14 @@ describe("SEO focus pages", () => {
     focus = seoToggleFocusPage(focus, "a", false);
     focus = seoToggleFocusPage(focus, "b", false);
     expect(seoToggleFocusPage(focus, "c", false)).toEqual(["c"]);
+  });
+
+  it("drops a focus page that left the selection, so the plan never reads it", () => {
+    const { workspace, home } = hosts();
+    workspace.scope.pageIds = [home, "blog"];
+    const focus = seoSelectedFocusPageIds(workspace, ["shop", home, "gone"]);
+    expect(focus).toEqual([home]);
+    expect(seoFocusPlan(workspace, focus).audits).toHaveLength(1);
   });
 
   it("prices each focus page as a full audit and checks the other sites for free", () => {
