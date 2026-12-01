@@ -1,3 +1,6 @@
+import fs from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
 import {
   Composio,
   ComposioToolFetchError,
@@ -1590,5 +1593,268 @@ describe("ad toolkits stay off the Soko Bot", () => {
     await expect(
       runIntegrationTool(githubIntegration, "GITHUB_LIST_REPOS", {}),
     ).resolves.toEqual({ ok: true });
+  });
+});
+
+describe("GitHub search UTC normalization and response compaction", () => {
+  it("normalizes timezone offsets to UTC Z before calling Composio and compacts search results", async () => {
+    const fetchMock = vi.fn(async (_url: string, _init?: RequestInit) =>
+      Response.json({
+        successful: true,
+        data: {
+          total_count: 1,
+          incomplete_results: false,
+          items: [
+            {
+              number: 42,
+              title: "Ship GitHub compaction",
+              state: "closed",
+              draft: false,
+              user: {
+                login: "patricktobler",
+                avatar_url: "https://example.com",
+              },
+              created_at: "2026-12-01T08:00:00Z",
+              updated_at: "2026-12-01T10:00:00Z",
+              closed_at: "2026-12-01T10:00:00Z",
+              html_url: "https://github.com/masumi-network/sokosumi/pull/42",
+              labels: [{ name: "core", color: "0e8a16" }],
+              pull_request: {
+                url: "https://api.github.com/repos/masumi-network/sokosumi/pulls/42",
+                merged_at: "2026-12-01T09:55:00Z",
+              },
+              body: "Full body text",
+              timeline_url: "https://api.github.com/timeline",
+            },
+          ],
+        },
+      }),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+
+    const callerArgs = {
+      q: "repo:masumi-network/sokosumi is:pr merged:2026-12-01T00:00:00+01:00..2026-12-01T23:59:59+01:00",
+      per_page: 50,
+    };
+    const result = await runIntegrationTool(
+      githubIntegration,
+      "GITHUB_FIND_PULL_REQUESTS",
+      callerArgs,
+    );
+
+    expect(callerArgs.q).toContain("+01:00");
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    const requestInit = fetchMock.mock.calls[0]?.[1];
+    const sentBody = JSON.parse(String(requestInit?.body ?? "{}"));
+    expect(sentBody.arguments).toEqual({
+      q: "repo:masumi-network/sokosumi is:pr merged:2026-11-30T23:00:00Z..2026-12-01T22:59:59Z",
+      per_page: 50,
+    });
+    expect(result).toEqual({
+      total_count: 1,
+      incomplete_results: false,
+      items: [
+        {
+          number: 42,
+          title: "Ship GitHub compaction",
+          state: "closed",
+          draft: false,
+          author: "patricktobler",
+          merged_at: "2026-12-01T09:55:00Z",
+          created_at: "2026-12-01T08:00:00Z",
+          updated_at: "2026-12-01T10:00:00Z",
+          closed_at: "2026-12-01T10:00:00Z",
+          html_url: "https://github.com/masumi-network/sokosumi/pull/42",
+          labels: ["core"],
+          bodyPreview: "Full body text",
+          isPullRequest: true,
+        },
+      ],
+    });
+  });
+
+  it("compacts raw arrays and wrapped PR/commit lists while leaving GITHUB_GET_A_PULL_REQUEST untouched", async () => {
+    const rawPr = {
+      number: 99,
+      title: "Fix queue backoff",
+      state: "open",
+      draft: true,
+      user: { login: "codepat", followers_url: "https://api.github.com/f" },
+      html_url: "https://github.com/masumi-network/sokosumi/pull/99",
+      base: { ref: "main", repo: { full_name: "masumi-network/sokosumi" } },
+      head: {
+        ref: "fix/backoff",
+        repo: { full_name: "masumi-network/sokosumi" },
+      },
+      _links: { self: { href: "https://api.github.com/pulls/99" } },
+      body: "Detailed PR description.",
+    };
+
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => Response.json({ successful: true, data: [rawPr] })),
+    );
+    await expect(
+      runIntegrationTool(githubIntegration, "GITHUB_LIST_PULL_REQUESTS", {}),
+    ).resolves.toEqual([
+      {
+        number: 99,
+        title: "Fix queue backoff",
+        state: "open",
+        draft: true,
+        author: "codepat",
+        html_url: "https://github.com/masumi-network/sokosumi/pull/99",
+        base: "main",
+        head: "fix/backoff",
+        bodyPreview: "Detailed PR description.",
+      },
+    ]);
+
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () =>
+        Response.json({
+          successful: true,
+          data: {
+            details: [
+              {
+                sha: "1234567890abcdef1234567890abcdef12345678",
+                commit: {
+                  author: { name: "Patrick", date: "2026-12-01T12:00:00Z" },
+                  message: "fix(core): compact commits",
+                  tree: { sha: "0000" },
+                  verification: { signature: "PGP" },
+                },
+                author: {
+                  login: "patricktobler",
+                  repos_url: "https://api.github.com/r",
+                },
+                parents: [{ sha: "1111" }],
+                html_url:
+                  "https://github.com/masumi-network/sokosumi/commit/1234",
+              },
+            ],
+          },
+        }),
+      ),
+    );
+    await expect(
+      runIntegrationTool(githubIntegration, "GITHUB_LIST_COMMITS", {}),
+    ).resolves.toEqual({
+      details: [
+        {
+          sha: "1234567890abcdef1234567890abcdef12345678",
+          message: "fix(core): compact commits",
+          author: "patricktobler",
+          date: "2026-12-01T12:00:00Z",
+          html_url: "https://github.com/masumi-network/sokosumi/commit/1234",
+        },
+      ],
+    });
+
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => Response.json({ successful: true, data: rawPr })),
+    );
+    await expect(
+      runIntegrationTool(githubIntegration, "GITHUB_GET_A_PULL_REQUEST", {
+        pull_number: 99,
+      }),
+    ).resolves.toEqual(rawPr);
+  });
+
+  it("records raw Composio payloads to fixtures while returning compacted GitHub data on both record and replay", async () => {
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), "github-compact-"));
+    const prevMode = process.env.SOKO_BOT_INTEGRATION_FIXTURES;
+    const prevDir = process.env.SOKO_BOT_INTEGRATION_FIXTURE_DIR;
+    const rawPr = {
+      number: 77,
+      title: "Compact replay fixtures",
+      state: "closed",
+      draft: false,
+      user: { login: "patricktobler", avatar_url: "https://example.com/a.png" },
+      merged_at: "2026-12-01T15:00:00Z",
+      html_url: "https://github.com/masumi-network/sokosumi/pull/77",
+      base: { ref: "main", repo: { full_name: "masumi-network/sokosumi" } },
+      head: {
+        ref: "fix/replay",
+        repo: { full_name: "masumi-network/sokosumi" },
+      },
+      _links: { self: { href: "https://api.github.com/pulls/77" } },
+      body: "Body text",
+    };
+
+    try {
+      process.env.SOKO_BOT_INTEGRATION_FIXTURES = "record";
+      process.env.SOKO_BOT_INTEGRATION_FIXTURE_DIR = dir;
+      const fetchMock = vi.fn(async () =>
+        Response.json({
+          successful: true,
+          data: { total_count: 1, incomplete_results: false, items: [rawPr] },
+        }),
+      );
+      vi.stubGlobal("fetch", fetchMock);
+
+      const queryArgs = {
+        q: "repo:masumi-network/sokosumi merged:2026-12-01T00:00:00+01:00..2026-12-01T23:59:59+01:00",
+      };
+      const expectedCompacted = {
+        total_count: 1,
+        incomplete_results: false,
+        items: [
+          {
+            number: 77,
+            title: "Compact replay fixtures",
+            state: "closed",
+            draft: false,
+            author: "patricktobler",
+            merged_at: "2026-12-01T15:00:00Z",
+            html_url: "https://github.com/masumi-network/sokosumi/pull/77",
+            base: "main",
+            head: "fix/replay",
+            bodyPreview: "Body text",
+          },
+        ],
+      };
+
+      const recordedResult = await runIntegrationTool(
+        githubIntegration,
+        "GITHUB_FIND_PULL_REQUESTS",
+        queryArgs,
+      );
+      expect(recordedResult).toEqual(expectedCompacted);
+
+      const files = await fs.readdir(dir);
+      expect(files).toHaveLength(1);
+      const saved = JSON.parse(
+        await fs.readFile(path.join(dir, files[0]), "utf8"),
+      );
+      expect(saved.args.q).toBe(
+        "repo:masumi-network/sokosumi merged:2026-11-30T23:00:00Z..2026-12-01T22:59:59Z",
+      );
+      expect(saved.data.items[0]).toEqual(rawPr);
+
+      process.env.SOKO_BOT_INTEGRATION_FIXTURES = "replay";
+      fetchMock.mockClear();
+      const replayedResult = await runIntegrationTool(
+        githubIntegration,
+        "GITHUB_FIND_PULL_REQUESTS",
+        queryArgs,
+      );
+      expect(fetchMock).not.toHaveBeenCalled();
+      expect(replayedResult).toEqual(expectedCompacted);
+    } finally {
+      if (prevMode === undefined) {
+        delete process.env.SOKO_BOT_INTEGRATION_FIXTURES;
+      } else {
+        process.env.SOKO_BOT_INTEGRATION_FIXTURES = prevMode;
+      }
+      if (prevDir === undefined) {
+        delete process.env.SOKO_BOT_INTEGRATION_FIXTURE_DIR;
+      } else {
+        process.env.SOKO_BOT_INTEGRATION_FIXTURE_DIR = prevDir;
+      }
+      await fs.rm(dir, { recursive: true, force: true });
+    }
   });
 });
