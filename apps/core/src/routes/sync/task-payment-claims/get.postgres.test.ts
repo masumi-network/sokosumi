@@ -519,7 +519,11 @@ async function observedMainnetTick() {
   });
 }
 
-function expectAsRecorded(key: string, observed: unknown) {
+function expectAsRecorded(
+  key: string,
+  observed: unknown,
+  seededRows?: unknown,
+) {
   const recorded = (): Record<string, unknown> => {
     try {
       return JSON.parse(readFileSync(BASE_FILE, "utf8")) as Record<
@@ -530,7 +534,7 @@ function expectAsRecorded(key: string, observed: unknown) {
       return {};
     }
   };
-  if (recording) {
+  if (recording && seededRows === undefined) {
     writeFileSync(
       BASE_FILE,
       `${JSON.stringify({ ...recorded(), [key]: observed }, null, 2)}\n`,
@@ -539,7 +543,9 @@ function expectAsRecorded(key: string, observed: unknown) {
   }
   const base = recorded()[key];
   if (base === undefined) throw new Error(`The base file has no case "${key}"`);
-  expect(observed).toEqual(base);
+  expect(observed).toEqual(
+    seededRows === undefined ? base : { ...(base as object), rows: seededRows },
+  );
 }
 
 beforeAll(async () => {
@@ -654,10 +660,21 @@ describe.runIf(enabled)("the Task payment claim cron", () => {
           await seed();
           if (create) node.create.mainnet = create;
           if (resolve) node.resolve.mainnet = resolve;
-          expectAsRecorded(
-            `${LAYOUT}, NETWORK=${deployment}, Preprod ${on ? "on" : "off"}: ${name}`,
-            await observedMainnetTick(),
-          );
+          // A legacy-tagged fixture is invisible to Mainnet's tick. Only the
+          // rows seeded before the tick differ from its recorded empty queue.
+          if (!onSplitLayout && deployment === "Preprod") {
+            const before = stable(await rowsOf("mainnet"));
+            expectAsRecorded(
+              `${LAYOUT}, NETWORK=Mainnet, Preprod off: an empty queue`,
+              await observedMainnetTick(),
+              before,
+            );
+          } else {
+            expectAsRecorded(
+              `${LAYOUT}, NETWORK=${deployment}, Preprod ${on ? "on" : "off"}: ${name}`,
+              await observedMainnetTick(),
+            );
+          }
         },
       );
     },
