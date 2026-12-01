@@ -396,7 +396,7 @@ export function CalendarWeek({
           {Array.from({ length: to - from }, (_, index) => from + index).map(
             (hour) => (
               <div
-                className="absolute end-2 -translate-y-1/2"
+                className="absolute end-2 -translate-y-1/2 whitespace-nowrap"
                 key={hour}
                 style={{ top: (hour - from) * HOUR_PX }}
               >
@@ -404,7 +404,7 @@ export function CalendarWeek({
                   ? ""
                   : format.dateTime(
                       new Date(Date.UTC(2000, 0, 1, hour)),
-                      "time",
+                      "hour",
                       {
                         timeZone: "UTC",
                       },

@@ -260,6 +260,8 @@ function WorkspaceCalendarView({
   const swipe = useRef<{ x: number; y: number } | null>(null);
   const [shownItems, changeShownRun] = useRunChanges(items);
   // A moved meeting shows at its new time at once; the refresh confirms it.
+  // Deleted meetings leave the grid at once; Core's cache catches up.
+  const [deletedIds, setDeletedIds] = useState<readonly string[]>([]);
   const [createdMeetings, setCreatedMeetings] = useState<MeetingCalendarItem[]>(
     [],
   );
@@ -282,6 +284,7 @@ function WorkspaceCalendarView({
         : entry;
     })
     .filter((entry) => {
+      if (deletedIds.includes(entry.id)) return false;
       if (!shownTypes.includes(calendarTypeOf(entry))) return false;
       if (entry.person && !shownPeople.includes(entry.person.id)) return false;
       if ("automation" in entry && entry.automation && !automation)
@@ -593,6 +596,7 @@ function WorkspaceCalendarView({
       setCreatedMeetings((current) =>
         current.filter((created) => created.id !== item.id),
       );
+      setDeletedIds((current) => [...current, item.id]);
       toast.success(
         t("form.deleted", {
           provider: item.provider === "outlook" ? "Outlook" : "Google",
