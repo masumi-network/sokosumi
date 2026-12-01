@@ -66,13 +66,17 @@ function safeError(error: unknown): string {
   return sqlState(error) + ".";
 }
 
-export function guardedUrl(input: string | undefined, hosts: string[]) {
+export function guardedUrl(
+  input: string | undefined,
+  hosts: string[],
+  variable = "NETWORK_REHEARSAL_URL",
+) {
   let url: URL;
   try {
     url = new URL(input ?? "");
   } catch {
     throw new RehearsalError(
-      "Set NETWORK_REHEARSAL_URL to an isolated PostgreSQL endpoint.",
+      `Set ${variable} to an isolated PostgreSQL endpoint.`,
     );
   }
   if (

@@ -219,7 +219,9 @@ export default defineConfig({
         test: {
           name: "unit",
           include:
-            splitLayoutRun === "pending" ? pendingFiles : ["src/**/*.test.ts"],
+            splitLayoutRun === "pending"
+              ? pendingFiles
+              : ["src/**/*.test.ts", "scripts/**/*.test.ts"],
           exclude: integrationFiles,
           // Reuses workers across files, so each file must clean up after
           // itself: `src/test/reset-per-file.ts`. Shuffled file order makes
