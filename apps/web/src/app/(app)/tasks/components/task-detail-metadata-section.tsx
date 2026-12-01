@@ -1,8 +1,10 @@
 import type { Task } from "@sokosumi/core-client";
 import { isTaskEditableStatus } from "@sokosumi/utils";
 import { unstable_rethrow } from "next/navigation";
+import { connection } from "next/server";
 import { getTranslations } from "next-intl/server";
 import { Suspense } from "react";
+import { TaskAssigneeAway } from "@/app/tasks/components/task-assignee-away";
 import { TaskCreditsUsed } from "@/app/tasks/components/task-credits-used";
 import type {
   ProjectResult,
@@ -21,7 +23,12 @@ import {
   taskFormAssigneeId,
   withCurrentTaskAssigneeOption,
 } from "@/app/tasks/utils/coworker-options";
-import type { listTaskAssigneeOptions } from "@/app/tasks/utils/task-assignee-options";
+import {
+  listAwayOn,
+  type listTaskAssigneeOptions,
+  readerToday,
+} from "@/app/tasks/utils/task-assignee-options";
+import { FINISHED_STATUSES } from "@/app/tasks/utils/task-due";
 import {
   assigneePeopleLock,
   withCurrentProjectOption,
@@ -34,6 +41,41 @@ import { buildTaskStatusLabels } from "@/app/tasks/utils/task-status-labels";
 import { latestStatusChange } from "@/app/tasks/utils/task-view-model";
 import type { ProjectFilterOption } from "@/app/tasks/utils/tasks-filters";
 import { designMdService } from "@/lib/services/design-md.service";
+
+/**
+ * The assignee's Company leave: over the due date when it covers it,
+ * otherwise today's. Leave is read in the viewer's active workspace. With
+ * `taskId`, an over-due note offers to move the due date past the leave.
+ */
+async function TaskAssigneeLeave({
+  userId,
+  dueOn,
+  taskId,
+}: {
+  userId: string;
+  dueOn: string | null;
+  taskId: string | null;
+}) {
+  await connection();
+  const today = await readerToday();
+  const [onDue, onToday] = await Promise.all([
+    dueOn && dueOn >= today ? listAwayOn(dueOn) : null,
+    listAwayOn(today),
+  ]);
+  const overDue = onDue?.get(userId);
+  if (overDue && dueOn) {
+    return (
+      <TaskAssigneeAway
+        away={overDue}
+        overDue
+        variant="row"
+        move={taskId ? { taskId, dueOn } : undefined}
+      />
+    );
+  }
+  const away = onToday.get(userId);
+  return away ? <TaskAssigneeAway away={away} variant="row" /> : null;
+}
 
 export async function TaskMetadataSection({
   task,
@@ -92,6 +134,14 @@ export async function TaskMetadataSection({
         }),
       ])
     : [[], [], null];
+  const assigneeUserId =
+    task.assignee?.type === "user" &&
+    !forceReadOnly &&
+    !FINISHED_STATUSES.includes(task.status) &&
+    task.workspace.organizationId &&
+    task.workspace.organizationId === session?.session.activeOrganizationId
+      ? task.assignee.user.id
+      : null;
   const projectOptions = withCurrentProjectOption(
     listedProjects,
     task.projectId ?? null,
@@ -134,6 +184,17 @@ export async function TaskMetadataSection({
               <TaskCreditsUsed taskId={task.id} />
             </Suspense>
           )
+        }
+        assigneeNote={
+          assigneeUserId ? (
+            <Suspense fallback={null}>
+              <TaskAssigneeLeave
+                userId={assigneeUserId}
+                dueOn={task.dueOn}
+                taskId={isReadOnly ? null : task.id}
+              />
+            </Suspense>
+          ) : null
         }
         participants={
           // Read-only views (admin, developer) show who takes part, no join.

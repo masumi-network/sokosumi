@@ -11160,7 +11160,8 @@ export type CompanyLeaveCalendarItem = {
     leaveId: string;
     personId: string;
     personName: string;
-    leaveKind: 'HOLIDAY' | 'SICK' | 'OTHER';
+    userId: string | null;
+    leaveKind: 'HOLIDAY' | 'SICK' | 'OTHER' | null;
     date: string;
     from: string;
     to: string;

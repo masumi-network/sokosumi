@@ -62,6 +62,7 @@ export const chatQueryKeys = {
   openAtUnread: (roomId: string | null | undefined, visit: number) =>
     chatKey({}, "open-at-unread", roomId ?? null, visit),
   catchUpSummary: () => chatKey({}, "catch-up", "summary"),
+  away: (userId: string) => chatKey({}, "away", userId),
   catchUpFirstSteps: (scope: ChatQueryScopeInput) =>
     chatKey(scope, "catch-up", "first-steps"),
   anyCatchUpFirstSteps: () => anyChatScopeKey("catch-up", "first-steps"),

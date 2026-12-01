@@ -28,6 +28,7 @@ import { setTaskAssignee } from "@/lib/actions/task/property-action";
 import type { CoworkerOption } from "@/lib/types/coworker";
 import { cn } from "@/lib/utils";
 
+import { TaskAssigneeAway } from "./task-assignee-away";
 import { AssigneeAvatar } from "./task-assignee-picker";
 import { ROW_TRIGGER_CLASS } from "./task-status-picker";
 
@@ -100,6 +101,7 @@ export function TaskMetadataAssigneeField({
           <AssigneeAvatar option={option} size="row" />
         </span>
         <span className="flex-1 truncate">{option.name}</span>
+        {option.away ? <TaskAssigneeAway away={option.away} /> : null}
         {isCurrent ? <Check className="size-4" aria-hidden /> : null}
       </CommandItem>
     );
