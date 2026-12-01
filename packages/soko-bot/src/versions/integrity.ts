@@ -18,7 +18,10 @@ import {
   CMO_PRODUCTION_TOOLS,
   cmoCompactProduction,
 } from "./cmo-v26-skills.js";
-import { DECLINE_OPTIONS_RULE } from "./handoff-rules.js";
+import {
+  DECLINE_OPTIONS_RULE,
+  OWNER_CLOSEOUT_HYGIENE_RULE,
+} from "./handoff-rules.js";
 import { SKILL_INDEX, type SkillOccasion } from "./skill-index.js";
 import { SOKO_BOT_SKILLS } from "./skills.js";
 import type { SokoBotVersion } from "./types.js";
@@ -192,8 +195,23 @@ export function versionIntegrityProblems(
   if (version.strongOwnerChat === true && !version.strongModel) {
     problems.push("strongOwnerChat requires strongModel");
   }
-  if (version.strongOwnerFollowUps === true && !version.strongModel) {
+  if (
+    version.strongOwnerFollowUps === true &&
+    !version.strongModel &&
+    !version.wakeModel
+  ) {
     problems.push("strongOwnerFollowUps requires strongModel");
+  }
+  if (version.wakeModel !== undefined) {
+    if (!/^[^/\s]+\/[^/\s]+$/.test(version.wakeModel)) {
+      problems.push("wakeModel must be a non-empty provider/model id");
+    }
+  }
+  if (
+    version.selectiveOwnerWakes === true &&
+    version.strongOwnerFollowUps !== true
+  ) {
+    problems.push("selectiveOwnerWakes requires strongOwnerFollowUps");
   }
   if (version.strongPostWriter === true) {
     if (version.profile !== "cmo") {
@@ -251,6 +269,15 @@ export function versionIntegrityProblems(
     for (const tool of namedTools(DECLINE_OPTIONS_RULE)) {
       if (!everyTurnSet.has(tool)) {
         problems.push(`every turn: declineOptions names ${tool}, not offered`);
+      }
+    }
+  }
+  if (version.ownerCloseoutHygiene) {
+    for (const tool of namedTools(OWNER_CLOSEOUT_HYGIENE_RULE)) {
+      if (!everyTurnSet.has(tool)) {
+        problems.push(
+          `every turn: ownerCloseoutHygiene names ${tool}, not offered`,
+        );
       }
     }
   }
