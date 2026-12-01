@@ -4118,6 +4118,15 @@ export async function ownerChatApproves(turn: {
       chainDepth: true,
       requestedByUserId: true,
       askedByUserId: true,
+      chatMention: {
+        select: {
+          message: {
+            select: {
+              metadata: true,
+            },
+          },
+        },
+      },
       sokoBot: {
         select: {
           project: {
@@ -4132,9 +4141,16 @@ export async function ownerChatApproves(turn: {
     },
   });
   const workspace = row?.sokoBot.project?.workspace;
+  const mentionMeta = row?.chatMention?.message?.metadata;
+  const delegatedByMcp =
+    typeof mentionMeta === "object" &&
+    mentionMeta !== null &&
+    !Array.isArray(mentionMeta) &&
+    (mentionMeta as Record<string, unknown>).source === "mcp";
   if (
     !row ||
     !workspace ||
+    delegatedByMcp ||
     row.source !== "CHAT" ||
     row.parentTurnId !== null ||
     row.chainDepth !== 0 ||

@@ -307,10 +307,19 @@ async function runChatRoomMentionDispatch(mentionId: string): Promise<void> {
     // A bot may summon another bot, but only in an organization room: a personal
     // room has no shared workspace to run in, and every bot conversation stays
     // somewhere a person can see it.
+    // Messages posted by an external MCP agent carry `metadata.source === "mcp"`
+    // and must keep delegated assistant authority (`askedByBot: true`) rather
+    // than impersonating a direct human owner message (ADR 0077 / ADR 0088).
     const senderBot = mention.message.senderSokoBot ?? null;
-    const askedByBot =
+    const askedBySokoBot =
       mention.message.senderUserId == null && senderBot != null;
-    if (askedByBot && !mention.message.room.organizationId) {
+    const delegatedByMcp =
+      typeof mention.message.metadata === "object" &&
+      mention.message.metadata !== null &&
+      !Array.isArray(mention.message.metadata) &&
+      (mention.message.metadata as Record<string, unknown>).source === "mcp";
+    const askedByBot = askedBySokoBot || delegatedByMcp;
+    if (askedBySokoBot && !mention.message.room.organizationId) {
       await failWithShell("Soko Bots can only talk to each other in a channel");
       return;
     }
@@ -326,7 +335,7 @@ async function runChatRoomMentionDispatch(mentionId: string): Promise<void> {
       await failWithShell("Mention sender is no longer available");
       return;
     }
-    if (askedByBot && senderBot?.archivedAt) {
+    if (askedBySokoBot && senderBot?.archivedAt) {
       await failWithShell("The Soko Bot that asked is no longer active");
       return;
     }
