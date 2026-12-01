@@ -15,6 +15,7 @@ import {
 } from "@sokosumi/core-client";
 import { isValidTimezone } from "@sokosumi/utils";
 import { ChevronLeft, ChevronRight, Plus, Search, X } from "lucide-react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   type DateTimeFormatOptions,
@@ -248,37 +249,50 @@ function WorkspaceCalendarView({
     null,
   );
   const searchRef = useRef<HTMLInputElement>(null);
+  const swipe = useRef<{ x: number; y: number } | null>(null);
   const [shownItems, changeShownRun] = useRunChanges(items);
+  // A moved meeting shows at its new time at once; the refresh confirms it.
+  const [movedMeetings, setMovedMeetings] = useState<
+    Record<string, { startsAt: Date; endsAt: Date }>
+  >({});
   const { moveBotRun, restoreBotRun, skipBotRun } = useBotRunChanges();
 
   const needle = query.trim().toLowerCase();
-  const visible = shownItems.filter((entry) => {
-    if (!shownTypes.includes(calendarTypeOf(entry))) return false;
-    if (entry.person && !shownPeople.includes(entry.person.id)) return false;
-    if ("automation" in entry && entry.automation && !automation) return false;
-    if (
-      entry.kind === "meeting" &&
-      hiddenCalendars.includes(entry.connectionId)
-    )
-      return false;
-    if (entry.kind === "socialPost") {
-      // A canceled post is history; it shows only when asked for by status.
+  const visible = shownItems
+    .map((entry) => {
+      const to = entry.kind === "meeting" ? movedMeetings[entry.id] : undefined;
+      return to
+        ? { ...entry, scheduledAt: to.startsAt, endsAt: to.endsAt }
+        : entry;
+    })
+    .filter((entry) => {
+      if (!shownTypes.includes(calendarTypeOf(entry))) return false;
+      if (entry.person && !shownPeople.includes(entry.person.id)) return false;
+      if ("automation" in entry && entry.automation && !automation)
+        return false;
       if (
-        state.postStatus
-          ? entry.status !== state.postStatus
-          : entry.status === "CANCELED"
+        entry.kind === "meeting" &&
+        hiddenCalendars.includes(entry.connectionId)
       )
         return false;
-    }
-    if (
-      needle &&
-      !`${entryTitle(entry)} ${entryDetail(entry) ?? ""} ${entry.person?.name ?? ""}`
-        .toLowerCase()
-        .includes(needle)
-    )
-      return false;
-    return true;
-  });
+      if (entry.kind === "socialPost") {
+        // A canceled post is history; it shows only when asked for by status.
+        if (
+          state.postStatus
+            ? entry.status !== state.postStatus
+            : entry.status === "CANCELED"
+        )
+          return false;
+      }
+      if (
+        needle &&
+        !`${entryTitle(entry)} ${entryDetail(entry) ?? ""} ${entry.person?.name ?? ""}`
+          .toLowerCase()
+          .includes(needle)
+      )
+        return false;
+      return true;
+    });
   const loops = loopIds(visible);
   const selectedId = panel?.type === "entry" ? panel.id : null;
   const selected = visible.find((entry) => entry.id === selectedId) ?? null;
@@ -318,7 +332,18 @@ function WorkspaceCalendarView({
               day: "numeric",
               ...(sameYear(cursor) ? {} : { year: "numeric" }),
             })
-          : `${day(days[0]!, { month: "short", day: "numeric" })} – ${day(days[days.length - 1]!, { month: "short", day: "numeric", ...(sameYear(days[days.length - 1]!) ? {} : { year: "numeric" }) })}`;
+          : `${day(days[0]!, { month: "short", day: "numeric" })} – ${day(
+              days[days.length - 1]!,
+              {
+                ...(days[0]!.slice(0, 7) === days[days.length - 1]!.slice(0, 7)
+                  ? {}
+                  : { month: "short" }),
+                day: "numeric",
+                ...(sameYear(days[days.length - 1]!)
+                  ? {}
+                  : { year: "numeric" }),
+              },
+            )}`;
 
   function openSearch() {
     setSearchOpen(true);
@@ -468,6 +493,63 @@ function WorkspaceCalendarView({
       toast.error(t("visibility.failed"));
     }
   }
+  /** A meeting dropped after a drag: written to the person's own calendar. */
+  async function moveMeeting(
+    item: MeetingCalendarItem,
+    dayKey: string,
+    startHour: number,
+    endHour: number,
+  ) {
+    const startsAt = zonedDateTimeLocalToUtc(
+      `${dayKey}T${clock(startHour)}`,
+      timeZone,
+    );
+    const endsAt = zonedDateTimeLocalToUtc(
+      `${dayKey}T${clock(Math.min(endHour, 23.99))}`,
+      timeZone,
+    );
+    if (!startsAt || !endsAt) return;
+    setMovedMeetings((current) => ({
+      ...current,
+      [item.id]: { startsAt, endsAt },
+    }));
+    try {
+      await patchWorkspacesCalendarEventsById({
+        client: getBrowserCoreClient(),
+        throwOnError: true,
+        path: { id: item.eventId },
+        body: {
+          connectionId: item.connectionId,
+          title: item.title ?? "",
+          startsAt,
+          endsAt,
+          timeZone,
+          guests: item.guests,
+          location: item.location,
+          description: item.description,
+        },
+      });
+      toast.success(
+        t("form.saved", {
+          provider: item.provider === "outlook" ? "Outlook" : "Google",
+        }),
+      );
+      router.refresh();
+    } catch (error) {
+      setMovedMeetings((current) => {
+        const { [item.id]: _undone, ...rest } = current;
+        return rest;
+      });
+      toast.error(
+        errorKind(error) === "calendar_write_scope"
+          ? t("form.reconnect", {
+              provider: item.provider === "outlook" ? "Outlook" : "Google",
+            })
+          : (errorMessage(error) ?? t("quickAdd.failed")),
+      );
+    }
+  }
+
   async function hideMeeting(item: MeetingCalendarItem) {
     try {
       await postWorkspacesCalendarConnectionsByIdHide({
@@ -736,6 +818,19 @@ function WorkspaceCalendarView({
     }
   }
 
+  const draftRange =
+    panel?.type === "form" && !panel.editing
+      ? {
+          day: panel.initial.date,
+          start:
+            Number(panel.initial.start.slice(0, 2)) +
+            Number(panel.initial.start.slice(3)) / 60,
+          end:
+            Number(panel.initial.end.slice(0, 2)) +
+            Number(panel.initial.end.slice(3)) / 60,
+        }
+      : null;
+
   const select = (entry: WorkspaceCalendarEntry) =>
     setPanel({ type: "entry", id: entry.id });
   const gridProps = {
@@ -755,8 +850,12 @@ function WorkspaceCalendarView({
     view === "week" || view === "day" ? (
       <CalendarWeek
         {...gridProps}
+        draft={draftRange}
         onCreateRange={(createDay, start, end) =>
           openForm({ day: createDay, start, end })
+        }
+        onMoveMeeting={(item, dayKey, start, end) =>
+          void moveMeeting(item, dayKey, start, end)
         }
       />
     ) : view === "month" ? (
@@ -1032,6 +1131,7 @@ function WorkspaceCalendarView({
           {embed !== "social" ? (
             <Button
               aria-label={t("toolbar.newEvent")}
+              className="max-md:hidden"
               data-testid="calendar-new-event"
               onClick={() => openForm()}
               size="sm"
@@ -1044,6 +1144,18 @@ function WorkspaceCalendarView({
             </Button>
           ) : null}
         </div>
+        {embed !== "social" && !panelNode ? (
+          <Button
+            aria-label={t("toolbar.newEvent")}
+            className="fixed end-4 bottom-24 z-30 size-14 rounded-full shadow-lg md:hidden"
+            data-testid="calendar-new-event-fab"
+            onClick={() => openForm()}
+            size="icon"
+            variant="default"
+          >
+            <Plus aria-hidden className="size-6" />
+          </Button>
+        ) : null}
         <div className="px-2 pb-2 md:hidden">
           <ToggleGroup
             aria-label={t("view.label")}
@@ -1083,20 +1195,50 @@ function WorkspaceCalendarView({
         ) : null}
         <div className="border-border relative flex min-h-0 flex-1 flex-col border-t">
           {gridEmpty ? (
-            <p
-              className="text-muted-foreground pointer-events-none absolute inset-x-0 top-24 z-[5] text-center text-sm"
+            <div
+              className="text-muted-foreground pointer-events-none absolute inset-x-0 top-24 z-[5] flex flex-col items-center gap-3 text-center text-sm"
               role="status"
             >
               {emptyState}
-            </p>
+              {!embed && connections.length === 0 ? (
+                <Button
+                  asChild
+                  className="pointer-events-auto"
+                  size="sm"
+                  variant="secondary"
+                >
+                  <Link href="/calendar/connections">{t("empty.connect")}</Link>
+                </Button>
+              ) : null}
+            </div>
           ) : null}
-          {viewNode}
+          <div
+            className="calendar-in flex min-h-0 flex-1 flex-col"
+            key={view}
+            onTouchEnd={(event) => {
+              const start = swipe.current;
+              swipe.current = null;
+              const touch = event.changedTouches[0];
+              if (!start || !touch || view === "agenda") return;
+              const dx = touch.clientX - start.x;
+              if (Math.abs(dx) > 60 && Math.abs(touch.clientY - start.y) < 40)
+                step(dx < 0 ? 1 : -1);
+            }}
+            onTouchStart={(event) => {
+              const touch = event.touches[0];
+              swipe.current = touch
+                ? { x: touch.clientX, y: touch.clientY }
+                : null;
+            }}
+          >
+            {viewNode}
+          </div>
           {helpOpen ? <CalendarKeysHelp /> : null}
         </div>
       </section>
 
       {panelNode && !isMobile ? (
-        <div className="border-border flex w-[332px] shrink-0 flex-col border-s">
+        <div className="border-border calendar-in flex w-[332px] shrink-0 flex-col border-s">
           {panelNode}
         </div>
       ) : null}
@@ -1109,6 +1251,10 @@ function WorkspaceCalendarView({
             className="max-h-[72dvh] overflow-y-auto rounded-t-xl p-0"
             side="bottom"
           >
+            <span
+              aria-hidden
+              className="bg-muted-foreground/30 mx-auto mt-2 block h-1 w-9 rounded-full"
+            />
             <SheetTitle className="sr-only">{t("detail.label")}</SheetTitle>
             {panelNode}
           </SheetContent>

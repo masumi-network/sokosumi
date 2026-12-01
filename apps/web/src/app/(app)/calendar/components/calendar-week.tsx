@@ -1,9 +1,12 @@
 "use client";
 
-import type { WorkspaceCalendarEntry } from "@sokosumi/core-client";
+import type {
+  MeetingCalendarItem,
+  WorkspaceCalendarEntry,
+} from "@sokosumi/core-client";
 import { Building2, House } from "lucide-react";
 import { useFormatter, useTranslations } from "next-intl";
-import { useState, useSyncExternalStore } from "react";
+import { useRef, useState, useSyncExternalStore } from "react";
 import {
   awayOn,
   dayKeyOf,
@@ -64,6 +67,29 @@ export interface GridViewProps {
 export interface WeekProps extends GridViewProps {
   /** A click or a drag on empty time: `yyyy-MM-dd` and hours as fractions. */
   onCreateRange: (day: string, startHour: number, endHour: number) => void;
+  /** An own meeting dropped on a day and hours (15-minute snap) after a move or a resize. */
+  onMoveMeeting: (
+    entry: MeetingCalendarItem,
+    day: string,
+    startHour: number,
+    endHour: number,
+  ) => void;
+  /** Where the open new-event form sits, drawn as a provisional block. */
+  draft?: { day: string; start: number; end: number } | null;
+}
+
+/** A meeting being moved or resized: `top` and `height` are in grid pixels. */
+interface Moving {
+  entry: MeetingCalendarItem;
+  mode: "move" | "resize";
+  day: string;
+  x0: number;
+  y0: number;
+  top0: number;
+  height0: number;
+  top: number;
+  height: number;
+  moved: boolean;
 }
 
 interface Drag {
@@ -92,6 +118,8 @@ export function CalendarWeek({
   folded,
   onOpenFold,
   onCreateRange,
+  onMoveMeeting,
+  draft,
 }: WeekProps) {
   const t = useTranslations("App.Calendar");
   const format = useFormatter();
@@ -99,6 +127,9 @@ export function CalendarWeek({
   const now = hydrated ? new Date() : null;
   const nowDay = now ? dayKeyOf(now, timeZone) : null;
   const [drag, setDrag] = useState<Drag | null>(null);
+  const [moving, setMoving] = useState<Moving | null>(null);
+  // A drag ends in a click on the block; it must not open the panel.
+  const dragged = useRef(false);
   const [showEarly, setShowEarly] = useState(false);
   const [showLate, setShowLate] = useState(false);
   const columns = `48px repeat(${days.length}, minmax(0, 1fr))`;
@@ -131,6 +162,9 @@ export function CalendarWeek({
       (byDay.get(day) ?? []).some(isAllDay) ||
       foldCounts(entries, loops, folded, day, timeZone).length > 0,
   );
+  const select = (entry: WorkspaceCalendarEntry) => {
+    if (!dragged.current) onSelect(entry);
+  };
   const weekday = (day: string) =>
     format.dateTime(new Date(`${day}T12:00:00Z`), {
       weekday: days.length === 1 ? "long" : "short",
@@ -156,6 +190,62 @@ export function CalendarWeek({
       moved: drag.moved || Math.abs(y - drag.y0) > SNAP_PX / 2,
       y1: Math.max(drag.y0 + SNAP_PX, y),
     });
+  });
+  useEventListener("document", "pointermove", (event) => {
+    if (!moving) return;
+    // Snap the pointer's travel to the quarter hour.
+    const dy = Math.round((event.clientY - moving.y0) / SNAP_PX) * SNAP_PX;
+    const column = document
+      .elementsFromPoint(event.clientX, event.clientY)
+      .find(
+        (node): node is HTMLElement =>
+          node instanceof HTMLElement && node.dataset.grid !== undefined,
+      );
+    const resize = moving.mode === "resize";
+    const day = resize ? moving.day : (column?.dataset.day ?? moving.day);
+    setMoving({
+      ...moving,
+      day,
+      top: resize
+        ? moving.top0
+        : Math.max(0, Math.min(gridHeight - moving.height0, moving.top0 + dy)),
+      height: resize
+        ? Math.max(
+            SNAP_PX,
+            Math.min(gridHeight - moving.top0, moving.height0 + dy),
+          )
+        : moving.height0,
+      moved:
+        moving.moved ||
+        Math.abs(event.clientY - moving.y0) > 4 ||
+        Math.abs(event.clientX - moving.x0) > 4,
+    });
+  });
+  useEventListener("document", "pointerup", () => {
+    if (!moving) return;
+    const done = moving;
+    setMoving(null);
+    if (!done.moved) return;
+    dragged.current = true;
+    setTimeout(() => {
+      dragged.current = false;
+    }, 0);
+    onMoveMeeting(
+      done.entry,
+      done.day,
+      from + done.top / HOUR_PX,
+      from + (done.top + done.height) / HOUR_PX,
+    );
+  });
+  useEventListener("document", "keydown", (event) => {
+    if (moving && event.key === "Escape") {
+      event.stopPropagation();
+      dragged.current = true;
+      setTimeout(() => {
+        dragged.current = false;
+      }, 0);
+      setMoving(null);
+    }
   });
   useEventListener("document", "pointerup", () => {
     if (!drag) return;
@@ -317,7 +407,13 @@ export function CalendarWeek({
         {days.map((day) => {
           const timed = (byDay.get(day) ?? []).filter((entry) => {
             const start = hourOf(entry.scheduledAt, timeZone);
-            return !isAllDay(entry) && start >= from && start < to;
+            return (
+              !isAllDay(entry) &&
+              start >= from &&
+              start < to &&
+              // The meeting being dragged is drawn by its own preview.
+              !(moving?.moved && entry.id === moving.entry.id)
+            );
           });
           // Plans lane among plans. A run is a thin row that lanes only
           // with a run at the same minute: a chain of runs a quarter hour
@@ -368,19 +464,45 @@ export function CalendarWeek({
               {placed.map(({ entry, lane, lanes: count }) => {
                 const top =
                   (hourOf(entry.scheduledAt, timeZone) - from) * HOUR_PX;
-                const height = Math.max(
-                  18,
-                  ((entryEnd(entry).getTime() - entry.scheduledAt.getTime()) /
-                    3_600_000) *
-                    HOUR_PX -
-                    2,
+                const height = Math.min(
+                  gridHeight - top,
+                  Math.max(
+                    18,
+                    ((entryEnd(entry).getTime() - entry.scheduledAt.getTime()) /
+                      3_600_000) *
+                      HOUR_PX -
+                      2,
+                  ),
                 );
+                const own =
+                  entry.kind === "meeting" &&
+                  !entry.busy &&
+                  (entry.own || entry.person?.id === viewerId)
+                    ? entry
+                    : null;
                 return (
                   <EntryBlock
                     entry={entry}
                     height={height}
                     key={entry.id}
-                    onSelect={onSelect}
+                    onDragStart={
+                      own
+                        ? (event, mode) =>
+                            setMoving({
+                              entry: own,
+                              mode,
+                              day,
+                              x0: event.clientX,
+                              y0: event.clientY,
+                              top0: top,
+                              height0: height,
+                              top,
+                              height,
+                              moved: false,
+                            })
+                        : undefined
+                    }
+                    onSelect={select}
                     selected={entry.id === selectedId}
                     style={{
                       top,
@@ -394,6 +516,41 @@ export function CalendarWeek({
                   />
                 );
               })}
+              {moving?.moved && moving.day === day ? (
+                <EntryBlock
+                  className="z-[5] opacity-90"
+                  entry={moving.entry}
+                  height={moving.height}
+                  onSelect={select}
+                  selected
+                  style={{
+                    top: moving.top,
+                    height: moving.height,
+                    insetInlineStart: "2px",
+                    width: "calc(100% - 6px)",
+                    pointerEvents: "none",
+                  }}
+                  timeZone={timeZone}
+                  variant="timed"
+                  viewerId={viewerId}
+                />
+              ) : null}
+              {draft && draft.day === day ? (
+                <div
+                  aria-hidden
+                  className="calendar-ghost calendar-grow text-foreground pointer-events-none absolute inset-x-0.5 z-[4] rounded-md px-2 py-1 text-2xs leading-4"
+                  data-testid="calendar-draft"
+                  style={{
+                    top: (draft.start - from) * HOUR_PX,
+                    height: Math.max(
+                      18,
+                      (draft.end - draft.start) * HOUR_PX - 2,
+                    ),
+                  }}
+                >
+                  <span className="font-medium">{t("form.newEvent")}</span>
+                </div>
+              ) : null}
               {ghost?.moved ? (
                 <div
                   aria-hidden

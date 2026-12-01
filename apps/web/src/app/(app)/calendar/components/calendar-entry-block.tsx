@@ -19,6 +19,7 @@ import {
   personOf,
   runCount,
 } from "@/app/calendar/calendar-model";
+import { calendarTypeOf } from "@/app/calendar/calendar-types";
 import { socialPostStatusTone } from "@/app/projects/components/social-posts/social-post-status-badge";
 import { SocialPostProviderIcon } from "@/components/social-post-provider-icon";
 import { getToneStyle } from "@/components/ui/status-marker";
@@ -121,6 +122,8 @@ interface EntryBlockProps {
   compact?: boolean;
   /** The block's height on the grid, to go single-line when short. */
   height?: number;
+  /** Own timed meetings: a press on the body or the bottom edge starts a move or a resize. */
+  onDragStart?: (event: React.PointerEvent, mode: "move" | "resize") => void;
 }
 
 /**
@@ -140,7 +143,9 @@ export function EntryBlock({
   className,
   compact = false,
   height,
+  onDragStart,
 }: EntryBlockProps) {
+  const format = useFormatter();
   const t = useTranslations("App.Calendar");
   const time = useEntryTime(timeZone);
   const title = isBusy(entry) ? t("meeting.busy") : entryTitle(entry);
@@ -162,9 +167,28 @@ export function EntryBlock({
     status === "PUBLISHED" ||
     status === "SENT";
   const loop = isLoop(entry);
+  const day = format.dateTime(entry.scheduledAt, {
+    weekday: "long",
+    month: "short",
+    day: "numeric",
+    timeZone,
+  });
+  const range =
+    entry.kind === "meeting" && entry.endsAt
+      ? `${time(entry.scheduledAt)} – ${time(entryEnd(entry))}`
+      : time(entry.scheduledAt);
+  const type = calendarTypeOf(entry);
+  const source =
+    entry.kind === "meeting"
+      ? entry.provider === "outlook"
+        ? "Outlook"
+        : "Google Calendar"
+      : t(`layer.${type}`);
   const label = [
     title,
-    person?.name ?? null,
+    isAllDay(entry) ? day : `${day} ${range}`,
+    source,
+    !own && person ? person.name : null,
     loop ? t("entry.runs", { count: runCount(entry) }) : null,
   ]
     .filter(Boolean)
@@ -197,7 +221,10 @@ export function EntryBlock({
       event.stopPropagation();
       onSelect(entry);
     },
-    onPointerDown: (event: React.PointerEvent) => event.stopPropagation(),
+    onPointerDown: (event: React.PointerEvent) => {
+      event.stopPropagation();
+      if (event.button === 0) onDragStart?.(event, "move");
+    },
     onKeyDown,
     style: { ...blockStyle(entry, viewerId), ...style },
   };
@@ -245,6 +272,18 @@ export function EntryBlock({
   const short = (height ?? Number.POSITIVE_INFINITY) < SHORT_BLOCK_PX;
   const detail = !isBusy(entry) && !isRun(entry) ? entryDetail(entry) : null;
 
+  const handle = onDragStart ? (
+    <span
+      aria-hidden
+      className="absolute inset-x-0 bottom-0 h-1.5 cursor-ns-resize"
+      data-resize=""
+      onPointerDown={(event) => {
+        event.stopPropagation();
+        if (event.button === 0) onDragStart(event, "resize");
+      }}
+    />
+  ) : null;
+
   if (short) {
     return (
       <div
@@ -282,6 +321,7 @@ export function EntryBlock({
           {detail ? ` · ${detail}` : ""}
         </span>
       </span>
+      {handle}
     </div>
   );
 }

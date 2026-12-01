@@ -12142,8 +12142,9 @@
       "empty": {
         "filtered": "Nichts Geplantes entspricht diesen Filtern.",
         "socialOnly": "In diesem Zeitraum sind keine Social-Beiträge geplant.",
-        "nothingComing": "Nothing scheduled in this period. Tasks with a start time, schedule runs, posts, follow-ups and days away show up here.",
-        "noLeave": "No days away yet."
+        "nothingComing": "Nichts geplant. Drücke C, um etwas hinzuzufügen.",
+        "noLeave": "No days away yet.",
+        "connect": "Google oder Outlook verbinden"
       },
       "agenda": {
         "leftOut": "{count, plural, one {# automatischer Lauf oder Post in diesen zwei Wochen steht nicht hier. Siehe Woche oder Monat.} other {# automatische Läufe und Posts in diesen zwei Wochen stehen nicht hier. Siehe Woche oder Monat.}}"
@@ -12221,7 +12222,9 @@
         "earlier": "Früher{count, plural, =0 {} other { · #}}",
         "later": "Später{count, plural, =0 {} other { · #}}"
       },
-      "month": {},
+      "month": {
+        "moreAria": "{count, plural, one {# weiterer Eintrag} other {# weitere Einträge}}"
+      },
       "team": {
         "person": "Person"
       },

@@ -1,7 +1,7 @@
 "use client";
 
 import type { WorkspaceCalendarEntry } from "@sokosumi/core-client";
-import { useFormatter } from "next-intl";
+import { useFormatter, useTranslations } from "next-intl";
 import {
   awayOn,
   dayKeyOf,
@@ -11,6 +11,11 @@ import {
   isOutOfOffice,
   recurringMeetingIds,
 } from "@/app/calendar/calendar-model";
+import {
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
+} from "@/components/ui/popover";
 import { UserProfileAvatar } from "@/components/user/user-profile-avatar";
 import { cn } from "@/lib/utils";
 import { EntryBlock } from "./calendar-entry-block";
@@ -43,6 +48,7 @@ export function CalendarMonth({
   compact: boolean;
 }) {
   const format = useFormatter();
+  const t = useTranslations("App.Calendar");
   const byDay = new Map<string, WorkspaceCalendarEntry[]>();
   const recurring = recurringMeetingIds(entries, timeZone);
   const recurringDays = new Set<string>();
@@ -139,9 +145,37 @@ export function CalendarMonth({
                 />
               ))}
               {!compact && dayEntries.length > CHIPS_PER_DAY ? (
-                <span className="text-muted-foreground ps-1.5 text-2xs">
-                  +{dayEntries.length - CHIPS_PER_DAY}
-                </span>
+                <Popover>
+                  <PopoverTrigger asChild>
+                    <button
+                      aria-label={t("month.moreAria", {
+                        count: dayEntries.length - CHIPS_PER_DAY,
+                      })}
+                      className="text-muted-foreground hover:text-foreground hover:bg-quinary w-fit rounded-md px-1.5 text-2xs"
+                      onClick={(event) => event.stopPropagation()}
+                      type="button"
+                    >
+                      +{dayEntries.length - CHIPS_PER_DAY}
+                    </button>
+                  </PopoverTrigger>
+                  <PopoverContent
+                    align="start"
+                    className="flex w-64 flex-col gap-1 p-2"
+                    onClick={(event) => event.stopPropagation()}
+                  >
+                    {dayEntries.map((entry) => (
+                      <EntryBlock
+                        entry={entry}
+                        key={entry.id}
+                        onSelect={onSelect}
+                        selected={entry.id === selectedId}
+                        timeZone={timeZone}
+                        variant="chip"
+                        viewerId={viewerId}
+                      />
+                    ))}
+                  </PopoverContent>
+                </Popover>
               ) : null}
               {hasAutomation ? (
                 <i

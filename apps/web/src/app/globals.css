@@ -1262,6 +1262,40 @@ time {
   color: var(--k);
   background: color-mix(in srgb, var(--k) var(--calendar-tint), var(--card));
 }
+/* Motion: 150ms ease-out, a 4px slide with a fade; none when asked not to. */
+@keyframes calendar-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+}
+@keyframes calendar-grow {
+  from {
+    opacity: 0;
+    transform: scaleY(0.6);
+  }
+}
+.calendar-in {
+  animation: calendar-in 150ms ease-out;
+}
+.calendar-grow {
+  transform-origin: top;
+  animation: calendar-grow 150ms ease-out;
+}
+@media (prefers-reduced-motion: reduce) {
+  .calendar-in,
+  .calendar-grow {
+    animation: none;
+  }
+}
+/* Hover lifts a block one step of tint; no shadow. */
+.calendar-block:not(.calendar-block-busy):hover {
+  background: color-mix(
+    in srgb,
+    var(--k) calc(var(--calendar-tint) * 1.5),
+    var(--card)
+  );
+}
 /* All-day chips (birthdays, follow-ups) sit lighter than timed meetings. */
 .calendar-block-light {
   color: color-mix(in srgb, var(--k) 65%, var(--muted-foreground));
