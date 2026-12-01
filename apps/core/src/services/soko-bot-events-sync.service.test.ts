@@ -78,6 +78,7 @@ import { SokoBotBusyError } from "@/services/soko-bot-control-plane.service";
 
 import {
   buildEventMessage,
+  delegationBatchRequiresWakeModel,
   followUpPlans,
   SokoBotEventsSyncService,
   sokoBotEventClientTurnId,
@@ -1894,12 +1895,13 @@ describe("SokoBotEventsSyncService", () => {
     }
   });
 
-  it("sets delegationCompletedWithFollowUp only when an owner-originated delegation COMPLETED with a non-empty followUp", async () => {
+  it("sets delegationRequiresWakeModel only for owner COMPLETED+followUp or DECLINED/FAILED delegations", async () => {
     const makeTaskEventDelegation = (
       id: string,
       status: string,
       followUp: string | null,
       turnOverrides: Record<string, unknown> = {},
+      delegationOverrides: Record<string, unknown> = {},
     ) => {
       const base = taskDelegation(id, "READY", status);
       return {
@@ -1907,6 +1909,7 @@ describe("SokoBotEventsSyncService", () => {
         followUp,
         followUpAllows: null,
         followUpTurnId: null,
+        ...delegationOverrides,
         turn: {
           ...base.turn,
           source: "CHAT",
@@ -1937,8 +1940,15 @@ describe("SokoBotEventsSyncService", () => {
     const cases: Array<{
       label: string;
       delegations: unknown[];
+      taskEvents?: Array<{
+        id: string;
+        createdAt: Date;
+        status: string;
+        comment: string | null;
+        sokoBotId: string | null;
+      }>;
       expectedOwnerOriginated: boolean;
-      expectedCompletedWithFollowUp: boolean;
+      expectedRequiresWakeModel: boolean;
     }> = [
       {
         label: "owner COMPLETED task with non-empty followUp",
@@ -1950,19 +1960,29 @@ describe("SokoBotEventsSyncService", () => {
           ),
         ],
         expectedOwnerOriginated: true,
-        expectedCompletedWithFollowUp: true,
+        expectedRequiresWakeModel: true,
       },
       {
-        label: "owner FAILED (declined) task with followUp stays false",
+        label:
+          "owner FAILED (declined) task with followUp upgrades to wakeModel",
         delegations: [
           makeTaskEventDelegation(
-            "t_declined",
+            "t_declined_plan",
             "FAILED",
             "Draft the social post from the result",
           ),
         ],
         expectedOwnerOriginated: true,
-        expectedCompletedWithFollowUp: false,
+        expectedRequiresWakeModel: true,
+      },
+      {
+        label:
+          "owner FAILED (declined) task without followUp upgrades to wakeModel",
+        delegations: [
+          makeTaskEventDelegation("t_declined_plain", "FAILED", null),
+        ],
+        expectedOwnerOriginated: true,
+        expectedRequiresWakeModel: true,
       },
       {
         label: "owner CANCELED task with followUp stays false",
@@ -1974,13 +1994,25 @@ describe("SokoBotEventsSyncService", () => {
           ),
         ],
         expectedOwnerOriginated: true,
-        expectedCompletedWithFollowUp: false,
+        expectedRequiresWakeModel: false,
+      },
+      {
+        label: "owner INPUT_REQUIRED non-terminal task stays false",
+        delegations: [
+          makeTaskEventDelegation(
+            "t_input_req",
+            "INPUT_REQUIRED",
+            "Draft the social post from the result",
+          ),
+        ],
+        expectedOwnerOriginated: true,
+        expectedRequiresWakeModel: false,
       },
       {
         label: "owner COMPLETED task without followUp stays false",
         delegations: [makeTaskEventDelegation("t_no_plan", "COMPLETED", null)],
         expectedOwnerOriginated: true,
-        expectedCompletedWithFollowUp: false,
+        expectedRequiresWakeModel: false,
       },
       {
         label: "owner COMPLETED task with whitespace-only followUp stays false",
@@ -1988,7 +2020,7 @@ describe("SokoBotEventsSyncService", () => {
           makeTaskEventDelegation("t_blank_plan", "COMPLETED", "   "),
         ],
         expectedOwnerOriginated: true,
-        expectedCompletedWithFollowUp: false,
+        expectedRequiresWakeModel: false,
       },
       {
         label: "teammate COMPLETED task with followUp stays false",
@@ -2001,31 +2033,153 @@ describe("SokoBotEventsSyncService", () => {
           ),
         ],
         expectedOwnerOriginated: false,
-        expectedCompletedWithFollowUp: false,
+        expectedRequiresWakeModel: false,
+      },
+      {
+        label: "teammate FAILED task fails closed to false",
+        delegations: [
+          makeTaskEventDelegation("t_teammate_fail", "FAILED", null, {
+            askedByUserId: "teammate_2",
+          }),
+        ],
+        expectedOwnerOriginated: false,
+        expectedRequiresWakeModel: false,
+      },
+      {
+        label: "system rhythm FAILED task fails closed to false",
+        delegations: [
+          makeTaskEventDelegation("t_rhythm_fail", "FAILED", null, {
+            source: "SCHEDULE",
+            clientTurnId: "schedule:standup:2026-10-23",
+          }),
+        ],
+        expectedOwnerOriginated: false,
+        expectedRequiresWakeModel: false,
+      },
+      {
+        label: "revoked owner schedule FAILED task fails closed to false",
+        delegations: [
+          makeTaskEventDelegation(
+            "t_revoked_sched_fail",
+            "FAILED",
+            null,
+            {
+              source: "SCHEDULE",
+              clientTurnId: "schedule:sched_revoked:2026-10-23",
+            },
+            {
+              authority: {
+                version: 1,
+                grantId: "grant-revoked-sched",
+                origin: "owner_schedule",
+                sokoBotId: "bot_1",
+                workspaceId: "ws_1",
+                ownerUserId: "user_1",
+                rootTurnId: "turn_1",
+                scheduleId: "sched_revoked",
+                targetScope: { kind: "workspace" },
+                scope: "owner_write",
+                socialMode: "draft_only",
+                stopRule: { mode: "never" },
+              },
+            },
+          ),
+        ],
+        expectedOwnerOriginated: false,
+        expectedRequiresWakeModel: false,
+      },
+      {
+        label: "bot-chained (chainDepth > 0) FAILED task fails closed to false",
+        delegations: [
+          makeTaskEventDelegation("t_chain_fail", "FAILED", null, {
+            chainDepth: 1,
+          }),
+        ],
+        expectedOwnerOriginated: false,
+        expectedRequiresWakeModel: false,
       },
       {
         label:
-          "mixed batch (teammate COMPLETED+followUp + owner FAILED+followUp) does not cross-promote",
+          "mixed batch (teammate FAILED + owner COMPLETED without followUp) does not cross-promote",
         delegations: [
-          makeTaskEventDelegation(
-            "t_mix_teammate",
-            "COMPLETED",
-            "Draft the social post",
-            { askedByUserId: "teammate_2" },
-          ),
-          makeTaskEventDelegation(
-            "t_mix_owner_fail",
-            "FAILED",
-            "Draft the social post",
-          ),
+          makeTaskEventDelegation("t_mix_teammate_fail", "FAILED", null, {
+            askedByUserId: "teammate_2",
+          }),
+          makeTaskEventDelegation("t_mix_owner_done", "COMPLETED", null),
         ],
         expectedOwnerOriginated: true,
-        expectedCompletedWithFollowUp: false,
+        expectedRequiresWakeModel: false,
+      },
+      {
+        label:
+          "mixed batch on one owner task (FAILED then later INPUT_REQUIRED) respects latestStatusByEntity -> false",
+        delegations: [
+          makeTaskEventDelegation(
+            "t_retried_input",
+            "INPUT_REQUIRED",
+            null,
+            {},
+            { lastSeenEventAt: new Date("2026-10-23T11:59:00Z") },
+          ),
+        ],
+        taskEvents: [
+          {
+            id: "ev_1",
+            createdAt: new Date("2026-10-23T12:00:00Z"),
+            status: "FAILED",
+            comment: "Busy",
+            sokoBotId: null,
+          },
+          {
+            id: "ev_2",
+            createdAt: new Date("2026-10-23T12:05:00Z"),
+            status: "INPUT_REQUIRED",
+            comment: "Clarify scope",
+            sokoBotId: null,
+          },
+        ],
+        expectedOwnerOriginated: true,
+        expectedRequiresWakeModel: false,
+      },
+      {
+        label:
+          "mixed batch on one owner task (INPUT_REQUIRED then later FAILED) respects latestStatusByEntity -> true",
+        delegations: [
+          makeTaskEventDelegation(
+            "t_input_then_fail",
+            "FAILED",
+            null,
+            {},
+            { lastSeenEventAt: new Date("2026-10-23T11:59:00Z") },
+          ),
+        ],
+        taskEvents: [
+          {
+            id: "ev_1",
+            createdAt: new Date("2026-10-23T12:00:00Z"),
+            status: "INPUT_REQUIRED",
+            comment: "Need detail",
+            sokoBotId: null,
+          },
+          {
+            id: "ev_2",
+            createdAt: new Date("2026-10-23T12:05:00Z"),
+            status: "FAILED",
+            comment: "Cannot complete",
+            sokoBotId: null,
+          },
+        ],
+        expectedOwnerOriginated: true,
+        expectedRequiresWakeModel: true,
       },
     ];
 
     for (const testCase of cases) {
       startTurnMock.mockClear();
+      taskEventFindManyMock.mockReset();
+      if (testCase.taskEvents) {
+        taskEventFindManyMock.mockResolvedValueOnce(testCase.taskEvents);
+      }
       delegationFindManyMock.mockResolvedValueOnce(testCase.delegations);
       await new SokoBotEventsSyncService().syncDelegatedWork(input);
       expect(startTurnMock, testCase.label).toHaveBeenCalledTimes(1);
@@ -2034,9 +2188,102 @@ describe("SokoBotEventsSyncService", () => {
         `${testCase.label} (ownerOriginatedFollowUp)`,
       ).toBe(testCase.expectedOwnerOriginated);
       expect(
-        startTurnMock.mock.calls[0]![0].delegationCompletedWithFollowUp,
-        `${testCase.label} (delegationCompletedWithFollowUp)`,
-      ).toBe(testCase.expectedCompletedWithFollowUp);
+        startTurnMock.mock.calls[0]![0].delegationRequiresWakeModel,
+        `${testCase.label} (delegationRequiresWakeModel)`,
+      ).toBe(testCase.expectedRequiresWakeModel);
     }
+  });
+
+  it("handles DECLINED status and mixed-batch superseding transitions in delegationBatchRequiresWakeModel", () => {
+    const emptyClaimed = new Set<string>();
+    const ownerDeclined = {
+      delegationId: "del_1",
+      entityId: "task_1",
+      ownerOriginated: true,
+      to: "DECLINED",
+      followUp: null,
+    };
+    const teammateDeclined = {
+      delegationId: "del_2",
+      entityId: "task_2",
+      ownerOriginated: false,
+      to: "DECLINED",
+      followUp: "Draft post",
+    };
+
+    expect(
+      delegationBatchRequiresWakeModel(
+        [ownerDeclined],
+        [{ entityId: "task_1", to: "DECLINED" }],
+        emptyClaimed,
+      ),
+    ).toBe(true);
+
+    expect(
+      delegationBatchRequiresWakeModel(
+        [teammateDeclined],
+        [{ entityId: "task_2", to: "DECLINED" }],
+        emptyClaimed,
+      ),
+    ).toBe(false);
+
+    // Owner task DECLINED earlier in the same batch, then retried -> IN_PROGRESS / READY.
+    expect(
+      delegationBatchRequiresWakeModel(
+        [
+          ownerDeclined,
+          {
+            delegationId: "del_1",
+            entityId: "task_1",
+            ownerOriginated: true,
+            to: "IN_PROGRESS",
+            followUp: null,
+          },
+        ],
+        [
+          { entityId: "task_1", to: "DECLINED" },
+          { entityId: "task_1", to: "IN_PROGRESS" },
+        ],
+        emptyClaimed,
+      ),
+    ).toBe(false);
+
+    // Owner task IN_PROGRESS earlier, then DECLINED at end of batch -> upgrades.
+    expect(
+      delegationBatchRequiresWakeModel(
+        [
+          {
+            delegationId: "del_1",
+            entityId: "task_1",
+            ownerOriginated: true,
+            to: "IN_PROGRESS",
+            followUp: null,
+          },
+          ownerDeclined,
+        ],
+        [
+          { entityId: "task_1", to: "IN_PROGRESS" },
+          { entityId: "task_1", to: "DECLINED" },
+        ],
+        emptyClaimed,
+      ),
+    ).toBe(true);
+
+    // Non-terminal READY / IN_PROGRESS never upgrades on its own.
+    expect(
+      delegationBatchRequiresWakeModel(
+        [
+          {
+            delegationId: "del_3",
+            entityId: "task_3",
+            ownerOriginated: true,
+            to: "READY",
+            followUp: "Draft post",
+          },
+        ],
+        [{ entityId: "task_3", to: "READY" }],
+        emptyClaimed,
+      ),
+    ).toBe(false);
   });
 });

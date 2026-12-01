@@ -70,6 +70,47 @@ const BATCH_SIZE = 500;
 const MAX_CHANGES_PER_TURN = 8;
 
 const FINISHED = new Set(["COMPLETED", "FAILED", "CANCELED"]);
+const DECLINE_OR_FAILURE_STATUSES: ReadonlySet<string> = new Set([
+  "DECLINED",
+  "FAILED",
+]);
+
+/**
+ * Whether an `EVENT` wake batch qualifies for `wakeModel` when
+ * `selectiveOwnerWakes` is enabled: either an owner-originated delegation
+ * settled as `COMPLETED` with a claimed non-empty `followUp` plan, or an
+ * owner-originated delegation settled as `DECLINED` / `FAILED` (so decline
+ * handling stays grounded instead of calling unrelated Coworkers).
+ */
+export function delegationBatchRequiresWakeModel(
+  workChanges: readonly Pick<
+    Change,
+    "delegationId" | "entityId" | "ownerOriginated" | "to" | "followUp"
+  >[],
+  includedChanges: readonly Pick<Change, "entityId" | "to">[],
+  claimed: ReadonlySet<string>,
+): boolean {
+  const latestStatusByEntity = new Map(
+    includedChanges.map((change) => [change.entityId, change.to]),
+  );
+  return workChanges.some((change) => {
+    if (change.ownerOriginated !== true) return false;
+    const latestStatus = latestStatusByEntity.get(change.entityId);
+    if (!latestStatus) return false;
+    if (
+      latestStatus === "COMPLETED" &&
+      claimed.has(change.delegationId) &&
+      change.to === "COMPLETED" &&
+      Boolean(change.followUp?.trim())
+    ) {
+      return true;
+    }
+    return (
+      DECLINE_OR_FAILURE_STATUSES.has(latestStatus) &&
+      DECLINE_OR_FAILURE_STATUSES.has(change.to)
+    );
+  });
+}
 
 /**
  * A Job's change is its Agent's event status; get_job_status reports the
@@ -1507,21 +1548,15 @@ export class SokoBotEventsSyncService {
         const includedEntities = new Set(
           changes.map((change) => change.entityId),
         );
-        const latestStatusByEntity = new Map(
-          changes.map((change) => [change.entityId, change.to]),
-        );
         const ownerOriginatedFollowUp = work.changes.some(
           (change) =>
             includedEntities.has(change.entityId) &&
             change.ownerOriginated === true,
         );
-        const delegationCompletedWithFollowUp = work.changes.some(
-          (change) =>
-            latestStatusByEntity.get(change.entityId) === "COMPLETED" &&
-            claimed.has(change.delegationId) &&
-            change.ownerOriginated === true &&
-            change.to === "COMPLETED" &&
-            Boolean(change.followUp?.trim()),
+        const delegationRequiresWakeModel = delegationBatchRequiresWakeModel(
+          work.changes,
+          changes,
+          claimed,
         );
         try {
           const started = await sokoBotControlPlane.startTurn({
@@ -1537,7 +1572,7 @@ export class SokoBotEventsSyncService {
             source: "EVENT",
             presetRoute,
             ownerOriginatedFollowUp,
-            delegationCompletedWithFollowUp,
+            delegationRequiresWakeModel,
             eventBatch: changes.map((change) => ({
               eventId: inboxEventId(change),
               entityId: change.entityId,
