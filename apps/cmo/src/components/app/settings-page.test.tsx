@@ -246,3 +246,13 @@ describe("Settings: what Cuso does when", () => {
     );
   });
 });
+
+describe("Settings: connect your agent (MCP)", () => {
+  it("renders the Connect your agent MCP card with the endpoint and brand-aware prompt", () => {
+    const html = markup({}, false);
+    expect(html).toContain("Connect your agent");
+    expect(html).toContain("https://mcp.cmo.xyz");
+    expect(html).toContain("https://www.cmo.xyz/connect");
+    expect(html).toContain("Check my Cuso status for Acme");
+  });
+});

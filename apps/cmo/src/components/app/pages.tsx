@@ -31,6 +31,7 @@ import { StatusDisc, StatusText } from "../status";
 import { MeasureFunnel } from "../strategy-core";
 import { SubmitButton } from "../submit-button";
 import { type StartTopUp, TopUpButton } from "../top-up";
+import { ConnectAgentCard } from "./connect-agent-card";
 import {
   type ChangePlan,
   type OpenPortal,
@@ -908,6 +909,7 @@ export function SettingsPage({
             ))}
         </ul>
       </section>
+      <ConnectAgentCard businessName={overview.businessName} />
       {mayHire ? (
         <section className="card">
           <h3>Another website</h3>
