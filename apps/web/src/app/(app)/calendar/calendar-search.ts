@@ -50,5 +50,10 @@ export function calendarSearchFields(
         primary: [entry.name],
         secondary: [entry.botName, entry.projectName],
       };
+    case "companyLeave":
+      return {
+        primary: [entry.personName],
+        secondary: [entry.leaveKind],
+      };
   }
 }

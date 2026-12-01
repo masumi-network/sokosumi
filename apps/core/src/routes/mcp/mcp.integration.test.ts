@@ -713,7 +713,7 @@ describe("Sokosumi MCP server", () => {
   it("warns before a tool that spends credits", async () => {
     const client = await connect(
       { Authorization: "Bearer mcp-token" },
-      "?toolsets=task-schedules,agents,image-studio,project-brand,ads,seo,contacts,chats,soko-bots",
+      "?toolsets=task-schedules,agents,image-studio,project-brand,trends,ads,seo,contacts,chats,soko-bots",
     );
     const { tools } = await client.listTools();
     const spending = MCP_TOOLS.filter((tool) => tool.spendsCredits).map(

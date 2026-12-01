@@ -572,6 +572,9 @@ describe("Social capability ceilings", () => {
       "DRAFT or NEEDS_APPROVAL",
     );
     expect(SOKO_BOT_TOOL_DESCRIPTIONS.update_social_post).toContain(
+      'Reserve "unscheduled" strictly for posts with scheduledAt: null',
+    );
+    expect(SOKO_BOT_TOOL_DESCRIPTIONS.update_social_post).toContain(
       "schedule_social_post",
     );
   });

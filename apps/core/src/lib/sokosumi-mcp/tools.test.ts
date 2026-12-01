@@ -71,6 +71,7 @@ describe("feature toolsets", () => {
         "agents",
         "categories",
         "chats",
+        "company",
         "contacts",
         "coworker-access",
         "coworkers",
@@ -93,6 +94,7 @@ describe("feature toolsets", () => {
         "task-views",
         "tasks",
         "transactions",
+        "trends",
         "users",
         "vendors",
         "workspaces",
@@ -162,6 +164,11 @@ describe("feature toolsets", () => {
     expect(names("social")).toEqual(
       MCP_TOOLS.map((tool) => tool.name).filter((name) =>
         name.startsWith("projects_social_"),
+      ),
+    );
+    expect(names("trends")).toEqual(
+      MCP_TOOLS.map((tool) => tool.name).filter((name) =>
+        name.startsWith("projects_trends_"),
       ),
     );
     expect(names("image-studio")).toEqual(
@@ -249,6 +256,9 @@ const DESTRUCTIVE_TOOLS = [
   "chats_remove_member",
   "chats_remove_soko_bot",
   "chats_revoke_invitation",
+  "company_remove_leave",
+  "company_remove_person",
+  "company_remove_round",
   "contacts_delete_company_list",
   "contacts_delete_interaction",
   "contacts_delete_list",

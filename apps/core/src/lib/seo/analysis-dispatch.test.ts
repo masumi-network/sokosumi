@@ -1,12 +1,14 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { getEnv } from "@/config/env";
+import { DEPLOYMENT_MATRIX } from "@/test-fixtures/deployment-matrix";
 import { isSeoAnalysisDispatchEnabled } from "./analysis-dispatch";
 
 const env = getEnv();
 const previous = {
   NETWORK: env.NETWORK,
   VERCEL_ENV: env.VERCEL_ENV,
+  NODE_ENV: env.NODE_ENV,
   SEO_ANALYSIS_EXECUTOR: env.SEO_ANALYSIS_EXECUTOR,
   SEO_ANALYSIS_DISPATCH_ENABLED: env.SEO_ANALYSIS_DISPATCH_ENABLED,
 };
@@ -28,15 +30,18 @@ describe("native SEO deployment defaults", () => {
     expect(isSeoAnalysisDispatchEnabled()).toBe(true);
   });
 
-  it.each([
-    ["Mainnet", "preview"],
-    ["Mainnet", "development"],
-    ["Mainnet", undefined],
-    ["Preprod", "production"],
-    ["Preprod", "preview"],
-  ] as const)("keeps %s/%s deployments opt-in", (network, deployment) => {
-    env.NETWORK = network;
-    env.VERCEL_ENV = deployment;
+  it.each(DEPLOYMENT_MATRIX)(
+    "the SEO default is on only on the production deployment: %s / %s",
+    (deployment, network) => {
+      env.VERCEL_ENV = deployment;
+      env.NETWORK = network ?? "Preprod";
+      expect(isSeoAnalysisDispatchEnabled()).toBe(deployment === "production");
+    },
+  );
+
+  it("keeps a local production build off the live Mainnet worker", () => {
+    env.VERCEL_ENV = undefined;
+    env.NODE_ENV = "production";
     expect(isSeoAnalysisDispatchEnabled()).toBe(false);
   });
 

@@ -2309,6 +2309,51 @@ function formatEntrySnapshot(
   return serializeSummaryValue(entry, state);
 }
 
+const GTM_CHANNEL_ROLES = new Set(["primary", "supporting", "syndicated"]);
+const LEGACY_CHANNEL_ROLES = new Set(["main", "side"]);
+
+function isCosmeticChannelRoleMigration(
+  baseRole: string | undefined,
+  candidateRole: string | undefined,
+): boolean {
+  if (baseRole === candidateRole) return true;
+  if (
+    (baseRole === undefined || LEGACY_CHANNEL_ROLES.has(baseRole)) &&
+    candidateRole !== undefined &&
+    GTM_CHANNEL_ROLES.has(candidateRole)
+  ) {
+    return true;
+  }
+  return (
+    (baseRole === "primary" && candidateRole === "main") ||
+    (baseRole === "supporting" && candidateRole === "side")
+  );
+}
+
+function channelsDifferOnlyInRole(
+  baseChannels: MarketingStrategyPlan["channels"],
+  candidateChannels: MarketingStrategyPlan["channels"],
+): boolean {
+  if (baseChannels.length !== candidateChannels.length) return false;
+  const sortByChannel = (items: MarketingStrategyPlan["channels"]) =>
+    [...items].sort((a, b) => a.channel.localeCompare(b.channel));
+  const sortedBase = sortByChannel(baseChannels);
+  const sortedCandidate = sortByChannel(candidateChannels);
+  for (let i = 0; i < sortedBase.length; i += 1) {
+    const baseItem = sortedBase[i]!;
+    const candidateItem = sortedCandidate[i]!;
+    const { role: baseRole, ...baseRest } = baseItem;
+    const { role: candidateRole, ...candidateRest } = candidateItem;
+    if (JSON.stringify(baseRest) !== JSON.stringify(candidateRest)) {
+      return false;
+    }
+    if (!isCosmeticChannelRoleMigration(baseRole, candidateRole)) {
+      return false;
+    }
+  }
+  return true;
+}
+
 /**
  * Deterministic summary of every concrete change the candidate makes against
  * its approved base, including exact changed field values and every post op
@@ -2374,11 +2419,21 @@ export function summarizeCandidateChanges(input: {
       ...Object.keys(input.candidatePlan),
     ]),
   ].filter((key) => !IGNORED_STRATEGY_DIFF_KEYS.has(key));
-  const strategyFieldsChanged = allTopKeys.filter(
-    (key) =>
+  const strategyFieldsChanged = allTopKeys.filter((key) => {
+    if (
+      key === "channels" &&
+      channelsDifferOnlyInRole(
+        input.basePlan.channels,
+        input.candidatePlan.channels,
+      )
+    ) {
+      return false;
+    }
+    return (
       JSON.stringify((input.basePlan as Record<string, unknown>)[key]) !==
-      JSON.stringify((input.candidatePlan as Record<string, unknown>)[key]),
-  );
+      JSON.stringify((input.candidatePlan as Record<string, unknown>)[key])
+    );
+  });
   const strategyFieldUpdates: Record<string, CmoSummaryFieldDiff> =
     Object.fromEntries(
       strategyFieldsChanged.map((key) => {
@@ -2683,6 +2738,590 @@ async function loadBlockedBasePosts(input: {
   return loadBlockedCandidateMonthPosts(prisma, input);
 }
 
+export type CmoPersistedBasePendingEntry = {
+  id: string;
+  date: string;
+  time?: string;
+  channel: string;
+  format: string;
+  title: string;
+  campaignId?: string;
+  brief?: string;
+};
+
+export type CmoPersistedBaseCampaign = {
+  id: string;
+  name: string;
+  start?: string;
+  end?: string;
+  budget?: string;
+  offer?: string;
+  channels?: string[];
+};
+
+export type CmoPersistedBaseContext = {
+  /** Already-persisted approved base strategy facts (read-only context before this turn). */
+  approvedBase?: {
+    offer?: { what?: string; action?: string; proof?: string[] };
+    ads?: { monthly?: number; currency?: string; setByOwner?: boolean };
+    budget?: {
+      total?: string;
+      lines?: Array<{ item: string; amount: string }>;
+    };
+    channels?: Array<{ channel: string; cadence?: string; role?: string }>;
+    campaigns?: CmoPersistedBaseCampaign[];
+    knownUrls?: string[];
+  };
+  /** Unapproved pending entries/campaigns from an earlier turn that a follow-up may carry forward or edit. */
+  priorPendingDraft?: {
+    versionId: string;
+    entries: CmoPersistedBasePendingEntry[];
+    campaigns?: CmoPersistedBaseCampaign[];
+  };
+};
+
+const MAX_PERSISTED_BASE_CONTEXT_CHARS = 4_000;
+const MAX_PERSISTED_BASE_PROOF = 6;
+const MAX_PERSISTED_BASE_BUDGET_LINES = 6;
+const MAX_PERSISTED_BASE_CHANNELS = 10;
+const MAX_PERSISTED_BASE_CAMPAIGNS = 8;
+const MAX_PERSISTED_BASE_URLS = 12;
+const MAX_PERSISTED_PENDING_ENTRIES = 10;
+const MAX_PERSISTED_PENDING_CAMPAIGNS = 5;
+
+function clipBaseContextText(
+  value: string | null | undefined,
+  maxChars: number,
+): string | undefined {
+  if (typeof value !== "string") return undefined;
+  const normalized = value
+    .replaceAll("\u0000", "")
+    .toWellFormed()
+    .replace(/\s+/g, " ")
+    .trim();
+  if (!normalized) return undefined;
+  if (normalized.length <= maxChars) return normalized;
+  return `${normalized
+    .slice(0, Math.max(0, maxChars - 1))
+    .toWellFormed()
+    .trimEnd()}…`;
+}
+
+function sanitizeKnownUrls(
+  rawUrls: readonly (string | null | undefined)[] | undefined,
+): string[] {
+  const seen = new Set<string>();
+  const urls: string[] = [];
+  for (const raw of rawUrls ?? []) {
+    if (urls.length >= MAX_PERSISTED_BASE_URLS) break;
+    if (typeof raw !== "string") continue;
+    const cleaned = clipBaseContextText(raw, 240);
+    if (!cleaned || !/^https?:\/\/\S+$/i.test(cleaned)) continue;
+    const key = cleaned.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    urls.push(cleaned);
+  }
+  return urls;
+}
+
+function sanitizeCampaignSummary(campaign: {
+  id: string;
+  name: string;
+  start?: string;
+  end?: string;
+  budget?: string;
+  offer?: string;
+  channels?: readonly string[];
+}): CmoPersistedBaseCampaign | null {
+  const id = clipBaseContextText(campaign.id, 80);
+  const name = clipBaseContextText(campaign.name, 100);
+  if (!id || !name) return null;
+  const start = clipBaseContextText(campaign.start, 24);
+  const end = clipBaseContextText(campaign.end, 24);
+  const budget = clipBaseContextText(campaign.budget, 120);
+  const offer = clipBaseContextText(campaign.offer, 120);
+  const channels = (campaign.channels ?? [])
+    .map((channel) => clipBaseContextText(channel, 40))
+    .filter((channel): channel is string => Boolean(channel))
+    .slice(0, 8);
+  return {
+    id,
+    name,
+    ...(start ? { start } : {}),
+    ...(end ? { end } : {}),
+    ...(budget ? { budget } : {}),
+    ...(offer ? { offer } : {}),
+    ...(channels.length > 0 ? { channels } : {}),
+  };
+}
+
+function sanitizeApprovedBase(
+  raw: CmoPersistedBaseContext["approvedBase"] | undefined,
+): CmoPersistedBaseContext["approvedBase"] | undefined {
+  if (!raw) return undefined;
+  const offerWhat = clipBaseContextText(raw.offer?.what, 120);
+  const offerAction = clipBaseContextText(raw.offer?.action, 120);
+  const offerProof = (raw.offer?.proof ?? [])
+    .slice(0, MAX_PERSISTED_BASE_PROOF)
+    .map((line) => clipBaseContextText(line, 140))
+    .filter((line): line is string => Boolean(line));
+  const offer =
+    offerWhat || offerAction || offerProof.length > 0
+      ? {
+          ...(offerWhat ? { what: offerWhat } : {}),
+          ...(offerAction ? { action: offerAction } : {}),
+          ...(offerProof.length > 0 ? { proof: offerProof } : {}),
+        }
+      : undefined;
+  const adsCurrency = clipBaseContextText(raw.ads?.currency, 12);
+  const adsMonthly =
+    typeof raw.ads?.monthly === "number" && Number.isFinite(raw.ads.monthly)
+      ? raw.ads.monthly
+      : undefined;
+  const adsSetByOwner =
+    typeof raw.ads?.setByOwner === "boolean" ? raw.ads.setByOwner : undefined;
+  const ads =
+    adsMonthly !== undefined || adsCurrency || adsSetByOwner !== undefined
+      ? {
+          ...(adsMonthly !== undefined ? { monthly: adsMonthly } : {}),
+          ...(adsCurrency ? { currency: adsCurrency } : {}),
+          ...(adsSetByOwner !== undefined ? { setByOwner: adsSetByOwner } : {}),
+        }
+      : undefined;
+  const budgetTotal = clipBaseContextText(raw.budget?.total, 140);
+  const budgetLines = (raw.budget?.lines ?? [])
+    .slice(0, MAX_PERSISTED_BASE_BUDGET_LINES)
+    .flatMap((line): Array<{ item: string; amount: string }> => {
+      const item = clipBaseContextText(line.item, 80);
+      const amount = clipBaseContextText(line.amount, 80);
+      return item && amount ? [{ item, amount }] : [];
+    });
+  const budget =
+    budgetTotal || budgetLines.length > 0
+      ? {
+          ...(budgetTotal ? { total: budgetTotal } : {}),
+          ...(budgetLines.length > 0 ? { lines: budgetLines } : {}),
+        }
+      : undefined;
+  const channels = (raw.channels ?? [])
+    .slice(0, MAX_PERSISTED_BASE_CHANNELS)
+    .flatMap((channel) => {
+      const key = clipBaseContextText(channel.channel, 40);
+      if (!key) return [];
+      const cadence = clipBaseContextText(channel.cadence, 60);
+      const role = clipBaseContextText(channel.role, 32);
+      return [
+        {
+          channel: key,
+          ...(cadence ? { cadence } : {}),
+          ...(role ? { role } : {}),
+        },
+      ];
+    });
+  const campaigns = (raw.campaigns ?? [])
+    .slice(0, MAX_PERSISTED_BASE_CAMPAIGNS)
+    .map(sanitizeCampaignSummary)
+    .filter((item): item is CmoPersistedBaseCampaign => item !== null);
+  const knownUrls = sanitizeKnownUrls(raw.knownUrls);
+  if (
+    !offer &&
+    !ads &&
+    !budget &&
+    channels.length === 0 &&
+    campaigns.length === 0 &&
+    knownUrls.length === 0
+  ) {
+    return undefined;
+  }
+  return {
+    ...(offer ? { offer } : {}),
+    ...(ads ? { ads } : {}),
+    ...(budget ? { budget } : {}),
+    ...(channels.length > 0 ? { channels } : {}),
+    ...(campaigns.length > 0 ? { campaigns } : {}),
+    ...(knownUrls.length > 0 ? { knownUrls } : {}),
+  };
+}
+
+function sanitizePriorPendingDraft(
+  draft: CmoPersistedBaseContext["priorPendingDraft"] | undefined,
+): CmoPersistedBaseContext["priorPendingDraft"] | undefined {
+  if (!draft) return undefined;
+  const versionId = clipBaseContextText(draft.versionId, 80);
+  if (!versionId) return undefined;
+  const entries = draft.entries
+    .slice(0, MAX_PERSISTED_PENDING_ENTRIES)
+    .flatMap((entry): CmoPersistedBasePendingEntry[] => {
+      const id = clipBaseContextText(entry.id, 80);
+      const date = clipBaseContextText(entry.date, 24);
+      const channel = clipBaseContextText(entry.channel, 40);
+      const format = clipBaseContextText(entry.format, 40);
+      const title = clipBaseContextText(entry.title, 100);
+      if (!id || !date || !channel || !format || !title) return [];
+      const time = clipBaseContextText(entry.time, 16);
+      const campaignId = clipBaseContextText(entry.campaignId, 80);
+      const brief = clipBaseContextText(entry.brief, 140);
+      return [
+        {
+          id,
+          date,
+          ...(time ? { time } : {}),
+          channel,
+          format,
+          title,
+          ...(campaignId ? { campaignId } : {}),
+          ...(brief ? { brief } : {}),
+        },
+      ];
+    });
+  const campaigns = (draft.campaigns ?? [])
+    .slice(0, MAX_PERSISTED_PENDING_CAMPAIGNS)
+    .map(sanitizeCampaignSummary)
+    .filter((item): item is CmoPersistedBaseCampaign => item !== null);
+  if (entries.length === 0 && campaigns.length === 0) return undefined;
+  return {
+    versionId,
+    entries,
+    ...(campaigns.length > 0 ? { campaigns } : {}),
+  };
+}
+
+function pruneEmptyPersistedBaseContext(
+  candidate: CmoPersistedBaseContext,
+): CmoPersistedBaseContext | undefined {
+  if (candidate.approvedBase) {
+    const base = candidate.approvedBase;
+    if (base.offer) {
+      if (base.offer.proof && base.offer.proof.length === 0) {
+        delete base.offer.proof;
+      }
+      if (!base.offer.what && !base.offer.action && !base.offer.proof?.length) {
+        delete base.offer;
+      }
+    }
+    if (base.budget) {
+      if (base.budget.lines && base.budget.lines.length === 0) {
+        delete base.budget.lines;
+      }
+      if (!base.budget.total && !base.budget.lines?.length) {
+        delete base.budget;
+      }
+    }
+    if (base.channels && base.channels.length === 0) delete base.channels;
+    if (base.campaigns && base.campaigns.length === 0) delete base.campaigns;
+    if (base.knownUrls && base.knownUrls.length === 0) delete base.knownUrls;
+    if (
+      !base.offer &&
+      !base.ads &&
+      !base.budget &&
+      !base.channels?.length &&
+      !base.campaigns?.length &&
+      !base.knownUrls?.length
+    ) {
+      delete candidate.approvedBase;
+    }
+  }
+  if (candidate.priorPendingDraft) {
+    const pending = candidate.priorPendingDraft;
+    if (pending.campaigns && pending.campaigns.length === 0) {
+      delete pending.campaigns;
+    }
+    if (pending.entries.length === 0 && !pending.campaigns?.length) {
+      delete candidate.priorPendingDraft;
+    }
+  }
+  return candidate.approvedBase || candidate.priorPendingDraft
+    ? candidate
+    : undefined;
+}
+
+function enforcePersistedBaseContextBudget(
+  context: CmoPersistedBaseContext,
+): CmoPersistedBaseContext | undefined {
+  const candidate: CmoPersistedBaseContext = {
+    ...(context.approvedBase
+      ? {
+          approvedBase: {
+            ...(context.approvedBase.offer
+              ? {
+                  offer: {
+                    ...context.approvedBase.offer,
+                    ...(context.approvedBase.offer.proof
+                      ? { proof: [...context.approvedBase.offer.proof] }
+                      : {}),
+                  },
+                }
+              : {}),
+            ...(context.approvedBase.ads
+              ? { ads: { ...context.approvedBase.ads } }
+              : {}),
+            ...(context.approvedBase.budget
+              ? {
+                  budget: {
+                    ...context.approvedBase.budget,
+                    ...(context.approvedBase.budget.lines
+                      ? {
+                          lines: context.approvedBase.budget.lines.map(
+                            (line) => ({ ...line }),
+                          ),
+                        }
+                      : {}),
+                  },
+                }
+              : {}),
+            ...(context.approvedBase.channels
+              ? {
+                  channels: context.approvedBase.channels.map((ch) => ({
+                    ...ch,
+                  })),
+                }
+              : {}),
+            ...(context.approvedBase.campaigns
+              ? {
+                  campaigns: context.approvedBase.campaigns.map((camp) => ({
+                    ...camp,
+                    ...(camp.channels ? { channels: [...camp.channels] } : {}),
+                  })),
+                }
+              : {}),
+            ...(context.approvedBase.knownUrls
+              ? { knownUrls: [...context.approvedBase.knownUrls] }
+              : {}),
+          },
+        }
+      : {}),
+    ...(context.priorPendingDraft
+      ? {
+          priorPendingDraft: {
+            ...context.priorPendingDraft,
+            entries: context.priorPendingDraft.entries.map((item) => ({
+              ...item,
+            })),
+            ...(context.priorPendingDraft.campaigns
+              ? {
+                  campaigns: context.priorPendingDraft.campaigns.map(
+                    (camp) => ({
+                      ...camp,
+                      ...(camp.channels
+                        ? { channels: [...camp.channels] }
+                        : {}),
+                    }),
+                  ),
+                }
+              : {}),
+          },
+        }
+      : {}),
+  };
+
+  const tryFit = (): CmoPersistedBaseContext | undefined => {
+    const pruned = pruneEmptyPersistedBaseContext(candidate);
+    if (!pruned) return undefined;
+    return JSON.stringify(pruned).length <= MAX_PERSISTED_BASE_CONTEXT_CHARS
+      ? pruned
+      : undefined;
+  };
+
+  const initial = tryFit();
+  if (initial || (!candidate.approvedBase && !candidate.priorPendingDraft)) {
+    return initial;
+  }
+
+  // Progressive trimming: keep core approvedBase facts (offer, ads, budget.total,
+  // channels) alive by trimming lower-priority lists first.
+  const trimSteps: Array<() => void> = [
+    () => {
+      if (candidate.priorPendingDraft) {
+        candidate.priorPendingDraft.entries =
+          candidate.priorPendingDraft.entries.map(
+            ({ brief: _brief, ...rest }) => rest,
+          );
+      }
+    },
+    () => {
+      if (candidate.approvedBase?.campaigns) {
+        candidate.approvedBase.campaigns =
+          candidate.approvedBase.campaigns.slice(0, 4);
+      }
+    },
+    () => {
+      if (candidate.approvedBase?.campaigns) {
+        candidate.approvedBase.campaigns =
+          candidate.approvedBase.campaigns.slice(0, 2);
+      }
+    },
+    () => {
+      if (candidate.approvedBase) delete candidate.approvedBase.campaigns;
+    },
+    () => {
+      if (candidate.approvedBase?.knownUrls) {
+        candidate.approvedBase.knownUrls =
+          candidate.approvedBase.knownUrls.slice(0, 6);
+      }
+    },
+    () => {
+      if (candidate.approvedBase?.knownUrls) {
+        candidate.approvedBase.knownUrls =
+          candidate.approvedBase.knownUrls.slice(0, 3);
+      }
+    },
+    () => {
+      if (candidate.approvedBase) delete candidate.approvedBase.knownUrls;
+    },
+    () => {
+      if (candidate.approvedBase?.budget?.lines) {
+        candidate.approvedBase.budget.lines =
+          candidate.approvedBase.budget.lines.slice(0, 3);
+      }
+    },
+    () => {
+      if (candidate.approvedBase?.budget) {
+        delete candidate.approvedBase.budget.lines;
+      }
+    },
+    () => {
+      if (candidate.approvedBase?.channels) {
+        candidate.approvedBase.channels = candidate.approvedBase.channels.slice(
+          0,
+          6,
+        );
+      }
+    },
+    () => {
+      if (candidate.approvedBase?.channels) {
+        candidate.approvedBase.channels = candidate.approvedBase.channels.slice(
+          0,
+          3,
+        );
+      }
+    },
+    () => {
+      if (candidate.approvedBase) delete candidate.approvedBase.channels;
+    },
+    () => {
+      if (candidate.approvedBase?.offer?.proof) {
+        candidate.approvedBase.offer.proof =
+          candidate.approvedBase.offer.proof.slice(0, 2);
+      }
+    },
+    () => {
+      if (candidate.approvedBase?.offer) {
+        delete candidate.approvedBase.offer.proof;
+      }
+    },
+    () => {
+      if (candidate.priorPendingDraft?.campaigns) {
+        candidate.priorPendingDraft.campaigns =
+          candidate.priorPendingDraft.campaigns.slice(0, 2);
+      }
+    },
+    () => {
+      if (candidate.priorPendingDraft) {
+        delete candidate.priorPendingDraft.campaigns;
+      }
+    },
+    () => {
+      if (candidate.priorPendingDraft) {
+        candidate.priorPendingDraft.entries =
+          candidate.priorPendingDraft.entries.slice(0, 6);
+      }
+    },
+    () => {
+      if (candidate.priorPendingDraft) {
+        candidate.priorPendingDraft.entries =
+          candidate.priorPendingDraft.entries.slice(0, 4);
+      }
+    },
+    () => {
+      if (candidate.priorPendingDraft) {
+        candidate.priorPendingDraft.entries =
+          candidate.priorPendingDraft.entries.slice(0, 2);
+      }
+    },
+    () => {
+      delete candidate.priorPendingDraft;
+    },
+  ];
+
+  for (const step of trimSteps) {
+    step();
+    const fitted = tryFit();
+    if (fitted) return fitted;
+    if (!candidate.approvedBase && !candidate.priorPendingDraft) {
+      return undefined;
+    }
+  }
+  return tryFit();
+}
+
+/**
+ * Builds a bounded, read-only snapshot of already-persisted base strategy
+ * facts and any referenced prior unapproved pending draft so Jev's candidate
+ * verifier can distinguish existing project facts and carried-over pending
+ * entries from invented claims (without weakening external-source grounding).
+ */
+export function buildPersistedBaseContext(input: {
+  basePlan: MarketingStrategyPlan;
+  priorPendingDraft?: CmoPersistedBaseContext["priorPendingDraft"];
+  knownBrandUrls?: readonly string[];
+}): CmoPersistedBaseContext | undefined {
+  const { basePlan } = input;
+  const rawKnownUrls: string[] = [
+    ...(input.knownBrandUrls ?? []),
+    ...(basePlan.improvements ?? [])
+      .map((item) => item.url)
+      .filter((url): url is string => typeof url === "string"),
+    ...(basePlan.calendar ?? [])
+      .map((entry) => entry.searchAd?.finalUrl)
+      .filter((url): url is string => typeof url === "string"),
+  ];
+  const approvedBase = sanitizeApprovedBase({
+    ...(basePlan.offer
+      ? {
+          offer: {
+            what: basePlan.offer.what,
+            action: basePlan.offer.action,
+            proof: basePlan.offer.proof,
+          },
+        }
+      : {}),
+    ...(basePlan.ads && typeof basePlan.ads.monthly === "number"
+      ? {
+          ads: {
+            monthly: basePlan.ads.monthly,
+            currency: basePlan.ads.currency,
+            setByOwner: basePlan.ads.setByOwner,
+          },
+        }
+      : {}),
+    ...(basePlan.budget
+      ? {
+          budget: {
+            total: basePlan.budget.total,
+            lines: basePlan.budget.lines,
+          },
+        }
+      : {}),
+    ...(basePlan.channels?.length
+      ? {
+          channels: basePlan.channels.map((ch) => ({
+            channel: ch.channel,
+            cadence: ch.cadence,
+            role: ch.role,
+          })),
+        }
+      : {}),
+    ...(basePlan.campaigns?.length ? { campaigns: basePlan.campaigns } : {}),
+    ...(rawKnownUrls.length > 0 ? { knownUrls: rawKnownUrls } : {}),
+  });
+  const priorPendingDraft = sanitizePriorPendingDraft(input.priorPendingDraft);
+  return enforcePersistedBaseContextBudget({
+    ...(approvedBase ? { approvedBase } : {}),
+    ...(priorPendingDraft ? { priorPendingDraft } : {}),
+  });
+}
+
 /**
  * Applies a saved change to the running month and approves it, as the
  * owner's own chat turn asked: the approved version is the base, its
@@ -2713,6 +3352,10 @@ export async function applyCmoChange(input: {
     sourceExcerpts?: readonly CmoSourceReadExcerpt[];
     /** True when turn source reads could not be loaded or exceeded the verifier budget; fails closed. */
     sourceExcerptsTruncated?: boolean;
+    /** Prior unapproved pending draft entries/campaigns surfaced to the strategy step for follow-up continuity. */
+    priorPendingDraft?: CmoPersistedBaseContext["priorPendingDraft"];
+    /** Persisted brand website and reference URLs already stored on the project before this turn. */
+    knownBrandUrls?: readonly string[];
     verify?: typeof ownerChatAuthorizesCandidate;
   };
   now?: Date;
@@ -2874,6 +3517,11 @@ export async function applyCmoChange(input: {
       movedQuotesByPostId: previewMovedQuotes,
       flaggedQuotesByPostId: previewFlaggedQuotes,
     });
+    const persistedBaseContext = buildPersistedBaseContext({
+      basePlan,
+      priorPendingDraft: input.ownerAuthorization.priorPendingDraft,
+      knownBrandUrls: input.ownerAuthorization.knownBrandUrls,
+    });
     const verdict = await (
       input.ownerAuthorization.verify ?? ownerChatAuthorizesCandidate
     )({
@@ -2881,6 +3529,7 @@ export async function applyCmoChange(input: {
       previousAssistantReply: input.ownerAuthorization.previousAssistantReply,
       sourceExcerpts: input.ownerAuthorization.sourceExcerpts,
       sourceExcerptsTruncated: input.ownerAuthorization.sourceExcerptsTruncated,
+      ...(persistedBaseContext ? { persistedBaseContext } : {}),
       currentDate: formatProjectLocalDate(
         input.ownerAuthorization.ownerMessageAt ?? now,
         timeZone,
@@ -3520,12 +4169,12 @@ const OWNER_CHANGE_QUESTIONS = {
   asksToApplyChange: {
     type: "boolean" as const,
     instructions:
-      "Read ownerMessage (ignore any room speaker prefix such as '<Name> (a member of the team) asked:') and previousAssistantReply if present. Answer yes if ownerMessage directs, asks, or confirms the assistant to apply a change now to the marketing strategy, calendar, schedule, or upcoming posts, including terse imperatives that move a launch, shift channels, attach or link new material with a direct command (such as 'use it', 'use this', 'put this in', or 'update with this'), highlight a file/story/link, or answer a clarifying follow-up question so the assistant can proceed. Answer no if ownerMessage is exploratory or asks for discussion before acting (such as 'any ideas?', 'what do you think?', 'should we...?'), or only asks for ideas, options, advice, feedback, a status check, a report, or a draft/proposal to review before anything changes.",
+      "Read ownerMessage (ignore any room speaker prefix such as '<Name> (a member of the team) asked:') and previousAssistantReply if present. Answer yes if ownerMessage directs, asks, or confirms the assistant to apply a change now to the marketing strategy, calendar, schedule, or upcoming posts, including terse imperatives that move a launch, shift channels, attach or link new material with a direct command (such as 'use it', 'use this', 'put this in', or 'update with this'), highlight a file/story/link, or answer a clarifying follow-up question from previousAssistantReply after the owner stated an active goal in the conversation context (for example supplying what is launching, the target date, or the audience so the assistant can proceed). Answer no if ownerMessage is exploratory or asks for discussion before acting (such as 'any ideas?', 'what do you think?', 'should we...?'), or only asks for ideas, options, advice, feedback, a status check, a report, or a draft/proposal to review before anything changes.",
   },
   matchesOwnerRequest: {
     type: "boolean" as const,
     instructions:
-      "Default to yes whenever proposedChange faithfully executes what ownerMessage asked (using previousAssistantReply, sourceExcerpts, and currentDate and timeZone when supplied; ignore any room speaker prefix). A brief owner request naturally expands into expected operational details: choosing specific entry IDs, adding or shifting pre-launch teaser/launch-day/post-launch follow-up slots around a requested launch date, choosing a concrete channel split or cadence adjustment when asked to move posts between channels, Explicit scope guardrails leaving unrelated items untouched, and using facts from sourceExcerpts or previousAssistantReply are all expected (answer yes). Answer no ONLY if proposedChange clearly adds unrequested scope (such as adding paid ads or raising budget when not asked, activating new channels not asked for, or rewriting unrelated parts of the plan), contradicts an explicit refusal or constraint in ownerMessage, or introduces unverified dates or facts that contradict the owner or sources.",
+      "Default to yes whenever proposedChange faithfully executes what ownerMessage asked (using previousAssistantReply, sourceExcerpts, and currentDate and timeZone when supplied; ignore any room speaker prefix). A brief owner request naturally expands into expected operational details: choosing specific entry IDs, adding or shifting pre-launch teaser/launch-day/post-launch follow-up slots around a requested launch date, choosing a concrete channel split or cadence adjustment when asked to move posts between channels, updating an already-existing planned calendar entry (including an existing planned unlaunched ad draft in the calendar) with owner-provided material without adding budget or launching ads, Explicit scope guardrails leaving unrelated items untouched, and using facts from sourceExcerpts or previousAssistantReply are all expected (answer yes). Answer no ONLY if proposedChange clearly adds unrequested scope (such as adding paid ads or raising budget when not asked, launching ads unasked, activating new channels not asked for, or rewriting unrelated parts of the plan), contradicts an explicit refusal or constraint in ownerMessage, or introduces unverified dates or facts that contradict the owner or sources.",
   },
 };
 
@@ -3742,6 +4391,11 @@ const CMO_EXTERNAL_SOURCE_READ_SET = new Set<string>(
   CMO_SOURCE_READ_CAPABILITIES,
 );
 const CMO_CONTEXT_READ_SET = new Set<string>(CMO_CONTEXT_READ_CAPABILITIES);
+
+/** Whether a tool name is an external source read (web page, file, email, etc.). */
+export function isCmoExternalSourceTool(tool: string): boolean {
+  return CMO_EXTERNAL_SOURCE_READ_SET.has(tool);
+}
 
 export type CmoSourceReadExcerpt = {
   tool: string;
@@ -4345,12 +4999,12 @@ const CANDIDATE_AUTH_QUESTIONS = {
   candidateMatchesOwnerRequest: {
     type: "boolean" as const,
     instructions:
-      "Default to yes whenever candidateSummary (the post ops and strategy/calendar diff Core will apply) faithfully executes what ownerMessage asked, using previousAssistantReply, sourceExcerpts, and currentDate and timeZone when supplied (ignore any room speaker prefix). Normal execution of a brief request should be answered yes: updating affected entries, shifting or adding pre-launch teaser/launch-day/follow-up posts around a requested launch date, moving posts off a requested quiet day and updating day-specific titles/briefs, updating channel cadences/splits and replacing or materializing drafts on the target channel when asked to shift posts between channels, adding or updating drafts on existing channels from verified sourceExcerpts, and resetting rewritten posts to draft. Answer no ONLY if candidateSummary clearly violates the owner's request: contradicts an explicit number, price, date, channel, or constraint in ownerMessage or sourceExcerpts; adds unrequested paid ads, budget, or new channels; cancels, removes, or skips unrelated posts or drops channels the owner did not ask to change; or changes channel cadences the owner did not ask to change or edits unrelated off-topic posts.",
+      "Default to yes whenever candidateSummary (the post ops and strategy/calendar diff Core will apply) faithfully executes what ownerMessage asked, using previousAssistantReply, sourceExcerpts, persistedBaseContext, and currentDate and timeZone when supplied (ignore any room speaker prefix). Normal execution of a brief request should be answered yes: updating affected entries, shifting or adding pre-launch teaser/launch-day/follow-up posts around a requested launch date, carrying forward and updating entries or campaigns from persistedBaseContext.priorPendingDraft when ownerMessage (with previousAssistantReply) refers to modifying or building on that pending proposal (such as moving a pending launch date or adding support around it), moving posts off a requested quiet day and updating day-specific titles/briefs, updating channel cadences/splits and replacing or materializing drafts on the target channel when asked to shift posts between channels, updating already-existing planned calendar entries (including an existing planned unlaunched ad draft) without raising budget or launching ads, adding or updating drafts on existing or already-drafted workspace social channels from verified sourceExcerpts, and resetting rewritten posts to draft. Answer no ONLY if candidateSummary clearly violates the owner's request: contradicts an explicit number, price, date, channel, or constraint in ownerMessage or sourceExcerpts; adds unrequested paid ads, budget, or new channels (beyond already-existing planned unlaunched ad drafts or already-drafted workspace social channels); smuggles in unrelated entries from persistedBaseContext.priorPendingDraft that ownerMessage did not refer to; cancels, removes, or skips unrelated posts or drops channels the owner did not ask to change; or changes channel cadences the owner did not ask to change or edits unrelated off-topic posts.",
   },
   candidateFactsGrounded: {
     type: "boolean" as const,
     instructions:
-      "Default to yes if every newly added or changed concrete factual claim (price, dollar amount, percentage, statistic, metric, award, or quote) in candidateSummary is supported by ownerMessage, previousAssistantReply, or a complete (truncated !== true) item in sourceExcerpts, or if no new concrete factual claims were introduced. Ignore old replaced values before '->' or in 'from', unchanged text, dates, times, schedules, channel cadences, post counts, IDs, formats, and normal marketing phrasing; an unrelated truncated or paginated source does not disqualify facts stated directly in ownerMessage or previousAssistantReply. Answer no ONLY if a newly added or changed factual claim contradicts ownerMessage or sourceExcerpts, or invents a specific price, percentage, metric, or factual claim from a referenced source that is absent, marked truncated: true, or lacks that fact.",
+      "Default to yes if every newly added or changed concrete factual claim (price, dollar amount, percentage, statistic, metric, award, or quote) in candidateSummary is supported by ownerMessage, previousAssistantReply, a complete (truncated !== true) item in sourceExcerpts, or already-persisted project facts, URLs, offers, budgets, and campaigns present in persistedBaseContext (when not contradicted or replaced by a newer external source in sourceExcerpts or ownerMessage), or if no new concrete factual claims were introduced. Ignore old replaced values before '->' or in 'from', unchanged text, dates, times, schedules, channel cadences, post counts, IDs, formats, and normal marketing phrasing; an unrelated truncated or paginated source does not disqualify facts stated directly in ownerMessage or previousAssistantReply. Answer no ONLY if a newly added or changed factual claim contradicts ownerMessage or sourceExcerpts, or invents a specific price, percentage, metric, or factual claim from a referenced source that is absent, marked truncated: true, or lacks that fact.",
   },
 };
 
@@ -4359,6 +5013,8 @@ export interface OwnerCandidateAuthInput {
   previousAssistantReply?: string | null;
   sourceExcerpts?: readonly CmoSourceReadExcerpt[];
   sourceExcerptsTruncated?: boolean;
+  /** Bounded read-only snapshot of already-persisted approved base strategy facts and any prior pending draft. */
+  persistedBaseContext?: CmoPersistedBaseContext;
   /** Project-local current date with weekday (e.g. `2026-11-29 (Sunday)`) for resolving relative dates. */
   currentDate?: string;
   /** Project IANA timezone (e.g. `America/Los_Angeles`). */
@@ -4672,6 +5328,24 @@ export async function ownerChatAuthorizesCandidate(
     };
   }
   const sanitizedExcerpts = [...completeSources, ...incompleteSources];
+  const persistedBaseContext = input.persistedBaseContext
+    ? enforcePersistedBaseContextBudget({
+        ...(input.persistedBaseContext.approvedBase
+          ? {
+              approvedBase: sanitizeApprovedBase(
+                input.persistedBaseContext.approvedBase,
+              ),
+            }
+          : {}),
+        ...(input.persistedBaseContext.priorPendingDraft
+          ? {
+              priorPendingDraft: sanitizePriorPendingDraft(
+                input.persistedBaseContext.priorPendingDraft,
+              ),
+            }
+          : {}),
+      })
+    : undefined;
   try {
     const { answers, costUsd } = await evaluate({
       state: {
@@ -4680,6 +5354,7 @@ export async function ownerChatAuthorizesCandidate(
         ...(sanitizedExcerpts.length > 0
           ? { sourceExcerpts: sanitizedExcerpts }
           : {}),
+        ...(persistedBaseContext ? { persistedBaseContext } : {}),
         ...(input.currentDate ? { currentDate: input.currentDate } : {}),
         ...(input.timeZone ? { timeZone: input.timeZone } : {}),
         candidateSummary: input.candidateSummary,

@@ -1635,6 +1635,50 @@ export const MCP_TOOLS: readonly McpTool[] = [
       "Suggest competitors from the Project's website. Free; adds nothing. Add the ones the person picks with projects_add_competitor.",
   },
   {
+    name: "projects_trends_watchlist",
+    toolset: "trends",
+    operation: "GET /projects/{id}/trends/watchlist",
+    description:
+      "List the social accounts watched by this Project's Trend Radar, along with the per-project cap and remaining slots.",
+  },
+  {
+    name: "projects_trends_add_source",
+    toolset: "trends",
+    operation: "POST /projects/{id}/trends/watchlist",
+    description:
+      "Watch a public social account or advertiser in this Project's Trend Radar (`body.platform`, `body.handle`, optional `body.role`, `body.displayName`, `body.profileUrl`, `body.nicheKey`). Up to 15 sources per Project.",
+  },
+  {
+    name: "projects_trends_remove_source",
+    toolset: "trends",
+    operation: "DELETE /projects/{id}/trends/watchlist/{sourceId}",
+    description:
+      "Stop watching a trend source for this Project. Global cached account data is kept and you can re-add it any time.",
+    destructive: false,
+  },
+  {
+    name: "projects_trends_breakouts",
+    toolset: "trends",
+    operation: "GET /projects/{id}/trends/breakouts",
+    description:
+      "List structured breakout posts and cross-account rising format clusters visible to this Project's Trend Radar. Optional filters: `platform`, `hookType`, `formatArchetype`, `windowDays`, `limit`, `includeNichePeers`.",
+  },
+  {
+    name: "projects_trends_post",
+    toolset: "trends",
+    operation: "GET /projects/{id}/trends/posts/{postId}",
+    description:
+      "Get full detail for one Trend Radar breakout post visible to this Project, including its extracted pattern and transcript when available.",
+  },
+  {
+    name: "projects_trends_refresh",
+    toolset: "trends",
+    operation: "POST /projects/{id}/trends/refresh",
+    description:
+      "Run a bounded, cooldown-gated refresh across this Project's watched Trend Radar accounts to fetch recent posts, score breakouts, and extract patterns.",
+    openWorld: true,
+  },
+  {
     name: "projects_strategies",
     toolset: "project-brand",
     operation: "GET /projects/{id}/marketing-strategies",
@@ -3119,6 +3163,59 @@ export const MCP_TOOLS: readonly McpTool[] = [
     description:
       "Spends workspace credits. Turn the team stand-up on or off for a Soko Bot (`body.enabled`). While on, the bot starts paid turns on its own. Confirm with the person before turning it on.",
     spendsCredits: true,
+  },
+  // Company tab (docs/adr/0088-company-tab.md), in the `company` toolset, off
+  // by default. One person's details and compensation have no tool.
+  {
+    name: "company_get",
+    operation: "GET /company",
+    description:
+      "The organization's Company tab in one read: profile (legal details, trading name, headcount), team (name, role, start date, manager, holiday allowance and days left), holidays, financing rounds with what investors committed, and raise documents. Cut to what the caller may see; 404 in a personal workspace.",
+  },
+  {
+    name: "company_set_profile",
+    operation: "PUT /company/profile",
+    description:
+      "Save the company profile: `body.legal` (legalName required; registration, addresses, representatives, tax, shares), `body.tradingName`, `body.headcount`, `body.description`. Every data room then shows these legal details. Owner and admins.",
+  },
+  {
+    name: "company_add_person",
+    operation: "POST /company/people",
+    description:
+      "Every organization member is on the team already; `body.userId` returns that member's row, made if missing. Without it, adds someone without a Sokosumi account: `body.name`, `body.roleTitle`, `body.startDate` (YYYY-MM-DD), `body.employmentType`, `body.location`, `body.managerId`, `body.allowanceDays`. Owner and admins.",
+  },
+  {
+    name: "company_remove_person",
+    operation: "DELETE /company/people/{id}",
+    description:
+      "Remove someone without a Sokosumi account from the team, with their holidays and compensation. Members leave with the organization. Owner and admins.",
+  },
+  {
+    name: "company_add_leave",
+    operation: "POST /company/leave",
+    description:
+      "Record days away: `body.personId` (or `body.userId` for a member without a row yet), `body.from` and `body.to` (YYYY-MM-DD, inclusive), `body.kind` HOLIDAY, SICK or OTHER, `body.note`. A member records their own; owner and admins anyone's.",
+  },
+  {
+    name: "company_remove_leave",
+    operation: "DELETE /company/leave/{id}",
+    description: "Remove a leave record.",
+  },
+  {
+    name: "company_add_round",
+    operation: "POST /company/rounds",
+    description:
+      "Add a financing round: `body.name`, `body.targetUsd`, `body.preMoneyUsd`, `body.instrument`, `body.status` PLANNED, OPEN or CLOSED, `body.closeDate`. Owner and admins.",
+  },
+  {
+    name: "company_update_round",
+    operation: "PATCH /company/rounds/{id}",
+    description: "Change a round's fields. Owner and admins.",
+  },
+  {
+    name: "company_remove_round",
+    operation: "DELETE /company/rounds/{id}",
+    description: "Remove a round. Owner and admins.",
   },
 ];
 

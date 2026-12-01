@@ -158,7 +158,7 @@ it("keeps Chats out of the phone rail and provides an All chats destination", ()
   const drawer = screen.getByRole("dialog");
   expect(within(drawer).queryByRole("button", { name: "chats" })).toBeNull();
   const rail = within(drawer).getByRole("navigation");
-  expect(within(rail).getAllByRole("button")).toHaveLength(4);
+  expect(within(rail).getAllByRole("button")).toHaveLength(5);
   expect(
     within(drawer).getByRole("link", { name: "allChats" }),
   ).toHaveAttribute("href", "/chat/rooms");

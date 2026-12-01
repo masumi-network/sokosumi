@@ -19,6 +19,7 @@ import {
   type CompletionRefusalSummary,
   decideCompletionWithJev,
   receiptToRuntimeEventData,
+  UNSENT_DRAFT_REPLY_REMINDER,
 } from "@/lib/soko-bot/completion-decider";
 import { isOwnerRequest } from "@/lib/soko-bot/owner-request";
 import {
@@ -324,11 +325,11 @@ async function receiptsDisagree(
   // is done only in words. A change on record, however it ended, is judged
   // by its receipt below (read back an unconfirmed one, never redo it).
   if (!saves.length && hasOwnChangeClaim(draft))
-    return `Your plan marks every step done and your reply says you made or changed something, but Core has no record of any change in this request. If the owner asked for that change in this request, make it now with the tools, or call update_plan (revision ${planRef.plan.revision}) and mark its step blocked with the reason. If they did not ask for it, or those are someone else's words, change nothing: reword the reply so it does not say you made a change, and say whose words they are.`;
+    return `Your plan marks every step done and your reply says you made or changed something, but Core has no record of any change in this request. If the owner asked for that change in this request, make it now with the tools, or call update_plan (revision ${planRef.plan.revision}) and mark its step blocked with the reason. If they did not ask for it, or those are someone else's words, change nothing: reword the reply so it does not say you made a change, and say whose words they are.\n${UNSENT_DRAFT_REPLY_REMINDER}`;
   const left = unsettled(saves);
   if (!left.length) return null;
   const lines = receiptLines(left);
-  return `Your plan marks every step done, but Core's receipts for this request show:\n${lines}\nBefore you answer, put each right. A save that did not happen: do it again if you can. One Core could not confirm: read back whether it happened, and never repeat it blind. A Studio job still running: wait_for it so its result follows. One you cannot put right: call update_plan (revision ${planRef.plan.revision}) and mark its step blocked with the reason. Then reply, saying plainly what did not happen.`;
+  return `Your plan marks every step done, but Core's receipts for this request show:\n${lines}\nBefore you answer, put each right. A save that did not happen: do it again if you can. One Core could not confirm: read back whether it happened, and never repeat it blind. A Studio job still running: wait_for it so its result follows. One you cannot put right: call update_plan (revision ${planRef.plan.revision}) and mark its step blocked with the reason. Then reply, saying plainly what did not happen.\n${UNSENT_DRAFT_REPLY_REMINDER}`;
 }
 
 const MAX_REQUEST_DEPTH = 6;
@@ -919,8 +920,8 @@ async function runPlanLoopDoneCheck(input: {
   if (!(await claim())) return null;
   const known = savedNote(saves, input.plan.revision);
   if (onOwner)
-    return `You are waiting on the owner, and your plan still lists open steps:\n${stepList(open, saves)}\n${known}Call update_plan (revision ${input.plan.revision}) and mark each step that needs their answer blocked, with blockedOn owner and the question as its reason. Do the steps that do not need it now. Then reply, asking your question again.`;
-  return `Your plan still lists open steps:\n${stepList(open, saves)}\n${known}Do what you can of the rest now. A step that waits on someone: call update_plan (revision ${input.plan.revision}) and mark it blocked, with blockedOn and a reason; one no longer needed: skipped, with a reason. Then reply.`;
+    return `You are waiting on the owner, and your plan still lists open steps:\n${stepList(open, saves)}\n${known}Call update_plan (revision ${input.plan.revision}) and mark each step that needs their answer blocked, with blockedOn owner and the question as its reason. Do the steps that do not need it now. Then reply, asking your question again.\n${UNSENT_DRAFT_REPLY_REMINDER}`;
+  return `Your plan still lists open steps:\n${stepList(open, saves)}\n${known}Do what you can of the rest now. A step that waits on someone: call update_plan (revision ${input.plan.revision}) and mark it blocked, with blockedOn and a reason; one no longer needed: skipped, with a reason. Then reply.\n${UNSENT_DRAFT_REPLY_REMINDER}`;
 }
 
 /**

@@ -2,8 +2,7 @@ import type {
   OrganizationDeletionEvaluation,
   OrganizationRecord,
 } from "@sokosumi/core-client";
-import { act, render, screen, waitFor, within } from "@testing-library/react";
-import userEvent from "@testing-library/user-event";
+import { act, render, screen, within } from "@testing-library/react";
 import { useState } from "react";
 import { describe, expect, it, vi } from "vitest";
 import OrganizationRemoveModal from "@/components/organizations/organization-remove/modal";
@@ -42,19 +41,14 @@ function Page({
 }) {
   const [open, setOpen] = useState(true);
   return (
-    <>
-      <section id="members" tabIndex={-1}>
-        members
-      </section>
-      <OrganizationRemoveModal
-        open={open}
-        onOpenChange={setOpen}
-        organization={organization}
-        blockers={blockers}
-        otherMemberCount={otherMemberCount}
-        isActiveOrganization={active}
-      />
-    </>
+    <OrganizationRemoveModal
+      open={open}
+      onOpenChange={setOpen}
+      organization={organization}
+      blockers={blockers}
+      otherMemberCount={otherMemberCount}
+      isActiveOrganization={active}
+    />
   );
 }
 
@@ -84,7 +78,7 @@ describe("OrganizationRemoveModal when deletion is blocked", () => {
     expect(dialog).toHaveTextContent("taskPaymentClaimReviewRequired");
     expect(
       within(dialog).getByRole("link", { name: "Links.members" }),
-    ).toHaveAttribute("href", "#members");
+    ).toHaveAttribute("href", "/company/team#members");
     expect(
       within(dialog).getByRole("link", { name: "Links.billing" }),
     ).toHaveAttribute("href", "/billing?organizationId=org-1");
@@ -101,17 +95,6 @@ describe("OrganizationRemoveModal when deletion is blocked", () => {
         .map((button) => button.textContent),
     ).toEqual(["close"]);
   });
-
-  it("closes and moves focus to the members list from Go to members", async () => {
-    render(<Page blockers={["ORGANIZATION_HAS_ADDITIONAL_MEMBERS"]} />);
-
-    await userEvent.click(screen.getByRole("link", { name: "Links.members" }));
-
-    await waitFor(() =>
-      expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument(),
-    );
-    expect(document.activeElement).toBe(document.getElementById("members"));
-  });
 });
 
 describe("OrganizationRemoveModal for an organization that is not the active workspace", () => {
@@ -119,10 +102,20 @@ describe("OrganizationRemoveModal for an organization that is not the active wor
     render(
       <Page
         active={false}
-        blockers={["RUNNING_SUBSCRIPTION", "IN_FLIGHT_JOB", "IN_FLIGHT_TASK"]}
+        blockers={[
+          "ORGANIZATION_HAS_ADDITIONAL_MEMBERS",
+          "RUNNING_SUBSCRIPTION",
+          "IN_FLIGHT_JOB",
+          "IN_FLIGHT_TASK",
+        ]}
       />,
     );
     const dialog = screen.getByRole("alertdialog");
+
+    // Team shows the active workspace's members, so the link waits for a switch.
+    expect(
+      within(dialog).queryByRole("link", { name: "Links.members" }),
+    ).toBeNull();
 
     expect(
       within(dialog).getByRole("link", { name: "Links.billing" }),
@@ -133,7 +126,7 @@ describe("OrganizationRemoveModal for an organization that is not the active wor
     expect(
       within(dialog).queryByRole("link", { name: "Links.tasks" }),
     ).toBeNull();
-    expect(within(dialog).getAllByText("switchWorkspace")).toHaveLength(2);
+    expect(within(dialog).getAllByText("switchWorkspace")).toHaveLength(3);
   });
 });
 

@@ -1292,6 +1292,38 @@ export const CLI_COMMAND_CATALOG = [
     noBody: true,
   },
   {
+    command: "trends watchlist",
+    usage: "PROJECT_ID [--organization-slug WORKSPACE_SLUG]",
+    operation: "GET /projects/{id}/trends/watchlist",
+  },
+  {
+    command: "trends add-source",
+    usage: "PROJECT_ID --input-json JSON [--organization-slug WORKSPACE_SLUG]",
+    operation: "POST /projects/{id}/trends/watchlist",
+  },
+  {
+    command: "trends remove-source",
+    usage: "PROJECT_ID SOURCE_ID [--organization-slug WORKSPACE_SLUG]",
+    operation: "DELETE /projects/{id}/trends/watchlist/{sourceId}",
+  },
+  {
+    command: "trends breakouts",
+    usage:
+      "PROJECT_ID [--query KEY=VALUE] [--organization-slug WORKSPACE_SLUG]",
+    operation: "GET /projects/{id}/trends/breakouts",
+  },
+  {
+    command: "trends post",
+    usage: "PROJECT_ID POST_ID [--organization-slug WORKSPACE_SLUG]",
+    operation: "GET /projects/{id}/trends/posts/{postId}",
+  },
+  {
+    command: "trends refresh",
+    usage: "PROJECT_ID [--organization-slug WORKSPACE_SLUG]",
+    operation: "POST /projects/{id}/trends/refresh",
+    noBody: true,
+  },
+  {
     command: "projects strategies",
     usage: "PROJECT_ID [--organization-slug WORKSPACE_SLUG]",
     operation: "GET /projects/{id}/marketing-strategies",
@@ -2658,6 +2690,59 @@ export const CLI_COMMAND_CATALOG = [
     command: "soko-bots integration-catalog",
     usage: "",
     operation: "GET /soko-bots/integrations/catalog",
+  },
+  // Company tab: profile, team, holidays, rounds and documents
+  // (docs/adr/0088-company-tab.md). Personal details and compensation stay
+  // off the agent surface.
+  {
+    command: "company get",
+    usage: "",
+    operation: "GET /company",
+  },
+  {
+    command: "company set-profile",
+    usage: "--input-json JSON",
+    operation: "PUT /company/profile",
+  },
+  {
+    command: "company add-person",
+    usage: "--input-json JSON",
+    operation: "POST /company/people",
+  },
+  {
+    command: "company remove-person",
+    usage: "PERSON_ID",
+    operation: "DELETE /company/people/{id}",
+  },
+  {
+    command: "company add-leave",
+    usage: "--input-json JSON",
+    operation: "POST /company/leave",
+  },
+  {
+    command: "company remove-leave",
+    usage: "LEAVE_ID",
+    operation: "DELETE /company/leave/{id}",
+  },
+  {
+    command: "company export-leave",
+    usage: "",
+    operation: "GET /company/leave/export.csv",
+  },
+  {
+    command: "company add-round",
+    usage: "--input-json JSON",
+    operation: "POST /company/rounds",
+  },
+  {
+    command: "company update-round",
+    usage: "ROUND_ID --input-json JSON",
+    operation: "PATCH /company/rounds/{id}",
+  },
+  {
+    command: "company remove-round",
+    usage: "ROUND_ID",
+    operation: "DELETE /company/rounds/{id}",
   },
 ] as const satisfies readonly CliCommandCatalogEntry[];
 

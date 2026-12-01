@@ -1,4 +1,8 @@
-import type { BrandBrain, MarketingStrategyPlan } from "@sokosumi/soko-bot";
+import {
+  type BrandBrain,
+  brandBrainSchema,
+  type MarketingStrategyPlan,
+} from "@sokosumi/soko-bot";
 import { describe, expect, it, vi } from "vitest";
 
 // A plain function, not a spy: a spy reports the rejection the code handles.
@@ -2887,7 +2891,10 @@ describe("a pace or cadence only the owner lowers", () => {
       "calendar covers 2 of four weeks; add each later week with part patch (new ids). The month's counts are checked once all four are in.",
     ]);
 
-    // Raising pace.perWeek on a partial plan still checks against the new target.
+    // Raising pace.perWeek or switching pace.level on an already-partial (<4-week)
+    // mid-month patch without reducing active entries does not force fabricating
+    // extra calendar entries, while raising pace on a full four-week calendar or
+    // fresh strategy turn still checks against the target.
     expect(
       weekOrPace(
         {
@@ -2896,8 +2903,162 @@ describe("a pace or cadence only the owner lowers", () => {
         },
         partialBefore,
       ),
+    ).toEqual([]);
+    expect(
+      weekOrPace(
+        {
+          ...partialAfter,
+          pace: { level: "steady", why: "More posts", perWeek: 4 },
+        },
+        {
+          ...partialBefore,
+          pace: { level: "active", why: "Active start", perWeek: 2 },
+        },
+      ),
+    ).toEqual([]);
+    expect(
+      weekOrPace(
+        {
+          ...partialAfter,
+          pace: { level: "steady", why: "More posts", perWeek: 8 },
+        },
+        partialBefore,
+        true,
+      ),
+    ).toContain(
+      "calendar has about 1 pieces a week; the steady pace says 8. Match them.",
+    );
+    expect(
+      weekOrPace(
+        {
+          ...fullFourWeeks,
+          pace: { level: "steady", why: "More posts", perWeek: 8 },
+        },
+        fullFourWeeks,
+      ),
     ).toEqual([
       "calendar has about 1 pieces a week; the steady pace says 8. Match them.",
+    ]);
+
+    // (a) Raising pace on a full 4-week calendar already below pace STILL flags.
+    const fullBelowPace = {
+      ...fullFourWeeks,
+      pace: { level: "steady" as const, why: "Steady", perWeek: 4 },
+    };
+    expect(
+      weekOrPace(
+        {
+          ...fullBelowPace,
+          pace: { level: "steady", why: "Faster", perWeek: 8 },
+        },
+        fullBelowPace,
+      ),
+    ).toEqual([
+      "calendar has about 1 pieces a week; the steady pace says 8. Match them.",
+    ]);
+
+    // (b) Expanding a partial <4-week calendar to 4 weeks without keeping pace STILL flags.
+    expect(
+      weekOrPace(
+        {
+          ...partialBefore,
+          calendar: [
+            ...partialBefore.calendar,
+            { ...entry("w2", "x", "post"), date: "2026-11-11" },
+            { ...entry("w3", "x", "post"), date: "2026-11-18" },
+            { ...entry("w4", "x", "post"), date: "2026-11-25" },
+          ],
+        },
+        partialBefore,
+      ),
+    ).toEqual([
+      "calendar has about 1 pieces a week; the steady pace says 5. Match them.",
+    ]);
+
+    // (c) Dropping active pieces on a partial <4-week calendar already below pace STILL flags.
+    expect(
+      weekOrPace(
+        {
+          ...partialBefore,
+          calendar: partialBefore.calendar.slice(0, 1),
+        },
+        partialBefore,
+      ),
+    ).toContain(
+      "calendar has about 1 pieces a week; the steady pace says 5. Match them.",
+    );
+  });
+
+  it("skips pre-existing untouched funnel stage goal issues on mid-month offer patches while flagging edited or fresh funnel goals", () => {
+    const legacyFunnel = [
+      {
+        stage: "awareness" as const,
+        goal: "Help revenue teams spot manual booking handoffs.",
+        channels: ["linkedin"],
+        owner: "cuso" as const,
+        plays: [{ channel: "linkedin", what: "Walkthrough posts" }],
+        metric: "Qualified visits",
+      },
+      {
+        stage: "action" as const,
+        goal: "Turn qualified evaluation into Team trial starts.",
+        channels: ["linkedin"],
+        owner: "you" as const,
+        plays: [{ channel: "linkedin", what: "Point teams to the trial" }],
+        metric: "Trial starts",
+      },
+    ];
+    const base = plan({
+      offer: {
+        what: "14-day OrbitWorks Teams trial",
+        why: "Try shared workflows before paying.",
+        proof: ["Teams has a 14-day trial."],
+        action: "Start a 14-day Teams trial",
+      },
+      funnel: legacyFunnel,
+      calendar: [{ ...entry("c1", "linkedin", "post"), date: "2026-12-02" }],
+    });
+    const offerOnlyPatch = {
+      ...base,
+      offer: {
+        what: "OrbitWorks Teams trial",
+        why: "Try shared workflows before paying.",
+        proof: ["Teams is $15 per user per month, billed yearly."],
+        action: "Start a Teams trial",
+      },
+    };
+    const funnelProblemsOf = (
+      after: MarketingStrategyPlan,
+      beforePlan: MarketingStrategyPlan,
+      fresh = false,
+    ) =>
+      cmoPlanProblemsSince(after, beforePlan, {
+        channelFit: true,
+        stageSpread: true,
+        fresh,
+      }).filter((problem) => problem.includes("stage's goal"));
+
+    // Untouched funnel stages stay quiet even when offer.action / offer.what changes.
+    expect(funnelProblemsOf(offerOnlyPatch, base)).toEqual([]);
+    // Fresh turns still flag legacy abstract goals.
+    expect(funnelProblemsOf(offerOnlyPatch, base, true).length).toBeGreaterThan(
+      0,
+    );
+    // Explicitly editing a stage goal to a new abstract thought still flags.
+    const editedBadGoal = {
+      ...offerOnlyPatch,
+      funnel: [
+        legacyFunnel[0]!,
+        {
+          ...legacyFunnel[1]!,
+          goal: "Buyers weigh whether OrbitWorks fits their workflow.",
+        },
+      ],
+    };
+    expect(funnelProblemsOf(editedBadGoal, base)).toEqual([
+      expect.stringContaining(
+        "the action stage's goal \"Buyers weigh whether OrbitWorks fits their workflow.\" is a buyer's inner thought",
+      ),
     ]);
   });
 });
@@ -3906,5 +4067,140 @@ describe("cmo-v22's example posts", () => {
     const old = plan({ channels: networks, calendar: good });
     expect(cmoPromiseGaps(old, rules).length).toBeGreaterThan(0);
     expect(cmoPlanRuleProblems(old)[0]).toContain('Rule "16 pieces"');
+  });
+
+  it("accepts primary/supporting/syndicated channel roles without side-buyer errors while enforcing full monthly volumes", () => {
+    const fullVolumeTiered = plan({
+      pace: { level: "all_in", why: "Full monthly volume", perWeek: 130 },
+      channels: [
+        { channel: "x", cadence: "6 a day", role: "primary" },
+        { channel: "linkedin", cadence: "1 a day", role: "supporting" },
+        {
+          channel: "instagram",
+          cadence: "2 picture posts or carousels and 7 Reels a day",
+          role: "syndicated",
+        },
+        {
+          channel: "facebook",
+          cadence: "2 picture posts or carousels and 2 Reels a day",
+          role: "syndicated",
+        },
+        {
+          channel: "youtube",
+          cadence: "7 YouTube Shorts a day",
+          role: "primary",
+        },
+        { channel: "tiktok", cadence: "7 TikToks a day", role: "syndicated" },
+      ],
+      leftOut: [],
+      calendar: good,
+    });
+
+    const problems = cmoPlanProblems(fullVolumeTiered, {
+      everyNetwork: true,
+      channelFit: true,
+      weekly: true,
+    });
+    expect(
+      problems.filter((problem) =>
+        /side channel|has no role|at the top volume|pace is /.test(problem),
+      ),
+    ).toEqual([]);
+
+    // Dropping a syndicated channel below full monthly volume still flags.
+    const loweredSyndicated = plan({
+      ...fullVolumeTiered,
+      channels: fullVolumeTiered.channels.map((channel) =>
+        channel.channel === "tiktok"
+          ? { ...channel, cadence: "2 a week" }
+          : channel,
+      ),
+    });
+    expect(
+      cmoPlanProblems(loweredSyndicated, {
+        everyNetwork: true,
+        channelFit: true,
+        weekly: true,
+      }).filter((problem) => problem.includes("at the top volume")),
+    ).toEqual([
+      'tiktok has the cadence "2 a week"; at the top volume a syndicated tiktok takes 7 TikToks a day. Set it and plan its pieces, unless the owner asked for less.',
+    ]);
+
+    const missingRoleProblems = cmoPlanProblems(
+      plan({
+        ...fullVolumeTiered,
+        channels: fullVolumeTiered.channels.map((channel) =>
+          channel.channel === "linkedin"
+            ? { channel: channel.channel, cadence: channel.cadence }
+            : channel,
+        ),
+      }),
+      { everyNetwork: true, channelFit: true, weekly: true },
+    );
+    expect(missingRoleProblems.join("\n")).toContain(
+      "primary, supporting, or syndicated",
+    );
+  });
+
+  it("exempts unconnected syndicated channels from cmoNewNetworkProblems only when gtmChannelWeighting is enabled", () => {
+    const bareBrain = brandBrainSchema.parse({
+      summary: "Developer API for real-time webhooks.",
+      voice: { tone: "Technical", do: [], dont: [], examples: [] },
+      audience: ["Backend engineers"],
+      products: ["HookStream"],
+      competitors: [],
+      channels: [],
+    });
+    const strategy = plan({
+      channels: [
+        {
+          channel: "x",
+          cadence: "6 a day",
+          role: "primary",
+          why: "Engineers follow product changelogs on X.",
+        },
+        {
+          channel: "linkedin",
+          cadence: "1 a day",
+          role: "supporting",
+          why: "Engineering leaders review architecture stories.",
+        },
+        {
+          channel: "tiktok",
+          cadence: "7 TikToks a day",
+          role: "syndicated",
+          why: "Repurpose short product clips automatically.",
+        },
+      ],
+    });
+
+    // 1. gtmChannelWeighting: true + unconnected syndicated channel without "New:" -> 0 problems.
+    expect(
+      cmoNewNetworkProblems(strategy, bareBrain, ["x", "linkedin"], null, {
+        gtmChannelWeighting: true,
+      }),
+    ).toEqual([]);
+
+    // 2. gtmChannelWeighting: true + unconnected primary/supporting without "New:" -> still flagged.
+    const primarySupportingProblems = cmoNewNetworkProblems(
+      strategy,
+      bareBrain,
+      [],
+      null,
+      { gtmChannelWeighting: true },
+    );
+    expect(primarySupportingProblems).toHaveLength(1);
+    expect(primarySupportingProblems[0]).toContain("x, linkedin");
+    expect(primarySupportingProblems[0]).not.toContain("tiktok");
+
+    // 3. gtmChannelWeighting omitted or false -> unconnected syndicated still flagged (zero drift).
+    expect(
+      cmoNewNetworkProblems(strategy, bareBrain, ["x", "linkedin"], null),
+    ).toHaveLength(1);
+    expect(
+      cmoNewNetworkProblems(strategy, bareBrain, ["x", "linkedin"], null, {
+        gtmChannelWeighting: false,
+      })[0],
+    ).toContain("tiktok");
   });
 });

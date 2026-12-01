@@ -3,6 +3,7 @@ import {
   CMO_PRODUCTION_TURN_PREFIX,
   cmoStrategySaveClears,
   cmoStrategySavePart,
+  cmoUsesGtmChannelWeighting,
   getSokoBotVersion,
   type MarketingStrategyPlan,
   parseCmoStrategySave,
@@ -105,6 +106,7 @@ import {
   SocialCommentRefusedError,
   socialCommentText,
 } from "@/services/social-comments.service";
+import { trySeedProjectTrendWatchlist } from "@/services/trend-watchlist.service";
 import {
   type AuthorizedSokoBotRuntime,
   type ExecuteSokoBotToolInput,
@@ -279,9 +281,9 @@ export async function reviewCmoPlan(
     ? CMO_CALENDAR_REVIEWS_PER_TURN
     : CMO_PLAN_REVIEWS_PER_TURN;
   // A weekly Cuso saves a long month in four calendar calls first.
-  const rules = cmoStrategyRules(
-    getSokoBotVersion(authorized.turn.versionId).skills,
-  );
+  const version = getSokoBotVersion(authorized.turn.versionId);
+  const rules = cmoStrategyRules(version.skills);
+  const gtmChannelWeighting = cmoUsesGtmChannelWeighting(version);
   const weekly = rules.weekly === true;
   // Jev reads the first saves only; the rule checks cost nothing and run on
   // a few more, so a late save still hears about a repeated title. Past
@@ -473,6 +475,7 @@ export async function reviewCmoPlan(
         brain,
         connectedNetworks,
         midMonthPatch ? earlier : null,
+        gtmChannelWeighting ? { gtmChannelWeighting: true } : undefined,
       ),
     );
   // cmo-v21: every pillar is an industry topic resting on the research.
@@ -908,7 +911,11 @@ export async function saveCmoRecord(
           });
         });
         if (save.brandBrain) scheduleCmoBrandMedia(authorized.turn.sokoBotId);
-        if (save.brandBrain || save.reveal)
+        if (
+          save.brandBrain?.competitors !== undefined ||
+          save.brandBrain?.reveal !== undefined ||
+          save.reveal
+        )
           await syncTrackedCompetitorsFromBrandBrain(saved.projectId).catch(
             (error) =>
               recordCoreWarning(
@@ -924,6 +931,9 @@ export async function saveCmoRecord(
                 { failure: messageSafeErrorFields(error) },
               ),
           );
+        if (save.brandBrain || save.reveal) {
+          await trySeedProjectTrendWatchlist(saved.projectId);
+        }
         const stored = parseBrandBrain(saved.body);
         // The owner opens on the reveal and answers the questions next, so
         // essentials without them leave two empty screens.

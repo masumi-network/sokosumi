@@ -13,8 +13,7 @@ const MAINNET_SEO_EXECUTOR = Object.freeze({
 export function getSeoAnalysisExecution() {
   const env = getEnv();
   // Preview databases must not enqueue work to a worker polling canonical Mainnet.
-  const liveMainnet =
-    env.NETWORK === "Mainnet" && env.VERCEL_ENV === "production";
+  const liveMainnet = env.VERCEL_ENV === "production";
   const useMainnetDefault = liveMainnet && !env.SEO_ANALYSIS_EXECUTOR;
   return {
     enabled:

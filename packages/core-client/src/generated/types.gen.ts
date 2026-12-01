@@ -1289,6 +1289,7 @@ export type SokoBotTurn = {
     qualityModel?: string | null;
     judgedAt?: Date | null;
     userMessage: string;
+    question?: string | null;
     resultPreviews?: Array<ChatResultDescriptor>;
     finalAnswer: string | null;
     classification: {
@@ -5277,6 +5278,7 @@ export type DataRoom = {
     title: string | null;
     welcomeNote: string | null;
     company: DataRoomCompany | null;
+    companyFromProfile: boolean;
     logoFileId: string | null;
     allowedDomains: Array<string>;
     expiresAt: string | null;
@@ -6607,6 +6609,217 @@ export type ReleaseExportLeaseResponse = {
 
 export type ReleaseExportLeaseBody = {
     token: string;
+};
+
+export type Company = {
+    access: CompanyAccess;
+    profile: CompanyProfileRead;
+    people: Array<CompanyPerson>;
+    leave: Array<CompanyLeave>;
+    rounds: Array<CompanyRound>;
+    committedUsd: number | null;
+    fundraisingEnabled: boolean;
+    rooms: Array<{
+        id: string;
+        title: string;
+        folderPath: string;
+        lastVisitAt: Date | null;
+        viewsLast7Days: number;
+        openQuestions: number;
+        documents: Array<{
+            resourceId: string | null;
+            name: string;
+            path: string;
+            sizeBytes: number | null;
+            updatedAt: Date | null;
+        }>;
+    }>;
+    generatedAt: Date;
+};
+
+export type CompanyAccess = {
+    role: 'owner' | 'admin' | 'member';
+    manage: boolean;
+    compensation: boolean;
+};
+
+export type CompanyProfileRead = {
+    profile: CompanyProfile | null;
+    /**
+     * profile: stored. room: a draft copied from the newest data room, not stored until saved. none: nothing yet.
+     */
+    source: 'profile' | 'room' | 'none';
+};
+
+export type CompanyProfile = {
+    legal: DataRoomCompany;
+    tradingName?: string | null;
+    headcount?: number | null;
+    description?: string | null;
+};
+
+export type CompanyPerson = {
+    id: string | null;
+    name: string;
+    roleTitle: string | null;
+    startDate: string | null;
+    employmentType: string | null;
+    location: string | null;
+    userId: string | null;
+    managerId: string | null;
+    notes: string | null;
+    allowanceDays: number | null;
+    image: string | null;
+    remainingDays: number | null;
+    holidayDaysTaken: number;
+};
+
+export type CompanyLeave = {
+    id: string;
+    personId: string;
+    from: string;
+    to: string;
+    kind: CompanyLeaveKind;
+    note: string | null;
+    days: number;
+};
+
+export const CompanyLeaveKind = {
+    HOLIDAY: 'HOLIDAY',
+    SICK: 'SICK',
+    OTHER: 'OTHER'
+} as const;
+
+export type CompanyLeaveKind = typeof CompanyLeaveKind[keyof typeof CompanyLeaveKind];
+
+export type CompanyRound = {
+    id: string;
+    name: string;
+    targetUsd: number | null;
+    preMoneyUsd: number | null;
+    instrument: string | null;
+    status: CompanyRoundStatus;
+    closeDate: string | null;
+};
+
+export const CompanyRoundStatus = {
+    PLANNED: 'PLANNED',
+    OPEN: 'OPEN',
+    CLOSED: 'CLOSED'
+} as const;
+
+export type CompanyRoundStatus = typeof CompanyRoundStatus[keyof typeof CompanyRoundStatus];
+
+export type PutCompanyProfileRequest = {
+    legal: DataRoomCompany;
+    tradingName?: string | null;
+    headcount?: number | null;
+    description?: string | null;
+};
+
+export type CreateCompanyPersonRequest = {
+    name?: string;
+    roleTitle?: string | null;
+    startDate?: string | null;
+    employmentType?: string | null;
+    location?: string | null;
+    userId?: string | null;
+    managerId?: string | null;
+    notes?: string | null;
+    allowanceDays?: number | null;
+    email?: string | null;
+};
+
+export type CompanyPersonDetail = {
+    id: string | null;
+    name: string;
+    roleTitle: string | null;
+    startDate: string | null;
+    employmentType: string | null;
+    location: string | null;
+    userId: string | null;
+    managerId: string | null;
+    notes: string | null;
+    allowanceDays: number | null;
+    image: string | null;
+    remainingDays: number | null;
+    holidayDaysTaken: number;
+    email: string | null;
+    phone: string | null;
+    dateOfBirth: string | null;
+    idNumbers: string | null;
+    emergencyContact: string | null;
+    compensation?: CompanyCompensation;
+};
+
+export type CompanyCompensation = {
+    salary: number | null;
+    currency: string | null;
+    equity: string | null;
+    lastChangeAt: string | null;
+    history: Array<CompanyCompensationHistoryEntry>;
+    contractFileId: string | null;
+    contractFileName: string | null;
+};
+
+export type CompanyCompensationHistoryEntry = {
+    at: string;
+    salary: number | null;
+    currency: string | null;
+    equity: string | null;
+    note: string | null;
+};
+
+export type UpdateCompanyPersonRequest = {
+    name?: string;
+    roleTitle?: string | null;
+    startDate?: string | null;
+    employmentType?: string | null;
+    location?: string | null;
+    userId?: string | null;
+    managerId?: string | null;
+    notes?: string | null;
+    allowanceDays?: number | null;
+    email?: string | null;
+    phone?: string | null;
+    dateOfBirth?: string | null;
+    idNumbers?: string | null;
+    emergencyContact?: string | null;
+    compensation?: {
+        salary?: number | null;
+        currency?: string | null;
+        equity?: string | null;
+        lastChangeAt?: string | null;
+        history?: Array<CompanyCompensationHistoryEntry>;
+        contractFileId?: string | null;
+    };
+};
+
+export type CreateCompanyLeaveRequest = {
+    personId?: string;
+    userId?: string;
+    from: string;
+    to: string;
+    kind?: CompanyLeaveKind;
+    note?: string | null;
+};
+
+export type CreateCompanyRoundRequest = {
+    name: string;
+    targetUsd?: number | null;
+    preMoneyUsd?: number | null;
+    instrument?: string | null;
+    status?: CompanyRoundStatus;
+    closeDate?: string | null;
+};
+
+export type UpdateCompanyRoundRequest = {
+    name?: string;
+    targetUsd?: number | null;
+    preMoneyUsd?: number | null;
+    instrument?: string | null;
+    status?: CompanyRoundStatus;
+    closeDate?: string | null;
 };
 
 export type FundraisingAccess = {
@@ -8883,6 +9096,9 @@ export type BrandBrain = {
                 note?: string;
             };
         };
+        gtmModel?: 'b2b_sales' | 'plg_saas' | 'devtool' | 'd2c_ecom' | 'local_service' | 'creator_media';
+        salesMotion?: 'self_serve' | 'sales_led' | 'hybrid' | 'in_person' | 'direct_checkout';
+        priceTier?: 'free' | 'low' | 'mid' | 'high' | 'enterprise';
         questions?: Array<{
             id: string;
             question: string;
@@ -9296,6 +9512,9 @@ export type BrandBrainRequest = {
                 note?: string;
             };
         };
+        gtmModel?: 'b2b_sales' | 'plg_saas' | 'devtool' | 'd2c_ecom' | 'local_service' | 'creator_media';
+        salesMotion?: 'self_serve' | 'sales_led' | 'hybrid' | 'in_person' | 'direct_checkout';
+        priceTier?: 'free' | 'low' | 'mid' | 'high' | 'enterprise';
         questions?: Array<{
             id: string;
             question: string;
@@ -9607,6 +9826,156 @@ export type ProjectCompetitorSuggestions = {
     }>;
 };
 
+export type ProjectTrendWatchlist = {
+    sources: Array<ProjectTrendSource>;
+    maxSources: number;
+    remainingSlots: number;
+};
+
+export type ProjectTrendSource = {
+    id: string;
+    projectId: string;
+    trendAccountId: string;
+    trackedCompetitorId: string | null;
+    role: 'COMPETITOR' | 'CATEGORY_CREATOR' | 'NICHE_SEED';
+    addedBy: string;
+    createdAt: Date;
+    updatedAt: Date;
+    account: ProjectTrendAccount;
+};
+
+export type ProjectTrendAccount = {
+    id: string;
+    platform: 'tiktok' | 'instagram' | 'x' | 'linkedin' | 'youtube' | 'facebook' | 'meta_ads';
+    canonicalHandle: string;
+    externalAccountId: string | null;
+    displayName: string | null;
+    profileUrl: string | null;
+    followerCount: number | null;
+    status: 'ACTIVE' | 'NOT_FOUND' | 'PRIVATE' | 'PAUSED';
+    baselinePostCount: number;
+    medianPrimary: number | null;
+    medianSecondary: number | null;
+    baselineUpdatedAt: Date | null;
+    lastPolledAt: Date | null;
+    nextPollAt: Date | null;
+    consecutiveErrors: number;
+    nicheKeys: Array<string>;
+};
+
+export type ProjectTrendSourceCreate = {
+    platform: 'tiktok' | 'instagram' | 'x' | 'linkedin' | 'youtube' | 'facebook' | 'meta_ads';
+    /**
+     * Social handle, channel ID, or profile URL on the chosen platform.
+     */
+    handle: string;
+    role?: 'COMPETITOR' | 'CATEGORY_CREATOR' | 'NICHE_SEED';
+    displayName?: string;
+    profileUrl?: string;
+    nicheKey?: string;
+};
+
+export type ProjectTrendSourceRemoved = {
+    id: string;
+    trendAccountId: string;
+};
+
+export type ProjectTrendBreakoutsResponse = {
+    breakouts: Array<ProjectTrendBreakout>;
+    risingFormats: Array<ProjectTrendRisingFormat>;
+};
+
+export type ProjectTrendBreakout = {
+    id: string;
+    trendAccountId: string;
+    platform: 'tiktok' | 'instagram' | 'x' | 'linkedin' | 'youtube' | 'facebook' | 'meta_ads';
+    externalPostId: string;
+    postUrl: string;
+    publishedAt: Date;
+    format: string;
+    caption: string | null;
+    thumbnailUrl: string | null;
+    durationSec: number | null;
+    views: number | null;
+    likes: number | null;
+    comments: number | null;
+    shares: number | null;
+    saves: number | null;
+    adActiveDays: number | null;
+    adEuReach: number | null;
+    primaryMetric: number | null;
+    secondaryMetric: number | null;
+    primaryMultiple: number | null;
+    breakoutScore: number | null;
+    isBreakout: boolean;
+    sourceScope: 'watchlist' | 'niche_peer';
+    account: ProjectTrendBreakoutAccount;
+    pattern: ProjectTrendPattern | null;
+};
+
+export type ProjectTrendBreakoutAccount = {
+    id: string;
+    platform: 'tiktok' | 'instagram' | 'x' | 'linkedin' | 'youtube' | 'facebook' | 'meta_ads';
+    canonicalHandle: string;
+    displayName: string | null;
+    profileUrl: string | null;
+    followerCount: number | null;
+    medianPrimary: number | null;
+};
+
+export type ProjectTrendPattern = {
+    id: string;
+    patternTitle: string;
+    hookType: 'contrarian_claim' | 'curiosity_gap' | 'numbered_list' | 'before_after' | 'problem_agitate' | 'direct_demo' | 'pov_story' | 'social_proof' | 'myth_bust' | 'how_to_outcome' | 'comparison_vs' | 'question_challenge' | 'data_surprise' | 'behind_the_scenes' | 'other';
+    formatArchetype: 'talking_head' | 'screen_demo' | 'split_screen' | 'b_roll_voiceover' | 'text_on_video' | 'carousel_breakdown' | 'annotated_screenshot' | 'single_image_statement' | 'long_text_story' | 'thread_playbook' | 'podcast_clip' | 'skit_dialogue' | 'ugc_testimonial' | 'side_by_side_ad' | 'other';
+    hookTemplate: string;
+    structureSteps: Array<string>;
+    visualMechanics: string;
+    ctaMechanism: string;
+    whyItWorked: string;
+    nicheTags: Array<string>;
+    isNonRepeatableNoise: boolean;
+    extractionModel: string;
+    createdAt: Date;
+};
+
+export type ProjectTrendRisingFormat = {
+    nicheKey: string;
+    platform: 'tiktok' | 'instagram' | 'x' | 'linkedin' | 'youtube' | 'facebook' | 'meta_ads';
+    formatArchetype: 'talking_head' | 'screen_demo' | 'split_screen' | 'b_roll_voiceover' | 'text_on_video' | 'carousel_breakdown' | 'annotated_screenshot' | 'single_image_statement' | 'long_text_story' | 'thread_playbook' | 'podcast_clip' | 'skit_dialogue' | 'ugc_testimonial' | 'side_by_side_ad' | 'other';
+    hookType: 'contrarian_claim' | 'curiosity_gap' | 'numbered_list' | 'before_after' | 'problem_agitate' | 'direct_demo' | 'pov_story' | 'social_proof' | 'myth_bust' | 'how_to_outcome' | 'comparison_vs' | 'question_challenge' | 'data_surprise' | 'behind_the_scenes' | 'other';
+    uniqueAccounts: number;
+    breakoutCountLast14d: number;
+    breakoutCountPrev14d: number;
+    velocity: number;
+    medianBreakoutScore: number;
+    trendStatus: 'rising' | 'steady' | 'emerging';
+};
+
+export type ProjectTrendPostDetail = ProjectTrendBreakout & {
+    transcript: string | null;
+    metricsRefreshedAt: Date;
+};
+
+export type ProjectTrendRefreshResponse = {
+    claimed: number;
+    polled: number;
+    postsUpserted: number;
+    breakoutsDetected: number;
+    transcriptsFetched: number;
+    patternsExtracted: number;
+    extractionErrors: number;
+    skippedNotConfigured: number;
+    skippedCircuitOpen: number;
+    markedNotFound: number;
+    markedPrivate: number;
+    paused: number;
+    failed: number;
+    skippedCooldown: number;
+    skippedLeased: number;
+    skippedInactive: number;
+};
+
 export type QuestionAnswerRequest = {
     questionId: string;
     answer: 'yes' | 'no' | 'unsure';
@@ -9651,7 +10020,7 @@ export type MarketingStrategy = MarketingStrategyVersion & {
             channel: string;
             cadence: string;
             why?: string;
-            role?: 'main' | 'side';
+            role?: 'main' | 'side' | 'primary' | 'supporting' | 'syndicated';
             buyer?: string;
             setByOwner?: boolean;
         }>;
@@ -10118,7 +10487,7 @@ export type MarketingStrategyRequest = {
             channel: string;
             cadence: string;
             why?: string;
-            role?: 'main' | 'side';
+            role?: 'main' | 'side' | 'primary' | 'supporting' | 'syndicated';
             buyer?: string;
             setByOwner?: boolean;
         }>;
@@ -10573,7 +10942,7 @@ export type WorkspaceCalendarEntry = {
     scheduledAt: Date;
     originalScheduledAt?: Date | null;
     originalAt?: Date;
-} & (WorkspaceCalendarItem | SocialPostCalendarItem | NewsletterIssueCalendarItem | ContactFollowUpCalendarItem | MarketingPieceCalendarItem | SokoBotRunCalendarItem);
+} & (WorkspaceCalendarItem | SocialPostCalendarItem | NewsletterIssueCalendarItem | ContactFollowUpCalendarItem | MarketingPieceCalendarItem | SokoBotRunCalendarItem | CompanyLeaveCalendarItem);
 
 export type WorkspaceCalendarItem = {
     /**
@@ -10782,6 +11151,24 @@ export type SokoBotRunCalendarItem = {
     sourceProjectId: string | null;
     sourceWorkspaceId: string;
     sourceType: 'WORKSPACE' | 'PROJECT';
+};
+
+export type CompanyLeaveCalendarItem = {
+    kind: 'companyLeave';
+    id: string;
+    scheduledAt: Date;
+    leaveId: string;
+    personId: string;
+    personName: string;
+    leaveKind: 'HOLIDAY' | 'SICK' | 'OTHER';
+    date: string;
+    from: string;
+    to: string;
+    allDay: true;
+    sourceId: string;
+    sourceProjectId: null;
+    sourceWorkspaceId: string;
+    sourceType: 'WORKSPACE';
 };
 
 export type ProjectCloseStatus = {
@@ -16033,6 +16420,9 @@ export type CmoOverview = {
                 note?: string;
             };
         };
+        gtmModel?: 'b2b_sales' | 'plg_saas' | 'devtool' | 'd2c_ecom' | 'local_service' | 'creator_media';
+        salesMotion?: 'self_serve' | 'sales_led' | 'hybrid' | 'in_person' | 'direct_checkout';
+        priceTier?: 'free' | 'low' | 'mid' | 'high' | 'enterprise';
         questions?: Array<{
             id: string;
             question: string;
@@ -16339,7 +16729,7 @@ export type CmoPlan = {
         channel: string;
         cadence: string;
         why?: string;
-        role?: 'main' | 'side';
+        role?: 'main' | 'side' | 'primary' | 'supporting' | 'syndicated';
         buyer?: string;
         setByOwner?: boolean;
     }>;
@@ -16793,6 +17183,24 @@ export type CmoUpdate = {
     results?: string;
     verdict?: 'hold' | 'fix' | 'test' | 'investigate';
     learnings?: Array<string>;
+    experiment?: {
+        /**
+         * How last week's experiment turned out before starting a new one: won, lost, inconclusive, or none when there was no prior experiment.
+         */
+        priorOutcome: 'won' | 'lost' | 'inconclusive' | 'none';
+        /**
+         * What you expect the change to improve and why, grounded in this week's numbers.
+         */
+        hypothesis: string;
+        /**
+         * The exact change being tested next week (at most two variables).
+         */
+        change: string;
+        /**
+         * The concrete recorded number and threshold that proves the change worked.
+         */
+        successMetric: string;
+    };
     id: string;
     at: Date;
     revertible: boolean;
@@ -19956,7 +20364,7 @@ export type WorkspaceCalendarSourcesResponse = {
     /**
      * Calendar features this viewer may show. Web offers only these in the Show filter.
      */
-    features: Array<'tasks' | 'social' | 'newsletter' | 'contacts' | 'marketing' | 'sokoBot'>;
+    features: Array<'tasks' | 'social' | 'newsletter' | 'contacts' | 'marketing' | 'sokoBot' | 'leave'>;
 };
 
 export type WorkspaceCalendarSource = {
@@ -54791,6 +55199,1016 @@ export type AcquireExportLeaseResponses = {
 
 export type AcquireExportLeaseResponse = AcquireExportLeaseResponses[keyof AcquireExportLeaseResponses];
 
+export type GetCompanyData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/company';
+};
+
+export type GetCompanyErrors = {
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Forbidden
+     */
+    403: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Not Found
+     */
+    404: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type GetCompanyError = GetCompanyErrors[keyof GetCompanyErrors];
+
+export type GetCompanyResponses = {
+    /**
+     * Company
+     */
+    200: {
+        data: Company;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            pagination?: PaginationMetadata;
+        };
+    };
+};
+
+export type GetCompanyResponse = GetCompanyResponses[keyof GetCompanyResponses];
+
+export type PutCompanyProfileData = {
+    body: PutCompanyProfileRequest;
+    path?: never;
+    query?: never;
+    url: '/company/profile';
+};
+
+export type PutCompanyProfileErrors = {
+    /**
+     * Bad Request
+     */
+    400: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Forbidden
+     */
+    403: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Not Found
+     */
+    404: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Unprocessable Entity
+     */
+    422: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type PutCompanyProfileError = PutCompanyProfileErrors[keyof PutCompanyProfileErrors];
+
+export type PutCompanyProfileResponses = {
+    /**
+     * Profile
+     */
+    200: {
+        data: CompanyProfile;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            pagination?: PaginationMetadata;
+        };
+    };
+};
+
+export type PutCompanyProfileResponse = PutCompanyProfileResponses[keyof PutCompanyProfileResponses];
+
+export type PostCompanyPeopleData = {
+    body: CreateCompanyPersonRequest;
+    path?: never;
+    query?: never;
+    url: '/company/people';
+};
+
+export type PostCompanyPeopleErrors = {
+    /**
+     * Bad Request
+     */
+    400: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Forbidden
+     */
+    403: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Not Found
+     */
+    404: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Unprocessable Entity
+     */
+    422: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type PostCompanyPeopleError = PostCompanyPeopleErrors[keyof PostCompanyPeopleErrors];
+
+export type PostCompanyPeopleResponses = {
+    /**
+     * Person
+     */
+    201: {
+        data: CompanyPerson;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            pagination?: PaginationMetadata;
+        };
+    };
+};
+
+export type PostCompanyPeopleResponse = PostCompanyPeopleResponses[keyof PostCompanyPeopleResponses];
+
+export type DeleteCompanyPeopleByIdData = {
+    body?: never;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/company/people/{id}';
+};
+
+export type DeleteCompanyPeopleByIdErrors = {
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Forbidden
+     */
+    403: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Not Found
+     */
+    404: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type DeleteCompanyPeopleByIdError = DeleteCompanyPeopleByIdErrors[keyof DeleteCompanyPeopleByIdErrors];
+
+export type DeleteCompanyPeopleByIdResponses = {
+    /**
+     * Removed
+     */
+    204: void;
+};
+
+export type DeleteCompanyPeopleByIdResponse = DeleteCompanyPeopleByIdResponses[keyof DeleteCompanyPeopleByIdResponses];
+
+export type GetCompanyPeopleByIdData = {
+    body?: never;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/company/people/{id}';
+};
+
+export type GetCompanyPeopleByIdErrors = {
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Forbidden
+     */
+    403: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Not Found
+     */
+    404: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type GetCompanyPeopleByIdError = GetCompanyPeopleByIdErrors[keyof GetCompanyPeopleByIdErrors];
+
+export type GetCompanyPeopleByIdResponses = {
+    /**
+     * Person
+     */
+    200: {
+        data: CompanyPersonDetail;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            pagination?: PaginationMetadata;
+        };
+    };
+};
+
+export type GetCompanyPeopleByIdResponse = GetCompanyPeopleByIdResponses[keyof GetCompanyPeopleByIdResponses];
+
+export type PatchCompanyPeopleByIdData = {
+    body: UpdateCompanyPersonRequest;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/company/people/{id}';
+};
+
+export type PatchCompanyPeopleByIdErrors = {
+    /**
+     * Bad Request
+     */
+    400: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Forbidden
+     */
+    403: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Not Found
+     */
+    404: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Unprocessable Entity
+     */
+    422: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type PatchCompanyPeopleByIdError = PatchCompanyPeopleByIdErrors[keyof PatchCompanyPeopleByIdErrors];
+
+export type PatchCompanyPeopleByIdResponses = {
+    /**
+     * Person
+     */
+    200: {
+        data: CompanyPersonDetail;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            pagination?: PaginationMetadata;
+        };
+    };
+};
+
+export type PatchCompanyPeopleByIdResponse = PatchCompanyPeopleByIdResponses[keyof PatchCompanyPeopleByIdResponses];
+
+export type GetCompanyLeaveExportCsvData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/company/leave/export.csv';
+};
+
+export type GetCompanyLeaveExportCsvErrors = {
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Forbidden
+     */
+    403: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Not Found
+     */
+    404: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type GetCompanyLeaveExportCsvError = GetCompanyLeaveExportCsvErrors[keyof GetCompanyLeaveExportCsvErrors];
+
+export type GetCompanyLeaveExportCsvResponses = {
+    /**
+     * Leave as CSV
+     */
+    200: string;
+};
+
+export type GetCompanyLeaveExportCsvResponse = GetCompanyLeaveExportCsvResponses[keyof GetCompanyLeaveExportCsvResponses];
+
+export type PostCompanyLeaveData = {
+    body: CreateCompanyLeaveRequest;
+    path?: never;
+    query?: never;
+    url: '/company/leave';
+};
+
+export type PostCompanyLeaveErrors = {
+    /**
+     * Bad Request
+     */
+    400: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Forbidden
+     */
+    403: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Not Found
+     */
+    404: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Unprocessable Entity
+     */
+    422: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type PostCompanyLeaveError = PostCompanyLeaveErrors[keyof PostCompanyLeaveErrors];
+
+export type PostCompanyLeaveResponses = {
+    /**
+     * Leave
+     */
+    201: {
+        data: CompanyLeave;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            pagination?: PaginationMetadata;
+        };
+    };
+};
+
+export type PostCompanyLeaveResponse = PostCompanyLeaveResponses[keyof PostCompanyLeaveResponses];
+
+export type DeleteCompanyLeaveByIdData = {
+    body?: never;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/company/leave/{id}';
+};
+
+export type DeleteCompanyLeaveByIdErrors = {
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Forbidden
+     */
+    403: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Not Found
+     */
+    404: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type DeleteCompanyLeaveByIdError = DeleteCompanyLeaveByIdErrors[keyof DeleteCompanyLeaveByIdErrors];
+
+export type DeleteCompanyLeaveByIdResponses = {
+    /**
+     * Removed
+     */
+    204: void;
+};
+
+export type DeleteCompanyLeaveByIdResponse = DeleteCompanyLeaveByIdResponses[keyof DeleteCompanyLeaveByIdResponses];
+
+export type PostCompanyRoundsData = {
+    body: CreateCompanyRoundRequest;
+    path?: never;
+    query?: never;
+    url: '/company/rounds';
+};
+
+export type PostCompanyRoundsErrors = {
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Forbidden
+     */
+    403: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Not Found
+     */
+    404: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Unprocessable Entity
+     */
+    422: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type PostCompanyRoundsError = PostCompanyRoundsErrors[keyof PostCompanyRoundsErrors];
+
+export type PostCompanyRoundsResponses = {
+    /**
+     * Round
+     */
+    201: {
+        data: CompanyRound;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            pagination?: PaginationMetadata;
+        };
+    };
+};
+
+export type PostCompanyRoundsResponse = PostCompanyRoundsResponses[keyof PostCompanyRoundsResponses];
+
+export type DeleteCompanyRoundsByIdData = {
+    body?: never;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/company/rounds/{id}';
+};
+
+export type DeleteCompanyRoundsByIdErrors = {
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Forbidden
+     */
+    403: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Not Found
+     */
+    404: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type DeleteCompanyRoundsByIdError = DeleteCompanyRoundsByIdErrors[keyof DeleteCompanyRoundsByIdErrors];
+
+export type DeleteCompanyRoundsByIdResponses = {
+    /**
+     * Removed
+     */
+    204: void;
+};
+
+export type DeleteCompanyRoundsByIdResponse = DeleteCompanyRoundsByIdResponses[keyof DeleteCompanyRoundsByIdResponses];
+
+export type PatchCompanyRoundsByIdData = {
+    body: UpdateCompanyRoundRequest;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/company/rounds/{id}';
+};
+
+export type PatchCompanyRoundsByIdErrors = {
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Forbidden
+     */
+    403: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Not Found
+     */
+    404: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Unprocessable Entity
+     */
+    422: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type PatchCompanyRoundsByIdError = PatchCompanyRoundsByIdErrors[keyof PatchCompanyRoundsByIdErrors];
+
+export type PatchCompanyRoundsByIdResponses = {
+    /**
+     * Round
+     */
+    200: {
+        data: CompanyRound;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            pagination?: PaginationMetadata;
+        };
+    };
+};
+
+export type PatchCompanyRoundsByIdResponse = PatchCompanyRoundsByIdResponses[keyof PatchCompanyRoundsByIdResponses];
+
 export type GetFundraisingAccessData = {
     body?: never;
     headers?: {
@@ -68164,6 +69582,714 @@ export type SuggestProjectCompetitorsResponses = {
 };
 
 export type SuggestProjectCompetitorsResponse = SuggestProjectCompetitorsResponses[keyof SuggestProjectCompetitorsResponses];
+
+export type GetProjectTrendWatchlistData = {
+    body?: never;
+    headers?: {
+        /**
+         * Optional organization slug to set the organization context.
+         */
+        'X-Organization-Slug'?: string;
+        /**
+         * Optional workspace user id when authenticating as a coworker. Selects which user workspace the request runs in for user-scoped operations. Must be set if X-Context-Organization-Id is present. Only documented on operations that accept coworker context auth.
+         */
+        'X-Context-User-Id'?: string;
+        /**
+         * Optional workspace organization id when authenticating as a coworker. Requires X-Context-User-Id; the user must be a member of this organization. Only documented on operations that accept coworker context auth.
+         */
+        'X-Context-Organization-Id'?: string;
+    };
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/projects/{id}/trends/watchlist';
+};
+
+export type GetProjectTrendWatchlistErrors = {
+    /**
+     * Bad Request - invalid coworker context headers, or `context_organization_required`: the context user has no personal workspace, so send `X-Context-Organization-Id`
+     */
+    400: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Forbidden
+     */
+    403: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Not Found
+     */
+    404: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type GetProjectTrendWatchlistError = GetProjectTrendWatchlistErrors[keyof GetProjectTrendWatchlistErrors];
+
+export type GetProjectTrendWatchlistResponses = {
+    /**
+     * Project Trend Radar watchlist
+     */
+    200: {
+        data: ProjectTrendWatchlist;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            pagination?: PaginationMetadata;
+        };
+    };
+};
+
+export type GetProjectTrendWatchlistResponse = GetProjectTrendWatchlistResponses[keyof GetProjectTrendWatchlistResponses];
+
+export type AddProjectTrendSourceData = {
+    body: ProjectTrendSourceCreate;
+    headers?: {
+        /**
+         * Optional organization slug to set the organization context.
+         */
+        'X-Organization-Slug'?: string;
+        /**
+         * Optional workspace user id when authenticating as a coworker. Selects which user workspace the request runs in for user-scoped operations. Must be set if X-Context-Organization-Id is present. Only documented on operations that accept coworker context auth.
+         */
+        'X-Context-User-Id'?: string;
+        /**
+         * Optional workspace organization id when authenticating as a coworker. Requires X-Context-User-Id; the user must be a member of this organization. Only documented on operations that accept coworker context auth.
+         */
+        'X-Context-Organization-Id'?: string;
+    };
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/projects/{id}/trends/watchlist';
+};
+
+export type AddProjectTrendSourceErrors = {
+    /**
+     * Bad Request - invalid coworker context headers, or `context_organization_required`: the context user has no personal workspace, so send `X-Context-Organization-Id`
+     */
+    400: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Forbidden
+     */
+    403: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Not Found
+     */
+    404: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Watchlist cap reached or CMO project is read-only
+     */
+    409: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Invalid social handle, profile URL, or payload
+     */
+    422: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type AddProjectTrendSourceError = AddProjectTrendSourceErrors[keyof AddProjectTrendSourceErrors];
+
+export type AddProjectTrendSourceResponses = {
+    /**
+     * Trend source added to watchlist
+     */
+    201: {
+        data: ProjectTrendSource;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            pagination?: PaginationMetadata;
+        };
+    };
+};
+
+export type AddProjectTrendSourceResponse = AddProjectTrendSourceResponses[keyof AddProjectTrendSourceResponses];
+
+export type RemoveProjectTrendSourceData = {
+    body?: never;
+    headers?: {
+        /**
+         * Optional organization slug to set the organization context.
+         */
+        'X-Organization-Slug'?: string;
+        /**
+         * Optional workspace user id when authenticating as a coworker. Selects which user workspace the request runs in for user-scoped operations. Must be set if X-Context-Organization-Id is present. Only documented on operations that accept coworker context auth.
+         */
+        'X-Context-User-Id'?: string;
+        /**
+         * Optional workspace organization id when authenticating as a coworker. Requires X-Context-User-Id; the user must be a member of this organization. Only documented on operations that accept coworker context auth.
+         */
+        'X-Context-Organization-Id'?: string;
+    };
+    path: {
+        id: string;
+        sourceId: string;
+    };
+    query?: never;
+    url: '/projects/{id}/trends/watchlist/{sourceId}';
+};
+
+export type RemoveProjectTrendSourceErrors = {
+    /**
+     * Bad Request - invalid coworker context headers, or `context_organization_required`: the context user has no personal workspace, so send `X-Context-Organization-Id`
+     */
+    400: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Forbidden
+     */
+    403: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Not Found
+     */
+    404: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * CMO project is read-only
+     */
+    409: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type RemoveProjectTrendSourceError = RemoveProjectTrendSourceErrors[keyof RemoveProjectTrendSourceErrors];
+
+export type RemoveProjectTrendSourceResponses = {
+    /**
+     * Trend source removed from watchlist
+     */
+    200: {
+        data: ProjectTrendSourceRemoved;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            pagination?: PaginationMetadata;
+        };
+    };
+};
+
+export type RemoveProjectTrendSourceResponse = RemoveProjectTrendSourceResponses[keyof RemoveProjectTrendSourceResponses];
+
+export type ListProjectTrendBreakoutsData = {
+    body?: never;
+    headers?: {
+        /**
+         * Optional organization slug to set the organization context.
+         */
+        'X-Organization-Slug'?: string;
+        /**
+         * Optional workspace user id when authenticating as a coworker. Selects which user workspace the request runs in for user-scoped operations. Must be set if X-Context-Organization-Id is present. Only documented on operations that accept coworker context auth.
+         */
+        'X-Context-User-Id'?: string;
+        /**
+         * Optional workspace organization id when authenticating as a coworker. Requires X-Context-User-Id; the user must be a member of this organization. Only documented on operations that accept coworker context auth.
+         */
+        'X-Context-Organization-Id'?: string;
+    };
+    path: {
+        id: string;
+    };
+    query?: {
+        platform?: 'tiktok' | 'instagram' | 'x' | 'linkedin' | 'youtube' | 'facebook' | 'meta_ads';
+        hookType?: 'contrarian_claim' | 'curiosity_gap' | 'numbered_list' | 'before_after' | 'problem_agitate' | 'direct_demo' | 'pov_story' | 'social_proof' | 'myth_bust' | 'how_to_outcome' | 'comparison_vs' | 'question_challenge' | 'data_surprise' | 'behind_the_scenes' | 'other';
+        formatArchetype?: 'talking_head' | 'screen_demo' | 'split_screen' | 'b_roll_voiceover' | 'text_on_video' | 'carousel_breakdown' | 'annotated_screenshot' | 'single_image_statement' | 'long_text_story' | 'thread_playbook' | 'podcast_clip' | 'skit_dialogue' | 'ugc_testimonial' | 'side_by_side_ad' | 'other';
+        windowDays?: number;
+        limit?: number;
+        includeNichePeers?: 'true' | 'false';
+    };
+    url: '/projects/{id}/trends/breakouts';
+};
+
+export type ListProjectTrendBreakoutsErrors = {
+    /**
+     * Bad Request - invalid coworker context headers, or `context_organization_required`: the context user has no personal workspace, so send `X-Context-Organization-Id`
+     */
+    400: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Forbidden
+     */
+    403: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Not Found
+     */
+    404: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Invalid query filters
+     */
+    422: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type ListProjectTrendBreakoutsError = ListProjectTrendBreakoutsErrors[keyof ListProjectTrendBreakoutsErrors];
+
+export type ListProjectTrendBreakoutsResponses = {
+    /**
+     * Breakout posts and rising formats
+     */
+    200: {
+        data: ProjectTrendBreakoutsResponse;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            pagination?: PaginationMetadata;
+        };
+    };
+};
+
+export type ListProjectTrendBreakoutsResponse = ListProjectTrendBreakoutsResponses[keyof ListProjectTrendBreakoutsResponses];
+
+export type GetProjectTrendPostData = {
+    body?: never;
+    headers?: {
+        /**
+         * Optional organization slug to set the organization context.
+         */
+        'X-Organization-Slug'?: string;
+        /**
+         * Optional workspace user id when authenticating as a coworker. Selects which user workspace the request runs in for user-scoped operations. Must be set if X-Context-Organization-Id is present. Only documented on operations that accept coworker context auth.
+         */
+        'X-Context-User-Id'?: string;
+        /**
+         * Optional workspace organization id when authenticating as a coworker. Requires X-Context-User-Id; the user must be a member of this organization. Only documented on operations that accept coworker context auth.
+         */
+        'X-Context-Organization-Id'?: string;
+    };
+    path: {
+        id: string;
+        postId: string;
+    };
+    query?: never;
+    url: '/projects/{id}/trends/posts/{postId}';
+};
+
+export type GetProjectTrendPostErrors = {
+    /**
+     * Bad Request - invalid coworker context headers, or `context_organization_required`: the context user has no personal workspace, so send `X-Context-Organization-Id`
+     */
+    400: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Forbidden
+     */
+    403: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Not Found
+     */
+    404: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type GetProjectTrendPostError = GetProjectTrendPostErrors[keyof GetProjectTrendPostErrors];
+
+export type GetProjectTrendPostResponses = {
+    /**
+     * Trend post detail
+     */
+    200: {
+        data: ProjectTrendPostDetail;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            pagination?: PaginationMetadata;
+        };
+    };
+};
+
+export type GetProjectTrendPostResponse = GetProjectTrendPostResponses[keyof GetProjectTrendPostResponses];
+
+export type RefreshProjectTrendsData = {
+    body?: never;
+    headers?: {
+        /**
+         * Optional organization slug to set the organization context.
+         */
+        'X-Organization-Slug'?: string;
+        /**
+         * Optional workspace user id when authenticating as a coworker. Selects which user workspace the request runs in for user-scoped operations. Must be set if X-Context-Organization-Id is present. Only documented on operations that accept coworker context auth.
+         */
+        'X-Context-User-Id'?: string;
+        /**
+         * Optional workspace organization id when authenticating as a coworker. Requires X-Context-User-Id; the user must be a member of this organization. Only documented on operations that accept coworker context auth.
+         */
+        'X-Context-Organization-Id'?: string;
+    };
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/projects/{id}/trends/refresh';
+};
+
+export type RefreshProjectTrendsErrors = {
+    /**
+     * Bad Request - invalid coworker context headers, or `context_organization_required`: the context user has no personal workspace, so send `X-Context-Organization-Id`
+     */
+    400: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Forbidden
+     */
+    403: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Not Found
+     */
+    404: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * CMO project is read-only
+     */
+    409: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type RefreshProjectTrendsError = RefreshProjectTrendsErrors[keyof RefreshProjectTrendsErrors];
+
+export type RefreshProjectTrendsResponses = {
+    /**
+     * Trend Radar refresh summary
+     */
+    200: {
+        data: ProjectTrendRefreshResponse;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            pagination?: PaginationMetadata;
+        };
+    };
+};
+
+export type RefreshProjectTrendsResponse = RefreshProjectTrendsResponses[keyof RefreshProjectTrendsResponses];
 
 export type ConfirmProjectBrandBrainData = {
     body?: never;

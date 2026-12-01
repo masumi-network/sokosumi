@@ -355,33 +355,6 @@ describe.skipIf(!databaseUrl)(
       15_000,
     );
 
-    it("rolls back the move itself when Preprod's delegation Job CHECK still names Mainnet", async () => {
-      const database = await copy(`${prefix}_move_job_literal`);
-      await withDatabase(database, async (db) => {
-        await expect(
-          move(
-            db,
-            async (stage, run) => {
-              if (stage === "Assert placement and gates before commit") {
-                await db.query(`
-                  ALTER TABLE preprod.soko_bot_delegation_job
-                    DROP CONSTRAINT soko_bot_delegation_job_network_check,
-                    ADD CONSTRAINT soko_bot_delegation_job_network_check CHECK (network = 'mainnet')
-                `);
-              }
-              return run();
-            },
-            "move",
-            () => {},
-            prefix,
-          ),
-        ).rejects.toThrow(
-          "Each Network's soko_bot_delegation_job CHECK accepts only its own tag: Expected zero. missing_tables = 0, wrong_checks = 1, shared_tags = 1",
-        );
-        expect(await userSchemas(db)).toEqual(["public"]);
-      });
-    }, 15_000);
-
     it("reports the legacy trigger failures and the skipped writes", async () => {
       const database = await copy(`${prefix}_legacy`);
       const directory = join(output, "legacy");

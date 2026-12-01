@@ -105,6 +105,9 @@ const NOT_YET_COVERED = new Set([
   "import_seo_audit",
   "request_seo_analysis",
   "sync_seo_statistics",
+  // Opt-in CMO Trend Radar reads (trendRadar: true) have isolated unit tests until a CMO version opts in.
+  "read_trend_breakouts",
+  "read_trend_post",
 ]);
 
 describe("eval cases", () => {

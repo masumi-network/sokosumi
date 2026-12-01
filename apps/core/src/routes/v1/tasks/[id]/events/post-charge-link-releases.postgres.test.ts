@@ -1,0 +1,336 @@
+/**
+ * Two releases of Core charging Tasks on one today's-layout database, one
+ * that writes a charge's link (`task_event_charge`) and one that does not
+ * (ticket 54, slice 2): this file is run by two processes together, each on
+ * its own checkout (`origin/main` and this head, in both roles), and they
+ * meet through a gate table.
+ *
+ * 1. Each release charges a Task of its own: the Task's History row, which
+ *    must be the same from both.
+ * 2. Both charge one Task in turn: every event has its debit in its column
+ *    and its tag, the Task's History amount is the sum, and each release's
+ *    own events have a link exactly when that release writes it.
+ *
+ * It imports nothing only one of the two releases has, so each process is
+ * told whether its release writes the link. Opt-in: only with
+ * RELEASE_OVERLAP_ROLE (`holder` or `other`), the same RELEASE_OVERLAP_RUN in
+ * both processes, RELEASE_OVERLAP_LINKS (`true` for a release that writes the
+ * link, `false` for one that does not), and RELEASE_OVERLAP_OUT for each
+ * process's answers. Today's layout only, the database itself, no per-worker
+ * copy.
+ *
+ * The gate table is there before either process starts: two processes that
+ * both create it can collide on its row type (`23505`). Once, by whoever
+ * starts the two:
+ * CREATE TABLE IF NOT EXISTS release_overlap_gate (run text, step text, value text, PRIMARY KEY (run, step))
+ */
+// First: schemas built before this module loads have no `.openapi`, and the
+// `/v1` router needs it on the ones `@sokosumi/utils` exports.
+import "@hono/zod-openapi";
+
+import { writeFileSync } from "node:fs";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+
+import { onSplitLayout } from "@/test/split-layout";
+
+vi.hoisted(() => {
+  vi.stubEnv("NETWORK", "Mainnet");
+});
+
+const ROLE = process.env.RELEASE_OVERLAP_ROLE as "holder" | "other" | undefined;
+const RUN = process.env.RELEASE_OVERLAP_RUN ?? "";
+/** Whether this process's release writes a charge's link: `true` or `false`. */
+const LINKS = process.env.RELEASE_OVERLAP_LINKS;
+
+const outside = vi.hoisted(() => ({ background: [] as Promise<unknown>[] }));
+vi.mock("@vercel/functions", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@vercel/functions")>()),
+  waitUntil: (promise: Promise<unknown>) => {
+    outside.background.push(promise);
+  },
+}));
+vi.mock("@/helpers/billing-notification-email", () => ({
+  sendBillingNotificationEmail: vi.fn(async () => undefined),
+}));
+vi.mock("@/helpers/notification-publish-queue", async (importOriginal) => ({
+  ...(await importOriginal<
+    typeof import("@/helpers/notification-publish-queue")
+  >()),
+  scheduleNotificationPublish: vi.fn(),
+}));
+vi.mock("@/helpers/notification-email-dispatch", async (importOriginal) => ({
+  ...(await importOriginal<
+    typeof import("@/helpers/notification-email-dispatch")
+  >()),
+  dispatchNotificationEmail: vi.fn(async () => undefined),
+}));
+vi.mock("@/lib/ably/publish", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/ably/publish")>()),
+  publishTaskEventData: vi.fn(),
+}));
+vi.mock("@/helpers/calendar-invalidation", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/helpers/calendar-invalidation")>()),
+  deliverCalendarInvalidationsNow: vi.fn(),
+}));
+vi.mock("@/helpers/task-notifications", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/helpers/task-notifications")>()),
+  notifyTaskParticipantsAdded: vi.fn(),
+  notifyTaskStatusEvent: vi.fn(),
+}));
+
+import { convertCreditsToCents } from "@sokosumi/utils";
+
+import { createPersonalWorkspace } from "@/helpers/personal-workspace";
+import { createNetworkScope } from "@/lib/db/network-scope";
+import prisma from "@/lib/db/prisma";
+import { takeCoreLogFailures } from "@/test/core-log";
+import {
+  createCoreApp,
+  createCoworkerKey,
+  createPasswordUser,
+  ORIGIN,
+} from "@/test-fixtures/core-session";
+
+const enabled =
+  ROLE !== undefined &&
+  !onSplitLayout &&
+  process.env.RUN_DATABASE_INTEGRATION_TESTS === "true" &&
+  Boolean(process.env.DATABASE_URL?.startsWith("postgres"));
+
+const CASE_TIMEOUT = 120_000;
+const answers: Record<string, unknown> = {};
+
+async function step(name: string, value = "") {
+  await prisma.$executeRawUnsafe(
+    `INSERT INTO release_overlap_gate (run, step, value) VALUES ($1, $2, $3) ON CONFLICT DO NOTHING`,
+    RUN,
+    name,
+    value,
+  );
+}
+async function stepped(name: string, timeoutMs = 60_000) {
+  const until = Date.now() + timeoutMs;
+  while (Date.now() < until) {
+    const rows = await prisma.$queryRawUnsafe<{ value: string }[]>(
+      `SELECT value FROM release_overlap_gate WHERE run = $1 AND step = $2`,
+      RUN,
+      name,
+    );
+    if (rows[0]) return rows[0].value;
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  }
+  throw new Error(`Gate step ${name} never came`);
+}
+
+interface Fixture {
+  token: string;
+  userId: string;
+  workspaceId: string;
+  coworkerId: string;
+}
+let fixture: Fixture;
+const app = createCoreApp();
+
+async function task(name: string) {
+  const created = await prisma.task.create({
+    data: {
+      ownerId: fixture.userId,
+      creatorUserId: fixture.userId,
+      workspaceId: fixture.workspaceId,
+      assigneeId: fixture.coworkerId,
+      name,
+      status: "RUNNING",
+    },
+  });
+  return created.id;
+}
+
+/** A credit charge of the Task; the id of its event. */
+async function charge(taskId: string, credits: number) {
+  const response = await app.request(`${ORIGIN}/v1/tasks/${taskId}/events`, {
+    method: "POST",
+    headers: {
+      origin: ORIGIN,
+      "content-type": "application/json",
+      authorization: `Bearer ${fixture.token}`,
+    },
+    body: JSON.stringify({ credits }),
+  });
+  const body = (await response.json()) as { data?: { id?: string } };
+  while (outside.background.length > 0) {
+    await Promise.allSettled(outside.background.splice(0));
+  }
+  expect(response.status).toBe(201);
+  return body.data?.id ?? "";
+}
+
+/** A Task's events: credits, column, tag and whether a link names the event. */
+function eventsOf(taskId: string) {
+  return prisma.$queryRawUnsafe<
+    {
+      id: string;
+      cents: string;
+      debit: string | null;
+      network: string | null;
+      linked: boolean;
+      linkedDebit: string | null;
+    }[]
+  >(
+    `SELECT e.id, e.cents::text AS cents, e."transactionId" AS debit, e.network,
+            c."taskEventId" IS NOT NULL AS linked, c."transactionId" AS "linkedDebit"
+       FROM "taskEvent" e LEFT JOIN task_event_charge c ON c."taskEventId" = e.id
+      WHERE e."taskId" = $1 ORDER BY e."createdAt", e.id`,
+    taskId,
+  );
+}
+
+const historyAmount = async (taskId: string) =>
+  (
+    await prisma.$queryRawUnsafe<{ amount: string | null }[]>(
+      `SELECT amount::text AS amount FROM history WHERE kind = 'TASK' AND "entityId" = $1`,
+      taskId,
+    )
+  )[0]?.amount;
+
+describe.runIf(enabled)(`two releases charging at once, ${ROLE}`, () => {
+  beforeAll(async () => {
+    if (ROLE === "holder") {
+      const key = await createCoworkerKey();
+      const row = await prisma.coworker.findFirstOrThrow({
+        where: { vendorId: key.vendorId },
+      });
+      await prisma.coworker.update({
+        where: { id: row.id },
+        data: { capabilities: ["tasks"], isWhitelisted: true },
+      });
+      const user = await createPasswordUser("Release overlap payer");
+      const workspace = await createPersonalWorkspace(user.id);
+      const cents = convertCreditsToCents(100);
+      await createNetworkScope("mainnet").networkDb.transaction.create({
+        data: {
+          amount: cents,
+          userId: user.id,
+          sourceCreditBucket: {
+            create: {
+              amount: cents,
+              userId: user.id,
+              expiresAt: new Date(Date.now() + 86_400_000),
+            },
+          },
+        },
+      });
+      fixture = {
+        token: key.token,
+        userId: user.id,
+        workspaceId: workspace.id,
+        coworkerId: row.id,
+      };
+      await step("link-fixture", JSON.stringify(fixture));
+    } else {
+      fixture = JSON.parse(await stepped("link-fixture")) as Fixture;
+    }
+  }, CASE_TIMEOUT);
+
+  afterAll(async () => {
+    writeFileSync(
+      process.env.RELEASE_OVERLAP_OUT ?? "/dev/null",
+      `${JSON.stringify(answers, null, 2)}\n`,
+    );
+  });
+
+  it(
+    "writes the same History row for a Task it charges alone",
+    async () => {
+      const taskId = await task("charged by one release");
+      await charge(taskId, 3);
+      const [row] = await prisma.$queryRawUnsafe<Record<string, unknown>[]>(
+        `SELECT to_jsonb(h) - 'id' - 'entityId' - 'sortAt' AS row FROM history h
+          WHERE kind = 'TASK' AND "entityId" = $1`,
+        taskId,
+      );
+      answers.history = row?.row ?? null;
+      expect(answers.history).toMatchObject({
+        amount: Number(convertCreditsToCents(3)),
+      });
+      takeCoreLogFailures();
+    },
+    CASE_TIMEOUT,
+  );
+
+  it(
+    "charges one Task in turn with the other release",
+    async () => {
+      let taskId: string;
+      if (ROLE === "holder") {
+        taskId = await task("charged by both releases");
+        await step("link-task", taskId);
+      } else taskId = await stepped("link-task");
+      // Each process says whether its release writes the link.
+      expect(["true", "false"]).toContain(LINKS);
+      await step(`links-${ROLE}`, LINKS);
+      const theirs = await stepped(
+        `links-${ROLE === "holder" ? "other" : "holder"}`,
+      );
+      // Holder 1, other 2, holder 3, other 4.
+      const mine: string[] = [];
+      if (ROLE === "holder") {
+        mine.push(await charge(taskId, 1));
+        await step("turn-1");
+        await stepped("turn-2");
+        mine.push(await charge(taskId, 3));
+        await step("turn-3");
+        await stepped("turn-4");
+      } else {
+        await stepped("turn-1");
+        mine.push(await charge(taskId, 2));
+        await step("turn-2");
+        await stepped("turn-3");
+        mine.push(await charge(taskId, 4));
+        await step("turn-4");
+      }
+      const events = await eventsOf(taskId);
+      // Every event has its debit in its column and Mainnet's tag.
+      expect(
+        events.map(({ cents, debit, network }) => [
+          cents,
+          typeof debit,
+          network,
+        ]),
+      ).toEqual(
+        [1, 2, 3, 4].map((credits) => [
+          String(convertCreditsToCents(credits)),
+          "string",
+          "mainnet",
+        ]),
+      );
+      // A link names its event's debit.
+      expect(
+        events.filter(
+          (event) => event.linked && event.linkedDebit !== event.debit,
+        ),
+      ).toEqual([]);
+      expect(await historyAmount(taskId)).toBe(
+        String(convertCreditsToCents(10)),
+      );
+      // Whether this release's own two events got a link.
+      const ownEventsLinked = events
+        .filter((event) => mine.includes(event.id))
+        .map((event) => event.linked);
+      const otherEventsLinked = events
+        .filter((event) => !mine.includes(event.id))
+        .map((event) => event.linked);
+      answers.turns = {
+        credits: events.map((event) => event.cents),
+        historyAmount: await historyAmount(taskId),
+        ownEventsLinked,
+        otherEventsLinked,
+      };
+      expect({ ownEventsLinked, otherEventsLinked }).toEqual({
+        ownEventsLinked: [LINKS === "true", LINKS === "true"],
+        otherEventsLinked: [theirs === "true", theirs === "true"],
+      });
+      takeCoreLogFailures();
+    },
+    CASE_TIMEOUT,
+  );
+});

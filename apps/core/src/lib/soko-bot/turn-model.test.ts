@@ -555,13 +555,265 @@ describe("strongOwnerFollowUps opt-in routing", () => {
 });
 
 describe("turnRunModel", () => {
-  it("runs the stored model only when it is the version's stronger one", () => {
+  it("runs the stored model only when it is the version's stronger or wake model", () => {
     expect(turnRunModel(routed, "openai/strong")).toBe("openai/strong");
     expect(turnRunModel(routed, "openai/other")).toBe("openai/gpt-6-luna");
     expect(turnRunModel(routed, null)).toBe("openai/gpt-6-luna");
     expect(turnRunModel({ model: "openai/gpt-6-luna" }, "openai/strong")).toBe(
       "openai/gpt-6-luna",
     );
+    const withWake = {
+      ...routed,
+      wakeModel: "openai/gpt-6.1-terra",
+    };
+    expect(turnRunModel(withWake, "openai/gpt-6.1-terra")).toBe(
+      "openai/gpt-6.1-terra",
+    );
+    expect(turnRunModel(withWake, "openai/strong")).toBe("openai/strong");
+    expect(turnRunModel(withWake, "openai/other")).toBe("openai/gpt-6-luna");
+  });
+});
+
+describe("selectiveOwnerWakes and wakeModel routing", () => {
+  const selectiveWithTerra = {
+    model: "openai/gpt-6-luna",
+    strongModel: "openai/gpt-6.2-sol",
+    wakeModel: "openai/gpt-6.1-terra",
+    strongOwnerChat: true as const,
+    strongOwnerFollowUps: true as const,
+    selectiveOwnerWakes: true as const,
+  };
+
+  it("upgrades wake-eligible owner event follow-ups (completed+followUp or declined/failed) and complex owner schedules to wakeModel", () => {
+    expect(
+      chooseTurnModel(
+        input({
+          version: selectiveWithTerra,
+          clientTurnId: "event:completed-plan-1",
+          preset: true,
+          ownerFollowUp: true,
+          ownerWakeEligibleFollowUp: true,
+          classification: { route: "DELEGATE_TASK" },
+        }),
+      ),
+    ).toEqual({ model: "openai/gpt-6.1-terra", reason: "owner_followup" });
+
+    expect(
+      chooseTurnModel(
+        input({
+          version: selectiveWithTerra,
+          clientTurnId: "event:declined-1",
+          preset: true,
+          ownerFollowUp: true,
+          ownerWakeEligibleFollowUp: true,
+          classification: { route: "DELEGATE_TASK" },
+        }),
+      ),
+    ).toEqual({ model: "openai/gpt-6.1-terra", reason: "owner_followup" });
+
+    expect(
+      chooseTurnModel(
+        input({
+          version: selectiveWithTerra,
+          clientTurnId: "schedule:sched-1:2026-12-01",
+          preset: true,
+          ownerSchedule: true,
+          classification: {
+            route: "DELEGATE_TASK",
+            complexity: complexity("COMPLEX", 0.85),
+          },
+        }),
+      ),
+    ).toEqual({ model: "openai/gpt-6.1-terra", reason: "owner_schedule" });
+  });
+
+  it("keeps non-eligible events (status pings, cancellations, no-followUp completions) and simple or normal owner schedules on default model", () => {
+    for (const [label, overrides] of [
+      [
+        "canceled / no-followUp completed event (ownerWakeEligibleFollowUp: false)",
+        {
+          clientTurnId: "event:canceled-1",
+          preset: true,
+          ownerFollowUp: true,
+          ownerWakeEligibleFollowUp: false,
+          classification: { route: "DELEGATE_TASK" as const },
+        },
+      ],
+      [
+        "status-only event without wake-eligible flag",
+        {
+          clientTurnId: "event:status-ping-1",
+          preset: true,
+          ownerFollowUp: true,
+          classification: { route: "DELEGATE_TASK" as const },
+        },
+      ],
+      [
+        "SIMPLE owner schedule",
+        {
+          clientTurnId: "schedule:weekly-digest:2026-12-01",
+          preset: true,
+          ownerSchedule: true,
+          classification: {
+            route: "MANAGE_WORK" as const,
+            complexity: complexity("SIMPLE", 0.05),
+          },
+        },
+      ],
+      [
+        "NORMAL owner schedule",
+        {
+          clientTurnId: "schedule:weekly-digest:2026-12-02",
+          preset: true,
+          ownerSchedule: true,
+          classification: {
+            route: "MANAGE_WORK" as const,
+            complexity: complexity("NORMAL", 0.3),
+          },
+        },
+      ],
+      [
+        "owner schedule without Jev complexity",
+        {
+          clientTurnId: "schedule:unclassified:2026-12-01",
+          preset: true,
+          ownerSchedule: true,
+          classification: { route: "MANAGE_WORK" as const },
+        },
+      ],
+      [
+        "non-owner wake-eligible event fails closed",
+        {
+          clientTurnId: "event:teammate-1",
+          preset: true,
+          ownerFollowUp: false,
+          ownerWakeEligibleFollowUp: true,
+          classification: { route: "DELEGATE_TASK" as const },
+        },
+      ],
+      [
+        "system schedule with COMPLEX classification fails closed",
+        {
+          clientTurnId: "schedule:standup:2026-12-01",
+          preset: true,
+          ownerSchedule: false,
+          classification: {
+            route: "MANAGE_WORK" as const,
+            complexity: complexity("COMPLEX", 0.9),
+          },
+        },
+      ],
+    ] as const) {
+      expect(
+        chooseTurnModel(
+          input({
+            version: selectiveWithTerra,
+            ...overrides,
+          }),
+        ),
+        label,
+      ).toEqual({ model: "openai/gpt-6-luna", reason: "default" });
+    }
+  });
+
+  it("keeps CHAT turns and watch follow-ups on strongModel and falls back to strongModel when wakeModel is unset", () => {
+    expect(
+      chooseTurnModel(
+        input({
+          version: selectiveWithTerra,
+          clientTurnId: "chat:owner-1",
+          ownerChat: true,
+          classification: {
+            route: "MANAGE_WORK",
+            complexity: complexity("SIMPLE", 0.05),
+          },
+        }),
+      ),
+    ).toEqual({ model: "openai/gpt-6.2-sol", reason: "owner_chat" });
+
+    expect(
+      chooseTurnModel(
+        input({
+          version: selectiveWithTerra,
+          clientTurnId: "watch:studio-job-1",
+          preset: true,
+          ownerFollowUp: true,
+          classification: { route: "MANAGE_WORK" },
+        }),
+      ),
+    ).toEqual({ model: "openai/gpt-6.2-sol", reason: "owner_followup" });
+
+    const { wakeModel: _omitted, ...selectiveFallback } = selectiveWithTerra;
+    expect(
+      chooseTurnModel(
+        input({
+          version: selectiveFallback,
+          clientTurnId: "event:completed-plan-2",
+          preset: true,
+          ownerFollowUp: true,
+          ownerWakeEligibleFollowUp: true,
+          classification: { route: "DELEGATE_TASK" },
+        }),
+      ),
+    ).toEqual({ model: "openai/gpt-6.2-sol", reason: "owner_followup" });
+
+    expect(
+      chooseTurnModel(
+        input({
+          version: selectiveFallback,
+          clientTurnId: "schedule:complex-2:2026-12-01",
+          preset: true,
+          ownerSchedule: true,
+          classification: {
+            route: "DELEGATE_TASK",
+            complexity: complexity("COMPLEX", 0.75),
+          },
+        }),
+      ),
+    ).toEqual({ model: "openai/gpt-6.2-sol", reason: "owner_schedule" });
+  });
+
+  it("preserves full backward compatibility when strongOwnerFollowUps is set without selectiveOwnerWakes", () => {
+    const legacyFollowUps = {
+      model: "openai/gpt-6-luna",
+      strongModel: "openai/gpt-6.2-sol",
+      strongOwnerFollowUps: true as const,
+    };
+    expect(
+      chooseTurnModel(
+        input({
+          version: legacyFollowUps,
+          clientTurnId: "event:declined-legacy",
+          preset: true,
+          ownerFollowUp: true,
+          ownerWakeEligibleFollowUp: false,
+          classification: { route: "DELEGATE_TASK" },
+        }),
+      ),
+    ).toEqual({ model: "openai/gpt-6.2-sol", reason: "owner_followup" });
+
+    expect(
+      chooseTurnModel(
+        input({
+          version: legacyFollowUps,
+          clientTurnId: "schedule:simple-legacy:2026-12-01",
+          preset: true,
+          ownerSchedule: true,
+          classification: {
+            route: "MANAGE_WORK",
+            complexity: complexity("SIMPLE", 0.05),
+          },
+        }),
+      ),
+    ).toEqual({ model: "openai/gpt-6.2-sol", reason: "owner_schedule" });
+
+    expect(
+      turnReasoningEffortOptions({
+        version: selectiveWithTerra,
+        model: "openai/gpt-6.1-terra",
+        complexity: "SIMPLE",
+      }),
+    ).toEqual({});
   });
 });
 

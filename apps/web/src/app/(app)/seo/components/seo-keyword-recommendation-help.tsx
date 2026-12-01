@@ -40,7 +40,7 @@ export function SeoRecommendedBadge() {
   const t = useTranslations("App.Seo.keywords.shortlist");
   // The label follows the app language inside English result text.
   return (
-    <Badge variant="secondary" lang={useLocale()}>
+    <Badge variant="muted" lang={useLocale()}>
       {t("label")}
     </Badge>
   );

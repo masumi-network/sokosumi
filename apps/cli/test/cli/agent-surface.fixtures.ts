@@ -1570,6 +1570,40 @@ export const CLI_SURFACE_FIXTURES: Record<string, CliSurfaceFixture> = {
   "POST /projects/{id}/competitors/suggestions": {
     argv: [...API, "projects", "suggest-competitors", "p-1"],
   },
+  "GET /projects/{id}/trends/watchlist": {
+    argv: [...API, "trends", "watchlist", "p-1"],
+  },
+  "POST /projects/{id}/trends/watchlist": {
+    argv: [
+      ...API,
+      "trends",
+      "add-source",
+      "p-1",
+      "--input-json",
+      '{"platform":"tiktok","handle":"@acme"}',
+    ],
+  },
+  "DELETE /projects/{id}/trends/watchlist/{sourceId}": {
+    argv: [...API, "trends", "remove-source", "p-1", "src-1"],
+  },
+  "GET /projects/{id}/trends/breakouts": {
+    argv: [
+      ...API,
+      "trends",
+      "breakouts",
+      "p-1",
+      "--query",
+      "platform=tiktok",
+      "--query",
+      "windowDays=14",
+    ],
+  },
+  "GET /projects/{id}/trends/posts/{postId}": {
+    argv: [...API, "trends", "post", "p-1", "post-1"],
+  },
+  "POST /projects/{id}/trends/refresh": {
+    argv: [...API, "trends", "refresh", "p-1"],
+  },
   "GET /projects/{id}/marketing-strategies": {
     argv: [...API, "projects", "strategies", "p-1"],
   },
@@ -3549,6 +3583,81 @@ export const CLI_SURFACE_FIXTURES: Record<string, CliSurfaceFixture> = {
       "integration-catalog",
       "--query",
       "query=gmail",
+    ],
+  },
+  // Company tab (docs/adr/0088-company-tab.md).
+  "GET /company": { argv: [...API, "company", "get"] },
+  "PUT /company/profile": {
+    argv: [
+      ...API,
+      "company",
+      "set-profile",
+      "--input-json",
+      '{"legal":{"legalName":"utxo AG"}}',
+    ],
+  },
+  "POST /company/people": {
+    argv: [
+      ...API,
+      "company",
+      "add-person",
+      "--input-json",
+      '{"name":"Ada Lovelace","roleTitle":"CTO"}',
+    ],
+  },
+  "DELETE /company/people/{id}": {
+    argv: [
+      ...API,
+      "company",
+      "remove-person",
+      "01a20919-0000-7000-8000-000000000011",
+    ],
+  },
+  "POST /company/leave": {
+    argv: [
+      ...API,
+      "company",
+      "add-leave",
+      "--input-json",
+      '{"personId":"01a20919-0000-7000-8000-000000000011","from":"2026-12-24","to":"2026-12-31"}',
+    ],
+  },
+  "DELETE /company/leave/{id}": {
+    argv: [
+      ...API,
+      "company",
+      "remove-leave",
+      "01a20919-0000-7000-8000-000000000011",
+    ],
+  },
+  "GET /company/leave/export.csv": {
+    argv: [...API, "company", "export-leave"],
+  },
+  "POST /company/rounds": {
+    argv: [
+      ...API,
+      "company",
+      "add-round",
+      "--input-json",
+      '{"name":"Seed","targetUsd":2000000}',
+    ],
+  },
+  "PATCH /company/rounds/{id}": {
+    argv: [
+      ...API,
+      "company",
+      "update-round",
+      "01a20919-0000-7000-8000-000000000011",
+      "--input-json",
+      '{"status":"OPEN"}',
+    ],
+  },
+  "DELETE /company/rounds/{id}": {
+    argv: [
+      ...API,
+      "company",
+      "remove-round",
+      "01a20919-0000-7000-8000-000000000011",
     ],
   },
 };

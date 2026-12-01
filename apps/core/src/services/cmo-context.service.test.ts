@@ -1,4 +1,6 @@
+import type { SokoBotVersion } from "@sokosumi/soko-bot";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { expectCoreLog } from "@/test/core-log";
 import {
   connectionFindMany,
   cusoFind,
@@ -14,11 +16,32 @@ import {
 } from "@/test-fixtures/cmo-service";
 
 const readDesignMd = vi.hoisted(() => vi.fn());
+const versionOverride = vi.hoisted(() => ({
+  current: null as SokoBotVersion | null,
+}));
+vi.mock("@sokosumi/soko-bot", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@sokosumi/soko-bot")>();
+  return {
+    ...actual,
+    getSokoBotVersion: (id?: string | null) =>
+      versionOverride.current ?? actual.getSokoBotVersion(id),
+  };
+});
 const recentCompetitorMoves = vi.hoisted(() =>
   vi.fn(async () => [] as unknown[]),
 );
+const buildMonthlyTrendPacket = vi.hoisted(() =>
+  vi.fn(async () => ({ markdown: "", breakoutCount: 0, risingFormatCount: 0 })),
+);
+const buildWeeklyTrendPacket = vi.hoisted(() =>
+  vi.fn(async () => ({ markdown: "", breakoutCount: 0, risingFormatCount: 0 })),
+);
 vi.mock("@/services/competitor-feed.service", () => ({
   recentCompetitorMoves,
+}));
+vi.mock("@/services/cmo-trend-packet.service", () => ({
+  buildMonthlyTrendPacket,
+  buildWeeklyTrendPacket,
 }));
 vi.mock("@/lib/design-md-blob", () => ({
   readDesignMdContent: readDesignMd,
@@ -146,6 +169,83 @@ describe("loadCmoMarketingContext", () => {
       expect.objectContaining({ where: { id: "project-1" } }),
     );
   });
+
+  it("includes trend-adaptation in writingSkills only when version.trendRadar is enabled", async () => {
+    const { getSokoBotVersion } = await import("@sokosumi/soko-bot");
+    cusoFind.mockResolvedValue({
+      sokoBotId: "bot-1",
+      projectId: "project-1",
+      brandBrain: null,
+      mockPlan: null,
+      updates: [],
+    });
+    subscriptionFindFirst.mockResolvedValue(null);
+    connectionFindMany.mockResolvedValue([]);
+    projectFindUnique.mockResolvedValue({ logo: null, designMdUrl: null });
+    fileLinkFindMany.mockResolvedValue([]);
+
+    const baseVersion = getSokoBotVersion("cmo-v29");
+    try {
+      versionOverride.current = { ...baseVersion };
+      const withoutFlag = await loadCmoMarketingContext("bot-1");
+      expect(JSON.stringify(withoutFlag?.writingSkills)).not.toContain(
+        "trend-adaptation",
+      );
+
+      versionOverride.current = { ...baseVersion, trendRadar: true };
+      const withFlag = await loadCmoMarketingContext("bot-1");
+      expect(withFlag?.writingSkills).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            id: "trend-adaptation",
+            name: "Adapting breakout trends",
+          }),
+        ]),
+      );
+    } finally {
+      versionOverride.current = null;
+    }
+  });
+
+  it("includes viral-storytelling in writingSkills only when version.launchVideoStorytelling is enabled", async () => {
+    const { getSokoBotVersion } = await import("@sokosumi/soko-bot");
+    cusoFind.mockResolvedValue({
+      sokoBotId: "bot-1",
+      projectId: "project-1",
+      brandBrain: null,
+      mockPlan: null,
+      updates: [],
+    });
+    subscriptionFindFirst.mockResolvedValue(null);
+    connectionFindMany.mockResolvedValue([]);
+    projectFindUnique.mockResolvedValue({ logo: null, designMdUrl: null });
+    fileLinkFindMany.mockResolvedValue([]);
+
+    const baseVersion = getSokoBotVersion("cmo-v29");
+    try {
+      versionOverride.current = { ...baseVersion };
+      const withoutFlag = await loadCmoMarketingContext("bot-1");
+      expect(JSON.stringify(withoutFlag?.writingSkills)).not.toContain(
+        "viral-storytelling",
+      );
+
+      versionOverride.current = {
+        ...baseVersion,
+        launchVideoStorytelling: true,
+      };
+      const withFlag = await loadCmoMarketingContext("bot-1");
+      expect(withFlag?.writingSkills).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            id: "viral-storytelling",
+            name: "Short-form video storytelling",
+          }),
+        ]),
+      );
+    } finally {
+      versionOverride.current = null;
+    }
+  });
 });
 
 describe("buildCmoBeatPacket", () => {
@@ -239,6 +339,101 @@ describe("buildCmoBeatPacket", () => {
         },
       }),
     );
+  });
+
+  it("injects trend packets on monthly and weekly beats ONLY when trendRadar is enabled and runs zero trend queries on cmo-v29", async () => {
+    const { getSokoBotVersion } = await import("@sokosumi/soko-bot");
+    const { buildCmoBeatPacket } = await import("./cmo-context.service");
+    const now = new Date("2026-11-23T08:00:00Z");
+
+    cusoFind.mockResolvedValue({
+      userId: "user-1",
+      workspaceId: "ws-1",
+      projectId: "project-1",
+      businessName: "Acme",
+      websiteUrl: "https://acme.io",
+      goals: "More leads",
+      brandBrain: { summary: "Acme" },
+      updates: [],
+    });
+    seedStrategy(strategy, { approvedAt: new Date("2026-11-01T09:00:00Z") });
+    subscriptionFindFirst.mockResolvedValue(null);
+    connectionFindMany.mockResolvedValue([]);
+    postFindMany.mockResolvedValue([]);
+    buildMonthlyTrendPacket.mockClear();
+    buildWeeklyTrendPacket.mockClear();
+
+    // Base cmo-v29: zero Trend Radar queries and identical output.
+    versionOverride.current = getSokoBotVersion("cmo-v29");
+    try {
+      const offMonthly = await buildCmoBeatPacket(
+        "bot-1",
+        now,
+        "cmo-monthly-strategy",
+      );
+      const offWeekly = await buildCmoBeatPacket(
+        "bot-1",
+        now,
+        "cmo-weekly-review",
+      );
+      expect(buildMonthlyTrendPacket).not.toHaveBeenCalled();
+      expect(buildWeeklyTrendPacket).not.toHaveBeenCalled();
+      expect(offMonthly.packet).not.toContain("What's Working Right Now");
+      expect(offWeekly.packet).not.toContain("This Week's Trend Signals");
+
+      // Opt-in trendRadar: true injects monthly + weekly trend packets and skips daily runs.
+      versionOverride.current = {
+        ...getSokoBotVersion("cmo-v29"),
+        trendRadar: true,
+      };
+      buildMonthlyTrendPacket.mockResolvedValueOnce({
+        markdown:
+          "## What's Working Right Now\n- [tiktok] @creator1: Pattern A",
+        breakoutCount: 1,
+        risingFormatCount: 0,
+      });
+      const onMonthly = await buildCmoBeatPacket(
+        "bot-1",
+        now,
+        "cmo-monthly-strategy",
+      );
+      expect(buildMonthlyTrendPacket).toHaveBeenCalledTimes(1);
+      expect(onMonthly.packet).toContain("## What's Working Right Now");
+
+      buildWeeklyTrendPacket.mockResolvedValueOnce({
+        markdown:
+          "## This Week's Trend Signals\n- [tiktok] @creator1: Pattern B",
+        breakoutCount: 1,
+        risingFormatCount: 0,
+      });
+      const onWeekly = await buildCmoBeatPacket(
+        "bot-1",
+        now,
+        "cmo-weekly-review",
+      );
+      expect(buildWeeklyTrendPacket).toHaveBeenCalledTimes(1);
+      expect(onWeekly.packet).toContain("## This Week's Trend Signals");
+
+      // Daily beat runs zero trend queries even when opted in.
+      buildMonthlyTrendPacket.mockClear();
+      buildWeeklyTrendPacket.mockClear();
+      await buildCmoBeatPacket("bot-1", now, "cmo-daily-run");
+      expect(buildMonthlyTrendPacket).not.toHaveBeenCalled();
+      expect(buildWeeklyTrendPacket).not.toHaveBeenCalled();
+
+      // Fail-open when trend query throws.
+      expectCoreLog("warn", "Could not build monthly trend packet");
+      buildMonthlyTrendPacket.mockRejectedValueOnce(new Error("db timeout"));
+      const failOpenMonthly = await buildCmoBeatPacket(
+        "bot-1",
+        now,
+        "cmo-monthly-strategy",
+      );
+      expect(failOpenMonthly.skip).toBe(false);
+      expect(failOpenMonthly.packet).not.toContain("What's Working Right Now");
+    } finally {
+      versionOverride.current = null;
+    }
   });
 });
 
