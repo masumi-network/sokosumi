@@ -99,7 +99,7 @@
 /* Text on Iris is always Neutral 950; the cards on an Iris band stay dark. */
 :root[data-theme="dark"] :is(.step--band, .faq) { --ink: #0c0c0c; --paper: #fafafa; --edge: #0c0c0c; color: var(--ink); }
 :root[data-theme="dark"] :is(.step--band, .faq) :is(.post, details) { --ink: #fafafa; --paper: #0c0c0c; --edge: #fafafa; color: var(--ink); }
-:root[data-theme="dark"] :is(.btn--accent, .chip--accent, .chat__cuso, .post__mark, .post__img:not(.post__img--ink), .nav__links a:active, .nav__links a[aria-current="page"], .nav__login:active, .connect-tab[aria-selected="true"], .mcp-hub__mcp),
+:root[data-theme="dark"] :is(.btn--accent, .chip--accent, .chat__cuso, .post__mark, .post__img:not(.post__img--ink), .nav__links a:active, .nav__links a[aria-current="page"], .connect-tab[aria-selected="true"], .mcp-hub__mcp),
 :root[data-theme="dark"] .checks li::before,
 :root[data-theme="dark"] .faq summary::after { color: #0c0c0c; }
 :root[data-theme="dark"] .connect-tab[aria-selected="true"]::after { border-block-end-color: #0c0c0c; }
@@ -248,7 +248,7 @@ h3 { font-size: var(--text-h3); }
 .nav .brand { justify-self: start; }
 .nav__links, .nav__actions { display: flex; align-items: center; gap: var(--s-1); }
 .nav__actions { justify-self: end; gap: var(--s-3); }
-.nav__links a, .nav__login {
+.nav__links a {
   padding: 9px 14px;
   border-radius: var(--radius-pill);
   font: 600 16px / 1 var(--font-body);
@@ -256,8 +256,8 @@ h3 { font-size: var(--text-h3); }
   white-space: nowrap;
   transition: background-color 120ms var(--ease-out), color 120ms var(--ease-out);
 }
-.nav__links a:hover, .nav__login:hover { background: var(--ink); color: var(--paper); }
-.nav__links a:active, .nav__links a[aria-current="page"], .nav__login:active { background: var(--iris); color: var(--ink); }
+.nav__links a:hover { background: var(--ink); color: var(--paper); }
+.nav__links a:active, .nav__links a[aria-current="page"] { background: var(--iris); color: var(--ink); }
 .nav .btn { padding: 0.75em 1.15em; font-size: 16px; }
 
 .footer__links a { text-decoration: none; white-space: nowrap; }
@@ -694,7 +694,6 @@ h3 { font-size: var(--text-h3); }
   .nav { padding: var(--s-2) 10px 0; }
   .nav__bar { padding: 0 8px 0 8px; gap: var(--s-1); }
   .nav__actions { gap: var(--s-1); }
-  .nav__login { padding: 8px 6px; font-size: 13.5px; }
   .nav .btn { padding: 0.65em 0.65em; font-size: 13.5px; }
   .rows li { grid-template-columns: auto minmax(0, 1fr) auto; }
   .rows__when { grid-column: 1 / -1; }
@@ -707,14 +706,13 @@ h3 { font-size: var(--text-h3); }
   :root { --nav-h: 112px; }
   .nav__bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; height: auto; padding: 6px 10px 8px; gap: 6px; }
   .nav__actions { display: contents; }
-  .nav__login { display: inline-flex; align-items: center; min-height: 44px; padding: 8px 10px; font-size: 14px; }
   .nav .btn { flex: 1 0 100%; padding: 0.65em 0.8em; font-size: 14px; }
 }
 
 @media (prefers-reduced-motion: reduce) {
   html { scroll-behavior: auto; }
   .marquee__track { animation: none; padding-left: var(--gutter); }
-  .btn, .faq summary::after, .nav__links a, .nav__login { transition: none; }
+  .btn, .faq summary::after, .nav__links a { transition: none; }
 }
 
 .footer__disclosures { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s-5); font-size: var(--text-small); }
@@ -1168,7 +1166,7 @@ h3 { font-size: var(--text-h3); }
 @media (max-width: 1160px) and (min-width: 961px) {
   .nav__bar { grid-template-columns: auto 1fr auto; gap: var(--s-3); }
   .nav__links { justify-self: center; }
-  .nav__links a, .nav__login { padding: 8px 10px; font-size: 15px; }
+  .nav__links a { padding: 8px 10px; font-size: 15px; }
 }
 
 @media (max-width: 960px) {
