@@ -122,29 +122,32 @@ export function SeoAnalysisDialog({
   // looks for one.
   // A one-off full audit runs one audit per focus page, each at least the full audit's price.
   const audits = form.focusPlan?.audits.length || 1;
+  const otherPrice = full
+    ? t("analysis.fullAuditCreditsPerRun", {
+        credits: SEO_FULL_AUDIT_CREDITS,
+      })
+    : light
+      ? t(monitor ? "analysis.lightCreditsPerRun" : "analysis.lightCredits", {
+          credits: SEO_LIGHT_AUDIT_MIN_CREDITS,
+        })
+      : !form.usesPaidData
+        ? t(monitor ? "analysis.freePricePerRun" : "analysis.freePrice")
+        : maxCredits
+          ? t(monitor ? "analysis.maxCreditsPerRun" : "analysis.maxCredits", {
+              credits: maxCredits,
+            })
+          : null;
   // With no focus page left there is no audit to price.
-  const price = form.focusPlan
-    ? form.focusPlan.audits.length
-      ? t("analysis.fullAuditsPrice", {
-          count: audits,
-          credits: form.focusPlan.credits,
-        })
-      : null
-    : full
-      ? t("analysis.fullAuditCreditsPerRun", {
-          credits: SEO_FULL_AUDIT_CREDITS,
-        })
-      : light
-        ? t(monitor ? "analysis.lightCreditsPerRun" : "analysis.lightCredits", {
-            credits: SEO_LIGHT_AUDIT_MIN_CREDITS,
+  const priceOf = (focusPlan: typeof form.focusPlan) =>
+    focusPlan
+      ? focusPlan.audits.length
+        ? t("analysis.fullAuditsPrice", {
+            count: focusPlan.audits.length,
+            credits: focusPlan.credits,
           })
-        : !form.usesPaidData
-          ? t(monitor ? "analysis.freePricePerRun" : "analysis.freePrice")
-          : maxCredits
-            ? t(monitor ? "analysis.maxCreditsPerRun" : "analysis.maxCredits", {
-                credits: maxCredits,
-              })
-            : null;
+        : null
+      : otherPrice;
+  const price = priceOf(form.focusPlan);
   // The title names the check that starts, or the check that gets a schedule.
   const title = monitor
     ? t(`monitor.schedule.${form.kind}`)
@@ -625,7 +628,8 @@ export function SeoAnalysisDialog({
             reason={form.warning}
             model={model}
             mode={monitor ? "monitor" : "audit"}
-            price={price}
+            // The retry runs the audits of the refused request, so the warning names their price.
+            price={priceOf(form.warningFocusPlan)}
             selectingProperty={form.selectingProperty}
             disabled={form.staleGoal}
             propertyChoice={form.propertyChoice}

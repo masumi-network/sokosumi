@@ -1503,6 +1503,26 @@ describe("Search Console property of a focus page", () => {
     expect(screen.getByRole("radiogroup")).toBeVisible();
   });
 
+  it("prices the audits of the refused request, not the focus pages the reader changed since", async () => {
+    let refuse: (value: unknown) => void = () => {};
+    mutate.mockReturnValueOnce(
+      new Promise((resolve) => {
+        refuse = resolve;
+      }),
+    );
+    const user = userEvent.setup();
+    await run(user, ["Blog", "Shop"]);
+    await user.click(screen.getByRole("button", { name: "Remove Shop" }));
+    expect(screen.getByText(/^2 full audits ·/)).toBeVisible();
+    await act(async () => refuse(refusal("page-blog", BLOG)));
+    const warning = await screen.findByRole("radiogroup");
+    expect(
+      within(
+        warning.closest("[role=alertdialog],[role=dialog]") as HTMLElement,
+      ).getByText(/^3 full audits ·/),
+    ).toBeVisible();
+  });
+
   it("names a focus page by its path where another focus page shares its host", async () => {
     mutate.mockResolvedValueOnce(refusal("page-pricing", BLOG));
     const user = userEvent.setup();

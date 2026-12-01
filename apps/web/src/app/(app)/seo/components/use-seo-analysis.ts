@@ -132,6 +132,8 @@ export function useSeoAnalysisForm(model: SeoWorkspaceModel, monitor = false) {
     /** The request Core refused, as it was sent: a retry sends it again, whatever the form says now. */
     form: FormData;
     focusPageIds: readonly string[];
+    /** The audits of the refused request and their price: a retry runs those. */
+    focusPlan: ReturnType<typeof seoFocusPlan> | null;
   } | null>(null);
   // The Search Console property the reader chose for the full audit of a focus page, kept across retries.
   const [focusProperties, setFocusProperties] = useState<
@@ -217,7 +219,14 @@ export function useSeoAnalysisForm(model: SeoWorkspaceModel, monitor = false) {
         if (!reason) return false;
         // A property chosen for a focus page answers only Core's question about that property.
         if (reason !== "property") setFocusProperties([]);
-        setWarning({ operationId, reason, choice, form, focusPageIds: focus });
+        setWarning({
+          operationId,
+          reason,
+          choice,
+          form,
+          focusPageIds: focus,
+          focusPlan: focusPlan && seoFocusPlan(workspace, focus),
+        });
         return true;
       };
       const named = warning?.choice;
@@ -310,6 +319,7 @@ export function useSeoAnalysisForm(model: SeoWorkspaceModel, monitor = false) {
     reviewGoal,
     staleGoal,
     warning: warning?.reason,
+    warningFocusPlan: warning?.focusPlan ?? null,
     /**
      * The focus page of the refused request whose full audit needs its own Search Console property, the name of its
      * site, and the properties that cover it.
