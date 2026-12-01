@@ -1,6 +1,8 @@
 import {
   cmoUsesGtmChannelWeighting,
+  cmoUsesWeeklyMetricsAdaptation,
   SOKO_BOT_TOOL_INPUT_SCHEMAS,
+  type WritingSkillOptInOptions,
 } from "@sokosumi/soko-bot";
 import { readSocialProfile } from "@/lib/social-profile";
 import {
@@ -26,6 +28,25 @@ import {
 import { readMemory } from "./memory";
 import { type RuntimeOperations } from "./operations";
 import { parseReadWritingSkillInput, readWritingSkill } from "./read-skill";
+
+export async function dispatchReadWritingSkill(
+  authorized: { turn: Pick<AuthorizedSokoBotRuntime["turn"], "versionId"> },
+  input: unknown,
+) {
+  const version = await resolveSokoBotVersion(authorized.turn.versionId);
+  const optIns: WritingSkillOptInOptions = {
+    gtmChannelWeighting: cmoUsesGtmChannelWeighting(version),
+    weeklyMetricsAdaptation: cmoUsesWeeklyMetricsAdaptation(version),
+  };
+  const { skill: id } = parseReadWritingSkillInput(input, optIns);
+  const skill = readWritingSkill(
+    id,
+    version.profile === "cmo" ? version.skills : undefined,
+    optIns,
+  );
+  if (!skill) throw new SokoBotRuntimeValidationError("No such writing skill.");
+  return skill;
+}
 
 export async function dispatchSocialTools(
   runtime: RuntimeOperations,
@@ -98,21 +119,8 @@ export async function dispatchSocialTools(
     case "handle_social_comment":
       return runtime.handleCmoComment(authorized, input);
 
-    case "read_writing_skill": {
-      const version = await resolveSokoBotVersion(authorized.turn.versionId);
-      const gtmChannelWeighting = cmoUsesGtmChannelWeighting(version);
-      const { skill: id } = parseReadWritingSkillInput(input.input, {
-        gtmChannelWeighting,
-      });
-      const skill = readWritingSkill(
-        id,
-        version.profile === "cmo" ? version.skills : undefined,
-        { gtmChannelWeighting },
-      );
-      if (!skill)
-        throw new SokoBotRuntimeValidationError("No such writing skill.");
-      return skill;
-    }
+    case "read_writing_skill":
+      return dispatchReadWritingSkill(authorized, input.input);
 
     case "find_style_references": {
       const query = SOKO_BOT_TOOL_INPUT_SCHEMAS.find_style_references.parse(

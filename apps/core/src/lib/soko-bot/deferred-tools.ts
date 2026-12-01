@@ -123,7 +123,11 @@ function scoreCandidate(
 
 function jsonSchemaFor(
   capability: SokoBotCapability,
-  options: { planLoop?: boolean; gtmChannelWeighting?: boolean },
+  options: {
+    planLoop?: boolean;
+    gtmChannelWeighting?: boolean;
+    weeklyMetricsAdaptation?: boolean;
+  },
 ): Record<string, unknown> {
   return z.toJSONSchema(sokoBotToolInputSchema(capability, options), {
     unrepresentable: "any",
@@ -151,6 +155,7 @@ export function findDeferredTools(options: {
   descriptions?: Partial<Record<SokoBotCapability, string>>;
   planLoop?: boolean;
   gtmChannelWeighting?: boolean;
+  weeklyMetricsAdaptation?: boolean;
 }): FindDeferredToolsResult {
   const {
     query,
@@ -161,8 +166,13 @@ export function findDeferredTools(options: {
     descriptions,
     planLoop,
     gtmChannelWeighting,
+    weeklyMetricsAdaptation,
   } = options;
-  const schemaOptions = { planLoop, gtmChannelWeighting };
+  const schemaOptions = {
+    planLoop,
+    gtmChannelWeighting,
+    weeklyMetricsAdaptation,
+  };
   const trimmedQuery = query?.trim() ?? "";
   const requestedNames = (names ?? [])
     .map((name) => name.trim())
@@ -328,6 +338,8 @@ export interface BuildTurnToolSetOptions {
   planLoop?: boolean;
   /** Opt-in CMO GTM channel-weighting flag (extends `read_writing_skill` enum). */
   gtmChannelWeighting?: boolean;
+  /** Opt-in CMO weekly metrics adaptation flag (extends `read_writing_skill` enum). */
+  weeklyMetricsAdaptation?: boolean;
   /** Wrap pre-dispatch call_tool validation/availability rejections in TypedToolError. */
   typedToolErrors?: boolean;
   executeCapability: (
@@ -353,10 +365,15 @@ export function buildTurnToolSet(options: BuildTurnToolSetOptions): {
     descriptions,
     planLoop,
     gtmChannelWeighting,
+    weeklyMetricsAdaptation,
     typedToolErrors,
     executeCapability,
   } = options;
-  const schemaOptions = { planLoop, gtmChannelWeighting };
+  const schemaOptions = {
+    planLoop,
+    gtmChannelWeighting,
+    weeklyMetricsAdaptation,
+  };
   const makeDirectTool = (capability: SokoBotCapability) =>
     tool({
       description: descriptionFor(capability, descriptions),
@@ -417,6 +434,7 @@ export function buildTurnToolSet(options: BuildTurnToolSetOptions): {
         descriptions,
         planLoop,
         gtmChannelWeighting,
+        weeklyMetricsAdaptation,
       });
     },
   });

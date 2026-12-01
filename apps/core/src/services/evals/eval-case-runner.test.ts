@@ -195,4 +195,24 @@ describe("evaluation execution failures", () => {
       }),
     ).toBe(false);
   });
+
+  it("treats opt-in weekly-adaptation playbook as unavailable on versions without weeklyMetricsAdaptation", () => {
+    const cmoV29 = getSokoBotVersion("cmo-v29");
+    const v40 = getSokoBotVersion("v40");
+
+    expect(versionLacksPlaybooks(["weekly-adaptation"], cmoV29)).toBe(true);
+    expect(versionLacksPlaybooks(["weekly-adaptation"], v40)).toBe(true);
+    expect(
+      versionLacksPlaybooks(["weekly-adaptation"], {
+        ...v40,
+        weeklyMetricsAdaptation: true,
+      }),
+    ).toBe(true);
+    expect(
+      versionLacksPlaybooks(["weekly-adaptation"], {
+        ...cmoV29,
+        weeklyMetricsAdaptation: true,
+      }),
+    ).toBe(false);
+  });
 });

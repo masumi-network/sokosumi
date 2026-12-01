@@ -18,6 +18,7 @@ import {
   availableWritingSkills,
   WRITING_SKILLS,
 } from "../writing-skills/index.js";
+import { cmoUsesWeeklyMetricsAdaptation } from "./cmo-playbooks-skill.js";
 import {
   applyVersionCapabilities,
   CMO_SOKO_BOT_VERSION_ID,
@@ -353,6 +354,7 @@ export function checkVersionToolReferences(
       ...(version.profile === "cmo"
         ? availableWritingSkills({
             gtmChannelWeighting: cmoUsesGtmChannelWeighting(version),
+            weeklyMetricsAdaptation: cmoUsesWeeklyMetricsAdaptation(version),
           }).map((ws): [string, string] => [`writing:${ws.id}`, ws.content])
         : []),
       ...offered.map((capability): [string, string] => [

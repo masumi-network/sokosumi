@@ -1557,7 +1557,8 @@ const defaultReadWritingSkillInputSchema = z.object({
 function readWritingSkillInputSchema(
   options: WritingSkillOptInOptions = {},
 ): z.ZodType {
-  return options.gtmChannelWeighting === true
+  return options.gtmChannelWeighting === true ||
+    options.weeklyMetricsAdaptation === true
     ? z.object({ skill: z.enum(availableWritingSkillIds(options)) })
     : defaultReadWritingSkillInputSchema;
 }
