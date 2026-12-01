@@ -1,5 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 
+import type { CalendarReadContext } from "./read-shared";
+
 const findMany = vi.fn();
 vi.mock("@/lib/db/prisma", () => ({
   default: {
@@ -23,16 +25,20 @@ function row(userId: string | null) {
 }
 
 function read() {
-  return readLeave({
+  const ctx: CalendarReadContext = {
     workspaceId: WORKSPACE,
     userId: "viewer",
     query: {
       from: new Date("2026-12-10T00:00:00.000Z"),
       to: new Date("2026-12-11T00:00:00.000Z"),
+      cursor: null,
+      requestedCursor: null,
       limit: 50,
+      scope: "workspace",
     },
     options: {},
-  } as unknown as Parameters<typeof readLeave>[0]);
+  };
+  return readLeave(ctx);
 }
 
 describe("readLeave", () => {

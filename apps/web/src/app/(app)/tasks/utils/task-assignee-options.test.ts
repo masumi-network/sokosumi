@@ -3,6 +3,15 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const listTaskScheduleAssigneeOptionsMock = vi.fn();
 const listTaskAssigneeMemberOptionsMock = vi.fn();
 const getWorkspaceCalendarMock = vi.fn();
+const getSessionMock = vi.fn();
+
+vi.mock("@/lib/auth/auth.server", () => ({
+  getSession: () => getSessionMock(),
+}));
+
+vi.mock("next-intl/server", () => ({
+  getTimeZone: async () => "Pacific/Auckland",
+}));
 
 vi.mock("@/lib/services/task.service", () => ({
   taskService: {
@@ -48,6 +57,9 @@ describe("listTaskAssigneeOptions", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     getWorkspaceCalendarMock.mockResolvedValue({ items: [] });
+    getSessionMock.mockResolvedValue({
+      session: { activeOrganizationId: "org-1" },
+    });
     listTaskAssigneeMemberOptionsMock.mockResolvedValue([MEMBER_OPTION]);
     listTaskScheduleAssigneeOptionsMock.mockResolvedValue([
       { id: "bot-1", kind: "sokoBot", name: "sokoBot" },
@@ -128,5 +140,25 @@ describe("listTaskAssigneeOptions", () => {
   it("reads no leave in a personal workspace", async () => {
     await listTaskAssigneeOptions(null);
     expect(getWorkspaceCalendarMock).not.toHaveBeenCalled();
+  });
+
+  it("reads no leave for an organization other than the active one", async () => {
+    await listTaskAssigneeOptions("org-2");
+    expect(getWorkspaceCalendarMock).not.toHaveBeenCalled();
+  });
+
+  it("reads the reader's today", async () => {
+    vi.useFakeTimers({ now: new Date("2026-12-09T20:00:00.000Z") });
+    try {
+      await listTaskAssigneeOptions("org-1");
+    } finally {
+      vi.useRealTimers();
+    }
+    // 20:00 UTC on Dec 9 is already Dec 10 in Auckland.
+    expect(getWorkspaceCalendarMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        from: new Date("2026-12-10T00:00:00.000Z"),
+      }),
+    );
   });
 });

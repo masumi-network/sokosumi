@@ -1,23 +1,17 @@
-/** A member's time away from the Company tab, `YYYY-MM-DD` both ends. */
-export interface AwayStretch {
-  from: string;
-  to: string;
-}
+import type { WorkspaceCalendarEntry } from "@sokosumi/core-client";
 
-type CalendarEntryLike =
-  | { kind: "companyLeave"; userId: string | null; from: string; to: string }
-  | { kind: string };
+import type { AwayStretch } from "@/lib/types/coworker";
 
 /**
  * Members on leave, by account, from Calendar `leave` entries of one day.
  * Overlapping leave (a holiday and a sick day) joins into the widest stretch.
  */
 export function awayByUser(
-  entries: readonly CalendarEntryLike[],
+  entries: readonly WorkspaceCalendarEntry[],
 ): Map<string, AwayStretch> {
   const away = new Map<string, AwayStretch>();
   for (const entry of entries) {
-    if (!("userId" in entry) || !entry.userId) continue;
+    if (entry.kind !== "companyLeave" || !entry.userId) continue;
     const seen = away.get(entry.userId);
     away.set(entry.userId, {
       from: seen && seen.from < entry.from ? seen.from : entry.from,

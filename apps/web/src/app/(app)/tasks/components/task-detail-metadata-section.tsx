@@ -26,6 +26,7 @@ import {
 import {
   listAwayOn,
   type listTaskAssigneeOptions,
+  readerToday,
 } from "@/app/tasks/utils/task-assignee-options";
 import { FINISHED_STATUSES } from "@/app/tasks/utils/task-due";
 import {
@@ -53,7 +54,7 @@ async function TaskAssigneeLeave({
   dueOn: string | null;
 }) {
   await connection();
-  const today = new Date().toISOString().slice(0, 10);
+  const today = await readerToday();
   const [onDue, onToday] = await Promise.all([
     dueOn && dueOn >= today ? listAwayOn(dueOn) : null,
     listAwayOn(today),

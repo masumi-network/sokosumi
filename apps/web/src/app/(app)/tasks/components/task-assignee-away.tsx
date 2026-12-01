@@ -3,8 +3,8 @@
 import { CalendarOff } from "lucide-react";
 import { useFormatter, useTranslations } from "next-intl";
 
-import type { AwayStretch } from "@/app/tasks/utils/assignee-away";
 import { DUE_DAY_FORMAT, dueDayDate } from "@/app/tasks/utils/task-due";
+import type { AwayStretch } from "@/lib/types/coworker";
 import { cn } from "@/lib/utils";
 
 /**
