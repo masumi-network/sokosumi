@@ -320,10 +320,10 @@
           <div class="terminal__line">
             <span class="terminal__actor terminal__actor--iris">Agent -&gt; MCP Tool</span>
             <p class="terminal__tool">cuso_wait({ projectId: "550e8400-e29b-41d4-a716-446655440000", target: "subscription" }) -&gt; { reached: true, stage: "researching", detail: { paid: true } }</p>
-            <p class="terminal__tool">cuso_wait({ projectId: "550e8400-e29b-41d4-a716-446655440000", target: "research" }) -&gt; { reached: true, stage: "confirming_brand_brain", detail: { hasBrandBrain: true } }</p>
-            <p class="terminal__tool">cuso_brand_update({ projectId: "550e8400-e29b-41d4-a716-446655440000", action: "confirm" }) -&gt; { confirmed: true }</p>
-            <p class="terminal__tool">cuso_strategy_request({ projectId: "550e8400-e29b-41d4-a716-446655440000" }) -&gt; cuso_wait({ projectId: "550e8400-e29b-41d4-a716-446655440000", target: "strategy" }) -&gt; { reached: true, stage: "reviewing_strategy", detail: { strategyVersionId: "strat_v1" } }</p>
-            <p class="terminal__tool">cuso_strategy_approve({ projectId: "550e8400-e29b-41d4-a716-446655440000", strategyId: "strat_v1" }) -&gt; { approvalUrl: "https://mcp.cmo.xyz/callbacks/approve?token=..." }</p>
+            <p class="terminal__tool">cuso_wait({ projectId: "550e8400-e29b-41d4-a716-446655440000", target: "research" }) -&gt; { reached: true, stage: "brand_brain_ready", detail: { hasBrandBrain: true } }</p>
+            <p class="terminal__tool">cuso_brand_update({ projectId: "550e8400-e29b-41d4-a716-446655440000", action: "confirm" }) -&gt; { action: "confirm", confirmedAt: "2026-04-01T12:05:00Z" }</p>
+            <p class="terminal__tool">cuso_strategy_request({ projectId: "550e8400-e29b-41d4-a716-446655440000" }) -&gt; cuso_wait({ projectId: "550e8400-e29b-41d4-a716-446655440000", target: "strategy" }) -&gt; { reached: true, stage: "strategy_ready", detail: { strategyVersionId: "7f3c2e10-9a4b-4c5d-8e2f-1a2b3c4d5e6f" } }</p>
+            <p class="terminal__tool">cuso_strategy_approve({ projectId: "550e8400-e29b-41d4-a716-446655440000", strategyId: "7f3c2e10-9a4b-4c5d-8e2f-1a2b3c4d5e6f" }) -&gt; { status: "approval_required", approvalUrl: "https://mcp.cmo.xyz/callbacks/approve?token=..." }</p>
           </div>
           <div class="terminal__line">
             <span class="terminal__actor terminal__actor--iris">Agent</span>

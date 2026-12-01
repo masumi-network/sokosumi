@@ -60,6 +60,28 @@
   }
 
   const resetTimers = new WeakMap();
+  let statusTimer = null;
+  let announceFrame = null;
+
+  function announceCopy(message) {
+    if (!statusEl) return;
+    if (statusTimer) clearTimeout(statusTimer);
+    if (announceFrame) cancelAnimationFrame(announceFrame);
+    statusEl.textContent = "";
+    const write = () => {
+      announceFrame = null;
+      statusEl.textContent = message;
+    };
+    if (typeof requestAnimationFrame === "function") {
+      announceFrame = requestAnimationFrame(write);
+    } else {
+      write();
+    }
+    statusTimer = setTimeout(() => {
+      statusTimer = null;
+      statusEl.textContent = "";
+    }, 2000);
+  }
 
   for (const button of document.querySelectorAll("[data-copy], [data-copy-target]")) {
     const defaultLabel = button.dataset.copyLabel || button.textContent.trim();
@@ -74,13 +96,12 @@
       if (!ok) return;
       button.textContent = "Copied";
       button.dataset.copied = "true";
-      if (statusEl) statusEl.textContent = `Copied: ${defaultLabel}`;
+      announceCopy(`Copied: ${defaultLabel}`);
       const prevTimer = resetTimers.get(button);
       if (prevTimer) clearTimeout(prevTimer);
       const timer = setTimeout(() => {
         button.textContent = defaultLabel;
         delete button.dataset.copied;
-        if (statusEl) statusEl.textContent = "";
       }, 2000);
       resetTimers.set(button, timer);
     });
