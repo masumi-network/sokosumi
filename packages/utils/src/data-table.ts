@@ -57,7 +57,15 @@ export const tableColumnInputSchema = z.object({
 });
 export const tableFilterSchema = z.object({
   columnId: z.uuid(),
-  operator: z.enum(["equals", "contains", "empty"]),
+  operator: z.enum([
+    "equals",
+    "not_equals",
+    "contains",
+    "starts_with",
+    "gt",
+    "lt",
+    "empty",
+  ]),
   value: tableValueSchema.optional(),
 });
 export const tableViewDefinitionSchema = z.object({

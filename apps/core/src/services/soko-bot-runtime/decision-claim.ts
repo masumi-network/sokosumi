@@ -15,7 +15,11 @@ import {
   readDelegationReservation,
 } from "@/helpers/soko-bot-delegation-job";
 import { findResolvableSokoBotDecision } from "@/helpers/soko-bot-management";
-import { assertMainnetScope, type NetworkScope } from "@/lib/db/network-scope";
+import {
+  assertMainnetScope,
+  type NetworkScope,
+  networkUsesSharedSchema,
+} from "@/lib/db/network-scope";
 import prisma from "@/lib/db/prisma";
 import { serializableTransaction } from "@/lib/db/transaction";
 import { sokoBotActingUserId } from "@/lib/soko-bot/acting-user";
@@ -250,6 +254,7 @@ export async function prepareDecision(
       }
     } else if (decision.toolName === "provide_job_input") {
       const proposal = provideJobInputSchema.parse(decision.proposal);
+      const inputDb = networkUsesSharedSchema() ? prisma : scope.networkDb;
       const existingInput =
         scope.network === "preprod"
           ? await scope.networkDb.jobInput.findUnique({
@@ -265,7 +270,7 @@ export async function prepareDecision(
               },
               select: { id: true },
             })
-          : await prisma.jobInput.findUnique({
+          : await inputDb.jobInput.findUnique({
               where: { eventId: proposal.eventId },
               select: { id: true },
             });
