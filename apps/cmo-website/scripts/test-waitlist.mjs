@@ -5,14 +5,13 @@ import { afterEach, beforeEach, test } from "vitest";
 import clientSource from "../public/waitlist.js?raw";
 
 const require = createRequire(import.meta.url);
-const HANDLER_PATH = require.resolve("../api/waitlist.js");
 const origFetch = globalThis.fetch;
 const origConsoleError = console.error;
 const origApiKey = process.env.SOKOSUMI_API_KEY;
 
 function loadFreshHandler() {
-  delete require.cache[HANDLER_PATH];
-  return require(HANDLER_PATH);
+  delete require.cache[require.resolve("../api/waitlist.js")];
+  return require("../api/waitlist.js");
 }
 
 function mockRes() {
@@ -60,7 +59,7 @@ afterEach(() => {
   console.error = origConsoleError;
   if (origApiKey === undefined) delete process.env.SOKOSUMI_API_KEY;
   else process.env.SOKOSUMI_API_KEY = origApiKey;
-  delete require.cache[HANDLER_PATH];
+  delete require.cache[require.resolve("../api/waitlist.js")];
 });
 
 test("rejects non-POST requests with 405, Allow: POST, and no-store cache header", async () => {
