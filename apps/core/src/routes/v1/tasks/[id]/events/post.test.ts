@@ -268,6 +268,8 @@ interface TaskEventRecord {
 }
 
 interface TransactionMock {
+  /** The charge's link (`linkTaskEventCharge`): the only raw statement. */
+  $executeRaw?: ReturnType<typeof vi.fn>;
   projectSeoAnalysis?: {
     findUnique: ReturnType<typeof vi.fn>;
   };
@@ -411,6 +413,7 @@ function enrichTaskEventRowForResponse(record: TaskEventRecord) {
 }
 
 function mockTransaction(tx: TransactionMock) {
+  tx.$executeRaw ??= vi.fn().mockResolvedValue(1);
   tx.projectSeoAnalysis ??= {
     findUnique: vi.fn().mockResolvedValue(null),
   };
@@ -562,6 +565,38 @@ describe("POST /{id}/events", () => {
     expect(deliverCalendarInvalidationsNowMock).toHaveBeenCalledWith("ws_123");
     expect(tx.taskEvent.create).toHaveBeenCalled();
     expect(tx.task.updateMany).toHaveBeenCalled();
+    // No debit, no link.
+    expect(tx.$executeRaw).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["a comment", { comment: "A note" }],
+    ["a status alone", { status: TaskStatus.INPUT_REQUIRED }],
+  ])("writes no link for %s", async (_name, body) => {
+    const tx: TransactionMock = {
+      taskEvent: {
+        create: vi
+          .fn()
+          .mockResolvedValue(createTaskEvent({ status: null, ...body })),
+      },
+      task: { updateMany: vi.fn().mockResolvedValue({ count: 1 }) },
+    };
+    mockTransaction(tx);
+    const app = createApp({
+      actor: "coworker",
+      coworkerId: COWORKER_ID,
+      vendorId: TEST_VENDOR_ID,
+    });
+
+    const response = await app.request(`http://localhost/${TASK_ID}/events`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
+
+    expect(response.status).toBe(201);
+    expect(tx.taskEvent.create).toHaveBeenCalled();
+    expect(tx.$executeRaw).not.toHaveBeenCalled();
   });
 
   it("creates an in-app notification for user-meaningful status transitions", async () => {
@@ -870,6 +905,8 @@ describe("POST /{id}/events", () => {
         }),
       }),
     );
+    // The pause event has no debit: no link.
+    expect(tx.$executeRaw).not.toHaveBeenCalled();
     expect(tx.task.updateMany).toHaveBeenCalledWith(
       expect.objectContaining({
         data: { status: TaskStatus.OUT_OF_CREDITS },
@@ -1839,6 +1876,16 @@ describe("POST /{id}/events", () => {
       }),
     );
     expect(tx.task.updateMany).not.toHaveBeenCalled();
+    // One link for the charge: the scope's table, the event, the scope's
+    // Network and the debit.
+    expect(tx.$executeRaw?.mock.calls.map(([, ...bound]) => bound)).toEqual([
+      [
+        testNetworkScope().networkTable("task_event_charge"),
+        "evt_123",
+        "mainnet",
+        "txn_credit_only",
+      ],
+    ]);
   });
 
   it("charges credits with the Task's Project", async () => {
