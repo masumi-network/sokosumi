@@ -60,7 +60,7 @@ stay dark. Cuso and the final logo have a dark file from the brand guide
 
 ## Waitlist
 
-Primary CTAs join the early-access waitlist (`POST /api/waitlist` in `api/waitlist.js`); `Log in` stays at https://app.cmo.xyz/login.
+Primary CTAs join the early-access waitlist (`POST /api/waitlist` in `api/waitlist.js`); the navbar `Log in` button is hidden while https://app.cmo.xyz/login itself stays untouched.
 
 ## Keeping the copy true
 
