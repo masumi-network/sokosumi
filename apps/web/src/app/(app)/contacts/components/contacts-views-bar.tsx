@@ -79,14 +79,10 @@ export function ContactsPresetTabs({
         // Clicking the selected preset again would clear it; keep it.
         if (value) onViewChange(value);
       }}
-      className="justify-start gap-0.5 overflow-x-auto bg-transparent p-0"
+      className="justify-start overflow-x-auto"
     >
       {CONTACT_PRESET_IDS.map((preset) => (
-        <ToggleGroupItem
-          key={preset}
-          value={preset}
-          className="text-muted-foreground data-[state=on]:bg-accent data-[state=on]:text-foreground h-8 flex-none rounded-md bg-transparent shadow-none"
-        >
+        <ToggleGroupItem key={preset} value={preset} className="flex-none">
           {t(`presets.${preset}`)}
         </ToggleGroupItem>
       ))}
