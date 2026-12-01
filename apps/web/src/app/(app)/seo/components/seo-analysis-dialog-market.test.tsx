@@ -905,6 +905,10 @@ describe("SEO check market selection", () => {
     expect(
       await screen.findByRole("combobox", { name: "Search pages" }),
     ).toBeVisible();
+    // The list names two pages of one name and site by their path, as the chips do.
+    expect(
+      screen.getByRole("option", { name: "Home · example.com/de" }),
+    ).toBeVisible();
     await user.click(
       screen.getByRole("option", { name: /Home/, checked: false }),
     );

@@ -62,9 +62,9 @@ export function SeoFocusPages({
     const page = workspace.pages.find((item) => item.id === id);
     return page ? [page] : [];
   });
-  // Two focus pages with one name say which site each is on, and their path where the site is the same.
-  const chipName = (page: SeoFocusPage) => {
-    const named = chosen.filter((item) => pageName(item) === pageName(page));
+  // Two pages with one name say which site each is on, and their path where the site is the same.
+  const nameAmong = (page: SeoFocusPage, pages: readonly SeoFocusPage[]) => {
+    const named = pages.filter((item) => pageName(item) === pageName(page));
     return named.length > 1
       ? `${pageName(page)} · ${seoFocusSite(
           page.url,
@@ -72,6 +72,7 @@ export function SeoFocusPages({
         )}`
       : pageName(page);
   };
+  const chipName = (page: SeoFocusPage) => nameAmong(page, chosen);
   function remove(index: number) {
     const next = chosen[index + 1] ?? chosen[index - 1];
     flushSync(() => onToggle(chosen[index].id, false));
@@ -165,7 +166,9 @@ export function SeoFocusPages({
                           aria-hidden
                           className={cn("size-4", !selected && "opacity-0")}
                         />
-                        <span className="truncate">{pageName(page)}</span>
+                        <span className="truncate">
+                          {nameAmong(page, pages)}
+                        </span>
                       </CommandItem>
                     );
                   })}
