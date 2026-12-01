@@ -81,7 +81,7 @@ export function ProfilePanel({
           )}
         >
           <div className="min-w-0">
-            <p className="text-muted-foreground text-xs font-medium tracking-wide uppercase">
+            <p className="text-muted-foreground text-xs font-medium">
               {t("summary.legalName")}
             </p>
             <h3 className="truncate text-2xl font-semibold tracking-tight">
@@ -112,7 +112,7 @@ export function ProfilePanel({
               </p>
             ) : null}
           </div>
-          <div className="flex flex-col items-start gap-3 md:items-end">
+          <div className="flex flex-col items-start gap-3 md:w-64 md:items-end">
             <Button
               size="sm"
               variant="outline"
@@ -129,7 +129,7 @@ export function ProfilePanel({
                 })}
               </p>
               <div
-                className="bg-quinary mt-1 h-1 w-40 overflow-hidden rounded-full"
+                className="bg-quinary mt-1 h-1 w-full overflow-hidden rounded-full"
                 aria-hidden
               >
                 <div
