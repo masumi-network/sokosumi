@@ -19,8 +19,8 @@ import {
 } from "@/lib/db/network-scope";
 import prisma from "@/lib/db/prisma";
 import type { OpenAPIHonoWithAuth } from "@/lib/hono";
+import type { Network } from "@/lib/network";
 import { requireAdminAuthContext } from "@/middleware/auth";
-import { resolveCallerNetwork } from "@/middleware/network-scope";
 import {
   adminTaskPaymentClaimListQuerySchema,
   adminTaskPaymentClaimListSchema,
@@ -50,13 +50,10 @@ export default function mount(app: OpenAPIHonoWithAuth) {
     requireAdminAuthContext(c.var.authContext);
     const { cursor, take } = parseCursorPagination(c.req.valid("query"));
     const takePlusOne = take + 1;
-    const caller = resolveCallerNetwork(c);
-    const [claims, total] =
-      !networkUsesSharedSchema() &&
-      caller.network === "mainnet" &&
-      !caller.mismatchError
-        ? await listMainnetReviewPage(c.var.networkScope, cursor, takePlusOne)
-        : await listDeploymentReviewPage(cursor, takePlusOne);
+    // Split: the request's own Network; a refused scope answers its 403.
+    const [claims, total] = networkUsesSharedSchema()
+      ? await listDeploymentReviewPage(cursor, takePlusOne)
+      : await listNetworkReviewPage(c.var.networkScope, cursor, takePlusOne);
 
     const hasMore = claims.length === takePlusOne;
     const items = claims.slice(0, take).map((claim) => {
@@ -128,7 +125,19 @@ type ReviewClaim = Omit<
   "transaction"
 >;
 
-function listMainnetReviewPage(
+/**
+ * The `network` a claim stores in a Network's table, as SQL text: each
+ * Network's page statement names its own literal, never a bind.
+ */
+const STORED_NETWORK = {
+  mainnet: { sql: PrismaRaw.raw("'Mainnet'"), value: "Mainnet" },
+  preprod: { sql: PrismaRaw.raw("'Preprod'"), value: "Preprod" },
+} as const satisfies Record<
+  Network,
+  { sql: PrismaRaw.Sql; value: "Mainnet" | "Preprod" }
+>;
+
+function listNetworkReviewPage(
   scope: NetworkScope,
   cursor: string | undefined,
   takePlusOne: number,
@@ -137,13 +146,14 @@ function listMainnetReviewPage(
   // successive Read Committed snapshots. Keep the same cuts on one connection.
   return scope.netTransactionOnce(
     async (tx) => {
+      const stored = STORED_NETWORK[scope.network];
       // Prisma discards the page when the cursor is no longer in the review
       // set. Apply that test at the anchor so only this page reaches the driver.
       const after = cursor
         ? PrismaRaw.sql`AND (c."reviewRequiredAt", c.id) > (
             SELECT anchor."reviewRequiredAt", anchor.id
             FROM ${scope.networkTable("task_payment_claim")} AS anchor
-            WHERE anchor.id = ${cursor} AND anchor.network = 'Mainnet'
+            WHERE anchor.id = ${cursor} AND anchor.network = ${stored.sql}
               AND anchor.status = 'PENDING' AND anchor."reviewRequiredAt" IS NOT NULL
           )`
         : PrismaRaw.empty;
@@ -152,7 +162,7 @@ function listMainnetReviewPage(
                c."failureReason", c."attemptCount", c."lastAttemptAt", c."nextAttemptAt",
                c."reviewRequiredAt", c."taskEventId", c."transactionId"
         FROM ${scope.networkTable("task_payment_claim")} AS c
-        WHERE c.network = 'Mainnet' AND c.status = 'PENDING' AND c."reviewRequiredAt" IS NOT NULL
+        WHERE c.network = ${stored.sql} AND c.status = 'PENDING' AND c."reviewRequiredAt" IS NOT NULL
         ${after}
         ORDER BY c."reviewRequiredAt", c.id LIMIT ${takePlusOne}
       `;
@@ -181,7 +191,7 @@ function listMainnetReviewPage(
       });
       const total = await tx.taskPaymentClaim.count({
         where: {
-          network: "Mainnet",
+          network: stored.value,
           status: TaskPaymentClaimStatus.PENDING,
           reviewRequiredAt: { not: null },
         },

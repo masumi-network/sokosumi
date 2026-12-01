@@ -23,6 +23,7 @@ export async function copyPostgresTestDatabase(
     | "credit_refund_test"
     | "eval_lane_test"
     | "files_import_test"
+    | "first_rule_test"
     | "history_link_test"
     | "job_hire_test"
     | "job_reads_test"

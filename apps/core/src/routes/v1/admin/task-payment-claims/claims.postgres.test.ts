@@ -303,20 +303,15 @@ describe.runIf(enabled)(
       expect((await request(list, { as: otherToken })).status).toBe(403);
     });
 
-    it("keeps the explicit Preprod header at the deployment's existing outcomes with the switch off", async () => {
+    it("keeps the explicit Preprod header at the deployment's existing outcomes with the switch off, and refuses it on split", async () => {
       const options = { network: "preprod" };
-      if (onSplitLayout)
-        expectCoreLog(
-          "error",
-          "Kept a database schema mismatch out of Sentry",
-          2,
-        );
-      expect((await request(list, options)).status).toBe(
-        onSplitLayout ? 500 : 200,
-      );
-      expect(
-        (await request("/v1/tasks/" + empty + "/receipt", options)).status,
-      ).toBe(onSplitLayout ? 500 : 200);
+      // Split: the refused scope's own answer, as the three tools give.
+      for (const path of [list, "/v1/tasks/" + empty + "/receipt"]) {
+        const res = await request(path, options);
+        expect(res.status).toBe(onSplitLayout ? 403 : 200);
+        if (onSplitLayout)
+          expect(await res.json()).toMatchObject({ kind: "preprod_off" });
+      }
       for (const action of ["retry", "resolve", "refund"]) {
         const res = await request(list + "/missing/" + action, {
           ...options,

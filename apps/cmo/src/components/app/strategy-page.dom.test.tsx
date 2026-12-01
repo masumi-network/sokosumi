@@ -1,0 +1,58 @@
+// @vitest-environment happy-dom
+
+import { cmoJargonIn } from "@sokosumi/utils";
+import { MotionGlobalConfig } from "motion/react";
+import { act } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+
+import { FixtureApp } from "../../app/design-system/app/fixture-app";
+import { MARKETING_COUNCIL_STRATEGY_PROMPT } from "./cmo-app";
+
+MotionGlobalConfig.skipAnimations = true;
+
+let container: HTMLDivElement;
+let root: Root;
+
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(new Date("2026-11-09T08:00:00Z"));
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  Element.prototype.scrollIntoView = vi.fn();
+  container = document.createElement("div");
+  document.body.append(container);
+  root = createRoot(container);
+});
+
+afterEach(async () => {
+  await act(async () => root.unmount());
+  container.remove();
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+});
+
+it("offers Ask the marketing council on Strategy and Chat starters, prefilling Chat without jargon", async () => {
+  expect(cmoJargonIn(MARKETING_COUNCIL_STRATEGY_PROMPT)).toEqual([]);
+
+  await act(async () => root.render(<FixtureApp view="strategy" />));
+  const askCouncil = [...container.querySelectorAll("button")].find(
+    (element) => element.textContent?.trim() === "Ask the marketing council",
+  );
+  expect(askCouncil).toBeDefined();
+  expect(askCouncil?.classList.contains("button-secondary")).toBe(true);
+
+  await act(async () => askCouncil?.click());
+
+  expect(container.querySelector(".nav a.active")?.textContent).toBe("Chat");
+  const textarea = container.querySelector<HTMLTextAreaElement>(
+    "form.composer textarea",
+  );
+  expect(textarea?.value).toBe(MARKETING_COUNCIL_STRATEGY_PROMPT);
+
+  const chips = [...container.querySelectorAll(".suggest button.chip")].map(
+    (chip) => chip.textContent?.trim(),
+  );
+  expect(chips).toContain(
+    "Ask the marketing council to stress-test our strategy",
+  );
+});

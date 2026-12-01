@@ -265,6 +265,12 @@ jobs:
       - *wait-postgres
       - *apply-migrations
 
+      # `first-rule.postgres.test.ts` compares today's layout with the split
+      # one in one process: it needs the migrated database as it is before the
+      # split, which the next step cannot give back.
+      - name: Copy the migrated database for the first-rule suite
+        run: docker exec postgres psql --username user --dbname postgres -c 'CREATE DATABASE sokosumi_today TEMPLATE sokosumi'
+
       # Test only, never a production path. Runs psql and pg_dump in the
       # container, whose versions match the server.
       - name: Split the database into shared, mainnet and preprod
@@ -280,6 +286,7 @@ jobs:
           DATABASE_SCHEMA_SHARED: shared
           DATABASE_SCHEMA_MAINNET: mainnet
           DATABASE_SCHEMA_PREPROD: preprod
+          FIRST_RULE_TODAY_DATABASE_URL: "postgresql://user:password@localhost:5432/sokosumi_today"
         run: |
           SPLIT_LAYOUT_RUN=must-pass RUN_DATABASE_INTEGRATION_TESTS=true POSTGRES_TEST_DATABASE_PER_WORKER=true \
             pnpm --filter core --fail-if-no-match test .postgres.test.ts \

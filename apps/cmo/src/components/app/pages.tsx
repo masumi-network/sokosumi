@@ -55,8 +55,12 @@ function Empty({ children }: { children: React.ReactNode }) {
   );
 }
 
+const RESULTS_WORKED_PROMPT =
+  "Review what worked best in my results so far, what numbers we are still missing, and what we should do more of or drop next.";
+
 export function ResultsPage({
   overview,
+  compose,
   openUpdate,
   connectMeasurement,
   measureError = null,
@@ -77,6 +81,15 @@ export function ResultsPage({
   const month = monthEntries(overview);
   const waitsLine = waitingLine(overview);
   const review = nextWeeklyReview(overview);
+  const askWorked = (
+    <button
+      type="button"
+      className="button button-secondary button-small"
+      onClick={() => compose(RESULTS_WORKED_PROMPT)}
+    >
+      Ask {AGENT_NAME} what worked
+    </button>
+  );
   return (
     <div className="page-body">
       {waitsLine ? (
@@ -94,7 +107,10 @@ export function ResultsPage({
       ) : null}
       {month.length > 0 ? (
         <section className="card results-month">
-          <h3>This month</h3>
+          <div className="comp-head">
+            <h3>This month</h3>
+            {askWorked}
+          </div>
           {planningLine(overview.production) ? (
             <p className="muted">{planningLine(overview.production)}</p>
           ) : (
@@ -142,6 +158,7 @@ export function ResultsPage({
             `Views and clicks show here once you connect an account and ${AGENT_NAME}'s posts go out. Until then there is nothing to measure.`
           )}
         </p>
+        {month.length === 0 ? askWorked : null}
         <ComingUp
           overview={overview}
           openCalendar={() => openView("calendar")}

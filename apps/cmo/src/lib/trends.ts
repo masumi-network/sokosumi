@@ -327,17 +327,20 @@ function cleanPromptText(
   return `${cleaned.slice(0, maxChars - 3).trimEnd()}...`;
 }
 
-/**
- * Plain-English chat prompt asking Cuso to adapt a breakout post's repeatable
- * structure for the owner's brand without copying wording or claims.
- *
- * Raw third-party captions are never pasted into the owner's untainted prompt;
- * Cuso inspects raw post text via Core's `read_trend_post` web-taint boundary
- * using the included reference post ID when needed.
- */
-export function buildAdaptWithCusoPrompt(
+function buildBreakoutPrompt(
   breakout: ProjectTrendBreakout,
-  businessName?: string | null,
+  businessName: string | null | undefined,
+  headerFor: (ctx: {
+    platform: string;
+    handle: string;
+    badge: string;
+    brand: string;
+  }) => string,
+  closingFor: (ctx: {
+    platform: string;
+    postId: string;
+    brand: string;
+  }) => string,
 ): string {
   const platform = trendPlatformLabel(breakout.platform);
   const handle =
@@ -354,8 +357,8 @@ export function buildAdaptWithCusoPrompt(
   const postId = cleanPromptText(breakout.id, 64);
   const pattern = breakout.pattern;
 
-  const header = `Adapt this ${platform} breakout pattern from ${handle} (${badge}) for ${brand}:`;
-  const closing = `Reference post ID: ${postId}. Write 2 original ${platform} drafts for ${brand} using our own voice, facts and proof. Keep the repeatable structure and rhythm, and never copy their wording or claims.`;
+  const header = headerFor({ platform, handle, badge, brand });
+  const closing = closingFor({ platform, postId, brand });
 
   const details: string[] = [];
   if (pattern) {
@@ -401,6 +404,46 @@ export function buildAdaptWithCusoPrompt(
   return joined.length <= MAX_ADAPT_PROMPT_CHARS
     ? joined
     : cleanPromptText(joined, MAX_ADAPT_PROMPT_CHARS);
+}
+
+/**
+ * Plain-English chat prompt asking Cuso to adapt a breakout post's repeatable
+ * structure for the owner's brand without copying wording or claims.
+ *
+ * Raw third-party captions are never pasted into the owner's untainted prompt;
+ * Cuso inspects raw post text via Core's `read_trend_post` web-taint boundary
+ * using the included reference post ID when needed.
+ */
+export function buildAdaptWithCusoPrompt(
+  breakout: ProjectTrendBreakout,
+  businessName?: string | null,
+): string {
+  return buildBreakoutPrompt(
+    breakout,
+    businessName,
+    ({ platform, handle, badge, brand }) =>
+      `Adapt this ${platform} breakout pattern from ${handle} (${badge}) for ${brand}:`,
+    ({ platform, postId, brand }) =>
+      `Reference post ID: ${postId}. Write 2 original ${platform} drafts for ${brand} using our own voice, facts and proof. Keep the repeatable structure and rhythm, and never copy their wording or claims.`,
+  );
+}
+
+/**
+ * Plain-English chat prompt asking Cuso to fold a proven breakout format
+ * into the next monthly strategy as a repeatable series.
+ */
+export function buildUseTrendInStrategyPrompt(
+  breakout: ProjectTrendBreakout,
+  businessName?: string | null,
+): string {
+  return buildBreakoutPrompt(
+    breakout,
+    businessName,
+    ({ platform, handle, badge, brand }) =>
+      `Use this ${platform} breakout format from ${handle} (${badge}) in ${brand}'s next strategy:`,
+    ({ platform, postId, brand }) =>
+      `Reference post ID: ${postId}. Work this format into ${brand}'s next monthly strategy as a repeatable ${platform} series using our own voice, facts and proof, never copying their wording or claims.`,
+  );
 }
 
 export type TrendApiAction =

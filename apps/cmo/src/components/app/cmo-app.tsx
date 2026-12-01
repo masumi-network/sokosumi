@@ -236,15 +236,21 @@ export function webOriginOf(overview: CmoOverview): string {
   return new URL(overview.connectChannelUrl).origin;
 }
 
+export const MARKETING_COUNCIL_STRATEGY_PROMPT =
+  "Convene the marketing council to stress-test our current strategy. Seat the advisors who disagree most, map where they agree and disagree, and recommend the sharpest changes before editing anything.";
+
 /** Starter replies for the moment the owner is in. */
 function suggestions(overview: CmoOverview): string[] {
   if (overview.strategy && !strategyApproved(overview)) {
-    return changeIdeas(overview).slice(0, 3);
+    return [
+      ...changeIdeas(overview).slice(0, 2),
+      "Ask the marketing council to stress-test this strategy",
+    ];
   }
   if (strategyApproved(overview)) {
     return [
       "Announce our new product tomorrow",
-      "What are you doing today?",
+      "Ask the marketing council to stress-test our strategy",
       "What worked best?",
     ];
   }
@@ -632,6 +638,11 @@ export function CmoApp({
                 <StrategyPage
                   overview={overview}
                   onOpenCalendar={() => go("calendar")}
+                  onAskCouncil={
+                    overview.strategy
+                      ? () => compose(MARKETING_COUNCIL_STRATEGY_PROMPT)
+                      : undefined
+                  }
                   onSetAds={async (monthly, currency) => {
                     const result = await actions.setAdBudget(monthly, currency);
                     if (result.overview) setOverview(result.overview);

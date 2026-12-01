@@ -9,6 +9,7 @@ import {
   buildHistoryArchivedFilter,
   buildHistoryStatusFilter,
   buildHistoryWhere,
+  HISTORY_KIND_ROWS,
   type HistoryRowForApi,
   mapHistoryRow,
 } from "./history";
@@ -562,5 +563,92 @@ describe("buildHistoryWhere search", () => {
     await buildHistoryWhere({ ...params, types: [HistoryKind.TASK] }, client);
 
     expect(findMany).not.toHaveBeenCalled();
+  });
+});
+
+describe("History lists the rows of the request's Network", () => {
+  const params = {
+    scope: "workspace" as const,
+    types: [HistoryKind.TASK, HistoryKind.JOB, HistoryKind.IMAGE],
+    userContext: { ...orgAuthContext, source: "session" as const },
+    workspaceContext: {
+      workspaceId: "11111111-1111-7111-8111-111111111111",
+      userId: null,
+      organizationId: "org_123",
+    },
+  };
+  const rowsOfNetwork = {
+    mainnet: {
+      kind: { in: [HistoryKind.JOB] },
+      OR: [{ network: null }, { network: "mainnet" }],
+    },
+    preprod: { kind: { in: [HistoryKind.JOB] }, network: "preprod" },
+  };
+  const sharedRows = { kind: { in: [HistoryKind.TASK, HistoryKind.IMAGE] } };
+
+  // A new kind must say whose rows it holds, so a kind of a Network is
+  // never listed without the Network predicate.
+  it("declares every History kind shared or of a Network", () => {
+    expect(Object.keys(HISTORY_KIND_ROWS).sort()).toEqual(
+      Object.values(HistoryKind).sort(),
+    );
+    expect(HISTORY_KIND_ROWS).toEqual({
+      [HistoryKind.TASK]: "shared",
+      [HistoryKind.IMAGE]: "shared",
+      [HistoryKind.JOB]: "of a Network",
+    });
+  });
+
+  it("adds no Network predicate on today's layout", async () => {
+    const where = await buildHistoryWhere(
+      { ...params, scope: "owned" },
+      createHistoryPrismaClient(),
+    );
+    expect(JSON.stringify(where)).not.toContain("network");
+  });
+
+  for (const network of ["mainnet", "preprod"] as const) {
+    it(`lists shared rows and ${network}'s Job rows, and reads Jobs on ${network} only`, async () => {
+      const task = vi.fn().mockResolvedValue([{ id: "task_private" }]);
+      const sharedJob = vi.fn();
+      const networkJob = vi.fn().mockResolvedValue([{ id: "job_hidden" }]);
+      for (const scope of ["owned", "workspace"] as const) {
+        const where = await buildHistoryWhere(
+          {
+            ...params,
+            scope,
+            q: "invoice",
+            jobScope: {
+              network,
+              networkDb: { job: { findMany: networkJob } },
+            } as never,
+          },
+          createHistoryPrismaClient({
+            task: { findMany: task },
+            job: { findMany: sharedJob },
+          }),
+        );
+        expect(where.AND).toContainEqual({
+          OR: [sharedRows, rowsOfNetwork[network]],
+        });
+      }
+      expect(sharedJob).not.toHaveBeenCalled();
+      expect(networkJob).toHaveBeenCalled();
+    });
+  }
+
+  it("lists no Job row and reads no Job for a refused scope", async () => {
+    const job = vi.fn();
+    for (const scope of ["owned", "workspace"] as const) {
+      const where = await buildHistoryWhere(
+        { ...params, scope, q: "invoice", jobScope: null },
+        createHistoryPrismaClient({
+          task: { findMany: vi.fn().mockResolvedValue([{ id: "task_x" }]) },
+          job: { findMany: job },
+        }),
+      );
+      expect(where.AND).toContainEqual(sharedRows);
+    }
+    expect(job).not.toHaveBeenCalled();
   });
 });

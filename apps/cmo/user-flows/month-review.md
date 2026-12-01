@@ -4,7 +4,7 @@
 
 **Steps**
 
-1. At month end Cuso writes in chat: what went out, the numbers per channel (and from Analytics, if connected), what worked, what didn't.
+1. Opens Results and taps "Ask Cuso what worked", or at month end Cuso writes in chat: what went out, the numbers per channel (and from Analytics, if connected), what worked, what didn't.
 2. He proposes next month: more of what worked, less of what didn't, any change of pace or budget.
 3. The owner changes what they disagree with in chat ("more LinkedIn, drop X") and approves.
 4. Next month's pieces appear on the Calendar.

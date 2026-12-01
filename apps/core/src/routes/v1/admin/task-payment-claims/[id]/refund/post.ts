@@ -1,6 +1,5 @@
 import { createRoute } from "@hono/zod-openapi";
 import { conflict } from "@/helpers/error";
-import { requireMainnetMasumiPayment } from "@/helpers/mainnet-masumi-payment";
 import { jsonErrorResponse, jsonSuccessResponse } from "@/helpers/openapi";
 import { ok } from "@/helpers/response";
 import {
@@ -44,8 +43,13 @@ const route = createRoute({
     ),
     401: jsonErrorResponse("Unauthorized"),
     403: jsonErrorResponse("Forbidden"),
-    409: jsonErrorResponse("Conflict - claim is not available for review"),
+    409: jsonErrorResponse(
+      "Conflict - claim is not available for review, or another action changed the claim before this one closed it; or, on Preprod, Preprod's generation changed during the request (kind soko_bot_network_stale)",
+    ),
     422: jsonErrorResponse("Unprocessable Entity - validation failed"),
+    503: jsonErrorResponse(
+      "Service Unavailable - Preprod's state could not be read (kind preprod_control_unavailable); try again later",
+    ),
   },
 });
 
@@ -54,21 +58,16 @@ export default function mount(app: OpenAPIHonoWithAuth) {
     const { id } = c.req.valid("param");
     const { reason } = c.req.valid("json");
     const operator = requireAdminAuthContext(c.var.authContext);
-    requireMainnetMasumiPayment(c.var.networkScope);
     // Today's deployment also handles a Preprod header while the switch is
     // off. Only the split layout passes the request's scope to the service.
     const scope = networkUsesSharedSchema()
       ? createNetworkScope("mainnet")
       : c.var.networkScope;
-    const result = await refundReviewedTaskPaymentClaim(
-      // The guard above keeps Preprod recovery closed until claims have their generation fence.
-      scope,
-      {
-        claimId: id,
-        operatorId: operator.userId,
-        reason,
-      },
-    );
+    const result = await refundReviewedTaskPaymentClaim(scope, {
+      claimId: id,
+      operatorId: operator.userId,
+      reason,
+    });
     if (result.status === "skipped") {
       throw conflict("Task payment claim is not available for review");
     }

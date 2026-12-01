@@ -73,13 +73,38 @@ function reportUnavailable(error: unknown): void {
 }
 
 /** One statement for both rows. Throws on a failed read or an invalid value. */
-async function readControl(db: DbClient): Promise<KnownPreprodControl> {
-  return controlOf(
-    await db.syncMetadata.findMany({
-      where: { key: { in: [PREPROD_PAUSE_KEY, PREPROD_GENERATION_KEY] } },
-      select: { key: true, cursorId: true },
-    }),
-  );
+async function readControl(
+  db: DbClient,
+  { admittedClaim }: ControlReadOptions = {},
+): Promise<KnownPreprodControl> {
+  const rows = await db.syncMetadata.findMany({
+    where: { key: { in: [PREPROD_PAUSE_KEY, PREPROD_GENERATION_KEY] } },
+    select: { key: true, cursorId: true },
+  });
+  if (admittedClaim)
+    requireClaimPause(rows.find((row) => row.key === PREPROD_PAUSE_KEY));
+  return controlOf(rows);
+}
+
+interface ControlReadOptions {
+  /**
+   * Read for a Task payment claim's work, which passes a pause: a missing
+   * pause row, or one holding a value the switch does not store, is
+   * unreadable, not paused, as in the claim's own fence.
+   */
+  admittedClaim?: true;
+}
+
+/** A claim passes a pause, so its pause row must exist and hold a stored value. */
+function requireClaimPause(pause: { cursorId: string | null } | undefined) {
+  if (!pause) {
+    throw new Error(`Preprod pause row is missing: ${PREPROD_PAUSE_KEY}`);
+  }
+  if (pause.cursorId !== OPEN && pause.cursorId !== PAUSED) {
+    throw new Error(
+      `Preprod pause is not a stored value: ${JSON.stringify(pause.cursorId)}`,
+    );
+  }
 }
 
 function controlOf(
@@ -109,9 +134,10 @@ function controlOf(
 /** Preprod's control, read now. A failed read is `unavailable`, and recorded. */
 export async function readPreprodControl(
   db: DbClient = prisma,
+  options: ControlReadOptions = {},
 ): Promise<PreprodControl> {
   try {
-    return await readControl(db);
+    return await readControl(db, options);
   } catch (error) {
     reportUnavailable(error);
     return { state: "unavailable" };
@@ -424,17 +450,8 @@ export async function networkStamp(
     }
     // A claim passes a pause, so its pause row must hold a value the switch
     // stores: other text or NULL is unreadable, not paused.
-    const pauseValue = pause[0]?.cursorId;
-    if (
-      typeof input !== "string" &&
-      input.admittedClaim === true &&
-      pauseValue !== OPEN &&
-      pauseValue !== PAUSED
-    ) {
-      throw new Error(
-        `Preprod pause is not a stored value: ${JSON.stringify(pauseValue)}`,
-      );
-    }
+    if (typeof input !== "string" && input.admittedClaim === true)
+      requireClaimPause(pause[0]);
     control = controlOf([
       ...pause,
       ...generation.filter((row) => row.key !== null),
