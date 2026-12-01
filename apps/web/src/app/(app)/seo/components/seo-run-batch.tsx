@@ -30,60 +30,64 @@ export function SeoRunBatchSummary({
   const t = useTranslations("App.Seo.runs.batch");
   const titleId = useId();
   const issuesOf = (check: SeoRunBatchCheck) =>
-    check.issues === null
-      ? t("noResult")
-      : t("issueCount", { count: check.issues });
-  const { pageCheck } = batch;
+    check.issues !== null
+      ? t("issueCount", { count: check.issues })
+      : check.status === "requested" || check.status === "running"
+        ? t("noResultYet")
+        : t("noResult");
+  const { audits, pageCheck } = batch;
   return (
     <section
       aria-labelledby={titleId}
       className="bg-background basis-full space-y-3 rounded-lg p-3"
     >
       <h4 id={titleId} className="text-sm font-medium">
-        {t("title", { count: batch.audits.length })}
+        {audits.length ? t("title", { count: audits.length }) : t("pageCheck")}
         <span className="text-muted-foreground font-normal">
           {" · "}
-          {t(`state.${batch.state}`)}
+          {t(`state.${batch.state}`, { count: batch.failed })}
         </span>
       </h4>
-      <Table>
-        <TableHeader>
-          <TableRow>
-            <TableHead>{t("site")}</TableHead>
-            <TableHead>{t("status")}</TableHead>
-            <TableHead>{t("issues")}</TableHead>
-            <TableHead>
-              <span className="sr-only">{t("report")}</span>
-            </TableHead>
-          </TableRow>
-        </TableHeader>
-        <TableBody>
-          {batch.audits.map((audit) => {
-            const site = audit.host ?? audit.pageUrls[0] ?? "";
-            return (
-              <TableRow key={audit.analysisId}>
-                <TableCell className="max-w-48 truncate" title={site}>
-                  {site}
-                </TableCell>
-                <TableCell>{t(`checkStatus.${audit.status}`)}</TableCell>
-                <TableCell>{issuesOf(audit)}</TableCell>
-                <TableCell className="text-end">
-                  <SeoReportFiles
-                    model={model}
-                    versions={versions.filter(
-                      (version) => version.taskId === audit.taskId,
-                    )}
-                    label={t("openReport")}
-                    ariaLabel={t("openReportFor", { site })}
-                  />
-                </TableCell>
-              </TableRow>
-            );
-          })}
-        </TableBody>
-      </Table>
-      {pageCheck ? (
+      {audits.length ? (
         <Table>
+          <TableHeader>
+            <TableRow>
+              <TableHead>{t("site")}</TableHead>
+              <TableHead>{t("status")}</TableHead>
+              <TableHead>{t("issues")}</TableHead>
+              <TableHead>
+                <span className="sr-only">{t("report")}</span>
+              </TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {audits.map((audit) => {
+              const { site } = audit;
+              return (
+                <TableRow key={audit.analysisId}>
+                  <TableCell className="max-w-48 truncate" title={site}>
+                    {site}
+                  </TableCell>
+                  <TableCell>{t(`checkStatus.${audit.status}`)}</TableCell>
+                  <TableCell>{issuesOf(audit)}</TableCell>
+                  <TableCell className="text-end">
+                    <SeoReportFiles
+                      model={model}
+                      versions={versions.filter(
+                        (version) => version.taskId === audit.taskId,
+                      )}
+                      label={t("openReport")}
+                      ariaLabel={t("openReportFor", { site })}
+                    />
+                  </TableCell>
+                </TableRow>
+              );
+            })}
+          </TableBody>
+        </Table>
+      ) : null}
+      {pageCheck ? (
+        <Table className="caption-top">
           <caption className="text-muted-foreground px-2 pb-1 text-start text-xs">
             {[
               t("pageCheck"),

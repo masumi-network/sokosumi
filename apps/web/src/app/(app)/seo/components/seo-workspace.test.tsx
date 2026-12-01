@@ -2243,17 +2243,45 @@ describe("SEO workspace integration", () => {
         ),
     ).toEqual([
       ["a.example.com", "Done", "4 issues"],
-      ["b.example.com", "Failed", "No result yet"],
+      ["b.example.com", "Failed", "No result"],
     ]);
     expect(
       within(audits).getByRole("button", {
         name: "Open the report for a.example.com",
       }),
     ).toBeEnabled();
-    expect(checks).toHaveAccessibleName(
-      "Free page check · Done · No result yet",
-    );
+    expect(checks).toHaveAccessibleName("Free page check · Done · No result");
+    // The caption names the table over it, not under the page list.
+    expect(checks).toHaveClass("caption-top");
     expect(within(checks).getByText("https://c.example.com/")).toBeVisible();
+  });
+
+  it("shows a batch that failed before the first run, and a page check alone without an empty audit table", () => {
+    const workspace = seoTestWorkspace();
+    workspace.metrics = [seoTestMetric()];
+    workspace.runs = [];
+    workspace.observations = [];
+    const check = {
+      id: "check",
+      kind: "page_check" as const,
+      status: "failed" as const,
+      taskId: "task-check",
+      pageIds: [workspace.pages[0].id],
+      scopeVersion: 1,
+      createdAt: new Date("2026-11-12T09:00:00Z"),
+      batchId: "batch-1",
+    };
+    workspace.analyses = [check];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => Response.json(workspace)),
+    );
+    renderWorkspace(workspace, "?tab=traffic");
+    const summary = screen.getByRole("region", {
+      name: "Free page check · Failed",
+    });
+    expect(within(summary).getAllByRole("table")).toHaveLength(1);
+    expect(screen.queryByText(/0 full audits/)).toBeNull();
   });
 
   it("puts the runs on a timeline, newest on the right, with the date filter below the checks", async () => {

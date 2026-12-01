@@ -15490,7 +15490,7 @@
           "state": {
             "running": "Läuft",
             "completed": "Fertig",
-            "partial": "Teilweise fertig: eine Prüfung ist fehlgeschlagen",
+            "partial": "Teilweise fertig: {count, plural, one {eine Prüfung ist fehlgeschlagen} other {# Prüfungen sind fehlgeschlagen}}",
             "failed": "Fehlgeschlagen"
           },
           "checkStatus": {
@@ -15505,7 +15505,8 @@
           "issues": "Probleme",
           "report": "Bericht",
           "issueCount": "{count, plural, one {# Problem} other {# Probleme}}",
-          "noResult": "Noch kein Ergebnis",
+          "noResult": "Kein Ergebnis",
+          "noResultYet": "Noch kein Ergebnis",
           "pageCheck": "Kostenlose Seitenprüfung",
           "page": "Seite",
           "openReport": "Bericht öffnen",

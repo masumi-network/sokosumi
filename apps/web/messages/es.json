@@ -15490,7 +15490,7 @@
           "state": {
             "running": "En curso",
             "completed": "Terminada",
-            "partial": "Terminada en parte: una comprobación falló",
+            "partial": "Terminada en parte: {count, plural, one {una comprobación falló} other {# comprobaciones fallaron}}",
             "failed": "Falló"
           },
           "checkStatus": {
@@ -15505,7 +15505,8 @@
           "issues": "Problemas",
           "report": "Informe",
           "issueCount": "{count, plural, one {# problema} other {# problemas}}",
-          "noResult": "Aún sin resultado",
+          "noResult": "Sin resultado",
+          "noResultYet": "Aún sin resultado",
           "pageCheck": "Comprobación de página gratis",
           "page": "Página",
           "openReport": "Abrir informe",

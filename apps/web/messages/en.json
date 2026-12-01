@@ -15490,7 +15490,7 @@
           "state": {
             "running": "Running",
             "completed": "Done",
-            "partial": "Partly done: a check failed",
+            "partial": "Partly done: {count, plural, one {a check failed} other {# checks failed}}",
             "failed": "Failed"
           },
           "checkStatus": {
@@ -15505,7 +15505,8 @@
           "issues": "Issues",
           "report": "Report",
           "issueCount": "{count, plural, one {# issue} other {# issues}}",
-          "noResult": "No result yet",
+          "noResult": "No result",
+          "noResultYet": "No result yet",
           "pageCheck": "Free page check",
           "page": "Page",
           "openReport": "Open report",

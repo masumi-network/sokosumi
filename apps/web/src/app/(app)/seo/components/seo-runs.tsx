@@ -20,6 +20,7 @@ import {
   seoNextScheduledCheck,
   seoRunBatches,
   seoRunBatchInView,
+  seoRunBatchPartialDays,
   seoRunCountDays,
   seoRunDays,
   seoStopRuleCheck,
@@ -130,19 +131,19 @@ export function SeoRuns({
     (model.updating &&
       (model.data.observations.some((row) => row.sourceTaskId) ||
         model.data.analyses.some((row) => row.taskId)));
-  if (!shown && !runButton && !showReports) return null;
+  const inView = days.find((entry) => entry.selected);
+  const batches = seoRunBatches(model.data, now);
+  // A request of focus pages is one entry: its day says so where one of its checks failed.
+  const partialDays = seoRunBatchPartialDays(batches);
+  // A batch whose checks all failed saved no run: the card still shows it, also before the first run.
+  const batch = seoRunBatchInView(batches, {
+    day: inView?.day,
+    latest: !model.filters.from && !model.filters.to,
+  });
+  if (!shown && !runButton && !showReports && !batch) return null;
   const dayOf = (at: Date, formatter = format) =>
     // The day of the filter: a run late in the evening west of UTC is on the next day.
     formatter.dateTime(at, { month: "short", day: "numeric", timeZone: "UTC" });
-  const inView = days.find((entry) => entry.selected);
-  const batches = seoRunBatches(model.data);
-  // A request of focus pages is one entry: its day says so where one of its checks failed.
-  const partialDays = new Set(
-    batches
-      .filter((batch) => batch.state === "partial")
-      .map((batch) => batch.day),
-  );
-  const batch = seoRunBatchInView(batches, inView?.day);
   const stops = days.toReversed();
   const countDays = seoRunCountDays(days);
   const { from, to } = model.filters;
@@ -486,9 +487,9 @@ export function SeoRuns({
         ) : null}
       </div>
       {/* The checks one request of focus pages started: outside the date controls, under them. */}
-      {shown && batch ? (
+      {batch ? (
         <SeoRunBatchSummary
-          key={model.viewerKey}
+          key={`${model.viewerKey}:${batch.id}`}
           batch={batch}
           model={model}
           versions={versions}
