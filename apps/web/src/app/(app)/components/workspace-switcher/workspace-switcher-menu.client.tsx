@@ -127,7 +127,7 @@ interface ActiveOrganizationHeaderProps {
 /**
  * The organization you are in and what you can do there, pinned above the
  * list so scrolling a long list never takes it out of view. Owners and admins
- * invite; everyone reaches the member list and settings.
+ * invite and reach the organization's settings; members reach the Team page.
  */
 function ActiveOrganizationHeader({
   sessionUser,
@@ -184,7 +184,7 @@ function ActiveOrganizationHeader({
             )}
             disabled={disabled}
           >
-            <Link href="/organization">
+            <Link href={canInvite ? "/organization" : "/company/team"}>
               <Settings className="text-current" />
               {canInvite ? t("organizationSettings") : t("membersAndSettings")}
             </Link>

@@ -5,7 +5,7 @@ import type {
   OrganizationRecord,
 } from "@sokosumi/core-client";
 import { useTranslations } from "next-intl";
-import { type Dispatch, type SetStateAction, useRef, useState } from "react";
+import { type Dispatch, type SetStateAction, useState } from "react";
 import {
   AlertDialog,
   AlertDialogContent,
@@ -38,8 +38,6 @@ export default function OrganizationRemoveModal({
 }: OrganizationRemoveModalProps) {
   const t = useTranslations("Components.Organizations.RemoveModal");
   const [isLoading, setIsLoading] = useState(false);
-  // Set by "Go to members" so closing lands on the members card, not the Delete button.
-  const focusMembers = useRef(false);
 
   const handleOpenChange = (open: boolean) => {
     if (isLoading) {
@@ -50,29 +48,13 @@ export default function OrganizationRemoveModal({
 
   return (
     <AlertDialog open={open} onOpenChange={handleOpenChange}>
-      <AlertDialogContent
-        className="w-md"
-        onCloseAutoFocus={(event) => {
-          const members = focusMembers.current
-            ? document.getElementById("members")
-            : null;
-          focusMembers.current = false;
-          if (!members) return;
-          event.preventDefault();
-          members.focus({ preventScroll: true });
-          members.scrollIntoView({ block: "start" });
-        }}
-      >
+      <AlertDialogContent className="w-md">
         {blockers.length > 0 && !preflightFailed ? (
           <OrganizationRemoveBlocked
             organization={organization}
             blockers={blockers}
             otherMemberCount={otherMemberCount}
             isActiveOrganization={isActiveOrganization}
-            onGoToMembers={() => {
-              focusMembers.current = true;
-              onOpenChange(false);
-            }}
           />
         ) : (
           <>

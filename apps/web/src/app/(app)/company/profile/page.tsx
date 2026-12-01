@@ -1,5 +1,7 @@
 import type { Metadata } from "next";
 import { getTranslations } from "next-intl/server";
+import OrganizationInformation from "@/app/organizations/[organizationSlug]/components/organization-information";
+import { userService } from "@/lib/services/user.service";
 import {
   CompanyPage,
   OwnerOnlyNotice,
@@ -16,16 +18,30 @@ export async function generateMetadata(): Promise<Metadata> {
 }
 
 export default async function CompanyProfilePage() {
-  const [{ company }, t] = await Promise.all([
+  const [{ session, company }, t, memberships] = await Promise.all([
     loadCompanyPage(),
     getTranslations("App.Company"),
+    userService.getMyMembersWithOrganizations(),
   ]);
-  if (!company) return <PersonalWorkspaceNotice title={t("tabs.profile")} />;
+  const membership = memberships.find(
+    (candidate) =>
+      candidate.organizationId === session.session.activeOrganizationId,
+  );
+  if (!company || !membership)
+    return <PersonalWorkspaceNotice title={t("tabs.profile")} />;
   if (!company.access.manage)
     return <OwnerOnlyNotice title={t("tabs.profile")} />;
   return (
     <CompanyPage title={t("tabs.profile")}>
-      <ProfilePanel company={company} />
+      <ProfilePanel
+        company={company}
+        organization={
+          <OrganizationInformation
+            organization={membership.organization}
+            member={membership}
+          />
+        }
+      />
     </CompanyPage>
   );
 }

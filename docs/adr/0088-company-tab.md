@@ -17,6 +17,8 @@ utxo AG keeps its legal details in a data room, its team in people's heads, holi
 - **No second pipeline.** `company_round` holds name, target, pre-money, instrument, status and close date. What investors committed is the sum of `fundraising_prospect.committedUsd` at stage `COMMITTED`, shown with a link to `/fundraising` when the organization has Fundraising (the existing `FUNDRAISING_ORGANIZATION_IDS` gate); otherwise it reads as not tracked and no link shows.
 - **Raise documents are the rooms' `Documents` folders, nothing else.** The Fundraising page lists, per data room, the files in its `Documents` folder as Files holds them, and uploads into that folder. There is no document table: Files is the source of truth for what a room holds. Compensation and holidays never flow to a room.
 
+- **The organization page keeps the money and the knife.** Members and invitations moved to Company › Team, the name, logo, slug, website and DESIGN.md to Company › Profile. `/organization` keeps billing details, seats, spend, vendor grants, coworker access, the stand-up and deleting the organization; the account menu's Organization entry is gone. One place for who works here, one for what the company is, one for what it pays.
+
 ## Considered options
 
 - **Profile fields as columns.** Rejected: the rooms already parse the `DataRoomCompany` JSON, so one JSON column keeps the two in step without a mapper.
