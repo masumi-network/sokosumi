@@ -36,6 +36,8 @@ const EXCLUDED_PATHS = [
   "/share/",
   "/n/",
   "/health",
+  // The crawler info page: site owners and Cloudflare read it with no session.
+  "/bots/",
   "/robots.txt",
   "/sitemap.xml",
   "/manifest.json",
