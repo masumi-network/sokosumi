@@ -27,8 +27,8 @@ import { taskService } from "@/lib/services/task.service";
 import type { CoworkerOption } from "@/lib/types/coworker";
 import { collectCursorPages } from "@/lib/utils/collect-cursor-pages";
 import {
+  AGENDA_DAYS,
   addDays,
-  dayKeys,
   stitchCollapsed,
   weekStartOf,
 } from "./calendar-model";
@@ -40,8 +40,6 @@ import {
 } from "./calendar-types";
 
 const CALENDAR_PAGE_SIZE = 100;
-/** Agenda and Team look two weeks ahead. */
-export const AGENDA_DAYS = 14;
 const DAY_MS = 24 * 60 * 60 * 1000;
 /** Core refuses a range further out than this; the month arrows stop there. */
 const HORIZON_DAYS = 90;
@@ -124,11 +122,6 @@ export function calendarRangeDays(
 
 function isDayKey(value: string | undefined): value is string {
   return Boolean(value && /^\d{4}-\d{2}-\d{2}$/.test(value));
-}
-
-/** A `yyyy-MM-dd` list the month grid needs for `date`; exported for the Month view. */
-export function monthGridDays(date: string): string[] {
-  return dayKeys(weekStartOf(`${date.slice(0, 7)}-01`), 42);
 }
 
 export async function loadCalendarPageContext(

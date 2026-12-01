@@ -27,6 +27,8 @@ export function layerStyle(type: CalendarType) {
 }
 
 export const HOUR_PX = 48;
+/** Agenda and Team look two weeks ahead. */
+export const AGENDA_DAYS = 14;
 /** A run has no duration; it is drawn as a thin row of 20 minutes. */
 const RUN_MS = 20 * 60 * 1000;
 /** A plan without an end (a post, an issue) is drawn half an hour tall. */
@@ -72,6 +74,11 @@ export function weekStartOf(dayKey: string): string {
 
 export function dayKeys(from: string, count: number): string[] {
   return Array.from({ length: count }, (_, index) => addDays(from, index));
+}
+
+/** The 42 `yyyy-MM-dd` days of the Month grid around `date`, Monday first. */
+export function monthGridDays(date: string): string[] {
+  return dayKeys(weekStartOf(`${date.slice(0, 7)}-01`), 42);
 }
 
 /** 0 is Monday, 6 is Sunday. */

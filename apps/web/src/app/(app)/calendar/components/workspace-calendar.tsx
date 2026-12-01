@@ -28,11 +28,13 @@ import { useQueryStates } from "nuqs";
 import { type ReactNode, useRef, useState } from "react";
 import { toast } from "sonner";
 import {
+  AGENDA_DAYS,
   addDays,
   dayKeys,
   entryDetail,
   entryTitle,
   firstName,
+  monthGridDays,
   weekStartOf,
 } from "@/app/calendar/calendar-model";
 import {
@@ -46,7 +48,6 @@ import {
   calendarTypeOf,
   selectedCalendarTypes,
 } from "@/app/calendar/calendar-types";
-import { AGENDA_DAYS, monthGridDays } from "@/app/calendar/load-calendar-page";
 import type { QuickAddParse } from "@/app/calendar/quick-add-parser";
 import { repeatCron } from "@/app/calendar/quick-add-parser";
 import { useCreateTaskModal } from "@/app/tasks/components/create-task-modal";
