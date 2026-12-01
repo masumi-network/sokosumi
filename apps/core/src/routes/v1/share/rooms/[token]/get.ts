@@ -9,6 +9,7 @@ import {
   toDataRoomTreeRowDto,
 } from "@/schemas/data-room.schema";
 import { readDataRoomCompany } from "@/schemas/data-room-company.schema";
+import { workspaceCompanyLegal } from "@/services/company.service";
 import { resolveDataRoomViewer } from "@/services/data-room-access.service";
 import { dataRoomName } from "@/services/data-room-email.service";
 import {
@@ -60,9 +61,10 @@ export default function mount(app: OpenAPIHono) {
           rows: [],
         }),
       );
-    const [files, order] = await Promise.all([
+    const [files, order, legal] = await Promise.all([
       listDataRoomFiles(room),
       dataRoomOrder(room.id),
+      workspaceCompanyLegal(room.workspaceId),
     ]);
     return ok(
       c,
@@ -70,7 +72,7 @@ export default function mount(app: OpenAPIHono) {
         ...base,
         state: "in",
         welcomeNote: room.welcomeNote,
-        company: readDataRoomCompany(room.company),
+        company: legal ?? readDataRoomCompany(room.company),
         viewer: { email: viewer.member.email, name: viewer.member.name },
         rows: buildDataRoomTree({ files, order, member: viewer.member }).map(
           toDataRoomTreeRowDto,

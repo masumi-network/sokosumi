@@ -7,6 +7,8 @@ import type {
   DataRoomTreeRow,
 } from "@sokosumi/core-client";
 import { useQueryClient } from "@tanstack/react-query";
+import { ArrowUpRight } from "lucide-react";
+import Link from "next/link";
 import { useTranslations } from "next-intl";
 import { useId, useState } from "react";
 import { toast } from "sonner";
@@ -38,10 +40,11 @@ type TextField = Exclude<
 type RepresentativeField =
   `${"eu" | "uk"}.${keyof DataRoomCompanyRepresentative}`;
 type Field = TextField | RepresentativeField | "websites";
-type Draft = Record<Field, string>;
+export type CompanyDraft = Record<Field, string>;
+type Draft = CompanyDraft;
 
 /** Each section's fields, in page order; true marks a multi-line field. */
-const SECTIONS: { title: string; fields: [Field, boolean?][] }[] = [
+export const SECTIONS: { title: string; fields: [Field, boolean?][] }[] = [
   {
     title: "company",
     fields: [
@@ -77,7 +80,7 @@ const SECTIONS: { title: string; fields: [Field, boolean?][] }[] = [
   },
 ];
 
-function toDraft(company: DataRoomCompany | null): Draft {
+export function toDraft(company: DataRoomCompany | null): Draft {
   return {
     legalName: company?.legalName ?? "",
     legalForm: company?.legalForm ?? "",
@@ -139,6 +142,52 @@ export function companyFromDraft(
   };
 }
 
+/**
+ * The workspace's Company profile, which this room shows in place of its own
+ * details: read here, changed on the Company tab.
+ */
+function ProfileCompany({ company }: { company: DataRoomCompany }) {
+  const t = useTranslations("App.Drive.DataRoom.Company");
+  const draft = toDraft(company);
+  return (
+    <div className={cn(HOLDER_ITEM_CLASS, "grid gap-6 p-4")}>
+      <p className="text-muted-foreground text-sm">{t("fromProfile")}</p>
+      {SECTIONS.map((section) => {
+        const filled = section.fields.filter(([field]) => draft[field].trim());
+        if (filled.length === 0) return null;
+        return (
+          <section key={section.title} className="grid gap-3">
+            <h3 className="text-sm font-medium">
+              {t(`sections.${section.title}`)}
+            </h3>
+            <dl className="divide-border grid divide-y text-sm">
+              {filled.map(([field]) => (
+                <div
+                  key={field}
+                  className="grid gap-0.5 py-2 first:pt-0 last:pb-0 sm:grid-cols-[12rem_1fr] sm:gap-4"
+                >
+                  <dt className="text-muted-foreground">
+                    {t(`fields.${field}`)}
+                  </dt>
+                  <dd className="min-w-0 break-words whitespace-pre-line">
+                    {draft[field]}
+                  </dd>
+                </div>
+              ))}
+            </dl>
+          </section>
+        );
+      })}
+      <Button asChild variant="outline" className="justify-self-start">
+        <Link href="/company?tab=profile">
+          {t("editInCompany")}
+          <ArrowUpRight aria-hidden className="size-4" />
+        </Link>
+      </Button>
+    </div>
+  );
+}
+
 /** The room's Company page: the company's legal details, shown to viewers. */
 export function DataRoomCompanyPanel({
   store,
@@ -158,6 +207,9 @@ export function DataRoomCompanyPanel({
   );
   const [busy, setBusy] = useState(false);
   const folders = rows.filter((row) => row.kind === "folder");
+
+  if (room.companyFromProfile && room.company)
+    return <ProfileCompany company={room.company} />;
 
   return (
     <form

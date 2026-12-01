@@ -3551,4 +3551,79 @@ export const CLI_SURFACE_FIXTURES: Record<string, CliSurfaceFixture> = {
       "query=gmail",
     ],
   },
+  // Company tab (docs/adr/0088-company-tab.md).
+  "GET /company": { argv: [...API, "company", "get"] },
+  "PUT /company/profile": {
+    argv: [
+      ...API,
+      "company",
+      "set-profile",
+      "--input-json",
+      '{"legal":{"legalName":"utxo AG"}}',
+    ],
+  },
+  "POST /company/people": {
+    argv: [
+      ...API,
+      "company",
+      "add-person",
+      "--input-json",
+      '{"name":"Ada Lovelace","roleTitle":"CTO"}',
+    ],
+  },
+  "DELETE /company/people/{id}": {
+    argv: [
+      ...API,
+      "company",
+      "remove-person",
+      "01a20919-0000-7000-8000-000000000011",
+    ],
+  },
+  "POST /company/leave": {
+    argv: [
+      ...API,
+      "company",
+      "add-leave",
+      "--input-json",
+      '{"personId":"01a20919-0000-7000-8000-000000000011","from":"2026-12-24","to":"2026-12-31"}',
+    ],
+  },
+  "DELETE /company/leave/{id}": {
+    argv: [
+      ...API,
+      "company",
+      "remove-leave",
+      "01a20919-0000-7000-8000-000000000011",
+    ],
+  },
+  "GET /company/leave/export.csv": {
+    argv: [...API, "company", "export-leave"],
+  },
+  "POST /company/rounds": {
+    argv: [
+      ...API,
+      "company",
+      "add-round",
+      "--input-json",
+      '{"name":"Seed","targetUsd":2000000}',
+    ],
+  },
+  "PATCH /company/rounds/{id}": {
+    argv: [
+      ...API,
+      "company",
+      "update-round",
+      "01a20919-0000-7000-8000-000000000011",
+      "--input-json",
+      '{"status":"OPEN"}',
+    ],
+  },
+  "DELETE /company/rounds/{id}": {
+    argv: [
+      ...API,
+      "company",
+      "remove-round",
+      "01a20919-0000-7000-8000-000000000011",
+    ],
+  },
 };

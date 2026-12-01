@@ -14,6 +14,7 @@ import {
   toDataRoomMemberDto,
   toDataRoomTreeRowDto,
 } from "@/schemas/data-room.schema";
+import { workspaceCompanyLegal } from "@/services/company.service";
 import {
   buildDataRoomTree,
   dataRoomOrder,
@@ -56,18 +57,19 @@ export default function mount(app: OpenAPIHonoWithAuth) {
     });
     const room = await requireOwnedDataRoom(store, c.req.valid("param").id);
     const inOrganization = store.scope === "organization";
-    const [members, files, order, colleagues, canChooseColleagues] =
+    const [members, files, order, colleagues, canChooseColleagues, legal] =
       await Promise.all([
         listDataRoomMembers(room),
         listDataRoomFiles(room),
         dataRoomOrder(room.id),
         inOrganization ? listDataRoomColleagues(room.id) : null,
         canChooseDataRoomColleagues(room, store.actor),
+        workspaceCompanyLegal(room.workspaceId),
       ]);
     return ok(
       c,
       dataRoomDetailSchema.parse({
-        room: toDataRoomDto(room),
+        room: toDataRoomDto(room, legal),
         members: members.map(toDataRoomMemberDto),
         rows: buildDataRoomTree({ files, order }).map(toDataRoomTreeRowDto),
         colleagues,

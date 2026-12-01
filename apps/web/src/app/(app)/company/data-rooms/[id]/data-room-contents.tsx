@@ -2,9 +2,9 @@
 
 import type { DataRoomTreeRow } from "@sokosumi/core-client";
 import { useQueryClient } from "@tanstack/react-query";
-import { ArrowDown, ArrowUp, File, Folder } from "lucide-react";
+import { ArrowDown, ArrowUp, File, Folder, Upload } from "lucide-react";
 import { useTranslations } from "next-intl";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { HOLDER_ITEM_CLASS } from "@/components/ui/holder-surface";
@@ -13,6 +13,7 @@ import {
   dataRoomRefusal,
   saveDataRoomOrder,
 } from "@/lib/utils/data-room.client";
+import { uploadDriveFile } from "@/lib/utils/drive-file-upload.client";
 import type { FileStore } from "@/lib/utils/file-search.client";
 import { invalidateDrive } from "@/queries/drive";
 
@@ -73,28 +74,91 @@ export function orderEntries(
 export function DataRoomContents({
   store,
   roomId,
+  folderPath,
   rows,
 }: {
   store: FileStore;
   roomId: string;
+  /** The room's folder in Files, where uploads from here land. */
+  folderPath: string;
   rows: DataRoomTreeRow[];
 }) {
   const t = useTranslations("App.Drive.DataRoom.Contents");
   const queryClient = useQueryClient();
   const [order, setOrder] = useState(rows);
   const [busy, setBusy] = useState(false);
+  const [uploading, setUploading] = useState(false);
+  const fileInput = useRef<HTMLInputElement>(null);
   const changed = order.some((row, index) => row.path !== rows[index]?.path);
+
+  // The room is its folder in Files: an upload here is an upload there.
+  // A FileList is live: the input's reset below empties it, so copy it first.
+  async function upload(files: File[]) {
+    setUploading(true);
+    let failed = 0;
+    for (const file of files) {
+      try {
+        await uploadDriveFile(file, {
+          ...(store.scope === "org"
+            ? { scope: "org", organizationId: store.organizationId ?? "" }
+            : { scope: "me" }),
+          folder: folderPath,
+        });
+      } catch {
+        failed += 1;
+      }
+    }
+    void invalidateDrive(queryClient, store);
+    setUploading(false);
+    if (failed > 0) toast.error(t("uploadFailed", { count: failed }));
+    else toast.success(t("uploaded", { count: files.length }));
+  }
+
+  const uploadControl = (
+    <>
+      <input
+        ref={fileInput}
+        type="file"
+        multiple
+        className="sr-only"
+        aria-label={t("upload")}
+        onChange={(event) => {
+          if (event.target.files?.length)
+            void upload(Array.from(event.target.files));
+          event.target.value = "";
+        }}
+      />
+      <Button
+        type="button"
+        variant="outline"
+        size="sm"
+        loading={uploading}
+        onClick={() => fileInput.current?.click()}
+      >
+        <Upload aria-hidden className="size-4" />
+        {t("upload")}
+      </Button>
+    </>
+  );
 
   if (rows.length === 0)
     return (
-      <p className={cn(HOLDER_ITEM_CLASS, "text-muted-foreground p-4 text-sm")}>
-        {t("empty")}
-      </p>
+      <div
+        className={cn(HOLDER_ITEM_CLASS, "grid justify-items-start gap-3 p-4")}
+      >
+        <p className="text-muted-foreground text-sm">{t("empty")}</p>
+        {uploadControl}
+      </div>
     );
 
   return (
     <div className="grid gap-2">
-      <p className="text-muted-foreground px-1 text-sm">{t("hint")}</p>
+      <div className="flex flex-wrap items-center gap-2 px-1">
+        <p className="text-muted-foreground min-w-0 flex-1 text-sm">
+          {t("hint")}
+        </p>
+        {uploadControl}
+      </div>
       <ul className={cn(HOLDER_ITEM_CLASS, "divide-border divide-y")}>
         {order.map((row) => {
           const Icon = row.kind === "folder" ? Folder : File;

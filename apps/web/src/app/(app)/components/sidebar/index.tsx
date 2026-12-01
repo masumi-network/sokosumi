@@ -88,6 +88,7 @@ interface SidebarProps {
   accountFooter: ReactNode;
   chatList: ReactNode;
   newsletterEnabled: boolean;
+  companyManage: boolean;
 }
 
 export default function Sidebar({
@@ -95,6 +96,7 @@ export default function Sidebar({
   accountFooter,
   chatList,
   newsletterEnabled,
+  companyManage,
 }: SidebarProps) {
   return (
     <ShadcnSidebar
@@ -113,7 +115,10 @@ export default function Sidebar({
               <SidebarProjectScope />
             </Suspense>
             <div className={SIDEBAR_PROJECT_SCOPED_CLASS}>
-              <MenuItems newsletterEnabled={newsletterEnabled} />
+              <MenuItems
+                newsletterEnabled={newsletterEnabled}
+                companyManage={companyManage}
+              />
             </div>
           </SidebarContextPanel>
         </div>
