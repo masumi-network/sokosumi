@@ -1,5 +1,13 @@
 import { randomBytes } from "node:crypto";
-import { access, mkdtemp, readFile, rm } from "node:fs/promises";
+import {
+  access,
+  mkdir,
+  mkdtemp,
+  readdir,
+  readFile,
+  rm,
+  writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Client } from "pg";
@@ -22,10 +30,16 @@ import {
 import { summarizeTable } from "../network-rehearsal/checks.js";
 import {
   type Connect,
+  countedRelations,
+  markdownText,
+  type Plan,
   type PlanConfig,
+  PlanRefusal,
   planPreprodReset,
   prismaModels,
+  publish,
   runPreprodReset,
+  taggedNetworkTables,
   taggedSharedTables,
 } from "./plan.js";
 
@@ -42,6 +56,7 @@ const CONFIG: PlanConfig = {
   generationKey: "network-generation:preprod",
   purchaseDiffKey: "preprod:purchase-diff-sync:v2",
   taggedTables: taggedSharedTables(prismaModels()),
+  networkTaggedTables: taggedNetworkTables(prismaModels()),
   settledTurnStatuses: ["COMPLETED", "FAILED", "CANCELLED"],
   lockTimeoutMs: 60_000,
 };
@@ -59,7 +74,7 @@ async function refusal(
 ) {
   const lines: string[] = [];
   const out: string[] = [];
-  const code = await runPreprodReset(args, url, config, {
+  const code = await runPreprodReset(args, url, () => config, {
     connect,
     log: (line) => out.push(line),
     error: (line) => lines.push(line),
@@ -91,12 +106,67 @@ describe("row 1, before any connection", () => {
       "postgresql://fixture@branch-pooler.example/fixture",
       /row 1 \(database URL\)/,
     ],
+    [
+      "a host spelled with percent-encoding",
+      ["plan", "--allow-host", "127.0.0.%31"],
+      "postgresql://fixture@127.0.0.%31/fixture",
+      /row 1 \(database URL\): Spell the database host without percent-encoding/,
+    ],
   ])("refuses %s", async (_label, args, input, message) => {
     const { code, lines, out } = await refusal(args, input);
     expect(code).toBe(1);
     expect(lines).toHaveLength(1);
     expect(lines[0]).toMatch(message);
     expect(out).toEqual([]);
+  });
+
+  it("refuses a driver that cannot be built inside row 1", async () => {
+    const { lines } = await refusal(
+      ["plan", "--allow-host", HOST],
+      url,
+      CONFIG,
+      () => {
+        throw new TypeError("cannot build");
+      },
+    );
+    expect(lines).toEqual([
+      "Refused at row 1 (connection): no complete answer",
+    ]);
+  });
+
+  it("refuses Core's settings that cannot be read, in one line", async () => {
+    const lines: string[] = [];
+    const code = await runPreprodReset(
+      ["plan", "--allow-host", HOST],
+      url,
+      () => {
+        throw new Error("invalid");
+      },
+      {
+        connect: noConnection,
+        log: (line) => lines.push(line),
+        error: (line) => lines.push(line),
+      },
+    );
+    expect(code).toBe(1);
+    expect(lines).toEqual([
+      "Refused at row 2 (Core's settings): they could not be read",
+    ]);
+  });
+
+  it("reads Core's settings only after row 1 passed", async () => {
+    let loaded = false;
+    const code = await runPreprodReset(
+      ["run"],
+      url,
+      () => {
+        loaded = true;
+        return CONFIG;
+      },
+      { connect: noConnection, log: () => undefined, error: () => undefined },
+    );
+    expect(code).toBe(1);
+    expect(loaded).toBe(false);
   });
 
   it("refuses today's layout, three equal names, before connecting", async () => {
@@ -117,7 +187,81 @@ describe("row 1, before any connection", () => {
   });
 });
 
-describe("the tagged shared tables", () => {
+describe("names in a refusal and in the report", () => {
+  it("are one line in a refusal", () => {
+    const { message } = new PlanRefusal(5, "a\ncheck", "plan_x\nline |`");
+    expect(message).toBe(
+      "Refused at row 5 (a\\u000acheck): plan_x\\u000aline\\u2028|`",
+    );
+  });
+
+  it("are literal Markdown text in the report", () => {
+    expect(markdownText("preprod:a|b`*_[x]<y>~#&\\\n")).toBe(
+      "preprod:a\\|b\\`\\*\\_\\[x\\]\\<y\\>\\~\\#\\&\\\\\\\\u000a",
+    );
+  });
+});
+
+describe("publication", () => {
+  let output: string;
+  beforeEach(async () => {
+    output = join(
+      await mkdtemp(join(tmpdir(), "preprod-reset-publish-")),
+      "out",
+    );
+  });
+  afterEach(async () => {
+    await rm(join(output, ".."), { force: true, recursive: true });
+  });
+
+  it("leaves nothing new when the second file fails", async () => {
+    let calls = 0;
+    const failing = (async (...args: Parameters<typeof writeFile>) => {
+      calls += 1;
+      if (calls === 2) throw new Error("no space");
+      return writeFile(...args);
+    }) as typeof writeFile;
+    await expect(
+      publish(
+        output,
+        "run-1",
+        [
+          ["plan.json", "{}"],
+          ["plan.md", "#"],
+        ],
+        failing,
+      ),
+    ).rejects.toThrow();
+    await expect(access(output)).rejects.toThrow();
+    await mkdir(output);
+    await writeFile(join(output, "keep"), "");
+    calls = 0;
+    await expect(
+      publish(
+        output,
+        "run-2",
+        [
+          ["plan.json", "{}"],
+          ["plan.md", "#"],
+        ],
+        failing,
+      ),
+    ).rejects.toThrow();
+    expect(await readdir(output)).toEqual(["keep"]);
+  });
+
+  it("makes both files visible together under the run's name", async () => {
+    const directory = await publish(output, "run-1", [
+      ["plan.json", "{}"],
+      ["plan.md", "#"],
+    ]);
+    expect(directory).toBe(join(output, "run-1"));
+    expect(await readdir(output)).toEqual(["run-1"]);
+    expect((await readdir(directory)).sort()).toEqual(["plan.json", "plan.md"]);
+  });
+});
+
+describe("the tagged tables", () => {
   it("are every non-Network Prisma model with a network field, once", () => {
     const network: Record<string, string> = placement.network;
     const shared: Record<string, string> = placement.shared;
@@ -137,6 +281,20 @@ describe("the tagged shared tables", () => {
     );
     expect(CONFIG.taggedTables).toEqual(expect.arrayContaining(expected));
   });
+
+  it("of the Networks are every Network model with a network field", () => {
+    const network: Record<string, string> = placement.network;
+    expect(CONFIG.networkTaggedTables).toEqual(
+      Object.entries(prismaModels())
+        .filter(
+          ([model, { fields }]) =>
+            model in network && fields.some(({ name }) => name === "network"),
+        )
+        .map(([model]) => network[model])
+        .sort(),
+    );
+    expect(CONFIG.networkTaggedTables).toContain("task_event_charge");
+  });
 });
 
 describe.skipIf(!databaseUrl)(
@@ -151,9 +309,13 @@ describe.skipIf(!databaseUrl)(
     let database: string;
     let statements: string[];
 
-    function url(name: string) {
+    function url(name: string, user?: string) {
       const result = new URL(base);
       result.pathname = `/${name}`;
+      if (user) {
+        result.username = user;
+        result.password = "";
+      }
       return result.href;
     }
 
@@ -172,43 +334,67 @@ describe.skipIf(!databaseUrl)(
 
     const sql = (run: string) => withDatabase(database, (db) => db.query(run));
 
+    interface Hooks {
+      /** Runs before the statement is sent; `skip` answers it without sending. */
+      before?: (text: string, db: Client) => Promise<"skip" | undefined>;
+      after?: (text: string, db: Client) => Promise<void>;
+    }
+
     /** A real client that records every statement the plan sends. */
-    function recording(
-      onQuery?: (text: string, db: Client) => Promise<void>,
-    ): Connect {
-      return (target) => {
+    function recording(hooks: Hooks = {}, target?: string): Connect {
+      return (guarded) => {
         const db = new Client({
-          connectionString: target,
+          connectionString: target ?? guarded,
+          application_name: "preprod-reset-plan-test",
           options: "-c timezone=UTC",
         });
+        db.on("error", () => undefined);
         return {
           connect: () => db.connect(),
           end: () => db.end(),
           query: (async (text: string, values?: unknown[]) => {
+            if ((await hooks.before?.(text, db)) === "skip")
+              return { rows: [] };
             statements.push(text);
             const result = await db.query(text, values);
-            await onQuery?.(text, db);
+            await hooks.after?.(text, db);
             return result;
           }) as Client["query"],
         };
       };
     }
 
-    async function plan(config: PlanConfig = CONFIG, connect = recording()) {
+    async function plan(
+      config: PlanConfig = CONFIG,
+      connect = recording(),
+      write?: typeof writeFile,
+    ) {
       return planPreprodReset(
         { ...config, url: url(database), outputDir: output },
         connect,
+        write,
       );
     }
 
+    /** Refused, and nothing new in the output directory. */
     async function refused(config: PlanConfig = CONFIG, connect = recording()) {
+      const before = await readdir(output).catch(() => undefined);
       const error = await plan(config, connect).then(
         () => undefined,
         (caught: unknown) => caught,
       );
-      expect(error).toBeInstanceOf(Error);
-      await expect(access(join(output, "plan.json"))).rejects.toThrow();
+      expect(error).toBeInstanceOf(PlanRefusal);
+      expect(await readdir(output).catch(() => undefined)).toEqual(before);
       return (error as Error).message;
+    }
+
+    async function written(run: string) {
+      return {
+        json: JSON.parse(
+          await readFile(join(output, run, "plan.json"), "utf8"),
+        ) as Plan,
+        markdown: await readFile(join(output, run, "plan.md"), "utf8"),
+      };
     }
 
     /** Hostile rows: Mainnet rows with the ids of Preprod rows, look-alike keys. */
@@ -315,12 +501,11 @@ describe.skipIf(!databaseUrl)(
       }
     }, 30_000);
 
-    async function chargeRows() {
-      const { rows } = await sql(
-        `SELECT (SELECT count(*) FROM mainnet.task_event_charge)::int + (SELECT count(*) FROM preprod.task_event_charge)::int AS rows`,
-      );
-      return rows[0].rows;
-    }
+    const emptyPreprod = () =>
+      sql(`
+      DELETE FROM preprod."Job"; DELETE FROM preprod."Transaction";
+      DELETE FROM preprod."Agent"; DELETE FROM preprod."AgentPricing";
+    `);
 
     it("refuses a missing schema and sends nothing after the refusal", async () => {
       const message = await refused({
@@ -332,64 +517,132 @@ describe.skipIf(!databaseUrl)(
       expect(statements[0]).toMatch(/pg_namespace/);
     });
 
-    it("confirms both schemas by the CHECK and leaves no row", async () => {
+    it("decides both schemas' identity from the catalog and writes nothing", async () => {
       await plan();
       expect(
-        statements.filter((text) => text.startsWith("INSERT")),
+        statements.filter((text) =>
+          /^\s*(INSERT|UPDATE|DELETE|TRUNCATE|MERGE|COPY|ROLLBACK)/i.test(text),
+        ),
+      ).toEqual([]);
+      expect(
+        statements.filter((text) => text.includes("pg_get_constraintdef")),
       ).toHaveLength(2);
-      expect(statements.filter((text) => text === "ROLLBACK")).toHaveLength(2);
-      expect(await chargeRows()).toBe(0);
     });
 
     it("refuses Mainnet's and Preprod's schemas swapped by name", async () => {
-      // The CHECK literals are what identify a schema: swapping the names
-      // is the same as swapping the literals.
-      const message = await refused({
-        ...CONFIG,
-        schemas: { ...SPLIT, mainnet: "preprod", preprod: "mainnet" },
-      });
-      expect(message).toMatch(/^Refused at row 3 /);
-      expect(await chargeRows()).toBe(0);
+      expect(
+        await refused({
+          ...CONFIG,
+          schemas: { ...SPLIT, mainnet: "preprod", preprod: "mainnet" },
+        }),
+      ).toMatch(/^Refused at row 3 .*not the approved definition for preprod/);
     });
 
-    it("refuses when the two CHECK literals are swapped", async () => {
-      await sql(`
-      ALTER TABLE preprod.task_event_charge DROP CONSTRAINT task_event_charge_network_check;
-      ALTER TABLE preprod.task_event_charge ADD CONSTRAINT task_event_charge_network_check CHECK (network = 'mainnet');
-      ALTER TABLE mainnet.task_event_charge DROP CONSTRAINT task_event_charge_network_check;
-      ALTER TABLE mainnet.task_event_charge ADD CONSTRAINT task_event_charge_network_check CHECK (network = 'preprod');
-    `);
-      expect(await refused()).toMatch(/^Refused at row 3 /);
-      expect(await chargeRows()).toBe(0);
-    });
-
-    it("refuses Preprod's schema without the CHECK", async () => {
-      await sql(
+    it.each([
+      [
+        "the two CHECK literals swapped",
+        `ALTER TABLE preprod.task_event_charge DROP CONSTRAINT task_event_charge_network_check;
+         ALTER TABLE preprod.task_event_charge ADD CONSTRAINT task_event_charge_network_check CHECK (network = 'mainnet');
+         ALTER TABLE mainnet.task_event_charge DROP CONSTRAINT task_event_charge_network_check;
+         ALTER TABLE mainnet.task_event_charge ADD CONSTRAINT task_event_charge_network_check CHECK (network = 'preprod');`,
+        /^Refused at row 3 .*not the approved definition for preprod$/,
+      ],
+      [
+        "Preprod's CHECK missing",
         "ALTER TABLE preprod.task_event_charge DROP CONSTRAINT task_event_charge_network_check",
-      );
-      expect(await refused()).toMatch(/^Refused at row 3 /);
-      expect(await chargeRows()).toBe(0);
-    });
-
-    it("refuses Mainnet's schema without the CHECK", async () => {
-      await sql(
+        /^Refused at row 3 .*: 0 constraints named task_event_charge_network_check in the schema$/,
+      ],
+      [
+        "Mainnet's CHECK missing",
         "ALTER TABLE mainnet.task_event_charge DROP CONSTRAINT task_event_charge_network_check",
-      );
-      expect(await refused()).toMatch(/^Refused at row 4 /);
-      expect(await chargeRows()).toBe(0);
+        /^Refused at row 4 .*: 0 constraints named task_event_charge_network_check in the schema$/,
+      ],
+      [
+        "Preprod's CHECK not validated",
+        `ALTER TABLE preprod.task_event_charge DROP CONSTRAINT task_event_charge_network_check;
+         ALTER TABLE preprod.task_event_charge ADD CONSTRAINT task_event_charge_network_check CHECK (network = 'preprod') NOT VALID;`,
+        /^Refused at row 3 .*is not validated$/,
+      ],
+      [
+        "Mainnet's CHECK not validated",
+        `ALTER TABLE mainnet.task_event_charge DROP CONSTRAINT task_event_charge_network_check;
+         ALTER TABLE mainnet.task_event_charge ADD CONSTRAINT task_event_charge_network_check CHECK (network = 'mainnet') NOT VALID;`,
+        /^Refused at row 4 .*is not validated$/,
+      ],
+      [
+        "Preprod's CHECK admitting both tags",
+        `ALTER TABLE preprod.task_event_charge DROP CONSTRAINT task_event_charge_network_check;
+         ALTER TABLE preprod.task_event_charge ADD CONSTRAINT task_event_charge_network_check CHECK (network IN ('preprod', 'mainnet'));`,
+        /^Refused at row 3 .*not the approved definition for preprod$/,
+      ],
+      [
+        "the constraint on another table of the schema",
+        `ALTER TABLE preprod.task_event_charge DROP CONSTRAINT task_event_charge_network_check;
+         ALTER TABLE preprod."Tag" ADD CONSTRAINT task_event_charge_network_check CHECK (id <> '');`,
+        /^Refused at row 3 .*task_event_charge_network_check is not on preprod\.task_event_charge$/,
+      ],
+      [
+        "the name on a constraint that is not a CHECK",
+        `ALTER TABLE preprod.task_event_charge DROP CONSTRAINT task_event_charge_network_check;
+         ALTER TABLE preprod.task_event_charge ADD CONSTRAINT task_event_charge_network_check UNIQUE ("taskEventId", network);`,
+        /^Refused at row 3 .*is not a CHECK$/,
+      ],
+      [
+        "a Preprod row tagged mainnet",
+        `INSERT INTO preprod.task_payment_claim(id, "updatedAt", network, "blockchainIdentifier", "purchasePayload", "transactionId", status)
+           VALUES ('plan-claim-tagged', now(), 'mainnet', 'plan-chain', '{}', 'plan-transaction', 'PENDING')`,
+        /^Refused at row 3 \(Preprod schema tags of task_payment_claim\): preprod\.task_payment_claim holds 1 rows tagged mainnet$/,
+      ],
+      [
+        "a Mainnet row tagged preprod",
+        `INSERT INTO mainnet."Transaction"(id, amount, "userId", "updatedAt") VALUES ('plan-transaction-3', 1, 'plan-user', now());
+         INSERT INTO mainnet.task_payment_claim(id, "updatedAt", network, "blockchainIdentifier", "purchasePayload", "transactionId", status)
+           VALUES ('plan-claim-tagged', now(), 'preprod', 'plan-chain-3', '{}', 'plan-transaction-3', 'PENDING')`,
+        /^Refused at row 4 \(Mainnet schema tags of task_payment_claim\): mainnet\.task_payment_claim holds 1 rows tagged preprod$/,
+      ],
+      [
+        "a Preprod table with a network column not in the list",
+        `ALTER TABLE preprod."Tag" ADD COLUMN network text`,
+        /^Refused at row 3 .*only in the catalog: Tag;/,
+      ],
+      [
+        "a Mainnet table with a network column not in the list",
+        `ALTER TABLE mainnet."Tag" ADD COLUMN network text`,
+        /^Refused at row 4 .*only in the catalog: Tag;/,
+      ],
+    ])("refuses identity with %s", async (_label, change, message) => {
+      await sql(change);
+      expect(await refused()).toMatch(message);
     });
 
-    it("refuses a table only in the catalog, and one only in the list", async () => {
-      await sql("CREATE TABLE preprod.plan_extra (id int)");
-      expect(await refused()).toMatch(
-        /^Refused at row 5 .*only in the catalog: plan_extra;/,
+    it.each([
+      [
+        "a descendant in another schema",
+        `CREATE TABLE shared.plan_child () INHERITS (preprod."Tag")`,
+        /^Refused at row 5 \(inheritance\): .*preprod\."Tag" with shared\.plan_child$/,
+      ],
+      [
+        "an ancestor in another schema",
+        `CREATE TABLE shared.plan_parent (); ALTER TABLE preprod."Tag" INHERIT shared.plan_parent`,
+        /^Refused at row 5 \(inheritance\): .*preprod\."Tag" with shared\.plan_parent$/,
+      ],
+    ])("refuses a counted table with %s", async (_label, change, message) => {
+      await sql(change);
+      expect(await refused()).toMatch(message);
+    });
+
+    it("refuses a table only in the catalog, named on one line", async () => {
+      await sql(`CREATE TABLE preprod."plan_extra\nline|x" (id int)`);
+      const message = await refused();
+      expect(message).toBe(
+        "Refused at row 5 (Preprod table list): only in the catalog: plan_extra\\u000aline|x; only in network-tables.json: none",
       );
-      await rm(output, { force: true, recursive: true });
-      await sql(
-        'DROP TABLE preprod.plan_extra; DROP TABLE preprod."_AgentTag"',
-      );
+    });
+
+    it("refuses a required table that is missing, naming it", async () => {
+      await sql('DROP TABLE preprod."jobPurchase" CASCADE');
       expect(await refused()).toMatch(
-        /^Refused at row 5 .*only in the catalog: none; only in network-tables.json: _AgentTag/,
+        /^Refused at row 13 \(lock of preprod\.jobPurchase\): statement failed \[42P01\]$/,
       );
     });
 
@@ -407,6 +660,61 @@ describe.skipIf(!databaseUrl)(
         /^Refused at row 6 .*shared\.task \(id\) -> preprod\."Job"/,
       );
     });
+
+    it("refuses a configured shared schema that the Networks' keys do not reference", async () => {
+      const copies = countedRelations(CONFIG)
+        .filter(({ schema }) => schema === "shared")
+        .map(
+          ({ table }) =>
+            `CREATE TABLE plan_stale.${quote(table)} (LIKE shared.${quote(table)} INCLUDING ALL);`,
+        );
+      await sql(`CREATE SCHEMA plan_stale; ${copies.join("\n")}`);
+      expect(
+        await refused({
+          ...CONFIG,
+          schemas: { ...SPLIT, shared: "plan_stale" },
+        }),
+      ).toMatch(
+        /^Refused at row 6 \(keys into shared\): a Network's key references a schema other than plan_stale: /,
+      );
+    });
+
+    it("refuses a Network with no key into shared", async () => {
+      await sql(`
+        DO $$ DECLARE k record; BEGIN
+          FOR k IN SELECT con.conname, cl.relname FROM pg_constraint con
+            JOIN pg_class cl ON cl.oid = con.conrelid JOIN pg_class p ON p.oid = con.confrelid
+            WHERE con.contype = 'f' AND cl.relnamespace = 'mainnet'::regnamespace
+              AND p.relnamespace = 'shared'::regnamespace
+          LOOP EXECUTE format('ALTER TABLE mainnet.%I DROP CONSTRAINT %I', k.relname, k.conname); END LOOP;
+        END $$`);
+      expect(await refused()).toBe(
+        "Refused at row 6 (keys into shared): mainnet has no key into shared",
+      );
+    });
+
+    it.each([
+      [
+        "a shared table gains a network column",
+        `ALTER TABLE shared.workspace ADD COLUMN network text`,
+        /only in the catalog: workspace;/,
+      ],
+      [
+        "a tagged shared table gains a generation",
+        `ALTER TABLE shared.history ADD COLUMN "preprodGeneration" integer`,
+        /only in the catalog: history \(by generation\); only in the shared models with a network field: history$/,
+      ],
+    ])(
+      "refuses the tagged shared tables when %s",
+      async (_label, change, message) => {
+        await sql(change);
+        expect(await refused()).toMatch(
+          new RegExp(
+            `^Refused at row 9 \\(tagged shared tables\\): .*${message.source}`,
+          ),
+        );
+      },
+    );
 
     it.each([
       ["open at 3", [["open"], ["3"]], { state: "open", generation: 3 }],
@@ -510,6 +818,58 @@ describe.skipIf(!databaseUrl)(
       expect(reopening.pauseMayBeLifted).toBe(false);
     });
 
+    const ZERO = {
+      "preprod.task_payment_claim": 0,
+      "preprod.task_payment_claim_action": 0,
+      "preprod.Job": 0,
+      "preprod.jobPurchase": 0,
+      "shared.sync_metadata preprod:purchase-diff-sync:v2": 0,
+    };
+    const JOB = `INSERT INTO preprod."AgentPricing"(id, "updatedAt", "pricingType") VALUES ('plan-pricing', now(), 'FREE');
+      INSERT INTO preprod."Agent"(id, "updatedAt", "blockchainIdentifier", name, "lastUptimeCheck",
+        "uptimeCount", "uptimeCheckCount", "pricingId", "isShown")
+        VALUES ('plan-agent', now(), 'plan-agent', 'Plan', now(), 1, 1, 'plan-pricing', true);
+      INSERT INTO preprod."Job"(id, "updatedAt", "agentId", "agentJobId", "jobType", "workspaceId")
+        VALUES ('plan-job', now(), 'plan-agent', 'plan-agent-job', 'FREE', '00000000-0000-4000-8000-000000000051');`;
+    it.each([
+      [
+        "a claim",
+        `INSERT INTO preprod."Transaction"(id, amount, "userId", "updatedAt") VALUES ('plan-t', 1, 'plan-user', now());
+         INSERT INTO preprod.task_payment_claim(id, "updatedAt", network, "blockchainIdentifier", "purchasePayload", "transactionId", status)
+           VALUES ('plan-c', now(), 'preprod', 'plan-chain', '{}', 'plan-t', 'REFUNDED')`,
+        { "preprod.task_payment_claim": 1 },
+      ],
+      [
+        "a claim action",
+        `INSERT INTO preprod.task_payment_claim_action(id, "claimId", action, "operatorId", reason)
+           VALUES ('plan-a', 'plan-gone', 'refund', 'plan-user', 'x')`,
+        { "preprod.task_payment_claim_action": 1 },
+      ],
+      ["a Job", JOB, { "preprod.Job": 1 }],
+      [
+        "a jobPurchase",
+        `${JOB} INSERT INTO preprod."jobPurchase"(id, "updatedAt", "externalId", "jobId") VALUES ('plan-p', now(), 'plan-x', 'plan-job')`,
+        { "preprod.Job": 1, "preprod.jobPurchase": 1 },
+      ],
+      [
+        "the purchase cursor",
+        `INSERT INTO shared.sync_metadata(id, key, "lastSyncedAt", "updatedAt")
+           VALUES ('plan-cursor', 'preprod:purchase-diff-sync:v2', now(), now())`,
+        { "shared.sync_metadata preprod:purchase-diff-sync:v2": 1 },
+      ],
+    ])(
+      "counts %s alone in the reopening contract",
+      async (_label, change, counts) => {
+        await emptyPreprod();
+        await sql(change);
+        const { reopening } = await plan();
+        expect(reopening).toEqual({
+          counts: { ...ZERO, ...counts },
+          pauseMayBeLifted: false,
+        });
+      },
+    );
+
     it("says no while a Preprod turn is in any status not settled", async () => {
       const { rows } = await sql(
         `SELECT unnest(enum_range(NULL::shared."SokoBotTurnStatus"))::text AS status`,
@@ -518,15 +878,11 @@ describe.skipIf(!databaseUrl)(
         .map(({ status }) => status as string)
         .filter((status) => !CONFIG.settledTurnStatuses.includes(status));
       expect(live.length).toBeGreaterThan(0);
-      await sql(`
-      DELETE FROM preprod."Job"; DELETE FROM preprod."Transaction";
-      DELETE FROM preprod."Agent"; DELETE FROM preprod."AgentPricing";
-    `);
+      await emptyPreprod();
       for (const status of live) {
         await sql(
           `UPDATE shared.soko_bot_turn SET status = '${status}' WHERE "clientTurnId" = 'plan-turn-1'`,
         );
-        await rm(output, { force: true, recursive: true });
         const { switchOff } = await plan();
         expect(switchOff).toMatchObject({
           claims: 0,
@@ -536,11 +892,8 @@ describe.skipIf(!databaseUrl)(
       }
     });
 
-    it("says yes to both on an empty Preprod", async () => {
-      await sql(`
-      DELETE FROM preprod."Job"; DELETE FROM preprod."Transaction";
-      DELETE FROM preprod."Agent"; DELETE FROM preprod."AgentPricing";
-    `);
+    it("says yes to both on an empty Preprod and publishes the run's files", async () => {
+      await emptyPreprod();
       const result = await plan();
       expect(result.switchOff).toMatchObject({
         claims: 0,
@@ -548,53 +901,239 @@ describe.skipIf(!databaseUrl)(
         mayGoOff: true,
       });
       expect(result.reopening.pauseMayBeLifted).toBe(true);
-      const written = JSON.parse(
-        await readFile(join(output, "plan.json"), "utf8"),
-      );
-      expect(written).toEqual(result);
-      expect(await readFile(join(output, "plan.md"), "utf8")).toMatch(
-        /The switch may go off: yes/,
+      expect(await readdir(output)).toEqual([result.run]);
+      const { json, markdown } = await written(result.run);
+      expect(json).toEqual(result);
+      expect(markdown).toMatch(/The switch may go off: yes/);
+      expect(markdown).toContain(`Run: ${result.run}.`);
+      expect(markdown).toContain(
+        `Transaction started: ${result.transactionStartedAt}.`,
       );
     });
 
-    it("reads every count in the one read-only snapshot", async () => {
+    it("escapes a key's control characters and Markdown in the report", async () => {
+      await sql(
+        `INSERT INTO shared.sync_metadata(id, key, "lastSyncedAt", "updatedAt")
+           VALUES ('plan-odd', E'preprod:a|b\`*\\nc', now(), now())`,
+      );
+      const { run } = await plan();
+      const { markdown } = await written(run);
+      expect(markdown).toContain("preprod:a\\|b\\`\\*\\\\u000ac");
+      expect(markdown).not.toContain("preprod:a|b");
+    });
+
+    it("keeps an earlier run, and publishes nothing for a refused one", async () => {
+      const first = await plan();
+      const before = await written(first.run);
+      await sql(
+        `INSERT INTO shared.sync_metadata(id, key, "cursorId", "lastSyncedAt", "updatedAt")
+        VALUES ('plan-generation', '${CONFIG.generationKey}', 'x', now(), now())`,
+      );
+      expect(await refused()).toMatch(/^Refused at row 7 /);
+      expect(await readdir(output)).toEqual([first.run]);
+      expect(await written(first.run)).toEqual(before);
+      await sql(
+        `DELETE FROM shared.sync_metadata WHERE id = 'plan-generation'`,
+      );
+      const second = await plan();
+      expect((await readdir(output)).sort()).toEqual(
+        [first.run, second.run].sort(),
+      );
+      expect((await written(second.run)).json.run).toBe(second.run);
+    });
+
+    it("publishes nothing when writing the second file fails", async () => {
+      let calls = 0;
+      const failing = (async (...args: Parameters<typeof writeFile>) => {
+        calls += 1;
+        if (calls === 2) throw new Error("no space");
+        return writeFile(...args);
+      }) as typeof writeFile;
+      const error = await plan(CONFIG, recording(), failing).catch(
+        (caught: Error) => caught,
+      );
+      expect((error as Error).message).toBe(
+        "Refused at row 13 (publication): no complete answer",
+      );
+      await expect(access(output)).rejects.toThrow();
+    });
+
+    it("publishes two runs at once as two complete directories", async () => {
+      const runs = await Promise.all([plan(), plan()]);
+      expect(runs[0].run).not.toBe(runs[1].run);
+      expect((await readdir(output)).sort()).toEqual(
+        runs.map(({ run }) => run).sort(),
+      );
+      for (const result of runs) {
+        const { json, markdown } = await written(result.run);
+        expect(json).toEqual(result);
+        expect(markdown).toContain(`Run: ${result.run}.`);
+      }
+    });
+
+    it("publishes nothing when the COMMIT is rejected", async () => {
+      const message = await refused(
+        CONFIG,
+        recording({
+          before: async (text, db) => {
+            if (text !== "COMMIT") return undefined;
+            await admin.query("SELECT pg_terminate_backend($1)", [
+              (db as Client & { processID: number }).processID,
+            ]);
+            return undefined;
+          },
+        }),
+      );
+      expect(message).toMatch(/^Refused at row 13 \(end of the snapshot\)/);
+      await expect(access(output)).rejects.toThrow();
+    });
+
+    it("locks every counted relation, in one order, before the snapshot's first read", async () => {
       await plan();
-      const snapshotStart = statements.indexOf(
+      expect(statements.filter((text) => text.startsWith("BEGIN"))).toEqual([
+        "BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY",
+      ]);
+      const begin = statements.indexOf(
         "BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY",
       );
+      const firstRead = statements.findIndex(
+        (text, index) => index > begin && text.startsWith("SELECT"),
+      );
+      const before = statements.slice(begin + 1, firstRead);
+      expect(before).toContain("SET LOCAL row_security = off");
+      expect(before.filter((text) => text.startsWith("LOCK"))).toEqual(
+        countedRelations(CONFIG).map(
+          ({ schema, table }) =>
+            `LOCK TABLE ${qualified(schema, table)} IN ACCESS SHARE MODE`,
+        ),
+      );
+      expect(
+        statements.slice(firstRead).some((text) => text.startsWith("LOCK")),
+      ).toBe(false);
       const end = statements.lastIndexOf("COMMIT");
-      expect(snapshotStart).toBeGreaterThan(0);
       expect(end).toBe(statements.length - 1);
       const counts = statements
         .map((text, index) => [text, index] as const)
         .filter(([text]) => text.includes("count(*)"));
       expect(counts.length).toBeGreaterThan(30);
       for (const [, index] of counts) {
-        expect(index).toBeGreaterThan(snapshotStart);
+        expect(index).toBeGreaterThan(firstRead);
         expect(index).toBeLessThan(end);
       }
-      const between = statements.slice(snapshotStart + 1, end);
+    });
+
+    /** A second session's TRUNCATE, started once the snapshot holds its OIDs. */
+    function truncateDuringSnapshot(
+      onStarted: (done: Promise<unknown>, waited: Promise<boolean>) => void,
+    ) {
+      let started = false;
+      return async (text: string) => {
+        if (started || !text.includes("pg_relation_filenode")) return;
+        started = true;
+        const maintenance = new Client(url(database));
+        await maintenance.connect();
+        const done = maintenance
+          .query(`TRUNCATE preprod."Job" CASCADE`)
+          .finally(() => maintenance.end());
+        const waited = Promise.race([
+          done.then(() => false),
+          (async () => {
+            for (;;) {
+              const { rows } = await admin.query(
+                `SELECT count(*)::int AS waiting FROM pg_stat_activity
+                  WHERE datname = $1 AND wait_event_type = 'Lock' AND query LIKE 'TRUNCATE%'`,
+                [database],
+              );
+              if (rows[0].waiting) return true;
+              await new Promise((resolve) => setTimeout(resolve, 10));
+            }
+          })(),
+        ]);
+        onStarted(done, waited);
+        await waited;
+      };
+    }
+
+    it("makes a TRUNCATE during the snapshot wait for its COMMIT", async () => {
+      let done: Promise<unknown> | undefined;
+      let waited: Promise<boolean> | undefined;
+      const result = await plan(
+        CONFIG,
+        recording({
+          after: truncateDuringSnapshot((started, blocked) => {
+            done = started;
+            waited = blocked;
+          }),
+        }),
+      );
+      expect(await waited).toBe(true);
       expect(
-        between.some((text) => /^(BEGIN|COMMIT|ROLLBACK)/.test(text)),
-      ).toBe(false);
-      expect(
-        statements.filter((text) => text.startsWith("BEGIN")),
-      ).toHaveLength(3);
+        result.preprodTables.find(({ table }) => table === "Job")?.rows,
+      ).toBe(1);
+      await done;
+      const { rows } = await sql(
+        `SELECT count(*)::int AS rows FROM preprod."Job"`,
+      );
+      expect(rows[0].rows).toBe(0);
+    }, 30_000);
+
+    it("refuses a counted relation rewritten during the snapshot (locks withheld by the test)", async () => {
+      let done: Promise<unknown> | undefined;
+      const message = await refused(
+        CONFIG,
+        recording({
+          before: async (text) =>
+            text.startsWith("LOCK") ? "skip" : undefined,
+          after: truncateDuringSnapshot((started) => {
+            done = started;
+          }),
+        }),
+      );
+      await done;
+      expect(message).toMatch(
+        /^Refused at row 13 \(counted relations\): replaced or rewritten during the snapshot: .*preprod\.Job/,
+      );
+    }, 30_000);
+
+    it("refuses a count that row security would limit", async () => {
+      const role = `${prefix}_reader`;
+      await admin.query(`CREATE ROLE ${quote(role)} LOGIN`);
+      try {
+        await sql(`
+          GRANT USAGE ON SCHEMA shared, mainnet, preprod TO ${quote(role)};
+          GRANT SELECT ON ALL TABLES IN SCHEMA shared, mainnet, preprod TO ${quote(role)};
+          ALTER TABLE preprod."Job" ENABLE ROW LEVEL SECURITY;
+        `);
+        const message = await refused(
+          CONFIG,
+          recording({}, url(database, role)),
+        );
+        expect(message).toBe(
+          "Refused at row 8 (count of preprod.Job): statement failed [42501]",
+        );
+      } finally {
+        await sql(`DROP OWNED BY ${quote(role)}`);
+        await admin.query(`DROP ROLE ${quote(role)}`);
+      }
     });
 
     it("holds the snapshot read-only: an UPDATE inside it fails with 25006", async () => {
       let state: unknown;
       const message = await refused(
         CONFIG,
-        recording(async (text, db) => {
-          if (text !== "BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY")
-            return;
-          state = await db
-            .query(`UPDATE shared.task SET name = name WHERE id = 'plan-task'`)
-            .then(
-              () => "updated",
-              (error: { code?: string }) => error.code,
-            );
+        recording({
+          after: async (text, db) => {
+            if (text !== "BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY")
+              return;
+            state = await db
+              .query(
+                `UPDATE shared.task SET name = name WHERE id = 'plan-task'`,
+              )
+              .then(
+                () => "updated",
+                (error: { code?: string }) => error.code,
+              );
+          },
         }),
       );
       expect(state).toBe("25006");
@@ -602,7 +1141,7 @@ describe.skipIf(!databaseUrl)(
       expect(message).toMatch(/^Refused at row /);
     });
 
-    it("writes no plan when a count fails in the middle of the snapshot", async () => {
+    it("refuses when a counted table cannot be locked within lock_timeout", async () => {
       const holder = new Client(url(database));
       await holder.connect();
       try {
@@ -611,7 +1150,7 @@ describe.skipIf(!databaseUrl)(
         const message = await refused();
         // Any SQLSTATE of class 55 (lock not available); no server text.
         expect(message).toMatch(
-          /^Refused at row 8 \(count of preprod\.Tag\): statement failed \[55...\]$/,
+          /^Refused at row 13 \(lock of preprod\.Tag\): statement failed \[55...\]$/,
         );
         expect(statements).not.toContain("COMMIT");
       } finally {
@@ -650,17 +1189,19 @@ describe.skipIf(!databaseUrl)(
       expect(after).toEqual(before);
     }, 60_000);
 
-    it("prints the verdicts only after a plan was written", async () => {
+    it("prints the verdicts and the run's directory only after it was published", async () => {
       const out: string[] = [];
       const code = await runPreprodReset(
         ["plan", "--allow-host", HOST, "--output-dir", output],
         url(database),
-        CONFIG,
+        () => CONFIG,
         { log: (line) => out.push(line), error: (line) => out.push(line) },
       );
       expect(code).toBe(0);
       expect(out[0]).toMatch(/^The switch may go off: /);
-      await access(join(output, "plan.json"));
+      const [run] = await readdir(output);
+      expect(out.at(-1)).toBe(`Plan written to ${join(output, run)}`);
+      await access(join(output, run, "plan.json"));
     });
   },
 );
