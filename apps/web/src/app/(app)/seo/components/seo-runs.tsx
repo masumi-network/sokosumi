@@ -19,7 +19,7 @@ import { seoRunDiffOf, seoStopCheckId } from "./seo-run-diff-model";
 import {
   seoNextScheduledCheck,
   seoRunBatches,
-  seoRunBatchInView,
+  seoRunBatchesInView,
   seoRunBatchPartialDays,
   seoRunCountDays,
   seoRunDays,
@@ -136,11 +136,12 @@ export function SeoRuns({
   // A request of focus pages is one entry: its day says so where one of its checks failed.
   const partialDays = seoRunBatchPartialDays(batches);
   // A batch whose checks all failed saved no run: the card still shows it, also before the first run.
-  const batch = seoRunBatchInView(batches, {
+  const batchesInView = seoRunBatchesInView(batches, {
     day: inView?.day,
     latest: !model.filters.from && !model.filters.to,
   });
-  if (!shown && !runButton && !showReports && !batch) return null;
+  if (!shown && !runButton && !showReports && !batchesInView.length)
+    return null;
   const dayOf = (at: Date, formatter = format) =>
     // The day of the filter: a run late in the evening west of UTC is on the next day.
     formatter.dateTime(at, { month: "short", day: "numeric", timeZone: "UTC" });
@@ -487,14 +488,14 @@ export function SeoRuns({
         ) : null}
       </div>
       {/* The checks one request of focus pages started: outside the date controls, under them. */}
-      {batch ? (
+      {batchesInView.map((batch) => (
         <SeoRunBatchSummary
           key={`${model.viewerKey}:${batch.id}`}
           batch={batch}
           model={model}
           versions={versions}
         />
-      ) : null}
+      ))}
       <SeoRunDayDialog
         workspace={model.data}
         open={detailsOpen}

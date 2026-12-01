@@ -2167,6 +2167,29 @@ describe("SEO workspace integration", () => {
     expect(screen.getByRole("group", { name: "Quick periods" })).toBeVisible();
   });
 
+  /** Core's facts of batch-1: every check of the analyses, with the result saved for each Task. */
+  const batchOf = (
+    workspace: ReturnType<typeof seoTestWorkspace>,
+    state: "running" | "completed" | "partial" | "failed",
+    saved: Record<string, { savedAt: Date; issues: number }> = {},
+  ) => [
+    {
+      id: "batch-1",
+      state,
+      startedAt: new Date("2026-11-12T09:00:00Z"),
+      checks: workspace.analyses.map((analysis) => ({
+        analysisId: analysis.id,
+        kind: analysis.kind as "audit_full" | "page_check",
+        status: analysis.status,
+        taskId: analysis.taskId,
+        pageIds: analysis.pageIds,
+        focusPageId: analysis.primaryPageId ?? null,
+        savedAt: saved[analysis.taskId ?? ""]?.savedAt ?? null,
+        issues: saved[analysis.taskId ?? ""]?.issues ?? null,
+      })),
+    },
+  ];
+
   it("sums up the full audits of focus pages as one entry, with a row per site and the free page check", async () => {
     const workspace = seoTestWorkspace();
     workspace.metrics = [seoTestMetric()];
@@ -2216,6 +2239,9 @@ describe("SEO workspace integration", () => {
         seconds: 600,
       },
     ];
+    workspace.analysisBatches = batchOf(workspace, "partial", {
+      "task-full-a": { savedAt: new Date("2026-11-12T10:00:00Z"), issues: 4 },
+    });
     vi.stubGlobal(
       "fetch",
       vi.fn(async () => Response.json(workspace)),
@@ -2273,6 +2299,7 @@ describe("SEO workspace integration", () => {
       batchId: "batch-1",
     };
     workspace.analyses = [check];
+    workspace.analysisBatches = batchOf(workspace, "failed");
     vi.stubGlobal(
       "fetch",
       vi.fn(async () => Response.json(workspace)),
@@ -2283,6 +2310,38 @@ describe("SEO workspace integration", () => {
     });
     expect(within(summary).getAllByRole("table")).toHaveLength(1);
     expect(screen.queryByText(/0 full audits/)).toBeNull();
+  });
+
+  it("keeps a late check running and says it takes longer than usual", () => {
+    const workspace = seoTestWorkspace();
+    workspace.metrics = [seoTestMetric()];
+    workspace.runs = [];
+    workspace.observations = [];
+    workspace.analyses = [
+      {
+        id: "check",
+        kind: "page_check" as const,
+        status: "running" as const,
+        taskId: "task-check",
+        pageIds: [workspace.pages[0].id],
+        scopeVersion: 1,
+        // Hours before the test runs: past the time the longest check takes.
+        createdAt: new Date("2026-11-12T09:00:00Z"),
+        batchId: "batch-1",
+      },
+    ];
+    workspace.analysisBatches = batchOf(workspace, "running");
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => Response.json(workspace)),
+    );
+    renderWorkspace(workspace, "?tab=traffic");
+    const summary = screen.getByRole("region", {
+      name: "Free page check · Running",
+    });
+    expect(within(summary).getByRole("table")).toHaveAccessibleName(
+      "Free page check · Running · It takes longer than usual. · No result yet",
+    );
   });
 
   it("agrees the Spanish state of a batch with its several audits", () => {
@@ -2307,6 +2366,7 @@ describe("SEO workspace integration", () => {
       createdAt: new Date("2026-11-12T09:00:00Z"),
       batchId: "batch-1",
     }));
+    workspace.analysisBatches = batchOf(workspace, "failed");
     vi.stubGlobal(
       "fetch",
       vi.fn(async () => Response.json(workspace)),

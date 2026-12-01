@@ -28,6 +28,7 @@ export function SeoRunBatchSummary({
   versions: SeoReportFileProps["versions"];
 }) {
   const t = useTranslations("App.Seo.runs.batch");
+  const setup = useTranslations("App.Seo.setup");
   const titleId = useId();
   const issuesOf = (check: SeoRunBatchCheck) =>
     check.issues !== null
@@ -35,6 +36,12 @@ export function SeoRunBatchSummary({
       : check.status === "requested" || check.status === "running"
         ? t("noResultYet")
         : t("noResult");
+  // Core still waits for a late check: it keeps its status and the card says it takes long.
+  const statusOf = (check: SeoRunBatchCheck) =>
+    [
+      t(`checkStatus.${check.status}`),
+      ...(check.late ? [setup("checkLate")] : []),
+    ].join(" · ");
   const { audits, pageCheck } = batch;
   return (
     <section
@@ -72,7 +79,7 @@ export function SeoRunBatchSummary({
                   <TableCell className="max-w-48 truncate" title={site}>
                     {site}
                   </TableCell>
-                  <TableCell>{t(`checkStatus.${audit.status}`)}</TableCell>
+                  <TableCell>{statusOf(audit)}</TableCell>
                   <TableCell>{issuesOf(audit)}</TableCell>
                   <TableCell className="text-end">
                     <SeoReportFiles
@@ -93,11 +100,9 @@ export function SeoRunBatchSummary({
       {pageCheck ? (
         <Table className="caption-top">
           <caption className="text-muted-foreground px-2 pb-1 text-start text-xs">
-            {[
-              t("pageCheck"),
-              t(`checkStatus.${pageCheck.status}`),
-              issuesOf(pageCheck),
-            ].join(" · ")}
+            {[t("pageCheck"), statusOf(pageCheck), issuesOf(pageCheck)].join(
+              " · ",
+            )}
           </caption>
           <TableHeader>
             <TableRow>

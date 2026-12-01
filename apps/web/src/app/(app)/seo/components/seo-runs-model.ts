@@ -246,43 +246,39 @@ export function seoRunsNameSpan(
   return inView.day === first.day ? 1 : 2;
 }
 
-type SeoAnalysis = ProjectSeoWorkspace["analyses"][number];
+type SeoAnalysisBatch = NonNullable<
+  ProjectSeoWorkspace["analysisBatches"]
+>[number];
+type SeoAnalysisBatchCheck = SeoAnalysisBatch["checks"][number];
 
 /** One check of a batch: a full audit of one site, or the free page check of the other pages. */
 export interface SeoRunBatchCheck {
   analysisId: string;
   taskId: string | null;
-  /** A check still open past the stale cutoff never ends by itself: it counts as failed. */
-  status: SeoAnalysis["status"];
+  status: SeoAnalysisBatchCheck["status"];
+  /** Still open past the time the longest check takes: Core still waits for it, the card says it takes long. */
+  late: boolean;
   /** The name of a full audit's row: the host of its focus page, with the page's path where two audits share it. */
   site: string;
   pageUrls: string[];
-  /** Null until the check saved a result that tested page rules, and where its result read only some pages. */
+  /** Core's count of the issues on the check's own pages: null until it saved a result, or where it read only some. */
   issues: number | null;
 }
 
 /** Running while a check runs; partial when some checks failed and the others finished. */
-export type SeoRunBatchState = "running" | "completed" | "partial" | "failed";
+export type SeoRunBatchState = SeoAnalysisBatch["state"];
 
 export interface SeoRunBatch {
   id: string;
-  /** The UTC day of the newest result, else the day the batch started: the day the runs row marks it on. */
+  /** The UTC day of the newest result, else the day the batch started. */
   day: string;
   /** Every UTC day with a result of the batch, else the day it started: a batch past midnight shows on each. */
   days: string[];
   audits: SeoRunBatchCheck[];
   pageCheck: SeoRunBatchCheck | null;
   state: SeoRunBatchState;
-  /** The checks that failed or never ended. */
+  /** The checks that failed. */
   failed: number;
-}
-
-function batchState(statuses: SeoAnalysis["status"][]): SeoRunBatchState {
-  if (statuses.some((status) => status === "requested" || status === "running"))
-    return "running";
-  const failed = statuses.filter((status) => status === "failed").length;
-  if (failed === statuses.length) return "failed";
-  return failed ? "partial" : "completed";
 }
 
 const utcDay = (at: number | Date) => new Date(at).toISOString().slice(0, 10);
@@ -298,63 +294,42 @@ function siteOf(url: string, sharedHost: boolean) {
 }
 
 /**
- * The analyses that one request started together (one full audit per focus page and one page check), as one entry
- * per batch, newest first. An analysis without a batch is not in the list. A check open past the stale cutoff counts
- * as failed, as the run control stops waiting for it then.
+ * The checks that one request started together (one full audit per focus page and one page check), as one entry
+ * per batch, newest first. Core sends every check of a batch, whatever the page and date filters show.
  */
 export function seoRunBatches(
-  workspace: Pick<ProjectSeoWorkspace, "analyses" | "observations" | "pages"> &
-    Partial<Pick<ProjectSeoWorkspace, "runs">>,
+  workspace: Pick<ProjectSeoWorkspace, "pages" | "analysisBatches">,
   now: Date,
 ): SeoRunBatch[] {
-  const groups = new Map<string, SeoAnalysis[]>();
-  for (const analysis of workspace.analyses)
-    if (analysis.batchId)
-      groups.set(analysis.batchId, [
-        ...(groups.get(analysis.batchId) ?? []),
-        analysis,
-      ]);
   const urlOf = new Map(workspace.pages.map((page) => [page.id, page.url]));
   const hostOf = (url: string | undefined) => url && siteOf(url, false);
-  return [...groups]
-    .map(([id, children]) => {
-      const results: Date[] = [];
-      const statusOf = (analysis: SeoAnalysis): SeoAnalysis["status"] =>
-        (analysis.status === "requested" || analysis.status === "running") &&
-        now.getTime() - new Date(analysis.createdAt).getTime() >=
-          SEO_CHECK_STALE_MS
-          ? "failed"
-          : analysis.status;
-      const focusHosts = children.map((analysis) =>
-        analysis.kind === "audit_full" && analysis.primaryPageId
-          ? hostOf(urlOf.get(analysis.primaryPageId))
+  return (workspace.analysisBatches ?? [])
+    .map((batch) => {
+      const started = new Date(batch.startedAt).getTime();
+      const results = batch.checks.flatMap((check) =>
+        check.savedAt ? [new Date(check.savedAt).getTime()] : [],
+      );
+      const focusHosts = batch.checks.map((check) =>
+        check.kind === "audit_full" && check.focusPageId
+          ? hostOf(urlOf.get(check.focusPageId))
           : undefined,
       );
-      const checkOf = (analysis: SeoAnalysis): SeoRunBatchCheck => {
-        const observation = analysis.taskId
-          ? workspace.observations.find(
-              (row) =>
-                row.sourceTaskId === analysis.taskId &&
-                isSeoRuleCheck(row.kind),
-            )
-          : undefined;
-        if (observation) results.push(new Date(observation.observedAt));
-        // The runs row counts the issues of a check: the summary gives the same number, also Core's null.
-        const run = observation
-          ? workspace.runs?.find((row) => row.observationId === observation.id)
-          : undefined;
-        const pageUrls = analysis.pageIds.flatMap((pageId) => {
+      const checkOf = (check: SeoAnalysisBatchCheck): SeoRunBatchCheck => {
+        const pageUrls = check.pageIds.flatMap((pageId) => {
           const url = urlOf.get(pageId);
           return url ? [url] : [];
         });
-        const focusUrl = analysis.primaryPageId
-          ? urlOf.get(analysis.primaryPageId)
+        const focusUrl = check.focusPageId
+          ? urlOf.get(check.focusPageId)
           : undefined;
         const host = hostOf(focusUrl);
         return {
-          analysisId: analysis.id,
-          taskId: analysis.taskId,
-          status: statusOf(analysis),
+          analysisId: check.analysisId,
+          taskId: check.taskId,
+          status: check.status,
+          late:
+            (check.status === "requested" || check.status === "running") &&
+            now.getTime() - started >= SEO_CHECK_STALE_MS,
           site: focusUrl
             ? siteOf(
                 focusUrl,
@@ -362,36 +337,28 @@ export function seoRunBatches(
               )
             : (pageUrls[0] ?? ""),
           pageUrls,
-          issues: observation ? (run ? run.issues : observation.issues) : null,
+          issues: check.issues,
         };
       };
-      const audits = children
-        .filter((analysis) => analysis.kind === "audit_full")
+      const audits = batch.checks
+        .filter((check) => check.kind === "audit_full")
         .map(checkOf)
         .sort(
           (a, b) =>
             a.site.localeCompare(b.site) ||
             a.analysisId.localeCompare(b.analysisId),
         );
-      const check = children.find((analysis) => analysis.kind === "page_check");
-      const pageCheck = check ? checkOf(check) : null;
-      const started = Math.min(
-        ...children.map((analysis) => new Date(analysis.createdAt).getTime()),
-      );
-      const newest = Math.max(started, ...results.map((at) => at.getTime()));
-      const statuses = [...audits, ...(pageCheck ? [pageCheck] : [])].map(
-        (item) => item.status,
-      );
+      const check = batch.checks.find((item) => item.kind === "page_check");
       return {
-        id,
-        day: utcDay(newest),
+        id: batch.id,
+        day: utcDay(Math.max(started, ...results)),
         days: results.length
           ? [...new Set(results.map(utcDay))].sort().reverse()
           : [utcDay(started)],
         audits,
-        pageCheck,
-        state: batchState(statuses),
-        failed: statuses.filter((status) => status === "failed").length,
+        pageCheck: check ? checkOf(check) : null,
+        state: batch.state,
+        failed: batch.checks.filter((item) => item.status === "failed").length,
         started,
       };
     })
@@ -400,34 +367,34 @@ export function seoRunBatches(
 }
 
 /**
- * The batch the runs card sums up: one still running, else on the newest view the newest batch not older than the
- * newest day (also one with no result, or with no day on the row yet), else the batch with a result on the day in
- * view.
+ * The batches the runs card sums up, newest first: every batch with a day in view, and each batch that still runs
+ * in time. On the newest view a batch not older than the newest day is in view too (also one with no result, or with
+ * no day on the row yet). A batch that runs late shows only on its days, so it does not hide newer batches.
  */
-export function seoRunBatchInView(
+export function seoRunBatchesInView(
   batches: readonly SeoRunBatch[],
   view: { day: string | undefined; latest: boolean },
 ) {
   const { day, latest } = view;
-  return (
-    batches.find((batch) => batch.state === "running") ??
-    (latest
-      ? batches.find((batch) => day === undefined || batch.day >= day)
-      : batches.find(
-          (batch) => day !== undefined && batch.days.includes(day),
-        )) ??
-    null
+  return batches.filter(
+    (batch) =>
+      (batch.state === "running" &&
+        ![...batch.audits, batch.pageCheck].some((check) => check?.late)) ||
+      (latest
+        ? day === undefined || batch.day >= day
+        : day !== undefined && batch.days.includes(day)),
   );
 }
 
-/** The days the runs row marks partly done: the newest batch of each day says how that day ended. */
+/** The days the runs row marks partly done: the newest batch on each of its days says how that day ended. */
 export function seoRunBatchPartialDays(batches: readonly SeoRunBatch[]) {
   const seen = new Set<string>();
   const partial = new Set<string>();
-  for (const batch of batches) {
-    if (seen.has(batch.day)) continue;
-    seen.add(batch.day);
-    if (batch.state === "partial") partial.add(batch.day);
-  }
+  for (const batch of batches)
+    for (const day of batch.days) {
+      if (seen.has(day)) continue;
+      seen.add(day);
+      if (batch.state === "partial") partial.add(day);
+    }
   return partial;
 }

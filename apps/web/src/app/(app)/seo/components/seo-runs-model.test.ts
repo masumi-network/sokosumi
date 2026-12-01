@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   seoNextScheduledCheck,
   seoRunBatches,
-  seoRunBatchInView,
+  seoRunBatchesInView,
   seoRunBatchPartialDays,
   seoRunCountDays,
   seoRunDays,
@@ -411,20 +411,73 @@ describe("seoRunBatches", () => {
       observation("task-full-b", 3, "2026-11-21T00:10:00Z"),
       observation("task-check", 1, "2026-11-20T23:55:00Z"),
     ];
-    // The runs row counts index issues too: the summary takes its count.
+    // The runs row counts index issues too, and reads only the filtered pages: the summary takes Core's count.
     workspace.runs = [
       {
         observationId: "observation-task-full-a",
         kind: "audit_full",
         observedAt: new Date("2026-11-21T00:20:00Z"),
-        issues: 9,
+        issues: null,
         seconds: null,
+      },
+    ];
+    const check = (
+      id: string,
+      kind: "audit_full" | "page_check",
+      pageIds: string[],
+      savedAt: string,
+      issues: number,
+      focusPageId: string | null = null,
+    ) => ({
+      analysisId: id,
+      kind,
+      status: "completed" as const,
+      taskId: `task-${id}`,
+      pageIds,
+      focusPageId,
+      savedAt: new Date(savedAt),
+      issues,
+    });
+    workspace.analysisBatches = [
+      {
+        id: "batch-1",
+        state: "completed",
+        startedAt: new Date("2026-11-20T23:50:00Z"),
+        checks: [
+          check("full-b", "audit_full", ["b"], "2026-11-21T00:10:00Z", 3, "b"),
+          check(
+            "full-a",
+            "audit_full",
+            ["a", "a-pricing"],
+            "2026-11-21T00:20:00Z",
+            7,
+            "a",
+          ),
+          check("check", "page_check", ["c"], "2026-11-20T23:55:00Z", 1),
+        ],
       },
     ];
     return workspace;
   }
+  type Workspace = ReturnType<typeof batchWorkspace>;
+  type Check = NonNullable<
+    Workspace["analysisBatches"]
+  >[number]["checks"][number];
+  /** The workspace with each check of batch-1 changed by `change`. */
+  const changed = (
+    workspace: Workspace,
+    change: (check: Check) => Partial<Check>,
+    batch: Partial<NonNullable<Workspace["analysisBatches"]>[number]> = {},
+  ): Workspace => ({
+    ...workspace,
+    analysisBatches: workspace.analysisBatches?.map((item) => ({
+      ...item,
+      ...batch,
+      checks: item.checks.map((check) => ({ ...check, ...change(check) })),
+    })),
+  });
 
-  it("groups the analyses of one request into one entry, with a row per site and the page check", () => {
+  it("builds one entry per batch, with a row per site and the page check", () => {
     const [batch, ...rest] = seoRunBatches(batchWorkspace(), NOW);
     expect(rest).toEqual([]);
     expect(batch).toEqual({
@@ -440,14 +493,17 @@ describe("seoRunBatches", () => {
           analysisId: "full-a",
           taskId: "task-full-a",
           status: "completed",
+          late: false,
           site: "a.example.com",
           pageUrls: ["https://a.example.com/", "https://a.example.com/pricing"],
-          issues: 9,
+          // Core's count, although the filtered runs row has none for the check.
+          issues: 7,
         },
         {
           analysisId: "full-b",
           taskId: "task-full-b",
           status: "completed",
+          late: false,
           site: "b.example.com",
           pageUrls: ["https://b.example.com/"],
           issues: 3,
@@ -457,6 +513,7 @@ describe("seoRunBatches", () => {
         analysisId: "check",
         taskId: "task-check",
         status: "completed",
+        late: false,
         site: "https://c.example.com/",
         pageUrls: ["https://c.example.com/"],
         issues: 1,
@@ -464,44 +521,31 @@ describe("seoRunBatches", () => {
     });
   });
 
-  it("marks a batch partial when one check failed and the others finished, and running while one runs", () => {
-    const workspace = batchWorkspace();
-    const withStatus = (id: string, status: "running" | "failed") =>
-      workspace.analyses.map((analysis) =>
-        analysis.id === id ? { ...analysis, status } : analysis,
-      );
-    workspace.analyses = withStatus("full-b", "failed");
-    expect(seoRunBatches(workspace, NOW)[0]?.state).toBe("partial");
-    workspace.analyses = withStatus("check", "running");
-    expect(seoRunBatches(workspace, NOW)[0]?.state).toBe("running");
-    workspace.analyses = workspace.analyses.map((analysis) => ({
-      ...analysis,
-      status: "failed" as const,
-    }));
-    expect(seoRunBatches(workspace, NOW)[0]?.state).toBe("failed");
-  });
-
-  it("sums up a running batch first, else the batch of the day in view", () => {
-    const batches = seoRunBatches(batchWorkspace(), NOW);
+  it("sums up every batch of the day in view, newest first, and a batch that still runs", () => {
+    const [first] = seoRunBatches(batchWorkspace(), NOW);
+    const second = { ...first, id: "batch-2" };
     const older = (day: string) => ({ day, latest: false });
-    expect(seoRunBatchInView(batches, older("2026-11-21"))?.id).toBe("batch-1");
+    const ids = (
+      batches: Parameters<typeof seoRunBatchesInView>[0],
+      view: Parameters<typeof seoRunBatchesInView>[1],
+    ) => seoRunBatchesInView(batches, view).map((batch) => batch.id);
+    expect(ids([second, first], older("2026-11-21"))).toEqual([
+      "batch-2",
+      "batch-1",
+    ]);
     // A batch past midnight UTC is on the day before too.
-    expect(seoRunBatchInView(batches, older("2026-11-20"))?.id).toBe("batch-1");
-    expect(seoRunBatchInView(batches, older("2026-11-19"))).toBeNull();
-    const running = [
-      { ...batches[0], id: "batch-2", state: "running" as const },
-    ];
-    expect(
-      seoRunBatchInView([...batches, ...running], older("2026-11-19"))?.id,
-    ).toBe("batch-2");
+    expect(ids([first], older("2026-11-20"))).toEqual(["batch-1"]);
+    expect(ids([first], older("2026-11-19"))).toEqual([]);
+    const running = { ...first, id: "batch-3", state: "running" as const };
+    expect(ids([running, first], older("2026-11-19"))).toEqual(["batch-3"]);
   });
 
   it("shows a failed batch without a result on the newest view, also before the first run and after older runs", () => {
-    const workspace = batchWorkspace();
-    workspace.analyses = workspace.analyses.map((analysis) => ({
-      ...analysis,
-      status: "failed" as const,
-    }));
+    const workspace = changed(
+      batchWorkspace(),
+      () => ({ status: "failed", savedAt: null, issues: null }),
+      { state: "failed" },
+    );
     workspace.observations = [];
     workspace.runs = [];
     const batches = seoRunBatches(workspace, NOW);
@@ -513,41 +557,56 @@ describe("seoRunBatches", () => {
     });
     const { days } = seoRunDays(workspace, none);
     expect(days).toEqual([]);
-    expect(
-      seoRunBatchInView(batches, { day: undefined, latest: true })?.state,
-    ).toBe("failed");
+    const shown = (day: string | undefined) =>
+      seoRunBatchesInView(batches, { day, latest: true }).map(
+        (batch) => batch.id,
+      );
+    expect(shown(undefined)).toEqual(["batch-1"]);
     // An older run on an earlier day: the newest view still sums up the batch.
-    expect(
-      seoRunBatchInView(batches, { day: "2026-11-19", latest: true })?.id,
-    ).toBe("batch-1");
+    expect(shown("2026-11-19")).toEqual(["batch-1"]);
     // A run after the batch is the newer news.
-    expect(
-      seoRunBatchInView(batches, { day: "2026-11-22", latest: true }),
-    ).toBeNull();
+    expect(shown("2026-11-22")).toEqual([]);
   });
 
-  it("counts a check open past the stale cutoff as failed", () => {
-    const workspace = batchWorkspace();
-    workspace.analyses = workspace.analyses.map((analysis) =>
-      analysis.id === "full-b"
-        ? { ...analysis, status: "running" as const }
-        : analysis,
+  it("keeps a late check running and says it takes long, without hiding a newer batch", () => {
+    const late = changed(
+      batchWorkspace(),
+      (check) =>
+        check.analysisId === "full-b"
+          ? { status: "running", savedAt: null, issues: null }
+          : {},
+      { state: "running" },
     );
-    expect(seoRunBatches(workspace, NOW)[0]?.state).toBe("running");
-    const [batch] = seoRunBatches(workspace, new Date("2026-11-21T03:00:00Z"));
-    expect(batch?.state).toBe("partial");
-    expect(batch?.failed).toBe(1);
+    const LATER = new Date("2026-11-22T03:00:00Z");
     expect(
-      batch?.audits.find((audit) => audit.site === "b.example.com"),
-    ).toMatchObject({ status: "failed" });
+      seoRunBatches(late, NOW)[0]?.audits.find(
+        (audit) => audit.analysisId === "full-b",
+      ),
+    ).toMatchObject({ status: "running", late: false });
+    const [batch] = seoRunBatches(late, LATER);
+    expect(batch).toMatchObject({ state: "running", failed: 0 });
+    expect(
+      batch?.audits.find((audit) => audit.analysisId === "full-b"),
+    ).toMatchObject({ status: "running", late: true });
+    const newer = {
+      ...seoRunBatches(batchWorkspace(), NOW)[0],
+      id: "newer",
+      day: "2026-11-22",
+      days: ["2026-11-22"],
+    };
+    expect(
+      seoRunBatchesInView([newer, batch], {
+        day: "2026-11-22",
+        latest: true,
+      }).map((item) => item.id),
+    ).toEqual(["newer"]);
   });
 
   it("names audits of one host by host and path, in a fixed order", () => {
-    const workspace = batchWorkspace();
-    workspace.analyses = workspace.analyses.map((analysis) =>
-      analysis.id === "full-b"
-        ? { ...analysis, id: "full-0", primaryPageId: "a-pricing" }
-        : analysis,
+    const workspace = changed(batchWorkspace(), (check) =>
+      check.analysisId === "full-b"
+        ? { analysisId: "full-0", focusPageId: "a-pricing" }
+        : {},
     );
     const sites = (batch = seoRunBatches(workspace, NOW)[0]) =>
       batch?.audits.map((audit) => [audit.analysisId, audit.site]);
@@ -556,30 +615,28 @@ describe("seoRunBatches", () => {
       ["full-0", "a.example.com/pricing"],
     ]);
     // Two audits of one focus page keep the order of their ids, whatever order Core sends.
-    workspace.analyses = workspace.analyses.map((analysis) =>
-      analysis.id === "full-0" ? { ...analysis, primaryPageId: "a" } : analysis,
+    const samePage = changed(workspace, (check) =>
+      check.analysisId === "full-0" ? { focusPageId: "a" } : {},
     );
-    const order = sites();
-    workspace.analyses = workspace.analyses.toReversed();
-    expect(sites()).toEqual(order);
+    const order = sites(seoRunBatches(samePage, NOW)[0]);
+    const reversed = changed(samePage, () => ({}));
+    for (const item of reversed.analysisBatches ?? [])
+      item.checks = item.checks.toReversed();
+    expect(sites(seoRunBatches(reversed, NOW)[0])).toEqual(order);
     expect(order?.map(([id]) => id)).toEqual(["full-0", "full-a"]);
   });
 
-  it("shows no count where the runs row has none for the check", () => {
-    const workspace = batchWorkspace();
-    workspace.runs = workspace.runs?.map((row) => ({ ...row, issues: null }));
-    const [batch] = seoRunBatches(workspace, NOW);
-    expect(
-      batch?.audits.find((audit) => audit.analysisId === "full-a")?.issues,
-    ).toBeNull();
-  });
-
-  it("marks a day partly done by its newest batch", () => {
+  it("marks each day of a batch partly done by the newest batch on that day", () => {
     const [batch] = seoRunBatches(batchWorkspace(), NOW);
     const partial = { ...batch, id: "older", state: "partial" as const };
     expect(seoRunBatchPartialDays([batch, partial])).toEqual(new Set());
     expect(seoRunBatchPartialDays([partial, batch])).toEqual(
-      new Set(["2026-11-21"]),
+      new Set(["2026-11-21", "2026-11-20"]),
+    );
+    // A newer batch on the later day only: the day before still ended partly done.
+    const newer = { ...batch, id: "newer", days: ["2026-11-21"] };
+    expect(seoRunBatchPartialDays([newer, partial])).toEqual(
+      new Set(["2026-11-20"]),
     );
   });
 
