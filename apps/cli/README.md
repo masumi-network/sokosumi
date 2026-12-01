@@ -331,7 +331,7 @@ Releases go through Release Please, like the Mac app. Never bump `package.json`,
 3. The tag push runs [`cli-publish.yml`](../../.github/workflows/cli-publish.yml). It tests and builds the CLI, then [`scripts/attach-release.sh`](scripts/attach-release.sh) attaches `masumi_network-sokosumi-<version>.tgz` and `SHA256SUMS` to the release. Then [`scripts/publish-npm.sh`](scripts/publish-npm.sh) downloads that tarball, checks it against `SHA256SUMS` and publishes it to npm with provenance (a prerelease goes to the `next` tag).
 4. Check: the release has both files and is marked Latest, `npm view @masumi_network/sokosumi dist-tags` shows the version, and `curl -fsSL https://www.sokosumi.com/cli/install.sh | sh` installs it.
 
-If the run fails, rerun the failed job, or run CLI publish by hand from `main` with the tag. A rerun keeps a tarball the release already has and skips a version npm already has. Run by hand from `main`, it also publishes a release made before npm publishing was set up.
+If the run fails, rerun the failed job, or run CLI publish by hand from `main` with the tag. A rerun keeps a tarball the release already has and skips a version npm already has. Run by hand from `main`, it also publishes a release made before npm publishing was set up. That run's npm provenance names the `main` commit it ran from, not the tag.
 
 npm accepts the publish through trusted publishing: on npmjs.com, `@masumi_network/sokosumi` → Settings → Trusted publishing trusts GitHub Actions `masumi-network/sokosumi`, workflow `cli-publish.yml`. Without it, the workflow falls back to an `NPM_TOKEN` repository secret.
 
