@@ -455,10 +455,6 @@ export async function applyJobRules(
 ): Promise<RuleCounts> {
   if (jobIds.length === 0) return {};
   return {
-    "soko_bot_delegation.jobId": await tx.$executeRaw`
-      UPDATE ${sharedTable("soko_bot_delegation")} SET "jobId" = NULL
-      WHERE "jobId" = ANY(${jobIds}) AND COALESCE("network", 'mainnet') = ${network}
-    `,
     "soko_bot_schedule.jobId": await tx.$executeRaw`
       DELETE FROM ${netTable(network, "soko_bot_schedule")}
       WHERE "jobId" = ANY(${jobIds}) AND COALESCE("network", 'mainnet') = ${network}

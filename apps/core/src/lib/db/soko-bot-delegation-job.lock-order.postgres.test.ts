@@ -9,7 +9,6 @@ import {
 } from "@/helpers/soko-bot-delegation-job";
 import { createNetworkScope } from "@/lib/db/network-scope";
 import {
-  checkDelegationJobGate,
   delegation,
   link,
   markHistoricalDelegations,
@@ -65,7 +64,6 @@ describe.runIf(process.env.RUN_DATABASE_INTEGRATION_TESTS === "true")(
       ]);
       return async () => {
         for (const client of [writer, rival]) await client.query("ROLLBACK");
-        await checkDelegationJobGate(observer, ids.turn, "lock-order");
         for (const n of networks) {
           await observer.query(
             `DELETE FROM ${net(n, "Job")} WHERE "workspaceId"=$1`,
@@ -172,20 +170,20 @@ describe.runIf(process.env.RUN_DATABASE_INTEGRATION_TESTS === "true")(
               `INSERT INTO ${table}(id,"updatedAt","agentId","agentJobId","jobType","workspaceId") VALUES ($1,now(),$2,$1,'FREE',$3)`,
               [jobId, ids.agent, ids.workspace],
             );
-          } else if (test.writer === "W3") {
-            // W2 takes no explicit lock: its INSERT's key check locks the Job.
+          } else {
+            // Both the fresh input and recovery lock their existing Job first.
             const lock = lockDelegationJob(scope, jobId);
             await writer.query(lock.text, lock.values);
           }
           if (freshDelegation) {
             await writer.query(
-              `INSERT INTO ${delegation}(id,"updatedAt","turnId","toolCallId",kind,action,network,"jobId") VALUES ($1,now(),$2,$3,'JOB','provide_job_input','mainnet',$4)`,
-              [delegationId, ids.turn, call, jobId],
+              `INSERT INTO ${delegation}(id,"updatedAt","turnId","toolCallId",kind,action,network) VALUES ($1,now(),$2,$3,'JOB','provide_job_input','mainnet')`,
+              [delegationId, ids.turn, call],
             );
           } else {
             const updated = await writer.query(
-              `UPDATE ${delegation} SET outcome='accepted',"jobId"=$1,network=COALESCE(network,'mainnet'),error=NULL,"updatedAt"=now() WHERE "turnId"=$2 AND "toolCallId"=$3`,
-              [jobId, ids.turn, call],
+              `UPDATE ${delegation} SET outcome='accepted',network=COALESCE(network,'mainnet'),error=NULL,"updatedAt"=now() WHERE "turnId"=$1 AND "toolCallId"=$2`,
+              [ids.turn, call],
             );
             if (freshJob && updated.rowCount !== 1)
               throw new Error("Reservation changed");
@@ -244,9 +242,19 @@ describe.runIf(process.env.RUN_DATABASE_INTEGRATION_TESTS === "true")(
         }
         const orphans = (
           await observer.query(
-            `SELECT count(*)::int AS n FROM ${link("mainnet")} l LEFT JOIN ${table} j ON j.id=l."jobId" LEFT JOIN ${delegation} d ON d.id=l."delegationId" AND d.network=l.network WHERE j.id IS NULL OR d.id IS NULL OR d."jobId" IS DISTINCT FROM l."jobId"`,
+            `SELECT count(*)::int AS n FROM ${link("mainnet")} l LEFT JOIN ${table} j ON j.id=l."jobId" LEFT JOIN ${delegation} d ON d.id=l."delegationId" AND d.network=l.network WHERE j.id IS NULL OR d.id IS NULL`,
           )
         ).rows[0].n;
+        const linked = (
+          await observer.query(
+            `SELECT "jobId",network FROM ${link("mainnet")} WHERE "delegationId"=$1`,
+            [delegationId],
+          )
+        ).rows;
+        const survives =
+          writerResult.changed === 1 &&
+          !(rivalResult.changed === 1 && test.rival !== "tag change");
+        expect(linked).toEqual(survives ? [{ jobId, network: "mainnet" }] : []);
         if (process.env.LOCK_ORDER_OUT)
           appendFileSync(
             process.env.LOCK_ORDER_OUT,
@@ -272,7 +280,7 @@ describe.runIf(process.env.RUN_DATABASE_INTEGRATION_TESTS === "true")(
         )
           expect(
             writerResult.outcome === "40001" ||
-              writerResult.constraint === "soko_bot_delegation_jobId_fkey",
+              writerResult.constraint === "soko_bot_delegation_job_jobId_fkey",
           ).toBe(true);
       },
       15000,

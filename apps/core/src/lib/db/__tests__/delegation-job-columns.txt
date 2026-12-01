@@ -1,2 +1,0 @@
-apps/core/src/helpers/soko-bot-delegation-job.ts | withDelegationJobIds | return delegation Job column
-apps/core/src/services/soko-bot-control-plane.service.ts | getTurn | return delegation Job column

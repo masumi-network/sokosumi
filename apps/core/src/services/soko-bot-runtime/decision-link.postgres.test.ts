@@ -15,7 +15,10 @@ import {
   PREPROD_GENERATION_KEY,
   PREPROD_PAUSE_KEY,
 } from "@/helpers/preprod-control";
-import { delegationJobLink } from "@/helpers/soko-bot-delegation-job";
+import {
+  delegationJobLink,
+  lockDelegationJob,
+} from "@/helpers/soko-bot-delegation-job";
 import { createNetworkScope } from "@/lib/db/network-scope";
 import prisma from "@/lib/db/prisma";
 import * as transactions from "@/lib/db/transaction";
@@ -28,13 +31,21 @@ import {
   seedDecisionJob,
 } from "@/test-fixtures/decision-job";
 import {
-  checkDelegationJobGate,
   delegation,
   delegationJobGateSql,
   link,
   net,
+  shared,
 } from "@/test-fixtures/delegation-job";
-import { checkDelegationReader } from "@/test-fixtures/delegation-job-reader";
+import {
+  checkDelegationReader,
+  delegationRole,
+  grantDelegationRole,
+} from "@/test-fixtures/delegation-job-reader";
+import {
+  createFixtureDelegation,
+  setHistoricalDelegationJob,
+} from "@/test-fixtures/delegation-job-writes";
 
 vi.hoisted(() => {
   if (process.env.DATABASE_SCHEMA_PREPROD === "preprod")
@@ -94,13 +105,7 @@ describe.runIf(process.env.RUN_DATABASE_INTEGRATION_TESTS === "true")(
         .mockImplementation(async (url, init) =>
           decisionSellerResponse(world.ids.agent, url, init.body),
         );
-      return async () => {
-        try {
-          await checkDelegationJobGate(db, world.ids.turn, "decision-link");
-        } finally {
-          await world.cleanup();
-        }
-      };
+      return world.cleanup;
     }, 60000);
     it("adds the paid hire's Job to only its own reservation, after the seller replies", async () => {
       const hire = await world.decision("hire_agent");
@@ -123,10 +128,14 @@ describe.runIf(process.env.RUN_DATABASE_INTEGRATION_TESTS === "true")(
       });
       const result = await hire.resolve();
       const reservation = await hire.reservation();
-      expect(reservation).toMatchObject({
-        jobId: result.resultingEntityId,
-        network: "mainnet",
-      });
+      expect(reservation).toMatchObject({ network: "mainnet", jobId: null });
+      expect(
+        (
+          await db.query(`SELECT "jobId" FROM ${delegation} WHERE id=$1`, [
+            reservation?.id,
+          ])
+        ).rows,
+      ).toEqual([{ jobId: null }]);
       expect(await hire.links()).toEqual([
         {
           delegationId: reservation?.id,
@@ -234,20 +243,16 @@ describe.runIf(process.env.RUN_DATABASE_INTEGRATION_TESTS === "true")(
           data: { ownerId: world.ids.user },
         });
         const hire = await world.decision("hire_agent", "PROCESSING");
-        const row = await prisma.sokoBotDelegation.create({
-          data: {
+        await createFixtureDelegation(
+          {
             ...hire.key,
             kind: "JOB",
             action: "hire_agent",
             outcome: "processing",
             network: "preprod",
             preprodGeneration: 3,
-            jobId: world.ids.job,
           },
-        });
-        await db.query(
-          `INSERT INTO ${link("preprod")} ("delegationId",network,"jobId") VALUES ($1,'preprod',$2)`,
-          [row.id, world.ids.job],
+          world.ids.job,
         );
         const trace = recordStatements();
         try {
@@ -336,21 +341,18 @@ describe.runIf(process.env.RUN_DATABASE_INTEGRATION_TESTS === "true")(
         });
         async function run(columnReader: boolean) {
           const hire = await world.decision("hire_agent", "PROCESSING");
-          const row = await prisma.sokoBotDelegation.create({
-            data: {
+          const row = await createFixtureDelegation(
+            {
               ...hire.key,
               kind: "JOB",
               action: "hire_agent",
               outcome: "processing",
               network: "preprod",
               preprodGeneration: 3,
-              jobId: job.id,
             },
-          });
-          await db.query(
-            `INSERT INTO ${link("preprod")} ("delegationId", network, "jobId") VALUES ($1,'preprod',$2)`,
-            [row.id, job.id],
+            job.id,
           );
+          if (columnReader) await setHistoricalDelegationJob(row.id, job.id);
           let deleted = false;
           stampGate[order] = async () => {
             await netDb.job.delete({ where: { id: job.id } });
@@ -370,18 +372,13 @@ describe.runIf(process.env.RUN_DATABASE_INTEGRATION_TESTS === "true")(
                             if (property !== "$executeRaw")
                               return Reflect.get(target, property, receiver);
                             return async () =>
-                              (
-                                await tx.sokoBotDelegation.updateMany({
-                                  where: {
-                                    ...hire.key,
-                                    network: "preprod",
-                                    preprodGeneration: 3,
-                                    jobId: job.id,
-                                    outcome: "processing",
-                                  },
-                                  data: { outcome: "accepted", error: null },
-                                })
-                              ).count;
+                              tx.$executeRawUnsafe(
+                                `UPDATE ${delegation} SET outcome='accepted',error=NULL,"updatedAt"=now()
+                                WHERE "turnId"=$1 AND "toolCallId"=$2 AND network='preprod' AND "preprodGeneration"=3 AND "jobId"=$3 AND outcome='processing'`,
+                                hire.key.turnId,
+                                hire.key.toolCallId,
+                                job.id,
+                              );
                           },
                         }) as Prisma.TransactionClient,
                       ),
@@ -472,7 +469,7 @@ describe.runIf(process.env.RUN_DATABASE_INTEGRATION_TESTS === "true")(
         const before = await hire.read();
         await expect(hire.resolve()).rejects.toMatchObject({ status: 503 });
         expect(await hire.read()).toEqual(before);
-        expect(await hire.reservation()).toEqual(row);
+        expect(await hire.reservation()).toEqual({ ...row, jobId: null });
         expect(await hire.links()).toEqual([]);
         expect(ssrfSafeFetch).not.toHaveBeenCalled();
       },
@@ -483,6 +480,13 @@ describe.runIf(process.env.RUN_DATABASE_INTEGRATION_TESTS === "true")(
       const input = await world.decision("provide_job_input");
       vi.mocked(ssrfSafeFetch).mockImplementationOnce(async (url, init) => {
         const row = await input.reservation();
+        expect(
+          (
+            await db.query(`SELECT "jobId" FROM ${delegation} WHERE id=$1`, [
+              row?.id,
+            ])
+          ).rows,
+        ).toEqual([{ jobId: null }]);
         expect(await input.links()).toEqual([
           { delegationId: row?.id, network: "mainnet", jobId: world.ids.job },
         ]);
@@ -504,12 +508,12 @@ describe.runIf(process.env.RUN_DATABASE_INTEGRATION_TESTS === "true")(
             kind: "JOB",
             action: "provide_job_input",
             network: "mainnet",
-            jobId: world.ids.job,
             outcome: "failed",
             createdAt: new Date("2000-01-01"),
             updatedAt: new Date("2000-01-01"),
           },
         });
+        await setHistoricalDelegationJob(row.id, world.ids.job);
         if (present)
           await db.query(
             `INSERT INTO ${link("mainnet")} ("delegationId",network,"jobId") VALUES ($1,'mainnet',$2)`,
@@ -859,8 +863,8 @@ describe.runIf(process.env.RUN_DATABASE_INTEGRATION_TESTS === "true")(
         const body =
           mode === "skip"
             ? `IF EXISTS (SELECT FROM ${delegation} WHERE id=NEW."delegationId" AND "toolCallId"=TG_ARGV[0]) THEN RETURN NULL; END IF;`
-            : `IF NEW."toolCallId"=TG_ARGV[0] AND NEW."jobId" IS DISTINCT FROM OLD."jobId" THEN
-             INSERT INTO ${link("mainnet")} ("delegationId",network,"jobId") VALUES(NEW.id,NEW.network,NEW."jobId");
+            : `IF NEW."toolCallId"=TG_ARGV[0] AND NEW.outcome='accepted' AND OLD.outcome='processing' THEN
+             INSERT INTO ${link("mainnet")} ("delegationId",network,"jobId") SELECT NEW.id,NEW.network,j.id FROM ${net("mainnet", "Job")} j WHERE j."creatorSokoBotId"=(SELECT "sokoBotId" FROM ${shared("soko_bot_turn")} WHERE id=NEW."turnId");
            END IF;`;
         try {
           await db.query(
@@ -1038,8 +1042,58 @@ describe.runIf(process.env.RUN_DATABASE_INTEGRATION_TESTS === "true")(
       } finally {
         trace.restore();
       }
-      expect((await hire.reservation())?.jobId).toBe(linked.id);
+      expect((await hire.reservation())?.jobId).toBe(ids.job);
+      expect(await hire.links()).toEqual([
+        { delegationId: ids.mainnet, network: "mainnet", jobId: linked.id },
+      ]);
       expect(ssrfSafeFetch).not.toHaveBeenCalled();
+    });
+
+    it("records the prior Job ID during an in-flight rename that no application writer produces", async () => {
+      // A future writer that changes Job.id must revisit W3 recovery.
+      const hire = await world.decision("hire_agent", "PROCESSING");
+      await prepareRecovery(hire.key.toolCallId);
+      const renamed = world.ids.job + "-renamed";
+      const other = new Client({ connectionString: process.env.DATABASE_URL });
+      await other.connect();
+      const original = Client.prototype.query;
+      const lock = lockDelegationJob(world.scope, world.ids.job).text;
+      let changed = false;
+      const hook = vi
+        .spyOn(Client.prototype, "query")
+        .mockImplementation(function (this: Client, ...args: unknown[]) {
+          const first = args[0] as string | { text: string };
+          const execute = () => Reflect.apply(original, this, args);
+          if (
+            changed ||
+            (typeof first === "string" ? first : first.text) !== lock
+          )
+            return execute();
+          changed = true;
+          return other
+            .query(`UPDATE ${net("mainnet", "Job")} SET id=$2 WHERE id=$1`, [
+              world.ids.job,
+              renamed,
+            ])
+            .then(execute);
+        } as never);
+      try {
+        expect(await hire.resolve()).toMatchObject({
+          status: "ACCEPTED",
+          resultingEntityId: world.ids.job,
+        });
+        expect(await hire.links()).toEqual([
+          {
+            delegationId: world.ids.mainnet,
+            network: "mainnet",
+            jobId: renamed,
+          },
+        ]);
+        expect(ssrfSafeFetch).not.toHaveBeenCalled();
+      } finally {
+        hook.mockRestore();
+        await other.end();
+      }
     });
 
     // A Job delete locks the Job, then clears its delegations; every writer locks in that order.
@@ -1063,6 +1117,11 @@ describe.runIf(process.env.RUN_DATABASE_INTEGRATION_TESTS === "true")(
       async (writer) => {
         const call = await writerCall(writer);
         const trace = recordStatements();
+        let afterStamp: number | undefined;
+        if (writer === "W2")
+          stampGate.after = async () => {
+            afterStamp = trace.texts.length;
+          };
         try {
           await expect(call.resolve()).resolves.toMatchObject({
             status: "ACCEPTED",
@@ -1077,17 +1136,137 @@ describe.runIf(process.env.RUN_DATABASE_INTEGRATION_TESTS === "true")(
         expect(sent.every((sql) => sql !== "COMMIT")).toBe(true);
         const written = sent.findIndex((sql) => delegationWrite.test(sql));
         expect(written).toBeGreaterThan(0);
+        const locked = sent.findIndex((sql) =>
+          (writer === "W1" ? jobInsert : jobKeyShare).test(sql),
+        );
+        expect(locked).toBeGreaterThan(0);
+        expect(locked).toBeLessThan(written);
         if (writer === "W2") {
-          // The INSERT names the Job, so its own key check takes the lock first.
-          expect(sent[written]).toMatch(/^\s*INSERT INTO/);
-          expect(trace.statements[begin + written]).toContain(world.ids.job);
-          expect(sent.some((sql) => jobKeyShare.test(sql))).toBe(false);
-        } else {
-          const locked = sent.findIndex((sql) =>
-            (writer === "W1" ? jobInsert : jobKeyShare).test(sql),
+          expect(begin + locked).toBe(afterStamp);
+          expect(locked).toBe(written - 1);
+          expect(trace.statements[begin + locked]).toEqual([world.ids.job]);
+          expect(trace.statements[begin + written]).not.toContain(
+            world.ids.job,
           );
-          expect(locked).toBeGreaterThan(0);
-          expect(locked).toBeLessThan(written);
+        }
+      },
+    );
+
+    it.each(["W1", "W2", "W3"] as const)(
+      "%s executes its writer transaction with the physical column unavailable",
+      async (writer) => {
+        const call = await writerCall(writer);
+        const role = delegationRole();
+        await db.query("BEGIN");
+        try {
+          await grantDelegationRole(db, role);
+          await db.query("COMMIT");
+        } catch (error) {
+          await db.query("ROLLBACK");
+          throw error;
+        }
+        const original = Client.prototype.query;
+        const linkStatement = delegationJobLink({
+          scope: world.scope,
+          ...call.key,
+          jobId: world.ids.job,
+          existing: writer === "W3" ? "keep" : "refuse",
+        }).text;
+        let target: Client | undefined,
+          rolledBack = false;
+        const hook = vi
+          .spyOn(Client.prototype, "query")
+          .mockImplementation(function (this: Client, ...args: unknown[]) {
+            const first = args[0] as string | { text: string };
+            const sql = typeof first === "string" ? first : first.text;
+            const execute = (...a: unknown[]) =>
+              Reflect.apply(original, this, a) as Promise<unknown>;
+            if (this !== db && sql === "BEGIN")
+              return execute(...args).then(async (result) => {
+                await execute(`SET LOCAL ROLE ${role}`);
+                return result;
+              });
+            if (sql === linkStatement) target = this;
+            if (this === target && sql === "COMMIT")
+              return execute("ROLLBACK").then(() => {
+                rolledBack = true;
+                target = undefined;
+                throw new Error("Writer permission fixture rolled back");
+              });
+            return execute(...args);
+          } as never);
+        try {
+          await expect(call.resolve()).rejects.toThrow();
+          expect(rolledBack).toBe(true);
+          expect(await call.links()).toHaveLength(writer === "W3" ? 1 : 0);
+        } finally {
+          hook.mockRestore();
+          await db.query(`DROP OWNED BY ${role}`);
+          await db.query(`DROP ROLE ${role}`);
+        }
+      },
+    );
+
+    it.each(["before insert", "after insert"] as const)(
+      "W1 owns its new Job when deletion runs %s",
+      async (order) => {
+        const hire = await writerCall("W1");
+        const original = Client.prototype.query;
+        let observed: string | undefined;
+        const hook = vi
+          .spyOn(Client.prototype, "query")
+          .mockImplementation(function (this: Client, ...args: unknown[]) {
+            const first = args[0] as
+              | string
+              | { text: string; values: unknown[] };
+            const execute = () =>
+              Reflect.apply(original, this, args) as Promise<unknown>;
+            const sql = typeof first === "string" ? first : first.text;
+            if (!jobInsert.test(sql) || this === db) return execute();
+            const values =
+              typeof first === "string" ? (args[1] as unknown[]) : first.values;
+            observed = String(values[0]);
+            const remove = async () =>
+              expect(
+                (
+                  await db.query(
+                    `DELETE FROM ${net("mainnet", "Job")} WHERE id=$1`,
+                    [observed],
+                  )
+                ).rowCount,
+              ).toBe(0);
+            return (async () => {
+              if (order === "before insert") await remove();
+              const r = await execute();
+              if (order === "after insert") await remove();
+              return r;
+            })();
+          } as never);
+        try {
+          const result = await hire.resolve();
+          expect(result).toMatchObject({
+            status: "ACCEPTED",
+            resultingEntityId: observed,
+          });
+          expect(await hire.links()).toEqual([
+            {
+              delegationId: (await hire.reservation())!.id,
+              network: "mainnet",
+              jobId: result.resultingEntityId,
+            },
+          ]);
+          expect(
+            (
+              await db.query(
+                `DELETE FROM ${net("mainnet", "Job")} WHERE id=$1`,
+                [result.resultingEntityId],
+              )
+            ).rowCount,
+          ).toBe(1);
+          expect(await hire.links()).toEqual([]);
+          expect(ssrfSafeFetch).toHaveBeenCalledOnce();
+        } finally {
+          hook.mockRestore();
         }
       },
     );

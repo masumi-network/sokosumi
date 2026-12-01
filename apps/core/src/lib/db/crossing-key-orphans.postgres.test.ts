@@ -1,11 +1,13 @@
 import { randomUUID } from "node:crypto";
 import type { Prisma } from "@sokosumi/database";
 import { netTable, sharedTable } from "@sokosumi/database/sql-tables";
+import { Client } from "pg";
 import { v7 as uuidv7 } from "uuid";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-
 import type { Network } from "@/lib/network";
+import { recordStatements } from "@/test/record-statements";
 import { onSplitLayout } from "@/test/split-layout";
+import { checkDelegationReader } from "@/test-fixtures/delegation-job-reader";
 
 import {
   NETWORK_TO_SHARED_KEYS,
@@ -192,12 +194,28 @@ describe.runIf(ON_POSTGRES)("crossing key orphan check", () => {
   });
 
   it("reports zero for every key on a consistent database in a read-only transaction", async () => {
+    const statements: { text: string; values: unknown[] }[] = [];
     const counts = await prisma.$transaction(async (tx) => {
       await tx.$executeRaw`SET TRANSACTION READ ONLY`;
-      return countOrphans(tx);
+      const trace = recordStatements();
+      try {
+        return await countOrphans(tx);
+      } finally {
+        trace.restore();
+        trace.texts.forEach((text, i) =>
+          statements.push({ text, values: trace.statements[i] }),
+        );
+      }
     });
+    const check = new Client({ connectionString: process.env.DATABASE_URL });
+    await check.connect();
+    try {
+      await checkDelegationReader(check, statements);
+    } finally {
+      await check.end();
+    }
     expect(counts).toHaveLength(
-      (NETWORK_TO_SHARED_KEYS.length + SHARED_TO_NETWORK_KEYS.length - 1) *
+      (NETWORK_TO_SHARED_KEYS.length + SHARED_TO_NETWORK_KEYS.length - 2) *
         (onSplitLayout ? 2 : 1),
     );
     for (const row of counts) {
@@ -277,9 +295,18 @@ describe.runIf(ON_POSTGRES)("crossing key orphan check", () => {
         );
         const sharedKeys = SHARED_TO_NETWORK_KEYS.map(
           ([child, [column]]) => `${child}.${column}`,
-        ).filter((key) => key !== "taskEvent.transactionId");
+        ).filter(
+          (key) =>
+            !["taskEvent.transactionId", "soko_bot_delegation.jobId"].includes(
+              key,
+            ),
+        );
         expect(
-          counts.some((row) => row.key === "taskEvent.transactionId"),
+          counts.some((row) =>
+            ["taskEvent.transactionId", "soko_bot_delegation.jobId"].includes(
+              row.key,
+            ),
+          ),
         ).toBe(false);
         const taggedKeys = SHARED_TO_NETWORK_KEYS.filter(
           (key) => key[7] === "tagged",

@@ -1,4 +1,4 @@
-import { appendFile, mkdir, writeFile } from "node:fs/promises";
+import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { ok } from "neverthrow";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
@@ -177,9 +177,9 @@ describe.runIf(enabled)("Mainnet decision statements", () => {
         kind: "JOB" as const,
         action: "hire_agent",
         network,
-        jobId: oldJob,
       })),
     });
+    await prisma.$executeRaw`UPDATE public.soko_bot_delegation SET "jobId"=${oldJob} WHERE "turnId"=${turnId}::uuid AND "toolCallId" IN ('old-null','old-mainnet')`;
     await prisma.sokoBotPendingDecision.create({
       data: {
         ...base,
@@ -282,30 +282,14 @@ describe.runIf(enabled)("Mainnet decision statements", () => {
       });
       expect(await record(name, decisionId)).toBe(target);
     }
-    if (process.env.DECISION_GATE_OUT) {
-      // The same recorder runs on the previous release, where the link is intentionally absent.
-      const { delegationJobGateSql } = await import(
-        "@/test-fixtures/delegation-job"
-      );
-      const [counts] = await prisma.$queryRawUnsafe<Record<string, number>[]>(
-        delegationJobGateSql("mainnet", "turnId"),
-        "2001-01-01",
-        turnId,
-      );
-      await appendFile(
-        process.env.DECISION_GATE_OUT,
-        JSON.stringify({
-          fixture: "decision-statements",
-          network: "mainnet",
-          counts,
-        }) + "\n",
-      );
-      expect(counts).toEqual({
-        job_without_link: 0,
-        link_differs_from_column: 0,
-        link_differs_from_tag: 0,
-        column_names_missing_job: 0,
-      });
-    }
+    const rows = await prisma.$queryRaw<
+      { jobId: string | null; linked: string; toolCallId: string }[]
+    >`
+      SELECT d."jobId",l."jobId" AS linked,d."toolCallId" FROM public.soko_bot_delegation d JOIN public.soko_bot_delegation_job l ON l."delegationId"=d.id
+      WHERE d."turnId"=${turnId}::uuid ORDER BY d."toolCallId"`;
+    expect(rows).toEqual([
+      { jobId: null, linked: job, toolCallId: `decision:${id(7)}` },
+      { jobId: null, linked: oldJob, toolCallId: `decision:${id(8)}` },
+    ]);
   }, 60000);
 });
