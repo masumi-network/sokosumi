@@ -27,7 +27,9 @@ import {
   WRITING_SKILLS,
 } from "../index.js";
 import {
+  allContractSources,
   checkCardAndFieldReferences,
+  checkUniversalRuleContracts,
   checkUnknownToolNames,
   checkVersionToolReferences,
   evaluateContractFindings,
@@ -145,21 +147,40 @@ describe("launchVideoStorytelling opt-in flag, upgraded launch video skill, and 
       ),
     ).toEqual([]);
 
-    // Contract checks on upgraded launch video skill + viral-storytelling playbook produce zero unexpected findings.
+    // Contract checks on upgraded launch video skill + viral-storytelling playbook produce zero unexpected findings,
+    // and allContractSources / checkUniversalRuleContracts audit the version-upgraded skill content automatically.
+    const optedInCandidate = {
+      ...cmoV29,
+      id: "cmo-v30-candidate",
+      launchVideoStorytelling: true as const,
+    };
+    const optedInSources = allContractSources([optedInCandidate]);
+    expect(
+      optedInSources.some(
+        (source) =>
+          source.label === "skill:cmo-v30-candidate:cmo-launch-video" &&
+          source.content === CMO_UPGRADED_LAUNCH_VIDEO_CONTENT,
+      ),
+    ).toBe(true);
+    expect(
+      allContractSources([cmoV29]).some(
+        (source) => source.label === `skill:${cmoV29.id}:cmo-launch-video`,
+      ),
+    ).toBe(false);
+
     const sources = [
-      {
-        label: "skill:cmo-launch-video-upgraded",
-        content: CMO_UPGRADED_LAUNCH_VIDEO_CONTENT,
-      },
-      {
-        label: "writing:viral-storytelling",
-        content: VIRAL_STORYTELLING_WRITING_SKILL.content,
-      },
+      ...optedInSources.filter(
+        (source) =>
+          source.label === "skill:cmo-v30-candidate:cmo-launch-video" ||
+          source.label === "writing:viral-storytelling",
+      ),
     ];
+    expect(sources).toHaveLength(2);
     expect(checkUnknownToolNames(sources)).toEqual([]);
     expect(checkCardAndFieldReferences(sources)).toEqual([]);
     const toolRefFindings = checkVersionToolReferences([optedIn]);
     expect(evaluateContractFindings(toolRefFindings).unexpected).toEqual([]);
+    expect(checkUniversalRuleContracts([optedInCandidate])).toEqual([]);
   });
 
   it("exposes viral-storytelling and serves upgraded cmo-launch-video only when launchVideoStorytelling is enabled", () => {
@@ -255,10 +276,16 @@ describe("launchVideoStorytelling opt-in flag, upgraded launch video skill, and 
       expect(renderedPlaybook).toContain(phrase);
     }
 
-    // Upgraded launch video covers sitePages reuse, Playwright multi-page flows, voiceover timestamps, Remotion motion, safe zones, LUFS, and frame checks.
+    // Upgraded launch video covers brand:look/brandLook accuracy, sitePages reuse, Playwright flows,
+    // voiceover timestamps, Remotion motion, safe zones, LUFS, programmatic frame checks, and upload_file -> media.
     for (const phrase of [
       "viral-storytelling",
       "sitePages",
+      "brand:look",
+      "brandLook",
+      "designMd",
+      "logoUrl",
+      "list_files",
       "read_file",
       "workspace_import_file",
       "Playwright",
@@ -269,6 +296,8 @@ describe("launchVideoStorytelling opt-in flag, upgraded launch video skill, and 
       "safe zone",
       "loudnorm=I=-14",
       "ffprobe",
+      "workspace_read",
+      "media: [{ fileId }]",
     ]) {
       expect(CMO_UPGRADED_LAUNCH_VIDEO_CONTENT).toContain(phrase);
     }

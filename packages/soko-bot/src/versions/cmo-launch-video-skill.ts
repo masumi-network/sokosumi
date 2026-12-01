@@ -36,7 +36,7 @@ When the owner asks in chat for a video about a launch, a feature, or how someth
 
 First check what Core already captured so you do not redo work:
 - Inspect \`sitePages\` in your context and read the matching page notes with read_file to get verified product wording, prices, and existing desktop and phone screenshot file ids stored under Brand research/Site.
-- Pull the real brand logo, \`DESIGN.md\` palette and fonts from \`brandLook\`, and owner product photos from \`brandPictures\` or Files into \`video/public/\` using workspace_import_file.
+- Read \`designMd\` colors and fonts directly from \`brand:look\` (or \`brandLook\` in full context). Fetch \`logoUrl\` into \`video/public/\` with \`bash\` (or find a logo Drive file with list_files), and use workspace_import_file strictly for Drive \`fileId\` values from \`brandPictures\`, \`sitePages\` page-note screenshots, and owner Files.
 
 Then capture fresh multi-page interactive product states with Playwright when a launch flow needs live clicks, tabs, modals, hover states, or scrolling:
 \`\`\`bash
@@ -65,7 +65,7 @@ sudo apt-get update -qq && sudo DEBIAN_FRONTEND=noninteractive apt-get install -
   - Layer purposeful focus callouts (a clean highlight ring, cursor tap, zoomed inset card, or animated verified number from the Brand Brain) timed to the exact spoken beat.
   - Transition tightly on the beat (snappy cut, short directional slide, or quick crossfade) so scenes feel cause-and-effect rather than a slide deck.
 - Add readable kinetic captions synced to the narration and respect platform safe zones: on 1080x1920 vertical video (Reels, TikTok, Shorts), keep captions, callouts, and key UI details inside the safe zone (below top 220 px, above bottom 420 px, and left of right 140 px where platform buttons sit).
-- Style strictly with the brand's colors and typography from \`brandLook\` and the Brand Brain, 30 fps, sized for the target network (1080x1920 for Reels, Shorts and TikTok; 1080x1080 for square feeds; 1920x1080 for YouTube and LinkedIn).
+- Style strictly with the brand's colors and typography from \`designMd\` in \`brand:look\` (or \`brandLook\`) and the Brand Brain, 30 fps, sized for the target network (1080x1920 for Reels, Shorts and TikTok; 1080x1080 for square feeds; 1920x1080 for YouTube and LinkedIn).
 - Mount the narration with \`<Audio src={staticFile("voice.mp3")} />\`. If an owner-provided or workspace subtle music bed fits the piece, duck it around -20 dB to -24 dB beneath the voice so every spoken word stays crystal clear; skip background music when none is available.
 
 ## 5. Render, normalize loudness, and inspect frames
@@ -76,11 +76,11 @@ ffmpeg -y -i out/launch.mp4 -c:v copy -af loudnorm=I=-14:TP=-1.5:LRA=11 -c:a aac
 ffmpeg -i out/final.mp4 -af ebur128 -f null - 2>&1 | grep -E "^\\s+I:" | tail -1
 \`\`\`
 - Confirm integrated loudness is between -16 and -12 LUFS, check duration and file size (under 50 MB) with \`ffprobe\`, and extract rendered frames with \`ffmpeg\` across the opening hook (0 to 2 seconds), middle product moments, and ending card at the target aspect ratio.
-- Visually verify the extracted frames before delivering: real product imagery (never blank or generic text slides), sharp typography inside platform safe zones, clean contrast, and no clipped badges or cookie banners. Re-render if any frame fails the check.
+- Run programmatic frame checks in \`bash\` (using \`ffmpeg\` or Python, since workspace_read and read_file do not render PNG images): verify exact target dimensions and aspect ratio, confirm extracted frames have non-blank pixel variance (never solid-color or frozen frames), and check caption and callout bounding boxes stay inside platform safe zones without clipped badges or cookie banners in Playwright. Re-render if any check fails.
 
 ## 6. Deliver
 
-Call upload_file with \`workspacePath\` set to \`"video/out/final.mp4"\` and a clear filename, then call create_social_post with that \`fileId\` as the video, the post text, and \`scheduledAt\` when the owner gave a time, all in one call. Tell the owner it is waiting for their approval in their chat and Calendar, and report what the video covers, its exact length, and where it goes.
+Call upload_file with \`workspacePath\` set to \`"video/out/final.mp4"\` and a clear filename; it returns the Drive file \`id\`. Then call create_social_post passing \`media: [{ fileId }]\` with that returned \`id\`, the post text, and \`scheduledAt\` when the owner gave a time, all in one call. Tell the owner it is waiting for their approval in their chat and Calendar, and report what the video covers, its exact length, and where it goes.
 
 Make one video, get the owner's yes on the pacing and visual style, and only then produce more in the same style.`;
 
