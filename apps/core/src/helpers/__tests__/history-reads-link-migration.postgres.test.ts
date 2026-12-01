@@ -13,11 +13,13 @@
  * - The guard refuses with 55000 for each kind of row that would change an
  *   amount, and for a linked debit that is no spend, and then nothing is
  *   applied.
- * - The second file takes no table lock: it applies beside open writers of
- *   Task events, and waits only at its CREATE TRIGGER, for a transaction that
- *   holds the link table. So its guard cannot see a charge without a link that
- *   commits later: the file's precondition excludes that charge, and the first
- *   file's statement, run again, puts its amount back.
+ * - The second file takes one table lock, the one its CREATE TRIGGER needs on
+ *   the link table, with NOWAIT: it applies beside open writers of Task
+ *   events, and refuses at once (55P03) beside a transaction that holds the
+ *   link table, so no writer ever queues behind it. Its guard cannot see a
+ *   charge without a link that commits later: the file's precondition
+ *   excludes that charge, and the first file's statement, run again, puts its
+ *   amount back.
  * - On agreeing rows both files apply, no History row changes, and a second
  *   run changes nothing.
  * - The second file is right after each of its statements, and so is its
@@ -134,6 +136,28 @@ async function pidOf(session: Client) {
     "SELECT pg_backend_pid() AS pid",
   );
   return rows[0].pid;
+}
+
+/**
+ * Until `running` settles or PostgreSQL reports `pid` blocked: the backends
+ * `pid` waits for then, none if it settled without waiting.
+ */
+async function waitsOf(watch: Client, pid: number, running: Promise<unknown>) {
+  let settled = false;
+  running.then(
+    () => (settled = true),
+    () => (settled = true),
+  );
+  for (let tries = 0; tries < 400; tries += 1) {
+    const { rows } = await watch.query<{ pids: number[] }>(
+      "SELECT pg_blocking_pids($1) AS pids",
+      [pid],
+    );
+    if (rows[0].pids.length > 0) return rows[0].pids;
+    if (settled) return [];
+    await new Promise((resolve) => setTimeout(resolve, 5));
+  }
+  throw new Error(`Backend ${pid} neither finished nor waited`);
 }
 
 /** Waits until PostgreSQL reports `waiter` blocked; the backends it waits for. */
@@ -444,7 +468,16 @@ describe.runIf(enabled && !onSplitLayout)(
          BEGIN
            PERFORM pg_advisory_xact_lock(54);
          END
-         $hold$;`,
+         $hold$;
+
+         -- For the cases beside a held link table: after the second folder's
+         -- first statement its lock timeout is 30 s instead of 50 ms, so a
+         -- wait of the file shows in the blocking chain and cannot end unseen.
+         CREATE FUNCTION h54_patient() RETURNS event_trigger LANGUAGE plpgsql AS $patient$
+         BEGIN
+           PERFORM set_config('lock_timeout', '30s', true);
+         END
+         $patient$;`,
       );
     }, SETUP_TIMEOUT);
 
@@ -668,25 +701,183 @@ describe.runIf(enabled && !onSplitLayout)(
       CASE_TIMEOUT,
     );
 
-    // CREATE TRIGGER is the file's one wait: for a transaction that holds the
-    // link table, as a charge does from its link and a debit's delete from its
-    // key action. The CREATE FUNCTION before it is undone with the rest.
+    // The file's lock on the link table is never waited for. With its lock
+    // timeout lengthened to 30 s for the case, the refusal comes at once.
     it(
-      "gives up with 55P03 beside a transaction that holds the link table, leaves nothing, and applies when run again",
+      "is refused with 55P03 at once beside an open charge that holds its link, leaves the catalog as it was, and applies when run again",
       async () => {
+        const TASK = "h54-held";
         await toMain();
-        const before = await one("SHOW lock_timeout");
-        await withSessions(1, async ([holder]) => {
-          await holder.query(
-            "BEGIN; LOCK TABLE task_event_charge IN ROW EXCLUSIVE MODE",
-          );
-          expect(await refusalOf(READS_LINK)).toMatchObject({ code: "55P03" });
-          expect(await bodies()).toEqual(MAIN_BODIES);
-          expect(await added()).toEqual({ triggers: [], functions: 0 });
-          expect(await one("SHOW lock_timeout")).toEqual(before);
+        const before = {
+          catalog: await catalog(),
+          timeout: await one("SHOW lock_timeout"),
+        };
+        await db.query(
+          `CREATE EVENT TRIGGER h54_patient ON ddl_command_end
+           WHEN TAG IN ('CREATE FUNCTION') EXECUTE FUNCTION h54_patient()`,
+        );
+        try {
+          await tasks(TASK);
+          await withSessions(1, async ([holder]) => {
+            await holder.query("BEGIN");
+            await charge(holder, TASK, `${TASK}-3`, 3);
+            const began = performance.now();
+            expect(await refusalOf(READS_LINK)).toMatchObject({
+              code: "55P03",
+            });
+            expect(performance.now() - began).toBeLessThan(5_000);
+            expect({
+              catalog: await catalog(),
+              timeout: await one("SHOW lock_timeout"),
+            }).toEqual(before);
+            expect(await bodies()).toEqual(MAIN_BODIES);
+            expect(await added()).toEqual({ triggers: [], functions: 0 });
+          });
+          expect(await refusalOf(READS_LINK)).toBeNull();
+          expect(await added()).toEqual({
+            triggers: ["history_task_event_charge_sync"],
+            functions: 1,
+          });
+          expect(await storedAgainstFunction()).toMatchObject({ differ: 0 });
+        } finally {
+          await db.query("DROP EVENT TRIGGER IF EXISTS h54_patient");
+          await removeTasks(TASK);
+        }
+      },
+      CASE_TIMEOUT,
+    );
+
+    // A charge that holds its link, a second charge that starts while the
+    // file runs (held after its first statement), and the file let go before
+    // the second charge writes its link: what each of the two waits for.
+    async function secondCharge(deploy: boolean) {
+      const [HELD, LATER] = ["h54-first", "h54-later"];
+      await toMain();
+      await tasks(HELD, LATER);
+      const self = await pidOf(db);
+      await db.query(
+        `CREATE EVENT TRIGGER h54_hold ON ddl_command_end
+           WHEN TAG IN ('CREATE FUNCTION') EXECUTE FUNCTION h54_hold();
+         CREATE EVENT TRIGGER h54_patient ON ddl_command_end
+           WHEN TAG IN ('CREATE FUNCTION') EXECUTE FUNCTION h54_patient()`,
+      );
+      let deploying: ReturnType<typeof refusalOf> | undefined;
+      try {
+        return await withSessions(4, async ([holder, writer, gate, watch]) => {
+          // Asked before the writer is busy: a query queues behind its insert.
+          const writerPid = await pidOf(writer);
+          const names = new Map([
+            [self, "the file"],
+            [await pidOf(holder), "the first charge"],
+          ]);
+          const named = (pids: number[]) =>
+            pids.map((pid) => names.get(pid) ?? "another backend");
+          await holder.query("BEGIN");
+          await charge(holder, HELD, `${HELD}-3`, 3);
+          await gate.query("SELECT pg_advisory_lock(54)");
+          if (deploy) {
+            deploying = refusalOf(READS_LINK);
+            await blockersOf(watch, self);
+          }
+          await writer.query("BEGIN");
+          await debit(writer, `${LATER}-4`, 4);
+          await gate.query("SELECT pg_advisory_unlock(54)");
+          const fileWaitedFor = deploying
+            ? await waitsOf(watch, self, deploying)
+            : [];
+          const linking = eventOf(writer, LATER, `${LATER}-4`);
+          const chargeWaitedFor = await waitsOf(watch, writerPid, linking);
+          await holder.query("ROLLBACK");
+          await linking;
+          await writer.query("COMMIT");
+          return {
+            fileWaitedFor: named(fileWaitedFor),
+            chargeWaitedFor: named(chargeWaitedFor),
+            refusal: (await deploying)?.code ?? null,
+            amount: await amountsOf(watch, LATER),
+          };
         });
-        expect(await refusalOf(READS_LINK)).toBeNull();
-        expect(await storedAgainstFunction()).toEqual({ tasks: 1, differ: 0 });
+      } finally {
+        await deploying?.catch(() => undefined);
+        await db.query(
+          "DROP EVENT TRIGGER IF EXISTS h54_hold; DROP EVENT TRIGGER IF EXISTS h54_patient",
+        );
+        await removeTasks(HELD, LATER);
+      }
+    }
+
+    it(
+      "makes no charge wait: one that starts while the refused file runs waits for what it waits for without the file",
+      async () => {
+        const without = await secondCharge(false);
+        const beside = await secondCharge(true);
+        expect(without).toEqual({
+          fileWaitedFor: [],
+          chargeWaitedFor: [],
+          refusal: null,
+          amount: { by_column: 4, by_link: 4, stored: 4 },
+        });
+        expect(beside).toEqual({ ...without, refusal: "55P03" });
+      },
+      CASE_TIMEOUT,
+    );
+
+    // The file waits for no lock on the link table, so it holds no lock that a
+    // writer waits for while it waits itself. Which writer is first is left
+    // open, and so is whether the file is refused or applied.
+    it.each([
+      ["a charge, then a debit's delete", "charge"],
+      ["a debit's delete, then a charge", "delete"],
+    ] as const)(
+      "deadlocks with no writer and makes none wait: %s, the file between them",
+      async (_name, first) => {
+        const [CHARGED, DELETED] = ["h54-cycle-charge", "h54-cycle-delete"];
+        await toMain();
+        await tasks(CHARGED, DELETED);
+        await charge(db, DELETED, `${DELETED}-6`, 6);
+        const self = await pidOf(db);
+        await db.query(
+          `CREATE EVENT TRIGGER h54_patient ON ddl_command_end
+           WHEN TAG IN ('CREATE FUNCTION') EXECUTE FUNCTION h54_patient()`,
+        );
+        try {
+          await withSessions(3, async ([charging, deleting, watch]) => {
+            const sessions = { charge: charging, delete: deleting };
+            const writes = {
+              charge: () => charge(charging, CHARGED, `${CHARGED}-2`, 2),
+              delete: () =>
+                deleting.query(
+                  `DELETE FROM "Transaction" WHERE id = '${DELETED}-6'`,
+                ),
+            };
+            const second = first === "charge" ? "delete" : "charge";
+            const secondPid = await pidOf(sessions[second]);
+            await sessions[first].query("BEGIN");
+            await writes[first]();
+
+            const deploying = refusalOf(READS_LINK);
+            expect(await waitsOf(watch, self, deploying)).toEqual([]);
+            expect([null, "55P03"]).toContain((await deploying)?.code ?? null);
+
+            await sessions[second].query("BEGIN");
+            const writing = writes[second]();
+            expect(await waitsOf(watch, secondPid, writing)).toEqual([]);
+            await writing;
+            await sessions[first].query("COMMIT");
+            await sessions[second].query("COMMIT");
+          });
+          await db.query("DROP EVENT TRIGGER h54_patient");
+          expect(await refusalOf(READS_LINK)).toBeNull();
+          expect(await amountsOf(db, CHARGED)).toEqual({
+            by_column: 2,
+            by_link: 2,
+            stored: 2,
+          });
+          expect(await storedAgainstFunction()).toMatchObject({ differ: 0 });
+        } finally {
+          await db.query("DROP EVENT TRIGGER IF EXISTS h54_patient");
+          await removeTasks(CHARGED, DELETED);
+        }
       },
       CASE_TIMEOUT,
     );

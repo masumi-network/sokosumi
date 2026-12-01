@@ -28,20 +28,25 @@
 --   writes the missing link, the link's trigger refreshes the Task's History
 --   row, and the stored amount is the column's again.
 --
--- This file takes no table lock and writes no row. Readers never wait, and
--- neither does a writer of a Task event that is no charge. CREATE TRIGGER
--- takes SHARE ROW EXCLUSIVE on `task_event_charge` until the file ends, under
+-- This file takes one table lock, the one CREATE TRIGGER needs, and writes no
+-- row. Readers never wait, and neither does a writer of a Task event that is
+-- no charge. Right before CREATE TRIGGER the file takes SHARE ROW EXCLUSIVE
+-- on `task_event_charge` with NOWAIT and holds it until the file ends, under
 -- a millisecond: a charge at its link insert, and a delete of a debit, an
 -- event or a Task at its key action, wait that long. CREATE OR REPLACE
 -- FUNCTION locks no table.
 --
--- The lock timeout is 50 ms, not the 5 s of other migrations. CREATE TRIGGER
--- waits for a transaction that already holds the link table, and while it
--- waits every charge and every debit's delete queues behind it. A charge
--- that has used most of its 5 s would fail. So this file gives up instead:
--- - What a refusal looks like: P3018 with 55P03 after about 50 ms. Nothing of
---   this file is applied, the timeout setting included, and the work of the
---   folder before this one stays.
+-- The link table's lock is never waited for. A waiting lock request would
+-- queue every later charge and every debit's delete behind it, and a charge
+-- that has used most of its 5 s would fail. So the file refuses at once while
+-- a transaction holds the link table (a charge between its link insert and
+-- its commit, a debit's delete, a VACUUM or ANALYZE of the table), and no
+-- request waits for the deploy. The lock timeout of 50 ms, not the 5 s of
+-- other migrations, bounds what the other statements may wait for:
+-- - What a refusal looks like: P3018 with 55P03, at once at the link table
+--   or after about 50 ms elsewhere. Nothing of this file is applied, the
+--   timeout setting included, and the work of the folder before this one
+--   stays.
 -- - The recovery: `pnpm exec prisma migrate resolve --rolled-back
 --   20261130203418_history_reads_task_event_charge` on the direct URL
 --   (DATABASE_URL_UNPOOLED), then deploy again.
@@ -67,7 +72,7 @@
 --   has evidence for, and explain each row that is still counted (an event
 --   tagged `preprod`, a debit that is not a spend, a claim or an x402 payment
 --   that names another debit or chain) before anything else is changed.
--- - 55P03 (lock timeout): the refusal described above. Repeat the deploy.
+-- - 55P03 (lock not available): the refusal described above. Repeat the deploy.
 -- Each time: the `prisma migrate resolve --rolled-back` line above, then
 -- deploy again.
 --
@@ -135,6 +140,9 @@ BEGIN
   RETURN NEW;
 END;
 $$;
+
+-- The lock CREATE TRIGGER takes, without waiting: see the header.
+LOCK TABLE "task_event_charge" IN SHARE ROW EXCLUSIVE MODE NOWAIT;
 
 CREATE OR REPLACE TRIGGER history_task_event_charge_sync
   AFTER INSERT OR UPDATE OR DELETE ON "task_event_charge"
