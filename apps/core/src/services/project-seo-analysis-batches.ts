@@ -67,6 +67,26 @@ function batchState(
   return failed ? "partial" : "completed";
 }
 
+/** The newest saved result of each Task. Only those payloads are read. */
+async function newestResults(actor: SeoActor, taskIds: string[]) {
+  const rows = await prisma.projectSeoObservation.findMany({
+    where: {
+      ...seoOwnerWhere(actor),
+      ownerId: null,
+      sourceTaskId: { in: taskIds },
+      kind: { in: BATCH_CHECK_KINDS },
+    },
+    select: { id: true, sourceTaskId: true },
+    orderBy: { observedAt: "desc" },
+  });
+  const newest = new Map<string | null, string>();
+  for (const row of rows)
+    if (!newest.has(row.sourceTaskId)) newest.set(row.sourceTaskId, row.id);
+  return prisma.projectSeoObservation.findMany({
+    where: { id: { in: [...newest.values()] } },
+  });
+}
+
 /**
  * Every check of each batch that has a check in `inView`, with its status and result. The page and date filters of
  * the read do not cut a batch: its siblings, their Task status and their saved results are read again here, and the
@@ -109,17 +129,7 @@ export async function loadSeoAnalysisBatches(
       },
       select: { id: true, status: true },
     }),
-    missing.length
-      ? prisma.projectSeoObservation.findMany({
-          where: {
-            ...seoOwnerWhere(actor),
-            ownerId: null,
-            sourceTaskId: { in: missing },
-            kind: { in: BATCH_CHECK_KINDS },
-          },
-          orderBy: { observedAt: "desc" },
-        })
-      : [],
+    missing.length ? newestResults(actor, missing) : [],
     // The Search Console issues the runs row adds to an audit, read for every audit of the batch.
     privateMetricsAllowed && includePrivateIndexing && auditTaskIds.length
       ? prisma.projectSeoObservation.findMany({
