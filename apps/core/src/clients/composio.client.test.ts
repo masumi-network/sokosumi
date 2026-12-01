@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ConnectedSocialIdentity } from "@/clients/composio.client";
 import {
   PROJECT_SOCIAL_PROVIDERS,
@@ -10,16 +10,23 @@ import {
 } from "@/helpers/social-account-choice";
 import { coreLogEvents, expectCoreLogWhys } from "@/test/core-log";
 
-const { getEnvMock, logSetMock, ssrfSafeFetchMock } = vi.hoisted(() => ({
-  getEnvMock: vi.fn(),
-  logSetMock: vi.fn(),
-  ssrfSafeFetchMock: vi.fn(),
-}));
+const { getEnvMock, liveLoggerMock, logSetMock, ssrfSafeFetchMock } =
+  vi.hoisted(() => {
+    const logSetMock = vi.fn();
+    return {
+      getEnvMock: vi.fn(),
+      liveLoggerMock: vi.fn((): { set: typeof logSetMock } | null => ({
+        set: logSetMock,
+      })),
+      logSetMock,
+      ssrfSafeFetchMock: vi.fn(),
+    };
+  });
 
 // The real recorders keep their events at the drain seam.
 vi.mock("@/lib/evlog", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/evlog")>()),
-  tryUseLogger: () => ({ set: logSetMock }),
+  tryUseLiveLogger: liveLoggerMock,
 }));
 vi.mock("@sokosumi/net", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@sokosumi/net")>()),
@@ -429,6 +436,84 @@ describe("X image upload failures", () => {
       message:
         "X could not upload the image: The image type was rejected. Try a JPEG or PNG image.",
     });
+  });
+});
+
+describe("projectComposioResponse", () => {
+  beforeEach(() => {
+    vi.resetModules();
+    vi.clearAllMocks();
+  });
+
+  it("keeps Composio's sanitized error text for lastError and out of the log", async () => {
+    const { projectComposioResponse } = await import("./composio.client");
+    const { classifyPublishError } = await import(
+      "@/helpers/social-post-publish-errors"
+    );
+    const failure = await projectComposioResponse(
+      Response.json(
+        {
+          error: {
+            message:
+              "Connected account is not active (status: EXPIRED). Bearer private-bearer-token",
+          },
+        },
+        { status: 400 },
+      ),
+      "publish X post",
+    ).catch((error: unknown) => error);
+    expect(failure).toMatchObject({
+      httpStatus: 400,
+      message: "publish X post failed (400)",
+      providerMessage:
+        "Connected account is not active (status: EXPIRED). Bearer [redacted]",
+    });
+    expect(classifyPublishError(failure, "x")).toEqual({
+      kind: "rejected",
+      transient: false,
+      summary:
+        "publish X post failed (400): Connected account is not active (status: EXPIRED). Bearer [redacted]",
+    });
+    expect(logSetMock).toHaveBeenCalledWith({
+      composio: {
+        operation: "publish X post",
+        failure: "http_error",
+        upstreamStatus: 400,
+        fields: [],
+        reasons: ["expired"],
+      },
+    });
+    expect(JSON.stringify(logSetMock.mock.calls)).not.toContain("Connected");
+  });
+
+  it("logs the failure on its own event once the request's event has emitted", async () => {
+    liveLoggerMock.mockReturnValueOnce(null);
+    const { projectComposioResponse } = await import("./composio.client");
+    await expect(
+      projectComposioResponse(
+        Response.json(
+          { error: { message: "Tool not found" } },
+          { status: 400 },
+        ),
+        "publish X post",
+      ),
+    ).rejects.toMatchObject({
+      httpStatus: 400,
+      providerMessage: "Tool not found",
+    });
+    expect(logSetMock).not.toHaveBeenCalled();
+    expect(coreLogEvents()).toEqual([
+      expect.objectContaining({
+        operation: "composio",
+        composio: {
+          operation: "publish X post",
+          failure: "http_error",
+          upstreamStatus: 400,
+          fields: [],
+          reasons: ["not_found"],
+        },
+      }),
+    ]);
   });
 });
 
@@ -1214,6 +1299,14 @@ describe("getConnectedSocialIdentity", () => {
   );
 
   describe("LinkedIn photo", () => {
+    // The account sync reads the photo after its request ended.
+    beforeEach(() => {
+      liveLoggerMock.mockReturnValue(null);
+    });
+    afterEach(() => {
+      liveLoggerMock.mockReset();
+    });
+
     const meProfile = {
       id: "li_123",
       vanityName: "alice",

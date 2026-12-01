@@ -1,4 +1,5 @@
 import { render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { NextIntlClientProvider } from "next-intl";
 import { expect, it } from "vitest";
 
@@ -90,6 +91,51 @@ it("titles a chat turn with what the person asked", () => {
   renderList([turn({ userMessage: "Book a  table\nfor two" })]);
 
   expect(rowButton(/^Book a table for two · Done/)).toBeInTheDocument();
+});
+
+it("titles a mention turn with the question kept at dispatch, the prompt only in the opened turn's details", async () => {
+  const built =
+    "CONTEXT (last 1 messages in #Team Helper):\n- Ada: hi\n\nAda mentioned you in #Team Helper: @01a2262c-0000-7000-8000-000000000000:studio-helper what is your name?";
+  renderList([
+    turn({
+      userMessage: built,
+      question:
+        "@01a2262c-0000-7000-8000-000000000000:studio-helper what is your name?",
+    }),
+  ]);
+
+  const row = rowButton(/^@studio-helper what is your name\? · Done/);
+  expect(screen.queryByText(/CONTEXT/)).not.toBeInTheDocument();
+  await userEvent.click(row);
+  expect(
+    screen.getAllByText("@studio-helper what is your name?").length,
+  ).toBeGreaterThan(1);
+});
+
+it("names a file in the question instead of its link", () => {
+  renderList([
+    turn({
+      question:
+        "post this\n![1-sign-in.png](https://blob.test/users/u/chats/r/1-sign-in.png)",
+    }),
+  ]);
+
+  expect(rowButton(/^post this 1-sign-in\.png · Done/)).toBeInTheDocument();
+  expect(screen.queryByText(/blob\.test/)).not.toBeInTheDocument();
+});
+
+it("names a file whose link the composer escaped, folded and opened", async () => {
+  renderList([
+    turn({
+      question:
+        "see ![plan.pdf](https://example.test/plan(v2\\).pdf?download=1) now",
+    }),
+  ]);
+
+  const row = rowButton(/^see plan\.pdf now · Done/);
+  await userEvent.click(row);
+  expect(screen.getAllByText("see plan.pdf now")).toHaveLength(2);
+  expect(screen.queryByText(/download=1/)).not.toBeInTheDocument();
 });
 
 it.each([

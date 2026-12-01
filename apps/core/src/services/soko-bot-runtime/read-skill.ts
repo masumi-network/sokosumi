@@ -1,22 +1,46 @@
 import {
   applyAutoResultCardsSkill,
+  applyLaunchVideoStorytellingSkill,
+  availableWritingSkills,
   cmoRevisedWritingSkills,
+  cmoUsesGtmChannelWeighting,
+  cmoUsesLaunchVideoStorytelling,
+  cmoUsesTrendRadar,
+  cmoUsesWeeklyMetricsAdaptation,
+  isWritingSkillEnabled,
   renderWritingSkill,
   SOKO_BOT_SKILLS,
   SOKO_BOT_TOOL_INPUT_SCHEMAS,
   sokoBotReadsPlaybooks,
+  sokoBotToolInputSchema,
   WRITING_SKILLS,
+  type WritingSkillOptInOptions,
 } from "@sokosumi/soko-bot";
+import { z } from "zod";
 import { resolveSokoBotVersion } from "@/services/soko-bot-version.service";
 import {
   type AuthorizedSokoBotRuntime,
   SokoBotRuntimeValidationError,
 } from "../soko-bot-runtime.service";
 
+const parsedSkillIdSchema = z.object({ skill: z.string() });
+
+/** Parses `read_writing_skill` input against the version's allowed skill enum. */
+export function parseReadWritingSkillInput(
+  input: unknown,
+  options: WritingSkillOptInOptions = {},
+): { skill: string } {
+  const validated = sokoBotToolInputSchema("read_writing_skill", options).parse(
+    input,
+  );
+  return parsedSkillIdSchema.parse(validated);
+}
+
 /** One writing skill in full: how to write a network or kind of piece. */
 export function readWritingSkill(
   id: string,
   versionSkills?: readonly string[],
+  options: WritingSkillOptInOptions = {},
 ) {
   const revised = versionSkills
     ? cmoRevisedWritingSkills(versionSkills, WRITING_SKILLS)
@@ -24,7 +48,7 @@ export function readWritingSkill(
   const skill =
     revised.find((candidate) => candidate.id === id) ??
     WRITING_SKILLS.find((candidate) => candidate.id === id);
-  if (!skill) return null;
+  if (!skill || !isWritingSkillEnabled(skill, options)) return null;
   return {
     skill: skill.id,
     name: skill.name,
@@ -42,19 +66,29 @@ export function isSkillRead(capability: string): boolean {
   return SKILL_READS.has(capability);
 }
 
+type SkillReadContext = {
+  turn: Pick<AuthorizedSokoBotRuntime["turn"], "versionId">;
+};
+
 /** A skill read replayed for a retried call: the whole skill again. */
 export async function readSkillAgain(
-  authorized: AuthorizedSokoBotRuntime,
+  authorized: SkillReadContext,
   capability: string,
   input: unknown,
 ) {
   if (capability === "read_skill") return readSkill(authorized, input);
-  const { skill: id } =
-    SOKO_BOT_TOOL_INPUT_SCHEMAS.read_writing_skill.parse(input);
   const version = await resolveSokoBotVersion(authorized.turn.versionId);
+  const optIns: WritingSkillOptInOptions = {
+    gtmChannelWeighting: cmoUsesGtmChannelWeighting(version),
+    weeklyMetricsAdaptation: cmoUsesWeeklyMetricsAdaptation(version),
+    trendRadar: cmoUsesTrendRadar(version),
+    launchVideoStorytelling: cmoUsesLaunchVideoStorytelling(version),
+  };
+  const { skill: id } = parseReadWritingSkillInput(input, optIns);
   const skill = readWritingSkill(
     id,
     version.profile === "cmo" ? version.skills : undefined,
+    optIns,
   );
   if (!skill) throw new SokoBotRuntimeValidationError("No such writing skill.");
   return skill;
@@ -64,16 +98,16 @@ export async function readSkillAgain(
  * read_skill: one of the turn's version skills in full, or for Cuso a
  * writing skill, for versions whose prompt carries only a skill index.
  */
-export async function readSkill(
-  authorized: AuthorizedSokoBotRuntime,
-  input: unknown,
-) {
+export async function readSkill(authorized: SkillReadContext, input: unknown) {
   const { skill: id } = SOKO_BOT_TOOL_INPUT_SCHEMAS.read_skill.parse(input);
   const version = await resolveSokoBotVersion(authorized.turn.versionId);
   if (version.skills.includes(id)) {
     const skill = SOKO_BOT_SKILLS.find((candidate) => candidate.id === id);
     if (skill) {
-      const resolved = applyAutoResultCardsSkill(skill, version);
+      const resolved = applyLaunchVideoStorytellingSkill(
+        applyAutoResultCardsSkill(skill, version),
+        version,
+      );
       return {
         skill: resolved.id,
         name: resolved.name,
@@ -83,11 +117,18 @@ export async function readSkill(
   }
   // Cuso reads every writing skill (with its version's revisions); a Soko Bot
   // with the playbooks (v39) reads only those, never the per-network post skills.
+  const optIns: WritingSkillOptInOptions = {
+    gtmChannelWeighting: cmoUsesGtmChannelWeighting(version),
+    weeklyMetricsAdaptation: cmoUsesWeeklyMetricsAdaptation(version),
+    trendRadar: cmoUsesTrendRadar(version),
+    launchVideoStorytelling: cmoUsesLaunchVideoStorytelling(version),
+  };
+  const visibleWritingSkills = availableWritingSkills(optIns);
   const writing =
     version.profile === "cmo"
-      ? readWritingSkill(id, version.skills)
+      ? readWritingSkill(id, version.skills, optIns)
       : sokoBotReadsPlaybooks(version.skills) &&
-          WRITING_SKILLS.some(
+          visibleWritingSkills.some(
             (skill) => skill.id === id && skill.group === "playbooks",
           )
         ? readWritingSkill(id)
@@ -95,11 +136,11 @@ export async function readSkill(
   if (writing) return writing;
   const writingIds =
     version.profile === "cmo"
-      ? WRITING_SKILLS.map((skill) => skill.id)
+      ? visibleWritingSkills.map((skill) => skill.id)
       : sokoBotReadsPlaybooks(version.skills)
-        ? WRITING_SKILLS.filter((skill) => skill.group === "playbooks").map(
-            (skill) => skill.id,
-          )
+        ? visibleWritingSkills
+            .filter((skill) => skill.group === "playbooks")
+            .map((skill) => skill.id)
         : [];
   const closest = closestSkillIds(id, [...version.skills, ...writingIds]);
   throw new SokoBotRuntimeValidationError(

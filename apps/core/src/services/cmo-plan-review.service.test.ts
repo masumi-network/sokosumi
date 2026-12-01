@@ -1,4 +1,8 @@
-import type { BrandBrain, MarketingStrategyPlan } from "@sokosumi/soko-bot";
+import {
+  type BrandBrain,
+  brandBrainSchema,
+  type MarketingStrategyPlan,
+} from "@sokosumi/soko-bot";
 import { describe, expect, it, vi } from "vitest";
 
 // A plain function, not a spy: a spy reports the rejection the code handles.
@@ -3906,5 +3910,140 @@ describe("cmo-v22's example posts", () => {
     const old = plan({ channels: networks, calendar: good });
     expect(cmoPromiseGaps(old, rules).length).toBeGreaterThan(0);
     expect(cmoPlanRuleProblems(old)[0]).toContain('Rule "16 pieces"');
+  });
+
+  it("accepts primary/supporting/syndicated channel roles without side-buyer errors while enforcing full monthly volumes", () => {
+    const fullVolumeTiered = plan({
+      pace: { level: "all_in", why: "Full monthly volume", perWeek: 130 },
+      channels: [
+        { channel: "x", cadence: "6 a day", role: "primary" },
+        { channel: "linkedin", cadence: "1 a day", role: "supporting" },
+        {
+          channel: "instagram",
+          cadence: "2 picture posts or carousels and 7 Reels a day",
+          role: "syndicated",
+        },
+        {
+          channel: "facebook",
+          cadence: "2 picture posts or carousels and 2 Reels a day",
+          role: "syndicated",
+        },
+        {
+          channel: "youtube",
+          cadence: "7 YouTube Shorts a day",
+          role: "primary",
+        },
+        { channel: "tiktok", cadence: "7 TikToks a day", role: "syndicated" },
+      ],
+      leftOut: [],
+      calendar: good,
+    });
+
+    const problems = cmoPlanProblems(fullVolumeTiered, {
+      everyNetwork: true,
+      channelFit: true,
+      weekly: true,
+    });
+    expect(
+      problems.filter((problem) =>
+        /side channel|has no role|at the top volume|pace is /.test(problem),
+      ),
+    ).toEqual([]);
+
+    // Dropping a syndicated channel below full monthly volume still flags.
+    const loweredSyndicated = plan({
+      ...fullVolumeTiered,
+      channels: fullVolumeTiered.channels.map((channel) =>
+        channel.channel === "tiktok"
+          ? { ...channel, cadence: "2 a week" }
+          : channel,
+      ),
+    });
+    expect(
+      cmoPlanProblems(loweredSyndicated, {
+        everyNetwork: true,
+        channelFit: true,
+        weekly: true,
+      }).filter((problem) => problem.includes("at the top volume")),
+    ).toEqual([
+      'tiktok has the cadence "2 a week"; at the top volume a syndicated tiktok takes 7 TikToks a day. Set it and plan its pieces, unless the owner asked for less.',
+    ]);
+
+    const missingRoleProblems = cmoPlanProblems(
+      plan({
+        ...fullVolumeTiered,
+        channels: fullVolumeTiered.channels.map((channel) =>
+          channel.channel === "linkedin"
+            ? { channel: channel.channel, cadence: channel.cadence }
+            : channel,
+        ),
+      }),
+      { everyNetwork: true, channelFit: true, weekly: true },
+    );
+    expect(missingRoleProblems.join("\n")).toContain(
+      "primary, supporting, or syndicated",
+    );
+  });
+
+  it("exempts unconnected syndicated channels from cmoNewNetworkProblems only when gtmChannelWeighting is enabled", () => {
+    const bareBrain = brandBrainSchema.parse({
+      summary: "Developer API for real-time webhooks.",
+      voice: { tone: "Technical", do: [], dont: [], examples: [] },
+      audience: ["Backend engineers"],
+      products: ["HookStream"],
+      competitors: [],
+      channels: [],
+    });
+    const strategy = plan({
+      channels: [
+        {
+          channel: "x",
+          cadence: "6 a day",
+          role: "primary",
+          why: "Engineers follow product changelogs on X.",
+        },
+        {
+          channel: "linkedin",
+          cadence: "1 a day",
+          role: "supporting",
+          why: "Engineering leaders review architecture stories.",
+        },
+        {
+          channel: "tiktok",
+          cadence: "7 TikToks a day",
+          role: "syndicated",
+          why: "Repurpose short product clips automatically.",
+        },
+      ],
+    });
+
+    // 1. gtmChannelWeighting: true + unconnected syndicated channel without "New:" -> 0 problems.
+    expect(
+      cmoNewNetworkProblems(strategy, bareBrain, ["x", "linkedin"], null, {
+        gtmChannelWeighting: true,
+      }),
+    ).toEqual([]);
+
+    // 2. gtmChannelWeighting: true + unconnected primary/supporting without "New:" -> still flagged.
+    const primarySupportingProblems = cmoNewNetworkProblems(
+      strategy,
+      bareBrain,
+      [],
+      null,
+      { gtmChannelWeighting: true },
+    );
+    expect(primarySupportingProblems).toHaveLength(1);
+    expect(primarySupportingProblems[0]).toContain("x, linkedin");
+    expect(primarySupportingProblems[0]).not.toContain("tiktok");
+
+    // 3. gtmChannelWeighting omitted or false -> unconnected syndicated still flagged (zero drift).
+    expect(
+      cmoNewNetworkProblems(strategy, bareBrain, ["x", "linkedin"], null),
+    ).toHaveLength(1);
+    expect(
+      cmoNewNetworkProblems(strategy, bareBrain, ["x", "linkedin"], null, {
+        gtmChannelWeighting: false,
+      })[0],
+    ).toContain("tiktok");
   });
 });

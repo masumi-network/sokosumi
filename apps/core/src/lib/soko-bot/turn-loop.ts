@@ -12,6 +12,10 @@ import {
   cmoHighlightsTools,
   cmoSelfContainedChatReply,
   cmoShortFormAnswer,
+  cmoUsesGtmChannelWeighting,
+  cmoUsesLaunchVideoStorytelling,
+  cmoUsesTrendRadar,
+  cmoUsesWeeklyMetricsAdaptation,
   deferredToolsPromptSection,
   FIND_TOOL_NAME,
   isCmoShortFormCall,
@@ -518,6 +522,14 @@ export interface PreparedTurn {
    * version's planLoop), so the runner offers it with Core's schema.
    */
   planLoop: boolean;
+  /** Opt-in CMO GTM channel-weighting flag (extends `read_writing_skill` enum). */
+  gtmChannelWeighting?: boolean;
+  /** Opt-in CMO weekly metrics adaptation flag (extends `read_writing_skill` enum). */
+  weeklyMetricsAdaptation?: boolean;
+  /** Opt-in CMO Trend Radar flag (extends `read_writing_skill` enum). */
+  trendRadar?: boolean;
+  /** Opt-in CMO launch video storytelling flag (extends `read_writing_skill` enum). */
+  launchVideoStorytelling?: boolean;
   /** E8 deterministic stall detector in the runner loop; off when omitted. */
   stallDetector: boolean;
   /**
@@ -1000,6 +1012,16 @@ export async function prepareTurn(
     requiresActionProof,
     meetingPrep,
     planLoop,
+    ...(cmoUsesGtmChannelWeighting(version)
+      ? { gtmChannelWeighting: true }
+      : {}),
+    ...(cmoUsesWeeklyMetricsAdaptation(version)
+      ? { weeklyMetricsAdaptation: true }
+      : {}),
+    ...(cmoUsesTrendRadar(version) ? { trendRadar: true } : {}),
+    ...(cmoUsesLaunchVideoStorytelling(version)
+      ? { launchVideoStorytelling: true }
+      : {}),
     stallDetector: version.stallDetector === true,
     typedToolErrors: version.typedToolErrors === true,
     completionDecider: version.completionDecider === true,

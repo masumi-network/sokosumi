@@ -1507,10 +1507,21 @@ export class SokoBotEventsSyncService {
         const includedEntities = new Set(
           changes.map((change) => change.entityId),
         );
+        const latestStatusByEntity = new Map(
+          changes.map((change) => [change.entityId, change.to]),
+        );
         const ownerOriginatedFollowUp = work.changes.some(
           (change) =>
             includedEntities.has(change.entityId) &&
             change.ownerOriginated === true,
+        );
+        const delegationCompletedWithFollowUp = work.changes.some(
+          (change) =>
+            latestStatusByEntity.get(change.entityId) === "COMPLETED" &&
+            claimed.has(change.delegationId) &&
+            change.ownerOriginated === true &&
+            change.to === "COMPLETED" &&
+            Boolean(change.followUp?.trim()),
         );
         try {
           const started = await sokoBotControlPlane.startTurn({
@@ -1526,6 +1537,7 @@ export class SokoBotEventsSyncService {
             source: "EVENT",
             presetRoute,
             ownerOriginatedFollowUp,
+            delegationCompletedWithFollowUp,
             eventBatch: changes.map((change) => ({
               eventId: inboxEventId(change),
               entityId: change.entityId,

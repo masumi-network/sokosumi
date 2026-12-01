@@ -196,6 +196,10 @@ async function runTurn(
       deferredTools: activeDeferredTools,
       descriptions: turn.toolDescriptions,
       planLoop: turn.planLoop,
+      gtmChannelWeighting: turn.gtmChannelWeighting,
+      weeklyMetricsAdaptation: turn.weeklyMetricsAdaptation,
+      trendRadar: turn.trendRadar,
+      launchVideoStorytelling: turn.launchVideoStorytelling,
       typedToolErrors: turn.typedToolErrors,
       executeCapability: async (capability, toolInput, options) => {
         // The turn's deadline reaches the tool, not only the model.

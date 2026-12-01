@@ -1,8 +1,10 @@
 import {
   CMO_BRAND_SECTION_KEYS,
   CMO_BRAND_SECTIONS,
+  CMO_GTM_BRAND_BRAIN_GUIDANCE,
   CMO_RESEARCH_GROUPS,
   CMO_SOKO_BOT_VERSION_ID,
+  cmoUsesGtmChannelWeighting,
   getSokoBotVersion,
 } from "@sokosumi/soko-bot";
 import {
@@ -87,6 +89,7 @@ export function cmoProjectName(businessName: string): string {
 function finishBrandBrainMessage(
   input: { businessName: string },
   inParts = false,
+  gtmChannelWeighting = false,
 ): string {
   return [
     `Your research on ${input.businessName} stopped before the Brand Brain essentials were saved. The profile sections you saved are kept.`,
@@ -97,19 +100,24 @@ function finishBrandBrainMessage(
       : []),
     "",
     "Read the saved sections, then save the essentials with save_brand_brain (summary, voice, audience, products, offers, competitors, alternatives and channels), following your Brand Brain skill. Research again only what the essentials still need.",
+    ...(gtmChannelWeighting ? [CMO_GTM_BRAND_BRAIN_GUIDANCE] : []),
     "Put what you could not confirm into the Brand Brain's yes/no questions, never into chat. End with one plain sentence on what stood out.",
     "The Brand Brain card is your report: do not call report_update, and never mention tools, tool limits or what you may not do this turn.",
   ].join("\n");
 }
 
-function onboardingMessage(input: {
-  businessName: string;
-  websiteUrl: string;
-}): string {
+function onboardingMessage(
+  input: {
+    businessName: string;
+    websiteUrl: string;
+  },
+  gtmChannelWeighting = false,
+): string {
   return [
     `New CMO client: ${input.businessName} (${input.websiteUrl}).`,
     "",
     "Learn the business and build its Brand Brain, following your Brand Brain skill: read the website, search for the company, its reviews, competitors, news and social profiles, and save each group of profile sections with save_brand_brain as soon as you have researched it, the essentials last. Write down only what you found, with the evidence, confidence, source and implication of every finding.",
+    ...(gtmChannelWeighting ? [CMO_GTM_BRAND_BRAIN_GUIDANCE] : []),
     "Do not plan yet: the owner reviews the Brand Brain first, then asks you for the strategy.",
     "Put what you could not confirm into the Brand Brain's yes/no questions, never into chat. End with one plain sentence on what stood out.",
     "The Brand Brain card is your report: do not call report_update, and never mention tools, tool limits or what you may not do this turn.",
@@ -120,19 +128,44 @@ function onboardingMessage(input: {
  * A first read on a version that reads in parts: Core ran one part per
  * research group before this message, so Cuso writes the essentials.
  */
-function essentialsFromPartsMessage(input: {
-  businessName: string;
-  websiteUrl: string;
-}): string {
+function essentialsFromPartsMessage(
+  input: {
+    businessName: string;
+    websiteUrl: string;
+  },
+  gtmChannelWeighting = false,
+): string {
   return [
     `New CMO client: ${input.businessName} (${input.websiteUrl}).`,
     "",
     "Your research ran in parts, one per group of your Brand Brain skill, side by side; each part saved its sections. Their hand-overs follow this message.",
     "Now save the essentials with save_brand_brain, with reveal, questions and marketingToday in the same call, following your Brand Brain skill. Draw them from the hand-overs; research again only what a hand-over left open, or a group whose part failed.",
+    ...(gtmChannelWeighting ? [CMO_GTM_BRAND_BRAIN_GUIDANCE] : []),
     "Do not plan yet: the owner reviews the Brand Brain first, then asks you for the strategy.",
     "Put what you could not confirm into the Brand Brain's yes/no questions, never into chat. End with one plain sentence on what stood out.",
     "The Brand Brain card is your report: do not call report_update, and never mention tools, tool limits or what you may not do this turn.",
   ].join("\n");
+}
+
+/** Builds the Brand Brain research or essentials prompt for a CMO version. */
+export function cmoBrandBrainTurnMessage(input: {
+  businessName: string;
+  websiteUrl: string;
+  resuming: boolean;
+  versionId: string | null;
+  gtmChannelWeighting?: boolean;
+}): string {
+  const inParts = readsInParts(input.versionId);
+  const gtmChannelWeighting =
+    input.gtmChannelWeighting ??
+    (input.versionId !== null &&
+      cmoUsesGtmChannelWeighting(getSokoBotVersion(input.versionId)));
+  if (input.resuming) {
+    return finishBrandBrainMessage(input, inParts, gtmChannelWeighting);
+  }
+  return inParts
+    ? essentialsFromPartsMessage(input, gtmChannelWeighting)
+    : onboardingMessage(input, gtmChannelWeighting);
 }
 
 /** The Brand Brain skills that read in parts (SOKD-167 and v2). */
@@ -602,14 +635,14 @@ export async function startCmoResearch(
     select: { versionId: true },
   });
   const resuming = brandBrainSectionsSaved(cuso.brandBrain).length > 0;
-  const inParts = readsInParts(bot?.versionId ?? null);
   return startCmoTurn(cuso, userId, {
     clientTurnId,
-    message: resuming
-      ? finishBrandBrainMessage(cuso, inParts)
-      : inParts
-        ? essentialsFromPartsMessage(cuso)
-        : onboardingMessage(cuso),
+    message: cmoBrandBrainTurnMessage({
+      businessName: cuso.businessName,
+      websiteUrl: cuso.websiteUrl,
+      resuming,
+      versionId: bot?.versionId ?? null,
+    }),
     route: CMO_ONBOARDING_ROUTE,
   });
 }

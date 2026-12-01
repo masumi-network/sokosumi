@@ -17,7 +17,8 @@ export const SEO_DIFFICULTY_COLUMN_CLASS = "sm:ps-12!";
 /** How hard the keyword is to rank for, as one word. The map's card and table keep the number of 0 to 100. */
 export function SeoDifficultyCell({
   difficulty,
-}: Pick<SeoKeywordGroup, "difficulty">) {
+  className,
+}: Pick<SeoKeywordGroup, "difficulty"> & { className?: string }) {
   const t = useSeoResultTranslations("App.Seo");
   const band = seoDifficultyBand(difficulty);
   return (
@@ -29,6 +30,7 @@ export function SeoDifficultyCell({
         "whitespace-nowrap",
         SEO_DIFFICULTY_COLUMN_CLASS,
         !band && "max-sm:hidden",
+        className,
       )}
     >
       {band ? (

@@ -76,6 +76,7 @@ function renderSidebar(path = "/agents") {
         accountFooter={<div>account</div>}
         chatList={<nav aria-label="chatList" />}
         newsletterEnabled={false}
+        companyManage={false}
       />
     </SidebarProvider>,
   );

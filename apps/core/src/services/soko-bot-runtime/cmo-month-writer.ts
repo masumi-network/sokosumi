@@ -8,13 +8,18 @@ import {
   CMO_SHORTS_WRITING_GUIDE,
   CMO_VARIED_PIECE_WRITING_GUIDE,
   type CmoCalendarEntry,
+  cmoGtmChannelTierGuidance,
+  cmoGtmChannelTiers,
   cmoRevisedWritingSkills,
   cmoShortsWritingGuide,
+  cmoUsesGtmChannelWeighting,
   getSokoBotVersion,
   type MarketingStrategyPlan,
+  normalizeCmoChannelKey,
   PICTURE_KINDS,
   type PictureKind,
   REFERENCE_PURPOSES,
+  resolveCmoChannelTier,
   SOCIAL_POSTS_PER_BATCH,
   type SokoBotVersion,
   WRITING_SKILLS,
@@ -334,6 +339,8 @@ export function cmoWriterSystem(input: {
   sitePages?: readonly string[];
   /** cmo-v21: the industry research, one line each with its source. */
   industry?: readonly string[];
+  /** Opt-in GTM-aware channel weighting: inject business model + channel tiers. */
+  gtmChannelWeighting?: boolean;
 }): string {
   const { strategy } = input;
   const live = strategy.calendar.filter((entry) => entry.status !== "skipped");
@@ -343,6 +350,32 @@ export function cmoWriterSystem(input: {
   const revisedSkills = input.versionSkills
     ? cmoRevisedWritingSkills(input.versionSkills, WRITING_SKILLS)
     : undefined;
+  const gtmSystemSection = (() => {
+    if (input.gtmChannelWeighting !== true) return "";
+    const model = input.brain?.gtmModel ?? null;
+    const channelTiers = (strategy.channels ?? [])
+      .map((channel) => {
+        const tier = resolveCmoChannelTier({
+          role: channel.role,
+          channel: channel.channel,
+          gtmModel: model,
+        });
+        return tier ? `${channel.channel}: ${tier}` : null;
+      })
+      .filter((line): line is string => line !== null);
+    if (!model && channelTiers.length === 0) return "";
+    const lines = ["Channel weighting and buyer focus:"];
+    if (model) {
+      const info = cmoGtmChannelTiers(model);
+      lines.push(
+        `- Business model: ${model} (${info.label}). ${info.writerGuidance}`,
+      );
+    }
+    if (channelTiers.length > 0) {
+      lines.push(`- Channel tiers: ${channelTiers.join("; ")}.`);
+    }
+    return lines.join("\n");
+  })();
   return [
     `You are Cuso, the CMO of ${input.businessName}. You write pieces of its approved month. Core checks and saves each piece you return, makes its picture or video and schedules it.`,
     `Voice and cleanliness: Always write in ${input.businessName}'s own first-person voice ("we"/"our" or the founder's "I", matching the brand's language and Brand Brain voice). Never write in third-person brand self-citation (never "${input.businessName}'s page states…", "${input.businessName} offers…", "At ${input.businessName}…", or "A reviewer wrote…" from the brand's own account). Never include prompt meta-labels (such as "Hook:", "CTA:", "Caption:", or "Slide 1:") in drafts, scripts, hookLine, headline, or slides. Never add meta or compliance disclaimers (such as "sample rules, not a recommended model" or "for illustrative purposes only") unless the Brand Brain explicitly requires one.`,
@@ -400,6 +433,7 @@ export function cmoWriterSystem(input: {
       campaigns: strategy.campaigns,
       contentLanguage: strategy.contentLanguage,
     }),
+    gtmSystemSection,
     `The mix, as planned: ${cmoMixLedger(strategy)}. Each piece keeps its approach.`,
     "Every piece of the month, so no two say the same thing:",
     ...live.map(
@@ -427,14 +461,16 @@ export function cmoChunkProof(
 }
 
 /** cmo-v20: what a chunk adds to its lines, beyond cmo-v6's. */
-interface ChunkExtras {
+export interface ChunkExtras {
   /** The chunk's network's writing skill, for that network alone. */
   skill?: string;
+  /** Opt-in GTM buyer archetype and channel-tier focus for this chunk's network. */
+  gtmGuidance?: string;
   /** Each offer piece's line: its action and where its link goes. */
   offers?: ReadonlyMap<string, string>;
 }
 
-function chunkPrompt(
+export function cmoChunkPrompt(
   chunk: readonly CmoPiece[],
   failedMedia: ReadonlySet<string>,
   refused: ReadonlyMap<string, { draft: string | null; reason: string }>,
@@ -444,6 +480,7 @@ function chunkPrompt(
 ): string {
   return [
     extras.skill ?? "",
+    extras.gtmGuidance ?? "",
     lead.length > 0
       ? [
           "Lead with this proof in these pieces, so the month spreads its customers and results (any other proof in your brief may follow):",
@@ -893,7 +930,15 @@ export async function writeCmoMonthPieces(
         writerInputFailed(null, authorized.turn.id, "industry"),
       )
     : null;
-  const versionSkills = getSokoBotVersion(authorized.turn.versionId).skills;
+  const botVersion = getSokoBotVersion(authorized.turn.versionId);
+  const versionSkills = botVersion.skills;
+  const gtmChannelWeighting = cmoUsesGtmChannelWeighting(botVersion);
+  const channelRoleOf = new Map(
+    (strategy.channels ?? []).map((channel) => [
+      normalizeCmoChannelKey(channel.channel),
+      channel.role,
+    ]),
+  );
   const system = cmoWriterSystem({
     businessName: cuso.businessName,
     strategy,
@@ -919,6 +964,7 @@ export async function writeCmoMonthPieces(
         )
       : undefined,
     industry: industry?.items.map(cmoIndustryLine),
+    ...(gtmChannelWeighting ? { gtmChannelWeighting: true } : {}),
   });
   const skillOf = (channel: string) =>
     points
@@ -926,6 +972,14 @@ export async function writeCmoMonthPieces(
           [channel],
           cmoRevisedWritingSkills(versionSkills, WRITING_SKILLS),
         )
+      : undefined;
+  const gtmGuidanceOf = (channel: string) =>
+    gtmChannelWeighting
+      ? cmoGtmChannelTierGuidance({
+          gtmModel: brain?.gtmModel ?? null,
+          channel,
+          role: channelRoleOf.get(normalizeCmoChannelKey(channel)),
+        }) || undefined
       : undefined;
   const byId = new Map(batch.map((piece) => [piece.id, piece]));
   // Every style reference the month already uses: each piece gets its own.
@@ -1452,8 +1506,9 @@ export async function writeCmoMonthPieces(
         request,
         modelId,
         system,
-        chunkPrompt(chunk, failedMedia, none, chunkLead, said, {
+        cmoChunkPrompt(chunk, failedMedia, none, chunkLead, said, {
           skill: skillOf(chunk[0]!.channel),
+          gtmGuidance: gtmGuidanceOf(chunk[0]!.channel),
           offers,
         }),
         deadline,
@@ -1490,8 +1545,9 @@ export async function writeCmoMonthPieces(
           request,
           modelId,
           system,
-          chunkPrompt(chunk, failedMedia, none, chunkLead, phase2Said, {
+          cmoChunkPrompt(chunk, failedMedia, none, chunkLead, phase2Said, {
             skill: skillOf(chunk[0]!.channel),
+            gtmGuidance: gtmGuidanceOf(chunk[0]!.channel),
             offers,
           }),
           deadline,
@@ -1580,8 +1636,9 @@ export async function writeCmoMonthPieces(
           request,
           modelId,
           system,
-          chunkPrompt(chunk, failedMedia, refused, lead, repairSaid, {
+          cmoChunkPrompt(chunk, failedMedia, refused, lead, repairSaid, {
             skill: skillOf(chunk[0]!.channel),
+            gtmGuidance: gtmGuidanceOf(chunk[0]!.channel),
             offers,
           }),
           deadline,

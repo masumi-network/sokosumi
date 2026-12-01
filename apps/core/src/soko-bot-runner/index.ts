@@ -90,6 +90,14 @@ interface TurnStart {
   preamble?: string;
   /** Core runs update_plan for the whole request; an older Core sends none. */
   planLoop?: boolean;
+  /** Opt-in CMO GTM channel-weighting flag; an older Core sends none. */
+  gtmChannelWeighting?: boolean;
+  /** Opt-in CMO weekly metrics adaptation flag; an older Core sends none. */
+  weeklyMetricsAdaptation?: boolean;
+  /** Opt-in CMO Trend Radar flag; an older Core sends none. */
+  trendRadar?: boolean;
+  /** Opt-in CMO launch video storytelling flag; an older Core sends none. */
+  launchVideoStorytelling?: boolean;
   /** E8 deterministic stall detector; an older Core sends none. */
   stallDetector?: boolean;
   /** Core classifies tool failures into typed recovery notes (experiment E5). */
@@ -345,6 +353,14 @@ function buildTools(
     descriptions?: Partial<Record<SokoBotCapability, string>>;
     /** Core keeps the plan, so update_plan goes to Core. */
     planLoop?: boolean;
+    /** Opt-in CMO GTM channel-weighting flag (extends `read_writing_skill` enum). */
+    gtmChannelWeighting?: boolean;
+    /** Opt-in CMO weekly metrics adaptation flag (extends `read_writing_skill` enum). */
+    weeklyMetricsAdaptation?: boolean;
+    /** Opt-in CMO Trend Radar flag (extends `read_writing_skill` enum). */
+    trendRadar?: boolean;
+    /** Opt-in CMO launch video storytelling flag (extends `read_writing_skill` enum). */
+    launchVideoStorytelling?: boolean;
     /** Keep CoreRejected status/kind and emit typed tool errors (experiment E5). */
     typedToolErrors?: boolean;
     /** Core vs deferred split for the main loop; ignored for subagents. */
@@ -391,6 +407,10 @@ function buildTools(
     deferredTools: options.forSubagent ? null : (options.deferredTools ?? null),
     descriptions: options.descriptions,
     planLoop: options.planLoop,
+    gtmChannelWeighting: options.gtmChannelWeighting,
+    weeklyMetricsAdaptation: options.weeklyMetricsAdaptation,
+    trendRadar: options.trendRadar,
+    launchVideoStorytelling: options.launchVideoStorytelling,
     typedToolErrors: options.typedToolErrors,
     executeCapability: async (capability, input, callOptions) => {
       const runLocal =
@@ -624,6 +644,10 @@ async function main(): Promise<void> {
         forSubagent: false,
         descriptions: start.toolDescriptions,
         planLoop: start.planLoop,
+        gtmChannelWeighting: start.gtmChannelWeighting,
+        weeklyMetricsAdaptation: start.weeklyMetricsAdaptation,
+        trendRadar: start.trendRadar,
+        launchVideoStorytelling: start.launchVideoStorytelling,
         typedToolErrors: start.typedToolErrors,
         deferredTools: start.deferredTools,
       },

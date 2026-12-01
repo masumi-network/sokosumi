@@ -3,6 +3,12 @@ import {
   CMO_WRITTEN_SHORT_VIDEO_FORMATS,
 } from "@sokosumi/utils";
 import { z } from "zod";
+import {
+  CMO_CHANNEL_TIERS,
+  CMO_GTM_MODELS,
+  CMO_PRICE_TIERS,
+  CMO_SALES_MOTIONS,
+} from "./cmo-gtm.js";
 
 /**
  * The JSON shapes of a Project's Brand Brain, a Marketing strategy version's
@@ -266,7 +272,7 @@ export const CMO_CUSTOMER_QUOTE_KINDS = [
   "objection",
 ] as const;
 
-export const brandBrainSchema = z.object({
+const brandBrainFields = {
   /** One paragraph: what the business is and why customers choose it. */
   summary: longText,
   voice: z.object({
@@ -291,8 +297,7 @@ export const brandBrainSchema = z.object({
         url: z.string().url().max(500).optional(),
       }),
     )
-    .max(10)
-    .default([]),
+    .max(10),
   competitors: z.array(cmoCompanyLinkSchema).max(10),
   /**
    * Customers' exact words from reviews, forums and the site, so hooks and
@@ -309,7 +314,7 @@ export const brandBrainSchema = z.object({
     .max(12)
     .optional(),
   /** Well-known platforms, firms and tools a buyer also weighs, anywhere. */
-  alternatives: z.array(cmoCompanyLinkSchema).max(6).default([]),
+  alternatives: z.array(cmoCompanyLinkSchema).max(6),
   channels: z
     .array(
       z.object({
@@ -319,18 +324,40 @@ export const brandBrainSchema = z.object({
       }),
     )
     .max(12),
-  profile: cmoBrandProfileSchema.default({}),
+  profile: cmoBrandProfileSchema,
   reveal: cmoBrandRevealSchema.optional(),
   /** The marketing as it is today, before Cuso: the strategy's "before". */
   marketingToday: cmoMarketingTodaySchema.optional(),
+  /** Optional business buying model for GTM-aware channel weighting. */
+  gtmModel: z.enum(CMO_GTM_MODELS).optional(),
+  /** Optional buying motion confirmed from site signals. */
+  salesMotion: z.enum(CMO_SALES_MOTIONS).optional(),
+  /** Optional core offer price bracket confirmed from site signals. */
+  priceTier: z.enum(CMO_PRICE_TIERS).optional(),
   /**
    * What research could not settle, as questions the owner answers yes or no
    * after approving the Brand Brain. The answer is the owner's; Cuso only
    * asks.
    */
-  questions: z.array(cmoBrandQuestionSchema).max(6).default([]),
+  questions: z.array(cmoBrandQuestionSchema).max(6),
+};
+
+export const brandBrainSchema = z.object({
+  ...brandBrainFields,
+  offers: brandBrainFields.offers.default([]),
+  alternatives: brandBrainFields.alternatives.default([]),
+  profile: brandBrainFields.profile.default({}),
+  questions: brandBrainFields.questions.default([]),
 });
 export type BrandBrain = z.infer<typeof brandBrainSchema>;
+
+/**
+ * Partial Brand Brain essentials patch: omits `.default(...)` on collection
+ * fields so omitted keys stay `undefined` and merge non-destructively onto an
+ * existing Brand Brain without re-transcribing untouched fields.
+ */
+export const brandBrainPatchSchema = z.object(brandBrainFields).partial();
+export type BrandBrainPatch = z.infer<typeof brandBrainPatchSchema>;
 
 /**
  * The Brand Brain as Core stores and serves it: Cuso's essentials plus what
@@ -1301,11 +1328,11 @@ export const marketingStrategyPlanSchema = z.object({
         /** Why this channel at this cadence, for this audience. */
         why: shortText.optional(),
         /**
-         * A social network's place in the plan (cmo-v3): main where the main
-         * buyer and most of the audience are, at the pace's full rate; side
-         * for another buyer, two to three a week.
+         * A social network's place in the plan: main/side (cmo-v3) or
+         * primary/supporting/syndicated (GTM-aware channel weighting, keeping
+         * every live network at full monthly volume).
          */
-        role: z.enum(["main", "side"]).optional(),
+        role: z.enum(["main", "side", ...CMO_CHANNEL_TIERS]).optional(),
         /** The Brand Brain buyer a side channel's pieces are written for. */
         buyer: shortText.optional(),
         /** Set by Core: the owner asked for this lower cadence. */

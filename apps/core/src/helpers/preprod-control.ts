@@ -422,6 +422,19 @@ export async function networkStamp(
     if (admitted && pause.length === 0) {
       throw new Error(`Preprod pause row is missing: ${PREPROD_PAUSE_KEY}`);
     }
+    // A claim passes a pause, so its pause row must hold a value the switch
+    // stores: other text or NULL is unreadable, not paused.
+    const pauseValue = pause[0]?.cursorId;
+    if (
+      typeof input !== "string" &&
+      input.admittedClaim === true &&
+      pauseValue !== OPEN &&
+      pauseValue !== PAUSED
+    ) {
+      throw new Error(
+        `Preprod pause is not a stored value: ${JSON.stringify(pauseValue)}`,
+      );
+    }
     control = controlOf([
       ...pause,
       ...generation.filter((row) => row.key !== null),
