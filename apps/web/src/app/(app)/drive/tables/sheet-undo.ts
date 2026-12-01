@@ -1,0 +1,35 @@
+/** One cell edit with both sides, so it can be undone and redone. */
+export interface CellEdit {
+  rowId: string;
+  columnId: string;
+  before: unknown;
+  after: unknown;
+}
+/** The edits one user action made, undone together (paste, fill, delete). */
+export type UndoStep = CellEdit[];
+
+/** Session undo/redo. A new action drops the redo side. */
+export function createUndoStack() {
+  const undo: UndoStep[] = [];
+  let redo: UndoStep[] = [];
+  return {
+    push(step: UndoStep) {
+      if (!step.length) return;
+      undo.push(step);
+      redo = [];
+    },
+    /** The step to reverse; swap before/after when applying it. */
+    undo() {
+      const step = undo.pop();
+      if (step) redo.push(step);
+      return step;
+    },
+    redo() {
+      const step = redo.pop();
+      if (step) undo.push(step);
+      return step;
+    },
+    canUndo: () => undo.length > 0,
+    canRedo: () => redo.length > 0,
+  };
+}
