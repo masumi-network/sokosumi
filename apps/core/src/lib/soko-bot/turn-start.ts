@@ -59,6 +59,12 @@ export interface StartSokoBotTurnInput {
    */
   ownerSchedule?: OwnerSchedulePolicy;
   /**
+   * True when an `event:*` delegation wake carries at least one change
+   * originated by an owner's own non-system request (never a teammate, another
+   * assistant, an unowned shared-bot turn, or a system rhythm like `standup`).
+   */
+  ownerOriginatedFollowUp?: boolean;
+  /**
    * A background run another turn started: it runs beside the bot's chat on
    * its own computer, with the tools in `presetRoute.capabilities`, and its
    * answer lands in `destinationRoomId`.

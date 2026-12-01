@@ -1356,6 +1356,26 @@ describe("ChatMessageRow", () => {
     expect(hoverPill()?.className.split(/\s+/)).toContain("-translate-y-3/4");
   });
 
+  it("lifts the hover pill clear of a header that carries tags", async () => {
+    const user = userEvent.setup();
+    renderRow({
+      message: userMessage({
+        signal: {
+          tags: ["decisionMade"],
+          probabilities: {},
+          addressedUserIds: [],
+          commitmentDueAt: null,
+          loopClosedAt: null,
+          loopTaskId: null,
+          correctedTags: [],
+        },
+      }),
+    });
+    await user.hover(screen.getByRole("article"));
+
+    expect(hoverPill()?.className.split(/\s+/)).toContain("-translate-y-full");
+  });
+
   it("keeps the hover pill inert while its More menu is open", async () => {
     const user = userEvent.setup();
     renderRow();
@@ -4277,5 +4297,31 @@ describe("ChatMessageRow hover chrome", () => {
     expect(
       screen.queryByRole("button", { name: "Actions.more" }),
     ).not.toBeInTheDocument();
+  });
+});
+
+describe("ChatMessageRow signal tags", () => {
+  const signal = {
+    tags: ["decisionMade" as const],
+    probabilities: {},
+    addressedUserIds: [],
+    commitmentDueAt: null,
+    loopClosedAt: null,
+    loopTaskId: null,
+    correctedTags: [],
+  };
+
+  it("puts the tags on the name line, beside the time", () => {
+    renderRow({ message: userMessage({ signal }) });
+
+    const bar = screen.getByTestId("message-signal-bar");
+    expect(bar.parentElement?.querySelector("time")).not.toBeNull();
+  });
+
+  it("gives a continuation, which has no name line, a row of its own", () => {
+    renderContinuation(userMessage({ signal }));
+
+    const bar = screen.getByTestId("message-signal-bar");
+    expect(bar.parentElement?.querySelector(":scope > time")).toBeNull();
   });
 });

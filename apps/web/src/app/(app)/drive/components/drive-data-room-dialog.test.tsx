@@ -53,6 +53,7 @@ const room = {
   allowDownload: false,
   watermark: true,
   notifyOnFirstVisit: true,
+  companyFromProfile: false,
   createdByUserId: "u1",
   createdAt: "2026-11-09T00:00:00.000Z",
 };
@@ -84,7 +85,7 @@ describe("DriveDataRoomDialog", () => {
     ).toBe(true);
     expect(toast.success).toHaveBeenCalledWith("made");
     expect(router.push).toHaveBeenCalledWith(
-      "/drive/data-rooms/room-1?invite=1",
+      "/company/data-rooms/room-1?invite=1",
     );
   });
 

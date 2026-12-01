@@ -1,0 +1,55 @@
+{
+  "operations": {
+    "GET /company": {
+      "cli": "company get",
+      "mcp": "company_get"
+    },
+    "PUT /company/profile": {
+      "cli": "company set-profile",
+      "mcp": "company_set_profile"
+    },
+    "POST /company/people": {
+      "cli": "company add-person",
+      "mcp": "company_add_person"
+    },
+    "GET /company/people/{id}": {
+      "cli": false,
+      "mcp": false,
+      "reason": "Owner-only personal data (compensation, date of birth, ID numbers), not for agents."
+    },
+    "PATCH /company/people/{id}": {
+      "cli": false,
+      "mcp": false,
+      "reason": "Writes owner-only personal data (compensation, date of birth, ID numbers), not for agents."
+    },
+    "DELETE /company/people/{id}": {
+      "cli": "company remove-person",
+      "mcp": "company_remove_person"
+    },
+    "POST /company/leave": {
+      "cli": "company add-leave",
+      "mcp": "company_add_leave"
+    },
+    "DELETE /company/leave/{id}": {
+      "cli": "company remove-leave",
+      "mcp": "company_remove_leave"
+    },
+    "GET /company/leave/export.csv": {
+      "cli": "company export-leave",
+      "mcp": false,
+      "reason": "A CSV file: company get carries the same rows as JSON."
+    },
+    "POST /company/rounds": {
+      "cli": "company add-round",
+      "mcp": "company_add_round"
+    },
+    "PATCH /company/rounds/{id}": {
+      "cli": "company update-round",
+      "mcp": "company_update_round"
+    },
+    "DELETE /company/rounds/{id}": {
+      "cli": "company remove-round",
+      "mcp": "company_remove_round"
+    }
+  }
+}

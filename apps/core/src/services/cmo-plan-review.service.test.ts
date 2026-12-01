@@ -1,4 +1,8 @@
-import type { BrandBrain, MarketingStrategyPlan } from "@sokosumi/soko-bot";
+import {
+  type BrandBrain,
+  brandBrainSchema,
+  type MarketingStrategyPlan,
+} from "@sokosumi/soko-bot";
 import { describe, expect, it, vi } from "vitest";
 
 // A plain function, not a spy: a spy reports the rejection the code handles.
@@ -592,6 +596,244 @@ describe("cmoPlanProblemsSince", () => {
     expect([...cmoTouchedEntryIds(patched, before)].sort()).toEqual([
       "x2",
       "x8",
+    ]);
+  });
+
+  it("diffs missing networks per individual network on mid-month patches without false positives when adding a network", () => {
+    const before = plan({
+      channels: [{ channel: "x", cadence: "6 a day", role: "main" }],
+      leftOut: [],
+      calendar: [
+        {
+          ...entry("x1", "x", "post"),
+          date: "2026-12-02",
+          stage: "awareness",
+        },
+      ],
+    });
+    const opts = { everyNetwork: true, channelFit: true };
+
+    // Adding LinkedIn shrinks the missing-network list from 5 to 4, so it must NOT
+    // fire a false "facebook, instagram, youtube, tiktok are in neither..." error.
+    const addedLinkedin = plan({
+      ...before,
+      channels: [
+        ...before.channels,
+        { channel: "linkedin", cadence: "1 a day", role: "main" },
+      ],
+    });
+    expect(
+      cmoPlanProblemsSince(addedLinkedin, before, opts).filter((problem) =>
+        problem.includes("in neither channels nor leftOut"),
+      ),
+    ).toEqual([]);
+
+    // Dropping a network that WAS planned in before without naming it in leftOut
+    // flags ONLY that newly dropped network.
+    const droppedX = plan({
+      ...before,
+      channels: [{ channel: "linkedin", cadence: "1 a day", role: "main" }],
+      leftOut: [],
+    });
+    expect(
+      cmoPlanProblemsSince(droppedX, before, opts).filter((problem) =>
+        problem.includes("in neither channels nor leftOut"),
+      ),
+    ).toEqual([
+      'x is in neither channels nor leftOut; plan every live network (one the business has no account on as a side channel whose why starts with "New:"), or name it in leftOut with why it does not fit this buyer.',
+    ]);
+
+    // A fresh month still flags every unaddressed network.
+    expect(
+      cmoPlanProblemsSince(addedLinkedin, before, {
+        ...opts,
+        fresh: true,
+      }).filter((problem) =>
+        problem.includes("in neither channels nor leftOut"),
+      ),
+    ).toEqual([
+      'facebook, instagram, youtube, tiktok are in neither channels nor leftOut; plan every live network (one the business has no account on as a side channel whose why starts with "New:"), or name it in leftOut with why it does not fit this buyer.',
+    ]);
+  });
+
+  it("suppresses greenfield top-volume cadence minimums on mid-month patches when the base strategy already ran below top volume", () => {
+    const opts = { everyNetwork: true, channelFit: true, weekly: true };
+    const subTopBase = plan({
+      pace: { level: "steady", why: "Steady publishing rhythm", perWeek: 6 },
+      channels: [
+        { channel: "x", cadence: "3 a week", role: "main" },
+        { channel: "linkedin", cadence: "2 a week", role: "main" },
+      ],
+      leftOut: [
+        { channel: "facebook", why: "Owner: skip for now" },
+        { channel: "instagram", why: "Owner: skip for now" },
+        { channel: "youtube", why: "Owner: skip for now" },
+        { channel: "tiktok", why: "Owner: skip for now" },
+      ],
+      calendar: [
+        { ...entry("x1", "x", "post"), date: "2026-12-02" },
+        { ...entry("li1", "linkedin", "post"), date: "2026-12-04" },
+      ],
+    });
+    const patchedSubTop = plan({
+      ...subTopBase,
+      channels: [
+        { channel: "x", cadence: "2 a week", role: "main" },
+        { channel: "linkedin", cadence: "3 a week", role: "main" },
+        { channel: "instagram", cadence: "2 a week", role: "side" },
+      ],
+      leftOut: [
+        { channel: "facebook", why: "Owner: skip for now" },
+        { channel: "youtube", why: "Owner: skip for now" },
+        { channel: "tiktok", why: "Owner: skip for now" },
+      ],
+    });
+
+    // Mid-month patch on a sub-top-volume base never demands greenfield top volume.
+    expect(
+      cmoPlanProblemsSince(patchedSubTop, subTopBase, opts).filter((problem) =>
+        /at the top volume|pace is /.test(problem),
+      ),
+    ).toEqual([]);
+
+    // Fresh months still enforce top volume.
+    expect(
+      cmoPlanProblemsSince(patchedSubTop, subTopBase, {
+        ...opts,
+        fresh: true,
+      }).filter((problem) => /at the top volume|pace is /.test(problem)),
+    ).toContain(
+      'x has the cadence "2 a week"; at the top volume a main x takes 6 a day. Set it and plan its pieces, unless the owner asked for less.',
+    );
+
+    // Contrast: a base strategy already running at full top volume still flags
+    // an unrequested drop below top volume on a mid-month patch.
+    const topBase = plan({
+      pace: { level: "all_in", why: "Top volume", perWeek: 49 },
+      channels: [
+        { channel: "x", cadence: "6 a day", role: "main" },
+        { channel: "linkedin", cadence: "1 a day", role: "main" },
+      ],
+      leftOut: subTopBase.leftOut,
+      calendar: subTopBase.calendar,
+    });
+    const droppedFromTop = plan({
+      ...topBase,
+      channels: [
+        { channel: "x", cadence: "2 a week", role: "main" },
+        { channel: "linkedin", cadence: "1 a day", role: "main" },
+      ],
+    });
+    expect(
+      cmoPlanProblemsSince(droppedFromTop, topBase, opts).filter((problem) =>
+        problem.includes("at the top volume"),
+      ),
+    ).toEqual([
+      'x has the cadence "2 a week"; at the top volume a main x takes 6 a day. Set it and plan its pieces, unless the owner asked for less.',
+    ]);
+  });
+
+  it("enforces top volume per channel and pace on an all_in base with one owner-lowered channel", () => {
+    const opts = { everyNetwork: true, channelFit: true, weekly: true };
+    const leftOut = [
+      { channel: "facebook", why: "Owner: skip for now" },
+      { channel: "instagram", why: "Owner: skip for now" },
+      { channel: "youtube", why: "Owner: skip for now" },
+      { channel: "tiktok", why: "Owner: skip for now" },
+    ];
+    const ownerLoweredBase = plan({
+      pace: { level: "all_in", why: "Top volume", perWeek: 44 },
+      channels: [
+        { channel: "x", cadence: "6 a day", role: "main" },
+        {
+          channel: "linkedin",
+          cadence: "2 a week",
+          role: "main",
+          setByOwner: true,
+        },
+      ],
+      leftOut,
+      calendar: [
+        { ...entry("x1", "x", "post"), date: "2026-12-02" },
+        { ...entry("li1", "linkedin", "post"), date: "2026-12-04" },
+      ],
+    });
+
+    // Keeping the owner-lowered channel intact while patching unrelated content passes.
+    expect(
+      cmoPlanProblemsSince(ownerLoweredBase, ownerLoweredBase, opts).filter(
+        (problem) => /at the top volume|pace is /.test(problem),
+      ),
+    ).toEqual([]);
+
+    // Unrequested drop on an untouched full-volume channel still flags.
+    const droppedX = plan({
+      ...ownerLoweredBase,
+      channels: [
+        { channel: "x", cadence: "2 a week", role: "main" },
+        {
+          channel: "linkedin",
+          cadence: "2 a week",
+          role: "main",
+          setByOwner: true,
+        },
+      ],
+    });
+    expect(
+      cmoPlanProblemsSince(droppedX, ownerLoweredBase, opts).filter((problem) =>
+        /at the top volume|pace is /.test(problem),
+      ),
+    ).toEqual([
+      'x has the cadence "2 a week"; at the top volume a main x takes 6 a day. Set it and plan its pieces, unless the owner asked for less.',
+    ]);
+
+    // Lowering the owner-lowered channel further (so cmoWithOwnerPace cleared
+    // setByOwner) still flags.
+    const loweredOwnerChannelFurther = plan({
+      ...ownerLoweredBase,
+      channels: [
+        { channel: "x", cadence: "6 a day", role: "main" },
+        { channel: "linkedin", cadence: "1 a week", role: "main" },
+      ],
+    });
+    expect(
+      cmoPlanProblemsSince(
+        loweredOwnerChannelFurther,
+        ownerLoweredBase,
+        opts,
+      ).filter((problem) => /at the top volume|pace is /.test(problem)),
+    ).toEqual([
+      'linkedin has the cadence "1 a week"; at the top volume a main linkedin takes 1 a day. Set it and plan its pieces, unless the owner asked for less.',
+    ]);
+
+    // Unrequested pace drop on an all_in base with an owner-lowered channel still flags.
+    const droppedPace = plan({
+      ...ownerLoweredBase,
+      pace: { level: "steady", why: "Lower pace", perWeek: 12 },
+    });
+    expect(
+      cmoPlanProblemsSince(droppedPace, ownerLoweredBase, opts).filter(
+        (problem) => /at the top volume|pace is /.test(problem),
+      ),
+    ).toEqual([
+      "pace is steady; write every strategy all_in: the plan the owner buys decides how much of it is made. Only the owner lowers the pace or a cadence; never lower one on your own, also not to clear another problem.",
+    ]);
+
+    // Adding a new channel below top volume on this all_in base still flags.
+    const addedSubTopChannel = plan({
+      ...ownerLoweredBase,
+      channels: [
+        ...ownerLoweredBase.channels,
+        { channel: "instagram", cadence: "2 a week", role: "side" },
+      ],
+      leftOut: leftOut.filter((item) => item.channel !== "instagram"),
+    });
+    expect(
+      cmoPlanProblemsSince(addedSubTopChannel, ownerLoweredBase, opts).filter(
+        (problem) => /at the top volume|pace is /.test(problem),
+      ),
+    ).toEqual([
+      'instagram has the cadence "2 a week"; at the top volume a side instagram takes 2 picture posts or carousels and 7 Reels a day. Set it and plan its pieces, unless the owner asked for less.',
     ]);
   });
 
@@ -3668,5 +3910,140 @@ describe("cmo-v22's example posts", () => {
     const old = plan({ channels: networks, calendar: good });
     expect(cmoPromiseGaps(old, rules).length).toBeGreaterThan(0);
     expect(cmoPlanRuleProblems(old)[0]).toContain('Rule "16 pieces"');
+  });
+
+  it("accepts primary/supporting/syndicated channel roles without side-buyer errors while enforcing full monthly volumes", () => {
+    const fullVolumeTiered = plan({
+      pace: { level: "all_in", why: "Full monthly volume", perWeek: 130 },
+      channels: [
+        { channel: "x", cadence: "6 a day", role: "primary" },
+        { channel: "linkedin", cadence: "1 a day", role: "supporting" },
+        {
+          channel: "instagram",
+          cadence: "2 picture posts or carousels and 7 Reels a day",
+          role: "syndicated",
+        },
+        {
+          channel: "facebook",
+          cadence: "2 picture posts or carousels and 2 Reels a day",
+          role: "syndicated",
+        },
+        {
+          channel: "youtube",
+          cadence: "7 YouTube Shorts a day",
+          role: "primary",
+        },
+        { channel: "tiktok", cadence: "7 TikToks a day", role: "syndicated" },
+      ],
+      leftOut: [],
+      calendar: good,
+    });
+
+    const problems = cmoPlanProblems(fullVolumeTiered, {
+      everyNetwork: true,
+      channelFit: true,
+      weekly: true,
+    });
+    expect(
+      problems.filter((problem) =>
+        /side channel|has no role|at the top volume|pace is /.test(problem),
+      ),
+    ).toEqual([]);
+
+    // Dropping a syndicated channel below full monthly volume still flags.
+    const loweredSyndicated = plan({
+      ...fullVolumeTiered,
+      channels: fullVolumeTiered.channels.map((channel) =>
+        channel.channel === "tiktok"
+          ? { ...channel, cadence: "2 a week" }
+          : channel,
+      ),
+    });
+    expect(
+      cmoPlanProblems(loweredSyndicated, {
+        everyNetwork: true,
+        channelFit: true,
+        weekly: true,
+      }).filter((problem) => problem.includes("at the top volume")),
+    ).toEqual([
+      'tiktok has the cadence "2 a week"; at the top volume a syndicated tiktok takes 7 TikToks a day. Set it and plan its pieces, unless the owner asked for less.',
+    ]);
+
+    const missingRoleProblems = cmoPlanProblems(
+      plan({
+        ...fullVolumeTiered,
+        channels: fullVolumeTiered.channels.map((channel) =>
+          channel.channel === "linkedin"
+            ? { channel: channel.channel, cadence: channel.cadence }
+            : channel,
+        ),
+      }),
+      { everyNetwork: true, channelFit: true, weekly: true },
+    );
+    expect(missingRoleProblems.join("\n")).toContain(
+      "primary, supporting, or syndicated",
+    );
+  });
+
+  it("exempts unconnected syndicated channels from cmoNewNetworkProblems only when gtmChannelWeighting is enabled", () => {
+    const bareBrain = brandBrainSchema.parse({
+      summary: "Developer API for real-time webhooks.",
+      voice: { tone: "Technical", do: [], dont: [], examples: [] },
+      audience: ["Backend engineers"],
+      products: ["HookStream"],
+      competitors: [],
+      channels: [],
+    });
+    const strategy = plan({
+      channels: [
+        {
+          channel: "x",
+          cadence: "6 a day",
+          role: "primary",
+          why: "Engineers follow product changelogs on X.",
+        },
+        {
+          channel: "linkedin",
+          cadence: "1 a day",
+          role: "supporting",
+          why: "Engineering leaders review architecture stories.",
+        },
+        {
+          channel: "tiktok",
+          cadence: "7 TikToks a day",
+          role: "syndicated",
+          why: "Repurpose short product clips automatically.",
+        },
+      ],
+    });
+
+    // 1. gtmChannelWeighting: true + unconnected syndicated channel without "New:" -> 0 problems.
+    expect(
+      cmoNewNetworkProblems(strategy, bareBrain, ["x", "linkedin"], null, {
+        gtmChannelWeighting: true,
+      }),
+    ).toEqual([]);
+
+    // 2. gtmChannelWeighting: true + unconnected primary/supporting without "New:" -> still flagged.
+    const primarySupportingProblems = cmoNewNetworkProblems(
+      strategy,
+      bareBrain,
+      [],
+      null,
+      { gtmChannelWeighting: true },
+    );
+    expect(primarySupportingProblems).toHaveLength(1);
+    expect(primarySupportingProblems[0]).toContain("x, linkedin");
+    expect(primarySupportingProblems[0]).not.toContain("tiktok");
+
+    // 3. gtmChannelWeighting omitted or false -> unconnected syndicated still flagged (zero drift).
+    expect(
+      cmoNewNetworkProblems(strategy, bareBrain, ["x", "linkedin"], null),
+    ).toHaveLength(1);
+    expect(
+      cmoNewNetworkProblems(strategy, bareBrain, ["x", "linkedin"], null, {
+        gtmChannelWeighting: false,
+      })[0],
+    ).toContain("tiktok");
   });
 });

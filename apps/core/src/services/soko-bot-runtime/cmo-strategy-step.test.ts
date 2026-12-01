@@ -1,10 +1,15 @@
 import {
   applyVersionCapabilities,
+  CMO_VIDEO_SHAPES_SKILL,
   getSokoBotVersion,
   type MarketingStrategyPlan,
   marketingStrategyPlanSchema,
+  SOKO_BOT_SKILLS,
 } from "@sokosumi/soko-bot";
+import { type ModelMessage, ToolChoiceViolationError } from "ai";
 import { describe, expect, it, vi } from "vitest";
+import prisma from "@/lib/db/prisma";
+import { RuntimeEventLog } from "@/lib/soko-bot/turn-loop";
 import { chooseTurnModel } from "@/lib/soko-bot/turn-model";
 import { toolEndedTurn } from "@/lib/soko-bot/turn-parts";
 import {
@@ -18,6 +23,8 @@ import {
 import {
   buildCmoStrategyChangeBrief,
   type CmoStepAnswer,
+  answer as callStrategyAnswer,
+  cmoBaseEntryIds,
   cmoCalendarLine,
   cmoChangeCalendar,
   cmoFitStrategy,
@@ -28,12 +35,15 @@ import {
   cmoStrategyChangeBrief,
   cmoStrategyRepairPrompt,
   cmoStrategyStepAnswer,
+  cmoStrategyStepPrompt,
   cmoStrategyStepSystem,
   MAX_CALENDAR_DETAIL_CHARS,
   refusalProblems,
   resolveOwnerApplyGate,
   type SaveOutcome,
   type StrategyAnswer,
+  syncChildSaveStrategyToolCalls,
+  synchronizedSaveStrategyResult,
   withOwnerApply,
   withStrategyFix,
 } from "./cmo-strategy-step";
@@ -88,6 +98,307 @@ describe("Core's strategy step", () => {
     expect(merged.calendar?.map((item) => item.status)).toEqual(["skipped"]);
   });
 
+  it("removes newly added same-turn entries skipped during repair while keeping pre-existing base skips", () => {
+    const baseEntryIds = new Set(["base-1"]);
+    const merged = withStrategyFix(
+      {
+        calendar: [entry("new-dup", "Duplicate"), entry("base-1", "Existing")],
+      },
+      {
+        calendar: [
+          { ...entry("new-dup", "Duplicate"), status: "skipped" },
+          { ...entry("base-1", "Existing"), status: "skipped" },
+        ],
+      },
+      true,
+      baseEntryIds,
+    );
+    expect(merged.calendar?.map((item) => [item.id, item.status])).toEqual([
+      ["base-1", "skipped"],
+    ]);
+  });
+
+  it("drops unsaved same-turn duplicates on refused round-1 saves, yet forwards skips once a draft was saved", async () => {
+    // Round 1 refused: unsaved "new-dup" is dropped in-memory before round 2 save.
+    const refusedPayloads: StrategyAnswer[] = [];
+    const refusedEnd = await cmoRepairLoop({
+      part: "patch",
+      baseEntryIds: new Set(["base-1"]),
+      first: {
+        strategy: { calendar: [entry("new-dup", "Duplicate")] },
+        toOwner: "Added post.",
+        issues: [],
+      },
+      save: async (round, strategy) => {
+        refusedPayloads.push(strategy);
+        return round === 1
+          ? { versionId: null, problems: ["Duplicate entry new-dup"] }
+          : { versionId: "v2", problems: [] };
+      },
+      repair: async () => ({
+        strategy: {
+          calendar: [
+            { ...entry("new-dup", "Duplicate"), status: "skipped" },
+            entry("base-1", "Updated base"),
+          ],
+        },
+        toOwner: "Updated base post.",
+        issues: [],
+      }),
+      mayRepair: () => true,
+    });
+    expect(refusedEnd.state).toBe("saved");
+    expect(refusedPayloads[1]?.calendar?.map((item) => item.id)).toEqual([
+      "base-1",
+    ]);
+
+    // Round 1 saved a draft: skip for "new-dup" must still be forwarded to
+    // round 2 save so patchPlan can delete it from the persisted draft.
+    const persistedPayloads: StrategyAnswer[] = [];
+    const persistedEnd = await cmoRepairLoop({
+      part: "patch",
+      baseEntryIds: new Set(["base-1"]),
+      first: {
+        strategy: { calendar: [entry("new-dup", "Duplicate")] },
+        toOwner: "Added post.",
+        issues: [],
+      },
+      save: async (round, strategy) => {
+        persistedPayloads.push(strategy);
+        return round === 1
+          ? { versionId: "v2", problems: ["Duplicate entry new-dup"] }
+          : { versionId: "v2", problems: [] };
+      },
+      repair: async () => ({
+        strategy: {
+          calendar: [{ ...entry("new-dup", "Duplicate"), status: "skipped" }],
+        },
+        toOwner: "Removed duplicate.",
+        issues: [],
+      }),
+      mayRepair: () => true,
+    });
+    expect(persistedEnd.state).toBe("saved");
+    expect(
+      persistedPayloads[1]?.calendar?.map((item) => [item.id, item.status]),
+    ).toEqual([["new-dup", "skipped"]]);
+  });
+
+  it("keeps live primary post UUID skips across refused round-1 repairs while still dropping outside, video-copy, and same-turn skips", async () => {
+    const primaryPostUuid = "019a1111-2222-7333-8444-555566667777";
+    const outsidePostUuid = "019a2222-2222-7333-8444-555566667777";
+    const videoCopyPostUuid = "019a3333-2222-7333-8444-555566667777";
+    const baseEntryIds = cmoBaseEntryIds(
+      { calendar: [entry("base-1", "Existing")] },
+      [
+        {
+          entry: {
+            ...entry("base-1", "Existing"),
+            socialPostId: primaryPostUuid,
+          },
+        },
+        {
+          entry: {
+            ...entry(outsidePostUuid, "Outside"),
+            socialPostId: outsidePostUuid,
+          },
+          outside: true,
+        },
+        {
+          entry: {
+            ...entry(videoCopyPostUuid, "Video copy"),
+            socialPostId: videoCopyPostUuid,
+          },
+          videoCopyOf: "base-1",
+        },
+      ],
+    );
+
+    expect(baseEntryIds.has("base-1")).toBe(true);
+    expect(baseEntryIds.has(primaryPostUuid)).toBe(true);
+    expect(baseEntryIds.has(outsidePostUuid)).toBe(false);
+    expect(baseEntryIds.has(videoCopyPostUuid)).toBe(false);
+
+    const payloads: StrategyAnswer[] = [];
+    const end = await cmoRepairLoop({
+      part: "patch",
+      baseEntryIds,
+      first: {
+        strategy: { calendar: [entry("new-dup", "Duplicate")] },
+        toOwner: "Added post.",
+        issues: [],
+      },
+      save: async (round, strategy) => {
+        payloads.push(strategy);
+        return round === 1
+          ? { versionId: null, problems: ["Duplicate entry new-dup"] }
+          : { versionId: "v2", problems: [] };
+      },
+      repair: async () => ({
+        strategy: {
+          calendar: [
+            { ...entry("new-dup", "Duplicate"), status: "skipped" },
+            {
+              ...entry(primaryPostUuid.toUpperCase(), "Cancel live post"),
+              status: "skipped",
+            },
+            {
+              ...entry(outsidePostUuid, "Outside"),
+              status: "skipped",
+            },
+            {
+              ...entry(videoCopyPostUuid, "Copy"),
+              status: "skipped",
+            },
+          ],
+        },
+        toOwner: "Cancelled the live post.",
+        issues: [],
+      }),
+      mayRepair: () => true,
+    });
+    expect(end.state).toBe("saved");
+    expect(
+      payloads[1]?.calendar?.map((item) => [item.id, item.status]),
+    ).toEqual([[primaryPostUuid.toUpperCase(), "skipped"]]);
+  });
+
+  it("retries answer() once when the model omits answer_strategy, and caps retries cleanly", async () => {
+    const appendSpy = vi
+      .spyOn(RuntimeEventLog.prototype, "append")
+      .mockResolvedValue(undefined);
+    try {
+      const ctx = {
+        startedAt: Date.now(),
+        input: { turnId: "turn-retry-1", sessionId: "session-retry-1" },
+      };
+      const baseMessages: ModelMessage[] = [
+        { role: "user", content: "Patch the calendar." },
+      ];
+      const violation = new ToolChoiceViolationError({
+        toolChoice: { type: "tool", toolName: "answer_strategy" },
+        finishReason: "stop",
+        provider: "openai",
+        modelId: "openai/gpt-5.4",
+        content: [],
+      });
+
+      // 1) Recovers on attempt 2 after ToolChoiceViolationError without mutating caller messages.
+      let calls = 0;
+      let secondAttemptMessages: ModelMessage[] | undefined;
+      const recovered = await callStrategyAnswer(
+        ctx,
+        "System prompt",
+        baseMessages,
+        async (options) => {
+          calls += 1;
+          if (calls === 1) throw violation;
+          secondAttemptMessages = options.messages as ModelMessage[];
+          return {
+            toolCalls: [
+              {
+                toolName: "answer_strategy",
+                input: {
+                  strategy: { summary: "Updated summary" },
+                  toOwner: "Updated the plan.",
+                },
+              },
+            ],
+            response: { messages: [] },
+          };
+        },
+      );
+      expect(calls).toBe(2);
+      expect(recovered.strategy.summary).toBe("Updated summary");
+      expect(recovered.toOwner).toBe("Updated the plan.");
+      expect(baseMessages).toHaveLength(1);
+      expect(secondAttemptMessages).toHaveLength(2);
+      expect(String(secondAttemptMessages?.[1]?.content)).toContain(
+        "answer_strategy",
+      );
+
+      // 2) Recovers on attempt 2 when attempt 1 returns empty toolCalls.
+      let emptyCalls = 0;
+      const recoveredEmpty = await callStrategyAnswer(
+        ctx,
+        "System prompt",
+        baseMessages,
+        async () => {
+          emptyCalls += 1;
+          if (emptyCalls === 1) {
+            return { toolCalls: [], response: { messages: [] } };
+          }
+          return {
+            toolCalls: [
+              {
+                toolName: "answer_strategy",
+                input: {
+                  strategy: { summary: "Second try worked" },
+                  toOwner: "Done.",
+                },
+              },
+            ],
+            response: { messages: [] },
+          };
+        },
+      );
+      expect(emptyCalls).toBe(2);
+      expect(recoveredEmpty.strategy.summary).toBe("Second try worked");
+
+      // 3) Stops after max 1 retry (2 total calls) if both attempts fail.
+      let failingCalls = 0;
+      await expect(
+        callStrategyAnswer(ctx, "System prompt", baseMessages, async () => {
+          failingCalls += 1;
+          throw violation;
+        }),
+      ).rejects.toThrow(ToolChoiceViolationError);
+      expect(failingCalls).toBe(2);
+
+      // 4) Does NOT retry unrelated errors.
+      let unrelatedCalls = 0;
+      await expect(
+        callStrategyAnswer(ctx, "System prompt", baseMessages, async () => {
+          unrelatedCalls += 1;
+          throw new Error("Upstream connection reset");
+        }),
+      ).rejects.toThrow("Upstream connection reset");
+      expect(unrelatedCalls).toBe(1);
+
+      // 5) Does NOT retry when remaining step budget is below 10s.
+      let lowBudgetCalls = 0;
+      await expect(
+        callStrategyAnswer(
+          {
+            startedAt: Date.now() - 245_000,
+            input: { turnId: "turn-retry-low", sessionId: "session-retry-low" },
+          },
+          "System prompt",
+          baseMessages,
+          async () => {
+            lowBudgetCalls += 1;
+            throw violation;
+          },
+        ),
+      ).rejects.toThrow(ToolChoiceViolationError);
+      expect(lowBudgetCalls).toBe(1);
+    } finally {
+      appendSpy.mockRestore();
+    }
+  });
+
+  it("instructs strategy patches updating pricing or offer facts to audit sibling offer fields", () => {
+    const built = buildCmoStrategyChangeBrief(
+      "Acme",
+      "Starter plan is now $25/mo",
+      [],
+    );
+    expect(built.brief).toContain("offer.what");
+    expect(built.brief).toContain("offer.action");
+    expect(built.brief).toContain("offer.proof");
+    expect(built.brief).toContain("stale sibling claims");
+  });
+
   it("tells a second repair what is left or came with the fix", () => {
     expect(cmoStrategyRepairPrompt(["one"], 2)).toContain(
       "left or came with the fix",
@@ -106,6 +417,22 @@ describe("Core's strategy step", () => {
     expect(system).toContain("example posts");
     expect(system).not.toContain("# Core writes the strategy");
     expect(cmoStrategyStepSystem(getSokoBotVersion("cmo-v25"))).toBe(system);
+  });
+
+  it("includes CMO_VIDEO_SHAPES only on versions that list it (cmo-v26, not frozen cmo-v25)", () => {
+    const videoShapes = SOKO_BOT_SKILLS.find(
+      (skill) => skill.id === CMO_VIDEO_SHAPES_SKILL,
+    )?.content.trim();
+    expect(videoShapes).toBeTruthy();
+    const v26System = cmoStrategyStepSystem(getSokoBotVersion("cmo-v26"));
+    const v25System = cmoStrategyStepSystem(getSokoBotVersion("cmo-v25"));
+    const applySystem = cmoStrategyStepSystem(
+      getSokoBotVersion("cmo-v28-apply"),
+    );
+
+    expect(v26System).toContain(videoShapes);
+    expect(v25System).not.toContain(videoShapes);
+    expect(applySystem).not.toContain(videoShapes);
   });
 
   it("lists the calendar as the owner sees it, under the ids a patch names (Codex round 15)", () => {
@@ -652,6 +979,8 @@ describe("owner apply gate (G1/G2) and pinned-base saves (O2)", () => {
   it("keeps the same owner's options/advice chat pending while applying an explicit change request", async () => {
     const approves = vi.fn(async () => true);
     const previousReply = vi.fn(async () => null);
+    const emptySources = { excerpts: [], truncated: false };
+    const loadSourceExcerpts = vi.fn(async () => emptySources);
 
     const optionsGate = await resolveOwnerApplyGate(
       {
@@ -663,6 +992,7 @@ describe("owner apply gate (G1/G2) and pinned-base saves (O2)", () => {
       {
         approves,
         previousReply,
+        loadSourceExcerpts,
         requestsChange: vi.fn(async () => ({
           approved: false,
           costUsd: 0.00001,
@@ -704,13 +1034,155 @@ describe("owner apply gate (G1/G2) and pinned-base saves (O2)", () => {
       {
         approves,
         previousReply,
+        loadSourceExcerpts,
         requestsChange: vi.fn(async () => ({
           approved: true,
           costUsd: 0.00001,
         })),
       },
     );
-    expect(explicitGate).toEqual({ apply: true, costUsd: 0.00001 });
+    expect(explicitGate).toEqual({
+      apply: true,
+      costUsd: 0.00001,
+    });
+  });
+
+  it("loads and forwards sourceExcerpts + currentDate/timeZone in resolveOwnerApplyGate and reloads fresh sourceExcerpts in withOwnerApply", async () => {
+    const preGenSources = {
+      excerpts: [
+        {
+          tool: "read_calendar",
+          target: "calendar",
+          content: "Entry e-1 on 2026-12-05.",
+        },
+      ],
+      truncated: false,
+    };
+    const postGenSources = {
+      excerpts: [
+        ...preGenSources.excerpts,
+        {
+          tool: "read_file",
+          target: "file-1",
+          targetName: "brief.pdf",
+          content: "Launch date: 2026-12-08. Starter: $25/mo.",
+        },
+      ],
+      truncated: false,
+    };
+    const loadSourceExcerpts = vi
+      .fn()
+      .mockResolvedValueOnce(preGenSources)
+      .mockResolvedValueOnce(postGenSources);
+    const loadTimeZone = vi.fn(async () => "America/Los_Angeles");
+    const requestsChange = vi.fn(async () => ({
+      approved: true,
+      costUsd: 0.00002,
+    }));
+    const ownerMessageAt = new Date("2026-12-03T20:00:00Z");
+
+    const gate = await resolveOwnerApplyGate(
+      {
+        turn: { ...ownerTurn, sokoBotId: "bot-cuso" },
+        strategyTurn: false,
+        change: "Update entry e-1 for the 2026-12-08 launch at $25/mo",
+        ownerMessage: "Update the calendar from brief.pdf for next Tuesday.",
+        ownerMessageAt,
+      },
+      {
+        approves: vi.fn(async () => true),
+        previousReply: vi.fn(async () => "Which file should I use?"),
+        loadSourceExcerpts,
+        loadTimeZone,
+        requestsChange,
+      },
+    );
+
+    expect(gate).toEqual({
+      apply: true,
+      previousAssistantReply: "Which file should I use?",
+      costUsd: 0.00002,
+    });
+    expect(loadSourceExcerpts).toHaveBeenCalledTimes(1);
+    expect(loadTimeZone).toHaveBeenCalledWith("bot-cuso");
+    expect(requestsChange).toHaveBeenCalledWith({
+      ownerMessage: "Update the calendar from brief.pdf for next Tuesday.",
+      proposedChange: "Update entry e-1 for the 2026-12-08 launch at $25/mo",
+      previousAssistantReply: "Which file should I use?",
+      sourceExcerpts: preGenSources.excerpts,
+      currentDate: "2026-12-03 (Thursday)",
+      timeZone: "America/Los_Angeles",
+    });
+
+    const applyChange = vi.fn(async () => ({
+      applied: true as const,
+      receipts: [],
+      refused: [],
+    }));
+    await withOwnerApply(
+      {
+        state: "saved",
+        versionId: "v2",
+        toOwner: "Updated the launch post.",
+        fixed: 0,
+        left: [],
+        base: { versionId: "v1", updatedAt: "2026-11-28T00:00:00.000Z" },
+      },
+      {
+        authorized: {
+          turn: {
+            id: "turn-1",
+            versionId: "cmo-v28-apply",
+            actingUserId: "owner-1",
+          },
+        } as never,
+        toolInput: {
+          turnId: "turn-1",
+          sessionId: "sess-1",
+          capability: "write_strategy",
+          toolCallId: "tc-1",
+          input: {},
+        },
+        strategyTurn: false,
+        ownerMessage: "Update the calendar from brief.pdf for next Tuesday.",
+        ownerMessageAt,
+        gate,
+      },
+      {
+        applyChange,
+        loadSourceExcerpts,
+        loadVersion: vi.fn(async () => ({
+          projectId: "proj-1",
+          approvedAt: ownerMessageAt,
+          plan: {
+            month: "2026-12",
+            summary: "Plan",
+            goals: ["Grow"],
+            pillars: [{ name: "Product", share: 100, why: "Core" }],
+            mix: [{ approach: "educational", share: 100, why: "Teach" }],
+            channels: [],
+            calendar: [entry("e-1", "Launch")],
+          },
+        })),
+        loadApprovedVersion: vi.fn(async () => null),
+        listOutsidePlanPosts: vi.fn(async () => ({
+          items: [],
+          more: 0,
+        })),
+      },
+    );
+
+    // Reloads fresh sourceExcerpts post-generation so concurrent reads completing
+    // during strategy generation are never missed by candidate verification.
+    expect(loadSourceExcerpts).toHaveBeenCalledTimes(2);
+    expect(applyChange).toHaveBeenCalledWith(
+      expect.objectContaining({
+        ownerAuthorization: expect.objectContaining({
+          sourceExcerpts: postGenSources.excerpts,
+          sourceExcerptsTruncated: false,
+        }),
+      }),
+    );
   });
 
   it("never calls intent evaluation for non-apply versions, strategy turns, or rejected provenance (G1)", async () => {
@@ -2179,5 +2651,356 @@ describe("owner apply gate (G1/G2) and pinned-base saves (O2)", () => {
       'read_calendar({ versionId: "live", from: "2027-12-31", to: "2027-12-31" })',
     );
     expect(String(multiWindowAnswer.next)).toContain("nextCursor");
+  });
+
+  it("defers production until CHAT settles and synchronizes child save_strategy tool receipts on apply", async () => {
+    const syncChildSaveStrategyCalls = vi.fn().mockResolvedValue(1);
+    const botFindFirstSpy = vi
+      .spyOn(prisma.sokoBot, "findFirst")
+      .mockResolvedValue(null);
+    try {
+      const commonInput = {
+        authorized: {
+          turn: {
+            id: "turn-chat-apply",
+            sokoBotId: "bot-1",
+            versionId: "cmo-v25",
+            actingUserId: "owner-1",
+            requestedByUserId: "owner-1",
+            eveSessionId: "sess-1",
+            chainDepth: 0,
+            workspaceId: "ws-1",
+            source: "CHAT" as const,
+            parentTurnId: null,
+          },
+        },
+        toolInput: {
+          turnId: "turn-chat-apply",
+          sessionId: "sess-1",
+          toolCallId: "call-write-1",
+          capability: "write_strategy" as const,
+          input: { change: "Move Friday's post to Tuesday" },
+        },
+        strategyTurn: false,
+        ownerMessage: "Move Friday's post to Tuesday.",
+        gate: { apply: true, costUsd: 0 },
+      };
+      const baseEnd = {
+        state: "saved" as const,
+        versionId: "ver-approved",
+        toOwner: "Moved Friday's post to Tuesday.",
+        fixed: 0,
+        left: [],
+        base: {
+          versionId: "ver-base",
+          updatedAt: "2027-11-23T00:00:00.000Z",
+        },
+      };
+
+      // 1. Applied change: syncs child save_strategy rows and NEVER kicks
+      //    inline production (no sokoBot lookup for startCmoProductionForProject).
+      const applied = await withOwnerApply(baseEnd, commonInput, {
+        loadSourceExcerpts: async () => ({ excerpts: [], truncated: false }),
+        applyChange: async () => ({
+          applied: true,
+          receipts: ["Rescheduled linkedin post to 2027-11-30"],
+          refused: [],
+        }),
+        loadVersion: async () => ({
+          projectId: "proj-1",
+          plan: {
+            summary: "s",
+            goals: [],
+            pillars: [],
+            calendar: [],
+          },
+          approvedAt: new Date("2027-11-24T00:00:00.000Z"),
+        }),
+        listOutsidePlanPosts: async () => ({
+          items: [],
+          more: 0,
+        }),
+        syncChildSaveStrategyCalls,
+      });
+      expect(applied.state).toBe("saved");
+      if (applied.state === "saved") {
+        expect(applied.apply).toEqual({
+          applied: true,
+          receipts: ["Rescheduled linkedin post to 2027-11-30"],
+          refused: [],
+        });
+      }
+      expect(syncChildSaveStrategyCalls).toHaveBeenCalledWith({
+        turnId: "turn-chat-apply",
+        parentToolCallId: "call-write-1",
+        versionId: "ver-approved",
+        receipts: ["Rescheduled linkedin post to 2027-11-30"],
+        refused: [],
+      });
+      expect(botFindFirstSpy).not.toHaveBeenCalled();
+
+      // 2. Declined apply (apply.applied === false): leaves child save_strategy
+      //    rows untouched (still approved: false).
+      syncChildSaveStrategyCalls.mockClear();
+      await withOwnerApply(baseEnd, commonInput, {
+        loadSourceExcerpts: async () => ({ excerpts: [], truncated: false }),
+        applyChange: async () => ({
+          applied: false,
+          reason: "wider than requested",
+        }),
+        loadVersion: async () => ({
+          projectId: "proj-1",
+          plan: { summary: "s", goals: [], pillars: [], calendar: [] },
+          approvedAt: new Date("2027-11-24T00:00:00.000Z"),
+        }),
+        listOutsidePlanPosts: async () => ({
+          items: [],
+          more: 0,
+        }),
+        syncChildSaveStrategyCalls,
+      });
+      expect(syncChildSaveStrategyCalls).not.toHaveBeenCalled();
+
+      // 3. Gate declined (apply: false): leaves child save_strategy rows untouched.
+      await withOwnerApply(
+        baseEnd,
+        {
+          ...commonInput,
+          gate: {
+            apply: false,
+            declinedReason: "owner asked for options only",
+            costUsd: 0,
+          },
+        },
+        { syncChildSaveStrategyCalls },
+      );
+      expect(syncChildSaveStrategyCalls).not.toHaveBeenCalled();
+    } finally {
+      botFindFirstSpy.mockRestore();
+    }
+  });
+
+  it("syncChildSaveStrategyToolCalls updates matching child rows and strips stale truncated previews", async () => {
+    const findMany = vi.fn().mockResolvedValue([
+      {
+        id: "tc-save-0",
+        targetId: "ver-approved",
+        result: {
+          saved: "strategy",
+          versionId: "ver-approved",
+          approved: false,
+          upcomingPosts:
+            "unchanged: they follow this version once the owner approves it",
+          entries: 8,
+          drafted: 8,
+          undrafted: 0,
+        },
+      },
+      {
+        id: "tc-save-other",
+        targetId: "ver-abandoned",
+        result: {
+          saved: "strategy",
+          versionId: "ver-abandoned",
+          approved: false,
+          upcomingPosts:
+            "unchanged: they follow this version once the owner approves it",
+        },
+      },
+      {
+        id: "tc-save-truncated",
+        targetId: null,
+        result: {
+          truncated: true,
+          versionId: "ver-approved",
+          approved: false,
+          preview:
+            '{"approved":false,"upcomingPosts":"unchanged: they follow this version once the owner approves it"}',
+        },
+      },
+    ]);
+    const update = vi.fn().mockResolvedValue(undefined);
+    const updated = await syncChildSaveStrategyToolCalls(
+      {
+        turnId: "turn-1",
+        parentToolCallId: "call-write-1",
+        versionId: "ver-approved",
+        receipts: ["Rescheduled linkedin post to 2027-11-30"],
+        refused: [],
+      },
+      { findMany, update },
+    );
+    expect(updated).toBe(2);
+    expect(findMany).toHaveBeenCalledWith({
+      where: {
+        turnId: "turn-1",
+        capability: "save_strategy",
+        status: "COMPLETED",
+        toolCallId: { startsWith: "call-write-1:save:" },
+      },
+      select: { id: true, targetId: true, result: true },
+    });
+    expect(update).toHaveBeenCalledTimes(2);
+    expect(update).toHaveBeenNthCalledWith(1, {
+      where: { id: "tc-save-0" },
+      data: {
+        result: expect.objectContaining({
+          saved: "strategy",
+          versionId: "ver-approved",
+          approved: true,
+          upcomingPosts:
+            "applied: upcoming posts updated to match this approved version",
+          postsChanged: ["Rescheduled linkedin post to 2027-11-30"],
+          entries: 8,
+        }),
+      },
+    });
+    const truncatedWrite = update.mock.calls[1]?.[0]?.data?.result;
+    expect(JSON.stringify(truncatedWrite)).not.toContain('"approved":false');
+    expect(JSON.stringify(truncatedWrite)).not.toContain(
+      "once the owner approves it",
+    );
+    expect(truncatedWrite).toMatchObject({
+      versionId: "ver-approved",
+      approved: true,
+      postsChanged: ["Rescheduled linkedin post to 2027-11-30"],
+    });
+
+    // Pure helper covers no-change and refused-only cases accurately.
+    expect(
+      synchronizedSaveStrategyResult(
+        {
+          saved: "strategy",
+          versionId: "ver-2",
+          approved: false,
+          upcomingPosts:
+            "unchanged: they follow this version once the owner approves it",
+        },
+        { versionId: "ver-2", receipts: [], refused: [] },
+      ),
+    ).toMatchObject({
+      approved: true,
+      upcomingPosts: "checked: no upcoming plan post needed changes",
+    });
+    expect(
+      synchronizedSaveStrategyResult(
+        {
+          saved: "strategy",
+          versionId: "ver-3",
+          approved: false,
+          upcomingPosts:
+            "unchanged: they follow this version once the owner approves it",
+        },
+        {
+          versionId: "ver-3",
+          receipts: [],
+          refused: ["Post already published"],
+        },
+      ),
+    ).toMatchObject({
+      approved: true,
+      upcomingPosts:
+        "applied: strategy approved, but planned post edits were refused (see postsNotChanged)",
+      postsNotChanged: ["Post already published"],
+    });
+  });
+
+  it("gates GTM channel-weighting playbook and context strictly on version.gtmChannelWeighting", () => {
+    const cmoV29 = getSokoBotVersion("cmo-v29");
+    const optedIn = { ...cmoV29, gtmChannelWeighting: true as const };
+
+    const defaultSystem = cmoStrategyStepSystem(cmoV29);
+    const optedInSystem = cmoStrategyStepSystem(optedIn);
+    expect(defaultSystem).not.toContain("Channel weighting by business model");
+    expect(optedInSystem).toContain("Channel weighting by business model");
+    expect(optedInSystem).toContain("full monthly volume");
+    expect(optedInSystem).toContain("alsoOn");
+
+    const context = {
+      brandBrain: {
+        summary: "Developer API for real-time webhooks.",
+        gtmModel: "devtool",
+        salesMotion: "self_serve",
+        priceTier: "mid",
+      },
+      connectedChannels: [
+        { provider: "x", status: "ACTIVE" },
+        { provider: "youtube", status: "ACTIVE" },
+        { provider: "tiktok", status: "DISCONNECTED" },
+      ],
+    };
+    const defaultPrompt = cmoStrategyStepPrompt("Write the strategy.", context);
+    const optedInPrompt = cmoStrategyStepPrompt(
+      "Write the strategy.",
+      context,
+      {
+        gtmChannelWeighting: true,
+      },
+    );
+    expect(defaultPrompt).not.toContain("model=devtool");
+    expect(optedInPrompt).toContain("model=devtool");
+    expect(optedInPrompt).toContain("Primary channels");
+    expect(optedInPrompt).toContain("x, youtube, seo");
+    expect(optedInPrompt).toContain(
+      "Unconnected syndicated channels (instagram, facebook, tiktok)",
+    );
+    expect(optedInPrompt).toContain("never nag");
+
+    // Missing status fails closed (not treated as active); null/malformed fields parse independently.
+    const omittedStatusPrompt = cmoStrategyStepPrompt(
+      "Write the strategy.",
+      {
+        brandBrain: {
+          summary: "Developer API.",
+          gtmModel: "devtool",
+          salesMotion: null,
+          priceTier: "unknown_tier",
+        },
+        connectedChannels: [
+          { provider: "x", status: "ACTIVE" },
+          { provider: "tiktok" },
+        ],
+      },
+      { gtmChannelWeighting: true },
+    );
+    expect(omittedStatusPrompt).toContain("model=devtool");
+    expect(omittedStatusPrompt).toContain(
+      "Unconnected syndicated channels (instagram, facebook, tiktok)",
+    );
+
+    const nullConnectionsPrompt = cmoStrategyStepPrompt(
+      "Write the strategy.",
+      {
+        brandBrain: {
+          summary: "Developer API.",
+          gtmModel: "devtool",
+          salesMotion: "self_serve",
+        },
+        connectedChannels: null,
+      },
+      { gtmChannelWeighting: true },
+    );
+    expect(nullConnectionsPrompt).toContain(
+      "model=devtool (Developer tool), salesMotion=self_serve",
+    );
+    expect(nullConnectionsPrompt).not.toContain(
+      "Brand Brain has no gtmModel yet",
+    );
+
+    const defaultChange = buildCmoStrategyChangeBrief(
+      "HookStream",
+      "Add launch announcement",
+      [],
+    ).brief;
+    const optedInChange = buildCmoStrategyChangeBrief(
+      "HookStream",
+      "Add launch announcement",
+      [],
+      { gtmChannelWeighting: true, gtmModel: "devtool" },
+    ).brief;
+    expect(defaultChange).not.toContain("primary, supporting, or syndicated");
+    expect(optedInChange).toContain("primary, supporting, or syndicated");
+    expect(optedInChange).toContain("(devtool)");
+    expect(optedInChange).toContain("full monthly post volume");
   });
 });

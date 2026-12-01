@@ -248,7 +248,7 @@ describe("loadWorkspaceCalendarPage", () => {
     });
     expect(getWorkspaceCalendarMock).toHaveBeenCalledWith(
       expect.objectContaining({
-        types: "tasks,social,newsletter,contacts,marketing,sokoBot",
+        types: "tasks,social,newsletter,contacts,marketing,sokoBot,leave",
         timeZone: "Europe/Berlin",
       }),
     );
@@ -285,7 +285,7 @@ describe("loadWorkspaceCalendarPage", () => {
     });
     expect(getWorkspaceCalendarMock).toHaveBeenCalledWith(
       expect.objectContaining({
-        types: "tasks,social,newsletter,contacts,sokoBot",
+        types: "tasks,social,newsletter,contacts,sokoBot,leave",
         scope: "owned",
       }),
     );
@@ -376,8 +376,8 @@ describe("loadWorkspaceCalendarPage", () => {
 
   it.each([
     ["newsletter,contacts", "newsletter,contacts"],
-    [undefined, "tasks,social,newsletter,contacts,marketing,sokoBot"],
-    ["bogus", "tasks,social,newsletter,contacts,marketing,sokoBot"],
+    [undefined, "tasks,social,newsletter,contacts,marketing,sokoBot,leave"],
+    ["bogus", "tasks,social,newsletter,contacts,marketing,sokoBot,leave"],
   ])(
     "asks Core only for the selected features (types=%s)",
     async (types, query) => {
@@ -398,7 +398,7 @@ describe("loadWorkspaceCalendarPage", () => {
 
     expect(getWorkspaceCalendarMock).toHaveBeenCalledWith(
       expect.objectContaining({
-        types: "tasks,social,contacts,marketing,sokoBot",
+        types: "tasks,social,contacts,marketing,sokoBot,leave",
       }),
     );
   });

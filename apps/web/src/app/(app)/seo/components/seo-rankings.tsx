@@ -1,7 +1,9 @@
 "use client";
 
 import { useTranslations } from "next-intl";
+import { parseAsStringLiteral, useQueryState } from "nuqs";
 import { useState } from "react";
+import { flushSync } from "react-dom";
 import {
   SEGMENTED_CONTROL_CLASS_NAME,
   SEGMENTED_CONTROL_ITEM_CLASS_NAME,
@@ -9,12 +11,17 @@ import {
 import { cn } from "@/lib/utils";
 import { SeoCompetitors } from "./seo-competitors";
 import { SeoKeywordMap } from "./seo-keyword-map";
+import { seoOpenArticleIdeas } from "./seo-keyword-reach";
 import { workspaceKeywordGroups } from "./seo-keyword-rows-model";
 import { SeoKeywords } from "./seo-keywords";
 import { SeoMarkets } from "./seo-markets";
 import { SeoQueryFilter } from "./seo-query-filter";
 import { SeoShareOfVoice } from "./seo-share-of-voice";
-import { type SeoRankingsSection, seoSectionClass } from "./seo-shared";
+import {
+  SEO_RANKINGS_SECTIONS,
+  type SeoRankingsSection,
+  seoSectionClass,
+} from "./seo-shared";
 import type { SeoWorkspaceModel } from "./use-seo-workspace";
 
 /**
@@ -26,10 +33,17 @@ export function SeoRankings({ model }: { model: SeoWorkspaceModel }) {
   const groups = workspaceKeywordGroups(model.data);
   const filtered = workspaceKeywordGroups(model.data, model.filteredKeywords);
   const ideas = groups.ideas.length + (model.data.seasonalIdeas?.length ?? 0);
-  // With ideas and no checked keyword, the Keywords list is empty: the tab opens on the ideas.
-  const [chosen, setSection] = useState<SeoRankingsSection>(() =>
+  // The section lives in the URL, so a shared link to sorted ideas opens on the ideas.
+  const [linked, setSection] = useQueryState(
+    "rankings",
+    parseAsStringLiteral(SEO_RANKINGS_SECTIONS),
+  );
+  // Without a link, a list of ideas and no checked keyword opens on the ideas: the Keywords list is empty. The
+  // choice is made once, so tracking the first idea does not move the reader to Keywords.
+  const [opening] = useState<SeoRankingsSection>(() =>
     ideas && !groups.checked.length ? "ideas" : "keywords",
   );
+  const chosen = linked ?? opening;
   const sections: { id: SeoRankingsSection; label: string }[] = [
     { id: "keywords", label: t("keywords.title") },
     ...(ideas
@@ -91,7 +105,6 @@ export function SeoRankings({ model }: { model: SeoWorkspaceModel }) {
         <SeoKeywordMap
           key="ideas"
           model={model}
-          comparisonIdeas={groups.ideas}
           groups={{ checked: [], ideas: filtered.ideas }}
         />
       )}
@@ -102,7 +115,15 @@ export function SeoRankings({ model }: { model: SeoWorkspaceModel }) {
           groups={{ checked: filtered.checked, ideas: [] }}
         />
       )}
-      <SeoKeywords model={model} section={section} />
+      <SeoKeywords
+        model={model}
+        section={section}
+        // The article ideas sit under the Keywords list: it shows first, so the fold can take the focus.
+        onArticleIdeas={() => {
+          flushSync(() => setSection("keywords"));
+          seoOpenArticleIdeas();
+        }}
+      />
       <div
         className={cn("space-y-6", seoSectionClass(section === "competitors"))}
       >

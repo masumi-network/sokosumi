@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { ACTION_LABELS } from "../action-labels.js";
+import { cmoUsesGtmChannelWeighting } from "../cmo-gtm.js";
 import { SOKO_BOT_CAPABILITIES, type SokoBotCapability } from "../policy.js";
 import {
   ACTION_RESULT_CARD_KINDS,
@@ -13,7 +14,11 @@ import {
   SOKO_BOT_TOOL_DESCRIPTIONS,
   SOKO_BOT_TOOL_INPUT_SCHEMAS,
 } from "../tool-contracts.js";
-import { WRITING_SKILLS } from "../writing-skills/index.js";
+import {
+  availableWritingSkills,
+  WRITING_SKILLS,
+} from "../writing-skills/index.js";
+import { cmoUsesWeeklyMetricsAdaptation } from "./cmo-playbooks-skill.js";
 import {
   applyVersionCapabilities,
   CMO_SOKO_BOT_VERSION_ID,
@@ -54,16 +59,16 @@ export function isFrozenVersion(version: Pick<SokoBotVersion, "id">): boolean {
  * finding AND on any stale key left behind once a fix lands.
  */
 export const KNOWN_LIVE_CONTRACT_DRIFT: Readonly<Record<string, string>> = {
-  // Check 1b: cmo-v24 (`skillsOnDemand`) drops `read_writing_skill` in favor
+  // Check 1b: cmo-v29 (`skillsOnDemand`) drops `read_writing_skill` in favor
   // of `read_skill`; skillIndexSection currently bridges the alias.
-  "check1b:cmo-v24:systemPrompt:read_writing_skill":
-    "cmo-v24 inherits cmo-v23 systemPrompt; skillIndexSection aliases read_writing_skill to read_skill",
-  "check1b:cmo-v24:skill:cmo-production-picked:read_writing_skill":
-    "shared skill uses read_writing_skill; skillIndexSection aliases it to read_skill on cmo-v24",
-  "check1b:cmo-v24:skill:cmo-competitor-ads:read_writing_skill":
-    "shared skill uses read_writing_skill; skillIndexSection aliases it to read_skill on cmo-v24",
-  "check1b:cmo-v24:skill:cmo-newsletter:read_writing_skill":
-    "shared skill uses read_writing_skill; skillIndexSection aliases it to read_skill on cmo-v24",
+  "check1b:cmo-v29:systemPrompt:read_writing_skill":
+    "cmo-v29 inherits cmo-v26 systemPrompt; skillIndexSection aliases read_writing_skill to read_skill",
+  "check1b:cmo-v29:skill:cmo-production-picked:read_writing_skill":
+    "shared skill uses read_writing_skill; skillIndexSection aliases it to read_skill on cmo-v29",
+  "check1b:cmo-v29:skill:cmo-competitor-ads:read_writing_skill":
+    "shared skill uses read_writing_skill; skillIndexSection aliases it to read_skill on cmo-v29",
+  "check1b:cmo-v29:skill:cmo-newsletter:read_writing_skill":
+    "shared skill uses read_writing_skill; skillIndexSection aliases it to read_skill on cmo-v29",
 };
 
 /** Tool-like snake_case verb prefixes used to spot misspelled/removed tool names in backticks. */
@@ -347,10 +352,10 @@ export function checkVersionToolReferences(
           SKILL_INDEX[skillId]!.useWhen,
         ]),
       ...(version.profile === "cmo"
-        ? WRITING_SKILLS.map((ws): [string, string] => [
-            `writing:${ws.id}`,
-            ws.content,
-          ])
+        ? availableWritingSkills({
+            gtmChannelWeighting: cmoUsesGtmChannelWeighting(version),
+            weeklyMetricsAdaptation: cmoUsesWeeklyMetricsAdaptation(version),
+          }).map((ws): [string, string] => [`writing:${ws.id}`, ws.content])
         : []),
       ...offered.map((capability): [string, string] => [
         `desc:${capability}`,
@@ -843,7 +848,13 @@ export function checkUniversalRuleContracts(
     const noCardBoundaryPattern =
       /(?:only (?:the )?(?:listed|these|supported)|items? (?:outside|without)|other (?:items?|writes?)|newsletter|tables?)[\s\S]{0,160}(?:have no (?:result )?card|has no (?:result )?card|do not call `?preview_result`?|never call `?preview_result`?)/i;
     for (const skillId of liveSkillIds) {
-      if (!["result-cards", "result-cards-messaging"].includes(skillId))
+      if (
+        ![
+          "result-cards",
+          "result-cards-messaging",
+          "result-cards-send-message",
+        ].includes(skillId)
+      )
         continue;
       const content = skillById.get(skillId) ?? "";
       if (!noCardBoundaryPattern.test(content)) {

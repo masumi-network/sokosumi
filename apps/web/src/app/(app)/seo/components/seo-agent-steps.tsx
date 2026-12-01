@@ -24,10 +24,12 @@ import { type SeoAgentStep, seoFixCheckState } from "./seo-agent-model";
 import { SeoConnectionButton } from "./seo-connection-button";
 import { SeoGoogleConnection } from "./seo-google-connection";
 import type { SeoIssueSeverity } from "./seo-overview-model";
+import { seoActionPlanPriority } from "./seo-report-plan-model";
 import {
   SEO_ROW_ARROW_CLASS,
   SEO_ROW_BUTTON_CLASS,
   SeoActionName,
+  SeoPriority,
   SeoSeverity,
 } from "./seo-shared";
 import { useSeoConnectionStatus } from "./use-seo-connection";
@@ -197,7 +199,9 @@ export function SeoStepRow({
           </div>
         </div>
         {control ? (
-          <div className="max-w-full min-w-0 has-[p]:basis-full">{control}</div>
+          <div className="max-w-full min-w-0 has-[p:not(:empty)]:basis-full">
+            {control}
+          </div>
         ) : null}
       </div>
     </Shell>
@@ -256,6 +260,8 @@ export function SeoActionStepRow({
   const format = useFormatter();
   const findingId = useId();
   const checkState = seoFixCheckState(action, model.data);
+  // The plan's own rating of the step this action belongs to, where the worker gave one.
+  const priority = seoActionPlanPriority(model.data, action);
   return (
     <li className="content-rise">
       <button
@@ -278,11 +284,11 @@ export function SeoActionStepRow({
               workspace={model.data}
               strong={lead}
             />
-            {severity ? (
-              <span className="flex max-sm:mt-1">
-                <SeoSeverity severity={severity} />
-              </span>
-            ) : null}
+            <span className="flex flex-wrap gap-x-2.5 max-sm:mt-1">
+              {/* The severity of the issue and the plan's rating of its step are two things, named apart. */}
+              {severity ? <SeoSeverity severity={severity} labelled /> : null}
+              {priority ? <SeoPriority priority={priority} labelled /> : null}
+            </span>
           </span>
           {/* A fix from an earlier check says where it stands now, as the test results of the last check count it. */}
           {checkState ? (

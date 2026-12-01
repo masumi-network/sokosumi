@@ -141,6 +141,8 @@ interface OrganizationChatListProps {
    */
   directFooter?: React.ReactNode;
   afterCatchUp?: React.ReactNode;
+  /** Pinned rooms of other workspaces the server read, for the first paint. */
+  elsewherePins?: ChatRoom[];
 }
 
 export function OrganizationChatList({
@@ -155,6 +157,7 @@ export function OrganizationChatList({
   withChatsHeading = false,
   directFooter,
   afterCatchUp,
+  elsewherePins,
 }: OrganizationChatListProps) {
   const t = useTranslations("App.Channels");
   const roomDisplayName = useRoomDisplayName();
@@ -232,6 +235,7 @@ export function OrganizationChatList({
     organizationId,
     activeRoomId,
     enabled: !paintOnly,
+    initialPins: elsewherePins,
   });
   const elsewhereRooms = paintOnly ? [] : otherWorkspaceRooms;
   // Core's two answers share no room. The active list can still be the old

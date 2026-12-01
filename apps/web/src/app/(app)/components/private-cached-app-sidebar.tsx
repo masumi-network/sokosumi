@@ -15,6 +15,7 @@ interface PrivateCachedAppSidebarProps {
   activeOrganizationId: string | null;
   adminMenuEnabled: boolean;
   newsletterEnabled: boolean;
+  companyManage: boolean;
 }
 
 /**
@@ -28,11 +29,13 @@ export default function PrivateCachedAppSidebar({
   activeOrganizationId,
   adminMenuEnabled,
   newsletterEnabled,
+  companyManage,
 }: PrivateCachedAppSidebarProps) {
   return (
     <Sidebar
       workspaceSwitcher={<WorkspaceSwitcherMenu placement="drawer" />}
       newsletterEnabled={newsletterEnabled}
+      companyManage={companyManage}
       chatList={
         <Suspense
           fallback={
@@ -74,7 +77,7 @@ async function PrivateCachedSidebarRooms({
   // context is null. Guest rooms (any host org) are mixed into the list.
   // The rows wait for the rooms only. Archived rooms and the owner/admin
   // flag follow as a promise, so a slow read of either holds nothing back.
-  const { rooms, deferred } = await loadSidebarChatList({
+  const { rooms, elsewherePins, deferred } = await loadSidebarChatList({
     userId,
     activeOrganizationId,
   });
@@ -85,6 +88,7 @@ async function PrivateCachedSidebarRooms({
       // must not stay on screen while the next viewer's read is pending.
       key={`${userId}:${activeOrganizationId ?? "personal"}`}
       rooms={rooms}
+      elsewherePins={elsewherePins}
       deferred={deferred}
       currentUserId={userId}
       organizationId={activeOrganizationId}

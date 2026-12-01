@@ -1,6 +1,6 @@
 import { z } from "@hono/zod-openapi";
 import { dateTimeSchema } from "@/helpers/datetime";
-import { SEO_MAX_PAGES, seoUrlSchema } from "./seo-page.schema";
+import { SEO_MAX_PAGES, seoIdSchema, seoUrlSchema } from "./seo-page.schema";
 
 export const SEO_DECLINE_DATES = 3;
 export const SEO_DECLINE_DONOR_LIMIT = 3;
@@ -71,6 +71,7 @@ export const storedSiteEvidenceSchema = z.strictObject({
 const workspaceSiteEvidenceSchema = z
   .strictObject({
     taskId: z.string(),
+    observationId: seoIdSchema.optional(),
     auditPageUrl: seoUrlSchema,
     observedAt: dateTimeSchema,
     sampledPages: urls,

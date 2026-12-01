@@ -1,8 +1,7 @@
 import assert from "node:assert/strict";
 import { mkdirSync } from "node:fs";
-import { after, before, describe, test } from "node:test";
-
 import { type Browser, chromium, type Page } from "playwright";
+import { afterAll, beforeAll, describe, test } from "vitest";
 
 import { resolveBaseUrl } from "./base-url.ts";
 import { createMailbox } from "./mailbox.ts";
@@ -49,8 +48,11 @@ async function joinByInviteLink(page: Page, inviteLink: string) {
   await page.waitForURL((url) => !url.pathname.startsWith("/join"));
 }
 
-/** Shows the chat list: the Chats tab on a phone, the sidebar above. */
-async function showChatList(page: Page, name: string) {
+/**
+ * Shows the chat list: the Chats tab on a phone, the sidebar above. Not the
+ * shared `showChatList` (chat-list.ts): a phone here goes to the list by URL.
+ */
+async function openChatListForReply(page: Page, name: string) {
   if (name === "phone") {
     await page.goto(`${BASE_URL}/chat/rooms`);
     return;
@@ -80,11 +82,11 @@ async function replyPrivately(page: Page, name: string) {
 for (const { name, isMobile, ...viewport } of PROJECTS) {
   describe(name, () => {
     let browser: Browser;
-    before(async () => {
+    beforeAll(async () => {
       mkdirSync(RESULTS_DIR, { recursive: true });
       browser = await chromium.launch();
     });
-    after(() => browser.close());
+    afterAll(() => browser.close());
 
     test("Reply privately quotes the message and keeps the Direct draft", async () => {
       const contextOptions = { viewport, isMobile, hasTouch: isMobile };
@@ -101,7 +103,7 @@ for (const { name, isMobile, ...viewport } of PROJECTS) {
       await joinByInviteLink(teammate, inviteLink);
 
       // A channel with everyone, the teammate included.
-      await showChatList(owner, name);
+      await openChatListForReply(owner, name);
       await owner
         .getByRole("button", { name: "Create channel" })
         .first()
@@ -128,7 +130,7 @@ for (const { name, isMobile, ...viewport } of PROJECTS) {
         .waitFor();
 
       // The owner starts a Direct with the teammate and leaves a draft there.
-      await showChatList(owner, name);
+      await openChatListForReply(owner, name);
       await owner
         .getByRole("button", { name: /^(Start a message|New direct message)$/ })
         .first()

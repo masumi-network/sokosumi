@@ -23,6 +23,7 @@ import {
   isSokoBotPreprodCapability,
   limitSokoBotWrites,
   type OwnerAuthorityStopRuleInput,
+  readsContextOnDemand,
   redactSokoBotSensitiveText,
   renderSokoBotMemory,
   SOKO_BOT_BOT_TO_BOT_CAPABILITIES,
@@ -33,6 +34,7 @@ import {
   type SokoBotRuntime,
   sanitizeSokoBotMemoryMarkdown,
   sokoBotContextPacketSchema,
+  sokoBotReadsXDms,
 } from "@sokosumi/soko-bot";
 import { CORE_API_ERROR_KINDS } from "@sokosumi/utils";
 import { waitUntil } from "@vercel/functions";
@@ -157,6 +159,7 @@ import { reserveEventOccurrence } from "@/lib/soko-bot/event-inbox";
 import { safeEventText, safeReasoningSummary } from "@/lib/soko-bot/event-text";
 import { getSokoBotRuntime } from "@/lib/soko-bot/factory";
 import { recordModelCall, withModelCallTurn } from "@/lib/soko-bot/model-calls";
+import { isWatchClientTurnId } from "@/lib/soko-bot/owner-authority";
 import type { SokoBotTurnBudgetClass } from "@/lib/soko-bot/owner-schedule-taint";
 import {
   capturePreference,
@@ -180,6 +183,8 @@ import {
   scheduleTurnProvenance,
 } from "@/lib/soko-bot/schedule-resume";
 import {
+  DELEGATION_EVENT_TURN_PREFIX,
+  isSystemTurnRoute,
   matchesReservedTurnMessage,
   PERSON_SCHEDULE_CAPABILITIES,
   withOwnScheduleTools,
@@ -189,6 +194,7 @@ import type {
   SokoBotTurnStartResult,
   StartSokoBotTurnInput,
 } from "@/lib/soko-bot/turn-start";
+import { ownerPrivateRoom } from "@/lib/soko-bot/x-inbox";
 import {
   LIVE_CUSO_WHERE,
   ONBOARDING_TURN_PREFIX,
@@ -2109,6 +2115,7 @@ export class SokoBotControlPlane {
       sokoBotId: string;
       userId: string | null;
       clientTurnId: string | null;
+      turnId: string;
     } | null = null;
     let deliver = false;
 
@@ -2332,6 +2339,7 @@ export class SokoBotControlPlane {
           sokoBotId: turn.sokoBotId,
           userId: turn.requestedByUserId,
           clientTurnId: turn.clientTurnId,
+          turnId: input.turnId,
         };
       }
       const outcome = staleNetwork
@@ -2453,6 +2461,7 @@ export class SokoBotControlPlane {
             sokoBotId: string;
             userId: string | null;
             clientTurnId: string | null;
+            turnId: string;
           } = cmoTurnEnded;
           waitUntil(
             import("@/services/cmo-strategy.service")
@@ -3385,6 +3394,8 @@ export class SokoBotControlPlane {
             turnCreatedAt: new Date(),
           })
         : null;
+    const onDemand =
+      version.profile !== "cmo" && readsContextOnDemand(version.skills);
     const context = await this.contextBuilder.build({
       networkScope,
       userId: input.userId,
@@ -3396,6 +3407,7 @@ export class SokoBotControlPlane {
       classification: classification.classification,
       personAsked,
       grantedCapabilities: capabilities,
+      ...(version.profile === "cmo" ? { cmo: true } : {}),
       ...(input.presetRoute?.systemKey === "meeting-prep"
         ? { meetingPrep: true }
         : {}),
@@ -3418,6 +3430,19 @@ export class SokoBotControlPlane {
         (askedByTeammate
           ? (input.background?.destinationRoomId ?? null)
           : null),
+      onDemand,
+      offered: capabilities,
+      xDms:
+        onDemand &&
+        isPersonalSokoBot(bot) &&
+        !askedByTeammate &&
+        !input.chat?.askedByBot &&
+        input.userId === bot.userId &&
+        sokoBotReadsXDms(version.skills) &&
+        (await ownerPrivateRoom(destinationRoom?.id ?? null, {
+          ownerId: bot.userId,
+          sokoBotId: bot.id,
+        })),
       referencedTaskIds: [
         ...new Set([
           ...classifierContext.namedTaskIds,
@@ -3541,6 +3566,25 @@ export class SokoBotControlPlane {
                 select: { id: true, version: true },
               }),
         );
+        const ownerFollowUp =
+          input.userId !== null &&
+          !askedByTeammate &&
+          !input.chat?.askedByBot &&
+          (input.chat?.chainDepth ?? 0) === 0 &&
+          !clientTurnId.startsWith(CMO_PRODUCTION_TURN_PREFIX) &&
+          ((source === "EVENT" &&
+            input.background === undefined &&
+            clientTurnId.startsWith(DELEGATION_EVENT_TURN_PREFIX) &&
+            input.ownerOriginatedFollowUp === true) ||
+            (isWatchClientTurnId(clientTurnId) && source === "CHAT"));
+        const ownerSchedule =
+          input.userId !== null &&
+          !askedByTeammate &&
+          !input.chat?.askedByBot &&
+          (input.chat?.chainDepth ?? 0) === 0 &&
+          input.background === undefined &&
+          !isSystemTurnRoute(input.presetRoute) &&
+          ownerSchedulePolicy !== null;
         const turnModel = chooseTurnModel({
           version,
           clientTurnId,
@@ -3551,6 +3595,8 @@ export class SokoBotControlPlane {
             !askedByTeammate &&
             input.userId !== null &&
             input.background === undefined,
+          ownerFollowUp,
+          ownerSchedule,
           classification: classification.classification,
           previous: previousTurn,
           now: reservedAt,

@@ -1,8 +1,7 @@
 import assert from "node:assert/strict";
 import { mkdirSync } from "node:fs";
-import { after, before, describe, test } from "node:test";
-
 import { type Browser, chromium, type Page } from "playwright";
+import { afterAll, beforeAll, describe, test } from "vitest";
 
 import { resolveBaseUrl } from "./base-url.ts";
 import { signUpWithOrganization } from "./sign-up.ts";
@@ -34,12 +33,12 @@ async function assertNoOverflow(page: Page) {
 }
 
 let browser: Browser;
-before(async () => {
+beforeAll(async () => {
   mkdirSync(RESULTS_DIR, { recursive: true });
   console.log(`E2E_BASE_URL=${BASE_URL}`);
   browser = await chromium.launch();
 });
-after(() => browser.close());
+afterAll(() => browser.close());
 
 for (const { name: size, isMobile, ...viewport } of SIZES) {
   describe(size, () => {
@@ -57,7 +56,7 @@ for (const { name: size, isMobile, ...viewport } of SIZES) {
       await signUpWithOrganization(page, BASE_URL);
 
       // Setup generates the Organization's DESIGN.md in the background.
-      await page.goto(`${BASE_URL}/organization`);
+      await page.goto(`${BASE_URL}/company/profile`);
       const attached = page
         .getByText("DESIGN.md attached to this profile")
         .first();

@@ -1908,6 +1908,16 @@ export const CLI_SURFACE_FIXTURES: Record<string, CliSurfaceFixture> = {
       '{"observationId":"00000000-0000-4000-8000-0000000000f1","actionId":"action-1","dismissed":true}',
     ],
   },
+  "PUT /seo/audits/{id}/review-dismissals": {
+    argv: [
+      ...API,
+      "seo",
+      "audit-set-review-dismissed",
+      "00000000-0000-4000-8000-0000000000a1",
+      "--input-json",
+      '{"observationId":"00000000-0000-4000-8000-0000000000f1","kind":"finding","targetId":"finding-1","dismissed":true}',
+    ],
+  },
   "POST /seo/audits/{id}/actions/reviews": {
     argv: [
       ...API,
@@ -2119,6 +2129,16 @@ export const CLI_SURFACE_FIXTURES: Record<string, CliSurfaceFixture> = {
       "00000000-0000-4000-8000-0000000000b1",
       "--input-json",
       '{"observationId":"00000000-0000-4000-8000-0000000000f1","actionId":"action-1","dismissed":false}',
+    ],
+  },
+  "PUT /projects/{id}/seo/review-dismissals": {
+    argv: [
+      ...API,
+      "seo",
+      "project-set-review-dismissed",
+      "00000000-0000-4000-8000-0000000000b1",
+      "--input-json",
+      '{"observationId":"00000000-0000-4000-8000-0000000000f1","kind":"finding","targetId":"finding-1","dismissed":false}',
     ],
   },
   "POST /projects/{id}/seo/actions/reviews": {
@@ -3107,6 +3127,16 @@ export const CLI_SURFACE_FIXTURES: Record<string, CliSurfaceFixture> = {
       '{"filename":"brief.pdf","contentType":"application/pdf","size":1024}',
     ],
   },
+  "POST /chats/rooms/{id}/files/upload-url": {
+    argv: [
+      ...API,
+      "chats",
+      "upload-url",
+      "room-1",
+      "--input-json",
+      '{"filename":"launch.png","contentType":"image/png","size":2048}',
+    ],
+  },
   "GET /chats/saved-messages": {
     argv: [...API, "chats", "saved"],
   },
@@ -3519,6 +3549,81 @@ export const CLI_SURFACE_FIXTURES: Record<string, CliSurfaceFixture> = {
       "integration-catalog",
       "--query",
       "query=gmail",
+    ],
+  },
+  // Company tab (docs/adr/0088-company-tab.md).
+  "GET /company": { argv: [...API, "company", "get"] },
+  "PUT /company/profile": {
+    argv: [
+      ...API,
+      "company",
+      "set-profile",
+      "--input-json",
+      '{"legal":{"legalName":"utxo AG"}}',
+    ],
+  },
+  "POST /company/people": {
+    argv: [
+      ...API,
+      "company",
+      "add-person",
+      "--input-json",
+      '{"name":"Ada Lovelace","roleTitle":"CTO"}',
+    ],
+  },
+  "DELETE /company/people/{id}": {
+    argv: [
+      ...API,
+      "company",
+      "remove-person",
+      "01a20919-0000-7000-8000-000000000011",
+    ],
+  },
+  "POST /company/leave": {
+    argv: [
+      ...API,
+      "company",
+      "add-leave",
+      "--input-json",
+      '{"personId":"01a20919-0000-7000-8000-000000000011","from":"2026-12-24","to":"2026-12-31"}',
+    ],
+  },
+  "DELETE /company/leave/{id}": {
+    argv: [
+      ...API,
+      "company",
+      "remove-leave",
+      "01a20919-0000-7000-8000-000000000011",
+    ],
+  },
+  "GET /company/leave/export.csv": {
+    argv: [...API, "company", "export-leave"],
+  },
+  "POST /company/rounds": {
+    argv: [
+      ...API,
+      "company",
+      "add-round",
+      "--input-json",
+      '{"name":"Seed","targetUsd":2000000}',
+    ],
+  },
+  "PATCH /company/rounds/{id}": {
+    argv: [
+      ...API,
+      "company",
+      "update-round",
+      "01a20919-0000-7000-8000-000000000011",
+      "--input-json",
+      '{"status":"OPEN"}',
+    ],
+  },
+  "DELETE /company/rounds/{id}": {
+    argv: [
+      ...API,
+      "company",
+      "remove-round",
+      "01a20919-0000-7000-8000-000000000011",
     ],
   },
 };

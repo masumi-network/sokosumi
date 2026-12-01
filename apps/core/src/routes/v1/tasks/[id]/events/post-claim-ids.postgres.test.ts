@@ -4,7 +4,8 @@
  * under the real clock and under a clock frozen in one millisecond: each id is
  * a UUIDv7 whose time is not after its row's `createdAt`, and the ids sort in
  * the order the requests were made. On the split layout the raw claim insert
- * mints its id with the `uuid` package before it takes the row time.
+ * mints its id with the `uuid` package before it takes the row time, for
+ * Mainnet's claims and for Preprod's (Preprod on and open there).
  *
  * `TASK_CLAIM_ID_COUNT` sets the number of requests per clock (default 50;
  * the review's proof used 1,000). The file runs unchanged on `origin/main`'s
@@ -21,8 +22,14 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { onSplitLayout } from "@/test/split-layout";
 
-// Before any import reads the environment: a Mainnet deployment.
-vi.hoisted(() => {
+// Before any import reads the environment: a Mainnet deployment, with
+// Preprod on in the split run only.
+await vi.hoisted(async () => {
+  const { isSplitLayout } = await import("@/test/split-layout-pending");
+  vi.stubEnv(
+    "NETWORK_PREPROD_ENABLED",
+    isSplitLayout(process.env) ? "true" : "false",
+  );
   vi.stubEnv("NETWORK", "Mainnet");
 });
 
@@ -72,8 +79,8 @@ vi.mock("@/helpers/task-notifications", async (importOriginal) => ({
 }));
 
 import { convertCreditsToCents } from "@sokosumi/utils";
-
 import { createPersonalWorkspace } from "@/helpers/personal-workspace";
+import { PREPROD_PAUSE_KEY } from "@/helpers/preprod-control";
 import { createNetworkScope } from "@/lib/db/network-scope";
 import prisma from "@/lib/db/prisma";
 import {
@@ -91,6 +98,10 @@ const COUNT = Number(process.env.TASK_CLAIM_ID_COUNT ?? 50);
 const SETUP_TIMEOUT = 60_000;
 const CASE_TIMEOUT = Math.max(120_000, COUNT * 500);
 const mainnet = () => createNetworkScope("mainnet").networkDb;
+/** The Networks whose claims this run makes: Preprod only on the split layout. */
+const NETWORKS = onSplitLayout
+  ? (["mainnet", "preprod"] as const)
+  : (["mainnet"] as const);
 
 const made = {
   userIds: [] as string[],
@@ -110,13 +121,15 @@ function idTime(id: string) {
   return Number.parseInt(id.replaceAll("-", "").slice(0, 12), 16);
 }
 
-async function pay(reference: string) {
+async function pay(reference: string, network: "mainnet" | "preprod") {
   const response = await app.request(`${ORIGIN}/v1/tasks/${taskId}/events`, {
     method: "POST",
     headers: {
       origin: ORIGIN,
       "content-type": "application/json",
       authorization: `Bearer ${coworker.token}`,
+      // Mainnet's claims as before: no header.
+      ...(network === "preprod" && { "x-sokosumi-network": "preprod" }),
     },
     body: JSON.stringify({
       masumiPayment: {
@@ -158,23 +171,44 @@ describe.skipIf(!enabled)(
       });
       coworker = { id: row.id, token: key.token };
       unit = randomBytes(30).toString("hex");
-      const id = randomUUID();
-      const write = (remove: boolean) =>
-        createNetworkScope("mainnet").netTransaction(async (tx) => {
-          // shortcut: the unit trigger calls `public.canonical_credit_cost_unit`,
-          // which the split layout moved to `shared`; drop this line with ticket 19.
-          await tx.$executeRaw`SET LOCAL session_replication_role = replica`;
-          if (remove) await tx.creditCost.deleteMany({ where: { id } });
-          else
-            await tx.creditCost.create({
-              data: { id, unit, centsPerUnit: convertCreditsToCents(1) },
-            });
-        }, "Fixture conflict");
-      removals.push(() => write(true));
-      await write(false);
+      for (const network of NETWORKS) {
+        const id = randomUUID();
+        const write = (remove: boolean) =>
+          createNetworkScope(network).netTransaction(async (tx) => {
+            // shortcut: the unit trigger calls `public.canonical_credit_cost_unit`,
+            // which the split layout moved to `shared`; drop this line with ticket 19.
+            await tx.$executeRaw`SET LOCAL session_replication_role = replica`;
+            if (remove) await tx.creditCost.deleteMany({ where: { id } });
+            else
+              await tx.creditCost.create({
+                data: { id, unit, centsPerUnit: convertCreditsToCents(1) },
+              });
+          }, "Fixture conflict");
+        removals.push(() => write(true));
+        await write(false);
+      }
+      if (onSplitLayout) {
+        // Preprod admits a payment only while its pause row says open.
+        const where = { key: PREPROD_PAUSE_KEY };
+        const kept = await prisma.syncMetadata.findUnique({ where });
+        await prisma.syncMetadata.upsert({
+          where,
+          create: { ...where, cursorId: "open", lastSyncedAt: new Date() },
+          update: { cursorId: "open" },
+        });
+        removals.push(() =>
+          kept
+            ? prisma.syncMetadata.update({ where, data: kept })
+            : prisma.syncMetadata.delete({ where }),
+        );
+      }
       const user = await createPasswordUser("Claim id payer");
       made.userIds.push(user.id);
       payerId = user.id;
+      await prisma.user.update({
+        where: { id: user.id },
+        data: { preprodEnabled: true },
+      });
       const workspace = await createPersonalWorkspace(user.id);
       const cents = convertCreditsToCents(4 * COUNT);
       await mainnet().transaction.create({
@@ -213,10 +247,15 @@ describe.skipIf(!enabled)(
           `${JSON.stringify(outcomes, null, 2)}\n`,
         );
       }
+      for (const network of NETWORKS)
+        await createNetworkScope(network).networkDb.taskPaymentClaim.deleteMany(
+          { where: { transaction: { userId: { in: made.userIds } } } },
+        );
       const db = mainnet();
-      await db.taskPaymentClaim.deleteMany({
-        where: { transaction: { userId: { in: made.userIds } } },
-      });
+      for (const network of NETWORKS.slice(1))
+        await createNetworkScope(network).networkDb.transaction.deleteMany({
+          where: { userId: { in: made.userIds } },
+        });
       await prisma.task.deleteMany({ where: { id: { in: made.taskIds } } });
       await db.creditConsumption.deleteMany({
         where: { transaction: { userId: { in: made.userIds } } },
@@ -241,9 +280,16 @@ describe.skipIf(!enabled)(
       await prisma.vendor.deleteMany({ where: { id: { in: made.vendorIds } } });
     }, SETUP_TIMEOUT);
 
-    it.each(["real", "frozen"] as const)(
-      "gives each claim a v7 id not after its createdAt, in request order, under the %s clock",
-      async (clock) => {
+    it.each(
+      // Every real-clock case first: the `uuid` package's v7 generator keeps
+      // the last time it used, so ids made after a frozen clock ahead of the
+      // real one carry that later time.
+      (["real", "frozen"] as const).flatMap((clock) =>
+        NETWORKS.map((network) => [network, clock] as const),
+      ),
+    )(
+      "gives each %s claim a v7 id not after its createdAt, in request order, under the %s clock",
+      async (network, clock) => {
         const prefix = `${clock}-${randomBytes(4).toString("hex")}-`;
         const references = Array.from(
           { length: COUNT },
@@ -255,11 +301,13 @@ describe.skipIf(!enabled)(
         }
         try {
           for (const reference of references)
-            expect(await pay(reference)).toBe(201);
+            expect(await pay(reference, network)).toBe(201);
         } finally {
           vi.useRealTimers();
         }
-        const rows = await mainnet().taskPaymentClaim.findMany({
+        const rows = await createNetworkScope(
+          network,
+        ).networkDb.taskPaymentClaim.findMany({
           where: { blockchainIdentifier: { startsWith: prefix } },
           select: { id: true, createdAt: true, blockchainIdentifier: true },
         });
@@ -280,7 +328,10 @@ describe.skipIf(!enabled)(
             rows.map((row) => row.createdAt.getTime()),
           ).size,
         };
-        outcomes[clock] = { count: COUNT, ...counts };
+        outcomes[network === "mainnet" ? clock : `${network} ${clock}`] = {
+          count: COUNT,
+          ...counts,
+        };
         expect(counts).toMatchObject({
           notV7: 0,
           idAfterCreatedAt: 0,

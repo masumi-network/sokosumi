@@ -6,27 +6,55 @@ export {
 export * from "./avatar/index.js";
 export {
   CMO_BRAND_SECTIONS,
+  CMO_EXPERIMENT_OUTCOMES,
   CMO_MEASUREMENT_SOURCES,
   CMO_PRODUCTION_MEDIA_PER_RUN,
   CMO_PRODUCTION_TURN_PREFIX,
   CMO_RESEARCH_GROUPS,
+  CMO_WEEKLY_VERDICTS,
+  type CmoExperimentOutcome,
   type CmoMeasurementSource,
   type CmoReportUpdateInput,
   type CmoSaveBrandBrainInput,
   type CmoStrategySave,
   type CmoStrategySavePart,
   type CmoSystemSchedule,
+  type CmoWeeklyExperiment,
   cmoMayExecute,
   cmoReportUpdateInputSchema,
   cmoRoutineSkipReason,
   cmoSaveBrandBrainInputSchema,
   cmoStrategySaveClears,
   cmoStrategySavePart,
+  cmoWeeklyExperimentSchema,
   isCmoMeasurementSource,
   isCmoScheduleKey,
   parseCmoStrategySave,
   SOKO_BOT_CMO_RHYTHMS,
 } from "./cmo.js";
+export {
+  CMO_CHANNEL_TIERS,
+  CMO_GTM_BRAND_BRAIN_GUIDANCE,
+  CMO_GTM_CHANNEL_TIERS,
+  CMO_GTM_CHANNEL_WEIGHTING_GUIDANCE,
+  CMO_GTM_MODELS,
+  CMO_PRICE_TIERS,
+  CMO_SALES_MOTIONS,
+  type CmoChannelTier,
+  type CmoGtmChannelTierMap,
+  type CmoGtmModel,
+  type CmoPriceTier,
+  type CmoSalesMotion,
+  cmoGtmChannelTierFor,
+  cmoGtmChannelTierGuidance,
+  cmoGtmChannelTiers,
+  cmoGtmStrategyGuidance,
+  cmoGtmWriterGuidance,
+  cmoUsesGtmChannelWeighting,
+  isCmoChannelTier,
+  normalizeCmoChannelKey,
+  resolveCmoChannelTier,
+} from "./cmo-gtm.js";
 export { CMO_CHAT_GUIDANCE } from "./cmo-texts.js";
 export {
   type CompetitorFeedItem,
@@ -299,6 +327,8 @@ export {
 } from "./task-tool-contracts.js";
 export {
   isSokoBotDecisionTarget,
+  SOCIAL_POSTS_PER_BATCH,
+  SOKO_BOT_CONTEXT_SECTIONS,
   SOKO_BOT_NEWSLETTER_SUBSCRIBER_BATCH_MAX,
   SOKO_BOT_PLAN_LOOP_UPDATE_PLAN_DESCRIPTION,
   SOKO_BOT_PLAN_STEP_STATUSES,
@@ -310,6 +340,7 @@ export {
   type SokoBotDecisionTarget,
   type SokoBotPlanLoopUpdatePlanInput,
   type SokoBotPlanStepStatus,
+  type SokoBotToolSchemaOptions,
   sokoBotAgentIdInputSchema,
   sokoBotAskCoworkerInputSchema,
   sokoBotCreateScheduleInputSchema,
@@ -340,6 +371,7 @@ export {
   sokoBotPostChatInputSchema,
   sokoBotProvideJobInputSchema,
   sokoBotReadChatInputSchema,
+  sokoBotReadContextInputSchema,
   sokoBotReadEmailInputSchema,
   sokoBotReadFileInputSchema,
   sokoBotRemoveSkillInputSchema,
@@ -366,6 +398,7 @@ export {
 export {
   CMO_PLAYBOOKS_SKILL,
   cmoReadsPlaybooks,
+  cmoUsesWeeklyMetricsAdaptation,
   cmoWritingSkills,
 } from "./versions/cmo-playbooks-skill.js";
 export {
@@ -430,10 +463,19 @@ export {
   cmoWritesStrategyStep,
 } from "./versions/cmo-v25-skills.js";
 export {
+  CMO_COMPACT_PRODUCTION_SKILL,
+  CMO_PRODUCTION_TOOLS,
+  cmoCompactProduction,
+} from "./versions/cmo-v26-skills.js";
+export {
   CMO_VIDEO_SHAPES,
   CMO_VIDEO_SHAPES_SKILL,
   cmoPostsVideoShapes,
 } from "./versions/cmo-video-shapes-skill.js";
+export {
+  CONTEXT_ON_DEMAND_SKILL,
+  readsContextOnDemand,
+} from "./versions/context-on-demand-skills.js";
 export {
   CALL_TOOL_DESCRIPTION,
   CALL_TOOL_NAME,
@@ -452,12 +494,14 @@ export {
 export {
   applyAutoResultCardsSkill,
   applyVersionCapabilities,
+  BUILD_ON_RESULT_RULE,
   CMO_SOKO_BOT_VERSION_ID,
   CMO_SOKO_BOT_VERSION_IDS,
   cmoSelfContainedChatReply,
   cmoWhatsNew,
   composeSystemPrompt,
   composeTurnPreamble,
+  DECLINE_OPTIONS_RULE,
   DEFAULT_SOKO_BOT_VERSION_ID,
   getSokoBotSkillForVersion,
   getSokoBotVersion,
@@ -482,14 +526,27 @@ export {
   type SkillOccasion,
   splitSkillsForTurn,
 } from "./versions/skill-index.js";
+export {
+  SOCIAL_POSTING_ACCOUNT_SKILL,
+  SOKO_BOT_PLAYBOOKS_SKILL,
+  sokoBotReadsPlaybooks,
+} from "./versions/v39-skills.js";
 export { sokoBotReadsXDms, X_DMS_SKILL_ID } from "./versions/x-dms-skills.js";
 export { sokoBotContextPacketSchema } from "./wire-contracts.js";
 export {
+  availableWritingSkillIds,
+  availableWritingSkills,
+  GTM_CHANNEL_FIT_WRITING_SKILL,
+  isWritingSkillEnabled,
   judgedWritingRules,
   networkAudiences,
   renderWritingSkill,
+  WEEKLY_ADAPTATION_SKILL_ID,
+  WEEKLY_ADAPTATION_WRITING_SKILL,
   WRITING_SKILL_GROUPS,
   WRITING_SKILLS,
+  type WritingSkillOptInFlag,
+  type WritingSkillOptInOptions,
   writingSkillsBrief,
   writingSkillsForChannels,
 } from "./writing-skills/index.js";

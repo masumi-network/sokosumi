@@ -38,6 +38,8 @@ Full list is in root `package.json`. Agents typically need:
 | `pnpm check`                             | Repo-wide Biome (`biome check .`)                                                              |
 | `pnpm typecheck`                         | Turbo typecheck                                                                                |
 | `pnpm test`                              | Turbo tests                                                                                    |
+| `pnpm test:quick`                        | Vitest tests affected since their last run, via Turbo                                          |
+| `pnpm test --force`                      | Full Turbo test run without replaying cached results                                           |
 | `pnpm prisma:generate`                   | Generate Prisma clients                                                                        |
 | `pnpm prisma:migrate:dev`                | Dev migrations                                                                                 |
 | `pnpm prisma:migrate:deploy`             | Apply migrations                                                                               |

@@ -14,6 +14,7 @@ const CONTACT = "01a20919-0000-7000-8000-000000000001";
 const OTHER = "01a20919-0000-7000-8000-000000000002";
 const COMPANY = "01a20919-0000-7000-8000-000000000003";
 const LIST = "01a20919-0000-7000-8000-000000000004";
+const PERSON = "01a20919-0000-7000-8000-000000000011";
 
 /**
  * One fixture per tool in `MCP_TOOLS`: the arguments an agent would send.
@@ -668,6 +669,15 @@ const FIXTURES: Record<string, Record<string, unknown>> = {
       dismissed: true,
     },
   },
+  seo_audit_set_review_dismissed: {
+    id: "00000000-0000-4000-8000-0000000000a1",
+    body: {
+      observationId: "00000000-0000-4000-8000-0000000000f1",
+      kind: "finding",
+      targetId: "finding-1",
+      dismissed: true,
+    },
+  },
   seo_audit_review_action: {
     id: "00000000-0000-4000-8000-0000000000a1",
     body: {
@@ -810,6 +820,15 @@ const FIXTURES: Record<string, Record<string, unknown>> = {
     body: {
       observationId: "00000000-0000-4000-8000-0000000000f1",
       actionId: "action-1",
+      dismissed: false,
+    },
+  },
+  seo_project_set_review_dismissed: {
+    id: "00000000-0000-4000-8000-0000000000b1",
+    body: {
+      observationId: "00000000-0000-4000-8000-0000000000f1",
+      kind: "finding",
+      targetId: "finding-1",
       dismissed: false,
     },
   },
@@ -1127,6 +1146,10 @@ const FIXTURES: Record<string, Record<string, unknown>> = {
   chats_earlier_threads: { limit: 20 },
   chats_messages: { id: "room-1", limit: 20 },
   chats_send: { id: "room-1", body: { content: "Draft is ready." } },
+  chats_upload_url: {
+    id: "room-1",
+    body: { filename: "launch.png", contentType: "image/png", size: 2048 },
+  },
   chats_get_message: { id: "room-1", messageId: "msg-1" },
   chats_edit_message: {
     id: "room-1",
@@ -1271,6 +1294,32 @@ const FIXTURES: Record<string, Record<string, unknown>> = {
     body: { enabled: false },
   },
   soko_bots_set_team_standup: { sokoBotId: "bot-1", body: { enabled: false } },
+  // Company tab (docs/adr/0088-company-tab.md).
+  company_get: { workspace: "acme" },
+  company_set_profile: {
+    workspace: "acme",
+    body: { legal: { legalName: "utxo AG" }, headcount: 12 },
+  },
+  company_add_person: {
+    workspace: "acme",
+    body: { name: "Ada Lovelace", roleTitle: "CTO", allowanceDays: 25 },
+  },
+  company_remove_person: { id: PERSON, workspace: "acme" },
+  company_add_leave: {
+    workspace: "acme",
+    body: { personId: PERSON, from: "2026-12-24", to: "2026-12-31" },
+  },
+  company_remove_leave: { id: PERSON, workspace: "acme" },
+  company_add_round: {
+    workspace: "acme",
+    body: { name: "Seed", targetUsd: 2_000_000, status: "OPEN" },
+  },
+  company_update_round: {
+    id: PERSON,
+    workspace: "acme",
+    body: { status: "CLOSED" },
+  },
+  company_remove_round: { id: PERSON, workspace: "acme" },
 };
 
 const CORE = "https://core.example.test";

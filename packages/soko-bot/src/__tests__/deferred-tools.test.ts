@@ -46,10 +46,12 @@ function serializedToolChars(
 }
 
 describe("deferred long-tail tools (E17 / R7-B)", () => {
-  it("keeps deferredTools disabled on all registered live and test versions by default", () => {
-    for (const version of ALL_VERSIONS) {
-      expect(version.deferredTools, version.id).toBeUndefined();
-    }
+  it("keeps deferredTools enabled only on v40 and cmo-v29 and off on all frozen versions", () => {
+    expect(
+      ALL_VERSIONS.filter((version) => version.deferredTools === true).map(
+        (version) => version.id,
+      ),
+    ).toEqual(["v40", "cmo-v29"]);
   });
 
   it("keeps both core lists deduplicated, valid capabilities, and <= 30 offered tools", () => {
@@ -68,6 +70,9 @@ describe("deferred long-tail tools (E17 / R7-B)", () => {
     );
     expect(sokoSplit.core.length).toBeLessThanOrEqual(30);
     expect(sokoSplit.core).toContain("send_message");
+    expect(sokoSplit.core).toContain("create_table");
+    expect(sokoSplit.core).toContain("write_table_rows");
+    expect(sokoSplit.core).toContain("generate_image");
     expect(sokoSplit.core).not.toContain("post_chat");
     expect(sokoSplit.deferred.length).toBeGreaterThan(100);
 
@@ -76,7 +81,11 @@ describe("deferred long-tail tools (E17 / R7-B)", () => {
       v34,
       applyVersionCapabilities(v34, SOKO_BOT_CAPABILITIES),
     );
+    expect(v34Split.core.length).toBeLessThanOrEqual(30);
     expect(v34Split.core).toContain("post_chat");
+    expect(v34Split.core).toContain("create_table");
+    expect(v34Split.core).toContain("write_table_rows");
+    expect(v34Split.core).toContain("generate_image");
     expect(v34Split.core).not.toContain("send_message");
 
     const cmo = {
@@ -111,6 +120,7 @@ describe("deferred long-tail tools (E17 / R7-B)", () => {
     expect(section).toContain("# Deferred tools");
     expect(section).toContain("find_tool");
     expect(section).toContain("call_tool");
+    expect(section).toMatch(/rather than falling back to plain chat text/i);
     expect(section.indexOf("- create_newsletter_issue:")).toBeLessThan(
       section.indexOf("- save_brand_brain:"),
     );

@@ -6,10 +6,10 @@
  * real PostgreSQL, every payload kind with and without a Network header: the
  * answer, every debit and claim in both Network schemas and the Task's events
  * and status in the shared one (raw SQL), and the node called. A Mainnet
- * payment is charged on Mainnet wherever Mainnet is its scope; every payment
- * whose scope is Preprod's, credit-only included, is refused with 403 before
- * any row is written or any node is called (29-3b; 29-3c opens Preprod); a
- * payload that names Preprod is never charged on Mainnet.
+ * payment is charged on Mainnet wherever Mainnet is its scope; a payment
+ * whose scope is Preprod's, open in this file, is recorded on Preprod at its
+ * price with no credits taken, and a Cardano one is bought on Preprod's node;
+ * a payload that names Preprod is never charged on Mainnet.
  *
  * Today's layout keeps `origin/main`'s check against `NETWORK`, with Preprod
  * off (Core refuses to start there with it on): its 27 slots assert the
@@ -182,7 +182,7 @@ function expected(
   preprod: Preprod,
   payload: Payload,
   header?: Net,
-): { status: number; kind?: string; charged?: true } {
+): { status: number; kind?: string; charged?: Net } {
   const named =
     payload === "V1 Preprod" || payload === "V2 Preprod"
       ? "preprod"
@@ -193,10 +193,10 @@ function expected(
     // The payload names its Network; a header naming the other is 400.
     if (named && header && named !== header)
       return { status: 400, kind: "network_mismatch" };
-    // Every Preprod payment is refused after its scope, before any write.
+    // A Preprod payment is recorded there and bought on Preprod's node.
     if ((named ?? header) === "preprod")
-      return { status: 403, kind: "network_mismatch" };
-    return { status: 201, charged: true };
+      return { status: 201, charged: "preprod" };
+    return { status: 201, charged: "mainnet" };
   }
   // Otherwise every payment is Mainnet's: a source naming Preprod fails the
   // schema's check, and a request naming Preprod is refused before the route.
@@ -205,7 +205,7 @@ function expected(
   if (preprod === "off" && payload === "credits" && header === "preprod")
     return { status: 422 };
   if (header === "preprod") return { status: 403, kind: "preprod_off" };
-  return { status: 201, charged: true };
+  return { status: 201, charged: "mainnet" };
 }
 
 /**
@@ -327,6 +327,22 @@ describe.runIf(enabled).each(
           before
             ? readiness.update({ where, data: { cursorId: before.cursorId } })
             : readiness.delete({ where }),
+        );
+      }
+      if (preprod === "on" && onSplitLayout) {
+        // Preprod admits a charge only while its pause row says open.
+        const pause = loaded.prisma.syncMetadata;
+        const where = { key: "network-pause:preprod" };
+        const before = await pause.findUnique({ where });
+        await pause.upsert({
+          where,
+          create: { ...where, cursorId: "open", lastSyncedAt: new Date() },
+          update: { cursorId: "open" },
+        });
+        removals.push(() =>
+          before
+            ? pause.update({ where, data: { cursorId: before.cursorId } })
+            : pause.delete({ where }),
         );
       }
     }, SETUP_TIMEOUT);
@@ -567,24 +583,24 @@ describe.runIf(enabled).each(
           [answer.status, want.kind && kind],
           JSON.stringify(answer.body),
         ).toEqual([want.status, want.kind]);
+        const paid = want.charged;
         expect(found).toEqual(
-          want.charged
+          paid
             ? {
-                mainnet: {
+                mainnet: none,
+                preprod: none,
+                [paid]: {
                   debits: [charged],
                   claims: cardano
-                    ? [{ network: TAG.mainnet, status: "PURCHASED" }]
+                    ? [{ network: TAG[paid], status: "PURCHASED" }]
                     : [],
                 },
-                preprod: none,
-                events: ["mainnet"],
+                events: [paid],
                 task: "RUNNING",
               }
             : { mainnet: none, preprod: none, events: [], task: "RUNNING" },
         );
-        expect(outside.node).toEqual(
-          want.charged && cardano ? ["mainnet"] : [],
-        );
+        expect(outside.node).toEqual(paid && cardano ? [paid] : []);
         if (want.status === 422)
           expect(answer.body.message ?? JSON.stringify(answer.body)).toContain(
             payload === "credits"

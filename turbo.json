@@ -63,8 +63,18 @@
     "test": {
       "dependsOn": ["^build", "prisma:generate"]
     },
+    "test:quick": {
+      "dependsOn": ["^build", "prisma:generate"],
+      "cache": false
+    },
     "test:ci": {
       "dependsOn": ["^build", "prisma:generate"]
+    },
+    "//#test:scripts": {
+      "cache": false
+    },
+    "//#test:scripts:quick": {
+      "cache": false
     },
     "@masumi_network/sokosumi#test": {
       "dependsOn": ["^build", "prisma:generate"],

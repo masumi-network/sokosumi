@@ -1,8 +1,7 @@
 import assert from "node:assert/strict";
 import { mkdirSync } from "node:fs";
-import { after, before, describe, test } from "node:test";
-
 import { type Browser, chromium, type Page } from "playwright";
+import { afterAll, beforeAll, describe, test } from "vitest";
 
 import { resolveBaseUrl } from "./base-url.ts";
 import { signUpWithOrganization } from "./sign-up.ts";
@@ -65,11 +64,11 @@ async function openDesignMdEditor(page: Page) {
 for (const { name, isMobile, ...viewport } of PROJECTS) {
   describe(name, () => {
     let browser: Browser;
-    before(async () => {
+    beforeAll(async () => {
       mkdirSync(RESULTS_DIR, { recursive: true });
       browser = await chromium.launch();
     });
-    after(() => browser.close());
+    afterAll(() => browser.close());
 
     test("Edit and Delete fit a long name; Edit after Discard opens the saved DESIGN.md", async () => {
       const context = await browser.newContext({
@@ -82,13 +81,13 @@ for (const { name, isMobile, ...viewport } of PROJECTS) {
       page.on("pageerror", (e) => errors.push(e.message));
 
       await signUpWithOrganization(page, BASE_URL);
-      await page.goto(`${BASE_URL}/organization`);
+      await page.goto(`${BASE_URL}/company/profile`);
 
       await page.getByRole("button", { name: "Edit", exact: true }).click();
       const dialog = page.getByRole("dialog", { name: "Edit organization" });
       await dialog.getByRole("textbox", { name: "Name" }).fill(LONG_NAME);
       await dialog.getByRole("button", { name: "Save" }).click();
-      await page.getByRole("heading", { level: 1, name: LONG_NAME }).waitFor();
+      await page.getByRole("heading", { level: 2, name: LONG_NAME }).waitFor();
 
       // Setup generates the DESIGN.md in the background.
       const attached = page.getByText("DESIGN.md attached to this profile");
@@ -106,12 +105,12 @@ for (const { name, isMobile, ...viewport } of PROJECTS) {
       await page.keyboard.type(DISCARDED);
       await page.getByRole("button", { name: "Cancel" }).click();
       await page.getByRole("button", { name: "Discard changes" }).click();
-      await page.waitForURL(/\/organizations\/[^/]+$/);
+      await page.waitForURL(/\/company\/profile$/);
 
-      // The owner's actions sit whole inside the screen, beside or below the
+      // The owner's Edit sits whole inside the screen, beside or below the
       // long name.
-      await page.getByRole("heading", { level: 1, name: LONG_NAME }).waitFor();
-      for (const label of ["Edit", "Delete"]) {
+      await page.getByRole("heading", { level: 2, name: LONG_NAME }).waitFor();
+      for (const label of ["Edit"]) {
         const box = await page
           .getByRole("button", { name: label, exact: true })
           .boundingBox();

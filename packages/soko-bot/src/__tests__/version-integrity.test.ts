@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { CMO_CHAT_GUIDANCE } from "../cmo-texts.js";
 import { SOKO_BOT_CAPABILITIES } from "../policy.js";
+import { SOKO_BOT_TOOL_DESCRIPTIONS } from "../tool-contracts.js";
 import { CMO_APPLY_CHANGES } from "../versions/cmo-apply-changes-skill.js";
 import {
   applyVersionCapabilities,
@@ -8,6 +9,7 @@ import {
   getSokoBotVersion,
   SOKO_BOT_PRODUCT_VERSIONS,
   SOKO_BOT_VERSIONS,
+  sokoBotToolDescription,
 } from "../versions/index.js";
 import {
   type TurnToolProfile,
@@ -120,10 +122,12 @@ describe("version integrity", () => {
     },
   );
 
-  it("keeps strongOwnerChat off on every registered version and enforces strongModel on both Soko Bot and CMO when opted in", () => {
+  it("keeps strongOwnerChat off on every frozen version and enforces strongModel on both Soko Bot and CMO when opted in", () => {
     expect(
-      VERSIONS.filter((version) => version.strongOwnerChat === true),
-    ).toEqual([]);
+      VERSIONS.filter((version) => version.strongOwnerChat === true).map(
+        (version) => version.id,
+      ),
+    ).toEqual(["v40", "cmo-v29"]);
 
     const v33 = getSokoBotVersion("v33");
     expect(
@@ -160,8 +164,10 @@ describe("version integrity", () => {
 
   it("keeps strongPostWriter off on every frozen registered version and enforces CMO + strongModel when opted in", () => {
     expect(
-      VERSIONS.filter((version) => version.strongPostWriter === true),
-    ).toEqual([]);
+      VERSIONS.filter((version) => version.strongPostWriter === true).map(
+        (version) => version.id,
+      ),
+    ).toEqual(["cmo-v29"]);
 
     const v36 = getSokoBotVersion("v36");
     expect(
@@ -189,10 +195,12 @@ describe("version integrity", () => {
   });
 
   describe("cmoChatGuidance opt-in flag", () => {
-    it("stays disabled on every registered live and test version", () => {
-      for (const version of VERSIONS) {
-        expect(version.cmoChatGuidance, version.id).toBeUndefined();
-      }
+    it("is enabled only on cmo-v29 and stays disabled on every frozen version", () => {
+      expect(
+        VERSIONS.filter((version) => version.cmoChatGuidance === true).map(
+          (version) => version.id,
+        ),
+      ).toEqual(["cmo-v29"]);
     });
 
     it("appends general review and unconnected-channel guidance only on opted-in CMO versions", () => {
@@ -327,17 +335,43 @@ describe("version integrity", () => {
         );
       }
 
-      // Concrete plan-shift on channels with existing drafts, narrow fact fixes,
-      // and stopping immediately after report_update appear only on opt-in
-      // guidance (CMO_CHAT_GUIDANCE / CMO_APPLY_CHANGES), never on frozen versions.
+      // Concrete plan-shift on channels with existing drafts, concise strategy-change
+      // briefs, channel-shift splits, launch sequencing & truthful attribution,
+      // multi-channel transcript/video adaptation, narrow fact fixes, and stopping
+      // immediately after report_update appear only on opt-in guidance
+      // (CMO_CHAT_GUIDANCE / CMO_APPLY_CHANGES), never on frozen versions.
       for (const text of [CMO_CHAT_GUIDANCE, CMO_APPLY_CHANGES.content]) {
         expect(text).toContain(
           "already has drafts in the calendar or plan (even if that channel is not connected yet)",
         );
+        expect(text).toContain("apply a sensible concrete split right away");
+        expect(text).toContain(
+          "rather than leaving counts unchanged and asking first",
+        );
         expect(text).toContain(
           "remind the owner to connect that channel before publishing",
         );
+        expect(text).toContain("2 to 4 plain sentences");
+        expect(text).toContain("not a long essay");
+        expect(text).toContain(
+          "pre-launch teaser before launch day, launch-day coverage, and a post-launch follow-up",
+        );
+        expect(text).toContain(
+          "Never label assistant-drafted copy as the owner's verbatim words unless the owner actually provided that exact text.",
+        );
+        expect(text).toContain(
+          "pull concrete verbatim quotes and specific clip moments from the source",
+        );
+        expect(text).toContain(
+          "cover all relevant active channels in the plan",
+        );
         expect(text).toContain("leave unrelated briefs and entries untouched");
+        expect(text).toContain(
+          "unrelated strategy sections such as the funnel and unrelated ad briefs",
+        );
+        expect(text).toContain(
+          "state the old and new values clearly in your final reply",
+        );
         expect(text).toContain("report_update");
         expect(text).toMatch(
           /stop .*after report_update|after report_update.*stop/i,
@@ -347,13 +381,43 @@ describe("version integrity", () => {
         );
       }
 
-      // Every frozen shipped CMO version (cmo-v1..cmo-v25) remains untouched.
+      // CMO_CHAT_GUIDANCE must stay free of write_strategy so cmo-v24 integrity holds;
+      // CMO_APPLY_CHANGES and opt-in write_strategy tool descriptions apply the concise brief rule.
+      expect(CMO_CHAT_GUIDANCE).not.toContain("write_strategy");
+      expect(CMO_APPLY_CHANGES.content).toContain(
+        "Keep write_strategy's change concise: 2 to 4 plain sentences",
+      );
+
+      const applyWriteStrategyDesc = sokoBotToolDescription(
+        "write_strategy",
+        getSokoBotVersion("cmo-v28-apply"),
+      );
+      expect(applyWriteStrategyDesc).toContain(
+        "keep it concise: 2 to 4 plain sentences",
+      );
+      expect(applyWriteStrategyDesc).toContain("not a long essay");
+      expect(applyWriteStrategyDesc).not.toMatch(
+        /Sokosumi|Soko Bot|Project Social|Newsletter UI|Ads page|Content Studio|\bDrive\b|preview_result|—/,
+      );
+
+      const optedInCmo25Desc = sokoBotToolDescription("write_strategy", {
+        ...getSokoBotVersion("cmo-v25"),
+        cmoChatGuidance: true as const,
+      });
+      expect(optedInCmo25Desc).toBe(applyWriteStrategyDesc);
+
+      // Every frozen shipped CMO version (cmo-v1..cmo-v26) remains untouched.
       for (const version of SOKO_BOT_PRODUCT_VERSIONS) {
-        if (version.id === "cmo-v28-apply") continue;
+        if (version.id === "cmo-v28-apply" || version.id === "cmo-v29")
+          continue;
         expect(version.skills, version.id).not.toContain(CMO_APPLY_CHANGES.id);
         expect(composeSystemPrompt(version), version.id).not.toContain(
           CMO_CHAT_GUIDANCE,
         );
+        expect(
+          sokoBotToolDescription("write_strategy", version),
+          version.id,
+        ).toBe(SOKO_BOT_TOOL_DESCRIPTIONS.write_strategy);
       }
     });
 

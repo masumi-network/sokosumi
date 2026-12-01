@@ -307,6 +307,25 @@ describe("classifyPublishError", () => {
     expect(result.summary).toBe("X rejected the post (403): Duplicate content");
   });
 
+  it("puts Composio's error text after the failed step", () => {
+    const result = classifyPublishError(
+      new ComposioApiError(
+        400,
+        undefined,
+        "publish X post failed (400)",
+        null,
+        "Connected account is not active",
+      ),
+      "x",
+    );
+
+    expect(result).toEqual({
+      kind: "rejected",
+      transient: false,
+      summary: "publish X post failed (400): Connected account is not active",
+    });
+  });
+
   it("summarizes a Composio API error by its message", () => {
     const result = classifyPublishError(
       new ComposioApiError(429, undefined, "publish X post failed (429)"),

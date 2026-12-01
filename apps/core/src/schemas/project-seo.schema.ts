@@ -55,6 +55,10 @@ import {
   seoSerpSeriesSchema,
   seoShareOfVoiceSchema,
 } from "./project-seo-rankings.schema";
+import {
+  seoDismissalReasonSchema,
+  seoReviewDismissalSchema,
+} from "./project-seo-review-dismissal.schema";
 import { seoWorkspaceSeasonalIdeaSchema } from "./project-seo-seasonal.schema";
 import { seoStrategySchema } from "./project-seo-strategy.schema";
 import {
@@ -333,7 +337,10 @@ export const createSeoActionTaskSchema = z
 
 export const setSeoActionDismissedSchema = createSeoActionTaskSchema
   .omit({ idempotencyKey: true })
-  .extend({ dismissed: z.boolean() })
+  .extend({
+    dismissed: z.boolean(),
+    reason: seoDismissalReasonSchema.optional(),
+  })
   .openapi("SetProjectSeoActionDismissedRequest");
 
 export const createSeoMonitorSchema = z
@@ -667,6 +674,7 @@ export const projectSeoWorkspaceSchema = z
     competitors: z.array(seoCompetitorSchema),
     findings: z.array(seoFindingSchema),
     actions: z.array(seoActionSchema),
+    reviewDismissals: z.array(seoReviewDismissalSchema).optional(),
     metricsStatus: z.enum([
       "not_connected",
       "available",

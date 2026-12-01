@@ -144,6 +144,9 @@ export interface CliOptions {
   "include-subtasks"?: boolean;
   first?: boolean;
   detach?: boolean;
+  check?: boolean;
+  /** `update --version X`: the release to install. */
+  "pin-version"?: string;
 }
 
 export const GLOBAL_VALUE_OPTIONS = [
@@ -213,6 +216,14 @@ Account checks:
   Before switching browser accounts, clear SOKOSUMI_API_KEY and SOKOSUMI_AUTH_TOKEN from the shell. They override saved OAuth credentials.
   Sign in as the intended account in the browser, run auth login, then auth whoami.
   auth logout clears local credentials; it does not switch the browser account.
+
+Updates:
+  Once a day the CLI checks npm for a newer release in the background and, on a terminal, prints one line on stderr.
+  sokosumi version --json and auth whoami --json add cliUpdate { current, latest, command } when one is out.
+  sokosumi update installs it with the package manager that installed the CLI (npm, pnpm, bun or Volta), never sudo,
+  and refreshes the bundled Skills and copies from npx skills add. --check only reports; --version X pins a release.
+  sokosumi config set auto-update on installs minor and patch releases in the background (or SOKOSUMI_AUTO_UPDATE=1).
+  A major release asks first. No check runs with CI=1 or SOKOSUMI_NO_UPDATE_CHECK=1.
 
 Skills for agents:
   sokosumi skills lists the SKILL.md guides bundled with this package. sokosumi skills path prints their directory.

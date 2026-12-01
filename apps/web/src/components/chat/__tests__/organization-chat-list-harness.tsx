@@ -427,6 +427,8 @@ export interface OrganizationChatListHarnessOptions {
   withChatsHeading?: boolean;
   /** As the sidebar mounts it: your Soko Bot's row under Direct messages. */
   directFooter?: ReactNode;
+  /** As the server reads them: pinned rooms of other workspaces. */
+  elsewherePins?: ChatRoom[];
 }
 
 export function emptyListResult(rooms: ChatRoom[] = []) {
@@ -524,6 +526,7 @@ export function createOrganizationChatList({
   paintOnly = false,
   withChatsHeading = false,
   directFooter,
+  elsewherePins,
 }: OrganizationChatListHarnessOptions = {}): ReactElement {
   return (
     <QueryClientProvider client={harnessQueryClient}>
@@ -539,6 +542,7 @@ export function createOrganizationChatList({
         paintOnly={paintOnly}
         withChatsHeading={withChatsHeading}
         directFooter={directFooter}
+        elsewherePins={elsewherePins}
       />
     </QueryClientProvider>
   );

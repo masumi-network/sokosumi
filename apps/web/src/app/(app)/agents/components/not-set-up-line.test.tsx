@@ -51,7 +51,7 @@ describe("NotSetUpLine", () => {
     await renderLine([member("zo", "Zara Ortiz", false)], true);
     expect(screen.getByRole("link", { name: /invitePeople/ })).toHaveAttribute(
       "href",
-      "/organization#invite-links",
+      "/company/team#invite-links",
     );
   });
 

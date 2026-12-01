@@ -12,6 +12,7 @@ import {
 } from "@sokosumi/soko-bot";
 import { type ToolSet, tool } from "ai";
 import { z } from "zod";
+import { classifyCoreToolError, TypedToolError } from "./tool-errors";
 import { partTools, type TurnPart } from "./turn-parts";
 
 /**
@@ -122,9 +123,13 @@ function scoreCandidate(
 
 function jsonSchemaFor(
   capability: SokoBotCapability,
-  planLoop: boolean | undefined,
+  options: {
+    planLoop?: boolean;
+    gtmChannelWeighting?: boolean;
+    weeklyMetricsAdaptation?: boolean;
+  },
 ): Record<string, unknown> {
-  return z.toJSONSchema(sokoBotToolInputSchema(capability, { planLoop }), {
+  return z.toJSONSchema(sokoBotToolInputSchema(capability, options), {
     unrepresentable: "any",
   }) as Record<string, unknown>;
 }
@@ -149,9 +154,25 @@ export function findDeferredTools(options: {
   granted: ReadonlySet<SokoBotCapability>;
   descriptions?: Partial<Record<SokoBotCapability, string>>;
   planLoop?: boolean;
+  gtmChannelWeighting?: boolean;
+  weeklyMetricsAdaptation?: boolean;
 }): FindDeferredToolsResult {
-  const { query, names, core, deferred, granted, descriptions, planLoop } =
-    options;
+  const {
+    query,
+    names,
+    core,
+    deferred,
+    granted,
+    descriptions,
+    planLoop,
+    gtmChannelWeighting,
+    weeklyMetricsAdaptation,
+  } = options;
+  const schemaOptions = {
+    planLoop,
+    gtmChannelWeighting,
+    weeklyMetricsAdaptation,
+  };
   const trimmedQuery = query?.trim() ?? "";
   const requestedNames = (names ?? [])
     .map((name) => name.trim())
@@ -178,7 +199,7 @@ export function findDeferredTools(options: {
       matched.set(cap, {
         name: cap,
         description: descriptionFor(cap, descriptions),
-        inputSchema: jsonSchemaFor(cap, planLoop),
+        inputSchema: jsonSchemaFor(cap, schemaOptions),
       });
     } else if (core.has(name as SokoBotCapability)) {
       alreadyDirect.push(name);
@@ -213,7 +234,7 @@ export function findDeferredTools(options: {
       matched.set(entry.cap, {
         name: entry.cap,
         description: descriptionFor(entry.cap, descriptions),
-        inputSchema: jsonSchemaFor(entry.cap, planLoop),
+        inputSchema: jsonSchemaFor(entry.cap, schemaOptions),
       });
     }
 
@@ -315,6 +336,12 @@ export interface BuildTurnToolSetOptions {
   deferredTools?: PreparedDeferredTools | null;
   descriptions?: Partial<Record<SokoBotCapability, string>>;
   planLoop?: boolean;
+  /** Opt-in CMO GTM channel-weighting flag (extends `read_writing_skill` enum). */
+  gtmChannelWeighting?: boolean;
+  /** Opt-in CMO weekly metrics adaptation flag (extends `read_writing_skill` enum). */
+  weeklyMetricsAdaptation?: boolean;
+  /** Wrap pre-dispatch call_tool validation/availability rejections in TypedToolError. */
+  typedToolErrors?: boolean;
   executeCapability: (
     capability: SokoBotCapability,
     input: unknown,
@@ -337,12 +364,20 @@ export function buildTurnToolSet(options: BuildTurnToolSetOptions): {
     deferredTools,
     descriptions,
     planLoop,
+    gtmChannelWeighting,
+    weeklyMetricsAdaptation,
+    typedToolErrors,
     executeCapability,
   } = options;
+  const schemaOptions = {
+    planLoop,
+    gtmChannelWeighting,
+    weeklyMetricsAdaptation,
+  };
   const makeDirectTool = (capability: SokoBotCapability) =>
     tool({
       description: descriptionFor(capability, descriptions),
-      inputSchema: sokoBotToolInputSchema(capability, { planLoop }),
+      inputSchema: sokoBotToolInputSchema(capability, schemaOptions),
       execute: (
         input: unknown,
         callOptions: { toolCallId: string; abortSignal?: AbortSignal },
@@ -398,9 +433,18 @@ export function buildTurnToolSet(options: BuildTurnToolSetOptions): {
         granted: grantedSet,
         descriptions,
         planLoop,
+        gtmChannelWeighting,
+        weeklyMetricsAdaptation,
       });
     },
   });
+
+  const rejectCallTool = (status: 400 | 403, message: string): never => {
+    if (typedToolErrors) {
+      throw new TypedToolError(classifyCoreToolError({ status, message }));
+    }
+    throw new Error(message);
+  };
 
   tools[CALL_TOOL_NAME] = tool({
     description: CALL_TOOL_DESCRIPTION,
@@ -411,24 +455,31 @@ export function buildTurnToolSet(options: BuildTurnToolSetOptions): {
     ) {
       const targetName = input.name.trim();
       if (targetName === FIND_TOOL_NAME || targetName === CALL_TOOL_NAME) {
-        throw new Error(
+        rejectCallTool(
+          400,
           `Cannot invoke "${targetName}" through ${CALL_TOOL_NAME}; call it directly.`,
         );
       }
       if (!offeredSet.has(targetName as SokoBotCapability)) {
-        throw new Error(`Tool "${targetName}" is not available on this turn.`);
+        rejectCallTool(
+          403,
+          `Tool "${targetName}" is not available on this turn.`,
+        );
       }
       const capability = targetName as SokoBotCapability;
       if (!grantedSet.has(capability)) {
-        throw new Error(
+        rejectCallTool(
+          403,
           `Tool "${capability}" is not available on this turn's route.`,
         );
       }
-      const parsed = sokoBotToolInputSchema(capability, { planLoop }).safeParse(
-        input.input ?? {},
-      );
+      const parsed = sokoBotToolInputSchema(
+        capability,
+        schemaOptions,
+      ).safeParse(input.input ?? {});
       if (!parsed.success) {
-        throw new Error(
+        rejectCallTool(
+          400,
           `Invalid input for ${capability}: ${formatZodIssues(parsed.error)}. Call ${FIND_TOOL_NAME}({ names: ["${capability}"] }) to inspect its exact input schema.`,
         );
       }

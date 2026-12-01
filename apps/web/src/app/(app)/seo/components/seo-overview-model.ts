@@ -1,6 +1,11 @@
 import type { ProjectSeoWorkspace } from "@sokosumi/core-client";
 import { seoIssueKey } from "@sokosumi/utils";
 
+import {
+  seoActionFindingsDismissed,
+  seoReviewDismissals,
+} from "./seo-review-dismissals";
+
 const ISSUE_SEVERITIES = { critical: 0, major: 1, minor: 2 } as const;
 /** Issue severities, worst first. */
 export const SEO_ISSUE_SEVERITY_NAMES = Object.keys(
@@ -75,16 +80,30 @@ export function seoOverviewModel(workspace: ProjectSeoWorkspace) {
         ]),
     ).values(),
   ];
+  const linkedToAction = (action: Action, issue: (typeof issues)[number]) =>
+    action.observationId === issue.observationId &&
+    action.findingIds.some((id) => issue.findingIds.includes(id));
+  const actionFindings = (action: Action) =>
+    issues.filter((issue) => linkedToAction(action, issue));
+  const findingKey = (observationId: string, id: string) =>
+    JSON.stringify([observationId, id]);
   // A device row takes the rating of its issue, so an action and its issue show the same severity.
   const findingRanks = new Map(
     issues.flatMap((issue) =>
-      issue.findingIds.map((id) => [id, issueRank(issue)] as const),
+      issue.findingIds.map(
+        (id) =>
+          [findingKey(issue.observationId, id), issueRank(issue)] as const,
+      ),
     ),
   );
   const actionRank = (action: Action) =>
     Math.min(
       NON_ISSUE_RANK,
-      ...action.findingIds.map((id) => findingRanks.get(id) ?? NON_ISSUE_RANK),
+      ...action.findingIds.map(
+        (id) =>
+          findingRanks.get(findingKey(action.observationId, id)) ??
+          NON_ISSUE_RANK,
+      ),
     );
   // Preserve strategic proposals without findings and all existing Task history.
   const experiments = new Set(
@@ -128,16 +147,18 @@ export function seoOverviewModel(workspace: ProjectSeoWorkspace) {
   const dismissedActions = sortedActions.filter(
     (action) => action.dismissed === true,
   );
-  const actions = sortedActions.filter((action) => action.dismissed !== true);
+  const reviews = seoReviewDismissals(workspace);
+  const represented = sortedActions.filter(
+    (action) => !seoActionFindingsDismissed(action, reviews),
+  );
+  const actions = represented.filter((action) => action.dismissed !== true);
   // The worst issue an action fixes; an action from search data alone has none.
   const actionSeverity = (action: Action) =>
     SEO_ISSUE_SEVERITY_NAMES[actionRank(action)] ?? null;
   // What is wrong, in the check's own words: the worst issue the action fixes and its first evidence line, named as its issue row names it.
   // The line alone can be a bare count ("4 of 20 images"), so the name of the check goes with it.
   const actionProblem = (action: Action) => {
-    const issue = issues.find((issue) =>
-      action.findingIds.some((id) => issue.findingIds.includes(id)),
-    );
+    const issue = issues.find((issue) => linkedToAction(action, issue));
     // A line of white space only says nothing.
     const line = issue?.evidence.find((line) => line.trim());
     if (!issue || !line) return null;
@@ -165,10 +186,7 @@ export function seoOverviewModel(workspace: ProjectSeoWorkspace) {
   // An issue with an action has its card on the Actions tab; the list under the cards keeps the rest. A dismissed
   // action still stands for its issue: the issue does not come back as one without an action.
   const unplanned = issues.filter(
-    (issue) =>
-      !sortedActions.some((action) =>
-        action.findingIds.some((id) => issue.findingIds.includes(id)),
-      ),
+    (issue) => !represented.some((action) => linkedToAction(action, issue)),
   );
   const recommendedActions = actions.filter(
     (action) => action.status === "recommended",
@@ -200,6 +218,7 @@ export function seoOverviewModel(workspace: ProjectSeoWorkspace) {
     hasMeasuredGoal,
     isExperiment,
     actionProblem,
+    actionFindings,
     unplanned,
     recommendedActions,
     hasFailedChecks,
@@ -207,7 +226,11 @@ export function seoOverviewModel(workspace: ProjectSeoWorkspace) {
   };
 }
 
-/** The worklist group of an action: a suggestion by its kind; a fix by its impact, and an unrated fix counts as low. */
+/**
+ * The worklist group of an action: a suggestion by its kind; a fix by the worst issue it fixes, critical and
+ * high together, then minor. A fix whose issue the view holds no severity for counts with the minor ones, so
+ * the groups name what they hold, not a rating: an unrated fix is no low issue.
+ */
 export type SeoActionBucket = "high" | "low" | "suggestions";
 
 export function seoActionBucket(
@@ -226,11 +249,11 @@ export const SEO_ACTION_FILTERS = [
   "suggestions",
   "reviews",
 ] as const;
-/** The message key of each filter's label: the impact groups use the words of the impact marks. */
+/** The message key of each filter's label: the two fix groups name what they hold, not an impact or a severity. */
 export const SEO_ACTION_FILTER_LABEL = {
   all: "actions.filter.all",
-  high: "severity.major",
-  low: "severity.minor",
+  high: "actions.filter.high",
+  low: "actions.filter.low",
   suggestions: "actions.filter.suggestions",
   reviews: "actions.reviewAgain",
 } as const satisfies Record<(typeof SEO_ACTION_FILTERS)[number], string>;

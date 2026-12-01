@@ -1,5 +1,8 @@
 import assert from "node:assert/strict";
-import test from "node:test";
+import { once } from "node:events";
+import { createServer, type Server } from "node:http";
+import type { AddressInfo } from "node:net";
+import { test, vi } from "vitest";
 import {
   createApiError,
   createCoreHttpClient,
@@ -233,15 +236,13 @@ test("Core client omits organization selection by default", async () => {
   assert.equal(headers?.has("x-organization-slug"), false);
 });
 
-test("Core client rejects unsafe organization slugs before authentication or HTTP", (context) => {
+test("Core client rejects unsafe organization slugs before authentication or HTTP", () => {
   const authManager = createManager();
-  const tokenLookup = context.mock.method(
-    authManager,
-    "getAuthTokenAsync",
-    async () => {
+  const tokenLookup = vi
+    .spyOn(authManager, "getAuthTokenAsync")
+    .mockImplementation(async () => {
       throw new Error("Unexpected authentication");
-    },
-  );
+    });
   let requests = 0;
   for (const organizationSlug of [
     "",
@@ -273,7 +274,7 @@ test("Core client rejects unsafe organization slugs before authentication or HTT
       /Organization slug must contain only/,
     );
   }
-  assert.equal(tokenLookup.mock.callCount(), 0);
+  assert.equal(tokenLookup.mock.calls.length, 0);
   assert.equal(requests, 0);
 });
 
@@ -452,14 +453,12 @@ test("Coworker runtime never inherits organization selection", async () => {
 });
 
 // V81, V84: runtime calls use only the Coworker credential, directly over HTTP.
-test("Coworker client uses its key on Preprod without developer auth", async (context) => {
-  const developerAuth = context.mock.method(
-    AuthManager.prototype,
-    "getAuthTokenAsync",
-    async () => {
+test("Coworker client uses its key on Preprod without developer auth", async () => {
+  const developerAuth = vi
+    .spyOn(AuthManager.prototype, "getAuthTokenAsync")
+    .mockImplementation(async () => {
       throw new Error("Developer authentication must not run");
-    },
-  );
+    });
   const previousToken = process.env.SOKOSUMI_AUTH_TOKEN;
   const previousApiKey = process.env.SOKOSUMI_API_KEY;
   const previousApiUrl = process.env.SOKOSUMI_API_URL;
@@ -503,7 +502,7 @@ test("Coworker client uses its key on Preprod without developer auth", async (co
     assert.equal(requests[1]?.init?.method, "POST");
     assert.equal(requests[1]?.init?.body, '{"comment":"Task result"}');
     assert.equal(requests[1]?.init?.signal, controller.signal);
-    assert.equal(developerAuth.mock.callCount(), 0);
+    assert.equal(developerAuth.mock.calls.length, 0);
   } finally {
     for (const [name, previous] of [
       ["SOKOSUMI_AUTH_TOKEN", previousToken],
@@ -621,10 +620,10 @@ test("Coworker client rejects an already followed redirect", async () => {
   await assert.rejects(client.get("/v1/coworkers/me"), /must not redirect/);
 });
 
-test("Coworker client redacts failures while reading the response body", async (context) => {
+test("Coworker client redacts failures while reading the response body", async () => {
   const apiKey = "coworker_runtime-secret";
   const response = new Response("{}");
-  context.mock.method(response, "text", async () => {
+  vi.spyOn(response, "text").mockImplementation(async () => {
     throw new Error(`Body interrupted for ${apiKey}`);
   });
   const client = createCoworkerHttpClient({
@@ -669,4 +668,154 @@ test("Coworker client redacts response and fetch errors without retrying", async
     });
     assert.equal(requests, 1);
   }
+});
+
+async function coreHeaderNames(
+  options: { network?: "mainnet" | "preprod"; apiUrl?: string } = {},
+) {
+  let headers: Headers | undefined;
+  const client = createCoreHttpClient({
+    apiUrl: options.apiUrl ?? "https://api.example.test",
+    authManager: createManager(),
+    environment: { SOKOSUMI_AUTH_TOKEN: "environment-token" },
+    organizationSlug: "acme",
+    ...(options.network ? { network: options.network } : {}),
+    fetchImpl: async (_input, init) => {
+      headers = new Headers(init?.headers);
+      return new Response(JSON.stringify({ ok: true }), { status: 200 });
+    },
+  });
+  await client.post("/v1/agents", { name: "x" });
+  return { headers: headers as Headers, names: [...(headers?.keys() ?? [])] };
+}
+
+test("Core client without a network sends exactly the headers it sent before", async () => {
+  const { names } = await coreHeaderNames();
+  assert.deepEqual(names, [
+    "accept",
+    "authorization",
+    "content-type",
+    "x-organization-slug",
+  ]);
+});
+
+test("Core client names the Network it is given on every HTTP method", async () => {
+  for (const network of ["preprod", "mainnet"] as const) {
+    const seen: (string | null)[] = [];
+    const client = createCoreHttpClient({
+      apiUrl: "https://api.example.test",
+      authManager: createManager(),
+      network,
+      fetchImpl: async (_input, init) => {
+        seen.push(new Headers(init?.headers).get("x-sokosumi-network"));
+        return new Response(JSON.stringify({ ok: true }), { status: 200 });
+      },
+    });
+    await client.get("/v1/agents");
+    await client.post("/v1/agents", {});
+    await client.put("/v1/agents/a", {});
+    await client.patch("/v1/agents/a", {});
+    await client.delete("/v1/agents/a");
+    assert.deepEqual(seen, [network, network, network, network, network]);
+  }
+});
+
+test("the Network header is the only header the network option adds", async () => {
+  const without = await coreHeaderNames();
+  const withNetwork = await coreHeaderNames({ network: "preprod" });
+  assert.deepEqual(
+    withNetwork.names.filter((name) => !without.names.includes(name)),
+    ["x-sokosumi-network"],
+  );
+  for (const name of without.names) {
+    assert.equal(withNetwork.headers.get(name), without.headers.get(name));
+  }
+});
+
+test("Coworker client never sends the Network header", async () => {
+  let headers: Headers | undefined;
+  const client = createCoworkerHttpClient({
+    apiKey: "coworker_key",
+    contextUserId: "user-1",
+    fetchImpl: async (_input, init) => {
+      headers = new Headers(init?.headers);
+      return new Response(JSON.stringify({ ok: true }), { status: 200 });
+    },
+  });
+  await client.post("/v1/coworkers/me", {});
+  assert.deepEqual(
+    [...(headers?.keys() ?? [])],
+    ["accept", "authorization", "content-type", "x-context-user-id"],
+  );
+});
+
+// A real redirect between two origins on the loopback interface, through the
+// real `fetch`: only that shows whether the header leaves the first origin.
+async function withRedirect(
+  status: number,
+  run: (origins: {
+    from: string;
+    to: string;
+    seen: Headers[];
+  }) => Promise<void>,
+) {
+  const seen: Headers[] = [];
+  const target = createServer((request, response) => {
+    seen.push(new Headers(request.headers as Record<string, string>));
+    response.setHeader("content-type", "application/json");
+    response.end(JSON.stringify({ data: [] }));
+  });
+  target.listen(0, "127.0.0.1");
+  await once(target, "listening");
+  const to = `http://127.0.0.1:${(target.address() as AddressInfo).port}`;
+  const source = createServer((_request, response) => {
+    response.writeHead(status, { location: `${to}/v1/elsewhere` });
+    response.end();
+  });
+  source.listen(0, "127.0.0.1");
+  await once(source, "listening");
+  const from = `http://127.0.0.1:${(source.address() as AddressInfo).port}`;
+  try {
+    await run({ from, to, seen });
+  } finally {
+    await Promise.all(
+      [source, target].map(
+        (server: Server) =>
+          new Promise<void>((resolve) => {
+            server.closeAllConnections();
+            server.close(() => resolve());
+          }),
+      ),
+    );
+  }
+}
+
+test("a request that names a Network does not follow a redirect to another origin", async () => {
+  for (const status of [301, 302, 303, 307, 308]) {
+    await withRedirect(status, async ({ from, seen }) => {
+      const client = createCoreHttpClient({
+        apiUrl: from,
+        authManager: createManager(),
+        network: "preprod",
+      });
+      await assert.rejects(
+        client.get("/v1/agents"),
+        /redirect/i,
+        `status ${status}`,
+      );
+      assert.deepEqual(seen, [], `status ${status}`);
+    });
+  }
+});
+
+test("a request without a Network follows a redirect as it did before", async () => {
+  await withRedirect(302, async ({ from, seen }) => {
+    const client = createCoreHttpClient({
+      apiUrl: from,
+      authManager: createManager(),
+    });
+    assert.deepEqual(await client.get("/v1/agents"), { data: [] });
+    assert.equal(seen.length, 1);
+    assert.equal(seen[0]?.get("x-sokosumi-network"), null);
+  });
 });

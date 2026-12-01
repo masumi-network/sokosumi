@@ -175,6 +175,9 @@ async function load(env: Record<string, string>) {
   const { networkUsesSharedSchema } = await import("@/lib/db/network-scope");
   const { serializableTransaction } = await import("@/lib/db/transaction");
   const { isPrismaTransactionConflict } = await import("@/helpers/prisma");
+  const { isTransientPrismaError } = await import(
+    "@/lib/external-service-errors"
+  );
   const { sokoBotControlPlane } = await import(
     "@/services/soko-bot-control-plane.service"
   );
@@ -213,6 +216,7 @@ async function load(env: Record<string, string>) {
     payerTransaction,
     serializableTransaction,
     isPrismaTransactionConflict,
+    isTransientPrismaError,
     writeOffUnlessLiveCuso: cusoCredits.writeOffUnlessLiveCuso,
     createCompensatingRefund,
     cusoVersionId: CMO_SOKO_BOT_VERSION_IDS[0],
@@ -1825,10 +1829,72 @@ describe.runIf(enabled)(
               : { code: "P2034" },
           );
           expect(loaded.isPrismaTransactionConflict(stale)).toBe(true);
+          // Transient for Sentry on both layouts: P2034 always, and the split
+          // layout's raw P2010 whose driver SQLSTATE is 40001.
+          expect(loaded.isTransientPrismaError(stale)).toBe(true);
           // The retry saw the Cuso live: the Project keeps its credit.
           expect(projectCentsLeft(await world.rows(), payer.projectId)).toBe(
             CREDIT,
           );
+        }),
+      CASE_TIMEOUT,
+    );
+
+    it.runIf(onSplitLayout)(
+      "fails the victim of a real deadlock with the driver's SQLSTATE 40P01, which the Sentry classifier takes as transient",
+      () =>
+        withWorld(async (world) => {
+          const { prisma } = loaded;
+          await world.organization("Deadlock A", "live");
+          await world.organization("Deadlock B", "live");
+          const [rowA, rowB] = world.made.sokoBotIds;
+          if (!rowA || !rowB) throw new Error("No two Cusos");
+          const { DATABASE_SCHEMA_SHARED: shared } = testSchemaNames();
+          const touch = (
+            tx: import("@sokosumi/database").Prisma.TransactionClient,
+            id: string,
+          ) =>
+            tx.$executeRawUnsafe(
+              `UPDATE "${shared}"."soko_bot" SET "updatedAt" = now() WHERE id = $1`,
+              id,
+            );
+          // Both hold their first row before either asks for the other's, so
+          // the two waits close a cycle. The short timeout makes PostgreSQL
+          // look for it at once; nothing is held longer than that.
+          let locked = 0;
+          let bothLocked = () => {};
+          const barrier = new Promise<void>((resolve) => {
+            bothLocked = resolve;
+          });
+          const crossing = (first: string, second: string) =>
+            prisma.$transaction(async (tx) => {
+              await tx.$executeRawUnsafe("SET LOCAL deadlock_timeout = '50ms'");
+              await touch(tx, first);
+              if (++locked === 2) bothLocked();
+              await barrier;
+              await touch(tx, second);
+            });
+          const outcomes = await Promise.allSettled([
+            crossing(rowA, rowB),
+            crossing(rowB, rowA),
+          ]);
+          const victims = outcomes.flatMap((outcome) =>
+            outcome.status === "rejected" ? [outcome.reason] : [],
+          );
+          // One transaction ended the cycle, the other committed.
+          expect(victims.map(failure)).toHaveLength(1);
+          const [victim] = victims;
+          expect(failure(victim)).toMatchObject({ code: "P2010" });
+          expect(
+            (
+              victim as {
+                meta?: {
+                  driverAdapterError?: { cause?: { originalCode?: string } };
+                };
+              }
+            ).meta?.driverAdapterError?.cause?.originalCode,
+          ).toBe("40P01");
+          expect(loaded.isTransientPrismaError(victim)).toBe(true);
         }),
       CASE_TIMEOUT,
     );

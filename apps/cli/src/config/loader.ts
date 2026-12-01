@@ -35,6 +35,7 @@ const PACKAGE_ROOT = findPackageRoot(dirname(fileURLToPath(import.meta.url)));
 const ENVIRONMENT_KEY = /^[A-Za-z_][A-Za-z0-9_]*$/;
 const LOCAL_ENVIRONMENT_KEYS: Readonly<Record<string, true>> = {
   SOKOSUMI_API_URL: true,
+  SOKOSUMI_NETWORK: true,
   SOKOSUMI_AUTH_URL: true,
   SOKOSUMI_WEB_URL: true,
   SOKOSUMI_OAUTH_CLIENT_ID: true,

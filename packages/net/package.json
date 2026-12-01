@@ -30,6 +30,7 @@
     "format": "biome format --write .",
     "format:check": "biome format .",
     "test": "vitest run",
+    "test:quick": "vitest run --since-last-run",
     "test:ci": "vitest run",
     "test:watch": "vitest"
   },

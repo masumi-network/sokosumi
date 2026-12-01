@@ -36,7 +36,9 @@ const {
   retryOwedPolarRevokesMock,
   releaseDueTaskSchedulesMock,
   releaseDueRunAtsMock,
+  syncPendingTaskPaymentClaimsMock,
 } = vi.hoisted(() => ({
+  syncPendingTaskPaymentClaimsMock: vi.fn(),
   releaseDueTaskSchedulesMock: vi.fn(),
   releaseDueRunAtsMock: vi.fn(),
   acquireLockMock: vi.fn(),
@@ -236,6 +238,10 @@ vi.mock("@/services/task-x402-payment.purge", () => ({
   taskX402PaymentPurgeService: {
     purgeExpiredTaskX402PaymentHeaders: purgeExpiredTaskX402PaymentHeadersMock,
   },
+}));
+
+vi.mock("@/services/task-payment-claim.service", () => ({
+  syncPendingTaskPaymentClaims: syncPendingTaskPaymentClaimsMock,
 }));
 
 vi.mock("@/services/task-schedule-runs.service", () => ({
@@ -1287,6 +1293,48 @@ describe("sync routes", () => {
       { abortSignal: expect.any(AbortSignal), write: expect.any(Function) },
     );
     expect(releaseLockMock).toHaveBeenCalledWith("lock-key", "owner-token");
+  });
+
+  it("starts Mainnet's Task payment claim sync without a Preprod fence", async () => {
+    syncPendingTaskPaymentClaimsMock.mockResolvedValue({
+      processed: 0,
+      eligible: 0,
+      reviewRequired: 0,
+    });
+    const app = createApp();
+
+    const response = await app.request(
+      "http://localhost/sync/task-payment-claims",
+      { headers: { Authorization: "Bearer test-cron-secret" } },
+    );
+
+    expect(response.status).toBe(200);
+    expect(acquireLockMock).toHaveBeenCalledWith("task-payment-claims-sync");
+    await flushMicrotasks();
+    expect(syncPendingTaskPaymentClaimsMock).toHaveBeenCalledTimes(1);
+    const [scope, options] = syncPendingTaskPaymentClaimsMock.mock.calls[0];
+    expect(scope).toMatchObject({ network: "mainnet" });
+    expect(options).toStrictEqual({
+      abortSignal: expect.any(AbortSignal),
+      shouldContinue: expect.any(Function),
+    });
+  });
+
+  it("skips Preprod's Task payment claim sync while Preprod is off", async () => {
+    const app = createApp();
+
+    const response = await app.request(
+      "http://localhost/sync/preprod/task-payment-claims",
+      { headers: { Authorization: "Bearer test-cron-secret" } },
+    );
+
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({
+      message: "Sync skipped",
+      reason: "off",
+    });
+    expect(acquireLockMock).not.toHaveBeenCalled();
+    expect(syncPendingTaskPaymentClaimsMock).not.toHaveBeenCalled();
   });
 
   it("returns 401 for missing cron auth on expired verification purge sync", async () => {

@@ -345,3 +345,95 @@ it("identifies pages on different hosts when both have the same path", () => {
   expect(screen.getByText("shop.example.com/pricing")).toBeInTheDocument();
   expect(screen.getByText("docs.example.com/pricing")).toBeInTheDocument();
 });
+
+const previousPlan = (
+  status: NonNullable<ProjectSeoRunDiff["previousPlan"]>["status"],
+) => ({
+  action: "Add internal links from the homepage to /pricing.",
+  nextCheck:
+    "Repeat the page check for /pricing: the homepage should link to it.",
+  status,
+});
+/** The outcome paragraph under the plan's action: what this check found, then the next action. */
+const outcome = () =>
+  screen.getByText("Last audit\u2019s priority").parentElement?.children[2]
+    ?.textContent;
+
+it("names the last audit's priority, what this check found on it and the next action, between the counts and the test to fix first", () => {
+  const value = diff({
+    new: [issue("A")],
+    newCount: 1,
+    numbers: { issues: { from: 2, to: 3 }, moves: [], moveCount: 0 },
+    previousPlan: previousPlan("still_open"),
+  });
+  show(value, <SeoRunDiffCard diff={value} />);
+  const card = screen.getByTestId("seo-agent-run-diff-card");
+  const order = Array.from(card.querySelectorAll("p, h4")).map(
+    (node) => node.textContent,
+  );
+  const move = order.indexOf(
+    "Add internal links from the homepage to /pricing.",
+  );
+  expect(move).toBeGreaterThan(order.indexOf("New"));
+  expect(move).toBeLessThan(order.indexOf("Fix first"));
+  expect(outcome()).toBe(
+    "The issue is still present. Check the published page before trying another fix.",
+  );
+  // The plan's own check belongs to a step nobody measured yet.
+  expect(screen.queryByText(previousPlan("still_open").nextCheck)).toBeNull();
+});
+
+it("shows the last audit's priority open above the fold of a comparison without issue totals", () => {
+  const value = diff({ previousPlan: previousPlan("ranks_stable") });
+  show(value, <SeoRunDiffCard diff={value} />);
+  expect(screen.queryByTestId("seo-agent-run-diff-card")).toBeNull();
+  expect(outcome()).toBe(
+    "Rankings held steady. Compare them again after the next check.",
+  );
+  expect(
+    screen.getByText("What changed since the check before"),
+  ).toBeInTheDocument();
+  // Steady rankings were measured: they are not a step this check did not measure.
+  expect(screen.queryByText("This check did not measure it.")).toBeNull();
+});
+
+it("shows the plan's own check for a step this check did not measure", () => {
+  const value = diff({ previousPlan: previousPlan("unmeasured") });
+  show(value, <SeoRunDiffCard diff={value} />);
+  expect(outcome()).toBe("This check did not measure it.");
+  expect(
+    screen.getByText(previousPlan("unmeasured").nextCheck),
+  ).toBeInTheDocument();
+});
+
+it.each([
+  [
+    "cleared",
+    "The issue is gone from this check. Stop repeating this fix and move on.",
+  ],
+  [
+    "partial",
+    "Part of it is fixed, the rest is still present. Continue with the remaining fixes.",
+  ],
+  ["ranks_up", "Rankings moved up. Keep measuring before building on it."],
+  ["ranks_down", "Rankings moved down. Review the approach."],
+  [
+    "ranks_mixed",
+    "Rankings moved both ways. Look at the results per device and query.",
+  ],
+] as const)(
+  "names the outcome and next action for a step that is %s",
+  (status, sentence) => {
+    const value = diff({ previousPlan: previousPlan(status) });
+    show(value, <SeoRunDiffCard diff={value} />);
+    expect(outcome()).toBe(sentence);
+  },
+);
+
+it("shows no last audit's priority where the earlier check wrote no plan", () => {
+  const value = diff({
+    numbers: { issues: { from: 2, to: 3 }, moves: [], moveCount: 0 },
+  });
+  show(value, <SeoRunDiffCard diff={value} />);
+  expect(screen.queryByText("Last audit\u2019s priority")).toBeNull();
+});

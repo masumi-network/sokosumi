@@ -59,13 +59,11 @@ describe("autoResultCards (E14)", () => {
     expect(ACTION_RESULT_CARD_KINDS.link_tasks).toBeNull();
   });
 
-  it("is off on every registered Soko Bot and Cuso version", () => {
-    for (const version of [
-      ...SOKO_BOT_VERSIONS,
-      ...SOKO_BOT_PRODUCT_VERSIONS,
-    ]) {
-      expect(version.autoResultCards).toBeUndefined();
-    }
+  it("is opted in only on v40 and stays off on every frozen and CMO version", () => {
+    const optedIn = [...SOKO_BOT_VERSIONS, ...SOKO_BOT_PRODUCT_VERSIONS].filter(
+      (version) => version.autoResultCards === true,
+    );
+    expect(optedIn.map((version) => version.id)).toEqual(["v40"]);
     for (const version of SOKO_BOT_PRODUCT_VERSIONS) {
       expect(versionShowsResultCards(version)).toBe(false);
     }

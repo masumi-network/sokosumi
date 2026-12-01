@@ -36,7 +36,7 @@ const ROWS: Record<
   ORGANIZATION_HAS_ADDITIONAL_MEMBERS: {
     icon: UserMinus,
     message: "additionalMembers",
-    href: "#members",
+    href: "/company/team#members",
     link: "members",
   },
   RUNNING_SUBSCRIPTION: {
@@ -50,6 +50,14 @@ const ROWS: Record<
     message: "enterpriseContractActive",
     href: "/billing",
     link: "billing",
+  },
+  TASK_PAYMENT_CLAIM_PENDING: {
+    icon: Clock,
+    message: "taskPaymentClaimPending",
+  },
+  TASK_PAYMENT_CLAIM_REVIEW_REQUIRED: {
+    icon: CreditCard,
+    message: "taskPaymentClaimReviewRequired",
   },
   LAST_WORKSPACE: { icon: Building2, message: "lastWorkspace" },
   IN_FLIGHT_JOB: {
@@ -79,7 +87,6 @@ interface OrganizationRemoveBlockedProps {
   otherMemberCount: number;
   /** Jobs and Tasks show the active workspace only, so link them only then. */
   isActiveOrganization: boolean;
-  onGoToMembers: () => void;
 }
 
 /** Deletion can't happen yet: say why, link each fix, and offer only Close. */
@@ -88,7 +95,6 @@ export function OrganizationRemoveBlocked({
   blockers,
   otherMemberCount,
   isActiveOrganization,
-  onGoToMembers,
 }: OrganizationRemoveBlockedProps) {
   const t = useTranslations("Components.Organizations.RemoveModal.Blocked");
 
@@ -105,7 +111,9 @@ export function OrganizationRemoveBlocked({
       <ul className="flex flex-col gap-2">
         {blockers.map((code) => {
           const { icon: Icon, message, href, link } = ROWS[code];
-          const workspaceOnly = link === "jobs" || link === "tasks";
+          // Members and Team are the active workspace's too.
+          const workspaceOnly =
+            link === "jobs" || link === "tasks" || link === "members";
           return (
             <li
               key={code}
@@ -129,11 +137,6 @@ export function OrganizationRemoveBlocked({
                       : href
                   }
                   className="inline-flex min-h-6 items-center font-medium underline underline-offset-4"
-                  onClick={(event) => {
-                    if (link !== "members") return;
-                    event.preventDefault();
-                    onGoToMembers();
-                  }}
                 >
                   {t(`Links.${link}`)}
                 </Link>

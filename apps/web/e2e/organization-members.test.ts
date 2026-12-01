@@ -1,8 +1,7 @@
 import assert from "node:assert/strict";
 import { mkdirSync } from "node:fs";
-import { after, before, describe, test } from "node:test";
-
 import { type Browser, chromium, type Locator, type Page } from "playwright";
+import { afterAll, beforeAll, describe, test } from "vitest";
 
 import { resolveBaseUrl } from "./base-url.ts";
 import { signUpWithOrganization } from "./sign-up.ts";
@@ -50,11 +49,11 @@ async function assertInside(locator: Locator, width: number, label: string) {
 for (const { name, isMobile, ...viewport } of PROJECTS) {
   describe(name, () => {
     let browser: Browser;
-    before(async () => {
+    beforeAll(async () => {
       mkdirSync(RESULTS_DIR, { recursive: true });
       browser = await chromium.launch();
     });
-    after(() => browser.close());
+    afterAll(() => browser.close());
 
     test("Members card searches and fits; blocked Delete offers only Close", async () => {
       const context = await browser.newContext({
@@ -67,11 +66,11 @@ for (const { name, isMobile, ...viewport } of PROJECTS) {
       page.on("pageerror", (e) => errors.push(e.message));
 
       await signUpWithOrganization(page, BASE_URL);
-      await page.goto(`${BASE_URL}/organization`);
+      await page.goto(`${BASE_URL}/company/team`);
 
       const members = page.locator("#members");
       await members
-        .getByRole("heading", { level: 2, name: /^Members\s*1$/ })
+        .getByRole("heading", { level: 3, name: /^Members\s*1$/ })
         .waitFor();
       await members.getByRole("button", { name: "Invite member" }).waitFor();
       const search = members.getByRole("searchbox", { name: "Search members" });
@@ -108,6 +107,8 @@ for (const { name, isMobile, ...viewport } of PROJECTS) {
       await assertNoOverflow(page);
       await shot(page, name, "members");
 
+      // Deleting the organization stays on the organization page.
+      await page.goto(`${BASE_URL}/organization`);
       await page.getByRole("button", { name: "Delete", exact: true }).click();
       const dialog = page.getByRole("alertdialog", {
         name: `${ORGANIZATION} can't be deleted yet`,

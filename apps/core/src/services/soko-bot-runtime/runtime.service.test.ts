@@ -21,12 +21,20 @@ import { createNetworkScope } from "@/lib/db/network-scope";
 import * as exaAgent from "@/lib/exa-agent";
 import { buildPdfFixture } from "@/lib/files/pdf-fixture";
 import {
+  decodeSearchCursor,
+  encodeSearchCursor,
+} from "@/lib/files/search-session";
+import {
   actionInputHash,
   actionOperationKey,
 } from "@/lib/soko-bot/action-receipts";
+import { TOOL_RESULT_MAX_BYTES } from "@/lib/soko-bot/persisted-value";
+import { fitToolResult } from "@/lib/soko-bot/tool-result-fit";
+import * as composioTools from "@/services/composio-integration-tools.service";
 import { websiteOnlyBrain } from "@/services/evals/eval-cmo-cases";
 import cmoBrandBrains from "@/services/evals/fixtures/cmo-brand-brains.json";
 import * as portfolio from "@/services/fundraising-paths.service";
+import * as integrations from "@/services/soko-bot-integrations.service";
 import { dispatchFilesTools } from "./dispatch-files";
 
 const {
@@ -201,6 +209,7 @@ const {
     toolCallFindFirst: vi.fn(),
     libraryAvailable: vi.fn(() => false),
     findCuso: vi.fn(),
+    startCmoProduction: vi.fn(),
     finishChatPicture: vi.fn(),
   },
   files: {
@@ -576,6 +585,16 @@ vi.mock("@/services/cmo-cuso.service", async (importOriginal) => {
       images.findCuso.getMockImplementation()
         ? images.findCuso(sokoBotId)
         : original.findCusoForBot(sokoBotId),
+    startCmoProduction: (
+      sokoBotId: string,
+      options?: {
+        onlyIfPending?: boolean;
+        onlyForEntryIds?: readonly string[];
+      },
+    ) =>
+      images.startCmoProduction.getMockImplementation()
+        ? images.startCmoProduction(sokoBotId, options)
+        : original.startCmoProduction(sokoBotId, options),
   };
 });
 vi.mock("@/services/image-studio-jobs.service", () => ({
@@ -757,6 +776,8 @@ vi.mock("@/lib/db/prisma", () => ({
       findUniqueOrThrow: workspaceFindUniqueMock,
     },
     member: { findFirst: memberFindFirstMock, findMany: memberFindManyMock },
+    socialPost: { findMany: async () => [] },
+    marketingStrategyFile: { findMany: async () => [] },
   },
 }));
 vi.mock("@/lib/soko-bot/jev-tool", () => ({
@@ -1181,6 +1202,172 @@ describe("SokoBotRuntimeService authorization", () => {
       });
       return service;
     }
+
+    it("continues a replayed Gmail search with the provider's original page token", async () => {
+      const service = serviceForDispatch();
+      const token = "pm_abcdefghijkl";
+      const gmail = {
+        id: "integration",
+        sokoBotId: SCOPE.sokoBotId,
+        composioAccountId: "mailbox",
+        connectorUserId: null,
+        cursor: null,
+        provider: integrations.resolveProvider("gmail"),
+      };
+      const accounts = vi
+        .spyOn(integrations, "activeIntegrationsForBot")
+        .mockResolvedValue([gmail]);
+      const provider = vi
+        .spyOn(composioTools, "executeIntegrationTool")
+        .mockResolvedValueOnce({
+          messages: [{ messageId: "first", subject: token }],
+          nextPageToken: token,
+        })
+        .mockResolvedValueOnce({ messages: [{ messageId: "second" }] });
+      onTestFinished(() => {
+        accounts.mockRestore();
+        provider.mockRestore();
+      });
+      const call = {
+        ...SCOPE,
+        capability: "search_inbox",
+        toolCallId: "search-first",
+        input: { provider: "gmail", query: "in:inbox", nextPageToken: token },
+      } as const;
+      await service.executeTool(call);
+      const inputRow = transactionToolCallCreateMock.mock.lastCall?.[0].data;
+      expect(inputRow.input.nextPageToken).toBe("[Sensitive value removed]");
+      toolCallFindUniqueMock.mockResolvedValueOnce({
+        ...inputRow,
+        status: "COMPLETED",
+        result: toolCallUpdateManyMock.mock.lastCall?.[0].data.result,
+      });
+      const replay = (await service.executeTool(call)) as {
+        nextPageToken: string;
+      };
+      expect(replay).toMatchObject({
+        messages: [{ id: "first", subject: "[Sensitive value removed]" }],
+        nextPageToken: token,
+      });
+      expect(provider).toHaveBeenCalledTimes(1);
+      await expect(
+        service.executeTool({
+          ...call,
+          toolCallId: "search-second",
+          input: {
+            provider: "gmail",
+            query: call.input.query,
+            pageToken: replay.nextPageToken,
+          },
+        }),
+      ).resolves.toMatchObject({
+        messages: [{ id: "second" }],
+        nextPageToken: null,
+      });
+      expect(provider).toHaveBeenLastCalledWith(
+        gmail,
+        gmail.provider.tools.listMessages,
+        expect.objectContaining({
+          query: call.input.query,
+          page_token: token,
+        }),
+      );
+      expect(
+        toolCallUpdateManyMock.mock.lastCall?.[0].data.result.nextPageToken,
+      ).toBeNull();
+    });
+
+    it("replays both large Drive pages and continues from the stored signed cursor", async () => {
+      const service = serviceForDispatch();
+      const secret = "test-search-secret";
+      const windowId = "01960001-0001-7001-8001-0000000000fe";
+      const query = "launch";
+      const items = Array.from({ length: 39 }, (_, i) => ({
+        id: `file-${i}`,
+        displayName:
+          i === 0
+            ? "password: private-filename"
+            : `launch-${i}-${"界".repeat(120)}`,
+        tags: [{ displayName: "資料".repeat(200) }],
+        snippet: { text: '章"'.repeat(150) },
+      }));
+      workspaceFindUniqueMock.mockResolvedValue({
+        id: SCOPE.workspaceId,
+        organizationId: null,
+      });
+      files.adopt.mockResolvedValue({ ran: false });
+      files.search.mockImplementation(async (request) => {
+        expect(request).toMatchObject({
+          workspaceId: SCOPE.workspaceId,
+          actor: { userId: SCOPE.userId, kind: "soko_bot", sokoBotScope: null },
+          query,
+          sortBy: "relevance",
+          filters: {},
+        });
+        const cursor =
+          request.cursor && decodeSearchCursor(request.cursor, secret);
+        if (cursor) expect(cursor.w).toBe(windowId);
+        const start = cursor?.p ?? 0;
+        const end = start + request.limit;
+        const hasMore = end < items.length;
+        return {
+          items: items.slice(start, end),
+          search: {
+            hasMore,
+            nextCursor: hasMore
+              ? encodeSearchCursor({ v: 1, w: windowId, p: end }, secret)
+              : null,
+          },
+        };
+      });
+      const seen: string[] = [];
+      let cursor: string | null = null;
+      for (const page of [1, 2]) {
+        const input: { query: string; cursor?: string } = {
+          query,
+          ...(cursor ? { cursor } : {}),
+        };
+        const call = {
+          ...SCOPE,
+          capability: "list_files" as const,
+          input,
+          toolCallId: `drive-${page}`,
+        };
+        toolCallFindUniqueMock.mockResolvedValue(null);
+        const live = await service.executeTool(call);
+        const data = toolCallUpdateManyMock.mock.lastCall?.[0].data;
+        expect(data.status).toBe("COMPLETED");
+        const stored = JSON.stringify(data.result);
+        expect(stored).not.toContain("private-filename");
+        expect(Buffer.byteLength(stored)).toBeLessThanOrEqual(
+          TOOL_RESULT_MAX_BYTES,
+        );
+        toolCallFindUniqueMock.mockResolvedValue({
+          ...data,
+          capability: call.capability,
+          inputHash: actionInputHash(input),
+          result: JSON.parse(stored),
+        });
+        const replay = (await service.executeTool(call)) as {
+          files: { id: string; name: string }[];
+          hasMore: boolean;
+          nextCursor: string | null;
+        };
+        expect(replay.files.map((file) => file.id)).toEqual(
+          items.slice(seen.length, seen.length + 20).map((file) => file.id),
+        );
+        expect(fitToolResult(call.capability, live)).toBe(live);
+        expect(fitToolResult(call.capability, replay)).toBe(replay);
+        if (page === 1)
+          expect(replay.files[0].name).toBe("[Sensitive value removed]");
+        expect(replay.hasMore).toBe(page === 1);
+        cursor = replay.nextCursor;
+        seen.push(...replay.files.map((file) => file.id));
+      }
+      expect(cursor).toBeNull();
+      expect(seen).toEqual(items.map((file) => file.id));
+      expect(files.search).toHaveBeenCalledTimes(2);
+    });
 
     it.each(fundraising.FUNDRAISING_CAPABILITIES)(
       "returns and records the %s handler result",
@@ -1863,7 +2050,7 @@ describe("SokoBotRuntimeService authorization", () => {
       });
     });
 
-    it("introduces a shared bot in its system prompt with no owner", async () => {
+    it("introduces a shared bot in its turn preamble with no owner", async () => {
       turnFindUniqueMock.mockResolvedValue(ownerPacketTurn(null));
       contextSnapshotFindFirstMock.mockResolvedValue({
         packet: {},
@@ -1879,7 +2066,7 @@ describe("SokoBotRuntimeService authorization", () => {
       const context = await new SokoBotRuntimeService().getContext({
         ...SCOPE,
       });
-      const persona = context.version.systemPrompt.split("\n\n")[0];
+      const persona = (context.version.turnPreamble ?? "").split("\n\n")[0];
       expect(persona).toContain(
         "Your name is Scout. You are a shared team assistant",
       );
@@ -1903,7 +2090,7 @@ describe("SokoBotRuntimeService authorization", () => {
       const context = await new SokoBotRuntimeService().getContext({
         ...SCOPE,
       });
-      expect(context.version.systemPrompt).toContain(
+      expect(context.version.turnPreamble).toContain(
         "Your name is Jarvis. You are Ana's personal assistant",
       );
     });
@@ -18044,6 +18231,149 @@ describe("CMO record saves", () => {
       approved: false,
     });
     expect(result).not.toHaveProperty("firstUndrafted");
+  });
+
+  it("scopes startCmoProduction in save_strategy(part: pieces) to turnSnapshot.entryIds during scoped production runs and keeps unscoped/non-production runs unscoped", async () => {
+    const PROJECT = "01960001-0001-7001-8001-0000000000ac";
+    const approvedAt = new Date("2026-11-01T09:00:00Z");
+    const plan = {
+      month: "2026-11",
+      summary: "Founder-led LinkedIn posts that show the product working.",
+      goals: ["More demo requests"],
+      pillars: ["Product stories"],
+      channels: [{ channel: "linkedin", cadence: "3 a week" }],
+      calendar: [],
+    };
+    const cusoBot = {
+      id: SCOPE.sokoBotId,
+      createdAt: new Date("2026-10-01T09:00:00Z"),
+      project: {
+        id: PROJECT,
+        workspaceId: SCOPE.workspaceId,
+        websiteUrl: "https://acme.io",
+        workspace: { organizationId: "org-1" },
+        brandBrain: null,
+      },
+    };
+    const approved = {
+      id: "strategy-1",
+      projectId: PROJECT,
+      plan,
+      approvedAt,
+      updatedAt: approvedAt,
+    };
+    const runPiecesSave = async (options: {
+      turn: { source: "EVENT" | "SCHEDULE"; clientTurnId: string };
+      snapshotData?: Record<string, unknown> | null;
+    }) => {
+      images.startCmoProduction.mockReset();
+      images.startCmoProduction.mockResolvedValue(undefined);
+      runtimeEventFindFirstMock.mockReset();
+      runtimeEventFindFirstMock.mockResolvedValue(
+        options.snapshotData ? { data: options.snapshotData } : null,
+      );
+      botFindFirstMock.mockResolvedValueOnce(cusoBot);
+      turnFindUniqueMock.mockResolvedValueOnce({
+        ...options.turn,
+        createdAt: new Date("2026-11-02T09:00:00Z"),
+      });
+      const tx = {
+        sokoBot: {
+          findFirst: vi.fn().mockResolvedValue(cusoBot),
+        },
+        marketingStrategy: {
+          findFirst: vi
+            .fn()
+            .mockImplementation(async (args: { where: { OR?: unknown } }) =>
+              args.where.OR ? null : approved,
+            ),
+        },
+      };
+      transactionMock.mockImplementationOnce(
+        async (operation: (client: typeof tx) => unknown) => operation(tx),
+      );
+      serializableTransactionMock.mockResolvedValueOnce(undefined);
+      const service = new SokoBotRuntimeService();
+      service["requireMutationAuthority"] = vi
+        .fn()
+        .mockResolvedValue(undefined);
+      service["writeCmoPieceFiles"] = vi.fn().mockResolvedValue(0);
+      service["reviewCmoPlan"] = vi.fn().mockResolvedValue(null);
+      await service["saveCmoRecord"](owner as never, {
+        ...SCOPE,
+        capability: "save_strategy",
+        toolCallId: "strategy-pieces",
+        cmoBaseVersionId: approved.id,
+        cmoExpectedPostRevisions: {},
+        input: { part: "pieces", strategy: { calendar: [] } },
+      });
+    };
+
+    try {
+      const productionClientTurnId = `cmo:production:${SCOPE.sokoBotId}:${approvedAt.getTime()}:1:0`;
+
+      // 1. Scoped cmo:production: turn forwards { onlyForEntryIds }
+      await runPiecesSave({
+        turn: { source: "EVENT", clientTurnId: productionClientTurnId },
+        snapshotData: {
+          versionId: approved.id,
+          approvedAtMs: approvedAt.getTime(),
+          postRevisions: {},
+          entryIds: ["entry-new"],
+        },
+      });
+      expect(images.startCmoProduction).toHaveBeenCalledTimes(1);
+      expect(images.startCmoProduction).toHaveBeenCalledWith(SCOPE.sokoBotId, {
+        onlyForEntryIds: ["entry-new"],
+      });
+
+      // 2. Scoped cmo:production: turn with empty entryIds skips startCmoProduction
+      await runPiecesSave({
+        turn: { source: "EVENT", clientTurnId: productionClientTurnId },
+        snapshotData: {
+          versionId: approved.id,
+          approvedAtMs: approvedAt.getTime(),
+          postRevisions: {},
+          entryIds: [],
+        },
+      });
+      expect(images.startCmoProduction).not.toHaveBeenCalled();
+
+      // 3. Unscoped cmo:production: turn (no entryIds on snapshot) stays unscoped
+      await runPiecesSave({
+        turn: { source: "EVENT", clientTurnId: productionClientTurnId },
+        snapshotData: {
+          versionId: approved.id,
+          approvedAtMs: approvedAt.getTime(),
+          postRevisions: {},
+        },
+      });
+      expect(images.startCmoProduction).toHaveBeenCalledTimes(1);
+      expect(images.startCmoProduction).toHaveBeenCalledWith(
+        SCOPE.sokoBotId,
+        undefined,
+      );
+
+      // 4. Non-production executing turn (e.g. SCHEDULE rhythm) stays unscoped
+      await runPiecesSave({
+        turn: { source: "SCHEDULE", clientTurnId: "rhythm-1" },
+        snapshotData: {
+          versionId: approved.id,
+          approvedAtMs: approvedAt.getTime(),
+          postRevisions: {},
+          entryIds: ["entry-ignored"],
+        },
+      });
+      expect(runtimeEventFindFirstMock).not.toHaveBeenCalled();
+      expect(images.startCmoProduction).toHaveBeenCalledTimes(1);
+      expect(images.startCmoProduction).toHaveBeenCalledWith(
+        SCOPE.sokoBotId,
+        undefined,
+      );
+    } finally {
+      images.startCmoProduction.mockReset();
+      runtimeEventFindFirstMock.mockReset();
+    }
   });
 
   it("saves the Brand Brain to Cuso's Project", async () => {

@@ -20,4 +20,4 @@
 - One sign-in per Connect press; a second press while it starts does nothing, and an earlier unfinished try never blocks the next.
 - Money changes are confirmed before they happen.
 - Start over says exactly what ends and what stays.
-- A change asked in chat comes back as Cuso's card saying what he did; his answer adds only what the card leaves out, in their words, never his tools, saves or checks (cmo-v6).
+- A clear mid-month change asked in chat applies right away to affected upcoming unsent posts without publishing anything, comes back with Cuso's update card, and his chat reply summarizes what changed (what updated vs stayed untouched, and anything waiting on them) in their words, never his tools, saves or checks (cmo-v29; on earlier versions his reply adds only what the card leaves out).

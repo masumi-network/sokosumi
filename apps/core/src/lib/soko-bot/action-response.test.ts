@@ -15,6 +15,7 @@ import {
   HELD_BACK_REPLY,
   parseActionNarrativeText,
   REPLY_CHECK_NOTES,
+  sameEffect,
 } from "./action-response";
 import { DetachedNetworkRefusal } from "./detached-network-refusal";
 
@@ -541,6 +542,50 @@ describe("action lines the owner reads", () => {
     const result = await buildActionResponse(prisma, "turn-current", "");
     expect(result.answerText).toBe(
       "Scheduled social post ([Open post](/social?projectId=project-one&postId=post-one)).",
+    );
+  });
+
+  it("distinguishes multiple created social posts using persisted provider and copy snippets", async () => {
+    db.sokoBotToolCall.findMany.mockResolvedValueOnce([
+      receipt({
+        id: "rcpt-1",
+        capability: "create_social_post",
+        targetId: "post-1",
+        result: {
+          id: "post-1",
+          projectId: "project-one",
+          provider: "x",
+          text: "First launch update for our community.",
+        },
+      }),
+      receipt({
+        id: "rcpt-2",
+        capability: "create_social_post",
+        targetId: "post-2",
+        result: {
+          id: "post-2",
+          projectId: "project-one",
+          provider: "linkedin",
+          text: "Deep dive on how the new workflow removes repetitive setup across every release cycle.",
+        },
+      }),
+      receipt({
+        id: "rcpt-3",
+        capability: "create_social_post",
+        targetId: "post-3",
+        result: {
+          id: "post-3",
+          projectId: "project-one",
+          provider: "instagram",
+          text: "",
+        },
+      }),
+    ]);
+    db.task.findMany.mockResolvedValueOnce([]);
+    db.job.findMany.mockResolvedValueOnce([]);
+    const result = await buildActionResponse(prisma, "turn-current", "");
+    expect(result.answerText).toBe(
+      "Created social post (3×): ([Open X post: First launch update for our community.](/social?projectId=project-one&postId=post-1)), ([Open LinkedIn post: Deep dive on how the new workflow removes…](/social?projectId=project-one&postId=post-2)), ([Open Instagram post](/social?projectId=project-one&postId=post-3)).",
     );
   });
 
@@ -1333,6 +1378,40 @@ describe("authoritative action responses", () => {
       "The second week waits for your pictures.",
     );
     expect(cuso.answerText).toContain(REPLY_CHECK_NOTES.cut);
+  });
+
+  it("formats multiple CMO social post receipts cleanly as 'Updated social post (3×).' without orphan commas", async () => {
+    const projectId = "01a0f400-0000-7000-8000-000000000001";
+    const updates = ["post-1", "post-2", "post-3"].map((postId, index) =>
+      receipt({
+        id: `receipt-${index + 1}`,
+        toolCallId: `call-${index + 1}`,
+        capability: "update_social_post",
+        targetId: postId,
+        result: { projectId, id: postId },
+      }),
+    );
+    db.sokoBotTurn.findUnique.mockResolvedValue({
+      source: "CHAT",
+      versionId: "cmo-v28-apply",
+    });
+    db.sokoBotToolCall.count.mockResolvedValue(0);
+    db.sokoBotToolCall.findMany
+      .mockResolvedValueOnce(updates)
+      .mockResolvedValueOnce([]);
+
+    const cuso = await buildActionResponse(prisma, "turn-current", "", true, {
+      kind: "REPORT",
+      message: "Updated the three posts.",
+      question: null,
+      observationToolCallIds: [],
+      replyCheck: "cut",
+    });
+
+    expect(cuso.answerText).toContain("Updated social post (3×).");
+    expect(cuso.answerText).not.toContain(",,");
+    expect(cuso.answerText).not.toContain(":.");
+    expect(cuso.answerText).not.toContain("/social?");
   });
 
   it("keeps Cuso's answer after he saved the Brand Brain", async () => {
@@ -2380,6 +2459,78 @@ describe("authoritative action responses", () => {
     expect(result.answerText).toBe("Nothing to add.");
   });
 
+  it("ignores redirected self-DM send_message calls in both direct owner CHAT and SCHEDULE turns", async () => {
+    const redirected = receipt({
+      capability: "send_message",
+      status: "COMPLETED",
+      disposition: null,
+      verification: "NONE",
+      committedAt: null,
+      targetId: null,
+      result: {
+        deliveredInFinalReply: true,
+        to: "Robin Keller (owner)",
+        waiting: false,
+        note: "This turn already delivers your final reply to your owner's chat.",
+      },
+    });
+
+    db.sokoBotToolCall.findMany.mockResolvedValueOnce([redirected]);
+    db.sokoBotTurn.findUnique.mockResolvedValue({
+      source: "CHAT",
+      parentTurnId: null,
+      versionId: "v37",
+    });
+    const chatResponse = await buildActionResponse(
+      prisma,
+      "turn-current",
+      "Here is your summary.",
+      false,
+    );
+    expect(chatResponse.unfulfilledActions).toEqual([]);
+    expect(chatResponse.appliedReceiptIds).toEqual([]);
+    expect(chatResponse.answerText).toBe("Here is your summary.");
+    expect(chatResponse.answerText).not.toContain("Not confirmed");
+
+    db.sokoBotToolCall.findMany.mockResolvedValueOnce([redirected]);
+    db.sokoBotTurn.findUnique.mockResolvedValue({
+      source: "SCHEDULE",
+      parentTurnId: null,
+      versionId: "v37",
+    });
+    const scheduleResponse = await buildActionResponse(
+      prisma,
+      "turn-current",
+      "Weekly report: all clear.",
+      false,
+    );
+    expect(scheduleResponse.unfulfilledActions).toEqual([]);
+    expect(scheduleResponse.appliedReceiptIds).toEqual([]);
+    expect(scheduleResponse.answerText).toBe("Weekly report: all clear.");
+    expect(scheduleResponse.answerText).not.toContain("Not confirmed");
+
+    // Also keeps workCompletedCleanly true on SCHEDULE turns with a confirmed action.
+    db.sokoBotToolCall.findMany.mockResolvedValueOnce([
+      receipt({ capability: "create_social_post", targetId: "post-one" }),
+      redirected,
+    ]);
+    const scheduleWithAction = await buildActionResponse(
+      prisma,
+      "turn-current",
+      "",
+      true,
+      {
+        kind: "CLARIFY",
+        message: null,
+        question: "DETAILS",
+        observationToolCallIds: [],
+      },
+    );
+    expect(scheduleWithAction.unfulfilledActions).toEqual([]);
+    expect(scheduleWithAction.answerText).toBe("Created social post.");
+    expect(scheduleWithAction.answerText).not.toContain("additional details");
+  });
+
   it("renders confirmed plan and standalone post receipts after report_update on self-contained CMO chat turns when message is empty or cut", async () => {
     const planEdit = {
       id: "call-strategy",
@@ -2492,5 +2643,340 @@ describe("authoritative action responses", () => {
       observationToolCallIds: [],
     });
     expect(legacy.answerText).toBe("Nothing to add.");
+  });
+
+  it("omits 'no upcoming post changed' from pending write_strategy receipts when direct social post edits also ran in the same turn", async () => {
+    const pendingStrategy = {
+      id: "call-strategy-pending",
+      turnId: "turn-current",
+      capability: "write_strategy",
+      status: "COMPLETED",
+      disposition: null,
+      verification: "NONE",
+      committedAt: null,
+      targetId: null,
+      replayedReceiptId: null,
+      inputHash: "h-strat-pending",
+      input: { change: "Update pricing across plan" },
+      result: {
+        written: true,
+        versionId: "ver-pending",
+        approved: false,
+        upcomingPosts: "No planned post changed yet.",
+      },
+      createdAt: new Date("2026-12-01T10:00:00Z"),
+    };
+    const standaloneEdit = receipt({
+      id: "call-standalone-price",
+      capability: "update_social_post",
+      targetId: "post-standalone-price",
+    });
+
+    db.sokoBotTurn.findUnique.mockResolvedValue({
+      source: "CHAT",
+      versionId: "cmo-v28-apply",
+      parentTurnId: null,
+    });
+    db.sokoBotToolCall.count.mockResolvedValue(1);
+
+    // With a direct update_social_post in the same turn, omit the contradictory suffix.
+    db.sokoBotToolCall.findMany
+      .mockResolvedValueOnce([standaloneEdit])
+      .mockResolvedValueOnce([pendingStrategy]);
+    const withPostEdit = await buildActionResponse(
+      prisma,
+      "turn-current",
+      "",
+      true,
+      {
+        kind: "REPORT",
+        message: null,
+        question: null,
+        observationToolCallIds: [],
+      },
+    );
+    expect(withPostEdit.answerText).toContain(
+      "Saved a new strategy version waiting for your approval.",
+    );
+    expect(withPostEdit.answerText).not.toContain("no upcoming post changed");
+    expect(withPostEdit.answerText).toContain("Updated social post.");
+
+    // Without any upcoming post changes in the same turn, keep the suffix intact.
+    db.sokoBotToolCall.findMany
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([pendingStrategy]);
+    const pendingOnly = await buildActionResponse(
+      prisma,
+      "turn-current",
+      "",
+      true,
+      {
+        kind: "REPORT",
+        message: null,
+        question: null,
+        observationToolCallIds: [],
+      },
+    );
+    expect(pendingOnly.answerText).toBe(
+      "Saved a new strategy version waiting for your approval; no upcoming post changed.",
+    );
+  });
+});
+
+describe("sameEffect target- and field-aware retry matching", () => {
+  const t1 = new Date("2026-11-30T10:00:00.000Z");
+  const t2 = new Date("2026-11-30T10:01:00.000Z");
+
+  it("matches fixed-argument retries on social post lifecycle tools by postId without masking other posts", () => {
+    for (const capability of [
+      "schedule_social_post",
+      "publish_social_post",
+      "cancel_social_post",
+    ]) {
+      expect(
+        sameEffect(
+          {
+            capability,
+            createdAt: t1,
+            targetId: null,
+            input: {
+              postId: "post-1",
+              revision: 1,
+              scheduledAt: "2025-01-01T00:00:00Z",
+            },
+          },
+          {
+            capability,
+            createdAt: t2,
+            targetId: "post-1",
+            input: {
+              postId: "post-1",
+              revision: 2,
+              scheduledAt: "2026-12-01T09:00:00Z",
+            },
+          },
+        ),
+      ).toBe(true);
+      expect(
+        sameEffect(
+          {
+            capability,
+            createdAt: t1,
+            targetId: "post-1",
+            input: { postId: "post-1", revision: 1 },
+          },
+          {
+            capability,
+            createdAt: t2,
+            targetId: "post-2",
+            input: { postId: "post-2", revision: 1 },
+          },
+        ),
+      ).toBe(false);
+    }
+  });
+
+  it("matches update_social_post retries covering every earlier mutated field without masking distinct field edits", () => {
+    // Fixed shortened text + bumped revision on same postId -> matches.
+    expect(
+      sameEffect(
+        {
+          capability: "update_social_post",
+          createdAt: t1,
+          targetId: "post-1",
+          input: { postId: "post-1", revision: 1, text: "A".repeat(320) },
+        },
+        {
+          capability: "update_social_post",
+          createdAt: t2,
+          targetId: "post-1",
+          input: {
+            postId: "post-1",
+            revision: 2,
+            text: "Short caption",
+            timezone: "UTC",
+          },
+        },
+      ),
+    ).toBe(true);
+
+    // Distinct mutated field on same postId -> does NOT mask.
+    expect(
+      sameEffect(
+        {
+          capability: "update_social_post",
+          createdAt: t1,
+          targetId: "post-1",
+          input: { postId: "post-1", revision: 1, text: "Caption" },
+        },
+        {
+          capability: "update_social_post",
+          createdAt: t2,
+          targetId: "post-1",
+          input: { postId: "post-1", revision: 1, threadParts: [] },
+        },
+      ),
+    ).toBe(false);
+
+    // Partial field retry missing earlier media update -> does NOT mask.
+    expect(
+      sameEffect(
+        {
+          capability: "update_social_post",
+          createdAt: t1,
+          targetId: "post-1",
+          input: {
+            postId: "post-1",
+            revision: 1,
+            text: "Caption",
+            media: [{ fileId: "f-1" }],
+          },
+        },
+        {
+          capability: "update_social_post",
+          createdAt: t2,
+          targetId: "post-1",
+          input: { postId: "post-1", revision: 2, text: "Shorter caption" },
+        },
+      ),
+    ).toBe(false);
+  });
+
+  it("matches create_social_post fixed text/account retries without masking distinct accounts or unrelated posts", () => {
+    // Shortened text on same account -> matches.
+    expect(
+      sameEffect(
+        {
+          capability: "create_social_post",
+          createdAt: t1,
+          targetId: null,
+          input: {
+            projectId: "proj-1",
+            socialConnectionId: "conn-x",
+            text: "We just shipped automated CSV exports for every workspace — download your full invoice ledger in one click and share with finance.",
+          },
+        },
+        {
+          capability: "create_social_post",
+          createdAt: t2,
+          targetId: "post-1",
+          input: {
+            projectId: "proj-1",
+            socialConnectionId: "conn-x",
+            text: "Automated CSV exports are live — download your invoice ledger in one click.",
+          },
+        },
+      ),
+    ).toBe(true);
+
+    // Missing account supplied on retry -> matches.
+    expect(
+      sameEffect(
+        {
+          capability: "create_social_post",
+          createdAt: t1,
+          targetId: null,
+          input: { projectId: "proj-1", text: "Launch update" },
+        },
+        {
+          capability: "create_social_post",
+          createdAt: t2,
+          targetId: "post-2",
+          input: {
+            projectId: "proj-1",
+            socialConnectionId: "conn-x",
+            accountQuestionId: "q-1",
+            text: "Launch update for Monday",
+          },
+        },
+      ),
+    ).toBe(true);
+
+    // Cross-posting to a different account (even with identical text) does NOT mask.
+    expect(
+      sameEffect(
+        {
+          capability: "create_social_post",
+          createdAt: t1,
+          targetId: null,
+          input: {
+            projectId: "proj-1",
+            socialConnectionId: "conn-x",
+            text: "Automated CSV exports are live today.",
+          },
+        },
+        {
+          capability: "create_social_post",
+          createdAt: t2,
+          targetId: "post-3",
+          input: {
+            projectId: "proj-1",
+            socialConnectionId: "conn-li",
+            text: "Automated CSV exports are live today.",
+          },
+        },
+      ),
+    ).toBe(false);
+
+    // Completely unrelated second post on the same account does NOT mask.
+    expect(
+      sameEffect(
+        {
+          capability: "create_social_post",
+          createdAt: t1,
+          targetId: null,
+          input: {
+            projectId: "proj-1",
+            socialConnectionId: "conn-x",
+            text: "Announcing our Q4 pricing update for enterprise teams.",
+          },
+        },
+        {
+          capability: "create_social_post",
+          createdAt: t2,
+          targetId: "post-4",
+          input: {
+            projectId: "proj-1",
+            socialConnectionId: "conn-x",
+            text: "Hiring a staff engineer to lead infrastructure reliability.",
+          },
+        },
+      ),
+    ).toBe(false);
+  });
+
+  it("matches write_strategy and write_month_pieces request-scoped recoveries", () => {
+    expect(
+      sameEffect(
+        {
+          capability: "write_strategy",
+          createdAt: t1,
+          targetId: null,
+          input: { change: "Update week 1" },
+        },
+        {
+          capability: "write_strategy",
+          createdAt: t2,
+          targetId: null,
+          input: { change: "Update week 1 LinkedIn posts for new pricing" },
+        },
+      ),
+    ).toBe(true);
+    expect(
+      sameEffect(
+        {
+          capability: "write_month_pieces",
+          createdAt: t1,
+          targetId: null,
+          input: {},
+        },
+        {
+          capability: "write_month_pieces",
+          createdAt: t2,
+          targetId: null,
+          input: {},
+        },
+      ),
+    ).toBe(true);
   });
 });

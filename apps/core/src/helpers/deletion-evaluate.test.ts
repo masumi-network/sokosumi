@@ -64,7 +64,11 @@ vi.mock("@/helpers/workspace-access", () => ({
 
 vi.mock("@/lib/db/network-scope", () => ({
   createNetworkScope: () => ({
-    networkDb: { job: { findFirst: jobFindFirstMock } },
+    network: "mainnet",
+    networkDb: {
+      $queryRaw: vi.fn().mockResolvedValue([]),
+      job: { findFirst: jobFindFirstMock },
+    },
   }),
 }));
 

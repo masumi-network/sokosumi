@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, normalize } from "node:path";
-import test, { type TestContext } from "node:test";
+import { type TestContext, test } from "vitest";
 
 import {
   executeHermesTask,
@@ -25,11 +25,9 @@ const RESULT = JSON.stringify({
   exit_code: 0,
   text: "Finished.",
 });
+// The fixture uses a POSIX executable script.
 const POSIX_ONLY = {
-  skip:
-    process.platform === "win32"
-      ? "Fixture uses a POSIX executable script."
-      : false,
+  skip: process.platform === "win32",
 };
 
 async function fixture(
@@ -37,7 +35,7 @@ async function fixture(
   body: string,
 ): Promise<HermesRuntimeOptions> {
   const directory = await mkdtemp(join(tmpdir(), "sokosumi-hermes-test-"));
-  context.after(() => rm(directory, { recursive: true, force: true }));
+  context.onTestFinished(() => rm(directory, { recursive: true, force: true }));
   const executable = join(directory, "hermes.cjs");
   await writeFile(executable, `#!${process.execPath}\n${body}\n`, {
     mode: 0o700,
@@ -88,7 +86,7 @@ test(
     for (const [key, value] of Object.entries(secrets)) {
       const previous = process.env[key];
       process.env[key] = value;
-      context.after(() => {
+      context.onTestFinished(() => {
         if (previous === undefined) delete process.env[key];
         else process.env[key] = previous;
       });
@@ -170,7 +168,7 @@ for (const overrides of [
       ]) {
         const previous = process.env[name];
         process.env[name] = "parent-secret";
-        context.after(() => {
+        context.onTestFinished(() => {
           if (previous === undefined) delete process.env[name];
           else process.env[name] = previous;
         });
@@ -446,7 +444,7 @@ test(
       task: TASK,
     });
     const timer = setTimeout(() => controller.abort(), 50);
-    context.after(() => clearTimeout(timer));
+    context.onTestFinished(() => clearTimeout(timer));
     await assert.rejects(operation, /aborted/);
     await assert.rejects(
       executeHermesTask({ ...options, signal: controller.signal, task: TASK }),

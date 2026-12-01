@@ -6,6 +6,7 @@ import {
 } from "@sokosumi/database";
 
 import {
+  type DataRoomCompany,
   dataRoomCompanySchema,
   readDataRoomCompany,
 } from "@/schemas/data-room-company.schema";
@@ -58,6 +59,8 @@ export const dataRoomSchema = z
     title: z.union([z.string(), z.null()]),
     welcomeNote: z.union([z.string(), z.null()]),
     company: z.union([dataRoomCompanySchema, z.null()]),
+    /** The company comes from the workspace's Company profile, so the room's own is not editable here. */
+    companyFromProfile: z.boolean(),
     logoFileId: z.union([z.string(), z.null()]),
     allowedDomains: z.array(z.string()),
     expiresAt: isoDate,
@@ -71,7 +74,15 @@ export const dataRoomSchema = z
 
 export const dataRoomsSchema = z.array(dataRoomSchema).openapi("DataRooms");
 
-export function toDataRoomDto(room: DataRoom): z.infer<typeof dataRoomSchema> {
+/**
+ * The room as its owner sees it. `profileLegal` is the workspace's Company
+ * profile, which every room shows in place of its own `company` once it
+ * exists (docs/adr/0088-company-tab.md).
+ */
+export function toDataRoomDto(
+  room: DataRoom,
+  profileLegal: DataRoomCompany | null = null,
+): z.infer<typeof dataRoomSchema> {
   return {
     id: room.id,
     folderPath: room.folderPath,
@@ -79,7 +90,8 @@ export function toDataRoomDto(room: DataRoom): z.infer<typeof dataRoomSchema> {
     token: room.token,
     title: room.title,
     welcomeNote: room.welcomeNote,
-    company: readDataRoomCompany(room.company),
+    company: profileLegal ?? readDataRoomCompany(room.company),
+    companyFromProfile: profileLegal !== null,
     logoFileId: room.logoFileId,
     allowedDomains: room.allowedDomains,
     expiresAt: room.expiresAt?.toISOString() ?? null,

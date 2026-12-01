@@ -10,14 +10,21 @@ import {
   planningMetaOf,
   postWritten,
 } from "@/helpers/cmo-post-plan";
+import type { evaluateWithJev } from "@/lib/soko-bot/jev";
 import { persistedToolResult } from "@/lib/soko-bot/persisted-value";
 
-vi.mock("@/lib/db/prisma", () => ({ default: {} }));
+const prismaMock = vi.hoisted(() => ({
+  sokoBotToolCall: { findMany: vi.fn() },
+}));
+
+vi.mock("@/lib/db/prisma", () => ({ default: prismaMock }));
 
 const {
   cmoApplyReceipt,
   cmoChangeOps,
+  cmoPatchProductionEntryIds,
   hasSourceResultTruncation,
+  loadTurnSourceExcerpts,
   ownerChatAuthorizesCandidate,
   ownerChatRequestsChange,
   summarizeCandidateChanges,
@@ -525,6 +532,381 @@ describe("ownerChatRequestsChange (G2)", () => {
     );
     expect(empty.approved).toBe(false);
     expect(unused).not.toHaveBeenCalled();
+
+    const tooLongProposed = await ownerChatRequestsChange(
+      {
+        ownerMessage: "Update our pricing posts.",
+        proposedChange: "x".repeat(4_001),
+      },
+      unused as never,
+    );
+    expect(tooLongProposed).toMatchObject({ approved: false, costUsd: 0 });
+    expect(unused).not.toHaveBeenCalled();
+  });
+
+  it("passes bounded in-turn sourceExcerpts and currentDate/timeZone and instructs Jev to allow grounded operational details and clarifying-question replies", async () => {
+    let capturedInput:
+      | {
+          state: Record<string, unknown>;
+          questions: Record<string, { instructions: string }>;
+          timeoutMs?: number;
+        }
+      | undefined;
+    const inspectEval = vi.fn(
+      async (input: {
+        state: Record<string, unknown>;
+        questions: Record<string, { instructions: string }>;
+        timeoutMs?: number;
+      }) => {
+        capturedInput = input;
+        return {
+          answers: new Map([
+            [
+              "asksToApplyChange",
+              { type: "boolean" as const, probability: 0.94 },
+            ],
+            [
+              "matchesOwnerRequest",
+              { type: "boolean" as const, probability: 0.93 },
+            ],
+          ]),
+          costUsd: 0.00002,
+        };
+      },
+    );
+
+    const longBody = "Metric detail ".repeat(300);
+    const result = await ownerChatRequestsChange(
+      {
+        ownerMessage:
+          "It's our self-serve analytics module, goes live next Tuesday — update the calendar around it.",
+        proposedChange:
+          "Add launch posts on 2026-12-08 for entry e-launch-1 citing the 4.2% benchmark from the attached report and shift existing slot e-4.",
+        previousAssistantReply:
+          "What are you launching and when does it go live so I can update the schedule?",
+        sourceExcerpts: [
+          {
+            tool: "read_file",
+            target: "file-1",
+            targetName: "launch-notes.pdf",
+            content: longBody,
+          },
+          {
+            tool: "list_social_post_statistics",
+            target: "linkedin",
+            content: "Top post: 4.2% engagement, 840 impressions.",
+          },
+          {
+            tool: "read_file",
+            target: "file-2",
+            targetName: "clipped.pdf",
+            content: "Should never be sent when truncated",
+            truncated: true,
+          },
+        ],
+        currentDate: "2026-12-03 (Thursday)",
+        timeZone: "America/New_York",
+      },
+      inspectEval as never,
+    );
+
+    expect(result).toEqual({ approved: true, costUsd: 0.00002 });
+    expect(capturedInput?.timeoutMs).toBe(6_000);
+    expect(capturedInput?.state).toMatchObject({
+      currentDate: "2026-12-03 (Thursday)",
+      timeZone: "America/New_York",
+    });
+    const sentSources = capturedInput?.state.sourceExcerpts as Array<
+      Record<string, unknown>
+    >;
+    expect(sentSources).toHaveLength(3);
+    expect(typeof sentSources[0]?.content).toBe("string");
+    expect((sentSources[0]?.content as string).length).toBeLessThanOrEqual(
+      2_500,
+    );
+    expect(sentSources[1]).toMatchObject({
+      tool: "list_social_post_statistics",
+      target: "linkedin",
+      content: "Top post: 4.2% engagement, 840 impressions.",
+    });
+    // Truncated external sources forward metadata only, never clipped content.
+    expect(sentSources[2]).toEqual({
+      tool: "read_file",
+      target: "file-2",
+      targetName: "clipped.pdf",
+      truncated: true,
+    });
+    expect(capturedInput?.questions.asksToApplyChange?.instructions).toContain(
+      "clarifying follow-up question",
+    );
+    expect(
+      capturedInput?.questions.matchesOwnerRequest?.instructions,
+    ).toContain("sourceExcerpts");
+    expect(
+      capturedInput?.questions.matchesOwnerRequest?.instructions,
+    ).toContain("expected operational details");
+    expect(
+      capturedInput?.questions.matchesOwnerRequest?.instructions,
+    ).toContain("adding paid ads or raising budget");
+  });
+
+  it("caps total sourceExcerpts chars passed into ownerChatRequestsChange at 12,000", async () => {
+    let capturedSources: Array<Record<string, unknown>> = [];
+    const inspectEval = vi.fn(
+      async (input: { state: Record<string, unknown> }) => {
+        capturedSources =
+          (input.state.sourceExcerpts as Array<Record<string, unknown>>) ?? [];
+        return {
+          answers: new Map([
+            [
+              "asksToApplyChange",
+              { type: "boolean" as const, probability: 0.92 },
+            ],
+            [
+              "matchesOwnerRequest",
+              { type: "boolean" as const, probability: 0.92 },
+            ],
+          ]),
+          costUsd: 0.00001,
+        };
+      },
+    );
+    await ownerChatRequestsChange(
+      {
+        ownerMessage: "Update next week's posts using the research reads.",
+        proposedChange: "Update next week's posts with the findings.",
+        sourceExcerpts: Array.from({ length: 8 }, (_, index) => ({
+          tool: "read_calendar",
+          target: `week-${index}`,
+          content: `w${index} `.repeat(1_000),
+        })),
+      },
+      inspectEval as never,
+    );
+    const totalChars = capturedSources.reduce(
+      (sum, item) =>
+        sum + (typeof item.content === "string" ? item.content.length : 0),
+      0,
+    );
+    expect(totalChars).toBeLessThanOrEqual(12_000);
+    expect(totalChars).toBeGreaterThan(0);
+  });
+
+  it("explains brief-owner-message vs detailed-operational-brief asymmetry while preserving fail-closed scope guardrails", async () => {
+    let capturedInstructions = "";
+    const inspectEval = vi.fn<typeof evaluateWithJev>(async (input) => {
+      const q = input.questions.matchesOwnerRequest;
+      capturedInstructions = q?.instructions ?? "";
+      return {
+        answers: new Map([
+          ["asksToApplyChange", { type: "boolean", probability: 0.96 }],
+          ["matchesOwnerRequest", { type: "boolean", probability: 0.94 }],
+        ]),
+        costUsd: 0.00002,
+      };
+    });
+
+    const detailedBrief = [
+      "Shift the launch sequence to Thursday 2026-12-03 across existing active channels:",
+      "- Update entry e-teaser-1 (LinkedIn post) to Wednesday 2026-12-02 09:00 with a short pre-launch teaser hook announcing tomorrow's release.",
+      "- Move entry e-launch-1 (LinkedIn post) and entry e-launch-2 (X thread) from Tuesday 2026-12-01 to Thursday 2026-12-03 09:00 with launch-day announcement titles and copy.",
+      "- Shift entry e-followup-1 (LinkedIn carousel) to Friday 2026-12-04 10:00 as a post-launch walkthrough highlighting key workflow improvements.",
+      "- Keep all unrelated calendar entries, channel cadences, and ad settings untouched.",
+    ].join(" ");
+    expect(detailedBrief.length).toBeGreaterThan(500);
+
+    const approved = await ownerChatRequestsChange(
+      {
+        ownerMessage: "Push the launch to Thursday.",
+        proposedChange: detailedBrief,
+        currentDate: "2026-12-01 (Tuesday)",
+        timeZone: "UTC",
+      },
+      inspectEval,
+    );
+    expect(approved).toEqual({ approved: true, costUsd: 0.00002 });
+    expect(capturedInstructions).toContain(
+      "Default to yes whenever proposedChange faithfully executes what ownerMessage asked",
+    );
+    expect(capturedInstructions).toContain(
+      "A brief owner request naturally expands into expected operational details",
+    );
+    expect(capturedInstructions).toContain(
+      "pre-launch teaser/launch-day/post-launch follow-up slots",
+    );
+    expect(capturedInstructions).toContain(
+      "concrete channel split or cadence adjustment",
+    );
+    expect(capturedInstructions).toContain(
+      "adding paid ads or raising budget when not asked",
+    );
+    expect(capturedInstructions).toContain(
+      "activating new channels not asked for",
+    );
+    expect(capturedInstructions).toContain(
+      "contradicts an explicit refusal or constraint",
+    );
+    expect(capturedInstructions).toContain("unverified dates or facts");
+
+    // Calibrated threshold boundaries: asks >= 0.75, scope >= 0.60; 50/50 fails closed.
+    const calibratedApprove = await ownerChatRequestsChange(
+      {
+        ownerMessage: "Push the launch to Thursday.",
+        proposedChange: detailedBrief,
+      },
+      vi.fn<typeof evaluateWithJev>(async () => ({
+        answers: new Map([
+          ["asksToApplyChange", { type: "boolean", probability: 0.75 }],
+          ["matchesOwnerRequest", { type: "boolean", probability: 0.6 }],
+        ]),
+        costUsd: 0.00001,
+      })),
+    );
+    expect(calibratedApprove).toEqual({ approved: true, costUsd: 0.00001 });
+
+    const askBelowThreshold = await ownerChatRequestsChange(
+      {
+        ownerMessage: "Maybe we could move the launch?",
+        proposedChange: detailedBrief,
+      },
+      vi.fn<typeof evaluateWithJev>(async () => ({
+        answers: new Map([
+          ["asksToApplyChange", { type: "boolean", probability: 0.74 }],
+          ["matchesOwnerRequest", { type: "boolean", probability: 0.9 }],
+        ]),
+        costUsd: 0.00001,
+      })),
+    );
+    expect(askBelowThreshold).toMatchObject({
+      approved: false,
+      reason: expect.stringContaining("did not ask to apply"),
+    });
+
+    const scopeUncertain = await ownerChatRequestsChange(
+      {
+        ownerMessage: "Push the launch to Thursday.",
+        proposedChange: detailedBrief,
+      },
+      vi.fn<typeof evaluateWithJev>(async () => ({
+        answers: new Map([
+          ["asksToApplyChange", { type: "boolean", probability: 0.95 }],
+          ["matchesOwnerRequest", { type: "boolean", probability: 0.59 }],
+        ]),
+        costUsd: 0.00001,
+      })),
+    );
+    expect(scopeUncertain).toMatchObject({
+      approved: false,
+      reason: expect.stringContaining("went beyond"),
+    });
+
+    const unrequestedAds = await ownerChatRequestsChange(
+      {
+        ownerMessage: "Push the launch to Thursday.",
+        proposedChange:
+          "Move launch to Thursday and add a $500/week paid search ad campaign.",
+      },
+      vi.fn<typeof evaluateWithJev>(async () => ({
+        answers: new Map([
+          ["asksToApplyChange", { type: "boolean", probability: 0.95 }],
+          ["matchesOwnerRequest", { type: "boolean", probability: 0.18 }],
+        ]),
+        costUsd: 0.00001,
+      })),
+    );
+    expect(unrequestedAds).toMatchObject({
+      approved: false,
+      reason: expect.stringContaining("went beyond"),
+    });
+
+    const unrequestedChannel = await ownerChatRequestsChange(
+      {
+        ownerMessage: "Push the launch to Thursday.",
+        proposedChange:
+          "Move launch to Thursday and activate TikTok with 5 weekly videos.",
+      },
+      vi.fn<typeof evaluateWithJev>(async () => ({
+        answers: new Map([
+          ["asksToApplyChange", { type: "boolean", probability: 0.94 }],
+          ["matchesOwnerRequest", { type: "boolean", probability: 0.22 }],
+        ]),
+        costUsd: 0.00001,
+      })),
+    );
+    expect(unrequestedChannel).toMatchObject({
+      approved: false,
+      reason: expect.stringContaining("went beyond"),
+    });
+
+    const exploratory = await ownerChatRequestsChange(
+      {
+        ownerMessage: "Should we push the launch to Thursday or keep Tuesday?",
+        proposedChange: "Move the launch posts to Thursday.",
+      },
+      vi.fn<typeof evaluateWithJev>(async () => ({
+        answers: new Map([
+          ["asksToApplyChange", { type: "boolean", probability: 0.12 }],
+          ["matchesOwnerRequest", { type: "boolean", probability: 0.88 }],
+        ]),
+        costUsd: 0.00001,
+      })),
+    );
+    expect(exploratory).toMatchObject({
+      approved: false,
+      reason: expect.stringContaining("did not ask to apply"),
+    });
+  });
+
+  it("clarifies imperative material-attach commands as apply asks while keeping exploratory questions rejected", async () => {
+    let asksInstructions = "";
+    const evalImperative = vi.fn<typeof evaluateWithJev>(async (input) => {
+      asksInstructions = input.questions.asksToApplyChange?.instructions ?? "";
+      return {
+        answers: new Map([
+          ["asksToApplyChange", { type: "boolean", probability: 0.88 }],
+          ["matchesOwnerRequest", { type: "boolean", probability: 0.9 }],
+        ]),
+        costUsd: 0.00001,
+      };
+    });
+
+    const imperativeResult = await ownerChatRequestsChange(
+      {
+        ownerMessage:
+          "I recorded a product walkthrough video, use it: https://example.com/walkthrough",
+        proposedChange:
+          "Attach the product walkthrough video link to this week's announcement post.",
+      },
+      evalImperative,
+    );
+    expect(imperativeResult).toEqual({ approved: true, costUsd: 0.00001 });
+    expect(asksInstructions).toContain("use it");
+    expect(asksInstructions).toContain("use this");
+    expect(asksInstructions).toContain("put this in");
+    expect(asksInstructions).toContain("update with this");
+    expect(asksInstructions).toContain("any ideas?");
+    expect(asksInstructions).toContain("what do you think?");
+    expect(asksInstructions).toContain("should we...?");
+
+    const exploratoryAttach = await ownerChatRequestsChange(
+      {
+        ownerMessage:
+          "I recorded a product walkthrough video, any ideas how we could use it?",
+        proposedChange:
+          "Attach the product walkthrough video link to this week's announcement post.",
+      },
+      vi.fn<typeof evaluateWithJev>(async () => ({
+        answers: new Map([
+          ["asksToApplyChange", { type: "boolean", probability: 0.14 }],
+          ["matchesOwnerRequest", { type: "boolean", probability: 0.85 }],
+        ]),
+        costUsd: 0.00001,
+      })),
+    );
+    expect(exploratoryAttach).toMatchObject({
+      approved: false,
+      reason: expect.stringContaining("did not ask to apply"),
+    });
   });
 });
 
@@ -1158,6 +1540,163 @@ describe("summarizeCandidateChanges & ownerChatAuthorizesCandidate (F4)", () => 
     expect(groundInstructions).toContain(
       "unrelated truncated or paginated source",
     );
+    expect(groundInstructions).toContain(
+      "Ignore old replaced values before '->' or in 'from'",
+    );
+    expect(matchInstructions).toContain(
+      "Default to yes whenever candidateSummary",
+    );
+    expect(matchInstructions).toContain(
+      "shifting or adding pre-launch teaser/launch-day/follow-up posts",
+    );
+    expect(matchInstructions).toContain(
+      "updating channel cadences/splits and replacing or materializing drafts on the target channel",
+    );
+    expect(matchInstructions).toContain(
+      "adds unrequested paid ads, budget, or new channels",
+    );
+
+    // Terse owner message with structured launch-sequence candidate diff:
+    // approves at calibrated 0.60 threshold, fails closed at 0.59 / 0.35 / Jev outage.
+    const launchBase = marketingStrategyPlanSchema.parse({
+      ...basePlan,
+      calendar: [
+        entry("e-teaser", "2026-12-01", "linkedin"),
+        entry("e-launch", "2026-12-02", "x"),
+        entry("e-followup", "2026-12-03", "linkedin"),
+      ],
+    });
+    const launchCandidate = marketingStrategyPlanSchema.parse({
+      ...basePlan,
+      calendar: [
+        entry("e-teaser", "2026-12-02", "linkedin"),
+        entry("e-launch", "2026-12-03", "x"),
+        entry("e-followup", "2026-12-05", "linkedin"),
+      ],
+      changes: ["Shifted launch sequence around Thursday 2026-12-03"],
+    });
+    const launchOps = cmoChangeOps({
+      base: launchBase.calendar,
+      candidate: launchCandidate.calendar,
+      posts: [
+        post("p-t", "e-teaser", "2026-12-01T09:00:00Z", {
+          provider: "linkedin",
+        }),
+        post("p-l", "e-launch", "2026-12-02T09:00:00Z", { provider: "x" }),
+        post("p-f", "e-followup", "2026-12-03T09:00:00Z", {
+          provider: "linkedin",
+        }),
+      ],
+      timeZone: "UTC",
+      now: new Date("2026-11-30T12:00:00Z"),
+    });
+    const launchSummary = summarizeCandidateChanges({
+      basePlan: launchBase,
+      candidatePlan: launchCandidate,
+      ops: launchOps,
+      timeZone: "UTC",
+    });
+    const launchApproved = await ownerChatAuthorizesCandidate(
+      {
+        ownerMessage: "Push the launch to Thursday.",
+        currentDate: "2026-12-01 (Tuesday)",
+        timeZone: "UTC",
+        candidateSummary: launchSummary,
+      },
+      vi.fn<typeof evaluateWithJev>(async () => ({
+        answers: new Map([
+          [
+            "candidateMatchesOwnerRequest",
+            { type: "boolean", probability: 0.65 },
+          ],
+          ["candidateFactsGrounded", { type: "boolean", probability: 0.68 }],
+        ]),
+        costUsd: 0.00001,
+      })),
+    );
+    expect(launchApproved).toEqual({ approved: true, costUsd: 0.00001 });
+
+    const launchBorderlineRejected = await ownerChatAuthorizesCandidate(
+      {
+        ownerMessage: "Push the launch to Thursday.",
+        currentDate: "2026-12-01 (Tuesday)",
+        timeZone: "UTC",
+        candidateSummary: launchSummary,
+      },
+      vi.fn<typeof evaluateWithJev>(async () => ({
+        answers: new Map([
+          [
+            "candidateMatchesOwnerRequest",
+            { type: "boolean", probability: 0.59 },
+          ],
+          ["candidateFactsGrounded", { type: "boolean", probability: 0.96 }],
+        ]),
+        costUsd: 0.00001,
+      })),
+    );
+    expect(launchBorderlineRejected).toMatchObject({
+      approved: false,
+      reason: expect.stringContaining("beyond what the owner asked"),
+    });
+
+    const launchGroundBorderlineRejected = await ownerChatAuthorizesCandidate(
+      {
+        ownerMessage: "Push the launch to Thursday.",
+        currentDate: "2026-12-01 (Tuesday)",
+        timeZone: "UTC",
+        candidateSummary: launchSummary,
+      },
+      vi.fn<typeof evaluateWithJev>(async () => ({
+        answers: new Map([
+          [
+            "candidateMatchesOwnerRequest",
+            { type: "boolean", probability: 0.92 },
+          ],
+          ["candidateFactsGrounded", { type: "boolean", probability: 0.59 }],
+        ]),
+        costUsd: 0.00001,
+      })),
+    );
+    expect(launchGroundBorderlineRejected).toMatchObject({
+      approved: false,
+      reason: expect.stringContaining("facts or prices"),
+    });
+
+    const launchScopeRejected = await ownerChatAuthorizesCandidate(
+      {
+        ownerMessage: "Push the launch to Thursday.",
+        currentDate: "2026-12-01 (Tuesday)",
+        timeZone: "UTC",
+        candidateSummary: launchSummary,
+      },
+      vi.fn<typeof evaluateWithJev>(async () => ({
+        answers: new Map([
+          [
+            "candidateMatchesOwnerRequest",
+            { type: "boolean", probability: 0.35 },
+          ],
+          ["candidateFactsGrounded", { type: "boolean", probability: 0.96 }],
+        ]),
+        costUsd: 0.00001,
+      })),
+    );
+    expect(launchScopeRejected).toMatchObject({
+      approved: false,
+      reason: expect.stringContaining("beyond what the owner asked"),
+    });
+
+    const launchJevFailure = await ownerChatAuthorizesCandidate(
+      {
+        ownerMessage: "Push the launch to Thursday.",
+        currentDate: "2026-12-01 (Tuesday)",
+        timeZone: "UTC",
+        candidateSummary: launchSummary,
+      },
+      vi.fn<typeof evaluateWithJev>(async () => {
+        throw new Error("jev unavailable");
+      }),
+    );
+    expect(launchJevFailure).toMatchObject({ approved: false, costUsd: 0 });
 
     // An unrelated paginated source (e.g. read_chat hasMore: true) does NOT veto
     // an owner-supplied fact before calling Jev; per-source `truncated: true` is forwarded.
@@ -2435,5 +2974,322 @@ describe("summarizeCandidateChanges & ownerChatAuthorizesCandidate (F4)", () => 
         )
       ).approved,
     ).toBe(false);
+  });
+
+  it("loads internal CMO context reads cleanly alongside external reads without causing spurious truncation blocks", async () => {
+    prismaMock.sokoBotToolCall.findMany.mockResolvedValueOnce([
+      {
+        capability: "read_file",
+        input: { fileId: "file-pricing" },
+        result: { name: "pricing.pdf", text: "Pro plan is $49/month." },
+      },
+      {
+        capability: "list_social_posts",
+        input: { network: "linkedin" },
+        result: {
+          posts: [{ id: "post-1", text: "Old post" }],
+          hasMore: true,
+          nextCursor: "cursor-2",
+        },
+      },
+      {
+        capability: "list_social_post_statistics",
+        input: { network: "x" },
+        result: {
+          output: `Engagement summary: 4.5% rate. ${"row ".repeat(1_200)}`,
+        },
+      },
+      {
+        capability: "get_social_post",
+        input: { postId: "post-99" },
+        result: { id: "post-99", text: "Scheduled post copy." },
+      },
+    ]);
+
+    const loaded = await loadTurnSourceExcerpts("turn-mixed");
+    expect(loaded.truncated).toBe(false);
+    expect(loaded.excerpts).toHaveLength(4);
+    expect(loaded.excerpts[0]).toMatchObject({
+      tool: "read_file",
+      target: "file-pricing",
+      targetName: "pricing.pdf",
+    });
+    expect(loaded.excerpts[0]?.truncated).toBeUndefined();
+    // Paginated internal CMO reads stay usable (never marked truncated).
+    expect(loaded.excerpts[1]).toMatchObject({
+      tool: "list_social_posts",
+      target: "linkedin",
+    });
+    expect(loaded.excerpts[1]?.truncated).toBeUndefined();
+    // Long internal CMO context reads are clipped cleanly within cap.
+    expect(loaded.excerpts[2]?.tool).toBe("list_social_post_statistics");
+    expect(loaded.excerpts[2]?.content.length).toBeLessThanOrEqual(3_000);
+    expect(loaded.excerpts[2]?.truncated).toBeUndefined();
+    expect(loaded.excerpts[3]).toMatchObject({
+      tool: "get_social_post",
+      target: "post-99",
+    });
+
+    // External read overflow still fails closed with truncated: true.
+    prismaMock.sokoBotToolCall.findMany.mockResolvedValueOnce([
+      {
+        capability: "read_file",
+        input: { fileId: "huge-file" },
+        result: { output: "a".repeat(24_001) },
+      },
+      {
+        capability: "read_calendar",
+        input: { part: "calendar" },
+        result: { entries: [] },
+      },
+    ]);
+    const overflow = await loadTurnSourceExcerpts("turn-overflow");
+    expect(overflow.truncated).toBe(true);
+  });
+
+  it("prevents stale figures in internal CMO reads from grounding external-source requests while allowing internal reads without external sources", async () => {
+    const positiveStub = vi.fn(async () => ({
+      answers: new Map([
+        [
+          "candidateMatchesOwnerRequest",
+          { type: "boolean" as const, probability: 0.95 },
+        ],
+        [
+          "candidateFactsGrounded",
+          { type: "boolean" as const, probability: 0.95 },
+        ],
+      ]),
+      costUsd: 0.00001,
+    }));
+    const makeSummary = (newLine: string) =>
+      summarizeCandidateChanges({
+        basePlan,
+        candidatePlan: marketingStrategyPlanSchema.parse({
+          ...basePlan,
+          calendar: [entry("e-1", "2026-12-05", "x", { brief: newLine })],
+        }),
+        ops: [],
+        timeZone: "UTC",
+      });
+
+    // External source requested ("the attached price sheet"), but only an old
+    // internal social post had $199 — must fail closed (even when owner names "LinkedIn").
+    const blocked = await ownerChatAuthorizesCandidate(
+      {
+        ownerMessage:
+          "Update our LinkedIn post using the attached price sheet.",
+        sourceExcerpts: [
+          {
+            tool: "list_social_posts",
+            target: "linkedin",
+            content: "Old launch copy: $199/month.",
+          },
+        ],
+        candidateSummary: makeSummary("New price: $199/month."),
+      },
+      positiveStub as never,
+    );
+    expect(blocked.approved).toBe(false);
+    expect(positiveStub).not.toHaveBeenCalled();
+
+    // Named external filename (`tiers.pdf`) unread + internal `list_social_posts(target: "linkedin")`
+    // containing stale `$9` must still fail closed (`approved: false`).
+    const blockedNamedFile = await ownerChatAuthorizesCandidate(
+      {
+        ownerMessage: "Update our LinkedIn post using tiers.pdf.",
+        sourceExcerpts: [
+          {
+            tool: "list_social_posts",
+            target: "linkedin",
+            content: "Old promo price: $9/month.",
+          },
+        ],
+        candidateSummary: makeSummary("Promo price: $9/month."),
+      },
+      positiveStub as never,
+    );
+    expect(blockedNamedFile.approved).toBe(false);
+    expect(positiveStub).not.toHaveBeenCalled();
+
+    // Truncated attached PDF (`incompleteSources`) + internal `list_social_posts(target: "linkedin")`
+    // must stay fail-closed (internal read never clears `hasBlockingIncompleteSource`).
+    const blockedTruncatedPdf = await ownerChatAuthorizesCandidate(
+      {
+        ownerMessage: "Update our LinkedIn post using the attached PDF.",
+        sourceExcerpts: [
+          {
+            tool: "read_file",
+            target: "file-pdf-1",
+            targetName: "sheet.pdf",
+            content: "Partial preview...",
+            truncated: true,
+          },
+          {
+            tool: "list_social_posts",
+            target: "linkedin",
+            content: "Old post copy.",
+          },
+        ],
+        candidateSummary: makeSummary("Updated headline copy."),
+      },
+      positiveStub as never,
+    );
+    expect(blockedTruncatedPdf.approved).toBe(false);
+    expect(positiveStub).not.toHaveBeenCalled();
+
+    // Pure internal CMO context reads (naming "calendar" / "LinkedIn" without external sources):
+    // must NOT falsely match `ownerMatchesSource` or block Brand Brain / strategy / stats figures.
+    const allowedBrandBrain = await ownerChatAuthorizesCandidate(
+      {
+        ownerMessage:
+          "Shift next week's calendar and LinkedIn post to focus on our reliability.",
+        sourceExcerpts: [
+          {
+            tool: "read_calendar",
+            target: "calendar",
+            content: "Entry e-1 on 2026-12-05.",
+          },
+          {
+            tool: "list_social_posts",
+            target: "linkedin",
+            content: "Prior LinkedIn post copy.",
+          },
+        ],
+        candidateSummary: makeSummary("Backed by 99.9% uptime."),
+      },
+      positiveStub as never,
+    );
+    expect(allowedBrandBrain.approved).toBe(true);
+    expect(positiveStub).toHaveBeenCalledTimes(1);
+
+    const allowedStats = await ownerChatAuthorizesCandidate(
+      {
+        ownerMessage: "Update our LinkedIn post with last week metrics.",
+        sourceExcerpts: [
+          {
+            tool: "list_social_posts",
+            target: "linkedin",
+            content: "Old LinkedIn post.",
+          },
+          {
+            tool: "list_social_post_statistics",
+            target: "linkedin",
+            content: "Engagement rate jumped to 43% last week.",
+          },
+        ],
+        candidateSummary: makeSummary("Last week hit 43% engagement."),
+      },
+      positiveStub as never,
+    );
+    expect(allowedStats.approved).toBe(true);
+    expect(positiveStub).toHaveBeenCalledTimes(2);
+
+    const allowedInternalMath = await ownerChatAuthorizesCandidate(
+      {
+        ownerMessage: "Cut our LinkedIn ad budget by 20%.",
+        previousAssistantReply: "Current LinkedIn ad budget is $500/month.",
+        sourceExcerpts: [
+          {
+            tool: "list_social_posts",
+            target: "linkedin",
+            content: "Prior post.",
+          },
+          {
+            tool: "read_strategy",
+            target: "strategy",
+            content: "LinkedIn budget: $500/month.",
+          },
+        ],
+        candidateSummary: makeSummary("LinkedIn budget: $400/month."),
+      },
+      positiveStub as never,
+    );
+    expect(allowedInternalMath.approved).toBe(true);
+    expect(positiveStub).toHaveBeenCalledTimes(3);
+  });
+});
+
+describe("cmoPatchProductionEntryIds", () => {
+  const untouchedAd = entry("ad-untouched", "2026-12-10", "google_ads", {
+    format: "search_ad",
+    title: "Pre-existing search ad",
+  });
+  const socialEntry = entry("li-1", "2026-12-08", "linkedin", {
+    format: "post",
+    title: "Existing LinkedIn post",
+  });
+
+  it("returns empty when a mid-month patch only moves or cancels posts alongside untouched pre-existing unmaterialized file pieces", () => {
+    expect(
+      cmoPatchProductionEntryIds({
+        base: [socialEntry, untouchedAd],
+        candidate: [{ ...socialEntry, date: "2026-12-09" }, untouchedAd],
+        appliedOps: [
+          { kind: "move", entryId: "li-1" },
+          { kind: "cancel", entryId: "li-removed" },
+        ],
+        sameMonth: true,
+        timeZone: "UTC",
+        now: NOW,
+      }),
+    ).toEqual([]);
+  });
+
+  it("includes only created, updated, or swapped social entries and newly added or modified upcoming file pieces", () => {
+    const skippedAd = entry("ad-unskipped", "2026-12-12", "google_ads", {
+      format: "search_ad",
+      status: "skipped",
+      title: "Paused search ad",
+    });
+    const editedNewsletter = entry("nl-edited", "2026-12-14", "newsletter", {
+      format: "issue",
+      title: "December roundup",
+    });
+    const newAd = entry("ad-new", "2026-12-16", "google_ads", {
+      format: "search_ad",
+      title: "New launch search ad",
+    });
+
+    expect(
+      cmoPatchProductionEntryIds({
+        base: [socialEntry, untouchedAd, skippedAd, editedNewsletter],
+        candidate: [
+          socialEntry,
+          untouchedAd,
+          { ...skippedAd, status: "idea" },
+          { ...editedNewsletter, title: "Updated December launch issue" },
+          newAd,
+        ],
+        appliedOps: [
+          { kind: "move", entryId: "li-moved" },
+          { kind: "create", entryId: "li-created" },
+          { kind: "update", entryId: "li-updated" },
+          { kind: "swap", entryId: "li-swapped" },
+        ],
+        sameMonth: true,
+        timeZone: "UTC",
+        now: NOW,
+      }),
+    ).toEqual([
+      "li-created",
+      "li-updated",
+      "li-swapped",
+      "ad-unskipped",
+      "nl-edited",
+      "ad-new",
+    ]);
+  });
+
+  it("includes all upcoming file pieces when applying across a new month", () => {
+    expect(
+      cmoPatchProductionEntryIds({
+        base: [untouchedAd],
+        candidate: [untouchedAd],
+        appliedOps: [],
+        sameMonth: false,
+        timeZone: "UTC",
+        now: NOW,
+      }),
+    ).toEqual(["ad-untouched"]);
   });
 });

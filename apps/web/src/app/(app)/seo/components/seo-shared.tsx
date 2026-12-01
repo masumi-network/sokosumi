@@ -3,7 +3,7 @@
 import type { ProjectSeoWorkspace } from "@sokosumi/core-client";
 import { ArrowUpRight, ChevronDown, ChevronRight, Plus } from "lucide-react";
 import Link from "next/link";
-import { useTranslations } from "next-intl";
+import { useLocale, useTranslations } from "next-intl";
 import { Fragment, type ReactNode } from "react";
 import { EmptyState } from "@/components/common/empty-state";
 import { Badge } from "@/components/ui/badge";
@@ -18,6 +18,7 @@ import {
   useSeoResultTranslations,
 } from "@/i18n/use-seo-result-translations";
 import { cn } from "@/lib/utils";
+import type { SeoPlanPriority } from "./seo-plan-message-model";
 
 export { SeoDate, SeoPeriod } from "./seo-date";
 
@@ -104,7 +105,12 @@ export function seoMarketName(
 }
 
 /** The lists of the Rankings tab; one shows at a time. */
-export type SeoRankingsSection = "keywords" | "ideas" | "competitors";
+export const SEO_RANKINGS_SECTIONS = [
+  "keywords",
+  "ideas",
+  "competitors",
+] as const;
+export type SeoRankingsSection = (typeof SEO_RANKINGS_SECTIONS)[number];
 
 /** Hides a list of the Rankings tab while another one is chosen. */
 export function seoSectionClass(shown: boolean) {
@@ -660,11 +666,16 @@ export const SEO_SEVERITY_MARK_CLASS: Record<
 /**
  * How much an issue affects search: a dot and a quiet line of text. The title
  * and the action of a row stay its loudest marks. The hint says what the level means.
+ * Labelled, the line says that the level is the severity of the issue the check found: beside the plan's own
+ * rating of a step, a bare level read as that rating. The severity is a result of the check, so it is English
+ * in every workspace.
  */
 export function SeoSeverity({
   severity,
+  labelled = false,
 }: {
   severity: "critical" | "major" | "minor";
+  labelled?: boolean;
 }) {
   const t = useSeoResultTranslations("App.Seo");
   return (
@@ -685,7 +696,9 @@ export function SeoSeverity({
           SEO_SEVERITY_MARK_CLASS[severity],
         )}
       />
-      {t(`severity.${severity}`)}
+      {labelled
+        ? `${t("issueSeverity.label")}: ${t(`issueSeverity.${severity}`)}`
+        : t(`severity.${severity}`)}
     </span>
   );
 }
@@ -699,5 +712,36 @@ export function SeoState({ children }: { children: ReactNode }) {
     >
       {children}
     </Badge>
+  );
+}
+
+/**
+ * The worker's rating of a plan step: a quiet line of text, high in the foreground weight. Only a plan that
+ * rated its steps shows one; an unrated step shows no rating, and never reads as low.
+ * Labelled, the line says that the rating is the plan's: beside the severity of the issue the step fixes, a bare
+ * level read as that severity. The rating is a label of the app, so it is in the reader's language.
+ */
+export function SeoPriority({
+  priority,
+  labelled = false,
+}: {
+  priority: SeoPlanPriority;
+  labelled?: boolean;
+}) {
+  const t = useTranslations("App.Seo");
+  const locale = useLocale();
+  return (
+    <span
+      lang={locale}
+      title={t(`planMessage.priorityHint.${priority}`)}
+      className={cn(
+        "shrink-0 whitespace-nowrap",
+        priority === "high" ? "font-medium" : "text-muted-foreground",
+      )}
+    >
+      {labelled
+        ? `${t("planMessage.priorityName")}: ${t(`planMessage.priority.${priority}`)}`
+        : t(`planMessage.priority.${priority}`)}
+    </span>
   );
 }

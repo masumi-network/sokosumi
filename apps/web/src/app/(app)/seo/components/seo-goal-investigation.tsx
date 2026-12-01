@@ -7,38 +7,81 @@ type FollowUp = SeoAuditBrief["followUps"][number];
 type Control = NonNullable<
   SeoAuditBrief["followUps"][number]["goalInvestigation"]
 >;
+const CHANNELS = ["organic", "direct"] as const;
+// A whole percent shows 5 and 4 events in 20,000 sessions as 0%.
+const RATE_SIGNIFICANT_DIGITS = 3;
+const PERIODS = [
+  ["before", "earlier"],
+  ["after", "selected"],
+] as const;
+
 export function SeoGoalInvestigation({ control }: { control: Control }) {
   const t = useSeoResultTranslations("App.Seo.brief.goalControl");
   return (
     <section lang="en" className="space-y-2 border-t pt-2">
       <h4 className="font-medium">{t("title", { event: control.event })}</h4>
-      <dl className="space-y-1">
-        {[control.before, control.after].map((period) => (
-          <div key={period.from}>
-            <dt>
-              <SeoPeriod report from={period.from} to={period.to} />
-            </dt>
-            <dd className="text-muted-foreground tabular-nums">
-              {t("rates", {
-                organic: seoResultFormat.number(period.organic.rate, {
-                  style: "percent",
-                  maximumFractionDigits: 1,
-                }),
-                organicSessions: period.organic.sessions,
-                direct: seoResultFormat.number(period.direct.rate, {
-                  style: "percent",
-                  maximumFractionDigits: 1,
-                }),
-                directSessions: period.direct.sessions,
-              })}
-            </dd>
-          </div>
-        ))}
-      </dl>
+      <p className="font-medium">{t(`verdict.${control.assessment}`)}</p>
+      <p>
+        <span className="text-muted-foreground">{t("recommendation")} </span>
+        {t(`recommendations.${control.assessment}`)}
+      </p>
+      <table className="w-full text-left tabular-nums">
+        <caption className="sr-only">
+          {t("title", { event: control.event })}
+        </caption>
+        <thead className="text-muted-foreground">
+          <tr>
+            <th scope="col" className="font-normal">
+              <span className="sr-only">{t("period")}</span>
+            </th>
+            {CHANNELS.map((channel) => (
+              <th key={channel} scope="col" className="font-normal">
+                {t(channel)}
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {PERIODS.map(([key, label]) => {
+            const period = control[key];
+            return (
+              <tr key={key} className="border-t align-top">
+                <th scope="row" className="py-1 pr-2 font-normal">
+                  <div>{t(label)}</div>
+                  <div className="text-muted-foreground">
+                    <SeoPeriod report from={period.from} to={period.to} />
+                  </div>
+                </th>
+                {CHANNELS.map((channel) => (
+                  <td key={channel} className="py-1 pr-2">
+                    <div className="font-medium">
+                      {seoResultFormat.number(period[channel].rate, {
+                        style: "percent",
+                        maximumSignificantDigits: RATE_SIGNIFICANT_DIGITS,
+                      })}
+                    </div>
+                    <div className="text-muted-foreground">
+                      {t("ofSessions", {
+                        // Core rounds the same way when it compares counts.
+                        events: Math.round(
+                          period[channel].sessions * period[channel].rate,
+                        ),
+                        count: period[channel].sessions,
+                      })}
+                    </div>
+                  </td>
+                ))}
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+      <p className="text-muted-foreground">
+        {t("basis", { event: control.event })}
+      </p>
       {control.weekdayMix === "uneven" && (
         <p className="text-muted-foreground">{t("weekdayMix")}</p>
       )}
-      <p>{t(control.assessment)}</p>
     </section>
   );
 }

@@ -263,6 +263,7 @@ function SeoAgentPanel({
     ),
     actions,
     report,
+    model.reviewDismissals,
   ).filter((item) => !item.strategy && !item.place);
   // During setup the banner waits until the first check runs: then the statistics are the next useful thing.
   // The setup card now keeps its own Google control while a check runs; the banner waits until setup ends.

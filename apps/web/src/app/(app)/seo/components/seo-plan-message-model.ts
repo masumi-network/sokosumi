@@ -6,9 +6,29 @@ import {
   SEO_ISSUE_SEVERITY_NAMES,
   type SeoIssueSeverity,
 } from "./seo-overview-model";
+import {
+  type SeoReviewTarget,
+  seoActionFindingsDismissed,
+  seoReviewDismissals,
+  seoReviewTargetId,
+} from "./seo-review-dismissals";
 
 type Report = ProjectSeoWorkspace["observations"][number];
+type PlanStep = NonNullable<Report["auditPlan"]>["steps"][number];
 type Status = ProjectSeoAction["status"];
+/** The worker's rating of a step; absent on plans written before it rated steps. */
+export type SeoPlanPriority = NonNullable<
+  NonNullable<Report["auditPlan"]>["steps"][number]["priority"]
+>;
+
+/**
+ * How a reader dismisses a step: a measurement, a step without an action, or one that stands on several
+ * actions, as a plan step; a step that stands on exactly one action through that action, so the Actions tab
+ * and the plan agree on one decision.
+ */
+export type SeoPlanStepReview =
+  | { kind: "plan_step"; target: SeoReviewTarget }
+  | { kind: "action"; action: ProjectSeoAction };
 
 /** An action the reader still has to decide on. */
 const WAITING: ReadonlySet<Status> = new Set(["recommended", "needs_review"]);
@@ -23,38 +43,60 @@ const DONE: ReadonlySet<Status> = new Set(["implemented", "verified"]);
  * report without a written plan: a plan needs its summary to read as one text.
  */
 export function seoPlanMessage(
-  workspace: Pick<ProjectSeoWorkspace, "actions">,
+  workspace: Pick<ProjectSeoWorkspace, "actions" | "reviewDismissals">,
   report: Report | undefined,
   severity: (action: ProjectSeoAction) => SeoIssueSeverity | null,
 ) {
   const plan = report?.auditPlan;
   if (!report || !plan?.summary || !plan.steps?.length) return null;
-  // A dismissed action is no recommendation: its step stays as text, as for an action a later check replaced.
+  const dismissed = seoReviewDismissals(workspace);
   const byId = new Map(
     workspace.actions
-      .filter(
-        (action) =>
-          action.observationId === report.id && action.dismissed !== true,
-      )
+      .filter((action) => action.observationId === report.id)
       .map((action) => [action.id, action]),
   );
+  // Every finding the fix is for was dismissed by the owner, also one carried from an earlier check with the same
+  // evidence: it is no recommendation, whatever the plan's writer proposed. A fix with an open finding stays, and
+  // so does one with a Task: its work is progress, not a recommendation.
+  const settled = (action: ProjectSeoAction) =>
+    seoActionFindingsDismissed(action, dismissed);
   const linked = new Set<ProjectSeoAction>();
-  const steps = plan.steps.map((step) => {
+  // Steps that stand only on such fixes. They leave the plan with their findings, and come back on their Restore.
+  const settledSteps = new Set<number>();
+  const steps = plan.steps.map((step, index): SeoPlanMessageStep => {
     // Linked fixes can be verified before the requested measurement has taken place.
-    const actions = (step.kind === "measure" ? [] : step.actionIds).flatMap(
-      (id) => {
-        // A later check can replace an action. Its step then stays as text.
-        const action = byId.get(id);
-        if (!action || (step.pageUrl && action.pageUrl !== step.pageUrl))
-          return [];
-        linked.add(action);
-        return [action];
-      },
+    const backing = (
+      step.kind === "measure" ? [] : [...new Set(step.actionIds)]
+    ).flatMap((id) => {
+      // A later check can replace an action. Its step then stays as text.
+      const action = byId.get(id);
+      if (!action || (step.pageUrl && action.pageUrl !== step.pageUrl))
+        return [];
+      return [action];
+    });
+    // A dismissed action is no recommendation: its step stays as text, as for an action a later check replaced.
+    const actions = backing.filter(
+      (action) => action.dismissed !== true && !settled(action),
     );
+    const single =
+      step.kind !== "measure" && backing.length === 1 ? backing[0] : null;
+    const planTarget = seoPlanStepTarget(report, index);
+    const review: SeoPlanStepReview = single
+      ? { kind: "action", action: single }
+      : { kind: "plan_step", target: planTarget };
+    const stepDismissed = single
+      ? single.dismissed === true
+      : dismissed.has(planTarget);
+    if (!stepDismissed) for (const action of backing) linked.add(action);
+    if (!stepDismissed && backing.length && backing.every(settled))
+      settledSteps.add(index);
     const severities = new Set(actions.map(severity));
     return {
       ...step,
+      index,
       actions,
+      review,
+      dismissed: stepDismissed,
       // The worst issue an action of the step fixes.
       severity:
         SEO_ISSUE_SEVERITY_NAMES.find((name) => severities.has(name)) ?? null,
@@ -66,22 +108,124 @@ export function seoPlanMessage(
             : ("open" as const),
     };
   });
-  return {
-    summary: plan.summary,
-    strategy: plan.strategy,
-    steps,
-    /** The actions that wait for the reader and that no step names. */
-    rest: workspace.actions.filter(
+  // The actions of this report that wait for the reader and that no step of the plan names, worst issue first.
+  const remaining = workspace.actions
+    .filter(
       (action) =>
+        action.observationId === report.id &&
         WAITING.has(action.status) &&
         action.dismissed !== true &&
+        !settled(action) &&
         !linked.has(action),
-    ).length,
+    )
+    .map((action) => ({ action, severity: severity(action) }))
+    .toSorted(
+      (a, b) => actionSeverityRank(b.severity) - actionSeverityRank(a.severity),
+    );
+  const visibleSteps = steps.filter(
+    (step) => !step.dismissed && !settledSteps.has(step.index),
+  );
+  // The writer explained the original first move. If its findings are dismissed, lead with the next active step's evidence.
+  const leadSettled = settledSteps.has(0);
+  return {
+    summary: leadSettled ? (visibleSteps[0]?.why ?? "") : plan.summary,
+    strategy: leadSettled ? undefined : plan.strategy,
+    ...seoPlanReasoning(leadSettled ? {} : plan),
+    steps: visibleSteps,
+    dismissedSteps: steps.filter((step) => step.dismissed),
+    remaining,
   };
+}
+
+/**
+ * The worker's reasoning beyond its summary and strategy: the option it weighed and turned down, and what to
+ * look at again later. A blank text, or one the summary or strategy already says, is left out.
+ */
+export function seoPlanReasoning(
+  plan: Pick<
+    NonNullable<Report["auditPlan"]>,
+    "summary" | "strategy" | "alternative" | "revisit"
+  >,
+) {
+  const said = new Set([plan.summary?.trim(), plan.strategy?.trim()]);
+  const own = (text: string | undefined) => {
+    const trimmed = text?.trim();
+    return trimmed && !said.has(trimmed) ? trimmed : undefined;
+  };
+  const option = plan.alternative?.option.trim();
+  const whyNot = plan.alternative?.whyNot.trim();
+  return {
+    alternative: option
+      ? { option, whyNot: whyNot && whyNot !== option ? whyNot : "" }
+      : undefined,
+    revisit: own(plan.revisit),
+  };
+}
+
+/** The worst issue first, as the Actions tab orders its rows; an action from search data alone counts last. */
+function actionSeverityRank(severity: SeoIssueSeverity | null) {
+  return severity
+    ? SEO_ISSUE_SEVERITY_NAMES.length -
+        SEO_ISSUE_SEVERITY_NAMES.indexOf(severity)
+    : 0;
 }
 export type SeoPlanMessageModel = NonNullable<
   ReturnType<typeof seoPlanMessage>
 >;
+/** One step of the plan with the actions it stands for, and how the reader dismisses it. */
+export interface SeoPlanMessageStep extends PlanStep {
+  index: number;
+  actions: ProjectSeoAction[];
+  review: SeoPlanStepReview;
+  dismissed: boolean;
+  /** The worst issue an action of the step fixes. */
+  severity: SeoIssueSeverity | null;
+  state: "done" | "started" | "open";
+}
+
+function seoPlanStepTarget(
+  report: Pick<Report, "id" | "auditPlanAudience">,
+  stepIndex: number,
+): SeoReviewTarget {
+  return {
+    kind: "plan_step",
+    observationId: report.id,
+    targetId: seoReviewTargetId.planStep(stepIndex, report.auditPlanAudience),
+  };
+}
+
+/** The lead of a plan text: its first sentences whole, the rest for the fold. */
+export function seoPlanSentences(text: string, count: number) {
+  const full = text.trim();
+  const parts = Array.from(
+    new Intl.Segmenter("en", { granularity: "sentence" }).segment(full),
+    (part) => part.segment,
+  );
+  const lead = parts.slice(0, count).join("").trimEnd();
+  return { lead, rest: full.slice(lead.length).trimStart() };
+}
+
+/**
+ * What the plan leads with: two sentences, the evidence first and the direction it points, each from its own
+ * text. A text alone leads with two of its own sentences. The rest of both goes under the fold.
+ */
+export function seoPlanLead(summary: string, strategy: string | undefined) {
+  const evidence = seoPlanSentences(summary, 1);
+  const direction = seoPlanSentences(strategy ?? "", 1);
+  if (!direction.lead) {
+    const own = seoPlanSentences(summary, 2);
+    return { lead: own.lead, summaryRest: own.rest, directionRest: "" };
+  }
+  if (!evidence.lead) {
+    const own = seoPlanSentences(strategy ?? "", 2);
+    return { lead: own.lead, summaryRest: "", directionRest: own.rest };
+  }
+  return {
+    lead: `${evidence.lead} ${direction.lead}`,
+    summaryRest: evidence.rest,
+    directionRest: direction.rest,
+  };
+}
 
 // Keep whole sentences together, especially two measurements that explain one discrepancy.
 const PLAN_LEAD_CHARACTERS = 180;

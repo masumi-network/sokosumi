@@ -1698,4 +1698,199 @@ describe("SokoBotEventsSyncService", () => {
     );
     expect(spentOnceCall.message).toContain("at most 1 image");
   });
+
+  it("sets ownerOriginatedFollowUp only for owner-originated non-system delegations", async () => {
+    const baseTask = (id: string) => ({
+      ...taskDelegation(id, "READY", "COMPLETED"),
+      followUp: null,
+      followUpAllows: null,
+      followUpTurnId: null,
+      task: {
+        ...taskDelegation(id, "READY", "COMPLETED").task,
+        events: [
+          {
+            id: `ev_${id}`,
+            comment: "Done",
+            createdAt: new Date("2026-10-23T12:00:00Z"),
+            sokoBotId: null,
+          },
+        ],
+      },
+    });
+
+    const cases: Array<{
+      label: string;
+      delegation: Record<string, unknown>;
+      expected: boolean;
+    }> = [
+      {
+        label: "owner direct CHAT delegation",
+        delegation: {
+          ...baseTask("own-chat"),
+          authority: null,
+          turn: {
+            ...turn,
+            id: "turn_owner_chat",
+            source: "CHAT",
+            chainDepth: 0,
+            askedByUserId: null,
+            capabilityNames: ["create_task"],
+            sokoBot: { userId: "user_1" },
+            parentTurn: null,
+          },
+        },
+        expected: true,
+      },
+      {
+        label:
+          "owner custom schedule delegation with verified owner_schedule authority",
+        delegation: {
+          ...baseTask("own-sched"),
+          authority: {
+            version: 1,
+            grantId: "grant-own-sched",
+            origin: "owner_schedule",
+            sokoBotId: "bot_1",
+            workspaceId: "ws_1",
+            ownerUserId: "user_1",
+            rootTurnId: "turn_owner_sched",
+            targetScope: { kind: "workspace" },
+            scope: "draft_and_workspace",
+            socialMode: "draft_only",
+            stopRule: { mode: "never" },
+          },
+          turn: {
+            ...turn,
+            id: "turn_owner_sched",
+            source: "SCHEDULE",
+            chainDepth: 0,
+            askedByUserId: null,
+            capabilityNames: ["create_task"],
+            sokoBot: { userId: "user_1" },
+            parentTurn: null,
+          },
+        },
+        expected: true,
+      },
+      {
+        label: "teammate CHAT delegation on personal bot",
+        delegation: {
+          ...baseTask("teammate-chat"),
+          authority: null,
+          turn: {
+            ...turn,
+            id: "turn_teammate_chat",
+            source: "CHAT",
+            chainDepth: 0,
+            askedByUserId: "teammate_2",
+            capabilityNames: ["create_task"],
+            sokoBot: { userId: "user_1" },
+            parentTurn: null,
+          },
+        },
+        expected: false,
+      },
+      {
+        label: "assistant-hop delegation (chainDepth > 0)",
+        delegation: {
+          ...baseTask("bot-hop"),
+          authority: null,
+          turn: {
+            ...turn,
+            id: "turn_bot_hop",
+            source: "CHAT",
+            chainDepth: 1,
+            askedByUserId: null,
+            capabilityNames: ["create_task"],
+            sokoBot: { userId: "user_1" },
+            parentTurn: null,
+          },
+        },
+        expected: false,
+      },
+      {
+        label: "system rhythm (standup) with persisted system authority",
+        delegation: {
+          ...baseTask("standup-auth"),
+          authority: {
+            version: 1,
+            grantId: "grant-standup",
+            origin: "system",
+            sokoBotId: "bot_1",
+            workspaceId: "ws_1",
+            ownerUserId: null,
+            rootTurnId: "turn_standup",
+            targetScope: { kind: "workspace" },
+            scope: "read_only",
+            socialMode: "none",
+            stopRule: { mode: "never" },
+          },
+          turn: {
+            ...turn,
+            id: "turn_standup",
+            source: "SCHEDULE",
+            chainDepth: 0,
+            askedByUserId: null,
+            capabilityNames: ["create_task"],
+            sokoBot: { userId: "user_1" },
+            parentTurn: null,
+          },
+        },
+        expected: false,
+      },
+      {
+        label:
+          "system rhythm (standup) without persisted authority fails closed",
+        delegation: {
+          ...baseTask("standup-legacy"),
+          authority: null,
+          turn: {
+            ...turn,
+            id: "turn_standup_legacy",
+            source: "SCHEDULE",
+            chainDepth: 0,
+            askedByUserId: null,
+            capabilityNames: ["create_task"],
+            sokoBot: { userId: "user_1" },
+            parentTurn: null,
+          },
+        },
+        expected: false,
+      },
+      {
+        label: "unowned shared-bot delegation (userId: null)",
+        delegation: {
+          ...baseTask("shared-unowned"),
+          authority: null,
+          task: {
+            ...baseTask("shared-unowned").task,
+            ownerId: null,
+          },
+          turn: {
+            ...turn,
+            id: "turn_shared_unowned",
+            requestedByUserId: null,
+            source: "SCHEDULE",
+            chainDepth: 0,
+            askedByUserId: null,
+            capabilityNames: ["create_task"],
+            sokoBot: { userId: null },
+            parentTurn: null,
+          },
+        },
+        expected: false,
+      },
+    ];
+
+    for (const testCase of cases) {
+      startTurnMock.mockClear();
+      delegationFindManyMock.mockResolvedValueOnce([testCase.delegation]);
+      await new SokoBotEventsSyncService().syncDelegatedWork(input);
+      expect(startTurnMock, testCase.label).toHaveBeenCalledTimes(1);
+      expect(
+        startTurnMock.mock.calls[0]![0].ownerOriginatedFollowUp,
+        testCase.label,
+      ).toBe(testCase.expected);
+    }
+  });
 });

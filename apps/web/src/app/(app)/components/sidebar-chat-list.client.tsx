@@ -13,6 +13,8 @@ const NO_ARCHIVED_ROOMS: ChatRoom[] = [];
 
 interface SidebarChatListProps {
   rooms: ChatRoom[];
+  /** Pinned rooms of other workspaces, read beside the rooms. */
+  elsewherePins?: ChatRoom[];
   /** Archived rooms and the owner/admin flag, read beside the rooms. */
   deferred: Promise<SidebarChatListDeferred>;
   currentUserId: string;
@@ -36,6 +38,7 @@ interface SidebarChatListProps {
  */
 export function SidebarChatList({
   rooms,
+  elsewherePins,
   deferred,
   currentUserId,
   organizationId,
@@ -47,6 +50,7 @@ export function SidebarChatList({
   return (
     <OrganizationChatList
       rooms={rooms}
+      elsewherePins={elsewherePins}
       archivedRooms={settled?.archivedRooms ?? NO_ARCHIVED_ROOMS}
       currentUserId={currentUserId}
       organizationId={organizationId}

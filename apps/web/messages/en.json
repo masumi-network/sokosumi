@@ -151,6 +151,7 @@
       "account": "Account",
       "notifications": "Notifications",
       "notificationSettings": "Notification settings",
+      "organization": "Organization",
       "billing": "Billing",
       "connections": "Connections",
       "developer": "Developer",
@@ -176,8 +177,7 @@
       "creditsExpiresInDays": "Credits reset in {days, plural, =1 {1 day} other {# days}}",
       "creditsExpiresToday": "Credits reset today",
       "creditsExpired": "Credits period ended",
-      "organizations": "Organizations",
-      "organization": "Organization"
+      "organizations": "Organizations"
     },
     "OrganizationSwitcher": {
       "switchWorkspace": "Switch workspace",
@@ -189,7 +189,7 @@
       "userAvatarAlt": "User avatar",
       "inviteMembers": "Invite members",
       "organizationSettings": "Settings",
-      "membersAndSettings": "Members & settings",
+      "membersAndSettings": "Members",
       "roleAndMemberCount": "{role, select, owner {Owner} admin {Admin} other {Member}} · {count, plural, =1 {1 member} other {# members}}",
       "justYou": "Just you"
     },
@@ -717,6 +717,8 @@
           "inFlightTask": "Wait for in-flight tasks on this organization to finish before deleting it."
         },
         "Blocked": {
+          "taskPaymentClaimPending": "Wait for pending task payments to settle before deleting this organization.",
+          "taskPaymentClaimReviewRequired": "A task payment needs administrator review before this organization can be deleted. Please contact support.",
           "title": "{organization} can't be deleted yet",
           "description": "Sort these out first. Then you can delete it here.",
           "close": "Close",
@@ -2663,17 +2665,20 @@
           "runSkipped": "Skipped",
           "taskRunNow": "Run now",
           "runMoved": "Moved",
+          "dueNow": "Due now",
+          "dueNowHint": "Its task is on the way",
           "createdTasks": "Tasks created",
           "noCreatedTasks": "No tasks created yet.",
           "properties": "Properties",
           "state": "State",
           "rule": "Repeats",
           "nextRun": "Next run",
+          "thenRun": "Then",
           "ends": "Ends",
           "assignee": "Assignee",
           "project": "Project",
           "noProject": "No project",
-          "released": "Runs so far",
+          "released": "Scheduled runs so far",
           "endsOn": "On {date}",
           "endsAfter": "After {count, plural, one {# run} other {# runs}}",
           "endsNever": "Never"
@@ -3063,6 +3068,7 @@
         "title": "Social posts",
         "newPost": "New post",
         "moreActionsNamed": "Post actions for {handle}",
+        "editNamed": "Edit {handle}",
         "thisDraft": "this draft",
         "noAccount": "No account",
         "outcomes": {
@@ -6143,9 +6149,16 @@
           "groups": {
             "work": "Work",
             "records": "Records",
+            "company": "Company",
             "marketing": "Marketing"
           },
-          "seo": "SEO"
+          "seo": "SEO",
+          "companyOverview": "Overview",
+          "companyDataRooms": "Data rooms",
+          "companyTeam": "Team",
+          "companyHolidays": "Holidays",
+          "companyFundraising": "Fundraising",
+          "companyProfile": "Profile"
         },
         "ChatLists": {
           "title": "Recent chats",
@@ -9573,6 +9586,10 @@
             "cancel": "Cancel",
             "confirm": "Revoke link"
           }
+        },
+        "Deletion": {
+          "title": "Delete organization",
+          "description": "Removes this workspace for everyone in it. Other members, a running subscription and open work block it until they are gone."
         }
       }
     },
@@ -10702,6 +10719,7 @@
         "noCoworkerFits": "No Coworker fits this yet.",
         "createTask": "Create a task",
         "editTags": "Edit tags",
+        "showAllTags": "Show all",
         "editTagsTitle": "Tags for this message",
         "editTagsNote": "Everyone in this chat sees your change.",
         "moreTags": "More tags",
@@ -11193,6 +11211,8 @@
         "loadFailedDescription": "It may have been closed, or it belongs to another workspace.",
         "retry": "Try again",
         "backToFiles": "Back to Files",
+        "backToRooms": "Back to data rooms",
+        "openFolder": "Open folder in Files",
         "copyLink": "Copy link",
         "linkCopied": "Link copied",
         "linkCopyFailed": "Could not copy the link",
@@ -11281,10 +11301,15 @@
           "moveDown": "Move {name} down",
           "save": "Save order",
           "saved": "Order saved",
-          "saveFailed": "Could not save the order"
+          "saveFailed": "Could not save the order",
+          "upload": "Upload files",
+          "uploaded": "{count, plural, one {# file uploaded} other {# files uploaded}}",
+          "uploadFailed": "{count, plural, one {# file could not be uploaded} other {# files could not be uploaded}}"
         },
         "Company": {
           "intro": "The company's legal details, on the room's Company page. Viewers can read them but not change them. Leave the legal name empty to hide the page.",
+          "fromProfile": "These details come from the Company tab and every room shows them. Change them there.",
+          "editInCompany": "Edit the profile",
           "sections": {
             "company": "Company",
             "addresses": "Addresses and contact",
@@ -12107,6 +12132,7 @@
         "contacts": "Follow-ups",
         "marketing": "Marketing strategy",
         "sokoBot": "Soko Bot",
+        "leave": "Holidays",
         "canceled": "Show canceled events"
       },
       "source": {
@@ -12218,6 +12244,11 @@
         "running": "Running",
         "done": "Done",
         "failed": "Failed"
+      },
+      "leaveKind": {
+        "HOLIDAY": "Holiday",
+        "SICK": "Sick leave",
+        "OTHER": "Other leave"
       }
     },
     "You": {
@@ -13357,6 +13388,313 @@
         "connect": "Open Soko Bots"
       }
     },
+    "Company": {
+      "title": "Company",
+      "description": "Your company's profile, team, holidays and round in one place.",
+      "loading": "Loading the company",
+      "personalWorkspaceTitle": "Company lives in an organization workspace",
+      "personalWorkspace": "Switch to your organization's workspace to keep its profile, team, holidays and round here.",
+      "error": {
+        "title": "Could not load the company",
+        "description": "Something went wrong. Try again.",
+        "retry": "Try again"
+      },
+      "tabs": {
+        "profile": "Profile",
+        "team": "Team",
+        "holidays": "Holidays",
+        "fundraising": "Fundraising"
+      },
+      "saveFailed": "Could not save the change",
+      "saved": "Saved",
+      "remove": "Remove",
+      "cancel": "Cancel",
+      "add": "Add",
+      "save": "Save",
+      "none": "—",
+      "profile": {
+        "intro": "The company behind this workspace. Every data room shows these legal details on its Company page.",
+        "draftFromRoom": "Filled in from your data room. Save once to keep it here.",
+        "sections": {
+          "basics": "Company",
+          "legal": "Legal entity",
+          "addresses": "Addresses and contact",
+          "euRepresentative": "EU representative (GDPR article 27)",
+          "ukRepresentative": "UK representative",
+          "taxAndShares": "Tax and shares",
+          "basicsHint": "How the company presents itself."
+        },
+        "fields": {
+          "tradingName": "Trading name",
+          "headcount": "Headcount",
+          "description": "Description",
+          "legalName": "Legal name",
+          "legalForm": "Legal form",
+          "jurisdiction": "Jurisdiction",
+          "registrationAuthority": "Registration authority",
+          "registrationNumber": "File number",
+          "incorporated": "Date of incorporation",
+          "registeredOffice": "Registered office",
+          "registeredAgent": "Registered agent",
+          "businessAddress": "Business address",
+          "contactEmail": "Legal contact email",
+          "websites": "Websites",
+          "eu": {
+            "name": "Name",
+            "email": "Email",
+            "address": "Postal address"
+          },
+          "uk": {
+            "name": "Name",
+            "email": "Email",
+            "address": "Postal address"
+          },
+          "vatId": "VAT ID",
+          "ein": "EIN",
+          "authorizedShares": "Authorized shares",
+          "parValue": "Par value"
+        },
+        "legalNameRequired": "Give the company its legal name first.",
+        "save": "Save profile",
+        "saved": "Profile saved",
+        "summary": {
+          "legalName": "Legal name",
+          "noName": "No legal name yet",
+          "tradingAs": "trading as {name}",
+          "headcount": "{count, plural, one {# person} other {# people}}",
+          "edit": "Edit",
+          "add": "Add",
+          "completeness": "{filled} of {total} facts a room needs",
+          "missing": "Missing: {facts}",
+          "sectionEmpty": "Nothing here yet."
+        }
+      },
+      "team": {
+        "addPerson": "Add someone without an account",
+        "columns": {
+          "name": "Name",
+          "role": "Role",
+          "start": "Started",
+          "type": "Type",
+          "location": "Location",
+          "manager": "Manager",
+          "holidays": "Holidays left"
+        },
+        "noAllowance": "No allowance",
+        "daysLeft": "{count, plural, one {# day} other {# days}}",
+        "fields": {
+          "name": "Name",
+          "roleTitle": "Role",
+          "startDate": "Start date",
+          "employmentType": "Employment type",
+          "location": "Location",
+          "managerId": "Manager",
+          "noManager": "No manager",
+          "allowanceDays": "Holiday days a year",
+          "notes": "Notes",
+          "email": "Email",
+          "phone": "Phone",
+          "dateOfBirth": "Date of birth",
+          "idNumbers": "ID numbers",
+          "emergencyContact": "Emergency contact"
+        },
+        "sections": {
+          "work": "Work",
+          "personal": "Contact and personal details",
+          "compensation": "Compensation"
+        },
+        "personalHint": "Seen by the owner, admins and the person.",
+        "compensationHint": "Seen by the organization's owner only.",
+        "compensation": {
+          "salary": "Salary",
+          "currency": "Currency",
+          "equity": "Equity",
+          "lastChangeAt": "Last change",
+          "history": "Earlier terms",
+          "noHistory": "No earlier terms",
+          "addHistory": "Add earlier terms",
+          "note": "Note",
+          "contract": "Contract",
+          "uploadContract": "Upload contract",
+          "noContract": "No contract on file",
+          "contractUploaded": "Contract uploaded",
+          "uploadFailed": "Could not upload the contract"
+        },
+        "removeTitle": "Remove {name} from the team?",
+        "removeBody": "Their holidays and compensation go with them.",
+        "addDialog": {
+          "title": "Add someone without an account",
+          "description": "For people who work here but do not have a Sokosumi account. Members are on the team already.",
+          "nameRequired": "A name is needed."
+        },
+        "reportsTo": "reports to {name}",
+        "noDetailsYet": "No role or location yet",
+        "since": "Since {date}",
+        "daysLeftShort": "{count, plural, one {# day} other {# days}} left",
+        "you": "You",
+        "ownRowHint": "This is your row. Your name and photo come from your account.",
+        "accountSettings": "Account settings",
+        "leavesWithOrganization": "Members leave the team when they leave the organization."
+      },
+      "holidays": {
+        "emptyTitle": "No days away yet",
+        "empty": "Record holidays, sick days and other time away. Each shows in the Calendar.",
+        "addLeave": "Record days away",
+        "export": "Export CSV",
+        "openCalendar": "Open the calendar",
+        "columns": {
+          "person": "Person",
+          "from": "From",
+          "to": "To",
+          "kind": "Kind",
+          "days": "Days",
+          "note": "Note"
+        },
+        "fields": {
+          "person": "Person",
+          "from": "From",
+          "to": "To",
+          "kind": "Kind",
+          "note": "Note"
+        },
+        "kinds": {
+          "HOLIDAY": "Holiday",
+          "SICK": "Sick",
+          "OTHER": "Other"
+        },
+        "allowance": "{taken} of {allowance} holiday days taken this year",
+        "allowanceNone": "{taken} holiday days taken this year",
+        "endBeforeStart": "The end is before the start.",
+        "dialog": {
+          "title": "Record days away",
+          "description": "First and last day, inclusive. Weekends do not count."
+        },
+        "days": "{count, plural, one {# day} other {# days}}",
+        "calendarTitle": "On the calendar"
+      },
+      "fundraising": {
+        "roundsTitle": "Rounds",
+        "emptyRoundsTitle": "No round yet",
+        "emptyRounds": "Add the round you are raising: target, pre-money, instrument and close date.",
+        "addRound": "Add round",
+        "editRound": "Edit round",
+        "committed": "Committed",
+        "committedHint": "From the Fundraising board: every investor at stage Committed.",
+        "committedNotTracked": "Not tracked here",
+        "openBoard": "Open Fundraising board",
+        "columns": {
+          "round": "Round",
+          "target": "Target",
+          "preMoney": "Pre-money",
+          "instrument": "Instrument",
+          "status": "Status",
+          "closeDate": "Close date"
+        },
+        "fields": {
+          "name": "Name",
+          "targetUsd": "Target (USD)",
+          "preMoneyUsd": "Pre-money (USD)",
+          "instrument": "Instrument",
+          "status": "Status",
+          "closeDate": "Close date"
+        },
+        "statuses": {
+          "PLANNED": "Planned",
+          "OPEN": "Open",
+          "CLOSED": "Closed"
+        },
+        "removeRoundTitle": "Remove the round {name}?",
+        "removeRoundBody": "The investors on the Fundraising board stay.",
+        "committedLine": "{amount} committed on the Fundraising board",
+        "closes": "closes {date}",
+        "targetLine": "Target {amount}",
+        "preMoneyLine": "Pre-money {amount}",
+        "rooms": {
+          "roomsTitle": "Data rooms",
+          "roomsHint": "What each room's Documents folder holds. Upload lands in that folder in Files.",
+          "noRoomsTitle": "No data room yet",
+          "noRooms": "Make a room from a folder in Files; its Documents folder shows here.",
+          "makeRoom": "Open data rooms",
+          "openRoom": "Open room",
+          "openFolder": "Open folder in Files",
+          "noFiles": "No files in Documents yet.",
+          "files": "{count, plural, one {# file} other {# files}}",
+          "uploadToRoom": "Upload a file",
+          "uploaded": "{count, plural, one {# file uploaded} other {# files uploaded}}",
+          "uploadFailed": "{count, plural, one {# file could not be uploaded} other {# files could not be uploaded}}"
+        }
+      },
+      "ownerOnlyTitle": "For the owner and admins",
+      "ownerOnly": "Your organization's owner and admins keep this page. Your own row and holidays are under Team and Holidays.",
+      "overview": {
+        "title": "Overview",
+        "team": "Team",
+        "people": "{count, plural, one {# person} other {# people}}",
+        "nobodyAway": "Nobody away today",
+        "awayToday": "Away today: {names}",
+        "openTeam": "Open team",
+        "holidays": "Holidays",
+        "daysLeft": "{count, plural, one {# day left} other {# days left}}",
+        "leaveRecords": "{count, plural, one {# record} other {# records}}",
+        "nothingPlanned": "Nothing planned",
+        "openHolidays": "Open holidays",
+        "fundraising": "Fundraising",
+        "noRound": "No round yet",
+        "status": {
+          "PLANNED": "Planned",
+          "OPEN": "Open",
+          "CLOSED": "Closed"
+        },
+        "target": "target {amount}",
+        "committed": "{amount} committed on the board",
+        "committedNotTracked": "Committed amount not tracked here",
+        "openFundraising": "Open fundraising",
+        "dataRooms": "Data rooms",
+        "rooms": "{count, plural, one {# room} other {# rooms}}",
+        "noRooms": "No room yet",
+        "openDataRooms": "Open data rooms",
+        "profile": "Profile",
+        "noProfile": "Not set up yet",
+        "completeness": "{filled} of {total} facts filled in",
+        "draftFromRoom": "Drafted from your data room, not saved yet",
+        "openProfile": "Open profile",
+        "firstSteps": "Nothing here yet. Three steps set the company up.",
+        "steps": {
+          "profile": {
+            "title": "Fill in the profile",
+            "body": "Legal name, registration and addresses. Every data room shows them."
+          },
+          "room": {
+            "title": "Make a data room",
+            "body": "A folder in Files that only the people you let in can open."
+          },
+          "round": {
+            "title": "Add the round",
+            "body": "Target, pre-money, instrument and close date."
+          }
+        },
+        "lastVisit": "last visit {when}",
+        "noVisit": "no visit yet",
+        "views7d": "{count, plural, one {# view} other {# views}} this week",
+        "openQuestions": "{count, plural, one {# open question} other {# open questions}}",
+        "missing": "Missing: {facts}"
+      },
+      "dataRooms": {
+        "title": "Data rooms",
+        "make": "New data room",
+        "emptyTitle": "No data room yet",
+        "empty": "Pick a folder in Files and turn it into a room, or make one here from a folder you already have.",
+        "openFiles": "Go to Files",
+        "private": "Private",
+        "folder": "Folder",
+        "pickFolder": "Pick a folder",
+        "folderHint": "The folder and everything in it become the room. Make the folder in Files first.",
+        "newFolder": "New folder in Files",
+        "existingFolder": "A folder that is already there",
+        "name": "Room name",
+        "newFolderHint": "Makes the folder “{folder}/…” in Files, named after the room, and turns it into the room."
+      }
+    },
     "Seo": {
       "title": "SEO",
       "intro": "See what changed, what needs work, and what to check next.",
@@ -13503,13 +13841,28 @@
           "matches_intent": "Google’s index status matches your visibility setting."
         },
         "goalControl": {
-          "handoff": "More organic sessions reached this page, while the number completing the selected event stayed flat or fell. Follow the path to completion and check where visitors leave.",
           "title": "Sessions with {event}",
           "afterTask": "Task completed on {date}",
-          "rates": "Organic search {organic} of {organicSessions, number} sessions. Direct {direct} of {directSessions, number} sessions.",
-          "both_declined": "Both channels had a lower goal rate. Check the completion step and compare tracking with confirmed submissions before changing search content.",
-          "organic_declined": "The organic goal rate fell by at least 20%. The direct rate rose, stayed level or fell by less than 20%. Check device and query mix before testing page copy.",
-          "goal_held": "The organic goal rate rose, stayed level or fell by less than 20%. Check which other key events changed.",
+          "verdict": {
+            "both_declined": "The audit flagged both goal rates as down 20% or more.",
+            "organic_declined": "The audit flagged only the organic goal rate as down 20% or more.",
+            "handoff": "Organic sessions rose. Sessions with this event did not.",
+            "goal_held": "The audit did not flag a drop of 20% or more in the organic goal rate."
+          },
+          "recommendations": {
+            "both_declined": "Check the completion step. Compare tracking with confirmed submissions before changing search content.",
+            "organic_declined": "Check device and query mix before testing page copy.",
+            "handoff": "Follow the path to completion and check where visitors leave.",
+            "goal_held": "Check which other key events changed."
+          },
+          "recommendation": "Recommended check:",
+          "period": "Period",
+          "organic": "Organic search",
+          "direct": "Direct",
+          "earlier": "Earlier period",
+          "selected": "Selected period",
+          "ofSessions": "about {events, number} of {count, plural, one {# session} other {# sessions}}",
+          "basis": "Each rate is the share of sessions that started on this page and recorded {event}. Counts are the rate times the sessions, rounded. The earlier period has the same length and ends the day before the selected one.",
           "events": "{count, number} occurrences of {event} in organic landing sessions.",
           "attribution": "Other changes can affect this count. Compare the same page and goal across comparable periods.",
           "weekdayMix": "These periods include different numbers of some weekdays. Check the pattern by weekday before acting."
@@ -13740,6 +14093,14 @@
         "keyword": "Keyword",
         "market": "Market",
         "volume": "Searches a month",
+        "sort": {
+          "reset": "Restore recommended order",
+          "recommended": "Recommended order",
+          "az": "{column}, alphabetical order",
+          "za": "{column}, reverse alphabetical order",
+          "easiest": "{column}, easiest first",
+          "hardest": "{column}, hardest first"
+        },
         "volumeUnit": "{count, plural, one {search a month} other {searches a month}}",
         "position": "Position",
         "priority": "Priority",
@@ -13862,7 +14223,14 @@
           },
           "short": "Ideas",
           "name": "Keyword ideas",
-          "more": "{count, plural, one {Show # more idea} other {Show # more ideas}}"
+          "more": "{count, plural, one {Show # more idea} other {Show # more ideas}}",
+          "filter": {
+            "label": "Filter keyword ideas",
+            "all": "All",
+            "recommended": "Recommended",
+            "needsAssessment": "Needs assessment",
+            "hint": "No check has estimated the chance to convert for these ideas yet. Judge each one yourself: do its searchers want your product?"
+          }
         },
         "addButton": "Add a keyword",
         "keywordAndPage": "Keyword and its page",
@@ -13969,21 +14337,36 @@
         "shortlist": {
           "label": "Recommended",
           "chartKey": "Recommended · estimated extra clicks at position 10",
-          "summary": "{count, plural, one {# idea is recommended} other {# ideas are recommended}} for a high chance to convert, low competition and potential extra clicks.",
-          "none": "No ideas meet all three criteria: a high chance to convert, low competition and potential extra clicks.",
+          "summary": "{count, plural, one {# idea is recommended} other {# ideas are recommended}}: a high chance to convert, low competition and at least {min, number} more clicks/month at position 3.",
+          "none": "No ideas in view meet all three criteria: a high chance to convert, low competition and at least {min, number} more clicks/month at position 3.",
+          "noEstimates": "No idea with a high chance to convert and low competition has a click estimate yet.",
+          "difficult": "{cause, select, needsAssessment {No idea is recommended, because most ideas have no estimate of their chance to convert yet.} fit {No assessed idea has a high chance to convert. Look for searches that ask for the product itself.} competition {No idea with a high chance to convert has a known low competition. Look for narrower, longer searches.} other {No idea with a high chance to convert and low competition has an estimated gain of at least {min, number} more clicks/month at position 3. Look for related searches with room to gain.}}",
+          "badge": "Difficult topic",
+          "articleIdeas": "Show the article ideas",
           "gain": "Est. gain at #10",
           "clicks": "{count, plural, =0 {0 clicks/mo} one {+# click/mo} other {+# clicks/mo}}",
-          "lift": "{percent} more monthly clicks than the current estimate.",
-          "priority": "High chance to convert and low difficulty. The middle gain for ideas in this market is {median, number} extra clicks/month.",
-          "fitUnknown": "Chance to convert has not been assessed.",
+          "priority": "High chance to convert, low difficulty and at least {min, number} more clicks/month at position 3.",
+          "needsAssessment": "Needs assessment: the chance to convert has not been estimated yet.",
           "medium": "The chance to convert is medium.",
           "low": "The chance to convert is low.",
           "difficultyUnknown": "Difficulty has not been measured.",
           "competition": "Competition is too high for a recommendation.",
-          "gainUnknown": "There is no click estimate for position 10.",
-          "noGain": "Reaching position 10 would add no estimated clicks.",
-          "smallerGain": "This gain is below the middle estimate of {median, number} extra clicks/month in this market.",
-          "smallerLift": "The percentage gain is below the median for ideas with a click baseline in this market."
+          "gainUnknown": "There is no click estimate for position 3.",
+          "noGain": "Reaching position 3 would add no estimated clicks.",
+          "smallGain": "Position 3 would add fewer than {min, number} clicks/month.",
+          "gainCondition": "Estimated gains assume the page reaches the position shown.",
+          "help": {
+            "title": "How recommendations work",
+            "criteria": "The audit recommends an idea when it meets these conditions.",
+            "fit": "The audit rates a searcher as likely to take the action this page asks for.",
+            "difficulty": "The measured difficulty is below {limit} out of 100.",
+            "gain": "Reaching position 3 would bring at least {min, number} more clicks a month.",
+            "order": "By default, recommended ideas come first. Within each group, ideas with more extra clicks at position 3 come first, then those with more at position 10. Select a column heading, or use Sort by on your phone."
+          },
+          "why": {
+            "recommended": "Why this idea is recommended",
+            "notRecommended": "Why this idea is not recommended"
+          }
         }
       },
       "competitors": {
@@ -14083,7 +14466,17 @@
           "restore": "Restore",
           "saved": "Action dismissed",
           "restored": "Action restored",
-          "note": "Dismissed only hides the action from the lists. It is not verified: the checks keep what they found, and a later check can propose it again."
+          "note": "Dismissed only hides the action from the lists. It is not verified: the checks keep what they found, and a later check can propose it again.",
+          "reviewSaved": "Dismissed. It stays under Dismissed, and the checks keep what they found.",
+          "reviewRestored": "Restored",
+          "reasonSaved": "Reason saved",
+          "reasonPrefix": "Reason:",
+          "reasonAdd": "Add a reason",
+          "reasonEdit": "Edit",
+          "reasonLabel": "Reason for dismissing",
+          "reasonPlaceholder": "Why does this not apply? Visible to everyone with access to this audit.",
+          "reasonSave": "Save",
+          "reasonCancel": "Cancel"
         },
         "topicPhrase": "The public headlines contain the same phrase.",
         "topicSection": "The publisher assigned these articles to the same section.",
@@ -14109,6 +14502,8 @@
         "filter": {
           "label": "Filter actions",
           "all": "All",
+          "high": "Serious issues",
+          "low": "Other fixes",
           "suggestions": "Suggestions"
         },
         "alternative": "Alternative",
@@ -14541,9 +14936,15 @@
         "minor": "Low impact"
       },
       "severityHint": {
-        "critical": "The page cannot appear in search results.",
-        "major": "A Google ranking rule is not met, or the page loses a search feature.",
-        "minor": "A rule for the look of the search result or for user experience is not met."
+        "critical": "The check’s highest rating of a rule the page fails. Its effect on search is not measured.",
+        "major": "The check’s middle rating of a rule the page fails. Its effect on search is not measured.",
+        "minor": "The check’s lowest rating of a rule the page fails. Its effect on search is not measured."
+      },
+      "issueSeverity": {
+        "label": "Issue severity",
+        "critical": "Critical",
+        "major": "High",
+        "minor": "Low"
       },
       "priority": {
         "low": "Low",
@@ -14746,9 +15147,10 @@
         "connectFailed": "Could not connect {provider}. Try again.",
         "disconnectFailed": "Could not disconnect {provider}. Try again.",
         "popupBlocked": "Allow popups to connect {provider}, then try again.",
-        "inFlight": "Finish the open connection window first.",
         "timeout": "The connection timed out. Try again.",
-        "pending": "Finish approval in the connection window. If approval is complete, retry verification.",
+        "pending": "Google approval is not finished yet. If you approved in Google, retry verification. If not, start a new connection.",
+        "pendingRestart": "The approval did not finish. Start a new connection.",
+        "waiting": "Finish approval in the Google window. If you closed that window, start a new connection.",
         "changeAccount": "Switch account",
         "disconnectAccount": "Disconnect",
         "resume": "Retry {provider} verification",
@@ -14836,13 +15238,15 @@
         "pdfMissing": "No PDF for this check",
         "reasoning": "Reasoning",
         "direction": "Direction:",
+        "alternative": "Alternative considered:",
+        "whyNot": "Why not:",
+        "revisit": "Revisit:",
         "steps": "Steps of the plan",
         "order": "Why at this position:",
         "ideas": "Ideas to try",
         "wording": "Suggested wording",
         "check": "How you will know it worked",
         "window": "Target month: {month}",
-        "rest": "{count, plural, one {# more action} other {# more actions}}",
         "more": "More detail",
         "kinds": {
           "access": "Access",
@@ -14852,13 +15256,24 @@
           "offsite": "Off-site",
           "measure": "Measurement"
         },
-        "ask": {
-          "title": "Ask about this plan",
-          "how": "How do I start?",
-          "why": "Why this order?",
-          "howQuestion": "How do I do the first step of my plan, “{step}”?",
-          "whyQuestion": "Why is “{step}” the first step of my plan, before the other steps?"
-        }
+        "moreSteps": "{count, plural, one {# more step} other {# more steps}}",
+        "moreStepsLabel": "More steps of the plan",
+        "priorityName": "Plan priority",
+        "priority": {
+          "high": "High",
+          "medium": "Medium",
+          "low": "Low",
+          "uncertain": "Uncertain"
+        },
+        "priorityHint": {
+          "high": "Do this before the other steps.",
+          "medium": "Do this after the high-priority steps.",
+          "low": "Do this once the higher steps are done.",
+          "uncertain": "The evidence did not settle where this step ranks."
+        },
+        "remaining": "{count, plural, one {# more recommendation from this check} other {# more recommendations from this check}}",
+        "discuss": "Discuss this plan",
+        "discussDraft": "Let’s discuss the plan that starts with “{step}”."
       },
       "reportPlan": {
         "changedShort": "Since the previous report, the first step has changed.",
@@ -14997,7 +15412,7 @@
         "statisticsMissing": "Statistics are not set up",
         "analyticsNotice": {
           "title": "Google Analytics is not connected",
-          "impact": "Analytics shows how many visits the pages in this audit receive."
+          "impact": "Prioritize full audit findings with traffic and conversion data."
         },
         "demand": {
           "title": "Checked keywords with the most searches",
@@ -15081,6 +15496,19 @@
           "label": "Fix first",
           "new": "The previous check found no issue with this rule.",
           "stillOpen": "This test failed in both checks."
+        },
+        "previousPlan": {
+          "label": "Last audit’s priority",
+          "status": {
+            "cleared": "The issue is gone from this check. Stop repeating this fix and move on.",
+            "still_open": "The issue is still present. Check the published page before trying another fix.",
+            "partial": "Part of it is fixed, the rest is still present. Continue with the remaining fixes.",
+            "ranks_up": "Rankings moved up. Keep measuring before building on it.",
+            "ranks_down": "Rankings moved down. Review the approach.",
+            "ranks_mixed": "Rankings moved both ways. Look at the results per device and query.",
+            "ranks_stable": "Rankings held steady. Compare them again after the next check.",
+            "unmeasured": "This check did not measure it."
+          }
         },
         "baseline": "These counts are the baseline for the next comparison."
       },
@@ -15817,7 +16245,8 @@
         },
         "ideas": {
           "title": "Article ideas",
-          "help": "Searches that your users make before they need the product. An article on them brings readers who may need it later."
+          "help": "Searches that your users make before they need the product. An article on them brings readers who may need it later.",
+          "cause": "{cause, select, fit {The audit looked for these topics because no keyword has a high chance to convert.} competition {The audit looked for these topics because no keyword with a high chance to convert has low competition.} other {The audit looked for these topics because no keyword with a high chance to convert and low competition brings enough extra clicks.}}"
         }
       },
       "pageSpeed": {

@@ -43,6 +43,7 @@ const PROGRESS_PUBLISH_MIN_INTERVAL_MS = 250;
 /** Human labels for capability calls shown as live "thought" beats. */
 const CAPABILITY_LABELS: Record<string, string> = {
   refresh_context: "Refreshing context",
+  read_context: "Reading context",
   find_coworkers: "Finding Coworkers",
   create_task: "Creating a Task",
   update_task: "Updating a Task",

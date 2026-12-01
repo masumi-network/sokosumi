@@ -412,6 +412,211 @@ function sameMessageRetry(
   return false;
 }
 
+export interface RecoverableCall {
+  capability: string;
+  createdAt: Date;
+  targetId: string | null;
+  input: unknown;
+}
+
+const POST_LIFECYCLE_CAPABILITIES = new Set([
+  "schedule_social_post",
+  "publish_social_post",
+  "cancel_social_post",
+]);
+
+const UPDATE_SOCIAL_POST_META_KEYS = new Set([
+  "projectId",
+  "postId",
+  "revision",
+]);
+
+const REQUEST_SCOPED_RECOVERY_CAPABILITIES = new Set([
+  "write_strategy",
+  "write_month_pieces",
+]);
+
+const COPY_STOP_WORDS = new Set([
+  "the",
+  "and",
+  "for",
+  "with",
+  "that",
+  "this",
+  "from",
+  "your",
+  "our",
+  "you",
+  "are",
+  "was",
+  "have",
+  "will",
+]);
+
+function nonEmptyString(value: unknown): string | null {
+  if (typeof value !== "string") return null;
+  const trimmed = value.trim();
+  return trimmed.length > 0 ? trimmed : null;
+}
+
+function socialPostTargetId(call: RecoverableCall): string | null {
+  if (isPlainObject(call.input)) {
+    const fromInput = nonEmptyString(call.input.postId);
+    if (fromInput) return fromInput;
+  }
+  return nonEmptyString(call.targetId);
+}
+
+function copyTokens(value: unknown): Set<string> {
+  if (typeof value !== "string") return new Set();
+  const tokens = value
+    .toLowerCase()
+    .match(/[\p{L}\p{N}]+/gu)
+    ?.filter((token) => token.length >= 3 && !COPY_STOP_WORDS.has(token));
+  return new Set(tokens ?? []);
+}
+
+function similarPostText(earlier: unknown, later: unknown): boolean {
+  const earlierNorm = normalizeMessageText(earlier);
+  const laterNorm = normalizeMessageText(later);
+  if (earlierNorm !== null && earlierNorm === laterNorm) return true;
+  const a = copyTokens(earlier);
+  const b = copyTokens(later);
+  if (a.size === 0 && b.size === 0) return true;
+  if (a.size === 0 || b.size === 0) return false;
+  let shared = 0;
+  for (const token of a) {
+    if (b.has(token)) shared += 1;
+  }
+  const minSize = Math.min(a.size, b.size);
+  return shared >= Math.min(2, minSize) && shared / minSize >= 0.25;
+}
+
+/**
+ * Target- and field-aware retry matching for social post and strategy writes
+ * whose retry fixes a rejected argument (for example a bad `scheduledAt`,
+ * over-limit `text`, missing account pick, or refined strategy brief) without
+ * masking distinct edits on the same post or distinct accounts/posts.
+ */
+function sameSocialOrStrategyRetry(
+  earlier: RecoverableCall,
+  later: RecoverableCall,
+): boolean {
+  const { capability } = earlier;
+  if (REQUEST_SCOPED_RECOVERY_CAPABILITIES.has(capability)) {
+    return true;
+  }
+  if (POST_LIFECYCLE_CAPABILITIES.has(capability)) {
+    const earlierId = socialPostTargetId(earlier);
+    const laterId = socialPostTargetId(later);
+    return earlierId !== null && earlierId === laterId;
+  }
+  if (capability === "update_social_post") {
+    if (!isPlainObject(earlier.input) || !isPlainObject(later.input)) {
+      return false;
+    }
+    const earlierId = socialPostTargetId(earlier);
+    const laterId = socialPostTargetId(later);
+    if (earlierId === null || earlierId !== laterId) return false;
+    const earlierInput = earlier.input;
+    const laterInput = later.input;
+    const earlierFields = Object.entries(earlierInput)
+      .filter(
+        ([key, value]) =>
+          !UPDATE_SOCIAL_POST_META_KEYS.has(key) && value !== undefined,
+      )
+      .map(([key]) => key);
+    const laterHasMutation = Object.entries(laterInput).some(
+      ([key, value]) =>
+        !UPDATE_SOCIAL_POST_META_KEYS.has(key) && value !== undefined,
+    );
+    return (
+      laterHasMutation &&
+      earlierFields.every((key) => laterInput[key] !== undefined)
+    );
+  }
+  if (capability === "create_social_post") {
+    if (!isPlainObject(earlier.input) || !isPlainObject(later.input)) {
+      return false;
+    }
+    const earlierInput = earlier.input;
+    const laterInput = later.input;
+    const earlierProject = nonEmptyString(earlierInput.projectId);
+    const laterProject = nonEmptyString(laterInput.projectId);
+    if (earlierProject && laterProject && earlierProject !== laterProject) {
+      return false;
+    }
+    const earlierConn = nonEmptyString(earlierInput.socialConnectionId);
+    const laterConn = nonEmptyString(laterInput.socialConnectionId);
+    const answeredAccountQuestion =
+      nonEmptyString(laterInput.accountQuestionId) !== null;
+    if (
+      earlierConn !== null &&
+      laterConn !== null &&
+      earlierConn !== laterConn &&
+      !answeredAccountQuestion
+    ) {
+      return false;
+    }
+    const suppliedMissingAccount = earlierConn === null && laterConn !== null;
+    const earlierAt = nonEmptyString(earlierInput.scheduledAt);
+    const laterAt = nonEmptyString(laterInput.scheduledAt);
+    const sameScheduledAt =
+      earlierAt !== null && laterAt !== null && earlierAt === laterAt;
+    const conflictingScheduledAt =
+      earlierAt !== null && laterAt !== null && earlierAt !== laterAt;
+    const sameText =
+      normalizeMessageText(earlierInput.text) !== null &&
+      normalizeMessageText(earlierInput.text) ===
+        normalizeMessageText(laterInput.text);
+    if (sameText) return true;
+    if (
+      (suppliedMissingAccount || answeredAccountQuestion) &&
+      !conflictingScheduledAt
+    ) {
+      return true;
+    }
+    return (
+      sameScheduledAt || similarPostText(earlierInput.text, laterInput.text)
+    );
+  }
+  return false;
+}
+
+/**
+ * Whether `later` asked for `earlier`'s effect again: the same tool,
+ * afterwards, with input that covers the earlier call's, a retry of the
+ * same message, or a target- and field-aware retry of the same social/strategy
+ * write. The same target alone is not enough: an edit of a post's thread is
+ * not its failed caption edit.
+ */
+export function sameEffect(
+  earlier: RecoverableCall,
+  later: RecoverableCall,
+): boolean {
+  return (
+    later.capability === earlier.capability &&
+    later.createdAt > earlier.createdAt &&
+    (inputCovers(later.input, earlier.input, earlier.capability) ||
+      sameMessageRetry(later.input, earlier.input, earlier.capability) ||
+      sameSocialOrStrategyRetry(earlier, later))
+  );
+}
+
+/** For the answer's receipts: the same effect, or the same tool on the same target. */
+function recoveredBy(
+  earlier: RecoverableCall,
+  later: RecoverableCall,
+): boolean {
+  return (
+    sameEffect(earlier, later) ||
+    (later.capability === earlier.capability &&
+      later.createdAt > earlier.createdAt &&
+      earlier.targetId !== null &&
+      later.targetId === earlier.targetId)
+  );
+}
+
 function inputCovers(
   later: unknown,
   earlier: unknown,
@@ -469,9 +674,18 @@ async function cmoSavedRecord(
   return saves > 0;
 }
 
+const DIRECT_UPCOMING_SOCIAL_POST_CHANGE_CAPABILITIES = new Set([
+  "create_social_post",
+  "update_social_post",
+  "update_social_posts",
+  "schedule_social_post",
+  "cancel_social_post",
+]);
+
 async function cmoWriteStrategyReceiptLines(
   tx: Prisma.TransactionClient,
   turnId: string,
+  hasDirectSocialPostChanges: boolean,
 ): Promise<string[]> {
   const calls = await tx.sokoBotToolCall.findMany({
     where: {
@@ -524,8 +738,7 @@ async function cmoWriteStrategyReceiptLines(
       }
     }
   }
-  const lines: string[] = [];
-  for (const call of written) {
+  const resolved = written.map((call) => {
     const record = call.result as Record<string, unknown>;
     const versionId =
       typeof record.versionId === "string" ? record.versionId : null;
@@ -539,13 +752,22 @@ async function cmoWriteStrategyReceiptLines(
       versionId && recoveredByVersion.has(versionId)
         ? (recoveredByVersion.get(versionId) ?? [])
         : rawChanged;
+    return { record, changed };
+  });
+  const hasUpcomingPostChanges =
+    hasDirectSocialPostChanges ||
+    resolved.some(({ changed }) => changed.length > 0);
+  const lines: string[] = [];
+  for (const { record, changed } of resolved) {
     if (changed.length > 0) {
       lines.push(...changed);
     } else if (record.approved === true) {
       lines.push("Updated marketing strategy.");
     } else if (typeof record.upcomingPosts === "string") {
       lines.push(
-        "Saved a new strategy version waiting for your approval; no upcoming post changed.",
+        hasUpcomingPostChanges
+          ? "Saved a new strategy version waiting for your approval."
+          : "Saved a new strategy version waiting for your approval; no upcoming post changed.",
       );
     } else {
       lines.push("Saved marketing strategy.");
@@ -559,6 +781,27 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
 }
 
 /** Model text cannot confer evidence. Replays reference original committed proof. */
+function isRedirectedOwnerSelfMessage(call: {
+  capability: string;
+  status: string;
+  result: unknown;
+}): boolean {
+  if (call.capability !== "send_message" || call.status !== "COMPLETED") {
+    return false;
+  }
+  if (
+    !call.result ||
+    typeof call.result !== "object" ||
+    Array.isArray(call.result)
+  ) {
+    return false;
+  }
+  return (
+    "deliveredInFinalReply" in call.result &&
+    call.result.deliveredInFinalReply === true
+  );
+}
+
 export async function buildActionResponse(
   scope: NetworkScope,
   tx: Prisma.TransactionClient,
@@ -581,8 +824,10 @@ export async function buildActionResponse(
   });
   const calls = turnCalls.filter(
     (call) =>
-      ACTION_CAPABILITIES.has(call.capability) ||
-      (call.capability === "investor_warm_paths" && call.disposition !== null),
+      !isRedirectedOwnerSelfMessage(call) &&
+      (ACTION_CAPABILITIES.has(call.capability) ||
+        (call.capability === "investor_warm_paths" &&
+          call.disposition !== null)),
   );
   const replayIds = calls.flatMap((call) =>
     call.replayedReceiptId ? [call.replayedReceiptId] : [],
@@ -647,13 +892,7 @@ export async function buildActionResponse(
   const madeGood = (call: (typeof calls)[number]) =>
     call.disposition !== "UNKNOWN" &&
     unique.some(
-      (applied) =>
-        applied.turnId === turnId &&
-        applied.capability === call.capability &&
-        applied.createdAt > call.createdAt &&
-        ((call.targetId !== null && applied.targetId === call.targetId) ||
-          inputCovers(applied.input, call.input, call.capability) ||
-          sameMessageRetry(applied.input, call.input, call.capability)),
+      (applied) => applied.turnId === turnId && recoveredBy(call, applied),
     );
   const unfulfilledActions = calls
     .filter(
@@ -717,21 +956,6 @@ export async function buildActionResponse(
       .filter((call) => call.capability === "assign_task")
       .map((call) => call.targetId),
   );
-  // One line per kind of effect: a hire recorded twice, or one Task reached
-  // two ways, is still one thing done, and thirteen archives are one line.
-  const receiptLines = collapseActionLines(
-    unique.map((call) => ({
-      head: `${call.turnId !== turnId ? "Previously verified: " : ""}${
-        call.disposition === "ALREADY_SATISFIED"
-          ? "Already satisfied"
-          : actionLabel(call)
-      }`,
-      target: actionTarget(call, tasks, jobAgents, assignedTaskIds, seoTasks),
-    })),
-  );
-  // Cuso reports through a card in the founder's chat. Once he filed one this
-  // turn, the receipts repeat the card; only refusals and unknowns, which the
-  // card does not carry, still follow as lines.
   // One read of the turn serves every question about it below.
   let turnRow:
     | Promise<{
@@ -747,10 +971,40 @@ export async function buildActionResponse(
     });
     return turnRow;
   };
-  const turnVersion = async () =>
-    getSokoBotVersion((await turnInfo())?.versionId);
-  const isCmo = async () => (await turnVersion()).profile === "cmo";
-  const reportedByCard = await cmoReportedByCard(tx, turnId, await isCmo());
+  const version = getSokoBotVersion((await turnInfo())?.versionId);
+  const cmo = version.profile === "cmo";
+  const webOrigin = cmo ? getWebAppBaseUrl() : null;
+  // One line per kind of effect: a hire recorded twice, or one Task reached
+  // two ways, is still one thing done, and thirteen archives are one line.
+  // For CMO turns, strip Sokosumi link targets before joining while keeping
+  // each distinct raw target as the dedup key so repeated post edits format
+  // cleanly as "Updated social post (3×)." instead of orphan commas.
+  const receiptLines = collapseActionLines(
+    unique.map((call) => {
+      const rawTarget = actionTarget(
+        call,
+        tasks,
+        jobAgents,
+        assignedTaskIds,
+        seoTasks,
+      );
+      return {
+        head: `${call.turnId !== turnId ? "Previously verified: " : ""}${
+          call.disposition === "ALREADY_SATISFIED"
+            ? "Already satisfied"
+            : actionLabel(call)
+        }`,
+        target: webOrigin
+          ? withoutSokosumiLinks(rawTarget, webOrigin).trim()
+          : rawTarget,
+        key: rawTarget,
+      };
+    }),
+  );
+  // Cuso reports through a card in the founder's chat. Once he filed one this
+  // turn, the receipts repeat the card; only refusals and unknowns, which the
+  // card does not carry, still follow as lines.
+  const reportedByCard = await cmoReportedByCard(tx, turnId, cmo);
   // A refused attempt matters to an owner who asked for it. On a turn the bot
   // started itself nobody did, and "Not confirmed: …" read as a failure notice
   // at the top of a morning update. An unknown outcome is always said.
@@ -766,9 +1020,12 @@ export async function buildActionResponse(
   // direct action receipts (e.g., standalone post edits) even after
   // report_update so empty or cut replies still render every confirmed change.
   const selfContainedCmo =
-    cmoSelfContainedChatReply(await turnVersion()) && (await isOwnerStarted());
+    cmoSelfContainedChatReply(version) && (await isOwnerStarted());
+  const hasDirectSocialPostChanges = unique.some((call) =>
+    DIRECT_UPCOMING_SOCIAL_POST_CHANGE_CAPABILITIES.has(call.capability),
+  );
   const strategyReceiptLines = selfContainedCmo
-    ? await cmoWriteStrategyReceiptLines(tx, turnId)
+    ? await cmoWriteStrategyReceiptLines(tx, turnId, hasDirectSocialPostChanges)
     : [];
   const confirmedReceiptLines = [...strategyReceiptLines, ...receiptLines];
   const actionText: string[] =
@@ -874,7 +1131,7 @@ export async function buildActionResponse(
       : narrative?.message || null;
   let savedCmoRecord: boolean | undefined;
   const hasCmoSavedRecord = async () => {
-    savedCmoRecord ??= await cmoSavedRecord(tx, turnId, await isCmo());
+    savedCmoRecord ??= await cmoSavedRecord(tx, turnId, cmo);
     return savedCmoRecord;
   };
   const workCompletedCleanly =
@@ -900,8 +1157,7 @@ export async function buildActionResponse(
   // the same in plain words, so they are shown only when it wrote none. A
   // CMO bot (Cuso) never shows them: its reports are cards in the founder's
   // chat, and raw ids and statuses there read as a leak.
-  const showObservations =
-    !message && observations.length > 0 && !(await isCmo());
+  const showObservations = !message && observations.length > 0 && !cmo;
   const narrativeText = message
     ? [message]
     : actionText.length
@@ -924,6 +1180,7 @@ export async function buildActionResponse(
     !(await isOwnerStarted());
   const silent =
     (!calls.length &&
+      !strategyReceiptLines.length &&
       (narrative?.kind === "SILENT" ||
         isSokoBotSilentAnswer(answerText) ||
         (actionRequested && nothingToSay && !(await isOwnerStarted())))) ||
@@ -945,7 +1202,7 @@ export async function buildActionResponse(
   // (28×)." beside them is bookkeeping. Refusals and unknowns still show.
   // When Core cut his words, the receipts are what says what he did.
   const receiptsShown =
-    message && !narrative?.replyCheck && (await isCmo())
+    message && !narrative?.replyCheck && cmo
       ? actionText.filter((line) => !confirmedReceiptLines.includes(line))
       : actionText;
   const text =
@@ -964,7 +1221,7 @@ export async function buildActionResponse(
             // it, or call a delivered video "nothing changed".
             "Nothing to add."
           : actionRequested && !(await hasCmoSavedRecord())
-            ? (await isCmo()) && Boolean((await turnInfo())?.parentTurnId)
+            ? cmo && Boolean((await turnInfo())?.parentTurnId)
               ? // A follow-up of Cuso's that changed nothing (it fetched a
                 // finished picture) has nothing to tell: CMO's chat already
                 // shows what was made, where he started it.
@@ -1010,8 +1267,8 @@ export async function buildActionResponse(
     observations,
     unfulfilledActions,
     // Cuso's owner reads this in CMO.xyz, where nothing opens Sokosumi.
-    answerText: (await isCmo())
-      ? withoutSokosumiLinks(checked, getWebAppBaseUrl())
+    answerText: webOrigin
+      ? withoutSokosumiLinks(checked, webOrigin)
       : linkCalendarContacts(checked, turnCalls),
   };
 }

@@ -541,6 +541,20 @@ describe("organizeCmoContext with tool highlights (cmo-v24)", () => {
     ).toContain("list_social_post_statistics");
   });
 
+  it("names write_strategy first when Core writes the strategy (cmo-v26)", async () => {
+    const context = await organizeCmoContext({
+      sources: sources(),
+      turn: chat("Drop Instagram from the plan."),
+      now: NOW,
+      picker: answering(0.9),
+      highlights: true,
+      strategyStep: true,
+    });
+    expect(
+      (context.core as { toolsForThisTurn?: string }).toolsForThisTurn,
+    ).toBe(["write_strategy", ...CMO_KIND_TOOLS.chat].join(", "));
+  });
+
   it("gives a question short save tools and a change request the full ones", async () => {
     const question = await organizeCmoContext({
       sources: sources(),
@@ -683,6 +697,9 @@ describe("organizeCmoContext with tool highlights (cmo-v24)", () => {
       products: ["Copper"],
       voice: { tone: "Warm and direct", do: [], dont: [], examples: [] },
       offers: [{ name: "Copper mug", what: "Glazed mug", price: "$29" }],
+      gtmModel: "d2c_ecom",
+      salesMotion: "direct_checkout",
+      priceTier: "low",
     };
     const result = await organizeCmoContext({
       sources: { ...data, brandBrain: brain },
@@ -709,6 +726,9 @@ describe("organizeCmoContext with tool highlights (cmo-v24)", () => {
       ).find((item) => item.id === "brand:essentials")?.content,
     ).toMatchObject({
       summary: expect.any(String),
+      gtmModel: "d2c_ecom",
+      salesMotion: "direct_checkout",
+      priceTier: "low",
       voice: { tone: "Warm and direct" },
       products: ["Copper"],
       offers: [{ name: "Copper mug" }],

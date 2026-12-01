@@ -48,7 +48,7 @@ Fill in every item. Name concrete files and SHAs, and keep claims about web beha
   - this row's Status cell set to ``In review — branch `claude/apple-parity-<row>-<slug>` ``, with corrected text; its status lives in that cell only, and step 6 writes the PR number once it has merged;
   - a slice section appended to `PARITY-LOG.md`, which holds the row's notes;
   - this row's id removed from the Work order;
-  - `node --test scripts/ci/__tests__/apple-parity.test.mjs` passing.
+  - `pnpm exec vitest run scripts/ci/__tests__/apple-parity.test.mjs` passing.
 
   A parallel session edits the same files. `PARITY-LOG.md` merges by union; resolve a `PARITY.md` conflict by keeping both sides' rows.
 - **Done**: the checks in VISION.md's "Iteration loop" pass, with exact commands and counts recorded. Re-run the known-flaky tests, which fail more often while another session builds; never disable them. Close any test host. Keep the worktree's derived data until the PR merges, so review fixes rebuild incrementally.

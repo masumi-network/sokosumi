@@ -440,9 +440,19 @@ describe("public SEO report trust boundary", () => {
           },
         ],
       },
+      rankingData: {
+        ...fixture.rankingData,
+        gaps: [
+          { keyword: "gap term", bestVolume: 480, ...estimate },
+          { keyword: "unread gap", bestVolume: 10, conversion: "certain" },
+        ],
+      },
     });
     const rows = (keyword: string) =>
       report.keywords.filter((row) => row.keyword === keyword);
+    // A competitor gap the bot labeled keeps its estimate; an unreadable one imports without it.
+    expect(rows("gap term")[0]).toMatchObject({ source: "gap", ...estimate });
+    expect(rows("unread gap")[0]).not.toHaveProperty("conversion");
     // The focus keyword is one row per device; both carry the estimate.
     expect(rows("example")).toHaveLength(2);
     for (const row of [...rows("example"), ...rows("opportunity")])
@@ -589,12 +599,17 @@ describe("public SEO report trust boundary", () => {
         pageOnly: true,
       })),
     });
-    const { checks } = parsePublicSeoArtifact({
+    const { checks, findings, marketPageUrls } = parsePublicSeoArtifact({
       kind: "site",
       rulebookVersion: raw.rulebookVersion,
       pages: [page(SEO_TEST_PAGE, "US"), page(SEO_TEST_SECOND_PAGE, "DE")],
     });
 
+    expect(marketPageUrls).toEqual([SEO_TEST_PAGE]);
+    expect(findings.map((finding) => finding.pageUrl)).toEqual([
+      SEO_TEST_PAGE,
+      SEO_TEST_SECOND_PAGE,
+    ]);
     expect(
       checks.find((check) => check.pageUrl === SEO_TEST_PAGE),
     ).toMatchObject({

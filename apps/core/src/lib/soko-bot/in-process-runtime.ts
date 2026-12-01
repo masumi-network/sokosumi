@@ -45,6 +45,7 @@ import {
   withReplyLanguage,
 } from "@/lib/soko-bot/turn-model-context";
 import { runTurnLoop, type TurnLoopInput } from "@/soko-bot-runner/loop";
+import { toTypedToolError } from "./core-tool-error";
 import { runCoreWebTool } from "./core-web-tools";
 import { buildTurnToolSet } from "./deferred-tools";
 import { evaluateTurnDoneCheck, openStepsNote } from "./done-check";
@@ -184,31 +185,47 @@ async function runTurn(
           ["get_task_status", "archive_task"].includes(capability),
         )
       : turn.capabilities;
+    const activeDeferredTools = evaluationBinding() ? null : turn.deferredTools;
+    const offeredCapabilities = activeDeferredTools
+      ? activeDeferredTools.granted.filter((capability) =>
+          activeCapabilities.includes(capability),
+        )
+      : undefined;
     const { tools, partToolsFor } = buildTurnToolSet({
       capabilities: activeCapabilities,
-      deferredTools: evaluationBinding() ? null : turn.deferredTools,
+      deferredTools: activeDeferredTools,
       descriptions: turn.toolDescriptions,
       planLoop: turn.planLoop,
+      gtmChannelWeighting: turn.gtmChannelWeighting,
+      weeklyMetricsAdaptation: turn.weeklyMetricsAdaptation,
+      typedToolErrors: turn.typedToolErrors,
       executeCapability: async (capability, toolInput, options) => {
         // The turn's deadline reaches the tool, not only the model.
         if (abortSignal.aborted || options.abortSignal?.aborted) {
           throw new Error("Soko Bot turn deadline reached");
         }
-        if (capability === "web_search" || capability === "web_fetch") {
-          return runCoreWebTool({
-            sessionId,
-            turnId: input.turnId,
+        try {
+          if (capability === "web_search" || capability === "web_fetch") {
+            return await runCoreWebTool({
+              sessionId,
+              turnId: input.turnId,
+              capability,
+              toolCallId: options.toolCallId,
+              toolInput,
+            });
+          }
+          return await runTurnTool({
+            log,
             capability,
             toolCallId: options.toolCallId,
             toolInput,
           });
+        } catch (error) {
+          if (turn.typedToolErrors) {
+            throw toTypedToolError(error, capability, toolInput);
+          }
+          throw error;
         }
-        return runTurnTool({
-          log,
-          capability,
-          toolCallId: options.toolCallId,
-          toolInput,
-        });
       },
     });
 
@@ -305,6 +322,7 @@ async function runTurn(
       maxSteps,
       deadline,
       background,
+      typedToolErrors: turn.typedToolErrors,
       stopped: abortSignal,
       async onReasoning(text) {
         await log.append(runtimeEvent("reasoning.completed", { text }));
@@ -340,6 +358,25 @@ async function runTurn(
         message: userMessage,
         cacheKey: turn.cacheKey,
         fullCacheKey: turn.fullCacheKey,
+        stallDetector: turn.stallDetector,
+        ...(offeredCapabilities ? { offeredCapabilities } : {}),
+        ...(turn.stallDetector
+          ? {
+              onStall: async (event) => {
+                await log
+                  .append(
+                    runtimeEvent("stall.detected", {
+                      pattern: event.pattern,
+                      tools: [...event.tools],
+                      count: event.count,
+                      strike: event.strike,
+                      action: event.action,
+                    }),
+                  )
+                  .catch(() => undefined);
+              },
+            }
+          : {}),
         ...(turn.planLoop || turn.completionDecider
           ? {
               plan: {

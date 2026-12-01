@@ -1090,6 +1090,7 @@ export async function checkImageRequest(
     if (error instanceof HTTPException)
       throw new SokoBotRuntimeValidationError(
         "That Project is not one your owner can open.",
+        { cause: error },
       );
     throw error;
   }
@@ -1134,13 +1135,31 @@ export async function checkImageRequest(
       error instanceof Error ? error.message : "Invalid image settings",
     );
   }
-  if (dearestTry > input.maxCredits)
+  if (dearestTry > input.maxCredits) {
+    if (style) {
+      throw new SokoBotRuntimeValidationError(
+        // The owner asked for the picture, and a month's pictures cost the same.
+        `A picture in a library style costs ${credits} credits, and up to ${dearestTry} when a stronger model has to make it again, more than the ${input.maxCredits} allowed. Call generate_image again with maxCredits ${Math.ceil(dearestTry)}.`,
+      );
+    }
+    const skipDefaultModelHint =
+      getSokoBotVersion(authorized.turn.versionId).profile === "cmo" &&
+      referenceLibraryAvailable();
+    const defaultHint = skipDefaultModelHint
+      ? null
+      : cheaperDefaultImageHint(
+          input.model,
+          model.id,
+          settings,
+          references,
+          input.maxCredits,
+        );
     throw new SokoBotRuntimeValidationError(
-      style
-        ? // The owner asked for the picture, and a month's pictures cost the same.
-          `A picture in a library style costs ${credits} credits, and up to ${dearestTry} when a stronger model has to make it again, more than the ${input.maxCredits} allowed. Call generate_image again with maxCredits ${Math.ceil(dearestTry)}.`
+      defaultHint
+        ? `This image costs ${credits} credits, more than the ${input.maxCredits} allowed. ${defaultHint}`
         : `This image costs ${credits} credits, more than the ${input.maxCredits} allowed. Ask your owner before spending more.`,
     );
+  }
   return {
     input,
     model,
@@ -1150,6 +1169,39 @@ export async function checkImageRequest(
     style,
     authoritySpend,
   };
+}
+
+/**
+ * When a bot passed a dearer model whose price exceeds `maxCredits`, checks
+ * whether omitting `model` uses a cheaper default that already fits the cap.
+ */
+function cheaperDefaultImageHint(
+  requestedModel: string | undefined,
+  resolvedModelId: string,
+  settings: ImageJobSettings,
+  references: number,
+  maxCredits: number,
+): string | null {
+  if (!requestedModel) return null;
+  try {
+    const defaultModel = botImageModel(undefined);
+    if (defaultModel.id === resolvedModelId) return null;
+    const defaultSettings: ImageJobSettings = {
+      ...DEFAULT_SETTINGS,
+      ...(defaultModel.outputFormats.includes("jpeg")
+        ? { outputFormat: "jpeg" }
+        : {}),
+      ...(settings.aspectRatio ? { aspectRatio: settings.aspectRatio } : {}),
+    };
+    const defaultCredits = creditsPerImage(
+      defaultModel,
+      resolveImageSettings(defaultModel.id, defaultSettings, references),
+    );
+    if (defaultCredits > maxCredits) return null;
+    return `Omit model for the default (${defaultModel.id}, ${defaultCredits} ${defaultCredits === 1 ? "credit" : "credits"}), or ask your owner before spending more.`;
+  } catch {
+    return null;
+  }
 }
 
 /**
@@ -1277,6 +1329,7 @@ export async function checkVideoRequest(
     if (error instanceof HTTPException)
       throw new SokoBotRuntimeValidationError(
         "That Project is not one your owner can open.",
+        { cause: error },
       );
     throw error;
   }
@@ -1405,6 +1458,7 @@ export async function checkTalkingVideoRequest(
     if (error instanceof HTTPException)
       throw new SokoBotRuntimeValidationError(
         "That Project is not one your owner can open.",
+        { cause: error },
       );
     throw error;
   }

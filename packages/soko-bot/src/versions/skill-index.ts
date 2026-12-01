@@ -169,6 +169,41 @@ export const SKILL_INDEX: Readonly<Record<string, SkillIndexEntry>> = {
       "read_file",
     ],
   },
+  "cmo-core-writes-strategy": {
+    useWhen:
+      "every turn: writing the strategy, or any change the owner asks for to it, goes through write_strategy.",
+    preloadOn: ["always"],
+  },
+  "cmo-playbooks": {
+    useWhen:
+      "work outside the month's posts: a landing, pricing or comparison page, a page fix, an email sequence, cold outreach, a press pitch, a launch, an offer, a free download or a referral ask.",
+  },
+  "gtm-channel-fit": {
+    useWhen:
+      "classifying a business model or weighting channels into primary, supporting, and syndicated tiers while preserving full monthly volume.",
+  },
+  "cmo-asks-before-strategy-change": {
+    useWhen:
+      "an owner's chat message about the strategy: do the clear parts, ask about a part left to guess, decide when they leave it to you.",
+    preloadOn: ["chat"],
+  },
+  "cmo-apply-changes": {
+    useWhen:
+      "an owner's chat request to change the running month's strategy or upcoming posts: Core applies the change at once and Cuso reports only confirmed updates.",
+    preloadOn: ["chat"],
+    requiresTools: ["write_strategy", "report_update"],
+  },
+  "cmo-read-links": {
+    useWhen:
+      "a link the owner sent in chat (a page, video or post): fetch and read it before asking about it.",
+    preloadOn: ["chat"],
+    requiresTools: ["web_fetch"],
+  },
+  "cmo-compact-production": {
+    useWhen:
+      "a production run: what its small context holds and how to read the rest.",
+    preloadOn: ["production"],
+  },
   "cmo-tool-highlights": {
     useWhen: "every turn: the tools for this turn and the short save tools.",
     preloadOn: ["always"],
@@ -234,6 +269,31 @@ export const SKILL_INDEX: Readonly<Record<string, SkillIndexEntry>> = {
     useWhen:
       "asking a person, Coworker or another assistant something with send_message, or handing work over to them.",
     preloadOn: ["DELEGATE_TASK", "MIXED"],
+  },
+  // v39
+  "inbox-calendar-x": {
+    useWhen:
+      "reading, triaging, drafting or sending mail or X direct messages, the morning briefing, or anything on the calendar.",
+    preloadOn: ["mail", "schedule"],
+  },
+  "context-on-demand": {
+    useWhen:
+      "every turn: what your context packet shows, its map, and how to read the rest.",
+    preloadOn: ["always"],
+  },
+  "result-cards-send-message": {
+    useWhen:
+      "every turn that creates or changes something: the result card for each Task, schedule, post, image, Job or file.",
+    preloadOn: ["always"],
+  },
+  "social-posting-account": {
+    useWhen:
+      "drafting, scheduling or publishing a Social post (asking which account first when several fit), or analysing a social account's performance.",
+  },
+  playbooks: {
+    useWhen:
+      "writing a page, an email sequence, cold outreach, a press pitch, a launch, an offer, a referral ask, or tightening copy.",
+    preloadOn: ["always"],
   },
 };
 

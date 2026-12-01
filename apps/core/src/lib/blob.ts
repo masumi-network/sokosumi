@@ -243,6 +243,52 @@ export async function createChatRoomFileUploadSession(
   });
 }
 
+const CHAT_ROOM_FILE_UPLOAD_LINK_VALID_MS = 15 * 60 * 1000;
+
+/**
+ * One-use link to attach a file to a room chat message (SOKD-511, for MCP).
+ * Core picks a unique final pathname and turns overwrite off, so Blob refuses
+ * a second PUT and the public URL is known before the upload. No state.
+ */
+export async function createChatRoomFileUploadLink(
+  userId: string,
+  roomId: string,
+  file: { filename: string; contentType: string; size: number },
+  token: string,
+): Promise<{ uploadUrl: string; url: string; expiresAt: string }> {
+  const base = buildUserChatRoomFilePathname(userId, roomId, file.filename);
+  const unique = crypto.randomUUID().replaceAll("-", "");
+  const dot = base.lastIndexOf(".");
+  const pathname =
+    dot > base.lastIndexOf("/") + 1
+      ? `${base.slice(0, dot)}-${unique}${base.slice(dot)}`
+      : `${base}-${unique}`;
+
+  const grant = await createBlobUploadGrant({
+    pathname,
+    contentType: file.contentType,
+    maximumSizeInBytes: file.size,
+    maxSizeBytes: file.size,
+    access: "public",
+    addRandomSuffix: false,
+    allowOverwrite: false,
+    token,
+    tokenValidMs: CHAT_ROOM_FILE_UPLOAD_LINK_VALID_MS,
+    urlValidMs: CHAT_ROOM_FILE_UPLOAD_LINK_VALID_MS,
+  });
+
+  // A read-write token is `vercel_blob_rw_{storeId}_{secret}`.
+  const storeId = token.split("_")[3]?.toLowerCase();
+  if (!storeId) {
+    throw new Error("BLOB_READ_WRITE_TOKEN names no Blob store");
+  }
+  return {
+    uploadUrl: grant.uploadUrl,
+    url: `https://${storeId}.public.blob.vercel-storage.com/${pathname}`,
+    expiresAt: grant.expiresAt,
+  };
+}
+
 export async function listUserUploads(
   userId: string,
   token: string,

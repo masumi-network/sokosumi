@@ -1,8 +1,7 @@
 import assert from "node:assert/strict";
 import { mkdirSync } from "node:fs";
-import { after, before, describe, test } from "node:test";
-
 import { type Browser, chromium, type Locator, type Page } from "playwright";
+import { afterAll, beforeAll, describe, test } from "vitest";
 
 import { resolveBaseUrl } from "./base-url.ts";
 import { signUpWithOrganization } from "./sign-up.ts";
@@ -45,11 +44,11 @@ async function assertInside(locator: Locator, width: number, label: string) {
 for (const { name, isMobile, ...viewport } of PROJECTS) {
   describe(name, () => {
     let browser: Browser;
-    before(async () => {
+    beforeAll(async () => {
       mkdirSync(RESULTS_DIR, { recursive: true });
       browser = await chromium.launch();
     });
-    after(() => browser.close());
+    afterAll(() => browser.close());
 
     test("stand-up saves UTC from the list; invite link actions fit; vendor grant waits for a pick", async () => {
       const context = await browser.newContext({
@@ -81,6 +80,8 @@ for (const { name, isMobile, ...viewport } of PROJECTS) {
         .filter({ hasText: "UTC" })
         .waitFor();
 
+      // Invite links live on Company › Team.
+      await page.goto(`${BASE_URL}/company/team`);
       const row = page
         .getByRole("row")
         .filter({ has: page.getByRole("button", { name: "Revoke" }) })
@@ -97,6 +98,7 @@ for (const { name, isMobile, ...viewport } of PROJECTS) {
       );
       await shot(page, name, "invite-links");
 
+      await page.goto(`${BASE_URL}/organization`);
       const vendors = page.locator("#vendor-workspace-access");
       await vendors.scrollIntoViewIfNeeded();
       await vendors
