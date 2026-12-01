@@ -44,14 +44,17 @@ import { designMdService } from "@/lib/services/design-md.service";
 
 /**
  * The assignee's Company leave: over the due date when it covers it,
- * otherwise today's. Leave is read in the viewer's active workspace.
+ * otherwise today's. Leave is read in the viewer's active workspace. With
+ * `taskId`, an over-due note offers to move the due date past the leave.
  */
 async function TaskAssigneeLeave({
   userId,
   dueOn,
+  taskId,
 }: {
   userId: string;
   dueOn: string | null;
+  taskId: string | null;
 }) {
   await connection();
   const today = await readerToday();
@@ -60,7 +63,16 @@ async function TaskAssigneeLeave({
     listAwayOn(today),
   ]);
   const overDue = onDue?.get(userId);
-  if (overDue) return <TaskAssigneeAway away={overDue} overDue variant="row" />;
+  if (overDue && dueOn) {
+    return (
+      <TaskAssigneeAway
+        away={overDue}
+        overDue
+        variant="row"
+        move={taskId ? { taskId, dueOn } : undefined}
+      />
+    );
+  }
   const away = onToday.get(userId);
   return away ? <TaskAssigneeAway away={away} variant="row" /> : null;
 }
@@ -176,7 +188,11 @@ export async function TaskMetadataSection({
         assigneeNote={
           assigneeUserId ? (
             <Suspense fallback={null}>
-              <TaskAssigneeLeave userId={assigneeUserId} dueOn={task.dueOn} />
+              <TaskAssigneeLeave
+                userId={assigneeUserId}
+                dueOn={task.dueOn}
+                taskId={isReadOnly ? null : task.id}
+              />
             </Suspense>
           ) : null
         }

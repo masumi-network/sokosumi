@@ -95,6 +95,12 @@ for (const { name, isMobile, ...viewport } of PROJECTS) {
       await assertNoOverflow(page);
       await shot(page, name, "task");
 
+      // Move the due date past the leave; the note goes back to "until".
+      await page.getByRole("button", { name: /^Move due date to / }).click();
+      await page.getByText(/^Due date moved to /).waitFor();
+      await page.getByText(/^Away until /).waitFor();
+      await shot(page, name, "task-moved");
+
       // No hydration error: the server and browser write the range alike.
       assert.deepEqual(errors, []);
       await context.close();
