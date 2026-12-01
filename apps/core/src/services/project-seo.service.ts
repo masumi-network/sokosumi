@@ -626,21 +626,15 @@ export async function getProjectSeoWorkspace(
     options.includePrivateReviews && privateMetricsAllowed
       ? privateTopicQueries(actor, workspace.topicLaunches, observations, query)
       : undefined;
-  const analysisBatches = await loadSeoAnalysisBatches(
-    actor,
-    analyses,
-    observations,
-    pages,
-    privateMetricsAllowed,
-    options.includePrivateIndexing !== false,
-  );
-  const batchPageCheckTasks = new Set(
-    analysisBatches.flatMap((batch) =>
-      batch.checks.flatMap((check) =>
-        check.kind === "page_check" && check.taskId ? [check.taskId] : [],
-      ),
-    ),
-  );
+  const { batches: analysisBatches, pageCheckTaskIds: batchPageCheckTasks } =
+    await loadSeoAnalysisBatches(
+      actor,
+      analyses,
+      observations,
+      pages,
+      privateMetricsAllowed,
+      options.includePrivateIndexing !== false,
+    );
   const monitored = {
     ...workspace,
     observations: workspace.observations.map((row) =>

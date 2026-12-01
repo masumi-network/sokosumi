@@ -852,6 +852,18 @@ describe.skipIf(!enabled)("SEO focus-page full audits", () => {
         taskId: null,
         needsAttention: false,
       });
+      // `analyses` and `timeline` name a hidden Task on main already; the rest of the response names it nowhere.
+      const {
+        analyses: _analyses,
+        timeline: _timeline,
+        ...rest
+      } = await getProjectSeoWorkspace(actor, { pageIds: [ids.aHome] });
+      expect(
+        rest.analysisBatches
+          ?.flatMap((batch) => batch.checks)
+          .find((item) => item.analysisId === check.id),
+      ).toMatchObject({ taskId: null });
+      expect(JSON.stringify(rest)).not.toContain(check.taskId!);
     } finally {
       await prisma.task.update({
         where: { id: check.taskId! },

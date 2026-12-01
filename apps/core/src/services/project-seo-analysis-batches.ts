@@ -106,7 +106,8 @@ async function newestResults(
 /**
  * Every check of each batch that has a check in `inView`, with its status and result. The page and date filters of
  * the read do not cut a batch: its siblings, their Task status and their saved results are read again here, and the
- * results the workspace already loaded are reused.
+ * results the workspace already loaded are reused. A check names its Task only where the reader can see that Task;
+ * `pageCheckTaskIds` holds every page check's Task, for the runs rows that the reader sees without the Task.
  */
 export async function loadSeoAnalysisBatches(
   actor: SeoActor,
@@ -115,7 +116,7 @@ export async function loadSeoAnalysisBatches(
   pages: { id: string; url: string }[],
   privateMetricsAllowed: boolean,
   includePrivateIndexing: boolean,
-): Promise<SeoAnalysisBatch[]> {
+): Promise<{ batches: SeoAnalysisBatch[]; pageCheckTaskIds: Set<string> }> {
   const knownTasks = new Set(inView.map((row) => row.taskId));
   const resultTasks = [
     ...new Set(
@@ -149,7 +150,7 @@ export async function loadSeoAnalysisBatches(
       ),
     ),
   ];
-  if (!ids.length) return [];
+  if (!ids.length) return { batches: [], pageCheckTaskIds: new Set() };
   const children = await prisma.projectSeoAnalysis.findMany({
     where: {
       ...seoOwnerWhere(actor),
@@ -199,7 +200,7 @@ export async function loadSeoAnalysisBatches(
       : status;
   };
   const urlOf = new Map(pages.map((page) => [page.id, page.url]));
-  return ids.map((id) => {
+  const batches = ids.map((id) => {
     const rows = children.filter(
       (row) => storedSeoAnalysisBatch(row.request)?.id === id,
     );
@@ -216,7 +217,7 @@ export async function loadSeoAnalysisBatches(
           status: checkStatus(
             row,
           ) as SeoAnalysisBatch["checks"][number]["status"],
-          taskId: row.taskId,
+          taskId: row.taskId && taskById.has(row.taskId) ? row.taskId : null,
           pageIds: row.pageIds,
           focusPageId: storedSeoAnalysisBatch(row.request)?.focusPageId ?? null,
           savedAt: result ? result.observedAt.toISOString() : null,
@@ -234,4 +235,12 @@ export async function loadSeoAnalysisBatches(
       checks,
     };
   });
+  return {
+    batches,
+    pageCheckTaskIds: new Set(
+      children.flatMap((row) =>
+        row.kind === "page_check" && row.taskId ? [row.taskId] : [],
+      ),
+    ),
+  };
 }
