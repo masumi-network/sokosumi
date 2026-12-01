@@ -1,12 +1,9 @@
-import { resolve } from "node:path";
-import { fileURLToPath } from "node:url";
 import { createSqlTables } from "@sokosumi/database/sql-tables";
 import ts from "@typescript/typescript6";
 import { describe, expect, it } from "vitest";
 
 import { findStatements, render } from "../../../../scripts/prepare-raw-sql";
 
-const CORE_DIR = fileURLToPath(new URL("../../../..", import.meta.url));
 const TABLES = createSqlTables({
   shared: "shared",
   mainnet: "mainnet",
@@ -61,37 +58,8 @@ declare const network: "mainnet" | "preprod";
 declare const fnName: string;
 `;
 
+// CI's "Prepare raw SQL on the split layout" step covers helpers/history.ts.
 describe("prepare-raw-sql netFunction resolution", () => {
-  it("resolves the split-layout netFunction query in helpers/history.ts for PREPARE", () => {
-    const config = ts.readConfigFile(
-      resolve(CORE_DIR, "tsconfig.json"),
-      ts.sys.readFile,
-    );
-    expect(config.error).toBeUndefined();
-    const { options } = ts.parseJsonConfigFileContent(
-      config.config,
-      ts.sys,
-      CORE_DIR,
-    );
-    const historyFile = resolve(CORE_DIR, "src/helpers/history.ts");
-    const program = ts.createProgram([historyFile], options);
-    const checker = program.getTypeChecker();
-    const source = program.getSourceFile(historyFile);
-    expect(source).toBeDefined();
-
-    const { statements } = findStatements(source!, checker);
-    const netFunctionStatements = statements.filter((candidate) =>
-      (candidate.template ?? candidate.node).getText().includes("netFunction"),
-    );
-    expect(netFunctionStatements).toHaveLength(1);
-
-    const rendered = render(netFunctionStatements[0], checker, TABLES);
-    expect(Array.isArray(rendered)).toBe(true);
-    expect(rendered).toEqual([
-      expect.stringContaining('"mainnet"."compute_history_job_status"'),
-    ]);
-  }, 30_000);
-
   it("resolves explicit preprod netFunction calls to the preprod schema", () => {
     const rendered = renderSnippet(
       `${PRELUDE}
