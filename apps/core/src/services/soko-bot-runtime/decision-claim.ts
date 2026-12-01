@@ -347,7 +347,6 @@ export async function prepareDecision(
                 prisma.$executeRaw`
               UPDATE ${sharedTable("soko_bot_delegation")}
               SET "outcome" = 'accepted',
-                  "jobId" = ${recoveredEntityId},
                   "network" = COALESCE("network", ${provenance.network}),
                   "error" = NULL,
                   "updatedAt" = ${new Date()}

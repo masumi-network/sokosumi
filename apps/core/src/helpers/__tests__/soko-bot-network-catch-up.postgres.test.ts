@@ -27,7 +27,7 @@ const execFileAsync = promisify(execFile);
 
 describe.skipIf(!enabled)("Soko Bot Network count", () => {
   it.each(TABLES)(
-    "counts only eligible %s rows and fails the gate when any remain",
+    "reports only active Network catch-up measures with %s rows present",
     async (target) => {
       const schema = `catch_up_${randomUUID().replaceAll("-", "")}`;
       const mainnetSchema = `${schema}_mainnet`;
@@ -64,9 +64,9 @@ describe.skipIf(!enabled)("Soko Bot Network count", () => {
           },
         );
       const countOutput = (remaining: number) =>
-        TABLES.map(
-          (name) => `${name}: ${name === target ? remaining : 0}\n`,
-        ).join("");
+        TABLES.filter((name) => name !== "soko_bot_delegation")
+          .map((name) => `${name}: ${name === target ? remaining : 0}\n`)
+          .join("");
 
       await client.connect();
       try {
@@ -99,10 +99,16 @@ describe.skipIf(!enabled)("Soko Bot Network count", () => {
             [randomUUID()],
           );
         }
-        await expect(count()).rejects.toMatchObject({
-          code: 1,
-          stdout: countOutput(1),
-        });
+        if (target === "soko_bot_delegation") {
+          await expect(count()).resolves.toMatchObject({
+            stdout: countOutput(0),
+          });
+        } else {
+          await expect(count()).rejects.toMatchObject({
+            code: 1,
+            stdout: countOutput(1),
+          });
+        }
 
         await client.query(`DELETE FROM ${table} WHERE fixture = 1`);
         await expect(

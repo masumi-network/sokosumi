@@ -185,7 +185,6 @@ export async function loadLabScenarioTurn(turnId: string) {
         select: {
           id: true,
           taskId: true,
-          jobId: true,
           network: true,
           ...delegationJobReadInclude(),
           action: true,

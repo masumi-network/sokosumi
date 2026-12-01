@@ -32,9 +32,9 @@ export function delegationJobLink({
 }): PrismaRaw.Sql {
   const insert = PrismaRaw.sql`
     INSERT INTO ${scope.networkTable("soko_bot_delegation_job")} ("delegationId", "network", "jobId")
-    SELECT d."id", ${scope.network}, d."jobId"
+    SELECT d."id", ${scope.network}, ${jobId}
     FROM ${sharedTable("soko_bot_delegation")} d
-    WHERE d."turnId" = ${turnId}::uuid AND d."toolCallId" = ${toolCallId} AND d."jobId" = ${jobId}`;
+    WHERE d."turnId" = ${turnId}::uuid AND d."toolCallId" = ${toolCallId}`;
   return existing === "keep"
     ? PrismaRaw.sql`${insert} ON CONFLICT ("delegationId", "network") DO NOTHING`
     : insert;
@@ -87,7 +87,7 @@ export function delegationJobReadInclude() {
 }
 
 interface DisplayDelegation
-  extends Pick<SokoBotDelegation, "id" | "network" | "jobId"> {
+  extends Pick<SokoBotDelegation, "id" | "network" | "taskId"> {
   jobLink?: { jobId: string } | null;
 }
 
@@ -119,17 +119,16 @@ export async function withDelegationJobIds<D extends DisplayDelegation, T>(
   }
   function display({ jobLink, ...delegation }: D) {
     // Replace the scalar in its original JSON field position.
-    return {
-      ...delegation,
-      jobId: jobLink?.jobId ?? links.get(delegation.id) ?? null,
-    } as ProjectedDelegation<D>;
+    const jobId = jobLink?.jobId ?? links.get(delegation.id) ?? null;
+    const entries = Object.entries(delegation);
+    entries.splice(entries.findIndex(([key]) => key === "taskId") + 1, 0, [
+      "jobId",
+      jobId,
+    ]);
+    return Object.fromEntries(entries) as ProjectedDelegation<D>;
   }
-  return turns.map((turn) =>
-    !turn.delegations?.length
-      ? turn
-      : {
-          ...turn,
-          delegations: turn.delegations.map(display),
-        },
-  );
+  return turns.map((turn) => ({
+    ...turn,
+    delegations: turn.delegations?.map(display),
+  }));
 }

@@ -153,7 +153,8 @@ it("inventories every foreign key that crosses between shared and a Network", ()
   expect(sharedToNetwork.sort()).toEqual(
     SHARED_TO_NETWORK_KEYS.filter(
       ([child, columns]) =>
-        !(child === "taskEvent" && columns.join(",") === "transactionId"),
+        !(child === "taskEvent" && columns.join(",") === "transactionId") &&
+        !(child === "soko_bot_delegation" && columns.join(",") === "jobId"),
     )
       .map(
         ([child, columns, parent, onDelete, onUpdate, nullable, , routing]) => [

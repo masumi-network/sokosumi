@@ -8041,7 +8041,6 @@ describe("SokoBotRuntimeService hire decisions", () => {
     expect(hireAttachExecuteRawMock).toHaveBeenCalledWith(
       expect.anything(),
       expect.anything(),
-      "job_1",
       "mainnet",
       expect.any(Date),
       SCOPE.turnId,
@@ -8053,7 +8052,7 @@ describe("SokoBotRuntimeService hire decisions", () => {
     );
     expect(hireAttachExecuteRawMock).toHaveBeenCalledWith(
       expect.objectContaining({
-        values: ["mainnet", SCOPE.turnId, `decision:${DECISION_ID}`, "job_1"],
+        values: ["mainnet", "job_1", SCOPE.turnId, `decision:${DECISION_ID}`],
       }),
     );
   });
@@ -8169,7 +8168,7 @@ describe("SokoBotRuntimeService hire decisions", () => {
     expect(decisionUpdateManyMock).not.toHaveBeenCalled();
     expect(hireAttachExecuteRawMock).toHaveBeenCalledWith(
       expect.objectContaining({
-        values: ["mainnet", SCOPE.turnId, `decision:${DECISION_ID}`, "job_1"],
+        values: ["mainnet", "job_1", SCOPE.turnId, `decision:${DECISION_ID}`],
       }),
     );
   });
@@ -8204,7 +8203,7 @@ describe("SokoBotRuntimeService hire decisions", () => {
       .digest("hex");
     decisionFindFirstMock.mockResolvedValue(hireDecision("PROCESSING"));
     delegationFindUniqueMock.mockResolvedValue({
-      jobId: null,
+      jobLink: null,
       outcome: "ambiguous",
       error: JSON.stringify({
         version: 1,
@@ -8658,7 +8657,7 @@ describe("SokoBotRuntimeService hire decisions", () => {
     );
     expect(subtaskMove.executeRaw).toHaveBeenCalledWith(
       expect.objectContaining({
-        values: ["mainnet", SCOPE.turnId, `decision:${DECISION_ID}`, "job_1"],
+        values: ["mainnet", "job_1", SCOPE.turnId, `decision:${DECISION_ID}`],
       }),
     );
   });

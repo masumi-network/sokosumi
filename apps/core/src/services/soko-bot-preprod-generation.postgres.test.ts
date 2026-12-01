@@ -1226,7 +1226,6 @@ describe.skipIf(!enabled)(
               network: reservationNetwork,
               preprodGeneration:
                 reservationNetwork === "preprod" ? generation : null,
-              jobId: job.id,
             },
           });
           expect(
