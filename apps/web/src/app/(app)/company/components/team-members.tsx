@@ -11,10 +11,12 @@ import { OrganizationInviteLinks } from "@/app/organizations/[organizationSlug]/
 import { CoreAuthReadRetry } from "@/components/auth/core-auth-read-retry";
 import MembersTable from "@/components/members-table/members-table";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { HOLDER_CLASS } from "@/components/ui/holder-surface";
 import { coreClient } from "@/lib/clients/core.client";
 import { organizationService } from "@/lib/services/organization.service";
 import { organizationSeatService } from "@/lib/services/organization-seat.service";
 import { userService } from "@/lib/services/user.service";
+import { cn } from "@/lib/utils";
 
 /**
  * The organization's accounts: who has one, who is invited, and the invite
@@ -76,7 +78,7 @@ export async function TeamMembers({
   ]);
 
   return (
-    <>
+    <div className={cn(HOLDER_CLASS, "flex flex-col gap-3 p-3")}>
       {/* Focus target for the blocked-deletion dialog's "Go to members". */}
       <Card
         id="members"
@@ -119,6 +121,6 @@ export async function TeamMembers({
           inviteLinksLoadError={inviteLinksLoadError}
         />
       ) : null}
-    </>
+    </div>
   );
 }

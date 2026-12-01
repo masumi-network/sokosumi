@@ -70,7 +70,9 @@ export function ProfilePanel({
 
   return (
     <div className="grid gap-4">
-      {organization}
+      <div className={cn(HOLDER_CLASS, "flex flex-col gap-3 p-3")}>
+        {organization}
+      </div>
       <div className={cn(HOLDER_CLASS, "p-3")}>
         <div
           className={cn(
