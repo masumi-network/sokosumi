@@ -5,6 +5,7 @@ import { SOKO_BOT_CAPABILITIES } from "../policy.js";
 import { cmoWritingSkills } from "../versions/cmo-playbooks-skill.js";
 import { splitDeferredCapabilities } from "../versions/deferred-tools.js";
 import {
+  applyVersionCapabilities,
   BUILD_ON_RESULT_RULE,
   CMO_SOKO_BOT_VERSION_ID,
   CMO_SOKO_BOT_VERSION_IDS,
@@ -61,7 +62,7 @@ describe("cmo-v30", () => {
   });
 
   it("passes version integrity, enables all five CMO playbooks/capabilities, and stays prompt cache-invariant", () => {
-    const tools = applyVersionCapabilitiesShim();
+    const tools = applyVersionCapabilities(cmoV30, SOKO_BOT_CAPABILITIES);
     expect(versionIntegrityProblems(cmoV30, tools)).toEqual([]);
     const { core, deferred } = splitDeferredCapabilities(cmoV30, tools);
     expect(core.length).toBeGreaterThan(0);
@@ -76,7 +77,7 @@ describe("cmo-v30", () => {
     );
     const promptB = composeSystemPrompt(
       cmoV30,
-      { name: "Cuso", shared: true } as never,
+      { name: "Cuso", ownerName: null, shared: true },
       { clientTurnId: "cmo:production:1", occasions: ["production"] },
     );
     expect(promptA).toBe(promptB);
@@ -116,12 +117,3 @@ describe("cmo-v30", () => {
     ).toContain("# Weekly adaptation");
   });
 });
-
-import { applyVersionCapabilities } from "../versions/index.js";
-
-function applyVersionCapabilitiesShim() {
-  return applyVersionCapabilities(
-    getSokoBotVersion("cmo-v30"),
-    SOKO_BOT_CAPABILITIES,
-  );
-}
