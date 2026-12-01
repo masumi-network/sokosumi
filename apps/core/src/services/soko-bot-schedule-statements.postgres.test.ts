@@ -303,14 +303,16 @@ describe.skipIf(!enabled)("Soko Bot schedule raw statements", () => {
     ).toEqual([{ scheduledFor: new Date("2030-01-07T01:00:00.000Z") }]);
   });
 
-  it("S4: an account deletion deletes the schedules of the Jobs it removed", async () => {
+  it("S4: an account deletion leaves the schedules of the Jobs it removed to their key", async () => {
     expect(
-      await recorded("s4-job-rules", () =>
-        prisma.$transaction((tx) =>
-          applyJobRules(tx, "mainnet", [randomUUID()]),
+      Object.keys(
+        await recorded("s4-job-rules", () =>
+          prisma.$transaction((tx) =>
+            applyJobRules(tx, "mainnet", [randomUUID()]),
+          ),
         ),
       ),
-    ).toMatchObject({ "soko_bot_schedule.jobId": 0 });
+    ).not.toContain("soko_bot_schedule.jobId");
   });
 
   it("S5: the ledger joins a turn to its schedule run and schedule", async () => {

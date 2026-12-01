@@ -583,16 +583,12 @@ describe.skipIf(!enabled)("the schedule readers' statements", () => {
     expect(missing.error).toMatchObject({ status: 404 });
   });
 
-  it("row 13: an account deletion deletes the schedules of the Jobs it removed", async () => {
-    const { value } = await recorded(
-      "row13-job-rules",
-      () =>
-        prisma.$transaction((tx: Prisma.TransactionClient) =>
-          applyJobRules(tx, "mainnet", [randomUUID()]),
-        ),
-      // The Job rule is raw SQL on both layouts; its table is named either way.
-      { guard: false },
+  it("row 13: an account deletion leaves the schedules of the Jobs it removed to their key", async () => {
+    const { value } = await recorded("row13-job-rules", () =>
+      prisma.$transaction((tx: Prisma.TransactionClient) =>
+        applyJobRules(tx, "mainnet", [randomUUID()]),
+      ),
     );
-    expect(value).toMatchObject({ "soko_bot_schedule.jobId": 0 });
+    expect(Object.keys(value ?? {})).not.toContain("soko_bot_schedule.jobId");
   });
 });
