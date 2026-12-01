@@ -47,6 +47,7 @@ import {
   REPORT_RESERVE_MS,
   reportText,
   TIME_UP_PROMPT,
+  UNSENT_DRAFT_REPLY_REMINDER,
 } from "./rounds";
 import {
   type StallDetection,
@@ -581,7 +582,9 @@ export async function runTurnLoop(
       : (cutOff || workedAfterCheck) && noNewAnswer);
   if (needsReport) {
     const wrapUpPrompt = stalledOut
-      ? stallBlockedPrompt(stalledOut, input.background)
+      ? !input.background && draft
+        ? `${stallBlockedPrompt(stalledOut, false)} ${UNSENT_DRAFT_REPLY_REMINDER}`
+        : stallBlockedPrompt(stalledOut, input.background)
       : input.background
         ? TIME_UP_PROMPT
         : draft

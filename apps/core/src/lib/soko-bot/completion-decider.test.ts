@@ -986,7 +986,7 @@ describe("completion-decider (experiment E3)", () => {
       expect(questions.target?.type).toBe("choice");
       if (questions.decision?.type === "choice") {
         expect(questions.decision.criteria.finish).toContain(
-          "text-only plan/outline/script/draft written directly in draftReply",
+          "text-only plan/outline/script/copy written directly in draftReply (when no saved post, email draft, file, or workspace change was requested)",
         );
       }
       if (questions.target?.type === "choice") {

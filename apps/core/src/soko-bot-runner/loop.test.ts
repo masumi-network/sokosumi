@@ -15,6 +15,7 @@ import {
   KEEP_GOING_PROMPT,
   REPORT_RESERVE_MS,
   TIME_UP_PROMPT,
+  UNSENT_DRAFT_REPLY_REMINDER,
 } from "./rounds";
 import type { TurnStallEvent } from "./stall-detector";
 
@@ -2118,5 +2119,97 @@ describe("the stall detector (E8)", () => {
     expect(nudge).toContain("`wait_for`");
     expect(nudge).toContain("`update_plan`");
     expect(result.text).toBe("Waiting on image via watch.");
+  });
+
+  it("appends UNSENT_DRAFT_REPLY_REMINDER to stallBlockedPrompt when a bounced foreground turn stalls", async () => {
+    let calls = 0;
+    let wrapUpPromptText = "";
+    const events: TurnStallEvent[] = [];
+    const readTools = {
+      list_tasks: tool({
+        inputSchema: z.object({ state: z.string() }),
+        execute: async () => ({ tasks: [{ id: "t1", status: "RUNNING" }] }),
+      }),
+    };
+    const model = new MockLanguageModelV3({
+      doStream: async (callOptions) => {
+        calls += 1;
+        if (callOptions.toolChoice?.type === "none") {
+          const lastUser = callOptions.prompt.findLast(
+            (m) => m.role === "user",
+          );
+          wrapUpPromptText =
+            lastUser && Array.isArray(lastUser.content)
+              ? lastUser.content
+                  .map((part) => ("text" in part ? part.text : ""))
+                  .join("")
+              : "";
+          return streamOf({
+            content: [
+              {
+                type: "text",
+                text: "Full final deliverable after stall wrap-up.",
+              },
+            ],
+            finishReason: { unified: "stop", raw: "stop" },
+            warnings: [],
+            usage,
+          });
+        }
+        if (calls === 1) {
+          return streamOf({
+            content: [{ type: "text", text: "Round-1 draft deliverable." }],
+            finishReason: { unified: "stop", raw: "stop" },
+            warnings: [],
+            usage,
+          });
+        }
+        return streamOf({
+          content: [
+            {
+              type: "tool-call",
+              toolCallId: `list_${calls}`,
+              toolName: "list_tasks",
+              input: JSON.stringify({ state: "open" }),
+            },
+          ],
+          finishReason: { unified: "tool-calls", raw: "tool_calls" },
+          warnings: [],
+          usage,
+        });
+      },
+    });
+
+    const result = await runTurnLoop({
+      model,
+      system: "You are a bot.",
+      message: "Check tasks and summarize.",
+      tools: readTools,
+      maxSteps: 40,
+      background: false,
+      deadline: 10 * MINUTE,
+      stopped: new AbortController().signal,
+      now: () => 0,
+      stallDetector: true,
+      onStall: (event) => {
+        events.push(event);
+      },
+      plan: {
+        inherited: true,
+        doneCheck: async () => "Double-check tasks before replying.",
+        openSteps: async () => null,
+        changeTools: new Set(),
+      },
+    });
+
+    expect(events.map((e) => [e.pattern, e.strike, e.action])).toEqual([
+      ["repeat_same", 1, "nudged"],
+      ["repeat_same", 2, "stopped"],
+    ]);
+    expect(wrapUpPromptText).toContain(UNSENT_DRAFT_REPLY_REMINDER);
+    expect(wrapUpPromptText).toContain(
+      "You repeated a no-progress loop after being warned; you cannot call tools any more.",
+    );
+    expect(result.text).toBe("Full final deliverable after stall wrap-up.");
   });
 });

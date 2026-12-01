@@ -75,6 +75,29 @@ describe("logSokoBotRouteOutcome", () => {
           status: "COMPLETED",
           errorKind: null,
         },
+        {
+          capability: "read_social_profile",
+          status: "COMPLETED",
+          errorKind: null,
+        },
+        {
+          capability: "find_style_references",
+          status: "COMPLETED",
+          errorKind: null,
+        },
+        {
+          capability: "list_social_comments",
+          status: "COMPLETED",
+          errorKind: null,
+        },
+        { capability: "search_exa", status: "COMPLETED", errorKind: null },
+        { capability: "read_seo", status: "COMPLETED", errorKind: null },
+        { capability: "find_coworkers", status: "COMPLETED", errorKind: null },
+        {
+          capability: "get_agent_input_schema",
+          status: "COMPLETED",
+          errorKind: null,
+        },
         { capability: "list_files", status: "COMPLETED", errorKind: null },
       ],
     });
@@ -100,7 +123,7 @@ describe("logSokoBotRouteOutcome", () => {
     expect(mocks.logEmit).toHaveBeenCalledTimes(1);
   });
 
-  it("still records genuine write capabilities and marks disagreement on DIRECT_RESPONSE", async () => {
+  it("still records genuine write capabilities and billed check_competitors as writes on DIRECT_RESPONSE", async () => {
     mocks.findTurn.mockResolvedValue({
       sokoBotId: "bot-1",
       versionId: "cmo-v29",
@@ -119,6 +142,11 @@ describe("logSokoBotRouteOutcome", () => {
           status: "COMPLETED",
           errorKind: null,
         },
+        {
+          capability: "check_competitors",
+          status: "COMPLETED",
+          errorKind: null,
+        },
       ],
     });
 
@@ -127,7 +155,7 @@ describe("logSokoBotRouteOutcome", () => {
     expect(mocks.recordDecisionOutcome).toHaveBeenCalledWith(
       expect.anything(),
       expect.objectContaining({
-        writes: ["save_brand_brain"],
+        writes: ["save_brand_brain", "check_competitors"],
         routeDisagreed: true,
       }),
     );
@@ -135,7 +163,47 @@ describe("logSokoBotRouteOutcome", () => {
       expect.objectContaining({
         routeOutcome: expect.objectContaining({
           route: "DIRECT_RESPONSE",
-          writes: ["save_brand_brain"],
+          writes: ["save_brand_brain", "check_competitors"],
+          disagreed: true,
+        }),
+      }),
+    );
+    expect(mocks.logEmit).toHaveBeenCalledTimes(1);
+  });
+
+  it("marks MANAGE_WORK as disagreed when only read-only tools ran", async () => {
+    mocks.findTurn.mockResolvedValue({
+      sokoBotId: "bot-1",
+      versionId: "cmo-v29",
+      eveSessionId: "sess-1",
+      source: "CHAT",
+      status: "COMPLETED",
+      route: "MANAGE_WORK",
+      chainDepth: 0,
+      classification: { confidence: 0.84, signals: { aboutTasks: 0.9 } },
+      usage: { inputTokens: 9_000, outputTokens: 400, costUsd: 0.01 },
+      durationMs: 2_500,
+      toolCalls: [
+        { capability: "read_seo", status: "COMPLETED", errorKind: null },
+        { capability: "find_coworkers", status: "COMPLETED", errorKind: null },
+        { capability: "read_strategy", status: "COMPLETED", errorKind: null },
+      ],
+    });
+
+    await logSokoBotRouteOutcome("turn-manage-readonly");
+
+    expect(mocks.recordDecisionOutcome).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({
+        writes: [],
+        routeDisagreed: true,
+      }),
+    );
+    expect(mocks.logSet).toHaveBeenCalledWith(
+      expect.objectContaining({
+        routeOutcome: expect.objectContaining({
+          route: "MANAGE_WORK",
+          writes: [],
           disagreed: true,
         }),
       }),

@@ -10,6 +10,9 @@ import {
   type JevState,
 } from "@/lib/soko-bot/jev";
 import type { ChainPlan, PlanStep } from "@/lib/soko-bot/request-chain";
+import { UNSENT_DRAFT_REPLY_REMINDER } from "@/soko-bot-runner/rounds";
+
+export { UNSENT_DRAFT_REPLY_REMINDER };
 
 /** Recorded on every completion-decider evaluation so decisions are replayable. */
 export const COMPLETION_DECIDER_EVENT = "completion_decider.decided";
@@ -171,7 +174,7 @@ const DECISION_INSTRUCTIONS =
 
 const DECISION_CRITERIA: Record<CompletionDecisionOption, string> = {
   finish:
-    "The reply can go to the owner now: every requested deliverable or change is backed by Core receipts (even if the plan was not updated yet), OR the request was a read-only question, greeting, status lookup, explanation, text-only plan/outline/script/draft written directly in draftReply (when no save or write tool was requested), refusal, deferral, or discussion requiring no writes (including when read tools already answered the question), OR the remaining work is waiting on an active delegation, watch, or background run, OR a requested account or resource is unavailable and the reply explains that clearly.",
+    "The reply can go to the owner now: every requested deliverable or change is backed by Core receipts (even if the plan was not updated yet), OR the request was a read-only question, greeting, status lookup, explanation, text-only plan/outline/script/copy written directly in draftReply (when no saved post, email draft, file, or workspace change was requested), refusal, deferral, or discussion requiring no writes (including when read tools already answered the question), OR the remaining work is waiting on an active delegation, watch, or background run, OR a requested account or resource is unavailable and the reply explains that clearly.",
   continue:
     "The owner (or a completed delegation follow-up) asked for concrete work or workspace reads that are still clearly undone or unverified: Core's receipts do not show the requested change or deliverable yet, OR the draft is silent/empty even though the owner asked for an answer or work, OR the assistant asked a generic question without first calling available read tools to check workspace state, OR a change tool failed, returned unconfirmed, or left a media job running without waiting on it, OR any independent clear part of a multi-part request can still be completed now without waiting on the owner's answer to another part.",
   ask_owner:
@@ -194,14 +197,6 @@ const GAP_CRITERIA: Record<`gap:${CompletionContinueGap}`, string> = {
   "gap:unsettled_receipt":
     "A change tool call failed, was rejected, returned unconfirmed, or left an unfinished async or media job that the assistant did not resolve or verify.",
 };
-
-/**
- * Included in every done-check bounce prompt so the model never assumes its
- * held-back earlier draft was shown to the user (`loop.ts` discards `draft`
- * whenever the follow-up round writes new text).
- */
-export const UNSENT_DRAFT_REPLY_REMINDER =
-  "Your previous draft was NOT shown to the user and will be discarded. Your next reply is the only message the user will see, so include the full answer or deliverable directly in your reply rather than referring to an earlier draft or writing only a status summary.";
 
 export function completionDeciderTimeoutMs(
   env: NodeJS.ProcessEnv = process.env,
