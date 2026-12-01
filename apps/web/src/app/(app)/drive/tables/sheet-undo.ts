@@ -1,7 +1,10 @@
-/** One cell edit with both sides, so it can be undone and redone. */
+/**
+ * One edit with both sides, so it can be undone and redone. A null column is
+ * the row's archived flag, which is how a delete (and an undone insert) works.
+ */
 export interface CellEdit {
   rowId: string;
-  columnId: string;
+  columnId: string | null;
   before: unknown;
   after: unknown;
 }
