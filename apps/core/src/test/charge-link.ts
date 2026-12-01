@@ -5,11 +5,13 @@
  * that compare every link with its event; and rows of the shape charges had
  * before the link existed.
  */
+import { readFile } from "node:fs/promises";
 import { Client } from "pg";
 import { v7 as uuidv7 } from "uuid";
 import { expect } from "vitest";
 
 import type { Network } from "../lib/network";
+import { copyPostgresTestDatabase } from "./postgres-database-copy";
 import { type Statement, statementDigest } from "./spend-comparison";
 import { onSplitLayout, testSchemaNames } from "./split-layout";
 
@@ -271,6 +273,7 @@ export async function transactionsWithoutChargeLinks<S extends Statement>(
 
 export interface ChargeLinkCounts {
   charged_without_link: number;
+  column_names_missing_debit: number;
   link_differs_from_column: number;
   link_differs_from_tag: number;
 }
@@ -282,10 +285,13 @@ export interface ChargeLinkCounts {
  */
 export function chargeLinkGateSql(network: Network): string {
   return `SELECT
-  count(*) FILTER (WHERE e."transactionId" IS NOT NULL AND c."taskEventId" IS NULL AND e."createdAt" >= $1)::int AS charged_without_link,
+  count(*) FILTER (WHERE e."transactionId" IS NOT NULL AND t.id IS NOT NULL AND c."taskEventId" IS NULL AND e."createdAt" >= $1)::int AS charged_without_link,
   count(*) FILTER (WHERE c."taskEventId" IS NOT NULL AND e."transactionId" IS DISTINCT FROM c."transactionId")::int AS link_differs_from_column,
-  count(*) FILTER (WHERE c."taskEventId" IS NOT NULL AND e."network" IS DISTINCT FROM c."network")::int AS link_differs_from_tag
-FROM ${sharedName("taskEvent")} e LEFT JOIN ${networkName(network, "task_event_charge")} c ON c."taskEventId" = e."id"${
+  count(*) FILTER (WHERE c."taskEventId" IS NOT NULL AND e."network" IS DISTINCT FROM c."network")::int AS link_differs_from_tag,
+  count(*) FILTER (WHERE e."transactionId" IS NOT NULL AND t.id IS NULL)::int AS column_names_missing_debit
+FROM ${sharedName("taskEvent")} e
+LEFT JOIN ${networkName(network, "Transaction")} t ON t.id = e."transactionId"
+LEFT JOIN ${networkName(network, "task_event_charge")} c ON c."taskEventId" = e."id"${
     onSplitLayout
       ? `\nWHERE c."taskEventId" IS NOT NULL OR e."network" ${network === "preprod" ? "=" : "IS DISTINCT FROM"} 'preprod'`
       : ""
@@ -296,6 +302,7 @@ FROM ${sharedName("taskEvent")} e LEFT JOIN ${networkName(network, "task_event_c
  * Per Network of this run: charged events written since `since` without a
  * link, links whose debit is not their event's, and links whose Network is
  * not their event's tag. All zero when every charge wrote its link.
+ * An event whose debit no longer exists is counted separately, at any age.
  */
 export async function chargeLinkGate(
   since: Date,
@@ -319,6 +326,7 @@ export const EVERY_CHARGE_LINKED = Object.fromEntries(
     network,
     {
       charged_without_link: 0,
+      column_names_missing_debit: 0,
       link_differs_from_column: 0,
       link_differs_from_tag: 0,
     },
@@ -421,4 +429,68 @@ export async function seedChargesWithoutLinks(taskId: string, userId: string) {
         }
       }),
   };
+}
+
+/** The runner submits this file as one simple query on an autocommit connection. */
+export function readChargeBackfill() {
+  return readFile(
+    new URL(
+      "../../../../packages/database/prisma/migrations/20261201070000_task_event_charge_backfill/migration.sql",
+      import.meta.url,
+    ),
+    "utf8",
+  );
+}
+
+export async function backfillDatabase() {
+  const source =
+    process.env.POSTGRES_TEST_TEMPLATE_URL ?? process.env.DATABASE_URL;
+  if (!source) throw new Error("Missing PostgreSQL test database");
+  const copy = await copyPostgresTestDatabase(source, "task_event_pick_test");
+  const connect = async () => {
+    const db = new Client({ connectionString: copy.url });
+    await db.connect();
+    return db;
+  };
+  return { ...copy, connect };
+}
+
+/** A Task whose History already reflects its old events. */
+export async function seedBackfillTask(db: Client) {
+  const user = uuidv7();
+  const workspace = uuidv7();
+  const task = uuidv7();
+  await db.query(
+    'INSERT INTO "user" (id,name,email,"emailVerified","createdAt","updatedAt") VALUES ($1,$1,$2,true,now(),now())',
+    [user, user + "@example.test"],
+  );
+  await db.query(
+    'INSERT INTO workspace (id,"userId","updatedAt") VALUES ($1,$2,now())',
+    [workspace, user],
+  );
+  await db.query(
+    'INSERT INTO task (id,"workspaceId",name,"updatedAt") VALUES ($1,$2,$1,now())',
+    [task, workspace],
+  );
+  return task;
+}
+
+export async function seedBackfillEvents(
+  db: Client,
+  task: string,
+  count: number,
+  tag: string | null = null,
+) {
+  const ids = Array.from({ length: count }, () => uuidv7());
+  const debits = ids.map(() => uuidv7());
+  await db.query(
+    'INSERT INTO "Transaction" (id,amount,"updatedAt") SELECT id,-1,now() FROM unnest($1::text[]) id',
+    [debits],
+  );
+  await db.query(
+    `INSERT INTO "taskEvent" (id,"taskId","transactionId",network,"updatedAt","createdAt")
+    SELECT id,$3,debit,$4,DATE '2025-01-01',DATE '2025-01-01' FROM unnest($1::text[],$2::text[]) e(id,debit)`,
+    [ids, debits, task, tag],
+  );
+  return { ids, debits };
 }
