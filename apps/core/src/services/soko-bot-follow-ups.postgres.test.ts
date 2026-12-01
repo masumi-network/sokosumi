@@ -3299,11 +3299,13 @@ describe.skipIf(!enabled)("Soko Bot follow-ups", () => {
           capabilityNames: ["read_memory"],
         });
       } finally {
+        if (cusoBotId) {
+          await mainnetSchedules.sokoBotSchedule.deleteMany({
+            where: { sokoBotId: cusoBotId },
+          });
+        }
         await withFixtureSchemas(async (tx) => {
           if (cusoBotId) {
-            await tx.sokoBotSchedule.deleteMany({
-              where: { sokoBotId: cusoBotId },
-            });
             await tx.sokoBot.deleteMany({ where: { id: cusoBotId } });
           }
           if (orgWorkspaceId) {

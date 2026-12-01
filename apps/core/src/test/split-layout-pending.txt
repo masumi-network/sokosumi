@@ -56,7 +56,6 @@ src/services/seo-chat-spend.postgres.test.ts 27  # the shared client reaches the
 src/services/seo-chat-quota.postgres.test.ts 27  # the shared client reaches the Network table Transaction
 src/services/seo-chat.postgres.test.ts 27  # the shared client reaches the Network table Transaction (from the server log; the test reports a failed hook)
 src/services/seo-shared-context.postgres.test.ts 27  # the shared client reaches the Network table Transaction (from the server log; the test reports a failed hook)
-src/services/soko-bot-follow-ups.postgres.test.ts 54  # the shared client reaches the Network table soko_bot_schedule
 src/services/soko-bot-lease-clock.postgres.test.ts 17  # lock fixtures name bare soko_bot, soko_bot_intent and soko_bot_turn
 src/services/soko-bot-plan-loop.postgres.test.ts 17  # runtime authorize locks bare soko_bot
 src/services/soko-bot-schedule-resume.postgres.test.ts 54  # the shared client reaches the Network table soko_bot_schedule
