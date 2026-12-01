@@ -53,7 +53,8 @@ vi.mock("@/middleware/auth", async (importOriginal) => {
 });
 
 vi.mock("@/lib/db/prisma", () => ({
-  default: {
+  default: {},
+  networkPrisma: () => ({
     taskX402Payment: {
       findMany: paymentFindManyMock,
       count: paymentCountMock,
@@ -63,7 +64,7 @@ vi.mock("@/lib/db/prisma", () => ({
       groupBy: actionGroupByMock,
     },
     $transaction: prismaTransactionMock,
-  },
+  }),
 }));
 
 vi.mock("@/services/task-x402-payment.refund", () => ({
