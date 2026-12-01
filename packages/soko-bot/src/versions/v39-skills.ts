@@ -65,7 +65,7 @@ Before the first draft, settle where the post goes: the accounts the owner chose
 };
 
 const SOCIAL_MULTI_POST_ACCOUNT_GUARD =
-  "- When drafting multiple posts and the destination account is not explicitly named by @handle or exact Project name, ask once which account before calling create_social_post; never fire multiple create_social_post calls in parallel on an unconfirmed account.";
+  "- When drafting multiple posts and more than one connected account fits the network, if the destination account is not explicitly named by @handle or exact Project name, ask once which account before calling create_social_post; never fire multiple create_social_post calls in parallel on an unconfirmed account.";
 
 /**
  * Adds the multi-post unconfirmed-account guard to `social-posting-account`

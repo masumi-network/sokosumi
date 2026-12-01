@@ -104,9 +104,15 @@ describe("v42", () => {
       "never fire multiple create_social_post calls in parallel",
     );
     expect(v42SocialSkill).toContain(
+      "more than one connected account fits the network",
+    );
+    expect(v42SocialSkill).toContain(
       "never fire multiple create_social_post calls in parallel",
     );
     expect(v42SocialSkill).toContain("offer to publish or schedule it");
+    expect(LEAN_CLOSEOUT_AND_GROUNDING_RULE).toContain(
+      "For an unpublished social post, also offer to publish or schedule it once they approve; for a newsletter draft, note that a person approves and sends it in the Newsletter UI.",
+    );
 
     expect(sokoBotToolDescription("create_social_post", v42)).toContain(
       "offer to publish or schedule it once approved",

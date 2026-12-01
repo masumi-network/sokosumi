@@ -1877,4 +1877,109 @@ describe("receiptsDisagree and done-check hardening (P1/P2)", () => {
     );
     expect(prompt).toContain("The image is ready (job job-1).");
   });
+
+  it("ignores wait_for { waiting: true } and non-wait_for { waiting: false } when building readyWaitForResults", async () => {
+    mocks.findTurn.mockResolvedValue(baseTurn());
+    mocks.resolveVersion.mockResolvedValue({ completionDecider: true });
+    mocks.findToolCalls.mockResolvedValue([
+      {
+        turnId: "turn-1",
+        capability: "wait_for",
+        input: {
+          kind: "studio_job",
+          id: "job-pending",
+          projectId: "project-1",
+        },
+        status: "COMPLETED",
+        disposition: null,
+        targetId: null,
+        result: {
+          waiting: true,
+          note: "Checking every minute.",
+        },
+        errorKind: null,
+        errorDetail: null,
+      },
+      {
+        turnId: "turn-1",
+        capability: "send_message",
+        input: { roomId: "room-1", text: "Checking in." },
+        status: "COMPLETED",
+        disposition: "APPLIED",
+        targetId: null,
+        result: {
+          waiting: false,
+          outcome: "Sent.",
+        },
+        errorKind: null,
+        errorDetail: null,
+      },
+    ]);
+    mocks.evaluateWithJev.mockResolvedValue({
+      answers: new Map([
+        [
+          "decision",
+          {
+            type: "choice",
+            choice: "finish",
+            probabilities: {
+              finish: 0.94,
+              continue: 0.03,
+              ask_owner: 0.02,
+              abstain: 0.01,
+            },
+          },
+        ],
+      ]),
+      costUsd: 0.00004,
+    });
+
+    const prompt = await evaluateTurnDoneCheck({
+      turnId: "turn-1",
+      sessionId: "sess-1",
+      draft: "Message sent and waiting on the pending image.",
+    });
+
+    expect(prompt).toBeNull();
+    const jevCall = mocks.evaluateWithJev.mock.calls[0]?.[0] as {
+      state: {
+        readyWaitForResults?: unknown;
+      };
+    };
+    expect(jevCall.state.readyWaitForResults).toBeUndefined();
+  });
+
+  it("does not bounce a second time when alreadyBounced is set even if readyWaits is present", async () => {
+    mocks.findTurn.mockResolvedValue(baseTurn());
+    mocks.resolveVersion.mockResolvedValue({ completionDecider: true });
+    mocks.findFirstRuntimeEvent.mockResolvedValue({ id: "bounced-1" });
+    mocks.findToolCalls.mockResolvedValue([
+      {
+        turnId: "turn-1",
+        capability: "wait_for",
+        input: { kind: "studio_job", id: "job-1", projectId: "project-1" },
+        status: "COMPLETED",
+        disposition: null,
+        targetId: null,
+        result: {
+          waiting: false,
+          outcome:
+            "The image is ready (job job-1). Call get_image for its link and fileId.",
+          note: "It is already done: do the next step now, in this turn.",
+        },
+        errorKind: null,
+        errorDetail: null,
+      },
+    ]);
+
+    const prompt = await evaluateTurnDoneCheck({
+      turnId: "turn-1",
+      sessionId: "sess-1",
+      draft: "Once the image is ready, the next step is the social draft.",
+    });
+
+    expect(prompt).toBeNull();
+    expect(mocks.evaluateWithJev).not.toHaveBeenCalled();
+    expect(mocks.appendUnless).not.toHaveBeenCalled();
+  });
 });
