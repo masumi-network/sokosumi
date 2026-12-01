@@ -27,7 +27,7 @@ import {
 import type prisma from "@/lib/db/prisma";
 import { recordCoreWarning } from "@/lib/evlog";
 import { findImageModelForEndpoint } from "@/lib/image-studio/catalog";
-import type { Network } from "@/lib/network";
+import { NETWORKS, type Network } from "@/lib/network";
 import type { UserContext } from "@/middleware/auth";
 import type { WorkspaceContext } from "@/middleware/workspace";
 import type { HistoryItem } from "@/schemas/history.schema";
@@ -327,6 +327,7 @@ async function buildHumanHistoryVisibilityWhere(
   workspaceId: string,
   userId: string,
   prismaClient: Pick<HistoryPrismaClient, "task" | "job">,
+  jobScope: NetworkScope | null | undefined,
 ): Promise<Prisma.HistoryWhereInput> {
   const hiddenTasks = await prismaClient.task.findMany({
     where: {
@@ -337,19 +338,52 @@ async function buildHumanHistoryVisibilityWhere(
     select: { id: true },
   });
   const hiddenTaskIds = hiddenTasks.map((task) => task.id);
+  const findHiddenJobIds = async (client: Pick<HistoryPrismaClient, "job">) =>
+    (
+      await client.job.findMany({
+        where: {
+          workspaceId,
+          taskId: { in: hiddenTaskIds },
+        },
+        select: { id: true },
+      })
+    ).map((job) => job.id);
+
+  if (jobScope !== undefined) {
+    const scopes = historyNetworkScopes(jobScope);
+    const hiddenJobRows =
+      hiddenTaskIds.length === 0
+        ? []
+        : (
+            await Promise.all(
+              scopes.map(async ({ network, scope }) =>
+                jobRowsWithIds(
+                  await findHiddenJobIds(scope.networkDb),
+                  historyRowsOn(network),
+                ),
+              ),
+            )
+          ).flat();
+    // Until the listing slice decides which Networks' rows a request lists, a
+    // Job row whose privacy needs a read this request does not make is not listed.
+    const unreadJobRows = NETWORKS.filter(
+      (network) => !scopes.some((read) => read.network === network),
+    ).map((network) => ({ kind: HistoryKind.JOB, ...historyRowsOn(network) }));
+    const hidden = [
+      ...(hiddenTaskIds.length > 0
+        ? [{ kind: HistoryKind.TASK, entityId: { in: hiddenTaskIds } }]
+        : []),
+      ...hiddenJobRows,
+      ...unreadJobRows,
+    ];
+    return hidden.length > 0 ? { NOT: { OR: hidden } } : {};
+  }
 
   if (hiddenTaskIds.length === 0) {
     return {};
   }
 
-  const hiddenJobs = await prismaClient.job.findMany({
-    where: {
-      workspaceId,
-      taskId: { in: hiddenTaskIds },
-    },
-    select: { id: true },
-  });
-  const hiddenJobIds = hiddenJobs.map((job) => job.id);
+  const hiddenJobIds = await findHiddenJobIds(prismaClient);
 
   return {
     NOT: {
@@ -441,15 +475,12 @@ export async function buildHistoryWhere(
         params.workspaceContext.workspaceId,
         params.userContext.userId,
         prismaClient,
+        params.jobScope,
       ),
     );
   }
 
   if (params.q) {
-    const jobRowsWithIds = (ids: string[], on?: Prisma.HistoryWhereInput) =>
-      ids.length > 0
-        ? [{ kind: HistoryKind.JOB, entityId: { in: ids }, ...on }]
-        : [];
     const { jobScope } = params;
     const resultJobRows = !params.types.includes(HistoryKind.JOB)
       ? []
@@ -523,6 +554,13 @@ function historyNetworkScopes(requestScope: NetworkScope | null) {
       ? [{ network: "preprod" as const, scope: requestScope }]
       : []),
   ];
+}
+
+/** The History Job rows of these ids, when there are any, narrowed by `on`. */
+function jobRowsWithIds(ids: string[], on?: Prisma.HistoryWhereInput) {
+  return ids.length > 0
+    ? [{ kind: HistoryKind.JOB, entityId: { in: ids }, ...on }]
+    : [];
 }
 
 /** The History rows of a Network's Jobs: tagged with it, or untagged when it owns those. */

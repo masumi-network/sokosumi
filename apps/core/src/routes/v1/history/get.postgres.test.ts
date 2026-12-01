@@ -63,12 +63,30 @@ const CASE_TIMEOUT = 60_000;
 
 const JOB_ID = "history-network-job";
 const HIDDEN_JOB_ID = "history-network-hidden-job";
+/** Belongs to the private Task on Mainnet only; Preprod's Job of this id has no Task. */
+const TWIN_JOB_ID = "history-network-twin-job";
 const AGENT_ID = "history-network-agent";
-/** Preprod's Job is newer: its row lists first. */
+const ORGANIZATION_ID = "history-network-organization";
+const ORGANIZATION_SLUG = "history-network";
+const ORGANIZATION_WORKSPACE_ID = "0b9f9a52-4c55-4d39-9d2c-6a8a3b1f0c11";
+/** Preprod's Jobs are newer: their rows list first. */
 const createdAt = {
   mainnet: new Date("2026-03-04T14:15:00Z"),
   preprod: new Date("2026-03-04T14:20:00Z"),
 };
+const hiddenCreatedAt = {
+  mainnet: new Date("2026-03-05T14:15:00Z"),
+  preprod: new Date("2026-03-05T14:20:00Z"),
+};
+
+interface Caller {
+  /** Sends `X-Sokosumi-Network: preprod`. */
+  preprod?: boolean;
+  /** Reads the Organization's workspace instead of the personal one. */
+  organization?: boolean;
+  /** The Organization member who owns the private Task, instead of the reader. */
+  taskOwner?: boolean;
+}
 
 interface Item {
   id: string;
@@ -86,6 +104,7 @@ describe.runIf(onPostgres)("GET /v1/history (PostgreSQL)", () => {
   >;
   let database: Awaited<ReturnType<typeof copyPostgresTestDatabase>>;
   let cookie: string;
+  let taskOwnerCookie: string;
 
   async function seedNetwork(
     network: "mainnet" | "preprod",
@@ -121,15 +140,25 @@ describe.runIf(onPostgres)("GET /v1/history (PostgreSQL)", () => {
           ${`${JOB_ID}-${network}-event`}, TIMESTAMP '2026-03-04 14:16:00', NOW(), ${JOB_ID},
           ${jobStatus}::${netType(network, "AgentJobStatus")}, 'quarterly findings'
         )`,
-      // A Job of another person's private Task: hidden from the workspace scope.
+      // A Job of another member's private Task: hidden from the workspace scope.
       prisma.$executeRaw`
         INSERT INTO ${netTable(network, "Job")} (
           "id", "createdAt", "updatedAt", "ownerId", "agentId", "agentJobId",
           "jobType", "workspaceId", "name", "taskId"
         ) VALUES (
-          ${HIDDEN_JOB_ID}, TIMESTAMP '2026-03-05 14:15:00', NOW(), ${other.userId}, ${AGENT_ID},
+          ${HIDDEN_JOB_ID}, ${hiddenCreatedAt[network]}, NOW(), ${other.userId}, ${AGENT_ID},
           ${`${network}-hidden-remote`}, 'FREE'::${netType(network, "JobType")},
-          ${owner.workspaceId}::uuid, 'Private research', ${other.taskId}
+          ${ORGANIZATION_WORKSPACE_ID}::uuid, 'Private research', ${other.taskId}
+        )`,
+      prisma.$executeRaw`
+        INSERT INTO ${netTable(network, "Job")} (
+          "id", "createdAt", "updatedAt", "ownerId", "agentId", "agentJobId",
+          "jobType", "workspaceId", "name", "taskId"
+        ) VALUES (
+          ${TWIN_JOB_ID}, ${hiddenCreatedAt[network]}, NOW(), ${other.userId}, ${AGENT_ID},
+          ${`${network}-twin-remote`}, 'FREE'::${netType(network, "JobType")},
+          ${ORGANIZATION_WORKSPACE_ID}::uuid, 'Shared research',
+          ${network === "mainnet" ? other.taskId : null}
         )`,
     ]);
   }
@@ -157,11 +186,31 @@ describe.runIf(onPostgres)("GET /v1/history (PostgreSQL)", () => {
     const workspace = await createPersonalWorkspace(user.id);
     cookie = await fixture.signIn(app, user.email);
     const otherUser = await fixture.createPasswordUser("Someone else");
+    taskOwnerCookie = await fixture.signIn(app, otherUser.email);
+    await prisma.organization.create({
+      data: {
+        id: ORGANIZATION_ID,
+        name: "History network",
+        slug: ORGANIZATION_SLUG,
+        createdAt: new Date(),
+        workspace: { create: { id: ORGANIZATION_WORKSPACE_ID } },
+        members: {
+          create: [user.id, otherUser.id].map((userId, index) => ({
+            id: `${ORGANIZATION_ID}-member-${index}`,
+            userId,
+            role: index === 0 ? "owner" : "member",
+            seatAssignedAt: new Date(),
+            createdAt: new Date(),
+          })),
+        },
+      },
+    });
     const { id: otherTaskId } = await prisma.task.create({
       data: {
         ownerId: otherUser.id,
         creatorUserId: otherUser.id,
-        workspaceId: workspace.id,
+        organizationId: ORGANIZATION_ID,
+        workspaceId: ORGANIZATION_WORKSPACE_ID,
         name: "Someone else's private task",
         status: "RUNNING",
         visibility: "PRIVATE",
@@ -183,12 +232,15 @@ describe.runIf(onPostgres)("GET /v1/history (PostgreSQL)", () => {
     }
   }, SETUP_TIMEOUT);
 
-  async function history(query: string, onPreprod = false) {
+  async function history(query: string, caller: Caller = {}) {
     const response = await app.request(`${fixture.ORIGIN}/v1/history${query}`, {
       headers: {
-        cookie,
+        cookie: caller.taskOwner ? taskOwnerCookie : cookie,
         origin: fixture.ORIGIN,
-        ...(onPreprod && { "X-Sokosumi-Network": "preprod" }),
+        ...(caller.preprod && { "X-Sokosumi-Network": "preprod" }),
+        ...(caller.organization && {
+          "X-Organization-Slug": ORGANIZATION_SLUG,
+        }),
       },
     });
     const text = await response.text();
@@ -197,9 +249,9 @@ describe.runIf(onPostgres)("GET /v1/history (PostgreSQL)", () => {
   }
 
   /** The Job rows of one id: status and Agent name per row, newest first. */
-  async function jobRows(query: string, onPreprod = false) {
-    return (await history(query, onPreprod))
-      .filter((item) => item.kind === "job" && item.id === JOB_ID)
+  async function jobRows(query: string, caller: Caller = {}, id = JOB_ID) {
+    return (await history(query, caller))
+      .filter((item) => item.kind === "job" && item.id === id)
       .map(({ status, agentName }) => ({ status, agentName }));
   }
 
@@ -233,8 +285,19 @@ describe.runIf(onPostgres)("GET /v1/history (PostgreSQL)", () => {
         { status: "completed", agentName: "mainnet agent" },
       ]);
       expect(
-        (await history("?scope=workspace")).map((item) => item.id),
-      ).not.toContain(HIDDEN_JOB_ID);
+        await jobRows(
+          "?scope=workspace",
+          { organization: true },
+          HIDDEN_JOB_ID,
+        ),
+      ).toEqual([]);
+      expect(
+        await jobRows(
+          "?scope=owned",
+          { organization: true, taskOwner: true },
+          HIDDEN_JOB_ID,
+        ),
+      ).toEqual([{ status: "started", agentName: "mainnet agent" }]);
       expect(await jobRows("?status=completed")).toEqual([
         { status: "completed", agentName: "mainnet agent" },
       ]);
@@ -262,6 +325,9 @@ describe.runIf(onPostgres)("GET /v1/history (PostgreSQL)", () => {
           { status: "completed", agentName: "mainnet agent" },
         ]);
         expect(await jobRows("?types=job&q=quarterly")).toEqual([
+          { status: "completed", agentName: "mainnet agent" },
+        ]);
+        expect(await jobRows("?scope=workspace")).toEqual([
           { status: "completed", agentName: "mainnet agent" },
         ]);
       } finally {
@@ -333,7 +399,7 @@ describe.runIf(onPostgres)("GET /v1/history (PostgreSQL)", () => {
     it(
       "reads a Preprod-tagged row from Preprod in a Preprod request, and a Mainnet-tagged row still from Mainnet",
       async () => {
-        expect(await jobRows("?types=job", true)).toEqual([
+        expect(await jobRows("?types=job", { preprod: true })).toEqual([
           { status: "failed", agentName: "preprod agent" },
           { status: "completed", agentName: "mainnet agent" },
         ]);
@@ -366,6 +432,67 @@ describe.runIf(onPostgres)("GET /v1/history (PostgreSQL)", () => {
       CASE_TIMEOUT,
     );
 
+    it(
+      "lists no Job row of another member's private Task in the workspace scope, on either Network",
+      async () => {
+        for (const preprod of [false, true]) {
+          expect(
+            await jobRows(
+              "?scope=workspace",
+              { organization: true, preprod },
+              HIDDEN_JOB_ID,
+            ),
+          ).toEqual([]);
+        }
+      },
+      CASE_TIMEOUT,
+    );
+
+    it(
+      "hides a private Task's Job by the Job of the row's own Network, not by a same-id Job on the other",
+      async () => {
+        expect(
+          await jobRows(
+            "?scope=workspace",
+            { organization: true, preprod: true },
+            TWIN_JOB_ID,
+          ),
+        ).toEqual([{ status: "started", agentName: "preprod agent" }]);
+      },
+      CASE_TIMEOUT,
+    );
+
+    it(
+      "keeps the private Task owner's own list of its Job rows",
+      async () => {
+        expect(
+          await jobRows(
+            "?scope=owned",
+            { organization: true, taskOwner: true },
+            HIDDEN_JOB_ID,
+          ),
+        ).toEqual([
+          { status: "started", agentName: null },
+          { status: "started", agentName: "mainnet agent" },
+        ]);
+      },
+      CASE_TIMEOUT,
+    );
+
+    it(
+      "lists in a Mainnet request's workspace scope no Preprod-tagged Job row, and in a Preprod request's both",
+      async () => {
+        expect(
+          await withPreprodHeld(() => jobRows("?scope=workspace")),
+        ).toEqual([{ status: "completed", agentName: "mainnet agent" }]);
+        expect(await jobRows("?scope=workspace", { preprod: true })).toEqual([
+          { status: "failed", agentName: "preprod agent" },
+          { status: "completed", agentName: "mainnet agent" },
+        ]);
+      },
+      CASE_TIMEOUT,
+    );
+
     // Both Jobs' results hold the term; neither row's title or description does.
     it(
       "finds a Mainnet request's search hits in Mainnet's Job results only, and never in Preprod's schema",
@@ -380,7 +507,9 @@ describe.runIf(onPostgres)("GET /v1/history (PostgreSQL)", () => {
     it(
       "finds a Preprod request's search hits in each tagged row's own Network",
       async () => {
-        expect(await jobRows("?types=job&q=quarterly", true)).toEqual([
+        expect(
+          await jobRows("?types=job&q=quarterly", { preprod: true }),
+        ).toEqual([
           { status: "failed", agentName: "preprod agent" },
           { status: "completed", agentName: "mainnet agent" },
         ]);
