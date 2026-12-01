@@ -430,7 +430,7 @@ describe.skipIf(!enabled)("detached schedules on PostgreSQL", () => {
       ).toBe(0);
       await expectNoCharges(fixture);
       // The split layout's pick is an id read, then the row and its bot.
-      if (measured) expect(measured.count).toBe(onSplitLayout ? 19 : 24);
+      if (measured) expect(measured.count).toBe(onSplitLayout ? 18 : 24);
     },
   );
 
@@ -497,7 +497,7 @@ describe.skipIf(!enabled)("detached schedules on PostgreSQL", () => {
       expect(start).toHaveBeenCalledWith(
         expect.objectContaining({ network: "mainnet" }),
       );
-      expect(count).toBe(onSplitLayout ? 19 : network === null ? 206 : 205);
+      expect(count).toBe(onSplitLayout ? 18 : network === null ? 206 : 205);
       expect(result).toMatchObject({
         claimed: 1,
         ...(onSplitLayout ? { failed: 1 } : { deferred: 1 }),
@@ -1115,8 +1115,9 @@ describe.skipIf(!enabled)("detached schedules on PostgreSQL", () => {
       };
       const loaded = Promise.withResolvers<void>();
       const continuePickup = Promise.withResolvers<void>();
-      // The split pick reads the due row from Preprod's client after its id.
-      const rows = scopeOf("preprod").networkDb.sokoBotSchedule;
+      // The split pick reads the due row's bot from the shared client after
+      // the row.
+      const rows = scopeOf("preprod").sharedDb.sokoBot;
       const findUnique = rows.findUnique.bind(rows);
       const gate = vi
         .spyOn(rows, "findUnique")

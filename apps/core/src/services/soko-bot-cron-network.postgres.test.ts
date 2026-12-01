@@ -19,6 +19,7 @@ import {
   vi,
 } from "vitest";
 
+import type { NetworkScope } from "@/lib/db/network-scope";
 import { expectCoreLog } from "@/test/core-log";
 import { recordStatements } from "@/test/record-statements";
 import { onSplitLayout } from "@/test/split-layout";
@@ -123,7 +124,12 @@ describe.skipIf(!enabled)("the schedule cron on one Network", () => {
    */
   async function seed(
     network: Network,
-    schedule: { nextRunAt: Date; enabled?: boolean; lastRunAt?: Date },
+    schedule: {
+      nextRunAt: Date;
+      enabled?: boolean;
+      lastRunAt?: Date;
+      runOnce?: boolean;
+    },
   ) {
     const userId = randomUUID();
     await prisma.user.create({
@@ -400,6 +406,143 @@ describe.skipIf(!enabled)("the schedule cron on one Network", () => {
     const [, runs] = await state(own);
     expect(runs).toEqual([expect.objectContaining({ status: "CLAIMED" })]);
   });
+
+  /**
+   * `scope`, whose first qualifying pick that ends in `order` and finds a row
+   * runs `between` before the tick goes on: another tick's work lands between
+   * the pick and the claim.
+   */
+  function pausedAfterPick(
+    scope: NetworkScope,
+    order: string,
+    between: () => Promise<unknown>,
+  ): NetworkScope {
+    const db = scope.networkDb;
+    let paused = false;
+    const networkDb = new Proxy(db, {
+      get(target, key) {
+        if (key !== "$queryRaw") return Reflect.get(target, key);
+        return async (...args: Parameters<typeof db.$queryRaw>) => {
+          const rows = await db.$queryRaw<unknown[]>(...args);
+          const text = (args[0] as TemplateStringsArray).join("?");
+          if (!paused && rows.length > 0 && text.includes(order)) {
+            paused = true;
+            await between();
+          }
+          return rows;
+        };
+      },
+    });
+    return Object.create(scope, {
+      networkDb: { value: networkDb },
+    }) as NetworkScope;
+  }
+
+  /** One pass of the tick's loop over `scheduleId`. */
+  function oneTick(scope: NetworkScope, scheduleId: string) {
+    let open = true;
+    return cron.syncDueSchedules(scope, {
+      scheduleId,
+      shouldContinue: () => {
+        const go = open;
+        open = false;
+        return go;
+      },
+    });
+  }
+
+  it("a due occurrence another tick claims between the pick and the claim is claimed once, at its selected time", async () => {
+    const due = new Date(Date.now() - HOUR);
+    const own = await seed("mainnet", { nextRunAt: due, runOnce: false });
+    const scope = createNetworkScope("mainnet");
+    let other: Awaited<ReturnType<typeof oneTick>> | undefined;
+    const paused = pausedAfterPick(
+      scope,
+      'ORDER BY s."nextRunAt"',
+      async () => {
+        other = await oneTick(scope, own.schedule.id);
+      },
+    );
+    const tick = await recorded(() => oneTick(paused, own.schedule.id), {
+      status: "COMPLETED",
+    });
+    expect(other).toMatchObject({ claimed: 1, completed: 1 });
+    expect(tick.result).toMatchObject({ claimed: 0 });
+    expect(tick.start).toHaveBeenCalledOnce();
+    const [schedule, runs] = await state(own);
+    expect(runs).toEqual([
+      expect.objectContaining({ scheduledFor: due, status: "COMPLETED" }),
+    ]);
+    expect(schedule.completedRuns).toBe(1);
+  });
+
+  it.each([
+    ["completed by another tick", "completed"],
+    ["re-leased by another tick", "re-leased"],
+  ] as const)(
+    "a recoverable run %s between the pick and the claim is not claimed again",
+    async (_label, between) => {
+      const own = await seed("mainnet", {
+        nextRunAt: new Date(Date.now() + 2 * HOUR),
+        runOnce: false,
+      });
+      const scope = createNetworkScope("mainnet");
+      const run = await own.db.sokoBotScheduleRun.create({
+        data: {
+          scheduleId: own.schedule.id,
+          scheduledFor: new Date(Date.now() - HOUR),
+          prompt: "Check the Job.",
+          status: "CLAIMED",
+          attempt: 1,
+          leaseToken: "expired holder",
+          leaseExpiresAt: new Date(Date.now() - 60_000),
+        },
+      });
+      let other: Awaited<ReturnType<typeof oneTick>> | undefined;
+      const paused = pausedAfterPick(
+        scope,
+        'ORDER BY r."leaseExpiresAt"',
+        async () => {
+          if (between === "completed") {
+            other = await oneTick(scope, own.schedule.id);
+            return;
+          }
+          // What another tick's claim writes: the next attempt, a live lease.
+          await own.db.sokoBotScheduleRun.update({
+            where: { id: run.id },
+            data: {
+              attempt: 2,
+              leaseToken: "live holder",
+              leaseExpiresAt: new Date(Date.now() + HOUR),
+            },
+          });
+        },
+      );
+      const tick = await recorded(() => oneTick(paused, own.schedule.id), {
+        status: "COMPLETED",
+      });
+      expect(tick.result).toMatchObject({ claimed: 0 });
+      const [schedule, runs] = await state(own);
+      if (between === "completed") {
+        expect(other).toMatchObject({ claimed: 1, completed: 1 });
+        expect(tick.start).toHaveBeenCalledOnce();
+        expect(runs).toEqual([
+          expect.objectContaining({ status: "COMPLETED", attempt: 2 }),
+        ]);
+        expect(schedule.completedRuns).toBe(1);
+      } else {
+        expect(tick.start).not.toHaveBeenCalled();
+        expect(runs).toEqual([
+          expect.objectContaining({
+            status: "CLAIMED",
+            attempt: 2,
+            leaseToken: "live holder",
+          }),
+        ]);
+        expect(schedule.completedRuns).toBe(0);
+      }
+    },
+  );
 
   it("C12: a stale schedule's finish ends only a run of that schedule", async () => {
     const stale = await seed("mainnet", {

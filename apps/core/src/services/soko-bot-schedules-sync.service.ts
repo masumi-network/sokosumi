@@ -318,10 +318,11 @@ type ScheduleWithBot = Prisma.SokoBotScheduleGetPayload<{
 }>;
 
 /**
- * The recoverable run on the split layout: its id by one statement that
- * joins the bot on the shared side under `origin/main`'s order, then the run
- * with its schedule from the Network's client and the bot from the shared
- * one. A row gone between the reads is nothing to recover.
+ * The recoverable run on the split layout: the run by one statement that
+ * joins the bot on the shared side under `origin/main`'s order, then its
+ * schedule from the Network's client and the bot from the shared one, as
+ * Prisma loads the include. The claim compares the run as this statement
+ * read it. A schedule or bot gone after the pick is nothing to recover.
  */
 async function recoverableRunOnSplit(
   scope: NetworkScope,
@@ -329,8 +330,10 @@ async function recoverableRunOnSplit(
   skipped: Set<string>,
   now: Date,
 ) {
-  const [pick] = await scope.networkDb.$queryRaw<{ id: string }[]>`
-    SELECT r."id"
+  const [run] = await scope.networkDb.$queryRaw<
+    Prisma.SokoBotScheduleRunGetPayload<object>[]
+  >`
+    SELECT r.*
     FROM ${scope.networkTable("soko_bot_schedule_run")} r
     JOIN ${scope.networkTable("soko_bot_schedule")} s ON s."id" = r."scheduleId"
     JOIN ${sharedTable("soko_bot")} b ON b."id" = s."sokoBotId"
@@ -346,29 +349,34 @@ async function recoverableRunOnSplit(
     ORDER BY r."leaseExpiresAt" ASC, r."id" ASC
     LIMIT 1
   `;
-  if (!pick) return null;
-  const run = await scope.networkDb.sokoBotScheduleRun.findUnique({
-    where: { id: pick.id },
-    include: { schedule: true },
-  });
   if (!run) return null;
+  const schedule = await scope.networkDb.sokoBotSchedule.findUnique({
+    where: { id: run.scheduleId },
+  });
+  if (!schedule) return null;
   const sokoBot = await scope.sharedDb.sokoBot.findUnique({
-    where: { id: run.schedule.sokoBotId },
+    where: { id: schedule.sokoBotId },
     select: SCHEDULE_BOT_SELECT,
   });
   if (!sokoBot) return null;
-  return { ...run, schedule: { ...run.schedule, sokoBot } };
+  return { ...run, schedule: { ...schedule, sokoBot } };
 }
 
-/** The due schedule on the split layout: its id by one statement that joins the bot, then the row and the bot. */
+/**
+ * The due schedule on the split layout: the row by one statement that joins
+ * the bot, then the bot, as Prisma loads the include. The claim works on the
+ * revision this statement selected.
+ */
 async function dueScheduleOnSplit(
   scope: NetworkScope,
   scheduleId: string | undefined,
   skipped: Set<string>,
   now: Date,
 ): Promise<ScheduleWithBot | null> {
-  const [pick] = await scope.networkDb.$queryRaw<{ id: string }[]>`
-    SELECT s."id"
+  const [schedule] = await scope.networkDb.$queryRaw<
+    Omit<ScheduleWithBot, "sokoBot">[]
+  >`
+    SELECT s.*
     FROM ${scope.networkTable("soko_bot_schedule")} s
     JOIN ${sharedTable("soko_bot")} b ON b."id" = s."sokoBotId"
     WHERE (${scheduleId ?? null}::uuid IS NULL OR s."id" = ${scheduleId ?? null}::uuid)
@@ -381,10 +389,6 @@ async function dueScheduleOnSplit(
     ORDER BY s."nextRunAt" ASC, s."id" ASC
     LIMIT 1
   `;
-  if (!pick) return null;
-  const schedule = await scope.networkDb.sokoBotSchedule.findUnique({
-    where: { id: pick.id },
-  });
   if (!schedule) return null;
   const sokoBot = await scope.sharedDb.sokoBot.findUnique({
     where: { id: schedule.sokoBotId },
