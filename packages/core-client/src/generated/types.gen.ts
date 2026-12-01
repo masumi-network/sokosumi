@@ -100459,6 +100459,510 @@ export type AddCmoCompetitorMoveToStrategyForProjectResponses = {
 
 export type AddCmoCompetitorMoveToStrategyForProjectResponse = AddCmoCompetitorMoveToStrategyForProjectResponses[keyof AddCmoCompetitorMoveToStrategyForProjectResponses];
 
+export type GetCmoTrendWatchlistForProjectData = {
+    body?: never;
+    path: {
+        projectId: string;
+    };
+    query?: never;
+    url: '/cmo/projects/{projectId}/trends/watchlist';
+};
+
+export type GetCmoTrendWatchlistForProjectErrors = {
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Forbidden
+     */
+    403: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Cuso is not hired yet
+     */
+    404: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type GetCmoTrendWatchlistForProjectError = GetCmoTrendWatchlistForProjectErrors[keyof GetCmoTrendWatchlistForProjectErrors];
+
+export type GetCmoTrendWatchlistForProjectResponses = {
+    /**
+     * Project Trend Radar watchlist
+     */
+    200: {
+        data: ProjectTrendWatchlist;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            pagination?: PaginationMetadata;
+        };
+    };
+};
+
+export type GetCmoTrendWatchlistForProjectResponse = GetCmoTrendWatchlistForProjectResponses[keyof GetCmoTrendWatchlistForProjectResponses];
+
+export type AddCmoTrendSourceForProjectData = {
+    body: ProjectTrendSourceCreate;
+    path: {
+        projectId: string;
+    };
+    query?: never;
+    url: '/cmo/projects/{projectId}/trends/watchlist';
+};
+
+export type AddCmoTrendSourceForProjectErrors = {
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Forbidden
+     */
+    403: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Cuso is not hired yet
+     */
+    404: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Watchlist cap reached
+     */
+    409: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Invalid social handle, profile URL, or payload
+     */
+    422: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type AddCmoTrendSourceForProjectError = AddCmoTrendSourceForProjectErrors[keyof AddCmoTrendSourceForProjectErrors];
+
+export type AddCmoTrendSourceForProjectResponses = {
+    /**
+     * Trend source added to watchlist
+     */
+    201: {
+        data: ProjectTrendSource;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            pagination?: PaginationMetadata;
+        };
+    };
+};
+
+export type AddCmoTrendSourceForProjectResponse = AddCmoTrendSourceForProjectResponses[keyof AddCmoTrendSourceForProjectResponses];
+
+export type RemoveCmoTrendSourceForProjectData = {
+    body?: never;
+    path: {
+        projectId: string;
+        sourceId: string;
+    };
+    query?: never;
+    url: '/cmo/projects/{projectId}/trends/watchlist/{sourceId}';
+};
+
+export type RemoveCmoTrendSourceForProjectErrors = {
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Forbidden
+     */
+    403: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Cuso is not hired yet, or trend source not found
+     */
+    404: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type RemoveCmoTrendSourceForProjectError = RemoveCmoTrendSourceForProjectErrors[keyof RemoveCmoTrendSourceForProjectErrors];
+
+export type RemoveCmoTrendSourceForProjectResponses = {
+    /**
+     * Trend source removed from watchlist
+     */
+    200: {
+        data: ProjectTrendSourceRemoved;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            pagination?: PaginationMetadata;
+        };
+    };
+};
+
+export type RemoveCmoTrendSourceForProjectResponse = RemoveCmoTrendSourceForProjectResponses[keyof RemoveCmoTrendSourceForProjectResponses];
+
+export type ListCmoTrendBreakoutsForProjectData = {
+    body?: never;
+    path: {
+        projectId: string;
+    };
+    query?: {
+        platform?: 'tiktok' | 'instagram' | 'x' | 'linkedin' | 'youtube' | 'facebook' | 'meta_ads';
+        hookType?: 'contrarian_claim' | 'curiosity_gap' | 'numbered_list' | 'before_after' | 'problem_agitate' | 'direct_demo' | 'pov_story' | 'social_proof' | 'myth_bust' | 'how_to_outcome' | 'comparison_vs' | 'question_challenge' | 'data_surprise' | 'behind_the_scenes' | 'other';
+        formatArchetype?: 'talking_head' | 'screen_demo' | 'split_screen' | 'b_roll_voiceover' | 'text_on_video' | 'carousel_breakdown' | 'annotated_screenshot' | 'single_image_statement' | 'long_text_story' | 'thread_playbook' | 'podcast_clip' | 'skit_dialogue' | 'ugc_testimonial' | 'side_by_side_ad' | 'other';
+        windowDays?: number;
+        limit?: number;
+        includeNichePeers?: 'true' | 'false';
+    };
+    url: '/cmo/projects/{projectId}/trends/breakouts';
+};
+
+export type ListCmoTrendBreakoutsForProjectErrors = {
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Forbidden
+     */
+    403: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Cuso is not hired yet
+     */
+    404: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Invalid query filters
+     */
+    422: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type ListCmoTrendBreakoutsForProjectError = ListCmoTrendBreakoutsForProjectErrors[keyof ListCmoTrendBreakoutsForProjectErrors];
+
+export type ListCmoTrendBreakoutsForProjectResponses = {
+    /**
+     * Breakout posts and rising formats
+     */
+    200: {
+        data: ProjectTrendBreakoutsResponse;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            pagination?: PaginationMetadata;
+        };
+    };
+};
+
+export type ListCmoTrendBreakoutsForProjectResponse = ListCmoTrendBreakoutsForProjectResponses[keyof ListCmoTrendBreakoutsForProjectResponses];
+
+export type GetCmoTrendPostForProjectData = {
+    body?: never;
+    path: {
+        projectId: string;
+        postId: string;
+    };
+    query?: never;
+    url: '/cmo/projects/{projectId}/trends/posts/{postId}';
+};
+
+export type GetCmoTrendPostForProjectErrors = {
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Forbidden
+     */
+    403: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Cuso is not hired yet, or trend post not found
+     */
+    404: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type GetCmoTrendPostForProjectError = GetCmoTrendPostForProjectErrors[keyof GetCmoTrendPostForProjectErrors];
+
+export type GetCmoTrendPostForProjectResponses = {
+    /**
+     * Trend post detail
+     */
+    200: {
+        data: ProjectTrendPostDetail;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            pagination?: PaginationMetadata;
+        };
+    };
+};
+
+export type GetCmoTrendPostForProjectResponse = GetCmoTrendPostForProjectResponses[keyof GetCmoTrendPostForProjectResponses];
+
+export type RefreshCmoTrendsForProjectData = {
+    body?: never;
+    path: {
+        projectId: string;
+    };
+    query?: never;
+    url: '/cmo/projects/{projectId}/trends/refresh';
+};
+
+export type RefreshCmoTrendsForProjectErrors = {
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Forbidden
+     */
+    403: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Cuso is not hired yet
+     */
+    404: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type RefreshCmoTrendsForProjectError = RefreshCmoTrendsForProjectErrors[keyof RefreshCmoTrendsForProjectErrors];
+
+export type RefreshCmoTrendsForProjectResponses = {
+    /**
+     * Trend Radar refresh summary
+     */
+    200: {
+        data: ProjectTrendRefreshResponse;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            pagination?: PaginationMetadata;
+        };
+    };
+};
+
+export type RefreshCmoTrendsForProjectResponse = RefreshCmoTrendsForProjectResponses[keyof RefreshCmoTrendsForProjectResponses];
+
 export type StartCmoPlanCheckoutForProjectData = {
     body?: {
         interval: 'month' | 'year';
