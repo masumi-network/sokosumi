@@ -435,7 +435,7 @@ export async function seedChargesWithoutLinks(taskId: string, userId: string) {
 export function readChargeBackfill() {
   return readFile(
     new URL(
-      "../../../../packages/database/prisma/migrations/20261130203000_task_event_charge_backfill/migration.sql",
+      "../../../../packages/database/prisma/migrations/20261201070000_task_event_charge_backfill/migration.sql",
       import.meta.url,
     ),
     "utf8",

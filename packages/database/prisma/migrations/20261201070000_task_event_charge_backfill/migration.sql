@@ -4,7 +4,7 @@
 -- After 40 consecutive refusals (55P03, 40P01, or either named link FK),
 -- migrate deploy fails with P3018. Finished batches stay committed.
 -- Resolve on DATABASE_URL_UNPOOLED with `pnpm exec prisma migrate resolve
--- --rolled-back 20261130203000_task_event_charge_backfill`, then deploy again
+-- --rolled-back 20261201070000_task_event_charge_backfill`, then deploy again
 -- to resume. Inspect any other P3018 cause before resolving.
 DO $backfill$
 DECLARE
