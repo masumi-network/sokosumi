@@ -13,7 +13,7 @@ export const TREND_ADAPTATION_WRITING_SKILL: WritingSkill = {
   group: "playbooks",
   name: "Adapting breakout trends",
   description:
-    "Use when adapting breakout post structures, rising formats, or long-running ads to the brand's own voice and proof.",
+    "Use when adapting breakout post structures, rising formats, or long-running ads; do NOT load for routine calendar or post edits.",
   channels: [],
   optInFlag: "trendRadar",
   content: `# Adapting breakout trends

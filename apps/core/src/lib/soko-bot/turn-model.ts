@@ -11,7 +11,7 @@ import {
 /**
  * Why a turn runs on the model it does. Stored on the turn beside `modelId`.
  * `default` is the version's own model; every other reason is its stronger
- * one.
+ * or wake model.
  */
 export type TurnModelReason =
   | "default"
@@ -23,7 +23,8 @@ export type TurnModelReason =
   | "owner_chat"
   | "owner_followup"
   | "owner_schedule"
-  | "post_rewrite";
+  | "post_rewrite"
+  | "cmo_production";
 
 /**
  * Whether `clientTurnId` is a CMO month-review rewrite run (single or chunked:
@@ -193,6 +194,15 @@ function selectTurnModel(
         return { model: wakeTarget, reason: "owner_schedule" };
       }
     }
+  }
+  if (
+    input.version.profile === "cmo" &&
+    input.version.selectiveOwnerWakes === true &&
+    input.version.wakeModel &&
+    input.clientTurnId.startsWith(CMO_PRODUCTION_TURN_PREFIX) &&
+    !isCmoMonthReviewRewriteTurn(input.clientTurnId)
+  ) {
+    return { model: input.version.wakeModel, reason: "cmo_production" };
   }
   if (!strong || input.preset) return null;
   const { route, complexity } = input.classification;

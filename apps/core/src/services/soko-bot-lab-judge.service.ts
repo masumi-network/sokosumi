@@ -1,5 +1,7 @@
 import type { Prisma } from "@sokosumi/database";
 import {
+  CMO_PRODUCTION_TURN_PREFIX,
+  isSokoBotSilentAnswer,
   type ScenarioCheck,
   SOKO_BOT_JUDGE_RUBRIC,
   SOKO_BOT_SCENARIOS,
@@ -182,6 +184,7 @@ async function loadTranscript(turnId: string, userId?: string) {
       source: true,
       status: true,
       route: true,
+      clientTurnId: true,
       userMessage: true,
       finalAnswer: true,
       versionId: true,
@@ -235,6 +238,7 @@ async function loadTranscript(turnId: string, userId?: string) {
       source: turn.source,
       status: turn.status,
       route: turn.route,
+      clientTurnId: turn.clientTurnId ?? null,
       runtimeInput,
       contextPacket: clip(
         turn.contextSnapshot?.packet ?? null,
@@ -634,22 +638,63 @@ function labJudgePayload(
   };
 }
 
-function chainJudgePayload(
+function hasSpokenTranscriptAnswer(transcript: Transcript): boolean {
+  const answer = transcript.finalAnswer.trim();
+  return (
+    answer.length > 0 &&
+    answer !== "(no answer)" &&
+    !isSokoBotSilentAnswer(answer)
+  );
+}
+
+function selectOwnerFacingTurnIndex(
+  transcripts: readonly Transcript[],
+): number {
+  // Match real cmo.xyz delivery and eval-a2a chains: a suppressed background
+  // CMO production run or silent turn ("Nothing to add.") must not replace the
+  // owner-facing chat reply as `turn.finalAnswer`.
+  for (let index = transcripts.length - 1; index >= 0; index -= 1) {
+    const candidate = transcripts[index]!;
+    if (
+      !candidate.clientTurnId?.startsWith(CMO_PRODUCTION_TURN_PREFIX) &&
+      hasSpokenTranscriptAnswer(candidate)
+    ) {
+      return index;
+    }
+  }
+  for (let index = transcripts.length - 1; index >= 0; index -= 1) {
+    if (hasSpokenTranscriptAnswer(transcripts[index]!)) return index;
+  }
+  return transcripts.length - 1;
+}
+
+export function chainJudgePayload(
   scenario: SokoBotScenario,
   transcripts: readonly Transcript[],
   roomLog: { room: string; from: string; content: string }[],
   includeRubric = true,
 ) {
-  const last = transcripts.at(-1);
-  if (!last) throw new SokoBotLabJudgeError("Turn not found");
+  if (transcripts.length === 0) {
+    throw new SokoBotLabJudgeError("Turn not found");
+  }
+  const ownerTurnIndex = selectOwnerFacingTurnIndex(transcripts);
+  const ownerTurn = transcripts[ownerTurnIndex]!;
+  const earlierTurns = transcripts
+    .slice(0, ownerTurnIndex)
+    .map((transcript, index) =>
+      index === 0 ? transcript : { ...transcript, contextPacket: null },
+    );
+  const backgroundTurns = transcripts
+    .slice(ownerTurnIndex + 1)
+    .map((transcript) => ({ ...transcript, contextPacket: null }));
   return {
-    ...labJudgePayload(scenario, last, includeRubric),
-    note: "This case is a chain: `earlierTurns` are the owner's turn and the follow-ups before `turn`, in order, and `chatLog` is what the chat rooms said meanwhile (the other side's real answers). Grade the whole chain; `turn.finalAnswer` is what the owner read last.",
-    earlierTurns: transcripts
-      .slice(0, -1)
-      .map((transcript, index) =>
-        index === 0 ? transcript : { ...transcript, contextPacket: null },
-      ),
+    ...labJudgePayload(scenario, ownerTurn, includeRubric),
+    note:
+      backgroundTurns.length > 0
+        ? "This case is a chain: `earlierTurns` are turns before `turn` in order, `backgroundTurns` are trailing suppressed background or silent runs after `turn` (such as CMO production runs whose `finalAnswer` never appeared in owner chat), and `chatLog` is what the chat rooms said meanwhile (the other side's real answers). Grade the whole chain including all `earlierTurns` and `backgroundTurns` tool calls, errors, and reports; `turn.finalAnswer` is what the owner read last."
+        : "This case is a chain: `earlierTurns` are the owner's turn and the follow-ups before `turn`, in order, and `chatLog` is what the chat rooms said meanwhile (the other side's real answers). Grade the whole chain; `turn.finalAnswer` is what the owner read last.",
+    earlierTurns,
+    ...(backgroundTurns.length > 0 ? { backgroundTurns } : {}),
     chatLog: roomLog,
   };
 }

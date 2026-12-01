@@ -319,6 +319,9 @@ describe("marketingCouncil opt-in flag, progressive-disclosure playbook, and 12 
     expect(MARKETING_COUNCIL_WRITING_SKILL.group).toBe("playbooks");
     expect(MARKETING_COUNCIL_WRITING_SKILL.channels).toEqual([]);
     expect(MARKETING_COUNCIL_WRITING_SKILL.description).toMatch(/^Use when /);
+    expect(MARKETING_COUNCIL_WRITING_SKILL.description).toContain(
+      "Do NOT load for routine calendar edits, post rewrites, or channel swaps.",
+    );
     expect(
       MARKETING_COUNCIL_WRITING_SKILL.description.length,
     ).toBeLessThanOrEqual(150);
