@@ -623,8 +623,8 @@ export function SeoAnalysisDialog({
         </form>
         {form.warning ? (
           <SeoSearchConsoleWarning
-            // A refusal for another focus page asks afresh: its choice starts empty.
-            key={`${form.warning}:${form.propertyChoice?.focusPageId ?? ""}`}
+            // Each refusal asks afresh: its choice starts empty, also for the same focus page.
+            key={form.refusal}
             reason={form.warning}
             model={model}
             mode={monitor ? "monitor" : "audit"}

@@ -1407,6 +1407,24 @@ describe("Search Console property of a focus page", () => {
     expect(second).toEqual(first);
   });
 
+  it("asks afresh when Core refuses the same focus page again with properties to pick", async () => {
+    mutate
+      .mockResolvedValueOnce(refusal("page-blog", []))
+      .mockResolvedValueOnce(refusal("page-blog", BLOG));
+    const user = userEvent.setup();
+    await run(user, ["Blog"]);
+    await reviewConnections(user);
+    await user.click(
+      await screen.findByRole("button", { name: "Retry and start audit" }),
+    );
+    const choice = await screen.findByRole("radiogroup");
+    for (const radio of within(choice).getAllByRole("radio"))
+      expect(radio).not.toBeChecked();
+    expect(
+      screen.getByRole("button", { name: "Retry and start audit" }),
+    ).toBeDisabled();
+  });
+
   it("drops a chosen property once the reader reviews the connections", async () => {
     mutate
       .mockResolvedValueOnce(refusal("page-blog", BLOG))
