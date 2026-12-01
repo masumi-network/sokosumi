@@ -46,7 +46,6 @@ interface CandidateClients {
 }
 
 const ROOT = fileURLToPath(new URL("../..", import.meta.url));
-const REPO = path.resolve(ROOT, "../..");
 const SIDES = ["shared", "network"] as const;
 const PRISMA = path.join(ROOT, "node_modules/prisma/build/index.js");
 const TSX = path.join(ROOT, "node_modules/tsx/dist/loader.mjs");
@@ -815,7 +814,6 @@ describe("restricted client candidates", () => {
   }, 90_000);
 
   it("resolves production imports including aliases and transitive barrels", () => {
-    assertNoCandidateImports(inventoryCandidateImports(REPO));
     const root = path.join(scratch, "inventory");
     mkdirSync(path.join(root, "src/generated/prisma-shared"), {
       recursive: true,

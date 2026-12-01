@@ -457,6 +457,9 @@ jobs:
       - *checkout
       - *setup
 
+      - name: Generate clients for the import inventory
+        run: pnpm exec turbo run prisma:generate --filter=@sokosumi/database
+
       - name: Run Tests
         run: pnpm ci:test
 
