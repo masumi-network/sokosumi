@@ -153,6 +153,12 @@ export default function mount(app: OpenAPIHonoWithAuth) {
       allHistoryKinds;
     const projectId =
       queryParams.projectId === "null" ? null : queryParams.projectId;
+    // Today's layout keeps one read through the shared client; on the split
+    // layout each row's Job and Agent are read from the Network the row is
+    // tagged with.
+    const jobScope = networkUsesSharedSchema()
+      ? undefined
+      : requestJobScope(c.var.networkScope);
     const where = await buildHistoryWhere(
       {
         projectId,
@@ -162,6 +168,7 @@ export default function mount(app: OpenAPIHonoWithAuth) {
         types,
         userContext,
         workspaceContext,
+        jobScope,
       },
       prisma,
     );
@@ -211,12 +218,6 @@ export default function mount(app: OpenAPIHonoWithAuth) {
           .filter((userId): userId is string => userId != null),
       ),
     ];
-    // Today's layout keeps one read through the shared client; on the split
-    // layout each row's Job and Agent are read from the Network the row is
-    // tagged with.
-    const jobScope = networkUsesSharedSchema()
-      ? undefined
-      : requestJobScope(c.var.networkScope);
     const [jobStatusOf, agentPreviewOf, userPreviewById] = await Promise.all([
       jobScope === undefined
         ? loadComputedJobStatusByEntityId(jobEntityIds, prisma).then(

@@ -15,7 +15,10 @@ import {
 } from "@sokosumi/utils";
 import { getAgentIcon, getAgentName } from "@/helpers/agent";
 import { historyDescriptionMatch } from "@/helpers/seo-audit-search-hits";
-import { taskEventCountsOn } from "@/lib/credits/policy";
+import {
+  ownsUntaggedSharedRows,
+  taskEventCountsOn,
+} from "@/lib/credits/policy";
 import {
   createNetworkScope,
   type NetworkDb,
@@ -24,6 +27,7 @@ import {
 import type prisma from "@/lib/db/prisma";
 import { recordCoreWarning } from "@/lib/evlog";
 import { findImageModelForEndpoint } from "@/lib/image-studio/catalog";
+import type { Network } from "@/lib/network";
 import type { UserContext } from "@/middleware/auth";
 import type { WorkspaceContext } from "@/middleware/workspace";
 import type { HistoryItem } from "@/schemas/history.schema";
@@ -55,6 +59,11 @@ export interface BuildHistoryWhereParams {
   types: HistoryKind[];
   userContext: UserContext;
   workspaceContext: WorkspaceContext;
+  /**
+   * On the split layout, the request's Job scope (`requestJobScope`); absent
+   * on today's layout, where Jobs are read through the shared client.
+   */
+  jobScope?: NetworkScope | null;
 }
 
 type HistoryPrismaClient = Pick<
@@ -437,9 +446,27 @@ export async function buildHistoryWhere(
   }
 
   if (params.q) {
-    const resultJobIds = params.types.includes(HistoryKind.JOB)
-      ? await findJobIdsWithResultMatching(params, prismaClient)
-      : [];
+    const jobRowsWithIds = (ids: string[], on?: Prisma.HistoryWhereInput) =>
+      ids.length > 0
+        ? [{ kind: HistoryKind.JOB, entityId: { in: ids }, ...on }]
+        : [];
+    const { jobScope } = params;
+    const resultJobRows = !params.types.includes(HistoryKind.JOB)
+      ? []
+      : jobScope === undefined
+        ? jobRowsWithIds(
+            await findJobIdsWithResultMatching(params, prismaClient),
+          )
+        : (
+            await Promise.all(
+              historyNetworkScopes(jobScope).map(async ({ network, scope }) =>
+                jobRowsWithIds(
+                  await findJobIdsWithResultMatching(params, scope.networkDb),
+                  historyRowsOn(network),
+                ),
+              ),
+            )
+          ).flat();
 
     // A hit inside a full audit's hidden `seo_audit` line is no hit.
     const descriptionMatch = await historyDescriptionMatch(
@@ -451,9 +478,7 @@ export async function buildHistoryWhere(
       OR: [
         { title: { contains: params.q, mode: "insensitive" } },
         descriptionMatch,
-        ...(resultJobIds.length > 0
-          ? [{ kind: HistoryKind.JOB, entityId: { in: resultJobIds } }]
-          : []),
+        ...resultJobRows,
       ],
     });
   }
@@ -481,6 +506,33 @@ export async function loadComputedJobStatusByEntityId(
 }
 
 /**
+ * On the split layout, the Networks a request reads History rows' Network
+ * tables from: Mainnet always, Preprod only through the request's own scope
+ * when that is a working Preprod scope (`requestJobScope`).
+ */
+function historyNetworkScopes(requestScope: NetworkScope | null) {
+  return [
+    {
+      network: "mainnet" as const,
+      scope:
+        requestScope?.network === "mainnet"
+          ? requestScope
+          : createNetworkScope("mainnet"),
+    },
+    ...(requestScope?.network === "preprod"
+      ? [{ network: "preprod" as const, scope: requestScope }]
+      : []),
+  ];
+}
+
+/** The History rows of a Network's Jobs: tagged with it, or untagged when it owns those. */
+function historyRowsOn(network: Network): Prisma.HistoryWhereInput {
+  return ownsUntaggedSharedRows(network)
+    ? { OR: [{ network: null }, { network }] }
+    : { network };
+}
+
+/**
  * On the split layout, loads what a History row shows from a Network table,
  * once per Network, and returns each row's result. A row is read from the
  * Network it is tagged with, an untagged row being Mainnet's. A Preprod-tagged
@@ -496,16 +548,10 @@ export async function loadPerHistoryRowNetwork<
   requestScope: NetworkScope | null,
   load: (rows: R[], db: NetworkDb) => Promise<T>,
 ): Promise<(row: R) => T | undefined> {
-  const mainnet =
-    requestScope?.network === "mainnet"
-      ? requestScope
-      : createNetworkScope("mainnet");
-  const scopeOf = (row: R) => {
-    if (taskEventCountsOn(row.network, "mainnet")) return mainnet;
-    return row.network === "preprod" && requestScope?.network === "preprod"
-      ? requestScope
-      : null;
-  };
+  const scopes = historyNetworkScopes(requestScope);
+  const scopeOf = (row: R) =>
+    scopes.find(({ network }) => taskEventCountsOn(row.network, network))
+      ?.scope ?? null;
   const rowsByScope = new Map<NetworkScope, R[]>();
   for (const row of rows) {
     const scope = scopeOf(row);

@@ -261,6 +261,9 @@ describe.runIf(onPostgres)("GET /v1/history (PostgreSQL)", () => {
         expect(await jobRows("?types=job")).toEqual([
           { status: "completed", agentName: "mainnet agent" },
         ]);
+        expect(await jobRows("?types=job&q=quarterly")).toEqual([
+          { status: "completed", agentName: "mainnet agent" },
+        ]);
       } finally {
         await prisma.history.updateMany({ where: tagged, data: before });
       }
@@ -268,49 +271,61 @@ describe.runIf(onPostgres)("GET /v1/history (PostgreSQL)", () => {
     CASE_TIMEOUT,
   );
 
+  /**
+   * Runs `read` while another connection holds every Preprod table: a read of
+   * any of them waits, and the race ends with "waits on Preprod".
+   */
+  async function withPreprodHeld<T>(read: () => Promise<T>) {
+    const { Client } = await import("pg");
+    const holder = new Client({ connectionString: database.url });
+    await holder.connect();
+    let settled = false;
+    try {
+      const preprodSchema = process.env.DATABASE_SCHEMA_PREPROD ?? "";
+      const relations = await holder.query<{ name: string }>(
+        "SELECT format('%I.%I', schemaname, tablename) AS name FROM pg_tables WHERE schemaname = $1",
+        [preprodSchema],
+      );
+      expect(relations.rows.length).toBeGreaterThan(0);
+      await holder.query("BEGIN");
+      await holder.query(
+        `LOCK TABLE ${relations.rows.map((row) => row.name).join(", ")} IN ACCESS EXCLUSIVE MODE`,
+      );
+      const waitsOnPreprod = async () => {
+        while (!settled) {
+          const waiting = await holder.query<{ count: string }>(
+            `SELECT count(*) FROM pg_locks l JOIN pg_class c ON c.oid = l.relation
+             JOIN pg_namespace n ON n.oid = c.relnamespace
+             WHERE NOT l.granted AND n.nspname = $1`,
+            [preprodSchema],
+          );
+          if (waiting.rows[0]?.count !== "0") return "waits on Preprod";
+          await new Promise((resolve) => setTimeout(resolve, 20));
+        }
+        return "settled";
+      };
+      const watch = waitsOnPreprod();
+      const first = await Promise.race([read(), watch]);
+      settled = true;
+      await watch;
+      await holder.query("ROLLBACK");
+      return first;
+    } finally {
+      settled = true;
+      await holder.end();
+    }
+  }
+
   describe.runIf(onSplitLayout)("same-id Job and Agent on Preprod", () => {
     it(
       "reads a Mainnet request's rows from the Network each row is tagged with, and never Preprod's schema",
       async () => {
         const stored = await storedStatus("preprod");
         expect(stored).toHaveLength(1);
-        // Held on another connection: a read of any Preprod table waits on it.
-        const { Client } = await import("pg");
-        const holder = new Client({ connectionString: database.url });
-        await holder.connect();
-        try {
-          const preprodSchema = process.env.DATABASE_SCHEMA_PREPROD ?? "";
-          const relations = await holder.query<{ name: string }>(
-            "SELECT format('%I.%I', schemaname, tablename) AS name FROM pg_tables WHERE schemaname = $1",
-            [preprodSchema],
-          );
-          expect(relations.rows.length).toBeGreaterThan(0);
-          await holder.query("BEGIN");
-          await holder.query(
-            `LOCK TABLE ${relations.rows.map((row) => row.name).join(", ")} IN ACCESS EXCLUSIVE MODE`,
-          );
-          const waitsOnPreprod = async () => {
-            for (;;) {
-              const waiting = await holder.query<{ count: string }>(
-                `SELECT count(*) FROM pg_locks l JOIN pg_class c ON c.oid = l.relation
-                 JOIN pg_namespace n ON n.oid = c.relnamespace
-                 WHERE NOT l.granted AND n.nspname = $1`,
-                [preprodSchema],
-              );
-              if (waiting.rows[0]?.count !== "0") return "waits on Preprod";
-              await new Promise((resolve) => setTimeout(resolve, 20));
-            }
-          };
-          const read = jobRows("?types=job");
-          const first = await Promise.race([read, waitsOnPreprod()]);
-          await holder.query("ROLLBACK");
-          expect(first).toEqual([
-            { status: stored[0], agentName: null },
-            { status: "completed", agentName: "mainnet agent" },
-          ]);
-        } finally {
-          await holder.end();
-        }
+        expect(await withPreprodHeld(() => jobRows("?types=job"))).toEqual([
+          { status: stored[0], agentName: null },
+          { status: "completed", agentName: "mainnet agent" },
+        ]);
       },
       CASE_TIMEOUT,
     );
@@ -319,6 +334,53 @@ describe.runIf(onPostgres)("GET /v1/history (PostgreSQL)", () => {
       "reads a Preprod-tagged row from Preprod in a Preprod request, and a Mainnet-tagged row still from Mainnet",
       async () => {
         expect(await jobRows("?types=job", true)).toEqual([
+          { status: "failed", agentName: "preprod agent" },
+          { status: "completed", agentName: "mainnet agent" },
+        ]);
+      },
+      CASE_TIMEOUT,
+    );
+
+    it(
+      "reads an untagged row as Mainnet's",
+      async () => {
+        const untagged = { kind: "JOB" as const, entityId: JOB_ID };
+        await prisma.history.updateMany({
+          where: { ...untagged, network: "mainnet" },
+          data: { network: null },
+        });
+        try {
+          for (const query of ["?types=job", "?types=job&q=quarterly"]) {
+            expect(await jobRows(query)).toContainEqual({
+              status: "completed",
+              agentName: "mainnet agent",
+            });
+          }
+        } finally {
+          await prisma.history.updateMany({
+            where: { ...untagged, network: null },
+            data: { network: "mainnet" },
+          });
+        }
+      },
+      CASE_TIMEOUT,
+    );
+
+    // Both Jobs' results hold the term; neither row's title or description does.
+    it(
+      "finds a Mainnet request's search hits in Mainnet's Job results only, and never in Preprod's schema",
+      async () => {
+        expect(
+          await withPreprodHeld(() => jobRows("?types=job&q=quarterly")),
+        ).toEqual([{ status: "completed", agentName: "mainnet agent" }]);
+      },
+      CASE_TIMEOUT,
+    );
+
+    it(
+      "finds a Preprod request's search hits in each tagged row's own Network",
+      async () => {
+        expect(await jobRows("?types=job&q=quarterly", true)).toEqual([
           { status: "failed", agentName: "preprod agent" },
           { status: "completed", agentName: "mainnet agent" },
         ]);
