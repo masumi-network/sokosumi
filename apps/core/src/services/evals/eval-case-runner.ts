@@ -3,6 +3,7 @@ import {
   CMO_POST_WITH_PICTURE_SCENARIO_ID,
   cmoReadsPlaybooks,
   cmoUsesGtmChannelWeighting,
+  cmoUsesLaunchVideoStorytelling,
   cmoUsesTrendRadar,
   cmoUsesWeeklyMetricsAdaptation,
   evaluateScenario,
@@ -252,6 +253,7 @@ export function versionLacksPlaybooks(
     | "gtmChannelWeighting"
     | "weeklyMetricsAdaptation"
     | "trendRadar"
+    | "launchVideoStorytelling"
   >,
 ): boolean {
   if (!readsSkills?.length) return false;
@@ -270,6 +272,7 @@ export function versionLacksPlaybooks(
     gtmChannelWeighting: cmoUsesGtmChannelWeighting(version),
     weeklyMetricsAdaptation: cmoUsesWeeklyMetricsAdaptation(version),
     trendRadar: cmoUsesTrendRadar(version),
+    launchVideoStorytelling: cmoUsesLaunchVideoStorytelling(version),
   };
   return requestedPlaybooks.some((skill) =>
     skill.optInFlag ? !isWritingSkillEnabled(skill, optIns) : !hasPlaybooks,

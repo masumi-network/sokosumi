@@ -833,4 +833,36 @@ describe("organizeCmoContext with tool highlights (cmo-v24)", () => {
       versionOverride.current = null;
     }
   });
+
+  it("includes viral-storytelling in organized core writingSkills only when version.launchVideoStorytelling is true", async () => {
+    const { getSokoBotVersion } = await import("@sokosumi/soko-bot");
+    const cmoV29 = getSokoBotVersion("cmo-v29");
+    try {
+      versionOverride.current = { ...cmoV29 };
+      const withoutFlag = await organizeCmoContext({
+        sources: sources({ versionId: "cmo-v29" }),
+        turn: chat("Make a launch video for our release."),
+        now: NOW,
+        picker: async () => new Map(),
+      });
+      expect(JSON.stringify(withoutFlag.core)).not.toContain(
+        "viral-storytelling",
+      );
+
+      versionOverride.current = { ...cmoV29, launchVideoStorytelling: true };
+      const withFlag = await organizeCmoContext({
+        sources: sources({ versionId: "cmo-v29" }),
+        turn: chat("Make a launch video for our release."),
+        now: NOW,
+        picker: async () => new Map(),
+      });
+      expect(withFlag.core).toMatchObject({
+        writingSkills: expect.arrayContaining([
+          expect.stringContaining("viral-storytelling: Use when "),
+        ]),
+      });
+    } finally {
+      versionOverride.current = null;
+    }
+  });
 });
