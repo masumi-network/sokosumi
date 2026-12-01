@@ -218,6 +218,8 @@ export {
 } from "./proactive.js";
 export {
   type BrandBrain,
+  type BrandBrainPatch,
+  brandBrainPatchSchema,
   brandBrainSchema,
   CMO_AIDA_STAGES,
   CMO_APPLY_MAX_COPIES,
@@ -424,6 +426,12 @@ export {
   cmoAppliesChanges,
 } from "./versions/cmo-apply-changes-skill.js";
 export {
+  applyLaunchVideoStorytellingSkill,
+  CMO_LAUNCH_VIDEO_SKILL,
+  CMO_UPGRADED_LAUNCH_VIDEO_CONTENT,
+  cmoUsesLaunchVideoStorytelling,
+} from "./versions/cmo-launch-video-skill.js";
+export {
   CMO_PLAYBOOKS_SKILL,
   cmoReadsPlaybooks,
   cmoUsesWeeklyMetricsAdaptation,
@@ -533,6 +541,7 @@ export {
   DEFAULT_SOKO_BOT_VERSION_ID,
   getSokoBotSkillForVersion,
   getSokoBotVersion,
+  OWNER_CLOSEOUT_HYGIENE_RULE,
   PARALLEL_READS_GUIDANCE,
   SOKO_BOT_PRODUCT_VERSIONS,
   SOKO_BOT_SKILLS,
@@ -571,6 +580,8 @@ export {
   renderWritingSkill,
   TREND_ADAPTATION_SKILL_ID,
   TREND_ADAPTATION_WRITING_SKILL,
+  VIRAL_STORYTELLING_SKILL_ID,
+  VIRAL_STORYTELLING_WRITING_SKILL,
   WEEKLY_ADAPTATION_SKILL_ID,
   WEEKLY_ADAPTATION_WRITING_SKILL,
   WRITING_SKILL_GROUPS,
