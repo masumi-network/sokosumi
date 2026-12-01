@@ -1,4 +1,3 @@
-import { getEnv } from "@/config/env";
 import {
   localChatGptPlanEnabled,
   planRealJevEnabled,
@@ -17,8 +16,7 @@ export type EvalEnvironment =
  * own environment: its models differ, so it is compared only with plan runs.
  */
 export function evalEnvironment(): EvalEnvironment {
-  if (process.env.VERCEL_ENV === "production")
-    return getEnv().NETWORK === "Mainnet" ? "mainnet" : "preprod";
+  if (process.env.VERCEL_ENV === "production") return "mainnet";
   if (process.env.VERCEL_ENV === "preview") return "preview";
   if (!localChatGptPlanEnabled()) return "local";
   // Real Jev routes like production; the stand-in doesn't. Never compare them.

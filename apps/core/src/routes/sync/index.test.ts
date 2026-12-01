@@ -921,8 +921,35 @@ describe("sync routes", () => {
         abortSignal: expect.any(Object),
         deadlineMs: expect.any(Number),
         shouldContinue: expect.any(Function),
+        scope: expect.objectContaining({ network: "mainnet" }),
+        // Mainnet's lease: no generation; its cursor write needs the lease.
+        lease: expect.objectContaining({
+          network: "mainnet",
+          generation: null,
+        }),
       }),
     );
+  });
+
+  it("skips Preprod's Job sync while Preprod is off, a replay included", async () => {
+    const app = createApp();
+
+    for (const path of [
+      "/sync/preprod/jobs",
+      "/sync/preprod/jobs?replay=true",
+    ]) {
+      const response = await app.request(`http://localhost${path}`, {
+        headers: { Authorization: "Bearer test-cron-secret" },
+      });
+
+      expect(response.status).toBe(200);
+      expect(await response.json()).toEqual({
+        message: "Sync skipped",
+        reason: "off",
+      });
+    }
+    expect(acquireLockMock).not.toHaveBeenCalled();
+    expect(syncJobsMock).not.toHaveBeenCalled();
   });
 
   it("resets the purchase cursor when a jobs replay is requested", async () => {

@@ -5405,6 +5405,8 @@ async function runRenameSchedule(
               statusHash: `sync-${key}`,
             } as never,
             () => {},
+            // The tick's fence is not this race's subject: it sends nothing.
+            async () => {},
           ),
         );
         await Promise.race([

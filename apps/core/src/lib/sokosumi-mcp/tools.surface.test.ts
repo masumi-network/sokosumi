@@ -476,6 +476,19 @@ const FIXTURES: Record<string, Record<string, unknown>> = {
   projects_competitor_checks: { id: "p-1", body: { on: true } },
   projects_check_competitors: { id: "p-1" },
   projects_suggest_competitors: { id: "p-1" },
+  projects_trends_watchlist: { id: "p-1" },
+  projects_trends_add_source: {
+    id: "p-1",
+    body: { platform: "tiktok", handle: "@acme" },
+  },
+  projects_trends_remove_source: { id: "p-1", sourceId: "src-1" },
+  projects_trends_breakouts: {
+    id: "p-1",
+    platform: "tiktok",
+    windowDays: 14,
+  },
+  projects_trends_post: { id: "p-1", postId: "post-1" },
+  projects_trends_refresh: { id: "p-1" },
   projects_strategies: { id: "p-1" },
   projects_create_strategy: {
     id: "p-1",

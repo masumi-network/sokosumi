@@ -5,7 +5,6 @@
  * that compare every link with its event; and rows of the shape charges had
  * before the link existed.
  */
-
 import { readFile } from "node:fs/promises";
 import type { SharedDb } from "@sokosumi/database";
 import { netTable, sharedTable } from "@sokosumi/database/sql-tables";

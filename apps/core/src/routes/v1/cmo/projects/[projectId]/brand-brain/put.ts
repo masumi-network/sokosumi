@@ -12,6 +12,7 @@ import {
 import { cmoProjectParamsSchema } from "@/schemas/cmo.schema";
 import { getBrandBrain, saveBrandBrain } from "@/services/brand-brain.service";
 import { requireCuso } from "@/services/cmo-cuso.service";
+import { trySeedProjectTrendWatchlist } from "@/services/trend-watchlist.service";
 
 const route = createRoute({
   method: "put",
@@ -43,6 +44,7 @@ export default function mount(app: OpenAPIHonoWithAuth) {
       projectId: c.req.valid("param").projectId,
     }).catch(rethrow);
     await saveBrandBrain(projectId, c.req.valid("json"));
+    await trySeedProjectTrendWatchlist(projectId);
     return ok(c, mapBrandBrainForApi(await getBrandBrain(projectId)));
   });
 }

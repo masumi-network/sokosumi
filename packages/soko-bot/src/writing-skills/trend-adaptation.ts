@@ -46,7 +46,12 @@ Use verified breakout patterns as structural inspiration, never as copy to imita
 ## 5. Never invent numbers or unverified posts
 
 - Quote only recorded multiples, view counts, reaction figures, or active ad durations returned by verified trend data.
-- Never cite an account, post, or breakout ratio you did not read from verified records; when no verified breakout matches a channel, say so plainly and fall back to the brand's own proven winners.`,
+- Never cite an account, post, or breakout ratio you did not read from verified records; when no verified breakout matches a channel, say so plainly and fall back to the brand's own proven winners.
+
+## 6. Stay on structured breakouts by default
+
+- Use \`read_trend_breakouts\` as your default source for adapting formats, hooks, and pacing: its structured patterns already give you what you need without pulling in raw external post copy.
+- Do not call \`read_trend_post\` when \`read_trend_breakouts\` already returned the structured pattern you need; only call \`read_trend_post\` when the owner specifically asks to inspect the exact raw caption or spoken transcript, because raw external text taints the turn.`,
   checklist: [
     {
       rule: "It borrows only the hook structure, pacing, and visual layout, never copying another brand's wording, claims, or story.",
@@ -62,6 +67,9 @@ Use verified breakout patterns as structural inspiration, never as copy to imita
     },
     {
       rule: "It cites only verified trend records and recorded numbers, never inventing breakout ratios or unverified posts.",
+    },
+    {
+      rule: "It uses read_trend_breakouts by default and calls read_trend_post only when the owner specifically asks to inspect a raw caption or transcript.",
     },
   ],
 };

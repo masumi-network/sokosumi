@@ -10,7 +10,13 @@ import {
   cmoStrategy,
   cmoStrategyVersion,
 } from "../test-fixtures/cmo";
-import { competitorsLead, dayName, pageLead, seoLead } from "./page-lead";
+import {
+  competitorsLead,
+  dayName,
+  pageLead,
+  seoLead,
+  trendsLead,
+} from "./page-lead";
 import { isSiteFix } from "./seo-next";
 
 const NOW = new Date("2026-11-20T10:00:00Z");
@@ -291,5 +297,107 @@ describe("competitorsLead", () => {
     expect(competitorsLead({ ...noCompetitors, competitors: [] }).title).toBe(
       "Nobody watched yet.",
     );
+  });
+});
+
+describe("trendsLead", () => {
+  it("explains an empty watchlist before accounts are added", () => {
+    expect(
+      trendsLead({
+        breakoutsCount: 0,
+        risingCount: 0,
+        watchedCount: 0,
+        maxSources: 15,
+        platform: null,
+        windowDays: 14,
+      }),
+    ).toEqual({
+      kicker: "What's working",
+      title: "No accounts watched yet.",
+      line: "Watch up to 15 accounts in your market to spot repeatable post formats as they take off.",
+    });
+  });
+
+  it("counts breakouts and rising formats with active filter scope", () => {
+    expect(
+      trendsLead({
+        breakoutsCount: 3,
+        risingCount: 2,
+        watchedCount: 8,
+        maxSources: 15,
+        platform: "tiktok",
+        windowDays: 7,
+      }),
+    ).toEqual({
+      kicker: "What's working · TikTok · last 7 days",
+      title: "3 breakout posts right now.",
+      line: "2 rising formats showing up across multiple accounts right now.",
+    });
+  });
+
+  it("handles filtered and unfiltered quiet states cleanly", () => {
+    expect(
+      trendsLead({
+        breakoutsCount: 0,
+        risingCount: 0,
+        watchedCount: 5,
+        maxSources: 15,
+        platform: "linkedin",
+        windowDays: 14,
+      }).title,
+    ).toBe("No breakout posts on LinkedIn yet.");
+
+    expect(
+      trendsLead({
+        breakoutsCount: 0,
+        risingCount: 0,
+        watchedCount: 5,
+        maxSources: 15,
+        platform: null,
+        windowDays: 14,
+      }).title,
+    ).toBe("Watching 5 accounts.");
+  });
+
+  it("reports load failures honestly without claiming zero watched accounts", () => {
+    expect(
+      trendsLead({
+        breakoutsCount: 0,
+        risingCount: 0,
+        watchedCount: null,
+        maxSources: 15,
+        platform: null,
+        windowDays: 14,
+        breakoutsFailed: true,
+        watchlistFailed: true,
+      }),
+    ).toEqual({
+      kicker: "What's working",
+      title: "What's working did not load.",
+    });
+
+    expect(
+      trendsLead({
+        breakoutsCount: 0,
+        risingCount: 0,
+        watchedCount: 3,
+        maxSources: 15,
+        platform: null,
+        windowDays: 14,
+        breakoutsFailed: true,
+      }).title,
+    ).toBe("Breakout posts did not load.");
+
+    expect(
+      trendsLead({
+        breakoutsCount: 0,
+        risingCount: 0,
+        watchedCount: null,
+        maxSources: 15,
+        platform: null,
+        windowDays: 14,
+        watchlistFailed: true,
+      }).title,
+    ).toBe("Your watched accounts did not load.");
   });
 });

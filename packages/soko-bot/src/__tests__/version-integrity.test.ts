@@ -372,6 +372,21 @@ describe("version integrity", () => {
         expect(text).toContain(
           "state the old and new values clearly in your final reply",
         );
+        expect(text).toContain(
+          "at least two active or drafted social networks present in the workspace",
+        );
+        expect(text).toContain(
+          "adapt or replace suitable upcoming general slots on the calendar rather than only stacking extra posts on top",
+        );
+        expect(text).toContain(
+          "reusable asset (such as a video, customer story, or proof document)",
+        );
+        expect(text).toContain(
+          "explicitly stating whether anything still awaits approval (or that the update is applied and nothing awaits approval)",
+        );
+        expect(text).toContain(
+          'Never call a DRAFT post with a populated scheduledAt timestamp "unscheduled"',
+        );
         expect(text).toContain("report_update");
         expect(text).toMatch(
           /stop .*after report_update|after report_update.*stop/i,

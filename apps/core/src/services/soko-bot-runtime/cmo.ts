@@ -106,6 +106,7 @@ import {
   SocialCommentRefusedError,
   socialCommentText,
 } from "@/services/social-comments.service";
+import { trySeedProjectTrendWatchlist } from "@/services/trend-watchlist.service";
 import {
   type AuthorizedSokoBotRuntime,
   type ExecuteSokoBotToolInput,
@@ -930,6 +931,9 @@ export async function saveCmoRecord(
                 { failure: messageSafeErrorFields(error) },
               ),
           );
+        if (save.brandBrain || save.reveal) {
+          await trySeedProjectTrendWatchlist(saved.projectId);
+        }
         const stored = parseBrandBrain(saved.body);
         // The owner opens on the reveal and answers the questions next, so
         // essentials without them leave two empty screens.

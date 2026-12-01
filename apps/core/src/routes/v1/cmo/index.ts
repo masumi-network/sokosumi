@@ -61,6 +61,12 @@ import mountCheckCmoTestCopyForProject from "./projects/[projectId]/test-copy/ge
 import mountTearDownCmoTestCopyForProject from "./projects/[projectId]/test-copy/teardown/post.js";
 import mountSetCmoTimeZoneForProject from "./projects/[projectId]/time-zone/put.js";
 import mountStartCmoTopUpForProject from "./projects/[projectId]/top-up/post.js";
+import mountListCmoTrendBreakoutsForProject from "./projects/[projectId]/trends/breakouts/get.js";
+import mountGetCmoTrendPostForProject from "./projects/[projectId]/trends/posts/[postId]/get.js";
+import mountRefreshCmoTrendsForProject from "./projects/[projectId]/trends/refresh/post.js";
+import mountRemoveCmoTrendSourceForProject from "./projects/[projectId]/trends/watchlist/[sourceId]/delete.js";
+import mountGetCmoTrendWatchlistForProject from "./projects/[projectId]/trends/watchlist/get.js";
+import mountAddCmoTrendSourceForProject from "./projects/[projectId]/trends/watchlist/post.js";
 import mountRevertCmoUpdateForProject from "./projects/[projectId]/updates/[id]/revert/post.js";
 import mountMarkCmoUpgradeSeenForProject from "./projects/[projectId]/upgrade-seen/post.js";
 
@@ -98,6 +104,12 @@ mountAddCmoCompetitorForProject(app);
 mountUpdateCmoCompetitorForProject(app);
 mountRemoveCmoCompetitorForProject(app);
 mountAddCmoCompetitorMoveToStrategyForProject(app);
+mountGetCmoTrendWatchlistForProject(app);
+mountAddCmoTrendSourceForProject(app);
+mountRemoveCmoTrendSourceForProject(app);
+mountListCmoTrendBreakoutsForProject(app);
+mountGetCmoTrendPostForProject(app);
+mountRefreshCmoTrendsForProject(app);
 mountStartCmoPlanCheckoutForProject(app);
 mountConnectCmoMeasurementForProject(app);
 mountFinalizeCmoMeasurementForProject(app);

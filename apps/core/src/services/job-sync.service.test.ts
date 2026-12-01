@@ -8,9 +8,11 @@ import {
 import { SokosumiJobStatus } from "@sokosumi/utils";
 import { err, ok } from "neverthrow";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { NetworkScope } from "@/lib/db/network-scope";
+import type { NetworkDb, NetworkScope, SharedDb } from "@/lib/db/network-scope";
 import prisma from "@/lib/db/prisma";
 import { runAsBackgroundWork } from "@/lib/evlog";
+import { networkSyncLease, SyncLeaseLost } from "@/services/network-sync-lease";
+import type { AcquiredSyncLock } from "@/services/sync-lock.service";
 import {
   coreLogEvents,
   expectCoreLog,
@@ -46,6 +48,8 @@ const {
   syncMetadataFindUniqueMock,
   syncMetadataUpdateManyMock,
   syncMetadataUpsertMock,
+  stampMock,
+  checkMock,
   updateJobPurchaseByJobIdMock,
   refundJobMock,
   prismaTransactionMock,
@@ -79,6 +83,8 @@ const {
     syncMetadataFindUniqueMock: vi.fn(),
     syncMetadataUpdateManyMock: vi.fn(),
     syncMetadataUpsertMock: vi.fn(),
+    stampMock: vi.fn(),
+    checkMock: vi.fn<() => Promise<void> | undefined>(),
     updateJobPurchaseByJobIdMock: vi.fn(),
     refundJobMock: vi.fn(),
     prismaTransactionMock: vi.fn(),
@@ -384,6 +390,38 @@ const mainnetScope = {
   netTransactionOnce: prismaTransactionMock,
 } as unknown as NetworkScope;
 
+/** Mainnet's real lease: every write runs on the client as given. */
+const mainnetLease = networkSyncLease(
+  mainnetScope,
+  { key: "jobs-sync", ownerToken: "owner" } as AcquiredSyncLock,
+  null,
+);
+
+const preprodScope = {
+  ...mainnetScope,
+  network: "preprod",
+} as unknown as NetworkScope;
+
+/**
+ * Preprod's lease with its fence replaced: `stampMock` and `checkMock` stand
+ * for the fence's statements, a write runs on the client as given.
+ */
+const preprodLease = {
+  stamp: stampMock,
+  check: checkMock,
+  write: <T>(work: (db: NetworkDb) => Promise<T>) =>
+    work(preprodScope.networkDb),
+  writeShared: <T>(work: (db: SharedDb) => Promise<T>) => work(prisma),
+};
+
+function createPreprodOptions() {
+  return {
+    ...createExecutionOptions(),
+    scope: preprodScope,
+    lease: preprodLease,
+  };
+}
+
 function createExecutionOptions(
   overrides: Partial<{
     abortSignal: AbortSignal;
@@ -393,6 +431,7 @@ function createExecutionOptions(
 ) {
   return {
     scope: mainnetScope,
+    lease: mainnetLease,
     abortSignal: new AbortController().signal,
     deadlineMs: Date.now() + 60_000,
     shouldContinue: () => true,
@@ -447,6 +486,8 @@ describe("jobSyncService.syncUnfinishedJobs", () => {
       syncMetadataFindUniqueMock,
       syncMetadataUpdateManyMock,
       syncMetadataUpsertMock,
+      stampMock,
+      checkMock,
       updateJobPurchaseByJobIdMock,
       refundJobMock,
       prismaTransactionMock,
@@ -461,6 +502,8 @@ describe("jobSyncService.syncUnfinishedJobs", () => {
     getPurchasesDiffMock.mockResolvedValue(ok([]));
     jobPurchaseFindManyMock.mockResolvedValue([]);
     syncMetadataFindUniqueMock.mockResolvedValue(null);
+    stampMock.mockResolvedValue(undefined);
+    checkMock.mockReturnValue(undefined);
     prismaTransactionMock.mockImplementation(async (callback) => {
       return await callback(syncTransactionClient);
     });
@@ -3502,6 +3545,211 @@ describe("jobSyncService.syncUnfinishedJobs", () => {
       jobSyncPhase: "purchase-backfill",
       job: { id: "job_1" },
       failure: { errorName: "Error" },
+    });
+  });
+
+  describe("on Preprod, a write or request the tick's lease refuses", () => {
+    const lost = new SyncLeaseLost(
+      "Scheduled sync lease expired or changed owner",
+    );
+
+    it("ends the run at a refused backfill purchase: no failure logged, no later phase, no cursor", async () => {
+      const pendingBackfillJob = createJob({
+        purchase: null,
+        status: SokosumiJobStatus.PAYMENT_PENDING,
+      });
+      mockInitialJobQueries({
+        purchase: [pendingBackfillJob],
+        agent: [createJob({ id: "job_2" })],
+      });
+      getPurchaseByBlockchainIdentifierMock.mockReturnValue(
+        ok(
+          matchingResolvedPurchase(pendingBackfillJob, {
+            id: "purchase_backfilled",
+          }),
+        ),
+      );
+
+      await expect(
+        jobSyncService.syncUnfinishedJobs({
+          ...createPreprodOptions(),
+          lease: {
+            ...preprodLease,
+            write: async () => {
+              throw lost;
+            },
+          },
+        }),
+      ).rejects.toBe(lost);
+
+      expect(getPurchasesDiffMock).not.toHaveBeenCalled();
+      expect(syncMetadataUpsertMock).not.toHaveBeenCalled();
+      expect(fetchAgentJobStatusMock).not.toHaveBeenCalled();
+      expect(prismaJobFindManyMock).toHaveBeenCalledTimes(1);
+    });
+
+    it("ends the run at a refused write of a changed purchase: no cursor after it, no later phase", async () => {
+      mockInitialJobQueries({});
+      mockPurchaseDiff(createJob(), {
+        id: "purchase_1",
+        onChainStatus: "RESULT_SUBMITTED",
+        nextAction: "NONE",
+        nextActionErrorType: null,
+        nextActionErrorNote: null,
+      });
+      stampMock.mockRejectedValueOnce(lost);
+
+      await expect(
+        jobSyncService.syncUnfinishedJobs(createPreprodOptions()),
+      ).rejects.toBe(lost);
+
+      expect(updateJobPurchaseByJobIdMock).not.toHaveBeenCalled();
+      // The first run's cursor only: the page is neither advanced nor drained.
+      expect(syncMetadataUpsertMock).toHaveBeenCalledTimes(1);
+      expect(syncMetadataUpsertMock).toHaveBeenCalledWith(
+        expect.objectContaining({
+          update: { cursorId: null, lastSyncedAt: expect.any(Date) },
+        }),
+      );
+      expect(syncMetadataUpdateManyMock).not.toHaveBeenCalled();
+      expect(prismaJobFindManyMock).toHaveBeenCalledTimes(1);
+    });
+
+    it("logs and reports a job's own failure that comes after another job's refusal, then rethrows the refusal", async () => {
+      const errors = expectCoreLog(
+        "error",
+        "Could not sync a job's agent status",
+      );
+      mockInitialJobQueries({
+        agent: [
+          createJob({ id: "job_1", agentJobId: "remote-job-1" }),
+          createJob({ id: "job_2", agentJobId: "remote-job-2" }),
+        ],
+      });
+      let markRefused!: () => void;
+      const refused = new Promise<void>((resolve) => {
+        markRefused = resolve;
+      });
+      stampMock.mockImplementationOnce(async () => {
+        markRefused();
+        throw lost;
+      });
+      const crash = new Error("seller client crashed");
+      fetchAgentJobStatusMock.mockImplementation(
+        async (_agent: unknown, agentJobId: string) => {
+          if (agentJobId === "remote-job-1")
+            return ok({
+              status: "running",
+              result: null,
+              input_schema: null,
+              statusHash: "new-hash",
+            });
+          await refused;
+          // After the refused job has settled in its phase.
+          await new Promise((resolve) => setTimeout(resolve, 0));
+          throw crash;
+        },
+      );
+
+      await expect(
+        jobSyncService.syncUnfinishedJobs(createPreprodOptions()),
+      ).rejects.toBe(lost);
+
+      expect(errors[0]?.event).toMatchObject({ job: { id: "job_2" } });
+      expect(captureExceptionMock.mock.calls.map(([error]) => error)).toEqual([
+        crash,
+      ]);
+    });
+
+    it("starts no job of the phase after a refusal", async () => {
+      const jobs = [1, 2, 3, 4, 5, 6].map((n) =>
+        createJob({ id: `job_${n}`, agentJobId: `remote-job-${n}` }),
+      );
+      mockInitialJobQueries({ agent: jobs });
+      let markRefused!: () => void;
+      const refused = new Promise<void>((resolve) => {
+        markRefused = resolve;
+      });
+      stampMock.mockImplementationOnce(async () => {
+        markRefused();
+        throw lost;
+      });
+      fetchAgentJobStatusMock.mockImplementation(
+        async (_agent: unknown, agentJobId: string) => {
+          if (agentJobId === "remote-job-1")
+            return ok({
+              status: "running",
+              result: null,
+              input_schema: null,
+              statusHash: "new-hash",
+            });
+          await refused;
+          await new Promise((resolve) => setTimeout(resolve, 0));
+          return err("not found");
+        },
+      );
+
+      await expect(
+        jobSyncService.syncUnfinishedJobs(createPreprodOptions()),
+      ).rejects.toBe(lost);
+
+      // Five ran at once; the sixth was queued behind them and never asked.
+      expect(
+        fetchAgentJobStatusMock.mock.calls.map(([, agentJobId]) => agentJobId),
+      ).toEqual([1, 2, 3, 4, 5].map((n) => `remote-job-${n}`));
+    });
+
+    it.each([
+      // The backfill phase comes first: its five checks pass.
+      { phase: "purchase-backfill", passing: 5 },
+      // After the diff's one page request.
+      { phase: "purchase-transaction", passing: 6 },
+    ] as const)(
+      "asks the node for no $phase lookup after the lease's check refuses, and ends the run",
+      async ({ phase, passing }) => {
+        const jobs = Array.from({ length: 10 }, (_job, n) =>
+          createJob({
+            id: `job_${n}`,
+            blockchainIdentifier: `chain-${n}`,
+            ...(phase === "purchase-backfill" && {
+              purchase: null,
+              status: SokosumiJobStatus.PAYMENT_PENDING,
+            }),
+          }),
+        );
+        mockInitialJobQueries(
+          phase === "purchase-backfill"
+            ? { purchase: jobs }
+            : { purchaseTransaction: jobs },
+        );
+        for (let n = 0; n < passing; n++)
+          checkMock.mockReturnValueOnce(undefined);
+        checkMock.mockRejectedValue(lost);
+
+        await expect(
+          jobSyncService.syncUnfinishedJobs(createPreprodOptions()),
+        ).rejects.toBe(lost);
+
+        expect(getPurchaseByBlockchainIdentifierMock).toHaveBeenCalledTimes(5);
+      },
+    );
+
+    it("asks no seller after the lease's check refuses, and ends the run", async () => {
+      const jobs = Array.from({ length: 10 }, (_job, n) =>
+        createJob({ id: `job_${n}`, agentJobId: `remote-job-${n}` }),
+      );
+      mockInitialJobQueries({ agent: jobs });
+      // The diff's page request and five seller requests pass, the sixth
+      // seller request is refused.
+      for (let n = 0; n < 6; n++) checkMock.mockReturnValueOnce(undefined);
+      checkMock.mockRejectedValue(lost);
+      fetchAgentJobStatusMock.mockResolvedValue(err("not found"));
+
+      await expect(
+        jobSyncService.syncUnfinishedJobs(createPreprodOptions()),
+      ).rejects.toBe(lost);
+
+      expect(fetchAgentJobStatusMock).toHaveBeenCalledTimes(5);
     });
   });
 });

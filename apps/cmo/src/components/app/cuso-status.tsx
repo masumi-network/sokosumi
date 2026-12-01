@@ -48,7 +48,7 @@ function stoppedLine(overview: CmoOverview): string {
 }
 
 /** Pages where he is looking things up while nothing else is going on. */
-const LOOKING: ReadonlySet<View> = new Set(["seo", "competitors"]);
+const LOOKING: ReadonlySet<View> = new Set(["seo", "competitors", "trends"]);
 
 /** Cuso's state: his pose and the one line he says about it. */
 export function cusoMood(overview: CmoOverview, now: Date = new Date()): Mood {
@@ -107,6 +107,8 @@ function pageLine(view: View, overview: CmoOverview, now: Date): string | null {
       return overview.brandBrain ? "Tell me if I got you wrong" : null;
     case "competitors":
       return "I check them every week";
+    case "trends":
+      return "Watching what works right now";
     case "seo":
       return "I check your site every week";
     case "settings":
