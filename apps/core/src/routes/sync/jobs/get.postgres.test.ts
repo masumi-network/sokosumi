@@ -1,11 +1,28 @@
+/**
+ * `GET /sync/jobs` on a real PostgreSQL: the real route, handler, lease and
+ * Job sync, with doubles of the payment node, the seller and the notices.
+ *
+ * - The public phases in order, and a direct Preprod run beside them.
+ * - Mainnet's tick as `origin/main` sent it (`jobs-mainnet.base.json`,
+ *   recorded on `origin/main` with RECORD_JOBS_MAINNET_BASE=true), on both
+ *   layouts: every statement with its binds and transaction, except a write
+ *   of the purchase diff cursor, which is compared by the row it leaves after
+ *   each write (`test_cursor_image`, a trigger of this test's database).
+ *
+ * RUN_DATABASE_INTEGRATION_TESTS=true DATABASE_URL=postgresql://… pnpm --filter core test src/routes/sync/jobs/get.postgres.test.ts
+ */
+import { readFileSync, writeFileSync } from "node:fs";
+import { createPrismaClient } from "@sokosumi/database/client";
 import { CMO_SOKO_BOT_VERSION_ID } from "@sokosumi/soko-bot";
 import { makeJobStatusChannelName } from "@sokosumi/utils";
 import { Hono } from "hono";
-import { err, ok } from "neverthrow";
-import type { Pool } from "pg";
+import { err, ok, type Result } from "neverthrow";
+import { Client, type Pool } from "pg";
 import {
   afterAll,
+  afterEach,
   beforeAll,
+  beforeEach,
   describe,
   expect,
   it,
@@ -14,9 +31,16 @@ import {
 } from "vitest";
 import type { NetworkDb, NetworkScope } from "@/lib/db/network-scope";
 import type { Network } from "@/lib/network";
-import { expectCoreLog } from "@/test/core-log";
+import { coreLogEvents, expectCoreLog } from "@/test/core-log";
 import { copyPostgresTestDatabase } from "@/test/postgres-database-copy";
-import { onSplitLayout } from "@/test/split-layout";
+import { observePool, observing } from "@/test/spend-comparison";
+import { onSplitLayout, testSchemaNames } from "@/test/split-layout";
+import {
+  inSendOrder,
+  isControl,
+  planOf,
+  type Sent,
+} from "@/test/statement-log";
 
 const state = vi.hoisted(() => ({
   pools: [] as Pool[],
@@ -28,13 +52,47 @@ const state = vi.hoisted(() => ({
   publish: vi.fn(),
   webhook: vi.fn(async () => ({ status: "success" })),
   emails: vi.fn(async () => {}),
+  /** Set by a test that reads its environment through this, not the process's. */
+  env: undefined as undefined | Record<string, unknown>,
+  checkIn: vi.fn((..._args: unknown[]) => "test-check-in"),
+  captureException: vi.fn(),
 }));
 
+/** The work each request deferred, kept apart when requests overlap. */
+const deferred = await vi.hoisted(async () => {
+  const { AsyncLocalStorage } = await import("node:async_hooks");
+  return new AsyncLocalStorage<Promise<unknown>[]>();
+});
+
 vi.unmock("@/lib/db/prisma");
+vi.mock("@/config/env", async (load) => {
+  const actual = await load<typeof import("@/config/env")>();
+  return {
+    ...actual,
+    getEnv: () =>
+      state.env
+        ? {
+            ...actual.getEnv(),
+            DATABASE_URL: process.env.DATABASE_URL,
+            DATABASE_URL_UNPOOLED: process.env.DATABASE_URL_UNPOOLED,
+            ...state.env,
+          }
+        : actual.getEnv(),
+  };
+});
+vi.mock("@sentry/node", async (load) => ({
+  ...(await load<typeof import("@sentry/node")>()),
+  captureCheckIn: state.checkIn,
+  captureException: state.captureException,
+}));
 vi.mock("@vercel/functions", async (load) => ({
   ...(await load<typeof import("@vercel/functions")>()),
-  attachDatabasePool: (pool: Pool) => state.pools.push(pool),
-  waitUntil: (work: Promise<unknown>) => state.pending.push(work),
+  attachDatabasePool: (pool: Pool) => {
+    state.pools.push(pool);
+    observePool(pool);
+  },
+  waitUntil: (work: Promise<unknown>) =>
+    (deferred.getStore() ?? state.pending).push(work),
 }));
 vi.mock("@/clients/masumi", () => ({
   masumiClients: (network: Network) => ({
@@ -684,3 +742,676 @@ describe.runIf(process.env.RUN_DATABASE_INTEGRATION_TESTS === "true" && !!url)(
     );
   },
 );
+
+const enabled = process.env.RUN_DATABASE_INTEGRATION_TESTS === "true" && !!url;
+const recording = process.env.RECORD_JOBS_MAINNET_BASE === "true";
+const LAYOUT = onSplitLayout ? "split layout" : "today's layout";
+const BASE_FILE = new URL("./jobs-mainnet.base.json", import.meta.url);
+const auth = { headers: { authorization: "Bearer test-cron-secret" } };
+const HOUR = 3_600_000;
+/**
+ * A run holds its lease by the database's clock while its own stays at
+ * `NOW`, the start of this file's run: an hour covers the file.
+ */
+const LOCK_TIMEOUT = HOUR;
+const LOCK_KEY = "jobs-sync";
+
+type Deployment = "Mainnet" | "Preprod";
+type Kind = "backfill" | "diff" | "purchase-transaction" | "agent" | "refund";
+type CursorSeed = "none" | "drained" | "scan" | "corrupt";
+type Page = Result<unknown[], unknown>;
+
+/**
+ * The time every tick of these tests runs at: the start of this file's run,
+ * to the second. A recording keeps a time as its distance from it.
+ */
+const NOW = new Date(Math.floor(Date.now() / 1000) * 1000);
+const DEADLINE = new Date(NOW.getTime() + 24 * HOUR);
+const at = () => ({ createdAt: NOW, updatedAt: NOW });
+
+/** A purchase of a Mainnet Job's terms, changed ten minutes ago. */
+function purchaseOf(
+  id: string,
+  blockchainIdentifier: string,
+  onChainState: string,
+  changedAt = new Date(NOW.getTime() - 600_000),
+) {
+  const epoch = String(DEADLINE.getTime());
+  const { inputHash, sellerVkey } = terms.mainnet;
+  return {
+    id,
+    blockchainIdentifier,
+    inputHash,
+    agentIdentifier: "aabb",
+    SellerWallet: { walletVkey: sellerVkey },
+    metadata: JSON.stringify({ inputData: {}, jobId: "backfill" }),
+    payByTime: epoch,
+    submitResultTime: epoch,
+    unlockTime: epoch,
+    externalDisputeUnlockTime: epoch,
+    onChainState,
+    NextAction: { requestedAction: "None", errorType: null },
+    nextActionOrOnChainStateOrResultLastChangedAt: changedAt,
+  };
+}
+
+/** A scan cursor in the middle of the feed, as `persistCursor` stores it. */
+const scanCursor = JSON.stringify({
+  changedAt: new Date(NOW.getTime() - 2 * HOUR).toISOString(),
+  cursorId: "resume",
+  stableThrough: new Date(NOW.getTime() - 1.5 * HOUR).toISOString(),
+  version: 1,
+});
+
+/**
+ * A purchase of another API key's consumer, changed after the scan cursor's
+ * row and before its horizon.
+ */
+const foreign = (n: number) =>
+  purchaseOf(
+    `foreign-${String(n).padStart(2, "0")}`,
+    `ee${n}`,
+    "FundsLocked",
+    new Date(NOW.getTime() - 1.75 * HOUR),
+  );
+
+/** Each Job's blockchain identifier and its purchase's id on the node. */
+const jobTerms = {
+  backfill: { jobId: "backfill", identifier: "aa11", purchaseId: "backfilled" },
+  diff: { jobId: "diffed", identifier: "aa44", purchaseId: "diffed" },
+  "purchase-transaction": {
+    jobId: "poll-purchase",
+    identifier: "aa22",
+    purchaseId: "poll-purchase",
+  },
+  refund: { jobId: "refund", identifier: "aa33", purchaseId: "refund" },
+} as const;
+
+/** The database's clients, past Core's: each names its schema itself. */
+let tables: {
+  shared: ReturnType<typeof createPrismaClient>;
+  mainnet: ReturnType<typeof createPrismaClient>;
+  preprod: ReturnType<typeof createPrismaClient>;
+};
+let pairDatabase: Awaited<ReturnType<typeof copyPostgresTestDatabase>>;
+let pairApp: Hono;
+
+/** The Network tables a tick writes, and the shared rows it keeps, emptied. */
+async function emptyTables() {
+  const schemas = testSchemaNames();
+  for (const schema of new Set([
+    schemas.DATABASE_SCHEMA_MAINNET,
+    schemas.DATABASE_SCHEMA_PREPROD,
+  ])) {
+    await tables.shared.$executeRawUnsafe(
+      `TRUNCATE "${schema}"."Agent", "${schema}"."AgentPricing", "${schema}"."Transaction", "${schema}".link, "${schema}".blob CASCADE`,
+    );
+  }
+  await tables.shared.lock.deleteMany();
+  await tables.shared.syncMetadata.deleteMany();
+  await tables.shared.$executeRawUnsafe(
+    "TRUNCATE public.test_cursor_image RESTART IDENTITY",
+  );
+}
+
+/** The Agent, one Job of the kind, and its debit and purchase. */
+async function seedJob(db: ReturnType<typeof createPrismaClient>, kind: Kind) {
+  const { sellerVkey, inputHash } = terms.mainnet;
+  if (kind === "agent") {
+    await db.job.create({
+      data: {
+        id: "poll-agent",
+        agentId: "agent",
+        agentJobId: "mainnet-agent",
+        workspaceId,
+        ownerId,
+        jobType: "FREE",
+        ...at(),
+      },
+    });
+    return;
+  }
+  const { jobId: id, identifier, purchaseId } = jobTerms[kind];
+  await db.transaction.create({
+    data: { id, amount: -100n, userId: ownerId, ...at() },
+  });
+  await db.job.create({
+    data: {
+      id,
+      agentId: "agent",
+      agentJobId: id,
+      workspaceId,
+      ownerId,
+      jobType: "PAID",
+      blockchainIdentifier: identifier,
+      transactionId: id,
+      identifierFromPurchaser: id,
+      sellerVkey,
+      payByTime: DEADLINE,
+      submitResultTime: DEADLINE,
+      unlockTime: DEADLINE,
+      externalDisputeUnlockTime: DEADLINE,
+      ...(kind === "purchase-transaction" && {
+        paymentSourceType: "Web3CardanoV2",
+      }),
+      ...at(),
+    },
+  });
+  if (kind === "backfill") {
+    await db.jobEvent.create({
+      data: {
+        id: "backfill-input",
+        jobId: id,
+        status: "INITIATED",
+        input: { create: { id, input: "{}", inputHash, ...at() } },
+        ...at(),
+      },
+    });
+    return;
+  }
+  await db.jobPurchase.create({
+    data: {
+      id,
+      jobId: id,
+      externalId: purchaseId,
+      onChainStatus: kind === "refund" ? "REFUND_WITHDRAWN" : "FUNDS_LOCKED",
+      ...at(),
+    },
+  });
+}
+
+async function seedAgent(db: ReturnType<typeof createPrismaClient>) {
+  await db.agent.create({
+    data: {
+      id: "agent",
+      blockchainIdentifier: "aabb",
+      name: "mainnet",
+      apiBaseUrl: "https://mainnet.example.test",
+      isShown: true,
+      lastUptimeCheck: NOW,
+      uptimeCheckCount: 1,
+      uptimeCount: 1,
+      pricing: { create: { id: "pricing", pricingType: "FREE", ...at() } },
+      ...at(),
+    },
+  });
+}
+
+/** The diff cursor the run starts from, under its Network's key. */
+async function seedCursor(cursor: CursorSeed, key: string) {
+  if (cursor === "none") return;
+  const stored = {
+    drained: { cursorId: null, lastSyncedAt: new Date(NOW.getTime() - HOUR) },
+    scan: {
+      cursorId: scanCursor,
+      lastSyncedAt: new Date(NOW.getTime() - 3 * HOUR),
+    },
+    corrupt: {
+      cursorId: "corrupt",
+      lastSyncedAt: new Date(NOW.getTime() - 3 * HOUR),
+    },
+  }[cursor];
+  await tables.shared.syncMetadata.create({
+    data: { key, ...stored, createdAt: NOW, updatedAt: NOW },
+  });
+  await tables.shared.$executeRawUnsafe(
+    "TRUNCATE public.test_cursor_image RESTART IDENTITY",
+  );
+}
+
+/** Calls the cron as Vercel does; `done` waits for the run it started. */
+async function startTick(path: string) {
+  const work: Promise<unknown>[] = [];
+  const response = await deferred.run(work, () => pairApp.request(path, auth));
+  return {
+    response,
+    done: async () => {
+      while (work.length > 0) await Promise.allSettled(work.splice(0));
+    },
+  };
+}
+
+async function tickAt(path: string) {
+  const { response, done } = await startTick(path);
+  await done();
+  return response;
+}
+
+/** Every row of the Network a tick writes, ordered, in plain data. */
+async function rowsOf(db: ReturnType<typeof createPrismaClient>) {
+  return {
+    jobs: await db.job.findMany({ orderBy: { id: "asc" } }),
+    purchases: await db.jobPurchase.findMany({ orderBy: { jobId: "asc" } }),
+    events: await db.jobEvent.findMany({
+      orderBy: [{ jobId: "asc" }, { createdAt: "asc" }, { status: "asc" }],
+    }),
+    transactions: await db.transaction.findMany({
+      orderBy: [{ amount: "asc" }, { id: "asc" }],
+    }),
+    buckets: await db.creditBucket.findMany({
+      orderBy: [{ amount: "asc" }, { id: "asc" }],
+    }),
+    consumptions: await db.creditConsumption.findMany({
+      orderBy: [{ amount: "asc" }, { id: "asc" }],
+    }),
+    links: await db.link.findMany({ orderBy: { url: "asc" } }),
+    blobs: await db.blob.findMany({ orderBy: { sourceUrl: "asc" } }),
+  };
+}
+
+/** Each row a write of the diff cursor left, in write order (the trigger's log). */
+async function cursorImages() {
+  return tables.shared.$queryRawUnsafe<
+    { op: string; key: string; cursorId: string | null; lastSyncedAt: Date }[]
+  >(
+    `SELECT op, key, "cursorId", "lastSyncedAt" FROM public.test_cursor_image ORDER BY seq`,
+  );
+}
+
+const UUID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/g;
+const FIXED = new Set<string>([workspaceId]);
+
+/** A time as the driver or JSON writes it. */
+const TIME = /\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?Z?/g;
+const YEAR = 365 * 24 * HOUR;
+
+/** A time within a year of `NOW` as `<NOW±ms>`; any other as it is. */
+function relative(ms: number, as: string) {
+  const offset = ms - NOW.getTime();
+  if (Number.isNaN(ms) || Math.abs(offset) > YEAR) return as;
+  return `<NOW${offset < 0 ? "-" : "+"}${Math.abs(offset)}ms>`;
+}
+
+/**
+ * Plain data: an id the run made is `<id n>`, numbered as first seen; a time
+ * (or an epoch in milliseconds) within a year of `NOW` is `<NOW±ms>`.
+ */
+function stable(value: unknown) {
+  const made = new Map<string, string>();
+  const text = JSON.stringify(value, (_key, item) => {
+    if (typeof item === "bigint") return `${item}n`;
+    if (typeof item === "number" && /^\d{13}$/.test(String(item)))
+      return relative(item, String(item));
+    if (typeof item !== "string") return item;
+    return item
+      .replace(TIME, (time) =>
+        relative(
+          Date.parse(time.includes("T") ? time : `${time.replace(" ", "T")}Z`),
+          time,
+        ),
+      )
+      .replace(/^\d{13}$/, (epoch) => relative(Number(epoch), epoch));
+  }).replace(UUID, (id) => {
+    if (FIXED.has(id)) return id;
+    if (!made.has(id)) made.set(id, `<id ${made.size + 1}>`);
+    return made.get(id) ?? id;
+  });
+  return JSON.parse(text) as unknown;
+}
+
+/**
+ * The statements in send order. A write of `sync_metadata`, as PostgreSQL
+ * plans it, is a placeholder with its transaction: the row it left is in
+ * `cursorImages`. Those writes themselves are kept apart, as sent.
+ */
+async function classified(log: readonly Sent[]) {
+  const plans = new Map<string, boolean>();
+  for (const { text } of log) {
+    if (isControl(text) || plans.has(text)) continue;
+    const { writes } = await planOf(pairDatabase.url, text);
+    plans.set(
+      text,
+      writes.some((table) => table.endsWith(".sync_metadata")),
+    );
+  }
+  const sql: unknown[] = [];
+  const cursorWrites: unknown[] = [];
+  for (const statement of inSendOrder(log)) {
+    if (plans.get(statement.text)) {
+      sql.push({ cursorWrite: true, transaction: statement.transaction });
+      cursorWrites.push(statement);
+    } else sql.push(statement);
+  }
+  return { sql, cursorWrites };
+}
+
+/** The calls each double got, in order. */
+function doubleCalls() {
+  return {
+    diff: state.diff.mock.calls,
+    purchase: state.purchase.mock.calls,
+    agent: state.agent.mock.calls.map(([, jobId]) => jobId),
+    publish: state.publish.mock.calls,
+    webhook: state.webhook.mock.calls,
+    emails: state.emails.mock.calls,
+    monitor: state.checkIn.mock.calls,
+    sentry: state.captureException.mock.calls.map(([error]) =>
+      error instanceof Error ? error.message : String(error),
+    ),
+  };
+}
+
+/** The outcome of each run event of the ticks observed. */
+function runOutcomes() {
+  return coreLogEvents()
+    .filter((event) => event.operation === "cron_sync")
+    .map((event) => (event.sync as { outcome?: unknown } | undefined)?.outcome)
+    .filter((outcome) => outcome !== undefined);
+}
+
+/** One Mainnet tick at the fixed NOW: what Core sent and what it left. */
+async function observedMainnetTick(path: string) {
+  const { log, outcome } = await observing(async () => {
+    const response = await tickAt(path);
+    return [response.status, await response.json()];
+  });
+  const { sql, cursorWrites } = await classified(log);
+  // Plain data first, so a write of the cursor numbers no id of the rest.
+  const observed = stable({
+    outcome,
+    sql,
+    cursorImages: await cursorImages(),
+    locks: await tables.shared.lock.findMany({ orderBy: { key: "asc" } }),
+    rows: await rowsOf(tables.mainnet),
+    calls: doubleCalls(),
+    runs: runOutcomes(),
+  });
+  return { observed, cursorWrites: stable(cursorWrites) };
+}
+
+function recorded(): Record<string, { observed: unknown }> {
+  try {
+    return JSON.parse(readFileSync(BASE_FILE, "utf8")) as Record<
+      string,
+      { observed: unknown }
+    >;
+  } catch {
+    return {};
+  }
+}
+
+/** The base case as `origin/main` recorded it; while recording, writes it. */
+function baseOf(
+  key: string,
+  observed: { observed: unknown; cursorWrites: unknown },
+) {
+  if (recording) {
+    writeFileSync(
+      BASE_FILE,
+      `${JSON.stringify({ ...recorded(), [key]: observed }, null, 2)}\n`,
+    );
+    return observed.observed;
+  }
+  const base = recorded()[key];
+  if (base === undefined) throw new Error(`The base file has no case "${key}"`);
+  return base.observed;
+}
+
+describe.runIf(enabled)("the Jobs cron pair over PostgreSQL", () => {
+  beforeAll(async () => {
+    if (!url) throw new Error("Missing Jobs cron test database");
+    await Promise.all(state.pools.splice(0).map((pool) => pool.end()));
+    pairDatabase = await copyPostgresTestDatabase(url, "cron_test");
+    delete (globalThis as { coreDatabase?: unknown }).coreDatabase;
+    vi.resetModules();
+    vi.stubEnv("DATABASE_URL", pairDatabase.url);
+    vi.stubEnv("DATABASE_URL_UNPOOLED", pairDatabase.url);
+    state.env = {
+      NETWORK: "Mainnet",
+      NETWORK_PREPROD_ENABLED: onSplitLayout,
+      LOCK_TIMEOUT,
+      JOB_FAILURE_WEBHOOK_URL: hook("mainnet"),
+      PREPROD_JOB_FAILURE_WEBHOOK_URL: hook("preprod"),
+      JOB_FAILURE_NOTIFICATION_EMAILS: [recipient("mainnet")],
+      PREPROD_JOB_FAILURE_NOTIFICATION_EMAILS: [recipient("preprod")],
+    };
+    const schemas = testSchemaNames();
+    tables = {
+      shared: createPrismaClient(pairDatabase.url, {
+        schema: schemas.DATABASE_SCHEMA_SHARED,
+      }),
+      mainnet: createPrismaClient(pairDatabase.url, {
+        schema: schemas.DATABASE_SCHEMA_MAINNET,
+      }),
+      preprod: createPrismaClient(pairDatabase.url, {
+        schema: schemas.DATABASE_SCHEMA_PREPROD,
+      }),
+    };
+    // Test-only: every row a write of the diff cursor leaves, in order.
+    const client = new Client({ connectionString: pairDatabase.url });
+    await client.connect();
+    try {
+      await client.query(`
+        CREATE TABLE public.test_cursor_image (
+          seq bigserial PRIMARY KEY, op text NOT NULL, key text NOT NULL,
+          "cursorId" text, "lastSyncedAt" timestamp(3) NOT NULL)`);
+      await client.query(`
+        CREATE FUNCTION public.test_cursor_image() RETURNS trigger
+        LANGUAGE plpgsql AS $$
+        BEGIN
+          IF TG_OP = 'DELETE' THEN
+            INSERT INTO public.test_cursor_image (op, key, "cursorId", "lastSyncedAt")
+            VALUES (TG_OP, OLD.key, OLD."cursorId", OLD."lastSyncedAt");
+          ELSE
+            INSERT INTO public.test_cursor_image (op, key, "cursorId", "lastSyncedAt")
+            VALUES (TG_OP, NEW.key, NEW."cursorId", NEW."lastSyncedAt");
+          END IF;
+          RETURN NULL;
+        END $$`);
+      await client.query(`
+        CREATE TRIGGER test_cursor_image
+        AFTER INSERT OR UPDATE OR DELETE ON "${schemas.DATABASE_SCHEMA_SHARED}".sync_metadata
+        FOR EACH ROW EXECUTE FUNCTION public.test_cursor_image()`);
+    } finally {
+      await client.end();
+    }
+    await tables.shared.user.create({
+      data: {
+        id: ownerId,
+        name: "Owner",
+        email: "job-sync-owner@example.test",
+        emailVerified: true,
+        workspace: { create: { id: workspaceId } },
+        ...at(),
+      },
+    });
+    const { default: mount } = await import("./get");
+    const sync = new Hono();
+    mount(sync);
+    pairApp = new Hono().route("/sync", sync);
+  }, 60_000);
+
+  afterAll(async () => {
+    state.env = undefined;
+    await tables?.shared.$disconnect();
+    await tables?.mainnet.$disconnect();
+    await tables?.preprod.$disconnect();
+    delete (globalThis as { coreDatabase?: unknown }).coreDatabase;
+    await Promise.all(state.pools.splice(0).map((pool) => pool.end()));
+    await pairDatabase?.drop();
+    vi.unstubAllEnvs();
+  }, 30_000);
+
+  beforeEach(async () => {
+    for (const double of [
+      state.diff,
+      state.purchase,
+      state.agent,
+      state.publish,
+      state.webhook,
+      state.emails,
+      state.checkIn,
+      state.captureException,
+    ])
+      double.mockClear();
+    state.diff.mockReset();
+    state.purchase.mockReset();
+    state.agent.mockReset();
+    await emptyTables();
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(NOW);
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  /** The node's pages in order (then empty ones), and each Job's purchase. */
+  function answer(pages: readonly Page[], during?: () => Promise<void>) {
+    const queue = [...pages];
+    state.diff.mockImplementation(async () => {
+      await during?.();
+      return queue.shift() ?? ok([]);
+    });
+    state.purchase.mockImplementation(
+      async (_network: Network, identifier: string) => {
+        const job = Object.values(jobTerms).find(
+          (item) => item.identifier === identifier,
+        );
+        if (!job) return err(new Error("unknown purchase"));
+        return ok(
+          purchaseOf(
+            job.purchaseId,
+            identifier,
+            identifier === jobTerms.backfill.identifier
+              ? "FundsLocked"
+              : "ResultSubmitted",
+          ),
+        );
+      },
+    );
+    state.agent.mockImplementation(async (_agent: unknown, jobId: string) =>
+      jobId === "mainnet-agent"
+        ? ok({
+            status: "failed",
+            statusHash: "mainnet-failed",
+            result:
+              "[file](https://mainnet.example.test/result.pdf) [page](https://mainnet.example.test/result)",
+          })
+        : err("pending"),
+    );
+  }
+
+  /** Another tick's lease on Mainnet's Job lock, as a takeover leaves it. */
+  const takeOver = async () => {
+    await tables.shared.lock.update({
+      where: { key: LOCK_KEY },
+      data: { lockedBy: "another-tick", lockedAt: NOW },
+    });
+  };
+
+  interface MainnetCase {
+    name: string;
+    cursor: CursorSeed;
+    jobs?: Kind[];
+    pages?: Page[];
+    replay?: boolean;
+    takeover?: boolean;
+    logs?: [level: "warn" | "error", start: string][];
+  }
+  const cases: MainnetCase[] = [
+    { name: "a first run: no cursor, an empty feed", cursor: "none" },
+    {
+      name: "a page advance, then a node error",
+      cursor: "scan",
+      pages: [
+        ok(Array.from({ length: 20 }, (_, n) => foreign(n))),
+        err({ hasNodeErrorEnvelope: true, message: "node down", status: 500 }),
+      ],
+    },
+    {
+      name: "the drained mark after a short page",
+      cursor: "scan",
+      pages: [ok([foreign(1)])],
+    },
+    { name: "a replay (?replay=true)", cursor: "scan", replay: true },
+    {
+      name: "an invalid stored cursor",
+      cursor: "corrupt",
+      logs: [["error", "The stored purchase diff cursor is invalid"]],
+    },
+    {
+      name: "the backfill phase with one Job",
+      cursor: "drained",
+      jobs: ["backfill"],
+    },
+    {
+      name: "the purchase diff with one Job",
+      cursor: "drained",
+      jobs: ["diff"],
+      pages: [
+        ok([
+          purchaseOf(
+            jobTerms.diff.purchaseId,
+            jobTerms.diff.identifier,
+            "ResultSubmitted",
+          ),
+        ]),
+      ],
+    },
+    {
+      name: "the purchase-transaction phase with one Job",
+      cursor: "drained",
+      jobs: ["purchase-transaction"],
+    },
+    {
+      name: "the agent phase with one Job",
+      cursor: "drained",
+      jobs: ["agent"],
+    },
+    {
+      name: "the refund phase with one Job",
+      cursor: "drained",
+      jobs: ["refund"],
+    },
+    {
+      name: "a tick whose Lock row another tick took during its diff request",
+      cursor: "drained",
+      jobs: ["agent"],
+      takeover: true,
+      logs: [["warn", "A scheduled sync's lock was not released"]],
+    },
+  ];
+
+  /** The Preprod switch states each layout runs Mainnet's tick under. */
+  const variants: { deployment: Deployment; on: boolean }[] = onSplitLayout
+    ? [
+        { deployment: "Mainnet", on: false },
+        { deployment: "Mainnet", on: true },
+      ]
+    : [
+        { deployment: "Mainnet", on: false },
+        { deployment: "Preprod", on: false },
+      ];
+
+  async function runMainnetCase(item: MainnetCase) {
+    await seedAgent(tables.mainnet);
+    for (const kind of item.jobs ?? []) await seedJob(tables.mainnet, kind);
+    await seedCursor(item.cursor, cursorKey);
+    answer(item.pages ?? [], item.takeover ? takeOver : undefined);
+    for (const [level, start] of item.logs ?? []) expectCoreLog(level, start);
+    return observedMainnetTick(
+      `/sync/jobs${item.replay ? "?replay=true" : ""}`,
+    );
+  }
+
+  describe.each(variants)(
+    "Mainnet's tick on a $deployment deployment, Preprod switch on: $on",
+    ({ deployment, on }) => {
+      it.each(cases)(
+        "leaves origin/main's rows and sends its statements, but for the cursor's writes, for $name",
+        async (item) => {
+          state.env = {
+            ...state.env,
+            NETWORK: deployment,
+            NETWORK_PREPROD_ENABLED: on,
+          };
+          const key = `${LAYOUT}, NETWORK=${deployment}, Preprod ${on ? "on" : "off"}: ${item.name}`;
+          const observed = await runMainnetCase(item);
+          expect(observed.observed).toEqual(baseOf(key, observed));
+        },
+        30_000,
+      );
+    },
+  );
+});
