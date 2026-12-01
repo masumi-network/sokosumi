@@ -243,11 +243,11 @@ export function CalendarWeek({
       event.clientY - column.getBoundingClientRect().top,
       gridHeight,
     );
-    setDrag({
-      ...drag,
-      moved: drag.moved || Math.abs(y - drag.y0) > SNAP_PX / 2,
-      y1: Math.max(drag.y0 + SNAP_PX, y),
-    });
+    const moved = drag.moved || Math.abs(y - drag.y0) > SNAP_PX / 2;
+    const y1 = Math.max(drag.y0 + SNAP_PX, y);
+    // Only a new quarter hour is worth a render.
+    if (moved === drag.moved && y1 === drag.y1) return;
+    setDrag({ ...drag, moved, y1 });
   });
   useEventListener("document", "pointermove", (event) => {
     if (!moving) return;
@@ -274,17 +274,20 @@ export function CalendarWeek({
       snapDelta(travelled),
       gridHeight,
     );
-    setMoving({
-      ...moving,
-      day:
-        moving.mode === "move"
-          ? (column?.dataset.day ?? moving.day)
-          : moving.day,
-      ...box,
-      moved:
-        moving.moved ||
-        dragStarted(event.clientX - moving.x0, event.clientY - moving.y0),
-    });
+    const day =
+      moving.mode === "move" ? (column?.dataset.day ?? moving.day) : moving.day;
+    const moved =
+      moving.moved ||
+      dragStarted(event.clientX - moving.x0, event.clientY - moving.y0);
+    // Only a new quarter hour or day is worth a render.
+    if (
+      day === moving.day &&
+      moved === moving.moved &&
+      box.top === moving.top &&
+      box.height === moving.height
+    )
+      return;
+    setMoving({ ...moving, day, ...box, moved });
   });
   useEventListener("document", "pointerup", () => {
     if (!moving) return;

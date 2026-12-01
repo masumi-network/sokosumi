@@ -504,6 +504,8 @@ function WorkspaceCalendarView({
     from: Element | null = null,
   ) {
     if (embed === "social") return;
+    // A typed title is not thrown away by a click on another slot.
+    if (!editing && formDirty.current && panel?.type === "form") return;
     // An existing event keeps the popover where it is; a new one opens at the slot or the button.
     if (!editing) {
       anchorTo(at?.rect ?? from);
