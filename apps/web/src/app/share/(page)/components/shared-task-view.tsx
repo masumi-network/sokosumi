@@ -327,7 +327,7 @@ export async function SharedTaskView({ task }: SharedTaskViewProps) {
                             <span
                               data-testid={`status-dot-${event.id}`}
                               className={cn(
-                                "size-1.5 shrink-0 rounded-full",
+                                "size-2 shrink-0 rounded-full",
                                 getTaskStatusDotColorClass(event.status),
                               )}
                               aria-hidden
@@ -346,9 +346,9 @@ export async function SharedTaskView({ task }: SharedTaskViewProps) {
                             </AvatarFallback>
                           </Avatar>
                         )}
-                        <div className="flex min-w-0 flex-1 flex-col gap-1.5">
-                          <div className="flex flex-row items-baseline justify-between gap-2 max-sm:flex-wrap max-sm:gap-y-0.5">
-                            <div className="flex flex-wrap items-baseline gap-1.5 text-sm max-sm:contents">
+                        <div className="flex min-w-0 flex-1 flex-col gap-2">
+                          <div className="flex flex-row items-baseline justify-between gap-2 max-sm:flex-wrap max-sm:gap-y-1">
+                            <div className="flex flex-wrap items-baseline gap-2 text-sm max-sm:contents">
                               <span className="max-sm:order-1 text-sm font-medium">
                                 {actorName}
                               </span>
@@ -360,7 +360,7 @@ export async function SharedTaskView({ task }: SharedTaskViewProps) {
                                       <span className="whitespace-nowrap">
                                         {originFromLabel}
                                         <ChannelIcon
-                                          className="text-muted-foreground ml-1 inline size-3.5 align-text-bottom"
+                                          className="text-muted-foreground ml-1 inline size-4 align-text-bottom"
                                           role="img"
                                           aria-label={originFromLabel}
                                           data-testid={`origin-icon-${event.id}`}
@@ -380,7 +380,7 @@ export async function SharedTaskView({ task }: SharedTaskViewProps) {
                                       <span className="whitespace-nowrap">
                                         {originFromLabel}
                                         <ChannelIcon
-                                          className="text-muted-foreground ml-1 inline size-3.5 align-text-bottom"
+                                          className="text-muted-foreground ml-1 inline size-4 align-text-bottom"
                                           role="img"
                                           aria-label={originFromLabel}
                                           data-testid={`origin-icon-${event.id}`}
@@ -406,7 +406,7 @@ export async function SharedTaskView({ task }: SharedTaskViewProps) {
                             />
                           ) : null}
                           {hasCommentSources ? (
-                            <div className="space-y-1.5">
+                            <div className="space-y-2">
                               <Separator className="my-3" />
                               {sourceFiles.length > 0 ? (
                                 <SourcesGrid

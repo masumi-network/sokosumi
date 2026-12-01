@@ -1516,7 +1516,7 @@ export function ImageStudio({
           ) : null}
 
           {queue.waitingForSlot ? (
-            <p className="text-muted-foreground text-xs leading-relaxed">
+            <p className="text-muted-foreground text-xs leading-5">
               <span className="text-foreground font-medium">
                 {labels.waitingForSlotBody}
               </span>{" "}
@@ -1604,7 +1604,7 @@ export function ImageStudio({
       <div
         className={cn(
           "relative shrink-0",
-          showsNothing && "mx-auto mb-auto w-full max-w-3xl pb-14",
+          showsNothing && "mx-auto mb-auto w-full max-w-3xl pb-16",
         )}
         ref={dock.slotRef}
       >
@@ -1864,7 +1864,7 @@ export function FailedJob({
       size="icon"
       variant="ghost"
     >
-      <X aria-hidden className="size-3.5" />
+      <X aria-hidden className="size-4" />
     </Button>
   );
   if (uncertain) {
@@ -1873,7 +1873,7 @@ export function FailedJob({
         className="bg-card-background text-muted-foreground flex items-start gap-3 rounded-xl p-3 text-sm"
         role="status"
       >
-        <AlertTriangle aria-hidden className="mt-0.5 size-4 shrink-0" />
+        <AlertTriangle aria-hidden className="mt-1 size-4 shrink-0" />
         <div className="min-w-0 flex-1 space-y-1">
           <p className="text-foreground font-medium">{labels.uncertainTitle}</p>
           <p className="text-pretty">{labels.uncertainBody}</p>
@@ -1914,7 +1914,7 @@ export function FailedJob({
           The summary now truncates so every control stays on the same row. */}
       <details className="group col-span-full col-start-1 row-start-1 grid min-w-0 grid-cols-subgrid [&::details-content]:col-span-full">
         <summary
-          className="text-foreground focus-visible:ring-ring flex min-w-0 cursor-pointer list-none flex-nowrap items-center gap-1 rounded py-1.5 font-medium outline-none select-none focus-visible:ring-2 [&::-webkit-details-marker]:hidden"
+          className="text-foreground focus-visible:ring-ring flex min-w-0 cursor-pointer list-none flex-nowrap items-center gap-1 rounded py-2 font-medium outline-none select-none focus-visible:ring-2 [&::-webkit-details-marker]:hidden"
           title={summary}
         >
           <AlertTriangle
@@ -1962,10 +1962,10 @@ function Notice({
 }) {
   return (
     <p
-      className="bg-card-background text-foreground mx-3 mt-2 flex shrink-0 items-start gap-2 rounded-xl p-3 text-sm md:mx-5"
+      className="bg-card-background text-foreground mx-3 mt-2 flex shrink-0 items-start gap-2 rounded-xl p-3 text-sm md:mx-6"
       role="status"
     >
-      <AlertTriangle aria-hidden className="mt-0.5 size-4 shrink-0" />
+      <AlertTriangle aria-hidden className="mt-1 size-4 shrink-0" />
       <span className="min-w-0 flex-1 break-words">{children}</span>
       {onDismiss ? (
         <Button
@@ -1975,7 +1975,7 @@ function Notice({
           size="icon"
           variant="ghost"
         >
-          <X aria-hidden className="size-3.5" />
+          <X aria-hidden className="size-4" />
         </Button>
       ) : null}
     </p>

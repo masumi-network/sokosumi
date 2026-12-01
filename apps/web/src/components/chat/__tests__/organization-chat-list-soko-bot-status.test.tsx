@@ -346,7 +346,7 @@ describe("OrganizationChatList one row for your Soko Bot", () => {
       trailingLink: { props: { className: string } };
     };
     expect(trailingLink.props.className.split(/\s+/)).toEqual(
-      expect.arrayContaining(["size-10", "md:size-8", "mr-1.5", "md:mr-0.5"]),
+      expect.arrayContaining(["size-12", "md:size-8", "mr-2", "md:mr-1"]),
     );
     expect(personRow).not.toHaveTextContent("SokoBot");
   });

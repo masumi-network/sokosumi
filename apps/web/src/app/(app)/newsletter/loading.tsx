@@ -11,11 +11,11 @@ export default async function NewsletterLoading() {
   return (
     <WorkspacePageShell title={t("title")}>
       <div className="min-w-0 space-y-6" aria-busy="true">
-        <Skeleton className="h-9 w-96 max-w-full rounded-lg" aria-hidden />
+        <Skeleton className="h-8 w-96 max-w-full rounded-lg" aria-hidden />
         <div className={cn(HOLDER_CLASS, "space-y-2")} aria-hidden>
-          <Skeleton className="h-11 w-full" />
-          <Skeleton className="h-11 w-full" />
-          <Skeleton className="h-11 w-full" />
+          <Skeleton className="h-12 w-full" />
+          <Skeleton className="h-12 w-full" />
+          <Skeleton className="h-12 w-full" />
         </div>
       </div>
     </WorkspacePageShell>

@@ -47,17 +47,17 @@ export function TaskDueBadge({
     <span
       className={cn(
         "inline-flex min-w-0 items-center",
-        variant === "row" ? "gap-2 text-sm" : "gap-1.5 text-xs",
+        variant === "row" ? "gap-2 text-sm" : "gap-2 text-xs",
         overdue ? "text-foreground font-medium" : "text-muted-foreground",
         className,
       )}
     >
       {variant === "row" ? (
-        <span className="flex size-5 shrink-0 items-center justify-center">
+        <span className="flex size-6 shrink-0 items-center justify-center">
           <Icon className="size-4" aria-hidden />
         </span>
       ) : (
-        <Icon className="size-3.5 shrink-0" aria-hidden />
+        <Icon className="size-4 shrink-0" aria-hidden />
       )}
       <time dateTime={dueOn} className="truncate">
         {overdue ? t("overdue", { date }) : t("due", { date })}

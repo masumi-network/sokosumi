@@ -59,7 +59,7 @@ export function AdDataConsentForm({
         <CardTitle>{t("title")}</CardTitle>
       </CardHeader>
       <CardContent>
-        <form onSubmit={handleSave} className="space-y-5">
+        <form onSubmit={handleSave} className="space-y-6">
           <div className="flex items-start justify-between gap-4">
             <div className="space-y-1">
               <Label htmlFor={`ad-share-${workspaceId}`}>

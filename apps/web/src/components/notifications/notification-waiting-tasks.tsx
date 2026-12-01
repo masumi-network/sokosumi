@@ -173,7 +173,7 @@ function WaitingTaskAnswer({
     return (
       <p
         role="status"
-        className="text-muted-foreground px-3 pb-3 text-sm sm:pl-14"
+        className="text-muted-foreground px-3 pb-3 text-sm sm:pl-16"
       >
         {t("waitEnded")} {onTask}
       </p>
@@ -182,7 +182,7 @@ function WaitingTaskAnswer({
 
   return (
     <form
-      className="flex flex-col gap-2 px-3 pb-3 sm:pl-14"
+      className="flex flex-col gap-2 px-3 pb-3 sm:pl-16"
       onSubmit={(event) => {
         event.preventDefault();
         send();
@@ -223,7 +223,7 @@ function WaitingTaskAnswer({
         }}
         placeholder={label}
         aria-label={label}
-        className="min-h-10"
+        className="min-h-12"
         autoFocus
       />
       <Button

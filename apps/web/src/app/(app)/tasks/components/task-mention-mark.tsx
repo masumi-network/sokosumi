@@ -14,7 +14,7 @@ export function TaskMentionMark({ show }: { show?: boolean }) {
   const label = t("unansweredMention");
   return (
     <span title={label} className="flex shrink-0">
-      <AtSign className="text-foreground size-3.5" aria-label={label} />
+      <AtSign className="text-foreground size-4" aria-label={label} />
     </span>
   );
 }

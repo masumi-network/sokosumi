@@ -173,9 +173,9 @@ export function BadgeCampaignForm({
   const dateInputClass = "dark:bg-quinary dark:[color-scheme:dark]";
 
   return (
-    <form onSubmit={handleSubmit} className="space-y-5">
+    <form onSubmit={handleSubmit} className="space-y-6">
       {/* Columns may shrink below their content; the date field alone won't. */}
-      <div className="grid items-start gap-x-4 gap-y-5 *:min-w-0 lg:grid-cols-[1fr_1.4fr_1.3fr]">
+      <div className="grid items-start gap-x-4 gap-y-6 *:min-w-0 lg:grid-cols-[1fr_1.4fr_1.3fr]">
         <div className="space-y-2">
           <Label htmlFor={`${fieldId}-feature`}>{t("Form.feature")}</Label>
           <Select

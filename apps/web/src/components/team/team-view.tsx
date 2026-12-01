@@ -39,7 +39,7 @@ export function TeamFileView({ url }: { url: string }) {
   if (state.status === "failed")
     return (
       <div className="flex flex-col items-center gap-3 px-6 py-16 text-center">
-        <Users aria-hidden className="text-muted-foreground size-9" />
+        <Users aria-hidden className="text-muted-foreground size-8" />
         <p className="text-muted-foreground text-sm">{t("failed")}</p>
       </div>
     );
@@ -282,7 +282,7 @@ function ProfileDetails({ person }: { person: TeamPerson }) {
   return (
     <>
       {person.summary ? (
-        <p className="text-sm leading-relaxed">{person.summary}</p>
+        <p className="text-sm leading-6">{person.summary}</p>
       ) : null}
 
       {person.highlights.length > 0 ? (
@@ -293,7 +293,7 @@ function ProfileDetails({ person }: { person: TeamPerson }) {
               <li key={highlight} className="flex gap-3 text-sm font-medium">
                 <span
                   aria-hidden
-                  className="bg-primary mt-1.5 size-1.5 shrink-0 rounded-full"
+                  className="bg-primary mt-2 size-2 shrink-0 rounded-full"
                 />
                 {highlight}
               </li>

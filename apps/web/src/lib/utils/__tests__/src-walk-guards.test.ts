@@ -1369,14 +1369,14 @@ describe("historic status badges", () => {
 
 /**
  * DESIGN.md → Accessibility → Touch targets: an icon-only control is at least
- * `size-10` (40px) below `md` and `size-8` (32px) from `md` up, either as its
- * own box or through the `hit-area` utility. `size="icon"` is `size-10`, so a
+ * `size-12` (48px) below `md` and `size-8` (32px) from `md` up, either as its
+ * own box or through the `hit-area` utility. `size="icon"` is `size-12`, so a
  * `size-N` override is what shrinks one.
  *
  * Checked: the opening tag of any component given `size="icon"` (`Button`
  * and wrappers such as `TaskShareButton`). A `size-N` that applies below `md`
  * (bare, `sm:`, `max-md:`, a container query or any non-breakpoint variant)
- * must be at least 10; one behind `md:`, `lg:`, `xl:` or `2xl:` at least 8.
+ * must be at least 12; one behind `md:`, `lg:`, `xl:` or `2xl:` at least 8.
  * `hit-area` exempts the tag. An older `after:`/`before:` `-inset-N`
  * pseudo-element counts only for the size it reaches (see `pseudoInsets`).
  *
@@ -1443,7 +1443,7 @@ function openingTags(
 /**
  * An older `after:`/`before:` `-inset-N` expansion counts for what it adds:
  * the target is the box plus the inset on both sides, so `size-8` with
- * `after:-inset-1.5` is 8 + 2 × 1.5 = 11 steps (44px). A `md:` inset
+ * `after:-inset-2` is 8 + 2 × 2 = 12 steps (48px). A `md:` inset
  * replaces the base one from md up, and `md:after:hidden` drops it there.
  */
 const PSEUDO_INSET =
@@ -1473,7 +1473,7 @@ function smallIconTargets(rel: string, text: string): string[] {
     const inset = pseudoInsets(tag);
     // A bare size still applies from md up when no `md:` size replaces it.
     const small = new Set([
-      ...mobileSizes.filter(([, , n]) => Number(n) + 2 * inset.mobile < 10),
+      ...mobileSizes.filter(([, , n]) => Number(n) + 2 * inset.mobile < 12),
       ...(desktopSizes.length ? desktopSizes : mobileSizes).filter(
         ([, , n]) => Number(n) + 2 * inset.desktop < 8,
       ),
@@ -1488,7 +1488,7 @@ function smallIconTargets(rel: string, text: string): string[] {
 }
 
 describe("icon touch targets", () => {
-  it("gives every size=icon control 40px below md and 32px from md up", () => {
+  it("gives every size=icon control 48px below md and 32px from md up", () => {
     const hits = SRC_FILES.filter(
       (file) => file.ext === ".tsx" && !file.relSrc.endsWith(".test.tsx"),
     ).flatMap((file) => smallIconTargets(file.relSrc, file.text));
@@ -1518,11 +1518,11 @@ describe("icon touch targets", () => {
   it("passes the shapes the rule allows", () => {
     const fixtures = [
       '<Button size="icon">',
-      '<Button size="icon" className="size-10 md:size-8">',
-      '<Button size="icon" className="size-11 lg:size-8">',
+      '<Button size="icon" className="size-12 md:size-8">',
+      '<Button size="icon" className="size-12 lg:size-8">',
       '<Button size="icon" className="hit-area size-6">',
-      '<Button size="icon" className="relative size-8 after:absolute after:-inset-1.5 md:size-7 md:after:-inset-0.5">',
-      '<Button size="icon" className="size-6 after:absolute after:-inset-2">',
+      '<Button size="icon" className="relative size-8 after:absolute after:-inset-2 md:size-8 md:after:-inset-0">',
+      '<Button size="icon" className="size-6 after:absolute after:-inset-3">',
       '<Button size="sm" className="size-8">',
       '<Button size="icon"><X className="size-4" /></Button>',
       '<SidebarMenuButton\n  asChild\n  // down to the primitive\'s floor\n  className={cn(subtitle && "h-auto")}\n>\n  <Button size="icon"><X className="size-4" /></Button>\n  {t(\'close\')}\n</SidebarMenuButton>',
@@ -1539,7 +1539,7 @@ describe("icon touch targets", () => {
 
 /**
  * DESIGN.md → Accessibility → Touch targets → Chips: a chip's remove is
- * `ChipRemoveButton`, whose box is the 40px target below `md`, so nothing
+ * `ChipRemoveButton`, whose box is the 48px target below `md`, so nothing
  * reaches into the next row of a wrapping list.
  *
  * Checked:
@@ -1547,7 +1547,7 @@ describe("icon touch targets", () => {
  *     so a `hit-area` inside one is clipped to the badge; its remove is
  *     `ChipRemoveButton` on a badge given `overflow-visible py-0 pe-0`.
  *   - a bespoke `<button>` whose only child is a lucide `<X />` carries
- *     `hit-area`, or a bare `size-10` / `h-10` that makes its box the target
+ *     `hit-area`, or a bare `size-12` / `h-12` that makes its box the target
  *     and no `md:`-and-up `size-N` / `h-N` below 8 that shrinks it again.
  *
  * Not checked, because a regex over one tag cannot see it:
@@ -1559,7 +1559,7 @@ describe("icon touch targets", () => {
  */
 const BARE_X_CHILD = /^\s*<X\b[^<>]*\/>\s*$/;
 const DISMISS_HIT_AREA = /(?<![\w:-])hit-area(?![\w-])/;
-const DISMISS_BOX = /(?<![\w:[\]-])(?:size|h)-10(?![\w.[-])/;
+const DISMISS_BOX = /(?<![\w:[\]-])(?:size|h)-12(?![\w.[-])/;
 const DISMISS_DESKTOP_BOX =
   /(?<![\w:[\]-])(?:md|lg|xl|2xl):(?:size|h)-(\d+(?:\.\d+)?)(?![\w.[-])/g;
 
@@ -1600,7 +1600,7 @@ describe("chip remove targets", () => {
       '<Badge className="gap-1">\n  {name}\n  <button type="button" className="hit-area" onClick={remove}>\n    <X className="size-3" />\n  </button>\n</Badge>',
       '<button\n  type="button"\n  className="rounded-sm p-0.5"\n  onClick={() => remove(tag)}\n>\n  <X className="size-3" aria-hidden />\n</button>',
       '<button type="button" className="size-5 md:h-10"><X className="size-3" /></button>',
-      '<button type="button" className="size-10 md:size-5"><X className="size-3" /></button>',
+      '<button type="button" className="size-12 md:size-5"><X className="size-3" /></button>',
     ];
     for (const fixture of fixtures) {
       expect(smallDismissTargets("f.tsx", fixture), fixture).toHaveLength(1);
@@ -1612,7 +1612,7 @@ describe("chip remove targets", () => {
       '<Badge className="gap-1 overflow-visible py-0 pe-0">\n  {name}\n  <ChipRemoveButton aria-label={label} onClick={remove} />\n</Badge>',
       '<Badge variant="outline">{name}</Badge>',
       '<button type="button" className="hit-area rounded p-1"><X className="size-4" /></button>',
-      '<button type="button" className="h-10 w-full md:h-8"><X className="size-3" /></button>',
+      '<button type="button" className="h-12 w-full md:h-8"><X className="size-3" /></button>',
       '<button type="button" className="p-1"><X className="size-3" /> Clear</button>',
     ];
     for (const fixture of fixtures) {

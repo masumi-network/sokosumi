@@ -30,7 +30,7 @@ export async function TaskCreditsUsed({ taskId }: { taskId: string }) {
   // Truncate the child, not the line, so the line never clips the focus ring.
   const fit = "inline-block max-w-full truncate align-top";
   return (
-    <p className="text-muted-foreground -mt-1 pb-1 pl-7 text-xs">
+    <p className="text-muted-foreground -mt-1 pb-1 pl-8 text-xs">
       {total.count === 0 ? (
         <span className={fit}>{value}</span>
       ) : (

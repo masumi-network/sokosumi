@@ -263,7 +263,7 @@ export function SeoMeasurements({ model }: { model: SeoWorkspaceModel }) {
       {sitesWithoutProperty.length > 0 ? (
         <div
           role="status"
-          className={cn(HOLDER_ITEM_CLASS, "space-y-2 p-4 text-sm sm:p-5")}
+          className={cn(HOLDER_ITEM_CLASS, "space-y-2 p-4 text-sm sm:p-6")}
         >
           <p>
             {t("statistics.propertyNotMatching", {
@@ -284,7 +284,7 @@ export function SeoMeasurements({ model }: { model: SeoWorkspaceModel }) {
       {needsProperty ? (
         <div
           role="status"
-          className={cn(HOLDER_ITEM_CLASS, "space-y-2 p-4 text-sm sm:p-5")}
+          className={cn(HOLDER_ITEM_CLASS, "space-y-2 p-4 text-sm sm:p-6")}
         >
           <p>{t("statistics.propertyNeeded")}</p>
           <Button
@@ -299,7 +299,7 @@ export function SeoMeasurements({ model }: { model: SeoWorkspaceModel }) {
         </div>
       ) : null}
       {active ? (
-        <div className={cn(HOLDER_ITEM_CLASS, "space-y-5 p-4 sm:p-5")}>
+        <div className={cn(HOLDER_ITEM_CLASS, "space-y-6 p-4 sm:p-6")}>
           <div className="grid grid-cols-2 gap-2 lg:grid-cols-4">
             {visible.map((metric) => {
               const week =
@@ -328,7 +328,7 @@ export function SeoMeasurements({ model }: { model: SeoWorkspaceModel }) {
                     <span
                       aria-hidden
                       className={cn(
-                        "h-0.5 w-3 shrink-0 rounded-full max-sm:mt-[7px]",
+                        "h-1 w-3 shrink-0 rounded-full max-sm:mt-2",
                         active.id === metric.id
                           ? "bg-foreground"
                           : "bg-chart-5",
@@ -475,7 +475,7 @@ export function SeoMeasurements({ model }: { model: SeoWorkspaceModel }) {
           />
         </div>
       ) : needsProperty || sitesWithoutProperty.length > 0 ? null : (
-        <div className={cn(HOLDER_ITEM_CLASS, "space-y-3 p-4 sm:p-5")}>
+        <div className={cn(HOLDER_ITEM_CLASS, "space-y-3 p-4 sm:p-6")}>
           <h3 className="font-medium">{t("overview.trafficSetup")}</h3>
           <p className="text-muted-foreground max-w-prose text-sm">
             {t(

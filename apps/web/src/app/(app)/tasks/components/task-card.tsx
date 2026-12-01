@@ -128,7 +128,7 @@ export function TaskCard({
               {t("noProject")}
             </span>
           )}
-          <TaskPriorityMark priority={task.priority} className="size-3.5" />
+          <TaskPriorityMark priority={task.priority} className="size-4" />
           <span className="ms-auto flex shrink-0 items-center gap-2">
             {task.statusSince && !task.isPending ? (
               <TaskStatusAge
@@ -165,7 +165,7 @@ export function TaskCard({
         {/* One line. A container, so the tag can leave a narrow card and the
             date can truncate there, and so the line's unwrapped width cannot
             widen a column that sizes to its content. */}
-        <div className="@container flex h-5 items-center gap-2">
+        <div className="@container flex h-6 items-center gap-2">
           {/* A scheduled Task says when it starts, and that it is late only
               once it is. Any other Task says when it is due. */}
           {task.runAt ? <TaskRunAtBadge runAt={task.runAt} /> : null}

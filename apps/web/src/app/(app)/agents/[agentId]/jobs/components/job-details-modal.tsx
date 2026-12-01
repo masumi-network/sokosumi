@@ -124,7 +124,7 @@ export function JobDetailsModal({
                 type="button"
                 variant="ghost"
                 size="sm"
-                className="gap-1.5 px-2"
+                className="gap-2 px-2"
                 onClick={handleClose}
               >
                 <ArrowLeft className="size-4" />

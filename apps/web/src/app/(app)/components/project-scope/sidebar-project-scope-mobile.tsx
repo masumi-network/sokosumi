@@ -49,20 +49,20 @@ import {
 const CHIP_LOOK = {
   row: {
     wrap: "",
-    chip: "h-11 max-w-[40vw]",
+    chip: "h-12 max-w-[40vw]",
     mark: "",
     // Phones show only the mark; the sr-only label still names the chip.
     name: "max-sm:hidden",
-    chevron: "size-3.5",
-    clear: "size-11",
+    chevron: "size-4",
+    clear: "size-12",
   },
   pill: {
-    wrap: "bg-muted -mx-1 h-10 flex-1 items-center rounded-full",
-    chip: "h-10 flex-1 justify-start gap-1 rounded-full has-[>svg]:ps-2 has-[>svg]:pe-1",
+    wrap: "bg-muted -mx-1 h-12 flex-1 items-center rounded-full",
+    chip: "h-12 flex-1 justify-start gap-1 rounded-full has-[>svg]:ps-2 has-[>svg]:pe-1",
     mark: "[&>*]:size-4 [&_[data-slot=avatar-fallback]]:text-2xs",
     name: "",
     chevron: "size-3",
-    clear: "size-10 rounded-full",
+    clear: "size-12 rounded-full",
   },
 } as const;
 
@@ -114,7 +114,7 @@ export function SidebarScopeMobileChip() {
               data-testid="project-scope-sidebar-chip"
               onPointerDown={prefetch}
               className={cn(
-                "min-w-0 shrink gap-1.5 px-2 font-medium data-[state=open]:bg-accent",
+                "min-w-0 shrink gap-2 px-2 font-medium data-[state=open]:bg-accent",
                 look.chip,
               )}
             >
@@ -152,7 +152,7 @@ export function SidebarScopeMobileChip() {
             onCloseAutoFocus={(event) => returnFocusTo(chipRef.current)(event)}
             className="max-h-[85dvh] gap-0 overflow-hidden rounded-t-xl pb-[env(safe-area-inset-bottom)] motion-reduce:animate-none motion-reduce:transition-none"
           >
-            <SheetHeader className="min-h-14 justify-center pe-16">
+            <SheetHeader className="min-h-16 justify-center pe-16">
               <SheetTitle>{t("switchLabel")}</SheetTitle>
             </SheetHeader>
             <SheetClose asChild>
@@ -160,7 +160,7 @@ export function SidebarScopeMobileChip() {
                 type="button"
                 variant="ghost"
                 size="icon"
-                className="absolute end-2 top-1.5 size-11"
+                className="absolute end-2 top-2 size-12"
               >
                 <X className="size-4" aria-hidden />
                 <span className="sr-only">{t("close")}</span>
@@ -185,7 +185,7 @@ export function SidebarScopeMobileChip() {
           </SheetContent>
         </Sheet>
         {inProject ? (
-          <span aria-hidden className="bg-border h-5 w-px shrink-0" />
+          <span aria-hidden className="bg-border h-6 w-px shrink-0" />
         ) : null}
         {projectId !== null && (
           <Button

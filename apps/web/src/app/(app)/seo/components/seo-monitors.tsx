@@ -25,7 +25,7 @@ export function SeoAutomation({ model }: { model: SeoWorkspaceModel }) {
     >
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="flex min-w-0 items-start gap-3">
-          <CalendarClock className="mt-0.5 size-4 shrink-0" aria-hidden />
+          <CalendarClock className="mt-1 size-4 shrink-0" aria-hidden />
           <h3 className="min-w-0 text-sm font-semibold">{t("title")}</h3>
         </div>
         <Button

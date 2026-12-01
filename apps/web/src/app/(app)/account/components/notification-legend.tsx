@@ -41,7 +41,7 @@ import {
  */
 const NAME = cn(
   CELL_TRACK,
-  "focus-visible:ring-ring focus-visible:inset-ring-1 focus-visible:inset-ring-ring decoration-muted-foreground cursor-help items-center rounded-sm text-center leading-tight underline decoration-dotted underline-offset-4 outline-none focus-visible:ring-2",
+  "focus-visible:ring-ring focus-visible:inset-ring-1 focus-visible:inset-ring-ring decoration-muted-foreground cursor-help items-center rounded-sm text-center underline decoration-dotted underline-offset-4 outline-none focus-visible:ring-2",
 );
 
 /**
@@ -178,7 +178,7 @@ function ChannelExplainer({
         // the top edge says less than one standing over a row, and the reader
         // can scroll away from the flip.
         side="top"
-        className="w-72 space-y-1.5 p-3 text-xs"
+        className="w-72 space-y-2 p-3 text-xs"
         // The panel takes the close over from the name. The pointer arrives
         // here inside the wait the leave started, and this stops it; leaving
         // here starts it again. Radix still dismisses on Escape and on a
@@ -225,15 +225,15 @@ function ChannelExplainer({
           event.preventDefault();
         }}
       >
-        <p className="flex items-center gap-1.5 font-medium">
-          <Icon className="size-3.5 shrink-0" aria-hidden="true" />
+        <p className="flex items-center gap-2 font-medium">
+          <Icon className="size-4 shrink-0" aria-hidden="true" />
           {label}
         </p>
-        <p className="text-muted-foreground leading-relaxed">{hint}</p>
+        <p className="text-muted-foreground">{hint}</p>
         {notes.length > 0 ? (
-          <div className="space-y-1 border-t pt-1.5">
+          <div className="space-y-1 border-t pt-2">
             {notes.map((note) => (
-              <p key={note} className="text-muted-foreground leading-relaxed">
+              <p key={note} className="text-muted-foreground">
                 {note}
               </p>
             ))}
@@ -374,7 +374,7 @@ export function ChannelLegend({
     <div
       role="group"
       aria-label={t("channelsLegendLabel")}
-      className="text-muted-foreground flex items-end justify-end gap-2 pt-2.5 pb-1.5 text-xs"
+      className="text-muted-foreground flex items-end justify-end gap-2 pt-3 pb-2 text-xs"
     >
       {named ? (
         // Lined up with the names below it, which is the whole of what it is
@@ -382,7 +382,7 @@ export function ChannelLegend({
         <span
           className={cn(
             "hidden min-w-0 flex-1 pr-3 pl-6 @xl:block",
-            named === "kind" && "@xl:pl-10",
+            named === "kind" && "@xl:pl-12",
           )}
         >
           {t("channelsKindLabel")}

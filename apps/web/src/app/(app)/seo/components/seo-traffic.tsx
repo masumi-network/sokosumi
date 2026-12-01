@@ -203,7 +203,7 @@ function SeoSiteTrafficSkeleton() {
     <div
       role="status"
       data-testid="seo-site-traffic-loading"
-      className="space-y-5"
+      className="space-y-6"
     >
       <p className="sr-only">{t("siteTraffic.loading")}</p>
       <div className="space-y-2">

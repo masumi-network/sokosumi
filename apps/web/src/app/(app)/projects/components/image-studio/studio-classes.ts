@@ -1,10 +1,10 @@
 /**
  * The geometry every small toggle in the studio shares.
  *
- * `h-7` with `px-2.5 text-xs font-medium` is this app's own pill — the numbers
+ * `h-8` with `px-3 text-xs font-medium` is this app's own pill — the numbers
  * `TogglePill` uses on the task composer — so the gallery filters and the
  * composer's option chips are the same height as a pill anywhere else in the
- * product. They used to be `px-2.5 py-1` with no height at all, which makes a
+ * product. They used to be `px-3 py-1` with no height at all, which makes a
  * control whose height is whatever its font happens to measure: about 26px
  * beside the app's 28px pills and 32px buttons, close enough to look like a
  * mistake rather than a decision.
@@ -17,7 +17,7 @@
  * that boundary resolves to a client reference instead of to the string.
  */
 export const STUDIO_PILL_CLASS =
-  "focus-visible:ring-ring inline-flex h-7 items-center rounded-md px-2.5 text-xs font-medium transition-colors outline-none focus-visible:ring-2";
+  "focus-visible:ring-ring inline-flex h-8 items-center rounded-md px-3 text-xs font-medium transition-colors outline-none focus-visible:ring-2";
 
 export const STUDIO_COLUMN_MOBILE_SHELL_CLASS =
   "max-md:-mx-4 max-md:-mb-4 max-md:h-[calc(100dvh-8rem-env(safe-area-inset-top)-env(safe-area-inset-bottom))] max-md:overflow-hidden" as const;
@@ -37,4 +37,4 @@ export const STUDIO_COLUMN_FEED_HEIGHT_CLASS =
   "md:-mx-4 md:-mb-4 md:h-[calc(100dvh-4rem-env(safe-area-inset-top))] min-h-0 md:min-h-[28rem]" as const;
 
 /** Chat's own composer gutter. Keep the two boxes the same width. */
-export const STUDIO_COMPOSER_GUTTER_CLASS = "px-3 md:px-5" as const;
+export const STUDIO_COMPOSER_GUTTER_CLASS = "px-3 md:px-6" as const;

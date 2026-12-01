@@ -56,13 +56,11 @@ describe("TasksLoadingView", () => {
     expect(
       screen.queryByRole("button", { name: "New Task" }),
     ).not.toBeInTheDocument();
-    expect(container.firstElementChild?.className).toContain(
-      "pb-[calc(3.5rem+1rem)]",
-    );
+    expect(container.firstElementChild?.className).toContain("pb-20");
     expect(container.firstElementChild?.className).toContain("md:pb-0");
 
     const boardScrollport = container.querySelector(".overflow-y-auto");
-    expect(boardScrollport?.className).toContain("pb-[calc(3.5rem+1rem)]");
+    expect(boardScrollport?.className).toContain("pb-20");
     expect(boardScrollport?.className).toContain("md:pb-2");
   });
 

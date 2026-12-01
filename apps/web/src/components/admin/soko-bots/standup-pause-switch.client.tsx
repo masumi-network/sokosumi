@@ -37,8 +37,8 @@ export function StandupPauseSwitch({
         aria-hidden
         className={
           availability.standupPaused
-            ? "bg-muted-foreground size-1.5 rounded-full"
-            : "bg-semantic-success size-1.5 rounded-full"
+            ? "bg-muted-foreground size-2 rounded-full"
+            : "bg-semantic-success size-2 rounded-full"
         }
       />
       <span>

@@ -931,7 +931,7 @@ function FileUploadList(props: FileUploadListProps) {
       {...listProps}
       className={cn(
         "data-[state=inactive]:fade-out-0 data-[state=active]:fade-in-0 data-[state=inactive]:slide-out-to-top-2 data-[state=active]:slide-in-from-top-2 flex flex-col gap-2 data-[state=active]:animate-in data-[state=inactive]:animate-out",
-        orientation === "horizontal" && "app-scrollbar flex-row overflow-x-auto p-1.5",
+        orientation === "horizontal" && "app-scrollbar flex-row overflow-x-auto p-2",
         className,
       )}
     />
@@ -1019,7 +1019,7 @@ function FileUploadItem(props: FileUploadItemProps) {
         dir={context.dir}
         {...itemProps}
         className={cn(
-          "relative flex items-center gap-2.5 rounded-md border p-3",
+          "relative flex items-center gap-3 rounded-md border p-3",
           className,
         )}
       >
@@ -1079,7 +1079,7 @@ function FileUploadItemPreview(props: FileUploadItemPreviewProps) {
       data-slot="file-upload-preview"
       {...previewProps}
       className={cn(
-        "relative flex size-10 shrink-0 items-center justify-center overflow-hidden rounded bg-card-background [&>svg]:size-10",
+        "relative flex size-12 shrink-0 items-center justify-center overflow-hidden rounded bg-card-background [&>svg]:size-12",
         className,
       )}
     >
@@ -1124,7 +1124,7 @@ function FileUploadItemMetadata(props: FileUploadItemMetadataProps) {
             id={itemContext.nameId}
             className={cn(
               "truncate font-medium text-sm",
-              size === "sm" && "font-normal leading-snug",
+              size === "sm" && "font-normal",
             )}
           >
             {itemContext.fileState.file.name}
@@ -1133,7 +1133,7 @@ function FileUploadItemMetadata(props: FileUploadItemMetadataProps) {
             id={itemContext.sizeId}
             className={cn(
               "truncate text-muted-foreground text-xs",
-              size === "sm" && "text-2xs leading-snug",
+              size === "sm" && "text-2xs leading-4",
             )}
           >
             {formatBytes(itemContext.fileState.file.size)}

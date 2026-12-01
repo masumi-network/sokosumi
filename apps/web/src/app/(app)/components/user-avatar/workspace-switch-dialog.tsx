@@ -116,7 +116,7 @@ export function WorkspaceSwitchDialog({
             className="flex items-center justify-center gap-3 py-2"
           >
             <WorkspaceAvatar
-              className="size-10 md:size-10"
+              className="size-12 md:size-12"
               logoSize={20}
               organization={currentOrganization}
               sessionUser={sessionUser}
@@ -126,7 +126,7 @@ export function WorkspaceSwitchDialog({
               className="text-muted-foreground size-4 shrink-0"
             />
             <WorkspaceAvatar
-              className="size-10 md:size-10"
+              className="size-12 md:size-12"
               logoSize={20}
               organization={targetOrganization}
               sessionUser={sessionUser}

@@ -160,14 +160,14 @@ export function UnreadThreadsList({
         </div>
       ) : query.isPending ? (
         <Loader2
-          className="text-muted-foreground size-5 animate-spin motion-reduce:animate-none"
+          className="text-muted-foreground size-6 animate-spin motion-reduce:animate-none"
           aria-label={t("listLabel")}
         />
       ) : (
         <>
           <ul
             aria-label={t("listLabel")}
-            className="flex flex-col gap-0.5"
+            className="flex flex-col gap-1"
             data-testid="unread-threads-list"
           >
             {matching.map((row) => (

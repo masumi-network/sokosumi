@@ -91,7 +91,7 @@ function BotOwner({ bot, t }: { bot: DirectoryBot; t: DirectoryT }) {
   return (
     <>
       {owner.kind === "you" || owner.kind === "person" ? (
-        <PersonAvatar person={owner} className="size-5" />
+        <PersonAvatar person={owner} className="size-6" />
       ) : null}
       <span className="min-w-0 truncate">{botOwnerLabel(bot, t)}</span>
     </>
@@ -130,14 +130,14 @@ function BotGroup({
                 <BotFace
                   imageUrl={bot.avatarImageUrl}
                   seed={bot.seed}
-                  className="size-10"
+                  className="size-12"
                 />
               }
               name={botName(bot, t)}
               purpose={botPurpose(bot, t)}
               meta={<BotOwner bot={bot} t={t} />}
               status={
-                <span className="flex items-center gap-1.5">
+                <span className="flex items-center gap-2">
                   {managed.get(bot.id)?.paused ? (
                     <AgentsTag>{pausedLabel}</AgentsTag>
                   ) : null}
@@ -174,7 +174,7 @@ function BotActions({
   name: string;
 }) {
   return (
-    <div className="flex items-center gap-1.5">
+    <div className="flex items-center gap-2">
       <BotCardAction
         botId={bot.id}
         botName={name}
@@ -333,7 +333,7 @@ async function CoworkersSection() {
                   avatar={
                     <CoworkerAvatar
                       coworker={coworker}
-                      className="size-10"
+                      className="size-12"
                       sizes="40px"
                     />
                   }

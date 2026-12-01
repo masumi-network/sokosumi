@@ -90,10 +90,10 @@ export function PostingConsistency({
             if (value === "posts" || value === "engagement") setMode(value);
           }}
         >
-          <ToggleGroupItem value="posts" className="h-11 md:h-8">
+          <ToggleGroupItem value="posts" className="h-12 md:h-8">
             {t("performance.showPosts")}
           </ToggleGroupItem>
-          <ToggleGroupItem value="engagement" className="h-11 md:h-8">
+          <ToggleGroupItem value="engagement" className="h-12 md:h-8">
             {t("performance.showEngagement")}
           </ToggleGroupItem>
         </ToggleGroup>
@@ -142,7 +142,7 @@ export function PostingConsistency({
             {WEEKDAY_ROWS.map((weekday) => (
               <span
                 key={weekday}
-                className="text-muted-foreground text-2xs self-center leading-none"
+                className="text-muted-foreground text-2xs self-center leading-3"
                 style={{ gridColumn: 1, gridRow: weekday + 2 }}
               >
                 {format.dateTime(new Date(Date.UTC(2026, 0, 4 + weekday)), {
@@ -159,7 +159,7 @@ export function PostingConsistency({
               return (
                 <span
                   key={`month-${cell.date}`}
-                  className="text-muted-foreground text-2xs min-w-0 leading-none whitespace-nowrap"
+                  className="text-muted-foreground text-2xs min-w-0 leading-3 whitespace-nowrap"
                   style={{ gridColumn: index + 2, gridRow: 1 }}
                 >
                   {format.dateTime(new Date(`${cell.date}T12:00:00Z`), {

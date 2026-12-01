@@ -150,14 +150,14 @@ export function DriveFileFilters({
   }
 
   const body = (
-    <div className="flex flex-col gap-5">
+    <div className="flex flex-col gap-6">
       {categories.length > 0 ? (
         <fieldset className="flex flex-col gap-2">
           <legend className="text-sm font-medium">{t("filterCategory")}</legend>
           {categories.map((label) => (
             <label
               key={label.id}
-              className="flex min-h-11 items-center gap-2 text-sm"
+              className="flex min-h-12 items-center gap-2 text-sm"
             >
               <Checkbox
                 checked={draft.categoryLabelIds.includes(label.id)}
@@ -181,7 +181,7 @@ export function DriveFileFilters({
         <fieldset className="flex flex-col gap-2">
           <legend className="text-sm font-medium">{t("filterTags")}</legend>
           <div className="flex items-center gap-3 text-sm">
-            <label className="flex min-h-11 items-center gap-2">
+            <label className="flex min-h-12 items-center gap-2">
               <input
                 type="radio"
                 name="tag-match"
@@ -192,7 +192,7 @@ export function DriveFileFilters({
               />
               {t("filterTagsAny")}
             </label>
-            <label className="flex min-h-11 items-center gap-2">
+            <label className="flex min-h-12 items-center gap-2">
               <input
                 type="radio"
                 name="tag-match"
@@ -207,7 +207,7 @@ export function DriveFileFilters({
           {tags.map((label) => (
             <label
               key={label.id}
-              className="flex min-h-11 items-center gap-2 text-sm"
+              className="flex min-h-12 items-center gap-2 text-sm"
             >
               <Checkbox
                 checked={draft.tagLabelIds.includes(label.id)}
@@ -229,7 +229,7 @@ export function DriveFileFilters({
         {SOURCE_KINDS.map((kind) => (
           <label
             key={kind}
-            className="flex min-h-11 items-center gap-2 text-sm"
+            className="flex min-h-12 items-center gap-2 text-sm"
           >
             <Checkbox
               checked={draft.sourceKinds.includes(kind)}
@@ -250,7 +250,7 @@ export function DriveFileFilters({
         {TYPE_FAMILIES.map((family) => (
           <label
             key={family}
-            className="flex min-h-11 items-center gap-2 text-sm"
+            className="flex min-h-12 items-center gap-2 text-sm"
           >
             <Checkbox
               checked={draft.typeFamilies.includes(family)}
@@ -271,7 +271,7 @@ export function DriveFileFilters({
         {PROCESSING_STATES.map((state) => (
           <label
             key={state}
-            className="flex min-h-11 items-center gap-2 text-sm"
+            className="flex min-h-12 items-center gap-2 text-sm"
           >
             <Checkbox
               checked={draft.extractionStates.includes(state)}

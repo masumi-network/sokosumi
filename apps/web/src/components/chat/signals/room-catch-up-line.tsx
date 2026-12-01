@@ -71,11 +71,11 @@ export function RoomCatchUpLine({
   return (
     <div
       data-testid="room-catch-up-line"
-      className="pointer-events-auto text-muted-foreground mb-1.5 flex min-w-0 items-center gap-2 rounded-lg bg-background px-1 text-sm"
+      className="pointer-events-auto text-muted-foreground mb-2 flex min-w-0 items-center gap-2 rounded-lg bg-background px-1 text-sm"
     >
       <Sunrise className="size-4 shrink-0" aria-hidden />
       <p className="min-w-0 flex-1 truncate">
-        <span className="me-1.5">{t("whileYouWereAway")}</span>
+        <span className="me-2">{t("whileYouWereAway")}</span>
         <CatchUpLine buckets={data.buckets} onSelect={handleSelect} />
       </p>
       <RoomSummaryPopover roomId={roomId} onJump={onJump} />
@@ -86,7 +86,7 @@ export function RoomCatchUpLine({
         className="hit-area hover:text-foreground grid size-6 shrink-0 place-items-center rounded-md"
         onClick={() => setDismissed(true)}
       >
-        <X className="size-3.5" aria-hidden />
+        <X className="size-4" aria-hidden />
       </button>
     </div>
   );

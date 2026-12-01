@@ -1171,12 +1171,12 @@ describe("ProjectSocialPosts", () => {
     );
     expect(
       within(draftRow).getByRole("button", { name: "Preview this draft" }),
-    ).toHaveClass("size-11", "md:size-10");
+    ).toHaveClass("size-12", "md:size-12");
     expect(
       within(draftRow).getByRole("button", {
         name: "Post actions for this draft",
       }),
-    ).toHaveClass("size-11", "md:size-10");
+    ).toHaveClass("size-12", "md:size-12");
     expect(
       screen.queryByTestId("social-post-post-scheduled"),
     ).not.toBeInTheDocument();
@@ -2010,7 +2010,7 @@ describe("ProjectSocialPosts", () => {
     );
     // A narrow row fits every tab as an icon instead of scrolling sideways.
     expect(tablist).not.toHaveClass("max-sm:overflow-x-auto");
-    expect(tablist).not.toHaveClass("min-h-11", "flex-1");
+    expect(tablist).not.toHaveClass("min-h-12", "flex-1");
     expect(tablist.parentElement).toHaveClass(
       "@container",
       "min-w-0",
@@ -2018,7 +2018,7 @@ describe("ProjectSocialPosts", () => {
     );
     expect(tablist.parentElement?.parentElement).toHaveClass("justify-between");
     for (const tab of screen.getAllByRole("tab")) {
-      expect(tab).not.toHaveClass("min-h-11");
+      expect(tab).not.toHaveClass("min-h-12");
     }
     expect(screen.getByRole("button", { name: "Page action" })).toBeVisible();
   });
@@ -2063,7 +2063,7 @@ describe("ProjectSocialPosts", () => {
       within(prompt).getByRole("button", {
         name: "Connect account",
       }),
-    ).toHaveClass("h-11", "md:h-8");
+    ).toHaveClass("h-12", "md:h-8");
     await user.click(
       within(prompt).getByRole("button", {
         name: "Connect account",
@@ -3611,7 +3611,7 @@ describe("ProjectSocialPosts", () => {
     ).toHaveAttribute("aria-pressed", "true");
     expect(
       within(accounts).getByRole("button", { name: "X @sokosumi" }),
-    ).toHaveClass("h-11", "md:h-8");
+    ).toHaveClass("h-12", "md:h-8");
     expect(
       within(accounts).getByRole("button", {
         name: "LinkedIn @sokosumi-co",
@@ -4813,7 +4813,7 @@ describe("ProjectSocialPosts", () => {
       within(screen.getByRole("dialog")).getByRole("button", {
         name: "Connect account",
       }),
-    ).toHaveClass("h-11", "md:h-8");
+    ).toHaveClass("h-12", "md:h-8");
     await user.click(
       within(screen.getByRole("dialog")).getByRole("button", {
         name: "Connect account",
@@ -5386,9 +5386,9 @@ describe("ProjectSocialPosts", () => {
     const dialog = screen.getByRole("dialog");
     expect(
       within(dialog).getByRole("button", { name: "Add from Drive" }),
-    ).toHaveClass("h-11", "md:h-8");
+    ).toHaveClass("h-12", "md:h-8");
     expect(within(dialog).getByRole("button", { name: "Upload" })).toHaveClass(
-      "h-11",
+      "h-12",
       "md:h-8",
     );
     await user.type(within(dialog).getByLabelText("Text"), "With media");
@@ -5993,12 +5993,12 @@ describe("ProjectSocialPosts", () => {
     ).toHaveAttribute("aria-pressed", "true");
     expect(
       within(dialog).getByRole("button", { name: "Preview as X @sokosumi" }),
-    ).toHaveClass("h-11", "md:h-8");
+    ).toHaveClass("h-12", "md:h-8");
     expect(
       within(dialog).getByRole("button", {
         name: "Preview as X @sokosumi-co",
       }),
-    ).toHaveClass("h-11", "md:h-8");
+    ).toHaveClass("h-12", "md:h-8");
 
     await user.click(
       within(dialog).getByRole("button", {
@@ -6803,7 +6803,7 @@ describe("ProjectSocialPosts", () => {
     expect(within(row).getByText("Failed")).toBeVisible();
     // Retry is the one thing left to do, so it sits on the row.
     expect(within(row).getByRole("button", { name: "Retry" })).toHaveClass(
-      "h-11",
+      "h-12",
       "md:h-8",
     );
     expect(
@@ -6817,10 +6817,10 @@ describe("ProjectSocialPosts", () => {
 
     await openRowMenu(user, "post-failed");
     expect(screen.getByRole("menuitem", { name: "Reschedule" })).toHaveClass(
-      "min-h-11",
+      "min-h-12",
     );
     expect(screen.getByRole("menuitem", { name: "Dismiss" })).toHaveClass(
-      "min-h-11",
+      "min-h-12",
     );
     expect(
       screen.queryByRole("menuitem", { name: "Cancel post" }),
@@ -8176,7 +8176,7 @@ describe("ProjectSocialPosts", () => {
 
     await openTab(user, "Drafts");
     expect(screen.getByRole("button", { name: "Load more" })).toHaveClass(
-      "h-11",
+      "h-12",
       "md:h-8",
     );
     await user.click(screen.getByRole("button", { name: "Load more" }));

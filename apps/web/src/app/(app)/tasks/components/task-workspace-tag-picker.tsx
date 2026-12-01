@@ -161,7 +161,7 @@ function TagPicker(props: TaskWorkspaceTagPickerProps) {
                   disabled={props.disabled}
                   // The height and type of a chip with its remove segment: 30px
                   // from `md` up, 42px below it, so the tap target stays over 40px.
-                  className="h-10.5 gap-1 px-2 text-xs md:h-7.5"
+                  className="h-12 gap-1 px-2 text-xs md:h-8"
                 >
                   <Plus className="size-3" aria-hidden />
                   {t("add")}

@@ -252,7 +252,7 @@ function TemplateCanvas({ labels, onApplyTemplate }: TemplateCanvasProps) {
         aria-label={
           paused ? labels.resumeTemplateMotion : labels.pauseTemplateMotion
         }
-        className="absolute end-3 bottom-3 z-10 motion-reduce:hidden md:end-5 md:bottom-5"
+        className="absolute end-3 bottom-3 z-10 motion-reduce:hidden md:end-6 md:bottom-6"
         onClick={() => {
           pausedRef.current = !pausedRef.current;
           setPaused(pausedRef.current);

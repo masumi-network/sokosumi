@@ -97,7 +97,7 @@ export default function DisconnectModal({
               {t("description", { provider })}
             </DialogDescription>
           </DialogHeader>
-          <DialogFooter className="flex w-full items-center justify-around! gap-1.5">
+          <DialogFooter className="flex w-full items-center justify-around! gap-2">
             <Button
               variant="primary"
               onClick={handleDisconnect}

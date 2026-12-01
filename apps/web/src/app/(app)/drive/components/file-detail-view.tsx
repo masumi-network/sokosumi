@@ -201,7 +201,7 @@ export function FileDetailView({
 
   if (unavailable || !resource) {
     return (
-      <div className="bg-card-background rounded-lg border p-10 text-center">
+      <div className="bg-card-background rounded-lg border p-12 text-center">
         <p className="text-sm font-medium">{t("unavailableTitle")}</p>
         <p className="text-muted-foreground mt-1 text-sm">
           {t("unavailableDescription")}
@@ -465,7 +465,7 @@ export function FileDetailView({
           <ul className="divide-border bg-card-background mt-2 divide-y rounded-lg border">
             {related.map((item) => (
               <li key={item.id} className="flex items-start gap-3 p-3">
-                <span className="mt-0.5 size-5 shrink-0">
+                <span className="mt-1 size-6 shrink-0">
                   <FileTypeIcon extension={fileExtension(item.displayName)} />
                 </span>
                 <div className="min-w-0">

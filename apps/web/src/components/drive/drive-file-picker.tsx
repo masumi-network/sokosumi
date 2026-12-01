@@ -234,7 +234,7 @@ function DriveFilePickerContent({
           </div>
 
           <div className="relative min-w-0">
-            <Search className="text-muted-foreground absolute left-2.5 top-1/2 size-4 -translate-y-1/2" />
+            <Search className="text-muted-foreground absolute left-3 top-1/2 size-4 -translate-y-1/2" />
             <Input
               type="text"
               placeholder={t("searchPlaceholder")}
@@ -258,7 +258,7 @@ function DriveFilePickerContent({
                     key={i}
                     className="flex w-full items-start gap-3 rounded-md p-3"
                   >
-                    <Skeleton className="size-5 shrink-0 rounded" />
+                    <Skeleton className="size-6 shrink-0 rounded" />
                     <div className="min-w-0 flex-1 space-y-2">
                       <Skeleton className="h-4 w-48" />
                       <Skeleton className="h-3 w-24" />
@@ -292,7 +292,7 @@ function DriveFilePickerContent({
                         )}
                         onClick={() => navigateToFolder(item.name)}
                       >
-                        <Folder className="text-muted-foreground size-5 shrink-0" />
+                        <Folder className="text-muted-foreground size-6 shrink-0" />
                         <span className="flex min-w-0 w-0 flex-1 flex-col overflow-hidden">
                           <span
                             className="block min-w-0 truncate font-medium"
@@ -319,7 +319,7 @@ function DriveFilePickerContent({
                       )}
                       onClick={() => handleFileClick(item)}
                     >
-                      <FileIcon className="text-muted-foreground size-5 shrink-0" />
+                      <FileIcon className="text-muted-foreground size-6 shrink-0" />
                       <span className="flex min-w-0 w-0 flex-1 flex-col overflow-hidden">
                         <span
                           className="block min-w-0 truncate font-medium"

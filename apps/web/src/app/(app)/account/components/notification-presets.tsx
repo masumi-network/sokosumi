@@ -56,7 +56,7 @@ const CUSTOM_HINT_KEY = "presetCustomHint";
  * word instead, the three presets stood at three widths down the right side.
  */
 const TRIGGER = cn(
-  "focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring inline-flex h-8 shrink-0 items-center justify-between gap-2 rounded-md border pr-2 pl-2.5 text-xs font-medium whitespace-nowrap transition-[color,background-color,border-color,opacity] outline-none",
+  "focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring inline-flex h-8 shrink-0 items-center justify-between gap-2 rounded-md border pr-2 pl-3 text-xs font-medium whitespace-nowrap transition-[color,background-color,border-color,opacity] outline-none",
   CELL_TRACK_SPAN,
 );
 
@@ -106,12 +106,12 @@ function MenuLists({
   return (
     <>
       {pushes.length > 0 ? (
-        <span className="text-muted-foreground block text-xs leading-normal">
+        <span className="text-muted-foreground block text-xs leading-5">
           {t("presetPushesLine", { kinds: list.format(pushes) })}
         </span>
       ) : null}
       {stops.length > 0 ? (
-        <span className="text-muted-foreground block text-xs leading-normal">
+        <span className="text-muted-foreground block text-xs leading-5">
           {t("presetStopsLine", { kinds: list.format(stops) })}
         </span>
       ) : null}
@@ -205,7 +205,7 @@ export function GroupAnswer({
                 // Its own colour, so its own transition: the trigger's names
                 // the properties it may animate, and a child that sets
                 // `color` itself is not one of them.
-                "size-3.5 shrink-0 transition-colors",
+                "size-4 shrink-0 transition-colors",
                 preset === "CUSTOM"
                   ? "text-foreground"
                   : "text-muted-foreground",
@@ -215,7 +215,7 @@ export function GroupAnswer({
             <span className="truncate">{t(PRESET_LABEL_KEY[preset])}</span>
           </span>
           <ChevronDown
-            className="text-muted-foreground size-3.5 shrink-0"
+            className="text-muted-foreground size-4 shrink-0"
             aria-hidden="true"
           />
         </DropdownMenuTrigger>
@@ -257,7 +257,7 @@ export function GroupAnswer({
                   <span className="block text-xs font-medium">
                     {t(PRESET_LABEL_KEY[one.id])}
                   </span>
-                  <span className="text-muted-foreground block text-xs leading-normal">
+                  <span className="text-muted-foreground block text-xs leading-5">
                     {t(one.hintKey)}
                   </span>
                   <MenuLists {...named(one)} />
@@ -268,14 +268,14 @@ export function GroupAnswer({
           <DropdownMenuSeparator />
           <DropdownMenuItem className="items-start py-2" onSelect={onCustom}>
             <SlidersHorizontal
-              className="text-muted-foreground mt-0.5 size-3.5"
+              className="text-muted-foreground mt-1 size-4"
               aria-hidden="true"
             />
             <span className="min-w-0 flex-1">
               <span className="block text-xs font-medium">
                 {t(PRESET_LABEL_KEY.CUSTOM)}
               </span>
-              <span className="text-muted-foreground block text-xs leading-normal">
+              <span className="text-muted-foreground block text-xs leading-5">
                 {t(CUSTOM_HINT_KEY)}
               </span>
             </span>

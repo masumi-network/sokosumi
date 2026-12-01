@@ -133,7 +133,7 @@ describe("DriveTablesFilters", () => {
     // `size="sm"` is `h-8` at every width, so without this the trigger is a
     // 32px touch target beside `New table`'s 40px, and 4px out of alignment.
     expect(received.props?.triggerClassName).toBe(DRIVE_HEADER_CONTROL_CLASS);
-    expect(DRIVE_HEADER_CONTROL_CLASS).toContain("h-10");
+    expect(DRIVE_HEADER_CONTROL_CLASS).toContain("h-12");
     expect(DRIVE_HEADER_CONTROL_CLASS).toContain("@xl:h-8");
   });
 });

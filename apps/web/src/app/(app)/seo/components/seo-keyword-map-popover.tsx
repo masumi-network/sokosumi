@@ -83,7 +83,7 @@ export function SeoKeywordMapPopover({
         {assessment?.reason === "priority" ? (
           <SeoRecommendedBadge />
         ) : (
-          <span className="bg-muted text-muted-foreground shrink-0 rounded-full px-2 py-0.5 text-xs">
+          <span className="bg-muted text-muted-foreground shrink-0 rounded-full px-2 py-1 text-xs">
             {point.checked ? result("map.yours") : result("map.idea")}
           </span>
         )}

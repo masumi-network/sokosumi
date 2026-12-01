@@ -102,7 +102,7 @@ export function TagColorSwatch({ color }: { color: string }) {
       aria-hidden
       data-tag-color={color}
       style={accentStyle(color)}
-      className={cn(styles.color, styles.dot, "size-2.5 shrink-0 rounded-full")}
+      className={cn(styles.color, styles.dot, "size-3 shrink-0 rounded-full")}
     />
   );
 }

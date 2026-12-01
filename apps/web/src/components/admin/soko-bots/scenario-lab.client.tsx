@@ -170,7 +170,7 @@ function LiveRunPanel({ live }: { live: LiveRun }) {
     <div className="border-border bg-muted mt-3 rounded-md border px-3 py-2">
       <p className="flex items-center gap-2 text-xs font-medium">
         <span
-          className="bg-foreground size-1.5 shrink-0 animate-pulse rounded-full"
+          className="bg-foreground size-2 shrink-0 animate-pulse rounded-full"
           aria-hidden
         />
         {phaseLabel}
@@ -514,7 +514,7 @@ export function ScenarioLab({
                     {Math.round(systemPrompt.length / 1024)} KB
                   </button>
                   {promptOpen ? (
-                    <pre className="app-scrollbar bg-background mt-2 max-h-96 overflow-auto rounded-md border p-2 font-mono text-2xs leading-snug whitespace-pre-wrap break-words">
+                    <pre className="app-scrollbar bg-background mt-2 max-h-96 overflow-auto rounded-md border p-2 font-mono text-2xs leading-4 whitespace-pre-wrap break-words">
                       {systemPrompt}
                     </pre>
                   ) : null}
@@ -534,7 +534,7 @@ export function ScenarioLab({
             disabled={anyRunning || versions.length === 0}
             onClick={() => void runAllVersions()}
           >
-            <Play aria-hidden className="size-3.5" />
+            <Play aria-hidden className="size-4" />
             {t("runAllVersions", { count: versions.length })}
           </Button>
           <Button
@@ -544,7 +544,7 @@ export function ScenarioLab({
             disabled={anyRunning}
             onClick={() => void runAll()}
           >
-            <Play aria-hidden className="size-3.5" />
+            <Play aria-hidden className="size-4" />
             {t("runAll")}
           </Button>
         </div>
@@ -681,7 +681,7 @@ function ScenarioRow({
         >
           <Play
             aria-hidden
-            className={cn("size-3.5", running && "animate-pulse")}
+            className={cn("size-4", running && "animate-pulse")}
           />
           {t("run")}
         </Button>
@@ -692,7 +692,7 @@ function ScenarioRow({
       {live ? <LiveRunPanel live={live} /> : null}
       {expanded ? (
         <div className="mt-3 space-y-3">
-          <blockquote className="text-muted-foreground border-l-2 pl-3 text-xs leading-relaxed">
+          <blockquote className="text-muted-foreground border-l-2 pl-3 text-xs leading-5">
             {scenario.trigger?.kind === "task_event"
               ? `Coworker sets the newest delegated task to ${scenario.trigger.status}: “${scenario.trigger.comment}”`
               : scenario.trigger?.kind === "ingest"
@@ -787,12 +787,12 @@ function ScenarioRow({
                       {check.pass ? (
                         <Check
                           aria-hidden
-                          className="text-foreground mt-0.5 size-3.5 shrink-0"
+                          className="text-foreground mt-1 size-4 shrink-0"
                         />
                       ) : (
                         <X
                           aria-hidden
-                          className="text-semantic-destructive mt-0.5 size-3.5 shrink-0"
+                          className="text-semantic-destructive mt-1 size-4 shrink-0"
                         />
                       )}
                       <span className="min-w-0">
@@ -820,7 +820,7 @@ function ScoreTrail({ runs }: { runs: RunRecord[] }) {
   const t = useTranslations("App.Admin.SokoBots.Lab");
   if (runs.length === 0) return null;
   return (
-    <div className="flex items-center gap-1.5 self-center">
+    <div className="flex items-center gap-2 self-center">
       {[...runs].reverse().map((run) => (
         <span
           key={run.turnId}

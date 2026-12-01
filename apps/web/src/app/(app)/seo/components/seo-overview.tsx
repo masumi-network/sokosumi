@@ -94,7 +94,7 @@ export function SeoFindingList({
         return (
           <li key={seoIssueKey(finding)}>
             <details className="group text-sm">
-              <summary className="focus-visible:ring-ring grid cursor-pointer list-none grid-cols-[minmax(0,1fr)_auto] items-start sm:grid-cols-[minmax(0,1fr)_auto_auto] gap-x-3 gap-y-0.5 rounded-sm px-4 py-2.5 group-open:pb-1 focus-visible:ring-2 focus-visible:outline-none [&::-webkit-details-marker]:hidden">
+              <summary className="focus-visible:ring-ring grid cursor-pointer list-none grid-cols-[minmax(0,1fr)_auto] items-start sm:grid-cols-[minmax(0,1fr)_auto_auto] gap-x-3 gap-y-1 rounded-sm px-4 py-3 group-open:pb-1 focus-visible:ring-2 focus-visible:outline-none [&::-webkit-details-marker]:hidden">
                 {/* Plain wrap, as an action title: balanced lines ended the first line at half the row. */}
                 <h3 className="font-medium text-wrap break-words">
                   {/* The same words start every row: they are quiet, the name of the check is the bright part. */}
@@ -111,7 +111,7 @@ export function SeoFindingList({
                 </span>
                 <ChevronDown
                   aria-hidden
-                  className="text-muted-foreground mt-0.5 size-4 shrink-0 transition-transform duration-150 ease-out group-open:rotate-180 motion-reduce:transition-none"
+                  className="text-muted-foreground mt-1 size-4 shrink-0 transition-transform duration-150 ease-out group-open:rotate-180 motion-reduce:transition-none"
                 />
                 <span className="text-muted-foreground col-span-2 text-xs [overflow-wrap:anywhere] max-sm:truncate sm:col-span-3">
                   {/* Both devices is the usual case and says nothing; one device does. */}
@@ -132,7 +132,7 @@ export function SeoFindingList({
               </summary>
               <div className="text-muted-foreground space-y-3 px-4 pb-3">
                 {/* The page keeps its place under the title, as in an open action card: there it is the link. */}
-                <div className="flex flex-col items-start gap-0.5">
+                <div className="flex flex-col items-start gap-1">
                   {showPage ? (
                     <SeoPageLink
                       url={finding.pageUrl}
@@ -272,7 +272,7 @@ export function SeoHealth({ model }: { model: SeoWorkspaceModel }) {
     return model.setReviewDismissed(findingReviewTargets(finding), false);
   }
   return (
-    <div className="space-y-5">
+    <div className="space-y-6">
       {unplanned.length ? (
         <SeoSection title={t("overview.findings")}>
           {/* One list, one row per issue that no action fixes: the row opens its evidence. */}
@@ -295,7 +295,7 @@ export function SeoHealth({ model }: { model: SeoWorkspaceModel }) {
           className={HOLDER_ITEM_CLASS}
           data-testid="seo-dismissed-findings"
         >
-          <SeoFoldSummary className="min-h-11 justify-between px-4 py-2 text-sm font-medium">
+          <SeoFoldSummary className="min-h-12 justify-between px-4 py-2 text-sm font-medium">
             {t("actions.dismissed.title", { count: dismissedRows.length })}
           </SeoFoldSummary>
           <ul
@@ -307,7 +307,7 @@ export function SeoHealth({ model }: { model: SeoWorkspaceModel }) {
             {dismissedRows.map((finding) => (
               <li
                 key={seoIssueKey(finding)}
-                className="flex items-start gap-3 px-4 py-2.5"
+                className="flex items-start gap-3 px-4 py-3"
               >
                 <div className="min-w-0 flex-1 text-sm break-words">
                   <span lang="en">{checkName(finding.title)}</span>

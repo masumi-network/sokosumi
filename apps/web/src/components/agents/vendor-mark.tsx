@@ -55,7 +55,7 @@ function VendorLogoImages({
  */
 export function VendorMark({
   vendor,
-  className = "h-5",
+  className = "h-6",
   textClassName,
 }: VendorMarkProps) {
   const [logoFailed, setLogoFailed] = useState(false);

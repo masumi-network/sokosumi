@@ -40,7 +40,7 @@ function FilterLinks({
 }) {
   return (
     <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-      <span className="text-muted-foreground w-14 text-xs">{label}</span>
+      <span className="text-muted-foreground w-16 text-xs">{label}</span>
       <nav className="flex flex-wrap gap-1" aria-label={label}>
         {options.map((option) => (
           <Link
@@ -48,7 +48,7 @@ function FilterLinks({
             href={option.href}
             aria-current={option.current ? "page" : undefined}
             className={cn(
-              "rounded-md px-2.5 py-1 text-sm",
+              "rounded-md px-3 py-1 text-sm",
               option.current
                 ? "bg-muted text-foreground font-medium"
                 : "text-muted-foreground hover:text-foreground",
@@ -92,7 +92,7 @@ export async function SeoImpactTable({
     });
 
   const count = (value: number) => (
-    <span className="ml-1.5 tabular-nums">{value}</span>
+    <span className="ml-2 tabular-nums">{value}</span>
   );
   // A Core deploy that lags Web sends no counts yet.
   const counts = verdicts.counts ?? [];
@@ -186,7 +186,7 @@ export async function SeoImpactTable({
                 <TableCell className="max-w-xs text-xs break-all whitespace-normal">
                   {row.pageUrl}
                   {row.closingEvidence?.length ? (
-                    <ul className="mt-1 space-y-0.5 text-muted-foreground break-normal">
+                    <ul className="mt-1 space-y-1 text-muted-foreground break-normal">
                       {row.closingEvidence.map((evidence) => (
                         <li key={JSON.stringify(evidence)}>
                           {t("closingEvidence", {

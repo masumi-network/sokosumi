@@ -491,7 +491,7 @@ export function ProjectBrandCard({
           <Badge
             variant="outline"
             className={cn(
-              "shrink-0 gap-1.5 text-xs",
+              "shrink-0 gap-2 text-xs",
               shownFailure && "text-destructive border-destructive",
             )}
           >
@@ -502,12 +502,12 @@ export function ProjectBrandCard({
               />
             ) : designMd ? (
               <span
-                className="bg-semantic-success size-1.5 rounded-full"
+                className="bg-semantic-success size-2 rounded-full"
                 aria-hidden
               />
             ) : shownFailure ? (
               <span
-                className="bg-semantic-destructive size-1.5 rounded-full"
+                className="bg-semantic-destructive size-2 rounded-full"
                 aria-hidden
               />
             ) : null}
@@ -574,7 +574,7 @@ export function ProjectBrandCard({
                         event.currentTarget,
                       )
                     }
-                    className="h-10 w-full sm:h-8 sm:w-auto"
+                    className="h-12 w-full sm:h-8 sm:w-auto"
                   >
                     {t("brandCard.copy")}
                   </Button>
@@ -634,7 +634,7 @@ export function ProjectBrandCard({
                     size="sm"
                     loading={isSavingWebsite}
                     disabled={menuBusy}
-                    className="h-10 grow sm:h-8"
+                    className="h-12 grow sm:h-8"
                   >
                     <RefreshCw aria-hidden />
                     {t("brandCard.generate")}
@@ -647,7 +647,7 @@ export function ProjectBrandCard({
                       disabled={menuBusy}
                       onClick={() => setShowUpload(true)}
                       // Matches Generate beside it: 40px on a phone, 32px up.
-                      className="h-10 grow sm:h-8"
+                      className="h-12 grow sm:h-8"
                     >
                       <Upload aria-hidden />
                       {t("brandCard.upload")}

@@ -48,7 +48,7 @@ export function BillingTabs({
       onValueChange={(value: string) => {
         void setTab(value);
       }}
-      className="flex flex-col gap-5"
+      className="flex flex-col gap-6"
     >
       <TabsList className={cn(SEGMENTED_TABS_LIST_CLASS_NAME, "w-fit")}>
         <TabsTrigger

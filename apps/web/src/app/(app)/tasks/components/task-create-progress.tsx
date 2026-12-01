@@ -52,10 +52,10 @@ export function TaskCreateProgress({
             {steps.map((step) => (
               <li key={step.label} className="flex items-center gap-2">
                 {step.done ? (
-                  <Check className="text-foreground size-3.5" aria-hidden />
+                  <Check className="text-foreground size-4" aria-hidden />
                 ) : (
                   <span
-                    className="bg-muted-foreground mx-1 size-1.5 rounded-full"
+                    className="bg-muted-foreground mx-1 size-2 rounded-full"
                     aria-hidden
                   />
                 )}

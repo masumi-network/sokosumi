@@ -573,8 +573,8 @@ describe("ChatMessageRow", () => {
     renderRow({ isContinuation: true });
 
     const article = screen.getByRole("article", { name: "Ada" });
-    expect(article).toHaveClass("py-0.5");
-    expect(article).not.toHaveClass("py-2.5");
+    expect(article).toHaveClass("py-1");
+    expect(article).not.toHaveClass("py-3");
     expect(article).not.toHaveClass("mt-3");
   });
 
@@ -583,8 +583,8 @@ describe("ChatMessageRow", () => {
 
     const article = screen.getByRole("article");
     expect(article).toHaveClass("mt-2");
-    expect(article).toHaveClass("pb-0.5");
-    expect(article).not.toHaveClass("py-2.5");
+    expect(article).toHaveClass("pb-1");
+    expect(article).not.toHaveClass("py-3");
   });
 
   it("omits top margin for first message of the day after a day separator", () => {

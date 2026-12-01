@@ -116,7 +116,7 @@ export function DeveloperCoworkerApiKeys({
   return (
     <Card>
       <CardHeader className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
-        <div className="space-y-1.5">
+        <div className="space-y-2">
           <CardTitle>{t("title")}</CardTitle>
           <CardDescription>{t("description")}</CardDescription>
         </div>
@@ -183,7 +183,7 @@ export function DeveloperCoworkerApiKeys({
                       <Button
                         size="sm"
                         variant="ghost"
-                        className="text-destructive h-10 md:h-8"
+                        className="text-destructive h-12 md:h-8"
                         onClick={() => setKeyToRevoke(row)}
                       >
                         {t("revokeButton")}

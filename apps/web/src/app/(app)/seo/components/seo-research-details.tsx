@@ -24,7 +24,7 @@ export function SeoResearchDetails({
     <>
       {firstScreen && (
         <details className="border-t py-1" lang="en">
-          <SeoFoldSummary className="min-h-10 text-sm font-medium">
+          <SeoFoldSummary className="min-h-12 text-sm font-medium">
             {t("summary.researchDetails.visitor")}
           </SeoFoldSummary>
           <p className="mt-2 text-sm">
@@ -48,7 +48,7 @@ export function SeoResearchDetails({
       )}
       {trends && trends.keywords.length > 0 && (
         <details className="border-t py-1" lang="en">
-          <SeoFoldSummary className="min-h-10 text-sm font-medium">
+          <SeoFoldSummary className="min-h-12 text-sm font-medium">
             {t("summary.researchDetails.trends")}
           </SeoFoldSummary>
           <p className="my-2 text-sm text-muted-foreground">{trends.note}</p>

@@ -336,7 +336,7 @@ export function TaskMetadata({
               {organizationName}
             </span>
             <Lock
-              className="text-muted-foreground ml-auto size-3.5 shrink-0"
+              className="text-muted-foreground ml-auto size-4 shrink-0"
               aria-hidden
             />
           </PropertyRow>
@@ -370,7 +370,7 @@ export function PropertyRow({
           aria-label={description}
           className="flex h-8 min-w-0 items-center gap-2 text-sm"
         >
-          <span className="flex size-5 shrink-0 items-center justify-center">
+          <span className="flex size-6 shrink-0 items-center justify-center">
             {icon}
           </span>
           {children}
@@ -389,14 +389,14 @@ function PersonAvatar({ person }: { person: PersonDisplay }) {
         expression="idle"
         animate={false}
         size={20}
-        className="size-5 shrink-0"
+        className="size-6 shrink-0"
         alt={person.name}
       />
     );
   }
 
   return (
-    <Avatar className="size-5">
+    <Avatar className="size-6">
       {person.image ? (
         <AvatarImage
           src={person.image}

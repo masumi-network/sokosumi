@@ -50,19 +50,18 @@ typography:
     fontSize: 11px
     lineHeight: 16px
 rounded:
-  xs: 2px      # Tailwind default (marks under 10px: tooltip arrow, confetti)
-  sm: 6px      # --radius - 4px
-  md: 8px      # --radius - 2px
-  lg: 10px     # --radius (0.625rem)
-  xl: 14px     # --radius + 4px
+  xs: 4px      # marks under 12px: tooltip arrow, confetti
+  sm: 4px      # --radius - 8px
+  md: 8px      # --radius - 4px
+  lg: 12px     # --radius (0.75rem)
+  xl: 16px     # --radius + 4px
   2xl: 16px    # Tailwind default (used directly for cards/hero)
   full: 9999px
-spacing:        # Tailwind default 4-pt scale (no custom spacing token)
+spacing:        # 4-point scale: every step a multiple of 4px, no half steps
   1: 4px
   2: 8px
   3: 12px
   4: 16px
-  5: 20px
   6: 24px
   8: 32px
   12: 48px
@@ -71,7 +70,7 @@ components:
     backgroundColor: background
     textColor: foreground
     rounded: "{rounded.md}"
-    height: h-10
+    height: h-12
     padding: 8px 16px
     typography: text-sm font-medium
   buttonHover:
@@ -85,14 +84,14 @@ components:
     height: h-8
     padding: 0 12px
   buttonIcon:
-    size: size-10
+    size: size-12
   input:
-    height: h-10
+    height: h-12
     rounded: "{rounded.md}"
     backgroundColor: transparent
   badge:
     rounded: "{rounded.md}"
-    padding: 2px 8px
+    padding: 4px 8px
     typography: "{typography.label}"
   card:
     backgroundColor: card
@@ -105,10 +104,10 @@ components:
     backgroundColor: foreground
     textColor: background
     rounded: "{rounded.full}"
-    height: 56px
+    height: 64px
   categoryChip:
     rounded: "{rounded.md}"
-    padding: 2px 8px
+    padding: 4px 8px
     typography: "{typography.label}"
   focusRing:
     width: 2px
@@ -252,7 +251,7 @@ never hardcoded hex, never an opacity modifier on a colour utility.
 - **Container:** the custom `.container` (centered, capped at 1400px) is for marketing pages
   only. App pages fill the width (below).
 - **Spacing:** Tailwind 4-pt scale (no custom token). Common: gaps `gap-2/3/4`, vertical rhythm
-  `space-y-4/6`, top-level page sections `space-y-12`; tight inline groups `gap-1/1.5`.
+  `space-y-4/6`, top-level page sections `space-y-12`; tight inline groups `gap-1/2`.
 - **Grid patterns:** marketplace companies are master-detail (a company rail beside a detail
   column, `md:grid-cols-[13.5rem_1fr]`); offer cards `sm:grid-cols-2 xl:grid-cols-3`;
   forms/content `sm:grid-cols-2`.
@@ -332,8 +331,8 @@ Borders first (guide 5.5). No glow, no blur. Shadows stop at `shadow-lg`.
 
 ## Shapes
 
-- **Radius scale (off `--radius: 0.625rem` = 10px):** `sm 6 · md 8 · lg 10 · xl 14`; plus
-  Tailwind defaults `xs 2` (marks under 10px: the tooltip arrow, confetti), `2xl 16`
+- **Radius scale (off `--radius: 0.75rem` = 12px):** `sm 4 · md 8 · lg 12 · xl 16`; plus
+  `xs 4` (marks under 12px: the tooltip arrow, confetti), Tailwind's `2xl 16`
   (cards/hero) and `full` (search pill, filter chips, avatars). Use
   `rounded-xs/sm/md/lg/xl/2xl/full` — don't hardcode a radius, in a class (`rounded-[4px]`) or a
   style object (`borderRadius: "0.5rem"`), in any unit. Keywords and tokens are fine
@@ -368,16 +367,16 @@ prop/state-driven.
 
 - **Button** — 8 variants: `primary` (bg-primary), `default` (bordered, _default_),
   `destructive`, `outline`, `secondary` (bg-quinary), `ghost`, `link`, `muted`. 4 sizes:
-  `default` (h-10 px-4), `sm` (h-8 px-3), `lg` (h-10 px-6), `icon` (size-10). Default control
-  height is `h-10` (scales with root rem; Dynamic Type cap 1.25×). Base:
+  `default` (h-12 px-4), `sm` (h-8 px-3), `lg` (h-12 px-6), `icon` (size-12). Default control
+  height is `h-12` (scales with root rem; Dynamic Type cap 1.25×). Base:
   `transition-[color,background-color,border-color,transform] duration-150 ease-out press
   disabled:opacity-50`, hover per-variant (`hover:bg-primary-hover` on `primary`, Iris Flower over Dark Iris in dark /
   `hover:bg-accent` on the bordered `default` / `hover:bg-quaternary`), embedded SVG defaults to `size-4`.
   Pass `loading` to the button whose request is running: it keeps the label and width and
   draws `ButtonLoadingBar`.
-- **Input** — h-10, `rounded-md border-input bg-transparent`, `text-base md:text-sm`
+- **Input** — h-12, `rounded-md border-input bg-transparent`, `text-base md:text-sm`
   (via `withEditableTextSize`).
-- **Badge** — 5 variants (default/secondary/muted/destructive/outline), `px-2 py-0.5 text-xs
+- **Badge** — 5 variants (default/secondary/muted/destructive/outline), `px-2 py-1 text-xs
   font-medium rounded-md`, SVG `size-3`. A badge labels a state; it never answers the pointer.
   `muted` (`bg-quaternary`, shows in both themes) is the quiet fill for descriptive labels,
   such as a file's category.
@@ -386,7 +385,7 @@ prop/state-driven.
 - **Dialog** — centered, `max-w-[calc(100%-2rem)] sm:max-w-lg`, `rounded-lg border p-6`; overlay
   `bg-overlay` (Alpha 50, no blur); built-in close button; open/close = fade + zoom-95.
 - **Select / DropdownMenu / Tabs / Tooltip / Switch / Checkbox** — token-driven; states via
-  Radix `data-[state=…]` + `focus-visible:border-ring`; tabs/list `bg-muted h-9
+  Radix `data-[state=…]` + `focus-visible:border-ring`; tabs/list `bg-muted h-8
   rounded-lg`; tooltip `bg-secondary text-secondary-foreground text-xs` (neutral, never Iris).
 - **Menu rows** — `bg-accent`, `rounded-sm` and one colour fade on hover, whatever draws the row.
   Primitives carry it; a row a popover draws for itself takes `POPOVER_ROW_CLASS`.
@@ -402,7 +401,7 @@ prop/state-driven.
   `bg-background text-foreground shadow-sm` pill inset in the track, `Highlight` under forced
   colours. The classes live in `components/ui/segmented-control-classes.ts` and ToggleGroup
   wears them by default, with no variants or sizes. Callers pass layout only (width, wrap,
-  overflow, `size-10 px-0 md:size-8` for an icon-only option), never a fill, border, radius, shadow, text
+  overflow, `size-12 px-0 md:size-8` for an icon-only option), never a fill, border, radius, shadow, text
   colour or `data-[state=on]:` class; `src-walk-guards.test.ts` holds that.
 - **Marketplace components** (`components/agents/coworker-gallery-section.tsx`): full-bleed
   **hero search** (inverted `bg-foreground` / `text-background` `rounded-full` pill);
@@ -458,7 +457,7 @@ prop/state-driven.
 - **lucide-react** (pin in `apps/web/package.json`) is the icon library. `react-icons` appears
   only where a third-party brand glyph is needed; no heroicons/radix-icons.
 - **Sizing:** **`size-4` is canonical** (auto-applied to unsized SVGs in primitives via
-  `[&_svg:not([class*='size-'])]:size-4`); badges force `size-3`; other sizes `size-3.5/5/6/8`.
+  `[&_svg:not([class*='size-'])]:size-4`); badges force `size-3`; other sizes `size-3/6/8`.
   Any equal width and height, icon or not, is `size-N` (including `size-full`), never `h-N w-N`.
 - Icons clarify, not decorate — if removing one loses no meaning, remove it. lucide hides its
   icons from assistive tech by itself (see Accessibility).
@@ -519,26 +518,26 @@ prop/state-driven.
   `<span className="sr-only">`.
 - **Images:** decorative `alt=""` (or `aria-hidden`); meaningful images get a real `alt`; avatars
   use `AvatarFallback` initials.
-- **Touch targets:** every icon-only control has a tap target of at least `size-10` (40px)
-  below `md` and `size-8` (32px) from `md` up. `size="icon"` is already `size-10`; to compact it
-  on desktop write `size-10 md:size-8`, never smaller than `md:size-8`. Where the painted box
+- **Touch targets:** every icon-only control has a tap target of at least `size-12` (48px)
+  below `md` and `size-8` (32px) from `md` up. `size="icon"` is already `size-12`; to compact it
+  on desktop write `size-12 md:size-8`, never smaller than `md:size-8`. Where the painted box
   must stay small (dense toolbars, inline dismiss), keep it and add `hit-area`
-  (`globals.css`): a transparent `::after` grows the target to 40px / 32px around the control.
-  - Give it room: two `hit-area` neighbours need a gap of at least 40px minus the box below
-    `md` (a `size-7` pair needs `gap-3`), or their targets overlap. Where the gap is smaller,
+  (`globals.css`): a transparent `::after` grows the target to 48px / 32px around the control.
+  - Give it room: two `hit-area` neighbours need a gap of at least 48px minus the box below
+    `md` (a `size-8` pair needs `gap-4`), or their targets overlap. Where the gap is smaller,
     grow the boxes instead.
   - A scroll container (`overflow-*-auto`) or `overflow-hidden` ancestor clips the `::after`;
-    pad the container (`-m-1.5 p-1.5`) or grow the control.
+    pad the container (`-m-2 p-2`) or grow the control.
   - `hit-area` sets `position: relative`; `absolute` and `fixed` on the same element still win.
   - **Chips:** a chip's remove (or other end action) is `ChipRemoveButton`
     (`src/components/ui/chip-remove-button.tsx`), a square end segment the full chip height:
-    40px below `md`, so the chip itself grows to 40px there and no pseudo-element reaches the
-    next row of a wrapping list; 28px plus `hit-area` (32px) from `md` up. The chip drops its
+    48px below `md`, so the chip itself grows to 48px there and no pseudo-element reaches the
+    next row of a wrapping list; 32px from `md` up. The chip drops its
     end and block padding (`py-0 pe-0`); a `Badge` also needs `overflow-visible`, because it
     clips. Where the chip is itself a target (a preview tile), put the remove beside or under
     it as its own full-size control, never on top of it.
   - Guard: `src/lib/utils/__tests__/src-walk-guards.test.ts` checks every `size="icon"` tag,
-    every bespoke `<button>` whose only child is an `X` (it needs `hit-area` or a 40px box), and
+    every bespoke `<button>` whose only child is an `X` (it needs `hit-area` or a 48px box), and
     that no `Badge` holds a bespoke `<button>`. It cannot see classes passed through a variable,
     other icon-only `<button>`s, or overlap between rows, so hold those to the same rule in
     review.

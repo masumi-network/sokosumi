@@ -238,7 +238,7 @@ export function SokoBotFleetTable({
                     </span>
                   </TableCell>
                   <TableCell>
-                    <div className="flex flex-wrap items-center gap-1.5">
+                    <div className="flex flex-wrap items-center gap-2">
                       <SokoBotStatusBadge status={item.status} />
                       {item.archivedAt ? (
                         <StatusBadge tone="neutral">
@@ -283,7 +283,7 @@ export function SokoBotFleetTable({
                   <TableCell className="text-right">
                     <Button asChild variant="ghost" size="sm">
                       <Link href={`${ADMIN_SOKO_BOTS_ROUTE}/${item.id}/chat`}>
-                        <MessageSquare aria-hidden className="size-3.5" />
+                        <MessageSquare aria-hidden className="size-4" />
                         {t("chat")}
                       </Link>
                     </Button>

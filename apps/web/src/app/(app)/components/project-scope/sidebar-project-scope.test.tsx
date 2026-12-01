@@ -217,7 +217,7 @@ describe("sidebar project scope", () => {
   it("keeps a touch-sized target on the phone sheet only", () => {
     renderHarness();
 
-    expect(tokens(title())).toContain("h-11");
+    expect(tokens(title())).toContain("h-12");
     expect(
       tokens(title().closest('[data-sidebar="group"]') as Element),
     ).toContain("md:hidden");

@@ -7,7 +7,7 @@ export default async function SeoLoading() {
   return (
     <WorkspacePageShell title={t("title")}>
       <div role="status" aria-label={t("loading")} className="space-y-6">
-        <Skeleton className="h-10 w-full" />
+        <Skeleton className="h-12 w-full" />
         <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
           {["views", "users", "clicks", "impressions"].map((key) => (
             <Skeleton key={key} className="h-48 w-full" />

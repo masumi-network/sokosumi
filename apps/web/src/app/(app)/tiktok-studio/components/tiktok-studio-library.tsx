@@ -68,7 +68,7 @@ export function TikTokStudioLibrary({
           </Button>
         ) : null}
       </div>
-      <ul className="flex gap-2 overflow-x-auto p-0.5">
+      <ul className="flex gap-2 overflow-x-auto p-1">
         {visibleJobs.map((job) => {
           const asset = assetFor(job);
           return (
@@ -131,7 +131,7 @@ function LibraryTile({
         )}
       >
         {unavailable ? (
-          <VideoOff aria-hidden className="text-muted-foreground size-5" />
+          <VideoOff aria-hidden className="text-muted-foreground size-6" />
         ) : asset ? (
           <video
             aria-hidden
@@ -147,7 +147,7 @@ function LibraryTile({
         ) : making ? (
           <LoaderCircle
             aria-hidden
-            className="text-muted-foreground size-5 motion-safe:animate-spin"
+            className="text-muted-foreground size-6 motion-safe:animate-spin"
           />
         ) : null}
       </span>

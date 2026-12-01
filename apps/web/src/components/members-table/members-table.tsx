@@ -113,7 +113,7 @@ export default function MembersTable({
                 onChange={(event) => setSearch(event.target.value)}
                 placeholder={t("search")}
                 aria-label={t("search")}
-                className="ps-9"
+                className="ps-8"
               />
             </div>
             {compact ? (

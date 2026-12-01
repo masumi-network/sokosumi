@@ -12,7 +12,7 @@ export function AgentStatus({
   label: string;
 }) {
   return (
-    <span className="text-muted-foreground inline-flex shrink-0 items-center gap-1.5 text-xs">
+    <span className="text-muted-foreground inline-flex shrink-0 items-center gap-2 text-xs">
       {status === "IDLE" ? null : (
         <StatusMarker spec={SOKO_BOT_STATUS_MARKERS[status]} />
       )}

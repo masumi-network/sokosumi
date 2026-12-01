@@ -191,9 +191,9 @@ export function ContactPanel({
           <div className="grid gap-4 p-6" role="status">
             <SheetTitle className="sr-only">{t("loading")}</SheetTitle>
             <div className="flex items-center gap-4">
-              <Skeleton className="size-14 rounded-full" />
+              <Skeleton className="size-16 rounded-full" />
               <div className="grid flex-1 gap-2">
-                <Skeleton className="h-5 w-40" />
+                <Skeleton className="h-6 w-40" />
                 <Skeleton className="h-4 w-56" />
               </div>
             </div>
@@ -216,7 +216,7 @@ function Section({
   children: ReactNode;
 }) {
   return (
-    <section className="border-t px-6 py-5">
+    <section className="border-t px-6 py-6">
       <div className="mb-3 flex min-h-8 items-center justify-between gap-2">
         <h3 className="text-sm font-semibold">{title}</h3>
         {action}
@@ -378,13 +378,13 @@ function PanelBody({
 
   return (
     <fieldset disabled={archived} className="flex min-w-0 flex-col">
-      <header className="flex items-start gap-4 px-6 pt-6 pb-5 pe-14">
+      <header className="flex items-start gap-4 px-6 pt-6 pb-6 pe-16">
         <ContactAvatar
           name={contact.name}
           src={contact.avatarUrl}
           email={email}
           kind={contact.kind}
-          className="size-14 [&_[data-slot=avatar-fallback]]:text-base [&_svg]:size-6"
+          className="size-16 [&_[data-slot=avatar-fallback]]:text-base [&_svg]:size-6"
         />
         <div className="grid min-w-0 flex-1 gap-1">
           <SheetTitle className="sr-only">{contact.name}</SheetTitle>
@@ -418,7 +418,7 @@ function PanelBody({
               <Button
                 size="icon"
                 variant="ghost"
-                className="text-muted-foreground size-10 shrink-0 md:size-8"
+                className="text-muted-foreground size-12 shrink-0 md:size-8"
                 aria-label={t("grid.copyEmail", { email })}
                 onClick={() =>
                   void navigator.clipboard
@@ -456,9 +456,9 @@ function PanelBody({
               </span>
             </p>
           ) : null}
-          <p className="text-muted-foreground flex items-center gap-1.5 text-xs">
+          <p className="text-muted-foreground flex items-center gap-2 text-xs">
             {contact.createdBySokoBotId ? (
-              <Bot aria-hidden className="size-3.5" />
+              <Bot aria-hidden className="size-4" />
             ) : creator ? (
               <PersonAvatar person={creator} className="size-4" />
             ) : null}
@@ -472,7 +472,7 @@ function PanelBody({
                 })}
           </p>
           {contact.user ? (
-            <p className="flex items-center gap-1.5 text-xs font-medium">
+            <p className="flex items-center gap-2 text-xs font-medium">
               <PersonAvatar person={contact.user} className="size-4" />
               {contact.user.id === meId
                 ? t("panel.isYou")
@@ -499,7 +499,7 @@ function PanelBody({
             <Button
               size="icon"
               variant="ghost"
-              className="text-muted-foreground size-10 shrink-0 md:size-8"
+              className="text-muted-foreground size-12 shrink-0 md:size-8"
               aria-label={t("panel.menu")}
             >
               <MoreHorizontal aria-hidden className="size-4" />
@@ -576,7 +576,7 @@ function PanelBody({
         />
       ) : null}
 
-      <dl className="grid gap-1 px-6 pb-5">
+      <dl className="grid gap-1 px-6 pb-6">
         <Property label={t("columns.stage")}>
           <DropdownMenu>
             <DropdownMenuTrigger asChild disabled={archived}>
@@ -585,7 +585,7 @@ function PanelBody({
                 aria-label={t("panel.changeStage", {
                   stage: t(`stages.${contact.stage}`),
                 })}
-                className="hover:bg-accent transition-colors focus-visible:ring-ring -mx-2 flex min-h-9 items-center rounded-md px-2 outline-none focus-visible:ring-2 disabled:pointer-events-none disabled:opacity-50"
+                className="hover:bg-accent transition-colors focus-visible:ring-ring -mx-2 flex min-h-8 items-center rounded-md px-2 outline-none focus-visible:ring-2 disabled:pointer-events-none disabled:opacity-50"
               >
                 <StageChip stage={contact.stage} />
               </button>
@@ -611,7 +611,7 @@ function PanelBody({
               <button
                 type="button"
                 aria-label={t("importance.change")}
-                className="hover:bg-accent transition-colors focus-visible:ring-ring -mx-2 flex min-h-9 w-[calc(100%+1rem)] flex-wrap items-center gap-x-3 rounded-md px-2 text-start outline-none focus-visible:ring-2 disabled:pointer-events-none disabled:opacity-50"
+                className="hover:bg-accent transition-colors focus-visible:ring-ring -mx-2 flex min-h-8 w-[calc(100%+1rem)] flex-wrap items-center gap-x-3 rounded-md px-2 text-start outline-none focus-visible:ring-2 disabled:pointer-events-none disabled:opacity-50"
               >
                 <ScoreMeter
                   value={importance}
@@ -651,7 +651,7 @@ function PanelBody({
           </DropdownMenu>
         </Property>
         <Property label={t("columns.familiarity")}>
-          <span className="flex min-h-9 flex-wrap items-center gap-x-3">
+          <span className="flex min-h-8 flex-wrap items-center gap-x-3">
             <ScoreMeter
               value={contact.score?.familiarity ?? 0}
               label={t("columns.familiarity")}
@@ -663,11 +663,11 @@ function PanelBody({
         </Property>
         {contact.knownBy.length ? (
           <Property label={t("columns.knownBy")}>
-            <ul className="grid gap-1 py-1.5">
+            <ul className="grid gap-1 py-2">
               {contact.knownBy.map((person) => (
                 <li
                   key={person.id}
-                  className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 text-sm"
+                  className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-sm"
                 >
                   <PersonAvatar person={person} />
                   <span className="truncate">
@@ -683,11 +683,11 @@ function PanelBody({
         ) : null}
         {connections.length ? (
           <Property label={t("panel.connectedVia")}>
-            <span className="flex min-h-9 flex-wrap items-center gap-1.5">
+            <span className="flex min-h-8 flex-wrap items-center gap-2">
               {connections.map((type) => (
                 <span
                   key={type}
-                  className="text-foreground rounded-md border px-2 py-0.5 text-xs"
+                  className="text-foreground rounded-md border px-2 py-1 text-xs"
                 >
                   {t(`channelTypes.${type}`)}
                 </span>
@@ -702,7 +702,7 @@ function PanelBody({
                 ref={listsTrigger}
                 type="button"
                 aria-label={t("panel.changeLists")}
-                className="hover:bg-accent transition-colors focus-visible:ring-ring -mx-2 flex min-h-9 w-[calc(100%+1rem)] flex-wrap items-center gap-1 rounded-md px-2 py-1.5 text-sm outline-none focus-visible:ring-2 disabled:pointer-events-none disabled:opacity-50"
+                className="hover:bg-accent transition-colors focus-visible:ring-ring -mx-2 flex min-h-8 w-[calc(100%+1rem)] flex-wrap items-center gap-1 rounded-md px-2 py-2 text-sm outline-none focus-visible:ring-2 disabled:pointer-events-none disabled:opacity-50"
               >
                 {contact.lists.length ? (
                   contact.lists.map((list) => (
@@ -733,7 +733,7 @@ function PanelBody({
                 />
               ))}
               {manualLists.length === 0 ? (
-                <p className="text-muted-foreground px-2 py-1.5 text-sm">
+                <p className="text-muted-foreground px-2 py-2 text-sm">
                   {t("panel.noManualLists")}
                 </p>
               ) : null}
@@ -885,7 +885,7 @@ function ArchivedNotice({ contact }: { contact: ContactDetail }) {
     }
   }
   return (
-    <div className="px-6 pt-6 pe-14">
+    <div className="px-6 pt-6 pe-16">
       <Alert className="border-border bg-muted">
         <Archive aria-hidden className="size-4" />
         <AlertDescription className="grid gap-2">
@@ -935,7 +935,7 @@ function MergeBanner({
     group?.contacts.filter((entry) => entry.id !== contact.id) ?? [];
   if (!group || !others.length) return null;
   return (
-    <div className="px-6 pb-5">
+    <div className="px-6 pb-6">
       <Alert className="border-border bg-muted">
         <GitMerge aria-hidden className="size-4" />
         <AlertDescription className="grid gap-2">
@@ -1045,7 +1045,7 @@ function ChannelsSection({
         </Button>
       }
     >
-      <ul className="-mx-2 grid gap-0.5">
+      <ul className="-mx-2 grid gap-1">
         {sortChannels(contact.channels).map((channel) => {
           const href = channelHref(channel);
           const label = channelLabel(channel);
@@ -1056,7 +1056,7 @@ function ChannelsSection({
           return (
             <li
               key={channel.id}
-              className="group/channel hover:bg-accent transition-colors flex min-h-10 items-center gap-3 rounded-md px-2"
+              className="group/channel hover:bg-accent transition-colors flex min-h-12 items-center gap-3 rounded-md px-2"
             >
               <Tooltip>
                 <TooltipTrigger asChild>
@@ -1105,16 +1105,16 @@ function ChannelsSection({
                   target="_blank"
                   rel="noopener noreferrer"
                   aria-label={t("panel.openSource")}
-                  className="text-muted-foreground hover:text-foreground flex size-10 items-center justify-center rounded-md md:size-8"
+                  className="text-muted-foreground hover:text-foreground flex size-12 items-center justify-center rounded-md md:size-8"
                 >
-                  <ExternalLink aria-hidden className="size-3.5" />
+                  <ExternalLink aria-hidden className="size-4" />
                 </a>
               ) : null}
               <div className="flex shrink-0 opacity-100 transition-opacity md:opacity-0 md:group-focus-within/channel:opacity-100 md:group-hover/channel:opacity-100">
                 <Button
                   size="icon"
                   variant="ghost"
-                  className="text-muted-foreground size-10 md:size-8"
+                  className="text-muted-foreground size-12 md:size-8"
                   aria-label={t("panel.copyChannel", { value: label })}
                   onClick={() => copy(channel.id, channel.value)}
                 >
@@ -1127,7 +1127,7 @@ function ChannelsSection({
                 <Button
                   size="icon"
                   variant="ghost"
-                  className="text-muted-foreground size-10 md:size-8"
+                  className="text-muted-foreground size-12 md:size-8"
                   aria-label={t("panel.removeChannel", { value: label })}
                   onClick={() => void remove(channel.id)}
                 >
@@ -1223,7 +1223,7 @@ function TimelineSection({ contact }: { contact: ContactDetail }) {
                 </span>
                 <div className="grid min-w-0 flex-1 gap-1">
                   <p className="text-sm leading-5">{interaction.summary}</p>
-                  <p className="text-muted-foreground flex flex-wrap items-center gap-x-1.5 gap-y-1 text-xs">
+                  <p className="text-muted-foreground flex flex-wrap items-center gap-x-2 gap-y-1 text-xs">
                     <time
                       dateTime={when.toISOString()}
                       title={format.dateTime(when, "dateTimeShort")}
@@ -1246,7 +1246,7 @@ function TimelineSection({ contact }: { contact: ContactDetail }) {
                       </span>
                     ) : interaction.sokoBot ? (
                       <span className="inline-flex items-center gap-1">
-                        <Bot aria-hidden className="size-3.5" />
+                        <Bot aria-hidden className="size-4" />
                         {interaction.sokoBot.name ?? t("sokoBot")}
                       </span>
                     ) : null}
@@ -1376,7 +1376,7 @@ function ActivitySection({ contact }: { contact: ContactDetail }) {
       {activity.isPending ? (
         <Skeleton className="h-16 w-full" />
       ) : (
-        <ul className="grid gap-2.5">
+        <ul className="grid gap-3">
           {items.map((entry) => (
             <li
               key={entry.id}

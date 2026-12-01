@@ -18,7 +18,7 @@ export function MobileStackedMenuScreen({
     <div className="w-full pb-6 md:pb-8" data-testid={testId}>
       <div className="space-y-6">
         <header>
-          <h1 className="text-xl leading-tight font-semibold">{title}</h1>
+          <h1 className="text-xl leading-6 font-semibold">{title}</h1>
         </header>
         <nav aria-label={title} className="space-y-6">
           {children}

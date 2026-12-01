@@ -123,7 +123,7 @@ function OpenAsTableButton({
     return (
       <Button
         variant="ghost"
-        className="text-muted-foreground hover:text-foreground h-10 gap-1.5 self-center px-2.5 md:h-8"
+        className="text-muted-foreground hover:text-foreground h-12 gap-2 self-center px-3 md:h-8"
         {...props}
       >
         <Table className="size-4" aria-hidden />
@@ -134,12 +134,12 @@ function OpenAsTableButton({
     <Button
       variant="outline"
       size="icon"
-      className="size-10 sm:w-auto sm:gap-1.5 sm:px-3 md:h-8"
+      className="size-12 sm:w-auto sm:gap-2 sm:px-3 md:h-8"
       aria-label={label}
       title={label}
       {...props}
     >
-      <Table className="size-3.5" aria-hidden />
+      <Table className="size-4" aria-hidden />
       <span className="hidden sm:inline">{label}</span>
     </Button>
   );
@@ -411,10 +411,7 @@ export function TableCreateDialog({
           /* This trigger sits inside the drive header row's `@container`, so it
         takes that row's shared height rather than open-coding one: a control
         here taller than the tab strip lifts the row and moves the strip. */
-          <Button
-            size="sm"
-            className={cn("gap-1.5", DRIVE_HEADER_CONTROL_CLASS)}
-          >
+          <Button size="sm" className={cn("gap-2", DRIVE_HEADER_CONTROL_CLASS)}>
             <Plus aria-hidden className="size-4" />
             {t("newTable")}
           </Button>
@@ -471,7 +468,7 @@ export function TableCreateDialog({
             <select
               id="table-project"
               className={withEditableTextSize(
-                "bg-background h-10 rounded-md border px-3 py-2",
+                "bg-background h-12 rounded-md border px-3 py-2",
               )}
               value={projectId}
               onChange={(event) => setProjectId(event.target.value)}
@@ -559,7 +556,7 @@ export function TableCreateDialog({
               <select
                 id="table-sheet"
                 className={withEditableTextSize(
-                  "bg-background h-10 rounded-md border px-3 py-2",
+                  "bg-background h-12 rounded-md border px-3 py-2",
                 )}
                 value={sheetIndex}
                 onChange={(event) => handleSheet(Number(event.target.value))}
@@ -610,7 +607,7 @@ export function TableCreateDialog({
                   return (
                     <li
                       key={column.id}
-                      className="grid grid-cols-2 gap-x-2 gap-y-1.5 py-3"
+                      className="grid grid-cols-2 gap-x-2 gap-y-2 py-3"
                     >
                       <Input
                         aria-label={t("columnName")}
@@ -628,7 +625,7 @@ export function TableCreateDialog({
                       />
                       <select
                         className={withEditableTextSize(
-                          "bg-background h-10 rounded-md border px-3 py-2",
+                          "bg-background h-12 rounded-md border px-3 py-2",
                         )}
                         aria-label={t("type")}
                         aria-describedby={

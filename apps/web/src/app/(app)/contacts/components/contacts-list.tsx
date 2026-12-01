@@ -62,7 +62,7 @@ export function ContactsList({
               <button
                 type="button"
                 onClick={() => onOpen(contact.id)}
-                className="hover:bg-accent transition-colors flex min-h-14 w-full min-w-0 flex-1 items-center gap-3 px-3 py-2 text-start"
+                className="hover:bg-accent transition-colors flex min-h-16 w-full min-w-0 flex-1 items-center gap-3 px-3 py-2 text-start"
               >
                 <ContactAvatar
                   name={contact.name}
@@ -103,7 +103,7 @@ export function ContactsList({
                 <Button
                   size="sm"
                   variant="outline"
-                  className="mx-3 h-10 shrink-0 md:h-8"
+                  className="mx-3 h-12 shrink-0 md:h-8"
                   aria-label={t("panel.restoreName", { name: contact.name })}
                   onClick={() => onRestore(contact)}
                 >
@@ -124,7 +124,7 @@ export function ContactsList({
                 <Button
                   size="sm"
                   variant="outline"
-                  className="mx-3 h-10 shrink-0 md:h-8"
+                  className="mx-3 h-12 shrink-0 md:h-8"
                   onClick={(event) => {
                     // The button gives way to the date; keep focus in the row.
                     event.currentTarget

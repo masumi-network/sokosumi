@@ -14,7 +14,7 @@ describe("JobStatusBadge", () => {
     );
 
     expect(screen.getByText("completed")).toBeInTheDocument();
-    expect(container.firstChild).toHaveClass("rounded-sm", "px-2.5", "py-1");
+    expect(container.firstChild).toHaveClass("rounded-sm", "px-3", "py-1");
   });
 
   /**
@@ -119,7 +119,7 @@ describe("JobStatusBadge", () => {
     );
 
     const glyph = container.querySelector("svg");
-    expect(glyph?.parentElement).toHaveClass("size-3.5", "bg-semantic-warning");
+    expect(glyph?.parentElement).toHaveClass("size-4", "bg-semantic-warning");
     expect(glyph).toHaveClass("text-semantic-warning-foreground");
   });
 });

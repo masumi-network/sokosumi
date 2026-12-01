@@ -276,7 +276,7 @@ function SuggestionItem({
       className="flex flex-wrap items-start gap-x-3 gap-y-2 py-2"
       data-testid="investor-suggestion"
     >
-      <ContactAvatar name={row.name} className="mt-0.5 size-8" />
+      <ContactAvatar name={row.name} className="mt-1 size-8" />
       {/* basis-48: on a phone the buttons wrap below instead of squeezing the reason to one word per line. */}
       <div className="min-w-0 flex-1 basis-48">
         <p className="truncate text-sm font-medium">

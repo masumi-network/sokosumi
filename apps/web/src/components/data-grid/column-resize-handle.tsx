@@ -71,7 +71,7 @@ export function ColumnResizeHandle({
         const next = clampColumnWidth(width + step * RESIZE_STEP);
         if (next !== width) onResize(next);
       }}
-      className="after:bg-ring focus-visible:after:opacity-100 absolute inset-y-0 end-0 z-10 w-3 cursor-col-resize touch-none outline-none after:absolute after:inset-y-0 after:end-0 after:w-0.5 after:opacity-0 after:transition-opacity hover:after:opacity-100"
+      className="after:bg-ring focus-visible:after:opacity-100 absolute inset-y-0 end-0 z-10 w-3 cursor-col-resize touch-none outline-none after:absolute after:inset-y-0 after:end-0 after:w-1 after:opacity-0 after:transition-opacity hover:after:opacity-100"
     />
   );
 }

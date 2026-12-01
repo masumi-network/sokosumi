@@ -33,7 +33,7 @@ export function SeoStrategicPlanning({ model }: { model: SeoWorkspaceModel }) {
       title={t(strategy ? "planning.title" : "brief.priority")}
       description={strategy ? t("planning.help") : undefined}
     >
-      <div className={cn(HOLDER_ITEM_CLASS, "space-y-5 p-4 sm:p-6")}>
+      <div className={cn(HOLDER_ITEM_CLASS, "space-y-6 p-4 sm:p-6")}>
         {strategy && (
           <div className="max-w-prose space-y-2" lang="en">
             <p className="text-xs text-muted-foreground">
@@ -47,7 +47,7 @@ export function SeoStrategicPlanning({ model }: { model: SeoWorkspaceModel }) {
             <p className="text-sm">{lead}</p>
             {rationale && (
               <details>
-                <SeoFoldSummary className="min-h-9 text-sm">
+                <SeoFoldSummary className="min-h-8 text-sm">
                   <span lang={locale}>{t("brief.why")}</span>
                 </SeoFoldSummary>
                 <p className="pt-2 text-sm text-muted-foreground">
@@ -107,7 +107,7 @@ export function SeoStrategicPlanning({ model }: { model: SeoWorkspaceModel }) {
         )}
         {!!strategy?.placesNotes?.length && (
           <details>
-            <SeoFoldSummary className="min-h-9 text-sm">
+            <SeoFoldSummary className="min-h-8 text-sm">
               {t("strategy.places.title")}
             </SeoFoldSummary>
             <ul

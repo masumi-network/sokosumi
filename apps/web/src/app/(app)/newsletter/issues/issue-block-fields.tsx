@@ -218,7 +218,7 @@ function ColumnsFields({
                   type="button"
                   variant="ghost"
                   size="icon"
-                  className="size-10 md:size-8"
+                  className="size-12 md:size-8"
                   disabled={columns.fields.length <= 2}
                   aria-label={t("Columns.remove", { number: columnIndex + 1 })}
                   onClick={() => columns.remove(columnIndex)}
@@ -321,7 +321,7 @@ function SocialLinksFields({
                 type="button"
                 variant="ghost"
                 size="icon"
-                className="size-10"
+                className="size-12"
                 disabled={links.fields.length <= 1}
                 aria-label={t("Social.remove", { number: linkIndex + 1 })}
                 onClick={() => links.remove(linkIndex)}

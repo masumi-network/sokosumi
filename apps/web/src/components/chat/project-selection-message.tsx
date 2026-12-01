@@ -67,7 +67,7 @@ export function ProjectSelectionMessage({
         <ProjectAvatar
           name={project.name}
           logo={project.logo}
-          className="size-5 shrink-0"
+          className="size-6 shrink-0"
         />
         <span className="truncate font-medium">{project.name}</span>
       </Link>

@@ -40,7 +40,7 @@ export function AccountChipMark({
         aria-hidden
         className="bg-muted flex size-6 shrink-0 items-center justify-center rounded-full"
       >
-        <AccountChipLogo className="size-3.5" provider={provider} />
+        <AccountChipLogo className="size-4" provider={provider} />
       </span>
     );
   }
@@ -66,7 +66,7 @@ export function AccountChipMark({
         </span>
       ) : (
         <span className="bg-muted absolute inset-0 flex items-center justify-center rounded-full">
-          <AccountChipLogo className="size-3.5" provider={provider} />
+          <AccountChipLogo className="size-4" provider={provider} />
         </span>
       )}
     </span>

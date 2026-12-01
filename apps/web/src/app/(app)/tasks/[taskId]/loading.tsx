@@ -16,10 +16,10 @@ export default function TaskDetailLoading() {
           <div className={TASK_DETAIL_MAIN_CLASS}>
             <div className="space-y-4">
               <div className="flex items-center justify-end md:justify-between">
-                <Skeleton className="hidden h-9 w-24 md:block" />
-                <Skeleton className="size-9" />
+                <Skeleton className="hidden h-8 w-24 md:block" />
+                <Skeleton className="size-8" />
               </div>
-              <Skeleton className="h-7 w-2/3" />
+              <Skeleton className="h-8 w-2/3" />
             </div>
             <TaskSectionSkeleton name="description" rows={3} />
           </div>

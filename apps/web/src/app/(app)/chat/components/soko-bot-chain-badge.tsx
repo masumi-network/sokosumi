@@ -55,7 +55,7 @@ export function SokoBotChainBadge({ metadata }: { metadata: unknown }) {
       <TooltipTrigger asChild>
         <span
           data-testid="soko-bot-chain-badge"
-          className="text-muted-foreground border-border inline-flex items-center gap-1 rounded-md border px-1.5 py-0.5 text-xs"
+          className="text-muted-foreground border-border inline-flex items-center gap-1 rounded-md border px-2 py-1 text-xs"
         >
           <Repeat2 aria-hidden className="size-3" />
           <span className="tabular-nums">

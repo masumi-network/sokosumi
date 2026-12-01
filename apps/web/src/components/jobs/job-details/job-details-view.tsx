@@ -296,13 +296,13 @@ function JobDetailsTopBarActions({
 
   return (
     <>
-      <div className="flex items-center gap-1.5">
+      <div className="flex items-center gap-2">
         {canMoveStandaloneJob ? (
           <Button
             type="button"
             variant="ghost"
             size="icon"
-            className="size-10 md:size-8"
+            className="size-12 md:size-8"
             onClick={() => setIsMoveOpen(true)}
             title={tActions("moveToWorkspace")}
             aria-label={tActions("moveToWorkspace")}
@@ -318,7 +318,7 @@ function JobDetailsTopBarActions({
                   type="button"
                   variant="ghost"
                   size="icon"
-                  className="size-10 md:size-8"
+                  className="size-12 md:size-8"
                   title={tActions("moveToWorkspace")}
                   aria-label={tActions("moveToWorkspace")}
                   disabled
@@ -337,7 +337,7 @@ function JobDetailsTopBarActions({
             type="button"
             variant="ghost"
             size="icon"
-            className="size-10 md:size-8"
+            className="size-12 md:size-8"
             onClick={onEdit}
             title={tName("edit")}
             aria-label={tName("edit")}
@@ -350,7 +350,7 @@ function JobDetailsTopBarActions({
           job={job}
           variant="ghost"
           size="icon"
-          className="size-10 md:size-8 text-foreground"
+          className="size-12 md:size-8 text-foreground"
         />
       </div>
       {canMoveStandaloneJob && personalWorkspaceLabel ? (
@@ -465,7 +465,7 @@ function JobDetailsContent({
           <div className="flex size-6 shrink-0 items-center justify-center">
             <span
               className={cn(
-                "size-1.5 shrink-0 rounded-full",
+                "size-2 shrink-0 rounded-full",
                 getAgentStatusDotColorClass(event.status),
               )}
               aria-hidden
@@ -483,12 +483,12 @@ function JobDetailsContent({
                 </AvatarFallback>
               </Avatar>
             ) : (
-              <AgentIcon agent={actor.agent} className="size-3.5" isMuted />
+              <AgentIcon agent={actor.agent} className="size-4" isMuted />
             )}
           </div>
         )}
 
-        <div className="flex min-w-0 flex-1 flex-col gap-1.5">
+        <div className="flex min-w-0 flex-1 flex-col gap-2">
           <div className="flex flex-row items-baseline justify-between gap-2">
             <div className="flex min-w-0 flex-wrap items-baseline gap-2 text-sm">
               <span className="truncate text-sm font-medium">{actor.name}</span>

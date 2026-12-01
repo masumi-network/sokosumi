@@ -7,7 +7,7 @@ import { cn } from "@/lib/utils";
 
 export function AgentsTag({ children }: { children: ReactNode }) {
   return (
-    <span className="border-border text-muted-foreground rounded-full border px-2 py-0.5 text-xs font-medium">
+    <span className="border-border text-muted-foreground rounded-full border px-2 py-1 text-xs font-medium">
       {children}
     </span>
   );
@@ -104,7 +104,7 @@ export function AgentsSectionLink({
       className="text-muted-foreground hover:text-foreground focus-visible:ring-ring inline-flex items-center gap-1 rounded-md text-sm font-medium outline-none focus-visible:ring-2"
     >
       {children}
-      <ArrowRight aria-hidden className="size-3.5" />
+      <ArrowRight aria-hidden className="size-4" />
     </Link>
   );
 }

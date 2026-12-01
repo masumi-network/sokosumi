@@ -224,14 +224,14 @@ function OfferMock({
 }) {
   if (kind === "slides") {
     return (
-      <div className="flex h-full items-center justify-center p-5">
+      <div className="flex h-full items-center justify-center p-6">
         <div className="ring-border w-full max-w-[82%] overflow-hidden rounded-md bg-card shadow-sm ring-1">
-          <div className={cn("h-2.5", accent)} />
+          <div className={cn("h-3", accent)} />
           <div className="space-y-2 p-3">
             <div className="bg-quinary h-2 w-2/3 rounded" />
-            <div className="bg-quaternary h-1.5 w-full rounded" />
-            <div className="bg-quaternary h-1.5 w-5/6 rounded" />
-            <div className="bg-quaternary h-1.5 w-3/4 rounded" />
+            <div className="bg-quaternary h-2 w-full rounded" />
+            <div className="bg-quaternary h-2 w-5/6 rounded" />
+            <div className="bg-quaternary h-2 w-3/4 rounded" />
           </div>
         </div>
       </div>
@@ -239,10 +239,10 @@ function OfferMock({
   }
   if (kind === "page") {
     return (
-      <div className="flex h-full items-center justify-center p-5">
+      <div className="flex h-full items-center justify-center p-6">
         <div className="ring-border h-full w-1/2 overflow-hidden rounded-sm bg-card p-3 shadow-sm ring-1">
           <div className={cn("mb-2 h-2 w-3/4 rounded", accent)} />
-          <div className="space-y-1.5">
+          <div className="space-y-2">
             <div className="bg-quaternary h-1 w-full rounded" />
             <div className="bg-quaternary h-1 w-full rounded" />
             <div className="bg-quaternary h-1 w-5/6 rounded" />
@@ -255,10 +255,10 @@ function OfferMock({
   }
   if (kind === "chart") {
     return (
-      <div className="flex h-full items-center justify-center p-5">
+      <div className="flex h-full items-center justify-center p-6">
         <div className="ring-border w-full max-w-[82%] overflow-hidden rounded-md bg-card p-3 shadow-sm ring-1">
           <div className="bg-quinary mb-3 h-2 w-1/2 rounded" />
-          <div className="flex h-12 items-end gap-1.5">
+          <div className="flex h-12 items-end gap-2">
             <div className="bg-quaternary h-[40%] flex-1 rounded-sm" />
             <div className="bg-quaternary h-[70%] flex-1 rounded-sm" />
             <div className="bg-quaternary h-[55%] flex-1 rounded-sm" />
@@ -271,13 +271,13 @@ function OfferMock({
   }
   if (kind === "checklist") {
     return (
-      <div className="flex h-full flex-col justify-center gap-2.5 px-8">
+      <div className="flex h-full flex-col justify-center gap-3 px-8">
         {["w-4/5", "w-full", "w-3/5", "w-3/4"].map((width) => (
           <div key={width} className="flex items-center gap-2">
             <div
               className={cn("size-3 shrink-0 rounded-full border-2", ring)}
             />
-            <div className={cn("bg-quaternary h-1.5 rounded", width)} />
+            <div className={cn("bg-quaternary h-2 rounded", width)} />
           </div>
         ))}
       </div>
@@ -285,25 +285,25 @@ function OfferMock({
   }
   if (kind === "code") {
     return (
-      <div className="flex h-full items-center justify-center p-5">
-        <div className="ring-border w-full max-w-[82%] space-y-1.5 overflow-hidden rounded-md bg-card p-3 shadow-sm ring-1">
-          <div className={cn("h-1.5 w-2/5 rounded", accent)} />
-          <div className="bg-quaternary ml-3 h-1.5 w-3/5 rounded" />
-          <div className="bg-quaternary ml-3 h-1.5 w-1/2 rounded" />
-          <div className="bg-quaternary ml-6 h-1.5 w-2/5 rounded" />
-          <div className="bg-quaternary h-1.5 w-1/4 rounded" />
+      <div className="flex h-full items-center justify-center p-6">
+        <div className="ring-border w-full max-w-[82%] space-y-2 overflow-hidden rounded-md bg-card p-3 shadow-sm ring-1">
+          <div className={cn("h-2 w-2/5 rounded", accent)} />
+          <div className="bg-quaternary ml-3 h-2 w-3/5 rounded" />
+          <div className="bg-quaternary ml-3 h-2 w-1/2 rounded" />
+          <div className="bg-quaternary ml-6 h-2 w-2/5 rounded" />
+          <div className="bg-quaternary h-2 w-1/4 rounded" />
         </div>
       </div>
     );
   }
   if (kind === "wireframe") {
     return (
-      <div className="flex h-full items-center justify-center p-5">
+      <div className="flex h-full items-center justify-center p-6">
         <div className="ring-border w-full max-w-[82%] space-y-2 overflow-hidden rounded-md bg-card p-3 shadow-sm ring-1">
           <div className={cn("h-3 w-full rounded", accent)} />
           <div className="flex gap-2">
-            <div className="bg-quaternary h-10 flex-1 rounded" />
-            <div className="bg-quaternary h-10 flex-1 rounded" />
+            <div className="bg-quaternary h-12 flex-1 rounded" />
+            <div className="bg-quaternary h-12 flex-1 rounded" />
           </div>
           <div className="bg-quinary h-2 w-3/4 rounded" />
         </div>
@@ -315,10 +315,10 @@ function OfferMock({
       <div className="flex h-full items-center justify-center">
         <div className="ring-border bg-quinary relative h-[82%] w-[34%] overflow-hidden rounded-lg shadow-sm ring-1">
           <div className="absolute inset-0 flex items-center justify-center">
-            <div className="bg-popover flex size-7 items-center justify-center rounded-full border">
+            <div className="bg-popover flex size-8 items-center justify-center rounded-full border">
               <Play
                 aria-hidden
-                className="text-foreground ml-0.5 size-3 fill-current"
+                className="text-foreground ml-1 size-3 fill-current"
               />
             </div>
           </div>
@@ -328,17 +328,17 @@ function OfferMock({
   }
   if (kind === "web") {
     return (
-      <div className="flex h-full items-center justify-center p-5">
+      <div className="flex h-full items-center justify-center p-6">
         <div className="ring-border w-full max-w-[82%] overflow-hidden rounded-md bg-card shadow-sm ring-1">
-          <div className="bg-card-background flex items-center gap-1 border-b px-2 py-1.5">
-            <span className="bg-quaternary size-1.5 rounded-full" />
-            <span className="bg-quaternary size-1.5 rounded-full" />
-            <span className="bg-quaternary size-1.5 rounded-full" />
+          <div className="bg-card-background flex items-center gap-1 border-b px-2 py-2">
+            <span className="bg-quaternary size-2 rounded-full" />
+            <span className="bg-quaternary size-2 rounded-full" />
+            <span className="bg-quaternary size-2 rounded-full" />
           </div>
           <div className="space-y-2 p-3">
             <div className={cn("h-6 w-full rounded", accent)} />
-            <div className="bg-quaternary h-1.5 w-2/3 rounded" />
-            <div className="bg-quaternary h-1.5 w-1/2 rounded" />
+            <div className="bg-quaternary h-2 w-2/3 rounded" />
+            <div className="bg-quaternary h-2 w-1/2 rounded" />
           </div>
         </div>
       </div>
@@ -346,14 +346,14 @@ function OfferMock({
   }
   if (kind === "sheet") {
     return (
-      <div className="flex h-full items-center justify-center p-5">
+      <div className="flex h-full items-center justify-center p-6">
         <div className="ring-border w-full max-w-[82%] overflow-hidden rounded-md bg-card shadow-sm ring-1">
           <div className={cn("h-2 w-full", accent)} />
           <div className="grid grid-cols-4">
             {SHEET_CELLS.map((cell) => (
               <div
                 key={cell}
-                className="border-border h-3.5 border-r border-b last:border-r-0"
+                className="border-border h-4 border-r border-b last:border-r-0"
               />
             ))}
           </div>
@@ -362,12 +362,12 @@ function OfferMock({
     );
   }
   return (
-    <div className="flex h-full flex-col justify-center gap-2 px-7">
-      <div className={cn("h-1.5 w-2/5 rounded", accent)} />
-      <div className="bg-quaternary h-1.5 w-full rounded" />
-      <div className="bg-quaternary h-1.5 w-5/6 rounded" />
-      <div className="bg-quaternary h-1.5 w-full rounded" />
-      <div className="bg-quaternary h-1.5 w-2/3 rounded" />
+    <div className="flex h-full flex-col justify-center gap-2 px-8">
+      <div className={cn("h-2 w-2/5 rounded", accent)} />
+      <div className="bg-quaternary h-2 w-full rounded" />
+      <div className="bg-quaternary h-2 w-5/6 rounded" />
+      <div className="bg-quaternary h-2 w-full rounded" />
+      <div className="bg-quaternary h-2 w-2/3 rounded" />
     </div>
   );
 }
@@ -402,7 +402,7 @@ function OfferThumb({
       ) : (
         <OfferMock kind={mock} accent={color.accent} ring={color.ring} />
       )}
-      <div className="bg-popover text-foreground absolute right-3 bottom-3 inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-xs font-medium">
+      <div className="bg-popover text-foreground absolute right-3 bottom-3 inline-flex items-center gap-1 rounded-md border px-2 py-1 text-xs font-medium">
         <Icon aria-hidden className="size-3" />
         {chipLabel}
       </div>
@@ -444,7 +444,7 @@ export function OfferCard({
         {offer.category ? (
           <span
             className={cn(
-              "text-foreground absolute top-3 left-3 inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-xs font-medium",
+              "text-foreground absolute top-3 left-3 inline-flex items-center gap-1 rounded-md border px-2 py-1 text-xs font-medium",
               categoryColor(offer.category).chip,
             )}
           >
@@ -460,7 +460,7 @@ export function OfferCard({
             {offer.title}
           </h3>
           {offer.description ? (
-            <p className="text-muted-foreground line-clamp-2 text-sm leading-relaxed text-pretty">
+            <p className="text-muted-foreground line-clamp-2 text-sm leading-6 text-pretty">
               {offer.description}
             </p>
           ) : null}
@@ -541,13 +541,13 @@ function OfferEmbed({
     return <DocumentTextPreview title={output.label ?? title} content={text} />;
   }
   return (
-    <div className="bg-card-background flex h-full flex-col items-center justify-center gap-3 px-10">
-      <AlignLeft aria-hidden className="text-muted-foreground size-9" />
+    <div className="bg-card-background flex h-full flex-col items-center justify-center gap-3 px-12">
+      <AlignLeft aria-hidden className="text-muted-foreground size-8" />
       <div className="w-full max-w-md space-y-2">
-        <div className="bg-quaternary h-1.5 w-full rounded" />
-        <div className="bg-quaternary h-1.5 w-11/12 rounded" />
-        <div className="bg-quaternary h-1.5 w-4/5 rounded" />
-        <div className="bg-quaternary h-1.5 w-2/3 rounded" />
+        <div className="bg-quaternary h-2 w-full rounded" />
+        <div className="bg-quaternary h-2 w-11/12 rounded" />
+        <div className="bg-quaternary h-2 w-4/5 rounded" />
+        <div className="bg-quaternary h-2 w-2/3 rounded" />
       </div>
       <span className="text-muted-foreground text-xs">{pendingLabel}</span>
     </div>
@@ -651,21 +651,21 @@ function OfferDetailBody({
       {/* Preview */}
       <div className="bg-card-background md:border-border flex flex-col md:min-h-0 md:border-r">
         {outputs.length > 1 ? (
-          <div className="app-scrollbar border-border bg-popover flex gap-1.5 overflow-x-auto border-b p-2.5">
+          <div className="app-scrollbar border-border bg-popover flex gap-2 overflow-x-auto border-b p-3">
             {outputs.map((output, index) => (
               <button
                 key={output.url ?? output.label ?? output.type}
                 type="button"
                 onClick={() => setActiveIdx(index)}
                 className={cn(
-                  "inline-flex shrink-0 items-center gap-1.5 rounded-full px-3 py-1.5 text-sm font-medium transition-colors",
+                  "inline-flex shrink-0 items-center gap-2 rounded-full px-3 py-2 text-sm font-medium transition-colors",
                   FOCUS_RING,
                   index === activeIdx
                     ? "bg-foreground text-background"
                     : "bg-card-background text-muted-foreground press hover:bg-muted hover:text-foreground",
                 )}
               >
-                <OutputTypeIcon type={output.type} className="size-3.5" />
+                <OutputTypeIcon type={output.type} className="size-4" />
                 {output.label ?? typeLabel(output.type)}
               </button>
             ))}
@@ -682,15 +682,15 @@ function OfferDetailBody({
 
       {/* Details */}
       <div className="app-scrollbar md:min-h-0 md:overflow-y-auto">
-        <div className="space-y-5 p-6">
-          <div className="space-y-2 pr-10">
+        <div className="space-y-6 p-6">
+          <div className="space-y-2 pr-12">
             <div className="flex flex-wrap items-center gap-2">
               {offer.category ? (
                 <span className="text-muted-foreground text-xs font-medium">
                   {offer.category}
                 </span>
               ) : null}
-              <span className="border-border text-muted-foreground inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-xs font-medium">
+              <span className="border-border text-muted-foreground inline-flex items-center gap-1 rounded-md border px-2 py-1 text-xs font-medium">
                 <OutputTypeIcon type={active.type} className="size-3" />
                 {active.label ?? typeLabel(active.type)}
               </span>
@@ -698,7 +698,7 @@ function OfferDetailBody({
             <DialogTitle className="text-foreground text-xl font-semibold text-balance">
               {offer.title}
             </DialogTitle>
-            <DialogDescription className="text-foreground text-sm leading-relaxed text-pretty">
+            <DialogDescription className="text-foreground text-sm leading-6 text-pretty">
               {offer.description ?? labels.fallbackTitle ?? offer.title}
             </DialogDescription>
           </div>
@@ -731,7 +731,7 @@ function OfferDetailBody({
               {item.vendor ? (
                 <VendorMark
                   vendor={item.vendor}
-                  className="h-3.5 shrink-0"
+                  className="h-4 shrink-0"
                   textClassName="text-muted-foreground text-xs font-medium"
                 />
               ) : null}

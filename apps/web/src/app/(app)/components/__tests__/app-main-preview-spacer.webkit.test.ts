@@ -68,7 +68,7 @@ describe("Preview toolbar spacer (WebKit touch)", () => {
   it("lets a tap reach every row of a page longer than the screen", async () => {
     const rows = ROWS.map(
       (label) =>
-        `<a href="#${encodeURIComponent(label)}" class="flex h-11 items-center px-3">${label}</a>`,
+        `<a href="#${encodeURIComponent(label)}" class="flex h-12 items-center px-3">${label}</a>`,
     ).join("");
     await page.setContent(`<!doctype html><html lang="en"><head>
       <meta name="viewport" content="width=device-width, initial-scale=1">

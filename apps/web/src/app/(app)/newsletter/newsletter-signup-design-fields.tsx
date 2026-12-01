@@ -58,7 +58,7 @@ export function NewsletterSignupDesignFields({
                       disabled={disabled}
                       placeholder={t("SignupForm.useShared")}
                       presetsLabel={t("presetColors")}
-                      className="min-w-0 flex-1 [&_button]:h-auto [&_button]:min-h-10 [&_button]:whitespace-normal [&_button]:wrap-anywhere"
+                      className="min-w-0 flex-1 [&_button]:h-auto [&_button]:min-h-12 [&_button]:whitespace-normal [&_button]:wrap-anywhere"
                     />
                   </FormControl>
                   {field.value ? (
@@ -128,7 +128,7 @@ export function NewsletterSignupDesignFields({
       <Button
         type="button"
         variant="outline"
-        className="h-auto min-h-10 max-w-full whitespace-normal"
+        className="h-auto min-h-12 max-w-full whitespace-normal"
         disabled={disabled}
         onClick={() =>
           form.setValue(

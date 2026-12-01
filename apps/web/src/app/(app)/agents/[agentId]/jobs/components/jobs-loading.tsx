@@ -19,12 +19,12 @@ export function JobsListHeaderSkeleton() {
     <div aria-hidden className="flex flex-col gap-3 px-2 pb-3 md:px-0 md:pr-4">
       <div className="max-md:hidden @4xl/jobs-panes:hidden">
         {/* The loaded line box is 24px around 20px of text. */}
-        <Skeleton className="my-0.5 h-5 w-48 max-w-full" />
+        <Skeleton className="my-1 h-6 w-48 max-w-full" />
       </div>
       <div className="flex min-w-0 items-center gap-3">
-        <Skeleton className="size-10 shrink-0 rounded-lg" />
+        <Skeleton className="size-12 shrink-0 rounded-lg" />
         <div className="flex min-w-0 flex-1 flex-col gap-1">
-          <Skeleton className="h-5 w-40 max-w-full" />
+          <Skeleton className="h-6 w-40 max-w-full" />
           <Skeleton className="h-4 w-20" />
         </div>
       </div>
@@ -42,11 +42,11 @@ const ROW_WIDTHS = ["w-[78%]", "w-[64%]", "w-[86%]", "w-[70%]"];
 function JobRowBones({ width }: { width: string }) {
   return (
     <div className="bg-card-background rounded-md px-2 py-2">
-      <div className="flex h-5 items-center gap-2">
-        <Skeleton className="size-3.5 shrink-0 rounded-full" />
-        <Skeleton className={cn("h-3.5", width)} />
+      <div className="flex h-6 items-center gap-2">
+        <Skeleton className="size-4 shrink-0 rounded-full" />
+        <Skeleton className={cn("h-4", width)} />
       </div>
-      <div className="mt-1 flex h-4 items-center pl-5.5">
+      <div className="mt-1 flex h-4 items-center pl-6">
         <Skeleton className="h-3 w-16" />
       </div>
     </div>
@@ -57,7 +57,7 @@ function JobRowBones({ width }: { width: string }) {
 function JobDetailBones() {
   return (
     <div aria-hidden className="flex flex-col gap-6">
-      <Skeleton className="h-7 w-2/3 max-w-sm" />
+      <Skeleton className="h-8 w-2/3 max-w-sm" />
       <Skeleton className="h-24 w-full rounded-xl" />
       <div className="flex flex-col gap-3">
         <Skeleton className="h-4 w-full" />
@@ -103,10 +103,10 @@ export function JobsPanesSkeleton({ header }: { header: React.ReactNode }) {
           <div className="@4xl/jobs-panes:border-border flex flex-col py-4 @4xl/jobs-panes:h-[calc(100dvh-4rem)] @4xl/jobs-panes:border-r">
             {header}
             <div aria-hidden className="px-2 pb-2 md:px-0 md:pr-4">
-              <Skeleton className="h-10 w-full" />
+              <Skeleton className="h-12 w-full" />
             </div>
             <div aria-hidden className="px-2 md:p-2 md:pr-4 md:pl-0">
-              <Skeleton className="mx-2 mb-2 h-4 w-14" />
+              <Skeleton className="mx-2 mb-2 h-4 w-16" />
               <div className="space-y-2">
                 {ROW_WIDTHS.map((width) => (
                   <JobRowBones key={width} width={width} />

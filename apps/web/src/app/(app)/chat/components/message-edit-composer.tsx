@@ -121,7 +121,7 @@ export function MessageEditComposer({
     trimmedEditContent !== originalContent.trim();
 
   return (
-    <div className="pt-0.5">
+    <div className="pt-1">
       <div
         className={cn(
           "border-input focus-within:border-ring dark:bg-quinary rounded-md border bg-transparent",
@@ -151,7 +151,7 @@ export function MessageEditComposer({
               onCancel();
             }
           }}
-          className="app-scrollbar min-h-10 max-h-40 overflow-y-auto px-3 py-2.5 leading-6"
+          className="app-scrollbar min-h-12 max-h-40 overflow-y-auto px-3 py-3 leading-6"
         />
       </div>
       <div className="flex items-center justify-end gap-2 pt-1">

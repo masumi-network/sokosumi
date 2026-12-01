@@ -299,7 +299,7 @@ describe("TaskStatusPicker pending spinner", () => {
     // COMPLETED is a disc hue: the disc holds the 14px box, the glyph rides
     // inside it in the disc's own colour.
     expect(spinner.parentElement).toHaveClass(
-      "size-3.5",
+      "size-4",
       "shrink-0",
       "bg-semantic-success",
     );

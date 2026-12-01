@@ -183,7 +183,7 @@ export function ProjectWorkspaceShell({
       <div
         className={cn(
           TASK_DETAIL_GRID_CLASS,
-          "gap-y-4 xl:gap-x-14",
+          "gap-y-4 xl:gap-x-16",
           panels && "xl:grid-rows-[auto_auto_1fr]",
         )}
       >

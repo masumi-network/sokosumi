@@ -47,7 +47,7 @@ export function RoomCompany({
     [
       t("websites", { count: company.websites?.length ?? 0 }),
       company.websites?.length ? (
-        <span className="grid gap-0.5">
+        <span className="grid gap-1">
           {company.websites.map((site) => (
             <a
               key={site}
@@ -68,7 +68,7 @@ export function RoomCompany({
         <button
           type="button"
           onClick={() => onOpenFolder(formation.path)}
-          className="inline-flex min-h-6 items-center gap-1.5 text-left underline-offset-4 hover:underline"
+          className="inline-flex min-h-6 items-center gap-2 text-left underline-offset-4 hover:underline"
         >
           <Folder
             aria-hidden
@@ -84,7 +84,7 @@ export function RoomCompany({
   ];
 
   return (
-    <article className="grid max-w-2xl gap-5 rounded-lg border p-5 md:p-6">
+    <article className="grid max-w-2xl gap-6 rounded-lg border p-6 md:p-6">
       <h2 className="text-xl font-semibold tracking-tight">{t("title")}</h2>
       <dl className="divide-border grid divide-y text-sm">
         {entries
@@ -92,7 +92,7 @@ export function RoomCompany({
           .map(([label, value]) => (
             <div
               key={label}
-              className="grid gap-0.5 py-2.5 first:pt-0 last:pb-0 sm:grid-cols-[12rem_1fr] sm:gap-4"
+              className="grid gap-1 py-3 first:pt-0 last:pb-0 sm:grid-cols-[12rem_1fr] sm:gap-4"
             >
               <dt className="text-muted-foreground">{label}</dt>
               <dd className="min-w-0 break-words whitespace-pre-line">
@@ -118,7 +118,7 @@ function representative(
 ): ReactNode {
   if (!person?.name) return null;
   return (
-    <span className="grid gap-0.5">
+    <span className="grid gap-1">
       <span>{person.name}</span>
       {person.email ? <Mail to={person.email} /> : null}
       {person.address ? <span>{person.address}</span> : null}

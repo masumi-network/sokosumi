@@ -102,7 +102,7 @@ function renderRow(row: RoomTranscriptRenderRow): ReactNode {
   return (
     <article
       data-message-id={row.message.id}
-      className="relative flex min-w-0 gap-3.5 py-2"
+      className="relative flex min-w-0 gap-4 py-2"
     >
       {row.message.id === NEWEST_MESSAGE_ID ? (
         <div className="absolute end-2 bottom-1 z-10">
@@ -202,7 +202,7 @@ function DividerRoom() {
             renderRow={(row) =>
               row.kind === "boundary" ? (
                 <div
-                  className="h-10"
+                  className="h-12"
                   data-testid={row.isGap ? "gap-row" : "older-row"}
                 />
               ) : (
@@ -338,7 +338,7 @@ function Room() {
             renderRow={(row) =>
               row.kind === "boundary" ? (
                 <button
-                  className="h-10"
+                  className="h-12"
                   data-testid="load-older"
                   onClick={loadOlder}
                 >

@@ -74,11 +74,11 @@ function SampleIssue({
   unsubscribe: string;
 }) {
   return (
-    <article className={cn(HOLDER_ITEM_CLASS, "space-y-4 p-5", className)}>
+    <article className={cn(HOLDER_ITEM_CLASS, "space-y-4 p-6", className)}>
       <div className="flex items-center gap-3">
         <span
           className={cn(
-            "flex size-9 shrink-0 items-center justify-center rounded-md text-sm font-semibold",
+            "flex size-8 shrink-0 items-center justify-center rounded-md text-sm font-semibold",
             initial
               ? "bg-primary text-primary-foreground"
               : "bg-muted text-muted-foreground",
@@ -91,7 +91,7 @@ function SampleIssue({
           <p className="text-muted-foreground truncate text-xs">{issue.from}</p>
         </div>
       </div>
-      <div className="space-y-1.5">
+      <div className="space-y-2">
         <p className="text-base font-semibold text-pretty">{issue.subject}</p>
         <p className="text-muted-foreground line-clamp-2 text-sm text-pretty">
           {issue.body}

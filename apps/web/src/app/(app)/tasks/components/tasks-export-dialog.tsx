@@ -157,9 +157,9 @@ function TasksExportSummary({
         <DialogTitle>{t("title")}</DialogTitle>
         <DialogDescription>{t("description")}</DialogDescription>
       </DialogHeader>
-      <ul aria-label={t("filtersLabel")} className="flex flex-wrap gap-1.5">
+      <ul aria-label={t("filtersLabel")} className="flex flex-wrap gap-2">
         {[...activeFilters, t("sortChip", { sort: sortLabel })].map((name) => (
-          <li key={name} className="bg-muted rounded-full px-2.5 py-1 text-xs">
+          <li key={name} className="bg-muted rounded-full px-3 py-1 text-xs">
             {name}
           </li>
         ))}

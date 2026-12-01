@@ -38,8 +38,8 @@ export function CmoProjectBanner({
       )}
     >
       <div className="flex min-w-0 items-start gap-3">
-        <Lock aria-hidden className="mt-0.5 size-4 shrink-0" />
-        <div className="min-w-0 space-y-0.5">
+        <Lock aria-hidden className="mt-1 size-4 shrink-0" />
+        <div className="min-w-0 space-y-1">
           <AlertTitle>{t("title")}</AlertTitle>
           <AlertDescription>{t("description")}</AlertDescription>
         </div>

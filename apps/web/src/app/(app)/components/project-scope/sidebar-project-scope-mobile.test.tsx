@@ -313,9 +313,9 @@ describe("sidebar project scope chip", () => {
     // row's gaps, and × keeps its 40px.
     expect(pill?.className).toContain("-mx-1");
     expect(chip().className).toContain("has-[>svg]:ps-2");
-    expect(chip().className).toContain("h-10");
+    expect(chip().className).toContain("h-12");
     expect(screen.getByTestId("project-scope-chip-clear").className).toContain(
-      "size-10",
+      "size-12",
     );
     expect(pill).toContainElement(
       screen.getByTestId("project-scope-chip-clear"),

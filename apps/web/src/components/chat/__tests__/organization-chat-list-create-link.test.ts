@@ -25,15 +25,15 @@ describe("organization-chat-list create actions", () => {
       "utf8",
     );
     expect(source).not.toMatch(
-      /relative hidden size-7 items-center justify-center rounded-md.*md:flex/,
+      /relative hidden size-8 items-center justify-center rounded-md.*md:flex/,
     );
     expect(source).toMatch(
-      /relative flex size-7 items-center justify-center rounded-md/,
+      /relative flex size-8 items-center justify-center rounded-md/,
     );
     // Same `md` floor as the list (`md:hidden` chats page, MOBILE_BREAKPOINT).
     // `sm:before:hidden` dropped the 44px target from 640–767, still mobile.
     // From md the 28px box keeps a 2px ring of it, so the target is 32px.
-    expect(source).toContain("md:before:-inset-0.5");
+    expect(source).toContain("md:before:-inset-1");
     expect(source).not.toContain("sm:before:");
     expect(source).not.toContain("md:before:hidden");
   });

@@ -69,7 +69,7 @@ export function SeoSiteEvidence({
           </dl>
           {evidence.coverage.deferred.length > 0 && (
             <details>
-              <SeoFoldSummary className="min-h-9 font-medium">
+              <SeoFoldSummary className="min-h-8 font-medium">
                 {t("deferred", { count: evidence.coverage.deferred.length })}
               </SeoFoldSummary>
               <ul className="space-y-3">
@@ -86,7 +86,7 @@ export function SeoSiteEvidence({
       {!evidence.complete && <p>{t("partial")}</p>}
       {evidence.sampledPages.length > 0 && (
         <details>
-          <SeoFoldSummary className="min-h-9 font-medium">
+          <SeoFoldSummary className="min-h-8 font-medium">
             {t("sampledPages")}
           </SeoFoldSummary>
           <ul>
@@ -104,7 +104,7 @@ export function SeoSiteEvidence({
       {routine.length > 0 &&
         (actionable.length && embedded ? (
           <details>
-            <SeoFoldSummary className="min-h-10 font-medium">
+            <SeoFoldSummary className="min-h-12 font-medium">
               {t("otherTargets", { count: routine.length })}
             </SeoFoldSummary>
             <TargetList evidence={evidence} targets={routine} />
@@ -206,7 +206,7 @@ function TargetList({
               )}
               {target.donorUrls.length > 0 && (
                 <details>
-                  <SeoFoldSummary className="min-h-9 font-medium">
+                  <SeoFoldSummary className="min-h-8 font-medium">
                     {t("donors")}
                   </SeoFoldSummary>
                   <ul>
@@ -228,7 +228,7 @@ function TargetList({
               ).map(([heading, urls]) =>
                 urls?.length ? (
                   <details key={heading}>
-                    <SeoFoldSummary className="min-h-9 font-medium">
+                    <SeoFoldSummary className="min-h-8 font-medium">
                       {heading}
                     </SeoFoldSummary>
                     <ul>

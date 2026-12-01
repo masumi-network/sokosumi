@@ -74,7 +74,7 @@ export function InlineField({
     return multiline ? (
       <Textarea {...shared} rows={4} className={cn("min-h-24", className)} />
     ) : (
-      <Input {...shared} type={type} className={cn("h-9", className)} />
+      <Input {...shared} type={type} className={cn("h-8", className)} />
     );
   }
 
@@ -84,7 +84,7 @@ export function InlineField({
       aria-label={value ? `${label}: ${value}` : label}
       onClick={open}
       className={cn(
-        "hover:bg-accent focus-visible:ring-ring -mx-2 min-h-9 w-[calc(100%+1rem)] rounded-md px-2 py-1.5 text-start text-sm transition-colors outline-none focus-visible:ring-2 disabled:pointer-events-none disabled:opacity-50",
+        "hover:bg-accent focus-visible:ring-ring -mx-2 min-h-8 w-[calc(100%+1rem)] rounded-md px-2 py-2 text-start text-sm transition-colors outline-none focus-visible:ring-2 disabled:pointer-events-none disabled:opacity-50",
         multiline ? "whitespace-pre-line" : "truncate",
         !value && "text-muted-foreground",
         className,

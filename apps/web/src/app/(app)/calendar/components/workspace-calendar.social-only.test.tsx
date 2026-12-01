@@ -270,7 +270,7 @@ describe("WorkspaceCalendar Social-only view", () => {
       "Prepare release notes",
       "Launch news",
     ]);
-    expect(screen.getByTestId("calendar-views")).not.toHaveClass("min-h-11");
+    expect(screen.getByTestId("calendar-views")).not.toHaveClass("min-h-12");
   });
 
   it("plans the feed once Social posts are the only feature shown", () => {
@@ -579,15 +579,15 @@ describe("WorkspaceCalendar Social-only view", () => {
     it("gives the view tabs and filters 44px phone targets", () => {
       renderCalendar({ types: ["social"] });
 
-      expect(screen.getByTestId("calendar-views")).toHaveClass("min-h-11");
+      expect(screen.getByTestId("calendar-views")).toHaveClass("min-h-12");
       for (const view of within(
         screen.getByTestId("calendar-views"),
       ).getAllByRole("radio")) {
-        expect(view).toHaveClass("min-h-11");
+        expect(view).toHaveClass("min-h-12");
       }
       expect(filterDropdownMenuMock).toHaveBeenCalledWith(
         expect.objectContaining({
-          triggerClassName: "min-h-11 min-w-11 sm:min-h-8 sm:min-w-0",
+          triggerClassName: "min-h-12 min-w-12 sm:min-h-8 sm:min-w-0",
         }),
       );
     });

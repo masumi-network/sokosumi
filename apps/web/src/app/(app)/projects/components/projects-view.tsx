@@ -224,7 +224,7 @@ export function ProjectsView({
       initialOpen={initialCreateProjectOpen}
     >
       <div
-        className={cn("flex flex-col gap-5", LIST_MOBILE_CREATE_FAB_CLEARANCE)}
+        className={cn("flex flex-col gap-6", LIST_MOBILE_CREATE_FAB_CLEARANCE)}
       >
         <div
           data-testid="projects-toolbar"
@@ -250,7 +250,7 @@ export function ProjectsView({
             grid when narrow, on its leading side from xl. */}
         <div className={column ? PROJECTS_OPEN_LAYOUT_CLASS : "contents"}>
           {column}
-          <div className="flex min-w-0 flex-col gap-5">
+          <div className="flex min-w-0 flex-col gap-6">
             {/* One panel for the grid and for every empty state, so switching
                 views or filtering never swaps the surface under the toolbar. */}
             <div

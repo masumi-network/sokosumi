@@ -24,7 +24,7 @@ const PLAN_LEAD_STEPS = 3;
 
 /** A fold under the overview's introduction, in the weight of the body text. */
 const OVERVIEW_FOLD_CLASS =
-  "text-muted-foreground hover:text-foreground -ms-1.5 inline-flex min-h-11 items-center gap-1.5 rounded-md px-1.5 text-xs font-medium";
+  "text-muted-foreground hover:text-foreground -ms-2 inline-flex min-h-12 items-center gap-2 rounded-md px-2 text-xs font-medium";
 /** A label in front of the worker's text, in the reader's language. */
 const LABEL_CLASS = "text-foreground font-medium";
 /**
@@ -78,7 +78,7 @@ export function SeoPlanMessage({
     <section
       aria-labelledby={titleId}
       data-testid="seo-plan-message"
-      className={cn(HOLDER_ITEM_CLASS, "content-rise min-w-0 p-5 sm:p-6")}
+      className={cn(HOLDER_ITEM_CLASS, "content-rise min-w-0 p-6 sm:p-6")}
     >
       <header className="space-y-2 pb-4">
         <h3
@@ -91,7 +91,7 @@ export function SeoPlanMessage({
         </h3>
         <p
           lang="en"
-          className="text-foreground max-w-prose break-words text-sm leading-relaxed sm:text-base"
+          className="text-foreground max-w-prose break-words text-sm leading-6 sm:leading-7 sm:text-base"
         >
           {lead}
         </p>
@@ -100,7 +100,7 @@ export function SeoPlanMessage({
             <SeoFoldSummary className={OVERVIEW_FOLD_CLASS}>
               {ui("planMessage.reasoning")}
             </SeoFoldSummary>
-            <div className="max-w-prose space-y-4 pt-2 pb-3 text-sm leading-relaxed">
+            <div className="max-w-prose space-y-4 pt-2 pb-3 text-sm leading-6">
               {summaryRest ? <p lang="en">{summaryRest}</p> : null}
               {directionRest ? (
                 <p className="border-control-border text-muted-foreground border-s-2 ps-3">
@@ -144,7 +144,7 @@ export function SeoPlanMessage({
       {/* Keyed by selected report so step disclosures and the overview folds reset cleanly on report switch. */}
       <div
         key={selected.report?.id ?? "plan"}
-        className="min-w-0 text-sm leading-relaxed break-words"
+        className="min-w-0 text-sm leading-6 break-words"
       >
         <ol
           role="list"
@@ -238,7 +238,7 @@ export function SeoPlanMessage({
             {status}
           </div>
         ) : null}
-        <div className="space-y-4 pt-5">
+        <div className="space-y-4 pt-6">
           {/* Without an Audit there is no agent to write to. The question goes into the chat field: the reader sends it. */}
           {model.data.auditId && report && first ? (
             // One way in: the draft names the plan by its first visible step, and the reader edits it before sending.

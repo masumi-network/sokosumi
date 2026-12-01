@@ -50,7 +50,7 @@ describe("branded newsletter signup", () => {
       expect(surface?.firstElementChild).toHaveStyle({
         color: BRAND.primaryColor,
       });
-      expect(surface?.firstElementChild).toHaveClass("p-11");
+      expect(surface?.firstElementChild).toHaveClass("p-12");
       const button = screen.getByRole("button", { name: "Subscribe" });
       expect(button).toHaveStyle({
         backgroundColor: BRAND.accentColor,
@@ -104,7 +104,7 @@ describe("branded newsletter signup", () => {
     );
     expect(
       container.querySelector("[data-newsletter-signup]")?.firstElementChild,
-    ).toHaveClass("p-5");
+    ).toHaveClass("p-6");
     expect(screen.getByRole("heading", { level: 1 }).parentElement).toHaveClass(
       "text-center",
     );
@@ -117,7 +117,7 @@ describe("branded newsletter signup", () => {
     );
     expect(
       container.querySelector("[data-newsletter-signup]")?.firstElementChild,
-    ).toHaveClass("p-11");
+    ).toHaveClass("p-12");
     expect(BRAND.accentColor).toBe("#abcdef");
   });
 

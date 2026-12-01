@@ -131,7 +131,7 @@ export function AdsMarketKeywordList({
           >
             <div className="min-w-0">
               <p className="truncate text-sm font-medium">{keyword.keyword}</p>
-              <p className="text-muted-foreground mt-0.5 text-xs tabular-nums">
+              <p className="text-muted-foreground mt-1 text-xs tabular-nums">
                 {keyword.searchVolume === null
                   ? t("noSearchData")
                   : t("searchesPerMonth", {

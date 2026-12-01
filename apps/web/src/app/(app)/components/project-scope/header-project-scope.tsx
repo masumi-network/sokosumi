@@ -79,7 +79,7 @@ export function HeaderProjectScope() {
             {t("all")}
           </Link>
           <ChevronRight
-            className="text-muted-foreground -mx-1 size-3.5 shrink-0"
+            className="text-muted-foreground -mx-1 size-4 shrink-0"
             aria-hidden
           />
         </>
@@ -104,7 +104,7 @@ export function HeaderProjectScope() {
             )}
           >
             {/* The mark's glyph names no size, so this box gives it one. */}
-            <span aria-hidden className="flex shrink-0 [&>svg]:size-5">
+            <span aria-hidden className="flex shrink-0 [&>svg]:size-6">
               {mark}
             </span>
             <span className="min-w-0 truncate">{name}</span>

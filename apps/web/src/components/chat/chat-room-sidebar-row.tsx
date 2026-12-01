@@ -243,7 +243,7 @@ function MentionBadge({
       }
       aria-hidden
       className={cn(
-        "pointer-events-none inline-flex size-8 shrink-0 items-center justify-center md:size-7",
+        "pointer-events-none inline-flex size-8 shrink-0 items-center justify-center md:size-8",
         crossfadesWithMenu && [
           "[@media(hover:hover)]:absolute [@media(hover:hover)]:top-1/2 [@media(hover:hover)]:right-0 [@media(hover:hover)]:-translate-y-1/2",
           "motion-safe:transition-opacity motion-safe:duration-150",
@@ -526,7 +526,7 @@ export function ChatRoomSidebarRow({
         ) : null}
         <RoomUnreadCount count={unreadTextCount} />
         {subtitle ? (
-          <span className="text-muted-foreground block truncate text-xs leading-tight">
+          <span className="text-muted-foreground block truncate text-xs leading-4">
             {subtitle}
           </span>
         ) : null}
@@ -537,7 +537,7 @@ export function ChatRoomSidebarRow({
         data-slot="room-trailing-spacer"
         className={cn(
           "shrink-0",
-          "[@media(hover:none)]:size-8 [@media(hover:none)]:md:size-7",
+          "[@media(hover:none)]:size-8 [@media(hover:none)]:md:size-8",
           // Touch keeps the bell or the badge in flow beside the menu, so the
           // hole holds two boxes. They are the same 32px box, and a muted room
           // carries no badge, so one width serves both.
@@ -549,13 +549,13 @@ export function ChatRoomSidebarRow({
           trailingLink &&
             (isMuted || hasRowCount
               ? "[@media(hover:none)]:w-28 [@media(hover:none)]:md:w-24"
-              : "[@media(hover:none)]:w-20 [@media(hover:none)]:md:w-14"),
+              : "[@media(hover:none)]:w-20 [@media(hover:none)]:md:w-16"),
           // The Workspace tile stands in flow to the left of all that. These
-          // carry `md:` too, or the `md:size-7` above would win at that width.
+          // carry `md:` too, or the `md:size-8` above would win at that width.
           hasTile &&
             (hasRowCount
               ? "[@media(hover:none)]:w-18 [@media(hover:none)]:md:w-16"
-              : "[@media(hover:none)]:w-10 [@media(hover:none)]:md:w-8"),
+              : "[@media(hover:none)]:w-12 [@media(hover:none)]:md:w-8"),
           // A muted row shows its glyph at rest, a badged row shows its badge,
           // and the open room is the row being read, so all three hold the
           // 16px hole in every state. The name is `flex-1 min-w-0`, so a hole
@@ -579,7 +579,7 @@ export function ChatRoomSidebarRow({
           // A trailing link shows at rest, left of the menu's column, and the
           // name stops short of its whole box: menu, gap and link.
           trailingLink
-            ? "[@media(hover:hover)]:w-20 [@media(hover:hover)]:md:w-14"
+            ? "[@media(hover:hover)]:w-20 [@media(hover:hover)]:md:w-16"
             : hasRowCount && reorderHandle
               ? "[@media(hover:hover)]:w-16"
               : tileBesideColumn
@@ -655,14 +655,14 @@ export function ChatRoomSidebarRow({
                 {isMuted ? (
                   <span
                     className={cn(
-                      "text-muted-foreground pointer-events-none flex size-8 items-center justify-center md:size-7",
+                      "text-muted-foreground pointer-events-none flex size-8 items-center justify-center md:size-8",
                       "[@media(hover:hover)]:absolute [@media(hover:hover)]:top-1/2 [@media(hover:hover)]:right-0 [@media(hover:hover)]:-translate-y-1/2",
                       "motion-safe:transition-opacity motion-safe:duration-150",
                       "[@media(hover:hover)]:group-hover/room-row:opacity-0 [@media(hover:hover)]:group-focus-within/room-row:opacity-0 group-has-[[data-state=open]]/room-row:opacity-0",
                     )}
                     aria-hidden
                   >
-                    <BellOff className="size-4 md:size-3.5" />
+                    <BellOff className="size-4 md:size-4" />
                   </span>
                 ) : null}
                 {trailingLink}
@@ -676,11 +676,11 @@ export function ChatRoomSidebarRow({
                       className={cn(
                         // The box stays 32px so the `…` keeps its column under the section's
                         // `+`; the pseudo-element carries the touch target out to 44px.
-                        "text-muted-foreground relative size-8 opacity-100 after:absolute after:-inset-1.5 md:size-7 md:after:-inset-0.5 motion-safe:transition-opacity motion-safe:duration-150 [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-focus-within/room-row:opacity-100 [@media(hover:hover)]:group-hover/room-row:opacity-100 data-[state=open]:opacity-100",
+                        "text-muted-foreground relative size-8 opacity-100 after:absolute after:-inset-2 md:size-8 md:after:-inset-1 motion-safe:transition-opacity motion-safe:duration-150 [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-focus-within/room-row:opacity-100 [@media(hover:hover)]:group-hover/room-row:opacity-100 data-[state=open]:opacity-100",
                       )}
                       aria-label={tActions("roomMenu", { name: label })}
                     >
-                      <Ellipsis className="size-5 md:size-4" aria-hidden />
+                      <Ellipsis className="size-6 md:size-4" aria-hidden />
                     </Button>
                   </DropdownMenuTrigger>
                   <DropdownMenuContent align="end" className="w-44">

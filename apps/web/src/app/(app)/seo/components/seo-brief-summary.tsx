@@ -182,7 +182,7 @@ export function SeoBriefPagePriority({
         {!!priority.why.length && (
           <div className="space-y-1">
             <h4 className="text-muted-foreground font-medium">{t("why")}</h4>
-            <ul className="text-muted-foreground list-disc space-y-1 ps-5">
+            <ul className="text-muted-foreground list-disc space-y-1 ps-6">
               {priority.why.map((reason) => (
                 <li key={reason}>{reason}</li>
               ))}
@@ -224,7 +224,7 @@ export function SeoBriefFollowUp({
   const t = useSeoResultTranslations("App.Seo.brief");
   const timeZone = useTimeZone();
   return (
-    <section lang="en" className="space-y-1.5 text-sm">
+    <section lang="en" className="space-y-2 text-sm">
       <h3 className="font-semibold">{t("followUp")}</h3>
       <p>{t(`followUps.${followUp.status}`)}</p>
       {followUp.changedAt && (

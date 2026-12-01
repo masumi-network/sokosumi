@@ -120,7 +120,7 @@ export function YouPageClient({
         <header className="flex items-start gap-4">
           <YouPageAvatar sessionUser={sessionUser} displayName={displayName} />
           <div className="min-w-0 flex-1 space-y-1">
-            <h1 className="truncate text-xl leading-tight font-semibold">
+            <h1 className="truncate text-xl leading-6 font-semibold">
               {displayName}
             </h1>
             <p className="text-muted-foreground truncate text-sm">
@@ -130,7 +130,7 @@ export function YouPageClient({
               className="flex items-center gap-2"
               data-testid="you-status-plan"
             >
-              <span className="text-muted-foreground flex items-center gap-1.5 text-xs">
+              <span className="text-muted-foreground flex items-center gap-2 text-xs">
                 <PresenceDot
                   presence={presence}
                   className="size-2 shrink-0 border-0"
@@ -138,7 +138,7 @@ export function YouPageClient({
                 {presenceLabel}
               </span>
               {planName !== null ? (
-                <span className="bg-muted rounded-full px-2 py-0.5 text-2xs font-medium">
+                <span className="bg-muted rounded-full px-2 py-1 text-2xs font-medium">
                   <span className="sr-only">{`${t("planLabel")}: `}</span>
                   {planName}
                 </span>
@@ -166,7 +166,7 @@ export function YouPageClient({
             type="button"
             size="sm"
             onClick={() => router.push(buyCreditsPath)}
-            className="h-11 w-full justify-center gap-1.5 md:h-8"
+            className="h-12 w-full justify-center gap-2 md:h-8"
             data-testid="you-buy-credits"
           >
             <Coins className="size-4 shrink-0" aria-hidden />
@@ -317,7 +317,7 @@ export function YouPageClient({
           variant="link"
           size="sm"
           onClick={handleLogout}
-          className="text-muted-foreground hover:text-foreground h-11 w-full justify-center gap-2 px-0 font-normal no-underline hover:no-underline md:h-8"
+          className="text-muted-foreground hover:text-foreground h-12 w-full justify-center gap-2 px-0 font-normal no-underline hover:no-underline md:h-8"
           data-testid="you-logout"
         >
           <LogOut className="size-4 shrink-0" aria-hidden />

@@ -165,7 +165,7 @@ export function SavedMessagesView({
               testId="saved-messages-empty"
             />
           ) : (
-            <ul className="flex flex-col gap-0.5" data-testid="saved-messages">
+            <ul className="flex flex-col gap-1" data-testid="saved-messages">
               {matching.map(({ messageId, savedAt, message }) => {
                 const room = roomsById.get(message.roomId);
                 const roomName = room
@@ -185,7 +185,7 @@ export function SavedMessagesView({
                   >
                     <Link
                       href={chatRoomMessageHref(message.roomId, messageId)}
-                      className="flex min-w-0 flex-1 flex-col gap-0.5 text-sm outline-none after:absolute after:inset-0 after:rounded-md focus-visible:after:ring-2 focus-visible:after:ring-ring"
+                      className="flex min-w-0 flex-1 flex-col gap-1 text-sm outline-none after:absolute after:inset-0 after:rounded-md focus-visible:after:ring-2 focus-visible:after:ring-ring"
                     >
                       <span className="flex items-baseline gap-2">
                         <span className="truncate font-medium">
@@ -214,7 +214,7 @@ export function SavedMessagesView({
                       type="button"
                       variant="ghost"
                       size="icon"
-                      className="text-muted-foreground relative z-[1] size-10 shrink-0 md:size-8"
+                      className="text-muted-foreground relative z-[1] size-12 shrink-0 md:size-8"
                       aria-label={t("remove")}
                       title={t("remove")}
                       onClick={(event) => {

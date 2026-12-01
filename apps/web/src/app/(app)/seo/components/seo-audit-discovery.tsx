@@ -32,7 +32,7 @@ export function SeoDiscoveryActions({
               <p className="break-all text-xs text-muted-foreground">{a.url}</p>
               {embedded ? (
                 <details>
-                  <SeoFoldSummary className="min-h-9">
+                  <SeoFoldSummary className="min-h-8">
                     {t("actions")}
                   </SeoFoldSummary>
                   <p className="max-w-prose py-2">{a.action}</p>
@@ -68,7 +68,7 @@ export function SeoAuditDiscovery({ evidence }: { evidence: Evidence }) {
   const t = useSeoResultTranslations("App.Seo.discovery");
   return (
     <details className="rounded-md border px-3" lang="en">
-      <SeoFoldSummary className="min-h-10 font-medium">
+      <SeoFoldSummary className="min-h-12 font-medium">
         {t("heading")}
       </SeoFoldSummary>
       <div className="space-y-3 pb-3">

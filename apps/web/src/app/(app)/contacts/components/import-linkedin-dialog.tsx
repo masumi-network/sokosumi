@@ -57,7 +57,7 @@ export function ImportLinkedInDialog({ onClose }: { onClose: () => void }) {
   return (
     <Dialog open onOpenChange={(open) => !open && !pending && onClose()}>
       <DialogContent showCloseButton={!pending} className="sm:max-w-lg">
-        <form onSubmit={handleSubmit} className="grid gap-5">
+        <form onSubmit={handleSubmit} className="grid gap-6">
           <DialogHeader>
             <DialogTitle>{t("title")}</DialogTitle>
             <DialogDescription>
@@ -79,7 +79,7 @@ export function ImportLinkedInDialog({ onClose }: { onClose: () => void }) {
             </dl>
           ) : (
             <fieldset disabled={pending} className="grid gap-4">
-              <ol className="text-muted-foreground list-decimal space-y-1 ps-5 text-sm">
+              <ol className="text-muted-foreground list-decimal space-y-1 ps-6 text-sm">
                 <li>{t("step1")}</li>
                 <li>{t("step2")}</li>
                 <li>{t("step3")}</li>

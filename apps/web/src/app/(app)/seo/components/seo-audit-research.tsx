@@ -35,7 +35,7 @@ function ResearchRow({
   return (
     <li>
       <details>
-        <SeoFoldSummary className="min-h-14 gap-3 px-4 py-3 sm:px-5 text-sm hover:bg-accent">
+        <SeoFoldSummary className="min-h-16 gap-3 px-4 py-3 sm:px-6 text-sm hover:bg-accent">
           <Icon aria-hidden className="size-4 shrink-0 text-muted-foreground" />
           <span className="flex min-w-0 flex-1 flex-col gap-x-3 sm:flex-row sm:items-baseline sm:justify-between">
             <span className="font-medium">{title}</span>
@@ -44,7 +44,7 @@ function ResearchRow({
             </span>
           </span>
         </SeoFoldSummary>
-        <div className="min-w-0 space-y-4 border-t px-4 py-5 text-sm sm:px-6">
+        <div className="min-w-0 space-y-4 border-t px-4 py-6 text-sm sm:px-6">
           {children}
         </div>
       </details>

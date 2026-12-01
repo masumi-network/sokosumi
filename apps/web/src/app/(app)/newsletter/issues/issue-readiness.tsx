@@ -23,7 +23,7 @@ function CheckMark({ state }: { state: CheckState }) {
     <span
       aria-hidden
       className={cn(
-        "mt-0.5 flex size-5 shrink-0 items-center justify-center rounded-full",
+        "mt-1 flex size-6 shrink-0 items-center justify-center rounded-full",
         state === "ready" &&
           "bg-semantic-success text-semantic-success-foreground",
         state === "blocked" &&
@@ -48,9 +48,9 @@ function CheckRow({
   return (
     <div className="flex min-w-0 gap-3">
       <CheckMark state={state} />
-      <div className="min-w-0 space-y-0.5">
+      <div className="min-w-0 space-y-1">
         <dt className="text-muted-foreground">{label}</dt>
-        <dd className="space-y-0.5 wrap-anywhere">{children}</dd>
+        <dd className="space-y-1 wrap-anywhere">{children}</dd>
       </div>
     </div>
   );

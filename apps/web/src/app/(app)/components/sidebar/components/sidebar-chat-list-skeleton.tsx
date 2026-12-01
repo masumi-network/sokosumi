@@ -52,7 +52,7 @@ const CHANNEL_NAME_WIDTHS = ["w-24", "w-16", "w-32"] as const;
 const DIRECT_ROWS = [
   { nameWidth: "w-20", faces: 1 },
   { nameWidth: "w-28", faces: 2 },
-  { nameWidth: "w-14", faces: 1 },
+  { nameWidth: "w-16", faces: 1 },
 ] as const;
 
 /**
@@ -96,7 +96,7 @@ function RoomRowSkeleton({
 
 /** `ChannelKindGlyph`: the kind glyph, at the size the row slot gives it. */
 function ChannelMarkSkeleton() {
-  return <Skeleton className="size-4 md:size-3.5" />;
+  return <Skeleton className="size-4 md:size-4" />;
 }
 
 /** `DirectRoomAvatarStack`: overlapping round faces. */
@@ -106,15 +106,15 @@ function DirectMarkSkeleton({ faces }: { faces: number }) {
       className={cn(
         "inline-flex shrink-0 items-center",
         // The stack's 2px axis padding, same as the real mark's.
-        faces > 1 && "pl-0.5",
+        faces > 1 && "pl-1",
       )}
     >
       {Array.from({ length: faces }, (_, index) => (
         <Skeleton
           key={index}
           className={cn(
-            "border-sidebar size-5 shrink-0 rounded-full border",
-            index > 0 && "-ml-1.5",
+            "border-sidebar size-6 shrink-0 rounded-full border",
+            index > 0 && "-ml-2",
           )}
         />
       ))}
@@ -131,7 +131,7 @@ export function SidebarChatListSkeleton({
   return (
     <SidebarGroup className="w-full" aria-hidden>
       {/* Catch up leads the sections, so hold its row while the list loads. */}
-      <SectionHeaderSkeleton titleWidth="w-14" />
+      <SectionHeaderSkeleton titleWidth="w-16" />
       <SidebarGroupContent className="space-y-2">
         {hasOrganization ? (
           <>

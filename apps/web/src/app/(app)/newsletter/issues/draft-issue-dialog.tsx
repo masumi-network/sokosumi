@@ -174,7 +174,7 @@ function DraftIssueDialog({
             onSubmit={form.handleSubmit(handleGenerate)}
             className="space-y-6"
           >
-            <fieldset disabled={isSubmitting} className="min-w-0 space-y-5">
+            <fieldset disabled={isSubmitting} className="min-w-0 space-y-6">
               <FormField
                 control={form.control}
                 name="brief"

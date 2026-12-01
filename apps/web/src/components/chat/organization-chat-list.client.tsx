@@ -485,9 +485,9 @@ export function OrganizationChatList({
       aria-current={isTeamActive ? "page" : undefined}
       // Its own 40px box (32px from `md`), clear of the room menu's: the
       // gap is that menu's hit area reaching left (DESIGN.md, Touch targets).
-      className="text-muted-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground mr-1.5 flex size-10 shrink-0 items-center justify-center rounded-md transition-colors md:mr-0.5 md:size-8"
+      className="text-muted-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground mr-2 flex size-12 shrink-0 items-center justify-center rounded-md transition-colors md:mr-1 md:size-8"
     >
-      <Users className="size-4 md:size-3.5" aria-hidden />
+      <Users className="size-4 md:size-4" aria-hidden />
       <span className="sr-only">{tSokoBot("team")}</span>
     </Link>
   );
@@ -634,7 +634,7 @@ export function OrganizationChatList({
                     <div
                       className={cn(
                         SIDEBAR_ROW_LABEL_INSET_CLASS,
-                        "text-muted-foreground py-1.5 pr-2 text-xs",
+                        "text-muted-foreground py-2 pr-2 text-xs",
                       )}
                     >
                       {t("Empty.noChannels")}
@@ -714,7 +714,7 @@ export function OrganizationChatList({
                     <div
                       className={cn(
                         SIDEBAR_ROW_LABEL_INSET_CLASS,
-                        "text-muted-foreground py-1.5 pr-2 text-xs",
+                        "text-muted-foreground py-2 pr-2 text-xs",
                       )}
                     >
                       <p className="mb-1">{t("Empty.noDirectMessages")}</p>

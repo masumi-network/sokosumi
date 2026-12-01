@@ -176,10 +176,10 @@ export function TaskStatusBadge({
       // A plain label can truncate, so it keeps its full text on hover.
       title={showLabel && !plain ? undefined : statusLabel}
       className={cn(
-        "inline-flex shrink-0 items-center gap-1.5 text-xs font-medium",
+        "inline-flex shrink-0 items-center gap-2 text-xs font-medium",
         plain
           ? "text-foreground min-w-0 shrink"
-          : ["rounded-sm border px-2.5 py-1", style.box, style.label],
+          : ["rounded-sm border px-3 py-1", style.box, style.label],
         className,
       )}
     >
@@ -226,7 +226,7 @@ export function TaskStatusInline({
   return (
     <span
       className={cn(
-        "inline-flex shrink-0 items-center gap-1.5 text-xs font-medium transition-colors duration-200",
+        "inline-flex shrink-0 items-center gap-2 text-xs font-medium transition-colors duration-200",
         "text-foreground",
         className,
       )}

@@ -64,7 +64,7 @@ export const PasswordInput = React.forwardRef<
         disabled={disabled}
         type={isVisible ? "text" : "password"}
         // Even sides, so centered text sits in the middle of the field.
-        className={cn("px-10", className)}
+        className={cn("px-12", className)}
       />
       <button
         type="button"

@@ -153,7 +153,7 @@ export function TaskDetailActions(props: TaskDetailActionsProps) {
           type="button"
           variant="ghost"
           size="icon"
-          className="size-10 md:size-8"
+          className="size-12 md:size-8"
           aria-label={labels.archive}
           title={labels.archive}
           disabled={actionsDisabled}
@@ -168,7 +168,7 @@ export function TaskDetailActions(props: TaskDetailActionsProps) {
           label={labels.share}
           variant="ghost"
           size="icon"
-          className="size-10 md:size-8"
+          className="size-12 md:size-8"
         />
       ) : null}
       {hasOverflowMenuActions ? (
@@ -182,7 +182,7 @@ export function TaskDetailActions(props: TaskDetailActionsProps) {
               type="button"
               variant="ghost"
               size="icon"
-              className="size-10 md:size-8 shrink-0"
+              className="size-12 md:size-8 shrink-0"
               aria-label={actionsMenuLabel}
               disabled={actionsDisabled}
             >

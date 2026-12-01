@@ -54,9 +54,9 @@ export function EmptyState({
       {Icon ? (
         <span
           aria-hidden
-          className="bg-quinary text-muted-foreground mb-2 flex size-10 items-center justify-center rounded-full"
+          className="bg-quinary text-muted-foreground mb-2 flex size-12 items-center justify-center rounded-full"
         >
-          <Icon className="size-5" />
+          <Icon className="size-6" />
         </span>
       ) : null}
       {messageRole ? (

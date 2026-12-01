@@ -86,8 +86,8 @@ export function DesignMdFileRow({
         >
           <span className="sr-only">{labels.rowDownload}</span>
         </a>
-        <div className="bg-accent pointer-events-none flex size-10 shrink-0 items-center justify-center rounded-md">
-          <FileText className="text-muted-foreground size-5" />
+        <div className="bg-accent pointer-events-none flex size-12 shrink-0 items-center justify-center rounded-md">
+          <FileText className="text-muted-foreground size-6" />
         </div>
         <div className="pointer-events-none min-w-0 flex-1 space-y-1">
           <p className="font-medium text-sm">{title}</p>

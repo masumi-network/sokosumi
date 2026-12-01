@@ -63,9 +63,7 @@ export function ProjectBriefingField({
         </p>
       </div>
 
-      <p className="text-muted-foreground text-sm leading-relaxed">
-        {t("guidance")}
-      </p>
+      <p className="text-muted-foreground text-sm leading-6">{t("guidance")}</p>
 
       <div className="flex flex-wrap gap-2">
         {BRIEFING_CHIP_IDS.map((chipId) => (
@@ -75,7 +73,7 @@ export function ProjectBriefingField({
             data-testid={`briefing-chip-${chipId}`}
             disabled={disabled}
             onClick={() => handleChipClick(chipId)}
-            className="border-border text-muted-foreground press hover:text-foreground hover:bg-card-background inline-flex items-center rounded-full border px-2.5 py-1 text-xs transition-colors duration-150 disabled:pointer-events-none disabled:opacity-50"
+            className="border-border text-muted-foreground press hover:text-foreground hover:bg-card-background inline-flex items-center rounded-full border px-3 py-1 text-xs transition-colors duration-150 disabled:pointer-events-none disabled:opacity-50"
           >
             {t(`chips.${chipId}`)}
           </button>
@@ -99,7 +97,7 @@ export function ProjectBriefingField({
         // /70 fade of this token, which is under the 4.5:1 floor, and there
         // is no legal step fainter than --muted-foreground to move it to.
         // The wording is what separates the two states.
-        className="text-muted-foreground text-xs leading-relaxed"
+        className="text-muted-foreground text-xs leading-5"
         data-testid="briefing-encouragement"
       >
         {targetMet ? t("encouragementMet") : t("encouragement")}

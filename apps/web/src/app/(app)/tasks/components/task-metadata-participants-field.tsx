@@ -94,7 +94,7 @@ export function TaskMetadataParticipantsField({
             ROW_TRIGGER_CLASS,
           )}
         >
-          <span className="flex size-5 shrink-0 items-center justify-center">
+          <span className="flex size-6 shrink-0 items-center justify-center">
             {faces[0] ? (
               <AssigneeAvatar
                 assignee={{ ...faces[0].user, kind: "user" }}
@@ -109,7 +109,7 @@ export function TaskMetadataParticipantsField({
               {labels.noParticipants}
             </span>
           ) : (
-            <span className="flex min-w-0 items-center gap-1.5">
+            <span className="flex min-w-0 items-center gap-2">
               {faces.slice(1).map(({ user }) => (
                 <AssigneeAvatar
                   key={user.id}
@@ -135,7 +135,7 @@ export function TaskMetadataParticipantsField({
         aria-label={labels.participants}
       >
         {visible.length === 0 ? (
-          <p className="text-muted-foreground px-2 py-1.5 text-sm">
+          <p className="text-muted-foreground px-2 py-2 text-sm">
             {labels.noParticipants}
           </p>
         ) : (
@@ -143,7 +143,7 @@ export function TaskMetadataParticipantsField({
             {visible.map(({ user }) => (
               <li
                 key={user.id}
-                className="flex items-center gap-2 rounded-sm px-2 py-1.5 text-sm"
+                className="flex items-center gap-2 rounded-sm px-2 py-2 text-sm"
               >
                 {/* The name beside it says who: the face is read once. */}
                 <span aria-hidden className="inline-flex">
@@ -163,7 +163,7 @@ export function TaskMetadataParticipantsField({
             disabled={isPending}
             onClick={toggle}
             className={cn(
-              "hover:bg-accent flex w-full items-center gap-2 rounded-sm px-2 py-1.5 text-sm disabled:opacity-50",
+              "hover:bg-accent flex w-full items-center gap-2 rounded-sm px-2 py-2 text-sm disabled:opacity-50",
               "mt-1 border-t",
             )}
           >

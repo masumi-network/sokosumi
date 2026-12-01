@@ -69,7 +69,7 @@ export function MergeContactsDialog({
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
       <DialogContent className="sm:max-w-lg">
-        <form onSubmit={handleSubmit} className="grid gap-5">
+        <form onSubmit={handleSubmit} className="grid gap-6">
           <DialogHeader>
             <DialogTitle>{t("title", { count: contacts.length })}</DialogTitle>
             <DialogDescription>{t("description")}</DialogDescription>
@@ -100,7 +100,7 @@ export function MergeContactsDialog({
                   email={primaryEmail(contact.channels)}
                   className="size-8"
                 />
-                <span className="grid min-w-0 flex-1 gap-0.5">
+                <span className="grid min-w-0 flex-1 gap-1">
                   <span className="truncate text-sm font-medium">
                     {contact.name}
                   </span>
@@ -115,7 +115,7 @@ export function MergeContactsDialog({
                   </span>
                 </span>
                 <span className="text-muted-foreground flex shrink-0 flex-col items-end gap-1 text-xs tabular-nums">
-                  <span className="flex gap-1.5">
+                  <span className="flex gap-2">
                     {[...new Set(contact.channels.map((c) => c.type))].map(
                       (type) => (
                         <ChannelIcon key={type} type={type} />

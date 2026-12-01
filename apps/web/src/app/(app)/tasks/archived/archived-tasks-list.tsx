@@ -137,7 +137,7 @@ export function ArchivedTasksList({
                     "flex items-start gap-3 px-3 py-2 md:items-center",
                   )}
                 >
-                  <div className="flex min-w-0 flex-1 flex-col gap-1.5">
+                  <div className="flex min-w-0 flex-1 flex-col gap-2">
                     {/* The title gets the row's width; the status rides
                         with the meta line so it never wraps alone. */}
                     <Link
@@ -159,7 +159,7 @@ export function ArchivedTasksList({
                         label={tStatus(task.status)}
                         className="w-fit shrink-0 rounded-sm"
                       />
-                      <p className="text-muted-foreground min-w-0 flex-1 pt-0.5 text-xs wrap-anywhere">
+                      <p className="text-muted-foreground min-w-0 flex-1 pt-1 text-xs wrap-anywhere">
                         {task.project ?? t("noProject")}
                         {task.archivedOn
                           ? ` · ${t("archivedOn", { date: task.archivedOn })}`
@@ -170,7 +170,7 @@ export function ArchivedTasksList({
                   <Button
                     size="sm"
                     variant="outline"
-                    className="h-10 md:h-8"
+                    className="h-12 md:h-8"
                     loading={restoringIds.has(task.id)}
                     onClick={() => handleRestore(task)}
                     aria-label={t("restoreNamed", { name: task.name })}

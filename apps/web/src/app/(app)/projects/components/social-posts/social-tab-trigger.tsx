@@ -76,7 +76,7 @@ export function SocialTabTrigger({
     <TabsTrigger
       className={cn(
         SEGMENTED_TAB_TRIGGER_CLASS_NAME,
-        "@max-[42rem]:min-h-11 @max-[42rem]:min-w-0 @max-[42rem]:px-0",
+        "@max-[42rem]:min-h-12 @max-[42rem]:min-w-0 @max-[42rem]:px-0",
       )}
       data-testid={`social-posts-tab-${tab}`}
       value={tab}

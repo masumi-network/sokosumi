@@ -301,7 +301,7 @@ export function HistorySearchDialog({
                   icon={
                     <HistorySearchItemIcon
                       item={item}
-                      className="mt-0.5 size-4"
+                      className="mt-1 size-4"
                     />
                   }
                   title={item.title}
@@ -325,7 +325,7 @@ export function HistorySearchDialog({
                 onSelect={() => handleSelectFile(file)}
                 className="flex items-start gap-2"
               >
-                <FileText className="mt-0.5 size-4" />
+                <FileText className="mt-1 size-4" />
                 <div className="min-w-0 flex-1">
                   <span className="block truncate">{file.displayName}</span>
                   <span className="text-muted-foreground block truncate text-xs">
@@ -486,7 +486,7 @@ function TagSearchGroups({
               className="flex items-start gap-2"
             >
               <SearchResultRow
-                icon={<ListTodo className="mt-0.5 size-4" aria-hidden />}
+                icon={<ListTodo className="mt-1 size-4" aria-hidden />}
                 title={task.name}
                 createdAt={task.createdAt}
                 owner={
@@ -539,7 +539,7 @@ function PeopleSearchGroup({
   onMentionInTask?: (contact: Contact) => void;
 }) {
   if (contacts.length === 0) return null;
-  const actionClassName = "size-10 shrink-0 justify-center px-0 md:size-8";
+  const actionClassName = "size-12 shrink-0 justify-center px-0 md:size-8";
   return (
     <CommandGroup heading={labels.peopleGroup}>
       {contacts.map((contact) => {
@@ -599,7 +599,7 @@ function PersonRow({
         src={contact.avatarUrl}
         email={email}
         kind={contact.kind}
-        className="size-5"
+        className="size-6"
       />
       <div className="min-w-0 flex-1">
         <span className="block truncate">{contact.name}</span>
@@ -640,7 +640,7 @@ function SearchResultRow({
           createdAt={createdAt}
           formatShortDate={formatShortDate}
           createdLabel={createdLabel}
-          className="text-muted-foreground mt-0.5 block text-left text-xs sm:text-left"
+          className="text-muted-foreground mt-1 block text-left text-xs sm:text-left"
         />
       </div>
       <div className="flex shrink-0 items-center gap-2 self-center">

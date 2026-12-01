@@ -112,7 +112,7 @@ function ContactMentionPopover({
         <button
           id={id}
           type="button"
-          className="text-foreground hover:bg-quinary focus-visible:ring-ring inline cursor-pointer rounded-sm px-0.5 text-start font-medium underline underline-offset-2 focus-visible:ring-2"
+          className="text-foreground hover:bg-quinary focus-visible:ring-ring inline cursor-pointer rounded-sm px-1 text-start font-medium underline underline-offset-2 focus-visible:ring-2"
           onPointerEnter={hover}
           onPointerLeave={leave}
           onClick={(event) => {
@@ -184,7 +184,7 @@ function ContactMentionDetails({
         <div className="flex items-start gap-3">
           <ContactRound
             aria-hidden="true"
-            className="text-muted-foreground mt-0.5 size-5 shrink-0"
+            className="text-muted-foreground mt-1 size-6 shrink-0"
           />
           <div className="min-w-0 space-y-1">
             <p className="text-foreground wrap-anywhere text-sm font-semibold">

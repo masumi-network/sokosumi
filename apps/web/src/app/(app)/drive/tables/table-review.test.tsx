@@ -887,7 +887,7 @@ it("sizes the raw editor and column selects like the shared editable seam", () =
   expect(screen.getByRole("combobox", { name: "view" })).toHaveClass(
     "text-base",
     "md:text-sm",
-    "h-10",
+    "h-12",
   );
   cleanup();
   render(
@@ -914,7 +914,7 @@ it("sizes the raw editor and column selects like the shared editable seam", () =
   expect(screen.getByLabelText("type")).toHaveClass(
     "text-base",
     "md:text-sm",
-    "h-10",
+    "h-12",
   );
 });
 

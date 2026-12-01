@@ -875,23 +875,23 @@ describe("ProjectSocialAccounts", () => {
     );
 
     const connect = screen.getByRole("button", { name: "Connect account" });
-    expect(connect).toHaveClass("h-11", "md:h-8");
+    expect(connect).toHaveClass("h-12", "md:h-8");
     expect(screen.getByRole("button", { name: "Reconnect" })).toHaveClass(
-      "h-11",
+      "h-12",
       "md:h-8",
     );
 
     await user.click(connect);
     expect(
       screen.getByRole("menuitem", { name: "Connect X account" }),
-    ).toHaveClass("min-h-11");
+    ).toHaveClass("min-h-12");
     await user.keyboard("{Escape}");
 
     await user.click(
       screen.getByRole("button", { name: "Actions for @needs-auth" }),
     );
     expect(screen.getByRole("menuitem", { name: "Replace" })).toHaveClass(
-      "min-h-11",
+      "min-h-12",
     );
   });
 

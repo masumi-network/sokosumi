@@ -186,7 +186,7 @@ function PageDetail({
               <span
                 aria-hidden
                 className={cn(
-                  "me-1.5 inline-block size-1.5 rounded-full align-middle forced-colors:bg-[CanvasText]",
+                  "me-2 inline-block size-2 rounded-full align-middle forced-colors:bg-[CanvasText]",
                   suggested
                     ? PAGE_DETAIL_MARK.suggestion
                     : PAGE_DETAIL_MARK.inside,
@@ -207,7 +207,7 @@ function PageDetail({
               an internal label and can read as the opposite, so it shows only when no finding fits a heading. */}
           <NoteHeading
             id={headingId}
-            className="text-sm leading-snug font-semibold break-words"
+            className="text-sm leading-5 font-semibold break-words"
           >
             {plain?.kind === "share" ? (
               result(`overview.plainNote.${plain.key}.found`, plain)
@@ -236,7 +236,7 @@ function PageDetail({
             </p>
           ) : null}
           {plain ? (
-            <p className="text-muted-foreground max-w-prose text-sm leading-relaxed">
+            <p className="text-muted-foreground max-w-prose text-sm leading-6">
               {result(`overview.plainNote.${plain.key}.why`)}
             </p>
           ) : null}
@@ -245,12 +245,12 @@ function PageDetail({
       {titled ? (
         // The check's own lines stay one click away; the title and why say what they mean.
         <details className="text-muted-foreground text-xs">
-          <SeoFoldSummary className="py-1.5">
+          <SeoFoldSummary className="py-2">
             {t("overview.checkFound")}
             {/* Every titled note has this fold; a screen reader hears which note it belongs to. */}
             <span className="sr-only">{`: ${result(`overview.plainNote.${plain.key}.title`)}`}</span>
           </SeoFoldSummary>
-          <ul className="list-disc space-y-0.5 ps-4 pt-1">
+          <ul className="list-disc space-y-1 ps-4 pt-1">
             {pageDetailLines(finding.evidence).map((line, index) => (
               <li key={`${index}:${line}`} className="break-words">
                 {withoutRuleCodes(line)}
@@ -260,7 +260,7 @@ function PageDetail({
         </details>
       ) : null}
       {groups.map((group) => (
-        <div key={group.label} className="space-y-1.5 text-xs">
+        <div key={group.label} className="space-y-2 text-xs">
           {/* A plain note's heading already says what the items are. */}
           {plain ? null : (
             <p className="text-muted-foreground font-medium">
@@ -278,7 +278,7 @@ function PageDetail({
       ))}
       {/* The check's own guidance: Google's rule, then what tools use. */}
       {guidance.length ? (
-        <ul className="text-muted-foreground space-y-1 text-xs leading-relaxed">
+        <ul className="text-muted-foreground space-y-1 text-xs leading-5">
           {guidance.map((line, index) => (
             <li key={`${index}:${line}`} className="break-words">
               {toolRangesList(line) === undefined
@@ -443,7 +443,7 @@ export function SeoPageDetails({
       {/* Rows show their value and guidance; provenance folds once. */}
       {references.length ? (
         <details className="text-muted-foreground border-border border-t pt-2 text-sm">
-          <SeoFoldSummary className="py-2.5">
+          <SeoFoldSummary className="py-3">
             {result("overview.references", { count: references.length })}
           </SeoFoldSummary>
           <ul className="list-disc space-y-1 ps-4 pt-1">
@@ -470,7 +470,7 @@ export function SeoPageDetails({
       {/* The line under the name says what the fold holds: on a phone it is the last row, under the counts. */}
       <summary
         className={cn(
-          "focus-visible:ring-ring grid cursor-pointer list-none grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-3 gap-y-0.5 rounded-[calc(var(--radius-lg)-1px)] px-3 py-2.5 hover:bg-accent focus-visible:ring-2 group-open/details:rounded-b-none focus-visible:outline-none [&::-webkit-details-marker]:hidden",
+          "focus-visible:ring-ring grid cursor-pointer list-none grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 rounded-lg px-3 py-3 hover:bg-accent focus-visible:ring-2 group-open/details:rounded-b-none focus-visible:outline-none [&::-webkit-details-marker]:hidden",
           counted && "sm:grid-cols-[auto_minmax(0,1fr)_auto_auto]",
         )}
       >
@@ -487,12 +487,12 @@ export function SeoPageDetails({
         </h3>
         {counted ? (
           // On a phone the counts are a line of their own under the name.
-          <span className="text-muted-foreground flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs max-sm:col-start-2 max-sm:row-start-2 sm:col-start-3 sm:row-start-1">
-            <span className="inline-flex items-center gap-1.5">
+          <span className="text-muted-foreground flex flex-wrap items-center gap-x-3 gap-y-1 text-xs max-sm:col-start-2 max-sm:row-start-2 sm:col-start-3 sm:row-start-1">
+            <span className="inline-flex items-center gap-2">
               <span
                 aria-hidden
                 className={cn(
-                  "size-1.5 rounded-full forced-colors:bg-[CanvasText]",
+                  "size-2 rounded-full forced-colors:bg-[CanvasText]",
                   PAGE_DETAIL_MARK.suggestion,
                 )}
               />
@@ -519,7 +519,7 @@ export function SeoPageDetails({
           )}
         />
       </summary>
-      <div className="border-border space-y-6 border-t p-4 sm:p-5">
+      <div className="border-border space-y-6 border-t p-4 sm:p-6">
         {oneCheck ? (
           // The date of the tests tile, the check's row in the details of its day or its page card links its results.
           <p className="text-muted-foreground text-xs">
@@ -586,7 +586,7 @@ export function SeoPageDetails({
           className={HOLDER_ITEM_CLASS}
           open={Boolean(startOpen && notes.length <= OPEN_DETAILS_MAX_ACTIONS)}
         >
-          <SeoFoldSummary className="min-h-11 justify-between px-4 py-2">
+          <SeoFoldSummary className="min-h-12 justify-between px-4 py-2">
             <h3 className="text-sm font-semibold">
               {result("overview.pageNotes", { count: notes.length })}
             </h3>

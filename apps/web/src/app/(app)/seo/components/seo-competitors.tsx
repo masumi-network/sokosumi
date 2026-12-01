@@ -468,7 +468,7 @@ export function SeoCompetitors({ model }: { model: SeoWorkspaceModel }) {
       {platforms.length ? (
         // In the results, but no rival: closed, so the list above stays the list of competitors.
         <details className="px-2 text-sm">
-          <SeoFoldSummary className="py-2.5 font-medium">
+          <SeoFoldSummary className="py-3 font-medium">
             {t("competitors.platforms", { count: platforms.length })}
           </SeoFoldSummary>
           <p className="text-muted-foreground pb-2">

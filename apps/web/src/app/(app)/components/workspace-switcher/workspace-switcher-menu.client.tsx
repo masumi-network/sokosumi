@@ -53,7 +53,7 @@ const TRIGGER_CLASS: Record<WorkspaceSwitcherPlacement, string> = {
   ),
   rail: cn(
     SIDEBAR_CONTROL_INTERACTION_CLASS,
-    "press inline-flex size-10 items-center justify-center rounded-full transition-[opacity,background-color]",
+    "press inline-flex size-12 items-center justify-center rounded-full transition-[opacity,background-color]",
   ),
 };
 
@@ -144,11 +144,11 @@ function ActiveOrganizationHeader({
     // padding, so rows scroll under it unseen.
     <div className="bg-popover sticky top-0 z-10 -mx-1 px-1 pt-1">
       <div className="flex flex-col gap-3 p-2 pb-3">
-        <div className="flex items-center gap-2.5">
+        <div className="flex items-center gap-3">
           <WorkspaceAvatar
             sessionUser={sessionUser}
             organization={workspace.organization ?? null}
-            className="size-9 md:size-9"
+            className="size-8 md:size-8"
             logoSize={20}
             decorative
           />
@@ -232,7 +232,7 @@ export default function WorkspaceSwitcherMenu({
   return (
     <div
       className={cn(
-        "flex h-auto min-w-0 items-center gap-1.5",
+        "flex h-auto min-w-0 items-center gap-2",
         !isRail && "flex-1",
         isPending
           ? "pointer-events-none animate-pulse opacity-60"

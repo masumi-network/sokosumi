@@ -111,14 +111,14 @@ export function SeoRunDayHover({
         {result !== null && coverage ? (
           // The result is the headline of the card; the tests behind it sit under it.
           <div lang="en" className="flex gap-3">
-            <span className="text-muted-foreground -mt-1 flex size-7 shrink-0 items-center justify-center rounded-full border">
+            <span className="text-muted-foreground -mt-1 flex size-8 shrink-0 items-center justify-center rounded-full border">
               {result ? (
-                <CircleAlert className="size-3.5" />
+                <CircleAlert className="size-4" />
               ) : (
-                <CircleCheck className="size-3.5" />
+                <CircleCheck className="size-4" />
               )}
             </span>
-            <div className="min-w-0 space-y-0.5">
+            <div className="min-w-0 space-y-1">
               <p className="font-medium">
                 {report("timeline.result", { count: result })}
               </p>

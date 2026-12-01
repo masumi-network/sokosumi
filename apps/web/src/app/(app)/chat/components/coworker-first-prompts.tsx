@@ -23,7 +23,7 @@ export function CoworkerFirstPrompts({
   if (prompts.length === 0) return null;
 
   return (
-    <div className="mt-5 flex flex-col items-center gap-2">
+    <div className="mt-6 flex flex-col items-center gap-2">
       <p id={titleId} className="text-muted-foreground text-sm">
         {t("title", { name: coworkerName })}
       </p>
@@ -38,7 +38,7 @@ export function CoworkerFirstPrompts({
               variant="outline"
               size="sm"
               onClick={() => onPick(prompt.text)}
-              className="h-auto min-h-8 max-w-full rounded-full py-1.5 text-start font-normal whitespace-normal wrap-anywhere text-pretty"
+              className="h-auto min-h-8 max-w-full rounded-full py-2 text-start font-normal whitespace-normal wrap-anywhere text-pretty"
             >
               {prompt.label}
             </Button>

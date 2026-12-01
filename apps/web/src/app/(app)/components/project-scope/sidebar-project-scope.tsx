@@ -79,7 +79,7 @@ export function SidebarProjectScope() {
           onClick={clearScope}
           className={cn(
             SIDEBAR_CONTROL_INTERACTION_CLASS,
-            "text-muted-foreground hover:text-foreground press hit-area flex size-11 shrink-0 items-center justify-center rounded-md transition-colors",
+            "text-muted-foreground hover:text-foreground press hit-area flex size-12 shrink-0 items-center justify-center rounded-md transition-colors",
           )}
         >
           <X className="size-4" aria-hidden />

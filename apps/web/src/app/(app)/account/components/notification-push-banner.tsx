@@ -134,7 +134,7 @@ function BrowserNotice({
               away with. */}
           <Icon
             className={cn(
-              "mt-0.5 size-4 shrink-0",
+              "mt-1 size-4 shrink-0",
               warning ? "text-foreground" : "text-muted-foreground",
             )}
             aria-hidden="true"
@@ -204,7 +204,7 @@ function BrowserNotice({
             // the words. The fixed height goes with it, or the second line
             // would leave the box the same way.
             className={cn(
-              "ml-7 h-auto min-h-8 self-start py-1.5 whitespace-normal @xl:ml-0 @xl:h-8 @xl:self-auto @xl:py-0",
+              "ml-8 h-auto min-h-8 self-start py-2 whitespace-normal @xl:ml-0 @xl:h-8 @xl:self-auto @xl:py-0",
               !warning && "text-muted-foreground",
             )}
           >

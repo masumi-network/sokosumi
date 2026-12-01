@@ -92,7 +92,7 @@ export function MyDayList({ today, initial }: MyDayListProps) {
                 and the due date sits under it. */}
             <Link
               href={row.href}
-              className="hover:bg-accent focus-visible:ring-ring grid min-w-0 grid-cols-[auto_minmax(0,1fr)] items-center gap-x-3 gap-y-0.5 rounded-md px-3 py-2 outline-none transition-colors focus-visible:ring-2 sm:flex"
+              className="hover:bg-accent focus-visible:ring-ring grid min-w-0 grid-cols-[auto_minmax(0,1fr)] items-center gap-x-3 gap-y-1 rounded-md px-3 py-2 outline-none transition-colors focus-visible:ring-2 sm:flex"
             >
               <TaskStatusBadge
                 status={row.status}

@@ -113,7 +113,7 @@ function ShowSheet(props: QuickProps) {
               return (
                 <label
                   key={type}
-                  className="flex min-h-11 min-w-0 items-center gap-2 rounded-md border px-3 py-2 text-sm has-[:disabled]:opacity-60"
+                  className="flex min-h-12 min-w-0 items-center gap-2 rounded-md border px-3 py-2 text-sm has-[:disabled]:opacity-60"
                 >
                   <Checkbox
                     checked={checked}
@@ -128,7 +128,7 @@ function ShowSheet(props: QuickProps) {
         </section>
       ) : null}
       {onShowCanceledChange ? (
-        <label className="mt-2 flex min-h-11 min-w-0 items-center gap-2 rounded-md border px-3 py-2 text-sm">
+        <label className="mt-2 flex min-h-12 min-w-0 items-center gap-2 rounded-md border px-3 py-2 text-sm">
           <Checkbox
             checked={showCanceled}
             onCheckedChange={(on) => onShowCanceledChange(on === true)}
@@ -200,11 +200,11 @@ export function CalendarFilters({
       showMobileLabel={hasQuick}
       triggerClassName={
         socialOnly
-          ? "min-h-11 min-w-11 sm:min-h-8 sm:min-w-0"
+          ? "min-h-12 min-w-12 sm:min-h-8 sm:min-w-0"
           : hasQuick
             ? // 40px from `sm`, the height of the view switch and
               // "Schedule a task" beside it in the Calendar toolbar.
-              "min-h-11 sm:min-h-10"
+              "min-h-12 sm:min-h-12"
             : undefined
       }
       dropdownOpen={surface === "menu"}

@@ -85,7 +85,7 @@ export function SeoAuditBilling({
                     ),
                 )}
               </p>
-              <dl className="flex flex-wrap gap-x-5 gap-y-2 text-sm tabular-nums">
+              <dl className="flex flex-wrap gap-x-6 gap-y-2 text-sm tabular-nums">
                 {row.attemptedCredits != null &&
                   row.attemptedCredits !== row.chargedCredits && (
                     <div>

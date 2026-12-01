@@ -13,7 +13,7 @@ export function TaskScheduleStateBadge({
   label,
 }: TaskScheduleStateBadgeProps) {
   return (
-    <span className="flex items-center gap-1.5">
+    <span className="flex items-center gap-2">
       <Badge
         variant={
           schedule.state === TaskScheduleState.ACTIVE ? "secondary" : "outline"

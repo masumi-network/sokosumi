@@ -37,10 +37,10 @@ export function SeoSpeedMark({
   const t = useSeoResultTranslations("App.Seo.pageSpeed");
   const { icon: Icon, disc } = MARKS[status];
   return (
-    <span className="inline-flex items-start gap-1.5">
+    <span className="inline-flex items-start gap-2">
       <span
         className={cn(
-          "mt-0.5 flex size-4 shrink-0 items-center justify-center rounded-full",
+          "mt-1 flex size-4 shrink-0 items-center justify-center rounded-full",
           disc,
         )}
       >

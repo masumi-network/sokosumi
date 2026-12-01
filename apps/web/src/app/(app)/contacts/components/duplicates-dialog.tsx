@@ -81,7 +81,7 @@ export function DuplicatesDialog({
                       <button
                         type="button"
                         onClick={() => onOpenContact(contact.id)}
-                        className="hover:bg-quinary focus-visible:ring-ring flex w-full items-center gap-3 rounded-md px-2 py-1.5 text-start focus-visible:ring-2 focus-visible:outline-none"
+                        className="hover:bg-quinary focus-visible:ring-ring flex w-full items-center gap-3 rounded-md px-2 py-2 text-start focus-visible:ring-2 focus-visible:outline-none"
                       >
                         <ContactAvatar
                           name={contact.name}
@@ -97,7 +97,7 @@ export function DuplicatesDialog({
                             {detailOf(contact) || t("noDetails")}
                           </span>
                         </span>
-                        <span className="text-muted-foreground flex shrink-0 gap-1.5">
+                        <span className="text-muted-foreground flex shrink-0 gap-2">
                           {[
                             ...new Set(
                               contact.channels.map((channel) => channel.type),

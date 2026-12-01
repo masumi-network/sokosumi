@@ -38,7 +38,7 @@ import type { useOrganizationChatRooms } from "./use-organization-chat-rooms";
 
 /** Same absolute slot as live room rows so archived height matches Channels/DMs. */
 const ARCHIVED_TRAILING_CONTROL_CLASS =
-  "absolute top-1/2 right-1 z-10 flex size-8 -translate-y-1/2 items-center justify-center after:absolute after:-inset-1.5 md:size-7 md:after:-inset-0.5";
+  "absolute top-1/2 right-1 z-10 flex size-8 -translate-y-1/2 items-center justify-center after:absolute after:-inset-2 md:size-8 md:after:-inset-1";
 
 export function useArchivedRoomActions({
   setArchivedRows,
@@ -163,7 +163,7 @@ export function ArchivedRoomsSection({
                       <span className="min-w-0 flex-1 truncate">
                         {room.name}
                       </span>
-                      <span className="size-8 shrink-0 md:size-7" aria-hidden />
+                      <span className="size-8 shrink-0 md:size-8" aria-hidden />
                     </div>
                     {showOverflowMenu ? (
                       <DropdownMenu>
@@ -186,7 +186,7 @@ export function ArchivedRoomsSection({
                           >
                             <Ellipsis
                               className={cn(
-                                "size-5 md:size-4",
+                                "size-6 md:size-4",
                                 (isRestoring || isDeleting) && "animate-pulse",
                               )}
                               aria-hidden
@@ -228,7 +228,7 @@ export function ArchivedRoomsSection({
                         onClick={() => handleRestoreRoom(room)}
                         aria-label={`${tActions("restore")} ${room.name}`}
                       >
-                        <RotateCcw className="size-3.5" aria-hidden />
+                        <RotateCcw className="size-4" aria-hidden />
                       </Button>
                     )}
                   </SidebarMenuItem>

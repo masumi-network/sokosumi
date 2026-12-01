@@ -108,7 +108,7 @@ function PerformanceQuerySkeleton({ label }: { label: string }) {
           >
             <div className="w-full min-w-0 max-w-md space-y-4 rounded-xl border p-4 lg:max-w-none">
               <div className="flex items-center gap-3">
-                <Skeleton className="size-10 shrink-0 rounded-full" />
+                <Skeleton className="size-12 shrink-0 rounded-full" />
                 <div className="flex-1 space-y-2">
                   <Skeleton className="h-4 w-28" />
                   <Skeleton className="h-3 w-20" />
@@ -129,7 +129,7 @@ function PerformanceQuerySkeleton({ label }: { label: string }) {
                 ))}
               </div>
               <Skeleton className="h-3 w-24" />
-              <Skeleton className="h-11 w-44 md:h-8" />
+              <Skeleton className="h-12 w-44 md:h-8" />
             </div>
           </div>
         ))}
@@ -191,7 +191,7 @@ function RecycleAccountPost({
       <Button
         type="button"
         size="sm"
-        className="h-11 md:h-8"
+        className="h-12 md:h-8"
         variant="outline"
         disabled={!isProviderEnabled(provider)}
         onClick={() => setOpen(true)}
@@ -505,7 +505,7 @@ export function SocialPostStatistics(
               >
                 <SelectTrigger
                   aria-label={t("performance.accountTabs")}
-                  className="text-foreground h-11 w-full sm:w-auto sm:min-w-[200px] md:h-10 data-[size=default]:h-11 md:data-[size=default]:h-10"
+                  className="text-foreground h-12 w-full sm:w-auto sm:min-w-[200px] md:h-12 data-[size=default]:h-12 md:data-[size=default]:h-12"
                 >
                   <SelectValue />
                 </SelectTrigger>
@@ -544,7 +544,7 @@ export function SocialPostStatistics(
                 <Button
                   type="button"
                   size="sm"
-                  className="h-11 md:h-8"
+                  className="h-12 md:h-8"
                   variant="outline"
                   loading={Boolean(enqueueingId)}
                   disabled={
@@ -578,7 +578,7 @@ export function SocialPostStatistics(
                   <Button
                     type="button"
                     size="sm"
-                    className="h-11 md:h-8"
+                    className="h-12 md:h-8"
                     variant="outline"
                     aria-label={t("performance.moreActions")}
                   >
@@ -654,7 +654,7 @@ export function SocialPostStatistics(
             }}
           >
             {(["7", "30", "90"] as const).map((days) => (
-              <ToggleGroupItem key={days} value={days} className="h-11 md:h-8">
+              <ToggleGroupItem key={days} value={days} className="h-12 md:h-8">
                 {t("performance.lastDays", { days: Number(days) })}
               </ToggleGroupItem>
             ))}

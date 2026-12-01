@@ -38,7 +38,7 @@ export function MobileStackedMenuLink({
       type="button"
       variant="ghost"
       size="sm"
-      className="text-muted-foreground hover:text-foreground h-11 w-full justify-between gap-2 rounded-none font-normal md:h-10"
+      className="text-muted-foreground hover:text-foreground h-12 w-full justify-between gap-2 rounded-none font-normal md:h-12"
     >
       <Link href={href} data-testid={testId}>
         <span className="flex min-w-0 items-center gap-2">
@@ -70,7 +70,7 @@ export function MobileStackedMenuAction({
       variant="ghost"
       size="sm"
       onClick={onClick}
-      className="text-muted-foreground hover:text-foreground h-11 w-full justify-between gap-2 rounded-none font-normal md:h-10"
+      className="text-muted-foreground hover:text-foreground h-12 w-full justify-between gap-2 rounded-none font-normal md:h-12"
       data-testid={testId}
     >
       <span className="flex min-w-0 items-center gap-2">

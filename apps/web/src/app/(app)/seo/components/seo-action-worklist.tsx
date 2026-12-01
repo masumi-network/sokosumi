@@ -194,7 +194,7 @@ export function SeoActionWorklist({
                 // 40 px for a finger on a phone, as the other controls of the workspace.
                 className={cn(
                   SEGMENTED_CONTROL_ITEM_CLASS_NAME,
-                  "flex-none max-sm:h-10",
+                  "flex-none max-sm:h-12",
                 )}
                 onClick={() => {
                   if (key === shown) return;
@@ -206,7 +206,7 @@ export function SeoActionWorklist({
                 {key === "all" || key === "reviews" ? null : (
                   <span
                     aria-hidden
-                    className={cn("size-1.5 rounded-full", RAIL[key])}
+                    className={cn("size-2 rounded-full", RAIL[key])}
                   />
                 )}
                 {t(SEO_ACTION_FILTER_LABEL[key])}
@@ -279,7 +279,7 @@ export function SeoActionWorklist({
           onToggle={(event) => setDismissedOpen(event.currentTarget.open)}
           className={HOLDER_ITEM_CLASS}
         >
-          <SeoFoldSummary className="min-h-11 justify-between px-4 py-2 text-sm font-medium">
+          <SeoFoldSummary className="min-h-12 justify-between px-4 py-2 text-sm font-medium">
             {t("actions.dismissed.title", { count: dismissedCount })}
           </SeoFoldSummary>
           <div className="border-t p-2">
@@ -402,7 +402,7 @@ function SeoWorklistRow({
         // The title names the row; the page and the finding, then the labels, describe it in the order on screen.
         aria-labelledby={titleId}
         aria-describedby={`${factsId} ${labelsId}${dismissed && action.dismissedReason ? ` ${reasonId}` : ""}`}
-        className={cn(SEO_ROW_BUTTON_CLASS, "items-stretch px-3 py-2.5")}
+        className={cn(SEO_ROW_BUTTON_CLASS, "items-stretch px-3 py-3")}
         onClick={onOpen}
       >
         <span
@@ -544,7 +544,7 @@ function EvidenceRow({
             {t(SEO_ACTION_FILTER_LABEL[action.bucket])}
           </span>
         </SeoFoldSummary>
-        <div className="space-y-2 ps-7 pe-4 pb-4 text-sm">
+        <div className="space-y-2 ps-8 pe-4 pb-4 text-sm">
           {action.property && <SeoPropertyPageFacts {...action.property} />}
           {action.url && !action.property && <SeoPageLink url={action.url} />}
           {action.facts.map((fact, i) => (
@@ -582,7 +582,7 @@ function DismissedEvidenceRow({
   const { review } = action;
   const { canEdit } = model.data.availableActions;
   return (
-    <li className="flex items-center gap-3 px-3 py-2.5">
+    <li className="flex items-center gap-3 px-3 py-3">
       <span className="min-w-0 flex-1 gap-3 self-center sm:flex sm:items-center">
         <span className="block min-w-0 sm:flex-1">
           <span

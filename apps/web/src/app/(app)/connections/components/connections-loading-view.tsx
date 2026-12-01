@@ -17,7 +17,7 @@ export function ConnectionsPageSkeleton(): React.ReactElement {
           </div>
           <div className="space-y-3" data-testid="connections-loading-sign-in">
             <div className="space-y-1">
-              <Skeleton className="h-7 w-24" />
+              <Skeleton className="h-8 w-24" />
               <Skeleton className="h-4 w-56" />
             </div>
             <div
@@ -28,13 +28,13 @@ export function ConnectionsPageSkeleton(): React.ReactElement {
                 <div key={index} className="flex items-center gap-2 px-4 py-4">
                   <Skeleton className="size-6 shrink-0 rounded-full" />
                   <Skeleton className="h-4 flex-1 max-w-40" />
-                  <Skeleton className="size-9 shrink-0 rounded-md" />
+                  <Skeleton className="size-8 shrink-0 rounded-md" />
                 </div>
               ))}
             </div>
           </div>
 
-          <div className="flex flex-col gap-5">
+          <div className="flex flex-col gap-6">
             <div
               data-testid="connections-loading-tabs"
               className="bg-card-background flex w-full max-w-xs items-center gap-1 self-start rounded-lg p-1"

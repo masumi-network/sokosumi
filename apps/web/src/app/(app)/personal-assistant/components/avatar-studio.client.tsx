@@ -331,7 +331,7 @@ export function AvatarStudio({
                 <ToggleGroupItem
                   key={s}
                   value={s}
-                  className="h-7 flex-none px-2 text-xs"
+                  className="h-8 flex-none px-2 text-xs"
                 >
                   {t(`states.${s}`)}
                 </ToggleGroupItem>
@@ -347,7 +347,7 @@ export function AvatarStudio({
             {t("shuffle")}
           </Button>
         </div>
-        <div className="flex min-w-0 flex-col gap-5">
+        <div className="flex min-w-0 flex-col gap-6">
           <Group label={t("animal")}>
             {/* One Tab stop; the arrow keys move the choice, as in the colour rows. */}
             <RadioGroupPrimitive.Root
@@ -414,7 +414,7 @@ export function AvatarStudio({
                     showMoreDetails("smooth");
                 }}
               >
-                <div className="flex flex-col gap-5 pt-4 pb-2">{details}</div>
+                <div className="flex flex-col gap-6 pt-4 pb-2">{details}</div>
               </DisclosureContent>
             </Collapsible>
           ) : (

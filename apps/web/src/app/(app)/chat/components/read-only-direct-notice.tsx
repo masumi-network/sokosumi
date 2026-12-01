@@ -41,7 +41,7 @@ export function ReadOnlyDirectNotice({ message }: ReadOnlyDirectNoticeProps) {
   return (
     <div
       className={cn(
-        "pointer-events-none shrink-0 px-4 md:px-5",
+        "pointer-events-none shrink-0 px-4 md:px-6",
         chatMobileComposerSafeAreaPbClass(),
       )}
     >

@@ -222,11 +222,9 @@ function SokoBotRow({ bot }: { bot: SidebarSokoBotLive }) {
               <LiveBotFace bot={bot} />
             </SidebarRowSlot>
             <span
-              className={cn(SIDEBAR_ROW_LABEL_CLASS, "flex flex-col gap-0.5")}
+              className={cn(SIDEBAR_ROW_LABEL_CLASS, "flex flex-col gap-1")}
             >
-              <span
-                className={cn(SIDEBAR_FEATURE_LABEL_CLASS, "leading-tight")}
-              >
+              <span className={SIDEBAR_FEATURE_LABEL_CLASS}>
                 <SidebarFeatureLabel
                   label={bot.name ?? t("fallbackName")}
                   feature={AnnouncedFeature.SOKO_BOTS}
@@ -236,7 +234,7 @@ function SokoBotRow({ bot }: { bot: SidebarSokoBotLive }) {
               <SokoBotStatusLine bot={bot} />
             </span>
             {/* Holds the label clear of the team link drawn over the end. */}
-            <span aria-hidden className="w-7 shrink-0" />
+            <span aria-hidden className="w-8 shrink-0" />
           </Link>
         </SheetClose>
       </SidebarMenuButton>
@@ -254,7 +252,7 @@ function SokoBotRow({ bot }: { bot: SidebarSokoBotLive }) {
             title={t("team")}
             className={SIDEBAR_ICON_ACTION_CLASS}
           >
-            <Users className="size-4 md:size-3.5" aria-hidden />
+            <Users className="size-4 md:size-4" aria-hidden />
           </Link>
         </SheetClose>
       </div>
@@ -270,7 +268,7 @@ function SokoBotRow({ bot }: { bot: SidebarSokoBotLive }) {
  */
 function LiveBotFace({ bot }: { bot: SidebarSokoBotLive }) {
   return (
-    <span className="relative flex size-5 shrink-0">
+    <span className="relative flex size-6 shrink-0">
       {bot.status === SokoBotStatus.RUNNING ? (
         <span
           aria-hidden
@@ -286,13 +284,13 @@ function LiveBotFace({ bot }: { bot: SidebarSokoBotLive }) {
         // The poll knows the bot's status, not its turn: running reads as working.
         avatarState={avatarStateOf({ status: bot.status })}
         avatarSize={20}
-        className="size-5"
+        className="size-6"
       />
       <span
         aria-hidden
         data-slot="soko-bot-status-dot"
         className={cn(
-          "ring-sidebar absolute -right-0.5 -bottom-0.5 size-2 rounded-full ring-2",
+          "ring-sidebar absolute -right-1 -bottom-1 size-2 rounded-full ring-2",
           SOKO_BOT_DOT_CLASS[bot.status],
         )}
       />

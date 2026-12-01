@@ -128,7 +128,7 @@ function OrgInitialTile({ control }: { control: Control<DetailsFormValues> }) {
   return (
     <div className="bg-muted flex size-24 items-center justify-center rounded-lg border transition-colors duration-200">
       {name ? (
-        <span className="text-muted-foreground text-4xl leading-none font-semibold tracking-tight">
+        <span className="text-muted-foreground text-4xl leading-9 font-semibold tracking-tight">
           {name.charAt(0).toUpperCase()}
         </span>
       ) : (
@@ -163,12 +163,12 @@ function BrandLookSummary({ look }: { look: PersistedDesignMd["look"] }) {
       ? {
           label: t("Brand.colors"),
           value: (
-            <span className="flex flex-wrap gap-1.5">
+            <span className="flex flex-wrap gap-2">
               {look.colors.map((color) => (
                 <span
                   key={color}
                   title={color}
-                  className="border-border size-5 rounded-md border"
+                  className="border-border size-6 rounded-md border"
                   style={{ backgroundColor: color }}
                 >
                   <span className="sr-only">{color}</span>
@@ -730,14 +730,14 @@ function CreateOrganizationWizardContent({
 
   return (
     <Dialog open={open} onOpenChange={handleRequestClose}>
-      <DialogContent className="bg-background top-0 left-0 grid h-dvh w-screen max-w-none! translate-x-0 translate-y-0 grid-rows-[auto_1fr_auto] gap-0 overflow-hidden rounded-none border-0 p-0 sm:top-[50%] sm:left-[50%] sm:h-[640px] sm:max-h-[92dvh] sm:w-[calc(100vw-4rem)] sm:max-w-2xl! sm:translate-x-[-50%] sm:translate-y-[-50%] sm:rounded-2xl sm:border [&>button]:top-5 [&>button]:right-5 sm:[&>button]:top-6 sm:[&>button]:right-6">
+      <DialogContent className="bg-background top-0 left-0 grid h-dvh w-screen max-w-none! translate-x-0 translate-y-0 grid-rows-[auto_1fr_auto] gap-0 overflow-hidden rounded-none border-0 p-0 sm:top-[50%] sm:left-[50%] sm:h-[640px] sm:max-h-[92dvh] sm:w-[calc(100vw-4rem)] sm:max-w-2xl! sm:translate-x-[-50%] sm:translate-y-[-50%] sm:rounded-2xl sm:border [&>button]:top-6 [&>button]:right-6 sm:[&>button]:top-6 sm:[&>button]:right-6">
         <DialogTitle className="sr-only">{t("title")}</DialogTitle>
         <DialogDescription className="sr-only">
           {t("description")}
         </DialogDescription>
 
         {/* Keeps the close button's row; the step is only announced. */}
-        <div className="h-14 sm:h-16">
+        <div className="h-16 sm:h-16">
           <span className="sr-only" aria-live="polite">
             {step + 1} / {TOTAL_STEPS}
           </span>
@@ -761,15 +761,15 @@ function CreateOrganizationWizardContent({
                   <h2
                     ref={focusStepHeading}
                     tabIndex={-1}
-                    className="outline-none mt-8 text-2xl leading-[1.15] font-semibold tracking-[-0.02em] text-balance sm:text-3xl"
+                    className="outline-none mt-8 text-2xl leading-7 sm:leading-9 font-semibold tracking-[-0.02em] text-balance sm:text-3xl"
                   >
                     {t("Details.title")}
                   </h2>
-                  <p className="text-muted-foreground mx-auto mt-3 max-w-[46ch] text-base leading-[1.6] text-balance">
+                  <p className="text-muted-foreground mx-auto mt-3 max-w-[46ch] text-base leading-6 text-balance">
                     {t("Details.subtitle")}
                   </p>
 
-                  <div className="mx-auto mt-10 w-full max-w-md">
+                  <div className="mx-auto mt-12 w-full max-w-md">
                     <div className="bg-card has-[:focus-visible]:ring-ring divide-y overflow-hidden rounded-xl border text-left has-[:focus-visible]:ring-2">
                       <FormField
                         control={form.control}
@@ -789,7 +789,7 @@ function CreateOrganizationWizardContent({
                               <Input
                                 autoFocus
                                 placeholder={t("Details.namePlaceholder")}
-                                className="placeholder:text-muted-foreground h-14 dark:bg-transparent border-0 bg-transparent px-0 shadow-none focus-visible:ring-0"
+                                className="placeholder:text-muted-foreground h-16 dark:bg-transparent border-0 bg-transparent px-0 shadow-none focus-visible:ring-0"
                                 {...field}
                               />
                             </FormControl>
@@ -814,7 +814,7 @@ function CreateOrganizationWizardContent({
                               <Input
                                 inputMode="url"
                                 placeholder={t("Details.urlPlaceholder")}
-                                className="placeholder:text-muted-foreground h-14 dark:bg-transparent border-0 bg-transparent px-0 shadow-none focus-visible:ring-0"
+                                className="placeholder:text-muted-foreground h-16 dark:bg-transparent border-0 bg-transparent px-0 shadow-none focus-visible:ring-0"
                                 {...field}
                               />
                             </FormControl>
@@ -823,7 +823,7 @@ function CreateOrganizationWizardContent({
                       />
                     </div>
                     {/* Reserved slot so the first message does not move the hint */}
-                    <div className="mt-2 flex min-h-5 flex-col gap-1 text-left">
+                    <div className="mt-2 flex min-h-6 flex-col gap-1 text-left">
                       {/* Below the card, not <FormMessage> inside it, so the
                           card keeps its shape. Each field's error is its own
                           line, so both show at once and each field's
@@ -878,11 +878,11 @@ function CreateOrganizationWizardContent({
                 <h2
                   ref={focusStepHeading}
                   tabIndex={-1}
-                  className="outline-none text-2xl leading-[1.15] font-semibold tracking-[-0.02em] text-balance sm:text-3xl"
+                  className="outline-none text-2xl leading-7 sm:leading-9 font-semibold tracking-[-0.02em] text-balance sm:text-3xl"
                 >
                   {t("Logo.title")}
                 </h2>
-                <p className="text-muted-foreground mx-auto mt-3 max-w-[46ch] text-base leading-[1.6] text-balance">
+                <p className="text-muted-foreground mx-auto mt-3 max-w-[46ch] text-base leading-6 text-balance">
                   {isResolvingLogo
                     ? t("Logo.generating")
                     : logoUrl
@@ -916,12 +916,12 @@ function CreateOrganizationWizardContent({
                       aria-labelledby={logoDropzoneTitleId}
                       aria-describedby={logoHintId}
                       aria-busy={isUploadingLogo || undefined}
-                      className="cursor-pointer gap-1 px-6 py-10"
+                      className="cursor-pointer gap-1 px-6 py-12"
                     >
                       {isUploadingLogo ? (
-                        <Loader2 className="text-muted-foreground mb-2 size-5 animate-spin motion-reduce:animate-pulse" />
+                        <Loader2 className="text-muted-foreground mb-2 size-6 animate-spin motion-reduce:animate-pulse" />
                       ) : (
-                        <CloudUpload className="mb-2 size-5" />
+                        <CloudUpload className="mb-2 size-6" />
                       )}
                       <span id={logoDropzoneTitleId} className="font-medium">
                         {t("Logo.dropzone")}
@@ -961,7 +961,7 @@ function CreateOrganizationWizardContent({
                           type="button"
                           variant="outline"
                           size="lg"
-                          className="h-11 px-6"
+                          className="h-12 px-6"
                           loading={isUploadingLogo}
                         >
                           <CloudUpload className="size-4" />
@@ -982,7 +982,7 @@ function CreateOrganizationWizardContent({
                 <div className="flex min-h-24 flex-none items-center justify-center">
                   {brand.status === "completed" ? (
                     <div className="bg-muted border-border flex size-24 items-center justify-center rounded-lg border transition-colors duration-200">
-                      <Check className="text-foreground animate-in fade-in-0 size-7 duration-200" />
+                      <Check className="text-foreground animate-in fade-in-0 size-8 duration-200" />
                     </div>
                   ) : brand.status === "failed" ? (
                     <div className="bg-muted flex size-24 items-center justify-center rounded-lg border">
@@ -998,12 +998,12 @@ function CreateOrganizationWizardContent({
                 <h2
                   ref={focusStepHeading}
                   tabIndex={-1}
-                  className="outline-none mt-8 text-2xl leading-[1.15] font-semibold tracking-[-0.02em] text-balance sm:text-3xl"
+                  className="outline-none mt-8 text-2xl leading-7 sm:leading-9 font-semibold tracking-[-0.02em] text-balance sm:text-3xl"
                 >
                   {t("Brand.title")}
                 </h2>
 
-                <p className="text-muted-foreground mx-auto mt-3 max-w-[46ch] text-base leading-[1.6] text-balance">
+                <p className="text-muted-foreground mx-auto mt-3 max-w-[46ch] text-base leading-6 text-balance">
                   {brand.status === "completed"
                     ? brandDomain
                       ? t("Brand.generated", { domain: brandDomain })
@@ -1020,9 +1020,9 @@ function CreateOrganizationWizardContent({
                       <button
                         type="button"
                         aria-label={t("Brand.title")}
-                        className="focus-visible:ring-ring hit-area ml-1.5 inline-flex size-5 translate-y-[3px] items-center justify-center rounded-md outline-none focus-visible:ring-2"
+                        className="focus-visible:ring-ring hit-area ml-2 inline-flex size-6 translate-y-[3px] items-center justify-center rounded-md outline-none focus-visible:ring-2"
                       >
-                        <Info className="text-muted-foreground hover:text-foreground size-3.5 transition-colors duration-200" />
+                        <Info className="text-muted-foreground hover:text-foreground size-4 transition-colors duration-200" />
                       </button>
                     </PopoverTrigger>
                     <PopoverContent
@@ -1052,11 +1052,11 @@ function CreateOrganizationWizardContent({
                 )}
 
                 {brand.status === "failed" && (
-                  <div className="mt-10">
+                  <div className="mt-12">
                     <Button
                       variant="outline"
                       size="lg"
-                      className="h-11 px-6"
+                      className="h-12 px-6"
                       onClick={() => {
                         if (normalizedUrl) {
                           void brand.generate({
@@ -1079,29 +1079,29 @@ function CreateOrganizationWizardContent({
                 {/* Tighter than the setup steps: this slide stacks the link
                     row AND the email box, and with a two-line title it must
                     still fit the stage without scrolling. */}
-                <div className="flex min-h-14 flex-none items-center justify-center">
-                  <div className="bg-muted border-border flex size-14 items-center justify-center rounded-lg border">
+                <div className="flex min-h-16 flex-none items-center justify-center">
+                  <div className="bg-muted border-border flex size-16 items-center justify-center rounded-lg border">
                     <Check className="text-foreground animate-in fade-in-0 size-6 duration-200" />
                   </div>
                 </div>
                 <h2
                   ref={focusStepHeading}
                   tabIndex={-1}
-                  className="outline-none mt-4 text-2xl leading-[1.15] font-semibold tracking-[-0.02em] text-balance sm:text-3xl"
+                  className="outline-none mt-4 text-2xl leading-7 sm:leading-9 font-semibold tracking-[-0.02em] text-balance sm:text-3xl"
                 >
                   {organizationName
                     ? t("Invite.title", { organization: organizationName })
                     : t("Invite.titleFallback")}
                 </h2>
-                <p className="text-muted-foreground mx-auto mt-2 max-w-[46ch] text-base leading-[1.6] text-balance">
+                <p className="text-muted-foreground mx-auto mt-2 max-w-[46ch] text-base leading-6 text-balance">
                   {t("Invite.subtitle")}
                 </p>
 
-                <div className="mx-auto mt-5 w-full max-w-md">
+                <div className="mx-auto mt-6 w-full max-w-md">
                   <Label htmlFor={`${inviteFieldsId}-link`} className="mb-2">
                     {t("Invite.linkLabel")}
                   </Label>
-                  <div className="bg-card-background has-[:focus-visible]:ring-ring flex h-14 items-center gap-3 rounded-xl border pr-2 pl-4 has-[:focus-visible]:ring-2">
+                  <div className="bg-card-background has-[:focus-visible]:ring-ring flex h-16 items-center gap-3 rounded-xl border pr-2 pl-4 has-[:focus-visible]:ring-2">
                     <Link2 className="text-muted-foreground size-4 shrink-0" />
                     <Input
                       id={`${inviteFieldsId}-link`}
@@ -1118,7 +1118,7 @@ function CreateOrganizationWizardContent({
                         type="button"
                         variant="ghost"
                         size="sm"
-                        className="ml-auto h-9 shrink-0 transition-colors duration-200"
+                        className="ml-auto h-8 shrink-0 transition-colors duration-200"
                         disabled={isCreatingLink || isLeaving}
                         onClick={() => void mintInviteLink()}
                       >
@@ -1132,7 +1132,7 @@ function CreateOrganizationWizardContent({
                         type="button"
                         variant="ghost"
                         size="sm"
-                        className="ml-auto h-9 shrink-0 transition-colors duration-200"
+                        className="ml-auto h-8 shrink-0 transition-colors duration-200"
                         disabled={!inviteLink || isCreatingLink || isLeaving}
                         onClick={() => void handleCopyLink()}
                         aria-label={
@@ -1171,7 +1171,7 @@ function CreateOrganizationWizardContent({
                     value={emails}
                     onChange={(event) => setEmails(event.target.value)}
                     placeholder={t("Invite.emailsPlaceholder")}
-                    className="bg-card-background dark:bg-card-background min-h-14 resize-none rounded-xl border px-4 py-3 shadow-none"
+                    className="bg-card-background dark:bg-card-background min-h-16 resize-none rounded-xl border px-4 py-3 shadow-none"
                   />
                   <div className="mt-2 flex items-center justify-between gap-3">
                     <p
@@ -1184,7 +1184,7 @@ function CreateOrganizationWizardContent({
                       type="button"
                       variant="outline"
                       size="sm"
-                      className="h-9 shrink-0"
+                      className="h-8 shrink-0"
                       disabled={!emails.trim() || isLeaving}
                       loading={isSendingInvites}
                       onClick={() => void handleSendInvites()}
@@ -1199,14 +1199,14 @@ function CreateOrganizationWizardContent({
         </div>
 
         {/* Footer — exactly one filled action on screen */}
-        <div className="bg-background flex items-center justify-between gap-3 px-6 py-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] sm:px-8 sm:py-6 sm:pb-6">
+        <div className="bg-background flex items-center justify-between gap-3 px-6 py-6 pb-[max(1.25rem,env(safe-area-inset-bottom))] sm:px-8 sm:py-6 sm:pb-6">
           {/* Back stops at the last setup step. Past it there is nothing left
               to configure, and the organization already exists — offering
               "Back" there would imply the creation can be undone. */}
           {step > 0 && step < SUCCESS_STEP ? (
             <Button
               variant="ghost"
-              className="text-muted-foreground h-11 px-4"
+              className="text-muted-foreground h-12 px-4"
               onClick={() => setStep((current) => current - 1)}
               disabled={isBusy}
             >
@@ -1217,7 +1217,7 @@ function CreateOrganizationWizardContent({
             <Button
               type="button"
               variant="ghost"
-              className="text-muted-foreground h-11 px-4"
+              className="text-muted-foreground h-12 px-4"
               onClick={() => handleRequestClose(false)}
               disabled={isBusy}
               data-testid="create-org-wizard-back"
@@ -1235,7 +1235,7 @@ function CreateOrganizationWizardContent({
               form="create-org-details"
               variant="primary"
               size="lg"
-              className="h-11 px-6"
+              className="h-12 px-6"
               disabled={isBusy}
               loading={isCreatingOrg}
             >
@@ -1250,7 +1250,7 @@ function CreateOrganizationWizardContent({
             <Button
               variant="primary"
               size="lg"
-              className="h-11 px-6"
+              className="h-12 px-6"
               onClick={handleLogoContinue}
               disabled={isBusy}
             >
@@ -1264,7 +1264,7 @@ function CreateOrganizationWizardContent({
             <Button
               variant="primary"
               size="lg"
-              className="h-11 px-6"
+              className="h-12 px-6"
               onClick={handleBrandContinue}
               disabled={isBusy}
             >
@@ -1275,7 +1275,7 @@ function CreateOrganizationWizardContent({
             <Button
               variant="primary"
               size="lg"
-              className="h-11 w-full px-6"
+              className="h-12 w-full px-6"
               onClick={() => handleRequestClose(false)}
               disabled={isBusy}
               loading={isLeaving}

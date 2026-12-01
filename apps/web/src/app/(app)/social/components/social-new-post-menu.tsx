@@ -109,7 +109,7 @@ export function SocialNewPostMenu({
           <Button
             type="button"
             size="sm"
-            className="h-11 shrink-0 md:h-10"
+            className="h-12 shrink-0 md:h-12"
             loading={isOpeningChat}
           >
             <Plus className="size-4" aria-hidden />
@@ -119,11 +119,11 @@ export function SocialNewPostMenu({
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end" className="w-72">
           <DropdownMenuItem
-            className="min-h-11 items-start"
+            className="min-h-12 items-start"
             onSelect={writeManually}
           >
-            <PenLine className="mt-0.5 size-4" aria-hidden />
-            <span className="flex flex-col gap-0.5">
+            <PenLine className="mt-1 size-4" aria-hidden />
+            <span className="flex flex-col gap-1">
               <span>{t("manual")}</span>
               <span className="text-muted-foreground text-xs">
                 {t("manualHint")}
@@ -131,11 +131,11 @@ export function SocialNewPostMenu({
             </span>
           </DropdownMenuItem>
           <DropdownMenuItem
-            className="min-h-11 items-start"
+            className="min-h-12 items-start"
             onSelect={postWithSokoBot}
           >
-            <Bot className="mt-0.5 size-4" aria-hidden />
-            <span className="flex flex-col gap-0.5">
+            <Bot className="mt-1 size-4" aria-hidden />
+            <span className="flex flex-col gap-1">
               <span>{t("sokoBot")}</span>
               <span className="text-muted-foreground text-xs">
                 {sokoBotId ? t("sokoBotHint") : t("sokoBotSetup")}

@@ -96,7 +96,7 @@ export function TeamStandupForm({
         <CardTitle>{t("title")}</CardTitle>
       </CardHeader>
       <CardContent>
-        <form onSubmit={handleSave} className="space-y-5">
+        <form onSubmit={handleSave} className="space-y-6">
           <div className="flex items-start justify-between gap-4">
             <div className="space-y-1">
               <Label htmlFor={`standup-on-${organizationId}`}>
@@ -217,7 +217,7 @@ export function TeamStandupForm({
             <p className="text-muted-foreground text-sm">{t("adminOnly")}</p>
           )}
         </form>
-        <div className="mt-6 border-t pt-5">
+        <div className="mt-6 border-t pt-6">
           <MyWeekSwitch included={includeMyWeek} />
         </div>
       </CardContent>

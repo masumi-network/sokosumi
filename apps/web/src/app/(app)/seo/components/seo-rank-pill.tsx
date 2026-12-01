@@ -34,7 +34,7 @@ export function SeoRankPill({ position }: { position: number }) {
   return (
     <span
       className={cn(
-        "inline-flex min-w-7 justify-center rounded-full px-2 py-0.5 text-xs font-medium tabular-nums",
+        "inline-flex min-w-8 justify-center rounded-full px-2 py-1 text-xs font-medium tabular-nums",
         BAND_CLASS[seoRankBand(position)],
       )}
     >

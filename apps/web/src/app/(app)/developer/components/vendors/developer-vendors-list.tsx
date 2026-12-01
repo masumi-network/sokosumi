@@ -28,7 +28,7 @@ function VendorAvatar({
   return (
     <Avatar
       data-testid={`vendor-logo-${theme}`}
-      className={cn("size-10 shrink-0", className)}
+      className={cn("size-12 shrink-0", className)}
     >
       <AvatarImage
         src={src}

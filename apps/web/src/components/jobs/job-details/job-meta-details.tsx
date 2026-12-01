@@ -125,7 +125,7 @@ function KeyValueRow({
 }) {
   if (layout === "column") {
     return (
-      <div className="flex flex-col items-start justify-start gap-1.5">
+      <div className="flex flex-col items-start justify-start gap-2">
         <span className="text-muted-foreground text-sm">{label}</span>
         <div className={cn("w-full text-left")}>{children}</div>
       </div>

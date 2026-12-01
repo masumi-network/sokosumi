@@ -109,7 +109,7 @@ export function SeoSiteSpeed({
                         // The detail row exists only while open.
                         aria-controls={isOpen ? detailId : undefined}
                         onClick={() => setOpen(isOpen ? null : row.url)}
-                        className="focus-visible:ring-ring inline-flex min-h-10 items-center gap-1.5 rounded-sm text-left font-medium break-all focus-visible:ring-2 focus-visible:outline-none sm:min-h-8"
+                        className="focus-visible:ring-ring inline-flex min-h-12 items-center gap-2 rounded-sm text-left font-medium break-all focus-visible:ring-2 focus-visible:outline-none sm:min-h-8"
                       >
                         {seoPageName(row.url, site, t("pages.home"))}
                         <ChevronDown

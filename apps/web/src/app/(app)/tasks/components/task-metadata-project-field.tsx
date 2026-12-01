@@ -132,15 +132,15 @@ export function TaskMetadataProjectField({
                 className={cn(
                   "focus-visible:ring-ring focus-visible:inset-ring-1 focus-visible:inset-ring-ring outline-none focus-visible:ring-2 aria-disabled:cursor-not-allowed",
                   ROW_TRIGGER_CLASS,
-                  selected && "pr-9",
+                  selected && "pr-8",
                 )}
               >
-                <span className="flex size-5 shrink-0 items-center justify-center">
+                <span className="flex size-6 shrink-0 items-center justify-center">
                   {selected ? (
                     <ProjectAvatar
                       name={selected.name}
                       logo={selected.logo}
-                      className="size-5 rounded-md"
+                      className="size-6 rounded-md"
                     />
                   ) : (
                     <FolderKanban
@@ -186,7 +186,7 @@ export function TaskMetadataProjectField({
                 data-current={current === null || undefined}
                 onSelect={() => handleSelect(null)}
               >
-                <span className="flex size-5 items-center justify-center">
+                <span className="flex size-6 items-center justify-center">
                   <FolderKanban
                     className="text-muted-foreground size-4"
                     aria-hidden
@@ -210,7 +210,7 @@ export function TaskMetadataProjectField({
                     <ProjectAvatar
                       name={project.name}
                       logo={project.logo}
-                      className="size-5 shrink-0 rounded-md"
+                      className="size-6 shrink-0 rounded-md"
                     />
                   </span>
                   <span className="flex-1 truncate">{project.name}</span>

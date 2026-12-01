@@ -140,7 +140,7 @@ export function SeoWorkspaceMenu({
             variant="outline"
             size="sm"
             title={t("manage")}
-            className="max-md:min-h-10 max-md:min-w-10"
+            className="max-md:min-h-12 max-md:min-w-12"
           >
             <MoreHorizontal className="size-4" />
             <span className="sr-only">{t("manage")}</span>

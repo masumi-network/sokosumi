@@ -520,7 +520,7 @@ function CompensationSection({
           {compensation.contractFileId ? (
             <Link
               href={`/drive/files/${encodeURIComponent(compensation.contractFileId)}`}
-              className="inline-flex items-center gap-1.5 underline-offset-4 hover:underline"
+              className="inline-flex items-center gap-2 underline-offset-4 hover:underline"
             >
               <FileText aria-hidden className="size-4" />
               {compensation.contractFileName ?? compensation.contractFileId}
@@ -563,7 +563,7 @@ function CompensationSection({
             {compensation.history.map((entry, index) => (
               <li
                 key={`${entry.at}-${index}`}
-                className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5 py-1.5"
+                className="flex flex-wrap items-baseline gap-x-3 gap-y-1 py-2"
               >
                 <span className="tabular-nums">{date(entry.at)}</span>
                 {entry.salary !== null ? (

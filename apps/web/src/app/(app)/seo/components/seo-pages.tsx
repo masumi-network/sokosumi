@@ -233,7 +233,7 @@ export function SeoPages({ model }: { model: SeoWorkspaceModel }) {
                   </div>
                   {totals.length ? (
                     // Two columns on a phone, like the query and keyword cards.
-                    <dl className="grid grid-cols-2 gap-x-4 gap-y-2 text-sm sm:flex sm:flex-wrap sm:gap-x-5">
+                    <dl className="grid grid-cols-2 gap-x-4 gap-y-2 text-sm sm:flex sm:flex-wrap sm:gap-x-6">
                       {totals.map(({ key, value }) => (
                         <div key={key}>
                           <dt className="text-muted-foreground text-xs">

@@ -56,7 +56,7 @@ import { ConfirmRemove } from "./confirm-remove";
 import { Field } from "./field";
 
 const STATUSES: CompanyRoundStatus[] = ["PLANNED", "OPEN", "CLOSED"];
-const ROW = "flex min-h-14 items-center gap-3 px-3 py-2";
+const ROW = "flex min-h-16 items-center gap-3 px-3 py-2";
 /** The room folder the Fundraising page shows and uploads into. */
 const ROOM_DOCUMENTS_FOLDER = "Documents";
 
@@ -304,7 +304,7 @@ function RoomDocuments({ room }: { room: Company["rooms"][number] }) {
   return (
     <li className={cn(HOLDER_ITEM_CLASS, "flex flex-col gap-2 p-3")}>
       <div className="flex flex-wrap items-center gap-2">
-        <span className="bg-quinary text-muted-foreground flex size-9 shrink-0 items-center justify-center rounded-md">
+        <span className="bg-quinary text-muted-foreground flex size-8 shrink-0 items-center justify-center rounded-md">
           <LockKeyhole aria-hidden className="size-4" />
         </span>
         <span className="flex min-w-0 flex-1 flex-col">
@@ -360,7 +360,7 @@ function RoomDocuments({ room }: { room: Company["rooms"][number] }) {
           {room.documents.map((file) => (
             <li
               key={file.path}
-              className="flex min-w-0 items-center gap-2 py-1.5"
+              className="flex min-w-0 items-center gap-2 py-2"
             >
               <File
                 aria-hidden
@@ -473,7 +473,7 @@ function RoundDialog({
             onChange={setInstrument}
           />
           <div className="grid gap-4 sm:grid-cols-2">
-            <div className="grid gap-1.5">
+            <div className="grid gap-2">
               <Label>{t("fields.status")}</Label>
               <Select
                 value={status}

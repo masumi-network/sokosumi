@@ -70,7 +70,7 @@ export function ProjectShareDialog({
           <DialogTitle>{t("title")}</DialogTitle>
           <DialogDescription>{t("description")}</DialogDescription>
         </DialogHeader>
-        <ul className="text-muted-foreground list-disc space-y-1 pl-5 text-sm">
+        <ul className="text-muted-foreground list-disc space-y-1 pl-6 text-sm">
           <li>{t("sees")}</li>
           <li>{t("neverSees")}</li>
           <li>{t("later")}</li>

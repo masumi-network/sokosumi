@@ -143,14 +143,14 @@ describe("auth aside", () => {
     const scroller = screen.getByTestId("auth-aside-scroll");
     const quote = screen.getByTestId("auth-aside-quote");
 
-    expect(scroller).toHaveClass("p-10");
+    expect(scroller).toHaveClass("p-12");
     expect(scroller).toHaveClass("xl:p-12");
     expect(scroller).not.toHaveClass("pb-44");
     expect(scroller).not.toHaveClass("xl:pb-48");
 
     expect(quote).toHaveClass("absolute");
-    expect(quote).toHaveClass("bottom-10");
-    expect(quote).toHaveClass("right-10");
+    expect(quote).toHaveClass("bottom-12");
+    expect(quote).toHaveClass("right-12");
     expect(quote).toHaveClass("xl:bottom-12");
     expect(quote).toHaveClass("xl:right-12");
     expect(root.contains(quote)).toBe(true);
@@ -161,7 +161,7 @@ describe("auth aside", () => {
       "utf8",
     );
     expect(background).toMatch(
-      /absolute top-10 right-10 z-10 xl:top-12 xl:right-12/,
+      /absolute top-12 right-12 z-10 xl:top-12 xl:right-12/,
     );
   });
 });

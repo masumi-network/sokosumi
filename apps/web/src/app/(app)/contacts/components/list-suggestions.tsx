@@ -180,9 +180,9 @@ function SuggestionRow({
   const meta = [row.role, row.organization, row.location].filter(Boolean);
   return (
     <li className="flex items-start gap-3 p-3">
-      <ContactAvatar name={row.name} className="mt-0.5 size-8" />
-      <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-        <div className="flex min-w-0 items-center gap-1.5">
+      <ContactAvatar name={row.name} className="mt-1 size-8" />
+      <div className="flex min-w-0 flex-1 flex-col gap-1">
+        <div className="flex min-w-0 items-center gap-2">
           <a
             href={row.profileUrl}
             target="_blank"
@@ -207,7 +207,7 @@ function SuggestionRow({
         <Button
           size="icon"
           variant="ghost"
-          className="size-10 md:size-8"
+          className="size-12 md:size-8"
           aria-label={t("dismiss", { name: row.name })}
           disabled={busy}
           onClick={onDismiss}

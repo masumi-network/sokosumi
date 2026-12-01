@@ -45,7 +45,7 @@ describe("TaskStatusBadge", () => {
     );
 
     const glyph = container.querySelector("svg");
-    expect(glyph?.parentElement).toHaveClass("size-3.5", "bg-semantic-warning");
+    expect(glyph?.parentElement).toHaveClass("size-4", "bg-semantic-warning");
     expect(glyph).toHaveClass("text-semantic-warning-foreground");
   });
 
@@ -55,7 +55,7 @@ describe("TaskStatusBadge", () => {
     );
 
     const glyph = container.querySelector("svg");
-    expect(glyph?.parentElement).toHaveClass("size-3.5", "bg-semantic-warning");
+    expect(glyph?.parentElement).toHaveClass("size-4", "bg-semantic-warning");
     expect(glyph).toHaveClass("text-semantic-warning-foreground");
   });
 
@@ -65,7 +65,7 @@ describe("TaskStatusBadge", () => {
     );
 
     const glyph = container.querySelector("svg");
-    expect(glyph?.parentElement).toHaveClass("size-3.5", "bg-semantic-warning");
+    expect(glyph?.parentElement).toHaveClass("size-4", "bg-semantic-warning");
     expect(glyph).toHaveClass("text-semantic-warning-foreground");
   });
 });

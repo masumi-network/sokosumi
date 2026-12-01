@@ -6,7 +6,7 @@ export function ArchivedTaskBackLink({ label }: { label: string }) {
   return (
     <Link
       href="/tasks/archived"
-      className="text-muted-foreground hover:text-foreground inline-flex w-fit items-center gap-1.5 text-sm transition-colors"
+      className="text-muted-foreground hover:text-foreground inline-flex w-fit items-center gap-2 text-sm transition-colors"
     >
       <ArrowLeft className="size-4" aria-hidden />
       {label}

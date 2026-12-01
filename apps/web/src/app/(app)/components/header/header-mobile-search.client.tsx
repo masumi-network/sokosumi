@@ -14,7 +14,7 @@ import { cn } from "@/lib/utils";
 
 /** Same chrome as `HeaderLeadingControl` mobile back. */
 const MOBILE_HEADER_BACK_BUTTON_CLASS =
-  "text-foreground press hover:bg-accent inline-flex size-10 shrink-0 items-center justify-center rounded-md";
+  "text-foreground press hover:bg-accent inline-flex size-12 shrink-0 items-center justify-center rounded-md";
 
 export function HeaderMobileSearchControl() {
   const t = useTranslations("App.Header.Search");
@@ -26,7 +26,7 @@ export function HeaderMobileSearchControl() {
     <>
       <button
         type="button"
-        className="press hover:bg-muted relative flex size-10 shrink-0 items-center justify-center rounded-full transition-colors md:hidden"
+        className="press hover:bg-muted relative flex size-12 shrink-0 items-center justify-center rounded-full transition-colors md:hidden"
         aria-label={t("open")}
         data-testid="header-mobile-search-trigger"
         onClick={openSearch}
@@ -56,7 +56,7 @@ export function HeaderMobileSearchControl() {
                   data-testid="header-mobile-search-dismiss"
                   onClick={collapse}
                 >
-                  <ChevronLeft className="size-5" aria-hidden />
+                  <ChevronLeft className="size-6" aria-hidden />
                 </button>
                 <Input
                   autoFocus
@@ -65,7 +65,7 @@ export function HeaderMobileSearchControl() {
                   placeholder={t("searchPlaceholder")}
                   aria-label={t("inputLabel")}
                   maxLength={HISTORY_SEARCH_MAX_LENGTH}
-                  className="h-10 flex-1"
+                  className="h-12 flex-1"
                 />
               </div>
             </div>,

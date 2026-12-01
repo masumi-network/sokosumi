@@ -54,7 +54,7 @@ function SeoPromptChips({
               key={prompt}
               type="button"
               // A quiet pill. On a phone an invisible band widens the hit area to 40px.
-              className="border-border text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:ring-ring press relative inline-flex min-h-7 max-w-full items-center rounded-full border px-2.5 py-0.5 text-start text-xs transition-colors outline-none focus-visible:ring-2 max-sm:min-h-8 max-sm:before:absolute max-sm:before:inset-x-0 max-sm:before:-inset-y-1 max-sm:before:content-['']"
+              className="border-border text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:ring-ring press relative inline-flex min-h-8 max-w-full items-center rounded-full border px-3 py-1 text-start text-xs transition-colors outline-none focus-visible:ring-2 max-sm:min-h-8 max-sm:before:absolute max-sm:before:inset-x-0 max-sm:before:-inset-y-1 max-sm:before:content-['']"
               onClick={() => onPick(t(`agent.prompts.${prompt}`))}
             >
               {t(`agent.prompts.${prompt}`)}
@@ -123,8 +123,8 @@ export function SeoChatComposer({
         // this page's own primary button.
         toolbarStart={
           // Who can read the chat sits next to Send, where it matters.
-          <span className="flex min-w-0 items-center gap-1.5 text-xs">
-            <Sharing className="size-3.5 shrink-0" />
+          <span className="flex min-w-0 items-center gap-2 text-xs">
+            <Sharing className="size-4 shrink-0" />
             <span className="min-w-0">
               {t(
                 sharing === "organization"

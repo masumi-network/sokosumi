@@ -70,11 +70,11 @@ export function NotificationPreferences({
     // groups below sit on it as white bordered blocks, like every other
     // settings page. A card here put four layers between the edge and a row.
     <div className="flex flex-col gap-6">
-      <header className="space-y-1.5">
+      <header className="space-y-2">
         {/* The route's top-level heading, so heading navigation, which is how
             a settings page is read, has a landmark to arrive at. Blocks below
             this one use `h2`. */}
-        <h1 className="text-lg leading-none font-semibold">{t("title")}</h1>
+        <h1 className="text-lg leading-5 font-semibold">{t("title")}</h1>
         <p className="text-muted-foreground text-sm">{t("description")}</p>
       </header>
       {/* Everything about delivery is in the one grid: what Sokosumi tells

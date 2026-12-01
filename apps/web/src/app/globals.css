@@ -38,8 +38,9 @@
   --text-2xs: 0.6875rem;
   --text-2xs--line-height: 1rem;
 
-  --radius-sm: calc(var(--radius) - 4px);
-  --radius-md: calc(var(--radius) - 2px);
+  --radius-xs: 0.25rem;
+  --radius-sm: calc(var(--radius) - 8px);
+  --radius-md: calc(var(--radius) - 4px);
   --radius-lg: var(--radius);
   --radius-xl: calc(var(--radius) + 4px);
   --color-background: var(--background);
@@ -293,7 +294,7 @@
    tones, black at (100 - N)% for Alpha N, and the white on-media steps over
    user media. */
 :root {
-  --radius: 0.625rem;
+  --radius: 0.75rem;
   --background: #ffffff; /* White */
   --foreground: #171717; /* Neutral 900 */
   --card: #ffffff; /* White */
@@ -403,7 +404,7 @@
    Iris does not change. The X flips to Neutral 50, since Neutral 950 is the
    page here. */
 .dark {
-  --radius: 0.625rem;
+  --radius: 0.75rem;
   --background: #0c0c0c; /* Neutral 950 */
   --foreground: #fafafa; /* Neutral 50 */
   --card: #0c0c0c; /* Neutral 950 */
@@ -598,7 +599,7 @@
       &::-webkit-scrollbar-thumb {
         min-width: 24px;
         min-height: 24px;
-        border: 3px solid transparent;
+        border: 4px solid transparent;
         border-radius: 999px;
         background-color: var(--scrollbar-thumb);
         background-clip: padding-box;
@@ -646,7 +647,7 @@
   box-sizing: border-box;
   min-width: 1.5rem;
   height: 1.5rem;
-  margin: 0.125rem 0.25rem;
+  margin: 0.25rem;
   border-radius: 9999px;
   /* Ink, not Iris: Iris on the light panel is 2.45:1 and needed an outline
      to pass 3:1 (WCAG 1.4.11). The text colour clears it on its own in
@@ -771,14 +772,14 @@ body:has(vercel-live-feedback) main[data-app-main]::after {
    It sets `position: relative`. `absolute` or `fixed` on the same element
    still wins: Tailwind emits single-property utilities after this one. A
    scroll container (`overflow-*-auto`) clips the ::after, so give the
-   container room (`-m-1.5 p-1.5`) or grow the control instead. */
+   container room (`-m-2 p-2`) or grow the control instead. */
 @utility hit-area {
   position: relative;
 
   &::after {
     content: "";
     position: absolute;
-    inset: min(0px, calc((100% - --spacing(10)) / 2));
+    inset: min(0px, calc((100% - --spacing(12)) / 2));
   }
 
   @variant md {
@@ -844,13 +845,13 @@ body:has(vercel-live-feedback) main[data-app-main]::after {
 
 @keyframes edge-top {
   to {
-    --edge-top: 20px;
+    --edge-top: 24px;
   }
 }
 
 @keyframes edge-bottom {
   from {
-    --edge-bottom: 20px;
+    --edge-bottom: 24px;
   }
   to {
     --edge-bottom: 0px;
@@ -1150,11 +1151,11 @@ time {
 [data-message-id][data-search-landed]::after {
   content: "";
   position: absolute;
-  top: 0.1875rem;
-  bottom: 0.1875rem;
+  top: 0.25rem;
+  bottom: 0.25rem;
   left: 0;
-  width: 3px;
-  border-radius: 3px;
+  width: 4px;
+  border-radius: 4px;
   background: var(--foreground);
   pointer-events: none;
   animation: chat-jump-rail var(--chat-jump-hold) ease-out forwards;

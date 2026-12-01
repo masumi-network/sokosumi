@@ -118,9 +118,9 @@ export function McpServersSection({
           type="button"
           onClick={() => setAdding((value) => !value)}
           aria-expanded={adding}
-          className="text-muted-foreground press hover:text-foreground inline-flex items-center gap-1.5 text-sm"
+          className="text-muted-foreground press hover:text-foreground inline-flex items-center gap-2 text-sm"
         >
-          <Plus aria-hidden className="size-3.5" />
+          <Plus aria-hidden className="size-4" />
           {t("addTitle")}
         </button>
         {adding ? (
@@ -161,7 +161,7 @@ function McpServerRow({
   const enabled = server.tools.filter((tool) => tool.enabled).length;
   return (
     <li className="rounded-lg border text-sm">
-      <div className="flex items-center gap-2 px-3 py-2.5">
+      <div className="flex items-center gap-2 px-3 py-3">
         <button
           type="button"
           onClick={() => setOpen((value) => !value)}
@@ -170,7 +170,7 @@ function McpServerRow({
         >
           <ChevronRight
             aria-hidden
-            className={`text-muted-foreground size-3.5 shrink-0 transition-transform ${open ? "rotate-90" : ""}`}
+            className={`text-muted-foreground size-4 shrink-0 transition-transform ${open ? "rotate-90" : ""}`}
           />
           <span className="min-w-0">
             <span className="block truncate font-medium">{server.name}</span>
@@ -188,23 +188,23 @@ function McpServerRow({
           type="button"
           variant="ghost"
           size="icon"
-          className="hit-area size-7"
+          className="hit-area size-8"
           aria-label={t("refresh", { name: server.name })}
           disabled={pending}
           onClick={onRefresh}
         >
-          <RefreshCw aria-hidden className="size-3.5" />
+          <RefreshCw aria-hidden className="size-4" />
         </Button>
         <Button
           type="button"
           variant="ghost"
           size="icon"
-          className="hit-area -mr-1.5 size-7"
+          className="hit-area -mr-2 size-8"
           aria-label={t("remove", { name: server.name })}
           disabled={pending}
           onClick={onRemove}
         >
-          <Trash2 aria-hidden className="size-3.5" />
+          <Trash2 aria-hidden className="size-4" />
         </Button>
       </div>
       {server.lastError ? (
@@ -235,7 +235,7 @@ function McpServerRow({
           {server.tools.map((tool) => (
             <li
               key={tool.name}
-              className="flex flex-col gap-2 px-3 py-2.5 sm:flex-row sm:items-center"
+              className="flex flex-col gap-2 px-3 py-3 sm:flex-row sm:items-center"
             >
               <div className="min-w-0 flex-1">
                 <p className="truncate font-mono text-xs">{tool.name}</p>
@@ -331,7 +331,7 @@ function AddMcpServerForm({
         if (ready) submit();
       }}
     >
-      <div className="space-y-1.5">
+      <div className="space-y-2">
         <Label htmlFor="mcp-name">{t("nameLabel")}</Label>
         <Input
           id="mcp-name"
@@ -341,7 +341,7 @@ function AddMcpServerForm({
           autoComplete="off"
         />
       </div>
-      <div className="space-y-1.5">
+      <div className="space-y-2">
         <Label htmlFor="mcp-url">{t("urlLabel")}</Label>
         <Input
           id="mcp-url"
@@ -353,7 +353,7 @@ function AddMcpServerForm({
           autoComplete="off"
         />
       </div>
-      <div className="space-y-1.5">
+      <div className="space-y-2">
         <Label htmlFor="mcp-auth">{t("authLabel")}</Label>
         <Select
           value={authType}
@@ -371,7 +371,7 @@ function AddMcpServerForm({
         </Select>
       </div>
       {authType === "none" || authType === "oauth" ? null : (
-        <div className="space-y-1.5">
+        <div className="space-y-2">
           <Label htmlFor="mcp-secret">{t("keyLabel")}</Label>
           <div className="flex gap-2">
             {authType === "header" ? (

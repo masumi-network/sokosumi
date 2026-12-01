@@ -318,14 +318,14 @@ export function InvoiceForm({ prices }: InvoiceFormProps) {
 
           {isBillingLoading ? (
             <div className="grid gap-4 sm:grid-cols-2">
-              <Skeleton className="h-14 w-full" />
-              <Skeleton className="h-14 w-full" />
+              <Skeleton className="h-16 w-full" />
+              <Skeleton className="h-16 w-full" />
             </div>
           ) : null}
 
           {!isBillingLoading && billingLoadError ? (
             <p className="text-destructive flex items-start gap-2 text-sm">
-              <AlertCircle className="mt-0.5 size-4 shrink-0" />
+              <AlertCircle className="mt-1 size-4 shrink-0" />
               <span>
                 <span className="font-medium">
                   {t("Form.billingLoadErrorTitle")}.{" "}

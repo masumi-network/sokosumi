@@ -22,7 +22,7 @@ export interface FileChipProps extends React.ComponentPropsWithoutRef<"a"> {
   mediaType?: string | null;
   size?: number | bigint | null;
   /**
-   * Tailwind size class (e.g., `size-8`, `size-10`). Defaults to `size-10`.
+   * Tailwind size class (e.g., `size-8`, `size-12`). Defaults to `size-12`.
    */
   sizeClass?: string;
   /**
@@ -102,7 +102,7 @@ export function FileChip(props: FileChipProps) {
     mediaType,
     size,
     className,
-    sizeClass = "size-10",
+    sizeClass = "size-12",
     iconPx = 40,
     variant = "two-line",
     title,

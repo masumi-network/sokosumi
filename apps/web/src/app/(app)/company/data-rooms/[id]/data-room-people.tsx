@@ -140,7 +140,7 @@ export function DataRoomPeople({
           onChange={(event) => setEmails(event.target.value)}
         />
         <div className="grid gap-3 md:grid-cols-2">
-          <div className="grid gap-1.5">
+          <div className="grid gap-2">
             <Label htmlFor={expiresId}>{t("expiresLabel")}</Label>
             <DataRoomDateField
               id={expiresId}
@@ -151,7 +151,7 @@ export function DataRoomPeople({
             />
           </div>
           {topFolders.length > 0 ? (
-            <fieldset className="grid gap-1.5">
+            <fieldset className="grid gap-2">
               <legend className="text-sm font-medium">
                 {t("foldersLabel")}
               </legend>

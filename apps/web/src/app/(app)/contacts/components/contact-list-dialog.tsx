@@ -101,7 +101,7 @@ export function ContactListDialog({
         className="sm:max-w-md"
         onCloseAutoFocus={onCloseAutoFocus}
       >
-        <form onSubmit={handleSubmit} className="grid gap-5">
+        <form onSubmit={handleSubmit} className="grid gap-6">
           <DialogHeader>
             <DialogTitle>
               {companies
@@ -138,7 +138,7 @@ export function ContactListDialog({
                 <label
                   key={option}
                   className={cn(
-                    "has-focus-visible:ring-ring flex size-10 cursor-pointer items-center justify-center rounded-full has-focus-visible:ring-2 md:size-8",
+                    "has-focus-visible:ring-ring flex size-12 cursor-pointer items-center justify-center rounded-full has-focus-visible:ring-2 md:size-8",
                     color === option ? "bg-quaternary" : "hover:bg-quinary",
                   )}
                 >
@@ -185,7 +185,7 @@ export function ContactListDialog({
                 id="contact-list-smart"
                 checked={smart}
                 onCheckedChange={(checked) => setSmart(checked === true)}
-                className="mt-0.5"
+                className="mt-1"
               />
               <div className="grid gap-1">
                 <Label htmlFor="contact-list-smart">{t("smart")}</Label>

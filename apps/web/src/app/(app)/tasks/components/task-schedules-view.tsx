@@ -222,7 +222,7 @@ export function TaskSchedulesView({
             {canCreate ? (
               <Button
                 // 40px like the search field and view switch while the toolbar is stacked.
-                className="h-10 @2xl/page-toolbar:h-8"
+                className="h-12 @2xl/page-toolbar:h-8"
                 onClick={() => setIsCreateOpen(true)}
                 size="sm"
               >

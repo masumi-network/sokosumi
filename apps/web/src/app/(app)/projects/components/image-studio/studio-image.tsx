@@ -129,12 +129,12 @@ export function StudioImage({
     return (
       <span
         className={cn(
-          "bg-muted text-muted-foreground flex size-full flex-col items-center justify-center gap-1.5 p-3 text-center",
+          "bg-muted text-muted-foreground flex size-full flex-col items-center justify-center gap-2 p-3 text-center",
           className,
         )}
       >
         <ImageOff aria-hidden className="size-4" />
-        <span className="text-xs leading-snug">
+        <span className="text-xs leading-4">
           {outcome === "gone"
             ? labels.bytesUnavailable
             : labels.imageUnreadable}

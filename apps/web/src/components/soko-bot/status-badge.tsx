@@ -53,7 +53,7 @@ export function StatusBadge({
   return (
     <span
       className={cn(
-        "inline-flex h-5 shrink-0 items-center gap-1.5 whitespace-nowrap rounded border px-1.5 text-xs font-medium leading-none",
+        "inline-flex h-6 shrink-0 items-center gap-2 whitespace-nowrap rounded border px-2 text-xs font-medium leading-3",
         SURFACE_CLASS,
         statusToneTextClass(tone),
         className,
@@ -62,7 +62,7 @@ export function StatusBadge({
       <span
         aria-hidden
         className={cn(
-          "size-1.5 shrink-0 rounded-full",
+          "size-2 shrink-0 rounded-full",
           STATUS_TONE_DOT_CLASS[tone],
           live && "motion-safe:animate-pulse",
         )}

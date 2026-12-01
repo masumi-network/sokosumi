@@ -731,7 +731,7 @@ describe("RoomsClient room header chrome", () => {
     // The face fills its mark box: 24 px on a phone, the 20 px box from md.
     expect(face.querySelector("[data-slot=avatar]")).toHaveClass(
       "size-6",
-      "md:size-5",
+      "md:size-6",
     );
     expect(face).toHaveAttribute("aria-hidden", "true");
     expect(heading).toHaveAccessibleName("Bob");

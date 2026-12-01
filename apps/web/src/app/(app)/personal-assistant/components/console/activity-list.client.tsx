@@ -90,18 +90,18 @@ function ActivityRow({
         type="button"
         onClick={() => setOpen((value) => !value)}
         aria-expanded={open}
-        className="press hover:bg-accent flex w-full items-center gap-3 px-4 py-2.5 text-left transition-colors"
+        className="press hover:bg-accent flex w-full items-center gap-3 px-4 py-3 text-left transition-colors"
       >
         <ChevronRight
           aria-hidden
           className={cn(
-            "text-muted-foreground size-3.5 shrink-0 transition-transform",
+            "text-muted-foreground size-4 shrink-0 transition-transform",
             open && "rotate-90",
           )}
         />
         <span
           aria-hidden
-          className={cn("size-1.5 shrink-0 rounded-full", statusDotClass(turn))}
+          className={cn("size-2 shrink-0 rounded-full", statusDotClass(turn))}
         />
         {/* Only the name ellipsizes. The outcome and approval mark sit
             outside it and wrap under a long name; each can break across

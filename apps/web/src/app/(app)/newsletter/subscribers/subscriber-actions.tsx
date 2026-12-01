@@ -110,7 +110,7 @@ export function SubscriberActions({
             ref={trigger}
             size="icon"
             variant="ghost"
-            className="size-10 md:size-8"
+            className="size-12 md:size-8"
             aria-label={t("rowActions", { email: subscriber.email })}
           >
             <MoreHorizontal />

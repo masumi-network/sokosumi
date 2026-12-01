@@ -42,7 +42,7 @@ export async function AdsMarketSection({
   const { profile } = loaded.value;
   return (
     <AdsMarketRefresh shownUpdatedAt={profile?.updatedAt ?? null}>
-      <div className="flex flex-col gap-10">
+      <div className="flex flex-col gap-12">
         {readOnly ? (
           profile ? (
             <p className="text-muted-foreground text-sm">

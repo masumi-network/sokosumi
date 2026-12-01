@@ -74,7 +74,7 @@ export function SearchAdCard({
     <figure
       aria-label={t("searchLabel")}
       className={cn(
-        "bg-background flex flex-col gap-1 rounded-xl border p-5 sm:p-6",
+        "bg-background flex flex-col gap-1 rounded-xl border p-6 sm:p-6",
         className,
       )}
     >
@@ -91,7 +91,7 @@ export function SearchAdCard({
           </p>
         </div>
       </div>
-      <p className="text-foreground mt-2 text-lg leading-snug text-pretty">
+      <p className="text-foreground mt-2 text-lg leading-6 text-pretty">
         {ad.headline}
       </p>
       <p className="text-muted-foreground text-sm text-pretty">
@@ -103,7 +103,7 @@ export function SearchAdCard({
         </p>
       ) : null}
       {ad.sitelinks.length > 0 ? (
-        <ul className="mt-2 flex flex-wrap gap-x-5 gap-y-1">
+        <ul className="mt-2 flex flex-wrap gap-x-6 gap-y-1">
           {ad.sitelinks.map((text, index) => (
             <li key={`${index}:${text}`} className="text-foreground text-sm">
               {text}
@@ -274,7 +274,7 @@ function Logo({ name, src }: { name: string; src: string | null }) {
   return (
     <img
       alt=""
-      className="size-9 shrink-0 rounded-full object-cover"
+      className="size-8 shrink-0 rounded-full object-cover"
       decoding="async"
       referrerPolicy="no-referrer"
       src={src}
@@ -286,7 +286,7 @@ function Initial({ text }: { text: string }) {
   return (
     <span
       aria-hidden
-      className="bg-muted text-muted-foreground flex size-9 shrink-0 items-center justify-center rounded-full text-sm font-medium uppercase"
+      className="bg-muted text-muted-foreground flex size-8 shrink-0 items-center justify-center rounded-full text-sm font-medium uppercase"
     >
       {text.charAt(0)}
     </span>

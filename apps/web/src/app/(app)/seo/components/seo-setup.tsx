@@ -158,7 +158,7 @@ export function SeoSetupCard({
                   {t("setup.pageCount", { count: pages.length })}
                   <ChevronDown
                     aria-hidden
-                    className="size-3.5 group-data-[state=open]:rotate-180"
+                    className="size-4 group-data-[state=open]:rotate-180"
                   />
                 </Button>
               </CollapsibleTrigger>
@@ -169,7 +169,7 @@ export function SeoSetupCard({
           body={
             setup.page === "done" ? (
               <CollapsibleContent>
-                <ul className="space-y-1.5 py-1">
+                <ul className="space-y-2 py-1">
                   {pages.map((page) => (
                     <li key={page.id}>
                       <SeoPageLink url={page.url} />
@@ -242,8 +242,8 @@ export function SeoSetupCard({
             body={
               setup.failed ? (
                 // The failure sits on the step whose button runs the check again.
-                <span className="text-destructive flex items-start gap-1.5">
-                  <CircleAlert className="mt-0.5 size-4 shrink-0" />
+                <span className="text-destructive flex items-start gap-2">
+                  <CircleAlert className="mt-1 size-4 shrink-0" />
                   {t("setup.checkFailed")}
                 </span>
               ) : (

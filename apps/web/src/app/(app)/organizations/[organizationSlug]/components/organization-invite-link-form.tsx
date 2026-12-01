@@ -114,9 +114,9 @@ export function OrganizationInviteLinkForm({
   return (
     <form
       onSubmit={handleSubmit}
-      className="flex flex-col gap-5 rounded-lg border p-6"
+      className="flex flex-col gap-6 rounded-lg border p-6"
     >
-      <div className="grid gap-5 sm:grid-cols-2">
+      <div className="grid gap-6 sm:grid-cols-2">
         <div className="flex flex-col gap-2">
           <Label htmlFor="invite-link-expires-in-days">
             {t("expiresInDaysLabel")}
@@ -168,7 +168,7 @@ export function OrganizationInviteLinkForm({
       <div className="flex items-center justify-end gap-2">
         {copiedUrl ? (
           <span className="text-muted-foreground flex items-center gap-1 text-xs">
-            <Check className="size-3.5" />
+            <Check className="size-4" />
             {t("copied")}
           </span>
         ) : null}

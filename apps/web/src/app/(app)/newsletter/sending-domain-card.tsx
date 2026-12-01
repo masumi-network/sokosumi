@@ -513,7 +513,7 @@ function ConnectedDomain({
                     {t("troubleshooting.title")}
                   </AccordionTrigger>
                   <AccordionContent>
-                    <ul className="text-muted-foreground list-disc space-y-1 ps-5 text-sm">
+                    <ul className="text-muted-foreground list-disc space-y-1 ps-6 text-sm">
                       <li>{t("troubleshooting.host")}</li>
                       <li>{t("troubleshooting.quotes")}</li>
                       <li>{t("troubleshooting.propagation")}</li>
@@ -1032,7 +1032,7 @@ function ProviderTips() {
         <p className="text-muted-foreground text-sm text-pretty">
           {t("providerTips.description")}
         </p>
-        <ul className="text-muted-foreground list-disc space-y-1 ps-5 text-sm">
+        <ul className="text-muted-foreground list-disc space-y-1 ps-6 text-sm">
           <li>{t("providerTips.common.host")}</li>
           <li>{t("providerTips.common.quotes")}</li>
           <li>{t("providerTips.common.apex")}</li>
@@ -1055,7 +1055,7 @@ function ProviderTips() {
                 {t(`providerTips.providers.${provider}.name`)}
               </AccordionTrigger>
               <AccordionContent>
-                <ul className="text-muted-foreground list-disc space-y-1 ps-5">
+                <ul className="text-muted-foreground list-disc space-y-1 ps-6">
                   <li>{t(`providerTips.providers.${provider}.host`)}</li>
                   <li>{t(`providerTips.providers.${provider}.extra`)}</li>
                 </ul>

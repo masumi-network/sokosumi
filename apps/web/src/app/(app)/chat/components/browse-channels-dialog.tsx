@@ -79,12 +79,12 @@ export function BrowseChannelsDialog({
           size="icon"
           className={
             triggerClassName ??
-            "text-muted-foreground press hover:bg-sidebar-accent hover:text-sidebar-accent-foreground relative size-8 rounded-md after:absolute after:-inset-1.5 md:size-7 md:after:-inset-0.5"
+            "text-muted-foreground press hover:bg-sidebar-accent hover:text-sidebar-accent-foreground relative size-8 rounded-md after:absolute after:-inset-2 md:size-8 md:after:-inset-1"
           }
           aria-label={t("trigger")}
           title={t("trigger")}
         >
-          <List className="size-5 md:size-3.5" aria-hidden />
+          <List className="size-6 md:size-4" aria-hidden />
         </Button>
       </DialogTrigger>
       <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-hidden shadow-none sm:max-w-lg">
@@ -98,7 +98,7 @@ export function BrowseChannelsDialog({
             value={query}
             onChange={(event) => setQuery(event.target.value)}
             placeholder={t("searchPlaceholder")}
-            className="h-10 pl-9"
+            className="h-12 pl-8"
             aria-label={t("searchPlaceholder")}
           />
         </div>
@@ -122,18 +122,18 @@ export function BrowseChannelsDialog({
                 return (
                   <li
                     key={room.id}
-                    className="press hover:bg-accent transition-colors flex items-start gap-3 rounded-md px-3 py-2.5"
+                    className="press hover:bg-accent transition-colors flex items-start gap-3 rounded-md px-3 py-3"
                   >
                     <ChannelDiscoverabilityIcon
                       discoverability={room.discoverability}
-                      className="text-muted-foreground mt-0.5 size-4 shrink-0"
+                      className="text-muted-foreground mt-1 size-4 shrink-0"
                     />
                     <div className="min-w-0 flex-1">
                       <p className="truncate text-sm font-medium">
                         {room.name}
                       </p>
                       {room.topic ? (
-                        <p className="text-muted-foreground mt-0.5 line-clamp-2 text-xs">
+                        <p className="text-muted-foreground mt-1 line-clamp-2 text-xs">
                           {room.topic}
                         </p>
                       ) : null}
@@ -145,7 +145,7 @@ export function BrowseChannelsDialog({
                       type="button"
                       size="sm"
                       variant="outline"
-                      className="h-7 shrink-0 px-2.5 text-xs"
+                      className="h-8 shrink-0 px-3 text-xs"
                       disabled={joiningRoomId !== null}
                       loading={isJoining}
                       onClick={() => handleJoin(room)}

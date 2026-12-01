@@ -92,7 +92,7 @@ export function SocialDayAddButton({
   if (size === "label") {
     return (
       <Button
-        className={cn("min-h-11", className)}
+        className={cn("min-h-12", className)}
         size="sm"
         type="button"
         variant="outline"
@@ -197,7 +197,7 @@ export function SocialWeekNumberSlot() {
         ? createPortal(
             <span
               aria-hidden
-              className="text-muted-foreground absolute end-full top-1 flex h-5 w-8 items-center justify-center text-2xs tabular-nums"
+              className="text-muted-foreground absolute end-full top-1 flex h-6 w-8 items-center justify-center text-2xs tabular-nums"
               data-testid="calendar-week-number"
               title={label ?? undefined}
             >
@@ -234,7 +234,7 @@ function SocialDayList({
       className="bg-background flex flex-col gap-2 rounded-lg border border-border p-3"
       data-testid="calendar-day-list"
     >
-      <div className="flex min-h-11 items-center justify-between gap-2">
+      <div className="flex min-h-12 items-center justify-between gap-2">
         <h3
           className={cn(
             "text-sm font-semibold",
@@ -358,7 +358,7 @@ export function SocialMobileCalendar({
             </span>
           ))}
         </div>
-        <div className="grid grid-cols-7 gap-0.5 sm:grid-cols-[1.5rem_repeat(7,minmax(0,1fr))]">
+        <div className="grid grid-cols-7 gap-1 sm:grid-cols-[1.5rem_repeat(7,minmax(0,1fr))]">
           {gridDays.flatMap((dayKey, index) => {
             const dayItems = byDay.get(dayKey) ?? [];
             const attention = dayItems.filter(needsAttention).length;
@@ -398,7 +398,7 @@ export function SocialMobileCalendar({
                 >
                   {Number(dayKey.slice(8))}
                 </span>
-                <span aria-hidden className="flex h-1.5 items-center gap-0.5">
+                <span aria-hidden className="flex h-2 items-center gap-1">
                   {/* A post waiting on the reader is a diamond, not only a red dot. */}
                   {dayItems
                     .toSorted(
@@ -415,7 +415,7 @@ export function SocialMobileCalendar({
                       />
                     ))}
                   {dayItems.length > 3 ? (
-                    <span className="text-2xs leading-none">+</span>
+                    <span className="text-2xs leading-3">+</span>
                   ) : null}
                 </span>
               </button>

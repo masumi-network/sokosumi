@@ -59,7 +59,7 @@ export function StudioRating({
               aria-label={t(value === 1 ? "up" : "down")}
               aria-pressed={thumb === value}
               className={cn(
-                "size-10 md:size-8",
+                "size-12 md:size-8",
                 thumb === value && "border-foreground",
               )}
               disabled={busy}
@@ -88,7 +88,7 @@ export function StudioRating({
             {REASONS.map((reason) => (
               <Button
                 aria-pressed={reasons.includes(reason)}
-                className="h-10 px-3 md:h-8"
+                className="h-12 px-3 md:h-8"
                 disabled={busy}
                 key={reason}
                 onClick={() =>
@@ -141,7 +141,7 @@ export function StudioAssetMenu({
       <DropdownMenuTrigger asChild disabled={busy}>
         <Button
           aria-label={t("more")}
-          className="size-10 md:size-8"
+          className="size-12 md:size-8"
           size="icon"
           type="button"
         >

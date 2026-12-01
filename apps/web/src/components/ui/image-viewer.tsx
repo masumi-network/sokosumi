@@ -73,10 +73,10 @@ const PRINT_CLEANUP_FALLBACK_MS = 500;
 // aria-disabled, not disabled: a disabled button drops focus to the body,
 // and the arrow keys stop reaching the viewer after clicking to an end.
 const stepButtonClassName =
-  "absolute top-1/2 size-11 -translate-y-1/2 rounded-full bg-scrim-strong text-on-media hover:bg-scrim hover:text-on-media aria-disabled:cursor-default aria-disabled:opacity-50 aria-disabled:hover:bg-scrim-strong";
+  "absolute top-1/2 size-12 -translate-y-1/2 rounded-full bg-scrim-strong text-on-media hover:bg-scrim hover:text-on-media aria-disabled:cursor-default aria-disabled:opacity-50 aria-disabled:hover:bg-scrim-strong";
 
 export const toolbarButtonClassName =
-  "size-9 shrink-0 rounded-full text-on-media hover:bg-on-media-quaternary hover:text-on-media";
+  "size-8 shrink-0 rounded-full text-on-media hover:bg-on-media-quaternary hover:text-on-media";
 
 function clampZoom(zoom: number): number {
   return Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, zoom));
@@ -545,7 +545,7 @@ export function ImageViewer({
               variant="ghost"
               onClick={handlePrevious}
             >
-              <ChevronLeft className="size-5" aria-hidden="true" />
+              <ChevronLeft className="size-6" aria-hidden="true" />
             </Button>
             <Button
               type="button"
@@ -556,7 +556,7 @@ export function ImageViewer({
               variant="ghost"
               onClick={handleNext}
             >
-              <ChevronRight className="size-5" aria-hidden="true" />
+              <ChevronRight className="size-6" aria-hidden="true" />
             </Button>
           </>
         ) : null}

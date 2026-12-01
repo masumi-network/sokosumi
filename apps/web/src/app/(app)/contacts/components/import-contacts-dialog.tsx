@@ -98,7 +98,7 @@ export function ImportContactsDialog({ onClose }: { onClose: () => void }) {
         showCloseButton={!pending}
         className="app-scrollbar max-h-[90dvh] overflow-y-auto sm:max-w-lg"
       >
-        <form onSubmit={handleSubmit} className="grid min-w-0 gap-5">
+        <form onSubmit={handleSubmit} className="grid min-w-0 gap-6">
           <DialogHeader>
             <DialogTitle>{t("title")}</DialogTitle>
             <DialogDescription>
@@ -126,7 +126,7 @@ export function ImportContactsDialog({ onClose }: { onClose: () => void }) {
               ) : null}
             </dl>
           ) : (
-            <fieldset disabled={pending} className="grid min-w-0 gap-5">
+            <fieldset disabled={pending} className="grid min-w-0 gap-6">
               <fieldset className="grid min-w-0 gap-2">
                 <legend className="mb-2 text-sm font-medium">
                   {t("chooseTable")}

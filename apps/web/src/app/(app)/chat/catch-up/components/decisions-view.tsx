@@ -185,7 +185,7 @@ export function DecisionsView({
               testId="decisions-empty"
             />
           ) : (
-            <ul className="flex flex-col gap-0.5" data-testid="decisions">
+            <ul className="flex flex-col gap-1" data-testid="decisions">
               {matching.map((message) => {
                 const room = roomsById.get(message.roomId);
                 const roomName = room
@@ -205,7 +205,7 @@ export function DecisionsView({
                   >
                     <Link
                       href={chatRoomMessageHref(message.roomId, message.id)}
-                      className="flex min-w-0 flex-1 basis-full flex-col gap-0.5 text-sm outline-none sm:basis-0 after:absolute after:inset-0 after:rounded-md focus-visible:after:ring-2 focus-visible:after:ring-ring"
+                      className="flex min-w-0 flex-1 basis-full flex-col gap-1 text-sm outline-none sm:basis-0 after:absolute after:inset-0 after:rounded-md focus-visible:after:ring-2 focus-visible:after:ring-ring"
                     >
                       <span className="flex items-baseline gap-2">
                         <span className="truncate font-medium">

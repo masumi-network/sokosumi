@@ -223,7 +223,7 @@ export function StudioLightbox({
                   </label>
                   <Textarea
                     aria-label={labels.captionLabel}
-                    className="mt-1.5"
+                    className="mt-2"
                     id="studio-asset-caption"
                     maxLength={500}
                     onChange={(event) => onCaptionChange(event.target.value)}
@@ -527,7 +527,7 @@ function ImagePane({
   return (
     <figure className="bg-muted relative flex min-h-0 flex-1 items-center justify-center p-3">
       <StudioImage asset={asset} controls fit="contain" labels={labels} />
-      <figcaption className="bg-card-background text-foreground border-border absolute top-5 left-5 rounded-md border px-2 py-0.5 text-xs">
+      <figcaption className="bg-card-background text-foreground border-border absolute top-6 left-6 rounded-md border px-2 py-1 text-xs">
         {labels.version} {asset.version}
       </figcaption>
     </figure>
@@ -557,7 +557,7 @@ function Metadata({
   const model = resolveModel(catalog, asset.model);
 
   return (
-    <dl className="space-y-1.5 text-xs">
+    <dl className="space-y-2 text-xs">
       <Field label={labels.model}>
         <span className={cn(!model.known && "font-mono break-all")}>
           {model.label}

@@ -19,7 +19,7 @@ export function SeoGoogleAvatar({
 }) {
   return (
     <span className="relative shrink-0">
-      <Avatar className="bg-secondary size-9 border">
+      <Avatar className="bg-secondary size-8 border">
         {account?.pictureUrl ? (
           <AvatarImage
             src={account.pictureUrl}
@@ -35,7 +35,7 @@ export function SeoGoogleAvatar({
       {account?.pictureUrl ? (
         <span
           aria-hidden
-          className="bg-background absolute -right-1 -bottom-1 flex items-center justify-center rounded-full border p-0.5"
+          className="bg-background absolute -right-1 -bottom-1 flex items-center justify-center rounded-full border p-1"
         >
           <GoogleIcon size={GOOGLE_BADGE_SIZE} />
         </span>

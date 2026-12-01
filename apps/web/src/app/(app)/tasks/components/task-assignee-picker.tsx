@@ -56,9 +56,9 @@ interface TaskAssigneePickerProps {
 }
 
 const AVATAR_CLASS = {
-  trigger: "ring-border size-9 shrink-0 rounded-full ring-1",
+  trigger: "ring-border size-8 shrink-0 rounded-full ring-1",
   row: "size-6 shrink-0 rounded-full",
-  compact: "size-5 shrink-0 rounded-full",
+  compact: "size-6 shrink-0 rounded-full",
 } as const;
 
 const ORB_SIZE = { trigger: 36, row: 24, compact: 20 } as const;
@@ -79,7 +79,7 @@ export function AssigneeAvatar({
           <UserRound
             className={cn(
               "text-muted-foreground",
-              size === "trigger" ? "size-4" : "size-3.5",
+              size === "trigger" ? "size-4" : "size-4",
             )}
             aria-hidden
           />
@@ -358,12 +358,12 @@ function AssigneeFieldTrigger({
           aria-controls={listId}
           aria-label={accessibleName}
           disabled={disabled}
-          className="focus-visible:ring-ring focus-visible:inset-ring-1 focus-visible:inset-ring-ring inline-flex min-h-6 max-w-full min-w-0 items-center gap-1.5 rounded-sm text-left outline-none focus-visible:ring-2 disabled:cursor-not-allowed"
+          className="focus-visible:ring-ring focus-visible:inset-ring-1 focus-visible:inset-ring-ring inline-flex min-h-6 max-w-full min-w-0 items-center gap-2 rounded-sm text-left outline-none focus-visible:ring-2 disabled:cursor-not-allowed"
         >
           <span className="min-w-0">
             <span
               className={cn(
-                "block truncate text-sm leading-tight font-semibold",
+                "block truncate text-sm leading-4 font-semibold",
                 isUnassigned && "text-muted-foreground",
               )}
             >
@@ -385,7 +385,7 @@ function AssigneeFieldTrigger({
         <span className="ml-auto shrink-0">
           <VendorMark
             vendor={option.vendor}
-            className="h-5"
+            className="h-6"
             textClassName="text-muted-foreground text-xs font-medium"
           />
         </span>

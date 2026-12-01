@@ -88,7 +88,7 @@ function BrandKitSection({
   return (
     <section
       aria-labelledby={id}
-      className="min-w-0 space-y-3 py-5 first:pt-0 last:pb-0"
+      className="min-w-0 space-y-3 py-6 first:pt-0 last:pb-0"
     >
       <div className="flex min-h-8 flex-wrap items-center justify-between gap-x-3 gap-y-1">
         <h3 id={id} className="text-sm font-medium">
@@ -599,18 +599,18 @@ export function StudioBrandKitDialog({
                     {kit.logo ? (
                       <Image
                         alt={t("BrandKit.currentLogo")}
-                        className="size-full object-contain px-3 pt-3 pb-11"
+                        className="size-full object-contain px-3 pt-3 pb-12"
                         height={112}
                         src={kit.logo}
                         unoptimized
                         width={112}
                       />
                     ) : (
-                      <div className="text-muted-foreground flex size-full items-center justify-center pb-9">
+                      <div className="text-muted-foreground flex size-full items-center justify-center pb-8">
                         <ImageIcon aria-hidden className="size-6" />
                       </div>
                     )}
-                    <div className="absolute inset-x-0 bottom-0 flex justify-center gap-1.5 p-1.5">
+                    <div className="absolute inset-x-0 bottom-0 flex justify-center gap-2 p-2">
                       <LogoTileButton
                         icon={<ImagePlus aria-hidden />}
                         label={t(
@@ -680,7 +680,7 @@ export function StudioBrandKitDialog({
                   <div className="border-border flex flex-wrap items-center gap-3 rounded-lg border p-2">
                     <Image
                       alt={t("BrandKit.websiteLogoPreview")}
-                      className="h-10 w-auto max-w-32 object-contain"
+                      className="h-12 w-auto max-w-32 object-contain"
                       height={40}
                       src={logoCandidate}
                       unoptimized
@@ -864,7 +864,7 @@ export function StudioBrandKitDialog({
                     {swatches.map((color) => (
                       <li
                         key={color}
-                        className="border-border flex items-center gap-1.5 rounded-md border px-2 py-1 font-mono text-xs"
+                        className="border-border flex items-center gap-2 rounded-md border px-2 py-1 font-mono text-xs"
                       >
                         <span
                           aria-hidden
@@ -887,7 +887,7 @@ export function StudioBrandKitDialog({
                       </p>
                     ) : null}
                     <div className="grid gap-3 sm:grid-cols-2">
-                      <div className="space-y-1.5">
+                      <div className="space-y-2">
                         <Label htmlFor="studio-brand-colors">
                           {t("BrandKit.colors")}
                         </Label>
@@ -912,7 +912,7 @@ export function StudioBrandKitDialog({
                           {t("BrandKit.colorsHelp")}
                         </p>
                       </div>
-                      <div className="space-y-1.5">
+                      <div className="space-y-2">
                         <Label htmlFor="studio-brand-fonts">
                           {t("BrandKit.fonts")}
                         </Label>
@@ -1002,7 +1002,7 @@ export function StudioBrandKitDialog({
                     {t(`BrandKit.${websiteMessage}`)}
                   </p>
                 ) : null}
-                <div className="space-y-1.5">
+                <div className="space-y-2">
                   <Label htmlFor="studio-brand-summary">
                     {t("BrandKit.summary")}
                   </Label>
@@ -1016,7 +1016,7 @@ export function StudioBrandKitDialog({
                     }
                   />
                 </div>
-                <div className="space-y-1.5">
+                <div className="space-y-2">
                   <Label htmlFor="studio-brand-tone">
                     {t("BrandKit.tone")}
                   </Label>
@@ -1030,7 +1030,7 @@ export function StudioBrandKitDialog({
                   />
                 </div>
                 <div className="grid gap-3 sm:grid-cols-2">
-                  <div className="space-y-1.5">
+                  <div className="space-y-2">
                     <Label htmlFor="studio-brand-audience">
                       {t("BrandKit.audience")}
                     </Label>
@@ -1043,7 +1043,7 @@ export function StudioBrandKitDialog({
                       }
                     />
                   </div>
-                  <div className="space-y-1.5">
+                  <div className="space-y-2">
                     <Label htmlFor="studio-brand-copy">
                       {t("BrandKit.approvedLines")}
                     </Label>
@@ -1092,7 +1092,7 @@ export function StudioBrandKitDialog({
           <Button
             asChild
             title={t("BrandKit.editDesign")}
-            className="mr-auto max-sm:size-9 max-sm:p-0"
+            className="mr-auto max-sm:size-8 max-sm:p-0"
             size="sm"
             variant="ghost"
           >

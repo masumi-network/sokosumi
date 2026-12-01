@@ -281,7 +281,7 @@ export function StudioGallery({
                       <StudioImage asset={asset} labels={labels} />
                     </div>
                     {video ? (
-                      <span className="bg-background text-foreground border-border pointer-events-none absolute bottom-2 left-2 flex items-center gap-1 rounded-md border px-1.5 py-0.5 text-xs tabular-nums">
+                      <span className="bg-background text-foreground border-border pointer-events-none absolute bottom-2 left-2 flex items-center gap-1 rounded-md border px-2 py-1 text-xs tabular-nums">
                         <Play aria-hidden className="size-3" />
                         {asset.video?.durationSeconds
                           ? `${asset.video.durationSeconds}s`
@@ -296,10 +296,10 @@ export function StudioGallery({
                     menu below instead. */}
                     <div
                       className={cn(
-                        // Four `size-10` actions do not fit a two-column tile.
+                        // Four `size-12` actions do not fit a two-column tile.
                         // The figure is `overflow-hidden`, so a single row
                         // clips the ones that stick out.
-                        "absolute inset-x-0 top-0 flex flex-wrap justify-end gap-1 p-2 pl-10",
+                        "absolute inset-x-0 top-0 flex flex-wrap justify-end gap-1 p-2 pl-12",
                         "opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100 [@media(hover:none)]:hidden",
                       )}
                     >
@@ -308,7 +308,7 @@ export function StudioGallery({
                           label={labels.compare}
                           onClick={() => onCompare(asset)}
                         >
-                          <Columns2 className="size-3.5" />
+                          <Columns2 className="size-4" />
                         </HoverAction>
                       ) : null}
                       {reroll ? (
@@ -316,7 +316,7 @@ export function StudioGallery({
                           label={labels.reroll}
                           onClick={() => reroll(asset)}
                         >
-                          <Dices aria-hidden className="size-3.5" />
+                          <Dices aria-hidden className="size-4" />
                         </HoverAction>
                       ) : null}
                       {variation ? (
@@ -324,7 +324,7 @@ export function StudioGallery({
                           label={labels.regenerate}
                           onClick={() => variation(asset)}
                         >
-                          <Shuffle aria-hidden className="size-3.5" />
+                          <Shuffle aria-hidden className="size-4" />
                         </HoverAction>
                       ) : null}
                       {onReusePrompt ? (
@@ -332,7 +332,7 @@ export function StudioGallery({
                           label={labels.reusePrompt}
                           onClick={() => onReusePrompt(asset)}
                         >
-                          <Quote aria-hidden className="size-3.5" />
+                          <Quote aria-hidden className="size-4" />
                         </HoverAction>
                       ) : null}
                       <Tooltip>
@@ -343,7 +343,7 @@ export function StudioGallery({
                             download={downloadName}
                             href={assetContentUrl(asset, { download: true })}
                           >
-                            <Download aria-hidden className="size-3.5" />
+                            <Download aria-hidden className="size-4" />
                           </a>
                         </TooltipTrigger>
                         <TooltipContent side="bottom" sideOffset={6}>
@@ -443,7 +443,7 @@ export function StudioGallery({
                             type="button"
                           >
                             {selected ? (
-                              <Check aria-hidden className="size-3.5" />
+                              <Check aria-hidden className="size-4" />
                             ) : null}
                           </button>
                         </TooltipTrigger>
@@ -540,7 +540,7 @@ const GRID_CLASS = cn(
 );
 
 const HOVER_ACTION_CLASS = cn(
-  "bg-background text-foreground border-border flex size-10 md:size-8 items-center justify-center rounded-md border",
+  "bg-background text-foreground border-border flex size-12 md:size-8 items-center justify-center rounded-md border",
   "hover:bg-background focus-visible:ring-ring outline-none focus-visible:ring-2",
 );
 
@@ -588,7 +588,7 @@ function PendingTile({
   return (
     <div
       className={cn(
-        "bg-card-background flex aspect-square flex-col items-center justify-center gap-1.5 rounded-xl p-3 text-center",
+        "bg-card-background flex aspect-square flex-col items-center justify-center gap-2 rounded-xl p-3 text-center",
         variant === "queued" && "opacity-70",
       )}
     >
@@ -616,7 +616,7 @@ function GallerySort() {
   return (
     <select
       aria-label={t("sort")}
-      className="border-input bg-background focus-visible:ring-ring h-10 rounded-md border px-2 text-sm focus-visible:ring-2 md:h-8"
+      className="border-input bg-background focus-visible:ring-ring h-12 rounded-md border px-2 text-sm focus-visible:ring-2 md:h-8"
       onChange={(event) => {
         const next = event.target.value === "best" ? "best" : "newest";
         void setSort(next);

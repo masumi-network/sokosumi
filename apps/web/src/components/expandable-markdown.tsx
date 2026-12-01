@@ -122,7 +122,7 @@ export function ExpandableMarkdown({
               <Button
                 type="button"
                 variant="outline"
-                className="bg-popover hover:bg-background pointer-events-auto h-7 rounded-full px-3 text-xs font-semibold"
+                className="bg-popover hover:bg-background pointer-events-auto h-8 rounded-full px-3 text-xs font-semibold"
               >
                 {expandLabel}
               </Button>
@@ -137,7 +137,7 @@ export function ExpandableMarkdown({
             <Button
               type="button"
               variant="outline"
-              className="h-7 rounded-full px-3 text-xs font-semibold"
+              className="h-8 rounded-full px-3 text-xs font-semibold"
             >
               {collapseLabel}
             </Button>

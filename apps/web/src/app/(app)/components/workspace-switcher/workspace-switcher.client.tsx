@@ -354,7 +354,7 @@ export function WorkspaceSwitcherProvider({
               <RadioGroupItem
                 value="personal"
                 id="switcher-workspace-choice-personal"
-                className="mt-0.5"
+                className="mt-1"
               />
               <span className="space-y-1">
                 <span className="block text-sm font-medium">
@@ -376,7 +376,7 @@ export function WorkspaceSwitcherProvider({
               <RadioGroupItem
                 value="organization"
                 id="switcher-workspace-choice-organization"
-                className="mt-0.5"
+                className="mt-1"
               />
               <span className="space-y-1">
                 <span className="block text-sm font-medium">

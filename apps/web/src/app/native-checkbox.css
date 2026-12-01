@@ -2,7 +2,7 @@
  * Two strokes draw the check in the theme’s foreground color. In forced colors the OS draws it. */
 @layer base {
   input[type="checkbox"] {
-    @apply size-4.5 shrink-0 rounded-[calc(var(--radius)-6px)] border border-input bg-background transition-[background-color] duration-150 ease-out outline-none dark:bg-quinary focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50 checked:border-transparent checked:bg-primary indeterminate:border-transparent indeterminate:bg-primary dark:checked:bg-primary dark:indeterminate:bg-primary;
+    @apply size-4 shrink-0 rounded-sm border border-input bg-background transition-[background-color] duration-150 ease-out outline-none dark:bg-quinary focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50 checked:border-transparent checked:bg-primary indeterminate:border-transparent indeterminate:bg-primary dark:checked:bg-primary dark:indeterminate:bg-primary;
 
     vertical-align: middle;
 

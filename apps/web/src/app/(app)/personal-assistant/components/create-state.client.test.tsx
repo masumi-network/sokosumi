@@ -172,7 +172,7 @@ describe("CreateState", () => {
 
     await user.click(screen.getByRole("button", { name: "open details" }));
     expect(back).toHaveAccessibleName("Back");
-    expect(back).toHaveClass("size-10");
+    expect(back).toHaveClass("size-12");
     expect(within(back).getByText("Back")).toHaveClass("sr-only");
 
     await user.click(screen.getByRole("button", { name: "close details" }));

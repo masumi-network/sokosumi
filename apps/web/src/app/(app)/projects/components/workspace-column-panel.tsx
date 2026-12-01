@@ -101,7 +101,7 @@ export function WorkspaceColumnPanel({
           data-testid={`${testId}-empty`}
           className={cn(
             HOLDER_ITEM_CLASS,
-            "text-muted-foreground px-3 py-2.5 text-sm",
+            "text-muted-foreground px-3 py-3 text-sm",
           )}
         >
           {empty}

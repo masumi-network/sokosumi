@@ -184,7 +184,7 @@ describe("SocialAllProjectsTabs", () => {
     );
     // A narrow row fits every tab as an icon instead of scrolling sideways.
     expect(tablist).not.toHaveClass("max-sm:overflow-x-auto");
-    expect(tablist).not.toHaveClass("min-h-11", "flex-1");
+    expect(tablist).not.toHaveClass("min-h-12", "flex-1");
     expect(tablist.parentElement).toHaveClass(
       "@container",
       "min-w-0",
@@ -195,7 +195,7 @@ describe("SocialAllProjectsTabs", () => {
       "max-md:items-start",
     );
     for (const tab of screen.getAllByRole("tab")) {
-      expect(tab).not.toHaveClass("min-h-11");
+      expect(tab).not.toHaveClass("min-h-12");
       expect(tab).toHaveAttribute(
         "data-testid",
         `social-posts-tab-${tab.textContent?.replace("sections.", "")}`,

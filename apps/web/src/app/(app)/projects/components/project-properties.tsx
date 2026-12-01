@@ -64,7 +64,7 @@ export function ProjectProperties({
             >
               <span className="truncate">{websiteHostname}</span>
               <ExternalLink
-                className="text-muted-foreground size-3.5 shrink-0"
+                className="text-muted-foreground size-4 shrink-0"
                 aria-hidden
               />
             </a>
@@ -170,7 +170,7 @@ function PropertyRow({
       <dd className="flex min-w-0 items-center gap-2">
         <span
           aria-hidden
-          className="flex size-5 shrink-0 items-center justify-center"
+          className="flex size-6 shrink-0 items-center justify-center"
         >
           {icon}
         </span>

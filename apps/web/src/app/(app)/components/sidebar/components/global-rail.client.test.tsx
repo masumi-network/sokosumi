@@ -237,9 +237,9 @@ it("keeps the approved Work briefcase at 16px and matches the other row glyphs",
     expect(icon).toHaveClass("size-4");
     if (button.getAttribute("aria-label") === "groups.work") {
       expect(icon).toHaveClass("lucide-briefcase");
-      expect(icon).not.toHaveClass("md:size-3.5");
+      expect(icon).not.toHaveClass("md:size-4");
     } else {
-      expect(icon).toHaveClass("md:size-3.5");
+      expect(icon).toHaveClass("md:size-4");
     }
   }
 });

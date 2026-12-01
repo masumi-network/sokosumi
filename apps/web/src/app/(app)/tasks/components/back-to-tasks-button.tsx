@@ -55,7 +55,7 @@ export function BackToTasksButton({
     <BackLink
       href={returnPath ?? TASKS_PATH}
       prefetchOnMount={loadOnMount && returnPath !== null}
-      className="text-muted-foreground press hover:text-foreground hidden items-center gap-1.5 text-sm transition-colors md:inline-flex"
+      className="text-muted-foreground press hover:text-foreground hidden items-center gap-2 text-sm transition-colors md:inline-flex"
       onClick={handleNavigate}
     >
       <ArrowLeft className="size-4" />

@@ -90,7 +90,7 @@ export function DictationButton({
       <span
         role="timer"
         aria-label={t("dictating")}
-        className="text-foreground flex items-center gap-1.5 px-1 text-sm tabular-nums"
+        className="text-foreground flex items-center gap-2 px-1 text-sm tabular-nums"
       >
         <span
           className="bg-destructive size-2 animate-pulse rounded-full motion-reduce:animate-none"

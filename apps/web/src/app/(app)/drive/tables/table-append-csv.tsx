@@ -332,15 +332,12 @@ function AppendPlan({
         <div className="flex items-start gap-2">
           <Checkbox
             id="append-csv-skip"
-            className="mt-0.5"
+            className="mt-1"
             checked={skip}
             disabled={locked}
             onCheckedChange={(value) => onSkip(value === true)}
           />
-          <Label
-            htmlFor="append-csv-skip"
-            className="leading-normal font-normal"
-          >
+          <Label htmlFor="append-csv-skip" className="font-normal">
             {t("appendCsv.skipDuplicates", { count: repeats })}
           </Label>
         </div>

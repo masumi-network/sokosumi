@@ -288,7 +288,7 @@ export function TableCell({
             void handleSave(event.target.value);
           }}
           className={withEditableTextSize(
-            "bg-background h-10 w-full rounded px-2",
+            "bg-background h-12 w-full rounded px-2",
           )}
         >
           <option value="">{t("unknown")}</option>
@@ -471,7 +471,7 @@ export function TableCell({
     >
       <div
         className={cn(
-          "flex min-h-8 min-w-0 items-start px-2 py-1.5 text-sm leading-5",
+          "flex min-h-8 min-w-0 items-start px-2 py-2 text-sm leading-5",
           // The sent value is not saved yet: it reads as pending until then.
           sent && "opacity-60",
         )}
@@ -488,7 +488,7 @@ export function TableCell({
           aria-hidden
           onMouseDown={(event) => event.preventDefault()}
           className={cn(
-            "bg-card-background group-hover/row:bg-accent absolute end-0.5 top-0.5 flex opacity-0 transition-opacity group-hover/cell:opacity-100",
+            "bg-card-background group-hover/row:bg-accent absolute end-1 top-1 flex opacity-0 transition-opacity group-hover/cell:opacity-100",
             active && "opacity-100",
           )}
         >
@@ -506,7 +506,7 @@ export function TableCell({
                 tabIndex={-1}
                 aria-label={t("openLink", { column: column.name })}
               >
-                <ExternalLink aria-hidden className="size-3.5" />
+                <ExternalLink aria-hidden className="size-4" />
               </a>
             </Button>
           )}
@@ -518,7 +518,7 @@ export function TableCell({
             aria-label={t("cellHistory", { column: column.name })}
             onClick={onHistory}
           >
-            <History aria-hidden className="size-3.5" />
+            <History aria-hidden className="size-4" />
           </Button>
         </div>
       )}
@@ -602,7 +602,7 @@ export function TableUpdatedCell({
         className,
       )}
     >
-      <div className="flex min-h-8 items-start px-2 py-1.5 text-sm leading-5 whitespace-nowrap tabular-nums">
+      <div className="flex min-h-8 items-start px-2 py-2 text-sm leading-5 whitespace-nowrap tabular-nums">
         <time
           data-fit
           className="truncate"

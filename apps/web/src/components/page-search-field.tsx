@@ -73,9 +73,9 @@ export function PageSearchField({
         aria-label={placeholder}
         aria-keyshortcuts="Meta+F Control+F"
         className={cn(
-          "bg-background ps-9 [&::-webkit-search-cancel-button]:hidden",
+          "bg-background ps-8 [&::-webkit-search-cancel-button]:hidden",
           value
-            ? "pe-10 pointer-fine:@min-[14rem]/page-search:pe-24"
+            ? "pe-12 pointer-fine:@min-[14rem]/page-search:pe-24"
             : "pointer-fine:@min-[14rem]/page-search:pe-16",
           inHeader && "@2xl/page-toolbar:h-8",
           inputClassName,
@@ -97,7 +97,7 @@ export function PageSearchField({
           type="button"
           size="icon"
           variant="ghost"
-          className="absolute end-0 top-1/2 size-10 -translate-y-1/2 md:end-1 md:size-8"
+          className="absolute end-0 top-1/2 size-12 -translate-y-1/2 md:end-1 md:size-8"
           aria-label={clearLabel ?? t("clear")}
           onClick={clear}
         >
@@ -107,7 +107,7 @@ export function PageSearchField({
       <PageSearchHint
         className={cn(
           "absolute top-1/2 -translate-y-1/2",
-          value ? "end-11" : "end-3",
+          value ? "end-12" : "end-3",
         )}
       />
     </div>

@@ -103,7 +103,7 @@ function TypeSample({ name, family, size, weight }: DesignMdTypeToken) {
     <li className="flex min-w-0 items-center gap-4 py-2">
       <span
         aria-hidden
-        className="w-14 shrink-0 text-2xl leading-none"
+        className="w-16 shrink-0 text-2xl leading-6"
         style={{
           ...(sampleFamily && { fontFamily: sampleFamily }),
           ...(sampleWeight && { fontWeight: sampleWeight }),

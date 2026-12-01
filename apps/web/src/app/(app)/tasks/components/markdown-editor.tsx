@@ -94,7 +94,7 @@ interface MarkdownFormatToolsProps {
   onCleanFormat: () => void;
 }
 
-const FORMAT_TOOL_BUTTON_CLASSNAME = "size-7 cursor-pointer p-0";
+const FORMAT_TOOL_BUTTON_CLASSNAME = "size-8 cursor-pointer p-0";
 
 function preventEditorSelectionLoss(event: { preventDefault: () => void }) {
   event.preventDefault();
@@ -122,7 +122,7 @@ function MarkdownFormatTools({
         onClick={onBold}
         title="Bold (Cmd+B)"
       >
-        <Bold className="size-3.5" />
+        <Bold className="size-4" />
       </Button>
       <Button
         type="button"
@@ -134,7 +134,7 @@ function MarkdownFormatTools({
         onClick={onItalic}
         title="Italic (Cmd+I)"
       >
-        <Italic className="size-3.5" />
+        <Italic className="size-4" />
       </Button>
       <Button
         type="button"
@@ -146,7 +146,7 @@ function MarkdownFormatTools({
         onClick={onCode}
         title="Code"
       >
-        <Code className="size-3.5" />
+        <Code className="size-4" />
       </Button>
       <Button
         type="button"
@@ -158,7 +158,7 @@ function MarkdownFormatTools({
         onClick={onLink}
         title="Link"
       >
-        <Link2 className="size-3.5" />
+        <Link2 className="size-4" />
       </Button>
       <Button
         type="button"
@@ -170,7 +170,7 @@ function MarkdownFormatTools({
         onClick={onHeading}
         title="Heading"
       >
-        <Heading2 className="size-3.5" />
+        <Heading2 className="size-4" />
       </Button>
       <Button
         type="button"
@@ -182,7 +182,7 @@ function MarkdownFormatTools({
         onClick={onBulletList}
         title="Bullet List"
       >
-        <List className="size-3.5" />
+        <List className="size-4" />
       </Button>
       <Button
         type="button"
@@ -194,7 +194,7 @@ function MarkdownFormatTools({
         onClick={onNumberedList}
         title="Numbered List"
       >
-        <ListOrdered className="size-3.5" />
+        <ListOrdered className="size-4" />
       </Button>
       <Button
         type="button"
@@ -206,7 +206,7 @@ function MarkdownFormatTools({
         onClick={onCleanFormat}
         title="Clear formatting"
       >
-        <RemoveFormatting className="size-3.5" />
+        <RemoveFormatting className="size-4" />
       </Button>
     </>
   );
@@ -827,7 +827,7 @@ export const MarkdownEditor = forwardRef<
         <div
           role="toolbar"
           aria-label="Format"
-          className="bg-card-background flex flex-wrap items-center gap-0.5 rounded-t-[inherit] border-b px-2 py-1.5"
+          className="bg-card-background flex flex-wrap items-center gap-1 rounded-t-[inherit] border-b px-2 py-2"
         >
           <MarkdownFormatTools
             onBold={handleBold}
@@ -854,14 +854,14 @@ export const MarkdownEditor = forwardRef<
                 aria-label={attachLabel}
                 disabled={isAttachmentUploading}
               >
-                <Paperclip className="size-3.5" />
+                <Paperclip className="size-4" />
               </Button>
             </AttachmentSubmenu>
           ) : null}
           {isAttachmentUploading ? (
             <div className="ml-auto inline-flex items-center pr-1">
               <Loader2
-                className="text-muted-foreground size-3.5 animate-spin motion-reduce:animate-pulse"
+                className="text-muted-foreground size-4 animate-spin motion-reduce:animate-pulse"
                 aria-hidden
               />
             </div>
@@ -895,7 +895,7 @@ export const MarkdownEditor = forwardRef<
             "outline-none focus:outline-none",
             "wrap-anywhere [word-break:break-word] whitespace-pre-wrap",
             "[&_em]:italic [&_i]:italic [&_strong]:font-bold [&_b]:font-bold [&_u]:underline [&_s]:line-through",
-            "[&_code]:bg-muted [&_code]:rounded [&_code]:px-1 [&_code]:py-0.5 [&_code]:font-mono [&_code]:text-xs",
+            "[&_code]:bg-muted [&_code]:rounded [&_code]:px-1 [&_code]:py-1 [&_code]:font-mono [&_code]:text-xs",
             "[&_pre]:app-scrollbar [&_pre]:bg-muted [&_pre]:my-2 [&_pre]:overflow-x-auto [&_pre]:rounded [&_pre]:p-2 [&_pre]:whitespace-pre",
             "[&_pre_code]:bg-transparent [&_pre_code]:p-0 [&_pre_code]:text-xs",
             "[&_a]:text-foreground [&_a]:underline",
@@ -943,7 +943,7 @@ export const MarkdownEditor = forwardRef<
                 role="option"
                 aria-selected={index === activeIndex}
                 className={cn(
-                  "flex cursor-pointer items-center gap-2 rounded-sm px-2 py-1.5 text-sm",
+                  "flex cursor-pointer items-center gap-2 rounded-sm px-2 py-2 text-sm",
                   index === activeIndex && "bg-accent text-accent-foreground",
                 )}
                 onMouseDown={handleItemMouseDown}
@@ -975,7 +975,7 @@ export const MarkdownEditor = forwardRef<
             role="toolbar"
             aria-label="Format"
             data-task-form-portal=""
-            className="bg-popover text-popover-foreground border-border pointer-events-auto fixed z-50 flex cursor-pointer items-center gap-0.5 rounded-md border p-0.5 shadow-md"
+            className="bg-popover text-popover-foreground border-border pointer-events-auto fixed z-50 flex cursor-pointer items-center gap-1 rounded-md border p-1 shadow-md"
             style={{
               top: placeFormatToolbarBelow
                 ? selectionRect.bottom

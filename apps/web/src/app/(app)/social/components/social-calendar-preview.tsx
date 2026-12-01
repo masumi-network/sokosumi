@@ -149,13 +149,13 @@ export function SocialCalendarPreviewProvider({
               data-testid="social-calendar-preview-skeleton"
             >
               <div className="flex items-center gap-2">
-                <Skeleton className="size-10 shrink-0 rounded-full" />
+                <Skeleton className="size-12 shrink-0 rounded-full" />
                 <div className="min-w-0 flex-1 space-y-1">
                   <Skeleton className="h-4 w-32" />
                   <Skeleton className="h-3 w-16" />
                 </div>
                 <Skeleton
-                  className="size-5 shrink-0 rounded-sm"
+                  className="size-6 shrink-0 rounded-sm"
                   data-testid="social-calendar-preview-platform-mark"
                 />
               </div>

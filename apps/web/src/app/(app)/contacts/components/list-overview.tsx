@@ -64,7 +64,7 @@ export function ListOverview({
             className="ms-auto"
             onClick={onShowMap}
           >
-            <Globe aria-hidden className="size-3.5" />
+            <Globe aria-hidden className="size-4" />
             {t("map")}
           </Button>
         </div>
@@ -73,7 +73,7 @@ export function ListOverview({
             label={t("stages")}
             breakdown={by("stage")}
             render={(group) => (
-              <span className="inline-flex min-w-0 items-center gap-1.5">
+              <span className="inline-flex min-w-0 items-center gap-2">
                 <Dot className={STAGE_DOT[group.key as ContactStage]} />
                 <span className="truncate">
                   {stages(group.key as ContactStage)}
@@ -134,7 +134,7 @@ function Groups({
 }) {
   const t = useTranslations("App.Contacts.overview");
   return (
-    <div className="grid min-w-0 content-start gap-1.5">
+    <div className="grid min-w-0 content-start gap-2">
       <dt className="text-muted-foreground text-xs">{label}</dt>
       {breakdown?.groups.length ? (
         <>

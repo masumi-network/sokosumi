@@ -32,7 +32,7 @@ export function ArchivedTasksHeader({
           <TaskTitleHeading
             focusKey="archived"
             title={t("title")}
-            className="w-fit leading-normal tracking-normal"
+            className="w-fit tracking-normal"
           />
         )}
         <p className="text-muted-foreground text-sm">{t("description")}</p>
@@ -54,7 +54,7 @@ export function ArchivedTasksHeader({
           maxLength={ARCHIVED_SEARCH_MAX_LENGTH}
           placeholder={t("searchPlaceholder")}
           aria-label={t("searchLabel")}
-          className="pl-9"
+          className="pl-8"
         />
       </Form>
     </>

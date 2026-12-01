@@ -126,10 +126,10 @@ export function PresenterControls({
               {uploading ? (
                 <LoaderCircle
                   aria-hidden
-                  className="text-muted-foreground size-5 motion-safe:animate-spin"
+                  className="text-muted-foreground size-6 motion-safe:animate-spin"
                 />
               ) : (
-                <Upload aria-hidden className="text-muted-foreground size-5" />
+                <Upload aria-hidden className="text-muted-foreground size-6" />
               )}
             </span>
             <span className="truncate text-xs">{t("you")}</span>
@@ -154,12 +154,12 @@ export function PresenterControls({
           <div className="flex items-start gap-2">
             <Checkbox
               checked={consent}
-              className="mt-0.5"
+              className="mt-1"
               id={consentId}
               onCheckedChange={(checked) => onConsentChange(checked === true)}
             />
             <Label
-              className="text-sm leading-normal font-normal"
+              className="text-sm leading-5 font-normal"
               htmlFor={consentId}
             >
               {t("consent")}

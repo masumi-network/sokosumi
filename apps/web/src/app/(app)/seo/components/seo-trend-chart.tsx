@@ -52,7 +52,7 @@ interface SeoTrendChartProps {
 /** Share of a day band a bar fills; the rest is the gap between bars. */
 const BAR_FILL = 0.7;
 
-/** Width of a marker icon, `size-3.5`, in rem so it follows the reader's font size. */
+/** Width of a marker icon, `size-4`, in rem so it follows the reader's font size. */
 const MARKER_ICON_REM = 0.875;
 
 const MARKER_ICONS: Record<SeoMarkerKind, LucideIcon> = {
@@ -213,7 +213,7 @@ export function SeoTrendChart({
         <p
           aria-hidden
           data-testid="seo-trend-readout"
-          className="text-muted-foreground min-h-5 pb-2 text-xs"
+          className="text-muted-foreground min-h-6 pb-2 text-xs"
         >
           {focus ? (
             <>
@@ -373,7 +373,7 @@ export function SeoTrendChart({
                   aria-hidden
                   data-testid="seo-trend-outside"
                   className={cn(
-                    "bg-background pointer-events-none absolute size-2.5 -translate-x-1/2 -translate-y-1/2 rounded-full border-2",
+                    "bg-background pointer-events-none absolute size-3 -translate-x-1/2 -translate-y-1/2 rounded-full border-2",
                     index === active
                       ? "border-foreground"
                       : "border-muted-foreground",
@@ -391,7 +391,7 @@ export function SeoTrendChart({
                   key={point.date}
                   aria-hidden
                   data-testid="seo-trend-dot"
-                  className="bg-foreground ring-background pointer-events-none absolute size-2.5 -translate-x-1/2 -translate-y-1/2 rounded-full ring-2"
+                  className="bg-foreground ring-background pointer-events-none absolute size-3 -translate-x-1/2 -translate-y-1/2 rounded-full ring-2"
                   style={{ left: `${point.x}%`, top: `${point.y}%` }}
                 />
               ) : null,
@@ -409,7 +409,7 @@ export function SeoTrendChart({
                       key={change.date}
                       data-testid="seo-trend-marker"
                       className={cn(
-                        "absolute size-3.5",
+                        "absolute size-4",
                         change.kind === "verified"
                           ? "text-foreground"
                           : "text-muted-foreground",
@@ -457,14 +457,14 @@ export function SeoTrendChart({
           {markedKinds.map((kind) => {
             const Icon = MARKER_ICONS[kind];
             return (
-              <li key={kind} className="flex items-center gap-1.5">
-                <Icon aria-hidden className="size-3.5 shrink-0" />
+              <li key={kind} className="flex items-center gap-2">
+                <Icon aria-hidden className="size-4 shrink-0" />
                 {kindName(kind)}
               </li>
             );
           })}
           {model.updates.map((update) => (
-            <li key={update.name} className="flex items-center gap-1.5">
+            <li key={update.name} className="flex items-center gap-2">
               <span
                 aria-hidden
                 className="bg-quinary border-border size-3 shrink-0 rounded-xs border"
@@ -502,7 +502,7 @@ export function SeoTrendChart({
       ) : null}
       {/* Events after the newest reported day have no place on the plot yet, so they stay in words. */}
       {model.changes.some((change) => change.x === null) ? (
-        <ul className="text-muted-foreground space-y-0.5 text-xs">
+        <ul className="text-muted-foreground space-y-1 text-xs">
           {model.changes
             .filter((change) => change.x === null)
             .map((change) => (

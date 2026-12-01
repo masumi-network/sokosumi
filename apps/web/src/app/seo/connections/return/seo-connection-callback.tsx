@@ -16,7 +16,7 @@ export function SeoConnectionCallback({
   const provider =
     context?.provider === "ga4" ? "Google Analytics" : "Search Console";
   return (
-    <main className="mx-auto flex min-h-dvh w-full max-w-lg flex-col justify-center gap-5 px-6 py-10">
+    <main className="mx-auto flex min-h-dvh w-full max-w-lg flex-col justify-center gap-6 px-6 py-12">
       <h1 className="text-2xl font-semibold">{t("callbackTitle")}</h1>
       {model.busy ? (
         <p role="status" className="text-muted-foreground">

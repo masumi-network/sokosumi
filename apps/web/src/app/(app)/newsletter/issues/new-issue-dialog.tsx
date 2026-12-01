@@ -114,21 +114,21 @@ export function NewIssueDialog({
               >
                 <div className="bg-foreground h-2 w-2/3 rounded-xs" />
                 {template === NewsletterTemplate.IMAGES ? (
-                  <div className="bg-quaternary flex h-10 items-center justify-center rounded-xs">
-                    <ImageIcon className="text-muted-foreground size-5" />
+                  <div className="bg-quaternary flex h-12 items-center justify-center rounded-xs">
+                    <ImageIcon className="text-muted-foreground size-6" />
                   </div>
                 ) : null}
                 <div className="bg-quaternary h-1 w-full rounded-xs" />
                 <div className="bg-quaternary h-1 w-4/5 rounded-xs" />
                 {template === NewsletterTemplate.BUTTONS ? (
-                  <div className="bg-primary h-5 w-1/2 rounded-xs" />
+                  <div className="bg-primary h-6 w-1/2 rounded-xs" />
                 ) : (
                   <div className="bg-quaternary h-1 w-3/4 rounded-xs" />
                 )}
                 <div
                   className={
                     template === NewsletterTemplate.IMAGES
-                      ? "bg-quaternary h-5 w-full rounded-xs"
+                      ? "bg-quaternary h-6 w-full rounded-xs"
                       : "border-t"
                   }
                 />

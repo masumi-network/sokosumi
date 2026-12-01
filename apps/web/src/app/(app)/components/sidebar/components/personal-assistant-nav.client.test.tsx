@@ -113,7 +113,7 @@ describe("PersonalAssistantNav as an ordinary Sidebar row", () => {
     const button = screen.getByRole("link", { name: "sokoBot" });
 
     expect(tokens(button?.className ?? "")).toEqual(
-      expect.arrayContaining(["h-11", "md:h-7"]),
+      expect.arrayContaining(["h-12", "md:h-8"]),
     );
     // The card that is gone: its own border and radius.
     expect(tokens(button?.className ?? "")).not.toContain("border");
@@ -128,7 +128,7 @@ describe("PersonalAssistantNav as an ordinary Sidebar row", () => {
     expect(slot).not.toBeNull();
     expect(tokens(slot?.className ?? "")).toContain("min-w-6");
     expect(face).not.toBeNull();
-    expect(tokens(face?.className ?? "")).toContain("size-5");
+    expect(tokens(face?.className ?? "")).toContain("size-6");
   });
 
   it("falls back to the bot icon in the same slot when there is no bot", () => {
@@ -339,9 +339,8 @@ describe("PersonalAssistantNav live Soko Bot row", () => {
     // It releases the height and keeps the primitive's floor; it names no
     // row height of its own.
     expect(tokens).toEqual(
-      expect.arrayContaining(["h-auto", "md:h-auto", "min-h-11", "md:min-h-7"]),
+      expect.arrayContaining(["h-auto", "md:h-auto", "min-h-12", "md:min-h-8"]),
     );
-    expect(tokens).not.toContain("md:min-h-8");
   });
 });
 

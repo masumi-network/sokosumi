@@ -77,7 +77,7 @@ function SocialPostFan() {
     >
       {left ? (
         <span className={cn(tile, "-mr-3 -rotate-6")}>
-          <left.Icon className="size-7" />
+          <left.Icon className="size-8" />
         </span>
       ) : null}
       <span
@@ -87,7 +87,7 @@ function SocialPostFan() {
       </span>
       {right ? (
         <span className={cn(tile, "-ml-3 rotate-6")}>
-          <right.Icon className="size-7" />
+          <right.Icon className="size-8" />
         </span>
       ) : null}
     </div>
@@ -103,7 +103,7 @@ function SocialPlatformCard({
 }) {
   const { isProviderEnabled } = useSocialProviderAvailability();
   return (
-    <div className="bg-card flex min-h-36 flex-col items-center justify-center gap-3 rounded-2xl border px-3 py-5">
+    <div className="bg-card flex min-h-36 flex-col items-center justify-center gap-3 rounded-2xl border px-3 py-6">
       <provider.Icon className="size-8" aria-hidden />
       <div className="space-y-1">
         <p className="text-sm font-medium">{provider.name}</p>
@@ -132,7 +132,7 @@ function SocialPlatformCarousel() {
     >
       <button
         type="button"
-        className="sr-only rounded-sm text-xs focus:not-sr-only focus:absolute focus:top-0 focus:left-0 focus:z-20 focus:bg-background focus:px-1.5 focus:py-0.5 focus:ring-2 focus:ring-ring"
+        className="sr-only rounded-sm text-xs focus:not-sr-only focus:absolute focus:top-0 focus:left-0 focus:z-20 focus:bg-background focus:px-2 focus:py-1 focus:ring-2 focus:ring-ring"
       >
         {t("platforms.pause")}
       </button>
@@ -143,11 +143,11 @@ function SocialPlatformCarousel() {
       >
         <div
           aria-hidden
-          className="from-card-background pointer-events-none absolute inset-y-0 left-0 z-10 w-10 bg-linear-to-r to-transparent"
+          className="from-card-background pointer-events-none absolute inset-y-0 left-0 z-10 w-12 bg-linear-to-r to-transparent"
         />
         <div
           aria-hidden
-          className="from-card-background pointer-events-none absolute inset-y-0 right-0 z-10 w-10 bg-linear-to-l to-transparent"
+          className="from-card-background pointer-events-none absolute inset-y-0 right-0 z-10 w-12 bg-linear-to-l to-transparent"
         />
         <div className="-ml-3 flex w-max motion-safe:animate-social-platform-marquee motion-safe:group-active:[animation-play-state:paused] motion-safe:group-focus-within:[animation-play-state:paused] motion-safe:[@media(hover:hover)]:group-hover:[animation-play-state:paused]">
           {[0, 1].map((copy) => (

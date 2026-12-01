@@ -119,7 +119,7 @@ export function AddSubscriberDialog({
           <form
             noValidate
             onSubmit={form.handleSubmit(handleSubmit)}
-            className="space-y-5"
+            className="space-y-6"
           >
             <fieldset disabled={isSubmitting} className="min-w-0 space-y-4">
               {(["email", "name"] as const).map((name) => (

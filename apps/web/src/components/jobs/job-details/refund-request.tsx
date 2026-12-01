@@ -148,14 +148,14 @@ function RefundErrorButton({
 }) {
   return (
     <button
-      className="text-semantic-destructive flex items-center gap-1.5 text-sm transition-opacity press hover:opacity-80"
+      className="text-semantic-destructive flex items-center gap-2 text-sm transition-opacity press hover:opacity-80"
       onClick={onRetry}
       disabled={isLoading}
     >
       {isLoading ? (
-        <LoaderCircle className="size-3.5 animate-spin motion-reduce:animate-pulse" />
+        <LoaderCircle className="size-4 animate-spin motion-reduce:animate-pulse" />
       ) : (
-        <RefreshCw className="size-3.5" />
+        <RefreshCw className="size-4" />
       )}
       <span>{t("error")}</span>
     </button>

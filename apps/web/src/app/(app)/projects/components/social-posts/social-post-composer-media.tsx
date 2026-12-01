@@ -51,7 +51,7 @@ export function SocialPostComposerMedia({
           type="button"
           variant="ghost"
           size="sm"
-          className="text-muted-foreground h-11 md:h-8"
+          className="text-muted-foreground h-12 md:h-8"
           disabled={disabled}
           onClick={onPick}
         >
@@ -62,7 +62,7 @@ export function SocialPostComposerMedia({
           type="button"
           variant="ghost"
           size="sm"
-          className="text-muted-foreground h-11 md:h-8"
+          className="text-muted-foreground h-12 md:h-8"
           disabled={disabled}
           loading={uploading}
           onClick={onUpload}

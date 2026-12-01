@@ -229,7 +229,7 @@ export function SeoSeasonalIdeas({ model }: { model: SeoWorkspaceModel }) {
                 </p>
               )}
               <details className="text-sm">
-                <SeoFoldSummary className="text-muted-foreground min-h-10 w-fit font-medium">
+                <SeoFoldSummary className="text-muted-foreground min-h-12 w-fit font-medium">
                   {display(plan?.experiment ? "whyTest" : "evidence")}
                 </SeoFoldSummary>
                 <div lang="en" className="space-y-2 pb-2">
@@ -250,7 +250,7 @@ export function SeoSeasonalIdeas({ model }: { model: SeoWorkspaceModel }) {
                   {!timing.passed && checks.length > 0 && (
                     <ul
                       lang="en"
-                      className="text-muted-foreground list-disc space-y-0.5 ps-5 text-sm"
+                      className="text-muted-foreground list-disc space-y-1 ps-6 text-sm"
                     >
                       {checks.map((check) => (
                         <li key={check}>{t(check)}</li>

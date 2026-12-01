@@ -61,7 +61,7 @@ export function ProjectsStateToggle({
           {pending && option === state ? (
             <Loader2
               data-testid="projects-state-pending"
-              className="size-3.5 animate-spin motion-reduce:animate-pulse max-sm:hidden"
+              className="size-4 animate-spin motion-reduce:animate-pulse max-sm:hidden"
               aria-hidden
             />
           ) : null}

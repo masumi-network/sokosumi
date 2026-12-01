@@ -96,7 +96,7 @@ export function CopyableValue({
     <div
       className={cn(
         "flex min-w-0 items-center",
-        presentation === "inline-code" && "gap-1.5",
+        presentation === "inline-code" && "gap-2",
         containerClassName,
       )}
     >
@@ -117,7 +117,7 @@ export function CopyableValue({
         onKeyDown={renderButtonAsChild ? handleKeyDown : undefined}
       >
         {renderButtonAsChild ? (
-          <span role="button" tabIndex={0} className="inline-flex size-9">
+          <span role="button" tabIndex={0} className="inline-flex size-8">
             {icon}
           </span>
         ) : (

@@ -124,7 +124,7 @@ function RosterMemberAvatar({
         </Avatar>
       )}
       <LiveMemberPresenceDot
-        className="absolute -right-0.5 -bottom-0.5"
+        className="absolute -right-1 -bottom-1"
         fallback={participant.presence}
         isCoworker={isAi}
         userId={participant.id}
@@ -156,7 +156,7 @@ function RosterMemberReadState({
       // Under the name and the email rather than in a column beside them. On
       // the right it competed with the name for width, and a roster of twenty
       // truncated every name to "Alexa K…" to make room for a timestamp.
-      className="text-muted-foreground max-w-full truncate text-xs leading-tight"
+      className="text-muted-foreground max-w-full truncate text-xs leading-4"
       data-testid="room-roster-read-state"
       title={labels.readAt(relative)}
     >
@@ -210,7 +210,7 @@ function RosterMemberRow({
   const copyLabel = caption ? labels.copy(caption) : null;
 
   const nameBlock = (
-    <span className="flex min-w-0 items-center gap-1.5">
+    <span className="flex min-w-0 items-center gap-2">
       <span className="truncate font-medium">{participant.name}</span>
       {/* No "AI coworker" badge: the section heading above says it once, and
           repeating it on every row was a word per line for nothing. A Soko Bot
@@ -244,7 +244,7 @@ function RosterMemberRow({
   return (
     <div
       className={cn(
-        "group flex items-center gap-2 rounded-md px-2 py-1.5 text-sm",
+        "group flex items-center gap-2 rounded-md px-2 py-2 text-sm",
         (canMessage || caption) && "press hover:bg-accent",
       )}
       data-testid="room-roster-member"
@@ -294,7 +294,7 @@ function RosterMemberRow({
         {caption && copyLabel ? (
           <button
             type="button"
-            className="text-muted-foreground press hover:text-foreground max-w-full cursor-pointer self-start truncate text-left text-xs leading-tight outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring"
+            className="text-muted-foreground press hover:text-foreground max-w-full cursor-pointer self-start truncate text-left text-xs leading-4 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring"
             aria-label={copyLabel}
             title={copyLabel}
             onClick={() => {
@@ -330,7 +330,7 @@ function RosterMemberRow({
               type="button"
               variant="ghost"
               size="icon"
-              className="size-10 md:size-8 shrink-0 rounded-full lg:opacity-0 lg:group-hover:opacity-100 lg:group-focus-within:opacity-100 lg:data-[state=open]:opacity-100"
+              className="size-12 md:size-8 shrink-0 rounded-full lg:opacity-0 lg:group-hover:opacity-100 lg:group-focus-within:opacity-100 lg:data-[state=open]:opacity-100"
               aria-label={labels.memberActions(participant.name)}
               title={labels.memberActions(participant.name)}
               data-testid="room-roster-member-actions"
@@ -441,7 +441,7 @@ export function RoomRosterPanel({
               type="button"
               variant="ghost"
               size="icon"
-              className="size-10 md:size-8 rounded-full"
+              className="size-12 md:size-8 rounded-full"
               aria-label={labels.add}
               title={labels.add}
               data-testid="room-roster-add"
@@ -454,7 +454,7 @@ export function RoomRosterPanel({
             type="button"
             variant="ghost"
             size="icon"
-            className="size-10 md:size-8 rounded-full"
+            className="size-12 md:size-8 rounded-full"
             aria-label={labels.close}
             title={labels.close}
             onClick={onClose}
@@ -474,7 +474,7 @@ export function RoomRosterPanel({
               <section key={key} className="mb-1">
                 {showHeadings ? (
                   <h3
-                    className="text-muted-foreground flex items-baseline gap-1.5 px-2 pt-2 pb-1 text-xs font-medium"
+                    className="text-muted-foreground flex items-baseline gap-2 px-2 pt-2 pb-1 text-xs font-medium"
                     data-testid={`room-roster-section-${key}`}
                   >
                     {heading}
@@ -506,7 +506,7 @@ export function RoomRosterPanel({
                 {subgroup ? (
                   <>
                     <h4
-                      className="text-muted-foreground flex items-baseline gap-1.5 px-2 pt-3 pb-1 text-2xs font-medium"
+                      className="text-muted-foreground flex items-baseline gap-2 px-2 pt-3 pb-1 text-2xs font-medium"
                       data-testid="room-roster-subsection-never-read"
                     >
                       {subgroup.heading}

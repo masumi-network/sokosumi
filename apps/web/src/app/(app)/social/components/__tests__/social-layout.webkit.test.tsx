@@ -92,7 +92,7 @@ describe("Social tabs layout", () => {
               <div className="p-4">
                 <SocialAllProjectsTabs
                   actions={
-                    <Button className="h-11 shrink-0 md:h-10" size="sm">
+                    <Button className="h-12 shrink-0 md:h-12" size="sm">
                       +<span className="sr-only md:not-sr-only">New post</span>
                     </Button>
                   }
@@ -156,7 +156,7 @@ describe("App-wide preview overlay clearance", () => {
       await page.setViewportSize({ width, height: 800 });
       await show(`<main data-app-main class="flex h-dvh flex-col overflow-y-auto p-4">
       <div data-app-main-inner class="flex min-h-full flex-1 flex-col">
-        <button type="button" class="mt-auto h-11 self-end" id="last">Last control</button>
+        <button type="button" class="mt-auto h-12 self-end" id="last">Last control</button>
       </div>
       </main>`);
       const main = page.locator("main");

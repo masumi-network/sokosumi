@@ -40,7 +40,7 @@ export function ClientSecretField({
             autoComplete="off"
             data-1p-ignore
             data-lpignore="true"
-            className="font-mono pr-10 text-sm"
+            className="font-mono pr-12 text-sm"
           />
           <button
             type="button"

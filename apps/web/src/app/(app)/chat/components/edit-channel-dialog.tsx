@@ -163,8 +163,8 @@ export function EditChannelDialog({
         <DialogTrigger asChild>{children}</DialogTrigger>
         {/* Cap the dialog to the viewport and scroll the body, so a short
             phone still reaches the title, the close button and Save. */}
-        <DialogContent className="app-scrollbar max-h-[calc(100dvh-2rem)] min-w-0 overflow-x-hidden overflow-y-auto px-5 py-6 shadow-none sm:max-w-lg">
-          <form className="min-w-0 space-y-5" onSubmit={handleSubmit}>
+        <DialogContent className="app-scrollbar max-h-[calc(100dvh-2rem)] min-w-0 overflow-x-hidden overflow-y-auto px-6 py-6 shadow-none sm:max-w-lg">
+          <form className="min-w-0 space-y-6" onSubmit={handleSubmit}>
             <DialogHeader className="pr-6">
               <DialogTitle>{t("Dialog.editTitle")}</DialogTitle>
               <DialogDescription>
@@ -224,20 +224,20 @@ export function EditChannelDialog({
                       )}
                     >
                       <RadioGroupItem
-                        className="mt-0.5"
+                        className="mt-1"
                         value={value}
                         id={`edit-channel-${value}`}
                         disabled={locked}
                         aria-labelledby={`edit-channel-${value}-title`}
                         aria-describedby={`edit-channel-${value}-help`}
                       />
-                      <span className="min-w-0 space-y-0.5">
+                      <span className="min-w-0 space-y-1">
                         <span className="flex items-center gap-2 text-sm font-medium">
                           <span id={`edit-channel-${value}-title`}>
                             {t(`Visibility.${value}`)}
                           </span>
                           {locked ? (
-                            <span className="bg-muted text-foreground rounded-full px-2 py-0.5 text-xs font-medium">
+                            <span className="bg-muted text-foreground rounded-full px-2 py-1 text-xs font-medium">
                               {t("Visibility.hasGuests")}
                             </span>
                           ) : null}
@@ -291,7 +291,7 @@ export function EditChannelDialog({
             aria-labelledby="edit-channel-archive-title"
             className="border-border mt-6 flex flex-col gap-3 rounded-lg border p-4 sm:flex-row sm:items-center sm:justify-between"
           >
-            <div className="min-w-0 space-y-0.5">
+            <div className="min-w-0 space-y-1">
               <h3
                 id="edit-channel-archive-title"
                 className="text-sm font-medium"

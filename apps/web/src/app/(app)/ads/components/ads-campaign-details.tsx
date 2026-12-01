@@ -68,7 +68,7 @@ export function AdsCampaignDetails({
   ];
 
   return (
-    <div className="flex flex-col gap-10">
+    <div className="flex flex-col gap-12">
       <header className="flex items-start justify-between gap-4">
         <div className="flex min-w-0 flex-col gap-1">
           <h1 className="text-3xl font-light tracking-tight text-balance">
@@ -190,7 +190,7 @@ export function AdsCampaignDetails({
         <AdsSection id="campaign-sitelinks" title={t("sections.sitelinks")}>
           <ul className="flex flex-col gap-4">
             {sitelinks.map((sitelink) => (
-              <li key={sitelink.assetId} className="flex flex-col gap-0.5">
+              <li key={sitelink.assetId} className="flex flex-col gap-1">
                 <span className="text-sm font-medium">{sitelink.text}</span>
                 <span className="text-muted-foreground text-sm break-all">
                   {sitelink.finalUrl}

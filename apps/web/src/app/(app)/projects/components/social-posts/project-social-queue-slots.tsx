@@ -187,7 +187,7 @@ export function ProjectSocialQueueSlots({
           type="button"
           variant="outline"
           size="sm"
-          className="h-11 shrink-0 md:h-8"
+          className="h-12 shrink-0 md:h-8"
           disabled={saving || slots.length >= MAX_SLOTS}
           onClick={() =>
             setSlots((current) => [...current, nextDraft(current)])
@@ -203,7 +203,7 @@ export function ProjectSocialQueueSlots({
         <Select disabled={saving} value={timezone} onValueChange={setTimezone}>
           <SelectTrigger
             id="social-queue-timezone"
-            className="h-11 md:h-8 data-[size=default]:h-11 md:data-[size=default]:h-8"
+            className="h-12 md:h-8 data-[size=default]:h-12 md:data-[size=default]:h-8"
           >
             <SelectValue />
           </SelectTrigger>
@@ -226,13 +226,13 @@ export function ProjectSocialQueueSlots({
               key={slot.key}
               className="grid gap-3 p-3 md:grid-cols-[minmax(0,1fr)_8rem_7rem_auto] md:items-end"
             >
-              <div className="grid gap-1.5">
+              <div className="grid gap-2">
                 <Label htmlFor={`social-queue-name-${slot.key}`}>
                   {t("name")}
                 </Label>
                 <Input
                   id={`social-queue-name-${slot.key}`}
-                  className="h-11 md:h-8"
+                  className="h-12 md:h-8"
                   disabled={saving}
                   maxLength={40}
                   value={slot.name}
@@ -247,7 +247,7 @@ export function ProjectSocialQueueSlots({
                   }}
                 />
               </div>
-              <div className="grid gap-1.5">
+              <div className="grid gap-2">
                 <Label htmlFor={`social-queue-day-${slot.key}`}>
                   {t("weekday")}
                 </Label>
@@ -266,7 +266,7 @@ export function ProjectSocialQueueSlots({
                 >
                   <SelectTrigger
                     id={`social-queue-day-${slot.key}`}
-                    className="h-11 md:h-8 data-[size=default]:h-11 md:data-[size=default]:h-8"
+                    className="h-12 md:h-8 data-[size=default]:h-12 md:data-[size=default]:h-8"
                   >
                     <SelectValue />
                   </SelectTrigger>
@@ -279,13 +279,13 @@ export function ProjectSocialQueueSlots({
                   </SelectContent>
                 </Select>
               </div>
-              <div className="grid gap-1.5">
+              <div className="grid gap-2">
                 <Label htmlFor={`social-queue-time-${slot.key}`}>
                   {t("time")}
                 </Label>
                 <Input
                   id={`social-queue-time-${slot.key}`}
-                  className="h-11 md:h-8"
+                  className="h-12 md:h-8"
                   disabled={saving}
                   required
                   type="time"
@@ -304,7 +304,7 @@ export function ProjectSocialQueueSlots({
                 type="button"
                 variant="ghost"
                 size="icon"
-                className="size-11 md:size-8"
+                className="size-12 md:size-8"
                 disabled={saving}
                 aria-label={t("remove", {
                   name:
@@ -327,7 +327,7 @@ export function ProjectSocialQueueSlots({
         <Button
           type="submit"
           size="sm"
-          className="h-11 md:h-8"
+          className="h-12 md:h-8"
           disabled={!hasChanges}
           loading={saving}
         >

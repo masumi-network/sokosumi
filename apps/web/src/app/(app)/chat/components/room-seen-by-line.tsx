@@ -103,17 +103,17 @@ function SeenByDetail({
 
   return (
     <div className="app-scrollbar max-h-64 overflow-y-auto">
-      <h3 className="text-muted-foreground px-2 pt-1 pb-0.5 text-xs font-medium">
+      <h3 className="text-muted-foreground px-2 pt-1 pb-1 text-xs font-medium">
         {t("readersTitle")}
       </h3>
       <ul>
         {readers.map(({ participant, lastReadAt }) => (
           <li
             key={participant.id}
-            className="flex h-7 items-center gap-2 px-2"
+            className="flex h-8 items-center gap-2 px-2"
             data-testid={`room-seen-by-reader-${participant.id}`}
           >
-            <ParticipantAvatar participant={participant} className="size-5" />
+            <ParticipantAvatar participant={participant} className="size-6" />
             <span className="min-w-0 flex-1 truncate text-xs">
               {participantName(participant)}
             </span>
@@ -146,20 +146,20 @@ function SeenByPending({
   return (
     <ul
       aria-label={t("notRead")}
-      className="mt-0.5 border-t pt-0.5"
+      className="mt-1 border-t pt-1"
       data-testid="room-seen-by-pending"
     >
       {pending.map((participant) => (
         <li
           key={participant.id}
-          className="flex h-7 items-center gap-2 px-2"
+          className="flex h-8 items-center gap-2 px-2"
           data-testid={`room-seen-by-pending-${participant.id}`}
         >
           {/* Grey rather than absent: these are people who are not here yet,
               and full-colour rows would read as readers. */}
           <ParticipantAvatar
             participant={participant}
-            className="size-5 opacity-60 grayscale"
+            className="size-6 opacity-60 grayscale"
           />
           <span className="text-muted-foreground min-w-0 flex-1 truncate text-xs">
             {participantName(participant)}
@@ -218,7 +218,7 @@ export function RoomSeenByLine({ readers, receipts }: RoomSeenByLineProps) {
           // it to 44. Out here in the corner it overlaps no words, which is
           // exactly what it could not have done on the last line of a
           // paragraph. Pointers do not need it, so it is gone above md.
-          className="group/seen-by relative flex cursor-pointer rounded-full outline-none after:absolute after:-inset-3.5 focus-visible:ring-2 focus-visible:ring-ring md:after:hidden"
+          className="group/seen-by relative flex cursor-pointer rounded-full outline-none after:absolute after:-inset-4 focus-visible:ring-2 focus-visible:ring-ring md:after:hidden"
           aria-label={summary}
           title={summary}
           data-testid="room-seen-by-line"

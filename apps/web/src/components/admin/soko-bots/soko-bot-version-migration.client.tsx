@@ -172,7 +172,7 @@ export function SokoBotVersionMigration({
         />
         <Label htmlFor={notifyId} className="block min-w-0 cursor-pointer">
           <span className="block">{t("notifyLabel")}</span>
-          <span className="text-muted-foreground mt-1 block text-xs font-normal leading-relaxed">
+          <span className="text-muted-foreground mt-1 block text-xs font-normal leading-5">
             {noticeRequired ? t("notifyRequired") : t("notifyHint")}
           </span>
         </Label>

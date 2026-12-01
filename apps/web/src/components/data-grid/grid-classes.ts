@@ -34,4 +34,4 @@ export const GRID_SELECTED_CELL = "outline-2 -outline-offset-2 outline-ring";
  * of the sticky header and the sticky first columns (`--sheet-sticky`).
  */
 export const GRID_SCROLL_CONTAINER =
-  "overscroll-x-contain scroll-pt-11 scroll-ps-16 md:[scroll-padding-inline-start:var(--sheet-sticky)]";
+  "overscroll-x-contain scroll-pt-12 scroll-ps-16 md:[scroll-padding-inline-start:var(--sheet-sticky)]";

@@ -88,7 +88,7 @@ export function IssueDeliveryOutcome({
         "flex min-w-0 items-start gap-2 p-4 text-sm",
       )}
     >
-      <CircleAlert className="mt-0.5 size-4 shrink-0" />
+      <CircleAlert className="mt-1 size-4 shrink-0" />
       <div className="min-w-0 space-y-2">
         <p>{t(partial ? "partialHelp" : "failedHelp")}</p>
         {issue.lastError ? (

@@ -189,7 +189,7 @@ export function SkillPickerPanel({
                     </span>
                     {picked ? (
                       <Check
-                        className="text-muted-foreground mt-0.5 size-4 shrink-0"
+                        className="text-muted-foreground mt-1 size-4 shrink-0"
                         aria-label={t("added")}
                       />
                     ) : null}

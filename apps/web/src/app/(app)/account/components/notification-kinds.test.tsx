@@ -768,7 +768,7 @@ describe("NotificationKinds", () => {
     const label = within(rowsHead()).getByText("channelsKindLabel");
 
     expect(label).toHaveClass("pl-6");
-    expect(label).not.toHaveClass("@xl:pl-10");
+    expect(label).not.toHaveClass("@xl:pl-12");
   });
 
   it("writes both channels of the kind the reader changed", async () => {
@@ -997,10 +997,10 @@ describe("NotificationKinds", () => {
     });
 
     expect(within(foldHead).getByText("channelsKindLabel")).toHaveClass(
-      "@xl:pl-10",
+      "@xl:pl-12",
     );
     expect(screen.getByText("kindChatMention").parentElement).toHaveClass(
-      "@xl:pl-10",
+      "@xl:pl-12",
     );
   });
 

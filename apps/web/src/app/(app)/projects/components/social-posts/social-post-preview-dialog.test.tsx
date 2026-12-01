@@ -136,16 +136,16 @@ describe("SocialPostPreviewDialog", () => {
 
     expect(
       screen.getByRole("button", { name: "statistics.refresh" }),
-    ).toHaveClass("min-h-11");
+    ).toHaveClass("min-h-12");
     expect(screen.getByRole("link", { name: /viewPost/ })).toHaveClass(
-      "min-h-11",
+      "min-h-12",
     );
     expect(screen.getByRole("button", { name: "composer.edit" })).toHaveClass(
-      "min-h-11",
+      "min-h-12",
     );
     expect(
       screen.getByRole("button", { name: "composer.reschedule" }),
-    ).toHaveClass("min-h-11");
+    ).toHaveClass("min-h-12");
   });
 
   it("shows why a failed post did not go out and when", () => {

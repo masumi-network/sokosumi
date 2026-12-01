@@ -122,7 +122,7 @@ export function CreateSokoBotDialog({
           <DialogDescription>{t("description")}</DialogDescription>
         </DialogHeader>
         <form
-          className="space-y-5"
+          className="space-y-6"
           onSubmit={(event) => {
             event.preventDefault();
             if (ready) handleCreate();
@@ -152,8 +152,8 @@ export function CreateSokoBotDialog({
                   key={option}
                   className="flex cursor-pointer items-start gap-3 font-normal"
                 >
-                  <RadioGroupItem value={option} className="mt-0.5" />
-                  <span className="space-y-0.5">
+                  <RadioGroupItem value={option} className="mt-1" />
+                  <span className="space-y-1">
                     <span className="block text-sm font-medium">
                       {t(`scopes.${option}.label`)}
                     </span>

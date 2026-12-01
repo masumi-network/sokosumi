@@ -183,7 +183,7 @@ export function FilterDropdownMenu({
             {showActiveIndicator && !activeCount ? (
               <span
                 aria-hidden
-                className="absolute top-1 right-1 size-1.5 rounded-full bg-foreground ring-2 ring-background"
+                className="absolute top-1 right-1 size-2 rounded-full bg-foreground ring-2 ring-background"
               />
             ) : null}
           </Button>
@@ -233,7 +233,7 @@ export function FilterDropdownMenu({
           {showActiveIndicator && !activeCount ? (
             <span
               aria-hidden
-              className="absolute top-1 right-1 size-1.5 rounded-full bg-foreground ring-2 ring-background"
+              className="absolute top-1 right-1 size-2 rounded-full bg-foreground ring-2 ring-background"
             />
           ) : null}
         </Button>
@@ -505,7 +505,7 @@ function FilterDropdownMenuOptionAvatar({
 
   if (option.useAgentIcon) {
     return (
-      <span className="flex size-5 shrink-0 items-center justify-center text-current">
+      <span className="flex size-6 shrink-0 items-center justify-center text-current">
         <AgentIcon
           agent={{
             name: option.avatarLabel,
@@ -520,7 +520,7 @@ function FilterDropdownMenuOptionAvatar({
   const fallback = getInitials(option.avatarLabel);
 
   return (
-    <Avatar className="size-5 shrink-0">
+    <Avatar className="size-6 shrink-0">
       {option.image ? (
         <AvatarImage src={option.image} alt={option.avatarLabel} />
       ) : null}

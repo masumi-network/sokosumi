@@ -52,7 +52,7 @@ const CHOICES = {
 
 /** Full touch height on mobile, slightly denser from `md` up. */
 const SELECT_TRIGGER_CLASS =
-  "w-full data-[size=default]:h-11 md:data-[size=default]:h-9";
+  "w-full data-[size=default]:h-12 md:data-[size=default]:h-8";
 
 type DesignFieldValues = Pick<
   NewsletterSettingsValues,
@@ -123,7 +123,7 @@ export function NewsletterDesignFields({
     form.setValue(name, url, { shouldDirty: true, shouldValidate: true });
 
   return (
-    <div className="@container min-w-0 space-y-5">
+    <div className="@container min-w-0 space-y-6">
       <section className="space-y-3">
         <GroupLabel>{t("Design.header")}</GroupLabel>
         <div className="grid gap-3 @lg:grid-cols-2">
@@ -187,7 +187,7 @@ export function NewsletterDesignFields({
                         disabled={disabled}
                         placeholder={t("colorPlaceholder")}
                         presetsLabel={t("presetColors")}
-                        className="min-w-0 flex-1 [&_button]:h-11 md:[&_button]:h-9"
+                        className="min-w-0 flex-1 [&_button]:h-12 md:[&_button]:h-8"
                       />
                     </FormControl>
                     {field.value ? (
@@ -195,7 +195,7 @@ export function NewsletterDesignFields({
                         type="button"
                         variant="ghost"
                         size="icon"
-                        className="size-11 md:size-9"
+                        className="size-12 md:size-8"
                         aria-label={t(`clearColor.${name}`)}
                         onClick={() =>
                           form.setValue(name, "", {

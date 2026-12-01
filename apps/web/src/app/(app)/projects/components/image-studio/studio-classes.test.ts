@@ -32,6 +32,6 @@ describe("studio column height", () => {
   });
 
   it("uses the same composer gutter as chat", () => {
-    expect(STUDIO_COMPOSER_GUTTER_CLASS).toBe("px-3 md:px-5");
+    expect(STUDIO_COMPOSER_GUTTER_CLASS).toBe("px-3 md:px-6");
   });
 });

@@ -30,10 +30,10 @@ export function DriveListSkeleton({
                 <div className={driveItemIconWellClass("grid")}>
                   <Skeleton className="size-4" />
                 </div>
-                <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+                <div className="flex min-w-0 flex-1 flex-col gap-1">
                   <Skeleton className="h-4 w-24" />
                   <div className="flex items-center gap-1">
-                    <Skeleton className="h-3 w-10" />
+                    <Skeleton className="h-3 w-12" />
                     <Skeleton className="h-3 w-16" />
                   </div>
                 </div>
@@ -60,7 +60,7 @@ export function DriveListSkeleton({
               <div className={driveItemIconWellClass("list")}>
                 <Skeleton className="size-4" />
               </div>
-              <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+              <div className="flex min-w-0 flex-1 flex-col gap-1">
                 <Skeleton className="h-4 w-32 sm:w-48" />
                 <div className="text-muted-foreground flex items-center gap-3 text-xs md:hidden">
                   <Skeleton className="h-3 w-12" />

@@ -25,7 +25,7 @@ export function SocialPostMediaThumb({ media }: { media: SocialPostMediaRef }) {
         {preview}
         <span
           aria-hidden
-          className="bg-scrim-strong text-on-media pointer-events-none absolute start-1 bottom-1 rounded px-1 py-0.5 text-2xs font-semibold"
+          className="bg-scrim-strong text-on-media pointer-events-none absolute start-1 bottom-1 rounded px-1 py-1 text-2xs font-semibold"
           data-testid="social-post-media-gif"
         >
           GIF
@@ -51,10 +51,10 @@ export function SocialPostMediaThumb({ media }: { media: SocialPostMediaRef }) {
       />
       <span
         aria-hidden
-        className="bg-background text-foreground pointer-events-none absolute inset-0 m-auto flex size-5 items-center justify-center rounded-full"
+        className="bg-background text-foreground pointer-events-none absolute inset-0 m-auto flex size-6 items-center justify-center rounded-full"
         data-testid="social-post-media-video-play"
       >
-        <Play className="size-2.5 fill-current" />
+        <Play className="size-3 fill-current" />
       </span>
     </a>
   );

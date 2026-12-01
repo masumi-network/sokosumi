@@ -552,13 +552,13 @@ export function ContactsWorkspace({
               )}
               <span className="ms-auto flex shrink-0 items-center gap-2">
                 {viewList?.name.trim().toLowerCase() === "investors" ? (
-                  <FundraisingLink className="h-10 md:h-8" />
+                  <FundraisingLink className="h-12 md:h-8" />
                 ) : null}
                 {quietCount > 0 && !quiet && !archived ? (
                   <Button
                     size="sm"
                     variant="ghost"
-                    className="h-10 md:h-8"
+                    className="h-12 md:h-8"
                     onClick={() => {
                       // The button leaves with the view; land on its heading,
                       // as the archive does.
@@ -574,7 +574,7 @@ export function ContactsWorkspace({
                   <Button
                     size="sm"
                     variant="ghost"
-                    className="h-10 md:h-8"
+                    className="h-12 md:h-8"
                     onClick={() => setDialog({ kind: "duplicates" })}
                   >
                     <GitMerge aria-hidden className="size-4" />

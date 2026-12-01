@@ -14,7 +14,7 @@ const participantCheckboxesSource = readFileSync(
 
 describe("edit channel mobile layout", () => {
   it("drops dialog horizontal padding one step and clips overflow", () => {
-    expect(editChannelDialogSource).toContain("px-5 py-6");
+    expect(editChannelDialogSource).toContain("px-6 py-6");
     expect(editChannelDialogSource).toContain("overflow-x-hidden");
     expect(editChannelDialogSource).toContain("min-w-0");
     expect(editChannelDialogSource).not.toMatch(

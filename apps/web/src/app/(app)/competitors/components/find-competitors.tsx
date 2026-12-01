@@ -117,7 +117,7 @@ export function FindCompetitors({
                     >
                       <Checkbox
                         checked={on}
-                        className="mt-0.5"
+                        className="mt-1"
                         disabled={adding || (!on && picked.length >= room)}
                         id={id}
                         onCheckedChange={(checked) =>

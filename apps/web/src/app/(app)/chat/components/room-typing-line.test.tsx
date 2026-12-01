@@ -105,7 +105,7 @@ describe("RoomTypingLine", () => {
 
     const line = screen.getByTestId("room-typing-line");
     // Narrow: an ordinary row that holds its height.
-    expect(line.className).toContain("min-h-5");
+    expect(line.className).toContain("min-h-6");
     // md and up: out of flow, in padding the form already has. The box drops
     // to its natural text height there — at 20px it would reach up into the
     // composer card, which has only 24px of pad beneath it.

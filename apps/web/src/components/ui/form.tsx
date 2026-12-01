@@ -173,7 +173,7 @@ function FormErrorText({ className, children, ...props }: React.ComponentProps<"
       className={cn("text-destructive content-in text-sm font-medium text-pretty", className)}
       {...props}
     >
-      <span className="me-1.5 inline-flex h-5 items-center align-top">
+      <span className="me-2 inline-flex h-6 items-center align-top">
         <StatusMarker spec={FAULT_MARKER} />
       </span>
       {children}

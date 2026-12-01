@@ -78,12 +78,12 @@ export function CreditsCycleOverview({
           {tCredit("monthlyUsageLimit")}
         </p>
         {remaining > 0 ? (
-          <p className="text-sm leading-tight tabular-nums">
+          <p className="text-sm leading-4 tabular-nums">
             {tCredit("creditsRemainingHero", { credits: remaining })}
           </p>
         ) : null}
         <Progress
-          className="bg-quinary h-1.5"
+          className="bg-quinary h-2"
           value={remainingPercent}
           aria-label={tCredit("creditsAllowanceProgressAria")}
         />
@@ -117,7 +117,7 @@ export function CreditsCycleOverview({
           >
             {tCredit("additionalCreditsLabel")}
           </p>
-          <p className="text-muted-foreground text-sm leading-tight tabular-nums">
+          <p className="text-muted-foreground text-sm leading-4 tabular-nums">
             {tCredit("additionalCreditsHero", {
               credits: formattedExtra,
             })}

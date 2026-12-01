@@ -14,7 +14,7 @@ export default async function AdsLoading() {
         <span className="sr-only">{t("loading")}</span>
         <div aria-hidden className="flex flex-col gap-6">
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <Skeleton className="h-9 w-48 max-w-full" />
+            <Skeleton className="h-8 w-48 max-w-full" />
             <div className="flex items-center gap-2 sm:gap-3">
               <Skeleton className="h-8 w-24" />
               <Skeleton className="h-8 w-32" />

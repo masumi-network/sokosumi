@@ -81,7 +81,7 @@ export function ProspectSheet({
                   src={contact.avatarUrl}
                   email={email}
                   kind={contact.kind}
-                  className="size-10"
+                  className="size-12"
                 />
                 <div className="min-w-0">
                   <SheetTitle className="truncate">{contact.name}</SheetTitle>
@@ -109,7 +109,7 @@ export function ProspectSheet({
               </div>
             </SheetHeader>
 
-            <div className="grid grid-cols-[minmax(0,1fr)] gap-5 px-4 pb-6">
+            <div className="grid grid-cols-[minmax(0,1fr)] gap-6 px-4 pb-6">
               <div className="grid grid-cols-2 gap-3">
                 <Field label={t("columns.stage")}>
                   <StageSelect

@@ -23,7 +23,7 @@ import { navigateBack } from "@/lib/navigation/navigate-back";
 import { cn } from "@/lib/utils";
 
 /**
- * Mobile header leading slot (`md:hidden` size-10):
+ * Mobile header leading slot (`md:hidden` size-12):
  * - Welcome home + chats + bottom-nav tab roots → Sokosumi icon Link to `/`
  * - chat room → back to `/chat`
  * - nested tasks → back to stored list URL (view/filters) when present; a
@@ -54,7 +54,7 @@ export function HeaderLeadingControl(): React.ReactElement {
       <Link
         href="/"
         aria-label={t("goHome")}
-        className="inline-flex size-10 shrink-0 items-center justify-center"
+        className="inline-flex size-12 shrink-0 items-center justify-center"
       >
         <SokosumiIcon animated={false} className="size-8" />
       </Link>
@@ -96,9 +96,9 @@ export function HeaderLeadingControl(): React.ReactElement {
     <BackLink
       href={CHAT_CHATS_LIST_PATH}
       aria-label={t("backToChats")}
-      className="text-foreground press hover:bg-accent inline-flex size-10 shrink-0 items-center justify-center rounded-md"
+      className="text-foreground press hover:bg-accent inline-flex size-12 shrink-0 items-center justify-center rounded-md"
     >
-      <ChevronLeft className="size-5" aria-hidden />
+      <ChevronLeft className="size-6" aria-hidden />
     </BackLink>
   );
 }
@@ -120,11 +120,11 @@ function AppBackLink({
       {...props}
       aria-label={t(labelKey)}
       className={cn(
-        "text-foreground press hover:bg-accent inline-flex h-10 shrink-0 items-center justify-center rounded-md",
-        namesYou ? "gap-0.5 ps-1 pe-2.5 text-sm font-medium" : "size-10",
+        "text-foreground press hover:bg-accent inline-flex h-12 shrink-0 items-center justify-center rounded-md",
+        namesYou ? "gap-1 ps-1 pe-3 text-sm font-medium" : "size-12",
       )}
     >
-      <ChevronLeft className="size-5" aria-hidden />
+      <ChevronLeft className="size-6" aria-hidden />
       {namesYou ? t("you") : null}
     </BackLink>
   );
@@ -141,7 +141,7 @@ export function HeaderLeadingBrandFallback(): React.ReactElement {
     <Link
       href="/"
       aria-label={t("goHome")}
-      className="inline-flex size-10 shrink-0 items-center justify-center"
+      className="inline-flex size-12 shrink-0 items-center justify-center"
     >
       <SokosumiIcon animated={false} className="size-8" />
     </Link>

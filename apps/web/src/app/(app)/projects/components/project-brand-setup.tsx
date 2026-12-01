@@ -159,8 +159,8 @@ function BrandSetup({
               logo={logoUrl}
               className="size-24 rounded-lg text-2xl"
             />
-            <span className="bg-muted border-border absolute -right-1 -bottom-1 flex size-7 items-center justify-center rounded-md border">
-              <Check className="text-foreground size-3.5" />
+            <span className="bg-muted border-border absolute -right-1 -bottom-1 flex size-8 items-center justify-center rounded-md border">
+              <Check className="text-foreground size-4" />
             </span>
           </div>
         ) : (
@@ -172,13 +172,13 @@ function BrandSetup({
         )}
       </div>
 
-      <h2 className="mt-8 text-2xl leading-[1.15] font-semibold tracking-[-0.02em] text-balance sm:text-3xl">
+      <h2 className="mt-8 text-2xl leading-7 sm:leading-9 font-semibold tracking-[-0.02em] text-balance sm:text-3xl">
         {t("title")}
       </h2>
       {/* A status: the wizard has already moved focus to Open project. */}
       <p
         role="status"
-        className="text-muted-foreground mx-auto mt-3 max-w-[46ch] text-base leading-[1.6] text-balance"
+        className="text-muted-foreground mx-auto mt-3 max-w-[46ch] text-base leading-6 text-balance"
       >
         {isBusy
           ? t("fetching")

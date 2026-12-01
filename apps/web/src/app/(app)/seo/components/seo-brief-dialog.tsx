@@ -152,7 +152,7 @@ function BriefEditor({
   }
   return (
     <form
-      className="space-y-5"
+      className="space-y-6"
       onSubmit={(event) => {
         event.preventDefault();
         void submit();

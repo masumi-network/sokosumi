@@ -86,7 +86,7 @@ export function TaskMetadataDueField({
             <TaskDueBadge dueOn={current} status={status} variant="row" />
           ) : (
             <>
-              <span className="flex size-5 shrink-0 items-center justify-center">
+              <span className="flex size-6 shrink-0 items-center justify-center">
                 <CalendarPlus
                   className="text-muted-foreground size-4"
                   aria-hidden

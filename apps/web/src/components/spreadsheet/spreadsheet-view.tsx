@@ -36,7 +36,7 @@ export function SpreadsheetFileView({
   if (state.status === "failed")
     return (
       <div className="flex flex-col items-center gap-3 px-6 py-16 text-center">
-        <SheetIcon aria-hidden className="text-muted-foreground size-9" />
+        <SheetIcon aria-hidden className="text-muted-foreground size-8" />
         <p className="text-muted-foreground text-sm">{t("failed")}</p>
       </div>
     );
@@ -136,7 +136,7 @@ export function SpreadsheetView({
                       key={cellIndex}
                       scope="col"
                       className={cn(
-                        "max-w-80 border-e px-3 py-1.5 text-start align-top font-semibold whitespace-pre-wrap last:border-e-0",
+                        "max-w-80 border-e px-3 py-2 text-start align-top font-semibold whitespace-pre-wrap last:border-e-0",
                         // Over a column of numbers, align with them.
                         rest[0]?.[cellIndex]?.numeric && "text-end",
                         !label && "text-muted-foreground",
@@ -159,7 +159,7 @@ export function SpreadsheetView({
                     <td
                       key={cellIndex}
                       className={cn(
-                        "max-w-80 border-e px-3 py-1.5 align-top whitespace-pre-wrap last:border-e-0",
+                        "max-w-80 border-e px-3 py-2 align-top whitespace-pre-wrap last:border-e-0",
                         cell.numeric &&
                           "text-end tabular-nums whitespace-nowrap",
                         cell.bold && "font-semibold",

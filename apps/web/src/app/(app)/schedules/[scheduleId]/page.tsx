@@ -195,7 +195,7 @@ async function TaskScheduleDetailContent({
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <BackLink
                   href={TASK_SCHEDULES_PATH}
-                  className="text-muted-foreground hover:text-foreground inline-flex items-center gap-1.5 text-sm transition-colors"
+                  className="text-muted-foreground hover:text-foreground inline-flex items-center gap-2 text-sm transition-colors"
                 >
                   <ArrowLeft className="size-4" aria-hidden />
                   {t("Detail.back")}
@@ -213,7 +213,7 @@ async function TaskScheduleDetailContent({
                   />
                 ) : null}
               </div>
-              <h1 className="text-xl leading-tight font-semibold tracking-tight">
+              <h1 className="text-xl leading-6 font-semibold tracking-tight">
                 {schedule.name}
               </h1>
             </div>
@@ -253,7 +253,7 @@ async function TaskScheduleDetailContent({
                         className={cn(
                           HOLDER_ITEM_CLASS,
                           HOLDER_ITEM_HOVER_CLASS,
-                          "flex flex-wrap items-center gap-x-3 gap-y-1 px-4 py-2.5 transition-colors",
+                          "flex flex-wrap items-center gap-x-3 gap-y-1 px-4 py-3 transition-colors",
                         )}
                       >
                         {/* Own line on a phone: the date and badges would squeeze the name to nothing. */}
@@ -416,7 +416,7 @@ function UpcomingRuns({
                 key={run.id}
                 className={cn(
                   HOLDER_ITEM_CLASS,
-                  "flex items-center justify-between gap-3 px-4 py-2.5 text-sm",
+                  "flex items-center justify-between gap-3 px-4 py-3 text-sm",
                 )}
               >
                 <span className="flex min-w-0 flex-col tabular-nums">

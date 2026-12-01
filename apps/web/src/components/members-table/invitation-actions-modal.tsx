@@ -47,7 +47,7 @@ export default function InvitationActionsModal() {
             {getDescription()}
           </DialogDescription>
         </DialogHeader>
-        <DialogFooter className="block space-y-1.5">
+        <DialogFooter className="block space-y-2">
           <Button
             variant="primary"
             className="w-full"

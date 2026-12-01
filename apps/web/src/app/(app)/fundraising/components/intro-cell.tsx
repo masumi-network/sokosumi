@@ -71,15 +71,15 @@ export function IntroCell({
     format.relativeTime(date.getTime() > now.getTime() ? now : date, now);
 
   return (
-    <div className="grid gap-1.5 text-sm" data-testid="intro-cell">
+    <div className="grid gap-2 text-sm" data-testid="intro-cell">
       <ActionLine action={action} prospect={prospect} when={when} />
-      <div className="flex flex-wrap gap-1.5">
+      <div className="flex flex-wrap gap-2">
         {action.kind === "asked" ? (
           <>
             <Button
               size="sm"
               variant="outline"
-              className="h-7"
+              className="h-8"
               onClick={() =>
                 void update.updateProspect(prospect, {
                   intro: { state: "MADE" },
@@ -91,7 +91,7 @@ export function IntroCell({
             <Button
               size="sm"
               variant="ghost"
-              className="h-7"
+              className="h-8"
               onClick={() =>
                 void update.updateProspect(prospect, {
                   intro: { state: "DECLINED" },
@@ -106,7 +106,7 @@ export function IntroCell({
             <Button
               size="sm"
               variant="outline"
-              className="h-7"
+              className="h-8"
               onClick={() =>
                 void update.updateProspect(prospect, { stage: "MEETING" })
               }
@@ -116,7 +116,7 @@ export function IntroCell({
             <Button
               size="sm"
               variant="ghost"
-              className="h-7"
+              className="h-8"
               onClick={() =>
                 void update.updateProspect(prospect, { stage: "PASSED" })
               }
@@ -128,7 +128,7 @@ export function IntroCell({
           <Button
             size="sm"
             variant="outline"
-            className="h-7"
+            className="h-8"
             data-testid="draft-ask"
             onClick={() =>
               setAsk({
@@ -143,7 +143,7 @@ export function IntroCell({
           <Button
             size="sm"
             variant="outline"
-            className="h-7"
+            className="h-8"
             onClick={(event) => onOpenSheet(event.currentTarget)}
           >
             {t("writeDraft")}
@@ -343,7 +343,7 @@ export function IntroAskDialog({
                 {t("inviteRoom", { investor, room: room.title })}
               </Label>
             ) : null}
-            <div className="grid gap-1.5">
+            <div className="grid gap-2">
               <Label htmlFor="intro-note">{t("noteLabel")}</Label>
               <Textarea
                 id="intro-note"

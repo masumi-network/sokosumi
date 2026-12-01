@@ -173,7 +173,7 @@ function ScheduleRow({
       tabIndex={focused ? -1 : undefined}
       aria-current={focused || undefined}
       className={cn(
-        "space-y-1.5 px-3 py-3 outline-none",
+        "space-y-2 px-3 py-3 outline-none",
         // The list sits on the gray holder, so the row turns white and
         // takes the outline a focused connector card has.
         focused && "bg-background ring-foreground rounded-md ring-2 ring-inset",
@@ -185,7 +185,7 @@ function ScheduleRow({
           <p className="text-sm font-medium wrap-anywhere">
             {schedule.name}
             {rhythm ? (
-              <span className="text-muted-foreground ml-1.5 text-2xs whitespace-nowrap">
+              <span className="text-muted-foreground ml-2 text-2xs whitespace-nowrap">
                 {t("Schedules.builtIn")}
               </span>
             ) : null}
@@ -435,7 +435,7 @@ export function SokoBotConsole({
                     <SokoBotStatusBadge status={bot.status} />
                     {version ? (
                       <span
-                        className="bg-muted text-muted-foreground inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-xs tabular-nums"
+                        className="bg-muted text-muted-foreground inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs tabular-nums"
                         title={`${version.name} · ${version.model}\n${version.summary}`}
                       >
                         <span className="text-foreground font-medium">
@@ -595,7 +595,7 @@ export function SokoBotConsole({
                   description={t("Chat.chips.settingsDescription")}
                 >
                   <HolderPanel>
-                    <div className="space-y-5">
+                    <div className="space-y-6">
                       {canManage ? (
                         <RenameSokoBotForm initial={state.bot.name ?? ""} />
                       ) : null}

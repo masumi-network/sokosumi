@@ -91,7 +91,7 @@ export function EarlierThreadsList({
       ) : (
         <>
           <ul
-            className="flex flex-col gap-0.5"
+            className="flex flex-col gap-1"
             data-testid="earlier-threads-list"
           >
             {matching.map((row) => (

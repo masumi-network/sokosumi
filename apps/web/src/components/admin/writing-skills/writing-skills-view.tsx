@@ -78,7 +78,7 @@ function SkillDetail({
       <article className={cn(HOLDER_ITEM_CLASS, "space-y-6 p-6")}>
         <header className="space-y-2">
           <p className="text-muted-foreground text-sm">{skill.description}</p>
-          <div className="flex flex-wrap items-center gap-1.5">
+          <div className="flex flex-wrap items-center gap-2">
             <span className="text-muted-foreground text-xs">
               {t("channels")}
             </span>
@@ -102,7 +102,7 @@ function SkillDetail({
               <li key={rule.rule} className="flex gap-2 text-sm">
                 <CheckCircle2
                   aria-hidden
-                  className="text-muted-foreground mt-0.5 size-4 shrink-0"
+                  className="text-muted-foreground mt-1 size-4 shrink-0"
                 />
                 <span className="space-y-1">
                   <span className="block">{rule.rule}</span>

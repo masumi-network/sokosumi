@@ -109,7 +109,7 @@ export function SeoMonitorChange({
         </span>
         <ChevronDown
           aria-hidden
-          className="size-3.5 shrink-0 transition-transform duration-150 ease-out group-data-[state=open]:rotate-180 motion-reduce:transition-none"
+          className="size-4 shrink-0 transition-transform duration-150 ease-out group-data-[state=open]:rotate-180 motion-reduce:transition-none"
         />
       </CollapsibleTrigger>
       <CollapsibleContent className="space-y-2 pt-1">
@@ -201,9 +201,9 @@ function ChangeList({
   children: React.ReactNode;
 }) {
   return (
-    <div className="space-y-0.5">
+    <div className="space-y-1">
       <p className="font-medium">{title}</p>
-      <ul className="space-y-0.5 break-words">{children}</ul>
+      <ul className="space-y-1 break-words">{children}</ul>
     </div>
   );
 }

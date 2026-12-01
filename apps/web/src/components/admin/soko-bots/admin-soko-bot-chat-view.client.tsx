@@ -94,7 +94,7 @@ export function AdminSokoBotChatView({
                 href={`${ADMIN_SOKO_BOTS_ROUTE}/${sokoBotId}/chat?room=${room.id}`}
                 aria-current={room.id === selectedRoomId ? "page" : undefined}
                 className={cn(
-                  "rounded-md border px-2.5 py-1 text-xs transition-colors",
+                  "rounded-md border px-3 py-1 text-xs transition-colors",
                   room.id === selectedRoomId
                     ? "border-foreground text-foreground"
                     : "text-muted-foreground hover:text-foreground",
@@ -115,8 +115,8 @@ export function AdminSokoBotChatView({
         ) : (
           <span />
         )}
-        <span className="text-muted-foreground inline-flex items-center gap-1.5 text-xs">
-          <Eye aria-hidden className="size-3.5" />
+        <span className="text-muted-foreground inline-flex items-center gap-2 text-xs">
+          <Eye aria-hidden className="size-4" />
           {t("readOnly")}
         </span>
       </div>

@@ -84,7 +84,7 @@ export function SeoRankDetailRow({
         </p>
         {/* The result is the news, so it is the largest text; the keyword under it says what it is for. */}
         <p className="text-sm break-words">
-          <span className="block text-lg leading-snug font-semibold tracking-tight">
+          <span className="block text-lg leading-6 font-semibold tracking-tight">
             <RankResult result={detail.searchConsole ?? detail.result} />
           </span>{" "}
           <span className="text-muted-foreground">
@@ -137,18 +137,18 @@ export function SeoRankDetailRow({
         ) : null}
       </div>
       {listedOthers.length || absentOthers ? (
-        <div lang="en" className="bg-muted space-y-2 rounded-md px-3 py-2.5">
+        <div lang="en" className="bg-muted space-y-2 rounded-md px-3 py-3">
           {/* Without a listed keyword the one line already says "other keywords". */}
           {listedOthers.length ? (
             <p className="text-muted-foreground text-xs font-medium">
               {result("overview.rank.otherKeywords")}
             </p>
           ) : null}
-          <ul className="space-y-1.5 text-xs">
+          <ul className="space-y-2 text-xs">
             {listedOthers.map((other) => (
               <li
                 key={other.keyword}
-                className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5"
+                className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1"
               >
                 {/* Under the "Other keywords" label the keyword stands alone; its result follows. */}
                 <span lang={detail.language} className="min-w-0 break-words">
@@ -174,10 +174,10 @@ export function SeoRankDetailRow({
       <div className="space-y-2">
         {/* Every line the check wrote, for the reader who wants the source of the short form. */}
         <details className="text-muted-foreground text-xs">
-          <SeoFoldSummary className="w-fit py-1.5 font-medium">
+          <SeoFoldSummary className="w-fit py-2 font-medium">
             {t("overview.rank.allDetails")}
           </SeoFoldSummary>
-          <ul className="border-border mt-2 divide-y divide-border rounded-md border text-xs leading-relaxed">
+          <ul className="border-border mt-2 divide-y divide-border rounded-md border text-xs leading-5">
             {evidence.map((line, index) => (
               <li key={`${index}:${line}`} className="px-3 py-2 break-words">
                 {line}

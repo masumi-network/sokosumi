@@ -45,19 +45,19 @@ function Tile({
   testId: string;
 }) {
   return (
-    <div className="bg-background min-w-0 space-y-1 rounded-lg border p-2.5 sm:space-y-1.5 sm:p-3">
+    <div className="bg-background min-w-0 space-y-1 rounded-lg border p-3 sm:space-y-2 sm:p-3">
       <dt
         lang="en"
         className="text-muted-foreground flex items-start justify-between gap-2 text-xs"
       >
         {label}
       </dt>
-      <dd className="flex flex-col gap-1.5" data-testid={testId}>
+      <dd className="flex flex-col gap-2" data-testid={testId}>
         <div className="flex items-center justify-between gap-2">
           <p
             className={cn(
               // One size on every width: larger, the numbers outranked the headline of the tab.
-              "min-w-0 text-xl leading-tight font-semibold tabular-nums",
+              "min-w-0 text-xl leading-6 font-semibold tabular-nums",
               quiet && "text-muted-foreground",
             )}
           >
@@ -123,11 +123,11 @@ export function SeoSummaryTiles({
         >
           {/* No bar: the two counts under the number and the issue rows of the tab already show the split. */}
           {issues.parts.length ? (
-            <ul className="flex flex-wrap gap-x-3 gap-y-0.5">
+            <ul className="flex flex-wrap gap-x-3 gap-y-1">
               {issues.parts.map((part) => (
                 <li
                   key={part.severity}
-                  className="inline-flex items-center gap-1.5"
+                  className="inline-flex items-center gap-2"
                 >
                   <span
                     aria-hidden

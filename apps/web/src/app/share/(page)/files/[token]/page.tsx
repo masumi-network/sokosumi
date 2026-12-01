@@ -54,14 +54,14 @@ export default async function SharedFilesPage({
     <div
       className={cn(
         // Clears the fixed mobile header, as on shared Tasks.
-        "container mx-auto flex justify-center p-4 md:px-8 md:py-10",
+        "container mx-auto flex justify-center p-4 md:px-8 md:py-12",
         APP_MAIN_MOBILE_PT_CLASS,
       )}
     >
-      <section className="bg-card-background w-full max-w-2xl rounded-xl border p-5 md:p-6">
-        <header className="mb-5 flex min-w-0 items-center gap-3">
-          <span className="bg-muted flex size-10 shrink-0 items-center justify-center rounded-lg">
-            <Icon aria-hidden className="size-5" />
+      <section className="bg-card-background w-full max-w-2xl rounded-xl border p-6 md:p-6">
+        <header className="mb-6 flex min-w-0 items-center gap-3">
+          <span className="bg-muted flex size-12 shrink-0 items-center justify-center rounded-lg">
+            <Icon aria-hidden className="size-6" />
           </span>
           <div className="min-w-0">
             <h1 className="truncate text-lg font-semibold">{share.name}</h1>
@@ -113,7 +113,7 @@ export default async function SharedFilesPage({
                     asChild
                     variant="ghost"
                     size="icon"
-                    className="size-10 shrink-0 md:size-8"
+                    className="size-12 shrink-0 md:size-8"
                   >
                     <a
                       href={downloadHref(token, item.path)}

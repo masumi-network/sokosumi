@@ -132,7 +132,7 @@ export function NoticeDialog({
   return (
     <Dialog open={dialogOpen} onOpenChange={handleOpenChange}>
       <DialogContent
-        className="bg-background top-0 left-0 grid h-dvh w-screen max-w-none! translate-x-0 translate-y-0 grid-rows-[auto_1fr_auto] gap-0 overflow-hidden rounded-none border-0 p-0 sm:top-[50%] sm:left-[50%] sm:h-auto sm:max-h-[92dvh] sm:w-[calc(100vw-4rem)] sm:max-w-xl! sm:translate-x-[-50%] sm:translate-y-[-50%] sm:rounded-2xl sm:border [&>button]:top-5 [&>button]:right-5 sm:[&>button]:top-6 sm:[&>button]:right-6"
+        className="bg-background top-0 left-0 grid h-dvh w-screen max-w-none! translate-x-0 translate-y-0 grid-rows-[auto_1fr_auto] gap-0 overflow-hidden rounded-none border-0 p-0 sm:top-[50%] sm:left-[50%] sm:h-auto sm:max-h-[92dvh] sm:w-[calc(100vw-4rem)] sm:max-w-xl! sm:translate-x-[-50%] sm:translate-y-[-50%] sm:rounded-2xl sm:border [&>button]:top-6 [&>button]:right-6 sm:[&>button]:top-6 sm:[&>button]:right-6"
         showCloseButton={!isLegalNotice}
         onEscapeKeyDown={
           isLegalNotice ? (event) => event.preventDefault() : undefined
@@ -145,7 +145,7 @@ export function NoticeDialog({
           <ThemedLogo LogoComponent={SokosumiLogo} height={16} width={123} />
         </div>
 
-        <div className="app-scrollbar min-h-0 overflow-y-auto overscroll-contain px-6 py-4 sm:px-10">
+        <div className="app-scrollbar min-h-0 overflow-y-auto overscroll-contain px-6 py-4 sm:px-12">
           <div className="animate-in fade-in-0 slide-in-from-bottom-1 duration-200 ease-out motion-reduce:animate-none">
             {coverUrl ? (
               <NoticeCover
@@ -156,13 +156,13 @@ export function NoticeDialog({
               />
             ) : null}
             <div className="text-center">
-              <DialogTitle className="mt-6 text-3xl leading-[1.1] font-semibold tracking-[-0.02em] text-balance">
+              <DialogTitle className="mt-6 text-3xl leading-8 font-semibold tracking-[-0.02em] text-balance">
                 {noticeTitle}
               </DialogTitle>
               <DialogDescription
                 className={
                   noticeSummary
-                    ? "text-muted-foreground mx-auto mt-2 max-w-[42ch] text-base leading-[1.6] text-balance"
+                    ? "text-muted-foreground mx-auto mt-2 max-w-[42ch] text-base leading-6 text-balance"
                     : "sr-only"
                 }
               >
@@ -177,13 +177,13 @@ export function NoticeDialog({
           </div>
         </div>
 
-        <div className="bg-background flex min-h-20 items-center justify-between gap-3 px-6 py-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] sm:px-8">
+        <div className="bg-background flex min-h-20 items-center justify-between gap-3 px-6 py-6 pb-[max(1.25rem,env(safe-area-inset-bottom))] sm:px-8">
           {isLegalNotice ? (
             <span />
           ) : (
             <Button
               variant="ghost"
-              className="text-muted-foreground h-11 px-4"
+              className="text-muted-foreground h-12 px-4"
               onClick={() => handleOpenChange(false)}
               disabled={isSubmitting}
             >
@@ -193,7 +193,7 @@ export function NoticeDialog({
           <Button
             variant="primary"
             size="lg"
-            className="h-11 rounded-full px-6"
+            className="h-12 rounded-full px-6"
             onClick={actionUrl ? handleOpenAction : handleAcknowledge}
             loading={isSubmitting}
           >

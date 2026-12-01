@@ -68,14 +68,14 @@ export function DeveloperSectionPageSkeleton(): React.ReactElement {
     <div data-testid="developer-section-loading" className="min-h-full w-full">
       <div className={DEVELOPER_SECTION_PANEL_CLASS}>
         <div className="bg-card text-card-foreground rounded-xl border shadow-sm">
-          <div className="flex flex-col gap-1.5 p-6">
+          <div className="flex flex-col gap-2 p-6">
             <div className="flex items-start justify-between gap-4">
               <div className="min-w-0 flex-1 space-y-2">
                 <Skeleton className="h-6 w-40" />
                 <Skeleton className="h-4 w-full max-w-md" />
                 <Skeleton className="h-3 w-28" />
               </div>
-              <Skeleton className="h-9 w-28 shrink-0 rounded-md" />
+              <Skeleton className="h-8 w-28 shrink-0 rounded-md" />
             </div>
           </div>
           <div className="px-6 pb-6">
@@ -113,19 +113,19 @@ export function DeveloperDetailPageSkeleton(): React.ReactElement {
             <Skeleton className="h-4 w-full max-w-md" />
             <Skeleton className="h-3 w-28" />
           </div>
-          <Skeleton className="h-9 w-28 shrink-0 rounded-md" />
+          <Skeleton className="h-8 w-28 shrink-0 rounded-md" />
         </div>
         <div className="space-y-4 rounded-xl border p-6">
           <Skeleton className="h-6 w-52" />
           {Array.from({ length: 4 }, (_, index) => (
             <div key={index} className="space-y-2">
               <Skeleton className="h-3 w-24" />
-              <Skeleton className="h-10 w-full rounded-md" />
+              <Skeleton className="h-12 w-full rounded-md" />
             </div>
           ))}
           <div className="flex justify-end gap-2 pt-2">
-            <Skeleton className="h-9 w-24 rounded-md" />
-            <Skeleton className="h-9 w-28 rounded-md" />
+            <Skeleton className="h-8 w-24 rounded-md" />
+            <Skeleton className="h-8 w-28 rounded-md" />
           </div>
         </div>
       </div>
@@ -159,10 +159,10 @@ export function DeveloperTaskDetailPageSkeleton(): React.ReactElement {
           <div className={TASK_DETAIL_MAIN_CLASS}>
             <div className="space-y-4">
               <div className="flex items-center justify-between">
-                <Skeleton className="h-9 w-24" />
-                <Skeleton className="size-9" />
+                <Skeleton className="h-8 w-24" />
+                <Skeleton className="size-8" />
               </div>
-              <Skeleton className="h-7 w-2/3" />
+              <Skeleton className="h-8 w-2/3" />
             </div>
             <TaskSectionSkeleton name="description" rows={3} />
           </div>

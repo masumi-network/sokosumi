@@ -31,7 +31,7 @@ export function BotProfileAvatar({
 }: BotProfileAvatarProps) {
   const t = useTranslations("App.SokoBot.Avatar");
   return (
-    <div className="relative size-14 shrink-0 md:size-16">
+    <div className="relative size-16 shrink-0 md:size-16">
       <div className="bg-muted ring-border size-full overflow-hidden rounded-full ring-2">
         <BotFace
           imageUrl={imageUrl}
@@ -51,9 +51,9 @@ export function BotProfileAvatar({
           type="button"
           onClick={onEdit}
           aria-label={t("edit")}
-          className="bg-background border-border hover:bg-accent focus-visible:ring-ring absolute -right-1 -bottom-1 flex size-7 items-center justify-center rounded-full border outline-none focus-visible:ring-2"
+          className="bg-background border-border hover:bg-accent focus-visible:ring-ring absolute -right-1 -bottom-1 flex size-8 items-center justify-center rounded-full border outline-none focus-visible:ring-2"
         >
-          <Pencil aria-hidden className="size-3.5" />
+          <Pencil aria-hidden className="size-4" />
         </button>
       ) : null}
     </div>

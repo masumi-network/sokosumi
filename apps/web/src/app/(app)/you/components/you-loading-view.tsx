@@ -20,10 +20,10 @@ export function YouPageSkeleton(): React.ReactElement {
           </div>
         </header>
         <div data-testid="you-loading-credits" className="space-y-2">
-          <Skeleton className="h-5 w-32" />
+          <Skeleton className="h-6 w-32" />
           <Skeleton className="h-3 w-24" />
-          <Skeleton className="h-1.5 w-full rounded-full" />
-          <Skeleton className="h-10 w-full rounded-md" />
+          <Skeleton className="h-2 w-full rounded-full" />
+          <Skeleton className="h-12 w-full rounded-md" />
         </div>
         <ul data-testid="you-loading-menu" className="flex flex-col gap-2">
           {Array.from({ length: 4 }, (_, index) => (

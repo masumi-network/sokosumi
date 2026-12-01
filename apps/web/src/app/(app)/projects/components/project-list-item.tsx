@@ -119,9 +119,9 @@ export function ProjectListItem({
           {isPinned ? (
             <span
               data-testid="project-pinned-mark"
-              className="text-foreground -ms-1.5 shrink-0"
+              className="text-foreground -ms-2 shrink-0"
             >
-              <Pin aria-hidden className="size-3.5 fill-current" />
+              <Pin aria-hidden className="size-4 fill-current" />
               <span className="sr-only">{labels.pinned}</span>
             </span>
           ) : null}
@@ -178,7 +178,7 @@ export function ProjectListItem({
             "text-muted-foreground hover:text-foreground absolute end-2 top-2 size-8 rounded-full md:size-8",
             // 44px hit area: the card behind is a link, so a near miss on a
             // phone would open the project.
-            "before:absolute before:-inset-1.5 before:content-['']",
+            "before:absolute before:-inset-2 before:content-['']",
             // Revealed on hover or focus where a pointer can hover; touch
             // keeps it visible.
             "pointer-fine:opacity-0 pointer-fine:group-hover/card:opacity-100 pointer-fine:group-focus-within/card:opacity-100 data-[state=open]:opacity-100",
@@ -201,7 +201,7 @@ function ProjectClosingStatus({
   return (
     <div
       data-testid="project-closing"
-      className="flex min-w-0 flex-col items-start gap-1.5"
+      className="flex min-w-0 flex-col items-start gap-2"
     >
       <Badge variant={failed ? "destructive" : "secondary"}>
         {t(failed ? "failedBadge" : "badge")}

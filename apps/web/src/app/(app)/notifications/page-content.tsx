@@ -24,7 +24,7 @@ export function NotificationsPageContent() {
   const { unreadCount, isMarkingAllRead, handleMarkAllRead } = useMarkAllRead();
 
   return (
-    <div className="flex flex-col gap-5 pb-4">
+    <div className="flex flex-col gap-6 pb-4">
       {/* The heading comes first, before anything the page has to say. A
           notice or a push primer above it pushed the page's own title into
           the middle of the screen, so the first thing a reader met was an

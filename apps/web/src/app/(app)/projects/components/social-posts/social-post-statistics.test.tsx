@@ -327,13 +327,13 @@ describe("SocialPostStatistics account history", () => {
     renderStatistics();
     expect(await screen.findByText(post.text)).toBeVisible();
     expect(screen.getByRole("button", { name: /Sync/ })).toHaveClass(
-      "h-11",
+      "h-12",
       "md:h-8",
     );
     for (const days of [7, 30, 90]) {
       expect(
         screen.getByRole("radio", { name: `Last ${days} days` }),
-      ).toHaveClass("h-11", "md:h-8");
+      ).toHaveClass("h-12", "md:h-8");
     }
     expect(
       screen.getByRole("heading", { name: "Posting consistency" }),
@@ -354,10 +354,10 @@ describe("SocialPostStatistics account history", () => {
     expect(
       screen.getByRole("combobox", { name: "Connected accounts" }),
     ).toHaveClass(
-      "h-11",
-      "md:h-10",
-      "data-[size=default]:h-11",
-      "md:data-[size=default]:h-10",
+      "h-12",
+      "md:h-12",
+      "data-[size=default]:h-12",
+      "md:data-[size=default]:h-12",
     );
     expect(screen.getByRole("button", { name: "More actions" })).toBeVisible();
     expect(screen.getByText("Link clicks")).toBeVisible();

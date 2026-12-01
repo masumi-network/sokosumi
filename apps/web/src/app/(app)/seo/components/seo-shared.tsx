@@ -74,7 +74,7 @@ export const SEO_COMPACT_ROWS_CLASS = [
   // The item is a line too, so the row gap counts twice between the name and the values.
   "max-sm:[&_tbody_tr]:after:order-2 max-sm:[&_tbody_tr]:after:basis-full max-sm:[&_tbody_tr]:after:content-['']",
   // A value can be several paragraphs (a position per device): they stack under its label, at the start of the cell.
-  "max-sm:[&_td:not(:first-child):not(:last-child):not(:empty)]:flex max-sm:[&_td:not(:first-child):not(:last-child):not(:empty)]:flex-1 max-sm:[&_td:not(:first-child):not(:last-child):not(:empty)]:basis-0 max-sm:[&_td:not(:first-child):not(:last-child):not(:empty)]:min-w-36 max-sm:[&_td:not(:first-child):not(:last-child):not(:empty)]:flex-col max-sm:[&_td:not(:first-child):not(:last-child):not(:empty)]:items-start max-sm:[&_td:not(:first-child):not(:last-child):not(:empty)]:gap-0.5",
+  "max-sm:[&_td:not(:first-child):not(:last-child):not(:empty)]:flex max-sm:[&_td:not(:first-child):not(:last-child):not(:empty)]:flex-1 max-sm:[&_td:not(:first-child):not(:last-child):not(:empty)]:basis-0 max-sm:[&_td:not(:first-child):not(:last-child):not(:empty)]:min-w-36 max-sm:[&_td:not(:first-child):not(:last-child):not(:empty)]:flex-col max-sm:[&_td:not(:first-child):not(:last-child):not(:empty)]:items-start max-sm:[&_td:not(:first-child):not(:last-child):not(:empty)]:gap-1",
   "max-sm:[&_td[data-label]]:before:block max-sm:[&_td[data-label]]:before:text-xs max-sm:[&_td[data-label]]:before:font-normal max-sm:[&_td[data-label]]:before:text-muted-foreground max-sm:[&_td[data-label]]:before:content-[attr(data-label)]",
 ].join(" ");
 
@@ -127,7 +127,7 @@ export const SEO_CHOSEN_CLASS = "bg-quinary border-foreground";
  * 5px of padding and the 1px border keep one line at the 32px of a small button.
  */
 export const SEO_WRAP_CLASS =
-  "h-auto min-h-8 max-w-full py-[5px] text-start whitespace-normal";
+  "h-auto min-h-8 max-w-full py-1 text-start whitespace-normal";
 /**
  * A small ghost button with an icon, in a column of text and bordered buttons:
  * its box hangs over the column by its padding and the icon's own margin on
@@ -166,7 +166,7 @@ export function SeoSection({
 }) {
   return (
     <section lang={lang} className={cn(HOLDER_CLASS, "min-w-0 space-y-2")}>
-      <div className={cn("space-y-0.5 px-2 pt-1", titleHidden && "sr-only")}>
+      <div className={cn("space-y-1 px-2 pt-1", titleHidden && "sr-only")}>
         {/* The button stands on the line of the title, on a phone too: a row of its own pushed the list down. */}
         <div className="flex flex-wrap items-start justify-between gap-2">
           {/* Beside a button the title takes the room that is left and breaks inside it, so the button never drops to a
@@ -177,7 +177,7 @@ export function SeoSection({
               strong ? "text-base text-balance" : "text-sm",
               // The least width is the longest word: a narrower title would run under the buttons, so the buttons wrap then.
               actions &&
-                (strong ? "min-w-min flex-1 py-1" : "min-w-min flex-1 py-1.5"),
+                (strong ? "min-w-min flex-1 py-1" : "min-w-min flex-1 py-2"),
             )}
           >
             {title}
@@ -361,7 +361,7 @@ export function SeoPageLink({
       >
         {label || (path === "/" ? t("pages.home") : seoUrlBreaks(path ?? url))}
       </bdi>
-      <ArrowUpRight className="mt-0.5 size-3 shrink-0" aria-hidden />
+      <ArrowUpRight className="mt-1 size-3 shrink-0" aria-hidden />
     </Link>
   );
 }
@@ -532,7 +532,7 @@ export function SeoAddButton({
       aria-label={label}
       // The plus alone keeps the 40 px width of an icon button.
       className={cn(
-        "max-sm:min-w-10",
+        "max-sm:min-w-12",
         !lead && "sm:text-muted-foreground sm:focus-visible:text-foreground",
       )}
       onClick={onClick}
@@ -644,7 +644,7 @@ export function SeoNextStepRow({
   return (
     <button
       type="button"
-      className={cn(SEO_ROW_BUTTON_CLASS, "border-0 px-4 py-2.5 text-sm")}
+      className={cn(SEO_ROW_BUTTON_CLASS, "border-0 px-4 py-3 text-sm")}
       onClick={onClick}
     >
       <span className="min-w-0 flex-1 font-medium">{children}</span>
@@ -683,7 +683,7 @@ export function SeoSeverity({
       lang="en"
       title={t(`severityHint.${severity}`)}
       className={cn(
-        "inline-flex shrink-0 items-center gap-1.5 text-xs whitespace-nowrap",
+        "inline-flex shrink-0 items-center gap-2 text-xs whitespace-nowrap",
         severity === "critical"
           ? "text-foreground font-medium"
           : "text-muted-foreground",
@@ -691,10 +691,7 @@ export function SeoSeverity({
     >
       <span
         aria-hidden
-        className={cn(
-          "size-1.5 rounded-full",
-          SEO_SEVERITY_MARK_CLASS[severity],
-        )}
+        className={cn("size-2 rounded-full", SEO_SEVERITY_MARK_CLASS[severity])}
       />
       {labelled
         ? `${t("issueSeverity.label")}: ${t(`issueSeverity.${severity}`)}`

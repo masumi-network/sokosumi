@@ -31,7 +31,7 @@ export function AppHeaderFallback({ className }: AppHeaderFallbackProps) {
           <span
             key={action}
             aria-hidden
-            className="bg-muted size-10 shrink-0 animate-pulse rounded-md md:hidden"
+            className="bg-muted size-12 shrink-0 animate-pulse rounded-md md:hidden"
           />
         ))}
       </div>

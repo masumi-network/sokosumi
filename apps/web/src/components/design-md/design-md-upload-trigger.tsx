@@ -129,8 +129,8 @@ export function DesignMdUploadTrigger({
         >
           {variant === "compact" ? (
             <div className="flex w-full items-center gap-3">
-              <div className="flex size-10 shrink-0 items-center justify-center rounded-md bg-accent">
-                <FileText className="size-5 text-muted-foreground" />
+              <div className="flex size-12 shrink-0 items-center justify-center rounded-md bg-accent">
+                <FileText className="size-6 text-muted-foreground" />
               </div>
               <div className="min-w-0 flex-1 space-y-1">
                 <p className="font-medium text-sm">{t("uploadTitle")}</p>
@@ -154,8 +154,8 @@ export function DesignMdUploadTrigger({
             </div>
           ) : (
             <div className="flex w-full items-start gap-3">
-              <div className="flex size-10 shrink-0 items-center justify-center rounded-md bg-accent">
-                <FileText className="size-5 text-muted-foreground" />
+              <div className="flex size-12 shrink-0 items-center justify-center rounded-md bg-accent">
+                <FileText className="size-6 text-muted-foreground" />
               </div>
               <div className="min-w-0 flex-1 space-y-1">
                 <p className="font-medium text-sm">{t("uploadTitle")}</p>

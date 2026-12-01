@@ -157,7 +157,7 @@ export function X402PaymentAction({
                 setResolveReason(event.target.value);
               }
             }}
-            className="border-input bg-background h-10 w-full rounded-md border px-3 text-sm"
+            className="border-input bg-background h-12 w-full rounded-md border px-3 text-sm"
           >
             {reasons.map((item) => (
               <option key={item} value={item}>

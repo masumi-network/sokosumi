@@ -28,7 +28,7 @@ export default function OAuthClientBackLink({
       width={20}
       height={20}
       unoptimized
-      className="size-5 shrink-0 rounded-sm object-contain"
+      className="size-6 shrink-0 rounded-sm object-contain"
     />
   ) : null;
 

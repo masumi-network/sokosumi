@@ -47,7 +47,7 @@ import { isEditableKeyboardTarget } from "@/lib/utils/is-editable-keyboard-targe
  * icon buttons beside it do.
  */
 const UNREADS_CHIP_CLASS =
-  "text-muted-foreground border-sidebar-border hover:bg-sidebar-accent hover:text-sidebar-accent-foreground relative flex h-7 items-center rounded-full border px-2 text-xs font-medium whitespace-nowrap transition-colors before:absolute before:-inset-2 before:content-[''] md:h-6 md:before:-inset-0.5";
+  "text-muted-foreground border-sidebar-border hover:bg-sidebar-accent hover:text-sidebar-accent-foreground relative flex h-8 items-center rounded-full border px-2 text-xs font-medium whitespace-nowrap transition-colors before:absolute before:-inset-2 before:content-[''] md:h-6 md:before:-inset-1";
 
 interface ChatUnreadsFilterChipProps {
   /** The All unreads filter: the list below shows only rooms with unread. */
@@ -180,11 +180,11 @@ export function ChatMarkAllReadButton({
     >
       {isMarking ? (
         <Loader2
-          className="size-4 animate-spin motion-reduce:animate-none md:size-3.5"
+          className="size-4 animate-spin motion-reduce:animate-none md:size-4"
           aria-hidden
         />
       ) : (
-        <CheckCheck className="size-4 md:size-3.5" aria-hidden />
+        <CheckCheck className="size-4 md:size-4" aria-hidden />
       )}
     </button>
   );
@@ -291,7 +291,7 @@ export function ChatUnreadNavRows({
                 <span
                   aria-hidden
                   data-slot="catch-up-count"
-                  className="flex size-7 shrink-0 items-center justify-center"
+                  className="flex size-8 shrink-0 items-center justify-center"
                 >
                   {needsYouTotal > 0 ? (
                     <NeedsYouPill count={needsYouTotal} />
@@ -319,7 +319,7 @@ export function ChatUnreadNavRows({
                   {showMarkAll ? (
                     <span
                       data-slot="catch-up-end-spacer-action"
-                      className="size-7"
+                      className="size-8"
                     />
                   ) : null}
                   {showsChip ? (

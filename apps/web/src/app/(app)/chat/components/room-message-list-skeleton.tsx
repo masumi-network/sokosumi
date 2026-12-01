@@ -30,7 +30,7 @@ export const ROOM_CONTENT_COLUMN_CLASSNAME =
 export const ROOM_MESSAGE_LIST_CONTENT_CLASSNAME = cn(
   CHAT_MESSAGE_LIST_CONTENT_CLASS,
   ROOM_CONTENT_COLUMN_CLASSNAME,
-  "px-5 pt-6 pb-[calc(var(--room-composer-h,0px)+var(--spacing)*2)] md:pb-[calc(var(--room-composer-h,0px)+var(--spacing)*3)]",
+  "px-6 pt-6 pb-[calc(var(--room-composer-h,0px)+var(--spacing)*2)] md:pb-[calc(var(--room-composer-h,0px)+var(--spacing)*3)]",
 );
 
 interface MessageSkeletonRow {
@@ -68,7 +68,7 @@ const MESSAGE_SKELETON_ROWS: MessageSkeletonRow[] = [
     imageClassName: "h-28 w-full max-w-[14rem] rounded-lg",
   },
   {
-    nameClassName: "w-14",
+    nameClassName: "w-16",
     bodyWidthClassName: "w-[min(100%,22rem)]",
     lineClassNames: ["w-full", "w-full", "w-[88%]", "w-[40%]"],
   },
@@ -93,7 +93,7 @@ export function RoomMessageListSkeleton({
     <div
       data-slot="room-message-list-skeleton"
       data-testid="room-message-list-skeleton"
-      className={cn("flex min-w-0 w-full flex-col gap-5", className)}
+      className={cn("flex min-w-0 w-full flex-col gap-6", className)}
       aria-hidden
     >
       {MESSAGE_SKELETON_ROWS.map((row, index) => (
@@ -101,7 +101,7 @@ export function RoomMessageListSkeleton({
           <Skeleton className="size-8 shrink-0 rounded-full" />
           <div className={cn("min-w-0 space-y-2", row.bodyWidthClassName)}>
             <Skeleton className={cn("h-3", row.nameClassName)} />
-            <div className="space-y-1.5">
+            <div className="space-y-2">
               {row.lineClassNames.map((lineClassName, lineIndex) => (
                 <Skeleton
                   key={lineIndex}

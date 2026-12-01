@@ -81,7 +81,7 @@ export function SimilarTasksHint({
       {shown.length > 0 ? (
         <section
           aria-labelledby={titleId}
-          className="flex flex-col gap-1.5 rounded-md border border-border p-3"
+          className="flex flex-col gap-2 rounded-md border border-border p-3"
         >
           <h4 id={titleId} className="text-sm font-medium">
             {t("title")}
@@ -94,7 +94,7 @@ export function SimilarTasksHint({
                   href={taskHref(task)}
                   target="_blank"
                   rel="noopener"
-                  className="hover:bg-quinary flex min-h-10 min-w-0 items-start gap-2 rounded-sm px-2 py-1.5 text-sm outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
+                  className="hover:bg-quinary flex min-h-12 min-w-0 items-start gap-2 rounded-sm px-2 py-2 text-sm outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
                 >
                   {task.identifier ? (
                     <span className="text-muted-foreground shrink-0 tabular-nums">
@@ -109,10 +109,10 @@ export function SimilarTasksHint({
                     status={task.status}
                     label={tStatus(task.status)}
                     plain
-                    className="h-5 max-w-32"
+                    className="h-6 max-w-32"
                   />
-                  <span aria-hidden className="flex h-5 shrink-0 items-center">
-                    <ExternalLink className="text-muted-foreground size-3.5" />
+                  <span aria-hidden className="flex h-6 shrink-0 items-center">
+                    <ExternalLink className="text-muted-foreground size-4" />
                   </span>
                   <span className="sr-only">{t("opensInNewTab")}</span>
                 </Link>

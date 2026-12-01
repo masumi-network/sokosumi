@@ -368,10 +368,10 @@ export function JobRow({
           {job.name ?? job.id}
         </span>
       </div>
-      {/* size-3.5 plus gap-2 is 5.5 spacing units, so the second line starts
+      {/* size-4 plus gap-2 is 5.5 spacing units, so the second line starts
           under the name rather than under the mark. All three are rem, so the
           alignment holds when Dynamic Type scales the root. */}
-      <div className="mt-1 flex items-center justify-between pl-5.5">
+      <div className="mt-1 flex items-center justify-between pl-6">
         <p
           className={cn(
             "text-muted-foreground truncate text-xs",

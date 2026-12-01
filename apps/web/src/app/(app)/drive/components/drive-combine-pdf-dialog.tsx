@@ -156,12 +156,12 @@ function CombineForm({
           {order.map((file, index) => (
             <li
               key={file.pathname}
-              className="flex min-h-11 items-center gap-2 py-1 pr-1 pl-3"
+              className="flex min-h-12 items-center gap-2 py-1 pr-1 pl-3"
             >
-              <span className="text-muted-foreground w-5 shrink-0 text-sm tabular-nums">
+              <span className="text-muted-foreground w-6 shrink-0 text-sm tabular-nums">
                 {index + 1}
               </span>
-              <span aria-hidden className="size-5 shrink-0">
+              <span aria-hidden className="size-6 shrink-0">
                 <FileTypeIcon extension="pdf" />
               </span>
               <span className="min-w-0 flex-1 truncate text-sm">

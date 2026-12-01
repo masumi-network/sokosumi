@@ -171,7 +171,7 @@ export function VoicePlayer({
   return (
     <div
       className={cn(
-        "flex w-full min-w-0 max-w-sm flex-col gap-1.5 rounded-md border p-2",
+        "flex w-full min-w-0 max-w-sm flex-col gap-2 rounded-md border p-2",
         className,
       )}
       data-testid="voice-player"
@@ -249,7 +249,7 @@ export function VoicePlayer({
                 key={index}
                 data-testid="voice-player-bar"
                 className={cn(
-                  "min-h-0.5 flex-1 rounded-full",
+                  "min-h-1 flex-1 rounded-full",
                   (index + 0.5) / waveform.peaks.length <= progress
                     ? "bg-foreground"
                     : "bg-muted-foreground",

@@ -1486,7 +1486,7 @@ export function SocialPostComposerDialog({
       subscriptionType,
     );
     return (
-      <span className="ms-auto flex flex-col items-end gap-0.5">
+      <span className="ms-auto flex flex-col items-end gap-1">
         <span
           aria-live="polite"
           id={`${errorId}-count`}
@@ -1736,7 +1736,7 @@ export function SocialPostComposerDialog({
                     className="flex w-full flex-wrap items-center justify-between gap-3 rounded-lg border border-dashed px-4 py-3"
                     data-testid="social-post-no-accounts"
                   >
-                    <div className="min-w-0 space-y-0.5">
+                    <div className="min-w-0 space-y-1">
                       <p className="text-sm font-medium">
                         {t("composer.noAccountsTitle")}
                       </p>
@@ -1748,7 +1748,7 @@ export function SocialPostComposerDialog({
                       <Button
                         onClick={onConnectAccount}
                         size="sm"
-                        className="h-11 md:h-8"
+                        className="h-12 md:h-8"
                         type="button"
                         variant="outline"
                       >
@@ -1781,7 +1781,7 @@ export function SocialPostComposerDialog({
                           })}
                           aria-pressed={selected}
                           className={cn(
-                            "focus-visible:ring-ring inline-flex h-11 shrink-0 items-center gap-2 rounded-full border ps-1 pe-3 text-sm font-medium outline-none transition-colors focus-visible:ring-2 disabled:pointer-events-none disabled:opacity-50 md:h-8",
+                            "focus-visible:ring-ring inline-flex h-12 shrink-0 items-center gap-2 rounded-full border ps-1 pe-3 text-sm font-medium outline-none transition-colors focus-visible:ring-2 disabled:pointer-events-none disabled:opacity-50 md:h-8",
                             selected
                               ? "border-foreground text-foreground"
                               : "text-muted-foreground hover:bg-accent hover:text-accent-foreground",
@@ -1809,7 +1809,7 @@ export function SocialPostComposerDialog({
                             </Badge>
                           ) : null}
                           {selected ? (
-                            <Check className="size-3.5" aria-hidden />
+                            <Check className="size-4" aria-hidden />
                           ) : null}
                         </button>
                       );
@@ -1861,7 +1861,7 @@ export function SocialPostComposerDialog({
 
               {isScheduleOnly ? null : (
                 <div
-                  className="order-1 space-y-3 border-t px-6 py-5 md:order-none md:px-8"
+                  className="order-1 space-y-3 border-t px-6 py-6 md:order-none md:px-8"
                   data-testid="social-post-composer-editor"
                 >
                   {selectedConnections.length > 1 ? (
@@ -1901,7 +1901,7 @@ export function SocialPostComposerDialog({
                       undefined
                     }
                     aria-label={t("composer.text")}
-                    className="placeholder:text-muted-foreground field-sizing-content min-h-40 w-full resize-none border-0 bg-transparent px-0 text-base leading-relaxed shadow-none outline-none"
+                    className="placeholder:text-muted-foreground field-sizing-content min-h-40 w-full resize-none border-0 bg-transparent px-0 text-base leading-7 shadow-none outline-none"
                     disabled={isBusy}
                     onChange={(event) => setDisplayedText(event.target.value)}
                     placeholder={t("composer.textPlaceholder")}
@@ -1944,7 +1944,7 @@ export function SocialPostComposerDialog({
                         return (
                           <li
                             className={cn(
-                              "inline-flex items-center gap-1.5",
+                              "inline-flex items-center gap-2",
                               over
                                 ? "text-destructive"
                                 : "text-muted-foreground",
@@ -1954,7 +1954,7 @@ export function SocialPostComposerDialog({
                           >
                             <SocialPostProviderIcon
                               aria-hidden
-                              className="size-3.5"
+                              className="size-4"
                               provider={account.provider}
                             />
                             <span>
@@ -2019,7 +2019,7 @@ export function SocialPostComposerDialog({
                               type="button"
                               variant="ghost"
                               size="icon"
-                              className="size-10 md:size-8"
+                              className="size-12 md:size-8"
                               aria-label={t("thread.moveUp", {
                                 part: position,
                               })}
@@ -2032,7 +2032,7 @@ export function SocialPostComposerDialog({
                               type="button"
                               variant="ghost"
                               size="icon"
-                              className="size-10 md:size-8"
+                              className="size-12 md:size-8"
                               aria-label={t("thread.moveDown", {
                                 part: position,
                               })}
@@ -2047,7 +2047,7 @@ export function SocialPostComposerDialog({
                               type="button"
                               variant="ghost"
                               size="sm"
-                              className="min-h-10 md:min-h-8"
+                              className="min-h-12 md:min-h-8"
                               disabled={isBusy}
                               onClick={() =>
                                 setThreadParts((parts) =>
@@ -2194,7 +2194,7 @@ export function SocialPostComposerDialog({
                       <textarea
                         id={firstCommentId}
                         aria-invalid={overFirstComment || undefined}
-                        className="placeholder:text-muted-foreground field-sizing-content min-h-16 w-full resize-none border-0 bg-transparent px-0 text-base leading-relaxed shadow-none outline-none"
+                        className="placeholder:text-muted-foreground field-sizing-content min-h-16 w-full resize-none border-0 bg-transparent px-0 text-base leading-7 shadow-none outline-none"
                         data-testid="social-post-first-comment"
                         disabled={isBusy}
                         onChange={(event) =>
@@ -2224,7 +2224,7 @@ export function SocialPostComposerDialog({
               )}
 
               {tikTok && (
-                <fieldset className="space-y-3 border-t px-6 py-5 md:px-8">
+                <fieldset className="space-y-3 border-t px-6 py-6 md:px-8">
                   <legend className="font-semibold">TikTok</legend>
                   {selectedConnections.length > 1 ? (
                     <p>{t("composer.ttSingle")}</p>
@@ -2395,7 +2395,7 @@ export function SocialPostComposerDialog({
               )}
               <section
                 aria-labelledby={scheduledAtId}
-                className="order-3 space-y-3 border-t px-6 py-5 md:order-none md:px-8"
+                className="order-3 space-y-3 border-t px-6 py-6 md:order-none md:px-8"
                 data-testid="social-post-composer-when"
               >
                 <div className="space-y-1">
@@ -2454,7 +2454,7 @@ export function SocialPostComposerDialog({
                   </p>
                 ) : null}
                 <div
-                  className="text-muted-foreground space-y-0.5 text-xs"
+                  className="text-muted-foreground space-y-1 text-xs"
                   data-testid="social-post-timezone"
                 >
                   {/* A post goes out at one instant; the picker and this line
@@ -2505,7 +2505,7 @@ export function SocialPostComposerDialog({
             {previewAccount || hasContent ? (
               <aside
                 aria-label={t("preview.open")}
-                className="bg-background-muted order-2 flex shrink-0 flex-col gap-3 border-t px-6 py-5 md:order-none md:app-scrollbar md:w-96 md:overflow-y-auto md:border-t-0 md:border-s md:px-6"
+                className="bg-background-muted order-2 flex shrink-0 flex-col gap-3 border-t px-6 py-6 md:order-none md:app-scrollbar md:w-96 md:overflow-y-auto md:border-t-0 md:border-s md:px-6"
               >
                 <p className="text-muted-foreground text-xs font-medium">
                   {t("preview.open")}
@@ -2532,7 +2532,7 @@ export function SocialPostComposerDialog({
                           })}
                           aria-pressed={active}
                           className={cn(
-                            "focus-visible:ring-ring inline-flex h-11 shrink-0 items-center gap-2 rounded-full border ps-1 pe-3 text-sm font-medium outline-none transition-colors focus-visible:ring-2 md:h-8",
+                            "focus-visible:ring-ring inline-flex h-12 shrink-0 items-center gap-2 rounded-full border ps-1 pe-3 text-sm font-medium outline-none transition-colors focus-visible:ring-2 md:h-8",
                             active
                               ? "border-foreground text-foreground"
                               : "text-muted-foreground hover:bg-accent hover:text-accent-foreground",

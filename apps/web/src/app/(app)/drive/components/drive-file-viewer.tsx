@@ -155,7 +155,7 @@ export function DriveFileViewer({
               downloadUrl={media.downloadUrl}
               fileName={file.displayName}
               sizeBytes={file.sizeBytes ?? null}
-              className="size-10 gap-1.5 px-0 sm:w-auto sm:px-3 md:h-8"
+              className="size-12 gap-2 px-0 sm:w-auto sm:px-3 md:h-8"
               labelClassName="hidden sm:inline"
             />
           ) : undefined
@@ -249,7 +249,7 @@ export function FileMediaDialog({
       >
         <div className="border-border flex items-center justify-between gap-2 border-b py-3 pr-4 pl-4 sm:py-4 sm:pr-6 sm:pl-6">
           <div className="flex min-w-0 items-center gap-2">
-            <span className="size-5 shrink-0" aria-hidden>
+            <span className="size-6 shrink-0" aria-hidden>
               <FileTypeIcon extension={extension} />
             </span>
             <div className="flex min-w-0 flex-col">
@@ -270,14 +270,14 @@ export function FileMediaDialog({
                 asChild
                 variant="outline"
                 size="icon"
-                className="size-10 sm:w-auto sm:gap-1.5 sm:px-3 md:h-8"
+                className="size-12 sm:w-auto sm:gap-2 sm:px-3 md:h-8"
               >
                 <Link
                   href={detailsHref}
                   aria-label={t("viewerDetails")}
                   title={t("viewerDetails")}
                 >
-                  <ExternalLink className="size-3.5" aria-hidden />
+                  <ExternalLink className="size-4" aria-hidden />
                   <span className="hidden sm:inline">{t("viewerDetails")}</span>
                 </Link>
               </Button>
@@ -286,7 +286,7 @@ export function FileMediaDialog({
               asChild
               variant="outline"
               size="icon"
-              className="size-10 sm:w-auto sm:gap-1.5 sm:px-3 md:h-8"
+              className="size-12 sm:w-auto sm:gap-2 sm:px-3 md:h-8"
             >
               <a
                 download={fileName}
@@ -294,7 +294,7 @@ export function FileMediaDialog({
                 aria-label={t("previewDownload")}
                 title={t("previewDownload")}
               >
-                <Download className="size-3.5" aria-hidden />
+                <Download className="size-4" aria-hidden />
                 <span className="hidden sm:inline">{t("previewDownload")}</span>
               </a>
             </Button>
@@ -303,11 +303,11 @@ export function FileMediaDialog({
                 type="button"
                 variant="outline"
                 size="icon"
-                className="size-10 md:size-8"
+                className="size-12 md:size-8"
                 aria-label={t("viewerClose")}
                 title={t("viewerClose")}
               >
-                <XIcon className="size-3.5" aria-hidden />
+                <XIcon className="size-4" aria-hidden />
               </Button>
             </DialogClose>
           </div>
@@ -378,7 +378,7 @@ function MediaPlayer({
     );
   return (
     <div className="flex flex-col items-center gap-3 text-center">
-      <span className="size-10" aria-hidden>
+      <span className="size-12" aria-hidden>
         <FileTypeIcon extension={getExtensionFromUrl(fileName) || "file"} />
       </span>
       <p className="text-muted-foreground max-w-xs text-sm">

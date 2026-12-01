@@ -21,7 +21,7 @@ import {
 import { followTask, unfollowTask } from "@/lib/actions/task/follow-action";
 import { taskFollowSetupPath } from "@/lib/workspace-gate";
 
-const BUTTON_CLASS = "text-muted-foreground h-7 px-2 text-xs font-medium";
+const BUTTON_CLASS = "text-muted-foreground h-8 px-2 text-xs font-medium";
 
 /** What draws the viewer's own Soko Bot on the follow button. */
 export interface ViewerSokoBotFace {
@@ -157,7 +157,7 @@ export function TaskFollowControl({
       ) : null}
       {faces.length > 0 ? (
         <span
-          className="flex -space-x-1.5"
+          className="flex -space-x-2"
           role="group"
           aria-label={t("followedBy")}
         >
@@ -188,7 +188,7 @@ export function TaskFollowControl({
               <TooltipTrigger asChild>
                 <span
                   data-testid="task-follower-overflow"
-                  className="bg-muted text-muted-foreground ring-background focus-visible:ring-ring relative inline-flex size-5 items-center justify-center rounded-full text-2xs font-medium tabular-nums ring-2 outline-hidden focus-visible:z-10!"
+                  className="bg-muted text-muted-foreground ring-background focus-visible:ring-ring relative inline-flex size-6 items-center justify-center rounded-full text-2xs font-medium tabular-nums ring-2 outline-hidden focus-visible:z-10!"
                   style={{ zIndex: 0 }}
                   role="img"
                   aria-label={t("moreFollowers", {

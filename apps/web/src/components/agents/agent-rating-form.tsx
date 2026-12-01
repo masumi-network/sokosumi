@@ -114,11 +114,11 @@ export function AgentRatingForm({
           onClick={handleSubmit}
           disabled={rating === 0}
           loading={isSubmitting}
-          className="hit-area ml-auto size-7 rounded-full"
+          className="hit-area ml-auto size-8 rounded-full"
           size="icon"
           aria-label={t("submitButton")}
         >
-          <ArrowUp className="size-3.5" aria-hidden />
+          <ArrowUp className="size-4" aria-hidden />
         </Button>
       </div>
     </div>

@@ -60,7 +60,7 @@ export async function AdEvalsDashboard({ data }: AdEvalsDashboardProps) {
           : { maximumFractionDigits: 2 },
       );
     return (
-      <div className="space-y-0.5 tabular-nums">
+      <div className="space-y-1 tabular-nums">
         <div>{number(value)}</div>
         {ci ? (
           <div className="text-muted-foreground text-xs">

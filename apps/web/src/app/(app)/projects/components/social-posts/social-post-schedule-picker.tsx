@@ -263,7 +263,7 @@ export function SocialPostSchedulePicker({
           onClick={() => onChange("")}
           type="button"
         >
-          <Zap className="size-3.5" aria-hidden />
+          <Zap className="size-4" aria-hidden />
           {t("now")}
         </button>
       ) : null}
@@ -332,7 +332,7 @@ export function SocialPostSchedulePicker({
             disabled={disabled}
             type="button"
           >
-            <CalendarIcon className="size-3.5" aria-hidden />
+            <CalendarIcon className="size-4" aria-hidden />
             <span className={cn(selected && "text-foreground")}>
               {selected
                 ? formatter.dateTime(selected, {
@@ -371,7 +371,7 @@ export function SocialPostSchedulePicker({
             disabled={disabled}
             type="button"
           >
-            <Clock className="size-3.5" aria-hidden />
+            <Clock className="size-4" aria-hidden />
             <span className={cn("tabular-nums", selected && "text-foreground")}>
               {selected ? formatter.dateTime(selected, "time") : t("pickTime")}
             </span>
@@ -400,7 +400,7 @@ export function SocialPostSchedulePicker({
                   aria-selected={isSelected}
                   className={cn(
                     POPOVER_ROW_CLASS,
-                    "px-2 py-1.5 text-start text-sm tabular-nums",
+                    "px-2 py-2 text-start text-sm tabular-nums",
                     isSelected && "bg-muted font-medium",
                     tooSoon &&
                       "text-muted-foreground pointer-events-none opacity-50",

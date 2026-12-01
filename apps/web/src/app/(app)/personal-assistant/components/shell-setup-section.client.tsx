@@ -191,12 +191,12 @@ function Keys({ botId, initial }: { botId: string; initial: SokoBotSecret[] }) {
                 type="button"
                 variant="ghost"
                 size="icon"
-                className="hit-area -mr-1.5 size-7"
+                className="hit-area -mr-2 size-8"
                 aria-label={t("deleteKey", { name: secret.name })}
                 disabled={isPending}
                 onClick={() => remove(secret)}
               >
-                <Trash2 aria-hidden className="size-3.5" />
+                <Trash2 aria-hidden className="size-4" />
               </Button>
             </li>
           ))}
@@ -233,7 +233,7 @@ function Keys({ botId, initial }: { botId: string; initial: SokoBotSecret[] }) {
           disabled={!validName || !value}
           className="shrink-0"
         >
-          <Plus aria-hidden className="size-3.5" />
+          <Plus aria-hidden className="size-4" />
           {t("addKey")}
         </Button>
       </form>

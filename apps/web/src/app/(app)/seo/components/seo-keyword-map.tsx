@@ -253,7 +253,7 @@ export function SeoKeywordMap({
       ),
     );
   }
-  const zoomButton = "size-10 md:size-8";
+  const zoomButton = "size-12 md:size-8";
   return (
     // The popover root holds the whole map: its anchor stands at the dot, and its content stands outside the
     // map's group, so the keys and presses inside it reach none of the map's own handlers.
@@ -270,7 +270,7 @@ export function SeoKeywordMap({
         setOpenId((current) => (current === closed ? null : current));
       }}
     >
-      <figure className="bg-card-background min-w-0 space-y-4 rounded-xl p-4 sm:p-5">
+      <figure className="bg-card-background min-w-0 space-y-4 rounded-xl p-4 sm:p-6">
         <figcaption className="flex items-start justify-between gap-4">
           {/* One line says how to read the map: no note under it, no label inside it. */}
           <span className="min-w-0 space-y-1">
@@ -322,12 +322,12 @@ export function SeoKeywordMap({
         {points.some((point) => point.checked) &&
         points.some((point) => !point.checked) ? (
           <p aria-hidden className="text-muted-foreground flex gap-4 text-xs">
-            <span className="flex items-center gap-1.5">
-              <span className="bg-chart-5 size-2.5 rounded-full" />
+            <span className="flex items-center gap-2">
+              <span className="bg-chart-5 size-3 rounded-full" />
               {t("map.checked")}
             </span>
-            <span className="flex items-center gap-1.5">
-              <span className="border-chart-5 size-2.5 rounded-full border-2" />
+            <span className="flex items-center gap-2">
+              <span className="border-chart-5 size-3 rounded-full border-2" />
               {t("ideas.short")}
             </span>
           </p>
@@ -336,7 +336,7 @@ export function SeoKeywordMap({
           <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs">
             <span
               aria-hidden
-              className="bg-chart-5 size-2.5 rotate-45 rounded-xs"
+              className="bg-chart-5 size-3 rotate-45 rounded-xs"
             />
             <span>{t("shortlist.chartKey")}</span>
             <button

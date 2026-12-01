@@ -228,10 +228,10 @@ export async function OrganizationSettingsContent({
               </h2>
             </CardTitle>
             {isOwnerOrAdmin ? (
-              <div className="flex items-center gap-1.5">
+              <div className="flex items-center gap-2">
                 <OrganizationInviteButton
                   organizationId={organization.id}
-                  className="h-7 px-2.5 text-xs"
+                  className="h-8 px-3 text-xs"
                 />
               </div>
             ) : null}

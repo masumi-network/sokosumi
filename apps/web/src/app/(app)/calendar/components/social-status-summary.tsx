@@ -43,7 +43,7 @@ export function SocialStatusSummary({
       data-testid="calendar-status-summary"
     >
       {shown.length > 0 ? (
-        <fieldset className="flex min-w-0 flex-wrap items-center gap-1.5">
+        <fieldset className="flex min-w-0 flex-wrap items-center gap-2">
           <legend className="sr-only">{t("statusFilter")}</legend>
           {shown.map((status) => {
             const active = postStatus === status;
@@ -51,7 +51,7 @@ export function SocialStatusSummary({
               <button
                 aria-pressed={active}
                 className={cn(
-                  "press border-control-border bg-background hover:bg-muted text-foreground inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-full border ps-1 pe-2.5 text-xs font-medium outline-none focus-visible:ring-ring focus-visible:ring-2 max-md:min-h-10 motion-safe:transition-colors motion-safe:duration-150 motion-safe:ease-out",
+                  "press border-control-border bg-background hover:bg-muted text-foreground inline-flex h-8 cursor-pointer items-center gap-2 rounded-full border ps-1 pe-3 text-xs font-medium outline-none focus-visible:ring-ring focus-visible:ring-2 max-md:min-h-12 motion-safe:transition-colors motion-safe:duration-150 motion-safe:ease-out",
                   active && "border-foreground bg-muted",
                 )}
                 data-testid={`calendar-status-pill-${status}`}

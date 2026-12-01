@@ -159,12 +159,12 @@ export function DriveFolderNav({
             const button = (
               <button
                 type="button"
-                className="bg-card-background hover:bg-accent focus-visible:ring-ring flex min-h-11 w-full items-center gap-3 rounded-lg border px-3 py-2 text-left text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2"
+                className="bg-card-background hover:bg-accent focus-visible:ring-ring flex min-h-12 w-full items-center gap-3 rounded-lg border px-3 py-2 text-left text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2"
                 title={isRoom ? undefined : row.label}
                 onClick={row.onOpen}
               >
                 <Icon
-                  className="text-muted-foreground size-5 shrink-0"
+                  className="text-muted-foreground size-6 shrink-0"
                   aria-hidden
                 />
                 <span className="truncate">{row.label}</span>

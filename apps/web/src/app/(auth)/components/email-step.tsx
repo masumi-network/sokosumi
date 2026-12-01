@@ -339,7 +339,7 @@ export function EmailStep({
           )}
         >
           <div className="min-h-0 overflow-hidden">
-            <div className="grid gap-0.5 pb-3 text-center">
+            <div className="grid gap-1 pb-3 text-center">
               <p className="font-medium tracking-tight">{notice?.title}</p>
               <p className="text-foreground wrap-anywhere">{detouredEmail}</p>
               <p className="text-muted-foreground">{notice?.description}</p>
@@ -363,7 +363,7 @@ export function EmailStep({
             {lastUsedLabel && !isDetoured ? (
               <span
                 aria-hidden="true"
-                className="bg-background text-foreground border-border pointer-events-none relative z-10 col-start-1 row-start-1 mr-2 self-center justify-self-end rounded-full border px-2 py-0.5 text-2xs font-medium"
+                className="bg-background text-foreground border-border pointer-events-none relative z-10 col-start-1 row-start-1 mr-2 self-center justify-self-end rounded-full border px-2 py-1 text-2xs font-medium"
               >
                 {lastUsedLabel}
               </span>

@@ -75,7 +75,7 @@ function TaskLinkCardList({ refs }: { refs: string[] }) {
   return (
     // Empty until a card loads, and stays empty without access: no gap then.
     <div
-      className="mt-1.5 flex w-full max-w-[min(100%,25rem)] flex-col gap-1.5 empty:hidden"
+      className="mt-2 flex w-full max-w-[min(100%,25rem)] flex-col gap-2 empty:hidden"
       data-testid="room-message-task-links"
     >
       {refs.map((ref) => (

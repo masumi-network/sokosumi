@@ -30,7 +30,7 @@ const POINTER_SUBMIT_CLICK_GUARD_MS = 400;
  * padding keeps a single line at 3rem without tightening multiline drafts.
  */
 export const ROOM_COMPOSER_TEXTAREA_CLASSNAME = withEditableTextSize(
-  "app-scrollbar box-border max-h-40 min-h-12 field-sizing-content resize-none overflow-y-auto rounded-none border-0! bg-transparent px-4 py-3 md:py-3.5 ring-0 outline-none focus-visible:ring-0 focus-visible:ring-offset-0 dark:bg-transparent",
+  "app-scrollbar box-border max-h-40 min-h-12 field-sizing-content resize-none overflow-y-auto rounded-none border-0! bg-transparent px-4 py-3 md:py-4 ring-0 outline-none focus-visible:ring-0 focus-visible:ring-offset-0 dark:bg-transparent",
 );
 
 /**
@@ -42,7 +42,7 @@ export const ROOM_COMPOSER_EDITOR_PLACEHOLDER_CLASSNAME =
   "empty:before:pointer-events-none empty:before:block empty:before:max-w-full empty:before:overflow-clip empty:before:text-ellipsis empty:before:whitespace-nowrap empty:before:text-muted-foreground empty:before:content-[attr(data-placeholder)]";
 
 export const ROOM_COMPOSER_TOOL_BUTTON_CLASSNAME =
-  "size-10 rounded-full md:size-8";
+  "size-12 rounded-full md:size-8";
 
 export const ROOM_COMPOSER_MENTION_ANCHOR_ATTR =
   "data-room-composer-mention-anchor";
@@ -145,7 +145,7 @@ export function RoomMessageComposer({
       ref={formRef}
       className={cn(
         "pointer-events-none relative isolate shrink-0",
-        withOuterPadding && "px-5 pt-2 md:pt-3",
+        withOuterPadding && "px-6 pt-2 md:pt-3",
         safeAreaPaddingClassName,
         className,
       )}
@@ -186,13 +186,13 @@ export function RoomMessageComposer({
             }
           >
             <div
-              className={cn("hidden pb-0.5", mobileControls && "max-md:block")}
+              className={cn("hidden pb-1", mobileControls && "max-md:block")}
             >
               {mobileControls?.tools}
             </div>
             {children}
             <div
-              className={cn("hidden pb-0.5", mobileControls && "max-md:block")}
+              className={cn("hidden pb-1", mobileControls && "max-md:block")}
             >
               {mobileControls?.picker}
             </div>
@@ -215,7 +215,7 @@ export function RoomMessageComposer({
             >
               <div
                 className={cn(
-                  "app-scrollbar text-muted-foreground flex min-w-0 flex-1 items-center gap-1.5 overflow-x-auto",
+                  "app-scrollbar text-muted-foreground flex min-w-0 flex-1 items-center gap-2 overflow-x-auto",
                   mobileControls && "max-md:hidden",
                 )}
               >
@@ -224,7 +224,7 @@ export function RoomMessageComposer({
               <div
                 className={cn(
                   "flex shrink-0 items-center gap-2",
-                  mobileControls && "max-md:pb-0.5",
+                  mobileControls && "max-md:pb-1",
                 )}
               >
                 {toolbarEnd}

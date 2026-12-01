@@ -66,7 +66,7 @@ export function SeoConnectedAccount({
               aria-hidden
               className="bg-semantic-success text-semantic-success-foreground flex size-4 shrink-0 items-center justify-center rounded-full"
             >
-              <Check className="size-2.5" strokeWidth={3} />
+              <Check className="size-3" strokeWidth={3} />
             </span>
             {t("connections.connected", { provider: name })}
             <ChevronDown className="text-muted-foreground" />

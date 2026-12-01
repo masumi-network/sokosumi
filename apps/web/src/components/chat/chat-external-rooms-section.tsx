@@ -158,7 +158,7 @@ export function ExternalRoomsSection({
               <SidebarMenuItem key={invitation.id}>
                 <div
                   aria-label={invitationLabel}
-                  className="text-tertiary-foreground dark:text-muted-foreground flex w-full items-start gap-2 px-2 py-1.5"
+                  className="text-tertiary-foreground dark:text-muted-foreground flex w-full items-start gap-2 px-2 py-2"
                 >
                   <SidebarRowSlot>
                     <Globe2 className="text-muted-foreground" aria-hidden />
@@ -167,10 +167,10 @@ export function ExternalRoomsSection({
                     <div className="truncate font-medium text-foreground">
                       {invitation.roomName}
                     </div>
-                    <div className="text-muted-foreground truncate text-xs leading-tight">
+                    <div className="text-muted-foreground truncate text-xs leading-4">
                       {invitation.organizationName}
                     </div>
-                    <div className="mt-1.5 flex items-center gap-1.5">
+                    <div className="mt-2 flex items-center gap-2">
                       <Button
                         type="button"
                         size="sm"

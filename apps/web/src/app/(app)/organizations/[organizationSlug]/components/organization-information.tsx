@@ -88,7 +88,7 @@ export default async function OrganizationInformation({
     <OrganizationMetadataProvider organization={organization}>
       <Card className="shadow-none">
         <CardHeader className="gap-6 max-sm:gap-x-0">
-          <div className="flex items-center gap-4 sm:gap-5">
+          <div className="flex items-center gap-4 sm:gap-6">
             <Avatar className="bg-muted size-16 items-center justify-center rounded-2xl">
               <OrganizationLogo organization={organization} size={28} />
             </Avatar>
@@ -109,7 +109,7 @@ export default async function OrganizationInformation({
                     presentation="inline-code"
                     truncateInline={false}
                     codeClassName="bg-muted rounded-md px-2 py-1"
-                    buttonClassName="size-7"
+                    buttonClassName="size-8"
                   />
                 </div>
               </div>
@@ -119,15 +119,15 @@ export default async function OrganizationInformation({
             // On a phone the name leaves no room beside it, so Edit and
             // Delete go on their own row instead of past the screen edge.
             <CardAction className="max-sm:col-start-1 max-sm:row-span-1 max-sm:row-start-auto max-sm:justify-self-start">
-              <div className="flex items-center gap-1.5">
+              <div className="flex items-center gap-2">
                 <OrganizationEditButton
                   organization={organization}
-                  className="h-7 gap-1.5 px-2 text-xs"
+                  className="h-8 gap-2 px-2 text-xs"
                 />
                 {isOwner ? (
                   <OrganizationRemoveButton
                     organization={organization}
-                    className="h-7 gap-1.5 px-2 text-xs"
+                    className="h-8 gap-2 px-2 text-xs"
                     blockers={deletionBlockers}
                     preflightFailed={deletionPreflightFailed}
                     otherMemberCount={otherMemberCount}

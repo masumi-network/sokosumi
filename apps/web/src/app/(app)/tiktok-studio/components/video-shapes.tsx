@@ -17,10 +17,10 @@ export const SHAPE_ASPECT: Record<VideoShape, string> = {
 
 /** A small outline of the shape, 20 pixels on its long side. */
 const SHAPE_ICON: Record<VideoShape, string> = {
-  "9:16": "h-5 w-3",
-  "4:5": "h-5 w-4",
+  "9:16": "h-6 w-3",
+  "4:5": "h-6 w-4",
   "1:1": "size-4",
-  "16:9": "h-3 w-5",
+  "16:9": "h-3 w-6",
 };
 
 export function shapeOf(job: ProjectImageJob): VideoShape {
@@ -111,7 +111,7 @@ export function ShapePicker({
               title={possible ? undefined : t("notForKind")}
               type="button"
             >
-              <span aria-hidden className="flex h-5 items-center">
+              <span aria-hidden className="flex h-6 items-center">
                 <span
                   className={cn(
                     "border-foreground rounded-xs border-2",

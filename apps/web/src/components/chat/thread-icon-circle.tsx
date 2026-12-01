@@ -30,13 +30,13 @@ const TONE_CLASS: Record<ThreadIconCircleTone, string> = {
 };
 
 const SIZE_CLASS: Record<ThreadIconCircleSize, string> = {
-  sm: "size-[1.125rem]",
+  sm: "size-4",
   md: "size-6",
 };
 
 const GLYPH_CLASS: Record<ThreadIconCircleSize, string> = {
-  sm: "size-[0.6875rem]",
-  md: "size-3.5",
+  sm: "size-3",
+  md: "size-4",
 };
 
 /**

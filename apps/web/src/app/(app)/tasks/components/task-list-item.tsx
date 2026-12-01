@@ -47,14 +47,14 @@ export function TaskListItem({
     // to the wide one, so the title keeps its room.
     "flex items-center gap-3 text-xs",
     // A search hit's excerpt wraps to a line of its own.
-    task.resultMatch && "flex-wrap gap-y-0.5",
+    task.resultMatch && "flex-wrap gap-y-1",
     // The list draws the surface and the hairlines. A row lifted out of it
     // by a drag brings its own box.
     "px-3 transition-colors",
     // Inside the row: the list clips at its rounded edge, so a ring drawn
     // outside the row would lose its sides.
     "focus-visible:outline-ring focus-visible:outline-2 focus-visible:-outline-offset-2",
-    compact ? "py-1.5" : "py-2.5",
+    compact ? "py-2" : "py-3",
     "hover:bg-accent",
     "press content-in",
     (dragHandleProps?.isDragging || isOverlay) &&
@@ -93,7 +93,7 @@ export function TaskListItem({
 
       <span className="flex shrink-0 items-center gap-3">
         {/* The small marks share one column. */}
-        <span className="flex w-9 items-center justify-end gap-1">
+        <span className="flex w-8 items-center justify-end gap-1">
           <TaskMentionMark show={task.hasUnansweredMention} />
           <TaskPrivateIndicator visibility={task.visibility} />
         </span>
@@ -127,7 +127,7 @@ export function TaskListItem({
         </span>
         {/* Sub-task progress has a column of its own, kept on a row with
             none, so the people after it line up. */}
-        <span className="hidden w-14 shrink-0 overflow-x-clip xl:flex">
+        <span className="hidden w-16 shrink-0 overflow-x-clip xl:flex">
           <TaskSubtaskProgress progress={task.subtaskProgress} />
         </span>
         <span className="flex w-16 justify-end">
@@ -139,7 +139,7 @@ export function TaskListItem({
         <span className="text-muted-foreground hidden w-8 items-center gap-1 xl:flex">
           {task.commentsCount > 0 ? (
             <>
-              <MessageSquare className="size-3.5" aria-hidden />
+              <MessageSquare className="size-4" aria-hidden />
               <span className="tabular-nums">{task.commentsCount}</span>
             </>
           ) : null}
@@ -179,7 +179,7 @@ export function TaskListItem({
           Starts under the title: row padding, mark, gap, ID, gap. */}
       <TaskOpenSubtasks
         task={task}
-        className={cn("ms-[8.25rem] me-3", compact ? "pb-1.5" : "pb-2.5")}
+        className={cn("ms-[8.25rem] me-3", compact ? "pb-2" : "pb-3")}
       />
     </div>
   );

@@ -107,7 +107,7 @@ export function NewsletterAnalyticsDateFilter({
           <Button
             variant="outline"
             size="sm"
-            className="h-11 min-w-0 md:h-8"
+            className="h-12 min-w-0 md:h-8"
             aria-label={selected ? t("rangeSelected", { range: label }) : label}
             aria-invalid={invalid || undefined}
             aria-describedby={
@@ -133,7 +133,7 @@ export function NewsletterAnalyticsDateFilter({
                   activePreset?.days === preset.days ? "secondary" : "ghost"
                 }
                 size="sm"
-                className="h-11 flex-1 md:h-8"
+                className="h-12 flex-1 md:h-8"
                 aria-pressed={activePreset?.days === preset.days}
                 onClick={() => {
                   onChange(presetRange(preset.days));
@@ -152,13 +152,13 @@ export function NewsletterAnalyticsDateFilter({
             defaultMonth={start}
             selected={draft}
             onSelect={handleSelect}
-            className="[--cell-size:--spacing(9)] md:[--cell-size:--spacing(8)]"
+            className="[--cell-size:--spacing(12)] md:[--cell-size:--spacing(8)]"
           />
           <div className="px-3 pb-3">
             <Button
               variant="ghost"
               size="sm"
-              className="text-muted-foreground h-11 w-full md:h-8"
+              className="text-muted-foreground h-12 w-full md:h-8"
               onClick={() => {
                 onChange({ from: null, to: null });
                 setOpen(false);
@@ -175,7 +175,7 @@ export function NewsletterAnalyticsDateFilter({
           <Button
             variant="ghost"
             size="icon"
-            className="text-muted-foreground size-11 shrink-0 md:size-8"
+            className="text-muted-foreground size-12 shrink-0 md:size-8"
             aria-label={t("notesAria")}
             onClick={(event) => {
               // Radix closes on click, and a tap on a phone has no hover to open it.
@@ -187,7 +187,7 @@ export function NewsletterAnalyticsDateFilter({
           </Button>
         </TooltipTrigger>
         <TooltipContent
-          className="max-w-xs space-y-2 leading-relaxed text-pretty"
+          className="max-w-xs space-y-2 text-pretty"
           collisionPadding={8}
           side="bottom"
         >

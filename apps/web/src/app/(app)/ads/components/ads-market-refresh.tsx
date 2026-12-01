@@ -130,7 +130,7 @@ export function AdsMarketUpdating({ children }: { children: ReactNode }) {
               <p>{t("updating")}</p>
               <div
                 aria-hidden
-                className="text-foreground relative mt-2 h-0.5 overflow-hidden"
+                className="text-foreground relative mt-2 h-1 overflow-hidden"
               >
                 <span className="animate-button-loading-sweep absolute top-0 left-0 h-0 w-2/5 border-t-2 border-current motion-reduce:w-full motion-reduce:animate-pulse" />
               </div>

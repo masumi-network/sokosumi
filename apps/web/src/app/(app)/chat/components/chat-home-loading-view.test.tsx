@@ -12,7 +12,7 @@ describe("ChatHomePageSkeleton", () => {
     const shell = screen.getByTestId("home-loading");
     // Decorative: assistive tech skips the bones.
     expect(shell.getAttribute("aria-hidden")).toBe("true");
-    expect(shell.querySelector(".size-14.rounded-full")).not.toBeNull();
+    expect(shell.querySelector(".size-16.rounded-full")).not.toBeNull();
     expect(screen.getByTestId("home-loading-composer")).toBeTruthy();
     expect(
       screen
@@ -28,12 +28,12 @@ describe("ChatHomePageSkeleton", () => {
     render(<ChatHomePageSkeleton />);
 
     const bone = screen.getByTestId("home-loading-composer");
-    // Home's composer form: no phone gutter of its own (main pads it), md:px-5,
+    // Home's composer form: no phone gutter of its own (main pads it), md:px-6,
     // and the safe-area pb-3 md:pb-6.
-    expect(bone.parentElement?.className).toBe("pb-3 md:px-5 md:pb-6");
-    // Card: editor 48px + toolbar (40px buttons, 32px from md) + borders.
-    expect(bone.className).toContain("h-27.5");
-    expect(bone.className).toContain("md:h-25.5");
+    expect(bone.parentElement?.className).toBe("pb-3 md:px-6 md:pb-6");
+    // Card: editor 48px + toolbar (48px buttons, 32px from md) + borders, on the 4px step.
+    expect(bone.className).toContain("h-28");
+    expect(bone.className).toContain("md:h-26");
   });
 
   it("no longer draws the retired coworker picker", () => {

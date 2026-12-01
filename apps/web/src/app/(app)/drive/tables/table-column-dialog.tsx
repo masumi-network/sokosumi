@@ -167,7 +167,7 @@ export function TableColumnDialog({
             <select
               id="column-type"
               className={withEditableTextSize(
-                "bg-background h-10 rounded-md border px-3 py-2",
+                "bg-background h-12 rounded-md border px-3 py-2",
               )}
               value={type}
               onChange={(event) =>

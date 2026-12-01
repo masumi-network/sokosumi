@@ -8,7 +8,7 @@ describe("UserAvatarContent", () => {
     const { container } = render(<UserAvatarContent imageAlt="User" />);
     const avatar = container.querySelector("[data-slot='avatar']");
     expect(avatar?.className).toContain("size-8");
-    expect(avatar?.className).not.toContain("md:size-10");
+    expect(avatar?.className).not.toContain("md:size-12");
   });
 
   it("lets className size fully override the default (header compact case)", () => {
@@ -19,7 +19,7 @@ describe("UserAvatarContent", () => {
     expect(avatar?.className).toContain("size-4");
     expect(avatar?.className).toContain("shrink-0");
     expect(avatar?.className).not.toContain("size-8");
-    expect(avatar?.className).not.toContain("md:size-10");
+    expect(avatar?.className).not.toContain("md:size-12");
   });
 
   it("scales the fallback icon relative to the avatar box", () => {

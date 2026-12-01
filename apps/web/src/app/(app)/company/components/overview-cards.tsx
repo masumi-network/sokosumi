@@ -119,7 +119,7 @@ export function OverviewCards({
             <li key={step.key}>
               <Link
                 href={step.href}
-                className="bg-background border-border hover:bg-accent focus-visible:ring-ring flex min-h-14 items-center gap-3 rounded-lg border px-3 py-2 outline-none transition-colors focus-visible:ring-2"
+                className="bg-background border-border hover:bg-accent focus-visible:ring-ring flex min-h-16 items-center gap-3 rounded-lg border px-3 py-2 outline-none transition-colors focus-visible:ring-2"
               >
                 <span className="bg-quinary text-muted-foreground flex size-8 shrink-0 items-center justify-center rounded-full text-xs font-medium tabular-nums">
                   {index + 1}

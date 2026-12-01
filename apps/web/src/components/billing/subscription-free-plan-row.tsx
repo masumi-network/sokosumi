@@ -38,7 +38,7 @@ export function SubscriptionFreePlanRow({
 
   return (
     <Card className="overflow-hidden">
-      <CardContent className="grid gap-6 md:grid-cols-[minmax(0,20rem)_minmax(0,1fr)] md:items-start md:gap-10">
+      <CardContent className="grid gap-6 md:grid-cols-[minmax(0,20rem)_minmax(0,1fr)] md:items-start md:gap-12">
         <div className="space-y-3">
           <div className="space-y-2">
             <CardTitle className="flex items-center gap-2">

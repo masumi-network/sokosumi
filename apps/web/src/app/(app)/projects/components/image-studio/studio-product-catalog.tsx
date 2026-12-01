@@ -335,7 +335,7 @@ export function StudioProductCatalogDialog({
         {catalog ? (
           <div className="min-w-0 space-y-4">
             <fieldset className="min-w-0 space-y-3" disabled={pending}>
-              <div className="space-y-1.5">
+              <div className="space-y-2">
                 <Label htmlFor="studio-catalog-website">{t("website")}</Label>
                 <Input
                   id="studio-catalog-website"
@@ -391,12 +391,12 @@ export function StudioProductCatalogDialog({
               </div>
               {selected ? (
                 <>
-                  <div className="space-y-1.5">
+                  <div className="space-y-2">
                     <Label htmlFor="studio-catalog-product">
                       {t("product")}
                     </Label>
                     <select
-                      className="border-input bg-background text-foreground focus-visible:ring-ring h-9 w-full rounded-md border px-3 text-sm focus-visible:ring-2"
+                      className="border-input bg-background text-foreground focus-visible:ring-ring h-8 w-full rounded-md border px-3 text-sm focus-visible:ring-2"
                       id="studio-catalog-product"
                       onChange={(event) =>
                         setSelectedId(event.currentTarget.value)
@@ -410,7 +410,7 @@ export function StudioProductCatalogDialog({
                       ))}
                     </select>
                   </div>
-                  <div className="space-y-1.5">
+                  <div className="space-y-2">
                     <Label htmlFor="studio-product-name">{t("name")}</Label>
                     <Input
                       id="studio-product-name"
@@ -421,7 +421,7 @@ export function StudioProductCatalogDialog({
                       }
                     />
                   </div>
-                  <div className="space-y-1.5">
+                  <div className="space-y-2">
                     <Label htmlFor="studio-product-description">
                       {t("productDescription")}
                     </Label>
@@ -434,7 +434,7 @@ export function StudioProductCatalogDialog({
                       }
                     />
                   </div>
-                  <div className="space-y-1.5">
+                  <div className="space-y-2">
                     <Label htmlFor="studio-product-price">{t("price")}</Label>
                     <Input
                       id="studio-product-price"
@@ -445,7 +445,7 @@ export function StudioProductCatalogDialog({
                       }
                     />
                   </div>
-                  <div className="space-y-1.5">
+                  <div className="space-y-2">
                     <Label htmlFor="studio-product-page">
                       {t("productUrl")}
                     </Label>
@@ -459,7 +459,7 @@ export function StudioProductCatalogDialog({
                       }
                     />
                   </div>
-                  <div className="space-y-1.5">
+                  <div className="space-y-2">
                     <StudioProductPhotoControl
                       onPhotoChange={(photo) =>
                         handleChange(
@@ -581,7 +581,7 @@ export function StudioProductCatalogDialog({
                         </span>
                         <select
                           aria-label={t("copiesFor", { name: product.name })}
-                          className="border-input bg-background text-foreground focus-visible:ring-ring h-9 rounded-md border px-2 text-sm focus-visible:ring-2"
+                          className="border-input bg-background text-foreground focus-visible:ring-ring h-8 rounded-md border px-2 text-sm focus-visible:ring-2"
                           onChange={(event) => {
                             const count = Number(event.currentTarget.value);
                             setBatchCopies((current) => ({

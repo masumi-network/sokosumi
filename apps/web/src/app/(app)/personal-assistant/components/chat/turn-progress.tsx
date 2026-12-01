@@ -31,7 +31,7 @@ export function ElapsedTimer({ startedAt }: { startedAt: number }) {
       ? `${secs}s`
       : `${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, "0")}`;
   return (
-    <span className="text-muted-foreground ml-1.5 text-xs tabular-nums">
+    <span className="text-muted-foreground ml-2 text-xs tabular-nums">
       {label}
     </span>
   );
@@ -71,11 +71,11 @@ export function TurnProgress({
         : null;
 
   return (
-    <div className="flex min-h-11 w-full items-start gap-3 px-4 py-1.5">
+    <div className="flex min-h-12 w-full items-start gap-3 px-4 py-2">
       <ThinkingOrb size={32} state={cancelRequested ? "solving" : orbState} />
-      <div className="flex min-w-0 flex-col gap-1.5 pt-1">
+      <div className="flex min-w-0 flex-col gap-2 pt-1">
         {chips.length === 0 ? (
-          <div className="flex min-h-5 items-center gap-1.5 pt-1">
+          <div className="flex min-h-6 items-center gap-2 pt-1">
             {escalation ? (
               <span className="reasoning-text-shine text-foreground text-sm leading-5">
                 {escalation}
@@ -100,12 +100,12 @@ export function TurnProgress({
                 {chip.done ? (
                   <Check
                     aria-hidden
-                    className="text-foreground size-3.5 shrink-0"
+                    className="text-foreground size-4 shrink-0"
                   />
                 ) : (
                   <Loader2
                     aria-hidden
-                    className="text-foreground size-3.5 shrink-0 animate-spin motion-reduce:animate-pulse"
+                    className="text-foreground size-4 shrink-0 animate-spin motion-reduce:animate-pulse"
                   />
                 )}
                 <span

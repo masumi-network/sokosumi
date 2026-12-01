@@ -145,7 +145,7 @@ export function SokoBotHomeComposer({
         <div className="flex flex-col gap-4">
           <RoomComposer
             ref={composerRef}
-            className="px-0 md:px-5"
+            className="px-0 md:px-6"
             roomId={roomId ?? undefined}
             value={value}
             onValueChange={setValue}
@@ -175,7 +175,7 @@ export function SokoBotHomeComposer({
           </div>
         </div>
       </div>
-      <div className="w-full max-w-3xl pt-10 pb-10 md:pt-16">{children}</div>
+      <div className="w-full max-w-3xl pt-12 pb-12 md:pt-16">{children}</div>
     </div>
   );
 }

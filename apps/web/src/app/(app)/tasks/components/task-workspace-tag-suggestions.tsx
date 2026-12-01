@@ -22,7 +22,7 @@ export function WorkspaceTagSuggestions({
   return (
     <div className="flex flex-wrap gap-1">
       {suggestions.map((tag) => (
-        <div key={tag.id} className="flex items-center gap-0.5">
+        <div key={tag.id} className="flex items-center gap-1">
           <Button
             type="button"
             size="sm"
@@ -30,7 +30,7 @@ export function WorkspaceTagSuggestions({
             disabled={disabled}
             onClick={() => onAdd(tag)}
             aria-label={t("acceptSuggestion", { name: tag.displayName })}
-            className="h-7 gap-1 px-2 text-xs"
+            className="h-8 gap-1 px-2 text-xs"
           >
             <TaskTagDot {...tag} />
             <span className="truncate">{tag.displayName}</span>
@@ -43,7 +43,7 @@ export function WorkspaceTagSuggestions({
               variant="ghost"
               disabled={disabled}
               onClick={() => onDismiss(tag)}
-              className="size-10 md:size-8"
+              className="size-12 md:size-8"
               aria-label={t("dismissSuggestion", { name: tag.displayName })}
             >
               <X aria-hidden className="size-3" />

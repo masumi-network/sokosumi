@@ -39,12 +39,12 @@ interface RecoveryAttempt {
 
 function statusIcon(state: ProjectCloseStatus["state"]) {
   if (state === "CLOSED") {
-    return <CircleCheck className="size-5" aria-hidden />;
+    return <CircleCheck className="size-6" aria-hidden />;
   }
   if (state === "CLOSE_FAILED") {
-    return <CircleX className="size-5" aria-hidden />;
+    return <CircleX className="size-6" aria-hidden />;
   }
-  return <Clock3 className="size-5" aria-hidden />;
+  return <Clock3 className="size-6" aria-hidden />;
 }
 
 export function ProjectCloseStatusCard({ status }: ProjectCloseStatusProps) {
@@ -184,11 +184,11 @@ export function ProjectCloseStatusCard({ status }: ProjectCloseStatusProps) {
             </span>
             <div className="min-w-0 space-y-1">
               <h2 className="font-semibold text-balance">{title}</h2>
-              <p className="text-muted-foreground text-sm leading-relaxed text-pretty">
+              <p className="text-muted-foreground text-sm leading-6 text-pretty">
                 {description}
               </p>
               {status.failure ? (
-                <p className="text-destructive text-sm leading-relaxed text-pretty">
+                <p className="text-destructive text-sm leading-6 text-pretty">
                   {status.failure.message}
                 </p>
               ) : null}

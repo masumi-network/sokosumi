@@ -302,11 +302,11 @@ function CoworkerResults({
           onSelect={() => onNewTaskWith(coworker.id)}
         >
           {/* As the New task assignee avatar: two letters, a ring edge for
-              light rows. 20px fits two letters; -mx-0.5 keeps the label in
+              light rows. 20px fits two letters; -mx-1 keeps the label in
               line with the 16px icons of the other groups. */}
           <Avatar
             aria-hidden
-            className="ring-border -mx-0.5 size-5 shrink-0 rounded-full ring-1"
+            className="ring-border -mx-1 size-6 shrink-0 rounded-full ring-1"
           >
             <AvatarImage src={getCoworkerImage(coworker) ?? undefined} alt="" />
             <AvatarFallback className="text-2xs rounded-full font-medium">

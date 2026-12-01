@@ -123,11 +123,11 @@ function Extra({
     <div className="flex items-start gap-2">
       <Checkbox
         checked={checked}
-        className="mt-0.5"
+        className="mt-1"
         id={id}
         onCheckedChange={(value) => onChange(value === true)}
       />
-      <Label className="text-sm leading-normal font-normal" htmlFor={id}>
+      <Label className="text-sm leading-5 font-normal" htmlFor={id}>
         {label}
       </Label>
     </div>
@@ -933,7 +933,7 @@ function Step({
         <h2 className="flex items-center gap-2 text-sm font-medium">
           <span
             aria-hidden
-            className="bg-quinary text-muted-foreground text-2xs flex size-5 items-center justify-center rounded-full tabular-nums"
+            className="bg-quinary text-muted-foreground text-2xs flex size-6 items-center justify-center rounded-full tabular-nums"
           >
             {number}
           </span>

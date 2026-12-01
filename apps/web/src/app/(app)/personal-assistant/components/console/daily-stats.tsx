@@ -38,7 +38,7 @@ export function DailyStats({ stats }: { stats: SokoBotDailyStats }) {
           <div
             key={total.key}
             className={cn(
-              "min-w-0 rounded-lg px-3 py-2.5",
+              "min-w-0 rounded-lg px-3 py-3",
               index === 0
                 ? "bg-muted text-foreground"
                 : "bg-card-background text-foreground",
@@ -125,7 +125,7 @@ export function DailyStats({ stats }: { stats: SokoBotDailyStats }) {
 
 function Legend({ className, label }: { className: string; label: string }) {
   return (
-    <span className="inline-flex items-center gap-1.5">
+    <span className="inline-flex items-center gap-2">
       <span className={cn("inline-block size-2 rounded-sm", className)} />
       {label}
     </span>

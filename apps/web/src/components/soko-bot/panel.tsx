@@ -31,7 +31,7 @@ export function Panel({
       className={cn("bg-background rounded-md border", className)}
     >
       <header className="flex items-start justify-between gap-3 border-b px-4 py-3">
-        <div className="min-w-0 space-y-0.5">
+        <div className="min-w-0 space-y-1">
           <h2
             id={id ? `${id}-title` : undefined}
             className="text-sm font-semibold leading-5"

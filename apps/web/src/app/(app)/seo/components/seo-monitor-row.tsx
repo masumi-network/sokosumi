@@ -57,7 +57,7 @@ export function SeoMonitorRow({
             : monitor.state}
         </SeoState>
       </div>
-      <dl className="text-muted-foreground grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5 text-xs">
+      <dl className="text-muted-foreground grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-xs">
         {ended ? null : (
           <>
             <dt>{t("next")}</dt>
@@ -130,10 +130,10 @@ export function SeoMonitorRow({
         />
       ) : null}
       {pagesDiffer ? (
-        <p className="flex items-start gap-1.5 text-xs">
+        <p className="flex items-start gap-2 text-xs">
           <TriangleAlert
             aria-hidden
-            className="text-status-warning mt-0.5 size-3.5 shrink-0"
+            className="text-status-warning mt-1 size-4 shrink-0"
           />
           {t("pagesDiffer", { count: monitor.pageIds.length })}
         </p>

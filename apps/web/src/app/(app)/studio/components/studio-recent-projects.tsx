@@ -81,7 +81,7 @@ export function StudioRecentProjects({
                   projectId: project.projectId,
                 })}
               />
-              <span className="min-w-0 space-y-0.5 sm:px-1 sm:pb-1">
+              <span className="min-w-0 space-y-1 sm:px-1 sm:pb-1">
                 <span className="block truncate text-sm font-medium">
                   {project.projectName}
                 </span>

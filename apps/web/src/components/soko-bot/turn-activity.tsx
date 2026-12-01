@@ -99,7 +99,7 @@ export async function TurnActivity({
             {notableEvents.map((event) => (
               <li
                 key={event.id}
-                className="grid grid-cols-[auto_1fr_auto] items-baseline gap-x-3 px-3 py-1.5 text-sm"
+                className="grid grid-cols-[auto_1fr_auto] items-baseline gap-x-3 px-3 py-2 text-sm"
               >
                 <span className="text-muted-foreground font-mono text-xs tabular-nums">
                   {time(event.createdAt)}
@@ -137,7 +137,7 @@ export async function TurnActivity({
             {toolCalls.map((call) => (
               <li
                 key={call.id}
-                className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-1.5 text-sm"
+                className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2 text-sm"
               >
                 <span className="font-mono text-xs">{call.capability}</span>
                 <ToolCallStatusBadge status={call.status} />
@@ -168,7 +168,7 @@ export async function TurnActivity({
             {delegations.map((delegation) => (
               <li
                 key={delegation.id}
-                className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-1.5 text-sm"
+                className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2 text-sm"
               >
                 <DelegationKindBadge kind={delegation.kind} />
                 <span className="font-medium">{delegation.action}</span>

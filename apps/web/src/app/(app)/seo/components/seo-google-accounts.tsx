@@ -137,7 +137,7 @@ function SeoGoogleAccountsCard({ onSettings }: GoogleAccountsProps) {
                   loading={busy}
                   aria-label={t("connections.options")}
                   title={t("connections.options")}
-                  className="max-md:min-h-10 max-md:min-w-10"
+                  className="max-md:min-h-12 max-md:min-w-12"
                 >
                   <MoreHorizontal />
                 </Button>
@@ -283,12 +283,12 @@ function SourceRow({
   return (
     // The check has its own column: a control that wraps under the text starts at the
     // text's left edge, not under the check.
-    <div className="flex items-start gap-x-3 px-3 py-2.5">
+    <div className="flex items-start gap-x-3 px-3 py-3">
       {/* The text and the check say the state together: the colour is never the only sign. */}
       <span
         aria-hidden
         className={cn(
-          "flex size-5 shrink-0 items-center justify-center rounded-full",
+          "flex size-6 shrink-0 items-center justify-center rounded-full",
           connected && "bg-semantic-success text-semantic-success-foreground",
           state === "connections.notConnected" &&
             "border-muted-foreground border border-dashed",

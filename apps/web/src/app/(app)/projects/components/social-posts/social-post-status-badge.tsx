@@ -118,8 +118,8 @@ export function SocialPostStatusBadge({
     <span
       aria-label={showLabel ? undefined : label}
       className={cn(
-        "inline-flex w-fit shrink-0 items-center gap-1.5 rounded-sm border text-xs font-medium",
-        showLabel ? "px-2.5 py-1" : "size-5 justify-center p-0",
+        "inline-flex w-fit shrink-0 items-center gap-2 rounded-sm border text-xs font-medium",
+        showLabel ? "px-3 py-1" : "size-6 justify-center p-0",
         style.box,
         style.label,
         className,

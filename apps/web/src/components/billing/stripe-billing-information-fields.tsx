@@ -47,7 +47,7 @@ export function StripeBillingInformationFields({
           {taxIdLabel}
         </p>
         {taxIds.map((taxId) => (
-          <div key={taxId.id} className="space-y-0.5 text-sm">
+          <div key={taxId.id} className="space-y-1 text-sm">
             <p>{taxId.value}</p>
             {taxId.verificationStatusText ? (
               <p className="text-muted-foreground text-xs">
@@ -83,7 +83,7 @@ export function StripeBillingInformationFields({
             copiedFeedback
             presentation="inline-code"
             value={stripeCustomerId}
-            buttonClassName="hit-area size-7"
+            buttonClassName="hit-area size-8"
             codeClassName="text-sm"
           />
         ) : (

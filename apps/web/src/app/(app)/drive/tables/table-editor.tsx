@@ -131,8 +131,8 @@ import { useColumnLayout } from "./use-column-layout";
  * what forces `DRIVE_HEADER_CONTROL_CLASS` onto a container query. Kept local
  * and separately named so the two are not swapped for one another.
  */
-const EDITOR_TOOLBAR_CONTROL = "h-10 md:h-8";
-const TOOLBAR_ICON_CONTROL = "size-10 md:size-8";
+const EDITOR_TOOLBAR_CONTROL = "h-12 md:h-8";
+const TOOLBAR_ICON_CONTROL = "size-12 md:size-8";
 
 interface ReorderItem {
   kind: "column" | "row";
@@ -216,7 +216,7 @@ function ReorderHandle({
       onKeyDown={handleKeyDown}
       aria-label={label}
       className={cn(
-        "text-muted-foreground hover:text-foreground focus-visible:ring-ring hit-area flex size-7 shrink-0 cursor-grab touch-none items-center justify-center rounded-md outline-none focus-visible:ring-2 active:cursor-grabbing",
+        "text-muted-foreground hover:text-foreground focus-visible:ring-ring hit-area flex size-8 shrink-0 cursor-grab touch-none items-center justify-center rounded-md outline-none focus-visible:ring-2 active:cursor-grabbing",
         className,
       )}
     >
@@ -295,7 +295,7 @@ export function TableEditor({ id }: { id: string }) {
         description={tableError(table.error, t)}
         action={
           <div className="flex flex-wrap justify-center gap-2">
-            <Button asChild variant="outline" className="min-h-11 md:min-h-10">
+            <Button asChild variant="outline" className="min-h-12 md:min-h-12">
               <Link href="/drive?view=tables">
                 <ArrowLeft aria-hidden />
                 {t("backToFiles")}
@@ -304,7 +304,7 @@ export function TableEditor({ id }: { id: string }) {
             {/* Only a failed request is worth repeating. */}
             {!isTableRejection(table.error) && (
               <Button
-                className="min-h-11 md:min-h-10"
+                className="min-h-12 md:min-h-12"
                 onClick={() => void table.refetch()}
               >
                 {t("retry")}
@@ -800,7 +800,7 @@ function TableWorkspace({
       out of the accessibility tree on phones too. */}
       <Link
         href="/drive?view=tables"
-        className="text-muted-foreground hover:text-foreground inline-flex w-fit items-center gap-1.5 text-sm transition-colors"
+        className="text-muted-foreground hover:text-foreground inline-flex w-fit items-center gap-2 text-sm transition-colors"
       >
         <ArrowLeft className="size-4" aria-hidden />
         <span>{t("backToFiles")}</span>
@@ -808,7 +808,7 @@ function TableWorkspace({
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0">
           <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
-            <h1 className="truncate text-xl leading-tight font-semibold tracking-tight">
+            <h1 className="truncate text-xl leading-6 font-semibold tracking-tight">
               {table.title}
             </h1>
             {/* Archived rows are a mode, not a filter chip you can miss. The
@@ -911,7 +911,7 @@ function TableWorkspace({
           <Button
             type="button"
             size="sm"
-            className="min-h-11 gap-1.5 md:min-h-8"
+            className="min-h-12 gap-2 md:min-h-8"
             onClick={(event) => {
               restoreOpener.current = event.currentTarget;
               setArchiving(false);
@@ -969,7 +969,7 @@ function TableWorkspace({
                   <ListFilter aria-hidden className="size-4" />
                   <span className="max-w-32 truncate">{column.name}</span>
                   {picked.length > 0 && (
-                    <Badge variant="outline" className="px-1.5">
+                    <Badge variant="outline" className="px-2">
                       {picked.length}
                     </Badge>
                   )}
@@ -1095,7 +1095,7 @@ function TableWorkspace({
             return (
               <span
                 key={filter.columnId}
-                className="bg-secondary text-secondary-foreground inline-flex max-w-full items-center gap-1 rounded-full py-0.5 ps-2.5 pe-1 text-xs font-medium"
+                className="bg-secondary text-secondary-foreground inline-flex max-w-full items-center gap-1 rounded-full py-1 ps-3 pe-1 text-xs font-medium"
               >
                 <span className="truncate">
                   {name}: {filterText(filter)}
@@ -1110,7 +1110,7 @@ function TableWorkspace({
                       filters: filters.filter((item) => item !== filter),
                     });
                   }}
-                  className="hover:bg-muted focus-visible:ring-ring hit-area flex size-5 shrink-0 items-center justify-center rounded-full outline-none focus-visible:ring-2"
+                  className="hover:bg-muted focus-visible:ring-ring hit-area flex size-6 shrink-0 items-center justify-center rounded-full outline-none focus-visible:ring-2"
                 >
                   <X aria-hidden className="size-3" />
                 </button>
@@ -1246,7 +1246,7 @@ function TableWorkspace({
                           {column.type === "last_updated" && (
                             <Clock
                               aria-hidden
-                              className="text-muted-foreground size-3.5 shrink-0"
+                              className="text-muted-foreground size-4 shrink-0"
                             />
                           )}
                           <span
@@ -1282,7 +1282,7 @@ function TableWorkspace({
                                 <Button
                                   variant="ghost"
                                   size="icon"
-                                  className="text-muted-foreground size-10 shrink-0 md:size-8"
+                                  className="text-muted-foreground size-12 shrink-0 md:size-8"
                                   aria-label={t("columnMenu", {
                                     column: column.name,
                                   })}
@@ -1425,7 +1425,7 @@ function TableWorkspace({
                                 onMove={(step) => handleRowStep(row.id, step)}
                               />
                             ) : (
-                              <span aria-hidden className="size-7 shrink-0" />
+                              <span aria-hidden className="size-8 shrink-0" />
                             )}
                             <Checkbox
                               aria-label={t("selectRow")}
@@ -1509,7 +1509,7 @@ function TableWorkspace({
           </p>
           <DragOverlay dropAnimation={null}>
             {dragLabel !== null && (
-              <div className="bg-background max-w-64 cursor-grabbing truncate rounded-md border px-3 py-1.5 text-sm shadow-md">
+              <div className="bg-background max-w-64 cursor-grabbing truncate rounded-md border px-3 py-2 text-sm shadow-md">
                 {dragLabel}
               </div>
             )}
@@ -1699,7 +1699,7 @@ function TableWorkspace({
                 <select
                   id="filter-column"
                   className={withEditableTextSize(
-                    "bg-background h-10 rounded-md border px-3",
+                    "bg-background h-12 rounded-md border px-3",
                   )}
                   value={definition.filters?.[0]?.columnId ?? ""}
                   onChange={(event) => {
@@ -1730,7 +1730,7 @@ function TableWorkspace({
                     <select
                       aria-label={t("operator")}
                       className={withEditableTextSize(
-                        "bg-background h-10 rounded-md border px-3",
+                        "bg-background h-12 rounded-md border px-3",
                       )}
                       value={definition.filters[0].operator}
                       onChange={(event) =>
@@ -1759,7 +1759,7 @@ function TableWorkspace({
                       <select
                         aria-label={t("filterValue")}
                         className={withEditableTextSize(
-                          "bg-background h-10 rounded-md border px-3",
+                          "bg-background h-12 rounded-md border px-3",
                         )}
                         value={filterDraft}
                         onChange={(event) => {
@@ -1959,7 +1959,7 @@ function TableWorkspace({
                   id="table-agent"
                   disabled={pending || !!enrichmentRequest}
                   className={withEditableTextSize(
-                    "bg-background h-10 rounded-md border px-3",
+                    "bg-background h-12 rounded-md border px-3",
                   )}
                   value={agent}
                   onChange={(event) => setAgent(event.target.value)}

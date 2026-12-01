@@ -32,7 +32,7 @@ export function StaticContextPill({
   return (
     <span
       className={cn(
-        "inline-flex h-7 items-center gap-1.5 rounded-full border px-2.5 text-xs font-medium",
+        "inline-flex h-8 items-center gap-2 rounded-full border px-3 text-xs font-medium",
         "bg-quaternary text-foreground border-transparent",
         className,
       )}
@@ -64,7 +64,7 @@ export function DefaultBrandAvatar({
 
   return (
     <span className="bg-muted flex size-4 items-center justify-center rounded-full">
-      <FileText className="text-muted-foreground size-2.5" aria-hidden />
+      <FileText className="text-muted-foreground size-3" aria-hidden />
     </span>
   );
 }
@@ -103,7 +103,7 @@ export function resolveBrandPillDisplay({
             size={14}
             className="rounded-full"
             fallback={
-              <Globe className="text-muted-foreground size-2.5" aria-hidden />
+              <Globe className="text-muted-foreground size-3" aria-hidden />
             }
           />
         </span>

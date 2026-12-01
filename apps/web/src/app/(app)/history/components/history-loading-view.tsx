@@ -12,8 +12,8 @@ export function HistoryPageSkeleton(): React.ReactElement {
           data-testid="history-loading-toolbar"
           className="flex items-center gap-2 sm:gap-3"
         >
-          <Skeleton className="h-10 min-w-0 flex-1 rounded-md" />
-          <Skeleton className="size-10 shrink-0 rounded-md" />
+          <Skeleton className="h-12 min-w-0 flex-1 rounded-md" />
+          <Skeleton className="size-12 shrink-0 rounded-md" />
         </div>
         <ul
           data-testid="history-loading-list"

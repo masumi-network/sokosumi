@@ -57,7 +57,7 @@ export function EvalRepeatMarks({ states }: { states: EvalResultStatus[] }) {
           // Repeats are positional: the index is the identity.
           key={index}
           title={t(state)}
-          className={cn("size-2.5 rounded-sm border", STATE_CLASSES[state])}
+          className={cn("size-3 rounded-sm border", STATE_CLASSES[state])}
         >
           <span className="sr-only">{t(state)}</span>
         </span>
@@ -76,13 +76,13 @@ export function EvalHistoryStrip({ history }: { history: (number | null)[] }) {
     );
   return (
     <span
-      className="inline-flex h-4 items-end gap-0.5"
+      className="inline-flex h-4 items-end gap-1"
       aria-label={t("historyLabel", { count: history.length })}
     >
       {oldestFirst.map((rate, index) => (
         <span
           key={index}
-          className="bg-muted flex h-4 w-1.5 items-end overflow-hidden rounded-xs"
+          className="bg-muted flex h-4 w-2 items-end overflow-hidden rounded-xs"
         >
           {rate === null ? null : (
             <span

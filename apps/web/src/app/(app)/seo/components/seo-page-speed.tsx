@@ -50,7 +50,7 @@ function Metrics({
 }) {
   const t = useSeoResultTranslations("App.Seo.pageSpeed");
   return (
-    <dl className="grid gap-x-5 gap-y-4 rounded-lg bg-muted p-4 sm:grid-cols-3">
+    <dl className="grid gap-x-6 gap-y-4 rounded-lg bg-muted p-4 sm:grid-cols-3">
       {keys.map((key) => {
         const value = values[key] ?? null;
         const vital = isSeoVital(key) ? key : null;
@@ -116,7 +116,7 @@ function Lab({ lab, leads }: { lab: Row["lab"]; leads: boolean }) {
       <Metrics keys={labMetrics} values={lab.median} />
       {report && scores.some((key) => report.scores[key] != null) && (
         <details>
-          <SeoFoldSummary className="min-h-9 font-medium">
+          <SeoFoldSummary className="min-h-8 font-medium">
             {t("scores")}
           </SeoFoldSummary>
           <dl className="grid grid-cols-2 gap-x-6 gap-y-2 py-3 sm:grid-cols-4">
@@ -139,7 +139,7 @@ function Lab({ lab, leads }: { lab: Row["lab"]; leads: boolean }) {
             {report.insights.map((insight) => (
               <li key={insight.id}>
                 <details>
-                  <SeoFoldSummary className="min-h-10 py-2">
+                  <SeoFoldSummary className="min-h-12 py-2">
                     {insight.title}
                   </SeoFoldSummary>
                   <div className="max-w-prose space-y-2 pb-3 text-muted-foreground">
@@ -236,7 +236,7 @@ export function SeoSpeedDetail({
                 )}
               </span>
             </SeoFoldSummary>
-            <div className="min-w-0 space-y-5 pb-5">
+            <div className="min-w-0 space-y-6 pb-6">
               {/* A row of the speed table can show the measurement of a page that redirects to it. One page key per page: a home page with and without its root slash is one page. */}
               {seoPageKey(row.pageUrl) !== seoPageKey(pageUrl) && (
                 <p className="break-all text-xs text-muted-foreground">

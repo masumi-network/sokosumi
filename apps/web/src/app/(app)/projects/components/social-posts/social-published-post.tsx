@@ -104,7 +104,7 @@ export function SocialPublishedPost({
               asChild
               variant="outline"
               size="sm"
-              className="min-h-11 max-w-full whitespace-normal md:min-h-8"
+              className="min-h-12 max-w-full whitespace-normal md:min-h-8"
             >
               <a href={post.url} target="_blank" rel="noreferrer noopener">
                 {t("openPost")}

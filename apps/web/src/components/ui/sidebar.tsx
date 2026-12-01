@@ -478,16 +478,16 @@ function SidebarMenuItem({ className, ...props }: React.ComponentProps<"li">) {
  * A 24px box whose left edge is fixed, so whatever it holds starts on the
  * sidebar's leading axis 28px from its left edge: the button's `px-2` puts it
  * there. Every mark a row can
- * carry fits inside it with room to spare — a 14px nav or Channel kind glyph,
- * a 20px avatar — so none of them has to know the axis, and the label after
+ * carry fits inside it with room to spare — a 16px nav or Channel kind glyph,
+ * a 24px avatar — so none of them has to know the axis, and the label after
  * it starts on one column at 48px. The box stays 24px though nothing fills
  * it: it is the column the label is measured from, and marks are free to
  * change size inside it without moving the names.
  *
- * It also sizes a bare icon, 14px with a pointer and 16px on the phone
+ * It also sizes a bare icon, 16px with a pointer and on the phone
  * sheet, so a list hands it an icon without a size and cannot drift from the
  * row's density. The rule is wrapped in `:where()`, which takes its
- * specificity to zero: a mark that names its own size — a 20px face —
+ * specificity to zero: a mark that names its own size — a 24px face —
  * keeps it.
  *
  * `min-w-6` rather than a hard `size-6`, because one mark says something a
@@ -507,7 +507,7 @@ function SidebarRowSlot({
 }: React.ComponentProps<"span"> & {
   /**
    * The mark is an avatar drawn as a tile at the icon's size, as a project's
-   * is, rather than as a 20px face. These rules outrank the avatar's own size
+   * is, rather than as a 24px face. These rules outrank the avatar's own size
    * and rounding, unlike the icon's `:where()`. The ring keeps the tile's edge
    * on the current row, whose fill is the same grey as an initial's tile.
    */
@@ -517,9 +517,9 @@ function SidebarRowSlot({
     <span
       data-slot="sidebar-row-slot"
       className={cn(
-        "inline-flex h-6 min-w-6 shrink-0 items-center justify-center [:where(&>svg)]:size-4 md:[:where(&>svg)]:size-3.5",
+        "inline-flex h-6 min-w-6 shrink-0 items-center justify-center [:where(&>svg)]:size-4",
         tile &&
-          "[&>[data-slot=avatar]]:ring-sidebar-border [&>[data-slot=avatar]]:size-4 [&>[data-slot=avatar]]:rounded [&>[data-slot=avatar]]:ring-1 md:[&>[data-slot=avatar]]:size-3.5 [&_[data-slot=avatar-fallback]]:rounded [&_[data-slot=avatar-fallback]]:text-2xs",
+          "[&>[data-slot=avatar]]:ring-sidebar-border [&>[data-slot=avatar]]:size-4 [&>[data-slot=avatar]]:rounded [&>[data-slot=avatar]]:ring-1 md:[&>[data-slot=avatar]]:size-4 [&_[data-slot=avatar-fallback]]:rounded [&_[data-slot=avatar-fallback]]:text-2xs",
         className,
       )}
       {...props}
@@ -593,7 +593,7 @@ function SidebarMenuSub({ className, ...props }: React.ComponentProps<"ul">) {
       data-slot="sidebar-menu-sub"
       data-sidebar="menu-sub"
       className={cn(
-        "border-sidebar-border mx-3.5 flex min-w-0 translate-x-px flex-col gap-1 border-l px-2.5 py-0.5",
+        "border-sidebar-border mx-4 flex min-w-0 translate-x-px flex-col gap-1 border-l px-3 py-1",
         className,
       )}
       {...props}
@@ -635,7 +635,7 @@ function SidebarMenuSubButton({
       data-size={size}
       data-active={isActive}
       className={cn(
-        "text-sidebar-foreground ring-sidebar-ring hover:bg-sidebar-accent hover:text-sidebar-accent-foreground active:bg-sidebar-accent active:text-sidebar-accent-foreground [&>svg]:text-sidebar-accent-foreground flex h-7 min-w-0 -translate-x-px items-center gap-2 overflow-hidden rounded-md px-2 outline-hidden focus-visible:ring-2 disabled:pointer-events-none disabled:opacity-50 aria-disabled:pointer-events-none aria-disabled:opacity-50 [&>span:last-child]:truncate [&>svg]:size-4 [&>svg]:shrink-0",
+        "text-sidebar-foreground ring-sidebar-ring hover:bg-sidebar-accent hover:text-sidebar-accent-foreground active:bg-sidebar-accent active:text-sidebar-accent-foreground [&>svg]:text-sidebar-accent-foreground flex h-8 min-w-0 -translate-x-px items-center gap-2 overflow-hidden rounded-md px-2 outline-hidden focus-visible:ring-2 disabled:pointer-events-none disabled:opacity-50 aria-disabled:pointer-events-none aria-disabled:opacity-50 [&>span:last-child]:truncate [&>svg]:size-4 [&>svg]:shrink-0",
         "data-[active=true]:bg-sidebar-accent data-[active=true]:text-sidebar-accent-foreground",
         size === "sm" && "text-xs",
         size === "md" && "text-sm",

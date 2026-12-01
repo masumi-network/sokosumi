@@ -105,10 +105,7 @@ export function HolidaysPanel({
           {company.people.map((person) => (
             <div
               key={personKey(person)}
-              className={cn(
-                HOLDER_ITEM_CLASS,
-                "flex flex-col gap-0.5 px-3 py-2",
-              )}
+              className={cn(HOLDER_ITEM_CLASS, "flex flex-col gap-1 px-3 py-2")}
             >
               <span className="truncate text-sm font-medium">
                 {person.name}
@@ -140,7 +137,7 @@ export function HolidaysPanel({
                 key={row.id}
                 className={cn(
                   HOLDER_ITEM_CLASS,
-                  "flex min-h-14 items-center gap-3 px-3 py-2",
+                  "flex min-h-16 items-center gap-3 px-3 py-2",
                 )}
               >
                 <span className="flex min-w-0 flex-1 flex-col">
@@ -252,7 +249,7 @@ function AddLeaveDialog({
               <AlertDescription>{error}</AlertDescription>
             </Alert>
           ) : null}
-          <div className="grid gap-1.5">
+          <div className="grid gap-2">
             <Label>{t("fields.person")}</Label>
             <Select value={personKeyValue} onValueChange={setPersonKeyValue}>
               <SelectTrigger>
@@ -283,7 +280,7 @@ function AddLeaveDialog({
               required
             />
           </div>
-          <div className="grid gap-1.5">
+          <div className="grid gap-2">
             <Label>{t("fields.kind")}</Label>
             <Select
               value={kind}

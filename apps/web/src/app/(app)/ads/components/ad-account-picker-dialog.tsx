@@ -78,7 +78,7 @@ export function AdAccountPickerDialog({
               <label className="hover:bg-accent transition-colors flex cursor-pointer items-start gap-3 rounded-md px-2 py-2">
                 <Checkbox
                   checked={selected.has(account.externalAccountId)}
-                  className="mt-0.5"
+                  className="mt-1"
                   disabled={isAttaching}
                   onCheckedChange={(checked) =>
                     handleToggle(account.externalAccountId, checked === true)

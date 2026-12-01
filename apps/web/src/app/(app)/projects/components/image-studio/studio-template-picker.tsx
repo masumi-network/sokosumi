@@ -34,7 +34,7 @@ export function TemplateButton({
 }) {
   return (
     <button
-      className="bg-background hover:bg-accent focus-visible:ring-ring flex min-h-11 shrink-0 cursor-pointer items-center gap-2 rounded-xl p-1 pr-3 text-left transition-[background-color] outline-none select-none focus-visible:ring-2"
+      className="bg-background hover:bg-accent focus-visible:ring-ring flex min-h-12 shrink-0 cursor-pointer items-center gap-2 rounded-xl p-1 pr-3 text-left transition-[background-color] outline-none select-none focus-visible:ring-2"
       onClick={() => onApplyTemplate(template)}
       type="button"
     >

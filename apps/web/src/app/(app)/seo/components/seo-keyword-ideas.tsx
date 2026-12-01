@@ -96,7 +96,7 @@ const SEO_IDEA_TABLE_CLASS = cn(
   // The sort arrow of a number heading stands in the cell padding after the label, out of the flow: the label
   // keeps the full column and ends where the numbers end, and "Suchen pro Monat" takes two lines, not three, from
   // 640 to 767 px. The arrow takes the last line, the one over the numbers.
-  "[&_th.text-right>button]:relative [&_th.text-right>button>span]:absolute [&_th.text-right>button>span]:-end-3.5 [&_th.text-right>button>span]:bottom-0.5",
+  "[&_th.text-right>button]:relative [&_th.text-right>button>span]:absolute [&_th.text-right>button>span]:-end-4 [&_th.text-right>button>span]:bottom-1",
 );
 const SEO_IDEA_NUMBER_CLASS = "text-right sm:w-24 md:w-32 sm:whitespace-normal";
 // The gain reads "+2 Klicks/Monat" beside the action: it keeps its width, so the two never touch. From lg it
@@ -340,7 +340,7 @@ export function SeoKeywordIdeas({
                 data-state={filter === key ? "on" : "off"}
                 className={cn(
                   SEGMENTED_CONTROL_ITEM_CLASS_NAME,
-                  "flex-none max-sm:h-10",
+                  "flex-none max-sm:h-12",
                 )}
                 onClick={() => {
                   if (key === filter) return;
@@ -405,8 +405,8 @@ export function SeoKeywordIdeas({
             <TableRow>
               <SeoSortHead
                 // The heading stands over the keyword, not over the chevron in its margin: the cell padding and
-                // the 1.375rem indent of the rows.
-                className="sm:ps-[2.375rem]! sm:whitespace-normal sm:max-md:ps-[2.125rem]!"
+                // the 1.5rem indent of the rows.
+                className="sm:ps-10! sm:whitespace-normal sm:max-md:ps-9!"
                 label={t(
                   pageNamed ? "keywords.keywordAndPage" : "keywords.keyword",
                 )}
@@ -518,8 +518,8 @@ function SeoIdeaRow({
       >
         <TableCell className="min-w-48 whitespace-normal break-words">
           {/* A hanging indent: the chevron stands in the margin, so a wrapped badge, market or page starts under
-              the keyword, not under the chevron. 1.375rem is the chevron and its gap. */}
-          <div className="ps-[1.375rem]">
+              the keyword, not under the chevron. 1.5rem is the chevron and its gap. */}
+          <div className="ps-6">
             {/* The gap stands between the keyword and its badge only on one line: a wrapped badge starts flush. */}
             <div className="flex flex-wrap items-center gap-x-2">
               <button
@@ -529,12 +529,12 @@ function SeoIdeaRow({
                 aria-controls={open ? id : undefined}
                 onClick={() => setOpen((value) => !value)}
                 // 32 px to hit around a 14 px icon, pulled back so the row keeps its height.
-                className="focus-visible:ring-ring -ms-[1.375rem] inline-flex min-h-8 max-w-[calc(100%+1.375rem)] min-w-0 items-center gap-2 rounded-sm text-start font-medium [overflow-wrap:anywhere] focus-visible:ring-2"
+                className="focus-visible:ring-ring -ms-6 inline-flex min-h-8 max-w-[calc(100%+1.5rem)] min-w-0 items-center gap-2 rounded-sm text-start font-medium [overflow-wrap:anywhere] focus-visible:ring-2"
               >
                 <ChevronDown
                   aria-hidden
                   className={
-                    open ? "size-3.5 shrink-0" : "size-3.5 shrink-0 -rotate-90"
+                    open ? "size-4 shrink-0" : "size-4 shrink-0 -rotate-90"
                   }
                 />
                 <bdi lang={lead.languageCode ?? ""}>{lead.keyword}</bdi>

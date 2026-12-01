@@ -172,7 +172,7 @@ export function TaskStatusPicker({
         </>
       ) : variant === "row" ? (
         <>
-          <span className="flex size-5 shrink-0 items-center justify-center">
+          <span className="flex size-6 shrink-0 items-center justify-center">
             {statusMarker}
           </span>
           <span className="truncate">{labels.statusLabels[value]}</span>
@@ -180,7 +180,7 @@ export function TaskStatusPicker({
       ) : (
         <span
           className={cn(
-            "inline-flex items-center gap-1.5 rounded-sm border px-2.5 py-1 text-xs font-medium",
+            "inline-flex items-center gap-2 rounded-sm border px-3 py-1 text-xs font-medium",
             style.box,
             style.label,
           )}
@@ -226,7 +226,7 @@ export function TaskStatusPicker({
             {openShortcutKey ? (
               <kbd
                 aria-hidden
-                className="text-muted-foreground bg-muted pointer-events-none absolute top-1/2 right-3 -translate-y-1/2 rounded-sm border px-1.5 py-0.5 font-sans text-xs uppercase"
+                className="text-muted-foreground bg-muted pointer-events-none absolute top-1/2 right-3 -translate-y-1/2 rounded-sm border px-2 py-1 font-sans text-xs uppercase"
               >
                 {openShortcutKey}
               </kbd>

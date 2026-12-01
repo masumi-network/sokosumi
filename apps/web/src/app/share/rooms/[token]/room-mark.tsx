@@ -13,12 +13,12 @@ export function RoomMark({
       <img
         src={`/share/rooms/${encodeURIComponent(token)}/logo`}
         alt=""
-        className="size-10 shrink-0 rounded-lg object-contain"
+        className="size-12 shrink-0 rounded-lg object-contain"
       />
     );
   return (
-    <span className="bg-muted flex size-10 shrink-0 items-center justify-center rounded-lg">
-      <LockKeyhole aria-hidden className="size-5" />
+    <span className="bg-muted flex size-12 shrink-0 items-center justify-center rounded-lg">
+      <LockKeyhole aria-hidden className="size-6" />
     </span>
   );
 }

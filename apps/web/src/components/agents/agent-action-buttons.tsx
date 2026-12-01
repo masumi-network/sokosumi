@@ -63,12 +63,12 @@ function AgentActionButtons({
 
   return (
     <div className={cn("flex w-full items-center justify-between", className)}>
-      <div className="flex items-center gap-1.5">
+      <div className="flex items-center gap-2">
         {showBackButton && (
           <Button
             size="icon"
             variant="secondary"
-            className="size-10 md:size-8"
+            className="size-12 md:size-8"
             onClick={onBack}
             aria-label={t("back")}
           >
@@ -79,7 +79,7 @@ function AgentActionButtons({
           <Button
             size="icon"
             variant="secondary"
-            className="size-10 md:size-8"
+            className="size-12 md:size-8"
             onClick={onClose}
             aria-label={t("close")}
           >
@@ -87,10 +87,10 @@ function AgentActionButtons({
           </Button>
         )}
       </div>
-      <div className="flex items-center gap-1.5">
+      <div className="flex items-center gap-2">
         {trailingActions}
         {showShareButton && url ? (
-          <ShareButton url={url} className="size-10 md:size-8" />
+          <ShareButton url={url} className="size-12 md:size-8" />
         ) : null}
       </div>
     </div>

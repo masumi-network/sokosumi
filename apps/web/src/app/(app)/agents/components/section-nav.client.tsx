@@ -74,7 +74,7 @@ export function AgentsSectionNav() {
             aria-current={current === id ? "location" : undefined}
             data-state={current === id ? "on" : "off"}
             onClick={(event) => jump(event, id)}
-            className={cn(SEGMENTED_CONTROL_ITEM_CLASS_NAME, "h-9 px-2")}
+            className={cn(SEGMENTED_CONTROL_ITEM_CLASS_NAME, "h-8 px-2")}
           >
             <span className="truncate">{labels[id]}</span>
           </a>

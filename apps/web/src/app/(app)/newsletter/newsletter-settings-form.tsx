@@ -170,9 +170,9 @@ export function NewsletterSettingsForm({
               >
                 <span
                   aria-hidden
-                  className="bg-quinary text-muted-foreground flex size-10 shrink-0 items-center justify-center rounded-full"
+                  className="bg-quinary text-muted-foreground flex size-12 shrink-0 items-center justify-center rounded-full"
                 >
-                  <Mail className="size-5" />
+                  <Mail className="size-6" />
                 </span>
                 <div className="min-w-0 space-y-1">
                   <h3

@@ -30,8 +30,8 @@ export default function Header({
   const t = useTranslations("App.Agents.Jobs.Header");
 
   return (
-    <div className="flex flex-col gap-4 pt-14 md:pt-0 lg:gap-6 xl:gap-8">
-      <div className="bg-background fixed top-[64px] left-0 z-50 flex w-full flex-row items-center justify-between gap-4 p-4 md:hidden">
+    <div className="flex flex-col gap-4 pt-16 md:pt-0 lg:gap-6 xl:gap-8">
+      <div className="bg-background fixed top-16 left-0 z-50 flex w-full flex-row items-center justify-between gap-4 p-4 md:hidden">
         <AgentActionButtons
           agent={agent}
           showBackButton={true}
@@ -45,7 +45,7 @@ export default function Header({
         <div className="flex w-full items-center justify-between py-4">
           <BackLink
             href={disabled ? "/agents" : `/agents/${agent.id}`}
-            className="text-muted-foreground hover:text-foreground inline-flex min-w-0 items-center gap-1.5 text-sm transition-colors"
+            className="text-muted-foreground hover:text-foreground inline-flex min-w-0 items-center gap-2 text-sm transition-colors"
           >
             <ArrowLeft className="size-4 shrink-0" aria-hidden />
             <span className="truncate">
@@ -54,13 +54,13 @@ export default function Header({
                 : t("backToAgent", { name: getAgentName(agent) })}
             </span>
           </BackLink>
-          <div className="flex items-center gap-1.5">
+          <div className="flex items-center gap-2">
             {canRate && (
               <AgentRatingCTA
                 agentId={agent.id}
                 existingRating={existingRating}
                 disabled={disabled}
-                className="size-7"
+                className="size-8"
               />
             )}
             {detailActions}

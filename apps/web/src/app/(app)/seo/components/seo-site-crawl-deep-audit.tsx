@@ -44,7 +44,7 @@ export function SeoCrawlDeepAudit({
                   {t("findings", { count: row.findingsTotal })}
                 </p>
                 {row.findings.length > 0 && (
-                  <ul className="mt-1 space-y-0.5 text-xs">
+                  <ul className="mt-1 space-y-1 text-xs">
                     {row.findings.slice(0, FIRST_FINDINGS).map((finding) => (
                       <li
                         key={finding.title}

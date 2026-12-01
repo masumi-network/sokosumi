@@ -164,7 +164,7 @@ function ProfileCompany({ company }: { company: DataRoomCompany }) {
               {filled.map(([field]) => (
                 <div
                   key={field}
-                  className="grid gap-0.5 py-2 first:pt-0 last:pb-0 sm:grid-cols-[12rem_1fr] sm:gap-4"
+                  className="grid gap-1 py-2 first:pt-0 last:pb-0 sm:grid-cols-[12rem_1fr] sm:gap-4"
                 >
                   <dt className="text-muted-foreground">
                     {t(`fields.${field}`)}
@@ -249,7 +249,7 @@ export function DataRoomCompanyPanel({
             const id = `${idPrefix}-${field}`;
             const Control = multiline ? Textarea : Input;
             return (
-              <div key={field} className="grid gap-1.5">
+              <div key={field} className="grid gap-2">
                 <Label htmlFor={id}>{t(`fields.${field}`)}</Label>
                 <Control
                   id={id}
@@ -271,7 +271,7 @@ export function DataRoomCompanyPanel({
           })}
         </fieldset>
       ))}
-      <div className="grid gap-1.5">
+      <div className="grid gap-2">
         <Label htmlFor={`${idPrefix}-formation`}>{t("fields.formation")}</Label>
         <Select value={formationPath} onValueChange={setFormationPath}>
           <SelectTrigger

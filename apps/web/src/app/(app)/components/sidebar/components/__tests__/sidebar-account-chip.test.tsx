@@ -153,8 +153,8 @@ describe("SidebarAccountChip", () => {
     });
 
     const name = screen.getByText("Andreas Osberghaus");
-    expect(name.className).toContain("leading-tight");
-    expect(name.className).not.toContain("leading-none");
+    expect(name.className).toContain("leading-4");
+    expect(name.className).not.toContain("leading-3");
     expect(name.className).toContain("truncate");
   });
 

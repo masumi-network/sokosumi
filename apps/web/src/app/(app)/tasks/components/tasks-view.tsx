@@ -272,7 +272,7 @@ function TasksBoard(props: TasksBoardProps) {
       <div
         className={cn(
           "content-in flex min-h-0 flex-1 flex-col gap-4",
-          viewMode === "board" ? "max-h-[calc(100dvh-150px)]" : "max-h-full",
+          viewMode === "board" ? "max-h-[calc(100dvh-9.5rem)]" : "max-h-full",
         )}
       >
         <div className="flex min-h-0 flex-1 flex-col gap-4">
@@ -495,7 +495,7 @@ export function TasksView(props: TasksViewProps) {
   const content = (
     <div
       className={cn(
-        "flex h-full min-h-0 flex-1 flex-col gap-5",
+        "flex h-full min-h-0 flex-1 flex-col gap-6",
         LIST_MOBILE_CREATE_FAB_CLEARANCE,
       )}
     >

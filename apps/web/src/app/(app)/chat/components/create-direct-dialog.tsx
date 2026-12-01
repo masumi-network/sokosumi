@@ -225,7 +225,7 @@ export function CreateDirectDialog({ trigger }: CreateDirectDialogProps = {}) {
             aria-label={t("Draft.title")}
             className={SIDEBAR_ICON_ACTION_CLASS}
           >
-            <Plus className="size-4 md:size-3.5" aria-hidden />
+            <Plus className="size-4 md:size-4" aria-hidden />
           </button>
         )}
       </DialogTrigger>
@@ -236,7 +236,7 @@ export function CreateDirectDialog({ trigger }: CreateDirectDialogProps = {}) {
         </DialogHeader>
         <div
           data-testid="direct-recipient-composer"
-          className="app-scrollbar border-input focus-within:border-ring flex max-h-24 min-h-10 min-w-0 shrink-0 cursor-text flex-wrap items-center gap-2 overflow-y-auto rounded-md border px-2.5 py-1.5"
+          className="app-scrollbar border-input focus-within:border-ring flex max-h-24 min-h-12 min-w-0 shrink-0 cursor-text flex-wrap items-center gap-2 overflow-y-auto rounded-md border px-3 py-2"
           onClick={() => searchInputRef.current?.focus()}
         >
           <Search
@@ -246,9 +246,9 @@ export function CreateDirectDialog({ trigger }: CreateDirectDialogProps = {}) {
           {selectedTargets.map((target) => (
             <span
               key={target.key}
-              className="bg-muted text-foreground inline-flex max-w-56 items-center gap-1.5 rounded-full ps-1.5 text-sm"
+              className="bg-muted text-foreground inline-flex max-w-56 items-center gap-2 rounded-full ps-2 text-sm"
             >
-              <Avatar className="size-5">
+              <Avatar className="size-6">
                 <AvatarImage src={target.image ?? undefined} alt="" />
                 <AvatarFallback className="text-2xs">
                   {getInitials(target.initialsName ?? target.name)}
@@ -295,7 +295,7 @@ export function CreateDirectDialog({ trigger }: CreateDirectDialogProps = {}) {
                   : t("Draft.searchPlaceholderReplace")
             }
             aria-label={t("Draft.searchPlaceholder")}
-            className="h-7 min-w-32 flex-1 border-0 bg-transparent px-0 shadow-none focus-visible:border-0 focus-visible:ring-0 dark:bg-transparent"
+            className="h-8 min-w-32 flex-1 border-0 bg-transparent px-0 shadow-none focus-visible:border-0 focus-visible:ring-0 dark:bg-transparent"
             autoComplete="off"
             spellCheck={false}
           />
@@ -354,7 +354,7 @@ export function CreateDirectDialog({ trigger }: CreateDirectDialogProps = {}) {
           <div
             aria-hidden
             data-testid="direct-roster-edge-fade"
-            className="from-background pointer-events-none absolute inset-x-0 bottom-0 h-10 bg-linear-to-t to-transparent"
+            className="from-background pointer-events-none absolute inset-x-0 bottom-0 h-12 bg-linear-to-t to-transparent"
           />
         </div>
         <DialogFooter className="shrink-0">

@@ -689,7 +689,7 @@ function buildTaskDetailContext(
 }
 
 function TaskDetailActionsFallback() {
-  return <div className="bg-muted size-9 animate-pulse rounded-md" />;
+  return <div className="bg-muted size-8 animate-pulse rounded-md" />;
 }
 
 function TaskSectionFallback({

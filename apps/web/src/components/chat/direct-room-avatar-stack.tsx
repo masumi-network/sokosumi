@@ -71,7 +71,7 @@ export function DirectRoomAvatarStack({
 
   if (participants.length === 0) {
     return (
-      <span className="bg-muted text-muted-foreground flex size-5 shrink-0 items-center justify-center rounded-full text-2xs font-medium">
+      <span className="bg-muted text-muted-foreground flex size-6 shrink-0 items-center justify-center rounded-full text-2xs font-medium">
         <MessageCircle className="size-3" aria-hidden />
       </span>
     );
@@ -81,7 +81,7 @@ export function DirectRoomAvatarStack({
     <span
       className={cn(
         "inline-flex shrink-0 items-center",
-        participants.length > 1 && "pl-0.5",
+        participants.length > 1 && "pl-1",
       )}
     >
       {participants.map((participant, index) => {
@@ -99,7 +99,7 @@ export function DirectRoomAvatarStack({
         return (
           <span
             key={`${participant.kind}-${participant.id}`}
-            className={cn("relative inline-flex", index > 0 && "ms-0.5")}
+            className={cn("relative inline-flex", index > 0 && "ms-1")}
             // The first face on top, so its presence dot is not buried under
             // the one beside it.
             style={{ zIndex: participants.length - index }}
@@ -107,7 +107,7 @@ export function DirectRoomAvatarStack({
           >
             <Avatar
               className={cn(
-                "border-sidebar size-5 border",
+                "border-sidebar size-6 border",
                 room.isReadOnly && "opacity-50 grayscale",
               )}
             >
@@ -124,13 +124,13 @@ export function DirectRoomAvatarStack({
                 aria-hidden
                 data-testid="dm-sidebar-bot-status"
                 className={cn(
-                  "border-sidebar absolute -right-0.5 -bottom-0.5 size-2 rounded-full border",
+                  "border-sidebar absolute -right-1 -bottom-1 size-2 rounded-full border",
                   SOKO_BOT_DOT_CLASS[ownBot.status],
                 )}
               />
             ) : showsPresence ? (
               <LiveMemberPresenceDot
-                className="-right-0.5 -bottom-0.5 absolute size-2 border"
+                className="-right-1 -bottom-1 absolute size-2 border"
                 fallback={participant.presence}
                 ground="sidebar"
                 isCoworker={isAi}

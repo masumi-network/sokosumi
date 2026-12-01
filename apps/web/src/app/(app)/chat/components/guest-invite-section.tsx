@@ -250,7 +250,7 @@ export function GuestInviteSection({ roomId }: GuestInviteSectionProps) {
           ) : invitations.length === 0 ? (
             <p className="text-muted-foreground text-sm">{t("empty")}</p>
           ) : (
-            <ul className="space-y-1.5">
+            <ul className="space-y-2">
               {invitations.map((invitation) => (
                 <li
                   key={invitation.id}
@@ -261,7 +261,7 @@ export function GuestInviteSection({ roomId }: GuestInviteSectionProps) {
                     type="button"
                     variant="ghost"
                     size="icon"
-                    className="size-10 md:size-8 shrink-0"
+                    className="size-12 md:size-8 shrink-0"
                     aria-label={t("revokeAria", { email: invitation.email })}
                     title={t("revoke")}
                     loading={revokingId === invitation.id}
@@ -338,7 +338,7 @@ export function GuestInviteSection({ roomId }: GuestInviteSectionProps) {
           <Button
             type="button"
             variant="secondary"
-            className="h-10 w-full shrink-0 sm:w-auto"
+            className="h-12 w-full shrink-0 sm:w-auto"
             loading={isCreatingLink}
             onClick={() => void handleCreateLink()}
           >
@@ -358,7 +358,7 @@ export function GuestInviteSection({ roomId }: GuestInviteSectionProps) {
         ) : inviteLinks.length === 0 ? (
           <p className="text-muted-foreground text-sm">{t("linksEmpty")}</p>
         ) : (
-          <ul className="min-w-0 space-y-1.5">
+          <ul className="min-w-0 space-y-2">
             {inviteLinks.map((link) => (
               <li
                 key={link.token}
@@ -376,7 +376,7 @@ export function GuestInviteSection({ roomId }: GuestInviteSectionProps) {
                       type="button"
                       variant="ghost"
                       size="icon"
-                      className="size-10 md:size-8"
+                      className="size-12 md:size-8"
                       aria-label={t("copyLinkAria")}
                       title={t("copyLink")}
                       onClick={() => void handleCopyLink(link.url)}
@@ -387,7 +387,7 @@ export function GuestInviteSection({ roomId }: GuestInviteSectionProps) {
                       type="button"
                       variant="ghost"
                       size="icon"
-                      className="size-10 md:size-8"
+                      className="size-12 md:size-8"
                       aria-label={t("revokeLinkAria")}
                       title={t("revokeLink")}
                       loading={revokingToken === link.token}

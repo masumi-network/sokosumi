@@ -45,11 +45,11 @@ export function TaskStatusAge({
       )}
     >
       {variant === "row" ? (
-        <span className="flex size-5 shrink-0 items-center justify-center">
+        <span className="flex size-6 shrink-0 items-center justify-center">
           <Hourglass className="size-4" aria-hidden />
         </span>
       ) : (
-        <Hourglass className="size-3.5 shrink-0" aria-hidden />
+        <Hourglass className="size-4 shrink-0" aria-hidden />
       )}
       <span className={stuck || variant === "row" ? undefined : "sr-only"}>
         {stuck ? t("stuck") : t("label")}

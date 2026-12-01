@@ -45,11 +45,11 @@ export function ListMobileCreateFab({
       data-mobile-create-fab
       data-list-mobile-create-fab
     >
-      <div className="relative z-50 flex h-14 justify-end">
+      <div className="relative z-50 flex h-16 justify-end">
         <div className="relative">
           {showProgress && (
             <svg
-              className="absolute inset-0 size-14 -rotate-90"
+              className="absolute inset-0 size-16 -rotate-90"
               viewBox="0 0 56 56"
               aria-hidden="true"
             >
@@ -81,7 +81,7 @@ export function ListMobileCreateFab({
             onClick={onOpen}
             disabled={isUploading}
             className={cn(
-              "pointer-events-auto flex size-14 items-center justify-center rounded-full shadow-lg transition-colors duration-300",
+              "pointer-events-auto flex size-16 items-center justify-center rounded-full shadow-lg transition-colors duration-300",
               isUploading
                 ? "bg-foreground text-background cursor-not-allowed"
                 : "bg-primary text-primary-foreground",

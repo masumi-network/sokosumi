@@ -30,7 +30,7 @@ export function AiCoworkerIcon({
 
   return (
     <Bot
-      className={cn("text-muted-foreground size-3.5 shrink-0", className)}
+      className={cn("text-muted-foreground size-4 shrink-0", className)}
       aria-label={label ?? t("coworkerBadge")}
     />
   );
@@ -54,7 +54,7 @@ export function MembersRosterLoadFailed({
   return (
     <div
       className={cn(
-        "border-border bg-card-background rounded-md border border-dashed px-5 py-10 text-center",
+        "border-border bg-card-background rounded-md border border-dashed px-6 py-12 text-center",
         className,
       )}
       role="status"
@@ -190,14 +190,14 @@ export function DirectDraftTargetRow({
       }}
       onClick={() => onSelect(target)}
     >
-      <Avatar className="size-7 shrink-0">
+      <Avatar className="size-8 shrink-0">
         <AvatarImage src={target.image ?? undefined} alt="" />
         <AvatarFallback className="text-2xs">
           {getInitials(target.initialsName ?? target.name)}
         </AvatarFallback>
       </Avatar>
       <span className="min-w-0 flex-1">
-        <span className="flex min-w-0 items-center gap-1.5">
+        <span className="flex min-w-0 items-center gap-2">
           <span className="truncate text-sm font-medium">{target.name}</span>
           {target.kind === "coworker" || target.kind === "sokoBot" ? (
             <AiCoworkerIcon
@@ -271,7 +271,7 @@ export function DirectDraftTargetList({
           }
         >
           {showSectionLabels ? (
-            <div className="text-muted-foreground px-2 pt-1 pb-1.5 text-2xs font-medium">
+            <div className="text-muted-foreground px-2 pt-1 pb-2 text-2xs font-medium">
               {t("Dialog.humans")}
             </div>
           ) : null}
@@ -292,7 +292,7 @@ export function DirectDraftTargetList({
       {coworkerTargets.length > 0 ? (
         <div className={sokoBotTargets.length > 0 ? "pb-1" : undefined}>
           {showSectionLabels ? (
-            <div className="text-muted-foreground px-2 pt-1 pb-1.5 text-2xs font-medium">
+            <div className="text-muted-foreground px-2 pt-1 pb-2 text-2xs font-medium">
               {t("Dialog.coworkers")}
             </div>
           ) : null}
@@ -313,7 +313,7 @@ export function DirectDraftTargetList({
       {sokoBotTargets.length > 0 ? (
         <div>
           {showSectionLabels ? (
-            <div className="text-muted-foreground px-2 pt-1 pb-1.5 text-2xs font-medium">
+            <div className="text-muted-foreground px-2 pt-1 pb-2 text-2xs font-medium">
               {t("Dialog.personalAssistants")}
             </div>
           ) : null}

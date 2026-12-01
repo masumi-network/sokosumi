@@ -321,7 +321,7 @@ export function ThreadListPanel({
           trailing={
             item.mutedAt ? (
               <BellOff
-                className="text-muted-foreground mt-0.5 size-3.5 shrink-0"
+                className="text-muted-foreground mt-1 size-4 shrink-0"
                 aria-label={labels.muted}
                 data-testid="thread-list-muted"
               />
@@ -359,7 +359,7 @@ export function ThreadListPanel({
             type="button"
             variant="ghost"
             size="icon"
-            className="size-10 md:size-8 rounded-full"
+            className="size-12 md:size-8 rounded-full"
             aria-label={labels.close}
             title={labels.close}
             onClick={onClose}

@@ -34,7 +34,7 @@ export function CoworkerActions({ coworker }: { coworker: Coworker }) {
           coworkerId={coworker.id}
           coworkerName={coworker.name}
           variant="outline"
-          className="h-8 gap-1.5 px-3"
+          className="h-8 gap-2 px-3"
         />
       ) : null}
     </OpenCoworkerRoomProvider>
@@ -77,7 +77,7 @@ export function CoworkerOffers({ coworker }: { coworker: Coworker }) {
                 coworkerName: coworker.name,
                 coworkerCaption: coworker.caption ?? undefined,
                 vendor: coworker.vendor,
-                coworkerAvatar: avatar("size-11"),
+                coworkerAvatar: avatar("size-12"),
               }
             : null
         }

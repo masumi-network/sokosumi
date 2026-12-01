@@ -53,11 +53,11 @@ function UserRow({
   const timestamp = useTimestamp();
   const selectedProject = readProjectSelectionReply(content);
   return (
-    <div className="group/message flex w-full justify-end gap-3 px-4 py-0.5">
-      <div className="flex max-w-[75%] flex-col items-end gap-0.5">
+    <div className="group/message flex w-full justify-end gap-3 px-4 py-1">
+      <div className="flex max-w-[75%] flex-col items-end gap-1">
         <div
           className={cn(
-            "bg-senary text-foreground min-h-6 rounded-lg px-3 py-3 text-sm leading-relaxed whitespace-pre-wrap wrap-break-word",
+            "bg-senary text-foreground min-h-6 rounded-lg px-3 py-3 text-sm leading-6 whitespace-pre-wrap wrap-break-word",
             muted && "opacity-70",
           )}
         >
@@ -88,7 +88,7 @@ function UserRow({
 
 function KindChip({ children }: { children: React.ReactNode }) {
   return (
-    <span className="border-border text-muted-foreground bg-card-background inline-flex w-fit items-center rounded-md border px-2 py-0.5 text-xs font-medium uppercase tracking-wider">
+    <span className="border-border text-muted-foreground bg-card-background inline-flex w-fit items-center rounded-md border px-2 py-1 text-xs font-medium uppercase tracking-wider">
       {children}
     </span>
   );
@@ -106,7 +106,7 @@ function MessageFooter({
   const t = useTranslations("App.SokoBot.Chat");
   const timestamp = useTimestamp();
   return (
-    <div className="flex items-center gap-2 pt-0.5 pb-2">
+    <div className="flex items-center gap-2 pt-1 pb-2">
       <CopyButton text={text} />
       {durationMs ? (
         <span className="text-muted-foreground text-2xs tabular-nums opacity-0 transition-opacity group-hover/message:opacity-100">
@@ -138,15 +138,15 @@ function CopyButton({ text }: { text: string }) {
           setTimeout(() => setCopied(false), 1500);
         });
       }}
-      className="text-muted-foreground press hover:text-foreground hover:bg-card-background border-border focus-visible:inset-ring-1 focus-visible:inset-ring-ring focus-visible:ring-ring inline-flex items-center gap-1 rounded-md border px-1.5 py-1 text-2xs font-medium opacity-0 transition-opacity group-hover/message:opacity-100 focus-visible:opacity-100 focus-visible:ring-2 focus-visible:outline-none"
+      className="text-muted-foreground press hover:text-foreground hover:bg-card-background border-border focus-visible:inset-ring-1 focus-visible:inset-ring-ring focus-visible:ring-ring inline-flex items-center gap-1 rounded-md border px-2 py-1 text-2xs font-medium opacity-0 transition-opacity group-hover/message:opacity-100 focus-visible:opacity-100 focus-visible:ring-2 focus-visible:outline-none"
     >
       {copied ? (
         <>
-          <Check aria-hidden className="check-pop size-3.5" />
+          <Check aria-hidden className="check-pop size-4" />
           {t("copied")}
         </>
       ) : (
-        <Copy aria-hidden className="size-3.5" />
+        <Copy aria-hidden className="size-4" />
       )}
     </button>
   );
@@ -167,7 +167,7 @@ function DelegationChips({ delegations }: { delegations: ChatDelegation[] }) {
   const collapsed = collapseDelegations(delegations);
   if (collapsed.length === 0) return null;
   return (
-    <div className="flex flex-wrap gap-2 pr-10">
+    <div className="flex flex-wrap gap-2 pr-12">
       {collapsed.map((delegation) => {
         const href = delegation.taskId
           ? `/tasks/${encodeURIComponent(delegation.taskId)}`
@@ -178,7 +178,7 @@ function DelegationChips({ delegations }: { delegations: ChatDelegation[] }) {
           <>
             <span
               className={cn(
-                "size-1.5 shrink-0 rounded-full",
+                "size-2 shrink-0 rounded-full",
                 failed
                   ? "bg-semantic-destructive"
                   : delegation.outcome === "processing"
@@ -197,7 +197,7 @@ function DelegationChips({ delegations }: { delegations: ChatDelegation[] }) {
           </>
         );
         const className =
-          "border-border bg-card hover:border-tertiary hover:bg-card-background inline-flex max-w-full items-center gap-2 rounded-md border px-2.5 py-1.5 text-xs transition-colors";
+          "border-border bg-card hover:border-tertiary hover:bg-card-background inline-flex max-w-full items-center gap-2 rounded-md border px-3 py-2 text-xs transition-colors";
         return href ? (
           <Link key={delegation.id} href={href} className={className}>
             {body}
@@ -278,14 +278,14 @@ export function TurnRows({
           cancelRequested={turn.status === "CANCEL_REQUESTED"}
         />
       ) : (
-        <div className="group/message flex min-h-11 w-full items-start gap-3 px-4 py-1.5">
+        <div className="group/message flex min-h-12 w-full items-start gap-3 px-4 py-2">
           <AssistantAvatar
             expression={turn.status === "FAILED" ? "focused" : "idle"}
           />
           <div className="flex min-w-0 flex-1 flex-col gap-2">
             {turn.finalAnswer ? (
               <ContactMentionScope>
-                <Markdown className="text-foreground pt-1 pr-10 pb-1 text-sm">
+                <Markdown className="text-foreground pt-1 pr-12 pb-1 text-sm">
                   {replyBesideCards(
                     turn.finalAnswer,
                     turn.resultPreviews?.length ?? 0,
@@ -293,17 +293,17 @@ export function TurnRows({
                 </Markdown>
               </ContactMentionScope>
             ) : turn.status === "FAILED" ? (
-              <p className="text-semantic-destructive pt-1 pr-10 text-sm">
+              <p className="text-semantic-destructive pt-1 pr-12 text-sm">
                 {turn.errorKind === "ai_budget_exceeded"
                   ? tFailure("aiBudgetExceeded")
                   : tFailure("generic")}
               </p>
             ) : turn.status === "CANCELLED" ? (
-              <p className="text-muted-foreground pt-1 pr-10 text-sm italic">
+              <p className="text-muted-foreground pt-1 pr-12 text-sm italic">
                 {t("cancelled")}
               </p>
             ) : (
-              <p className="text-muted-foreground pt-1 pr-10 text-sm italic">
+              <p className="text-muted-foreground pt-1 pr-12 text-sm italic">
                 {t("noAnswer")}
               </p>
             )}

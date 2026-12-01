@@ -112,7 +112,7 @@ export function ProjectScopeMenu({
         value={project.id}
         data-testid={`project-scope-item-${project.id}`}
         className={cn(
-          "min-h-11 gap-3 px-2.5 py-2 md:min-h-9 md:py-1.5",
+          "min-h-12 gap-3 px-3 py-2 md:min-h-8 md:py-2",
           project.id === selectedProjectId && "font-medium",
         )}
         onSelect={() => choose(project.id)}
@@ -127,14 +127,12 @@ export function ProjectScopeMenu({
             className="size-6 rounded-md [&_[data-slot=avatar-fallback]]:rounded-md"
           />
         </span>
-        <span className="min-w-0 flex-1 break-words leading-normal">
-          {project.name}
-        </span>
+        <span className="min-w-0 flex-1 break-words">{project.name}</span>
         {/* One trailing icon per row, so neither mark moves off the edge. */}
         {project.id === selectedProjectId ? (
           <CurrentMark />
         ) : pinned ? (
-          <Pin className="text-muted-foreground size-3.5 shrink-0" />
+          <Pin className="text-muted-foreground size-4 shrink-0" />
         ) : null}
         {pinned ? <span className="sr-only">{t("pinned")}</span> : null}
       </CommandItem>
@@ -165,7 +163,7 @@ export function ProjectScopeMenu({
       label={t("searchPlaceholder")}
       shouldFilter={false}
       className={cn(
-        "app-scrollbar h-auto min-h-0 overflow-y-auto overscroll-contain [&_[data-slot=command-input-wrapper]]:shrink-0 [&_[cmdk-group]]:p-1.5 [&_[cmdk-group-heading]]:px-2.5 [&_[data-slot=command-input-wrapper]]:has-focus-visible:border-ring",
+        "app-scrollbar h-auto min-h-0 overflow-y-auto overscroll-contain [&_[data-slot=command-input-wrapper]]:shrink-0 [&_[cmdk-group]]:p-2 [&_[cmdk-group-heading]]:px-3 [&_[data-slot=command-input-wrapper]]:has-focus-visible:border-ring",
         className,
       )}
     >
@@ -194,7 +192,7 @@ export function ProjectScopeMenu({
             type="button"
             variant="ghost"
             size="sm"
-            className="h-auto min-h-11 max-w-full whitespace-normal py-2 md:min-h-8"
+            className="h-auto min-h-12 max-w-full whitespace-normal py-2 md:min-h-8"
             onKeyDown={(event) => event.stopPropagation()}
             onClick={() => {
               projects.refetch();
@@ -208,7 +206,7 @@ export function ProjectScopeMenu({
             type="button"
             variant="ghost"
             size="sm"
-            className="h-auto min-h-11 max-w-full whitespace-normal py-2 md:min-h-8"
+            className="h-auto min-h-12 max-w-full whitespace-normal py-2 md:min-h-8"
             onKeyDown={(event) => event.stopPropagation()}
             onClick={() => {
               setSearch("");
@@ -231,7 +229,7 @@ export function ProjectScopeMenu({
           className="flex min-h-0 max-h-none flex-1 flex-col overflow-visible [&_[cmdk-list-sizer]]:flex [&_[cmdk-list-sizer]]:min-h-0 [&_[cmdk-list-sizer]]:flex-1 [&_[cmdk-list-sizer]]:flex-col"
         >
           <div
-            className="app-scrollbar min-h-0 overflow-y-auto overscroll-contain scroll-py-1.5"
+            className="app-scrollbar min-h-0 overflow-y-auto overscroll-contain scroll-py-2"
             role="presentation"
           >
             {onSelectAll && !projects.isSearching ? (
@@ -240,7 +238,7 @@ export function ProjectScopeMenu({
                   <CommandItem
                     value={OVERVIEW_VALUE}
                     data-testid="project-scope-overview"
-                    className="min-h-11 gap-3 px-2.5 py-2 md:min-h-9 md:py-1.5"
+                    className="min-h-12 gap-3 px-3 py-2 md:min-h-8 md:py-2"
                     onSelect={() => {
                       router.push(overviewHref);
                       onDone?.();
@@ -252,7 +250,7 @@ export function ProjectScopeMenu({
                     >
                       <FolderKanban className="size-4" />
                     </span>
-                    <span className="min-w-0 flex-1 break-words leading-normal">
+                    <span className="min-w-0 flex-1 break-words">
                       {t("overview")}
                     </span>
                   </CommandItem>
@@ -261,7 +259,7 @@ export function ProjectScopeMenu({
                   value={ALL_PROJECTS_VALUE}
                   data-testid="project-scope-all"
                   className={cn(
-                    "min-h-11 gap-3 px-2.5 py-2 md:min-h-9 md:py-1.5",
+                    "min-h-12 gap-3 px-3 py-2 md:min-h-8 md:py-2",
                     selectedProjectId === null && "font-medium",
                   )}
                   onSelect={() => {
@@ -275,7 +273,7 @@ export function ProjectScopeMenu({
                   >
                     <Layers className="size-4" />
                   </span>
-                  <span className="min-w-0 flex-1 break-words leading-normal">
+                  <span className="min-w-0 flex-1 break-words">
                     {t("allProjects")}
                   </span>
                   {selectedProjectId === null ? <CurrentMark /> : null}
@@ -290,8 +288,8 @@ export function ProjectScopeMenu({
             <CommandItem
               forceMount
               className={cn(
-                "min-h-11 gap-3 px-2.5 py-2 md:min-h-9 md:py-1.5",
-                onSelectAll && "me-12 md:me-10",
+                "min-h-12 gap-3 px-3 py-2 md:min-h-8 md:py-2",
+                onSelectAll && "me-12 md:me-12",
               )}
               value={CREATE_VALUE}
               data-testid="project-scope-create"
@@ -320,7 +318,7 @@ export function ProjectScopeMenu({
                 asChild
                 size="icon"
                 variant="ghost"
-                className="text-muted-foreground absolute end-1.5 bottom-1.5 size-11 md:size-9"
+                className="text-muted-foreground absolute end-2 bottom-2 size-12 md:size-8"
               >
                 <Link
                   href="/projects"

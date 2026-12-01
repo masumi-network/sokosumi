@@ -437,7 +437,7 @@ describe("SocialPublishedPost", () => {
     expect(link).toHaveAttribute("href", POST.url);
     expect(link).toHaveAttribute("target", "_blank");
     expect(link).toHaveAttribute("rel", "noreferrer noopener");
-    expect(link).toHaveClass("min-h-11");
+    expect(link).toHaveClass("min-h-12");
     expect(link.querySelector("svg")).toBeInTheDocument();
   });
 

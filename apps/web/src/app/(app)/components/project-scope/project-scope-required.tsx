@@ -108,7 +108,7 @@ export function ProjectScopeRequired({
           : // A panel, so the tile and the backdrop's cards sit on a surface, not the page.
             cn(
               HOLDER_CLASS,
-              "flex w-full min-w-0 flex-col items-center py-10 text-center sm:py-16",
+              "flex w-full min-w-0 flex-col items-center py-12 text-center sm:py-16",
             )
       }
       data-testid={testId}
@@ -121,9 +121,9 @@ export function ProjectScopeRequired({
           {children ?? (
             <span
               aria-hidden
-              className="bg-background border-border text-muted-foreground flex size-10 items-center justify-center rounded-lg border"
+              className="bg-background border-border text-muted-foreground flex size-12 items-center justify-center rounded-lg border"
             >
-              <FolderKanban className="size-5" />
+              <FolderKanban className="size-6" />
             </span>
           )}
           {title ? (
@@ -134,7 +134,7 @@ export function ProjectScopeRequired({
               {title}
             </h2>
           ) : null}
-          <p className="text-muted-foreground mt-3 max-w-md text-sm leading-relaxed text-pretty">
+          <p className="text-muted-foreground mt-3 max-w-md text-sm leading-6 text-pretty">
             {body}
           </p>
         </>

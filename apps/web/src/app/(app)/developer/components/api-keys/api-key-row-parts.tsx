@@ -23,7 +23,7 @@ export function ApiKeyStatus({
   t: Translate;
 }) {
   return (
-    <span className="bg-quinary text-foreground inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-medium">
+    <span className="bg-quinary text-foreground inline-flex items-center rounded-full px-3 py-1 text-xs font-medium">
       {apiKey.enabled ? t("Status.enabled") : t("Status.disabled")}
     </span>
   );
@@ -72,7 +72,7 @@ export function ApiKeyActions({
         size="sm"
         variant="ghost"
         // DESIGN.md touch targets: 40px below md, 32px from md up.
-        className="size-10 md:size-8"
+        className="size-12 md:size-8"
         onClick={(e) => {
           e.stopPropagation();
           onToggleStatus(apiKey);
@@ -92,7 +92,7 @@ export function ApiKeyActions({
       <Button
         size="sm"
         variant="ghost"
-        className="size-10 md:size-8"
+        className="size-12 md:size-8"
         onClick={(e) => {
           e.stopPropagation();
           onDeleteClick(apiKey);

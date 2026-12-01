@@ -17,13 +17,13 @@ export function ChatChatsPageSkeleton(): React.ReactElement {
       className={cn(CHAT_CHATS_MOBILE_LIST_SHELL_CLASS, "px-4 pt-4")}
     >
       <div className="mb-3 flex items-center justify-between">
-        <Skeleton className="h-5 w-24" />
-        <Skeleton className="h-5 w-16" />
+        <Skeleton className="h-6 w-24" />
+        <Skeleton className="h-6 w-16" />
       </div>
       <ul className="flex flex-col gap-3">
         {Array.from({ length: 7 }, (_, index) => (
           <li key={index} className="flex items-center gap-3">
-            <Skeleton className="size-10 shrink-0 rounded-full" />
+            <Skeleton className="size-12 shrink-0 rounded-full" />
             <div className="min-w-0 flex-1 space-y-2">
               <Skeleton className="h-4 w-40" />
               <Skeleton className="h-3 w-52" />

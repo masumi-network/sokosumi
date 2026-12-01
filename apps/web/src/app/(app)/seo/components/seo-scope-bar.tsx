@@ -122,7 +122,7 @@ export function SeoPagePicker({ model }: { model: SeoWorkspaceModel }) {
       <SelectTrigger
         aria-label={t("scope")}
         // Quiet: text and an arrow, no box. 40 px high on a phone for the finger.
-        className="text-muted-foreground hover:text-foreground -my-1 max-w-full gap-1 border-0 px-0 py-0 text-sm! data-[size=default]:h-10 sm:data-[size=default]:h-7 dark:bg-transparent dark:hover:bg-transparent *:data-[slot=select-value]:block! *:data-[slot=select-value]:min-w-0 *:data-[slot=select-value]:truncate"
+        className="text-muted-foreground hover:text-foreground -my-1 max-w-full gap-1 border-0 px-0 py-0 text-sm! data-[size=default]:h-12 sm:data-[size=default]:h-8 dark:bg-transparent dark:hover:bg-transparent *:data-[slot=select-value]:block! *:data-[slot=select-value]:min-w-0 *:data-[slot=select-value]:truncate"
       >
         <SelectValue />
       </SelectTrigger>
@@ -178,7 +178,7 @@ export function SeoDateFilterButton({
       aria-expanded={false}
       // Quiet as the page picker beside it: text and an icon, no box.
       className={cn(
-        "text-muted-foreground hover:text-foreground -my-1 h-7 gap-1 px-0 font-normal hover:bg-transparent has-[>svg]:px-0 dark:hover:bg-transparent",
+        "text-muted-foreground hover:text-foreground -my-1 h-8 gap-1 px-0 font-normal hover:bg-transparent has-[>svg]:px-0 dark:hover:bg-transparent",
         className,
       )}
       onClick={() => {

@@ -8,7 +8,7 @@ export function AdminTurnConversation({ turnId }: { turnId: string }) {
   return (
     <SokoBotConversationButton
       turnId={turnId}
-      buttonClassName="size-7"
+      buttonClassName="size-8"
       load={getAdminSokoBotTurnConversationAction}
     />
   );

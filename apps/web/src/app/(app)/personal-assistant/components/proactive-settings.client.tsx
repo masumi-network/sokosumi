@@ -72,7 +72,7 @@ export function ProactiveSettings({
   return (
     <div className="space-y-4">
       <div className="flex items-start justify-between gap-3">
-        <div className="space-y-0.5">
+        <div className="space-y-1">
           <Label htmlFor={pauseId} className="text-sm font-medium">
             {t("pauseTitle")}
           </Label>
@@ -91,7 +91,7 @@ export function ProactiveSettings({
         />
       </div>
       <div className="flex items-start justify-between gap-3">
-        <div className="space-y-0.5">
+        <div className="space-y-1">
           <Label htmlFor={limitId} className="text-sm font-medium">
             {t("limitTitle")}
           </Label>
@@ -121,7 +121,7 @@ export function ProactiveSettings({
           }}
         />
       </div>
-      <div className="space-y-1.5">
+      <div className="space-y-2">
         <Label htmlFor={tzId} className="text-sm font-medium">
           {t("timezoneTitle")}
         </Label>

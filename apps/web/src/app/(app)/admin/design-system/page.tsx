@@ -83,7 +83,7 @@ function SwatchTile({ swatch, tall }: SwatchTileProps) {
   return (
     <div className="space-y-2">
       <div
-        className={cn("rounded-lg border", tall ? "h-24" : "h-14")}
+        className={cn("rounded-lg border", tall ? "h-24" : "h-16")}
         style={backgroundFrom(swatch.cssVar)}
       />
       <div className="text-xs font-medium">{swatch.name}</div>
@@ -233,7 +233,7 @@ export default async function DesignSystemPage() {
                   {ALPHA_TONES.map((tone) => (
                     <div key={tone.cssVar} className="space-y-2">
                       <div
-                        className="h-10 rounded-lg border"
+                        className="h-12 rounded-lg border"
                         style={backgroundFrom(tone.cssVar)}
                       />
                       <div className="text-xs">
@@ -393,8 +393,8 @@ export default async function DesignSystemPage() {
             </Panel>
 
             <Panel className="grid gap-4 md:grid-cols-3">
-              <div className="bg-card space-y-5 rounded-lg border p-5 md:col-span-2">
-                <div className="grid gap-5 sm:grid-cols-2">
+              <div className="bg-card space-y-6 rounded-lg border p-6 md:col-span-2">
+                <div className="grid gap-6 sm:grid-cols-2">
                   <div className="space-y-2">
                     <Label htmlFor="ds-post-title">
                       {t("Components.postTitle")}
@@ -414,15 +414,15 @@ export default async function DesignSystemPage() {
                     />
                     <p
                       id="ds-budget-error"
-                      className="flex items-center gap-1.5 text-sm"
+                      className="flex items-center gap-2 text-sm"
                     >
-                      <X className="size-3.5" />
+                      <X className="size-4" />
                       {t("Components.budgetError")}
                     </p>
                   </div>
                 </div>
               </div>
-              <div className="bg-card space-y-5 rounded-lg border p-5">
+              <div className="bg-card space-y-6 rounded-lg border p-6">
                 <div className="flex items-center justify-between gap-4">
                   <Label htmlFor="ds-notify">{t("Components.notify")}</Label>
                   <Switch id="ds-notify" defaultChecked />
@@ -445,7 +445,7 @@ export default async function DesignSystemPage() {
             </Panel>
 
             <Panel className="grid gap-4 md:grid-cols-3">
-              <Card className="gap-3 p-5">
+              <Card className="gap-3 p-6">
                 <Badge variant="outline">
                   <StatusDisc tone="needsInput" />
                   {t("States.needsInput")}
@@ -494,7 +494,7 @@ export default async function DesignSystemPage() {
                 </div>
                 <div className="relative flex h-52 items-center justify-center overflow-hidden rounded-xl border">
                   <div className="bg-overlay absolute inset-0" />
-                  <div className="bg-popover relative w-64 space-y-2 rounded-lg border p-5 shadow-lg">
+                  <div className="bg-popover relative w-64 space-y-2 rounded-lg border p-6 shadow-lg">
                     <p className="font-semibold">
                       {t("Components.dialogTitle")}
                     </p>
@@ -536,13 +536,13 @@ export default async function DesignSystemPage() {
 
           <Section title={t("States.title")} lead={t("States.lead")}>
             <Panel className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-              <div className="bg-card space-y-3 rounded-xl border p-5">
+              <div className="bg-card space-y-3 rounded-xl border p-6">
                 <p className="text-sm font-medium">{t("States.loading")}</p>
                 <Skeleton className="h-3 w-4/5" />
                 <Skeleton className="h-3 w-3/5" />
                 <Skeleton className="h-16 w-full" />
               </div>
-              <div className="bg-card flex flex-col items-center gap-2 rounded-xl border p-5 text-center">
+              <div className="bg-card flex flex-col items-center gap-2 rounded-xl border p-6 text-center">
                 <p className="font-semibold">{t("States.emptyTitle")}</p>
                 <p className="text-muted-foreground text-sm">
                   {t("States.emptyBody")}
@@ -553,7 +553,7 @@ export default async function DesignSystemPage() {
               </div>
               <div
                 role="alert"
-                className="bg-card space-y-2 rounded-xl border p-5"
+                className="bg-card space-y-2 rounded-xl border p-6"
               >
                 <div className="flex items-center gap-2">
                   <StatusDisc tone="failed" />
@@ -568,7 +568,7 @@ export default async function DesignSystemPage() {
                   {t("States.errorAction")}
                 </Button>
               </div>
-              <div className="bg-card space-y-2 rounded-xl border p-5">
+              <div className="bg-card space-y-2 rounded-xl border p-6">
                 <div className="flex items-center gap-2">
                   <StatusDisc tone="done" />
                   <p className="text-sm font-semibold">

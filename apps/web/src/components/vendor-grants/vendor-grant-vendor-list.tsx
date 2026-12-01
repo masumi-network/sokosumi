@@ -274,10 +274,10 @@ function VendorCardActions({
     const grantId = entry.grant.id;
 
     return (
-      <div className="flex shrink-0 flex-wrap items-center justify-end gap-1.5">
+      <div className="flex shrink-0 flex-wrap items-center justify-end gap-2">
         <Button
           size="sm"
-          className="h-7 px-2.5"
+          className="h-8 px-3"
           disabled={loadingAction !== null}
           onClick={() =>
             runAction(
@@ -294,7 +294,7 @@ function VendorCardActions({
         <Button
           size="sm"
           variant="outline"
-          className="h-7 px-2.5"
+          className="h-8 px-3"
           disabled={loadingAction !== null}
           onClick={() =>
             runAction(
@@ -314,11 +314,11 @@ function VendorCardActions({
 
   if (isWorkspaceApprovalGranted(entry.grant?.status) && entry.grant) {
     return (
-      <div className="flex shrink-0 flex-wrap items-center justify-end gap-1.5">
+      <div className="flex shrink-0 flex-wrap items-center justify-end gap-2">
         <Button
           size="sm"
           variant="outline"
-          className="h-7 px-2.5"
+          className="h-8 px-3"
           disabled={loadingAction !== null}
           onClick={() =>
             runAction(
@@ -338,11 +338,11 @@ function VendorCardActions({
 
   if (!entry.grant || isWorkspaceApprovalDeniedOrRevoked(entry.grant.status)) {
     return (
-      <div className="flex shrink-0 flex-wrap items-center justify-end gap-1.5">
+      <div className="flex shrink-0 flex-wrap items-center justify-end gap-2">
         <Button
           size="sm"
           variant="outline"
-          className="h-7 px-2.5"
+          className="h-8 px-3"
           disabled={loadingAction !== null}
           onClick={() =>
             runAction(

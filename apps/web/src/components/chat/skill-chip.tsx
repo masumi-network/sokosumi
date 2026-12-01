@@ -13,7 +13,7 @@ import {
 import { cn } from "@/lib/utils";
 
 const CHIP_CLASSNAME =
-  "border-border bg-card-background text-foreground inline-flex h-7 max-w-full items-center gap-1.5 rounded-md border px-2 text-xs font-medium";
+  "border-border bg-card-background text-foreground inline-flex h-8 max-w-full items-center gap-2 rounded-md border px-2 text-xs font-medium";
 
 /** A skill attached to a sent message; opens a short preview. */
 function MessageSkillChip({ skill }: { skill: ChatRoomMessageSkill }) {
@@ -30,7 +30,7 @@ function MessageSkillChip({ skill }: { skill: ChatRoomMessageSkill }) {
           aria-label={t("chipLabel", { name: skill.name })}
         >
           <ScrollText
-            className="text-muted-foreground size-3.5 shrink-0"
+            className="text-muted-foreground size-4 shrink-0"
             aria-hidden
           />
           <span className="truncate">{skill.name}</span>
@@ -65,7 +65,7 @@ export function MessageSkillChips({
 }) {
   if (!skills?.length) return null;
   return (
-    <div className="mt-1 flex flex-wrap gap-1.5" data-testid="message-skills">
+    <div className="mt-1 flex flex-wrap gap-2" data-testid="message-skills">
       {skills.map((skill) => (
         <MessageSkillChip key={skill.id} skill={skill} />
       ))}
@@ -85,13 +85,13 @@ export function ComposerSkillChips({
   if (skills.length === 0) return null;
   return (
     <div
-      className="flex flex-wrap gap-1.5 px-4 pt-3"
+      className="flex flex-wrap gap-2 px-4 pt-3"
       data-testid="composer-skills"
     >
       {skills.map((skill) => (
         <span key={skill.id} className={cn(CHIP_CLASSNAME, "h-auto pe-0")}>
           <ScrollText
-            className="text-muted-foreground size-3.5 shrink-0"
+            className="text-muted-foreground size-4 shrink-0"
             aria-hidden
           />
           <span className="truncate" title={skill.description ?? undefined}>

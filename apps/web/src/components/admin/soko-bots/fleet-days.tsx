@@ -181,28 +181,20 @@ export async function FleetDays({ fleet }: FleetDaysProps) {
           <table className="w-full text-xs tabular-nums">
             <thead className="text-muted-foreground bg-background sticky top-0">
               <tr className="border-b">
-                <th className="px-4 py-1.5 text-start font-normal">
-                  {t("day")}
-                </th>
-                <th className="px-4 py-1.5 text-end font-normal">
-                  {t("users")}
-                </th>
-                <th className="px-4 py-1.5 text-end font-normal">
+                <th className="px-4 py-2 text-start font-normal">{t("day")}</th>
+                <th className="px-4 py-2 text-end font-normal">{t("users")}</th>
+                <th className="px-4 py-2 text-end font-normal">
                   {t("messages")}
                 </th>
-                <th className="px-4 py-1.5 text-end font-normal">
-                  {t("turns")}
-                </th>
-                <th className="px-4 py-1.5 text-end font-normal">
+                <th className="px-4 py-2 text-end font-normal">{t("turns")}</th>
+                <th className="px-4 py-2 text-end font-normal">
                   {t("tokens")}
                 </th>
-                <th className="px-4 py-1.5 text-end font-normal">
-                  {t("cost")}
-                </th>
-                <th className="px-4 py-1.5 text-end font-normal">
+                <th className="px-4 py-2 text-end font-normal">{t("cost")}</th>
+                <th className="px-4 py-2 text-end font-normal">
                   {t("cmoCost")}
                 </th>
-                <th className="px-4 py-1.5 text-end font-normal">
+                <th className="px-4 py-2 text-end font-normal">
                   {t("evalCost")}
                 </th>
               </tr>
@@ -210,20 +202,16 @@ export async function FleetDays({ fleet }: FleetDaysProps) {
             <tbody className="divide-y">
               {[...days].reverse().map((day) => (
                 <tr key={day.day}>
-                  <td className="px-4 py-1.5">{dayName(day)}</td>
-                  <td className="px-4 py-1.5 text-end">{day.users}</td>
-                  <td className="px-4 py-1.5 text-end">{day.messages}</td>
-                  <td className="px-4 py-1.5 text-end">{day.turns}</td>
-                  <td className="px-4 py-1.5 text-end">
+                  <td className="px-4 py-2">{dayName(day)}</td>
+                  <td className="px-4 py-2 text-end">{day.users}</td>
+                  <td className="px-4 py-2 text-end">{day.messages}</td>
+                  <td className="px-4 py-2 text-end">{day.turns}</td>
+                  <td className="px-4 py-2 text-end">
                     {format.number(day.totalTokens, { notation: "compact" })}
                   </td>
-                  <td className="px-4 py-1.5 text-end">{usd(day.costUsd)}</td>
-                  <td className="px-4 py-1.5 text-end">
-                    {usd(day.cmoCostUsd)}
-                  </td>
-                  <td className="px-4 py-1.5 text-end">
-                    {usd(day.evalCostUsd)}
-                  </td>
+                  <td className="px-4 py-2 text-end">{usd(day.costUsd)}</td>
+                  <td className="px-4 py-2 text-end">{usd(day.cmoCostUsd)}</td>
+                  <td className="px-4 py-2 text-end">{usd(day.evalCostUsd)}</td>
                 </tr>
               ))}
             </tbody>

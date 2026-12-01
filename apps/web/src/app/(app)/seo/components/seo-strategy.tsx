@@ -115,7 +115,7 @@ export function SeoStrategyFold({
   );
   return (
     <details className="px-2 text-sm">
-      <SeoFoldSummary className="py-2.5">
+      <SeoFoldSummary className="py-3">
         <span lang="en" className="min-w-0 break-words">
           <span className="text-muted-foreground">{t("strategy.title")}: </span>
           <span className="font-medium" data-testid="seo-strategy-verdict">
@@ -126,7 +126,7 @@ export function SeoStrategyFold({
       <div className="max-w-prose space-y-2 pb-2">
         <SeoStrategyPurpose strategy={strategy} />
         {counts.reaches.length || reason.moving.length ? (
-          <ul lang="en" role="list" className="space-y-1.5">
+          <ul lang="en" role="list" className="space-y-2">
             {counts.reaches.map(({ reach, count }, index) => {
               const key = seoStrategyKey(SEO_STRATEGY_REACHES, reach);
               return (
@@ -330,7 +330,7 @@ export function StrategyActionCard({
             </span>
             {/* Quiet plain text, as the impact of a fix row. Two outlined labels on every row made the list a
                 list of labels, and the title already says what kind of action it is. */}
-            <span className="text-muted-foreground block text-xs font-normal whitespace-nowrap max-sm:mt-0.5">
+            <span className="text-muted-foreground block text-xs font-normal whitespace-nowrap max-sm:mt-1">
               {meta ??
                 `${result("actions.effort")}: ${result(`priority.${action.effort}`)}`}
             </span>
@@ -417,7 +417,7 @@ function StrategyActionBody({
         </p>
       ) : null}
       {action.targets.length ? (
-        <ul role="list" className="space-y-2.5">
+        <ul role="list" className="space-y-3">
           {action.targets.map((target, index) => {
             const keys = seoStrategyTargetNotes(target);
             const notes = [

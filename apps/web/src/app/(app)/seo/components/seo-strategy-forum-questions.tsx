@@ -39,7 +39,7 @@ export function SeoStrategyForumQuestions({
   if (!groups.length) return null;
   const visible = seoFoldCount(groups.length, INITIAL_QUESTION_GROUPS);
   return (
-    <section aria-label={t("title")} className="space-y-1.5 border-t pt-2">
+    <section aria-label={t("title")} className="space-y-2 border-t pt-2">
       <h3 className="font-medium">{t("title")}</h3>
       <ul className="space-y-2">
         {groups.slice(0, expanded ? groups.length : visible).map((group) => (
@@ -47,7 +47,7 @@ export function SeoStrategyForumQuestions({
             <p className="text-muted-foreground break-words">
               {result("keyword", { keyword: group.lead })}
             </p>
-            <ul className="list-disc space-y-1 ps-5">
+            <ul className="list-disc space-y-1 ps-6">
               {group.forumQuestions?.map((question) => {
                 const url = sourceLink(question.url);
                 return (

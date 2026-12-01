@@ -27,12 +27,12 @@ export function TaskRunAtBadge({
   return (
     <span
       className={cn(
-        "text-muted-foreground inline-flex min-w-0 items-center gap-1.5 text-xs",
+        "text-muted-foreground inline-flex min-w-0 items-center gap-2 text-xs",
         className,
       )}
     >
       {showIcon ? (
-        <CalendarClock className="size-3.5 shrink-0" aria-hidden />
+        <CalendarClock className="size-4 shrink-0" aria-hidden />
       ) : null}
       {/* The relative label depends on the clock, which differs by render. */}
       <time

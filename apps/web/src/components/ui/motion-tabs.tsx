@@ -160,7 +160,7 @@ function TabsList({
         role="tablist"
         data-slot="tabs-list"
         className={cn(
-          "bg-muted text-muted-foreground inline-flex h-10 w-fit items-center justify-center rounded-lg p-[4px]",
+          "bg-muted text-muted-foreground inline-flex h-12 w-fit items-center justify-center rounded-lg p-1",
           className,
         )}
         {...props}

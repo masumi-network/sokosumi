@@ -168,7 +168,7 @@ export function SeoReportFileSelection({
           ) : null}
           {siteEvidence && (
             <details key={taskId} className="min-w-0 rounded-lg border">
-              <SeoFoldSummary className="min-h-11 justify-between px-3 py-2 text-sm font-medium">
+              <SeoFoldSummary className="min-h-12 justify-between px-3 py-2 text-sm font-medium">
                 {t("reportFiles.crawlDetails")}
               </SeoFoldSummary>
               <div className="border-t p-3">

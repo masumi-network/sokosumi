@@ -135,7 +135,7 @@ export function StudioCreativeStart({
                 type="button"
                 variant="outline"
               >
-                <Icon aria-hidden className="size-5" />
+                <Icon aria-hidden className="size-6" />
                 {t(start.id)}
               </Button>
             </DialogClose>

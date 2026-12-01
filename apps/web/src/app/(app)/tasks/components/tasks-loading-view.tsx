@@ -45,7 +45,7 @@ export function TasksLoadingView({
   return (
     <div
       className={cn(
-        "flex h-full min-h-0 flex-1 flex-col gap-5",
+        "flex h-full min-h-0 flex-1 flex-col gap-6",
         LIST_MOBILE_CREATE_FAB_CLEARANCE,
       )}
     >
@@ -55,7 +55,7 @@ export function TasksLoadingView({
         className={cn(
           "flex min-h-0 flex-1 flex-col gap-4",
           resolvedViewMode === "board"
-            ? "max-h-[calc(100dvh-150px)]"
+            ? "max-h-[calc(100dvh-9.5rem)]"
             : "max-h-full",
         )}
       >
@@ -100,7 +100,7 @@ function TasksBoardLoading({
           return (
             <section
               key={column.id}
-              className="bg-card-background flex h-full min-h-0 min-w-[260px] shrink-0 flex-1 flex-col rounded-xl transition-colors sm:min-w-[280px] lg:min-w-[350px]"
+              className="bg-card-background flex h-full min-h-0 min-w-64 shrink-0 flex-1 flex-col rounded-xl transition-colors sm:min-w-72 lg:min-w-[350px]"
             >
               <div className="sticky top-0 z-10">
                 <ColumnHeader
@@ -149,12 +149,12 @@ function TasksListLoading({ compact }: { compact: boolean }) {
               data-testid="task-row-skeleton"
               className={cn(
                 "hidden items-center gap-3 px-3 md:flex",
-                compact ? "py-1.5" : "py-2.5",
+                compact ? "py-2" : "py-3",
               )}
             >
               <TextLineSkeleton className="w-2/5 text-sm" />
               <TextLineSkeleton className="ms-auto w-32 shrink-0 text-xs lg:w-40" />
-              <Skeleton className="size-5 shrink-0 rounded-full" />
+              <Skeleton className="size-6 shrink-0 rounded-full" />
             </div>
           </div>
         ))}
@@ -175,9 +175,9 @@ function TaskCardSkeleton({ compact }: { compact: boolean }) {
     >
       <TextLineSkeleton className="w-20 text-xs leading-4" />
       <TextLineSkeleton className="w-4/5 text-sm leading-5" />
-      <div className="flex h-5 items-center justify-between gap-2">
+      <div className="flex h-6 items-center justify-between gap-2">
         <Skeleton className="h-3 w-12" />
-        <Skeleton className="size-5 rounded-full" />
+        <Skeleton className="size-6 rounded-full" />
       </div>
     </div>
   );

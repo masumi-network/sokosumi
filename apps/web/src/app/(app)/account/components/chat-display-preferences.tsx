@@ -57,9 +57,9 @@ export function ChatDisplayPreferences({
             Demoted by size and weight, never by colour: `text-muted-foreground`
             is a half-alpha near-black, which is 3.7:1 on card ground in light
             mode and fails AA for text this small.
-            `leading-none` is restated because any `text-*` replaces it in the
+            `` is restated because any `text-*` replaces it in the
             merge, and without it the title line box grows. */}
-        <CardTitle className="text-xs leading-none font-medium">
+        <CardTitle className="text-xs leading-3 font-medium">
           <h2>{t("title")}</h2>
         </CardTitle>
       </CardHeader>

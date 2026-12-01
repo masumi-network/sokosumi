@@ -40,7 +40,7 @@ export function NewsletterTabs({
       aria-label={ariaLabel}
       className={cn(
         SEGMENTED_TABS_LIST_CLASS_NAME,
-        "app-scrollbar h-9 w-fit min-w-0 max-w-full overflow-x-auto",
+        "app-scrollbar h-8 w-fit min-w-0 max-w-full overflow-x-auto",
       )}
     >
       {tabs.map((tab) => {

@@ -191,7 +191,7 @@ export function ProjectForm({
         <div
           className={
             isModal
-              ? "app-scrollbar flex min-h-0 flex-1 flex-col overflow-y-auto space-y-4 px-6 py-5"
+              ? "app-scrollbar flex min-h-0 flex-1 flex-col overflow-y-auto space-y-4 px-6 py-6"
               : "space-y-4 border-t px-6 py-6"
           }
         >
@@ -250,8 +250,8 @@ export function ProjectForm({
                   role={identifierError ? "alert" : undefined}
                   className={
                     identifierError
-                      ? "text-destructive text-xs leading-relaxed"
-                      : "text-muted-foreground text-xs leading-relaxed"
+                      ? "text-destructive text-xs leading-5"
+                      : "text-muted-foreground text-xs leading-5"
                   }
                 >
                   {identifierError ??
@@ -274,7 +274,7 @@ export function ProjectForm({
                   disabled={isSubmitting}
                   aria-invalid={!isWebsiteValid}
                 />
-                <p className="text-muted-foreground text-xs leading-relaxed">
+                <p className="text-muted-foreground text-xs leading-5">
                   {t("Wizard.name.websiteHint")}
                 </p>
               </div>

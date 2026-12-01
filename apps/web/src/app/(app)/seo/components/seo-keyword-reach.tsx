@@ -82,7 +82,7 @@ function Fold({
 }) {
   return (
     <details lang="en" className="px-2 text-sm" data-testid={testId} id={id}>
-      <SeoFoldSummary className="py-2.5">
+      <SeoFoldSummary className="py-3">
         <span className="min-w-0 break-words">{title}</span>
       </SeoFoldSummary>
       <div className="max-w-prose space-y-2 pb-2">
@@ -160,7 +160,7 @@ function RivalHostRows({ host }: { host: RivalHost }) {
     { type: "disjunction" },
   );
   return (
-    <section className="space-y-1.5 pt-1">
+    <section className="space-y-2 pt-1">
       <h3 className="font-medium break-all">{host.host}</h3>
       {host.topicWords.length ? (
         <p className="text-muted-foreground">

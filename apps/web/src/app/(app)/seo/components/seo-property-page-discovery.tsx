@@ -37,7 +37,7 @@ export function SeoPropertyPageDiscovery({
           {pages.map((page) => (
             <li key={page.pageUrl} className="p-3">
               <details>
-                <SeoFoldSummary className="min-h-10 gap-2">
+                <SeoFoldSummary className="min-h-12 gap-2">
                   <span className="min-w-0">
                     <span className="block break-words font-medium">
                       {page.suggestion ?? t(page.reason)}

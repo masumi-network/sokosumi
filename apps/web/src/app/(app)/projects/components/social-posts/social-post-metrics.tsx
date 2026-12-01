@@ -66,9 +66,9 @@ export function SocialPostMetrics({
       {statistics?.error ? (
         <p
           role="status"
-          className="text-foreground flex items-center gap-1.5 text-xs"
+          className="text-foreground flex items-center gap-2 text-xs"
         >
-          <CircleAlert aria-hidden className="size-3.5 shrink-0" />
+          <CircleAlert aria-hidden className="size-4 shrink-0" />
           {t("loadFailed")}
         </p>
       ) : null}

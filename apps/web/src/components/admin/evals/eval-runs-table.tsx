@@ -28,7 +28,7 @@ function SuiteScore({
   return (
     <span className="tabular-nums">
       {formatPassRate(score.passRate)}
-      <span className="text-muted-foreground ml-1.5 text-xs">
+      <span className="text-muted-foreground ml-2 text-xs">
         {score.passed}/{score.scored}
         {score.open > 0 ? ` · ${toGo(score.open)}` : ""}
       </span>
@@ -77,11 +77,11 @@ export async function EvalRunsTable({ runs }: { runs: EvalRunListItem[] }) {
               <TableCell className="whitespace-nowrap">
                 {t(`Trigger.${run.trigger}`)}
                 {run.status !== "COMPLETED" ? (
-                  <span className="text-muted-foreground ml-1.5 text-xs">
+                  <span className="text-muted-foreground ml-2 text-xs">
                     {t(`Status.${run.status}`)}
                   </span>
                 ) : null}
-                <span className="text-muted-foreground ml-1.5 text-xs">
+                <span className="text-muted-foreground ml-2 text-xs">
                   {run.environment}
                 </span>
               </TableCell>

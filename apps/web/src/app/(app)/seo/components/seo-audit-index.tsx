@@ -182,7 +182,7 @@ export function SeoAuditIndex({
             {audits.map((audit) => {
               const description = (
                 <>
-                  <SearchCheck className="size-5 shrink-0" aria-hidden />
+                  <SearchCheck className="size-6 shrink-0" aria-hidden />
                   <div className="min-w-0 flex-1 space-y-2">
                     <h3 className="font-medium break-words">{audit.name}</h3>
                     {/* The newest check leads: it is why the reader comes back to an audit. */}

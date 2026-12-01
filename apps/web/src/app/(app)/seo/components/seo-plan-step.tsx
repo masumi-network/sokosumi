@@ -21,7 +21,7 @@ const RECORD_LINE = /^([a-f0-9]{64}|rankingData\.page\.ranked)$/u;
 /** The step shows the first evidence lines; the action's dialog has the rest. */
 const EVIDENCE_LINES = 3;
 /** A finger needs 44px; the shell asks 40px of its buttons, the plan's actions give more. */
-const TOUCH_CLASS = "min-h-11";
+const TOUCH_CLASS = "min-h-12";
 
 type SeoPlanStepItem = SeoPlanMessageModel["steps"][number];
 
@@ -75,21 +75,21 @@ export function SeoPlanStep({
   return (
     <li className="border-border border-b">
       <details className="group min-w-0" open={defaultOpen}>
-        <summary className="hover:bg-quinary focus-visible:ring-ring -mx-2 grid min-h-13 cursor-pointer list-none grid-cols-[1.5rem_minmax(0,1fr)_auto] items-start gap-3 rounded-md px-2 py-3.5 transition-colors outline-none focus-visible:ring-2 [&::-webkit-details-marker]:hidden">
+        <summary className="hover:bg-quinary focus-visible:ring-ring -mx-2 grid min-h-12 cursor-pointer list-none grid-cols-[1.5rem_minmax(0,1fr)_auto] items-start gap-3 rounded-md px-2 py-4 transition-colors outline-none focus-visible:ring-2 [&::-webkit-details-marker]:hidden">
           <span
             aria-hidden
-            className="text-muted-foreground group-open:text-foreground pt-0.5 text-sm font-semibold tabular-nums"
+            className="text-muted-foreground group-open:text-foreground pt-1 text-sm font-semibold tabular-nums"
           >
             {step.state === "done" ? <Check className="size-4" /> : index + 1}
           </span>
           <span className="min-w-0 space-y-1">
             <h4
               lang="en"
-              className="text-foreground text-sm leading-snug font-semibold break-words sm:text-base"
+              className="text-foreground text-sm leading-5 sm:leading-6 font-semibold break-words sm:text-base"
             >
               {step.action}
             </h4>
-            <span className="text-muted-foreground flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs empty:hidden">
+            <span className="text-muted-foreground flex flex-wrap items-center gap-x-3 gap-y-1 text-xs empty:hidden">
               {/* The rating is the worker's own, where it gave one: an unrated step shows none. The severity of the
                   worst issue the step fixes is the check's own, and shows beside the rating, named apart. */}
               {step.priority ? (
@@ -116,7 +116,7 @@ export function SeoPlanStep({
             className="text-muted-foreground group-open:text-foreground mt-1 size-4 shrink-0 transition-transform duration-150 ease-out motion-reduce:transition-none group-open:rotate-180"
           />
         </summary>
-        <div className="space-y-3 ps-9 pe-1 pt-1 pb-6 text-sm leading-relaxed break-words">
+        <div className="space-y-3 ps-8 pe-1 pt-1 pb-6 text-sm leading-6 break-words">
           {reason.lead && !repeated(reason.lead) && (
             <p lang="en" className="text-foreground max-w-prose">
               {reason.lead}
@@ -134,7 +134,7 @@ export function SeoPlanStep({
             </p>
           ) : null}
           {step.wording ? (
-            <div className="space-y-1.5">
+            <div className="space-y-2">
               <p className="text-foreground text-xs font-medium">
                 {ui("planMessage.wording")}
               </p>
@@ -154,11 +154,11 @@ export function SeoPlanStep({
             </p>
           ) : null}
           {step.ideas?.length ? (
-            <div className="space-y-1.5">
+            <div className="space-y-2">
               <p className="text-foreground text-xs font-medium">
                 {ui("planMessage.ideas")}
               </p>
-              <ul lang="en" className="list-disc space-y-1 ps-5">
+              <ul lang="en" className="list-disc space-y-1 ps-6">
                 {step.ideas.map((idea, at) => (
                   <li key={at}>{idea}</li>
                 ))}
@@ -191,7 +191,7 @@ export function SeoPlanStep({
               </p>
               <ul
                 lang="en"
-                className="text-muted-foreground list-disc space-y-1 ps-5 text-xs"
+                className="text-muted-foreground list-disc space-y-1 ps-6 text-xs"
               >
                 {evidence.map((line) => (
                   <li key={line}>{line}</li>

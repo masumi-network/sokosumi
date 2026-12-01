@@ -88,7 +88,7 @@ export function SocialPostStatusDot({
     <span
       aria-hidden
       className={cn(
-        "size-1.5 shrink-0",
+        "size-2 shrink-0",
         status === "FAILED" || status === "MISSED"
           ? "rotate-45 rounded-xs"
           : "rounded-full",
@@ -240,7 +240,7 @@ function CompactSocialPostCalendarEvent({
           type="button"
           aria-label={accessibleName}
           className={cn(
-            "bg-background text-foreground press hover:bg-muted border-border flex w-full max-w-full min-w-0 cursor-pointer select-none items-center gap-1 overflow-hidden rounded border px-1.5 py-1 text-left text-xs font-medium motion-safe:transition-colors motion-safe:duration-150 motion-safe:ease-out focus-visible:ring-ring focus-visible:ring-2 focus-visible:outline-none",
+            "bg-background text-foreground press hover:bg-muted border-border flex w-full max-w-full min-w-0 cursor-pointer select-none items-center gap-1 overflow-hidden rounded border px-2 py-1 text-left text-xs font-medium motion-safe:transition-colors motion-safe:duration-150 motion-safe:ease-out focus-visible:ring-ring focus-visible:ring-2 focus-visible:outline-none",
             item.waitingForQuotedPost && "flex-wrap",
           )}
           data-testid="calendar-social-post"
@@ -263,7 +263,7 @@ function CompactSocialPostCalendarEvent({
           )}
         </button>
       </PopoverTrigger>
-      <PopoverContent align="start" className="w-72 p-1.5">
+      <PopoverContent align="start" className="w-72 p-2">
         <SocialPostPreviewCard item={item} timeZone={timeZone} />
       </PopoverContent>
     </Popover>
@@ -283,7 +283,7 @@ function SocialPostPreviewCard({
   const { account, accessibleName, handle, providerLabel, scheduler } =
     useSocialPostCalendarCopy(item, timeZone);
   const className =
-    "bg-background text-foreground press hover:bg-muted border border-border flex w-full min-w-0 cursor-pointer select-none flex-col items-stretch gap-1 overflow-hidden rounded-md p-1.5 text-left text-xs font-medium motion-safe:transition-colors motion-safe:duration-150 motion-safe:ease-out focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
+    "bg-background text-foreground press hover:bg-muted border border-border flex w-full min-w-0 cursor-pointer select-none flex-col items-stretch gap-1 overflow-hidden rounded-md p-2 text-left text-xs font-medium motion-safe:transition-colors motion-safe:duration-150 motion-safe:ease-out focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
   const content = (
     <>
       <span className="flex w-full min-w-0 items-center gap-1">
@@ -470,18 +470,15 @@ function SocialPostCalendarChip({
   const className = cn(
     "group/chip bg-background text-foreground press hover:bg-muted border-border relative flex w-full min-w-0 select-none overflow-hidden rounded-md border text-start text-xs font-medium motion-safe:transition-colors motion-safe:duration-150 motion-safe:ease-out focus-visible:ring-ring focus-visible:ring-2 focus-visible:outline-none",
     week
-      ? "@container flex-col gap-1 py-1.5 ps-2.5 pe-1.5"
-      : "items-center gap-1 py-0.5 ps-2 pe-1",
+      ? "@container flex-col gap-1 py-2 ps-3 pe-2"
+      : "items-center gap-1 py-1 ps-2 pe-1",
     DASHED_STATUSES.has(item.status) && "border-dashed",
     movable ? "cursor-grab active:cursor-grabbing" : "cursor-pointer",
   );
   const rail = (
     <span
       aria-hidden
-      className={cn(
-        "absolute inset-y-1 start-0.5 w-0.5 rounded-full",
-        tone.dot,
-      )}
+      className={cn("absolute inset-y-1 start-1 w-1 rounded-full", tone.dot)}
       data-testid="calendar-social-post-rail"
     />
   );
@@ -510,7 +507,7 @@ function SocialPostCalendarChip({
   const content = week ? (
     <>
       {rail}
-      <span className="flex w-full min-w-0 items-center gap-1.5">
+      <span className="flex w-full min-w-0 items-center gap-2">
         <AccountChipMark avatarUrl={item.avatarUrl} provider={item.provider} />
         {/* A narrow column would cut the handle to a bare "@": the mark and
             the accessible name still say whose post it is. */}
@@ -524,7 +521,7 @@ function SocialPostCalendarChip({
           {time}
         </span>
       </span>
-      <span className="flex w-full min-w-0 items-start gap-1.5">
+      <span className="flex w-full min-w-0 items-start gap-2">
         <span className="flex min-w-0 flex-1">{text}</span>
         {item.previewMedia ? (
           <CompactSocialPostThumb media={item.previewMedia} />
@@ -534,14 +531,14 @@ function SocialPostCalendarChip({
         className={cn(
           "flex w-full min-w-0 items-center gap-1",
           // Room for the Reschedule button laid over this row's end.
-          reschedule && "pe-7",
+          reschedule && "pe-8",
         )}
       >
         <CalendarSocialPostStatus
           className={
             WORDED_STATUSES.has(item.status) || item.waitingForQuotedPost
-              ? "px-1.5 py-0.5"
-              : "size-5"
+              ? "px-2 py-1"
+              : "size-6"
           }
           item={item}
           showLabel={WORDED_STATUSES.has(item.status)}
@@ -650,7 +647,7 @@ function CompactSocialPostThumb({
 }) {
   return (
     <span
-      className="bg-muted border-border relative size-7 shrink-0 overflow-hidden rounded-md border @max-[6.875rem]:hidden"
+      className="bg-muted border-border relative size-8 shrink-0 overflow-hidden rounded-md border @max-[6.875rem]:hidden"
       data-testid="calendar-social-post-thumb"
     >
       <span aria-hidden className="absolute inset-0">
@@ -659,7 +656,7 @@ function CompactSocialPostThumb({
       {media.kind === "gif" ? (
         <span
           aria-hidden
-          className="bg-scrim-strong text-on-media absolute start-0 bottom-0 rounded-se px-0.5 text-2xs font-semibold leading-none"
+          className="bg-scrim-strong text-on-media absolute start-0 bottom-0 rounded-se px-1 text-2xs font-semibold leading-3"
           data-testid="social-post-preview-gif"
         >
           GIF
@@ -719,7 +716,7 @@ function SocialPostCalendarPreview({
           />
           {media.kind === "gif" && !fill ? (
             <span
-              className="bg-scrim-strong text-on-media absolute bottom-1 start-1 rounded px-1.5 py-0.5 text-2xs font-semibold"
+              className="bg-scrim-strong text-on-media absolute bottom-1 start-1 rounded px-2 py-1 text-2xs font-semibold"
               data-testid="calendar-social-post-gif"
             >
               GIF

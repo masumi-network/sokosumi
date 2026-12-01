@@ -90,7 +90,7 @@ function TogglePill({ label, pressed, onPressedChange }: TogglePillProps) {
       type="button"
       aria-pressed={pressed}
       className={cn(
-        "focus-visible:ring-ring inline-flex h-7 items-center gap-1.5 rounded-full border px-2.5 text-xs font-medium outline-none transition-colors focus-visible:ring-2",
+        "focus-visible:ring-ring inline-flex h-8 items-center gap-2 rounded-full border px-3 text-xs font-medium outline-none transition-colors focus-visible:ring-2",
         pressed
           ? "bg-muted text-foreground border-transparent"
           : "text-muted-foreground hover:bg-accent hover:text-accent-foreground",
@@ -309,7 +309,7 @@ export function TaskContextAttachmentsField({
     <>
       <div
         className={cn(
-          "inline-flex h-7 items-center overflow-hidden rounded-full border text-xs font-medium transition-colors",
+          "inline-flex h-8 items-center overflow-hidden rounded-full border text-xs font-medium transition-colors",
           brandPressed
             ? "bg-muted text-foreground border-transparent"
             : "text-muted-foreground",
@@ -321,7 +321,7 @@ export function TaskContextAttachmentsField({
               type="button"
               aria-pressed={brandPressed}
               aria-label={brandLabel}
-              className="focus-visible:ring-ring inline-flex h-full min-w-0 items-center gap-1.5 py-0 pr-1.5 pl-2 outline-none focus-visible:ring-2"
+              className="focus-visible:ring-ring inline-flex h-full min-w-0 items-center gap-2 py-0 pr-2 pl-2 outline-none focus-visible:ring-2"
               onClick={() => {
                 if (!brandAvailable) {
                   setIsAdHocDialogOpen(true);
@@ -350,7 +350,7 @@ export function TaskContextAttachmentsField({
             <button
               type="button"
               aria-label={t("brandMenuAria")}
-              className="focus-visible:ring-ring press hover:bg-senary border-border inline-flex h-full items-center border-l px-1.5 outline-none focus-visible:ring-2"
+              className="focus-visible:ring-ring press hover:bg-senary border-border inline-flex h-full items-center border-l px-2 outline-none focus-visible:ring-2"
             >
               <ChevronDown className="size-3" aria-hidden />
             </button>
@@ -368,7 +368,7 @@ export function TaskContextAttachmentsField({
                 />
                 <MenuItemText label={t("projectBrand")} detail={project.name} />
                 {selection.brand.source === "project" ? (
-                  <Check className="size-3.5" aria-hidden />
+                  <Check className="size-4" aria-hidden />
                 ) : null}
               </DropdownMenuItem>
             ) : null}
@@ -395,7 +395,7 @@ export function TaskContextAttachmentsField({
                   }
                 />
                 {selection.brand.source === "default" ? (
-                  <Check className="size-3.5" aria-hidden />
+                  <Check className="size-4" aria-hidden />
                 ) : null}
               </DropdownMenuItem>
             ) : null}
@@ -443,7 +443,7 @@ export function TaskContextAttachmentsField({
             aria-label={t("infoAria")}
             className="text-muted-foreground press hover:bg-accent hover:text-foreground focus-visible:ring-ring hit-area inline-flex size-6 shrink-0 items-center justify-center rounded-full outline-none transition-colors focus-visible:ring-2"
           >
-            <Info className="size-3.5" aria-hidden />
+            <Info className="size-4" aria-hidden />
           </button>
         </HoverCardTrigger>
         <HoverCardContent side="top" align="start" className="w-72 text-sm">

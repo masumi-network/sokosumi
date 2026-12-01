@@ -201,7 +201,7 @@ function TaskEditForm({
             />
           </div>
 
-          <div className="flex min-h-0 flex-1 flex-col gap-4 border-t px-6 py-5 md:px-8">
+          <div className="flex min-h-0 flex-1 flex-col gap-4 border-t px-6 py-6 md:px-8">
             {/* A textarea that grows, so a long title wraps on a phone instead of being cut off.
             Focus is a form-field border (DESIGN.md). Padding keeps it clear of the
             glyphs; the negative margin keeps the text aligned with the details. */}
@@ -225,7 +225,7 @@ function TaskEditForm({
                   event.preventDefault();
                 }
               }}
-              className="-mx-2 -my-1 block w-[calc(100%+1rem)] field-sizing-content resize-none rounded-md border-2 border-transparent bg-transparent px-1.5 py-0.5 text-xl leading-tight font-semibold tracking-tight outline-none shadow-none placeholder:text-muted-foreground focus-visible:border-ring"
+              className="-mx-2 -my-1 block w-[calc(100%+1rem)] field-sizing-content resize-none rounded-md border-2 border-transparent bg-transparent px-2 py-1 text-xl leading-6 font-semibold tracking-tight outline-none shadow-none placeholder:text-muted-foreground focus-visible:border-ring"
             />
 
             {/* Never shorter than the editor's own minimum: on a phone the
@@ -383,7 +383,7 @@ function TaskEditForm({
         ) : null}
 
         <div className="flex shrink-0 flex-col items-stretch justify-between gap-3 border-t px-6 py-3 sm:flex-row sm:items-center md:px-8">
-          <div className="app-scrollbar -m-1.5 flex min-w-0 flex-wrap items-center gap-2 overflow-x-auto p-1.5">
+          <div className="app-scrollbar -m-2 flex min-w-0 flex-wrap items-center gap-2 overflow-x-auto p-2">
             <AttachmentSubmenu
               onUploadClick={() => attachmentTriggerRef.current?.click()}
               onDriveClick={() => markdownEditorRef.current?.openDrivePicker()}
@@ -395,15 +395,15 @@ function TaskEditForm({
                 type="button"
                 aria-label={labels.uploadFile}
                 disabled={attachDisabled}
-                className="focus-visible:ring-ring text-muted-foreground press hover:bg-accent hover:text-accent-foreground hit-area inline-flex size-7 items-center justify-center rounded-full outline-none transition-colors focus-visible:ring-2 disabled:pointer-events-none disabled:opacity-50"
+                className="focus-visible:ring-ring text-muted-foreground press hover:bg-accent hover:text-accent-foreground hit-area inline-flex size-8 items-center justify-center rounded-full outline-none transition-colors focus-visible:ring-2 disabled:pointer-events-none disabled:opacity-50"
               >
                 {isUploadingAttachments ? (
                   <Loader2
-                    className="size-3.5 animate-spin motion-reduce:animate-pulse"
+                    className="size-4 animate-spin motion-reduce:animate-pulse"
                     aria-hidden
                   />
                 ) : (
-                  <Paperclip className="size-3.5" aria-hidden />
+                  <Paperclip className="size-4" aria-hidden />
                 )}
               </button>
             </AttachmentSubmenu>

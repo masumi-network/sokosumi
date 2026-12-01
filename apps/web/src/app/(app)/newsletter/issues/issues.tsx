@@ -171,7 +171,7 @@ export function Issues({
                       <Button
                         asChild
                         variant="outline"
-                        className="h-auto min-h-10 max-w-full py-2 whitespace-normal"
+                        className="h-auto min-h-12 max-w-full py-2 whitespace-normal"
                       >
                         <Link href={href}>
                           {t(`nextActions.${nextAction}`)}

@@ -149,7 +149,7 @@ export function FundraisingBoard({
         }}
         className="justify-start overflow-x-auto"
       >
-        <ToggleGroupItem value={ALL} className="flex-none gap-1.5">
+        <ToggleGroupItem value={ALL} className="flex-none gap-2">
           {t("all")}
           <span className="text-muted-foreground text-xs tabular-nums">
             {pipeline.prospects.length}
@@ -159,7 +159,7 @@ export function FundraisingBoard({
           <ToggleGroupItem
             key={stage}
             value={stage}
-            className="flex-none gap-1.5"
+            className="flex-none gap-2"
           >
             {t(`stages.${stage}`)}
             <span className="text-muted-foreground text-xs tabular-nums">
@@ -294,7 +294,7 @@ export function FundraisingBoard({
                     </TableCell>
                     <TableCell className={cn(CELL, "text-sm")}>
                       {contact.lastContactAt ? (
-                        <div className="flex flex-col gap-0.5">
+                        <div className="flex flex-col gap-1">
                           <span className="tabular-nums">
                             {format.relativeTime(
                               new Date(contact.lastContactAt),

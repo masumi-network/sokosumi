@@ -45,7 +45,7 @@ export function RoomWorkspaceTile({
         "pointer-events-none flex shrink-0 items-center justify-center opacity-70 grayscale",
         "motion-safe:transition-[opacity,filter] motion-safe:duration-150",
         takesMenuColumn && [
-          "[@media(hover:hover)]:absolute [@media(hover:hover)]:top-1/2 [@media(hover:hover)]:right-0 [@media(hover:hover)]:size-7 [@media(hover:hover)]:-translate-y-1/2",
+          "[@media(hover:hover)]:absolute [@media(hover:hover)]:top-1/2 [@media(hover:hover)]:right-0 [@media(hover:hover)]:size-8 [@media(hover:hover)]:-translate-y-1/2",
           "[@media(hover:hover)]:group-hover/room-row:opacity-0 [@media(hover:hover)]:group-focus-within/room-row:opacity-0 group-has-[[data-state=open]]/room-row:opacity-0",
         ],
         recolorsOnHover &&
@@ -63,10 +63,10 @@ export function RoomWorkspaceTile({
                 websiteUrl: room.organizationWebsiteUrl ?? null,
               }
         }
-        className="size-3.5"
+        className="size-4"
         logoSize={14}
         logoFallback={
-          <span className="text-2xs leading-none font-medium">
+          <span className="text-2xs leading-3 font-medium">
             {getInitials(workspaceName).slice(0, 1)}
           </span>
         }

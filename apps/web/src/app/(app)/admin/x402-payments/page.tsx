@@ -122,7 +122,7 @@ export default async function AdminX402PaymentsPage({
             name="status"
             defaultValue={filters.status ?? ""}
             aria-label={t("Filters.status")}
-            className="border-input bg-background h-10 rounded-md border px-3 text-sm"
+            className="border-input bg-background h-12 rounded-md border px-3 text-sm"
           >
             <option value="">{t("Filters.allStatuses")}</option>
             {STATUSES.map((status) => (

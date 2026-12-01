@@ -102,7 +102,7 @@ export function ParticipantCheckboxes({
             value={participantQuery}
             onChange={(event) => setParticipantQuery(event.target.value)}
             placeholder={t("Draft.searchPlaceholder")}
-            className="h-10 rounded-full border-0 bg-card-background dark:bg-card-background pr-4 pl-9 shadow-none focus-visible:ring-1"
+            className="h-12 rounded-full border-0 bg-card-background dark:bg-card-background pr-4 pl-8 shadow-none focus-visible:ring-1"
           />
         </div>
       </div>
@@ -115,10 +115,10 @@ export function ParticipantCheckboxes({
             </div>
           ) : filteredMembers.length > 0 ? (
             <div className="pb-2">
-              <div className="text-muted-foreground px-2 pt-1 pb-1.5 text-2xs font-medium">
+              <div className="text-muted-foreground px-2 pt-1 pb-2 text-2xs font-medium">
                 {t("Dialog.humans")}
               </div>
-              <div className="space-y-0.5">
+              <div className="space-y-1">
                 {filteredMembers.map((member) => {
                   const locked = member.user.id === lockedUserId;
                   const checked = locked || memberIds.includes(member.user.id);
@@ -199,11 +199,11 @@ export function ParticipantCheckboxes({
 
           {filteredCoworkers.length > 0 ? (
             <div className="pt-1">
-              <div className="text-muted-foreground flex items-center gap-1.5 px-2 pt-1 pb-1.5 text-2xs font-medium">
+              <div className="text-muted-foreground flex items-center gap-2 px-2 pt-1 pb-2 text-2xs font-medium">
                 <Bot className="size-3" aria-hidden />
                 {t("Dialog.coworkers")}
               </div>
-              <div className="space-y-0.5">
+              <div className="space-y-1">
                 {filteredCoworkers.map((coworker) => {
                   const checked = coworkerIds.includes(coworker.id);
 
@@ -254,11 +254,11 @@ export function ParticipantCheckboxes({
 
           {filteredSokoBots.length > 0 && onSokoBotIdsChange ? (
             <div className="pt-1">
-              <div className="text-muted-foreground flex items-center gap-1.5 px-2 pt-1 pb-1.5 text-2xs font-medium">
+              <div className="text-muted-foreground flex items-center gap-2 px-2 pt-1 pb-2 text-2xs font-medium">
                 <Bot className="size-3" aria-hidden />
                 {t("Dialog.personalAssistants")}
               </div>
-              <div className="space-y-0.5">
+              <div className="space-y-1">
                 {filteredSokoBots.map((sokoBot) => {
                   const checked = sokoBotIds.includes(sokoBot.id);
 

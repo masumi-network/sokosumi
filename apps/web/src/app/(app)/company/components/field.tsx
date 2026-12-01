@@ -27,7 +27,7 @@ export function Field({
   const id = useId();
   const Control = multiline ? Textarea : Input;
   return (
-    <div className={className ?? "grid gap-1.5"}>
+    <div className={className ?? "grid gap-2"}>
       <Label htmlFor={id}>{label}</Label>
       <Control
         id={id}

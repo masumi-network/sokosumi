@@ -2390,12 +2390,12 @@ describe("DrivePage workspace tab and breadcrumb root", () => {
     expect(controls.length).toBeGreaterThan(0);
     for (const control of controls) {
       const classes = control.className;
-      if (classes.includes("h-10")) {
+      if (classes.includes("h-12")) {
         // A 40px control is fine while the row is stacked, but it has to step
         // down on the row's own container query.
         expect(
           classes,
-          `${control.tagName} "${(control.textContent || "").trim().slice(0, 24)}" is h-10 without the @xl step-down`,
+          `${control.tagName} "${(control.textContent || "").trim().slice(0, 24)}" is h-12 without the @xl step-down`,
         ).toContain("@xl:h-8");
       }
       // A viewport step in this row is the F1 defect: it disagrees with the

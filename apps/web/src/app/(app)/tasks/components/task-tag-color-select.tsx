@@ -98,7 +98,7 @@ export function TaskTagColorSelect({
           aria-label={title}
           title={title}
           disabled={disabled}
-          className="size-10 shrink-0 md:size-8"
+          className="size-12 shrink-0 md:size-8"
         >
           {swatch ? (
             <TagColorSwatch color={swatch} />

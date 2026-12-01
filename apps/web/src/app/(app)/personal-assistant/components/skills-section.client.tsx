@@ -147,12 +147,12 @@ export function SkillsSection({
   }
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-6">
       <ul className="grid gap-2 sm:grid-cols-2">
         {(version?.skills ?? []).map((skill) => (
           <li
             key={skill.id}
-            className="bg-card-background flex flex-col gap-1 rounded-lg px-3 py-2.5 text-sm"
+            className="bg-card-background flex flex-col gap-1 rounded-lg px-3 py-3 text-sm"
           >
             <span className="flex items-center justify-between gap-2">
               <span className="truncate font-medium">{skill.name}</span>
@@ -168,12 +168,12 @@ export function SkillsSection({
         {installed.map((skill) => (
           <li
             key={skill.id}
-            className="flex flex-col gap-1 rounded-lg border px-3 py-2.5 text-sm"
+            className="flex flex-col gap-1 rounded-lg border px-3 py-3 text-sm"
           >
-            {/* `gap-5`: with a long name the link's hit area reaches 14px
+            {/* `gap-6`: with a long name the link's hit area reaches 14px
                 right and the remove button's 6px left, so they meet at 20px. */}
-            <span className="flex items-center justify-between gap-5">
-              <span className="flex min-w-0 items-center gap-1.5">
+            <span className="flex items-center justify-between gap-6">
+              <span className="flex min-w-0 items-center gap-2">
                 <span className="truncate font-medium">{skill.name}</span>
                 <a
                   href={skill.sourceUrl}
@@ -189,12 +189,12 @@ export function SkillsSection({
                 type="button"
                 variant="ghost"
                 size="icon"
-                className="hit-area -my-1 -mr-1.5 size-7"
+                className="hit-area -my-1 -mr-2 size-8"
                 aria-label={t("remove")}
                 disabled={isPending}
                 onClick={() => remove(skill)}
               >
-                <Trash2 aria-hidden className="size-3.5" />
+                <Trash2 aria-hidden className="size-4" />
               </Button>
             </span>
             <span className="text-muted-foreground line-clamp-2 text-xs">
@@ -209,9 +209,9 @@ export function SkillsSection({
           type="button"
           onClick={() => setAdding((value) => !value)}
           aria-expanded={adding}
-          className="text-muted-foreground press hover:text-foreground inline-flex items-center gap-1.5 text-sm"
+          className="text-muted-foreground press hover:text-foreground inline-flex items-center gap-2 text-sm"
         >
-          <Plus aria-hidden className="size-3.5" />
+          <Plus aria-hidden className="size-4" />
           {t("addTitle")}
         </button>
         {adding ? (
@@ -240,7 +240,7 @@ export function SkillsSection({
             </form>
             {candidates.length > 0 ? (
               <div className="mt-2 rounded-md border">
-                <p className="text-muted-foreground border-b px-3 py-1.5 text-xs">
+                <p className="text-muted-foreground border-b px-3 py-2 text-xs">
                   {t("pickOne", { count: candidates.length })}
                 </p>
                 <ul className="divide-y">
@@ -292,7 +292,7 @@ export function SkillsSection({
                 variant="outline"
                 disabled={isPending || !query.trim()}
               >
-                <Search aria-hidden className="size-3.5" />
+                <Search aria-hidden className="size-4" />
                 {t("search")}
               </Button>
             </form>
@@ -317,7 +317,7 @@ export function SkillsSection({
                   }));
               return (
                 <div className="mt-2 rounded-md border">
-                  <p className="text-muted-foreground flex items-center justify-between border-b px-3 py-1.5 text-xs">
+                  <p className="text-muted-foreground flex items-center justify-between border-b px-3 py-2 text-xs">
                     <span>
                       {results
                         ? t("searchResults", { count: results.length })
@@ -380,7 +380,7 @@ export function SkillsSection({
                           className="text-muted-foreground hover:text-foreground"
                           aria-label={row.id}
                         >
-                          <ExternalLink aria-hidden className="size-3.5" />
+                          <ExternalLink aria-hidden className="size-4" />
                         </a>
                         <Button
                           type="button"

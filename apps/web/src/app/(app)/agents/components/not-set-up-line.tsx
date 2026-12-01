@@ -32,13 +32,13 @@ export async function NotSetUpLine({
         {notSetUp.length > 0 ? t("notSetUpTitle") : t("teamEmpty")}
       </span>
       {notSetUp.length > 0 ? (
-        <ul className="flex flex-wrap items-center gap-1.5">
+        <ul className="flex flex-wrap items-center gap-2">
           {notSetUp.map((member) => (
             <li
               key={member.userId}
-              className="border-border bg-background text-foreground flex items-center gap-1.5 rounded-full border py-0.5 ps-0.5 pe-2.5 text-xs"
+              className="border-border bg-background text-foreground flex items-center gap-2 rounded-full border py-1 ps-1 pe-3 text-xs"
             >
-              <PersonAvatar person={member} className="size-5" />
+              <PersonAvatar person={member} className="size-6" />
               {member.name}
             </li>
           ))}

@@ -104,8 +104,8 @@ export function DataRoomColleagues({
       ) : !members.data ? (
         <div className="grid gap-2" role="status">
           <span className="sr-only">{t("loading")}</span>
-          <Skeleton className="h-5 w-1/2" />
-          <Skeleton className="h-5 w-1/3" />
+          <Skeleton className="h-6 w-1/2" />
+          <Skeleton className="h-6 w-1/3" />
         </div>
       ) : (
         <>

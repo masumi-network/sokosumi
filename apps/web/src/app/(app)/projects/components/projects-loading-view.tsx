@@ -32,7 +32,7 @@ export function ProjectsLoadingView() {
   return (
     <div
       data-testid="projects-loading"
-      className={cn("flex flex-col gap-5", LIST_MOBILE_CREATE_FAB_CLEARANCE)}
+      className={cn("flex flex-col gap-6", LIST_MOBILE_CREATE_FAB_CLEARANCE)}
     >
       <div
         data-testid="projects-loading-toolbar"
@@ -42,13 +42,13 @@ export function ProjectsLoadingView() {
             (locale flash). */}
         <Skeleton
           data-testid="projects-loading-state"
-          className="h-10 w-52 shrink-0 rounded-md"
+          className="h-12 w-52 shrink-0 rounded-md"
         />
         <PageSearchActions>
-          <Skeleton className="h-10 min-w-36 flex-1 rounded-md @2xl/page-toolbar:h-8 @2xl/page-toolbar:w-64 @2xl/page-toolbar:flex-none" />
+          <Skeleton className="h-12 min-w-36 flex-1 rounded-md @2xl/page-toolbar:h-8 @2xl/page-toolbar:w-64 @2xl/page-toolbar:flex-none" />
           <Skeleton
             data-testid="projects-loading-create"
-            className="hidden h-10 w-[8.25rem] shrink-0 rounded-md md:inline-flex"
+            className="hidden h-12 w-[8.25rem] shrink-0 rounded-md md:inline-flex"
           />
         </PageSearchActions>
       </div>
@@ -88,15 +88,15 @@ function ProjectListItemSkeleton() {
           <Skeleton className="size-8 shrink-0 rounded-lg" />
           <Skeleton className="h-4 w-40 max-w-full" />
         </div>
-        <div className="flex flex-col gap-1.5">
-          <Skeleton className="h-3.5 w-full" />
-          <Skeleton className="h-3.5 w-2/3" />
+        <div className="flex flex-col gap-2">
+          <Skeleton className="h-4 w-full" />
+          <Skeleton className="h-4 w-2/3" />
         </div>
 
         {/* One pill, not two: the jobs pill is dropped at zero, so most cards
             carry a single count plus the activity stamp. */}
         <div className="flex items-center justify-between gap-2">
-          <Skeleton className="h-5 w-10 rounded-full" />
+          <Skeleton className="h-6 w-12 rounded-full" />
           <Skeleton className="h-4 w-16" />
         </div>
       </div>

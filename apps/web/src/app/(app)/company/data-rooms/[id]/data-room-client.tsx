@@ -75,14 +75,14 @@ export function DataRoomClient({ roomId }: { roomId: string }) {
         description={t("loadFailedDescription")}
         action={
           <div className="flex flex-wrap justify-center gap-2">
-            <Button asChild variant="outline" className="min-h-11 md:min-h-10">
+            <Button asChild variant="outline" className="min-h-12 md:min-h-12">
               <Link href="/company/data-rooms">
                 <ArrowLeft aria-hidden />
                 {t("backToRooms")}
               </Link>
             </Button>
             <Button
-              className="min-h-11 md:min-h-10"
+              className="min-h-12 md:min-h-12"
               onClick={() => void query.refetch()}
             >
               {t("retry")}
@@ -95,7 +95,7 @@ export function DataRoomClient({ roomId }: { roomId: string }) {
     return (
       <div className="grid gap-3 p-4" role="status">
         <span className="sr-only">{t("loading")}</span>
-        <Skeleton className="h-10 w-1/2" />
+        <Skeleton className="h-12 w-1/2" />
         <Skeleton className="h-40 w-full" />
       </div>
     );
@@ -121,8 +121,8 @@ export function DataRoomClient({ roomId }: { roomId: string }) {
             <ArrowLeft className="size-4" />
           </Link>
         </Button>
-        <span className="bg-muted flex size-10 shrink-0 items-center justify-center rounded-lg">
-          <LockKeyhole aria-hidden className="size-5" />
+        <span className="bg-muted flex size-12 shrink-0 items-center justify-center rounded-lg">
+          <LockKeyhole aria-hidden className="size-6" />
         </span>
         <div className="min-w-0 flex-1">
           <h1 className="truncate text-lg font-semibold">{name}</h1>
@@ -134,7 +134,7 @@ export function DataRoomClient({ roomId }: { roomId: string }) {
           </p>
         </div>
         {/* The room is this folder in Files: the one place to add, move or rename its files. */}
-        <Button asChild variant="outline" size="sm" className="max-md:size-10">
+        <Button asChild variant="outline" size="sm" className="max-md:size-12">
           <Link
             href={`/drive?view=workspace&folder=${encodeURIComponent(room.folderPath)}`}
           >
@@ -147,7 +147,7 @@ export function DataRoomClient({ roomId }: { roomId: string }) {
           variant="outline"
           size="sm"
           // An icon on a phone, so the name and privacy line keep the row.
-          className="max-md:size-10"
+          className="max-md:size-12"
           disabled={!link}
           onClick={() => void copy(link)}
         >

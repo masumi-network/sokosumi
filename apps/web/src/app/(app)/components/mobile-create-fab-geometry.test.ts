@@ -17,9 +17,7 @@ describe("mobileCreateFabBottom", () => {
 });
 
 describe("LIST_MOBILE_CREATE_FAB_CLEARANCE", () => {
-  it("pads for size-14 FAB plus gap and clears padding at md+", () => {
-    expect(LIST_MOBILE_CREATE_FAB_CLEARANCE).toBe(
-      "pb-[calc(3.5rem+1rem)] md:pb-0",
-    );
+  it("pads for size-16 FAB plus gap and clears padding at md+", () => {
+    expect(LIST_MOBILE_CREATE_FAB_CLEARANCE).toBe("pb-20 md:pb-0");
   });
 });

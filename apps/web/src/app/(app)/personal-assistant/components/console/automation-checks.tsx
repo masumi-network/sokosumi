@@ -28,12 +28,12 @@ export function AutomationChecks({
     <div className="space-y-3">
       {late.length > 0 ? (
         <p className="text-destructive flex items-start gap-2 text-sm">
-          <AlertTriangle aria-hidden className="mt-0.5 size-4 shrink-0" />
+          <AlertTriangle aria-hidden className="mt-1 size-4 shrink-0" />
           <span>{t("lateWarning", { count: late.length })}</span>
         </p>
       ) : (
         <p className="text-muted-foreground flex items-start gap-2 text-sm">
-          <CheckCircle2 aria-hidden className="mt-0.5 size-4 shrink-0" />
+          <CheckCircle2 aria-hidden className="mt-1 size-4 shrink-0" />
           <span>
             {t("lastSelfStarted", { when: when(checks.lastSelfStartedAt) })}
           </span>

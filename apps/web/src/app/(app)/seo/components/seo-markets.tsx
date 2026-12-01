@@ -121,7 +121,7 @@ export function SeoMarkets({
       <details
         open={Boolean(candidates.length || foreign.length || versions?.length)}
       >
-        <SeoFoldSummary className="min-h-11 justify-between gap-3 px-2">
+        <SeoFoldSummary className="min-h-12 justify-between gap-3 px-2">
           <span className="flex min-w-0 flex-wrap items-baseline gap-x-3">
             <span className="font-semibold">{t("title")}</span>
             {onlyPage && (

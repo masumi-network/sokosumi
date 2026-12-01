@@ -72,7 +72,7 @@ export function PinnedMessagesHeaderButton({
       aria-label={openLabel}
       aria-expanded={isOpen}
       data-testid="pinned-messages-trigger"
-      className="size-10 md:size-8"
+      className="size-12 md:size-8"
       onClick={onToggle}
     >
       <Pin className="size-4" />
@@ -181,7 +181,7 @@ export function PinnedMessagesPanel({
               type="button"
               variant="ghost"
               size="icon"
-              className="text-muted-foreground relative z-[1] size-10 md:size-8 shrink-0"
+              className="text-muted-foreground relative z-[1] size-12 md:size-8 shrink-0"
               aria-label={labels.unpin}
               onClick={() => {
                 // The row leaves at once and comes back if the write is refused.
@@ -252,7 +252,7 @@ export function PinnedMessagesPanel({
                   {isJumping ? (
                     <span className="text-muted-foreground flex shrink-0 items-center self-center">
                       <Loader2
-                        className="size-3.5 animate-spin motion-reduce:animate-pulse"
+                        className="size-4 animate-spin motion-reduce:animate-pulse"
                         aria-hidden
                       />
                       <span className="sr-only">{labels.jumping}</span>
@@ -275,7 +275,7 @@ export function PinnedMessagesPanel({
                   className={cn(
                     "pointer-events-none relative z-[1] mt-1 line-clamp-6 text-sm [&_:is(a,button,input:enabled,select,textarea,summary,audio,video,[role=button],[tabindex],[data-slot=hover-card-trigger],pre,.overflow-x-auto)]:pointer-events-auto",
                     quoteOnly &&
-                      "border-border text-muted-foreground border-l-2 pl-2.5",
+                      "border-border text-muted-foreground border-l-2 pl-3",
                   )}
                 >
                   <ChannelMessageText

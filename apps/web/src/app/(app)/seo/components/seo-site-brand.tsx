@@ -50,7 +50,7 @@ export function SeoSiteBrand({
       title={t("traffic.brandSplit")}
       description={terms.length ? t("traffic.brandSplitHelp") : undefined}
     >
-      <div className={cn(HOLDER_ITEM_CLASS, "space-y-4 p-4 sm:p-5")}>
+      <div className={cn(HOLDER_ITEM_CLASS, "space-y-4 p-4 sm:p-6")}>
         {split ? (
           <>
             <dl className="flex flex-wrap gap-3">
@@ -119,7 +119,7 @@ export function SeoSiteBrand({
           // screen reader.
           <div role="status" className="space-y-3">
             <p className="sr-only">{t("siteTraffic.brandLoading")}</p>
-            <Skeleton className="h-7 w-64 max-w-full" />
+            <Skeleton className="h-8 w-64 max-w-full" />
             <Skeleton className="h-40 w-full" />
           </div>
         ) : (

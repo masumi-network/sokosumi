@@ -29,7 +29,7 @@ export function NotificationUnreadRail({
   return (
     <span
       className={cn(
-        "w-0.5 shrink-0 self-stretch",
+        "w-1 shrink-0 self-stretch",
         isRead
           ? "bg-transparent"
           : "bg-foreground forced-colors:bg-[Highlight]",

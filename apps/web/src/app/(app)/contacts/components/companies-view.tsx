@@ -63,7 +63,7 @@ import {
 
 /** Core returns at most this many companies per read. */
 const LIMIT = 500;
-const CONTROL = "h-10 md:h-8";
+const CONTROL = "h-12 md:h-8";
 
 type CompanySort = NonNullable<CompanyQuery["sort"]>;
 type Dialog =
@@ -333,7 +333,7 @@ export function CompaniesView({
             <Table>
               <TableHeader>
                 <TableRow>
-                  <TableHead className="w-10 ps-4">
+                  <TableHead className="w-12 ps-4">
                     <Checkbox
                       aria-label={t("selectAll")}
                       checked={
@@ -491,7 +491,7 @@ function SortHead({
         )}
       >
         {label}
-        {active ? <ArrowDown aria-hidden className="size-3.5" /> : null}
+        {active ? <ArrowDown aria-hidden className="size-4" /> : null}
       </button>
     </TableHead>
   );
@@ -547,7 +547,7 @@ function CompanyRow({
       </TableCell>
       <TableCell className="text-end tabular-nums">{company.people}</TableCell>
       <TableCell className="hidden sm:table-cell">
-        <span className="inline-flex items-center gap-1.5">
+        <span className="inline-flex items-center gap-2">
           <Dot className={WARMTH_DOT[company.warmth]} />
           {warmth}
         </span>

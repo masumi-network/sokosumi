@@ -39,7 +39,7 @@ export function JobsListHeader({
       <div className="max-md:hidden @4xl/jobs-panes:hidden">
         <Link
           href={disabled ? "/agents" : `/agents/${agent.id}`}
-          className="text-muted-foreground hover:text-foreground focus-visible:ring-ring inline-flex w-fit max-w-full items-center gap-1.5 rounded-sm text-sm transition-colors outline-none focus-visible:ring-2"
+          className="text-muted-foreground hover:text-foreground focus-visible:ring-ring inline-flex w-fit max-w-full items-center gap-2 rounded-sm text-sm transition-colors outline-none focus-visible:ring-2"
         >
           <ArrowLeft className="size-4 shrink-0" aria-hidden />
           <span className="truncate">
@@ -48,16 +48,14 @@ export function JobsListHeader({
         </Link>
       </div>
       <div className="flex min-w-0 items-center gap-3">
-        <div className="border-border bg-card-background flex size-10 shrink-0 items-center justify-center rounded-lg border">
+        <div className="border-border bg-card-background flex size-12 shrink-0 items-center justify-center rounded-lg border">
           <AgentIcon
             agent={{ name, icon: getAgentResolvedIcon(agent) }}
-            className="size-5"
+            className="size-6"
           />
         </div>
         <div className="min-w-0">
-          <h1 className="truncate text-base leading-tight font-semibold">
-            {name}
-          </h1>
+          <h1 className="truncate text-base leading-5 font-semibold">{name}</h1>
           <div className="text-muted-foreground flex flex-wrap items-center gap-x-2 gap-y-1 text-sm">
             <p>
               {total === undefined

@@ -165,7 +165,7 @@ export function DataRoomContents({
           return (
             <li
               key={row.path}
-              className="flex min-w-0 items-center gap-2 py-1.5 pe-2"
+              className="flex min-w-0 items-center gap-2 py-2 pe-2"
               style={{ paddingInlineStart: `${16 + row.depth * 16}px` }}
             >
               <Icon
@@ -179,7 +179,7 @@ export function DataRoomContents({
                 type="button"
                 variant="ghost"
                 size="icon"
-                className="size-10 md:size-8"
+                className="size-12 md:size-8"
                 aria-label={t("moveUp", { name: row.name })}
                 onClick={() =>
                   setOrder((current) => moveRow(current, row.path, -1))
@@ -191,7 +191,7 @@ export function DataRoomContents({
                 type="button"
                 variant="ghost"
                 size="icon"
-                className="size-10 md:size-8"
+                className="size-12 md:size-8"
                 aria-label={t("moveDown", { name: row.name })}
                 onClick={() =>
                   setOrder((current) => moveRow(current, row.path, 1))

@@ -89,8 +89,8 @@ export function DataRoomsList({ organizationId }: { organizationId: string }) {
       <div className={cn(HOLDER_CLASS, "flex flex-col gap-2")}>
         {rooms.isPending ? (
           <>
-            <Skeleton className="h-14 w-full" />
-            <Skeleton className="h-14 w-full" />
+            <Skeleton className="h-16 w-full" />
+            <Skeleton className="h-16 w-full" />
           </>
         ) : list.length === 0 ? (
           <EmptyState
@@ -114,14 +114,14 @@ export function DataRoomsList({ organizationId }: { organizationId: string }) {
                 className={cn(
                   HOLDER_ITEM_CLASS,
                   HOLDER_ITEM_HOVER_CLASS,
-                  "flex min-h-14 items-center gap-2 pr-2",
+                  "flex min-h-16 items-center gap-2 pr-2",
                 )}
               >
                 <Link
                   href={`/company/data-rooms/${encodeURIComponent(room.id)}`}
                   className="focus-visible:ring-ring flex min-w-0 flex-1 items-center gap-3 rounded-lg py-2 pl-3 outline-none focus-visible:ring-2"
                 >
-                  <span className="bg-quinary text-muted-foreground flex size-9 shrink-0 items-center justify-center rounded-md">
+                  <span className="bg-quinary text-muted-foreground flex size-8 shrink-0 items-center justify-center rounded-md">
                     <LockKeyhole aria-hidden className="size-4" />
                   </span>
                   <span className="flex min-w-0 flex-1 flex-col">
@@ -252,7 +252,7 @@ function MakeRoomDialog({
             </label>
           </RadioGroup>
           {mode === "new" ? (
-            <div className="grid gap-1.5">
+            <div className="grid gap-2">
               <Label htmlFor="company-room-name">{t("name")}</Label>
               <Input
                 id="company-room-name"
@@ -265,7 +265,7 @@ function MakeRoomDialog({
               </p>
             </div>
           ) : (
-            <div className="grid gap-1.5">
+            <div className="grid gap-2">
               <Label>{t("folder")}</Label>
               <Select value={folder} onValueChange={setFolder}>
                 <SelectTrigger>

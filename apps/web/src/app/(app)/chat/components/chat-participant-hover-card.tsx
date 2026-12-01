@@ -94,7 +94,7 @@ export function ChatMessageSenderName({
         }
       >
         {isAgent ? (
-          <Bot className="text-muted-foreground size-3.5 shrink-0" />
+          <Bot className="text-muted-foreground size-4 shrink-0" />
         ) : null}
         <span className="truncate">{sender.name}</span>
       </span>
@@ -180,7 +180,7 @@ function renderHoverTrigger({
         ref={triggerRef}
         style={style}
         className={cn(
-          "relative inline-flex w-fit max-w-full cursor-pointer self-start p-0 leading-none",
+          "relative inline-flex w-fit max-w-full cursor-pointer self-start p-0",
           className,
         )}
         onPointerEnter={onPointerEnter}
@@ -199,7 +199,7 @@ function renderHoverTrigger({
       aria-label={profileName}
       style={style}
       className={cn(
-        "relative inline-flex w-fit max-w-full cursor-pointer self-start p-0 leading-none outline-none focus-visible:ring-2 focus-visible:ring-ring",
+        "relative inline-flex w-fit max-w-full cursor-pointer self-start p-0 outline-none focus-visible:ring-2 focus-visible:ring-ring",
         className,
       )}
       onPointerEnter={onPointerEnter}
@@ -364,7 +364,7 @@ export function ChatParticipantHoverCard({
               </Avatar>
             )}
             <LiveMemberPresenceDot
-              className="absolute -right-0.5 -bottom-0.5 size-3"
+              className="absolute -right-1 -bottom-1 size-3"
               fallback={profile.presence}
               ground="popover"
               isCoworker={isAi}
@@ -372,11 +372,11 @@ export function ChatParticipantHoverCard({
             />
           </div>
           <div className="min-w-0 flex-1 space-y-1">
-            <div className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-1">
+            <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
               <p className="truncate text-sm font-semibold">{profile.name}</p>
               {isAi ? (
                 <AiCoworkerIcon
-                  className="size-3.5 shrink-0"
+                  className="size-4 shrink-0"
                   label={isSokoBot ? t("personalAssistantBadge") : undefined}
                 />
               ) : null}

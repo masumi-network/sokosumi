@@ -469,7 +469,7 @@ export function TasksViewFilters({
                 className="bg-muted text-foreground inline-flex min-h-8 shrink-0 items-center rounded-full ps-3 text-sm"
               >
                 {chip.id === "tag" && filters.tag && (
-                  <span className="me-1.5 flex">
+                  <span className="me-2 flex">
                     {tagOptions.find((item) => item.value === filters.tag)
                       ?.mark ?? <TaskTagDot id={filters.tag} />}
                   </span>

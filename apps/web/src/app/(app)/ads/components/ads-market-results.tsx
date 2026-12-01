@@ -48,7 +48,7 @@ export async function AdsMarketResults({ projectId }: AdsMarketResultsProps) {
   }
 
   return (
-    <div className="flex flex-col gap-10">
+    <div className="flex flex-col gap-12">
       <section
         aria-labelledby="ads-market-keywords-title"
         className="flex flex-col gap-4"

@@ -54,7 +54,7 @@ function BotRow({
         <BotFace
           imageUrl={bot.avatarImageUrl}
           seed={bot.seed}
-          className={cn("size-10", muted && "opacity-60")}
+          className={cn("size-12", muted && "opacity-60")}
         />
         <div className="flex min-w-0 flex-col gap-1">
           <span className="text-foreground truncate font-medium">{name}</span>
@@ -74,7 +74,7 @@ function BotRow({
 
 function Owner({ bot, t }: { bot: ManagedBot; t: DirectoryT }) {
   return (
-    <span className="flex min-w-0 items-center gap-1.5">
+    <span className="flex min-w-0 items-center gap-2">
       {bot.owner.kind === "you" ? (
         <PersonAvatar person={bot.owner} className="size-4" />
       ) : null}

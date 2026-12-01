@@ -38,13 +38,13 @@ export function ProjectScopeActivity({
       aria-busy={activity.isPending || undefined}
       className="flex min-h-0 min-w-0 flex-col border-s"
     >
-      <h2 className="text-muted-foreground flex min-h-10 shrink-0 items-center border-b px-3 text-sm font-medium">
+      <h2 className="text-muted-foreground flex min-h-12 shrink-0 items-center border-b px-3 text-sm font-medium">
         {t("title")}
       </h2>
       {activity.isPending ? (
         <Skeleton aria-hidden className="mx-4 my-3 h-4 w-2/3" />
       ) : activity.isSuccess && activity.data.length > 0 ? (
-        <ul className="app-scrollbar min-h-0 max-h-96 overflow-y-auto overscroll-contain scroll-py-1.5 p-1.5">
+        <ul className="app-scrollbar min-h-0 max-h-96 overflow-y-auto overscroll-contain scroll-py-2 p-2">
           {activity.data.map((item) => (
             <li key={item.id}>
               <ProjectActivityRow

@@ -36,12 +36,12 @@ export const ROOM_SHELL_COLUMN_CLASSNAME =
   "flex min-h-0 min-w-0 flex-1 flex-col";
 
 /**
- * Spans the section, outside the reading column. px-3.5 is the list's px-5 less
- * the title's own px-1.5: where the column fills the section, the title's mark
+ * Spans the section, outside the reading column. px-4 is the list's px-6 less
+ * the title's own px-2: where the column fills the section, the title's mark
  * starts at the avatars' left edge.
  */
 export const ROOM_SHELL_DESKTOP_HEADER_CLASSNAME =
-  "flex h-16 shrink-0 items-center justify-between gap-4 border-b px-3.5";
+  "flex h-16 shrink-0 items-center justify-between gap-4 border-b px-4";
 
 /** Empty desktop header slot (Instant). Same outer box as live header. */
 export const ROOM_SHELL_DESKTOP_HEADER_SLOT_CLASSNAME =

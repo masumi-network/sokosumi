@@ -61,18 +61,18 @@ export function ChatSidebarSectionHeader({
         screenReaderNote={attentionLabel}
         className={cn(
           attention && "text-foreground font-semibold",
-          trailingCount === 1 && "pr-9",
+          trailingCount === 1 && "pr-8",
           trailingCount >= 2 && "pr-20",
           trailingCount === 0 && "md:pr-0",
           trailingCount === 1 && "md:pr-8",
-          trailingCount >= 2 && "md:pr-14",
+          trailingCount >= 2 && "md:pr-16",
         )}
       />
       {inlineAction ? (
         <div className="-me-1 flex shrink-0 items-center">{inlineAction}</div>
       ) : null}
       {trailingCount > 0 ? (
-        <div className="absolute top-1/2 right-1 flex -translate-y-1/2 items-center gap-3.5 md:gap-0">
+        <div className="absolute top-1/2 right-1 flex -translate-y-1/2 items-center gap-4 md:gap-0">
           {secondaryAction}
           {createAction}
         </div>

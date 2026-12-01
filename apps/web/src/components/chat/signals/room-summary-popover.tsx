@@ -60,7 +60,7 @@ export function RoomSummaryPopover({
       <PopoverTrigger asChild>
         <button
           type="button"
-          className="text-foreground shrink-0 rounded-md px-1.5 py-0.5 text-sm font-medium underline underline-offset-4"
+          className="text-foreground shrink-0 rounded-md px-2 py-1 text-sm font-medium underline underline-offset-4"
           data-testid="room-summary-trigger"
         >
           {t("summarize")}

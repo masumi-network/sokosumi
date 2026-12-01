@@ -62,8 +62,8 @@ export function SokoBotBriefCard({
       data-testid="soko-bot-brief-card"
       className="bg-background w-full max-w-2xl rounded-lg border"
     >
-      <header className="text-muted-foreground flex items-center gap-1.5 border-b px-4 py-2 text-xs">
-        <Icon aria-hidden className="size-3.5" />
+      <header className="text-muted-foreground flex items-center gap-2 border-b px-4 py-2 text-xs">
+        <Icon aria-hidden className="size-4" />
         <span className="text-foreground font-medium">{title}</span>
         <span aria-hidden>·</span>
         <time dateTime={new Date(createdAt).toISOString()}>
@@ -88,7 +88,7 @@ export function SokoBotBriefCard({
             {renderMarkdown(brief.headline)}
           </div>
           {brief.sections.map((section) => (
-            <section key={section.title} className="space-y-1.5">
+            <section key={section.title} className="space-y-2">
               <h4 className="text-muted-foreground text-2xs font-medium tracking-wide uppercase">
                 {section.title}
               </h4>
@@ -96,11 +96,11 @@ export function SokoBotBriefCard({
             </section>
           ))}
           {brief.numbers.length > 0 ? (
-            <ul className="flex flex-wrap gap-1.5">
+            <ul className="flex flex-wrap gap-2">
               {brief.numbers.map((item) => (
                 <li
                   key={item}
-                  className="bg-muted text-muted-foreground rounded-md px-2 py-0.5 text-xs tabular-nums"
+                  className="bg-muted text-muted-foreground rounded-md px-2 py-1 text-xs tabular-nums"
                 >
                   {item}
                 </li>

@@ -81,13 +81,13 @@ export function NewsletterSignupDesigner({
               >
                 <TabsTrigger
                   value="hosted"
-                  className="h-auto min-h-10 min-w-0 whitespace-normal"
+                  className="h-auto min-h-12 min-w-0 whitespace-normal"
                 >
                   {t("hostedPage")}
                 </TabsTrigger>
                 <TabsTrigger
                   value="embed"
-                  className="h-auto min-h-10 min-w-0 whitespace-normal"
+                  className="h-auto min-h-12 min-w-0 whitespace-normal"
                 >
                   {t("embedTitle")}
                 </TabsTrigger>

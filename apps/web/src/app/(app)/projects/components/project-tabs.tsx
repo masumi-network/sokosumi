@@ -96,7 +96,7 @@ export function ProjectTabs({
       className="border-border border-b"
       data-hydrating={hydrating || undefined}
     >
-      <ul className="-mb-px flex flex-wrap items-center gap-x-5 text-sm">
+      <ul className="-mb-px flex flex-wrap items-center gap-x-6 text-sm">
         {tabs.map((tab) => {
           const isActive = tab.id === activeId;
           const item = (
@@ -105,7 +105,7 @@ export function ProjectTabs({
                 ref={isActive ? focusIfDropped : undefined}
                 aria-current={isActive ? "page" : undefined}
                 className={cn(
-                  "relative -mb-px flex items-center gap-2 border-b-2 py-2.5 whitespace-nowrap transition-colors",
+                  "relative -mb-px flex items-center gap-2 border-b-2 py-3 whitespace-nowrap transition-colors",
                   // No radius: the corners belong to the indicator too, and a
                   // rounded 2px bar under a word reads as a pill rather than
                   // as an underline.
@@ -181,7 +181,7 @@ function TabPendingUnderline() {
       aria-hidden
       data-pending={pending || undefined}
       className={cn(
-        "bg-muted-foreground pointer-events-none absolute inset-x-0 -bottom-0.5 h-0.5 opacity-0 transition-opacity",
+        "bg-muted-foreground pointer-events-none absolute inset-x-0 -bottom-1 h-1 opacity-0 transition-opacity",
         pending && "opacity-100 motion-safe:animate-pulse",
       )}
     />

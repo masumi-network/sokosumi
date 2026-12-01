@@ -73,23 +73,19 @@ export async function AdminSchedulesPanel({
                   <table className="w-full text-xs">
                     <thead className="text-muted-foreground border-b text-left">
                       <tr>
-                        <th className="px-3 py-1.5 font-medium">
+                        <th className="px-3 py-2 font-medium">
                           {t("scheduledFor")}
                         </th>
-                        <th className="px-3 py-1.5 font-medium">
-                          {t("status")}
-                        </th>
-                        <th className="px-3 py-1.5 font-medium">
+                        <th className="px-3 py-2 font-medium">{t("status")}</th>
+                        <th className="px-3 py-2 font-medium">
                           {t("attempt")}
                         </th>
-                        <th className="px-3 py-1.5 font-medium">{t("turn")}</th>
-                        <th className="px-3 py-1.5 font-medium">
+                        <th className="px-3 py-2 font-medium">{t("turn")}</th>
+                        <th className="px-3 py-2 font-medium">
                           {t("completedAt")}
                         </th>
-                        <th className="px-3 py-1.5 font-medium">
-                          {t("error")}
-                        </th>
-                        <th className="px-3 py-1.5 font-medium">
+                        <th className="px-3 py-2 font-medium">{t("error")}</th>
+                        <th className="px-3 py-2 font-medium">
                           {t("actions")}
                         </th>
                       </tr>
@@ -97,27 +93,27 @@ export async function AdminSchedulesPanel({
                     <tbody className="divide-y">
                       {schedule.runs.map((run) => (
                         <tr key={run.id}>
-                          <td className="px-3 py-1.5 tabular-nums">
+                          <td className="px-3 py-2 tabular-nums">
                             {dateTime(run.scheduledFor)}
                           </td>
-                          <td className="px-3 py-1.5">
+                          <td className="px-3 py-2">
                             <ScheduleRunStatusBadge status={run.status} />
                           </td>
-                          <td className="px-3 py-1.5 tabular-nums">
+                          <td className="px-3 py-2 tabular-nums">
                             {run.attempt}
                           </td>
-                          <td className="text-muted-foreground px-3 py-1.5 font-mono">
+                          <td className="text-muted-foreground px-3 py-2 font-mono">
                             {run.turnId ? run.turnId.slice(0, 8) : "—"}
                           </td>
-                          <td className="px-3 py-1.5 tabular-nums">
+                          <td className="px-3 py-2 tabular-nums">
                             {dateTime(run.completedAt)}
                           </td>
-                          <td className="text-semantic-destructive px-3 py-1.5">
+                          <td className="text-semantic-destructive px-3 py-2">
                             {run.errorKind
                               ? `${run.errorKind}${run.errorDetail ? `: ${run.errorDetail}` : ""}`
                               : ""}
                           </td>
-                          <td className="px-3 py-1.5">
+                          <td className="px-3 py-2">
                             {run.status === "FAILED" ||
                             run.status === "DEAD_LETTER" ? (
                               <AdminScheduleAction

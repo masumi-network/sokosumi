@@ -64,7 +64,7 @@ const TYPED_TIME = /^([01]?\d|2[0-3])[:.]?([0-5]\d)$/;
  * the ring's own colour, and Repeat's one Tab stop is always the chosen chip.
  */
 export const scheduleChipClass =
-  "focus-visible:ring-ring focus-visible:ring-offset-background inline-flex h-7 shrink-0 items-center gap-1.5 rounded-full border px-2.5 text-xs font-medium outline-none transition-colors focus-visible:ring-2 focus-visible:ring-offset-2";
+  "focus-visible:ring-ring focus-visible:ring-offset-background inline-flex h-8 shrink-0 items-center gap-2 rounded-full border px-3 text-xs font-medium outline-none transition-colors focus-visible:ring-2 focus-visible:ring-offset-2";
 
 function chipClass(active: boolean) {
   return cn(
@@ -114,7 +114,7 @@ function Row({
   const labelId = useId();
   const controlsClass = "flex min-w-0 flex-wrap items-center gap-2";
   return (
-    <div className="grid grid-cols-1 items-start gap-x-3 gap-y-1.5 sm:grid-cols-[5rem_1fr]">
+    <div className="grid grid-cols-1 items-start gap-x-3 gap-y-2 sm:grid-cols-[5rem_1fr]">
       <label
         id={labelId}
         htmlFor={htmlFor}
@@ -173,7 +173,7 @@ function MenuChip({
         <button type="button" className={chipClass(false)}>
           <ChipLabel>{label}</ChipLabel>
           <span className="text-foreground">{current?.label}</span>
-          <ChevronDown className="size-3.5" aria-hidden />
+          <ChevronDown className="size-4" aria-hidden />
         </button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="start" className={contentClassName}>
@@ -215,7 +215,7 @@ function TimeChip({
       <PopoverTrigger asChild>
         <button type="button" className={chipClass(false)}>
           <ChipLabel>{t("time")}</ChipLabel>
-          <Clock className="size-3.5" aria-hidden />
+          <Clock className="size-4" aria-hidden />
           <span className="text-foreground tabular-nums">{value}</span>
         </button>
       </PopoverTrigger>
@@ -282,7 +282,7 @@ function TimezoneChip({
       <PopoverTrigger asChild>
         <button type="button" className={chipClass(false)}>
           <ChipLabel>{t("timezone")}</ChipLabel>
-          <Globe className="size-3.5" aria-hidden />
+          <Globe className="size-4" aria-hidden />
           {value}
         </button>
       </PopoverTrigger>
@@ -341,7 +341,7 @@ function DateChip({
       <PopoverTrigger asChild>
         <button type="button" className={chipClass(false)}>
           <ChipLabel>{label}</ChipLabel>
-          <CalendarDays className="size-3.5" aria-hidden />
+          <CalendarDays className="size-4" aria-hidden />
           <span className={cn(selected && "text-foreground")}>
             {selected
               ? formatter.dateTime(selected, {
@@ -461,7 +461,7 @@ export function TaskScheduleWhen({
                 data-weekday={day}
                 aria-pressed={active}
                 aria-label={formatWeekday(day, formatter)}
-                className={cn(chipClass(active), "w-11 justify-center px-0")}
+                className={cn(chipClass(active), "w-12 justify-center px-0")}
                 onClick={() =>
                   set({
                     weekdays: active
@@ -513,7 +513,7 @@ export function TaskScheduleWhen({
                 intervalDays: Math.max(2, Number(event.target.value) || 2),
               })
             }
-            className="h-7 w-16 rounded-full px-3 text-xs tabular-nums"
+            className="h-8 w-16 rounded-full px-3 text-xs tabular-nums"
           />
           <span className="text-muted-foreground text-xs">{t("days")}</span>
           <span className="text-muted-foreground text-xs">{t("starting")}</span>
@@ -608,7 +608,7 @@ export function TaskScheduleWhen({
                     ),
                   })
                 }
-                className="h-7 w-16 rounded-full px-3 text-xs tabular-nums"
+                className="h-8 w-16 rounded-full px-3 text-xs tabular-nums"
               />
               <span className="text-muted-foreground text-xs">{t("runs")}</span>
             </>

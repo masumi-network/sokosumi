@@ -75,7 +75,7 @@ export function Marketplace({ agents }: { agents: CatalogBrowseAgent[] }) {
           value={query}
           onChange={(event) => void setQuery(event.target.value || null)}
           placeholder={t("searchPlaceholder")}
-          className="bg-background h-10 pl-9"
+          className="bg-background h-12 pl-8"
         />
       </label>
       <p role="status" aria-live="polite" className="sr-only">
@@ -93,13 +93,13 @@ export function Marketplace({ agents }: { agents: CatalogBrowseAgent[] }) {
                 href={agentHref(agent) ?? "/agents"}
                 external={agent.kind === "x402"}
                 avatar={
-                  <span className="border-border bg-card-background flex size-10 items-center justify-center rounded-lg border">
+                  <span className="border-border bg-card-background flex size-12 items-center justify-center rounded-lg border">
                     <AgentIcon
                       agent={{
                         name: agent.name,
                         icon: getAgentResolvedIcon(agent),
                       }}
-                      className="size-5"
+                      className="size-6"
                     />
                   </span>
                 }

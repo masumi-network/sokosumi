@@ -242,7 +242,7 @@ export function TaskScheduleCopyProjectPicker({
                 <ProjectAvatar
                   name={project.name}
                   logo={project.logo}
-                  className="size-5 shrink-0"
+                  className="size-6 shrink-0"
                 />
                 <span className="truncate">{project.name}</span>
               </CommandItem>

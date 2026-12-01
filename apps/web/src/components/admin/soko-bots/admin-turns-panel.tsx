@@ -76,14 +76,14 @@ export async function AdminTurnsPanel({ turns }: AdminTurnsPanelProps) {
                     <span className="text-muted-foreground text-xs tabular-nums">
                       {dateTime(turn.createdAt)}
                     </span>
-                    <span className="flex min-w-0 flex-wrap items-center gap-1.5">
+                    <span className="flex min-w-0 flex-wrap items-center gap-2">
                       <TurnStatusBadge status={turn.status} />
                       <TurnRouteBadge route={turn.route} />
                       {turn.qualityScore !== null &&
                       turn.qualityScore !== undefined ? (
                         <span
                           className={cn(
-                            "rounded px-1.5 py-0.5 text-xs font-medium tabular-nums",
+                            "rounded px-2 py-1 text-xs font-medium tabular-nums",
                             turn.qualityScore >= 4
                               ? "bg-quinary text-foreground"
                               : turn.qualityScore >= 3
@@ -95,7 +95,7 @@ export async function AdminTurnsPanel({ turns }: AdminTurnsPanelProps) {
                         </span>
                       ) : null}
                       {turn.versionId ? (
-                        <span className="text-muted-foreground rounded border px-1.5 py-0.5 font-mono text-xs">
+                        <span className="text-muted-foreground rounded border px-2 py-1 font-mono text-xs">
                           {turn.versionId}
                         </span>
                       ) : null}
@@ -127,7 +127,7 @@ export async function AdminTurnsPanel({ turns }: AdminTurnsPanelProps) {
                     </span>
                   </summary>
 
-                  <div className="space-y-5 border-t px-4 py-4">
+                  <div className="space-y-6 border-t px-4 py-4">
                     <div className="flex items-center gap-2 text-xs">
                       <AdminTurnConversation turnId={turn.id} />
                       <span className="text-muted-foreground">
@@ -253,7 +253,7 @@ export async function AdminTurnsPanel({ turns }: AdminTurnsPanelProps) {
                           {classification.rationaleSummary}
                         </p>
                       ) : null}
-                      <div className="flex flex-wrap items-center gap-1.5">
+                      <div className="flex flex-wrap items-center gap-2">
                         <span className="text-muted-foreground text-xs">
                           {t("capabilities")}:
                         </span>
@@ -265,7 +265,7 @@ export async function AdminTurnsPanel({ turns }: AdminTurnsPanelProps) {
                           turn.capabilityNames.map((name) => (
                             <code
                               key={name}
-                              className="bg-muted rounded border px-1.5 py-0.5 font-mono text-xs"
+                              className="bg-muted rounded border px-2 py-1 font-mono text-xs"
                             >
                               {name}
                             </code>

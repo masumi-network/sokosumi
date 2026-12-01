@@ -83,7 +83,7 @@ export function CatchUpView({
         <>
           {isError ? (
             <div className={HOLDER_CLASS}>
-              <div className={cn(HOLDER_ITEM_CLASS, "p-4 md:p-5")}>
+              <div className={cn(HOLDER_ITEM_CLASS, "p-4 md:p-6")}>
                 <div className="flex flex-col items-start gap-2">
                   <p className="text-muted-foreground text-sm">{t("error")}</p>
                   <Button

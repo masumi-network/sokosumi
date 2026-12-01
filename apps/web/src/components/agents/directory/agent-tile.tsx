@@ -50,10 +50,10 @@ export function AgentTile({
       )}
     >
       <div className="flex min-w-0 items-center gap-3">
-        <span className="flex size-10 shrink-0 items-center justify-center">
+        <span className="flex size-12 shrink-0 items-center justify-center">
           {avatar}
         </span>
-        <span className="flex min-w-0 flex-1 items-center gap-1.5">
+        <span className="flex min-w-0 flex-1 items-center gap-2">
           {external ? (
             <a
               href={href}
@@ -81,7 +81,7 @@ export function AgentTile({
         {purpose}
       </p>
       <div className="text-muted-foreground mt-auto flex min-h-8 min-w-0 items-center justify-between gap-3 text-xs">
-        <span className="flex min-w-0 items-center gap-1.5">{meta}</span>
+        <span className="flex min-w-0 items-center gap-2">{meta}</span>
         {action ? <div className="relative z-10 shrink-0">{action}</div> : null}
       </div>
     </div>

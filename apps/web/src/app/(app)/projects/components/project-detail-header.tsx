@@ -27,7 +27,7 @@ export function ProjectDetailHeader({
         <ProjectAvatar
           name={projectName}
           logo={projectLogo}
-          className="size-7 rounded-md text-xs"
+          className="size-8 rounded-md text-xs"
         />
         <h1 className="min-w-0 text-xl leading-7 font-semibold tracking-tight text-balance break-words hyphens-auto">
           {projectName}
@@ -36,7 +36,7 @@ export function ProjectDetailHeader({
 
       {/* 32px controls on a 28px line: pull up by half the difference so
           they centre on the name's first line. */}
-      {actions ? <div className="-mt-0.5 shrink-0">{actions}</div> : null}
+      {actions ? <div className="-mt-1 shrink-0">{actions}</div> : null}
     </div>
   );
 }

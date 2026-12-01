@@ -22,7 +22,7 @@ import { type SeoWorkspaceModel, seoActionKey } from "./use-seo-workspace";
 
 /** A fold under the plan's steps, in the weight of the body text. */
 const FOLD_CLASS =
-  "text-muted-foreground hover:text-foreground -ms-1.5 inline-flex min-h-11 items-center gap-1.5 rounded-md px-1.5 text-xs font-medium";
+  "text-muted-foreground hover:text-foreground -ms-2 inline-flex min-h-12 items-center gap-2 rounded-md px-2 text-xs font-medium";
 /** A long list scrolls inside its frame, so the ways forward under it stay on the page. */
 const SCROLL_CLASS = "max-h-80 overflow-y-auto";
 

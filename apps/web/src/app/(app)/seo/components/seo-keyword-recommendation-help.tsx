@@ -18,7 +18,7 @@ export function SeoKeywordRecommendationHelp() {
       </SeoFoldSummary>
       <div className="text-muted-foreground max-w-prose space-y-2 pt-2 text-xs">
         <p>{result("keywords.shortlist.help.criteria")}</p>
-        <ul className="list-disc space-y-1 ps-5">
+        <ul className="list-disc space-y-1 ps-6">
           <li>{result("keywords.shortlist.help.fit")}</li>
           <li>
             {result("keywords.shortlist.help.difficulty", {

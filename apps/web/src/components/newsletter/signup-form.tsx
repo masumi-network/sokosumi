@@ -72,7 +72,7 @@ export function NewsletterSignupForm({
 
   return (
     <div>
-      <p role="status" className="text-sm leading-relaxed">
+      <p role="status" className="text-sm leading-6">
         {subscribed ? t("success") : null}
       </p>
       {!subscribed ? (
@@ -129,10 +129,10 @@ export function NewsletterSignupForm({
                           }
                           onBlur={field.onBlur}
                           required
-                          className="mt-0.5"
+                          className="mt-1"
                         />
                       </FormControl>
-                      <FormLabel className="text-sm leading-relaxed font-normal">
+                      <FormLabel className="text-sm leading-6 font-normal">
                         {t("consent")}
                       </FormLabel>
                     </div>

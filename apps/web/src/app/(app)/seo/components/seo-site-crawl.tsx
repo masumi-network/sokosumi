@@ -119,7 +119,7 @@ export function SeoSiteCrawl({
         return (
           // A paid continuation may repeat an earlier Snapshot: its own observation keys its fold.
           <details key={row.id} className="border-t">
-            <SeoFoldSummary className="min-h-11 gap-3 px-2 py-2.5 text-sm">
+            <SeoFoldSummary className="min-h-12 gap-3 px-2 py-3 text-sm">
               <span className="font-medium">{t("next.heading")}</span>
               <span className="text-xs text-muted-foreground">
                 <SeoDate report day value={row.observedAt} />
@@ -189,7 +189,7 @@ function Crawled({
         {undecided.length > OPEN_UNDECIDED ? (
           <li>
             <details>
-              <SeoFoldSummary className="min-h-11 gap-3 px-4 py-2.5 text-sm">
+              <SeoFoldSummary className="min-h-12 gap-3 px-4 py-3 text-sm">
                 <UndecidedMark />
                 <span aria-hidden className="w-8 shrink-0" />
                 <span>{t("undecided", { count: undecided.length })}</span>
@@ -202,8 +202,8 @@ function Crawled({
           undecidedRows(false)
         )}
         {view.clear.length > 0 && (
-          <li className="flex items-start gap-3 px-4 py-2.5 text-sm">
-            <span className={cn(MARK_BOX, "mt-0.5")}>
+          <li className="flex items-start gap-3 px-4 py-3 text-sm">
+            <span className={cn(MARK_BOX, "mt-1")}>
               <span className="check-pop stagger-delay flex size-4 items-center justify-center rounded-full bg-semantic-success text-semantic-success-foreground">
                 <Check aria-hidden className="size-3" strokeWidth={3} />
               </span>
@@ -221,7 +221,7 @@ function Crawled({
       </ul>
       {view.otherGaps.length > 0 && (
         <details className="px-2">
-          <SeoFoldSummary className="min-h-11 text-xs text-muted-foreground sm:min-h-9">
+          <SeoFoldSummary className="min-h-12 text-xs text-muted-foreground sm:min-h-8">
             {t("otherGaps")}
           </SeoFoldSummary>
           <ul className="content-rise max-w-prose space-y-2 pb-2 text-xs">
@@ -255,7 +255,7 @@ function undecidedLines(row: Undecided, t: T) {
 function UndecidedMark({ className }: { className?: string }) {
   return (
     <span aria-hidden className={cn(MARK_BOX, className)}>
-      <span className="h-0.5 w-2.5 rounded-full bg-muted-foreground" />
+      <span className="h-1 w-3 rounded-full bg-muted-foreground" />
     </span>
   );
 }
@@ -275,8 +275,8 @@ function UndecidedRow({
 }) {
   const t = useSeoResultTranslations("App.Seo.siteCrawl");
   return (
-    <li className="flex items-start gap-3 px-4 py-2.5 text-sm">
-      <UndecidedMark className="mt-0.5" />
+    <li className="flex items-start gap-3 px-4 py-3 text-sm">
+      <UndecidedMark className="mt-1" />
       {!whole && <span aria-hidden className="w-8 shrink-0" />}
       <div className="min-w-0 flex-1">
         <p>{title}</p>
@@ -314,7 +314,7 @@ function FoundRow({
   return (
     <li>
       <details>
-        <SeoFoldSummary className="min-h-11 gap-3 px-4 py-2.5 text-sm">
+        <SeoFoldSummary className="min-h-12 gap-3 px-4 py-3 text-sm">
           <span aria-hidden className={MARK_BOX}>
             <span
               className={cn(
@@ -343,13 +343,13 @@ function FoundRow({
           </span>
         </SeoFoldSummary>
         {/* On a phone the list starts under the count, not the label: the URLs need the width. */}
-        <div className="content-rise space-y-2 ps-11 pe-4 pb-3 text-sm sm:ps-22">
+        <div className="content-rise space-y-2 ps-12 pe-4 pb-3 text-sm sm:ps-22">
           {/* A list of bare addresses reads as one block; entries with facts need room between them. */}
           <ul
             className={cn(
               row.items.some((item) => item.urls || item.status != null)
                 ? "space-y-2"
-                : "space-y-0.5",
+                : "space-y-1",
             )}
           >
             {shown.map((item) => (

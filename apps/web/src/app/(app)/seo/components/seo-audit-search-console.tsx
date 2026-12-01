@@ -114,7 +114,7 @@ export function SeoAuditSearchConsole({ evidence }: { evidence: Evidence }) {
                     <SeoFoldSummary>
                       {report("actions.evidence")}
                     </SeoFoldSummary>
-                    <ul className="list-disc space-y-1 ps-5">
+                    <ul className="list-disc space-y-1 ps-6">
                       {item.evidence.map((line) => (
                         <li className="break-words" key={line}>
                           {line}
@@ -172,7 +172,7 @@ export function SeoAuditSearchConsole({ evidence }: { evidence: Evidence }) {
           <tbody>
             {topClickedPages.map((page) => (
               <tr key={page.pageUrl} className="border-t">
-                <th scope="row" className="py-1.5 text-start font-normal">
+                <th scope="row" className="py-2 text-start font-normal">
                   <SeoPageLink url={page.pageUrl} />
                 </th>
                 <td className="ps-3 text-end tabular-nums">
@@ -198,7 +198,7 @@ export function SeoAuditSearchConsole({ evidence }: { evidence: Evidence }) {
           key={evidence.taskId + "-urls"}
           className="rounded-md border px-3"
         >
-          <SeoFoldSummary className="min-h-10 font-medium">
+          <SeoFoldSummary className="min-h-12 font-medium">
             {report("reportFiles.auditedUrls")}
           </SeoFoldSummary>
           <ul className="space-y-2">

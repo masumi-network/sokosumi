@@ -39,7 +39,7 @@ export function TaskIdentifierCopy({
           className="text-muted-foreground hover:text-foreground focus-visible:ring-ring inline-flex items-center gap-1 rounded-sm text-sm tabular-nums transition-colors outline-none focus-visible:ring-2"
         >
           {identifier}
-          <Copy className="size-3.5 shrink-0" aria-hidden />
+          <Copy className="size-4 shrink-0" aria-hidden />
         </button>
       </TooltipTrigger>
       <TooltipContent side="top" sideOffset={6}>

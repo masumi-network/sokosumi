@@ -39,7 +39,7 @@ const DRIVE_ITEMS_GRID_CLASS =
  * Not to be confused with the table editor's own toolbar constant: that route
  * has no `@container` ancestor, so it steps on a viewport query instead.
  */
-export const DRIVE_HEADER_CONTROL_CLASS = "h-10 @xl:h-8";
+export const DRIVE_HEADER_CONTROL_CLASS = "h-12 @xl:h-8";
 
 /**
  * The app's large-surface panel: the background and corner every big component
@@ -101,13 +101,13 @@ export function driveItemBodyClass(viewMode: FilesViewMode): string {
 
 export function driveItemIconWellClass(viewMode: FilesViewMode): string {
   return viewMode === "grid"
-    ? "bg-muted flex size-10 shrink-0 items-center justify-center rounded-lg"
+    ? "bg-muted flex size-12 shrink-0 items-center justify-center rounded-lg"
     : "flex size-8 shrink-0 items-center justify-center";
 }
 
-/** Matches Lucide Folder `size-5`; flex centers the svg (keeps 40×48 aspect). */
+/** Matches Lucide Folder `size-6`; flex centers the svg (keeps 40×48 aspect). */
 export const DRIVE_FILE_TYPE_ICON_CLASS =
-  "flex size-5 shrink-0 items-center justify-center [&_svg]:h-5 [&_svg]:w-auto";
+  "flex size-6 shrink-0 items-center justify-center [&_svg]:h-6 [&_svg]:w-auto";
 
 /** Grid: one-line size · date. List: mobile-only row; desktop uses `driveItemMetaDesktopClass`. */
 export function driveItemMetaMobileClass(viewMode: FilesViewMode): string {

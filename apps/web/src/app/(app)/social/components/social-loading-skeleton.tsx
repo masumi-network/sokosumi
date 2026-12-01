@@ -61,8 +61,8 @@ function SocialLoadingChrome({
       <section aria-hidden className="space-y-2">
         {/* Same row as Tasks: content-sized tab pill, action on the right. */}
         <div className="flex flex-row items-center justify-between gap-3">
-          <Skeleton className="h-9 w-64 min-w-0 sm:w-72" />
-          <Skeleton className="h-8 w-14 shrink-0 sm:h-10 sm:w-32" />
+          <Skeleton className="h-8 w-64 min-w-0 sm:w-72" />
+          <Skeleton className="h-8 w-16 shrink-0 sm:h-12 sm:w-32" />
         </div>
         {children}
       </section>
@@ -75,14 +75,14 @@ function CalendarPane() {
     <>
       <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-3 pt-2">
         <div className="flex items-center gap-2 max-sm:w-full">
-          <Skeleton className="size-9 max-sm:hidden" />
-          <Skeleton className="h-5 w-36 max-sm:me-auto" />
-          <Skeleton className="size-9" />
-          <Skeleton className="size-9 sm:hidden" />
+          <Skeleton className="size-8 max-sm:hidden" />
+          <Skeleton className="h-6 w-36 max-sm:me-auto" />
+          <Skeleton className="size-8" />
+          <Skeleton className="size-8 sm:hidden" />
         </div>
         <div className="flex items-center justify-between gap-2 max-sm:w-full">
-          <Skeleton className="h-9 w-32 sm:w-56" />
-          <Skeleton className="h-9 w-24" />
+          <Skeleton className="h-8 w-32 sm:w-56" />
+          <Skeleton className="h-8 w-24" />
         </div>
       </div>
       <div className="border-border overflow-hidden rounded-xl border">
@@ -106,7 +106,7 @@ function CalendarPane() {
             <div
               key={day}
               className={cn(
-                "flex min-w-0 flex-col gap-1.5 border-l p-1.5 first:border-l-0",
+                "flex min-w-0 flex-col gap-2 border-l p-2 first:border-l-0",
                 day >= 3 && "max-sm:hidden",
               )}
             >
@@ -130,14 +130,14 @@ function DraftsPane() {
           className="border-border flex flex-col gap-3 rounded-xl border p-4"
         >
           <div className="flex items-center gap-2">
-            <Skeleton className="size-10 shrink-0 rounded-full" />
+            <Skeleton className="size-12 shrink-0 rounded-full" />
             <div className="min-w-0 flex-1 space-y-2">
               <Skeleton className="h-4 w-32" />
               <Skeleton className="h-3 w-20" />
             </div>
             {/* Live draft cards put the platform mark on the right of the header. */}
             <Skeleton
-              className="size-5 shrink-0 rounded-sm"
+              className="size-6 shrink-0 rounded-sm"
               data-testid="social-loading-platform-mark"
             />
           </div>
@@ -160,7 +160,7 @@ function ListPane() {
         >
           <div className="flex items-center gap-2">
             <Skeleton
-              className="size-9 shrink-0 rounded-md border"
+              className="size-8 shrink-0 rounded-md border"
               data-testid="social-loading-platform-mark"
             />
             <Skeleton className="h-4 w-40" />
@@ -217,20 +217,20 @@ function StatisticsPane() {
 /** The calendar's post card, as blocks: account and time, a line of text, status. */
 function PlaceholderPostCard() {
   return (
-    <div className="border-border flex flex-col gap-1.5 rounded-md border p-1.5">
+    <div className="border-border flex flex-col gap-2 rounded-md border p-2">
       <div className="flex items-center gap-1">
         <Skeleton
           className="size-4 shrink-0 rounded-sm"
           data-testid="social-loading-platform-mark"
         />
         <Skeleton className="h-3 min-w-0 flex-1" />
-        <Skeleton className="h-3 w-10 shrink-0" />
+        <Skeleton className="h-3 w-12 shrink-0" />
       </div>
       <Skeleton className="h-3 w-full" />
       <Skeleton className="h-3 w-2/3" />
       <div className="flex items-center gap-1">
-        <Skeleton className="size-5 rounded-sm" />
-        <Skeleton className="size-5 rounded-full" />
+        <Skeleton className="size-6 rounded-sm" />
+        <Skeleton className="size-6 rounded-full" />
       </div>
     </div>
   );

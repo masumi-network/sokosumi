@@ -89,7 +89,7 @@ export function TaskMetadataPriorityField({
         ROW_TRIGGER_CLASS,
       )}
     >
-      <span className="flex size-5 shrink-0 items-center justify-center">
+      <span className="flex size-6 shrink-0 items-center justify-center">
         <TaskPriorityIcon priority={current} />
       </span>
       <span

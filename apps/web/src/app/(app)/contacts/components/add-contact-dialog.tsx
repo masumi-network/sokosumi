@@ -129,7 +129,7 @@ export function AddContactDialog({
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
       <DialogContent className="app-scrollbar max-h-[90dvh] overflow-y-auto sm:max-w-lg">
-        <form onSubmit={handleSubmit} className="grid gap-5">
+        <form onSubmit={handleSubmit} className="grid gap-6">
           <DialogHeader>
             <DialogTitle>{t("title")}</DialogTitle>
             <DialogDescription>{t("description")}</DialogDescription>
@@ -205,7 +205,7 @@ export function AddContactDialog({
                   type="button"
                   size="icon"
                   variant="ghost"
-                  className="text-muted-foreground size-10 shrink-0"
+                  className="text-muted-foreground size-12 shrink-0"
                   aria-label={t("removeChannel", { index: index + 1 })}
                   disabled={channels.length === 1}
                   onClick={() =>
@@ -240,9 +240,9 @@ export function AddContactDialog({
                 id="add-contact-prospect"
                 checked={prospect}
                 onCheckedChange={(checked) => setProspect(checked === true)}
-                className="mt-0.5"
+                className="mt-1"
               />
-              <div className="grid gap-0.5">
+              <div className="grid gap-1">
                 <Label htmlFor="add-contact-prospect">{t("prospect")}</Label>
                 <p className="text-muted-foreground text-xs">
                   {t("prospectHint")}

@@ -45,7 +45,7 @@ export function useCurrentScope() {
         <ProjectAvatar
           name={selectedProject.name}
           logo={selectedProject.logo}
-          className="size-5 shrink-0"
+          className="size-6 shrink-0"
         />
       ) : (
         <FolderKanban className="shrink-0" aria-hidden />

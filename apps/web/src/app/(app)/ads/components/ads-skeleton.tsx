@@ -29,7 +29,7 @@ export function AdsRowsSkeleton() {
     <Loading>
       <div className="flex flex-col gap-4">
         {Array.from({ length: 5 }, (_, index) => (
-          <Skeleton key={index} className="h-10 w-full" />
+          <Skeleton key={index} className="h-12 w-full" />
         ))}
       </div>
     </Loading>
@@ -58,7 +58,7 @@ export function AdsCampaignRowsBones() {
           <div className="flex min-w-0 flex-1 flex-col gap-2">
             <div className="flex items-center gap-2">
               <Skeleton className="h-4 w-40 max-w-full" />
-              <Skeleton className="h-5 w-14" />
+              <Skeleton className="h-6 w-16" />
             </div>
             <Skeleton className="h-3 w-28" />
           </div>
@@ -67,7 +67,7 @@ export function AdsCampaignRowsBones() {
               <div
                 key={metric}
                 className={cn(
-                  "flex flex-col gap-1.5 lg:w-20 lg:items-end",
+                  "flex flex-col gap-2 lg:w-20 lg:items-end",
                   metric >= 3 && "hidden sm:flex",
                 )}
               >
@@ -76,7 +76,7 @@ export function AdsCampaignRowsBones() {
               </div>
             ))}
           </div>
-          <div className="hidden size-10 shrink-0 lg:block" />
+          <div className="hidden size-12 shrink-0 lg:block" />
         </div>
       ))}
     </div>

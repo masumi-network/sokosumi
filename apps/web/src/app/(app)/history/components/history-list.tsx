@@ -77,7 +77,7 @@ export function HistoryList({
   }
 
   return (
-    <div key={filterResetKey} className="flex flex-col gap-5">
+    <div key={filterResetKey} className="flex flex-col gap-6">
       {hasHistory ? (
         <div className="bg-card-background overflow-hidden rounded-xl p-2">
           <ul className="flex flex-col gap-2">

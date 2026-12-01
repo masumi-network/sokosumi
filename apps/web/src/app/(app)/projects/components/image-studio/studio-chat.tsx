@@ -382,7 +382,7 @@ function StudioConversation({
   if (tokenError === "unavailable") {
     return (
       <section className="p-4">
-        <p className="text-muted-foreground mt-2 text-sm leading-relaxed">
+        <p className="text-muted-foreground mt-2 text-sm leading-6">
           {t("unavailable")}
         </p>
       </section>
@@ -394,7 +394,7 @@ function StudioConversation({
       <div className="border-border flex items-center justify-between gap-2 border-b px-4 py-2">
         {selectedAsset ? (
           <div className="flex min-w-0 items-center gap-2">
-            <div className="bg-muted size-10 shrink-0 overflow-hidden rounded-md">
+            <div className="bg-muted size-12 shrink-0 overflow-hidden rounded-md">
               <StudioImage asset={selectedAsset} labels={labels} />
             </div>
             <p
@@ -434,13 +434,13 @@ function StudioConversation({
         ref={transcriptRef}
       >
         {agent.messages.length === 0 ? (
-          <p className="text-muted-foreground text-sm leading-relaxed">
+          <p className="text-muted-foreground text-sm leading-6">
             {isResuming ? t("resuming") : t("empty")}
           </p>
         ) : null}
         {agent.messages.map((message) => (
           <article
-            className="text-foreground text-sm leading-relaxed"
+            className="text-foreground text-sm leading-6"
             key={message.id}
           >
             <p className="text-muted-foreground mb-1 text-xs font-medium">
@@ -561,7 +561,7 @@ function StudioConversation({
       >
         <Textarea
           aria-label={t("placeholder")}
-          className="max-h-40 min-h-11 resize-none"
+          className="max-h-40 min-h-12 resize-none"
           disabled={isResuming}
           maxLength={4000}
           onChange={(event) => handleDraftChange(event.currentTarget.value)}

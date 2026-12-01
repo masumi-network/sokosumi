@@ -59,7 +59,7 @@ export default function VerifyEmailButton({
           void handleClick();
         }}
         className={cn(
-          "inline-flex items-center justify-center gap-1.5",
+          "inline-flex items-center justify-center gap-2",
           className,
         )}
         loading={isSending}

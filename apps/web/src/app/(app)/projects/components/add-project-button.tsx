@@ -18,7 +18,7 @@ export function AddProjectButton({ label, className }: AddProjectButtonProps) {
   return (
     <Button
       type="button"
-      className={cn("gap-1.5", className)}
+      className={cn("gap-2", className)}
       onClick={handleOpen}
     >
       <Plus className="size-4" aria-hidden />

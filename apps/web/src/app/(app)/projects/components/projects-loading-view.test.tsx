@@ -59,9 +59,7 @@ describe("ProjectsLoadingView", () => {
     expect(container.firstElementChild?.firstElementChild).toBe(
       screen.getByTestId("projects-loading-toolbar"),
     );
-    expect(container.firstElementChild?.className).toContain(
-      "pb-[calc(3.5rem+1rem)]",
-    );
+    expect(container.firstElementChild?.className).toContain("pb-20");
     expect(container.firstElementChild?.className).toContain("md:pb-0");
   });
 
@@ -80,7 +78,7 @@ describe("ProjectsLoadingView", () => {
     // Search reserves its desktop width before create in the trailing group.
     expect(
       screen.getByTestId("projects-loading-create").previousElementSibling,
-    ).toHaveClass("h-10", "@2xl/page-toolbar:w-64");
+    ).toHaveClass("h-12", "@2xl/page-toolbar:w-64");
 
     const list = browse.lastElementChild;
     for (const token of PROJECTS_BROWSE_LIST_CLASS.split(/\s+/)) {
@@ -112,6 +110,6 @@ describe("ProjectsLoadingView", () => {
     // Outer shell matches ProjectsView flex column + FAB clearance.
     expect(container.firstElementChild?.className).toContain("flex");
     expect(container.firstElementChild?.className).toContain("flex-col");
-    expect(container.firstElementChild?.className).toContain("gap-5");
+    expect(container.firstElementChild?.className).toContain("gap-6");
   });
 });

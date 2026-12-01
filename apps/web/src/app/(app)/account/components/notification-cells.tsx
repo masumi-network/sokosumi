@@ -422,7 +422,7 @@ export function ChannelGrid({
           key={kind.spec.category}
           className="flex flex-col gap-2 py-2 @xl:flex-row @xl:items-center @xl:justify-end @xl:gap-2"
         >
-          <div className="min-w-0 pr-3 pl-6 break-words @xl:flex-1 @xl:pl-10">
+          <div className="min-w-0 pr-3 pl-6 break-words @xl:flex-1 @xl:pl-12">
             {/* At 400 under a group name at 500, so a kind reads as
                 belonging to the group above it. */}
             <p className="text-sm leading-5">{t(kind.spec.labelKey)}</p>

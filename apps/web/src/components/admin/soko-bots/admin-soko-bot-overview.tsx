@@ -85,7 +85,7 @@ export async function AdminSokoBotOverview({ bot }: AdminSokoBotOverviewProps) {
         ) : null}
         <dl className="grid grid-cols-2 gap-x-6 gap-y-4 sm:grid-cols-3 lg:grid-cols-6">
           {keyStats.map((stat) => (
-            <div key={stat.key} className="min-w-0 space-y-0.5">
+            <div key={stat.key} className="min-w-0 space-y-1">
               <dt className="text-muted-foreground text-xs">{t(stat.key)}</dt>
               <dd
                 className={cn(
@@ -104,7 +104,7 @@ export async function AdminSokoBotOverview({ bot }: AdminSokoBotOverviewProps) {
           <summary className="text-muted-foreground hover:text-foreground flex cursor-pointer list-none items-center gap-1 text-xs font-medium [&::-webkit-details-marker]:hidden">
             <ChevronRight
               aria-hidden
-              className="size-3.5 transition-transform group-open:rotate-90"
+              className="size-4 transition-transform group-open:rotate-90"
             />
             {t("technicalDetails")}
           </summary>

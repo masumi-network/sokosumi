@@ -106,7 +106,7 @@ export function PerformanceTrendChart({
             }}
           >
             <SelectTrigger
-              className="h-11 md:h-10 data-[size=default]:h-11 md:data-[size=default]:h-10"
+              className="h-12 md:h-12 data-[size=default]:h-12 md:data-[size=default]:h-12"
               id="performance-trend-metric"
             >
               <SelectValue />

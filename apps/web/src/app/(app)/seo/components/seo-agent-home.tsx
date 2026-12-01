@@ -463,7 +463,7 @@ function SeoAgentPanel({
               // request on every width. The dates above stay outside it: they describe the figures, which are
               // always on show, and the fold's closed state is the same in the markup the server sends.
               <details className="border-border group min-w-0 border-t">
-                <SeoFoldSummary className="hover:text-foreground text-muted-foreground min-h-11 justify-between gap-4 py-2 text-xs font-medium">
+                <SeoFoldSummary className="hover:text-foreground text-muted-foreground min-h-12 justify-between gap-4 py-2 text-xs font-medium">
                   {t("agent.viewSearchTrend")}
                 </SeoFoldSummary>
                 <div className="pt-3">

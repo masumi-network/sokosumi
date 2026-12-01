@@ -88,7 +88,7 @@ export function SeoResearchStatus({
             {stages.map((stage) => (
               <div
                 key={stage.name}
-                className="grid items-baseline gap-x-5 gap-y-1 py-3 sm:grid-cols-[minmax(10rem,1fr)_2fr]"
+                className="grid items-baseline gap-x-6 gap-y-1 py-3 sm:grid-cols-[minmax(10rem,1fr)_2fr]"
               >
                 <dt className="font-medium">
                   {t(`summary.stage.${stage.name}`)}
@@ -96,7 +96,7 @@ export function SeoResearchStatus({
                 <dd className="text-muted-foreground">
                   {t(`summary.progress.${stage.status}`)}
                   {stage.reason && (
-                    <span className="mt-1 block max-w-prose text-xs leading-relaxed">
+                    <span className="mt-1 block max-w-prose text-xs leading-5">
                       {stage.reason}
                     </span>
                   )}

@@ -33,7 +33,7 @@ export function TaskTitleHeading({
       // Ring only for keyboard users, like the SEO verdict heading, with a
       // gap so the title never reads as a text field.
       className={cn(
-        "focus-visible:outline-ring rounded-sm text-xl leading-tight font-semibold tracking-tight focus-visible:outline-2 focus-visible:outline-offset-2",
+        "focus-visible:outline-ring rounded-sm text-xl leading-6 font-semibold tracking-tight focus-visible:outline-2 focus-visible:outline-offset-2",
         className,
       )}
     >

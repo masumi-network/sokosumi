@@ -456,20 +456,20 @@ function NewTaskWizardLoading() {
       data-testid="new-task-wizard-loading"
       className="flex min-h-0 flex-1 flex-col"
     >
-      <div className="flex-1 space-y-4 px-5 pt-2 pb-3 md:px-6">
-        <Skeleton className="h-7 w-2/5" />
+      <div className="flex-1 space-y-4 px-6 pt-2 pb-3 md:px-6">
+        <Skeleton className="h-8 w-2/5" />
         <div className="space-y-2">
           <Skeleton className="h-4 w-3/4" />
           <Skeleton className="h-4 w-1/2" />
         </div>
       </div>
-      <div className="flex gap-1.5 px-5 pb-3 md:px-6">
-        <Skeleton className="h-7 w-20 rounded-full" />
-        <Skeleton className="h-7 w-24 rounded-full" />
-        <Skeleton className="h-7 w-20 rounded-full" />
-        <Skeleton className="h-7 w-24 rounded-full" />
+      <div className="flex gap-2 px-6 pb-3 md:px-6">
+        <Skeleton className="h-8 w-20 rounded-full" />
+        <Skeleton className="h-8 w-24 rounded-full" />
+        <Skeleton className="h-8 w-20 rounded-full" />
+        <Skeleton className="h-8 w-24 rounded-full" />
       </div>
-      <div className="flex items-center justify-end border-t px-5 py-3 md:px-6">
+      <div className="flex items-center justify-end border-t px-6 py-3 md:px-6">
         <Skeleton className="h-8 w-32" />
       </div>
     </div>

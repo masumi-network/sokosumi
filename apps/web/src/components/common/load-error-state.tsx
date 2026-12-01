@@ -44,8 +44,8 @@ export function LoadErrorState({
     <Button
       className={cn(
         variant === "card"
-          ? "min-h-11 md:min-h-10"
-          : "h-11 w-full sm:w-auto md:h-8",
+          ? "min-h-12 md:min-h-12"
+          : "h-12 w-full sm:w-auto md:h-8",
       )}
       loading={retrying}
       size={variant === "card" ? "default" : "sm"}

@@ -53,7 +53,7 @@ export function WorkspaceAccessRow({
     <li className="flex flex-col gap-2 px-3 py-2 sm:flex-row sm:items-center sm:justify-between">
       <div className="min-w-0 flex-1 space-y-1">
         <div className="flex flex-wrap items-center gap-2">
-          <Badge variant="outline" className="h-5 px-1.5 text-xs font-normal">
+          <Badge variant="outline" className="h-6 px-2 text-xs font-normal">
             {kindLabel}
           </Badge>
           <span className="text-sm font-medium">
@@ -64,8 +64,8 @@ export function WorkspaceAccessRow({
           {row.workspaceDisplayDetail}
         </p>
       </div>
-      <div className="flex shrink-0 flex-wrap items-center justify-end gap-1.5">
-        <Badge variant="secondary" className="h-5 w-fit px-1.5 text-xs">
+      <div className="flex shrink-0 flex-wrap items-center justify-end gap-2">
+        <Badge variant="secondary" className="h-6 w-fit px-2 text-xs">
           {t(workspaceApprovalStatusMessageKey(row.status))}
         </Badge>
         {canRevoke ? (
@@ -73,7 +73,7 @@ export function WorkspaceAccessRow({
             type="button"
             size="sm"
             variant="outline"
-            className="h-7 px-2.5"
+            className="h-8 px-3"
             onClick={() => {
               void handleRevoke();
             }}

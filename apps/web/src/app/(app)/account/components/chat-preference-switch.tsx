@@ -57,7 +57,7 @@ export function ChatPreferenceSwitch({
 
   return (
     <div className="flex items-start justify-between gap-3">
-      <div className="space-y-0.5">
+      <div className="space-y-1">
         <Label htmlFor={switchId} className="text-sm font-normal">
           {title}
         </Label>

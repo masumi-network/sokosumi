@@ -151,7 +151,7 @@ export function SocialPostPreviewDialog({
               type="button"
               size="sm"
               variant="outline"
-              className="min-h-11 md:min-h-8"
+              className="min-h-12 md:min-h-8"
               loading={refreshingPostId === post.id}
               disabled={Boolean(refreshingPostId)}
               onClick={() => void handleRefreshStatistics(post)}
@@ -173,7 +173,7 @@ export function SocialPostPreviewDialog({
                 <Button
                   type="button"
                   variant="outline"
-                  className="min-h-11 md:min-h-10"
+                  className="min-h-12 md:min-h-12"
                   onClick={() => {
                     onCompose({ kind: "edit", post });
                     onOpenChange(false);
@@ -186,7 +186,7 @@ export function SocialPostPreviewDialog({
                 <Button
                   type="button"
                   variant="outline"
-                  className="min-h-11 md:min-h-10"
+                  className="min-h-12 md:min-h-12"
                   asChild
                 >
                   <a href={post.publishedUrl} rel="noreferrer" target="_blank">
@@ -200,7 +200,7 @@ export function SocialPostPreviewDialog({
               isProviderEnabled(post.provider) ? (
                 <Button
                   type="button"
-                  className="min-h-11 md:min-h-10"
+                  className="min-h-12 md:min-h-12"
                   onClick={() => {
                     onCompose({ kind: "schedule", post });
                     onOpenChange(false);

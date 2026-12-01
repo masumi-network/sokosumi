@@ -95,8 +95,8 @@ export function DriveShareDialog({
         {share === undefined ? (
           <div className="grid gap-3" role="status">
             <span className="sr-only">{t("loading")}</span>
-            <Skeleton className="h-10 w-full" />
-            <Skeleton className="h-10 w-2/3" />
+            <Skeleton className="h-12 w-full" />
+            <Skeleton className="h-12 w-2/3" />
           </div>
         ) : share === null ? (
           <form
@@ -115,7 +115,7 @@ export function DriveShareDialog({
               );
             }}
           >
-            <div className="grid gap-1.5">
+            <div className="grid gap-2">
               <Label htmlFor={passwordId}>{t("passwordOptional")}</Label>
               <Input
                 id={passwordId}
@@ -165,7 +165,7 @@ export function DriveShareDialog({
             </div>
 
             <form
-              className="grid gap-1.5"
+              className="grid gap-2"
               onSubmit={(event) => {
                 event.preventDefault();
                 if (!target || !passwordValid) return;
@@ -175,8 +175,8 @@ export function DriveShareDialog({
                 );
               }}
             >
-              <Label htmlFor={passwordId} className="flex items-center gap-1.5">
-                <Lock aria-hidden className="size-3.5" />
+              <Label htmlFor={passwordId} className="flex items-center gap-2">
+                <Lock aria-hidden className="size-4" />
                 {share.hasPassword ? t("passwordOn") : t("passwordOff")}
               </Label>
               <div className="flex gap-2">

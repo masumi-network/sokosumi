@@ -41,7 +41,7 @@ export function getApiKeyColumns(
         <DataTableColumnHeader column={column} title={t("Table.key")} />
       ),
       cell: ({ row }) => (
-        <code className="bg-muted relative rounded px-[0.3rem] py-[0.2rem] font-mono text-sm">
+        <code className="bg-muted relative rounded p-1 font-mono text-sm">
           {row.original.start ?? "••••••••"}
         </code>
       ),

@@ -126,7 +126,7 @@ export function OrganizationRemoveBlocked({
                 {t(message, { count: otherMemberCount })}
               </span>
               {workspaceOnly && !isActiveOrganization ? (
-                <span className="text-muted-foreground basis-full ps-11 text-xs">
+                <span className="text-muted-foreground basis-full ps-12 text-xs">
                   {t("switchWorkspace")}
                 </span>
               ) : href && link ? (

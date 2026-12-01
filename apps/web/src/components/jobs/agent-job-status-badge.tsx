@@ -32,9 +32,9 @@ export function AgentJobStatusBadge({
   }
 
   return (
-    <div className={cn("inline-flex shrink-0 items-center gap-1.5", className)}>
+    <div className={cn("inline-flex shrink-0 items-center gap-2", className)}>
       <span
-        className={cn("size-1.5 shrink-0 rounded-full", dotClass)}
+        className={cn("size-2 shrink-0 rounded-full", dotClass)}
         aria-hidden
       />
       <span className="text-muted-foreground text-2xs font-medium">

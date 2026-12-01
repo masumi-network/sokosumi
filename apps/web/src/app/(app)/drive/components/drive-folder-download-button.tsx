@@ -71,7 +71,7 @@ export function DriveFolderDownloadButton({
       type="button"
       size="sm"
       variant="ghost"
-      className="gap-1.5"
+      className="gap-2"
       data-testid="files-download-folder"
       aria-label={t("downloadFolderAction", { name })}
       loading={downloading}

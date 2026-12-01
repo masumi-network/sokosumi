@@ -42,14 +42,14 @@ describe("SidebarSectionContent", () => {
   it("grows the clip box by the focus ring the outermost rows wear", () => {
     // The rows fill the box edge to edge, so without this the clip lands on
     // a row's own edge and cuts its `ring-2`. The margin/padding pairs cancel
-    // out, so nothing else moves. In `px`, not on the spacing scale: the ring
-    // is a fixed 2px, and `0.125rem` falls under it below a 16px root.
+    // out, so nothing else moves. One 4px step, the smallest on the scale; the ring
+    // is a fixed 2px, so the step covers it at every root size.
     const classes = contentClasses();
 
     expect(classes).toContain("-mx-2");
     expect(classes).toContain("px-2");
-    expect(classes).toContain("-my-[2px]");
-    expect(classes).toContain("py-[2px]");
+    expect(classes).toContain("-my-1");
+    expect(classes).toContain("py-1");
   });
 
   it("leaves the strip it grew into to the heading it overlaps", () => {

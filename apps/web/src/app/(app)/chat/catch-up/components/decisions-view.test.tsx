@@ -251,7 +251,7 @@ describe("DecisionsView", () => {
     // The server sends a new first page (workspace switch, refresh).
     rerender(
       view({
-        messages: [decision("m-9", "New scope decision")],
+        messages: [decision("m-8", "New scope decision")],
         nextCursor: "c-new",
       }),
     );

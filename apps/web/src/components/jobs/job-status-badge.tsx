@@ -59,7 +59,7 @@ export function JobStatusBadge({
   return (
     <span
       className={cn(
-        "inline-flex shrink-0 items-center gap-1.5 rounded-sm border px-2.5 py-1 text-xs font-medium",
+        "inline-flex shrink-0 items-center gap-2 rounded-sm border px-3 py-1 text-xs font-medium",
         style.box,
         style.label,
         className,

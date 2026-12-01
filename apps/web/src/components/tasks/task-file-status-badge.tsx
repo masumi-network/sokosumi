@@ -52,15 +52,10 @@ export function TaskFileStatusBadge({
     <Badge
       variant="default"
       // Badge sets [&>svg]:size-3 on the parent, and `.badge > svg` outranks
-      // the size-3.5 StatusMarker puts on the svg itself, so the glyph
+      // the size-4 StatusMarker puts on the svg itself, so the glyph
       // rendered at the 12px the marker exists to avoid. Restated here, where
       // className merges last and wins.
-      className={cn(
-        style.box,
-        style.label,
-        "gap-1.5 [&>svg]:size-3.5",
-        className,
-      )}
+      className={cn(style.box, style.label, "gap-2 [&>svg]:size-4", className)}
     >
       <StatusMarker spec={marker} />
       {label}

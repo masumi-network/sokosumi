@@ -513,7 +513,7 @@ export function SeoAnalysisDialog({
                 endsModes={SEO_MONITOR_ENDS}
                 // The end of a schedule is a choice under "Change options": the plan and its runs lead.
                 showEnds={form.optionsOpen}
-                className="space-y-5"
+                className="space-y-6"
               />
               {form.tooOften ? (
                 <p role="alert" className="text-destructive text-xs">

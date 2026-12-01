@@ -24,7 +24,7 @@ export function SeoBriefOutcomes({ followUp }: { followUp: FollowUp }) {
       <h4 className="font-medium">{title}</h4>
       <p className="text-muted-foreground">{t("source")}</p>
       {followUp.outcomes.map(({ event, latest, comparison }) => (
-        <div className="space-y-1.5" key={event}>
+        <div className="space-y-2" key={event}>
           <h5 className="font-medium">
             {event === "purchase" || event === "sign_up"
               ? t(event)

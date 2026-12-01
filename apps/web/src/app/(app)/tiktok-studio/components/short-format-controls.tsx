@@ -103,12 +103,12 @@ export function VideoKindPicker({
                 />
               )}
               {selected ? (
-                <span className="bg-foreground text-background absolute end-1.5 top-1.5 flex size-5 items-center justify-center rounded-full">
+                <span className="bg-foreground text-background absolute end-2 top-2 flex size-6 items-center justify-center rounded-full">
                   <Check aria-hidden className="size-3" />
                 </span>
               ) : null}
             </span>
-            <span className="flex flex-col gap-0.5 px-0.5">
+            <span className="flex flex-col gap-1 px-1">
               <span className="text-sm font-medium">{t(`kinds.${kind}`)}</span>
               <span className="text-muted-foreground text-xs">
                 {needsSite ? t("kindNeedsSite") : t(`kindHints.${kind}`)}
@@ -180,7 +180,7 @@ export function ShortPictures({
                 src={assetContentUrl(picture)}
               />
               {isChosen ? (
-                <span className="bg-foreground text-background text-2xs absolute end-1 top-1 flex size-5 items-center justify-center rounded-full font-medium tabular-nums">
+                <span className="bg-foreground text-background text-2xs absolute end-1 top-1 flex size-6 items-center justify-center rounded-full font-medium tabular-nums">
                   {place + 1}
                 </span>
               ) : null}

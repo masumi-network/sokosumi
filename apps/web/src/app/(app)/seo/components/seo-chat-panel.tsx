@@ -49,7 +49,7 @@ function SeoChatHeading({
   return (
     <div className="flex items-start gap-3">
       <SeoAgentOrb thinking={thinking} />
-      <div className="min-w-0 space-y-0.5">
+      <div className="min-w-0 space-y-1">
         {title}
         {description}
       </div>
@@ -127,8 +127,8 @@ function SeoChatThread({
           <div role="status" className="space-y-4">
             <span className="sr-only">{t("chat.loadingHistory")}</span>
             {/* A question on the trailing side, a reply past the agent's face. */}
-            <Skeleton className="ms-auto h-9 w-2/3 rounded-lg" />
-            <Skeleton className="ms-11 h-16 rounded-lg" />
+            <Skeleton className="ms-auto h-8 w-2/3 rounded-lg" />
+            <Skeleton className="ms-12 h-16 rounded-lg" />
           </div>
         ) : chat.history.isError ? (
           <div role="alert" className="space-y-2 text-sm">
@@ -229,7 +229,7 @@ function SeoChatSheet({ model }: { model: SeoWorkspaceModel }) {
     >
       <SheetContent
         // The sheet leaves the workspace, so it repeats its 40px phone buttons.
-        className="w-full gap-0 sm:max-w-xl max-sm:[&_[data-slot=button]]:min-h-10 max-sm:[&_[data-slot=dropdown-menu-trigger]]:min-h-10"
+        className="w-full gap-0 sm:max-w-xl max-sm:[&_[data-slot=button]]:min-h-12 max-sm:[&_[data-slot=dropdown-menu-trigger]]:min-h-12"
         // The question field, not the first link of the oldest turn. On a
         // touch screen the field would open a keyboard over the thread.
         onOpenAutoFocus={(event) => {

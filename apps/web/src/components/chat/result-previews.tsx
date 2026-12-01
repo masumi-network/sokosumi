@@ -79,7 +79,7 @@ import { loadRoomMessageResults } from "./room-message-results";
 import { selectChatProjectAction } from "./select-project-action";
 
 /** A card's label sits above its value until the card is wide enough for two columns, so a date or repeat rule is not split mid-value. */
-const DETAIL_ROW_CLASS = "flex min-w-0 flex-col gap-0.5 @sm:contents";
+const DETAIL_ROW_CLASS = "flex min-w-0 flex-col gap-1 @sm:contents";
 
 const icons = {
   task: ListTodo,
@@ -300,7 +300,7 @@ export function ResultPreviewCard({
           {jobStatus ? (
             <JobStatusBadge status={jobStatus} />
           ) : result.status && !nativeTask ? (
-            <span className="bg-muted text-muted-foreground shrink-0 rounded-md px-2 py-0.5 text-xs">
+            <span className="bg-muted text-muted-foreground shrink-0 rounded-md px-2 py-1 text-xs">
               {t.has(statusKey) ? t(statusKey) : result.status}
             </span>
           ) : null}
@@ -347,7 +347,7 @@ export function ResultPreviewCard({
                       <ProjectAvatar
                         name={result.projectInfo.name}
                         logo={result.projectInfo.logo}
-                        className="size-5 rounded-sm"
+                        className="size-6 rounded-sm"
                       />
                     ) : null}
                     {value}
@@ -467,7 +467,7 @@ export function ResultPreviewCard({
                       download
                       className="text-muted-foreground focus-visible:ring-ring mt-1 flex w-fit items-center gap-1 rounded-sm text-xs outline-none hover:underline focus-visible:ring-2"
                     >
-                      <Download aria-hidden className="size-3.5" />
+                      <Download aria-hidden className="size-4" />
                       {t("download")}
                     </a>
                   ) : null}
@@ -493,7 +493,7 @@ export function ResultPreviewCard({
               : isBotSchedule
                 ? t("openSchedule")
                 : t("open")}
-            <ArrowUpRight aria-hidden className="size-3.5" />
+            <ArrowUpRight aria-hidden className="size-4" />
           </span>
         </div>
       </div>

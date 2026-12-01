@@ -62,7 +62,7 @@ function CoworkerRowInner({
           onNavigate={onNavigate}
           className="group focus-visible:ring-ring flex flex-col items-center gap-2 rounded-lg p-1 outline-none focus-visible:ring-2"
         >
-          <Avatar className="ring-border group-hover:ring-ring size-14 ring-1 transition-[box-shadow,scale] group-hover:scale-105 group-hover:ring-2">
+          <Avatar className="ring-border group-hover:ring-ring size-16 ring-1 transition-[box-shadow,scale] group-hover:scale-105 group-hover:ring-2">
             <AvatarImage src={coworker.image} alt="" className="object-cover" />
             <AvatarFallback className="text-sm font-medium">
               {coworker.name.slice(0, 2).toUpperCase()}
@@ -104,9 +104,9 @@ function CoworkerRowLoading() {
     <div className="flex justify-center gap-6" aria-hidden>
       {[0, 1, 2].map((index) => (
         <div key={index} className="flex flex-col items-center gap-2 p-1">
-          <Skeleton className="size-14 rounded-full" />
-          <Skeleton className="h-3.5 w-12 rounded-full" />
-          <Skeleton className="h-3 w-14 rounded-full" />
+          <Skeleton className="size-16 rounded-full" />
+          <Skeleton className="h-4 w-12 rounded-full" />
+          <Skeleton className="h-3 w-16 rounded-full" />
         </div>
       ))}
     </div>

@@ -95,7 +95,7 @@ export function CoworkerThoughtTrace({
         }}
         className={cn(
           // min-h-6 keeps ~24px touch target at default root while type stays text-xs.
-          "-mx-1 flex min-h-6 w-fit max-w-full items-center gap-1.5 rounded-md px-1 py-0.5 text-left",
+          "-mx-1 flex min-h-6 w-fit max-w-full items-center gap-2 rounded-md px-1 py-1 text-left",
           "transition-colors duration-100",
           hasBody &&
             "press hover:bg-card-background focus-visible:ring-ring focus-visible:ring-2 focus-visible:outline-none",
@@ -144,7 +144,7 @@ export function CoworkerThoughtTrace({
           aria-hidden={!expanded}
         >
           <div className="overflow-hidden">
-            <div className="relative mt-0.5 ml-1 pl-3">
+            <div className="relative mt-1 ml-1 pl-3">
               <span
                 aria-hidden
                 className="bg-border absolute -top-1 left-px w-px"
@@ -166,7 +166,7 @@ export function CoworkerThoughtTrace({
                 {beatSteps.map((step, index) => (
                   <p
                     key={`${index}:${step.slice(0, 24)}`}
-                    className="text-muted-foreground text-xs leading-snug"
+                    className="text-muted-foreground text-xs leading-4"
                   >
                     <ThoughtStepText step={step} />
                   </p>

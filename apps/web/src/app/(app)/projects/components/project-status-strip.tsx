@@ -80,7 +80,7 @@ export function ProjectStatusStrip({
             HOLDER_ITEM_CLASS,
             HOLDER_ITEM_HOVER_CLASS,
             WORKSPACE_COLUMN_FOCUS_RING,
-            "press flex min-w-0 flex-col justify-between gap-1 px-3 py-2.5 transition-colors",
+            "press flex min-w-0 flex-col justify-between gap-1 px-3 py-3 transition-colors",
           )}
         >
           <span className="text-muted-foreground text-xs font-medium break-words">

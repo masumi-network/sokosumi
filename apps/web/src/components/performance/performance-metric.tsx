@@ -26,7 +26,7 @@ export function PerformanceMetric({
   return (
     <article className="flex min-w-0 flex-col">
       <p className="text-muted-foreground mb-1 text-sm">{label}</p>
-      <div className="flex flex-col items-start gap-0.5 sm:flex-row sm:items-baseline sm:gap-3">
+      <div className="flex flex-col items-start gap-1 sm:flex-row sm:items-baseline sm:gap-3">
         <p
           className="text-2xl font-semibold tracking-tight whitespace-nowrap tabular-nums sm:text-4xl"
           title={title}
@@ -36,7 +36,7 @@ export function PerformanceMetric({
         {delta != null ? (
           <span
             className={cn(
-              "flex items-center gap-0.5 text-xs font-medium whitespace-nowrap tabular-nums sm:gap-1 sm:text-base",
+              "flex items-center gap-1 text-xs font-medium whitespace-nowrap tabular-nums sm:gap-1 sm:text-base",
               delta >= 0 ? "text-foreground" : "text-semantic-destructive",
             )}
             title={deltaTitle}

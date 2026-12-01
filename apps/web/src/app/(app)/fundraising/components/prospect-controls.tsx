@@ -81,7 +81,7 @@ export function OwnerSelect({
         aria-label={t("columns.owner")}
         className={cn(TRIGGER, !owner && "text-muted-foreground", className)}
       >
-        <span className="flex min-w-0 items-center gap-1.5">
+        <span className="flex min-w-0 items-center gap-2">
           {owner ? <PersonAvatar person={owner} /> : null}
           <span className="truncate">{owner?.name ?? t("unassigned")}</span>
         </span>
@@ -96,7 +96,7 @@ export function OwnerSelect({
             value={member.user.id}
             className="text-xs"
           >
-            <span className="flex items-center gap-1.5">
+            <span className="flex items-center gap-2">
               <PersonAvatar person={member.user} />
               {member.user.name}
             </span>

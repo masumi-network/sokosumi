@@ -60,7 +60,7 @@ export function CatchUpElsewhereRooms({
     <div className={HOLDER_CLASS}>
       <section
         aria-labelledby={headingId}
-        className={cn(HOLDER_ITEM_CLASS, "flex flex-col gap-3 p-4 md:p-5")}
+        className={cn(HOLDER_ITEM_CLASS, "flex flex-col gap-3 p-4 md:p-6")}
       >
         <h2 id={headingId} className="px-2 text-sm font-medium">
           {t("elsewhereLabel")}
@@ -125,7 +125,7 @@ function CatchUpElsewhereRow({
   return (
     <Link
       href={chatRoomHref(room.id)}
-      className={cn(POPOVER_ROW_CLASS, "flex items-center gap-2 px-2 py-1.5")}
+      className={cn(POPOVER_ROW_CLASS, "flex items-center gap-2 px-2 py-2")}
     >
       <span
         className={cn(

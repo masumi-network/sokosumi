@@ -85,7 +85,7 @@ export function NotificationRequestRow({
 
   return (
     <div className={cn("flex w-full", styles.row)}>
-      <span className={cn("w-0.5 shrink-0", styles.rail)} aria-hidden />
+      <span className={cn("w-1 shrink-0", styles.rail)} aria-hidden />
       <div className="flex min-w-0 flex-1 items-start gap-3 p-3">
         <span
           className={cn(

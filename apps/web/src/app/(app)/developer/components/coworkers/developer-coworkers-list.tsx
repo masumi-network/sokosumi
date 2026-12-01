@@ -36,7 +36,7 @@ export async function DeveloperCoworkersList({
                 className="flex flex-col gap-4 p-4 sm:flex-row sm:items-center sm:justify-between"
               >
                 <div className="flex min-w-0 items-start gap-3">
-                  <Avatar className="size-10 shrink-0">
+                  <Avatar className="size-12 shrink-0">
                     {imageUrl ? (
                       <AvatarImage src={imageUrl} alt={coworker.name} />
                     ) : null}

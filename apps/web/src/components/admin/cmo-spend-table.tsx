@@ -135,7 +135,7 @@ export async function CmoSpendTable({
               href={href(period, withEvals)}
               aria-current={period === days ? "page" : undefined}
               className={cn(
-                "rounded-md px-2.5 py-1 text-sm",
+                "rounded-md px-3 py-1 text-sm",
                 period === days
                   ? "bg-muted text-foreground font-medium"
                   : "text-muted-foreground hover:text-foreground",
@@ -191,7 +191,7 @@ export async function CmoSpendTable({
                   {credits(bot.chargedCredits)}
                 </TableCell>
                 <TableCell>
-                  <ul className="space-y-0.5 text-xs">
+                  <ul className="space-y-1 text-xs">
                     {bot.bySource.map((line) => (
                       <li key={line.source} className="flex gap-2">
                         <span className="w-16 shrink-0 text-right tabular-nums">

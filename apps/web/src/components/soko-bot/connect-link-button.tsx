@@ -47,7 +47,7 @@ export function ConnectLinkButton({
       variant="outline"
       loading={pending}
       onClick={() => void connect()}
-      className="not-prose mx-0.5 inline-flex align-middle no-underline"
+      className="not-prose mx-1 inline-flex align-middle no-underline"
     >
       {Logo ? (
         <Logo className="size-4 shrink-0" />

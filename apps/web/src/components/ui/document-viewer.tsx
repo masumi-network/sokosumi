@@ -93,8 +93,8 @@ function DocumentTextBody({
 
   if (state.status === "error" || state.content === undefined) {
     return (
-      <div className="flex size-full flex-col items-center justify-center gap-3 px-10 text-center">
-        <FileText aria-hidden className="text-muted-foreground size-9" />
+      <div className="flex size-full flex-col items-center justify-center gap-3 px-12 text-center">
+        <FileText aria-hidden className="text-muted-foreground size-8" />
         <p className="text-muted-foreground text-sm">{t("fetchError")}</p>
       </div>
     );
@@ -276,7 +276,7 @@ function DocumentViewerContent({
             asChild
             variant="outline"
             size="icon"
-            className="size-10 sm:w-auto sm:gap-1.5 sm:px-3 md:h-8"
+            className="size-12 sm:w-auto sm:gap-2 sm:px-3 md:h-8"
           >
             <a
               href={stripForcedDownloadParam(url)}
@@ -285,7 +285,7 @@ function DocumentViewerContent({
               aria-label={t("openInNewTab")}
               title={t("openInNewTab")}
             >
-              <ExternalLink className="size-3.5" aria-hidden />
+              <ExternalLink className="size-4" aria-hidden />
               <span className="hidden sm:inline">{t("openInNewTab")}</span>
             </a>
           </Button>
@@ -294,7 +294,7 @@ function DocumentViewerContent({
               asChild
               variant="outline"
               size="icon"
-              className="size-10 sm:w-auto sm:gap-1.5 sm:px-3 md:h-8"
+              className="size-12 sm:w-auto sm:gap-2 sm:px-3 md:h-8"
             >
               <a
                 download={fileName}
@@ -302,7 +302,7 @@ function DocumentViewerContent({
                 aria-label={t("download")}
                 title={t("download")}
               >
-                <Download className="size-3.5" aria-hidden />
+                <Download className="size-4" aria-hidden />
                 <span className="hidden sm:inline">{t("download")}</span>
               </a>
             </Button>
@@ -312,11 +312,11 @@ function DocumentViewerContent({
               type="button"
               variant="outline"
               size="icon"
-              className="size-10 md:size-8"
+              className="size-12 md:size-8"
               aria-label={t("close")}
               title={t("close")}
             >
-              <XIcon className="size-3.5" aria-hidden />
+              <XIcon className="size-4" aria-hidden />
             </Button>
           </DialogClose>
         </div>

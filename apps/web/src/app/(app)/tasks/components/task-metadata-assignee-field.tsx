@@ -121,7 +121,7 @@ export function TaskMetadataAssigneeField({
                 ROW_TRIGGER_CLASS,
               )}
             >
-              <span className="flex size-5 shrink-0 items-center justify-center">
+              <span className="flex size-6 shrink-0 items-center justify-center">
                 <AssigneeAvatar option={selected} size="compact" />
               </span>
               <span

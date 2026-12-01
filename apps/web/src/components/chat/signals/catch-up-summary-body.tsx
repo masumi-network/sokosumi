@@ -147,7 +147,7 @@ export function CatchUpSummaryBody({
 
   return (
     <div className="flex flex-col gap-6" data-testid="catch-up-summary">
-      <div className="flex flex-col gap-1.5">
+      <div className="flex flex-col gap-2">
         {summary.headline ? (
           <p className="text-base text-pretty">{summary.headline}</p>
         ) : null}
@@ -240,7 +240,7 @@ function CatchUpItemRow({
   const now = useNow({ updateInterval: 60_000 });
   const body = (
     <>
-      <span className="text-muted-foreground flex min-w-0 items-center gap-1.5 text-xs">
+      <span className="text-muted-foreground flex min-w-0 items-center gap-2 text-xs">
         <span className="truncate">
           {onJump ? item.senderName : `${item.roomName} · ${item.senderName}`}
         </span>
@@ -263,7 +263,7 @@ function CatchUpItemRow({
   );
   const className = cn(
     POPOVER_ROW_CLASS,
-    "flex w-full flex-col gap-0.5 px-2 py-1.5 text-start",
+    "flex w-full flex-col gap-1 px-2 py-2 text-start",
   );
   // A reply lives in its Thread, which the room-level jump cannot open, so
   // it links to the message like the global view does.

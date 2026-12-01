@@ -118,7 +118,7 @@ function ChainRow({
   children: React.ReactNode;
 }) {
   return (
-    <li className="grid grid-cols-[6.5rem_minmax(0,1fr)] gap-x-3 py-1.5">
+    <li className="grid grid-cols-[6.5rem_minmax(0,1fr)] gap-x-3 py-2">
       <span
         className={cn(
           "text-xs font-medium",
@@ -127,7 +127,7 @@ function ChainRow({
       >
         {label}
       </span>
-      <div className="text-foreground min-w-0 text-sm leading-relaxed">
+      <div className="text-foreground min-w-0 text-sm leading-6">
         {children}
       </div>
     </li>
@@ -169,7 +169,7 @@ function Raw({ label, value }: { label: string; value: unknown }) {
         <span className="text-muted-foreground tabular-nums">· {size}</span>
       </button>
       {open ? (
-        <pre className="app-scrollbar bg-card-background text-foreground mt-1 max-h-96 overflow-auto rounded-md p-2 font-mono text-2xs leading-snug whitespace-pre-wrap break-words">
+        <pre className="app-scrollbar bg-card-background text-foreground mt-1 max-h-96 overflow-auto rounded-md p-2 font-mono text-2xs leading-4 whitespace-pre-wrap break-words">
           {text}
         </pre>
       ) : null}
@@ -185,7 +185,7 @@ function Row({
   children: React.ReactNode;
 }) {
   return (
-    <div className="grid grid-cols-[6.5rem_minmax(0,1fr)] gap-x-3 py-1.5">
+    <div className="grid grid-cols-[6.5rem_minmax(0,1fr)] gap-x-3 py-2">
       <span className="text-muted-foreground text-xs font-medium">{label}</span>
       <div className="text-foreground min-w-0 text-sm">{children}</div>
     </div>
@@ -216,9 +216,9 @@ function Explanation({ turn }: { turn: ChatTurnDetail }) {
             </span>
           ) : null}
           {rationale ? (
-            <p className="text-muted-foreground mt-0.5 text-xs">{rationale}</p>
+            <p className="text-muted-foreground mt-1 text-xs">{rationale}</p>
           ) : null}
-          <p className="text-muted-foreground mt-0.5 text-xs">
+          <p className="text-muted-foreground mt-1 text-xs">
             {turn.classificationFailed
               ? t("classifierFailed")
               : turn.classifierModel
@@ -260,7 +260,7 @@ function Explanation({ turn }: { turn: ChatTurnDetail }) {
             {turn.capabilityNames.map((name) => (
               <span
                 key={name}
-                className="bg-muted text-muted-foreground rounded px-1.5 py-0.5 text-xs"
+                className="bg-muted text-muted-foreground rounded px-2 py-1 text-xs"
               >
                 {toolLabel(name)}
               </span>
@@ -270,7 +270,7 @@ function Explanation({ turn }: { turn: ChatTurnDetail }) {
       </div>
 
       <div className="px-4 py-2">
-        <p className="text-muted-foreground py-1.5 text-xs font-medium">
+        <p className="text-muted-foreground py-2 text-xs font-medium">
           {t("chain")}
         </p>
         {chain.length === 0 ? (
@@ -409,7 +409,7 @@ export function TurnExplain({
   const error = detailQuery.isError;
 
   return (
-    <div className="pr-10">
+    <div className="pr-12">
       <button
         type="button"
         onClick={() => setOpen((value) => !value)}

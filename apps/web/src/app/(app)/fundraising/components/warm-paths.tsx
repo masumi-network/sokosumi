@@ -147,7 +147,7 @@ export function WarmPaths({
 
   return (
     <div className="grid gap-4" data-testid="warm-paths">
-      <div className="grid gap-1.5">
+      <div className="grid gap-2">
         <div className="flex items-center gap-2">
           <span className="text-muted-foreground text-xs font-medium">
             {t("pathsTitle")}
@@ -178,10 +178,10 @@ export function WarmPaths({
                       name={path.through.name}
                       src={path.through.avatarUrl}
                       email={path.through.email}
-                      className="mt-0.5 size-7"
+                      className="mt-1 size-8"
                     />
                   ) : path.via ? (
-                    <PersonAvatar person={path.via} className="mt-0.5 size-7" />
+                    <PersonAvatar person={path.via} className="mt-1 size-8" />
                   ) : null}
                   <div className="min-w-0 flex-1">
                     <p className="text-pretty">
@@ -267,7 +267,7 @@ export function WarmPaths({
         )}
       </div>
 
-      <div className="grid grid-cols-[minmax(0,1fr)] gap-1.5">
+      <div className="grid grid-cols-[minmax(0,1fr)] gap-2">
         <div className="flex items-center gap-2">
           <span className="text-muted-foreground min-w-0 flex-1 truncate text-xs font-medium">
             {fundName
@@ -282,7 +282,7 @@ export function WarmPaths({
           <Button
             size="sm"
             variant="outline"
-            className="h-7 shrink-0"
+            className="h-8 shrink-0"
             loading={researching}
             disabled={!data || !canResearch || overCap}
             onClick={() => void research()}
@@ -327,7 +327,7 @@ export function WarmPaths({
                     "text-muted-foreground hover:text-foreground ms-auto shrink-0",
                   )}
                 >
-                  <ExternalLink aria-hidden className="size-3.5" />
+                  <ExternalLink aria-hidden className="size-4" />
                 </a>
               </li>
             ))}

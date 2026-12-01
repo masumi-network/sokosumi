@@ -79,9 +79,9 @@ export function VendorGrantCreateForm({
   return (
     <form
       onSubmit={handleSubmit}
-      className="flex flex-col gap-5 rounded-lg border p-6 sm:flex-row sm:items-end sm:justify-between"
+      className="flex flex-col gap-6 rounded-lg border p-6 sm:flex-row sm:items-end sm:justify-between"
     >
-      <div className="flex min-w-0 flex-1 flex-col gap-5">
+      <div className="flex min-w-0 flex-1 flex-col gap-6">
         <label className="flex max-w-md flex-col gap-3 text-sm">
           <span className="text-muted-foreground font-medium">
             {t("vendorLabel")}

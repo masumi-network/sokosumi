@@ -178,8 +178,8 @@ function SeatStatusCell({ member }: { member: MemberRowData["member"] }) {
       <span
         className={
           isAssigned
-            ? "bg-muted text-foreground inline-flex rounded-full px-2 py-0.5 text-xs font-medium"
-            : "bg-muted text-muted-foreground inline-flex rounded-full px-2 py-0.5 text-xs font-medium"
+            ? "bg-muted text-foreground inline-flex rounded-full px-2 py-1 text-xs font-medium"
+            : "bg-muted text-muted-foreground inline-flex rounded-full px-2 py-1 text-xs font-medium"
         }
       >
         {label}

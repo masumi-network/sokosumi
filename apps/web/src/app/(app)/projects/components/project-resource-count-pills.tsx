@@ -62,10 +62,10 @@ function ResourceCountPill({
     <Tooltip>
       <TooltipTrigger asChild>
         <span
-          className="bg-senary text-muted-foreground inline-flex items-center gap-1 rounded-full px-2 py-0.5 font-medium"
+          className="bg-senary text-muted-foreground inline-flex items-center gap-1 rounded-full px-2 py-1 font-medium"
           aria-label={`${label}: ${total}`}
         >
-          <Icon className="size-3.5 shrink-0" aria-hidden />
+          <Icon className="size-4 shrink-0" aria-hidden />
           {total}
         </span>
       </TooltipTrigger>

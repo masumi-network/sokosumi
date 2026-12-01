@@ -104,8 +104,8 @@ export function InvitationCardSkeleton() {
         <Skeleton className="mt-2 h-4 w-56" />
       </CardHeader>
       <CardContent className="space-y-4">
-        <Skeleton className="h-10 w-full" />
-        <Skeleton className="h-10 w-full" />
+        <Skeleton className="h-12 w-full" />
+        <Skeleton className="h-12 w-full" />
       </CardContent>
     </Card>
   );

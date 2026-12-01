@@ -186,12 +186,12 @@ function TaskComposerModal({
             <DialogTitle className="text-muted-foreground truncate px-1 text-sm font-medium">
               {title}
             </DialogTitle>
-            <div className="ml-auto flex shrink-0 items-center gap-0.5">
+            <div className="ml-auto flex shrink-0 items-center gap-1">
               <Button
                 type="button"
                 variant="ghost"
                 size="icon"
-                className="text-muted-foreground hidden size-10 md:inline-flex md:size-8"
+                className="text-muted-foreground hidden size-12 md:inline-flex md:size-8"
                 aria-label={isExpanded ? t("collapse") : t("expand")}
                 aria-pressed={isExpanded}
                 onClick={() => setIsExpanded((current) => !current)}
@@ -206,7 +206,7 @@ function TaskComposerModal({
                 type="button"
                 variant="ghost"
                 size="icon"
-                className="text-muted-foreground size-10 md:size-8"
+                className="text-muted-foreground size-12 md:size-8"
                 aria-label={cancelLabel}
                 disabled={isDismissDisabled}
                 onClick={() => handleOpenChange(false)}

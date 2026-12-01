@@ -179,7 +179,7 @@ export function NewsletterCalendar({
                   >
                     <time
                       dateTime={date.toISOString()}
-                      className="flex w-10 shrink-0 flex-col items-center"
+                      className="flex w-12 shrink-0 flex-col items-center"
                     >
                       <span className="text-muted-foreground text-xs">
                         {format.dateTime(date, { weekday: "short", timeZone })}

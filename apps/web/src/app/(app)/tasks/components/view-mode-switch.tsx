@@ -29,7 +29,7 @@ import useIsClient from "@/hooks/use-is-client";
 import type { TasksDensity } from "@/lib/ui-preferences/tasks-density";
 
 /** One group of the menu: a rule above it and room around it. */
-const VIEW_MENU_SECTION_CLASS = "space-y-2.5 border-t pt-4";
+const VIEW_MENU_SECTION_CLASS = "space-y-3 border-t pt-4";
 
 export interface ViewModeSwitchProps {
   value: "board" | "list";
@@ -114,7 +114,7 @@ export function ViewModeSwitch({
           className="w-60 space-y-4 p-4"
           aria-label={labels.button}
         >
-          <div className="space-y-2.5">
+          <div className="space-y-3">
             <p className="text-sm font-medium">{labels.layout}</p>
             <ToggleGroup
               type="single"
@@ -199,7 +199,7 @@ export function ViewModeSwitch({
                 if (parsed) onSortChange(parsed);
               }}
               aria-labelledby={sortLabelId}
-              className="space-y-0.5"
+              className="space-y-1"
             >
               {TASKS_SORT_VALUES.map((option) => (
                 <RadioGroup.Item

@@ -59,7 +59,7 @@ async function layout(
           <a
             href="#juno"
             data-testid="link"
-            className="flex h-7 items-center gap-2 px-2 text-sm"
+            className="flex h-8 items-center gap-2 px-2 text-sm"
           >
             <span className="size-6 shrink-0" />
             <span className={SIDEBAR_ROW_LABEL_CLASS}>
@@ -78,7 +78,7 @@ async function layout(
           <button
             type="button"
             data-testid="menu"
-            className="absolute top-1/2 right-1 size-7 -translate-y-1/2"
+            className="absolute top-1/2 right-1 size-8 -translate-y-1/2"
           >
             …
           </button>
@@ -89,7 +89,7 @@ async function layout(
         <a
           href="#next"
           data-testid="next"
-          className="flex h-7 items-center px-2 text-sm"
+          className="flex h-8 items-center px-2 text-sm"
         >
           general
         </a>

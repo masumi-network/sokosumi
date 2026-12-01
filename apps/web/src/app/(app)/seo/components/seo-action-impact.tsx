@@ -47,7 +47,7 @@ export function SeoActionImpact({
       : t("notMeasured");
   };
   return (
-    <section lang="en" className="space-y-1.5">
+    <section lang="en" className="space-y-2">
       <h3 className="font-semibold">{t("title")}</h3>
       <p className="text-muted-foreground">
         {t(impact.anchorKind, { date: day(impact.anchor) })}

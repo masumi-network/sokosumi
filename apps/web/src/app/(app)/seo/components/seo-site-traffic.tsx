@@ -57,9 +57,9 @@ export function SeoSiteTrafficReportView({
     ? www
     : `https://${report.site}/`;
   return (
-    <div className="space-y-5">
+    <div className="space-y-6">
       <SeoSection title={t("siteTraffic.trend")}>
-        <div className={cn(HOLDER_ITEM_CLASS, "space-y-4 p-4 sm:p-5")}>
+        <div className={cn(HOLDER_ITEM_CLASS, "space-y-4 p-4 sm:p-6")}>
           <div className="flex flex-wrap items-center justify-between gap-x-8 gap-y-3">
             <div>
               <h3 className="font-semibold break-all">{report.site}</h3>
@@ -133,7 +133,7 @@ export function SeoSiteTrafficReportView({
         title={t("siteTraffic.pages")}
         description={t("siteTraffic.pagesHelp")}
       >
-        <div className={cn(HOLDER_ITEM_CLASS, "min-w-0 space-y-4 p-4 sm:p-5")}>
+        <div className={cn(HOLDER_ITEM_CLASS, "min-w-0 space-y-4 p-4 sm:p-6")}>
           {mostShown && mostShown.impressions > 0 && mostShown.clicks === 0 && (
             <p className="border-s-2 border-chart-1 ps-3 text-sm">
               {t.rich("siteTraffic.seenWithoutClicks", {
@@ -164,7 +164,7 @@ export function SeoSiteTrafficReportView({
                         className="w-[4.75rem] text-end sm:w-28"
                       >
                         <button
-                          className="hover:text-foreground focus-visible:ring-ring inline-flex min-h-10 items-center justify-end gap-1 rounded px-1 font-medium focus-visible:ring-2"
+                          className="hover:text-foreground focus-visible:ring-ring inline-flex min-h-12 items-center justify-end gap-1 rounded px-1 font-medium focus-visible:ring-2"
                           onClick={() => {
                             setSort(key);
                             setLimit(VISIBLE_PAGES);

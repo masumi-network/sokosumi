@@ -85,18 +85,18 @@ export function TaskCreatedCelebration({
   useFocusWhen(goToTaskRef, true, { deferToFrame: true });
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-7 px-6 py-10 text-center md:px-8">
+    <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-8 px-6 py-12 text-center md:px-8">
       {/* Mini taskboard — the new task drops into its column */}
       <div className="relative w-full max-w-md">
         {/* Confetti over the landing column */}
         {reduceMotion ? null : (
           <ConfettiBurst
-            className="pointer-events-none absolute top-10 z-10"
+            className="pointer-events-none absolute top-12 z-10"
             style={{ left: confettiLeft }}
           />
         )}
 
-        <div className="grid grid-cols-3 gap-2.5">
+        <div className="grid grid-cols-3 gap-3">
           {COLUMNS.map((col, index) => {
             const isTarget = index === targetIndex;
             return (
@@ -105,14 +105,14 @@ export function TaskCreatedCelebration({
                 className="border-border bg-card-background flex flex-col gap-2 rounded-xl border p-2"
               >
                 {/* Column header */}
-                <div className="flex items-center gap-1.5 px-0.5 pt-0.5">
-                  <span className={cn("size-1.5 rounded-full", col.dot)} />
-                  <span className="bg-quaternary h-1.5 w-8 rounded-full" />
+                <div className="flex items-center gap-2 px-1 pt-1">
+                  <span className={cn("size-2 rounded-full", col.dot)} />
+                  <span className="bg-quaternary h-2 w-8 rounded-full" />
                 </div>
 
                 {isTarget ? (
                   <motion.div
-                    className="border-border bg-background relative space-y-1.5 rounded-lg border p-2 text-left shadow-sm"
+                    className="border-border bg-background relative space-y-2 rounded-lg border p-2 text-left shadow-sm"
                     initial={
                       reduceMotion ? false : { y: -18, scale: 0.95, opacity: 0 }
                     }
@@ -130,7 +130,7 @@ export function TaskCreatedCelebration({
                   >
                     <span
                       className={cn(
-                        "inline-flex items-center gap-1 rounded-sm px-1.5 py-0.5 text-2xs font-medium",
+                        "inline-flex items-center gap-1 rounded-sm px-2 py-1 text-2xs font-medium",
                         cardStyles.badge,
                       )}
                     >
@@ -143,12 +143,12 @@ export function TaskCreatedCelebration({
                       />
                       {statusLabel}
                     </span>
-                    <p className="text-foreground line-clamp-2 text-2xs leading-snug font-medium">
+                    <p className="text-foreground line-clamp-2 text-2xs leading-4 font-medium">
                       {name}
                     </p>
                     {isQueued && scheduleLabel ? (
-                      <div className="text-muted-foreground flex min-w-0 items-center gap-1 text-2xs leading-none">
-                        <Clock className="size-2.5 shrink-0" aria-hidden />
+                      <div className="text-muted-foreground flex min-w-0 items-center gap-1 text-2xs leading-3">
+                        <Clock className="size-3 shrink-0" aria-hidden />
                         <span className="truncate">{scheduleLabel}</span>
                       </div>
                     ) : null}
@@ -165,7 +165,7 @@ export function TaskCreatedCelebration({
                     {/* Status pop */}
                     <motion.span
                       aria-hidden
-                      className="bg-primary text-primary-foreground absolute -top-1.5 -right-1.5 flex size-4 items-center justify-center rounded-full shadow-sm"
+                      className="bg-primary text-primary-foreground absolute -top-2 -right-2 flex size-4 items-center justify-center rounded-full shadow-sm"
                       initial={reduceMotion ? false : { scale: 0 }}
                       animate={{ scale: 1 }}
                       transition={
@@ -180,21 +180,21 @@ export function TaskCreatedCelebration({
                       }
                     >
                       {isQueued ? (
-                        <Clock className="size-2.5" strokeWidth={2.5} />
+                        <Clock className="size-3" strokeWidth={2.5} />
                       ) : (
-                        <Check className="size-2.5" strokeWidth={3} />
+                        <Check className="size-3" strokeWidth={3} />
                       )}
                     </motion.span>
                   </motion.div>
                 ) : (
-                  <div className="border-border bg-card-background space-y-1.5 rounded-lg border p-2 opacity-50">
+                  <div className="border-border bg-card-background space-y-2 rounded-lg border p-2 opacity-50">
                     <span className="bg-quaternary block h-1 w-6 rounded-full" />
                     <span className="bg-quaternary block h-1 w-full rounded-full" />
                   </div>
                 )}
 
                 {/* Faint card to give each column some weight */}
-                <div className="border-border bg-card-background space-y-1.5 rounded-lg border p-2 opacity-40">
+                <div className="border-border bg-card-background space-y-2 rounded-lg border p-2 opacity-40">
                   <span className="bg-quaternary block h-1 w-6 rounded-full" />
                   <span className="bg-quaternary block h-1 w-3/4 rounded-full" />
                 </div>

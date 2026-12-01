@@ -23,7 +23,7 @@ export function StarIcon({
     xs: "size-2", // 8px
     sm: "size-3", // 12px
     md: "size-4", // 16px
-    lg: "size-5", // 20px
+    lg: "size-6", // 20px
   };
 
   return (

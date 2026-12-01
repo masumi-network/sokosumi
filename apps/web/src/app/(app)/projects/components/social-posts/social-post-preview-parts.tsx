@@ -206,7 +206,7 @@ export function PreviewMediaItem({
           className="absolute inset-0 flex items-center justify-center"
           data-testid="social-post-preview-play"
         >
-          <span className="bg-scrim-strong text-on-media flex size-10 items-center justify-center rounded-full">
+          <span className="bg-scrim-strong text-on-media flex size-12 items-center justify-center rounded-full">
             <Play className="size-4 fill-current" />
           </span>
         </div>
@@ -219,7 +219,7 @@ export function PreviewMediaItem({
       {visual}
       <span
         aria-hidden
-        className="bg-scrim-strong text-on-media absolute bottom-2 start-2 rounded px-1.5 py-0.5 text-2xs font-semibold"
+        className="bg-scrim-strong text-on-media absolute bottom-2 start-2 rounded px-2 py-1 text-2xs font-semibold"
         data-testid="social-post-preview-gif"
       >
         GIF
@@ -261,7 +261,7 @@ export function PreviewMediaGrid({
   return (
     <div
       className={cn(
-        "grid aspect-video grid-cols-2 gap-0.5 overflow-hidden",
+        "grid aspect-video grid-cols-2 gap-1 overflow-hidden",
         media.length > 2 && "grid-rows-2",
         className,
       )}

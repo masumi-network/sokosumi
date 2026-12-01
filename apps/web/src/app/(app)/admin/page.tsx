@@ -38,7 +38,7 @@ export default async function AdminOverviewPage() {
 
   return (
     <div className="min-h-full w-full">
-      <div className="mx-auto max-w-6xl space-y-10 px-4 py-2">
+      <div className="mx-auto max-w-6xl space-y-12 px-4 py-2">
         <div className="space-y-1">
           <h1 className="text-2xl font-semibold tracking-tight">
             {t("title")}
@@ -74,7 +74,7 @@ export default async function AdminOverviewPage() {
                     <Card className="hover:border-border h-full gap-3 transition-colors hover:shadow-sm">
                       <CardHeader>
                         <Icon
-                          className="text-muted-foreground size-5"
+                          className="text-muted-foreground size-6"
                           aria-hidden
                         />
                         <CardTitle>{t(`Sections.${key}.title`)}</CardTitle>

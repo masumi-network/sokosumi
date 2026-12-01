@@ -69,7 +69,7 @@ function PurchaseSuccessModalContent({
           <ConfettiBurst className="pointer-events-none absolute top-1/2 left-1/2 z-10" />
         )}
         <motion.div
-          className="bg-muted flex size-14 items-center justify-center rounded-full"
+          className="bg-muted flex size-16 items-center justify-center rounded-full"
           initial={reduceMotion ? false : { scale: 0.5, opacity: 0 }}
           animate={{ scale: 1, opacity: 1 }}
           transition={
@@ -79,7 +79,7 @@ function PurchaseSuccessModalContent({
           }
         >
           <Check
-            className="text-foreground size-7"
+            className="text-foreground size-8"
             strokeWidth={2.5}
             aria-hidden
           />
@@ -87,7 +87,7 @@ function PurchaseSuccessModalContent({
       </div>
 
       <motion.div
-        className="space-y-1.5"
+        className="space-y-2"
         initial={reduceMotion ? false : { opacity: 0, y: 10 }}
         animate={{ opacity: 1, y: 0 }}
         transition={{ delay: reduceMotion ? 0 : 0.35, duration: 0.4 }}

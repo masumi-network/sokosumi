@@ -23,7 +23,7 @@ export const SCOPE_TITLE_GROUP_CLASS = "w-full px-2 pt-0 pb-0 md:hidden";
  * so a long name still shortens with "…".
  */
 export const SCOPE_TITLE_ROW_CLASS =
-  "flex h-11 w-fit max-w-full min-w-0 items-center gap-1.5 rounded-md px-2 text-left text-sm font-medium";
+  "flex h-12 w-fit max-w-full min-w-0 items-center gap-2 rounded-md px-2 text-left text-sm font-medium";
 
 /** The up/down chevrons, so the selector does not read as a section's fold. */
 export const SCOPE_TITLE_ARROWS_CLASS = "text-muted-foreground size-3 shrink-0";

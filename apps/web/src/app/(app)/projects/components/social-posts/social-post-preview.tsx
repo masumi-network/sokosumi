@@ -266,16 +266,16 @@ function XPreview({
       )}
       data-testid="social-post-x-preview"
     >
-      <div className={cn("relative shrink-0", embedded ? "w-5" : "w-10")}>
+      <div className={cn("relative shrink-0", embedded ? "w-6" : "w-12")}>
         <PreviewAvatar
           account={account}
           name={name}
-          className={embedded ? "size-5" : "size-10"}
+          className={embedded ? "size-6" : "size-12"}
         />
         {threadContinues ? (
           <span
             aria-hidden
-            className="bg-border absolute top-12 -bottom-5 start-5 w-px"
+            className="bg-border absolute top-12 -bottom-6 start-6 w-px"
             data-testid="social-post-thread-connector"
           />
         ) : null}
@@ -290,7 +290,7 @@ function XPreview({
           </div>
           {!embedded ? (
             <PreviewMore
-              className="text-muted-foreground mt-0.5 size-4 shrink-0"
+              className="text-muted-foreground mt-1 size-4 shrink-0"
               edit={edit}
             />
           ) : null}
@@ -298,7 +298,7 @@ function XPreview({
         {text ? (
           <p
             className={cn(
-              "mt-0.5 leading-5 whitespace-pre-wrap break-words",
+              "mt-1 leading-5 whitespace-pre-wrap break-words",
               embedded && "col-span-2",
             )}
           >
@@ -362,7 +362,7 @@ function XPreview({
         ) : null}
         {publishedUrl ? (
           <a
-            className="text-foreground mt-2 inline-flex min-h-10 items-center gap-1 text-xs underline-offset-4 underline"
+            className="text-foreground mt-2 inline-flex min-h-12 items-center gap-1 text-xs underline-offset-4 underline"
             href={publishedUrl}
             target="_blank"
             rel="noreferrer"
@@ -423,7 +423,7 @@ function LinkedInPreview({
           </p>
         </div>
         <PreviewMore
-          className="text-muted-foreground size-5 shrink-0"
+          className="text-muted-foreground size-6 shrink-0"
           edit={edit}
         />
       </div>
@@ -456,7 +456,7 @@ function LinkedInPreview({
         {actions.map(({ Icon, label }) => (
           <span
             key={label}
-            className="flex items-center gap-1.5 px-2 py-2 text-sm font-semibold"
+            className="flex items-center gap-2 px-2 py-2 text-sm font-semibold"
           >
             <Icon className="size-4" />
             <span className="hidden sm:inline">{label}</span>
@@ -497,7 +497,7 @@ function FacebookPreview({
   return (
     <div>
       <div className="flex gap-2 px-4 pt-3">
-        <PreviewAvatar account={account} name={name} className="size-10" />
+        <PreviewAvatar account={account} name={name} className="size-12" />
         <div className="min-w-0 flex-1 leading-4">
           <p className="truncate font-semibold">{name}</p>
           <p className="text-muted-foreground mt-1 flex items-center gap-1 text-xs">
@@ -506,7 +506,7 @@ function FacebookPreview({
           </p>
         </div>
         <PreviewMore
-          className="text-muted-foreground size-5 shrink-0"
+          className="text-muted-foreground size-6 shrink-0"
           edit={edit}
         />
       </div>
@@ -515,7 +515,7 @@ function FacebookPreview({
           <p
             className={cn(
               "whitespace-pre-wrap break-words",
-              largeStatus ? "text-3xl leading-snug" : "leading-5",
+              largeStatus ? "text-3xl leading-10" : "leading-5",
             )}
           >
             <PreviewRichText
@@ -547,7 +547,7 @@ function FacebookPreview({
         {actions.map(({ Icon, label }) => (
           <span
             key={label}
-            className="flex items-center gap-1.5 px-2 py-2 text-sm font-semibold"
+            className="flex items-center gap-2 px-2 py-2 text-sm font-semibold"
           >
             <Icon className="size-4" />
             {label}
@@ -578,10 +578,10 @@ function InstagramPreview({
 
   return (
     <div>
-      <div className="flex items-center gap-3 px-3 py-2.5">
+      <div className="flex items-center gap-3 px-3 py-3">
         <PreviewAvatar account={account} name={name} className="size-8" />
         <span className="min-w-0 flex-1 truncate font-semibold">{name}</span>
-        <PreviewMore className="size-5 shrink-0" edit={edit} />
+        <PreviewMore className="size-6 shrink-0" edit={edit} />
       </div>
       <div
         className="relative aspect-[4/5] overflow-hidden bg-media-ground"
@@ -682,7 +682,7 @@ function YouTubePreview({
               className="absolute inset-0 flex items-center justify-center"
             >
               <span className="flex size-12 items-center justify-center rounded-full bg-scrim-strong text-on-media">
-                <Play className="size-5 fill-current" />
+                <Play className="size-6 fill-current" />
               </span>
             </div>
           </>
@@ -699,7 +699,7 @@ function YouTubePreview({
           </p>
         ) : null}
         <div className="flex items-center gap-3">
-          <PreviewAvatar account={account} name={name} className="size-9" />
+          <PreviewAvatar account={account} name={name} className="size-8" />
           <div className="min-w-0 flex-1 leading-4">
             <p className="truncate text-sm font-semibold">{name}</p>
             <p className="text-muted-foreground text-xs">{time}</p>
@@ -762,13 +762,13 @@ function TikTokPreview({
           aria-hidden
           className="text-on-media absolute end-2 bottom-28 flex flex-col items-center gap-4"
         >
-          <PreviewAvatar account={account} name={name} className="size-10" />
-          <Heart className="size-7" />
-          <MessageCircle className="size-7" />
-          <Bookmark className="size-7" />
-          <Share className="size-7" />
+          <PreviewAvatar account={account} name={name} className="size-12" />
+          <Heart className="size-8" />
+          <MessageCircle className="size-8" />
+          <Bookmark className="size-8" />
+          <Share className="size-8" />
         </div>
-        <div className="bg-scrim absolute inset-x-0 bottom-0 px-3 py-3 pe-14">
+        <div className="bg-scrim absolute inset-x-0 bottom-0 px-3 py-3 pe-16">
           <p className="text-on-media truncate text-sm font-semibold">
             {handle}
           </p>
@@ -814,12 +814,12 @@ function GenericPreview({
   return (
     <div className="space-y-3 p-4">
       <div className="flex items-center gap-2">
-        <PreviewAvatar account={account} name={name} className="size-10" />
+        <PreviewAvatar account={account} name={name} className="size-12" />
         <div className="min-w-0 flex-1 leading-5">
           <p className="truncate font-semibold">{name}</p>
           <p className="text-muted-foreground text-xs">{time}</p>
         </div>
-        <SocialPostProviderIcon provider={provider} className="size-5" />
+        <SocialPostProviderIcon provider={provider} className="size-6" />
       </div>
       {text ? (
         <p className="leading-5 whitespace-pre-wrap break-words">{text}</p>

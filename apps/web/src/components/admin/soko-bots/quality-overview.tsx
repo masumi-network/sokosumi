@@ -283,7 +283,7 @@ export async function QualityOverview({
     <section className="bg-background rounded-lg border">
       <header className="flex flex-wrap items-start justify-between gap-3 border-b px-4 py-3">
         <div className="space-y-2">
-          <div className="space-y-0.5">
+          <div className="space-y-1">
             <h2 className="text-sm font-semibold leading-5">{t("title")}</h2>
             <p className="text-muted-foreground text-xs">
               {t(scope === "bot" ? "descriptionBot" : "description")}

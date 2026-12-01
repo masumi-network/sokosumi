@@ -39,7 +39,7 @@ export function TaskMetadataParticipantsRow({
         />
       }
     >
-      <span className="flex min-w-0 items-center gap-1.5">
+      <span className="flex min-w-0 items-center gap-2">
         {faces.slice(1).map(({ user }) => (
           <AssigneeAvatar
             key={user.id}

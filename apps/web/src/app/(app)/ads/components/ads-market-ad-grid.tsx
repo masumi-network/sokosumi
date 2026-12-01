@@ -53,7 +53,7 @@ export function AdsMarketAdGrid({
                   <p className="truncate text-sm font-medium">
                     {ad.advertiserName}
                   </p>
-                  <p className="text-muted-foreground mt-0.5 text-xs">
+                  <p className="text-muted-foreground mt-1 text-xs">
                     {details(ad)}
                   </p>
                 </div>

@@ -186,7 +186,7 @@ describe("SokoBotHome", () => {
     const tokens = (el: Element | null | undefined) =>
       (el?.className ?? "").split(/\s+/);
 
-    expect(tokens(form)).toEqual(expect.arrayContaining(["px-0", "md:px-5"]));
+    expect(tokens(form)).toEqual(expect.arrayContaining(["px-0", "md:px-6"]));
     const wrapper = form?.closest(".isolate");
     expect(tokens(wrapper)).toContain("md:px-4");
     expect(tokens(wrapper)).not.toContain("px-4");

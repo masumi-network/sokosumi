@@ -39,7 +39,7 @@ function fitName(name: HTMLElement, dots: HTMLElement) {
 }
 
 const CHIP_CLASS =
-  "inline-flex h-9 max-w-full min-w-0 items-center gap-2 rounded-full border border-border py-1 pr-3 pl-1 text-sm";
+  "inline-flex h-8 max-w-full min-w-0 items-center gap-2 rounded-full border border-border py-1 pr-3 pl-1 text-sm";
 
 /**
  * The address a step acts on, as a rounded chip under the step's header.
@@ -68,7 +68,7 @@ export function EmailChip({ email, onChange, disabled }: EmailChipProps) {
     <>
       <span
         aria-hidden
-        className="bg-quinary text-foreground flex size-7 shrink-0 items-center justify-center rounded-full text-xs font-medium"
+        className="bg-quinary text-foreground flex size-8 shrink-0 items-center justify-center rounded-full text-xs font-medium"
       >
         {email.charAt(0).toUpperCase()}
       </span>
@@ -121,7 +121,7 @@ export function EmailChip({ email, onChange, disabled }: EmailChipProps) {
           {content} <span className="sr-only">{t("changeEmail")}</span>
           <PencilIcon
             aria-hidden
-            className="text-muted-foreground size-3.5 shrink-0"
+            className="text-muted-foreground size-4 shrink-0"
           />
         </button>
       ) : (

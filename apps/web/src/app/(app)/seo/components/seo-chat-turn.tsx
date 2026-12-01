@@ -148,7 +148,7 @@ function ChatActions({
       tasks.push(
         <li
           key={`${action.actionId}:${index}`}
-          className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5 px-3 py-2"
+          className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 px-3 py-2"
         >
           <span className="min-w-48 flex-1 text-sm break-words">
             {current.title}
@@ -239,7 +239,7 @@ export function SeoChatWorking() {
   return (
     <div className="flex items-start gap-3">
       <SeoAgentOrb thinking className="mx-1 size-6" />
-      <p className="reasoning-text-shine pt-0.5 text-sm">{t("chat.working")}</p>
+      <p className="reasoning-text-shine pt-1 text-sm">{t("chat.working")}</p>
     </div>
   );
 }
@@ -281,7 +281,7 @@ export function SeoChatTurn({
             {turn.status === "failed" ? (
               // No alert role: an old failed turn must not interrupt on load.
               // The composer announces a send that fails now.
-              <p className="text-destructive pt-0.5 text-sm">
+              <p className="text-destructive pt-1 text-sm">
                 {t("chat.failed")}
               </p>
             ) : (

@@ -256,7 +256,7 @@ export function DriveRecentsPanel({
               <Button
                 type="button"
                 size="sm"
-                className="gap-1.5"
+                className="gap-2"
                 disabled={uploading}
                 onClick={onUpload}
               >
@@ -267,7 +267,7 @@ export function DriveRecentsPanel({
                 type="button"
                 size="sm"
                 variant="outline"
-                className="gap-1.5"
+                className="gap-2"
                 onClick={onOpenWorkspace}
               >
                 <FolderOpen className="size-4" aria-hidden />
@@ -311,7 +311,7 @@ export function DriveRecentsPanel({
                           type="button"
                           variant="ghost"
                           size="icon"
-                          className="size-10 md:size-8"
+                          className="size-12 md:size-8"
                           aria-label={t("moreActions")}
                         >
                           <MoreHorizontal className="size-4" aria-hidden />
@@ -443,7 +443,7 @@ export function DriveRecentsPanel({
                               />
                             ) : (
                               <>
-                                <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+                                <div className="flex min-w-0 flex-1 flex-col gap-1">
                                   {nameEl}
                                   <DriveRecentsLabels
                                     category={item.category}
@@ -499,11 +499,11 @@ export function DriveRecentsPanel({
                               aria-hidden
                               className={cn(
                                 "text-muted-foreground",
-                                viewMode === "grid" ? "size-4" : "size-5",
+                                viewMode === "grid" ? "size-4" : "size-6",
                               )}
                             />
                           </div>
-                          <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+                          <div className="flex min-w-0 flex-1 flex-col gap-1">
                             <span className={driveItemNameClass()}>
                               {item.name}
                             </span>
@@ -556,7 +556,7 @@ export function DriveRecentsPanel({
                                   type="button"
                                   variant="ghost"
                                   size="icon"
-                                  className="size-10 md:size-8"
+                                  className="size-12 md:size-8"
                                   aria-label={t("moreActions")}
                                 >
                                   <MoreHorizontal
@@ -592,7 +592,7 @@ export function DriveRecentsPanel({
                               <FileTypeIcon extension={extension || "file"} />
                             </div>
                           </div>
-                          <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+                          <div className="flex min-w-0 flex-1 flex-col gap-1">
                             {nameEl}
                             {searchContext && viewMode !== "grid" ? (
                               <p className="text-muted-foreground line-clamp-1 text-xs">

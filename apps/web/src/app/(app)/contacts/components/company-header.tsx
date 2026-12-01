@@ -121,7 +121,7 @@ export function CompanyHeader({
             className="shrink-0"
             onClick={() => setEditing(true)}
           >
-            <Pencil aria-hidden className="size-3.5" />
+            <Pencil aria-hidden className="size-4" />
             {t("edit")}
           </Button>
         </div>
@@ -176,7 +176,7 @@ function Relationship({ detail }: { detail: ContactCompanyDetail }) {
           : t("never")}
       </Stat>
       <Stat label={t("warmth")}>
-        <span className="inline-flex items-center gap-1.5">
+        <span className="inline-flex items-center gap-2">
           <Dot className={WARMTH_DOT[company.warmth]} />
           {t(`warmthLevels.${company.warmth}`)}
         </span>
@@ -230,7 +230,7 @@ function Plans({
           {t("nextSteps")}
         </h3>
         {detail.nextSteps.length ? (
-          <ul className="grid gap-1.5 text-sm">
+          <ul className="grid gap-2 text-sm">
             {detail.nextSteps.slice(0, SHOWN).map((step) => (
               <li key={step.contactId} className="min-w-0 truncate">
                 <button
@@ -266,7 +266,7 @@ function Plans({
           {t("recent")}
         </h3>
         {detail.recentInteractions.length ? (
-          <ul className="grid gap-1.5 text-sm">
+          <ul className="grid gap-2 text-sm">
             {detail.recentInteractions.slice(0, SHOWN).map((touch) => (
               <li key={touch.id} className="flex min-w-0 gap-2">
                 <span className="text-muted-foreground w-20 shrink-0 tabular-nums">
@@ -363,7 +363,7 @@ function EditCompanyDialog({
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
       <DialogContent className="sm:max-w-lg">
-        <form onSubmit={handleSubmit} className="grid gap-5">
+        <form onSubmit={handleSubmit} className="grid gap-6">
           <DialogHeader>
             <DialogTitle>{t("editTitle")}</DialogTitle>
             <DialogDescription>{t("editDescription")}</DialogDescription>
@@ -449,7 +449,7 @@ function CompanyListsMenu({ company }: { company: ContactCompany }) {
       <DropdownMenuTrigger asChild>
         <Button variant="outline" size="sm" className="ms-auto shrink-0">
           {t("views.companyLists")}
-          <ChevronDown aria-hidden className="text-muted-foreground size-3.5" />
+          <ChevronDown aria-hidden className="text-muted-foreground size-4" />
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="w-56">

@@ -22,7 +22,7 @@ export function TaskPrivateIndicator({
 
   return (
     <Lock
-      className={cn("text-muted-foreground size-3.5 shrink-0", className)}
+      className={cn("text-muted-foreground size-4 shrink-0", className)}
       aria-label={t("privateBadge")}
     />
   );

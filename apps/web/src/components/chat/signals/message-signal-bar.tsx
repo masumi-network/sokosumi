@@ -265,7 +265,7 @@ export function MessageSignalBar({
         "flex items-center gap-1",
         nameLine
           ? // Its 24px chips overhang the 20px name line instead of growing it.
-            "animate-in fade-in -my-0.5 self-center duration-300 motion-reduce:animate-none"
+            "animate-in fade-in -my-1 self-center duration-300 motion-reduce:animate-none"
           : "mt-1",
         // Folded, it leaves the name its floor and the time their room
         // (8.5rem) and truncates its first tag in the rest. Flex shrink alone
@@ -297,7 +297,7 @@ export function MessageSignalBar({
       {folds ? (
         <button
           type="button"
-          className="bg-muted text-muted-foreground h-6 shrink-0 rounded-md px-1.5 text-xs font-medium tabular-nums @3xl:hidden"
+          className="bg-muted text-muted-foreground h-6 shrink-0 rounded-md px-2 text-xs font-medium tabular-nums @3xl:hidden"
           onClick={() => setExpanded(true)}
         >
           +{foldedCount}
@@ -405,7 +405,7 @@ function SignalChip({
   const t = useTranslations("App.Channels.Signals");
   const Icon = CHIP_ICONS[chip];
   const chipClass = cn(
-    "group/chip inline-flex h-6 min-w-0 items-center gap-1 rounded-md ps-1.5 text-xs font-medium",
+    "group/chip inline-flex h-6 min-w-0 items-center gap-1 rounded-md ps-2 text-xs font-medium",
     chipTone(chip),
     fold,
     // Icon only, it keeps a full 24px target instead of shrinking a hair.
@@ -421,7 +421,7 @@ function SignalChip({
         aria-haspopup="dialog"
         title={label}
         disabled={disabled}
-        className={cn(chipClass, "press pe-1.5 disabled:opacity-50")}
+        className={cn(chipClass, "press pe-2 disabled:opacity-50")}
         onClick={(event) => onOpen(event.currentTarget)}
       >
         <Icon className="size-3 shrink-0" aria-hidden />
@@ -434,7 +434,7 @@ function SignalChip({
       data-chip={chip}
       data-fold={fold === undefined ? undefined : ""}
       title={label}
-      className={cn(chipClass, "pe-0.5")}
+      className={cn(chipClass, "pe-1")}
     >
       <Icon className="size-3 shrink-0" aria-hidden />
       <span className={labelClass}>{label}</span>
@@ -508,7 +508,7 @@ function TagActionsSheet({
         onCloseAutoFocus={returnFocus}
         className="gap-0 rounded-t-2xl pb-[max(1rem,env(safe-area-inset-bottom))]"
       >
-        <SheetHeader className="items-center gap-2 pt-5 pb-3">
+        <SheetHeader className="items-center gap-2 pt-6 pb-3">
           <SheetTitle>{t("tagSheetTitle", { tag: labelFor(chip) })}</SheetTitle>
           <SheetDescription className="sr-only">
             {t("editTagsNote")}
@@ -519,7 +519,7 @@ function TagActionsSheet({
             <Button
               asChild
               variant="ghost"
-              className="h-11 justify-start gap-3 px-3"
+              className="h-12 justify-start gap-3 px-3"
             >
               <Link
                 href={CHAT_DECISIONS_PATH}
@@ -533,7 +533,7 @@ function TagActionsSheet({
           <Button
             type="button"
             variant="ghost"
-            className="text-destructive hover:text-destructive h-11 justify-start gap-3 px-3"
+            className="text-destructive hover:text-destructive h-12 justify-start gap-3 px-3"
             onClick={() => {
               removed.current = true;
               restoreRef.current = survivingRowControl(openerRef.current);
@@ -547,7 +547,7 @@ function TagActionsSheet({
             <Button
               type="button"
               variant="ghost"
-              className="h-11 justify-center px-3"
+              className="h-12 justify-center px-3"
             >
               {tChannels("Actions.cancel")}
             </Button>
@@ -573,7 +573,7 @@ function TextAction({
       onClick={onClick}
       data-fold={fold === undefined ? undefined : ""}
       className={cn(
-        "text-foreground h-6 rounded-md px-1.5 text-xs font-medium underline underline-offset-4",
+        "text-foreground h-6 rounded-md px-2 text-xs font-medium underline underline-offset-4",
         fold,
       )}
     >
@@ -604,7 +604,7 @@ function TagEditor({
           className="text-muted-foreground hover:text-foreground grid size-6 shrink-0 place-items-center rounded-md opacity-0 group-hover:opacity-100 focus-visible:opacity-100 data-[state=open]:opacity-100 [@media(hover:none)]:opacity-100"
           data-testid="message-signal-edit"
         >
-          <Tags className="size-3.5" aria-hidden />
+          <Tags className="size-4" aria-hidden />
         </button>
       </PopoverTrigger>
       <PopoverContent
@@ -660,7 +660,7 @@ function TagEditorLists({
           />
           <span className="flex-1">{t(`Tags.${tag}`)}</span>
           {confidence ? (
-            <span className="bg-muted text-muted-foreground rounded-md px-1.5 py-0.5 text-xs whitespace-nowrap">
+            <span className="bg-muted text-muted-foreground rounded-md px-2 py-1 text-xs whitespace-nowrap">
               {t(`Confidence.${confidence}`)}
             </span>
           ) : null}
@@ -733,7 +733,7 @@ function HandOffPopover({
         <button
           type="button"
           className={cn(
-            "text-foreground h-6 rounded-md px-1.5 text-xs font-medium underline underline-offset-4",
+            "text-foreground h-6 rounded-md px-2 text-xs font-medium underline underline-offset-4",
             fold,
           )}
           data-fold={fold === undefined ? undefined : ""}
@@ -744,9 +744,9 @@ function HandOffPopover({
       </PopoverTrigger>
       <PopoverContent align="start" className="w-72 p-2">
         {isLoading || suggestions === null ? (
-          <p className="text-muted-foreground flex items-center gap-2 px-2 py-1.5 text-sm">
+          <p className="text-muted-foreground flex items-center gap-2 px-2 py-2 text-sm">
             <Loader2
-              className="size-3.5 animate-spin motion-reduce:animate-none"
+              className="size-4 animate-spin motion-reduce:animate-none"
               aria-hidden
             />
             {t("findingCoworkers")}
@@ -759,7 +759,7 @@ function HandOffPopover({
                   type="button"
                   className={cn(
                     POPOVER_ROW_CLASS,
-                    "flex w-full items-center gap-2 px-2 py-1.5 text-start",
+                    "flex w-full items-center gap-2 px-2 py-2 text-start",
                   )}
                   onClick={() => {
                     setOpen(false);
@@ -785,7 +785,7 @@ function HandOffPopover({
               </li>
             ))}
             {suggestions.length === 0 ? (
-              <li className="text-muted-foreground px-2 py-1.5 text-sm">
+              <li className="text-muted-foreground px-2 py-2 text-sm">
                 {t("noCoworkerFits")}
               </li>
             ) : null}
@@ -794,7 +794,7 @@ function HandOffPopover({
                 type="button"
                 className={cn(
                   POPOVER_ROW_CLASS,
-                  "text-foreground w-full px-2 py-1.5 text-start text-sm font-medium",
+                  "text-foreground w-full px-2 py-2 text-start text-sm font-medium",
                 )}
                 onClick={() => {
                   setOpen(false);

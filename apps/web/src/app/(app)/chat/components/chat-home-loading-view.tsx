@@ -18,16 +18,16 @@ export function ChatHomePageSkeleton(): React.ReactElement {
       aria-hidden
     >
       <div className="flex w-full max-w-3xl flex-col gap-8 pt-4 md:pt-[22dvh]">
-        <div className="flex flex-col items-center gap-5">
-          <Skeleton className="size-14 rounded-full" />
-          <Skeleton className="h-9 w-64 max-w-full md:h-10" />
+        <div className="flex flex-col items-center gap-6">
+          <Skeleton className="size-16 rounded-full" />
+          <Skeleton className="h-8 w-64 max-w-full md:h-12" />
         </div>
         <div className="flex flex-col gap-4">
           {/* RoomComposer's form gutter and card height, so the chips below
               land where the page draws them. */}
-          <div className="pb-3 md:px-5 md:pb-6">
+          <div className="pb-3 md:px-6 md:pb-6">
             <Skeleton
-              className="h-27.5 w-full rounded-xl md:h-25.5"
+              className="h-28 w-full rounded-xl md:h-26"
               data-testid="home-loading-composer"
             />
           </div>
@@ -41,7 +41,7 @@ export function ChatHomePageSkeleton(): React.ReactElement {
           </div>
         </div>
       </div>
-      <div className="w-full max-w-3xl pt-10 pb-10 md:pt-16">
+      <div className="w-full max-w-3xl pt-12 pb-12 md:pt-16">
         <Skeleton className="mx-3 mb-4 h-4 w-40" />
         <ul
           className="flex flex-col gap-4 px-3"

@@ -402,10 +402,10 @@ function TaskActivityContent({
               type="button"
               variant="ghost"
               size="sm"
-              className="text-muted-foreground h-7 gap-1 px-2 text-xs"
+              className="text-muted-foreground h-8 gap-1 px-2 text-xs"
               onClick={handleJumpToRecent}
             >
-              <ArrowDown className="size-3.5" aria-hidden />
+              <ArrowDown className="size-4" aria-hidden />
               {t("jumpToRecent")}
             </Button>
           ) : null}
@@ -478,7 +478,7 @@ function TaskActivityContent({
                 <span className="whitespace-nowrap">
                   {originFromLabel}
                   <ChannelIcon
-                    className="text-muted-foreground ml-1 inline size-3.5 align-text-bottom"
+                    className="text-muted-foreground ml-1 inline size-4 align-text-bottom"
                     role="img"
                     aria-label={originFromLabel}
                     data-testid={`origin-icon-${event.id}`}
@@ -582,7 +582,7 @@ function TaskActivityContent({
                       <span
                         data-testid={`status-dot-${event.id}`}
                         className={cn(
-                          "size-1.5 shrink-0 rounded-full",
+                          "size-2 shrink-0 rounded-full",
                           getTaskStatusDotColorClass(taskStatus),
                         )}
                         aria-hidden
@@ -609,9 +609,9 @@ function TaskActivityContent({
                       </AvatarFallback>
                     </Avatar>
                   )}
-                  <div className="flex min-w-0 flex-1 flex-col gap-1.5">
-                    <div className="flex flex-row items-baseline justify-between gap-2 max-sm:flex-wrap max-sm:gap-y-0.5">
-                      <div className="flex flex-wrap items-baseline gap-1.5 text-sm max-sm:contents">
+                  <div className="flex min-w-0 flex-1 flex-col gap-2">
+                    <div className="flex flex-row items-baseline justify-between gap-2 max-sm:flex-wrap max-sm:gap-y-1">
+                      <div className="flex flex-wrap items-baseline gap-2 text-sm max-sm:contents">
                         <span className="max-sm:order-1 text-sm font-medium">
                           {actorName}
                         </span>
@@ -670,7 +670,7 @@ function TaskActivityContent({
                       </p>
                     ) : null}
                     {hasCommentSources ? (
-                      <div className="space-y-1.5">
+                      <div className="space-y-2">
                         <Separator className="my-3" />
                         {sourceFiles.length > 0 ? (
                           <SourcesGrid

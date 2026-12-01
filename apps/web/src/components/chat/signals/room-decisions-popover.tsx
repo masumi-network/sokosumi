@@ -68,7 +68,7 @@ export function RoomDecisionsPopover({
             aria-label={t("Decisions.open")}
             title={t("Decisions.open")}
             data-testid="room-decisions-trigger"
-            className="size-10 md:size-8"
+            className="size-12 md:size-8"
           >
             <Gavel className="size-4" />
           </Button>
@@ -140,8 +140,8 @@ function DecisionsList({
     <>
       {query.isPending ? (
         <div className="flex flex-col gap-2 px-2 pb-2" aria-busy>
-          <Skeleton className="h-10 w-full" />
-          <Skeleton className="h-10 w-full" />
+          <Skeleton className="h-12 w-full" />
+          <Skeleton className="h-12 w-full" />
         </div>
       ) : query.isError ? (
         <p className="text-muted-foreground px-2 pb-2 text-sm">{t("error")}</p>
@@ -157,11 +157,11 @@ function DecisionsList({
                 type="button"
                 className={cn(
                   POPOVER_ROW_CLASS,
-                  "flex w-full flex-col gap-0.5 px-2 py-1.5 text-start",
+                  "flex w-full flex-col gap-1 px-2 py-2 text-start",
                 )}
                 onClick={() => onJump(message)}
               >
-                <span className="text-muted-foreground flex items-center gap-1.5 text-xs">
+                <span className="text-muted-foreground flex items-center gap-2 text-xs">
                   <span className="truncate">
                     {chatMessageSenderName(message)}
                   </span>

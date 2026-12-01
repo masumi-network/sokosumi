@@ -88,7 +88,7 @@ export function ProjectMemoryPanel({
             <h2 className="text-muted-foreground text-xs font-medium">
               {t("memory.fileName")}
             </h2>
-            <div className="mt-1 flex items-center gap-1.5">
+            <div className="mt-1 flex items-center gap-2">
               <p className="truncate text-sm font-medium">
                 {contextMd
                   ? t("memory.updated", {
@@ -104,7 +104,7 @@ export function ProjectMemoryPanel({
               {contextMdUpdating ? (
                 <span
                   aria-label={t("memory.updating")}
-                  className="bg-tertiary size-1.5 shrink-0 animate-pulse rounded-full"
+                  className="bg-tertiary size-2 shrink-0 animate-pulse rounded-full"
                   data-testid="project-memory-updating"
                   role="status"
                 />
@@ -113,7 +113,7 @@ export function ProjectMemoryPanel({
             {/* No model runs while updates are off, so with nothing recorded
                 there is no model to name. */}
             {contextMd || memoryEnabled ? (
-              <p className="text-muted-foreground mt-0.5 text-xs">
+              <p className="text-muted-foreground mt-1 text-xs">
                 {t("memory.modelLine", { model: modelLabel })}
               </p>
             ) : null}
@@ -121,7 +121,7 @@ export function ProjectMemoryPanel({
                 the hint only explains why it will not grow. */}
             {memoryEnabled === false ? (
               <p
-                className="text-muted-foreground mt-0.5 text-xs"
+                className="text-muted-foreground mt-1 text-xs"
                 data-testid="project-memory-disabled"
               >
                 {t("memory.offHint")}

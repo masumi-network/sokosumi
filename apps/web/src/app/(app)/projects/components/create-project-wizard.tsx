@@ -161,15 +161,15 @@ export function CreateProjectWizard({
       <DialogContent
         data-testid="create-project-wizard"
         onCloseAutoFocus={onCloseAutoFocus}
-        className="bg-background top-0 left-0 grid h-dvh w-screen max-w-none! translate-x-0 translate-y-0 grid-rows-[auto_1fr_auto] gap-0 overflow-hidden rounded-none border-0 p-0 sm:top-[50%] sm:left-[50%] sm:h-[720px] sm:max-h-[92dvh] sm:w-[calc(100vw-4rem)] sm:max-w-2xl! sm:translate-x-[-50%] sm:translate-y-[-50%] sm:rounded-2xl sm:border [&>button]:top-5 [&>button]:right-5 sm:[&>button]:top-6 sm:[&>button]:right-6"
+        className="bg-background top-0 left-0 grid h-dvh w-screen max-w-none! translate-x-0 translate-y-0 grid-rows-[auto_1fr_auto] gap-0 overflow-hidden rounded-none border-0 p-0 sm:top-[50%] sm:left-[50%] sm:h-[720px] sm:max-h-[92dvh] sm:w-[calc(100vw-4rem)] sm:max-w-2xl! sm:translate-x-[-50%] sm:translate-y-[-50%] sm:rounded-2xl sm:border [&>button]:top-6 [&>button]:right-6 sm:[&>button]:top-6 sm:[&>button]:right-6"
       >
         <DialogTitle className="sr-only">{t("Wizard.title")}</DialogTitle>
         <DialogDescription className="sr-only">
           {t("Wizard.briefing.subtitle")}
         </DialogDescription>
 
-        <div className="relative flex items-center px-6 py-5 sm:px-8 sm:py-6">
-          <div className="absolute inset-x-0 top-0 flex h-[3px] gap-1">
+        <div className="relative flex items-center px-6 py-6 sm:px-8 sm:py-6">
+          <div className="absolute inset-x-0 top-0 flex h-1 gap-1">
             {Array.from({ length: SETUP_STEPS }).map((_, index) => (
               <span
                 key={index}
@@ -213,13 +213,13 @@ export function CreateProjectWizard({
 
             {!isBrandStep && step === 0 ? (
               <div className="mx-auto w-full max-w-md text-center">
-                <h2 className="text-2xl leading-[1.15] font-semibold tracking-[-0.02em] text-balance sm:text-3xl">
+                <h2 className="text-2xl leading-7 sm:leading-9 font-semibold tracking-[-0.02em] text-balance sm:text-3xl">
                   {t("Wizard.name.title")}
                 </h2>
-                <p className="text-muted-foreground mx-auto mt-3 max-w-[46ch] text-base leading-[1.6] text-balance">
+                <p className="text-muted-foreground mx-auto mt-3 max-w-[46ch] text-base leading-6 text-balance">
                   {t("Wizard.name.subtitle")}
                 </p>
-                <div className="mt-10 space-y-4 text-left">
+                <div className="mt-12 space-y-4 text-left">
                   <div className="space-y-2">
                     <Label htmlFor="project-wizard-name">
                       {t("NewProject.name")}
@@ -247,7 +247,7 @@ export function CreateProjectWizard({
                       disabled={isSubmitting}
                       aria-invalid={!isWebsiteValid}
                     />
-                    <p className="text-muted-foreground text-xs leading-relaxed">
+                    <p className="text-muted-foreground text-xs leading-5">
                       {t("Wizard.name.websiteHint")}
                     </p>
                   </div>
@@ -257,10 +257,10 @@ export function CreateProjectWizard({
 
             {!isBrandStep && step === 1 ? (
               <div className="mx-auto flex min-h-0 w-full max-w-xl flex-col">
-                <h2 className="text-center text-2xl leading-[1.15] font-semibold tracking-[-0.02em] text-balance sm:text-3xl">
+                <h2 className="text-center text-2xl leading-7 sm:leading-9 font-semibold tracking-[-0.02em] text-balance sm:text-3xl">
                   {t("Wizard.briefing.title")}
                 </h2>
-                <p className="text-muted-foreground mx-auto mt-3 max-w-[46ch] text-center text-base leading-[1.6] text-balance">
+                <p className="text-muted-foreground mx-auto mt-3 max-w-[46ch] text-center text-base leading-6 text-balance">
                   {t("Wizard.briefing.subtitle")}
                 </p>
                 <ProjectBriefingField
@@ -275,21 +275,21 @@ export function CreateProjectWizard({
 
             {!isBrandStep && step === 2 ? (
               <div className="mx-auto w-full max-w-xl">
-                <h2 className="text-center text-2xl leading-[1.15] font-semibold tracking-[-0.02em] text-balance sm:text-3xl">
+                <h2 className="text-center text-2xl leading-7 sm:leading-9 font-semibold tracking-[-0.02em] text-balance sm:text-3xl">
                   {t("Wizard.review.title")}
                 </h2>
-                <p className="text-muted-foreground mx-auto mt-3 max-w-[46ch] text-center text-base leading-[1.6] text-balance">
+                <p className="text-muted-foreground mx-auto mt-3 max-w-[46ch] text-center text-base leading-6 text-balance">
                   {t("Wizard.review.subtitle")}
                 </p>
 
-                <dl className="mt-8 space-y-5 text-left">
-                  <div className="space-y-1.5">
+                <dl className="mt-8 space-y-6 text-left">
+                  <div className="space-y-2">
                     <dt className="text-muted-foreground text-xs font-medium">
                       {t("Wizard.review.nameLabel")}
                     </dt>
                     <dd className="text-sm font-medium">{trimmedName}</dd>
                   </div>
-                  <div className="space-y-1.5">
+                  <div className="space-y-2">
                     <dt className="text-muted-foreground text-xs font-medium">
                       {t("Wizard.review.websiteLabel")}
                     </dt>
@@ -297,13 +297,13 @@ export function CreateProjectWizard({
                       {normalizedWebsite ?? t("Wizard.review.emptyWebsite")}
                     </dd>
                   </div>
-                  <div className="space-y-1.5">
+                  <div className="space-y-2">
                     <dt className="text-muted-foreground text-xs font-medium">
                       {t("Wizard.review.briefingLabel")}
                     </dt>
                     <dd>
                       {briefing.trim() ? (
-                        <p className="app-scrollbar text-foreground max-h-40 overflow-y-auto whitespace-pre-wrap text-sm leading-relaxed">
+                        <p className="app-scrollbar text-foreground max-h-40 overflow-y-auto whitespace-pre-wrap text-sm leading-6">
                           {briefing.trim()}
                         </p>
                       ) : (
@@ -315,7 +315,7 @@ export function CreateProjectWizard({
                   </div>
                 </dl>
 
-                <p className="text-muted-foreground mt-8 text-sm leading-relaxed">
+                <p className="text-muted-foreground mt-8 text-sm leading-6">
                   {t("Wizard.review.contextNote")}
                 </p>
               </div>
@@ -323,7 +323,7 @@ export function CreateProjectWizard({
           </div>
         </div>
 
-        <div className="bg-background flex items-center justify-between gap-3 px-6 py-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] sm:px-8 sm:py-6 sm:pb-6">
+        <div className="bg-background flex items-center justify-between gap-3 px-6 py-6 pb-[max(1.25rem,env(safe-area-inset-bottom))] sm:px-8 sm:py-6 sm:pb-6">
           {isBrandStep ? (
             <>
               <div />
@@ -331,7 +331,7 @@ export function CreateProjectWizard({
                 type="button"
                 variant="primary"
                 size="lg"
-                className="h-11 px-6"
+                className="h-12 px-6"
                 onClick={handleOpenProject}
               >
                 {t("Wizard.nav.openProject")}
@@ -343,7 +343,7 @@ export function CreateProjectWizard({
                 <Button
                   type="button"
                   variant="ghost"
-                  className="text-muted-foreground h-11 px-4"
+                  className="text-muted-foreground h-12 px-4"
                   onClick={() => setStep((current) => current - 1)}
                   disabled={isSubmitting}
                 >
@@ -359,7 +359,7 @@ export function CreateProjectWizard({
                   type="button"
                   variant="primary"
                   size="lg"
-                  className="h-11 px-6"
+                  className="h-12 px-6"
                   disabled={step === 0 && !canContinueFromName}
                   onClick={() => setStep((current) => current + 1)}
                 >
@@ -371,7 +371,7 @@ export function CreateProjectWizard({
                   type="button"
                   variant="primary"
                   size="lg"
-                  className="h-11 px-6"
+                  className="h-12 px-6"
                   disabled={!canContinueFromName}
                   loading={isSubmitting}
                   onClick={() => void handleCreate()}

@@ -22,9 +22,9 @@ export default async function CompetitorsLoading() {
             <Skeleton className="h-24 w-full" />
           </div>
           <div className={cn(HOLDER_CLASS, "flex flex-col gap-2")}>
-            <Skeleton className="h-14 w-full" />
-            <Skeleton className="h-14 w-full" />
-            <Skeleton className="h-14 w-full" />
+            <Skeleton className="h-16 w-full" />
+            <Skeleton className="h-16 w-full" />
+            <Skeleton className="h-16 w-full" />
           </div>
         </div>
       </div>

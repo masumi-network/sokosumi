@@ -49,7 +49,7 @@ export function ChannelKindGlyph({
  * inside it: this kind glyph, and a Direct's icon or face in the room header.
  */
 export const CHAT_TITLE_MARK_CLASS =
-  "inline-flex size-7 shrink-0 items-center justify-center md:size-5 [&_svg]:size-4.5 md:[&_svg]:size-3.5";
+  "inline-flex size-8 shrink-0 items-center justify-center md:size-6 [&_svg]:size-4 md:[&_svg]:size-4";
 
 /**
  * Slack-like: `#` for public, lock for private, globe for external/matched,

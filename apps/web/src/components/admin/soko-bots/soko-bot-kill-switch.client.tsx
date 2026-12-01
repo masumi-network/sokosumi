@@ -83,10 +83,7 @@ export function SokoBotKillSwitch({
   return (
     <>
       <div className="text-muted-foreground flex items-center gap-2 text-xs">
-        <span
-          aria-hidden
-          className="bg-semantic-success size-1.5 rounded-full"
-        />
+        <span aria-hidden className="bg-semantic-success size-2 rounded-full" />
         <span>{t("stateEnabled")}</span>
         <Button
           variant="link"

@@ -85,7 +85,7 @@ export function CompetitorDialog({
             <DialogDescription>{t("description")}</DialogDescription>
           </DialogHeader>
           {FIELDS.map((field) => (
-            <div className="flex flex-col gap-1.5" key={field}>
+            <div className="flex flex-col gap-2" key={field}>
               <Label htmlFor={`competitor-${field}`}>
                 {t(`${field}.label`)}
               </Label>

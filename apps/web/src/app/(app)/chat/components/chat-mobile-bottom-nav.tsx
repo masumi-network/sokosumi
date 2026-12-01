@@ -40,7 +40,7 @@ function YouTabAvatar({ sessionUser }: { sessionUser: SessionUser | null }) {
     return (
       <span
         data-testid="mobile-you-tab-avatar-skeleton"
-        className="bg-muted size-5 animate-pulse rounded-full"
+        className="bg-muted size-6 animate-pulse rounded-full"
         aria-hidden
       />
     );
@@ -52,7 +52,7 @@ function YouTabAvatar({ sessionUser }: { sessionUser: SessionUser | null }) {
   );
 
   return (
-    <Avatar data-testid="mobile-you-tab-avatar" className="size-5" aria-hidden>
+    <Avatar data-testid="mobile-you-tab-avatar" className="size-6" aria-hidden>
       {sessionUser.image ? (
         <AvatarImage src={sessionUser.image} alt="" />
       ) : null}
@@ -92,7 +92,7 @@ export function ChatMobileBottomNav({
       <ul
         className={cn(
           "flex items-stretch",
-          isApple ? "h-16 gap-0.5 px-1.5 py-1.5" : "h-16",
+          isApple ? "h-16 gap-1 px-2 py-2" : "h-16",
         )}
       >
         {CHAT_MOBILE_TABS.map((tab) => {
@@ -106,7 +106,7 @@ export function ChatMobileBottomNav({
                 href={tab.href}
                 aria-current={isActive ? "page" : undefined}
                 className={cn(
-                  "flex min-w-0 flex-1 flex-col items-center justify-center gap-0.5 text-xs",
+                  "flex min-w-0 flex-1 flex-col items-center justify-center gap-1 text-xs",
                   isApple && "rounded-full px-1",
                   isActive
                     ? cn(
@@ -120,12 +120,12 @@ export function ChatMobileBottomNav({
                   {"affordance" in tab ? (
                     <YouTabAvatar sessionUser={sessionUser} />
                   ) : (
-                    <tab.icon className="size-5" aria-hidden />
+                    <tab.icon className="size-6" aria-hidden />
                   )}
                   {showChatsUnreadDot ? (
                     <span
                       aria-label={t("chatsUnread")}
-                      className="bg-foreground ring-background absolute -top-0.5 -right-0.5 size-1.5 rounded-full ring-2"
+                      className="bg-foreground ring-background absolute -top-1 -right-1 size-2 rounded-full ring-2"
                     />
                   ) : null}
                 </span>

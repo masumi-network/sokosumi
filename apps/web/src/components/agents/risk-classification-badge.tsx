@@ -56,15 +56,15 @@ export function RiskClassificationBadge({
     <Badge
       variant="outline"
       // Badge sets [&>svg]:size-3 on the parent, and `.badge > svg` outranks
-      // the size-3.5 on the glyph itself. Restated here, where className
+      // the size-4 on the glyph itself. Restated here, where className
       // merges last and wins, so the risk shields match every other marker.
-      className={cn(config.color, "[&>svg]:size-3.5")}
+      className={cn(config.color, "[&>svg]:size-4")}
       aria-label={t(config.labelKey)}
     >
       <config.icon
         aria-hidden="true"
         strokeWidth={2.25}
-        className={cn("size-3.5 shrink-0", config.iconColor)}
+        className={cn("size-4 shrink-0", config.iconColor)}
       />
       {t(config.labelKey)}
     </Badge>

@@ -119,7 +119,7 @@ function TaskFilesContent({
           <Button
             type="button"
             variant="outline"
-            className="h-7 rounded-full px-3 text-xs font-semibold"
+            className="h-8 rounded-full px-3 text-xs font-semibold"
             aria-expanded={expanded}
             aria-controls={contentId}
             onClick={toggle}
@@ -145,11 +145,11 @@ function DownloadAllButton({ name, files }: DownloadAllButtonProps) {
     <Button
       type="button"
       variant="outline"
-      className="h-7 rounded-full px-3 text-xs font-semibold"
+      className="h-8 rounded-full px-3 text-xs font-semibold"
       loading={downloading}
       onClick={() => void download(name, () => files)}
     >
-      <DownloadIcon className="size-3.5" aria-hidden />
+      <DownloadIcon className="size-4" aria-hidden />
       {t("button")}
     </Button>
   );

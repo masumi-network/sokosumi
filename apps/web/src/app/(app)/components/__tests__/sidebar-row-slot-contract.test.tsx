@@ -225,12 +225,12 @@ describe("every sidebar row uses the shared leading slot", () => {
 
   it("holds every row to the primitive's height, and no list to its own", () => {
     const { container } = renderSidebar();
-    const ROW_HEIGHT = ["h-11", "min-h-11", "md:h-7", "md:min-h-7"];
+    const ROW_HEIGHT = ["h-12", "min-h-12", "md:h-8", "md:min-h-8"];
     // A two-line row (a guest room's host organisation line, the live Soko
     // Bot row) asks the primitive for `lines={2}`, which
     // marks it `data-row-lines` and releases the height down to the floor.
     // A list that wrote a height of its own, one line or two, fails here.
-    const TWO_LINE_HEIGHT = ["h-auto", "min-h-11", "md:h-auto", "md:min-h-7"];
+    const TWO_LINE_HEIGHT = ["h-auto", "min-h-12", "md:h-auto", "md:min-h-8"];
     let twoLineRows = 0;
 
     for (const button of container.querySelectorAll(ROW)) {

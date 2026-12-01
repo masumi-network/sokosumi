@@ -368,7 +368,7 @@ export function NewsletterIssueEditor({
                                     type="button"
                                     variant="ghost"
                                     size="icon"
-                                    className="size-10 md:size-8"
+                                    className="size-12 md:size-8"
                                     disabled={index === 0}
                                     aria-label={t("moveUp", {
                                       number: index + 1,
@@ -383,7 +383,7 @@ export function NewsletterIssueEditor({
                                     type="button"
                                     variant="ghost"
                                     size="icon"
-                                    className="size-10 md:size-8"
+                                    className="size-12 md:size-8"
                                     disabled={
                                       index === blocks.fields.length - 1
                                     }
@@ -400,7 +400,7 @@ export function NewsletterIssueEditor({
                                     type="button"
                                     variant="ghost"
                                     size="icon"
-                                    className="size-10 md:size-8"
+                                    className="size-12 md:size-8"
                                     disabled={blocks.fields.length >= 200}
                                     aria-label={t("duplicateBlock", {
                                       number: index + 1,
@@ -413,7 +413,7 @@ export function NewsletterIssueEditor({
                                     type="button"
                                     variant="ghost"
                                     size="icon"
-                                    className="size-10 md:size-8"
+                                    className="size-12 md:size-8"
                                     aria-label={t("removeBlock", {
                                       number: index + 1,
                                     })}

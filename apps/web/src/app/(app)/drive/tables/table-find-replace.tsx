@@ -173,7 +173,7 @@ export function TableFindReplace({
               <select
                 id="find-replace-column"
                 className={withEditableTextSize(
-                  "bg-background h-10 rounded-md border px-3 py-2",
+                  "bg-background h-12 rounded-md border px-3 py-2",
                 )}
                 value={columnId}
                 disabled={pending}

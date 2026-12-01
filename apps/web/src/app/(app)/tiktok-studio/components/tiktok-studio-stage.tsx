@@ -94,7 +94,7 @@ export function StagePreview({
   const t = useTranslations("App.TikTokStudio");
   return (
     <Frame image={image} shape={shape}>
-      <span className="bg-popover absolute start-2 top-2 rounded-md border px-2 py-0.5 text-xs font-medium">
+      <span className="bg-popover absolute start-2 top-2 rounded-md border px-2 py-1 text-xs font-medium">
         {t("preview")}
       </span>
       {hookLine ? (

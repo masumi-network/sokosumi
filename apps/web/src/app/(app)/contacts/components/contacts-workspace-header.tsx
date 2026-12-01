@@ -90,7 +90,7 @@ export function ContactsWorkspaceHeader({
       <h1 className="sr-only">{t("title")}</h1>
       <div ref={viewSlot} className="min-w-0 flex-1">
         {layout === "companies" ? (
-          <h2 className="flex h-10 items-center text-sm font-medium md:h-8">
+          <h2 className="flex h-12 items-center text-sm font-medium md:h-8">
             {t("views.companies")}
           </h2>
         ) : archived || quiet ? (
@@ -101,7 +101,7 @@ export function ContactsWorkspaceHeader({
               size="icon"
               variant="ghost"
               aria-label={t("views.backToContacts")}
-              className="size-10 shrink-0 md:size-8"
+              className="size-12 shrink-0 md:size-8"
               onClick={() => {
                 // The button unmounts; keep the keyboard on the view
                 // control that replaces it.
@@ -117,7 +117,7 @@ export function ContactsWorkspaceHeader({
               ref={archiveHeading}
               id={SIDE_ROOM_HEADING_ID}
               tabIndex={-1}
-              className="flex h-10 min-w-0 items-center gap-2 text-sm font-medium outline-none md:h-8"
+              className="flex h-12 min-w-0 items-center gap-2 text-sm font-medium outline-none md:h-8"
             >
               <RoomIcon
                 aria-hidden
@@ -153,21 +153,21 @@ export function ContactsWorkspaceHeader({
               <ToggleGroupItem
                 value="table"
                 aria-label={t("layout.table")}
-                className="size-10 px-0 md:size-8"
+                className="size-12 px-0 md:size-8"
               >
                 <Table2 aria-hidden className="size-4" />
               </ToggleGroupItem>
               <ToggleGroupItem
                 value="map"
                 aria-label={t("layout.map")}
-                className="size-10 px-0 md:size-8"
+                className="size-12 px-0 md:size-8"
               >
                 <Globe aria-hidden className="size-4" />
               </ToggleGroupItem>
               <ToggleGroupItem
                 value="companies"
                 aria-label={t("layout.companies")}
-                className="size-10 px-0 md:size-8"
+                className="size-12 px-0 md:size-8"
               >
                 <Building2 aria-hidden className="size-4" />
               </ToggleGroupItem>
@@ -176,7 +176,7 @@ export function ContactsWorkspaceHeader({
           <Button
             size="sm"
             variant="primary"
-            className="h-10 md:h-8"
+            className="h-12 md:h-8"
             onClick={() => onDialog("add")}
           >
             <UserPlus aria-hidden className="size-4" />
@@ -188,7 +188,7 @@ export function ContactsWorkspaceHeader({
                 size="icon"
                 variant="ghost"
                 aria-label={t("toolbar.more")}
-                className="size-10 md:size-8"
+                className="size-12 md:size-8"
                 loading={exporting}
               >
                 <MoreHorizontal aria-hidden className="size-4" />

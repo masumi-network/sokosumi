@@ -233,19 +233,19 @@ function WizardFrame({
             type="button"
             variant="ghost"
           >
-            <ArrowLeft aria-hidden className="mr-1 size-3.5" />
+            <ArrowLeft aria-hidden className="mr-1 size-4" />
             {t("wizard.back")}
           </Button>
         </TaskFormModalHeaderStart>
       ) : null}
 
       <div className="shrink-0 px-6 py-4 md:px-8">
-        <ol aria-label={t("wizard.stepsLabel")} className="flex gap-1.5">
+        <ol aria-label={t("wizard.stepsLabel")} className="flex gap-2">
           {labels.map((label, index) => {
             const reachable = openSteps ? index !== step : index < step;
             const content = (
               <>
-                <span className="bg-border block h-[3px] overflow-hidden rounded-full">
+                <span className="bg-border block h-1 overflow-hidden rounded-full">
                   <span
                     className={cn(
                       "bg-primary block size-full origin-left transition-transform duration-200 ease-out motion-reduce:transition-none",
@@ -398,15 +398,15 @@ function GoogleTypeStep() {
           return (
             <label
               key={type}
-              className="group bg-card has-[[data-state=checked]]:border-foreground has-[:focus-visible]:ring-ring hover:bg-card-background-hover flex cursor-pointer flex-col gap-5 rounded-xl border p-5 transition-colors has-[:focus-visible]:ring-2"
+              className="group bg-card has-[[data-state=checked]]:border-foreground has-[:focus-visible]:ring-ring hover:bg-card-background-hover flex cursor-pointer flex-col gap-6 rounded-xl border p-6 transition-colors has-[:focus-visible]:ring-2"
               htmlFor={`${id}-${type}`}
             >
               <div className="flex items-start justify-between gap-3">
                 <span
                   aria-hidden
-                  className="bg-quinary text-muted-foreground group-has-[[data-state=checked]]:text-foreground flex size-10 items-center justify-center rounded-lg transition-colors"
+                  className="bg-quinary text-muted-foreground group-has-[[data-state=checked]]:text-foreground flex size-12 items-center justify-center rounded-lg transition-colors"
                 >
-                  <Icon className="size-5" />
+                  <Icon className="size-6" />
                 </span>
                 <RadioGroupItem
                   aria-describedby={`${id}-${type}-help`}
@@ -438,7 +438,7 @@ function GoogleTypeStep() {
                     <li key={need} className="flex gap-2 text-pretty">
                       <Check
                         aria-hidden
-                        className="text-foreground mt-0.5 size-4 shrink-0"
+                        className="text-foreground mt-1 size-4 shrink-0"
                       />
                       {need}
                     </li>
@@ -713,7 +713,7 @@ function GoogleReviewStep({
   return (
     <>
       {refusal}
-      <div className="grid gap-10 lg:grid-cols-2 lg:items-start">
+      <div className="grid gap-12 lg:grid-cols-2 lg:items-start">
         <AdsSection id="campaign-wizard-preview" title={t("preview.title")}>
           <AdsAdPreview />
         </AdsSection>
@@ -1268,10 +1268,10 @@ export function WizardSkeleton({
       role="status"
     >
       <span className="sr-only">{t("loading")}</span>
-      <div aria-hidden className="flex shrink-0 gap-1.5 px-6 py-4 md:px-8">
+      <div aria-hidden className="flex shrink-0 gap-2 px-6 py-4 md:px-8">
         {Array.from({ length: steps }, (_, index) => (
           <div key={index} className="flex min-w-0 flex-1 flex-col gap-2">
-            <Skeleton className="h-[3px] w-full rounded-full" />
+            <Skeleton className="h-1 w-full rounded-full" />
             <Skeleton className="hidden h-3 w-16 sm:block" />
           </div>
         ))}
@@ -1289,11 +1289,11 @@ export function WizardSkeleton({
             {Array.from({ length: 2 }, (_, index) => (
               <div
                 key={index}
-                className="flex flex-col gap-5 rounded-xl border p-5"
+                className="flex flex-col gap-6 rounded-xl border p-6"
               >
-                <Skeleton className="size-10 rounded-lg" />
+                <Skeleton className="size-12 rounded-lg" />
                 <div className="flex flex-col gap-2">
-                  <Skeleton className="h-5 w-20" />
+                  <Skeleton className="h-6 w-20" />
                   <Skeleton className="h-4 w-full" />
                 </div>
                 <div className="flex flex-col gap-2">
@@ -1311,7 +1311,7 @@ export function WizardSkeleton({
         <span className="text-muted-foreground truncate text-sm">
           {accountLabel ?? null}
         </span>
-        <Skeleton aria-hidden className="h-10 w-28" />
+        <Skeleton aria-hidden className="h-12 w-28" />
       </div>
     </div>
   );

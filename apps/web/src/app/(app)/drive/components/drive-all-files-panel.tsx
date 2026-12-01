@@ -719,7 +719,7 @@ export function DriveAllFilesPanel({
             <Button
               type="button"
               variant="outline"
-              className="min-h-11 gap-2"
+              className="min-h-12 gap-2"
               onClick={() => setFilterSheetOpen(true)}
             >
               <SlidersHorizontal className="size-4" />
@@ -1128,7 +1128,7 @@ export function DriveAllFilesPanel({
         browsing &&
         childFolders(folders, filters.folder).length >
           0 ? null : items.length === 0 ? (
-        <div className="bg-card-background motion-safe:animate-in motion-safe:fade-in-0 duration-200 rounded-lg border p-10 text-center">
+        <div className="bg-card-background motion-safe:animate-in motion-safe:fade-in-0 duration-200 rounded-lg border p-12 text-center">
           <p className="text-sm font-medium">
             {appliedQuery || activeFilterCount > 0
               ? t("noMatchesTitle")

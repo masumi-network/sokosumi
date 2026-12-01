@@ -92,7 +92,7 @@ export function SeoRunButton({
               disabled={unavailable || model.pending || (!ready && !schedule)}
               // The line between the halves: a cut in the card colour through the fill, or the border of the outline.
               className={cn(
-                "rounded-s-none border-s px-2 max-md:min-w-10",
+                "rounded-s-none border-s px-2 max-md:min-w-12",
                 variant === "secondary"
                   ? cn(SECONDARY_ON_CARD_CLASS, "border-s-card-background")
                   : "-ms-px",

@@ -38,7 +38,7 @@ export const TASK_DETAIL_SHELL_CLASS =
  * column (32% clamped to 18-25rem, 3.5rem gap) from `xl` up.
  */
 export const TASK_DETAIL_GRID_CLASS =
-  "grid grid-cols-1 gap-8 xl:grid-cols-[minmax(0,1fr)_clamp(18rem,32%,25rem)] xl:gap-x-14";
+  "grid grid-cols-1 gap-8 xl:grid-cols-[minmax(0,1fr)_clamp(18rem,32%,25rem)] xl:gap-x-16";
 
 /** Primary column stack (header/description or later sections). */
 export const TASK_DETAIL_MAIN_CLASS = "min-w-0 space-y-8";

@@ -179,7 +179,7 @@ export async function AdsCampaigns({
                       </Badge>
                     </div>
                     {objectiveAndBudget ? (
-                      <p className="text-muted-foreground mt-0.5 truncate text-xs tabular-nums">
+                      <p className="text-muted-foreground mt-1 truncate text-xs tabular-nums">
                         {objectiveAndBudget}
                       </p>
                     ) : null}
@@ -189,7 +189,7 @@ export async function AdsCampaigns({
                       <div
                         key={metric}
                         className={cn(
-                          "flex min-w-0 flex-col gap-0.5 lg:w-20 lg:items-end",
+                          "flex min-w-0 flex-col gap-1 lg:w-20 lg:items-end",
                           WIDE_ONLY_METRICS.has(metric) && "hidden sm:flex",
                         )}
                       >

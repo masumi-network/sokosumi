@@ -223,14 +223,14 @@ export function SidebarEdgeHandle() {
       className={cn(
         // Straddles the sidebar's border, 3px each side; hidden, the strip
         // hugs the window's edge. Follows the panel as it slides.
-        "group/edge fixed inset-y-0 top-16 z-20 hidden w-1.5 cursor-col-resize touch-none outline-none md:block",
+        "group/edge fixed inset-y-0 top-16 z-20 hidden w-2 cursor-col-resize touch-none outline-none md:block",
         "left-[calc(var(--app-rail-width,0px)+var(--sidebar-width)-3px)] peer-data-[state=collapsed]:left-[var(--app-rail-width,0px)] peer-data-[state=collapsed]:w-2",
         `transition-[left] ${SIDEBAR_HIDE_TRANSITION} group-data-[resizing=true]/sidebar-wrapper:transition-none`,
         // A 6px strip is too thin to hit: its target reaches 8px into each
         // side, 22px in all, over the sidebar's and the page's own edges.
         "before:absolute before:inset-y-0 before:-right-2 before:-left-2",
         // The line: a 2px rule on the edge, shown on hover, focus and drag.
-        "after:absolute after:inset-y-0 after:left-0.5 after:w-0.5 after:bg-transparent peer-data-[state=collapsed]:after:left-0",
+        "after:absolute after:inset-y-0 after:left-1 after:w-1 after:bg-transparent peer-data-[state=collapsed]:after:left-0",
         "hover:after:bg-sidebar-ring focus-visible:after:bg-sidebar-ring data-[dragging=true]:after:bg-sidebar-ring",
         // Keyboard focus rings the whole strip, not only the line.
         "focus-visible:outline-2 focus-visible:outline-sidebar-ring",

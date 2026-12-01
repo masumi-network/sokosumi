@@ -72,10 +72,10 @@ describe("PerformanceTrendChart", () => {
       screen.getByRole("heading", { name: "Performance over time" }),
     ).toBeVisible();
     expect(screen.getByRole("combobox", { name: "Chart metric" })).toHaveClass(
-      "h-11",
-      "md:h-10",
-      "data-[size=default]:h-11",
-      "md:data-[size=default]:h-10",
+      "h-12",
+      "md:h-12",
+      "data-[size=default]:h-12",
+      "md:data-[size=default]:h-12",
     );
     expect(screen.getByRole("figure", { name: "Interactions" })).toBeVisible();
   });

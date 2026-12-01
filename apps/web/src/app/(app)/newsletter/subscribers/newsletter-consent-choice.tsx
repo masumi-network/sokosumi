@@ -58,12 +58,9 @@ export function NewsletterConsentChoice({
             <RadioGroupItem
               id={`${id}-${choice}`}
               value={choice}
-              className="mt-0.5"
+              className="mt-1"
             />
-            <Label
-              htmlFor={`${id}-${choice}`}
-              className="min-h-6 leading-normal"
-            >
+            <Label htmlFor={`${id}-${choice}`} className="min-h-6">
               {t(choice)}
             </Label>
           </div>
@@ -79,9 +76,9 @@ export function NewsletterConsentChoice({
             onCheckedChange={(checked) => onConfirmedChange(checked === true)}
             aria-describedby={description}
             aria-invalid={!!error}
-            className="mt-0.5"
+            className="mt-1"
           />
-          <Label htmlFor={`${id}-confirmed`} className="min-h-6 leading-normal">
+          <Label htmlFor={`${id}-confirmed`} className="min-h-6">
             {t("confirm")}
           </Label>
         </div>

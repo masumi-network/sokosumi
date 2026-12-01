@@ -77,7 +77,7 @@ export function NewsletterBrandPreview({
       aria-labelledby="newsletter-preview"
       className={cn(HOLDER_CLASS, "min-w-0 space-y-3 p-3")}
     >
-      <div className="space-y-0.5 px-1 pt-1">
+      <div className="space-y-1 px-1 pt-1">
         <h3
           id="newsletter-preview"
           className="text-muted-foreground text-xs font-medium"
@@ -95,7 +95,7 @@ export function NewsletterBrandPreview({
       >
         {/* The renderer sets the primary color on all text, as here. */}
         <div
-          className="min-w-0 space-y-4 p-5"
+          className="min-w-0 space-y-4 p-6"
           style={primary ? { color: primary } : undefined}
         >
           {header ? (
@@ -106,7 +106,7 @@ export function NewsletterBrandPreview({
               <AvatarImage src={logo} alt="" className="object-contain" />
             </Avatar>
           ) : null}
-          <div className="min-w-0 space-y-0.5">
+          <div className="min-w-0 space-y-1">
             <p className="font-semibold break-words">{name}</p>
             <p className="text-muted-foreground text-xs break-words">
               {t("from", { sender: senderName })}
@@ -142,9 +142,9 @@ export function NewsletterBrandPreview({
             ["accent", accent, "bg-primary"],
           ] as const
         ).map(([key, color, fallback]) => (
-          <div key={key} className="flex min-w-0 items-center gap-1.5">
+          <div key={key} className="flex min-w-0 items-center gap-2">
             <dt className="text-muted-foreground">{t(key)}</dt>
-            <dd className="flex items-center gap-1.5 font-mono">
+            <dd className="flex items-center gap-2 font-mono">
               <span
                 aria-hidden
                 className={cn("size-3 rounded-full border", fallback)}

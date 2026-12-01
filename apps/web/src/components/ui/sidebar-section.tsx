@@ -82,7 +82,7 @@ export function SidebarSectionContent({
   return (
     <CollapsibleContent
       className={cn(
-        "motion-safe:data-[state=closed]:animate-collapsible-up motion-safe:data-[state=open]:animate-collapsible-down -mx-2 -my-[2px] overflow-hidden px-2 py-[2px] pointer-events-none [&>*]:pointer-events-auto",
+        "motion-safe:data-[state=closed]:animate-collapsible-up motion-safe:data-[state=open]:animate-collapsible-down -mx-2 -my-1 overflow-hidden px-2 py-1 pointer-events-none [&>*]:pointer-events-auto",
         className,
       )}
     >

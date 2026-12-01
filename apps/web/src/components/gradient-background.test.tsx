@@ -48,10 +48,10 @@ describe("GradientBackground", () => {
 
   it("is a decorative canvas that draws nothing without WebGL", () => {
     vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(null);
-    const { container } = render(<GradientBackground className="h-10" />);
+    const { container } = render(<GradientBackground className="h-12" />);
     const box = container.firstElementChild;
     expect(box).toHaveAttribute("aria-hidden", "true");
-    expect(box).toHaveClass("pointer-events-none", "h-10");
+    expect(box).toHaveClass("pointer-events-none", "h-12");
     expect(box?.querySelector("canvas")).toHaveClass("size-full");
   });
 

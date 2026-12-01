@@ -35,7 +35,7 @@ export function CapTableFileView({ url }: { url: string }) {
   if (state.status === "failed")
     return (
       <div className="flex flex-col items-center gap-3 px-6 py-16 text-center">
-        <PieChart aria-hidden className="text-muted-foreground size-9" />
+        <PieChart aria-hidden className="text-muted-foreground size-8" />
         <p className="text-muted-foreground text-sm">{t("failed")}</p>
       </div>
     );
@@ -89,13 +89,13 @@ export function CapTableView({ capTable }: { capTable: CapTable }) {
             />
           ))}
         </div>
-        <ul className="flex flex-wrap gap-x-5 gap-y-1 text-sm">
+        <ul className="flex flex-wrap gap-x-6 gap-y-1 text-sm">
           {rows.map((row, index) => (
             <li key={row.name} className="flex items-center gap-2">
               <span
                 aria-hidden
                 className={cn(
-                  "size-2.5 rounded-full",
+                  "size-3 rounded-full",
                   SEGMENT_CLASSES[index % SEGMENT_CLASSES.length],
                   row.pool && "opacity-50",
                 )}
@@ -125,7 +125,7 @@ export function CapTableView({ capTable }: { capTable: CapTable }) {
           <tbody>
             {rows.map((row) => (
               <tr key={row.name} className="border-t align-top">
-                <td className="px-3 py-2.5">
+                <td className="px-3 py-3">
                   <div className="font-medium">{row.name}</div>
                   {row.role ? (
                     <div className="text-muted-foreground">{row.role}</div>
@@ -144,16 +144,16 @@ export function CapTableView({ capTable }: { capTable: CapTable }) {
                     </div>
                   ) : null}
                 </td>
-                <td className="px-3 py-2.5">
+                <td className="px-3 py-3">
                   {row.shareClass ?? t("optionPool")}
                 </td>
-                <td className="px-3 py-2.5 text-end tabular-nums">
+                <td className="px-3 py-3 text-end tabular-nums">
                   {shares(row.shares)}
                 </td>
-                <td className="px-3 py-2.5 text-end tabular-nums">
+                <td className="px-3 py-3 text-end tabular-nums">
                   {row.issued === null ? "–" : percent(row.issued)}
                 </td>
-                <td className="px-3 py-2.5 text-end tabular-nums">
+                <td className="px-3 py-3 text-end tabular-nums">
                   {percent(row.fullyDiluted)}
                 </td>
               </tr>
@@ -161,18 +161,14 @@ export function CapTableView({ capTable }: { capTable: CapTable }) {
           </tbody>
           <tfoot>
             <tr className="border-t font-semibold">
-              <td className="px-3 py-2.5" colSpan={2}>
+              <td className="px-3 py-3" colSpan={2}>
                 {t("total")}
               </td>
-              <td className="px-3 py-2.5 text-end tabular-nums">
+              <td className="px-3 py-3 text-end tabular-nums">
                 {shares(fullyDilutedShares)}
               </td>
-              <td className="px-3 py-2.5 text-end tabular-nums">
-                {percent(1)}
-              </td>
-              <td className="px-3 py-2.5 text-end tabular-nums">
-                {percent(1)}
-              </td>
+              <td className="px-3 py-3 text-end tabular-nums">{percent(1)}</td>
+              <td className="px-3 py-3 text-end tabular-nums">{percent(1)}</td>
             </tr>
           </tfoot>
         </table>
@@ -209,7 +205,7 @@ export function CapTableView({ capTable }: { capTable: CapTable }) {
 
 function Fact({ label, value }: { label: string; value: string }) {
   return (
-    <div className="flex flex-col justify-between gap-0.5">
+    <div className="flex flex-col justify-between gap-1">
       <dt className="text-muted-foreground">{label}</dt>
       <dd className="font-medium tabular-nums">{value}</dd>
     </div>

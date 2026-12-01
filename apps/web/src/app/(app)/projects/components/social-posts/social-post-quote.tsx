@@ -20,7 +20,7 @@ export function SocialPostQuoteBadge({
   const t = useTranslations("App.Projects.SocialPosts.quote");
   return quotedPostId ? (
     <span
-      className="text-muted-foreground inline-flex shrink-0 items-center rounded border px-1.5 py-0.5 text-2xs font-medium"
+      className="text-muted-foreground inline-flex shrink-0 items-center rounded border px-2 py-1 text-2xs font-medium"
       data-testid="social-post-quote-badge"
     >
       {t("label")}

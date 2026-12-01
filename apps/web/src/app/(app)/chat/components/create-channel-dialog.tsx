@@ -258,7 +258,7 @@ export function CreateChannelDialog({
             aria-label={tChannels("createChannel")}
             className={SIDEBAR_ICON_ACTION_CLASS}
           >
-            <Plus className="size-4 md:size-3.5" aria-hidden />
+            <Plus className="size-4 md:size-4" aria-hidden />
           </button>
         )}
       </DialogTrigger>
@@ -269,7 +269,7 @@ export function CreateChannelDialog({
           setLinkFocused(event.target.id === "create-channel-slug")
         }
       >
-        <DialogHeader className={cn(isCreateStep && "gap-1.5")}>
+        <DialogHeader className={cn(isCreateStep && "gap-2")}>
           <DialogTitle>
             {wizard.step === "add-people"
               ? t("addPeopleTitle", { name: wizard.name })
@@ -283,7 +283,7 @@ export function CreateChannelDialog({
         </DialogHeader>
 
         {!rosterLoaded ? (
-          <div className="text-muted-foreground flex items-center justify-center gap-2 py-10 text-sm">
+          <div className="text-muted-foreground flex items-center justify-center gap-2 py-12 text-sm">
             <Loader2
               className="size-4 animate-spin motion-reduce:animate-pulse"
               aria-hidden
@@ -335,7 +335,7 @@ export function CreateChannelDialog({
                     }
                   }}
                   placeholder={t("namePlaceholder")}
-                  className="pr-10"
+                  className="pr-12"
                   autoFocus
                   maxLength={CHANNEL_NAME_MAX}
                   aria-describedby={
@@ -406,7 +406,7 @@ export function CreateChannelDialog({
                       }
                     }}
                     placeholder={t("slugPlaceholder")}
-                    className="pl-7"
+                    className="pl-8"
                     autoComplete="off"
                     spellCheck={false}
                     maxLength={CHANNEL_SLUG_MAX}
@@ -531,7 +531,7 @@ export function CreateChannelDialog({
                 <RadioGroupItem
                   value="all"
                   id="create-channel-add-all"
-                  className="mt-0.5"
+                  className="mt-1"
                 />
                 <Label
                   htmlFor="create-channel-add-all"
@@ -547,7 +547,7 @@ export function CreateChannelDialog({
                 <RadioGroupItem
                   value="specific"
                   id="create-channel-add-specific"
-                  className="mt-0.5"
+                  className="mt-1"
                 />
                 <div className="min-w-0 flex-1 space-y-1">
                   <Label

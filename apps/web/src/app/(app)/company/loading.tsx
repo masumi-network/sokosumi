@@ -15,11 +15,11 @@ export default async function CompanyLoading() {
         className="flex flex-col gap-4 p-4"
       >
         <span className="sr-only">{t("loading")}</span>
-        <Skeleton aria-hidden className="h-7 w-48" />
+        <Skeleton aria-hidden className="h-8 w-48" />
         <div className={cn(HOLDER_CLASS, "flex flex-col gap-2")}>
-          <Skeleton aria-hidden className="h-14 w-full" />
-          <Skeleton aria-hidden className="h-14 w-full" />
-          <Skeleton aria-hidden className="h-14 w-full" />
+          <Skeleton aria-hidden className="h-16 w-full" />
+          <Skeleton aria-hidden className="h-16 w-full" />
+          <Skeleton aria-hidden className="h-16 w-full" />
         </div>
       </div>
     </WorkspacePageShell>

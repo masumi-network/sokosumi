@@ -59,7 +59,7 @@ export function AddRoomMembersDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="app-scrollbar max-h-[calc(100dvh-2rem)] min-w-0 overflow-x-hidden overflow-y-auto px-5 py-6 shadow-none sm:max-w-lg">
+      <DialogContent className="app-scrollbar max-h-[calc(100dvh-2rem)] min-w-0 overflow-x-hidden overflow-y-auto px-6 py-6 shadow-none sm:max-w-lg">
         <DialogHeader className="pr-6">
           <DialogTitle>{t("title")}</DialogTitle>
           <DialogDescription>

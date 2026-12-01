@@ -30,8 +30,8 @@ export function DocumentTextPreview({
     <div className="app-scrollbar bg-card-background size-full overflow-y-auto p-4 md:p-6">
       <article className="bg-background border-border mx-auto max-w-2xl overflow-hidden rounded-xl border shadow-md">
         {showLetterhead ? (
-          <div className="border-border flex items-center gap-2.5 border-b px-7 py-3.5 md:px-10">
-            <span className="bg-muted text-foreground flex size-7 shrink-0 items-center justify-center rounded-md">
+          <div className="border-border flex items-center gap-3 border-b px-8 py-4 md:px-12">
+            <span className="bg-muted text-foreground flex size-8 shrink-0 items-center justify-center rounded-md">
               <FileText className="size-4" aria-hidden />
             </span>
             <p className="text-foreground truncate text-sm font-medium">
@@ -40,13 +40,13 @@ export function DocumentTextPreview({
           </div>
         ) : null}
         {/* Document body */}
-        <div className="px-7 py-7 md:px-10 md:py-9">
+        <div className="px-8 py-8 md:px-12 md:py-8">
           <Markdown
             className={cn(
               "prose-h2:text-xl prose-h2:mb-3 prose-h2:tracking-tight",
-              "prose-h3:text-foreground prose-h3:mt-7 prose-h3:mb-2 prose-h3:text-base",
+              "prose-h3:text-foreground prose-h3:mt-8 prose-h3:mb-2 prose-h3:text-base",
               "prose-p:text-foreground prose-p:text-base prose-p:leading-7",
-              "prose-li:text-foreground prose-li:my-1.5 prose-li:text-base prose-li:leading-7",
+              "prose-li:text-foreground prose-li:my-2 prose-li:text-base prose-li:leading-7",
               "prose-ul:my-3 prose-ol:my-3 prose-strong:text-foreground",
             )}
           >

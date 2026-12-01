@@ -152,14 +152,14 @@ export async function SokoBotHome({
       roomId={roomId}
       suggestions={suggestions}
       header={
-        <div className="flex flex-col items-center gap-5 text-center">
+        <div className="flex flex-col items-center gap-6 text-center">
           <BotFace
             imageUrl={bot.avatarImageUrl}
             seed={botFaceSeed(bot, ownerId)}
             avatarCode={bot.avatarCode}
             avatarState={avatarStateOf({ status: bot.status })}
             avatarSize={56}
-            className="border-background size-14 rounded-full border-4 shadow-md"
+            className="border-background size-16 rounded-full border-4 shadow-md"
           />
           <h1 className="text-foreground text-3xl font-light tracking-tight text-balance md:text-4xl">
             {userName ? t("headingWithName", { name: userName }) : t("heading")}
@@ -176,10 +176,7 @@ export async function SokoBotHome({
               href="/tasks?view=board&scope=workspace#input-required"
               className={pillClassName}
             >
-              <span
-                aria-hidden
-                className="bg-foreground size-1.5 rounded-full"
-              />
+              <span aria-hidden className="bg-foreground size-2 rounded-full" />
               {/* In an org the count is the team's, so it does not say
                   "your". */}
               {inOrganization
@@ -197,7 +194,7 @@ export async function SokoBotHome({
         </>
       }
     >
-      <div className="flex flex-col gap-10">
+      <div className="flex flex-col gap-12">
         {myDay}
         <div id="soko-bot-home-needs-you" className="scroll-mt-4">
           {needsYou}

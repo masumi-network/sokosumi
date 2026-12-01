@@ -43,8 +43,8 @@ import { cn } from "@/lib/utils";
 import { Dot } from "./contact-visuals";
 
 /** The Filter menu's trigger, so the row reads as one set of controls. */
-const TRIGGER = "h-10 gap-1.5 font-normal md:h-8";
-const CHEVRON = "text-muted-foreground size-3.5 shrink-0";
+const TRIGGER = "h-12 gap-2 font-normal md:h-8";
+const CHEVRON = "text-muted-foreground size-4 shrink-0";
 
 interface Props {
   view: string;
@@ -170,12 +170,12 @@ export function ListsMenu<List extends MenuList>({
             {list.kind === "smart" ? (
               <ListFilter
                 aria-label={t("views.smartList")}
-                className="size-3.5 shrink-0"
+                className="size-4 shrink-0"
               />
             ) : list.createdAutomatically ? (
               <Zap
                 aria-label={t("views.autoList")}
-                className="size-3.5 shrink-0"
+                className="size-4 shrink-0"
               />
             ) : null}
             <span className="text-muted-foreground ms-auto text-xs tabular-nums">
@@ -187,7 +187,7 @@ export function ListsMenu<List extends MenuList>({
           </DropdownMenuItem>
         ))}
         {lists.length === 0 ? (
-          <p className="text-muted-foreground px-2 py-1.5 text-sm">
+          <p className="text-muted-foreground px-2 py-2 text-sm">
             {companies ? t("views.noCompanyLists") : t("views.noLists")}
           </p>
         ) : null}
@@ -297,7 +297,7 @@ function CompaniesMenu({
         <Button
           variant="secondary"
           size="icon"
-          className="hit-area size-10 rounded-s-none border-s-0 md:size-8"
+          className="hit-area size-12 rounded-s-none border-s-0 md:size-8"
           aria-label={t("views.clearCompany")}
           onClick={() => onChange(null)}
         >

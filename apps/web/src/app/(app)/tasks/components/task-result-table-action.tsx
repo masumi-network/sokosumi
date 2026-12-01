@@ -153,7 +153,7 @@ function SaveableTable({
         data-table-action
         inert={clipped}
         className={cn(
-          "not-prose -mt-1.5 mb-3 flex justify-end",
+          "not-prose -mt-2 mb-3 flex justify-end",
           clipped && "invisible",
         )}
       >

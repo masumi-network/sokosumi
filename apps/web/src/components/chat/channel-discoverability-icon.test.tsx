@@ -19,13 +19,13 @@ describe("ChannelDiscoverabilityIcon", () => {
     expect(slots).toHaveLength(3);
 
     for (const slot of slots) {
-      // Split tokens: `md:size-5` contains the substring `size-5`.
+      // Split tokens: `md:size-6` contains the substring `size-6`.
       const tokens = slot.className.split(" ");
       // Outer box matches DM avatars: 28px below md, 20px from md up.
-      expect(tokens).toContain("size-7");
-      expect(tokens).toContain("md:size-5");
-      expect(tokens).toContain("[&_svg]:size-4.5");
-      expect(tokens).toContain("md:[&_svg]:size-3.5");
+      expect(tokens).toContain("size-8");
+      expect(tokens).toContain("md:size-6");
+      expect(tokens).toContain("[&_svg]:size-4");
+      expect(tokens).toContain("md:[&_svg]:size-4");
       expect(tokens).toContain("items-center");
       expect(tokens).toContain("justify-center");
     }

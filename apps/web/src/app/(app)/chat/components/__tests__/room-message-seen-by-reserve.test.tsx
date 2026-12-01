@@ -110,8 +110,8 @@ describe("Seen by reserve", () => {
     const reserve = inlineReserve(container);
 
     expect(reserve).not.toBeNull();
-    // Rem, so the gap tracks Dynamic Type with the faces (66px at 16px root).
-    expect(reserve?.className).toContain("w-[4.125rem]");
+    // Rem, so the gap tracks Dynamic Type with the faces (64px at 16px root).
+    expect(reserve?.className).toContain("w-16");
     expect(reserve?.className).not.toContain("w-[66px]");
   });
 

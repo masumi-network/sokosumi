@@ -122,7 +122,7 @@ function SidebarAccountChipDesktop({
         // `pl-1` rather than `p-2`: footer chrome it may be, but its face
         // still sits on the 28px leading axis every row's mark uses.
         SIDEBAR_CONTROL_INTERACTION_CLASS,
-        "group/chip press flex w-full cursor-pointer items-center gap-2.5 rounded-lg p-2 pl-1 transition-colors",
+        "group/chip press flex w-full cursor-pointer items-center gap-3 rounded-lg p-2 pl-1 transition-colors",
       )}
     >
       <span className="relative shrink-0">
@@ -147,19 +147,19 @@ function SidebarAccountChipDesktop({
         <PresenceDot
           presence={presence}
           ground="sidebar"
-          className="absolute -right-0.5 -bottom-0.5"
+          className="absolute -right-1 -bottom-1"
           title={presenceLabel}
         />
       </span>
-      <span className="flex min-w-0 flex-1 flex-col items-start gap-0.5">
+      <span className="flex min-w-0 flex-1 flex-col items-start gap-1">
         {/* The name gets the whole first line; the plan sits beside the
             credits, so a 12-letter name is not cut for the badge. */}
-        <span className="w-full min-w-0 truncate text-left text-sm leading-tight font-medium">
+        <span className="w-full min-w-0 truncate text-left text-sm leading-4 font-medium">
           {displayName}
         </span>
         <span
           className={cn(
-            "flex w-full items-center gap-1 text-xs leading-tight",
+            "flex w-full items-center gap-1 text-xs leading-4",
             isLowCredits ? "text-foreground" : "text-muted-foreground",
           )}
         >
@@ -167,7 +167,7 @@ function SidebarAccountChipDesktop({
             // 16px tall, so the second line keeps the chip's height.
             <Badge
               variant="outline"
-              className="border-sidebar-border text-muted-foreground me-0.5 rounded-sm px-1 py-0 text-2xs leading-3.5"
+              className="border-sidebar-border text-muted-foreground me-1 rounded-sm px-1 py-0 text-2xs leading-4"
             >
               {planName}
             </Badge>
@@ -181,7 +181,7 @@ function SidebarAccountChipDesktop({
         </span>
       </span>
       <ChevronsUpDown
-        className="text-muted-foreground size-3.5 shrink-0"
+        className="text-muted-foreground size-4 shrink-0"
         aria-hidden
       />
     </button>

@@ -248,11 +248,11 @@ function People({ people }: { people: ChatCatchUpTopic["people"] }) {
           key={person.name}
           name={person.name}
           imageUrl={person.imageUrl}
-          className="ring-background size-7 ring-2"
+          className="ring-background size-8 ring-2"
         />
       ))}
       {people.length > shown.length ? (
-        <span className="bg-muted text-muted-foreground ring-background text-2xs grid size-7 place-items-center rounded-full font-medium ring-2">
+        <span className="bg-muted text-muted-foreground ring-background text-2xs grid size-8 place-items-center rounded-full font-medium ring-2">
           +{people.length - shown.length}
         </span>
       ) : null}
@@ -289,17 +289,14 @@ function SourceMessage({ item }: { item: ChatCatchUpItem }) {
   return (
     <Link
       href={chatRoomMessageHref(item.roomId, item.messageId)}
-      className={cn(
-        HOLDER_ITEM_HOVER_CLASS,
-        "flex gap-2.5 rounded-md px-2 py-2",
-      )}
+      className={cn(HOLDER_ITEM_HOVER_CLASS, "flex gap-3 rounded-md px-2 py-2")}
     >
       <PersonAvatar
         name={item.senderName}
         imageUrl={item.senderImageUrl}
-        className="mt-0.5 size-6"
+        className="mt-1 size-6"
       />
-      <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+      <span className="flex min-w-0 flex-1 flex-col gap-1">
         <span className="flex min-w-0 items-center gap-2 text-sm">
           <span className="truncate font-medium">{item.senderName}</span>
           <time
@@ -373,7 +370,7 @@ function InlineReply({
         }}
         placeholder={t("replyPlaceholder", { name: target.senderName })}
         aria-label={t("replyPlaceholder", { name: target.senderName })}
-        className="min-h-10"
+        className="min-h-12"
         autoFocus
       />
       <Button
@@ -418,10 +415,10 @@ function TopicCard({
     >
       <div className="flex items-start gap-3">
         <People people={topic.people} />
-        <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+        <div className="flex min-w-0 flex-1 flex-col gap-1">
           <h3 className="text-base font-semibold text-pretty">{topic.title}</h3>
-          <p className="text-muted-foreground flex flex-wrap items-center gap-x-1.5 text-xs">
-            <span className="inline-flex items-center gap-0.5">
+          <p className="text-muted-foreground flex flex-wrap items-center gap-x-2 text-xs">
+            <span className="inline-flex items-center gap-1">
               {topic.roomKind === "channel" ? (
                 <Hash className="size-3" aria-hidden />
               ) : null}
@@ -596,10 +593,10 @@ export function OpenLoopsList({
               href={chatRoomMessageHref(item.roomId, item.messageId)}
               className={cn(
                 HOLDER_ITEM_HOVER_CLASS,
-                "flex min-w-0 flex-1 flex-col gap-0.5 rounded-md px-2 py-2",
+                "flex min-w-0 flex-1 flex-col gap-1 rounded-md px-2 py-2",
               )}
             >
-              <span className="text-muted-foreground flex min-w-0 items-center gap-1.5 text-xs">
+              <span className="text-muted-foreground flex min-w-0 items-center gap-2 text-xs">
                 <span className="truncate">
                   {item.senderName} · {item.roomName}
                 </span>
@@ -616,7 +613,7 @@ export function OpenLoopsList({
             <Button
               size="sm"
               variant="ghost"
-              className="mt-1.5 mr-1"
+              className="mt-2 mr-1"
               onClick={() => done(item.messageId, [item.messageId])}
             >
               <Check aria-hidden />
@@ -684,21 +681,21 @@ export function QuietRooms({
               }
               className={cn(
                 HOLDER_ITEM_HOVER_CLASS,
-                "flex gap-2.5 rounded-md px-2 py-2",
+                "flex gap-3 rounded-md px-2 py-2",
               )}
             >
               {room.latest ? (
                 <PersonAvatar
                   name={room.latest.senderName}
                   imageUrl={room.latest.senderImageUrl}
-                  className="mt-0.5 size-7"
+                  className="mt-1 size-8"
                 />
               ) : (
-                <span className="bg-muted text-muted-foreground mt-0.5 grid size-7 shrink-0 place-items-center rounded-full">
-                  <Hash className="size-3.5" aria-hidden />
+                <span className="bg-muted text-muted-foreground mt-1 grid size-8 shrink-0 place-items-center rounded-full">
+                  <Hash className="size-4" aria-hidden />
                 </span>
               )}
-              <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+              <span className="flex min-w-0 flex-1 flex-col gap-1">
                 <span className="flex min-w-0 items-center gap-2 text-sm">
                   <span className="truncate font-medium">
                     {room.roomKind === "channel" ? "# " : ""}

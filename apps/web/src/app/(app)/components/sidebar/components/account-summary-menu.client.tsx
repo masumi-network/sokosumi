@@ -28,7 +28,7 @@ import { CreditsCycleOverview } from "./credits-cycle-overview.client";
 const GRAVATAR_SIZE = 80;
 const ADMIN_HREF = "/admin";
 const HISTORY_HREF = "/history";
-const ROW_CLASS = cn(ACCOUNT_MENU_ROW_CLASS, "h-10");
+const ROW_CLASS = cn(ACCOUNT_MENU_ROW_CLASS, "h-12");
 
 export interface AccountSummaryMenuProps
   extends AccountSummaryCreditProps,
@@ -132,22 +132,22 @@ export function AccountSummaryMenu({
         />
       ) : (
         <div className="space-y-3 text-left">
-          <div className="flex items-center gap-2.5">
+          <div className="flex items-center gap-3">
             <AccountSummaryAvatar
               sessionUser={sessionUser}
               displayName={displayName}
             />
             <div className="min-w-0 flex-1">
-              <p className="truncate text-sm leading-tight font-medium">
+              <p className="truncate text-sm leading-4 font-medium">
                 {displayName}
               </p>
-              <p className="text-muted-foreground truncate text-xs leading-tight">
+              <p className="text-muted-foreground truncate text-xs leading-4">
                 {sessionUser.email}
               </p>
             </div>
           </div>
           <div className="flex items-center justify-between gap-2">
-            <span className="text-muted-foreground flex items-center gap-1.5 text-xs">
+            <span className="text-muted-foreground flex items-center gap-2 text-xs">
               <PresenceDot
                 presence={presence}
                 ground="popover"
@@ -156,7 +156,7 @@ export function AccountSummaryMenu({
               {presenceLabel}
             </span>
             {planName !== null ? (
-              <span className="bg-muted rounded-full px-2 py-0.5 text-2xs font-medium">
+              <span className="bg-muted rounded-full px-2 py-1 text-2xs font-medium">
                 <span className="sr-only">{`${t("planLabel")}: `}</span>
                 {planName}
               </span>
@@ -178,7 +178,7 @@ export function AccountSummaryMenu({
               type="button"
               size="sm"
               onClick={handleBuyCredits}
-              className="h-11 w-full justify-center gap-1.5 md:h-8"
+              className="h-12 w-full justify-center gap-2 md:h-8"
             >
               <Coins className="size-4 shrink-0" aria-hidden />
               {buyCreditsLabel}

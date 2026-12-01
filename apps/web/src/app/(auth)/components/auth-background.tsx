@@ -54,8 +54,8 @@ export default function AuthBackground() {
           sizes={AUTH_BACKGROUND_SIZES}
         />
         <AuthAside />
-        <div className="pointer-events-none absolute top-10 right-10 z-10 xl:top-12 xl:right-12">
-          <KanjiLogo className="h-9 fill-on-media" />
+        <div className="pointer-events-none absolute top-12 right-12 z-10 xl:top-12 xl:right-12">
+          <KanjiLogo className="h-8 fill-on-media" />
         </div>
       </div>
     </aside>

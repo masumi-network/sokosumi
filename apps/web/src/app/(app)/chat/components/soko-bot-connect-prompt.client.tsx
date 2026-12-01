@@ -103,7 +103,7 @@ export function SokoBotConnectCard({
     <section
       data-testid="soko-bot-connect-prompt"
       aria-label={t("connectCompactTitle")}
-      className="border-border bg-card-background mx-3 -mb-px flex items-center gap-3 rounded-t-lg border border-b-0 py-1.5 ps-3 pe-1.5"
+      className="border-border bg-card-background mx-3 -mb-px flex items-center gap-3 rounded-t-lg border border-b-0 py-2 ps-3 pe-2"
     >
       <Inbox aria-hidden className="text-muted-foreground size-4 shrink-0" />
       <p className="line-clamp-2 min-w-0 flex-1 text-xs leading-5">
@@ -113,14 +113,14 @@ export function SokoBotConnectCard({
           {t("connectBody")}
         </span>
       </p>
-      <div className="flex shrink-0 items-center gap-0.5">
+      <div className="flex shrink-0 items-center gap-1">
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
             <Button
               type="button"
               size="sm"
               disabled={busy !== null}
-              className="h-10 md:h-8"
+              className="h-12 md:h-8"
             >
               {t("connectButton")}
             </Button>
@@ -153,9 +153,9 @@ export function SokoBotConnectCard({
           variant="ghost"
           aria-label={t("connectDismiss")}
           onClick={onDismiss}
-          className="text-muted-foreground size-10 md:size-8"
+          className="text-muted-foreground size-12 md:size-8"
         >
-          <X aria-hidden className="size-3.5" />
+          <X aria-hidden className="size-4" />
         </Button>
       </div>
     </section>

@@ -1064,7 +1064,7 @@ export function ProjectSocialPosts({
             <Button
               type="button"
               variant="outline"
-              className="h-auto min-h-11 whitespace-normal md:min-h-10"
+              className="h-auto min-h-12 whitespace-normal md:min-h-12"
               disabled={Boolean(actionPendingPostId)}
               onClick={() => {
                 if (preview) setPreviewOpen(false);
@@ -1076,7 +1076,7 @@ export function ProjectSocialPosts({
             <Button
               type="button"
               variant="outline"
-              className="min-h-11 md:min-h-10"
+              className="min-h-12 md:min-h-12"
               disabled={Boolean(actionPendingPostId)}
               onClick={() => void handleRemoveQuote(post)}
             >
@@ -1089,7 +1089,7 @@ export function ProjectSocialPosts({
             type="button"
             variant="ghost"
             size="icon"
-            className="size-11 md:size-10"
+            className="size-12 md:size-12"
             aria-label={t("preview.openNamed", { handle: subject })}
             data-testid={`social-post-preview-open-${post.id}`}
             onClick={() => {
@@ -1104,7 +1104,7 @@ export function ProjectSocialPosts({
           <Button
             type="button"
             variant="primary"
-            className="min-h-11 md:min-h-10"
+            className="min-h-12 md:min-h-12"
             disabled={Boolean(actionPendingPostId)}
             onClick={() => void handleApprove(post)}
           >
@@ -1118,7 +1118,7 @@ export function ProjectSocialPosts({
           <Button
             type="button"
             variant="primary"
-            className="h-auto min-h-11 whitespace-normal md:min-h-10"
+            className="h-auto min-h-12 whitespace-normal md:min-h-12"
             disabled={Boolean(actionPendingPostId) || publishPending}
             loading={actionPendingPostId === post.id}
             onClick={() => void handleResume(post)}
@@ -1131,7 +1131,7 @@ export function ProjectSocialPosts({
             type="button"
             variant="outline"
             size="sm"
-            className="h-11 md:h-8"
+            className="h-12 md:h-8"
             onClick={() => {
               if (preview) setPreviewOpen(false);
               setPublishTarget(post);
@@ -1148,7 +1148,7 @@ export function ProjectSocialPosts({
                 type="button"
                 variant="ghost"
                 size="icon"
-                className="size-11 md:size-10"
+                className="size-12 md:size-12"
                 aria-label={t("moreActionsNamed", { handle: subject })}
               >
                 <MoreHorizontal className="size-4" aria-hidden />
@@ -1157,7 +1157,7 @@ export function ProjectSocialPosts({
             <DropdownMenuContent align="end">
               {canPublishNow ? (
                 <DropdownMenuItem
-                  className="min-h-11"
+                  className="min-h-12"
                   onSelect={() => {
                     if (preview) setPreviewOpen(false);
                     setPublishTarget(post);
@@ -1168,7 +1168,7 @@ export function ProjectSocialPosts({
               ) : null}
               {showComposeInMenu && post.canEdit ? (
                 <DropdownMenuItem
-                  className="min-h-11"
+                  className="min-h-12"
                   onSelect={() => {
                     setComposer({ kind: "edit", post });
                   }}
@@ -1178,7 +1178,7 @@ export function ProjectSocialPosts({
               ) : null}
               {providerEnabled && showComposeInMenu && post.canSchedule ? (
                 <DropdownMenuItem
-                  className="min-h-11"
+                  className="min-h-12"
                   onSelect={() => {
                     setComposer({ kind: "schedule", post });
                   }}
@@ -1190,7 +1190,7 @@ export function ProjectSocialPosts({
               ) : null}
               {providerEnabled && post.canDuplicate ? (
                 <DropdownMenuItem
-                  className="min-h-11"
+                  className="min-h-12"
                   onSelect={() => {
                     if (preview) setPreviewOpen(false);
                     void handleDuplicate(post);
@@ -1201,7 +1201,7 @@ export function ProjectSocialPosts({
               ) : null}
               {post.canCancel ? (
                 <DropdownMenuItem
-                  className="min-h-11"
+                  className="min-h-12"
                   variant="destructive"
                   onSelect={() => {
                     if (preview) setPreviewOpen(false);
@@ -1322,7 +1322,7 @@ export function ProjectSocialPosts({
           <div className="flex flex-wrap items-center gap-2">
             {canBulkApprove(post) ? (
               // A 24px box on phones and tablets; the label pads the tap area.
-              <label className="-m-1 flex min-h-11 cursor-pointer items-center p-1 lg:min-h-6">
+              <label className="-m-1 flex min-h-12 cursor-pointer items-center p-1 lg:min-h-6">
                 <Checkbox
                   // The position tells apart posts with the same text or account.
                   aria-label={t("bulkApprove.selectPost", {
@@ -1401,7 +1401,7 @@ export function ProjectSocialPosts({
           <Checkbox
             aria-label={t("bulkRetry.selectPost")}
             checked={selectedRetryIds.has(post.id)}
-            className="mt-2.5"
+            className="mt-3"
             data-testid={`social-post-select-${post.id}`}
             onCheckedChange={(value) =>
               toggleRetrySelection(post.id, value === true)
@@ -1410,12 +1410,12 @@ export function ProjectSocialPosts({
         ) : null}
         <span
           aria-hidden
-          className="bg-background flex size-9 shrink-0 items-center justify-center rounded-md border"
+          className="bg-background flex size-8 shrink-0 items-center justify-center rounded-md border"
         >
-          <SocialPostProviderIcon provider={post.provider} className="size-5" />
+          <SocialPostProviderIcon provider={post.provider} className="size-6" />
         </span>
-        <div className="min-w-48 flex-1 space-y-1.5">
-          <p className="text-muted-foreground flex min-h-9 flex-wrap items-center gap-x-2 gap-y-1 text-sm">
+        <div className="min-w-48 flex-1 space-y-2">
+          <p className="text-muted-foreground flex min-h-8 flex-wrap items-center gap-x-2 gap-y-1 text-sm">
             <SocialPostStatusBadge
               label={t(
                 post.partiallyPublished
@@ -1449,7 +1449,7 @@ export function ProjectSocialPosts({
           <p className="text-sm whitespace-pre-wrap break-words">{post.text}</p>
           {post.media.length > 0 ? (
             <div
-              className="flex flex-wrap items-center gap-1.5 pt-0.5"
+              className="flex flex-wrap items-center gap-2 pt-1"
               data-testid={`social-post-media-${post.id}`}
             >
               {post.media.map((ref) => (
@@ -1493,7 +1493,7 @@ export function ProjectSocialPosts({
             post.status === "FAILED" ||
             post.status === "MISSED") &&
           (failureReason || failedAt) ? (
-            <div className="space-y-0.5 text-xs">
+            <div className="space-y-1 text-xs">
               {failureReason ? (
                 <p
                   className={
@@ -1650,7 +1650,7 @@ export function ProjectSocialPosts({
                 </p>
               </div>
               <Button
-                className="h-11 shrink-0 md:h-8"
+                className="h-12 shrink-0 md:h-8"
                 onClick={() => showTab("accounts")}
                 size="sm"
                 type="button"
@@ -1866,7 +1866,7 @@ export function ProjectSocialPosts({
                         type="button"
                         variant="outline"
                         size="sm"
-                        className="h-11 md:h-8"
+                        className="h-12 md:h-8"
                         disabled={
                           loadingSection !== null && loadingSection !== section
                         }
@@ -2072,7 +2072,7 @@ export function ProjectSocialPosts({
                 {bulkResults.map((result) => (
                   <li
                     key={result.postId}
-                    className="flex flex-col gap-0.5"
+                    className="flex flex-col gap-1"
                     data-testid={`social-bulk-${bulkKind}-result-${result.postId}`}
                   >
                     <span className="text-foreground min-w-0 truncate">
@@ -2115,7 +2115,7 @@ export function ProjectSocialPosts({
                   {selectedApprovablePosts.map((post) => (
                     <li
                       key={post.id}
-                      className="flex flex-col gap-0.5"
+                      className="flex flex-col gap-1"
                       data-testid={`social-bulk-approve-plan-${post.id}`}
                     >
                       <span className="text-foreground min-w-0 truncate">

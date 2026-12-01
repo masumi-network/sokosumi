@@ -47,7 +47,7 @@ import { cn } from "@/lib/utils";
 import { Dot, PersonAvatar } from "./contact-visuals";
 import type { Teammate } from "./use-contacts-data";
 
-const CONTROL = "h-10 md:h-8";
+const CONTROL = "h-12 md:h-8";
 
 /** The filters the toolbar narrows a view with; all live in the URL. */
 export interface ContactFilters {
@@ -181,14 +181,11 @@ export function ContactsFilterBar({
           <Button
             size="sm"
             variant="outline"
-            className={cn(CONTROL, "gap-1.5 font-normal")}
+            className={cn(CONTROL, "gap-2 font-normal")}
           >
             <ListFilter aria-hidden className="size-4" />
             {t("toolbar.filter")}
-            <ChevronDown
-              aria-hidden
-              className="text-muted-foreground size-3.5"
-            />
+            <ChevronDown aria-hidden className="text-muted-foreground size-4" />
           </Button>
         </DropdownMenuTrigger>
         <DropdownMenuContent align="start" className="min-w-48">
@@ -215,7 +212,7 @@ export function ContactsFilterBar({
         return (
           <span
             key={menu.key}
-            className="border-border bg-muted inline-flex h-10 items-center gap-1 rounded-full border ps-3 text-sm md:h-8"
+            className="border-border bg-muted inline-flex h-12 items-center gap-1 rounded-full border ps-3 text-sm md:h-8"
           >
             <span className="text-muted-foreground">{menu.label}</span>
             <span className="max-w-32 truncate font-medium">
@@ -225,10 +222,10 @@ export function ContactsFilterBar({
               size="icon"
               variant="ghost"
               aria-label={t("toolbar.clearFilter", { filter: menu.label })}
-              className="size-10 rounded-full md:size-8"
+              className="size-12 rounded-full md:size-8"
               onClick={() => onFilter(menu.key, null)}
             >
-              <X aria-hidden className="size-3.5" />
+              <X aria-hidden className="size-4" />
             </Button>
           </span>
         );
@@ -312,7 +309,7 @@ export function ContactsBulkBar({
             </DropdownMenuItem>
           ))}
           {manual.length === 0 ? (
-            <p className="text-muted-foreground px-2 py-1.5 text-sm">
+            <p className="text-muted-foreground px-2 py-2 text-sm">
               {t("panel.noManualLists")}
             </p>
           ) : null}
@@ -362,7 +359,7 @@ export function ContactsBulkBar({
         size="icon"
         variant="ghost"
         aria-label={t("bulk.clear")}
-        className="hit-area size-10 shrink-0 md:size-8"
+        className="hit-area size-12 shrink-0 md:size-8"
         onClick={onClear}
       >
         <X aria-hidden className="size-4" />

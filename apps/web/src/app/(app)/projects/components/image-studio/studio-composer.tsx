@@ -92,7 +92,7 @@ function chipClass(active: boolean, disabled = false): string {
 const COUNT_VISIBLE_FROM = 0.9;
 
 const TRIGGER_CLASS =
-  "text-muted-foreground hover:text-foreground h-8 max-w-[min(16rem,100%)] min-w-0 gap-1.5 px-2 text-sm font-medium";
+  "text-muted-foreground hover:text-foreground h-8 max-w-[min(16rem,100%)] min-w-0 gap-2 px-2 text-sm font-medium";
 
 /**
  * Where a generation is described and bought.
@@ -645,7 +645,7 @@ export function StudioComposer({
                   {batchProducts.map(({ product, copies }) => (
                     <span
                       key={product.id}
-                      className="border-border flex max-w-48 shrink-0 gap-1 rounded-md border px-2 py-0.5 text-xs"
+                      className="border-border flex max-w-48 shrink-0 gap-1 rounded-md border px-2 py-1 text-xs"
                       title={product.name}
                     >
                       <span className="truncate">{product.name}</span>
@@ -672,12 +672,12 @@ export function StudioComposer({
                 </span>
                 {references.map((asset) => (
                   <span
-                    className="border-border flex items-center gap-1.5 rounded-md border py-0.5 pr-2 pl-0.5 text-xs"
+                    className="border-border flex items-center gap-2 rounded-md border py-1 pr-2 pl-1 text-xs"
                     key={asset.id}
                   >
                     <img
                       alt=""
-                      className="size-5 rounded-sm object-cover"
+                      className="size-6 rounded-sm object-cover"
                       src={assetContentUrl(asset)}
                     />
                     v{asset.version}
@@ -690,7 +690,7 @@ export function StudioComposer({
                   size="icon"
                   variant="ghost"
                 >
-                  <X aria-hidden className="size-3.5" />
+                  <X aria-hidden className="size-4" />
                   <span className="sr-only">{labels.clearSelection}</span>
                 </Button>
               </div>
@@ -711,7 +711,7 @@ export function StudioComposer({
         }
         sendDisabled={!canGenerate}
         toolbarStart={
-          <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5">
+          <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
             {modeSwitch}
             {!hasProductBatch && onProductPhotoChange && onPhotoUploadChange ? (
               <StudioProductPhotoControl
@@ -741,7 +741,7 @@ export function StudioComposer({
                   <span className="min-w-0 truncate">{optionSummary}</span>
                   <ChevronDown
                     aria-hidden
-                    className="text-muted-foreground size-3.5"
+                    className="text-muted-foreground size-4"
                   />
                 </Button>
               </PopoverTrigger>
@@ -771,7 +771,7 @@ export function StudioComposer({
                   ))}
                 </Row>
                 {generationProjectId ? (
-                  <div className="space-y-1.5">
+                  <div className="space-y-2">
                     <button
                       aria-pressed={usesApprovedHeadlines}
                       className={chipClass(
@@ -784,11 +784,11 @@ export function StudioComposer({
                     >
                       {t("useApprovedHeadlines")}
                     </button>
-                    <p className="text-muted-foreground text-xs leading-relaxed text-pretty">
+                    <p className="text-muted-foreground text-xs leading-5 text-pretty">
                       {t("useApprovedHeadlinesHint")}
                     </p>
                     {usesApprovedHeadlines ? (
-                      <p className="text-muted-foreground text-xs leading-relaxed text-pretty">
+                      <p className="text-muted-foreground text-xs leading-5 text-pretty">
                         {t(
                           letterExistingBackdrop
                             ? "letteringEditHint"
@@ -799,7 +799,7 @@ export function StudioComposer({
                       </p>
                     ) : null}
                     {plannedHeadlines.length ? (
-                      <ul className="text-muted-foreground list-disc space-y-0.5 ps-5 text-xs break-words">
+                      <ul className="text-muted-foreground list-disc space-y-1 ps-6 text-xs break-words">
                         {plannedHeadlines.map((line) => (
                           <li key={line}>{line}</li>
                         ))}
@@ -819,7 +819,7 @@ export function StudioComposer({
                   </div>
                 ) : null}
                 {canUseCutout || wantsCutout ? (
-                  <div className="space-y-1.5">
+                  <div className="space-y-2">
                     <button
                       aria-pressed={wantsCutout}
                       className={chipClass(wantsCutout)}
@@ -833,7 +833,7 @@ export function StudioComposer({
                     >
                       {t("useProductCutout")}
                     </button>
-                    <p className="text-muted-foreground text-xs leading-relaxed text-pretty">
+                    <p className="text-muted-foreground text-xs leading-5 text-pretty">
                       {t(
                         canUseCutout
                           ? "productCutoutHint"
@@ -1022,7 +1022,7 @@ export function StudioComposer({
                     })}
                   </Row>
                 )}
-                <p className="text-muted-foreground text-xs leading-relaxed text-pretty">
+                <p className="text-muted-foreground text-xs leading-5 text-pretty">
                   {t("batchCeiling", { count: MAX_BATCH })}
                 </p>
               </PopoverContent>
@@ -1061,26 +1061,26 @@ export function StudioComposer({
                 >
                   <div>
                     <p className="text-sm font-medium">{labels.creditsTitle}</p>
-                    <p className="text-muted-foreground mt-1 text-xs leading-relaxed text-pretty">
+                    <p className="text-muted-foreground mt-1 text-xs leading-5 text-pretty">
                       {labels.creditsCharged}
                     </p>
                   </div>
 
                   {batchCredits === null ? (
-                    <p className="text-muted-foreground text-xs leading-relaxed text-pretty">
+                    <p className="text-muted-foreground text-xs leading-5 text-pretty">
                       {labels.creditsUnderivable}
                     </p>
                   ) : null}
 
                   {!usesApprovedHeadlines &&
                   plan.legs.some(({ varied }) => varied) ? (
-                    <p className="text-muted-foreground text-xs leading-relaxed text-pretty">
+                    <p className="text-muted-foreground text-xs leading-5 text-pretty">
                       {t("variedAdCopies")}
                     </p>
                   ) : null}
 
                   {plan.legs.some(({ photo }) => photo) ? (
-                    <p className="text-muted-foreground text-xs leading-relaxed text-pretty">
+                    <p className="text-muted-foreground text-xs leading-5 text-pretty">
                       {t(
                         useCutout
                           ? "productCutoutHint"
@@ -1107,7 +1107,7 @@ export function StudioComposer({
                                   })}
                             </span>
                           </div>
-                          <p className="text-muted-foreground mt-0.5 text-xs tabular-nums">
+                          <p className="text-muted-foreground mt-1 text-xs tabular-nums">
                             {labels.dimensions}:{" "}
                             {[
                               actual.aspectRatio,
@@ -1125,14 +1125,14 @@ export function StudioComposer({
                           images". Web holds the same two figures separately,
                           so it can say it once, correctly, and in the reader's
                           language. */}
-                          <p className="text-muted-foreground mt-0.5 text-xs leading-relaxed text-pretty">
+                          <p className="text-muted-foreground mt-1 text-xs leading-5 text-pretty">
                             {t("priceBasis", {
                               price: `$${model.price.unitPriceUsd}`,
                               unit: priceUnitLabel(model.price.unit),
                             })}
                           </p>
                           <a
-                            className="text-muted-foreground hover:text-foreground focus-visible:ring-ring mt-0.5 inline-block rounded text-xs underline underline-offset-2 outline-none focus-visible:ring-2"
+                            className="text-muted-foreground hover:text-foreground focus-visible:ring-ring mt-1 inline-block rounded text-xs underline underline-offset-2 outline-none focus-visible:ring-2"
                             href={model.price.sourceUrl}
                             rel="noreferrer"
                             target="_blank"
@@ -1220,9 +1220,9 @@ function Row({
   label: string;
 }) {
   return (
-    <div className="space-y-1.5">
+    <div className="space-y-2">
       <p className="text-muted-foreground text-xs font-medium">{label}</p>
-      <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+      <div className="flex min-w-0 flex-wrap items-center gap-2">
         {children}
       </div>
     </div>

@@ -17,7 +17,7 @@ const BAR_MIN_PERCENT = 1;
  */
 const ROW_CLASS = "sm:grid sm:grid-cols-2 sm:items-center sm:gap-x-4";
 /** The plot keeps room on the right for the number after the longest bar. */
-const PLOT_CLASS = "relative mr-14";
+const PLOT_CLASS = "relative mr-16";
 
 /**
  * Horizontal bars: the checked keywords by their monthly searches, on one
@@ -58,7 +58,7 @@ export function SeoDemandChart({
       className="space-y-3"
       data-testid="seo-demand-chart"
     >
-      <figcaption className="space-y-0.5">
+      <figcaption className="space-y-1">
         <span className="block text-sm font-medium">
           {t("agent.demand.title")}
         </span>
@@ -94,7 +94,7 @@ export function SeoDemandChart({
                   .filter(Boolean)
                   .join(" · ")}
               >
-                <p className="flex items-baseline justify-between gap-x-2 max-sm:pt-1.5">
+                <p className="flex items-baseline justify-between gap-x-2 max-sm:pt-2">
                   <span className="flex min-w-0 items-baseline gap-1">
                     {/* The name truncates in its own box, so a ring around it would be cut: focus shows as a
                         thick underline. The market stays beside the name. */}
@@ -122,7 +122,7 @@ export function SeoDemandChart({
                     </span>
                   ) : null}
                 </p>
-                <div className={cn(PLOT_CLASS, "h-7")}>
+                <div className={cn(PLOT_CLASS, "h-8")}>
                   {lines}
                   <span
                     aria-hidden
@@ -135,7 +135,7 @@ export function SeoDemandChart({
                   />
                   <span
                     // The number stands on the surface of the card: a scale line behind it would cross its digits.
-                    className="bg-background absolute top-1/2 -translate-y-1/2 pr-1 pl-1.5 text-xs whitespace-nowrap tabular-nums"
+                    className="bg-background absolute top-1/2 -translate-y-1/2 pr-1 pl-2 text-xs whitespace-nowrap tabular-nums"
                     style={{
                       left: `${Math.max(BAR_MIN_PERCENT, percent(row.volume))}%`,
                     }}
@@ -157,7 +157,7 @@ export function SeoDemandChart({
           <div
             className={cn(
               PLOT_CLASS,
-              "text-muted-foreground h-5 text-xs tabular-nums",
+              "text-muted-foreground h-6 text-xs tabular-nums",
             )}
           >
             {axis.ticks.map((tick) => (

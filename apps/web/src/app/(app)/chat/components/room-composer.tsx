@@ -141,7 +141,7 @@ function RoomMentionSuggestion({
     <>
       {isAll ? (
         <div className="bg-muted flex size-6 items-center justify-center rounded-full">
-          <Users className="text-muted-foreground size-3.5" aria-hidden />
+          <Users className="text-muted-foreground size-4" aria-hidden />
         </div>
       ) : (
         <Avatar className="size-6">
@@ -152,7 +152,7 @@ function RoomMentionSuggestion({
         </Avatar>
       )}
       <div className="min-w-0">
-        <div className="flex min-w-0 items-center gap-1.5">
+        <div className="flex min-w-0 items-center gap-2">
           <span className="truncate font-medium">{displayName}</span>
           {isCoworker || isSokoBot ? (
             <AiCoworkerIcon
@@ -224,7 +224,7 @@ function PendingQuotePreview({
       role="status"
       aria-label={t("previewLabel", { author: quote.authorName })}
     >
-      <div className="border-border min-w-0 flex-1 border-l-2 pl-2.5">
+      <div className="border-border min-w-0 flex-1 border-l-2 pl-3">
         <div className="text-foreground truncate text-xs font-semibold">
           {quote.authorName}
         </div>
@@ -259,7 +259,7 @@ function PendingQuotePreview({
                 key={attachment.url}
                 url={attachment.url}
                 fileName={attachment.fileName}
-                sizeClass="size-10"
+                sizeClass="size-12"
                 className="shrink-0"
               />
             ))}
@@ -270,12 +270,12 @@ function PendingQuotePreview({
         type="button"
         variant="ghost"
         size="icon"
-        className="hit-area size-7 shrink-0 rounded-full"
+        className="hit-area size-8 shrink-0 rounded-full"
         title={t("dismiss")}
         aria-label={t("dismiss")}
         onClick={onDismiss}
       >
-        <X className="size-3.5" aria-hidden />
+        <X className="size-4" aria-hidden />
       </Button>
     </div>
   );
@@ -725,7 +725,7 @@ export function RoomComposer({
         onSubmit={onSubmit}
         withOuterPadding={false}
         withSafeAreaPadding
-        className={cn("px-3 md:px-5", className)}
+        className={cn("px-3 md:px-6", className)}
         attachments={attachments}
         onRemoveAttachment={(attachment) =>
           removeAttachment({
@@ -797,7 +797,7 @@ export function RoomComposer({
               <div className="px-2 pb-1">{characterCount}</div>
             ) : null}
             {contentOverLimit ? (
-              <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5 px-4 pb-1">
+              <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 px-4 pb-1">
                 <p className="text-destructive text-xs" role="alert">
                   {t("composerTooLongHint")}
                 </p>
@@ -806,13 +806,13 @@ export function RoomComposer({
                     type="button"
                     variant="outline"
                     size="sm"
-                    className="h-7 gap-1.5 text-xs"
+                    className="h-8 gap-2 text-xs"
                     loading={isUploadingFiles}
                     onClick={() => {
                       void handleAttachOverflowAsMarkdown();
                     }}
                   >
-                    <FileText className="size-3.5" aria-hidden />
+                    <FileText className="size-4" aria-hidden />
                     {t("composerConvertToFile")}
                   </Button>
                 ) : null}

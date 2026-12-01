@@ -331,9 +331,9 @@ export function ContactsGrid({
                 className="text-muted-foreground hover:text-foreground ms-auto hidden size-6 shrink-0 cursor-pointer items-center justify-center rounded-sm group-hover/row:inline-flex group-aria-selected/cell:inline-flex pointer-coarse:inline-flex"
               >
                 {copied === contact.id ? (
-                  <Check aria-hidden className="size-3.5" />
+                  <Check aria-hidden className="size-4" />
                 ) : (
-                  <Copy aria-hidden className="size-3.5" />
+                  <Copy aria-hidden className="size-4" />
                 )}
               </button>
             </span>
@@ -543,7 +543,7 @@ export function ContactsGrid({
             onSave: (value) => onUpdate(contact, { followUpAt: value || null }),
           },
           node: contact.followUpAt ? (
-            <span data-fit className="flex items-center gap-1.5 tabular-nums">
+            <span data-fit className="flex items-center gap-2 tabular-nums">
               {due ? <Dot className="bg-semantic-destructive" /> : null}
               {day(contact.followUpAt)}
               {due ? <span className="sr-only">{t("grid.due")}</span> : null}
@@ -624,7 +624,7 @@ export function ContactsGrid({
                       : undefined
                   }
                   className={cn(
-                    "bg-card-background relative h-9 border-e border-b px-3",
+                    "bg-card-background relative h-8 border-e border-b px-3",
                     columnIndex === 0 && GRID_STICKY_FIRST_COLUMN,
                   )}
                 >
@@ -642,12 +642,9 @@ export function ContactsGrid({
                       </span>
                       {sorted ? (
                         direction === "asc" ? (
-                          <ArrowUp aria-hidden className="size-3.5 shrink-0" />
+                          <ArrowUp aria-hidden className="size-4 shrink-0" />
                         ) : (
-                          <ArrowDown
-                            aria-hidden
-                            className="size-3.5 shrink-0"
-                          />
+                          <ArrowDown aria-hidden className="size-4 shrink-0" />
                         )
                       ) : null}
                     </button>
@@ -691,7 +688,7 @@ export function ContactsGrid({
                     "border-e border-b p-0 font-normal",
                   )}
                 >
-                  <div className="relative h-9">
+                  <div className="relative h-8">
                     <span
                       className={cn(
                         "text-muted-foreground absolute inset-0 flex items-center justify-center text-xs tabular-nums",

@@ -114,7 +114,7 @@ describe("what the composer says without being opened", () => {
       screen
         .getByRole("textbox", { name: "promptPlaceholder" })
         .closest("form"),
-    ).toHaveClass("px-3", "md:px-5");
+    ).toHaveClass("px-3", "md:px-6");
   });
 
   it("summarises the frame, resolution and format", () => {

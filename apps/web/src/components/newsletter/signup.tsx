@@ -8,7 +8,7 @@ import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { NewsletterSignupForm } from "./signup-form";
 
-const PADDING = { compact: "p-5", normal: "p-8", roomy: "p-11" } as const;
+const PADDING = { compact: "p-6", normal: "p-8", roomy: "p-12" } as const;
 
 interface NewsletterSignupProps {
   newsletter: PublicNewsletter;
@@ -70,7 +70,7 @@ export function NewsletterSignup({
               {t("title", { name: newsletter.name })}
             </Heading>
             {!embed ? (
-              <p className="text-sm leading-relaxed">{t("description")}</p>
+              <p className="text-sm leading-6">{t("description")}</p>
             ) : null}
           </div>
           <NewsletterSignupForm

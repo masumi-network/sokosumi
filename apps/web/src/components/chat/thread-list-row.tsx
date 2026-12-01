@@ -15,7 +15,7 @@ import { cn } from "@/lib/utils";
  */
 export function threadListRowClassName(unread: boolean): string {
   return cn(
-    "flex w-full min-w-0 gap-2.5 rounded-md px-2 py-2 text-left text-sm transition-colors",
+    "flex w-full min-w-0 gap-3 rounded-md px-2 py-2 text-left text-sm transition-colors",
     unread ? "bg-muted press hover:bg-quinary" : "press hover:bg-accent",
   );
 }
@@ -41,7 +41,7 @@ export function ThreadGroupHeading({
   return (
     <h3
       id={id}
-      className="text-muted-foreground mt-3 mb-1.5 flex items-center gap-2 px-2 text-2xs font-medium"
+      className="text-muted-foreground mt-3 mb-2 flex items-center gap-2 px-2 text-2xs font-medium"
       data-testid="thread-list-group-heading"
     >
       {children}
@@ -50,7 +50,7 @@ export function ThreadGroupHeading({
       {count && count > 0 ? (
         <span
           aria-hidden="true"
-          className="bg-quinary text-foreground rounded-full px-1.5 text-2xs leading-4 font-semibold tracking-normal tabular-nums"
+          className="bg-quinary text-foreground rounded-full px-2 text-2xs leading-4 font-semibold tracking-normal tabular-nums"
         >
           {roomCountLabel(count)}
         </span>
@@ -112,7 +112,7 @@ export function ThreadListRowContent({
         glyph={mentionCount > 0 ? "mention" : "thread"}
         size="md"
       />
-      <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+      <span className="flex min-w-0 flex-1 flex-col gap-1">
         <span className="flex items-start gap-2">
           <span
             className={cn(
@@ -134,7 +134,7 @@ export function ThreadListRowContent({
             {time}
           </span>
         </span>
-        <span className="flex min-w-0 items-center gap-1.5 text-xs">
+        <span className="flex min-w-0 items-center gap-2 text-xs">
           {newReplies ? (
             <>
               <span className="text-foreground shrink-0 font-medium">

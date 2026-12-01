@@ -26,8 +26,8 @@ export function StarRating({
   };
 
   const gapClasses = {
-    xs: "gap-0.5",
-    sm: "gap-0.5",
+    xs: "gap-1",
+    sm: "gap-1",
     md: "gap-1",
     lg: "gap-1",
   };

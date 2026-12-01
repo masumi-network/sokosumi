@@ -177,7 +177,7 @@ export function ProfilePanel({ company: initialData }: { company: Company }) {
                   {filled.map(([field]) => (
                     <div
                       key={field}
-                      className="grid gap-0.5 py-2 first:pt-0 last:pb-0 sm:grid-cols-[10rem_1fr] sm:gap-3"
+                      className="grid gap-1 py-2 first:pt-0 last:pb-0 sm:grid-cols-[10rem_1fr] sm:gap-3"
                     >
                       <dt className="text-muted-foreground">
                         {t(`fields.${field}`)}

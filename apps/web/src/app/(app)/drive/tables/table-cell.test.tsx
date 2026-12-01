@@ -186,9 +186,9 @@ describe("table cell editing", () => {
   it("sizes the editor like every other form control", () => {
     renderCell();
     // Rule 6 of .cursor/rules/dynamic-type.mdc: focusable editables are pure
-    // rem via withEditableTextSize, and form controls share the h-10 height.
+    // rem via withEditableTextSize, and form controls share the h-12 height.
     const control = openCell();
-    expect(control).toHaveClass("text-base", "md:text-sm", "h-10");
+    expect(control).toHaveClass("text-base", "md:text-sm", "h-12");
     expect(control.className).not.toMatch(/(^|\s)text-sm(\s|$)/);
   });
   it("cancels a draft with Escape without saving and keeps the cell selected", () => {

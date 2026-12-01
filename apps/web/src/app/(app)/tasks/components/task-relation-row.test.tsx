@@ -93,7 +93,7 @@ describe("TaskRelationRow", () => {
     );
     expect(link.firstElementChild).toHaveClass(
       "flex",
-      "size-5",
+      "size-6",
       "shrink-0",
       "items-center",
       "justify-center",

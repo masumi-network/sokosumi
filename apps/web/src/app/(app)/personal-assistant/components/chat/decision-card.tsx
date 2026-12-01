@@ -63,7 +63,7 @@ export function DecisionCard({
 
   return (
     <div className="bg-card border-border w-full max-w-xl rounded-lg border">
-      <div className="flex items-center justify-between gap-3 border-b px-4 py-2.5">
+      <div className="flex items-center justify-between gap-3 border-b px-4 py-3">
         <p className="text-sm font-medium">
           {pending ? t("heading") : t("headingResolved")}
         </p>
@@ -72,9 +72,7 @@ export function DecisionCard({
         </span>
       </div>
       <div className="space-y-3 px-4 py-3">
-        <p className="text-foreground text-sm leading-relaxed">
-          {decision.reason}
-        </p>
+        <p className="text-foreground text-sm leading-6">{decision.reason}</p>
         {summary.fields.length > 0 ? (
           <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1 text-xs">
             {summary.fields.map((field) => (
@@ -113,7 +111,7 @@ export function DecisionCard({
               loading={inFlight === "ACCEPT"}
               onClick={() => resolve("ACCEPT")}
             >
-              <Check aria-hidden className="size-3.5" />
+              <Check aria-hidden className="size-4" />
               {t("accept")}
             </Button>
             <Button
@@ -124,7 +122,7 @@ export function DecisionCard({
               loading={inFlight === "REJECT"}
               onClick={() => resolve("REJECT")}
             >
-              <X aria-hidden className="size-3.5" />
+              <X aria-hidden className="size-4" />
               {t("reject")}
             </Button>
             <span className="text-muted-foreground ml-auto text-xs tabular-nums">

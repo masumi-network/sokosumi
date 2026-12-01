@@ -92,7 +92,7 @@ export function SeoReportPlan({
   const change = seoPlanChange(model.data, report, model.brief?.data, plan);
   const evidenceList = (lines: string[]) =>
     lines.length > 0 && (
-      <ul className="text-muted-foreground list-disc space-y-2 ps-5">
+      <ul className="text-muted-foreground list-disc space-y-2 ps-6">
         {lines.map((line, i) => (
           <li key={i} dir="auto">
             {line}
@@ -126,7 +126,7 @@ export function SeoReportPlan({
     return (
       <details className="min-w-0">
         <SeoFoldSummary className={cn(FOLD_ROW_CLASS, "py-2")}>
-          <span className="min-w-0 space-y-0.5">
+          <span className="min-w-0 space-y-1">
             <h5 className="font-medium">{title}</h5>
             <SeoPageText url={item.pageUrl} workspace={model.data} />
           </span>
@@ -174,7 +174,7 @@ export function SeoReportPlan({
         <div
           key={report.id}
           lang="en"
-          className="min-w-0 space-y-4 break-words text-sm leading-relaxed"
+          className="min-w-0 space-y-4 break-words text-sm leading-6"
         >
           {change && (
             <p className="font-medium">{t("reportPlan.changedShort")}</p>
@@ -389,7 +389,7 @@ export function SeoReportPlan({
         <div
           key={report.id}
           lang="en"
-          className="min-w-0 space-y-4 break-words text-sm leading-relaxed"
+          className="min-w-0 space-y-4 break-words text-sm leading-6"
         >
           <p className="max-w-prose break-words">{summaryText}</p>
           {(direction && direction !== summaryText) ||

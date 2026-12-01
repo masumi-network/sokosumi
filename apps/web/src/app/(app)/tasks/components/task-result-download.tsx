@@ -69,7 +69,7 @@ export function TaskResultDownload({
             type="button"
             variant="ghost"
             size="icon"
-            className="size-10 md:size-8"
+            className="size-12 md:size-8"
             aria-label={t("copy")}
             onClick={copy}
           >
@@ -86,7 +86,7 @@ export function TaskResultDownload({
                 type="button"
                 variant="ghost"
                 size="icon"
-                className="size-10 md:size-8"
+                className="size-12 md:size-8"
                 aria-label={t("download")}
               >
                 <Download className="size-4" />

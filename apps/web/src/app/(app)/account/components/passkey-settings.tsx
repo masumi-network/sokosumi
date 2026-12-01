@@ -279,7 +279,7 @@ export function PasskeySettings({
                           value={passkeyNameDraft}
                           aria-label={t("editInputLabel")}
                           disabled={isMutatingPasskeys}
-                          className="h-9"
+                          className="h-8"
                           onChange={(event) => {
                             setPasskeyNameDraft(event.target.value);
                           }}

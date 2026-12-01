@@ -135,13 +135,13 @@ export function SeoTimeline({
           <li key={event.id} className="flex gap-3 px-2 py-3">
             <span
               className={cn(
-                "mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-full",
+                "mt-1 flex size-8 shrink-0 items-center justify-center rounded-full",
                 failed
                   ? "bg-quinary text-semantic-destructive"
                   : "bg-muted text-muted-foreground",
               )}
             >
-              <Icon className="size-3.5" aria-hidden />
+              <Icon className="size-4" aria-hidden />
             </span>
             <div className="min-w-0 flex-1 space-y-1">
               {/* The date keeps its own line on a phone, so every row reads the same. Dates are UTC days, as the stops of

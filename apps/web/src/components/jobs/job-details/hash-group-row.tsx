@@ -107,7 +107,7 @@ export function HashGroupRow({
       <AccordionItem value={`${direction}-hash`} className="w-full border-0">
         <AccordionTrigger className="items-center px-0 py-0">
           <div
-            className={cn("flex h-9 w-full items-center gap-4", rowClassName)}
+            className={cn("flex h-8 w-full items-center gap-4", rowClassName)}
           >
             <span className="text-muted-foreground text-xs font-medium break-all md:col-span-1">
               {label}

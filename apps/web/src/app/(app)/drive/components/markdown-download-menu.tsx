@@ -115,7 +115,7 @@ export function MarkdownDownloadMenu({
         {tooLarge ? (
           <p
             id={tooLargeId}
-            className="text-muted-foreground max-w-56 px-2 py-1.5 text-xs"
+            className="text-muted-foreground max-w-56 px-2 py-2 text-xs"
           >
             {t("previewExportTooLarge", {
               limit: EXPORT_MAX_BYTES / 1_000_000,

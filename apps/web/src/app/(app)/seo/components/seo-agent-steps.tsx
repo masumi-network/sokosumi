@@ -167,7 +167,7 @@ export function SeoStepRow({
       <div className="flex min-h-8 min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-2">
         <div
           className={cn(
-            "max-w-prose min-w-0 flex-1 basis-48 space-y-0.5",
+            "max-w-prose min-w-0 flex-1 basis-48 space-y-1",
             banner && "max-sm:basis-24",
           )}
         >
@@ -226,7 +226,7 @@ export function SeoActionsLinkRow({
         type="button"
         className={cn(
           SEO_ROW_BUTTON_CLASS,
-          "text-muted-foreground px-4 py-2.5 text-sm",
+          "text-muted-foreground px-4 py-3 text-sm",
         )}
         onClick={model.showStrategy}
       >
@@ -270,7 +270,7 @@ export function SeoActionStepRow({
         aria-describedby={lead ? findingId : undefined}
         className={cn(
           SEO_ROW_BUTTON_CLASS,
-          "px-4 py-2.5",
+          "px-4 py-3",
           lead && "rounded-none border-0 bg-transparent",
         )}
         onClick={(event) => onOpen(event.currentTarget)}
@@ -284,7 +284,7 @@ export function SeoActionStepRow({
               workspace={model.data}
               strong={lead}
             />
-            <span className="flex flex-wrap gap-x-2.5 max-sm:mt-1">
+            <span className="flex flex-wrap gap-x-3 max-sm:mt-1">
               {/* The severity of the issue and the plan's rating of its step are two things, named apart. */}
               {severity ? <SeoSeverity severity={severity} labelled /> : null}
               {priority ? <SeoPriority priority={priority} labelled /> : null}

@@ -58,13 +58,13 @@ export function getJumboEmojiCount(content: string): number | null {
 /** Tailwind size class for a jumbo emoji count (larger when fewer emoji). */
 export function jumboEmojiClassName(count: number): string {
   if (count <= 1) {
-    return "text-4xl leading-none";
+    return "text-4xl leading-9";
   }
   if (count <= 3) {
-    return "text-3xl leading-none";
+    return "text-3xl leading-8";
   }
   if (count <= 6) {
-    return "text-2xl leading-snug";
+    return "text-2xl leading-8";
   }
-  return "text-xl leading-snug";
+  return "text-xl leading-7";
 }

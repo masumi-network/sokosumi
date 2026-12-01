@@ -9,12 +9,12 @@ export default function RegisterLoadingPage() {
     <AuthPage header={<AuthHeader mode="signUp" />}>
       {/* First step: the email field and its button, then two providers. */}
       <div className="flex flex-col gap-3">
-        <Skeleton className="h-10 w-full" />
-        <Skeleton className="h-10 w-full" />
+        <Skeleton className="h-12 w-full" />
+        <Skeleton className="h-12 w-full" />
       </div>
       <div className="flex flex-col gap-3">
-        <Skeleton className="h-10 w-full" />
-        <Skeleton className="h-10 w-full" />
+        <Skeleton className="h-12 w-full" />
+        <Skeleton className="h-12 w-full" />
       </div>
       <SignInRow />
     </AuthPage>

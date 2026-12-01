@@ -109,7 +109,7 @@ export function CompetitorsCheckBar({
         "flex flex-col gap-3 px-4 py-3 sm:flex-row sm:items-center sm:justify-between",
       )}
     >
-      <div className="flex min-w-0 flex-col gap-0.5">
+      <div className="flex min-w-0 flex-col gap-1">
         <h2 className="text-sm font-medium" id="competitors-check">
           {t(`status.${status}`)}
         </h2>

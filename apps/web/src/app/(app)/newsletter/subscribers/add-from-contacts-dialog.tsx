@@ -132,7 +132,7 @@ export function AddFromContactsDialog({
           onCloseAutoFocus();
         }}
       >
-        <form noValidate onSubmit={handleSubmit} className="grid min-w-0 gap-5">
+        <form noValidate onSubmit={handleSubmit} className="grid min-w-0 gap-6">
           <DialogHeader>
             <DialogTitle>{t("fromContacts")}</DialogTitle>
             <DialogDescription>
@@ -328,7 +328,7 @@ export function AddFromContactsDialog({
                           />
                           <Label
                             htmlFor={`newsletter-list-${list.id}`}
-                            className="flex min-w-0 flex-1 flex-wrap items-center gap-2 leading-normal"
+                            className="flex min-w-0 flex-1 flex-wrap items-center gap-2"
                           >
                             <Dot className={LIST_COLOR_DOT[list.color]} />
                             <span className="min-w-0 break-words">

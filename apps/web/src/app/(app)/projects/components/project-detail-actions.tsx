@@ -192,7 +192,7 @@ export function ProjectDetailActions({
             type="button"
             variant="ghost"
             size="icon"
-            className={cn("size-10 md:size-8", triggerClassName)}
+            className={cn("size-12 md:size-8", triggerClassName)}
             aria-label={labels.moreActions}
           >
             <MoreHorizontal className="size-4" aria-hidden />

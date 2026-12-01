@@ -98,7 +98,7 @@ export function SeoIndexStatus({
           const shared = noteStates.length === 1;
           const hasUnavailableInspection = noteStates.includes("unavailable");
           return (
-            <li key={page.pageUrl} className="space-y-2 p-4 sm:p-5">
+            <li key={page.pageUrl} className="space-y-2 p-4 sm:p-6">
               <p className="flex flex-wrap items-center gap-x-2 gap-y-1">
                 <span className="flex items-center gap-2 font-medium">
                   <Icon
@@ -168,7 +168,7 @@ export function SeoIndexStatus({
                   {state !== "unknown" &&
                   seoIndexReviewState(note) === "unavailable" ? (
                     <details>
-                      <SeoFoldSummary className="min-h-9 text-xs text-muted-foreground">
+                      <SeoFoldSummary className="min-h-8 text-xs text-muted-foreground">
                         {result("planning.inspectionHistory")} ·{" "}
                         <SeoDate report day value={note.checkedAt} />
                       </SeoFoldSummary>

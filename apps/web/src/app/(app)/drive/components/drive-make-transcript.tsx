@@ -302,20 +302,20 @@ function TranscriptPanel({
               type="button"
               variant="outline"
               size="sm"
-              className="h-10 lg:h-8"
+              className="h-12 lg:h-8"
               onClick={() => void copy(text.text.trimEnd())}
             >
               {copied ? (
-                <Check className="size-3.5" aria-hidden />
+                <Check className="size-4" aria-hidden />
               ) : (
-                <Copy className="size-3.5" aria-hidden />
+                <Copy className="size-4" aria-hidden />
               )}
               {t("copy")}
             </Button>
           ) : null}
-          <Button asChild variant="outline" size="sm" className="h-10 lg:h-8">
+          <Button asChild variant="outline" size="sm" className="h-12 lg:h-8">
             <Link href={`/drive/files/${file.id}`}>
-              <ExternalLink className="size-3.5" aria-hidden />
+              <ExternalLink className="size-4" aria-hidden />
               {t("openInFiles")}
             </Link>
           </Button>
@@ -328,7 +328,7 @@ function TranscriptPanel({
           role="region"
           aria-label={t("text")}
           tabIndex={0}
-          className="bg-background max-h-[40dvh] overflow-y-auto overscroll-contain rounded-b-lg px-4 py-3 text-sm leading-relaxed whitespace-pre-wrap wrap-anywhere focus-visible:ring-ring focus-visible:ring-2 focus-visible:outline-none"
+          className="bg-background max-h-[40dvh] overflow-y-auto overscroll-contain rounded-b-lg px-4 py-3 text-sm leading-6 whitespace-pre-wrap wrap-anywhere focus-visible:ring-ring focus-visible:ring-2 focus-visible:outline-none"
         >
           {text.text.trimEnd()}
         </div>

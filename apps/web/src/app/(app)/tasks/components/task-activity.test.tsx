@@ -457,7 +457,7 @@ describe("TaskActivitySection", () => {
     );
 
     const dot = screen.getByTestId("status-dot-latest-running");
-    expect(dot).toHaveClass("size-1.5");
+    expect(dot).toHaveClass("size-2");
     expect(dot).toHaveClass("bg-status-working");
     expect(
       screen.queryByRole("img", { name: "Alice" }),

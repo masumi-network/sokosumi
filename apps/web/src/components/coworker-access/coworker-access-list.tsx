@@ -97,7 +97,7 @@ function CoworkerAccessCard({
               {row.coworkerSlug}
             </span>
           ) : null}
-          <Badge variant="secondary" className="h-5 px-1.5 text-xs">
+          <Badge variant="secondary" className="h-6 px-2 text-xs">
             {t(workspaceApprovalStatusMessageKey(row.status))}
           </Badge>
         </div>
@@ -222,10 +222,10 @@ function CoworkerAccessCardActions({
     const accessId = row.id;
 
     return (
-      <div className="flex shrink-0 flex-wrap items-center justify-end gap-1.5">
+      <div className="flex shrink-0 flex-wrap items-center justify-end gap-2">
         <Button
           size="sm"
-          className="h-7 px-2.5"
+          className="h-8 px-3"
           disabled={loadingAction !== null}
           onClick={() =>
             runAction(
@@ -242,7 +242,7 @@ function CoworkerAccessCardActions({
         <Button
           size="sm"
           variant="outline"
-          className="h-7 px-2.5"
+          className="h-8 px-3"
           disabled={loadingAction !== null}
           onClick={() =>
             runAction(
@@ -262,11 +262,11 @@ function CoworkerAccessCardActions({
 
   if (isWorkspaceApprovalGranted(row.status)) {
     return (
-      <div className="flex shrink-0 flex-wrap items-center justify-end gap-1.5">
+      <div className="flex shrink-0 flex-wrap items-center justify-end gap-2">
         <Button
           size="sm"
           variant="outline"
-          className="h-7 px-2.5"
+          className="h-8 px-3"
           disabled={loadingAction !== null}
           onClick={() =>
             runAction(

@@ -80,7 +80,7 @@ export function PresenceDot({
         // 1x displays. The 20px sidebar row goes down to `size-2` (6px core),
         // the inline marks next to text drop the halo (`border-0`), and the
         // 48px hover card raises the mark to `size-3`.
-        "relative block size-2.5 overflow-hidden rounded-full border",
+        "relative block size-3 overflow-hidden rounded-full border",
         ring,
         presence === "online" && "bg-semantic-success",
         presence === "afk" && "bg-semantic-warning",

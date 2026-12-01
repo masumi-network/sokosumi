@@ -39,13 +39,13 @@ export function TaskOpenSubtasks({ task, className }: TaskOpenSubtasksProps) {
   // Above the card's full-size title link, so each row is its own link.
   const nameOf = (name: string) => (name.trim() ? name : tTasks("noTitle"));
   const linkClassName =
-    "relative z-10 flex min-w-0 items-center gap-1.5 rounded-sm outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring";
+    "relative z-10 flex min-w-0 items-center gap-2 rounded-sm outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring";
 
   return (
     <ul
       aria-label={t("openListLabel", { name: nameOf(task.name) })}
       className={cn(
-        "border-border ms-1 space-y-1 border-s-2 ps-2.5 text-xs",
+        "border-border ms-1 space-y-1 border-s-2 ps-3 text-xs",
         className,
       )}
     >

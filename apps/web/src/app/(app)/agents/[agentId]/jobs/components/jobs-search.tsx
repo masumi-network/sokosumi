@@ -142,12 +142,12 @@ export function JobsSearch({
         <PageSearchHint
           className={cn(
             "absolute top-1/2 -translate-y-1/2",
-            searchValue ? "end-10" : "end-3",
+            searchValue ? "end-12" : "end-3",
           )}
         />
       </div>
       {searchValue ? (
-        <div className="text-muted-foreground flex flex-col gap-0.5 px-1 text-xs">
+        <div className="text-muted-foreground flex flex-col gap-1 px-1 text-xs">
           {/* A miss says so in the list with the query and a way out, so a
               "0 of N" count here would only repeat it less clearly. */}
           {filteredCount > 0 ? (

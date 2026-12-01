@@ -33,7 +33,7 @@ export function ChatEmptyState({
   return (
     <div
       data-testid={testId}
-      className="flex flex-col items-center gap-1.5 px-4 py-6 text-center"
+      className="flex flex-col items-center gap-2 px-4 py-6 text-center"
     >
       <span className="bg-quinary text-foreground grid size-8 place-items-center rounded-full">
         <Icon className="size-4" aria-hidden />

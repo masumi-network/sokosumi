@@ -65,7 +65,7 @@ export function WorkspaceColumn({
   projectScoped = false,
 }: WorkspaceColumnProps) {
   return (
-    <div data-testid="workspace-column" className="flex min-w-0 flex-col gap-5">
+    <div data-testid="workspace-column" className="flex min-w-0 flex-col gap-6">
       {needsYou ? (
         <Suspense
           fallback={

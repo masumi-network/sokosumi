@@ -352,9 +352,7 @@ describe("ChatMobileBottomNav", () => {
     expect(screen.getByLabelText("chatsUnread").className).toContain(
       "bg-foreground",
     );
-    expect(screen.getByLabelText("chatsUnread").className).toContain(
-      "size-1.5",
-    );
+    expect(screen.getByLabelText("chatsUnread").className).toContain("size-2");
     expect(screen.getByRole("link", { name: /chats/i })).toBeTruthy();
   });
 

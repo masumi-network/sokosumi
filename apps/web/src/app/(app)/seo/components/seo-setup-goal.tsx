@@ -63,7 +63,7 @@ export function SeoSetupGoal({
             {t("setup.goal.advanced")}
             <ChevronDown
               aria-hidden
-              className="size-3.5 transition-transform group-data-[state=open]:rotate-180 motion-reduce:transition-none"
+              className="size-4 transition-transform group-data-[state=open]:rotate-180 motion-reduce:transition-none"
             />
           </Button>
         </CollapsibleTrigger>

@@ -139,9 +139,9 @@ function TableListResults({
                   "bg-muted rounded-lg",
                 )}
               >
-                <Users aria-hidden className="text-foreground size-5" />
+                <Users aria-hidden className="text-foreground size-6" />
               </div>
-              <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+              <div className="flex min-w-0 flex-1 flex-col gap-1">
                 <span className="flex min-w-0 items-center gap-2">
                   <h3 className={driveItemNameClass()}>{t("contactsName")}</h3>
                   <span className="text-muted-foreground inline-flex shrink-0 items-center gap-1 text-xs">
@@ -178,9 +178,9 @@ function TableListResults({
           >
             <div className={driveItemBodyClass("list")}>
               <div className={driveItemIconWellClass("list")}>
-                <Table2 aria-hidden className="text-muted-foreground size-5" />
+                <Table2 aria-hidden className="text-muted-foreground size-6" />
               </div>
-              <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+              <div className="flex min-w-0 flex-1 flex-col gap-1">
                 <h3 className={driveItemNameClass()}>{table.title}</h3>
                 <div className={driveItemMetaMobileClass("list")}>
                   <span>{t("columnCount", { count: table.columnCount })}</span>

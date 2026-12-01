@@ -31,7 +31,7 @@ export function StudioFailedSubmission({
       aria-label={t("savedSubmission", { model: request.modelLabel })}
       className="bg-card-background flex items-start gap-3 rounded-xl border p-3 text-sm"
     >
-      <AlertTriangle className="text-muted-foreground mt-0.5 size-4 shrink-0" />
+      <AlertTriangle className="text-muted-foreground mt-1 size-4 shrink-0" />
       <div className="min-w-0 flex-1 space-y-2">
         <p className="font-medium" role="status">
           {uncertain ? t("submissionUnconfirmed") : t("submissionNotStarted")}
@@ -57,7 +57,7 @@ export function StudioFailedSubmission({
         </details>
         <div className="flex flex-wrap gap-2">
           <Button
-            className="h-10 md:h-8"
+            className="h-12 md:h-8"
             onClick={onRetry}
             size="sm"
             variant="secondary"
@@ -66,7 +66,7 @@ export function StudioFailedSubmission({
           </Button>
           {!uncertain && onEdit ? (
             <Button
-              className="h-10 md:h-8"
+              className="h-12 md:h-8"
               disabled={hasNewerDraft}
               onClick={onEdit}
               size="sm"
@@ -76,7 +76,7 @@ export function StudioFailedSubmission({
             </Button>
           ) : null}
           <Button
-            className="h-10 md:h-8"
+            className="h-12 md:h-8"
             onClick={onDismiss}
             size="sm"
             variant="ghost"

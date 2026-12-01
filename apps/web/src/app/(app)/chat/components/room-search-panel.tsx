@@ -314,7 +314,7 @@ export function RoomSearchPanel({
         <kbd
           aria-hidden
           className={cn(
-            "text-muted-foreground pointer-events-none absolute top-1/2 right-2.5 -translate-y-1/2 font-sans text-xs tracking-widest whitespace-nowrap",
+            "text-muted-foreground pointer-events-none absolute top-1/2 right-3 -translate-y-1/2 font-sans text-xs tracking-widest whitespace-nowrap",
             "transition-[opacity] duration-150 ease-[cubic-bezier(0.2,0,0,1)] peer-focus:opacity-0",
             (query || !isExpanded) && "opacity-0",
           )}
@@ -343,7 +343,7 @@ export function RoomSearchPanel({
             size="icon"
             aria-label={labels.open}
             data-testid="room-search-trigger"
-            className="size-10"
+            className="size-12"
             onClick={() => {
               setOpen(true);
               focusField();
@@ -440,7 +440,7 @@ export function RoomSearchPanel({
                 aria-selected={isActive}
                 tabIndex={-1}
                 className={cn(
-                  "flex w-full cursor-pointer flex-col gap-0.5 rounded-sm px-2 py-2 text-left text-sm transition-colors press",
+                  "flex w-full cursor-pointer flex-col gap-1 rounded-sm px-2 py-2 text-left text-sm transition-colors press",
                   isActive && "bg-accent",
                 )}
                 onClick={() => handleSelect(message)}

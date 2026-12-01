@@ -92,7 +92,7 @@ export function ChatRoomThreadRows({
       // put the rule and the icons beside those axes rather than on them.
       // 18px margin plus the primitive's 1px nudge lands the rule on 19-20px;
       // 13px of padding lands the icon, past its link's padding, on 40px.
-      className="mr-0 ml-[1.125rem] gap-px pr-0 pl-[0.8125rem]"
+      className="mr-0 ml-4 gap-px pr-0 pl-3"
     >
       {threads.map((thread) => {
         const mentions = mentionCount(thread);
@@ -125,7 +125,7 @@ export function ChatRoomThreadRows({
                       for unread replies, as a room shows for its messages;
                       the `@` pill instead where the reader was named. Both
                       are still announced. */}
-                  <span className="flex w-7 shrink-0 justify-center">
+                  <span className="flex w-8 shrink-0 justify-center">
                     <span aria-hidden>
                       {mentions > 0 ? (
                         <MentionCountPill count={mentions} />
@@ -160,7 +160,7 @@ export function ChatRoomThreadRows({
                 replace={isActive}
                 // Starts on the labels' column: past the row's padding, the
                 // icon circle and the gap after it.
-                className="text-muted-foreground pl-[2.125rem]"
+                className="text-muted-foreground pl-8"
               >
                 <span>{t("moreThreads", { count: remainder })}</span>
               </Link>

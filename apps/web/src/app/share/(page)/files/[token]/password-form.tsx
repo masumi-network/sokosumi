@@ -54,8 +54,8 @@ export function SharedFilesPasswordForm({ token }: { token: string }) {
         }
       }}
     >
-      <Label htmlFor={inputId} className="flex items-center gap-1.5">
-        <Lock aria-hidden className="size-3.5" />
+      <Label htmlFor={inputId} className="flex items-center gap-2">
+        <Lock aria-hidden className="size-4" />
         {t("passwordLabel")}
       </Label>
       <Input

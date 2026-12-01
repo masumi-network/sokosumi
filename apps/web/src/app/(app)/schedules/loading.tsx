@@ -9,7 +9,7 @@ import { cn } from "@/lib/utils";
 export default function SchedulesLoading() {
   return (
     <div className="flex w-full flex-col gap-4 pb-6" aria-busy>
-      <Skeleton className="h-9 w-full max-w-72" />
+      <Skeleton className="h-8 w-full max-w-72" />
       <div className={cn(HOLDER_CLASS, "flex flex-col gap-2")}>
         {Array.from({ length: 12 }, (_, index) => (
           <div className={cn(HOLDER_ITEM_CLASS, "p-3")} key={index}>

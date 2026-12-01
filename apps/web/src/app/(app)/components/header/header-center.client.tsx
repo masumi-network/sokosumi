@@ -47,7 +47,7 @@ export function HeaderCenter({ children }: HeaderCenterProps) {
         data-testid="header-room-slot"
         data-mobile-room={isMobileRoom ? "true" : undefined}
         className={cn(
-          "min-w-0 flex-1 items-center gap-1.5 overflow-hidden md:hidden",
+          "min-w-0 flex-1 items-center gap-2 overflow-hidden md:hidden",
           isMobileRoom ? "flex" : "hidden",
         )}
       />

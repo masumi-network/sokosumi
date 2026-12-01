@@ -219,8 +219,8 @@ export function EmojiPickerPanel({
     >
       <nav
         className={cn(
-          "app-scrollbar border-border flex shrink-0 gap-0.5 overflow-x-auto border-b px-1.5 py-1",
-          wrapCategories && "flex-wrap overflow-x-visible [&>button]:size-7",
+          "app-scrollbar border-border flex shrink-0 gap-1 overflow-x-auto border-b px-2 py-1",
+          wrapCategories && "flex-wrap overflow-x-visible [&>button]:size-8",
         )}
       >
         <NavButton
@@ -275,7 +275,7 @@ export function EmojiPickerPanel({
               {t("noResults")}
             </p>
           ) : (
-            <div className="grid grid-cols-8 gap-0.5">
+            <div className="grid grid-cols-8 gap-1">
               {searchResults.map((entry) => (
                 <EmojiGridButton
                   key={entry.emoji}
@@ -309,7 +309,7 @@ export function EmojiPickerPanel({
                   <h3 className="text-muted-foreground mb-1 px-1 text-xs font-medium">
                     {heading}
                   </h3>
-                  <div className="grid grid-cols-8 gap-0.5">
+                  <div className="grid grid-cols-8 gap-1">
                     {section.emojis.map((entry) => (
                       <EmojiGridButton
                         key={entry.emoji}

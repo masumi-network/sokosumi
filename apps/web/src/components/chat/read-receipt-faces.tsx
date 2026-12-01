@@ -36,7 +36,7 @@ export function ParticipantAvatar({
 const FACE = {
   md: { size: "size-6", count: "h-6 min-w-6", overlap: "-space-x-2" },
   // The `+N` grows into a pill past one digit: two at `text-2xs` overflow 16px.
-  sm: { size: "size-4", count: "h-4 min-w-4 px-0.5", overlap: "-space-x-1" },
+  sm: { size: "size-4", count: "h-4 min-w-4 px-1", overlap: "-space-x-1" },
 } as const;
 
 /**

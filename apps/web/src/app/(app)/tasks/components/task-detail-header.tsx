@@ -78,7 +78,7 @@ export function TaskDetailHeader({
       {seoLink ? (
         <Link
           href={seoLink.href}
-          className="text-muted-foreground hover:text-foreground inline-flex items-center gap-1.5 text-sm underline-offset-4 transition-colors hover:underline"
+          className="text-muted-foreground hover:text-foreground inline-flex items-center gap-2 text-sm underline-offset-4 transition-colors hover:underline"
         >
           <SearchCheck aria-hidden className="size-4" />
           {seoLink.label}

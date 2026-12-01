@@ -23,12 +23,12 @@ export function TaskSubtaskProgress({
   return (
     <span
       className={cn(
-        "inline-flex items-center gap-1.5 text-xs tabular-nums",
+        "inline-flex items-center gap-2 text-xs tabular-nums",
         done ? "text-foreground" : "text-muted-foreground",
         className,
       )}
     >
-      <ListChecks className="size-3.5 shrink-0" aria-hidden />
+      <ListChecks className="size-4 shrink-0" aria-hidden />
       <span aria-hidden>
         {progress.completed}/{progress.total}
       </span>

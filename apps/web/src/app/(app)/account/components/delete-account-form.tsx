@@ -237,7 +237,7 @@ export function DeleteAccountForm({
             {blockers.length > 0 ? (
               <div className="space-y-2">
                 <p className="text-destructive text-sm">{t("blockersTitle")}</p>
-                <ul className="text-destructive list-disc space-y-1 pl-5 text-sm">
+                <ul className="text-destructive list-disc space-y-1 pl-6 text-sm">
                   {blockers.map((code) => {
                     const copy = userDeletionBlockerCopy(
                       code,

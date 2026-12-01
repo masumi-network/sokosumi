@@ -31,11 +31,11 @@ const MINUTE_MS = 60_000;
 const WHOLE = "whole";
 /** One stop of the timeline. The line runs through the middle of its dot, 7 px from the top. */
 const STOP_CLASS =
-  "relative flex min-w-24 flex-1 flex-col items-center pt-0.5 text-center";
-const LINE_CLASS = "absolute top-[7px] h-0 border-t";
+  "relative flex min-w-24 flex-1 flex-col items-center pt-1 text-center";
+const LINE_CLASS = "absolute top-2 h-0 border-t";
 /** A day of the line: muted, bright while pressed. The pointer gives it a fill, so it reads as a control, not a label. */
 const STOP_BUTTON_CLASS =
-  "group text-muted-foreground hover:text-foreground hover:bg-accent aria-pressed:text-foreground focus-visible:ring-ring press relative -mt-1 flex min-h-10 flex-col items-center rounded-md px-2 pt-1 transition-colors outline-none focus-visible:ring-2 aria-pressed:font-medium";
+  "group text-muted-foreground hover:text-foreground hover:bg-accent aria-pressed:text-foreground focus-visible:ring-ring press relative -mt-1 flex min-h-12 flex-col items-center rounded-md px-2 pt-1 transition-colors outline-none focus-visible:ring-2 aria-pressed:font-medium";
 
 /**
  * The checks of the site over the tabs, in a card of their own: the run on its title line, and a timeline of one
@@ -200,7 +200,7 @@ export function SeoRuns({
     // to a row of its own.
     <section className={cn(HOLDER_CLASS, "flex flex-wrap items-center gap-2")}>
       {/* Under the audit name, the h2 of the page. */}
-      <h3 id={titleId} className="px-2 py-1.5 text-sm font-semibold">
+      <h3 id={titleId} className="px-2 py-2 text-sm font-semibold">
         {t("runs.label")}
       </h3>
       {showReports || runButton ? (
@@ -225,7 +225,7 @@ export function SeoRuns({
           <div
             // A fill without an outline: the checks card around it is the one frame. More room over the dots than
             // under the dates, so the line does not sit on the top edge.
-            className="bg-background basis-full rounded-lg px-2 pt-5 pb-3 max-sm:pt-2 max-sm:pb-1"
+            className="bg-background basis-full rounded-lg px-2 pt-6 pb-3 max-sm:pt-2 max-sm:pb-1"
           >
             <ol
               ref={line}
@@ -298,7 +298,7 @@ export function SeoRuns({
                         aria-hidden
                         className={cn(
                           // The ring in the page colour cuts the line around the dot.
-                          "ring-background group-hover:ring-accent mb-1.5 size-2.5 rounded-full ring-4 transition-colors duration-150 motion-reduce:transition-none",
+                          "ring-background group-hover:ring-accent mb-2 size-3 rounded-full ring-4 transition-colors duration-150 motion-reduce:transition-none",
                           entry.selected || entry.inRange
                             ? "bg-foreground"
                             : "bg-muted-foreground group-hover:bg-foreground",
@@ -351,7 +351,7 @@ export function SeoRuns({
                   ) : null}
                   <span
                     className={cn(
-                      "relative flex min-h-10 flex-col items-center px-2",
+                      "relative flex min-h-12 flex-col items-center px-2",
                       progress.queued && "text-muted-foreground",
                     )}
                   >
@@ -359,12 +359,12 @@ export function SeoRuns({
                       // Accepted, not started: a hollow dashed dot, no spinner and no estimate.
                       <span
                         aria-hidden
-                        className="border-muted-foreground bg-background ring-background mb-1.5 size-2.5 rounded-full border border-dashed ring-4"
+                        className="border-muted-foreground bg-background ring-background mb-2 size-3 rounded-full border border-dashed ring-4"
                       />
                     ) : (
                       <Loader2
                         aria-hidden
-                        className="bg-background -mt-[3px] mb-[3px] size-4 animate-spin rounded-full motion-reduce:animate-pulse"
+                        className="bg-background -mt-1 mb-1 size-4 animate-spin rounded-full motion-reduce:animate-pulse"
                       />
                     )}
                     {progress.queued ? t("runs.queued") : t("runs.running")}
@@ -388,10 +388,10 @@ export function SeoRuns({
                       "border-border right-1/2 left-0 border-dashed",
                     )}
                   />
-                  <span className="text-muted-foreground relative flex min-h-10 flex-col items-center px-2">
+                  <span className="text-muted-foreground relative flex min-h-12 flex-col items-center px-2">
                     <span
                       aria-hidden
-                      className="border-muted-foreground bg-background ring-background mb-1.5 size-2.5 rounded-full border ring-4"
+                      className="border-muted-foreground bg-background ring-background mb-2 size-3 rounded-full border ring-4"
                     />
                     {/* The UTC day, as on every stop: a local day could read as the day of the newest check. */}
                     <time dateTime={next.toISOString().slice(0, 10)}>
@@ -407,7 +407,7 @@ export function SeoRuns({
         {/* An earlier check or a range in view says so, with the way back, and fades in.
             It follows the timeline at every width, so a picked stop does not move under the finger. */}
         {shown ? (
-          <p className="text-muted-foreground flex min-h-10 basis-full items-center px-2 text-xs empty:hidden md:min-h-8">
+          <p className="text-muted-foreground flex min-h-12 basis-full items-center px-2 text-xs empty:hidden md:min-h-8">
             {model.invalidDates ? (
               // The tab says why it is empty; the line gives the way back.
               latest
@@ -462,7 +462,7 @@ export function SeoRuns({
                 data-active={ranged}
                 className="text-muted-foreground hover:text-foreground data-[state=open]:text-foreground data-[active=true]:text-foreground focus-visible:ring-ring hit-area inline-flex items-center gap-1 rounded-sm text-xs transition-colors outline-none focus-visible:ring-2"
               >
-                <CalendarRange aria-hidden className="size-3.5" />
+                <CalendarRange aria-hidden className="size-4" />
                 {t("runs.dates")}
               </button>
             </SeoRunCalendar>

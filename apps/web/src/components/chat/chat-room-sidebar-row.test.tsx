@@ -451,9 +451,9 @@ describe("ChatRoomSidebarRow trailing link", () => {
     );
     // Menu, gap and the link's own 40px box (32px from `md`).
     expect(spacer?.className).toContain("[@media(hover:hover)]:w-20");
-    expect(spacer?.className).toContain("[@media(hover:hover)]:md:w-14");
+    expect(spacer?.className).toContain("[@media(hover:hover)]:md:w-16");
     expect(spacer?.className).toContain("[@media(hover:none)]:w-20");
-    expect(spacer?.className).toContain("[@media(hover:none)]:md:w-14");
+    expect(spacer?.className).toContain("[@media(hover:none)]:md:w-16");
   });
 });
 
@@ -494,7 +494,7 @@ describe("ChatRoomSidebarRow row height", () => {
       ).container.querySelector('[data-slot="room-status-reveal"]'),
     ).toBeNull();
 
-    // `h-11 md:h-7` lives on `sidebarMenuButtonVariants`, pinned by
+    // `h-12 md:h-8` lives on `sidebarMenuButtonVariants`, pinned by
     // `ui/__tests__/sidebar-geometry.test.tsx`. A room row used to
     // restate it here, which is how the two could drift apart.
     expect(heightTokens({})).toEqual([]);
@@ -818,8 +818,8 @@ describe("ChatRoomSidebarRow trailing cluster", () => {
     const menuTokens =
       container.querySelector("button")?.className.split(" ") ?? [];
     expect(menuTokens).toContain("size-8");
-    expect(menuTokens).toContain("after:-inset-1.5");
-    expect(menuTokens).toContain("md:after:-inset-0.5");
+    expect(menuTokens).toContain("after:-inset-2");
+    expect(menuTokens).toContain("md:after:-inset-1");
   });
 
   it("shows no glyph on a pinned row: the Pinned section already says so", () => {
@@ -854,7 +854,7 @@ describe("ChatRoomSidebarRow trailing cluster", () => {
     const glyph = container.querySelector("svg.lucide-bell-off");
     const box = glyph?.parentElement;
     expect(box).not.toBeNull();
-    expect(box?.className.split(" ").includes("md:size-7")).toBe(true);
+    expect(box?.className.split(" ").includes("md:size-8")).toBe(true);
     expect(box?.className).not.toContain("[@media(hover:hover)]:size-4");
   });
 
@@ -904,7 +904,7 @@ describe("ChatRoomSidebarRow trailing cluster", () => {
       for (const token of HOLE_ON_INTERACTION) {
         expect(tokens).not.toContain(token);
       }
-      expect(tokens.includes("md:size-7")).toBe(false);
+      expect(tokens.includes("md:size-8")).toBe(false);
     },
   );
 
@@ -1114,7 +1114,7 @@ describe("ChatRoomSidebarRow mention badge", () => {
     const badge = container.querySelector('[data-slot="room-mention-badge"]');
     const tokens = badge?.className.split(" ") ?? [];
     expect(tokens).toContain("size-8");
-    expect(tokens).toContain("md:size-7");
+    expect(tokens).toContain("md:size-8");
     expect(tokens).toContain("[@media(hover:hover)]:right-0");
     expect(tokens).not.toContain("[@media(hover:hover)]:right-1");
     // The pill is the inner element, so the box's width is not its width.
@@ -1879,7 +1879,7 @@ describe("ChatRoomSidebarRow Workspace tile", () => {
 
     expect(spacer?.className.split(" ")).toEqual(
       expect.arrayContaining([
-        "[@media(hover:none)]:w-10",
+        "[@media(hover:none)]:w-12",
         "[@media(hover:none)]:md:w-8",
       ]),
     );

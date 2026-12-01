@@ -95,7 +95,7 @@ export function AgentProfile({
 export function ProfileText({ children }: { children: ReactNode }) {
   return (
     <div className={AGENTS_CARD_CLASS}>
-      <div className="text-foreground max-w-prose text-sm leading-relaxed text-pretty">
+      <div className="text-foreground max-w-prose text-sm leading-6 text-pretty">
         {children}
       </div>
     </div>
@@ -132,7 +132,7 @@ export function AgentProfileSkeleton() {
   return (
     <div className={AGENTS_PAGE_CLASS}>
       <div className="flex flex-col gap-4 px-1">
-        <Skeleton className="h-5 w-24" />
+        <Skeleton className="h-6 w-24" />
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div className="flex items-center gap-4">
             <Skeleton className="size-12 rounded-full" />

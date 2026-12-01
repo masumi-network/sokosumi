@@ -54,11 +54,11 @@ export function DriveCollectionChip({
               size="icon"
               variant="ghost"
               // 44px on touch, which is the minimum this codebase
-              // uses elsewhere (`min-h-11`); a 32px target was
+              // uses elsewhere (`min-h-12`); a 32px target was
               // comfortable with a mouse and a miss with a thumb.
               // `hit-area` covers a wide container on a narrow
               // viewport, where the 32px box applies below md.
-              className="hit-area size-11 @2xl:size-8"
+              className="hit-area size-12 @2xl:size-8"
               disabled={disabled}
               aria-label={t("collectionActions", {
                 name: collection.name,

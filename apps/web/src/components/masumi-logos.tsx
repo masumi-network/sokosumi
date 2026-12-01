@@ -31,7 +31,7 @@ function KanjiLogo({ className, ...props }: IconProps) {
       id="kanji"
       viewBox="0 0 1920 3991.26"
       aria-label="Sokosumi Kanji"
-      className={cn("h-10", className)}
+      className={cn("h-12", className)}
       {...props}
     >
       <g>

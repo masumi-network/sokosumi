@@ -19,7 +19,7 @@ export const SIDEBAR_HIDE_TRANSITION =
  * static row, the loading skeleton. They are not buttons, but they stand in
  * the same list, so the rule that keeps rows aligned has to reach them.
  *
- * `h-11 md:h-7` is the vertical half of it: 28px with a pointer, so more rooms
+ * `h-12 md:h-8` is the vertical half of it: 28px with a pointer, so more rooms
  * and destinations fit above the fold, and 44px on the phone sheet so a thumb
  * keeps its target there. The matching `min-h` is the floor a two-line row
  * keeps when `SidebarMenuButton lines={2}` releases the height, so no list
@@ -29,7 +29,7 @@ export const SIDEBAR_HIDE_TRANSITION =
  * `SidebarRowSlot` 16px in, centred on the 28px axis, and the label at 48px.
  */
 export const SIDEBAR_ROW_CLASS =
-  "flex h-11 min-h-11 w-full items-center gap-2 px-2 md:h-7 md:min-h-7";
+  "flex h-12 min-h-12 w-full items-center gap-2 px-2 md:h-8 md:min-h-8";
 
 /**
  * Where a row's label starts, for text that carries no mark of its own — a
@@ -40,7 +40,7 @@ export const SIDEBAR_ROW_CLASS =
  * slot and 8px of `gap-2`, which is the same 40px — so the text lands on the
  * 48px column from the sidebar's edge, where every label starts.
  */
-export const SIDEBAR_ROW_LABEL_INSET_CLASS = "pl-10";
+export const SIDEBAR_ROW_LABEL_INSET_CLASS = "pl-12";
 
 /**
  * A row's name: it takes the room left after the slot and gives it up before
@@ -87,4 +87,4 @@ export const SIDEBAR_ROW_HOVER_REVEAL_CLASS =
   "motion-safe:transition-opacity [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover/menu-item:opacity-100 [@media(hover:hover)]:group-focus-within/menu-item:opacity-100";
 
 export const SIDEBAR_ICON_ACTION_CLASS =
-  "text-muted-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground relative flex size-7 items-center justify-center rounded-md transition-colors before:absolute before:-inset-2 before:content-[''] md:before:-inset-0.5";
+  "text-muted-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground relative flex size-8 items-center justify-center rounded-md transition-colors before:absolute before:-inset-2 before:content-[''] md:before:-inset-1";

@@ -303,7 +303,7 @@ export function TemplatePill({
               <button
                 type="button"
                 aria-label={t("templates")}
-                className="focus-visible:ring-ring text-muted-foreground press hover:bg-accent hover:text-accent-foreground hit-area inline-flex size-7 items-center justify-center rounded-full outline-none transition-colors focus-visible:ring-2"
+                className="focus-visible:ring-ring text-muted-foreground press hover:bg-accent hover:text-accent-foreground hit-area inline-flex size-8 items-center justify-center rounded-full outline-none transition-colors focus-visible:ring-2"
               >
                 <LayoutTemplate className="size-4" aria-hidden />
               </button>
@@ -319,7 +319,7 @@ export function TemplatePill({
           className="w-80 p-1"
           aria-label={t("templatesFrom", { name: assignee.name })}
         >
-          <p className="text-muted-foreground px-2 pt-1.5 pb-1 text-xs font-medium">
+          <p className="text-muted-foreground px-2 pt-2 pb-1 text-xs font-medium">
             {t("templatesFrom", { name: assignee.name })}
           </p>
           <ul>
@@ -329,7 +329,7 @@ export function TemplatePill({
                   type="button"
                   className={cn(
                     POPOVER_ROW_CLASS,
-                    "min-w-0 flex-1 px-2 py-1.5 text-left text-sm",
+                    "min-w-0 flex-1 px-2 py-2 text-left text-sm",
                   )}
                   onClick={() => pick(offer)}
                 >

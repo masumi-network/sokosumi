@@ -408,7 +408,7 @@ describe("StatusMarker", () => {
     const { container } = render(<StatusMarker spec={spec} />);
     const svg = container.querySelector("svg");
 
-    expect(svg).toHaveClass("size-3.5", getToneStyle(spec.tone).mark);
+    expect(svg).toHaveClass("size-4", getToneStyle(spec.tone).mark);
     expect(svg).toHaveAttribute("aria-hidden");
   });
 

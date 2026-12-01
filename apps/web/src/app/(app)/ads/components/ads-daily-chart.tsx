@@ -75,7 +75,7 @@ export function AdsDailyChart({
       </span>
       <p
         aria-hidden
-        className="text-muted-foreground min-h-5 text-sm tabular-nums"
+        className="text-muted-foreground min-h-6 text-sm tabular-nums"
         data-testid="daily-readout"
       >
         {readout(active)}

@@ -31,7 +31,7 @@ export function useNavPathname(): string {
  * keeps the full width and only fades.
  */
 const BAR_CLASS =
-  "pointer-events-none fixed inset-x-0 top-[env(safe-area-inset-top)] z-50 h-[3px] origin-left scale-x-0 bg-primary opacity-0 [transition:opacity_200ms_ease-out,scale_0s_linear_200ms] data-[pending=true]:scale-x-90 data-[pending=true]:opacity-100 data-[pending=true]:[transition:opacity_40ms_linear_120ms,scale_4s_cubic-bezier(0.05,0.7,0.1,1)_120ms] motion-reduce:scale-x-100 motion-reduce:data-[pending=true]:scale-x-100 forced-colors:bg-[CanvasText]";
+  "pointer-events-none fixed inset-x-0 top-[env(safe-area-inset-top)] z-50 h-1 origin-left scale-x-0 bg-primary opacity-0 [transition:opacity_200ms_ease-out,scale_0s_linear_200ms] data-[pending=true]:scale-x-90 data-[pending=true]:opacity-100 data-[pending=true]:[transition:opacity_40ms_linear_120ms,scale_4s_cubic-bezier(0.05,0.7,0.1,1)_120ms] motion-reduce:scale-x-100 motion-reduce:data-[pending=true]:scale-x-100 forced-colors:bg-[CanvasText]";
 
 function NavigationProgressBar({ onScreen }: { onScreen: boolean }) {
   const pathname = usePathname();

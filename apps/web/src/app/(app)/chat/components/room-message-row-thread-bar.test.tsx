@@ -107,12 +107,12 @@ describe("thread reply bar", () => {
 
     const bar = screen.getByRole("button", { name });
     expect(bar).toHaveClass(
-      "mx-0.5",
+      "mx-1",
       "outline-hidden",
       "focus-visible:ring-2",
       "focus-visible:inset-ring-1",
     );
-    expect(bar.className).not.toMatch(/(^|\s)-?mx-(0|1)(\s|$)/);
+    expect(bar.className).not.toMatch(/(^|\s)-?mx-(0|0\.5)(\s|$)/);
   });
 
   it("uses the singular for one new reply", () => {

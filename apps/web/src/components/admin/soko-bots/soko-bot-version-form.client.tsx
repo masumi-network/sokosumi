@@ -159,7 +159,7 @@ export function SokoBotVersionForm({
         </div>
       ) : null}
 
-      <div className="grid gap-5 rounded-lg border p-4 sm:grid-cols-2">
+      <div className="grid gap-6 rounded-lg border p-4 sm:grid-cols-2">
         <div className="space-y-2">
           <Label htmlFor="version-slug">{t("Form.slug")}</Label>
           <Input
@@ -319,7 +319,7 @@ export function SokoBotVersionForm({
           disabled={isPending}
           required
           maxLength={60_000}
-          className="min-h-[32rem] resize-y font-mono leading-relaxed"
+          className="min-h-[32rem] resize-y font-mono"
         />
       </section>
 
@@ -353,7 +353,7 @@ export function SokoBotVersionForm({
                   className="block min-w-0 cursor-pointer"
                 >
                   <span className="block">{skill.name}</span>
-                  <span className="text-muted-foreground mt-1 block text-xs font-normal leading-relaxed">
+                  <span className="text-muted-foreground mt-1 block text-xs font-normal leading-5">
                     {skill.description}
                   </span>
                 </Label>

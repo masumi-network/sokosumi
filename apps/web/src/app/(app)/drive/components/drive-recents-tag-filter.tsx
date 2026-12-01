@@ -56,7 +56,7 @@ export function DriveRecentsTagFilter({
         <Button
           type="button"
           variant="outline"
-          className={cn("gap-1.5", DRIVE_HEADER_CONTROL_CLASS, className)}
+          className={cn("gap-2", DRIVE_HEADER_CONTROL_CLASS, className)}
           data-testid="recents-tag-filter"
         >
           <Tag className="size-4" aria-hidden />
@@ -91,7 +91,7 @@ export function DriveRecentsTagFilter({
                 key={label.id}
                 className={cn(
                   POPOVER_ROW_CLASS,
-                  "-mx-2 flex min-h-11 cursor-pointer items-center gap-2 px-2 text-sm md:min-h-9",
+                  "-mx-2 flex min-h-12 cursor-pointer items-center gap-2 px-2 text-sm md:min-h-8",
                 )}
               >
                 <Checkbox

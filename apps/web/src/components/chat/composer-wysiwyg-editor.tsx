@@ -147,7 +147,7 @@ const EDITOR_PROSE_CLASSNAME = cn(
   "markdown-compose-surface",
   "[&_em]:italic [&_i]:italic [&_strong]:font-bold [&_b]:font-bold",
   "[&_u]:underline [&_s]:line-through [&_strike]:line-through [&_del]:line-through",
-  "[&_code]:bg-muted [&_code]:rounded [&_code]:px-1 [&_code]:py-0.5 [&_code]:font-mono [&_code]:text-xs",
+  "[&_code]:bg-muted [&_code]:rounded [&_code]:px-1 [&_code]:py-1 [&_code]:font-mono [&_code]:text-xs",
   "[&_pre]:app-scrollbar [&_pre]:bg-muted [&_pre]:my-2 [&_pre]:overflow-x-auto [&_pre]:rounded [&_pre]:p-2 [&_pre]:whitespace-pre",
   "[&_pre_code]:bg-transparent [&_pre_code]:p-0 [&_pre_code]:text-xs",
   "[&_a]:text-foreground [&_a]:underline",
@@ -1321,7 +1321,7 @@ export function ComposerWysiwygEditor<TData = unknown>({
                     role="option"
                     aria-selected={index === activeIndex}
                     className={cn(
-                      "flex cursor-pointer items-center gap-2 rounded-sm px-2 py-1.5 text-sm",
+                      "flex cursor-pointer items-center gap-2 rounded-sm px-2 py-2 text-sm",
                       index === activeIndex &&
                         "bg-accent text-accent-foreground",
                     )}
@@ -1351,7 +1351,7 @@ export function ComposerWysiwygEditor<TData = unknown>({
                       role="option"
                       aria-selected={index === activeIndex}
                       className={cn(
-                        "flex cursor-pointer items-center gap-2 rounded-sm px-2 py-1.5 text-sm",
+                        "flex cursor-pointer items-center gap-2 rounded-sm px-2 py-2 text-sm",
                         index === activeIndex &&
                           "bg-accent text-accent-foreground",
                       )}
@@ -1366,7 +1366,7 @@ export function ComposerWysiwygEditor<TData = unknown>({
                     >
                       <div className="bg-muted flex size-6 shrink-0 items-center justify-center rounded-full">
                         <Hash
-                          className="text-muted-foreground size-3.5"
+                          className="text-muted-foreground size-4"
                           aria-hidden
                         />
                       </div>
@@ -1390,7 +1390,7 @@ export function ComposerWysiwygEditor<TData = unknown>({
                         <div key={group.id}>
                           <div
                             role="presentation"
-                            className="text-muted-foreground px-2 py-1.5 text-xs font-medium"
+                            className="text-muted-foreground px-2 py-2 text-xs font-medium"
                           >
                             {group.label}
                           </div>
@@ -1404,7 +1404,7 @@ export function ComposerWysiwygEditor<TData = unknown>({
                                 role="option"
                                 aria-selected={index === activeIndex}
                                 className={cn(
-                                  "flex cursor-pointer items-center gap-2 rounded-sm px-2 py-1.5 text-sm",
+                                  "flex cursor-pointer items-center gap-2 rounded-sm px-2 py-2 text-sm",
                                   index === activeIndex &&
                                     "bg-accent text-accent-foreground",
                                 )}
@@ -1447,7 +1447,7 @@ export function ComposerWysiwygEditor<TData = unknown>({
                         role="option"
                         aria-selected={index === activeIndex}
                         className={cn(
-                          "flex cursor-pointer items-center gap-2 rounded-sm px-2 py-1.5 text-sm",
+                          "flex cursor-pointer items-center gap-2 rounded-sm px-2 py-2 text-sm",
                           index === activeIndex &&
                             "bg-accent text-accent-foreground",
                         )}

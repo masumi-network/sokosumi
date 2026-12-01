@@ -71,7 +71,7 @@ export default async function AdsCampaignDetailsPage({
     <div className={cn(PROJECTS_WORKSPACE_SHELL_CLASS, "pt-2 md:pt-3")}>
       <div className="flex max-w-180 flex-col gap-3 pb-16">
         <BackLink
-          className="text-muted-foreground press hover:text-foreground inline-flex items-center gap-1.5 self-start text-sm transition-colors"
+          className="text-muted-foreground press hover:text-foreground inline-flex items-center gap-2 self-start text-sm transition-colors"
           href={campaignsHref(project.id, account.id, query.range)}
         >
           <ArrowLeft aria-hidden className="size-4" />

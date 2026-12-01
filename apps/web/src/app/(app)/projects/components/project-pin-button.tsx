@@ -105,7 +105,7 @@ export function ProjectPinButton({
         // The circle stays 32px, but the hit area grows to 44px: the card
         // behind this is a link, so a near miss on a phone navigates to the
         // project instead of doing nothing.
-        "before:absolute before:-inset-1.5 before:content-['']",
+        "before:absolute before:-inset-2 before:content-['']",
         "disabled:pointer-events-none disabled:opacity-50",
         // Pinned carries two signals, tone and fill, because at 16px a filled
         // pin is barely distinguishable from an outlined one, and one step of

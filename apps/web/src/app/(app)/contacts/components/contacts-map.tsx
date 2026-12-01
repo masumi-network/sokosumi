@@ -304,7 +304,7 @@ export function ContactsMap({
           <Button
             variant="outline"
             size="icon"
-            className="size-10 md:size-8"
+            className="size-12 md:size-8"
             aria-label={t("zoomIn")}
             disabled={k >= MAX_ZOOM}
             onClick={() => zoomBy(2)}
@@ -314,7 +314,7 @@ export function ContactsMap({
           <Button
             variant="outline"
             size="icon"
-            className="size-10 md:size-8"
+            className="size-12 md:size-8"
             aria-label={t("zoomOut")}
             disabled={k <= 1}
             onClick={() => zoomBy(0.5)}
@@ -325,7 +325,7 @@ export function ContactsMap({
             <Button
               variant="outline"
               size="icon"
-              className="size-10 md:size-8"
+              className="size-12 md:size-8"
               aria-label={t("resetZoom")}
               onClick={() => zoomBy(null)}
             >
@@ -455,7 +455,7 @@ function PlaceDot({
                       <button
                         type="button"
                         onClick={() => onOpen(contact.id)}
-                        className="hover:bg-quinary focus-visible:bg-quinary flex w-full cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-start focus-visible:outline-none"
+                        className="hover:bg-quinary focus-visible:bg-quinary flex w-full cursor-pointer items-center gap-2 rounded-md px-2 py-2 text-start focus-visible:outline-none"
                       >
                         <ContactAvatar
                           name={contact.name}

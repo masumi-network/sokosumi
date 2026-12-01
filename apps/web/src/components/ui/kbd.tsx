@@ -8,7 +8,7 @@ function Kbd({ className, ...props }: React.ComponentProps<"kbd">) {
     <kbd
       data-slot="kbd"
       className={cn(
-        "shrink-0 font-sans text-2xs leading-none tracking-widest",
+        "shrink-0 font-sans text-2xs leading-3 tracking-widest",
         className,
       )}
       {...props}

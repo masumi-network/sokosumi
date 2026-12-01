@@ -99,7 +99,7 @@ export function ChannelIcon({
   return (
     <Glyph
       aria-hidden
-      className={cn("shrink-0", brand ? "size-3.5" : "size-4", className)}
+      className={cn("shrink-0", brand ? "size-4" : "size-4", className)}
     />
   );
 }
@@ -145,7 +145,7 @@ export function ContactAvatar({
           className,
         )}
       >
-        <Building2 className="size-3.5" />
+        <Building2 className="size-4" />
       </span>
     );
   return (
@@ -167,7 +167,7 @@ export function PersonAvatar({
   className?: string;
 }) {
   return (
-    <Avatar aria-hidden className={cn("size-5", className)}>
+    <Avatar aria-hidden className={cn("size-6", className)}>
       {person.image ? <AvatarImage src={person.image} alt="" /> : null}
       <AvatarFallback className="bg-quaternary text-foreground text-2xs font-medium">
         {initials(person.name)}
@@ -197,7 +197,7 @@ export function AvatarStack({
         <PersonAvatar
           key={person.id}
           person={person}
-          className="ring-card-background group-hover/row:ring-accent -ms-0.5 size-6 ring-2 first:ms-0"
+          className="ring-card-background group-hover/row:ring-accent -ms-1 size-6 ring-2 first:ms-0"
         />
       ))}
       {rest > 0 ? (
@@ -239,7 +239,7 @@ export function ScoreMeter({
       aria-valuenow={value}
       className="inline-flex items-center gap-2"
     >
-      <span className="bg-quinary h-1.5 w-14 overflow-hidden rounded-full">
+      <span className="bg-quinary h-2 w-16 overflow-hidden rounded-full">
         <span
           className="bg-primary block h-full rounded-full"
           style={{ width: `${value}%` }}
@@ -255,7 +255,7 @@ export function ScoreMeter({
 export function StageChip({ stage }: { stage: ContactStage }) {
   const t = useTranslations("App.Contacts.stages");
   return (
-    <span className="bg-quinary text-foreground inline-flex h-6 max-w-full items-center gap-1.5 rounded-full px-2 text-xs whitespace-nowrap">
+    <span className="bg-quinary text-foreground inline-flex h-6 max-w-full items-center gap-2 rounded-full px-2 text-xs whitespace-nowrap">
       <Dot className={STAGE_DOT[stage]} />
       <span className="truncate">{t(stage)}</span>
     </span>
@@ -284,7 +284,7 @@ export function ListChip({
       title={automatic ? t("addedAutomatically", { list: name }) : undefined}
       aria-busy={saving || undefined}
       className={cn(
-        "text-foreground inline-flex h-6 max-w-40 shrink-0 items-center gap-1.5 rounded-full border px-2 text-xs whitespace-nowrap",
+        "text-foreground inline-flex h-6 max-w-40 shrink-0 items-center gap-2 rounded-full border px-2 text-xs whitespace-nowrap",
         automatic ? "border-dashed" : "border-border",
         saving && "opacity-60",
       )}
@@ -359,7 +359,7 @@ export function ReplyChip({
       : null;
   if (plain)
     return (
-      <span className="text-muted-foreground flex items-start gap-1.5 text-xs whitespace-normal">
+      <span className="text-muted-foreground flex items-start gap-2 text-xs whitespace-normal">
         <Dot className={cn("mt-1", REPLY_DOT[state])} />
         <span className="tabular-nums">
           {t(`replyStates.${state}`)}
@@ -370,7 +370,7 @@ export function ReplyChip({
       </span>
     );
   return (
-    <span className="bg-quinary text-foreground inline-flex h-6 max-w-full items-center gap-1.5 rounded-full px-2 text-xs whitespace-nowrap">
+    <span className="bg-quinary text-foreground inline-flex h-6 max-w-full items-center gap-2 rounded-full px-2 text-xs whitespace-nowrap">
       <Dot className={REPLY_DOT[state]} />
       <span className="truncate">{t(`replyStates.${state}`)}</span>
       {waiting !== null ? (

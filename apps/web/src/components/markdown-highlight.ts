@@ -3,7 +3,7 @@ const MARK_CLASS_NAME = [
   "bg-quaternary",
   "text-foreground",
   "rounded-sm",
-  "px-0.5",
+  "px-1",
 ];
 
 interface HastLikeNode {

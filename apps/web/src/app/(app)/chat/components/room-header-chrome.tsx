@@ -61,7 +61,7 @@ import { UnreadThreadsPanel } from "./unread-threads-panel";
  * so every room's title text starts at one x.
  */
 const ROOM_TITLE_STATIC_CLASS =
-  "text-foreground flex min-w-0 max-w-full items-center gap-1.5 px-1.5 py-0.5 text-sm max-md:min-h-7 max-md:font-medium md:gap-2";
+  "text-foreground flex min-w-0 max-w-full items-center gap-2 px-2 py-1 text-sm max-md:min-h-8 max-md:font-medium md:gap-2";
 
 /**
  * The room title as the way into its settings: a Channel's (its members panel
@@ -143,7 +143,7 @@ function RoomParticipantStack({
               every descendant word. Per-person availability belongs to the
               roster it opens, which states it per row. */}
           <LiveMemberPresenceDot
-            className="absolute -right-0.5 -bottom-0.5"
+            className="absolute -right-1 -bottom-1"
             fallback={participant.presence}
             isCoworker={
               participant.kind === "coworker" || participant.kind === "sokoBot"
@@ -269,7 +269,7 @@ function RoomHeaderMenu({
           title={t("headerMore")}
           ref={triggerRef}
           data-testid="room-header-menu-trigger"
-          className="relative size-10"
+          className="relative size-12"
         >
           <Ellipsis className="size-4" aria-hidden />
           {hasUnread ? (
@@ -459,7 +459,7 @@ export function RoomHeaderChrome({
               data-testid="room-title-face"
               className={CHAT_TITLE_MARK_CLASS}
             >
-              <Avatar className="size-6 md:size-5">
+              <Avatar className="size-6 md:size-6">
                 <AvatarImage alt="" src={directFace.image ?? undefined} />
                 <AvatarFallback className="text-2xs font-medium">
                   {getInitials(directFace.name)}
@@ -478,7 +478,7 @@ export function RoomHeaderChrome({
   );
 
   return (
-    <div className="flex min-w-0 flex-1 items-center justify-between gap-1.5 overflow-hidden py-1.5 md:gap-4 lg:overflow-visible">
+    <div className="flex min-w-0 flex-1 items-center justify-between gap-2 overflow-hidden py-2 md:gap-4 lg:overflow-visible">
       <div className="flex min-w-0 flex-1 flex-col items-start justify-center overflow-hidden">
         {/* The room's name is the page's heading, so a screen reader's
             heading list and the route announcer have something to name. */}
@@ -556,9 +556,9 @@ export function RoomHeaderChrome({
           )}
         </h1>
         <p
-          // Starts under the title text: the title's px-1.5, its mark's box
+          // Starts under the title text: the title's px-2, its mark's box
           // and the gap after it.
-          className="text-muted-foreground max-w-full truncate ps-10 pe-1.5 text-xs md:ps-8.5"
+          className="text-muted-foreground max-w-full truncate ps-12 pe-2 text-xs md:ps-8.5"
           title={subtitle}
           data-testid="room-open-subtitle"
         >
@@ -573,13 +573,13 @@ export function RoomHeaderChrome({
       </div>
       {/* The row above clips at its padding edge. The threads badge hangs
           4px past the icon button (border, offset, and ring), and the last
-          control's focus ring does the same. py-1.5 on that row and pe-1.5
+          control's focus ring does the same. py-2 on that row and pe-2
           here keep both inside the clip. From lg the row does not clip: a
           docking panel starts these actions past the section's edge, and they
           stay visible as it brings them in. */}
       <div
         data-slot={ROOM_HEADER_ACTIONS_SLOT}
-        className="flex shrink-0 items-center gap-1 pe-1.5"
+        className="flex shrink-0 items-center gap-1 pe-2"
       >
         <div className="flex items-center">
           <RoomSearchPanel

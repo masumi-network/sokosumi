@@ -224,7 +224,7 @@ function RoomWelcome({
   });
 
   return (
-    <article className="grid max-w-2xl gap-5 rounded-lg border p-5 md:p-6">
+    <article className="grid max-w-2xl gap-6 rounded-lg border p-6 md:p-6">
       <header className="grid gap-1">
         <h2 className="text-xl font-semibold tracking-tight">
           {t("welcomeTitle", { title: room.title })}
@@ -234,7 +234,7 @@ function RoomWelcome({
         </p>
       </header>
       {room.welcomeNote ? (
-        <p className="text-sm leading-relaxed whitespace-pre-line">
+        <p className="text-sm leading-6 whitespace-pre-line">
           {room.welcomeNote}
         </p>
       ) : null}
@@ -281,9 +281,9 @@ function RoomWelcome({
                 <button
                   type="button"
                   onClick={() => onOpenFile(row.path)}
-                  className="text-muted-foreground hover:text-foreground inline-flex min-h-6 min-w-0 items-center gap-1.5 justify-self-start text-left text-xs underline-offset-4 hover:underline"
+                  className="text-muted-foreground hover:text-foreground inline-flex min-h-6 min-w-0 items-center gap-2 justify-self-start text-left text-xs underline-offset-4 hover:underline"
                 >
-                  <File aria-hidden className="size-3.5 shrink-0" />
+                  <File aria-hidden className="size-4 shrink-0" />
                   <span className="tabular-nums">{row.number}</span>
                   <span className="truncate">{fileTitle(row.name)}</span>
                 </button>
@@ -326,7 +326,7 @@ function RoomRow({
         )}
         style={{ paddingInlineStart: `${12 + row.depth * 16}px` }}
       >
-        <span className="text-muted-foreground w-10 shrink-0 text-xs tabular-nums">
+        <span className="text-muted-foreground w-12 shrink-0 text-xs tabular-nums">
           {row.number}
         </span>
         {folder ? (

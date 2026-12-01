@@ -4,7 +4,7 @@ import { cn } from "@/lib/utils";
 
 /** A list of labelled facts, one column unless the caller widens it. */
 export function AdsFacts({ className, ...props }: ComponentProps<"dl">) {
-  return <dl className={cn("grid gap-x-6 gap-y-5", className)} {...props} />;
+  return <dl className={cn("grid gap-x-6 gap-y-6", className)} {...props} />;
 }
 
 /** A small muted label over its value, which `large` sets as a figure. */

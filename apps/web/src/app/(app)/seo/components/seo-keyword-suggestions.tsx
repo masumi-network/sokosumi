@@ -27,7 +27,7 @@ export function SeoKeywordSuggestions({
   const more = rows.length - shown.length;
   return (
     <div className={HOLDER_ITEM_CLASS} data-testid="seo-keyword-suggestions">
-      <div className="space-y-0.5 p-4">
+      <div className="space-y-1 p-4">
         <p className="font-medium">
           {result("keywords.suggest.title", { count: rows.length })}
         </p>

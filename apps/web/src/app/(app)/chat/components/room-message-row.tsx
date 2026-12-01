@@ -196,8 +196,7 @@ type RoomMessageQuoteSnapshot = Exclude<ChatRoomMessageQuote, null>;
  * Three plus the `+N` is 3.25rem, and below md the target reaches another
  * 0.875rem left (4.125rem, 66px at the default root).
  */
-const SEEN_BY_INLINE_RESERVE_CLASS =
-  "inline-block h-1 w-[4.125rem] align-baseline";
+const SEEN_BY_INLINE_RESERVE_CLASS = "inline-block h-1 w-16 align-baseline";
 
 function SeenByInlineReserve() {
   return (
@@ -225,7 +224,7 @@ function MessageEditedLabel({ editedAt, className }: MessageEditedLabelProps) {
 
   return (
     <span
-      className={cn("text-muted-foreground text-xs leading-none", className)}
+      className={cn("text-muted-foreground text-xs leading-3", className)}
       title={editedWhen}
     >
       <span>{t("Edit.edited")}</span>
@@ -242,9 +241,7 @@ function MessagePinnedLabel({ className }: MessagePinnedLabelProps) {
   const t = useTranslations("App.Channels");
 
   return (
-    <span
-      className={cn("text-muted-foreground text-xs leading-none", className)}
-    >
+    <span className={cn("text-muted-foreground text-xs leading-3", className)}>
       <Pin className="me-1 inline size-3 align-[-0.125em]" aria-hidden />
       {t("PinnedMessages.pinned")}
     </span>
@@ -327,7 +324,7 @@ function MessageQuoteAttachmentThumb({
   attachment: ChatRoomMessageQuoteAttachment;
 }) {
   const thumbClassName =
-    "bg-card-background size-10 shrink-0 overflow-hidden rounded-xl border";
+    "bg-card-background size-12 shrink-0 overflow-hidden rounded-xl border";
 
   switch (attachment.mediaKind) {
     case "image":
@@ -423,7 +420,7 @@ function MessageQuoteBlock({
   const attachments = quote.attachments ?? [];
 
   return (
-    <div className="border-border bg-card-background mb-1.5 w-full rounded-md border-l-2 border-l-border px-2.5 py-1.5">
+    <div className="border-border bg-card-background mb-2 w-full rounded-md border-l-2 border-l-border px-3 py-2">
       <button
         type="button"
         className="press hover:bg-senary focus-visible:ring-ring -mx-1 w-[calc(100%+0.5rem)] rounded-sm px-1 text-left outline-none transition-colors focus-visible:ring-2"
@@ -481,7 +478,7 @@ function MessageQuoteBlock({
       {expanded || overflows ? (
         <button
           type="button"
-          className="text-foreground press underline underline-offset-4 mt-0.5 text-xs font-medium rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          className="text-foreground press underline underline-offset-4 mt-1 text-xs font-medium rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-ring"
           onClick={toggleExpanded}
         >
           {expanded ? t("showLess") : t("showMore")}
@@ -553,12 +550,12 @@ function MessageUnfurlCard({
   const showImage = Boolean(imageUrl) && !imageFailed;
 
   return (
-    <div className="group/unfurl relative mt-1.5 inline-block w-fit max-w-[min(100%,25rem)]">
+    <div className="group/unfurl relative mt-2 inline-block w-fit max-w-[min(100%,25rem)]">
       <a
         href={unfurl.url}
         target="_blank"
         rel="noopener noreferrer"
-        className="border-border bg-card-background press hover:bg-card-background-hover focus-visible:ring-ring inline-block w-fit max-w-[min(100%,25rem)] overflow-hidden rounded-md border-l-2 border-l-border px-2.5 py-2 outline-none transition-colors focus-visible:ring-2"
+        className="border-border bg-card-background press hover:bg-card-background-hover focus-visible:ring-ring inline-block w-fit max-w-[min(100%,25rem)] overflow-hidden rounded-md border-l-2 border-l-border px-3 py-2 outline-none transition-colors focus-visible:ring-2"
         aria-label={t("openLink", { title: unfurl.title })}
         data-testid="room-message-unfurl"
       >
@@ -571,7 +568,7 @@ function MessageUnfurlCard({
           {unfurl.title}
         </div>
         {description ? (
-          <div className="text-muted-foreground mt-0.5 line-clamp-2 text-xs leading-5">
+          <div className="text-muted-foreground mt-1 line-clamp-2 text-xs leading-5">
             {description}
           </div>
         ) : null}
@@ -598,7 +595,7 @@ function MessageUnfurlCard({
             onRemove(unfurl.url);
           }}
         >
-          <X className="size-3.5" aria-hidden />
+          <X className="size-4" aria-hidden />
         </Button>
       ) : null}
     </div>
@@ -1109,7 +1106,7 @@ function MessageActionControls({
                 variant="ghost"
                 size="icon"
                 className={cn(
-                  "group/quick-reaction size-10 rounded-full text-sm md:size-8",
+                  "group/quick-reaction size-12 rounded-full text-sm md:size-8",
                   reacted && "bg-muted hover:bg-quinary",
                 )}
                 title={
@@ -1138,7 +1135,7 @@ function MessageActionControls({
             title={t("Reactions.add")}
             ariaLabel={t("Reactions.add")}
             align="end"
-            triggerClassName="size-10 rounded-full md:size-8"
+            triggerClassName="size-12 rounded-full md:size-8"
             onPick={(emoji) => {
               onToggleReaction(message, emoji);
               onAfterAction?.();
@@ -1151,7 +1148,7 @@ function MessageActionControls({
           type="button"
           variant="ghost"
           size="icon"
-          className="size-10 rounded-full md:size-8"
+          className="size-12 rounded-full md:size-8"
           title={t("Edit.action")}
           aria-label={t("Edit.action")}
           onClick={() => {
@@ -1167,7 +1164,7 @@ function MessageActionControls({
           type="button"
           variant="ghost"
           size="icon"
-          className="size-10 rounded-full md:size-8"
+          className="size-12 rounded-full md:size-8"
           title={t("Quote.action")}
           aria-label={t("Quote.action")}
           onClick={() => {
@@ -1183,7 +1180,7 @@ function MessageActionControls({
           type="button"
           variant="ghost"
           size="icon"
-          className="size-10 rounded-full md:size-8"
+          className="size-12 rounded-full md:size-8"
           title={isPinned ? t("PinnedMessages.unpin") : t("PinnedMessages.pin")}
           aria-label={
             isPinned ? t("PinnedMessages.unpin") : t("PinnedMessages.pin")
@@ -1205,7 +1202,7 @@ function MessageActionControls({
           type="button"
           variant="ghost"
           size="icon"
-          className="size-10 rounded-full md:size-8"
+          className="size-12 rounded-full md:size-8"
           title={t("Copy.action")}
           aria-label={t("Copy.action")}
           onClick={() => {
@@ -1221,7 +1218,7 @@ function MessageActionControls({
           type="button"
           variant="ghost"
           size="icon"
-          className="size-10 rounded-full md:size-8"
+          className="size-12 rounded-full md:size-8"
           title={t("Thread.open")}
           aria-label={t("Thread.open")}
           onClick={() => {
@@ -1237,7 +1234,7 @@ function MessageActionControls({
           type="button"
           variant="ghost"
           size="icon"
-          className="text-destructive hover:text-destructive size-10 rounded-full md:size-8"
+          className="text-destructive hover:text-destructive size-12 rounded-full md:size-8"
           title={t("Message.delete")}
           aria-label={t("Message.delete")}
           onClick={() => {
@@ -1255,7 +1252,7 @@ function MessageActionControls({
               type="button"
               variant="ghost"
               size="icon"
-              className="size-10 rounded-full md:size-8"
+              className="size-12 rounded-full md:size-8"
               title={t("Actions.overflow")}
               aria-label={t("Actions.overflow")}
             >
@@ -1372,7 +1369,7 @@ function MessageActionControls({
 // way, its bottom on the row's top edge: three quarters would still cover
 // the top of the tags and their actions.
 const MESSAGE_ACTIONS_PILL_CLASS =
-  "border-border bg-background absolute top-0 right-2 items-center gap-0.5 rounded-full border p-0.5 shadow-sm";
+  "border-border bg-background absolute top-0 right-2 items-center gap-1 rounded-full border p-1 shadow-sm";
 
 /** Where the pill rides, by what the row leads with. See the class above. */
 function messageActionsPillLiftClass(
@@ -1487,7 +1484,7 @@ function MessageActions({
       <SokoBotChainBadge metadata={message.metadata} />
       <SokoBotFeedbackButtons
         message={message}
-        buttonClassName="size-10 rounded-full md:size-8"
+        buttonClassName="size-12 rounded-full md:size-8"
       />
       <MessageActionControls
         message={message}
@@ -1766,7 +1763,7 @@ function TouchMessageActionsSheet({
             className="flex w-full cursor-grab justify-center py-3 active:cursor-grabbing"
           >
             <div
-              className="bg-tertiary h-1.5 w-12 shrink-0 rounded-full"
+              className="bg-tertiary h-2 w-12 shrink-0 rounded-full"
               aria-hidden
             />
           </div>
@@ -1785,7 +1782,7 @@ function TouchMessageActionsSheet({
                   variant="ghost"
                   size="icon"
                   className={cn(
-                    "size-11 rounded-full text-xl",
+                    "size-12 rounded-full text-xl",
                     reactedEmojis.has(emoji) && "bg-muted hover:bg-quinary",
                   )}
                   aria-label={t("Reactions.toggle", { emoji })}
@@ -1803,7 +1800,7 @@ function TouchMessageActionsSheet({
                 title={t("Reactions.add")}
                 ariaLabel={t("Reactions.add")}
                 align="center"
-                triggerClassName="size-11 rounded-full"
+                triggerClassName="size-12 rounded-full"
                 portalContainer={portalHost}
                 onPick={(emoji) => {
                   runAndClose(() => {
@@ -1815,7 +1812,7 @@ function TouchMessageActionsSheet({
           ) : null}
           <SokoBotFeedbackButtons
             message={message}
-            buttonClassName="size-11 rounded-full"
+            buttonClassName="size-12 rounded-full"
           />
         </div>
         {whoReactedRows.length > 0 ? (
@@ -1825,7 +1822,7 @@ function TouchMessageActionsSheet({
           >
             {whoReactedRows.map((row) => (
               <li key={row.emoji} className="flex items-start gap-2 text-sm">
-                <span className="text-base leading-none" aria-hidden>
+                <span className="text-base leading-4" aria-hidden>
                   {row.emoji}
                 </span>
                 <span className="text-muted-foreground min-w-0 flex-1">
@@ -1840,7 +1837,7 @@ function TouchMessageActionsSheet({
             <Button
               type="button"
               variant="ghost"
-              className="h-11 justify-start gap-3 px-3"
+              className="h-12 justify-start gap-3 px-3"
               onClick={() => {
                 runAndClose(() => {
                   onEdit(message);
@@ -1855,7 +1852,7 @@ function TouchMessageActionsSheet({
             <Button
               type="button"
               variant="ghost"
-              className="h-11 justify-start gap-3 px-3"
+              className="h-12 justify-start gap-3 px-3"
               onClick={() => {
                 runAndClose(() => {
                   onQuote(message);
@@ -1870,7 +1867,7 @@ function TouchMessageActionsSheet({
             <Button
               type="button"
               variant="ghost"
-              className="h-11 justify-start gap-3 px-3"
+              className="h-12 justify-start gap-3 px-3"
               onClick={() => {
                 runAndClose(() => {
                   onPin(message);
@@ -1889,7 +1886,7 @@ function TouchMessageActionsSheet({
             <Button
               type="button"
               variant="ghost"
-              className="h-11 justify-start gap-3 px-3"
+              className="h-12 justify-start gap-3 px-3"
               onClick={() => {
                 runAndClose(onCopyLink);
               }}
@@ -1902,7 +1899,7 @@ function TouchMessageActionsSheet({
             <Button
               type="button"
               variant="ghost"
-              className="h-11 justify-start gap-3 px-3"
+              className="h-12 justify-start gap-3 px-3"
               onClick={() => {
                 runAndClose(onReplyPrivately);
               }}
@@ -1915,7 +1912,7 @@ function TouchMessageActionsSheet({
             <Button
               type="button"
               variant="ghost"
-              className="h-11 justify-start gap-3 px-3"
+              className="h-12 justify-start gap-3 px-3"
               onClick={() => {
                 runAndClose(onSendToSelf);
               }}
@@ -1928,7 +1925,7 @@ function TouchMessageActionsSheet({
             <Button
               type="button"
               variant="ghost"
-              className="h-11 justify-start gap-3 px-3"
+              className="h-12 justify-start gap-3 px-3"
               onClick={() => {
                 runAndClose(onSaveForLater);
               }}
@@ -1941,7 +1938,7 @@ function TouchMessageActionsSheet({
             <Button
               type="button"
               variant="ghost"
-              className="h-11 justify-start gap-3 px-3"
+              className="h-12 justify-start gap-3 px-3"
               onClick={() => {
                 runAndClose(onCopy);
               }}
@@ -1954,7 +1951,7 @@ function TouchMessageActionsSheet({
             <Button
               type="button"
               variant="ghost"
-              className="h-11 justify-start gap-3 px-3"
+              className="h-12 justify-start gap-3 px-3"
               onClick={() => {
                 runAndClose(() => {
                   onOpenThread(message);
@@ -1969,7 +1966,7 @@ function TouchMessageActionsSheet({
             <Button
               type="button"
               variant="ghost"
-              className="text-destructive hover:text-destructive h-11 justify-start gap-3 px-3"
+              className="text-destructive hover:text-destructive h-12 justify-start gap-3 px-3"
               onClick={() => {
                 runAndClose(() => {
                   onDelete(message);
@@ -1991,9 +1988,9 @@ function TouchMessageActionsSheet({
  * Continuation gutter matches the avatar rail (`w-8`); icons only — no min-w.
  */
 const OUTBOUND_HEADER_MARK_CLASS =
-  "text-muted-foreground inline-flex min-w-11 items-center justify-start leading-none";
+  "text-muted-foreground inline-flex min-w-12 items-center justify-start";
 const OUTBOUND_GUTTER_MARK_CLASS =
-  "text-muted-foreground inline-flex items-center justify-center leading-none";
+  "text-muted-foreground inline-flex items-center justify-center";
 
 /**
  * Left rail shared by avatar and continuation spacer so body text lines up.
@@ -2001,7 +1998,7 @@ const OUTBOUND_GUTTER_MARK_CLASS =
  * only outbound delivery marks may appear here.
  */
 const MESSAGE_LEFT_RAIL_CLASS =
-  "flex w-8 min-w-8 max-w-8 shrink-0 justify-center overflow-visible pt-0.5";
+  "flex w-8 min-w-8 max-w-8 shrink-0 justify-center overflow-visible pt-1";
 
 /**
  * Timestamp slot for classic outbound:
@@ -2043,7 +2040,7 @@ function MessageTimeOrOutboundStatus({
     ? OUTBOUND_HEADER_MARK_CLASS
     : OUTBOUND_GUTTER_MARK_CLASS;
   // Smaller icon in the narrow continuation gutter.
-  const iconClass = reserveHeaderWidth ? "size-3" : "size-2.5";
+  const iconClass = reserveHeaderWidth ? "size-3" : "size-3";
 
   if (outboundStatus === "pending") {
     if (!showPendingSpinner) {
@@ -2153,7 +2150,7 @@ function FailedMentionCard({
       data-testid="coworker-mention-failed"
       role="status"
     >
-      <p className="text-foreground flex items-center gap-1.5 text-sm font-medium">
+      <p className="text-foreground flex items-center gap-2 text-sm font-medium">
         <CircleAlert
           aria-hidden
           className="text-semantic-destructive size-4 shrink-0"
@@ -2201,7 +2198,7 @@ function OutboundFailedActions({
   );
   return (
     <div
-      className="text-muted-foreground flex w-fit max-w-full flex-wrap items-center gap-x-2 gap-y-1 pt-0.5 text-xs"
+      className="text-muted-foreground flex w-fit max-w-full flex-wrap items-center gap-x-2 gap-y-1 pt-1 text-xs"
       data-testid="outbound-delivery-failed"
     >
       <span className="text-destructive" title={failedLabel}>
@@ -2320,11 +2317,11 @@ function ThreadReplyBar({
       aria-label={countLabel}
       aria-describedby={message.threadLastReplyAt ? ageId : undefined}
       className={cn(
-        "text-foreground press underline-offset-4 mx-0.5 mt-1 inline-flex min-h-9 items-center gap-1.5 rounded-md px-1 py-0.5 text-xs font-medium sm:mt-1 sm:min-h-0",
+        "text-foreground press underline-offset-4 mx-1 mt-1 inline-flex min-h-8 items-center gap-2 rounded-md px-1 py-1 text-xs font-medium sm:mt-1 sm:min-h-0",
         // The bar is where focus lands when its thread closes, so its ring
         // must show whole. The content column's `overflow-x-clip` cuts
-        // anything left of its edge: `mx-0.5` keeps the box, and its 2px
-        // ring, inside the column; `px-1 py-0.5` keep the faces clear of
+        // anything left of its edge: `mx-1` keeps the box, and its 2px
+        // ring, inside the column; `px-1 py-1` keep the faces clear of
         // it. Bespoke-chip ring (DESIGN.md, Focus rings); `outline-hidden`
         // keeps a mark in forced colors.
         "outline-hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:inset-ring-1 focus-visible:inset-ring-ring",
@@ -2335,11 +2332,11 @@ function ThreadReplyBar({
         // `-quaternary` and `-variant` are the sidebar mention pill's pair:
         // the `-quinary` tint sat 6% above the dark background and read as
         // a faint outline round cramped text, not as a bar.
-        // The painted bar keeps the plain state's `mx-0.5` for the same
+        // The painted bar keeps the plain state's `mx-1` for the same
         // reason: a negative margin would push the rule and the rounded edge
         // into the column's clip.
         unreadReplyCount > 0 &&
-          "bg-quinary text-foreground rounded-lg px-2.5 py-1 font-semibold shadow-[inset_2px_0_0]",
+          "bg-quinary text-foreground rounded-lg px-3 py-1 font-semibold shadow-[inset_2px_0_0]",
       )}
       onClick={() => onOpenThread(message)}
     >
@@ -2415,7 +2412,7 @@ function MessageMetaFooter({
   return (
     <>
       {!isDeleted && !isOutboundLocal && message.reactions.length > 0 ? (
-        <div className="flex flex-wrap gap-1.5 pt-1">
+        <div className="flex flex-wrap gap-2 pt-1">
           {message.reactions.map((reaction) => {
             const whoReactedLabel = formatWhoReactedLabel(reaction, t);
 
@@ -2433,7 +2430,7 @@ function MessageMetaFooter({
                     // new reactions.
                     aria-disabled={onToggleReaction ? undefined : true}
                     className={cn(
-                      "border-border bg-background inline-flex h-8 items-center gap-1 rounded-full border px-2.5 text-xs font-medium transition-colors sm:h-7 sm:px-2",
+                      "border-border bg-background inline-flex h-8 items-center gap-1 rounded-full border px-3 text-xs font-medium transition-colors sm:h-8 sm:px-2",
                       onToggleReaction && "press hover:bg-muted",
                       reaction.reactedByCurrentUser &&
                         "border-border bg-muted text-foreground",
@@ -2442,9 +2439,7 @@ function MessageMetaFooter({
                     // when tapping it again takes the reader's reaction back.
                     aria-pressed={reaction.reactedByCurrentUser}
                   >
-                    <span className="text-sm leading-none">
-                      {reaction.emoji}
-                    </span>
+                    <span className="text-sm leading-4">{reaction.emoji}</span>
                     <span>{reaction.count}</span>
                   </button>
                 </TooltipTrigger>
@@ -2864,17 +2859,17 @@ export const ChatMessageRow = memo(function ChatMessageRow({
         // end of one line of a message you are already looking at — cheaper
         // than 16rem that every row gives up forever so that one hovered row
         // has somewhere to put eight buttons.
-        "group relative isolate -mx-2 flex min-w-0 max-w-full gap-3.5 overflow-x-clip rounded-md px-2 transition-colors hover:bg-accent",
+        "group relative isolate -mx-2 flex min-w-0 max-w-full gap-4 overflow-x-clip rounded-md px-2 transition-colors hover:bg-accent",
         // The actions trigger is screen-reader-only, so a Tab onto it would
         // show nothing. Mark the whole row instead, the way hover does.
         "has-[[data-message-actions-trigger]:focus-visible]:bg-accent has-[[data-message-actions-trigger]:focus-visible]:ring-2 has-[[data-message-actions-trigger]:focus-visible]:ring-ring has-[[data-message-actions-trigger]:focus-visible]:ring-inset",
         showActions && TOUCH_MESSAGE_SELECT_NONE_CLASS,
         isSaving && "opacity-60",
         isContinuation
-          ? "min-h-0 py-0.5"
+          ? "min-h-0 py-1"
           : isFirstOfDay
-            ? "mt-0 min-h-0 pt-1 pb-0.5"
-            : "mt-2 min-h-0 pt-1 pb-0.5",
+            ? "mt-0 min-h-0 pt-1 pb-1"
+            : "mt-2 min-h-0 pt-1 pb-1",
       )}
       {...(showActions ? longPress : {})}
       onPointerEnter={markInteracted}
@@ -2899,7 +2894,7 @@ export const ChatMessageRow = memo(function ChatMessageRow({
               reserveHeaderWidth={false}
               outboundErrorMessage={readOutboundErrorMessage(message)}
               outboundContentLength={message.content.length}
-              className="text-muted-foreground leading-none"
+              className="text-muted-foreground"
             />
           ) : null}
         </div>
@@ -2909,7 +2904,7 @@ export const ChatMessageRow = memo(function ChatMessageRow({
           side="top"
           align="start"
           // self-start: article is flex; stretch made this full row height so absolute badge sat at bottom
-          className="mt-0.5 shrink-0 self-start"
+          className="mt-1 shrink-0 self-start"
           currentUserId={currentUserId}
           canOpenHumanDirect={canOpenHumanDirect}
           onOpenDirect={onOpenDirectMessage}
@@ -2936,7 +2931,7 @@ export const ChatMessageRow = memo(function ChatMessageRow({
         className={cn(
           // A container, so the name line folds Jev's tags by its own width.
           "@container min-w-0 max-w-full flex-1 overflow-x-clip",
-          isContinuation ? "space-y-1" : "space-y-1.5",
+          isContinuation ? "space-y-1" : "space-y-2",
           // No reserve here: padding on the column shortens every line to
           // protect the one that can collide. The reserve is inline, on the
           // last line only — see SEEN_BY_INLINE_RESERVE_CLASS.
@@ -2956,7 +2951,7 @@ export const ChatMessageRow = memo(function ChatMessageRow({
               // first tag. The name gives way first (shrink 1000), so a short
               // tag is never cut while the name has room to give; expanded
               // tags may wrap.
-              "flex min-w-0 flex-nowrap items-baseline gap-x-2.5 gap-y-1 has-[[data-expanded]]:flex-wrap [&>:first-child]:min-w-16 [&>:first-child]:shrink-[1000]",
+              "flex min-w-0 flex-nowrap items-baseline gap-x-3 gap-y-1 has-[[data-expanded]]:flex-wrap [&>:first-child]:min-w-16 [&>:first-child]:shrink-[1000]",
             )}
           >
             <ChatMessageSenderName
@@ -2975,7 +2970,7 @@ export const ChatMessageRow = memo(function ChatMessageRow({
               reserveHeaderWidth
               outboundErrorMessage={readOutboundErrorMessage(message)}
               outboundContentLength={message.content.length}
-              className="text-muted-foreground shrink-0 text-xs leading-none whitespace-nowrap"
+              className="text-muted-foreground shrink-0 text-xs leading-3 whitespace-nowrap"
             />
             {showEdited && editedAt != null ? (
               <MessageEditedLabel editedAt={editedAt} />
@@ -3182,7 +3177,7 @@ export const ChatMessageRow = memo(function ChatMessageRow({
                             editedAt != null ? (
                               <MessageEditedLabel
                                 editedAt={editedAt}
-                                className="ms-1.5 inline-flex h-6 items-center"
+                                className="ms-2 inline-flex h-6 items-center"
                               />
                             ) : null}
                             {bodyEndsTheRow ? <SeenByInlineReserve /> : null}
@@ -3258,7 +3253,7 @@ export const ChatMessageRow = memo(function ChatMessageRow({
             // The usual 44px mobile target reaches up onto a wide picture.
             // Keep its top inside the reserved corner; the compact target
             // still clears 24px after the transcript's bottom padding clips it.
-            keepsSeenByCornerClear && "[&_button]:after:-top-0.5",
+            keepsSeenByCornerClear && "[&_button]:after:-top-1",
           )}
         >
           {seenBy}

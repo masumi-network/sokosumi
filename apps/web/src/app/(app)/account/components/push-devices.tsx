@@ -64,7 +64,7 @@ export function PushDevices({ userId }: PushDevicesProps) {
             type="button"
             variant="ghost"
             size="sm"
-            className="group text-muted-foreground -ms-2 h-auto min-h-9 min-w-0 shrink justify-start gap-2 px-2 py-2 text-start font-normal whitespace-normal"
+            className="group text-muted-foreground -ms-2 h-auto min-h-8 min-w-0 shrink justify-start gap-2 px-2 py-2 text-start font-normal whitespace-normal"
           >
             <ChevronRight
               className="size-4 shrink-0 group-data-[state=open]:rotate-90 motion-safe:transition-transform"
@@ -78,12 +78,12 @@ export function PushDevices({ userId }: PushDevicesProps) {
             type="button"
             variant="ghost"
             size="sm"
-            className="text-muted-foreground size-10 p-0 md:h-8 @sm:w-auto @sm:px-2.5"
+            className="text-muted-foreground size-12 p-0 md:h-8 @sm:w-auto @sm:px-3"
             aria-label={t("refresh")}
             loading={query.isFetching}
             onClick={() => void query.refetch()}
           >
-            <RefreshCw className="size-3.5" aria-hidden="true" />
+            <RefreshCw className="size-4" aria-hidden="true" />
             <span className="hidden @sm:inline">{t("refresh")}</span>
           </Button>
         ) : null}
@@ -102,20 +102,20 @@ export function PushDevices({ userId }: PushDevicesProps) {
           ) : query.isError ? (
             <>
               <TriangleAlert
-                className="text-foreground mt-0.5 size-4 shrink-0"
+                className="text-foreground mt-1 size-4 shrink-0"
                 aria-hidden="true"
               />
-              <p className="leading-relaxed">{t("error")}</p>
+              <p>{t("error")}</p>
             </>
           ) : empty ? (
             <>
               <MonitorSmartphone
-                className="text-muted-foreground mt-0.5 size-4 shrink-0"
+                className="text-muted-foreground mt-1 size-4 shrink-0"
                 aria-hidden="true"
               />
               <div className="min-w-0 space-y-1">
                 <p className="font-medium">{t("empty")}</p>
-                <p className="text-muted-foreground text-xs leading-relaxed">
+                <p className="text-muted-foreground text-xs leading-5">
                   {t("emptyHint")}
                 </p>
               </div>
@@ -147,10 +147,10 @@ export function PushDevices({ userId }: PushDevicesProps) {
                   key={device.id}
                   className="flex items-start gap-3 p-3 @sm:p-4"
                 >
-                  <div className="bg-muted text-muted-foreground flex size-9 shrink-0 items-center justify-center rounded-md">
+                  <div className="bg-muted text-muted-foreground flex size-8 shrink-0 items-center justify-center rounded-md">
                     <DeviceIcon className="size-4" aria-hidden="true" />
                   </div>
-                  <div className="min-w-0 flex-1 space-y-1.5">
+                  <div className="min-w-0 flex-1 space-y-2">
                     <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
                       <p className="min-w-0 text-sm leading-5 font-medium wrap-anywhere">
                         {deviceLabel(device)}
@@ -165,7 +165,7 @@ export function PushDevices({ userId }: PushDevicesProps) {
                       ) : null}
                     </div>
                     <div className="flex flex-col gap-x-4 gap-y-1 @sm:flex-row @sm:flex-wrap @sm:items-center">
-                      <p className="text-muted-foreground text-xs leading-relaxed">
+                      <p className="text-muted-foreground text-xs leading-5">
                         {device.registeredAt ? (
                           <time dateTime={device.registeredAt.toISOString()}>
                             {t("registeredAt", {
@@ -182,14 +182,14 @@ export function PushDevices({ userId }: PushDevicesProps) {
                       {device.state !== "active" ? (
                         <p
                           className={cn(
-                            "flex items-center gap-1.5 text-xs leading-relaxed",
+                            "flex items-center gap-2 text-xs leading-5",
                             hasDeliveryProblem
                               ? "text-foreground"
                               : "text-muted-foreground",
                           )}
                         >
                           <StatusIcon
-                            className="size-3.5 shrink-0"
+                            className="size-4 shrink-0"
                             aria-hidden="true"
                           />
                           {t(`states.${device.state}`)}
@@ -201,7 +201,7 @@ export function PushDevices({ userId }: PushDevicesProps) {
                     type="button"
                     variant="ghost"
                     size="sm"
-                    className="text-muted-foreground -me-1 min-h-9 shrink-0 px-2 text-xs font-normal"
+                    className="text-muted-foreground -me-1 min-h-8 shrink-0 px-2 text-xs font-normal"
                     aria-label={t("removeNamedDevice", {
                       device: deviceLabel(device),
                     })}
@@ -218,7 +218,7 @@ export function PushDevices({ userId }: PushDevicesProps) {
             })}
           </ul>
         ) : null}
-        <p className="text-muted-foreground text-xs leading-relaxed text-pretty">
+        <p className="text-muted-foreground text-xs leading-5 text-pretty">
           {t("description")}
         </p>
       </CollapsibleContent>
@@ -238,7 +238,7 @@ export function PushDevices({ userId }: PushDevicesProps) {
         >
           <AlertDialogHeader className="text-start">
             <AlertDialogTitle>{t("removeTitle")}</AlertDialogTitle>
-            <AlertDialogDescription className="leading-relaxed wrap-anywhere">
+            <AlertDialogDescription className="wrap-anywhere">
               {query.selectedDevice
                 ? t("removeDescription", {
                     device: deviceLabel(query.selectedDevice),
@@ -249,7 +249,7 @@ export function PushDevices({ userId }: PushDevicesProps) {
           <p
             role="alert"
             className={cn(
-              "text-destructive text-sm leading-relaxed",
+              "text-destructive text-sm leading-6",
               !query.removeFailed && "sr-only",
             )}
           >

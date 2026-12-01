@@ -98,11 +98,11 @@ describe("SidebarChatListSkeleton", () => {
 
       expect(sections).toHaveAttribute("data-slot", "sidebar-group-content");
       expect(heading?.className.split(/\s+/)).toEqual(
-        expect.arrayContaining(["px-2", "gap-2", "h-11", "md:h-7"]),
+        expect.arrayContaining(["px-2", "gap-2", "h-12", "md:h-8"]),
       );
       const bars = heading?.querySelectorAll('[data-slot="skeleton"]') ?? [];
       expect(bars).toHaveLength(1);
-      expect(bars[0]?.className.split(/\s+/)).toContain("w-14");
+      expect(bars[0]?.className.split(/\s+/)).toContain("w-16");
     },
   );
 });

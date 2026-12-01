@@ -171,7 +171,7 @@ export default function JobDetailsName({
   }
 
   return (
-    <p className="min-w-0 flex-1 text-xl leading-tight font-semibold tracking-tight wrap-break-word">
+    <p className="min-w-0 flex-1 text-xl leading-6 font-semibold tracking-tight wrap-break-word">
       {name ?? t("noName")}
     </p>
   );

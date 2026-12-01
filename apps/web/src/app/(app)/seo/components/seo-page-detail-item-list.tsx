@@ -45,7 +45,7 @@ export function SeoPageDetailItemList({
   // Unlisted items have nothing to open, so they show with the list's end.
   const unlisted = more && (open || !rest.length);
   return (
-    <div className="space-y-1.5">
+    <div className="space-y-2">
       <ul
         id={restId}
         className="border-border divide-border divide-y rounded-md border"
@@ -59,7 +59,7 @@ export function SeoPageDetailItemList({
           return (
             <li
               key={`${index}:${value}`}
-              className="flex min-w-0 items-center gap-2.5 px-3 py-2"
+              className="flex min-w-0 items-center gap-3 px-3 py-2"
             >
               <span className="min-w-0 flex-1 font-mono text-xs break-all">
                 {href ? (
@@ -84,7 +84,7 @@ export function SeoPageDetailItemList({
                     <Badge
                       variant={isError(status) ? "destructive" : "outline"}
                       className={cn(
-                        "text-2xs px-1.5 font-mono",
+                        "text-2xs px-2 font-mono",
                         !isError(status) && "text-muted-foreground",
                       )}
                     >

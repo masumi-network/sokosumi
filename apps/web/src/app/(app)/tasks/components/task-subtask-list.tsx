@@ -169,7 +169,7 @@ export function TaskSubtaskList({
             type="button"
             variant="ghost"
             size="icon"
-            className="ml-auto size-10 md:size-8"
+            className="ml-auto size-12 md:size-8"
             aria-label={t("add")}
             title={t("add")}
             onClick={() => setIsCreateOpen(true)}
@@ -180,7 +180,7 @@ export function TaskSubtaskList({
       </div>
       {rows.length > 0 ? (
         <DndContext sensors={sensors} onDragEnd={handleDragEnd}>
-          <ol className="space-y-0.5">
+          <ol className="space-y-1">
             {rows.map((row, index) => (
               <SubtaskItem
                 key={row.id}
@@ -288,7 +288,7 @@ function SubtaskItem({
       }
       onKeyDown={readOnly ? undefined : (event) => moveFor(event, true)}
       className={cn(
-        "hover:bg-quinary flex min-h-9 items-center gap-2 rounded-md px-1",
+        "hover:bg-quinary flex min-h-8 items-center gap-2 rounded-md px-1",
         isDragging && "bg-background relative z-10 shadow-md",
         isOver && !isDragging && "bg-quinary",
       )}

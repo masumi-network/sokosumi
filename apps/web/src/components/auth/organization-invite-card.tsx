@@ -36,7 +36,7 @@ export function OrganizationInviteCard({
               className="size-full object-cover"
             />
           ) : (
-            <Building2 className="text-muted-foreground size-7" />
+            <Building2 className="text-muted-foreground size-8" />
           )}
         </div>
         <CardTitle className="text-xl">{title}</CardTitle>

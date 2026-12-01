@@ -80,7 +80,7 @@ export default async function SidebarDeferredAccount({
 
 export function SidebarAccountChipFallback() {
   return (
-    <div className="flex w-full items-center gap-2.5 p-2 pl-1" aria-hidden>
+    <div className="flex w-full items-center gap-3 p-2 pl-1" aria-hidden>
       {/* The square corner comes from `Skeleton` itself, and is what tells
           the account apart from a DM's round face. */}
       <Skeleton className="size-8 shrink-0" />

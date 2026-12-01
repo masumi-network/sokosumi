@@ -77,7 +77,7 @@ export function SeoRankings({ model }: { model: SeoWorkspaceModel }) {
               // 40 px for a finger on a phone, as the other controls of the tab.
               className={cn(
                 SEGMENTED_CONTROL_ITEM_CLASS_NAME,
-                "max-sm:h-10 sm:flex-none sm:px-4",
+                "max-sm:h-12 sm:flex-none sm:px-4",
               )}
               onClick={() => setSection(id)}
             >

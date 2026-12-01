@@ -44,7 +44,7 @@ export function TaskRelationRow({
         role="img"
         aria-label={statusLabel}
         title={statusLabel}
-        className="flex size-5 shrink-0 items-center justify-center"
+        className="flex size-6 shrink-0 items-center justify-center"
       >
         <StatusMarker
           spec={marker}

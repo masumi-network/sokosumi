@@ -73,7 +73,7 @@ export function SocialAccountChoiceDialog({
                 key={choice.id}
                 htmlFor={id}
                 className={cn(
-                  "flex min-h-11 cursor-pointer items-center gap-3 rounded-md border p-3 transition-colors",
+                  "flex min-h-12 cursor-pointer items-center gap-3 rounded-md border p-3 transition-colors",
                   selected === choice.id
                     ? "border-foreground bg-muted"
                     : "hover:bg-quinary",

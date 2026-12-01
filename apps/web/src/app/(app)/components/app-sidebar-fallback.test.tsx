@@ -169,7 +169,7 @@ describe("AppSidebarFallback", () => {
       );
       expect(marks).toHaveLength(1);
       expect(tokens(marks[0]?.className ?? "")).toEqual(
-        expect.arrayContaining(["size-4", "md:size-3.5"]),
+        expect.arrayContaining(["size-4", "md:size-4"]),
       );
       expect(
         row.querySelectorAll(
@@ -191,21 +191,21 @@ describe("AppSidebarFallback", () => {
       expect(faces).toHaveLength(rowIndex === 1 ? 2 : 1);
       if (rowIndex === 1) {
         expect(tokens(faces[0]?.parentElement?.className ?? "")).toContain(
-          "pl-0.5",
+          "pl-1",
         );
       } else {
         expect(tokens(faces[0]?.parentElement?.className ?? "")).not.toContain(
-          "pl-0.5",
+          "pl-1",
         );
       }
       for (const [faceIndex, face] of faces.entries()) {
         expect(tokens(face.className)).toEqual(
-          expect.arrayContaining(["size-5", "rounded-full"]),
+          expect.arrayContaining(["size-6", "rounded-full"]),
         );
         if (faceIndex > 0) {
-          expect(tokens(face.className)).toContain("-ml-1.5");
+          expect(tokens(face.className)).toContain("-ml-2");
         } else {
-          expect(tokens(face.className)).not.toContain("-ml-1.5");
+          expect(tokens(face.className)).not.toContain("-ml-2");
         }
       }
       expect(
@@ -249,7 +249,7 @@ describe("AppSidebarFallback", () => {
     );
     expect(
       tokens(heading?.querySelector('[data-slot="skeleton"]')?.className ?? ""),
-    ).toContain("w-14");
+    ).toContain("w-16");
   });
 
   it("hides off-canvas, leaving no rail behind", () => {
@@ -293,7 +293,7 @@ describe("AppSidebarFallback", () => {
     // the 28px axis and the name bar starts on the 48px column.
     for (const el of [header, row]) {
       expect(tokens(el?.className ?? "")).toEqual(
-        expect.arrayContaining(["px-2", "gap-2", "h-11", "md:h-7"]),
+        expect.arrayContaining(["px-2", "gap-2", "h-12", "md:h-8"]),
       );
     }
     expect(tokens(headerName?.className ?? "")).toContain("w-16");

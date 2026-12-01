@@ -66,7 +66,7 @@ export function SocialPostPreviewFailure({ post }: { post: SocialPost }) {
     return null;
 
   return (
-    <div className="space-y-0.5" data-testid="social-post-preview-failure">
+    <div className="space-y-1" data-testid="social-post-preview-failure">
       {post.partiallyPublished ? (
         <p className="text-foreground text-sm" role="status">
           {t("thread.progress", {

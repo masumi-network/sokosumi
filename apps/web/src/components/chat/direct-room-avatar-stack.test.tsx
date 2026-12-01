@@ -246,7 +246,7 @@ describe("DirectRoomAvatarStack", () => {
     // `SidebarRowSlot` is the box around it.
     const emptyTokens =
       emptyContainer.firstElementChild?.className.split(" ") ?? [];
-    expect(emptyTokens).toContain("size-5");
+    expect(emptyTokens).toContain("size-6");
     expect(emptyTokens).toContain("shrink-0");
     unmount();
 
@@ -255,7 +255,7 @@ describe("DirectRoomAvatarStack", () => {
     );
 
     const face = container.querySelector('[data-slot="avatar"]');
-    expect(face?.className.split(" ")).toContain("size-5");
+    expect(face?.className.split(" ")).toContain("size-6");
   });
 
   it("stacks up to three faces, the first on top", () => {
@@ -278,8 +278,8 @@ describe("DirectRoomAvatarStack", () => {
     // row's name starts later.
     const first = screen.getByTestId("dm-sidebar-avatar-alice");
     const second = screen.getByTestId("dm-sidebar-avatar-bob");
-    expect(first.className.split(/\s+/)).not.toContain("ms-0.5");
-    expect(second.className.split(/\s+/)).toContain("ms-0.5");
+    expect(first.className.split(/\s+/)).not.toContain("ms-1");
+    expect(second.className.split(/\s+/)).toContain("ms-1");
     // The first face on top, so its presence dot is not buried under the
     // one beside it.
     expect(Number(first.style.zIndex)).toBeGreaterThan(
@@ -296,7 +296,7 @@ describe("DirectRoomAvatarStack", () => {
       <DirectRoomAvatarStack room={makeDirectRoom()} currentUserId="me" />,
     );
     expect(single.firstElementChild?.className.split(/\s+/)).not.toContain(
-      "pl-0.5",
+      "pl-1",
     );
     unmount();
 
@@ -312,9 +312,7 @@ describe("DirectRoomAvatarStack", () => {
         currentUserId="me"
       />,
     );
-    expect(stacked.firstElementChild?.className.split(/\s+/)).toContain(
-      "pl-0.5",
-    );
+    expect(stacked.firstElementChild?.className.split(/\s+/)).toContain("pl-1");
   });
 
   it("renders a fallback mark when the DM has no other participants", () => {

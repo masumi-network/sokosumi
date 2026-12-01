@@ -82,7 +82,7 @@ export function TeamPanel({
                 className={cn(
                   HOLDER_ITEM_CLASS,
                   HOLDER_ITEM_HOVER_CLASS,
-                  "focus-visible:ring-ring flex min-h-14 w-full items-center gap-3 px-3 py-2 text-start outline-none focus-visible:ring-2",
+                  "focus-visible:ring-ring flex min-h-16 w-full items-center gap-3 px-3 py-2 text-start outline-none focus-visible:ring-2",
                   openKey === personKey(person) && "bg-accent",
                 )}
                 onClick={(event) => {
@@ -90,7 +90,7 @@ export function TeamPanel({
                   setOpenKey(personKey(person));
                 }}
               >
-                <Avatar className="size-9 shrink-0">
+                <Avatar className="size-8 shrink-0">
                   {person.image ? (
                     <AvatarImage src={person.image} alt="" />
                   ) : null}

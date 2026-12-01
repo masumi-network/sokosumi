@@ -6,7 +6,7 @@ export async function OrganizationProductSeatRequired() {
   const t = await getTranslations("App.Sidebar.Content.SeatRequired");
 
   return (
-    <div className="flex w-full justify-center px-4 py-10">
+    <div className="flex w-full justify-center px-4 py-12">
       <Card className="max-w-lg">
         <CardHeader>
           <CardTitle>{t("title")}</CardTitle>

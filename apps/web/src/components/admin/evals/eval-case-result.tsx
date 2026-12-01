@@ -51,7 +51,7 @@ function Judge({ judge }: { judge: NonNullable<EvalResult["judge"]> }) {
       ? Object.entries(judge.scores as Record<string, unknown>)
       : [];
   return (
-    <div className="space-y-1.5">
+    <div className="space-y-2">
       <p className="text-sm">
         <span className="font-medium">
           {t("judge", { verdict: String(judge.verdict ?? "–") })}
@@ -68,7 +68,7 @@ function Judge({ judge }: { judge: NonNullable<EvalResult["judge"]> }) {
         </p>
       ) : null}
       {issues.length ? (
-        <ul className="text-muted-foreground list-disc space-y-0.5 pl-5 text-sm">
+        <ul className="text-muted-foreground list-disc space-y-1 pl-6 text-sm">
           {issues.map((issue) => (
             <li key={issue}>{issue}</li>
           ))}
@@ -125,13 +125,10 @@ export function EvalCaseResult({
               {check.pass ? (
                 <Check
                   aria-label={t("passed")}
-                  className="text-muted-foreground mt-0.5 size-4 shrink-0"
+                  className="text-muted-foreground mt-1 size-4 shrink-0"
                 />
               ) : (
-                <X
-                  aria-label={t("failed")}
-                  className="mt-0.5 size-4 shrink-0"
-                />
+                <X aria-label={t("failed")} className="mt-1 size-4 shrink-0" />
               )}
               <span className="min-w-0">
                 <span className={cn(!check.pass && "font-medium")}>
@@ -171,7 +168,7 @@ export function EvalCaseResult({
               <li
                 key={index}
                 className={cn(
-                  "rounded-md border px-2 py-0.5 font-mono text-xs",
+                  "rounded-md border px-2 py-1 font-mono text-xs",
                   call.status === "FAILED" && "border-foreground border-dashed",
                 )}
               >

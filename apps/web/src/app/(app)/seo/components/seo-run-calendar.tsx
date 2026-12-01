@@ -131,11 +131,11 @@ export function SeoRunCalendar({
               setOpen(false);
           }}
         />
-        <div className="flex min-h-10 items-center justify-between gap-4 border-t px-3 text-xs">
-          <span className="text-muted-foreground flex items-center gap-1.5">
+        <div className="flex min-h-12 items-center justify-between gap-4 border-t px-3 text-xs">
+          <span className="text-muted-foreground flex items-center gap-2">
             <span
               aria-hidden
-              className="bg-muted-foreground size-1.5 rounded-full"
+              className="bg-muted-foreground size-2 rounded-full"
             />
             {t("checkDay")}
           </span>

@@ -123,15 +123,15 @@ export function TaskProjectSelect({
           aria-describedby={describedBy}
           className={cn(
             variant === "chip"
-              ? "h-7 w-auto max-w-56 justify-start gap-1.5 rounded-full px-2.5 text-xs font-medium"
+              ? "h-8 w-auto max-w-56 justify-start gap-2 rounded-full px-3 text-xs font-medium"
               : variant === "crumb"
-                ? "text-foreground h-7 w-auto max-w-56 justify-start gap-1.5 rounded-md px-2 text-sm font-medium"
+                ? "text-foreground h-8 w-auto max-w-56 justify-start gap-2 rounded-md px-2 text-sm font-medium"
                 : "w-full justify-between gap-2",
           )}
         >
           <span
             className={cn(
-              "flex min-w-0 items-center gap-1.5",
+              "flex min-w-0 items-center gap-2",
               variant === "field" && "flex-1 gap-2",
             )}
           >
@@ -141,11 +141,11 @@ export function TaskProjectSelect({
                 logo={selectedProject.logo}
                 className={cn(
                   "shrink-0",
-                  variant === "field" ? "size-5" : "size-4",
+                  variant === "field" ? "size-6" : "size-4",
                 )}
               />
             ) : variant !== "field" ? (
-              <FolderKanban className="size-3.5 shrink-0" aria-hidden />
+              <FolderKanban className="size-4 shrink-0" aria-hidden />
             ) : null}
             <span
               className={cn(
@@ -159,7 +159,7 @@ export function TaskProjectSelect({
           <ChevronsUpDown
             className={cn(
               "shrink-0 opacity-50",
-              variant === "field" ? "size-4" : "size-3.5",
+              variant === "field" ? "size-4" : "size-4",
             )}
             aria-hidden
           />
@@ -212,7 +212,7 @@ export function TaskProjectSelect({
                 <ProjectAvatar
                   name={project.name}
                   logo={project.logo}
-                  className="size-5 shrink-0"
+                  className="size-6 shrink-0"
                 />
                 <span className="flex-1 truncate">{project.name}</span>
                 <Check

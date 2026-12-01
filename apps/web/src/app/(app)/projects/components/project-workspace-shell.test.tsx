@@ -95,7 +95,7 @@ describe("the project detail layout", () => {
     // 16px rows join the name to what follows it; 56px keeps the header's
     // actions clear of the rail.
     expect(grid.classList).toContain("gap-y-4");
-    expect(grid.classList).toContain("xl:gap-x-14");
+    expect(grid.classList).toContain("xl:gap-x-16");
     // In one column the tabs follow the name: no rail between them.
     const tabsBlock = tabsBlockOf();
     expect(tabsBlock.classList).not.toContain("max-xl:mt-4");

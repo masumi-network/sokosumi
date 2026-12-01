@@ -260,13 +260,13 @@ export function StatusMarker({
       <span
         aria-hidden
         className={cn(
-          "inline-flex size-3.5 shrink-0 items-center justify-center rounded-full",
+          "inline-flex size-4 shrink-0 items-center justify-center rounded-full",
           style.disc,
         )}
       >
         <Icon
           strokeWidth={2.75}
-          className={cn("size-2.5", style.mark, spinning)}
+          className={cn("size-3", style.mark, spinning)}
         />
       </span>
     );
@@ -280,7 +280,7 @@ export function StatusMarker({
       // measured above the light side's floor.
       strokeWidth={2.25}
       className={cn(
-        "size-3.5 shrink-0 transition-colors duration-200",
+        "size-4 shrink-0 transition-colors duration-200",
         tone ?? style.mark,
         spinning,
       )}

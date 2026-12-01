@@ -63,16 +63,16 @@ describe("SocialNewPostMenu", () => {
     setup();
 
     const trigger = screen.getByRole("button", { name: "New post" });
-    expect(trigger).toHaveClass("h-11", "shrink-0", "md:h-10");
-    expect(trigger).not.toHaveClass("size-14");
+    expect(trigger).toHaveClass("h-12", "shrink-0", "md:h-12");
+    expect(trigger).not.toHaveClass("size-16");
 
     await user.click(trigger);
     expect(screen.getByRole("menuitem", { name: /Manual post/ })).toHaveClass(
-      "min-h-11",
+      "min-h-12",
     );
     expect(
       screen.getByRole("menuitem", { name: /Post with Soko Bot/ }),
-    ).toHaveClass("min-h-11");
+    ).toHaveClass("min-h-12");
   });
 
   it("turns a calendar day's request into a project pick that keeps the day", () => {

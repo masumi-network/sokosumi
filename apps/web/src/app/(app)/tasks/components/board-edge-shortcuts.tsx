@@ -85,7 +85,7 @@ export function BoardEdgeShortcuts({ columns }: { columns: EdgeColumn[] }) {
       {hidden.length > 0 && (
         <nav
           aria-label={t("label")}
-          className="ml-auto flex w-max items-center gap-1.5"
+          className="ml-auto flex w-max items-center gap-2"
         >
           {hidden.map((column) => (
             <Button
@@ -94,7 +94,7 @@ export function BoardEdgeShortcuts({ columns }: { columns: EdgeColumn[] }) {
               variant="outline"
               size="sm"
               // The row clips outside it: the focus ring goes inside the pill.
-              className="h-7 gap-1.5 rounded-full px-2.5 text-xs focus-visible:ring-0 focus-visible:ring-offset-0 focus-visible:inset-ring-2 focus-visible:inset-ring-ring"
+              className="h-8 gap-2 rounded-full px-3 text-xs focus-visible:ring-0 focus-visible:ring-offset-0 focus-visible:inset-ring-2 focus-visible:inset-ring-ring"
               onClick={() => show(column.id)}
               // Tab does not scroll this row on its own: keep the focused
               // shortcut in view on a narrow screen.
@@ -119,7 +119,7 @@ export function BoardEdgeShortcuts({ columns }: { columns: EdgeColumn[] }) {
               <span className="text-muted-foreground tabular-nums" aria-hidden>
                 {column.count}
               </span>
-              <ChevronRight aria-hidden className="size-3.5" />
+              <ChevronRight aria-hidden className="size-4" />
             </Button>
           ))}
         </nav>

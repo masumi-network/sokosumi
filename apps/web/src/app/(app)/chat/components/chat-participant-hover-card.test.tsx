@@ -319,7 +319,7 @@ describe("ChatParticipantHoverCard", () => {
       <div className="flex" style={{ display: "flex", height: 400 }}>
         <ChatParticipantHoverCard
           profile={humanProfile}
-          className="mt-0.5 shrink-0"
+          className="mt-1 shrink-0"
         >
           <span
             data-testid="avatar-hit-target"

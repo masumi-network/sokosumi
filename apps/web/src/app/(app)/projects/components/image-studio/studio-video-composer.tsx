@@ -64,7 +64,7 @@ export function videoSettingsFor(
 }
 
 const TRIGGER_CLASS =
-  "text-muted-foreground hover:text-foreground h-8 max-w-[min(16rem,100%)] min-w-0 gap-1.5 px-2 text-sm font-medium";
+  "text-muted-foreground hover:text-foreground h-8 max-w-[min(16rem,100%)] min-w-0 gap-2 px-2 text-sm font-medium";
 
 function chipClass(active: boolean): string {
   return cn(
@@ -167,10 +167,10 @@ export function StudioVideoComposer({
                 <span className="text-muted-foreground text-xs font-medium">
                   {labels.animating}
                 </span>
-                <span className="border-border flex items-center gap-1.5 rounded-md border py-0.5 pr-2 pl-0.5 text-xs">
+                <span className="border-border flex items-center gap-2 rounded-md border py-1 pr-2 pl-1 text-xs">
                   <img
                     alt=""
-                    className="size-5 rounded-sm object-cover"
+                    className="size-6 rounded-sm object-cover"
                     src={assetContentUrl(source)}
                   />
                   v{source.version}
@@ -182,7 +182,7 @@ export function StudioVideoComposer({
                   size="icon"
                   variant="ghost"
                 >
-                  <X aria-hidden className="size-3.5" />
+                  <X aria-hidden className="size-4" />
                   <span className="sr-only">{labels.stopAnimating}</span>
                 </Button>
               </div>
@@ -200,7 +200,7 @@ export function StudioVideoComposer({
         sendAriaLabel={labels.generateVideo}
         sendDisabled={!ready}
         toolbarStart={
-          <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5">
+          <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
             {modeSwitch}
             <Popover>
               <PopoverTrigger asChild>
@@ -216,7 +216,7 @@ export function StudioVideoComposer({
                   </span>
                   <ChevronDown
                     aria-hidden
-                    className="text-muted-foreground size-3.5"
+                    className="text-muted-foreground size-4"
                   />
                 </Button>
               </PopoverTrigger>
@@ -323,7 +323,7 @@ function Row({
       <span className="text-muted-foreground w-20 shrink-0 text-xs font-medium">
         {label}
       </span>
-      <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+      <div className="flex min-w-0 flex-wrap items-center gap-2">
         {children}
       </div>
     </div>
@@ -338,7 +338,7 @@ function Row({
  * Desktop is untouched.
  */
 const MODE_TAP_TARGET_CLASS =
-  "relative max-md:after:absolute max-md:after:inset-[min(0px,calc((100%_-_var(--spacing)*11)_/_2))]";
+  "relative max-md:after:absolute max-md:after:inset-[min(0px,calc((100%_-_var(--spacing)*12)_/_2))]";
 
 /** Image or Video: which composer is docked. */
 export function StudioModeSwitch({

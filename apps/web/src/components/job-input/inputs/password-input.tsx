@@ -26,7 +26,7 @@ export function PasswordInput({
         id={id}
         placeholder={jobInputSchema.data?.placeholder ?? undefined}
         type={isVisible ? "text" : "password"}
-        className="pr-10"
+        className="pr-12"
         {...field}
         {...controlProps}
         value={typeof field.value === "string" ? field.value : ""}

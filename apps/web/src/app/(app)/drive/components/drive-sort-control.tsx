@@ -143,7 +143,7 @@ export function DriveSortControl({
             type="button"
             size="sm"
             variant="outline"
-            className="gap-1.5"
+            className="gap-2"
             aria-label={`${labels.sort}: ${activeLabel}, ${orderLabel}`}
             data-testid="files-sort-trigger"
           >

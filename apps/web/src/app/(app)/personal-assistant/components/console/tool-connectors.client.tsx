@@ -316,12 +316,12 @@ function SearchPlaceholder({ query }: { query: string }) {
               index >= POPULAR_SHOWN_ON_PHONE && "max-sm:hidden",
             )}
           >
-            <Skeleton className="size-9 shrink-0" />
+            <Skeleton className="size-8 shrink-0" />
             {/* A real card's line boxes: name (text-sm) over a two-line
                 caption (text-xs), then its Connect button. */}
             <div className="min-w-0 flex-1">
-              <div className="flex h-5 items-center">
-                <Skeleton className="h-3.5 w-24" />
+              <div className="flex h-6 items-center">
+                <Skeleton className="h-4 w-24" />
               </div>
               <div className="flex h-4 items-center">
                 <Skeleton className="h-3 w-full max-w-40" />
@@ -391,7 +391,7 @@ function ConnectorAction({
           aria-label={`${t("manage")} ${connector.name}`}
         >
           {t("manage")}
-          <ChevronDown aria-hidden className="size-3.5" />
+          <ChevronDown aria-hidden className="size-4" />
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end">
@@ -419,11 +419,11 @@ function ProviderMark({
   const Logo = SOKO_BOT_PROVIDER_LOGOS[provider];
   return (
     // A light chip in both themes: many marks (GitHub, Notion) are black.
-    <span className="bg-background dark:bg-foreground flex size-9 shrink-0 items-center justify-center rounded-md border dark:border-transparent">
+    <span className="bg-background dark:bg-foreground flex size-8 shrink-0 items-center justify-center rounded-md border dark:border-transparent">
       {Logo ? (
-        <Logo className="size-5" />
+        <Logo className="size-6" />
       ) : logoUrl ? (
-        <img src={logoUrl} alt="" className="size-5 object-contain" />
+        <img src={logoUrl} alt="" className="size-6 object-contain" />
       ) : (
         <span className="text-muted-foreground text-sm font-medium">
           {name.slice(0, 1).toUpperCase()}
@@ -440,7 +440,7 @@ function StateDot({ integration }: { integration: SokoBotIntegration | null }) {
     <span
       aria-hidden
       className={cn(
-        "mr-1.5 mb-px inline-block size-1.5 rounded-full align-middle",
+        "mr-2 mb-px inline-block size-2 rounded-full align-middle",
         broken
           ? "bg-semantic-destructive"
           : integration.status === "PENDING"

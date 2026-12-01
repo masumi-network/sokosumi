@@ -17,9 +17,8 @@ export function mobileCreateFabBottom(isApple: boolean): string {
 
 /**
  * List scroll padding so the last row clears the floating create FAB
- * (`size-14` + 1rem gap). Separate from tab-bar spacer
+ * (`size-16` + 1rem gap). Separate from tab-bar spacer
  * (`chatMobileTabBarClearance` / `CHAT_MOBILE_TAB_BAR_CLEARANCE*`).
  * `md:pb-0` keeps desktop list padding unchanged when the class is always applied.
  */
-export const LIST_MOBILE_CREATE_FAB_CLEARANCE =
-  "pb-[calc(3.5rem+1rem)] md:pb-0" as const;
+export const LIST_MOBILE_CREATE_FAB_CLEARANCE = "pb-20 md:pb-0" as const;

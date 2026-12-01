@@ -20,14 +20,14 @@ export function CatchUpPlaceholder({ children }: { children?: ReactNode }) {
       // Without a label (the sync loading shell has no i18n) it is decoration.
       aria-hidden={children ? undefined : true}
     >
-      <div className={cn(HOLDER_ITEM_CLASS, "p-4 md:p-5")}>
+      <div className={cn(HOLDER_ITEM_CLASS, "p-4 md:p-6")}>
         <div
           className="flex flex-col gap-2"
           aria-busy={children ? true : undefined}
         >
           {children}
-          <Skeleton className="h-5 w-full" />
-          <Skeleton className="h-5 w-4/5" />
+          <Skeleton className="h-6 w-full" />
+          <Skeleton className="h-6 w-4/5" />
           <Skeleton className="mt-4 h-12 w-full" />
           <Skeleton className="h-12 w-full" />
         </div>

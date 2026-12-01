@@ -25,12 +25,12 @@ export function BalanceBillingPortalLink({
       className="group h-auto w-full justify-start gap-3 rounded-lg p-3 text-left press has-[>svg]:px-3"
     >
       <a href={href} target="_blank" rel="noopener noreferrer">
-        <span className="flex size-10 shrink-0 items-center justify-center rounded-lg bg-muted text-foreground">
-          <ReceiptText className="size-5" />
+        <span className="flex size-12 shrink-0 items-center justify-center rounded-lg bg-muted text-foreground">
+          <ReceiptText className="size-6" />
         </span>
         <span className="flex min-w-0 flex-1 flex-col gap-1">
           <span className="font-semibold text-foreground">{label}</span>
-          <span className="text-muted-foreground text-sm leading-snug whitespace-normal">
+          <span className="text-muted-foreground text-sm leading-5 whitespace-normal">
             {description}
           </span>
         </span>

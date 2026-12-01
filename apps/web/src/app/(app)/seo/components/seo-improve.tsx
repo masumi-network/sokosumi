@@ -92,7 +92,7 @@ export function SeoImproveDialog({ model }: { model: SeoWorkspaceModel }) {
           {/* Setup actions stay with their missing data source. With no gap the disclosure takes no room. */}
           {gaps.length ? (
             <details className="border-t">
-              <SeoFoldSummary className="min-h-11 justify-between text-sm font-medium">
+              <SeoFoldSummary className="min-h-12 justify-between text-sm font-medium">
                 {t("gaps.title")}
               </SeoFoldSummary>
               <ul className={SEO_ROW_LIST_CLASS}>

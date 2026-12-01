@@ -72,7 +72,7 @@ export function DataRoomSettingsPanel({
 
   return (
     <form
-      className={cn(HOLDER_ITEM_CLASS, "grid gap-5 p-4")}
+      className={cn(HOLDER_ITEM_CLASS, "grid gap-6 p-4")}
       onSubmit={async (event) => {
         event.preventDefault();
         setBusy(true);
@@ -103,7 +103,7 @@ export function DataRoomSettingsPanel({
         }
       }}
     >
-      <div className="grid gap-1.5">
+      <div className="grid gap-2">
         <Label htmlFor={ids.title}>{t("titleLabel")}</Label>
         <Input
           id={ids.title}
@@ -113,7 +113,7 @@ export function DataRoomSettingsPanel({
         />
       </div>
 
-      <div className="grid gap-1.5">
+      <div className="grid gap-2">
         <Label htmlFor={ids.welcome}>{t("welcomeLabel")}</Label>
         <Textarea
           id={ids.welcome}
@@ -125,7 +125,7 @@ export function DataRoomSettingsPanel({
         <p className="text-muted-foreground text-xs">{t("welcomeHint")}</p>
       </div>
 
-      <div className="grid gap-1.5">
+      <div className="grid gap-2">
         <Label htmlFor={ids.logo}>{t("logoLabel")}</Label>
         <Select value={logoFileId} onValueChange={setLogoFileId}>
           <SelectTrigger id={ids.logo} className="w-72">
@@ -143,7 +143,7 @@ export function DataRoomSettingsPanel({
         <p className="text-muted-foreground text-xs">{t("logoHint")}</p>
       </div>
 
-      <div className="grid gap-1.5">
+      <div className="grid gap-2">
         <Label htmlFor={ids.domains}>{t("domainsLabel")}</Label>
         <Input
           id={ids.domains}
@@ -154,7 +154,7 @@ export function DataRoomSettingsPanel({
         <p className="text-muted-foreground text-xs">{t("domainsHint")}</p>
       </div>
 
-      <div className="grid gap-1.5">
+      <div className="grid gap-2">
         <Label htmlFor={ids.expires}>{t("expiresLabel")}</Label>
         <DataRoomDateField
           id={ids.expires}
@@ -209,7 +209,7 @@ function SettingSwitch({
 }) {
   return (
     <div className="flex items-start justify-between gap-4">
-      <div className="grid gap-0.5">
+      <div className="grid gap-1">
         <Label htmlFor={id}>{label}</Label>
         <p className="text-muted-foreground text-xs">{hint}</p>
       </div>

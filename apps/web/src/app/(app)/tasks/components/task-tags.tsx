@@ -77,7 +77,7 @@ function TagsChecking({ className }: { className?: string }) {
         className,
       )}
     >
-      <Clock aria-hidden className="size-3.5 shrink-0" />
+      <Clock aria-hidden className="size-4 shrink-0" />
       {t("checking")}
     </p>
   );
@@ -154,7 +154,7 @@ export function TaskTags({
                 variant="ghost"
                 size="sm"
                 className={cn(
-                  "relative z-10 min-h-6 px-1.5 text-xs",
+                  "relative z-10 min-h-6 px-2 text-xs",
                   quiet && "text-muted-foreground",
                   // On a card's one-line row the count keeps one fixed height.
                   compact && "h-6",

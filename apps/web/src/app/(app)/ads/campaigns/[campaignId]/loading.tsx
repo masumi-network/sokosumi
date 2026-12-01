@@ -17,10 +17,10 @@ export default async function AdsCampaignDetailsLoading() {
         role="status"
       >
         <span className="sr-only">{t("loading")}</span>
-        <div aria-hidden className="flex flex-col gap-10">
+        <div aria-hidden className="flex flex-col gap-12">
           <div className="flex flex-col gap-3">
-            <Skeleton className="h-5 w-40" />
-            <Skeleton className="h-9 w-72 max-w-full" />
+            <Skeleton className="h-6 w-40" />
+            <Skeleton className="h-8 w-72 max-w-full" />
           </div>
           <div className="grid grid-cols-2 gap-6 sm:grid-cols-3">
             {Array.from({ length: 6 }, (_, index) => (

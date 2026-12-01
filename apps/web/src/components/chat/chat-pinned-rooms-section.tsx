@@ -62,9 +62,9 @@ export function PinnedRoomsSection({
               onClick={onToggleReorder}
             >
               {isReorderingPinned ? (
-                <Check className="size-4 md:size-3.5" aria-hidden />
+                <Check className="size-4 md:size-4" aria-hidden />
               ) : (
-                <ArrowUpDown className="size-4 md:size-3.5" aria-hidden />
+                <ArrowUpDown className="size-4 md:size-4" aria-hidden />
               )}
             </button>
           ) : undefined

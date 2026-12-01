@@ -96,7 +96,7 @@ export function SeoActionDetail({
       <div className="space-y-2 border-b px-6 pt-6 pb-4">
         <DialogTitle
           lang="en"
-          className="pe-8 text-lg leading-snug font-semibold break-words"
+          className="pe-8 text-lg leading-6 font-semibold break-words"
         >
           {action.title}
         </DialogTitle>
@@ -134,7 +134,7 @@ export function SeoActionDetail({
         />
         {/* The severity of the issue, the plan's rating of its step, the state and the effort describe the action;
             they stand under its page, not over its title. */}
-        <div lang="en" className="flex flex-wrap items-center gap-1.5">
+        <div lang="en" className="flex flex-wrap items-center gap-2">
           {severity ? (
             <Chip
               className={tint.fill}
@@ -192,7 +192,7 @@ export function SeoActionDetail({
         </div>
         {/* What each level means, in words: a touch and a keyboard cannot hover a caption for its hint. */}
         {severity || priority ? (
-          <div className="text-muted-foreground space-y-0.5 text-xs">
+          <div className="text-muted-foreground space-y-1 text-xs">
             {severity ? (
               <p lang="en">{report(`severityHint.${severity}`)}</p>
             ) : null}
@@ -232,7 +232,7 @@ export function SeoActionDetail({
       </div>
       {/* The body gives up its room first, down to a floor: on a very short screen the whole dialog scrolls, so
           the buttons at the foot stay in reach. */}
-      <div className="min-h-32 space-y-6 overflow-y-auto px-6 py-5 text-sm">
+      <div className="min-h-32 space-y-6 overflow-y-auto px-6 py-6 text-sm">
         {action.decision && (
           <h3 className="font-semibold" lang="en">
             {report("actions.why")}
@@ -295,7 +295,7 @@ export function SeoActionDetail({
                   <SeoCopyButton
                     text={action.edit.after}
                     label={t("actions.copyFix")}
-                    className="h-7"
+                    className="h-8"
                   />
                 }
               >
@@ -337,7 +337,7 @@ export function SeoActionDetail({
                     <SeoCopyButton
                       text={action.bodyDraft.after}
                       label={t("actions.copyDraft")}
-                      className="h-7"
+                      className="h-8"
                     />
                   }
                 >
@@ -450,7 +450,7 @@ export function SeoActionDetail({
             )}
             {references.length > 0 && (
               <details>
-                <SeoFoldSummary className="text-muted-foreground min-h-10 w-fit text-sm">
+                <SeoFoldSummary className="text-muted-foreground min-h-12 w-fit text-sm">
                   {report("actions.sourceRecords", {
                     count: references.length,
                   })}
@@ -545,14 +545,14 @@ function Chip({
     <span
       title={title}
       className={cn(
-        "inline-flex h-6 max-w-full items-center gap-1.5 rounded-full px-2.5 text-xs font-medium",
+        "inline-flex h-6 max-w-full items-center gap-2 rounded-full px-3 text-xs font-medium",
         className,
       )}
     >
       {mark ? (
         <span
           aria-hidden
-          className={cn("size-1.5 shrink-0 rounded-full", mark)}
+          className={cn("size-2 shrink-0 rounded-full", mark)}
         />
       ) : null}
       {/* The ellipsis needs a block of text: a flex box cuts its text with none. */}
@@ -572,8 +572,8 @@ function ChangeBox({
   children: ReactNode;
 }) {
   return (
-    <div className="space-y-1.5">
-      <div className="flex min-h-7 items-center justify-between gap-2">
+    <div className="space-y-2">
+      <div className="flex min-h-8 items-center justify-between gap-2">
         <p lang="en" className="text-muted-foreground text-xs font-medium">
           {label}
         </p>
@@ -592,7 +592,7 @@ function DetailPart({
   children: ReactNode;
 }) {
   return (
-    <section className="space-y-1.5">
+    <section className="space-y-2">
       <h3 lang="en" className="font-semibold">
         {title}
       </h3>

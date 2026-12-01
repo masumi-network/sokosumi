@@ -126,7 +126,7 @@ export function ComposerFormatToolbar({
       role="toolbar"
       aria-label={t("format")}
       className={cn(
-        "app-scrollbar border-border bg-card-background flex max-w-full items-center gap-0.5 overflow-x-auto border-b px-2 py-1.5",
+        "app-scrollbar border-border bg-card-background flex max-w-full items-center gap-1 overflow-x-auto border-b px-2 py-2",
         className,
       )}
     >
@@ -139,7 +139,7 @@ export function ComposerFormatToolbar({
             variant="ghost"
             size="icon"
             className={cn(
-              "text-muted-foreground size-10 md:size-8 shrink-0 rounded-md",
+              "text-muted-foreground size-12 md:size-8 shrink-0 rounded-md",
               isActive && "bg-muted text-foreground",
             )}
             title={t(tool.labelKey)}

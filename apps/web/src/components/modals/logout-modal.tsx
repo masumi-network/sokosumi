@@ -63,7 +63,7 @@ export default function LogoutModal({
             {t("description", { email: user?.email ?? "" })}
           </DialogDescription>
         </DialogHeader>
-        <DialogFooter className="block space-y-1.5">
+        <DialogFooter className="block space-y-2">
           <DialogClose asChild>
             <Button
               variant="primary"

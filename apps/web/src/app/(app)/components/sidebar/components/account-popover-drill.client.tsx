@@ -54,7 +54,7 @@ function DrillRow({
       variant="ghost"
       size="sm"
       onClick={onClick}
-      className={cn(ACCOUNT_MENU_ROW_CLASS, "h-11 md:h-8")}
+      className={cn(ACCOUNT_MENU_ROW_CLASS, "h-12 md:h-8")}
     >
       {icon}
       <span className="min-w-0 flex-1 truncate text-left">{label}</span>

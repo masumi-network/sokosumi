@@ -12,7 +12,7 @@ const BULLET_KEYS = ["bullet1", "bullet2", "bullet3"] as const;
  * Marketing proof on the auth photo. Server-only so copy is in the first HTML.
  *
  * Diagonal composition: claim + proof top-left, endorsement pinned bottom-right
- * at the same inset as the Kanji mark (`p-10` / `xl:p-12`). Scrims and quote sit
+ * at the same inset as the Kanji mark (`p-12` / `xl:p-12`). Scrims and quote sit
  * on a static layer so overflow scroll of the copy does not drag them off the
  * photo.
  */
@@ -43,22 +43,22 @@ export default async function AuthAside() {
 
       <div
         data-testid="auth-aside-scroll"
-        className="app-scrollbar absolute inset-0 z-10 overflow-y-auto p-10 xl:p-12"
+        className="app-scrollbar absolute inset-0 z-10 overflow-y-auto p-12 xl:p-12"
       >
         <div className="relative z-10 max-w-md">
           <h2
             id="auth-aside-title"
-            className="font-medium text-4xl text-on-media leading-[1.05] tracking-tight xl:text-5xl"
+            className="font-medium text-4xl text-on-media leading-9 xl:leading-12 tracking-tight xl:text-5xl"
           >
             <span className="block">{t("titleLine1")}</span>
             <span className="block">{t("titleLine2")}</span>
           </h2>
 
-          <ul className="mt-10 border-on-media-tertiary border-t">
+          <ul className="mt-12 border-on-media-tertiary border-t">
             {BULLET_KEYS.map((key) => (
               <li
                 key={key}
-                className="border-on-media-tertiary border-b py-3.5 text-base text-on-media-muted leading-snug"
+                className="border-on-media-tertiary border-b py-4 text-base text-on-media-muted leading-6"
               >
                 {t(key)}
               </li>
@@ -67,7 +67,7 @@ export default async function AuthAside() {
 
           <section
             data-testid="auth-aside-logos"
-            className="group mt-10 rounded-sm"
+            className="group mt-12 rounded-sm"
             aria-labelledby="auth-customer-logos-label"
           >
             <div className="flex items-baseline justify-between gap-3">
@@ -79,7 +79,7 @@ export default async function AuthAside() {
               </p>
               <button
                 type="button"
-                className="sr-only rounded-sm text-on-media text-xs focus:not-sr-only focus:px-1.5 focus:py-0.5 focus:ring-2 focus:ring-on-media"
+                className="sr-only rounded-sm text-on-media text-xs focus:not-sr-only focus:px-2 focus:py-1 focus:ring-2 focus:ring-on-media"
               >
                 {t("pauseLogos")}
               </button>
@@ -113,12 +113,12 @@ export default async function AuthAside() {
 
       <figure
         data-testid="auth-aside-quote"
-        className="absolute right-10 bottom-10 z-10 max-w-md text-right xl:right-12 xl:bottom-12"
+        className="absolute right-12 bottom-12 z-10 max-w-md text-right xl:right-12 xl:bottom-12"
       >
-        <blockquote className="text-balance text-lg text-on-media leading-snug">
+        <blockquote className="text-balance text-lg text-on-media leading-6">
           {t("quote")}
         </blockquote>
-        <figcaption className="mt-5 flex items-center justify-end gap-3 text-sm">
+        <figcaption className="mt-6 flex items-center justify-end gap-3 text-sm">
           <Image
             src="/images/auth/florian-haller.webp"
             alt=""

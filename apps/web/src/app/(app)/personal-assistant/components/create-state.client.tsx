@@ -295,7 +295,7 @@ export function CreateState({
               code={avatarCode}
               state="idle"
               size={40}
-              className="ring-border -me-2 size-10 rounded-full ring-1"
+              className="ring-border -me-2 size-12 rounded-full ring-1"
             />
           ) : null}
           {/* While the mini shows, Back keeps only its icon, so Create keeps

@@ -64,7 +64,7 @@ export async function FleetHealthSummary({ summary }: FleetHealthSummaryProps) {
     <div className="space-y-3">
       <dl className="grid grid-cols-2 divide-x divide-y rounded-md border lg:grid-cols-4 lg:divide-y-0">
         {counters.map((counter) => (
-          <div key={counter.key} className="space-y-0.5 px-4 py-3">
+          <div key={counter.key} className="space-y-1 px-4 py-3">
             <dt className="text-muted-foreground text-xs">{t(counter.key)}</dt>
             <dd
               className={cn(

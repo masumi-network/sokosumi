@@ -117,7 +117,7 @@ export function TableAttachDialog({
         <div className="relative">
           <Search
             aria-hidden
-            className="text-muted-foreground absolute left-2.5 top-1/2 size-4 -translate-y-1/2"
+            className="text-muted-foreground absolute left-3 top-1/2 size-4 -translate-y-1/2"
           />
           <Input
             type="search"
@@ -203,7 +203,7 @@ function TableSkeleton() {
     <div className="space-y-1">
       {Array.from({ length: 3 }, (_, index) => (
         <div key={index} className="flex items-center gap-3 p-3">
-          <Skeleton className="size-5 rounded" />
+          <Skeleton className="size-6 rounded" />
           <Skeleton className="h-4 w-40" />
         </div>
       ))}
@@ -256,7 +256,7 @@ function TableOption({
         onChange={onSelect}
         className="sr-only"
       />
-      <Table2 aria-hidden className="text-muted-foreground size-5 shrink-0" />
+      <Table2 aria-hidden className="text-muted-foreground size-6 shrink-0" />
       <span className="flex min-w-0 flex-1 flex-col">
         <span className="truncate font-medium">{table.title}</span>
         <span className="text-muted-foreground text-xs">

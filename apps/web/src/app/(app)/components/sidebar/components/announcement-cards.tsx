@@ -35,7 +35,7 @@ export default function AnnouncementCards() {
             <button
               type="button"
               onClick={() => openNotice(notice)}
-              className="block pr-6 text-left text-base leading-tight font-bold tracking-[-0.02em] outline-hidden after:absolute after:inset-0 after:rounded-lg focus-visible:after:ring-2 focus-visible:after:ring-current"
+              className="block pr-6 text-left text-base leading-5 font-bold tracking-[-0.02em] outline-hidden after:absolute after:inset-0 after:rounded-lg focus-visible:after:ring-2 focus-visible:after:ring-current"
             >
               {title}
             </button>
@@ -45,7 +45,7 @@ export default function AnnouncementCards() {
               </p>
             ) : null}
             <span className="mt-3 flex">
-              <span className="bg-primary text-primary-foreground inline-flex h-7 items-center rounded-full px-3 text-xs font-semibold">
+              <span className="bg-primary text-primary-foreground inline-flex h-8 items-center rounded-full px-3 text-xs font-semibold">
                 {t("actions.seeMore")}
               </span>
             </span>
@@ -54,7 +54,7 @@ export default function AnnouncementCards() {
             type="button"
             onClick={() => dismissNotice(notice)}
             aria-label={t("actions.close")}
-            className="press hit-area bg-background absolute top-1.5 right-1.5 z-10 flex size-7 items-center justify-center rounded-full opacity-80 transition-opacity hover:opacity-100 focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-current focus-visible:outline-hidden"
+            className="press hit-area bg-background absolute top-2 right-2 z-10 flex size-8 items-center justify-center rounded-full opacity-80 transition-opacity hover:opacity-100 focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-current focus-visible:outline-hidden"
           >
             <X className="size-4" />
           </button>

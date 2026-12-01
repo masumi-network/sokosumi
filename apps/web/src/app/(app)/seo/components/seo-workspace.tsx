@@ -261,7 +261,7 @@ export function SeoWorkspace({
   return (
     // Phone buttons and fields are at least 40 px tall; the tab row keeps its 36 px bar.
     // The space under the last row keeps it clear of the floating button.
-    <div className="space-y-6 pb-16 [&_details[open]>:not(summary)]:content-rise max-sm:[&_[data-slot=button]]:min-h-10 max-sm:[&_[data-slot=dropdown-menu-trigger]]:min-h-10 max-sm:[&_[data-slot=input]]:min-h-10 max-sm:[&_[data-slot=select-trigger]]:min-h-10">
+    <div className="space-y-6 pb-16 [&_details[open]>:not(summary)]:content-rise max-sm:[&_[data-slot=button]]:min-h-12 max-sm:[&_[data-slot=dropdown-menu-trigger]]:min-h-12 max-sm:[&_[data-slot=input]]:min-h-12 max-sm:[&_[data-slot=select-trigger]]:min-h-12">
       {/* The actions sit on the title row, centred to it, and the pages line has its own row under both: the
           header is as tall on every tab, on every screen. */}
       {/* The checks card stands as far under the header as the tabs stand under the card: 20 px, 16 px on a phone,
@@ -273,7 +273,7 @@ export function SeoWorkspace({
           checksCard &&
             !noticeShown &&
             !model.result.isError &&
-            "mb-5 max-sm:mb-4",
+            "mb-6 max-sm:mb-4",
         )}
       >
         <div className="contents">
@@ -281,7 +281,7 @@ export function SeoWorkspace({
             href={seoIndexHref(listProjectId)}
             // A way back, not a link in a sentence: a chevron and quiet words, no underline. The chevron hangs
             // left, so the words start where the title starts.
-            className="text-muted-foreground hover:text-foreground focus-visible:ring-ring hit-area -ms-1 col-span-2 mb-1 inline-flex w-fit items-center gap-0.5 justify-self-start rounded-sm text-sm transition-colors outline-none focus-visible:ring-2 max-sm:mb-1.5"
+            className="text-muted-foreground hover:text-foreground focus-visible:ring-ring hit-area -ms-1 col-span-2 mb-1 inline-flex w-fit items-center gap-1 justify-self-start rounded-sm text-sm transition-colors outline-none focus-visible:ring-2 max-sm:mb-2"
           >
             <ChevronLeft aria-hidden className="size-4" />
             {t("audits.all")}
@@ -372,7 +372,7 @@ export function SeoWorkspace({
             role="status"
             className="text-muted-foreground flex items-start gap-2 text-sm"
           >
-            <Info className="mt-0.5 size-4 shrink-0" />
+            <Info className="mt-1 size-4 shrink-0" />
             {t("historyLimited", { limit: model.data.history.limit })}
           </p>
         ) : null}
@@ -381,13 +381,13 @@ export function SeoWorkspace({
             id={SEO_DISPATCH_PAUSED_ID}
             className="text-muted-foreground flex items-start gap-2 text-sm"
           >
-            <Info className="mt-0.5 size-4 shrink-0" />
+            <Info className="mt-1 size-4 shrink-0" />
             {t("dispatchPaused")}
           </p>
         ) : null}
         {readOnlyNotice ? (
           <p className="text-muted-foreground flex items-start gap-2 text-sm">
-            <Eye className="mt-0.5 size-4 shrink-0" />
+            <Eye className="mt-1 size-4 shrink-0" />
             {t("readOnly")}
           </p>
         ) : null}
@@ -458,7 +458,7 @@ export function SeoWorkspace({
                 value={tab}
                 className={cn(
                   SEGMENTED_TAB_TRIGGER_CLASS_NAME,
-                  "gap-1.5 max-sm:min-h-9 max-sm:flex-1 max-sm:px-1.5",
+                  "gap-2 max-sm:min-h-8 max-sm:flex-1 max-sm:px-2",
                 )}
               >
                 <TabIcon tab={tab} />

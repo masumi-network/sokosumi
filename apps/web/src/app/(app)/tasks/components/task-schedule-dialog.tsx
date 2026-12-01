@@ -387,7 +387,7 @@ function TaskScheduleDialogForm({
             />
           </div>
 
-          <div className="space-y-4 border-t px-6 py-5 md:px-8">
+          <div className="space-y-4 border-t px-6 py-6 md:px-8">
             <input
               type="text"
               aria-label={t("name")}
@@ -395,7 +395,7 @@ function TaskScheduleDialogForm({
               value={name}
               onChange={(event) => setName(event.target.value)}
               autoComplete="off"
-              className="placeholder:text-muted-foreground w-full border-0 bg-transparent px-0 text-xl leading-tight font-semibold tracking-tight shadow-none outline-none"
+              className="placeholder:text-muted-foreground w-full border-0 bg-transparent px-0 text-xl leading-6 font-semibold tracking-tight shadow-none outline-none"
             />
             <FileUpload
               label={tNewTask("uploadFile")}
@@ -484,7 +484,7 @@ function TaskScheduleDialogForm({
                         )}
                         onClick={() => setIsPrivate((current) => !current)}
                       >
-                        <Lock className="size-3.5 shrink-0" aria-hidden />
+                        <Lock className="size-4 shrink-0" aria-hidden />
                         {tNewTask("privateLabel")}
                       </button>
                     </HoverCardTrigger>
@@ -515,7 +515,7 @@ function TaskScheduleDialogForm({
                   disabled={isSaving}
                   loading={isUploadingAttachments}
                 >
-                  <Paperclip className="size-3.5" aria-hidden />
+                  <Paperclip className="size-4" aria-hidden />
                   {tNewTask("uploadFile")}
                 </Button>
               </AttachmentSubmenu>
@@ -524,7 +524,7 @@ function TaskScheduleDialogForm({
 
           <section
             aria-labelledby={`${descriptionId}-when`}
-            className="space-y-4 border-t px-6 py-5 md:px-8"
+            className="space-y-4 border-t px-6 py-6 md:px-8"
           >
             <div className="space-y-1">
               <h3
@@ -566,7 +566,7 @@ function TaskScheduleDialogForm({
                     ? tWhen("next", { date: summary.runs[0] })
                     : tWhen("noNext")}
                   {summary.runs.length > 1 ? (
-                    <ChevronDown className="size-3.5" aria-hidden />
+                    <ChevronDown className="size-4" aria-hidden />
                   ) : null}
                 </button>
               </PopoverTrigger>

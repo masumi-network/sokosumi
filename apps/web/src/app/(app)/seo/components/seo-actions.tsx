@@ -87,7 +87,7 @@ export function SeoActions({
     />
   );
   return (
-    <div className="space-y-5">
+    <div className="space-y-6">
       <SeoSection
         title={t("actions.listTitle")}
         description={tracked ? t("actions.help") : undefined}
@@ -169,10 +169,10 @@ export function SeoActions({
         {/* The page details are what the checks measured on the pages: they close the list of what to do. */}
         {hasCheckDetails ? (
           <details className={HOLDER_ITEM_CLASS}>
-            <SeoFoldSummary className="min-h-11 justify-between px-4 py-2 text-sm font-medium">
+            <SeoFoldSummary className="min-h-12 justify-between px-4 py-2 text-sm font-medium">
               {t("actions.checkDetails")}
             </SeoFoldSummary>
-            <div className="min-w-0 space-y-5 border-t p-3 sm:p-4">
+            <div className="min-w-0 space-y-6 border-t p-3 sm:p-4">
               <SeoSummaryTiles workspace={model.data} filters={model.filters} />
               <SeoIndexStatus workspace={model.data} />
             </div>

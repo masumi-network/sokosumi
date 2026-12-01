@@ -1351,7 +1351,7 @@ function DrivePageWorkspace({
         type="button"
         size="sm"
         variant={facetFolderRoom ? "secondary" : "ghost"}
-        className="gap-1.5"
+        className="gap-2"
         data-testid="files-data-room-folder"
         aria-label={t("dataRoomFolderAction", { name: folderName })}
         onClick={() =>
@@ -1371,7 +1371,7 @@ function DrivePageWorkspace({
           type="button"
           size="sm"
           variant="ghost"
-          className="gap-1.5"
+          className="gap-2"
           data-testid="files-share-folder"
           aria-label={t("shareFolderAction", { name: folderName })}
           onClick={() =>
@@ -1397,7 +1397,7 @@ function DrivePageWorkspace({
         type="button"
         size="sm"
         variant="ghost"
-        className="gap-1.5"
+        className="gap-2"
         data-testid="files-rename-folder"
         aria-label={t("renameFolderAction", { name: folderName })}
         onClick={() => {
@@ -1412,7 +1412,7 @@ function DrivePageWorkspace({
         type="button"
         size="sm"
         variant="ghost"
-        className="gap-1.5"
+        className="gap-2"
         data-testid="files-move-folder"
         aria-label={t("moveFolderAction")}
         onClick={() => openMoveDialog(facetFolderItem)}
@@ -1424,7 +1424,7 @@ function DrivePageWorkspace({
         type="button"
         size="sm"
         variant="ghost"
-        className="text-semantic-destructive-solid gap-1.5"
+        className="text-semantic-destructive-solid gap-2"
         data-testid="files-delete-folder"
         aria-label={t("deleteFolderAction")}
         onClick={() => openDeleteDialog(facetFolderItem)}
@@ -1500,7 +1500,7 @@ function DrivePageWorkspace({
                     type="button"
                     size="icon"
                     variant="outline"
-                    className="size-11 shrink-0 @2xl:hidden"
+                    className="size-12 shrink-0 @2xl:hidden"
                     aria-label={t("moreActions")}
                     data-testid="files-mobile-actions"
                   >
@@ -1564,7 +1564,7 @@ function DrivePageWorkspace({
                   type="button"
                   size="sm"
                   variant="outline"
-                  className="gap-1.5"
+                  className="gap-2"
                   onClick={openCreateFolderDialog}
                 >
                   <FolderPlus className="size-4" aria-hidden />
@@ -1574,7 +1574,7 @@ function DrivePageWorkspace({
                   type="button"
                   size="sm"
                   variant="outline"
-                  className="gap-1.5"
+                  className="gap-2"
                   onClick={() => setLinkSheetDialogOpen(true)}
                 >
                   <FileSpreadsheet className="size-4" aria-hidden />
@@ -1591,7 +1591,7 @@ function DrivePageWorkspace({
                       type="button"
                       disabled={uploading}
                       size="sm"
-                      className="gap-1.5"
+                      className="gap-2"
                     >
                       <Upload className="size-4" aria-hidden />
                       {uploading
@@ -1715,7 +1715,7 @@ function DrivePageWorkspace({
                 taskIdParam !== null ? (
                   <span
                     aria-hidden
-                    className="absolute top-1 right-1 size-1.5 rounded-full bg-foreground ring-2 ring-background"
+                    className="absolute top-1 right-1 size-2 rounded-full bg-foreground ring-2 ring-background"
                   />
                 ) : null}
               </Button>
@@ -1853,7 +1853,7 @@ function DrivePageWorkspace({
                     onActivate={navigateToTasksRoot}
                   >
                     <div className={driveItemIconWellClass(layoutMode)}>
-                      <Folders className="text-foreground size-5" />
+                      <Folders className="text-foreground size-6" />
                     </div>
                     <DriveItemName
                       name={t("tasksFolder")}
@@ -1872,9 +1872,9 @@ function DrivePageWorkspace({
                     onActivate={() => navigateToProject(item.id)}
                   >
                     <div className={driveItemIconWellClass(layoutMode)}>
-                      <Folder className="text-muted-foreground size-5" />
+                      <Folder className="text-muted-foreground size-6" />
                     </div>
-                    <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+                    <div className="flex min-w-0 flex-1 flex-col gap-1">
                       <DriveItemName name={item.name} />
                       <div className={driveItemMetaMobileClass(layoutMode)}>
                         <span>
@@ -1909,9 +1909,9 @@ function DrivePageWorkspace({
                     onActivate={() => navigateToProject("null")}
                   >
                     <div className={driveItemIconWellClass(layoutMode)}>
-                      <Folder className="text-muted-foreground size-5" />
+                      <Folder className="text-muted-foreground size-6" />
                     </div>
-                    <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+                    <div className="flex min-w-0 flex-1 flex-col gap-1">
                       <DriveItemName name={t("noProject")} />
                       <div className={driveItemMetaMobileClass(layoutMode)}>
                         <span>
@@ -1943,9 +1943,9 @@ function DrivePageWorkspace({
                     onActivate={() => navigateToTask(item.id)}
                   >
                     <div className={driveItemIconWellClass(layoutMode)}>
-                      <Folder className="text-muted-foreground size-5" />
+                      <Folder className="text-muted-foreground size-6" />
                     </div>
-                    <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+                    <div className="flex min-w-0 flex-1 flex-col gap-1">
                       <DriveItemName name={item.name} />
                       <div className={driveItemMetaMobileClass(layoutMode)}>
                         <span>
@@ -2000,7 +2000,7 @@ function DrivePageWorkspace({
                                 type="button"
                                 variant="ghost"
                                 size="icon"
-                                className="size-10 md:size-8"
+                                className="size-12 md:size-8"
                                 aria-label={t("moreActions")}
                                 data-testid="drive-item-more-actions"
                               >
@@ -2037,7 +2037,7 @@ function DrivePageWorkspace({
                             <FileTypeIcon extension={extension || "file"} />
                           </div>
                         </div>
-                        <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+                        <div className="flex min-w-0 flex-1 flex-col gap-1">
                           {nameEl}
                           {searchContext && layoutMode !== "grid" ? (
                             <p className="text-muted-foreground line-clamp-1 text-xs">
@@ -2172,7 +2172,7 @@ function DrivePageWorkspace({
               <Button
                 type="button"
                 size="sm"
-                className="gap-1.5"
+                className="gap-2"
                 disabled={uploading}
                 onClick={openFilePicker}
               >
@@ -2183,7 +2183,7 @@ function DrivePageWorkspace({
                 type="button"
                 size="sm"
                 variant="outline"
-                className="gap-1.5"
+                className="gap-2"
                 onClick={(event) => {
                   folderDialogOpenerRef.current = event.currentTarget;
                   openCreateFolderDialog();

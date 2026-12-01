@@ -90,21 +90,21 @@ export function OAuthClientsList({
             <div className="min-w-0 flex-1 space-y-1">
               <div className="flex flex-wrap items-center gap-2">
                 <p className="min-w-0 font-semibold break-words">{name}</p>
-                <span className="bg-muted text-muted-foreground inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-medium">
+                <span className="bg-muted text-muted-foreground inline-flex items-center rounded-full px-3 py-1 text-xs font-medium">
                   {isPublic ? t("Status.public") : t("Status.confidential")}
                 </span>
-                <span className="bg-muted text-muted-foreground inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-medium">
+                <span className="bg-muted text-muted-foreground inline-flex items-center rounded-full px-3 py-1 text-xs font-medium">
                   {allowsCoreApi
                     ? t("Status.apiAccess")
                     : t("Status.identityOnly")}
                 </span>
                 {allowsOfflineAccess ? (
-                  <span className="bg-muted text-muted-foreground inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-medium">
+                  <span className="bg-muted text-muted-foreground inline-flex items-center rounded-full px-3 py-1 text-xs font-medium">
                     {t("Status.refresh")}
                   </span>
                 ) : null}
                 {client.disabled ? (
-                  <span className="bg-quinary text-foreground inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-medium">
+                  <span className="bg-quinary text-foreground inline-flex items-center rounded-full px-3 py-1 text-xs font-medium">
                     {t("Status.disabled")}
                   </span>
                 ) : null}
@@ -134,7 +134,7 @@ export function OAuthClientsList({
                 size="sm"
                 variant="ghost"
                 // DESIGN.md touch targets: 40px below md, 32px from md up.
-                className="size-10 md:size-8"
+                className="size-12 md:size-8"
                 onClick={() => onEditClick(client)}
                 title={t("Actions.editTooltip")}
                 aria-label={t("Actions.editTooltip")}
@@ -145,7 +145,7 @@ export function OAuthClientsList({
                 <Button
                   size="sm"
                   variant="ghost"
-                  className="size-10 md:size-8"
+                  className="size-12 md:size-8"
                   onClick={() => onRotateClick(client)}
                   title={t("Actions.rotateTooltip")}
                   aria-label={t("Actions.rotateTooltip")}
@@ -156,7 +156,7 @@ export function OAuthClientsList({
               <Button
                 size="sm"
                 variant="ghost"
-                className="ms-auto size-10 md:ms-0 md:size-8"
+                className="ms-auto size-12 md:ms-0 md:size-8"
                 onClick={() => onDeleteClick(client)}
                 title={t("Actions.deleteTooltip")}
                 aria-label={t("Actions.deleteTooltip")}

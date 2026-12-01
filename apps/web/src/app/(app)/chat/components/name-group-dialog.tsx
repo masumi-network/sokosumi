@@ -46,7 +46,7 @@ export function NameGroupDialog({
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogTrigger asChild>{children}</DialogTrigger>
-      <DialogContent className="px-5 py-6 shadow-none sm:max-w-md">
+      <DialogContent className="px-6 py-6 shadow-none sm:max-w-md">
         {/* Content mounts on open, so the field starts from the current name. */}
         <NameGroupForm room={room} onDone={() => onOpenChange(false)} />
       </DialogContent>

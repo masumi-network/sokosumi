@@ -129,7 +129,7 @@ export function SokoBotSourceLabel({ metadata }: { metadata: unknown }) {
   if (!label) return null;
   const Icon = SOKO_BOT_SOURCE_ICONS[label.kind];
   return (
-    <div className="text-muted-foreground mb-1 inline-flex items-center gap-1.5 text-xs">
+    <div className="text-muted-foreground mb-1 inline-flex items-center gap-2 text-xs">
       <Icon aria-hidden className="size-3" />
       {label.kind === "scheduled" || label.kind === "background"
         ? t(label.kind, { name: label.name })
@@ -271,7 +271,7 @@ export function SokoBotMessageFooter({
   if (pending === 0 && tasks.length === 0) return null;
 
   const chip =
-    "border-border bg-card press hover:border-tertiary hover:bg-card-background inline-flex max-w-full items-center gap-1.5 rounded-md border px-2.5 py-1.5 text-xs transition-colors";
+    "border-border bg-card press hover:border-tertiary hover:bg-card-background inline-flex max-w-full items-center gap-2 rounded-md border px-3 py-2 text-xs transition-colors";
 
   return (
     <div className="mt-2 flex flex-wrap gap-2">
@@ -280,7 +280,7 @@ export function SokoBotMessageFooter({
           href={`${sokoBotConsoleRoute(sharedBotId)}?turn=${encodeURIComponent(info.turn_id)}`}
           className={`${chip} border-border text-foreground`}
         >
-          <ShieldCheck aria-hidden className="text-foreground size-3.5" />
+          <ShieldCheck aria-hidden className="text-foreground size-4" />
           <span className="font-medium">
             {t("approvals", { count: pending })}
           </span>
@@ -294,7 +294,7 @@ export function SokoBotMessageFooter({
           href={`/tasks/${encodeURIComponent(taskId)}`}
           className={chip}
         >
-          <span className="bg-foreground size-1.5 rounded-full" aria-hidden />
+          <span className="bg-foreground size-2 rounded-full" aria-hidden />
           <span className="font-medium">{t("task")}</span>
           <ArrowUpRight aria-hidden className="size-3" />
         </Link>

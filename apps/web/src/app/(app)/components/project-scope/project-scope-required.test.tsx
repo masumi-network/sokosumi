@@ -124,7 +124,7 @@ describe("ProjectScopeRequired", () => {
       expect(wrapper.tagName).toBe("DIV");
       expect(wrapper).toHaveClass("flex", "justify-center");
       expect(wrapper).not.toHaveClass(
-        "py-10",
+        "py-12",
         "sm:py-16",
         "bg-card-background",
       );

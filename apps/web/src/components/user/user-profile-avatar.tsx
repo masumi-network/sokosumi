@@ -28,7 +28,7 @@ export function UserProfileAvatar({
 }: UserProfileAvatarProps) {
   const resolvedImage = image ? resolveIpfsOrHttpUrl(image) : null;
   const sizeClass =
-    size === "sm" ? "size-5" : size === "md" ? "size-6" : "size-8";
+    size === "sm" ? "size-6" : size === "md" ? "size-6" : "size-8";
   const userName = name.trim();
 
   const avatarContent = (

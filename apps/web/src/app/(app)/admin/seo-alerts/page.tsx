@@ -253,7 +253,7 @@ export default async function AdminSeoAlertsPage({
                     asChild
                     variant="outline"
                     size="sm"
-                    className="ms-auto max-sm:h-10"
+                    className="ms-auto max-sm:h-12"
                   >
                     <Link
                       href={`/admin/users/${encodeURIComponent(row.userId)}`}
@@ -335,7 +335,7 @@ export default async function AdminSeoAlertsPage({
                         asChild
                         variant="outline"
                         size="sm"
-                        className="ms-auto max-sm:h-10"
+                        className="ms-auto max-sm:h-12"
                       >
                         <Link
                           href={`/admin/tasks/${encodeURIComponent(row.taskId)}`}
@@ -364,7 +364,7 @@ export default async function AdminSeoAlertsPage({
                       />
                     )}
                   </div>
-                  <ul className="list-disc space-y-1 ps-5 text-sm">
+                  <ul className="list-disc space-y-1 ps-6 text-sm">
                     {row.reasons.map((reason) => (
                       <li key={reason}>
                         {t(`reason.${reason}`, {

@@ -113,7 +113,7 @@ export function ImportSubscribersDialog({
         }}
         className="app-scrollbar max-h-[90dvh] overflow-y-auto overscroll-contain sm:max-w-lg"
       >
-        <form noValidate onSubmit={handleSubmit} className="grid min-w-0 gap-5">
+        <form noValidate onSubmit={handleSubmit} className="grid min-w-0 gap-6">
           <DialogHeader>
             <DialogTitle>{t("import")}</DialogTitle>
             <DialogDescription>
@@ -168,7 +168,7 @@ export function ImportSubscribersDialog({
               ) : null}
             </div>
           ) : (
-            <fieldset disabled={pending} className="grid min-w-0 gap-5">
+            <fieldset disabled={pending} className="grid min-w-0 gap-6">
               <div className="space-y-2">
                 <Label htmlFor="newsletter-csv">{t("Import.file")}</Label>
                 <div className="ring-offset-background has-[:focus-visible]:ring-ring flex min-w-0 flex-wrap items-center gap-3 rounded-md has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-offset-2">

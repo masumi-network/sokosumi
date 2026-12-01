@@ -395,7 +395,7 @@ function CalendarEvent({
           source: sourceName,
           task: item.taskName,
         })}
-        className="text-muted-foreground press hover:bg-muted hover:text-foreground focus-visible:ring-ring focus-visible:inset-ring-1 focus-visible:inset-ring-ring ml-auto flex size-5 shrink-0 cursor-pointer items-center justify-center rounded outline-none focus-visible:ring-2"
+        className="text-muted-foreground press hover:bg-muted hover:text-foreground focus-visible:ring-ring focus-visible:inset-ring-1 focus-visible:inset-ring-ring ml-auto flex size-6 shrink-0 cursor-pointer items-center justify-center rounded outline-none focus-visible:ring-2"
         // Radix already toggled on pointerdown; the click must not reach the
         // card's own open handler.
         onClick={(event) => event.stopPropagation()}
@@ -462,7 +462,7 @@ function CalendarEvent({
             status={item.taskStatus}
             label={t(`status.${item.taskStatus}`)}
             showLabel={false}
-            className="size-5 justify-center p-0"
+            className="size-6 justify-center p-0"
           />
         ) : null}
       </span>
@@ -1629,7 +1629,7 @@ function WorkspaceCalendarView({
             {filterChips.map((chip) => (
               <li
                 key={chip.id}
-                className="text-foreground inline-flex min-h-8 items-center gap-1.5 rounded-full border px-3"
+                className="text-foreground inline-flex min-h-8 items-center gap-2 rounded-full border px-3"
               >
                 <span className="text-muted-foreground">{chip.label}</span>
                 {chip.value}
@@ -1654,7 +1654,7 @@ function WorkspaceCalendarView({
             ? // Phones have only the + button; name it as drawn.
               t.rich("empty.createHintMobile", {
                 plus: (chunks) => (
-                  <span className="bg-primary text-primary-foreground mx-0.5 inline-flex size-5 items-center justify-center rounded-full align-middle font-medium">
+                  <span className="bg-primary text-primary-foreground mx-1 inline-flex size-6 items-center justify-center rounded-full align-middle font-medium">
                     {chunks}
                   </span>
                 ),
@@ -1671,7 +1671,7 @@ function WorkspaceCalendarView({
       : emptyState;
 
   return (
-    <div className="flex w-full flex-col gap-5 pb-6">
+    <div className="flex w-full flex-col gap-6 pb-6">
       {currentUserId && workspaceId ? (
         <CalendarRealtimeBridge
           currentUserId={currentUserId}
@@ -1735,7 +1735,7 @@ function WorkspaceCalendarView({
             className="text-muted-foreground inline-flex min-w-0 items-center gap-1 text-xs max-md:order-last max-md:w-full"
             data-testid="calendar-timezone"
           >
-            <Clock3 className="size-3.5 shrink-0" aria-hidden />
+            <Clock3 className="size-4 shrink-0" aria-hidden />
             <span>
               {t("timezone.showing", {
                 zone: formatTimezoneLabel(timeZone, locale, zoneInstant),
@@ -1771,15 +1771,15 @@ function WorkspaceCalendarView({
               }}
               className={cn(
                 "app-scrollbar h-auto min-w-0 flex-wrap max-sm:flex-nowrap max-sm:justify-start max-sm:gap-0 max-sm:overflow-x-auto",
-                socialOnly && "min-h-11 md:min-h-8",
+                socialOnly && "min-h-12 md:min-h-8",
               )}
               data-testid="calendar-views"
             >
               {views.map((calendarView) => (
                 <ToggleGroupItem
                   className={cn(
-                    "max-sm:px-1.5 max-sm:text-xs",
-                    socialOnly && "min-h-11 shrink-0 md:min-h-8",
+                    "max-sm:px-2 max-sm:text-xs",
+                    socialOnly && "min-h-12 shrink-0 md:min-h-8",
                   )}
                   key={calendarView}
                   value={calendarView}

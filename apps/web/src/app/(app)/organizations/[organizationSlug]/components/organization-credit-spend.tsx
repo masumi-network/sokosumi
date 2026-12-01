@@ -129,12 +129,12 @@ export async function OrganizationCreditSpendCard({
               {spend.rows.map((row) => (
                 <li
                   key={row.userId ?? "none"}
-                  className="col-span-full grid grid-cols-subgrid gap-y-1.5 py-3 first:pt-0 last:pb-0"
+                  className="col-span-full grid grid-cols-subgrid gap-y-2 py-3 first:pt-0 last:pb-0"
                 >
                   <p className="col-span-full flex flex-wrap items-center gap-2 text-sm font-medium">
                     {personName(row)}
                   </p>
-                  <dl className="col-span-full grid grid-cols-subgrid items-center gap-y-1.5 text-sm">
+                  <dl className="col-span-full grid grid-cols-subgrid items-center gap-y-2 text-sm">
                     {[
                       [spend.month, row.credits, "bg-chart-1"] as const,
                       [
@@ -168,12 +168,12 @@ export async function OrganizationCreditSpendCard({
             {/* Visual comparison only; the table below carries the same figures for assistive tech. */}
             <figure aria-hidden="true" className="space-y-3 max-sm:hidden">
               <figcaption className="text-muted-foreground flex flex-wrap gap-x-4 gap-y-1 text-xs">
-                <span className="flex items-center gap-1.5">
-                  <span className="bg-chart-1 size-2.5 rounded-sm" />
+                <span className="flex items-center gap-2">
+                  <span className="bg-chart-1 size-3 rounded-sm" />
                   {monthLabel(spend.month)}
                 </span>
-                <span className="flex items-center gap-1.5">
-                  <span className="bg-chart-2 size-2.5 rounded-sm" />
+                <span className="flex items-center gap-2">
+                  <span className="bg-chart-2 size-3 rounded-sm" />
                   {monthLabel(spend.previousMonth)}
                 </span>
               </figcaption>

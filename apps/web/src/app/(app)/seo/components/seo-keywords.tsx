@@ -201,7 +201,7 @@ export function SeoKeywords({
   // One search box filters keywords and ideas: while it holds text, both lists show their matches.
   const bothLists = Boolean(model.keywordSearch) && section !== "competitors";
   return (
-    <div className="space-y-5">
+    <div className="space-y-6">
       <div className={seoSectionClass(bothLists || section === "keywords")}>
         <SeoSection
           // The switch above names the list, so the title is its result: one sentence.

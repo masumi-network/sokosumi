@@ -45,7 +45,7 @@ export function CatchUpLine({
         return (
           <Fragment key={entry.bucket}>
             {index > 0 ? (
-              <span aria-hidden className="text-muted-foreground px-1.5">
+              <span aria-hidden className="text-muted-foreground px-2">
                 ·
               </span>
             ) : null}

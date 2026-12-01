@@ -42,12 +42,12 @@ export function ProjectMemoryHistory({
         type="button"
         aria-controls="project-memory-history-list"
         aria-expanded={open}
-        className="text-muted-foreground press hover:text-foreground focus-visible:ring-ring -mx-1 flex items-center gap-1.5 rounded px-1 text-xs font-medium transition-colors outline-none focus-visible:ring-2"
+        className="text-muted-foreground press hover:text-foreground focus-visible:ring-ring -mx-1 flex items-center gap-2 rounded px-1 text-xs font-medium transition-colors outline-none focus-visible:ring-2"
         onClick={() => setOpen((current) => !current)}
       >
         <ChevronRight
           aria-hidden
-          className={cn("size-3.5 transition-transform", open && "rotate-90")}
+          className={cn("size-4 transition-transform", open && "rotate-90")}
         />
         {t("history.title", { count: versions.length })}
       </button>
@@ -84,13 +84,13 @@ function HistoryEntry({ version }: { version: ProjectMemoryVersion }) {
         type="button"
         aria-controls={contentId}
         aria-expanded={open}
-        className="press hover:bg-accent focus-visible:ring-ring flex w-full items-center gap-2 px-3 py-2.5 text-left transition-colors outline-none focus-visible:ring-2"
+        className="press hover:bg-accent focus-visible:ring-ring flex w-full items-center gap-2 px-3 py-3 text-left transition-colors outline-none focus-visible:ring-2"
         onClick={() => setOpen((current) => !current)}
       >
         <ChevronRight
           aria-hidden
           className={cn(
-            "text-muted-foreground size-3.5 shrink-0 transition-transform",
+            "text-muted-foreground size-4 shrink-0 transition-transform",
             open && "rotate-90",
           )}
         />

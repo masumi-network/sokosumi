@@ -35,7 +35,7 @@ function TaskProjectMark({ project }: { project: ProjectSummary }) {
           <ProjectAvatar
             name={project.name}
             logo={project.logo}
-            className="size-5 rounded-lg"
+            className="size-6 rounded-lg"
           />
         </span>
       </TooltipTrigger>
@@ -93,7 +93,7 @@ export function TaskActorCluster({
               data-testid="task-actor-face"
               className={cn(
                 "ring-background relative inline-flex rounded-full ring-2",
-                index > 0 && "-ml-1.5",
+                index > 0 && "-ml-2",
               )}
               style={{ zIndex: faces.length - index }}
             >
@@ -101,7 +101,7 @@ export function TaskActorCluster({
             </span>
           ))}
           {remainder > 0 ? (
-            <span className="bg-muted text-muted-foreground ring-background relative -ml-1.5 inline-flex h-5 min-w-5 items-center justify-center rounded-full px-1 text-2xs font-medium tabular-nums ring-2">
+            <span className="bg-muted text-muted-foreground ring-background relative -ml-2 inline-flex h-6 min-w-6 items-center justify-center rounded-full px-1 text-2xs font-medium tabular-nums ring-2">
               +{remainder}
             </span>
           ) : null}
@@ -124,7 +124,7 @@ export function TaskMetaDetails({
     <span className="ms-auto flex shrink-0 items-center gap-2">
       {commentsCount > 0 && (
         <span className="text-muted-foreground flex items-center gap-1 text-xs">
-          <MessageSquare className="size-3.5" aria-hidden />
+          <MessageSquare className="size-4" aria-hidden />
           <span className="tabular-nums">{commentsCount}</span>
         </span>
       )}

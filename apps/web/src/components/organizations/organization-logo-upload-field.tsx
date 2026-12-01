@@ -140,7 +140,7 @@ export function OrganizationLogoUploadField({
                 ) : (
                   <CloudUpload className="size-4" />
                 )}
-                <span className="text-center text-xs leading-tight">
+                <span className="text-center text-xs leading-4">
                   {logoValue ? labels.replace : labels.upload}
                 </span>
               </div>
@@ -166,7 +166,7 @@ export function OrganizationLogoUploadField({
               {isRemoving ? (
                 <Loader2 className="size-3 animate-spin motion-reduce:animate-pulse" />
               ) : (
-                <X className="size-3.5" strokeWidth={2.5} />
+                <X className="size-4" strokeWidth={2.5} />
               )}
             </button>
           ) : null}

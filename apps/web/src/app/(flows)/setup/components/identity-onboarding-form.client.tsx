@@ -237,7 +237,7 @@ export function IdentityOnboardingForm({
                     <RadioGroupItem
                       value="personal"
                       id="workspace-choice-personal"
-                      className="mt-0.5"
+                      className="mt-1"
                     />
                     <span className="space-y-1">
                       <span className="block text-sm font-medium">
@@ -260,7 +260,7 @@ export function IdentityOnboardingForm({
                     <RadioGroupItem
                       value="organization"
                       id="workspace-choice-organization"
-                      className="mt-0.5"
+                      className="mt-1"
                     />
                     <span className="space-y-1">
                       <span className="block text-sm font-medium">

@@ -14,7 +14,7 @@ export async function SokoBotSetup() {
     <div className="relative isolate flex min-h-full w-full min-w-0 flex-1 flex-col items-center justify-center px-4">
       {/* Bleeds through main's p-4 to its edges, as on the Soko Bot Home. */}
       <GradientBackground className="absolute -inset-x-4 -top-4 -z-10 h-[42rem]" />
-      <div className="flex w-full max-w-3xl flex-col items-center gap-8 py-10 text-center">
+      <div className="flex w-full max-w-3xl flex-col items-center gap-8 py-12 text-center">
         <div className="flex flex-col gap-3">
           <h1 className="text-foreground text-3xl font-normal tracking-tight text-balance md:text-4xl">
             {t("title")}

@@ -333,7 +333,7 @@ function JobDetailsInputsInner({
                   <Button
                     type="button"
                     variant="outline"
-                    className="bg-popover hover:bg-background pointer-events-auto h-7 rounded-full px-3 text-xs font-semibold"
+                    className="bg-popover hover:bg-background pointer-events-auto h-8 rounded-full px-3 text-xs font-semibold"
                   >
                     {t("expand")}
                   </Button>
@@ -348,7 +348,7 @@ function JobDetailsInputsInner({
                 <Button
                   type="button"
                   variant="outline"
-                  className="h-7 rounded-full px-3 text-xs font-semibold"
+                  className="h-8 rounded-full px-3 text-xs font-semibold"
                 >
                   {t("collapse")}
                 </Button>

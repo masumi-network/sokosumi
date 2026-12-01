@@ -43,7 +43,7 @@ export type FeatureCalendarEntry =
 /** The card every Calendar entry is drawn on; `interactive` adds hover and focus. */
 export function calendarCardClassName(interactive: boolean): string {
   return cn(
-    "bg-background text-foreground border border-border flex w-full min-w-0 select-none flex-col items-start gap-0.5 overflow-hidden rounded px-1.5 py-1 text-left text-xs font-medium",
+    "bg-background text-foreground border border-border flex w-full min-w-0 select-none flex-col items-start gap-1 overflow-hidden rounded px-2 py-1 text-left text-xs font-medium",
     interactive &&
       "hover:bg-muted focus-visible:ring-ring focus-visible:inset-ring-1 focus-visible:inset-ring-ring cursor-pointer outline-none focus-visible:ring-2 motion-safe:transition-colors motion-safe:duration-150 motion-safe:ease-out",
   );
@@ -230,7 +230,7 @@ export function FeatureCalendarEvent({
           <DropdownMenuTrigger asChild>
             <button
               aria-label={accessibleName}
-              className="text-muted-foreground press hover:bg-muted hover:text-foreground focus-visible:ring-ring focus-visible:inset-ring-1 focus-visible:inset-ring-ring ml-auto flex size-5 shrink-0 cursor-pointer items-center justify-center rounded outline-none focus-visible:ring-2"
+              className="text-muted-foreground press hover:bg-muted hover:text-foreground focus-visible:ring-ring focus-visible:inset-ring-1 focus-visible:inset-ring-ring ml-auto flex size-6 shrink-0 cursor-pointer items-center justify-center rounded outline-none focus-visible:ring-2"
               onClick={(event) => event.stopPropagation()}
               type="button"
             >

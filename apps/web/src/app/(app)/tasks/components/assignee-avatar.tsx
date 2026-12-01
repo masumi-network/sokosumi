@@ -17,7 +17,7 @@ export function AssigneeAvatar({
 }) {
   const image = getCoworkerImage(assignee);
   const sizeClass =
-    size === "sm" ? "size-5" : size === "md" ? "size-6" : "size-8";
+    size === "sm" ? "size-6" : size === "md" ? "size-6" : "size-8";
   const orbSize = size === "sm" ? 20 : size === "md" ? 24 : 32;
 
   if (
@@ -41,7 +41,7 @@ export function AssigneeAvatar({
     return (
       <Avatar className={`${sizeClass} shrink-0`}>
         <AvatarFallback>
-          <UserRound className="text-muted-foreground size-3.5" aria-hidden />
+          <UserRound className="text-muted-foreground size-4" aria-hidden />
         </AvatarFallback>
       </Avatar>
     );

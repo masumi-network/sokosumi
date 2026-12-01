@@ -611,7 +611,7 @@ export function ProjectSocialAccounts({
               type="button"
               size="sm"
               variant="outline"
-              className="h-11 md:h-8"
+              className="h-12 md:h-8"
               disabled={
                 isBusy ||
                 connectDisabled ||
@@ -664,7 +664,7 @@ export function ProjectSocialAccounts({
                 type="button"
                 variant="outline"
                 size="sm"
-                className="h-11 shrink-0 md:h-8"
+                className="h-12 shrink-0 md:h-8"
                 loading={pendingAction === "connect"}
               >
                 <Plus className="size-4" aria-hidden />
@@ -678,7 +678,7 @@ export function ProjectSocialAccounts({
                 return (
                   <DropdownMenuItem
                     key={id}
-                    className="min-h-11"
+                    className="min-h-12"
                     aria-label={
                       comingSoon
                         ? t("connectComingSoon", { provider: name })
@@ -790,7 +790,7 @@ export function ProjectSocialAccounts({
                         <span
                           aria-hidden
                           className={cn(
-                            "size-1.5 rounded-full",
+                            "size-2 rounded-full",
                             connection.status === "active"
                               ? "bg-semantic-success"
                               : "bg-muted-foreground",
@@ -808,7 +808,7 @@ export function ProjectSocialAccounts({
                         type="button"
                         variant="outline"
                         size="sm"
-                        className="h-11 md:h-8"
+                        className="h-12 md:h-8"
                         disabled={isBusy || connectDisabled || comingSoon}
                         loading={isRowPending && pendingAction === "reconnect"}
                         onClick={() => {
@@ -864,7 +864,7 @@ export function ProjectSocialAccounts({
                         <DropdownMenuContent align="end">
                           {connection.status === "active" ? (
                             <DropdownMenuItem
-                              className="min-h-11"
+                              className="min-h-12"
                               onSelect={() => {
                                 void handleSyncNow(connection);
                               }}
@@ -874,7 +874,7 @@ export function ProjectSocialAccounts({
                           ) : null}
                           {canReplace ? (
                             <DropdownMenuItem
-                              className="min-h-11"
+                              className="min-h-12"
                               onSelect={() => {
                                 requestConfirmation("replace", connection);
                               }}
@@ -883,7 +883,7 @@ export function ProjectSocialAccounts({
                             </DropdownMenuItem>
                           ) : null}
                           <DropdownMenuItem
-                            className="min-h-11"
+                            className="min-h-12"
                             variant="destructive"
                             onSelect={() => {
                               requestConfirmation("disconnect", connection);

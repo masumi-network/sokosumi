@@ -57,7 +57,7 @@ export function SeoStatisticsSource({
           <div role="status" className="space-y-2">
             <p className="sr-only">{t("statistics.propertiesLoading")}</p>
             <Skeleton className="h-4 w-24" />
-            <Skeleton className="h-9 w-full" />
+            <Skeleton className="h-8 w-full" />
           </div>
         ) : form.propertiesUnavailable ? (
           <div role="alert" className="space-y-2">

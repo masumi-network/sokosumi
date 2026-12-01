@@ -100,7 +100,7 @@ function NewTaskShortcutButton({ openNewTask }: { openNewTask: () => void }) {
           size="icon"
           aria-keyshortcuts={SHORTCUT_KEYS}
           onClick={handleOpen}
-          className="bg-quinary hover:bg-quaternary relative size-10 shrink-0 md:size-8"
+          className="bg-quinary hover:bg-quaternary relative size-12 shrink-0 md:size-8"
         >
           <SquarePen aria-hidden />
           <span className="sr-only">{t("newTask")}</span>
@@ -140,7 +140,7 @@ function NewBadge() {
         aria-hidden
         data-slot="sidebar-new-task-badge"
         className={cn(
-          "bg-foreground ring-sidebar absolute -top-0.5 -right-0.5 size-2 rounded-full ring-2",
+          "bg-foreground ring-sidebar absolute -top-1 -right-1 size-2 rounded-full ring-2",
           "transition-opacity duration-200 ease-out motion-reduce:transition-none",
           state === "fading" && "opacity-0",
         )}

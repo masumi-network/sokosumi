@@ -35,7 +35,7 @@ describe("LoadErrorState", () => {
     const retry = within(failed).getByRole("button", { name: "Try again" });
     expect(retry.querySelector("svg[aria-hidden]")).not.toBeNull();
     // 44px target on a phone, the usual 40px from the desktop breakpoint up.
-    expect(retry).toHaveClass("min-h-11", "md:min-h-10");
+    expect(retry).toHaveClass("min-h-12", "md:min-h-12");
     await user.click(retry);
     expect(onRetry).toHaveBeenCalledOnce();
   });

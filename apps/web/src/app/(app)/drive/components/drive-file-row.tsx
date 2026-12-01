@@ -133,7 +133,7 @@ export function DriveFileRow({
         onCheckedChange={() => undefined}
         className="mt-1"
       />
-      <span className="mt-0.5 size-5 shrink-0">
+      <span className="mt-1 size-6 shrink-0">
         <FileTypeIcon extension={fileExtension(item.displayName)} />
       </span>
       <div className="min-w-0 flex-1">

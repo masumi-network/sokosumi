@@ -64,7 +64,7 @@ const COMPONENTS: Components = {
       className={cn(
         // A fenced block ends in a line break; inline code has none.
         !String(children).includes("\n") &&
-          "bg-muted text-foreground rounded px-1 py-0.5 font-mono text-xs wrap-break-word before:content-none after:content-none",
+          "bg-muted text-foreground rounded px-1 py-1 font-mono text-xs wrap-break-word before:content-none after:content-none",
         className,
       )}
     >

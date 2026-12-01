@@ -121,7 +121,7 @@ function OpenScheduleForm({
 
   return (
     <form ref={form} onSubmit={handleSubmit} className="space-y-3">
-      <div className="space-y-1.5">
+      <div className="space-y-2">
         {/* The shared id: a deleted row hands focus here while the form is open. */}
         <Label htmlFor={SCHEDULE_FORM_FOCUS_ID}>{t("name")}</Label>
         <Input
@@ -139,7 +139,7 @@ function OpenScheduleForm({
         repeats={REPEATS}
         showEnds={false}
       />
-      <div className="space-y-1.5">
+      <div className="space-y-2">
         <Label htmlFor={ids.prompt}>{t("prompt")}</Label>
         <Textarea
           id={ids.prompt}

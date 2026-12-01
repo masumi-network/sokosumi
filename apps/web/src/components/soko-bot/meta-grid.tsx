@@ -32,7 +32,7 @@ export function MetaGrid({ items, columns = 3, className }: MetaGridProps) {
       )}
     >
       {items.map((item) => (
-        <div key={item.label} className="min-w-0 space-y-0.5">
+        <div key={item.label} className="min-w-0 space-y-1">
           <dt className="text-muted-foreground text-xs">{item.label}</dt>
           <dd
             className={cn(

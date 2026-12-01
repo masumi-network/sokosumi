@@ -178,7 +178,7 @@ function CropDialogContent({
         // Tap anywhere on the track to place the crop; no drag needed (WCAG 2.5.7).
         <input
           type="range"
-          className="accent-foreground h-10 w-full cursor-pointer"
+          className="accent-foreground h-12 w-full cursor-pointer"
           min={0}
           max={100}
           step={1}
@@ -277,7 +277,7 @@ function ShapePicker({
         <RadioGroup.Item
           key={entry.id}
           value={entry.id}
-          className="press focus-visible:ring-ring data-[state=checked]:border-foreground flex min-h-11 flex-col rounded-md border p-2 text-start outline-none focus-visible:ring-2 data-[state=checked]:inset-ring-1 data-[state=checked]:inset-ring-foreground"
+          className="press focus-visible:ring-ring data-[state=checked]:border-foreground flex min-h-12 flex-col rounded-md border p-2 text-start outline-none focus-visible:ring-2 data-[state=checked]:inset-ring-1 data-[state=checked]:inset-ring-foreground"
         >
           <span className="text-sm font-medium">
             {t(`shapes.${entry.id}.name`)}
@@ -461,7 +461,7 @@ function CropStage({
             />
           ) : (
             <Loader2
-              className="text-on-media absolute top-1/2 left-1/2 size-5 -translate-x-1/2 -translate-y-1/2 animate-spin motion-reduce:animate-pulse"
+              className="text-on-media absolute top-1/2 left-1/2 size-6 -translate-x-1/2 -translate-y-1/2 animate-spin motion-reduce:animate-pulse"
               aria-hidden="true"
             />
           )}

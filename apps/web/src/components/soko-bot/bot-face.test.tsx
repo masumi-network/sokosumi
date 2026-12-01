@@ -10,13 +10,13 @@ describe("BotFace", () => {
         imageUrl="https://blob/avatar.webp"
         seed="seed-1"
         alt="Writer"
-        className="size-10"
+        className="size-12"
       />,
     );
 
     const face = screen.getByRole("img", { name: "Writer" });
     expect(face).toHaveAttribute("src", "https://blob/avatar.webp");
-    expect(face.className).toContain("size-10");
+    expect(face.className).toContain("size-12");
   });
 
   it("draws the bot's orb when it has no avatar", async () => {

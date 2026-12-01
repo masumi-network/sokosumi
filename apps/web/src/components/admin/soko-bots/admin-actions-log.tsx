@@ -63,7 +63,7 @@ export async function AdminActionsLog({ actions }: AdminActionsLogProps) {
             return (
               <li
                 key={operation.operationId}
-                className="space-y-1.5 px-4 py-3 text-sm"
+                className="space-y-2 px-4 py-3 text-sm"
               >
                 <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
                   <span className="font-mono text-xs font-medium">

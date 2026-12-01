@@ -33,7 +33,7 @@ export function TeamStandupToggle({ initial }: { initial: boolean }) {
 
   return (
     <div className="flex items-start justify-between gap-3">
-      <div className="space-y-0.5">
+      <div className="space-y-1">
         <Label htmlFor={id} className="text-sm font-medium">
           {t("teamStandupTitle")}
         </Label>

@@ -248,7 +248,7 @@ describe("TaskMetadata", () => {
     for (const row of rows) {
       expect(row.firstElementChild).toHaveClass(
         "flex",
-        "size-5",
+        "size-6",
         "shrink-0",
         "items-center",
         "justify-center",
@@ -481,7 +481,7 @@ describe("TaskMetadata", () => {
     expect(trigger).toHaveTextContent("Running");
     // A quiet row, not the bordered pill.
     expect(trigger.querySelector("span.border")).toBeNull();
-    expect(trigger.firstElementChild).toHaveClass("size-5", "justify-center");
+    expect(trigger.firstElementChild).toHaveClass("size-6", "justify-center");
     expect(trigger.querySelector("svg.lucide-chevron-down")).toBeNull();
 
     await user.hover(trigger);

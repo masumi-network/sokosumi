@@ -182,7 +182,7 @@ const MermaidDiagram = memo(function MermaidDiagram({
           </Dialog>
         )}
       </figcaption>
-      <p role="status" className="min-h-5 text-muted-foreground text-sm">
+      <p role="status" className="min-h-6 text-muted-foreground text-sm">
         {[status ? t(status) : "", copyStatus ? t(copyStatus) : ""]
           .filter(Boolean)
           .join(" ")}

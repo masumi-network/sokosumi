@@ -47,7 +47,7 @@ export function SeoSpeedTrend({ history }: { history: SeoSpeedHistory }) {
   return (
     <div className="space-y-2">
       <h5 className="font-medium">{t("siteSpeed.trendTitle")}</h5>
-      <div className="grid gap-x-5 gap-y-4 sm:grid-cols-3">
+      <div className="grid gap-x-6 gap-y-4 sm:grid-cols-3">
         {SEO_VITALS.map((metric) => {
           const trend = seoVitalTrend(metric, history);
           const name = t(`pageSpeed.metricsTitle.${metric}`);

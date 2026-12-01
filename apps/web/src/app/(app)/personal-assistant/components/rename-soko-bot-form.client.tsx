@@ -40,7 +40,7 @@ export function RenameSokoBotForm({ initial }: { initial: string }) {
   }
 
   return (
-    <form onSubmit={handleSubmit} className="space-y-1.5" noValidate>
+    <form onSubmit={handleSubmit} className="space-y-2" noValidate>
       <Label htmlFor={id} className="text-sm font-medium">
         {t("nameTitle")}
       </Label>

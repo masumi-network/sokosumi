@@ -175,14 +175,14 @@ export function TaskComposer({
               }
             />
             <ChevronRight
-              className="text-muted-foreground size-3.5 shrink-0"
+              className="text-muted-foreground size-4 shrink-0"
               aria-hidden
             />
           </span>
         </TaskFormModalHeaderStart>
       ) : null}
 
-      <div className="app-scrollbar flex min-h-0 flex-1 flex-col overflow-y-auto px-5 pt-1 pb-3 md:px-6">
+      <div className="app-scrollbar flex min-h-0 flex-1 flex-col overflow-y-auto px-6 pt-1 pb-3 md:px-6">
         <textarea
           ref={titleRef}
           id="task-name"
@@ -205,7 +205,7 @@ export function TaskComposer({
               markdownEditorRef.current?.focus();
             }
           }}
-          className="placeholder:text-muted-foreground block w-full field-sizing-content resize-none rounded-sm border-0 bg-transparent p-0 text-xl leading-snug font-semibold tracking-tight shadow-none outline-none focus-visible:outline-none"
+          className="placeholder:text-muted-foreground block w-full field-sizing-content resize-none rounded-sm border-0 bg-transparent p-0 text-xl leading-7 font-semibold tracking-tight shadow-none outline-none focus-visible:outline-none"
         />
 
         <FileUpload
@@ -278,12 +278,12 @@ export function TaskComposer({
         ) : null}
       </div>
 
-      <div className="shrink-0 px-5 pb-3 md:px-6">
+      <div className="shrink-0 px-6 pb-3 md:px-6">
         <div
           role="group"
           aria-label={t("properties")}
           data-testid="task-compose-meta-row"
-          className="flex flex-wrap items-center gap-1.5"
+          className="flex flex-wrap items-center gap-2"
         >
           <TaskStatusPicker
             variant="composer"
@@ -406,8 +406,8 @@ export function TaskComposer({
         isCopy={isCopy}
       />
 
-      <div className="flex shrink-0 flex-col gap-3 border-t px-5 py-3 md:flex-row md:items-center md:px-6">
-        <div className="app-scrollbar -mx-5 flex min-w-0 flex-1 items-center gap-1.5 overflow-x-auto px-5 md:mx-0 md:flex-wrap md:overflow-visible md:px-0 [&>*]:shrink-0">
+      <div className="flex shrink-0 flex-col gap-3 border-t px-6 py-3 md:flex-row md:items-center md:px-6">
+        <div className="app-scrollbar -mx-6 flex min-w-0 flex-1 items-center gap-2 overflow-x-auto px-6 md:mx-0 md:flex-wrap md:overflow-visible md:px-0 [&>*]:shrink-0">
           <AttachmentSubmenu
             onUploadClick={() => attachmentTriggerRef.current?.click()}
             onDriveClick={() => markdownEditorRef.current?.openDrivePicker()}
@@ -419,7 +419,7 @@ export function TaskComposer({
               type="button"
               aria-label={labels.uploadFile}
               disabled={attachDisabled}
-              className="focus-visible:ring-ring text-muted-foreground press hover:bg-accent hover:text-accent-foreground hit-area inline-flex size-7 items-center justify-center rounded-full outline-none transition-colors focus-visible:ring-2 disabled:pointer-events-none disabled:opacity-50"
+              className="focus-visible:ring-ring text-muted-foreground press hover:bg-accent hover:text-accent-foreground hit-area inline-flex size-8 items-center justify-center rounded-full outline-none transition-colors focus-visible:ring-2 disabled:pointer-events-none disabled:opacity-50"
             >
               {isUploadingAttachments ? (
                 <Loader2
@@ -482,7 +482,7 @@ export function TaskComposer({
             {!isMobile ? (
               <span
                 aria-hidden
-                className="hidden items-center gap-0.5 opacity-70 md:flex [&_svg]:size-3"
+                className="hidden items-center gap-1 opacity-70 md:flex [&_svg]:size-3"
               >
                 {os === "MacOS" ? <Command /> : labels.ctrl}
                 <CornerDownLeft />

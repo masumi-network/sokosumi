@@ -16,7 +16,7 @@ export const WORKSPACE_COLUMN_FOCUS_RING =
 const ROW_CLASS = cn(
   HOLDER_ITEM_HOVER_CLASS,
   WORKSPACE_COLUMN_FOCUS_RING,
-  "press flex w-full cursor-pointer items-start gap-2.5 px-3 py-2 text-left transition-colors",
+  "press flex w-full cursor-pointer items-start gap-3 px-3 py-2 text-left transition-colors",
 );
 
 /** The 16px project avatar a row leads with. The picker uses its 24px list avatar. */
@@ -61,13 +61,13 @@ export function WorkspaceColumnRow({
 }: WorkspaceColumnRowProps) {
   const rowClass = cn(
     ROW_CLASS,
-    inProjectPicker && [POPOVER_ROW_CLASS, "items-center gap-3 px-2.5 py-1.5"],
+    inProjectPicker && [POPOVER_ROW_CLASS, "items-center gap-3 px-3 py-2"],
   );
   // The time shares the title's line only, so the detail line below runs
   // the row's full width instead of stopping at the time's column.
   const body = (
     <>
-      <span className={cn("flex shrink-0", !inProjectPicker && "mt-0.5")}>
+      <span className={cn("flex shrink-0", !inProjectPicker && "mt-1")}>
         {leading}
       </span>
       <span className="flex min-w-0 flex-1 flex-col">

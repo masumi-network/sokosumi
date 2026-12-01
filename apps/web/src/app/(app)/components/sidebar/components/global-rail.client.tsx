@@ -82,7 +82,7 @@ function RailControls({ mobile }: { mobile: boolean }) {
       className={cn(
         "bg-sidebar text-sidebar-foreground border-sidebar-border items-center gap-1",
         mobile
-          ? "flex shrink-0 justify-around gap-0.5 border-b px-1 py-1 md:hidden"
+          ? "flex shrink-0 justify-around gap-1 border-b px-1 py-1 md:hidden"
           : "relative z-20 max-lg:z-[41] hidden mt-16 h-[calc(100dvh-4rem)] w-(--app-rail-width) shrink-0 flex-col border-e pt-3 md:flex",
       )}
     >
@@ -100,10 +100,10 @@ function RailControls({ mobile }: { mobile: boolean }) {
               variant="ghost"
               size="icon"
               className={cn(
-                "relative h-12 min-w-0 flex-col gap-0.5 px-0.5 text-2xs",
-                mobile ? "w-auto min-w-11 flex-auto" : "w-16",
+                "relative h-12 min-w-0 flex-col gap-1 px-1 text-2xs",
+                mobile ? "w-auto min-w-12 flex-auto" : "w-16",
                 isCurrent &&
-                  "after:bg-current after:absolute after:rounded-full md:after:inset-s-0 md:after:h-4 md:after:w-0.5 max-md:after:bottom-0 max-md:after:h-0.5 max-md:after:w-4",
+                  "after:bg-current after:absolute after:rounded-full md:after:inset-s-0 md:after:h-4 md:after:w-1 max-md:after:bottom-0 max-md:after:h-1 max-md:after:w-4",
                 isActive && "bg-sidebar-accent text-sidebar-accent-foreground",
               )}
               aria-label={unread ? `${label}, ${nav("chatsUnread")}` : label}
@@ -138,10 +138,7 @@ function RailControls({ mobile }: { mobile: boolean }) {
             >
               <Icon
                 aria-hidden
-                className={cn(
-                  "size-4 shrink-0",
-                  id !== "work" && "md:size-3.5",
-                )}
+                className={cn("size-4 shrink-0", id !== "work" && "md:size-4")}
               />
               <span aria-hidden className="max-w-full truncate">
                 {label}
@@ -149,7 +146,7 @@ function RailControls({ mobile }: { mobile: boolean }) {
               {unread ? (
                 <span
                   aria-hidden
-                  className="bg-foreground ring-sidebar absolute end-1 top-1 size-1.5 rounded-full ring-2"
+                  className="bg-foreground ring-sidebar absolute end-1 top-1 size-2 rounded-full ring-2"
                 />
               ) : null}
             </Button>
@@ -160,7 +157,7 @@ function RailControls({ mobile }: { mobile: boolean }) {
           <Button
             variant="ghost"
             size="icon"
-            className="size-11 shrink-0"
+            className="size-12 shrink-0"
             aria-label={sidebar("hide")}
           >
             <X aria-hidden />

@@ -39,7 +39,7 @@ describe("RoomOpenLoadingView", () => {
     expect(container.querySelector("form")?.closest("[inert]")).toBeTruthy();
     expect(container.querySelector("[data-placeholder]")).toBeTruthy();
     expect(getByTestId("room-typing-line")).toHaveClass(
-      "min-h-5",
+      "min-h-6",
       "md:absolute",
     );
     expect(container.querySelector('[role="toolbar"]')).toBeTruthy();

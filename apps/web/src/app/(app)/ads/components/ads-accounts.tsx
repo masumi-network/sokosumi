@@ -224,7 +224,7 @@ export function AdsAccounts({
           return (
             <div
               key={provider}
-              className="flex flex-col items-stretch gap-1.5 sm:items-start"
+              className="flex flex-col items-stretch gap-2 sm:items-start"
             >
               <Button
                 aria-describedby={showNote ? noteId : undefined}
@@ -237,7 +237,7 @@ export function AdsAccounts({
                 {isComingSoon ? (
                   <span
                     aria-hidden="true"
-                    className="bg-background text-foreground border-border rounded-full border px-2 py-0.5 text-2xs font-medium"
+                    className="bg-background text-foreground border-border rounded-full border px-2 py-1 text-2xs font-medium"
                     id={noteId}
                   >
                     {t("comingSoon")}

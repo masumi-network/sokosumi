@@ -45,7 +45,7 @@ export function SeoDismissalReason({
           maxLength={DISMISSAL_REASON_MAX_LENGTH}
           aria-label={t("actions.dismissed.reasonLabel")}
           placeholder={t("actions.dismissed.reasonPlaceholder")}
-          className="h-9 min-w-0 flex-1 basis-48"
+          className="h-8 min-w-0 flex-1 basis-48"
           onChange={(event) => setDraft(event.target.value)}
         />
         <Button
