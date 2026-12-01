@@ -559,6 +559,42 @@ describe("CMO MCP wait semantics, deadline enforcement, and ADR 0077 authority b
       workStatus: "failed",
     });
     expect(failedStrategy.nextAction).toContain("cuso_strategy_request");
+
+    // 3. With explicit turnId, evaluate failed strictly from that turn's status
+    // so an unrelated newer failed strategy turn in overview.work never poisons
+    // an earlier completed turnId.
+    h.getCmoOverview.mockResolvedValueOnce({
+      ...baseOverview,
+      work: {
+        kind: "strategy" as const,
+        change: false,
+        status: "failed" as const,
+        sectionsSaved: 0,
+        sectionsTotal: 0,
+        steps: [],
+      },
+    });
+    h.sokoBotTurnFindFirst.mockResolvedValueOnce({
+      id: "turn-strat-completed",
+      status: "COMPLETED",
+      createdAt: new Date(),
+      finishedAt: new Date(),
+      steps: [],
+    });
+    const completedDespiteNewerFailure = await waitForCmoMcpTarget({
+      caller: activeCaller(),
+      projectId: PROJECT_ID,
+      target: "strategy",
+      turnId: "turn-strat-completed",
+      timeoutSeconds: 2,
+      pollIntervalMs: 10,
+    });
+    expect(completedDespiteNewerFailure.reached).toBe(true);
+    expect(completedDespiteNewerFailure.detail).toMatchObject({
+      turnId: "turn-strat-completed",
+      turnStatus: "done",
+      failed: false,
+    });
   });
 
   it("embeds socialPostId + revision in calendar/upNext, TikTok hint in drafts, and exposes reports section", () => {
@@ -706,8 +742,8 @@ describe("CMO MCP wait semantics, deadline enforcement, and ADR 0077 authority b
           id: "cmt-1",
           network: "x",
           status: "owner",
-          author: "@lead",
-          text: "Do you offer annual team pricing?",
+          author: `@lead\u0000\uD800 ${"A".repeat(150)}`,
+          text: `Do you offer annual pricing?\u0000\uD800 ${"B".repeat(320)}`,
           reply: null,
           note: "Owner pricing question",
           handledAt: "2026-12-01T07:00:00.000Z",
@@ -775,10 +811,11 @@ describe("CMO MCP wait semantics, deadline enforcement, and ADR 0077 authority b
     expect(reports).toMatchObject({
       projectId: PROJECT_ID,
       mailingListSize: 420,
+      untrustedExternalContent: true,
+      safetyNotice: expect.stringContaining("untrusted"),
       updates: [
         expect.objectContaining({ id: "upd-1", headline: "Shipped 6 posts" }),
       ],
-      comments: [expect.objectContaining({ id: "cmt-1", status: "owner" })],
       routines: [
         expect.objectContaining({
           key: "daily",
@@ -786,5 +823,32 @@ describe("CMO MCP wait semantics, deadline enforcement, and ADR 0077 authority b
         }),
       ],
     });
+    expect(Array.isArray(reports.comments)).toBe(true);
+    const firstComment = Array.isArray(reports.comments)
+      ? reports.comments[0]
+      : undefined;
+    expect(firstComment).toMatchObject({
+      id: "cmt-1",
+      status: "owner",
+    });
+    const author =
+      typeof firstComment?.author === "string" ? firstComment.author : "";
+    const text =
+      typeof firstComment?.text === "string" ? firstComment.text : "";
+    expect(author).toContain("@lead");
+    expect(author).not.toContain("\u0000");
+    expect(author.isWellFormed()).toBe(true);
+    expect(author.length).toBeLessThanOrEqual(123);
+    expect(text).toContain("Do you offer annual pricing?");
+    expect(text).not.toContain("\u0000");
+    expect(text.isWellFormed()).toBe(true);
+    expect(text.length).toBeLessThanOrEqual(283);
+
+    const emptyReports = formatCmoMcpStatus(
+      { ...overview, comments: [] },
+      "reports",
+    );
+    expect(emptyReports).not.toHaveProperty("untrustedExternalContent");
+    expect(emptyReports).not.toHaveProperty("safetyNotice");
   });
 });

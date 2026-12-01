@@ -41,7 +41,13 @@ import {
 import type { CmoMcpCaller } from "./auth";
 import { buildCmoPolarDoneUrls } from "./callbacks";
 import type { CmoMcpRequestContext } from "./server";
-import { assertCmoMcpPaidForWork, requireCmoMcpCuso } from "./status";
+import {
+  assertCmoMcpPaidForWork,
+  clipUntrustedText,
+  requireCmoMcpCuso,
+} from "./status";
+
+export { clipUntrustedText };
 
 export const CMO_MCP_TREND_REFRESH_BUDGET_MS = 24_000;
 export const CMO_MCP_TREND_REFRESH_MAX_EXTRACTIONS = 5;
@@ -91,23 +97,6 @@ export interface CmoMcpSurfaceHelpers {
 function toIsoString(value: Date | string | null | undefined): string | null {
   if (!value) return null;
   return value instanceof Date ? value.toISOString() : value;
-}
-
-/**
- * Strips NUL bytes and unpaired UTF-16 surrogates before clipping untrusted
- * third-party social copy, transcripts, or competitor text.
- */
-export function clipUntrustedText(
-  value: string | null,
-  maxChars: number,
-): { text: string | null; truncated: boolean } {
-  if (value === null) return { text: null, truncated: false };
-  const cleaned = value.replaceAll("\u0000", "").toWellFormed();
-  if (cleaned.length <= maxChars) return { text: cleaned, truncated: false };
-  return {
-    text: `${cleaned.slice(0, maxChars).toWellFormed().trimEnd()}...`,
-    truncated: true,
-  };
 }
 
 function clipUntrustedString(value: string, maxChars: number): string {

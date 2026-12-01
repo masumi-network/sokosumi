@@ -7,7 +7,12 @@ import {
   ResourceTemplate,
 } from "@modelcontextprotocol/server";
 import type { SkillCatalog } from "@modelcontextprotocol/server/ext/skills";
-import { CMO_BRAND_SECTION_KEYS } from "@sokosumi/soko-bot";
+import {
+  CMO_BRAND_SECTION_KEYS,
+  MARKETING_COUNCIL_ADVISOR_IDS,
+  MARKETING_COUNCIL_ADVISORS,
+  MARKETING_COUNCIL_SKILL_ID,
+} from "@sokosumi/soko-bot";
 import { HTTPException } from "hono/http-exception";
 import { z } from "zod";
 
@@ -1564,12 +1569,20 @@ export function createCmoMcpServer(
     {
       title: "Read CMO.xyz agent skills",
       description:
-        "Lists all bundled CMO.xyz workflow skills (with skill:// URIs and SHA-256 digests) or returns the full Markdown of one skill by slug.",
+        "Lists all bundled CMO.xyz workflow skills (with skill:// URIs and SHA-256 digests) or returns the full Markdown of one skill by slug. For slug='marketing-council', pass advisors to load only the seated advisor dossiers via progressive disclosure.",
       inputSchema: z.object({
         slug: z
           .enum(CMO_MCP_SKILL_SLUGS)
           .optional()
           .describe(`Optional skill slug (${CMO_MCP_SKILL_SLUGS.join(", ")}).`),
+        advisors: z
+          .array(z.enum(MARKETING_COUNCIL_ADVISOR_IDS))
+          .min(1)
+          .max(12)
+          .optional()
+          .describe(
+            `Optional Marketing Council advisor ids to load alongside the playbook (valid only when slug is '${MARKETING_COUNCIL_SKILL_ID}').`,
+          ),
       }),
       annotations: {
         readOnlyHint: true,
@@ -1580,7 +1593,16 @@ export function createCmoMcpServer(
     },
     (args) =>
       runTool(() => {
-        const found = readCmoMcpSkills(args.slug);
+        if (
+          args.advisors !== undefined &&
+          args.slug !== MARKETING_COUNCIL_SKILL_ID
+        ) {
+          return errorToolResult(
+            "invalid_input",
+            `The 'advisors' parameter is only supported when slug is '${MARKETING_COUNCIL_SKILL_ID}'.`,
+          );
+        }
+        const found = readCmoMcpSkills(args.slug, args.advisors);
         if (!found) {
           return errorToolResult(
             "not_found",
@@ -1908,7 +1930,7 @@ export function createCmoMcpServer(
   });
 
   // ===========================================================================
-  // MCP Prompts (5 operational workflows)
+  // MCP Prompts (6 operational workflows)
   // ===========================================================================
   server.registerPrompt(
     "onboard-cuso",
@@ -2078,6 +2100,72 @@ export function createCmoMcpServer(
         },
       ],
     }),
+  );
+
+  server.registerPrompt(
+    "marketing-council",
+    {
+      title: "Convene the Marketing Council",
+      description:
+        "Grounds a simulated board of 3 to 5 conflicting marketing advisors in the project's Brand Brain, strategy, and reports, loads only the seated dossiers via SEP-2640 progressive disclosure, and delivers a Disagreement Map and Chair Synthesis.",
+      argsSchema: z.object({
+        projectId: z.string().uuid().describe("CMO.xyz project ID."),
+        question: z
+          .string()
+          .trim()
+          .min(1)
+          .max(2_000)
+          .describe("Marketing decision, bet, offer, or copy to stress-test."),
+        advisors: z
+          .string()
+          .trim()
+          .max(500)
+          .optional()
+          .describe(
+            `Optional comma-separated advisor ids to seat (${MARKETING_COUNCIL_ADVISOR_IDS.join(", ")}). Leave blank to pick 3 to 5 advisors including a designated dissenter.`,
+          ),
+      }),
+    },
+    (args) => {
+      const requestedAdvisors = args.advisors
+        ? Array.from(
+            new Set(
+              args.advisors
+                .split(/[\s,]+/)
+                .map((token) => token.trim().toLowerCase())
+                .filter((token) =>
+                  MARKETING_COUNCIL_ADVISORS.some(
+                    (advisor) => advisor.id === token,
+                  ),
+                ),
+            ),
+          )
+        : [];
+      const advisorLoadStep =
+        requestedAdvisors.length > 0
+          ? `3. Seat the requested advisors (${requestedAdvisors.join(", ")}) and add a designated dissenter if none of them naturally disagrees with the leaning direction. Load ONLY the seated dossiers via \`resources/read\` (${requestedAdvisors.map((id) => `\`skill://cuso/marketing-council/references/${id}.md\``).join(", ")}) or \`cuso_skills_read({ slug: 'marketing-council', advisors: ${JSON.stringify(requestedAdvisors)} })\`.`
+          : args.advisors
+            ? `3. Honor the requested advisors (${args.advisors}) alongside a designated dissenter (3 to 5 seats total unless a 1-advisor quick take was requested). Load ONLY those seated dossiers via \`resources/read\` on \`skill://cuso/marketing-council/references/<advisor-id>.md\` or \`cuso_skills_read({ slug: 'marketing-council', advisors: [...] })\`.`
+            : "3. Seat 3 to 5 advisors whose lenses collide on this question, ALWAYS including at least one designated dissenter. Load ONLY those seated dossiers via `resources/read` on `skill://cuso/marketing-council/references/<advisor-id>.md` or `cuso_skills_read({ slug: 'marketing-council', advisors: [...] })`. Never load all 12 dossiers for a 3 to 5 seat session.";
+      return {
+        messages: [
+          {
+            role: "user" as const,
+            content: {
+              type: "text" as const,
+              text: [
+                `Convene the CMO.xyz Marketing Council for project ${args.projectId}.`,
+                `Decision to stress-test: ${args.question}`,
+                "1. Read `skill://cuso/marketing-council/SKILL.md` (or call `cuso_skills_read({ slug: 'marketing-council' })`).",
+                `2. Ground every take in this business's real records first: read \`cuso://projects/${args.projectId}/brand-brain\`, \`cuso://projects/${args.projectId}/strategy/current\`, and \`cuso://projects/${args.projectId}/reports\` (plus \`cuso_trends_breakouts\` or \`cuso_competitors_read\` when channels or rivals are part of the bet).`,
+                advisorLoadStep,
+                "4. Open with the clear simulation disclaimer, never fabricate quotes or real-person endorsements, use explicit analogy for historical advisors on modern channels, and deliver: Seated bench (naming the designated dissenter), each advisor's grounded take + Bottom line, The Disagreement Map (2 to 4 real conflicts with underlying trade-off and settling test), and Chair Synthesis (stage-fitted recommendation, Tripwire signal to watch, and concrete next step Cuso can execute).",
+              ].join("\n"),
+            },
+          },
+        ],
+      };
+    },
   );
 
   return server;

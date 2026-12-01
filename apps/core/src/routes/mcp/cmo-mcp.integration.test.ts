@@ -951,10 +951,11 @@ describe("CMO.xyz MCP server (/mcp/cmo and https://mcp.cmo.xyz)", () => {
         "trend-radar",
         "competitors-and-seo",
         "launch-video",
+        "marketing-council",
       ]),
     );
     expect(skillsTool?.inputSchema?.properties?.slug?.description).toContain(
-      "launch-video",
+      "marketing-council",
     );
 
     const skillsRes = await postCmoMcp({ method: "skills/list", params: {} });
@@ -967,9 +968,16 @@ describe("CMO.xyz MCP server (/mcp/cmo and https://mcp.cmo.xyz)", () => {
         }>;
       };
     }>(skillsRes);
-    expect(skillsJson.result.skills).toHaveLength(8);
+    expect(skillsJson.result.skills).toHaveLength(9);
     expect(skillsJson.result.skills[0]?.resources[0]?.digest).toMatch(
       /^sha256:[a-f0-9]{64}$/,
+    );
+    const councilSkill = skillsJson.result.skills.find(
+      (item) => item.uri === "skill://cuso/marketing-council/SKILL.md",
+    );
+    expect(councilSkill?.resources).toHaveLength(13);
+    expect(councilSkill?.resources.map((r) => r.uri)).toContain(
+      "skill://cuso/marketing-council/references/april-dunford.md",
     );
 
     const getSkillRes = await postCmoMcp({
@@ -982,7 +990,12 @@ describe("CMO.xyz MCP server (/mcp/cmo and https://mcp.cmo.xyz)", () => {
     }>(getSkillRes);
     expect(getSkillJson.result.skill.frontmatter.name).toBe("onboarding");
 
-    for (const slug of ["trend-radar", "competitors-and-seo", "launch-video"]) {
+    for (const slug of [
+      "trend-radar",
+      "competitors-and-seo",
+      "launch-video",
+      "marketing-council",
+    ]) {
       const phase2SkillRes = await postCmoMcp({
         method: "skills/get",
         params: { uri: `skill://cuso/${slug}/SKILL.md` },
@@ -1004,6 +1017,97 @@ describe("CMO.xyz MCP server (/mcp/cmo and https://mcp.cmo.xyz)", () => {
     expect(readSkillText).toContain("Cuso Onboarding");
     expect(readSkillText).not.toMatch(/sokosumi/i);
 
+    // Unauthenticated SEP-2640 progressive disclosure for Marketing Council + companion advisor dossiers
+    const readCouncilRes = await postCmoMcp({
+      method: "resources/read",
+      params: { uri: "skill://cuso/marketing-council/SKILL.md" },
+    });
+    expect(readCouncilRes.status).toBe(200);
+    const readCouncilText = await readCouncilRes.text();
+    expect(readCouncilText).toContain("Marketing Council");
+    expect(readCouncilText).toContain("references/april-dunford.md");
+    expect(readCouncilText).not.toMatch(/sokosumi|\u2728|—|–/i);
+
+    const readAdvisorRes = await postCmoMcp({
+      method: "resources/read",
+      params: {
+        uri: "skill://cuso/marketing-council/references/april-dunford.md",
+      },
+    });
+    expect(readAdvisorRes.status).toBe(200);
+    const readAdvisorText = await readAdvisorRes.text();
+    expect(readAdvisorText).toContain("April Dunford");
+    expect(readAdvisorText).toContain("Obviously Awesome");
+    expect(readAdvisorText).not.toMatch(/sokosumi|\u2728|—|–/i);
+
+    const readCouncilRefsDirRes = await postCmoMcp({
+      method: "resources/directory/read",
+      params: { uri: "skill://cuso/marketing-council/references" },
+    });
+    expect(readCouncilRefsDirRes.status).toBe(200);
+    expect(await readCouncilRefsDirRes.text()).toContain("april-dunford.md");
+
+    // Tool fallback: cuso_skills_read loads ONLY requested advisors for marketing-council and fails closed otherwise
+    const seatedCouncilRes = await postCmoMcp({
+      method: "tools/call",
+      params: {
+        name: "cuso_skills_read",
+        arguments: {
+          slug: "marketing-council",
+          advisors: ["april-dunford", "rory-sutherland"],
+        },
+      },
+    });
+    expect(seatedCouncilRes.status).toBe(200);
+    const { data: seatedCouncilJson } = await readMcpJson<{
+      result: {
+        isError?: boolean;
+        structuredContent: {
+          slug: string;
+          advisors: string[];
+          markdown: string;
+        };
+      };
+    }>(seatedCouncilRes);
+    expect(seatedCouncilJson.result.isError).toBeUndefined();
+    expect(seatedCouncilJson.result.structuredContent.advisors).toEqual([
+      "april-dunford",
+      "rory-sutherland",
+    ]);
+    expect(seatedCouncilJson.result.structuredContent.markdown).toContain(
+      "# April Dunford",
+    );
+    expect(seatedCouncilJson.result.structuredContent.markdown).toContain(
+      "# Rory Sutherland",
+    );
+    expect(seatedCouncilJson.result.structuredContent.markdown).not.toContain(
+      "# Byron Sharp",
+    );
+    expect(seatedCouncilJson.result.structuredContent.markdown).not.toContain(
+      "# Seth Godin",
+    );
+
+    const invalidAdvisorsRes = await postCmoMcp({
+      method: "tools/call",
+      params: {
+        name: "cuso_skills_read",
+        arguments: {
+          slug: "onboarding",
+          advisors: ["april-dunford"],
+        },
+      },
+    });
+    expect(invalidAdvisorsRes.status).toBe(200);
+    const { data: invalidAdvisorsJson } = await readMcpJson<{
+      result: { isError?: boolean; content: Array<{ text: string }> };
+    }>(invalidAdvisorsRes);
+    expect(invalidAdvisorsJson.result.isError).toBe(true);
+    expect(
+      JSON.parse(invalidAdvisorsJson.result.content[0]?.text ?? "{}"),
+    ).toMatchObject({
+      error: "invalid_input",
+    });
+
     // Aligns unauthenticated bootstrap policy with advertised directoryRead capability
     const readDirRes = await postCmoMcp({
       method: "resources/directory/read",
@@ -1017,7 +1121,7 @@ describe("CMO.xyz MCP server (/mcp/cmo and https://mcp.cmo.xyz)", () => {
     const { data: promptsJson } = await readMcpJson<{
       result: { prompts: Array<{ name: string }> };
     }>(promptsRes);
-    expect(promptsJson.result.prompts).toHaveLength(5);
+    expect(promptsJson.result.prompts).toHaveLength(6);
     expect(promptsJson.result.prompts.map((p) => p.name)).toEqual(
       expect.arrayContaining([
         "onboard-cuso",
@@ -1025,8 +1129,40 @@ describe("CMO.xyz MCP server (/mcp/cmo and https://mcp.cmo.xyz)", () => {
         "review-waiting-drafts",
         "adapt-breakout-trend",
         "weekly-marketing-review",
+        "marketing-council",
       ]),
     );
+
+    const councilPromptRes = await postCmoMcp({
+      method: "prompts/get",
+      params: {
+        name: "marketing-council",
+        arguments: {
+          projectId: PROJECT_A,
+          question: "Should we raise our starter tier from $99 to $199?",
+          advisors: "april-dunford, alex-hormozi, byron-sharp",
+        },
+      },
+    });
+    expect(councilPromptRes.status).toBe(200);
+    const { raw: councilPromptRaw, data: councilPromptJson } =
+      await readMcpJson<{
+        result: {
+          messages: Array<{ content: { text: string } }>;
+        };
+      }>(councilPromptRes);
+    const councilPromptText =
+      councilPromptJson.result.messages[0]?.content.text ?? "";
+    expect(councilPromptText).toContain(PROJECT_A);
+    expect(councilPromptText).toContain(
+      "Should we raise our starter tier from $99 to $199?",
+    );
+    expect(councilPromptText).toContain(
+      "skill://cuso/marketing-council/references/april-dunford.md",
+    );
+    expect(councilPromptText).toContain("Disagreement Map");
+    expect(councilPromptText).toContain("Chair Synthesis");
+    expect(councilPromptRaw).not.toMatch(/sokosumi|\u2728|—|–/i);
 
     const templatesRes = await postCmoMcp({
       method: "resources/templates/list",
@@ -1049,12 +1185,15 @@ describe("CMO.xyz MCP server (/mcp/cmo and https://mcp.cmo.xyz)", () => {
 
   it("challenges unauthenticated Phase 2 tool calls with RFC 9728 metadata", async () => {
     for (const toolName of [
-      "cuso_trends_watchlist",
+      "cuso_trends_watchlist_list",
+      "cuso_trends_watchlist_manage",
       "cuso_trends_breakouts",
       "cuso_trends_post_detail",
       "cuso_trends_refresh",
-      "cuso_competitors",
-      "cuso_seo",
+      "cuso_competitors_read",
+      "cuso_competitors_manage",
+      "cuso_seo_read",
+      "cuso_seo_work",
       "cuso_billing_portal",
     ]) {
       const res = await postCmoMcp(

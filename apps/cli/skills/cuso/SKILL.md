@@ -22,8 +22,8 @@ No web dashboard is required. Registration, Polar subscription checkout and bill
 
 Once connected to `https://mcp.cmo.xyz`:
 
-- Clients supporting SEP-2640 (`io.modelcontextprotocol/skills`) can discover all workflow guides via `skills/list` and read `skill://cuso/{slug}/SKILL.md`.
-- Any MCP client can call `cuso_skills_read` (with no arguments to list slugs, or with `{ slug }`) to read the full workflow instructions:
+- Clients supporting SEP-2640 (`io.modelcontextprotocol/skills`) can discover all 9 workflow guides via `skills/list`, read `skill://cuso/{slug}/SKILL.md`, and lazily fetch companion reference files such as `skill://cuso/marketing-council/references/<advisor-id>.md` via `resources/read` or `resources/directory/read`.
+- Any MCP client can call `cuso_skills_read` (with no arguments to list slugs, with `{ slug }`, or with `{ slug: "marketing-council", advisors: [...] }` to load only seated advisor dossiers) to read the full workflow instructions:
   - `onboarding`
   - `strategy-and-calendar`
   - `chat-and-async`
@@ -32,6 +32,7 @@ Once connected to `https://mcp.cmo.xyz`:
   - `trend-radar`
   - `competitors-and-seo`
   - `launch-video`
+  - `marketing-council` (12 companion advisor dossiers under `references/<advisor-id>.md`; also exposed via the `marketing-council` prompt alongside `onboard-cuso`, `daily-cmo-briefing`, `review-waiting-drafts`, `adapt-breakout-trend`, and `weekly-marketing-review`)
 
 ## 2. Authenticate or self-register Polar-first
 
