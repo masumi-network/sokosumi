@@ -40,7 +40,7 @@ export function KanbanColumn({
       // The board's edge shortcuts move focus here.
       tabIndex={-1}
       className={cn(
-        "flex h-full min-h-0 min-w-64 shrink-0 flex-1 flex-col rounded-xl transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring sm:min-w-72 lg:min-w-[350px]",
+        "flex h-full min-h-0 min-w-64 shrink-0 flex-1 flex-col rounded-xl transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring sm:min-w-72 lg:min-w-88",
         "bg-card-background",
       )}
     >

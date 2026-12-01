@@ -273,7 +273,7 @@ function RoomHeaderMenu({
         >
           <Ellipsis className="size-4" aria-hidden />
           {hasUnread ? (
-            <CornerCountBadge className="bg-primary text-primary-foreground -top-0.75 -right-0.75">
+            <CornerCountBadge className="bg-primary text-primary-foreground -top-1 -right-1">
               {roomCountLabel(unreadThreadCount)}
             </CornerCountBadge>
           ) : null}
@@ -558,7 +558,7 @@ export function RoomHeaderChrome({
         <p
           // Starts under the title text: the title's px-2, its mark's box
           // and the gap after it.
-          className="text-muted-foreground max-w-full truncate ps-12 pe-2 text-xs md:ps-8.5"
+          className="text-muted-foreground max-w-full truncate ps-12 pe-2 text-xs md:ps-8"
           title={subtitle}
           data-testid="room-open-subtitle"
         >

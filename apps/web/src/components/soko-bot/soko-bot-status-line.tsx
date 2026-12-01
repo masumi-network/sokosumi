@@ -45,7 +45,7 @@ export function SokoBotStatusLine({
     <span
       data-slot="soko-bot-status-line"
       className={cn(
-        "truncate text-xs leading-tight",
+        "truncate text-xs leading-4",
         statusToneTextClass(SOKO_BOT_STATUS_TONE[bot.status]),
         className,
       )}

@@ -100,7 +100,7 @@ function TasksBoardLoading({
           return (
             <section
               key={column.id}
-              className="bg-card-background flex h-full min-h-0 min-w-64 shrink-0 flex-1 flex-col rounded-xl transition-colors sm:min-w-72 lg:min-w-[350px]"
+              className="bg-card-background flex h-full min-h-0 min-w-64 shrink-0 flex-1 flex-col rounded-xl transition-colors sm:min-w-72 lg:min-w-88"
             >
               <div className="sticky top-0 z-10">
                 <ColumnHeader

@@ -5,7 +5,7 @@
  */
 
 :root {
-  --radius: 0.625rem;
+  --radius: 0.75rem;
   --background: #ffffff; /* White */
   --foreground: #171717; /* Neutral 900 */
   --card-background: #f5f5f5; /* Neutral 100 */
@@ -40,7 +40,7 @@
 }
 
 [data-theme="dark"] {
-  --radius: 0.625rem;
+  --radius: 0.75rem;
   --background: #0c0c0c; /* Neutral 950 */
   --foreground: #fafafa; /* Neutral 50 */
   --card-background: #171717; /* Neutral 900 */
