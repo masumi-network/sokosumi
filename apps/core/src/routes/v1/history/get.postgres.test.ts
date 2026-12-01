@@ -1,8 +1,8 @@
 /**
- * `GET /v1/history` on a real PostgreSQL, on both layouts. A Job row's status
- * and Agent come from the Network the History row is tagged with (an untagged
- * row is Mainnet's). A Preprod-tagged row is read only in a working Preprod
- * scope; otherwise it shows the values stored on the row. On the split layout
+ * `GET /v1/history` on a real PostgreSQL, on both layouts. On the split
+ * layout History lists the rows of the request's Network: the Job rows of
+ * that Network (an untagged Job row is Mainnet's), read from it, and the
+ * shared rows. A refused Preprod scope lists the shared rows and no Job row.
  * Preprod holds a Job and an Agent with the same ids as Mainnet's. Every row
  * is this file's own, in its own copy of the database.
  *
@@ -18,6 +18,8 @@ import { copyPostgresTestDatabase } from "@/test/postgres-database-copy";
 import { onSplitLayout } from "@/test/split-layout";
 
 const pools = vi.hoisted(() => [] as Pool[]);
+/** Switches Preprod off for a case; `getEnv` is read once per process. */
+const preprod = vi.hoisted(() => ({ on: true }));
 
 // Before any import reads the environment: Preprod is on on the split layout.
 await vi.hoisted(async () => {
@@ -35,6 +37,13 @@ vi.mock("@vercel/functions", async (importOriginal) => {
       pools.push(pool);
       actual.attachDatabasePool(pool);
     },
+  };
+});
+vi.mock("@/lib/network", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/network")>();
+  return {
+    ...actual,
+    isPreprodOn: () => preprod.on && actual.isPreprodOn(),
   };
 });
 vi.mock("@/helpers/background-email", () => ({
@@ -86,6 +95,8 @@ interface Caller {
   organization?: boolean;
   /** The Organization member who owns the private Task, instead of the reader. */
   taskOwner?: boolean;
+  /** An Organization member with no role and no Preprod access, instead of the reader. */
+  plain?: boolean;
 }
 
 interface Item {
@@ -105,6 +116,9 @@ describe.runIf(onPostgres)("GET /v1/history (PostgreSQL)", () => {
   let database: Awaited<ReturnType<typeof copyPostgresTestDatabase>>;
   let cookie: string;
   let taskOwnerCookie: string;
+  let plainCookie: string;
+  let readerUserId: string;
+  let plainUserId: string;
 
   async function seedNetwork(
     network: "mainnet" | "preprod",
@@ -187,6 +201,10 @@ describe.runIf(onPostgres)("GET /v1/history (PostgreSQL)", () => {
     cookie = await fixture.signIn(app, user.email);
     const otherUser = await fixture.createPasswordUser("Someone else");
     taskOwnerCookie = await fixture.signIn(app, otherUser.email);
+    const plainUser = await fixture.createPasswordUser("Plain reader");
+    plainCookie = await fixture.signIn(app, plainUser.email);
+    readerUserId = user.id;
+    plainUserId = plainUser.id;
     await prisma.organization.create({
       data: {
         id: ORGANIZATION_ID,
@@ -195,13 +213,15 @@ describe.runIf(onPostgres)("GET /v1/history (PostgreSQL)", () => {
         createdAt: new Date(),
         workspace: { create: { id: ORGANIZATION_WORKSPACE_ID } },
         members: {
-          create: [user.id, otherUser.id].map((userId, index) => ({
-            id: `${ORGANIZATION_ID}-member-${index}`,
-            userId,
-            role: index === 0 ? "owner" : "member",
-            seatAssignedAt: new Date(),
-            createdAt: new Date(),
-          })),
+          create: [user.id, otherUser.id, plainUser.id].map(
+            (userId, index) => ({
+              id: `${ORGANIZATION_ID}-member-${index}`,
+              userId,
+              role: index === 0 ? "owner" : "member",
+              seatAssignedAt: new Date(),
+              createdAt: new Date(),
+            }),
+          ),
         },
       },
     });
@@ -232,10 +252,14 @@ describe.runIf(onPostgres)("GET /v1/history (PostgreSQL)", () => {
     }
   }, SETUP_TIMEOUT);
 
-  async function history(query: string, caller: Caller = {}) {
-    const response = await app.request(`${fixture.ORIGIN}/v1/history${query}`, {
+  function request(query: string, caller: Caller = {}) {
+    return app.request(`${fixture.ORIGIN}/v1/history${query}`, {
       headers: {
-        cookie: caller.taskOwner ? taskOwnerCookie : cookie,
+        cookie: caller.taskOwner
+          ? taskOwnerCookie
+          : caller.plain
+            ? plainCookie
+            : cookie,
         origin: fixture.ORIGIN,
         ...(caller.preprod && { "X-Sokosumi-Network": "preprod" }),
         ...(caller.organization && {
@@ -243,9 +267,42 @@ describe.runIf(onPostgres)("GET /v1/history (PostgreSQL)", () => {
         }),
       },
     });
+  }
+
+  async function read(query: string, caller: Caller = {}) {
+    const response = await request(query, caller);
     const text = await response.text();
     expect({ status: response.status, text }).toMatchObject({ status: 200 });
-    return (JSON.parse(text) as { data: Item[] }).data;
+    return JSON.parse(text) as {
+      data: Item[];
+      meta: { pagination: { total: number; nextCursor: string | null } };
+    };
+  }
+
+  async function history(query: string, caller: Caller = {}) {
+    return (await read(query, caller)).data;
+  }
+
+  /** One page: its rows (kind and id), the total and the next cursor. */
+  async function page(query: string, caller: Caller = {}) {
+    const {
+      data,
+      meta: { pagination },
+    } = await read(query, caller);
+    return {
+      ids: data.map((item) => `${item.kind} ${item.id}`),
+      total: pagination.total,
+      nextCursor: pagination.nextCursor,
+    };
+  }
+
+  /** Each Job row listed, as `<id> <Agent> <status>`, with the kinds of the other rows. */
+  async function listed(query: string, caller: Caller = {}) {
+    return (await history(query, caller)).map((item) =>
+      item.kind === "job"
+        ? `${item.id} ${item.agentName ?? "no agent"} ${item.status}`
+        : item.kind,
+    );
   }
 
   /** The Job rows of one id: status and Agent name per row, newest first. */
@@ -255,24 +312,12 @@ describe.runIf(onPostgres)("GET /v1/history (PostgreSQL)", () => {
       .map(({ status, agentName }) => ({ status, agentName }));
   }
 
-  /** The status the History row of the Job stores, per Network tag. */
-  async function storedStatus(network: "mainnet" | "preprod") {
-    const rows = await prisma.history.findMany({
-      where: { kind: "JOB", entityId: JOB_ID, network },
-      select: { status: true },
-    });
-    return rows.map((row) => row.status);
-  }
-
   it(
     "shows a Mainnet Job row with Mainnet's Job status and Agent",
     async () => {
-      const rows = await jobRows("?types=job");
-      expect(rows).toContainEqual({
-        status: "completed",
-        agentName: "mainnet agent",
-      });
-      expect(rows).toHaveLength(onSplitLayout ? 2 : 1);
+      expect(await jobRows("?types=job")).toEqual([
+        { status: "completed", agentName: "mainnet agent" },
+      ]);
     },
     CASE_TIMEOUT,
   );
@@ -302,6 +347,11 @@ describe.runIf(onPostgres)("GET /v1/history (PostgreSQL)", () => {
         { status: "completed", agentName: "mainnet agent" },
       ]);
       expect(await jobRows("?status=failed")).toEqual([]);
+      // A member with no role: own, search and workspace scope.
+      const plain = { organization: true, plain: true };
+      expect(await listed("", plain)).toEqual([]);
+      expect(await listed("?q=quarterly", plain)).toEqual([]);
+      expect(await listed("?scope=workspace", plain)).toEqual([]);
     },
     CASE_TIMEOUT,
   );
@@ -337,20 +387,49 @@ describe.runIf(onPostgres)("GET /v1/history (PostgreSQL)", () => {
     CASE_TIMEOUT,
   );
 
+  it(
+    "refuses a Coworker key, with and without a Network header",
+    async () => {
+      // The vendor stays: the database copy is dropped with the file.
+      const { token } = await fixture.createCoworkerKey();
+      for (const network of [undefined, "mainnet", "preprod"]) {
+        const response = await app.request(`${fixture.ORIGIN}/v1/history`, {
+          headers: {
+            authorization: `Bearer ${token}`,
+            ...(network && { "X-Sokosumi-Network": network }),
+          },
+        });
+        expect(response.status).toBe(403);
+      }
+    },
+    CASE_TIMEOUT,
+  );
+
   /**
-   * Runs `read` while another connection holds every Preprod table: a read of
-   * any of them waits, and the race ends with "waits on Preprod".
+   * Runs `read` while another connection holds every table of a Network (or
+   * of both): a read of any of them waits, and the race ends with "waits on
+   * <schema>".
    */
-  async function withPreprodHeld<T>(read: () => Promise<T>) {
+  async function withNetworkHeld<T>(
+    network: "mainnet" | "preprod" | "both",
+    read: () => Promise<T>,
+  ) {
     const { Client } = await import("pg");
     const holder = new Client({ connectionString: database.url });
     await holder.connect();
     let settled = false;
     try {
-      const preprodSchema = process.env.DATABASE_SCHEMA_PREPROD ?? "";
+      const schemas = [
+        ...(network !== "preprod"
+          ? [process.env.DATABASE_SCHEMA_MAINNET ?? ""]
+          : []),
+        ...(network !== "mainnet"
+          ? [process.env.DATABASE_SCHEMA_PREPROD ?? ""]
+          : []),
+      ];
       const relations = await holder.query<{ name: string }>(
-        "SELECT format('%I.%I', schemaname, tablename) AS name FROM pg_tables WHERE schemaname = $1",
-        [preprodSchema],
+        "SELECT format('%I.%I', schemaname, tablename) AS name FROM pg_tables WHERE schemaname = ANY($1)",
+        [schemas],
       );
       expect(relations.rows.length).toBeGreaterThan(0);
       await holder.query("BEGIN");
@@ -359,13 +438,14 @@ describe.runIf(onPostgres)("GET /v1/history (PostgreSQL)", () => {
       );
       const waitsOnPreprod = async () => {
         while (!settled) {
-          const waiting = await holder.query<{ count: string }>(
-            `SELECT count(*) FROM pg_locks l JOIN pg_class c ON c.oid = l.relation
+          const waiting = await holder.query<{ nspname: string }>(
+            `SELECT n.nspname FROM pg_locks l JOIN pg_class c ON c.oid = l.relation
              JOIN pg_namespace n ON n.oid = c.relnamespace
-             WHERE NOT l.granted AND n.nspname = $1`,
-            [preprodSchema],
+             WHERE NOT l.granted AND n.nspname = ANY($1) LIMIT 1`,
+            [schemas],
           );
-          if (waiting.rows[0]?.count !== "0") return "waits on Preprod";
+          const [waiter] = waiting.rows;
+          if (waiter) return `waits on ${waiter.nspname}`;
           await new Promise((resolve) => setTimeout(resolve, 20));
         }
         return "settled";
@@ -382,139 +462,236 @@ describe.runIf(onPostgres)("GET /v1/history (PostgreSQL)", () => {
     }
   }
 
-  describe.runIf(onSplitLayout)("same-id Job and Agent on Preprod", () => {
-    it(
-      "reads a Mainnet request's rows from the Network each row is tagged with, and never Preprod's schema",
-      async () => {
-        const stored = await storedStatus("preprod");
-        expect(stored).toHaveLength(1);
-        expect(await withPreprodHeld(() => jobRows("?types=job"))).toEqual([
-          { status: stored[0], agentName: null },
-          { status: "completed", agentName: "mainnet agent" },
-        ]);
-      },
-      CASE_TIMEOUT,
-    );
-
-    it(
-      "reads a Preprod-tagged row from Preprod in a Preprod request, and a Mainnet-tagged row still from Mainnet",
-      async () => {
-        expect(await jobRows("?types=job", { preprod: true })).toEqual([
-          { status: "failed", agentName: "preprod agent" },
-          { status: "completed", agentName: "mainnet agent" },
-        ]);
-      },
-      CASE_TIMEOUT,
-    );
-
-    it(
-      "reads an untagged row as Mainnet's",
-      async () => {
-        const untagged = { kind: "JOB" as const, entityId: JOB_ID };
-        await prisma.history.updateMany({
-          where: { ...untagged, network: "mainnet" },
-          data: { network: null },
+  describe.runIf(onSplitLayout)(
+    "History lists the rows of the request's Network",
+    () => {
+      /** Gives the reader (or `userId`) the History row of a Job on one Network. */
+      async function withJobRowOwnedBy<T>(
+        network: "mainnet" | "preprod",
+        userId: string,
+        run: () => Promise<T>,
+      ) {
+        const row = { kind: "JOB" as const, entityId: HIDDEN_JOB_ID, network };
+        const [before] = await prisma.history.findMany({
+          where: row,
+          select: { userId: true },
         });
+        await prisma.history.updateMany({ where: row, data: { userId } });
         try {
-          for (const query of ["?types=job", "?types=job&q=quarterly"]) {
-            expect(await jobRows(query)).toContainEqual({
-              status: "completed",
-              agentName: "mainnet agent",
-            });
-          }
+          return await run();
         } finally {
-          await prisma.history.updateMany({
-            where: { ...untagged, network: null },
-            data: { network: "mainnet" },
-          });
+          await prisma.history.updateMany({ where: row, data: before });
         }
-      },
-      CASE_TIMEOUT,
-    );
+      }
 
-    it(
-      "lists no Job row of another member's private Task in the workspace scope, on either Network",
-      async () => {
-        for (const preprod of [false, true]) {
+      for (const preprodOn of [true, false]) {
+        it(
+          `lists no Preprod-tagged Job row of a private Task to a request without a Network header (Preprod ${preprodOn ? "on" : "off"})`,
+          async () => {
+            preprod.on = preprodOn;
+            try {
+              for (const [caller, userId] of [
+                [{ plain: true }, plainUserId],
+                [{}, readerUserId],
+              ] as const) {
+                await withJobRowOwnedBy("preprod", userId, async () => {
+                  for (const query of [
+                    "",
+                    "?scope=owned",
+                    "?scope=workspace",
+                  ]) {
+                    expect(
+                      await withNetworkHeld("preprod", () =>
+                        jobRows(
+                          query,
+                          { ...caller, organization: true },
+                          HIDDEN_JOB_ID,
+                        ),
+                      ),
+                    ).toEqual([]);
+                  }
+                });
+              }
+            } finally {
+              preprod.on = true;
+            }
+          },
+          CASE_TIMEOUT,
+        );
+      }
+
+      it(
+        "lists no Mainnet-tagged Job row of a private Task to a Preprod request",
+        async () => {
+          await withJobRowOwnedBy("mainnet", readerUserId, async () => {
+            for (const query of ["", "?scope=owned", "?scope=workspace"]) {
+              expect(
+                await jobRows(
+                  query,
+                  { organization: true, preprod: true },
+                  HIDDEN_JOB_ID,
+                ),
+              ).toEqual([]);
+            }
+          });
+        },
+        CASE_TIMEOUT,
+      );
+
+      it(
+        "lists a Mainnet request's Job rows of Mainnet only, read from Mainnet, and never waits on Preprod",
+        async () => {
           expect(
-            await jobRows(
-              "?scope=workspace",
-              { organization: true, preprod },
-              HIDDEN_JOB_ID,
+            await withNetworkHeld("preprod", () => listed("?types=job")),
+          ).toEqual([`${JOB_ID} mainnet agent completed`]);
+          expect(
+            await withNetworkHeld("preprod", () => listed("?q=quarterly")),
+          ).toEqual([`${JOB_ID} mainnet agent completed`]);
+          expect(
+            await withNetworkHeld("preprod", () =>
+              listed("?scope=workspace", { organization: true }),
             ),
           ).toEqual([]);
-        }
-      },
-      CASE_TIMEOUT,
-    );
+        },
+        CASE_TIMEOUT,
+      );
 
-    it(
-      "hides a private Task's Job by the Job of the row's own Network, not by a same-id Job on the other",
-      async () => {
-        expect(
-          await jobRows(
-            "?scope=workspace",
-            { organization: true, preprod: true },
-            TWIN_JOB_ID,
-          ),
-        ).toEqual([{ status: "started", agentName: "preprod agent" }]);
-      },
-      CASE_TIMEOUT,
-    );
+      it(
+        "lists a Preprod request's Job rows of Preprod only, read from Preprod, and never waits on Mainnet",
+        async () => {
+          expect(
+            await withNetworkHeld("mainnet", () =>
+              listed("?types=job", { preprod: true }),
+            ),
+          ).toEqual([`${JOB_ID} preprod agent failed`]);
+          expect(
+            await withNetworkHeld("mainnet", () =>
+              listed("?q=quarterly", { preprod: true }),
+            ),
+          ).toEqual([`${JOB_ID} preprod agent failed`]);
+          // Preprod's twin has no Task; Mainnet's belongs to the private Task.
+          expect(
+            await withNetworkHeld("mainnet", () =>
+              listed("?scope=workspace", { organization: true, preprod: true }),
+            ),
+          ).toEqual([`${TWIN_JOB_ID} preprod agent started`]);
+        },
+        CASE_TIMEOUT,
+      );
 
-    it(
-      "keeps the private Task owner's own list of its Job rows",
-      async () => {
-        expect(
-          await jobRows(
-            "?scope=owned",
+      it(
+        "lists an untagged Job row as Mainnet's",
+        async () => {
+          const untagged = { kind: "JOB" as const, entityId: JOB_ID };
+          await prisma.history.updateMany({
+            where: { ...untagged, network: "mainnet" },
+            data: { network: null },
+          });
+          try {
+            for (const query of ["?types=job", "?types=job&q=quarterly"]) {
+              expect(await listed(query)).toEqual([
+                `${JOB_ID} mainnet agent completed`,
+              ]);
+              expect(await listed(query, { preprod: true })).toEqual([
+                `${JOB_ID} preprod agent failed`,
+              ]);
+            }
+          } finally {
+            await prisma.history.updateMany({
+              where: { ...untagged, network: null },
+              data: { network: "mainnet" },
+            });
+          }
+        },
+        CASE_TIMEOUT,
+      );
+
+      it(
+        "lists the shared rows and the Job rows of the Network each request names",
+        async () => {
+          const caller = { organization: true, taskOwner: true };
+          expect((await listed("", caller)).sort()).toEqual([
+            `${HIDDEN_JOB_ID} mainnet agent started`,
+            `${TWIN_JOB_ID} mainnet agent started`,
+            "task",
+          ]);
+          // The Task owner has no Preprod access: a Preprod request is refused
+          // there, and lists the shared rows and no Job row, reading no Network.
+          for (const preprodOn of [true, false]) {
+            preprod.on = preprodOn;
+            try {
+              for (const [query, rows] of [
+                ["", ["task"]],
+                ["?scope=workspace", ["task"]],
+                ["?q=quarterly", []],
+                ["?status=completed", []],
+              ] as const) {
+                expect(
+                  await withNetworkHeld("both", () =>
+                    listed(query, { ...caller, preprod: true }),
+                  ),
+                ).toEqual(rows);
+              }
+            } finally {
+              preprod.on = true;
+            }
+          }
+        },
+        CASE_TIMEOUT,
+      );
+
+      it(
+        "lists the same rows for a request without a Network header with Preprod on and off",
+        async () => {
+          for (const caller of [
+            {},
+            { organization: true },
             { organization: true, taskOwner: true },
-            HIDDEN_JOB_ID,
-          ),
-        ).toEqual([
-          { status: "started", agentName: null },
-          { status: "started", agentName: "mainnet agent" },
-        ]);
-      },
-      CASE_TIMEOUT,
-    );
+            { organization: true, plain: true },
+          ]) {
+            for (const query of ["", "?scope=workspace", "?q=quarterly"]) {
+              const on = await listed(query, caller);
+              preprod.on = false;
+              try {
+                expect(await listed(query, caller)).toEqual(on);
+              } finally {
+                preprod.on = true;
+              }
+            }
+          }
+        },
+        CASE_TIMEOUT,
+      );
 
-    it(
-      "lists in a Mainnet request's workspace scope no Preprod-tagged Job row, and in a Preprod request's both",
-      async () => {
-        expect(
-          await withPreprodHeld(() => jobRows("?scope=workspace")),
-        ).toEqual([{ status: "completed", agentName: "mainnet agent" }]);
-        expect(await jobRows("?scope=workspace", { preprod: true })).toEqual([
-          { status: "failed", agentName: "preprod agent" },
-          { status: "completed", agentName: "mainnet agent" },
-        ]);
-      },
-      CASE_TIMEOUT,
-    );
-
-    // Both Jobs' results hold the term; neither row's title or description does.
-    it(
-      "finds a Mainnet request's search hits in Mainnet's Job results only, and never in Preprod's schema",
-      async () => {
-        expect(
-          await withPreprodHeld(() => jobRows("?types=job&q=quarterly")),
-        ).toEqual([{ status: "completed", agentName: "mainnet agent" }]);
-      },
-      CASE_TIMEOUT,
-    );
-
-    it(
-      "finds a Preprod request's search hits in each tagged row's own Network",
-      async () => {
-        expect(
-          await jobRows("?types=job&q=quarterly", { preprod: true }),
-        ).toEqual([
-          { status: "failed", agentName: "preprod agent" },
-          { status: "completed", agentName: "mainnet agent" },
-        ]);
-      },
-      CASE_TIMEOUT,
-    );
-  });
+      it(
+        "counts and pages exactly the listed rows",
+        async () => {
+          for (const caller of [
+            {},
+            { preprod: true },
+            { organization: true, taskOwner: true },
+            { organization: true, taskOwner: true, preprod: true },
+          ]) {
+            for (const scope of ["owned", "workspace"]) {
+              const all = await page(`?scope=${scope}`, caller);
+              expect(all.total).toBe(all.ids.length);
+              const paged: string[] = [];
+              let cursor: string | null = null;
+              do {
+                const next = await page(
+                  `?scope=${scope}&limit=1${cursor ? `&cursor=${cursor}` : ""}`,
+                  caller,
+                );
+                expect(next.total).toBe(all.ids.length);
+                paged.push(...next.ids);
+                cursor = next.nextCursor;
+              } while (cursor && paged.length <= all.ids.length);
+              expect(paged).toEqual(all.ids);
+            }
+          }
+        },
+        CASE_TIMEOUT,
+      );
+    },
+  );
 });

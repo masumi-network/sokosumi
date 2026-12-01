@@ -4,9 +4,9 @@ import { HistoryKind } from "@sokosumi/database";
 import { badRequest } from "@/helpers/error";
 import {
   buildHistoryWhere,
+  historyJobDb,
   loadAgentPreviewsByIds,
   loadComputedJobStatusByEntityId,
-  loadPerHistoryRowNetwork,
   loadUserPreviewsByIds,
   mapHistoryRow,
 } from "@/helpers/history";
@@ -153,12 +153,13 @@ export default function mount(app: OpenAPIHonoWithAuth) {
       allHistoryKinds;
     const projectId =
       queryParams.projectId === "null" ? null : queryParams.projectId;
-    // Today's layout keeps one read through the shared client; on the split
-    // layout each row's Job and Agent are read from the Network the row is
-    // tagged with.
+    // On the split layout History lists the rows of the request's Network
+    // (`buildHistoryWhere`) and reads their Jobs and Agents from it; today's
+    // layout reads them through the shared client.
     const jobScope = networkUsesSharedSchema()
       ? undefined
       : requestJobScope(c.var.networkScope);
+    const jobDb = historyJobDb(jobScope, prisma);
     const where = await buildHistoryWhere(
       {
         projectId,
@@ -203,14 +204,13 @@ export default function mount(app: OpenAPIHonoWithAuth) {
     const pagedRows = rows.slice(0, take);
     const jobRows = pagedRows.filter((row) => row.kind === HistoryKind.JOB);
     const jobEntityIds = jobRows.map((row) => row.entityId);
-    const agentIdsOf = (rows: typeof jobRows) => [
+    const jobAgentIds = [
       ...new Set(
-        rows
+        jobRows
           .map((row) => row.agentId)
           .filter((agentId): agentId is string => agentId != null),
       ),
     ];
-    const jobAgentIds = agentIdsOf(jobRows);
     const userIds = [
       ...new Set(
         pagedRows
@@ -218,30 +218,18 @@ export default function mount(app: OpenAPIHonoWithAuth) {
           .filter((userId): userId is string => userId != null),
       ),
     ];
-    const [jobStatusOf, agentPreviewOf, userPreviewById] = await Promise.all([
-      jobScope === undefined
-        ? loadComputedJobStatusByEntityId(jobEntityIds, prisma).then(
-            (statuses) => () => statuses,
-          )
-        : loadPerHistoryRowNetwork(jobRows, jobScope, (rows, db) =>
-            loadComputedJobStatusByEntityId(
-              rows.map((row) => row.entityId),
-              db,
-            ),
-          ),
-      jobScope === undefined
-        ? loadAgentPreviewsByIds(jobAgentIds, prisma).then(
-            (previews) => () => previews,
-          )
-        : loadPerHistoryRowNetwork(jobRows, jobScope, (rows, db) =>
-            loadAgentPreviewsByIds(agentIdsOf(rows), db),
-          ),
-      loadUserPreviewsByIds(userIds, prisma),
-    ]);
+    const [jobStatusByEntityId, agentPreviewById, userPreviewById] =
+      await Promise.all([
+        jobDb
+          ? loadComputedJobStatusByEntityId(jobEntityIds, jobDb)
+          : new Map(),
+        jobDb ? loadAgentPreviewsByIds(jobAgentIds, jobDb) : new Map(),
+        loadUserPreviewsByIds(userIds, prisma),
+      ]);
     const historyItems = pagedRows.map((row) =>
       mapHistoryRow(row, {
-        jobStatusByEntityId: jobStatusOf(row),
-        agentPreviewById: agentPreviewOf(row),
+        jobStatusByEntityId,
+        agentPreviewById,
         userPreviewById,
       }),
     );
