@@ -1,4 +1,9 @@
 /** Every SEO export of the package, kept apart so the package index stays short. */
+export {
+  type SeoAuditPlan,
+  type SeoAuditPlanPage,
+  seoAuditPlan,
+} from "./seo-audit-plan.js";
 export { seoBrandMatcher } from "./seo-brand.js";
 export {
   SEO_CAPABILITIES,
