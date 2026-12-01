@@ -8,6 +8,7 @@ export const CALENDAR_TYPES = [
   "contacts",
   "marketing",
   "sokoBot",
+  "leave",
 ] as const;
 export type CalendarType = (typeof CALENDAR_TYPES)[number];
 
@@ -19,6 +20,7 @@ const TYPE_OF_KIND = {
   contactFollowUp: "contacts",
   marketingPiece: "marketing",
   sokoBotRun: "sokoBot",
+  companyLeave: "leave",
 } as const satisfies Record<WorkspaceCalendarEntry["kind"], CalendarType>;
 
 export function calendarTypeOf(item: WorkspaceCalendarEntry): CalendarType {
@@ -46,6 +48,7 @@ export function availableCalendarTypes(
   return CALENDAR_TYPES.filter((type) => {
     if (type === "newsletter" && !newsletterEnabled) return false;
     if (type === "contacts" && options.projectId) return false;
+    if (type === "leave" && options.projectId) return false;
     if (type === "marketing" && options.scope === "owned") return false;
     return true;
   });

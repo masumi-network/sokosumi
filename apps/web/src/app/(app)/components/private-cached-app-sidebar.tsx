@@ -15,6 +15,7 @@ interface PrivateCachedAppSidebarProps {
   activeOrganizationId: string | null;
   adminMenuEnabled: boolean;
   newsletterEnabled: boolean;
+  companyManage: boolean;
 }
 
 /**
@@ -28,11 +29,13 @@ export default function PrivateCachedAppSidebar({
   activeOrganizationId,
   adminMenuEnabled,
   newsletterEnabled,
+  companyManage,
 }: PrivateCachedAppSidebarProps) {
   return (
     <Sidebar
       workspaceSwitcher={<WorkspaceSwitcherMenu placement="drawer" />}
       newsletterEnabled={newsletterEnabled}
+      companyManage={companyManage}
       chatList={
         <Suspense
           fallback={

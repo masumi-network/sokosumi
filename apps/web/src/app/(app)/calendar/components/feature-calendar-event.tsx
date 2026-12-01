@@ -1,6 +1,7 @@
 "use client";
 
 import type {
+  CompanyLeaveCalendarItem,
   ContactFollowUpCalendarItem,
   MarketingPieceCalendarItem,
   NewsletterIssueCalendarItem,
@@ -9,6 +10,7 @@ import type {
 } from "@sokosumi/core-client";
 import {
   CalendarClock,
+  CalendarOff,
   Ellipsis,
   FileText,
   type LucideIcon,
@@ -35,7 +37,8 @@ export type FeatureCalendarEntry =
   | NewsletterIssueCalendarItem
   | ContactFollowUpCalendarItem
   | MarketingPieceCalendarItem
-  | SokoBotRunCalendarItem;
+  | SokoBotRunCalendarItem
+  | CompanyLeaveCalendarItem;
 
 /** The card every Calendar entry is drawn on; `interactive` adds hover and focus. */
 export function calendarCardClassName(interactive: boolean): string {
@@ -48,11 +51,14 @@ export function calendarCardClassName(interactive: boolean): string {
 
 /** A Soko Bot run's state, said on its card; a run still to come says nothing. */
 type BotRunStateLabel = (state: "running" | "done" | "failed") => string;
+/** What kind of leave a day away is, said on its card. */
+type LeaveKindLabel = (kind: "HOLIDAY" | "SICK" | "OTHER") => string;
 
 /** What each kind shows and where it opens: the one place to add a feature. */
 function featureEventView(
   item: FeatureCalendarEntry,
   botRunState?: BotRunStateLabel,
+  leaveKind?: LeaveKindLabel,
 ): {
   Icon: LucideIcon;
   title: string;
@@ -120,6 +126,16 @@ function featureEventView(
         allDay: false,
         start: item.scheduledAt.toISOString(),
       };
+    case "companyLeave":
+      return {
+        Icon: CalendarOff,
+        title: item.personName,
+        detail: leaveKind ? leaveKind(item.leaveKind) : null,
+        href: "/company/holidays",
+        project: null,
+        allDay: true,
+        start: item.date,
+      };
   }
 }
 
@@ -162,6 +178,7 @@ export function FeatureCalendarEvent({
   const { Icon, title, detail, href, project, allDay } = featureEventView(
     item,
     (state) => t(`botRun.${state}`),
+    (kind) => t(`leaveKind.${kind}`),
   );
   const content = (
     <>

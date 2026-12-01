@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowLeft, Check, Copy, LockKeyhole } from "lucide-react";
+import { ArrowLeft, Check, Copy, FolderOpen, LockKeyhole } from "lucide-react";
 import Link from "next/link";
 import { useTranslations } from "next-intl";
 import { parseAsString, parseAsStringLiteral, useQueryStates } from "nuqs";
@@ -76,9 +76,9 @@ export function DataRoomClient({ roomId }: { roomId: string }) {
         action={
           <div className="flex flex-wrap justify-center gap-2">
             <Button asChild variant="outline" className="min-h-11 md:min-h-10">
-              <Link href="/drive?view=workspace">
+              <Link href="/company/data-rooms">
                 <ArrowLeft aria-hidden />
-                {t("backToFiles")}
+                {t("backToRooms")}
               </Link>
             </Button>
             <Button
@@ -115,11 +115,9 @@ export function DataRoomClient({ roomId }: { roomId: string }) {
           asChild
           variant="ghost"
           size="icon"
-          aria-label={t("backToFiles")}
+          aria-label={t("backToRooms")}
         >
-          <Link
-            href={`/drive?view=workspace&folder=${encodeURIComponent(room.folderPath)}`}
-          >
+          <Link href="/company/data-rooms">
             <ArrowLeft className="size-4" />
           </Link>
         </Button>
@@ -128,10 +126,22 @@ export function DataRoomClient({ roomId }: { roomId: string }) {
         </span>
         <div className="min-w-0 flex-1">
           <h1 className="truncate text-lg font-semibold">{name}</h1>
+          <p className="text-muted-foreground truncate text-xs">
+            {room.folderPath}
+          </p>
           <p className="text-muted-foreground text-sm text-pretty">
             {t(`storage.${room.storage}`)}
           </p>
         </div>
+        {/* The room is this folder in Files: the one place to add, move or rename its files. */}
+        <Button asChild variant="outline" size="sm" className="max-md:size-10">
+          <Link
+            href={`/drive?view=workspace&folder=${encodeURIComponent(room.folderPath)}`}
+          >
+            <FolderOpen aria-hidden className="size-4" />
+            <span className="max-md:sr-only">{t("openFolder")}</span>
+          </Link>
+        </Button>
         <Button
           type="button"
           variant="outline"
@@ -211,7 +221,12 @@ export function DataRoomClient({ roomId }: { roomId: string }) {
             />
           </TabsContent>
           <TabsContent value="contents">
-            <DataRoomContents store={store} roomId={room.id} rows={rows} />
+            <DataRoomContents
+              store={store}
+              roomId={room.id}
+              folderPath={room.folderPath}
+              rows={rows}
+            />
           </TabsContent>
           <TabsContent value="company">
             <DataRoomCompanyPanel store={store} room={room} rows={rows} />

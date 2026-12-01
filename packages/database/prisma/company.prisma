@@ -1,0 +1,146 @@
+// ---------------------------------------------------------------------------
+// Company: an organization's own records on its workspace: profile, team,
+// holidays and the round (docs/adr/0088-company-tab.md). Who
+// sees what is decided once, in Core's company.service.ts: owner and admin see
+// everything but compensation, which is the owner's alone; a member sees their
+// own row and holidays.
+// ---------------------------------------------------------------------------
+
+enum CompanyLeaveKind {
+  HOLIDAY
+  SICK
+  OTHER
+}
+
+enum CompanyRoundStatus {
+  PLANNED
+  OPEN
+  CLOSED
+}
+
+
+/// The company behind the workspace, once per workspace. Every data room of
+/// the workspace shows it on its Company page instead of its own `company`.
+model CompanyProfile {
+  id          String    @id @default(uuid(7)) @db.Uuid
+  workspaceId String    @unique @db.Uuid
+  workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  /// Legal name, registration, addresses, representatives, tax and shares, in
+  /// the shape the rooms show: Core's DataRoomCompany.
+  legal       Json
+  tradingName String?
+  headcount   Int?
+  description String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@map("company_profile")
+}
+
+/// The Team is the organization's members; this row is what the Company
+/// adds to one of them, made on the first write, or someone without a
+/// Sokosumi account. Linked rows read name and photo from the account.
+model CompanyPerson {
+  id          String    @id @default(uuid(7)) @db.Uuid
+  workspaceId String    @db.Uuid
+  workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  name           String
+  roleTitle      String?
+  startDate      DateTime?       @db.Date
+  employmentType String?
+  location       String?
+  userId         String?
+  user           User?           @relation(fields: [userId], references: [id], onDelete: SetNull)
+  managerId      String?         @db.Uuid
+  manager        CompanyPerson?  @relation("CompanyManager", fields: [managerId], references: [id], onDelete: SetNull)
+  reports        CompanyPerson[] @relation("CompanyManager")
+  notes          String?
+  /// Holiday days a year; remaining is computed from the HOLIDAY leave.
+  allowanceDays  Int?
+
+  /// Personal details: for the owner, admins and the person themselves.
+  email            String?
+  phone            String?
+  dateOfBirth      DateTime? @db.Date
+  idNumbers        String?
+  emergencyContact String?
+
+  compensation CompanyCompensation?
+  leave        CompanyLeave[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([workspaceId, userId])
+  @@index([workspaceId])
+  @@index([userId])
+  @@map("company_people")
+}
+
+/// What a person is paid. Read and written by the organization's owner only.
+model CompanyCompensation {
+  personId String        @id @db.Uuid
+  person   CompanyPerson @relation(fields: [personId], references: [id], onDelete: Cascade)
+
+  /// In whole units of `currency`.
+  salary         Int?
+  currency       String?
+  /// As written: "0.5%", "10,000 options".
+  equity         String?
+  lastChangeAt   DateTime? @db.Date
+  /// Earlier terms, newest first: [{ at, salary, currency, equity, note }].
+  history        Json      @default("[]")
+  /// The signed contract in Files (a FileResource id).
+  contractFileId String?   @db.Uuid
+
+  updatedAt DateTime @updatedAt
+
+  @@map("company_compensation")
+}
+
+/// Days away, inclusive. No approval: a record, entered by the owner, an
+/// admin or the person.
+model CompanyLeave {
+  id          String        @id @default(uuid(7)) @db.Uuid
+  workspaceId String        @db.Uuid
+  workspace   Workspace     @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  personId    String        @db.Uuid
+  person      CompanyPerson @relation(fields: [personId], references: [id], onDelete: Cascade)
+
+  startsOn DateTime         @db.Date
+  endsOn   DateTime         @db.Date
+  kind     CompanyLeaveKind @default(HOLIDAY)
+  note     String?
+
+  createdAt DateTime @default(now())
+
+  @@index([workspaceId, startsOn])
+  @@index([personId])
+  @@map("company_leave")
+}
+
+/// A financing round. What investors committed is not stored here: it is the
+/// sum over the workspace's fundraising_prospect rows at stage COMMITTED.
+model CompanyRound {
+  id          String    @id @default(uuid(7)) @db.Uuid
+  workspaceId String    @db.Uuid
+  workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  name        String
+  targetUsd   Int?
+  preMoneyUsd Int?
+  /// "SAFE", "Priced equity", "Convertible note".
+  instrument  String?
+  status      CompanyRoundStatus @default(PLANNED)
+  closeDate   DateTime?          @db.Date
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([workspaceId])
+  @@map("company_round")
+}
+

@@ -166,6 +166,10 @@ model Workspace {
   contactCompanyLists  ContactCompanyList[]
   fundraisingProspects FundraisingProspect[]
   fundraisingPortfolio FundraisingPortfolioCompany[]
+  companyProfile       CompanyProfile?
+  companyPeople        CompanyPerson[]
+  companyLeave         CompanyLeave[]
+  companyRounds        CompanyRound[]
 
   seoAudits            SeoAudit[]
   seoConnections       SeoConnection[]
