@@ -178,6 +178,10 @@ export const SKILL_INDEX: Readonly<Record<string, SkillIndexEntry>> = {
     useWhen:
       "work outside the month's posts: a landing, pricing or comparison page, a page fix, an email sequence, cold outreach, a press pitch, a launch, an offer, a free download or a referral ask.",
   },
+  "gtm-channel-fit": {
+    useWhen:
+      "classifying a business model or weighting channels into primary, supporting, and syndicated tiers while preserving full monthly volume.",
+  },
   "cmo-asks-before-strategy-change": {
     useWhen:
       "an owner's chat message about the strategy: do the clear parts, ask about a part left to guess, decide when they leave it to you.",

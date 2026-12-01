@@ -1,4 +1,4 @@
-import { SOKO_BOT_SCENARIOS } from "@sokosumi/soko-bot";
+import { getSokoBotVersion, SOKO_BOT_SCENARIOS } from "@sokosumi/soko-bot";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { expectCoreLogWhys } from "@/test/core-log";
 
@@ -13,7 +13,7 @@ vi.mock("@/services/soko-bot-lab-judge.service", () => ({
   judgeEvalScenarioTurn: boundary.judge,
 }));
 
-import { pollEvalCase } from "./eval-case-runner";
+import { pollEvalCase, versionLacksPlaybooks } from "./eval-case-runner";
 import type { EvalCase } from "./eval-cases";
 import type { EvalLaneRecord } from "./eval-lanes.service";
 
@@ -173,5 +173,46 @@ describe("evaluation execution failures", () => {
     const drained = JSON.stringify(warnings[0]?.event);
     expect(drained).not.toContain("Confidential merger");
     expect(drained).not.toContain("sk_live");
+  });
+
+  it("treats opt-in gtm-channel-fit playbook as unavailable on versions without gtmChannelWeighting", () => {
+    const cmoV29 = getSokoBotVersion("cmo-v29");
+    const v40 = getSokoBotVersion("v40");
+
+    expect(versionLacksPlaybooks(["landing-page"], cmoV29)).toBe(false);
+    expect(versionLacksPlaybooks(["gtm-channel-fit"], cmoV29)).toBe(true);
+    expect(versionLacksPlaybooks(["gtm-channel-fit"], v40)).toBe(true);
+    expect(
+      versionLacksPlaybooks(["gtm-channel-fit"], {
+        ...v40,
+        gtmChannelWeighting: true,
+      }),
+    ).toBe(true);
+    expect(
+      versionLacksPlaybooks(["gtm-channel-fit"], {
+        ...cmoV29,
+        gtmChannelWeighting: true,
+      }),
+    ).toBe(false);
+  });
+
+  it("treats opt-in weekly-adaptation playbook as unavailable on versions without weeklyMetricsAdaptation", () => {
+    const cmoV29 = getSokoBotVersion("cmo-v29");
+    const v40 = getSokoBotVersion("v40");
+
+    expect(versionLacksPlaybooks(["weekly-adaptation"], cmoV29)).toBe(true);
+    expect(versionLacksPlaybooks(["weekly-adaptation"], v40)).toBe(true);
+    expect(
+      versionLacksPlaybooks(["weekly-adaptation"], {
+        ...v40,
+        weeklyMetricsAdaptation: true,
+      }),
+    ).toBe(true);
+    expect(
+      versionLacksPlaybooks(["weekly-adaptation"], {
+        ...cmoV29,
+        weeklyMetricsAdaptation: true,
+      }),
+    ).toBe(false);
   });
 });

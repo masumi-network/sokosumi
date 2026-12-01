@@ -407,4 +407,126 @@ describe("deferred tools runtime (E17 / R7-B)", () => {
     expect(legacyErr).toBeInstanceOf(Error);
     expect(legacyErr).not.toBeInstanceOf(TypedToolError);
   });
+
+  it("exposes gtm-channel-fit in read_writing_skill schema and call_tool only when gtmChannelWeighting is true", async () => {
+    const executeCapability = vi.fn(async () => ({ ok: true }));
+    const offFound = findDeferredTools({
+      names: ["read_writing_skill"],
+      core: new Set(["list_tasks"]),
+      deferred: ["read_writing_skill"],
+      granted: new Set(["list_tasks", "read_writing_skill"]),
+    });
+    expect(JSON.stringify(offFound.matches[0]?.inputSchema)).not.toContain(
+      "gtm-channel-fit",
+    );
+
+    const onFound = findDeferredTools({
+      names: ["read_writing_skill"],
+      core: new Set(["list_tasks"]),
+      deferred: ["read_writing_skill"],
+      granted: new Set(["list_tasks", "read_writing_skill"]),
+      gtmChannelWeighting: true,
+    });
+    expect(JSON.stringify(onFound.matches[0]?.inputSchema)).toContain(
+      "gtm-channel-fit",
+    );
+
+    const { tools: offTools } = buildTurnToolSet({
+      capabilities: ["list_tasks", "read_writing_skill"],
+      deferredTools: {
+        core: ["list_tasks"],
+        deferred: ["read_writing_skill"],
+        granted: ["list_tasks", "read_writing_skill"],
+      },
+      executeCapability,
+    });
+    await expect(
+      invokeTool(offTools, CALL_TOOL_NAME, {
+        name: "read_writing_skill",
+        input: { skill: "gtm-channel-fit" },
+      }),
+    ).rejects.toThrow(/Invalid input for read_writing_skill/);
+    expect(executeCapability).not.toHaveBeenCalled();
+
+    const { tools: onTools } = buildTurnToolSet({
+      capabilities: ["list_tasks", "read_writing_skill"],
+      deferredTools: {
+        core: ["list_tasks"],
+        deferred: ["read_writing_skill"],
+        granted: ["list_tasks", "read_writing_skill"],
+      },
+      gtmChannelWeighting: true,
+      executeCapability,
+    });
+    await invokeTool(onTools, CALL_TOOL_NAME, {
+      name: "read_writing_skill",
+      input: { skill: "gtm-channel-fit" },
+    });
+    expect(executeCapability).toHaveBeenCalledExactlyOnceWith(
+      "read_writing_skill",
+      { skill: "gtm-channel-fit" },
+      expect.any(Object),
+    );
+  });
+
+  it("exposes weekly-adaptation in read_writing_skill schema and call_tool only when weeklyMetricsAdaptation is true", async () => {
+    const executeCapability = vi.fn(async () => ({ ok: true }));
+    const offFound = findDeferredTools({
+      names: ["read_writing_skill"],
+      core: new Set(["list_tasks"]),
+      deferred: ["read_writing_skill"],
+      granted: new Set(["list_tasks", "read_writing_skill"]),
+    });
+    expect(JSON.stringify(offFound.matches[0]?.inputSchema)).not.toContain(
+      "weekly-adaptation",
+    );
+
+    const onFound = findDeferredTools({
+      names: ["read_writing_skill"],
+      core: new Set(["list_tasks"]),
+      deferred: ["read_writing_skill"],
+      granted: new Set(["list_tasks", "read_writing_skill"]),
+      weeklyMetricsAdaptation: true,
+    });
+    expect(JSON.stringify(onFound.matches[0]?.inputSchema)).toContain(
+      "weekly-adaptation",
+    );
+
+    const { tools: offTools } = buildTurnToolSet({
+      capabilities: ["list_tasks", "read_writing_skill"],
+      deferredTools: {
+        core: ["list_tasks"],
+        deferred: ["read_writing_skill"],
+        granted: ["list_tasks", "read_writing_skill"],
+      },
+      executeCapability,
+    });
+    await expect(
+      invokeTool(offTools, CALL_TOOL_NAME, {
+        name: "read_writing_skill",
+        input: { skill: "weekly-adaptation" },
+      }),
+    ).rejects.toThrow(/Invalid input for read_writing_skill/);
+    expect(executeCapability).not.toHaveBeenCalled();
+
+    const { tools: onTools } = buildTurnToolSet({
+      capabilities: ["list_tasks", "read_writing_skill"],
+      deferredTools: {
+        core: ["list_tasks"],
+        deferred: ["read_writing_skill"],
+        granted: ["list_tasks", "read_writing_skill"],
+      },
+      weeklyMetricsAdaptation: true,
+      executeCapability,
+    });
+    await invokeTool(onTools, CALL_TOOL_NAME, {
+      name: "read_writing_skill",
+      input: { skill: "weekly-adaptation" },
+    });
+    expect(executeCapability).toHaveBeenCalledExactlyOnceWith(
+      "read_writing_skill",
+      { skill: "weekly-adaptation" },
+      expect.any(Object),
+    );
+  });
 });

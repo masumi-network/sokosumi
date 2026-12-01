@@ -31850,6 +31850,37 @@ export const BrandBrainSchema = {
                                 'summary'
                             ]
                         },
+                        gtmModel: {
+                            type: 'string',
+                            enum: [
+                                'b2b_sales',
+                                'plg_saas',
+                                'devtool',
+                                'd2c_ecom',
+                                'local_service',
+                                'creator_media'
+                            ]
+                        },
+                        salesMotion: {
+                            type: 'string',
+                            enum: [
+                                'self_serve',
+                                'sales_led',
+                                'hybrid',
+                                'in_person',
+                                'direct_checkout'
+                            ]
+                        },
+                        priceTier: {
+                            type: 'string',
+                            enum: [
+                                'free',
+                                'low',
+                                'mid',
+                                'high',
+                                'enterprise'
+                            ]
+                        },
                         questions: {
                             type: 'array',
                             items: {
@@ -34150,6 +34181,37 @@ export const BrandBrainRequestSchema = {
                         'summary'
                     ]
                 },
+                gtmModel: {
+                    type: 'string',
+                    enum: [
+                        'b2b_sales',
+                        'plg_saas',
+                        'devtool',
+                        'd2c_ecom',
+                        'local_service',
+                        'creator_media'
+                    ]
+                },
+                salesMotion: {
+                    type: 'string',
+                    enum: [
+                        'self_serve',
+                        'sales_led',
+                        'hybrid',
+                        'in_person',
+                        'direct_checkout'
+                    ]
+                },
+                priceTier: {
+                    type: 'string',
+                    enum: [
+                        'free',
+                        'low',
+                        'mid',
+                        'high',
+                        'enterprise'
+                    ]
+                },
                 questions: {
                     type: 'array',
                     items: {
@@ -35298,7 +35360,10 @@ export const MarketingStrategySchema = {
                                         type: 'string',
                                         enum: [
                                             'main',
-                                            'side'
+                                            'side',
+                                            'primary',
+                                            'supporting',
+                                            'syndicated'
                                         ]
                                     },
                                     buyer: {
@@ -38006,7 +38071,10 @@ export const MarketingStrategyRequestSchema = {
                                 type: 'string',
                                 enum: [
                                     'main',
-                                    'side'
+                                    'side',
+                                    'primary',
+                                    'supporting',
+                                    'syndicated'
                                 ]
                             },
                             buyer: {
@@ -65889,6 +65957,37 @@ export const CmoOverviewSchema = {
                                 'summary'
                             ]
                         },
+                        gtmModel: {
+                            type: 'string',
+                            enum: [
+                                'b2b_sales',
+                                'plg_saas',
+                                'devtool',
+                                'd2c_ecom',
+                                'local_service',
+                                'creator_media'
+                            ]
+                        },
+                        salesMotion: {
+                            type: 'string',
+                            enum: [
+                                'self_serve',
+                                'sales_led',
+                                'hybrid',
+                                'in_person',
+                                'direct_checkout'
+                            ]
+                        },
+                        priceTier: {
+                            type: 'string',
+                            enum: [
+                                'free',
+                                'low',
+                                'mid',
+                                'high',
+                                'enterprise'
+                            ]
+                        },
                         questions: {
                             type: 'array',
                             items: {
@@ -67226,7 +67325,10 @@ export const CmoPlanSchema = {
                         type: 'string',
                         enum: [
                             'main',
-                            'side'
+                            'side',
+                            'primary',
+                            'supporting',
+                            'syndicated'
                         ]
                     },
                     buyer: {

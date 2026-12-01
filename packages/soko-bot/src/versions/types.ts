@@ -130,6 +130,14 @@ export interface SokoBotVersion {
    */
   cmoChatGuidance?: true;
   /**
+   * CMO only: enables GTM-model / buyer-aware channel weighting across Brand
+   * Brain classification, strategy generation, month copywriting, and the
+   * `gtm-channel-fit` playbook (tiering channels into primary, supporting, and
+   * syndicated while preserving full monthly post volumes). Omitted on all
+   * registered shipped versions until opted in.
+   */
+  gtmChannelWeighting?: true;
+  /**
    * CMO only (R11-A): uses CMO-aware Jev route and complexity criteria on
    * Cuso turns, and omits `trigger.route: "CLARIFY"` from model-visible
    * context on person-asked Cuso chat turns while keeping full classification

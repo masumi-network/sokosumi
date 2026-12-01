@@ -1,11 +1,18 @@
+import {
+  CMO_GTM_CHANNEL_WEIGHTING_GUIDANCE,
+  cmoUsesGtmChannelWeighting,
+} from "../cmo-gtm.js";
 import { CMO_CHAT_GUIDANCE } from "../cmo-texts.js";
 import { SOKO_BOT_CAPABILITIES, type SokoBotCapability } from "../policy.js";
 import {
-  WEEKLY_ADAPTATION_SKILL_ID,
+  availableWritingSkills,
   WRITING_SKILLS,
 } from "../writing-skills/index.js";
 import { applyAutoResultCardsSkill } from "./auto-result-cards.js";
-import { cmoUsesWeeklyMetricsAdaptation } from "./cmo-playbooks-skill.js";
+import {
+  cmoReadsPlaybooks,
+  cmoUsesWeeklyMetricsAdaptation,
+} from "./cmo-playbooks-skill.js";
 import {
   CMO_PRODUCTION_TOOLS,
   cmoCompactProduction,
@@ -70,7 +77,6 @@ const CAPABILITIES: ReadonlySet<string> = new Set(SOKO_BOT_CAPABILITIES);
 const NAMEABLE_SKILL_IDS: readonly string[] = [
   ...SOKO_BOT_SKILLS.map((skill) => skill.id),
   ...WRITING_SKILLS.map((skill) => skill.id),
-  WEEKLY_ADAPTATION_SKILL_ID,
 ].filter((id) => id.includes("-"));
 
 /**
@@ -90,19 +96,18 @@ function skillContentForVersion(id: string, version: SokoBotVersion): string {
 
 /** Skills the version's own texts name that read_skill would refuse. */
 function unreadableSkillNames(version: SokoBotVersion): string[] {
+  const readableWritingSkills = availableWritingSkills({
+    gtmChannelWeighting: cmoUsesGtmChannelWeighting(version),
+    weeklyMetricsAdaptation: cmoUsesWeeklyMetricsAdaptation(version),
+  });
   const readable = new Set([
     ...version.skills,
     ...(version.profile === "cmo"
-      ? [
-          ...WRITING_SKILLS.map((skill) => skill.id),
-          ...(cmoUsesWeeklyMetricsAdaptation(version)
-            ? [WEEKLY_ADAPTATION_SKILL_ID]
-            : []),
-        ]
+      ? readableWritingSkills.map((skill) => skill.id)
       : sokoBotReadsPlaybooks(version.skills)
-        ? WRITING_SKILLS.filter((skill) => skill.group === "playbooks").map(
-            (skill) => skill.id,
-          )
+        ? readableWritingSkills
+            .filter((skill) => skill.group === "playbooks")
+            .map((skill) => skill.id)
         : []),
   ]);
   const texts: [string, string][] = [
@@ -214,6 +219,21 @@ export function versionIntegrityProblems(
     for (const tool of namedTools(CMO_CHAT_GUIDANCE)) {
       if (!everyTurnSet.has(tool)) {
         problems.push(`every turn: cmoChatGuidance names ${tool}, not offered`);
+      }
+    }
+  }
+  if (version.gtmChannelWeighting) {
+    if (version.profile !== "cmo") {
+      problems.push('gtmChannelWeighting requires profile: "cmo"');
+    }
+    if (!cmoReadsPlaybooks(version.skills)) {
+      problems.push('gtmChannelWeighting requires "cmo-playbooks" skill');
+    }
+    for (const tool of namedTools(CMO_GTM_CHANNEL_WEIGHTING_GUIDANCE)) {
+      if (!everyTurnSet.has(tool)) {
+        problems.push(
+          `every turn: gtmChannelWeighting names ${tool}, not offered`,
+        );
       }
     }
   }

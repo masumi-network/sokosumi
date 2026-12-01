@@ -16,6 +16,7 @@ export const WEEKLY_ADAPTATION_WRITING_SKILL: WritingSkill = {
   description:
     "Use when running a weekly review or adapting next week's plan from recorded post performance and past experiments.",
   channels: [],
+  optInFlag: "weeklyMetricsAdaptation",
   content: `# Weekly adaptation
 
 Use the weekly performance rollup in your turn packet as the source of truth before proposing any change to the plan. Compare against channel medians, never a single viral post.

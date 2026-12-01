@@ -1,7 +1,8 @@
 import {
+  cmoUsesGtmChannelWeighting,
   cmoUsesWeeklyMetricsAdaptation,
-  readWritingSkillInputSchema,
   SOKO_BOT_TOOL_INPUT_SCHEMAS,
+  type WritingSkillOptInOptions,
 } from "@sokosumi/soko-bot";
 import { readSocialProfile } from "@/lib/social-profile";
 import {
@@ -26,21 +27,22 @@ import {
 } from "../soko-bot-runtime.service";
 import { readMemory } from "./memory";
 import { type RuntimeOperations } from "./operations";
-import { readWritingSkill } from "./read-skill";
+import { parseReadWritingSkillInput, readWritingSkill } from "./read-skill";
 
 export async function dispatchReadWritingSkill(
   authorized: { turn: Pick<AuthorizedSokoBotRuntime["turn"], "versionId"> },
   input: unknown,
 ) {
   const version = await resolveSokoBotVersion(authorized.turn.versionId);
-  const weeklyMetricsAdaptation = cmoUsesWeeklyMetricsAdaptation(version);
-  const { skill: id } = readWritingSkillInputSchema({
-    weeklyMetricsAdaptation,
-  }).parse(input);
+  const optIns: WritingSkillOptInOptions = {
+    gtmChannelWeighting: cmoUsesGtmChannelWeighting(version),
+    weeklyMetricsAdaptation: cmoUsesWeeklyMetricsAdaptation(version),
+  };
+  const { skill: id } = parseReadWritingSkillInput(input, optIns);
   const skill = readWritingSkill(
     id,
     version.profile === "cmo" ? version.skills : undefined,
-    { weeklyMetricsAdaptation },
+    optIns,
   );
   if (!skill) throw new SokoBotRuntimeValidationError("No such writing skill.");
   return skill;

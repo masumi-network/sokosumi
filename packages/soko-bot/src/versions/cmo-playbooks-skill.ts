@@ -1,6 +1,6 @@
 import {
-  WEEKLY_ADAPTATION_WRITING_SKILL,
-  WRITING_SKILLS,
+  availableWritingSkills,
+  type WritingSkillOptInOptions,
 } from "../writing-skills/index.js";
 import type { WritingSkill } from "../writing-skills/types.js";
 import type { SokoBotSkill } from "./skills.js";
@@ -29,14 +29,16 @@ export function cmoReadsPlaybooks(skills: readonly string[]): boolean {
 /** The writing skills a Cuso version's index shows. */
 export function cmoWritingSkills(
   skills: readonly string[],
-  options?: { weeklyMetricsAdaptation?: boolean },
+  options: WritingSkillOptInOptions = {},
 ): readonly WritingSkill[] {
-  const base = cmoReadsPlaybooks(skills)
-    ? WRITING_SKILLS
-    : WRITING_SKILLS.filter((skill) => skill.group !== "playbooks");
-  return options?.weeklyMetricsAdaptation === true
-    ? [...base, WEEKLY_ADAPTATION_WRITING_SKILL]
-    : base;
+  const visible = availableWritingSkills(options);
+  return cmoReadsPlaybooks(skills)
+    ? visible
+    : visible.filter(
+        (skill) =>
+          skill.group !== "playbooks" ||
+          (skill.optInFlag !== undefined && options[skill.optInFlag] === true),
+      );
 }
 
 export const CMO_PLAYBOOKS: SokoBotSkill = {

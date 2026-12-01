@@ -8883,6 +8883,9 @@ export type BrandBrain = {
                 note?: string;
             };
         };
+        gtmModel?: 'b2b_sales' | 'plg_saas' | 'devtool' | 'd2c_ecom' | 'local_service' | 'creator_media';
+        salesMotion?: 'self_serve' | 'sales_led' | 'hybrid' | 'in_person' | 'direct_checkout';
+        priceTier?: 'free' | 'low' | 'mid' | 'high' | 'enterprise';
         questions?: Array<{
             id: string;
             question: string;
@@ -9296,6 +9299,9 @@ export type BrandBrainRequest = {
                 note?: string;
             };
         };
+        gtmModel?: 'b2b_sales' | 'plg_saas' | 'devtool' | 'd2c_ecom' | 'local_service' | 'creator_media';
+        salesMotion?: 'self_serve' | 'sales_led' | 'hybrid' | 'in_person' | 'direct_checkout';
+        priceTier?: 'free' | 'low' | 'mid' | 'high' | 'enterprise';
         questions?: Array<{
             id: string;
             question: string;
@@ -9651,7 +9657,7 @@ export type MarketingStrategy = MarketingStrategyVersion & {
             channel: string;
             cadence: string;
             why?: string;
-            role?: 'main' | 'side';
+            role?: 'main' | 'side' | 'primary' | 'supporting' | 'syndicated';
             buyer?: string;
             setByOwner?: boolean;
         }>;
@@ -10118,7 +10124,7 @@ export type MarketingStrategyRequest = {
             channel: string;
             cadence: string;
             why?: string;
-            role?: 'main' | 'side';
+            role?: 'main' | 'side' | 'primary' | 'supporting' | 'syndicated';
             buyer?: string;
             setByOwner?: boolean;
         }>;
@@ -16033,6 +16039,9 @@ export type CmoOverview = {
                 note?: string;
             };
         };
+        gtmModel?: 'b2b_sales' | 'plg_saas' | 'devtool' | 'd2c_ecom' | 'local_service' | 'creator_media';
+        salesMotion?: 'self_serve' | 'sales_led' | 'hybrid' | 'in_person' | 'direct_checkout';
+        priceTier?: 'free' | 'low' | 'mid' | 'high' | 'enterprise';
         questions?: Array<{
             id: string;
             question: string;
@@ -16339,7 +16348,7 @@ export type CmoPlan = {
         channel: string;
         cadence: string;
         why?: string;
-        role?: 'main' | 'side';
+        role?: 'main' | 'side' | 'primary' | 'supporting' | 'syndicated';
         buyer?: string;
         setByOwner?: boolean;
     }>;

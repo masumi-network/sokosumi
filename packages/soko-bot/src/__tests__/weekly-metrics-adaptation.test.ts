@@ -2,6 +2,8 @@ import { cmoJargonIn } from "@sokosumi/utils";
 import { describe, expect, it } from "vitest";
 import {
   applyVersionCapabilities,
+  availableWritingSkillIds,
+  availableWritingSkills,
   CMO_EXPERIMENT_OUTCOMES,
   cmoReportUpdateInputSchema,
   cmoUsesWeeklyMetricsAdaptation,
@@ -9,7 +11,7 @@ import {
   composeSystemPrompt,
   composeTurnPreamble,
   getSokoBotVersion,
-  readWritingSkillInputSchema,
+  isWritingSkillEnabled,
   renderWritingSkill,
   SOKO_BOT_CAPABILITIES,
   SOKO_BOT_PRODUCT_VERSIONS,
@@ -52,13 +54,33 @@ describe("weeklyMetricsAdaptation opt-in flag and playbook", () => {
     ).toEqual([]);
   });
 
-  it("keeps weekly-adaptation out of frozen WRITING_SKILLS and gates it to opted-in CMO versions", () => {
+  it("registers weekly-adaptation on the optInFlag seam and hides it from default/frozen versions", () => {
     const cmoV29 = getSokoBotVersion("cmo-v29");
     const optedIn = { ...cmoV29, weeklyMetricsAdaptation: true as const };
 
+    expect(WEEKLY_ADAPTATION_WRITING_SKILL.optInFlag).toBe(
+      "weeklyMetricsAdaptation",
+    );
     expect(
       WRITING_SKILLS.some((skill) => skill.id === WEEKLY_ADAPTATION_SKILL_ID),
+    ).toBe(true);
+    expect(isWritingSkillEnabled(WEEKLY_ADAPTATION_WRITING_SKILL)).toBe(false);
+    expect(
+      isWritingSkillEnabled(WEEKLY_ADAPTATION_WRITING_SKILL, {
+        weeklyMetricsAdaptation: true,
+      }),
+    ).toBe(true);
+    expect(
+      availableWritingSkills().some(
+        (skill) => skill.id === WEEKLY_ADAPTATION_SKILL_ID,
+      ),
     ).toBe(false);
+    expect(availableWritingSkillIds()).not.toContain(
+      WEEKLY_ADAPTATION_SKILL_ID,
+    );
+    expect(
+      availableWritingSkillIds({ weeklyMetricsAdaptation: true }),
+    ).toContain(WEEKLY_ADAPTATION_SKILL_ID);
     expect(
       cmoWritingSkills(cmoV29.skills).some(
         (skill) => skill.id === WEEKLY_ADAPTATION_SKILL_ID,
@@ -158,16 +180,34 @@ describe("weeklyMetricsAdaptation opt-in flag and playbook", () => {
       }).success,
     ).toBe(false);
 
-    // Flag-on schema accepts both weekly-adaptation and existing writing skills.
+    // Flag-on schema accepts both weekly-adaptation and existing writing skills,
+    // and coexists cleanly when both opt-in flags are enabled together.
     expect(
       sokoBotToolInputSchema("read_writing_skill", {
         weeklyMetricsAdaptation: true,
       }).safeParse({ skill: WEEKLY_ADAPTATION_SKILL_ID }).success,
     ).toBe(true);
     expect(
-      readWritingSkillInputSchema({ weeklyMetricsAdaptation: true }).safeParse({
-        skill: "linkedin",
-      }).success,
+      sokoBotToolInputSchema("read_writing_skill", {
+        weeklyMetricsAdaptation: true,
+      }).safeParse({ skill: "linkedin" }).success,
+    ).toBe(true);
+    expect(
+      sokoBotToolInputSchema("read_writing_skill", {
+        weeklyMetricsAdaptation: true,
+      }).safeParse({ skill: "gtm-channel-fit" }).success,
+    ).toBe(false);
+    expect(
+      sokoBotToolInputSchema("read_writing_skill", {
+        gtmChannelWeighting: true,
+        weeklyMetricsAdaptation: true,
+      }).safeParse({ skill: WEEKLY_ADAPTATION_SKILL_ID }).success,
+    ).toBe(true);
+    expect(
+      sokoBotToolInputSchema("read_writing_skill", {
+        gtmChannelWeighting: true,
+        weeklyMetricsAdaptation: true,
+      }).safeParse({ skill: "gtm-channel-fit" }).success,
     ).toBe(true);
   });
 

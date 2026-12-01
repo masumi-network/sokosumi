@@ -32,6 +32,29 @@ export {
   parseCmoStrategySave,
   SOKO_BOT_CMO_RHYTHMS,
 } from "./cmo.js";
+export {
+  CMO_CHANNEL_TIERS,
+  CMO_GTM_BRAND_BRAIN_GUIDANCE,
+  CMO_GTM_CHANNEL_TIERS,
+  CMO_GTM_CHANNEL_WEIGHTING_GUIDANCE,
+  CMO_GTM_MODELS,
+  CMO_PRICE_TIERS,
+  CMO_SALES_MOTIONS,
+  type CmoChannelTier,
+  type CmoGtmChannelTierMap,
+  type CmoGtmModel,
+  type CmoPriceTier,
+  type CmoSalesMotion,
+  cmoGtmChannelTierFor,
+  cmoGtmChannelTierGuidance,
+  cmoGtmChannelTiers,
+  cmoGtmStrategyGuidance,
+  cmoGtmWriterGuidance,
+  cmoUsesGtmChannelWeighting,
+  isCmoChannelTier,
+  normalizeCmoChannelKey,
+  resolveCmoChannelTier,
+} from "./cmo-gtm.js";
 export { CMO_CHAT_GUIDANCE } from "./cmo-texts.js";
 export {
   type CompetitorFeedItem,
@@ -304,7 +327,6 @@ export {
 } from "./task-tool-contracts.js";
 export {
   isSokoBotDecisionTarget,
-  readWritingSkillInputSchema,
   SOCIAL_POSTS_PER_BATCH,
   SOKO_BOT_CONTEXT_SECTIONS,
   SOKO_BOT_NEWSLETTER_SUBSCRIBER_BATCH_MAX,
@@ -318,6 +340,7 @@ export {
   type SokoBotDecisionTarget,
   type SokoBotPlanLoopUpdatePlanInput,
   type SokoBotPlanStepStatus,
+  type SokoBotToolSchemaOptions,
   sokoBotAgentIdInputSchema,
   sokoBotAskCoworkerInputSchema,
   sokoBotCreateScheduleInputSchema,
@@ -511,6 +534,10 @@ export {
 export { sokoBotReadsXDms, X_DMS_SKILL_ID } from "./versions/x-dms-skills.js";
 export { sokoBotContextPacketSchema } from "./wire-contracts.js";
 export {
+  availableWritingSkillIds,
+  availableWritingSkills,
+  GTM_CHANNEL_FIT_WRITING_SKILL,
+  isWritingSkillEnabled,
   judgedWritingRules,
   networkAudiences,
   renderWritingSkill,
@@ -518,6 +545,8 @@ export {
   WEEKLY_ADAPTATION_WRITING_SKILL,
   WRITING_SKILL_GROUPS,
   WRITING_SKILLS,
+  type WritingSkillOptInFlag,
+  type WritingSkillOptInOptions,
   writingSkillsBrief,
   writingSkillsForChannels,
 } from "./writing-skills/index.js";
