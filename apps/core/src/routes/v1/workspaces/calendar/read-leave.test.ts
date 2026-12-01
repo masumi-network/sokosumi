@@ -3,9 +3,11 @@ import { describe, expect, it, vi } from "vitest";
 import type { CalendarReadContext } from "./read-shared";
 
 const findMany = vi.fn();
+const memberCount = vi.fn().mockResolvedValue(1);
 vi.mock("@/lib/db/prisma", () => ({
   default: {
     companyLeave: { findMany: (...args: unknown[]) => findMany(...args) },
+    member: { count: (...args: unknown[]) => memberCount(...args) },
   },
 }));
 
@@ -59,5 +61,26 @@ describe("readLeave", () => {
     findMany.mockResolvedValueOnce([row(null)]);
     const { items } = await read();
     expect(items[0]).toMatchObject({ userId: null });
+  });
+
+  it("shows a member teammates' dates but not the kind", async () => {
+    memberCount.mockResolvedValueOnce(0);
+    findMany.mockResolvedValueOnce([
+      { ...row("user-anna"), kind: "SICK" },
+      { ...row("viewer"), kind: "SICK" },
+    ]);
+    const { items } = await read();
+    expect(findMany.mock.lastCall?.[0].where).toMatchObject({
+      workspaceId: WORKSPACE,
+      person: { userId: { not: null } },
+    });
+    expect(items).toMatchObject([{ leaveKind: null }, { leaveKind: "SICK" }]);
+  });
+
+  it("shows an owner or admin everyone's leave with its kind", async () => {
+    findMany.mockResolvedValueOnce([{ ...row(null), kind: "SICK" }]);
+    const { items } = await read();
+    expect(findMany.mock.lastCall?.[0].where).not.toHaveProperty("person");
+    expect(items[0]).toMatchObject({ leaveKind: "SICK" });
   });
 });

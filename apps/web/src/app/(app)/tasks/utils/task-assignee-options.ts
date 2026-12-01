@@ -14,8 +14,9 @@ import { dayInTimeZone, shiftDay } from "./task-due";
 import { listTaskScheduleAssigneeOptions } from "./task-schedule-assignee-options";
 
 /**
- * Members on Company leave on `day` (`YYYY-MM-DD`), as far as the viewer may
- * see it there: everyone for owners and admins, themselves for a member.
+ * Members on Company leave on `day` (`YYYY-MM-DD`), as Core's Calendar shows
+ * it to the viewer: dates for everyone with an account, the kind only to
+ * owners, admins and the person themselves.
  * Empty when the read fails or the workspace has no Company. One read per
  * day per request.
  */

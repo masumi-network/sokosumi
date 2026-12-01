@@ -2523,7 +2523,11 @@
       },
       "Away": {
         "until": "Away until {date}",
-        "overDue": "Away {range}, including the due date"
+        "overDue": "Away {range}, including the due date",
+        "move": "Move due date to {date}",
+        "moved": "Due date moved to {date}",
+        "undo": "Undo",
+        "moveError": "Couldn't move the due date. Try again."
       },
       "Schedules": {
         "viewList": "List view",
@@ -12252,7 +12256,8 @@
       "leaveKind": {
         "HOLIDAY": "Holiday",
         "SICK": "Sick leave",
-        "OTHER": "Other leave"
+        "OTHER": "Other leave",
+        "AWAY": "Away"
       }
     },
     "You": {

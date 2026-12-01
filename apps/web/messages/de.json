@@ -2523,7 +2523,11 @@
       },
       "Away": {
         "until": "Abwesend bis {date}",
-        "overDue": "Abwesend {range}, auch am Fälligkeitstag"
+        "overDue": "Abwesend {range}, auch am Fälligkeitstag",
+        "move": "Fälligkeit auf {date} verschieben",
+        "moved": "Fälligkeit auf {date} verschoben",
+        "undo": "Rückgängig",
+        "moveError": "Fälligkeit konnte nicht verschoben werden. Versuche es erneut."
       },
       "Schedules": {
         "viewList": "Listenansicht",
@@ -12252,7 +12256,8 @@
       "leaveKind": {
         "HOLIDAY": "Urlaub",
         "SICK": "Krankheit",
-        "OTHER": "Andere Abwesenheit"
+        "OTHER": "Andere Abwesenheit",
+        "AWAY": "Abwesend"
       }
     },
     "You": {

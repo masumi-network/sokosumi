@@ -51,8 +51,11 @@ export function calendarCardClassName(interactive: boolean): string {
 
 /** A Soko Bot run's state, said on its card; a run still to come says nothing. */
 type BotRunStateLabel = (state: "running" | "done" | "failed") => string;
-/** What kind of leave a day away is, said on its card. */
-type LeaveKindLabel = (kind: "HOLIDAY" | "SICK" | "OTHER") => string;
+/**
+ * What kind of leave a day away is, said on its card; `AWAY` for a
+ * teammate's leave read by a member, who sees dates only.
+ */
+type LeaveKindLabel = (kind: "HOLIDAY" | "SICK" | "OTHER" | "AWAY") => string;
 
 /** What each kind shows and where it opens: the one place to add a feature. */
 function featureEventView(
@@ -130,7 +133,7 @@ function featureEventView(
       return {
         Icon: CalendarOff,
         title: item.personName,
-        detail: leaveKind ? leaveKind(item.leaveKind) : null,
+        detail: leaveKind ? leaveKind(item.leaveKind ?? "AWAY") : null,
         href: "/company/holidays",
         project: null,
         allDay: true,

@@ -4,7 +4,7 @@ import {
 } from "@/helpers/task-schedule";
 import prisma from "@/lib/db/prisma";
 import { companyLeaveCalendarItemSchema } from "@/schemas/workspace-calendar.schema";
-import { leaveVisibleToUserWhere } from "@/services/company.service";
+import { leaveVisibleWhere, managesCompany } from "@/services/company.service";
 
 import {
   type CalendarEntry,
@@ -16,19 +16,20 @@ import {
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 /**
- * Leave from the Company tab, one all-day entry per day away, for the people
- * the caller may see there: everyone for the organization's owner and
- * admins, themselves for a member. Each day sits at its start in the
- * caller's time zone.
+ * Leave from the Company tab, one all-day entry per day away: everyone's for
+ * the organization's owner and admins; for a member, teammates' with a
+ * Sokosumi account, dates only (the kind stays null unless it is their own).
+ * Each day sits at its start in the caller's time zone.
  */
 export const readLeave: CalendarReader = async (ctx) => {
   const { workspaceId, userId, query } = ctx;
   const timeZone = query.timeZone ?? "UTC";
   const firstDay = toLocalDateKey(query.from, timeZone);
   const lastDay = toLocalDateKey(new Date(query.to.getTime() - 1), timeZone);
+  const manage = await managesCompany(workspaceId, userId);
   const rows = await prisma.companyLeave.findMany({
     where: {
-      ...leaveVisibleToUserWhere(workspaceId, userId),
+      ...leaveVisibleWhere(workspaceId, manage),
       startsOn: { lte: new Date(lastDay) },
       endsOn: { gte: new Date(firstDay) },
     },
@@ -56,7 +57,7 @@ export const readLeave: CalendarReader = async (ctx) => {
           personId: row.personId,
           personName: row.person.name,
           userId: row.person.userId,
-          leaveKind: row.kind,
+          leaveKind: manage || row.person.userId === userId ? row.kind : null,
           date,
           from,
           to,

@@ -2523,7 +2523,11 @@
       },
       "Away": {
         "until": "Ausente hasta el {date}",
-        "overDue": "Ausente {range}, también en la fecha límite"
+        "overDue": "Ausente {range}, también en la fecha límite",
+        "move": "Mover la fecha límite al {date}",
+        "moved": "Fecha límite movida al {date}",
+        "undo": "Deshacer",
+        "moveError": "No se pudo mover la fecha límite. Inténtalo de nuevo."
       },
       "Schedules": {
         "viewList": "Vista de lista",
@@ -12252,7 +12256,8 @@
       "leaveKind": {
         "HOLIDAY": "Vacaciones",
         "SICK": "Baja por enfermedad",
-        "OTHER": "Otra ausencia"
+        "OTHER": "Otra ausencia",
+        "AWAY": "Ausente"
       }
     },
     "You": {

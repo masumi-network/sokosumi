@@ -146,33 +146,34 @@ export function visiblePeopleWhere(
     : { workspaceId: actor.workspaceId, userId: actor.userId };
 }
 
-/**
- * The leave rows a user may see in a workspace, without the actor resolved:
- * all of them for the organization's owner or an admin, their own otherwise.
- * The Calendar reads with this.
- */
-export function leaveVisibleToUserWhere(
+/** Whether the user is the owner or an admin of the workspace's organization. */
+export async function managesCompany(
   workspaceId: string,
   userId: string,
+): Promise<boolean> {
+  const count = await prisma.member.count({
+    where: {
+      userId,
+      role: { in: [MemberRole.OWNER, MemberRole.ADMIN] },
+      organization: { workspace: { id: workspaceId } },
+    },
+  });
+  return count > 0;
+}
+
+/**
+ * The leave rows a user may see in a workspace: all of them for the
+ * organization's owner or an admin; for a member, the leave of everyone with
+ * a Sokosumi account, so teammates know who is away. The caller hides the
+ * kind of someone else's leave from a member. The Calendar reads with this.
+ */
+export function leaveVisibleWhere(
+  workspaceId: string,
+  manage: boolean,
 ): Prisma.CompanyLeaveWhereInput {
-  return {
-    workspaceId,
-    OR: [
-      { person: { userId } },
-      {
-        workspace: {
-          organization: {
-            members: {
-              some: {
-                userId,
-                role: { in: [MemberRole.OWNER, MemberRole.ADMIN] },
-              },
-            },
-          },
-        },
-      },
-    ],
-  };
+  return manage
+    ? { workspaceId }
+    : { workspaceId, person: { userId: { not: null } } };
 }
 
 // ---------------------------------------------------------------------------

@@ -11011,7 +11011,7 @@ export type CompanyLeaveCalendarItem = {
     personId: string;
     personName: string;
     userId: string | null;
-    leaveKind: 'HOLIDAY' | 'SICK' | 'OTHER';
+    leaveKind: 'HOLIDAY' | 'SICK' | 'OTHER' | null;
     date: string;
     from: string;
     to: string;

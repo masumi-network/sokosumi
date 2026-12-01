@@ -42992,11 +42992,15 @@ export const CompanyLeaveCalendarItemSchema = {
             ]
         },
         leaveKind: {
-            type: 'string',
+            type: [
+                'string',
+                'null'
+            ],
             enum: [
                 'HOLIDAY',
                 'SICK',
-                'OTHER'
+                'OTHER',
+                null
             ]
         },
         date: {
