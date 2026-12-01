@@ -447,7 +447,7 @@ export function CalendarEventForm({
           </Button>
         </div>
         {!landsElsewhere && providerName ? (
-          <p className="bg-muted text-muted-foreground rounded-lg p-2.5 text-2xs leading-4">
+          <p className="text-muted-foreground text-xs">
             {t("form.writtenTo", { provider: providerName })}
           </p>
         ) : null}

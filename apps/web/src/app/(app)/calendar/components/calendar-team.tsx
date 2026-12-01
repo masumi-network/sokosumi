@@ -116,9 +116,9 @@ export function CalendarTeam({
                 })}
                 <b
                   className={cn(
-                    "text-foreground mt-0.5 block text-sm font-medium tabular-nums",
+                    "text-foreground mx-auto mt-0.5 grid size-5 w-fit min-w-5 place-items-center text-sm font-medium tabular-nums",
                     day === todayKey &&
-                      "bg-foreground text-background mx-auto inline-grid size-5 place-items-center rounded-full",
+                      "bg-foreground text-background rounded-full",
                   )}
                 >
                   {Number(day.slice(8, 10))}

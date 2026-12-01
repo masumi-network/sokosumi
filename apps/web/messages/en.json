@@ -12362,7 +12362,7 @@
         "create": "Create",
         "save": "Save",
         "cancel": "Cancel",
-        "writtenTo": "Written to {provider}. Guests get the invitation from {provider}, not from Sokosumi. A sentence in the title fills the fields; “every …” makes a schedule instead.",
+        "writtenTo": "Written to {provider}.",
         "reconnect": "Reconnect {provider} to create events here. The connection can read your calendar but not write to it.",
         "created": "Created in {provider}.",
         "createdInvited": "Created in {provider} · invitations sent by {provider}.",

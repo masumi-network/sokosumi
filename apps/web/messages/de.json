@@ -12362,7 +12362,7 @@
         "create": "Anlegen",
         "save": "Speichern",
         "cancel": "Abbrechen",
-        "writtenTo": "In {provider} geschrieben. Gäste erhalten die Einladung von {provider}, nicht von Sokosumi. Ein Satz im Titel füllt die Felder; „jeden …“ macht stattdessen einen Zeitplan.",
+        "writtenTo": "In {provider} gespeichert.",
         "reconnect": "Verbinde {provider} neu, um hier Termine anzulegen. Die Verbindung kann deinen Kalender lesen, aber nicht schreiben.",
         "created": "In {provider} angelegt.",
         "createdInvited": "In {provider} angelegt · Einladungen gesendet von {provider}.",

@@ -79,7 +79,7 @@ export function CalendarShow({
       <PopoverTrigger asChild>
         <Button data-testid="calendar-show" size="sm" variant="ghost">
           <SlidersHorizontal aria-hidden className="size-4" />
-          {t("show.title")}
+          <span className="max-md:sr-only">{t("show.title")}</span>
         </Button>
       </PopoverTrigger>
       <PopoverContent align="end" className="w-72 p-2">

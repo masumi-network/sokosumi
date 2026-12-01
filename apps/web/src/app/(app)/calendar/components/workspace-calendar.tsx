@@ -895,32 +895,34 @@ function WorkspaceCalendarView({
 
       <section className="flex min-w-0 flex-1 flex-col">
         <div className="flex items-center gap-1 px-2 py-2 md:px-3">
-          <Button
-            aria-label={t("previous")}
-            disabled={view === "agenda"}
-            onClick={() => step(-1)}
-            size="icon"
-            variant="ghost"
-          >
-            <ChevronLeft aria-hidden className="size-4" />
-          </Button>
-          <Button
-            aria-label={t("next")}
-            disabled={!canForward}
-            onClick={() => step(1)}
-            size="icon"
-            variant="ghost"
-          >
-            <ChevronRight aria-hidden className="size-4" />
-          </Button>
-          <Button
-            disabled={view === "agenda"}
-            onClick={() => go({ date: todayKey })}
-            size="sm"
-            variant="ghost"
-          >
-            {t("today")}
-          </Button>
+          {view !== "agenda" ? (
+            <>
+              <Button
+                aria-label={t("previous")}
+                onClick={() => step(-1)}
+                size="icon"
+                variant="ghost"
+              >
+                <ChevronLeft aria-hidden className="size-4" />
+              </Button>
+              <Button
+                aria-label={t("next")}
+                disabled={!canForward}
+                onClick={() => step(1)}
+                size="icon"
+                variant="ghost"
+              >
+                <ChevronRight aria-hidden className="size-4" />
+              </Button>
+              <Button
+                onClick={() => go({ date: todayKey })}
+                size="sm"
+                variant="ghost"
+              >
+                {t("today")}
+              </Button>
+            </>
+          ) : null}
           <h1 className="ms-1.5 me-auto min-w-0 text-base font-semibold tracking-tight whitespace-nowrap max-md:truncate">
             {title}
             {viewingAs ? (
