@@ -35,8 +35,6 @@ src/routes/v1/chats/rooms/retire-org-directs.postgres.test.ts 18  # replayed mig
 src/routes/v1/tasks/task-worker-context.postgres.test.ts 27  # the shared client reaches the Network table Transaction (from the server log; the test reports a failed hook)
 src/schemas/default-coworker-chat-examples-migration.postgres.test.ts 18  # replayed migration: SQL outside a trigger names bare coworker
 src/services/chat-room-soko-bot-retry.postgres.test.ts 17  # SQL outside a trigger names bare chat_room_mention
-src/services/cmo-apply-changes.postgres.test.ts 54  # the shared client reaches the Network table soko_bot_schedule
-src/services/cmo-month-calendar.postgres.test.ts 54  # the shared client reaches the Network table soko_bot_schedule
 src/services/cmo-seo.postgres.test.ts 27  # the shared client reaches the Network table Transaction
 src/services/cmo-tester-credits.postgres.test.ts 18  # replayed migration: SQL outside a trigger names bare credit_bucket
 src/services/competitor-check-project.postgres.test.ts 27  # the shared client reaches the Network table Transaction
@@ -44,8 +42,7 @@ src/services/competitor-feed.postgres.test.ts 27  # the shared client reaches th
 src/services/competitors-overview.postgres.test.ts 27  # the shared client reaches the Network table Transaction
 src/services/competitors.postgres.test.ts 27  # the shared client reaches the Network table Transaction
 src/services/contact-suggestions.postgres.test.ts 27  # the shared client reaches the Network table Transaction (from the server log; the test reports a failed hook)
-src/services/evals/eval-lanes.postgres.test.ts 54  # the shared client reaches the Network table soko_bot_schedule
-src/services/evals/ownerbench/journey-checks.postgres.test.ts 54  # the shared client reaches the Network table soko_bot_schedule
+src/services/evals/eval-lanes.postgres.test.ts 27  # the shared client reaches the Network table credit_bucket (the test reads the lane's credit balance)
 src/services/file-table-index.postgres.test.ts 17  # SQL outside a trigger names bare data_table
 src/services/fts-cut-drops-newest.postgres.test.ts 17  # SQL outside a trigger names bare file_chunk (from the server log; the test reports a failed hook)
 src/services/fts-document-drop.postgres.test.ts 17  # SQL outside a trigger names bare file_chunk
@@ -59,7 +56,6 @@ src/services/seo-chat-spend.postgres.test.ts 27  # the shared client reaches the
 src/services/seo-chat-quota.postgres.test.ts 27  # the shared client reaches the Network table Transaction
 src/services/seo-chat.postgres.test.ts 27  # the shared client reaches the Network table Transaction (from the server log; the test reports a failed hook)
 src/services/seo-shared-context.postgres.test.ts 27  # the shared client reaches the Network table Transaction (from the server log; the test reports a failed hook)
-src/services/social-post-plan.postgres.test.ts 54  # the shared client reaches the Network table soko_bot_schedule
 src/services/soko-bot-follow-ups.postgres.test.ts 54  # the shared client reaches the Network table soko_bot_schedule
 src/services/soko-bot-lease-clock.postgres.test.ts 17  # lock fixtures name bare soko_bot, soko_bot_intent and soko_bot_turn
 src/services/soko-bot-plan-loop.postgres.test.ts 17  # runtime authorize locks bare soko_bot

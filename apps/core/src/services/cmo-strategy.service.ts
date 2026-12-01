@@ -25,6 +25,11 @@ import {
 import { unprocessableEntity } from "@/helpers/error";
 import { jsonInput } from "@/helpers/prisma-json";
 import { keepAnswers, sameQuestion } from "@/helpers/question-answers";
+import {
+  createNetworkScope,
+  type NetworkDb,
+  sharedTxAsNetworkDb,
+} from "@/lib/db/network-scope";
 import prisma from "@/lib/db/prisma";
 import { isEvalCusoProject } from "@/lib/evals/eval-guard";
 import {
@@ -602,6 +607,12 @@ export async function cmoTurnSawNoCalendar(turnId: string): Promise<boolean> {
   );
 }
 
+// shortcut: CMO, rhythms and evals read Mainnet's schedules until 30-5
+function mainnetSchedules(): NetworkDb {
+  const scope = createNetworkScope("mainnet");
+  return sharedTxAsNetworkDb(scope, scope.sharedDb) ?? scope.networkDb;
+}
+
 async function isMonthlyStrategyRhythm(turn: {
   source: string;
   clientTurnId: string;
@@ -609,7 +620,7 @@ async function isMonthlyStrategyRhythm(turn: {
   if (turn.source !== "SCHEDULE") return false;
   const scheduleId = /^schedule:([0-9a-f-]{36}):/.exec(turn.clientTurnId)?.[1];
   if (!scheduleId) return false;
-  const schedule = await prisma.sokoBotSchedule.findUnique({
+  const schedule = await mainnetSchedules().sokoBotSchedule.findUnique({
     where: { id: scheduleId },
     select: { systemKey: true },
   });

@@ -4,6 +4,11 @@ import type {
   SokoBotInboxMessage,
 } from "@sokosumi/soko-bot";
 import { parseSokoBotMemory, upcomingFollowUps } from "@sokosumi/soko-bot";
+import {
+  createNetworkScope,
+  type NetworkDb,
+  sharedTxAsNetworkDb,
+} from "@/lib/db/network-scope";
 import prisma from "@/lib/db/prisma";
 import { failOpen } from "@/lib/fail-open";
 import {
@@ -427,9 +432,15 @@ async function staleMemoryLines(bot: RhythmBot, now: Date): Promise<string[]> {
   return lines;
 }
 
+// shortcut: CMO, rhythms and evals read Mainnet's schedules until 30-5
+function mainnetSchedules(): NetworkDb {
+  const scope = createNetworkScope("mainnet");
+  return sharedTxAsNetworkDb(scope, scope.sharedDb) ?? scope.networkDb;
+}
+
 /** Since the last dream that finished, at most a week back. */
 async function dreamSince(bot: RhythmBot, now: Date): Promise<Date> {
-  const last = await prisma.sokoBotScheduleRun.findFirst({
+  const last = await mainnetSchedules().sokoBotScheduleRun.findFirst({
     where: {
       status: "COMPLETED",
       schedule: { sokoBotId: bot.id, systemKey: "dreaming" },

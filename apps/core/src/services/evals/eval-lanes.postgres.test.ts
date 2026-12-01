@@ -1,5 +1,6 @@
 import { afterAll, describe, expect, it } from "vitest";
 import { isLinkedInPage, postsAsPerson } from "@/helpers/linkedin-person";
+import { createNetworkScope } from "@/lib/db/network-scope";
 import prisma from "@/lib/db/prisma";
 import {
   evalCoworkerRefusal,
@@ -17,6 +18,8 @@ import {
   prepareEvalLane,
   resetEvalLaneForSokoBot,
 } from "./eval-lanes.service";
+
+const mainnetSchedules = createNetworkScope("mainnet").networkDb;
 
 const enabled =
   process.env.RUN_DATABASE_INTEGRATION_TESTS === "true" &&
@@ -195,7 +198,7 @@ describe.skipIf(!enabled)("eval lanes", () => {
     const [lane] = await ensureEvalLanes(1);
     if (!lane) throw new Error("no lane");
     await resetEvalLaneForSokoBot(lane);
-    const rhythms = await prisma.sokoBotSchedule.count({
+    const rhythms = await mainnetSchedules.sokoBotSchedule.count({
       where: {
         sokoBotId: lane.sokoBotId,
         enabled: true,
@@ -215,7 +218,7 @@ describe.skipIf(!enabled)("eval lanes", () => {
         prompt: "Check the board.",
       });
     expect(
-      await prisma.sokoBotSchedule.count({
+      await mainnetSchedules.sokoBotSchedule.count({
         where: { sokoBotId: lane.sokoBotId, enabled: true, systemKey: null },
       }),
     ).toBe(4);

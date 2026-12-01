@@ -1,9 +1,20 @@
+import {
+  createNetworkScope,
+  type NetworkDb,
+  sharedTxAsNetworkDb,
+} from "@/lib/db/network-scope";
 import prisma from "@/lib/db/prisma";
 import { systemScheduleRoute } from "@/lib/soko-bot/system-routes";
 import { sokoBotControlPlane } from "@/services/soko-bot-control-plane.service";
 import { buildScheduledSystemBeat } from "@/services/soko-bot-scheduled-beat.service";
 import { sokoBotScheduleClientTurnId } from "@/services/soko-bot-schedules-sync.service";
 import type { EvalLaneRecord } from "./eval-lanes.service";
+
+// shortcut: CMO, rhythms and evals read Mainnet's schedules until 30-5
+function mainnetSchedules(): NetworkDb {
+  const scope = createNetworkScope("mainnet");
+  return sharedTxAsNetworkDb(scope, scope.sharedDb) ?? scope.networkDb;
+}
 
 /**
  * Starts one of the lane Cuso's rhythms (the daily run, the weekly review)
@@ -15,7 +26,7 @@ export async function startCusoRhythmTurn(
   key: string,
   now: Date = new Date(),
 ): Promise<string> {
-  const schedule = await prisma.sokoBotSchedule.findFirstOrThrow({
+  const schedule = await mainnetSchedules().sokoBotSchedule.findFirstOrThrow({
     where: { sokoBotId: lane.cusoBotId, systemKey: key },
     select: { id: true, prompt: true },
   });

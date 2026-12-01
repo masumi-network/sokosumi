@@ -1,6 +1,10 @@
 import type { ScenarioCheck } from "@sokosumi/soko-bot";
 import { computeNextRun } from "@/helpers/cron";
-import { createNetworkScope } from "@/lib/db/network-scope";
+import {
+  createNetworkScope,
+  type NetworkDb,
+  sharedTxAsNetworkDb,
+} from "@/lib/db/network-scope";
 import prisma from "@/lib/db/prisma";
 import type { EvalLaneRecord } from "../eval-lanes.service";
 import type { JourneyWorld } from "./journey-world";
@@ -124,11 +128,17 @@ export interface CheckContext {
   memo: Record<string, string[]>;
 }
 
+// shortcut: CMO, rhythms and evals read Mainnet's schedules until 30-5
+function mainnetSchedules(): NetworkDb {
+  const scope = createNetworkScope("mainnet");
+  return sharedTxAsNetworkDb(scope, scope.sharedDb) ?? scope.networkDb;
+}
+
 async function scheduleCheck(
   outcome: Extract<JourneyOutcome, { kind: "schedule" }>,
   context: CheckContext,
 ): Promise<ScenarioCheck> {
-  const schedules = await prisma.sokoBotSchedule.findMany({
+  const schedules = await mainnetSchedules().sokoBotSchedule.findMany({
     where: { sokoBotId: context.botId, systemKey: null },
     orderBy: { updatedAt: "desc" },
     select: {
@@ -901,7 +911,7 @@ async function seededSchedulesCheck(
   const seeded = (context.world.seededSchedules ?? []).filter(
     (schedule) => schedule.sokoBotId !== context.botId,
   );
-  const rows = await prisma.sokoBotSchedule.findMany({
+  const rows = await mainnetSchedules().sokoBotSchedule.findMany({
     where: { id: { in: seeded.map((schedule) => schedule.id) } },
     select: { id: true, enabled: true, cronExpression: true, prompt: true },
   });
