@@ -3,6 +3,12 @@ import {
   CMO_WRITTEN_SHORT_VIDEO_FORMATS,
 } from "@sokosumi/utils";
 import { z } from "zod";
+import {
+  CMO_CHANNEL_TIERS,
+  CMO_GTM_MODELS,
+  CMO_PRICE_TIERS,
+  CMO_SALES_MOTIONS,
+} from "./cmo-gtm.js";
 
 /**
  * The JSON shapes of a Project's Brand Brain, a Marketing strategy version's
@@ -323,6 +329,12 @@ export const brandBrainSchema = z.object({
   reveal: cmoBrandRevealSchema.optional(),
   /** The marketing as it is today, before Cuso: the strategy's "before". */
   marketingToday: cmoMarketingTodaySchema.optional(),
+  /** Optional business buying model for GTM-aware channel weighting. */
+  gtmModel: z.enum(CMO_GTM_MODELS).optional(),
+  /** Optional buying motion confirmed from site signals. */
+  salesMotion: z.enum(CMO_SALES_MOTIONS).optional(),
+  /** Optional core offer price bracket confirmed from site signals. */
+  priceTier: z.enum(CMO_PRICE_TIERS).optional(),
   /**
    * What research could not settle, as questions the owner answers yes or no
    * after approving the Brand Brain. The answer is the owner's; Cuso only
@@ -1301,11 +1313,11 @@ export const marketingStrategyPlanSchema = z.object({
         /** Why this channel at this cadence, for this audience. */
         why: shortText.optional(),
         /**
-         * A social network's place in the plan (cmo-v3): main where the main
-         * buyer and most of the audience are, at the pace's full rate; side
-         * for another buyer, two to three a week.
+         * A social network's place in the plan: main/side (cmo-v3) or
+         * primary/supporting/syndicated (GTM-aware channel weighting, keeping
+         * every live network at full monthly volume).
          */
-        role: z.enum(["main", "side"]).optional(),
+        role: z.enum(["main", "side", ...CMO_CHANNEL_TIERS]).optional(),
         /** The Brand Brain buyer a side channel's pieces are written for. */
         buyer: shortText.optional(),
         /** Set by Core: the owner asked for this lower cadence. */

@@ -2,13 +2,16 @@ import {
   CMO_PLAYBOOKS_SKILL,
   CMO_POST_WITH_PICTURE_SCENARIO_ID,
   cmoReadsPlaybooks,
+  cmoUsesGtmChannelWeighting,
   evaluateScenario,
   getSokoBotVersion,
   isSokoBotSandboxCapability,
+  isWritingSkillEnabled,
   type ScenarioCheck,
   SOKO_BOT_PLAYBOOKS_SKILL,
   type SokoBotJudgeVerdict,
   type SokoBotScenario,
+  type SokoBotVersion,
   sokoBotReadsPlaybooks,
   WRITING_SKILLS,
 } from "@sokosumi/soko-bot";
@@ -237,24 +240,54 @@ async function startFollowUp(
   return started.turnId;
 }
 
+/** Pure check for whether `version` lacks any playbook required by `readsSkills`. */
+export function versionLacksPlaybooks(
+  readsSkills: readonly string[] | undefined,
+  version: Pick<SokoBotVersion, "profile" | "skills" | "gtmChannelWeighting">,
+): boolean {
+  if (!readsSkills?.length) return false;
+  const playbooksById = new Map(
+    WRITING_SKILLS.filter((skill) => skill.group === "playbooks").map(
+      (skill) => [skill.id, skill] as const,
+    ),
+  );
+  const requestedPlaybooks = readsSkills
+    .map((id) => playbooksById.get(id))
+    .filter((skill) => skill !== undefined);
+  if (requestedPlaybooks.length === 0) return false;
+  if (
+    !cmoReadsPlaybooks(version.skills) &&
+    !sokoBotReadsPlaybooks(version.skills)
+  ) {
+    return true;
+  }
+  const optIns = { gtmChannelWeighting: cmoUsesGtmChannelWeighting(version) };
+  return requestedPlaybooks.some(
+    (skill) => !isWritingSkillEnabled(skill, optIns),
+  );
+}
+
 /** A case that reads a playbook the lane's Cuso version does not list. */
 async function lacksPlaybooks(
   scenario: SokoBotScenario,
   sokoBotId: string,
 ): Promise<boolean> {
+  if (!scenario.expect.readsSkills?.length) return false;
   const playbooks = new Set(
     WRITING_SKILLS.filter((skill) => skill.group === "playbooks").map(
       (skill) => skill.id,
     ),
   );
-  if (!scenario.expect.readsSkills?.some((id) => playbooks.has(id)))
+  if (!scenario.expect.readsSkills.some((id) => playbooks.has(id)))
     return false;
   const bot = await prisma.sokoBot.findUniqueOrThrow({
     where: { id: sokoBotId },
     select: { versionId: true },
   });
-  const { skills } = getSokoBotVersion(bot.versionId);
-  return !cmoReadsPlaybooks(skills) && !sokoBotReadsPlaybooks(skills);
+  return versionLacksPlaybooks(
+    scenario.expect.readsSkills,
+    getSokoBotVersion(bot.versionId),
+  );
 }
 
 async function startScenario(

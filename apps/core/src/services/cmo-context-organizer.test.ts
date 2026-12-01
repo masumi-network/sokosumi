@@ -697,6 +697,9 @@ describe("organizeCmoContext with tool highlights (cmo-v24)", () => {
       products: ["Copper"],
       voice: { tone: "Warm and direct", do: [], dont: [], examples: [] },
       offers: [{ name: "Copper mug", what: "Glazed mug", price: "$29" }],
+      gtmModel: "d2c_ecom",
+      salesMotion: "direct_checkout",
+      priceTier: "low",
     };
     const result = await organizeCmoContext({
       sources: { ...data, brandBrain: brain },
@@ -723,6 +726,9 @@ describe("organizeCmoContext with tool highlights (cmo-v24)", () => {
       ).find((item) => item.id === "brand:essentials")?.content,
     ).toMatchObject({
       summary: expect.any(String),
+      gtmModel: "d2c_ecom",
+      salesMotion: "direct_checkout",
+      priceTier: "low",
       voice: { tone: "Warm and direct" },
       products: ["Copper"],
       offers: [{ name: "Copper mug" }],

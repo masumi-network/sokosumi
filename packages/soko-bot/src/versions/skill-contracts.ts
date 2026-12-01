@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { ACTION_LABELS } from "../action-labels.js";
+import { cmoUsesGtmChannelWeighting } from "../cmo-gtm.js";
 import { SOKO_BOT_CAPABILITIES, type SokoBotCapability } from "../policy.js";
 import {
   ACTION_RESULT_CARD_KINDS,
@@ -13,7 +14,10 @@ import {
   SOKO_BOT_TOOL_DESCRIPTIONS,
   SOKO_BOT_TOOL_INPUT_SCHEMAS,
 } from "../tool-contracts.js";
-import { WRITING_SKILLS } from "../writing-skills/index.js";
+import {
+  availableWritingSkills,
+  WRITING_SKILLS,
+} from "../writing-skills/index.js";
 import {
   applyVersionCapabilities,
   CMO_SOKO_BOT_VERSION_ID,
@@ -347,10 +351,9 @@ export function checkVersionToolReferences(
           SKILL_INDEX[skillId]!.useWhen,
         ]),
       ...(version.profile === "cmo"
-        ? WRITING_SKILLS.map((ws): [string, string] => [
-            `writing:${ws.id}`,
-            ws.content,
-          ])
+        ? availableWritingSkills({
+            gtmChannelWeighting: cmoUsesGtmChannelWeighting(version),
+          }).map((ws): [string, string] => [`writing:${ws.id}`, ws.content])
         : []),
       ...offered.map((capability): [string, string] => [
         `desc:${capability}`,
