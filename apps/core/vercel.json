@@ -196,6 +196,10 @@
     {
       "path": "/sync/social-posts-publish",
       "schedule": "* * * * *"
+    },
+    {
+      "path": "/sync/trend-radar",
+      "schedule": "35 * * * *"
     }
   ]
 }

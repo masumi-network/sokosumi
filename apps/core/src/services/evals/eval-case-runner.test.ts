@@ -235,4 +235,24 @@ describe("evaluation execution failures", () => {
       }),
     ).toBe(false);
   });
+
+  it("treats opt-in viral-storytelling playbook as unavailable on versions without launchVideoStorytelling", () => {
+    const cmoV29 = getSokoBotVersion("cmo-v29");
+    const v40 = getSokoBotVersion("v40");
+
+    expect(versionLacksPlaybooks(["viral-storytelling"], cmoV29)).toBe(true);
+    expect(versionLacksPlaybooks(["viral-storytelling"], v40)).toBe(true);
+    expect(
+      versionLacksPlaybooks(["viral-storytelling"], {
+        ...v40,
+        launchVideoStorytelling: true,
+      }),
+    ).toBe(true);
+    expect(
+      versionLacksPlaybooks(["viral-storytelling"], {
+        ...cmoV29,
+        launchVideoStorytelling: true,
+      }),
+    ).toBe(false);
+  });
 });

@@ -112,3 +112,20 @@ export async function chargeTaskCreditsOrMarkOutOfCredits(params: {
     return { transactionId: null, eventStatus: TaskStatus.OUT_OF_CREDITS };
   }
 }
+
+/**
+ * Links a charged Task event to its debit, in the Network that holds the
+ * debit, on the charge's open transaction: one insert, directly after the
+ * event's. The event already carries the scope's Network as its tag; the
+ * link's key to it refuses any other. A refusal by the database is a defect,
+ * so nothing is caught and the charge rolls back.
+ */
+export async function linkTaskEventCharge(params: {
+  scope: NetworkScope;
+  tx: SharedDb;
+  taskEventId: string;
+  transactionId: string;
+}): Promise<void> {
+  const { scope, tx, taskEventId, transactionId } = params;
+  await tx.$executeRaw`INSERT INTO ${scope.networkTable("task_event_charge")} ("taskEventId", "network", "transactionId") VALUES (${taskEventId}, ${scope.network}, ${transactionId})`;
+}

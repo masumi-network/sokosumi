@@ -57,8 +57,21 @@ const FULL_SHA = /^[0-9a-f]{40}$/;
 export const FORCE_FLAG = "--force";
 
 /**
- * Parse `<command> <mainnet|preprod> [mainnet|preprod] [sha]` or
- * `<command> all [sha]` from the first line of a PR comment. `sha` is the
+ * Every `/deploy` command the replies print. The usage text and the retry
+ * sentences are built from this list, and a test runs each entry through
+ * `parseNetworkCommand`, so a printed command is one the parser runs.
+ */
+export const DEPLOY_EXAMPLES = {
+  run: "/deploy",
+  fork: "/deploy <sha>",
+  reset: "/deploy --reset-db",
+  force: `/deploy ${FORCE_FLAG}`,
+};
+
+/**
+ * Parse `<command> [mainnet|preprod] [mainnet|preprod] [sha]` or
+ * `<command> all [sha]` from the first line of a PR comment. No Network word
+ * means mainnet, and `all` is the same. `sha` is the
  * full head commit the commenter approves, or null. With `allowForce`, a
  * `--force` token sets `force: true`; otherwise it is a usage error.
  */
@@ -79,17 +92,19 @@ export function parseNetworkCommand(
   const all = tokens.slice(1).map((token) => token.toLowerCase());
   const force = allowForce && all.includes(FORCE_FLAG);
   const rest = force ? all.filter((token) => token !== FORCE_FLAG) : all;
-  const shas = [...new Set(rest.filter((token) => FULL_SHA.test(token)))];
+  const shaTokens = rest.filter((token) => FULL_SHA.test(token));
+  const shas = [...new Set(shaTokens)];
   const unique = [...new Set(rest.filter((token) => !FULL_SHA.test(token)))];
-  if (unique.length === 0 || shas.length > 1) {
+  // Without a Network word the command takes at most one SHA token.
+  if (shas.length > 1 || (unique.length === 0 && shaTokens.length > 1)) {
     return { kind: "usage" };
   }
   const sha = shas[0] ?? null;
 
   const flags = force ? { force: true } : {};
 
-  if (unique.length === 1 && unique[0] === "all") {
-    return { kind: "run", networks: [...NETWORKS], sha, ...flags };
+  if (unique.length === 0 || (unique.length === 1 && unique[0] === "all")) {
+    return { kind: "run", networks: ["mainnet"], sha, ...flags };
   }
 
   if (unique.some((token) => !NETWORKS.includes(token))) {
@@ -109,21 +124,21 @@ export function isWritePermission(permission) {
 }
 
 export function usageMessage() {
+  const { run, fork, reset, force } = DEPLOY_EXAMPLES;
   return [
-    "Usage: `/deploy mainnet` or `/deploy all`",
+    `Usage: \`${run}\``,
     "",
-    "`/deploy mainnet`",
-    "`/deploy all` (the same as `/deploy mainnet`)",
+    `\`${run}\``,
     "",
-    "Deploys web + core on mainnet, plus CMO (and the CMO.XYZ website when the PR changes it), at this PR's current HEAD. Later pushes stay undeployed until you comment again.",
+    "Deploys web + core on mainnet, plus CMO (and the CMO.XYZ website when the PR changes it), at this PR's current HEAD. Later pushes stay undeployed until you comment again. `mainnet` and `all` are still accepted after the command and mean the same.",
     "",
     "The old Preprod is frozen and gets no previews. A command that names `preprod` deploys nothing on Preprod.",
     "",
-    "On a pull request from a fork, add the full 40-character head commit SHA you reviewed (for example `/deploy mainnet <sha>`). The preview builds that commit with preview secrets, so review the whole diff at that commit first. Commits pushed later never deploy on their own.",
+    `On a pull request from a fork, add the full 40-character head commit SHA you reviewed (for example \`${fork}\`). The preview builds that commit with preview secrets, so review the whole diff at that commit first. Commits pushed later never deploy on their own.`,
     "",
-    "Add `--reset-db` on the first line (for example `/deploy mainnet --reset-db`) to first reset this PR's Neon preview database to its parent. The Core build then applies every migration the parent lacks, this PR's included.",
+    `Add \`--reset-db\` on the first line (for example \`${reset}\`) to first reset this PR's Neon preview database to its parent. The Core build then applies every migration the parent lacks, this PR's included.`,
     "",
-    "Add `--force` (for example `/deploy mainnet --force`) to deploy a PR that changes nothing under `apps/web/`, `apps/core/`, `apps/cmo/`, `apps/cmo-website/`, or `packages/`, such as an empty commit. It builds the same apps as a plain `/deploy`. Not available on fork PRs or with `--reset-db`, which needs an earlier `/deploy`.",
+    `Add \`${FORCE_FLAG}\` (for example \`${force}\`) to deploy a PR that changes nothing under \`apps/web/\`, \`apps/core/\`, \`apps/cmo/\`, \`apps/cmo-website/\`, or \`packages/\`, such as an empty commit. It builds the same apps as a plain \`${run}\`. Not available on fork PRs or with \`--reset-db\`, which needs an earlier \`${run}\`.`,
   ].join("\n");
 }
 
@@ -136,7 +151,7 @@ export function preprodFrozenMessage(mainnetContinues) {
     "The old Preprod is frozen, so it has no previews anymore. Nothing was deployed or reset on Preprod.",
     mainnetContinues
       ? "The Mainnet part of this command continues."
-      : "Comment `/deploy mainnet` for a preview on Mainnet.",
+      : `Comment \`${DEPLOY_EXAMPLES.run}\` for a preview on Mainnet.`,
   ].join(" ");
 }
 
@@ -242,7 +257,7 @@ export function noPreviewChangesMessage() {
   return [
     "No preview deployment: this pull request has no changes under `apps/web/`, `apps/core/`, `apps/cmo/`, `apps/cmo-website/`, or `packages/`.",
     "",
-    "Previews only build web, core, CMO, the CMO.XYZ website, and their package dependencies. If you still need a preview, comment `/deploy <network> --force`, or on a fork PR push a change under one of those paths and comment `/deploy <network> <sha>` again.",
+    `Previews only build web, core, CMO, the CMO.XYZ website, and their package dependencies. If you still need a preview, comment \`${DEPLOY_EXAMPLES.force}\`, or on a fork PR push a change under one of those paths and comment \`${DEPLOY_EXAMPLES.fork}\` again.`,
   ].join("\n");
 }
 
@@ -801,7 +816,7 @@ export async function runPullRequestCommand(options, command) {
   }
 
   // The old Preprod is frozen: answer, deploy nothing there, and keep any
-  // Mainnet part of the command (`all`, `mainnet preprod`).
+  // Mainnet part of the command (`mainnet preprod`).
   if (parsed.networks.includes("preprod")) {
     parsed.networks = parsed.networks.filter(
       (network) => network !== "preprod",
@@ -857,7 +872,7 @@ export async function runPullRequestCommand(options, command) {
   // pushed after the commenter's review.
   if (fork && !parsed.sha) {
     await comment(
-      `This pull request comes from a fork, and its preview builds with preview secrets. Review the code, then comment \`${command.name} ${parsed.networks.join(" ")} <sha>\` with the full 40-character SHA of the head commit you reviewed.`,
+      `This pull request comes from a fork, and its preview builds with preview secrets. Review the code, then comment \`${DEPLOY_EXAMPLES.fork}\` with the full 40-character SHA of the head commit you reviewed.`,
     );
     return { kind: "sha-required" };
   }

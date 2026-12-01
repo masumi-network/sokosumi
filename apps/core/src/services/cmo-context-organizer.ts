@@ -3,6 +3,7 @@ import {
   CMO_RESEARCH_GROUPS,
   type CmoBrandSectionKey,
   cmoUsesGtmChannelWeighting,
+  cmoUsesLaunchVideoStorytelling,
   cmoUsesTrendRadar,
   cmoUsesWeeklyMetricsAdaptation,
   cmoWritingSkills,
@@ -729,6 +730,7 @@ export function cmoContextCore(input: {
     gtmChannelWeighting: cmoUsesGtmChannelWeighting(version),
     weeklyMetricsAdaptation: cmoUsesWeeklyMetricsAdaptation(version),
     trendRadar: cmoUsesTrendRadar(version),
+    launchVideoStorytelling: cmoUsesLaunchVideoStorytelling(version),
   });
   const calendar = strategy?.calendar ?? [];
   return {
