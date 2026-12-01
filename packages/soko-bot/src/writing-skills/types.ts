@@ -19,7 +19,9 @@ export interface WritingRule {
   voice?: boolean;
 }
 
-export type WritingSkillOptInFlag = "gtmChannelWeighting";
+export type WritingSkillOptInFlag =
+  | "gtmChannelWeighting"
+  | "weeklyMetricsAdaptation";
 
 export type WritingSkillOptInOptions = Partial<
   Record<WritingSkillOptInFlag, boolean>

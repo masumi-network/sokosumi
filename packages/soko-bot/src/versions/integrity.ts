@@ -9,7 +9,10 @@ import {
   WRITING_SKILLS,
 } from "../writing-skills/index.js";
 import { applyAutoResultCardsSkill } from "./auto-result-cards.js";
-import { cmoReadsPlaybooks } from "./cmo-playbooks-skill.js";
+import {
+  cmoReadsPlaybooks,
+  cmoUsesWeeklyMetricsAdaptation,
+} from "./cmo-playbooks-skill.js";
 import {
   CMO_PRODUCTION_TOOLS,
   cmoCompactProduction,
@@ -95,6 +98,7 @@ function skillContentForVersion(id: string, version: SokoBotVersion): string {
 function unreadableSkillNames(version: SokoBotVersion): string[] {
   const readableWritingSkills = availableWritingSkills({
     gtmChannelWeighting: cmoUsesGtmChannelWeighting(version),
+    weeklyMetricsAdaptation: cmoUsesWeeklyMetricsAdaptation(version),
   });
   const readable = new Set([
     ...version.skills,
@@ -196,6 +200,9 @@ export function versionIntegrityProblems(
     if (!version.strongModel) {
       problems.push("strongPostWriter requires strongModel");
     }
+  }
+  if (version.weeklyMetricsAdaptation === true && version.profile !== "cmo") {
+    problems.push('weeklyMetricsAdaptation requires profile: "cmo"');
   }
   const seen = new Set<string>();
   for (const id of version.skills) {
