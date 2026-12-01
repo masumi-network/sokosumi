@@ -4,6 +4,7 @@ import { ArrowUpRight, CalendarOff, Download, Plus, X } from "lucide-react";
 import Link from "next/link";
 import { useFormatter, useTranslations } from "next-intl";
 import { type FormEvent, type ReactNode, useState } from "react";
+import { toast } from "sonner";
 import { EmptyState } from "@/components/common/empty-state";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -29,12 +30,14 @@ import {
 } from "@/components/ui/select";
 import { companyService } from "@/lib/services/company.client";
 import { cn } from "@/lib/utils";
-import { personKey, personNameOf } from "../company-view";
+import { closureSplit, personKey, personNameOf } from "../company-view";
 import { useCompany, useCompanyWrite } from "../use-company";
 import { CompanyPage } from "./company-page";
 import { Field } from "./field";
 
 const KINDS: CompanyLeaveKind[] = ["HOLIDAY", "SICK", "OTHER"];
+/** The person choice that records the same days for the whole team. */
+const EVERYONE = "everyone";
 
 /** Days away per person, with the year's allowance, and the Calendar filtered to them. */
 export function HolidaysPanel({
@@ -221,11 +224,7 @@ function AddLeaveDialog({
       setError(t("endBeforeStart"));
       return;
     }
-    const person = company.people.find(
-      (candidate) => personKey(candidate) === personKeyValue,
-    );
-    if (!person) return;
-    const added = await run(() =>
+    const leaveFor = (person: Company["people"][number]) =>
       companyService.addLeave({
         ...(person.id
           ? { personId: person.id }
@@ -234,8 +233,43 @@ function AddLeaveDialog({
         to,
         kind,
         note: note.trim() || null,
-      }),
+      });
+    if (personKeyValue === EVERYONE) {
+      const { record, skipped } = closureSplit(company, from, to);
+      const made = await run(async () =>
+        (await Promise.allSettled(record.map(leaveFor))).flatMap((result) =>
+          result.status === "fulfilled" ? [result.value.id] : [],
+        ),
+      );
+      if (!made) return;
+      toast.success(
+        t("closure.done", {
+          count: made.length,
+          skipped: skipped.length,
+          failed: record.length - made.length,
+        }),
+        made.length > 0
+          ? {
+              action: {
+                label: t("closure.undo"),
+                onClick: () =>
+                  void run(() =>
+                    Promise.all(
+                      made.map((id) => companyService.removeLeave(id)),
+                    ),
+                  ),
+              },
+            }
+          : undefined,
+      );
+      onClose();
+      return;
+    }
+    const person = company.people.find(
+      (candidate) => personKey(candidate) === personKeyValue,
     );
+    if (!person) return;
+    const added = await run(() => leaveFor(person));
     if (added) onClose();
   }
 
@@ -253,12 +287,17 @@ function AddLeaveDialog({
             </Alert>
           ) : null}
           <div className="grid gap-1.5">
-            <Label>{t("fields.person")}</Label>
+            <Label htmlFor="leave-person">{t("fields.person")}</Label>
             <Select value={personKeyValue} onValueChange={setPersonKeyValue}>
-              <SelectTrigger>
+              <SelectTrigger id="leave-person">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
+                {company.access.manage && company.people.length > 1 ? (
+                  <SelectItem value={EVERYONE}>
+                    {t("closure.everyone", { count: company.people.length })}
+                  </SelectItem>
+                ) : null}
                 {company.people.map((person) => (
                   <SelectItem key={personKey(person)} value={personKey(person)}>
                     {person.name}
@@ -266,6 +305,11 @@ function AddLeaveDialog({
                 ))}
               </SelectContent>
             </Select>
+            {personKeyValue === EVERYONE ? (
+              <p className="text-muted-foreground text-xs">
+                {t("closure.hint")}
+              </p>
+            ) : null}
           </div>
           <div className="grid gap-4 sm:grid-cols-2">
             <Field
@@ -284,7 +328,7 @@ function AddLeaveDialog({
             />
           </div>
           <div className="grid gap-1.5">
-            <Label>{t("fields.kind")}</Label>
+            <Label htmlFor="leave-kind">{t("fields.kind")}</Label>
             <Select
               value={kind}
               onValueChange={(value) => {
@@ -292,7 +336,7 @@ function AddLeaveDialog({
                 if (next) setKind(next);
               }}
             >
-              <SelectTrigger>
+              <SelectTrigger id="leave-kind">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
