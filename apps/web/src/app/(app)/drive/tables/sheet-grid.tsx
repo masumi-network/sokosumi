@@ -651,7 +651,7 @@ export function SheetGrid({
           >
             <span className="sticky start-0 flex items-center gap-2 ps-3.5">
               <Plus aria-hidden className="size-3.5" />
-              {t("newRow")}
+              {t("sheet.newRow")}
             </span>
           </button>
         )}
