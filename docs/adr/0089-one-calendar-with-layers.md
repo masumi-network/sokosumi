@@ -33,3 +33,9 @@ The workspace had three calendars wearing one name: Work › Calendar, the Socia
 - A connected calendar is read once per five minutes per Core instance, not per viewer; a provider outage empties the layer for that connection and logs one warning.
 - The Company tab's "members see their own holidays" rule no longer holds on the Calendar, where every member sees who is away.
 - `@fullcalendar/react` leaves the Web app; the grid is a few hundred lines of CSS grid and absolute positioning the team owns.
+
+## Apple pass (amends the decisions above)
+
+- **Me by default.** The calendar opens on the viewer's own connected calendars and days away; teammates and every Sokosumi layer (Follow-ups, Marketing plan, Newsletter, Task runs, Bot runs, Social posts) are switched on one by one from Show. The choice is a cookie (`sokosumi.calendar`) written from the handlers, so the server renders it. Presets and the Automation switch are gone; automation of a layer that is on still folds to a pill per day, and `?fold=` spreads it.
+- **Popovers, no side panel.** An event's details and the new-event form open in a popover anchored to the block or the slot (a bottom sheet on a phone), so the grid always has the full width. The draft block on the grid follows the form.
+- **Connected calendars lists every calendar the viewer connected,** including ones that need a new sign-in (`status` on `CalendarConnection`), with the Calendar switch, visibility, Disconnect and a Connect row per provider that starts the Soko Bot's own connect flow and returns to the page.

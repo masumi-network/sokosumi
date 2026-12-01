@@ -1254,7 +1254,7 @@ function WorkspaceCalendarView({
           {embed !== "social" ? (
             <Button
               aria-label={t("toolbar.newEvent")}
-              className="max-md:hidden"
+              className="rounded-full max-md:hidden"
               data-testid="calendar-new-event"
               onClick={(event) =>
                 openForm(null, null, false, event.currentTarget)

@@ -223,45 +223,47 @@ export function CalendarRail({
         </Link>
       </div>
 
-      <div>
-        <Heading>{t("rail.people")}</Heading>
-        {listed.map((person) => (
-          <label
-            className="hover:bg-quinary flex min-h-8 cursor-pointer items-center gap-2 rounded-md px-2 text-sm"
-            key={person.id}
-          >
-            <Checkbox
-              checked={shownPeople.includes(person.id)}
-              onCheckedChange={() =>
-                onPeopleChange(toggle(shownPeople, person.id))
-              }
-            />
-            <UserProfileAvatar
-              image={person.image ?? undefined}
-              name={person.name}
-            />
-            <span className="min-w-0 truncate">
-              {person.name}
-              {person.id === currentUserId ? (
-                <span className="text-muted-foreground ms-1 text-xs">
-                  {t("rail.you")}
-                </span>
-              ) : null}
-            </span>
-          </label>
-        ))}
-        {people.length > PEOPLE_SHOWN ? (
-          <button
-            className="text-muted-foreground hover:text-foreground px-2 py-1 text-xs"
-            onClick={() => setAllPeople((open) => !open)}
-            type="button"
-          >
-            {allPeople
-              ? t("rail.showFewer")
-              : t("rail.showAll", { count: people.length })}
-          </button>
-        ) : null}
-      </div>
+      {people.length > 0 ? (
+        <div>
+          <Heading>{t("rail.people")}</Heading>
+          {listed.map((person) => (
+            <label
+              className="hover:bg-quinary flex min-h-8 cursor-pointer items-center gap-2 rounded-md px-2 text-sm"
+              key={person.id}
+            >
+              <Checkbox
+                checked={shownPeople.includes(person.id)}
+                onCheckedChange={() =>
+                  onPeopleChange(toggle(shownPeople, person.id))
+                }
+              />
+              <UserProfileAvatar
+                image={person.image ?? undefined}
+                name={person.name}
+              />
+              <span className="min-w-0 truncate">
+                {person.name}
+                {person.id === currentUserId ? (
+                  <span className="text-muted-foreground ms-1 text-xs">
+                    {t("rail.you")}
+                  </span>
+                ) : null}
+              </span>
+            </label>
+          ))}
+          {people.length > PEOPLE_SHOWN ? (
+            <button
+              className="text-muted-foreground hover:text-foreground px-2 py-1 text-xs"
+              onClick={() => setAllPeople((open) => !open)}
+              type="button"
+            >
+              {allPeople
+                ? t("rail.showFewer")
+                : t("rail.showAll", { count: people.length })}
+            </button>
+          ) : null}
+        </div>
+      ) : null}
     </div>
   );
 }

@@ -6,7 +6,7 @@ import type {
   SocialPostCalendarItem,
   WorkspaceCalendarEntry,
 } from "@sokosumi/core-client";
-import { Ellipsis, X } from "lucide-react";
+import { Ellipsis } from "lucide-react";
 import Link from "next/link";
 import { useFormatter, useTranslations } from "next-intl";
 import type { ReactNode } from "react";
@@ -32,7 +32,6 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { UserProfileAvatar } from "@/components/user/user-profile-avatar";
 import { cn } from "@/lib/utils";
 import { StatusDot } from "./calendar-entry-block";
@@ -165,17 +164,8 @@ export function CalendarDetail({
             {isBusy(entry) ? t("meeting.busy") : entryTitle(entry)}
           </h2>
         </div>
-        <Button
-          aria-label={t("detail.close")}
-          className="max-md:hidden"
-          onClick={onClose}
-          size="icon"
-          variant="ghost"
-        >
-          <X aria-hidden className="size-4" />
-        </Button>
       </div>
-      <dl className="grid grid-cols-[72px_1fr] gap-x-2.5 gap-y-2 px-4 py-3 text-xs">
+      <dl className="grid grid-cols-[72px_1fr] gap-x-2.5 gap-y-2 px-4 py-3 text-sm">
         <Row label={t("detail.when")}>{when}</Row>
         {status && entry.kind !== "meeting" ? (
           <Row label={t("detail.status")}>
@@ -291,36 +281,6 @@ export function CalendarDetail({
         </div>
       ) : null}
 
-      {ownMeeting?.visibility ? (
-        <div className="px-4 pb-3">
-          <p className="text-muted-foreground mb-1.5 text-2xs font-medium tracking-wide uppercase">
-            {t("visibility.title")}
-          </p>
-          <ToggleGroup
-            aria-label={t("visibility.title")}
-            className="w-full"
-            data-testid="calendar-visibility"
-            onValueChange={(value) => {
-              if (value === "PRIVATE" || value === "BUSY" || value === "SHARED")
-                actions.onConnectionVisibility(ownMeeting.connectionId, value);
-            }}
-            type="single"
-            value={ownMeeting.visibility}
-          >
-            {(["PRIVATE", "BUSY", "SHARED"] as const).map((value) => (
-              <ToggleGroupItem
-                className="flex-1"
-                key={value}
-                title={t(`visibility.${value}_hint`)}
-                value={value}
-              >
-                {t(`visibility.${value}`)}
-              </ToggleGroupItem>
-            ))}
-          </ToggleGroup>
-        </div>
-      ) : null}
-
       <div className="flex flex-wrap gap-1.5 px-4 pb-4">
         {isChangeableRun(entry) ? (
           <>
@@ -386,11 +346,7 @@ export function CalendarDetail({
           </Button>
         ) : null}
         {href ? (
-          <Button
-            asChild
-            size="sm"
-            variant={ownMeeting ? "secondary" : "default"}
-          >
+          <Button asChild size="sm" variant={ownMeeting ? "ghost" : "default"}>
             {href.startsWith("http") ? (
               <a href={href} rel="noreferrer" target="_blank">
                 {openLabel}
@@ -402,15 +358,11 @@ export function CalendarDetail({
         ) : null}
       </div>
 
-      {entry.kind === "meeting" ? (
+      {entry.kind === "meeting" && !entry.own ? (
         <p className="text-muted-foreground px-4 pb-4 text-xs">
-          {entry.own
-            ? t("detail.ownMeetingNote", {
-                provider: entry.provider === "outlook" ? "Outlook" : "Google",
-              })
-            : entry.busy
-              ? t("detail.busyNote", { name: person?.name ?? "" })
-              : t("detail.sharedNote", { name: person?.name ?? "" })}
+          {entry.busy
+            ? t("detail.busyNote", { name: person?.name ?? "" })
+            : t("detail.sharedNote", { name: person?.name ?? "" })}
         </p>
       ) : null}
     </aside>

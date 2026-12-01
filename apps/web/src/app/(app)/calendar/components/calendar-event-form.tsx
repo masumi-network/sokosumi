@@ -235,7 +235,7 @@ export function CalendarEventForm({
             aria-label={t("form.title")}
             autoComplete="off"
             autoFocus
-            className="h-10 text-base font-semibold"
+            className="h-10 border-0 bg-transparent px-0 text-lg font-semibold shadow-none focus-visible:ring-0"
             data-testid="calendar-event-title"
             onChange={(event) => onTitle(event.target.value)}
             placeholder={t("form.titlePlaceholder")}
@@ -465,11 +465,6 @@ export function CalendarEventForm({
             {t(editingId ? "form.save" : "form.create")}
           </Button>
         </div>
-        {!landsElsewhere && providerName ? (
-          <p className="text-muted-foreground text-xs">
-            {t("form.writtenTo", { provider: providerName })}
-          </p>
-        ) : null}
       </form>
     </aside>
   );

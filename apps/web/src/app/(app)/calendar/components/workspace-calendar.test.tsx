@@ -429,7 +429,7 @@ describe("WorkspaceCalendar", () => {
     expect(screen.getByTestId("calendar-keys")).toBeInTheDocument();
   });
 
-  it("shows an own meeting with Join, Edit, a menu with Delete and the three visibility buttons", async () => {
+  it("shows an own meeting with Join, Edit and a menu with Delete", async () => {
     deleteEventMock.mockResolvedValue({ data: { ok: true } });
     renderCalendar("?view=week&timezone=UTC");
     fireEvent.click(
@@ -442,9 +442,6 @@ describe("WorkspaceCalendar", () => {
       within(detail).getByRole("link", { name: "detail.join" }),
     ).toHaveAttribute("href", "https://meet.google.com/abc");
     expect(detail).toHaveTextContent("sascha@example.com");
-    expect(
-      within(detail).getByRole("radio", { name: "visibility.BUSY" }),
-    ).toHaveAttribute("aria-checked", "true");
     fireEvent.click(
       within(detail).getByRole("button", { name: "detail.edit" }),
     );

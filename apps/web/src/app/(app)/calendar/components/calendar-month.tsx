@@ -51,10 +51,8 @@ export function CalendarMonth({
   const t = useTranslations("App.Calendar");
   const byDay = new Map<string, WorkspaceCalendarEntry[]>();
   const recurring = recurringMeetingIds(entries, timeZone);
-  const recurringDays = new Set<string>();
   for (const entry of entries) {
     if (recurring.has(entry.id)) {
-      recurringDays.add(dayKeyOf(entry.scheduledAt, timeZone));
       continue;
     }
     if (entry.kind === "companyLeave") continue;
@@ -97,7 +95,6 @@ export function CalendarMonth({
             ? dayEntries
             : dayEntries.slice(0, CHIPS_PER_DAY);
           const hasAutomation =
-            recurringDays.has(day) ||
             foldCounts(entries, loops, folded, day, timeZone).length > 0;
           return (
             <div
