@@ -127,7 +127,7 @@ describe("NotificationDataRoomQuestions", () => {
       name: /Is the 2027 revenue gross or net\?/,
     });
     expect(link.getAttribute("href")).toBe(
-      "/drive/data-rooms/room-1?tab=questions&question=q1",
+      "/company/data-rooms/room-1?tab=questions&question=q1",
     );
     // The total, not just the rows listed, and who asked about which document.
     expect(screen.getByRole("heading").textContent).toBe('heading {"count":2}');
@@ -175,7 +175,7 @@ describe("NotificationDataRoomQuestions", () => {
 
     const oldest = await screen.findByRole("link", { name: /Oldest one\?/ });
     expect(oldest.getAttribute("href")).toBe(
-      "/drive/data-rooms/room-1?tab=questions&question=old",
+      "/company/data-rooms/room-1?tab=questions&question=old",
     );
     expect(fetchWaiting).toHaveBeenLastCalledWith(
       expect.objectContaining({ cursor: "n19" }),
