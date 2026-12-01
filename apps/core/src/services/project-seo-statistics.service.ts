@@ -282,6 +282,7 @@ export async function syncProjectSeoStatistics(
   const workspace = await getProjectSeoWorkspace(
     actor,
     input.scopeId ? { scopeId: input.scopeId } : {},
+    { includeActiveCheck: false },
   );
   if (input.scopeId && input.expectedScopeVersion !== workspace.scope.version)
     throw conflict(

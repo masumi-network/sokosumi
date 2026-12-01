@@ -1,7 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   seoCheckBlocking,
-  seoChecksInFlight,
   seoRunAction,
   seoRunningCheck,
   seoRunProgress,
@@ -289,89 +288,56 @@ describe("SEO first-run setup", () => {
     expect(seoRunProgress(workspace, now)).toMatchObject({ minutesLeft: 58 });
   });
 
-  it("ends a check in flight after three hours: Core has no end for a check whose Task ended without a result", () => {
-    const workspace = seoTestWorkspace();
-    const started = new Date("2026-01-02T12:00:00Z");
-    workspace.analyses = [
-      {
-        id: "a1",
-        kind: "audit_full",
-        status: "running",
-        taskId: null,
+  it.each(["requested", "running"] as const)(
+    "blocks and polls a %s check after three hours, without estimating progress",
+    (status) => {
+      const workspace = seoTestWorkspace();
+      const started = new Date("2026-01-02T12:00:00Z");
+      const check = {
+        kind: "audit_full" as const,
+        status,
         pageIds: workspace.scope.pageIds,
-        scopeVersion: 2,
         createdAt: started,
-      },
-    ];
-    const after = (minutes: number) =>
-      seoCheckBlocking(
-        workspace,
-        new Date(started.getTime() + minutes * 60_000),
-      );
-    expect(after(179)).toBe(true);
-    expect(after(180)).toBe(false);
-    // The page says the same: no check runs, and the first check can start again.
-    vi.setSystemTime(new Date(started.getTime() + 180 * 60_000));
-    expect(seoSetup(workspace, undefined, true)).toMatchObject({
-      check: "next",
-    });
-    workspace.analyses = [];
-    expect(after(0)).toBe(false);
-  });
+      };
+      workspace.analyses = [
+        { ...check, id: "a1", taskId: null, scopeVersion: 2 },
+      ];
+      workspace.activeCheck = { ...check, analysisId: "a1" };
+      const now = new Date(started.getTime() + 180 * 60_000);
+      vi.setSystemTime(now);
 
-  it("waits for a check of a batch that the page filter hides", () => {
+      expect(seoCheckBlocking(workspace)).toBe(true);
+      expect(seoRunAction(workspace)?.ready).toBe(false);
+      expect(seoRunProgress(workspace, now)).toEqual({
+        queued: status === "requested",
+        share: null,
+        minutesLeft: null,
+        late: true,
+      });
+      // An authoritative open slot overrides a stale projected analysis.
+      workspace.activeCheck = null;
+      expect(seoCheckBlocking(workspace)).toBe(false);
+      expect(seoRunAction(workspace)?.ready).toBe(true);
+    },
+  );
+
+  it("waits for the owner's check when the filter hides the entire batch", () => {
     const workspace = seoTestWorkspace();
-    const started = new Date("2026-01-02T12:00:00Z");
-    const check = (
-      analysisId: string,
-      status: "completed" | "running",
-      pageIds: string[],
-    ) => ({
-      analysisId,
-      kind: "audit_full" as const,
-      status,
-      taskId: `task-${analysisId}`,
-      pageIds,
-      focusPageId: pageIds[0] ?? null,
-      savedAt: null,
-      issues: null,
-    });
-    // The filter shows page A: its audit finished, and the audit of page B still runs.
-    workspace.analyses = [
-      {
-        id: "a",
-        kind: "audit_full",
-        status: "completed",
-        taskId: "task-a",
-        pageIds: ["page-a"],
-        scopeVersion: 2,
-        createdAt: started,
-        batchId: "batch-1",
-      },
-    ];
-    workspace.analysisBatches = [
-      {
-        id: "batch-1",
-        state: "running",
-        startedAt: started,
-        checks: [
-          check("a", "completed", ["page-a"]),
-          check("b", "running", ["page-b"]),
-        ],
-      },
-    ];
-    const at = (minutes: number) =>
-      new Date(started.getTime() + minutes * 60_000);
-    expect(seoChecksInFlight(workspace, at(10))).toBe(true);
-    expect(seoCheckBlocking(workspace, at(10))).toBe(true);
-    expect(seoRunningCheck(workspace, at(10))).toMatchObject({
+    workspace.activeCheck = {
+      analysisId: "b",
+      kind: "page_check",
+      status: "running",
+      pageIds: ["page-b"],
+      createdAt: new Date("2026-01-02T12:00:00Z"),
+    };
+
+    expect(seoCheckBlocking(workspace)).toBe(true);
+    expect(seoRunAction(workspace)?.ready).toBe(false);
+    expect(seoRunningCheck(workspace)).toMatchObject({
       id: "b",
       status: "running",
       pageIds: ["page-b"],
     });
-    // A batch check that Core did not end in three hours stops the reads, as a single check does.
-    expect(seoChecksInFlight(workspace, at(180))).toBe(false);
-    expect(seoCheckBlocking(workspace, at(180))).toBe(false);
   });
 
   it("speaks for the whole Audit, so a page, date or channel filter ends it", () => {
@@ -455,16 +421,6 @@ describe("SEO first-run setup", () => {
         inBatch("audit-a", "audit_full", "requested"),
       ),
     ).toBe("audit-a");
-    // A check past the stale cutoff does not hide one still in time.
-    expect(
-      ids(
-        {
-          ...inBatch("old", "audit_full", "running"),
-          createdAt: new Date("2026-01-01T00:00:00Z"),
-        },
-        inBatch("check", "page_check", "requested"),
-      ),
-    ).toBe("check");
     // A newer failed check is no news while another check runs.
     workspace.analyses = [failedAt("2026-01-03T12:00:00Z"), analysis];
     expect(seoSetup(workspace, undefined, true)).toMatchObject({

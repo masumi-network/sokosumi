@@ -26,7 +26,7 @@ export function useSeoActionCheck(
 ) {
   const t = useTranslations("App.Seo");
   const target = seoFixCheckTarget(action, model.data);
-  const running = seoRunningCheck(model.data, new Date());
+  const running = seoRunningCheck(model.data);
   const checking = Boolean(
     target.ok &&
       running?.kind === "page_check" &&

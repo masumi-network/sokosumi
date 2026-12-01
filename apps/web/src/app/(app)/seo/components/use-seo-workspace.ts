@@ -39,11 +39,7 @@ import {
   seoReviewDismissals,
   seoReviewView,
 } from "./seo-review-dismissals";
-import {
-  seoCheckBlocking,
-  seoChecksInFlight,
-  seoSetup,
-} from "./seo-setup-model";
+import { seoCheckBlocking, seoSetup } from "./seo-setup-model";
 import { type SeoStatisticsProvider } from "./seo-statistics-model";
 import { seoSameSelection } from "./seo-workspace-selection";
 import { useSeoAutopilot } from "./use-seo-autopilot";
@@ -153,7 +149,7 @@ export function useSeoWorkspace(initialData: ProjectSeoWorkspace) {
       !seoLoadRecovery({ status: seoLoadErrorStatus(state.state.error) })
         .contextual &&
       state.state.data &&
-      seoChecksInFlight(state.state.data, new Date())
+      seoCheckBlocking(state.state.data)
         ? SEO_RUNNING_REFRESH_MS
         : false,
   });
@@ -171,7 +167,7 @@ export function useSeoWorkspace(initialData: ProjectSeoWorkspace) {
     google.data?.status === "connected" || googleSkippedFor === setupIdentity;
   // A page/date filter can hide a previous check. Reuse the whole-Audit cache before deciding it is first-run.
   const needsSetupChoice =
-    data.availableActions.canEdit && !seoCheckBlocking(data, new Date());
+    data.availableActions.canEdit && !seoCheckBlocking(data);
   const needsSetupHistory =
     needsSetupChoice &&
     Boolean(query.toString()) &&
@@ -247,7 +243,7 @@ export function useSeoWorkspace(initialData: ProjectSeoWorkspace) {
    * nothing and says why: the buttons, the steps of the Agent tab and the replies in the chat.
    */
   function checkInFlight() {
-    if (!seoCheckBlocking(data, new Date())) return false;
+    if (!seoCheckBlocking(data)) return false;
     toast.info(t("analysis.alreadyRunning"));
     return true;
   }

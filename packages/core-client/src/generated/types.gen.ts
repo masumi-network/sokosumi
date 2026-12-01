@@ -13492,6 +13492,7 @@ export type ProjectSeoWorkspace = {
     runs?: Array<ProjectSeoRun>;
     analyses: Array<ProjectSeoAnalysis>;
     analysisBatches?: Array<ProjectSeoAnalysisBatch>;
+    activeCheck?: ProjectSeoActiveCheck | null;
     auditSearchConsole?: Array<{
         clicks: number | null;
         impressions: number | null;
@@ -14726,6 +14727,14 @@ export type ProjectSeoAnalysisBatch = {
         savedAt: Date | null;
         issues: number | null;
     }>;
+};
+
+export type ProjectSeoActiveCheck = {
+    analysisId: string;
+    kind: 'page_check' | 'rankings' | 'links' | 'audit_lite' | 'audit_full' | 'crawl_next';
+    status: 'requested' | 'running';
+    pageIds: Array<string>;
+    createdAt: Date;
 };
 
 export type ProjectSeoMonitor = {

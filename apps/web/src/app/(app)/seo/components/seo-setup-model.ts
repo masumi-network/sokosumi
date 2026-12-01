@@ -32,74 +32,54 @@ const newestAnalysis = (analyses: SeoAnalysis[]) =>
     null,
   );
 
-/**
- * A check older than this is no check in flight. Core has no end for a check whose Task ended without a result:
- * the page stops saying that it runs, and the reader can start the next. The longest check, a full audit, has a
- * time limit of 90 minutes.
- */
+/** After three hours, show that the check is late and stop estimating its progress. */
 export const SEO_CHECK_STALE_MS = 3 * 60 * 60_000;
 
-type SeoCheck = Pick<
-  SeoAnalysis,
-  "id" | "kind" | "status" | "pageIds" | "createdAt"
->;
+type SeoCheck = Omit<
+  NonNullable<ProjectSeoWorkspace["activeCheck"]>,
+  "analysisId"
+> & {
+  id: string;
+};
 
-/** The order of checks in flight: a running check before a waiting one, a full audit before a page check. */
-const inFlightRank = (analysis: SeoCheck) =>
-  (analysis.status === "running" ? 0 : 2) +
-  (analysis.kind === "audit_full" ? 0 : 1);
-
-/** Core accepted the check and has not finished it in the last three hours. */
-const inFlight = (check: SeoCheck, now: Date) =>
-  (check.status === "requested" || check.status === "running") &&
-  now.getTime() - new Date(check.createdAt).getTime() < SEO_CHECK_STALE_MS;
-
-/** The checks of each batch, dated by the start of the batch. A page filter can hide their analyses. */
-const batchChecks = (
-  workspace: Pick<ProjectSeoWorkspace, "analysisBatches">,
-): SeoCheck[] =>
-  (workspace.analysisBatches ?? []).flatMap((batch) =>
-    batch.checks.map((check) => ({
-      id: check.analysisId,
-      kind: check.kind,
-      status: check.status,
-      pageIds: check.pageIds,
-      createdAt: batch.startedAt,
-    })),
-  );
-
-/** The read shows a check in flight, also one of a batch that the page filter hides: the page reads again soon. */
-export function seoChecksInFlight(
-  workspace: Pick<ProjectSeoWorkspace, "analyses" | "analysisBatches">,
-  now: Date,
-) {
-  return (
-    workspace.analyses.some(
-      (analysis) =>
-        analysis.status === "requested" || analysis.status === "running",
-    ) || batchChecks(workspace).some((check) => inFlight(check, now))
-  );
-}
-
-/**
- * The check in flight that the page dates: of the checks Core accepted and has not finished in the last three hours,
- * a running one before a waiting one, a full audit before a page check, then the newest. A batch starts several,
- * also on pages the filter hides: Core starts no new check while one of them runs.
- */
+/** Core supplies the owner-wide check. Older workspace responses fall back to their visible checks. */
 export function seoRunningCheck(
   workspace: ProjectSeoWorkspace,
-  now = new Date(),
 ): SeoCheck | null {
+  if (workspace.activeCheck !== undefined) {
+    if (!workspace.activeCheck) return null;
+    const { analysisId, ...check } = workspace.activeCheck;
+    return { id: analysisId, ...check };
+  }
+
   const shown = new Set(workspace.analyses.map((analysis) => analysis.id));
+  const rank = (check: SeoCheck) =>
+    (check.status === "running" ? 0 : 2) +
+    (check.kind === "audit_full" ? 0 : 1);
   return (
     [
       ...workspace.analyses,
-      ...batchChecks(workspace).filter((check) => !shown.has(check.id)),
+      ...(workspace.analysisBatches ?? []).flatMap((batch) =>
+        batch.checks
+          .filter((check) => !shown.has(check.analysisId))
+          .map((check) => ({
+            id: check.analysisId,
+            kind: check.kind,
+            status: check.status,
+            pageIds: check.pageIds,
+            createdAt: batch.startedAt,
+          })),
+      ),
     ]
-      .filter((check) => inFlight(check, now))
+      .flatMap((check) => {
+        const { id, kind, status, pageIds, createdAt } = check;
+        return status === "requested" || status === "running"
+          ? [{ id, kind, status, pageIds, createdAt }]
+          : [];
+      })
       .toSorted(
         (a, b) =>
-          inFlightRank(a) - inFlightRank(b) ||
+          rank(a) - rank(b) ||
           new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime() ||
           a.id.localeCompare(b.id),
       )[0] ?? null
@@ -107,8 +87,8 @@ export function seoRunningCheck(
 }
 
 /** A check in flight that a new one must wait for. */
-export function seoCheckBlocking(workspace: ProjectSeoWorkspace, now: Date) {
-  return seoRunningCheck(workspace, now) !== null;
+export function seoCheckBlocking(workspace: ProjectSeoWorkspace) {
+  return seoRunningCheck(workspace) !== null;
 }
 
 /**
@@ -128,10 +108,21 @@ const MINUTE_MS = 60_000;
  * A check whose Task has not started yet is queued: it has no estimate, because the time until the start is unknown.
  */
 export function seoRunProgress(workspace: ProjectSeoWorkspace, now: Date) {
-  const check = seoRunningCheck(workspace, now);
+  const check = seoRunningCheck(workspace);
   if (!check) return null;
-  if (check.status === "requested")
-    return { queued: true, share: null, minutesLeft: null, late: false };
+  const queued = check.status === "requested";
+  // A clock that runs behind Core's gives a time before the start.
+  const elapsed = Math.max(
+    0,
+    now.getTime() - new Date(check.createdAt).getTime(),
+  );
+  if (elapsed >= SEO_CHECK_STALE_MS || queued)
+    return {
+      queued,
+      share: null,
+      minutesLeft: null,
+      late: elapsed >= SEO_CHECK_STALE_MS,
+    };
   const earlier = (workspace.runs ?? [])
     .flatMap((run) =>
       run.kind === check.kind && run.seconds ? [run.seconds] : [],
@@ -150,11 +141,6 @@ export function seoRunProgress(workspace: ProjectSeoWorkspace, now: Date) {
   if (!usualSeconds)
     return { queued: false, share: null, minutesLeft: null, late: false };
   const usual = usualSeconds * 1000;
-  // A clock that runs behind Core's gives a time before the start.
-  const elapsed = Math.max(
-    0,
-    now.getTime() - new Date(check.createdAt).getTime(),
-  );
   const late = elapsed >= usual;
   return {
     queued: false,

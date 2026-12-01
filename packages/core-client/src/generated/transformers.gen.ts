@@ -5259,6 +5259,11 @@ const projectSeoAnalysisBatchSchemaResponseTransformer = (data: any) => {
     return data;
 };
 
+const projectSeoActiveCheckSchemaResponseTransformer = (data: any) => {
+    data.createdAt = new Date(data.createdAt);
+    return data;
+};
+
 const projectSeoMonitorRuleSchemaResponseTransformer = (data: any) => {
     if (data.anchorAt) {
         data.anchorAt = new Date(data.anchorAt);
@@ -5393,6 +5398,9 @@ const projectSeoWorkspaceSchemaResponseTransformer = (data: any) => {
     data.analyses = data.analyses.map((item: any) => projectSeoAnalysisSchemaResponseTransformer(item));
     if (data.analysisBatches) {
         data.analysisBatches = data.analysisBatches.map((item: any) => projectSeoAnalysisBatchSchemaResponseTransformer(item));
+    }
+    if (data.activeCheck) {
+        data.activeCheck = projectSeoActiveCheckSchemaResponseTransformer(data.activeCheck);
     }
     if (data.auditSearchConsole) {
         data.auditSearchConsole = data.auditSearchConsole.map((item: any) => {

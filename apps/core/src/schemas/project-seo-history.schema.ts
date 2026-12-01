@@ -86,3 +86,24 @@ export const seoAnalysisBatchSchema = z
     ),
   })
   .openapi("ProjectSeoAnalysisBatch");
+
+/**
+ * The check that holds the owner's one check slot, whatever the page and date filters of the read. Core starts no
+ * new check while its Task is open, also long after the usual run time. A running check comes before a waiting one,
+ * a full audit before another kind, then the newest.
+ */
+export const seoActiveCheckSchema = z
+  .object({
+    analysisId: seoIdSchema,
+    kind: seoAnalysisOutputKindSchema,
+    status: z.enum(["requested", "running"]),
+    pageIds: z.array(seoIdSchema),
+    createdAt: dateTimeSchema,
+  })
+  .openapi("ProjectSeoActiveCheck");
+
+export const workspaceAnalysisFields = {
+  analysisBatches: z.array(seoAnalysisBatchSchema).optional(),
+  /** Null when a new check can start. */
+  activeCheck: z.union([seoActiveCheckSchema, z.null()]).optional(),
+};

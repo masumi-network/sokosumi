@@ -162,7 +162,7 @@ export function useSeoAnalysisForm(model: SeoWorkspaceModel, monitor = false) {
       return;
     }
     // A check can start in another window while this form is open.
-    if (!monitor && seoCheckBlocking(model.data, new Date())) {
+    if (!monitor && seoCheckBlocking(model.data)) {
       toast.info(t("analysis.alreadyRunning"));
       return;
     }

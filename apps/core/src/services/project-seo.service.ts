@@ -34,6 +34,7 @@ import {
 import { storedSeoAuditSearchConsoleSchema } from "@/schemas/seo-task-indexing.schema";
 import { withSeoActionImpact } from "./project-seo-action-impact";
 import { loadSeoAnalysisBatches } from "./project-seo-analysis-batches";
+import { seoActiveCheck } from "./project-seo-analysis-concurrency";
 import { listProjectSeoMonitors } from "./project-seo-monitor.service";
 import { seoMonitorOfTasks } from "./project-seo-monitor-runs";
 import { projectSeoProjection } from "./project-seo-projection";
@@ -423,6 +424,7 @@ export async function getProjectSeoWorkspace(
   actor: SeoActor,
   query: SeoWorkspaceQuery = {},
   options: {
+    includeActiveCheck?: boolean;
     includePrivateIndexing?: boolean;
     includePrivateReviews?: boolean;
     includeTaskPlans?: boolean | "shared_chat";
@@ -446,6 +448,7 @@ export async function getProjectSeoWorkspace(
     monitors,
     rankSources,
     brandTerms,
+    activeCheck,
   ] = await Promise.all([
     prisma.projectSeoPage.findMany({
       where: seoOwnerWhere(actor),
@@ -485,6 +488,9 @@ export async function getProjectSeoWorkspace(
     // Rank history has its own bound: metric syncs share the load above.
     loadSeoRankSources(actor, scope.pageIds, query),
     loadSeoBrandTerms(actor),
+    options.includeActiveCheck === false
+      ? undefined
+      : seoActiveCheck(prisma, actor),
   ]);
   const taskIds = [
     ...new Set([
@@ -661,6 +667,7 @@ export async function getProjectSeoWorkspace(
         new Set(scope.pages.map((page) => page.url)),
       ))),
     ...(topicQueries && { privateTopicQueries: topicQueries }),
+    activeCheck,
     analysisBatches: await loadSeoAnalysisBatches(
       actor,
       analyses,

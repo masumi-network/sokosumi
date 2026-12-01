@@ -4,7 +4,13 @@ import { sharedTable } from "@sokosumi/database/sql-tables";
 import { CORE_API_ERROR_KINDS } from "@sokosumi/utils";
 
 import { conflict, notFound } from "@/helpers/error";
-import type { SeoActor } from "@/schemas/project-seo.schema";
+import type {
+  ProjectSeoWorkspace,
+  SeoActor,
+} from "@/schemas/project-seo.schema";
+import { seoAnalysisStatus } from "./seo-analysis-status";
+
+type SeoActiveCheck = NonNullable<ProjectSeoWorkspace["activeCheck"]>;
 
 export const SEO_INACTIVE_TASK_STATUSES: readonly TaskStatus[] = [
   TaskStatus.COMPLETED,
@@ -36,25 +42,71 @@ export async function requireNoActiveSeoAnalysis(
     );
 }
 
-/** Whether a check of the owner's still runs: the owner runs one check at a time, on any of its pages. */
+type ActiveSeoAnalysisRow = {
+  id: string;
+  kind: string;
+  status: string;
+  taskStatus: string;
+  pageIds: string[];
+  createdAt: Date;
+};
+
+/** The owner's checks whose Task is still open: the owner runs one check at a time, on any of its pages. */
+async function activeSeoAnalyses(
+  db: Pick<Prisma.TransactionClient, "$queryRaw">,
+  actor: Pick<SeoActor, "owner">,
+  ignoreTaskId?: string,
+) {
+  const owner =
+    actor.owner.kind === "audit"
+      ? PrismaRaw.sql`a."auditId" = ${actor.owner.id}::uuid AND a."projectId" IS NULL`
+      : PrismaRaw.sql`a."projectId" = ${actor.owner.id}::uuid AND a."auditId" IS NULL`;
+  return db.$queryRaw<ActiveSeoAnalysisRow[]>`
+    SELECT a.id, a.kind, a.status, t.status::text AS "taskStatus", a."pageIds", a."createdAt"
+    FROM ${sharedTable("project_seo_analysis")} a
+    JOIN ${sharedTable("task")} t ON t.id = a."taskId"
+    WHERE ${owner} AND t."archivedAt" IS NULL
+      AND t.status::text NOT IN (${PrismaRaw.join(SEO_INACTIVE_TASK_STATUSES)})
+      AND ${ignoreTaskId ? PrismaRaw.sql`t.id <> ${ignoreTaskId}` : PrismaRaw.sql`TRUE`}
+  `;
+}
+
+/** Whether a check of the owner's still runs. */
 export async function hasActiveSeoAnalysis(
   db: Pick<Prisma.TransactionClient, "$queryRaw">,
   actor: Pick<SeoActor, "owner">,
   ignoreTaskId?: string,
 ): Promise<boolean> {
-  const owner =
-    actor.owner.kind === "audit"
-      ? PrismaRaw.sql`a."auditId" = ${actor.owner.id}::uuid AND a."projectId" IS NULL`
-      : PrismaRaw.sql`a."projectId" = ${actor.owner.id}::uuid AND a."auditId" IS NULL`;
-  const active = await db.$queryRaw<Array<{ id: string }>>`
-    SELECT a.id FROM ${sharedTable("project_seo_analysis")} a
-    JOIN ${sharedTable("task")} t ON t.id = a."taskId"
-    WHERE ${owner} AND t."archivedAt" IS NULL
-      AND t.status::text NOT IN (${PrismaRaw.join(SEO_INACTIVE_TASK_STATUSES)})
-      AND ${ignoreTaskId ? PrismaRaw.sql`t.id <> ${ignoreTaskId}` : PrismaRaw.sql`TRUE`}
-    LIMIT 1
-  `;
-  return active.length > 0;
+  return (await activeSeoAnalyses(db, actor, ignoreTaskId)).length > 0;
+}
+
+/** The check that makes `requireNoActiveSeoAnalysis` refuse a new one, read with the same rule. Null when none does. */
+export async function seoActiveCheck(
+  db: Pick<Prisma.TransactionClient, "$queryRaw">,
+  actor: Pick<SeoActor, "owner">,
+): Promise<SeoActiveCheck | null> {
+  const checks = (await activeSeoAnalyses(db, actor)).map((row) => ({
+    analysisId: row.id,
+    kind: row.kind as SeoActiveCheck["kind"],
+    // A saved result does not free the slot while its Task stays open.
+    status:
+      seoAnalysisStatus(row.status, row.taskStatus) === "requested"
+        ? ("requested" as const)
+        : ("running" as const),
+    pageIds: row.pageIds,
+    createdAt: row.createdAt.toISOString(),
+  }));
+  const rank = (check: SeoActiveCheck) =>
+    (check.status === "running" ? 0 : 2) +
+    (check.kind === "audit_full" ? 0 : 1);
+  return (
+    checks.toSorted(
+      (a, b) =>
+        rank(a) - rank(b) ||
+        b.createdAt.localeCompare(a.createdAt) ||
+        a.analysisId.localeCompare(b.analysisId),
+    )[0] ?? null
+  );
 }
 
 /** Restoring or reopening a linked Task must acquire the same Audit slot as a new dispatch. */

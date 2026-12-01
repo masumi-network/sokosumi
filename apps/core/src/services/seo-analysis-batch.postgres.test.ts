@@ -541,6 +541,62 @@ describe.skipIf(!enabled)("SEO focus-page full audits", () => {
     );
   });
 
+  it("reports the check that blocks a new one under any page filter, also past three hours", async () => {
+    expect((await request(fullAudit())).status).toBe(200);
+    const rows = await analyses();
+    const check = rows.find((row) => row.kind === "page_check")!;
+    const audits = rows.filter((row) => row.kind === "audit_full");
+    await prisma.task.updateMany({
+      where: { id: { in: audits.map((row) => row.taskId!) } },
+      data: { status: "COMPLETED" },
+    });
+    await prisma.task.update({
+      where: { id: check.taskId! },
+      data: { status: "READY" },
+    });
+    const startedAt = new Date(Date.now() - 4 * 60 * 60_000);
+    await prisma.projectSeoAnalysis.update({
+      where: { id: check.id },
+      data: { createdAt: startedAt },
+    });
+
+    const filtered = await getProjectSeoWorkspace(actor, {
+      pageIds: [ids.aHome],
+    });
+    expect(filtered.analyses.map((row) => row.id)).not.toContain(check.id);
+    const activeCheck = {
+      analysisId: check.id,
+      kind: "page_check",
+      status: "requested",
+      pageIds: [ids.cHome],
+      createdAt: startedAt.toISOString(),
+    };
+    expect(filtered.activeCheck).toEqual(activeCheck);
+    const outside = await addProjectSeoPage(actor, {
+      url: "https://outside.example.test/",
+      relationship: "related",
+    });
+    const outsideBatch = await getProjectSeoWorkspace(actor, {
+      pageIds: [outside.id],
+    });
+    expect(outsideBatch.analysisBatches).toEqual([]);
+    expect(outsideBatch.activeCheck).toEqual(activeCheck);
+    const refused = await request(fullAudit());
+    expect(refused.status).toBe(409);
+    expect(await refused.json()).toMatchObject({
+      kind: CORE_API_ERROR_KINDS.SEO_AUDIT_ACTIVE_CHECK,
+    });
+
+    await prisma.task.update({
+      where: { id: check.taskId! },
+      data: { status: "CANCELED" },
+    });
+    expect(
+      (await getProjectSeoWorkspace(actor, { pageIds: [ids.aHome] }))
+        .activeCheck,
+    ).toBeNull();
+  });
+
   it("creates nothing new when the same request is sent again", async () => {
     const body = fullAudit();
     expect((await request(body)).status).toBe(200);

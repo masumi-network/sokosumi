@@ -53155,6 +53155,16 @@ export const ProjectSeoWorkspaceSchema = {
                 $ref: '#/components/schemas/ProjectSeoAnalysisBatch'
             }
         },
+        activeCheck: {
+            anyOf: [
+                {
+                    $ref: '#/components/schemas/ProjectSeoActiveCheck'
+                },
+                {
+                    type: 'null'
+                }
+            ]
+        },
         auditSearchConsole: {
             type: 'array',
             items: {
@@ -60336,6 +60346,53 @@ export const ProjectSeoAnalysisBatchSchema = {
         'state',
         'startedAt',
         'checks'
+    ]
+} as const;
+
+export const ProjectSeoActiveCheckSchema = {
+    type: 'object',
+    properties: {
+        analysisId: {
+            type: 'string',
+            format: 'uuid'
+        },
+        kind: {
+            type: 'string',
+            enum: [
+                'page_check',
+                'rankings',
+                'links',
+                'audit_lite',
+                'audit_full',
+                'crawl_next'
+            ]
+        },
+        status: {
+            type: 'string',
+            enum: [
+                'requested',
+                'running'
+            ]
+        },
+        pageIds: {
+            type: 'array',
+            items: {
+                type: 'string',
+                format: 'uuid'
+            }
+        },
+        createdAt: {
+            type: 'string',
+            format: 'date-time',
+            example: '2021-01-01T00:00:00.000Z'
+        }
+    },
+    required: [
+        'analysisId',
+        'kind',
+        'status',
+        'pageIds',
+        'createdAt'
     ]
 } as const;
 
