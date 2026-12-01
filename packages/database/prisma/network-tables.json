@@ -71,6 +71,7 @@
     "sync_history_from_job_event()",
     "sync_history_from_job_input()",
     "sync_history_from_job_purchase()",
+    "sync_history_from_task_event_charge()",
     "sync_history_from_transaction()",
     "upsert_history_job(text)"
   ],

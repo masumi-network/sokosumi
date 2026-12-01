@@ -456,10 +456,8 @@ describe.runIf(enabled)("A Task event's charge and its link", () => {
           { taskEventId: fresh[0]?.id, transactionId: fresh[0]?.transactionId },
         ],
       });
-      // The Task's amount still counts the earlier Mainnet charges by their column.
-      expect((await amounts(earlier.taskId)).history).toBe(
-        String(credits(2) + 2n),
-      );
+      // A charge without a link counts nothing in the Task's amount (slice 4).
+      expect((await amounts(earlier.taskId)).history).toBe(String(credits(2)));
     },
     CASE_TIMEOUT,
   );
@@ -804,16 +802,20 @@ describe.runIf(enabled)("A Task event's charge and its link", () => {
   );
 
   it(
-    "holds no trigger of its own on the link table",
+    "holds only History's trigger on each Network's link table, bound to that schema's function",
     async () => {
       const db = await client();
       try {
         for (const network of LINK_NETWORKS) {
           const { rows } = await db.query(
-            `SELECT tgname FROM pg_trigger WHERE tgrelid = $1::regclass AND NOT tgisinternal`,
+            `SELECT t.tgname, p.pronamespace = c.relnamespace AS own FROM pg_trigger t
+             JOIN pg_class c ON c.oid = t.tgrelid JOIN pg_proc p ON p.oid = t.tgfoid
+             WHERE t.tgrelid = $1::regclass AND NOT t.tgisinternal`,
             [linkTable(network)],
           );
-          expect(rows, network).toEqual([]);
+          expect(rows, network).toEqual([
+            { tgname: "history_task_event_charge_sync", own: true },
+          ]);
         }
       } finally {
         await db.end();

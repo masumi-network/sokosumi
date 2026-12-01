@@ -192,6 +192,8 @@ describe.skipIf(!databaseUrl)(
         LANGUAGE plpgsql AS $$ BEGIN PERFORM 1 FROM shared.task; RETURN NULL; END $$;
       CREATE OR REPLACE FUNCTION public.sync_history_from_transaction() RETURNS trigger
         LANGUAGE plpgsql AS $$ BEGIN PERFORM 1 FROM shared."user"; RETURN NULL; END $$;
+      CREATE OR REPLACE FUNCTION public.sync_history_from_task_event_charge() RETURNS trigger
+        LANGUAGE plpgsql AS $$ BEGIN PERFORM 1 FROM shared."taskEvent"; RETURN NULL; END $$;
       CREATE OR REPLACE FUNCTION public.sync_history_from_job() RETURNS trigger
         LANGUAGE plpgsql AS $$ BEGIN PERFORM 1 FROM shared.project; RETURN NULL; END $$;
       CREATE OR REPLACE FUNCTION public.sync_history_from_job_event() RETURNS trigger
@@ -218,10 +220,15 @@ describe.skipIf(!databaseUrl)(
         report.match(
           /INSERT, UPDATE and DELETE succeeded and were rolled back/g,
         ),
-      ).toHaveLength(8);
+      ).toHaveLength(12);
       expect(report).toMatch(
-        /successful probe firing for 7 of \d+ original user triggers/,
+        /successful probe firing for 8 of \d+ original user triggers/,
       );
+      for (const network of ["mainnet", "preprod"]) {
+        expect(report).toContain(
+          `"${network}"."task_event_charge"."history_task_event_charge_sync" | Covered: 6/6`,
+        );
+      }
       expect(report).toContain(
         '"mainnet"."Job"."job_project_workspace_placement" | Covered: 4/4',
       );
@@ -347,6 +354,14 @@ describe.skipIf(!databaseUrl)(
            VALUES ('fault-untagged', 'mainnet', 'fixture-transaction');
          SET LOCAL session_replication_role = origin`,
         /Orphans on catalogued keys \| FAIL \| Expected zero\. orphan_rows = 1/,
+      ],
+      [
+        "preprod_refresh",
+        // Preprod's copy of the link trigger's function refreshing a Task:
+        // only Mainnet's links count towards a Task's amount.
+        `CREATE OR REPLACE FUNCTION preprod.sync_history_from_task_event_charge() RETURNS trigger
+           LANGUAGE plpgsql AS $$ BEGIN PERFORM shared.upsert_history_task('fixture-task'); RETURN NULL; END $$`,
+        /function preprod\.sync_history_from_task_event_charge\(\) \| FAIL/,
       ],
       [
         "nonempty_charge_clone",

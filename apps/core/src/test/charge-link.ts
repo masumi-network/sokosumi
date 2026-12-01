@@ -11,6 +11,7 @@ import { v7 as uuidv7 } from "uuid";
 import { expect } from "vitest";
 
 import type { Network } from "../lib/network";
+import { historyReadsLinkReverseSql } from "../test-fixtures/history-reads-link-reverse";
 import { copyPostgresTestDatabase } from "./postgres-database-copy";
 import { type Statement, statementDigest } from "./spend-comparison";
 import { onSplitLayout, testSchemaNames } from "./split-layout";
@@ -452,6 +453,16 @@ export async function backfillDatabase() {
     await db.connect();
     return db;
   };
+  // The backfill runs before History reads the link (slice 4): the copy gets
+  // the bodies that read the event's column, as the database it meets has.
+  const db = await connect();
+  try {
+    await db.query(
+      historyReadsLinkReverseSql(onSplitLayout ? "split" : "today"),
+    );
+  } finally {
+    await db.end();
+  }
   return { ...copy, connect };
 }
 
