@@ -35,6 +35,7 @@ import {
 import { endedByTool, toolEndedTurn } from "../lib/soko-bot/turn-parts";
 import { compactHistory } from "./history";
 import {
+  FOREGROUND_BOUNCED_TIME_UP_PROMPT,
   FOREGROUND_REPORT_RESERVE_MS,
   FOREGROUND_TIME_UP_PROMPT,
   isFinalReport,
@@ -583,7 +584,9 @@ export async function runTurnLoop(
       ? stallBlockedPrompt(stalledOut, input.background)
       : input.background
         ? TIME_UP_PROMPT
-        : FOREGROUND_TIME_UP_PROMPT;
+        : draft
+          ? FOREGROUND_BOUNCED_TIME_UP_PROMPT
+          : FOREGROUND_TIME_UP_PROMPT;
     const result = await callModel({
       model: input.model,
       system: input.system,

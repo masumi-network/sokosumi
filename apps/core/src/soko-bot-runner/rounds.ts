@@ -38,6 +38,13 @@ export const FOREGROUND_REPORT_RESERVE_MS = 60 * 1_000;
 export const FOREGROUND_TIME_UP_PROMPT =
   "Your time or step budget for this turn is used up; you cannot call tools any more. Answer now from what you have: say what you did, what you found, and what is left undone.";
 
+/**
+ * Wrap-up prompt when a foreground turn was bounced by done-check and ran out
+ * of steps or time before writing a new reply: reminds the model its earlier
+ * draft was never shown to the user and will be discarded.
+ */
+export const FOREGROUND_BOUNCED_TIME_UP_PROMPT = `${FOREGROUND_TIME_UP_PROMPT} Your previous draft was NOT shown to the user and will be discarded. Your next reply is the only message the user will see, so include the full answer or deliverable directly in your reply rather than referring to an earlier draft or writing only a status summary.`;
+
 /** "DONE:", also as a heading, in bold or after a check mark. */
 const DONE_PREFIX = /^[\s#>*_\-–—✅✔\uFE0F]*DONE\b[\s*_:–—-]*/iu;
 

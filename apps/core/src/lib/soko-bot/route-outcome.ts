@@ -1,6 +1,8 @@
 import {
+  SOKO_BOT_CMO_READ_CAPABILITIES,
   SOKO_BOT_ROUTE_CAPABILITIES,
   SOKO_BOT_TOOL_REFUSED,
+  type SokoBotCapability,
 } from "@sokosumi/soko-bot";
 import prisma from "@/lib/db/prisma";
 import { createCoreLogger } from "@/lib/evlog";
@@ -8,8 +10,22 @@ import { resolveSokoBotVersion } from "@/services/soko-bot-version.service";
 import { recordDecisionOutcome } from "./decision-receipts";
 import { RuntimeEventLog } from "./turn-loop";
 
-/** Tools every route already grants: using them says nothing about the route. */
-const READS = new Set<string>(SOKO_BOT_ROUTE_CAPABILITIES.CLARIFY);
+/**
+ * Read-only tools granted across routes (including version-injected skill and
+ * CMO reads): using them says nothing about whether the turn wrote anything.
+ */
+const ROUTE_OUTCOME_READ_CAPABILITIES: readonly SokoBotCapability[] = [
+  ...SOKO_BOT_ROUTE_CAPABILITIES.CLARIFY,
+  ...SOKO_BOT_CMO_READ_CAPABILITIES,
+  "read_skill",
+  "read_writing_skill",
+  "read_social_profile",
+  "find_style_references",
+  "list_social_comments",
+  "search_exa",
+  "check_competitors",
+];
+const READS = new Set<string>(ROUTE_OUTCOME_READ_CAPABILITIES);
 
 function numberField(record: unknown, key: string): number {
   if (!record || typeof record !== "object") return 0;

@@ -1,5 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { COMPLETION_DECIDER_EVENT } from "./completion-decider";
+import {
+  COMPLETION_DECIDER_EVENT,
+  UNSENT_DRAFT_REPLY_REMINDER,
+} from "./completion-decider";
 
 const mocks = vi.hoisted(() => ({
   findTurn: vi.fn(),
@@ -1631,7 +1634,57 @@ describe("receiptsDisagree and done-check hardening (P1/P2)", () => {
     expect(prompt).toContain(
       "generate_video (id job-3): started, not finished yet",
     );
+    expect(prompt).toContain(UNSENT_DRAFT_REPLY_REMINDER);
     expect(prompt).not.toContain("job-1");
     expect(prompt).not.toContain("job-2");
+  });
+
+  it("includes the unsent-draft reminder on planLoop open-step, owner-waiting, and unbacked-claim bounce prompts", async () => {
+    mocks.resolveVersion.mockResolvedValue({ planLoop: true });
+    mocks.findToolCalls.mockResolvedValue([]);
+
+    // 1. Open steps bounce
+    mocks.readRequestPlan.mockResolvedValueOnce({
+      revision: 1,
+      steps: [
+        { id: "s1", status: "pending", step: "Inspect brand assets" },
+        { id: "s2", status: "pending", step: "Write production outline" },
+      ],
+    });
+    const openStepsPrompt = await evaluateTurnDoneCheck({
+      turnId: "turn-1",
+      sessionId: "sess-1",
+      draft: "Draft outline.",
+    });
+    expect(openStepsPrompt).toContain(UNSENT_DRAFT_REPLY_REMINDER);
+
+    // 2. Owner-waiting with >1 open steps bounce
+    mocks.readRequestPlan.mockResolvedValueOnce({
+      revision: 1,
+      steps: [
+        { id: "s1", status: "pending", step: "Confirm tone" },
+        { id: "s2", status: "pending", step: "Write production outline" },
+      ],
+    });
+    const onOwnerPrompt = await evaluateTurnDoneCheck({
+      turnId: "turn-1",
+      sessionId: "sess-1",
+      draft: "Which tone do you prefer?",
+    });
+    expect(onOwnerPrompt).toContain("You are waiting on the owner");
+    expect(onOwnerPrompt).toContain(UNSENT_DRAFT_REPLY_REMINDER);
+
+    // 3. All steps done + unbacked own change claim bounce
+    mocks.readRequestPlan.mockResolvedValueOnce({
+      revision: 1,
+      steps: [{ id: "s1", status: "done", step: "Schedule launch post" }],
+    });
+    const unbackedClaimPrompt = await evaluateTurnDoneCheck({
+      turnId: "turn-1",
+      sessionId: "sess-1",
+      draft: "I scheduled the launch post for tomorrow.",
+    });
+    expect(unbackedClaimPrompt).toContain("Core has no record of any change");
+    expect(unbackedClaimPrompt).toContain(UNSENT_DRAFT_REPLY_REMINDER);
   });
 });
