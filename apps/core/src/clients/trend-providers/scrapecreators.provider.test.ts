@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 
+import { MAX_PG_INT32 } from "./normalize.js";
 import { ScrapeCreatorsTrendProvider } from "./scrapecreators.provider.js";
 
 function jsonResponse(body: unknown, status = 200): Response {
@@ -10,7 +11,7 @@ function jsonResponse(body: unknown, status = 200): Response {
 }
 
 describe("ScrapeCreatorsTrendProvider", () => {
-  it("normalizes TikTok videos (including ms duration and carousels) and passes x-api-key header", async () => {
+  it("normalizes TikTok videos (including ms duration, carousels, and URL sanitization) and passes x-api-key header", async () => {
     let seenHeader: string | null = null;
     let seenUrl = "";
     const provider = new ScrapeCreatorsTrendProvider({
@@ -22,6 +23,7 @@ describe("ScrapeCreatorsTrendProvider", () => {
           aweme_list: [
             {
               aweme_id: "730001",
+              share_url: "javascript:alert(1)",
               create_time: 1741564800,
               desc: "3 mistakes in onboarding",
               author: {
@@ -31,10 +33,10 @@ describe("ScrapeCreatorsTrendProvider", () => {
               },
               video: {
                 duration: 34500,
-                cover: { url_list: ["https://cdn.example/cover1.jpg"] },
+                cover: { url_list: ["https://cdn.example.com/cover1.jpg"] },
               },
               statistics: {
-                play_count: 240000,
+                play_count: "3500000000",
                 digg_count: 14000,
                 comment_count: 310,
                 share_count: 1900,
@@ -46,6 +48,7 @@ describe("ScrapeCreatorsTrendProvider", () => {
               create_time: 1741478400,
               desc: "Carousel breakdown",
               image_post_info: { images: [{}] },
+              thumbnailUrl: "javascript:alert(2)",
               statistics: {
                 play_count: "not-a-number",
                 digg_count: 500,
@@ -74,24 +77,27 @@ describe("ScrapeCreatorsTrendProvider", () => {
     expect(result.posts).toHaveLength(2);
     expect(result.posts[0]).toMatchObject({
       externalPostId: "730001",
+      postUrl: "https://www.tiktok.com/@acmelabs/video/730001",
       format: "short_video",
       durationSec: 35,
-      views: 240000,
+      views: 3_500_000_000,
       likes: 14000,
       comments: 310,
       shares: 1900,
       saves: 4200,
+      thumbnailUrl: "https://cdn.example.com/cover1.jpg",
     });
     expect(result.posts[1]).toMatchObject({
       externalPostId: "730002",
       format: "carousel",
+      thumbnailUrl: null,
       views: null,
       likes: 500,
       comments: null,
     });
   });
 
-  it("normalizes Instagram reels/carousels and X legacy tweets", async () => {
+  it("normalizes Instagram reels/carousels and clamps summed X shares to MAX_PG_INT32", async () => {
     const provider = new ScrapeCreatorsTrendProvider({
       apiKey: "sc-key",
       fetchImpl: vi.fn(async (input) => {
@@ -131,8 +137,8 @@ describe("ScrapeCreatorsTrendProvider", () => {
                 full_text: "Ship weekly proofs",
                 favorite_count: 640,
                 reply_count: 42,
-                retweet_count: 90,
-                quote_count: 15,
+                retweet_count: 2_000_000_000,
+                quote_count: 2_000_000_000,
                 bookmark_count: 230,
               },
             },
@@ -170,7 +176,7 @@ describe("ScrapeCreatorsTrendProvider", () => {
       views: 91500,
       likes: 640,
       comments: 42,
-      shares: 105,
+      shares: MAX_PG_INT32,
       saves: 230,
     });
   });
@@ -254,18 +260,20 @@ describe("ScrapeCreatorsTrendProvider", () => {
     });
   });
 
-  it("fetches transcripts lazily for TikTok, Instagram, and YouTube", async () => {
+  it("fetches transcripts for valid platform HTTPS URLs and rejects non-platform/internal URLs", async () => {
+    const fetchMock = vi.fn(async (input: string | URL | Request) => {
+      const url = String(input);
+      if (url.includes("/v1/tiktok/video/transcript")) {
+        return jsonResponse({ transcript: "Hook line then payoff" });
+      }
+      return jsonResponse({
+        transcripts: [{ text: "First line." }, { text: "Second line." }],
+      });
+    });
+
     const provider = new ScrapeCreatorsTrendProvider({
       apiKey: "sc-key",
-      fetchImpl: vi.fn(async (input) => {
-        const url = String(input);
-        if (url.includes("/v1/tiktok/video/transcript")) {
-          return jsonResponse({ transcript: "Hook line then payoff" });
-        }
-        return jsonResponse({
-          transcripts: [{ text: "First line." }, { text: "Second line." }],
-        });
-      }),
+      fetchImpl: fetchMock,
     });
 
     const tt = await provider.fetchTranscript({
@@ -287,9 +295,125 @@ describe("ScrapeCreatorsTrendProvider", () => {
       transcript: "First line. Second line.",
       providerUnitsUsed: 1,
     });
+
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+
+    // Reject non-platform, internal, and non-HTTPS URLs without issuing any fetch.
+    for (const badUrl of [
+      "https://evil.example.com/video/1",
+      "http://169.254.169.254/latest/meta-data",
+      "http://www.tiktok.com/@acme/video/1",
+      "javascript:alert(1)",
+    ]) {
+      await expect(
+        provider.fetchTranscript({ platform: "tiktok", postUrl: badUrl }),
+      ).rejects.toMatchObject({
+        code: "not_found",
+        providerFailure: false,
+      });
+    }
+    expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 
-  it("distinguishes private/not-found account errors from provider failures", async () => {
+  it("rejects unknown HTTP 200 envelopes as invalid_response and classifies 401/500/200 errors accurately", async () => {
+    // Unknown HTTP 200 envelope (schema drift / maintenance page) -> invalid_response (providerFailure: true).
+    const maintenanceProvider = new ScrapeCreatorsTrendProvider({
+      apiKey: "sc-key",
+      fetchImpl: vi.fn(async () =>
+        jsonResponse({ status: "maintenance" }, 200),
+      ),
+    });
+    await expect(
+      maintenanceProvider.fetchAccountPosts({
+        platform: "tiktok",
+        handle: "acme",
+      }),
+    ).rejects.toMatchObject({
+      code: "invalid_response",
+      providerFailure: true,
+    });
+
+    // HTTP 401 mentioning "private" API key MUST classify as auth_failed and redact secret.
+    const authErrProvider = new ScrapeCreatorsTrendProvider({
+      apiKey: "sc-secret-999",
+      fetchImpl: vi.fn(async () =>
+        jsonResponse(
+          {
+            error: `Invalid private API key sc-secret-999 ${"x".repeat(300)}`,
+          },
+          401,
+        ),
+      ),
+    });
+    let authErr: unknown;
+    try {
+      await authErrProvider.fetchAccountPosts({
+        platform: "instagram",
+        handle: "acme",
+      });
+    } catch (error) {
+      authErr = error;
+    }
+    expect(authErr).toMatchObject({
+      code: "auth_failed",
+      status: 401,
+      providerFailure: true,
+    });
+    const authMessage = authErr instanceof Error ? authErr.message : "";
+    expect(authMessage).not.toContain("sc-secret-999");
+    expect(authMessage).toContain("[REDACTED]");
+    expect(authMessage.length).toBeLessThanOrEqual(320);
+
+    // HTTP 500 mentioning "private" proxy MUST classify as upstream_error (not private_account).
+    const proxyErrProvider = new ScrapeCreatorsTrendProvider({
+      apiKey: "sc-key",
+      fetchImpl: vi.fn(async () =>
+        jsonResponse({ message: "Upstream private proxy error" }, 500),
+      ),
+    });
+    await expect(
+      proxyErrProvider.fetchAccountPosts({
+        platform: "tiktok",
+        handle: "acme",
+      }),
+    ).rejects.toMatchObject({
+      code: "upstream_error",
+      status: 500,
+      retryable: true,
+      providerFailure: true,
+    });
+
+    // HTTP 200 { success: false } rate-limit and auth messages classify specifically.
+    const rateLimit200 = new ScrapeCreatorsTrendProvider({
+      apiKey: "sc-key",
+      fetchImpl: vi.fn(async () =>
+        jsonResponse({ success: false, message: "Rate limit exceeded" }, 200),
+      ),
+    });
+    await expect(
+      rateLimit200.fetchAccountPosts({ platform: "x", handle: "acme" }),
+    ).rejects.toMatchObject({
+      code: "rate_limited",
+      status: 429,
+      retryable: true,
+      providerFailure: true,
+    });
+
+    const auth200 = new ScrapeCreatorsTrendProvider({
+      apiKey: "sc-key",
+      fetchImpl: vi.fn(async () =>
+        jsonResponse({ success: false, message: "Invalid API key" }, 200),
+      ),
+    });
+    await expect(
+      auth200.fetchAccountPosts({ platform: "x", handle: "acme" }),
+    ).rejects.toMatchObject({
+      code: "auth_failed",
+      status: 401,
+      providerFailure: true,
+    });
+
+    // Explicit private account still classifies as non-provider-failure private_account.
     const privateProvider = new ScrapeCreatorsTrendProvider({
       apiKey: "sc-key",
       fetchImpl: vi.fn(async () =>
@@ -304,22 +428,6 @@ describe("ScrapeCreatorsTrendProvider", () => {
     ).rejects.toMatchObject({
       code: "private_account",
       providerFailure: false,
-    });
-
-    const serverErrProvider = new ScrapeCreatorsTrendProvider({
-      apiKey: "sc-key",
-      fetchImpl: vi.fn(async () => jsonResponse({ error: "down" }, 503)),
-    });
-    await expect(
-      serverErrProvider.fetchAccountPosts({
-        platform: "tiktok",
-        handle: "acme",
-      }),
-    ).rejects.toMatchObject({
-      code: "upstream_error",
-      status: 503,
-      retryable: true,
-      providerFailure: true,
     });
   });
 });

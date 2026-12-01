@@ -67,7 +67,11 @@ describe("YouTubeTrendProvider", () => {
                 publishedAt: "2026-03-10T10:00:00Z",
                 title: "Fast Hook",
                 description: "Short breakdown",
-                thumbnails: { high: { url: "https://img.yt/short1.jpg" } },
+                thumbnails: {
+                  high: {
+                    url: "https://i.ytimg.com/vi/vidShort1/hqdefault.jpg",
+                  },
+                },
               },
               contentDetails: { duration: "PT58S" },
               statistics: {
@@ -82,10 +86,11 @@ describe("YouTubeTrendProvider", () => {
                 publishedAt: "2026-03-08T10:00:00Z",
                 title: "Deep Dive",
                 description: "",
+                thumbnails: { high: { url: "javascript:alert(1)" } },
               },
               contentDetails: { duration: "PT12M5S" },
               statistics: {
-                viewCount: "18000",
+                viewCount: "3500000000",
                 // missing likeCount / commentCount -> null, never NaN
               },
             },
@@ -137,16 +142,17 @@ describe("YouTubeTrendProvider", () => {
       likes: 3100,
       comments: 142,
       caption: "Fast Hook\n\nShort breakdown",
-      thumbnailUrl: "https://img.yt/short1.jpg",
+      thumbnailUrl: "https://i.ytimg.com/vi/vidShort1/hqdefault.jpg",
     });
     expect(result.posts[1]).toMatchObject({
       externalPostId: "vidLong2",
       postUrl: "https://www.youtube.com/watch?v=vidLong2",
       format: "long_video",
       durationSec: 725,
-      views: 18000,
+      views: 3_500_000_000,
       likes: null,
       comments: null,
+      thumbnailUrl: null,
     });
   });
 
@@ -241,5 +247,44 @@ describe("YouTubeTrendProvider", () => {
       code: "invalid_response",
       providerFailure: true,
     });
+
+    const oversized = new YouTubeTrendProvider({
+      apiKey: "yt-key",
+      fetchImpl: vi.fn(
+        async () =>
+          new Response("{}", {
+            status: 200,
+            headers: { "content-length": "99999999" },
+          }),
+      ),
+    });
+    await expect(
+      oversized.fetchAccountPosts({ platform: "youtube", handle: "@acme" }),
+    ).rejects.toMatchObject({
+      code: "invalid_response",
+      providerFailure: true,
+    });
+
+    const leakingErr = new YouTubeTrendProvider({
+      apiKey: "yt-secret-42",
+      fetchImpl: vi.fn(async () =>
+        jsonResponse(
+          { error: { code: 400, message: "Bad request with yt-secret-42" } },
+          400,
+        ),
+      ),
+    });
+    let caught: unknown;
+    try {
+      await leakingErr.fetchAccountPosts({
+        platform: "youtube",
+        handle: "@acme",
+      });
+    } catch (error) {
+      caught = error;
+    }
+    expect(caught instanceof Error ? caught.message : "").not.toContain(
+      "yt-secret-42",
+    );
   });
 });

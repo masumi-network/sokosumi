@@ -20,7 +20,7 @@ CREATE TABLE "trend_account" (
     "externalAccountId" TEXT,
     "displayName" TEXT,
     "profileUrl" TEXT,
-    "followerCount" INTEGER,
+    "followerCount" BIGINT,
     "status" "TrendAccountStatus" NOT NULL DEFAULT 'ACTIVE',
     "baselinePostCount" INTEGER NOT NULL DEFAULT 0,
     "medianPrimary" DOUBLE PRECISION,
@@ -60,13 +60,13 @@ CREATE TABLE "trend_post" (
     "caption" TEXT,
     "thumbnailUrl" TEXT,
     "durationSec" INTEGER,
-    "views" INTEGER,
+    "views" BIGINT,
     "likes" INTEGER,
     "comments" INTEGER,
     "shares" INTEGER,
     "saves" INTEGER,
     "adActiveDays" INTEGER,
-    "adEuReach" INTEGER,
+    "adEuReach" BIGINT,
     "primaryMetric" DOUBLE PRECISION,
     "secondaryMetric" DOUBLE PRECISION,
     "primaryMultiple" DOUBLE PRECISION,
@@ -147,6 +147,12 @@ CREATE INDEX "trend_pattern_hookType_formatArchetype_idx" ON "trend_pattern"("ho
 
 -- CreateIndex
 CREATE INDEX "project_trend_source_projectId_removedAt_idx" ON "project_trend_source"("projectId", "removedAt");
+
+-- CreateIndex
+CREATE INDEX "project_trend_source_trendAccountId_idx" ON "project_trend_source"("trendAccountId");
+
+-- CreateIndex
+CREATE INDEX "project_trend_source_trackedCompetitorId_idx" ON "project_trend_source"("trackedCompetitorId");
 
 -- CreateIndex
 CREATE UNIQUE INDEX "project_trend_source_projectId_trendAccountId_key" ON "project_trend_source"("projectId", "trendAccountId");

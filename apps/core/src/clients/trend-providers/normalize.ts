@@ -12,11 +12,38 @@ const PLAIN_NUMBER_PATTERN = /^\d+(?:\.\d+)?$/;
 const ISO_DURATION_PATTERN =
   /^P(?:(\d+)D)?(?:T(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?)?$/;
 const YOUTUBE_CHANNEL_ID_PATTERN = /^UC[A-Za-z0-9_-]{16,32}$/;
+const URI_SCHEME_PATTERN = /^[a-z][a-z0-9+.-]*:/i;
+const IPV4_PATTERN = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/;
+const IPV6_LINK_LOCAL_PATTERN = /^fe[89ab][0-9a-f]:/;
 
-const PLATFORM_URL_HOSTS: Record<TrendPlatform, readonly string[]> = {
+/** PostgreSQL INT4 upper bound for `Int?`-backed columns. */
+export const MAX_PG_INT32 = 2_147_483_647;
+
+/** Maximum response JSON payload read from an upstream trend provider (5 MiB). */
+export const MAX_PROVIDER_RESPONSE_BYTES = 5 * 1024 * 1024;
+
+/** Maximum error JSON payload read from an upstream trend provider (64 KiB). */
+export const MAX_PROVIDER_ERROR_BYTES = 64 * 1024;
+
+/** Maximum length accepted for sanitized HTTP(S) URLs. */
+export const MAX_SANITIZED_URL_LENGTH = 2_048;
+
+/** Default clip length for sanitized upstream error messages. */
+export const DEFAULT_ERROR_DETAIL_MAX_CHARS = 240;
+
+export const PLATFORM_URL_HOSTS: Readonly<
+  Record<TrendPlatform, readonly string[]>
+> = {
   tiktok: ["tiktok.com", "www.tiktok.com", "m.tiktok.com"],
   instagram: ["instagram.com", "www.instagram.com", "m.instagram.com"],
-  x: ["x.com", "www.x.com", "twitter.com", "www.twitter.com", "mobile.x.com"],
+  x: [
+    "x.com",
+    "www.x.com",
+    "mobile.x.com",
+    "twitter.com",
+    "www.twitter.com",
+    "mobile.twitter.com",
+  ],
   linkedin: ["linkedin.com", "www.linkedin.com", "m.linkedin.com"],
   youtube: [
     "youtube.com",
@@ -29,6 +56,8 @@ const PLATFORM_URL_HOSTS: Record<TrendPlatform, readonly string[]> = {
     "facebook.com",
     "www.facebook.com",
     "m.facebook.com",
+    "mbasic.facebook.com",
+    "web.facebook.com",
     "fb.com",
     "www.fb.com",
   ],
@@ -36,6 +65,8 @@ const PLATFORM_URL_HOSTS: Record<TrendPlatform, readonly string[]> = {
     "facebook.com",
     "www.facebook.com",
     "m.facebook.com",
+    "mbasic.facebook.com",
+    "web.facebook.com",
     "fb.com",
     "www.fb.com",
   ],
@@ -49,26 +80,138 @@ function stripLeadingAt(value: string): string {
   return value.slice(start);
 }
 
-function tryParsePlatformUrl(platform: TrendPlatform, raw: string): URL | null {
-  const lower = raw.toLowerCase();
-  if (lower.startsWith("http://") || lower.startsWith("https://")) {
+function normalizeHostname(hostname: string): string {
+  let clean = hostname.toLowerCase();
+  while (clean.endsWith(".")) {
+    clean = clean.slice(0, -1);
+  }
+  return clean;
+}
+
+function isDisallowedHost(hostname: string): boolean {
+  const clean = normalizeHostname(hostname);
+  if (!clean) return true;
+  if (
+    clean === "localhost" ||
+    clean.endsWith(".localhost") ||
+    clean.endsWith(".local") ||
+    clean.endsWith(".internal")
+  ) {
+    return true;
+  }
+  if (clean.startsWith("[") && clean.endsWith("]")) {
+    const inner = clean.slice(1, -1);
+    return (
+      inner === "::1" ||
+      inner === "::" ||
+      IPV6_LINK_LOCAL_PATTERN.test(inner) ||
+      inner.startsWith("fc") ||
+      inner.startsWith("fd") ||
+      inner.startsWith("::ffff:")
+    );
+  }
+  // Reject single-label non-FQDN internal hostnames (e.g. "metadata", "redis").
+  if (!clean.includes(".")) return true;
+
+  const ipv4Match = IPV4_PATTERN.exec(clean);
+  if (ipv4Match) {
+    const a = Number(ipv4Match[1]);
+    const b = Number(ipv4Match[2]);
+    if (
+      a === 0 ||
+      a === 10 ||
+      a === 127 ||
+      (a === 100 && b >= 64 && b <= 127) ||
+      (a === 169 && b === 254) ||
+      (a === 172 && b >= 16 && b <= 31) ||
+      (a === 192 && b === 168) ||
+      (a === 198 && (b === 18 || b === 19)) ||
+      a >= 224
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function hasForbiddenHandleChars(
+  value: string,
+  options: { allowSpaces?: boolean } = {},
+): boolean {
+  if (!value || value === "." || value === "..") return true;
+  for (let i = 0; i < value.length; i += 1) {
+    const code = value.charCodeAt(i);
+    if (options.allowSpaces) {
+      if (code < 0x20 || code === 0x7f) return true;
+    } else if (code <= 0x20 || code === 0x7f) {
+      return true;
+    }
+    const ch = value[i];
+    if (
+      ch === "%" ||
+      ch === "/" ||
+      ch === "\\" ||
+      ch === "?" ||
+      ch === "#" ||
+      ch === ":"
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
+type PlatformUrlParseOutcome =
+  | { kind: "not_url" }
+  | { kind: "valid_url"; url: URL }
+  | { kind: "rejected_url" };
+
+function tryParsePlatformUrl(
+  platform: TrendPlatform,
+  raw: string,
+): PlatformUrlParseOutcome {
+  const allowedHosts = PLATFORM_URL_HOSTS[platform];
+
+  if (URI_SCHEME_PATTERN.test(raw)) {
+    let parsed: URL;
     try {
-      return new URL(raw);
+      parsed = new URL(raw);
     } catch {
-      return null;
+      return { kind: "rejected_url" };
     }
+    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+      return { kind: "rejected_url" };
+    }
+    if (parsed.username !== "" || parsed.password !== "") {
+      return { kind: "rejected_url" };
+    }
+    const host = normalizeHostname(parsed.hostname);
+    if (!allowedHosts.includes(host)) {
+      return { kind: "rejected_url" };
+    }
+    return { kind: "valid_url", url: parsed };
   }
-  const hosts = PLATFORM_URL_HOSTS[platform];
-  for (const host of hosts) {
-    if (lower.startsWith(`${host}/`)) {
+
+  const lower = raw.toLowerCase();
+  for (const host of allowedHosts) {
+    if (lower.startsWith(`${host}/`) || lower.startsWith(`${host}?`)) {
+      let parsed: URL;
       try {
-        return new URL(`https://${raw}`);
+        parsed = new URL(`https://${raw}`);
       } catch {
-        return null;
+        return { kind: "rejected_url" };
       }
+      if (parsed.username !== "" || parsed.password !== "") {
+        return { kind: "rejected_url" };
+      }
+      if (!allowedHosts.includes(normalizeHostname(parsed.hostname))) {
+        return { kind: "rejected_url" };
+      }
+      return { kind: "valid_url", url: parsed };
     }
   }
-  return null;
+
+  return { kind: "not_url" };
 }
 
 function collapseSpaces(value: string): string {
@@ -90,6 +233,52 @@ function collapseSpaces(value: string): string {
   return out.endsWith(" ") ? out.slice(0, -1) : out;
 }
 
+export interface SanitizeHttpUrlOptions {
+  allowedHosts?: readonly string[];
+  httpsOnly?: boolean;
+  maxLength?: number;
+}
+
+/**
+ * Validates and normalizes an external HTTP(S) URL.
+ * Rejects non-HTTP(S) schemes, embedded credentials, private/loopback/single-label
+ * hosts, oversized URLs, and hosts outside an optional allowlist.
+ */
+export function sanitizeHttpUrl(
+  raw: unknown,
+  options: SanitizeHttpUrlOptions = {},
+): string | null {
+  if (typeof raw !== "string") return null;
+  const trimmed = raw.trim();
+  const maxLength = options.maxLength ?? MAX_SANITIZED_URL_LENGTH;
+  if (!trimmed || trimmed.length > maxLength) return null;
+
+  let parsed: URL;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    return null;
+  }
+
+  const validProtocol = options.httpsOnly
+    ? parsed.protocol === "https:"
+    : parsed.protocol === "http:" || parsed.protocol === "https:";
+  if (!validProtocol) return null;
+  if (parsed.username !== "" || parsed.password !== "") return null;
+
+  const host = normalizeHostname(parsed.hostname);
+  if (isDisallowedHost(host)) return null;
+
+  if (options.allowedHosts) {
+    const allowed = options.allowedHosts.some(
+      (candidate) => normalizeHostname(candidate) === host,
+    );
+    if (!allowed) return null;
+  }
+
+  return parsed.toString();
+}
+
 /**
  * True when `value` looks like an official YouTube `UC...` channel ID.
  * Channel IDs are case-sensitive base64url strings and must not be lowercased.
@@ -98,14 +287,22 @@ export function isYouTubeChannelId(value: string): boolean {
   return YOUTUBE_CHANNEL_ID_PATTERN.test(value.trim());
 }
 
+function validateSimpleSegment(segment: string): string {
+  const clean = stripLeadingAt(segment);
+  if (hasForbiddenHandleChars(clean)) return "";
+  return clean.toLowerCase();
+}
+
 /**
  * Canonicalizes a user- or URL-supplied social handle into the key stored in
  * `TrendAccount.canonicalHandle`. Strictly O(n) with no backtracking regexes.
  *
- * - Strips URL prefixes, query strings, fragments, leading `@`, trailing `/`.
+ * - Validates URL inputs strictly against `PLATFORM_URL_HOSTS[platform]` and
+ *   `http:`/`https:` (rejects non-HTTP schemes, credentials, mismatched hosts).
+ * - Rejects path traversal (`.`, `..`) and control/special characters
+ *   (`%`, `/`, `\`, `?`, `#`, `:`, whitespace).
  * - Preserves YouTube `UC...` channel ID casing.
- * - Preserves LinkedIn `company/<slug>` and `in/<slug>` prefixes when given so
- *   providers know whether to query company or personal profile endpoints.
+ * - Preserves LinkedIn `company/<slug>` and `in/<slug>` prefixes.
  */
 export function canonicalizeTrendHandle(
   platform: TrendPlatform,
@@ -114,32 +311,42 @@ export function canonicalizeTrendHandle(
   const trimmed = rawHandle.trim();
   if (!trimmed) return "";
 
-  const parsedUrl = tryParsePlatformUrl(platform, trimmed);
-  if (parsedUrl) {
+  const urlOutcome = tryParsePlatformUrl(platform, trimmed);
+  if (urlOutcome.kind === "rejected_url") {
+    return "";
+  }
+
+  if (urlOutcome.kind === "valid_url") {
+    const parsedUrl = urlOutcome.url;
     if (platform === "meta_ads") {
       const pageId = parsedUrl.searchParams.get("view_all_page_id")?.trim();
-      if (pageId) return pageId.toLowerCase();
+      if (pageId) {
+        return hasForbiddenHandleChars(pageId) ? "" : pageId.toLowerCase();
+      }
     }
 
-    const segments = parsedUrl.pathname
-      .split("/")
-      .map((segment) => {
-        try {
-          return decodeURIComponent(segment).trim();
-        } catch {
-          return segment.trim();
-        }
-      })
-      .filter(Boolean);
+    const rawSegments = parsedUrl.pathname.split("/").filter(Boolean);
+    const segments: string[] = [];
+    for (const rawSegment of rawSegments) {
+      let decoded: string;
+      try {
+        decoded = decodeURIComponent(rawSegment).trim();
+      } catch {
+        return "";
+      }
+      if (hasForbiddenHandleChars(decoded)) return "";
+      segments.push(decoded);
+    }
 
     if (segments.length === 0) return "";
 
     if (platform === "linkedin") {
       const first = segments[0]?.toLowerCase();
       if ((first === "company" || first === "in") && segments[1]) {
-        return `${first}/${stripLeadingAt(segments[1]).toLowerCase()}`;
+        const slug = validateSimpleSegment(segments[1]);
+        return slug ? `${first}/${slug}` : "";
       }
-      return stripLeadingAt(segments[0] ?? "").toLowerCase();
+      return validateSimpleSegment(segments[0] ?? "");
     }
 
     if (platform === "youtube") {
@@ -147,78 +354,87 @@ export function canonicalizeTrendHandle(
       const firstLower = first.toLowerCase();
       if (firstLower === "channel" && segments[1]) {
         const candidate = segments[1];
+        if (hasForbiddenHandleChars(candidate)) return "";
         return isYouTubeChannelId(candidate)
           ? candidate
           : candidate.toLowerCase();
       }
       if ((firstLower === "c" || firstLower === "user") && segments[1]) {
-        return stripLeadingAt(segments[1]).toLowerCase();
+        return validateSimpleSegment(segments[1]);
       }
       if (isYouTubeChannelId(first)) {
         return first;
       }
-      return stripLeadingAt(first).toLowerCase();
+      return validateSimpleSegment(first);
     }
 
     if (platform === "facebook" || platform === "meta_ads") {
       const first = segments[0] ?? "";
       if (platform === "meta_ads" && first.toLowerCase() === "ads") {
         const query = parsedUrl.searchParams.get("q")?.trim();
-        return query ? collapseSpaces(query).toLowerCase() : "";
+        if (!query) return "";
+        const collapsed = collapseSpaces(query);
+        return hasForbiddenHandleChars(collapsed, { allowSpaces: true })
+          ? ""
+          : collapsed.toLowerCase();
       }
       if (first.toLowerCase() === "profile.php") {
         const profileId = parsedUrl.searchParams.get("id")?.trim();
-        if (profileId) return profileId.toLowerCase();
+        if (!profileId || hasForbiddenHandleChars(profileId)) return "";
+        return profileId.toLowerCase();
       }
       if (first.toLowerCase() === "pages" && segments[1]) {
-        return stripLeadingAt(segments[2] ?? segments[1]).toLowerCase();
+        return validateSimpleSegment(segments[2] ?? segments[1]);
       }
-      return stripLeadingAt(first).toLowerCase();
+      return validateSimpleSegment(first);
     }
 
-    return stripLeadingAt(segments[0] ?? "").toLowerCase();
+    return validateSimpleSegment(segments[0] ?? "");
   }
 
-  // Strip query/fragment if passed without scheme (e.g. "@handle?ref=1").
-  const queryIdx = trimmed.indexOf("?");
-  const hashIdx = trimmed.indexOf("#");
-  let cutoff = trimmed.length;
-  if (queryIdx !== -1 && queryIdx < cutoff) cutoff = queryIdx;
-  if (hashIdx !== -1 && hashIdx < cutoff) cutoff = hashIdx;
-  let cleaned = trimmed.slice(0, cutoff).trim();
-
-  // Strip leading and trailing slashes cleanly.
-  while (cleaned.startsWith("/")) cleaned = cleaned.slice(1);
-  while (cleaned.endsWith("/")) cleaned = cleaned.slice(0, -1);
+  // Bare handle input (not a URL): strip only trailing slashes.
+  let cleaned = trimmed;
+  while (cleaned.endsWith("/")) {
+    cleaned = cleaned.slice(0, -1);
+  }
+  if (!cleaned) return "";
 
   if (platform === "linkedin") {
-    const parts = cleaned.split("/").filter(Boolean);
-    const firstLower = parts[0]?.toLowerCase();
-    if ((firstLower === "company" || firstLower === "in") && parts[1]) {
-      return `${firstLower}/${stripLeadingAt(parts[1]).toLowerCase()}`;
+    const parts = cleaned.split("/");
+    if (parts.length === 2) {
+      const prefix = parts[0]?.toLowerCase();
+      const slug = parts[1] ?? "";
+      if (prefix === "company" || prefix === "in") {
+        const cleanSlug = validateSimpleSegment(slug);
+        return cleanSlug ? `${prefix}/${cleanSlug}` : "";
+      }
+      return "";
     }
-    return stripLeadingAt(parts[0] ?? "").toLowerCase();
+    if (parts.length > 2) return "";
+    return validateSimpleSegment(cleaned);
   }
 
   if (platform === "youtube") {
-    const parts = cleaned.split("/").filter(Boolean);
-    const first = parts[0] ?? "";
-    if (first.toLowerCase() === "channel" && parts[1]) {
-      return isYouTubeChannelId(parts[1]) ? parts[1] : parts[1].toLowerCase();
+    const parts = cleaned.split("/");
+    if (parts.length === 2 && parts[0]?.toLowerCase() === "channel") {
+      const candidate = parts[1] ?? "";
+      if (hasForbiddenHandleChars(candidate)) return "";
+      return isYouTubeChannelId(candidate)
+        ? candidate
+        : candidate.toLowerCase();
     }
-    if (isYouTubeChannelId(first)) {
-      return first;
-    }
-    return stripLeadingAt(first).toLowerCase();
+    if (parts.length > 1) return "";
+    if (isYouTubeChannelId(cleaned)) return cleaned;
+    return validateSimpleSegment(cleaned);
   }
 
   if (platform === "meta_ads") {
-    return collapseSpaces(stripLeadingAt(cleaned)).toLowerCase();
+    const candidate = collapseSpaces(stripLeadingAt(cleaned));
+    if (hasForbiddenHandleChars(candidate, { allowSpaces: true })) return "";
+    return candidate.toLowerCase();
   }
 
-  const slashIdx = cleaned.indexOf("/");
-  const token = slashIdx === -1 ? cleaned : cleaned.slice(0, slashIdx);
-  return stripLeadingAt(token).toLowerCase();
+  return validateSimpleSegment(cleaned);
 }
 
 export function nonEmptyString(value: unknown): string | null {
@@ -237,8 +453,36 @@ export function clipCaption(
 }
 
 /**
+ * Redacts active API secrets from an upstream error string, collapses
+ * whitespace, and clips to `maxChars` (default 240).
+ */
+export function sanitizeErrorDetail(
+  detail: string | undefined,
+  secrets: readonly (string | undefined)[] = [],
+  maxChars = DEFAULT_ERROR_DETAIL_MAX_CHARS,
+): string | undefined {
+  if (!detail) return undefined;
+  let scrubbed = detail;
+  for (const secret of secrets) {
+    const token = secret?.trim();
+    if (!token) continue;
+    if (scrubbed.includes(token)) {
+      scrubbed = scrubbed.split(token).join("[REDACTED]");
+    }
+    const encoded = encodeURIComponent(token);
+    if (encoded !== token && scrubbed.includes(encoded)) {
+      scrubbed = scrubbed.split(encoded).join("[REDACTED]");
+    }
+  }
+  const collapsed = collapseSpaces(scrubbed);
+  if (!collapsed) return undefined;
+  return collapsed.length > maxChars ? collapsed.slice(0, maxChars) : collapsed;
+}
+
+/**
  * Parses a finite non-negative integer from a number or plain numeric string.
  * Missing, negative, NaN, Infinity, or malformed values return `null`.
+ * Preserves values above 2^31-1 for `BigInt?`-backed columns (`views`, `adEuReach`, `followerCount`).
  */
 export function toNonNegativeInt(value: unknown): number | null {
   if (typeof value === "number") {
@@ -258,8 +502,18 @@ export function toNonNegativeInt(value: unknown): number | null {
 }
 
 /**
- * Parses ISO-8601 durations (e.g. `PT58S`, `PT1M30S`, `P1DT2H`) into seconds.
- * Strictly linear regex; returns `null` when missing or malformed.
+ * Parses a finite non-negative integer clamped to PostgreSQL `INT4` (`2_147_483_647`)
+ * for `Int?`-backed columns (`likes`, `comments`, `shares`, `saves`, `durationSec`, `adActiveDays`).
+ */
+export function toNonNegativeInt32(value: unknown): number | null {
+  const parsed = toNonNegativeInt(value);
+  if (parsed === null) return null;
+  return Math.min(parsed, MAX_PG_INT32);
+}
+
+/**
+ * Parses ISO-8601 durations (e.g. `PT58S`, `PT1M30S`, `P1DT2H`) into seconds,
+ * clamped to PostgreSQL `INT4`. Strictly linear regex; returns `null` when invalid.
  */
 export function parseIsoDurationSec(value: unknown): number | null {
   const text = nonEmptyString(value);
@@ -275,7 +529,8 @@ export function parseIsoDurationSec(value: unknown): number | null {
   const minutes = minutesStr ? Number(minutesStr) : 0;
   const seconds = secondsStr ? Number(secondsStr) : 0;
   const total = days * 86_400 + hours * 3_600 + minutes * 60 + seconds;
-  return Number.isSafeInteger(total) && total >= 0 ? total : null;
+  if (!Number.isFinite(total) || total < 0) return null;
+  return Math.min(Math.round(total), MAX_PG_INT32);
 }
 
 /**
@@ -351,6 +606,108 @@ export function finalizeNormalizedPosts(
 
   kept.sort((a, b) => b.publishedAt.getTime() - a.publishedAt.getTime());
   return kept.slice(0, options.limit);
+}
+
+/**
+ * Reads and parses a JSON response body with a strict byte ceiling on both
+ * `Content-Length` and the streamed body, canceling the stream on overflow.
+ */
+export async function readBoundedJson(
+  response: Response,
+  options: {
+    maxBytes: number;
+    provider: TrendProviderId;
+    platform: TrendPlatform;
+  },
+): Promise<unknown> {
+  const { maxBytes, provider, platform } = options;
+  const declared = response.headers.get("content-length");
+  if (declared !== null) {
+    const declaredBytes = Number(declared);
+    if (Number.isFinite(declaredBytes) && declaredBytes > maxBytes) {
+      await response.body?.cancel().catch(() => undefined);
+      throw new TrendProviderError({
+        provider,
+        platform,
+        code: "invalid_response",
+        status: response.status,
+        retryable: false,
+        providerFailure: true,
+        message: `${provider} response exceeded maximum size (${maxBytes} bytes)`,
+      });
+    }
+  }
+
+  let text: string;
+  if (response.body) {
+    const reader = response.body.getReader();
+    const chunks: Uint8Array[] = [];
+    let totalBytes = 0;
+    try {
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        if (!value) continue;
+        totalBytes += value.byteLength;
+        if (totalBytes > maxBytes) {
+          await reader.cancel().catch(() => undefined);
+          throw new TrendProviderError({
+            provider,
+            platform,
+            code: "invalid_response",
+            status: response.status,
+            retryable: false,
+            providerFailure: true,
+            message: `${provider} response exceeded maximum size (${maxBytes} bytes)`,
+          });
+        }
+        chunks.push(value);
+      }
+    } catch (error) {
+      if (error instanceof TrendProviderError) throw error;
+      throw normalizeFetchFailure({ provider, platform, error });
+    }
+
+    const merged = new Uint8Array(totalBytes);
+    let offset = 0;
+    for (const chunk of chunks) {
+      merged.set(chunk, offset);
+      offset += chunk.byteLength;
+    }
+    text = new TextDecoder().decode(merged);
+  } else {
+    try {
+      text = await response.text();
+    } catch (error) {
+      throw normalizeFetchFailure({ provider, platform, error });
+    }
+    if (Buffer.byteLength(text, "utf8") > maxBytes) {
+      throw new TrendProviderError({
+        provider,
+        platform,
+        code: "invalid_response",
+        status: response.status,
+        retryable: false,
+        providerFailure: true,
+        message: `${provider} response exceeded maximum size (${maxBytes} bytes)`,
+      });
+    }
+  }
+
+  try {
+    return JSON.parse(text);
+  } catch (error) {
+    throw new TrendProviderError({
+      provider,
+      platform,
+      code: "invalid_response",
+      status: response.status,
+      retryable: false,
+      providerFailure: true,
+      message: `${provider} returned invalid JSON`,
+      cause: error,
+    });
+  }
 }
 
 export function isAbortOrTimeoutError(error: unknown): boolean {

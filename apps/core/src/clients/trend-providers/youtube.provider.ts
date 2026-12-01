@@ -9,11 +9,17 @@ import {
   clipCaption,
   finalizeNormalizedPosts,
   isYouTubeChannelId,
+  MAX_PROVIDER_ERROR_BYTES,
+  MAX_PROVIDER_RESPONSE_BYTES,
   nonEmptyString,
   normalizeFetchFailure,
   parseFlexibleDate,
   parseIsoDurationSec,
+  readBoundedJson,
+  sanitizeErrorDetail,
+  sanitizeHttpUrl,
   toNonNegativeInt,
+  toNonNegativeInt32,
 } from "./normalize.js";
 import {
   type NormalizedTrendPost,
@@ -200,7 +206,11 @@ export class YouTubeTrendProvider implements TrendDataProvider {
       let detail: string | undefined;
       let isQuotaExceeded = false;
       try {
-        const errorJson: unknown = await response.json();
+        const errorJson = await readBoundedJson(response, {
+          maxBytes: MAX_PROVIDER_ERROR_BYTES,
+          provider: this.id,
+          platform: "youtube",
+        });
         const parsedError = youtubeErrorBodySchema.safeParse(errorJson);
         if (parsedError.success) {
           const reasons =
@@ -213,10 +223,12 @@ export class YouTubeTrendProvider implements TrendDataProvider {
               reason === "dailyLimitExceeded" ||
               reason === "rateLimitExceeded",
           );
-          detail = parsedError.data.error?.message;
+          detail = sanitizeErrorDetail(parsedError.data.error?.message, [
+            apiKey,
+          ]);
         }
       } catch {
-        // Ignore unreadable error bodies; HTTP status still classifies cleanly.
+        // Ignore unreadable or oversized error bodies; HTTP status still classifies cleanly.
       }
 
       if (isQuotaExceeded) {
@@ -239,21 +251,11 @@ export class YouTubeTrendProvider implements TrendDataProvider {
       });
     }
 
-    let rawJson: unknown;
-    try {
-      rawJson = await response.json();
-    } catch (error) {
-      throw new TrendProviderError({
-        provider: this.id,
-        platform: "youtube",
-        code: "invalid_response",
-        status: response.status,
-        retryable: false,
-        providerFailure: true,
-        message: "YouTube Data API returned invalid JSON",
-        cause: error,
-      });
-    }
+    const rawJson = await readBoundedJson(response, {
+      maxBytes: MAX_PROVIDER_RESPONSE_BYTES,
+      provider: this.id,
+      platform: "youtube",
+    });
 
     const parsed = schema.safeParse(rawJson);
     if (!parsed.success) {
@@ -314,7 +316,7 @@ export class YouTubeTrendProvider implements TrendDataProvider {
         status: 404,
         retryable: false,
         providerFailure: false,
-        message: "Empty YouTube handle",
+        message: "Empty or invalid YouTube handle",
       });
     }
 
@@ -356,8 +358,8 @@ export class YouTubeTrendProvider implements TrendDataProvider {
       : "";
     const resolvedHandle = customHandle || canonicalHandle || channel.id;
     const profileUrl = customHandle
-      ? `https://www.youtube.com/@${customHandle}`
-      : `https://www.youtube.com/channel/${channel.id}`;
+      ? `https://www.youtube.com/@${encodeURIComponent(customHandle)}`
+      : `https://www.youtube.com/channel/${encodeURIComponent(channel.id)}`;
 
     const account = {
       canonicalHandle: resolvedHandle,
@@ -457,13 +459,12 @@ export class YouTubeTrendProvider implements TrendDataProvider {
       ].filter((part): part is string => part !== null);
 
       const thumbnails = video.snippet?.thumbnails;
-      const thumbnailUrl = nonEmptyString(
-        thumbnails?.high?.url ??
-          thumbnails?.medium?.url ??
-          thumbnails?.standard?.url ??
-          thumbnails?.maxres?.url ??
-          thumbnails?.default?.url,
-      );
+      const thumbnailUrl =
+        sanitizeHttpUrl(thumbnails?.high?.url) ??
+        sanitizeHttpUrl(thumbnails?.medium?.url) ??
+        sanitizeHttpUrl(thumbnails?.standard?.url) ??
+        sanitizeHttpUrl(thumbnails?.maxres?.url) ??
+        sanitizeHttpUrl(thumbnails?.default?.url);
 
       normalized.push({
         externalPostId: video.id,
@@ -474,8 +475,8 @@ export class YouTubeTrendProvider implements TrendDataProvider {
         thumbnailUrl,
         durationSec,
         views: toNonNegativeInt(video.statistics?.viewCount),
-        likes: toNonNegativeInt(video.statistics?.likeCount),
-        comments: toNonNegativeInt(video.statistics?.commentCount),
+        likes: toNonNegativeInt32(video.statistics?.likeCount),
+        comments: toNonNegativeInt32(video.statistics?.commentCount),
         shares: null,
         saves: null,
         adActiveDays: null,

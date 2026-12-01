@@ -14,6 +14,7 @@ import {
   classifyHttpStatusError,
   clipCaption,
   finalizeNormalizedPosts,
+  MAX_PG_INT32,
   nonEmptyString,
   normalizeFetchFailure,
   parseFlexibleDate,
@@ -50,7 +51,10 @@ function computeAdActiveDays(
   if (!startedAt) return null;
   const endMs = stoppedAt ? stoppedAt.getTime() : nowMs;
   const elapsedMs = Math.max(0, endMs - startedAt.getTime());
-  return Math.max(1, Math.floor(elapsedMs / MS_PER_DAY) + 1);
+  return Math.min(
+    MAX_PG_INT32,
+    Math.max(1, Math.floor(elapsedMs / MS_PER_DAY) + 1),
+  );
 }
 
 function normalizeMetaAd(

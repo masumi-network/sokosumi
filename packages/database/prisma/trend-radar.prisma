@@ -34,7 +34,7 @@ model TrendAccount {
   externalAccountId String?
   displayName       String?
   profileUrl        String?
-  followerCount     Int?
+  followerCount     BigInt?
   status            TrendAccountStatus @default(ACTIVE)
 
   /// Deterministic host-median baseline updated on each poll.
@@ -94,13 +94,13 @@ model TrendPost {
   thumbnailUrl   String?
   durationSec    Int?
 
-  views        Int?
+  views        BigInt?
   likes        Int?
   comments     Int?
   shares       Int?
   saves        Int?
   adActiveDays Int?
-  adEuReach    Int?
+  adEuReach    BigInt?
 
   primaryMetric      Float?
   secondaryMetric    Float?
@@ -166,5 +166,7 @@ model ProjectTrendSource {
 
   @@unique([projectId, trendAccountId])
   @@index([projectId, removedAt])
+  @@index([trendAccountId])
+  @@index([trackedCompetitorId])
   @@map("project_trend_source")
 }

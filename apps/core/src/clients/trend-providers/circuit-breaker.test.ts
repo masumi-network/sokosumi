@@ -78,4 +78,24 @@ describe("TrendProviderCircuitBreaker", () => {
       breaker.getState("scrapecreators", "instagram").consecutiveErrors,
     ).toBe(1);
   });
+
+  it("falls back to safe defaults when failureThreshold or cooldownMs is non-finite", () => {
+    const clock = Date.UTC(2026, 0, 1, 12, 0, 0);
+    const onOpen = vi.fn();
+    const breaker = new TrendProviderCircuitBreaker({
+      failureThreshold: Number.NaN,
+      cooldownMs: Number.POSITIVE_INFINITY,
+      now: () => clock,
+      onOpen,
+    });
+
+    for (let i = 0; i < 4; i += 1) {
+      expect(breaker.recordFailure("scrapecreators", "x").opened).toBe(false);
+    }
+    const fifth = breaker.recordFailure("scrapecreators", "x");
+    expect(fifth.opened).toBe(true);
+    expect(fifth.openUntil?.getTime()).toBe(
+      clock + DEFAULT_CIRCUIT_COOLDOWN_MS,
+    );
+  });
 });

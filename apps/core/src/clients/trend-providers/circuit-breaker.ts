@@ -1,6 +1,11 @@
 import { recordCoreWarning } from "@/lib/evlog";
 
-import type { TrendPlatform, TrendProviderId } from "./types.js";
+import { sanitizeErrorDetail } from "./normalize.js";
+import {
+  type TrendPlatform,
+  TrendProviderError,
+  type TrendProviderId,
+} from "./types.js";
 
 export const DEFAULT_CIRCUIT_FAILURE_THRESHOLD = 5;
 export const DEFAULT_CIRCUIT_COOLDOWN_MS = 6 * 60 * 60 * 1_000;
@@ -31,7 +36,34 @@ export interface TrendProviderCircuitBreakerOptions {
   onOpen?: (event: TrendCircuitOpenEvent) => void;
 }
 
+function summarizeCause(
+  cause: unknown,
+): { code: string; status: number | null; message: string } | undefined {
+  if (cause instanceof TrendProviderError) {
+    return {
+      code: cause.code,
+      status: cause.status,
+      message: sanitizeErrorDetail(cause.message) ?? cause.code,
+    };
+  }
+  if (cause instanceof Error) {
+    return {
+      code: cause.name || "error",
+      status: null,
+      message: sanitizeErrorDetail(cause.message) ?? "provider error",
+    };
+  }
+  if (typeof cause === "string") {
+    const cleaned = sanitizeErrorDetail(cause);
+    return cleaned
+      ? { code: "error", status: null, message: cleaned }
+      : undefined;
+  }
+  return undefined;
+}
+
 function defaultOnOpen(event: TrendCircuitOpenEvent): void {
+  const lastFailure = summarizeCause(event.cause);
   recordCoreWarning(
     {
       operation: "trend.provider.circuit_open",
@@ -47,8 +79,8 @@ function defaultOnOpen(event: TrendCircuitOpenEvent): void {
         platform: event.platform,
         consecutiveErrors: event.consecutiveErrors,
         openUntil: event.openUntil.toISOString(),
+        ...(lastFailure ? { lastFailure } : {}),
       },
-      cause: event.cause,
     },
   );
 }
@@ -69,14 +101,18 @@ export class TrendProviderCircuitBreaker {
   private readonly onOpen: (event: TrendCircuitOpenEvent) => void;
 
   constructor(options: TrendProviderCircuitBreakerOptions = {}) {
-    this.failureThreshold = Math.max(
-      1,
-      Math.trunc(options.failureThreshold ?? DEFAULT_CIRCUIT_FAILURE_THRESHOLD),
-    );
-    this.cooldownMs = Math.max(
-      1,
-      Math.trunc(options.cooldownMs ?? DEFAULT_CIRCUIT_COOLDOWN_MS),
-    );
+    const rawThreshold = options.failureThreshold;
+    this.failureThreshold =
+      typeof rawThreshold === "number" && Number.isFinite(rawThreshold)
+        ? Math.max(1, Math.trunc(rawThreshold))
+        : DEFAULT_CIRCUIT_FAILURE_THRESHOLD;
+
+    const rawCooldown = options.cooldownMs;
+    this.cooldownMs =
+      typeof rawCooldown === "number" && Number.isFinite(rawCooldown)
+        ? Math.max(1, Math.trunc(rawCooldown))
+        : DEFAULT_CIRCUIT_COOLDOWN_MS;
+
     this.now = options.now ?? (() => Date.now());
     this.onOpen = options.onOpen ?? defaultOnOpen;
   }

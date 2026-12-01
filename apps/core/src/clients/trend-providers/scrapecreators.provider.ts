@@ -9,11 +9,19 @@ import {
   clipCaption,
   finalizeNormalizedPosts,
   isYouTubeChannelId,
+  MAX_PG_INT32,
+  MAX_PROVIDER_ERROR_BYTES,
+  MAX_PROVIDER_RESPONSE_BYTES,
   nonEmptyString,
   normalizeFetchFailure,
+  PLATFORM_URL_HOSTS,
   parseFlexibleDate,
   parseIsoDurationSec,
+  readBoundedJson,
+  sanitizeErrorDetail,
+  sanitizeHttpUrl,
   toNonNegativeInt,
+  toNonNegativeInt32,
 } from "./normalize.js";
 import {
   type NormalizedTrendPost,
@@ -45,6 +53,13 @@ const SUPPORTED_PLATFORMS = [
 ] as const;
 
 type ScrapeCreatorsPlatform = (typeof SUPPORTED_PLATFORMS)[number];
+
+const TRANSCRIPT_ENDPOINTS: Readonly<Record<TrendTranscriptPlatform, string>> =
+  {
+    tiktok: "/v1/tiktok/video/transcript",
+    instagram: "/v2/instagram/media/transcript",
+    youtube: "/v1/youtube/video/transcript",
+  };
 
 const numLikeSchema = z.union([z.number(), z.string()]).nullable().optional();
 const dateLikeSchema = z.union([z.number(), z.string()]).nullable().optional();
@@ -145,7 +160,15 @@ const tiktokResponseSchema = z
       .nullable()
       .optional(),
   })
-  .passthrough();
+  .passthrough()
+  .refine(
+    (d) =>
+      Array.isArray(d.aweme_list) ||
+      Array.isArray(d.videos) ||
+      Array.isArray(d.data) ||
+      d.user != null,
+    { message: "Expected TikTok collection or user field" },
+  );
 
 const instagramItemSchema = z
   .object({
@@ -212,7 +235,15 @@ const instagramResponseSchema = z
       .nullable()
       .optional(),
   })
-  .passthrough();
+  .passthrough()
+  .refine(
+    (d) =>
+      Array.isArray(d.items) ||
+      Array.isArray(d.posts) ||
+      Array.isArray(d.data) ||
+      d.user != null,
+    { message: "Expected Instagram collection or user field" },
+  );
 
 const xTweetItemSchema = z
   .object({
@@ -314,7 +345,11 @@ const xResponseSchema = z
       .nullable()
       .optional(),
   })
-  .passthrough();
+  .passthrough()
+  .refine(
+    (d) => Array.isArray(d.tweets) || Array.isArray(d.data) || d.user != null,
+    { message: "Expected X tweets collection or user field" },
+  );
 
 const linkedinPostItemSchema = z
   .object({
@@ -373,7 +408,15 @@ const linkedinResponseSchema = z
       .nullable()
       .optional(),
   })
-  .passthrough();
+  .passthrough()
+  .refine(
+    (d) =>
+      Array.isArray(d.posts) ||
+      Array.isArray(d.data) ||
+      d.company != null ||
+      d.profile != null,
+    { message: "Expected LinkedIn posts collection or profile field" },
+  );
 
 const facebookPostItemSchema = z
   .object({
@@ -418,7 +461,11 @@ const facebookResponseSchema = z
       .nullable()
       .optional(),
   })
-  .passthrough();
+  .passthrough()
+  .refine(
+    (d) => Array.isArray(d.posts) || Array.isArray(d.data) || d.page != null,
+    { message: "Expected Facebook posts collection or page field" },
+  );
 
 const youtubeFallbackItemSchema = z
   .object({
@@ -460,7 +507,12 @@ const youtubeFallbackResponseSchema = z
       .nullable()
       .optional(),
   })
-  .passthrough();
+  .passthrough()
+  .refine(
+    (d) =>
+      Array.isArray(d.videos) || Array.isArray(d.data) || d.channel != null,
+    { message: "Expected YouTube videos collection or channel field" },
+  );
 
 const transcriptResponseSchema = z
   .object({
@@ -478,7 +530,15 @@ const transcriptResponseSchema = z
       .optional(),
     text: z.string().nullable().optional(),
   })
-  .passthrough();
+  .passthrough()
+  .refine(
+    (d) =>
+      d.transcript !== undefined ||
+      d.transcript_only_text !== undefined ||
+      d.transcripts !== undefined ||
+      d.text !== undefined,
+    { message: "Expected transcript field" },
+  );
 
 function idToString(value: string | number | null | undefined): string | null {
   if (typeof value === "number" && Number.isFinite(value)) {
@@ -499,13 +559,25 @@ function normalizeTikTokDurationSec(value: unknown): number | null {
   const num = toNonNegativeInt(value);
   if (num === null) return null;
   // TikTok raw responses sometimes report duration in milliseconds (> 10,000).
-  return num > 10_000 ? Math.round(num / 1_000) : num;
+  const seconds = num > 10_000 ? Math.round(num / 1_000) : num;
+  return Math.min(seconds, MAX_PG_INT32);
 }
 
 function isSupportedPlatform(
   platform: TrendPlatform,
 ): platform is ScrapeCreatorsPlatform {
   return (SUPPORTED_PLATFORMS as readonly string[]).includes(platform);
+}
+
+function isExplicitPrivateMessage(text: string): boolean {
+  const lower = text.toLowerCase();
+  return (
+    lower.includes("private account") ||
+    lower.includes("account is private") ||
+    lower.includes("private profile") ||
+    lower.includes("profile is private") ||
+    lower.includes("is_private")
+  );
 }
 
 export interface ScrapeCreatorsTrendProviderOptions {
@@ -574,16 +646,25 @@ export class ScrapeCreatorsTrendProvider implements TrendDataProvider {
 
     if (!response.ok) {
       let detail: string | undefined;
+      const canClassifyPrivateAccount =
+        response.status !== 401 &&
+        response.status !== 429 &&
+        response.status < 500;
       try {
-        const errJson: unknown = await response.json();
+        const errJson = await readBoundedJson(response, {
+          maxBytes: MAX_PROVIDER_ERROR_BYTES,
+          provider: this.id,
+          platform,
+        });
         const parsedErr = envelopeErrorSchema.safeParse(errJson);
         if (parsedErr.success) {
-          detail = parsedErr.data.message ?? parsedErr.data.error;
-          const lowerDetail = (detail ?? "").toLowerCase();
+          const rawDetail = parsedErr.data.message ?? parsedErr.data.error;
+          detail = sanitizeErrorDetail(rawDetail, [apiKey]);
           if (
-            parsedErr.data.private ||
-            parsedErr.data.isPrivate ||
-            lowerDetail.includes("private")
+            canClassifyPrivateAccount &&
+            (parsedErr.data.private ||
+              parsedErr.data.isPrivate ||
+              (rawDetail !== undefined && isExplicitPrivateMessage(rawDetail)))
           ) {
             throw new TrendProviderError({
               provider: this.id,
@@ -608,21 +689,11 @@ export class ScrapeCreatorsTrendProvider implements TrendDataProvider {
       });
     }
 
-    let rawJson: unknown;
-    try {
-      rawJson = await response.json();
-    } catch (error) {
-      throw new TrendProviderError({
-        provider: this.id,
-        platform,
-        code: "invalid_response",
-        status: response.status,
-        retryable: false,
-        providerFailure: true,
-        message: "ScrapeCreators returned invalid JSON",
-        cause: error,
-      });
-    }
+    const rawJson = await readBoundedJson(response, {
+      maxBytes: MAX_PROVIDER_RESPONSE_BYTES,
+      provider: this.id,
+      platform,
+    });
 
     const envelope = envelopeErrorSchema.safeParse(rawJson);
     if (envelope.success) {
@@ -638,12 +709,48 @@ export class ScrapeCreatorsTrendProvider implements TrendDataProvider {
         });
       }
       if (envelope.data.success === false) {
-        const msg = (
-          envelope.data.message ??
-          envelope.data.error ??
-          ""
-        ).toLowerCase();
-        if (msg.includes("not found") || msg.includes("does not exist")) {
+        const rawMsg = envelope.data.message ?? envelope.data.error ?? "";
+        const msgLower = rawMsg.toLowerCase();
+        const safeMsg = sanitizeErrorDetail(rawMsg, [apiKey]);
+        if (
+          msgLower.includes("rate limit") ||
+          msgLower.includes("rate_limit") ||
+          msgLower.includes("too many requests") ||
+          msgLower.includes("quota")
+        ) {
+          throw new TrendProviderError({
+            provider: this.id,
+            platform,
+            code: "rate_limited",
+            status: 429,
+            retryable: true,
+            providerFailure: true,
+            message: safeMsg
+              ? `ScrapeCreators rate limited request: ${safeMsg}`
+              : "ScrapeCreators rate limited request",
+          });
+        }
+        if (
+          msgLower.includes("unauthorized") ||
+          msgLower.includes("invalid api key") ||
+          msgLower.includes("invalid key")
+        ) {
+          throw new TrendProviderError({
+            provider: this.id,
+            platform,
+            code: "auth_failed",
+            status: 401,
+            retryable: false,
+            providerFailure: true,
+            message: safeMsg
+              ? `ScrapeCreators rejected credentials: ${safeMsg}`
+              : "ScrapeCreators rejected credentials",
+          });
+        }
+        if (
+          msgLower.includes("not found") ||
+          msgLower.includes("does not exist")
+        ) {
           throw new TrendProviderError({
             provider: this.id,
             platform,
@@ -654,7 +761,7 @@ export class ScrapeCreatorsTrendProvider implements TrendDataProvider {
             message: "ScrapeCreators reported account not found",
           });
         }
-        if (msg.includes("private")) {
+        if (isExplicitPrivateMessage(rawMsg)) {
           throw new TrendProviderError({
             provider: this.id,
             platform,
@@ -672,7 +779,7 @@ export class ScrapeCreatorsTrendProvider implements TrendDataProvider {
           status: response.status,
           retryable: true,
           providerFailure: true,
-          message: `ScrapeCreators returned failure envelope: ${envelope.data.message ?? envelope.data.error ?? "unknown error"}`,
+          message: `ScrapeCreators returned failure envelope: ${safeMsg ?? "unknown error"}`,
         });
       }
     }
@@ -732,7 +839,7 @@ export class ScrapeCreatorsTrendProvider implements TrendDataProvider {
         status: 404,
         retryable: false,
         providerFailure: false,
-        message: `Empty ${input.platform} handle`,
+        message: `Empty or invalid ${input.platform} handle`,
       });
     }
 
@@ -775,6 +882,7 @@ export class ScrapeCreatorsTrendProvider implements TrendDataProvider {
     );
     const items = data.aweme_list ?? data.videos ?? data.data ?? [];
     const firstAuthor = items[0]?.author;
+    const allowedHosts = PLATFORM_URL_HOSTS.tiktok;
 
     const account: TrendAccountSnapshot = {
       canonicalHandle: handle,
@@ -804,31 +912,31 @@ export class ScrapeCreatorsTrendProvider implements TrendDataProvider {
       posts.push({
         externalPostId,
         postUrl:
-          nonEmptyString(item.share_url) ??
-          nonEmptyString(item.url) ??
+          sanitizeHttpUrl(item.share_url, { allowedHosts }) ??
+          sanitizeHttpUrl(item.url, { allowedHosts }) ??
           `https://www.tiktok.com/@${encodeURIComponent(handle)}/video/${encodeURIComponent(externalPostId)}`,
         publishedAt,
         format,
         caption: clipCaption(item.desc ?? item.caption),
         thumbnailUrl:
-          nonEmptyString(item.video?.cover?.url_list?.[0]) ??
-          nonEmptyString(item.thumbnailUrl),
+          sanitizeHttpUrl(item.video?.cover?.url_list?.[0]) ??
+          sanitizeHttpUrl(item.thumbnailUrl),
         durationSec: normalizeTikTokDurationSec(
           item.video?.duration ?? item.duration,
         ),
         views: toNonNegativeInt(
           stats?.play_count ?? item.play_count ?? item.views,
         ),
-        likes: toNonNegativeInt(
+        likes: toNonNegativeInt32(
           stats?.digg_count ?? item.digg_count ?? item.likes,
         ),
-        comments: toNonNegativeInt(
+        comments: toNonNegativeInt32(
           stats?.comment_count ?? item.comment_count ?? item.comments,
         ),
-        shares: toNonNegativeInt(
+        shares: toNonNegativeInt32(
           stats?.share_count ?? item.share_count ?? item.shares,
         ),
-        saves: toNonNegativeInt(
+        saves: toNonNegativeInt32(
           stats?.collect_count ?? item.collect_count ?? item.saves,
         ),
         adActiveDays: null,
@@ -860,6 +968,7 @@ export class ScrapeCreatorsTrendProvider implements TrendDataProvider {
     );
     const items = data.items ?? data.posts ?? data.data ?? [];
     const firstUser = items[0]?.user;
+    const allowedHosts = PLATFORM_URL_HOSTS.instagram;
 
     const account: TrendAccountSnapshot = {
       canonicalHandle: handle,
@@ -920,27 +1029,27 @@ export class ScrapeCreatorsTrendProvider implements TrendDataProvider {
       posts.push({
         externalPostId,
         postUrl:
-          nonEmptyString(item.permalink) ??
-          nonEmptyString(item.url) ??
+          sanitizeHttpUrl(item.permalink, { allowedHosts }) ??
+          sanitizeHttpUrl(item.url, { allowedHosts }) ??
           fallbackUrl,
         publishedAt,
         format,
         caption: clipCaption(extractText(item.caption)),
         thumbnailUrl:
-          nonEmptyString(item.thumbnail_url) ??
-          nonEmptyString(item.thumbnailUrl) ??
-          nonEmptyString(item.display_url),
-        durationSec: toNonNegativeInt(item.video_duration ?? item.duration),
+          sanitizeHttpUrl(item.thumbnail_url) ??
+          sanitizeHttpUrl(item.thumbnailUrl) ??
+          sanitizeHttpUrl(item.display_url),
+        durationSec: toNonNegativeInt32(item.video_duration ?? item.duration),
         views: toNonNegativeInt(
           item.play_count ??
             item.view_count ??
             item.video_view_count ??
             item.views,
         ),
-        likes: toNonNegativeInt(item.like_count ?? item.likes),
-        comments: toNonNegativeInt(item.comment_count ?? item.comments),
-        shares: toNonNegativeInt(item.share_count ?? item.shares),
-        saves: toNonNegativeInt(item.save_count ?? item.saves),
+        likes: toNonNegativeInt32(item.like_count ?? item.likes),
+        comments: toNonNegativeInt32(item.comment_count ?? item.comments),
+        shares: toNonNegativeInt32(item.share_count ?? item.shares),
+        saves: toNonNegativeInt32(item.save_count ?? item.saves),
         adActiveDays: null,
         adEuReach: null,
       });
@@ -970,6 +1079,7 @@ export class ScrapeCreatorsTrendProvider implements TrendDataProvider {
     );
     const items = data.tweets ?? data.data ?? [];
     const firstAuthor = items[0]?.author;
+    const allowedHosts = PLATFORM_URL_HOSTS.x;
 
     const account: TrendAccountSnapshot = {
       canonicalHandle: handle,
@@ -1020,13 +1130,15 @@ export class ScrapeCreatorsTrendProvider implements TrendDataProvider {
           ? item.views.count
           : (item.views ?? item.view_count);
 
-      const retweets = toNonNegativeInt(
+      const retweets = toNonNegativeInt32(
         item.retweet_count ?? legacy?.retweet_count ?? item.retweets,
       );
-      const quotes = toNonNegativeInt(item.quote_count ?? legacy?.quote_count);
+      const quotes = toNonNegativeInt32(
+        item.quote_count ?? legacy?.quote_count,
+      );
       const shares =
         retweets !== null || quotes !== null
-          ? (retweets ?? 0) + (quotes ?? 0)
+          ? Math.min(MAX_PG_INT32, (retweets ?? 0) + (quotes ?? 0))
           : null;
 
       const durationMillis = legacyMedia.find(
@@ -1037,26 +1149,28 @@ export class ScrapeCreatorsTrendProvider implements TrendDataProvider {
       posts.push({
         externalPostId,
         postUrl:
-          nonEmptyString(item.url) ??
+          sanitizeHttpUrl(item.url, { allowedHosts }) ??
           `https://x.com/${encodeURIComponent(handle)}/status/${encodeURIComponent(externalPostId)}`,
         publishedAt,
         format,
         caption: clipCaption(item.full_text ?? legacy?.full_text ?? item.text),
         thumbnailUrl:
-          nonEmptyString(legacyMedia[0]?.media_url_https) ??
-          nonEmptyString(topMedia[0]?.thumbnailUrl) ??
-          nonEmptyString(topMedia[0]?.url),
+          sanitizeHttpUrl(legacyMedia[0]?.media_url_https) ??
+          sanitizeHttpUrl(topMedia[0]?.thumbnailUrl) ??
+          sanitizeHttpUrl(topMedia[0]?.url),
         durationSec:
-          durationMsInt !== null ? Math.round(durationMsInt / 1_000) : null,
+          durationMsInt !== null
+            ? Math.min(MAX_PG_INT32, Math.round(durationMsInt / 1_000))
+            : null,
         views: toNonNegativeInt(viewsRaw),
-        likes: toNonNegativeInt(
+        likes: toNonNegativeInt32(
           item.favorite_count ?? legacy?.favorite_count ?? item.likes,
         ),
-        comments: toNonNegativeInt(
+        comments: toNonNegativeInt32(
           item.reply_count ?? legacy?.reply_count ?? item.replies,
         ),
         shares,
-        saves: toNonNegativeInt(
+        saves: toNonNegativeInt32(
           item.bookmark_count ?? legacy?.bookmark_count ?? item.bookmarks,
         ),
         adActiveDays: null,
@@ -1101,12 +1215,13 @@ export class ScrapeCreatorsTrendProvider implements TrendDataProvider {
     );
     const items = data.posts ?? data.data ?? [];
     const owner = data.company ?? data.profile;
+    const allowedHosts = PLATFORM_URL_HOSTS.linkedin;
 
     const account: TrendAccountSnapshot = {
       canonicalHandle: handle,
       externalAccountId: idToString(owner?.id),
       displayName: nonEmptyString(owner?.name),
-      profileUrl: nonEmptyString(owner?.url) ?? profileUrl,
+      profileUrl: sanitizeHttpUrl(owner?.url, { allowedHosts }) ?? profileUrl,
       followerCount: toNonNegativeInt(owner?.followerCount),
     };
 
@@ -1136,23 +1251,23 @@ export class ScrapeCreatorsTrendProvider implements TrendDataProvider {
       posts.push({
         externalPostId,
         postUrl:
-          nonEmptyString(item.url) ??
-          nonEmptyString(item.permalink) ??
+          sanitizeHttpUrl(item.url, { allowedHosts }) ??
+          sanitizeHttpUrl(item.permalink, { allowedHosts }) ??
           profileUrl,
         publishedAt,
         format,
         caption: clipCaption(item.text ?? item.commentary ?? item.caption),
         thumbnailUrl:
-          nonEmptyString(item.thumbnailUrl) ?? nonEmptyString(item.imageUrl),
-        durationSec: toNonNegativeInt(item.duration),
+          sanitizeHttpUrl(item.thumbnailUrl) ?? sanitizeHttpUrl(item.imageUrl),
+        durationSec: toNonNegativeInt32(item.duration),
         views: toNonNegativeInt(item.views ?? item.impressions),
-        likes: toNonNegativeInt(
+        likes: toNonNegativeInt32(
           item.likes ?? item.numLikes ?? item.reactionCount,
         ),
-        comments: toNonNegativeInt(
+        comments: toNonNegativeInt32(
           item.comments ?? item.numComments ?? item.commentCount,
         ),
-        shares: toNonNegativeInt(
+        shares: toNonNegativeInt32(
           item.shares ?? item.reposts ?? item.numReposts,
         ),
         saves: null,
@@ -1185,12 +1300,14 @@ export class ScrapeCreatorsTrendProvider implements TrendDataProvider {
       facebookResponseSchema,
     );
     const items = data.posts ?? data.data ?? [];
+    const allowedHosts = PLATFORM_URL_HOSTS.facebook;
 
     const account: TrendAccountSnapshot = {
       canonicalHandle: handle,
       externalAccountId: idToString(data.page?.id),
       displayName: nonEmptyString(data.page?.name),
-      profileUrl: nonEmptyString(data.page?.url) ?? profileUrl,
+      profileUrl:
+        sanitizeHttpUrl(data.page?.url, { allowedHosts }) ?? profileUrl,
       followerCount: toNonNegativeInt(data.page?.followers),
     };
 
@@ -1215,20 +1332,20 @@ export class ScrapeCreatorsTrendProvider implements TrendDataProvider {
       posts.push({
         externalPostId,
         postUrl:
-          nonEmptyString(item.permalink) ??
-          nonEmptyString(item.url) ??
+          sanitizeHttpUrl(item.permalink, { allowedHosts }) ??
+          sanitizeHttpUrl(item.url, { allowedHosts }) ??
           profileUrl,
         publishedAt,
         format,
         caption: clipCaption(item.text ?? item.message ?? item.caption),
         thumbnailUrl:
-          nonEmptyString(item.thumbnail_url) ??
-          nonEmptyString(item.thumbnailUrl),
-        durationSec: toNonNegativeInt(item.duration),
+          sanitizeHttpUrl(item.thumbnail_url) ??
+          sanitizeHttpUrl(item.thumbnailUrl),
+        durationSec: toNonNegativeInt32(item.duration),
         views: toNonNegativeInt(item.views ?? item.video_view_count),
-        likes: toNonNegativeInt(item.likes ?? item.reaction_count),
-        comments: toNonNegativeInt(item.comments ?? item.comment_count),
-        shares: toNonNegativeInt(item.shares ?? item.share_count),
+        likes: toNonNegativeInt32(item.likes ?? item.reaction_count),
+        comments: toNonNegativeInt32(item.comments ?? item.comment_count),
+        shares: toNonNegativeInt32(item.shares ?? item.share_count),
         saves: null,
         adActiveDays: null,
         adEuReach: null,
@@ -1269,15 +1386,16 @@ export class ScrapeCreatorsTrendProvider implements TrendDataProvider {
       youtubeFallbackResponseSchema,
     );
     const items = data.videos ?? data.data ?? [];
+    const allowedHosts = PLATFORM_URL_HOSTS.youtube;
 
     const account: TrendAccountSnapshot = {
       canonicalHandle: handle,
       externalAccountId: idToString(data.channel?.id) ?? channelId,
       displayName: nonEmptyString(data.channel?.name),
       profileUrl:
-        nonEmptyString(data.channel?.url) ??
+        sanitizeHttpUrl(data.channel?.url, { allowedHosts }) ??
         (channelId
-          ? `https://www.youtube.com/channel/${channelId}`
+          ? `https://www.youtube.com/channel/${encodeURIComponent(channelId)}`
           : `https://www.youtube.com/@${encodeURIComponent(handle)}`),
       followerCount: toNonNegativeInt(data.channel?.subscriberCount),
     };
@@ -1292,11 +1410,11 @@ export class ScrapeCreatorsTrendProvider implements TrendDataProvider {
       if (!externalPostId || !publishedAt) continue;
 
       const durationSec =
-        toNonNegativeInt(item.lengthSeconds ?? item.durationSec) ??
+        toNonNegativeInt32(item.lengthSeconds ?? item.durationSec) ??
         (typeof item.duration === "string"
           ? (parseIsoDurationSec(item.duration) ??
-            toNonNegativeInt(item.duration))
-          : toNonNegativeInt(item.duration));
+            toNonNegativeInt32(item.duration))
+          : toNonNegativeInt32(item.duration));
 
       const format: TrendPostFormat =
         durationSec !== null && durationSec <= 60
@@ -1311,17 +1429,17 @@ export class ScrapeCreatorsTrendProvider implements TrendDataProvider {
       posts.push({
         externalPostId,
         postUrl:
-          nonEmptyString(item.url) ??
+          sanitizeHttpUrl(item.url, { allowedHosts }) ??
           `https://www.youtube.com/watch?v=${encodeURIComponent(externalPostId)}`,
         publishedAt,
         format,
         caption: clipCaption(captionParts.join("\n\n")),
         thumbnailUrl:
-          nonEmptyString(item.thumbnailUrl) ?? nonEmptyString(item.thumbnail),
+          sanitizeHttpUrl(item.thumbnailUrl) ?? sanitizeHttpUrl(item.thumbnail),
         durationSec,
         views: toNonNegativeInt(item.viewCount ?? item.views),
-        likes: toNonNegativeInt(item.likeCount ?? item.likes),
-        comments: toNonNegativeInt(item.commentCount ?? item.comments),
+        likes: toNonNegativeInt32(item.likeCount ?? item.likes),
+        comments: toNonNegativeInt32(item.commentCount ?? item.comments),
         shares: null,
         saves: null,
         adActiveDays: null,
@@ -1341,6 +1459,17 @@ export class ScrapeCreatorsTrendProvider implements TrendDataProvider {
   async fetchTranscript(
     input: TrendTranscriptInput,
   ): Promise<TrendTranscriptResult> {
+    if (!Object.hasOwn(TRANSCRIPT_ENDPOINTS, input.platform)) {
+      throw new TrendProviderError({
+        provider: this.id,
+        platform: input.platform,
+        code: "unsupported_platform",
+        retryable: false,
+        providerFailure: false,
+        message: `ScrapeCreatorsTrendProvider does not support transcripts for "${input.platform}"`,
+      });
+    }
+
     const apiKey = this.resolveApiKey();
     if (!apiKey) {
       throw new TrendProviderError({
@@ -1353,16 +1482,26 @@ export class ScrapeCreatorsTrendProvider implements TrendDataProvider {
       });
     }
 
-    const endpointByPlatform: Record<TrendTranscriptPlatform, string> = {
-      tiktok: "/v1/tiktok/video/transcript",
-      instagram: "/v2/instagram/media/transcript",
-      youtube: "/v1/youtube/video/transcript",
-    };
+    const safePostUrl = sanitizeHttpUrl(input.postUrl, {
+      httpsOnly: true,
+      allowedHosts: PLATFORM_URL_HOSTS[input.platform],
+    });
+    if (!safePostUrl) {
+      throw new TrendProviderError({
+        provider: this.id,
+        platform: input.platform,
+        code: "not_found",
+        status: 400,
+        retryable: false,
+        providerFailure: false,
+        message: `Invalid ${input.platform} transcript URL`,
+      });
+    }
 
     const data = await this.requestJson(
       input.platform,
-      endpointByPlatform[input.platform],
-      { url: input.postUrl },
+      TRANSCRIPT_ENDPOINTS[input.platform],
+      { url: safePostUrl },
       apiKey,
       transcriptResponseSchema,
     );

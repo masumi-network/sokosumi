@@ -8,10 +8,18 @@ import {
   classifyHttpStatusError,
   clipCaption,
   finalizeNormalizedPosts,
+  MAX_PG_INT32,
+  MAX_PROVIDER_ERROR_BYTES,
+  MAX_PROVIDER_RESPONSE_BYTES,
   nonEmptyString,
   normalizeFetchFailure,
+  PLATFORM_URL_HOSTS,
   parseFlexibleDate,
+  readBoundedJson,
+  sanitizeErrorDetail,
+  sanitizeHttpUrl,
   toNonNegativeInt,
+  toNonNegativeInt32,
 } from "./normalize.js";
 import {
   type NormalizedTrendPost,
@@ -335,7 +343,7 @@ export class ApifyTrendProvider implements TrendDataProvider {
         status: 404,
         retryable: false,
         providerFailure: false,
-        message: `Empty ${input.platform} handle`,
+        message: `Empty or invalid ${input.platform} handle`,
       });
     }
 
@@ -374,13 +382,17 @@ export class ApifyTrendProvider implements TrendDataProvider {
     if (!response.ok) {
       let detail: string | undefined;
       try {
-        const errJson: unknown = await response.json();
+        const errJson = await readBoundedJson(response, {
+          maxBytes: MAX_PROVIDER_ERROR_BYTES,
+          provider: this.id,
+          platform: input.platform,
+        });
         const parsedErr = apifyErrorEnvelopeSchema.safeParse(errJson);
         if (parsedErr.success) {
-          detail = parsedErr.data.error?.message;
+          detail = sanitizeErrorDetail(parsedErr.data.error?.message, [token]);
         }
       } catch {
-        // Ignore unreadable error bodies.
+        // Ignore unreadable or oversized error bodies.
       }
       throw classifyHttpStatusError({
         provider: this.id,
@@ -390,21 +402,11 @@ export class ApifyTrendProvider implements TrendDataProvider {
       });
     }
 
-    let rawJson: unknown;
-    try {
-      rawJson = await response.json();
-    } catch (error) {
-      throw new TrendProviderError({
-        provider: this.id,
-        platform: input.platform,
-        code: "invalid_response",
-        status: response.status,
-        retryable: false,
-        providerFailure: true,
-        message: "Apify returned invalid JSON",
-        cause: error,
-      });
-    }
+    const rawJson = await readBoundedJson(response, {
+      maxBytes: MAX_PROVIDER_RESPONSE_BYTES,
+      provider: this.id,
+      platform: input.platform,
+    });
 
     const parsed = apifyDatasetResponseSchema.safeParse(rawJson);
     if (!parsed.success) {
@@ -423,6 +425,7 @@ export class ApifyTrendProvider implements TrendDataProvider {
     const items = parsed.data;
     const first = items[0];
     const profileUrl = buildProfileUrl(input.platform, canonicalHandle);
+    const allowedHosts = PLATFORM_URL_HOSTS[input.platform];
 
     const account: TrendAccountSnapshot = {
       canonicalHandle,
@@ -455,37 +458,43 @@ export class ApifyTrendProvider implements TrendDataProvider {
       );
       if (!externalPostId || !publishedAt) continue;
 
-      const retweetCount = toNonNegativeInt(item.retweetCount);
-      const quoteCount = toNonNegativeInt(item.quoteCount);
-      const directShares = toNonNegativeInt(
+      const retweetCount = toNonNegativeInt32(item.retweetCount);
+      const quoteCount = toNonNegativeInt32(item.quoteCount);
+      const directShares = toNonNegativeInt32(
         item.shareCount ?? item.sharesCount ?? item.repostsCount ?? item.shares,
       );
       const shares =
         directShares ??
         (retweetCount !== null || quoteCount !== null
-          ? (retweetCount ?? 0) + (quoteCount ?? 0)
+          ? Math.min(MAX_PG_INT32, (retweetCount ?? 0) + (quoteCount ?? 0))
           : null);
 
       const rawDuration = toNonNegativeInt(item.videoDuration ?? item.duration);
       const durationSec =
-        rawDuration !== null &&
-        input.platform === "tiktok" &&
-        rawDuration > 10_000
-          ? Math.round(rawDuration / 1_000)
-          : rawDuration;
+        rawDuration === null
+          ? null
+          : Math.min(
+              MAX_PG_INT32,
+              input.platform === "tiktok" && rawDuration > 10_000
+                ? Math.round(rawDuration / 1_000)
+                : rawDuration,
+            );
+
+      const postUrl =
+        sanitizeHttpUrl(item.webVideoUrl, { allowedHosts }) ??
+        sanitizeHttpUrl(item.permalink, { allowedHosts }) ??
+        sanitizeHttpUrl(item.url, { allowedHosts }) ??
+        buildFallbackPostUrl(input.platform, canonicalHandle, externalPostId);
 
       posts.push({
         externalPostId,
-        postUrl:
-          nonEmptyString(item.webVideoUrl) ??
-          nonEmptyString(item.permalink) ??
-          nonEmptyString(item.url) ??
-          buildFallbackPostUrl(input.platform, canonicalHandle, externalPostId),
+        postUrl,
         publishedAt,
         format: inferFormat(input.platform, item),
         caption: clipCaption(item.caption ?? item.fullText ?? item.text),
         thumbnailUrl:
-          nonEmptyString(item.thumbnailUrl) ?? nonEmptyString(item.displayUrl),
+          sanitizeHttpUrl(item.thumbnailUrl) ??
+          sanitizeHttpUrl(item.displayUrl),
         durationSec,
         views: toNonNegativeInt(
           item.playCount ??
@@ -494,17 +503,17 @@ export class ApifyTrendProvider implements TrendDataProvider {
             item.viewCount ??
             item.views,
         ),
-        likes: toNonNegativeInt(
+        likes: toNonNegativeInt32(
           item.diggCount ?? item.likesCount ?? item.likeCount ?? item.likes,
         ),
-        comments: toNonNegativeInt(
+        comments: toNonNegativeInt32(
           item.commentCount ??
             item.commentsCount ??
             item.replyCount ??
             item.comments,
         ),
         shares,
-        saves: toNonNegativeInt(
+        saves: toNonNegativeInt32(
           item.collectCount ??
             item.bookmarkCount ??
             item.savesCount ??

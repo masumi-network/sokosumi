@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import { TrendProviderCircuitBreaker } from "./circuit-breaker.js";
 import { TrendProviderRegistry } from "./registry.js";
+import { ScrapeCreatorsTrendProvider } from "./scrapecreators.provider.js";
 import {
   type TrendDataProvider,
   type TrendFetchResult,
@@ -289,5 +290,45 @@ describe("TrendProviderRegistry", () => {
       postUrl: "https://www.youtube.com/shorts/1",
     });
     expect(missing.status).toBe("not_configured");
+  });
+
+  it("trips ScrapeCreators breaker and falls back to Apify on HTTP 200 unknown maintenance envelope", async () => {
+    const breaker = new TrendProviderCircuitBreaker({
+      failureThreshold: 1,
+      onOpen: vi.fn(),
+    });
+    const scrape = new ScrapeCreatorsTrendProvider({
+      apiKey: "sc-key",
+      fetchImpl: vi.fn(
+        async () =>
+          new Response(JSON.stringify({ status: "maintenance" }), {
+            status: 200,
+            headers: { "content-type": "application/json" },
+          }),
+      ),
+    });
+    const apifyFetch = vi.fn(async () => makeResult("apify", "tiktok"));
+    const registry = new TrendProviderRegistry({
+      providers: [
+        scrape,
+        fakeProvider({
+          id: "apify",
+          platforms: ["tiktok"],
+          fetchAccountPosts: apifyFetch,
+        }),
+      ],
+      circuitBreaker: breaker,
+    });
+
+    const outcome = await registry.fetchAccountPosts({
+      platform: "tiktok",
+      handle: "acme",
+    });
+    expect(outcome.status).toBe("ok");
+    if (outcome.status === "ok") {
+      expect(outcome.result.provider).toBe("apify");
+      expect(outcome.attemptedProviders).toEqual(["scrapecreators", "apify"]);
+    }
+    expect(breaker.isOpen("scrapecreators", "tiktok")).toBe(true);
   });
 });
