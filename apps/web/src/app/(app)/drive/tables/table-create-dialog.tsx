@@ -36,6 +36,7 @@ import {
 } from "@/lib/spreadsheet-file";
 import { cn } from "@/lib/utils";
 import { withEditableTextSize } from "@/lib/utils/editable-text-size";
+import { detectColumn } from "./sheet-columns";
 import {
   isNumericCsvColumn,
   sheetTableRows,
@@ -243,20 +244,16 @@ export function TableCreateDialog({
     if (!rows.length) throw new Error(t("sheetEmpty"));
     setCsv(rows);
     setSamples(csvSamples(rows));
-    const next = rows[0].map((name, i) => ({
-      id: crypto.randomUUID(),
-      name,
-      type: isNumericCsvColumn(
-        name,
-        rows.slice(1).map((row) => row[i]),
-      )
-        ? ("number" as const)
-        : ("text" as const),
-      options: [],
-    }));
+    const next = rows[0].map((name, i) => {
+      const values = rows.slice(1).map((row) => row[i]);
+      const found = isNumericCsvColumn(name, values)
+        ? { type: "number" as const, options: [] as string[] }
+        : detectColumn(values);
+      return { id: crypto.randomUUID(), name, ...found };
+    });
     setColumns(next);
     setGuessedIds(
-      next.filter((column) => column.type === "number").map((c) => c.id),
+      next.filter((column) => column.type !== "text").map((c) => c.id),
     );
     setAttempt(null);
     setError("");
