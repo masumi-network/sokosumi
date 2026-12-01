@@ -642,6 +642,8 @@ describe("seoRunBatches", () => {
 
   it("keeps the count of a day on its full audits when the batch's page check saved later", () => {
     const workspace = batchWorkspace();
+    // A date filter can cut the saved results: Core marks the page check's run.
+    workspace.observations = [];
     const row = (id: string, kind: string, at: string, issues: number) => ({
       observationId: id,
       kind,
@@ -651,7 +653,15 @@ describe("seoRunBatches", () => {
     });
     workspace.runs = [
       row("observation-task-full-a", "audit_full", "2026-11-21T00:20:00Z", 9),
-      row("observation-task-check", "page_check", "2026-11-21T00:30:00Z", 1),
+      {
+        ...row(
+          "observation-task-check",
+          "page_check",
+          "2026-11-21T00:30:00Z",
+          1,
+        ),
+        batchPageCheck: true as const,
+      },
     ];
     const [day] = seoRunDays(workspace, none).days;
     expect(day).toMatchObject({

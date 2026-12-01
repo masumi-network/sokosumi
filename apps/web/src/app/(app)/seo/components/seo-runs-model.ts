@@ -10,25 +10,7 @@ export function isSeoRuleCheck(kind: string) {
 /** The newest days in the row. An older day shows only while it is the one in view. */
 const SEO_RUN_DAYS = 5;
 
-/** The runs of the site; the analyses and observations tell which runs a batch's page check saved. */
-type SeoRunsWorkspace = Pick<ProjectSeoWorkspace, "runs"> &
-  Partial<Pick<ProjectSeoWorkspace, "analyses" | "observations">>;
-
-/** The results of the page checks that batches started: they read only the pages no full audit read. */
-function batchPageCheckResults(workspace: SeoRunsWorkspace) {
-  const tasks = new Set(
-    (workspace.analyses ?? []).flatMap((analysis) =>
-      analysis.batchId && analysis.kind === "page_check" && analysis.taskId
-        ? [analysis.taskId]
-        : [],
-    ),
-  );
-  return new Set(
-    (workspace.observations ?? []).flatMap((row) =>
-      row.sourceTaskId && tasks.has(row.sourceTaskId) ? [row.id] : [],
-    ),
-  );
-}
+type SeoRunsWorkspace = Pick<ProjectSeoWorkspace, "runs">;
 
 export interface SeoRunDay {
   /** The UTC day of the run: the day the period filter compares. */
@@ -61,7 +43,6 @@ export function seoRunDays(
   const counted = new Set<string>();
   // The page check of a batch gives a day its count only where no other rule check ran that day: it read the pages
   // the full audits of its batch did not read.
-  const batchChecks = batchPageCheckResults(workspace);
   const batchCheckOf = new Map<string, { issues: number | null; id: string }>();
   // Core does not promise an order.
   const runs = (workspace.runs ?? [])
@@ -85,7 +66,7 @@ export function seoRunDays(
     if (run.monitorId) days.get(day)!.scheduled = true;
     // The newest check of the day that tested rules gives the count, or none where it read only some pages.
     if (rule && !counted.has(day)) {
-      if (batchChecks.has(run.observationId)) {
+      if (run.batchPageCheck) {
         if (!batchCheckOf.has(day))
           batchCheckOf.set(day, { issues: run.issues, id: run.observationId });
         continue;
