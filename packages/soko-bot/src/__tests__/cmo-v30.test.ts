@@ -12,6 +12,7 @@ import {
   composeSystemPrompt,
   composeTurnPreamble,
   DECLINE_OPTIONS_RULE,
+  DEFAULT_SOKO_BOT_VERSION_ID,
   getSokoBotSkillForVersion,
   getSokoBotVersion,
   OWNER_CLOSEOUT_HYGIENE_RULE,
@@ -23,8 +24,9 @@ describe("cmo-v30", () => {
   const cmoV29 = getSokoBotVersion("cmo-v29");
   const cmoV30 = getSokoBotVersion("cmo-v30");
 
-  it("extends cmo-v29 cleanly as an opt-in candidate without changing the cmo-v29 hire default", () => {
-    expect(CMO_SOKO_BOT_VERSION_ID).toBe("cmo-v29");
+  it("promotes cmo-v30 as the live CMO hire default while keeping DEFAULT_SOKO_BOT_VERSION_ID on v40", () => {
+    expect(DEFAULT_SOKO_BOT_VERSION_ID).toBe("v40");
+    expect(CMO_SOKO_BOT_VERSION_ID).toBe("cmo-v30");
     expect(CMO_SOKO_BOT_VERSION_IDS).toContain("cmo-v30");
     expect(cmoV30.id).toBe("cmo-v30");
     expect(cmoV30.profile).toBe("cmo");

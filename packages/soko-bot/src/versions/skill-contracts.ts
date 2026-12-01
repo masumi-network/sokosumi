@@ -63,17 +63,8 @@ export function isFrozenVersion(version: Pick<SokoBotVersion, "id">): boolean {
  * finding AND on any stale key left behind once a fix lands.
  */
 export const KNOWN_LIVE_CONTRACT_DRIFT: Readonly<Record<string, string>> = {
-  // Check 1b: cmo-v29 (`skillsOnDemand`) drops `read_writing_skill` in favor
+  // Check 1b: cmo-v30 (`skillsOnDemand`) drops `read_writing_skill` in favor
   // of `read_skill`; skillIndexSection currently bridges the alias.
-  "check1b:cmo-v29:systemPrompt:read_writing_skill":
-    "cmo-v29 inherits cmo-v26 systemPrompt; skillIndexSection aliases read_writing_skill to read_skill",
-  "check1b:cmo-v29:skill:cmo-production-picked:read_writing_skill":
-    "shared skill uses read_writing_skill; skillIndexSection aliases it to read_skill on cmo-v29",
-  "check1b:cmo-v29:skill:cmo-competitor-ads:read_writing_skill":
-    "shared skill uses read_writing_skill; skillIndexSection aliases it to read_skill on cmo-v29",
-  "check1b:cmo-v29:skill:cmo-newsletter:read_writing_skill":
-    "shared skill uses read_writing_skill; skillIndexSection aliases it to read_skill on cmo-v29",
-  // Check 1b: cmo-v30 extends cmo-v29 and inherits the same shared alias.
   "check1b:cmo-v30:systemPrompt:read_writing_skill":
     "cmo-v30 inherits cmo-v29 systemPrompt; skillIndexSection aliases read_writing_skill to read_skill",
   "check1b:cmo-v30:skill:cmo-production-picked:read_writing_skill":
