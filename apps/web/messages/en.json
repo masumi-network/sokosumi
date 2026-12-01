@@ -12325,7 +12325,13 @@
         "op": {
           "contains": "Contains",
           "equals": "Is",
-          "empty": "Is empty"
+          "empty": "Is empty",
+          "starts_with": "Starts with",
+          "not_equals": "Is not",
+          "gt": "Greater than",
+          "lt": "Less than",
+          "after": "After",
+          "before": "Before"
         },
         "sortedBy": "Sorted by {column} {direction, select, asc {↑} other {↓}}",
         "removeSort": "Remove sort",
@@ -12342,7 +12348,8 @@
         "shownOf": "{shown} of {total} rows",
         "offline": "Offline, retrying",
         "addColumn": "Add column",
-        "renameColumn": "Rename column"
+        "renameColumn": "Rename column",
+        "newColumnNumber": "Column {number}"
       },
       "sheetCutRows": "This sheet has {count, number} data rows. Only the first {limit, number} will be imported.",
       "sheetCutColumns": "This sheet has {count, number} columns. Only the first {limit, number} will be imported.",

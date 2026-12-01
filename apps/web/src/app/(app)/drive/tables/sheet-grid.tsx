@@ -602,7 +602,7 @@ export function SheetGrid({
                     )}
                     style={{ width: widths[c], ...stickyAt(c) }}
                   >
-                    {isCursor && sheet.edit ? (
+                    {isCursor && sheet.edit && !mobileEdit ? (
                       editor(column, item.index)
                     ) : (
                       <CellValue

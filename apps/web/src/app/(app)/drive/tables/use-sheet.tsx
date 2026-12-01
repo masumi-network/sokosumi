@@ -5,6 +5,7 @@ import { type RefObject, useRef, useState } from "react";
 import { toast } from "sonner";
 import { useEventListener } from "@/hooks/effects/use-event-listener";
 import { parseTsv, serializeTsv } from "./sheet-clipboard";
+import { detectColumnType } from "./sheet-columns";
 import { fillSeries } from "./sheet-fill";
 import { type Geometry, revealScroll } from "./sheet-layout";
 import {
@@ -69,6 +70,7 @@ export function useSheet({
   getRows,
   run,
   send,
+  addColumns,
   applied,
   scroller,
   geometry,
@@ -81,6 +83,10 @@ export function useSheet({
   getRows: () => TableRow[];
   run: (action: () => Promise<unknown>, slot?: string) => Promise<void>;
   send: (body: SheetBody, slot: string) => Promise<TableRow[]>;
+  /** Adds columns to the table (ids chosen here) before values land in them. */
+  addColumns: (
+    columns: Pick<TableColumn, "id" | "name" | "type">[],
+  ) => Promise<void>;
   /** Rows the server returned, and the values a write shows at once. */
   applied: (rows: TableRow[], optimistic?: Map<string, Patch>) => void;
   /** The grid's scroll box (it holds focus) and its current geometry. */
@@ -135,10 +141,12 @@ export function useSheet({
     optimistic: Map<string, Patch>,
     label?: string,
     slot = "sheet",
+    before?: () => Promise<void>,
   ) {
     applied([], optimistic);
     void run(async () => {
       try {
+        await before?.();
         applied(await send(body, slot));
       } catch (error) {
         applied([]); // drop the preview: refetch puts the saved values back
@@ -158,14 +166,16 @@ export function useSheet({
     changes: Change[],
     inserts: Record<string, Value>[] = [],
     label?: string,
+    cols: TableColumn[] = columns,
+    before?: () => Promise<void>,
   ) {
     const patch = new Map<string, Patch>();
     const step: UndoStep = [];
     for (const { r, c, value } of changes) {
       const row = rows[r];
-      const column = columns[c];
-      const before = row.values[column.id] ?? null;
-      if (JSON.stringify(before) === JSON.stringify(value)) continue;
+      const column = cols[c];
+      const was = row.values[column.id] ?? null;
+      if (JSON.stringify(was) === JSON.stringify(value)) continue;
       const entry = patch.get(row.id) ?? {
         id: row.id,
         version: row.version,
@@ -173,7 +183,12 @@ export function useSheet({
       };
       (entry.values as Record<string, Value>)[column.id] = value;
       patch.set(row.id, entry);
-      step.push({ rowId: row.id, columnId: column.id, before, after: value });
+      step.push({
+        rowId: row.id,
+        columnId: column.id,
+        before: was,
+        after: value,
+      });
     }
     const ids = inserts.map(() => crypto.randomUUID());
     for (const id of ids)
@@ -189,6 +204,8 @@ export function useSheet({
       step,
       patch,
       label,
+      "sheet",
+      before,
     );
   }
 
@@ -248,11 +265,22 @@ export function useSheet({
     const tsv = parseTsv(data.replace(/\r?\n$/, ""));
     if (!tsv.length) return;
     try {
-      const changes: Change[] = [];
-      const inserts: Record<string, Value>[] = [];
       const one = tsv.length === 1 && tsv[0].length === 1;
       const height = one ? range.r1 - range.r0 + 1 : tsv.length;
       const width = one ? range.c1 - range.c0 + 1 : tsv[0].length;
+      // Pasting wider than the table adds columns, typed from what was pasted.
+      const fresh: TableColumn[] = [];
+      for (let c = columns.length; c < range.c0 + width; c++) {
+        const values = tsv.map((line) => line[c - range.c0] ?? "");
+        fresh.push({
+          id: crypto.randomUUID(),
+          name: t("newColumnNumber", { number: c + 1 }),
+          type: detectColumnType(values),
+        } as TableColumn);
+      }
+      const cols = [...columns, ...fresh];
+      const changes: Change[] = [];
+      const inserts: Record<string, Value>[] = [];
       let cut = false;
       for (let i = 0; i < height; i++) {
         const r = range.r0 + i;
@@ -260,14 +288,13 @@ export function useSheet({
         for (let j = 0; j < width; j++) {
           const c = range.c0 + j;
           const cell = (one ? tsv[0][0] : tsv[i][j]) ?? "";
-          if (c >= columns.length || columns[c].type === "last_updated")
-            continue;
+          if (cols[c].type === "last_updated") continue;
           if (r < rows.length) {
             if (writable(r, c))
-              changes.push({ r, c, value: parseTableInput(columns[c], cell) });
+              changes.push({ r, c, value: parseTableInput(cols[c], cell) });
           } else if (!hasMore) {
-            const value = parseTableInput(columns[c], cell);
-            if (value !== null) added[columns[c].id] = value;
+            const value = parseTableInput(cols[c], cell);
+            if (value !== null) added[cols[c].id] = value;
           } else cut = true;
         }
         if (r >= rows.length && !hasMore) inserts.push(added);
@@ -279,6 +306,8 @@ export function useSheet({
         inserts.length
           ? t("added", { count: inserts.length })
           : t("updated", { count: changes.length }),
+        cols,
+        fresh.length ? () => addColumns(fresh) : undefined,
       );
     } catch (error) {
       toast.error(tableError(error, te));

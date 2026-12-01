@@ -12325,7 +12325,13 @@
         "op": {
           "contains": "Enthält",
           "equals": "Ist",
-          "empty": "Ist leer"
+          "empty": "Ist leer",
+          "starts_with": "Beginnt mit",
+          "not_equals": "Ist nicht",
+          "gt": "Größer als",
+          "lt": "Kleiner als",
+          "after": "Nach",
+          "before": "Vor"
         },
         "sortedBy": "Sortiert nach {column} {direction, select, asc {↑} other {↓}}",
         "removeSort": "Sortierung entfernen",
@@ -12342,7 +12348,8 @@
         "shownOf": "{shown} von {total} Zeilen",
         "offline": "Offline, neuer Versuch",
         "addColumn": "Spalte hinzufügen",
-        "renameColumn": "Spalte umbenennen"
+        "renameColumn": "Spalte umbenennen",
+        "newColumnNumber": "Spalte {number}"
       },
       "sheetCutRows": "Dieses Blatt hat {count, number} Datenzeilen. Nur die ersten {limit, number} werden importiert.",
       "sheetCutColumns": "Dieses Blatt hat {count, number} Spalten. Nur die ersten {limit, number} werden importiert.",

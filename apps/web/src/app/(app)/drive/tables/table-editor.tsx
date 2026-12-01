@@ -457,6 +457,17 @@ function TableWorkspace({
           dataTableService.batch(table.id, request),
         )
       ).rows,
+    addColumns: async (fresh) => {
+      const latest = latestTable();
+      await mutate(
+        "columns",
+        {
+          version: latest.version,
+          columns: [...latest.columns, ...fresh],
+        },
+        (body) => dataTableService.update(table.id, body),
+      );
+    },
     applied,
   });
   /** The rows of the selected range, for "Ask an agent". */
@@ -596,11 +607,14 @@ function TableWorkspace({
   }
   const filters = definition.filters ?? [];
   function filterText(filter: (typeof filters)[number]): string {
-    return filter.operator === "empty"
-      ? t("isEmpty")
-      : Array.isArray(filter.value)
-        ? filter.value.join(", ")
-        : tableValueText(filter.value ?? null);
+    if (filter.operator === "empty") return t("isEmpty");
+    const value = Array.isArray(filter.value)
+      ? filter.value.join(", ")
+      : tableValueText(filter.value ?? null);
+    const sign = { not_equals: "≠ ", gt: "> ", lt: "< ", starts_with: "…" }[
+      filter.operator as string
+    ];
+    return `${sign ?? ""}${value}${filter.operator === "starts_with" ? "…" : ""}`;
   }
   function handleDefinition(next: TableView["definition"]) {
     setDefinition(next);
@@ -1259,7 +1273,17 @@ function TableWorkspace({
           current={filters.find((f) => f.columnId === filterFor.id)}
           onClose={() => setFilterFor(null)}
           onApply={(filter) => {
-            const others = filters.filter((f) => f.columnId !== filterFor.id);
+            // A greater-than and a less-than on one column make a range; any
+            // other filter replaces the column's own.
+            const range = (op: string) => op === "gt" || op === "lt";
+            const others = filters.filter(
+              (f) =>
+                f.columnId !== filterFor.id ||
+                (filter &&
+                  range(f.operator) &&
+                  range(filter.operator) &&
+                  f.operator !== filter.operator),
+            );
             setFilterFor(null);
             setFilterDraft("");
             handleDefinition({

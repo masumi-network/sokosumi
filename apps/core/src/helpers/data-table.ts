@@ -985,7 +985,25 @@ export async function queryTableRows(
       terms.push(
         PrismaRaw.sql`r.values -> ${filter.columnId} = ${JSON.stringify(filter.value ?? null)}::jsonb`,
       );
-    else if (
+    else if (filter.operator === "not_equals")
+      // A row with no value is not equal to anything, so it stays.
+      terms.push(
+        PrismaRaw.sql`(r.values -> ${filter.columnId} IS NULL OR r.values -> ${filter.columnId} <> ${JSON.stringify(filter.value ?? null)}::jsonb)`,
+      );
+    else if (filter.operator === "starts_with")
+      terms.push(
+        PrismaRaw.sql`lower(r.values ->> ${filter.columnId}) LIKE lower(${`${String(filter.value ?? "").replace(/[\\%_]/g, "\\$&")}%`})`,
+      );
+    else if (filter.operator === "gt" || filter.operator === "lt") {
+      // Numbers compare as numbers, dates (YYYY-MM-DD) as text, which orders the same.
+      const sign =
+        filter.operator === "gt" ? PrismaRaw.sql`>` : PrismaRaw.sql`<`;
+      terms.push(
+        typeof filter.value === "number"
+          ? PrismaRaw.sql`(jsonb_typeof(r.values -> ${filter.columnId}) = 'number' AND (r.values ->> ${filter.columnId})::numeric ${sign} ${filter.value}::numeric)`
+          : PrismaRaw.sql`(jsonb_typeof(r.values -> ${filter.columnId}) = 'string' AND r.values ->> ${filter.columnId} ${sign} ${String(filter.value ?? "")})`,
+      );
+    } else if (
       table.columns.find((column) => column.id === filter.columnId)?.type ===
       "multiple_select"
     ) {

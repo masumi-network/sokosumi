@@ -12325,7 +12325,13 @@
         "op": {
           "contains": "Contiene",
           "equals": "Es",
-          "empty": "Está vacío"
+          "empty": "Está vacío",
+          "starts_with": "Empieza por",
+          "not_equals": "No es",
+          "gt": "Mayor que",
+          "lt": "Menor que",
+          "after": "Después de",
+          "before": "Antes de"
         },
         "sortedBy": "Ordenado por {column} {direction, select, asc {↑} other {↓}}",
         "removeSort": "Quitar orden",
@@ -12342,7 +12348,8 @@
         "shownOf": "{shown} de {total} filas",
         "offline": "Sin conexión, reintentando",
         "addColumn": "Añadir columna",
-        "renameColumn": "Renombrar columna"
+        "renameColumn": "Renombrar columna",
+        "newColumnNumber": "Columna {number}"
       },
       "sheetCutRows": "Esta hoja tiene {count, number} filas de datos. Solo se importarán las primeras {limit, number}.",
       "sheetCutColumns": "Esta hoja tiene {count, number} columnas. Solo se importarán las primeras {limit, number}.",

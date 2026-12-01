@@ -15,19 +15,35 @@ import { parseTableInput, tableError } from "./table-value";
 
 type Filter = NonNullable<TableView["definition"]["filters"]>[number];
 
-/** Operators each column type offers: Core filters by equals, contains and empty. */
+/** Operators each column type offers. */
 function operators(column: TableColumn): Filter["operator"][] {
   switch (column.type) {
     case "text":
     case "long_text":
     case "url":
     case "email":
-      return ["contains", "equals", "empty"];
+      return ["contains", "starts_with", "equals", "not_equals", "empty"];
     case "multiple_select":
       return ["contains", "empty"];
+    case "number":
+    case "date":
+      return ["equals", "gt", "lt", "empty"];
+    case "single_select":
+      return ["equals", "not_equals", "empty"];
     default:
       return ["equals", "empty"];
   }
+}
+/** The word for an operator: dates read after and before, numbers greater and less. */
+export function operatorKey(
+  column: Pick<TableColumn, "type">,
+  op: Filter["operator"],
+) {
+  return column.type === "date" && (op === "gt" || op === "lt")
+    ? op === "gt"
+      ? "after"
+      : "before"
+    : op;
 }
 
 /** One filter on one column: an operator and a value, applied to the view. */
@@ -60,7 +76,10 @@ export function SheetFilterDialog({
       if (operator === "empty")
         return onApply({ columnId: column.id, operator });
       const typed =
-        operator === "equals"
+        operator === "equals" ||
+        operator === "not_equals" ||
+        operator === "gt" ||
+        operator === "lt"
           ? parseTableInput(column, value)
           : column.type === "multiple_select"
             ? [value]
@@ -97,7 +116,7 @@ export function SheetFilterDialog({
           >
             {ops.map((op) => (
               <option key={op} value={op}>
-                {t(`sheet.op.${op}`)}
+                {t(`sheet.op.${operatorKey(column, op)}`)}
               </option>
             ))}
           </select>

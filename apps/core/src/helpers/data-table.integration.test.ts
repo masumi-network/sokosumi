@@ -484,6 +484,56 @@ describe.runIf(enabled)("native tables PostgreSQL invariants", () => {
     });
     expect(second.rows.map((row) => row.values[numberId])).toEqual([10]);
   });
+  it("filters by greater, less, not equal and prefix", async () => {
+    const table = await createDataTable(actor, input());
+    await batchTableRows(
+      actor,
+      table.id,
+      tableBatchSchema.parse({
+        key: randomUUID(),
+        insert: [
+          { values: { [nameId]: "Acme", [numberId]: 10 } },
+          { values: { [nameId]: "Acorn", [numberId]: 2 } },
+          { values: { [nameId]: "Beta_x", [numberId]: 1 } },
+          { values: { [nameId]: "Gamma" } },
+        ],
+      }),
+    );
+    const names = async (filter: {
+      columnId: string;
+      operator: "gt" | "lt" | "not_equals" | "starts_with";
+      value: string | number;
+    }) =>
+      (
+        await queryTableRows(actor, table.id, {
+          filters: [filter],
+          sort: { columnId: nameId, direction: "asc" },
+        })
+      ).rows.map((row) => row.values[nameId]);
+    expect(
+      await names({ columnId: numberId, operator: "gt", value: 1 }),
+    ).toEqual(["Acme", "Acorn"]);
+    expect(
+      await names({ columnId: numberId, operator: "lt", value: 10 }),
+    ).toEqual(["Acorn", "Beta_x"]);
+    expect(
+      await names({ columnId: nameId, operator: "not_equals", value: "Acme" }),
+    ).toEqual(["Acorn", "Beta_x", "Gamma"]);
+    expect(
+      await names({ columnId: nameId, operator: "starts_with", value: "ac" }),
+    ).toEqual(["Acme", "Acorn"]);
+    // LIKE wildcards in the prefix are literal.
+    expect(
+      await names({
+        columnId: nameId,
+        operator: "starts_with",
+        value: "Beta_",
+      }),
+    ).toEqual(["Beta_x"]);
+    expect(
+      await names({ columnId: nameId, operator: "starts_with", value: "%" }),
+    ).toEqual([]);
+  });
   it("filters tags by whole option, while text keeps substring matching", async () => {
     const tagsId = randomUUID();
     const table = await createDataTable(
