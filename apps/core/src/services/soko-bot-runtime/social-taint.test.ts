@@ -1749,4 +1749,175 @@ describe("R11-B taintedOwnerPostOps opt-in social post taint boundary", () => {
       ),
     ).rejects.toThrow(SokoBotRuntimeValidationError);
   });
+
+  it("refuses out-of-scope update_social_post and update_social_posts during scoped cmo:production turns while resolving parent videoOf links, skipping media reads before rejection, failing closed on empty entryIds, and allowing in-scope posts and normal chat turns", async () => {
+    const VERSION_ID = "01960001-0001-7001-8001-0000000000f1";
+    const COPY_POST_ID = "01960001-0001-7001-8001-000000000043";
+    const prodClientTurnId = `cmo:production:${BOT_ID}:1795249520088:1:0`;
+    const authorized: AuthorizedSokoBotRuntime = {
+      ...makeAuthorized({ versionId: "cmo-v25-r11b", source: "EVENT" }),
+      turn: {
+        ...makeAuthorized({ versionId: "cmo-v25-r11b", source: "EVENT" }).turn,
+        clientTurnId: prodClientTurnId,
+      },
+    };
+    const runtime = makeRuntime(authorized);
+
+    turnFindUniqueMock.mockResolvedValue({
+      ...makeTurnRow({ source: "EVENT" }),
+      clientTurnId: prodClientTurnId,
+    });
+    let snapshotEntryIds: string[] = ["entry-new"];
+    runtimeEventFindFirstMock.mockImplementation(
+      async (args?: { where?: { type?: string } }) =>
+        args?.where?.type === "cmo.production.snapshot"
+          ? {
+              data: {
+                versionId: VERSION_ID,
+                approvedAtMs: 1_795_249_520_088,
+                postRevisions: {},
+                entryIds: snapshotEntryIds,
+              },
+            }
+          : null,
+    );
+    socialPostFindManyMock.mockImplementation(
+      async (args?: { where?: { id?: { in?: string[] } } }) => {
+        const ids = args?.where?.id?.in;
+        const rows = [
+          {
+            id: POST_ID,
+            planning: {
+              id: "entry-new",
+              title: "Scoped launch post",
+              format: "post",
+            },
+          },
+          {
+            id: COPY_POST_ID,
+            planning: {
+              id: "entry-new-copy",
+              title: "Scoped video copy",
+              format: "talking_video",
+              videoOf: POST_ID,
+            },
+          },
+          {
+            id: SECOND_POST_ID,
+            planning: {
+              id: "entry-untouched",
+              title: "Untouched existing draft",
+              format: "post",
+            },
+          },
+        ];
+        return ids ? rows.filter((row) => ids.includes(row.id)) : rows;
+      },
+    );
+    socialUpdateMock.mockResolvedValue(
+      makePost({ id: POST_ID, status: "DRAFT", revision: 2 }),
+    );
+
+    // Out-of-scope single update_social_post is rejected BEFORE resolveSocialPostMedia
+    await expect(
+      executeSocialTool(
+        runtime,
+        toolInput("update_social_post", {
+          projectId: PROJECT_ID,
+          postId: SECOND_POST_ID,
+          revision: 1,
+          text: "Rewritten untouched post",
+        }),
+        authorized,
+      ),
+    ).rejects.toThrow(
+      "This production run is scoped only to changed calendar entries; leave untouched posts alone.",
+    );
+    expect(runtime.resolveSocialPostMedia).not.toHaveBeenCalled();
+    expect(socialUpdateMock).not.toHaveBeenCalled();
+
+    // Persisted video copy whose planning.videoOf points to parent SocialPost UUID is allowed
+    socialUpdateMock.mockResolvedValueOnce(
+      makePost({ id: COPY_POST_ID, status: "DRAFT", revision: 2 }),
+    );
+    await expect(
+      executeSocialTool(
+        runtime,
+        toolInput("update_social_post", {
+          projectId: PROJECT_ID,
+          postId: COPY_POST_ID,
+          revision: 1,
+          text: "Updated video copy",
+        }),
+        authorized,
+      ),
+    ).resolves.toMatchObject({ id: COPY_POST_ID });
+
+    // Mixed batch update_social_posts saves in-scope POST_ID and refuses out-of-scope SECOND_POST_ID
+    const batchResult = (await executeSocialTool(
+      runtime,
+      toolInput("update_social_posts", {
+        projectId: PROJECT_ID,
+        posts: [
+          { postId: POST_ID, revision: 1, text: "Updated scoped launch post" },
+          {
+            postId: SECOND_POST_ID,
+            revision: 1,
+            text: "Untouched existing draft",
+          },
+        ],
+      }),
+      authorized,
+    )) as {
+      saved: { postId: string }[];
+      refused: { postId: string; problem: string }[];
+    };
+    expect(batchResult.saved).toEqual([
+      expect.objectContaining({ postId: POST_ID }),
+    ]);
+    expect(batchResult.refused).toEqual([
+      {
+        postId: SECOND_POST_ID,
+        problem:
+          "This production run is scoped only to changed calendar entries; leave untouched posts alone.",
+      },
+    ]);
+
+    // Explicit empty entryIds fails closed on update_social_post
+    snapshotEntryIds = [];
+    await expect(
+      executeSocialTool(
+        runtime,
+        toolInput("update_social_post", {
+          projectId: PROJECT_ID,
+          postId: POST_ID,
+          revision: 1,
+          text: "Blocked by empty scope",
+        }),
+        authorized,
+      ),
+    ).rejects.toThrow(
+      "This production run is scoped only to changed calendar entries; leave untouched posts alone.",
+    );
+
+    // Normal CHAT turn remains unrestricted even for entry-untouched
+    const chatAuthorized = makeAuthorized({ versionId: "cmo-v25-r11b" });
+    const chatRuntime = makeRuntime(chatAuthorized);
+    turnFindUniqueMock.mockResolvedValue(makeTurnRow());
+    socialUpdateMock.mockResolvedValueOnce(
+      makePost({ id: SECOND_POST_ID, status: "DRAFT", revision: 2 }),
+    );
+    await expect(
+      executeSocialTool(
+        chatRuntime,
+        toolInput("update_social_post", {
+          projectId: PROJECT_ID,
+          postId: SECOND_POST_ID,
+          revision: 1,
+          text: "Edited in chat",
+        }),
+        chatAuthorized,
+      ),
+    ).resolves.toMatchObject({ id: SECOND_POST_ID });
+  });
 });
