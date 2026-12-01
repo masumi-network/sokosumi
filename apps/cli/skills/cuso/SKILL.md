@@ -3,7 +3,7 @@ name: cuso
 description: "Use when hiring, onboarding, or operating Cuso (CMO.xyz by Sumico, Inc.) through the dedicated CMO.xyz MCP server at https://mcp.cmo.xyz without opening a web dashboard."
 compatibility: "Works with any MCP client that supports Streamable HTTP MCP servers."
 metadata:
-  source: sokosumi-cli
+  source: masumi-network
   product: "CMO.xyz"
   assistant: "Cuso"
   publisher: "Sumico, Inc."

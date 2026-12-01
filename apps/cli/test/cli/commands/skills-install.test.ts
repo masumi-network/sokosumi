@@ -90,7 +90,7 @@ test("every bundled Skill, cuso too, carries our marker and is recognised", () =
   for (const name of BUNDLED) {
     assert.match(
       skillText(join(bundled, name)),
-      /^ {2}source: sokosumi-cli$/m,
+      /^ {2}source: masumi-network$/m,
       name,
     );
     assert.ok(isSokosumiSkill(join(bundled, name), name), name);
@@ -311,9 +311,9 @@ test("update refreshes an installed cuso from before the marker, with the real b
   cpSync(join(bundled, "cuso"), cuso, { recursive: true });
   writeFileSync(
     join(cuso, "SKILL.md"),
-    `${skillText(cuso).replace(/^ {2}source: sokosumi-cli\n/m, "")}\nOld body.\n`,
+    `${skillText(cuso).replace(/^ {2}source: masumi-network\n/m, "")}\nOld body.\n`,
   );
-  assert.doesNotMatch(skillText(cuso), /source: sokosumi-cli/);
+  assert.doesNotMatch(skillText(cuso), /source: masumi-network/);
   const sokosumi = join(home, ".agents/skills/sokosumi");
   cpSync(join(bundled, "sokosumi"), sokosumi, { recursive: true });
   writeFileSync(join(sokosumi, "stale.md"), "old");

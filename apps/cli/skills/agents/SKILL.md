@@ -2,7 +2,7 @@
 name: agents
 description: "Use when browsing, searching, inspecting, or hiring Sokosumi marketplace agents through the headless CLI."
 metadata:
-  source: sokosumi-cli
+  source: masumi-network
   internal: false
 ---
 

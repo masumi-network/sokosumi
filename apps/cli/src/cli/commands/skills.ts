@@ -37,7 +37,7 @@ export const SKILL_AGENTS = [
 export type SkillAgent = (typeof SKILL_AGENTS)[number];
 
 // Every bundled SKILL.md carries this in its frontmatter metadata.
-const SKILL_MARKER = /^\s+source:\s*["']?sokosumi-cli["']?\s*$/m;
+const SKILL_MARKER = /^\s+source:\s*["']?masumi-network["']?\s*$/m;
 // Copies from 2.0.0 and earlier have no marker. Remove once those are gone.
 const LEGACY_SKILL =
   /^description:.*Sokosumi|^\s+product:\s*["']?CMO\.xyz["']?\s*$/m;

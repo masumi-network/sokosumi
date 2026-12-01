@@ -133,7 +133,7 @@ sokosumi skills install --agent cursor --skill all --project
 - Without a terminal and without `--agent` or `--yes`, it installs nothing and prints the agent folders it found and how to choose.
 - It prints each Skill with its path. Running it again replaces our copies. A Skill of the same name from somewhere else is left alone and reported as skipped.
 
-Every bundled `SKILL.md` carries `source: sokosumi-cli` in its frontmatter `metadata`. `skills install` and `sokosumi update` only replace a copy whose name matches and that carries this marker (copies from 2.0.0 and earlier are matched by their description).
+Every bundled `SKILL.md` carries `source: masumi-network` in its frontmatter `metadata`. `skills install` and `sokosumi update` only replace a copy whose name matches and that carries this marker (copies from 2.0.0 and earlier are matched by their description). The value names the publisher, not the product, because the `cuso` Skill must not mention Sokosumi.
 
 ## Update
 

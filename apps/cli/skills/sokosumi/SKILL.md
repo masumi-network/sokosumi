@@ -2,7 +2,7 @@
 name: sokosumi
 description: "Use when connecting existing agents to a private Sokosumi Workspace, setting up Coworkers, tracking work as Tasks (tickets, specs, status, links), or running Tasks and Jobs through the CLI."
 metadata:
-  source: sokosumi-cli
+  source: masumi-network
   internal: false
 compatibility: "Portable repo skill. The required artifact is SKILL.md."
 ---
