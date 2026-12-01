@@ -330,18 +330,32 @@ describe.runIf(enabled)("schedule readers and deleters per Network", () => {
   });
 
   it("rows 9 to 11: the admin console and the Calendar show Mainnet's schedules only", async () => {
+    // One schedule in Mainnet, two in Preprod: a count of the wrong Network
+    // differs.
     await seedNetworkSchedule(world, "preprod", world.bots.personal);
+    await seedNetworkSchedule(world, "preprod", world.bots.personal);
+    // A failing bot is on the attention list too.
+    await prisma.sokoBot.update({
+      where: { id: world.bots.personal },
+      data: { consecutiveTurnFailures: 1 },
+    });
     expect(
       (await plane().getForAdmin(world.bots.personal)).schedules.map(
         (schedule) => schedule.id,
       ),
     ).toEqual([world.schedules.personal]);
-    expect(
-      (await plane().listForAdmin(world.bots.personal)).items.map((bot) => [
-        bot.id,
-        bot._count.schedules,
-      ]),
-    ).toEqual([[world.bots.personal, 1]]);
+    const fleet = await plane().listForAdmin(world.bots.personal);
+    const counts = (bots: typeof fleet.items) =>
+      bots
+        .filter((bot) => bot.id === world.bots.personal)
+        .map((bot) => [bot.id, bot._count.schedules]);
+    expect({
+      page: counts(fleet.items),
+      attention: counts(fleet.summary.attention),
+    }).toEqual({
+      page: [[world.bots.personal, 1]],
+      attention: [[world.bots.personal, 1]],
+    });
     const { items } = await readSokoBot({
       workspaceId: world.personalWorkspaceId,
       userId: world.memberId,
