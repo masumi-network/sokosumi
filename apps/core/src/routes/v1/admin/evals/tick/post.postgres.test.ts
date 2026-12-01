@@ -169,16 +169,12 @@ async function state(runId: string) {
 }
 
 /** Where this Core runs, as `evalEnvironment()` reads it. */
-function runOn(where: "mainnet" | "preprod" | "preview" | "local") {
+function runOn(where: "mainnet" | "preview" | "local") {
   vi.stubEnv(
     "VERCEL_ENV",
-    where === "mainnet" || where === "preprod"
-      ? "production"
-      : where === "preview"
-        ? "preview"
-        : "",
+    where === "mainnet" ? "production" : where === "preview" ? "preview" : "",
   );
-  env.NETWORK = where === "preprod" ? "Preprod" : "Mainnet";
+  env.NETWORK = "Mainnet";
 }
 
 describe.skipIf(!enabled)("POST /admin/evals/tick on PostgreSQL", () => {
@@ -263,7 +259,6 @@ describe.skipIf(!enabled)("POST /admin/evals/tick on PostgreSQL", () => {
   it.each([
     ["preview", 0],
     ["local", 0],
-    ["preprod", 0],
     ["mainnet", 1],
   ] as const)(
     "on %s, a regressed daily run sends %i regression emails",

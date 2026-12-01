@@ -31,7 +31,8 @@ type CrossingKey<Child, Parent> = readonly [
 // the event's id and its Network tag (ticket 54). The owners are the Core
 // deletion flows that delete the parent and do the key's work themselves as
 // well (ticket 26). An empty list means none does: no Core flow deletes a
-// Coworker, and task_event_charge's two actions are the database's alone.
+// Coworker, and task_event_charge's two actions are the database's alone,
+// as are the actions on the link from a delegation to its Job.
 export const NETWORK_TO_SHARED_KEYS = [
   ["Transaction", ["userId"], "user", "Cascade", "Cascade", true, ["user"]],
   ["credit_bucket", ["userId"], "user", "Cascade", "Cascade", true, ["user"]],
@@ -200,6 +201,15 @@ export const NETWORK_TO_SHARED_KEYS = [
     "task_event_charge",
     ["taskEventId", "network"],
     "taskEvent",
+    "Cascade",
+    "NoAction",
+    false,
+    [],
+  ],
+  [
+    "soko_bot_delegation_job",
+    ["delegationId", "network"],
+    "soko_bot_delegation",
     "Cascade",
     "NoAction",
     false,

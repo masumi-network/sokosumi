@@ -352,6 +352,15 @@ function classifyGatedV1Route(
       mount: "/v1/projects/:id/competitors",
     };
   }
+  if (
+    path === "/projects/:id/trends" ||
+    path.startsWith("/projects/:id/trends/")
+  ) {
+    return {
+      family: "Trend Radar",
+      mount: "/v1/projects/:id/trends",
+    };
+  }
   if (method === "POST" && path === "/contact-lists/:id/find") {
     return { family: "Contacts", mount: "POST /v1/contact-lists/:id/find" };
   }
@@ -1253,7 +1262,8 @@ describe.runIf(enabled && !onSplitLayout)(
         },
         project_competitors_write: {
           status: 200,
-          statementCount: 22,
+          // Competitor writes also sync handles into the Trend Radar watchlist.
+          statementCount: 29,
           providers: [],
         },
         contact_list_find_write: {
@@ -1575,6 +1585,9 @@ describe.skipIf(!enabled)(
       expect(
         countsByMount.get("/v1/projects/:id/competitors"),
       ).toBeGreaterThanOrEqual(8);
+      expect(
+        countsByMount.get("/v1/projects/:id/trends"),
+      ).toBeGreaterThanOrEqual(6);
       expect(countsByMount.get("POST /v1/contact-lists/:id/find")).toBe(1);
       expect(countsByMount.get("POST /v1/contacts/:id/enrich")).toBe(1);
       expect(countsByMount.get("/v1/cmo")).toBeGreaterThanOrEqual(50);
@@ -1813,6 +1826,7 @@ describe.skipIf(!enabled)(
       projectsRouter.get("/:id/seo/__probe-28-1", probe);
       projectsRouter.get("/:id/image-studio/__probe-28-1", probe);
       projectsRouter.get("/:id/competitors/__probe-28-1", probe);
+      projectsRouter.get("/:id/trends/__probe-28-1", probe);
       v1AgentRouter.get("/__probe-28-1", probe);
 
       // Re-mount into a test app so Hono's router compiles the added probes.
@@ -1842,6 +1856,7 @@ describe.skipIf(!enabled)(
           `/v1/projects/${PROJECT_ID}/competitors/__probe-28-1`,
           ADMIN_OAUTH_TOKEN,
         ],
+        [`/v1/projects/${PROJECT_ID}/trends/__probe-28-1`, ADMIN_OAUTH_TOKEN],
         ["/v1/image-studio-agent/__probe-28-1", seeded.agentToken],
       ];
 
@@ -2510,6 +2525,7 @@ describe.skipIf(!enabled)(
         ["GET", `/v1/projects/${PROJECT_ID}/image-studio`],
         ["GET", "/v1/image-studio-agent/products"],
         ["GET", `/v1/projects/${PROJECT_ID}/competitors`],
+        ["GET", `/v1/projects/${PROJECT_ID}/trends/watchlist`],
         ["POST", `/v1/contact-lists/${LIST_ID}/find`],
         ["POST", `/v1/contacts/${CONTACT_ID}/enrich`],
         ["GET", "/v1/cmo/cusos"],
@@ -2570,6 +2586,7 @@ describe.skipIf(!enabled)(
           ["GET", "/v1/image-studio/catalog"],
           ["GET", `/v1/projects/${PROJECT_ID}/image-studio`],
           ["GET", `/v1/projects/${PROJECT_ID}/competitors`],
+          ["GET", `/v1/projects/${PROJECT_ID}/trends/watchlist`],
           ["POST", `/v1/contact-lists/${LIST_ID}/find`],
           ["POST", `/v1/contacts/${CONTACT_ID}/enrich`],
           ["GET", "/v1/cmo/cusos"],

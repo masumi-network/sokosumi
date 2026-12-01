@@ -22,6 +22,7 @@ import {
   ownerAuthoritySchema,
   parseOwnerAuthority,
   SOKO_BOT_CMO_READ_CAPABILITIES,
+  SOKO_BOT_CMO_TREND_CAPABILITIES,
   SOKO_BOT_DIRECT_READ_CAPABILITIES,
   SOKO_BOT_TAINTED_OWN_POST_CAPABILITIES,
   SOKO_BOT_TAINTED_OWNER_UNSENT_POST_CAPABILITIES,
@@ -494,6 +495,7 @@ function readOnlyCapabilities(): ReadonlySet<string> {
     [
       ...SOKO_BOT_DIRECT_READ_CAPABILITIES,
       ...SOKO_BOT_CMO_READ_CAPABILITIES,
+      ...SOKO_BOT_CMO_TREND_CAPABILITIES,
       "find_coworkers",
       "list_social_comments",
       "read_seo",

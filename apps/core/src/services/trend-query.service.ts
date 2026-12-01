@@ -97,6 +97,7 @@ export interface ListProjectBreakoutsFilters {
   hookType?: TrendHookType;
   formatArchetype?: TrendFormatArchetype;
   includeNichePeers?: boolean;
+  requirePattern?: boolean;
   windowDays?: number;
   limit?: number;
   now?: Date;
@@ -384,8 +385,10 @@ export async function listProjectBreakouts(
     await resolveProjectAccessibleAccounts(projectId, includeNichePeers);
   if (allAccountIds.length === 0) return [];
 
-  const hasPatternFilter =
-    filters.hookType !== undefined || filters.formatArchetype !== undefined;
+  const requirePattern =
+    filters.requirePattern === true ||
+    filters.hookType !== undefined ||
+    filters.formatArchetype !== undefined;
 
   const freshnessFilter: Prisma.TrendPostWhereInput =
     filters.platform === "meta_ads"
@@ -408,7 +411,7 @@ export async function listProjectBreakouts(
             ],
           };
 
-  const patternFilter: Prisma.TrendPostWhereInput = hasPatternFilter
+  const patternFilter: Prisma.TrendPostWhereInput = requirePattern
     ? {
         pattern: {
           is: {
@@ -539,6 +542,9 @@ export async function listProjectRisingFormats(
   return detectRisingFormats(observations, now).slice(0, limit);
 }
 
+const UUID_RE =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 /**
  * Reads full breakout post detail (including extracted pattern and transcript),
  * strictly enforcing that the post's `TrendAccount` is in the Project's active
@@ -549,6 +555,7 @@ export async function getProjectTrendPostDetail(
   trendPostId: string,
   options: GetProjectTrendPostDetailOptions = {},
 ): Promise<ProjectTrendPostDetailDto | null> {
+  if (!UUID_RE.test(trendPostId)) return null;
   const includeNichePeers = options.includeNichePeers ?? true;
   const { watchedAccountIds, allAccountIds } =
     await resolveProjectAccessibleAccounts(projectId, includeNichePeers);

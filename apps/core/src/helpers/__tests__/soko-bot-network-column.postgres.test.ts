@@ -6,7 +6,7 @@ import {
 } from "@sokosumi/database/sql-tables";
 import { describe, expect, it } from "vitest";
 
-import { withFixtureSchemas } from "@/test/split-layout";
+import { onSplitLayout, withFixtureSchemas } from "@/test/split-layout";
 
 const enabled =
   process.env.RUN_DATABASE_INTEGRATION_TESTS === "true" &&
@@ -34,6 +34,13 @@ describe.skipIf(!enabled)("Soko Bot network migration", () => {
     await withFixtureSchemas(async (tx) => {
       // Recreate the old layout on the disposable worker database. Rollback
       // restores the original columns, rows and catalog after the test.
+      // The later Job link references the delegation's (id, network) pair.
+      const physical = createSqlTables({ ...layout, preprodOn: onSplitLayout });
+      for (const network of ["mainnet", "preprod"] as const) {
+        if (network === "preprod" && !onSplitLayout) continue;
+        await tx.$executeRaw`ALTER TABLE ${physical.netTable(network, "soko_bot_delegation_job")}
+          DROP CONSTRAINT "soko_bot_delegation_job_delegationId_network_fkey"`;
+      }
       for (const table of TABLES) {
         await tx.$executeRaw`ALTER TABLE ${sharedTable(table)} DROP COLUMN "network"`;
       }

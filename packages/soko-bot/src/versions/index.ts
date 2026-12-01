@@ -12,12 +12,15 @@ import { composeSokoBotPersona, type SokoBotPersona } from "../persona.js";
 import {
   isSokoBotCmoCapability,
   isSokoBotCmoReadCapability,
+  isSokoBotCmoTrendCapability,
   isSokoBotCompetitorCapability,
   SOKO_BOT_CMO_CAPABILITIES,
+  SOKO_BOT_CMO_TREND_CAPABILITIES,
   SOKO_BOT_COMPETITOR_CAPABILITIES,
   type SokoBotCapability,
 } from "../policy.js";
 import { SOKO_BOT_TOOL_DESCRIPTIONS } from "../tool-contracts.js";
+import { cmoUsesTrendRadar } from "../trends.js";
 import {
   renderWritingSkill,
   WEEKLY_ADAPTATION_WRITING_SKILL,
@@ -550,6 +553,7 @@ export function applyVersionCapabilities(
     (capability) =>
       capability !== "read_skill" &&
       !isSokoBotCmoCapability(capability) &&
+      !isSokoBotCmoTrendCapability(capability) &&
       !(cmo && isSokoBotCompetitorCapability(capability)) &&
       !messagingTools.includes(capability) &&
       // Only a small packet (v38) has a map for read_context to read from.
@@ -580,6 +584,7 @@ export function applyVersionCapabilities(
             (!isSokoBotCmoReadCapability(capability) ||
               cmoReadsOnDemand(version.skills)),
         ),
+        ...(cmoUsesTrendRadar(version) ? SOKO_BOT_CMO_TREND_CAPABILITIES : []),
         ...SOKO_BOT_COMPETITOR_CAPABILITIES,
       ]
     : [...allowed, ...skillReads];
