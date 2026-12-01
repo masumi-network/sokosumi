@@ -65,16 +65,19 @@ export function seoAnalysisBatchChildren(
     throw badRequest("Choose each shared goal once from the audited pages");
   if (input.setupGoal && !inScope(input.setupGoal.pageId))
     throw badRequest("Set a goal for one of the audited pages");
-  // Each focus page starts its own paid audit, so the per-audit URL check cannot see two encodings of one page.
-  const focusKeys = focus.flatMap((id) => {
+  const plan = seoAuditPlan(scopePages, focus);
+  // Each focus page starts its own paid audit, so the per-audit URL check cannot see two encodings of one page:
+  // a focus page in one audit and a secondary page in another one.
+  const auditKeys = [
+    ...new Set(plan.audits.flatMap((audit) => audit.pageIds)),
+  ].flatMap((id) => {
     const page = scopePages.find((item) => item.id === id);
     return page ? [seoPageComparisonKey(page.url)] : [];
   });
-  if (new Set(focusKeys).size !== focusKeys.length)
+  if (new Set(auditKeys).size !== auditKeys.length)
     throw badRequest(
       "Select each audit page once, including equivalent URL encodings",
     );
-  const plan = seoAuditPlan(scopePages, focus);
   const pagesOf = (ids: string[]) =>
     ids.flatMap((id) => {
       const page = scopePages.find((item) => item.id === id);

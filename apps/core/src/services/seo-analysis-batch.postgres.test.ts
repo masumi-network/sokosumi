@@ -881,6 +881,39 @@ describe.skipIf(!enabled)("SEO focus-page full audits", () => {
     expect(await analyses()).toEqual([]);
   });
 
+  it("refuses a focus page whose other encoding joins another focus page's audit", async () => {
+    const about = await addProjectSeoPage(actor, {
+      url: "https://a.example.test/about",
+      relationship: "primary",
+    });
+    // The same page in another encoding, attached to the home page's audit.
+    const encoded = await addProjectSeoPage(actor, {
+      url: "https://a.example.test/%61bout",
+      relationship: "related",
+      relatedToPageId: ids.aHome,
+    });
+    try {
+      expect(encoded.id).not.toBe(about.id);
+      const response = await request(
+        fullAudit({
+          pageIds: [ids.aHome, about.id, encoded.id],
+          primaryPageIds: [ids.aHome, about.id],
+        }),
+      );
+      expect(response.status).toBe(400);
+      expect((await response.json()).message).toBe(
+        "Select each audit page once, including equivalent URL encodings",
+      );
+      expect(await analyses()).toEqual([]);
+      // The request debits no credit: a paid audit charges through its Task, so no Task means no charge.
+      expect(await prisma.task.count({ where: { workspaceId } })).toBe(0);
+    } finally {
+      await prisma.projectSeoPage.deleteMany({
+        where: { id: { in: [about.id, encoded.id] } },
+      });
+    }
+  });
+
   it("refuses a page goal outside the selected pages", async () => {
     const response = await request(
       fullAudit({
