@@ -273,6 +273,13 @@ jobs:
           PG_DUMP: docker exec postgres pg_dump
         run: packages/database/scripts/split-network-layout.sh "postgresql://user:password@localhost:5432/sokosumi"
 
+      # The deploy guard on the real split layout: it works in a copy of this
+      # database and drops it, so the steps below see the database unchanged.
+      - name: Test the network deploy guard on the split layout
+        env:
+          NETWORK_DEPLOY_SPLIT_LAYOUT_TEST_DATABASE_URL: "postgresql://user:password@localhost:5432/sokosumi"
+        run: pnpm --filter @sokosumi/database exec vitest run src/helpers/network-deploy.postgres.test.ts --passWithNoTests=false
+
       # Every file not on the pending list, as `Test Core PostgreSQL` runs
       # them: Vitest's exit code is the verdict.
       - name: Test against PostgreSQL on the split layout
@@ -357,6 +364,13 @@ jobs:
         env:
           JOB_SYNC_TEST_DATABASE_URL: "postgresql://user:password@localhost:5432/sokosumi"
         run: pnpm --filter @sokosumi/database exec vitest run src/helpers/job-sync.postgres.test.ts
+
+      # The deploy guard and the three-step deploy, on fixture migration
+      # sets. Each test creates its own database in this server and drops it.
+      - name: Test the network deploy against PostgreSQL
+        env:
+          NETWORK_DEPLOY_TEST_DATABASE_URL: "postgresql://user:password@localhost:5432/sokosumi"
+        run: pnpm --filter @sokosumi/database exec vitest run src/helpers/network-deploy.postgres.test.ts --passWithNoTests=false
 
       # Prisma applies an older-dated pending folder without warning, so each
       # folder a PR adds must be stamped after the newest one on its base

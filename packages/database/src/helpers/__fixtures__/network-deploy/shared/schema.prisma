@@ -1,0 +1,14 @@
+// Test fixture: the `shared` set of network-deploy.postgres.test.ts.
+datasource db {
+  provider = "postgresql"
+}
+
+enum FixtureKind {
+  ONE
+  TWO
+}
+
+model FixtureShared {
+  id   String      @id
+  kind FixtureKind
+}

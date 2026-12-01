@@ -1,0 +1,9 @@
+// Test fixture: the Network set of network-deploy.postgres.test.ts.
+datasource db {
+  provider = "postgresql"
+}
+
+model FixtureNetwork {
+  id   String  @id
+  note String?
+}
