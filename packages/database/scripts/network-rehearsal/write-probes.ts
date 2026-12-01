@@ -643,6 +643,33 @@ export function writeProbes(): ProbeSet {
       ],
       [fire("history_transaction_sync", ...all)],
     );
+    const [chargeEvent, chargeDebit] = [id(), id()];
+    const charge = q("task_event_charge");
+    world.push(
+      sql`INSERT INTO shared."taskEvent"(id, "taskId", "updatedAt", network)
+          VALUES (${chargeEvent}, ${t0}, now(), ${net})`,
+      sql`INSERT INTO ${raw(q("Transaction"))}(id, amount, "updatedAt") VALUES (${chargeDebit}, -1, now())`,
+    );
+    probe(
+      net,
+      "task_event_charge",
+      [],
+      [
+        write(
+          "insert",
+          sql`INSERT INTO ${raw(charge)}("taskEventId", network, "transactionId")
+              VALUES (${chargeEvent}, ${net}, ${chargeDebit})`,
+        ),
+        write(
+          "update",
+          sql`UPDATE ${raw(charge)} SET "transactionId" = "transactionId" WHERE "taskEventId" = ${chargeEvent}`,
+        ),
+        del(
+          sql`DELETE FROM ${raw(charge)} WHERE "taskEventId" = ${chargeEvent}`,
+        ),
+      ],
+      [fire("history_task_event_charge_sync", ...all)],
+    );
     probe(
       net,
       "CreditCost",

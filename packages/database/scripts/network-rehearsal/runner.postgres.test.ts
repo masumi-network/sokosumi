@@ -268,6 +268,14 @@ describe.skipIf(!databaseUrl)(
       expect(report).toMatch(
         /every planned firing for (\d+) of \1 original user triggers and (\d+) of \2 Preprod copies/,
       );
+      expect(report).toContain(
+        "every planned firing for 52 of 52 original user triggers and 11 of 11 Preprod copies",
+      );
+      for (const network of ["mainnet", "preprod"]) {
+        expect(report).toContain(
+          `"${network}"."task_event_charge"."history_task_event_charge_sync" | Covered: 6/6`,
+        );
+      }
       expect(report).toContain("Every user trigger fired as planned | PASS");
       expect(report).toContain("Role memberships | PASS");
       expect(report).toContain(
