@@ -119,15 +119,17 @@ function makeCall(
 }
 
 describe("adSettingsPageLabel", () => {
-  it("returns Channels page for CMO versions and Ads page for personal Soko Bot versions", () => {
+  it("returns Channels page for CMO versions and Ads page for personal, missing, or unknown versions", () => {
     expect(adSettingsPageLabel("cmo-v30")).toBe("Channels page");
     expect(adSettingsPageLabel("v40")).toBe("Ads page");
     expect(adSettingsPageLabel("v42")).toBe("Ads page");
     expect(adSettingsPageLabel(null)).toBe("Ads page");
+    expect(adSettingsPageLabel(undefined)).toBe("Ads page");
+    expect(adSettingsPageLabel("unknown-v99")).toBe("Ads page");
   });
 });
 
-describe("executeAdsTool page labels", () => {
+describe("executeAdsTool profile-specific messages", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mocks.requireAdsAccess.mockResolvedValue({
@@ -138,13 +140,81 @@ describe("executeAdsTool page labels", () => {
     mocks.getProjectAdMarketProfile.mockResolvedValue(null);
   });
 
-  it.each([
-    ["cmo-v30", "Channels page"],
-    ["v40", "Ads page"],
-    ["v42", "Ads page"],
-  ] as const)(
-    "uses %s page label (%s) across all four ad tool messages",
-    async (versionId, expectedPage) => {
+  it("uses CMO-accurate wording across all four ad tool messages", async () => {
+    const authorized = makeAuthorized("cmo-v30");
+    const runtime = makeRuntime();
+
+    const emptyAccounts = await executeAdsTool(
+      runtime,
+      makeCall("list_ad_accounts", { projectId: PROJECT_ID }),
+      authorized,
+    );
+    expect(emptyAccounts).toEqual({
+      accounts: [],
+      note: "No ad account is connected to this Project. A person connects one on the Channels page; you never connect Google Ads or Meta Ads yourself.",
+    });
+
+    const emptyMarket = await executeAdsTool(
+      runtime,
+      makeCall("get_market_keywords", { projectId: PROJECT_ID }),
+      authorized,
+    );
+    expect(emptyMarket).toEqual({
+      keywords: [],
+      note: "No Market profile is set for this Project; keyword numbers are not set up yet.",
+    });
+
+    mocks.listProjectAdAccounts.mockResolvedValue([
+      {
+        id: META_ACCOUNT_ID,
+        provider: "meta_ads",
+        externalAccountId: "act_123",
+        name: "Meta Account",
+        currency: "USD",
+      },
+    ]);
+
+    await expect(
+      executeAdsTool(
+        runtime,
+        makeCall("create_ad_campaign", {
+          projectId: PROJECT_ID,
+          accountId: META_ACCOUNT_ID,
+          name: "Launch",
+          dailyBudget: 25,
+          google: SEARCH_SPEC,
+        }),
+        authorized,
+      ),
+    ).rejects.toThrow(
+      new SokoBotRefusedUnsentError(
+        "Meta campaigns are not created with this tool; manage them in Meta Ads Manager.",
+      ),
+    );
+
+    await expect(
+      executeAdsTool(
+        runtime,
+        makeCall("edit_ad_campaign", {
+          projectId: PROJECT_ID,
+          accountId: META_ACCOUNT_ID,
+          campaignId: "123",
+          name: "Launch",
+          dailyBudget: 25,
+          google: SEARCH_SPEC,
+        }),
+        authorized,
+      ),
+    ).rejects.toThrow(
+      new SokoBotRefusedUnsentError(
+        "Meta campaigns are not edited with this tool; manage them in Meta Ads Manager.",
+      ),
+    );
+  });
+
+  it.each(["v40", "v42", null, "unknown-v99"] as const)(
+    "keeps Ads page wording for non-CMO version %s across all four ad tool messages",
+    async (versionId) => {
       const authorized = makeAuthorized(versionId);
       const runtime = makeRuntime();
 
@@ -155,7 +225,7 @@ describe("executeAdsTool page labels", () => {
       );
       expect(emptyAccounts).toEqual({
         accounts: [],
-        note: `No ad account is connected to this Project. A person connects one on the ${expectedPage}; you never connect Google Ads or Meta Ads yourself.`,
+        note: "No ad account is connected to this Project. A person connects one on the Ads page; you never connect Google Ads or Meta Ads yourself.",
       });
 
       const emptyMarket = await executeAdsTool(
@@ -165,7 +235,7 @@ describe("executeAdsTool page labels", () => {
       );
       expect(emptyMarket).toEqual({
         keywords: [],
-        note: `No Market profile is set for this Project. A person sets one on the ${expectedPage}'s Market tab.`,
+        note: "No Market profile is set for this Project. A person sets one on the Ads page's Market tab.",
       });
 
       mocks.listProjectAdAccounts.mockResolvedValue([
@@ -192,7 +262,7 @@ describe("executeAdsTool page labels", () => {
         ),
       ).rejects.toThrow(
         new SokoBotRefusedUnsentError(
-          `Meta campaigns can be created on the ${expectedPage}`,
+          "Meta campaigns can be created on the Ads page",
         ),
       );
 
@@ -211,7 +281,7 @@ describe("executeAdsTool page labels", () => {
         ),
       ).rejects.toThrow(
         new SokoBotRefusedUnsentError(
-          `Meta campaigns are edited on the ${expectedPage}`,
+          "Meta campaigns are edited on the Ads page",
         ),
       );
     },

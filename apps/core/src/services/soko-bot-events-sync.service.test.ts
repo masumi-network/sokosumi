@@ -1022,7 +1022,7 @@ describe("SokoBotEventsSyncService", () => {
       },
     ]);
     expect(message).toContain(
-      "If the Coworker declined or is at capacity, never re-assign or re-create the same Task for them; report plainly to the owner and offer options.",
+      "If the Coworker declined or is at capacity, never restart it with reply_to_task READY, re-assign, or re-create the same Task for them; report plainly to the owner and offer options.",
     );
   });
 

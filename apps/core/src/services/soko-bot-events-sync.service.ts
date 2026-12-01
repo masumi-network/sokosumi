@@ -372,7 +372,7 @@ export function buildEventMessage(
       : []),
     ...(changes.some((change) => change.kind === "TASK")
       ? [
-          "Read each Task with get_task_status. INPUT_REQUIRED: answer the Coworker with reply_to_task (status READY) when the answer is in the task, project, or memory; otherwise ask the owner one question. FAILED: decide between reply_to_task READY with guidance, a new linked Task, or reporting. If the Coworker declined or is at capacity, never re-assign or re-create the same Task for them; report plainly to the owner and offer options. COMPLETED: check the result and create linked follow-up Tasks when the request called for them. Compare the credits charged with what the owner approved and say plainly if it went over.",
+          "Read each Task with get_task_status. INPUT_REQUIRED: answer the Coworker with reply_to_task (status READY) when the answer is in the task, project, or memory; otherwise ask the owner one question. FAILED: decide between reply_to_task READY with guidance, a new linked Task, or reporting. If the Coworker declined or is at capacity, never restart it with reply_to_task READY, re-assign, or re-create the same Task for them; report plainly to the owner and offer options. COMPLETED: check the result and create linked follow-up Tasks when the request called for them. Compare the credits charged with what the owner approved and say plainly if it went over.",
         ]
       : []),
     ...(changes.some((change) => change.kind === "JOB")
