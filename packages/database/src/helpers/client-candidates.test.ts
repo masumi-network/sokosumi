@@ -14,7 +14,14 @@ import {
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import {
+  afterAll,
+  beforeAll,
+  describe,
+  expect,
+  it,
+  onTestFinished,
+} from "vitest";
 import placement from "../../prisma/network-tables.json" with { type: "json" };
 import {
   assertNoCandidateImports,
@@ -46,6 +53,9 @@ interface CandidateClients {
 }
 
 const ROOT = fileURLToPath(new URL("../..", import.meta.url));
+// CI on 2026-12-01 hit 120 s for deterministic generation and 65 s for prepared-input checks.
+const CLIENT_CANDIDATE_TIMEOUT_MS = 360_000;
+const INTERRUPTION_MARKER_TIMEOUT_MS = 120_000;
 const SIDES = ["shared", "network"] as const;
 const PRISMA = path.join(ROOT, "node_modules/prisma/build/index.js");
 const TSX = path.join(ROOT, "node_modules/tsx/dist/loader.mjs");
@@ -106,7 +116,7 @@ function cli(
       "--config",
       path.join(root, `prisma.${side}.config.ts`),
     ],
-    { cwd, encoding: "utf8", timeout: 30_000 },
+    { cwd, encoding: "utf8", timeout: CLIENT_CANDIDATE_TIMEOUT_MS },
   );
 }
 function run(root: string, preload?: string) {
@@ -118,7 +128,7 @@ function run(root: string, preload?: string) {
       TSX,
       path.join(root, "scripts/generate-client-candidates.ts"),
     ],
-    { cwd: root, encoding: "utf8", timeout: 60_000 },
+    { cwd: root, encoding: "utf8", timeout: CLIENT_CANDIDATE_TIMEOUT_MS },
   );
 }
 function assertSet(actual: string[], expected: string[]) {
@@ -134,10 +144,12 @@ beforeAll(() => {
     shared: hashDirectory(candidate(ROOT, "shared")),
     network: hashDirectory(candidate(ROOT, "network")),
   };
-}, 60_000);
+}, CLIENT_CANDIDATE_TIMEOUT_MS);
 afterAll(() => rmSync(scratch, { recursive: true, force: true }));
 
-describe("restricted client candidates", () => {
+describe("restricted client candidates", {
+  timeout: CLIENT_CANDIDATE_TIMEOUT_MS,
+}, () => {
   it("retains canonical headers and exact projected declarations", () => {
     expect(() => renderCandidateInput([], "", "../../prisma-shared")).toThrow(
       "canonical",
@@ -231,7 +243,7 @@ describe("restricted client candidates", () => {
         expect(input).toContain(expectedHeader);
       }
     }
-  }, 30_000);
+  });
 
   it("compiles every real model, retained field and boundary with attributed diagnostics", () => {
     for (const side of SIDES) {
@@ -476,7 +488,7 @@ describe("restricted client candidates", () => {
         rmSync(probe, { recursive: true, force: true });
       }
     }
-  }, 60_000);
+  });
 
   it("checks candidate presence, exact enum sets and prepared-input mutations", () => {
     const root = makeCopy();
@@ -575,7 +587,7 @@ describe("restricted client candidates", () => {
           hashDirectory(candidate(root, side)).files,
         ),
       ).toEqual([]);
-  }, 60_000);
+  });
 
   it("generates deterministic clients and confines real mixed-file scalar edits to their owner", () => {
     for (const side of SIDES) {
@@ -627,7 +639,7 @@ describe("restricted client candidates", () => {
         ),
       ).toEqual([]);
     }
-  }, 120_000);
+  });
 
   it("selects explicit prepared inputs from either cwd and refuses every database command before URL access", () => {
     const root = makeCopy();
@@ -698,7 +710,7 @@ describe("restricted client candidates", () => {
     expect(
       cli(root, "shared", ["migrate", "status"], root, tripwire).stderr,
     ).toContain("Client subsets allow only generate/validate");
-  }, 60_000);
+  });
 
   it("fails on stale subsets before generation and repairs stale candidate files", () => {
     const root = makeCopy();
@@ -725,7 +737,7 @@ describe("restricted client candidates", () => {
         hashDirectory(candidate(root, "shared")).files,
       ),
     ).toEqual([]);
-  }, 60_000);
+  });
 
   it("reports child failure and deterministic interruption, then recovers complete outputs", async () => {
     const root = makeCopy();
@@ -771,37 +783,57 @@ describe("restricted client candidates", () => {
       output += data.toString();
     });
     const exited = new Promise((resolve) =>
-      child.once("exit", (code, signal) => resolve({ code, signal })),
+      child.once("close", (code, signal) => resolve({ code, signal })),
     );
     let watcher: ReturnType<typeof watch> | undefined;
+    let killTimer: ReturnType<typeof setTimeout> | undefined;
+    async function cleanup() {
+      watcher?.close();
+      clearTimeout(killTimer);
+      if (child.exitCode === null && child.signalCode === null)
+        child.kill("SIGKILL");
+      await exited;
+    }
+    onTestFinished(cleanup);
     try {
       await new Promise<void>((resolve, reject) => {
-        const timer = setTimeout(() => {
-          watcher?.close();
-          reject(new Error("Missing interruption marker"));
-        }, 30_000);
-        watcher = watch(root, () => {
-          if (existsSync(marker)) {
-            clearTimeout(timer);
-            watcher?.close();
-            resolve();
-          }
-        });
-        if (existsSync(marker)) {
+        function finish(error?: Error) {
           clearTimeout(timer);
-          watcher.close();
-          resolve();
+          clearInterval(poll);
+          watcher?.close();
+          child.off("exit", handleExit);
+          child.off("error", finish);
+          if (error) reject(error);
+          else resolve();
         }
+        function checkMarker() {
+          if (existsSync(marker)) finish();
+        }
+        function handleExit() {
+          finish(
+            existsSync(marker)
+              ? undefined
+              : new Error("Child exited before interruption marker"),
+          );
+        }
+        watcher = watch(root, checkMarker);
+        watcher.once("error", finish);
+        const timer = setTimeout(
+          () => finish(new Error("Missing interruption marker")),
+          INTERRUPTION_MARKER_TIMEOUT_MS,
+        );
+        const poll = setInterval(checkMarker, 100);
+        child.once("exit", handleExit);
+        child.once("error", finish);
+        checkMarker();
       });
+      killTimer = setTimeout(() => child.kill("SIGKILL"), 1_000);
       child.kill("SIGTERM");
       expect(await exited).toEqual({ code: null, signal: "SIGTERM" });
       expect(output).not.toContain("Generated both");
       expect(existsSync(candidate(root, "network"))).toBe(false);
     } finally {
-      watcher?.close();
-      if (child.exitCode === null && child.signalCode === null)
-        child.kill("SIGTERM");
-      await exited;
+      await cleanup();
     }
     generateClientCandidates(root);
     for (const side of SIDES)
@@ -811,7 +843,7 @@ describe("restricted client candidates", () => {
           hashDirectory(candidate(root, side)).files,
         ),
       ).toEqual([]);
-  }, 90_000);
+  });
 
   it("resolves production imports including aliases and transitive barrels", () => {
     const root = path.join(scratch, "inventory");
@@ -849,5 +881,5 @@ describe("restricted client candidates", () => {
     }
     writeFileSync(path.join(root, "src/entry.ts"), "export interface Clear {}");
     assertNoCandidateImports(inventoryCandidateImports(root, ["src/entry.ts"]));
-  }, 30_000);
+  });
 });
