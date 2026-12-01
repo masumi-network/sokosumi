@@ -1,0 +1,9 @@
+generator client {
+  provider        = "prisma-client"
+  output          = "__OUTPUT__"
+  previewFeatures = ["partialIndexes", "strictUndefinedChecks", "views"]
+}
+
+datasource db {
+  provider = "postgresql"
+}
