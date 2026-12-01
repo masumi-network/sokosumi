@@ -10080,6 +10080,7 @@
         "reorderHandle": "Reorder {name}. Drag, or press the up and down arrow keys.",
         "mute": "Mute",
         "unmute": "Unmute",
+        "settings": "Settings",
         "roomMenu": "Chat actions for {name}",
         "actionFailed": "Could not update this chat. Try again.",
         "archiveHint": "Hides the channel for everyone. Restore it later from Archived in the sidebar.",
