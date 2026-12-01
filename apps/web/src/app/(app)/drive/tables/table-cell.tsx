@@ -441,6 +441,7 @@ export function TableCell({
     <td
       ref={cell}
       id={id}
+      data-row={row.id}
       data-column={column.id}
       role="gridcell"
       aria-selected={active}
@@ -586,6 +587,7 @@ export function TableUpdatedCell({
   return (
     <td
       id={id}
+      data-row={row.id}
       data-column={columnId}
       role="gridcell"
       aria-selected={active}

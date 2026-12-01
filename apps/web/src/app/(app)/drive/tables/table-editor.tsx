@@ -69,6 +69,14 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import {
+  ContextMenu,
+  ContextMenuContent,
+  ContextMenuItem,
+  ContextMenuSeparator,
+  ContextMenuShortcut,
+  ContextMenuTrigger,
+} from "@/components/ui/context-menu";
+import {
   Dialog,
   DialogContent,
   DialogDescription,
@@ -102,6 +110,7 @@ import { dataTableService } from "@/lib/services/data-table.client";
 import { cn } from "@/lib/utils";
 import { withEditableTextSize } from "@/lib/utils/editable-text-size";
 import { moveIdToSlot } from "@/lib/utils/move-id";
+import { SheetStatus } from "./sheet-status";
 import { TableAppendCsv } from "./table-append-csv";
 import { TableCell, TableUpdatedCell } from "./table-cell";
 import { TableColumnDialog } from "./table-column-dialog";
@@ -118,6 +127,7 @@ import {
 } from "./table-value";
 import { encodeTableXlsx } from "./table-xlsx";
 import { useColumnLayout } from "./use-column-layout";
+import { useSheet } from "./use-sheet";
 
 /**
  * Toolbar controls: 40px where a finger lands, and the 32px the Files toolbar
@@ -499,6 +509,20 @@ function TableWorkspace({
     displayedRows.map((row) => row.id),
     columns.map((column) => column.id),
   );
+  const sheet = useSheet({
+    grid,
+    rows: displayedRows,
+    columns,
+    readOnly: !!table.archivedAt || archivedRows,
+    hasMore: !!rows.data?.nextCursor || !!cursor,
+    getRows: () =>
+      cache.getQueryData<typeof rows.data>(rowsKey)?.rows ?? displayedRows,
+    run,
+    send: (body, slot) =>
+      mutate(slot, body, (request) =>
+        dataTableService.batch(table.id, request),
+      ),
+  });
   function handleFit(columnId: string) {
     const width = fitGridColumn(grid.current, columnId);
     if (width !== null) columnLayout.setWidth(columnId, width);
@@ -1162,412 +1186,508 @@ function TableWorkspace({
           </AlertDescription>
         </Alert>
       )}
-      <div
-        className={cn(DRIVE_SURFACE_PANEL_CLASS, "min-w-0")}
-        style={
-          {
-            "--sheet-sticky": `${ROW_NUMBER_WIDTH + (columns[0] ? columnWidth(columns[0]) : 0)}px`,
-          } as CSSProperties
-        }
-      >
-        <DndContext
-          sensors={sensors}
-          collisionDetection={sameKindCollision}
-          onDragStart={handleDragStart}
-          onDragEnd={handleDragEnd}
-          onDragCancel={() => setDragLabel(null)}
-          accessibility={{
-            announcements,
-            screenReaderInstructions: { draggable: t("dnd.instructions") },
-          }}
-        >
-          {/* Bounded to the viewport on both axes, so the horizontal scrollbar
+      <ContextMenu>
+        <ContextMenuTrigger asChild>
+          <div
+            {...sheet.props}
+            className={cn(DRIVE_SURFACE_PANEL_CLASS, "min-w-0")}
+            style={
+              {
+                "--sheet-sticky": `${ROW_NUMBER_WIDTH + (columns[0] ? columnWidth(columns[0]) : 0)}px`,
+              } as CSSProperties
+            }
+          >
+            <DndContext
+              sensors={sensors}
+              collisionDetection={sameKindCollision}
+              onDragStart={handleDragStart}
+              onDragEnd={handleDragEnd}
+              onDragCancel={() => setDragLabel(null)}
+              accessibility={{
+                announcements,
+                screenReaderInstructions: { draggable: t("dnd.instructions") },
+              }}
+            >
+              {/* Bounded to the viewport on both axes, so the horizontal scrollbar
           and the sticky header stay in reach on a tall table. Fixed layout:
           every column is exactly its saved width, whatever its content. The
           scroll padding keeps a focused cell clear of the sticky header and
           the sticky first columns. */}
-          <Table
-            ref={grid}
-            role="grid"
-            aria-describedby={`${gridId}-keys`}
-            className="table-fixed border-separate border-spacing-0"
-            style={{ width: gridWidth }}
-            containerClassName={cn("max-h-[80dvh]", GRID_SCROLL_CONTAINER)}
-          >
-            <caption className="sr-only">{table.title}</caption>
-            <colgroup>
-              <col style={{ width: ROW_NUMBER_WIDTH }} />
-              {columns.map((column) => (
-                <col key={column.id} style={{ width: columnWidth(column) }} />
-              ))}
-            </colgroup>
-            <TableHeader className="bg-card-background sticky top-0 z-20">
-              <TableRowShell className="hover:bg-transparent">
-                <TableHead className="bg-card-background sticky start-0 z-10 border-e border-b px-0">
-                  <div className="flex items-center justify-center">
-                    <Checkbox
-                      aria-label={t("selectAll")}
-                      checked={
-                        !rows.data?.rows.length || !selected.length
-                          ? false
-                          : selected.length === rows.data.rows.length
-                            ? true
-                            : "indeterminate"
-                      }
-                      onCheckedChange={(checked) =>
-                        setSelected(
-                          checked
-                            ? (rows.data?.rows.map((row) => row.id) ?? [])
-                            : [],
-                        )
-                      }
+              <Table
+                ref={grid}
+                role="grid"
+                aria-describedby={`${gridId}-keys`}
+                className="table-fixed border-separate border-spacing-0"
+                style={{ width: gridWidth }}
+                containerClassName={cn("max-h-[80dvh]", GRID_SCROLL_CONTAINER)}
+              >
+                <caption className="sr-only">{table.title}</caption>
+                <colgroup>
+                  <col style={{ width: ROW_NUMBER_WIDTH }} />
+                  {columns.map((column) => (
+                    <col
+                      key={column.id}
+                      style={{ width: columnWidth(column) }}
                     />
-                  </div>
-                </TableHead>
-                {columns.map((column, columnIndex) => (
-                  <Reorderable
-                    key={column.id}
-                    item={{ kind: "column", id: column.id }}
-                    disabled={!!table.archivedAt || pending}
-                  >
-                    {({ ref, listeners, isDragging, isOver }) => (
-                      <TableHead
-                        ref={ref}
-                        scope="col"
-                        data-column={column.id}
-                        className={cn(
-                          "group/head bg-card-background relative border-e border-b ps-2 pe-3",
-                          columnIndex === 0 && GRID_STICKY_FIRST_COLUMN,
-                          isDragging && "opacity-50",
-                          isOver && "bg-muted",
-                        )}
+                  ))}
+                </colgroup>
+                <TableHeader className="bg-card-background sticky top-0 z-20">
+                  <TableRowShell className="hover:bg-transparent">
+                    <TableHead className="bg-card-background sticky start-0 z-10 border-e border-b px-0">
+                      <div className="flex items-center justify-center">
+                        <Checkbox
+                          aria-label={t("selectAll")}
+                          checked={
+                            !rows.data?.rows.length || !selected.length
+                              ? false
+                              : selected.length === rows.data.rows.length
+                                ? true
+                                : "indeterminate"
+                          }
+                          onCheckedChange={(checked) =>
+                            setSelected(
+                              checked
+                                ? (rows.data?.rows.map((row) => row.id) ?? [])
+                                : [],
+                            )
+                          }
+                        />
+                      </div>
+                    </TableHead>
+                    {columns.map((column, columnIndex) => (
+                      <Reorderable
+                        key={column.id}
+                        item={{ kind: "column", id: column.id }}
+                        disabled={!!table.archivedAt || pending}
                       >
-                        <div className="relative flex min-w-0 items-center gap-1">
-                          {column.type === "last_updated" && (
-                            <Clock
-                              aria-hidden
-                              className="text-muted-foreground size-3.5 shrink-0"
-                            />
-                          )}
-                          <span
-                            data-fit
-                            className="text-muted-foreground min-w-0 flex-1 truncate"
-                            title={column.description || column.name}
+                        {({ ref, listeners, isDragging, isOver }) => (
+                          <TableHead
+                            ref={ref}
+                            scope="col"
+                            data-column={column.id}
+                            className={cn(
+                              "group/head bg-card-background relative border-e border-b ps-2 pe-3",
+                              columnIndex === 0 && GRID_STICKY_FIRST_COLUMN,
+                              isDragging && "opacity-50",
+                              isOver && "bg-muted",
+                            )}
                           >
-                            {column.name}
-                          </span>
-                          {/* Over the end of the name with a pointer, where it
+                            <div className="relative flex min-w-0 items-center gap-1">
+                              {column.type === "last_updated" && (
+                                <Clock
+                                  aria-hidden
+                                  className="text-muted-foreground size-3.5 shrink-0"
+                                />
+                              )}
+                              <span
+                                data-fit
+                                className="text-muted-foreground min-w-0 flex-1 truncate"
+                                title={column.description || column.name}
+                              >
+                                {column.name}
+                              </span>
+                              {/* Over the end of the name with a pointer, where it
                           shows only on hover; beside it on touch, where it
                           always shows. */}
-                          <div
-                            className={cn(
-                              "bg-card-background flex shrink-0 items-center pointer-fine:absolute pointer-fine:inset-y-0 pointer-fine:end-0",
-                              GRID_HEAD_CHROME,
-                            )}
-                          >
-                            {!table.archivedAt && (
-                              <ReorderHandle
-                                label={t("reorderColumn", {
-                                  column: column.name,
-                                })}
-                                listeners={listeners}
-                                axis="x"
-                                onMove={(step) =>
-                                  handleColumnStep(column.id, step)
-                                }
-                              />
-                            )}
-                            <DropdownMenu>
-                              <DropdownMenuTrigger asChild>
-                                <Button
-                                  variant="ghost"
-                                  size="icon"
-                                  className="text-muted-foreground size-10 shrink-0 md:size-8"
-                                  aria-label={t("columnMenu", {
-                                    column: column.name,
-                                  })}
-                                >
-                                  <MoreHorizontal className="size-4" />
-                                </Button>
-                              </DropdownMenuTrigger>
-                              <DropdownMenuContent>
-                                <DropdownMenuItem
-                                  onClick={() => setColumn(column)}
-                                >
-                                  {t("editColumn")}
-                                </DropdownMenuItem>
-                                <DropdownMenuItem
-                                  onClick={() =>
-                                    handleColumnStep(column.id, -1)
-                                  }
-                                >
-                                  {t("moveLeft")}
-                                </DropdownMenuItem>
-                                <DropdownMenuItem
-                                  onClick={() => handleColumnStep(column.id, 1)}
-                                >
-                                  {t("moveRight")}
-                                </DropdownMenuItem>
-                                <DropdownMenuItem
-                                  onClick={() =>
-                                    handleDefinition({
-                                      ...definition,
-                                      sort: {
-                                        columnId: column.id,
-                                        direction: "asc",
-                                      },
-                                    })
-                                  }
-                                >
-                                  {t("sortAscending")}
-                                </DropdownMenuItem>
-                                <DropdownMenuItem
-                                  onClick={() =>
-                                    handleDefinition({
-                                      ...definition,
-                                      sort: {
-                                        columnId: column.id,
-                                        direction: "desc",
-                                      },
-                                    })
-                                  }
-                                >
-                                  {t("sortDescending")}
-                                </DropdownMenuItem>
+                              <div
+                                className={cn(
+                                  "bg-card-background flex shrink-0 items-center pointer-fine:absolute pointer-fine:inset-y-0 pointer-fine:end-0",
+                                  GRID_HEAD_CHROME,
+                                )}
+                              >
                                 {!table.archivedAt && (
-                                  <>
-                                    <DropdownMenuSeparator />
-                                    <DropdownMenuCheckboxItem
-                                      checked={cellWrap(column) !== "clip"}
-                                      onCheckedChange={(checked) =>
-                                        columnLayout.setWrap(column.id, checked)
+                                  <ReorderHandle
+                                    label={t("reorderColumn", {
+                                      column: column.name,
+                                    })}
+                                    listeners={listeners}
+                                    axis="x"
+                                    onMove={(step) =>
+                                      handleColumnStep(column.id, step)
+                                    }
+                                  />
+                                )}
+                                <DropdownMenu>
+                                  <DropdownMenuTrigger asChild>
+                                    <Button
+                                      variant="ghost"
+                                      size="icon"
+                                      className="text-muted-foreground size-10 shrink-0 md:size-8"
+                                      aria-label={t("columnMenu", {
+                                        column: column.name,
+                                      })}
+                                    >
+                                      <MoreHorizontal className="size-4" />
+                                    </Button>
+                                  </DropdownMenuTrigger>
+                                  <DropdownMenuContent>
+                                    <DropdownMenuItem
+                                      onClick={() => setColumn(column)}
+                                    >
+                                      {t("editColumn")}
+                                    </DropdownMenuItem>
+                                    <DropdownMenuItem
+                                      onClick={() =>
+                                        handleColumnStep(column.id, -1)
                                       }
                                     >
-                                      {t("wrapText")}
-                                    </DropdownMenuCheckboxItem>
-                                    <DropdownMenuItem
-                                      onClick={() => handleFit(column.id)}
-                                    >
-                                      {t("fitColumn")}
+                                      {t("moveLeft")}
                                     </DropdownMenuItem>
-                                  </>
-                                )}
-                              </DropdownMenuContent>
-                            </DropdownMenu>
-                          </div>
-                        </div>
-                        {!table.archivedAt && (
-                          <ColumnResizeHandle
-                            label={t("resizeColumn", { column: column.name })}
-                            width={columnWidth(column)}
-                            onPreview={(width) =>
-                              columnLayout.preview(column.id, width)
-                            }
-                            onResize={(width) =>
-                              columnLayout.setWidth(column.id, width)
-                            }
-                            onFit={() => handleFit(column.id)}
-                          />
+                                    <DropdownMenuItem
+                                      onClick={() =>
+                                        handleColumnStep(column.id, 1)
+                                      }
+                                    >
+                                      {t("moveRight")}
+                                    </DropdownMenuItem>
+                                    <DropdownMenuItem
+                                      onClick={() =>
+                                        handleDefinition({
+                                          ...definition,
+                                          sort: {
+                                            columnId: column.id,
+                                            direction: "asc",
+                                          },
+                                        })
+                                      }
+                                    >
+                                      {t("sortAscending")}
+                                    </DropdownMenuItem>
+                                    <DropdownMenuItem
+                                      onClick={() =>
+                                        handleDefinition({
+                                          ...definition,
+                                          sort: {
+                                            columnId: column.id,
+                                            direction: "desc",
+                                          },
+                                        })
+                                      }
+                                    >
+                                      {t("sortDescending")}
+                                    </DropdownMenuItem>
+                                    {!table.archivedAt && (
+                                      <>
+                                        <DropdownMenuSeparator />
+                                        <DropdownMenuCheckboxItem
+                                          checked={cellWrap(column) !== "clip"}
+                                          onCheckedChange={(checked) =>
+                                            columnLayout.setWrap(
+                                              column.id,
+                                              checked,
+                                            )
+                                          }
+                                        >
+                                          {t("wrapText")}
+                                        </DropdownMenuCheckboxItem>
+                                        <DropdownMenuItem
+                                          onClick={() => handleFit(column.id)}
+                                        >
+                                          {t("fitColumn")}
+                                        </DropdownMenuItem>
+                                      </>
+                                    )}
+                                  </DropdownMenuContent>
+                                </DropdownMenu>
+                              </div>
+                            </div>
+                            {!table.archivedAt && (
+                              <ColumnResizeHandle
+                                label={t("resizeColumn", {
+                                  column: column.name,
+                                })}
+                                width={columnWidth(column)}
+                                onPreview={(width) =>
+                                  columnLayout.preview(column.id, width)
+                                }
+                                onResize={(width) =>
+                                  columnLayout.setWidth(column.id, width)
+                                }
+                                onFit={() => handleFit(column.id)}
+                              />
+                            )}
+                          </TableHead>
                         )}
-                      </TableHead>
-                    )}
-                  </Reorderable>
-                ))}
-              </TableRowShell>
-            </TableHeader>
-            <TableBody>
-              {displayedRows.map((row, rowIndex) => (
-                <Reorderable
-                  key={row.id}
-                  item={{ kind: "row", id: row.id }}
-                  disabled={!canMoveRows || pending}
-                >
-                  {({ ref, listeners, isDragging, isOver }) => (
-                    <TableRowShell
-                      ref={ref}
-                      className={cn(
-                        "group/row",
-                        isDragging && "opacity-50",
-                        isOver && "bg-muted",
-                      )}
-                      data-state={
-                        selected.includes(row.id) ? "selected" : undefined
-                      }
+                      </Reorderable>
+                    ))}
+                  </TableRowShell>
+                </TableHeader>
+                <TableBody>
+                  {displayedRows.map((row, rowIndex) => (
+                    <Reorderable
+                      key={row.id}
+                      item={{ kind: "row", id: row.id }}
+                      disabled={!canMoveRows || pending}
                     >
-                      <th
-                        scope="row"
-                        className={cn(
-                          GRID_ROW_BACKGROUND,
-                          GRID_STICKY_ROW_NUMBER,
-                          "border-e border-b p-0 align-top font-normal",
-                        )}
-                      >
-                        <div className="relative h-8">
-                          <span
+                      {({ ref, listeners, isDragging, isOver }) => (
+                        <TableRowShell
+                          ref={ref}
+                          className={cn(
+                            "group/row",
+                            isDragging && "opacity-50",
+                            isOver && "bg-muted",
+                          )}
+                          data-state={
+                            selected.includes(row.id) ? "selected" : undefined
+                          }
+                        >
+                          <th
+                            scope="row"
+                            data-row={row.id}
                             className={cn(
-                              "text-muted-foreground absolute inset-0 flex items-center justify-center text-xs tabular-nums",
-                              selected.length ? "opacity-0" : GRID_ROW_NUMBER,
+                              GRID_ROW_BACKGROUND,
+                              GRID_STICKY_ROW_NUMBER,
+                              "border-e border-b p-0 align-top font-normal",
                             )}
                           >
-                            {rowIndex + 1}
-                          </span>
-                          <div
-                            className={cn(
-                              "absolute inset-0 flex items-center justify-center gap-1",
-                              !selected.length && GRID_ROW_CHROME,
-                            )}
-                          >
-                            {canMoveRows ? (
-                              <ReorderHandle
-                                label={t("reorderRow")}
-                                listeners={listeners}
-                                axis="y"
-                                onMove={(step) => handleRowStep(row.id, step)}
+                            <div className="relative h-8">
+                              <span
+                                className={cn(
+                                  "text-muted-foreground absolute inset-0 flex items-center justify-center text-xs tabular-nums",
+                                  selected.length
+                                    ? "opacity-0"
+                                    : GRID_ROW_NUMBER,
+                                )}
+                              >
+                                {rowIndex + 1}
+                              </span>
+                              <div
+                                className={cn(
+                                  "absolute inset-0 flex items-center justify-center gap-1",
+                                  !selected.length && GRID_ROW_CHROME,
+                                )}
+                              >
+                                {canMoveRows ? (
+                                  <ReorderHandle
+                                    label={t("reorderRow")}
+                                    listeners={listeners}
+                                    axis="y"
+                                    onMove={(step) =>
+                                      handleRowStep(row.id, step)
+                                    }
+                                  />
+                                ) : (
+                                  <span
+                                    aria-hidden
+                                    className="size-7 shrink-0"
+                                  />
+                                )}
+                                <Checkbox
+                                  aria-label={t("selectRow")}
+                                  checked={selected.includes(row.id)}
+                                  onCheckedChange={(checked) =>
+                                    setSelected(
+                                      checked
+                                        ? [...selected, row.id]
+                                        : selected.filter(
+                                            (id) => id !== row.id,
+                                          ),
+                                    )
+                                  }
+                                />
+                              </div>
+                            </div>
+                          </th>
+                          {columns.map((column, columnIndex) => {
+                            const props = cellProps(rowIndex, columnIndex);
+                            const grid = {
+                              ...props,
+                              onActivate: () => {
+                                props.onActivate();
+                                sheet.activate(rowIndex, columnIndex);
+                              },
+                              className: cn(
+                                columnIndex === 0 &&
+                                  cn(
+                                    GRID_ROW_BACKGROUND,
+                                    GRID_STICKY_FIRST_COLUMN,
+                                  ),
+                                sheet.inRange(rowIndex, columnIndex) &&
+                                  "bg-accent",
+                              ),
+                            };
+                            return column.type === "last_updated" ? (
+                              <TableUpdatedCell
+                                key={column.id}
+                                {...grid}
+                                row={row}
+                                columnId={column.id}
                               />
                             ) : (
-                              <span aria-hidden className="size-7 shrink-0" />
-                            )}
-                            <Checkbox
-                              aria-label={t("selectRow")}
-                              checked={selected.includes(row.id)}
-                              onCheckedChange={(checked) =>
-                                setSelected(
-                                  checked
-                                    ? [...selected, row.id]
-                                    : selected.filter((id) => id !== row.id),
-                                )
-                              }
-                            />
-                          </div>
-                        </div>
-                      </th>
-                      {columns.map((column, columnIndex) => {
-                        const grid = {
-                          ...cellProps(rowIndex, columnIndex),
-                          className:
-                            columnIndex === 0
-                              ? cn(
-                                  GRID_ROW_BACKGROUND,
-                                  GRID_STICKY_FIRST_COLUMN,
-                                )
-                              : undefined,
-                        };
-                        return column.type === "last_updated" ? (
-                          <TableUpdatedCell
-                            key={column.id}
-                            {...grid}
-                            row={row}
-                            columnId={column.id}
-                          />
-                        ) : (
-                          <TableCell
-                            key={column.id}
-                            {...grid}
-                            column={column}
-                            row={row}
-                            onEditingChange={(editing) =>
-                              setEditingRows((previous) => {
-                                const next = { ...previous };
-                                const columns = new Set(
-                                  next[row.id]?.columns ?? [],
-                                );
-                                if (editing) columns.add(column.id);
-                                else columns.delete(column.id);
-                                if (columns.size)
-                                  next[row.id] = {
-                                    row: next[row.id]?.row ?? row,
-                                    columns: [...columns],
-                                  };
-                                else delete next[row.id];
-                                return next;
-                              })
-                            }
-                            disabled={!!table.archivedAt || !!row.archivedAt}
-                            onSave={(version, value) =>
-                              handleCell(row, column, version, value)
-                            }
-                            onTagClick={(tag) => handleTagClick(column, tag)}
-                            onHistory={() => {
-                              setHistoryCursor(undefined);
-                              setHistoryCell({
-                                rowId: row.id,
-                                columnId: column.id,
-                              });
-                              setDialog("history");
-                            }}
-                          />
-                        );
-                      })}
-                    </TableRowShell>
-                  )}
-                </Reorderable>
-              ))}
-            </TableBody>
-          </Table>
-          <p id={`${gridId}-keys`} hidden>
-            {t("gridKeys")}
-          </p>
-          <DragOverlay dropAnimation={null}>
-            {dragLabel !== null && (
-              <div className="bg-background max-w-64 cursor-grabbing truncate rounded-md border px-3 py-1.5 text-sm shadow-md">
-                {dragLabel}
-              </div>
-            )}
-          </DragOverlay>
-        </DndContext>
-        {rows.isPending ? (
-          <p role="status" className="p-6 text-sm">
-            {t("loading")}
-          </p>
-        ) : (
-          !displayedRows.length && (
-            <p className="text-muted-foreground p-8 text-center text-sm">
-              {/* A filter or archived-rows mode can hide rows; then the
+                              <TableCell
+                                key={column.id}
+                                {...grid}
+                                column={column}
+                                row={row}
+                                onEditingChange={(editing) =>
+                                  setEditingRows((previous) => {
+                                    const next = { ...previous };
+                                    const columns = new Set(
+                                      next[row.id]?.columns ?? [],
+                                    );
+                                    if (editing) columns.add(column.id);
+                                    else columns.delete(column.id);
+                                    if (columns.size)
+                                      next[row.id] = {
+                                        row: next[row.id]?.row ?? row,
+                                        columns: [...columns],
+                                      };
+                                    else delete next[row.id];
+                                    return next;
+                                  })
+                                }
+                                disabled={
+                                  !!table.archivedAt || !!row.archivedAt
+                                }
+                                onSave={(version, value) =>
+                                  handleCell(row, column, version, value)
+                                }
+                                onTagClick={(tag) =>
+                                  handleTagClick(column, tag)
+                                }
+                                onHistory={() => {
+                                  setHistoryCursor(undefined);
+                                  setHistoryCell({
+                                    rowId: row.id,
+                                    columnId: column.id,
+                                  });
+                                  setDialog("history");
+                                }}
+                              />
+                            );
+                          })}
+                        </TableRowShell>
+                      )}
+                    </Reorderable>
+                  ))}
+                </TableBody>
+              </Table>
+              <p id={`${gridId}-keys`} hidden>
+                {t("gridKeys")}
+              </p>
+              <DragOverlay dropAnimation={null}>
+                {dragLabel !== null && (
+                  <div className="bg-background max-w-64 cursor-grabbing truncate rounded-md border px-3 py-1.5 text-sm shadow-md">
+                    {dragLabel}
+                  </div>
+                )}
+              </DragOverlay>
+            </DndContext>
+            {rows.isPending ? (
+              <p role="status" className="p-6 text-sm">
+                {t("loading")}
+              </p>
+            ) : (
+              !displayedRows.length && (
+                <p className="text-muted-foreground p-8 text-center text-sm">
+                  {/* A filter or archived-rows mode can hide rows; then the
                   filter hint still applies, without the disabled Add row. */}
-              {t(
-                !table.archivedAt
-                  ? "noRows"
-                  : definition.filters?.length || archivedRows
-                    ? "noRowsArchivedFiltered"
-                    : "noRowsArchived",
-              )}
-            </p>
-          )
-        )}
-        {/* Pagination and the live-update note belong to the grid, so they
+                  {t(
+                    !table.archivedAt
+                      ? "noRows"
+                      : definition.filters?.length || archivedRows
+                        ? "noRowsArchivedFiltered"
+                        : "noRowsArchived",
+                  )}
+                </p>
+              )
+            )}
+            {/* Pagination and the live-update note belong to the grid, so they
         ride inside its surface the way every other table in the app does. */}
-        <div className="flex flex-wrap items-center justify-between gap-3 border-t px-3 py-2">
-          <p role="status" className="text-muted-foreground text-xs">
-            {t("liveUpdates")}
-          </p>
-          <div className="flex gap-2">
-            {cursor && (
-              <Button
-                size="sm"
-                variant="outline"
-                onClick={() => {
-                  void setCursor(null);
-                  setSelected([]);
-                }}
-              >
-                {t("firstPage")}
-              </Button>
-            )}
-            {rows.data?.nextCursor && (
-              <Button
-                size="sm"
-                variant="outline"
-                onClick={() => {
-                  void setCursor(rows.data?.nextCursor ?? null);
-                  setSelected([]);
-                }}
-              >
-                {t("nextPage")}
-              </Button>
-            )}
+            <div className="flex flex-wrap items-center justify-between gap-3 border-t px-3 py-2">
+              <SheetStatus
+                selected={
+                  sheet.multi && sheet.selection
+                    ? {
+                        rows:
+                          Math.abs(
+                            sheet.selection.anchor.row -
+                              sheet.selection.focus.row,
+                          ) + 1,
+                        cols:
+                          Math.abs(
+                            sheet.selection.anchor.col -
+                              sheet.selection.focus.col,
+                          ) + 1,
+                      }
+                    : null
+                }
+                stats={sheet.stats}
+                total={rows.data?.total ?? displayedRows.length}
+                saving={pending || mutate.hasPending()}
+              />
+              <div className="flex gap-2">
+                {cursor && (
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={() => {
+                      void setCursor(null);
+                      setSelected([]);
+                    }}
+                  >
+                    {t("firstPage")}
+                  </Button>
+                )}
+                {rows.data?.nextCursor && (
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={() => {
+                      void setCursor(rows.data?.nextCursor ?? null);
+                      setSelected([]);
+                    }}
+                  >
+                    {t("nextPage")}
+                  </Button>
+                )}
+              </div>
+            </div>
           </div>
-        </div>
-      </div>
+        </ContextMenuTrigger>
+        <ContextMenuContent>
+          <ContextMenuItem onSelect={sheet.actions.cut}>
+            {t("sheet.cut")}
+            <ContextMenuShortcut>⌘X</ContextMenuShortcut>
+          </ContextMenuItem>
+          <ContextMenuItem onSelect={sheet.actions.copy}>
+            {t("sheet.copy")}
+            <ContextMenuShortcut>⌘C</ContextMenuShortcut>
+          </ContextMenuItem>
+          <ContextMenuItem onSelect={sheet.actions.paste}>
+            {t("sheet.paste")}
+            <ContextMenuShortcut>⌘V</ContextMenuShortcut>
+          </ContextMenuItem>
+          <ContextMenuSeparator />
+          <ContextMenuItem onSelect={sheet.actions.fillDown}>
+            {t("sheet.fillDown")}
+            <ContextMenuShortcut>⌘D</ContextMenuShortcut>
+          </ContextMenuItem>
+          <ContextMenuItem onSelect={sheet.actions.fillRight}>
+            {t("sheet.fillRight")}
+            <ContextMenuShortcut>⌘R</ContextMenuShortcut>
+          </ContextMenuItem>
+          <ContextMenuItem onSelect={sheet.actions.clear}>
+            {t("sheet.clear")}
+            <ContextMenuShortcut>⌫</ContextMenuShortcut>
+          </ContextMenuItem>
+          <ContextMenuSeparator />
+          <ContextMenuItem
+            disabled={!sheet.canUndo}
+            onSelect={sheet.actions.undo}
+          >
+            {t("sheet.undo")}
+            <ContextMenuShortcut>⌘Z</ContextMenuShortcut>
+          </ContextMenuItem>
+          <ContextMenuItem
+            disabled={!sheet.canRedo}
+            onSelect={sheet.actions.redo}
+          >
+            {t("sheet.redo")}
+            <ContextMenuShortcut>⇧⌘Z</ContextMenuShortcut>
+          </ContextMenuItem>
+        </ContextMenuContent>
+      </ContextMenu>
       {column && (
         <TableColumnDialog
           table={table}
