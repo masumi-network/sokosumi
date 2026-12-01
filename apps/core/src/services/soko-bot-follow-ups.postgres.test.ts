@@ -818,6 +818,7 @@ describe.skipIf(!enabled)("Soko Bot follow-ups", () => {
       // Spent ones are already out of the bot's own list.
       const listed = (await listSchedules(
         {
+          scope: createNetworkScope("mainnet"),
           turn: { sokoBotId: botId, workspaceId, actingUserId: userId },
         } as unknown as AuthorizedSokoBotRuntime,
         {},
