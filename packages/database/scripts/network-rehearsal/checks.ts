@@ -1,4 +1,3 @@
-import { randomUUID } from "node:crypto";
 import type { Client } from "pg";
 import { PrismaRaw } from "../../src/client.js";
 import { creditBucketActivatesAtOrBeforeSql } from "../../src/helpers/credit.js";
@@ -9,6 +8,13 @@ import {
   RehearsalError,
   sqlState,
 } from "./catalog.js";
+import {
+  type ProbeSet,
+  type ProbeWrite,
+  probeKey,
+  type TableProbe,
+  writeProbes,
+} from "./write-probes.js";
 
 export interface Check {
   name: string;
@@ -378,88 +384,14 @@ export async function applicationRoles(db: Client, names: string[]) {
   return rows as ApplicationRole[];
 }
 
-const writeOperations = ["INSERT", "UPDATE", "DELETE"] as const;
-type WriteOperation = (typeof writeOperations)[number];
-// PostgreSQL tgtype bits for a row trigger and the supported write operations.
-const triggerEvent = { INSERT: 4, UPDATE: 16, DELETE: 8 };
-const rowTrigger = 1;
-
-interface WriteProbe {
-  table: string;
-  id: string;
-  insert: string;
-  parentId?: string;
-  updateColumn?: string;
-  historyTrigger: string;
-  placementTrigger?: string;
-}
-
-function writeBatches() {
-  const transaction: WriteProbe = {
-    table: "Transaction",
-    id: randomUUID(),
-    insert: '(id, amount, "updatedAt") VALUES ($1, 1, now())',
-    historyTrigger: "history_transaction_sync",
-  };
-  const jobId = randomUUID();
-  const eventId = randomUUID();
-  const job: WriteProbe[] = [
-    {
-      table: "Job",
-      id: jobId,
-      insert: `(id, "agentId", "agentJobId", "jobType", "workspaceId", "projectId", "updatedAt")
-        SELECT $1, a.id, $1, 'FREE', p."workspaceId", p.id, now()
-        FROM (SELECT id FROM mainnet."Agent" ORDER BY id LIMIT 1) a
-        CROSS JOIN (SELECT id, "workspaceId" FROM shared.project ORDER BY id LIMIT 1) p`,
-      updateColumn: "projectId",
-      historyTrigger: "history_job_sync",
-      placementTrigger: "job_project_workspace_placement",
-    },
-    {
-      table: "jobEvent",
-      id: eventId,
-      insert: '(id, "jobId", "updatedAt") VALUES ($1, $2, now())',
-      parentId: jobId,
-      historyTrigger: "history_job_event_sync",
-    },
-    {
-      table: "jobInput",
-      id: randomUUID(),
-      insert: `(id, "eventId", input, "updatedAt") VALUES ($1, $2, '{}', now())`,
-      parentId: eventId,
-      historyTrigger: "history_job_input_sync",
-    },
-    {
-      table: "jobPurchase",
-      id: randomUUID(),
-      insert:
-        '(id, "jobId", "externalId", "updatedAt") VALUES ($1, $2, $1, now())',
-      parentId: jobId,
-      historyTrigger: "history_job_purchase_sync",
-    },
-  ];
-  return [
-    {
-      schema: "shared",
-      probes: [
-        {
-          table: "taskEvent",
-          id: randomUUID(),
-          insert: `(id, "taskId", "updatedAt")
-            SELECT $1, id, now() FROM shared.task ORDER BY id LIMIT 1`,
-          historyTrigger: "history_task_event_sync",
-        },
-      ],
-    },
-    { schema: "mainnet", probes: [transaction] },
-    { schema: "preprod", probes: [transaction] },
-    { schema: "mainnet", probes: job },
-  ] satisfies { schema: string; probes: WriteProbe[] }[];
-}
-
 export interface TriggerProbeEvidence {
-  completed: number;
+  // Firings PostgreSQL counted against the firings the probes plan.
+  fired: number;
   expected: number;
+  // Why PostgreSQL could not count this trigger's firings.
+  notChecked?: string;
+  // A precondition that failed: the trigger is absent or disabled.
+  problem?: string;
 }
 
 export function triggerProbeKey(
@@ -470,149 +402,433 @@ export function triggerProbeKey(
   return qualified(schema, table) + "." + quote(trigger);
 }
 
-export async function writeSmoke(db: Client, roles: ApplicationRole[]) {
-  const checks: Check[] = [];
-  const evidence = new Map<string, TriggerProbeEvidence>();
-  for (const { schema, probes } of writeBatches()) {
-    const tables = probes.map((probe: WriteProbe) => {
-      const table = qualified(schema, probe.table);
-      const updateColumn = probe.updateColumn ?? "updatedAt";
-      const expected: {
-        name: string;
-        events: readonly WriteOperation[];
-      }[] = [
-        { name: probe.historyTrigger, events: writeOperations },
-        ...(probe.placementTrigger
-          ? [
-              {
-                name: probe.placementTrigger,
-                events: ["INSERT", "UPDATE"] as const,
-              },
-            ]
-          : []),
-      ];
-      const triggers = expected.map((trigger) => {
-        const count = {
-          completed: 0,
-          expected: trigger.events.length * roles.length * 2,
-        };
-        evidence.set(triggerProbeKey(schema, probe.table, trigger.name), count);
-        const mask = trigger.events.reduce(
-          (bits, operation) => bits | triggerEvent[operation],
-          rowTrigger,
-        );
-        return { ...trigger, count, mask };
-      });
-      const { id } = probe;
-      const update = quote(updateColumn);
-      return {
-        table,
-        updateColumn,
-        triggers,
-        writes: {
-          INSERT: {
-            sql: `INSERT INTO ${table} ${probe.insert}`,
-            values: probe.parentId ? [id, probe.parentId] : [id],
-          },
-          UPDATE: {
-            sql: `UPDATE ${table} SET ${update} = ${probe.updateColumn ? update : "clock_timestamp()"} WHERE id = $1`,
-            values: [id],
-          },
-          DELETE: {
-            sql: `DELETE FROM ${table} WHERE id = $1`,
-            values: [id],
-          },
-        },
-      };
-    });
-    // Keep parent rows visible to the child triggers, then delete children first.
-    const writes = [
-      ...tables.flatMap((table) => [
-        { ...table, operation: "INSERT" as const },
-        { ...table, operation: "UPDATE" as const },
+const countedBy = "PostgreSQL cannot count function calls for this role";
+const connectionEnded = "the probe connection ended";
+
+async function functionCalls(db: Client, functions: string[]) {
+  const { rows } = await db.query<{ id: string; calls: string }>(
+    `SELECT funcid::text AS id, calls::text FROM pg_catalog.pg_stat_xact_user_functions
+     WHERE funcid::text = ANY($1)`,
+    [functions],
+  );
+  return new Map(rows.map(({ id, calls }) => [id, Number(calls)]));
+}
+
+async function inSavepoint(db: Client, run: () => Promise<void>) {
+  await db.query("SAVEPOINT probe_write");
+  try {
+    await run();
+  } catch (error) {
+    await db.query("ROLLBACK TO SAVEPOINT probe_write");
+    throw error;
+  } finally {
+    await db.query("RELEASE SAVEPOINT probe_write").catch(() => {});
+  }
+}
+
+interface LiveTrigger {
+  functionId: string;
+  enabled: boolean;
+}
+
+// The write must be refused with the trigger enabled and accepted with only
+// that trigger disabled; the disabling is undone with the savepoint.
+async function refusalPair(
+  db: Client,
+  role: string,
+  probe: TableProbe,
+  write: ProbeWrite,
+  trigger: string,
+) {
+  const { text, values } = write.statement;
+  await db.query("SAVEPOINT probe_refusal");
+  try {
+    let accepted = false;
+    await db.query("SAVEPOINT probe_attempt");
+    try {
+      await db.query(text, values);
+      accepted = true;
+    } catch {
+      // A refusal is the expected outcome.
+    }
+    await db.query("ROLLBACK TO SAVEPOINT probe_attempt");
+    if (accepted)
+      throw new RehearsalError("accepted with the trigger enabled.");
+    await db.query("RESET ROLE");
+    await db.query(
+      `ALTER TABLE ${qualified(probe.schema, probe.table)} DISABLE TRIGGER ${quote(trigger)}`,
+    );
+    await db.query(`SET LOCAL ROLE ${quote(role)}`);
+    const refusedAgain = await db.query(text, values).then(
+      ({ rowCount }) => rowCount !== 1,
+      () => true,
+    );
+    if (refusedAgain) {
+      throw new RehearsalError("refused also with the trigger disabled.");
+    }
+  } finally {
+    await db.query("ROLLBACK TO SAVEPOINT probe_refusal");
+    await db.query("RELEASE SAVEPOINT probe_refusal");
+  }
+}
+
+interface Smoke {
+  failures: string[];
+  skipped: string[];
+  writes: number;
+}
+
+async function probeTransaction(
+  db: Client,
+  role: ApplicationRole,
+  pathFor: (schema: string) => string,
+  set: ProbeSet,
+  evidence: Map<string, TriggerProbeEvidence>,
+): Promise<Smoke> {
+  const smoke: Smoke = { failures: [], skipped: [], writes: 0 };
+  let step = "Set application role and search path";
+  await db.query("BEGIN");
+  try {
+    await db.query("SET LOCAL track_functions = 'pl'");
+    await db.query(`SET LOCAL ROLE ${quote(role.name)}`);
+    const useSchema = (schema: string) =>
+      db.query("SELECT pg_catalog.set_config('search_path', $1, true)", [
+        pathFor(schema),
+      ]);
+    await useSchema("shared");
+    await db.query("SET LOCAL row_security = on");
+    step = "Read the trigger catalog";
+    const { rows } = await db.query<
+      LiveTrigger & { schema: string; table: string; name: string }
+    >(
+      `SELECT n.nspname AS schema, c.relname AS "table", t.tgname AS name,
+         t.tgfoid::text AS "functionId",
+         t.tgenabled IN ('O', 'A')
+           AND current_setting('session_replication_role') IN ('origin', 'local') AS enabled
+       FROM pg_catalog.pg_trigger t
+       JOIN pg_catalog.pg_class c ON c.oid = t.tgrelid
+       JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
+       WHERE NOT t.tgisinternal AND n.nspname = ANY($1)`,
+      [[...new Set(set.probes.map(({ schema }) => schema))]],
+    );
+    const live = new Map(
+      rows.map((row) => [
+        triggerProbeKey(row.schema, row.table, row.name),
+        row,
       ]),
-      ...tables
+    );
+    for (const probe of set.probes) {
+      for (const trigger of probe.triggers) {
+        const key = triggerProbeKey(probe.schema, probe.table, trigger.name);
+        if (!live.get(key)?.enabled) {
+          const entry = evidence.get(key);
+          if (entry) {
+            entry.problem = "the trigger is absent or disabled after the move";
+          }
+        }
+      }
+    }
+    step = "Create parent rows";
+    for (const { text, values } of set.world) await db.query(text, values);
+
+    const writes = [
+      ...set.probes.flatMap((probe) =>
+        probe.writes
+          .filter(({ phase }) => phase !== "delete")
+          .map((write) => ({ probe, write })),
+      ),
+      ...set.probes
         .toReversed()
-        .map((table) => ({ ...table, operation: "DELETE" as const })),
+        .flatMap((probe) =>
+          probe.writes
+            .filter(({ phase }) => phase === "delete")
+            .map((write) => ({ probe, write })),
+        ),
     ];
-    const primary = probes[0].table;
-    for (const [index, role] of roles.entries()) {
-      for (const [pathName, path] of [
-        ["login", role.searchPath],
-        ["schema", quote(schema)],
-      ]) {
-        const name = `Trigger write smoke, role ${index + 1}, ${pathName} path, ${schema}.${primary}`;
-        let step = "Set application role and search path";
-        let remaining = writes.map(({ operation, table }) =>
-          tables.length === 1 ? operation : `${operation} ${table}`,
+    const broken = new Set<string>();
+    for (const { probe, write } of writes) {
+      const key = probeKey(probe.schema, probe.table);
+      const label = `${write.name} ${qualified(probe.schema, probe.table)}`;
+      if (broken.has(key) || probe.needs.some((need) => broken.has(need))) {
+        smoke.skipped.push(label);
+        broken.add(key);
+        continue;
+      }
+      step = label;
+      try {
+        await useSchema(probe.schema);
+        const refusing = probe.triggers.find(({ refuses }) =>
+          refuses?.includes(write.name),
         );
-        await db.query("BEGIN");
-        try {
-          await db.query(`SET LOCAL ROLE ${quote(role.name)}`);
-          await db.query(
-            "SELECT pg_catalog.set_config('search_path', $1, true)",
-            [path],
-          );
-          await db.query("SET LOCAL row_security = on");
-          step = "Verify enabled row trigger";
-          for (const { table, triggers, updateColumn } of tables) {
-            for (const trigger of triggers) {
-              const {
-                rows: [row],
-              } = await db.query<{ enabled: boolean }>(
-                `SELECT EXISTS (
-                   SELECT FROM pg_catalog.pg_trigger t
-                   WHERE t.tgrelid = pg_catalog.to_regclass($1) AND t.tgname = $2
-                     AND NOT t.tgisinternal AND NOT t.tgdeferrable AND t.tgqual IS NULL
-                     AND (t.tgtype & 61) = $3 AND t.tgenabled IN ('O', 'A')
-                     AND (t.tgattr = '' OR EXISTS (
-                       SELECT FROM pg_catalog.pg_attribute a WHERE a.attrelid = t.tgrelid
-                         AND a.attname = $4 AND a.attnum = ANY(t.tgattr)
-                     ))
-                 ) AND current_setting('session_replication_role') IN ('origin', 'local') AS enabled`,
-                [table, trigger.name, trigger.mask, updateColumn],
+        if (refusing) {
+          await refusalPair(db, role.name, probe, write, refusing.name);
+          evidence.get(
+            triggerProbeKey(probe.schema, probe.table, refusing.name),
+          )!.fired++;
+        } else {
+          await inSavepoint(db, async () => {
+            const functions = [
+              ...new Set(
+                probe.triggers.flatMap(
+                  ({ name }) =>
+                    live.get(triggerProbeKey(probe.schema, probe.table, name))
+                      ?.functionId ?? [],
+                ),
+              ),
+            ];
+            const before = await functionCalls(db, functions);
+            const { rowCount } = await db.query(
+              write.statement.text,
+              write.statement.values,
+            );
+            if (rowCount !== 1) {
+              throw new RehearsalError(`affected ${rowCount} rows, not one.`);
+            }
+            const after = await functionCalls(db, functions);
+            for (const functionId of functions) {
+              const calls =
+                (after.get(functionId) ?? 0) - (before.get(functionId) ?? 0);
+              const sharing = probe.triggers.filter(
+                ({ name }) =>
+                  live.get(triggerProbeKey(probe.schema, probe.table, name))
+                    ?.functionId === functionId,
               );
-              if (!row.enabled) {
+              const planned = sharing.filter(({ fires }) =>
+                fires.includes(write.name),
+              );
+              if (planned.length > 1) {
                 throw new RehearsalError(
-                  `NOT CHECKED: ${table}.${quote(trigger.name)} is absent, disabled or does not fire on the probe writes.`,
+                  "two triggers on one table share a function and an event.",
                 );
               }
-            }
-          }
-          for (const { operation, writes: queries, triggers } of writes) {
-            step = remaining[0];
-            remaining = remaining.slice(1);
-            const { sql, values } = queries[operation];
-            if ((await db.query(sql, values)).rowCount !== 1) {
-              throw new RehearsalError(
-                `NOT CHECKED: ${step} affected no probe row. Probes need a visible Task or a visible Mainnet Agent and shared Project.`,
-              );
-            }
-            for (const trigger of triggers) {
-              if (trigger.events.includes(operation)) {
-                trigger.count.completed++;
+              // A function shared by two triggers is attributed by the write.
+              for (const trigger of planned.length ? planned : sharing) {
+                evidence.get(
+                  triggerProbeKey(probe.schema, probe.table, trigger.name),
+                )!.fired += calls;
               }
             }
-          }
-          checks.push({
-            name,
-            pass: true,
-            detail: "INSERT, UPDATE and DELETE succeeded and were rolled back.",
           });
-        } catch (error) {
-          const reason =
-            error instanceof RehearsalError
-              ? error.message
-              : `${step}: ${sqlState(error)}.`;
-          const skipped = remaining.length
-            ? ` NOT CHECKED: ${remaining.join(", ")} need the preceding step to succeed.`
-            : "";
-          checks.push({ name, pass: false, detail: reason + skipped });
-        } finally {
-          await db.query("ROLLBACK");
+        }
+        smoke.writes++;
+      } catch (error) {
+        smoke.failures.push(
+          `${label}: ${error instanceof RehearsalError ? error.message : sqlState(error) + "."}`,
+        );
+        broken.add(key);
+      }
+    }
+  } catch (error) {
+    smoke.failures.push(
+      `${step}: ${error instanceof RehearsalError ? error.message : sqlState(error) + "."}`,
+    );
+    for (const probe of set.probes) {
+      for (const { name } of probe.triggers) {
+        const entry = evidence.get(
+          triggerProbeKey(probe.schema, probe.table, name),
+        );
+        if (entry && !entry.notChecked) {
+          entry.notChecked = "the parent rows or the probe session failed";
         }
       }
     }
   }
+  // The transaction is the harness's own and ends in ROLLBACK, always.
+  await db.query("ROLLBACK");
+  return smoke;
+}
+
+export async function writeSmoke(
+  db: Client,
+  roles: ApplicationRole[],
+  build: () => ProbeSet = writeProbes,
+) {
+  const checks: Check[] = [];
+  const evidence = new Map<string, TriggerProbeEvidence>();
+  for (const probe of build().probes) {
+    for (const trigger of probe.triggers) {
+      evidence.set(triggerProbeKey(probe.schema, probe.table, trigger.name), {
+        fired: 0,
+        expected:
+          (trigger.refuses?.length ?? trigger.fires.length) * roles.length * 2,
+      });
+    }
+  }
+  const notCheckedAll = (reason: string) => {
+    for (const entry of evidence.values()) entry.notChecked ??= reason;
+  };
+  await db.query("BEGIN");
+  try {
+    await db.query("SET LOCAL track_functions = 'pl'");
+  } catch (error) {
+    notCheckedAll(countedBy);
+    checks.push({
+      name: "Trigger function calls are counted",
+      pass: false,
+      detail: `NOT CHECKED: ${countedBy}. ${sqlState(error)}.`,
+    });
+    return { checks, evidence };
+  } finally {
+    await db.query("ROLLBACK");
+  }
+  for (const [index, role] of roles.entries()) {
+    for (const [pathName, pathFor] of [
+      ["login", () => role.searchPath],
+      ["schema", quote],
+    ] as const) {
+      const name = `Trigger write smoke, role ${index + 1}, ${pathName} path`;
+      let smoke: Smoke;
+      try {
+        smoke = await probeTransaction(db, role, pathFor, build(), evidence);
+      } catch {
+        // ROLLBACK itself failed: the connection is gone.
+        notCheckedAll(connectionEnded);
+        checks.push({
+          name,
+          pass: false,
+          detail: `NOT CHECKED: ${connectionEnded}.`,
+        });
+        return { checks, evidence };
+      }
+      checks.push({
+        name,
+        pass: !smoke.failures.length && !smoke.skipped.length,
+        detail:
+          smoke.failures.length || smoke.skipped.length
+            ? [
+                ...smoke.failures,
+                ...(smoke.skipped.length
+                  ? [
+                      `NOT CHECKED: ${smoke.skipped.join(", ")} need the preceding step to succeed.`,
+                    ]
+                  : []),
+              ].join(" ")
+            : `${smoke.writes} probe writes ran in savepoints and were rolled back.`,
+      });
+    }
+  }
   return { checks, evidence };
+}
+
+// Rows 1 to 3 of the state table: an inventory with no probe, a probe with no
+// trigger, and a trigger that was not counted firing as often as planned.
+export function triggerFiringChecks(
+  catalogKeys: string[],
+  evidence: Map<string, TriggerProbeEvidence>,
+): Check[] {
+  const checks: Check[] = [];
+  const live = new Set(catalogKeys);
+  for (const key of catalogKeys) {
+    if (!evidence.has(key)) {
+      checks.push({
+        name: `Trigger probe ${key}`,
+        pass: false,
+        detail: `No probe for ${key}.`,
+      });
+    }
+  }
+  let notChecked = 0;
+  for (const [key, entry] of evidence) {
+    if (!live.has(key)) {
+      checks.push({
+        name: `Trigger probe ${key}`,
+        pass: false,
+        detail: `Probe for a trigger that does not exist: ${key}.`,
+      });
+    } else if (entry.notChecked) {
+      notChecked++;
+    } else if (entry.problem || entry.fired !== entry.expected) {
+      checks.push({
+        name: `Trigger probe ${key}`,
+        pass: false,
+        detail: entry.problem ?? `Fired ${entry.fired} of ${entry.expected}.`,
+      });
+    }
+  }
+  const failed = checks.length + notChecked;
+  checks.push({
+    name: "Every user trigger fired as planned",
+    pass: failed === 0,
+    detail: failed
+      ? `${failed} of ${catalogKeys.length} triggers were not counted firing as planned${notChecked ? `; ${notChecked} NOT CHECKED` : ""}.`
+      : `PostgreSQL counted every planned firing of ${catalogKeys.length} user triggers under every selected role and search path.`,
+  });
+  return checks;
+}
+
+export interface Membership {
+  role: string;
+  member: string;
+  grantor: string;
+  admin: boolean;
+  inherit: boolean;
+  set: boolean;
+}
+
+// Memberships of the selected roles, the mover and the owners of the compared
+// schemas' objects, by role name: OIDs differ between a database and its fork.
+export async function roleMemberships(db: Client, roles: string[]) {
+  const { rows } = await db.query<Membership>(
+    `WITH owners AS (
+       SELECT pg_catalog.pg_get_userbyid(c.relowner) AS name FROM pg_catalog.pg_class c
+       UNION SELECT pg_catalog.pg_get_userbyid(p.proowner) FROM pg_catalog.pg_proc p
+       UNION SELECT pg_catalog.pg_get_userbyid(t.typowner) FROM pg_catalog.pg_type t
+       UNION SELECT pg_catalog.pg_get_userbyid(n.nspowner) FROM pg_catalog.pg_namespace n
+     ), compared AS (
+       SELECT name FROM unnest($1::text[]) AS name
+       UNION SELECT current_user::text
+       UNION SELECT o.name FROM owners o WHERE o.name <> ''
+     )
+     SELECT r.rolname AS role, m.rolname AS member, g.rolname AS grantor,
+       am.admin_option AS admin, am.inherit_option AS inherit, am.set_option AS "set"
+     FROM pg_catalog.pg_auth_members am
+     JOIN pg_catalog.pg_roles r ON r.oid = am.roleid
+     JOIN pg_catalog.pg_roles m ON m.oid = am.member
+     JOIN pg_catalog.pg_roles g ON g.oid = am.grantor
+     WHERE r.rolname IN (SELECT name FROM compared) OR m.rolname IN (SELECT name FROM compared)
+     ORDER BY r.rolname COLLATE "C", m.rolname COLLATE "C", g.rolname COLLATE "C"`,
+    [roles],
+  );
+  return rows;
+}
+
+const membershipLabel = (row: Membership) =>
+  `${row.role} granted to ${row.member} by ${row.grantor} (admin ${row.admin}, inherit ${row.inherit}, set ${row.set})`;
+
+export function membershipCheck(
+  before: Membership[],
+  after: Membership[],
+): Check {
+  const index = (rows: Membership[]) =>
+    new Map(
+      rows.map((row) => [
+        JSON.stringify([row.role, row.member, row.grantor]),
+        row,
+      ]),
+    );
+  const [was, now] = [index(before), index(after)];
+  const changes = [
+    ...[...now]
+      .filter(([key]) => !was.has(key))
+      .map(([, row]) => `added: ${membershipLabel(row)}`),
+    ...[...was]
+      .filter(([key]) => !now.has(key))
+      .map(([, row]) => `removed: ${membershipLabel(row)}`),
+    ...[...now]
+      .filter(([key, row]) => {
+        const old = was.get(key);
+        return old && membershipLabel(old) !== membershipLabel(row);
+      })
+      .map(
+        ([key, row]) =>
+          `changed: ${membershipLabel(was.get(key)!)} became ${membershipLabel(row)}`,
+      ),
+  ];
+  return {
+    name: "Role memberships",
+    pass: changes.length === 0,
+    detail: changes.length
+      ? `Role membership changed. ${changes.join("; ")}.`
+      : `Equal before and after: ${before.length ? before.map(membershipLabel).join("; ") : "no memberships"}.`,
+  };
 }
