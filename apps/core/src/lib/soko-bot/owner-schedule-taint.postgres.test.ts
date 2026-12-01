@@ -1100,6 +1100,7 @@ describe.skipIf(!enabled)(
 
       // Owner concurrently edits ONLY stopRule via the UI path (no tx passed).
       const ownerStopRulePromise = updateSokoBotSchedule({
+        network: "mainnet",
         userId: ownerId,
         scheduleId: schedule.id,
         workspaceId,

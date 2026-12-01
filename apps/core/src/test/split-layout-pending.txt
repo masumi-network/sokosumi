@@ -26,8 +26,6 @@
 #   17  unqualified raw SQL, or the test's own client or SQL on `public`
 #
 # <file from apps/core> <ticket>  # reason
-src/helpers/__tests__/preprod-generation-column.postgres.test.ts 54  # the shared client reaches the Network table soko_bot_schedule
-src/helpers/__tests__/soko-bot-network-column.postgres.test.ts 54  # the shared client reaches the Network table soko_bot_schedule
 src/helpers/__tests__/task-parent-links-to-subtasks.postgres.test.ts 18  # replayed migration: SQL outside a trigger names bare task_link
 src/helpers/__tests__/task-subtask-reparent-migration.postgres.test.ts 18  # replayed migration: SQL outside a trigger names bare task (from the server log; the test reports AssertionError: expected PrismaClientKnownRequestError{ …(7))
 src/helpers/soko-bot-deletion-crossing-rules.postgres.test.ts 54  # the shared client reaches the Network table soko_bot_schedule
@@ -36,7 +34,6 @@ src/helpers/soko-bot-owner-scope-backfill.postgres.test.ts 18  # replayed migrat
 src/helpers/task-visibility.postgres.test.ts 17  # SQL outside a trigger names bare task
 src/lib/files/evidence-scope.postgres.test.ts 17  # SQL outside a trigger names bare task
 src/lib/soko-bot/owner-schedule-taint.postgres.test.ts 54  # the shared client reaches the Network table soko_bot_schedule
-src/routes/v1/admin/evals/tick/post.lanes.postgres.test.ts 54  # the shared client reaches the Network table soko_bot_schedule
 src/routes/v1/chats/rooms/retire-org-directs.postgres.test.ts 18  # replayed migration: SQL outside a trigger names bare chat_room
 src/routes/v1/tasks/task-worker-context.postgres.test.ts 27  # the shared client reaches the Network table Transaction (from the server log; the test reports a failed hook)
 src/schemas/default-coworker-chat-examples-migration.postgres.test.ts 18  # replayed migration: SQL outside a trigger names bare coworker
@@ -51,10 +48,7 @@ src/services/competitor-feed.postgres.test.ts 27  # the shared client reaches th
 src/services/competitors-overview.postgres.test.ts 27  # the shared client reaches the Network table Transaction
 src/services/competitors.postgres.test.ts 27  # the shared client reaches the Network table Transaction
 src/services/contact-suggestions.postgres.test.ts 27  # the shared client reaches the Network table Transaction (from the server log; the test reports a failed hook)
-src/services/evals/eval-a2a.postgres.test.ts 54  # the shared client reaches the Network table soko_bot_schedule
-src/services/evals/eval-infrastructure.postgres.test.ts 54  # the shared client reaches the Network table soko_bot_schedule
 src/services/evals/eval-lanes.postgres.test.ts 54  # the shared client reaches the Network table soko_bot_schedule
-src/services/evals/eval-seo-fixtures.postgres.test.ts 54  # the shared client reaches the Network table soko_bot_schedule
 src/services/evals/ownerbench/journey-checks.postgres.test.ts 54  # the shared client reaches the Network table soko_bot_schedule
 src/services/file-table-index.postgres.test.ts 17  # SQL outside a trigger names bare data_table
 src/services/fts-cut-drops-newest.postgres.test.ts 17  # SQL outside a trigger names bare file_chunk (from the server log; the test reports a failed hook)
@@ -75,18 +69,14 @@ src/services/soko-bot-integrations.service.postgres.test.ts 54  # the shared cli
 src/services/soko-bot-lease-clock.postgres.test.ts 54  # the shared client reaches the Network table soko_bot_schedule_run
 src/services/soko-bot-money-readers.postgres.test.ts 54  # the shared client reaches the Network table soko_bot_schedule
 src/services/soko-bot-network-reads.postgres.test.ts 54  # the shared client reaches the Network table soko_bot_schedule
-src/services/soko-bot-network-writers.postgres.test.ts 54  # the shared client reaches the Network table soko_bot_schedule
 src/services/soko-bot-plan-loop.postgres.test.ts 17  # runtime authorize locks bare soko_bot
-src/services/soko-bot-preprod-generation.postgres.test.ts 54  # the shared client reaches the Network table soko_bot_schedule
 src/services/soko-bot-preprod-proceed.postgres.test.ts 54  # the shared client reaches the Network table soko_bot_schedule_run
 src/services/soko-bot-reconcile-writers.postgres.test.ts 54  # the shared client reaches the Network table soko_bot_schedule_run
-src/services/soko-bot-requester.postgres.test.ts 54  # the shared client reaches the Network table soko_bot_schedule
 src/services/soko-bot-sandbox-turn-cancellation.postgres.test.ts 54  # the shared client reaches the Network table soko_bot_schedule_run
 src/services/soko-bot-schedule-resume.postgres.test.ts 54  # the shared client reaches the Network table soko_bot_schedule
 src/services/soko-bot-schedule-run-changes.postgres.test.ts 54  # the shared client reaches the Network table soko_bot_schedule
 src/services/soko-bot-schedules-sync-scope.postgres.test.ts 54  # the shared client reaches the Network table soko_bot_schedule
 src/services/soko-bot-shared-background-runs.postgres.test.ts 54  # the shared client reaches the Network table soko_bot_schedule_run
-src/services/soko-bot-shared-create.postgres.test.ts 54  # the shared client reaches the Network table soko_bot_schedule
 src/services/soko-bot-turn-resume.postgres.test.ts 54  # the shared client reaches the Network table soko_bot_schedule_run
 src/services/soko-bot-usage-spend.postgres.test.ts 54  # the shared client reaches the Network table soko_bot_schedule_run
 src/services/studio-campaign.postgres.test.ts 27  # the shared client reaches the Network table Transaction (from the server log; the test reports a failed hook)

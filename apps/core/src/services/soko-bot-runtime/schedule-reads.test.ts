@@ -17,6 +17,7 @@ vi.mock("@/services/task-schedule-read.service", () => ({
   taskScheduleVisibilityWhere: () => ({ visible: true }),
 }));
 
+import { createNetworkScope } from "@/lib/db/network-scope";
 import type { AuthorizedSokoBotRuntime } from "../soko-bot-runtime.service";
 import { listSchedules } from "./schedule-reads";
 
@@ -24,6 +25,7 @@ const AT = new Date("2026-07-01T09:00:00Z");
 
 function authorized(askedByKind = "OWNER") {
   return {
+    scope: createNetworkScope("mainnet"),
     turn: {
       sokoBotId: "joseph",
       workspaceId: "ws-1",

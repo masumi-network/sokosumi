@@ -950,6 +950,7 @@ describe("requireScheduledRunMayEnd", () => {
       });
       const updatedAfterHandoff = await updateSokoBotSchedule(
         {
+          network: "mainnet",
           userId: TEAMMATE_ID,
           scheduleId: OWN,
           workspaceId: WORKSPACE_ID,
@@ -980,6 +981,7 @@ describe("requireScheduledRunMayEnd", () => {
       });
       const reenabledExhausted = await updateSokoBotSchedule(
         {
+          network: "mainnet",
           userId: TEAMMATE_ID,
           scheduleId: OWN,
           workspaceId: WORKSPACE_ID,

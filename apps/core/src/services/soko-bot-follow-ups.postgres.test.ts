@@ -4697,6 +4697,7 @@ describe.skipIf(!enabled)("Soko Bot follow-ups", () => {
         "Explicitly deleted by owner",
       );
       await deleteSokoBotSchedule(userId, {
+        network: "mainnet",
         workspaceId,
         sokoBotId: botId,
         scheduleId: deletedByOwner.schedId,

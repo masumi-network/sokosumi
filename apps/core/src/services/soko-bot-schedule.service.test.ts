@@ -240,11 +240,15 @@ describe("schedules of a shared bot", () => {
   } as never;
   /** The runtime names the turn's bot; the `me` routes name only the schedule. */
   const turnRef = (row: typeof SHARED) => ({
+    network: "mainnet" as const,
     scheduleId: row.id,
     workspaceId: WORKSPACE_ID,
     sokoBotId: row.sokoBotId,
   });
-  const meRef = (row: typeof SHARED) => ({ scheduleId: row.id });
+  const meRef = (row: typeof SHARED) => ({
+    network: "mainnet" as const,
+    scheduleId: row.id,
+  });
 
   beforeEach(() => {
     vi.clearAllMocks();
@@ -878,6 +882,7 @@ describe("schedules of a shared bot", () => {
       await expect(
         updateSokoBotSchedule(
           {
+            network: "mainnet",
             userId: "owner_1",
             scheduleName: "Margin 5%",
             cronExpression: "0 11 * * 1",
@@ -891,6 +896,7 @@ describe("schedules of a shared bot", () => {
       scheduleFindMany.mockResolvedValueOnce([margin50A, margin5]);
       await updateSokoBotSchedule(
         {
+          network: "mainnet",
           userId: "owner_1",
           scheduleName: "margin 5%",
           cronExpression: "0 11 * * 1",
@@ -907,6 +913,7 @@ describe("schedules of a shared bot", () => {
       await expect(
         updateSokoBotSchedule(
           {
+            network: "mainnet",
             userId: "owner_1",
             scheduleName: "Margin 50%",
             cronExpression: "0 12 * * 1",
@@ -918,7 +925,11 @@ describe("schedules of a shared bot", () => {
       );
       scheduleFindMany.mockResolvedValueOnce([margin50A, margin50B, margin5]);
       await expect(
-        deleteSokoBotSchedule("owner_1", { scheduleName: "Margin 50%" }, tx),
+        deleteSokoBotSchedule(
+          "owner_1",
+          { network: "mainnet", scheduleName: "Margin 50%" },
+          tx,
+        ),
       ).rejects.toThrow(
         `Multiple schedules are named "Margin 50%": Margin 50% (${margin50A.id}); Margin 50% (${margin50B.id}). Pass scheduleId to pick which one.`,
       );
@@ -931,6 +942,7 @@ describe("schedules of a shared bot", () => {
       await expect(
         updateSokoBotSchedule(
           {
+            network: "mainnet",
             userId: "owner_1",
             scheduleId: "01960001-0001-7001-8001-0000000000ff",
             scheduleName: "Margin 5%",

@@ -106,19 +106,17 @@ describe.skipIf(!enabled)("Preprod generation migration", () => {
           },
           select: { id: true },
         });
-        const { id: scheduleId } = await tx.sokoBotSchedule.create({
-          data: {
-            network: "mainnet",
-            sokoBotId,
-            workspaceId,
-            name: "Old schedule",
-            timezone: "UTC",
-            cronExpression: "0 * * * *",
-            prompt: "Check in",
-            nextRunAt: new Date(),
-          },
-          select: { id: true },
-        });
+        // The schedule is a Mainnet table, which this transaction reaches by raw SQL.
+        const [{ id: scheduleId }] = await tx.$queryRaw<{ id: string }[]>`
+          INSERT INTO ${netTable("mainnet", "soko_bot_schedule")} (
+            "id", "updatedAt", "network", "sokoBotId", "workspaceId", "name",
+            "timezone", "cronExpression", "prompt", "nextRunAt"
+          ) VALUES (
+            ${randomUUID()}::uuid, NOW(), 'mainnet', ${sokoBotId}::uuid,
+            ${workspaceId}::uuid, 'Old schedule', 'UTC', '0 * * * *',
+            'Check in', ${new Date()}::timestamp
+          )
+          RETURNING "id"`;
         const { id: messageId } = await tx.chatRoomMessage.create({
           data: { roomId, senderUserId: userId, content: "@bot hello" },
           select: { id: true },
@@ -134,7 +132,7 @@ describe.skipIf(!enabled)("Preprod generation migration", () => {
         tx.$queryRaw<{ table: string; filenode: number }[]>`
           SELECT relname AS table, pg_relation_filenode(c.oid)::int AS filenode
           FROM pg_class c
-          WHERE c.relnamespace = (SELECT oid FROM pg_namespace WHERE nspname = ${layout.shared})
+          WHERE c.relnamespace IN (SELECT oid FROM pg_namespace WHERE nspname = ANY(${[layout.shared, layout.mainnet]}))
             AND c.relname = ANY(${[...TABLES]})
           ORDER BY relname`;
       const storage = await filenodes();
@@ -155,7 +153,7 @@ describe.skipIf(!enabled)("Preprod generation migration", () => {
         SELECT table_name AS table, column_name AS column, data_type AS type,
           is_nullable AS nullable, column_default AS default
         FROM information_schema.columns
-        WHERE table_schema = ${layout.shared}
+        WHERE table_schema = ANY(${[layout.shared, layout.mainnet]})
           AND table_name = ANY(${[...TABLES]})
           AND column_name IN ('preprodGeneration', 'network')
         ORDER BY table_name, column_name`;
