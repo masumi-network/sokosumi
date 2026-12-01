@@ -255,4 +255,24 @@ describe("evaluation execution failures", () => {
       }),
     ).toBe(false);
   });
+
+  it("treats opt-in marketing-council playbook as unavailable on versions without marketingCouncil", () => {
+    const cmoV29 = getSokoBotVersion("cmo-v29");
+    const v40 = getSokoBotVersion("v40");
+
+    expect(versionLacksPlaybooks(["marketing-council"], cmoV29)).toBe(true);
+    expect(versionLacksPlaybooks(["marketing-council"], v40)).toBe(true);
+    expect(
+      versionLacksPlaybooks(["marketing-council"], {
+        ...v40,
+        marketingCouncil: true,
+      }),
+    ).toBe(true);
+    expect(
+      versionLacksPlaybooks(["marketing-council"], {
+        ...cmoV29,
+        marketingCouncil: true,
+      }),
+    ).toBe(false);
+  });
 });

@@ -1,6 +1,7 @@
 import {
   cmoUsesGtmChannelWeighting,
   cmoUsesLaunchVideoStorytelling,
+  cmoUsesMarketingCouncil,
   cmoUsesTrendRadar,
   cmoUsesWeeklyMetricsAdaptation,
   SOKO_BOT_TOOL_INPUT_SCHEMAS,
@@ -41,12 +42,14 @@ export async function dispatchReadWritingSkill(
     weeklyMetricsAdaptation: cmoUsesWeeklyMetricsAdaptation(version),
     trendRadar: cmoUsesTrendRadar(version),
     launchVideoStorytelling: cmoUsesLaunchVideoStorytelling(version),
+    marketingCouncil: cmoUsesMarketingCouncil(version),
   };
-  const { skill: id } = parseReadWritingSkillInput(input, optIns);
+  const { skill: id, advisors } = parseReadWritingSkillInput(input, optIns);
   const skill = readWritingSkill(
     id,
     version.profile === "cmo" ? version.skills : undefined,
     optIns,
+    advisors,
   );
   if (!skill) throw new SokoBotRuntimeValidationError("No such writing skill.");
   return skill;

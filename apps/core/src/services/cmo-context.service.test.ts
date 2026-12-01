@@ -246,6 +246,46 @@ describe("loadCmoMarketingContext", () => {
       versionOverride.current = null;
     }
   });
+
+  it("includes marketing-council in writingSkills only when version.marketingCouncil is enabled", async () => {
+    const { getSokoBotVersion } = await import("@sokosumi/soko-bot");
+    cusoFind.mockResolvedValue({
+      sokoBotId: "bot-1",
+      projectId: "project-1",
+      brandBrain: null,
+      mockPlan: null,
+      updates: [],
+    });
+    subscriptionFindFirst.mockResolvedValue(null);
+    connectionFindMany.mockResolvedValue([]);
+    projectFindUnique.mockResolvedValue({ logo: null, designMdUrl: null });
+    fileLinkFindMany.mockResolvedValue([]);
+
+    const baseVersion = getSokoBotVersion("cmo-v29");
+    try {
+      versionOverride.current = { ...baseVersion };
+      const withoutFlag = await loadCmoMarketingContext("bot-1");
+      expect(JSON.stringify(withoutFlag?.writingSkills)).not.toContain(
+        "marketing-council",
+      );
+
+      versionOverride.current = {
+        ...baseVersion,
+        marketingCouncil: true,
+      };
+      const withFlag = await loadCmoMarketingContext("bot-1");
+      expect(withFlag?.writingSkills).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            id: "marketing-council",
+            name: "Marketing Council",
+          }),
+        ]),
+      );
+    } finally {
+      versionOverride.current = null;
+    }
+  });
 });
 
 describe("buildCmoBeatPacket", () => {
@@ -431,6 +471,69 @@ describe("buildCmoBeatPacket", () => {
       );
       expect(failOpenMonthly.skip).toBe(false);
       expect(failOpenMonthly.packet).not.toContain("What's Working Right Now");
+    } finally {
+      versionOverride.current = null;
+    }
+  });
+
+  it("appends the Marketing Council monthly stress-test ONLY on cmo-monthly-strategy when marketingCouncil is enabled", async () => {
+    const { CMO_MARKETING_COUNCIL_MONTHLY_STRESS_TEST, getSokoBotVersion } =
+      await import("@sokosumi/soko-bot");
+    const { buildCmoBeatPacket } = await import("./cmo-context.service");
+    const now = new Date("2026-11-23T08:00:00Z");
+
+    cusoFind.mockResolvedValue({
+      userId: "user-1",
+      workspaceId: "ws-1",
+      projectId: "project-1",
+      businessName: "Acme",
+      websiteUrl: "https://acme.io",
+      goals: "More leads",
+      brandBrain: { summary: "Acme" },
+      updates: [],
+    });
+    seedStrategy(strategy, { approvedAt: new Date("2026-11-01T09:00:00Z") });
+    subscriptionFindFirst.mockResolvedValue(null);
+    connectionFindMany.mockResolvedValue([]);
+    postFindMany.mockResolvedValue([]);
+
+    try {
+      versionOverride.current = getSokoBotVersion("cmo-v29");
+      const offMonthly = await buildCmoBeatPacket(
+        "bot-1",
+        now,
+        "cmo-monthly-strategy",
+      );
+      expect(offMonthly.packet).not.toContain(
+        CMO_MARKETING_COUNCIL_MONTHLY_STRESS_TEST,
+      );
+
+      versionOverride.current = {
+        ...getSokoBotVersion("cmo-v29"),
+        marketingCouncil: true,
+      };
+      const onMonthly = await buildCmoBeatPacket(
+        "bot-1",
+        now,
+        "cmo-monthly-strategy",
+      );
+      expect(onMonthly.packet).toContain(
+        CMO_MARKETING_COUNCIL_MONTHLY_STRESS_TEST,
+      );
+
+      const onWeekly = await buildCmoBeatPacket(
+        "bot-1",
+        now,
+        "cmo-weekly-review",
+      );
+      expect(onWeekly.packet).not.toContain(
+        CMO_MARKETING_COUNCIL_MONTHLY_STRESS_TEST,
+      );
+
+      const onDaily = await buildCmoBeatPacket("bot-1", now, "cmo-daily-run");
+      expect(onDaily.packet).not.toContain(
+        CMO_MARKETING_COUNCIL_MONTHLY_STRESS_TEST,
+      );
     } finally {
       versionOverride.current = null;
     }

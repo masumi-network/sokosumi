@@ -2,6 +2,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import type { Prisma } from "@sokosumi/database";
 import {
   CMO_GTM_MODELS,
+  CMO_MARKETING_COUNCIL_MONTHLY_STRESS_TEST,
   CMO_PRICE_TIERS,
   CMO_SALES_MOTIONS,
   CMO_VIDEO_SHAPES_SKILL,
@@ -10,6 +11,7 @@ import {
   cmoAppliesChanges,
   cmoGtmStrategyGuidance,
   cmoUsesGtmChannelWeighting,
+  cmoUsesMarketingCouncil,
   GTM_CHANNEL_FIT_WRITING_SKILL,
   getSokoBotVersion,
   type MarketingStrategyPlan,
@@ -355,6 +357,7 @@ export function cmoStrategyStepPrompt(
   context: Record<string, unknown> | null,
   options: {
     gtmChannelWeighting?: boolean;
+    marketingCouncil?: boolean;
     sourceExcerpts?: readonly CmoSourceReadExcerpt[];
   } = {},
 ): string {
@@ -380,10 +383,16 @@ export function cmoStrategyStepPrompt(
       connectedChannels: connected,
     });
   })();
+  const councilStressTest =
+    options.marketingCouncil === true &&
+    !brief.includes(CMO_MARKETING_COUNCIL_MONTHLY_STRESS_TEST)
+      ? CMO_MARKETING_COUNCIL_MONTHLY_STRESS_TEST
+      : "";
   const sourceSection = formatPromptSourceExcerpts(options.sourceExcerpts);
   return [
     brief,
     ...(gtmGuidance ? ["", gtmGuidance] : []),
+    ...(councilStressTest ? ["", councilStressTest] : []),
     ...(sourceSection ? ["", sourceSection] : []),
     "",
     "Your context: the business, its Brand Brain, the industry research, its networks and the strategy as saved now.",
@@ -1532,6 +1541,8 @@ async function runStep(context: StepContext): Promise<StepEnd> {
   const gtmChannelWeighting = cmoUsesGtmChannelWeighting(version);
   const applyGtmChannelWeighting =
     gtmChannelWeighting && (!change || cmoPatchTouchesChannelsOrMix(change));
+  const applyMarketingCouncilStressTest =
+    !change && cmoUsesMarketingCouncil(version);
   const parsedBrandBrain =
     applyGtmChannelWeighting || pinnedBase
       ? parseBrandBrain(cuso?.brandBrain)
@@ -1581,6 +1592,7 @@ async function runStep(context: StepContext): Promise<StepEnd> {
       role: "user",
       content: cmoStrategyStepPrompt(brief, context_, {
         ...(applyGtmChannelWeighting ? { gtmChannelWeighting: true } : {}),
+        ...(applyMarketingCouncilStressTest ? { marketingCouncil: true } : {}),
         ...(externalSourceExcerpts.length > 0
           ? { sourceExcerpts: externalSourceExcerpts }
           : {}),

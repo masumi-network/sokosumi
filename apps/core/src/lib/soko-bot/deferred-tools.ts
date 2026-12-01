@@ -129,6 +129,7 @@ function jsonSchemaFor(
     weeklyMetricsAdaptation?: boolean;
     trendRadar?: boolean;
     launchVideoStorytelling?: boolean;
+    marketingCouncil?: boolean;
   },
 ): Record<string, unknown> {
   return z.toJSONSchema(sokoBotToolInputSchema(capability, options), {
@@ -160,6 +161,7 @@ export function findDeferredTools(options: {
   weeklyMetricsAdaptation?: boolean;
   trendRadar?: boolean;
   launchVideoStorytelling?: boolean;
+  marketingCouncil?: boolean;
 }): FindDeferredToolsResult {
   const {
     query,
@@ -173,6 +175,7 @@ export function findDeferredTools(options: {
     weeklyMetricsAdaptation,
     trendRadar,
     launchVideoStorytelling,
+    marketingCouncil,
   } = options;
   const schemaOptions = {
     planLoop,
@@ -180,6 +183,7 @@ export function findDeferredTools(options: {
     weeklyMetricsAdaptation,
     trendRadar,
     launchVideoStorytelling,
+    marketingCouncil,
   };
   const trimmedQuery = query?.trim() ?? "";
   const requestedNames = (names ?? [])
@@ -352,6 +356,8 @@ export interface BuildTurnToolSetOptions {
   trendRadar?: boolean;
   /** Opt-in CMO launch video storytelling flag (extends `read_writing_skill` enum). */
   launchVideoStorytelling?: boolean;
+  /** Opt-in CMO Marketing Council flag (extends skill reader schemas with `advisors`). */
+  marketingCouncil?: boolean;
   /** Wrap pre-dispatch call_tool validation/availability rejections in TypedToolError. */
   typedToolErrors?: boolean;
   executeCapability: (
@@ -380,6 +386,7 @@ export function buildTurnToolSet(options: BuildTurnToolSetOptions): {
     weeklyMetricsAdaptation,
     trendRadar,
     launchVideoStorytelling,
+    marketingCouncil,
     typedToolErrors,
     executeCapability,
   } = options;
@@ -389,6 +396,7 @@ export function buildTurnToolSet(options: BuildTurnToolSetOptions): {
     weeklyMetricsAdaptation,
     trendRadar,
     launchVideoStorytelling,
+    marketingCouncil,
   };
   const makeDirectTool = (capability: SokoBotCapability) =>
     tool({
@@ -453,6 +461,7 @@ export function buildTurnToolSet(options: BuildTurnToolSetOptions): {
         weeklyMetricsAdaptation,
         trendRadar,
         launchVideoStorytelling,
+        marketingCouncil,
       });
     },
   });

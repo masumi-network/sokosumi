@@ -1,5 +1,6 @@
 import {
   applyVersionCapabilities,
+  CMO_MARKETING_COUNCIL_MONTHLY_STRESS_TEST,
   CMO_VIDEO_SHAPES_SKILL,
   getSokoBotVersion,
   type MarketingStrategyPlan,
@@ -3652,5 +3653,33 @@ describe("owner apply gate (G1/G2) and pinned-base saves (O2)", () => {
       false,
     );
     expect(String(appliedAnswer.next)).toContain("exact changes applied");
+  });
+
+  it("includes the Marketing Council stress-test in cmoStrategyStepPrompt only when marketingCouncil is true and avoids duplicating it", () => {
+    const basePrompt = cmoStrategyStepPrompt("Write next month's plan.", {
+      brandBrain: { summary: "Acme" },
+    });
+    expect(basePrompt).not.toContain(CMO_MARKETING_COUNCIL_MONTHLY_STRESS_TEST);
+
+    const councilPrompt = cmoStrategyStepPrompt(
+      "Write next month's plan.",
+      { brandBrain: { summary: "Acme" } },
+      { marketingCouncil: true },
+    );
+    expect(councilPrompt).toContain(CMO_MARKETING_COUNCIL_MONTHLY_STRESS_TEST);
+    expect(
+      councilPrompt.split(CMO_MARKETING_COUNCIL_MONTHLY_STRESS_TEST).length - 1,
+    ).toBe(1);
+
+    // If the monthly beat packet already carried the stress-test in brief, do not duplicate it.
+    const alreadyPresentPrompt = cmoStrategyStepPrompt(
+      `Write next month's plan.\n\n${CMO_MARKETING_COUNCIL_MONTHLY_STRESS_TEST}`,
+      { brandBrain: { summary: "Acme" } },
+      { marketingCouncil: true },
+    );
+    expect(
+      alreadyPresentPrompt.split(CMO_MARKETING_COUNCIL_MONTHLY_STRESS_TEST)
+        .length - 1,
+    ).toBe(1);
   });
 });

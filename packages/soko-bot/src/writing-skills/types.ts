@@ -23,7 +23,8 @@ export type WritingSkillOptInFlag =
   | "gtmChannelWeighting"
   | "weeklyMetricsAdaptation"
   | "trendRadar"
-  | "launchVideoStorytelling";
+  | "launchVideoStorytelling"
+  | "marketingCouncil";
 
 export type WritingSkillOptInOptions = Partial<
   Record<WritingSkillOptInFlag, boolean>

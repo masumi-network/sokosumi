@@ -4,6 +4,7 @@ import {
   cmoReadsPlaybooks,
   cmoUsesGtmChannelWeighting,
   cmoUsesLaunchVideoStorytelling,
+  cmoUsesMarketingCouncil,
   cmoUsesTrendRadar,
   cmoUsesWeeklyMetricsAdaptation,
   evaluateScenario,
@@ -254,6 +255,7 @@ export function versionLacksPlaybooks(
     | "weeklyMetricsAdaptation"
     | "trendRadar"
     | "launchVideoStorytelling"
+    | "marketingCouncil"
   >,
 ): boolean {
   if (!readsSkills?.length) return false;
@@ -273,6 +275,7 @@ export function versionLacksPlaybooks(
     weeklyMetricsAdaptation: cmoUsesWeeklyMetricsAdaptation(version),
     trendRadar: cmoUsesTrendRadar(version),
     launchVideoStorytelling: cmoUsesLaunchVideoStorytelling(version),
+    marketingCouncil: cmoUsesMarketingCouncil(version),
   };
   return requestedPlaybooks.some((skill) =>
     skill.optInFlag ? !isWritingSkillEnabled(skill, optIns) : !hasPlaybooks,

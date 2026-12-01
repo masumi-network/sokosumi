@@ -22,6 +22,7 @@ import {
 import { SOKO_BOT_TOOL_DESCRIPTIONS } from "../tool-contracts.js";
 import { cmoUsesTrendRadar } from "../trends.js";
 import {
+  cmoUsesMarketingCouncil,
   renderWritingSkill,
   WEEKLY_ADAPTATION_WRITING_SKILL,
 } from "../writing-skills/index.js";
@@ -329,7 +330,12 @@ const CMO_CONCISE_WRITE_STRATEGY_CHANGE_REWRITE: readonly [string, string] = [
 export function sokoBotToolDescription(
   capability: SokoBotCapability,
   version: Pick<SokoBotVersion, "texts" | "autoResultCards" | "messaging"> &
-    Partial<Pick<SokoBotVersion, "skills" | "cmoChatGuidance">>,
+    Partial<
+      Pick<
+        SokoBotVersion,
+        "skills" | "cmoChatGuidance" | "profile" | "marketingCouncil"
+      >
+    >,
 ): string {
   const base =
     version.texts === "cmo"
@@ -361,6 +367,12 @@ export function sokoBotToolDescription(
       );
     }
     rewritten = rewritten.replaceAll(from, to);
+  }
+  if (
+    (capability === "read_writing_skill" || capability === "read_skill") &&
+    cmoUsesMarketingCouncil(version)
+  ) {
+    rewritten = `${rewritten} When reading marketing-council, pass advisors (1 to 12 advisor ids) to load only the seated advisors' dossiers.`;
   }
   return applyAutoResultCardsToolDescription(capability, rewritten, version);
 }
