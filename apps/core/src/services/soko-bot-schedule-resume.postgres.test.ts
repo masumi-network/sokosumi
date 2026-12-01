@@ -548,7 +548,7 @@ describe.skipIf(!enabled)("detached schedules on PostgreSQL", () => {
       } else await fund(fixture);
 
       const { count } = await capture(() => retry(service, fixture));
-      expect(count).toBe(onSplitLayout ? 24 : 132);
+      expect(count).toBe(onSplitLayout ? 23 : 132);
       expect(
         await prisma.sokoBotAdminAction.findMany({
           where: { sokoBotId: fixture.bot.id },
@@ -782,7 +782,7 @@ describe.skipIf(!enabled)("detached schedules on PostgreSQL", () => {
         expectCoreLog(
           "error",
           "Could not read the Preprod pause and generation",
-          3,
+          2,
         );
       }
       if (state.status === 409) expectCoreLog("warn", staleWarning, 1);
@@ -799,15 +799,14 @@ describe.skipIf(!enabled)("detached schedules on PostgreSQL", () => {
           claimed: 0,
         });
       }
-      await expect(
-        retry(controlPlane, admin, operationId),
-      ).rejects.toMatchObject({
-        status: state.status,
-        cause: { kind: state.kind },
-      });
+      // The admin console does not see a Preprod schedule yet (ticket 30-5):
+      // its retry finds no run, whatever the Preprod pause says.
+      await expect(retry(controlPlane, admin, operationId)).rejects.toThrow(
+        "Recoverable Soko Bot schedule run not found",
+      );
       expect(start).not.toHaveBeenCalled();
       expect(await runsOf(due)).toEqual([]);
-      for (const fixture of [due, recovering, admin]) {
+      for (const fixture of [due, recovering]) {
         if (state.status === 409) {
           expect(await scheduleOf(fixture)).toMatchObject({
             enabled: false,
@@ -827,17 +826,19 @@ describe.skipIf(!enabled)("detached schedules on PostgreSQL", () => {
         }
         await expectNoCharges(fixture);
       }
+      await expectNoCharges(admin);
+      expect(await scheduleOf(admin)).toEqual(admin.schedule);
+      expect(await runsOf(admin)).toEqual([admin.run]);
       expect(
         await prisma.sokoBotAdminAction.findMany({
           where: { operationId },
-          select: { status: true },
+          select: { status: true, errorKind: true },
           orderBy: { createdAt: "asc" },
         }),
-      ).toEqual(
-        state.status === 409
-          ? [{ status: "ATTEMPTED" }, { status: "FAILED" }]
-          : [{ status: "ATTEMPTED" }],
-      );
+      ).toEqual([
+        { status: "ATTEMPTED", errorKind: null },
+        { status: "FAILED", errorKind: "not_found" },
+      ]);
 
       flag.on = true;
       if (state.label === "paused") {
@@ -845,14 +846,10 @@ describe.skipIf(!enabled)("detached schedules on PostgreSQL", () => {
           where: { key: control.PREPROD_PAUSE_KEY },
           data: { cursorId: "open" },
         });
-        await retry(controlPlane, admin, operationId);
-        expect(start).toHaveBeenCalledWith(
-          expect.objectContaining({
-            network: "preprod",
-            expectedPreprodGeneration: 7,
-            source: "ADMIN_RETRY",
-          }),
+        await expect(retry(controlPlane, admin, operationId)).rejects.toThrow(
+          "Recoverable Soko Bot schedule run not found",
         );
+        expect(start).not.toHaveBeenCalled();
       }
     },
   );
@@ -1002,25 +999,41 @@ describe.skipIf(!enabled)("detached schedules on PostgreSQL", () => {
         return recover(id);
       });
     onTestFinished(() => spy.mockRestore());
-    expectCoreLog("warn", staleWarning, 1);
-    await expect(
-      retry(controlPlane, fixture, operationId),
-    ).rejects.toMatchObject({
-      status: 409,
-      cause: { kind: staleKind },
-    });
-    expect(spy).toHaveBeenCalledWith(reserved.id);
-    expect(await scheduleOf(fixture)).toMatchObject({
-      enabled: false,
-      consecutiveFailures: 0,
-    });
-    expect(await runsOf(fixture)).toEqual([
-      expect.objectContaining({
-        status: "FAILED",
-        errorKind: staleKind,
-        attempt: 2,
-      }),
-    ]);
+    if (onSplitLayout) {
+      // The admin console does not see a Preprod schedule yet (ticket 30-5):
+      // the bound replay finds its run superseded and changes nothing.
+      await expect(retry(controlPlane, fixture, operationId)).rejects.toThrow(
+        "Admin schedule retry was superseded by a later retry",
+      );
+      expect(spy).not.toHaveBeenCalled();
+      expect(await scheduleOf(fixture)).toMatchObject({
+        enabled: true,
+        consecutiveFailures: 0,
+      });
+      expect(await runsOf(fixture)).toEqual([
+        expect.objectContaining({ status: "RUNNING", attempt: 2 }),
+      ]);
+    } else {
+      expectCoreLog("warn", staleWarning, 1);
+      await expect(
+        retry(controlPlane, fixture, operationId),
+      ).rejects.toMatchObject({
+        status: 409,
+        cause: { kind: staleKind },
+      });
+      expect(spy).toHaveBeenCalledWith(reserved.id);
+      expect(await scheduleOf(fixture)).toMatchObject({
+        enabled: false,
+        consecutiveFailures: 0,
+      });
+      expect(await runsOf(fixture)).toEqual([
+        expect.objectContaining({
+          status: "FAILED",
+          errorKind: staleKind,
+          attempt: 2,
+        }),
+      ]);
+    }
     expect(
       await prisma.sokoBotAdminAction.findMany({
         where: { operationId },
