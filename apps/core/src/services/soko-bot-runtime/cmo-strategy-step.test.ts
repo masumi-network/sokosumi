@@ -35,6 +35,7 @@ import {
   cmoStrategyChangeBrief,
   cmoStrategyRepairPrompt,
   cmoStrategyStepAnswer,
+  cmoStrategyStepPrompt,
   cmoStrategyStepSystem,
   MAX_CALENDAR_DETAIL_CHARS,
   refusalProblems,
@@ -2902,5 +2903,104 @@ describe("owner apply gate (G1/G2) and pinned-base saves (O2)", () => {
         "applied: strategy approved, but planned post edits were refused (see postsNotChanged)",
       postsNotChanged: ["Post already published"],
     });
+  });
+
+  it("gates GTM channel-weighting playbook and context strictly on version.gtmChannelWeighting", () => {
+    const cmoV29 = getSokoBotVersion("cmo-v29");
+    const optedIn = { ...cmoV29, gtmChannelWeighting: true as const };
+
+    const defaultSystem = cmoStrategyStepSystem(cmoV29);
+    const optedInSystem = cmoStrategyStepSystem(optedIn);
+    expect(defaultSystem).not.toContain("Channel weighting by business model");
+    expect(optedInSystem).toContain("Channel weighting by business model");
+    expect(optedInSystem).toContain("full monthly volume");
+    expect(optedInSystem).toContain("alsoOn");
+
+    const context = {
+      brandBrain: {
+        summary: "Developer API for real-time webhooks.",
+        gtmModel: "devtool",
+        salesMotion: "self_serve",
+        priceTier: "mid",
+      },
+      connectedChannels: [
+        { provider: "x", status: "ACTIVE" },
+        { provider: "youtube", status: "ACTIVE" },
+        { provider: "tiktok", status: "DISCONNECTED" },
+      ],
+    };
+    const defaultPrompt = cmoStrategyStepPrompt("Write the strategy.", context);
+    const optedInPrompt = cmoStrategyStepPrompt(
+      "Write the strategy.",
+      context,
+      {
+        gtmChannelWeighting: true,
+      },
+    );
+    expect(defaultPrompt).not.toContain("model=devtool");
+    expect(optedInPrompt).toContain("model=devtool");
+    expect(optedInPrompt).toContain("Primary channels");
+    expect(optedInPrompt).toContain("x, youtube, seo");
+    expect(optedInPrompt).toContain(
+      "Unconnected syndicated channels (instagram, facebook, tiktok)",
+    );
+    expect(optedInPrompt).toContain("never nag");
+
+    // Missing status fails closed (not treated as active); null/malformed fields parse independently.
+    const omittedStatusPrompt = cmoStrategyStepPrompt(
+      "Write the strategy.",
+      {
+        brandBrain: {
+          summary: "Developer API.",
+          gtmModel: "devtool",
+          salesMotion: null,
+          priceTier: "unknown_tier",
+        },
+        connectedChannels: [
+          { provider: "x", status: "ACTIVE" },
+          { provider: "tiktok" },
+        ],
+      },
+      { gtmChannelWeighting: true },
+    );
+    expect(omittedStatusPrompt).toContain("model=devtool");
+    expect(omittedStatusPrompt).toContain(
+      "Unconnected syndicated channels (instagram, facebook, tiktok)",
+    );
+
+    const nullConnectionsPrompt = cmoStrategyStepPrompt(
+      "Write the strategy.",
+      {
+        brandBrain: {
+          summary: "Developer API.",
+          gtmModel: "devtool",
+          salesMotion: "self_serve",
+        },
+        connectedChannels: null,
+      },
+      { gtmChannelWeighting: true },
+    );
+    expect(nullConnectionsPrompt).toContain(
+      "model=devtool (Developer tool), salesMotion=self_serve",
+    );
+    expect(nullConnectionsPrompt).not.toContain(
+      "Brand Brain has no gtmModel yet",
+    );
+
+    const defaultChange = buildCmoStrategyChangeBrief(
+      "HookStream",
+      "Add launch announcement",
+      [],
+    ).brief;
+    const optedInChange = buildCmoStrategyChangeBrief(
+      "HookStream",
+      "Add launch announcement",
+      [],
+      { gtmChannelWeighting: true, gtmModel: "devtool" },
+    ).brief;
+    expect(defaultChange).not.toContain("primary, supporting, or syndicated");
+    expect(optedInChange).toContain("primary, supporting, or syndicated");
+    expect(optedInChange).toContain("(devtool)");
+    expect(optedInChange).toContain("full monthly post volume");
   });
 });

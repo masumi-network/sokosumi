@@ -1,11 +1,19 @@
 import { setTimeout as sleep } from "node:timers/promises";
 import type { Prisma } from "@sokosumi/database";
 import {
+  CMO_GTM_MODELS,
+  CMO_PRICE_TIERS,
+  CMO_SALES_MOTIONS,
   CMO_VIDEO_SHAPES_SKILL,
   type CmoCalendarEntry,
+  type CmoGtmModel,
   cmoAppliesChanges,
+  cmoGtmStrategyGuidance,
+  cmoUsesGtmChannelWeighting,
+  GTM_CHANNEL_FIT_WRITING_SKILL,
   getSokoBotVersion,
   type MarketingStrategyPlan,
+  renderWritingSkill,
   SOKO_BOT_SKILLS,
   SOKO_BOT_TOOL_INPUT_SCHEMAS,
   type SokoBotVersion,
@@ -38,6 +46,7 @@ import {
   runtimeEvent,
   sokoBotToolCallTimeoutMs,
 } from "@/lib/soko-bot/turn-loop";
+import { parseBrandBrain } from "@/services/brand-brain.service";
 import {
   applyCmoChange,
   type CmoApplyOutcome,
@@ -206,16 +215,62 @@ export function cmoStrategyStepSystem(version: SokoBotVersion): string {
     `Answer with one ${ANSWER_TOOL} call. strategy holds everything your strategy skill and the brief ask you to save: every field of the plan and the example posts in calendar. Where they say to save with save_strategy, in parts or calls, put all of it in this one answer instead: Core saves it. toOwner is what you tell the owner afterwards, in their language: one or two sentences on what the strategy does first (for a change, one sentence on what changed). Never mention tools, saves, Core or checks.`,
     "When Core sends back problems, answer once more with only what changes: each plan field you change, whole, and each calendar entry you change or add, whole under its id (status skipped drops one). Fix every problem named; change nothing else. toOwner is again what the owner hears about the strategy as it now stands (what it does first, or for a change what changed), never what you fixed.",
     ...strategySkills(version),
+    ...(cmoUsesGtmChannelWeighting(version)
+      ? [renderWritingSkill(GTM_CHANNEL_FIT_WRITING_SKILL)]
+      : []),
   ].join("\n\n");
 }
+
+const gtmBrandBrainSchema = z
+  .object({
+    gtmModel: z.enum(CMO_GTM_MODELS).nullish().catch(undefined),
+    salesMotion: z.enum(CMO_SALES_MOTIONS).nullish().catch(undefined),
+    priceTier: z.enum(CMO_PRICE_TIERS).nullish().catch(undefined),
+  })
+  .passthrough();
+
+const gtmConnectedChannelSchema = z
+  .object({
+    provider: z.string().nullish(),
+    network: z.string().nullish(),
+    channel: z.string().nullish(),
+    status: z.string().nullish(),
+  })
+  .passthrough();
+
+const gtmConnectedChannelsSchema = z.array(gtmConnectedChannelSchema);
 
 /** What the step writes from: the brief and the business's whole context. */
 export function cmoStrategyStepPrompt(
   brief: string,
   context: Record<string, unknown> | null,
+  options: { gtmChannelWeighting?: boolean } = {},
 ): string {
+  const gtmGuidance = (() => {
+    if (options.gtmChannelWeighting !== true) return "";
+    const parsedBrain = gtmBrandBrainSchema.safeParse(context?.brandBrain);
+    const brain = parsedBrain.success ? parsedBrain.data : null;
+    const parsedChannels = gtmConnectedChannelsSchema.safeParse(
+      context?.connectedChannels,
+    );
+    const connected = parsedChannels.success
+      ? parsedChannels.data
+          .filter((channel) => channel.status?.toUpperCase() === "ACTIVE")
+          .map(
+            (channel) => channel.provider ?? channel.network ?? channel.channel,
+          )
+          .filter((name): name is string => Boolean(name?.trim()))
+      : undefined;
+    return cmoGtmStrategyGuidance({
+      gtmModel: brain?.gtmModel ?? null,
+      salesMotion: brain?.salesMotion ?? null,
+      priceTier: brain?.priceTier ?? null,
+      connectedChannels: connected,
+    });
+  })();
   return [
     brief,
+    ...(gtmGuidance ? ["", gtmGuidance] : []),
     "",
     "Your context: the business, its Brand Brain, the industry research, its networks and the strategy as saved now.",
     JSON.stringify(context ?? {}),
@@ -302,6 +357,10 @@ export function buildCmoStrategyChangeBrief(
   businessName: string,
   change: string,
   calendar: readonly CmoChangeEntry[] = [],
+  options: {
+    gtmChannelWeighting?: boolean;
+    gtmModel?: CmoGtmModel | null;
+  } = {},
 ): CmoStrategyChangeBriefResult {
   let detailCharsLeft = MAX_CALENDAR_DETAIL_CHARS;
   let calendarDetailsTruncated = false;
@@ -347,6 +406,11 @@ export function buildCmoStrategyChangeBrief(
     "When updating pricing or offer facts on an existing strategy, audit offer.what, offer.action, and every item in offer.proof and remove or update any stale sibling claims (such as unconfirmed trial terms or legacy discounts) that the new source does not confirm.",
     "Only when the owner asks to plan or build a launch or campaign around a milestone date (for example, 'plan a December 15 launch'), treat that date as the campaign milestone—not a restriction limiting publication to that single day—and plan a full arc (a teaser before the milestone, a launch-day announcement on it, and a follow-up after it) across the active connected social channels (still respecting any explicit channel or date boundaries the owner sets). Otherwise, when the owner asks to edit, move, or add specific posts, channels, or publication dates (not a campaign arc), keep the change strictly to those named posts, channels, and dates.",
     "Include key owner-supplied facts, figures, and proof points in each added or rewritten entry's brief so newly created drafts carry them immediately.",
+    ...(options.gtmChannelWeighting === true
+      ? [
+          `Preserve full monthly post volume across all live networks and keep each channel's role (primary, supporting, or syndicated) aligned with the business model${options.gtmModel ? ` (${options.gtmModel})` : ""}; never nag the owner to connect low-fit unconnected syndicated channels.`,
+        ]
+      : []),
     "Do not write a new strategy or touch the Brand Brain.",
     ...(lines.length > 0
       ? [
@@ -999,11 +1063,21 @@ async function runStep(context: StepContext): Promise<StepEnd> {
           )
         : cmoChangeCalendar(plan.calendar, [])
       : [];
+  const gtmChannelWeighting = cmoUsesGtmChannelWeighting(version);
+  const brandBrain = gtmChannelWeighting
+    ? parseBrandBrain(cuso?.brandBrain)
+    : null;
   const briefResult = change
     ? buildCmoStrategyChangeBrief(
         cuso?.businessName ?? "the business",
         change,
         calendar,
+        gtmChannelWeighting
+          ? {
+              gtmChannelWeighting: true,
+              gtmModel: brandBrain?.gtmModel ?? null,
+            }
+          : undefined,
       )
     : null;
   const brief = briefResult?.brief ?? cmoStrategyBrief(turn.userMessage);
@@ -1018,7 +1092,14 @@ async function runStep(context: StepContext): Promise<StepEnd> {
   );
   const system = cmoStrategyStepSystem(version);
   const messages: ModelMessage[] = [
-    { role: "user", content: cmoStrategyStepPrompt(brief, context_) },
+    {
+      role: "user",
+      content: cmoStrategyStepPrompt(
+        brief,
+        context_,
+        gtmChannelWeighting ? { gtmChannelWeighting: true } : undefined,
+      ),
+    },
   ];
   const first = await answer(context, system, messages);
   let last = first.message;
