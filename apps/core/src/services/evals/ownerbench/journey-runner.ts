@@ -3,6 +3,7 @@ import { evaluateScenario, type ScenarioCheck } from "@sokosumi/soko-bot";
 import { z } from "zod";
 import { jsonInput } from "@/helpers/prisma-json";
 import { databaseNow } from "@/lib/db/database-now";
+import { createNetworkScope } from "@/lib/db/network-scope";
 import prisma from "@/lib/db/prisma";
 import {
   EVAL_COWORKER_MODEL_ID,
@@ -302,11 +303,14 @@ async function claimScheduleRun(
   let claims = 0;
   const leases: { turnId: string; leaseToken: string }[] = [];
   const synced = await whileUnpaused(botId, () =>
-    sokoBotSchedulesSyncService.syncDueSchedules({
-      scheduleId,
-      shouldContinue: () => claims++ === 0,
-      enqueueReconciliation: (lease) => leases.push(lease),
-    }),
+    sokoBotSchedulesSyncService.syncDueSchedules(
+      createNetworkScope("mainnet"),
+      {
+        scheduleId,
+        shouldContinue: () => claims++ === 0,
+        enqueueReconciliation: (lease) => leases.push(lease),
+      },
+    ),
   );
   for (const lease of leases)
     await reconcile({

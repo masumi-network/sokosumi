@@ -68,5 +68,4 @@ src/services/soko-bot-network-reads.postgres.test.ts 54  # the shared client rea
 src/services/soko-bot-plan-loop.postgres.test.ts 17  # runtime authorize locks bare soko_bot
 src/services/soko-bot-schedule-resume.postgres.test.ts 54  # the shared client reaches the Network table soko_bot_schedule
 src/services/soko-bot-schedule-run-changes.postgres.test.ts 54  # the shared client reaches the Network table soko_bot_schedule
-src/services/soko-bot-schedules-sync-scope.postgres.test.ts 54  # the shared client reaches the Network table soko_bot_schedule
 src/services/studio-campaign.postgres.test.ts 27  # the shared client reaches the Network table Transaction (from the server log; the test reports a failed hook)

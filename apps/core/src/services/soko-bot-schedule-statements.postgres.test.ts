@@ -269,7 +269,9 @@ describe.skipIf(!enabled)("Soko Bot schedule raw statements", () => {
         authority: { scheduleId: protectedSchedule.id },
       },
     });
-    await recorded("s2-purge", () => purgeSokoBotSchedules(NOW));
+    await recorded("s2-purge", () =>
+      purgeSokoBotSchedules(createNetworkScope("mainnet"), NOW),
+    );
     expect(
       await prisma.sokoBotSchedule.findMany({
         where: { sokoBotId: botId },
@@ -286,9 +288,12 @@ describe.skipIf(!enabled)("Soko Bot schedule raw statements", () => {
     vi.setSystemTime(new Date("2030-01-07T01:00:05.000Z"));
     let budget = 3;
     await recorded("s3-claim", () =>
-      new SokoBotSchedulesSyncService().syncDueSchedules({
-        shouldContinue: () => budget-- > 0,
-      }),
+      new SokoBotSchedulesSyncService().syncDueSchedules(
+        createNetworkScope("mainnet"),
+        {
+          shouldContinue: () => budget-- > 0,
+        },
+      ),
     );
     expect(
       await prisma.sokoBotScheduleRun.findMany({

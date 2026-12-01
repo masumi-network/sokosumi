@@ -19,7 +19,9 @@ const { pending, purge, reconcileTurn, reportWork, run, syncDueSchedules } =
     syncDueSchedules: vi.fn(),
   }));
 
-vi.mock("@vercel/functions", () => ({
+// The route creates its scope, whose module loads the database client.
+vi.mock("@vercel/functions", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@vercel/functions")>()),
   waitUntil: vi.fn((work: Promise<unknown>) => {
     pending.push(work);
   }),
@@ -93,12 +95,15 @@ beforeEach(() => {
   pending.length = 0;
   run.syncRunId = SYNC_RUN_ID;
   syncDueSchedules.mockImplementation(
-    async (input: {
-      enqueueReconciliation: (turn: {
-        turnId: string;
-        leaseToken: string;
-      }) => void;
-    }) => {
+    async (
+      _scope: unknown,
+      input: {
+        enqueueReconciliation: (turn: {
+          turnId: string;
+          leaseToken: string;
+        }) => void;
+      },
+    ) => {
       input.enqueueReconciliation({ turnId: "turn-1", leaseToken: "lease-1" });
       return { started: 1, skipped: 0 };
     },
@@ -132,6 +137,10 @@ describe("GET /soko-bot-schedules", () => {
         purged: { spentOneTime: 2, failedRecurring: 0 },
       },
     });
+    // The registered cron is Mainnet's: one scope for the tick and the purge.
+    const [[scope]] = syncDueSchedules.mock.calls;
+    expect(scope).toMatchObject({ network: "mainnet" });
+    expect(purge).toHaveBeenCalledExactlyOnceWith(scope);
   });
 
   it("starts the reconciliation as background work, off the request's event", async () => {

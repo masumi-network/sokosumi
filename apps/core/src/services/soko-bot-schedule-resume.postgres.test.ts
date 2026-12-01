@@ -74,6 +74,16 @@ describe.skipIf(!enabled)("detached schedules on PostgreSQL", () => {
     return [control.PREPROD_PAUSE_KEY, control.PREPROD_GENERATION_KEY];
   }
 
+  /**
+   * The scope whose tables hold a schedule of this tag: Preprod's on the
+   * split layout; on today's layout there is one table, Mainnet's.
+   */
+  function scopeOf(tag: string | null) {
+    return createNetworkScope(
+      onSplitLayout && tag === "preprod" ? "preprod" : "mainnet",
+    );
+  }
+
   async function setControl(pause = "open", generation = "7") {
     const before = await prisma.syncMetadata.findMany({
       where: { key: { in: keys() } },
@@ -96,7 +106,10 @@ describe.skipIf(!enabled)("detached schedules on PostgreSQL", () => {
     network: "mainnet" | "preprod" | null;
     job?: "mainnet" | "both";
     run?: "FAILED" | "PENDING";
+    /** The tag whose Network's tables hold the rows; the row's own by default. */
+    table?: "mainnet";
   }) {
+    const table = options.table ?? options.network;
     const userId = randomUUID();
     await prisma.user.create({
       data: {
@@ -123,7 +136,7 @@ describe.skipIf(!enabled)("detached schedules on PostgreSQL", () => {
           where: { operatorId: userId },
         });
       });
-      await prisma.sokoBotSchedule.deleteMany({
+      await scopeOf(table).networkDb.sokoBotSchedule.deleteMany({
         where: { requestedByUserId: userId },
       });
       for (const job of jobs) {
@@ -184,7 +197,8 @@ describe.skipIf(!enabled)("detached schedules on PostgreSQL", () => {
         });
       }
     }
-    const schedule = await prisma.sokoBotSchedule.create({
+    const schedules = scopeOf(table).networkDb;
+    const schedule = await schedules.sokoBotSchedule.create({
       data: {
         sokoBotId: bot.id,
         workspaceId,
@@ -202,7 +216,7 @@ describe.skipIf(!enabled)("detached schedules on PostgreSQL", () => {
       },
     });
     const run = options.run
-      ? await prisma.sokoBotScheduleRun.create({
+      ? await schedules.sokoBotScheduleRun.create({
           data: {
             scheduleId: schedule.id,
             scheduledFor: schedule.nextRunAt,
@@ -213,23 +227,36 @@ describe.skipIf(!enabled)("detached schedules on PostgreSQL", () => {
           },
         })
       : null;
-    return { bot, userId, workspaceId, schedule, run, mainnet, mainnetJob };
+    return {
+      bot,
+      userId,
+      workspaceId,
+      schedule,
+      run,
+      mainnet,
+      mainnetJob,
+      table,
+    };
   }
 
   type Fixture = Awaited<ReturnType<typeof seed>>;
 
-  function tick(scheduleId?: string) {
-    return cron.syncDueSchedules({ scheduleId, shouldContinue: () => true });
+  /** One tick of the cron of the Network whose tables hold this tag. */
+  function tick(tag: string | null, scheduleId?: string) {
+    return cron.syncDueSchedules(scopeOf(tag), {
+      scheduleId,
+      shouldContinue: () => true,
+    });
   }
 
   function scheduleOf(fixture: Fixture) {
-    return prisma.sokoBotSchedule.findUniqueOrThrow({
+    return scopeOf(fixture.table).networkDb.sokoBotSchedule.findUniqueOrThrow({
       where: { id: fixture.schedule.id },
     });
   }
 
   function runsOf(fixture: Fixture) {
-    return prisma.sokoBotScheduleRun.findMany({
+    return scopeOf(fixture.table).networkDb.sokoBotScheduleRun.findMany({
       where: { scheduleId: fixture.schedule.id },
       orderBy: { scheduledFor: "asc" },
     });
@@ -371,7 +398,7 @@ describe.skipIf(!enabled)("detached schedules on PostgreSQL", () => {
       const start = stubTurnStart().mockRejectedValueOnce(
         serviceUnavailable("Blob storage is not configured"),
       );
-      const run = () => tick(fixture.schedule.id);
+      const run = () => tick(fixture.schedule.network, fixture.schedule.id);
       const measured = network === "mainnet" ? await capture(run) : null;
       const result = measured?.result ?? (await run());
       expect(result).toMatchObject({ claimed: 1, failed: 1, deferred: 0 });
@@ -402,7 +429,8 @@ describe.skipIf(!enabled)("detached schedules on PostgreSQL", () => {
         }),
       ).toBe(0);
       await expectNoCharges(fixture);
-      if (measured) expect(measured.count).toBe(24);
+      // The split layout's pick is an id read, then the row and its bot.
+      if (measured) expect(measured.count).toBe(onSplitLayout ? 19 : 24);
     },
   );
 
@@ -417,7 +445,9 @@ describe.skipIf(!enabled)("detached schedules on PostgreSQL", () => {
     const start = stubTurnStart();
     expectCoreLog("warn", staleWarning, 1);
     for (const fixture of [due, recovering]) {
-      await expect(tick(fixture.schedule.id)).resolves.toMatchObject({
+      await expect(
+        tick(fixture.schedule.network, fixture.schedule.id),
+      ).resolves.toMatchObject({
         claimed: 0,
       });
     }
@@ -460,12 +490,14 @@ describe.skipIf(!enabled)("detached schedules on PostgreSQL", () => {
             .mockImplementation((input) => service.startTurn(input));
       onTestFinished(() => start.mockRestore());
       if (!onSplitLayout) await fund(fixture);
-      const { result, count } = await capture(() => tick(fixture.schedule.id));
+      const { result, count } = await capture(() =>
+        tick(fixture.schedule.network, fixture.schedule.id),
+      );
       expect(start).toHaveBeenCalledOnce();
       expect(start).toHaveBeenCalledWith(
         expect.objectContaining({ network: "mainnet" }),
       );
-      expect(count).toBe(onSplitLayout ? 24 : network === null ? 206 : 205);
+      expect(count).toBe(onSplitLayout ? 19 : network === null ? 206 : 205);
       expect(result).toMatchObject({
         claimed: 1,
         ...(onSplitLayout ? { failed: 1 } : { deferred: 1 }),
@@ -562,7 +594,9 @@ describe.skipIf(!enabled)("detached schedules on PostgreSQL", () => {
       const start = stubTurnStart();
       const perTick = [];
       for (let index = 0; index < 4; index++)
-        perTick.push((await tick(fixture.schedule.id)).claimed);
+        perTick.push(
+          (await tick(fixture.schedule.network, fixture.schedule.id)).claimed,
+        );
       expect(perTick).toEqual([1, 0, 0, 0]);
       expect(start).toHaveBeenCalledExactlyOnceWith(
         expect.objectContaining({
@@ -580,7 +614,7 @@ describe.skipIf(!enabled)("detached schedules on PostgreSQL", () => {
   );
 
   it.skipIf(!onSplitLayout)(
-    "admits an open Preprod Job occurrence once through the real start, with its generation",
+    "claims an open Preprod Job occurrence once, and its real start is refused at the Mainnet bind",
     async () => {
       await setControl("open", "7");
       const fixture = await seed({
@@ -588,7 +622,7 @@ describe.skipIf(!enabled)("detached schedules on PostgreSQL", () => {
         job: "both",
         run: "PENDING",
       });
-      const run = await prisma.sokoBotScheduleRun.update({
+      const run = await scopeOf("preprod").networkDb.sokoBotScheduleRun.update({
         where: { id: fixture.run!.id },
         data: { attempt: 0 },
       });
@@ -603,30 +637,41 @@ describe.skipIf(!enabled)("detached schedules on PostgreSQL", () => {
         .mockImplementation((input) => service.startTurn(input));
       onTestFinished(() => start.mockRestore());
 
+      // Until 30-5 a turn's start binds its run in Mainnet's tables (cut a),
+      // and a Preprod tick claims the run in Preprod's: the bind finds no
+      // run, the start is refused, and the occurrence fails as any refused
+      // start does. 30-5 binds in Preprod's tables and admits it once.
       const perTick = [];
       for (let index = 0; index < 4; index++)
-        perTick.push((await tick(fixture.schedule.id)).claimed);
+        perTick.push(
+          (await tick(fixture.schedule.network, fixture.schedule.id)).claimed,
+        );
       expect(perTick).toEqual([1, 0, 0, 0]);
-      const turns = await prisma.sokoBotTurn.findMany({
-        where: { sokoBotId: fixture.bot.id },
-      });
-      expect(turns).toEqual([
+      expect(start).toHaveBeenCalledExactlyOnceWith(
         expect.objectContaining({
-          source: "SCHEDULE",
           network: "preprod",
-          preprodGeneration: 7,
-          status: "RUNNING",
+          expectedPreprodGeneration: 7,
+          scheduleReservation: expect.objectContaining({ runId: run.id }),
         }),
-      ]);
+      );
+      expect(
+        await prisma.sokoBotTurn.count({
+          where: { sokoBotId: fixture.bot.id },
+        }),
+      ).toBe(0);
       expect(await runsOf(fixture)).toEqual([
         expect.objectContaining({
           id: run.id,
-          status: "RUNNING",
+          status: "FAILED",
+          errorKind: "schedule_failed",
           attempt: 1,
-          turnId: turns[0]?.id,
+          turnId: null,
+          leaseToken: null,
         }),
       ]);
-      // Billed at settlement, on Mainnet; nothing is charged at admission.
+      expect(await scheduleOf(fixture)).toMatchObject({
+        consecutiveFailures: 1,
+      });
       await expectNoCharges(fixture);
     },
   );
@@ -635,16 +680,49 @@ describe.skipIf(!enabled)("detached schedules on PostgreSQL", () => {
     "refuses a Preprod Job link that resolves only in Mainnet",
     async () => {
       await setControl();
-      const fixture = await seed({ network: "preprod", job: "mainnet" });
+      // Only Mainnet's table can hold this row: Preprod's key points at
+      // Preprod's Jobs (the case below). Mainnet's table takes either tag,
+      // so the Mainnet tick's refusal is what keeps it from running.
+      const fixture = await seed({
+        network: "preprod",
+        job: "mainnet",
+        table: "mainnet",
+      });
       expectCoreLog("warn", staleWarning, 1);
       const start = stubTurnStart();
-      await expect(tick(fixture.schedule.id)).resolves.toMatchObject({
-        claimed: 0,
-      });
+      await expect(tick("mainnet", fixture.schedule.id)).resolves.toMatchObject(
+        {
+          claimed: 0,
+        },
+      );
       expect(start).not.toHaveBeenCalled();
       expect(await scheduleOf(fixture)).toMatchObject({ enabled: false });
       expect(await runsOf(fixture)).toEqual([]);
       await expectNoCharges(fixture);
+    },
+  );
+
+  it.skipIf(!onSplitLayout)(
+    "keeps a Preprod schedule out of Preprod's table when its Job is only in Mainnet",
+    async () => {
+      const fixture = await seed({ network: "mainnet", job: "mainnet" });
+      const { schedule } = fixture;
+      await expect(
+        scopeOf("preprod").networkDb.sokoBotSchedule.create({
+          data: {
+            sokoBotId: schedule.sokoBotId,
+            workspaceId: schedule.workspaceId,
+            name: schedule.name,
+            cronExpression: schedule.cronExpression,
+            timezone: schedule.timezone,
+            prompt: schedule.prompt,
+            nextRunAt: schedule.nextRunAt,
+            jobId: schedule.jobId,
+            network: "preprod",
+            preprodGeneration: 7,
+          },
+        }),
+      ).rejects.toThrow(/soko_bot_schedule_jobId_fkey/);
     },
   );
 
@@ -715,7 +793,9 @@ describe.skipIf(!enabled)("detached schedules on PostgreSQL", () => {
       const start = stubTurnStart();
       const operationId = randomUUID();
       for (const fixture of [due, recovering]) {
-        await expect(tick(fixture.schedule.id)).resolves.toMatchObject({
+        await expect(
+          tick(fixture.schedule.network, fixture.schedule.id),
+        ).resolves.toMatchObject({
           claimed: 0,
         });
       }
@@ -778,26 +858,28 @@ describe.skipIf(!enabled)("detached schedules on PostgreSQL", () => {
   );
 
   it.runIf(onSplitLayout).each(["paused", "open"] as const)(
-    "passes a %s Preprod schedule and picks up the legacy Mainnet row",
+    "one tick per Network: Mainnet's picks up the legacy row, Preprod's its own when %s",
     async (state) => {
       await setControl(state);
       const preprod = await seed({ network: "preprod", job: "both" });
       const legacy = await seed({ network: null });
       const start = stubTurnStart();
-      await expect(tick()).resolves.toMatchObject({
-        claimed: state === "open" ? 2 : 1,
-      });
-      expect(start).toHaveBeenCalledWith(
+      await expect(tick("mainnet")).resolves.toMatchObject({ claimed: 1 });
+      expect(start).toHaveBeenCalledExactlyOnceWith(
         expect.objectContaining({
           sokoBotId: legacy.bot.id,
           network: "mainnet",
         }),
       );
+      expect(await scheduleOf(preprod)).toEqual(preprod.schedule);
+      await expect(tick("preprod")).resolves.toMatchObject({
+        claimed: state === "open" ? 1 : 0,
+      });
       if (state === "paused") {
         expect(start).toHaveBeenCalledOnce();
         expect(await scheduleOf(preprod)).toEqual(preprod.schedule);
       } else
-        expect(start).toHaveBeenCalledWith(
+        expect(start).toHaveBeenLastCalledWith(
           expect.objectContaining({
             sokoBotId: preprod.bot.id,
             network: "preprod",
@@ -834,11 +916,11 @@ describe.skipIf(!enabled)("detached schedules on PostgreSQL", () => {
         errorKind: staleKind,
       },
     });
-    await prisma.sokoBotScheduleRun.update({
+    await scopeOf("preprod").networkDb.sokoBotScheduleRun.update({
       where: { id: fixture.run!.id },
       data: { turnId: turn.id },
     });
-    await prisma.sokoBotSchedule.update({
+    await scopeOf("preprod").networkDb.sokoBotSchedule.update({
       where: { id: fixture.schedule.id },
       data: {
         enabled: true,
@@ -847,7 +929,9 @@ describe.skipIf(!enabled)("detached schedules on PostgreSQL", () => {
       },
     });
     expectCoreLog("warn", staleWarning, 1);
-    await expect(tick(fixture.schedule.id)).resolves.toMatchObject({
+    await expect(
+      tick(fixture.schedule.network, fixture.schedule.id),
+    ).resolves.toMatchObject({
       failed: 1,
     });
     expect(await runsOf(fixture)).toEqual([
@@ -873,7 +957,7 @@ describe.skipIf(!enabled)("detached schedules on PostgreSQL", () => {
     });
     if (!fixture.run) throw new Error("Expected the seeded run");
     const operationId = randomUUID();
-    await prisma.sokoBotSchedule.update({
+    await scopeOf("preprod").networkDb.sokoBotSchedule.update({
       where: { id: fixture.schedule.id },
       data: { enabled: true, runOnce: false },
     });
@@ -906,7 +990,7 @@ describe.skipIf(!enabled)("detached schedules on PostgreSQL", () => {
         preprodGeneration: 7,
       },
     });
-    await prisma.sokoBotScheduleRun.update({
+    await scopeOf("preprod").networkDb.sokoBotScheduleRun.update({
       where: { id: fixture.run.id },
       data: { status: "RUNNING", attempt: 2, turnId: reserved.id },
     });
@@ -1018,23 +1102,23 @@ describe.skipIf(!enabled)("detached schedules on PostgreSQL", () => {
       };
       const loaded = Promise.withResolvers<void>();
       const continuePickup = Promise.withResolvers<void>();
-      const findFirst = prisma.sokoBotSchedule.findFirst.bind(
-        prisma.sokoBotSchedule,
-      );
+      // The split pick reads the due row from Preprod's client after its id.
+      const rows = scopeOf("preprod").networkDb.sokoBotSchedule;
+      const findUnique = rows.findUnique.bind(rows);
       const gate = vi
-        .spyOn(prisma.sokoBotSchedule, "findFirst")
+        .spyOn(rows, "findUnique")
         .mockImplementationOnce((args) => {
           const result = (async () => {
-            const schedule = await findFirst(args);
+            const schedule = await findUnique(args);
             loaded.resolve();
             await continuePickup.promise;
             return schedule;
           })();
-          return result as ReturnType<typeof findFirst>;
+          return result as ReturnType<typeof findUnique>;
         });
       onTestFinished(() => gate.mockRestore());
 
-      const losingPickup = tick(loser.schedule.id);
+      const losingPickup = tick("preprod", loser.schedule.id);
       await loaded.promise;
       try {
         await update();
@@ -1066,7 +1150,7 @@ describe.skipIf(!enabled)("detached schedules on PostgreSQL", () => {
       );
       await update();
       let committed = false;
-      const pickup = tick(winner.schedule.id);
+      const pickup = tick("preprod", winner.schedule.id);
       try {
         for (let waited = 0; waited < 200; waited++) {
           const { rows } = await operator.query(

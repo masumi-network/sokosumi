@@ -15,7 +15,5 @@ apps/core/src/services/soko-bot-activity-stats.service.ts
 apps/core/src/services/soko-bot-control-plane.service.ts
 apps/core/src/services/soko-bot-delivery.service.ts
 apps/core/src/services/soko-bot-events-sync.service.ts
-apps/core/src/services/soko-bot-schedule.service.ts
-apps/core/src/services/soko-bot-schedules-sync.service.ts
 apps/core/src/services/soko-bot-state.service.ts
 apps/core/src/services/soko-bot-usage.service.ts
