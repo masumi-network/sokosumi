@@ -266,17 +266,19 @@ export function useSheet({
   }
 
   function paste(data: string) {
-    if (!range || readOnly) return;
+    // An empty table pastes from its first cell.
+    const at = range ?? { r0: 0, r1: 0, c0: 0, c1: 0 };
+    if (readOnly) return;
     const tsv = parseTsv(data.replace(/\r?\n$/, ""));
     if (!tsv.length) return;
     try {
       const one = tsv.length === 1 && tsv[0].length === 1;
-      const height = one ? range.r1 - range.r0 + 1 : tsv.length;
-      const width = one ? range.c1 - range.c0 + 1 : tsv[0].length;
+      const height = one ? at.r1 - at.r0 + 1 : tsv.length;
+      const width = one ? at.c1 - at.c0 + 1 : tsv[0].length;
       // Pasting wider than the table adds columns, typed from what was pasted.
       const fresh: TableColumn[] = [];
-      for (let c = columns.length; c < range.c0 + width; c++) {
-        const values = tsv.map((line) => line[c - range.c0] ?? "");
+      for (let c = columns.length; c < at.c0 + width; c++) {
+        const values = tsv.map((line) => line[c - at.c0] ?? "");
         fresh.push({
           id: crypto.randomUUID(),
           name: t("newColumnNumber", { number: c + 1 }),
@@ -288,10 +290,10 @@ export function useSheet({
       const inserts: Record<string, Value>[] = [];
       let cut = false;
       for (let i = 0; i < height; i++) {
-        const r = range.r0 + i;
+        const r = at.r0 + i;
         const added: Record<string, Value> = {};
         for (let j = 0; j < width; j++) {
-          const c = range.c0 + j;
+          const c = at.c0 + j;
           const cell = (one ? tsv[0][0] : tsv[i][j]) ?? "";
           if (cols[c].type === "last_updated") continue;
           if (r < rows.length) {

@@ -1185,6 +1185,56 @@ function TableWorkspace({
                 </>
               )}
             />
+            {!rows.isPending && displayedRows.length === 0 && (
+              <div className="absolute inset-x-0 top-8 z-30 flex flex-col items-center gap-4 px-6 pt-16 text-center">
+                <p className="text-muted-foreground max-w-sm text-sm">
+                  {filters.length > 0
+                    ? t("sheet.noMatch")
+                    : archivedRows
+                      ? t("noRowsArchived")
+                      : t("sheet.emptyTitle")}
+                </p>
+                {!table.archivedAt && !archivedRows && (
+                  <div className="flex flex-wrap justify-center gap-2">
+                    {filters.length > 0 ? (
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        onClick={() =>
+                          handleDefinition({ ...definition, filters: [] })
+                        }
+                      >
+                        {t("clearFilters")}
+                      </Button>
+                    ) : (
+                      <>
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          onClick={() => setColumn("new")}
+                        >
+                          {t("sheet.emptyAddColumn")}
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          onClick={sheet.actions.paste}
+                        >
+                          {t("sheet.emptyPaste")}
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          onClick={() => setAppendCsv(true)}
+                        >
+                          {t("sheet.emptyImport")}
+                        </Button>
+                      </>
+                    )}
+                  </div>
+                )}
+              </div>
+            )}
             {rows.isPending && (
               <div aria-hidden className="bg-background absolute inset-0 z-40">
                 {Array.from({ length: 14 }, (_, i) => (

@@ -22,6 +22,7 @@ import {
   type ReactNode,
   type RefObject,
   useState,
+  useSyncExternalStore,
 } from "react";
 import {
   DropdownMenu,
@@ -241,7 +242,21 @@ export function SheetGrid({
     scrollPaddingStart: HEAD,
   });
 
-  const widths = columns.map(columnWidth);
+  // On a phone a wide first column would leave nothing to scroll into view.
+  const narrow = useSyncExternalStore(
+    (notify) => {
+      const query = window.matchMedia("(max-width: 639px)");
+      query.addEventListener("change", notify);
+      return () => query.removeEventListener("change", notify);
+    },
+    () => window.matchMedia("(max-width: 639px)").matches,
+    () => false,
+  );
+  const widths = columns.map((column, i) =>
+    narrow && i < frozen
+      ? Math.min(columnWidth(column), 140)
+      : columnWidth(column),
+  );
   const offsets = columnOffsets(widths);
   const total = offsets.length
     ? offsets[offsets.length - 1] + widths[widths.length - 1]
@@ -475,7 +490,7 @@ export function SheetGrid({
                       type="button"
                       aria-label={t("columnMenu", { column: column.name })}
                       className={cn(
-                        "text-tertiary hover:bg-accent hover:text-foreground grid size-5 shrink-0 place-items-center rounded-sm opacity-0 transition-opacity duration-100 group-hover/head:opacity-100 focus-visible:opacity-100 data-[state=open]:opacity-100 pointer-coarse:opacity-100",
+                        "text-tertiary hover:bg-accent hover:text-foreground grid size-5 shrink-0 place-items-center rounded-sm opacity-0 transition-opacity duration-100 motion-reduce:transition-none group-hover/head:opacity-100 focus-visible:opacity-100 data-[state=open]:opacity-100 pointer-coarse:opacity-100",
                         selected && "opacity-100",
                       )}
                     >
