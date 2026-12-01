@@ -138,8 +138,9 @@ async function step(name: string, value = "") {
   );
 }
 async function stepped(name: string, timeoutMs = 60_000) {
-  const until = Date.now() + timeoutMs;
-  while (Date.now() < until) {
+  // A monotonic clock: a tick waits here while it fakes Date.
+  const until = performance.now() + timeoutMs;
+  while (performance.now() < until) {
     const rows = await prisma.$queryRawUnsafe<{ value: string }[]>(
       `SELECT value FROM release_overlap_gate WHERE run = $1 AND step = $2`,
       RUN,
@@ -287,6 +288,8 @@ describe.runIf(enabled)(`two releases' Job ticks at once, ${ROLE}`, () => {
       const refused = [holder, other].find(({ status }) => status === 409);
       expect(refused?.requests).toEqual([]);
       answers.togetherCursor = await cursor();
+      // Both read the cursor before the holder resets it for the next case.
+      await exchange("together-read", true);
       expect(takeCoreLogFailures()).toEqual([]);
     },
     CASE_TIMEOUT,

@@ -36,6 +36,7 @@ import { copyPostgresTestDatabase } from "@/test/postgres-database-copy";
 import { inFlow, observePool, observing } from "@/test/spend-comparison";
 import { onSplitLayout, testSchemaNames } from "@/test/split-layout";
 import {
+  concurrencyOf,
   inSendOrder,
   isControl,
   planOf,
@@ -1126,12 +1127,24 @@ function runOutcomes() {
     .filter((outcome) => outcome !== undefined);
 }
 
-/** One Mainnet tick at the fixed clock: what Core sent and what it left. */
+/**
+ * One Mainnet tick at the fixed clock: what Core sent and what it left, and
+ * how its reads outside a transaction went out.
+ */
 async function observedMainnetTick(path: string) {
-  const { log, outcome } = await observing(async () => {
-    const response = await tickAt(path);
-    return [response.status, await response.json()];
-  });
+  // Unobserved: the Network pool's connections open first. A pool still
+  // opening one answers an earlier read before it sends a later one, which
+  // says nothing of how the tick sends them.
+  const { createNetworkScope } = await import("@/lib/db/network-scope");
+  const pool = createNetworkScope("mainnet").networkDb;
+  await Promise.all(Array.from({ length: 10 }, () => pool.$queryRaw`SELECT 1`));
+  const { log, outcome } = await observing(
+    async () => {
+      const response = await tickAt(path);
+      return [response.status, await response.json()];
+    },
+    { trackResponses: true },
+  );
   const { sql, cursorWrites } = await classified(log);
   // Plain data first, so a write of the cursor numbers no id of the rest.
   const observed = stable({
@@ -1143,14 +1156,23 @@ async function observedMainnetTick(path: string) {
     calls: doubleCalls(),
     runs: runOutcomes(),
   });
-  return { observed, cursorWrites: stable(cursorWrites) };
+  return {
+    observed,
+    cursorWrites: stable(cursorWrites),
+    reads: concurrencyOf(log),
+  };
 }
 
-function recorded(): Record<string, { observed: unknown }> {
+interface Observed {
+  observed: unknown;
+  cursorWrites: unknown;
+}
+
+function recorded(): Record<string, Observed> {
   try {
     return JSON.parse(readFileSync(BASE_FILE, "utf8")) as Record<
       string,
-      { observed: unknown }
+      Observed
     >;
   } catch {
     return {};
@@ -1158,20 +1180,17 @@ function recorded(): Record<string, { observed: unknown }> {
 }
 
 /** The base case as `origin/main` recorded it; while recording, writes it. */
-function baseOf(
-  key: string,
-  observed: { observed: unknown; cursorWrites: unknown },
-) {
+function baseOf(key: string, observed: Observed): Observed {
   if (recording) {
     writeFileSync(
       BASE_FILE,
       `${JSON.stringify({ ...recorded(), [key]: observed }, null, 2)}\n`,
     );
-    return observed.observed;
+    return observed;
   }
   const base = recorded()[key];
   if (base === undefined) throw new Error(`The base file has no case "${key}"`);
-  return base.observed;
+  return base;
 }
 
 describe.runIf(enabled)("the Jobs cron pair over PostgreSQL", () => {
@@ -1478,6 +1497,27 @@ describe.runIf(enabled)("the Jobs cron pair over PostgreSQL", () => {
         { deployment: "Preprod", on: false },
       ];
 
+  /**
+   * The statement comparison numbers transactions by the connection that
+   * began them, so it pins each statement's transaction; these pin what it
+   * sorts away. Each run of reads outside a transaction is a Prisma query
+   * with its relations, as origin/main sends it: the first read answered
+   * before the relation reads that need its rows, then those sent together,
+   * at least three in flight at once, each on its own connection.
+   */
+  function expectConcurrentReads(
+    reads: ReturnType<typeof concurrencyOf>,
+  ): void {
+    expect(reads.length).toBeGreaterThan(0);
+    for (const run of reads) {
+      expect(run).toMatchObject({
+        firstAnsweredBeforeNext: true,
+        ownConnections: true,
+      });
+      expect(run.mostInFlight).toBeGreaterThanOrEqual(3);
+    }
+  }
+
   async function runMainnetCase(item: MainnetCase) {
     await seedAgent(tables.mainnet);
     for (const kind of item.jobs ?? []) await seedJob(tables.mainnet, kind);
@@ -1503,66 +1543,31 @@ describe.runIf(enabled)("the Jobs cron pair over PostgreSQL", () => {
       });
 
       it.each(cases.filter((item) => !item.takeover))(
-        "leaves origin/main's rows and sends its statements, but for the cursor's writes, for $name",
+        "sends origin/main's statements, cursor writes included, and leaves its rows, for $name",
         async (item) => {
-          const observed = await runMainnetCase(item);
-          expect(observed.observed).toEqual(baseOf(keyOf(item), observed));
+          const { reads, ...head } = await runMainnetCase(item);
+          expect(head).toEqual(baseOf(keyOf(item), head));
+          expectConcurrentReads(reads);
         },
         30_000,
       );
 
-      // D2: on origin/main this tick writes the cursor and runs its later
-      // phases (the base case); here it stops at its cursor write.
-      it("ends a tick skipped at its cursor write once another tick took its Lock row: origin/main's statements up to that write, then only the release", async () => {
+      // A Mainnet tick that lost its Lock row runs as origin/main's does: it
+      // writes its cursor, runs its later phases and ends completed.
+      it("runs a tick whose Lock row another tick took as origin/main does: the cursor written, the seller asked, completed", async () => {
         const item = cases.find((candidate) => candidate.takeover);
         if (!item) throw new Error("No takeover case");
-        const base = recorded()[keyOf(item)]?.observed as
-          | Record<string, unknown>
-          | undefined;
-        if (!base)
-          throw new Error(`The base file has no case "${keyOf(item)}"`);
-        await seedAgent(tables.mainnet);
-        for (const kind of item.jobs ?? []) await seedJob(tables.mainnet, kind);
-        await seedCursor(item.cursor, cursorKey);
-        const before = stable({
-          cursor: await tables.shared.syncMetadata.findMany({
-            select: { key: true, cursorId: true, lastSyncedAt: true },
-          }),
-          rows: await rowsOf(tables.mainnet),
-        });
-        answer({ pages: item.pages, onDiff: takeOver });
-        expectCoreLog("warn", "A scheduled sync's lock was not released");
-        const { observed } = await observedMainnetTick("/sync/jobs");
-        const head = observed as Record<string, unknown>;
-        const sql = head.sql as unknown[];
-        const baseSql = base.sql as unknown[];
-        // The one cursor write of the tick, refused: it wrote no row.
-        const at = sql.findIndex((statement) =>
-          Boolean((statement as { cursorWrite?: boolean }).cursorWrite),
-        );
-        expect(at).toBeGreaterThan(0);
-        expect(sql.slice(0, at + 1)).toEqual(baseSql.slice(0, at + 1));
-        const tail = sql.slice(at + 1);
-        expect(tail).toEqual(baseSql.slice(baseSql.length - tail.length));
-        // What origin/main ran after that write and this tick does not: the
-        // agent phase, its seller call and its Job's write.
-        expect(baseSql.length - tail.length).toBeGreaterThan(at + 1);
-        expect(head.cursorImages).toEqual([]);
-        expect(base.cursorImages).toHaveLength(1);
-        expect(
-          stable({
-            cursor: await tables.shared.syncMetadata.findMany({
-              select: { key: true, cursorId: true, lastSyncedAt: true },
-            }),
-            rows: await rowsOf(tables.mainnet),
-          }),
-        ).toEqual(before);
-        expect(head.calls).toMatchObject({ agent: [] });
-        expect(base.calls).toMatchObject({ agent: ["mainnet-agent"] });
-        expect(head.runs).toEqual(["skipped"]);
-        expect(base.runs).toEqual(["completed"]);
-        expect(head.outcome).toEqual(base.outcome);
-        expect(head.locks).toEqual(base.locks);
+        const { reads, ...head } = await runMainnetCase(item);
+        expect(head).toEqual(baseOf(keyOf(item), head));
+        expectConcurrentReads(reads);
+        const observed = head.observed as {
+          cursorImages: unknown[];
+          calls: { agent: unknown[] };
+          runs: unknown[];
+        };
+        expect(observed.cursorImages).toHaveLength(1);
+        expect(observed.calls.agent).toEqual(["mainnet-agent"]);
+        expect(observed.runs).toEqual(["completed"]);
       }, 30_000);
     },
   );
@@ -1886,6 +1891,80 @@ describe.runIf(enabled)("the Jobs cron pair over PostgreSQL", () => {
       );
     }, 30_000);
 
+    it("sends no new seller request once a pause commits while five wait, and ends skipped: the five sent finish (J4)", async () => {
+      await openPreprod();
+      await seedAgent(tables.preprod);
+      const sellerJobs = Array.from({ length: 10 }, (_job, n) => `seller-${n}`);
+      for (const agentJobId of sellerJobs)
+        await tables.preprod.job.create({
+          data: {
+            id: `poll-${agentJobId}`,
+            agentId: "agent",
+            agentJobId,
+            workspaceId,
+            ownerId,
+            jobType: "FREE",
+            ...times,
+          },
+        });
+      await seedCursor("drained", preprodCursorKey);
+      const before = await snapshot();
+      let release!: () => void;
+      const released = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      let waiting = 0;
+      let allWaiting!: () => void;
+      const fiveWaiting = new Promise<void>((resolve) => {
+        allWaiting = resolve;
+      });
+      answer({
+        agentFor: Object.fromEntries(
+          sellerJobs.map((agentJobId) => [
+            agentJobId,
+            async () => {
+              waiting += 1;
+              if (waiting === 5) allWaiting();
+              await released;
+              // Nothing to write for this answer.
+              return err("pending");
+            },
+          ]),
+        ),
+      });
+      const tick = await startTick(PREPROD_PATH);
+      expect(tick.response.status).toBe(200);
+      await fiveWaiting;
+      await causes["a pause"]();
+      release();
+      await tick.done();
+      expect(state.agent).toHaveBeenCalledTimes(5);
+      expect(runOutcomes()).toEqual(["skipped"]);
+      expect(((await snapshot()) as { preprod: unknown }).preprod).toEqual(
+        (before as { preprod: unknown }).preprod,
+      );
+    }, 30_000);
+
+    it("sends no diff request after a backfill lookup that missed while a pause committed, and ends skipped (J4)", async () => {
+      await openPreprod();
+      await seedAgent(tables.preprod);
+      await seedJob(tables.preprod, "backfill");
+      await seedCursor("drained", preprodCursorKey);
+      const before = await snapshot();
+      answer({
+        purchaseMiss: true,
+        onPurchase: async () => {
+          await causes["a pause"]();
+        },
+      });
+      const response = await tickAt(PREPROD_PATH);
+      expect(response.status).toBe(200);
+      expect(state.purchase).toHaveBeenCalledTimes(1);
+      expect(state.diff).not.toHaveBeenCalled();
+      expect(runOutcomes()).toEqual(["skipped"]);
+      expect(await snapshot()).toEqual(before);
+    }, 30_000);
+
     it("fences every write of a tick with the pause row and then its Lock row, in the write's own transaction", async () => {
       await openPreprod();
       await seedAgent(tables.preprod);
@@ -2028,16 +2107,20 @@ describe.runIf(enabled)("the Jobs cron pair over PostgreSQL", () => {
           lockKey: true,
         },
       ]);
+      // The relation as PostgreSQL plans it: the model's mapped name.
       const eventWritten = transactions.find((transaction) =>
         transaction.some((entry) =>
-          writes(entry).includes(`${preprodSchema}.JobEvent`),
+          writes(entry).includes(`${preprodSchema}.jobEvent`),
         ),
       );
-      for (const child of children.slice(0, -1)) {
+      const eventCommit = eventWritten?.at(-1);
+      if (!eventCommit) throw new Error("No transaction wrote the event");
+      expect(eventCommit.text.trim()).toMatch(/^COMMIT\b/i);
+      const sources = children.slice(0, -1);
+      expect(sources).toHaveLength(2);
+      for (const child of sources) {
         expect(child.values).toContain(failed?.id);
-        expect(log.indexOf(child)).toBeGreaterThan(
-          log.indexOf(eventWritten?.at(-1) as Sent),
-        );
+        expect(log.indexOf(child)).toBeGreaterThan(log.indexOf(eventCommit));
       }
       // The backfilled purchase, two purchase states, the seller's event and
       // three cursor writes.
@@ -2122,68 +2205,72 @@ describe.runIf(enabled)("the Jobs cron pair over PostgreSQL", () => {
           const { PREPROD_PAUSE_KEY, PREPROD_GENERATION_KEY } = await control();
           const stuckTick = await startTick(PREPROD_PATH);
           expect(stuckTick.response.status).toBe(200);
-          // Preprod's tick is at its call that never answers.
-          await vi.waitFor(() => {
-            expect(
-              stuck === "node"
-                ? state.purchase.mock.calls
-                : state.agent.mock.calls,
-            ).toHaveLength(1);
-          });
-          const preprodPrefix = `${testSchemaNames().DATABASE_SCHEMA_PREPROD}.`;
-          for (const round of [1, 2, 3, 4]) {
-            if (round > 1)
-              expect((await tickAt(PREPROD_PATH)).status).toBe(409);
-            const diffCalls = state.diff.mock.calls.length;
-            // Mainnet's statements: those of its own flow.
-            const { log: sent, outcome } = await observing(() =>
-              inFlow("mainnet", () => tickAt("/sync/jobs")),
-            );
-            const log = sent.filter((entry) => entry.flow === "mainnet");
-            expect(log.length).toBeGreaterThan(0);
-            expect((outcome as Response).status).toBe(200);
-            expect(
-              runOutcomes().filter((run) => run === "completed"),
-            ).toHaveLength(round);
-            // Each round asks Mainnet's node for its page and applies it.
-            expect(state.diff.mock.calls.slice(diffCalls)).toEqual([
-              ["mainnet", expect.any(Date), null],
-            ]);
-            for (const entry of log) {
-              expect(entry.values).not.toContain(PREPROD_PAUSE_KEY);
-              expect(entry.values).not.toContain(PREPROD_GENERATION_KEY);
-              expect(entry.values).not.toContain(PREPROD_LOCK_KEY);
-              if (isControl(entry.text)) continue;
-              const { reads, writes } = await planOf(
-                pairDatabase.url,
-                entry.text,
+          // Released whatever an assertion does, so no tick is left waiting.
+          try {
+            // Preprod's tick is at its call that never answers.
+            await vi.waitFor(() => {
+              expect(
+                stuck === "node"
+                  ? state.purchase.mock.calls
+                  : state.agent.mock.calls,
+              ).toHaveLength(1);
+            });
+            const preprodPrefix = `${testSchemaNames().DATABASE_SCHEMA_PREPROD}.`;
+            for (const round of [1, 2, 3, 4]) {
+              if (round > 1)
+                expect((await tickAt(PREPROD_PATH)).status).toBe(409);
+              const diffCalls = state.diff.mock.calls.length;
+              // Mainnet's statements: those of its own flow.
+              const { log: sent, outcome } = await observing(() =>
+                inFlow("mainnet", () => tickAt("/sync/jobs")),
               );
-              for (const table of [...reads, ...writes])
-                expect(table.startsWith(preprodPrefix)).toBe(false);
+              const log = sent.filter((entry) => entry.flow === "mainnet");
+              expect(log.length).toBeGreaterThan(0);
+              expect((outcome as Response).status).toBe(200);
+              expect(
+                runOutcomes().filter((run) => run === "completed"),
+              ).toHaveLength(round);
+              // Each round asks Mainnet's node for its page and applies it.
+              expect(state.diff.mock.calls.slice(diffCalls)).toEqual([
+                ["mainnet", expect.any(Date), null],
+              ]);
+              for (const entry of log) {
+                expect(entry.values).not.toContain(PREPROD_PAUSE_KEY);
+                expect(entry.values).not.toContain(PREPROD_GENERATION_KEY);
+                expect(entry.values).not.toContain(PREPROD_LOCK_KEY);
+                if (isControl(entry.text)) continue;
+                const { reads, writes } = await planOf(
+                  pairDatabase.url,
+                  entry.text,
+                );
+                for (const table of [...reads, ...writes])
+                  expect(table.startsWith(preprodPrefix)).toBe(false);
+              }
             }
+            expect(
+              (
+                await tables.mainnet.jobPurchase.findUniqueOrThrow({
+                  where: { jobId: "diffed" },
+                })
+              ).onChainStatus,
+            ).toBe("RESULT_SUBMITTED");
+            // The seller was asked for Mainnet's Job once: it failed in round 1.
+            expect(
+              state.agent.mock.calls.filter(
+                ([, jobId]) => jobId === "mainnet-agent",
+              ),
+            ).toHaveLength(1);
+            expect(
+              (
+                await tables.shared.lock.findMany({ orderBy: { key: "asc" } })
+              ).map(({ key, isLocked }) => [key, isLocked]),
+            ).toEqual([
+              [LOCK_KEY, false],
+              [PREPROD_LOCK_KEY, true],
+            ]);
+          } finally {
+            answerNow();
           }
-          expect(
-            (
-              await tables.mainnet.jobPurchase.findUniqueOrThrow({
-                where: { jobId: "diffed" },
-              })
-            ).onChainStatus,
-          ).toBe("RESULT_SUBMITTED");
-          // The seller was asked for Mainnet's Job once: it failed in round 1.
-          expect(
-            state.agent.mock.calls.filter(
-              ([, jobId]) => jobId === "mainnet-agent",
-            ),
-          ).toHaveLength(1);
-          expect(
-            (
-              await tables.shared.lock.findMany({ orderBy: { key: "asc" } })
-            ).map(({ key, isLocked }) => [key, isLocked]),
-          ).toEqual([
-            [LOCK_KEY, false],
-            [PREPROD_LOCK_KEY, true],
-          ]);
-          answerNow();
           await stuckTick.done();
           expect(
             runOutcomes().filter((run) => run === "completed"),
@@ -2230,29 +2317,42 @@ describe.runIf(enabled)("the Jobs cron pair over PostgreSQL", () => {
       at: "onPurchase" | "onDiff";
       replay?: boolean;
       pages?: Page[];
-      logs: number;
+      /** Invalid-cursor errors of both ticks, by Network. */
+      logs: Record<Network, number>;
     }[] = [
       {
         name: "reset",
         cursor: "scan",
         at: "onPurchase",
         replay: true,
-        logs: 0,
+        logs: { mainnet: 0, preprod: 0 },
       },
-      { name: "repair", cursor: "corrupt", at: "onPurchase", logs: 2 },
+      // On Mainnet the stale tick's repair is written, so the successor
+      // reads a valid cursor.
+      {
+        name: "repair",
+        cursor: "corrupt",
+        at: "onPurchase",
+        logs: { mainnet: 1, preprod: 2 },
+      },
       {
         name: "advance",
         cursor: "scan",
         at: "onDiff",
         pages: [ok(Array.from({ length: 20 }, (_, n) => foreign(n)))],
-        logs: 0,
+        logs: { mainnet: 0, preprod: 0 },
       },
-      { name: "drain", cursor: "drained", at: "onDiff", logs: 0 },
+      {
+        name: "drain",
+        cursor: "drained",
+        at: "onDiff",
+        logs: { mainnet: 0, preprod: 0 },
+      },
     ];
 
-    // origin/main's drained mark is an `updateMany`, which writes nothing
-    // when the row is gone; the lease's cursor write inserts it.
-    it("inserts the drained mark when the cursor row was deleted by hand during the run", async () => {
+    // As origin/main: the drained mark and the repair are an `updateMany`,
+    // which writes nothing when the row is gone.
+    it("writes no drained mark when the cursor row was deleted by hand during the run", async () => {
       if (network === "preprod") await openPreprod();
       await seedAgent(db());
       await seedCursor("drained", key);
@@ -2264,39 +2364,67 @@ describe.runIf(enabled)("the Jobs cron pair over PostgreSQL", () => {
       const response = await tickAt(path);
       expect(response.status).toBe(200);
       expect(runOutcomes()).toEqual(["completed"]);
+      expect((await imagesOf(key)).map(({ op }) => op)).toEqual(["DELETE"]);
       expect(
-        (await imagesOf(key)).map(({ op, cursorId, lastSyncedAt }) => ({
-          op,
-          cursorId,
-          lastSyncedAt,
-        })),
-      ).toEqual([
-        {
-          op: "DELETE",
-          cursorId: null,
-          lastSyncedAt: new Date(clock.getTime() - HOUR),
-        },
-        {
-          op: "INSERT",
-          cursorId: null,
-          lastSyncedAt: new Date(clock.getTime() - 300_000),
-        },
-      ]);
+        await tables.shared.syncMetadata.findUnique({ where: { key } }),
+      ).toBeNull();
+    }, 30_000);
+
+    it("writes no repair when the cursor row is deleted by hand while the repair waits for it", async () => {
+      if (network === "preprod") await openPreprod();
+      await seedAgent(db());
+      await seedCursor("corrupt", key);
+      answer({});
+      expectCoreLog("error", "The stored purchase diff cursor is invalid");
+      const holder = new Client({ connectionString: pairDatabase.url });
+      await holder.connect();
+      try {
+        const {
+          rows: [self],
+        } = await holder.query("SELECT pg_backend_pid() AS pid");
+        await holder.query("BEGIN");
+        await holder.query(
+          `DELETE FROM "${testSchemaNames().DATABASE_SCHEMA_SHARED}".sync_metadata WHERE "key" = $1`,
+          [key],
+        );
+        const tick = await startTick(path);
+        expect(tick.response.status).toBe(200);
+        // The tick read the row before the delete; its repair waits for it.
+        await vi.waitFor(
+          async () => {
+            const { rows } = await holder.query(
+              "SELECT count(*)::int AS n FROM pg_stat_activity WHERE $1::int = ANY(pg_blocking_pids(pid))",
+              [self.pid],
+            );
+            expect(rows[0].n).toBe(1);
+          },
+          { timeout: 10_000, interval: 20 },
+        );
+        await holder.query("COMMIT");
+        await tick.done();
+      } finally {
+        await holder.end();
+      }
+      expect(runOutcomes()).toEqual(["completed"]);
+      expect((await imagesOf(key)).map(({ op }) => op)).toEqual(["DELETE"]);
+      expect(
+        await tables.shared.syncMetadata.findUnique({ where: { key } }),
+      ).toBeNull();
     }, 30_000);
 
     it.each(stale)(
-      "advances the cursor while the stale tick's $name writes nothing (test 10)",
+      "advances the successor's cursor; the stale tick's $name writes as origin/main's does on Mainnet, nothing on Preprod (test 10)",
       async (item) => {
         if (network === "preprod") await openPreprod();
         await seedAgent(db());
         await seedJob(db(), "backfill");
         await seedCursor(item.cursor, key);
         expectCoreLog("warn", NOT_RELEASED_LOG);
-        if (item.logs > 0)
+        if (item.logs[network] > 0)
           expectCoreLog(
             "error",
             "The stored purchase diff cursor is invalid",
-            item.logs,
+            item.logs[network],
           );
         let successor: Awaited<ReturnType<typeof startTick>> | undefined;
         let release!: () => void;
@@ -2330,15 +2458,24 @@ describe.runIf(enabled)("the Jobs cron pair over PostgreSQL", () => {
             imagesAtTakeover = (await imagesOf(key)).length;
           },
         });
-        const staleResponse = await tickAt(
-          `${path}${item.replay ? "?replay=true" : ""}`,
-        );
-        expect(staleResponse.status).toBe(200);
-        expect((await imagesOf(key)).length).toBe(imagesAtTakeover);
-        release();
+        // Released whatever an assertion does, so no tick is left waiting.
+        let afterStale: number;
+        try {
+          const staleResponse = await tickAt(
+            `${path}${item.replay ? "?replay=true" : ""}`,
+          );
+          expect(staleResponse.status).toBe(200);
+          afterStale = (await imagesOf(key)).length;
+          // Only Preprod's tick is fenced: Mainnet's runs on, as origin/main's.
+          if (network === "mainnet")
+            expect(afterStale).toBeGreaterThan(imagesAtTakeover);
+          else expect(afterStale).toBe(imagesAtTakeover);
+        } finally {
+          release();
+        }
         await successor?.done();
         const images = await imagesOf(key);
-        expect(images.length).toBeGreaterThan(imagesAtTakeover);
+        expect(images.length).toBeGreaterThan(afterStale);
         const [row] = await tables.shared.syncMetadata.findMany({
           where: { key },
           select: { key: true, cursorId: true, lastSyncedAt: true },
@@ -2349,7 +2486,11 @@ describe.runIf(enabled)("the Jobs cron pair over PostgreSQL", () => {
           cursorId: last?.cursorId,
           lastSyncedAt: last?.lastSyncedAt,
         });
-        expect(runOutcomes().sort()).toEqual(["completed", "skipped"]);
+        expect(runOutcomes().sort()).toEqual(
+          network === "mainnet"
+            ? ["completed", "completed"]
+            : ["completed", "skipped"],
+        );
       },
       30_000,
     );

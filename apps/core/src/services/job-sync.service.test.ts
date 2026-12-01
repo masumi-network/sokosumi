@@ -8,10 +8,11 @@ import {
 import { SokosumiJobStatus } from "@sokosumi/utils";
 import { err, ok } from "neverthrow";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { NetworkDb, NetworkScope } from "@/lib/db/network-scope";
+import type { NetworkDb, NetworkScope, SharedDb } from "@/lib/db/network-scope";
 import prisma from "@/lib/db/prisma";
 import { runAsBackgroundWork } from "@/lib/evlog";
-import { SyncLeaseLost } from "@/services/network-sync-lease";
+import { networkSyncLease, SyncLeaseLost } from "@/services/network-sync-lease";
+import type { AcquiredSyncLock } from "@/services/sync-lock.service";
 import {
   coreLogEvents,
   expectCoreLog,
@@ -45,8 +46,10 @@ const {
   getPurchasesDiffMock,
   jobPurchaseFindManyMock,
   syncMetadataFindUniqueMock,
-  writeCursorMock,
+  syncMetadataUpdateManyMock,
+  syncMetadataUpsertMock,
   stampMock,
+  checkMock,
   updateJobPurchaseByJobIdMock,
   refundJobMock,
   prismaTransactionMock,
@@ -78,8 +81,10 @@ const {
     getPurchasesDiffMock: vi.fn(),
     jobPurchaseFindManyMock: vi.fn(),
     syncMetadataFindUniqueMock: vi.fn(),
-    writeCursorMock: vi.fn(),
+    syncMetadataUpdateManyMock: vi.fn(),
+    syncMetadataUpsertMock: vi.fn(),
     stampMock: vi.fn(),
+    checkMock: vi.fn<() => Promise<void> | undefined>(),
     updateJobPurchaseByJobIdMock: vi.fn(),
     refundJobMock: vi.fn(),
     prismaTransactionMock: vi.fn(),
@@ -229,6 +234,8 @@ vi.mock("@/lib/db/prisma", () => ({
     },
     syncMetadata: {
       findUnique: syncMetadataFindUniqueMock,
+      updateMany: syncMetadataUpdateManyMock,
+      upsert: syncMetadataUpsertMock,
     },
     $transaction: prismaTransactionMock,
   },
@@ -383,16 +390,37 @@ const mainnetScope = {
   netTransactionOnce: prismaTransactionMock,
 } as unknown as NetworkScope;
 
+/** Mainnet's real lease: every write runs on the client as given. */
+const mainnetLease = networkSyncLease(
+  mainnetScope,
+  { key: "jobs-sync", ownerToken: "owner" } as AcquiredSyncLock,
+  null,
+);
+
+const preprodScope = {
+  ...mainnetScope,
+  network: "preprod",
+} as unknown as NetworkScope;
+
 /**
- * Mainnet's lease as the tick holds it: a write runs on the Network's client
- * as given, the stamp sends nothing, the cursor write is recorded.
+ * Preprod's lease with its fence replaced: `stampMock` and `checkMock` stand
+ * for the fence's statements, a write runs on the client as given.
  */
-const mainnetLease = {
+const preprodLease = {
   stamp: stampMock,
+  check: checkMock,
   write: <T>(work: (db: NetworkDb) => Promise<T>) =>
-    work(mainnetScope.networkDb),
-  writeCursor: writeCursorMock,
+    work(preprodScope.networkDb),
+  writeShared: <T>(work: (db: SharedDb) => Promise<T>) => work(prisma),
 };
+
+function createPreprodOptions() {
+  return {
+    ...createExecutionOptions(),
+    scope: preprodScope,
+    lease: preprodLease,
+  };
+}
 
 function createExecutionOptions(
   overrides: Partial<{
@@ -456,8 +484,10 @@ describe("jobSyncService.syncUnfinishedJobs", () => {
       getPurchasesDiffMock,
       jobPurchaseFindManyMock,
       syncMetadataFindUniqueMock,
-      writeCursorMock,
+      syncMetadataUpdateManyMock,
+      syncMetadataUpsertMock,
       stampMock,
+      checkMock,
       updateJobPurchaseByJobIdMock,
       refundJobMock,
       prismaTransactionMock,
@@ -472,8 +502,8 @@ describe("jobSyncService.syncUnfinishedJobs", () => {
     getPurchasesDiffMock.mockResolvedValue(ok([]));
     jobPurchaseFindManyMock.mockResolvedValue([]);
     syncMetadataFindUniqueMock.mockResolvedValue(null);
-    writeCursorMock.mockResolvedValue(undefined);
     stampMock.mockResolvedValue(undefined);
+    checkMock.mockReturnValue(undefined);
     prismaTransactionMock.mockImplementation(async (callback) => {
       return await callback(syncTransactionClient);
     });
@@ -1618,10 +1648,15 @@ describe("jobSyncService.syncUnfinishedJobs", () => {
       resetPurchaseCursor: true,
     });
 
-    expect(writeCursorMock).toHaveBeenCalledWith(
-      PURCHASE_DIFF_SYNC_METADATA_KEY,
-      { cursorId: null, lastSyncedAt: new Date(0) },
-    );
+    expect(syncMetadataUpsertMock).toHaveBeenCalledWith({
+      where: { key: PURCHASE_DIFF_SYNC_METADATA_KEY },
+      create: {
+        key: PURCHASE_DIFF_SYNC_METADATA_KEY,
+        cursorId: null,
+        lastSyncedAt: new Date(0),
+      },
+      update: { cursorId: null, lastSyncedAt: new Date(0) },
+    });
     expect(getPurchasesDiffMock).toHaveBeenCalledWith(
       new Date(0),
       null,
@@ -3513,7 +3548,7 @@ describe("jobSyncService.syncUnfinishedJobs", () => {
     });
   });
 
-  describe("a write the tick's lease refuses", () => {
+  describe("on Preprod, a write or request the tick's lease refuses", () => {
     const lost = new SyncLeaseLost(
       "Scheduled sync lease expired or changed owner",
     );
@@ -3537,9 +3572,9 @@ describe("jobSyncService.syncUnfinishedJobs", () => {
 
       await expect(
         jobSyncService.syncUnfinishedJobs({
-          ...createExecutionOptions(),
+          ...createPreprodOptions(),
           lease: {
-            ...mainnetLease,
+            ...preprodLease,
             write: async () => {
               throw lost;
             },
@@ -3548,7 +3583,7 @@ describe("jobSyncService.syncUnfinishedJobs", () => {
       ).rejects.toBe(lost);
 
       expect(getPurchasesDiffMock).not.toHaveBeenCalled();
-      expect(writeCursorMock).not.toHaveBeenCalled();
+      expect(syncMetadataUpsertMock).not.toHaveBeenCalled();
       expect(fetchAgentJobStatusMock).not.toHaveBeenCalled();
       expect(prismaJobFindManyMock).toHaveBeenCalledTimes(1);
     });
@@ -3565,17 +3600,18 @@ describe("jobSyncService.syncUnfinishedJobs", () => {
       stampMock.mockRejectedValueOnce(lost);
 
       await expect(
-        jobSyncService.syncUnfinishedJobs(createExecutionOptions()),
+        jobSyncService.syncUnfinishedJobs(createPreprodOptions()),
       ).rejects.toBe(lost);
 
       expect(updateJobPurchaseByJobIdMock).not.toHaveBeenCalled();
       // The first run's cursor only: the page is neither advanced nor drained.
-      expect(writeCursorMock.mock.calls).toEqual([
-        [
-          PURCHASE_DIFF_SYNC_METADATA_KEY,
-          { cursorId: null, lastSyncedAt: expect.any(Date) },
-        ],
-      ]);
+      expect(syncMetadataUpsertMock).toHaveBeenCalledTimes(1);
+      expect(syncMetadataUpsertMock).toHaveBeenCalledWith(
+        expect.objectContaining({
+          update: { cursorId: null, lastSyncedAt: expect.any(Date) },
+        }),
+      );
+      expect(syncMetadataUpdateManyMock).not.toHaveBeenCalled();
       expect(prismaJobFindManyMock).toHaveBeenCalledTimes(1);
     });
 
@@ -3616,7 +3652,7 @@ describe("jobSyncService.syncUnfinishedJobs", () => {
       );
 
       await expect(
-        jobSyncService.syncUnfinishedJobs(createExecutionOptions()),
+        jobSyncService.syncUnfinishedJobs(createPreprodOptions()),
       ).rejects.toBe(lost);
 
       expect(errors[0]?.event).toMatchObject({ job: { id: "job_2" } });
@@ -3654,13 +3690,66 @@ describe("jobSyncService.syncUnfinishedJobs", () => {
       );
 
       await expect(
-        jobSyncService.syncUnfinishedJobs(createExecutionOptions()),
+        jobSyncService.syncUnfinishedJobs(createPreprodOptions()),
       ).rejects.toBe(lost);
 
       // Five ran at once; the sixth was queued behind them and never asked.
       expect(
         fetchAgentJobStatusMock.mock.calls.map(([, agentJobId]) => agentJobId),
       ).toEqual([1, 2, 3, 4, 5].map((n) => `remote-job-${n}`));
+    });
+
+    it.each([
+      // The backfill phase comes first: its five checks pass.
+      { phase: "purchase-backfill", passing: 5 },
+      // After the diff's one page request.
+      { phase: "purchase-transaction", passing: 6 },
+    ] as const)(
+      "asks the node for no $phase lookup after the lease's check refuses, and ends the run",
+      async ({ phase, passing }) => {
+        const jobs = Array.from({ length: 10 }, (_job, n) =>
+          createJob({
+            id: `job_${n}`,
+            blockchainIdentifier: `chain-${n}`,
+            ...(phase === "purchase-backfill" && {
+              purchase: null,
+              status: SokosumiJobStatus.PAYMENT_PENDING,
+            }),
+          }),
+        );
+        mockInitialJobQueries(
+          phase === "purchase-backfill"
+            ? { purchase: jobs }
+            : { purchaseTransaction: jobs },
+        );
+        for (let n = 0; n < passing; n++)
+          checkMock.mockReturnValueOnce(undefined);
+        checkMock.mockRejectedValue(lost);
+
+        await expect(
+          jobSyncService.syncUnfinishedJobs(createPreprodOptions()),
+        ).rejects.toBe(lost);
+
+        expect(getPurchaseByBlockchainIdentifierMock).toHaveBeenCalledTimes(5);
+      },
+    );
+
+    it("asks no seller after the lease's check refuses, and ends the run", async () => {
+      const jobs = Array.from({ length: 10 }, (_job, n) =>
+        createJob({ id: `job_${n}`, agentJobId: `remote-job-${n}` }),
+      );
+      mockInitialJobQueries({ agent: jobs });
+      // The diff's page request and five seller requests pass, the sixth
+      // seller request is refused.
+      for (let n = 0; n < 6; n++) checkMock.mockReturnValueOnce(undefined);
+      checkMock.mockRejectedValue(lost);
+      fetchAgentJobStatusMock.mockResolvedValue(err("not found"));
+
+      await expect(
+        jobSyncService.syncUnfinishedJobs(createPreprodOptions()),
+      ).rejects.toBe(lost);
+
+      expect(fetchAgentJobStatusMock).toHaveBeenCalledTimes(5);
     });
   });
 });

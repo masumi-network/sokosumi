@@ -70,13 +70,14 @@ function emptyPhase(): JobSyncPhaseResult {
 export interface JobSyncExecutionOptions {
   scope: NetworkScope;
   /**
-   * The tick's lease. Every Job write and the cursor go through it: on
-   * Preprod a write needs the lease, the switch, a readable control open at
-   * the tick's generation; on Mainnet only the cursor write needs the lease.
+   * The tick's lease. Every Job write, the cursor and each new node or seller
+   * request go through it: on Preprod each needs the lease, the switch and a
+   * readable control open at the tick's generation. On Mainnet it does
+   * nothing: the tick sends `origin/main`'s statements and is never refused.
    */
   lease: Pick<
     ReturnType<typeof networkSyncLease>,
-    "stamp" | "write" | "writeCursor"
+    "stamp" | "write" | "writeShared" | "check"
   >;
   abortSignal: AbortSignal;
   deadlineMs: number;
@@ -235,6 +236,7 @@ async function backfillJobPurchase(
   let job = initialJob;
 
   if (job.jobType === JobType.PAID && job.purchase === null) {
+    await options.lease.check();
     const backfillSignal = createPollingSignal(
       options,
       `Stopping before backfilling purchase for job ${job.id}`,
@@ -338,6 +340,7 @@ async function syncPurchaseTransaction(
     return true;
   }
 
+  await options.lease.check();
   const pollingSignal = createPollingSignal(
     options,
     `Stopping before polling the purchase transaction for job ${job.id}`,
@@ -412,6 +415,7 @@ async function syncAgentStatus(
     return true;
   }
 
+  await options.lease.check();
   const pollingSignal = createPollingSignal(
     options,
     `Stopping before polling agent status for job ${initialJob.id}`,

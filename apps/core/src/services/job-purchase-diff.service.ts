@@ -16,8 +16,14 @@ import {
   type networkSyncLease,
 } from "@/services/network-sync-lease";
 
-/** Writes the cursor while the tick holds its lease (fenced on Preprod). */
-type CursorLease = Pick<ReturnType<typeof networkSyncLease>, "writeCursor">;
+/**
+ * The tick's lease. On Mainnet `writeShared` runs the statement as it is and
+ * `check` sends nothing; on Preprod each fences on the control and the lease.
+ */
+type CursorLease = Pick<
+  ReturnType<typeof networkSyncLease>,
+  "writeShared" | "check"
+>;
 
 /**
  * Cursor key for the purchase diff feed. Versioned like the registry cursor
@@ -370,10 +376,17 @@ async function readCursor(
   const key = networkKey(network, PURCHASE_DIFF_SYNC_METADATA_KEY);
   if (options.resetCursor) {
     const replayStart = new Date(0);
-    await options.lease.writeCursor(PURCHASE_DIFF_SYNC_METADATA_KEY, {
-      cursorId: null,
-      lastSyncedAt: replayStart,
-    });
+    await options.lease.writeShared((db) =>
+      db.syncMetadata.upsert({
+        where: { key },
+        create: {
+          key,
+          cursorId: null,
+          lastSyncedAt: replayStart,
+        },
+        update: { cursorId: null, lastSyncedAt: replayStart },
+      }),
+    );
     // Cursor reset requested: replaying the full purchase diff.
     run.cursorReset = true;
     return {
@@ -391,10 +404,17 @@ async function readCursor(
     const initialStart = new Date(
       Date.now() - PURCHASE_DIFF_INITIAL_LOOKBACK_MS,
     );
-    await options.lease.writeCursor(PURCHASE_DIFF_SYNC_METADATA_KEY, {
-      cursorId: null,
-      lastSyncedAt: initialStart,
-    });
+    await options.lease.writeShared((db) =>
+      db.syncMetadata.upsert({
+        where: { key },
+        create: {
+          key,
+          cursorId: null,
+          lastSyncedAt: initialStart,
+        },
+        update: { cursorId: null, lastSyncedAt: initialStart },
+      }),
+    );
     return {
       changedAt: initialStart,
       cursorId: null,
@@ -426,10 +446,12 @@ async function readCursor(
       },
     );
     Sentry.captureException(invalidCursorError);
-    await options.lease.writeCursor(PURCHASE_DIFF_SYNC_METADATA_KEY, {
-      cursorId: null,
-      lastSyncedAt: metadata.lastSyncedAt,
-    });
+    await options.lease.writeShared((db) =>
+      db.syncMetadata.updateMany({
+        where: { key },
+        data: { cursorId: null },
+      }),
+    );
   }
   return {
     changedAt: new Date(
@@ -446,31 +468,49 @@ async function readCursor(
 
 /** Stores active scan progress without moving the safe watermark. */
 async function persistCursor(
+  scope: NetworkScope,
   lease: CursorLease,
   safeWatermark: Date,
   cursor: { changedAt: Date; id: string | null },
   stableThrough: Date,
 ): Promise<void> {
-  await lease.writeCursor(PURCHASE_DIFF_SYNC_METADATA_KEY, {
-    cursorId: encodePersistedCursor(cursor, stableThrough),
-    lastSyncedAt: safeWatermark,
-  });
+  const encodedCursor = encodePersistedCursor(cursor, stableThrough);
+  const key = networkKey(scope.network, PURCHASE_DIFF_SYNC_METADATA_KEY);
+  await lease.writeShared((db) =>
+    db.syncMetadata.upsert({
+      where: { key },
+      create: {
+        key,
+        cursorId: encodedCursor,
+        lastSyncedAt: safeWatermark,
+      },
+      update: {
+        cursorId: encodedCursor,
+        lastSyncedAt: safeWatermark,
+      },
+    }),
+  );
 }
 
 /**
  * Clears the resume point once a run reaches its safe time horizon. Moving the
  * watermark to that horizon keeps normal empty runs cheap and arms the re-read
- * window for the next run. readCursor always creates the metadata row before
- * a request; the lease's cursor write inserts it if it went missing since.
+ * window for the next run. `updateMany` because readCursor always creates the
+ * metadata row before a request.
  */
 async function markCursorDrained(
+  scope: NetworkScope,
   lease: CursorLease,
   stableThrough: Date,
 ): Promise<void> {
-  await lease.writeCursor(PURCHASE_DIFF_SYNC_METADATA_KEY, {
-    cursorId: null,
-    lastSyncedAt: stableThrough,
-  });
+  await lease.writeShared((db) =>
+    db.syncMetadata.updateMany({
+      where: {
+        key: networkKey(scope.network, PURCHASE_DIFF_SYNC_METADATA_KEY),
+      },
+      data: { cursorId: null, lastSyncedAt: stableThrough },
+    }),
+  );
 }
 
 /**
@@ -558,6 +598,8 @@ async function runPurchaseDiff(
       break;
     }
 
+    // Preprod asks the node only while its control and the lease allow it.
+    await options.lease.check();
     const signal = createRequestSignal(options);
     if (signal === null) {
       run.stopped = "Stopping before the next diff request (no time left)";
@@ -723,6 +765,7 @@ async function runPurchaseDiff(
 
     if (lastHandledCursor !== null) {
       await persistCursor(
+        options.scope,
         options.lease,
         safeWatermark,
         lastHandledCursor,
@@ -773,6 +816,6 @@ async function runPurchaseDiff(
   }
 
   if (drained) {
-    await markCursorDrained(options.lease, stableThrough);
+    await markCursorDrained(options.scope, options.lease, stableThrough);
   }
 }

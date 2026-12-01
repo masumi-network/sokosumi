@@ -76,6 +76,41 @@ export function fanOutsOf(log: readonly Sent[]) {
 }
 
 /**
+ * How each run of more than two reads outside a transaction went out (the
+ * reads of a Prisma query with its relations, observed with
+ * `trackResponses`): whether its first read was answered before the next was
+ * sent (the relation reads need its rows), the most reads of the run in
+ * flight at once, and whether every read in flight had its own connection.
+ * Not which connection: the pool's numbering changes as idle clients return.
+ */
+export function concurrencyOf(log: readonly Sent[]) {
+  return runsOf(log)
+    .filter((run) => run.length > 2)
+    .map((run) => {
+      const ofRun = new Set(run.map(({ index }) => index));
+      const inFlight = run.map(({ entry }) =>
+        (entry.pendingAtSend ?? []).filter((index) => ofRun.has(index)),
+      );
+      const [first, next] = run;
+      return {
+        reads: run.length,
+        firstAnsweredBeforeNext:
+          first?.entry.answered != null &&
+          next !== undefined &&
+          first.entry.answered < next.entry.sent,
+        mostInFlight: Math.max(
+          ...inFlight.map((pending) => pending.length + 1),
+        ),
+        ownConnections: run.every(({ entry }, at) =>
+          inFlight[at]?.every(
+            (index) => log[index]?.connection !== entry.connection,
+          ),
+        ),
+      };
+    });
+}
+
+/**
  * What PostgreSQL plans for a statement: the tables it writes and reads, and
  * each write's operation.
  */

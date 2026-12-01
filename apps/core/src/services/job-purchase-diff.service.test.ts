@@ -1,7 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { NetworkScope } from "@/lib/db/network-scope";
 import prisma from "@/lib/db/prisma";
-import { SyncLeaseLost } from "@/services/network-sync-lease";
+import { networkSyncLease, SyncLeaseLost } from "@/services/network-sync-lease";
+import type { AcquiredSyncLock } from "@/services/sync-lock.service";
 import {
   coreLogEvents,
   expectCoreLog,
@@ -13,19 +14,15 @@ const {
   getPurchasesDiffMock,
   jobPurchaseFindManyMock,
   syncMetadataFindUniqueMock,
-  writeCursorMock,
+  syncMetadataUpdateManyMock,
+  syncMetadataUpsertMock,
 } = vi.hoisted(() => ({
   captureExceptionMock: vi.fn(),
   getPurchasesDiffMock: vi.fn(),
   jobPurchaseFindManyMock: vi.fn(),
   syncMetadataFindUniqueMock: vi.fn(),
-  /** The tick's lease: every cursor write goes through it. */
-  writeCursorMock: vi.fn(
-    async (
-      _name: string,
-      _cursor: { cursorId: string | null; lastSyncedAt: Date },
-    ) => {},
-  ),
+  syncMetadataUpdateManyMock: vi.fn(),
+  syncMetadataUpsertMock: vi.fn(),
 }));
 
 vi.mock("@sentry/node", () => ({
@@ -49,6 +46,8 @@ vi.mock("@/lib/db/prisma", () => ({
     },
     syncMetadata: {
       findUnique: syncMetadataFindUniqueMock,
+      updateMany: syncMetadataUpdateManyMock,
+      upsert: syncMetadataUpsertMock,
     },
   },
 }));
@@ -88,14 +87,6 @@ function createStoredCursor(
       changedAt.getTime() - PURCHASE_DIFF_REREAD_WINDOW_MS,
     ),
   };
-}
-
-/** Each cursor write of the run, in order, as the lease got it. */
-function cursorWrites() {
-  return writeCursorMock.mock.calls.map(([name, cursor]) => {
-    expect(name).toBe(PURCHASE_DIFF_SYNC_METADATA_KEY);
-    return cursor;
-  });
 }
 
 function storedCursorContaining(cursorId: string) {
@@ -156,13 +147,19 @@ function createOptions(
   applyPurchase: ApplyPurchase,
   overrides: Partial<PurchaseDiffSyncOptions> = {},
 ): PurchaseDiffSyncOptions {
+  const scope = {
+    network: "mainnet",
+    networkDb: prisma,
+    sharedDb: prisma,
+  } as unknown as NetworkScope;
   return {
-    scope: {
-      network: "mainnet",
-      networkDb: prisma,
-      sharedDb: prisma,
-    } as unknown as NetworkScope,
-    lease: { writeCursor: writeCursorMock },
+    scope,
+    // Mainnet's real lease: its cursor writes are the bare statements below.
+    lease: networkSyncLease(
+      scope,
+      { key: "jobs-sync", ownerToken: "owner" } as AcquiredSyncLock,
+      null,
+    ),
     abortSignal: new AbortController().signal,
     applyPurchase,
     deadlineMs: Date.now() + 60_000,
@@ -188,11 +185,17 @@ describe("syncPurchasesFromDiff", () => {
 
     expect(result).toEqual({ found: 0, processed: 0 });
     expect(applyPurchase).not.toHaveBeenCalled();
-    // The initial checkpoint, then the drained mark of the empty feed.
-    expect(cursorWrites()).toHaveLength(2);
-    const initialCheckpoint = cursorWrites()[0];
-    expect(initialCheckpoint).toMatchObject({ cursorId: null });
-    const initialStart = initialCheckpoint?.lastSyncedAt as Date;
+    expect(syncMetadataUpsertMock).toHaveBeenCalledTimes(1);
+    const initialCheckpoint = syncMetadataUpsertMock.mock.calls[0]?.[0];
+    expect(initialCheckpoint).toMatchObject({
+      where: { key: PURCHASE_DIFF_SYNC_METADATA_KEY },
+      create: {
+        key: PURCHASE_DIFF_SYNC_METADATA_KEY,
+        cursorId: null,
+      },
+      update: expect.anything(),
+    });
+    const initialStart = initialCheckpoint?.create.lastSyncedAt as Date;
     expect(initialStart.getTime()).toBeGreaterThanOrEqual(earliestStart);
     expect(initialStart.getTime()).toBeLessThanOrEqual(latestStart);
   });
@@ -226,13 +229,17 @@ describe("syncPurchasesFromDiff", () => {
       where: { externalId: { in: ["purchase_1"] } },
       include: { job: { include: expect.anything() } },
     });
-    expect(
-      cursorWrites()
-        .filter((cursor) => cursor.cursorId !== null)
-        .at(-1),
-    ).toEqual({
-      cursorId: storedCursorContaining("purchase_1"),
-      lastSyncedAt: expect.any(Date),
+    expect(syncMetadataUpsertMock).toHaveBeenLastCalledWith({
+      where: { key: PURCHASE_DIFF_SYNC_METADATA_KEY },
+      create: {
+        key: PURCHASE_DIFF_SYNC_METADATA_KEY,
+        cursorId: storedCursorContaining("purchase_1"),
+        lastSyncedAt: expect.any(Date),
+      },
+      update: {
+        cursorId: storedCursorContaining("purchase_1"),
+        lastSyncedAt: expect.any(Date),
+      },
     });
   });
 
@@ -574,10 +581,10 @@ describe("syncPurchasesFromDiff", () => {
     await syncPurchasesFromDiff(createOptions(vi.fn<ApplyPurchase>()));
 
     // Arms the re-read window for the next run.
-    expect(writeCursorMock).toHaveBeenCalledWith(
-      PURCHASE_DIFF_SYNC_METADATA_KEY,
-      { cursorId: null, lastSyncedAt: STORED_STABLE_THROUGH },
-    );
+    expect(syncMetadataUpdateManyMock).toHaveBeenCalledWith({
+      where: { key: PURCHASE_DIFF_SYNC_METADATA_KEY },
+      data: { cursorId: null, lastSyncedAt: STORED_STABLE_THROUGH },
+    });
   });
 
   it("keeps the resume point when the run stops before the feed ends", async () => {
@@ -597,20 +604,18 @@ describe("syncPurchasesFromDiff", () => {
       }),
     );
 
-    expect(writeCursorMock).toHaveBeenCalledWith(
-      PURCHASE_DIFF_SYNC_METADATA_KEY,
-      {
-        cursorId: storedCursorContaining(
-          `purchase_page_${PURCHASE_DIFF_PAGE_SIZE - 1}`,
-        ),
-        lastSyncedAt: expect.any(Date),
-      },
+    expect(syncMetadataUpsertMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        update: {
+          cursorId: storedCursorContaining(
+            `purchase_page_${PURCHASE_DIFF_PAGE_SIZE - 1}`,
+          ),
+          lastSyncedAt: expect.any(Date),
+        },
+      }),
     );
     // Not drained: the next run resumes here instead of re-reading the window.
-    expect(cursorWrites().map((cursor) => cursor.cursorId)).toEqual([
-      null,
-      storedCursorContaining(`purchase_page_${PURCHASE_DIFF_PAGE_SIZE - 1}`),
-    ]);
+    expect(syncMetadataUpdateManyMock).not.toHaveBeenCalled();
   });
 
   it("clamps the request timeout to what is left of the run budget", async () => {
@@ -704,12 +709,13 @@ describe("syncPurchasesFromDiff", () => {
     });
     expect(applyPurchase).toHaveBeenCalledTimes(1);
     expect(applyPurchase.mock.calls[0][1]).toMatchObject({ id: "purchase_2" });
-    expect(writeCursorMock).toHaveBeenCalledWith(
-      PURCHASE_DIFF_SYNC_METADATA_KEY,
-      {
-        cursorId: storedCursorContaining("purchase_2"),
-        lastSyncedAt: expect.any(Date),
-      },
+    expect(syncMetadataUpsertMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        update: {
+          cursorId: storedCursorContaining("purchase_2"),
+          lastSyncedAt: expect.any(Date),
+        },
+      }),
     );
   });
 
@@ -765,9 +771,24 @@ describe("syncPurchasesFromDiff", () => {
       lastSyncedAt: safeWatermark,
     };
     syncMetadataFindUniqueMock.mockImplementation(async () => metadata);
-    writeCursorMock.mockImplementation(async (_name, cursor) => {
-      metadata = { ...metadata, ...cursor };
-    });
+    syncMetadataUpsertMock.mockImplementation(
+      async ({
+        create,
+        update,
+      }: {
+        create: typeof metadata;
+        update: object;
+      }) => {
+        metadata = { ...metadata, ...create, ...update };
+        return metadata;
+      },
+    );
+    syncMetadataUpdateManyMock.mockImplementation(
+      async ({ data }: { data: object }) => {
+        metadata = { ...metadata, ...data };
+        return { count: 1 };
+      },
+    );
     getPurchasesDiffMock
       .mockResolvedValueOnce(ok(firstPage))
       .mockResolvedValueOnce(ok(secondPage))
@@ -859,12 +880,13 @@ describe("syncPurchasesFromDiff", () => {
 
     expect(applyPurchase).not.toHaveBeenCalled();
     expect(result.processed).toBe(0);
-    expect(writeCursorMock).toHaveBeenCalledWith(
-      PURCHASE_DIFF_SYNC_METADATA_KEY,
-      {
-        cursorId: storedCursorContaining("purchase_1"),
-        lastSyncedAt: expect.any(Date),
-      },
+    expect(syncMetadataUpsertMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        update: {
+          cursorId: storedCursorContaining("purchase_1"),
+          lastSyncedAt: expect.any(Date),
+        },
+      }),
     );
   });
 
@@ -888,12 +910,13 @@ describe("syncPurchasesFromDiff", () => {
 
     expect(applyPurchase).not.toHaveBeenCalled();
     expect(captureExceptionMock).toHaveBeenCalledTimes(1);
-    expect(writeCursorMock).toHaveBeenCalledWith(
-      PURCHASE_DIFF_SYNC_METADATA_KEY,
-      {
-        cursorId: storedCursorContaining("purchase_1"),
-        lastSyncedAt: expect.any(Date),
-      },
+    expect(syncMetadataUpsertMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        update: {
+          cursorId: storedCursorContaining("purchase_1"),
+          lastSyncedAt: expect.any(Date),
+        },
+      }),
     );
     expect(errors[0]?.event).toMatchObject({
       job: { id: "job_1", blockchainIdentifier: "chain-other" },
@@ -940,39 +963,76 @@ describe("syncPurchasesFromDiff", () => {
 
     expect(applyPurchase).toHaveBeenCalledTimes(2);
     expect(result.processed).toBe(1);
-    expect(writeCursorMock).toHaveBeenCalledWith(
-      PURCHASE_DIFF_SYNC_METADATA_KEY,
-      {
-        cursorId: storedCursorContaining("purchase_1"),
-        lastSyncedAt: expect.any(Date),
-      },
+    expect(syncMetadataUpsertMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        update: {
+          cursorId: storedCursorContaining("purchase_1"),
+          lastSyncedAt: expect.any(Date),
+        },
+      }),
     );
     // Parked, not drained: the next run must retry the row that failed.
-    expect(cursorWrites().map((cursor) => cursor.cursorId)).toEqual([
-      null,
-      storedCursorContaining("purchase_1"),
-    ]);
+    expect(syncMetadataUpdateManyMock).not.toHaveBeenCalled();
     expect(errors[0]?.event).toMatchObject({
       purchase: { id: "purchase_2" },
       job: { id: "job_2" },
     });
   });
 
-  it("rethrows a refusal of a changed purchase's write instead of parking, and writes no cursor after it", async () => {
-    getPurchasesDiffMock.mockResolvedValueOnce(ok([createDiffPurchase()]));
-    jobPurchaseFindManyMock.mockResolvedValue([createJobPurchaseRow()]);
+  describe("on Preprod, behind the tick's lease", () => {
     const lost = new SyncLeaseLost("lease lost");
-    const applyPurchase = vi.fn<ApplyPurchase>().mockRejectedValueOnce(lost);
+    function preprodOptions(
+      applyPurchase: ApplyPurchase,
+      check: () => Promise<void> | undefined = () => undefined,
+    ): PurchaseDiffSyncOptions {
+      return createOptions(applyPurchase, {
+        scope: {
+          network: "preprod",
+          networkDb: prisma,
+          sharedDb: prisma,
+        } as unknown as NetworkScope,
+        lease: { writeShared: (work) => work(prisma), check },
+      });
+    }
 
-    await expect(
-      syncPurchasesFromDiff(createOptions(applyPurchase)),
-    ).rejects.toBe(lost);
+    it("rethrows a refusal of a changed purchase's write instead of parking, and writes no cursor after it", async () => {
+      getPurchasesDiffMock.mockResolvedValueOnce(ok([createDiffPurchase()]));
+      jobPurchaseFindManyMock.mockResolvedValue([createJobPurchaseRow()]);
+      const applyPurchase = vi.fn<ApplyPurchase>().mockRejectedValueOnce(lost);
 
-    // The first run's cursor only.
-    expect(cursorWrites()).toEqual([
-      { cursorId: null, lastSyncedAt: expect.any(Date) },
-    ]);
-    expect(captureExceptionMock).not.toHaveBeenCalled();
+      await expect(
+        syncPurchasesFromDiff(preprodOptions(applyPurchase)),
+      ).rejects.toBe(lost);
+
+      // The first run's checkpoint only.
+      expect(syncMetadataUpsertMock).toHaveBeenCalledTimes(1);
+      expect(syncMetadataUpdateManyMock).not.toHaveBeenCalled();
+      expect(captureExceptionMock).not.toHaveBeenCalled();
+    });
+
+    it("asks the node for no further page once the lease's check refuses", async () => {
+      getPurchasesDiffMock.mockResolvedValueOnce(
+        ok(
+          Array.from({ length: PURCHASE_DIFF_PAGE_SIZE }, (_row, index) =>
+            createDiffPurchase({
+              id: `purchase_page_${index}`,
+              blockchainIdentifier: `chain-page-${index}`,
+            }),
+          ),
+        ),
+      );
+      const check = vi
+        .fn<() => Promise<void> | undefined>()
+        .mockReturnValueOnce(undefined)
+        .mockRejectedValueOnce(lost);
+
+      await expect(
+        syncPurchasesFromDiff(preprodOptions(vi.fn<ApplyPurchase>(), check)),
+      ).rejects.toBe(lost);
+
+      expect(check).toHaveBeenCalledTimes(2);
+      expect(getPurchasesDiffMock).toHaveBeenCalledTimes(1);
+    });
   });
 
   it("keeps the initial checkpoint when the node rejects the request", async () => {
@@ -990,14 +1050,16 @@ describe("syncPurchasesFromDiff", () => {
     );
 
     expect(result).toEqual({ found: 0, processed: 0 });
-    expect(writeCursorMock).toHaveBeenCalledTimes(1);
-    expect(writeCursorMock).toHaveBeenCalledWith(
-      PURCHASE_DIFF_SYNC_METADATA_KEY,
-      {
+    expect(syncMetadataUpsertMock).toHaveBeenCalledTimes(1);
+    expect(syncMetadataUpsertMock).toHaveBeenCalledWith({
+      where: { key: PURCHASE_DIFF_SYNC_METADATA_KEY },
+      create: {
+        key: PURCHASE_DIFF_SYNC_METADATA_KEY,
         cursorId: null,
         lastSyncedAt: expect.any(Date),
       },
-    );
+      update: expect.anything(),
+    });
     // The diff is the only path that updates an attached purchase, so a
     // failing request has to page rather than look like a quiet tick.
     expect(captureExceptionMock).toHaveBeenCalledTimes(1);
@@ -1087,10 +1149,8 @@ describe("syncPurchasesFromDiff", () => {
     expect(captureExceptionMock).not.toHaveBeenCalled();
     expect(warnings).toHaveLength(1);
     // Quiet, but still parked: the feed has to resume where it stopped once
-    // the node answers again. The one write is the initial checkpoint.
-    expect(cursorWrites()).toEqual([
-      { cursorId: null, lastSyncedAt: expect.any(Date) },
-    ]);
+    // the node answers again.
+    expect(syncMetadataUpdateManyMock).not.toHaveBeenCalled();
   });
 
   it("pages when the node returns its own 503 error envelope", async () => {
@@ -1109,10 +1169,7 @@ describe("syncPurchasesFromDiff", () => {
 
     expect(result).toEqual({ found: 0, processed: 0 });
     expect(captureExceptionMock).toHaveBeenCalledTimes(1);
-    // The one write is the initial checkpoint: not drained.
-    expect(cursorWrites()).toEqual([
-      { cursorId: null, lastSyncedAt: expect.any(Date) },
-    ]);
+    expect(syncMetadataUpdateManyMock).not.toHaveBeenCalled();
   });
 
   it("reuses the initial checkpoint after the first purchase fails", async () => {
@@ -1133,7 +1190,8 @@ describe("syncPurchasesFromDiff", () => {
 
     await syncPurchasesFromDiff(createOptions(applyPurchase));
 
-    const initialStart = cursorWrites()[0]?.lastSyncedAt as Date;
+    const initialCheckpoint = syncMetadataUpsertMock.mock.calls[0]?.[0];
+    const initialStart = initialCheckpoint?.create.lastSyncedAt as Date;
     syncMetadataFindUniqueMock.mockResolvedValueOnce({
       cursorId: null,
       lastSyncedAt: initialStart,
@@ -1174,13 +1232,15 @@ describe("syncPurchasesFromDiff", () => {
       }),
     ]);
 
-    expect(writeCursorMock).toHaveBeenCalledWith(
-      PURCHASE_DIFF_SYNC_METADATA_KEY,
-      {
+    expect(syncMetadataUpsertMock).toHaveBeenCalledWith({
+      where: { key: PURCHASE_DIFF_SYNC_METADATA_KEY },
+      create: {
+        key: PURCHASE_DIFF_SYNC_METADATA_KEY,
         cursorId: null,
         lastSyncedAt: new Date(0),
       },
-    );
+      update: { cursorId: null, lastSyncedAt: new Date(0) },
+    });
     expect(getPurchasesDiffMock).toHaveBeenCalledWith(
       new Date(0),
       null,
@@ -1203,13 +1263,15 @@ describe("syncPurchasesFromDiff", () => {
       createOptions(vi.fn<ApplyPurchase>(), { resetCursor: true }),
     );
 
-    expect(writeCursorMock).toHaveBeenCalledWith(
-      PURCHASE_DIFF_SYNC_METADATA_KEY,
-      {
+    expect(syncMetadataUpsertMock).toHaveBeenCalledWith({
+      where: { key: PURCHASE_DIFF_SYNC_METADATA_KEY },
+      create: {
+        key: PURCHASE_DIFF_SYNC_METADATA_KEY,
         cursorId: null,
         lastSyncedAt: new Date(0),
       },
-    );
+      update: { cursorId: null, lastSyncedAt: new Date(0) },
+    });
   });
 
   it("pages until the node returns a short page", async () => {
@@ -1232,10 +1294,10 @@ describe("syncPurchasesFromDiff", () => {
     expect(result.found).toBe(PURCHASE_DIFF_PAGE_SIZE + 1);
     // A short page is how a healthy run ends, so this is the path that has to
     // arm the re-read window for the next one.
-    expect(writeCursorMock).toHaveBeenLastCalledWith(
-      PURCHASE_DIFF_SYNC_METADATA_KEY,
-      { cursorId: null, lastSyncedAt: expect.any(Date) },
-    );
+    expect(syncMetadataUpdateManyMock).toHaveBeenCalledWith({
+      where: { key: PURCHASE_DIFF_SYNC_METADATA_KEY },
+      data: { cursorId: null, lastSyncedAt: expect.any(Date) },
+    });
   });
 });
 
@@ -1258,7 +1320,7 @@ describe("syncPurchasesFromDiff budget handling", () => {
 
     expect(getPurchasesDiffMock).not.toHaveBeenCalled();
     expect(syncMetadataFindUniqueMock).not.toHaveBeenCalled();
-    expect(writeCursorMock).not.toHaveBeenCalled();
+    expect(syncMetadataUpsertMock).not.toHaveBeenCalled();
     expect(result).toEqual({ found: 0, processed: 0 });
     expect(coreLogEvents()).toEqual([
       expect.objectContaining({
@@ -1277,7 +1339,7 @@ describe("syncPurchasesFromDiff budget handling", () => {
     );
 
     expect(syncMetadataFindUniqueMock).not.toHaveBeenCalled();
-    expect(writeCursorMock).not.toHaveBeenCalled();
+    expect(syncMetadataUpsertMock).not.toHaveBeenCalled();
     expect(getPurchasesDiffMock).not.toHaveBeenCalled();
     expect(result).toEqual({ found: 0, processed: 0 });
   });
@@ -1290,13 +1352,15 @@ describe("syncPurchasesFromDiff budget handling", () => {
       }),
     );
 
-    expect(writeCursorMock).toHaveBeenCalledWith(
-      PURCHASE_DIFF_SYNC_METADATA_KEY,
-      {
+    expect(syncMetadataUpsertMock).toHaveBeenCalledWith({
+      where: { key: PURCHASE_DIFF_SYNC_METADATA_KEY },
+      create: {
+        key: PURCHASE_DIFF_SYNC_METADATA_KEY,
         cursorId: null,
         lastSyncedAt: new Date(0),
       },
-    );
+      update: { cursorId: null, lastSyncedAt: new Date(0) },
+    });
     expect(getPurchasesDiffMock).not.toHaveBeenCalled();
     expect(result).toEqual({ found: 0, processed: 0 });
   });
@@ -1312,7 +1376,7 @@ describe("syncPurchasesFromDiff budget handling", () => {
       }),
     );
 
-    expect(writeCursorMock).not.toHaveBeenCalled();
+    expect(syncMetadataUpsertMock).not.toHaveBeenCalled();
     expect(getPurchasesDiffMock).not.toHaveBeenCalled();
   });
 
@@ -1384,12 +1448,13 @@ describe("syncPurchasesFromDiff budget handling", () => {
 
     expect(applyPurchase).toHaveBeenCalledTimes(1);
     expect(result.processed).toBe(1);
-    expect(writeCursorMock).toHaveBeenCalledWith(
-      PURCHASE_DIFF_SYNC_METADATA_KEY,
-      {
-        cursorId: storedCursorContaining("purchase_1"),
-        lastSyncedAt: expect.any(Date),
-      },
+    expect(syncMetadataUpsertMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        update: {
+          cursorId: storedCursorContaining("purchase_1"),
+          lastSyncedAt: expect.any(Date),
+        },
+      }),
     );
   });
 });
