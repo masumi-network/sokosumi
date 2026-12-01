@@ -21,6 +21,7 @@ const rows = [1, 2, 3].map((n) => ({
 
 function setup() {
   const send = vi.fn(async () => rows);
+  const live = { rows };
   const el = document.createElement("div");
   const hook = renderHook(() =>
     useSheet({
@@ -29,7 +30,7 @@ function setup() {
       readOnly: false,
       canMoveRows: true,
       hasMore: false,
-      getRows: () => rows,
+      getRows: () => live.rows,
       run: async (action) => {
         await action();
       },
@@ -51,7 +52,7 @@ function setup() {
         ...mods,
       } as never),
     );
-  return { hook, send, key };
+  return { hook, send, key, live };
 }
 
 describe("useSheet", () => {
@@ -80,6 +81,25 @@ describe("useSheet", () => {
     expect(hook.result.current.canUndo).toBe(true);
     await key("z", { ctrlKey: true });
     expect(send).toHaveBeenCalledTimes(2);
+  });
+  it("undoes a delete after the row left the page", async () => {
+    // The server's answer carries the archived row and its new version.
+    const archived = rows.map((row) => ({
+      ...row,
+      version: 2,
+      archivedAt: "x",
+    }));
+    const { hook, send, key, live } = setup();
+    send.mockResolvedValueOnce(archived as never);
+    key("a", { ctrlKey: true });
+    await key("Delete");
+    live.rows = [];
+    hook.rerender();
+    await key("z", { ctrlKey: true });
+    const undo = (send.mock.calls[1] as unknown[])[0] as {
+      patch: { version: number }[];
+    };
+    expect(undo.patch.map((p) => p.version)).toEqual([2, 2, 2]);
   });
   it("edits by typing, and saves the typed value on Enter", async () => {
     const { hook, send, key } = setup();

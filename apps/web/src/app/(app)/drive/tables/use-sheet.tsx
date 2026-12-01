@@ -104,6 +104,12 @@ export function useSheet({
   const [undo] = useState(createUndoStack);
   const [, setTick] = useState(0);
   const drag = useRef<"range" | "fill" | null>(null);
+  // Rows the server last returned, so an archived row can still be restored.
+  const known = useRef(new Map<string, TableRow>());
+  const remember = (saved: TableRow[]) => {
+    for (const row of saved) known.current.set(row.id, row);
+    return saved;
+  };
   const [fill, setFill] = useState<Selection | null>(null);
   const size = { rows: rows.length, cols: columns.length };
   const sel =
@@ -151,7 +157,8 @@ export function useSheet({
     void run(async () => {
       try {
         await before?.();
-        for (const part of chunkBody(body)) applied(await send(part, slot));
+        for (const part of chunkBody(body))
+          applied(remember(await send(part, slot)));
       } catch (error) {
         applied([]); // drop the preview: refetch puts the saved values back
         throw error;
@@ -217,7 +224,10 @@ export function useSheet({
     const step = direction === "undo" ? undo.undo() : undo.redo();
     bump();
     if (!step) return;
-    const current = new Map(getRows().map((row) => [row.id, row]));
+    const current = new Map([
+      ...known.current,
+      ...getRows().map((row) => [row.id, row] as const),
+    ]);
     const patch = new Map<string, Patch>();
     for (const edit of step) {
       const row = current.get(edit.rowId);
@@ -234,7 +244,7 @@ export function useSheet({
     void run(async () => {
       try {
         for (const part of chunkBody({ patch: [...patch.values()] }))
-          applied(await send(part, "sheet-undo"));
+          applied(remember(await send(part, "sheet-undo")));
       } catch (error) {
         applied([]);
         throw error;
