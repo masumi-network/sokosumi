@@ -48,6 +48,7 @@ import {
   type SaveOutcome,
   type StrategyAnswer,
   selectOwnerChatMessageForBrief,
+  stripUntouchedPatchDefaults,
   syncChildSaveStrategyToolCalls,
   synchronizedSaveStrategyResult,
   withOwnerApply,
@@ -402,7 +403,8 @@ describe("Core's strategy step", () => {
     expect(built.brief).toContain("offer.what");
     expect(built.brief).toContain("offer.action");
     expect(built.brief).toContain("offer.proof");
-    expect(built.brief).toContain("stale sibling claims");
+    expect(built.brief).toContain("only claims directly contradicted");
+    expect(built.brief).toContain("preserve uncontradicted trial terms");
   });
 
   it("tells a second repair what is left or came with the fix", () => {
@@ -3459,38 +3461,29 @@ describe("owner apply gate (G1/G2) and pinned-base saves (O2)", () => {
     expect(built.brief.isWellFormed()).toBe(true);
   });
 
-  it("forwards priorPendingDraft and knownBrandUrls from StepEnd into applyCmoChange ownerAuthorization", async () => {
-    let capturedAuth:
-      | {
-          priorPendingDraft?: unknown;
-          knownBrandUrls?: readonly string[];
-        }
-      | undefined;
-    const priorPendingDraft = {
-      versionId: "ver-pending-1",
-      entries: [
-        {
-          id: "cal-launch-1",
-          date: "2026-12-08",
-          channel: "linkedin",
-          format: "post",
-          title: "Launch day",
+  it("forwards ownerMessage and surfaces deterministic strategyChanges from applyCmoChange in cmoStrategyStepAnswer", async () => {
+    let capturedAuth: { ownerMessage?: string } | undefined;
+    const strategyChanges = {
+      fields: ["offer"],
+      updates: {
+        offer: {
+          from: '{"what":"Starter $19/mo"}',
+          to: '{"what":"Starter $29/mo"}',
         },
-      ],
+      },
+      calendar: { added: 0, modified: 1, removedOrSkipped: 0 },
     };
     const result = await withOwnerApply(
       {
         state: "saved",
         versionId: "ver-cand-2",
-        toOwner: "Moved the launch to Thursday.",
+        toOwner: "Updated Starter pricing to $29/mo.",
         fixed: 0,
         left: [],
         base: {
           versionId: "ver-live-1",
           updatedAt: "2026-12-01T00:00:00.000Z",
         },
-        priorPendingDraft,
-        knownBrandUrls: ["https://orbitworks.example"],
       },
       {
         authorized: {
@@ -3507,14 +3500,14 @@ describe("owner apply gate (G1/G2) and pinned-base saves (O2)", () => {
           input: {},
         },
         strategyTurn: false,
-        ownerMessage: "Push the launch to Thursday.",
+        ownerMessage: "Update Starter pricing to $29/mo.",
         gate: { apply: true, costUsd: 0 },
       },
       {
         loadSourceExcerpts: async () => ({ excerpts: [], truncated: false }),
         applyChange: async (args) => {
           capturedAuth = args.ownerAuthorization;
-          return { applied: true, receipts: [], refused: [] };
+          return { applied: true, receipts: [], refused: [], strategyChanges };
         },
         syncChildSaveStrategyCalls: async () => 0,
         loadVersion: async () => ({
@@ -3526,10 +3519,88 @@ describe("owner apply gate (G1/G2) and pinned-base saves (O2)", () => {
       },
     );
     expect(result.state).toBe("saved");
-    expect(capturedAuth?.priorPendingDraft).toEqual(priorPendingDraft);
-    expect(capturedAuth?.knownBrandUrls).toEqual([
-      "https://orbitworks.example",
-    ]);
+    expect(capturedAuth?.ownerMessage).toBe(
+      "Update Starter pricing to $29/mo.",
+    );
+    const toolReply = cmoStrategyStepAnswer(result, false, false);
+    expect(toolReply.strategyChanges).toEqual(strategyChanges);
+  });
+
+  it("strips untouched Zod-defaulted empty arrays and literal undefined strings on patch saves and preserves uncontradicted offer claims in prompt guidance", () => {
+    const cleaned = stripUntouchedPatchDefaults({
+      summary: "undefined",
+      mix: [],
+      weeks: [],
+      funnel: [],
+      measurement: {
+        primary: "Demo bookings",
+        supporting: [],
+        tracking: [],
+        rules: [],
+        sourceOfTruth: "undefined",
+      },
+      offer: {
+        what: "Starter at $29/mo",
+        why: "Simple setup",
+        action: "Start trial",
+        proof: [],
+      },
+      calendar: [
+        {
+          id: "cal-1",
+          date: "2026-12-10",
+          channel: "x",
+          format: "post",
+          title: "Pricing update",
+          status: "idea",
+          hook: "undefined",
+          visualFileIds: [],
+        },
+      ],
+    } as StrategyAnswer);
+    expect(cleaned).toEqual({
+      measurement: { primary: "Demo bookings" },
+      offer: {
+        what: "Starter at $29/mo",
+        why: "Simple setup",
+        action: "Start trial",
+      },
+      calendar: [
+        {
+          id: "cal-1",
+          date: "2026-12-10",
+          channel: "x",
+          format: "post",
+          title: "Pricing update",
+          status: "idea",
+          visualFileIds: [],
+        },
+      ],
+    });
+
+    const changeBrief = buildCmoStrategyChangeBrief(
+      "Acme",
+      "Update Starter price to $29/mo",
+      [],
+    );
+    expect(changeBrief.brief).toContain(
+      "update or remove only claims directly contradicted",
+    );
+    expect(changeBrief.brief).toContain(
+      "preserve uncontradicted trial terms, customer quotes, and sibling offer.proof items",
+    );
+    const promptWithSource = cmoStrategyStepPrompt(changeBrief.brief, null, {
+      sourceExcerpts: [
+        {
+          tool: "web_fetch",
+          target: "https://acme.example/pricing",
+          content: "Starter $29/mo",
+        },
+      ],
+    });
+    expect(promptWithSource).toContain(
+      "update or remove only claims that these sources directly contradict",
+    );
   });
 
   it("gates ownerMessage to direct top-level CHAT turns, marks clipped ownerMessage without single-channel override, sanitizes pending fields, and aligns pending chatSummaryNote", () => {

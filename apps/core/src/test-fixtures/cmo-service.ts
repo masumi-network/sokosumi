@@ -127,9 +127,34 @@ let strategyClock = 0;
 
 type StrategyWhere = Record<string, unknown>;
 
-function matchesStrategy(row: MarketingStrategy, where: StrategyWhere = {}) {
+function matchesStrategy(
+  row: MarketingStrategy,
+  where: StrategyWhere = {},
+): boolean {
   return Object.entries(where).every(([key, value]) => {
+    if (key === "OR" && Array.isArray(value)) {
+      return value.some(
+        (branch) =>
+          branch !== null &&
+          typeof branch === "object" &&
+          matchesStrategy(row, branch as StrategyWhere),
+      );
+    }
     const actual = row[key as keyof MarketingStrategy];
+    if (
+      value &&
+      typeof value === "object" &&
+      "path" in value &&
+      Array.isArray((value as { path: unknown }).path) &&
+      "equals" in value
+    ) {
+      let current: unknown = actual;
+      for (const segment of (value as { path: string[] }).path) {
+        if (!current || typeof current !== "object") return false;
+        current = (current as Record<string, unknown>)[segment];
+      }
+      return current === (value as { equals: unknown }).equals;
+    }
     if (value && typeof value === "object" && "not" in value) {
       return actual !== (value as { not: unknown }).not;
     }

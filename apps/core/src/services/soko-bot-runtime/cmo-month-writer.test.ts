@@ -2752,6 +2752,10 @@ describe("GTM channel-weighting injection in cmoWriterSystem and cmoChunkPrompt"
       styles: false,
     });
     expect(offSystem).not.toContain("Channel weighting and buyer focus:");
+    expect(offSystem).toContain("Customer-story grounding:");
+    expect(offSystem).toContain(
+      "Never extrapolate general product mechanics, features, or outcomes onto a named customer's story.",
+    );
 
     const onSystem = cmoWriterSystem({
       businessName: "HookStream",

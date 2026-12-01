@@ -38625,7 +38625,7 @@ export const MarketingStrategySchema = {
                                         minLength: 1,
                                         maxLength: 400
                                     },
-                                    maxItems: 4,
+                                    maxItems: 8,
                                     default: []
                                 },
                                 tracking: {
@@ -38635,7 +38635,7 @@ export const MarketingStrategySchema = {
                                         minLength: 1,
                                         maxLength: 400
                                     },
-                                    maxItems: 4,
+                                    maxItems: 8,
                                     default: []
                                 },
                                 rules: {
@@ -38659,7 +38659,7 @@ export const MarketingStrategySchema = {
                                             'then'
                                         ]
                                     },
-                                    maxItems: 4,
+                                    maxItems: 8,
                                     default: []
                                 },
                                 sourceOfTruth: {
@@ -38691,6 +38691,35 @@ export const MarketingStrategySchema = {
                                         'expect',
                                         'judge'
                                     ]
+                                },
+                                experiments: {
+                                    type: 'array',
+                                    items: {
+                                        type: 'object',
+                                        properties: {
+                                            change: {
+                                                type: 'string',
+                                                minLength: 1,
+                                                maxLength: 400
+                                            },
+                                            expect: {
+                                                type: 'string',
+                                                minLength: 1,
+                                                maxLength: 400
+                                            },
+                                            judge: {
+                                                type: 'string',
+                                                minLength: 1,
+                                                maxLength: 400
+                                            }
+                                        },
+                                        required: [
+                                            'change',
+                                            'expect',
+                                            'judge'
+                                        ]
+                                    },
+                                    maxItems: 4
                                 }
                             },
                             required: [
@@ -41336,7 +41365,7 @@ export const MarketingStrategyRequestSchema = {
                                 minLength: 1,
                                 maxLength: 400
                             },
-                            maxItems: 4,
+                            maxItems: 8,
                             default: []
                         },
                         tracking: {
@@ -41346,7 +41375,7 @@ export const MarketingStrategyRequestSchema = {
                                 minLength: 1,
                                 maxLength: 400
                             },
-                            maxItems: 4,
+                            maxItems: 8,
                             default: []
                         },
                         rules: {
@@ -41370,7 +41399,7 @@ export const MarketingStrategyRequestSchema = {
                                     'then'
                                 ]
                             },
-                            maxItems: 4,
+                            maxItems: 8,
                             default: []
                         },
                         sourceOfTruth: {
@@ -41402,6 +41431,35 @@ export const MarketingStrategyRequestSchema = {
                                 'expect',
                                 'judge'
                             ]
+                        },
+                        experiments: {
+                            type: 'array',
+                            items: {
+                                type: 'object',
+                                properties: {
+                                    change: {
+                                        type: 'string',
+                                        minLength: 1,
+                                        maxLength: 400
+                                    },
+                                    expect: {
+                                        type: 'string',
+                                        minLength: 1,
+                                        maxLength: 400
+                                    },
+                                    judge: {
+                                        type: 'string',
+                                        minLength: 1,
+                                        maxLength: 400
+                                    }
+                                },
+                                required: [
+                                    'change',
+                                    'expect',
+                                    'judge'
+                                ]
+                            },
+                            maxItems: 4
                         }
                     },
                     required: [
@@ -71009,7 +71067,7 @@ export const CmoPlanSchema = {
                         minLength: 1,
                         maxLength: 400
                     },
-                    maxItems: 4,
+                    maxItems: 8,
                     default: []
                 },
                 tracking: {
@@ -71019,7 +71077,7 @@ export const CmoPlanSchema = {
                         minLength: 1,
                         maxLength: 400
                     },
-                    maxItems: 4,
+                    maxItems: 8,
                     default: []
                 },
                 rules: {
@@ -71043,7 +71101,7 @@ export const CmoPlanSchema = {
                             'then'
                         ]
                     },
-                    maxItems: 4,
+                    maxItems: 8,
                     default: []
                 },
                 sourceOfTruth: {
@@ -71075,6 +71133,35 @@ export const CmoPlanSchema = {
                         'expect',
                         'judge'
                     ]
+                },
+                experiments: {
+                    type: 'array',
+                    items: {
+                        type: 'object',
+                        properties: {
+                            change: {
+                                type: 'string',
+                                minLength: 1,
+                                maxLength: 400
+                            },
+                            expect: {
+                                type: 'string',
+                                minLength: 1,
+                                maxLength: 400
+                            },
+                            judge: {
+                                type: 'string',
+                                minLength: 1,
+                                maxLength: 400
+                            }
+                        },
+                        required: [
+                            'change',
+                            'expect',
+                            'judge'
+                        ]
+                    },
+                    maxItems: 4
                 }
             },
             required: [
