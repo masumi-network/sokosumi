@@ -20,34 +20,42 @@ const ALL_REGISTERED_VERSIONS: readonly SokoBotVersion[] = [
 ];
 
 describe("Wave 2 opt-in flags (strongOwnerFollowUps, declineOptions, buildOnResult)", () => {
-  it("keeps all three flags disabled and prompt rules absent on every registered version", () => {
+  it("keeps handoff flags disabled on all frozen versions (v1..v40, cmo-v1..cmo-v29) and enabled only on opt-in candidates", () => {
+    const selectiveWakes = new Set(["v41", "cmo-v30"]);
+    const sokoHandoffRules = new Set(["v41"]);
     for (const version of ALL_REGISTERED_VERSIONS) {
       expect(
         version.strongOwnerFollowUps,
         `${version.id} strongOwnerFollowUps`,
-      ).toBeUndefined();
-      expect(
-        version.declineOptions,
-        `${version.id} declineOptions`,
-      ).toBeUndefined();
-      expect(
-        version.buildOnResult,
-        `${version.id} buildOnResult`,
-      ).toBeUndefined();
-      expect(version.wakeModel, `${version.id} wakeModel`).toBeUndefined();
+      ).toBe(selectiveWakes.has(version.id) ? true : undefined);
+      expect(version.declineOptions, `${version.id} declineOptions`).toBe(
+        sokoHandoffRules.has(version.id) ? true : undefined,
+      );
+      expect(version.buildOnResult, `${version.id} buildOnResult`).toBe(
+        sokoHandoffRules.has(version.id) ? true : undefined,
+      );
+      expect(version.wakeModel, `${version.id} wakeModel`).toBe(
+        selectiveWakes.has(version.id) ? "openai/gpt-6.1-terra" : undefined,
+      );
       expect(
         version.selectiveOwnerWakes,
         `${version.id} selectiveOwnerWakes`,
-      ).toBeUndefined();
+      ).toBe(selectiveWakes.has(version.id) ? true : undefined);
       expect(
         version.ownerCloseoutHygiene,
         `${version.id} ownerCloseoutHygiene`,
-      ).toBeUndefined();
+      ).toBe(sokoHandoffRules.has(version.id) ? true : undefined);
 
       const prompt = composeSystemPrompt(version);
-      expect(prompt, version.id).not.toContain(DECLINE_OPTIONS_RULE);
-      expect(prompt, version.id).not.toContain(BUILD_ON_RESULT_RULE);
-      expect(prompt, version.id).not.toContain(OWNER_CLOSEOUT_HYGIENE_RULE);
+      if (sokoHandoffRules.has(version.id)) {
+        expect(prompt, version.id).toContain(DECLINE_OPTIONS_RULE);
+        expect(prompt, version.id).toContain(BUILD_ON_RESULT_RULE);
+        expect(prompt, version.id).toContain(OWNER_CLOSEOUT_HYGIENE_RULE);
+      } else {
+        expect(prompt, version.id).not.toContain(DECLINE_OPTIONS_RULE);
+        expect(prompt, version.id).not.toContain(BUILD_ON_RESULT_RULE);
+        expect(prompt, version.id).not.toContain(OWNER_CLOSEOUT_HYGIENE_RULE);
+      }
     }
   });
 
