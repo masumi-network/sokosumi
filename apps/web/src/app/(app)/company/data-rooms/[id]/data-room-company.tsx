@@ -144,7 +144,7 @@ export function companyFromDraft(
 
 /**
  * The workspace's Company profile, which this room shows in place of its own
- * details: read here, changed on the Company tab.
+ * details: read here, changed on the Company profile.
  */
 function ProfileCompany({ company }: { company: DataRoomCompany }) {
   const t = useTranslations("App.Drive.DataRoom.Company");
@@ -179,7 +179,7 @@ function ProfileCompany({ company }: { company: DataRoomCompany }) {
         );
       })}
       <Button asChild variant="outline" className="justify-self-start">
-        <Link href="/company?tab=profile">
+        <Link href="/company/profile">
           {t("editInCompany")}
           <ArrowUpRight aria-hidden className="size-4" />
         </Link>
