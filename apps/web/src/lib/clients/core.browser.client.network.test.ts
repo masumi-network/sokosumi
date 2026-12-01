@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { serializedNetworkCookie } from "@/test-fixtures/network-cookie";
 
 export {};
 
@@ -74,6 +75,29 @@ describe("core.browser.client Network header", () => {
     await read();
 
     expect(requests[0]?.get(NETWORK_HEADER)).toBe("preprod");
+  });
+
+  it("reads the cookie exactly as the framework's serializer writes it", async () => {
+    page.cookie = `theme=dark; ${serializedNetworkCookie(WORKSPACE_A)}`;
+    const { read, setHydratedPreprodWorkspaceId } = await loadPage();
+    setHydratedPreprodWorkspaceId(WORKSPACE_A);
+
+    await read();
+
+    expect(requests[0]?.get(NETWORK_HEADER)).toBe("preprod");
+  });
+
+  it.each([
+    "sokosumi_network=preprod%3",
+    `sokosumi_network=preprod%253A${WORKSPACE_A}`,
+  ])("treats %s as no choice and does not throw", async (cookie) => {
+    page.cookie = cookie;
+    const { read, setHydratedPreprodWorkspaceId } = await loadPage();
+    setHydratedPreprodWorkspaceId(WORKSPACE_A);
+
+    await read();
+
+    expect(requests[0]?.has(NETWORK_HEADER)).toBe(false);
   });
 
   it("sends no header once the cookie is cleared after hydration", async () => {

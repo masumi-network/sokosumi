@@ -1,6 +1,7 @@
 import type { SokosumiNetwork, UserWorkspace } from "@sokosumi/core-client";
+import { readCookieValue } from "@/lib/ui-preferences/cookie-header";
 
-/** The cookie that holds a person's Network choice: `preprod:<workspace id>`. */
+/** The cookie that holds a person's Network choice: `preprod:<workspace id>` (percent-encoded on the wire). */
 export const NETWORK_COOKIE_NAME = "sokosumi_network";
 
 /** The request header Core reads the Network from. */
@@ -36,6 +37,28 @@ export function parseNetworkChoice(
   }
   const workspaceId = value.slice(PREPROD_PREFIX.length);
   return UUID_PATTERN.test(workspaceId) ? { workspaceId } : null;
+}
+
+/**
+ * The choice a cookie source (a Cookie header or `document.cookie`) holds.
+ * Both readers use this one function: the framework percent-encodes the value
+ * it writes (`preprod%3A<uuid>`), so it is decoded once here, and anything
+ * that does not decode to exactly `preprod:<uuid>` is no choice, never an error.
+ */
+export function readNetworkChoice(
+  cookieSource: string | null | undefined,
+): NetworkChoice | null {
+  const encoded = cookieSource
+    ? readCookieValue(cookieSource, NETWORK_COOKIE_NAME)
+    : undefined;
+  if (!encoded || encoded.length > MAX_COOKIE_VALUE_LENGTH * 3) {
+    return null;
+  }
+  try {
+    return parseNetworkChoice(decodeURIComponent(encoded));
+  } catch {
+    return null;
+  }
 }
 
 export function formatNetworkChoice(workspaceId: string): string {

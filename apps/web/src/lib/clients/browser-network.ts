@@ -1,10 +1,8 @@
 import {
-  NETWORK_COOKIE_NAME,
   NETWORK_HEADER,
   PREPROD,
-  parseNetworkChoice,
+  readNetworkChoice,
 } from "@/lib/network/network-choice";
-import { readCookieValue } from "@/lib/ui-preferences/cookie-header";
 
 interface RequestInterceptable {
   interceptors?: {
@@ -33,9 +31,7 @@ export function isBrowserPreprod(): boolean {
   if (hydratedPreprodWorkspaceId === null || typeof document === "undefined") {
     return false;
   }
-  const choice = parseNetworkChoice(
-    readCookieValue(document.cookie, NETWORK_COOKIE_NAME),
-  );
+  const choice = readNetworkChoice(document.cookie);
   return choice?.workspaceId === hydratedPreprodWorkspaceId;
 }
 

@@ -1,8 +1,9 @@
 "use server";
 
 import { err, type Result } from "neverthrow";
-import { cookies, headers } from "next/headers";
+import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
+import { getEnvPublicConfig } from "@/config/env.public";
 import { getEnvSecrets } from "@/config/env.secrets";
 import {
   type ActionResultDto,
@@ -25,12 +26,9 @@ interface SetNetworkInput {
   returnTo?: string | undefined;
 }
 
-async function requestOrigin(): Promise<string> {
-  const requestHeaders = await headers();
-  const host =
-    requestHeaders.get("x-forwarded-host") ?? requestHeaders.get("host");
-  const protocol = requestHeaders.get("x-forwarded-proto") ?? "https";
-  return host ? `${protocol}://${host}` : "https://localhost.invalid";
+/** The redirect target comes from the application's configured origin. */
+function configuredOrigin(): string {
+  return new URL(getEnvPublicConfig().NEXT_PUBLIC_SOKOSUMI_URL).origin;
 }
 
 /**
@@ -82,7 +80,7 @@ export async function setNetworkAction(
     sanitizeAuthRedirectPath(
       typeof returnTo === "string" ? returnTo : undefined,
       "/",
-      await requestOrigin(),
+      configuredOrigin(),
     ),
   );
 }

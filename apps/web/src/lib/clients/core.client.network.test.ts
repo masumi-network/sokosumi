@@ -1,5 +1,6 @@
 import type { UserWorkspace } from "@sokosumi/core-client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { serializedNetworkCookie } from "@/test-fixtures/network-cookie";
 
 export {};
 
@@ -149,6 +150,34 @@ describe("core.client Network header", () => {
         );
       },
     );
+  });
+
+  it("reads the cookie exactly as the framework's serializer writes it", async () => {
+    stubCore(() => json(workspacesBody([workspace({})])));
+    withCookie(serializedNetworkCookie(WORKSPACE_A));
+    signInAs("org-a");
+
+    await readThroughCoreClient();
+
+    expect(otherReads()[0]?.headers.get(NETWORK_HEADER)).toBe("preprod");
+  });
+
+  it.each([
+    ["a malformed escape", "sokosumi_network=preprod%3"],
+    ["a double encoding", `sokosumi_network=preprod%253A${WORKSPACE_A}`],
+    [
+      "an encoded prefix change",
+      `sokosumi_network=%70reprod%3A${WORKSPACE_B}x`,
+    ],
+  ])("treats %s as no choice and does not throw", async (_n, cookie) => {
+    stubCore(() => json(workspacesBody([workspace({})])));
+    withCookie(cookie);
+    signInAs("org-a");
+
+    await readThroughCoreClient();
+
+    expect(requests).toHaveLength(1);
+    expect(otherReads()[0]?.headers.has(NETWORK_HEADER)).toBe(false);
   });
 
   describe("with the cookie for Workspace A", () => {

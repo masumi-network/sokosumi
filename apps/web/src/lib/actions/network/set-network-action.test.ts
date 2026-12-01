@@ -22,6 +22,12 @@ vi.mock("next/navigation", () => ({
   },
 }));
 
+vi.mock("@/config/env.public", () => ({
+  getEnvPublicConfig: () => ({
+    NEXT_PUBLIC_SOKOSUMI_URL: "https://app.sokosumi.test",
+  }),
+}));
+
 vi.mock("@/config/env.secrets", () => ({
   getEnvSecrets: () => envMock(),
 }));
@@ -201,12 +207,7 @@ describe("setNetworkAction", () => {
     expect(redirectedTo).toBe("/");
   });
 
-  it("keeps a same-origin path on the request's own host", async () => {
-    requestHeaders = new Headers({
-      "x-forwarded-host": "app.sokosumi.test",
-      "x-forwarded-proto": "https",
-    });
-
+  it("keeps a same-origin path on the configured origin", async () => {
     const { redirectedTo } = await run({
       network: "mainnet",
       returnTo: "https://app.sokosumi.test/tasks?x=1#top",
@@ -214,4 +215,37 @@ describe("setNetworkAction", () => {
 
     expect(redirectedTo).toBe("/tasks?x=1#top");
   });
+});
+
+describe("setNetworkAction redirect origin", () => {
+  beforeEach(() => {
+    vi.resetModules();
+    storeSet.mockReset();
+    storeDelete.mockReset();
+    envMock.mockReturnValue({ NODE_ENV: "development" });
+  });
+
+  it.each([
+    ["x-forwarded-host", { "x-forwarded-host": "elsewhere.example" }],
+    ["host", { host: "elsewhere.example" }],
+  ])(
+    "keeps the redirect on the configured origin whatever %s says",
+    async (_n, forged) => {
+      requestHeaders = new Headers({ "x-forwarded-proto": "https", ...forged });
+
+      for (const returnTo of [
+        "/.//elsewhere.example/private",
+        "https://elsewhere.example/private",
+        "//elsewhere.example",
+      ]) {
+        const { redirectedTo } = await run({ network: "mainnet", returnTo });
+        expect(redirectedTo).toBe("/");
+      }
+      const { redirectedTo } = await run({
+        network: "mainnet",
+        returnTo: "/tasks?x=1",
+      });
+      expect(redirectedTo).toBe("/tasks?x=1");
+    },
+  );
 });

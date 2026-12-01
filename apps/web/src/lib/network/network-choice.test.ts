@@ -1,10 +1,12 @@
 import type { UserWorkspace } from "@sokosumi/core-client";
 import { describe, expect, it } from "vitest";
+import { serializedNetworkCookie } from "@/test-fixtures/network-cookie";
 import {
   findPreprodWorkspace,
   formatNetworkChoice,
   networkFromWorkspaces,
   parseNetworkChoice,
+  readNetworkChoice,
 } from "./network-choice";
 
 const WORKSPACE_A = "0198f7a4-2b7e-7c11-8d5a-3f1e9a6b4c01";
@@ -135,5 +137,28 @@ describe("networkFromWorkspaces", () => {
         { ...personal, canUsePreprod: false },
       ]),
     ).toBe("mainnet");
+  });
+});
+
+describe("readNetworkChoice", () => {
+  it("reads what the framework's serializer wrote", () => {
+    expect(
+      readNetworkChoice(`theme=dark; ${serializedNetworkCookie(WORKSPACE_A)}`),
+    ).toEqual({ workspaceId: WORKSPACE_A });
+  });
+
+  it.each([
+    null,
+    undefined,
+    "",
+    "theme=dark",
+    "sokosumi_network=",
+    "sokosumi_network=preprod%3",
+    `sokosumi_network=preprod%253A${WORKSPACE_A}`,
+    `sokosumi_network=preprod%3A${WORKSPACE_A}%3Ax`,
+    `sokosumi_network=%FF%3A${WORKSPACE_A}`,
+    `sokosumi_network=preprod%3A${WORKSPACE_A}${"%30".repeat(400)}`,
+  ])("is no choice for a bad cookie (case %#) and never throws", (cookie) => {
+    expect(readNetworkChoice(cookie)).toBeNull();
   });
 });

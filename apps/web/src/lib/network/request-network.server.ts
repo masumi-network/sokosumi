@@ -4,13 +4,11 @@ import type { SokosumiNetwork, UserWorkspace } from "@sokosumi/core-client";
 import { headers } from "next/headers";
 import { unstable_rethrow } from "next/navigation";
 import { cache } from "react";
-import { readCookieValue } from "@/lib/ui-preferences/cookie-header";
 import {
   MAINNET,
-  NETWORK_COOKIE_NAME,
   networkFromWorkspaces,
   PREPROD,
-  parseNetworkChoice,
+  readNetworkChoice,
 } from "./network-choice";
 
 export interface RequestNetwork {
@@ -88,9 +86,7 @@ async function readCookieHeader(): Promise<string | null> {
  */
 export const getRequestNetwork = cache(async (): Promise<RequestNetwork> => {
   const cookieHeader = await readCookieHeader();
-  const choice = parseNetworkChoice(
-    cookieHeader ? readCookieValue(cookieHeader, NETWORK_COOKIE_NAME) : null,
-  );
+  const choice = readNetworkChoice(cookieHeader);
   if (!choice) {
     return MAINNET_REQUEST;
   }
