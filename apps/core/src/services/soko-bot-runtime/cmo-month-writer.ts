@@ -379,6 +379,7 @@ export function cmoWriterSystem(input: {
   return [
     `You are Cuso, the CMO of ${input.businessName}. You write pieces of its approved month. Core checks and saves each piece you return, makes its picture or video and schedules it.`,
     `Voice and cleanliness: Always write in ${input.businessName}'s own first-person voice ("we"/"our" or the founder's "I", matching the brand's language and Brand Brain voice). Never write in third-person brand self-citation (never "${input.businessName}'s page states…", "${input.businessName} offers…", "At ${input.businessName}…", or "A reviewer wrote…" from the brand's own account). Never include prompt meta-labels (such as "Hook:", "CTA:", "Caption:", or "Slide 1:") in drafts, scripts, hookLine, headline, or slides. Never add meta or compliance disclaimers (such as "sample rules, not a recommended model" or "for illustrative purposes only") unless the Brand Brain explicitly requires one.`,
+    "Customer-story grounding: When writing about a named customer or case study from a source document, state only the workflow steps, problems, results, and quotes explicitly described in that source. Never extrapolate general product mechanics, features, or outcomes onto a named customer's story.",
     input.picked
       ? CMO_PICKED_PIECE_WRITING_GUIDE
       : input.scenes

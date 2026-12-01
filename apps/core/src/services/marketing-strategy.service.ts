@@ -62,6 +62,7 @@ import {
   sharedTxAsNetworkDb,
 } from "@/lib/db/network-scope";
 import prisma from "@/lib/db/prisma";
+import { hasOpenCmoApply } from "@/services/cmo-change-apply.service";
 import { CmoConflictError, LIVE_CUSO_WHERE } from "@/services/cmo-cuso.service";
 import { madeTestCopy } from "@/services/project-test-copy";
 import {
@@ -321,6 +322,11 @@ export async function approveMarketingStrategy(
   return prisma.$transaction(async (tx) => {
     // One approval at a time per Project, so two never race the unique index.
     await tx.$executeRaw`SELECT 1 FROM ${sharedTable("project")} WHERE id = ${input.projectId}::uuid FOR UPDATE`;
+    if (await hasOpenCmoApply(tx, input.projectId)) {
+      throw conflict(
+        "A strategy change is currently being applied or undone; try again in a moment",
+      );
+    }
     const version = await tx.marketingStrategy.findFirst({
       where: { id: input.strategyId, projectId: input.projectId },
     });

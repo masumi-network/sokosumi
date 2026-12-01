@@ -10201,6 +10201,11 @@ export type MarketingStrategy = MarketingStrategyVersion & {
                 expect: string;
                 judge: string;
             };
+            experiments?: Array<{
+                change: string;
+                expect: string;
+                judge: string;
+            }>;
         };
         openQuestions?: Array<string>;
         questions?: Array<{
@@ -10668,6 +10673,11 @@ export type MarketingStrategyRequest = {
                 expect: string;
                 judge: string;
             };
+            experiments?: Array<{
+                change: string;
+                expect: string;
+                judge: string;
+            }>;
         };
         openQuestions?: Array<string>;
         questions?: Array<{
@@ -16911,6 +16921,11 @@ export type CmoPlan = {
             expect: string;
             judge: string;
         };
+        experiments?: Array<{
+            change: string;
+            expect: string;
+            judge: string;
+        }>;
     };
     openQuestions?: Array<string>;
     questions?: Array<{
