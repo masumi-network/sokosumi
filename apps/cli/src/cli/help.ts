@@ -250,6 +250,14 @@ export const HELP_GROUPS: readonly HelpGroup[] = [
     ],
   },
   {
+    name: "status",
+    summary: "Show sign-in state, network and CLI version",
+    notes: [
+      "In a terminal it opens the status screen, like bare sokosumi.",
+      "Without a terminal, or with --json, it prints the status for scripts and agents.",
+    ],
+  },
+  {
     name: "skills",
     summary: "Skills that teach your agents this CLI: list, install",
     notes: [
