@@ -1094,7 +1094,6 @@ interface KnownDifference {
 const KNOWN_DIFFERENCES: KnownDifference[] = [
   { family: "public Job share read", owner: "33", since: "2026-12-01" },
   { family: "Job share delete", owner: "33", since: "2026-12-01" },
-  { family: "History read of a Job", owner: "none named", since: "2026-12-01" },
 ];
 
 /** The family of a differing request, with whether its difference is the exact known one. */
@@ -1126,9 +1125,6 @@ function explain(
       family: "Job share delete",
       exact: shares[0] === null && typeof shares[1] === "object",
     };
-  }
-  if (/ GET \/history$| journey 5 history$/.test(request)) {
-    return { family: "History read of a Job", exact: missingTable };
   }
   return null;
 }
@@ -1348,7 +1344,6 @@ describe.runIf(process.env.RUN_DATABASE_INTEGRATION_TESTS === "true")(
       expect(KNOWN_DIFFERENCES.map((known) => known.family)).toEqual([
         "public Job share read",
         "Job share delete",
-        "History read of a Job",
       ]);
       for (const known of KNOWN_DIFFERENCES) {
         expect(known.since).toBe("2026-12-01");

@@ -74,6 +74,7 @@ interface Item {
   id: string;
   kind: string;
   status: string;
+  agentName?: string | null;
 }
 
 describe.runIf(onPostgres)("GET /v1/history (PostgreSQL)", () => {
@@ -195,11 +196,11 @@ describe.runIf(onPostgres)("GET /v1/history (PostgreSQL)", () => {
     return (JSON.parse(text) as { data: Item[] }).data;
   }
 
-  /** The Job rows of one id: status per row, newest first. */
+  /** The Job rows of one id: status and Agent name per row, newest first. */
   async function jobRows(query: string, onPreprod = false) {
     return (await history(query, onPreprod))
       .filter((item) => item.kind === "job" && item.id === JOB_ID)
-      .map(({ status }) => ({ status }));
+      .map(({ status, agentName }) => ({ status, agentName }));
   }
 
   /** The status the History row of the Job stores, per Network tag. */
@@ -212,10 +213,13 @@ describe.runIf(onPostgres)("GET /v1/history (PostgreSQL)", () => {
   }
 
   it(
-    "shows a Mainnet Job row with Mainnet's Job status",
+    "shows a Mainnet Job row with Mainnet's Job status and Agent",
     async () => {
       const rows = await jobRows("?types=job");
-      expect(rows).toContainEqual({ status: "completed" });
+      expect(rows).toContainEqual({
+        status: "completed",
+        agentName: "mainnet agent",
+      });
       expect(rows).toHaveLength(onSplitLayout ? 2 : 1);
     },
     CASE_TIMEOUT,
@@ -225,12 +229,14 @@ describe.runIf(onPostgres)("GET /v1/history (PostgreSQL)", () => {
   it.runIf(!onSplitLayout)(
     "answers the search, the workspace scope with a private Task and the status filter",
     async () => {
-      expect(await jobRows("?q=quarterly")).toEqual([{ status: "completed" }]);
+      expect(await jobRows("?q=quarterly")).toEqual([
+        { status: "completed", agentName: "mainnet agent" },
+      ]);
       expect(
         (await history("?scope=workspace")).map((item) => item.id),
       ).not.toContain(HIDDEN_JOB_ID);
       expect(await jobRows("?status=completed")).toEqual([
-        { status: "completed" },
+        { status: "completed", agentName: "mainnet agent" },
       ]);
       expect(await jobRows("?status=failed")).toEqual([]);
     },
@@ -240,7 +246,7 @@ describe.runIf(onPostgres)("GET /v1/history (PostgreSQL)", () => {
   // Today's layout has one Job table: every row's Job is read from it, whatever
   // its tag, as on origin/main.
   it.runIf(!onSplitLayout)(
-    "reads a row's Job through the one schema on today's layout, whatever the row's tag",
+    "reads a row's Job and Agent through the one schema on today's layout, whatever the row's tag",
     async () => {
       const tagged = { kind: "JOB" as const, entityId: JOB_ID };
       const [before] = await prisma.history.findMany({
@@ -252,7 +258,9 @@ describe.runIf(onPostgres)("GET /v1/history (PostgreSQL)", () => {
         data: { network: "preprod", status: "started" },
       });
       try {
-        expect(await jobRows("?types=job")).toEqual([{ status: "completed" }]);
+        expect(await jobRows("?types=job")).toEqual([
+          { status: "completed", agentName: "mainnet agent" },
+        ]);
       } finally {
         await prisma.history.updateMany({ where: tagged, data: before });
       }
@@ -260,7 +268,7 @@ describe.runIf(onPostgres)("GET /v1/history (PostgreSQL)", () => {
     CASE_TIMEOUT,
   );
 
-  describe.runIf(onSplitLayout)("same-id Job on Preprod", () => {
+  describe.runIf(onSplitLayout)("same-id Job and Agent on Preprod", () => {
     it(
       "reads a Mainnet request's rows from the Network each row is tagged with, and never Preprod's schema",
       async () => {
@@ -297,8 +305,8 @@ describe.runIf(onPostgres)("GET /v1/history (PostgreSQL)", () => {
           const first = await Promise.race([read, waitsOnPreprod()]);
           await holder.query("ROLLBACK");
           expect(first).toEqual([
-            { status: stored[0] },
-            { status: "completed" },
+            { status: stored[0], agentName: null },
+            { status: "completed", agentName: "mainnet agent" },
           ]);
         } finally {
           await holder.end();
@@ -311,8 +319,8 @@ describe.runIf(onPostgres)("GET /v1/history (PostgreSQL)", () => {
       "reads a Preprod-tagged row from Preprod in a Preprod request, and a Mainnet-tagged row still from Mainnet",
       async () => {
         expect(await jobRows("?types=job", true)).toEqual([
-          { status: "failed" },
-          { status: "completed" },
+          { status: "failed", agentName: "preprod agent" },
+          { status: "completed", agentName: "mainnet agent" },
         ]);
       },
       CASE_TIMEOUT,

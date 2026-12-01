@@ -196,13 +196,14 @@ export default function mount(app: OpenAPIHonoWithAuth) {
     const pagedRows = rows.slice(0, take);
     const jobRows = pagedRows.filter((row) => row.kind === HistoryKind.JOB);
     const jobEntityIds = jobRows.map((row) => row.entityId);
-    const jobAgentIds = [
+    const agentIdsOf = (rows: typeof jobRows) => [
       ...new Set(
-        jobRows
+        rows
           .map((row) => row.agentId)
           .filter((agentId): agentId is string => agentId != null),
       ),
     ];
+    const jobAgentIds = agentIdsOf(jobRows);
     const userIds = [
       ...new Set(
         pagedRows
@@ -211,11 +212,12 @@ export default function mount(app: OpenAPIHonoWithAuth) {
       ),
     ];
     // Today's layout keeps one read through the shared client; on the split
-    // layout each row's Job is read from the Network the row is tagged with.
+    // layout each row's Job and Agent are read from the Network the row is
+    // tagged with.
     const jobScope = networkUsesSharedSchema()
       ? undefined
       : requestJobScope(c.var.networkScope);
-    const [jobStatusOf, agentPreviewById, userPreviewById] = await Promise.all([
+    const [jobStatusOf, agentPreviewOf, userPreviewById] = await Promise.all([
       jobScope === undefined
         ? loadComputedJobStatusByEntityId(jobEntityIds, prisma).then(
             (statuses) => () => statuses,
@@ -226,13 +228,19 @@ export default function mount(app: OpenAPIHonoWithAuth) {
               db,
             ),
           ),
-      loadAgentPreviewsByIds(jobAgentIds, prisma),
+      jobScope === undefined
+        ? loadAgentPreviewsByIds(jobAgentIds, prisma).then(
+            (previews) => () => previews,
+          )
+        : loadPerHistoryRowNetwork(jobRows, jobScope, (rows, db) =>
+            loadAgentPreviewsByIds(agentIdsOf(rows), db),
+          ),
       loadUserPreviewsByIds(userIds, prisma),
     ]);
     const historyItems = pagedRows.map((row) =>
       mapHistoryRow(row, {
         jobStatusByEntityId: jobStatusOf(row),
-        agentPreviewById,
+        agentPreviewById: agentPreviewOf(row),
         userPreviewById,
       }),
     );
