@@ -9,6 +9,7 @@ import { networkStamp } from "@/helpers/preprod-control";
 import { jsonInput } from "@/helpers/prisma-json";
 import {
   delegationJobLink,
+  lockDelegationJob,
   readDelegationReservation,
 } from "@/helpers/soko-bot-delegation-job";
 import { sokoBotForTurnMember } from "@/helpers/soko-bot-turn-authority";
@@ -330,7 +331,6 @@ export async function applyDecision(
           const attached = await tx.$executeRaw`
             UPDATE ${sharedTable("soko_bot_delegation")}
             SET "outcome" = 'accepted',
-                "jobId" = ${job.id},
                 "network" = COALESCE("network", ${actionContext.provenance.network}),
                 "error" = NULL,
                 "updatedAt" = ${new Date()}
@@ -453,16 +453,17 @@ export async function applyDecision(
           } else {
             // shortcut: the input goes to a Mainnet Job; slice 30-4 passes the turn's Network
             const scope = createNetworkScope("mainnet");
-            // No explicit Job lock: this INSERT's key check takes the Job's key-share lock before any other session can see the row.
+            const stamp = await networkStamp(actionContext.provenance, tx);
+            // Preserve the key-share lock previously acquired by the reservation's Job FK.
+            await tx.$queryRaw(lockDelegationJob(scope, event.job.id));
             await tx.sokoBotDelegation.create({
               data: {
-                ...(await networkStamp(actionContext.provenance, tx)),
+                ...stamp,
                 turnId: decision.turnId,
                 toolCallId: decisionToolCallId,
                 kind: "JOB",
                 action: "provide_job_input",
                 outcome: "processing",
-                jobId: event.job.id,
                 error: marker,
               },
             });
