@@ -296,6 +296,25 @@ describe.skipIf(!enabled)("SEO focus-page full audits", () => {
           })
         ).status,
       ).toBe(201);
+    const debits = () =>
+      networkDatabase().transaction.count({
+        where: { userId, amount: { lt: 0 } },
+      });
+    const debitsBeforeCheck = await debits();
+    const check = rows.find((item) => item.kind === "page_check");
+    expect(
+      (await post(check!.taskId!, "/context-v1", { status: "COMPLETED" }))
+        .status,
+    ).toBe(201);
+    expect(await debits()).toBe(debitsBeforeCheck);
+    expect(
+      (
+        await prisma.task.findMany({
+          where: { workspaceId },
+          select: { status: true },
+        })
+      ).map((task) => task.status),
+    ).toEqual(["COMPLETED", "COMPLETED", "COMPLETED"]);
     const settled = await analyses();
     for (const row of settled.filter((item) => item.kind === "audit_full"))
       expect(row.request).toMatchObject({
