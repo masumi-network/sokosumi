@@ -184,6 +184,12 @@ async function fenced<T>(
   }
 }
 
+/** Whether a Network's claim writes take a generation fence: Preprod's only. */
+const GENERATION_FENCED = {
+  mainnet: false,
+  preprod: true,
+} as const satisfies Record<Network, boolean>;
+
 /**
  * The fence of an operator's action on a claim. Mainnet: none, and nothing is
  * read. Preprod: the generation read once at the start of the request, as an
@@ -194,7 +200,7 @@ async function operatorFence(
   scope: NetworkScope,
 ): Promise<PreprodClaimFence | undefined> {
   // A refusing scope throws its own refusal on this read.
-  if (scope.network === "mainnet") return undefined;
+  if (!GENERATION_FENCED[scope.network]) return undefined;
   const control = await readPreprodControl();
   if (control.state === "unavailable") {
     throw new DetachedNetworkRefusal(
