@@ -23,6 +23,7 @@ import {
   ScrollText,
   SearchCheck,
   Share2,
+  Table2,
   Users,
 } from "lucide-react";
 import type { ComponentType, SVGProps } from "react";
@@ -126,6 +127,14 @@ export const NAV_DESTINATIONS = [
     href: "/contacts",
     labelKey: "contacts",
     Icon: Users,
+    group: "records",
+  },
+  // Workspace-wide like Files and Contacts; opened from here, not from Files.
+  {
+    key: "tables",
+    href: "/tables",
+    labelKey: "tables",
+    Icon: Table2,
     group: "records",
   },
   // Scoped by `?projectId=` like the rows above it, so `hrefFor` carries the

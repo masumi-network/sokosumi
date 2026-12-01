@@ -1102,7 +1102,7 @@ describe("authoritative action responses", () => {
       );
       expect(result.appliedReceiptIds).toHaveLength(1);
       expect(result.answerText).not.toContain("emailed");
-      expect(result.answerText).toContain("/drive/tables/table-one");
+      expect(result.answerText).toContain("/tables/table-one");
       db.sokoBotToolCall.findMany.mockResolvedValue([
         receipt({ capability, targetId: "table-one", verification: "NONE" }),
       ]);

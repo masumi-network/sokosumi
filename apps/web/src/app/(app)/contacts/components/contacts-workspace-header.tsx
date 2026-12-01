@@ -86,7 +86,7 @@ export function ContactsWorkspaceHeader({
   }
 
   return (
-    <header className="@container/page-toolbar flex min-w-0 flex-wrap items-center gap-2">
+    <header className="@container/page-toolbar flex min-h-12 min-w-0 shrink-0 flex-wrap items-center gap-2 px-3.5">
       <h1 className="sr-only">{t("title")}</h1>
       <div ref={viewSlot} className="min-w-0 flex-1">
         {layout === "companies" ? (
@@ -175,7 +175,7 @@ export function ContactsWorkspaceHeader({
           )}
           <Button
             size="sm"
-            variant="primary"
+            variant="ghost"
             className="h-10 md:h-8"
             onClick={() => onDialog("add")}
           >

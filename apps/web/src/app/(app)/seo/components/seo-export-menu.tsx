@@ -140,7 +140,7 @@ export function SeoExportMenu({
           ...STAY,
           action: {
             label: t("export.openTable"),
-            onClick: () => router.push(`/drive/tables/${id}`),
+            onClick: () => router.push(`/tables/${id}`),
           },
         },
       );

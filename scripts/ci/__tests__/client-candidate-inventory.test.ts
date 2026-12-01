@@ -28,6 +28,7 @@ it("selects the uncached CI config tests for every candidate inventory root", ()
   }
 });
 
+// It resolves every production module: ~13s locally, 35-38s on CI runners.
 it("production modules resolve without reaching restricted client candidates", () => {
   assertNoCandidateImports(inventoryCandidateImports(ROOT));
-}, 30_000);
+}, 120_000);

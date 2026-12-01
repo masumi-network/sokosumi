@@ -13,8 +13,6 @@ apps/core/src/routes/v1/admin/task-x402-payments/aggregate/get.ts
 apps/core/src/routes/v1/admin/task-x402-payments/get.ts
 apps/core/src/services/chat-result-preview.service.ts
 apps/core/src/services/soko-bot-deletion.service.ts
-apps/core/src/services/soko-bot-runtime/decision-apply.ts
-apps/core/src/services/soko-bot-runtime/decision-claim.ts
 apps/core/src/services/task-x402-payment.finalize.ts
 apps/core/src/services/task-x402-payment.refund.ts
 apps/core/src/services/task-x402-payment.replay-demand.ts

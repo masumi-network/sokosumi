@@ -89,7 +89,7 @@ export async function dispatchTablesTools(
         const result = table
           ? {
               table,
-              url: `/drive/tables/${table.id}`,
+              url: `/tables/${table.id}`,
               instruction:
                 "Table created. Present this link now; enrich in bounded batches. Reuse this table ID for follow-ups.",
             }
@@ -149,8 +149,8 @@ export async function dispatchTablesTools(
             const childToolCallId = `${input.toolCallId}:table-link:${kind}`;
             const content =
               kind === "chat"
-                ? `[${table.title.replaceAll("[", "").replaceAll("]", "")}](/drive/tables/${table.id})`
-                : `[Open table](/drive/tables/${table.id})`;
+                ? `[${table.title.replaceAll("[", "").replaceAll("]", "")}](/tables/${table.id})`
+                : `[Open table](/tables/${table.id})`;
             const childInput =
               publication.capability === "post_chat"
                 ? { roomId: publication.destination, content }
@@ -230,7 +230,7 @@ export async function dispatchTablesTools(
         );
         return {
           table,
-          url: `/drive/tables/${table.id}`,
+          url: `/tables/${table.id}`,
           instruction:
             "Table created. Present this link now; enrich in bounded batches. Reuse this table ID for follow-ups.",
         };

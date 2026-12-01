@@ -220,7 +220,7 @@ function NoTables({ searched }: { searched: boolean }) {
       </p>
       {!searched && (
         <Link
-          href="/drive?view=tables"
+          href="/tables"
           className={cn(
             buttonVariants({ variant: "outline", size: "sm" }),
             "mt-3",

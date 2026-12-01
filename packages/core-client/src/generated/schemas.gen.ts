@@ -22208,7 +22208,11 @@ export const TableViewSchema = {
                                 type: 'string',
                                 enum: [
                                     'equals',
+                                    'not_equals',
                                     'contains',
+                                    'starts_with',
+                                    'gt',
+                                    'lt',
                                     'empty'
                                 ]
                             },
