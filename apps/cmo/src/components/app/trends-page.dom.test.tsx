@@ -247,6 +247,61 @@ describe("TrendsPage", () => {
     expect(container.querySelectorAll("article.trend-card")).toHaveLength(2);
   });
 
+  it("keeps multi-niche rising formats with identical format and hook distinct and focuses the platform filter", async () => {
+    const firstFormat = trendBreakouts.risingFormats[0];
+    if (!firstFormat) throw new Error("Missing rising format fixture");
+    const consoleError = vi
+      .spyOn(console, "error")
+      .mockImplementation(() => {});
+    try {
+      const loadBreakouts = vi.fn<TrendActions["loadBreakouts"]>(async () => ({
+        data: {
+          ...trendBreakouts,
+          risingFormats: [
+            firstFormat,
+            {
+              ...firstFormat,
+              nicheKey: "developer-tools",
+            },
+          ],
+        },
+        error: null,
+      }));
+
+      await render(stubActions({ loadBreakouts }));
+
+      const formatTiles = [
+        ...container.querySelectorAll<HTMLButtonElement>(
+          "button.trend-rising-item",
+        ),
+      ];
+      expect(formatTiles).toHaveLength(2);
+      expect(consoleError).not.toHaveBeenCalled();
+
+      await act(async () => {
+        formatTiles[0]?.click();
+      });
+
+      expect(formatTiles[0]?.getAttribute("aria-pressed")).toBe("true");
+      expect(formatTiles[1]?.getAttribute("aria-pressed")).toBe("false");
+      expect(findButton("TikTok").getAttribute("aria-pressed")).toBe("true");
+      expect(findButton("All").getAttribute("aria-pressed")).toBe("false");
+      expect(loadBreakouts).toHaveBeenLastCalledWith({
+        platform: "tiktok",
+        windowDays: 14,
+      });
+
+      await act(async () => {
+        formatTiles[1]?.click();
+      });
+
+      expect(formatTiles[0]?.getAttribute("aria-pressed")).toBe("false");
+      expect(formatTiles[1]?.getAttribute("aria-pressed")).toBe("true");
+    } finally {
+      consoleError.mockRestore();
+    }
+  });
+
   it("adds and removes watched accounts and shows inline API errors", async () => {
     const addSource = vi
       .fn<TrendActions["addSource"]>()

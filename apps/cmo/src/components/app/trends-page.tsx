@@ -76,7 +76,7 @@ function accountStatusTone(
 }
 
 function risingFormatKey(item: ProjectTrendRisingFormat): string {
-  return `${item.platform}:${item.formatArchetype}:${item.hookType}`;
+  return `${item.nicheKey}\0${item.platform}\0${item.formatArchetype}\0${item.hookType}`;
 }
 
 /**
@@ -281,9 +281,7 @@ export function TrendsPage({ overview, actions, compose }: TrendsPageProps) {
                 return;
               }
               setSelectedFormat(item);
-              if (platform !== null && platform !== item.platform) {
-                setPlatform(null);
-              }
+              setPlatform(item.platform);
             }}
           />
         ) : null}

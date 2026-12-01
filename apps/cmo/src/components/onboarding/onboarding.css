@@ -2866,7 +2866,6 @@ body:has(.cookie-panel) .ob-hire .ob-stage {
   gap: 6px;
   min-width: 32px;
   min-height: 32px;
-  margin: -7px 0;
   padding: 7px 0;
   translate: -6px 50%;
   color: var(--foreground);

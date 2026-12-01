@@ -5833,7 +5833,7 @@ body:has(.app) > .cookie-panel {
   }
 
   .main:has(> .live-gen-wrap) > .banner {
-    padding-right: 224px;
+    padding-right: 288px;
   }
 }
 
