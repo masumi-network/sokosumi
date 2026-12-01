@@ -1,11 +1,12 @@
 import type { ChatRoom } from "@sokosumi/core-client";
 import { render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { NextIntlClientProvider } from "next-intl";
-import { isValidElement, type ReactNode } from "react";
+import { type ComponentProps, isValidElement, type ReactNode } from "react";
 import { describe, expect, it, vi } from "vitest";
 import messages from "@/../messages/en.json";
 import { ChatRoomSidebarRow } from "@/components/chat/chat-room-sidebar-row";
-import { makeRoom } from "./chat-room-fixtures";
+import { makeRoom, makeUser } from "./chat-room-fixtures";
 
 // This file deliberately does not mock `next-intl`. The sibling
 // `chat-room-sidebar-row.test.tsx` does, which is right for behaviour tests but
@@ -19,8 +20,23 @@ vi.mock("next/navigation", () => ({
 }));
 
 vi.mock("next/link", () => ({
-  default: ({ children, href }: { children: ReactNode; href: string }) => (
-    <a href={href}>{children}</a>
+  default: ({
+    children,
+    href,
+    replace: _replace,
+    prefetch: _prefetch,
+    scroll: _scroll,
+    ...props
+  }: ComponentProps<"a"> & {
+    children: ReactNode;
+    href: string;
+    replace?: boolean;
+    prefetch?: boolean;
+    scroll?: boolean;
+  }) => (
+    <a href={href} {...props}>
+      {children}
+    </a>
   ),
 }));
 
@@ -117,5 +133,48 @@ describe("ChatRoomSidebarRow against the English catalog", () => {
 
     expect(screen.getByText("More than 99 mentions")).toBeInTheDocument();
     expect(screen.queryByText("More than 99 unread messages")).toBeNull();
+  });
+
+  it("resolves the Soko Bot Settings menu label from the English catalog", async () => {
+    const user = userEvent.setup();
+    render(
+      <NextIntlClientProvider locale="en" messages={messages}>
+        <ChatRoomSidebarRow
+          room={makeRoom({
+            id: "dm-bot",
+            kind: "direct",
+            name: "Joseph",
+            userMembers: [makeUser("user-1")],
+            sokoBotMembers: [
+              {
+                id: "bot-1",
+                name: "Joseph",
+                caption: null,
+                image: null,
+                avatarSeed: null,
+                ownerUserId: "user-1",
+                scope: "personal",
+                sharedRoomId: null,
+                presence: "online",
+              },
+            ],
+          })}
+          href="/chat/rooms/dm-bot"
+          label="Joseph"
+          isActive={false}
+          leading={<span>J</span>}
+          onRoomUpdated={vi.fn()}
+          sokoBotSettingsHref="/personal-assistant"
+        />
+      </NextIntlClientProvider>,
+    );
+
+    await user.click(
+      screen.getByRole("button", { name: "Chat actions for Joseph" }),
+    );
+    expect(screen.getByRole("menuitem", { name: "Settings" })).toHaveAttribute(
+      "href",
+      "/personal-assistant",
+    );
   });
 });

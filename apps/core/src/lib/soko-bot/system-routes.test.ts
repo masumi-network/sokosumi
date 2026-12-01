@@ -12,6 +12,7 @@ import {
   inheritedFollowUpRoute,
   inheritedScheduleRoute,
   isStoredMeetingPrep,
+  isStoredSystemTurnRoute,
   isSystemTurnRoute,
   PERSON_SCHEDULE_CAPABILITIES,
   SYSTEM_TURN_ROUTES,
@@ -359,8 +360,51 @@ describe("system turn routes", () => {
   });
 
   it("gives every built-in rhythm a route", () => {
-    for (const rhythm of SOKO_BOT_SYSTEM_SCHEDULES)
-      expect(systemScheduleRoute(rhythm.key)).toBeDefined();
+    for (const rhythm of SOKO_BOT_SYSTEM_SCHEDULES) {
+      const route = systemScheduleRoute(rhythm.key);
+      expect(route).toBeDefined();
+      expect(route?.systemKey).toBe(rhythm.key);
+      const classified = presetClassificationResult("beat", route!);
+      expect(
+        isStoredSystemTurnRoute({
+          classifierVersion: classified.version,
+          classification: classified.classification,
+        }),
+      ).toBe(true);
+    }
+    const customSchedule = presetClassificationResult(
+      "custom schedule",
+      inheritedScheduleRoute(["list_tasks"]),
+    );
+    expect(
+      isStoredSystemTurnRoute({
+        classifierVersion: customSchedule.version,
+        classification: customSchedule.classification,
+      }),
+    ).toBe(false);
+
+    const monthlyPreset = presetClassificationResult(
+      "Monthly review",
+      systemScheduleRoute("monthly-review")!,
+    );
+    expect(
+      failedTurnRoute({
+        source: "SCHEDULE",
+        classifierVersion: monthlyPreset.version,
+        classification: monthlyPreset.classification,
+        route: "MANAGE_WORK",
+        capabilityNames: ["update_memory"],
+      })?.systemKey,
+    ).toBe("monthly-review");
+    expect(
+      failedTurnRoute({
+        source: "CHAT",
+        classifierVersion: "jev-v1",
+        classification: { route: "MANAGE_WORK", rationaleSummary: "Chat" },
+        route: "MANAGE_WORK",
+        capabilityNames: ["update_memory"],
+      })?.systemKey,
+    ).toBeUndefined();
   });
 
   it("leaves owner-written schedules to Jev", () => {

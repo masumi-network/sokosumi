@@ -10,6 +10,7 @@ import {
   Pencil,
   Pin,
   PinOff,
+  Settings,
   Users,
 } from "lucide-react";
 import { type MotionProps, motion } from "motion/react";
@@ -39,6 +40,7 @@ import {
 } from "@/app/chat/utils/chat-route-base";
 import { getActiveRoomIdFromSelection } from "@/components/chat/active-room-id";
 import { ChatRoomThreadRows } from "@/components/chat/chat-room-thread-rows";
+import { sokoBotSettingsHrefOfDirect } from "@/components/chat/direct-room-participants";
 import { RowCountMark } from "@/components/chat/mention-count-pill";
 import { notifyOrganizationChatRoomsChanged } from "@/components/chat/organization-chat-events";
 import {
@@ -91,6 +93,7 @@ import {
   SIDEBAR_ROW_LABEL_INSET_CLASS,
   SIDEBAR_ROW_LINK_CLASS,
 } from "@/components/ui/sidebar-classes";
+import { useSession } from "@/lib/auth/auth.client";
 import { cn } from "@/lib/utils";
 import { CHAT_MESSAGE_PARAM } from "@/lib/utils/notification-href";
 
@@ -179,6 +182,12 @@ export interface ChatRoomSidebarRowProps {
    * Soko Bots on your bot's Direct.
    */
   trailingLink?: ReactNode;
+  /**
+   * Console/settings href for a 1:1 Soko Bot Direct row in the active
+   * workspace (`null` hides it). Derived from `room` and the session user when
+   * omitted.
+   */
+  sokoBotSettingsHref?: string | null;
 }
 
 /**
@@ -332,7 +341,9 @@ export function ChatRoomSidebarRow({
   elsewhere = false,
   workspaceName,
   trailingLink,
+  sokoBotSettingsHref,
 }: ChatRoomSidebarRowProps) {
+  const { data: session } = useSession();
   const selectedPath = useRoomSelection();
   const pendingPathname = usePendingPathname();
   const isActive = selectedPath
@@ -369,6 +380,12 @@ export function ChatRoomSidebarRow({
   const hasTile = workspaceName != null;
   // Otherwise the tile stands in the menu's column and fades with it.
   const tileBesideColumn = hasTile && (hasRowCount || reorderHandle != null);
+  const resolvedSokoBotSettingsHref =
+    sokoBotSettingsHref !== undefined
+      ? sokoBotSettingsHref
+      : elsewhere || hasTile
+        ? null
+        : sokoBotSettingsHrefOfDirect(room, session?.user?.id);
 
   function runRoomAction(
     action: (
@@ -485,6 +502,15 @@ export function ChatRoomSidebarRow({
           : tChannels("RoomRoster.title")}
     </DropdownMenuItem>
   );
+
+  const botSettingsItem = resolvedSokoBotSettingsHref ? (
+    <DropdownMenuItem asChild>
+      <Link href={resolvedSokoBotSettingsHref}>
+        <Settings className="size-4" aria-hidden />
+        {tActions("settings")}
+      </Link>
+    </DropdownMenuItem>
+  ) : null;
 
   const name = (
     <span
@@ -749,6 +775,16 @@ export function ChatRoomSidebarRow({
                           <SheetClose asChild>{editRoomItem}</SheetClose>
                         ) : (
                           editRoomItem
+                        )}
+                      </>
+                    ) : null}
+                    {botSettingsItem ? (
+                      <>
+                        <DropdownMenuSeparator />
+                        {dismissSheetOnNavigate ? (
+                          <SheetClose asChild>{botSettingsItem}</SheetClose>
+                        ) : (
+                          botSettingsItem
                         )}
                       </>
                     ) : null}

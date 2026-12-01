@@ -250,11 +250,6 @@ test("a one-command group doesn't ask for a COMMAND", async () => {
   assert.match(await run(["help", "jobs"]), /sokosumi help jobs COMMAND/);
 });
 
-test("a one-command group doesn't ask for a COMMAND", async () => {
-  assert.doesNotMatch(await run(["help", "version"]), /COMMAND/);
-  assert.match(await run(["help", "jobs"]), /sokosumi help jobs COMMAND/);
-});
-
 const signedOut = {
   getApiKeyCredentials: () => null,
   getAuthTokenAsync: async () => null,

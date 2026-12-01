@@ -282,7 +282,11 @@ describe("MenuItems groups", () => {
     unmount();
     pathnameRef.current = "/drive";
     const records = renderMenu(true, false);
-    expect(destinationsUnder("groups.records")).toEqual(["contacts", "drive"]);
+    expect(destinationsUnder("groups.records")).toEqual([
+      "contacts",
+      "tables",
+      "drive",
+    ]);
     records.unmount();
     pathnameRef.current = "/company/team";
     const company = renderMenu(true, false, false, true);

@@ -176,13 +176,13 @@ describe("Soko Bot table dispatch", () => {
       authorized,
       {
         roomId: "room-test",
-        content: `[Company research](/drive/tables/${table.id})`,
+        content: `[Company research](/tables/${table.id})`,
         toolCallId: "create:table-link:chat",
         publicationId: expect.any(String),
       },
       prisma,
     );
-    expect(result).toMatchObject({ table, url: `/drive/tables/${table.id}` });
+    expect(result).toMatchObject({ table, url: `/tables/${table.id}` });
   });
   it("posts no table link for Cuso, whose owner sees the table in CMO's chat", async () => {
     const runtime = service();
@@ -468,7 +468,7 @@ describe("Soko Bot table dispatch", () => {
       }),
       {
         taskId: body.taskId,
-        comment: `[Open table](/drive/tables/${table.id})`,
+        comment: `[Open table](/tables/${table.id})`,
       },
       "task-create-0:table-link:task",
       { transaction: prisma, publicationId: expect.any(String) },

@@ -345,6 +345,31 @@ export async function scheduleRetryInput(
   // `run.schedule.prompt` when computing room permissions: a later schedule
   // edit must not redirect an earlier occurrence.
   const savedOccurrencePrompt = run.prompt ?? run.turn?.userMessage ?? null;
+  let message = savedOccurrencePrompt ?? run.schedule.prompt;
+  // When attempt 1 of a built-in system rhythm failed before building its beat
+  // packet (`turnId: null` and bare/missing prompt), rebuild the beat so the
+  // admin retry includes Core's pre-computed packet instead of the bare prompt.
+  const needsSystemBeatRebuild =
+    !boundTurnId &&
+    run.schedule.systemKey !== null &&
+    systemRoute !== undefined &&
+    (run.turnId === null
+      ? !savedOccurrencePrompt || savedOccurrencePrompt === run.schedule.prompt
+      : !savedOccurrencePrompt);
+  if (needsSystemBeatRebuild && run.schedule.systemKey) {
+    const beat = await buildScheduledSystemBeat(
+      bot,
+      run.schedule.systemKey,
+      run.scheduledFor,
+      run.schedule.prompt,
+    );
+    if (beat.skip) {
+      throw new SokoBotValidationError(
+        `Nothing to brief for ${run.schedule.systemKey} retry`,
+      );
+    }
+    message = beat.message;
+  }
   const ownerSchedule = !systemRoute
     ? await resolvePinnedOwnerSchedulePolicy({
         schedule: { ...run.schedule, sokoBot: { userId: bot.userId } },
@@ -356,7 +381,7 @@ export async function scheduleRetryInput(
       })
     : null;
   return {
-    message: savedOccurrencePrompt ?? run.schedule.prompt,
+    message,
     presetRoute,
     ...(ownerSchedule ? { ownerSchedule } : {}),
   };

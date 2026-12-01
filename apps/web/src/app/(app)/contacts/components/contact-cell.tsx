@@ -163,7 +163,7 @@ export function ContactCell({
         className,
       )}
     >
-      <div className="flex h-9 min-w-0 items-center px-3 text-sm">
+      <div className="flex h-8 min-w-0 items-center px-3 text-sm">
         {children}
       </div>
       {editing && edit && edit.kind !== "choice" ? (
@@ -187,7 +187,7 @@ export function ContactCell({
             onChange={(event) => setDraft(event.target.value)}
             onBlur={() => void commit()}
             onKeyDown={handleEditorKeyDown}
-            className="h-9 border-0 bg-transparent px-3 shadow-none dark:bg-transparent"
+            className="h-8 border-0 bg-transparent px-3 shadow-none dark:bg-transparent"
           />
         </div>
       ) : null}
