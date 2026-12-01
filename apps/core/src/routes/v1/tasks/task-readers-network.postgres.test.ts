@@ -98,6 +98,7 @@ async function seed() {
   const bot = await prisma.sokoBot.findFirstOrThrow({
     where: { userId: owner.id },
   });
+  const { linkFixtureEvents } = await import("@/test/charge-link");
   const mainnet = createNetworkScope("mainnet").networkDb;
   const preprod = onSplitLayout
     ? createNetworkScope("preprod").networkDb
@@ -192,6 +193,25 @@ async function seed() {
   await prisma.taskEvent.create({
     data: { taskId: "reader-write", transactionId: "reader-write-debit" },
   });
+  const fixtureEvents = await prisma.taskEvent.findMany({
+    where: {
+      taskId: { in: ["reader-task", "reader-bot-task", "reader-write"] },
+    },
+    select: { id: true, taskId: true, network: true, transactionId: true },
+    orderBy: { createdAt: "asc" },
+  });
+  for (const network of ["mainnet", "preprod"] as const) {
+    if (network === "preprod" && !preprod) continue;
+    const ids = fixtureEvents
+      .filter(
+        (e) =>
+          (e.network ?? "mainnet") === network &&
+          e.transactionId !== null &&
+          e.transactionId !== "reader-missing",
+      )
+      .map((e) => e.id);
+    await linkFixtureEvents(prisma, ids, network);
+  }
   for (const [db, id] of [
     [mainnet, "mainnet-job"],
     [preprod, "preprod-job"],
@@ -282,6 +302,7 @@ async function seed() {
   const share = (network?: string) =>
     request("/share/public-reader", undefined, network);
   return {
+    fixtureEvents,
     prisma,
     userKey,
     detail,
@@ -388,13 +409,21 @@ describe.runIf(enabled)("Task event readers", () => {
         },
       });
       // The one array bind carries precisely the public reader's fallback IDs.
-      expect(
-        statements
-          .map(({ values }) => values)
-          .filter((values) => values?.some(Array.isArray)),
-      ).toEqual(
-        onSplitLayout ? [[["reader-missing", "reader-legacy", ""]]] : [],
+      const binds = statements.flatMap(
+        ({ values }) => values?.filter(Array.isArray) ?? [],
       );
+      const publicEvents = world.fixtureEvents.filter(
+        (event) => event.taskId === "reader-task",
+      );
+      const expected = onSplitLayout
+        ? ["mainnet", "preprod"].map((network) =>
+            publicEvents
+              .filter((event) => (event.network ?? "mainnet") === network)
+              .map((event) => event.id)
+              .sort(),
+          )
+        : [];
+      expect(binds.map((ids) => [...ids].sort())).toEqual(expected);
     }
     for (const token of [
       "private-reader",
@@ -452,9 +481,13 @@ describe.runIf(enabled)("Task event readers", () => {
       expect(commit).toBeGreaterThan(begin);
       const write = statements.slice(begin, commit + 1);
       const debits = debitStatements();
-      expect(debits.map(({ values }) => values)).toEqual([
-        [["reader-write-debit"]],
-      ]);
+      const ids = world.fixtureEvents
+        .filter((event) => event.taskId === "reader-write")
+        .map((e) => e.id)
+        .sort();
+      expect(
+        debits.map(({ values }) => [...(values?.[0] as string[])].sort()),
+      ).toEqual([ids]);
       expect(write).toContain(debits[0]);
       expect(new Set(write.map(({ pid }) => pid))).toEqual(
         new Set([statements[begin]?.pid]),
@@ -505,7 +538,7 @@ describe.runIf(enabled)("Task event readers", () => {
       const events = await world.prisma.taskEvent.findMany({
         where: { taskId: "reader-task" },
         orderBy: { createdAt: "asc" },
-        select: { comment: true, network: true, transactionId: true },
+        select: { id: true, comment: true, network: true },
       });
       expect(
         (await world.withTaskEventTransactions(world.prisma, events)).map(

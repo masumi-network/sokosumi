@@ -14,6 +14,12 @@ const {
   creditBucketFindManyMock: vi.fn(),
 }));
 
+// These Task charge fixtures model the shared layout's Prisma result.
+vi.mock("@/lib/db/network-scope", async (load) => ({
+  ...(await load<typeof import("@/lib/db/network-scope")>()),
+  networkUsesSharedSchema: () => true,
+}));
+
 vi.mock("@/lib/db/prisma", () => ({
   networkPrisma: () => ({
     sokoBotUsage: { aggregate: usageAggregateMock },
@@ -135,7 +141,12 @@ describe("sokoBotUsageTotals", () => {
     ]);
     // 116 credits charged on the Coworker Task.
     taskEventFindManyMock.mockResolvedValue([
-      { taskId: "task-1", transaction: { amount: -1_160_000_000_000n } },
+      {
+        taskId: "task-1",
+        charge: { transaction: { amount: -1_160_000_000_000n } },
+      },
+      // A charge from before the link: its column alone is no charge.
+      { taskId: "task-1", transactionId: "txn_old", charge: null },
     ]);
 
     const totals = await sokoBotUsageTotals("bot_1");

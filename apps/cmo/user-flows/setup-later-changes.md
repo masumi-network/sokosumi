@@ -8,6 +8,7 @@
 - Reads the CMO Terms, Privacy Policy, DPA and Imprint beside the subscription in Settings.
 - Changes the plan, tops up credits, opens billing.
 - Changes the time zone.
+- Connects Claude, Cursor, Codex, OpenClaw, or another MCP agent under "Connect your agent" in Settings (`https://mcp.cmo.xyz`, client snippets, and a brand-tailored starter prompt).
 - Hires a second Cuso for another website, and switches between them.
 - Reads the AI content notice and can add cmo.xyz as a preferred Google source in Settings.
 - Starts over (archives this Cuso).

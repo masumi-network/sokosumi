@@ -310,6 +310,12 @@ const {
   runtimeEventCreateMock: vi.fn(),
 }));
 
+// These Task charge fixtures model the shared layout's Prisma result.
+vi.mock("@/lib/db/network-scope", async (load) => ({
+  ...(await load<typeof import("@/lib/db/network-scope")>()),
+  networkUsesSharedSchema: () => true,
+}));
+
 vi.mock("@/config/env", () => ({ getEnv: getEnvMock }));
 // The repeats check embeds titles through the AI Gateway: a vector per text
 // keeps it offline, the same text the same vector.
@@ -822,6 +828,7 @@ vi.mock("@/lib/db/transaction", () => ({
           findMany: vi.fn().mockResolvedValue([]),
         },
         sokoBotDelegation: {
+          findUnique: delegationFindUniqueMock,
           create: delegationCreateMock,
           update: delegationUpdateMock,
           updateMany: transactionDelegationUpdateManyMock,
@@ -3004,8 +3011,16 @@ describe("SokoBotRuntimeService authorization", () => {
     taskCountMock.mockResolvedValue(1);
     // Two debits and a refund: only what was billed counts.
     taskChargeEventsMock.mockResolvedValueOnce([
-      { taskId: "task-1", transaction: { amount: -4_000_000_000_000n } },
-      { taskId: "task-1", transaction: { amount: -213_100_000_000n } },
+      {
+        taskId: "task-1",
+        charge: { transaction: { amount: -4_000_000_000_000n } },
+      },
+      {
+        taskId: "task-1",
+        charge: { transaction: { amount: -213_100_000_000n } },
+      },
+      // A charge from before the link: its column alone is no charge.
+      { taskId: "task-1", transactionId: "txn_old", charge: null },
     ]);
 
     const result = await new SokoBotRuntimeService().executeTool({
@@ -7849,6 +7864,7 @@ describe("SokoBotRuntimeService hire decisions", () => {
     delegationUpdateMock.mockResolvedValue({});
     delegationUpdateManyMock.mockResolvedValue({ count: 1 });
     hireAttachExecuteRawMock.mockResolvedValue(1);
+    subtaskMove.executeRaw.mockResolvedValue(1);
     transactionDelegationUpdateManyMock.mockResolvedValue({ count: 1 });
     transactionBotFindFirstMock.mockResolvedValue(botRow());
     createAgentClientMock.mockReturnValue({
@@ -8035,6 +8051,11 @@ describe("SokoBotRuntimeService hire decisions", () => {
     expect(sellerStartMock.mock.invocationCallOrder[0]).toBeLessThan(
       hireAttachExecuteRawMock.mock.invocationCallOrder[0] ?? 0,
     );
+    expect(hireAttachExecuteRawMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        values: ["mainnet", SCOPE.turnId, `decision:${DECISION_ID}`, "job_1"],
+      }),
+    );
   });
 
   it("charges a hire with its bot's Project, though the hire names none", async () => {
@@ -8146,6 +8167,11 @@ describe("SokoBotRuntimeService hire decisions", () => {
     expect(createAgentJobForUserMock).not.toHaveBeenCalled();
     expect(jobInputFindManyMock).not.toHaveBeenCalled();
     expect(decisionUpdateManyMock).not.toHaveBeenCalled();
+    expect(hireAttachExecuteRawMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        values: ["mainnet", SCOPE.turnId, `decision:${DECISION_ID}`, "job_1"],
+      }),
+    );
   });
 
   it("keeps an unlinked ambiguous processing hire recoverable", async () => {
@@ -8544,6 +8570,7 @@ describe("SokoBotRuntimeService hire decisions", () => {
         }),
       }),
     );
+    expect(subtaskMove.executeRaw).not.toHaveBeenCalled();
   });
 
   it("allows exactly one failed-reservation retry to cross the seller fence", async () => {
@@ -8624,6 +8651,11 @@ describe("SokoBotRuntimeService hire decisions", () => {
     expect(decisionUpdateManyMock).not.toHaveBeenCalledWith(
       expect.objectContaining({
         data: expect.objectContaining({ status: "EXPIRED" }),
+      }),
+    );
+    expect(subtaskMove.executeRaw).toHaveBeenCalledWith(
+      expect.objectContaining({
+        values: ["mainnet", SCOPE.turnId, `decision:${DECISION_ID}`, "job_1"],
       }),
     );
   });

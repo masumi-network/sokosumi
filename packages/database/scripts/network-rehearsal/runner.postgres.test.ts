@@ -401,6 +401,14 @@ describe.skipIf(!databaseUrl)(
         /Orphans on catalogued keys \| FAIL \| Expected zero\. orphan_rows = 1/,
       ],
       [
+        "preprod_refresh",
+        // Preprod's copy of the link trigger's function refreshing a Task:
+        // only Mainnet's links count towards a Task's amount.
+        `CREATE OR REPLACE FUNCTION preprod.sync_history_from_task_event_charge() RETURNS trigger
+           LANGUAGE plpgsql AS $$ BEGIN PERFORM shared.upsert_history_task('fixture-task'); RETURN NULL; END $$`,
+        /function preprod\.sync_history_from_task_event_charge\(\) \| FAIL/,
+      ],
+      [
         "nonempty_charge_clone",
         // Before Preprod's CHECK gets its literal: the move refuses.
         `SET LOCAL session_replication_role = replica;

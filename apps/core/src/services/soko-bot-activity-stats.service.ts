@@ -58,7 +58,8 @@ async function splitCoworkerDebits(
       SELECT task."assigneeId", debit.amount
       FROM ${sharedTable("taskEvent")} event
       JOIN ${sharedTable("task")} task ON task.id = event."taskId"
-      JOIN ${scope.networkTable("Transaction")} debit ON debit.id = event."transactionId"
+      JOIN ${scope.networkTable("task_event_charge")} link ON link."taskEventId" = event.id
+    JOIN ${scope.networkTable("Transaction")} debit ON debit.id = link."transactionId"
       WHERE event."createdAt" >= ${window.gte} AND event."createdAt" < ${window.lt}
         AND task."workspaceId" = ${bot.workspaceId}::uuid AND task."ownerId" = ${ownerId}
         AND (event.network IS NULL OR event.network = 'mainnet')
@@ -115,10 +116,10 @@ async function ownActivity(
           where: {
             createdAt: window,
             task: ownTask,
-            transaction: { amount: { lt: 0 } },
+            charge: { transaction: { amount: { lt: 0 } } },
           },
           select: {
-            transaction: { select: { amount: true } },
+            charge: { select: { transaction: { select: { amount: true } } } },
             task: { select: { assignee: { select: { name: true } } } },
           },
         })
@@ -208,7 +209,7 @@ export async function activityStats(
       byCoworker.set(who, convertCentsToCredits(-amount));
   } else {
     for (const debit of debits) {
-      const amount = debit.transaction?.amount;
+      const amount = debit.charge?.transaction.amount;
       if (amount == null) continue;
       const who = debit.task.assignee?.name ?? "Unassigned";
       byCoworker.set(

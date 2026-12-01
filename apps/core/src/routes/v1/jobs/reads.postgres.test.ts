@@ -7,6 +7,7 @@ import { Hono } from "hono";
 import { requestId } from "hono/request-id";
 import { Client, type Pool } from "pg";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { emptyTaskChargeRead } from "@/test/charge-link";
 import { copyPostgresTestDatabase } from "@/test/postgres-database-copy";
 import { observing } from "@/test/spend-comparison";
 import { onSplitLayout } from "@/test/split-layout";
@@ -728,8 +729,13 @@ describe.runIf(enabled)("Job reads over PostgreSQL", () => {
         jobs: expect.arrayContaining([expect.objectContaining({ id: twin })]),
       });
       // Independent Prisma relation queries can run in either order.
-      const statements = log
-        .map(({ text, values }) => JSON.stringify({ text, values }))
+      const recorded = log.map(({ text, values }) => ({ text, values }));
+      expect(
+        recorded.filter(({ text }) => text === emptyTaskChargeRead.text),
+      ).toEqual([emptyTaskChargeRead]);
+      const statements = recorded
+        .filter(({ text }) => text !== emptyTaskChargeRead.text)
+        .map((statement) => JSON.stringify(statement))
         .sort();
       expect(digest(statements)).toBe(
         "fc1e3341a12997346212379af5321c17e20da1eb3f0e27f33dd2f3d3f98023ed",

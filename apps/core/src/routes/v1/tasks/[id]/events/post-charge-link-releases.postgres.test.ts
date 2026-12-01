@@ -273,20 +273,41 @@ describe.runIf(enabled)(`two releases charging at once, ${ROLE}`, () => {
       );
       // Holder 1, other 2, holder 3, other 4.
       const mine: string[] = [];
-      if (ROLE === "holder") {
-        mine.push(await charge(taskId, 1));
-        await step("turn-1");
-        await stepped("turn-2");
-        mine.push(await charge(taskId, 3));
-        await step("turn-3");
-        await stepped("turn-4");
-      } else {
-        await stepped("turn-1");
-        mine.push(await charge(taskId, 2));
-        await step("turn-2");
-        await stepped("turn-3");
-        mine.push(await charge(taskId, 4));
-        await step("turn-4");
+      const other = ROLE === "holder" ? "other" : "holder";
+      for (const credits of [1, 2, 3, 4]) {
+        const writer = credits % 2 === 1 ? "holder" : "other";
+        if (ROLE === writer) {
+          mine.push(await charge(taskId, credits));
+          await step("turn-" + credits);
+        } else {
+          await stepped("turn-" + credits);
+        }
+        if (LINKS === "true" && theirs === "true") {
+          const answers = [];
+          vi.useFakeTimers({ toFake: ["Date"] });
+          vi.setSystemTime(new Date("2026-12-01T00:00:00Z"));
+          try {
+            for (const suffix of ["", "/events"]) {
+              const res = await app.request(
+                ORIGIN + "/v1/tasks/" + taskId + suffix,
+                {
+                  headers: {
+                    origin: ORIGIN,
+                    authorization: "Bearer " + fixture.token,
+                  },
+                },
+              );
+              expect(res.status).toBe(200);
+              answers.push(await res.text());
+            }
+          } finally {
+            vi.useRealTimers();
+          }
+          const label = "reader-" + credits + "-";
+          const bodies = JSON.stringify(answers);
+          await step(label + ROLE, bodies);
+          expect(await stepped(label + other)).toBe(bodies);
+        }
       }
       const events = await eventsOf(taskId);
       // Every event has its debit in its column and Mainnet's tag.

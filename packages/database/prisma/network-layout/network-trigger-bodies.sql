@@ -58,16 +58,19 @@
 --   Job's delete would leave it behind.
 --
 -- Only Mainnet's Transactions count towards a Task's amount
--- (`shared.history_task_amount`), so only Mainnet's refresh a Task's History
--- row. Both Task loops of `sync_history_from_transaction` carry two conditions
--- for that: `'@network@' = 'mainnet'`, which is false in Preprod's copy, so
--- that copy finds no Task and refreshes none; and the event's `network` is
--- not `preprod`, so Mainnet's copy passes over a Preprod event that holds the
--- same Transaction id. Without them a Preprod write would compute a Task's
--- amount beside a Mainnet charge that is changing it, and could store the
--- older one. A condition on a constant, rather than a second template or a
--- block cut out of one copy: both copies stay this text with one word
--- replaced, and each reads as plain SQL.
+-- (`shared.history_task_amount`), and they count through Mainnet's
+-- `task_event_charge`, so only Mainnet's Transactions and links refresh a
+-- Task's History row. Every Task lookup carries the condition
+-- `'@network@' = 'mainnet'` for that: both loops of
+-- `sync_history_from_transaction`, which find a debit's Tasks through its own
+-- Network's links, and both lookups of `sync_history_from_task_event_charge`.
+-- It is false in Preprod's copy, so that copy finds no Task and refreshes
+-- none. Mainnet's copy needs no condition on the event's `network`: its link
+-- table holds no link of a `preprod` event. Without the condition a Preprod
+-- write would compute a Task's amount beside a Mainnet charge that is changing
+-- it, and could store the older one. A condition on a constant, rather than a
+-- second template or a block cut out of one copy: both copies stay this text
+-- with one word replaced, and each reads as plain SQL.
 
 DO $guard$
 DECLARE
@@ -113,7 +116,8 @@ BEGIN
       ('sync_history_from_job_event()', '446d58b8108a70029a99816a868d037c'),
       ('sync_history_from_job_input()', '3a59446d6e2b7380f0d4d7bc6e574975'),
       ('sync_history_from_job_purchase()', '446d58b8108a70029a99816a868d037c'),
-      ('sync_history_from_transaction()', '580a797cf30c70160deff0b4109981e2'),
+      ('sync_history_from_task_event_charge()', 'e3ed7ca929cd34bf15cdb5fc9f0ea394'),
+      ('sync_history_from_transaction()', '3aca31bffb884405c2613c08cb5d2c37'),
       ('upsert_history_job(text)', 'c0094858168f917afeca9d3ff4627c67')
     ) AS listed(signature, digest)
     LEFT JOIN pg_proc p ON p.oid = to_regprocedure('@network@.' || listed.signature)
@@ -581,6 +585,37 @@ BEGIN
 END;
 $function$;
 
+CREATE OR REPLACE FUNCTION @network@.sync_history_from_task_event_charge()
+ RETURNS trigger
+ LANGUAGE plpgsql
+AS $function$
+DECLARE
+  linked_task_id TEXT;
+BEGIN
+  IF TG_OP IN ('UPDATE', 'DELETE') THEN
+    SELECT "taskId" INTO linked_task_id FROM shared."taskEvent" WHERE "id" = OLD."taskEventId" AND '@network@' = 'mainnet';
+    IF linked_task_id IS NOT NULL THEN
+      PERFORM 1 FROM shared."history" WHERE "kind" = 'TASK' AND "entityId" = linked_task_id FOR NO KEY UPDATE;
+      PERFORM shared.upsert_history_task(linked_task_id);
+    END IF;
+  END IF;
+
+  IF TG_OP IN ('INSERT', 'UPDATE') THEN
+    SELECT "taskId" INTO linked_task_id FROM shared."taskEvent" WHERE "id" = NEW."taskEventId" AND '@network@' = 'mainnet';
+    IF linked_task_id IS NOT NULL THEN
+      PERFORM 1 FROM shared."history" WHERE "kind" = 'TASK' AND "entityId" = linked_task_id FOR NO KEY UPDATE;
+      PERFORM shared.upsert_history_task(linked_task_id);
+    END IF;
+  END IF;
+
+  IF TG_OP = 'DELETE' THEN
+    RETURN OLD;
+  END IF;
+
+  RETURN NEW;
+END;
+$function$;
+
 CREATE OR REPLACE FUNCTION @network@.sync_history_from_transaction()
  RETURNS trigger
  LANGUAGE plpgsql
@@ -600,11 +635,11 @@ BEGIN
     END IF;
 
     FOR linked_task_id IN
-      SELECT DISTINCT "taskId"
-      FROM shared."taskEvent"
-      WHERE "transactionId" = OLD."id"
+      SELECT DISTINCT e."taskId"
+      FROM @network@."task_event_charge" AS c
+      JOIN shared."taskEvent" AS e ON e."id" = c."taskEventId"
+      WHERE c."transactionId" = OLD."id"
         AND '@network@' = 'mainnet'
-        AND "network" IS DISTINCT FROM 'preprod'
     LOOP
       PERFORM shared.upsert_history_task(linked_task_id);
     END LOOP;
@@ -621,11 +656,11 @@ BEGIN
     END IF;
 
     FOR linked_task_id IN
-      SELECT DISTINCT "taskId"
-      FROM shared."taskEvent"
-      WHERE "transactionId" = NEW."id"
+      SELECT DISTINCT e."taskId"
+      FROM @network@."task_event_charge" AS c
+      JOIN shared."taskEvent" AS e ON e."id" = c."taskEventId"
+      WHERE c."transactionId" = NEW."id"
         AND '@network@' = 'mainnet'
-        AND "network" IS DISTINCT FROM 'preprod'
     LOOP
       PERFORM shared.upsert_history_task(linked_task_id);
     END LOOP;

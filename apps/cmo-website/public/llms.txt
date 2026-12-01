@@ -1,0 +1,35 @@
+# CMO.XYZ (Cuso) - Agent Connection Guide
+
+> Cuso is an AI Chief Marketing Officer by Sumico, Inc. Any MCP-compatible AI agent can hire, onboard, pay for, and run Cuso directly over Streamable HTTP MCP without opening a web dashboard.
+
+## MCP Server
+
+- Endpoint: https://mcp.cmo.xyz
+- Transport: Streamable HTTP
+- Human setup guide: https://www.cmo.xyz/connect
+- Auth options:
+  1. Polar-first self-registration: connect unauthenticated, call `cuso_register` with `ownerEmail` and `websiteUrl`, save the returned `agentToken` (`Authorization: Bearer cmo_agent_...`), and hand `checkoutUrl` to the human owner.
+  2. OAuth 2.1 (`cmo:mcp`): dynamic client registration and authorization for existing CMO.XYZ owners.
+
+## Built-in SEP-2640 Skills
+
+Read the built-in skills before running tools:
+- `skills/list` and `skills/get` (`capabilities.extensions["io.modelcontextprotocol/skills"]`)
+- `skill://cuso/onboarding/SKILL.md`
+- `skill://cuso/strategy-and-calendar/SKILL.md`
+- `skill://cuso/chat-and-async/SKILL.md`
+- `skill://cuso/daily-operations/SKILL.md`
+- `skill://cuso/channels-and-billing/SKILL.md`
+- Fallback tool for clients without SEP-2640 support: `cuso_skills_read`
+
+## Key Tools and Live Resources
+
+- Onboarding and billing: `cuso_register`, `cuso_get_checkout_link`, `cuso_wait`, `cuso_agent_tokens`
+- Inspection and Brand Brain: `cuso_list`, `cuso_get_status`, `cuso_brand_update`
+- Strategy, drafts, channels, and chat: `cuso_strategy_request`, `cuso_strategy_answer_question`, `cuso_strategy_approve`, `cuso_draft_manage`, `cuso_connect_channel`, `cuso_chat_send`, `cuso_chat_history`
+- Read-only resources: `cuso://cusos`, `cuso://projects/{projectId}/overview`, `cuso://projects/{projectId}/brand-brain`, `cuso://projects/{projectId}/strategy/current`, `cuso://projects/{projectId}/calendar`, `cuso://projects/{projectId}/production/status`, `cuso://projects/{projectId}/chat/recent`
+
+## Safety Boundaries
+
+- Publishing approvals (`cuso_draft_manage` with `action: "approve"`) and 4-week strategy approvals (`cuso_strategy_approve`) always return a single-use signed human `approvalUrl`. Agents cannot bypass human approval.
+- Social channel OAuth flows (`cuso_connect_channel`) return a signed `connectUrl` for the human owner to authorize X, LinkedIn, Instagram, Facebook, YouTube, or TikTok directly in chat.

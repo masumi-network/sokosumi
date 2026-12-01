@@ -244,6 +244,53 @@ describe.runIf(onPostgres)("Mainnet's Task event pick (PostgreSQL)", () => {
     };
   }
 
+  // The earlier rule counted an untagged charge on Mainnet. Gate G2 requires its
+  // tag and link before promotion. The rollback rule requires another backfill
+  // after a release that writes only the event column.
+  it(
+    "shows no Task charge for an old untagged event without a link",
+    async () => {
+      const { userId, cookie, tasks } = await owner(["old"]);
+      const taskId = tasks.old!.taskId;
+      const debit = await network
+        .createNetworkScope("mainnet")
+        .networkDb.transaction.create({
+          data: { userId, amount: -3n * CREDIT },
+        });
+      await prisma.taskEvent.create({
+        data: { taskId, transactionId: debit.id, comment: "old charge" },
+      });
+      expect(await data(cookie, "/tasks/" + taskId)).toMatchObject({
+        credits: 0,
+        events: [expect.objectContaining({ transactionId: null })],
+      });
+      expect(await data(cookie, "/tasks/" + taskId + "/events")).toMatchObject([
+        { transactionId: null },
+      ]);
+      expect(await entries(cookie, "taskId=" + taskId)).toEqual([]);
+      expect(await totals(cookie, "taskId=" + taskId)).toEqual({
+        credits: 0,
+        count: 0,
+        daily: 0,
+        csvSpent: 0,
+        csvRows: 0,
+      });
+      expect(await entries(cookie, "types=unattributed")).toContainEqual(
+        expect.objectContaining({ id: debit.id, taskId: null }),
+      );
+      const token = randomUUID();
+      await prisma.publicShare.create({ data: { taskId, token } });
+      expect(await data(cookie, "/share/" + token)).toMatchObject({
+        task: {
+          events: [
+            expect.objectContaining({ credits: null, transactionId: null }),
+          ],
+        },
+      });
+    },
+    CASE_TIMEOUT,
+  );
+
   describe("one Network's transactions, events tagged each way", () => {
     let cookie: string;
     let a: { taskId: string; projectId: string };
@@ -273,7 +320,7 @@ describe.runIf(onPostgres)("Mainnet's Task event pick (PostgreSQL)", () => {
       const cases: Array<
         [string, bigint, number, Array<[Tag, "A" | "B", string, number]>]
       > = [
-        ["untagged", 1n, 1, [[null, "A", c("c1"), 0]]],
+        ["backfilled", 1n, 1, [[null, "A", c("c1"), 0]]],
         ["mainnet", 2n, 2, [["mainnet", "A", c("c2"), 0]]],
         ["none", 4n, 3, []],
         ["onlyPreprod", 8n, 4, [["preprod", "B", c("p4"), 0]]],
@@ -297,7 +344,7 @@ describe.runIf(onPostgres)("Mainnet's Task event pick (PostgreSQL)", () => {
           ],
         ],
         [
-          "untaggedOlderThanMainnet",
+          "backfilledOlderThanMainnet",
           64n,
           6,
           [
@@ -306,7 +353,7 @@ describe.runIf(onPostgres)("Mainnet's Task event pick (PostgreSQL)", () => {
           ],
         ],
         [
-          "mainnetOlderThanUntagged",
+          "mainnetOlderThanBackfilled",
           128n,
           7,
           [
@@ -315,7 +362,7 @@ describe.runIf(onPostgres)("Mainnet's Task event pick (PostgreSQL)", () => {
           ],
         ],
         [
-          "untaggedOlderThanPreprod",
+          "backfilledOlderThanPreprod",
           256n,
           8,
           [
@@ -324,7 +371,7 @@ describe.runIf(onPostgres)("Mainnet's Task event pick (PostgreSQL)", () => {
           ],
         ],
         [
-          "preprodOlderThanUntagged",
+          "preprodOlderThanBackfilled",
           512n,
           9,
           [
@@ -349,9 +396,17 @@ describe.runIf(onPostgres)("Mainnet's Task event pick (PostgreSQL)", () => {
             createdAt: new Date(createdAt.getTime() + offset),
           };
           if (eventTag === "preprod") preprodEvents.push(event);
-          await prisma.taskEvent.create({
-            data: { ...event, network: eventTag },
+          const stored = await prisma.taskEvent.create({
+            data: { ...event, network: eventTag ?? "mainnet" },
           });
+          if (eventTag !== "preprod")
+            await db.taskEventCharge.create({
+              data: {
+                taskEventId: stored.id,
+                transactionId: id,
+                network: "mainnet",
+              },
+            });
         }
       }
       // A top up, and an event that charged nothing.
@@ -382,7 +437,7 @@ describe.runIf(onPostgres)("Mainnet's Task event pick (PostgreSQL)", () => {
     });
 
     it(
-      "takes each transaction's oldest event that names no Network or Mainnet, in both orders",
+      "takes each transaction's oldest event that has a backfilled or new Mainnet link, in both orders",
       async () => {
         const rows = await entries(cookie, "types=task,unattributed");
         const byId = new Map(rows.map((row) => [row.id, row]));
@@ -391,7 +446,7 @@ describe.runIf(onPostgres)("Mainnet's Task event pick (PostgreSQL)", () => {
             Object.entries(tx).map(([name, id]) => [name, byId.get(id)]),
           ),
         ).toEqual({
-          untagged: taskRow("untagged", 1, "c1", a),
+          backfilled: taskRow("backfilled", 1, "c1", a),
           mainnet: taskRow("mainnet", 2, "c2", a),
           none: expect.objectContaining({
             id: tx.none,
@@ -421,26 +476,26 @@ describe.runIf(onPostgres)("Mainnet's Task event pick (PostgreSQL)", () => {
             "m6",
             a,
           ),
-          untaggedOlderThanMainnet: taskRow(
-            "untaggedOlderThanMainnet",
+          backfilledOlderThanMainnet: taskRow(
+            "backfilledOlderThanMainnet",
             64,
             "u7",
             a,
           ),
-          mainnetOlderThanUntagged: taskRow(
-            "mainnetOlderThanUntagged",
+          mainnetOlderThanBackfilled: taskRow(
+            "mainnetOlderThanBackfilled",
             128,
             "m8",
             a,
           ),
-          untaggedOlderThanPreprod: taskRow(
-            "untaggedOlderThanPreprod",
+          backfilledOlderThanPreprod: taskRow(
+            "backfilledOlderThanPreprod",
             256,
             "u9",
             a,
           ),
-          preprodOlderThanUntagged: taskRow(
-            "preprodOlderThanUntagged",
+          preprodOlderThanBackfilled: taskRow(
+            "preprodOlderThanBackfilled",
             512,
             "u10",
             a,
@@ -474,7 +529,7 @@ describe.runIf(onPostgres)("Mainnet's Task event pick (PostgreSQL)", () => {
           ],
           [
             `q=${c("u10")}`,
-            [tx.preprodOlderThanUntagged ?? ""],
+            [tx.preprodOlderThanBackfilled ?? ""],
             { credits: 512, count: 1, daily: 512, csvSpent: -512, csvRows: 1 },
           ],
           [
@@ -484,10 +539,10 @@ describe.runIf(onPostgres)("Mainnet's Task event pick (PostgreSQL)", () => {
           ],
         ];
         const taskIds = [
-          "preprodOlderThanUntagged",
-          "untaggedOlderThanPreprod",
-          "mainnetOlderThanUntagged",
-          "untaggedOlderThanMainnet",
+          "preprodOlderThanBackfilled",
+          "backfilledOlderThanPreprod",
+          "mainnetOlderThanBackfilled",
+          "backfilledOlderThanMainnet",
         ].map((name) => tx[name] ?? "");
         // The tie: the larger id first, as the list orders it.
         const tie = [
@@ -500,7 +555,7 @@ describe.runIf(onPostgres)("Mainnet's Task event pick (PostgreSQL)", () => {
           ...taskIds,
           ...tie,
           tx.mainnet ?? "",
-          tx.untagged ?? "",
+          tx.backfilled ?? "",
         ];
         const taskTotals = {
           credits: taskA,
@@ -619,7 +674,7 @@ describe.runIf(onPostgres)("Mainnet's Task event pick (PostgreSQL)", () => {
           const at = Date.now() - 600_000;
           for (const [eventTag, credits, comment] of [
             ["mainnet", 2n, "Mainnet charge"],
-            [null, 3n, "Untagged charge"],
+            [null, 3n, "Backfilled charge"],
             ["preprod", 5n, "Preprod charge"],
           ] as const) {
             const { id } = await db.transaction.create({
@@ -627,16 +682,24 @@ describe.runIf(onPostgres)("Mainnet's Task event pick (PostgreSQL)", () => {
               select: { id: true },
             });
             // No `cents`: the milestone falls back to the transaction's amount.
-            await prisma.taskEvent.create({
+            const stored = await prisma.taskEvent.create({
               data: {
                 taskId,
                 transactionId: id,
-                network: eventTag,
+                network: eventTag ?? "mainnet",
                 comment,
                 status: "RUNNING",
                 createdAt: new Date(at + Number(credits) * 1000),
               },
             });
+            if (eventTag !== "preprod")
+              await db.taskEventCharge.create({
+                data: {
+                  taskEventId: stored.id,
+                  transactionId: id,
+                  network: "mainnet",
+                },
+              });
           }
           const task = (await data(cookie, `/tasks/${taskId}`)) as {
             credits: number;
@@ -663,7 +726,7 @@ describe.runIf(onPostgres)("Mainnet's Task event pick (PostgreSQL)", () => {
             ),
           ).toEqual({
             "Mainnet charge": 2,
-            "Untagged charge": 3,
+            "Backfilled charge": 3,
             "Preprod charge": null,
           });
         },
@@ -679,7 +742,7 @@ describe.runIf(onPostgres)("Mainnet's Task event pick (PostgreSQL)", () => {
       let shared: { taskId: string; projectId: string };
       const ids = {
         both: randomUUID(),
-        untagged: randomUUID(),
+        backfilled: randomUUID(),
         onlyPreprod: randomUUID(),
       };
       const tag = randomUUID().slice(0, 8);
@@ -710,7 +773,7 @@ describe.runIf(onPostgres)("Mainnet's Task event pick (PostgreSQL)", () => {
               ["mainnet", c("M12"), 1000],
             ],
           ],
-          ["untagged", 11n, 41n, [[null, c("U11"), 0]]],
+          ["backfilled", 11n, 41n, [[null, c("U11"), 0]]],
           ["onlyPreprod", 13n, 43n, [["preprod", c("P43"), 0]]],
         ];
         for (const [
@@ -737,9 +800,19 @@ describe.runIf(onPostgres)("Mainnet's Task event pick (PostgreSQL)", () => {
               createdAt: new Date(createdAt.getTime() + offset),
             };
             if (eventTag === "preprod") preprodEvents.push(event);
-            await prisma.taskEvent.create({
-              data: { ...event, network: eventTag },
+            const tag = eventTag ?? "mainnet";
+            const stored = await prisma.taskEvent.create({
+              data: { ...event, network: tag },
             });
+            await network
+              .createNetworkScope(tag)
+              .networkDb.taskEventCharge.create({
+                data: {
+                  taskEventId: stored.id,
+                  network: tag,
+                  transactionId: id,
+                },
+              });
           }
         }
       }, SETUP_TIMEOUT);
@@ -765,7 +838,7 @@ describe.runIf(onPostgres)("Mainnet's Task event pick (PostgreSQL)", () => {
           onPreprod: false,
           rows: () => [
             row(ids.onlyPreprod, "unattributed", 13, null),
-            row(ids.untagged, "task", 11, "U11"),
+            row(ids.backfilled, "task", 11, "U11"),
             row(ids.both, "task", 12, "M12"),
           ],
           sums: () =>
@@ -792,7 +865,7 @@ describe.runIf(onPostgres)("Mainnet's Task event pick (PostgreSQL)", () => {
           onPreprod: true,
           rows: () => [
             row(ids.onlyPreprod, "task", 43, "P43"),
-            row(ids.untagged, "unattributed", 41, null),
+            row(ids.backfilled, "unattributed", 41, null),
             row(ids.both, "task", 42, "P42"),
           ],
           sums: () =>
@@ -863,8 +936,15 @@ describe.runIf(onPostgres)("Mainnet's Task event pick (PostgreSQL)", () => {
           } finally {
             await preprodDb.transaction.createMany({ data: preprodRows });
             for (const event of preprodEvents) {
-              await prisma.taskEvent.create({
+              const stored = await prisma.taskEvent.create({
                 data: { ...event, network: "preprod" },
+              });
+              await preprodDb.taskEventCharge.create({
+                data: {
+                  taskEventId: stored.id,
+                  transactionId: event.transactionId,
+                  network: "preprod",
+                },
               });
             }
           }

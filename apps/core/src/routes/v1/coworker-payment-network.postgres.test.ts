@@ -29,7 +29,11 @@ import { onSplitLayout } from "@/test/split-layout";
 
 const pools = vi.hoisted(() => [] as Pool[]);
 /** Statements Core's pool sent: the database client decides what a read is. */
-const sent = vi.hoisted(() => ({ statements: 0 }));
+const sent = vi.hoisted(() => ({
+  statements: 0,
+  observingPause: false,
+  pause: [] as { text: string; values: unknown }[],
+}));
 /** Work a request hands to `waitUntil`, awaited as part of that request. */
 const background = vi.hoisted(() => [] as Promise<unknown>[]);
 /** The low-balance alert a charge asks for, and the payment node's x402 call. */
@@ -51,6 +55,14 @@ vi.mock("@vercel/functions", async (importOriginal) => {
         const query = client.query.bind(client) as (...a: unknown[]) => unknown;
         (client as { query: unknown }).query = (...args: unknown[]) => {
           sent.statements += 1;
+          if (sent.observingPause) {
+            const [query, values] = args;
+            sent.pause.push(
+              typeof query === "string"
+                ? { text: query, values }
+                : (query as { text: string; values: unknown }),
+            );
+          }
           return query(...args);
         };
       });
@@ -213,6 +225,8 @@ function withUsageDebitAsWrittenNow(base: unknown): unknown {
  * `services/task-x402-payment-spend.postgres.test.ts`.
  */
 const CHARGE_LINK_STATEMENTS = 1;
+const PAUSE_LINK_READ =
+  'SELECT "public"."task_event_charge"."taskEventId", "public"."task_event_charge"."network", "public"."task_event_charge"."transactionId" FROM "public"."task_event_charge" WHERE ("public"."task_event_charge"."taskEventId" = $1 AND "public"."task_event_charge"."network" = $2) OFFSET $3';
 /** The base's answers, with one more statement for each step that charged. */
 function withChargeLinks(
   base: unknown,
@@ -1081,7 +1095,22 @@ describe.runIf(enabled && !onSplitLayout).each(["Mainnet", "Preprod"] as const)(
           ];
           const answers: Record<string, unknown> = {};
           for (const [name, body, headers] of steps) {
-            answers[name] = await send(loaded, world, path, body, headers);
+            if (name === "credits over the balance" && !onSplitLayout) {
+              sent.pause = [];
+              sent.observingPause = true;
+              try {
+                answers[name] = await send(loaded, world, path, body, headers);
+                expect(
+                  sent.pause
+                    .filter((query) => query.text === PAUSE_LINK_READ)
+                    .map(({ values }) => values),
+                ).toEqual([[expect.any(String), null, "0"]]);
+              } finally {
+                sent.observingPause = false;
+              }
+            } else {
+              answers[name] = await send(loaded, world, path, body, headers);
+            }
           }
           expectAsOnBase(baseKey("Task events"), answers, (recorded) => {
             // A step charged when its answer names its debit. The payment

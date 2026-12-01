@@ -20,11 +20,14 @@
 -- gone (`network-trigger-bodies.sql`).
 --
 -- A Task's History row has no Network, and its amount counts Mainnet only:
--- `history_task_amount` sums the `mainnet` Transactions of the Task's charged
--- events and leaves out every event whose `network` is `preprod`. An event
--- with a transaction and no `network` is from before the Networks were split,
--- so it is Mainnet's. A JOB Notification's `network` chooses the schema of
--- its Job the same way (`scope_notification_to_workspace_membership`).
+-- `history_task_amount` sums the `mainnet` Transactions that Mainnet's
+-- `task_event_charge` links the Task's events to. It needs no condition on an
+-- event's `network`: Mainnet's link table holds no link of a `preprod` event
+-- (its CHECK and its key to the event's tag), and Preprod's links are in
+-- Preprod's table, which this body does not read. A charged event without a
+-- link counts nothing. A JOB Notification's `network` chooses the schema of
+-- its Job (`scope_notification_to_workspace_membership`): a row without a
+-- value is from before the Networks were split, so it is Mainnet's.
 --
 -- Not a migration. Today's layout keeps the migrations' bodies. Only
 -- `scripts/split-network-layout.sh` applies this file, to CI's split test
@@ -98,7 +101,7 @@ BEGIN
       ('history_bucket_slug_from_metadata(jsonb)', 'f75544f0226a41435b455199e227c325'),
       ('history_image_amount(uuid)', '059422996e8b87360346cba91ca9acfc'),
       ('history_slugify(text)', '14f4c248f71f03bcf140f7c6625205a1'),
-      ('history_task_amount(text)', '9a2b49e0572932a3cca251bd9578db25'),
+      ('history_task_amount(text)', 'dbc15f93bc0b3a5c6f5b4b8dbbc89b06'),
       ('invalidate_calendar_for_contact_change()', '58b978046028054c43c59a0efe3d68a2'),
       ('invalidate_calendar_for_marketing_strategy_change()', '2ce1e533a94eac55bc51b35dc4f2101d'),
       ('invalidate_calendar_for_marketing_strategy_file_change()', '9f10c01ae614215169be6cb1b54ecd68'),
@@ -843,10 +846,10 @@ CREATE OR REPLACE FUNCTION shared.history_task_amount(task_id text)
 AS $function$
   SELECT COALESCE(SUM(t."amount" * -1), 0)::BIGINT
   FROM shared."taskEvent" AS e
-  JOIN mainnet."Transaction" AS t ON t."id" = e."transactionId"
+  JOIN mainnet."task_event_charge" AS c ON c."taskEventId" = e."id"
+  JOIN mainnet."Transaction" AS t ON t."id" = c."transactionId"
   WHERE e."taskId" = task_id
-    AND t."amount" < 0
-    AND e."network" IS DISTINCT FROM 'preprod';
+    AND t."amount" < 0;
 $function$;
 
 CREATE OR REPLACE FUNCTION shared.invalidate_calendar_for_contact_change()

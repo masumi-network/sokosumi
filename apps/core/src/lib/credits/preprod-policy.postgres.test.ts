@@ -14,6 +14,7 @@ import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import type { NetworkScope } from "@/lib/db/network-scope";
+import { linkFixtureEvents } from "@/test/charge-link";
 import { onSplitLayout } from "@/test/split-layout";
 
 import type { SpendInput, SpendResult } from "./spend";
@@ -635,7 +636,7 @@ describe.runIf(enabled)(
             transactionId: imageId,
           },
         });
-        await prisma.taskEvent.create({
+        const event = await prisma.taskEvent.create({
           data: {
             taskId,
             transactionId: sharedId,
@@ -643,6 +644,14 @@ describe.runIf(enabled)(
             cents: 3n * CREDIT,
             comment,
           },
+        });
+        await linkFixtureEvents(prisma, [event.id], "mainnet");
+        // A charge from before the link: its column alone is no charge.
+        const unlinked = await mainnet().networkDb.transaction.create({
+          data: { amount: -7n * CREDIT, userId: owner.id },
+        });
+        await prisma.taskEvent.create({
+          data: { taskId, transactionId: unlinked.id },
         });
       }, SETUP_TIMEOUT);
 
@@ -796,7 +805,7 @@ describe.runIf(enabled)(
           ["mainnet", mainnetComment, 3n, -60_000],
           ["preprod", preprodComment, 4n, 0],
         ] as const) {
-          await prisma.taskEvent.create({
+          const event = await prisma.taskEvent.create({
             data: {
               taskId,
               transactionId: sharedId,
@@ -806,6 +815,7 @@ describe.runIf(enabled)(
               createdAt: new Date(at + offset),
             },
           });
+          await linkFixtureEvents(prisma, [event.id], network);
         }
       }, SETUP_TIMEOUT);
 

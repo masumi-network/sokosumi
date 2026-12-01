@@ -30,7 +30,9 @@ export const taskEventApiInclude = {
     },
   },
 
-  transaction: { select: { amount: true } },
+  charge: {
+    select: { transactionId: true, transaction: { select: { amount: true } } },
+  },
 } as const;
 
 const taskParticipantsInclude = {

@@ -447,6 +447,7 @@ function mountTaskEventRoute(
           // The SEO settlement receipt takes its credits and transactionId from
           // the shared event. Its debit lives in the billing network's ledger.
           requestsCharge && mode !== "seo-settlement",
+          chargedScope,
         ),
         addedParticipantUserIds,
         userId: task.ownerId,
