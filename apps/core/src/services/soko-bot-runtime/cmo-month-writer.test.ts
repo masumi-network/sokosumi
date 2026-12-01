@@ -118,6 +118,7 @@ import {
   cmoWrittenChunkSchema,
   writeCmoMonthPieces,
 } from "./cmo-month-writer";
+import { type RuntimeOperations } from "./operations";
 
 const strategy = {
   summary: "Launch on Cardano",
@@ -1033,11 +1034,20 @@ describe("writeCmoMonthPieces", () => {
       usage: { inputTokens: 800, outputTokens: 200 },
     });
 
+    const writerRuntime = (
+      tools: ReturnType<typeof runtime>,
+    ): Pick<RuntimeOperations, "executeTool"> => ({
+      executeTool: async (call) => tools.executeTool(call),
+    });
+
     const rt = runtime();
-    const out = await writeCmoMonthPieces(rt as never, input, authorized);
+    const out = await writeCmoMonthPieces(writerRuntime(rt), input, authorized);
 
     expect(out.written).toBe(1);
     expect(out.left).toBe(0);
+    expect(out.next).toBe(
+      "All scoped pieces are written. Report with report_update kind production and end with DONE:. Leave all other calendar entries untouched.",
+    );
     expect(m.generateText).toHaveBeenCalledTimes(1);
     const prompt = String(m.generateText.mock.calls[0]?.[0]?.prompt ?? "");
     expect(prompt).toContain("New patch post");
@@ -1052,6 +1062,230 @@ describe("writeCmoMonthPieces", () => {
     expect(m.startCmoProduction).toHaveBeenCalledWith("bot-1", {
       onlyForEntryIds: ["entry-new"],
     });
+  });
+
+  it("tells scoped runs when non-writer pieces remain for Cuso and handles empty scoped writer batches", async () => {
+    const addedPost = piece("post-new-row", {
+      title: "New patch post",
+    });
+    const addedAd = piece("ad-new", {
+      channel: "google_ads",
+      format: "search",
+      title: "New search ad",
+    });
+    const pieceEntryIds = new Map([["post-new-row", "entry-new"]]);
+
+    // Case 1: another in-scope non-writer piece remains for Cuso after write_month_pieces
+    m.turnFindUnique.mockResolvedValueOnce({
+      clientTurnId: "cmo:production:bot-1:1795249520088:1:0",
+    });
+    m.getSocialPost.mockResolvedValueOnce({
+      revision: 1,
+      marketingStrategyId: "ver-2",
+    });
+    m.loadCmoProductionTurnSnapshot.mockResolvedValueOnce({
+      versionId: "ver-2",
+      approvedAtMs: 1_795_249_520_088,
+      postRevisions: { "post-new-row": 1 },
+      entryIds: ["entry-new", "ad-new"],
+    });
+    m.readCmoProduction
+      .mockResolvedValueOnce({
+        version: { id: "ver-2" },
+        approvedAt: new Date(1_795_249_520_088),
+        strategy: { ...strategy, calendar: [addedPost, addedAd] },
+        pending: [addedPost, addedAd],
+        pieceEntryIds,
+        postRevisions: new Map([["post-new-row", 1]]),
+        failedMedia: new Set(),
+      })
+      .mockResolvedValue({
+        version: { id: "ver-2" },
+        approvedAt: new Date(1_795_249_520_088),
+        strategy: {
+          ...strategy,
+          calendar: [{ ...addedPost, draft: "New patch draft." }, addedAd],
+        },
+        pending: [addedAd],
+        pieceEntryIds,
+        postRevisions: new Map([["post-new-row", 2]]),
+        failedMedia: new Set(),
+      });
+    m.generateText.mockResolvedValueOnce({
+      output: {
+        pieces: [written("post-new-row", { draft: "New patch draft." })],
+      },
+      usage: { inputTokens: 800, outputTokens: 200 },
+    });
+
+    const writerRuntime = (
+      tools: ReturnType<typeof runtime>,
+    ): Pick<RuntimeOperations, "executeTool"> => ({
+      executeTool: async (call) => tools.executeTool(call),
+    });
+
+    const rt = runtime();
+    const withCusoWork = await writeCmoMonthPieces(
+      writerRuntime(rt),
+      input,
+      authorized,
+    );
+    expect(withCusoWork.left).toBe(0);
+    expect(withCusoWork.next).toBe(
+      "Write the pieces your brief lists as yours, then report.",
+    );
+
+    // Case 2: batch.length === 0 in scoped run with no Cuso pieces left
+    m.turnFindUnique.mockResolvedValueOnce({
+      clientTurnId: "cmo:production:bot-1:1795249520088:1:0",
+    });
+    m.loadCmoProductionTurnSnapshot.mockResolvedValueOnce({
+      versionId: "ver-2",
+      approvedAtMs: 1_795_249_520_088,
+      postRevisions: {},
+      entryIds: ["entry-new"],
+    });
+    m.readCmoProduction.mockReset().mockResolvedValueOnce({
+      version: { id: "ver-2" },
+      approvedAt: new Date(1_795_249_520_088),
+      strategy: { ...strategy, calendar: [] },
+      pending: [],
+      pieceEntryIds: new Map(),
+      postRevisions: new Map(),
+      failedMedia: new Set(),
+    });
+    const alreadyDone = await writeCmoMonthPieces(
+      writerRuntime(rt),
+      input,
+      authorized,
+    );
+    expect(alreadyDone.left).toBe(0);
+    expect(alreadyDone.next).toBe(
+      "All scoped pieces are written. Report with report_update kind production and end with DONE:. Leave all other calendar entries untouched.",
+    );
+  });
+
+  it("ignores already-written social posts waiting on Core media/scheduling when checking remaining Cuso pieces and gates brief instructions on refused scoped runs", async () => {
+    const writerRuntime = (
+      tools: ReturnType<typeof runtime>,
+    ): Pick<RuntimeOperations, "executeTool"> => ({
+      executeTool: async (call) => tools.executeTool(call),
+    });
+
+    const addedMediaPost = piece("post-media-row", {
+      channel: "linkedin",
+      format: "post",
+      title: "Launch visual post",
+      visual: "Clean team workflow screenshot",
+    });
+    const writtenMediaPost: CmoPiece = {
+      ...addedMediaPost,
+      draft: "Written caption waiting on Core image rendering.",
+    };
+    const pieceEntryIds = new Map([["post-media-row", "entry-media"]]);
+
+    // Case 1: post still sits in pending awaiting Core image/scheduling (has draft + visual, not failedMedia)
+    m.turnFindUnique.mockResolvedValueOnce({
+      clientTurnId: "cmo:production:bot-1:1795249520088:1:0",
+    });
+    m.getSocialPost.mockResolvedValueOnce({
+      revision: 1,
+      marketingStrategyId: "ver-2",
+    });
+    m.loadCmoProductionTurnSnapshot.mockResolvedValueOnce({
+      versionId: "ver-2",
+      approvedAtMs: 1_795_249_520_088,
+      postRevisions: { "post-media-row": 1 },
+      entryIds: ["entry-media"],
+    });
+    m.readCmoProduction
+      .mockResolvedValueOnce({
+        version: { id: "ver-2" },
+        approvedAt: new Date(1_795_249_520_088),
+        strategy: { ...strategy, calendar: [addedMediaPost] },
+        pending: [addedMediaPost],
+        pieceEntryIds,
+        postRevisions: new Map([["post-media-row", 1]]),
+        failedMedia: new Set(),
+      })
+      .mockResolvedValue({
+        version: { id: "ver-2" },
+        approvedAt: new Date(1_795_249_520_088),
+        strategy: { ...strategy, calendar: [writtenMediaPost] },
+        pending: [writtenMediaPost],
+        pieceEntryIds,
+        postRevisions: new Map([["post-media-row", 2]]),
+        failedMedia: new Set(),
+      });
+    m.generateText.mockResolvedValueOnce({
+      output: {
+        pieces: [
+          written("post-media-row", {
+            draft: "Written caption waiting on Core image rendering.",
+            visual: "Clean team workflow screenshot",
+          }),
+        ],
+      },
+      usage: { inputTokens: 800, outputTokens: 200 },
+    });
+
+    const rt = runtime();
+    const coreWaitingResult = await writeCmoMonthPieces(
+      writerRuntime(rt),
+      input,
+      authorized,
+    );
+    expect(coreWaitingResult.left).toBe(0);
+    expect(coreWaitingResult.next).toBe(
+      "All scoped pieces are written. Report with report_update kind production and end with DONE:. Leave all other calendar entries untouched.",
+    );
+
+    // Case 2: scoped run with refused piece and no remaining Cuso brief work omits brief-piece instructions
+    m.turnFindUnique.mockResolvedValueOnce({
+      clientTurnId: "cmo:production:bot-1:1795249520088:1:0",
+    });
+    m.getSocialPost.mockResolvedValueOnce({
+      revision: 1,
+      marketingStrategyId: "ver-2",
+    });
+    m.loadCmoProductionTurnSnapshot.mockResolvedValueOnce({
+      versionId: "ver-2",
+      approvedAtMs: 1_795_249_520_088,
+      postRevisions: { "post-media-row": 1 },
+      entryIds: ["entry-media"],
+    });
+    m.readCmoProduction.mockReset().mockResolvedValue({
+      version: { id: "ver-2" },
+      approvedAt: new Date(1_795_249_520_088),
+      strategy: { ...strategy, calendar: [addedMediaPost] },
+      pending: [addedMediaPost],
+      pieceEntryIds,
+      postRevisions: new Map([["post-media-row", 1]]),
+      failedMedia: new Set(),
+    });
+    m.generateText.mockResolvedValue({
+      output: {
+        pieces: [
+          written("post-media-row", {
+            draft: "Banned draft text",
+          }),
+        ],
+      },
+      usage: { inputTokens: 800, outputTokens: 200 },
+    });
+    const refusingTools = runtime((capability) =>
+      capability === "update_social_post" ? "Use specific proof." : null,
+    );
+    const refusedResult = await writeCmoMonthPieces(
+      writerRuntime(refusingTools),
+      input,
+      authorized,
+    );
+    expect(refusedResult.refused).toHaveLength(1);
+    expect(refusedResult.next).toMatch(/Then report\.$/);
+    expect(refusedResult.next).not.toContain(
+      "write the pieces your brief lists as yours",
+    );
   });
 });
 

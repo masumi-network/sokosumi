@@ -531,6 +531,8 @@ export function cmoProductionMessage(input: {
   coreWrites?: boolean;
   /** cmo-v26: name the writing skills by id; Cuso reads each with read_skill. */
   skillsById?: boolean;
+  /** Mid-month change run scoped strictly to changed/added calendar entries. */
+  scoped?: boolean;
 }): string {
   const { strategy } = input;
   const forCore = input.coreWrites ? cmoWriterPieces(input.pending) : [];
@@ -538,10 +540,16 @@ export function cmoProductionMessage(input: {
   const batch = pending.slice(0, PIECES_PER_RUN);
   const connected = [...input.connected];
   return [
-    `Background run: make ${input.businessName}'s month`,
+    input.scoped
+      ? `Background run: make the changed pieces for ${input.businessName}`
+      : `Background run: make ${input.businessName}'s month`,
     input.topUp
-      ? "The month is made. The pieces below are new or still missing something: a piece the daily watch added for news or a holiday, one the owner changed, or a finished draft for a network connected since. Make them now, following your production skill, so they fit the month around them."
-      : "The owner approved the strategy and paid. Make every piece below now, in this run, following your production skill, so the month reads as one rather than as pieces written day by day.",
+      ? input.scoped
+        ? "The month is made. Only the changed pieces in this run need work now, following your production skill, so they fit the month around them. Leave all other calendar entries untouched."
+        : "The month is made. The pieces below are new or still missing something: a piece the daily watch added for news or a holiday, one the owner changed, or a finished draft for a network connected since. Make them now, following your production skill, so they fit the month around them."
+      : input.scoped
+        ? "Only the changed pieces in this run need work now, following your production skill, so they fit the month around them. Leave all other calendar entries untouched."
+        : "The owner approved the strategy and paid. Make every piece below now, in this run, following your production skill, so the month reads as one rather than as pieces written day by day.",
     !input.topUp && input.attempt > 1
       ? "An earlier run made part of the month; these pieces are still missing something."
       : "",
@@ -567,7 +575,9 @@ export function cmoProductionMessage(input: {
     "",
     batch.length > 0
       ? `${forCore.length > 0 ? "Pieces for you" : "Pieces"} (${batch.length}${pending.length > batch.length ? ` of ${pending.length}; the rest come in the next run` : ""}):`
-      : "",
+      : input.scoped
+        ? "There are no non-social pieces for you in this run; leave all other calendar entries untouched."
+        : "",
     ...batch.map((piece) =>
       cmoPieceLine(piece, input.failedMedia?.has(piece.id) ?? false),
     ),
@@ -1385,6 +1395,7 @@ export async function advanceCmoProduction(
     styles: referenceLibraryAvailable(),
     coreWrites: flags.coreWrites,
     skillsById: flags.skillsById,
+    ...(scopeIds ? { scoped: true } : {}),
   });
   const started = await onlyOnce(cuso.sokoBotId, runId, () =>
     startProductionRun(

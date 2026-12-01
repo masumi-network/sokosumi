@@ -2344,7 +2344,7 @@ export function withPlanFormats(save: CmoStrategySave): CmoStrategySave {
   };
 }
 
-const SOCIAL_POST_UUID_RE =
+export const SOCIAL_POST_UUID_RE =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /**
