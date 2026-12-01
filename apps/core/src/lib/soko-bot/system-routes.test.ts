@@ -382,6 +382,29 @@ describe("system turn routes", () => {
         classification: customSchedule.classification,
       }),
     ).toBe(false);
+
+    const monthlyPreset = presetClassificationResult(
+      "Monthly review",
+      systemScheduleRoute("monthly-review")!,
+    );
+    expect(
+      failedTurnRoute({
+        source: "SCHEDULE",
+        classifierVersion: monthlyPreset.version,
+        classification: monthlyPreset.classification,
+        route: "MANAGE_WORK",
+        capabilityNames: ["update_memory"],
+      })?.systemKey,
+    ).toBe("monthly-review");
+    expect(
+      failedTurnRoute({
+        source: "CHAT",
+        classifierVersion: "jev-v1",
+        classification: { route: "MANAGE_WORK", rationaleSummary: "Chat" },
+        route: "MANAGE_WORK",
+        capabilityNames: ["update_memory"],
+      })?.systemKey,
+    ).toBeUndefined();
   });
 
   it("leaves owner-written schedules to Jev", () => {

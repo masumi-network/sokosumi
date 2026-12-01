@@ -1687,18 +1687,45 @@ describe("ContextPacketBuilder on demand (v38)", () => {
       );
     }
 
-    const customWithPacket = await new ContextPacketBuilder().build({
+    const systemWithEmptyRationale = await new ContextPacketBuilder().build({
+      ...buildInput(),
+      source: "SCHEDULE",
+      classification: {
+        ...monthly.classification,
+        rationaleSummary: "",
+        requestedOutcome:
+          "Monthly review.\n\n## Last 31 days in numbers\n- Tasks: 5",
+      },
+    });
+    expect(systemWithEmptyRationale.packet.trigger.requestedOutcome).toBe(
+      "Monthly review. See the full rhythm prompt and pre-computed packet below.",
+    );
+
+    const customScheduleWithHeading = await new ContextPacketBuilder().build({
       ...buildInput(),
       source: "SCHEDULE",
       classification: {
         ...CLASSIFICATION,
         rationaleSummary: "Custom schedule",
         requestedOutcome:
-          "Run the weekly digest.\n\n## Last 31 days in numbers\n- Tasks: 5",
+          "Run the weekly digest.\n\n## Notes\nInclude action items",
       },
     });
-    expect(customWithPacket.packet.trigger.requestedOutcome).toBe(
-      "Run the weekly digest. See the full prompt and pre-computed packet below.",
+    expect(customScheduleWithHeading.packet.trigger.requestedOutcome).toBe(
+      "Run the weekly digest. ## Notes Include action items",
+    );
+
+    const chatAdminRetryWithHeading = await new ContextPacketBuilder().build({
+      ...buildInput(),
+      source: "ADMIN_RETRY",
+      classification: {
+        ...CLASSIFICATION,
+        rationaleSummary: "Operator retry on the failed turn's route.",
+        requestedOutcome: "Review this draft.\n\n## Section 1\nDetails",
+      },
+    });
+    expect(chatAdminRetryWithHeading.packet.trigger.requestedOutcome).toBe(
+      "Review this draft. ## Section 1 Details",
     );
 
     const chatWithHeading = await new ContextPacketBuilder().build({

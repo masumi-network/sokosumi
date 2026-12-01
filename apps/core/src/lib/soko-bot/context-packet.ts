@@ -218,20 +218,21 @@ function triggerRequestedOutcome(
     return raw;
   }
   if (
-    scheduleKey !== null ||
-    isSystemTurnClassification(input.classification)
+    scheduleKey === null &&
+    !isSystemTurnClassification(input.classification)
   ) {
-    const summary = input.classification.rationaleSummary.trim();
-    if (summary.length > 0) {
-      return `${summary} See the full rhythm prompt and pre-computed packet below.`;
-    }
+    return raw;
+  }
+  const summary = input.classification.rationaleSummary.trim();
+  if (summary.length > 0) {
+    return `${summary} See the full rhythm prompt and pre-computed packet below.`;
   }
   const headingMatch = SCHEDULE_PACKET_HEADING_RE.exec(raw);
   if (headingMatch && headingMatch.index > 0) {
     const lead = raw.slice(0, headingMatch.index).trim();
     return lead.length > 0
-      ? `${lead} See the full prompt and pre-computed packet below.`
-      : "See the full prompt and pre-computed packet below.";
+      ? `${lead} See the full rhythm prompt and pre-computed packet below.`
+      : "See the full rhythm prompt and pre-computed packet below.";
   }
   return raw;
 }

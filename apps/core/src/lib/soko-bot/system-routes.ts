@@ -316,6 +316,21 @@ export function matchesReservedTurnMessage(
   return turn.userMessage === message;
 }
 
+function storedSystemKey(turn: StoredSystemRoute): string | undefined {
+  if (!isStoredSystemTurnRoute(turn)) return undefined;
+  const record = turn.classification;
+  if (
+    record &&
+    typeof record === "object" &&
+    "systemKey" in record &&
+    typeof record.systemKey === "string" &&
+    record.systemKey.length > 0
+  ) {
+    return record.systemKey;
+  }
+  return undefined;
+}
+
 export function failedTurnRoute(
   failed: StoredSystemRoute & {
     route: PresetRoute["route"] | null;
@@ -324,8 +339,10 @@ export function failedTurnRoute(
 ): PresetRoute | undefined {
   if (isStoredMeetingPrep(failed)) return SYSTEM_TURN_ROUTES["meeting-prep"];
   if (!failed.route) return undefined;
+  const systemKey = storedSystemKey(failed);
   // Replays on the route the failed turn had, never a wider one.
   return {
+    ...(systemKey ? { systemKey } : {}),
     route: failed.route,
     writeScope: storedWriteScope(failed.classification),
     reason: "Operator retry on the failed turn's route.",
