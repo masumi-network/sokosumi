@@ -8,14 +8,20 @@ import { jwt } from "better-auth/plugins";
 import { emailOTP } from "better-auth/plugins/email-otp";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { getEnv, isProductionEnvironment } from "@/config/env";
+import { cmoMcpOAuthResources } from "@/lib/cmo-mcp/resource";
+import { mcpOAuthResource } from "@/lib/sokosumi-mcp/resource";
 import { expectCoreLog } from "@/test/core-log";
 import { emailCodeSignIn } from "./auth-email-code-sign-in";
 import { afterNewSession } from "./auth-new-session";
 import {
   acceptCmoPreviewCallback,
+  applyOAuthClientPolicy,
+  clientRegistrationOptions,
   handleOAuthTokenRequest,
   isRefreshTokenRotating,
   jwtKeyStoreOptions,
+  markCmoMcpRegistrationRequest,
+  narrowRegisteredOAuthClientScopes,
   oauthRefreshTokenOptions,
   signsInToCmo,
 } from "./auth-oauth-provider";
@@ -827,7 +833,7 @@ describe("answerCreatePromptWithNewSession", () => {
           tokenEndpointAuthMethod: "none",
           grantTypes: ["authorization_code", "refresh_token"],
           redirectUris: [loopbackRedirect],
-          scopes: ["openid", "cmo:mcp", "offline_access"],
+          scopes: ["cmo:mcp", "offline_access"],
           createdAt: NOW,
           updatedAt: NOW,
         },
@@ -839,7 +845,7 @@ describe("answerCreatePromptWithNewSession", () => {
           tokenEndpointAuthMethod: "none",
           grantTypes: ["authorization_code", "refresh_token"],
           redirectUris: [claudeRedirect],
-          scopes: ["openid", "cmo:mcp", "offline_access"],
+          scopes: ["cmo:mcp", "offline_access"],
           createdAt: NOW,
           updatedAt: NOW,
         },
@@ -871,7 +877,7 @@ describe("answerCreatePromptWithNewSession", () => {
       const claudeSignIn = await authorize(undefined, "", {
         clientId: "dyn-claude",
         redirectUri: claudeRedirect,
-        scope: "openid cmo:mcp offline_access",
+        scope: "cmo:mcp offline_access",
       });
       const sokosumiSignIn = await authorize(undefined, "", {
         clientId: "dyn-sokosumi",
@@ -924,5 +930,107 @@ describe("answerCreatePromptWithNewSession", () => {
 
     expect(signup.origin + signup.pathname).toBe(`${WEB}/signup`);
     expect(signup.searchParams.get("prompt")).toBe("create");
+  });
+});
+
+describe("narrowRegisteredOAuthClientScopes", () => {
+  it("persists and returns cmo:mcp + offline_access without openid for CMO MCP clients while keeping Sokosumi MCP clients unchanged", async () => {
+    const db = createDb();
+    db.oauthResource = [];
+    db.oauthClientResource = [];
+    const mcpResource = "https://auth.example.com/mcp";
+    const cmoResources = [
+      "https://mcp.cmo.xyz",
+      "https://auth.example.com/mcp/cmo",
+    ];
+    const auth = betterAuth({
+      baseURL: "https://auth.example.com",
+      basePath: "/auth",
+      secret: "test-secret-that-is-long-enough-for-better-auth",
+      database: memoryAdapter(db),
+      hooks: {
+        before: createAuthMiddleware(async (ctx) =>
+          applyOAuthClientPolicy(ctx, mcpResource, cmoResources),
+        ),
+        after: createAuthMiddleware(async (ctx) =>
+          narrowRegisteredOAuthClientScopes(ctx, cmoResources),
+        ),
+      },
+      plugins: [
+        jwt({ disableSettingJwtHeader: true }),
+        oauthProvider({
+          loginPage: "https://app.example.com/signin",
+          consentPage: "https://app.example.com/oauth/consent",
+          scopes: [
+            "openid",
+            "offline_access",
+            "sokosumi:api",
+            "sokosumi:mcp",
+            "cmo:mcp",
+          ],
+          resources: [
+            mcpOAuthResource("https://auth.example.com"),
+            ...cmoMcpOAuthResources("https://auth.example.com"),
+          ],
+          ...clientRegistrationOptions(mcpResource, cmoResources),
+        }),
+      ],
+      rateLimit: { enabled: false },
+    });
+
+    const cmoReq = new Request(
+      "https://auth.example.com/auth/oauth2/register",
+      {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          client_name: "CMO MCP Client",
+          redirect_uris: ["http://127.0.0.1:54321/callback"],
+          grant_types: ["authorization_code", "refresh_token"],
+          response_types: ["code"],
+          token_endpoint_auth_method: "none",
+        }),
+      },
+    );
+    markCmoMcpRegistrationRequest(cmoReq);
+    const cmoRes = await auth.handler(cmoReq);
+    expect(cmoRes.status).toBe(201);
+    const cmoBody = (await cmoRes.json()) as {
+      client_id: string;
+      scope: string;
+    };
+    expect(cmoBody.scope).toBe("cmo:mcp offline_access");
+    const cmoRow = db.oauthClient.find(
+      (row) => row.clientId === cmoBody.client_id,
+    );
+    expect(cmoRow?.scopes).toEqual(["cmo:mcp", "offline_access"]);
+
+    const sokosumiRes = await auth.handler(
+      new Request("https://auth.example.com/auth/oauth2/register", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          client_name: "Sokosumi MCP Client",
+          redirect_uris: ["http://127.0.0.1:54321/callback"],
+          grant_types: ["authorization_code", "refresh_token"],
+          response_types: ["code"],
+          token_endpoint_auth_method: "none",
+        }),
+      }),
+    );
+    expect(sokosumiRes.status).toBe(201);
+    const sokosumiBody = (await sokosumiRes.json()) as {
+      client_id: string;
+      scope: string;
+    };
+    expect(sokosumiBody.scope).toBe("openid sokosumi:mcp offline_access");
+    const sokosumiRow = db.oauthClient.find(
+      (row) => row.clientId === sokosumiBody.client_id,
+    );
+    expect(sokosumiRow?.scopes).toEqual([
+      "openid",
+      "sokosumi:mcp",
+      "offline_access",
+    ]);
   });
 });

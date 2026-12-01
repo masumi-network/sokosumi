@@ -254,8 +254,9 @@ export function applyOAuthClientPolicy(
  * After hook for dynamic client registration (`/oauth2/register`): narrows
  * Better Auth's persisted `oauthClient.scopes` (which otherwise stores the full
  * union of `clientRegistrationDefaultScopes`) so an ordinary Sokosumi MCP
- * client never receives `cmo:mcp` and a CMO.xyz MCP client never receives
- * `sokosumi:mcp`.
+ * client never receives `cmo:mcp` and a CMO.xyz MCP client receives only
+ * `cmo:mcp` + `offline_access` (matching `cmoMcpProtectedResourceMetadata`,
+ * without `sokosumi:mcp` or `openid`).
  */
 export async function narrowRegisteredOAuthClientScopes(
   ctx: GenericEndpointContext & {
@@ -281,7 +282,7 @@ export async function narrowRegisteredOAuthClientScopes(
     requestedScopes.includes(OAUTH_SCOPE_CMO_MCP) ||
     isCmoMcpRegistrationRequest(ctx);
   const scopedList = isCmoClient
-    ? [OAUTH_SCOPE_OPENID, OAUTH_SCOPE_CMO_MCP, OAUTH_SCOPE_OFFLINE_ACCESS]
+    ? [OAUTH_SCOPE_CMO_MCP, OAUTH_SCOPE_OFFLINE_ACCESS]
     : [OAUTH_SCOPE_OPENID, OAUTH_SCOPE_MCP, OAUTH_SCOPE_OFFLINE_ACCESS];
 
   await ctx.context.adapter.update({

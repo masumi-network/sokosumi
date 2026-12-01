@@ -95,7 +95,8 @@ describe("well-known oauth issuer metadata integration", () => {
 
     // On the dedicated CMO MCP host, RFC 9728 points to `https://mcp.cmo.xyz/auth`
     // and following it yields RFC 8414 metadata whose issuer matches and whose
-    // `scopes_supported` advertises `cmo:mcp` (never `sokosumi:mcp`).
+    // `scopes_supported` advertises `offline_access` and `cmo:mcp` (never
+    // `sokosumi:mcp` or `openid`).
     const cmoResourceMeta = (await (
       await app.request(
         "https://mcp.cmo.xyz/.well-known/oauth-protected-resource",
@@ -131,7 +132,6 @@ describe("well-known oauth issuer metadata integration", () => {
       `${authServer.issuer}/oauth2/authorize`,
     );
     expect(cmoAuthServer.scopes_supported).toEqual([
-      "openid",
       "offline_access",
       "cmo:mcp",
     ]);
@@ -159,7 +159,6 @@ describe("well-known oauth issuer metadata integration", () => {
       `${authServer.issuer}/cmo/oauth2/register`,
     );
     expect(pathCmoAuthServer.scopes_supported).toEqual([
-      "openid",
       "offline_access",
       "cmo:mcp",
     ]);

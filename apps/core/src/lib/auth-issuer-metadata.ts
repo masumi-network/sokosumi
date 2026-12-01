@@ -6,6 +6,7 @@ import {
   OAUTH_SCOPE_CMO_MCP,
   OAUTH_SCOPE_CORE_API,
   OAUTH_SCOPE_MCP,
+  OAUTH_SCOPE_OPENID,
 } from "@sokosumi/utils";
 
 import { auth } from "@/lib/auth.js";
@@ -24,9 +25,12 @@ import {
  * `scopes_supported`. Open registration refuses `sokosumi:api` (ADR 0076) and
  * forbids combining `sokosumi:mcp` with `cmo:mcp` (ADR 0088), so Sokosumi
  * discovery omits `cmo:mcp` and CMO.xyz MCP discovery (`Host: mcp.cmo.xyz` or
- * `/.well-known/oauth-authorization-server/auth/cmo`) omits `sokosumi:mcp`
- * while aligning `issuer` (RFC 8414 §3.3) and `registration_endpoint` so
- * scope-omitting RFC 7591 clients bind to the matching MCP surface.
+ * `/.well-known/oauth-authorization-server/auth/cmo`) omits `sokosumi:mcp` and
+ * `openid` (preventing Better Auth from minting an OIDC `id_token` whose `iss`
+ * mismatches CMO MCP's RFC 8414 issuer or adding Core's `userinfo` URL to
+ * `access_token.aud`) while aligning `issuer` (RFC 8414 §3.3) and
+ * `registration_endpoint` so scope-omitting RFC 7591 clients bind to the
+ * matching MCP surface.
  * Clients made on the developer page still ask for `sokosumi:api`, and CMO
  * reads it from the OpenID configuration, which keeps the full list.
  */
@@ -67,7 +71,10 @@ export async function handleOAuthAuthServerMetadata(
     ...metadata,
     ...cmoOverrides,
     scopes_supported: metadata.scopes_supported?.filter(
-      (scope) => scope !== OAUTH_SCOPE_CORE_API && scope !== otherMcpScope,
+      (scope) =>
+        scope !== OAUTH_SCOPE_CORE_API &&
+        scope !== otherMcpScope &&
+        (!isCmoMcpDiscovery || scope !== OAUTH_SCOPE_OPENID),
     ),
   });
 }

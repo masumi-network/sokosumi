@@ -957,14 +957,14 @@ describe("CMO.xyz MCP server (/mcp/cmo and https://mcp.cmo.xyz)", () => {
     );
     expect(sokosumiLinks.map((link) => link.resourceId)).toEqual([MCP]);
 
-    // 2. CMO.xyz client gets ONLY CMO resources and ZERO sokosumi:mcp
+    // 2. CMO.xyz client gets ONLY CMO resources and cmo:mcp + offline_access (ZERO sokosumi:mcp or openid)
     const cmoReg = await app.request(`${CORE}/auth/oauth2/register`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         client_name: "CMO Agent",
         redirect_uris: [REDIRECT_URI],
-        scope: `${OAUTH_SCOPE_OPENID} ${OAUTH_SCOPE_CMO_MCP} ${OAUTH_SCOPE_OFFLINE_ACCESS}`,
+        scope: `${OAUTH_SCOPE_CMO_MCP} ${OAUTH_SCOPE_OFFLINE_ACCESS}`,
       }),
     });
     expect(cmoReg.status).toBe(201);
@@ -972,8 +972,11 @@ describe("CMO.xyz MCP server (/mcp/cmo and https://mcp.cmo.xyz)", () => {
       client_id: string;
       scope: string;
     };
-    expect(cmoClient.scope).toContain(OAUTH_SCOPE_CMO_MCP);
+    expect(cmoClient.scope).toBe(
+      `${OAUTH_SCOPE_CMO_MCP} ${OAUTH_SCOPE_OFFLINE_ACCESS}`,
+    );
     expect(cmoClient.scope).not.toContain(OAUTH_SCOPE_MCP);
+    expect(cmoClient.scope).not.toContain(OAUTH_SCOPE_OPENID);
     const cmoLinks = h.store.oauthClientResource.filter(
       (link) => link.clientId === cmoClient.client_id,
     );
@@ -1074,7 +1077,7 @@ describe("CMO.xyz MCP server (/mcp/cmo and https://mcp.cmo.xyz)", () => {
 
     // 5. cmo:mcp OAuth JWT (aud: /mcp/cmo) is ACCEPTED on /mcp/cmo and REJECTED on /mcp and /v1/**
     const cmoMcpJwt = await issueOAuthAccessToken({
-      scope: `${OAUTH_SCOPE_OPENID} ${OAUTH_SCOPE_CMO_MCP} ${OAUTH_SCOPE_OFFLINE_ACCESS}`,
+      scope: `${OAUTH_SCOPE_CMO_MCP} ${OAUTH_SCOPE_OFFLINE_ACCESS}`,
       resource: CMO_MCP,
     });
     const cmoWithCmoJwt = await postCmoMcp(
@@ -1430,7 +1433,7 @@ describe("CMO.xyz MCP server (/mcp/cmo and https://mcp.cmo.xyz)", () => {
 
     // 10. OAuth owner can list & revoke issued agent tokens via cuso_agent_tokens
     const cmoJwt = await issueOAuthAccessToken({
-      scope: `${OAUTH_SCOPE_OPENID} ${OAUTH_SCOPE_CMO_MCP} ${OAUTH_SCOPE_OFFLINE_ACCESS}`,
+      scope: `${OAUTH_SCOPE_CMO_MCP} ${OAUTH_SCOPE_OFFLINE_ACCESS}`,
       resource: CMO_MCP,
     });
     const listTokensRes = await postCmoMcp(
@@ -1499,7 +1502,11 @@ describe("CMO.xyz MCP server (/mcp/cmo and https://mcp.cmo.xyz)", () => {
       scopes_supported: string[];
     };
     expect(asMeta.issuer).toBe(prm.authorization_servers[0]);
-    expect(asMeta.scopes_supported).toContain(OAUTH_SCOPE_CMO_MCP);
+    expect(asMeta.scopes_supported).toEqual([
+      OAUTH_SCOPE_OFFLINE_ACCESS,
+      OAUTH_SCOPE_CMO_MCP,
+    ]);
+    expect(asMeta.scopes_supported).not.toContain(OAUTH_SCOPE_OPENID);
     expect(asMeta.scopes_supported).not.toContain(OAUTH_SCOPE_MCP);
     expect(asMeta.scopes_supported).not.toContain("sokosumi:api");
 
@@ -1534,7 +1541,10 @@ describe("CMO.xyz MCP server (/mcp/cmo and https://mcp.cmo.xyz)", () => {
         client_id: string;
         scope: string;
       };
-      expect(registered.scope).toContain(OAUTH_SCOPE_CMO_MCP);
+      expect(registered.scope).toBe(
+        `${OAUTH_SCOPE_CMO_MCP} ${OAUTH_SCOPE_OFFLINE_ACCESS}`,
+      );
+      expect(registered.scope).not.toContain(OAUTH_SCOPE_OPENID);
       expect(registered.scope).not.toContain(OAUTH_SCOPE_MCP);
 
       const verifier = `verifier-${input.clientName.replace(/\s+/g, "-")}-1234567890abcdef`;
@@ -1595,9 +1605,15 @@ describe("CMO.xyz MCP server (/mcp/cmo and https://mcp.cmo.xyz)", () => {
         }).toString(),
       });
       expect(tokenRes.status).toBe(200);
-      const tokens = (await tokenRes.json()) as { access_token: string };
+      const tokens = (await tokenRes.json()) as {
+        access_token: string;
+        refresh_token?: string;
+        id_token?: string;
+      };
       return {
         accessToken: tokens.access_token,
+        refreshToken: tokens.refresh_token,
+        idToken: tokens.id_token,
         clientId: registered.client_id,
       };
     };
@@ -1633,6 +1649,15 @@ describe("CMO.xyz MCP server (/mcp/cmo and https://mcp.cmo.xyz)", () => {
       tokenEndpoint: asMeta.token_endpoint,
       expectedIssuer: asMeta.issuer,
     });
+    expect(codexFlow.idToken).toBeUndefined();
+    expect(codexFlow.refreshToken).toBeTruthy();
+    const codexAccessPayload = JSON.parse(
+      Buffer.from(
+        codexFlow.accessToken.split(".")[1] ?? "",
+        "base64url",
+      ).toString("utf8"),
+    ) as { aud?: unknown };
+    expect(codexAccessPayload.aud).toBe("https://mcp.cmo.xyz");
     const codexCall = await postCmoMcp(
       { method: "tools/call", params: { name: "cuso_list", arguments: {} } },
       {
@@ -1675,7 +1700,11 @@ describe("CMO.xyz MCP server (/mcp/cmo and https://mcp.cmo.xyz)", () => {
       scopes_supported: string[];
     };
     expect(pathAsMeta.issuer).toBe(`${CORE}/auth/cmo`);
-    expect(pathAsMeta.scopes_supported).toContain(OAUTH_SCOPE_CMO_MCP);
+    expect(pathAsMeta.scopes_supported).toEqual([
+      OAUTH_SCOPE_OFFLINE_ACCESS,
+      OAUTH_SCOPE_CMO_MCP,
+    ]);
+    expect(pathAsMeta.scopes_supported).not.toContain(OAUTH_SCOPE_OPENID);
     expect(pathAsMeta.scopes_supported).not.toContain(OAUTH_SCOPE_MCP);
     const pathFlow = await completeOAuthFlow({
       clientName: "Path CMO Client",
