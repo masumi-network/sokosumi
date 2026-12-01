@@ -5639,7 +5639,7 @@ model TaskEvent {
   sokoBotId String?  @db.Uuid
   sokoBot   SokoBot? @relation(fields: [sokoBotId], references: [id], onDelete: SetNull)
 
-  transactionId String?
+  transactionId String? @ignore
 
   /// "mainnet" or "preprod": the Network of this event's charge. It stays
   /// when the Transaction is deleted and `transactionId` is cleared. Null on
