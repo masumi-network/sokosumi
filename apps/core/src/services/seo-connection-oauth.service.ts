@@ -249,8 +249,14 @@ async function verifyAccount(intent: {
   // Still activating: a retry can succeed. Any other state ends this approval: only new consent helps.
   if (account.status === "INITIALIZING" || account.status === "INITIATED")
     throw conflict("The SEO connection is not active yet");
-  if (account.status !== "ACTIVE")
+  if (account.status !== "ACTIVE") {
+    // Close the attempt, so the status stops offering a retry that cannot succeed.
+    await prisma.seoConnectionIntent.updateMany({
+      where: { connectionId: intent.connectionId, finalizedAt: null },
+      data: { expiresAt: new Date() },
+    });
     throw unprocessableEntity("The SEO connection approval failed");
+  }
 }
 
 export async function finalizeSeoConnection(

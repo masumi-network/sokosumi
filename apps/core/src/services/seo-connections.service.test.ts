@@ -355,11 +355,21 @@ describe("native SEO connection ownership", () => {
         connectorUserId: identity,
         status,
       });
+    const closed = { data: { expiresAt: expect.any(Date) } };
     account("INITIATED");
     await expect(callback()).rejects.toMatchObject({ status: 409 });
+    expect(m.redeemed).not.toHaveBeenCalledWith(
+      expect.objectContaining(closed),
+    );
     for (const status of ["FAILED", "EXPIRED", "INACTIVE"]) {
       account(status);
+      m.redeemed.mockClear();
       await expect(callback()).rejects.toMatchObject({ status: 422 });
+      // The failed attempt closes, so the status stops offering its retry.
+      expect(m.redeemed).toHaveBeenCalledWith({
+        where: { connectionId: "ca-google", finalizedAt: null },
+        ...closed,
+      });
     }
   });
 
