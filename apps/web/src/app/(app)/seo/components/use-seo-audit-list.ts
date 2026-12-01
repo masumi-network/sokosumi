@@ -119,7 +119,7 @@ export function useSeoAuditList(
     enabled: !!session?.user.id,
     retry: (failures, error) =>
       !isPermanent(error) && failures < TRANSIENT_RETRIES,
-    // A failed read keeps the last rows and reads again while their check is open; the check's own age ends it.
+    // A failed read keeps the last rows and reads again while they hold a check slot or a young open check.
     refetchInterval: (state) =>
       isPermanent(state.state.error)
         ? false

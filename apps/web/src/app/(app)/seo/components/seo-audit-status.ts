@@ -33,19 +33,19 @@ export function seoAuditCheckState(
 export const SEO_AUDIT_LIST_REFRESH_MS = 15_000;
 
 /**
- * When the Audit list reads again: only while an Audit's newest check is still open. A late check keeps the reads
- * going, as the Audit page does while the check blocks a new one, so the list shows its end.
+ * When the Audit list reads again: while an Audit holds a check slot, also through a sibling of its newest check, or
+ * while its newest check is open and younger than the longest check. A late check alone does not keep the reads
+ * going: Core frees the slot when its Task ends, and a Task that ended without a result never ends the check.
  */
 export function seoAuditListRefetchMs(
-  audits: Pick<SeoAuditSummary, "lastCheck">[],
+  audits: Pick<SeoAuditSummary, "lastCheck" | "hasActiveCheck">[],
   now: Date,
 ): number | false {
   return audits.some(
-    ({ lastCheck }) =>
-      lastCheck &&
-      ["queued", "running", "late"].includes(
-        seoAuditCheckState(lastCheck, now),
-      ),
+    ({ lastCheck, hasActiveCheck }) =>
+      hasActiveCheck ||
+      (lastCheck &&
+        ["queued", "running"].includes(seoAuditCheckState(lastCheck, now))),
   )
     ? SEO_AUDIT_LIST_REFRESH_MS
     : false;

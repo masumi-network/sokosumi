@@ -15230,6 +15230,10 @@ export type SeoAuditSummary = {
     projectId: string | null;
     pageCount: number;
     lastCheck: SeoAuditLastCheck | null;
+    /**
+     * A check of the Audit holds its check slot: its Task is open and not archived. Any check counts, not only the newest.
+     */
+    hasActiveCheck: boolean;
     createdAt: Date;
     updatedAt: Date;
 };

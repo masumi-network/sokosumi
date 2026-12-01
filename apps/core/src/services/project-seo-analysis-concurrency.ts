@@ -52,6 +52,10 @@ export async function requireNoActiveSeoAnalysis(
     );
 }
 
+/** The slot rule: a check holds its owner's slot while its Task is open and not archived. */
+const SEO_SLOT_TASK = PrismaRaw.sql`t."archivedAt" IS NULL
+      AND t.status::text NOT IN (${PrismaRaw.join(SEO_INACTIVE_TASK_STATUSES)})`;
+
 type ActiveSeoAnalysisRow = {
   id: string;
   kind: string;
@@ -76,8 +80,7 @@ async function activeSeoAnalyses(
     SELECT a.id, a.kind, a.status, t.id AS "taskId", t.status::text AS "taskStatus", a."pageIds", a."createdAt"
     FROM ${sharedTable("project_seo_analysis")} a
     JOIN ${sharedTable("task")} t ON t.id = a."taskId"
-    WHERE ${owner} AND t."archivedAt" IS NULL
-      AND t.status::text NOT IN (${PrismaRaw.join(SEO_INACTIVE_TASK_STATUSES)})
+    WHERE ${owner} AND ${SEO_SLOT_TASK}
       AND ${ignoreTaskId ? PrismaRaw.sql`t.id <> ${ignoreTaskId}` : PrismaRaw.sql`TRUE`}
   `;
 }
@@ -89,6 +92,21 @@ export async function hasActiveSeoAnalysis(
   ignoreTaskId?: string,
 ): Promise<boolean> {
   return (await activeSeoAnalyses(db, actor, ignoreTaskId)).length > 0;
+}
+
+/** The Audits among `auditIds` that hold a check slot, by the rule of `requireNoActiveSeoAnalysis`, in one read. */
+export async function seoAuditsWithActiveCheck(
+  db: Pick<Prisma.TransactionClient, "$queryRaw">,
+  auditIds: string[],
+): Promise<Set<string>> {
+  if (!auditIds.length) return new Set();
+  const rows = await db.$queryRaw<Array<{ auditId: string }>>`
+    SELECT DISTINCT a."auditId"
+    FROM ${sharedTable("project_seo_analysis")} a
+    JOIN ${sharedTable("task")} t ON t.id = a."taskId"
+    WHERE a."auditId" = ANY(${auditIds}::uuid[]) AND a."projectId" IS NULL AND ${SEO_SLOT_TASK}
+  `;
+  return new Set(rows.map((row) => row.auditId));
 }
 
 /**

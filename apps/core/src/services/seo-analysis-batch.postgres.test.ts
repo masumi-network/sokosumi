@@ -656,6 +656,38 @@ describe.skipIf(!enabled)("SEO focus-page full audits", () => {
     expect(read[0]?.request).toHaveProperty("batch");
   });
 
+  it("tells the Audit list that a sibling of a finished newest check holds the slot", async () => {
+    expect((await request(fullAudit())).status).toBe(200);
+    const rows = await analyses();
+    const running = rows.find((row) => row.kind === "audit_full")!;
+    await prisma.projectSeoAnalysis.updateMany({
+      where: { auditId },
+      data: { status: "completed" },
+    });
+    await prisma.task.updateMany({
+      where: { workspaceId, id: { not: running.taskId! } },
+      data: { status: "COMPLETED" },
+    });
+    await prisma.task.update({
+      where: { id: running.taskId! },
+      data: { status: "RUNNING" },
+    });
+    const listed = async () =>
+      (await listSeoAudits(actor, {})).audits.find(
+        (audit) => audit.id === auditId,
+      );
+
+    expect(await listed()).toMatchObject({
+      lastCheck: { status: "completed" },
+      hasActiveCheck: true,
+    });
+    await prisma.task.update({
+      where: { id: running.taskId! },
+      data: { archivedAt: new Date() },
+    });
+    expect(await listed()).toMatchObject({ hasActiveCheck: false });
+  });
+
   it("fails the open checks of archived Tasks on every surface", async () => {
     expect((await request(fullAudit())).status).toBe(200);
     await prisma.task.updateMany({

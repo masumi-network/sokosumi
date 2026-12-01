@@ -33,7 +33,10 @@ describe("seoAuditCheckState", () => {
 });
 
 describe("seoAuditListRefetchMs", () => {
-  const audit = (lastCheck: SeoAuditLastCheck | null) => ({ lastCheck });
+  const audit = (
+    lastCheck: SeoAuditLastCheck | null,
+    hasActiveCheck = false,
+  ) => ({ lastCheck, hasActiveCheck });
 
   it("reads the list again while any Audit has a requested or running check", () => {
     expect(
@@ -47,12 +50,21 @@ describe("seoAuditListRefetchMs", () => {
     );
   });
 
-  it("keeps reading while a late check can still block the Audit", () => {
+  it("keeps reading while a sibling of a finished newest check holds the slot", () => {
+    expect(
+      seoAuditListRefetchMs([audit(check("completed"), true)], after(1)),
+    ).toBe(SEO_AUDIT_LIST_REFRESH_MS);
+    expect(
+      seoAuditListRefetchMs([audit(check("running"), true)], after(600)),
+    ).toBe(SEO_AUDIT_LIST_REFRESH_MS);
+  });
+
+  it("stops at a late check that holds no slot", () => {
     expect(seoAuditListRefetchMs([audit(check("running"))], after(180))).toBe(
-      SEO_AUDIT_LIST_REFRESH_MS,
+      false,
     );
     expect(seoAuditListRefetchMs([audit(check("requested"))], after(600))).toBe(
-      SEO_AUDIT_LIST_REFRESH_MS,
+      false,
     );
   });
 

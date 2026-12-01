@@ -62961,6 +62961,10 @@ export const SeoAuditSummarySchema = {
                 }
             ]
         },
+        hasActiveCheck: {
+            type: 'boolean',
+            description: 'A check of the Audit holds its check slot: its Task is open and not archived. Any check counts, not only the newest.'
+        },
         createdAt: {
             type: 'string',
             format: 'date-time',
@@ -62978,6 +62982,7 @@ export const SeoAuditSummarySchema = {
         'projectId',
         'pageCount',
         'lastCheck',
+        'hasActiveCheck',
         'createdAt',
         'updatedAt'
     ]

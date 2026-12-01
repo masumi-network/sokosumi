@@ -23,6 +23,10 @@ export const seoAuditSummarySchema = z
     pageCount: z.number().int().nonnegative(),
     // The union, not `.nullable()`: the generated transformer then skips a null instead of reading its dates.
     lastCheck: z.union([seoAuditLastCheckSchema, z.null()]),
+    hasActiveCheck: z.boolean().openapi({
+      description:
+        "A check of the Audit holds its check slot: its Task is open and not archived. Any check counts, not only the newest.",
+    }),
     createdAt: dateTimeSchema,
     updatedAt: dateTimeSchema,
   })

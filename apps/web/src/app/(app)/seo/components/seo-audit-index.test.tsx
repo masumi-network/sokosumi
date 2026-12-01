@@ -38,6 +38,7 @@ const AUDIT: SeoAuditSummary = {
   projectId: null,
   pageCount: 1,
   lastCheck: null,
+  hasActiveCheck: false,
   createdAt: new Date("2026-01-02T12:00:00Z"),
   updatedAt: new Date("2026-01-02T12:00:00Z"),
 };
