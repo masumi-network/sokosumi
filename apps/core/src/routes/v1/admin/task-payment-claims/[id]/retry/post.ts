@@ -43,8 +43,13 @@ const route = createRoute({
     ),
     401: jsonErrorResponse("Unauthorized"),
     403: jsonErrorResponse("Forbidden"),
-    409: jsonErrorResponse("Conflict - claim is not available for review"),
+    409: jsonErrorResponse(
+      "Conflict - claim is not available for review; or, on Preprod, Preprod's generation changed during the request (kind soko_bot_network_stale)",
+    ),
     422: jsonErrorResponse("Unprocessable Entity - validation failed"),
+    503: jsonErrorResponse(
+      "Service Unavailable - Preprod's state could not be read (kind preprod_control_unavailable); try again later",
+    ),
   },
 });
 

@@ -203,6 +203,8 @@ const CASE_TIMEOUT = 60_000;
 const LEASE_MS = 2 * 60 * 1_000;
 const LIST = "/v1/admin/task-payment-claims";
 const NOT_AVAILABLE = "Task payment claim is not available for review";
+const LOST =
+  "Task payment claim was changed by another action; this request did not close it";
 const UNREADABLE = "Could not read the Preprod pause and generation";
 const TOOLS = ["retry", "resolve", "refund"] as const;
 type Tool = (typeof TOOLS)[number];
@@ -216,7 +218,6 @@ let twinPayer: { id: string; workspaceId: string };
 /** A second Preprod payer. */
 let otherPayer: { id: string; workspaceId: string };
 let coworker: { id: string; token: string };
-const preprodSchema = () => `"${testSchemaNames().DATABASE_SCHEMA_PREPROD}"`;
 
 /** The stored terms of a claim. */
 function terms(reference: string, amount = "1") {
@@ -300,8 +301,11 @@ async function pair(seed: Seed = {}) {
   return { id, reference };
 }
 
-async function event(taskId: string) {
-  const created = await prisma.taskEvent.create({ data: { taskId } });
+/** A Task event; with a Coworker, the one that recorded it. */
+async function event(taskId: string, coworkerId?: string) {
+  const created = await prisma.taskEvent.create({
+    data: { taskId, ...(coworkerId && { coworkerId }) },
+  });
   seeded.events.push(created.id);
   return created.id;
 }
@@ -337,6 +341,7 @@ async function request(
     network?: Network | null;
     reason?: string;
     signal?: AbortSignal;
+    headers?: Record<string, string>;
   } = {},
 ) {
   const { method = "POST", network = "preprod" } = options;
@@ -348,6 +353,7 @@ async function request(
       authorization: `Bearer ${options.token ?? operator.token}`,
       ...(network && { [NETWORK_HEADER]: network }),
       ...(method === "POST" && { "content-type": "application/json" }),
+      ...options.headers,
     },
     ...(method === "POST" && {
       body: JSON.stringify({ reason: options.reason ?? "checked the node" }),
@@ -371,35 +377,141 @@ const tool = (name: Tool, id: string, network: Network | null = "preprod") =>
 /** A lease taken this long ago is still the holder's. */
 const fresh = () => new Date(Date.now() - 1_000);
 
-/**
- * Whether each write of the request that names Preprod's schema sits in a
- * transaction whose first statements bind the pause key, then the generation
- * key, before any statement that binds the claim's id.
- */
-function fencedWrites(recorded: ReturnType<typeof recordStatements>) {
-  const { statements, texts, clients } = recorded;
-  const schema = preprodSchema();
-  return texts.flatMap((text, at) => {
-    if (!/^\s*(INSERT|UPDATE|DELETE)\b/i.test(text) || !text.includes(schema))
-      return [];
-    const own = (index: number) => clients[index] === clients[at];
-    let begin = at - 1;
-    while (begin >= 0 && !(own(begin) && texts[begin]?.trim() === "BEGIN"))
-      begin -= 1;
-    const inside = statements
-      .slice(begin + 1, at + 1)
-      .map((bound, offset) => ({ bound, index: begin + 1 + offset }))
-      .filter(({ index }) => own(index));
-    return [
-      {
-        write: text.trim().split(/\s+/).slice(0, 3).join(" "),
-        fenced:
-          begin >= 0 &&
-          inside[0]?.bound.includes(PREPROD_PAUSE_KEY) === true &&
-          inside[1]?.bound.includes(PREPROD_GENERATION_KEY) === true,
-      },
-    ];
+/** Another Coworker of a vendor, with the capability to read Tasks. */
+async function coworkerKey(vendorId: string) {
+  const { generateCoworkerApiKeyToken, hashApiKey } = await import(
+    "@/lib/coworker-api-key"
+  );
+  const row = await prisma.coworker.create({
+    data: {
+      name: "Sibling fixture",
+      slug: `sibling-${uuidv7()}`,
+      vendorId,
+      capabilities: ["tasks"],
+      isWhitelisted: true,
+    },
   });
+  const token = generateCoworkerApiKeyToken();
+  await prisma.coworkerApiKey.create({
+    data: {
+      coworkerId: row.id,
+      keyHash: await hashApiKey(token),
+      keyStart: token.slice(0, 12),
+    },
+  });
+  return { id: row.id, token };
+}
+
+/** The claim's lease, if taken, ran out. */
+const expireLease = (id: string) =>
+  networkDb("preprod").taskPaymentClaim.updateMany({
+    where: { id, processingStartedAt: { not: null } },
+    data: { processingStartedAt: new Date(Date.now() - LEASE_MS - 1_000) },
+  });
+
+/** Transaction control, which PostgreSQL does not plan. */
+const isControl = (text: string) =>
+  /^(BEGIN|COMMIT|ROLLBACK)\b/i.test(text.trim());
+
+/** The tables PostgreSQL plans a statement to write, as `schema.table`. */
+async function plannedWrites(text: string) {
+  const planner = await client();
+  try {
+    const { rows } = await planner.query(
+      `EXPLAIN (GENERIC_PLAN, VERBOSE, FORMAT JSON) ${text}`,
+    );
+    const writes: string[] = [];
+    const walk = (plan: Record<string, unknown>) => {
+      if (plan["Node Type"] === "ModifyTable")
+        writes.push(`${String(plan.Schema)}.${String(plan["Relation Name"])}`);
+      for (const child of (plan.Plans as Record<string, unknown>[]) ?? [])
+        walk(child);
+    };
+    for (const entry of rows[0]["QUERY PLAN"] as { Plan: object }[])
+      walk(entry.Plan as Record<string, unknown>);
+    return writes;
+  } finally {
+    await planner.end();
+  }
+}
+
+/**
+ * Each statement of the request that PostgreSQL plans to write a table of
+ * Preprod's schema, and whether it ran inside an open transaction of its own
+ * connection (from its BEGIN to its COMMIT or ROLLBACK) whose first two
+ * statements bind the pause key and then the generation key.
+ */
+async function fencedWrites(recorded: ReturnType<typeof recordStatements>) {
+  const { statements, texts, clients } = recorded;
+  const schema = testSchemaNames().DATABASE_SCHEMA_PREPROD;
+  const open = new Map<unknown, number[]>();
+  const plans = new Map<string, string[]>();
+  const found: { tables: string[]; fenced: boolean }[] = [];
+  for (const [at, text] of texts.entries()) {
+    const connection = clients[at];
+    if (/^BEGIN\b/i.test(text.trim())) {
+      open.set(connection, []);
+      continue;
+    }
+    if (isControl(text)) {
+      open.delete(connection);
+      continue;
+    }
+    const inside = open.get(connection);
+    inside?.push(at);
+    if (!plans.has(text)) plans.set(text, await plannedWrites(text));
+    const tables = (plans.get(text) ?? []).filter((table) =>
+      table.startsWith(`${schema}.`),
+    );
+    if (tables.length === 0) continue;
+    const [pauseAt, generationAt] = inside ?? [];
+    found.push({
+      tables,
+      fenced:
+        pauseAt !== undefined &&
+        generationAt !== undefined &&
+        statements[pauseAt]?.includes(PREPROD_PAUSE_KEY) === true &&
+        statements[generationAt]?.includes(PREPROD_GENERATION_KEY) === true,
+    });
+  }
+  return found;
+}
+
+/**
+ * Runs `change` once on another connection right after the COMMIT of the
+ * action row's transaction (the second fence) returns from PostgreSQL, before
+ * the service receives it.
+ */
+function afterActionCommit(change: () => Promise<void>) {
+  let actionPid: number | undefined;
+  outside.afterStamp = {
+    nth: 2,
+    reached: (pid) => {
+      actionPid = pid;
+    },
+    release: Promise.resolve(),
+  };
+  const query = Client.prototype.query;
+  return vi.spyOn(Client.prototype, "query").mockImplementation(function (
+    this: Client,
+    ...args: unknown[]
+  ) {
+    const sent = (query as (...a: unknown[]) => unknown).apply(this, args);
+    const first = args[0] as string | { text?: string };
+    const text = typeof first === "string" ? first : (first?.text ?? "");
+    if (
+      typeof args.at(-1) === "function" ||
+      text.trim() !== "COMMIT" ||
+      actionPid === undefined ||
+      (this as unknown as { processID: number }).processID !== actionPid
+    )
+      return sent;
+    actionPid = undefined;
+    return (sent as Promise<unknown>).then(async (result) => {
+      await change();
+      return result;
+    });
+  } as never);
 }
 
 beforeAll(async () => {
@@ -526,18 +638,34 @@ describe.runIf(enabled)("Preprod claims for the operator", () => {
   );
 
   it.each([
-    ["the generation is not a count", "open", "x"],
-    ["the pause row holds no stored value", "maybe", "10"],
+    ["the generation is not a count", "open", "x", false],
+    ["the pause row holds no stored value", "maybe", "10", false],
+    ["the pause row is missing", null, "10", false],
+    [
+      "the generation is not a count, repaired before the first write",
+      "open",
+      "x",
+      true,
+    ],
+    [
+      "the pause row holds no stored value, repaired before the first write",
+      "maybe",
+      "10",
+      true,
+    ],
   ] as const)(
     "answers each tool 503 while Preprod's state cannot be read at the start (%s), and writes nothing",
-    async (_label, pause, generation) => {
+    async (_label, pause, generation, repaired) => {
       const { id } = await pair();
       const claim = await claimOf("preprod", id);
       const twin = await claimOf("mainnet", id);
       const before = await ledgers();
-      await setControl(pause, generation);
       expectCoreLog("error", UNREADABLE, TOOLS.length);
       for (const name of TOOLS) {
+        await setControl(pause, generation);
+        // Repaired to open at the same generation right after the start's
+        // read: the start's answer stands.
+        if (repaired) outside.afterControlRead = () => setControl("open", "10");
         outside.stamps = 0;
         const answer = await tool(name, id);
         expect([name, answer.status, answer.body.kind]).toEqual([
@@ -545,9 +673,8 @@ describe.runIf(enabled)("Preprod claims for the operator", () => {
           503,
           "preprod_control_unavailable",
         ]);
-        // `x`: refused at the start, before any fence. A pause row of other
-        // text reads as paused at the start; the lease's fence refuses it.
-        expect(outside.stamps).toBe(generation === "x" ? 0 : 1);
+        // Refused at the start, before any fence.
+        expect(outside.stamps).toBe(0);
       }
       expect(outside.node).toEqual([]);
       expect(await claimOf("preprod", id)).toEqual(claim);
@@ -809,32 +936,49 @@ describe.runIf(enabled)("Preprod claims for the operator", () => {
       expect(outside.node).toEqual(
         ending.node.map((call) => ({ network: "preprod", call, reference })),
       );
-      const writes = fencedWrites(recorded);
+      const writes = await fencedWrites(recorded);
       // One fenced transaction for the retry (its reset and its action row);
-      // three for resolve and refund: the lease, the action row, the close.
-      expect(outside.stamps).toBe(ending.tool === "retry" ? 1 : 3);
+      // three for refund and for a resolve that asks nobody: the lease, the
+      // action row, the close; a resolve that looks up checks once more
+      // before the lookup.
+      expect(outside.stamps).toBe(
+        ending.tool === "retry" ? 1 : ending.node.length > 0 ? 4 : 3,
+      );
       expect(writes.length).toBeGreaterThan(0);
       expect(writes.filter((write) => !write.fenced)).toEqual([]);
 
-      // Row 10: the same action again writes nothing and asks nobody.
+      // Row 10: the same action again, by the same operator with the same
+      // reason, writes nothing and asks nobody.
       const after = await claimOf("preprod", id);
       outside.node.length = 0;
-      const again = await request(`${LIST}/${id}/${ending.tool}`, {
-        reason: "again",
-      });
-      if (ending.name === "resolve, the lookup is uncertain") {
-        // Still held for review, and not leased: a second resolve may look up.
-        expect(again.status).toBe(200);
-        return;
-      }
-      if (ending.name === "resolve, the stored payload does not parse") {
-        expect(again.status).toBe(200);
-        expect(outside.node).toEqual([]);
-        return;
-      }
+      const again = await request(`${LIST}/${id}/${ending.tool}`, { reason });
       expect([again.status, again.body.message]).toEqual([409, NOT_AVAILABLE]);
       expect(await claimOf("preprod", id)).toEqual(after);
       expect(await actionsOf("preprod", id)).toHaveLength(1);
+      expect(outside.node).toEqual([]);
+      // Held for review: another reason is a new review decision, recorded
+      // and acted on once; repeated, it is refused again.
+      const held = ending.claim.status === "PENDING" && ending.tool !== "retry";
+      const otherReason = "operator checked again";
+      const decided = await request(`${LIST}/${id}/${ending.tool}`, {
+        reason: otherReason,
+      });
+      expect(decided.status).toBe(held ? 200 : 409);
+      expect(await actionsOf("preprod", id)).toHaveLength(held ? 2 : 1);
+      expect(outside.node).toEqual(
+        held
+          ? ending.node.map((call) => ({ network: "preprod", call, reference }))
+          : [],
+      );
+      outside.node.length = 0;
+      const replayed = await request(`${LIST}/${id}/${ending.tool}`, {
+        reason: otherReason,
+      });
+      expect([replayed.status, replayed.body.message]).toEqual([
+        409,
+        NOT_AVAILABLE,
+      ]);
+      expect(await actionsOf("preprod", id)).toHaveLength(held ? 2 : 1);
       expect(outside.node).toEqual([]);
     },
     CASE_TIMEOUT,
@@ -908,11 +1052,22 @@ describe.runIf(enabled)("Preprod claims for the operator", () => {
   );
 
   // Row 8: each write of each tool, with the change committed just before its
-  // fence: the write is not made, and the request says why.
-  const writesOf: Record<Tool, string[]> = {
-    retry: ["reset and action row"],
-    resolve: ["lease", "action row", "close after the node"],
-    refund: ["lease", "action row", "close"],
+  // fence: the write is not made, and the request says why. Each fence with
+  // the node calls made before it: resolve's third is its check before the
+  // lookup, after the action row committed, so no lookup follows.
+  const writesOf: Record<Tool, [string, number][]> = {
+    retry: [["reset and action row", 0]],
+    resolve: [
+      ["lease", 0],
+      ["action row", 0],
+      ["check before the lookup", 0],
+      ["close after the node", 1],
+    ],
+    refund: [
+      ["lease", 0],
+      ["action row", 0],
+      ["close", 0],
+    ],
   };
   const changes = [
     ["the generation raised", 409, "soko_bot_network_stale"],
@@ -921,16 +1076,16 @@ describe.runIf(enabled)("Preprod claims for the operator", () => {
   ] as const;
   it.each(
     TOOLS.flatMap((name) =>
-      writesOf[name].flatMap((write, index) =>
+      writesOf[name].flatMap(([write, calls], index) =>
         changes.map(
           ([change, status, kind]) =>
-            [name, write, change, index + 1, status, kind] as const,
+            [name, write, change, index + 1, calls, status, kind] as const,
         ),
       ),
     ),
   )(
     "%s, %s with %s first: nothing written by it, no further node call, and a later resolve at the same generation recovers",
-    async (name, _write, change, nth, status, kind) => {
+    async (name, _write, change, nth, calls, status, kind) => {
       const { id, reference } = await pair();
       const twin = await claimOf("mainnet", id);
       const before = await ledgers();
@@ -956,7 +1111,7 @@ describe.runIf(enabled)("Preprod claims for the operator", () => {
       expect(outside.beforeStamp).toBeNull();
       expect(await claimOf("preprod", id)).toEqual(atWrite);
       expect(await actionsOf("preprod", id)).toEqual(actionsAtWrite);
-      expect(outside.node).toHaveLength(nodeAtWrite);
+      expect([nodeAtWrite, outside.node.length]).toEqual([calls, calls]);
       expect(await claimOf("mainnet", id)).toEqual(twin);
       expect(await ledgers()).toEqual(before);
 
@@ -989,6 +1144,7 @@ describe.runIf(enabled)("Preprod claims for the operator", () => {
       ...TOOLS.map(
         (name) => [name, "after the start, before the lease"] as const,
       ),
+      ["resolve", "after the action row's COMMIT, before the lookup"] as const,
       ["resolve", "at the node, after the action row"] as const,
     ].flatMap(([name, at]) =>
       changes.map(
@@ -1010,16 +1166,26 @@ describe.runIf(enabled)("Preprod claims for the operator", () => {
           await setControl(null, "10");
         else await setControl("open", "x");
       };
+      const spy =
+        at === "after the action row's COMMIT, before the lookup"
+          ? afterActionCommit(apply)
+          : undefined;
       if (at === "at the node, after the action row") outside.atNode = apply;
-      else outside.afterControlRead = apply;
+      else if (!spy) outside.afterControlRead = apply;
       if (status === 503) expectCoreLog("error", UNREADABLE);
-      const answer = await tool(name, id);
+      let answer: Awaited<ReturnType<typeof request>>;
+      try {
+        answer = await tool(name, id);
+      } finally {
+        spy?.mockRestore();
+      }
       expect([answer.status, answer.body.kind]).toEqual([status, kind]);
       expect(await claimOf("preprod", id)).toEqual(before);
       expect(await actionsOf("preprod", id)).toEqual(actionsBefore);
       expect(outside.node).toHaveLength(
         at === "at the node, after the action row" ? 1 : 0,
       );
+      if (spy) expect(actionsBefore).toHaveLength(1);
       expect(await claimOf("mainnet", id)).toEqual(twin);
     },
     CASE_TIMEOUT,
@@ -1087,6 +1253,173 @@ describe.runIf(enabled)("Preprod claims for the operator", () => {
           (await actionsOf("preprod", id)).map((row) => row.action),
         ).toEqual([second]);
       }
+    },
+    CASE_TIMEOUT,
+  );
+
+  it.each(["resolve", "refund"] as const)(
+    "%s whose lease ran out and was taken over before its action row: 409, no action row of its own, no lookup",
+    async (first) => {
+      const { id } = await pair();
+      let second: Awaited<ReturnType<typeof request>> | undefined;
+      // Just before the action row's fence: the lease runs out, and another
+      // operator's refund takes it and closes the claim.
+      outside.beforeStamp = {
+        nth: 2,
+        run: async () => {
+          await expireLease(id);
+          second = await tool("refund", id);
+        },
+      };
+      const answer = await tool(first, id);
+      expect(second?.status).toBe(200);
+      expect([answer.status, answer.body.message]).toEqual([
+        409,
+        NOT_AVAILABLE,
+      ]);
+      expect((await actionsOf("preprod", id)).map((row) => row.action)).toEqual(
+        ["refund"],
+      );
+      expect(outside.node).toEqual([]);
+      expect((await claimOf("preprod", id))?.status).toBe("REFUNDED");
+    },
+    CASE_TIMEOUT,
+  );
+
+  it.each([
+    ["resolve", "at the node"],
+    ["refund", "just before its close"],
+  ] as const)(
+    "%s whose lease ran out and was taken over %s: 409, the claim closed by the other action, not by this one",
+    async (first, at) => {
+      const { id, reference } = await pair();
+      let second: Awaited<ReturnType<typeof request>> | undefined;
+      const takeOver = async () => {
+        await expireLease(id);
+        second = await tool("refund", id);
+      };
+      if (first === "resolve") outside.atNode = takeOver;
+      else outside.beforeStamp = { nth: 3, run: takeOver };
+      const answer = await tool(first, id);
+      expect(second?.body.data).toMatchObject({ status: "refunded" });
+      expect([answer.status, answer.body.message]).toEqual([409, LOST]);
+      expect((await actionsOf("preprod", id)).map((row) => row.action)).toEqual(
+        [first, "refund"],
+      );
+      expect(outside.node).toEqual(
+        first === "resolve"
+          ? [{ network: "preprod", call: "resolve", reference }]
+          : [],
+      );
+      expect(await claimOf("preprod", id)).toMatchObject({
+        status: "REFUNDED",
+        failureReason: expect.stringContaining("refunded claim"),
+      });
+    },
+    CASE_TIMEOUT,
+  );
+
+  it(
+    "the fence check counts a claim write after its transaction's COMMIT as unfenced",
+    async () => {
+      const names = testSchemaNames();
+      const connection = await client();
+      const recorded = recordStatements();
+      const stamp = async () => {
+        await connection.query(
+          `SELECT "key" FROM "${names.DATABASE_SCHEMA_SHARED}"."sync_metadata" WHERE "key" = $1 FOR SHARE`,
+          [PREPROD_PAUSE_KEY],
+        );
+        await connection.query(
+          `SELECT "key" FROM "${names.DATABASE_SCHEMA_SHARED}"."sync_metadata" WHERE "key" = $1`,
+          [PREPROD_GENERATION_KEY],
+        );
+      };
+      const write = () =>
+        connection.query(
+          `UPDATE "${names.DATABASE_SCHEMA_PREPROD}"."task_payment_claim" SET "updatedAt" = "updatedAt" WHERE id = $1`,
+          [uuidv7()],
+        );
+      try {
+        await connection.query("BEGIN");
+        await stamp();
+        await write();
+        await connection.query("COMMIT");
+        await write();
+        await connection.query("BEGIN");
+        await stamp();
+        await connection.query("ROLLBACK");
+        await write();
+      } finally {
+        recorded.restore();
+        await connection.end();
+      }
+      const table = `${names.DATABASE_SCHEMA_PREPROD}.task_payment_claim`;
+      expect(await fencedWrites(recorded)).toEqual([
+        { tables: [table], fenced: true },
+        { tables: [table], fenced: false },
+        { tables: [table], fenced: false },
+      ]);
+    },
+    CASE_TIMEOUT,
+  );
+
+  it(
+    "keeps the text and binds of Mainnet's page statement on split, with and without a cursor",
+    async () => {
+      const { id } = await pair();
+      const pages: { text: string; values: unknown[] }[] = [];
+      for (const path of [`${LIST}?limit=2`, `${LIST}?limit=2&cursor=${id}`]) {
+        const recorded = recordStatements();
+        try {
+          expect(
+            (await request(path, { method: "GET", network: "mainnet" })).status,
+          ).toBe(200);
+        } finally {
+          recorded.restore();
+        }
+        // The page is the first statement of the list's transaction.
+        const begin = recorded.texts.findIndex((text) =>
+          /^BEGIN\b/i.test(text.trim()),
+        );
+        const page = recorded.texts.findIndex(
+          (_text, at) =>
+            at > begin && recorded.clients[at] === recorded.clients[begin],
+        );
+        pages.push({
+          text: recorded.texts[page] ?? "",
+          values: recorded.statements[page] ?? [],
+        });
+      }
+      // `origin/main`'s statements: the stored network a literal, never a
+      // bind, so the cursor is $1 and the limit follows it.
+      const table = `"${testSchemaNames().DATABASE_SCHEMA_MAINNET}"."task_payment_claim"`;
+      const head = `
+        SELECT c.id, c."createdAt", c."updatedAt", c.network, c."blockchainIdentifier",
+               c."failureReason", c."attemptCount", c."lastAttemptAt", c."nextAttemptAt",
+               c."reviewRequiredAt", c."taskEventId", c."transactionId"
+        FROM ${table} AS c
+        WHERE c.network = 'Mainnet' AND c.status = 'PENDING' AND c."reviewRequiredAt" IS NOT NULL
+        `;
+      expect(pages).toEqual([
+        {
+          text: `${head}
+        ORDER BY c."reviewRequiredAt", c.id LIMIT $1
+      `,
+          values: [3],
+        },
+        {
+          text: `${head}AND (c."reviewRequiredAt", c.id) > (
+            SELECT anchor."reviewRequiredAt", anchor.id
+            FROM ${table} AS anchor
+            WHERE anchor.id = $1 AND anchor.network = 'Mainnet'
+              AND anchor.status = 'PENDING' AND anchor."reviewRequiredAt" IS NOT NULL
+          )
+        ORDER BY c."reviewRequiredAt", c.id LIMIT $2
+      `,
+          values: [id, 3],
+        },
+      ]);
     },
     CASE_TIMEOUT,
   );
@@ -1371,7 +1704,7 @@ describe.runIf(enabled)("Preprod claims for the operator", () => {
       async () => {
         const taskId = await task(record, payer, coworker.id);
         const { id, reference } = await pair({
-          taskEventId: await event(taskId),
+          taskEventId: await event(taskId, coworker.id),
         });
         outside.lookup.preprod = {
           kind: "ok",
@@ -1412,6 +1745,105 @@ describe.runIf(enabled)("Preprod claims for the operator", () => {
           "preprod_access_required",
         ]);
         expect(outside.node).toEqual([]);
+      },
+      CASE_TIMEOUT,
+    );
+
+    it(
+      "serves a Coworker's Preprod receipt only to the Coworker recorded on the event of the Task's newest claim",
+      async () => {
+        const taskId = await task(record, payer, coworker.id);
+        const { vendorId } = await prisma.coworker.findUniqueOrThrow({
+          where: { id: coworker.id },
+          select: { vendorId: true },
+        });
+        const sibling = await coworkerKey(vendorId);
+        // Another vendor's Coworker that reads the Task through a grant of
+        // the payer's Workspace, in the payer's context.
+        const granted = await coworkerOf(record);
+        await prisma.vendorGrant.create({
+          data: {
+            vendorId: (
+              await prisma.coworker.findUniqueOrThrow({
+                where: { id: granted.id },
+                select: { vendorId: true },
+              })
+            ).vendorId,
+            workspaceId: payer.workspaceId,
+            permission: "workspace",
+            status: "GRANTED",
+          },
+        });
+        const read = (token: string, headers?: Record<string, string>) =>
+          request(`/v1/tasks/${taskId}/receipt`, {
+            method: "GET",
+            token,
+            headers,
+          });
+        const readers = {
+          coworker: () => read(coworker.token),
+          sibling: () => read(sibling.token),
+          granted: () => read(granted.token, { "x-context-user-id": payer.id }),
+        };
+        /** Who of the three is served, and the reference each is served. */
+        const served = async () => {
+          const answers: Record<string, unknown> = {};
+          for (const [name, ask] of Object.entries(readers)) {
+            const answer = await ask();
+            answers[name] =
+              answer.status === 200
+                ? answer.body.data?.blockchainIdentifier
+                : [answer.status, answer.body.message];
+          }
+          return answers;
+        };
+        const refused = [404, "Task payment receipt not found"];
+
+        // An event without a Coworker: nobody is served, nobody asks the node.
+        await pair({
+          taskEventId: await event(taskId),
+          createdAt: new Date("2020-01-01T00:00:00Z"),
+        });
+        expect(await served()).toEqual({
+          coworker: refused,
+          sibling: refused,
+          granted: refused,
+        });
+        expect(outside.node).toEqual([]);
+
+        // The newest claim recorded by the Coworker: that Coworker only.
+        const recorded = await pair({
+          taskEventId: await event(taskId, coworker.id),
+          createdAt: new Date("2021-01-01T00:00:00Z"),
+        });
+        expect(await served()).toEqual({
+          coworker: recorded.reference,
+          sibling: refused,
+          granted: refused,
+        });
+        expect(outside.node).toEqual([
+          {
+            network: "preprod",
+            call: "resolve",
+            reference: recorded.reference,
+          },
+        ]);
+
+        // A newer claim of another payment, recorded by the sibling: the
+        // Coworker is not served its own older one.
+        outside.node.length = 0;
+        const newer = await pair({
+          taskEventId: await event(taskId, sibling.id),
+          createdAt: new Date("2022-01-01T00:00:00Z"),
+        });
+        expect(await served()).toEqual({
+          coworker: refused,
+          sibling: newer.reference,
+          granted: refused,
+        });
+        expect(outside.node).toEqual([
+          { network: "preprod", call: "resolve", reference: newer.reference },
+        ]);
       },
       CASE_TIMEOUT,
     );
