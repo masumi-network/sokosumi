@@ -1,8 +1,17 @@
 import type { Job } from "@sokosumi/core-client";
 import { SokosumiJobStatus } from "@sokosumi/core-client";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { QueryClient } from "@tanstack/react-query";
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import JobShareModal from "@/components/jobs/job-details/job-share-modal";
+import { CoreNetworkProvider } from "@/contexts/core-network-context";
+import { networkQueryKey } from "@/lib/network/network-query-key";
 
 const { MockCoreApiRequestError } = vi.hoisted(() => {
   class MockCoreApiRequestError extends Error {
@@ -20,6 +29,7 @@ const { MockCoreApiRequestError } = vi.hoisted(() => {
 
 const routerPushMock = vi.fn();
 const setQueryDataMock = vi.fn();
+const liveCache = vi.hoisted(() => ({ current: null as QueryClient | null }));
 const toastSuccessMock = vi.fn();
 const toastErrorMock = vi.fn();
 const putJobShareMock = vi.fn();
@@ -35,10 +45,12 @@ vi.mock("next/navigation", () => ({
   }),
 }));
 
-vi.mock("@tanstack/react-query", () => ({
-  useQueryClient: () => ({
-    setQueryData: (...args: unknown[]) => setQueryDataMock(...args),
-  }),
+vi.mock("@tanstack/react-query", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@tanstack/react-query")>()),
+  useQueryClient: () =>
+    liveCache.current ?? {
+      setQueryData: (...args: unknown[]) => setQueryDataMock(...args),
+    },
 }));
 
 vi.mock("sonner", () => ({
@@ -59,7 +71,8 @@ vi.mock("@/lib/clients/core.browser.client", () => ({
 // The real @/queries barrel reaches the `getJob` server action and its
 // server-only auth/env imports; the modal only needs the query key.
 vi.mock("@/queries/jobs", () => ({
-  getJobQueryKey: (jobId: string) => ["jobs", jobId],
+  getJobQueryKey: (jobId: string, network: "mainnet" | "preprod" = "mainnet") =>
+    networkQueryKey(network, ["jobs", jobId]),
 }));
 
 function createJob(overrides: Partial<Job>): Job {
@@ -113,6 +126,7 @@ function createJob(overrides: Partial<Job>): Job {
 
 describe("JobShareModal", () => {
   beforeEach(() => {
+    liveCache.current = null;
     vi.clearAllMocks();
   });
 
@@ -345,4 +359,43 @@ describe("JobShareModal", () => {
       });
     });
   });
+});
+
+it("patches only the original Preprod share when its write settles after a Network change", async () => {
+  const share = {
+    id: "share",
+    jobId: "job-1",
+    token: "token",
+    allowSearchIndexing: true,
+    createdAt: new Date("2026-01-01"),
+    updatedAt: new Date("2026-01-01"),
+  };
+  const job = createJob({ share });
+  const client = new QueryClient();
+  liveCache.current = client;
+  const main = ["jobs", job.id];
+  const preprod = ["network", "preprod", ...main];
+  client.setQueryData(main, job);
+  client.setQueryData(preprod, job);
+  const held = Promise.withResolvers<typeof share>();
+  putJobShareMock.mockReturnValueOnce(held.promise);
+  const view = render(
+    <CoreNetworkProvider network="preprod">
+      <JobShareModal open onOpenChange={vi.fn()} job={job} />
+    </CoreNetworkProvider>,
+  );
+  fireEvent.click(screen.getByRole("checkbox"));
+  view.rerender(
+    <CoreNetworkProvider network="mainnet">
+      <JobShareModal open onOpenChange={vi.fn()} job={job} />
+    </CoreNetworkProvider>,
+  );
+  await act(async () => held.resolve({ ...share, allowSearchIndexing: false }));
+  expect(client.getQueryData<Job>(preprod)?.share?.allowSearchIndexing).toBe(
+    false,
+  );
+  expect(client.getQueryData<Job>(main)?.share?.allowSearchIndexing).toBe(true);
+  view.unmount();
+  client.clear();
+  liveCache.current = null;
 });

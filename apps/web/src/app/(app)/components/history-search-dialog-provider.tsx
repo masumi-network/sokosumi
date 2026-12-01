@@ -10,6 +10,7 @@ import {
   useState,
 } from "react";
 import { HistorySearchDialog } from "@/app/components/history-search-dialog";
+import { useCoreNetwork } from "@/contexts/core-network-context";
 import { useEventListener } from "@/hooks/effects/use-event-listener";
 import useIsApplePlatform from "@/hooks/use-is-apple-platform";
 import { isEditableKeyboardTarget } from "@/lib/utils/is-editable-keyboard-target";
@@ -54,6 +55,7 @@ export function HistorySearchDialogProvider({
   activeOrganizationId,
   children,
 }: HistorySearchDialogProviderProps) {
+  const network = useCoreNetwork();
   const tSearch = useTranslations("App.HistorySearchDialog");
   const [open, setOpen] = useState(false);
   const isApplePlatform = useIsApplePlatform();
@@ -104,6 +106,7 @@ export function HistorySearchDialogProvider({
     >
       {children}
       <HistorySearchDialog
+        key={JSON.stringify([network, activeOrganizationId])}
         open={open}
         onOpenChange={setOpen}
         onCloseAutoFocus={restoreOpenerFocus}

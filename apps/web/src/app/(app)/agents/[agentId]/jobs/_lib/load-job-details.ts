@@ -1,9 +1,10 @@
-import type { Job } from "@sokosumi/core-client";
+import type { Job, SokosumiNetwork } from "@sokosumi/core-client";
 import { dehydrate } from "@tanstack/react-query";
 import { notFound } from "next/navigation";
 import { cache } from "react";
 import { getSession } from "@/lib/auth/auth.server";
 import { CoreApiRequestError, coreClient } from "@/lib/clients/core.client";
+import { getRequestNetwork } from "@/lib/network/request-network.server";
 import { projectService } from "@/lib/services/project.service";
 import { userService } from "@/lib/services/user.service";
 import { getQueryClient } from "@/queries/get-query-client";
@@ -15,6 +16,7 @@ interface LoadJobDetailsParams {
 }
 
 interface LoadJobDetailsResult {
+  network: SokosumiNetwork;
   activeOrganizationId: string | null;
   dehydratedState: ReturnType<typeof dehydrate>;
   job: Job;
@@ -49,13 +51,14 @@ export async function loadJobDetails({
     notFound();
   }
 
+  const { network } = await getRequestNetwork();
   const job = await getCachedJob(jobId);
   if (!job || job.agent.id !== agentId) {
     notFound();
   }
 
   const queryClient = getQueryClient();
-  queryClient.setQueryData(getJobQueryKey(jobId), job);
+  queryClient.setQueryData(getJobQueryKey(jobId, network), job);
   const [project, workspaceAccess] = await Promise.all([
     job.projectId
       ? projectService.getProjectById(job.projectId)
@@ -64,6 +67,7 @@ export async function loadJobDetails({
   ]);
 
   return {
+    network,
     activeOrganizationId: session.session.activeOrganizationId ?? null,
     dehydratedState: dehydrate(queryClient),
     job,

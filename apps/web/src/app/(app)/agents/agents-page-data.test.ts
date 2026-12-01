@@ -5,6 +5,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const connectionMock = vi.fn(async () => undefined);
 const listCoworkersMock = vi.fn();
 const getAllCoreAgentsMock = vi.fn();
+const getRequestNetworkMock = vi.fn();
 
 vi.mock("server-only", () => ({}));
 vi.mock("next/cache", () => ({ cacheLife: () => undefined }));
@@ -14,6 +15,9 @@ vi.mock("@/lib/services/coworker.service", () => ({
 }));
 vi.mock("@/lib/agents/core-loaders", () => ({
   getAllCoreAgents: getAllCoreAgentsMock,
+}));
+vi.mock("@/lib/network/request-network.server", () => ({
+  getRequestNetwork: () => getRequestNetworkMock(),
 }));
 
 const { loadAgentsCatalog, loadAgentsCoworkers } = await import(
@@ -25,6 +29,7 @@ describe("agents page data", () => {
     vi.clearAllMocks();
     listCoworkersMock.mockReset();
     getAllCoreAgentsMock.mockReset();
+    getRequestNetworkMock.mockResolvedValue({ network: "mainnet" });
   });
 
   // connection() would drop the gallery from every link prefetch.
@@ -54,6 +59,28 @@ describe("agents page data", () => {
 
     await expect(loadAgentsCoworkers()).resolves.toEqual([]);
     expect(connectionMock).toHaveBeenCalledOnce();
+  });
+
+  it("keeps the admitted Preprod identity through a fresh catalog fallback", async () => {
+    getRequestNetworkMock.mockResolvedValue({ network: "preprod" });
+    getAllCoreAgentsMock
+      .mockRejectedValueOnce(new Error("unavailable"))
+      .mockResolvedValueOnce([{ id: "same", name: "Preprod" }]);
+
+    await expect(loadAgentsCatalog()).resolves.toEqual([
+      { id: "same", name: "Preprod" },
+    ]);
+    expect(getAllCoreAgentsMock.mock.calls).toEqual([["preprod"], ["preprod"]]);
+    expect(connectionMock).toHaveBeenCalledOnce();
+  });
+
+  it("keeps a failed Preprod fallback as an error", async () => {
+    getRequestNetworkMock.mockResolvedValue({ network: "preprod" });
+    expectConsole("warn", "[agents] agent catalog fetch failed");
+    getAllCoreAgentsMock.mockRejectedValue(new Error("unavailable"));
+
+    await expect(loadAgentsCatalog()).rejects.toThrow("unavailable");
+    expect(getAllCoreAgentsMock.mock.calls).toEqual([["preprod"], ["preprod"]]);
   });
 
   // A Core 401 redirects to sign-in; the prefetch must carry it.

@@ -48,15 +48,18 @@ vi.mock("next/navigation", () => ({
   useRouter: () => ({ push: pushMock }),
 }));
 
-vi.mock("@/lib/clients/core.browser.client", () => ({
-  coreClient: {
-    getHistory: getHistoryMock,
-    listTaskSchedules: async () => ({ data: [] }),
-    getTaskScheduleAssignees: async () => ({
-      data: { coworkers: [], sokoBot: null },
-    }),
-  },
-}));
+vi.mock("@/lib/clients/core.browser.client", () => {
+  const clients = {
+    coreClient: {
+      getHistory: getHistoryMock,
+      listTaskSchedules: async () => ({ data: [] }),
+      getTaskScheduleAssignees: async () => ({
+        data: { coworkers: [], sokoBot: null },
+      }),
+    },
+  };
+  return { ...clients, getNetworkCoreClient: () => clients.coreClient };
+});
 
 vi.mock("@/lib/utils/file-search.client", () => ({
   EMPTY_FILE_FILTERS: {},

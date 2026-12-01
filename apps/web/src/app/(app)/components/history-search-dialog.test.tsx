@@ -24,15 +24,18 @@ vi.mock("next/navigation", () => ({
   }),
 }));
 
-vi.mock("@/lib/clients/core.browser.client", () => ({
-  coreClient: {
-    getHistory: getHistoryMock,
-    listTaskSchedules: async () => ({ data: [] }),
-    getTaskScheduleAssignees: async () => ({
-      data: { coworkers: [], sokoBot: null },
-    }),
-  },
-}));
+vi.mock("@/lib/clients/core.browser.client", () => {
+  const clients = {
+    coreClient: {
+      getHistory: getHistoryMock,
+      listTaskSchedules: async () => ({ data: [] }),
+      getTaskScheduleAssignees: async () => ({
+        data: { coworkers: [], sokoBot: null },
+      }),
+    },
+  };
+  return { ...clients, getNetworkCoreClient: () => clients.coreClient };
+});
 
 vi.mock("@/components/agents/agent-icon", () => ({
   AgentIcon: () => <span data-testid="agent-icon" />,

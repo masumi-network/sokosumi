@@ -3,7 +3,9 @@
 import type { TaskListItem, WorkspaceLabel } from "@sokosumi/core-client";
 import { useQuery } from "@tanstack/react-query";
 import { getDefaultTasksScope } from "@/app/tasks/utils/tasks-filters";
-import { coreClient } from "@/lib/clients/core.browser.client";
+import { useCoreNetwork } from "@/contexts/core-network-context";
+import { getNetworkCoreClient } from "@/lib/clients/core.browser.client";
+import { networkQueryKey } from "@/lib/network/network-query-key";
 import { useWorkspaceTags } from "@/queries/workspace-tags";
 
 /**
@@ -49,6 +51,7 @@ export function useTagSearchGroup(input: {
   tasks: TaskListItem[];
   tasksState: LoadState;
 } {
+  const network = useCoreNetwork();
   const catalog = useWorkspaceTags(input.activeOrganizationId, {
     enabled: input.open,
   });
@@ -57,13 +60,13 @@ export function useTagSearchGroup(input: {
   const scope = getDefaultTasksScope(input.activeOrganizationId);
 
   const taskQuery = useQuery({
-    queryKey: [
+    queryKey: networkQueryKey(network, [
       "tag-search-group-tasks",
       input.activeOrganizationId,
       topTag?.id,
-    ],
-    queryFn: async () => {
-      const response = await coreClient.getTasks({
+    ]),
+    queryFn: async (context) => {
+      const response = await getNetworkCoreClient(network, context).getTasks({
         workspaceTagId: topTag?.id,
         scope,
         sort: "updatedAt",

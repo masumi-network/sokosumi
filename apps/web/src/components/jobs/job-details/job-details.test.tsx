@@ -190,7 +190,11 @@ describe("JobDetails", () => {
       />,
     );
 
-    expect(getJobQueryOptionsMock).toHaveBeenCalledWith("job-1", session);
+    expect(getJobQueryOptionsMock).toHaveBeenCalledWith(
+      "job-1",
+      session,
+      "mainnet",
+    );
     expect(useQueryMock).toHaveBeenCalledWith({
       staleTime: 1000,
       enabled: true,
