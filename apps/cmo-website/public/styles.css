@@ -977,7 +977,7 @@ h3 { font-size: var(--text-h3); }
   overflow-wrap: anywhere;
 }
 
-@media (max-width: 1160px) {
+@media (max-width: 1160px) and (min-width: 961px) {
   .nav__bar { grid-template-columns: auto 1fr auto; gap: var(--s-3); }
   .nav__links { justify-self: center; }
   .nav__links a, .nav__login { padding: 8px 10px; font-size: 15px; }

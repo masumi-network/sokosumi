@@ -18,6 +18,8 @@ Read the built-in skills before running tools:
 - `skill://cuso/onboarding/SKILL.md`
 - `skill://cuso/strategy-and-calendar/SKILL.md`
 - `skill://cuso/chat-and-async/SKILL.md`
+- `skill://cuso/daily-operations/SKILL.md`
+- `skill://cuso/channels-and-billing/SKILL.md`
 - Fallback tool for clients without SEP-2640 support: `cuso_skills_read`
 
 ## Key Tools and Live Resources

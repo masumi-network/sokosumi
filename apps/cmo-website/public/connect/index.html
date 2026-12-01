@@ -141,12 +141,12 @@
 
         <div class="connect-panel" id="panel-claude-desktop" role="tabpanel" aria-labelledby="tab-claude-desktop" hidden>
           <div class="connect-panel__head">
-            <span class="connect-panel__hint">Add to <code class="connect-inline-code">mcpServers</code> in your MCP JSON config:</span>
+            <span class="connect-panel__hint">In Claude Desktop, open <code class="connect-inline-code">Settings -&gt; Connectors -&gt; Add custom connector</code> and paste <code class="connect-inline-code">https://mcp.cmo.xyz</code>. For JSON MCP hosts (Windsurf, VS Code, Cline), add to <code class="connect-inline-code">mcpServers</code>:</span>
             <button class="btn btn--accent code-copy" type="button" data-copy-target="snippet-claude-desktop" data-copy-label="Copy config">Copy config</button>
           </div>
           <pre class="code-block" id="snippet-claude-desktop"><code>{
   "mcpServers": {
-    "cmo-xyz": {
+    "cuso": {
       "url": "https://mcp.cmo.xyz"
     }
   }
@@ -224,8 +224,10 @@
           </div>
           <h3>Auto-onboard &amp; connect channels</h3>
           <p>
-            Once paid, Cuso reads your site, builds your Brand Brain, and drafts your 4-week strategy automatically.
-            Connect X, LinkedIn, Instagram, Facebook, YouTube, or TikTok via signed OAuth links right in chat.
+            Once paid, Cuso reads your site and builds your Brand Brain automatically. Confirm your Brand Brain in chat
+            (<code class="connect-inline-code">cuso_brand_update</code> with <code class="connect-inline-code">action: "confirm"</code>),
+            trigger your 4-week strategy (<code class="connect-inline-code">cuso_strategy_request</code>), and connect
+            X, LinkedIn, Instagram, Facebook, YouTube, or TikTok via signed OAuth links.
           </p>
         </li>
 
@@ -259,8 +261,10 @@
             <code class="connect-inline-code">skills/get</code>,
             <code class="connect-inline-code">skill://cuso/{slug}/SKILL.md</code>) covering
             <code class="connect-inline-code">onboarding</code>,
-            <code class="connect-inline-code">strategy-and-calendar</code>, and
-            <code class="connect-inline-code">chat-and-async</code> so agents follow proven workflows instead of guessing.
+            <code class="connect-inline-code">strategy-and-calendar</code>,
+            <code class="connect-inline-code">chat-and-async</code>,
+            <code class="connect-inline-code">daily-operations</code>, and
+            <code class="connect-inline-code">channels-and-billing</code> so agents follow proven workflows instead of guessing.
           </p>
         </article>
 
@@ -307,7 +311,7 @@
           <div class="terminal__line">
             <span class="terminal__actor terminal__actor--iris">Agent -&gt; MCP Tool</span>
             <p class="terminal__tool">cuso_register({ ownerEmail: "founder@mossandkettle.example", websiteUrl: "https://mossandkettle.example", planTier: "growth" })</p>
-            <p class="terminal__tool">-&gt; { status: "pending_payment", projectId: "proj_mk_01", agentToken: "cmo_agent_...", checkoutUrl: "https://buy.polar.sh/..." }</p>
+            <p class="terminal__tool">-&gt; { status: "awaiting_subscription", tokenStatus: "pending_payment", projectId: "550e8400-e29b-41d4-a716-446655440000", agentToken: "cmo_agent_...", checkoutUrl: "https://buy.polar.sh/..." }</p>
           </div>
           <div class="terminal__line">
             <span class="terminal__actor terminal__actor--iris">Agent</span>
@@ -315,10 +319,11 @@
           </div>
           <div class="terminal__line">
             <span class="terminal__actor terminal__actor--iris">Agent -&gt; MCP Tool</span>
-            <p class="terminal__tool">cuso_wait({ projectId: "proj_mk_01", target: "subscription" }) -&gt; { reached: true, active: true }</p>
-            <p class="terminal__tool">cuso_wait({ projectId: "proj_mk_01", target: "research" }) -&gt; { reached: true, brandBrainReady: true }</p>
-            <p class="terminal__tool">cuso_strategy_request({ projectId: "proj_mk_01" }) -&gt; cuso_wait({ target: "strategy" }) -&gt; { reached: true, strategyId: "strat_v1" }</p>
-            <p class="terminal__tool">cuso_strategy_approve({ projectId: "proj_mk_01", strategyId: "strat_v1" }) -&gt; { approvalUrl: "https://mcp.cmo.xyz/callbacks/approve?token=..." }</p>
+            <p class="terminal__tool">cuso_wait({ projectId: "550e8400-e29b-41d4-a716-446655440000", target: "subscription" }) -&gt; { reached: true, stage: "researching", detail: { paid: true } }</p>
+            <p class="terminal__tool">cuso_wait({ projectId: "550e8400-e29b-41d4-a716-446655440000", target: "research" }) -&gt; { reached: true, stage: "confirming_brand_brain", detail: { hasBrandBrain: true } }</p>
+            <p class="terminal__tool">cuso_brand_update({ projectId: "550e8400-e29b-41d4-a716-446655440000", action: "confirm" }) -&gt; { confirmed: true }</p>
+            <p class="terminal__tool">cuso_strategy_request({ projectId: "550e8400-e29b-41d4-a716-446655440000" }) -&gt; cuso_wait({ projectId: "550e8400-e29b-41d4-a716-446655440000", target: "strategy" }) -&gt; { reached: true, stage: "reviewing_strategy", detail: { strategyVersionId: "strat_v1" } }</p>
+            <p class="terminal__tool">cuso_strategy_approve({ projectId: "550e8400-e29b-41d4-a716-446655440000", strategyId: "strat_v1" }) -&gt; { approvalUrl: "https://mcp.cmo.xyz/callbacks/approve?token=..." }</p>
           </div>
           <div class="terminal__line">
             <span class="terminal__actor terminal__actor--iris">Agent</span>

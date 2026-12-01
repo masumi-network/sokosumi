@@ -48,6 +48,7 @@
     helper.style.opacity = "0";
     document.body.appendChild(helper);
     helper.select();
+    helper.setSelectionRange(0, text.length);
     let ok = false;
     try {
       ok = document.execCommand("copy");
@@ -79,6 +80,7 @@
       const timer = setTimeout(() => {
         button.textContent = defaultLabel;
         delete button.dataset.copied;
+        if (statusEl) statusEl.textContent = "";
       }, 2000);
       resetTimers.set(button, timer);
     });
