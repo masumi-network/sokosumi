@@ -182,7 +182,7 @@ async function recorded<T>(
 function runtime(): SokoBotRuntime {
   return {
     createSession: async () => ({
-      sessionId: "session-1",
+      sessionId: "session-schedule-readers",
       runtimeVersion: "test-runtime",
       acceptedAt: NOW.toISOString(),
     }),
