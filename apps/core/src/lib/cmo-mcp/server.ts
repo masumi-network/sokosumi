@@ -305,7 +305,7 @@ function rethrowCmoResourceError(uri: URL, error: unknown): never {
  * - Official SEP-2640 Skills (`SkillsExtension` with `skill://cuso/{slug}/SKILL.md`)
  * - 29 curated tools with strict readOnlyHint / destructiveHint separation
  * - 13 live read-only `cuso://` resources & templates
- * - 5 operational MCP prompts
+ * - 6 operational MCP prompts
  */
 export function createCmoMcpServer(
   context: CmoMcpRequestContext,

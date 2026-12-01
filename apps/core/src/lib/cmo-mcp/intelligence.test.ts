@@ -150,20 +150,20 @@ vi.mock("@/services/polar-plan-change.service", async (importOriginal) => {
   };
 });
 
-const TEST_AUTH_CONTEXT = {
+const TEST_OWNER_CONTEXT = {
   actor: "user" as const,
   userId: USER_ID,
   organizationId: null,
   role: "user",
 };
 
-const ACTIVE_OAUTH_CALLER: CmoMcpCaller = {
+const ACTIVE_OWNER_CALLER: CmoMcpCaller = {
   userId: USER_ID,
   authKind: "oauth",
   accessLevel: "active",
   boundProjectId: null,
   agentKeyId: null,
-  authContext: TEST_AUTH_CONTEXT,
+  authContext: TEST_OWNER_CONTEXT,
 };
 
 const ACTIVE_AGENT_CALLER_A: CmoMcpCaller = {
@@ -172,7 +172,7 @@ const ACTIVE_AGENT_CALLER_A: CmoMcpCaller = {
   accessLevel: "active",
   boundProjectId: PROJECT_A,
   agentKeyId: "key-a",
-  authContext: TEST_AUTH_CONTEXT,
+  authContext: TEST_OWNER_CONTEXT,
 };
 
 const PENDING_AGENT_CALLER_A: CmoMcpCaller = {
@@ -181,7 +181,7 @@ const PENDING_AGENT_CALLER_A: CmoMcpCaller = {
   accessLevel: "pending_payment",
   boundProjectId: PROJECT_A,
   agentKeyId: "key-pending",
-  authContext: TEST_AUTH_CONTEXT,
+  authContext: TEST_OWNER_CONTEXT,
 };
 
 function makeSource(id = SOURCE_ID) {
@@ -547,7 +547,7 @@ describe("CMO MCP Phase 2: Trend Radar, Competitors, SEO, Billing Portal, Resour
   it("supports cuso_trends_watchlist_list and cuso_trends_watchlist_manage (add with hardcoded addedBy='member', 15-account cap, and remove)", async () => {
     const listRes = await rpcCall<{
       result: { isError?: boolean; content: Array<{ text: string }> };
-    }>(ACTIVE_OAUTH_CALLER, {
+    }>(ACTIVE_OWNER_CALLER, {
       method: "tools/call",
       params: {
         name: "cuso_trends_watchlist_list",
@@ -565,7 +565,7 @@ describe("CMO MCP Phase 2: Trend Radar, Competitors, SEO, Billing Portal, Resour
 
     const addRes = await rpcCall<{
       result: { isError?: boolean; content: Array<{ text: string }> };
-    }>(ACTIVE_OAUTH_CALLER, {
+    }>(ACTIVE_OWNER_CALLER, {
       method: "tools/call",
       params: {
         name: "cuso_trends_watchlist_manage",
@@ -594,7 +594,7 @@ describe("CMO MCP Phase 2: Trend Radar, Competitors, SEO, Billing Portal, Resour
     );
     const capRes = await rpcCall<{
       result: { isError?: boolean; content: Array<{ text: string }> };
-    }>(ACTIVE_OAUTH_CALLER, {
+    }>(ACTIVE_OWNER_CALLER, {
       method: "tools/call",
       params: {
         name: "cuso_trends_watchlist_manage",
@@ -615,7 +615,7 @@ describe("CMO MCP Phase 2: Trend Radar, Competitors, SEO, Billing Portal, Resour
 
     const removeRes = await rpcCall<{
       result: { isError?: boolean; content: Array<{ text: string }> };
-    }>(ACTIVE_OAUTH_CALLER, {
+    }>(ACTIVE_OWNER_CALLER, {
       method: "tools/call",
       params: {
         name: "cuso_trends_watchlist_manage",
@@ -636,7 +636,7 @@ describe("CMO MCP Phase 2: Trend Radar, Competitors, SEO, Billing Portal, Resour
   it("returns structured breakouts and rising formats without leaking raw captions or transcripts", async () => {
     const res = await rpcCall<{
       result: { isError?: boolean; content: Array<{ text: string }> };
-    }>(ACTIVE_OAUTH_CALLER, {
+    }>(ACTIVE_OWNER_CALLER, {
       method: "tools/call",
       params: {
         name: "cuso_trends_breakouts",
@@ -676,7 +676,7 @@ describe("CMO MCP Phase 2: Trend Radar, Competitors, SEO, Billing Portal, Resour
 
     const detailRes = await rpcCall<{
       result: { isError?: boolean; content: Array<{ text: string }> };
-    }>(ACTIVE_OAUTH_CALLER, {
+    }>(ACTIVE_OWNER_CALLER, {
       method: "tools/call",
       params: {
         name: "cuso_trends_post_detail",
@@ -706,7 +706,7 @@ describe("CMO MCP Phase 2: Trend Radar, Competitors, SEO, Billing Portal, Resour
     h.getProjectTrendPostDetail.mockResolvedValueOnce(null);
     const missingRes = await rpcCall<{
       result: { isError?: boolean; content: Array<{ text: string }> };
-    }>(ACTIVE_OAUTH_CALLER, {
+    }>(ACTIVE_OWNER_CALLER, {
       method: "tools/call",
       params: {
         name: "cuso_trends_post_detail",
@@ -778,7 +778,7 @@ describe("CMO MCP Phase 2: Trend Radar, Competitors, SEO, Billing Portal, Resour
     const res = await rpcCall<{
       result: { isError?: boolean; content: Array<{ text: string }> };
     }>(
-      ACTIVE_OAUTH_CALLER,
+      ACTIVE_OWNER_CALLER,
       {
         method: "tools/call",
         params: {
@@ -840,7 +840,7 @@ describe("CMO MCP Phase 2: Trend Radar, Competitors, SEO, Billing Portal, Resour
     await rpcCall<{
       result: { isError?: boolean; content: Array<{ text: string }> };
     }>(
-      ACTIVE_OAUTH_CALLER,
+      ACTIVE_OWNER_CALLER,
       {
         method: "tools/call",
         params: {
@@ -860,7 +860,7 @@ describe("CMO MCP Phase 2: Trend Radar, Competitors, SEO, Billing Portal, Resour
     });
     const unpaidRes = await rpcCall<{
       result: { isError?: boolean; content: Array<{ text: string }> };
-    }>(ACTIVE_OAUTH_CALLER, {
+    }>(ACTIVE_OWNER_CALLER, {
       method: "tools/call",
       params: {
         name: "cuso_trends_refresh",
@@ -876,7 +876,7 @@ describe("CMO MCP Phase 2: Trend Radar, Competitors, SEO, Billing Portal, Resour
   it("supports cuso_competitors_read (overview, moves with untrusted sanitization) and cuso_competitors_manage (add, remove)", async () => {
     const listRes = await rpcCall<{
       result: { isError?: boolean; content: Array<{ text: string }> };
-    }>(ACTIVE_OAUTH_CALLER, {
+    }>(ACTIVE_OWNER_CALLER, {
       method: "tools/call",
       params: {
         name: "cuso_competitors_read",
@@ -927,7 +927,7 @@ describe("CMO MCP Phase 2: Trend Radar, Competitors, SEO, Billing Portal, Resour
 
     const movesRes = await rpcCall<{
       result: { isError?: boolean; content: Array<{ text: string }> };
-    }>(ACTIVE_OAUTH_CALLER, {
+    }>(ACTIVE_OWNER_CALLER, {
       method: "tools/call",
       params: {
         name: "cuso_competitors_read",
@@ -1008,7 +1008,7 @@ describe("CMO MCP Phase 2: Trend Radar, Competitors, SEO, Billing Portal, Resour
 
     const addRes = await rpcCall<{
       result: { isError?: boolean; content: Array<{ text: string }> };
-    }>(ACTIVE_OAUTH_CALLER, {
+    }>(ACTIVE_OWNER_CALLER, {
       method: "tools/call",
       params: {
         name: "cuso_competitors_manage",
@@ -1028,7 +1028,7 @@ describe("CMO MCP Phase 2: Trend Radar, Competitors, SEO, Billing Portal, Resour
 
     const removeRes = await rpcCall<{
       result: { isError?: boolean; content: Array<{ text: string }> };
-    }>(ACTIVE_OAUTH_CALLER, {
+    }>(ACTIVE_OWNER_CALLER, {
       method: "tools/call",
       params: {
         name: "cuso_competitors_manage",
@@ -1049,7 +1049,7 @@ describe("CMO MCP Phase 2: Trend Radar, Competitors, SEO, Billing Portal, Resour
   it("supports cuso_seo_read (overview, articles) and cuso_seo_work (request_ideas, request_article, search_keywords with 2-80 char topic)", async () => {
     const overviewRes = await rpcCall<{
       result: { isError?: boolean; content: Array<{ text: string }> };
-    }>(ACTIVE_OAUTH_CALLER, {
+    }>(ACTIVE_OWNER_CALLER, {
       method: "tools/call",
       params: {
         name: "cuso_seo_read",
@@ -1068,7 +1068,7 @@ describe("CMO MCP Phase 2: Trend Radar, Competitors, SEO, Billing Portal, Resour
 
     const articlesRes = await rpcCall<{
       result: { isError?: boolean; content: Array<{ text: string }> };
-    }>(ACTIVE_OAUTH_CALLER, {
+    }>(ACTIVE_OWNER_CALLER, {
       method: "tools/call",
       params: {
         name: "cuso_seo_read",
@@ -1082,7 +1082,7 @@ describe("CMO MCP Phase 2: Trend Radar, Competitors, SEO, Billing Portal, Resour
 
     const ideasRes = await rpcCall<{
       result: { isError?: boolean; content: Array<{ text: string }> };
-    }>(ACTIVE_OAUTH_CALLER, {
+    }>(ACTIVE_OWNER_CALLER, {
       method: "tools/call",
       params: {
         name: "cuso_seo_work",
@@ -1096,7 +1096,7 @@ describe("CMO MCP Phase 2: Trend Radar, Competitors, SEO, Billing Portal, Resour
 
     const draftRes = await rpcCall<{
       result: { isError?: boolean; content: Array<{ text: string }> };
-    }>(ACTIVE_OAUTH_CALLER, {
+    }>(ACTIVE_OWNER_CALLER, {
       method: "tools/call",
       params: {
         name: "cuso_seo_work",
@@ -1119,7 +1119,7 @@ describe("CMO MCP Phase 2: Trend Radar, Competitors, SEO, Billing Portal, Resour
 
     const kwRes = await rpcCall<{
       result: { isError?: boolean; content: Array<{ text: string }> };
-    }>(ACTIVE_OAUTH_CALLER, {
+    }>(ACTIVE_OWNER_CALLER, {
       method: "tools/call",
       params: {
         name: "cuso_seo_work",
@@ -1141,7 +1141,7 @@ describe("CMO MCP Phase 2: Trend Radar, Competitors, SEO, Billing Portal, Resour
       const badRes = await rpcCall<{
         error?: { code: number; message: string };
         result?: { isError?: boolean };
-      }>(ACTIVE_OAUTH_CALLER, {
+      }>(ACTIVE_OWNER_CALLER, {
         method: "tools/call",
         params: {
           name: "cuso_seo_work",
@@ -1161,7 +1161,7 @@ describe("CMO MCP Phase 2: Trend Radar, Competitors, SEO, Billing Portal, Resour
   it("returns a Polar customer portal URL via cuso_billing_portal with HMAC-signed returnUrl without mutating billing directly", async () => {
     const res = await rpcCall<{
       result: { isError?: boolean; content: Array<{ text: string }> };
-    }>(ACTIVE_OAUTH_CALLER, {
+    }>(ACTIVE_OWNER_CALLER, {
       method: "tools/call",
       params: {
         name: "cuso_billing_portal",
@@ -1185,7 +1185,7 @@ describe("CMO MCP Phase 2: Trend Radar, Competitors, SEO, Billing Portal, Resour
     );
     const forbiddenRes = await rpcCall<{
       result: { isError?: boolean; content: Array<{ text: string }> };
-    }>(ACTIVE_OAUTH_CALLER, {
+    }>(ACTIVE_OWNER_CALLER, {
       method: "tools/call",
       params: {
         name: "cuso_billing_portal",
@@ -1202,7 +1202,7 @@ describe("CMO MCP Phase 2: Trend Radar, Competitors, SEO, Billing Portal, Resour
     );
     const conflictRes = await rpcCall<{
       result: { isError?: boolean; content: Array<{ text: string }> };
-    }>(ACTIVE_OAUTH_CALLER, {
+    }>(ACTIVE_OWNER_CALLER, {
       method: "tools/call",
       params: {
         name: "cuso_billing_portal",
@@ -1295,7 +1295,7 @@ describe("CMO MCP Phase 2: Trend Radar, Competitors, SEO, Billing Portal, Resour
       // 3. cross-tenant project blocked with not_found
       const crossRes = await rpcCall<{
         result: { isError?: boolean; content: Array<{ text: string }> };
-      }>(ACTIVE_OAUTH_CALLER, {
+      }>(ACTIVE_OWNER_CALLER, {
         method: "tools/call",
         params: { name: tc.name, arguments: tc.argsFor(PROJECT_B) },
       });
@@ -1315,7 +1315,7 @@ describe("CMO MCP Phase 2: Trend Radar, Competitors, SEO, Billing Portal, Resour
       // 1. invalid UUID rejected as InvalidParams (-32602)
       const invalidUuidRes = await rpcCall<{
         error?: { code: number; message: string };
-      }>(ACTIVE_OAUTH_CALLER, {
+      }>(ACTIVE_OWNER_CALLER, {
         method: "resources/read",
         params: { uri: makeUri("not-a-uuid") },
       });
@@ -1345,7 +1345,7 @@ describe("CMO MCP Phase 2: Trend Radar, Competitors, SEO, Billing Portal, Resour
       // 4. cross-tenant not found
       const crossRes = await rpcCall<{
         error?: { code: number; message: string };
-      }>(ACTIVE_OAUTH_CALLER, {
+      }>(ACTIVE_OWNER_CALLER, {
         method: "resources/read",
         params: { uri: makeUri(PROJECT_B) },
       });
@@ -1360,7 +1360,7 @@ describe("CMO MCP Phase 2: Trend Radar, Competitors, SEO, Billing Portal, Resour
     );
     const http404Res = await rpcCall<{
       error?: { code: number; message: string; data?: { uri?: string } };
-    }>(ACTIVE_OAUTH_CALLER, {
+    }>(ACTIVE_OWNER_CALLER, {
       method: "resources/read",
       params: { uri: `cuso://projects/${PROJECT_A}/competitors` },
     });
@@ -1382,7 +1382,7 @@ describe("CMO MCP Phase 2: Trend Radar, Competitors, SEO, Billing Portal, Resour
           };
         }>;
       };
-    }>(ACTIVE_OAUTH_CALLER, {
+    }>(ACTIVE_OWNER_CALLER, {
       method: "tools/list",
       params: {},
     });
@@ -1432,7 +1432,7 @@ describe("CMO MCP Phase 2: Trend Radar, Competitors, SEO, Billing Portal, Resour
   it("serves live Phase 2 cuso:// resources and prompts with zero Sokosumi branding or raw trend copy leaks", async () => {
     const trendsRes = await rpcCall<{
       result: { contents: Array<{ uri: string; text: string }> };
-    }>(ACTIVE_OAUTH_CALLER, {
+    }>(ACTIVE_OWNER_CALLER, {
       method: "resources/read",
       params: { uri: `cuso://projects/${PROJECT_A}/trends/breakouts` },
     });
@@ -1443,7 +1443,7 @@ describe("CMO MCP Phase 2: Trend Radar, Competitors, SEO, Billing Portal, Resour
 
     const compRes = await rpcCall<{
       result: { contents: Array<{ uri: string; text: string }> };
-    }>(ACTIVE_OAUTH_CALLER, {
+    }>(ACTIVE_OWNER_CALLER, {
       method: "resources/read",
       params: { uri: `cuso://projects/${PROJECT_A}/competitors` },
     });
@@ -1457,7 +1457,7 @@ describe("CMO MCP Phase 2: Trend Radar, Competitors, SEO, Billing Portal, Resour
 
     const seoRes = await rpcCall<{
       result: { contents: Array<{ uri: string; text: string }> };
-    }>(ACTIVE_OAUTH_CALLER, {
+    }>(ACTIVE_OWNER_CALLER, {
       method: "resources/read",
       params: { uri: `cuso://projects/${PROJECT_A}/seo` },
     });
@@ -1471,7 +1471,7 @@ describe("CMO MCP Phase 2: Trend Radar, Competitors, SEO, Billing Portal, Resour
 
     const adaptPromptRes = await rpcCall<{
       result: { messages: Array<{ content: { text: string } }> };
-    }>(ACTIVE_OAUTH_CALLER, {
+    }>(ACTIVE_OWNER_CALLER, {
       method: "prompts/get",
       params: {
         name: "adapt-breakout-trend",
@@ -1490,7 +1490,7 @@ describe("CMO MCP Phase 2: Trend Radar, Competitors, SEO, Billing Portal, Resour
 
     const reviewPromptRes = await rpcCall<{
       result: { messages: Array<{ content: { text: string } }> };
-    }>(ACTIVE_OAUTH_CALLER, {
+    }>(ACTIVE_OWNER_CALLER, {
       method: "prompts/get",
       params: {
         name: "weekly-marketing-review",
