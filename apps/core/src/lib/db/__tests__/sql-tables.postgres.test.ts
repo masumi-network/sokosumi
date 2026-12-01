@@ -12,6 +12,7 @@ import { creditBucketRepository } from "@sokosumi/database/repositories";
 import {
   configureSqlTables,
   createSqlTables,
+  NETWORK_FUNCTION_NAMES,
   type SqlTableLayout,
   type SqlTables,
   type TableNetwork,
@@ -143,6 +144,35 @@ describe.runIf(onSplitLayout)("raw SQL tables on the split layout", () => {
     expect(await inSchema(layout.mainnet)).toEqual(networkEnums);
     expect(await inSchema(layout.preprod)).toEqual(networkEnums);
     expect(await inSchema(layout.shared)).toEqual(sharedEnums);
+  });
+
+  it("lists exactly the SQL functions the split layout creates in each Network schema", async () => {
+    const inSchema = async (schema: string) =>
+      (
+        await models.shared.$queryRaw<{ name: string }[]>`
+          SELECT DISTINCT p.proname AS name FROM pg_proc p
+          JOIN pg_namespace n ON n.oid = p.pronamespace
+          WHERE p.prokind = 'f' AND n.nspname = ${schema}`
+      )
+        .map((row) => row.name)
+        .sort();
+    const expected = [...NETWORK_FUNCTION_NAMES].sort();
+
+    expect(expected.length).toBeGreaterThan(0);
+    expect(await inSchema(layout.mainnet)).toEqual(expected);
+    expect(await inSchema(layout.preprod)).toEqual(expected);
+    for (const network of NETWORKS) {
+      for (const fn of NETWORK_FUNCTION_NAMES) {
+        expect(tables.netFunction(network, fn).sql).toBe(
+          `"${layout[network]}"."${fn}"`,
+        );
+      }
+    }
+    const [called] = await models.shared.$queryRaw<Record<string, string>[]>`
+      SELECT
+        ${tables.netFunction("mainnet", "compute_history_job_status")}(${`${key}-missing`}) AS mainnet,
+        ${tables.netFunction("preprod", "compute_history_job_status")}(${`${key}-missing`}) AS preprod`;
+    expect(called).toEqual({ mainnet: "started", preprod: "started" });
   });
 
   it("casts to the enum type of the schema it names", async () => {

@@ -7,6 +7,7 @@ import { resolve } from "node:path";
 import {
   createSqlTables,
   type NetworkEnumName,
+  type NetworkFunctionName,
   type NetworkTableName,
   type SharedEnumName,
   type SharedTableName,
@@ -37,11 +38,11 @@ const EXCEPTIONS = new Map([
   [
     "apps/core/src/helpers/history.ts:65c9474cb59f536d76fb2170cf6482c5c31e61b6045f236c0c284873eb11ef06",
     {
-      line: 254,
+      line: 353,
       code: "42883",
       message: "function compute_history_job_status(text) does not exist",
       reason:
-        "compute_history_job_status is in each Network's schema (ticket 19)",
+        "today's-layout branch only (jobScope === undefined); split layout uses netFunction",
     },
   ],
 ]);
@@ -68,7 +69,8 @@ function renderName(expression: ts.Expression, unsafe: boolean) {
   if (!ts.isCallExpression(expression)) return;
   const helper = memberName(expression.expression);
   const [network, name] = expression.arguments;
-  const explicitNetwork = helper === "netTable" || helper === "netType";
+  const explicitNetwork =
+    helper === "netTable" || helper === "netType" || helper === "netFunction";
   const literal = explicitNetwork ? name : network;
   if (!literal || !ts.isStringLiteralLike(literal)) return;
   const preprod =
@@ -85,6 +87,11 @@ function renderName(expression: ts.Expression, unsafe: boolean) {
         .sql;
     case "netType":
       return TABLES.netType(tableNetwork, literal.text as NetworkEnumName).sql;
+    case "netFunction":
+      return TABLES.netFunction(
+        tableNetwork,
+        literal.text as NetworkFunctionName,
+      ).sql;
   }
 }
 
@@ -261,7 +268,7 @@ function reportFailure(location: string, key: string, error: unknown) {
   const code =
     error instanceof Error && "code" in error ? error.code : "no SQLSTATE";
   console.error(
-    `${location} [${code}] ${error instanceof Error ? error.message : error}\nException key: ${key}\nQualify the name with sharedTable, netTable, sharedType, or netType from @sokosumi/database/sql-tables. See apps/core/AGENTS.md#raw-sql.\nIf applicable, cast the parameter or add a ticketed entry to EXCEPTIONS in apps/core/scripts/prepare-raw-sql.ts.`,
+    `${location} [${code}] ${error instanceof Error ? error.message : error}\nException key: ${key}\nQualify the name with sharedTable, netTable, sharedType, netType, or netFunction from @sokosumi/database/sql-tables. See apps/core/AGENTS.md#raw-sql.\nIf applicable, cast the parameter or add a ticketed entry to EXCEPTIONS in apps/core/scripts/prepare-raw-sql.ts.`,
   );
   process.exitCode = 1;
 }

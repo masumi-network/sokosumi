@@ -1092,6 +1092,18 @@ async function runState(
           "GET",
           "/v1/history?scope=workspace",
         );
+        await step(
+          credential,
+          "5 history status completed",
+          "GET",
+          "/v1/history?status=completed",
+        );
+        await step(
+          credential,
+          "5 history status failed",
+          "GET",
+          "/v1/history?status=failed",
+        );
       }
       // 6. A new API key through /auth/api-key/create without `network`.
       const minted = await step(
