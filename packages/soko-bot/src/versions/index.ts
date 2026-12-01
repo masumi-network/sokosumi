@@ -64,7 +64,11 @@ import { cmoV26 } from "./cmo-v26.js";
 import { cmoV28Apply } from "./cmo-v28-apply.js";
 import { cmoV29 } from "./cmo-v29.js";
 import { readsContextOnDemand } from "./context-on-demand-skills.js";
-import { BUILD_ON_RESULT_RULE, DECLINE_OPTIONS_RULE } from "./handoff-rules.js";
+import {
+  BUILD_ON_RESULT_RULE,
+  DECLINE_OPTIONS_RULE,
+  OWNER_CLOSEOUT_HYGIENE_RULE,
+} from "./handoff-rules.js";
 import {
   skillIndexSection,
   splitSkillsForTurn,
@@ -411,7 +415,11 @@ export function cmoSelfContainedChatReply(
   );
 }
 
-export { BUILD_ON_RESULT_RULE, DECLINE_OPTIONS_RULE };
+export {
+  BUILD_ON_RESULT_RULE,
+  DECLINE_OPTIONS_RULE,
+  OWNER_CLOSEOUT_HYGIENE_RULE,
+};
 
 /**
  * Base prompt followed by the turn's skills: every skill in full, or for a
@@ -448,6 +456,7 @@ export function composeSystemPrompt(
       : []),
     ...(version.declineOptions ? [DECLINE_OPTIONS_RULE] : []),
     ...(version.buildOnResult ? [BUILD_ON_RESULT_RULE] : []),
+    ...(version.ownerCloseoutHygiene ? [OWNER_CLOSEOUT_HYGIENE_RULE] : []),
     ...systemSkillsPrompt(version, turn),
     ...perBot.slice(1),
   ].join("\n\n");
