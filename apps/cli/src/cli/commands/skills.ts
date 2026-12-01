@@ -1,11 +1,11 @@
 import {
   cpSync,
   existsSync,
-  lstatSync,
   mkdirSync,
   readdirSync,
   readFileSync,
   realpathSync,
+  renameSync,
   rmSync,
 } from "node:fs";
 import { readdir, readFile, stat } from "node:fs/promises";
@@ -136,11 +136,29 @@ function bundledNames(bundledDir: string): string[] {
     .sort();
 }
 
+/** Real paths of the bundled Skills: a copy that resolves to one is never rewritten. */
+function bundledPaths(bundledDir: string): Set<string> {
+  return new Set(
+    bundledNames(bundledDir).map((name) =>
+      realpathSync(join(bundledDir, name)),
+    ),
+  );
+}
+
+/** Replaces `path` with a copy of `source`; a failed copy leaves `path` as it was. */
+function replaceDir(source: string, path: string): void {
+  const fresh = `${path}.sokosumi-new`;
+  rmSync(fresh, { recursive: true, force: true });
+  cpSync(source, fresh, { recursive: true });
+  rmSync(path, { recursive: true, force: true });
+  renameSync(fresh, path);
+}
+
 /** A copy of our Skill `name`: its name plus our marker, not just a same-named Skill. */
 export function isSokosumiSkill(dir: string, name: string): boolean {
   try {
     const skill = readFileSync(join(dir, "SKILL.md"), "utf8");
-    const frontmatter = /^---\n([\s\S]*?)\n---/.exec(skill)?.[1] ?? "";
+    const frontmatter = /^---\r?\n([\s\S]*?)\r?\n---/.exec(skill)?.[1] ?? "";
     return (
       new RegExp(`^name:\\s*["']?${name}["']?\\s*$`, "m").test(frontmatter) &&
       (SKILL_MARKER.test(frontmatter) || LEGACY_SKILL.test(frontmatter))
@@ -174,17 +192,9 @@ function writeSkill(
   target: string,
   seen: Set<string>,
 ): Pick<SkillWrite, "path" | "action" | "reason"> {
-  let present = false;
-  try {
-    present = lstatSync(target) !== undefined;
-  } catch {
-    // Not there yet.
-  }
-  if (present && !existsSync(target)) {
-    rmSync(target, { force: true }); // a dangling symlink
-    present = false;
-  }
-  if (!present) {
+  if (!existsSync(target)) {
+    // A symlink whose target is gone.
+    rmSync(target, { force: true });
     mkdirSync(dirname(target), { recursive: true });
     cpSync(join(bundledDir, name), target, { recursive: true });
     seen.add(realpathSync(target));
@@ -201,8 +211,7 @@ function writeSkill(
     };
   if (!seen.has(path)) {
     seen.add(path);
-    rmSync(path, { recursive: true, force: true });
-    cpSync(join(bundledDir, name), path, { recursive: true });
+    replaceDir(join(bundledDir, name), path);
   }
   return { path, action: "updated" };
 }
@@ -219,22 +228,18 @@ export function installSkills({
   agents: readonly SkillAgent[];
   skills: readonly string[];
 }): SkillWrite[] {
-  const seen = new Set(
-    bundledNames(bundledDir).map((name) =>
-      realpathSync(join(bundledDir, name)),
-    ),
-  );
+  const seen = bundledPaths(bundledDir);
   return agents.flatMap((agent) =>
-    skills.map((skill) => ({
-      skill,
-      agent: agent.name,
-      ...writeSkill(
-        bundledDir,
+    skills.map((skill) => {
+      const path = join(base, agent.folder, "skills", skill);
+      // Report the folder asked for, not where a symlink leads.
+      return {
         skill,
-        join(base, agent.folder, "skills", skill),
-        seen,
-      ),
-    })),
+        agent: agent.name,
+        ...writeSkill(bundledDir, skill, path, seen),
+        path,
+      };
+    }),
   );
 }
 
@@ -253,9 +258,7 @@ export async function refreshInstalledSkills(
   bases: string[],
 ): Promise<UpdatedSkill[]> {
   const names = bundledNames(bundledDir);
-  const seen = new Set(
-    names.map((name) => realpathSync(join(bundledDir, name))),
-  );
+  const seen = bundledPaths(bundledDir);
   const updated: UpdatedSkill[] = [];
   for (const base of bases)
     for (const agent of SKILL_AGENTS)
@@ -283,15 +286,18 @@ function pick<T>(answer: string, items: readonly T[], fallback: T[]): T[] {
   const text = answer.trim().toLowerCase();
   if (text === "") return fallback;
   if (text === "all") return [...items];
-  const picked = text.split(/[\s,]+/).map((part) => {
-    const index = Number(part);
-    const item = Number.isInteger(index) ? items[index - 1] : undefined;
-    if (item === undefined)
-      throw new Error(
-        `Not a choice: ${part}. Answer with numbers, such as 1,2.`,
-      );
-    return item;
-  });
+  const picked = text
+    .split(/[\s,]+/)
+    .filter(Boolean)
+    .map((part) => {
+      const index = Number(part);
+      const item = Number.isInteger(index) ? items[index - 1] : undefined;
+      if (item === undefined)
+        throw new Error(
+          `Not a choice: ${part}. Answer with numbers, such as 1,2.`,
+        );
+      return item;
+    });
   return [...new Set(picked)];
 }
 
@@ -421,6 +427,7 @@ interface SkillsCommandOptions {
   args?: string[];
   options?: CliOptions;
   stdout: CommandOutput;
+  stderr?: CommandOutput;
   json?: boolean;
   context?: SkillsContext;
 }
@@ -430,6 +437,7 @@ export async function runSkillsCommand({
   args = [],
   options = {},
   stdout,
+  stderr = process.stderr,
   json = false,
   context = defaultSkillsContext(),
 }: SkillsCommandOptions): Promise<void> {
@@ -449,6 +457,10 @@ export async function runSkillsCommand({
     return;
   }
   if (subcommand === "path") {
+    // Deprecated in 2.1 (SOKD-574): remove in the next major release.
+    stderr.write(
+      "sokosumi skills path is deprecated and goes away in the next major release. Use sokosumi skills install, or sokosumi skills --json for the paths.\n",
+    );
     stdout.write(
       json ? `${JSON.stringify({ skillsDir })}\n` : `${skillsDir}\n`,
     );
@@ -456,7 +468,7 @@ export async function runSkillsCommand({
   }
   if (subcommand !== undefined) {
     throw new Error(
-      `Unknown skills subcommand: ${subcommand}. Use "skills", "skills path" or "skills install".`,
+      `Unknown skills subcommand: ${subcommand}. Use "skills" or "skills install".`,
     );
   }
 

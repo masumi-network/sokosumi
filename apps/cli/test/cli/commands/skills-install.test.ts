@@ -368,3 +368,28 @@ test("sokosumi skills install runs through the CLI, and its flags work nowhere e
     /--yes only works with sokosumi skills install\./,
   );
 });
+
+test("menu answers tolerate a trailing comma, and reports name the folder asked for", async () => {
+  const base = folders();
+  const output: string[] = [];
+  await runSkillsCommand({
+    subcommand: "install",
+    json: false,
+    context: context(base, ["2,", "5,"], true),
+    stdout: { write: (value) => output.push(String(value)) },
+  });
+  assert.match(
+    output.join(""),
+    new RegExp(
+      `^Installed sokosumi for Codex: ${join(base.home, ".codex/skills/sokosumi")}$`,
+      "m",
+    ),
+  );
+  // A rerun reports the same path as the install.
+  const again = await install(context(base), { agent: "codex" });
+  assert.equal(
+    again.results[0]?.path,
+    join(base.home, ".codex/skills/sokosumi"),
+  );
+  assert.equal(again.results[0]?.action, "updated");
+});

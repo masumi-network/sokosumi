@@ -1,7 +1,10 @@
 import assert from "node:assert/strict";
 import { test } from "vitest";
 
-import { CLI_COMMAND_CATALOG } from "../../src/cli/commands/catalog.js";
+import {
+  CLI_COMMAND_CATALOG,
+  type CliCommandCatalogEntry,
+} from "../../src/cli/commands/catalog.js";
 import {
   GLOBAL_BOOLEAN_FLAG_BY_TOKEN,
   GLOBAL_VALUE_OPTIONS,
@@ -63,6 +66,10 @@ async function fail(
 }
 
 const groupOf = (command: string) => command.split(" ")[0]!;
+// Deprecated commands still run but help leaves them out.
+const LISTED = (
+  CLI_COMMAND_CATALOG as readonly CliCommandCatalogEntry[]
+).filter((row) => !row.hidden);
 const escape = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 test("every command group has one help entry, and no entry is stale", () => {
@@ -122,7 +129,8 @@ test("help GROUP and GROUP --help list that group's commands and notes", async (
 
   const skills = await run(["skills", "--help"]);
   assert.match(skills, /^  sokosumi skills install /m);
-  assert.match(skills, /^  sokosumi skills path$/m);
+  // Deprecated: it still runs, but help leaves it out.
+  assert.doesNotMatch(skills, /skills path/);
 });
 
 test("help GROUP COMMAND matches GROUP COMMAND --help", async () => {
@@ -135,7 +143,7 @@ test("help GROUP COMMAND matches GROUP COMMAND --help", async () => {
 test("help --all lists every command for agents, grouped", async () => {
   const all = await run(["help", "--all"]);
   assert.equal(await run(["--help", "--all"]), all);
-  for (const row of CLI_COMMAND_CATALOG)
+  for (const row of LISTED)
     assert.match(
       all,
       new RegExp(`^  sokosumi ${escape(row.command)}( |$)`, "m"),
@@ -164,7 +172,7 @@ test("help --json prints every command once, with its group", async () => {
   );
   assert.deepEqual(
     [...commands].sort(),
-    CLI_COMMAND_CATALOG.map((row) => row.command).sort(),
+    LISTED.map((row) => row.command).sort(),
   );
   for (const group of parsed.groups)
     for (const row of group.commands)
@@ -235,4 +243,14 @@ test("bare sokosumi prints the overview without a terminal, the TUI with one", a
     },
   });
   assert.equal(launched, true);
+});
+
+test("a one-command group doesn't ask for a COMMAND", async () => {
+  assert.doesNotMatch(await run(["help", "version"]), /COMMAND/);
+  assert.match(await run(["help", "jobs"]), /sokosumi help jobs COMMAND/);
+});
+
+test("a one-command group doesn't ask for a COMMAND", async () => {
+  assert.doesNotMatch(await run(["help", "version"]), /COMMAND/);
+  assert.match(await run(["help", "jobs"]), /sokosumi help jobs COMMAND/);
 });

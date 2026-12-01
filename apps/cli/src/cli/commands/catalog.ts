@@ -14,12 +14,15 @@ export interface CliCommandCatalogEntry {
   readonly noBody?: true;
   /** A DELETE whose operation takes a JSON body: the command needs --input-json like a write. */
   readonly body?: true;
+  /** Deprecated: still runs, but help leaves it out. */
+  readonly hidden?: true;
 }
 
 export const CLI_COMMAND_CATALOG = [
   { command: "discover", usage: "" },
   { command: "skills", usage: "" },
-  { command: "skills path", usage: "" },
+  // Deprecated in 2.1 (SOKD-574): remove in the next major release.
+  { command: "skills path", usage: "", hidden: true },
   {
     command: "skills install",
     usage: "[--agent NAME] [--skill NAME|all] [--global|--project] [--yes]",

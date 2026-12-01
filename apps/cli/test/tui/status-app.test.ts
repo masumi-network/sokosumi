@@ -607,6 +607,8 @@ test("explicit preprod target skips OAuth target picker", async () => {
     await waitForOutput(terminal.stdout, () => output, "Open browser sign-in?");
     assert.doesNotMatch(output, /Choose OAuth target/);
     assert.match(output, /Target: preprod/);
+    // SOKD-574: the screen says where the commands are.
+    assert.match(output, /sokosumi help lists commands/);
     await sendInput(terminal.stdin, "\t");
     await waitForNextImmediate();
     await waitForNextImmediate();

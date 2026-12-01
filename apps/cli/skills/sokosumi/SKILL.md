@@ -24,7 +24,7 @@ node apps/cli/dist/bin/sokosumi.js --help
 
 Configure the host's command tool with that executable's path. Examples below use `sokosumi` as its short name. Load this checkout's `apps/cli/skills/sokosumi/SKILL.md` through the host's existing Skill loader. Keep `references` beside it.
 
-[VERIFIED: `apps/cli/src/cli/commands/skills.ts`] For an installed CLI, `sokosumi skills install` copies its bundled Skills into the host's Skill folder. Without a terminal, choose with flags or it installs nothing: `sokosumi skills install --agent claude-code|codex|cursor|agents [--skill NAME|all] [--project] --json` (`--yes` takes every agent folder found and this Skill). It prints each path; a rerun is safe. `sokosumi skills path` locates the bundled Skills; `sokosumi skills --json` lists each Skill and its path.
+[VERIFIED: `apps/cli/src/cli/commands/skills.ts`] For an installed CLI, `sokosumi skills install` copies its bundled Skills into the host's Skill folder. Without a terminal, choose with flags or it installs nothing: `sokosumi skills install --agent claude-code|codex|cursor|agents [--skill NAME|all] [--project] --json` (`--yes` takes every agent folder found and this Skill). It prints each path; a rerun is safe. `sokosumi skills --json` lists each bundled Skill and its path (`skills path` is deprecated).
 [VERIFIED: local documentation audit, 2026-09-30] This audit did not verify registry publication or host installation.
 
 [REPORTED: existing distribution instructions] The repository install command is:

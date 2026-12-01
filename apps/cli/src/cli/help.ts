@@ -253,7 +253,7 @@ export const HELP_GROUPS: readonly HelpGroup[] = [
     name: "skills",
     summary: "Skills that teach your agents this CLI: list, install",
     notes: [
-      "sokosumi skills lists the SKILL.md guides bundled with this CLI. skills path prints their folder.",
+      "sokosumi skills lists the SKILL.md guides bundled with this CLI; --json adds skillsDir and each path.",
       "skills install copies them into your agents' Skill folders. In a terminal it asks which agents",
       "  and which Skills. --agent NAME (repeatable: claude-code, codex, cursor, agents) and",
       "  --skill NAME (repeatable, or all) choose without asking; --yes takes every detected agent",
@@ -524,8 +524,12 @@ function groupOf(command: string): string {
   return command.split(" ")[0] ?? command;
 }
 
+/** A group's commands, without the deprecated ones. */
 function rowsOf(group: string): CliCommandCatalogEntry[] {
-  return CLI_COMMAND_CATALOG.filter((row) => groupOf(row.command) === group);
+  return CLI_COMMAND_CATALOG.filter(
+    (row: CliCommandCatalogEntry) =>
+      groupOf(row.command) === group && !row.hidden,
+  );
 }
 
 function usageLine(row: CliCommandCatalogEntry): string {
@@ -573,8 +577,12 @@ export function formatGroupHelp(name: string): string {
     "Commands:",
     ...rows.map(usageLine),
     ...(notes.length ? ["", ...notes] : []),
-    "",
-    `Run sokosumi help ${name} COMMAND for one command's options and body fields.`,
+    ...(rows.some((row) => row.command !== name)
+      ? [
+          "",
+          `Run sokosumi help ${name} COMMAND for one command's options and body fields.`,
+        ]
+      : []),
     "",
   ].join("\n");
 }
@@ -598,8 +606,18 @@ export function formatAllHelp(): string {
   ].join("\n");
 }
 
+export interface HelpJson {
+  version: string;
+  groups: {
+    name: string;
+    summary: string;
+    commands: { command: string; usage: string; operation?: string }[];
+  }[];
+  globalOptions: string[];
+}
+
 /** `sokosumi help [GROUP] --json`. */
-export function helpJson(name?: string): object {
+export function helpJson(name?: string): HelpJson {
   return {
     version: CLI_VERSION,
     groups: HELP_GROUPS.filter((group) => !name || group.name === name).map(

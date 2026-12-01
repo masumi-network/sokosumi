@@ -113,7 +113,7 @@ npx skills add https://github.com/masumi-network/sokosumi --full-depth --skill s
 [REPORTED: existing distribution instructions] This command installs Skill files only. Install the CLI separately with `curl -fsSL https://www.sokosumi.com/cli/install.sh | sh` (the newest GitHub release tarball, checked against its `SHA256SUMS`; it needs Node.js 26 and npm), or build this checkout below. `npm i -g @masumi_network/sokosumi` installs the last version published to npm, which can be older than the newest GitHub release.
 
 [VERIFIED: `package.json`, `src/cli/commands/skills.ts`] The CLI package includes the Skills beside `dist`.
-Use `sokosumi skills --json` to list them, or `sokosumi skills path` to locate their directory.
+Use `sokosumi skills --json` to list them with their folder (`skillsDir`) and paths. `sokosumi skills path` still prints the folder but is deprecated: it prints a notice on stderr and goes away in the next major release.
 See [distribution details](skills/sokosumi/references/distribution.md).
 
 ### Install the Skills for your agents
@@ -146,7 +146,7 @@ sokosumi config set auto-update on
 
 `sokosumi update` installs `@masumi_network/sokosumi` with the package manager that installed the CLI: npm (including nvm, fnm, asdf and Homebrew Node), pnpm, bun or Volta. It never uses sudo. When it can't tell, it prints the exact command to run.
 A CLI installed by `install.sh` follows GitHub instead of npm: `install.sh` writes `.install-channel` (`github`) into the package folder, so `sokosumi update` reads the newest `cli-v*` GitHub release, downloads its tarball, checks it against the release's `SHA256SUMS` and installs it with `npm install -g`. An npm registry install replaces the package folder and drops the marker.
-It then refreshes the Skills: the bundled copy (`sokosumi skills path`) and each installed copy in the agent Skill folders that `sokosumi skills install` uses (`.agents`, `.claude`, `.codex`, `.cursor`), under your home folder and the current folder. It never adds a missing Skill: `sokosumi skills install` does that. It lists each Skill it updated, with its path.
+It then refreshes the Skills: the bundled copy (`skillsDir` from `sokosumi skills --json`) and each installed copy in the agent Skill folders that `sokosumi skills install` uses (`.agents`, `.claude`, `.codex`, `.cursor`), under your home folder and the current folder. It never adds a missing Skill: `sokosumi skills install` does that. It lists each Skill it updated, with its path.
 
 Once a day at most, the CLI checks npm's `latest` tag (or, for an `install.sh` install, the newest GitHub release) in the background and caches it in `~/.sokosumi/update-check.json`. On a terminal it prints one line on stderr after the command. It never writes to stdout: with `--json` or no terminal, read `cliUpdate { current, latest, command }` from `sokosumi version --json` or `auth whoami --json`.
 Auto-update is off by default. `sokosumi config set auto-update on` (saved in `~/.sokosumi/config.json`) or `SOKOSUMI_AUTO_UPDATE=1` installs minor and patch releases in the background after a command. A major release asks first. It doesn't run for `--json` or `runtime` commands. `CI=1` or `SOKOSUMI_NO_UPDATE_CHECK=1` turns off every check.

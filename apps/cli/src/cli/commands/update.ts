@@ -361,12 +361,8 @@ function manualCommand(ctx: UpdateContext, version?: string): string {
 
 /** The new release's bundled Skills: ask it, since a pnpm install moves them. */
 async function bundledSkillsDir(ctx: UpdateContext): Promise<string> {
-  const result = ctx.run(process.execPath, [
-    ctx.entry,
-    "skills",
-    "path",
-    "--json",
-  ]);
+  // `skills --json` prints skillsDir on every release; `skills path` is deprecated.
+  const result = ctx.run(process.execPath, [ctx.entry, "skills", "--json"]);
   try {
     const { skillsDir } = JSON.parse(result.stdout) as { skillsDir?: unknown };
     if (typeof skillsDir === "string" && existsSync(skillsDir))
