@@ -4,6 +4,7 @@ import { useTranslations } from "next-intl";
 import { type RefObject, useRef, useState } from "react";
 import { toast } from "sonner";
 import { useEventListener } from "@/hooks/effects/use-event-listener";
+import { chunkBody } from "./sheet-batch";
 import { parseTsv, serializeTsv } from "./sheet-clipboard";
 import { detectColumnType } from "./sheet-columns";
 import { fillSeries } from "./sheet-fill";
@@ -150,7 +151,7 @@ export function useSheet({
     void run(async () => {
       try {
         await before?.();
-        applied(await send(body, slot));
+        for (const part of chunkBody(body)) applied(await send(part, slot));
       } catch (error) {
         applied([]); // drop the preview: refetch puts the saved values back
         throw error;
@@ -232,7 +233,8 @@ export function useSheet({
     applied([], patch);
     void run(async () => {
       try {
-        applied(await send({ patch: [...patch.values()] }, "sheet-undo"));
+        for (const part of chunkBody({ patch: [...patch.values()] }))
+          applied(await send(part, "sheet-undo"));
       } catch (error) {
         applied([]);
         throw error;
@@ -390,7 +392,8 @@ export function useSheet({
         anchor = row.id;
         return entry;
       });
-      applied(await send({ patch }, "sheet-move"));
+      for (const part of chunkBody({ patch }))
+        applied(await send(part, "sheet-move"));
       const shift = direction === "up" ? -1 : 1;
       select({
         anchor: { ...sel!.anchor, row: sel!.anchor.row + shift },
@@ -763,6 +766,15 @@ export function useSheet({
         const el = (event.target as HTMLElement).closest<HTMLElement>(
           "[data-r][data-c]",
         );
+        const rowHead = (event.target as HTMLElement).closest<HTMLElement>(
+          "[data-rn]",
+        );
+        if (rowHead && size.cols) {
+          const row = +(rowHead.dataset.rn ?? 0);
+          if (!(range && row >= range.r0 && row <= range.r1))
+            setSel(selectRow(row, size));
+          return;
+        }
         // Off the cells the browser's own menu stays.
         if (!el) return event.stopPropagation();
         const cell = { row: +(el.dataset.r ?? 0), col: +(el.dataset.c ?? 0) };
