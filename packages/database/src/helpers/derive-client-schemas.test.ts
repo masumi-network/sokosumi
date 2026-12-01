@@ -620,17 +620,29 @@ view Summary {
       const config = path.join(scratch, `${side}.config.ts`);
       const guard = renderGenerationConfig(`${side}.prisma`);
       // A URL getter is a deterministic tripwire; the guard must run first.
+      const tripwire = path.join(scratch, "url-tripwire.mjs");
       writeFileSync(
-        config,
-        guard +
-          '\nprocess.env = new Proxy(process.env, { get(target, key) { if (key === "DATABASE_URL" || key === "DATABASE_URL_UNPOOLED") throw new Error("URL_ACCESS"); return target[key]; } });\n',
+        tripwire,
+        'process.env = new Proxy(process.env, { get(target, key) { if (key === "DATABASE_URL" || key === "DATABASE_URL_UNPOOLED") throw new Error("URL_ACCESS"); return target[key]; } });',
       );
+      writeFileSync(config, guard);
       for (const cwd of [ROOT, scratch]) {
         for (const command of commands) {
-          const result = spawnSync(PRISMA, [...command, "--config", config], {
-            cwd,
-            encoding: "utf8",
-          });
+          const result = spawnSync(
+            process.execPath,
+            [
+              "--import",
+              tripwire,
+              path.join(ROOT, "node_modules/prisma/build/index.js"),
+              ...command,
+              "--config",
+              config,
+            ],
+            {
+              cwd,
+              encoding: "utf8",
+            },
+          );
           expect(result.status).not.toBe(0);
           expect(result.stderr).toContain(
             "Client subsets allow only generate/validate",
