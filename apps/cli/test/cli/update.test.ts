@@ -1,9 +1,12 @@
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import {
+  existsSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
   realpathSync,
+  rmSync,
   symlinkSync,
   writeFileSync,
 } from "node:fs";
@@ -64,6 +67,9 @@ function harness(
     },
     spawnBackground: (autoInstall) => spawned.push(autoInstall),
     ask: async () => false,
+    download: async (url) => {
+      throw new Error(`unexpected download: ${url}`);
+    },
     ...rest,
   };
   return { ctx, fetches, runs, spawned };
@@ -652,4 +658,168 @@ test("a runtime command never stops for the major-release prompt", async () => {
   assert.deepEqual(questions, []);
   assert.deepEqual(runs, []);
   assert.match(stderr.lines.join(""), /3\.0\.0 is out/);
+});
+
+// An install.sh install: npm's global folder with the channel marker in the package.
+const RELEASES =
+  "https://api.github.com/repos/masumi-network/sokosumi/releases?per_page=30";
+const SUMS = [{ name: "masumi_network-sokosumi.tgz" }, { name: "SHA256SUMS" }];
+const DOWNLOADS =
+  "https://github.com/masumi-network/sokosumi/releases/download/cli-v2.2.0";
+const TGZ = "masumi_network-sokosumi-2.2.0.tgz";
+
+function githubHarness(
+  options: {
+    tarball?: string;
+    releases?: unknown;
+    overrides?: Partial<UpdateContext>;
+  } = {},
+) {
+  const { tarball = "tarball 2.2.0", releases, overrides = {} } = options;
+  const h = harness();
+  const pkg = join(
+    h.ctx.homeDir,
+    "prefix/lib/node_modules/@masumi_network/sokosumi",
+  );
+  mkdirSync(join(pkg, "dist/src/cli/commands"), { recursive: true });
+  writeFileSync(join(pkg, ".install-channel"), "github\n");
+  const downloads: string[] = [];
+  const installed: string[] = [];
+  Object.assign(h.ctx, {
+    modulePath: join(pkg, "dist/src/cli/commands/update.js"),
+    getJson: async (url: string) => {
+      h.fetches.push(url);
+      return (
+        releases ?? [
+          {
+            tag_name: "macos-v9.0.0",
+            draft: false,
+            prerelease: false,
+            assets: SUMS,
+          },
+          {
+            tag_name: "cli-v2.4.0",
+            draft: true,
+            prerelease: false,
+            assets: SUMS,
+          },
+          {
+            tag_name: "cli-v2.3.0-rc.1",
+            draft: false,
+            prerelease: true,
+            assets: SUMS,
+          },
+          // Released, but CLI publish hasn't attached its files yet.
+          {
+            tag_name: "cli-v2.2.1",
+            draft: false,
+            prerelease: false,
+            assets: [],
+          },
+          {
+            tag_name: "cli-v2.1.0",
+            draft: false,
+            prerelease: false,
+            assets: SUMS,
+          },
+          {
+            tag_name: "cli-v2.2.0",
+            draft: false,
+            prerelease: false,
+            assets: SUMS,
+          },
+        ]
+      );
+    },
+    download: async (url: string) => {
+      downloads.push(url);
+      if (url === `${DOWNLOADS}/SHA256SUMS`) {
+        const sum = createHash("sha256").update("tarball 2.2.0").digest("hex");
+        return Buffer.from(`${sum}  ${TGZ}\n`);
+      }
+      if (url === `${DOWNLOADS}/${TGZ}`) return Buffer.from(tarball);
+      throw new Error(`404 ${url}`);
+    },
+    run: (command: string, args: string[]) => {
+      h.runs.push([command, ...args]);
+      if (args[0] === "install") {
+        installed.push(readFileSync(args.at(-1) ?? "", "utf8"));
+        // npm replaces the package folder, marker included.
+        rmSync(join(pkg, ".install-channel"));
+      }
+      return { status: 0, stdout: "" };
+    },
+    ...overrides,
+  });
+  return { ...h, pkg, downloads, installed };
+}
+
+test("an install.sh install checks GitHub's newest cli-v release with SHA256SUMS, not npm", async () => {
+  const { ctx, fetches } = githubHarness();
+  assert.deepEqual(await getCliUpdate(ctx), {
+    current: "2.0.0",
+    latest: "2.2.0",
+    command: "sokosumi update",
+  });
+  assert.deepEqual(fetches, [RELEASES]);
+});
+
+test("update installs the GitHub tarball once it matches SHA256SUMS, and keeps the channel", async () => {
+  const { ctx, runs, downloads, installed, pkg } = githubHarness();
+  const stdout = output();
+  await runUpdateCommand(ctx, { stdout, json: true });
+  assert.deepEqual(downloads, [
+    `${DOWNLOADS}/SHA256SUMS`,
+    `${DOWNLOADS}/${TGZ}`,
+  ]);
+  const install = runs.find((run) => run[1] === "install") ?? [];
+  assert.deepEqual(install.slice(0, 5), [
+    "npm",
+    "install",
+    "-g",
+    "--no-fund",
+    "--no-audit",
+  ]);
+  assert.ok(install[5]?.endsWith(`/${TGZ}`));
+  assert.deepEqual(installed, ["tarball 2.2.0"]);
+  assert.ok(!existsSync(install[5] ?? ""), "the downloaded tarball is removed");
+  assert.equal(readFileSync(join(pkg, ".install-channel"), "utf8"), "github\n");
+  assert.ok(
+    runs.flat().every((part) => !part.includes("@masumi_network/sokosumi@")),
+  );
+  assert.equal(JSON.parse(stdout.lines.join("")).version, "2.2.0");
+});
+
+test("a GitHub tarball that doesn't match SHA256SUMS installs nothing", async () => {
+  const { ctx, runs } = githubHarness({ tarball: "tampered" });
+  await assert.rejects(
+    runUpdateCommand(ctx, { stdout: output(), json: false }),
+    /doesn't match SHA256SUMS/,
+  );
+  assert.ok(runs.every((run) => run[1] !== "install"));
+});
+
+test("update --check on an install.sh install points at the installer", async () => {
+  const { ctx } = githubHarness();
+  const stdout = output();
+  await runUpdateCommand(ctx, { stdout, json: true, check: true });
+  assert.equal(
+    JSON.parse(stdout.lines.join("")).command,
+    "curl -fsSL https://www.sokosumi.com/cli/install.sh | SOKOSUMI_VERSION=2.2.0 sh",
+  );
+});
+
+test("an install.sh install that can't reach GitHub says so", async () => {
+  const { ctx, runs } = githubHarness({
+    overrides: {
+      getJson: async () => {
+        throw new Error("getaddrinfo ENOTFOUND");
+      },
+    },
+  });
+  await assert.rejects(
+    runUpdateCommand(ctx, { stdout: output(), json: false }),
+    /Could not reach GitHub releases\. Try again, or run: curl -fsSL https:\/\/www\.sokosumi\.com\/cli\/install\.sh \| sh/,
+  );
+  assert.deepEqual(runs, []);
 });

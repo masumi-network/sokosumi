@@ -1,8 +1,10 @@
 import { spawn, spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import {
   cpSync,
   existsSync,
   mkdirSync,
+  mkdtempSync,
   readdirSync,
   readFileSync,
   realpathSync,
@@ -10,7 +12,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { get } from "node:https";
-import { homedir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { createInterface } from "node:readline/promises";
 import { fileURLToPath } from "node:url";
@@ -21,6 +23,14 @@ import { resolveSkillsDir } from "./skills.js";
 
 const PACKAGE = "@masumi_network/sokosumi";
 const REGISTRY_URL = `https://registry.npmjs.org/-/package/${PACKAGE}/dist-tags`;
+const GITHUB_REPO = "masumi-network/sokosumi";
+const RELEASES_URL = `https://api.github.com/repos/${GITHUB_REPO}/releases?per_page=30`;
+const INSTALL_SH_URL = "https://www.sokosumi.com/cli/install.sh";
+// install.sh writes this into the package folder. An npm registry install
+// replaces the folder, so the marker can't outlive the channel that wrote it.
+const CHANNEL_FILE = ".install-channel";
+// GitHub's API refuses requests without one.
+const HEADERS = { "user-agent": "sokosumi-cli", accept: "application/json" };
 const DAY_MS = 24 * 60 * 60 * 1000;
 const RELEASE = /^(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?$/;
 // Folders `npx skills add` installs into, globally (home) or per project (cwd).
@@ -65,6 +75,8 @@ export interface UpdateContext {
   timeoutMs: number;
   /** GETs a JSON body. Node's fetch would keep an unreachable host's socket open for 10s after the abort. */
   getJson: (url: string, signal: AbortSignal) => Promise<unknown>;
+  /** GETs a file, following redirects (GitHub release assets). */
+  download: (url: string, signal: AbortSignal) => Promise<Buffer>;
   run: (
     command: string,
     args: string[],
@@ -88,7 +100,7 @@ export function defaultUpdateContext(
     timeoutMs: 1500,
     getJson: (url, signal) =>
       new Promise((resolve, reject) => {
-        get(url, { signal }, (response) => {
+        get(url, { signal, headers: HEADERS }, (response) => {
           let body = "";
           response.setEncoding("utf8");
           response.on("data", (chunk: string) => {
@@ -104,6 +116,11 @@ export function defaultUpdateContext(
           response.on("error", reject);
         }).on("error", reject);
       }),
+    download: async (url, signal) => {
+      const response = await fetch(url, { signal, headers: HEADERS });
+      if (!response.ok) throw new Error(`${url} answered ${response.status}`);
+      return Buffer.from(await response.arrayBuffer());
+    },
     run: (command, args) => {
       // Installer output goes to stderr so --json keeps stdout to one document.
       const result = spawnSync(command, args, {
@@ -230,12 +247,65 @@ function autoUpdateOn(ctx: UpdateContext): boolean {
 const isFresh = (ctx: UpdateContext, at: number | undefined) =>
   at !== undefined && ctx.now() - at < DAY_MS;
 
+/** The installed package's folder, from this module's path. */
+function packageRoot(modulePath: string): string | null {
+  const at = modulePath
+    .replaceAll("\\", "/")
+    .lastIndexOf(`/node_modules/${PACKAGE}/`);
+  return at < 0
+    ? null
+    : modulePath.slice(0, at + `/node_modules/${PACKAGE}`.length);
+}
+
+/** Installed by install.sh from a GitHub release, so it updates from there. */
+function fromGitHub(ctx: UpdateContext): boolean {
+  const root = packageRoot(ctx.modulePath);
+  try {
+    return (
+      root !== null &&
+      readFileSync(join(root, CHANNEL_FILE), "utf8").trim() === "github"
+    );
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * The highest published `cli-v` release in a GitHub releases list that has
+ * its SHA256SUMS: CLI publish attaches it minutes after the release exists.
+ */
+function newestCliRelease(body: unknown): string | null {
+  let newest: string | null = null;
+  for (const release of Array.isArray(body) ? body : []) {
+    const { tag_name, draft, prerelease, assets } = (release ?? {}) as Record<
+      string,
+      unknown
+    >;
+    if (draft || prerelease || typeof tag_name !== "string") continue;
+    if (
+      !Array.isArray(assets) ||
+      !assets.some((asset) => asset?.name === "SHA256SUMS")
+    )
+      continue;
+    const version = tag_name.startsWith("cli-v") ? tag_name.slice(5) : "";
+    if (
+      RELEASE.test(version) &&
+      (!newest || compareVersions(version, newest) > 0)
+    )
+      newest = version;
+  }
+  return newest;
+}
+
+/** The newest release on this install's channel: npm `latest`, or GitHub. */
 async function fetchLatest(ctx: UpdateContext): Promise<string | null> {
   try {
-    const body = (await ctx.getJson(
-      REGISTRY_URL,
-      AbortSignal.timeout(ctx.timeoutMs),
-    )) as { latest?: unknown } | null;
+    const signal = AbortSignal.timeout(ctx.timeoutMs);
+    if (fromGitHub(ctx))
+      return newestCliRelease(await ctx.getJson(RELEASES_URL, signal));
+    const body = (await ctx.getJson(REGISTRY_URL, signal)) as {
+      latest?: unknown;
+    } | null;
     return typeof body?.latest === "string" && RELEASE.test(body.latest)
       ? body.latest
       : null;
@@ -244,7 +314,7 @@ async function fetchLatest(ctx: UpdateContext): Promise<string | null> {
   }
 }
 
-/** Fetches the npm `latest` tag (or reads today's cache) and writes it back. */
+/** Fetches the newest release (or reads today's cache) and writes it back. */
 async function checkLatest(ctx: UpdateContext): Promise<string | undefined> {
   const state = readState(ctx);
   if (isFresh(ctx, state.checkedAt)) return state.latest;
@@ -286,6 +356,13 @@ function installArgs(ctx: UpdateContext, version: string) {
   const method = detectInstallMethod(ctx.modulePath);
   const args = [...INSTALL_ARGS[method ?? "npm"], `${PACKAGE}@${version}`];
   return { method, args, command: args.join(" ") };
+}
+
+/** What a person runs to install `version` (or the newest) by hand. */
+function manualCommand(ctx: UpdateContext, version?: string): string {
+  if (fromGitHub(ctx))
+    return `curl -fsSL ${INSTALL_SH_URL} | ${version ? `SOKOSUMI_VERSION=${version} ` : ""}sh`;
+  return installArgs(ctx, version ?? "latest").command;
 }
 
 function isSokosumiSkill(dir: string, name: string): boolean {
@@ -359,13 +436,8 @@ async function bundledSkillsDir(ctx: UpdateContext): Promise<string> {
   return resolveSkillsDir();
 }
 
-async function installRelease(ctx: UpdateContext, version: string) {
-  const { method, args, command } = installArgs(ctx, version);
-  if (!method) {
-    throw new Error(
-      `Could not tell how the Sokosumi CLI was installed. Run: ${command}`,
-    );
-  }
+function runInstaller(ctx: UpdateContext, args: string[]): string {
+  const command = args.join(" ");
   const result = ctx.run(args[0], args.slice(1));
   if (result.status === null) {
     throw new Error(`${command} could not run. Is ${args[0]} on PATH?`);
@@ -375,6 +447,67 @@ async function installRelease(ctx: UpdateContext, version: string) {
       `${command} failed (exit ${result.status}). Don't use sudo: if npm can't write its global folder, see https://docs.npmjs.com/resolving-eacces-permissions-errors-when-installing-packages-globally`,
     );
   }
+  return command;
+}
+
+/**
+ * The install.sh channel: download the release tarball, check it against the
+ * release's SHA256SUMS, install it with npm, and write the marker back.
+ */
+async function installFromGitHub(
+  ctx: UpdateContext,
+  version: string,
+): Promise<string> {
+  const tag = `cli-v${version}`;
+  const base = `https://github.com/${GITHUB_REPO}/releases/download/${tag}`;
+  const signal = AbortSignal.timeout(120_000);
+  const sums = (await ctx.download(`${base}/SHA256SUMS`, signal)).toString(
+    "utf8",
+  );
+  const [, sum, file] =
+    /^([0-9a-f]{64}) [ *]([A-Za-z0-9._-]+\.tgz)$/m.exec(sums) ?? [];
+  if (!sum || !file) throw new Error(`SHA256SUMS on ${tag} lists no tarball.`);
+  const tarball = await ctx.download(`${base}/${file}`, signal);
+  if (createHash("sha256").update(tarball).digest("hex") !== sum) {
+    throw new Error(
+      `${file} doesn't match SHA256SUMS on ${tag}. Nothing was installed.`,
+    );
+  }
+  const dir = mkdtempSync(join(tmpdir(), "sokosumi-update-"));
+  try {
+    writeFileSync(join(dir, file), tarball);
+    const command = runInstaller(ctx, [
+      "npm",
+      "install",
+      "-g",
+      "--no-fund",
+      "--no-audit",
+      join(dir, file),
+    ]);
+    const root = packageRoot(ctx.modulePath);
+    if (root) writeFileSync(join(root, CHANNEL_FILE), "github\n");
+    return command;
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+async function installRelease(ctx: UpdateContext, version: string) {
+  if (fromGitHub(ctx)) {
+    const command = await installFromGitHub(ctx, version);
+    return {
+      method: "github" as const,
+      command,
+      skills: await refreshSkills(ctx),
+    };
+  }
+  const { method, args, command } = installArgs(ctx, version);
+  if (!method) {
+    throw new Error(
+      `Could not tell how the Sokosumi CLI was installed. Run: ${command}`,
+    );
+  }
+  runInstaller(ctx, args);
   return { method, command, skills: await refreshSkills(ctx) };
 }
 
@@ -389,7 +522,7 @@ async function refreshSkills(ctx: UpdateContext): Promise<UpdatedSkill[]> {
   ];
 }
 
-/** Runs in a detached process after a command: check npm, maybe auto-install. */
+/** Runs in a detached process after a command: check for a release, maybe auto-install. */
 export async function backgroundCheck(
   ctx: UpdateContext,
   autoInstall: boolean,
@@ -473,9 +606,10 @@ export async function runUpdateCommand(
     throw new Error("--version must be a release such as 2.1.0");
   }
   const target = options.version ?? (await fetchLatest(ctx));
+  const source = fromGitHub(ctx) ? "GitHub releases" : "the npm registry";
   if (!target) {
     throw new Error(
-      `Could not reach the npm registry. Try again, or run: ${installArgs(ctx, "latest").command}`,
+      `Could not reach ${source}. Try again, or run: ${manualCommand(ctx)}`,
     );
   }
   if (!options.version) {
@@ -485,7 +619,7 @@ export async function runUpdateCommand(
       latest: target,
     });
   }
-  const { command } = installArgs(ctx, target);
+  const command = manualCommand(ctx, target);
 
   if (options.check) {
     const report = {
@@ -515,7 +649,7 @@ export async function runUpdateCommand(
     }
     stdout.write(
       [
-        `Sokosumi CLI ${ctx.current} is up to date (npm latest is ${target}).`,
+        `Sokosumi CLI ${ctx.current} is up to date (the newest release on ${source} is ${target}).`,
         "Skills updated:",
         ...skills.map((skill) => `  ${skill.name}  ${skill.path}`),
         "",
