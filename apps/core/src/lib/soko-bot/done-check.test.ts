@@ -1687,4 +1687,113 @@ describe("receiptsDisagree and done-check hardening (P1/P2)", () => {
     expect(unbackedClaimPrompt).toContain("Core has no record of any change");
     expect(unbackedClaimPrompt).toContain(UNSENT_DRAFT_REPLY_REMINDER);
   });
+
+  it("annotates pending-approval write_strategy receipts with 'pending owner approval' without tagging applied saves", async () => {
+    mocks.findTurn.mockResolvedValue(baseTurn());
+    mocks.resolveVersion.mockResolvedValue({ completionDecider: true });
+    mocks.findToolCalls.mockResolvedValue([
+      {
+        turnId: "turn-1",
+        capability: "write_strategy",
+        input: { change: "Add paid search proposal" },
+        status: "COMPLETED",
+        disposition: "APPLIED",
+        targetId: null,
+        result: {
+          written: true,
+          versionId: "ver-pending-1",
+          notApplied: "needs explicit budget approval",
+          upcomingPosts:
+            "unchanged: they follow this version once the owner approves it",
+        },
+        errorKind: null,
+        errorDetail: null,
+      },
+      {
+        turnId: "turn-1",
+        capability: "write_strategy",
+        input: { change: "Teammate suggestion" },
+        status: "COMPLETED",
+        disposition: "APPLIED",
+        targetId: null,
+        result: {
+          written: true,
+          versionId: "ver-pending-2",
+          upcomingPosts:
+            "unchanged: they follow this version once the owner approves it",
+        },
+        errorKind: null,
+        errorDetail: null,
+      },
+      {
+        turnId: "turn-1",
+        capability: "write_strategy",
+        input: { change: "Move Friday post to Thursday" },
+        status: "COMPLETED",
+        disposition: "APPLIED",
+        targetId: null,
+        result: {
+          written: true,
+          versionId: "ver-applied-3",
+          approved: true,
+          postsChanged: ['Moved post "Friday tip"'],
+        },
+        errorKind: null,
+        errorDetail: null,
+      },
+    ]);
+    mocks.evaluateWithJev.mockResolvedValue({
+      answers: new Map([
+        [
+          "decision",
+          {
+            type: "choice",
+            choice: "finish",
+            probabilities: {
+              finish: 0.94,
+              continue: 0.03,
+              ask_owner: 0.02,
+              abstain: 0.01,
+            },
+          },
+        ],
+      ]),
+      costUsd: 0.00004,
+    });
+
+    const prompt = await evaluateTurnDoneCheck({
+      turnId: "turn-1",
+      sessionId: "sess-1",
+      draft:
+        "I saved the strategy update as a proposal waiting for your approval.",
+    });
+
+    expect(prompt).toBeNull();
+    const jevCall = mocks.evaluateWithJev.mock.calls[0]?.[0] as {
+      state: {
+        coreWriteReceipts: Array<{
+          capability: string;
+          label: string;
+          outcome: string;
+        }>;
+      };
+    };
+    expect(jevCall.state.coreWriteReceipts).toEqual([
+      expect.objectContaining({
+        capability: "write_strategy",
+        label: "id ver-pending-1, pending owner approval",
+        outcome: "done",
+      }),
+      expect.objectContaining({
+        capability: "write_strategy",
+        label: "id ver-pending-2, pending owner approval",
+        outcome: "done",
+      }),
+      expect.objectContaining({
+        capability: "write_strategy",
+        label: "id ver-applied-3",
+        outcome: "done",
+      }),
+    ]);
+  });
 });

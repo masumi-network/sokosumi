@@ -988,6 +988,9 @@ describe("completion-decider (experiment E3)", () => {
         expect(questions.decision.criteria.finish).toContain(
           "text-only plan/outline/script/copy written directly in draftReply (when no saved post, email draft, file, or workspace change was requested)",
         );
+        expect(questions.decision.criteria.finish).toContain(
+          "saved proposal pending owner approval",
+        );
       }
       if (questions.target?.type === "choice") {
         expect(questions.target.criteria["gap:incomplete_work"]).toContain(
