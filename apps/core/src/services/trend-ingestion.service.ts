@@ -170,10 +170,9 @@ function activeProviderSecrets(): Array<string | undefined> {
 }
 
 function sanitizeStoredError(message: string): string {
-  const withoutUris = message.replace(
-    /[a-z][a-z0-9+.-]*:\/\/[^\s]+/gi,
-    "[url]",
-  );
+  const withoutUris = message
+    .slice(0, 2_000)
+    .replace(/[a-z][a-z0-9+.-]{0,31}:\/\/\S+/gi, "[url]");
   return (
     sanitizeErrorDetail(withoutUris, activeProviderSecrets(), 240) ??
     "provider error"

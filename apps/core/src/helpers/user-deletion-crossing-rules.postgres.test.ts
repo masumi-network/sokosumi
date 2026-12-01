@@ -374,7 +374,10 @@ describe.runIf(ON_POSTGRES)(
         }, preprod);
 
         // 24 keys from each Network into shared, 8 from shared into Mainnet.
-        expect(droppedKeys).toBe(24 * networks.length + 8);
+        expect(droppedKeys).toBe(
+          NETWORK_TO_SHARED_KEYS.length * networks.length +
+            SHARED_TO_NETWORK_KEYS.length,
+        );
         expect(byTheKeys).not.toEqual(seeded);
         expect(byCoreBesideTheKeys).toEqual(byTheKeys);
         expect(byCoreAlone).toEqual(byTheKeys);

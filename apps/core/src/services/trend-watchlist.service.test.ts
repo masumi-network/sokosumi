@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { expectCoreLog } from "@/test/core-log";
 
 const {
   executeRawMock,
@@ -111,6 +112,8 @@ import {
   syncCompetitorTrendSources,
   TrendWatchlistCapError,
   trendPlatformOrderForGtmModel,
+  trySeedProjectTrendWatchlist,
+  trySyncCompetitorTrendSources,
 } from "./trend-watchlist.service.js";
 
 const PROJECT_ID = "01960001-0001-7001-8001-000000000001";
@@ -501,5 +504,75 @@ describe("trend-watchlist.service", () => {
     });
     expect(projectTrendSourceUpdate).not.toHaveBeenCalled();
     expect(trendAccountDelete).not.toHaveBeenCalled();
+  });
+
+  it("fail-open hooks swallow unexpected DB errors without breaking Brand Brain or competitor saves", async () => {
+    expectCoreLog("warn", "Could not auto-seed Trend Radar watchlist");
+    expectCoreLog(
+      "warn",
+      "Could not sync competitor handles into Trend Radar watchlist",
+    );
+    getBrandBrainMock.mockRejectedValueOnce(new Error("transient db failure"));
+    await expect(trySeedProjectTrendWatchlist(PROJECT_ID)).resolves.toBeNull();
+
+    executeRawMock.mockRejectedValueOnce(new Error("lock timeout"));
+    await expect(
+      trySyncCompetitorTrendSources(PROJECT_ID, "comp-1"),
+    ).resolves.toBeNull();
+  });
+
+  it("resolves Brand Brain gtmModel when addProjectTrendSource receives nicheKey without gtmModel", async () => {
+    getBrandBrainMock.mockResolvedValueOnce({
+      body: {
+        summary: "B2B compliance software",
+        voice: { tone: "Direct", do: [], dont: [], examples: [] },
+        audience: ["VP Compliance"],
+        products: ["Audit suite"],
+        competitors: [],
+        channels: [],
+        gtmModel: "b2b_sales",
+      },
+    });
+    trendAccountFindUnique.mockResolvedValueOnce(null);
+    trendAccountUpsert.mockResolvedValueOnce({ id: "acct-niche-1" });
+    projectTrendSourceFindUnique.mockResolvedValueOnce(null);
+    projectTrendSourceCount.mockResolvedValueOnce(0);
+    projectTrendSourceCreate.mockResolvedValueOnce(
+      makeSourceRow({
+        id: "src-niche-1",
+        trendAccountId: "acct-niche-1",
+        canonicalHandle: "compliancepro",
+      }),
+    );
+
+    const added = await addProjectTrendSource(
+      {
+        projectId: PROJECT_ID,
+        platform: "linkedin",
+        handle: "company/compliancepro",
+        nicheKey: "b2b_compliance",
+      },
+      { now: NOW },
+    );
+
+    expect(added.id).toBe("src-niche-1");
+    expect(getBrandBrainMock).toHaveBeenCalledWith(PROJECT_ID);
+    expect(trendAccountNicheUpsert).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: {
+          trendAccountId_gtmModel_nicheKey: {
+            trendAccountId: "acct-niche-1",
+            gtmModel: "b2b_sales",
+            nicheKey: "b2b_compliance",
+          },
+        },
+        create: expect.objectContaining({
+          trendAccountId: "acct-niche-1",
+          gtmModel: "b2b_sales",
+          nicheKey: "b2b_compliance",
+          isCuratedSeed: false,
+        }),
+      }),
+    );
   });
 });

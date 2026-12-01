@@ -27,6 +27,7 @@ import {
 import { strategyApproved } from "../../lib/strategy";
 import { buildThread, type ThreadItem } from "../../lib/thread";
 import { monthMade, needsYou } from "../../lib/today";
+import type { TrendActions } from "../../lib/trends";
 import { VIEW_PATHS, type View, viewFromPath } from "../../lib/views";
 import { type AdActions, SearchAdControl } from "../ads";
 import { CusoFace } from "../cuso";
@@ -68,6 +69,7 @@ import { StrategyPage } from "./strategy-page";
 import { type ChangePlan, type OpenPortal } from "./subscription-card";
 import { TabBar } from "./tab-bar";
 import { TodayPage } from "./today-page";
+import { TrendsPage } from "./trends-page";
 import { UpgradeNotice } from "./upgrade-notice";
 
 export interface CmoAppActions
@@ -120,6 +122,7 @@ export interface CmoAppActions
     text: string,
   ) => Promise<DraftResult>;
   competitors: CompetitorActions;
+  trends: TrendActions;
   pictures: PictureActions;
   connectChannel: ConnectChannel;
   /** Signs in again to put another account in a connection's place. */
@@ -567,6 +570,7 @@ export function CmoApp({
               {lead &&
               view !== "seo" &&
               view !== "competitors" &&
+              view !== "trends" &&
               view !== "pictures" ? (
                 <PageLead
                   {...lead}
@@ -677,6 +681,12 @@ export function CmoApp({
                 <CompetitorsPage
                   overview={overview}
                   actions={actions.competitors}
+                  compose={compose}
+                />
+              ) : view === "trends" ? (
+                <TrendsPage
+                  overview={overview}
+                  actions={actions.trends}
                   compose={compose}
                 />
               ) : view === "brain" ? (

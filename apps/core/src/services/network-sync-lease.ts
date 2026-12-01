@@ -51,6 +51,11 @@ export function networkSyncLease(
   /**
    * `admitted` marks the write of a Task payment claim its admission wrote at
    * the tick's generation: a pause passes it, as `networkStamp` allows.
+   *
+   * The point of permission is this stamp: once it has locked and validated
+   * the fence inside the write's transaction, the write is admitted and runs
+   * to the end, even if the lease's time passes while it waits for its rows.
+   * The locks it holds order it before any successor and any operator raise.
    */
   async function stamp(
     tx: NetworkDb | SharedDb,
@@ -89,6 +94,15 @@ export function networkSyncLease(
     }, conflict);
   }
 
+  /**
+   * Re-reads Preprod's control and the lease before a new external request;
+   * throws the refusal `stamp` throws. Sends nothing on Mainnet.
+   */
+  function check(): Promise<void> | undefined {
+    if (scope.network === "mainnet") return undefined;
+    return writeShared(async () => undefined);
+  }
+
   const cursorKey = (name: string) => networkKey(scope.network, name);
   return {
     network: scope.network,
@@ -97,6 +111,7 @@ export function networkSyncLease(
     stamp,
     write,
     writeShared,
+    check,
     cursorKey,
     /** Pass null to remove the cursor, including on manual replay. */
     async writeCursor(name: string, cursor: Cursor | null): Promise<void> {

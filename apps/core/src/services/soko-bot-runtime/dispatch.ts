@@ -15,6 +15,7 @@ import {
 } from "../soko-bot-runtime.service";
 import { executeCmoRead } from "./cmo-reads";
 import { executeCmoSeoTool } from "./cmo-seo";
+import { executeCmoTrendTool } from "./cmo-trends";
 import { readContext } from "./context-reads";
 import { dispatchAnnouncementTools } from "./dispatch-announcements";
 import { dispatchChatTools } from "./dispatch-chat";
@@ -192,6 +193,9 @@ async function runTool(
     case "read_report":
     case "read_competitor_moves":
       return executeCmoRead(input, authorized);
+    case "read_trend_breakouts":
+    case "read_trend_post":
+      return executeCmoTrendTool(input, authorized);
     case "read_seo":
     case "research_keywords":
     case "research_competitor_keywords":

@@ -10,6 +10,9 @@ import {
   type JevState,
 } from "@/lib/soko-bot/jev";
 import type { ChainPlan, PlanStep } from "@/lib/soko-bot/request-chain";
+import { UNSENT_DRAFT_REPLY_REMINDER } from "@/soko-bot-runner/rounds";
+
+export { UNSENT_DRAFT_REPLY_REMINDER };
 
 /** Recorded on every completion-decider evaluation so decisions are replayable. */
 export const COMPLETION_DECIDER_EVENT = "completion_decider.decided";
@@ -171,7 +174,7 @@ const DECISION_INSTRUCTIONS =
 
 const DECISION_CRITERIA: Record<CompletionDecisionOption, string> = {
   finish:
-    "The reply can go to the owner now: every requested deliverable or change is backed by Core receipts (even if the plan was not updated yet), OR the request was a read-only question, greeting, status lookup, explanation, refusal, deferral, or discussion requiring no writes (including when read tools already answered the question), OR the remaining work is waiting on an active delegation, watch, or background run, OR a requested account or resource is unavailable and the reply explains that clearly.",
+    "The reply can go to the owner now: every requested deliverable or change is backed by Core receipts (even if the plan was not updated yet), OR the request was a read-only question, greeting, status lookup, explanation, text-only plan/outline/script/copy written directly in draftReply (when no saved post, email draft, file, or workspace change was requested), refusal, deferral, or discussion requiring no writes (including when read tools already answered the question), OR the remaining work is waiting on an active delegation, watch, background run, or saved proposal pending owner approval, OR a requested account or resource is unavailable and the reply explains that clearly.",
   continue:
     "The owner (or a completed delegation follow-up) asked for concrete work or workspace reads that are still clearly undone or unverified: Core's receipts do not show the requested change or deliverable yet, OR the draft is silent/empty even though the owner asked for an answer or work, OR the assistant asked a generic question without first calling available read tools to check workspace state, OR a change tool failed, returned unconfirmed, or left a media job running without waiting on it, OR any independent clear part of a multi-part request can still be completed now without waiting on the owner's answer to another part.",
   ask_owner:
@@ -190,7 +193,7 @@ const GAP_CRITERIA: Record<`gap:${CompletionContinueGap}`, string> = {
   "gap:unread_context":
     "The assistant stopped or asked a generic question without first using available read tools to inspect relevant workspace files, brand/strategy/calendar, tasks, schedules, or accounts.",
   "gap:incomplete_work":
-    "The owner or follow-up requested a concrete deliverable or change (such as a draft, schedule, task, file, table, or edit) that Core's receipts do not show was completed yet.",
+    "The owner or follow-up requested a concrete saved artifact or workspace change (such as saving a post, schedule, task, file, table, or edit) that Core's receipts do not show was completed yet, or left part of a requested text answer unwritten.",
   "gap:unsettled_receipt":
     "A change tool call failed, was rejected, returned unconfirmed, or left an unfinished async or media job that the assistant did not resolve or verify.",
 };
@@ -1158,7 +1161,7 @@ export function buildCompletionBouncePrompt(input: {
       ctx.plan && ctx.openSteps.length
         ? `Call update_plan (revision ${ctx.plan.revision}) to mark any step waiting on the owner as blocked (with blockedOn owner and the question as reason), complete any independent steps that do not need their answer, then ask the owner one concrete question.`
         : "Ask the owner one concrete question for the missing choice or approval, and do not guess or claim unconfirmed changes.";
-    return `This turn still needs an answer from the owner before you finish.\n${refusalNote}${unconfirmedReceiptsBlock}${planNote}`;
+    return `This turn still needs an answer from the owner before you finish.\n${refusalNote}${unconfirmedReceiptsBlock}${planNote}\n${UNSENT_DRAFT_REPLY_REMINDER}`;
   }
 
   if (decision.action !== "continue") return null;
@@ -1172,7 +1175,7 @@ export function buildCompletionBouncePrompt(input: {
     const nextStepLine = decision.namedStep
       ? `Next open step to act on now: ${decision.namedStep.id} [${decision.namedStep.status}] ${decision.namedStep.step}\n`
       : "";
-    return `${nextStepLine}Your plan still lists open steps:\n${openStepsText}\n${savedNoteText}${unconfirmedReceiptsBlock}Do what you can of the rest now. A step that waits on someone: call update_plan (revision ${ctx.plan.revision}) and mark it blocked, with blockedOn and a reason; one no longer needed: skipped, with a reason. Then reply.`;
+    return `${nextStepLine}Your plan still lists open steps:\n${openStepsText}\n${savedNoteText}${unconfirmedReceiptsBlock}Do what you can of the rest now. A step that waits on someone: call update_plan (revision ${ctx.plan.revision}) and mark it blocked, with blockedOn and a reason; one no longer needed: skipped, with a reason. Then reply.\n${UNSENT_DRAFT_REPLY_REMINDER}`;
   }
 
   // Plan exists with all steps settled, unconfirmed-readback fallback, OR no plan exists:
@@ -1184,7 +1187,7 @@ export function buildCompletionBouncePrompt(input: {
   const planSuffix = ctx.plan
     ? ` If a step cannot be completed, call update_plan (revision ${ctx.plan.revision}) to mark it blocked with the reason.`
     : "";
-  return `Before you finish: ${GAP_GUIDANCE[gap]}\n${receiptsBlock}Complete the remaining clear work now, then reply clearly with what was done and anything still blocked.${planSuffix}`;
+  return `Before you finish: ${GAP_GUIDANCE[gap]}\n${receiptsBlock}Complete the remaining clear work now, then reply clearly with what was done and anything still blocked.${planSuffix}\n${UNSENT_DRAFT_REPLY_REMINDER}`;
 }
 
 /** Converts a decision receipt into the RuntimeEventLog JSON payload (no unsafe casts). */
