@@ -911,6 +911,34 @@ describe.skipIf(!enabled)("SEO focus-page full audits", () => {
     });
   });
 
+  it("shows a visible check that waits for its owner before a running sibling", async () => {
+    expect((await request(fullAudit())).status).toBe(200);
+    const rows = await analyses();
+    const check = rows.find((row) => row.kind === "page_check")!;
+    const audit = rows.find((row) => row.kind === "audit_full")!;
+    await prisma.task.updateMany({
+      where: { workspaceId, id: { notIn: [check.taskId!, audit.taskId!] } },
+      data: { status: "COMPLETED" },
+    });
+    await prisma.task.update({
+      where: { id: audit.taskId! },
+      data: { status: "RUNNING" },
+    });
+    await prisma.task.update({
+      where: { id: check.taskId! },
+      data: { status: "INPUT_REQUIRED" },
+    });
+
+    expect(
+      (await getProjectSeoWorkspace(actor, { pageIds: [ids.aHome] }))
+        .activeCheck,
+    ).toMatchObject({
+      analysisId: check.id,
+      taskId: check.taskId,
+      needsAttention: true,
+    });
+  });
+
   it("creates nothing new when the same request is sent again", async () => {
     const body = fullAudit();
     expect((await request(body)).status).toBe(200);

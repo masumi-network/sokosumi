@@ -133,7 +133,9 @@ export async function seoActiveCheck(
       needsAttention: SEO_ATTENTION_TASK_STATUSES.includes(taskStatus ?? ""),
     };
   });
+  // A check that waits for its owner comes first: the reader can move it on.
   const rank = (check: SeoActiveCheck) =>
+    (check.needsAttention ? 0 : 4) +
     (check.status === "running" ? 0 : 2) +
     (check.kind === "audit_full" ? 0 : 1);
   return (
