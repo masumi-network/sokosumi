@@ -69,7 +69,7 @@ export function ProfilePanel({
     section.fields.filter(([field]) => draft[field].trim());
 
   return (
-    <div className="grid gap-4">
+    <div className="grid grid-cols-1 gap-4">
       <div className={cn(HOLDER_CLASS, "flex flex-col gap-3 p-3")}>
         {organization}
       </div>
