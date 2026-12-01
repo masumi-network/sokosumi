@@ -387,6 +387,26 @@ describe("GitHub OIDC remote cache wiring", () => {
     assert.match(jobBlock(test, "cli"), /Smoke the built CLI\n/);
   });
 
+  it("Test Agent db selects its scripts and Core fixture dependencies with every", async () => {
+    const ci = await readRepoFile(".github", "workflows", "ci.yml");
+    const filter = await readRepoFile(".github", "js-paths-filter.yml");
+
+    assert.ok(ci.includes('predicate-quantifier: "every"'));
+    assert.ok(
+      filter.includes(
+        'agent-db:\n  - "{scripts/agent-db/**,package.json,vitest.config.ts,apps/core/src/config/network-layout.ts,apps/core/src/lib/db/crossing-keys.ts}"\n\n',
+      ),
+    );
+    assert.ok(
+      jobBlock(ci, "changes").includes("steps.filter.outputs.agent-db"),
+    );
+    assert.ok(
+      jobBlock(ci, "agent-db").includes(
+        "needs.changes.outputs.agent-db != 'false'",
+      ),
+    );
+  });
+
   it("CLI-only PRs skip the rest of CI", async () => {
     const filter = await readRepoFile(".github", "js-paths-filter.yml");
 
