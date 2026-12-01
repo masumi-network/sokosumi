@@ -270,8 +270,8 @@ const utcDay = (at: number | Date) => new Date(at).toISOString().slice(0, 10);
 /** The site of a full audit: its host, or host and path where another audit of the batch has the same host. */
 function siteOf(url: string, sharedHost: boolean) {
   try {
-    const { host, pathname } = new URL(url);
-    return sharedHost ? `${host}${pathname}` : host;
+    const { host, pathname, search } = new URL(url);
+    return sharedHost ? `${host}${pathname}${search}` : host;
   } catch {
     return url;
   }

@@ -539,6 +539,21 @@ describe("seoRunBatches", () => {
     });
   });
 
+  it("distinguishes batch audits of pages with different query strings", () => {
+    const workspace = batchWorkspace();
+    workspace.pages = workspace.pages.map((page) => {
+      if (page.id === "a")
+        return { ...page, url: "https://example.com/?lang=en" };
+      if (page.id === "b")
+        return { ...page, url: "https://example.com/?lang=de" };
+      return page;
+    });
+
+    expect(
+      seoRunBatches(workspace, NOW)[0].audits.map((audit) => audit.site),
+    ).toEqual(["example.com/?lang=de", "example.com/?lang=en"]);
+  });
+
   it("sums up every batch of the day in view, newest first, and a batch that still runs", () => {
     const [first] = seoRunBatches(batchWorkspace(), NOW);
     const second = { ...first, id: "batch-2" };

@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   seoDefaultFocusPageIds,
   seoFocusPlan,
+  seoFocusSite,
   seoSelectedFocusPageIds,
   seoSendsFocusPages,
   seoToggleFocusPage,
@@ -36,6 +37,17 @@ describe("SEO focus pages", () => {
     expect(seoDefaultFocusPageIds(workspace)).toEqual([home]);
     workspace.scope.pageIds = ["pricing"];
     expect(seoDefaultFocusPageIds(workspace)).toEqual(["pricing"]);
+  });
+
+  it("distinguishes focus pages with different query strings", () => {
+    const urls = [
+      "https://example.com/?lang=en",
+      "https://example.com/?lang=de",
+    ];
+    expect(urls.map((url) => seoFocusSite(url, urls))).toEqual([
+      "example.com/?lang=en",
+      "example.com/?lang=de",
+    ]);
   });
 
   it("adds focus pages up to three and keeps the last one", () => {

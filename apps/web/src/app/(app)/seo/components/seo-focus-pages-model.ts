@@ -29,7 +29,8 @@ export function seoFocusSite(url: string, urls: readonly string[]) {
   const host = seoPageHost(url);
   if (urls.filter((item) => seoPageHost(item) === host).length < 2) return host;
   try {
-    return `${host}${new URL(url).pathname}`;
+    const { pathname, search } = new URL(url);
+    return `${host}${pathname}${search}`;
   } catch {
     return url;
   }
