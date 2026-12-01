@@ -438,3 +438,9 @@ export async function linkFixtureEvents(
   ) INSERT INTO ${netTable(network, "task_event_charge")} ("taskEventId",network,"transactionId")
     SELECT id,network,"transactionId" FROM charged`;
 }
+
+/** The shared-layout Prisma relation lookup for a page with no charged events. */
+export const emptyTaskChargeRead = {
+  text: 'SELECT "public"."task_event_charge"."taskEventId", "public"."task_event_charge"."network", "public"."task_event_charge"."transactionId" FROM "public"."task_event_charge" WHERE ("public"."task_event_charge"."taskEventId" IN (NULL) AND "public"."task_event_charge"."network" IN (NULL)) OFFSET $1',
+  values: ["0"],
+};

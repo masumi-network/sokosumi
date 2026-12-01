@@ -24,6 +24,8 @@ import {
   sokoBotUsageCents,
 } from "@/services/soko-bot-billing.service";
 
+import { linkFixtureEvents } from "@/test/charge-link";
+
 const enabled =
   process.env.RUN_DATABASE_INTEGRATION_TESTS === "true" &&
   process.env.DATABASE_URL?.startsWith("postgres");
@@ -284,7 +286,7 @@ describe.skipIf(!enabled)(
           },
           select: { id: true },
         });
-        for (let round = 0; round < ROUNDS; round += 1) {
+        for (let round = 0; round <= ROUNDS; round += 1) {
           await fund(payer, CREDIT, 2n * CREDIT);
           await serializableTransaction(async (tx) => {
             const transactionId = await createTaskEventTransaction({
@@ -295,10 +297,19 @@ describe.skipIf(!enabled)(
               scope,
               tx,
             });
-            await tx.taskEvent.create({
+            const event = await tx.taskEvent.create({
               data: { taskId: task.id, transactionId },
+              select: { id: true },
             });
+            if (round > 0) await linkFixtureEvents(tx, [event.id]);
           }, "Spend writer payers fixture conflict");
+          // The first receipt is the column-only shape that predates the charge link.
+          if (round === 0) {
+            expect((await seen(payer, "task", [])).projectHistory).toEqual({
+              credits: 0,
+              count: 0,
+            });
+          }
         }
         const receipts = await prisma.taskEvent.findMany({
           where: { taskId: task.id },

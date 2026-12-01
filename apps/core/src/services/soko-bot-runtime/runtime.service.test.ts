@@ -310,6 +310,12 @@ const {
   runtimeEventCreateMock: vi.fn(),
 }));
 
+// These Task charge fixtures model the shared layout's Prisma result.
+vi.mock("@/lib/db/network-scope", async (load) => ({
+  ...(await load<typeof import("@/lib/db/network-scope")>()),
+  networkUsesSharedSchema: () => true,
+}));
+
 vi.mock("@/config/env", () => ({ getEnv: getEnvMock }));
 // The repeats check embeds titles through the AI Gateway: a vector per text
 // keeps it offline, the same text the same vector.
@@ -3004,8 +3010,14 @@ describe("SokoBotRuntimeService authorization", () => {
     taskCountMock.mockResolvedValue(1);
     // Two debits and a refund: only what was billed counts.
     taskChargeEventsMock.mockResolvedValueOnce([
-      { taskId: "task-1", transaction: { amount: -4_000_000_000_000n } },
-      { taskId: "task-1", transaction: { amount: -213_100_000_000n } },
+      {
+        taskId: "task-1",
+        charge: { transaction: { amount: -4_000_000_000_000n } },
+      },
+      {
+        taskId: "task-1",
+        charge: { transaction: { amount: -213_100_000_000n } },
+      },
     ]);
 
     const result = await new SokoBotRuntimeService().executeTool({
