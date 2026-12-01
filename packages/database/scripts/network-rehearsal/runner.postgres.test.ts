@@ -758,10 +758,14 @@ describe.skipIf(!databaseUrl)(
       await prepareSmokeFixture(database);
       expect(await execute("run", database, join(output, "plain"))).toBe(0);
       const role = `${prefix}_plain`;
-      await admin.query(`CREATE ROLE ${quote(role)} LOGIN`);
+      const password = randomBytes(24).toString("hex");
+      await admin.query(
+        `CREATE ROLE ${quote(role)} LOGIN PASSWORD '${password}'`,
+      );
       roles.add(role);
       const asPlain = new URL(url(database));
       asPlain.username = role;
+      asPlain.password = password;
       const plain = new Client({ connectionString: asPlain.href });
       await plain.connect();
       try {
