@@ -175,6 +175,12 @@ export interface SokoBotVersion {
    * `cmo-v1..cmo-v29`), where behavior and DB queries stay byte-identical.
    */
   weeklyMetricsAdaptation?: true;
+  /**
+   * CMO only: enables CMO Trend Radar breakout pattern adaptation and exposes
+   * the `trend-adaptation` playbook. Omitted on all live and frozen versions
+   * (`v1..v40`, `cmo-v1..cmo-v29`), where behavior stays byte-identical.
+   */
+  trendRadar?: true;
   /** Tool allowlist on top of the route ceiling; omit for all. */
   capabilities?: readonly SokoBotCapability[];
   /** AI Gateway regional inference pin; omit for global routing. */
