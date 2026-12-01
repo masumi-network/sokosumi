@@ -806,12 +806,29 @@ describe.skipIf(!enabled)("SEO focus-page full audits", () => {
     });
 
     for (const pageIds of [[ids.aHome], [ids.aPricing], [ids.cHome]]) {
+      using rawRead = vi.spyOn(prisma, "$queryRaw");
       const workspace = await getProjectSeoWorkspace(actor, { pageIds });
       expect(
         workspace.analysisBatches?.[0]?.checks.find(
           (check) => check.analysisId === audit.id,
         ),
       ).toMatchObject({ savedAt: latestAt, issues: null });
+      // PostgreSQL picks the newest file of each Task: four files of one Task come back as one row.
+      const idReads = (
+        (await Promise.all(
+          rawRead.mock.results.map((result) => result.value),
+        )) as unknown[][]
+      ).filter((rows) =>
+        rows.some((row) => Object.hasOwn(row as object, "sourceTaskId")),
+      );
+      expect(idReads).toEqual([
+        [
+          {
+            id: "00000000-0000-4000-8000-000000000002",
+            sourceTaskId: audit.taskId,
+          },
+        ],
+      ]);
     }
   });
 

@@ -3,6 +3,7 @@ import type {
   ProjectSeoObservation,
 } from "@sokosumi/database";
 import { PrismaRaw } from "@sokosumi/database/client";
+import { sharedTable } from "@sokosumi/database/sql-tables";
 import { seoIssueKey } from "@sokosumi/utils";
 import { internalServerError } from "@/helpers/error";
 import { publicSeoPayloadSchema } from "@/helpers/project-seo-report";
@@ -17,7 +18,6 @@ import { SEO_ISSUE_SEVERITIES } from "./project-seo-check-identity";
 import { indexAuditFindings } from "./project-seo-index-projection";
 import {
   normalizeSeoUrl,
-  SEO_EVIDENCE_ORDER,
   seoLinkedTaskWhere,
   seoOwnerWhere,
 } from "./project-seo-store";
@@ -76,17 +76,20 @@ async function newestResults(
   loaded: ProjectSeoObservation[],
 ) {
   if (!taskIds.length) return new Map<string, ProjectSeoObservation>();
-  const rows = await prisma.projectSeoObservation.findMany({
-    where: {
-      ...seoOwnerWhere(actor),
-      ownerId: null,
-      sourceTaskId: { in: taskIds },
-      kind: { in: BATCH_CHECK_KINDS },
-    },
-    select: { id: true, sourceTaskId: true },
-    orderBy: SEO_EVIDENCE_ORDER,
-    distinct: ["sourceTaskId"],
-  });
+  const owner =
+    actor.owner.kind === "audit"
+      ? PrismaRaw.sql`"auditId" = ${actor.owner.id}::uuid AND "projectId" IS NULL`
+      : PrismaRaw.sql`"projectId" = ${actor.owner.id}::uuid AND "auditId" IS NULL`;
+  // One row per Task, in the order of SEO_EVIDENCE_ORDER: a Task with many files still returns one row.
+  const rows = await prisma.$queryRaw<{ id: string; sourceTaskId: string }[]>`
+    SELECT DISTINCT ON ("sourceTaskId") id, "sourceTaskId"
+    FROM ${sharedTable("project_seo_observation")}
+    WHERE ${owner}
+      AND "ownerId" IS NULL
+      AND "sourceTaskId" = ANY(${taskIds}::text[])
+      AND kind IN (${PrismaRaw.join(BATCH_CHECK_KINDS)})
+    ORDER BY "sourceTaskId", "observedAt" DESC, "createdAt" DESC, id DESC
+  `;
   const loadedById = new Map(loaded.map((row) => [row.id, row]));
   const missing = rows.flatMap(({ id }) => (loadedById.has(id) ? [] : [id]));
   if (missing.length) {
