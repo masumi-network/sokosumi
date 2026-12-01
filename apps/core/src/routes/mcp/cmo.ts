@@ -183,20 +183,53 @@ app.post("/", async (c) => {
   ).fetch(c.req.raw);
 });
 
-function refuseListen(message: unknown): Response | undefined {
-  if (
-    typeof message !== "object" ||
-    message === null ||
-    !("method" in message) ||
-    message.method !== "subscriptions/listen"
-  ) {
-    return undefined;
-  }
-  return Response.json({
-    jsonrpc: "2.0",
+function isListenMessage(message: unknown): message is {
+  method: "subscriptions/listen";
+  id?: unknown;
+} {
+  return (
+    typeof message === "object" &&
+    message !== null &&
+    "method" in message &&
+    message.method === "subscriptions/listen"
+  );
+}
+
+function listenRefusalPayload(message: { id?: unknown }) {
+  return {
+    jsonrpc: "2.0" as const,
     id: "id" in message ? message.id : null,
     error: { code: -32601, message: "Method not found: subscriptions/listen" },
-  });
+  };
+}
+
+function refuseListen(message: unknown): Response | undefined {
+  if (Array.isArray(message)) {
+    if (!message.some(isListenMessage)) {
+      return undefined;
+    }
+    const responses: Record<string, unknown>[] = [];
+    for (const item of message) {
+      if (isListenMessage(item)) {
+        responses.push(listenRefusalPayload(item));
+      } else if (typeof item === "object" && item !== null && "id" in item) {
+        responses.push({
+          jsonrpc: "2.0",
+          id: item.id,
+          error: {
+            code: -32600,
+            message:
+              "Batch requests containing unsupported subscriptions/listen are not supported",
+          },
+        });
+      }
+    }
+    return Response.json(responses);
+  }
+  if (!isListenMessage(message)) {
+    return undefined;
+  }
+  return Response.json(listenRefusalPayload(message));
 }
 
 // Stateless: no GET SSE stream and no DELETE session teardown.

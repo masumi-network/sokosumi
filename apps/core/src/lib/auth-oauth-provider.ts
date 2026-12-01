@@ -5,6 +5,7 @@ import {
   type OAuthOptions,
 } from "@better-auth/oauth-provider";
 import {
+  isCmoMcpOnlyOAuthScope,
   OAUTH_SCOPE_CMO_MCP,
   OAUTH_SCOPE_MCP,
   OAUTH_SCOPE_OFFLINE_ACCESS,
@@ -16,6 +17,13 @@ import { symmetricDecrypt } from "better-auth/crypto";
 import type { Jwk, JwtOptions } from "better-auth/plugins/jwt";
 
 import { getEnv } from "@/config/env";
+import {
+  CMO_MCP_PUBLIC_ORIGIN,
+  cmoMcpAuthorizationServerIdentifier,
+  cmoMcpResourceIdentifier,
+  isCmoMcpHost,
+  resolveCmoMcpHostHeader,
+} from "@/lib/cmo-mcp/resource";
 
 import { hashStoredOAuthToken } from "./auth-oauth-token-prefixes";
 
@@ -103,6 +111,41 @@ function invalidClientMetadata(description: string): APIError {
 }
 
 /**
+ * Internal marker set by Core's `/auth/cmo/oauth2/register` alias so
+ * scope-omitting RFC 7591 registrations from path-based CMO MCP (`/mcp/cmo`)
+ * bind to CMO MCP without relying on any spoofable client header.
+ */
+const cmoMcpRegistrationRequests = new WeakSet<Request>();
+
+export function markCmoMcpRegistrationRequest(request: Request): void {
+  cmoMcpRegistrationRequests.add(request);
+}
+
+function isCmoMcpRegistrationRequest(ctx: {
+  headers?: Headers;
+  request?: Request;
+}): boolean {
+  if (ctx.request && cmoMcpRegistrationRequests.has(ctx.request)) {
+    return true;
+  }
+  const headers = ctx.headers ?? ctx.request?.headers;
+  if (headers && isCmoMcpHost(resolveCmoMcpHostHeader(headers))) {
+    return true;
+  }
+  if (ctx.request) {
+    const parsed = URL.parse(ctx.request.url);
+    if (parsed && isCmoMcpHost(parsed.host)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function readScopeList(value: unknown): string[] {
+  return typeof value === "string" ? value.split(/\s+/).filter(Boolean) : [];
+}
+
+/**
  * Before hook for client management (ADR 0076). MCP access comes only through
  * self-registration, so Web's consent page always warns about an MCP client:
  * Web's create and update refuse `sokosumi:mcp`. A self-registered client is
@@ -113,10 +156,33 @@ function invalidClientMetadata(description: string): APIError {
  * any page link that is not https.
  */
 export function applyOAuthClientPolicy(
-  ctx: { path?: string; body?: unknown },
+  ctx: {
+    path?: string;
+    body?: unknown;
+    query?: unknown;
+    headers?: Headers;
+    request?: Request;
+  },
   mcpResourceIdentifier: string,
   extraMcpResources: readonly string[] = [],
 ): { context: { body: Record<string, unknown> } } | undefined {
+  if (ctx.path === "/oauth2/authorize" && extraMcpResources.length > 0) {
+    const queryScope = isRecord(ctx.query) ? ctx.query.scope : undefined;
+    const bodyScope = isRecord(ctx.body) ? ctx.body.scope : undefined;
+    const requestedScopes = readScopeList(queryScope ?? bodyScope);
+    if (
+      requestedScopes.includes(OAUTH_SCOPE_MCP) &&
+      requestedScopes.includes(OAUTH_SCOPE_CMO_MCP)
+    ) {
+      throw new APIError("BAD_REQUEST", {
+        error: "invalid_scope",
+        error_description:
+          "Cannot combine sokosumi:mcp and cmo:mcp in one authorization request",
+      });
+    }
+    return;
+  }
+
   const body = ctx.body;
   if (!isRecord(body)) return;
 
@@ -152,22 +218,24 @@ export function applyOAuthClientPolicy(
   );
   if (insecure) throw invalidClientMetadata(`${insecure} must be an https URL`);
 
-  const requestedScopes =
-    typeof body.scope === "string"
-      ? body.scope.split(/\s+/).filter(Boolean)
-      : [];
+  const requestedScopes = readScopeList(body.scope);
   const wantsSokosumiMcp = requestedScopes.includes(OAUTH_SCOPE_MCP);
   const wantsCmoMcp =
     extraMcpResources.length > 0 &&
     requestedScopes.includes(OAUTH_SCOPE_CMO_MCP);
-  if (wantsSokosumiMcp && wantsCmoMcp) {
+  const isCmoRegistration =
+    extraMcpResources.length > 0 && isCmoMcpRegistrationRequest(ctx);
+  if (wantsSokosumiMcp && (wantsCmoMcp || isCmoRegistration)) {
     throw new APIError("BAD_REQUEST", {
       error: "invalid_scope",
       error_description:
-        "Cannot combine sokosumi:mcp and cmo:mcp in one client registration",
+        isCmoRegistration && !wantsCmoMcp
+          ? "sokosumi:mcp is not valid on the CMO.xyz OAuth registration endpoint"
+          : "Cannot combine sokosumi:mcp and cmo:mcp in one client registration",
     });
   }
-  const resources = wantsCmoMcp
+  const bindToCmoMcp = wantsCmoMcp || isCmoRegistration;
+  const resources = bindToCmoMcp
     ? [...extraMcpResources]
     : [mcpResourceIdentifier];
 
@@ -208,11 +276,10 @@ export async function narrowRegisteredOAuthClientScopes(
     return;
   }
   const body = isRecord(ctx.body) ? ctx.body : {};
-  const requestedScopes =
-    typeof body.scope === "string"
-      ? body.scope.split(/\s+/).filter(Boolean)
-      : [];
-  const isCmoClient = requestedScopes.includes(OAUTH_SCOPE_CMO_MCP);
+  const requestedScopes = readScopeList(body.scope);
+  const isCmoClient =
+    requestedScopes.includes(OAUTH_SCOPE_CMO_MCP) ||
+    isCmoMcpRegistrationRequest(ctx);
   const scopedList = isCmoClient
     ? [OAUTH_SCOPE_OPENID, OAUTH_SCOPE_CMO_MCP, OAUTH_SCOPE_OFFLINE_ACCESS]
     : [OAUTH_SCOPE_OPENID, OAUTH_SCOPE_MCP, OAUTH_SCOPE_OFFLINE_ACCESS];
@@ -227,6 +294,126 @@ export async function narrowRegisteredOAuthClientScopes(
     ...returned,
     scope: scopedList.join(" "),
   });
+}
+
+function readRequestedResourceValues(value: unknown): string[] {
+  if (typeof value === "string") return [value];
+  if (Array.isArray(value)) {
+    return value.filter((item): item is string => typeof item === "string");
+  }
+  return [];
+}
+
+function rewriteCallbackIssuer(
+  urlString: string,
+  baseIssuer: string,
+  expectedIssuer: string,
+): string | null {
+  const parsed = URL.parse(urlString);
+  if (!parsed || parsed.searchParams.get("iss") !== baseIssuer) {
+    return null;
+  }
+  parsed.searchParams.set("iss", expectedIssuer);
+  return parsed.href;
+}
+
+/**
+ * Aligns the RFC 9207 `iss` parameter on authorization-code callbacks for
+ * CMO.xyz MCP resources (`https://mcp.cmo.xyz` -> `https://mcp.cmo.xyz/auth`,
+ * `{core}/mcp/cmo` -> `{core}/auth/cmo`) so strict OAuth 2.1 clients match the
+ * issuer published by CMO MCP's RFC 8414 metadata.
+ */
+export async function alignCmoMcpAuthorizeIssuer(
+  ctx: GenericEndpointContext & {
+    body?: unknown;
+    query?: unknown;
+    context: { returned?: unknown; responseHeaders?: Headers };
+  },
+): Promise<Response | Record<string, unknown> | undefined> {
+  const rawBaseUrl = ctx.context?.baseURL;
+  if (typeof rawBaseUrl !== "string" || !rawBaseUrl) {
+    return undefined;
+  }
+  const returned = ctx.context.returned;
+  const isRedirectError =
+    returned instanceof APIError && returned.status === "FOUND";
+  const redirectUrl =
+    isRecord(returned) && typeof returned.url === "string"
+      ? returned.url
+      : null;
+  if (!isRedirectError && redirectUrl === null) {
+    return undefined;
+  }
+
+  const baseIssuer = rawBaseUrl.replace(/\/+$/, "");
+  let resources: string[] = [];
+
+  if (ctx.path === "/oauth2/authorize") {
+    const queryResource = isRecord(ctx.query) ? ctx.query.resource : undefined;
+    const bodyResource = isRecord(ctx.body) ? ctx.body.resource : undefined;
+    resources = readRequestedResourceValues(queryResource ?? bodyResource);
+  } else {
+    const bodyQuery =
+      isRecord(ctx.body) && typeof ctx.body.oauth_query === "string"
+        ? new URLSearchParams(ctx.body.oauth_query)
+        : null;
+    const oauthQuery = bodyQuery ?? (await readOAuthAuthorizeQuery());
+    if (oauthQuery) {
+      resources = oauthQuery.getAll("resource");
+    }
+  }
+
+  if (resources.length === 0) {
+    return undefined;
+  }
+
+  let expectedIssuer: string | null = null;
+  if (resources.includes(CMO_MCP_PUBLIC_ORIGIN)) {
+    expectedIssuer = cmoMcpAuthorizationServerIdentifier(baseIssuer, {
+      customHost: true,
+    });
+  } else if (resources.includes(cmoMcpResourceIdentifier(baseIssuer))) {
+    expectedIssuer = cmoMcpAuthorizationServerIdentifier(baseIssuer, {
+      customHost: false,
+    });
+  }
+  if (!expectedIssuer || expectedIssuer === baseIssuer) {
+    return undefined;
+  }
+
+  if (isRedirectError) {
+    const errorHeaders =
+      returned.headers instanceof Headers ? returned.headers : null;
+    const responseHeaders =
+      ctx.context.responseHeaders instanceof Headers
+        ? ctx.context.responseHeaders
+        : null;
+    const location =
+      errorHeaders?.get("location") ?? responseHeaders?.get("location");
+    if (!location) return undefined;
+    const rewritten = rewriteCallbackIssuer(
+      location,
+      baseIssuer,
+      expectedIssuer,
+    );
+    if (rewritten) {
+      errorHeaders?.set("location", rewritten);
+      responseHeaders?.set("location", rewritten);
+    }
+    return undefined;
+  }
+
+  if (redirectUrl !== null && isRecord(returned)) {
+    const rewritten = rewriteCallbackIssuer(
+      redirectUrl,
+      baseIssuer,
+      expectedIssuer,
+    );
+    if (rewritten) {
+      return ctx.json({ ...returned, url: rewritten });
+    }
+  }
+  return undefined;
 }
 
 /** The provider's endpoints that show a client to the sign-in and consent pages. */
@@ -371,14 +558,21 @@ export async function readOAuthAuthorizeQuery(): Promise<URLSearchParams | null>
 
 /**
  * Whether the sign-in runs inside CMO's OAuth request, so what Core sends for
- * it carries CMO's name. CMO is its client id, never its redirect (ADR 0066).
+ * it carries CMO's name. CMO web sign-in is identified by its client id (never
+ * its redirect, ADR 0066); CMO.xyz MCP sign-ins from third-party clients
+ * (Claude, Codex, Cursor) are identified by a signed `cmo:mcp`-only scope
+ * request without Sokosumi scopes (ADR 0088).
  */
 export async function signsInToCmo(): Promise<boolean> {
-  const cmoClientId = getEnv().CMO_OAUTH_CLIENT_ID;
-  if (!cmoClientId) {
+  const query = await readOAuthAuthorizeQuery();
+  if (!query) {
     return false;
   }
-  return (await readOAuthAuthorizeQuery())?.get("client_id") === cmoClientId;
+  if (isCmoMcpOnlyOAuthScope(query.get("scope"))) {
+    return true;
+  }
+  const cmoClientId = getEnv().CMO_OAUTH_CLIENT_ID;
+  return Boolean(cmoClientId && query.get("client_id") === cmoClientId);
 }
 
 /**

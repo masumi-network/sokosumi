@@ -452,6 +452,7 @@ export {
   hasCoreApiOAuthScope,
   hasOAuthScope,
   hasOfflineAccessOAuthScope,
+  isCmoMcpOnlyOAuthScope,
   OAUTH_PROVIDER_SCOPES,
   OAUTH_SCOPE_CMO_MCP,
   OAUTH_SCOPE_CORE_API,

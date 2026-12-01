@@ -71,7 +71,11 @@ vi.mock("@/lib/redis-rate-limit", () => ({
 
 import { hashCmoAgentToken } from "./auth";
 import { resetCmoMcpRateLimitForTests } from "./rate-limit";
-import { CmoMcpRegisterError, registerCusoForAgent } from "./register";
+import {
+  CmoMcpRegisterError,
+  normalizeCmoWebsiteUrl,
+  registerCusoForAgent,
+} from "./register";
 import {
   CMO_AGENT_TOKEN_PREFIX,
   CMO_MCP_API_KEY_CONFIG_ID,
@@ -181,6 +185,24 @@ describe("Polar-first cuso_register", () => {
       }),
       select: { id: true },
     });
+
+    expect(mocks.startCmoPlanCheckout).toHaveBeenCalledWith(
+      expect.objectContaining({
+        projectId: PROJECT_ID,
+        returnUrl: expect.stringMatching(
+          /^https:\/\/mcp\.cmo\.xyz\/callbacks\/polar-done\?state=/,
+        ),
+        backUrl: expect.stringMatching(
+          /^https:\/\/mcp\.cmo\.xyz\/callbacks\/polar-done\?state=.*&cancelled=1$/,
+        ),
+      }),
+    );
+    const checkoutCall = mocks.startCmoPlanCheckout.mock.calls[0]?.[0] as {
+      returnUrl: string;
+      backUrl: string;
+    };
+    expect(checkoutCall.returnUrl).not.toContain("projectId=");
+    expect(checkoutCall.backUrl).not.toContain("projectId=");
 
     expect(mocks.apikeyCreate).toHaveBeenCalledWith({
       data: expect.objectContaining({
@@ -436,5 +458,42 @@ describe("Polar-first cuso_register", () => {
         hostHeader: "mcp.cmo.xyz",
       }),
     ).rejects.toMatchObject({ code: "rate_limited" });
+  });
+
+  it.each([
+    "http://localhost",
+    "http://localhost.",
+    "http://sub.localhost",
+    "http://sub.localhost.",
+    "http://service.local.",
+    "http://metadata.internal.",
+    "http://router.home.arpa",
+    "http://100.64.0.1",
+    "http://100.127.255.254",
+    "http://169.254.169.254/latest/meta-data",
+    "http://127.0.0.1:8080",
+    "http://[::1]:3000",
+    "http://[::]",
+    "http://[::ffff:127.0.0.1]",
+    "http://[::ffff:100.64.0.1]",
+    "http://[::ffff:169.254.169.254]",
+    "http://[fc00::1]",
+    "http://[fd12:3456:789a::1]",
+    "http://[fe80::1]",
+    "https://user:pass@acme.io",
+    "https://token@acme.io",
+  ])("rejects unsafe or SSRF-prone websiteUrl: %s", (unsafeUrl) => {
+    expect(() => normalizeCmoWebsiteUrl(unsafeUrl)).toThrow(
+      CmoMcpRegisterError,
+    );
+  });
+
+  it("normalizes public website URLs and strips URL fragments", () => {
+    expect(normalizeCmoWebsiteUrl("acme.io/pricing#plans")).toBe(
+      "https://acme.io/pricing",
+    );
+    expect(normalizeCmoWebsiteUrl("https://www.acme.io/")).toBe(
+      "https://www.acme.io/",
+    );
   });
 });

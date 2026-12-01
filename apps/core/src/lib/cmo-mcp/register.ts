@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { isIP } from "node:net";
 import { z } from "zod";
 
 import {
@@ -15,8 +16,8 @@ import { startCmoPlanCheckout } from "@/services/cmo-checkout.service";
 import { provisionPendingCmoProject } from "@/services/cmo-hiring.service";
 
 import { mintCmoAgentToken, parseCmoAgentTokenMetadata } from "./auth";
+import { buildCmoPolarDoneUrls } from "./callbacks";
 import { checkCmoMcpRateLimit } from "./rate-limit";
-import { cmoMcpCallbackUrl } from "./resource";
 import { CMO_MCP_API_KEY_CONFIG_ID } from "./token-prefix";
 
 const IP_REGISTER_MAX_PER_HOUR = 5;
@@ -26,18 +27,140 @@ const REGISTER_WINDOW_SECONDS = 3_600;
 const NEUTRAL_REGISTRATION_UNAVAILABLE_MESSAGE =
   "Unable to start a new registration for this email right now. If this email already has a CMO.xyz account, connect through OAuth at this MCP server so the owner can sign in and authorize your agent. Otherwise wait for any pending checkout to finish and try again.";
 
-const PRIVATE_HOST_PATTERNS = [
-  /^localhost$/i,
-  /\.local$/i,
-  /\.internal$/i,
-  /^127\./,
-  /^10\./,
-  /^0\./,
-  /^169\.254\./,
-  /^192\.168\./,
-  /^172\.(1[6-9]|2\d|3[01])\./,
-  /^\[?::1\]?$/,
+const PRIVATE_HOST_SUFFIXES = [
+  ".localhost",
+  ".local",
+  ".internal",
+  ".home.arpa",
 ];
+
+function isPrivateOrReservedIpv4Octets(
+  a: number,
+  b: number,
+  c: number,
+  _d: number,
+): boolean {
+  if (a === 0 || a === 10 || a === 127) return true;
+  if (a === 100 && b >= 64 && b <= 127) return true; // RFC 6598 CGNAT
+  if (a === 169 && b === 254) return true; // Link-local / cloud metadata
+  if (a === 172 && b >= 16 && b <= 31) return true; // RFC 1918
+  if (a === 192 && b === 168) return true; // RFC 1918
+  if (a === 192 && b === 0 && (c === 0 || c === 2)) return true; // IETF / TEST-NET-1
+  if (a === 198 && (b === 18 || b === 19)) return true; // Benchmark
+  if (a >= 224) return true; // Multicast & reserved
+  return false;
+}
+
+function isPrivateOrReservedIpv4(ip: string): boolean {
+  const parts = ip.split(".").map(Number);
+  if (
+    parts.length !== 4 ||
+    parts.some((n) => !Number.isInteger(n) || n < 0 || n > 255)
+  ) {
+    return true;
+  }
+  const [a, b, c, d] = parts as [number, number, number, number];
+  return isPrivateOrReservedIpv4Octets(a, b, c, d);
+}
+
+function expandIpv6Hextets(ip: string): number[] | null {
+  if (ip.includes("%")) return null;
+  let normalized = ip.toLowerCase();
+  const lastColon = normalized.lastIndexOf(":");
+  const tail = normalized.slice(lastColon + 1);
+  if (tail.includes(".")) {
+    if (isIP(tail) !== 4) return null;
+    const octets = tail.split(".").map(Number);
+    if (octets.length !== 4) return null;
+    const [a, b, c, d] = octets as [number, number, number, number];
+    const high = ((a << 8) | b).toString(16);
+    const low = ((c << 8) | d).toString(16);
+    normalized = `${normalized.slice(0, lastColon + 1)}${high}:${low}`;
+  }
+  const halves = normalized.split("::");
+  if (halves.length > 2) return null;
+  const left = halves[0] ? halves[0].split(":") : [];
+  const right = halves[1] ? halves[1].split(":") : [];
+  const missing = halves.length === 2 ? 8 - (left.length + right.length) : 0;
+  if (missing < 0 || (halves.length === 1 && left.length !== 8)) {
+    return null;
+  }
+  const groups = [
+    ...left,
+    ...Array.from({ length: missing }, () => "0"),
+    ...right,
+  ];
+  if (groups.length !== 8) return null;
+  const hextets: number[] = [];
+  for (const group of groups) {
+    if (!/^[0-9a-f]{1,4}$/.test(group)) return null;
+    hextets.push(Number.parseInt(group, 16));
+  }
+  return hextets;
+}
+
+function isPrivateOrReservedIpv6(ip: string): boolean {
+  const h = expandIpv6Hextets(ip);
+  if (!h) return true;
+  const [h0, h1, h2, h3, h4, h5, h6, h7] = h as [
+    number,
+    number,
+    number,
+    number,
+    number,
+    number,
+    number,
+    number,
+  ];
+  const prefixZero5 = h0 === 0 && h1 === 0 && h2 === 0 && h3 === 0 && h4 === 0;
+  // Unspecified (::) and loopback (::1)
+  if (prefixZero5 && h5 === 0 && h6 === 0 && (h7 === 0 || h7 === 1)) {
+    return true;
+  }
+  // IPv4-mapped (::ffff:0:0/96), IPv4-compatible (::/96), NAT64 (64:ff9b::/96)
+  if (
+    (prefixZero5 && (h5 === 0xffff || h5 === 0)) ||
+    (h0 === 0x0064 &&
+      h1 === 0xff9b &&
+      h2 === 0 &&
+      h3 === 0 &&
+      h4 === 0 &&
+      h5 === 0)
+  ) {
+    return isPrivateOrReservedIpv4Octets(
+      h6 >> 8,
+      h6 & 0xff,
+      h7 >> 8,
+      h7 & 0xff,
+    );
+  }
+  // 6to4 (2002::/16) embedding an IPv4 address
+  if (h0 === 0x2002) {
+    return isPrivateOrReservedIpv4Octets(
+      h1 >> 8,
+      h1 & 0xff,
+      h2 >> 8,
+      h2 & 0xff,
+    );
+  }
+  // ULA (fc00::/7), link-local (fe80::/10), site-local (fec0::/10), multicast (ff00::/8)
+  if (
+    (h0 & 0xfe00) === 0xfc00 ||
+    (h0 & 0xffc0) === 0xfe80 ||
+    (h0 & 0xffc0) === 0xfec0 ||
+    (h0 & 0xff00) === 0xff00
+  ) {
+    return true;
+  }
+  // Discard (100::/64) and documentation (2001:db8::/32)
+  if (
+    (h0 === 0x0100 && h1 === 0 && h2 === 0 && h3 === 0) ||
+    (h0 === 0x2001 && h1 === 0x0db8)
+  ) {
+    return true;
+  }
+  return false;
+}
 
 export const cusoRegisterInputSchema = z.object({
   ownerEmail: z.email("Provide a valid owner email address."),
@@ -105,12 +228,28 @@ export function normalizeCmoWebsiteUrl(raw: string): string {
       "invalid_input",
     );
   }
-  const host = parsed.hostname.toLowerCase();
-  if (
+  if (parsed.username || parsed.password) {
+    throw new CmoMcpRegisterError(
+      "websiteUrl must not contain credentials.",
+      "invalid_input",
+    );
+  }
+  const rawHost = parsed.hostname.toLowerCase();
+  const host = rawHost.replace(/\.+$/, "");
+  const ipCandidate =
+    host.startsWith("[") && host.endsWith("]") ? host.slice(1, -1) : host;
+  const ipVersion = isIP(ipCandidate);
+  const isBlocked =
     !host ||
-    !host.includes(".") ||
-    PRIVATE_HOST_PATTERNS.some((pattern) => pattern.test(host))
-  ) {
+    rawHost.includes("..") ||
+    (ipVersion === 4
+      ? isPrivateOrReservedIpv4(ipCandidate)
+      : ipVersion === 6
+        ? isPrivateOrReservedIpv6(ipCandidate)
+        : !host.includes(".") ||
+          host === "localhost" ||
+          PRIVATE_HOST_SUFFIXES.some((suffix) => host.endsWith(suffix)));
+  if (isBlocked) {
     throw new CmoMcpRegisterError(
       "websiteUrl must point to a public website domain.",
       "invalid_input",
@@ -454,24 +593,19 @@ export async function registerCusoForAgent(input: {
     createdIds.sharedRoomId = provisioned.sharedRoomId ?? undefined;
 
     const { cuso } = provisioned;
-    const doneBase = cmoMcpCallbackUrl(
-      "/callbacks/polar-done",
-      input.requestUrl,
-      input.hostHeader,
-    );
-    const returnUrl = new URL(doneBase);
-    returnUrl.searchParams.set("projectId", cuso.projectId);
-    const backUrl = new URL(doneBase);
-    backUrl.searchParams.set("projectId", cuso.projectId);
-    backUrl.searchParams.set("cancelled", "1");
+    const { returnUrl, backUrl } = buildCmoPolarDoneUrls({
+      projectId: cuso.projectId,
+      requestUrl: input.requestUrl,
+      hostHeader: input.hostHeader,
+    });
 
     const checkout = await startCmoPlanCheckout({
       userId: user.id,
       projectId: cuso.projectId,
       interval: billingInterval,
       ...(selectedTier ? { tier: selectedTier } : {}),
-      returnUrl: returnUrl.href,
-      backUrl: backUrl.href,
+      returnUrl,
+      backUrl,
     });
 
     const { token, keyId, expiresAt } = await mintCmoAgentToken({

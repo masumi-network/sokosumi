@@ -93,15 +93,72 @@ describe("well-known oauth issuer metadata integration", () => {
       });
     }
 
-    // On the dedicated CMO MCP host, RFC 8414 advertises cmo:mcp instead of
-    // sokosumi:mcp so open-registration clients never combine the two scopes.
-    const cmoAuthServer = (await (
+    // On the dedicated CMO MCP host, RFC 9728 points to `https://mcp.cmo.xyz/auth`
+    // and following it yields RFC 8414 metadata whose issuer matches and whose
+    // `scopes_supported` advertises `cmo:mcp` (never `sokosumi:mcp`).
+    const cmoResourceMeta = (await (
       await app.request(
-        "https://mcp.cmo.xyz/.well-known/oauth-authorization-server/auth",
+        "https://mcp.cmo.xyz/.well-known/oauth-protected-resource",
         { headers: { Host: "mcp.cmo.xyz" } },
       )
-    ).json()) as { scopes_supported: string[] };
+    ).json()) as { resource: string; authorization_servers: string[] };
+    expect(cmoResourceMeta.resource).toBe("https://mcp.cmo.xyz");
+    expect(cmoResourceMeta.authorization_servers).toEqual([
+      "https://mcp.cmo.xyz/auth",
+    ]);
+
+    const cmoAsUrl = new URL(cmoResourceMeta.authorization_servers[0] ?? "");
+    const cmoAuthServer = (await (
+      await app.request(
+        `${cmoAsUrl.origin}/.well-known/oauth-authorization-server${cmoAsUrl.pathname}`,
+        { headers: { Host: cmoAsUrl.host } },
+      )
+    ).json()) as {
+      issuer: string;
+      registration_endpoint: string;
+      token_endpoint: string;
+      authorization_endpoint: string;
+      scopes_supported: string[];
+    };
+    expect(cmoAuthServer.issuer).toBe("https://mcp.cmo.xyz/auth");
+    expect(cmoAuthServer.registration_endpoint).toBe(
+      "https://mcp.cmo.xyz/auth/oauth2/register",
+    );
+    expect(cmoAuthServer.token_endpoint).toBe(
+      "https://mcp.cmo.xyz/auth/oauth2/token",
+    );
+    expect(cmoAuthServer.authorization_endpoint).toBe(
+      `${authServer.issuer}/oauth2/authorize`,
+    );
     expect(cmoAuthServer.scopes_supported).toEqual([
+      "openid",
+      "offline_access",
+      "cmo:mcp",
+    ]);
+
+    // Path-based `/mcp/cmo` discovery on Core's origin points to `{issuer}/cmo`.
+    const pathCmoResourceMeta = (await (
+      await app.request(
+        "http://localhost:8787/.well-known/oauth-protected-resource/mcp/cmo",
+      )
+    ).json()) as { authorization_servers: string[] };
+    expect(pathCmoResourceMeta.authorization_servers).toEqual([
+      `${authServer.issuer}/cmo`,
+    ]);
+    const pathCmoAuthServer = (await (
+      await app.request(
+        "http://localhost:8787/.well-known/oauth-authorization-server/auth/cmo",
+      )
+    ).json()) as {
+      issuer: string;
+      registration_endpoint: string;
+      scopes_supported: string[];
+    };
+    expect(pathCmoAuthServer.issuer).toBe(`${authServer.issuer}/cmo`);
+    expect(pathCmoAuthServer.registration_endpoint).toBe(
+      `${authServer.issuer}/cmo/oauth2/register`,
+    );
+    expect(pathCmoAuthServer.scopes_supported).toEqual([
       "openid",
       "offline_access",
       "cmo:mcp",

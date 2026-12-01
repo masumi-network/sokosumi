@@ -88,3 +88,19 @@ export function hasOfflineAccessOAuthScope(
 ): boolean {
   return hasOAuthScope(scopes, OAUTH_SCOPE_OFFLINE_ACCESS);
 }
+
+/**
+ * True when an OAuth scope list asks exclusively for CMO.xyz MCP access
+ * (`cmo:mcp`) without Sokosumi MCP (`sokosumi:mcp`) or Core API
+ * (`sokosumi:api`) scopes. Used by Web and Core to apply CMO.xyz branding on
+ * sign-in, consent, and verification emails for third-party MCP clients.
+ */
+export function isCmoMcpOnlyOAuthScope(
+  scopes: readonly string[] | string | null | undefined,
+): boolean {
+  return (
+    hasOAuthScope(scopes, OAUTH_SCOPE_CMO_MCP) &&
+    !hasOAuthScope(scopes, OAUTH_SCOPE_MCP) &&
+    !hasOAuthScope(scopes, OAUTH_SCOPE_CORE_API)
+  );
+}

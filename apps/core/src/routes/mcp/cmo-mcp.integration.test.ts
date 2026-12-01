@@ -14,11 +14,13 @@ import { createAuthMiddleware } from "better-auth/api";
 import { betterAuth } from "better-auth/minimal";
 import { jwt } from "better-auth/plugins";
 import { Hono } from "hono";
+import { HTTPException } from "hono/http-exception";
 import { requestId } from "hono/request-id";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { notFound } from "@/helpers/error";
 import { errorHandler } from "@/helpers/error-handler";
 import {
+  alignCmoMcpAuthorizeIssuer,
   applyOAuthClientPolicy,
   clientRegistrationOptions,
   narrowRegisteredOAuthClientScopes,
@@ -61,6 +63,7 @@ const h = vi.hoisted(() => ({
   store: {} as Store,
   auth: undefined as unknown,
   sokoBotStatus: "IDLE" as string,
+  strategyApprovedAt: null as Date | null,
   paidFor: {
     subscribed: true,
     tier: "growth" as string | null,
@@ -183,7 +186,7 @@ vi.mock("@/lib/db/prisma", () => {
             ? {
                 id: STRATEGY_A,
                 updatedAt: new Date("2026-11-29T10:10:00.000Z"),
-                approvedAt: null,
+                approvedAt: h.strategyApprovedAt,
                 plan: { goal: "Grow inbound demos", calendar: [] },
               }
             : null,
@@ -375,9 +378,16 @@ function createAuth(store: Store) {
       before: createAuthMiddleware(async (ctx) =>
         applyOAuthClientPolicy(ctx, MCP, CMO_MCP_RESOURCES),
       ),
-      after: createAuthMiddleware(async (ctx) =>
-        narrowRegisteredOAuthClientScopes(ctx, CMO_MCP_RESOURCES),
-      ),
+      after: createAuthMiddleware(async (ctx) => {
+        const narrowed = await narrowRegisteredOAuthClientScopes(
+          ctx,
+          CMO_MCP_RESOURCES,
+        );
+        if (narrowed !== undefined) {
+          return narrowed;
+        }
+        return await alignCmoMcpAuthorizeIssuer(ctx);
+      }),
     },
     plugins: [
       jwt({ disableSettingJwtHeader: true }),
@@ -408,6 +418,11 @@ const CMO_MCP_WELL_KNOWN_PATHS = new Set([
   "/.well-known/oauth-authorization-server/auth",
 ]);
 
+const CMO_MCP_AUTH_PATHS = new Set([
+  "/auth/oauth2/register",
+  "/auth/oauth2/token",
+]);
+
 const app = new Hono();
 app.use(requestId());
 app.onError(errorHandler);
@@ -419,7 +434,10 @@ app.use("*", async (c, next) => {
   if (url.pathname === "/" || url.pathname.startsWith("/callbacks/")) {
     return cmoMcpRouter.fetch(c.req.raw, c.env);
   }
-  if (CMO_MCP_WELL_KNOWN_PATHS.has(url.pathname)) {
+  if (
+    CMO_MCP_WELL_KNOWN_PATHS.has(url.pathname) ||
+    CMO_MCP_AUTH_PATHS.has(url.pathname)
+  ) {
     return next();
   }
   throw notFound("Not Found", { kind: "route_not_found" });
@@ -647,6 +665,7 @@ async function issueOAuthAccessToken(options: {
 beforeEach(async () => {
   vi.clearAllMocks();
   h.sokoBotStatus = "IDLE";
+  h.strategyApprovedAt = null;
   h.paidFor = { subscribed: true, tier: "growth", testerCreditsLeft: false };
   h.overviewCalls = 0;
   h.store = {
@@ -879,7 +898,7 @@ describe("CMO.xyz MCP server (/mcp/cmo and https://mcp.cmo.xyz)", () => {
     expect(await customHostMeta.json()).toEqual({
       resource: "https://mcp.cmo.xyz",
       resource_name: "CMO.xyz (Cuso) MCP",
-      authorization_servers: [`${CORE}/auth`],
+      authorization_servers: ["https://mcp.cmo.xyz/auth"],
       scopes_supported: [OAUTH_SCOPE_CMO_MCP, OAUTH_SCOPE_OFFLINE_ACCESS],
       bearer_methods_supported: ["header"],
     });
@@ -1448,5 +1467,388 @@ describe("CMO.xyz MCP server (/mcp/cmo and https://mcp.cmo.xyz)", () => {
       authHeaders,
     );
     expect(afterRevoke.status).toBe(401);
+  });
+
+  it("completes end-to-end RFC 9728 -> RFC 8414 -> RFC 7591 OAuth on mcp.cmo.xyz for scope-omitting and scopes_supported clients while keeping Sokosumi isolated", async () => {
+    // 1. Start from GET /.well-known/oauth-protected-resource on Host: mcp.cmo.xyz
+    const prmRes = await app.request(
+      "https://mcp.cmo.xyz/.well-known/oauth-protected-resource",
+      { headers: { Host: "mcp.cmo.xyz" } },
+    );
+    expect(prmRes.status).toBe(200);
+    const prm = (await prmRes.json()) as {
+      resource: string;
+      authorization_servers: string[];
+      scopes_supported: string[];
+    };
+    expect(prm.resource).toBe("https://mcp.cmo.xyz");
+    expect(prm.authorization_servers).toHaveLength(1);
+
+    // 2. Follow the EXACT authorization_servers[0] URL returned by RFC 9728
+    const asUrl = new URL(prm.authorization_servers[0] ?? "");
+    const asMetaRes = await app.request(
+      `${asUrl.origin}/.well-known/oauth-authorization-server${asUrl.pathname}`,
+      { headers: { Host: asUrl.host } },
+    );
+    expect(asMetaRes.status).toBe(200);
+    const asMeta = (await asMetaRes.json()) as {
+      issuer: string;
+      authorization_endpoint: string;
+      token_endpoint: string;
+      registration_endpoint: string;
+      scopes_supported: string[];
+    };
+    expect(asMeta.issuer).toBe(prm.authorization_servers[0]);
+    expect(asMeta.scopes_supported).toContain(OAUTH_SCOPE_CMO_MCP);
+    expect(asMeta.scopes_supported).not.toContain(OAUTH_SCOPE_MCP);
+    expect(asMeta.scopes_supported).not.toContain("sokosumi:api");
+
+    const completeOAuthFlow = async (input: {
+      clientName: string;
+      registerScope?: string;
+      authorizeScope: string;
+      resource: string;
+      registrationEndpoint: string;
+      authorizationEndpoint: string;
+      tokenEndpoint: string;
+      expectedIssuer: string;
+    }) => {
+      const regUrl = new URL(input.registrationEndpoint);
+      const regRes = await app.request(regUrl.href, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Host: regUrl.host,
+        },
+        body: JSON.stringify({
+          client_name: input.clientName,
+          redirect_uris: [REDIRECT_URI],
+          grant_types: ["authorization_code", "refresh_token"],
+          response_types: ["code"],
+          token_endpoint_auth_method: "none",
+          ...(input.registerScope ? { scope: input.registerScope } : {}),
+        }),
+      });
+      expect(regRes.status).toBe(201);
+      const registered = (await regRes.json()) as {
+        client_id: string;
+        scope: string;
+      };
+      expect(registered.scope).toContain(OAUTH_SCOPE_CMO_MCP);
+      expect(registered.scope).not.toContain(OAUTH_SCOPE_MCP);
+
+      const verifier = `verifier-${input.clientName.replace(/\s+/g, "-")}-1234567890abcdef`;
+      const challenge = createHash("sha256")
+        .update(verifier)
+        .digest("base64url");
+      const authUrl = new URL(input.authorizationEndpoint);
+      authUrl.searchParams.set("response_type", "code");
+      authUrl.searchParams.set("client_id", registered.client_id);
+      authUrl.searchParams.set("redirect_uri", REDIRECT_URI);
+      authUrl.searchParams.set("scope", input.authorizeScope);
+      authUrl.searchParams.set("state", "oauth-e2e-state");
+      authUrl.searchParams.set("code_challenge", challenge);
+      authUrl.searchParams.set("code_challenge_method", "S256");
+      authUrl.searchParams.set("resource", input.resource);
+
+      let location = (
+        await app.request(authUrl.href, {
+          headers: { cookie, Host: authUrl.host },
+        })
+      ).headers.get("location");
+      expect(location).toBeTruthy();
+
+      if (location?.startsWith(`${WEB}/oauth/consent`)) {
+        const query = new URL(location).searchParams.toString();
+        const consentRes = await app.request(`${CORE}/auth/oauth2/consent`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json", cookie },
+          body: JSON.stringify({ accept: true, oauth_query: query }),
+        });
+        expect(consentRes.status).toBe(200);
+        const body = (await consentRes.json()) as {
+          redirect_uri?: string;
+          url?: string;
+        };
+        location = body.redirect_uri ?? body.url ?? null;
+      }
+
+      const callbackUrl = new URL(location ?? "");
+      const code = callbackUrl.searchParams.get("code");
+      expect(code).toBeTruthy();
+      expect(callbackUrl.searchParams.get("iss")).toBe(input.expectedIssuer);
+
+      const tokenUrl = new URL(input.tokenEndpoint);
+      const tokenRes = await app.request(tokenUrl.href, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/x-www-form-urlencoded",
+          Host: tokenUrl.host,
+        },
+        body: new URLSearchParams({
+          grant_type: "authorization_code",
+          code: code ?? "",
+          redirect_uri: REDIRECT_URI,
+          client_id: registered.client_id,
+          code_verifier: verifier,
+          resource: input.resource,
+        }).toString(),
+      });
+      expect(tokenRes.status).toBe(200);
+      const tokens = (await tokenRes.json()) as { access_token: string };
+      return {
+        accessToken: tokens.access_token,
+        clientId: registered.client_id,
+      };
+    };
+
+    // 3a. Scope-omitting RFC 7591 client (Claude Code / MCP SDK) on mcp.cmo.xyz
+    const claudeFlow = await completeOAuthFlow({
+      clientName: "Claude Code",
+      authorizeScope: OAUTH_SCOPE_CMO_MCP,
+      resource: "https://mcp.cmo.xyz",
+      registrationEndpoint: asMeta.registration_endpoint,
+      authorizationEndpoint: asMeta.authorization_endpoint,
+      tokenEndpoint: asMeta.token_endpoint,
+      expectedIssuer: asMeta.issuer,
+    });
+    const claudeCall = await postCmoMcp(
+      { method: "tools/call", params: { name: "cuso_list", arguments: {} } },
+      {
+        Authorization: `Bearer ${claudeFlow.accessToken}`,
+        Host: "mcp.cmo.xyz",
+      },
+      "https://mcp.cmo.xyz/",
+    );
+    expect(claudeCall.status).toBe(200);
+
+    // 3b. Client registering and authorizing with RFC 8414 scopes_supported (Codex) on mcp.cmo.xyz
+    const codexFlow = await completeOAuthFlow({
+      clientName: "Codex",
+      registerScope: asMeta.scopes_supported.join(" "),
+      authorizeScope: asMeta.scopes_supported.join(" "),
+      resource: "https://mcp.cmo.xyz",
+      registrationEndpoint: asMeta.registration_endpoint,
+      authorizationEndpoint: asMeta.authorization_endpoint,
+      tokenEndpoint: asMeta.token_endpoint,
+      expectedIssuer: asMeta.issuer,
+    });
+    const codexCall = await postCmoMcp(
+      { method: "tools/call", params: { name: "cuso_list", arguments: {} } },
+      {
+        Authorization: `Bearer ${codexFlow.accessToken}`,
+        Host: "mcp.cmo.xyz",
+      },
+      "https://mcp.cmo.xyz/",
+    );
+    expect(codexCall.status).toBe(200);
+
+    // CMO tokens are strictly rejected at Sokosumi /mcp and /v1
+    const cmoAtMcp = await app.request(`${CORE}/mcp`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${claudeFlow.accessToken}`,
+      },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }),
+    });
+    expect(cmoAtMcp.status).toBe(401);
+    const cmoAtV1 = await app.request(`${CORE}/v1/users/me`, {
+      headers: { Authorization: `Bearer ${codexFlow.accessToken}` },
+    });
+    expect(cmoAtV1.status).toBe(401);
+
+    // 4. Path-based /mcp/cmo discovery also works for scope-omitting clients
+    const pathPrm = (await (
+      await app.request(`${CORE}/.well-known/oauth-protected-resource/mcp/cmo`)
+    ).json()) as { authorization_servers: string[] };
+    const pathAsUrl = new URL(pathPrm.authorization_servers[0] ?? "");
+    const pathAsMeta = (await (
+      await app.request(
+        `${pathAsUrl.origin}/.well-known/oauth-authorization-server${pathAsUrl.pathname}`,
+      )
+    ).json()) as {
+      issuer: string;
+      authorization_endpoint: string;
+      token_endpoint: string;
+      registration_endpoint: string;
+      scopes_supported: string[];
+    };
+    expect(pathAsMeta.issuer).toBe(`${CORE}/auth/cmo`);
+    expect(pathAsMeta.scopes_supported).toContain(OAUTH_SCOPE_CMO_MCP);
+    expect(pathAsMeta.scopes_supported).not.toContain(OAUTH_SCOPE_MCP);
+    const pathFlow = await completeOAuthFlow({
+      clientName: "Path CMO Client",
+      authorizeScope: OAUTH_SCOPE_CMO_MCP,
+      resource: CMO_MCP,
+      registrationEndpoint: pathAsMeta.registration_endpoint,
+      authorizationEndpoint: pathAsMeta.authorization_endpoint,
+      tokenEndpoint: pathAsMeta.token_endpoint,
+      expectedIssuer: pathAsMeta.issuer,
+    });
+    const pathCall = await postCmoMcp(
+      { method: "tools/call", params: { name: "cuso_list", arguments: {} } },
+      { Authorization: `Bearer ${pathFlow.accessToken}` },
+    );
+    expect(pathCall.status).toBe(200);
+
+    // 5. Sokosumi /mcp clients still register & authorize cleanly and stay isolated from CMO
+    const sokosumiToken = await issueOAuthAccessToken({
+      scope: `${OAUTH_SCOPE_OPENID} ${OAUTH_SCOPE_MCP} ${OAUTH_SCOPE_OFFLINE_ACCESS}`,
+      resource: MCP,
+    });
+    const sokosumiAtCmo = await postCmoMcp(
+      { method: "tools/call", params: { name: "cuso_list", arguments: {} } },
+      { Authorization: `Bearer ${sokosumiToken}` },
+    );
+    expect(sokosumiAtCmo.status).toBe(401);
+
+    // 6. Mixed grants and sokosumi:mcp on CMO registration endpoint remain strictly rejected
+    const sokosumiOnCmoReg = await app.request(asMeta.registration_endpoint, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Host: new URL(asMeta.registration_endpoint).host,
+      },
+      body: JSON.stringify({
+        client_name: "Wrong Host Client",
+        redirect_uris: [REDIRECT_URI],
+        scope: OAUTH_SCOPE_MCP,
+      }),
+    });
+    expect(sokosumiOnCmoReg.status).toBe(400);
+    expect(await sokosumiOnCmoReg.json()).toMatchObject({
+      error: "invalid_scope",
+    });
+
+    const mixedAuthorize = await app.request(
+      `${CORE}/auth/oauth2/authorize?${new URLSearchParams({
+        response_type: "code",
+        client_id: claudeFlow.clientId,
+        redirect_uri: REDIRECT_URI,
+        scope: `${OAUTH_SCOPE_MCP} ${OAUTH_SCOPE_CMO_MCP}`,
+        state: "mixed-state",
+        code_challenge: createHash("sha256")
+          .update("mixed-verifier-long-enough-123456")
+          .digest("base64url"),
+        code_challenge_method: "S256",
+        resource: "https://mcp.cmo.xyz",
+      }).toString()}`,
+      { headers: { cookie } },
+    );
+    expect(mixedAuthorize.status).toBe(400);
+    expect(await mixedAuthorize.json()).toMatchObject({
+      error: "invalid_scope",
+    });
+  });
+
+  it("validates resource projectId UUIDs, maps HTTPException(404) to ResourceNotFoundError, sanitizes resource errors, refuses batched subscriptions/listen, and returns conflict for already-approved strategies", async () => {
+    const { token: agentToken } = await mintCmoAgentToken({
+      userId,
+      projectId: PROJECT_A,
+      status: "active",
+    });
+    const authHeaders = { Authorization: `Bearer ${agentToken}` };
+
+    // 1. Non-UUID projectId on section and chat resources returns InvalidParams (-32602)
+    for (const uri of [
+      "cuso://projects/not-a-uuid/overview",
+      "cuso://projects/not-a-uuid/chat/recent",
+    ]) {
+      const res = await postCmoMcp(
+        { method: "resources/read", params: { uri } },
+        authHeaders,
+      );
+      const { data } = await readMcpJson<{
+        error?: { code: number; message: string };
+      }>(res);
+      expect(data.error?.code).toBe(-32602);
+      expect(data.error?.message).toContain("UUID");
+    }
+
+    // 2. HTTPException(404) maps to ResourceNotFoundError (-32602 with data.uri) with sanitized message
+    h.getCmoOverview.mockRejectedValueOnce(
+      new HTTPException(404, {
+        message: "Project missing at https://app.sokosumi.com/cmo",
+      }),
+    );
+    const notFoundUri = `cuso://projects/${PROJECT_A}/overview`;
+    const notFoundRes = await postCmoMcp(
+      {
+        method: "resources/read",
+        params: { uri: notFoundUri },
+      },
+      authHeaders,
+    );
+    const { raw: notFoundRaw, data: notFoundData } = await readMcpJson<{
+      error?: { code: number; message: string; data?: { uri?: string } };
+    }>(notFoundRes);
+    expect(notFoundData.error?.code).toBe(-32602);
+    expect(notFoundData.error?.data).toEqual({ uri: notFoundUri });
+    expect(notFoundData.error?.message).toContain("Project missing");
+    expect(notFoundRaw).not.toMatch(/sokosumi/i);
+
+    // 3. Unexpected resource error sanitizes Sokosumi references before surfacing
+    h.requireCuso.mockRejectedValueOnce(
+      new Error("Sokosumi upstream timeout at https://api.sokosumi.com/v1"),
+    );
+    const errRes = await postCmoMcp(
+      {
+        method: "resources/read",
+        params: { uri: `cuso://projects/${PROJECT_A}/chat/recent` },
+      },
+      authHeaders,
+    );
+    const { raw: errRaw, data: errData } = await readMcpJson<{
+      error?: { code: number; message: string };
+    }>(errRes);
+    expect(errData.error?.code).toBe(-32603);
+    expect(errRaw).not.toMatch(/sokosumi/i);
+
+    // 4. JSON-RPC batch containing subscriptions/listen is refused cleanly
+    const batchRes = await app.request(`${CORE}/mcp/cmo`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Accept: "application/json, text/event-stream",
+        ...authHeaders,
+      },
+      body: JSON.stringify([
+        { jsonrpc: "2.0", id: 1, method: "ping" },
+        { jsonrpc: "2.0", id: 2, method: "subscriptions/listen" },
+      ]),
+    });
+    expect(batchRes.status).toBe(200);
+    const batchJson = (await batchRes.json()) as Array<{
+      id: number;
+      error: { code: number; message: string };
+    }>;
+    expect(batchJson).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          id: 2,
+          error: expect.objectContaining({ code: -32601 }),
+        }),
+      ]),
+    );
+
+    // 5. cuso_strategy_approve on an already-approved strategy returns conflict without minting a link
+    h.strategyApprovedAt = new Date("2026-11-29T10:20:00.000Z");
+    const alreadyApprovedRes = await postCmoMcp(
+      {
+        method: "tools/call",
+        params: {
+          name: "cuso_strategy_approve",
+          arguments: { projectId: PROJECT_A, strategyId: STRATEGY_A },
+        },
+      },
+      authHeaders,
+    );
+    const { data: alreadyApprovedJson } = await readMcpJson<{
+      result: { isError?: boolean; content: Array<{ text: string }> };
+    }>(alreadyApprovedRes);
+    expect(alreadyApprovedJson.result.isError).toBe(true);
+    expect(alreadyApprovedJson.result.content[0]?.text).toContain("conflict");
+    expect(h.store.verification).toHaveLength(0);
   });
 });

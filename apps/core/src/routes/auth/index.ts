@@ -12,6 +12,7 @@ import {
 import {
   handleOAuthTokenRequest,
   isRefreshTokenRotating,
+  markCmoMcpRegistrationRequest,
 } from "@/lib/auth-oauth-provider.js";
 import { OAUTH_REFRESH_TOKEN_PREFIX } from "@/lib/auth-oauth-token-prefixes.js";
 import prisma from "@/lib/db/prisma";
@@ -55,6 +56,25 @@ app.get("/.well-known/oauth-authorization-server", (c) =>
 app.get("/.well-known/openid-configuration", (c) =>
   handleOpenIdConfiguration(c.req.raw),
 );
+
+// Path-based CMO.xyz MCP (`/mcp/cmo`) RFC 7591 registration endpoint: marks
+// the request so scope-omitting clients bind to CMO MCP without any spoofable
+// header, then forwards to Better Auth's `/oauth2/register`.
+app.post("/cmo/oauth2/register", async (c) => {
+  const url = new URL(c.req.url);
+  url.pathname = url.pathname.replace(
+    /\/cmo\/oauth2\/register$/,
+    "/oauth2/register",
+  );
+  const body = await c.req.raw.arrayBuffer();
+  const rewritten = new Request(url, {
+    method: c.req.raw.method,
+    headers: c.req.raw.headers,
+    body,
+  });
+  markCmoMcpRegistrationRequest(rewritten);
+  return auth.handler(rewritten);
+});
 
 // Refresh-rotation retry wraps Better Auth's token handler.
 app.post("/oauth2/token", (c) =>

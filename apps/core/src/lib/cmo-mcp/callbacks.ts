@@ -31,11 +31,17 @@ import { cmoMcpCallbackUrl } from "./resource";
 
 const SOCIAL_CALLBACK_TTL_MS = 15 * 60 * 1_000;
 const APPROVAL_LINK_TTL_MS = 15 * 60 * 1_000;
+const POLAR_DONE_TTL_MS = 24 * 60 * 60 * 1_000;
 const CALLBACK_HMAC_PURPOSE = "cmo-mcp-social-callback-v1";
 const APPROVAL_HMAC_PURPOSE = "cmo-mcp-human-approval-v1";
+const POLAR_DONE_HMAC_PURPOSE = "cmo-mcp-polar-done-v1";
 const APPROVAL_VERIFICATION_PREFIX = "cmo_mcp_approval:";
-const UUID_RE =
-  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+const polarDoneStateSchema = z.object({
+  kind: z.literal("polar_done"),
+  projectId: z.string().uuid(),
+  exp: z.number().int().positive(),
+});
 
 const socialStateSchema = z.object({
   kind: z.literal("social_init"),
@@ -92,6 +98,7 @@ const humanApprovalPayloadSchema = z.discriminatedUnion("action", [
 
 type TikTokPostSettings = z.infer<typeof tikTokPostSettingsSchema>;
 
+export type CmoPolarDoneState = z.infer<typeof polarDoneStateSchema>;
 export type CmoSocialCallbackState = z.infer<typeof socialStateSchema>;
 type CmoSocialChoicePayload = z.infer<typeof socialChoiceTokenSchema>;
 export type CmoHumanApprovalPayload = z.infer<
@@ -155,6 +162,60 @@ function verifyPayload<T>(
 
 export function hashDraftApprovalText(text: string): string {
   return sha256Hex(text);
+}
+
+export function signCmoPolarDoneState(
+  input: Omit<CmoPolarDoneState, "kind" | "exp">,
+  now = Date.now(),
+): string {
+  return signPayload(
+    {
+      kind: "polar_done",
+      ...input,
+      exp: now + POLAR_DONE_TTL_MS,
+    },
+    POLAR_DONE_HMAC_PURPOSE,
+  );
+}
+
+export function verifyCmoPolarDoneState(
+  token: string | null | undefined,
+  now = Date.now(),
+): CmoPolarDoneState | null {
+  return verifyPayload(
+    token,
+    polarDoneStateSchema,
+    now,
+    POLAR_DONE_HMAC_PURPOSE,
+  );
+}
+
+/**
+ * Builds signed return/cancel callback URLs for Polar checkout so
+ * `/callbacks/polar-done` verifies project ownership via an HMAC token rather
+ * than trusting an arbitrary raw `projectId` query parameter.
+ */
+export function buildCmoPolarDoneUrls(input: {
+  projectId: string;
+  requestUrl: string;
+  hostHeader?: string | null;
+  now?: number;
+}): { returnUrl: string; backUrl: string } {
+  const state = signCmoPolarDoneState(
+    { projectId: input.projectId },
+    input.now,
+  );
+  const doneBase = cmoMcpCallbackUrl(
+    "/callbacks/polar-done",
+    input.requestUrl,
+    input.hostHeader,
+  );
+  const returnUrl = new URL(doneBase);
+  returnUrl.searchParams.set("state", state);
+  const backUrl = new URL(doneBase);
+  backUrl.searchParams.set("state", state);
+  backUrl.searchParams.set("cancelled", "1");
+  return { returnUrl: returnUrl.href, backUrl: backUrl.href };
 }
 
 export function signCmoSocialCallbackState(
@@ -481,10 +542,10 @@ export function createCmoMcpCallbacksRouter(): Hono {
       );
     }
 
-    const projectId = c.req.query("projectId")?.trim() ?? "";
-    const paid = UUID_RE.test(projectId)
+    const state = verifyCmoPolarDoneState(c.req.query("state"));
+    const paid = state
       ? await cmoPaidFor(
-          projectId,
+          state.projectId,
           new Date(),
           createNetworkScope("mainnet"),
         ).catch(() => null)
@@ -588,6 +649,18 @@ export function createCmoMcpCallbacksRouter(): Hono {
               heading: "Strategy changed since this link was created",
               message:
                 "A newer revision exists. Close this tab and ask your agent to review the latest strategy and create a fresh approval link.",
+            }),
+            409,
+          );
+        }
+        if (strategy.approvedAt) {
+          return htmlResponse(
+            renderCallbackHtml({
+              title: "Strategy already approved",
+              badge: "CMO.xyz",
+              heading: "Strategy already approved",
+              message:
+                "This marketing strategy version was already approved. Close this tab and return to your agent to follow production.",
             }),
             409,
           );
@@ -723,7 +796,7 @@ export function createCmoMcpCallbacksRouter(): Hono {
       if (payload.action === "approve_strategy") {
         const strategy = await prisma.marketingStrategy.findFirst({
           where: { id: payload.strategyId, projectId: cuso.projectId },
-          select: { id: true, updatedAt: true },
+          select: { id: true, updatedAt: true, approvedAt: true },
         });
         if (
           !strategy ||
@@ -736,6 +809,18 @@ export function createCmoMcpCallbacksRouter(): Hono {
               heading: "Strategy changed before approval",
               message:
                 "The strategy was updated after this link was issued. Close this tab and ask your agent for a fresh approval link.",
+            }),
+            409,
+          );
+        }
+        if (strategy.approvedAt) {
+          return htmlResponse(
+            renderCallbackHtml({
+              title: "Strategy already approved",
+              badge: "CMO.xyz",
+              heading: "Strategy already approved",
+              message:
+                "This marketing strategy version was already approved. Close this tab and return to your agent to follow production.",
             }),
             409,
           );

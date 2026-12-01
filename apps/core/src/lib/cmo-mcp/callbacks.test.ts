@@ -68,9 +68,12 @@ vi.mock("@/services/cmo-drafts.service", () => ({
 import { SocialAccountChoiceRequiredError } from "@/helpers/social-account-choice";
 
 import {
+  buildCmoPolarDoneUrls,
   createCmoHumanApprovalLink,
   createCmoMcpCallbacksRouter,
+  signCmoPolarDoneState,
   signCmoSocialCallbackState,
+  verifyCmoPolarDoneState,
   verifyCmoSocialCallbackState,
 } from "./callbacks";
 
@@ -149,11 +152,21 @@ describe("CMO MCP zero-website browser callbacks", () => {
     ).toBeNull();
   });
 
-  it("renders honest /polar-done states based on live billing and sets Referrer-Policy: no-referrer", async () => {
+  it("renders honest /polar-done states only for a valid signed state token and refuses unsigned projectId probing", async () => {
     const app = createCmoMcpCallbacksRouter();
+    const { returnUrl, backUrl } = buildCmoPolarDoneUrls({
+      projectId: PROJECT_ID,
+      requestUrl: "https://mcp.cmo.xyz/",
+      hostHeader: "mcp.cmo.xyz",
+    });
+    const signedState = new URL(returnUrl).searchParams.get("state");
+    expect(signedState).toBeTruthy();
+    expect(verifyCmoPolarDoneState(signedState)?.projectId).toBe(PROJECT_ID);
+    expect(returnUrl).not.toContain("projectId=");
+    expect(backUrl).not.toContain("projectId=");
 
     const paid = await app.request(
-      `https://mcp.cmo.xyz/polar-done?projectId=${PROJECT_ID}`,
+      `https://mcp.cmo.xyz/polar-done?state=${encodeURIComponent(signedState ?? "")}`,
     );
     const paidHtml = await paid.text();
     expect(paid.status).toBe(200);
@@ -163,6 +176,31 @@ describe("CMO MCP zero-website browser callbacks", () => {
     );
     expect(paidHtml).toContain("Subscription active");
     expect(paidHtml).not.toMatch(/sokosumi/i);
+    expect(mocks.cmoPaidFor).toHaveBeenCalledTimes(1);
+
+    // Unsigned raw projectId or tampered state must NEVER query or disclose paid status
+    const rawProbe = await app.request(
+      `https://mcp.cmo.xyz/polar-done?projectId=${PROJECT_ID}`,
+    );
+    const rawProbeHtml = await rawProbe.text();
+    expect(rawProbe.status).toBe(200);
+    expect(rawProbeHtml).toContain("Payment received, activating now");
+    expect(rawProbeHtml).not.toContain("Subscription active");
+    expect(mocks.cmoPaidFor).toHaveBeenCalledTimes(1);
+
+    const tamperedState = `${signedState?.slice(0, -2) ?? ""}aa`;
+    const tamperedProbe = await app.request(
+      `https://mcp.cmo.xyz/polar-done?state=${encodeURIComponent(tamperedState)}`,
+    );
+    expect(await tamperedProbe.text()).not.toContain("Subscription active");
+    expect(mocks.cmoPaidFor).toHaveBeenCalledTimes(1);
+
+    // Expired state is rejected
+    const expired = signCmoPolarDoneState(
+      { projectId: PROJECT_ID },
+      Date.now() - 25 * 60 * 60 * 1_000,
+    );
+    expect(verifyCmoPolarDoneState(expired)).toBeNull();
 
     mocks.cmoPaidFor.mockResolvedValueOnce({
       subscribed: false,
@@ -170,7 +208,7 @@ describe("CMO MCP zero-website browser callbacks", () => {
       testerCreditsLeft: false,
     });
     const pending = await app.request(
-      `https://mcp.cmo.xyz/polar-done?projectId=${PROJECT_ID}`,
+      `https://mcp.cmo.xyz/polar-done?state=${encodeURIComponent(signedState ?? "")}`,
     );
     const pendingHtml = await pending.text();
     expect(pending.status).toBe(200);
@@ -179,9 +217,46 @@ describe("CMO MCP zero-website browser callbacks", () => {
     expect(pendingHtml).not.toMatch(/sokosumi/i);
 
     const cancelled = await app.request(
-      `https://mcp.cmo.xyz/polar-done?projectId=${PROJECT_ID}&cancelled=1`,
+      `https://mcp.cmo.xyz/polar-done?state=${encodeURIComponent(signedState ?? "")}&cancelled=1`,
     );
     expect(await cancelled.text()).toContain("Checkout cancelled");
+  });
+
+  it("returns 409 on GET and POST /approve when the marketing strategy is already approved", async () => {
+    const app = createCmoMcpCallbacksRouter();
+    const strategyLink = await createCmoHumanApprovalLink({
+      action: "approve_strategy",
+      userId: USER_ID,
+      projectId: PROJECT_ID,
+      workspaceId: WORKSPACE_ID,
+      strategyId: STRATEGY_ID,
+      strategyUpdatedAt: STRATEGY_UPDATED_AT.toISOString(),
+      requestUrl: "https://mcp.cmo.xyz/",
+      hostHeader: "mcp.cmo.xyz",
+    });
+
+    mocks.marketingStrategyFindFirst.mockResolvedValue({
+      id: STRATEGY_ID,
+      updatedAt: STRATEGY_UPDATED_AT,
+      approvedAt: new Date("2026-11-29T12:05:00.000Z"),
+      plan: { goal: "Grow inbound demos", calendar: [] },
+    });
+
+    const getRes = await app.request(
+      `https://mcp.cmo.xyz/approve?token=${encodeURIComponent(strategyLink.token)}`,
+    );
+    expect(getRes.status).toBe(409);
+    expect(await getRes.text()).toContain("Strategy already approved");
+
+    const postRes = await app.request("https://mcp.cmo.xyz/approve", {
+      method: "POST",
+      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({ token: strategyLink.token }).toString(),
+    });
+    expect(postRes.status).toBe(409);
+    expect(await postRes.text()).toContain("Strategy already approved");
+    expect(mocks.approveMarketingStrategy).not.toHaveBeenCalled();
+    expect(mocks.verificationDeleteMany).not.toHaveBeenCalled();
   });
 
   it("enforces read-only GET preview and atomic single-use POST consumption on /approve (strategy and draft)", async () => {

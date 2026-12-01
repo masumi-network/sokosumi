@@ -6,6 +6,7 @@ import {
   hasCoreApiOAuthScope,
   hasOAuthScope,
   hasOfflineAccessOAuthScope,
+  isCmoMcpOnlyOAuthScope,
   OAUTH_PROVIDER_SCOPES,
   OAUTH_SCOPE_CMO_MCP,
   OAUTH_SCOPE_CORE_API,
@@ -80,5 +81,16 @@ describe("oauth scopes", () => {
     expect(hasOAuthScope("openid sokosumi:mcp", OAUTH_SCOPE_MCP)).toBe(true);
     expect(hasOAuthScope(["sokosumi:api"], OAUTH_SCOPE_MCP)).toBe(false);
     expect(hasOAuthScope(null, OAUTH_SCOPE_MCP)).toBe(false);
+  });
+
+  it("identifies cmo:mcp-only scope requests without Sokosumi scopes", () => {
+    expect(isCmoMcpOnlyOAuthScope("cmo:mcp")).toBe(true);
+    expect(isCmoMcpOnlyOAuthScope("openid cmo:mcp offline_access")).toBe(true);
+    expect(isCmoMcpOnlyOAuthScope("cmo:mcp sokosumi:mcp")).toBe(false);
+    expect(isCmoMcpOnlyOAuthScope("cmo:mcp sokosumi:api")).toBe(false);
+    expect(isCmoMcpOnlyOAuthScope("openid sokosumi:mcp offline_access")).toBe(
+      false,
+    );
+    expect(isCmoMcpOnlyOAuthScope(undefined)).toBe(false);
   });
 });

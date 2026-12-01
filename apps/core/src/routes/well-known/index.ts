@@ -16,6 +16,10 @@ const app = new Hono();
 app.get("/.well-known/oauth-authorization-server/auth", (c) =>
   handleOAuthAuthServerMetadata(c.req.raw),
 );
+// RFC 8414 path for path-based CMO.xyz MCP (`/mcp/cmo`) issuer `{baseURL}/auth/cmo`.
+app.get("/.well-known/oauth-authorization-server/auth/cmo", (c) =>
+  handleOAuthAuthServerMetadata(c.req.raw, { cmoMcp: true }),
+);
 
 // RFC 9728 metadata for Core's `/mcp` server (ADR 0076) and CMO.xyz's
 // dedicated `/mcp/cmo` / `mcp.cmo.xyz` server (ADR 0088).

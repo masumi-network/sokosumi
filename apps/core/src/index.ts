@@ -61,9 +61,15 @@ const CMO_MCP_WELL_KNOWN_PATHS = new Set([
   "/.well-known/oauth-authorization-server/auth",
 ]);
 
+const CMO_MCP_AUTH_PATHS = new Set([
+  "/auth/oauth2/register",
+  "/auth/oauth2/token",
+]);
+
 // Custom host routing for `https://mcp.cmo.xyz` (ADR 0088): serves the CMO.xyz
 // MCP server at `/` and zero-website callbacks at `/callbacks/*` while letting
-// only CMO MCP and authorization-server `/.well-known/*` metadata pass through.
+// only CMO MCP well-known discovery and stateless OAuth registration/token
+// endpoints pass through.
 app.use("*", async (c, next) => {
   if (!isCmoMcpHost(resolveCmoMcpHostHeader(c.req.raw.headers))) {
     return next();
@@ -72,7 +78,10 @@ app.use("*", async (c, next) => {
   if (url.pathname === "/" || url.pathname.startsWith("/callbacks/")) {
     return cmoMcpRouter.fetch(c.req.raw, c.env);
   }
-  if (CMO_MCP_WELL_KNOWN_PATHS.has(url.pathname)) {
+  if (
+    CMO_MCP_WELL_KNOWN_PATHS.has(url.pathname) ||
+    CMO_MCP_AUTH_PATHS.has(url.pathname)
+  ) {
     return next();
   }
   throw notFound("Not Found", { kind: "route_not_found" });

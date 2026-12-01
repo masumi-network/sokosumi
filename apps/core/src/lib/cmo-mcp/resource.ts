@@ -69,6 +69,26 @@ export function cmoMcpOAuthResources(coreUrl: string): OAuthResourceInput[] {
   }));
 }
 
+/**
+ * Authorization server issuer URL advertised by CMO.xyz MCP protected-resource
+ * metadata (RFC 9728 / RFC 8414 §3.3).
+ *
+ * Distinct from Core's Sokosumi issuer (`{coreOrigin}/auth`) so RFC 9728 ->
+ * RFC 8414 clients discover `cmo:mcp` (never `sokosumi:mcp`) while Sokosumi
+ * `/mcp` clients continue to discover `sokosumi:mcp` at `{coreOrigin}/auth`:
+ * - Custom host (`mcp.cmo.xyz`): `https://mcp.cmo.xyz/auth`
+ * - Core path (`/mcp/cmo`): `{coreOrigin}/auth/cmo`
+ */
+export function cmoMcpAuthorizationServerIdentifier(
+  issuer: string,
+  options: { customHost?: boolean } = {},
+): string {
+  if (options.customHost) {
+    return new URL("/auth", CMO_MCP_PUBLIC_ORIGIN).href;
+  }
+  return `${issuer.replace(/\/+$/, "")}/cmo`;
+}
+
 /** RFC 9728 protected-resource metadata for the CMO.xyz MCP server. */
 export function cmoMcpProtectedResourceMetadata(
   issuer: string,
@@ -79,7 +99,9 @@ export function cmoMcpProtectedResourceMetadata(
       ? CMO_MCP_PUBLIC_ORIGIN
       : cmoMcpResourceIdentifier(issuer),
     resource_name: CMO_MCP_RESOURCE_NAME,
-    authorization_servers: [issuer],
+    authorization_servers: [
+      cmoMcpAuthorizationServerIdentifier(issuer, options),
+    ],
     scopes_supported: [OAUTH_SCOPE_CMO_MCP, OAUTH_SCOPE_OFFLINE_ACCESS],
     bearer_methods_supported: ["header"],
   };

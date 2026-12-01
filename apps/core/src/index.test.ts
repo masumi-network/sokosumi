@@ -55,6 +55,8 @@ vi.mock("@/routes/auth/index", () => {
   app.get("/open-api/generate-schema", (c) => {
     return c.json({ auth: true });
   });
+  app.post("/oauth2/register", (c) => c.json({ client_id: "cmo-client" }, 201));
+  app.post("/oauth2/token", (c) => c.json({ access_token: "token" }));
 
   return { default: app };
 });
@@ -313,6 +315,29 @@ describe("core index", () => {
     expect(await metadataResponse.json()).toEqual({
       issuer: "http://localhost:8787/auth",
     });
+
+    const registerResponse = await fetchHandler(
+      new Request("https://mcp.cmo.xyz/auth/oauth2/register", {
+        method: "POST",
+        headers,
+      }),
+    );
+    expect(registerResponse.status).toBe(201);
+
+    const tokenResponse = await fetchHandler(
+      new Request("https://mcp.cmo.xyz/auth/oauth2/token", {
+        method: "POST",
+        headers,
+      }),
+    );
+    expect(tokenResponse.status).toBe(200);
+
+    const blockedAuthSchema = await fetchHandler(
+      new Request("https://mcp.cmo.xyz/auth/open-api/generate-schema", {
+        headers,
+      }),
+    );
+    expect(blockedAuthSchema.status).toBe(404);
 
     const blockedV1Response = await fetchHandler(
       new Request("https://mcp.cmo.xyz/v1/openapi.json", { headers }),

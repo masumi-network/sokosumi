@@ -58,6 +58,7 @@ import {
   revokeUserCmoAgentTokens,
 } from "./auth";
 import {
+  buildCmoPolarDoneUrls,
   createCmoHumanApprovalLink,
   signCmoSocialCallbackState,
 } from "./callbacks";
@@ -235,6 +236,42 @@ function resolveTemplateVariable(
     );
   }
   return resolved;
+}
+
+function resolveResourceProjectId(
+  variables: Record<string, string | string[]>,
+): string {
+  const raw = resolveTemplateVariable(variables, "projectId");
+  const parsed = z.string().uuid().safeParse(raw);
+  if (!parsed.success) {
+    throw new ProtocolError(
+      ProtocolErrorCode.InvalidParams,
+      "Invalid projectId: expected a UUID.",
+    );
+  }
+  return parsed.data;
+}
+
+function rethrowCmoResourceError(uri: URL, error: unknown): never {
+  if (error instanceof ProtocolError) {
+    throw error;
+  }
+  if (
+    error instanceof CmoNotFoundError ||
+    (error instanceof HTTPException && error.status === 404)
+  ) {
+    throw new ResourceNotFoundError(
+      uri.href,
+      sanitizeCmoErrorMessage(error.message),
+    );
+  }
+  if (error instanceof Error) {
+    throw new ProtocolError(
+      ProtocolErrorCode.InternalError,
+      sanitizeCmoErrorMessage(error.message),
+    );
+  }
+  throw error;
 }
 
 /**
@@ -870,6 +907,12 @@ export function createCmoMcpServer(
             "That marketing strategy version was not found on this project.",
           );
         }
+        if (strategy.approvedAt) {
+          return errorToolResult(
+            "conflict",
+            "This marketing strategy version is already approved.",
+          );
+        }
         await requireCmoStrategyFitted(cuso, strategy.id);
 
         const link = await createCmoHumanApprovalLink({
@@ -927,16 +970,11 @@ export function createCmoMcpServer(
       runTool(async () => {
         const caller = requireAuthenticatedCaller(context);
         const cuso = await requireCmoMcpCuso(caller, args.projectId);
-        const doneBase = cmoMcpCallbackUrl(
-          "/callbacks/polar-done",
-          context.requestUrl,
-          context.hostHeader,
-        );
-        const returnUrl = new URL(doneBase);
-        returnUrl.searchParams.set("projectId", cuso.projectId);
-        const backUrl = new URL(doneBase);
-        backUrl.searchParams.set("projectId", cuso.projectId);
-        backUrl.searchParams.set("cancelled", "1");
+        const { returnUrl, backUrl } = buildCmoPolarDoneUrls({
+          projectId: cuso.projectId,
+          requestUrl: context.requestUrl,
+          hostHeader: context.hostHeader,
+        });
 
         const [checkout, catalog] = await Promise.all([
           startCmoPlanCheckout({
@@ -944,8 +982,8 @@ export function createCmoMcpServer(
             projectId: cuso.projectId,
             interval: args.billingInterval,
             ...(args.planTier ? { tier: args.planTier } : {}),
-            returnUrl: returnUrl.href,
-            backUrl: backUrl.href,
+            returnUrl,
+            backUrl,
           }),
           getCmoCatalog().catch(() => null),
         ]);
@@ -1485,33 +1523,37 @@ export function createCmoMcpServer(
       mimeType: "application/json",
     },
     async (uri) => {
-      const caller = requireAuthenticatedCaller(context);
-      const all = await listCusosForUser(caller.userId);
-      const items = caller.boundProjectId
-        ? all.filter((item) => item.projectId === caller.boundProjectId)
-        : all;
-      return {
-        contents: [
-          {
-            uri: uri.href,
-            mimeType: "application/json",
-            text: JSON.stringify(
-              {
-                accessLevel: caller.accessLevel,
-                cusos: items.map((item) => ({
-                  projectId: item.projectId,
-                  businessName: item.businessName,
-                  websiteUrl: item.websiteUrl,
-                  hiring: item.hiring,
-                  createdAt: item.createdAt.toISOString(),
-                })),
-              },
-              null,
-              2,
-            ),
-          },
-        ],
-      };
+      try {
+        const caller = requireAuthenticatedCaller(context);
+        const all = await listCusosForUser(caller.userId);
+        const items = caller.boundProjectId
+          ? all.filter((item) => item.projectId === caller.boundProjectId)
+          : all;
+        return {
+          contents: [
+            {
+              uri: uri.href,
+              mimeType: "application/json",
+              text: JSON.stringify(
+                {
+                  accessLevel: caller.accessLevel,
+                  cusos: items.map((item) => ({
+                    projectId: item.projectId,
+                    businessName: item.businessName,
+                    websiteUrl: item.websiteUrl,
+                    hiring: item.hiring,
+                    createdAt: item.createdAt.toISOString(),
+                  })),
+                },
+                null,
+                2,
+              ),
+            },
+          ],
+        };
+      } catch (error) {
+        rethrowCmoResourceError(uri, error);
+      }
     },
   );
 
@@ -1531,9 +1573,9 @@ export function createCmoMcpServer(
         mimeType: "application/json",
       },
       async (uri, variables) => {
-        const caller = requireOperationalCaller(context);
-        const projectId = resolveTemplateVariable(variables, "projectId");
+        const projectId = resolveResourceProjectId(variables);
         try {
+          const caller = requireOperationalCaller(context);
           const overview = await requireCmoMcpOverview(caller, projectId);
           return {
             contents: [
@@ -1549,10 +1591,7 @@ export function createCmoMcpServer(
             ],
           };
         } catch (error) {
-          if (error instanceof CmoNotFoundError) {
-            throw new ResourceNotFoundError(uri.href, error.message);
-          }
-          throw error;
+          rethrowCmoResourceError(uri, error);
         }
       },
     );
@@ -1605,9 +1644,9 @@ export function createCmoMcpServer(
       mimeType: "application/json",
     },
     async (uri, variables) => {
-      const caller = requireOperationalCaller(context);
-      const projectId = resolveTemplateVariable(variables, "projectId");
+      const projectId = resolveResourceProjectId(variables);
       try {
+        const caller = requireOperationalCaller(context);
         const cuso = await requireCmoMcpCuso(caller, projectId);
         const history = await listCmoMcpChatHistory({ cuso, limit: 25 });
         return {
@@ -1620,10 +1659,7 @@ export function createCmoMcpServer(
           ],
         };
       } catch (error) {
-        if (error instanceof CmoNotFoundError) {
-          throw new ResourceNotFoundError(uri.href, error.message);
-        }
-        throw error;
+        rethrowCmoResourceError(uri, error);
       }
     },
   );

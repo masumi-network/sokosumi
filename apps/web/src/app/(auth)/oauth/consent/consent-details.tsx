@@ -1,5 +1,6 @@
 import {
   hasOAuthScope,
+  isCmoMcpOnlyOAuthScope,
   OAUTH_SCOPE_CMO_MCP,
   OAUTH_SCOPE_CORE_API,
   OAUTH_SCOPE_MCP,
@@ -31,10 +32,7 @@ export function ConsentDetails({
   const unverified = selfRegistered !== false;
   const host = unverified ? readRedirectHost(redirectUri) : null;
   const requestsCmoMcp = hasOAuthScope(scope, OAUTH_SCOPE_CMO_MCP);
-  const requestsSokosumiScope =
-    hasOAuthScope(scope, OAUTH_SCOPE_CORE_API) ||
-    hasOAuthScope(scope, OAUTH_SCOPE_MCP);
-  const cmoBranded = requestsCmoMcp && !requestsSokosumiScope;
+  const cmoBranded = isCmoMcpOnlyOAuthScope(scope);
 
   return (
     <div>
