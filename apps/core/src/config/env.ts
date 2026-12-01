@@ -26,6 +26,13 @@ const minimumBuildSchema = z.preprocess(
   (value) => (value === "" ? undefined : value),
   z.coerce.number().int().positive().optional(),
 );
+const optionalTrimmedSecretSchema = z
+  .string()
+  .optional()
+  .transform((value) => {
+    const trimmed = value?.trim();
+    return trimmed ? trimmed : undefined;
+  });
 
 const seoExecutorIdSchema = z.string().regex(/^[A-Za-z0-9_-]{1,128}$/);
 const seoAnalysisExecutorCapabilities = {
@@ -257,6 +264,22 @@ const baseEnvSchema = z.object({
    * competitor check reads no ads and says so.
    */
   META_AD_LIBRARY_ACCESS_TOKEN: z.string().min(1).optional(),
+  /**
+   * ScrapeCreators API key for Trend Radar public social polling (TikTok,
+   * Instagram, X, LinkedIn, Facebook, YouTube fallback) and transcripts.
+   * Optional; without it, social trend providers degrade cleanly.
+   */
+  SCRAPECREATORS_API_KEY: optionalTrimmedSecretSchema,
+  /**
+   * Official YouTube Data API v3 key for Trend Radar YouTube polling.
+   * Optional; without it, YouTube polling falls back when configured or skips.
+   */
+  YOUTUBE_DATA_API_KEY: optionalTrimmedSecretSchema,
+  /**
+   * Optional Apify API token for Trend Radar fallback polling when
+   * ScrapeCreators is unconfigured or tripped open.
+   */
+  APIFY_API_TOKEN: optionalTrimmedSecretSchema,
   /**
    * Soko Bot ids that may write the announcements every user sees (the
    * sidebar card and popup). Comma-separated; empty, no bot has the tools.
