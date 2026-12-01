@@ -100,9 +100,30 @@ export async function loadSeoAnalysisBatches(
   privateMetricsAllowed: boolean,
   includePrivateIndexing: boolean,
 ): Promise<SeoAnalysisBatch[]> {
+  const knownTasks = new Set(inView.map((row) => row.taskId));
+  const resultTasks = [
+    ...new Set(
+      loaded.flatMap((row) =>
+        row.ownerId === null &&
+        BATCH_CHECK_KINDS.includes(row.kind) &&
+        row.sourceTaskId &&
+        !knownTasks.has(row.sourceTaskId)
+          ? [row.sourceTaskId]
+          : [],
+      ),
+    ),
+  ];
+  const resultAnalyses = resultTasks.length
+    ? await prisma.projectSeoAnalysis.findMany({
+        where: { ...seoOwnerWhere(actor), taskId: { in: resultTasks } },
+        select: { request: true },
+      })
+    : [];
   const ids = [
     ...new Set(
-      inView.flatMap((row) => storedSeoAnalysisBatch(row.request)?.id ?? []),
+      [...inView, ...resultAnalyses].flatMap(
+        (row) => storedSeoAnalysisBatch(row.request)?.id ?? [],
+      ),
     ),
   ];
   if (!ids.length) return [];

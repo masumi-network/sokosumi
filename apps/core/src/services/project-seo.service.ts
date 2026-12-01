@@ -626,6 +626,21 @@ export async function getProjectSeoWorkspace(
     options.includePrivateReviews && privateMetricsAllowed
       ? privateTopicQueries(actor, workspace.topicLaunches, observations, query)
       : undefined;
+  const analysisBatches = await loadSeoAnalysisBatches(
+    actor,
+    analyses,
+    observations,
+    pages,
+    privateMetricsAllowed,
+    options.includePrivateIndexing !== false,
+  );
+  const batchPageCheckTasks = new Set(
+    analysisBatches.flatMap((batch) =>
+      batch.checks.flatMap((check) =>
+        check.kind === "page_check" && check.taskId ? [check.taskId] : [],
+      ),
+    ),
+  );
   const monitored = {
     ...workspace,
     observations: workspace.observations.map((row) =>
@@ -668,20 +683,17 @@ export async function getProjectSeoWorkspace(
       ))),
     ...(topicQueries && { privateTopicQueries: topicQueries }),
     activeCheck,
-    analysisBatches: await loadSeoAnalysisBatches(
-      actor,
-      analyses,
-      observations,
-      pages,
-      privateMetricsAllowed,
-      options.includePrivateIndexing !== false,
-    ),
+    analysisBatches,
     actions,
-    runs: workspace.runs?.map((run) => ({
-      ...run,
-      monitorId:
-        monitorOfTask.get(sourceTask.get(run.observationId) ?? "") ?? null,
-    })),
+    runs: workspace.runs?.map((run) => {
+      const taskId = sourceTask.get(run.observationId) ?? "";
+      return {
+        ...run,
+        monitorId: monitorOfTask.get(taskId) ?? null,
+        ...(run.kind === "page_check" &&
+          batchPageCheckTasks.has(taskId) && { batchPageCheck: true as const }),
+      };
+    }),
   };
   const ranked = withSeoRankings(
     monitored,

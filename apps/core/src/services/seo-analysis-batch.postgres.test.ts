@@ -475,6 +475,43 @@ describe.skipIf(!enabled)("SEO focus-page full audits", () => {
     );
   });
 
+  it("retains the batch and its free page check after 50 newer analyses", async () => {
+    expect((await request(fullAudit())).status).toBe(200);
+    const rows = await analyses();
+    const check = rows.find((row) => row.kind === "page_check")!;
+    const report = saved(check, [pages.cHome], [], "2026-11-03T12:00:00.000Z");
+    await prisma.projectSeoObservation.create({ data: report });
+
+    const newest = Math.max(...rows.map((row) => row.createdAt.getTime()));
+    await prisma.projectSeoAnalysis.createMany({
+      data: Array.from({ length: 50 }, (_, index) => ({
+        auditId,
+        idempotencyKey: randomUUID(),
+        requestHash: randomUUID(),
+        kind: "page_check",
+        status: "completed",
+        pageIds: [ids.cHome],
+        request: {},
+        requestedBy: userId,
+        createdAt: new Date(newest + index + 1),
+      })),
+    });
+
+    const workspace = await getProjectSeoWorkspace(actor, {
+      pageIds: [ids.cHome],
+    });
+    expect(workspace.analyses).toHaveLength(50);
+    expect(workspace.analyses.map((row) => row.id)).not.toContain(check.id);
+    expect(workspace.analysisBatches).toHaveLength(1);
+    expect(workspace.analysisBatches?.[0]?.checks).toHaveLength(rows.length);
+    expect(workspace.runs).toContainEqual(
+      expect.objectContaining({
+        observationId: report.id,
+        batchPageCheck: true,
+      }),
+    );
+  });
+
   it("reads every check of a batch when the page filter shows only one of them", async () => {
     expect((await request(fullAudit())).status).toBe(200);
     const rows = await analyses();
