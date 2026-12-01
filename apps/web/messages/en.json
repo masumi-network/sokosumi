@@ -11308,7 +11308,7 @@
         },
         "Company": {
           "intro": "The company's legal details, on the room's Company page. Viewers can read them but not change them. Leave the legal name empty to hide the page.",
-          "fromProfile": "These details come from the Company tab and every room shows them. Change them there.",
+          "fromProfile": "These details come from the Company profile and every room shows them. Change them there.",
           "editInCompany": "Edit the profile",
           "sections": {
             "company": "Company",

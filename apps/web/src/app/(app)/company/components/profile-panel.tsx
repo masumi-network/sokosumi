@@ -69,7 +69,8 @@ export function ProfilePanel({
     section.fields.filter(([field]) => draft[field].trim());
 
   return (
-    <div className="grid gap-4">
+    // One column that may shrink: a wide card must not push the page past a phone's edge.
+    <div className="grid grid-cols-1 gap-4">
       {organization}
       <div className={cn(HOLDER_CLASS, "p-3")}>
         <div
@@ -110,7 +111,8 @@ export function ProfilePanel({
               </p>
             ) : null}
           </div>
-          <div className="flex flex-col items-start gap-3 md:items-end">
+          {/* Capped, so a long "Missing" list wraps here instead of squeezing the name to nothing. */}
+          <div className="flex flex-col items-start gap-3 md:max-w-xs md:items-end">
             <Button
               size="sm"
               variant="outline"
@@ -236,6 +238,11 @@ function SectionSheet({
   const [basics, setBasics] = useState(initialBasics);
   const [error, setError] = useState("");
   const fields = SECTIONS.find((candidate) => candidate.title === section);
+  // Core saves the profile whole and needs a legal name, so a sheet without
+  // that field asks for it until the profile has one.
+  const askLegalName =
+    !initialDraft.legalName.trim() &&
+    !fields?.fields.some(([field]) => field === "legalName");
 
   async function handleSubmit(event: FormEvent) {
     event.preventDefault();
@@ -271,6 +278,16 @@ function SectionSheet({
               <Alert variant="destructive">
                 <AlertDescription>{error}</AlertDescription>
               </Alert>
+            ) : null}
+            {askLegalName ? (
+              <Field
+                label={t("fields.legalName")}
+                value={draft.legalName}
+                required
+                onChange={(legalName) =>
+                  setDraft((previous) => ({ ...previous, legalName }))
+                }
+              />
             ) : null}
             {section === "basics" ? (
               <>

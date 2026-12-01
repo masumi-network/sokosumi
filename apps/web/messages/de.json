@@ -11308,7 +11308,7 @@
         },
         "Company": {
           "intro": "Die rechtlichen Angaben des Unternehmens auf der Unternehmensseite des Raums. Besucher können sie lesen, aber nicht ändern. Lass den Firmennamen leer, um die Seite auszublenden.",
-          "fromProfile": "Diese Angaben kommen aus dem Tab Unternehmen und gelten für jeden Raum. Ändere sie dort.",
+          "fromProfile": "Diese Angaben kommen aus dem Unternehmensprofil und gelten für jeden Raum. Ändere sie dort.",
           "editInCompany": "Profil bearbeiten",
           "sections": {
             "company": "Unternehmen",

@@ -11308,7 +11308,7 @@
         },
         "Company": {
           "intro": "Los datos legales de la empresa, en la página Empresa de la sala. Los visitantes pueden leerlos, pero no cambiarlos. Deja vacía la razón social para ocultar la página.",
-          "fromProfile": "Estos datos vienen de la pestaña Empresa y todas las salas los muestran. Cámbialos allí.",
+          "fromProfile": "Estos datos vienen del perfil de la empresa y todas las salas los muestran. Cámbialos allí.",
           "editInCompany": "Editar el perfil",
           "sections": {
             "company": "Empresa",
