@@ -62,9 +62,9 @@ weekly -> improves. Forever.
 2. **Pre-launch waitlist active (updated 2026-12-01).** All public primary CTAs
    on `/` and `/connect` ("Join the waitlist") scroll/submit to the waitlist
    (`POST /api/waitlist`, backed by Sokosumi table `"CMO.xyz Waiting List"` via
-   server-only `SOKOSUMI_API_KEY`). "Log in" stays linked to
-   https://app.cmo.xyz/login for existing testers; all `app.cmo.xyz/signup` links
-   are removed during pre-launch.
+   server-only `SOKOSUMI_API_KEY`). The navbar "Log in" button and all
+   `app.cmo.xyz/signup` links are removed during pre-launch (while
+   https://app.cmo.xyz/login itself remains live for existing testers).
 3. **Newsletter.** Per the brief, Cuso manages Newsletter as a capability.
    DESIGN.md's "roadmap only" note predates this brief; show Newsletter as
    a real capability on the site.
