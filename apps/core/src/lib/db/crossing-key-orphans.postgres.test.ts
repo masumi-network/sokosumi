@@ -149,13 +149,55 @@ describe.runIf(ON_POSTGRES)("crossing key orphan check", () => {
 
   afterAll(() => vi.unstubAllEnvs());
 
+  it("retains the physical Task event debit key on the shared layout", async () => {
+    const [key] = SHARED_TO_NETWORK_KEYS.filter(
+      ([child, columns]) =>
+        child === "taskEvent" && columns.join(",") === "transactionId",
+    );
+    expect(key).toEqual([
+      "taskEvent",
+      ["transactionId"],
+      "Transaction",
+      "SetNull",
+      "Cascade",
+      true,
+      [],
+      "tagged",
+    ]);
+    const rows = await prisma.$queryRaw`
+      SELECT c.convalidated, c.confdeltype::text AS deletion, c.confupdtype::text AS update,
+        array(SELECT attname::text FROM unnest(c.conkey) WITH ORDINALITY AS k(num, ord)
+          JOIN pg_attribute ON attrelid = c.conrelid AND attnum=k.num ORDER BY ord) AS child,
+        array(SELECT attname::text FROM unnest(c.confkey) WITH ORDINALITY AS k(num, ord)
+          JOIN pg_attribute ON attrelid = c.confrelid AND attnum=k.num ORDER BY ord) AS parent,
+        NOT a.attnotnull AS nullable
+      FROM pg_constraint c JOIN pg_attribute a ON a.attrelid=c.conrelid AND a.attnum=c.conkey[1]
+      WHERE c.conrelid = to_regclass(${sharedTable("taskEvent").sql})
+        AND c.confrelid = to_regclass(${netTable("mainnet", "Transaction").sql})
+        AND c.conname='taskEvent_transactionId_fkey'`;
+    expect(rows).toEqual(
+      onSplitLayout
+        ? []
+        : [
+            {
+              convalidated: true,
+              deletion: "n",
+              update: "c",
+              child: ["transactionId"],
+              parent: ["id"],
+              nullable: true,
+            },
+          ],
+    );
+  });
+
   it("reports zero for every key on a consistent database in a read-only transaction", async () => {
     const counts = await prisma.$transaction(async (tx) => {
       await tx.$executeRaw`SET TRANSACTION READ ONLY`;
       return countOrphans(tx);
     });
     expect(counts).toHaveLength(
-      (NETWORK_TO_SHARED_KEYS.length + SHARED_TO_NETWORK_KEYS.length) *
+      (NETWORK_TO_SHARED_KEYS.length + SHARED_TO_NETWORK_KEYS.length - 1) *
         (onSplitLayout ? 2 : 1),
     );
     for (const row of counts) {
@@ -235,7 +277,10 @@ describe.runIf(ON_POSTGRES)("crossing key orphan check", () => {
         );
         const sharedKeys = SHARED_TO_NETWORK_KEYS.map(
           ([child, [column]]) => `${child}.${column}`,
-        );
+        ).filter((key) => key !== "taskEvent.transactionId");
+        expect(
+          counts.some((row) => row.key === "taskEvent.transactionId"),
+        ).toBe(false);
         const taggedKeys = SHARED_TO_NETWORK_KEYS.filter(
           (key) => key[7] === "tagged",
         ).map(([child, [column]]) => `${child}.${column}`);

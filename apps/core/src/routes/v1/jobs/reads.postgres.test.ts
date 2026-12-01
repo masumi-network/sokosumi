@@ -738,7 +738,7 @@ describe.runIf(enabled)("Job reads over PostgreSQL", () => {
         .map((statement) => JSON.stringify(statement))
         .sort();
       expect(digest(statements)).toBe(
-        "fc1e3341a12997346212379af5321c17e20da1eb3f0e27f33dd2f3d3f98023ed",
+        "a12d89d2a2c7dcfce4abc10752ce9ad33cc85240320e761bec743cb9196898ff",
       );
     },
   );

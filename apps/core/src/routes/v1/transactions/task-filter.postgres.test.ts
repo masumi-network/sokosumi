@@ -15,7 +15,7 @@ import { createNetworkScope } from "@/lib/db/network-scope";
 import prisma from "@/lib/db/prisma";
 import type { AuthenticationContext } from "@/middleware/auth";
 import { NETWORK_HEADER } from "@/middleware/network-scope";
-import { linkFixtureEvents } from "@/test/charge-link";
+import { linkFixtureEvents, setHistoricalEventDebit } from "@/test/charge-link";
 import { onSplitLayout } from "@/test/split-layout";
 
 import transactionsApp from "./index";
@@ -178,12 +178,15 @@ describe.skipIf(!enabled)(
           data: {
             id: eventIds[index],
             taskId,
-            transactionId: transactionIds[index],
+            network: "mainnet",
             comment: "Agent run",
           },
         });
       }
-      await linkFixtureEvents(prisma, eventIds);
+      await linkFixtureEvents(
+        prisma,
+        eventIds.map((id, i) => [id, transactionIds[i]]),
+      );
       await billingScope.networkDb.transaction.create({
         data: {
           id: unlinked.transactionId,
@@ -196,10 +199,14 @@ describe.skipIf(!enabled)(
         data: {
           id: unlinked.eventId,
           taskId: publicTaskId,
-          transactionId: unlinked.transactionId,
           comment: "Agent run",
         },
       });
+      await setHistoricalEventDebit(
+        prisma,
+        unlinked.eventId,
+        unlinked.transactionId,
+      );
     }, 60000);
 
     afterAll(async () => {

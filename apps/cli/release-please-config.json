@@ -7,7 +7,6 @@
       "component": "cli",
       "include-component-in-tag": true,
       "include-v-in-tag": true,
-      "release-as": "2.0.0",
       "changelog-path": "CHANGELOG.md",
       "changelog-sections": [
         { "type": "feat", "section": "Features" },

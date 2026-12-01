@@ -53,6 +53,7 @@ await vi.hoisted(async () => {
 
 const outside = vi.hoisted(() => ({
   background: [] as Promise<unknown>[],
+  pool: undefined as Pool | undefined,
   payX402: vi.fn(),
   /** Whether a statement is a link insert: set once the helper is loaded. */
   isLink: (_sql: string): boolean => false,
@@ -68,6 +69,7 @@ vi.mock("@vercel/functions", async (importOriginal) => {
       outside.background.push(promise);
     },
     attachDatabasePool: (pool: Pool) => {
+      outside.pool = pool;
       observePool(pool);
       pool.on("connect", (client: PoolClient) => {
         const run = client.query.bind(client) as (
@@ -116,13 +118,14 @@ vi.mock("@/helpers/task-notifications", async (importOriginal) => ({
 
 import prisma from "@/lib/db/prisma";
 import {
-  chargeLinkGate,
+  assertCurrentChargeLinks,
   chargeLinkNetwork,
   chargeLinksOf,
-  EVERY_CHARGE_LINKED,
   insertedInto,
   LINK_NETWORKS,
+  physicalTaskEvents,
   seedChargesWithoutLinks,
+  withEventColumnPrivileges,
   withoutChargeLinks,
 } from "@/test/charge-link";
 import { expectCoreLog } from "@/test/core-log";
@@ -273,11 +276,7 @@ async function pay(taskId: string, body: unknown) {
 
 /** A payer's debits, a Task's events with their links, and its payment rows. */
 async function written(payerId: string, taskId: string) {
-  const events = await prisma.taskEvent.findMany({
-    where: { taskId },
-    orderBy: [{ createdAt: "asc" }, { id: "asc" }],
-    select: { id: true, status: true, transactionId: true, network: true },
-  });
+  const events = await physicalTaskEvents(taskId);
   return {
     debits: (
       await networkDb("mainnet").transaction.findMany({
@@ -306,7 +305,7 @@ async function expectOneLinkedCharge(
   expect(rows).toEqual({
     debits: [debit],
     events: [
-      { id: event?.id, status: null, transactionId: debit, network: "mainnet" },
+      { id: event?.id, status: null, transactionId: null, network: "mainnet" },
     ],
     links: {
       ...NO_LINKS,
@@ -415,6 +414,20 @@ describe.runIf(enabled)("A Task x402 payment's charge and its link", () => {
   }, SETUP_TIMEOUT);
 
   describe.skipIf(onSplitLayout)("on today's layout", () => {
+    it(
+      "serves a fresh x402 receipt with access to the live event columns",
+      async () => {
+        const payer = await owner(record);
+        const taskId = await task(record, payer, coworker.id);
+        outside.payX402.mockImplementation(signed);
+        await withEventColumnPrivileges(outside.pool!, async () => {
+          expect(await pay(taskId, demand())).toBe(200);
+          await expectOneLinkedCharge(payer.id, taskId, "VERIFIED");
+        });
+      },
+      CASE_TIMEOUT,
+    );
+
     it(
       "writes one link for a fresh payment, directly after its charge event and before its payment row, and none on its replay",
       async () => {
@@ -596,7 +609,7 @@ describe.runIf(enabled)("A Task x402 payment's charge and its link", () => {
   );
 
   it("leaves every charge written since the file started with its link", async () => {
-    expect(await chargeLinkGate(started)).toEqual(EVERY_CHARGE_LINKED);
+    await assertCurrentChargeLinks(started, record.taskIds);
     expect(await chargeLinksOf(unlinked.eventIds)).toEqual(NO_LINKS);
   });
 });

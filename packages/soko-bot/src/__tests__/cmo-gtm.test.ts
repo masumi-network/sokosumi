@@ -197,9 +197,11 @@ describe("GTM-model channel weighting (opt-in)", () => {
     );
   });
 
-  it("keeps gtmChannelWeighting off on every registered version and leaves cmo-v29 and v40 byte-identical", () => {
+  it("keeps gtmChannelWeighting off on every frozen version (enabled only on cmo-v30) and leaves cmo-v29 and v40 byte-identical", () => {
     for (const version of ALL_VERSIONS) {
-      expect(version.gtmChannelWeighting, version.id).toBeUndefined();
+      expect(version.gtmChannelWeighting, version.id).toBe(
+        version.id === "cmo-v30" ? true : undefined,
+      );
     }
 
     const cmoV29 = getSokoBotVersion("cmo-v29");

@@ -1,3 +1,4 @@
+import { fixtureChargeIds } from "@/test/charge-link";
 /**
  * A Cardano Task payment the payment node refuses for good, through Core's
  * `/v1` with a real Coworker key on a real PostgreSQL, on both layouts: the
@@ -398,11 +399,13 @@ async function rows(payer: Payer, taskId: string) {
     orderBy: [{ transactionId: "asc" }, { bucketId: "asc" }],
     select: { amount: true, transactionId: true, bucketId: true },
   });
-  const events = await prisma.taskEvent.findMany({
-    where: { taskId },
-    orderBy: [{ createdAt: "asc" }, { id: "asc" }],
-    select: { cents: true, transactionId: true, status: true },
-  });
+  const events = await fixtureChargeIds(
+    await prisma.taskEvent.findMany({
+      where: { taskId },
+      orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+      select: { cents: true, id: true, status: true },
+    }),
+  );
   const debitIds = events.flatMap((event) =>
     event.transactionId ? [event.transactionId] : [],
   );

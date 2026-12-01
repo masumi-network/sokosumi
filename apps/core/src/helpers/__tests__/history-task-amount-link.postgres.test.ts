@@ -234,7 +234,7 @@ async function link(db: Client, network: Side, id: string) {
   );
 }
 
-/** A charge as Core writes it: the debit, its event, the link. */
+/** A charge as the dual-writing Core release wrote it: the debit, its event, the link. */
 async function charge(
   db: Client,
   world: World,
@@ -935,12 +935,13 @@ describe.runIf(enabled)("a Task's History amount through the link", () => {
   });
 
   it(
-    "keeps the column's sum, the link's sum and the stored amount equal at every step through Core's route",
+    "keeps the stored amount equal to the linked debits at every step through Core's route",
     async () => {
       const app = createCoreApp();
       const coworker = await coworkerOf(record);
       const payer = await owner(record);
       const taskId = await task(record, payer, coworker.id);
+      const linkOnly = (amount: bigint) => ({ ...every(amount), column: "0" });
       const post = async (body: unknown) => {
         const answer = await send(app, coworker.token, taskId, body);
         while (outside.background.length > 0) {
@@ -952,18 +953,18 @@ describe.runIf(enabled)("a Task's History amount through the link", () => {
       try {
         const first = await post({ credits: 3 });
         expect(first.status).toBe(201);
-        expect(await amounts(db, taskId)).toEqual(every(credits(3)));
+        expect(await amounts(db, taskId)).toEqual(linkOnly(credits(3)));
 
         const second = await post({ credits: 4 });
         expect(second.status).toBe(201);
-        expect(await amounts(db, taskId)).toEqual(every(credits(7)));
+        expect(await amounts(db, taskId)).toEqual(linkOnly(credits(7)));
 
         // The second debit's amount changes.
         await db.query(
           `UPDATE ${sql("mainnet", "Transaction")} SET amount = $2 WHERE id = $1`,
           [second.body.data?.transactionId, String(-credits(6))],
         );
-        expect(await amounts(db, taskId)).toEqual(every(credits(9)));
+        expect(await amounts(db, taskId)).toEqual(linkOnly(credits(9)));
 
         // The first debit is deleted: its consumptions first, as a deletion does.
         const gone = first.body.data?.transactionId;
@@ -975,21 +976,16 @@ describe.runIf(enabled)("a Task's History amount through the link", () => {
           `DELETE FROM ${sql("mainnet", "Transaction")} WHERE id = $1`,
           [gone],
         );
-        // The event's column is emptied by its key, which the split test
-        // layout does not have: there Core's deletion empties it itself.
-        if (onSplitLayout) {
-          await db.query(
-            `UPDATE ${sql("shared", "taskEvent")} SET "transactionId" = NULL WHERE "transactionId" = $1`,
-            [gone],
-          );
-        }
-        expect(await amounts(db, taskId)).toEqual(every(credits(6)));
+        // A dual-written event's column was emptied by its key, which the split
+        // test layout does not have: there the older Core deletion emptied it
+        // itself. Both events written by this route already had NULL columns.
+        expect(await amounts(db, taskId)).toEqual(linkOnly(credits(6)));
 
         // A charge that rolls back.
         outside.failAfterLink = true;
         expect((await post({ credits: 5 })).status).toBe(500);
         expect(outside.failAfterLink).toBe(false);
-        expect(await amounts(db, taskId)).toEqual(every(credits(6)));
+        expect(await amounts(db, taskId)).toEqual(linkOnly(credits(6)));
 
         // The second event is deleted.
         await db.query(

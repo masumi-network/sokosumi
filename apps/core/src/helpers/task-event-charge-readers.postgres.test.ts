@@ -7,6 +7,7 @@ import {
 } from "@/helpers/task-event-transactions";
 import { createNetworkScope } from "@/lib/db/network-scope";
 import prisma from "@/lib/db/prisma";
+import { physicalTaskEvents } from "@/test/charge-link";
 import { onSplitLayout } from "@/test/split-layout";
 import {
   postgres,
@@ -184,7 +185,7 @@ describe.runIf(postgres)("Task charge readers on PostgreSQL", () => {
       const main = createNetworkScope("mainnet");
       await prisma.$transaction(async (tx) => {
         await tx.$executeRaw`SET LOCAL session_replication_role = replica`;
-        await tx.$executeRaw`INSERT INTO ${main.networkTable("task_event_charge")} ("taskEventId",network,"transactionId") VALUES (${event.id},'mainnet',${event.transactionId})`;
+        await tx.$executeRaw`INSERT INTO ${main.networkTable("task_event_charge")} ("taskEventId",network,"transactionId") VALUES (${event.id},'mainnet','worker-preprod-A')`;
       });
       try {
         expect(JSON.parse(await readers(w, "preprod").ledger()).data).toEqual(
@@ -250,7 +251,9 @@ describe.runIf(postgres)("Task charge readers on PostgreSQL", () => {
       where: { taskId: w.tasks.get("worker-old")! },
       include: taskEventReadInclude({ charge: taskEventApiInclude.charge }),
     });
-    expect(event.transactionId).toBe("worker-old-A");
+    expect(await physicalTaskEvents(event.taskId)).toMatchObject([
+      { id: event.id, transactionId: "worker-old-A" },
+    ]);
     const [read] = await withTaskEventTransactions(prisma, [event]);
     expect(read).toMatchObject({ transactionId: null, transaction: null });
   });

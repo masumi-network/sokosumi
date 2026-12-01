@@ -130,6 +130,7 @@ async function keysWithAParentGone(
 // agree on it: an invalidation's id and its number from a sequence. Every
 // other value of every table is compared.
 const RUN_SPECIFIC: Record<string, string> = {
+  taskEvent: "to_jsonb(t) - 'transactionId'",
   calendar_invalidation_outbox:
     "(to_jsonb(t) - 'id' - 'calendarRevision') #- '{payload,calendarRevision}'",
 };
@@ -350,6 +351,10 @@ describe.runIf(ON_POSTGRES)(
               `ALTER TABLE "${names.DATABASE_SCHEMA_SHARED}"."taskEvent" ADD CONSTRAINT "taskEvent_transactionId_fkey" FOREIGN KEY ("transactionId") REFERENCES "${names.DATABASE_SCHEMA_MAINNET}"."Transaction"(id) ON UPDATE CASCADE ON DELETE SET NULL NOT VALID`,
             );
           };
+          const historicalColumns = () => tx.$queryRaw<
+            { id: string; debit: string | null }[]
+          >`
+            SELECT id, "transactionId" AS debit FROM ${sharedTable("taskEvent")} ORDER BY id`;
           await withTheEventDebitKey();
           seeded = await tableDigests(tx);
           parents = await referencedParents(tx, networks);
@@ -357,6 +362,7 @@ describe.runIf(ON_POSTGRES)(
           await deleteAccount(tx, ada, { rules: false });
           await expectTheNamedRows(tx, world);
           byTheKeys = await tableDigests(tx);
+          const physical = await historicalColumns();
           keysThatFired = await keysWithAParentGone(tx, parents);
           await backToTheWorld(tx);
           await withTheEventDebitKey();
@@ -365,6 +371,7 @@ describe.runIf(ON_POSTGRES)(
           changedBesideTheKeys = core.counts;
           await expectTheNamedRows(tx, world);
           byCoreBesideTheKeys = await tableDigests(tx);
+          expect(await historicalColumns()).toEqual(physical);
           await backToTheWorld(tx);
           await withTheEventDebitKey();
 
@@ -373,6 +380,16 @@ describe.runIf(ON_POSTGRES)(
           changedAlone = core.counts;
           await expectTheNamedRows(tx, world);
           byCoreAlone = await tableDigests(tx);
+          const stale = new Set(
+            networks.map((network) => world.id(`event.charged.${network}`)),
+          );
+          expect(await historicalColumns()).toEqual(
+            physical.map((row) =>
+              stale.has(row.id)
+                ? { ...row, debit: world.id("transaction.adaSpend") }
+                : row,
+            ),
+          );
           orphansByCoreAlone = await countOrphans(tx);
         }, preprod);
 
@@ -414,7 +431,7 @@ describe.runIf(ON_POSTGRES)(
         // pointed at. A key added to the table without a row here fails this.
         expect(keysThatFired).toEqual(parents.map(({ key }) => key));
         // 13 keys out of a Network and 7 into Mainnet; 2 of the 7 into Preprod.
-        expect(parents).toHaveLength(networks.length === 2 ? 35 : 20);
+        expect(parents).toHaveLength(networks.length === 2 ? 33 : 19);
       },
       120_000,
     );

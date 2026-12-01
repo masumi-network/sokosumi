@@ -22,8 +22,8 @@ const ALL_REGISTERED_VERSIONS = [
 ];
 
 describe("parallelReads version flag (E16 / R7-A)", () => {
-  it("is enabled only on v40 and cmo-v29 and leaves all frozen versions unchanged", () => {
-    const optedIn = new Set(["v40", "cmo-v29"]);
+  it("is enabled only on v40, v41, cmo-v29, and cmo-v30 and leaves all frozen versions unchanged", () => {
+    const optedIn = new Set(["v40", "v41", "cmo-v29", "cmo-v30"]);
     for (const version of ALL_REGISTERED_VERSIONS) {
       if (optedIn.has(version.id)) {
         expect(version.parallelReads, version.id).toBe(true);

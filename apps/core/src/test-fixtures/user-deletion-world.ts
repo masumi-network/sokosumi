@@ -395,7 +395,12 @@ export async function seedDeletionWorld(
       updatedAt: AT,
       taskId: id("task.bob"),
       transactionId,
-      network: tag,
+      network: tag ?? "mainnet",
+    });
+    await insertRow(tx, netTable(tag ?? "mainnet", "task_event_charge"), {
+      taskEventId: id(`event.charged.${name}`),
+      network: tag ?? "mainnet",
+      transactionId,
     });
   }
 

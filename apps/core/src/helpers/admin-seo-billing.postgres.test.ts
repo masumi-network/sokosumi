@@ -26,7 +26,7 @@ import {
 import { SEO_LIGHT_AUDIT_PRICE } from "@/schemas/seo-audit-price.schema";
 import { addProjectSeoPage } from "@/services/project-seo.service";
 import { requestProjectSeoAnalysis } from "@/services/project-seo-operations.service";
-import { linkFixtureEvents } from "@/test/charge-link";
+import { linkFixtureEvents, setHistoricalEventDebit } from "@/test/charge-link";
 import { onSplitLayout } from "@/test/split-layout";
 import {
   createTaskScheduleTestApp,
@@ -412,9 +412,8 @@ describe.runIf(onPostgres)(
             taskId: ids.untagged,
             status: "COMPLETED",
             coworkerId,
-            transactionId: tx.untagged900,
             cents: 900n * CREDIT,
-            network: null,
+            network: "mainnet",
             createdAt: at(-50),
           },
           {
@@ -422,7 +421,6 @@ describe.runIf(onPostgres)(
             taskId: ids.mainnet,
             status: "COMPLETED",
             coworkerId,
-            transactionId: tx.mainnet900,
             cents: 900n * CREDIT,
             network: "mainnet",
             createdAt: at(-48),
@@ -432,9 +430,8 @@ describe.runIf(onPostgres)(
             taskId: ids.multi,
             status: "RUNNING",
             coworkerId,
-            transactionId: tx.multi900,
             cents: null,
-            network: null,
+            network: "mainnet",
             createdAt: at(-46),
           },
           {
@@ -442,9 +439,8 @@ describe.runIf(onPostgres)(
             taskId: ids.multi,
             status: "COMPLETED",
             coworkerId: otherCoworkerId,
-            transactionId: tx.multi900,
             cents: 900n * CREDIT,
-            network: null,
+            network: "mainnet",
             createdAt: at(-45),
           },
           {
@@ -452,7 +448,6 @@ describe.runIf(onPostgres)(
             taskId: ids.multi,
             status: "COMPLETED",
             coworkerId,
-            transactionId: tx.multi900,
             cents: 900n * CREDIT,
             network: "mainnet",
             createdAt: at(-44),
@@ -463,7 +458,6 @@ describe.runIf(onPostgres)(
             status: null,
             coworkerId,
             comment: SEO_PRICE_PENDING_COMMENT,
-            transactionId: null,
             cents: null,
             network: null,
             createdAt: at(-42),
@@ -474,7 +468,6 @@ describe.runIf(onPostgres)(
             status: "OUT_OF_CREDITS",
             coworkerId,
             // A charge from before the link: its column alone is no charge.
-            transactionId: tx.notx900,
             cents: 900n * CREDIT,
             network: "mainnet",
             createdAt: at(-40),
@@ -485,7 +478,6 @@ describe.runIf(onPostgres)(
             taskId: ids.unmatched,
             status: "RUNNING",
             coworkerId,
-            transactionId: tx.unmatched900,
             cents: 100n * CREDIT,
             network: "mainnet",
             createdAt: at(-30),
@@ -496,7 +488,6 @@ describe.runIf(onPostgres)(
             taskId: ids.codex,
             status: null,
             coworkerId,
-            transactionId: tx.codex8,
             cents: 8n * CREDIT,
             network: "mainnet",
             createdAt: at(-25),
@@ -506,26 +497,23 @@ describe.runIf(onPostgres)(
             taskId: ids.codex,
             status: null,
             coworkerId,
-            transactionId: tx.codex4,
             cents: 4n * CREDIT,
-            network: null,
+            network: "mainnet",
             createdAt: at(-20),
           },
         ],
       });
-      await linkFixtureEvents(
-        prisma,
-        [
-          "untagged",
-          "mainnet",
-          "multi-1",
-          "multi-2",
-          "multi-3",
-          "unmatched-m",
-          "codex-8",
-          "codex-4",
-        ].map((name) => "ev-" + name + "-" + tag),
-      );
+      await linkFixtureEvents(prisma, [
+        [`ev-untagged-${tag}`, tx.untagged900],
+        [`ev-mainnet-${tag}`, tx.mainnet900],
+        [`ev-multi-1-${tag}`, tx.multi900],
+        [`ev-multi-2-${tag}`, tx.multi900],
+        [`ev-multi-3-${tag}`, tx.multi900],
+        [`ev-unmatched-m-${tag}`, tx.unmatched900],
+        [`ev-codex-8-${tag}`, tx.codex8],
+        [`ev-codex-4-${tag}`, tx.codex4],
+      ]);
+      await setHistoricalEventDebit(prisma, `ev-notx-2-${tag}`, tx.notx900);
     }, SETUP_TIMEOUT);
 
     afterAll(async () => {
@@ -653,7 +641,6 @@ describe.runIf(onPostgres)(
               taskId: ids.codex,
               status: "RUNNING",
               coworkerId,
-              transactionId: tx.codex16,
               cents: 16n * CREDIT,
               network: "preprod",
               createdAt: at(-26),
@@ -663,7 +650,6 @@ describe.runIf(onPostgres)(
               taskId: ids.codex,
               status: "COMPLETED",
               coworkerId,
-              transactionId: tx.codex4,
               cents: 4n * CREDIT,
               network: "preprod",
               createdAt: at(-22),
@@ -673,13 +659,20 @@ describe.runIf(onPostgres)(
               taskId: ids.unmatched,
               status: "COMPLETED",
               coworkerId,
-              transactionId: tx.unmatched900,
               cents: 900n * CREDIT,
               network: "preprod",
               createdAt: at(-35),
             },
           ],
         });
+
+        for (const [i, debit] of [
+          tx.codex16,
+          tx.codex4,
+          tx.unmatched900,
+        ].entries()) {
+          await setHistoricalEventDebit(prisma, preprodEventIds[i], debit);
+        }
 
         try {
           const preprodOlder = await snapshot();

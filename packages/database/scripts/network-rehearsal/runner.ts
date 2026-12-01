@@ -60,6 +60,9 @@ import type { ProbeSet } from "./write-probes.js";
 type Phase = "before" | "after" | "rollback";
 type CatalogEntry = ReturnType<typeof publicCatalog>[number];
 type Metrics = Awaited<ReturnType<typeof metrics>>;
+
+export { taskPaymentClaimsGate };
+
 export type HistoryGate = (db: Client) => Promise<Check[]>;
 export type Move = typeof move;
 type CrossingKey = readonly [

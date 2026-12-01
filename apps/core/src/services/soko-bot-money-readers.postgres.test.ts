@@ -11,7 +11,7 @@ import { roundCredits, taskCreditsCharged } from "@/lib/soko-bot/task-charges";
 import mountAction from "@/routes/v1/admin/soko-bots/[sokoBotId]/actions/post";
 import mountDetail from "@/routes/v1/admin/soko-bots/[sokoBotId]/get";
 import mountUsage, { mountById } from "@/routes/v1/soko-bots/me/usage/get";
-import { linkFixtureEvents } from "@/test/charge-link";
+import { linkFixtureEvents, setHistoricalEventDebit } from "@/test/charge-link";
 import { observing } from "@/test/spend-comparison";
 import { onSplitLayout } from "@/test/split-layout";
 import { activityStats } from "./soko-bot-activity-stats.service";
@@ -127,7 +127,11 @@ async function moneyFixture() {
     createdAt?: Date,
   ) => {
     const row = await prisma.taskEvent.create({
-      data: { taskId, transactionId, network, ...(createdAt && { createdAt }) },
+      data: {
+        taskId,
+        network: transactionId ? (network ?? "mainnet") : network,
+        ...(createdAt && { createdAt }),
+      },
     });
     if (transactionId !== null) {
       if (network === "preprod") {
@@ -135,7 +139,7 @@ async function moneyFixture() {
           data: { taskEventId: row.id, network, transactionId },
         });
       } else {
-        await linkFixtureEvents(prisma, [row.id]);
+        await linkFixtureEvents(prisma, [[row.id, transactionId]]);
       }
     }
     return row;
@@ -292,9 +296,10 @@ describe.skipIf(!enabled)("Mainnet Soko Bot money readers", () => {
     }
     // A charge from before the link: its column alone is no charge.
     const unlinked = await f.transaction(f.main, -5);
-    await prisma.taskEvent.create({
-      data: { taskId: zero.id, transactionId: unlinked.id, createdAt: start },
+    const old = await prisma.taskEvent.create({
+      data: { taskId: zero.id, createdAt: start },
     });
+    await setHistoricalEventDebit(prisma, old.id, unlinked.id);
     expect(await taskCreditsCharged([zero.id])).toEqual(new Map());
     expect((await activityStats(f.bot, start, end)).coworkerCredits).toEqual(
       [],

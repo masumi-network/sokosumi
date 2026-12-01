@@ -1,3 +1,4 @@
+import { fixtureChargeIds } from "@/test/charge-link";
 /**
  * A Coworker's three payments (a Task event's charge, an x402 payment, usage)
  * and the Network each is for, on a real PostgreSQL at the HTTP seam, with a
@@ -490,17 +491,21 @@ function createWorld(loaded: Loaded, networks: readonly NetworkName[]) {
       }
       return {
         ...perNetwork,
-        events: await prisma.taskEvent.findMany({
-          where: { taskId: { in: taskIds } },
-          orderBy: { id: "asc" },
-          select: {
-            status: true,
-            cents: true,
-            network: true,
-            transactionId: true,
-            comment: true,
-          },
-        }),
+        events: (
+          await fixtureChargeIds(
+            await prisma.taskEvent.findMany({
+              where: { taskId: { in: taskIds } },
+              orderBy: { id: "asc" },
+              select: {
+                status: true,
+                cents: true,
+                network: true,
+                id: true,
+                comment: true,
+              },
+            }),
+          )
+        ).map(({ id: _id, ...event }) => event),
         tasks: await prisma.task.findMany({
           where: { id: { in: taskIds } },
           orderBy: { id: "asc" },

@@ -121,17 +121,28 @@ function checkProjection(
       const retained = model.fields.filter(
         (field) => field.kind !== "object" || field.type in list[side],
       );
+      const retainedNames = decl.members
+        .filter(
+          (member) =>
+            member.name &&
+            !member.unsupported &&
+            (retained.some((field) => field.name === member.name) ||
+              (member.ignored &&
+                (!metadata.models.some((value) => value.name === member.type) ||
+                  member.type in list[side]))),
+        )
+        .map((member) => member.name);
       const counterpart = actual.find((value) => value.name === decl.name)!;
       expect(
         counterpart.members
           .filter((member) => member.name && !member.unsupported)
           .map((member) => member.name),
-      ).toEqual(retained.map((field) => field.name));
+      ).toEqual(retainedNames);
       for (const member of decl.members) {
         if (
           member.name &&
           !member.unsupported &&
-          !retained.some((field) => field.name === member.name)
+          !retainedNames.includes(member.name)
         )
           continue;
         expect(
@@ -609,17 +620,29 @@ view Summary {
       const config = path.join(scratch, `${side}.config.ts`);
       const guard = renderGenerationConfig(`${side}.prisma`);
       // A URL getter is a deterministic tripwire; the guard must run first.
+      const tripwire = path.join(scratch, "url-tripwire.mjs");
       writeFileSync(
-        config,
-        guard +
-          '\nprocess.env = new Proxy(process.env, { get(target, key) { if (key === "DATABASE_URL" || key === "DATABASE_URL_UNPOOLED") throw new Error("URL_ACCESS"); return target[key]; } });\n',
+        tripwire,
+        'process.env = new Proxy(process.env, { get(target, key) { if (key === "DATABASE_URL" || key === "DATABASE_URL_UNPOOLED") throw new Error("URL_ACCESS"); return target[key]; } });',
       );
+      writeFileSync(config, guard);
       for (const cwd of [ROOT, scratch]) {
         for (const command of commands) {
-          const result = spawnSync(PRISMA, [...command, "--config", config], {
-            cwd,
-            encoding: "utf8",
-          });
+          const result = spawnSync(
+            process.execPath,
+            [
+              "--import",
+              tripwire,
+              path.join(ROOT, "node_modules/prisma/build/index.js"),
+              ...command,
+              "--config",
+              config,
+            ],
+            {
+              cwd,
+              encoding: "utf8",
+            },
+          );
           expect(result.status).not.toBe(0);
           expect(result.stderr).toContain(
             "Client subsets allow only generate/validate",
@@ -639,4 +662,86 @@ view Summary {
       }
     }
   }, 60_000);
+});
+
+describe("ignored client schema fields", () => {
+  let input: SchemaSource[];
+  let metadata: Datamodel;
+  const list: Placement = {
+    shared: { Parent: "Parent", Child: "Child" },
+    network: { Entry: "Entry" },
+    networkEnums: [],
+  };
+
+  beforeAll(() => {
+    input = [
+      {
+        path: "ignored.prisma",
+        content:
+          HEADER +
+          `
+model Parent {
+  id String @id
+  label String? @ignore
+  children Child[] @ignore
+  entries Entry[] @ignore
+}
+model Child {
+  id String @id
+  parentId String? @ignore
+  parent Parent? @relation(fields: [parentId], references: [id]) @ignore
+}
+model Entry {
+  id String @id
+  parentId String? @ignore
+  parent Parent? @relation(fields: [parentId], references: [id]) @ignore
+}
+`,
+      },
+    ];
+    metadata = captureDatamodel(input);
+  }, 30_000);
+
+  it("retains ignored scalars and same-side relations verbatim", () => {
+    const output = deriveClientSchemas(input, list);
+    expect(output.shared).toContain("label String? @ignore");
+    expect(output.shared).toContain("children Child[] @ignore");
+    expect(output.shared).toContain("parentId String? @ignore");
+    expect(output.shared).toContain(
+      "parent Parent? @relation(fields: [parentId], references: [id]) @ignore",
+    );
+  }, 30_000);
+
+  it("drops ignored crossing relations on both sides and retains their scalar key", () => {
+    const output = deriveClientSchemas(input, list);
+    expect(output.shared).not.toContain("entries Entry[] @ignore");
+    expect(output.network).not.toContain("parent Parent?");
+    expect(output.network).toContain("parentId String? @ignore");
+  }, 30_000);
+
+  it("rejects an unmarked field absent from Prisma metadata", () => {
+    const unmarked = input.map((source) => ({
+      ...source,
+      content: source.content.replace(
+        "children Child[] @ignore",
+        "children Child[]",
+      ),
+    }));
+    expect(() => renderClientSchemas(unmarked, list, metadata)).toThrow(
+      "unexpected children",
+    );
+  });
+
+  it("rejects model-level ignore explicitly", () => {
+    const ignoredModel = input.map((source) => ({
+      ...source,
+      content: source.content.replace(
+        "label String? @ignore",
+        "label String? @ignore\n  @@ignore",
+      ),
+    }));
+    expect(() => deriveClientSchemas(ignoredModel, list)).toThrow(
+      "unsupported @@ignore on Parent",
+    );
+  }, 30_000);
 });
