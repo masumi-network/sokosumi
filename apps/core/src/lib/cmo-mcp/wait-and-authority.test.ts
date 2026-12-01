@@ -1,3 +1,7 @@
+import {
+  cmoReportUpdateInputSchema,
+  marketingStrategyPlanSchema,
+} from "@sokosumi/soko-bot";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const h = vi.hoisted(() => ({
@@ -25,6 +29,7 @@ const h = vi.hoisted(() => ({
 
 vi.mock("@/lib/db/prisma", () => ({
   default: {
+    $queryRaw: async () => [{ now: new Date() }],
     sokoBot: { findUnique: h.sokoBotFindUnique },
     brandBrain: { findUnique: h.brandBrainFindUnique },
     sokoBotTurn: {
@@ -89,10 +94,11 @@ import { dispatchChatRoomMention } from "@/services/chat-room-coworker-dispatch.
 import { ownerChatApproves } from "@/services/cmo-apply-changes.service";
 import { CmoConflictError } from "@/services/cmo-cuso.service";
 import { editCmoDraft } from "@/services/cmo-drafts.service";
+import type { CmoOverview } from "@/services/cmo-overview.service";
 import { pauseCmoCalendarEntry } from "@/services/cmo-strategy.service";
 
 import type { CmoMcpCaller } from "./auth";
-import { waitForCmoMcpTarget } from "./status";
+import { formatCmoMcpStatus, waitForCmoMcpTarget } from "./status";
 
 const PROJECT_ID = "11111111-1111-4111-8111-111111111111";
 const WORKSPACE_ID = "22222222-2222-4222-8222-222222222222";
@@ -413,5 +419,436 @@ describe("CMO MCP wait semantics, deadline enforcement, and ADR 0077 authority b
       actingUserId: USER_ID,
     });
     expect(approves).toBe(false);
+  });
+
+  it("honors turnId on cuso_wait(target='strategy') instead of returning an older strategy, and terminates cleanly when strategy work fails", async () => {
+    const baseOverview = {
+      cuso: {
+        projectId: PROJECT_ID,
+        workspaceId: WORKSPACE_ID,
+        sokoBotId: BOT_ID,
+        businessName: "acme.io",
+        websiteUrl: "https://acme.io/",
+        brandBrainConfirmedAt: new Date("2026-11-29T08:00:00.000Z"),
+        brandBrainUpdatedAt: new Date("2026-11-29T08:00:00.000Z"),
+      },
+      onboardingStep: "strategy" as const,
+      botStatus: "IDLE",
+      timeZone: "UTC",
+      learning: "done" as const,
+      activity: { step: "Drafting week 3 calendar", reasoning: null },
+      work: null,
+      brandBrain: { summary: "Acme" },
+      strategy: { summary: "Old strategy v1", calendar: [] },
+      approvedStrategy: null,
+      strategyVersions: [
+        {
+          id: "strat-v1",
+          createdAt: new Date("2026-11-28T08:00:00.000Z"),
+          approvedAt: null,
+        },
+      ],
+      viewerCanApprove: true,
+      subscriptionActive: true,
+      billing: {
+        tier: "growth",
+        interval: "month" as const,
+        status: "active",
+        availableCredits: 10_000,
+        periodEnd: null,
+        cancelAtPeriodEnd: false,
+        pendingTier: null,
+        hasTesterCredits: false,
+        viewerCanManage: true,
+        maySkipSubscription: false,
+      },
+      production: {
+        state: "waiting" as const,
+        ready: 0,
+        total: 0,
+        written: 0,
+        pictured: 0,
+        needPictures: 0,
+        withoutPicture: [],
+      },
+      channels: [],
+      drafts: [],
+      upNext: [],
+      posts: {},
+      postRevisions: {},
+      media: [],
+      updates: [],
+      comments: [],
+      routines: [],
+      mailingListSize: 0,
+      adProviders: [],
+      tiktokEnabled: false,
+      measurement: [],
+      connectChannelUrl: "https://app.sokosumi.com/social",
+      organizationSlug: null,
+      projectName: "CMO",
+      roomId: "room-1",
+      brandVisual: null,
+      brandMedia: null,
+      projectLogo: null,
+      presenterSet: false,
+      upgrade: null,
+      strategyShort: null,
+      hiredAt: null,
+    };
+
+    // 1. Even though an older strategy exists, turnId keeps waiting until that turn finishes.
+    h.getCmoOverview.mockResolvedValue(baseOverview);
+    h.sokoBotTurnFindFirst
+      .mockResolvedValueOnce({
+        id: "turn-strat-2",
+        status: "RUNNING",
+        createdAt: new Date(),
+        finishedAt: null,
+        steps: [],
+      })
+      .mockResolvedValueOnce({
+        id: "turn-strat-2",
+        status: "COMPLETED",
+        createdAt: new Date(),
+        finishedAt: new Date(),
+        steps: [],
+      });
+
+    const waitedTurn = await waitForCmoMcpTarget({
+      caller: activeCaller(),
+      projectId: PROJECT_ID,
+      target: "strategy",
+      turnId: "turn-strat-2",
+      timeoutSeconds: 2,
+      pollIntervalMs: 10,
+    });
+    expect(waitedTurn.reached).toBe(true);
+    expect(waitedTurn.timedOut).toBe(false);
+    expect(h.sokoBotTurnFindFirst).toHaveBeenCalledTimes(2);
+    expect(waitedTurn.detail).toMatchObject({
+      turnId: "turn-strat-2",
+      turnStatus: "done",
+      failed: false,
+    });
+
+    // 2. When strategy work fails (even without turnId and with no strategy), terminate immediately with recovery hint.
+    h.getCmoOverview.mockResolvedValueOnce({
+      ...baseOverview,
+      strategy: null,
+      work: {
+        kind: "strategy" as const,
+        change: false,
+        status: "failed" as const,
+        sectionsSaved: 0,
+        sectionsTotal: 0,
+        steps: [],
+      },
+    });
+    const failedStrategy = await waitForCmoMcpTarget({
+      caller: activeCaller(),
+      projectId: PROJECT_ID,
+      target: "strategy",
+      timeoutSeconds: 2,
+      pollIntervalMs: 10,
+    });
+    expect(failedStrategy.reached).toBe(true);
+    expect(failedStrategy.timedOut).toBe(false);
+    expect(failedStrategy.detail).toMatchObject({
+      failed: true,
+      workStatus: "failed",
+    });
+    expect(failedStrategy.nextAction).toContain("cuso_strategy_request");
+
+    // 3. With explicit turnId, evaluate failed strictly from that turn's status
+    // so an unrelated newer failed strategy turn in overview.work never poisons
+    // an earlier completed turnId.
+    h.getCmoOverview.mockResolvedValueOnce({
+      ...baseOverview,
+      work: {
+        kind: "strategy" as const,
+        change: false,
+        status: "failed" as const,
+        sectionsSaved: 0,
+        sectionsTotal: 0,
+        steps: [],
+      },
+    });
+    h.sokoBotTurnFindFirst.mockResolvedValueOnce({
+      id: "turn-strat-completed",
+      status: "COMPLETED",
+      createdAt: new Date(),
+      finishedAt: new Date(),
+      steps: [],
+    });
+    const completedDespiteNewerFailure = await waitForCmoMcpTarget({
+      caller: activeCaller(),
+      projectId: PROJECT_ID,
+      target: "strategy",
+      turnId: "turn-strat-completed",
+      timeoutSeconds: 2,
+      pollIntervalMs: 10,
+    });
+    expect(completedDespiteNewerFailure.reached).toBe(true);
+    expect(completedDespiteNewerFailure.detail).toMatchObject({
+      turnId: "turn-strat-completed",
+      turnStatus: "done",
+      failed: false,
+    });
+  });
+
+  it("embeds socialPostId + revision in calendar/upNext, TikTok hint in drafts, and exposes reports section", () => {
+    const plan = marketingStrategyPlanSchema.parse({
+      month: "2026-12",
+      summary: "Grow inbound demos for Acme across X and SEO.",
+      goals: ["Ship weekly product demos"],
+      pillars: [
+        {
+          name: "Product demos",
+          share: 100,
+          why: "Show real speed gains",
+          channels: ["x", "seo"],
+        },
+      ],
+      channels: [{ channel: "x", cadence: "3 posts/week" }],
+      funnel: [
+        {
+          stage: "awareness",
+          goal: "Founders discover Acme",
+          cusoDoes: "Publishes product demo threads",
+          owner: "cuso",
+          metric: "100 visits",
+          plays: [],
+        },
+      ],
+      calendar: [
+        {
+          id: POST_ID,
+          date: "2026-12-02",
+          channel: "x",
+          format: "thread",
+          pillar: "Product demos",
+          title: "Launch thread",
+          brief: "Show 10-second onboarding",
+          status: "scheduled",
+        },
+        {
+          id: "blog-week-1",
+          date: "2026-12-03",
+          channel: "seo",
+          format: "article",
+          pillar: "Product demos",
+          title: "Launch blog post",
+          brief: "Deep dive on speed",
+          status: "draft",
+        },
+      ],
+    });
+    const report = cmoReportUpdateInputSchema.parse({
+      kind: "weekly",
+      headline: "Shipped 6 posts",
+      summary: "Six posts shipped cleanly across connected channels.",
+    });
+
+    const overview: CmoOverview = {
+      cuso: {
+        projectId: PROJECT_ID,
+        workspaceId: WORKSPACE_ID,
+        sokoBotId: BOT_ID,
+        businessName: "acme.io",
+        websiteUrl: "https://acme.io/",
+        createdAt: new Date("2026-11-28T08:00:00.000Z"),
+        brandBrain: null,
+        brandBrainConfirmedAt: new Date("2026-11-29T08:00:00.000Z"),
+        brandBrainUpdatedAt: new Date("2026-11-29T08:00:00.000Z"),
+      },
+      onboardingStep: "done",
+      botStatus: "IDLE",
+      timeZone: "UTC",
+      learning: "done",
+      activity: null,
+      work: null,
+      brandBrain: null,
+      strategy: plan,
+      approvedStrategy: plan,
+      strategyVersions: [],
+      viewerCanApprove: true,
+      subscriptionActive: true,
+      billing: {
+        tier: "growth",
+        interval: "month",
+        status: "active",
+        availableCredits: 10_000,
+        periodEnd: null,
+        cancelAtPeriodEnd: false,
+        pendingTier: null,
+        hasTesterCredits: false,
+        viewerCanManage: true,
+        maySkipSubscription: false,
+      },
+      production: {
+        state: "ready",
+        ready: 2,
+        total: 2,
+        written: 2,
+        pictured: 1,
+        needPictures: 1,
+        finishedAt: "2026-12-01T08:00:00.000Z",
+        pillars: null,
+        level: "active",
+        beyondPlan: [],
+        withoutPicture: [],
+        retryAt: null,
+        writerFailed: false,
+        floor: null,
+      },
+      channels: [],
+      drafts: [
+        {
+          id: POST_ID,
+          provider: "tiktok",
+          text: "TikTok demo",
+          status: "NEEDS_APPROVAL",
+          revision: 3,
+          scheduledAt: null,
+          publishedUrl: null,
+          media: [],
+        },
+      ],
+      upNext: [
+        {
+          id: POST_ID,
+          date: "2026-12-02",
+          channel: "x",
+          title: "Launch thread",
+          status: "scheduled",
+        },
+      ],
+      posts: { SCHEDULED: 1 },
+      postRevisions: { [POST_ID]: 3 },
+      media: [],
+      updates: [
+        {
+          ...report,
+          id: "upd-1",
+          at: "2026-12-01T08:00:00.000Z",
+          turnId: "turn-1",
+          posts: [],
+          media: [],
+        },
+      ],
+      comments: [
+        {
+          id: "cmt-1",
+          network: "x",
+          status: "owner",
+          author: `@lead\u0000\uD800 ${"A".repeat(150)}`,
+          text: `Do you offer annual pricing?\u0000\uD800 ${"B".repeat(320)}`,
+          reply: null,
+          note: "Owner pricing question",
+          handledAt: "2026-12-01T07:00:00.000Z",
+          postUrl: "https://x.com/acme/status/1",
+        },
+      ],
+      routines: [
+        {
+          key: "daily",
+          name: "Daily check",
+          when: "09:00",
+          description: "Checks posts and comments",
+          nextRunAt: new Date("2026-12-02T09:00:00.000Z"),
+          timezone: "UTC",
+        },
+      ],
+      mailingListSize: 420,
+      adProviders: [],
+      tiktokEnabled: true,
+      measurement: [],
+      connectChannelUrl: "https://app.sokosumi.com/social",
+      organizationSlug: null,
+      projectName: "CMO",
+      roomId: "room-1",
+      brandVisual: null,
+      brandMedia: null,
+      projectLogo: null,
+      presenterSet: false,
+      upgrade: null,
+      strategyShort: null,
+      hiredAt: null,
+    };
+
+    const calendar = formatCmoMcpStatus(overview, "calendar");
+    expect(calendar.calendar).toEqual([
+      expect.objectContaining({
+        id: POST_ID,
+        socialPostId: POST_ID,
+        revision: 3,
+      }),
+      expect.objectContaining({
+        id: "blog-week-1",
+        socialPostId: null,
+        revision: null,
+      }),
+    ]);
+    expect(calendar.upNext).toEqual([
+      expect.objectContaining({
+        id: POST_ID,
+        socialPostId: POST_ID,
+        revision: 3,
+      }),
+    ]);
+
+    const drafts = formatCmoMcpStatus(overview, "drafts");
+    expect(drafts.drafts).toEqual([
+      expect.objectContaining({
+        id: POST_ID,
+        requiresTikTokSettings: true,
+        tikTokCreatorHint: expect.stringContaining("cuso_tiktok_creator_read"),
+      }),
+    ]);
+
+    const reports = formatCmoMcpStatus(overview, "reports");
+    expect(reports).toMatchObject({
+      projectId: PROJECT_ID,
+      mailingListSize: 420,
+      untrustedExternalContent: true,
+      safetyNotice: expect.stringContaining("untrusted"),
+      updates: [
+        expect.objectContaining({ id: "upd-1", headline: "Shipped 6 posts" }),
+      ],
+      routines: [
+        expect.objectContaining({
+          key: "daily",
+          nextRunAt: "2026-12-02T09:00:00.000Z",
+        }),
+      ],
+    });
+    expect(Array.isArray(reports.comments)).toBe(true);
+    const firstComment = Array.isArray(reports.comments)
+      ? reports.comments[0]
+      : undefined;
+    expect(firstComment).toMatchObject({
+      id: "cmt-1",
+      status: "owner",
+    });
+    const author =
+      typeof firstComment?.author === "string" ? firstComment.author : "";
+    const text =
+      typeof firstComment?.text === "string" ? firstComment.text : "";
+    expect(author).toContain("@lead");
+    expect(author).not.toContain("\u0000");
+    expect(author.isWellFormed()).toBe(true);
+    expect(author.length).toBeLessThanOrEqual(123);
+    expect(text).toContain("Do you offer annual pricing?");
+    expect(text).not.toContain("\u0000");
+    expect(text.isWellFormed()).toBe(true);
+    expect(text.length).toBeLessThanOrEqual(283);
+
+    const emptyReports = formatCmoMcpStatus(
+      { ...overview, comments: [] },
+      "reports",
+    );
+    expect(emptyReports).not.toHaveProperty("untrustedExternalContent");
+    expect(emptyReports).not.toHaveProperty("safetyNotice");
   });
 });

@@ -73,6 +73,7 @@ import { hashCmoAgentToken } from "./auth";
 import { resetCmoMcpRateLimitForTests } from "./rate-limit";
 import {
   CmoMcpRegisterError,
+  cusoRegisterInputSchema,
   normalizeCmoWebsiteUrl,
   registerCusoForAgent,
 } from "./register";
@@ -175,7 +176,32 @@ describe("Polar-first cuso_register", () => {
     expect(result.projectId).toBe(PROJECT_ID);
     expect(result.checkoutUrl).toBe("https://checkout.polar.sh/cs_test_123");
     expect(result.status).toBe("awaiting_subscription");
+    expect(result.availablePlans).toEqual([
+      {
+        tier: "starter",
+        name: "Starter",
+        interval: "month",
+        credits: 5000,
+        priceAmount: 9900,
+        currency: "usd",
+      },
+      {
+        tier: "growth",
+        name: "Growth",
+        interval: "month",
+        credits: 15000,
+        priceAmount: 29900,
+        currency: "usd",
+      },
+    ]);
     expect(result.instructions).not.toMatch(/sokosumi/i);
+
+    for (const [key, field] of Object.entries(cusoRegisterInputSchema.shape)) {
+      expect(
+        field.description,
+        `cusoRegisterInputSchema.${key} should have a description`,
+      ).toBeTruthy();
+    }
 
     expect(mocks.userCreate).toHaveBeenCalledWith({
       data: expect.objectContaining({

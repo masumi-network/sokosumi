@@ -6,7 +6,11 @@ import {
   TaskVisibility,
 } from "@sokosumi/database";
 import { computeJobStatus } from "@sokosumi/database/helpers";
-import { sharedTable, sharedType } from "@sokosumi/database/sql-tables";
+import {
+  netFunction,
+  sharedTable,
+  sharedType,
+} from "@sokosumi/database/sql-tables";
 import { jobForStatusComputeSelect } from "@sokosumi/database/types/job";
 import {
   convertCentsToCredits,
@@ -309,6 +313,7 @@ export function buildHistoryStatusFilter(
 
 export async function findJobHistoryEntityIdsMatchingStatuses(
   {
+    jobScope,
     projectId,
     scope,
     statuses,
@@ -317,8 +322,33 @@ export async function findJobHistoryEntityIdsMatchingStatuses(
   }: BuildHistoryWhereParams,
   prismaClient: HistoryPrismaClient,
 ): Promise<string[]> {
+  if (jobScope === null) return [];
   const owned = scope === "owned";
   const hasProjectFilter = projectId !== undefined;
+
+  if (jobScope) {
+    const { network } = jobScope;
+    const includeUntagged = ownsUntaggedSharedRows(network);
+    const rows = await prismaClient.$queryRaw<Array<{ entityId: string }>>`
+      SELECT h."entityId"
+      FROM ${sharedTable("history")} h
+      WHERE h."archivedAt" IS NULL
+        AND h."kind" = 'JOB'::${sharedType("HistoryKind")}
+        AND h."workspaceId" = ${workspaceContext.workspaceId}::uuid
+        AND (${owned} = false OR h."userId" = ${userContext.userId})
+        AND (
+          ${hasProjectFilter} = false
+          OR h."projectId" IS NOT DISTINCT FROM ${projectId ?? null}
+        )
+        AND (
+          h."network" = ${network}
+          OR (${includeUntagged} AND h."network" IS NULL)
+        )
+        AND ${netFunction(network, "compute_history_job_status")}(h."entityId") = ANY(${statuses}::text[])
+    `;
+
+    return rows.map((row) => row.entityId);
+  }
 
   const rows = await prismaClient.$queryRaw<Array<{ entityId: string }>>`
     SELECT h."entityId"

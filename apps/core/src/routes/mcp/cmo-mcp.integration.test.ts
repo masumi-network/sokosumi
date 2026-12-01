@@ -58,6 +58,7 @@ const WORKSPACE_A = "33333333-3333-4333-8333-333333333333";
 const BOT_A = "44444444-4444-4444-8444-444444444444";
 const STRATEGY_A = "55555555-5555-4555-8555-555555555555";
 const POST_A = "66666666-6666-4666-8666-666666666666";
+const POST_TIKTOK = "66666666-6666-4666-8666-666666666667";
 
 const h = vi.hoisted(() => ({
   store: {} as Store,
@@ -73,6 +74,7 @@ const h = vi.hoisted(() => ({
   requireCuso: vi.fn(),
   listCusosForUser: vi.fn(),
   getCmoOverview: vi.fn(),
+  getCmoCatalog: vi.fn(),
   approveMarketingStrategy: vi.fn(),
   requireCmoStrategyFitted: vi.fn(),
   startCmoProductionForProject: vi.fn(),
@@ -80,8 +82,11 @@ const h = vi.hoisted(() => ({
   editCmoDraft: vi.fn(),
   approveCmoDraft: vi.fn(),
   declineCmoDraft: vi.fn(),
+  readCmoTikTokCreator: vi.fn(),
   pauseCmoCalendarEntry: vi.fn(),
+  readCmoPieceText: vi.fn(),
   initiateProjectSocialConnection: vi.fn(),
+  disconnectProjectSocialConnection: vi.fn(),
   sendCmoMcpChatMessage: vi.fn(),
   listCmoMcpChatHistory: vi.fn(),
   mayApproveMarketingStrategy: vi.fn(),
@@ -202,7 +207,16 @@ vi.mock("@/lib/db/prisma", () => {
                 text: "Launch post draft",
                 scheduledAt: null,
               }
-            : null,
+            : where.id === POST_TIKTOK
+              ? {
+                  id: POST_TIKTOK,
+                  provider: "tiktok",
+                  status: "NEEDS_APPROVAL",
+                  revision: 1,
+                  text: "TikTok demo video",
+                  scheduledAt: null,
+                }
+              : null,
       },
       projectSocialConnection: {
         findFirst: h.projectSocialConnectionFindFirst,
@@ -318,6 +332,14 @@ vi.mock("@/services/marketing-strategy.service", async (importOriginal) => {
     answerMarketingStrategyQuestion: vi.fn(),
   };
 });
+vi.mock("@/services/cmo-catalog.service", async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import("@/services/cmo-catalog.service")>();
+  return {
+    ...actual,
+    getCmoCatalog: h.getCmoCatalog,
+  };
+});
 vi.mock("@/services/cmo-strategy.service", async (importOriginal) => {
   const actual =
     await importOriginal<typeof import("@/services/cmo-strategy.service")>();
@@ -325,6 +347,7 @@ vi.mock("@/services/cmo-strategy.service", async (importOriginal) => {
     ...actual,
     requireCmoStrategyFitted: h.requireCmoStrategyFitted,
     pauseCmoCalendarEntry: h.pauseCmoCalendarEntry,
+    readCmoPieceText: h.readCmoPieceText,
     requestCmoStrategy: vi.fn(),
     applyCmoPlanAnswers: vi.fn(),
     answerCmoBrandQuestion: vi.fn(),
@@ -339,6 +362,7 @@ vi.mock("@/services/cmo-drafts.service", async (importOriginal) => {
     editCmoDraft: h.editCmoDraft,
     approveCmoDraft: h.approveCmoDraft,
     declineCmoDraft: h.declineCmoDraft,
+    readCmoTikTokCreator: h.readCmoTikTokCreator,
   };
 });
 vi.mock(
@@ -351,6 +375,7 @@ vi.mock(
     return {
       ...actual,
       initiateProjectSocialConnection: h.initiateProjectSocialConnection,
+      disconnectProjectSocialConnection: h.disconnectProjectSocialConnection,
     };
   },
 );
@@ -736,6 +761,52 @@ beforeEach(async () => {
     h.overviewCalls += 1;
     return makeOverview();
   });
+  h.getCmoCatalog.mockResolvedValue({
+    plans: [
+      {
+        tier: "starter",
+        name: "Starter",
+        interval: "month",
+        credits: 5000,
+        priceAmount: 9900,
+        currency: "usd",
+        productId: "prod-starter",
+      },
+      {
+        tier: "growth",
+        name: "Growth",
+        interval: "year",
+        credits: 15000,
+        priceAmount: 299000,
+        currency: "usd",
+        productId: "prod-growth-yr",
+      },
+    ],
+    topUps: [
+      {
+        name: "1000 Credits",
+        credits: 1000,
+        priceAmount: 2000,
+        currency: "usd",
+        productId: "prod-topup",
+      },
+    ],
+  });
+  h.readCmoTikTokCreator.mockResolvedValue({
+    creator_nickname: "acmebrand",
+    privacy_level_options: ["PUBLIC_TO_EVERYONE"],
+    comment_disabled: false,
+    duet_disabled: true,
+    stitch_disabled: false,
+    max_video_post_duration_sec: 180,
+  });
+  h.readCmoPieceText.mockResolvedValue(
+    "# Launch Blog Post\n\nFull article copy.",
+  );
+  h.disconnectProjectSocialConnection.mockResolvedValue({
+    connection: { id: "88888888-8888-4888-8888-888888888888" },
+    providerRevocation: "succeeded",
+  });
   h.newestMarketingStrategy.mockResolvedValue({ id: STRATEGY_A });
   h.mayApproveMarketingStrategy.mockResolvedValue(true);
   h.requireCmoStrategyFitted.mockResolvedValue(undefined);
@@ -798,14 +869,24 @@ describe("CMO.xyz MCP server (/mcp/cmo and https://mcp.cmo.xyz)", () => {
     const toolsRes = await postCmoMcp({ method: "tools/list", params: {} });
     expect(toolsRes.status).toBe(200);
     const { raw: toolsText, data: toolsJson } = await readMcpJson<{
-      result: { tools: Array<{ name: string }> };
+      result: {
+        tools: Array<{
+          name: string;
+          inputSchema?: {
+            properties?: { slug?: { enum?: string[]; description?: string } };
+          };
+        }>;
+      };
     }>(toolsRes);
     expect(toolsText).not.toMatch(/sokosumi/i);
     expect(toolsText).not.toMatch(/\u2728|sparkles/i);
+    expect(toolsText).not.toContain("—");
+    expect(toolsText).not.toContain("–");
     const toolNames = toolsJson.result.tools.map((tool) => tool.name);
-    expect(toolNames).toHaveLength(15);
+    expect(toolNames).toHaveLength(29);
     expect(toolNames).toEqual(
       expect.arrayContaining([
+        "cuso_plans",
         "cuso_register",
         "cuso_list",
         "cuso_get_status",
@@ -818,10 +899,63 @@ describe("CMO.xyz MCP server (/mcp/cmo and https://mcp.cmo.xyz)", () => {
         "cuso_connect_channel",
         "cuso_chat_send",
         "cuso_chat_history",
+        "cuso_piece_text_read",
+        "cuso_tiktok_creator_read",
         "cuso_draft_manage",
         "cuso_skills_read",
-        "cuso_agent_tokens",
+        "cuso_agent_tokens_list",
+        "cuso_agent_tokens_revoke",
+        "cuso_trends_watchlist_list",
+        "cuso_trends_watchlist_manage",
+        "cuso_trends_breakouts",
+        "cuso_trends_post_detail",
+        "cuso_trends_refresh",
+        "cuso_competitors_read",
+        "cuso_competitors_manage",
+        "cuso_seo_read",
+        "cuso_seo_work",
+        "cuso_billing_portal",
       ]),
+    );
+
+    // Unauthenticated pre-signup plan discovery works via BOTH cuso_plans tool & cuso://plans resource
+    const plansToolRes = await postCmoMcp({
+      method: "tools/call",
+      params: { name: "cuso_plans", arguments: { billingInterval: "month" } },
+    });
+    expect(plansToolRes.status).toBe(200);
+    const { data: plansToolJson } = await readMcpJson<{
+      result: { structuredContent: { plans: Array<{ tier: string }> } };
+    }>(plansToolRes);
+    expect(plansToolJson.result.structuredContent.plans).toEqual([
+      expect.objectContaining({ tier: "starter", interval: "month" }),
+    ]);
+
+    const plansResourceRes = await postCmoMcp({
+      method: "resources/read",
+      params: { uri: "cuso://plans" },
+    });
+    expect(plansResourceRes.status).toBe(200);
+    const plansResourceText = await plansResourceRes.text();
+    expect(plansResourceText).toContain("starter");
+    expect(plansResourceText).toContain("growth");
+    expect(plansResourceText).not.toMatch(/sokosumi/i);
+
+    // cuso_skills_read schema derives its slug enum and description dynamically from CMO_MCP_SKILLS
+    const skillsTool = toolsJson.result.tools.find(
+      (tool) => tool.name === "cuso_skills_read",
+    );
+    expect(skillsTool?.inputSchema?.properties?.slug?.enum).toEqual(
+      expect.arrayContaining([
+        "onboarding",
+        "trend-radar",
+        "competitors-and-seo",
+        "launch-video",
+        "marketing-council",
+      ]),
+    );
+    expect(skillsTool?.inputSchema?.properties?.slug?.description).toContain(
+      "marketing-council",
     );
 
     const skillsRes = await postCmoMcp({ method: "skills/list", params: {} });
@@ -834,9 +968,16 @@ describe("CMO.xyz MCP server (/mcp/cmo and https://mcp.cmo.xyz)", () => {
         }>;
       };
     }>(skillsRes);
-    expect(skillsJson.result.skills).toHaveLength(5);
+    expect(skillsJson.result.skills).toHaveLength(9);
     expect(skillsJson.result.skills[0]?.resources[0]?.digest).toMatch(
       /^sha256:[a-f0-9]{64}$/,
+    );
+    const councilSkill = skillsJson.result.skills.find(
+      (item) => item.uri === "skill://cuso/marketing-council/SKILL.md",
+    );
+    expect(councilSkill?.resources).toHaveLength(13);
+    expect(councilSkill?.resources.map((r) => r.uri)).toContain(
+      "skill://cuso/marketing-council/references/april-dunford.md",
     );
 
     const getSkillRes = await postCmoMcp({
@@ -849,6 +990,24 @@ describe("CMO.xyz MCP server (/mcp/cmo and https://mcp.cmo.xyz)", () => {
     }>(getSkillRes);
     expect(getSkillJson.result.skill.frontmatter.name).toBe("onboarding");
 
+    for (const slug of [
+      "trend-radar",
+      "competitors-and-seo",
+      "launch-video",
+      "marketing-council",
+    ]) {
+      const phase2SkillRes = await postCmoMcp({
+        method: "skills/get",
+        params: { uri: `skill://cuso/${slug}/SKILL.md` },
+      });
+      expect(phase2SkillRes.status).toBe(200);
+      const { raw: phase2Raw, data: phase2Json } = await readMcpJson<{
+        result: { skill: { uri: string; frontmatter: { name: string } } };
+      }>(phase2SkillRes);
+      expect(phase2Json.result.skill.frontmatter.name).toBe(slug);
+      expect(phase2Raw).not.toMatch(/sokosumi|\u2728|—|–/i);
+    }
+
     const readSkillRes = await postCmoMcp({
       method: "resources/read",
       params: { uri: "skill://cuso/onboarding/SKILL.md" },
@@ -857,6 +1016,97 @@ describe("CMO.xyz MCP server (/mcp/cmo and https://mcp.cmo.xyz)", () => {
     const readSkillText = await readSkillRes.text();
     expect(readSkillText).toContain("Cuso Onboarding");
     expect(readSkillText).not.toMatch(/sokosumi/i);
+
+    // Unauthenticated SEP-2640 progressive disclosure for Marketing Council + companion advisor dossiers
+    const readCouncilRes = await postCmoMcp({
+      method: "resources/read",
+      params: { uri: "skill://cuso/marketing-council/SKILL.md" },
+    });
+    expect(readCouncilRes.status).toBe(200);
+    const readCouncilText = await readCouncilRes.text();
+    expect(readCouncilText).toContain("Marketing Council");
+    expect(readCouncilText).toContain("references/april-dunford.md");
+    expect(readCouncilText).not.toMatch(/sokosumi|\u2728|—|–/i);
+
+    const readAdvisorRes = await postCmoMcp({
+      method: "resources/read",
+      params: {
+        uri: "skill://cuso/marketing-council/references/april-dunford.md",
+      },
+    });
+    expect(readAdvisorRes.status).toBe(200);
+    const readAdvisorText = await readAdvisorRes.text();
+    expect(readAdvisorText).toContain("April Dunford");
+    expect(readAdvisorText).toContain("Obviously Awesome");
+    expect(readAdvisorText).not.toMatch(/sokosumi|\u2728|—|–/i);
+
+    const readCouncilRefsDirRes = await postCmoMcp({
+      method: "resources/directory/read",
+      params: { uri: "skill://cuso/marketing-council/references" },
+    });
+    expect(readCouncilRefsDirRes.status).toBe(200);
+    expect(await readCouncilRefsDirRes.text()).toContain("april-dunford.md");
+
+    // Tool fallback: cuso_skills_read loads ONLY requested advisors for marketing-council and fails closed otherwise
+    const seatedCouncilRes = await postCmoMcp({
+      method: "tools/call",
+      params: {
+        name: "cuso_skills_read",
+        arguments: {
+          slug: "marketing-council",
+          advisors: ["april-dunford", "rory-sutherland"],
+        },
+      },
+    });
+    expect(seatedCouncilRes.status).toBe(200);
+    const { data: seatedCouncilJson } = await readMcpJson<{
+      result: {
+        isError?: boolean;
+        structuredContent: {
+          slug: string;
+          advisors: string[];
+          markdown: string;
+        };
+      };
+    }>(seatedCouncilRes);
+    expect(seatedCouncilJson.result.isError).toBeUndefined();
+    expect(seatedCouncilJson.result.structuredContent.advisors).toEqual([
+      "april-dunford",
+      "rory-sutherland",
+    ]);
+    expect(seatedCouncilJson.result.structuredContent.markdown).toContain(
+      "# April Dunford",
+    );
+    expect(seatedCouncilJson.result.structuredContent.markdown).toContain(
+      "# Rory Sutherland",
+    );
+    expect(seatedCouncilJson.result.structuredContent.markdown).not.toContain(
+      "# Byron Sharp",
+    );
+    expect(seatedCouncilJson.result.structuredContent.markdown).not.toContain(
+      "# Seth Godin",
+    );
+
+    const invalidAdvisorsRes = await postCmoMcp({
+      method: "tools/call",
+      params: {
+        name: "cuso_skills_read",
+        arguments: {
+          slug: "onboarding",
+          advisors: ["april-dunford"],
+        },
+      },
+    });
+    expect(invalidAdvisorsRes.status).toBe(200);
+    const { data: invalidAdvisorsJson } = await readMcpJson<{
+      result: { isError?: boolean; content: Array<{ text: string }> };
+    }>(invalidAdvisorsRes);
+    expect(invalidAdvisorsJson.result.isError).toBe(true);
+    expect(
+      JSON.parse(invalidAdvisorsJson.result.content[0]?.text ?? "{}"),
+    ).toMatchObject({
+      error: "invalid_input",
+    });
 
     // Aligns unauthenticated bootstrap policy with advertised directoryRead capability
     const readDirRes = await postCmoMcp({
@@ -871,13 +1121,92 @@ describe("CMO.xyz MCP server (/mcp/cmo and https://mcp.cmo.xyz)", () => {
     const { data: promptsJson } = await readMcpJson<{
       result: { prompts: Array<{ name: string }> };
     }>(promptsRes);
+    expect(promptsJson.result.prompts).toHaveLength(6);
     expect(promptsJson.result.prompts.map((p) => p.name)).toEqual(
       expect.arrayContaining([
         "onboard-cuso",
         "daily-cmo-briefing",
         "review-waiting-drafts",
+        "adapt-breakout-trend",
+        "weekly-marketing-review",
+        "marketing-council",
       ]),
     );
+
+    const councilPromptRes = await postCmoMcp({
+      method: "prompts/get",
+      params: {
+        name: "marketing-council",
+        arguments: {
+          projectId: PROJECT_A,
+          question: "Should we raise our starter tier from $99 to $199?",
+          advisors: "april-dunford, alex-hormozi, byron-sharp",
+        },
+      },
+    });
+    expect(councilPromptRes.status).toBe(200);
+    const { raw: councilPromptRaw, data: councilPromptJson } =
+      await readMcpJson<{
+        result: {
+          messages: Array<{ content: { text: string } }>;
+        };
+      }>(councilPromptRes);
+    const councilPromptText =
+      councilPromptJson.result.messages[0]?.content.text ?? "";
+    expect(councilPromptText).toContain(PROJECT_A);
+    expect(councilPromptText).toContain(
+      "Should we raise our starter tier from $99 to $199?",
+    );
+    expect(councilPromptText).toContain(
+      "skill://cuso/marketing-council/references/april-dunford.md",
+    );
+    expect(councilPromptText).toContain("Disagreement Map");
+    expect(councilPromptText).toContain("Chair Synthesis");
+    expect(councilPromptRaw).not.toMatch(/sokosumi|\u2728|—|–/i);
+
+    const templatesRes = await postCmoMcp({
+      method: "resources/templates/list",
+      params: {},
+    });
+    expect(templatesRes.status).toBe(200);
+    const { data: templatesJson } = await readMcpJson<{
+      result: { resourceTemplates: Array<{ uriTemplate: string }> };
+    }>(templatesRes);
+    expect(
+      templatesJson.result.resourceTemplates.map((item) => item.uriTemplate),
+    ).toEqual(
+      expect.arrayContaining([
+        "cuso://projects/{projectId}/trends/breakouts",
+        "cuso://projects/{projectId}/competitors",
+        "cuso://projects/{projectId}/seo",
+      ]),
+    );
+  });
+
+  it("challenges unauthenticated Phase 2 tool calls with RFC 9728 metadata", async () => {
+    for (const toolName of [
+      "cuso_trends_watchlist_list",
+      "cuso_trends_watchlist_manage",
+      "cuso_trends_breakouts",
+      "cuso_trends_post_detail",
+      "cuso_trends_refresh",
+      "cuso_competitors_read",
+      "cuso_competitors_manage",
+      "cuso_seo_read",
+      "cuso_seo_work",
+      "cuso_billing_portal",
+    ]) {
+      const res = await postCmoMcp(
+        {
+          method: "tools/call",
+          params: { name: toolName, arguments: { projectId: PROJECT_A } },
+        },
+        { Host: "mcp.cmo.xyz" },
+        "https://mcp.cmo.xyz/",
+      );
+      expect(res.status).toBe(401);
+      expect(res.headers.get("WWW-Authenticate")).toContain('scope="cmo:mcp"');
+    }
   });
 
   it("challenges unauthenticated project calls with RFC 9728 metadata and supports custom host mcp.cmo.xyz", async () => {
@@ -1418,7 +1747,7 @@ describe("CMO.xyz MCP server (/mcp/cmo and https://mcp.cmo.xyz)", () => {
     expect(sseText).toContain("prog-1");
     expect(sseText).toContain('"reached":true');
 
-    // 9. Live read-only cuso:// resources
+    // 9. Live read-only cuso:// resources (overview, drafts, reports) + piece text + TikTok creator + channel disconnect
     const overviewResource = await postCmoMcp(
       {
         method: "resources/read",
@@ -1431,7 +1760,117 @@ describe("CMO.xyz MCP server (/mcp/cmo and https://mcp.cmo.xyz)", () => {
     expect(overviewResourceText).toContain("acme.io");
     expect(overviewResourceText).not.toMatch(/sokosumi/i);
 
-    // 10. OAuth owner can list & revoke issued agent tokens via cuso_agent_tokens
+    const draftsResource = await postCmoMcp(
+      {
+        method: "resources/read",
+        params: { uri: `cuso://projects/${PROJECT_A}/drafts` },
+      },
+      authHeaders,
+    );
+    expect(draftsResource.status).toBe(200);
+    expect(await draftsResource.text()).toContain("Launch post draft");
+
+    const reportsResource = await postCmoMcp(
+      {
+        method: "resources/read",
+        params: { uri: `cuso://projects/${PROJECT_A}/reports` },
+      },
+      authHeaders,
+    );
+    expect(reportsResource.status).toBe(200);
+    expect(await reportsResource.text()).toContain("mailingListSize");
+
+    const pieceTextRes = await postCmoMcp(
+      {
+        method: "tools/call",
+        params: {
+          name: "cuso_piece_text_read",
+          arguments: { projectId: PROJECT_A, entryId: "blog-week-1" },
+        },
+      },
+      authHeaders,
+    );
+    expect(pieceTextRes.status).toBe(200);
+    expect(await pieceTextRes.text()).toContain("Launch Blog Post");
+
+    const tikTokCreatorRes = await postCmoMcp(
+      {
+        method: "tools/call",
+        params: {
+          name: "cuso_tiktok_creator_read",
+          arguments: { projectId: PROJECT_A, postId: POST_TIKTOK },
+        },
+      },
+      authHeaders,
+    );
+    const { data: tikTokCreatorJson } = await readMcpJson<{
+      result: {
+        structuredContent: {
+          creatorNickname: string;
+          privacyLevelOptions: string[];
+          duetDisabled: boolean;
+          maxVideoPostDurationSec: number;
+        };
+      };
+    }>(tikTokCreatorRes);
+    expect(tikTokCreatorJson.result.structuredContent).toMatchObject({
+      creatorNickname: "acmebrand",
+      privacyLevelOptions: ["PUBLIC_TO_EVERYONE"],
+      duetDisabled: true,
+      maxVideoPostDurationSec: 180,
+    });
+
+    const tikTokMissingSettingsRes = await postCmoMcp(
+      {
+        method: "tools/call",
+        params: {
+          name: "cuso_draft_manage",
+          arguments: {
+            projectId: PROJECT_A,
+            postId: POST_TIKTOK,
+            action: "approve",
+            expectedRevision: 1,
+          },
+        },
+      },
+      authHeaders,
+    );
+    const { data: tikTokErrJson } = await readMcpJson<{
+      result: { isError?: boolean; content: Array<{ text: string }> };
+    }>(tikTokMissingSettingsRes);
+    expect(tikTokErrJson.result.isError).toBe(true);
+    expect(tikTokErrJson.result.content[0]?.text).toContain(
+      "cuso_tiktok_creator_read",
+    );
+
+    h.projectSocialConnectionFindFirst.mockResolvedValueOnce({
+      id: "88888888-8888-4888-8888-888888888888",
+      provider: "x",
+    });
+    const disconnectRes = await postCmoMcp(
+      {
+        method: "tools/call",
+        params: {
+          name: "cuso_connect_channel",
+          arguments: {
+            projectId: PROJECT_A,
+            provider: "x",
+            action: "disconnect",
+            socialConnectionId: "88888888-8888-4888-8888-888888888888",
+          },
+        },
+      },
+      authHeaders,
+    );
+    expect(disconnectRes.status).toBe(200);
+    expect(h.disconnectProjectSocialConnection).toHaveBeenCalledWith({
+      projectId: PROJECT_A,
+      workspaceId: WORKSPACE_A,
+      userId,
+      socialConnectionId: "88888888-8888-4888-8888-888888888888",
+    });
+
+    // 10. OAuth owner can list & revoke issued agent tokens via cuso_agent_tokens_list / cuso_agent_tokens_revoke
     const cmoJwt = await issueOAuthAccessToken({
       scope: `${OAUTH_SCOPE_CMO_MCP} ${OAUTH_SCOPE_OFFLINE_ACCESS}`,
       resource: CMO_MCP,
@@ -1439,7 +1878,7 @@ describe("CMO.xyz MCP server (/mcp/cmo and https://mcp.cmo.xyz)", () => {
     const listTokensRes = await postCmoMcp(
       {
         method: "tools/call",
-        params: { name: "cuso_agent_tokens", arguments: { action: "list" } },
+        params: { name: "cuso_agent_tokens_list", arguments: {} },
       },
       { Authorization: `Bearer ${cmoJwt}` },
     );
@@ -1456,8 +1895,8 @@ describe("CMO.xyz MCP server (/mcp/cmo and https://mcp.cmo.xyz)", () => {
       {
         method: "tools/call",
         params: {
-          name: "cuso_agent_tokens",
-          arguments: { action: "revoke", keyId: activeKeyId },
+          name: "cuso_agent_tokens_revoke",
+          arguments: { keyId: activeKeyId },
         },
       },
       { Authorization: `Bearer ${cmoJwt}` },
