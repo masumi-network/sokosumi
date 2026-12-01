@@ -33,7 +33,7 @@ import type { NetworkDb, NetworkScope } from "@/lib/db/network-scope";
 import type { Network } from "@/lib/network";
 import { coreLogEvents, expectCoreLog } from "@/test/core-log";
 import { copyPostgresTestDatabase } from "@/test/postgres-database-copy";
-import { observePool, observing } from "@/test/spend-comparison";
+import { inFlow, observePool, observing } from "@/test/spend-comparison";
 import { onSplitLayout, testSchemaNames } from "@/test/split-layout";
 import {
   inSendOrder,
@@ -56,6 +56,13 @@ const state = vi.hoisted(() => ({
   env: undefined as undefined | Record<string, unknown>,
   checkIn: vi.fn((..._args: unknown[]) => "test-check-in"),
   captureException: vi.fn(),
+}));
+
+/** Runs after a Job's agent state was applied, or failed to be. */
+const hooks = vi.hoisted(() => ({
+  afterAgentState: undefined as
+    | undefined
+    | ((jobId: string, error: unknown) => void),
 }));
 
 /** The work each request deferred, kept apart when requests overlap. */
@@ -1231,9 +1238,28 @@ describe.runIf(enabled)("the Jobs cron pair over PostgreSQL", () => {
         name: "Owner",
         email: "job-sync-owner@example.test",
         emailVerified: true,
+        // Sees a Preprod Job's status live.
+        preprodEnabled: true,
         workspace: { create: { id: workspaceId } },
         ...times,
       },
+    });
+    // Registered after the reset, so the Job sync gets this database's modules.
+    vi.doMock("@/services/job-sync-state.service", async (load) => {
+      const actual =
+        await load<typeof import("@/services/job-sync-state.service")>();
+      return {
+        ...actual,
+        applyAgentState: (async (...args) => {
+          try {
+            await actual.applyAgentState(...args);
+            hooks.afterAgentState?.(args[1].id, undefined);
+          } catch (error) {
+            hooks.afterAgentState?.(args[1].id, error);
+            throw error;
+          }
+        }) satisfies typeof actual.applyAgentState,
+      };
     });
     const { default: mount } = await import("./get");
     const sync = new Hono();
@@ -1267,6 +1293,7 @@ describe.runIf(enabled)("the Jobs cron pair over PostgreSQL", () => {
     state.diff.mockReset();
     state.purchase.mockReset();
     state.agent.mockReset();
+    hooks.afterAgentState = undefined;
     await emptyTables();
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(clock);
@@ -1276,19 +1303,63 @@ describe.runIf(enabled)("the Jobs cron pair over PostgreSQL", () => {
     vi.useRealTimers();
   });
 
-  /** The node's pages in order (then empty ones), and each Job's purchase. */
-  function answer(pages: readonly Page[], during?: () => Promise<void>) {
+  interface Answers {
+    /** The diff's pages in order, then empty ones. */
+    pages?: readonly Page[];
+    /** Each runs once, at its double's first call, before it answers. */
+    onDiff?: () => Promise<void>;
+    onPurchase?: () => Promise<void>;
+    onAgent?: (jobId: string) => Promise<void>;
+    /** The node finds no purchase for any Job. */
+    purchaseMiss?: boolean;
+    /** The seller's answer for one Job, before the usual one. */
+    agentFor?: Record<string, () => Promise<unknown>>;
+    /** The Network whose node answers nothing until this settles. */
+    silent?: { network: Network; until: Promise<void> };
+  }
+
+  /** What the node and the seller answer, and what runs at their first call. */
+  function answer({
+    pages = [],
+    onDiff,
+    onPurchase,
+    onAgent,
+    purchaseMiss,
+    agentFor = {},
+    silent,
+  }: Answers) {
+    const quiet = async (network: Network) => {
+      if (silent?.network === network) await silent.until;
+    };
     const queue = [...pages];
-    state.diff.mockImplementation(async () => {
-      await during?.();
-      return queue.shift() ?? ok([]);
+    const once = <T extends unknown[]>(
+      hook?: (...args: T) => Promise<void>,
+    ) => {
+      let pending = hook;
+      return async (...args: T) => {
+        const run = pending;
+        pending = undefined;
+        await run?.(...args);
+      };
+    };
+    const beforeDiff = once(onDiff);
+    const beforePurchase = once(onPurchase);
+    const beforeAgent = once(onAgent);
+    state.diff.mockImplementation(async (network: Network) => {
+      await quiet(network);
+      // Taken before the hook: a tick the hook runs gets the next page.
+      const page = queue.shift() ?? ok([]);
+      await beforeDiff();
+      return page;
     });
     state.purchase.mockImplementation(
-      async (_network: Network, identifier: string) => {
+      async (network: Network, identifier: string) => {
+        await quiet(network);
+        await beforePurchase();
         const job = Object.values(jobTerms).find(
           (item) => item.identifier === identifier,
         );
-        if (!job) return err(new Error("unknown purchase"));
+        if (!job || purchaseMiss) return err(new Error("unknown purchase"));
         return ok(
           payment(
             job.purchaseId,
@@ -1300,16 +1371,19 @@ describe.runIf(enabled)("the Jobs cron pair over PostgreSQL", () => {
         );
       },
     );
-    state.agent.mockImplementation(async (_agent: unknown, jobId: string) =>
-      jobId === "mainnet-agent"
+    state.agent.mockImplementation(async (_agent: unknown, jobId: string) => {
+      await beforeAgent(jobId);
+      const own = agentFor[jobId];
+      if (own) return own();
+      return jobId === "mainnet-agent"
         ? ok({
             status: "failed",
             statusHash: "mainnet-failed",
             result:
               "[file](https://mainnet.example.test/result.pdf) [page](https://mainnet.example.test/result)",
           })
-        : err("pending"),
-    );
+        : err("pending");
+    });
   }
 
   /** Another tick's lease on Mainnet's Job lock, as a takeover leaves it. */
@@ -1408,7 +1482,7 @@ describe.runIf(enabled)("the Jobs cron pair over PostgreSQL", () => {
     await seedAgent(tables.mainnet);
     for (const kind of item.jobs ?? []) await seedJob(tables.mainnet, kind);
     await seedCursor(item.cursor, cursorKey);
-    answer(item.pages ?? [], item.takeover ? takeOver : undefined);
+    answer({ pages: item.pages, ...(item.takeover && { onDiff: takeOver }) });
     for (const [level, start] of item.logs ?? []) expectCoreLog(level, start);
     return observedMainnetTick(
       `/sync/jobs${item.replay ? "?replay=true" : ""}`,
@@ -1456,7 +1530,7 @@ describe.runIf(enabled)("the Jobs cron pair over PostgreSQL", () => {
           }),
           rows: await rowsOf(tables.mainnet),
         });
-        answer(item.pages ?? [], takeOver);
+        answer({ pages: item.pages, onDiff: takeOver });
         expectCoreLog("warn", "A scheduled sync's lock was not released");
         const { observed } = await observedMainnetTick("/sync/jobs");
         const head = observed as Record<string, unknown>;
@@ -1492,4 +1566,758 @@ describe.runIf(enabled)("the Jobs cron pair over PostgreSQL", () => {
       }, 30_000);
     },
   );
+
+  // --- Preprod's tick (split layout) -------------------------------------
+
+  const PREPROD_PATH = "/sync/preprod/jobs";
+  const PREPROD_LOCK_KEY = `preprod:${LOCK_KEY}`;
+  const NOT_RELEASED_LOG = "A scheduled sync's lock was not released";
+  const UNREADABLE_LOG = "Could not read the Preprod pause and generation";
+
+  const control = () => import("@/helpers/preprod-control");
+
+  async function openPreprod() {
+    await (await control()).setPreprodPaused({
+      paused: false,
+      operatorId: ownerId,
+      reason: "Jobs cron test",
+    });
+  }
+
+  /** Every row a tick could write, on both Networks, and both cursors. */
+  async function snapshot() {
+    return stable({
+      cursors: await tables.shared.syncMetadata.findMany({
+        where: { key: { in: [cursorKey, preprodCursorKey] } },
+        select: { key: true, cursorId: true, lastSyncedAt: true },
+        orderBy: { key: "asc" },
+      }),
+      mainnet: await rowsOf(tables.mainnet),
+      preprod: await rowsOf(tables.preprod),
+    });
+  }
+
+  /** The node's and the seller's calls so far. */
+  const callCount = () =>
+    state.diff.mock.calls.length +
+    state.purchase.mock.calls.length +
+    state.agent.mock.calls.length;
+
+  /** The cursor rows written to `key`, in order. */
+  async function imagesOf(key: string) {
+    return (await cursorImages()).filter((image) => image.key === key);
+  }
+
+  type Cause =
+    | "a pause"
+    | "a raised generation"
+    | "the pause row deleted"
+    | "the generation text x"
+    | "the Lock row taken over"
+    | "the Lock row expired, its owner unchanged";
+
+  /** Each way a Preprod write is refused, committed by another session. */
+  const causes: Record<Cause, () => Promise<unknown>> = {
+    "a pause": async () =>
+      (await control()).setPreprodPaused({
+        paused: true,
+        operatorId: ownerId,
+        reason: "Jobs cron test",
+      }),
+    "a raised generation": async () =>
+      (await control()).raisePreprodGeneration(),
+    "the pause row deleted": async () =>
+      tables.shared.syncMetadata.deleteMany({
+        where: { key: (await control()).PREPROD_PAUSE_KEY },
+      }),
+    "the generation text x": async () => {
+      const key = (await control()).PREPROD_GENERATION_KEY;
+      await tables.shared.syncMetadata.upsert({
+        where: { key },
+        create: { key, cursorId: "x", lastSyncedAt: clock },
+        update: { cursorId: "x" },
+      });
+    },
+    "the Lock row taken over": () =>
+      tables.shared.lock.update({
+        where: { key: PREPROD_LOCK_KEY },
+        data: { lockedBy: "another-tick", lockedAt: clock },
+      }),
+    "the Lock row expired, its owner unchanged": () =>
+      tables.shared.lock.update({
+        where: { key: PREPROD_LOCK_KEY },
+        data: { lockedAt: new Date(clock.getTime() - 2 * LOCK_TIMEOUT) },
+      }),
+  };
+
+  /** The Core logs a refused tick sends for its cause. */
+  function causeLogs(cause: Cause): [level: "warn" | "error", start: string][] {
+    if (cause === "the Lock row taken over")
+      return [["warn", NOT_RELEASED_LOG]];
+    if (cause === "the generation text x") return [["error", UNREADABLE_LOG]];
+    return [];
+  }
+
+  interface WriteCase {
+    name: string;
+    jobs: Kind[];
+    cursor: CursorSeed;
+    /** The double whose first call commits the cause, before it answers. */
+    at: "onDiff" | "onPurchase" | "onAgent";
+    pages?: Page[];
+    purchaseMiss?: boolean;
+    replay?: boolean;
+    logs?: [level: "warn" | "error", start: string][];
+  }
+  /** Each write of a Preprod tick, and the call it comes after. */
+  const writes: WriteCase[] = [
+    {
+      name: "the backfilled purchase (J1)",
+      jobs: ["backfill"],
+      cursor: "drained",
+      at: "onPurchase",
+    },
+    {
+      name: "the first run's cursor (J2)",
+      jobs: ["backfill"],
+      cursor: "none",
+      at: "onPurchase",
+      purchaseMiss: true,
+    },
+    {
+      name: "the replay's cursor reset (J2)",
+      jobs: ["backfill"],
+      cursor: "scan",
+      at: "onPurchase",
+      purchaseMiss: true,
+      replay: true,
+    },
+    {
+      name: "the invalid cursor's repair (J2)",
+      jobs: ["backfill"],
+      cursor: "corrupt",
+      at: "onPurchase",
+      purchaseMiss: true,
+      logs: [["error", "The stored purchase diff cursor is invalid"]],
+    },
+    {
+      name: "the page advance (J2)",
+      jobs: [],
+      cursor: "scan",
+      at: "onDiff",
+      pages: [ok(Array.from({ length: 20 }, (_, n) => foreign(n)))],
+    },
+    {
+      name: "the drained mark (J2)",
+      jobs: [],
+      cursor: "drained",
+      at: "onDiff",
+    },
+    {
+      name: "a changed purchase from the diff (J3, applyPurchaseState)",
+      jobs: ["diff"],
+      cursor: "drained",
+      at: "onDiff",
+      pages: [
+        ok([
+          payment(
+            jobTerms.diff.purchaseId,
+            jobTerms.diff.identifier,
+            "ResultSubmitted",
+          ),
+        ]),
+      ],
+    },
+    {
+      name: "a polled purchase transaction (J3, applyPurchaseState)",
+      jobs: ["purchase-transaction"],
+      cursor: "drained",
+      at: "onPurchase",
+    },
+    {
+      name: "the seller's status (J3, applyAgentState)",
+      jobs: ["agent"],
+      cursor: "drained",
+      at: "onAgent",
+    },
+  ];
+
+  async function seedPreprod(write: WriteCase) {
+    await openPreprod();
+    await seedAgent(tables.preprod);
+    for (const kind of write.jobs) await seedJob(tables.preprod, kind);
+    await seedCursor(write.cursor, preprodCursorKey);
+  }
+
+  describe.runIf(onSplitLayout)("Preprod's Job tick", () => {
+    beforeEach(() => {
+      state.env = {
+        ...state.env,
+        NETWORK: "Mainnet",
+        NETWORK_PREPROD_ENABLED: true,
+      };
+    });
+
+    it.each(writes)(
+      "writes $name while Preprod is open at its generation and the tick holds its lease",
+      async (write) => {
+        await seedPreprod(write);
+        await seedCursor("scan", cursorKey);
+        const before = await snapshot();
+        answer({
+          pages: write.pages,
+          ...(write.purchaseMiss && { purchaseMiss: true }),
+        });
+        for (const [level, start] of write.logs ?? [])
+          expectCoreLog(level, start);
+        const response = await tickAt(
+          `${PREPROD_PATH}${write.replay ? "?replay=true" : ""}`,
+        );
+        expect(response.status).toBe(200);
+        expect(runOutcomes()).toEqual(["completed"]);
+        const after = (await snapshot()) as typeof before & {
+          cursors: unknown[];
+        };
+        expect(after).not.toEqual(before);
+        // Its own cursor only: Mainnet's row is as it was.
+        expect((await imagesOf(cursorKey)).length).toBe(0);
+        expect((await imagesOf(preprodCursorKey)).length).toBeGreaterThan(0);
+        expect(
+          state.diff.mock.calls.every(([network]) => network === "preprod"),
+        ).toBe(true);
+      },
+      30_000,
+    );
+
+    describe.each(Object.keys(causes) as Cause[])("after %s", (cause) => {
+      it.each(writes)(
+        "writes nothing more, asks no one more and ends skipped, at $name (J4)",
+        async (write) => {
+          await seedPreprod(write);
+          let atCause:
+            | { snapshot: unknown; calls: number; images: number }
+            | undefined;
+          answer({
+            pages: write.pages,
+            ...(write.purchaseMiss && { purchaseMiss: true }),
+            [write.at]: async () => {
+              await causes[cause]();
+              atCause = {
+                snapshot: await snapshot(),
+                calls: callCount(),
+                images: (await cursorImages()).length,
+              };
+            },
+          });
+          for (const [level, start] of [
+            ...(write.logs ?? []),
+            ...causeLogs(cause),
+          ])
+            expectCoreLog(level, start);
+          const response = await tickAt(
+            `${PREPROD_PATH}${write.replay ? "?replay=true" : ""}`,
+          );
+          expect(response.status).toBe(200);
+          if (!atCause) throw new Error("The cause was never committed");
+          expect(await snapshot()).toEqual(atCause.snapshot);
+          expect((await cursorImages()).length).toBe(atCause.images);
+          expect(callCount()).toBe(atCause.calls);
+          expect(runOutcomes()).toEqual(["skipped"]);
+        },
+        30_000,
+      );
+    });
+
+    it("still logs and reports a job's own failure beside a refused write, then ends skipped", async () => {
+      await openPreprod();
+      await seedAgent(tables.preprod);
+      await seedJob(tables.preprod, "agent");
+      await tables.preprod.job.create({
+        data: {
+          id: "poll-agent-2",
+          agentId: "agent",
+          agentJobId: "second-agent",
+          workspaceId,
+          ownerId,
+          jobType: "FREE",
+          ...times,
+        },
+      });
+      await seedCursor("drained", preprodCursorKey);
+      let refused!: () => void;
+      const refusedNow = new Promise<void>((resolve) => {
+        refused = resolve;
+      });
+      const before = await snapshot();
+      answer({
+        agentFor: {
+          // Answers once the other Job's write was refused.
+          "second-agent": async () => {
+            await refusedNow;
+            throw new Error("seller client crashed");
+          },
+          "mainnet-agent": async () => {
+            await causes["a pause"]();
+            return ok({
+              status: "failed",
+              statusHash: "preprod-failed",
+              result: "failed",
+            });
+          },
+        },
+      });
+      hooks.afterAgentState = (jobId, error) => {
+        if (jobId === "poll-agent" && error) refused();
+      };
+      const failures = expectCoreLog(
+        "error",
+        "Could not sync a job's agent status",
+      );
+      const response = await tickAt(PREPROD_PATH);
+      expect(response.status).toBe(200);
+      expect(runOutcomes()).toEqual(["skipped"]);
+      expect(failures[0]?.event).toMatchObject({ job: { id: "poll-agent-2" } });
+      expect(
+        state.captureException.mock.calls.map(([error]) => String(error)),
+      ).toEqual(["Error: seller client crashed"]);
+      // The pause is the one change; no Job row moved.
+      expect(((await snapshot()) as { preprod: unknown }).preprod).toEqual(
+        (before as { preprod: unknown }).preprod,
+      );
+    }, 30_000);
+
+    it("fences every write of a tick with the pause row and then its Lock row, in the write's own transaction", async () => {
+      await openPreprod();
+      await seedAgent(tables.preprod);
+      for (const kind of [
+        "backfill",
+        "diff",
+        "purchase-transaction",
+        "agent",
+      ] as const)
+        await seedJob(tables.preprod, kind);
+      answer({
+        pages: [
+          ok([
+            payment(
+              jobTerms.diff.purchaseId,
+              jobTerms.diff.identifier,
+              "ResultSubmitted",
+            ),
+          ]),
+        ],
+      });
+      const { log } = await observing(() => tickAt(PREPROD_PATH));
+      expect(runOutcomes()).toEqual(["completed"]);
+      const preprodRows = await rowsOf(tables.preprod);
+      // Each write of the tick happened: the backfilled purchase, the two
+      // purchase states, the seller's event and its result's links.
+      expect(preprodRows.purchases.map(({ jobId }) => jobId)).toEqual([
+        "backfill",
+        "diffed",
+        "poll-purchase",
+      ]);
+      expect(
+        preprodRows.purchases.map(({ onChainStatus }) => onChainStatus),
+      ).toEqual(["FUNDS_LOCKED", "RESULT_SUBMITTED", "RESULT_SUBMITTED"]);
+      expect(preprodRows.events.map(({ status }) => status)).toContain(
+        "FAILED",
+      );
+      expect(preprodRows.links).toHaveLength(1);
+      // The first run's cursor, the page's advance, the drained mark.
+      expect(await imagesOf(preprodCursorKey)).toHaveLength(3);
+
+      // Each statement with its transaction: the statements of one
+      // connection from its BEGIN to its COMMIT or ROLLBACK.
+      const open = new Map<number, Sent[]>();
+      const transactions: Sent[][] = [];
+      const outside: Sent[] = [];
+      for (const entry of log) {
+        const current = open.get(entry.connection);
+        if (/^BEGIN\b/i.test(entry.text.trim())) {
+          const started = [entry];
+          open.set(entry.connection, started);
+          transactions.push(started);
+        } else if (current) {
+          current.push(entry);
+          if (isControl(entry.text)) open.delete(entry.connection);
+        } else outside.push(entry);
+      }
+      const plans = new Map<string, Awaited<ReturnType<typeof planOf>>>();
+      for (const { text } of log) {
+        if (!isControl(text) && !plans.has(text))
+          plans.set(text, await planOf(pairDatabase.url, text));
+      }
+      const writes = (entry: Sent) => plans.get(entry.text)?.writes ?? [];
+      const binds = (entry: Sent, value: string) =>
+        entry.values.includes(value);
+      const { PREPROD_PAUSE_KEY } = await control();
+
+      /** Each write without the fence: where it ran, what it did, on what. */
+      const unfenced: {
+        at: string;
+        operation: string;
+        table: string;
+        lockKey: boolean;
+      }[] = [];
+      const unfencedIn = (at: string, entry: Sent) =>
+        unfenced.push(
+          ...(plans.get(entry.text)?.modifies ?? []).map((write) => ({
+            at,
+            ...write,
+            lockKey: binds(entry, PREPROD_LOCK_KEY),
+          })),
+        );
+      let fenced = 0;
+      for (const [index, transaction] of transactions.entries()) {
+        const first = transaction.findIndex(
+          (entry) => writes(entry).length > 0,
+        );
+        if (first === -1) continue;
+        const pauseAt = transaction.findIndex((entry) =>
+          binds(entry, PREPROD_PAUSE_KEY),
+        );
+        const leaseAt = transaction.findIndex((entry) =>
+          binds(entry, PREPROD_LOCK_KEY),
+        );
+        if (pauseAt === 1 && leaseAt > pauseAt && leaseAt < first) fenced += 1;
+        else
+          for (const entry of transaction)
+            unfencedIn(`transaction ${index + 1}`, entry);
+      }
+      for (const entry of outside)
+        unfencedIn(
+          entry === log.at(-1)
+            ? "the last statement"
+            : `statement ${log.indexOf(entry) + 1}`,
+          entry,
+        );
+      // The only writes without the fence. The handler takes the cron's Lock
+      // row in the tick's first transaction and releases it in its last
+      // statement. After the seller's event commits under the fence, its
+      // result's sources are queued (`finalizeJobSyncResult`): a blob and a
+      // link, each a child of that event, outside a transaction.
+      const lockTable = `${testSchemaNames().DATABASE_SCHEMA_SHARED}.Lock`;
+      const preprodSchema = testSchemaNames().DATABASE_SCHEMA_PREPROD;
+      const failed = preprodRows.events.find(
+        ({ status }) => status === "FAILED",
+      );
+      const children = outside.filter((entry) => writes(entry).length > 0);
+      expect(
+        unfenced.map(({ at, ...write }) => ({
+          ...write,
+          at: at.startsWith("statement ") ? "outside" : at,
+        })),
+      ).toEqual([
+        ...["Insert", "Update"].map((operation) => ({
+          at: "transaction 1",
+          operation,
+          table: lockTable,
+          lockKey: true,
+        })),
+        ...["blob", "link"].map((table) => ({
+          at: "outside",
+          operation: "Insert",
+          table: `${preprodSchema}.${table}`,
+          lockKey: false,
+        })),
+        {
+          at: "the last statement",
+          operation: "Update",
+          table: lockTable,
+          lockKey: true,
+        },
+      ]);
+      const eventWritten = transactions.find((transaction) =>
+        transaction.some((entry) =>
+          writes(entry).includes(`${preprodSchema}.JobEvent`),
+        ),
+      );
+      for (const child of children.slice(0, -1)) {
+        expect(child.values).toContain(failed?.id);
+        expect(log.indexOf(child)).toBeGreaterThan(
+          log.indexOf(eventWritten?.at(-1) as Sent),
+        );
+      }
+      // The backfilled purchase, two purchase states, the seller's event and
+      // three cursor writes.
+      expect(fenced).toBe(7);
+    }, 30_000);
+
+    it("starts no tick while paused: one read of the control, no Lock row, no call (row 4)", async () => {
+      await seedAgent(tables.preprod);
+      await seedJob(tables.preprod, "agent");
+      answer({});
+      const paused = await observing(() => tickAt(PREPROD_PATH));
+      expect(await paused.outcome).toBeInstanceOf(Response);
+      expect((paused.outcome as Response).status).toBe(200);
+      expect(await (paused.outcome as Response).json()).toEqual({
+        message: "Sync skipped",
+        reason: "paused",
+      });
+      expect(paused.log).toHaveLength(1);
+      expect(callCount()).toBe(0);
+      expect(await tables.shared.lock.count()).toBe(0);
+    });
+  });
+
+  describe.runIf(onSplitLayout)(
+    "Mainnet's tick beside a stuck Preprod tick",
+    () => {
+      beforeEach(() => {
+        state.env = {
+          ...state.env,
+          NETWORK: "Mainnet",
+          NETWORK_PREPROD_ENABLED: true,
+        };
+      });
+
+      it.each(["node", "seller"] as const)(
+        "runs four rounds, each as it would alone, while Preprod's %s never answers (test 12)",
+        async (stuck) => {
+          await openPreprod();
+          await seedAgent(tables.preprod);
+          if (stuck === "node") await seedJob(tables.preprod, "backfill");
+          else
+            await tables.preprod.job.create({
+              data: {
+                id: "poll-agent",
+                agentId: "agent",
+                agentJobId: "preprod-agent",
+                workspaceId,
+                ownerId,
+                jobType: "FREE",
+                ...times,
+              },
+            });
+          await seedAgent(tables.mainnet);
+          await seedJob(tables.mainnet, "diff");
+          await seedJob(tables.mainnet, "agent");
+          await seedCursor("drained", cursorKey);
+          let answerNow!: () => void;
+          const until = new Promise<void>((resolve) => {
+            answerNow = resolve;
+          });
+          const changed = () =>
+            ok([
+              payment(
+                jobTerms.diff.purchaseId,
+                jobTerms.diff.identifier,
+                "ResultSubmitted",
+              ),
+            ]);
+          answer({
+            // Stuck at its seller, Preprod's tick takes the first page.
+            pages: Array.from({ length: stuck === "node" ? 4 : 5 }, changed),
+            ...(stuck === "node" && {
+              silent: { network: "preprod" as const, until },
+            }),
+            agentFor: {
+              "preprod-agent": async () => {
+                await until;
+                return err("pending");
+              },
+            },
+          });
+          const { PREPROD_PAUSE_KEY, PREPROD_GENERATION_KEY } = await control();
+          const stuckTick = await startTick(PREPROD_PATH);
+          expect(stuckTick.response.status).toBe(200);
+          // Preprod's tick is at its call that never answers.
+          await vi.waitFor(() => {
+            expect(
+              stuck === "node"
+                ? state.purchase.mock.calls
+                : state.agent.mock.calls,
+            ).toHaveLength(1);
+          });
+          const preprodPrefix = `${testSchemaNames().DATABASE_SCHEMA_PREPROD}.`;
+          for (const round of [1, 2, 3, 4]) {
+            if (round > 1)
+              expect((await tickAt(PREPROD_PATH)).status).toBe(409);
+            const diffCalls = state.diff.mock.calls.length;
+            // Mainnet's statements: those of its own flow.
+            const { log: sent, outcome } = await observing(() =>
+              inFlow("mainnet", () => tickAt("/sync/jobs")),
+            );
+            const log = sent.filter((entry) => entry.flow === "mainnet");
+            expect(log.length).toBeGreaterThan(0);
+            expect((outcome as Response).status).toBe(200);
+            expect(
+              runOutcomes().filter((run) => run === "completed"),
+            ).toHaveLength(round);
+            // Each round asks Mainnet's node for its page and applies it.
+            expect(state.diff.mock.calls.slice(diffCalls)).toEqual([
+              ["mainnet", expect.any(Date), null],
+            ]);
+            for (const entry of log) {
+              expect(entry.values).not.toContain(PREPROD_PAUSE_KEY);
+              expect(entry.values).not.toContain(PREPROD_GENERATION_KEY);
+              expect(entry.values).not.toContain(PREPROD_LOCK_KEY);
+              if (isControl(entry.text)) continue;
+              const { reads, writes } = await planOf(
+                pairDatabase.url,
+                entry.text,
+              );
+              for (const table of [...reads, ...writes])
+                expect(table.startsWith(preprodPrefix)).toBe(false);
+            }
+          }
+          expect(
+            (
+              await tables.mainnet.jobPurchase.findUniqueOrThrow({
+                where: { jobId: "diffed" },
+              })
+            ).onChainStatus,
+          ).toBe("RESULT_SUBMITTED");
+          // The seller was asked for Mainnet's Job once: it failed in round 1.
+          expect(
+            state.agent.mock.calls.filter(
+              ([, jobId]) => jobId === "mainnet-agent",
+            ),
+          ).toHaveLength(1);
+          expect(
+            (
+              await tables.shared.lock.findMany({ orderBy: { key: "asc" } })
+            ).map(({ key, isLocked }) => [key, isLocked]),
+          ).toEqual([
+            [LOCK_KEY, false],
+            [PREPROD_LOCK_KEY, true],
+          ]);
+          answerNow();
+          await stuckTick.done();
+          expect(
+            runOutcomes().filter((run) => run === "completed"),
+          ).toHaveLength(5);
+        },
+        60_000,
+      );
+    },
+  );
+
+  it("sends no statement for Preprod's tick in an invocation whose switch is off (row 1)", async () => {
+    state.env = { ...state.env, NETWORK_PREPROD_ENABLED: false };
+    answer({});
+    const off = await observing(() => tickAt(PREPROD_PATH));
+    const response = off.outcome as Response;
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({
+      message: "Sync skipped",
+      reason: "off",
+    });
+    expect(off.log).toEqual([]);
+    expect(callCount()).toBe(0);
+  });
+
+  describe.each(
+    (onSplitLayout ? ["mainnet", "preprod"] : ["mainnet"]) as Network[],
+  )("a successor tick on %s", (network) => {
+    const path = network === "mainnet" ? "/sync/jobs" : PREPROD_PATH;
+    const lockKey = network === "mainnet" ? LOCK_KEY : PREPROD_LOCK_KEY;
+    const key = network === "mainnet" ? cursorKey : preprodCursorKey;
+    const db = () => (network === "mainnet" ? tables.mainnet : tables.preprod);
+
+    beforeEach(() => {
+      state.env = {
+        ...state.env,
+        NETWORK: "Mainnet",
+        NETWORK_PREPROD_ENABLED: onSplitLayout,
+      };
+    });
+
+    const stale: {
+      name: string;
+      cursor: CursorSeed;
+      at: "onPurchase" | "onDiff";
+      replay?: boolean;
+      pages?: Page[];
+      logs: number;
+    }[] = [
+      {
+        name: "reset",
+        cursor: "scan",
+        at: "onPurchase",
+        replay: true,
+        logs: 0,
+      },
+      { name: "repair", cursor: "corrupt", at: "onPurchase", logs: 2 },
+      {
+        name: "advance",
+        cursor: "scan",
+        at: "onDiff",
+        pages: [ok(Array.from({ length: 20 }, (_, n) => foreign(n)))],
+        logs: 0,
+      },
+      { name: "drain", cursor: "drained", at: "onDiff", logs: 0 },
+    ];
+
+    it.each(stale)(
+      "advances the cursor while the stale tick's $name writes nothing (test 10)",
+      async (item) => {
+        if (network === "preprod") await openPreprod();
+        await seedAgent(db());
+        await seedJob(db(), "backfill");
+        await seedCursor(item.cursor, key);
+        expectCoreLog("warn", NOT_RELEASED_LOG);
+        if (item.logs > 0)
+          expectCoreLog(
+            "error",
+            "The stored purchase diff cursor is invalid",
+            item.logs,
+          );
+        let successor: Awaited<ReturnType<typeof startTick>> | undefined;
+        let release!: () => void;
+        const released = new Promise<void>((resolve) => {
+          release = resolve;
+        });
+        let imagesAtTakeover = 0;
+        answer({
+          pages: item.pages,
+          purchaseMiss: true,
+          [item.at]: async () => {
+            // The stale tick's lease runs out; the successor takes the Lock
+            // row and waits at its own first call of the same kind.
+            await tables.shared.lock.update({
+              where: { key: lockKey },
+              data: { lockedAt: new Date(clock.getTime() - 2 * LOCK_TIMEOUT) },
+            });
+            let reached!: () => void;
+            const waiting = new Promise<void>((resolve) => {
+              reached = resolve;
+            });
+            const double = item.at === "onDiff" ? state.diff : state.purchase;
+            double.mockImplementationOnce(async () => {
+              reached();
+              await released;
+              return item.at === "onDiff" ? ok([]) : err(new Error("unknown"));
+            });
+            successor = await startTick(path);
+            expect(successor.response.status).toBe(200);
+            await waiting;
+            imagesAtTakeover = (await imagesOf(key)).length;
+          },
+        });
+        const staleResponse = await tickAt(
+          `${path}${item.replay ? "?replay=true" : ""}`,
+        );
+        expect(staleResponse.status).toBe(200);
+        expect((await imagesOf(key)).length).toBe(imagesAtTakeover);
+        release();
+        await successor?.done();
+        const images = await imagesOf(key);
+        expect(images.length).toBeGreaterThan(imagesAtTakeover);
+        const [row] = await tables.shared.syncMetadata.findMany({
+          where: { key },
+          select: { key: true, cursorId: true, lastSyncedAt: true },
+        });
+        const last = images.at(-1);
+        expect(row).toEqual({
+          key,
+          cursorId: last?.cursorId,
+          lastSyncedAt: last?.lastSyncedAt,
+        });
+        expect(runOutcomes().sort()).toEqual(["completed", "skipped"]);
+      },
+      30_000,
+    );
+  });
 });

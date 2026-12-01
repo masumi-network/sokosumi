@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { NetworkScope } from "@/lib/db/network-scope";
 import prisma from "@/lib/db/prisma";
+import { SyncLeaseLost } from "@/services/network-sync-lease";
 import {
   coreLogEvents,
   expectCoreLog,
@@ -955,6 +956,23 @@ describe("syncPurchasesFromDiff", () => {
       purchase: { id: "purchase_2" },
       job: { id: "job_2" },
     });
+  });
+
+  it("rethrows a refusal of a changed purchase's write instead of parking, and writes no cursor after it", async () => {
+    getPurchasesDiffMock.mockResolvedValueOnce(ok([createDiffPurchase()]));
+    jobPurchaseFindManyMock.mockResolvedValue([createJobPurchaseRow()]);
+    const lost = new SyncLeaseLost("lease lost");
+    const applyPurchase = vi.fn<ApplyPurchase>().mockRejectedValueOnce(lost);
+
+    await expect(
+      syncPurchasesFromDiff(createOptions(applyPurchase)),
+    ).rejects.toBe(lost);
+
+    // The first run's cursor only.
+    expect(cursorWrites()).toEqual([
+      { cursorId: null, lastSyncedAt: expect.any(Date) },
+    ]);
+    expect(captureExceptionMock).not.toHaveBeenCalled();
   });
 
   it("keeps the initial checkpoint when the node rejects the request", async () => {
